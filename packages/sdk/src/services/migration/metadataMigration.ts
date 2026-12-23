@@ -14,9 +14,13 @@ import {
 import {
   encodeSetUserRecord,
   encodeUserRecordMetadata,
+  getUserRecord,
+  hasUserRecord,
   userRecordStateHash,
   type UserRecordArg,
 } from "@obsidion/l1-contracts/account_metadata_registry.js"
+import { AccountMetadataRegistryAbi } from "@obsidion/l1-contracts/artifacts.js"
+import type { ResolverSharedSecretContext } from "@obsidion/l1-contracts/resolver_shared_secret.js"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import {
   readAccountMetadataRegistry,
@@ -31,7 +35,14 @@ import {
   type RecordUpdate,
 } from "@obsidion/app-client/record_update.js"
 import type { BroadcastL1Operation } from "@obsidion/l1-contracts/l1_operation_calldata.js"
-import { zeroAddress, zeroHash, type Address, type Hex, type PublicClient } from "viem"
+import {
+  decodeFunctionData,
+  zeroAddress,
+  zeroHash,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem"
 import { bridgeUnderlying, sipaGenerations } from "@obsidion/core/oxide"
 import type { OxideEnvTuple, SipaGeneration } from "@obsidion/core/types"
 
@@ -188,6 +199,22 @@ export interface RecordUpdateContext {
   record: UserRecordArg
   /** The destination ClaimFPC: the name notification opens its registered rail. */
   fpc: AztecAddress
+  /**
+   * Seals the account's resolver shared secret under `context`. An update that creates the destination
+   * record or changes its shared secret commitment or operator posts the handover.
+   */
+  sealResolverSharedSecret(context: ResolverSharedSecretContext): Promise<Hex>
+}
+
+/** `owner`'s record in `registry`, or undefined when it has none. */
+async function readDestinationRecord(
+  client: PublicClient,
+  registry: Address,
+  owner: Address,
+): Promise<UserRecordArg | undefined> {
+  return (await hasUserRecord(client, registry, owner))
+    ? await getUserRecord(client, registry, owner)
+    : undefined
 }
 
 /**
@@ -204,7 +231,22 @@ export async function prepareRecordUpdate(
   if (record.rollupVersion !== destination.rollupVersion) {
     throw new Error("Destination metadata and deposit rollup disagree")
   }
-  const expectedStateHash = await readMetadataDestinationState(client, destination, owner)
+  const [expectedStateHash, current] = await Promise.all([
+    readMetadataDestinationState(client, destination, owner),
+    readDestinationRecord(client, destination.metadataRegistry, owner),
+  ])
+  const sealsSharedSecret =
+    current === undefined ||
+    !same(current.sharedSecretCommitment, record.sharedSecretCommitment) ||
+    !same(current.resolverOperator, record.resolverOperator)
+  const handover = sealsSharedSecret
+    ? await args.sealResolverSharedSecret({
+        chainId: destination.chainId,
+        registry: destination.metadataRegistry,
+        account: owner,
+        operator: record.resolverOperator,
+      })
+    : undefined
   const update = await buildRecordUpdate(client, {
     owner,
     metadataRegistry: destination.metadataRegistry,
@@ -212,6 +254,7 @@ export async function prepareRecordUpdate(
     namePortalRecipient: args.fpc,
     rollupVersion: destination.rollupVersion,
     record,
+    handover,
     passkey: args.passkey,
   })
   const assertion = await args.sign(update.userOpHash, expectedStateHash)
@@ -261,18 +304,29 @@ export function serializeRecordUpdate({
   return JSON.stringify({ update, expectedStateHash, assertion }, bigintJson)
 }
 
+/** The handover a saved `setUserRecord` posts, or none when the write is another one. */
+function savedHandover(data: Hex): Hex {
+  try {
+    const { functionName, args } = decodeFunctionData({ abi: AccountMetadataRegistryAbi, data })
+    return functionName === "setUserRecord" ? args[2] : "0x"
+  } catch {
+    return "0x"
+  }
+}
+
 /**
  * A saved record update, re-derived from the trusted context: saved calldata never chooses the
  * registry, record, recipient or fees. Any difference is a stale plan.
  */
 export async function restoreRecordUpdate(
   raw: string,
-  context: RecordUpdateContext,
+  context: Omit<RecordUpdateContext, "sealResolverSharedSecret">,
 ): Promise<Omit<PreparedRecordUpdate, "operation">> {
   const signed = JSON.parse(raw, bigintRevive) as Omit<PreparedRecordUpdate, "operation">
   const { update } = signed
   const { destination, owner, record } = context
-  const writeData = encodeSetUserRecord(owner, record)
+  // The shared secret was sealed with fresh randomness when the update was signed, so the saved one stands.
+  const writeData = encodeSetUserRecord(owner, record, savedHandover(update.write.data))
   const namePortalRecipient = context.fpc.toString() as Hex
   const op = update.userOp
   const zero32 = `0x${"0".repeat(64)}`

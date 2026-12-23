@@ -16,7 +16,6 @@ const resolved = (l2Address: string): RegistryTagResolution => ({
   account: "0x00000000000000000000000000000000000000aa",
   l2Address,
   rollupId: "r1",
-  sipaStealthPublicKey: { x: 1n, y: 2n },
   xmtpAddress: "0x00000000000000000000000000000000000000b0",
 })
 const FOUND: InlineResolveResult = { tag: "alice", status: "found", address: "0xalice" }

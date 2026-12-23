@@ -92,7 +92,7 @@ function fixture() {
   const record = {
     l2Address: field(12),
     rollupVersion: 60001n,
-    publicKey: resolver.userPublicKey,
+    sharedSecretCommitment: field(15),
     resolverOperator: addr(13),
   }
   const passkey = { qx: field(20), qy: field(21) }
@@ -135,6 +135,9 @@ function fixture() {
           return addr(10)
         case "metadataStateHash":
           return state.hash
+        // The destination holds no record of the account, so the update posts its handover.
+        case "hasUserRecord":
+          return false
         case "predictSIPA":
           return addPasskey ? metadataSipa : depositSipa
         // The table routes every intent to the destination portal; a metadata update tips more.
@@ -306,6 +309,8 @@ function fixture() {
     registrationKeyProof: () => ({ keyWitness: new Uint8Array(32) } as never),
     recordPasskey: passkey,
     signRecordUpdate,
+    // A stand-in handover of the right size. L1 emits it without reading it.
+    sealResolverSharedSecret: async () => `0x01${"ab".repeat(1713)}`,
   }
   let raw: string | null = null
   const storage = {

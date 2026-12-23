@@ -20,14 +20,14 @@ contract Resolver is IExtendedResolver, SupportsInterface {
   uint256 private constant COIN_TYPE_ETH = 60;
   uint256 private constant SECONDS_PER_DAY = 86_400;
   uint256 private constant DAY_BOUNDARY_GRACE = 30 minutes;
-  uint256 private constant PUBLIC_INPUTS_LENGTH = 12;
+  uint256 private constant PUBLIC_INPUTS_LENGTH = 6;
 
   struct ResolutionPublicInputs {
     bytes32 recipientCommitment;
     bytes32 sharedSecretSalt;
-    AccountMetadataRegistry.K1Point userPublicKey;
+    bytes32 sharedSecretCommitment;
+    address account;
     bytes32 userL2Address;
-    AccountMetadataRegistry.K1Point resolverPublicKey;
     uint32 day;
   }
 
@@ -102,11 +102,7 @@ contract Resolver is IExtendedResolver, SupportsInterface {
 
   function resolveWithProof(bytes calldata response, bytes calldata extraData) external view returns (bytes memory) {
     (bytes32 nameHash, bool multichain) = abi.decode(extraData, (bytes32, bool));
-    (
-      address userAddress,
-      AccountMetadataRegistry.UserRecord memory user,
-      AccountMetadataRegistry.ResolverOperator memory resolverOperator
-    ) = _loadResolutionRecords(nameHash);
+    (address userAddress, AccountMetadataRegistry.UserRecord memory user,) = _loadResolutionRecords(nameHash);
 
     (bytes memory proof, bytes32[] memory publicInputs, address expectedSIPA) =
       abi.decode(response, (bytes, bytes32[], address));
@@ -121,11 +117,11 @@ contract Resolver is IExtendedResolver, SupportsInterface {
       revert Errors.Resolver__StaleProof(resolution.day, uint32(block.timestamp / SECONDS_PER_DAY));
     }
 
-    if (!_samePoint(resolution.userPublicKey, user.publicKey) || resolution.userL2Address != user.l2Address) {
+    if (
+      resolution.account != userAddress || resolution.sharedSecretCommitment != user.sharedSecretCommitment
+        || resolution.userL2Address != user.l2Address
+    ) {
       revert Errors.Resolver__UserRecordMismatch();
-    }
-    if (!_samePoint(resolution.resolverPublicKey, resolverOperator.publicKey)) {
-      revert Errors.Resolver__ResolverOperatorRecordMismatch();
     }
 
     address sipa = _predictSIPA(resolution, userAddress);
@@ -151,28 +147,13 @@ contract Resolver is IExtendedResolver, SupportsInterface {
   {
     assert(publicInputs.length == PUBLIC_INPUTS_LENGTH);
 
+    if (uint256(publicInputs[3]) > type(uint160).max) revert Errors.Resolver__UserRecordMismatch();
+
     resolution.recipientCommitment = publicInputs[0];
     resolution.sharedSecretSalt = publicInputs[1];
-    resolution.userPublicKey = _deserializeK1Point(publicInputs, 2);
-    resolution.userL2Address = publicInputs[6];
-    resolution.resolverPublicKey = _deserializeK1Point(publicInputs, 7);
-    resolution.day = uint32(uint256(publicInputs[11]));
-  }
-
-  function _samePoint(AccountMetadataRegistry.K1Point memory a, AccountMetadataRegistry.K1Point memory b)
-    internal
-    pure
-    returns (bool)
-  {
-    return a.x == b.x && a.y == b.y;
-  }
-
-  function _deserializeK1Point(bytes32[] memory publicInputs, uint256 offset)
-    internal
-    pure
-    returns (AccountMetadataRegistry.K1Point memory point)
-  {
-    point.x = (uint256(publicInputs[offset + 1]) << 128) | uint256(publicInputs[offset]);
-    point.y = (uint256(publicInputs[offset + 3]) << 128) | uint256(publicInputs[offset + 2]);
+    resolution.sharedSecretCommitment = publicInputs[2];
+    resolution.account = address(uint160(uint256(publicInputs[3])));
+    resolution.userL2Address = publicInputs[4];
+    resolution.day = uint32(uint256(publicInputs[5]));
   }
 }

@@ -1,11 +1,16 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest"
 import { bytesToHex, concat, keccak256, toBytes, type Hex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { deriveSharedSecretCommitment } from "@obsidion/l1-contracts/resolver_shared_secret.js"
 
+import { WalletError } from "../../src/engine/errors"
 import {
   deriveBootstrapKey,
+  deriveResolverSharedSecret,
+  deriveResolverSharedSecretCommitment,
   deriveSelfSipaKey,
   deriveStealthKey,
   deriveSkyEscrowSalts,
@@ -76,6 +81,44 @@ describe("oxideAccountKeys — deriveSelfSipaKey", () => {
     const keys = selfSipaResolverKeys(SECRET)
     expect(keys.stealthScalar).toBe(deriveStealthKey(SECRET).scalar)
     expect(keys.selfSipaKey.equals(deriveSelfSipaKey(SECRET))).toBe(true)
+  })
+})
+
+describe("oxideAccountKeys — deriveResolverSharedSecret", () => {
+  const OPERATOR = "0x00000000000000000000000000000000000000Ee"
+  const ACCOUNT = "0x1111111111111111111111111111111111111111"
+
+  it("is the domain-separated field element under the operator's lowercase address", () => {
+    const sharedSecret = deriveResolverSharedSecret(SECRET, OPERATOR)
+    expect(sharedSecret.toBigInt()).toBe(
+      oxideScalar(
+        SECRET.toString(),
+        `oxide:resolver-shared-secret:${OPERATOR.toLowerCase()}`,
+        Fr.MODULUS,
+      ),
+    )
+    expect(
+      deriveResolverSharedSecret(SECRET, OPERATOR.toLowerCase() as Hex).equals(sharedSecret),
+    ).toBe(true)
+  })
+
+  it("is one shared secret per master secret and operator, apart from the self-SIPA key", () => {
+    const sharedSecret = deriveResolverSharedSecret(SECRET, OPERATOR)
+    expect(deriveResolverSharedSecret(SECRET_2, OPERATOR).equals(sharedSecret)).toBe(false)
+    expect(deriveResolverSharedSecret(SECRET, ACCOUNT).equals(sharedSecret)).toBe(false)
+    expect(deriveSelfSipaKey(SECRET).equals(sharedSecret)).toBe(false)
+  })
+
+  it("commits to the shared secret and the account as the record holds it", async () => {
+    expect(await deriveResolverSharedSecretCommitment(SECRET, OPERATOR, ACCOUNT)).toBe(
+      (
+        await deriveSharedSecretCommitment(deriveResolverSharedSecret(SECRET, OPERATOR), ACCOUNT)
+      ).toString(),
+    )
+  })
+
+  it("refuses an operator that is not an L1 address", () => {
+    expect(() => deriveResolverSharedSecret(SECRET, "0x1234" as Hex)).toThrow(WalletError)
   })
 })
 

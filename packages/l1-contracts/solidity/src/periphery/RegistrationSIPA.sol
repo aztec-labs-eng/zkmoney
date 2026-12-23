@@ -91,10 +91,12 @@ contract RegistrationSIPA is SIPABase {
       address bootstrap,
       DomainAuth memory domainAuth,
       SignedTerms memory terms,
-      R1Install memory r1
-    ) = abi.decode(proofs, (bytes, address, DomainAuth, SignedTerms, R1Install));
+      R1Install memory r1,
+      bytes memory handover
+    ) = abi.decode(proofs, (bytes, address, DomainAuth, SignedTerms, R1Install, bytes));
 
-    _verifyConsent(recordData, consentSig, bootstrap, registration.owner);
+    _verifyConsent(recordData, handover, consentSig, bootstrap, registration.owner);
+    registration.handover = handover;
 
     IRegistrationController(NAME_REGISTRY.registrationController()).register(registration, domainAuth, terms);
 
@@ -105,11 +107,18 @@ contract RegistrationSIPA is SIPABase {
     _installR1Keys(registration.owner, r1);
   }
 
-  function _verifyConsent(bytes memory recordData, bytes memory consentSig, address bootstrap, address owner) internal {
+  function _verifyConsent(
+    bytes memory recordData,
+    bytes memory handover,
+    bytes memory consentSig,
+    address bootstrap,
+    address owner
+  ) internal {
     address account = ACCOUNT_FACTORY.deploy(bootstrap);
     require(account == owner, Errors.RegistrationSIPA__AccountMismatch(account, owner));
-    bytes32 digest =
-      keccak256(abi.encode(recordData, block.chainid, NAME_REGISTRY.accountMetadataRegistry(), address(this)));
+    bytes32 digest = keccak256(
+      abi.encode(recordData, keccak256(handover), block.chainid, NAME_REGISTRY.accountMetadataRegistry(), address(this))
+    );
     bytes4 result = IERC1271(owner).isValidSignature(digest, consentSig);
     require(result == IERC1271.isValidSignature.selector, Errors.RegistrationSIPA__InvalidConsent(owner));
   }

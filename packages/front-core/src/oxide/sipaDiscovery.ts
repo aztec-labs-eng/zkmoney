@@ -11,7 +11,7 @@ import {
   getBroadcasterArtifact,
   selectManifestResolverOperator,
   type ManifestResolverOperator,
-  type SipaResolverOperatorRecord,
+  type SipaResolverOperatorEntry,
 } from "@obsidion/sdk"
 import { WalletError } from "../engine/errors"
 import { deploymentScanRange } from "./deploymentScanRange"
@@ -36,7 +36,7 @@ export interface SipaDiscoveryNode {
 
 export interface SipaDiscoverySetup {
   /** The selected resolver-operator record (l2Address = the registered sender). */
-  resolver: SipaResolverOperatorRecord
+  resolver: SipaResolverOperatorEntry
   /** The registered Broadcaster address (= the manifest `l2Broadcaster`). */
   broadcaster: AztecAddress
 }
@@ -122,9 +122,9 @@ export async function setupSipaDiscovery(deps: {
  * another table, that record is the one. The owner is the manifest's, so no squatter can pose as it.
  */
 function manifestOperator(
-  records: readonly SipaResolverOperatorRecord[],
+  records: readonly SipaResolverOperatorEntry[],
   manifest: ManifestResolverOperator,
-): SipaResolverOperatorRecord {
+): SipaResolverOperatorEntry {
   const { resolverOperator, forwardingTable } = manifest
   const named =
     resolverOperator &&

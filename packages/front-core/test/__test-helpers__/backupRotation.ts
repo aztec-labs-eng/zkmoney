@@ -31,7 +31,7 @@ export const storedRotation = (over: Partial<BackupRotationStored> = {}): Backup
     record: {
       l2Address: TWO_KEY,
       rollupVersion: "6",
-      publicKey: { x: "11", y: "12" },
+      sharedSecretCommitment: word(11),
       resolverOperator: addr(13),
     },
     namePortalRecipient: TWO_KEY,
@@ -43,7 +43,7 @@ export const storedRotation = (over: Partial<BackupRotationStored> = {}): Backup
   builtOver: {
     l2Address: word(10),
     rollupVersion: "6",
-    publicKey: { x: "11", y: "12" },
+    sharedSecretCommitment: word(11),
     resolverOperator: addr(13),
   },
   expectedKeys: [{ key: { qx: word(14), qy: word(15) }, metadata: "0x" }],
@@ -145,7 +145,7 @@ export function seededRotations(
   db: Database,
   onUnreadable?: (row: UnreadableRotationRead) => void,
 ): SeededRotations {
-  const store = createBackupRotations({ db, ...(onUnreadable && { onUnreadable }) })
+  const store = createBackupRotations({ db, now: () => 0, ...(onUnreadable && { onUnreadable }) })
   const row = async (owner: string, raw?: string) => {
     // Read first, as the store reads before its own writes, so its view holds the records.
     await loadRecords(store.view)

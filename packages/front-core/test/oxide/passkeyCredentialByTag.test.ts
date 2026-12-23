@@ -43,7 +43,6 @@ const resolved: RegistryTagResolution = {
   account: ACCOUNT,
   l2Address: L2,
   rollupId: "1",
-  sipaStealthPublicKey: { x: 1n, y: 2n },
   xmtpAddress: "0x00000000000000000000000000000000000000b0",
 }
 

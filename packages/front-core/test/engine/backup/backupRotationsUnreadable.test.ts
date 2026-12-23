@@ -22,6 +22,7 @@ function rotationsOver(entries: Map<string, string>, hook?: (row: UnreadableRota
   const heard: UnreadableRotationRead[] = []
   const store = createBackupRotations({
     db: openDatabase(memoryBackend(entries)).scoped(NS),
+    now: () => 0,
     onUnreadable: (row) => {
       heard.push(row)
       hook?.(row)

@@ -113,7 +113,7 @@ export interface StoredAddPasskeyIntent {
 export interface StoredUserRecord {
   l2Address: Hex
   rollupVersion: string
-  publicKey: { x: string; y: string }
+  sharedSecretCommitment: Hex
   resolverOperator: Address
 }
 
@@ -167,10 +167,7 @@ export function storeRotation(rotation: PersistedRotation): BackupRotationStored
       record: {
         l2Address: intent.record.l2Address,
         rollupVersion: intent.record.rollupVersion.toString(),
-        publicKey: {
-          x: intent.record.publicKey.x.toString(),
-          y: intent.record.publicKey.y.toString(),
-        },
+        sharedSecretCommitment: intent.record.sharedSecretCommitment,
         resolverOperator: intent.record.resolverOperator,
       },
       namePortalRecipient: intent.namePortalRecipient,
@@ -182,7 +179,7 @@ export function storeRotation(rotation: PersistedRotation): BackupRotationStored
     builtOver: {
       l2Address: builtOver.l2Address,
       rollupVersion: builtOver.rollupVersion.toString(),
-      publicKey: { x: builtOver.publicKey.x.toString(), y: builtOver.publicKey.y.toString() },
+      sharedSecretCommitment: builtOver.sharedSecretCommitment,
       resolverOperator: builtOver.resolverOperator,
     },
     expectedKeys: rotation.expectedKeys.map(({ key, metadata }) => ({
@@ -272,7 +269,7 @@ export function persistedRotation(stored: BackupRotationStored): PersistedRotati
       record: {
         l2Address: intent.record.l2Address,
         rollupVersion: BigInt(intent.record.rollupVersion),
-        publicKey: { x: BigInt(intent.record.publicKey.x), y: BigInt(intent.record.publicKey.y) },
+        sharedSecretCommitment: intent.record.sharedSecretCommitment,
         resolverOperator: intent.record.resolverOperator,
       },
       namePortalRecipient: intent.namePortalRecipient,
@@ -284,7 +281,7 @@ export function persistedRotation(stored: BackupRotationStored): PersistedRotati
     builtOver: {
       l2Address: builtOver.l2Address,
       rollupVersion: BigInt(builtOver.rollupVersion),
-      publicKey: { x: BigInt(builtOver.publicKey.x), y: BigInt(builtOver.publicKey.y) },
+      sharedSecretCommitment: builtOver.sharedSecretCommitment,
       resolverOperator: builtOver.resolverOperator,
     },
     expectedKeys: stored.expectedKeys.map(({ key, metadata }) => ({ key: { ...key }, metadata })),
@@ -575,9 +572,7 @@ function isUserRecord(v: unknown): v is StoredUserRecord {
     isObj(v) &&
     isWord(v.l2Address) &&
     isDecimal(v.rollupVersion) &&
-    isObj(v.publicKey) &&
-    isDecimal(v.publicKey.x) &&
-    isDecimal(v.publicKey.y) &&
+    isWord(v.sharedSecretCommitment) &&
     isAddress(v.resolverOperator)
   )
 }
@@ -1084,6 +1079,7 @@ export function createBackupRotations({
   db,
   after,
   onUnreadable,
+  now,
 }: {
   db: Database
   /**
@@ -1093,6 +1089,8 @@ export function createBackupRotations({
   after?: Promise<unknown>
   /** Hears a saved row that fails its check, before the read fails. */
   onUnreadable?(row: UnreadableRotationRead): void
+  /** Stamps the hold of a row the version step parks. */
+  now: () => number
 }): BackupRotations {
   const saved = (value: unknown, key: string): BackupRotationRecord => {
     if (isRecord(value, key)) return value
@@ -1102,13 +1100,13 @@ export function createBackupRotations({
   }
   const records = strictRecords(db, {
     prefix: "acct/backupRotations",
-    version: 2,
+    version: 3,
     after,
     field: "owner",
     check: rotationRecordOf,
     checkSaved: saved,
     migrate: (from, w, store) =>
-      migrateBackupRotations(from, w, store, { db, toRecord: saved, reads: isRecord }),
+      migrateBackupRotations(from, w, store, { db, toRecord: saved, reads: isRecord, now }),
   })
   return {
     ready: records.ready,

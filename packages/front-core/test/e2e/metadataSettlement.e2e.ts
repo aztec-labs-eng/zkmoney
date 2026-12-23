@@ -9,7 +9,13 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AZTEC_NODE_URL } from "@obsidion/core/constants"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
-import { BroadcasterContract, bootstrapKeyProof, getBroadcasterArtifact } from "@obsidion/sdk"
+import {
+  BroadcasterContract,
+  bootstrapKeyProof,
+  getBroadcasterArtifact,
+  readSipaResolverOperatorEvents,
+  sipaResolverOperatorsOf,
+} from "@obsidion/sdk"
 import { SIPAAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { getBootstrapOwner } from "@obsidion/l1-contracts/account.js"
 import { setResolverOperator } from "@obsidion/l1-contracts/account_metadata_registry.js"
@@ -45,7 +51,12 @@ import {
 import { TokenService } from "../../../sdk/src/services/token/TokenService.js"
 import { frozenRuntimeFromSourceGeneration } from "../../../sdk/src/services/migration/sourceGenerationRuntime.js"
 import { SipaSelfResolver } from "../../../sdk/src/services/sipa/sipaSelfResolve.js"
-import { deriveStealthKey, selfSipaResolverKeys } from "../../src/oxide/oxideAccountKeys"
+import {
+  deriveResolverSharedSecretCommitment,
+  selfSipaResolverKeys,
+} from "../../src/oxide/oxideAccountKeys"
+import { createResolverSharedSecretSealer } from "../../src/oxide/resolverSharedSecretHandover"
+import { standInHandover } from "../../../sdk/test/utils/oxide/handover.js"
 import { EcdsaK256AlphaAuthProvider } from "../../../sdk/src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import {
   buildClaimSponsorPayload,
@@ -248,27 +259,42 @@ describe.each(MODES)("metadata migration through the real relayer", (mode) => {
       await getBroadcasterArtifact(),
       wallet,
     )
-    const resolver = new SipaSelfResolver(selfSipaResolverKeys(new Fr(123456n)))
+    const secret = new Fr(123456n)
+    const resolver = new SipaSelfResolver(selfSipaResolverKeys(secret))
+    // An MLKEM1024-P384 key from the resolver shared secret's vector file, which the record update seals to.
+    const { operatorPublicKey } = JSON.parse(
+      await readFile(
+        new URL("../../../l1-contracts/test/fixtures/resolver_shared_secret.json", import.meta.url),
+        "utf8",
+      ),
+    ) as { operatorPublicKey: Hex }
     const operator = (registry: Hex, client = relayerWallet) =>
-      setResolverOperator(client, publicClient, registry, {
-        publicKey: deriveStealthKey(new Fr(654321n)).publicKey,
-        l2Address: admin.getAddress().toString() as Hex,
-        url: "http://localhost:9999",
-        oxidePortal: d.forwardingTable,
-      })
+      setResolverOperator(
+        client,
+        publicClient,
+        registry,
+        {
+          l2Address: admin.getAddress().toString() as Hex,
+          url: "http://localhost:9999",
+          oxidePortal: d.forwardingTable,
+        },
+        operatorPublicKey,
+      )
     await operator(d.accountMetadataRegistry)
     const bootstrapKey = toHex(Fr.random().toBigInt(), { size: 32 })
     const nameHash = keccak256(toBytes(`settlement-${mode}-${Date.now()}`))
+    const oldSharedSecret = standInHandover(`settlement-${mode}`)
     const oldRecord = {
       l2Address: admin.getAddress().toString() as Hex,
       rollupVersion: sandbox.rollupVersion,
-      publicKey: deriveStealthKey(new Fr(777777n)).publicKey,
+      sharedSecretCommitment: oldSharedSecret.sharedSecretCommitment,
       resolverOperator: relayerWallet.account!.address,
     }
     const { owner } = await registerMigrationIdentity(sandbox, {
       bootstrapKey,
       nameHash,
       record: oldRecord,
+      handover: oldSharedSecret.handover,
     })
     if (mode === "absent") {
       await replaceMetadataRegistry(sandbox, owner)
@@ -441,6 +467,11 @@ describe.each(MODES)("metadata migration through the real relayer", (mode) => {
       recoverRemaining: async () => {},
       remainingComplete: async () => true,
     }
+    const destinationSharedSecretCommitment = await deriveResolverSharedSecretCommitment(
+      secret,
+      destinationResolver.account.address,
+      owner,
+    )
     const serviceFor = (source: MetadataMigrationSource, recoveryOnly = false) =>
       new MetadataMigrationService({
         ...context,
@@ -448,9 +479,20 @@ describe.each(MODES)("metadata migration through the real relayer", (mode) => {
         record: {
           ...oldRecord,
           l2Address: user.getAddress().toString() as Hex,
-          publicKey: resolver.userPublicKey,
+          sharedSecretCommitment: destinationSharedSecretCommitment,
           resolverOperator: destinationResolver.account.address,
         },
+        sealResolverSharedSecret: (context) =>
+          createResolverSharedSecretSealer({
+            publicClient,
+            operatorRecords: async (registry) =>
+              sipaResolverOperatorsOf(
+                await readSipaResolverOperatorEvents(publicClient, registry, {
+                  fromBlock: 0n,
+                  toBlock: await publicClient.getBlockNumber(),
+                }),
+              ),
+          })(secret, context),
         bootstrap: { ...commonFpc, railId: bootstrapRail.railId, policy: bootstrapRail.policy },
         nameClaim: async () => nameClaimGate(witness),
         registrationKeyProof: () => ({

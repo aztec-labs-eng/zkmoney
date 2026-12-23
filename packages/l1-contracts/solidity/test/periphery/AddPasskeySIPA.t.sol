@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {console2} from "forge-std/console2.sol";
+import {Vm} from "forge-std/Vm.sol";
 
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
@@ -66,7 +67,7 @@ abstract contract AddPasskeySIPAFixture is SweepGasFixture {
     );
     vm.startPrank(address(account));
     account.addAuthKey(_passkey(CURRENT_PASSKEY), "");
-    destination.setUserRecord(address(account), _currentRecord());
+    destination.setUserRecord(address(account), _currentRecord(), _handover());
     vm.stopPrank();
   }
 
@@ -76,11 +77,11 @@ abstract contract AddPasskeySIPAFixture is SweepGasFixture {
   }
 
   function _currentRecord() internal view returns (AccountMetadataRegistry.UserRecord memory) {
-    return _record(AccountMetadataRegistry.K1Point(G_X, G_Y), L2_ADDRESS, resolverOperatorAddr, ROLLUP_VERSION);
+    return _record(SHARED_SECRET_COMMITMENT, L2_ADDRESS, resolverOperatorAddr, ROLLUP_VERSION);
   }
 
   function _newRecord() internal view returns (AccountMetadataRegistry.UserRecord memory) {
-    return _record(AccountMetadataRegistry.K1Point(G_X, G_Y), NEW_L2_ADDRESS, resolverOperatorAddr, ROLLUP_VERSION);
+    return _record(SHARED_SECRET_COMMITMENT, NEW_L2_ADDRESS, resolverOperatorAddr, ROLLUP_VERSION);
   }
 
   function _addIntent() internal view returns (AddPasskeyIntent memory) {
@@ -103,7 +104,7 @@ abstract contract AddPasskeySIPAFixture is SweepGasFixture {
     batch[1] = Execution(
       nameRegistry.accountMetadataRegistry(),
       0,
-      abi.encodeCall(AccountMetadataRegistry.setUserRecord, (intent.owner, intent.record))
+      abi.encodeCall(AccountMetadataRegistry.setUserRecord, (intent.owner, intent.record, ""))
     );
     batch[2] = Execution(
       address(namePortal),
@@ -272,7 +273,7 @@ contract AddPasskeySIPATest is AddPasskeySIPAFixture {
   function test_anAddWritesTheRecordToTheCurrentMetadataRegistry() public {
     AccountMetadataRegistry next = new AccountMetadataRegistry(INameRegistry(address(nameRegistry)));
     vm.prank(address(account));
-    next.setUserRecord(address(account), _currentRecord());
+    next.setUserRecord(address(account), _currentRecord(), _handover());
     vm.prank(OWNER);
     nameRegistry.updateAccountMetadataRegistry(address(next));
     (AddPasskeySIPA sipa, bytes memory data, bytes memory proofs) = _fundAdd(_addIntent());
@@ -281,6 +282,31 @@ contract AddPasskeySIPATest is AddPasskeySIPAFixture {
 
     assertEq(next.getUserRecord(address(account)).l2Address, NEW_L2_ADDRESS);
     assertEq(destination.getUserRecord(address(account)).l2Address, L2_ADDRESS);
+  }
+
+  function test_anAddKeepsTheSharedSecretCommitmentAndSealsNoSharedSecret() public {
+    (AddPasskeySIPA sipa, bytes memory data, bytes memory proofs) = _fundAdd(_addIntent());
+
+    vm.recordLogs();
+    sipa.sweep(address(underlying), relayer, data, proofs);
+
+    AccountMetadataRegistry.UserRecord memory record = destination.getUserRecord(address(account));
+    assertEq(record.sharedSecretCommitment, SHARED_SECRET_COMMITMENT);
+    assertEq(record.resolverOperator, resolverOperatorAddr);
+    Vm.Log[] memory logs = vm.getRecordedLogs();
+    for (uint256 i = 0; i < logs.length; i++) {
+      assertNotEq(logs[i].topics[0], AccountMetadataRegistry.ResolverSharedSecretSealed.selector);
+    }
+  }
+
+  function test_anAddIntoARegistryWithoutTheRecordReverts() public {
+    AccountMetadataRegistry empty = new AccountMetadataRegistry(INameRegistry(address(nameRegistry)));
+    vm.prank(OWNER);
+    nameRegistry.updateAccountMetadataRegistry(address(empty));
+    _expectAddNotRun(
+      _addIntent(),
+      abi.encodeWithSelector(Errors.AccountMetadataRegistry__UserRecordNotFound.selector, address(account))
+    );
   }
 
   function test_aFailingBatchRevertsTheSweep() public {
@@ -401,10 +427,11 @@ contract AddPasskeySIPACallGasTest is AddPasskeySIPASubsidyFixture {
   }
 
   /// forge-config: default.isolate = true
-  function test_anAddIntoAnEmptyRegistryWithThreeHalvesOfItsGasEstimateSweepsAtTheRelayerFirstGasLimit() public {
-    AccountMetadataRegistry empty = new AccountMetadataRegistry(INameRegistry(address(nameRegistry)));
-    vm.prank(OWNER);
-    nameRegistry.updateAccountMetadataRegistry(address(empty));
+  function test_anAddOverARecordWithNoL2AddressWithThreeHalvesOfItsGasEstimateSweepsAtTheRelayerFirstGasLimit() public {
+    vm.prank(address(account));
+    destination.setUserRecord(
+      address(account), _record(SHARED_SECRET_COMMITMENT, bytes32(0), resolverOperatorAddr, 0), ""
+    );
     _checkMetadataLengths();
   }
 

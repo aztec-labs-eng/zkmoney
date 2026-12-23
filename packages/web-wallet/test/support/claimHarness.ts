@@ -4,6 +4,7 @@ import { encodeAbiParameters, encodeEventTopics, erc20Abi, type Address, type He
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   createRegistrationRecovery,
+  encodeUserRecord,
   type Session,
   makeRegistrationDepositSeeder,
 } from "@obsidion/front-core"
@@ -34,7 +35,12 @@ export const ENV = {
 export const DERIVATION = {
   sipaAddress: NEW,
   sipaArgs: {},
-  recordData: "0x1234" as Hex,
+  recordData: encodeUserRecord(OWNER, HASH, {
+    l2Address: L2,
+    rollupVersion: 1n,
+    sharedSecretCommitment: HASH,
+    resolverOperator: ENV.resolverOperator,
+  }),
   registrationData: "0x1234" as Hex,
   sharedSecretSalt: HASH,
   recipientCommitment: HASH,
@@ -127,6 +133,8 @@ export function claimHarness(session: Session, tag = "demo") {
         getCode: async () => undefined,
       } as never,
       deriveRegistrationSipa: h.derive,
+      // L1 emits the handover without reading it, so a stand-in of its size serves.
+      sealResolverSharedSecret: async () => `0x01${"ab".repeat(1713)}`,
       turn: session.page.registrationTurn,
       seedSipaDeposit: makeRegistrationDepositSeeder(session.sipaDeposits, {
         feeToken: TOKEN,

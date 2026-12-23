@@ -33,34 +33,23 @@ contract ResolutionTest is RegistriesTestBase {
     fixtureRecoveryCommitment = RecoveryCommitmentLib.deriveRecoveryCommitment(FIXTURE_SHARED_SECRET_SALT, userAddr);
   }
 
-  function _writeK1(bytes32[] memory inputs, uint256 offset, AccountMetadataRegistry.K1Point memory point)
-    internal
-    pure
-  {
-    inputs[offset] = bytes32(point.x & type(uint128).max);
-    inputs[offset + 1] = bytes32(point.x >> 128);
-    inputs[offset + 2] = bytes32(point.y & type(uint128).max);
-    inputs[offset + 3] = bytes32(point.y >> 128);
-  }
-
   function _serialize(Resolver.ResolutionPublicInputs memory resolution) internal pure returns (bytes32[] memory) {
-    bytes32[] memory inputs = new bytes32[](12);
+    bytes32[] memory inputs = new bytes32[](6);
     inputs[0] = resolution.recipientCommitment;
     inputs[1] = resolution.sharedSecretSalt;
-    _writeK1(inputs, 2, resolution.userPublicKey);
-    inputs[6] = resolution.userL2Address;
-    _writeK1(inputs, 7, resolution.resolverPublicKey);
-    inputs[11] = bytes32(uint256(resolution.day));
+    inputs[2] = resolution.sharedSecretCommitment;
+    inputs[3] = bytes32(uint256(uint160(resolution.account)));
+    inputs[4] = resolution.userL2Address;
+    inputs[5] = bytes32(uint256(resolution.day));
     return inputs;
   }
 
   function _validResolution() internal view returns (Resolver.ResolutionPublicInputs memory resolution) {
     resolution.recipientCommitment = FIXTURE_RECIPIENT_COMMITMENT;
     resolution.sharedSecretSalt = FIXTURE_SHARED_SECRET_SALT;
-    resolution.userPublicKey = AccountMetadataRegistry.K1Point(USER_PUBLIC_KEY_X, USER_PUBLIC_KEY_Y);
+    resolution.sharedSecretCommitment = USER_SHARED_SECRET_COMMITMENT;
+    resolution.account = userAddr;
     resolution.userL2Address = USER_L2_ADDRESS;
-    resolution.resolverPublicKey =
-      AccountMetadataRegistry.K1Point(RESOLVER_OPERATOR_PUBLIC_KEY_X, RESOLVER_OPERATOR_PUBLIC_KEY_Y);
     // forge-lint: disable-next-line(unsafe-typecast)
     resolution.day = uint32(block.timestamp / SECONDS_PER_DAY);
   }
@@ -282,19 +271,31 @@ contract ResolutionTest is RegistriesTestBase {
     resolver.resolveWithProof(_response(resolution), abi.encode(NAME_HASH, false));
   }
 
-  function test_resolveWithProof_revertsOnUserKeyXMismatch() public {
+  function test_resolveWithProof_revertsOnAccountMismatch() public {
+    _registerUser(userAddr2, NAME_HASH_2, _recordFixture2());
     Resolver.ResolutionPublicInputs memory resolution = _validResolution();
-    resolution.userPublicKey.x ^= 1;
+    resolution.account = userAddr2;
     bytes memory response = _response(resolution);
 
     vm.expectRevert(Errors.Resolver__UserRecordMismatch.selector);
     resolver.resolveWithProof(response, abi.encode(NAME_HASH, false));
   }
 
-  function test_resolveWithProof_revertsOnUserKeyYMismatch() public {
+  function test_resolveWithProof_revertsOnSharedSecretCommitmentMismatch() public {
     Resolver.ResolutionPublicInputs memory resolution = _validResolution();
-    resolution.userPublicKey.y ^= 1;
+    resolution.sharedSecretCommitment = keccak256("another-shared-secret-commitment");
     bytes memory response = _response(resolution);
+
+    vm.expectRevert(Errors.Resolver__UserRecordMismatch.selector);
+    resolver.resolveWithProof(response, abi.encode(NAME_HASH, false));
+  }
+
+  function test_resolveWithProof_revertsOnThePreviousSharedSecretCommitment() public {
+    bytes memory response = _response(_validResolution());
+    vm.prank(userAddr);
+    metadataRegistry.updateResolution(
+      userAddr, resolverOperatorAddr, keccak256("alice-shared-secret-v2"), _handover("v2")
+    );
 
     vm.expectRevert(Errors.Resolver__UserRecordMismatch.selector);
     resolver.resolveWithProof(response, abi.encode(NAME_HASH, false));
@@ -309,21 +310,13 @@ contract ResolutionTest is RegistriesTestBase {
     resolver.resolveWithProof(response, abi.encode(NAME_HASH, false));
   }
 
-  function test_resolveWithProof_revertsOnResolverOperatorKeyMismatch() public {
-    Resolver.ResolutionPublicInputs memory resolution = _validResolution();
-    resolution.resolverPublicKey.y ^= 1;
-    bytes memory response = _response(resolution);
-
-    vm.expectRevert(Errors.Resolver__ResolverOperatorRecordMismatch.selector);
-    resolver.resolveWithProof(response, abi.encode(NAME_HASH, false));
-  }
-
-  function test_resolveWithProof_revertsOnTamperedKeyLimb() public {
+  function test_resolveWithProof_revertsOnAnAccountWordAbove160Bits() public {
     bytes32[] memory inputs = _serialize(_validResolution());
-    inputs[3] = bytes32(uint256(inputs[3]) ^ 1);
+    inputs[3] = bytes32(uint256(inputs[3]) | (1 << 160));
+    bytes memory response = abi.encode(PROOF, inputs, _sipa());
 
     vm.expectRevert(Errors.Resolver__UserRecordMismatch.selector);
-    resolver.resolveWithProof(abi.encode(PROOF, inputs, address(0)), abi.encode(NAME_HASH, false));
+    resolver.resolveWithProof(response, abi.encode(NAME_HASH, false));
   }
 
   function test_recoveryCommitmentBindsTheNameOwner() public {
@@ -331,6 +324,8 @@ contract ResolutionTest is RegistriesTestBase {
     _registerUser(userAddr2, NAME_HASH_2, record2);
 
     Resolver.ResolutionPublicInputs memory resolution = _validResolution();
+    resolution.account = userAddr2;
+    resolution.sharedSecretCommitment = record2.sharedSecretCommitment;
     resolution.userL2Address = record2.l2Address;
 
     bytes32 ownerBound = RecoveryCommitmentLib.deriveRecoveryCommitment(FIXTURE_SHARED_SECRET_SALT, userAddr2);

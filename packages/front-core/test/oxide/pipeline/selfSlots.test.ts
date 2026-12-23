@@ -15,13 +15,18 @@ import {
   SipaSelfResolver,
 } from "@obsidion/sdk"
 import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
-import { deriveSelfSipaKey, selfSipaResolverKeys } from "../../../src/oxide/oxideAccountKeys"
+import {
+  deriveResolverSharedSecret,
+  deriveSelfSipaKey,
+  selfSipaResolverKeys,
+} from "../../../src/oxide/oxideAccountKeys"
 import {
   createResolverWindow,
   findOwnSlot,
   RESOLVER_LOOKBACK_DAYS,
   SELF_SLOTS,
   selfDeployment,
+  type ResolverPaymentKeys,
 } from "../../../src/oxide/resolverPayments"
 import {
   DAI,
@@ -45,19 +50,18 @@ async function ownSlot(w: PipelineWorld, day: number, slot: number) {
   return { ...sipa, publish: () => w.l2.emit(L2_TOKEN, RECIPIENT, sipa) }
 }
 
-const keysOf = (w: PipelineWorld) => ({
-  stealthScalar: w.stealth.scalar,
+const KEYS: ResolverPaymentKeys = {
+  resolverSharedSecret: (operator) => deriveResolverSharedSecret(MSK, operator),
   selfSipaKey: KEY,
   recipient: RECIPIENT,
-})
+}
 
 /** A scan with the window the scan task gives it, on chain day `today`. */
 function scanOn(w: PipelineWorld, today: number) {
   const window = createResolverWindow(SELF_SLOTS)
-  const keys = keysOf(w)
   return w.scan({
     selfCandidates: (deployment, records, salts) =>
-      window(keys, [deployment], records, today * DAY_MS, salts),
+      window(KEYS, [deployment], records, today * DAY_MS, salts),
   })
 }
 
@@ -115,15 +119,9 @@ describe("the self window", () => {
 
 describe("SELF_SLOTS", () => {
   it("derives the address the hand-out's SipaSelfResolver resolves, from the same master secret", async () => {
-    const w = await pipelineWorld()
     const deployment = selfDeployment(TUPLE, DEPOSIT_IMPL, RECOVERY_ACCOUNT, [DAI_ROW.token])!
     const day = epochDay(Math.floor(Date.now() / 1000))
-    const [candidate] = await createResolverWindow(SELF_SLOTS)(
-      keysOf(w),
-      [deployment],
-      [],
-      Date.now(),
-    )
+    const [candidate] = await createResolverWindow(SELF_SLOTS)(KEYS, [deployment], [], Date.now())
     const resolved = await new SipaSelfResolver(selfSipaResolverKeys(MSK)).resolve(
       RECIPIENT,
       day,
@@ -149,20 +147,19 @@ describe("SELF_SLOTS", () => {
   })
 
   it("keeps a slot whose salt another account of the same master secret recorded", async () => {
-    const w = await pipelineWorld()
     const deployment = selfDeployment(TUPLE, DEPOSIT_IMPL, RECOVERY_ACCOUNT, [DAI_ROW.token])!
     const previous = AztecAddress.fromStringUnsafe(`0x${"0b".repeat(32)}`)
     const window = createResolverWindow(SELF_SLOTS)
     const now = Date.now()
-    const [theirs] = await window({ ...keysOf(w), recipient: previous }, [deployment], [], now)
-    const [ours] = await window(keysOf(w), [deployment], [], now)
+    const [theirs] = await window({ ...KEYS, recipient: previous }, [deployment], [], now)
+    const [ours] = await window(KEYS, [deployment], [], now)
     const record = {
       sipaAddress: theirs!.sipaAddress,
       messageSecret: theirs!.messageSecret,
       recipientL2Address: previous.toString(),
     } as SipaDeposit
 
-    const candidates = await window(keysOf(w), [deployment], [record], now)
+    const candidates = await window(KEYS, [deployment], [record], now)
 
     expect(ours!.messageSecret).toBe(theirs!.messageSecret)
     expect(candidates.map((c) => c.sipaAddress)).toContain(ours!.sipaAddress)
@@ -182,7 +179,7 @@ describe("the pasted-address search", () => {
     const pasted = await ownSlot(w, today - 60, 6)
     const records = await w.records()
     const search = (fromDay: number, known: ReadonlySet<string> = salts) =>
-      findOwnSlot(keysOf(w), deployment, pasted.address, records, known, fromDay, today)
+      findOwnSlot(KEYS, deployment, pasted.address, records, known, fromDay, today)
 
     expect(await search(today - 90)).toMatchObject({
       day: today - 60,
@@ -202,7 +199,7 @@ describe("the pasted-address search", () => {
     )
     const pasted = await ownSlot(w, day, 61)
     const salts = new Set(published.map((p) => p.salt.toString()))
-    const found = await findOwnSlot(keysOf(w), deployment, pasted.address, [], salts, day, day)
+    const found = await findOwnSlot(KEYS, deployment, pasted.address, [], salts, day, day)
     expect(found).toMatchObject({ day, nonce: selfSipaNonce(61) })
   })
 })

@@ -15,11 +15,7 @@ import { BaseError, ContractFunctionZeroDataError } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
 import { AccountMetadataRegistryAbi, NameRegistryAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { getBootstrapOwner } from "@obsidion/l1-contracts/account.js"
-import {
-  getUserRecord,
-  hasUserRecord,
-  type K1PointArg,
-} from "@obsidion/l1-contracts/account_metadata_registry.js"
+import { getUserRecord, hasUserRecord } from "@obsidion/l1-contracts/account_metadata_registry.js"
 import { readUserAddress } from "@obsidion/l1-contracts/name_registry.js"
 import { chunkedContractEvents } from "../helpers/l1Logs.js"
 
@@ -35,14 +31,6 @@ export interface RegistryUserRecord {
   bootstrapOwner: Address
   /** The recipient's Aztec L2 account address (32-byte field element as hex). */
   l2Address: Hex
-  /**
-   * The recipient's secp256k1 SIPA deposit key (`K1Point`, x‖y serialization)
-   * used to derive stealth deposit addresses. This is NOT the legacy Aztec
-   * `masterTaggingPublicKey` — different key, different curve (secp256k1 vs
-   * Grumpkin), different serialization. The old field name must never be reused
-   * for this value.
-   */
-  sipaStealthPublicKey: K1PointArg
   /** Rollup the record is scoped to; a mismatch means the recipient is stale. */
   rollupVersion: bigint
 }
@@ -75,7 +63,6 @@ export async function readUserByNameHash(
     account,
     bootstrapOwner,
     l2Address: record.l2Address,
-    sipaStealthPublicKey: record.publicKey,
     rollupVersion: record.rollupVersion,
   }
 }

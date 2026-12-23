@@ -10,6 +10,7 @@ import {
   createRegistrationSipaDeriver,
 } from "../../oxide/oxideRegistrationDeps"
 import { deriveBootstrapKey } from "../../oxide/oxideAccountKeys"
+import { createResolverSharedSecretSealer } from "../../oxide/resolverSharedSecretHandover"
 import { metadataMigrationBinding } from "../../oxide/metadataMigrationBinding"
 import { pubkeyToR1KeyArg } from "../../oxide/oxideWebAuthn"
 import type { AccountRecord } from "../account/account"
@@ -171,6 +172,10 @@ export async function registrationSessionDeps(
       tuple,
       mints: true,
     }),
+    sealResolverSharedSecret: createResolverSharedSecretSealer({
+      publicClient,
+      operatorRecords: (registry) => page.chain.scans.operatorRecords(registry, tuple).read(),
+    }),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
     credentialId: await requireCredentialId(own.accountRecord),
@@ -225,6 +230,10 @@ export async function buildRetrySignDeps(
       publicClient,
       env,
       tuple,
+    }),
+    sealResolverSharedSecret: createResolverSharedSecretSealer({
+      publicClient,
+      operatorRecords: (registry) => page.chain.scans.operatorRecords(registry, tuple).read(),
     }),
     seedSipaDeposit: makeRegistrationDepositSeeder(deposits, {
       feeToken: env.feeToken,

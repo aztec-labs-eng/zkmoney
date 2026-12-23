@@ -6,21 +6,23 @@ import {
   encodeAbiParameters,
   encodeFunctionData,
   keccak256,
+  sha256,
   zeroHash,
 } from 'viem';
 
 import { AccountMetadataRegistryAbi } from './artifacts.js';
 
-export type K1PointArg = { x: bigint; y: bigint };
 export type UserRecordArg = {
   l2Address: Hex;
   rollupVersion: bigint;
-  publicKey: K1PointArg;
+  /** The commitment to the account's resolver shared secret (`deriveSharedSecretCommitment` in resolver_shared_secret.ts). */
+  sharedSecretCommitment: Hex;
   /** Which gateway operator serves this user (keys the ResolverOperator entry). */
   resolverOperator: Address;
 };
 export type ResolverOperatorArg = {
-  publicKey: K1PointArg;
+  /** The SHA-256 of the operator's public key, which `ResolverOperatorUpdated` carries. */
+  publicKeyHash: Hex;
   l2Address: Hex;
   url: string;
   /** The operator's forwarding table. The resolver reads the table of its deposit factory, not this one. */
@@ -33,14 +35,7 @@ export const RECORD_ABI = [
     components: [
       { name: 'l2Address', type: 'bytes32' },
       { name: 'rollupVersion', type: 'uint256' },
-      {
-        name: 'publicKey',
-        type: 'tuple',
-        components: [
-          { name: 'x', type: 'uint256' },
-          { name: 'y', type: 'uint256' },
-        ],
-      },
+      { name: 'sharedSecretCommitment', type: 'bytes32' },
       { name: 'resolverOperator', type: 'address' },
     ],
   },
@@ -58,11 +53,17 @@ export function userRecordStateHash(record?: UserRecordArg): Hex {
 
 // Calldata builders for the user-or-controller-gated record functions. A user calls them from their 4337 account, so
 // these are meant to be wrapped in an account `execute` / UserOp.
-export function encodeSetUserRecord(user: Address, record: UserRecordArg): Hex {
+
+/**
+ * A write that creates the record or changes its shared secret commitment or operator takes the shared secret's handover
+ * (`sealResolverSharedSecret` in resolver_shared_secret.ts). Any other write takes none, or a handover that re-seals the
+ * same shared secret.
+ */
+export function encodeSetUserRecord(user: Address, record: UserRecordArg, handover: Hex = '0x'): Hex {
   return encodeFunctionData({
     abi: AccountMetadataRegistryAbi as any,
     functionName: 'setUserRecord',
-    args: [user, record],
+    args: [user, record, handover],
   });
 }
 
@@ -74,19 +75,20 @@ export function encodeUpdateL2Address(user: Address, l2Address: Hex, rollupVersi
   });
 }
 
-export function encodeUpdatePublicKey(user: Address, publicKey: K1PointArg): Hex {
+/**
+ * Moves the user to `resolverOperator` with a new shared secret, or re-seals the current one, with a handover sealed to
+ * that operator.
+ */
+export function encodeUpdateResolution(
+  user: Address,
+  resolverOperator: Address,
+  sharedSecretCommitment: Hex,
+  handover: Hex,
+): Hex {
   return encodeFunctionData({
     abi: AccountMetadataRegistryAbi as any,
-    functionName: 'updatePublicKey',
-    args: [user, publicKey],
-  });
-}
-
-export function encodeUpdateUserResolverOperator(user: Address, resolverOperator: Address): Hex {
-  return encodeFunctionData({
-    abi: AccountMetadataRegistryAbi as any,
-    functionName: 'updateUserResolverOperator',
-    args: [user, resolverOperator],
+    functionName: 'updateResolution',
+    args: [user, resolverOperator, sharedSecretCommitment, handover],
   });
 }
 
@@ -118,45 +120,49 @@ export async function readResolverOperator(
   registry: Address,
   resolverOperator: Address,
 ): Promise<ResolverOperatorArg> {
-  const [publicKey, l2Address, url, oxidePortal] = (await publicClient.readContract({
+  const [publicKeyHash, l2Address, url, oxidePortal] = (await publicClient.readContract({
     address: registry,
     abi: AccountMetadataRegistryAbi,
     functionName: 'resolverOperators',
     args: [resolverOperator],
-  } as any)) as [K1PointArg, Hex, string, Address];
-  return { publicKey, l2Address, url, oxidePortal };
+  } as any)) as [Hex, Hex, string, Address];
+  return { publicKeyHash, l2Address, url, oxidePortal };
 }
 
-/// Write `user`'s record; `walletClient` must sign as `user` or as the blessed registration controller.
+/// Write `user`'s record; `walletClient` must sign as `user` or as the blessed registration controller. `handover`
+/// follows the rule of `encodeSetUserRecord`.
 export async function setUserRecord(
   walletClient: WalletClient,
   publicClient: PublicClient,
   registry: Address,
   user: Address,
   record: UserRecordArg,
+  handover: Hex = '0x',
 ): Promise<void> {
   const hash = await walletClient.writeContract({
     address: registry,
     abi: AccountMetadataRegistryAbi as any,
     functionName: 'setUserRecord',
-    args: [user, record],
+    args: [user, record, handover],
   } as any);
   await publicClient.waitForTransactionReceipt({ hash });
 }
 
-/// Create or replace the caller's resolver-operator entry — an upsert keyed by msg.sender. Discovery is via
+/// Create or replace the caller's resolver-operator entry — an upsert keyed by msg.sender. The entry stores the
+/// SHA-256 of `publicKey`, and `ResolverOperatorUpdated` carries the key itself. Discovery is via
 /// `ResolverOperatorUpdated` events; the registry keeps no operator enumeration.
 export async function setResolverOperator(
   walletClient: WalletClient,
   publicClient: PublicClient,
   registry: Address,
-  entry: ResolverOperatorArg,
+  entry: Omit<ResolverOperatorArg, 'publicKeyHash'>,
+  publicKey: Hex,
 ): Promise<void> {
   const hash = await walletClient.writeContract({
     address: registry,
     abi: AccountMetadataRegistryAbi,
     functionName: 'setResolverOperator',
-    args: [entry],
+    args: [{ ...entry, publicKeyHash: sha256(publicKey) }, publicKey],
   } as any);
   await publicClient.waitForTransactionReceipt({ hash });
 }

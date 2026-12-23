@@ -4,13 +4,29 @@ import { MAX_NONCE } from '@obsidion/core/constants';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import pg from 'pg';
-import type { Hex } from 'viem';
+import type { Address, Hex } from 'viem';
 
 import { LmdbResolverStore } from './lmdb_resolver_store.js';
 import { PgResolverStore } from './pg_resolver_store.js';
-import type { ResolverStore } from './resolver_store.js';
+import type { IndexedHandover, ResolverStore } from './resolver_store.js';
 
 const USER = '0x00000000000000000000000000000000000000000000000000000000000a11ce' as Hex;
+const REGISTRY = '0x00000000000000000000000000000000000000E2' as Address;
+const OTHER_REGISTRY = '0x00000000000000000000000000000000000000f2' as Address;
+const OPERATOR = '0x00000000000000000000000000000000000000E4' as Address;
+const OTHER_OPERATOR = '0x00000000000000000000000000000000000000f4' as Address;
+const ALICE = '0x00000000000000000000000000000000000000Aa' as Address;
+const BOB = '0x00000000000000000000000000000000000000bb' as Address;
+
+/** A handover of `account` whose bytes are `byte` repeated, at `blockNumber` and `logIndex`. */
+function handover(account: Address, byte: number, blockNumber: bigint, logIndex = 0): IndexedHandover {
+  return { account, handover: `0x${byte.toString(16).padStart(2, '0').repeat(1714)}`, blockNumber, logIndex };
+}
+
+/** `handover` as the store returns it, with a lowercase account. */
+function stored(indexed: IndexedHandover): IndexedHandover {
+  return { ...indexed, account: indexed.account.toLowerCase() as Address };
+}
 
 type ContractHooks = {
   openStore: () => Promise<ResolverStore>;
@@ -77,6 +93,47 @@ function describeResolverStoreContract(name: string, { openStore, setNonceCount 
       expect(await store.nextNonce(USER, 12)).toBe(1);
     });
   });
+
+  describe(`${name} handover index`, () => {
+    let store: ResolverStore;
+
+    beforeEach(async () => {
+      store = await openStore();
+    });
+    afterEach(async () => {
+      await store.close();
+    });
+
+    it('holds nothing before the first write', async () => {
+      expect(await store.readHandover(REGISTRY, ALICE, OPERATOR)).toEqual({});
+      expect(await store.readHandoverCursor(REGISTRY, OPERATOR)).toBeUndefined();
+    });
+
+    it('keeps the latest handover of each account and moves the cursor only forward', async () => {
+      const latest = handover(ALICE, 2, 5n, 2);
+      await store.writeHandovers(REGISTRY, OPERATOR, [handover(ALICE, 1, 5n, 1), latest, handover(BOB, 3, 3n)], 10n);
+      await store.writeHandovers(REGISTRY, OPERATOR, [handover(ALICE, 4, 4n, 9)], 8n);
+      expect(await store.readHandover(REGISTRY, ALICE, OPERATOR)).toEqual({ cursor: 10n, handover: stored(latest) });
+      expect(await store.readHandover(REGISTRY, BOB, OPERATOR)).toEqual({ cursor: 10n, handover: stored(handover(BOB, 3, 3n)) });
+
+      const later = handover(ALICE, 5, 12n);
+      await store.writeHandovers(REGISTRY, OPERATOR, [later], 20n);
+      await store.writeHandovers(REGISTRY, OPERATOR, [], 30n);
+      expect(await store.readHandover(REGISTRY, ALICE.toLowerCase() as Address, OPERATOR)).toEqual({
+        cursor: 30n,
+        handover: stored(later),
+      });
+      expect(await store.readHandoverCursor(REGISTRY, OPERATOR)).toBe(30n);
+    });
+
+    it('keeps each registry and operator apart', async () => {
+      await store.writeHandovers(REGISTRY, OPERATOR, [handover(ALICE, 1, 5n)], 10n);
+      await store.writeHandovers(OTHER_REGISTRY, OPERATOR, [], 4n);
+      expect(await store.readHandover(OTHER_REGISTRY, ALICE, OPERATOR)).toEqual({ cursor: 4n });
+      expect(await store.readHandover(REGISTRY, ALICE, OTHER_OPERATOR)).toEqual({});
+      expect(await store.readHandover(REGISTRY, BOB, OPERATOR)).toEqual({ cursor: 10n });
+    });
+  });
 }
 
 describeResolverStoreContract('LmdbResolverStore', {
@@ -103,7 +160,7 @@ const PG_URL = process.env.OXIDE_TEST_PG_URL;
   describeResolverStoreContract('PgResolverStore', {
     openStore: async () => {
       const store = await PgResolverStore.open(PG_URL!, { poolMax: 5 });
-      await pool.query('TRUNCATE nonces');
+      await pool.query('TRUNCATE nonces, handovers, handover_cursors');
       return store;
     },
     setNonceCount: async (_store, user, day, n) => {

@@ -13,12 +13,13 @@ const USDC = '0x00000000000000000000000000000000000000d2' as Address;
 const DAI_PORTAL = '0x00000000000000000000000000000000000000a1' as Address;
 const USDC_PORTAL = '0x00000000000000000000000000000000000000a2' as Address;
 const ROLLUP = '0x00000000000000000000000000000000000000b1';
+const CHAIN_ID = 31337n;
 
 /** A deposit factory on a table of rollup version 5 that routes each token of `rows` to its portal, on the canonical
  *  rollup. */
 function client(
   rows: Record<Address, Address>,
-  chain: { frozen?: Address[]; canonicalRollup?: string; chainId?: bigint } = {},
+  chain: { frozen?: Address[]; canonicalRollup?: string } = {},
 ) {
   const readContract = ({
     address,
@@ -54,21 +55,18 @@ function client(
     }
     throw new Error(`unexpected read ${functionName}`);
   };
-  return {
-    readContract,
-    getChainId: () => Promise.resolve(Number(chain.chainId ?? 31337n)),
-  } as unknown as PublicClient;
+  return { readContract } as unknown as PublicClient;
 }
 
 describe('undepositableReason', () => {
   it('accepts a deposit row with an open portal on the canonical rollup', async () => {
     await expect(
-      undepositableReason(client({ [DAI]: DAI_PORTAL }), DEPOSIT_FACTORY, 5n, [DAI]),
+      undepositableReason(client({ [DAI]: DAI_PORTAL }), CHAIN_ID, DEPOSIT_FACTORY, 5n, [DAI]),
     ).resolves.toBeUndefined();
   });
 
   it('refuses a table for another rollup version', async () => {
-    await expect(undepositableReason(client({ [DAI]: DAI_PORTAL }), DEPOSIT_FACTORY, 4n, [DAI])).resolves.toMatch(
+    await expect(undepositableReason(client({ [DAI]: DAI_PORTAL }), CHAIN_ID, DEPOSIT_FACTORY, 4n, [DAI])).resolves.toMatch(
       /rollup version 4, but .* serves 5/,
     );
   });
@@ -76,31 +74,32 @@ describe('undepositableReason', () => {
   it('refuses a frozen portal and a portal whose rollup is not canonical', async () => {
     const rows = { [DAI]: DAI_PORTAL };
     await expect(
-      undepositableReason(client(rows, { frozen: [DAI_PORTAL] }), DEPOSIT_FACTORY, 5n, [DAI]),
+      undepositableReason(client(rows, { frozen: [DAI_PORTAL] }), CHAIN_ID, DEPOSIT_FACTORY, 5n, [DAI]),
     ).resolves.toMatch(/frozen/);
     const newRollup = '0x00000000000000000000000000000000000000b2';
     await expect(
-      undepositableReason(client(rows, { canonicalRollup: newRollup }), DEPOSIT_FACTORY, 5n, [DAI]),
+      undepositableReason(client(rows, { canonicalRollup: newRollup }), CHAIN_ID, DEPOSIT_FACTORY, 5n, [DAI]),
     ).resolves.toMatch(/canonical/);
   });
 
   it('accepts a table while one deposit token can still deposit', async () => {
     const rows = { [DAI]: DAI_PORTAL, [USDC]: USDC_PORTAL };
     await expect(
-      undepositableReason(client(rows, { frozen: [DAI_PORTAL] }), DEPOSIT_FACTORY, 5n, [DAI, USDC]),
+      undepositableReason(client(rows, { frozen: [DAI_PORTAL] }), CHAIN_ID, DEPOSIT_FACTORY, 5n, [DAI, USDC]),
     ).resolves.toBeUndefined();
   });
 
   it('accepts USDC and USDT on mainnet through the DAI row', async () => {
     const rows = { [MAINNET_DAI.toString() as Address]: DAI_PORTAL };
-    const mainnet = client(rows, { chainId: MAINNET_CHAIN_ID });
     const tokens = [MAINNET_USDC, MAINNET_USDT].map(token => token.toString() as Address);
-    await expect(undepositableReason(mainnet, DEPOSIT_FACTORY, 5n, tokens)).resolves.toBeUndefined();
-    await expect(undepositableReason(client(rows), DEPOSIT_FACTORY, 5n, tokens)).resolves.toMatch(/lists no deposit/);
+    await expect(
+      undepositableReason(client(rows), MAINNET_CHAIN_ID, DEPOSIT_FACTORY, 5n, tokens),
+    ).resolves.toBeUndefined();
+    await expect(undepositableReason(client(rows), CHAIN_ID, DEPOSIT_FACTORY, 5n, tokens)).resolves.toMatch(/lists no deposit/);
   });
 
   it('refuses a table that routes no deposit token', async () => {
-    await expect(undepositableReason(client({ [DAI]: DAI_PORTAL }), DEPOSIT_FACTORY, 5n, [USDC])).resolves.toMatch(
+    await expect(undepositableReason(client({ [DAI]: DAI_PORTAL }), CHAIN_ID, DEPOSIT_FACTORY, 5n, [USDC])).resolves.toMatch(
       /lists no deposit/,
     );
   });
@@ -110,6 +109,12 @@ describe('readRegistration', () => {
   const NAME_REGISTRY = '0x00000000000000000000000000000000000000e1' as Address;
   const METADATA_REGISTRY = '0x00000000000000000000000000000000000000e2' as Address;
   const OWNER = '0x00000000000000000000000000000000000000e3' as Address;
+  const RECORD = {
+    l2Address: `0x${'11'.repeat(32)}`,
+    rollupVersion: 5n,
+    sharedSecretCommitment: `0x${'22'.repeat(32)}`,
+    resolverOperator: '0x00000000000000000000000000000000000000e4',
+  };
 
   function registry(owners: Record<Hex, Address>, recordHolders: Address[]) {
     const readContract = ({ functionName, args }: { functionName: string; args?: [Hex] }) => {
@@ -120,11 +125,21 @@ describe('readRegistration', () => {
           return Promise.resolve(METADATA_REGISTRY);
         case 'hasUserRecord':
           return Promise.resolve(recordHolders.includes(args![0] as Address));
+        case 'getUserRecord':
+          return Promise.resolve(RECORD);
       }
       throw new Error(`unexpected read ${functionName}`);
     };
     return { readContract } as unknown as PublicClient;
   }
+
+  it('returns the owner, its record and the metadata registry that holds it', async () => {
+    await expect(readRegistration(registry({ [zeroHash]: OWNER }, [OWNER]), NAME_REGISTRY, zeroHash)).resolves.toEqual({
+      registry: METADATA_REGISTRY,
+      userAddress: OWNER,
+      user: RECORD,
+    });
+  });
 
   it('returns the reason for a name that has no owner', async () => {
     await expect(readRegistration(registry({}, [OWNER]), NAME_REGISTRY, zeroHash)).resolves.toBe(

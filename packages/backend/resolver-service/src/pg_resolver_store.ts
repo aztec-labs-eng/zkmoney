@@ -4,9 +4,15 @@ import { MAX_NONCE } from '@obsidion/core/constants';
 
 import { readFile } from 'node:fs/promises';
 import pg from 'pg';
-import type { Hex } from 'viem';
+import { type Address, type Hex, bytesToHex, hexToBytes } from 'viem';
 
-import { EXPIRATION_TIME_DAYS, type ResolverStore } from './resolver_store.js';
+import {
+  EXPIRATION_TIME_DAYS,
+  type HandoverLookup,
+  type IndexedHandover,
+  type ResolverStore,
+  latestHandovers,
+} from './resolver_store.js';
 
 export type PgResolverStoreOptions = {
   /** Pool size. The gateway runs 1 connection per instance. */
@@ -19,8 +25,10 @@ export type PgResolverStoreOptions = {
 };
 
 /**
- * Postgres-backed {@link ResolverStore}: one shared store for the auto-scaling gateway fleet. Every mutation is a
- * single guarded statement so concurrent instances can't hand out duplicate nonces.
+ * Postgres-backed {@link ResolverStore}: one shared store for the auto-scaling gateway fleet and the indexer. Each
+ * nonce allocation is a single guarded statement so concurrent instances can't hand out duplicate nonces. Each index
+ * write is one transaction that keeps the latest handovers and moves the cursor only forward, so overlapping runs
+ * leave the same index.
  *
  * @dev Query configs never set `name`: named prepared statements pin an RDS Proxy client connection to one backend
  * connection, defeating pooling.
@@ -96,6 +104,21 @@ export class PgResolverStore implements ResolverStore {
         n INTEGER NOT NULL,
         PRIMARY KEY (user_address, day)
       );
+      CREATE TABLE IF NOT EXISTS ${this.#table('handovers')} (
+        registry TEXT NOT NULL,
+        operator TEXT NOT NULL,
+        account TEXT NOT NULL,
+        handover BYTEA NOT NULL,
+        block_number BIGINT NOT NULL,
+        log_index INTEGER NOT NULL,
+        PRIMARY KEY (registry, operator, account)
+      );
+      CREATE TABLE IF NOT EXISTS ${this.#table('handover_cursors')} (
+        registry TEXT NOT NULL,
+        operator TEXT NOT NULL,
+        block_number BIGINT NOT NULL,
+        PRIMARY KEY (registry, operator)
+      );
     `);
   }
 
@@ -127,5 +150,92 @@ export class PgResolverStore implements ResolverStore {
       values: [currentDay - EXPIRATION_TIME_DAYS],
     });
     return res.rowCount ?? 0;
+  }
+
+  async readHandover(registry: Address, account: Address, operator: Address): Promise<HandoverLookup> {
+    // One statement reads both under one snapshot.
+    const res = await this.pool.query<{
+      cursor: string | null;
+      handover: Buffer | null;
+      block_number: string | null;
+      log_index: number | null;
+    }>({
+      text: `
+        SELECT c.block_number AS cursor, h.handover, h.block_number, h.log_index
+        FROM (SELECT 1) AS one
+        LEFT JOIN ${this.#table('handover_cursors')} c ON c.registry = $1 AND c.operator = $2
+        LEFT JOIN ${this.#table('handovers')} h ON h.registry = $1 AND h.operator = $2 AND h.account = $3
+      `,
+      values: [registry.toLowerCase(), operator.toLowerCase(), account.toLowerCase()],
+    });
+    const row = res.rows[0];
+    return {
+      cursor: row.cursor === null ? undefined : BigInt(row.cursor),
+      handover:
+        row.handover === null
+          ? undefined
+          : {
+              account: account.toLowerCase() as Address,
+              handover: bytesToHex(row.handover),
+              blockNumber: BigInt(row.block_number!),
+              logIndex: row.log_index!,
+            },
+    };
+  }
+
+  async readHandoverCursor(registry: Address, operator: Address): Promise<bigint | undefined> {
+    const res = await this.pool.query<{ block_number: string }>({
+      text: `SELECT block_number FROM ${this.#table('handover_cursors')} WHERE registry = $1 AND operator = $2`,
+      values: [registry.toLowerCase(), operator.toLowerCase()],
+    });
+    return res.rowCount === 0 ? undefined : BigInt(res.rows[0].block_number);
+  }
+
+  async writeHandovers(
+    registry: Address,
+    operator: Address,
+    handovers: IndexedHandover[],
+    throughBlock: bigint,
+  ): Promise<void> {
+    const latest = latestHandovers(handovers);
+    const scope = [registry.toLowerCase(), operator.toLowerCase()];
+    const connection = await this.pool.connect();
+    try {
+      await connection.query('BEGIN');
+      if (latest.length > 0) {
+        await connection.query({
+          text: `
+            INSERT INTO ${this.#table('handovers')} (registry, operator, account, handover, block_number, log_index)
+            SELECT $1, $2, account, handover, block_number, log_index
+            FROM unnest($3::text[], $4::bytea[], $5::bigint[], $6::integer[])
+              AS indexed (account, handover, block_number, log_index)
+            ON CONFLICT (registry, operator, account) DO UPDATE
+            SET handover = EXCLUDED.handover, block_number = EXCLUDED.block_number, log_index = EXCLUDED.log_index
+            WHERE (handovers.block_number, handovers.log_index) < (EXCLUDED.block_number, EXCLUDED.log_index)
+          `,
+          values: [
+            ...scope,
+            latest.map(handover => handover.account),
+            latest.map(handover => Buffer.from(hexToBytes(handover.handover))),
+            latest.map(handover => handover.blockNumber.toString()),
+            latest.map(handover => handover.logIndex),
+          ],
+        });
+      }
+      await connection.query({
+        text: `
+          INSERT INTO ${this.#table('handover_cursors')} (registry, operator, block_number) VALUES ($1, $2, $3)
+          ON CONFLICT (registry, operator) DO UPDATE
+          SET block_number = GREATEST(handover_cursors.block_number, EXCLUDED.block_number)
+        `,
+        values: [...scope, throughBlock.toString()],
+      });
+      await connection.query('COMMIT');
+    } catch (err) {
+      await connection.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      connection.release();
+    }
   }
 }

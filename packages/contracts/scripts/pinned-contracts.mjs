@@ -220,6 +220,24 @@ function toolchainBin() {
   return bin
 }
 
+const EVM_VK = "vk"
+
+// bb's EVM-target key, which the pinned Solidity verifier is generated from (see pinned-contracts.md).
+function writeEvmVk(name, files) {
+  const circuits = files.filter((f) => !f.endsWith(".vk.json"))
+  if (circuits.length !== 1)
+    throw new Error(`${name}: expected one circuit artifact, got ${circuits.join(", ")}`)
+  const out = path.join(TARGET, name, ".evm-vk")
+  rmSync(out, { recursive: true, force: true })
+  execFileSync(
+    path.join(toolchainBin(), "aztec-bb"),
+    ["write_vk", "-b", path.join(TARGET, name, circuits[0]), "-o", out, "-t", "evm"],
+    { stdio: "inherit" },
+  )
+  writeFileSync(path.join(TARGET, name, EVM_VK), readFileSync(path.join(out, EVM_VK)))
+  rmSync(out, { recursive: true, force: true })
+}
+
 async function pin(names) {
   const pins = existsSync(PINS) ? readPins() : {}
   const dirs = new Map(
@@ -261,7 +279,12 @@ async function pin(names) {
       .filter((f) => f.endsWith(".json"))
       .sort()
     if (!files.length) throw new Error(`${name}: the compile produced no artifact`)
-    // A pin can hold a file the compile does not write, such as the resolver circuit's EVM vk.
+    // A circuit that an L1 contract verifies pins its EVM verification key beside its artifact.
+    if (pins[name]?.artifacts?.[EVM_VK]) {
+      writeEvmVk(name, files)
+      files.push(EVM_VK)
+    }
+    // A pin can hold a file the compile does not write.
     const missing = Object.keys(pins[name]?.artifacts ?? {}).filter((f) => !files.includes(f))
     if (missing.length) {
       const which = missing.join(", ")
@@ -279,7 +302,8 @@ async function pin(names) {
     const contract = packageType(path.join(repoRoot, dir)) === "contract"
     const artifacts = {}
     for (const file of files) {
-      const json = relativePaths(readFileSync(path.join(TARGET, name, file)))
+      const raw = readFileSync(path.join(TARGET, name, file))
+      const json = file.endsWith(".json") ? relativePaths(raw) : raw
       writeFileSync(path.join(PIN_DIR, name, `${file}.gz`), gzip(json))
       artifacts[file] = { sha256: sha(json) }
       if (contract) artifacts[file].classId = await classIdOf(json)

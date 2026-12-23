@@ -1,8 +1,21 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
-import { describe, expect, it } from 'vitest';
+import { deriveSharedSecretSalt } from '@obsidion/l1-contracts/resolver_shared_secret.js';
+import { deriveRecoveryCommitment } from '@obsidion/l1-contracts/sipa_recovery_commitment.js';
+import { generateResolutionProof } from '@obsidion/resolver-proof/index.js';
+
+import { describe, expect, it, vi } from 'vitest';
 import type { IncomingMessage } from 'node:http';
-import { type Hex, type PublicClient, encodeFunctionData, parseAbi } from 'viem';
+import {
+  type Address,
+  type Hex,
+  type PublicClient,
+  decodeAbiParameters,
+  encodeFunctionData,
+  parseAbi,
+  parseAbiParameters,
+} from 'viem';
 
 import type { ProxyKind, ResolverConfig, ResolverMode } from './config.js';
 import {
@@ -23,6 +36,21 @@ import {
 } from './gateway.js';
 import type { RateLimiter } from './rate_limiter.js';
 import type { ResolverStore } from './resolver_store.js';
+import {
+  ACCOUNT,
+  CHAIN_ID,
+  METADATA_REGISTRY,
+  OPERATOR,
+  accountSharedSecret,
+  operatorKey,
+  sealed,
+  sealedLogsClient,
+} from './test_helpers.js';
+
+// Proving needs the native backend; these tests check what the gateway asks the prover for.
+vi.mock('@obsidion/resolver-proof/index.js', () => ({
+  generateResolutionProof: vi.fn(() => Promise.resolve({ proof: Buffer.from([0xab]), publicInputs: [] })),
+}));
 
 const SIPA_RESOLVER = '0x00000000000000000000000000000000000000aa';
 const OLD_SIPA_RESOLVER = '0x00000000000000000000000000000000000000ab';
@@ -161,7 +189,15 @@ async function startStubbedGateway(opts: {
 
   const outcomes: string[] = [];
   const errorLogs: string[] = [];
-  const gateway = await startGateway(config, store, rateLimiter, publicClient, DEPOSIT_SIPA_FACTORY, {
+  const services = {
+    store,
+    rateLimiter,
+    publicClient,
+    depositSIPAFactory: DEPOSIT_SIPA_FACTORY as Address,
+    operatorKey: (await operatorKey()).privateKey,
+    chainId: BigInt(CHAIN_ID),
+  };
+  const gateway = await startGateway(config, services, {
     resolve: opts.resolve ?? (() => Promise.resolve(RESOLVE_RESPONSE)),
     telemetry: {
       resolveCompleted: (outcome: string) => outcomes.push(outcome),
@@ -414,34 +450,124 @@ describe('gateway HTTP round-trip', () => {
 });
 
 describe('computeResolveResponse', () => {
-  it('refuses a user record for another rollup version before it spends a nonce', async () => {
-    const point = { x: 1n, y: 2n };
-    const table = '0x00000000000000000000000000000000000000d4';
-    const reads: Record<string, unknown> = {
-      ownerOf: '0x00000000000000000000000000000000000000d1',
-      hasUserRecord: true,
-      getUserRecord: { l2Address: `0x${'11'.repeat(32)}`, rollupVersion: 5n, publicKey: point },
-      ROLLUP_VERSION: 6n,
+  const table = '0x00000000000000000000000000000000000000d4';
+  const portal = '0x00000000000000000000000000000000000000d6';
+  const rollup = '0x00000000000000000000000000000000000000d7';
+  const sipa = '0x00000000000000000000000000000000000000d8';
+  const token = '0x00000000000000000000000000000000000000d9';
+
+  /** A name of ACCOUNT whose record names OPERATOR and the shared secret it sealed, on a table with an open deposit portal. */
+  async function sealedName(record: Record<string, unknown> = {}, { index = 'tail' as 'hit' | 'tail' | 'none' } = {}) {
+    const key = await operatorKey();
+    const { sharedSecret, sharedSecretCommitment } = await accountSharedSecret();
+    const handover = await sealed(key, sharedSecret);
+    const client = sealedLogsClient([handover]);
+    const hit = { cursor: 1n, handover: { ...handover, account: ACCOUNT, blockNumber: 1n, logIndex: 0 } };
+    const user = {
+      l2Address: `0x${'11'.repeat(32)}` as Hex,
+      rollupVersion: 5n,
+      sharedSecretCommitment,
+      resolverOperator: OPERATOR,
+      ...record,
     };
+    const reads: Record<string, unknown> = {
+      ownerOf: ACCOUNT,
+      accountMetadataRegistry: METADATA_REGISTRY,
+      hasUserRecord: true,
+      getUserRecord: user,
+      FORWARDING_TABLE: table,
+      ROLLUP_VERSION: 5n,
+      rowFor: [portal, table, 0n, 0n],
+      $frozen: false,
+      ROLLUP: rollup,
+      REGISTRY: '0x00000000000000000000000000000000000000da',
+      getCanonicalRollup: rollup,
+      predictSIPA: sipa,
+    };
+    const predictions: unknown[] = [];
     let nonces = 0;
     const deps = {
       depositSIPAFactory: DEPOSIT_SIPA_FACTORY,
       config: {
         nameRegistryAddress: EthAddress.fromString(REGISTRY_ADDRESS),
-        resolverPrivateKey: {},
-        resolverPublicKey: {},
-        depositTokens: [],
+        operatorAddress: EthAddress.fromString(OPERATOR),
+        depositTokens: [EthAddress.fromString(token)],
       },
-      store: { nextNonce: () => Promise.resolve(nonces++) },
+      store: {
+        nextNonce: () => Promise.resolve(nonces++),
+        pruneNonces: () => Promise.resolve(0),
+        readHandover: () => Promise.resolve({ hit, tail: { cursor: 0n }, none: {} }[index]),
+      },
       publicClient: {
-        readContract: ({ functionName }: { functionName: string }) => Promise.resolve(reads[functionName] ?? table),
+        ...client,
+        readContract: ({ functionName, args }: { functionName: string; args: unknown[] }) => {
+          if (functionName === 'predictSIPA') {
+            predictions.push(args);
+          }
+          return functionName in reads
+            ? Promise.resolve(reads[functionName])
+            : Promise.reject(new Error(`unexpected readContract: ${functionName}`));
+        },
         getBlock: () => Promise.resolve({ timestamp: 0n }),
-        getChainId: () => Promise.resolve(31337),
       },
+      operatorKey: key.privateKey,
+      chainId: BigInt(CHAIN_ID),
+      log: { info: () => {}, warn: () => {} },
     } as unknown as GatewayDeps;
+    return { deps, sharedSecret, user, predictions, nonces: () => nonces, calls: client.calls };
+  }
 
-    await expect(computeResolveResponse(deps, NAME_HASH)).rejects.toThrow(/rollup version 5, but .* serves 6/);
-    expect(nonces).toBe(0);
+  it.each([
+    ['tail', ['getBlockNumber', 'getContractEvents']],
+    ['hit', []],
+  ] as const)('proves the salt of the sealed shared secret (index %s) with no chain id read', async (index, reads) => {
+    const { deps, sharedSecret, user, predictions, calls } = await sealedName({}, { index });
+
+    const response = await computeResolveResponse(deps, NAME_HASH);
+
+    const account = EthAddress.fromString(ACCOUNT);
+    const [input] = vi.mocked(generateResolutionProof).mock.lastCall!;
+    expect({ ...input, sharedSecret: input.sharedSecret.toString(), account: input.account.toString() }).toEqual({
+      day: 0,
+      nonce: 0,
+      sharedSecret: sharedSecret.toString(),
+      account: account.toString(),
+      userL2Address: AztecAddress.fromStringUnsafe(user.l2Address),
+    });
+    const salt = await deriveSharedSecretSalt(sharedSecret, ACCOUNT, 0, 0);
+    expect((predictions[0] as unknown[])[1]).toBe(deriveRecoveryCommitment(salt, account).toString());
+    expect(decodeAbiParameters(parseAbiParameters('bytes,bytes32[],address'), response)).toEqual(['0xab', [], sipa]);
+    expect(calls).toEqual(reads);
+  });
+
+  it.each<[string, Record<string, unknown>, string, RegExp, ('none' | 'tail')?]>([
+    [
+      'a record that names another operator',
+      { resolverOperator: '0x00000000000000000000000000000000000000ff' as Address },
+      'unknown_name',
+      /served by resolver operator/,
+    ],
+    [
+      'a record for another rollup version',
+      { rollupVersion: 6n },
+      'undepositable_portal',
+      /rollup version 6, but .* serves 5/,
+    ],
+    [
+      "a record whose shared secret commitment is not the handover's",
+      { sharedSecretCommitment: `0x${'01'.repeat(32)}` },
+      'internal_error',
+      /does not match the shared secret commitment/,
+    ],
+    ['a name whose operator the indexer has not run for', {}, 'internal_error', /indexer has not run/, 'none'],
+  ])('refuses %s before it spends a nonce', async (_, record, outcome, message, index) => {
+    const { deps, nonces } = await sealedName(record, { index });
+
+    const err = await computeResolveResponse(deps, NAME_HASH).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toMatch(message);
+    expect(classifyResolveError(err)).toBe(outcome);
+    expect(nonces()).toBe(0);
   });
 });
 

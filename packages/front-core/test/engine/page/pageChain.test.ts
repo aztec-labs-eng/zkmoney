@@ -6,7 +6,7 @@
  * ClaimFPC as the name message's recipient, which each derived deposit address commits to.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { Address, Chain, Hex, PublicClient } from "viem"
+import { sha256, type Address, type Chain, type Hex, type PublicClient } from "viem"
 import { foundry, mainnet, sepolia } from "viem/chains"
 import { createPace } from "@obsidion/core/cadence"
 import { l1ChainIdForNetwork, Network } from "@obsidion/core/constants"
@@ -46,14 +46,16 @@ const CONFIG = {
 
 /** The registry's L1: one operator's record for the manifest's forwarding table. */
 const getBlockNumber = vi.fn<() => Promise<bigint>>()
+const KEY: Hex = `0x${"a1".repeat(1665)}`
 const client = {
   getBlockNumber,
   getContractEvents: async () => [
     {
       args: {
         resolverOperator: OPERATOR,
+        publicKey: KEY,
         entry: {
-          publicKey: { x: 1n, y: 2n },
+          publicKeyHash: sha256(KEY),
           l2Address: `0x${"22".repeat(32)}`,
           url: "https://gw.example",
           oxidePortal: FORWARDING_TABLE,

@@ -44,7 +44,7 @@ const TWO_KEY = `0x${"00".repeat(1)}${"7b".repeat(31)}` as Hex
 const RECORD = {
   l2Address: `0x${"1a".repeat(32)}` as Hex,
   rollupVersion: 6n,
-  publicKey: { x: 11n, y: 12n },
+  sharedSecretCommitment: `0x${"5e".repeat(32)}` as Hex,
   resolverOperator: addr(0xa8),
 }
 
@@ -194,12 +194,8 @@ describe("checkAddPasskeyIntent", () => {
     ],
     ["another record version", (i) => ({ ...i, record: { ...i.record, rollupVersion: 5n } })],
     [
-      "another record key x",
-      (i) => ({ ...i, record: { ...i.record, publicKey: { x: 12n, y: 12n } } }),
-    ],
-    [
-      "another record key y",
-      (i) => ({ ...i, record: { ...i.record, publicKey: { x: 11n, y: 13n } } }),
+      "another shared secret commitment",
+      (i) => ({ ...i, record: { ...i.record, sharedSecretCommitment: `0x${"5f".repeat(32)}` } }),
     ],
     ["another operator", (i) => ({ ...i, record: { ...i.record, resolverOperator: addr(0xff) } })],
     ["another notification", (i) => ({ ...i, namePortalRecipient: `0x00${"7c".repeat(31)}` })],

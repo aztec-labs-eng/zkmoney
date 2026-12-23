@@ -4,10 +4,19 @@ import { Fr } from '@aztec-labs/aztec.js/fields';
 import type { AuthKeyEntry } from '@obsidion/l1-contracts/account.js';
 import { CANONICAL_ENTRY_POINT_V08, packU128LimbsToBytes32 } from '@obsidion/l1-contracts/entrypoint.js';
 import type { UserRecordArg } from '@obsidion/l1-contracts/account_metadata_registry.js';
+import { AccountMetadataRegistryAbi, OxideAccountAbi } from '@obsidion/l1-contracts/artifacts.js';
 import { computeSIPAAddress } from '@obsidion/l1-contracts/sipa_factory.js';
 
 import { describe, expect, it, vi } from 'vitest';
-import type { Address, Hex, PublicClient } from 'viem';
+import {
+  type Address,
+  type Hex,
+  type PublicClient,
+  decodeAbiParameters,
+  decodeFunctionData,
+  getAddress,
+  parseAbiParameters,
+} from 'viem';
 
 import {
   MAX_ADD_PASSKEY_CALL_GAS,
@@ -31,10 +40,19 @@ const NAME_PORTAL: Address = '0x00000000000000000000000000000000000000f5';
 const METADATA_REGISTRY: Address = '0x00000000000000000000000000000000000000f6';
 const GAS_ESTIMATE = 300_000n;
 // The intrinsic gas of the account call of `buildFixedAddition`.
-const INTRINSIC_GAS = 27_644n;
+const INTRINSIC_GAS = 28_144n;
 // The SIPA and the user operation hash of `buildFixedAddition`.
-const SIPA: Address = '0x4Eef6E31429980701ebcB5DB124A1431f21FB17A';
-const USER_OP_HASH: Hex = '0x5b42c103c2db842b59a118afd6f3c9e9c8a9952086fc84b743e85c6f9220e21d';
+const SIPA: Address = '0xA969B54FeBbf48321CdEFfa720bF860BAEE21eF9';
+const USER_OP_HASH: Hex = '0x6c7373fc865c882dfecb8e359dd6e411b513591ca7e6334c87ad4a9f7042c36f';
+
+// The owner's record before the passkey addition of `buildFixedAddition`, and the addition's recipient.
+const RECORD: UserRecordArg = {
+  l2Address: `0x${'12'.repeat(32)}`,
+  rollupVersion: 1n,
+  sharedSecretCommitment: `0x${'5e'.repeat(32)}`,
+  resolverOperator: '0x00000000000000000000000000000000000000ff',
+};
+const RECIPIENT = AztecAddress.fromBigIntUnsafe(1n);
 
 const AUTH_KEYS: AuthKeyEntry[] = [
   { key: { qx: '0x01', qy: '0x02' }, metadata: '0x' },
@@ -106,6 +124,26 @@ describe('buildAddPasskeySipa', () => {
     expect(userOpHash).toBe(USER_OP_HASH);
   });
 
+  it('rewrites only the L2 address of the record, with no handover', async () => {
+    const { newRecord, intent } = await buildFixedAddition(factoryClient());
+    const { callData } = buildAddPasskeyUserOp(intent, {
+      metadataRegistry: METADATA_REGISTRY,
+      namePortal: NAME_PORTAL,
+    });
+    const { args } = decodeFunctionData({ abi: OxideAccountAbi, data: callData }) as { args: readonly [Hex, Hex] };
+    const [, write] = decodeAbiParameters(
+      parseAbiParameters('(address target,uint256 value,bytes data)[]'),
+      args[1],
+    )[0];
+
+    expect(newRecord).toEqual({ ...RECORD, l2Address: RECIPIENT.toString() });
+    expect(write.target).toBe(getAddress(METADATA_REGISTRY));
+    expect(decodeFunctionData({ abi: AccountMetadataRegistryAbi, data: write.data })).toEqual({
+      functionName: 'setUserRecord',
+      args: [getAddress(OWNER), newRecord, '0x'],
+    });
+  });
+
   it('rejects a SIPA that the factory does not predict', async () => {
     const other: Address = '0x00000000000000000000000000000000000000e1';
     await expect(buildFixedAddition(factoryClient(() => Promise.resolve(other)))).rejects.toThrow(
@@ -137,7 +175,7 @@ describe('buildAddPasskeySipa', () => {
     const estimateGas = vi.fn((_request: unknown) => Promise.resolve(GAS_ESTIMATE));
     const { intent } = await buildFixedAddition(factoryClient(undefined, estimateGas));
 
-    expect(intent.accountGasLimits).toBe(packU128LimbsToBytes32(USER_OP_VERIFICATION_GAS, 408_534n));
+    expect(intent.accountGasLimits).toBe(packU128LimbsToBytes32(USER_OP_VERIFICATION_GAS, 407_784n));
     expect(estimateGas).toHaveBeenCalledWith({
       account: CANONICAL_ENTRY_POINT_V08,
       to: OWNER,
@@ -236,13 +274,8 @@ async function buildFixedAddition(
       namePortal: NAME_PORTAL,
       rollupVersion: 1n,
       owner: OWNER,
-      record: {
-        l2Address: `0x${'12'.repeat(32)}`,
-        rollupVersion: 1n,
-        publicKey: { x: 1n, y: 2n },
-        resolverOperator: '0x00000000000000000000000000000000000000ff',
-      },
-      recipient: AztecAddress.fromBigIntUnsafe(1n),
+      record: RECORD,
+      recipient: RECIPIENT,
       add: {
         passkey: { qx: `0x${'03'.repeat(32)}`, qy: `0x${'04'.repeat(32)}` },
         credentialId: CREDENTIAL_B,

@@ -61,9 +61,7 @@ abstract contract SweepGasFixture is RegistrationTestBase {
     returns (bytes memory)
   {
     bytes memory recordData = abi.encode(
-      _owner,
-      _nameHash,
-      _record(AccountMetadataRegistry.K1Point(G_X, G_Y), _field(L2_ADDRESS), resolverOperatorAddr, ROLLUP_VERSION)
+      _owner, _nameHash, _record(SHARED_SECRET_COMMITMENT, _field(L2_ADDRESS), resolverOperatorAddr, ROLLUP_VERSION)
     );
     return abi.encode(recordData, REGISTRATION_FEE, _field(RECIPIENT_COMMITMENT), _field(_portalRecipient));
   }

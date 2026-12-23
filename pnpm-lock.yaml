@@ -543,9 +543,6 @@ importers:
       '@obsidion/l1-contracts':
         specifier: workspace:*
         version: link:../../l1-contracts
-      '@obsidion/resolver-lib':
-        specifier: workspace:*
-        version: link:../../resolver-lib
       '@obsidion/resolver-proof':
         specifier: workspace:*
         version: link:../../resolver-proof
@@ -1354,10 +1351,13 @@ importers:
       '@obsidion/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@obsidion/resolver-lib':
-        specifier: workspace:*
-        version: link:../resolver-lib
     devDependencies:
+      '@aztec-labs/constants':
+        specifier: v6.0.0
+        version: 6.0.0
+      '@obsidion/l1-contracts':
+        specifier: workspace:*
+        version: link:../l1-contracts
       '@obsidion/lint-config':
         specifier: workspace:*
         version: link:../lint-config

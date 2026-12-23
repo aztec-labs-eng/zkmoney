@@ -1,17 +1,19 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { secp256k1 } from '@obsidion/resolver-lib/libsecp256k1.js';
-import { Secp256k1Point } from '@obsidion/resolver-lib/secp256k1_point.js';
+import { OPERATOR_PRIVATE_KEY_BYTES } from '@obsidion/l1-contracts/resolver_shared_secret.js';
 
-import { type Hex, hexToBytes, isHex } from 'viem';
+import { hexToBytes, isHex } from 'viem';
 
 import { MEMORY_RATE_LIMITER_URL } from './memory_rate_limiter.js';
 
 /**
- * Where the gateway runs: `local` = one process on local state (dev/e2e), `gateway` = one instance of the Lambda fleet
- * on the shared SQL store and the shared rate limiter.
+ * Where the gateway runs: `local` = one process on local state (dev/e2e) that also runs the handover indexer on a
+ * timer, `gateway` = one instance of the Lambda fleet on the shared SQL store and the shared rate limiter.
  */
 export type ResolverMode = 'local' | 'gateway';
+
+/** What the process runs: a gateway, or `indexer` = the scheduled Lambda that indexes handovers into the SQL store. */
+export type ServiceMode = ResolverMode | 'indexer';
 
 /**
  * Which ingress fronts this listener, and therefore where the true client IP has to come from for rate-limiter
@@ -26,9 +28,10 @@ export type ProxyKind = 'none' | 'apigw' | 'cloudfront';
 
 export type ResolverConfig = {
   mode: ResolverMode;
-  /** Circuit `resolverPrivateKey` (32 bytes). The matching public key must be registered on-chain. */
-  resolverPrivateKey: Uint8Array;
-  resolverPublicKey: Secp256k1Point;
+  /** The operator's MLKEM1024-P384 private key (32 bytes), whose public key its entry publishes. */
+  operatorPrivateKey: Uint8Array;
+  /** The address the AccountMetadataRegistry keys this operator's entry by, which records and handovers name. */
+  operatorAddress: EthAddress;
   /** NameRegistry — the root every record read goes through. */
   nameRegistryAddress: EthAddress;
   /** The Resolver module this gateway answers for, and the only `sender` an EIP-3668 callback may name. Configured
@@ -78,18 +81,18 @@ function optionalEnv(name: string): string | undefined {
   return value === '' ? undefined : value;
 }
 
-function requireHex32(name: string): Hex {
-  const value = requireEnv(name);
-  if (!isHex(value) || hexToBytes(value).length !== 32) {
-    throw new Error(`${name} must be a 32-byte hex string`);
+function requirePrivateKey(name: string): Uint8Array {
+  const key = requireEnv(name);
+  if (!isHex(key) || hexToBytes(key).length !== OPERATOR_PRIVATE_KEY_BYTES) {
+    throw new Error(`${name} must be a ${OPERATOR_PRIVATE_KEY_BYTES}-byte hex key`);
   }
-  return value;
+  return hexToBytes(key);
 }
 
-function loadMode(): ResolverMode {
+export function loadMode(): ServiceMode {
   const mode = optionalEnv('OXIDE_RESOLVER_MODE') ?? 'local';
-  if (mode !== 'local' && mode !== 'gateway') {
-    throw new Error(`OXIDE_RESOLVER_MODE must be local or gateway (got '${mode}')`);
+  if (mode !== 'local' && mode !== 'gateway' && mode !== 'indexer') {
+    throw new Error(`OXIDE_RESOLVER_MODE must be local, gateway or indexer (got '${mode}')`);
   }
   return mode;
 }
@@ -108,14 +111,47 @@ function loadProxyKind(mode: ResolverMode): ProxyKind {
   return raw;
 }
 
+/** Where the handovers to this operator are: the settings the gateway and the indexer share. */
+function loadHandoverSource(): Pick<ResolverConfig, 'operatorAddress' | 'nameRegistryAddress' | 'l1RpcUrl'> {
+  return {
+    operatorAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_OPERATOR_ADDRESS')),
+    nameRegistryAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS')),
+    l1RpcUrl: requireEnv('OXIDE_RESOLVER_L1_RPC_URL'),
+  };
+}
+
+/** The settings of the handover indexer, which writes the index of the gateway fleet's SQL store. */
+export type IndexerConfig = Pick<
+  ResolverConfig,
+  | 'operatorAddress'
+  | 'nameRegistryAddress'
+  | 'l1RpcUrl'
+  | 'httpHost'
+  | 'httpPort'
+  | 'dbSchema'
+  | 'dbCaPath'
+  | 'operatorId'
+> & { mode: 'indexer'; dbUrl: string };
+
+export function loadIndexerConfig(): IndexerConfig {
+  return {
+    mode: 'indexer',
+    ...loadHandoverSource(),
+    httpHost: optionalEnv('OXIDE_RESOLVER_HTTP_HOST') ?? '127.0.0.1',
+    httpPort: parseInt(optionalEnv('OXIDE_RESOLVER_HTTP_PORT') ?? '8081', 10),
+    dbUrl: requireEnv('OXIDE_RESOLVER_DB_URL'),
+    dbSchema: optionalEnv('OXIDE_RESOLVER_DB_SCHEMA'),
+    dbCaPath: optionalEnv('OXIDE_RESOLVER_DB_CA_PATH'),
+    operatorId: optionalEnv('OXIDE_RESOLVER_OPERATOR_ID'),
+  };
+}
+
 export function loadConfig(): ResolverConfig {
   const mode = loadMode();
-
-  const resolverPrivateKey = hexToBytes(requireHex32('OXIDE_RESOLVER_PRIVATE_KEY'));
-  if (!secp256k1.privateKeyVerify(resolverPrivateKey)) {
-    throw new Error('OXIDE_RESOLVER_PRIVATE_KEY is not a valid secp256k1 scalar');
+  if (mode === 'indexer') {
+    throw new Error('OXIDE_RESOLVER_MODE=indexer runs no gateway: load its settings with loadIndexerConfig');
   }
-  const resolverPublicKey = Secp256k1Point.fromSec1(secp256k1.publicKeyCreate(resolverPrivateKey, false));
+  const source = loadHandoverSource();
 
   // Required: with no token, every name is undepositable.
   const depositTokens = requireEnv('OXIDE_RESOLVER_DEPOSIT_TOKENS')
@@ -154,11 +190,9 @@ export function loadConfig(): ResolverConfig {
 
   return {
     mode,
-    resolverPrivateKey,
-    resolverPublicKey,
-    nameRegistryAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS')),
+    operatorPrivateKey: requirePrivateKey('OXIDE_RESOLVER_PRIVATE_KEY'),
+    ...source,
     resolverAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_ADDRESS')),
-    l1RpcUrl: requireEnv('OXIDE_RESOLVER_L1_RPC_URL'),
     depositTokens,
     httpHost: optionalEnv('OXIDE_RESOLVER_HTTP_HOST') ?? '127.0.0.1',
     httpPort: parseInt(optionalEnv('OXIDE_RESOLVER_HTTP_PORT') ?? '8081', 10),

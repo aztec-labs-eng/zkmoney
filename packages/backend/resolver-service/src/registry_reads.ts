@@ -10,6 +10,8 @@ import { type Address, type Hex, type PublicClient, parseAbi, zeroAddress } from
 
 /** The owner of a name and their user record — everything needed to derive a SIPA. */
 export type NameRegistration = {
+  /** The AccountMetadataRegistry that holds the record. */
+  registry: Address;
   userAddress: Address;
   user: UserRecordArg;
 };
@@ -25,12 +27,12 @@ export async function readRegistration(
   if (userAddress === zeroAddress) {
     return `name not registered: ${nameHash}`;
   }
-  const metadataRegistry = await readAccountMetadataRegistry(publicClient, nameRegistry);
-  if (!(await hasUserRecord(publicClient, metadataRegistry, userAddress))) {
+  const registry = await readAccountMetadataRegistry(publicClient, nameRegistry);
+  if (!(await hasUserRecord(publicClient, registry, userAddress))) {
     return `name has no record in the current metadata registry: ${nameHash}`;
   }
-  const user = await getUserRecord(publicClient, metadataRegistry, userAddress);
-  return { userAddress, user };
+  const user = await getUserRecord(publicClient, registry, userAddress);
+  return { registry, userAddress, user };
 }
 
 const FORWARDING_TABLE_ABI = parseAbi(['function ROLLUP_VERSION() view returns (uint256)']);
@@ -57,15 +59,17 @@ const AZTEC_REGISTRY_ABI = parseAbi(['function getCanonicalRollup() view returns
  */
 export async function undepositableReason(
   publicClient: PublicClient,
+  chainId: bigint,
   depositSIPAFactory: Address,
   rollupVersion: bigint,
   tokens: Address[],
 ): Promise<string | undefined> {
   const forwardingTable = await readSIPAFactoryTable(publicClient, depositSIPAFactory);
-  const [tableVersion, chainId] = await Promise.all([
-    publicClient.readContract({ address: forwardingTable, abi: FORWARDING_TABLE_ABI, functionName: 'ROLLUP_VERSION' }),
-    publicClient.getChainId(),
-  ]);
+  const tableVersion = await publicClient.readContract({
+    address: forwardingTable,
+    abi: FORWARDING_TABLE_ABI,
+    functionName: 'ROLLUP_VERSION',
+  });
   if (tableVersion !== rollupVersion) {
     return `the user record names rollup version ${rollupVersion}, but ${forwardingTable} serves ${tableVersion}`;
   }
@@ -73,7 +77,7 @@ export async function undepositableReason(
     ...new Set(
       tokens.map(
         token =>
-          depositPayoutTokenFor(BigInt(chainId), EthAddress.fromString(token)).toString().toLowerCase() as Address,
+          depositPayoutTokenFor(chainId, EthAddress.fromString(token)).toString().toLowerCase() as Address,
       ),
     ),
   ];

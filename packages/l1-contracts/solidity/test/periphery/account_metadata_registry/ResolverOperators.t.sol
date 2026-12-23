@@ -11,8 +11,7 @@ contract ResolverOperatorsTest is RegistriesTestBase {
     AccountMetadataRegistry.ResolverOperator memory stored = metadataRegistry.getResolverOperator(resolverOperatorAddr);
     assertEq(stored.url, RESOLVER_OPERATOR_URL);
     assertEq(stored.oxidePortal, address(forwardingTable));
-    assertEq(stored.publicKey.x, RESOLVER_OPERATOR_PUBLIC_KEY_X);
-    assertEq(stored.publicKey.y, RESOLVER_OPERATOR_PUBLIC_KEY_Y);
+    assertEq(stored.publicKeyHash, sha256(_publicKey()));
     assertEq(stored.l2Address, RESOLVER_OPERATOR_L2_ADDRESS);
 
     address other = makeAddr("other");
@@ -20,12 +19,12 @@ contract ResolverOperatorsTest is RegistriesTestBase {
     metadataRegistry.getResolverOperator(other);
   }
 
-  function test_emitsSnapshotEvent() public {
+  function test_emitsTheEntryAndThePublicKey() public {
     AccountMetadataRegistry.ResolverOperator memory entry = _resolverOperatorFixture();
     vm.expectEmit(address(metadataRegistry));
-    emit AccountMetadataRegistry.ResolverOperatorUpdated(resolverOperatorAddr, entry);
+    emit AccountMetadataRegistry.ResolverOperatorUpdated(resolverOperatorAddr, entry, _publicKey());
     vm.prank(resolverOperatorAddr);
-    metadataRegistry.setResolverOperator(entry);
+    metadataRegistry.setResolverOperator(entry, _publicKey());
   }
 
   function test_twoSendersDoNotCollide() public {
@@ -35,7 +34,7 @@ contract ResolverOperatorsTest is RegistriesTestBase {
     AccountMetadataRegistry.ResolverOperator memory entry = _resolverOperatorFixture();
     entry.url = "https://second.example.com";
     vm.prank(second);
-    metadataRegistry.setResolverOperator(entry);
+    metadataRegistry.setResolverOperator(entry, _publicKey());
 
     assertEq(metadataRegistry.getResolverOperator(resolverOperatorAddr).url, RESOLVER_OPERATOR_URL);
     assertEq(metadataRegistry.getResolverOperator(second).url, "https://second.example.com");
@@ -44,23 +43,23 @@ contract ResolverOperatorsTest is RegistriesTestBase {
   function test_replacesAllFields() public {
     _registerDefaultResolverOperator();
 
+    bytes memory key = _publicKey("public-key-2");
     AccountMetadataRegistry.ResolverOperator memory updated = _resolverOperatorFixture();
     updated.url = "https://new.example.com";
     updated.l2Address = keccak256("resolverOperator-l2-address-2");
     updated.oxidePortal = makeAddr("nextForwardingTable");
-    updated.publicKey = AccountMetadataRegistry.K1Point(G_X, G_Y);
+    updated.publicKeyHash = sha256(key);
 
     vm.expectEmit(address(metadataRegistry));
-    emit AccountMetadataRegistry.ResolverOperatorUpdated(resolverOperatorAddr, updated);
+    emit AccountMetadataRegistry.ResolverOperatorUpdated(resolverOperatorAddr, updated, key);
     vm.prank(resolverOperatorAddr);
-    metadataRegistry.setResolverOperator(updated);
+    metadataRegistry.setResolverOperator(updated, key);
 
     AccountMetadataRegistry.ResolverOperator memory stored = metadataRegistry.getResolverOperator(resolverOperatorAddr);
     assertEq(stored.url, updated.url);
     assertEq(stored.l2Address, updated.l2Address);
     assertEq(stored.oxidePortal, updated.oxidePortal);
-    assertEq(stored.publicKey.x, updated.publicKey.x);
-    assertEq(stored.publicKey.y, updated.publicKey.y);
+    assertEq(stored.publicKeyHash, updated.publicKeyHash);
   }
 
   function test_revertsOnEmptyURL() public {
@@ -68,15 +67,7 @@ contract ResolverOperatorsTest is RegistriesTestBase {
     entry.url = "";
     vm.prank(resolverOperatorAddr);
     vm.expectRevert(Errors.AccountMetadataRegistry__EmptyResolverOperatorURL.selector);
-    metadataRegistry.setResolverOperator(entry);
-  }
-
-  function test_revertsOnOffCurvePublicKey() public {
-    AccountMetadataRegistry.ResolverOperator memory entry = _resolverOperatorFixture();
-    entry.publicKey = AccountMetadataRegistry.K1Point(5, G_Y);
-    vm.prank(resolverOperatorAddr);
-    vm.expectRevert(Errors.AccountMetadataRegistry__InvalidPublicKey.selector);
-    metadataRegistry.setResolverOperator(entry);
+    metadataRegistry.setResolverOperator(entry, _publicKey());
   }
 
   function test_revertsOnEmptyOxidePortal() public {
@@ -84,7 +75,7 @@ contract ResolverOperatorsTest is RegistriesTestBase {
     entry.oxidePortal = address(0);
     vm.prank(resolverOperatorAddr);
     vm.expectRevert(Errors.AccountMetadataRegistry__EmptyOxidePortal.selector);
-    metadataRegistry.setResolverOperator(entry);
+    metadataRegistry.setResolverOperator(entry, _publicKey());
   }
 
   function test_revertsOnEmptyL2Address() public {
@@ -92,6 +83,20 @@ contract ResolverOperatorsTest is RegistriesTestBase {
     entry.l2Address = bytes32(0);
     vm.prank(resolverOperatorAddr);
     vm.expectRevert(Errors.AccountMetadataRegistry__EmptyResolverOperatorL2Address.selector);
-    metadataRegistry.setResolverOperator(entry);
+    metadataRegistry.setResolverOperator(entry, _publicKey());
+  }
+
+  function testFuzz_storesTheEntryAndEmitsTheKeyAsGiven(uint256 length) public {
+    length = bound(length, 0, 2 * PUBLIC_KEY_BYTES);
+    bytes memory key = new bytes(length);
+    AccountMetadataRegistry.ResolverOperator memory entry = _resolverOperatorFixture();
+    entry.publicKeyHash = keccak256("another key's hash");
+
+    vm.expectEmit(address(metadataRegistry));
+    emit AccountMetadataRegistry.ResolverOperatorUpdated(resolverOperatorAddr, entry, key);
+    vm.prank(resolverOperatorAddr);
+    metadataRegistry.setResolverOperator(entry, key);
+
+    assertEq(metadataRegistry.getResolverOperator(resolverOperatorAddr).publicKeyHash, entry.publicKeyHash);
   }
 }

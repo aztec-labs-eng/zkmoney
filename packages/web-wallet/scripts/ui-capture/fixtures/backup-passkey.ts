@@ -197,7 +197,7 @@ const ROTATION: BackupRotationStored = {
     record: {
       l2Address: TWO_KEY,
       rollupVersion: "6",
-      publicKey: { x: "11", y: "12" },
+      sharedSecretCommitment: word(11),
       resolverOperator: addr(13),
     },
     namePortalRecipient: TWO_KEY,
@@ -209,7 +209,7 @@ const ROTATION: BackupRotationStored = {
   builtOver: {
     l2Address: word(10),
     rollupVersion: "6",
-    publicKey: { x: "11", y: "12" },
+    sharedSecretCommitment: word(11),
     resolverOperator: addr(13),
   },
   expectedKeys: [{ key: { qx: word(14), qy: word(15) }, metadata: "0x" }],

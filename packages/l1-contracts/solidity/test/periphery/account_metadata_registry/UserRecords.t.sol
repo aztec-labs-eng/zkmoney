@@ -16,22 +16,26 @@ contract AccountMetadataRegistryConstructionTest is RegistriesTestBase {
   }
 }
 
-contract SetRecordTest is RegistriesTestBase {
+abstract contract UserRecordsTestBase is RegistriesTestBase {
   function _assertStored(address user, AccountMetadataRegistry.UserRecord memory expected) internal view {
     AccountMetadataRegistry.UserRecord memory stored = metadataRegistry.getUserRecord(user);
     assertEq(stored.l2Address, expected.l2Address);
     assertEq(stored.rollupVersion, expected.rollupVersion);
-    assertEq(stored.publicKey.x, expected.publicKey.x);
-    assertEq(stored.publicKey.y, expected.publicKey.y);
+    assertEq(stored.sharedSecretCommitment, expected.sharedSecretCommitment);
     assertEq(stored.resolverOperator, expected.resolverOperator);
   }
+}
 
-  function test_userWritesOwnRecordAndEmits() public {
+contract SetRecordTest is UserRecordsTestBase {
+  function test_userWritesOwnRecordAndEmitsTheHandover() public {
     AccountMetadataRegistry.UserRecord memory record = _recordFixture();
+    bytes memory handover = _handover();
     vm.expectEmit(address(metadataRegistry));
     emit AccountMetadataRegistry.UserRecordUpdated(userAddr, record);
+    vm.expectEmit(address(metadataRegistry));
+    emit AccountMetadataRegistry.ResolverSharedSecretSealed(userAddr, resolverOperatorAddr, handover);
     vm.prank(userAddr);
-    metadataRegistry.setUserRecord(userAddr, record);
+    metadataRegistry.setUserRecord(userAddr, record, handover);
 
     _assertStored(userAddr, record);
     assertTrue(metadataRegistry.hasUserRecord(userAddr));
@@ -45,7 +49,7 @@ contract SetRecordTest is RegistriesTestBase {
   function test_strangerCannotWriteForUser() public {
     vm.expectRevert(abi.encodeWithSelector(Errors.AccountMetadataRegistry__Unauthorized.selector, userAddr2, userAddr));
     vm.prank(userAddr2);
-    metadataRegistry.setUserRecord(userAddr, _recordFixture());
+    metadataRegistry.setUserRecord(userAddr, _recordFixture(), _handover());
   }
 
   function test_registryOwnerCannotWriteForUser() public {
@@ -53,13 +57,13 @@ contract SetRecordTest is RegistriesTestBase {
       abi.encodeWithSelector(Errors.AccountMetadataRegistry__Unauthorized.selector, registryOwner, userAddr)
     );
     vm.prank(registryOwner);
-    metadataRegistry.setUserRecord(userAddr, _recordFixture());
+    metadataRegistry.setUserRecord(userAddr, _recordFixture(), _handover());
   }
 
   function test_userWithoutNameCanWrite() public {
     assertEq(nameRegistry.nameOf(userAddr), bytes32(0));
     vm.prank(userAddr);
-    metadataRegistry.setUserRecord(userAddr, _recordFixture());
+    metadataRegistry.setUserRecord(userAddr, _recordFixture(), _handover());
     assertTrue(metadataRegistry.hasUserRecord(userAddr));
   }
 
@@ -69,29 +73,31 @@ contract SetRecordTest is RegistriesTestBase {
     metadataRegistry.getUserRecord(userAddr);
   }
 
-  function test_overwritesExistingRecord() public {
-    _setUserRecord(userAddr, _recordFixture());
-    AccountMetadataRegistry.UserRecord memory next = _recordFixture2();
-    next.publicKey = AccountMetadataRegistry.K1Point(G_X, G_Y);
+  function test_revertsOnZeroSharedSecretCommitment() public {
+    AccountMetadataRegistry.UserRecord memory record = _recordFixture();
+    record.sharedSecretCommitment = bytes32(0);
+    vm.expectRevert(Errors.AccountMetadataRegistry__ZeroSharedSecretCommitment.selector);
     vm.prank(userAddr);
-    metadataRegistry.setUserRecord(userAddr, next);
-    _assertStored(userAddr, next);
+    metadataRegistry.setUserRecord(userAddr, record, _handover());
   }
 
-  function test_revertsOnOffCurvePublicKey() public {
-    AccountMetadataRegistry.UserRecord memory record = _recordFixture();
-    record.publicKey = AccountMetadataRegistry.K1Point(5, G_Y);
-    vm.expectRevert(Errors.AccountMetadataRegistry__InvalidPublicKey.selector);
+  function test_aRecordWithoutAHandoverEmitsNoSeal() public {
+    vm.recordLogs();
     vm.prank(userAddr);
-    metadataRegistry.setUserRecord(userAddr, record);
+    metadataRegistry.setUserRecord(userAddr, _recordFixture(), "");
+
+    _assertStored(userAddr, _recordFixture());
+    assertEq(vm.getRecordedLogs().length, 1);
   }
 
-  function test_revertsOnZeroPublicKey() public {
-    AccountMetadataRegistry.UserRecord memory record = _recordFixture();
-    record.publicKey = AccountMetadataRegistry.K1Point(0, 0);
-    vm.expectRevert(Errors.AccountMetadataRegistry__InvalidPublicKey.selector);
+  function testFuzz_emitsAHandoverOfAnyLength(uint256 length) public {
+    length = bound(length, 1, 2 * HANDOVER_BYTES);
+    bytes memory handover = new bytes(length);
+
+    vm.expectEmit(address(metadataRegistry));
+    emit AccountMetadataRegistry.ResolverSharedSecretSealed(userAddr, resolverOperatorAddr, handover);
     vm.prank(userAddr);
-    metadataRegistry.setUserRecord(userAddr, record);
+    metadataRegistry.setUserRecord(userAddr, _recordFixture(), handover);
   }
 
   function test_controllerFollowsNameRegistryPointer() public {
@@ -105,15 +111,68 @@ contract SetRecordTest is RegistriesTestBase {
       )
     );
     vm.prank(registrationControllerAddr);
-    metadataRegistry.setUserRecord(userAddr, _recordFixture());
+    metadataRegistry.setUserRecord(userAddr, _recordFixture(), _handover());
 
     vm.prank(next);
-    metadataRegistry.setUserRecord(userAddr, _recordFixture());
+    metadataRegistry.setUserRecord(userAddr, _recordFixture(), _handover());
     assertTrue(metadataRegistry.hasUserRecord(userAddr));
   }
 }
 
-contract RecordUpdatesTest is RegistriesTestBase {
+contract OverwriteRecordTest is UserRecordsTestBase {
+  function setUp() public override {
+    super.setUp();
+    _setUserRecord(userAddr, _recordFixture());
+  }
+
+  function test_keepingTheSharedSecretNeedsNoHandover() public {
+    AccountMetadataRegistry.UserRecord memory next = _recordFixture();
+    next.l2Address = keccak256("alice-l2-v2");
+    next.rollupVersion = ROLLUP_VERSION + 1;
+
+    vm.recordLogs();
+    vm.prank(userAddr);
+    metadataRegistry.setUserRecord(userAddr, next, "");
+
+    _assertStored(userAddr, next);
+    assertEq(vm.getRecordedLogs().length, 1);
+  }
+
+  function test_keepingTheSharedSecretReSealsItWithAHandover() public {
+    bytes memory handover = _handover("handover-v2");
+
+    vm.expectEmit(address(metadataRegistry));
+    emit AccountMetadataRegistry.ResolverSharedSecretSealed(userAddr, resolverOperatorAddr, handover);
+    vm.prank(userAddr);
+    metadataRegistry.setUserRecord(userAddr, _recordFixture(), handover);
+
+    _assertStored(userAddr, _recordFixture());
+  }
+
+  function test_newSharedSecretEmitsTheHandoverForTheRecordOperator() public {
+    AccountMetadataRegistry.UserRecord memory next = _recordFixture();
+    next.sharedSecretCommitment = keccak256("alice-shared-secret-commitment-v2");
+    next.resolverOperator = makeAddr("newResolverOperator");
+    bytes memory handover = _handover("handover-v2");
+
+    vm.expectEmit(address(metadataRegistry));
+    emit AccountMetadataRegistry.ResolverSharedSecretSealed(userAddr, next.resolverOperator, handover);
+    vm.prank(userAddr);
+    metadataRegistry.setUserRecord(userAddr, next, handover);
+
+    _assertStored(userAddr, next);
+  }
+
+  function test_revertsOnZeroSharedSecretCommitment() public {
+    AccountMetadataRegistry.UserRecord memory next = _recordFixture();
+    next.sharedSecretCommitment = bytes32(0);
+    vm.expectRevert(Errors.AccountMetadataRegistry__ZeroSharedSecretCommitment.selector);
+    vm.prank(userAddr);
+    metadataRegistry.setUserRecord(userAddr, next, "");
+  }
+}
+
+contract RecordUpdatesTest is UserRecordsTestBase {
   function setUp() public override {
     super.setUp();
     _setUserRecord(userAddr, _recordFixture());
@@ -130,9 +189,7 @@ contract RecordUpdatesTest is RegistriesTestBase {
     vm.prank(userAddr);
     metadataRegistry.updateL2Address(userAddr, newL2, ROLLUP_VERSION + 1);
 
-    AccountMetadataRegistry.UserRecord memory stored = metadataRegistry.getUserRecord(userAddr);
-    assertEq(stored.l2Address, newL2);
-    assertEq(stored.rollupVersion, ROLLUP_VERSION + 1);
+    _assertStored(userAddr, expected);
   }
 
   function test_updateL2Address_byController() public {
@@ -153,80 +210,65 @@ contract RecordUpdatesTest is RegistriesTestBase {
     metadataRegistry.updateL2Address(userAddr2, keccak256("x"), 1);
   }
 
-  function test_updatePublicKey_byUser() public {
-    AccountMetadataRegistry.K1Point memory newKey = AccountMetadataRegistry.K1Point(G_X, G_Y);
-    AccountMetadataRegistry.UserRecord memory expected = metadataRegistry.getUserRecord(userAddr);
-    expected.publicKey = newKey;
-
-    vm.expectEmit(address(metadataRegistry));
-    emit AccountMetadataRegistry.UserRecordUpdated(userAddr, expected);
-    vm.prank(userAddr);
-    metadataRegistry.updatePublicKey(userAddr, newKey);
-
-    assertEq(metadataRegistry.getUserRecord(userAddr).publicKey.x, G_X);
-    assertEq(metadataRegistry.getUserRecord(userAddr).publicKey.y, G_Y);
-  }
-
-  function test_updatePublicKey_revertsForStranger() public {
-    vm.expectRevert(abi.encodeWithSelector(Errors.AccountMetadataRegistry__Unauthorized.selector, userAddr2, userAddr));
-    vm.prank(userAddr2);
-    metadataRegistry.updatePublicKey(userAddr, AccountMetadataRegistry.K1Point(G_X, G_Y));
-  }
-
-  function test_updatePublicKey_revertsWithoutRecord() public {
-    vm.expectRevert(abi.encodeWithSelector(Errors.AccountMetadataRegistry__UserRecordNotFound.selector, userAddr2));
-    vm.prank(userAddr2);
-    metadataRegistry.updatePublicKey(userAddr2, AccountMetadataRegistry.K1Point(G_X, G_Y));
-  }
-
-  function _expectInvalidKey(uint256 x, uint256 y) internal {
-    vm.prank(userAddr);
-    vm.expectRevert(Errors.AccountMetadataRegistry__InvalidPublicKey.selector);
-    metadataRegistry.updatePublicKey(userAddr, AccountMetadataRegistry.K1Point(x, y));
-  }
-
-  function test_updatePublicKey_revertsOnZeroX() public {
-    _expectInvalidKey(0, G_Y);
-  }
-
-  function test_updatePublicKey_revertsOnXAtGroupOrder() public {
-    _expectInvalidKey(SECP256K1_N, G_Y);
-  }
-
-  function test_updatePublicKey_revertsOnOffCurveX() public {
-    _expectInvalidKey(5, G_Y);
-  }
-
-  function test_updatePublicKey_revertsOnYAtFieldOrder() public {
-    _expectInvalidKey(G_X, SECP256K1_P);
-  }
-
-  function test_updatePublicKey_revertsOnMismatchedY() public {
-    _expectInvalidKey(G_X, USER_PUBLIC_KEY_Y);
-  }
-
-  function test_updateUserResolverOperator_byUser() public {
+  function test_updateResolution_byUserMovesToANewOperatorAndSharedSecret() public {
     address next = makeAddr("newResolverOperator");
+    bytes32 sharedSecretCommitment = keccak256("alice-shared-secret-commitment-v2");
+    bytes memory handover = _handover("handover-v2");
     AccountMetadataRegistry.UserRecord memory expected = metadataRegistry.getUserRecord(userAddr);
     expected.resolverOperator = next;
+    expected.sharedSecretCommitment = sharedSecretCommitment;
 
     vm.expectEmit(address(metadataRegistry));
     emit AccountMetadataRegistry.UserRecordUpdated(userAddr, expected);
+    vm.expectEmit(address(metadataRegistry));
+    emit AccountMetadataRegistry.ResolverSharedSecretSealed(userAddr, next, handover);
     vm.prank(userAddr);
-    metadataRegistry.updateUserResolverOperator(userAddr, next);
+    metadataRegistry.updateResolution(userAddr, next, sharedSecretCommitment, handover);
 
-    assertEq(metadataRegistry.getUserRecord(userAddr).resolverOperator, next);
+    _assertStored(userAddr, expected);
   }
 
-  function test_updateUserResolverOperator_revertsForStranger() public {
+  function test_updateResolution_byController() public {
+    vm.prank(registrationControllerAddr);
+    metadataRegistry.updateResolution(userAddr, resolverOperatorAddr, keccak256("x"), _handover());
+    assertEq(metadataRegistry.getUserRecord(userAddr).sharedSecretCommitment, keccak256("x"));
+  }
+
+  function test_updateResolution_withoutAHandoverEmitsNoSeal() public {
+    vm.recordLogs();
+    vm.prank(userAddr);
+    metadataRegistry.updateResolution(userAddr, makeAddr("newResolverOperator"), keccak256("x"), "");
+
+    assertEq(metadataRegistry.getUserRecord(userAddr).sharedSecretCommitment, keccak256("x"));
+    assertEq(vm.getRecordedLogs().length, 1);
+  }
+
+  function test_updateResolution_reSealsTheSameSharedSecret() public {
+    bytes memory handover = _handover("handover-v2");
+
+    vm.expectEmit(address(metadataRegistry));
+    emit AccountMetadataRegistry.ResolverSharedSecretSealed(userAddr, resolverOperatorAddr, handover);
+    vm.prank(userAddr);
+    metadataRegistry.updateResolution(userAddr, resolverOperatorAddr, USER_SHARED_SECRET_COMMITMENT, handover);
+
+    _assertStored(userAddr, _recordFixture());
+  }
+
+  function test_updateResolution_revertsOnZeroSharedSecretCommitment() public {
+    vm.expectRevert(Errors.AccountMetadataRegistry__ZeroSharedSecretCommitment.selector);
+    vm.prank(userAddr);
+    metadataRegistry.updateResolution(userAddr, makeAddr("newResolverOperator"), bytes32(0), _handover());
+  }
+
+  function test_updateResolution_revertsForStranger() public {
     vm.expectRevert(abi.encodeWithSelector(Errors.AccountMetadataRegistry__Unauthorized.selector, userAddr2, userAddr));
     vm.prank(userAddr2);
-    metadataRegistry.updateUserResolverOperator(userAddr, makeAddr("x"));
+    metadataRegistry.updateResolution(userAddr, makeAddr("x"), keccak256("x"), _handover());
   }
 
-  function test_updateUserResolverOperator_revertsWithoutRecord() public {
+  function test_updateResolution_revertsWithoutRecord() public {
     vm.expectRevert(abi.encodeWithSelector(Errors.AccountMetadataRegistry__UserRecordNotFound.selector, userAddr2));
     vm.prank(userAddr2);
-    metadataRegistry.updateUserResolverOperator(userAddr2, makeAddr("x"));
+    metadataRegistry.updateResolution(userAddr2, makeAddr("x"), keccak256("x"), _handover());
   }
 }

@@ -12,6 +12,7 @@ import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {IEntryPoint} from "@account-abstraction/contracts/interfaces/IEntryPoint.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {HandoverFixtures} from "@test/helpers/HandoverFixtures.sol";
 import {ForwardingTableFixture, REGISTRATION_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
@@ -56,8 +57,7 @@ contract RegisterTest is RegistrationTestBase {
     AccountMetadataRegistry.UserRecord memory r = metadataRegistry.getUserRecord(defaultOwner);
     assertEq(r.l2Address, L2_ADDRESS);
     assertEq(r.rollupVersion, ROLLUP_VERSION);
-    assertEq(r.publicKey.x, G_X);
-    assertEq(r.publicKey.y, G_Y);
+    assertEq(r.sharedSecretCommitment, SHARED_SECRET_COMMITMENT);
     assertEq(r.resolverOperator, resolverOperatorAddr);
 
     assertEq(underlying.balanceOf(TABLE_BENEFICIARY), REGISTRATION_FUNDER_CUT, "the funder takes the fee's remainder");
@@ -224,6 +224,61 @@ contract RegisterTest is RegistrationTestBase {
     return false;
   }
 
+  function _registrationWithHandover(bytes memory signedHandover, bytes memory sentHandover)
+    internal
+    returns (SIPABase sipa, bytes memory registrationData, bytes memory proofs)
+  {
+    registrationData = _registrationData(NAME_HASH, defaultOwner);
+    sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSigOver(bootstrapKey, registrationData, signedHandover);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+    proofs = _regProofs(bootstrap, consent, auth, _noTerms(), defaultR1Install, sentHandover);
+  }
+
+  function test_consentDigestMatchesTheTypeScriptGoldenValue() external {
+    bytes memory recordData = abi.encode(
+      address(0x1111111111111111111111111111111111111111),
+      bytes32(0x1111111111111111111111111111111111111111111111111111111111111111),
+      _record(
+        bytes32(0x3333333333333333333333333333333333333333333333333333333333333333),
+        bytes32(0x2222222222222222222222222222222222222222222222222222222222222222),
+        address(0x2222222222222222222222222222222222222222),
+        4
+      )
+    );
+    bytes memory handover = new bytes(HandoverFixtures.HANDOVER_BYTES);
+    for (uint256 i = 0; i < handover.length; i++) {
+      handover[i] = 0x07;
+    }
+    vm.chainId(31_337);
+    (, bytes32 digest) = _consentDigest(
+      abi.encode(recordData),
+      handover,
+      address(0x5555555555555555555555555555555555555555),
+      address(0x6666666666666666666666666666666666666666)
+    );
+    assertEq(digest, 0x5953f09b27548b7a600b848dda29640fe29fa1c966583cc6db3b0e3b20f15411);
+  }
+
+  function test_registerEmitsTheHandover() external {
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+
+    vm.expectEmit(address(metadataRegistry));
+    emit AccountMetadataRegistry.ResolverSharedSecretSealed(defaultOwner, resolverOperatorAddr, _handover());
+    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
+  }
+
+  function test_aHandoverTheConsentDoesNotCoverReverts() external {
+    (SIPABase sipa, bytes memory registrationData, bytes memory proofs) =
+      _registrationWithHandover(_handover(), HandoverFixtures.handover("another handover"));
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.RegistrationSIPA__InvalidConsent.selector, defaultOwner));
+    sipa.sweep(address(underlying), relayer, registrationData, proofs);
+  }
+
   function test_registerWithMoreKeysThanTheMaxReverts() external {
     uint256 max = registrationSIPAImplementation.R1_INSTALL_MAX_KEYS();
     (SIPABase sipa, bytes memory registrationData, bytes memory proofs) =
@@ -318,7 +373,7 @@ contract RegisterTest is RegistrationTestBase {
     bytes memory swapped = _registrationDataFull(
       NAME_HASH,
       defaultOwner,
-      AccountMetadataRegistry.K1Point(G_X, G_Y),
+      SHARED_SECRET_COMMITMENT,
       keccak256("attacker-l2"),
       resolverOperatorAddr,
       ROLLUP_VERSION,
@@ -336,7 +391,7 @@ contract RegisterTest is RegistrationTestBase {
     bytes memory swapped = _registrationDataFull(
       NAME_HASH,
       defaultOwner,
-      AccountMetadataRegistry.K1Point(G_X, G_Y),
+      SHARED_SECRET_COMMITMENT,
       keccak256("attacker-l2"),
       resolverOperatorAddr,
       ROLLUP_VERSION,

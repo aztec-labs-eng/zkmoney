@@ -93,7 +93,6 @@ library Errors {
   error Resolver__InvalidProof();
   error Resolver__StaleProof(uint32 proofDay, uint32 currentDay);
   error Resolver__UserRecordMismatch();
-  error Resolver__ResolverOperatorRecordMismatch();
   error Resolver__SIPAMismatch(address expected, address actual);
   error Resolver__UserNotFound();
 
@@ -114,7 +113,7 @@ library Errors {
   error AccountMetadataRegistry__Unauthorized(address caller, address user);
   error AccountMetadataRegistry__UserRecordNotFound(address user);
   error AccountMetadataRegistry__ResolverOperatorNotFound(address resolverOperator);
-  error AccountMetadataRegistry__InvalidPublicKey();
+  error AccountMetadataRegistry__ZeroSharedSecretCommitment();
   error AccountMetadataRegistry__EmptyResolverOperatorURL();
   error AccountMetadataRegistry__EmptyOxidePortal();
   error AccountMetadataRegistry__EmptyResolverOperatorL2Address();

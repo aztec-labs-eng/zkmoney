@@ -115,7 +115,7 @@ The gateway's secret is the operator's 32-byte MLKEM1024-P384 seed, in the `circ
 For each request it:
 
 1. Reads the name's account and the account's record.
-2. Finds the account's latest `ResolverSharedSecretSealed` for this operator by its indexed topics. It caches the event's bytes, which are public, in Valkey.
+2. Takes the account's latest `ResolverSharedSecretSealed` for this operator from its handover index, which a scheduled indexer keeps in the gateway's SQL store. When the index lacks it, the gateway reads it by its indexed topics in the blocks the index has not reached. Before the indexer's first run, the gateway refuses the request.
 3. Opens the handover with its key and the `info` above.
 4. Refuses the request when the opened shared secret's commitment differs from the record's.
 5. Takes the next nonce, derives the salt and proves.

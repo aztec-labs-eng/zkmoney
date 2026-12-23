@@ -518,6 +518,17 @@ export type ErrorCode =
   | "registration.publishUnsettled"
   /** A link's claim can't fund the registration for another reason; `detail` names it. */
   | "registration.fundingRefused"
+  /**
+   * The resolver operator publishes no key to seal the account's shared secret to, or none of a
+   * public key's length; `detail` names it.
+   */
+  | "resolver.operatorKeyMissing"
+  /**
+   * The resolver operator's key does not match the hash its entry holds, so nothing was sealed: the
+   * operator published a key its entry does not name, or changed its key since the wallet read it.
+   * `detail` names the operator.
+   */
+  | "resolver.operatorKeyChanged"
   | "onboarding.alreadyClaimed"
   | "onboarding.alreadyClaimedOther"
   | "onboarding.tagMismatch"

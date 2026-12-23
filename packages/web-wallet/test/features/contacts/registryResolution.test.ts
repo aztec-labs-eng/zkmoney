@@ -37,8 +37,7 @@ vi.mock("viem", async (importOriginal) => {
           return {
             l2Address: L2_ADDRESS,
             rollupVersion: state.recordRollupVersion,
-            // Registry field name; the resolver re-exposes it as `sipaStealthPublicKey`.
-            publicKey: { x: 1n, y: 2n },
+            sharedSecretCommitment: `0x${"5e".repeat(32)}`,
             resolverOperator: state.account,
           }
         if (functionName === "bootstrapOwner") return BOOTSTRAP
