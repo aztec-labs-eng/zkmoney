@@ -1,13 +1,20 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { AppTaggingSecret, AppTaggingSecretKind, SiloedTag } from "@aztec-labs/stdlib/logs"
-import { bundledNoticeboard } from "@obsidion/sdk"
+import { bundledNoticeboard, classOnlyAddresses, DEFAULT_CONTRACTS } from "@obsidion/sdk"
 import { exportTransferChecks, type TransferCheckDeps } from "../src/app/transferCheck"
 
 describe("exportTransferChecks", () => {
   const originalWindow = globalThis.window
   const posted: Array<{ kind: string; body?: string }> = []
+
+  let boards: AztecAddress[]
+
+  // The sdk keeps the hash of the contract's class. Hashing yields on a timer, so a fake clock stops it.
+  beforeAll(async () => {
+    boards = await classOnlyAddresses(bundledNoticeboard, DEFAULT_CONTRACTS.noticeboard)
+  }, 30_000)
 
   beforeEach(() => {
     vi.useFakeTimers()
@@ -215,14 +222,14 @@ describe("exportTransferChecks", () => {
       const exported = async (index: number) => {
         await SiloedTag.compute({ extendedSecret: secret, index })
         await vi.advanceTimersByTimeAsync(5_000)
-        await vi.waitFor(() => expect(posted).toHaveLength(index + 1))
+        expect(posted).toHaveLength(index + 1)
         return JSON.parse(posted.at(-1)!.body!) as { requests?: unknown }
       }
       expect(await exported(0)).not.toHaveProperty("requests")
 
       scanned = { next: { [ann]: 3 }, first: { block: 30, tx: 0, log: 0, more: false } }
       expect((await exported(1)).requests).toMatchObject({
-        boards: [expect.stringMatching(/^0x[0-9a-f]{64}$/)],
+        boards: boards.map(String),
         networkId: "0xr0llup",
         fromBlock: 31,
         known: ["0xab"],
