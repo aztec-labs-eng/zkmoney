@@ -22,13 +22,6 @@
     "target": "l1-observer",
     "maxBytes": 471859200
   },
-  "oxide-relayer": {
-    "dir": "packages/backend/oxide-relayer",
-    "entry": "dist/bin/oxide-relayer.js",
-    "dockerfile": "packages/backend/Dockerfile.oxide-periphery",
-    "target": "oxide-relayer",
-    "maxBytes": 838860800
-  },
   "resolver-service": {
     "dir": "packages/backend/resolver-service",
     "entry": "dist/main.js",

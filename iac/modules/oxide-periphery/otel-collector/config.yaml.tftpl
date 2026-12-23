@@ -102,10 +102,6 @@ processors:
             where attributes["cloud.platform"] == nil
             and (attributes["service.name"] == "oxide-l1-observer"
               or attributes["service.name"] == "oxide-resolver-gateway")
-          - >-
-            set(attributes["cloud.platform"], "aws_ec2")
-            where attributes["cloud.platform"] == nil
-            and attributes["service.name"] == "oxide-relayer"
   # Producers export delta temporality for CloudWatch EMF. Prometheus ingests only cumulative sums and
   # histograms, so the global copy is converted here. One task per env holds all running totals; a task
   # replacement resets them, which Prometheus treats as a counter reset.
@@ -226,33 +222,6 @@ exporters:
       - dimensions:
           - [service.name, deployment.environment.name, oxide.l1_observer.check_name]
         metric_name_selectors: ["^oxide\\.l1_observer\\.check\\.failed$"]
-      - dimensions:
-          - [service.name, deployment.environment.name, service.version, oxide.relayer.outcome]
-        metric_name_selectors: ["^oxide\\.relayer\\.l1_operation\\.count$"]
-      # The defer-reason sets emit only for deferred datapoints; other outcomes lack the attribute and
-      # awsemf skips the sets for them.
-      - dimensions:
-          - [service.name, deployment.environment.name, service.version,
-             oxide.relayer.outcome, oxide.relayer.defer_reason]
-          - [service.name, deployment.environment.name, service.version,
-             oxide.relayer.outcome, oxide.relayer.operation_kind]
-          - [service.name, deployment.environment.name, service.version,
-             oxide.relayer.outcome, oxide.relayer.defer_reason, oxide.relayer.operation_kind]
-        metric_name_selectors: ["^oxide\\.relayer\\.l1_operation\\.count$"]
-      - dimensions:
-          - [service.name, deployment.environment.name, service.version, oxide.relayer.skip_reason]
-          - [service.name, deployment.environment.name, service.version,
-             oxide.relayer.skip_reason, oxide.relayer.operation_kind]
-        metric_name_selectors: ["^oxide\\.relayer\\.l1_operation\\.skipped$"]
-      - dimensions:
-          - [service.name, deployment.environment.name, service.version, oxide.relayer.subsystem]
-        metric_name_selectors: ["^oxide\\.relayer\\.gas\\.spent$"]
-      - dimensions:
-          - [service.name, deployment.environment.name, service.version, oxide.relayer.stream]
-        metric_name_selectors: ["^oxide\\.relayer\\.watcher\\.age$"]
-      - dimensions:
-          - [service.name, deployment.environment.name, oxide.relayer.stream]
-        metric_name_selectors: ["^oxide\\.relayer\\.watcher\\.age$"]
       - dimensions:
           - [service.name, deployment.environment.name]
           - [service.name, deployment.environment.name, oxide.tee.fleet_id]

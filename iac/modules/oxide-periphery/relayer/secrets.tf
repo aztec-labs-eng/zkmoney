@@ -17,6 +17,7 @@ locals {
     if can(secret.ref) && can(secret.slot)
   }
 }
+# Every container of env.json, with or without a prover node, so a release that adds one replaces no host.
 resource "aws_secretsmanager_secret" "relayer" {
   for_each                = local.secret_names
   name                    = "${local.name}/${each.key}"

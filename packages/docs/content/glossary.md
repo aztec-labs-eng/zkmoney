@@ -40,9 +40,9 @@ zk.money. Deposit and withdrawal fees cover their Ethereum transactions. See [Fe
 that pays network fees for zk.money users. Fees on deposits and withdrawals top up the fee-paying
 contract.
 
-<span id="tip"></span> **_Tip._** A fee that pays network operators, such as a
-[relayer](#oxide-relayer), for sending Ethereum transactions. If you do the job yourself, you keep
-the tip. Fast withdrawals also have a separate prover tip to speed up the transaction.
+<span id="tip"></span> **_Tip._** A fee that pays network operators, such as a [relayer](#relayer),
+for sending Ethereum transactions. The [fee-paying contract](#fee-paying-contract) pays it. Fast
+withdrawals also have a separate prover tip to speed up the transaction.
 
 ## The system
 
@@ -60,8 +60,7 @@ can trigger it once the Aztec Network has moved to a new rollup. Withdrawals and
 
 <span id="oxide"></span> **_Oxide._** A protocol that runs alongside the Aztec Network and adds an
 independent layer of security, so a fault in the Aztec Network's proving system cannot move your
-money on its own. Oxide is separate from zk.money. Anyone can run an Oxide enclave, relayer or
-resolver.
+money on its own. Oxide is separate from zk.money. Anyone can run an Oxide enclave or resolver.
 
 <span id="enclave"></span> **_Oxide enclave._** A sealed server that co-signs every payment and
 withdrawal. It cannot spend your money, and whoever runs it sees only encrypted data. Anyone can run
@@ -71,10 +70,9 @@ one.
 behind your private balance: DAI for the wallet, ETH as WETH for [Investments](/docs/investments),
 and vault shares for each [Savings](/docs/savings) vault. It has no owner and cannot be upgraded.
 
-<span id="oxide-relayer"></span> <span id="sweep"></span> **_Oxide relayer._** The service that
-moves your deposit from its deposit address into the Aztec Network, and sends the final Ethereum
-transaction of a withdrawal. Anyone can do either job. See
-[How to run a relayer](/docs/run-a-relayer).
+<span id="relayer"></span> <span id="oxide-relayer"></span> <span id="sweep"></span> **_Relayer._**
+The service that moves your deposit from its deposit address into the Aztec Network, and sends the
+final Ethereum transaction of a withdrawal. Anyone can do either job.
 
 <span id="oxide-resolver"></span> **_Oxide resolver._** The service that turns your tag into a fresh
 deposit address when someone pays you from an Ethereum wallet outside zk.money. It cannot return a
