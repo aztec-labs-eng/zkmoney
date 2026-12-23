@@ -27,7 +27,7 @@
     {
       "action": "screenshot",
       "file": "publishing.png",
-      "state": "Request link copied while this tab still creates it"
+      "state": "Request link copied while this tab still creates it, the notice settled in its place"
     },
     {
       "action": "goto",

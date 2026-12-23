@@ -184,15 +184,24 @@ describe("KeepOpenNotice", () => {
     expect(dim() !== null).toBe(dims)
   })
 
-  it("brings a request link's notice in once, so another screen's bar draws it in place", async () => {
-    await act(async () => root.render(<KeepOpenNotice slot={barSlot()} />))
-    await start("op-link-once", { flow: "request-link", summary: "$25 request link" })
-    await act(async () => void dim()!.dispatchEvent(new Event("animationend", { bubbles: true })))
-    expect(dim()).toBeNull()
-    await act(async () => root.render(<KeepOpenNotice slot={barSlot()} />))
-    expect(line()).toBe("keep")
-    expect(dim()).toBeNull()
-  })
+  it.each([
+    ["after it arrived", true],
+    ["before it arrived", false],
+  ])(
+    "brings a request link's notice in once, so a screen opened %s draws it in place",
+    async (_name, arrived) => {
+      await act(async () => root.render(<KeepOpenNotice slot={barSlot()} />))
+      await start(`op-link-${arrived}`, { flow: "request-link", summary: "$25 request link" })
+      expect(dim()).not.toBeNull()
+      if (arrived)
+        await act(
+          async () => void dim()!.dispatchEvent(new Event("animationend", { bubbles: true })),
+        )
+      await act(async () => root.render(<KeepOpenNotice slot={barSlot()} />))
+      expect(line()).toBe("keep")
+      expect(dim()).toBeNull()
+    },
+  )
 
   it("waits out the passkey, keeps the tab through the proof and the hand-off, and is safe once sent", async () => {
     const { signing } = testSession().page.prover

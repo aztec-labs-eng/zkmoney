@@ -134,16 +134,20 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
   const pinned = pinnable && pin !== undefined
 
   // A request link's hand-out shows no wait, so its notice first arrives in the middle of the screen
-  // over a dim, once per operation.
-  const [arrived, setArrived] = useState<string>()
+  // over a dim. It arrives once per operation, on the screen where it began: another screen's bar
+  // draws it in place, even one opened before the arrival ends.
+  const [entrance, setEntrance] = useState<{ id: string; slot: HTMLElement; done: boolean }>()
   const operationId = notice?.operation.operationId
   const arrives = inline && keep && flow === "request-link"
-  const arriving = arrives && arrived !== operationId
+  if (arrives && slot && operationId && entrance?.id !== operationId)
+    setEntrance({ id: operationId, slot, done: false })
+  const arriving =
+    arrives && entrance?.id === operationId && entrance?.slot === slot && !entrance?.done
   const scrim = arriving && (
     <div
       className={pinned ? styles.scrim : `${styles.scrim} ${styles.within}`}
       data-testid="keep-open-scrim"
-      onAnimationEnd={() => setArrived(operationId)}
+      onAnimationEnd={() => setEntrance((was) => was && { ...was, done: true })}
       aria-hidden
     />
   )
