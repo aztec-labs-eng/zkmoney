@@ -2,7 +2,7 @@
 /** When the verify sheet has a raised limit to tell of. */
 import { expect, it } from "vitest"
 import { parseUnits } from "viem"
-import { selectDoneNote } from "../../src/verified/doneNote"
+import { selectDoneNote } from "../../src/limits/verifiedNote"
 
 const dai = (amount: string) => parseUnits(amount, 18)
 

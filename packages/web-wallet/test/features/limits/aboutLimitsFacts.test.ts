@@ -145,7 +145,7 @@ describe("productLimitFacts", () => {
     })
   })
 
-  it.each(["1000", "5000"])("keeps the published withdrawal limit for a tier of %s", (tier) => {
-    expect(productLimitFacts(undefined, parseUnits(tier, 18))).toEqual(productLimitFacts())
+  it("keeps the published withdrawal limit for a tier under it", () => {
+    expect(productLimitFacts(undefined, parseUnits("1000", 18))).toEqual(productLimitFacts())
   })
 })

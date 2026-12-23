@@ -1,8 +1,8 @@
 import { fmt } from "../fmt"
-import { formatPublicLimit } from "../limits/publicLimitWords"
-import { liftedCeiling } from "../limits/withdrawalLimit"
 import { plainDecimal } from "../money"
-import copy from "./verified.copy"
+import copy from "../verified/verified.copy"
+import { formatPublicLimit } from "./publicLimitWords"
+import { liftedCeiling } from "./withdrawalLimit"
 
 /** The limit the user opens the verify sheet to raise: the tier's one limit bounds both. */
 export type RaisedLimit = "deposit" | "withdrawal"
