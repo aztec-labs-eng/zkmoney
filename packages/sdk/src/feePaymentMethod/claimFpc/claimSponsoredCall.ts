@@ -72,7 +72,7 @@ export interface ClaimFpcPolicy {
  * artifact instead of anyone transcribing it. `none` is a rail entered by `gift_voucher` alone: its
  * selector is the `CLAIM_FPC_GATE_NONE` sentinel, which `subscribe` refuses outright.
  */
-export const CLAIM_FPC_GATE_FUNCTIONS = {
+const CLAIM_FPC_GATE_FUNCTIONS = {
   nameClaim: "_gate_name_claim",
   registration: "_gate_registration",
   migration: "_gate_migration",
@@ -497,7 +497,9 @@ export async function parseClaimFpcPolicyManifest(raw: unknown): Promise<ClaimFp
     if (!AztecAddress.isAddress(String(manifest.relayLedger))) throw new Error("not an address")
     relayLedger = AztecAddress.fromStringUnsafe(String(manifest.relayLedger))
   } catch (error) {
-    throw new Error(`invalid ClaimFPC relay ledger ${String(manifest.relayLedger)}: ${String(error)}`)
+    throw new Error(
+      `invalid ClaimFPC relay ledger ${String(manifest.relayLedger)}: ${String(error)}`,
+    )
   }
 
   const names = new Set<string>()

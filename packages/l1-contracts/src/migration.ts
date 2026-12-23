@@ -1,4 +1,4 @@
-// Wallet helpers for the migration feature: `MigrationExecutor` and the `MigrationSubsidy` that it creates.
+// Wallet helpers for the migration feature, whose `MigrationExecutor` moves funds from an old portal to a new one.
 // Bindings-free: a wallet can import this module without the Noir contract bindings.
 import { type Address, type Hex, type PublicClient, parseAbiItem } from 'viem';
 
@@ -31,10 +31,6 @@ export interface MigrationFeature {
   id: string;
   /** The `MigrationExecutor`. The withdrawal or refund of the old portal names it as executor. */
   executor: Address;
-  /** The `MigrationSubsidy`. The L1 operation targets it. */
-  subsidy: Address;
-  /** The token that the subsidy pays the relayer in. It is the payout token of the L1 operation. */
-  payoutToken: Address;
   /** The bridge id of the new portal (role `destination`). */
   destinationBridge: string;
 }
@@ -43,7 +39,7 @@ export interface MigrationFeature {
  * Find the migration feature of the old portal `sourcePortal` in the `features` of a deployment entry: the feature with
  * project `migration` and `variables.sourcePortal` equal to `sourcePortal`. The address compare ignores case. Returns
  * `undefined` when no feature matches. Throws when more than one feature matches, or when the matching feature does
- * not have all of its contracts, variables and bridges.
+ * not name its executor and its destination bridge.
  */
 export function findMigrationFeature(
   features: Record<string, DeploymentFeature> | undefined,
@@ -63,21 +59,11 @@ export function findMigrationFeature(
   }
   const [id, feature] = matches[0]!;
   const executor = feature.contracts.migrationExecutor;
-  const subsidy = feature.contracts.migrationExecutorSubsidy;
-  const payoutToken = feature.variables?.payoutToken;
   const destinationBridge = feature.bridges.destination;
-  if (!executor || !subsidy || typeof payoutToken !== 'string' || !destinationBridge) {
-    throw new Error(
-      `Migration feature ${id} must have contracts.migrationExecutor, contracts.migrationExecutorSubsidy, variables.payoutToken and bridges.destination.`,
-    );
+  if (!executor || !destinationBridge) {
+    throw new Error(`Migration feature ${id} must have contracts.migrationExecutor and bridges.destination.`);
   }
-  return {
-    id,
-    executor: executor as Address,
-    subsidy: subsidy as Address,
-    payoutToken: payoutToken as Address,
-    destinationBridge,
-  };
+  return { id, executor: executor as Address, destinationBridge };
 }
 
 /** One `Migrated` event of a `MigrationExecutor`. */

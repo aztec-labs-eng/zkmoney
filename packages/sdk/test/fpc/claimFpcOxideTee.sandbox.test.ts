@@ -85,11 +85,11 @@ import {
 } from "../utils/claimFpc/claimFpcFixture.js"
 import {
   fundRelayBalance,
-  releaseRailEntries,
   releasedWithdrawal,
   setupRelease,
 } from "../utils/claimFpc/releaseFixture.js"
 import { relayBalanceOf, type RelayFixture } from "../utils/relay/relayFixture.js"
+import { exitRailEntries } from "../utils/relay/sponsoredExit.js"
 import { emptyTransferMeta } from "@obsidion/core/constants"
 import { buildTokenOperationCall } from "../../src/services/tee/tokenOperationCall.js"
 import { planWithdrawal } from "../../src/services/withdrawal/planWithdrawal.js"
@@ -307,7 +307,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         {
           name: TEST_RAIL_REGISTERED,
           gate: "nameClaim",
-          entries: await releaseRailEntries(relay),
+          entries: await exitRailEntries([relay.oxideWithdrawer]),
         },
       ],
       { relayLedger: relay.ledger.address },

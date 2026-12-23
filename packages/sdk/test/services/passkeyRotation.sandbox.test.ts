@@ -101,7 +101,7 @@ import {
 import { r1Key, signUserOpHash, webAuthnAuthArg } from "../utils/wallet/userOpSignature.js"
 
 const ONE_ETH = 10n ** 18n
-const TIP = ADD_PASSKEY_SWEEP_FEE
+const SWEEP_FEE = ADD_PASSKEY_SWEEP_FEE
 const SETUP_TIMEOUT = 900_000
 /** A reverting call mined on purpose; skips gas estimation, which would refuse it. */
 const FORCED_GAS = 3_000_000n
@@ -458,9 +458,9 @@ beforeAll(async () => {
         Math.max(Number(l1Block.timestamp), Math.ceil(Date.now() / 1000)) * 1000,
       registration: {
         domainOwner: domainOwner.address,
-        feeBeneficiary: domainOwner.address,
+        feeBeneficiary: feeJar,
         registrationMin: 0n,
-        registrationFee: TIP,
+        registrationFee: SWEEP_FEE,
       },
       // No PXE here: the portal binds to an L2 token address nothing publishes.
       publishL2Token: () => AztecAddress.random(),
@@ -500,10 +500,10 @@ describe("backup passkey rotation on the sandbox L1", () => {
       })
       expect(funding.breakdown).toMatchObject({
         withdrawalFee: HARNESS_WITHDRAWAL_FEE,
-        sweepTip: TIP,
-        beneficiaryFee: 0n,
+        sweepTip: 0n,
+        beneficiaryFee: SWEEP_FEE,
       })
-      expect(one.held).toBe(one.credited + TIP)
+      expect(one.held).toBe(one.credited + SWEEP_FEE)
 
       expect(await fundability(one)).toBe("fundable")
       const verdict = await verify(one)
@@ -522,7 +522,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
     async () => {
       await simulate(one)
 
-      await expect(simulate(one, TIP / 2n)).rejects.toBeInstanceOf(RevertingSweepError)
+      await expect(simulate(one, SWEEP_FEE / 2n)).rejects.toBeInstanceOf(RevertingSweepError)
     },
     TIMEOUT,
   )
@@ -563,7 +563,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
       )
       expect(deposits[0]!.amount).toBe(one.credited)
       expect(await tokenBalance(prepared.rotation.sipa)).toBe(0n)
-      expect((await tokenBalance(feeJar)) - feeJarBefore).toBe(TIP)
+      expect((await tokenBalance(feeJar)) - feeJarBefore).toBe(SWEEP_FEE)
 
       await settle()
       expect(await fundability(one)).toBe("applied")
@@ -943,10 +943,10 @@ describe("backup passkey rotation on the sandbox L1", () => {
         publicClient,
         l1.testToken,
         short.prepared.rotation.sipa,
-        TIP / 2n,
+        SWEEP_FEE / 2n,
       )
       expect(await sweepRevert(short.call)).toBe("SIPA__SweepBelowCharges")
-      expect(await tokenBalance(short.prepared.rotation.sipa)).toBe(TIP / 2n)
+      expect(await tokenBalance(short.prepared.rotation.sipa)).toBe(SWEEP_FEE / 2n)
       expect(await fundability(short)).toBe("fundable")
     },
     TIMEOUT,

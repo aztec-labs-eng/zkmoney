@@ -4,7 +4,6 @@ import { migrationFeatureFor } from "../../../src/oxide/portal/migrationFeature.
 
 const addr = (byte: string) => `0x${byte.repeat(20)}` as `0x${string}`
 const SOURCE = addr("51")
-const DAI = addr("da")
 const PORTAL = "0x1E6142c98D83c8D14b09668d90583E940A646458"
 
 const SUSDS = "0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD"
@@ -45,8 +44,8 @@ function manifest(features: Record<string, unknown>) {
 const feature = (sourcePortal: string) => ({
   project: "migration",
   bridges: { destination: "brg-susds-v6" },
-  contracts: { migrationExecutor: addr("e1"), migrationExecutorSubsidy: addr("5b") },
-  variables: { sourcePortal, payoutToken: DAI, operationExecutorCodeHash: `0x${"ab".repeat(32)}` },
+  contracts: { migrationExecutor: addr("e1") },
+  variables: { sourcePortal },
 })
 
 it("finds none for another portal, or on a deployment without features", () => {
@@ -56,7 +55,7 @@ it("finds none for another portal, or on a deployment without features", () => {
   expect(migrationFeatureFor({}, SOURCE)).toBeUndefined()
 })
 
-it("refuses two features for one portal, and a feature without its payout token", () => {
+it("refuses two features for one portal, and a feature without its executor", () => {
   expect(() =>
     migrationFeatureFor(
       {
@@ -68,8 +67,10 @@ it("refuses two features for one portal, and a feature without its payout token"
       SOURCE,
     ),
   ).toThrow("More than one migration feature")
-  const broken = { id: "m", ...feature(SOURCE), variables: { sourcePortal: SOURCE } }
-  expect(() => migrationFeatureFor({ features: [broken] }, SOURCE)).toThrow("variables.payoutToken")
+  const broken = { id: "m", ...feature(SOURCE), contracts: {} }
+  expect(() => migrationFeatureFor({ features: [broken] }, SOURCE)).toThrow(
+    "contracts.migrationExecutor",
+  )
 })
 
 it("reads a feature as the manifest parser keeps it", () => {
@@ -79,9 +80,9 @@ it("reads a feature as the manifest parser keeps it", () => {
       portal: PORTAL,
     },
   )
-  expect(migrationFeatureFor(deployment, SOURCE)).toMatchObject({
+  expect(migrationFeatureFor(deployment, SOURCE)).toEqual({
     id: "fea-migration-susds",
-    payoutToken: DAI,
+    executor: addr("e1"),
     destinationBridge: "brg-susds-v6",
   })
   expect(deployment.bridges.find((b) => b.id === "brg-susds-v6")?.portal).toBe(PORTAL)
