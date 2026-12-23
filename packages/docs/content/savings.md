@@ -5,25 +5,13 @@ your wallet, next to your Main Account, which you use for everyday payments.
 
 ## The two vaults
 
-You choose which vault your Savings goes into.
+- **Sky Savings Rate.** Sky's savings vault (sUSDS). Low risk, backed 1:1 by dollar assets.
+- **Steakhouse Prime on Morpho.** A Morpho vault curated by Steakhouse (steakUSDC). Medium risk,
+  because it lends USDC against BTC and ETH.
 
-- **Sky Savings Rate.** Holds shares of Sky's savings vault (sUSDS). Sky's governance sets the rate,
-  and Sky pays it from its own income, mostly from overcollateralized loans and US Treasury bills.
-  The wallet lists its risk as low, because it is backed 1:1 by dollar assets.
-- **Steakhouse Prime on Morpho.** Holds shares of a Morpho vault curated by Steakhouse (steakUSDC).
-  It earns interest on USDC lent on Morpho. The wallet lists its risk as medium, because the USDC is
-  lent against BTC and ETH.
-
-Each vault sets its own rate, and the rate changes. Your Savings balance grows because each share
-is worth a little more over time. You do not need to do anything, and zk.money takes no share of
-the yield.
-
-The Savings screen shows each vault's current APY. **Vault details** shows where the yield comes
-from, how long a move back takes and the vault's risk. The Earnings calculator estimates what a
-starting amount and a monthly top-up could grow to at a rate you choose.
-
-On Home, the account switcher shows your Main Account, your Savings and the total of both.
-**Activity** has a Savings view that lists your moves.
+Each vault sets its own rate, and the rate changes. Your balance grows on its own, and zk.money
+takes no share of the yield. The Savings screen shows each vault's current APY, and
+**Vault details** shows where its yield comes from.
 
 ## Move funds into or out of Savings
 
@@ -55,17 +43,9 @@ move you signed. See [Services and risks](/docs/trust).
 
 ## What it costs
 
-Each move pays an L1 fee for its Ethereum transactions. The fee goes to the relayers who send them.
-A move into Savings also pays the same protocol fee as a withdrawal, which tops up the fee-paying
-contract. A move out of the Sky Savings Rate has no protocol fee.
-
-When you move funds into Savings, the fee is added on top. Savings receives the amount you entered,
-and your Main Account pays that amount plus the fee. If you select **MAX** to move your whole
-balance, the fee comes out of the balance, so Savings receives a little less. When you move funds
-back, the fee comes out of the amount, so your Main Account receives the amount minus the fee.
-
-A move in and a move back each pay the fee. A small amount, or a short stay, may not earn enough to
-cover both fees.
+Each move pays an L1 fee for its Ethereum transactions, and a move into Savings also pays the
+standard withdrawal fee. zk.money shows the total before you confirm. Moving in and back out pays
+twice, so Savings suits money you plan to leave for a while.
 
 ## Risks and timing
 
