@@ -7,7 +7,15 @@ import { parseJson, record, requireValue, run, stringField } from '../lib/comman
 import { deployEnvironment } from '../lib/environment.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import { readCurrent, s3Store } from '../lib/unit_record.js';
-import { type DeploymentType, type Entry, entryUnit, hasChannel, isApp, upgradeEntry } from './compose_deployment.js';
+import {
+  type DeploymentType,
+  type Entry,
+  entryUnit,
+  hasChannel,
+  isApp,
+  requireRelayDeployment,
+  upgradeEntry,
+} from './compose_deployment.js';
 import { deletedEntryValues } from './entry_diff.js';
 
 // Every public file of zk.money's app manifest is written here, and nothing else writes one. Category files label new
@@ -265,6 +273,7 @@ export function publishDeploymentManifest(args: string[]): void {
   requireValue(currentEntry, `${deploymentId} has no composed entry`);
   const entry = currentEntry.record.entry;
   requireValue(isApp(entry), `${deploymentId} is not an app deployment`);
+  requireRelayDeployment(entry);
   const prefix = publicReleasePrefix(majorVersion, environment, entry.deploymentType);
   const temporary = mkdtempSync(path.join(os.tmpdir(), 'zkmoney-public-release-'));
   try {

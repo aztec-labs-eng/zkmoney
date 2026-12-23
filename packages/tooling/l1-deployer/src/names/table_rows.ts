@@ -25,7 +25,6 @@ export function parseFees(value: unknown, what: string): FactoryFees {
   );
   const sweepTip = stringField(f.sweepTip, `${what}.sweepTip`, decimal);
   const beneficiaryFee = stringField(f.beneficiaryFee, `${what}.beneficiaryFee`, decimal);
-  requireValue(BigInt(sweepTip) > 0n, `${what}.sweepTip must be positive`);
   requireValue(BigInt(sweepTip) < 2n ** 128n && BigInt(beneficiaryFee) < 2n ** 128n, `${what} fees must fit in 128 bits`);
   return { sweepTip, beneficiaryFee };
 }

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { bridgeUnit } from '../bridge/bridge_receipt.js';
 import { channelUnit } from '../channel/channel_record.js';
 import { featureUnit } from '../feature/feature_record.js';
+import type { FeesFunder } from '../fees/fees.js';
 import { environmentChain } from '../lib/environment.js';
 import { type CatalogRef, catalogPrefix } from '../lib/s3_catalog_store.js';
 import {
@@ -347,8 +348,8 @@ export function tableRowsOf(
   bridges: Record<string, { id: string; portal?: string; token?: string }>,
 ): Record<string, TableRow> {
   const factories = {
-    [sipaFactories.deposit]: { sipaType: 'deposit' as const, sweepTip: '1', beneficiaryFee: '0' },
-    [sipaFactories.registration]: { sipaType: 'registration' as const, sweepTip: '2', beneficiaryFee: '0' },
+    [sipaFactories.deposit]: { sipaType: 'deposit' as const, sweepTip: '0', beneficiaryFee: '1' },
+    [sipaFactories.registration]: { sipaType: 'registration' as const, sweepTip: '0', beneficiaryFee: '2' },
   };
   return Object.fromEntries(
     Object.entries(bridges).map(([key, item]) => [
@@ -423,6 +424,14 @@ export const feesSeed = {
     activeUntil: '4102444800',
     reserve: '0',
   },
+  relayPool: {
+    minFundableBalance: '50000000000000000000',
+    amountPerPeriod: '50000000000000000000',
+    period: '86400',
+    idleTimeout: '2592000',
+    activeUntil: '4102444800',
+    reserve: '0',
+  },
   converter: {
     factoryAddress: hex('2', 40),
     factoryCodeHash: hex('2', 64),
@@ -432,6 +441,14 @@ export const feesSeed = {
   },
 };
 
+// aztec-relay's deployment, as a relay seed names it.
+export const relaySeed = {
+  vault: { address: hex('a', 39) + '1', codeHash: hex('a', 63) + '1' },
+  executor: { address: hex('a', 39) + '2', codeHash: hex('a', 63) + '2' },
+  oxideWithdrawer: { address: hex('a', 39) + '3', codeHash: hex('a', 63) + '3' },
+  ledger: hex('0', 63) + 'f',
+};
+
 export const feesContract = (digit: string) => ({
   address: hex(digit, 40),
   codeHash: hex(digit, 64),
@@ -439,23 +456,48 @@ export const feesContract = (digit: string) => ({
   created: [],
 });
 
+// The funders of feesCandidate, which fund `fpcBeneficiary`: its FPC funder, then its relay funder.
+export const feesFunders = (fpcBeneficiary = hex('d', 64)): [FeesFunder, FeesFunder] => [
+  { contract: 'fpcFunderFeePool', address: hex('7', 40), fpcBeneficiary, terms: feesSeed.pool },
+  {
+    contract: 'relayFunderFeePool',
+    address: hex('e', 40),
+    fpcBeneficiary,
+    relayVault: relaySeed.vault.address,
+    terms: feesSeed.relayPool,
+  },
+];
+
 export function feesCandidate(overrides: Json = {}): TestCandidate {
+  const fpcBeneficiary = (overrides.fpcBeneficiary as string | undefined) ?? hex('d', 64);
   return {
     stage: 'deployed',
     requires: {},
     sourceCommit: 'a'.repeat(40),
     ...onChain,
     owner: hex('4', 40),
-    fpcBeneficiary: hex('d', 64),
+    fpcBeneficiary,
     seed: feesSeed,
     seedSha256: 'b'.repeat(64),
+    relay: relaySeed,
+    relaySeedSha256: 'c'.repeat(64),
     contracts: {
       feeJarThresholdSetter: feesContract('5'),
       feePool: feesContract('6'),
       fpcFunderFeePool: feesContract('7'),
+      relayFunderFeePool: feesContract('e'),
     },
+    funders: feesFunders(fpcBeneficiary),
     jar: hex('8', 40),
     releaser: hex('9', 40),
     ...overrides,
   };
+}
+
+// Fees that fund `fpcBeneficiary` with an FPC funder and no relay funder.
+export function feesCandidateWithoutRelay(fpcBeneficiary = hex('d', 64)): TestCandidate {
+  const { relay: _relay, relaySeedSha256: _relaySeedSha256, ...candidate } = feesCandidate({ fpcBeneficiary });
+  const { relayPool: _relayPool, ...seed } = feesSeed;
+  const { relayFunderFeePool: _relayFunder, ...contracts } = candidate.contracts as Json;
+  return { ...candidate, seed, contracts, funders: [feesFunders(fpcBeneficiary)[0]] };
 }
