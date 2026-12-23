@@ -203,6 +203,14 @@ export class PreauthorizationMismatchError extends Error {
   }
 }
 
+/** A prepared exit is sent under another ClaimFPC than the one its intent names as the caller. */
+export class PreparedExitSponsorError extends Error {
+  constructor() {
+    super("the exit was prepared for another ClaimFPC than the one sponsoring it")
+    this.name = "PreparedExitSponsorError"
+  }
+}
+
 /**
  * One signature over `intents` for `user`'s `authorize_intents`, made now for a later batch to
  * write or consume. It is a passkey prompt on the web.

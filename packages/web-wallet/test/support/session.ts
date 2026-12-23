@@ -55,6 +55,8 @@ export interface SessionValues {
   receiveCodes?: unknown
   railPending?: unknown
   sponsoredAllowance?: unknown
+  /** The account's zkPassport credential, a Query; null for a visitor. */
+  credential?: unknown
   fasterOffer?: unknown
   backupAddRelease?: unknown
   backupPasskeyDeps?: unknown
@@ -86,6 +88,7 @@ const PLAIN = new Set([
   "receiveCodes",
   "railPending",
   "sponsoredAllowance",
+  "credential",
   "fasterOffer",
   "backupAddRelease",
   "backupPasskeyDeps",

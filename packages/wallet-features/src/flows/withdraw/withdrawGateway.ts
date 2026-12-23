@@ -33,6 +33,8 @@ import {
   type AlphaAuthProvider,
   type ClaimSponsorContext,
   type FpcRefuelTarget,
+  type PreauthorizedIntents,
+  type PreparedSponsoredExit,
   type RegisteredTeeSigner,
   type TokenService,
   type WithdrawalExecutor,
@@ -84,8 +86,8 @@ import { portalDomainOfToken } from "@obsidion/front-core/headless"
 import { usdBalance } from "../../format"
 import { runOperation, type OperationHandle } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
-import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
+import { assertWithdrawalAllowed, type ReadVerifiedCeiling } from "./withdrawalGate"
 
 const RESCAN_BACKOFF = { baseMs: 30_000, maxMs: 10 * 60_000 }
 
@@ -310,11 +312,19 @@ export type WithdrawSession = Session &
 export interface WithdrawDeps {
   screener: AddressScreener
   session: WithdrawSession
+  /** The account's verified limit; without it the published one applies. */
+  verifiedCeiling?: ReadVerifiedCeiling
 }
-type WithdrawKit = WithdrawDeps & AccountKit
+export type WithdrawKit = WithdrawDeps & AccountKit
+
+/** What the bell calls a withdrawal of `amountAtomic` DAI base units. */
+export function withdrawalSummary(amountAtomic: bigint, recipientAlias?: string): string {
+  const amount = usdBalance(formatUnits(amountAtomic, DEFAULT_DECIMALS))
+  return `${amount} to ${recipientAlias?.trim() || "Ethereum"}`
+}
 
 /**
- * Run a sponsored withdrawal end to end: refuse an amount over the per-withdrawal limit, screen the
+ * Run a sponsored withdrawal end to end: refuse an amount over the account's limit, screen the
  * recipient, then {@link runBurn} through the ClaimFPC batch. The record is the source of truth
  * from there: oxide's relayer finalizes on L1 and the tracker walks the phases to `done`.
  */
@@ -331,8 +341,7 @@ export function submitSponsoredWithdrawal(
   /** Where the recipient came from; an address the user entered when unset. */
   recipientProvenance?: WithdrawalProvenance,
 ): Promise<WithdrawalRecord> {
-  const amount = usdBalance(formatUnits(amountAtomic, DEFAULT_DECIMALS))
-  const summary = `${amount} to ${recipientAlias?.trim() || "Ethereum"}`
+  const summary = withdrawalSummary(amountAtomic, recipientAlias)
   return runOperation(
     deps.session,
     flowCancelled(deps.session.page.platform),
@@ -718,7 +727,7 @@ async function submitSponsoredWithdrawalFlow(
 ): Promise<WithdrawalRecord> {
   onStage("building")
   const kit = { ...deps, ...(await accountKitOf(deps.session)) }
-  assertWithinWithdrawalLimit(amount, await deps.session.page.chain.currentTxAmountCap.read())
+  await assertWithdrawalAllowed(deps, amount, receiveAsset === "DAI")
   const ctx = await burnContext(kit, recipient)
   const leg = await planPayoutLeg(
     deps.session.page.chain,
@@ -771,6 +780,12 @@ export async function burnContext(deps: WithdrawKit, recipient: Address, chainId
 
 export type BurnContext = Awaited<ReturnType<typeof burnContext>>
 
+/** One burn of a withdrawal that goes out as several, planned and signed before the first is sent. */
+export interface SignedPart {
+  prepared: PreparedSponsoredExit
+  preauthorized: PreauthorizedIntents
+}
+
 export interface SponsoredBurnInput {
   recipient: Address
   recipientAlias?: string
@@ -788,6 +803,8 @@ export interface SponsoredBurnInput {
   options?: Partial<WithdrawalOptions>
   /** Paid to the first prover of the burn's checkpoint, out of the burn. */
   proverTip?: bigint
+  /** Sent as it was signed. Its sponsor is read once its record stands, so a failed read shows there. */
+  part?: SignedPart
 }
 
 /** What a sponsored burn hands the sdk, off the fields its record is seeded with. */
@@ -816,7 +833,8 @@ export async function runSponsoredBurn(
   input: SponsoredBurnInput,
   onStage: (stage: WithdrawStage) => void,
 ): Promise<{ record: WithdrawalRecord; mined: boolean }> {
-  const { recipient, recipientAlias, amount, swap, swapCommit } = input
+  const { recipient, recipientAlias, amount, swap, swapCommit, part } = input
+  let paying = sponsor
   const payout = burnPayout({ swap, escrow: input.options?.escrow })
   const [exit, withdrawalFee, deployment] = await Promise.all([
     sponsoredExit(deps.session.page.chain.l1Client(), tuple, input),
@@ -845,15 +863,15 @@ export async function runSponsoredBurn(
       ...stablecoinRecordFields(input.stablecoin),
       ...input.record,
     },
-    burn: (_record, onTxHash) => {
+    burn: async (_record, onTxHash) => {
       onStage("proving")
-      return deps.tokenService.exitToL1PrivateSponsored(exit.l1Recipient, exit.amount, sponsor, {
+      if (part) paying = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
+      return deps.tokenService.exitToL1PrivateSponsored(exit.l1Recipient, exit.amount, paying, {
         operationId: op.operationId,
         onTxHash,
         userAccount: deps.account,
         useRawAmount: true,
-        withdrawal: exit.withdrawal,
-        proverTip: exit.proverTip,
+        ...(part ?? { withdrawal: exit.withdrawal, proverTip: exit.proverTip }),
       })
     },
     minedFigures: async (burned) => ({
@@ -863,7 +881,7 @@ export async function runSponsoredBurn(
   })
   if (!result) return { record, mined: false }
   onStage("submitting")
-  noteSponsoredMine(deps, sponsor)
+  noteSponsoredMine(deps, paying)
   return { record, mined: true }
 }
 
