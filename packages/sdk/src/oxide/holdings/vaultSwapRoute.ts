@@ -3,11 +3,13 @@
 import { WalletError } from "@obsidion/core/errors"
 import { adapters, withdrawalRoute } from "@obsidion/l1-contracts/multi_step/index.js"
 import type { LaneBuilder, Step } from "@obsidion/l1-contracts/multi_step/index.js"
+import { MAINNET_STEAKUSDC, MAINNET_SUSDS } from "@obsidion/l1-contracts/relay_gas.js"
+import type { MeasuredRelease } from "@obsidion/l1-contracts/relay_gas.js"
 import { isAddressEqual } from "viem"
-import type { Hex } from "viem"
+import type { Address, Hex } from "viem"
 import type { HoldingRoute } from "./holdingDeployment.js"
-import { SIZING_MOVE, routeWithdrawal } from "./moveRoute.js"
-import type { BuiltMove, CompiledMove, MoveArgs } from "./moveRoute.js"
+import { SIZING_MOVE, holdsMainnetDai, releaseOf, routeWithdrawal } from "./moveRoute.js"
+import type { BuiltMove, CompiledMove, MeasuredRoute, MoveArgs, MoveStep } from "./moveRoute.js"
 
 /** A swap's floors, one per step that returns a token. */
 export interface VaultSwapFloors {
@@ -50,11 +52,10 @@ function assertVaultSwappable(from: HoldingRoute, to: HoldingRoute): void {
 }
 
 /**
- * A swap's route: the source's shares, less the relayer tip, redeemed, converted to the base's
- * token and on to the destination vault's asset, deposited into the destination vault, and its
- * shares deposited into the destination's held portal. Both conversions are skipped when the vaults
- * share an asset. Throws as oxide's builders do, and `move.routeMismatch` for two vaults no one
- * route joins.
+ * A swap's route: the source's shares, less the fee, redeemed, converted to the base's token and on
+ * to the destination vault's asset, deposited into the destination vault, and its shares deposited
+ * into the destination's held portal. Both conversions are skipped when the vaults share an asset.
+ * Throws as oxide's builders do, and `move.routeMismatch` for two vaults no one route joins.
  */
 export function compileVaultSwap(
   from: HoldingRoute,
@@ -88,16 +89,50 @@ export function compileVaultSwap(
 export type VaultSwapArgs = VaultSwapRouteArgs &
   Omit<MoveArgs, "direction" | "minOut" | "conversionMinOut">
 
+/** The measured swaps over mainnet DAI, by the shares they burn and the shares they land. */
+const MEASURED_SWAPS: readonly (MeasuredRoute & { from: Address; to: Address })[] = [
+  {
+    from: MAINNET_SUSDS,
+    to: MAINNET_STEAKUSDC,
+    release: "SWAP_SUSDS_TO_STEAKUSDC",
+    calls: ["erc4626Redeem", "usdsToDai", "psmBuyGem", "erc4626Deposit", "portalDeposit"],
+  },
+  {
+    from: MAINNET_STEAKUSDC,
+    to: MAINNET_SUSDS,
+    release: "SWAP_STEAKUSDC_TO_SUSDS",
+    calls: ["erc4626Redeem", "uniswapV3ExactIn", "daiToUsds", "erc4626Deposit", "portalDeposit"],
+  },
+]
+
+/** The measured release `calls` run as, when they swap a measured vault's shares for another's. */
+function measuredSwap(
+  from: HoldingRoute,
+  to: HoldingRoute,
+  calls: MoveStep[],
+): MeasuredRelease | undefined {
+  const [a, b] = [from.deployment, to.deployment]
+  const pair = MEASURED_SWAPS.find(
+    (swap) => isAddressEqual(swap.from, a.held.token) && isAddressEqual(swap.to, b.held.token),
+  )
+  return holdsMainnetDai(a.base) && holdsMainnetDai(b.base) ? releaseOf(pair, calls) : undefined
+}
+
 /**
- * The withdrawal of a swap: a burn of the source's shares that pays the executor. Throws as
- * `compileVaultSwap` does, and `move.routeTooLong` when its recovery data takes more than a move's.
+ * The withdrawal of a swap: a burn of the source's shares that pays the executor, and `fee` to the
+ * source's fee jar. Throws as `compileVaultSwap` and `buildMove` do.
  */
 export function buildVaultSwap(
   from: HoldingRoute,
   to: HoldingRoute,
   args: VaultSwapArgs,
 ): BuiltMove {
-  return routeWithdrawal(from.deployment.executor, compileVaultSwap(from, to, args), args)
+  const { executor, held } = from.deployment
+  const compiled = compileVaultSwap(from, to, args)
+  return {
+    ...routeWithdrawal(executor, held, compiled, args),
+    measured: measuredSwap(from, to, compiled.calls),
+  }
 }
 
 /** Floors no amount falls below, which size a swap and never revert its route. */

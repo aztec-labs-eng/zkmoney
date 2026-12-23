@@ -26,13 +26,12 @@ import {
   parseUnits,
   toHex,
   type Address,
-  type Hex,
   type TransactionReceipt,
 } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
-import { L1_CHAIN_ID, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { L1_CHAIN_ID } from "@obsidion/core/constants"
 import {
   SipaSelfResolver,
   buildSipaSweepCall,
@@ -41,14 +40,19 @@ import {
   readDepositFee,
   readPortalCapacity,
   type PortalCapacitySnapshot,
+  type RequestedRelay,
   type SelfResolvedSipa,
   type SipaSweepCall,
 } from "../../src/index.js"
 import { sendEmptyTx, waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import { L1_RPC_URL, SANDBOX_URL, TIMEOUT, getChainTimestamp } from "../utils/index.js"
-import { finalizePaylinkWithdrawal } from "../utils/paylink/finalizePaylinkWithdrawal.js"
 import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
-import { HARNESS_WITHDRAWAL_FEE, mintTestTokens } from "../utils/tee/oxidePortalHarness.js"
+import { sandboxUser, setupSandboxExits, type SandboxExits } from "../utils/relay/sandboxExits.js"
+import {
+  HARNESS_FEE_BENEFICIARY,
+  HARNESS_WITHDRAWAL_FEE,
+  mintTestTokens,
+} from "../utils/tee/oxidePortalHarness.js"
 import { readSweepEvents, readDepositMessageKey } from "../utils/oxide/sipaSweeps.js"
 
 const DECIMALS = 18
@@ -227,6 +231,7 @@ describe("deposit capacity: zero-rate portal, exact boundaries", () => {
   const GLOBAL_LIMIT = tokens(30n)
   const INITIAL_FUND = tokens(5n)
   let sandbox: OxideTokenSandbox
+  let exits: SandboxExits
   let fx: ReturnType<typeof portalFixture>
   let holder: BaseAccount
   let fee: bigint
@@ -239,6 +244,7 @@ describe("deposit capacity: zero-rate portal, exact boundaries", () => {
       initialFundHuman: "5",
       caps: { rate: 0n, globalLimit: GLOBAL_LIMIT },
     })
+    exits = await setupSandboxExits(sandbox)
     fx = portalFixture(sandbox)
     holder = sandbox.accounts[2]!
     fee = await fx.depositFee()
@@ -324,29 +330,44 @@ describe("deposit capacity: zero-rate portal, exact boundaries", () => {
     "a withdrawal completes while the bucket is empty, and neither it nor new blocks refill the bucket",
     async () => {
       expect((await fx.capacity()).availableAtomic).toBe(0n)
-      const spender = sandbox.accounts[0]!
       const amount = tokens(2n)
-      const recipient = privateKeyToAccount(generatePrivateKey()).address
-      const exit = await sandbox.tokenService.exitToL1Private(
-        EthAddress.fromString(recipient),
+      // The empty bucket takes no deposit, so the spender's funds come from the setup's on L2.
+      const spender = await sandboxUser(sandbox)
+      const funding = await sandbox.tokenService.sendToken(
+        spender.getAddress(),
         amount.toString(),
         {
-          withdrawal: sandbox.withdrawal,
-          userAccount: spender,
+          userAccount: sandbox.accounts[0]!,
           useRawAmount: true,
           resolveSpendMetadata: sandbox.resolveSpendMetadata,
           resolveDepositSpendMetadata: sandbox.resolveDepositSpendMetadata,
         },
       )
-      const settled = await exit.txPromise
-      await finalizePaylinkWithdrawal(
-        sandbox,
-        settled.txHash as Hex,
-        spender.getAddress(),
-        recipient,
-        amount - HARNESS_WITHDRAWAL_FEE - WITHDRAW_RELAYER_TIP,
+      await funding.txPromise
+      const recipient = privateKeyToAccount(generatePrivateKey()).address
+      const feeJarBefore = await fx.balanceOf(HARNESS_FEE_BENEFICIARY)
+      let relays: RequestedRelay[] | undefined
+      await sandbox.tokenService.exitToL1PrivateSponsored(
+        EthAddress.fromString(recipient),
+        amount.toString(),
+        await exits.sponsor(spender.getAddress()),
+        {
+          userAccount: spender,
+          useRawAmount: true,
+          withdrawal: await exits.withdrawal(),
+          onTxHash: async (_hash, tx) => {
+            relays = tx.relays
+          },
+        },
       )
+      expect(relays).toHaveLength(1)
+      await exits.release(relays![0]!)
 
+      // The relayer's release pays the recipient all but the executor's fee, which goes to the fee jar.
+      expect(await fx.balanceOf(recipient)).toBe(amount - HARNESS_WITHDRAWAL_FEE)
+      expect((await fx.balanceOf(HARNESS_FEE_BENEFICIARY)) - feeJarBefore).toBe(
+        HARNESS_WITHDRAWAL_FEE,
+      )
       const after = await fx.capacity()
       expect(after.availableAtomic).toBe(0n)
       expect(after.rateAtomicPerSecond).toBe(0n)

@@ -1,61 +1,38 @@
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
-import { buildMigrationOperation } from "@obsidion/app-client/migration_operation.js"
-import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import { buildMigrationExecutorCall } from "@obsidion/l1-contracts/migration_executor.js"
-import type {
-  FrozenRefundKind,
-  SourceExecutorCall,
-  SourceRefundRuntime,
-} from "@obsidion/core/types"
-import type { PublicClient } from "viem"
+import type { SourceExecutorCall, SourceRefundRuntime } from "@obsidion/core/types"
+import type { Address, Hex } from "viem"
 import { sameAddress } from "../../oxide/address.js"
 import type {
   FrozenMigrationRuntime,
   FrozenRefundRecipient,
   MigrationExecutorRoute,
 } from "./FrozenMetadataMigrationSource.js"
-import { MigrationSubsidyReader } from "./migrationSubsidy.js"
 
 const HEX = /^0x(?:[0-9a-fA-F]{2})*$/
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 
 const hex = (bytes: Buffer) => `0x${bytes.toString("hex")}`
-
-/** The destination's migration route for a source generation's portal, and the L1 client that reads its subsidy. */
-export interface SourceGenerationMigration {
-  route: MigrationExecutorRoute
-  client: Pick<PublicClient, "readContract" | "getBlock" | "getGasPrice" | "getCode">
-}
 
 /**
  * A source generation's refund runtime, read back into this release's types. This side selects
  * the executor call of each refund by its recipient's kind, on every call. An address refunds
  * through the source's plain withdrawal executor, in the encoding that the generation gives,
- * whether or not a route exists, and the operation calls the old portal. A commitment refunds
- * through the `migration` route's `MigrationExecutor` with no tip, and the operation calls the
- * route's subsidy; without a route it is refused. Before a commitment refund is proven, the
- * subsidy must pay a refund of the selection's amount, read from the candidates.
+ * whether or not a route exists. A commitment refunds through the `route`'s `MigrationExecutor`;
+ * without a route it is refused. Either way the refund pays no relayer tip, and its call is the
+ * old portal's own refund.
  */
 export function frozenRuntimeFromSourceGeneration(
   source: SourceRefundRuntime,
   beforeBuild?: () => void,
-  migration?: SourceGenerationMigration,
+  route?: MigrationExecutorRoute,
 ): FrozenMigrationRuntime {
-  const route = migration?.route
-  const reader = migration && new MigrationSubsidyReader(migration.client, migration.route.subsidy)
-  const subsidy = () => {
-    if (!reader) throw new Error("This source has no migration route")
-    return reader
-  }
-  const executorCall = async (
-    recipient: FrozenRefundRecipient,
-    relayerTip: bigint,
-  ): Promise<SourceExecutorCall> => {
+  const executorCall = async (recipient: FrozenRefundRecipient): Promise<SourceExecutorCall> => {
     if (typeof recipient !== "string") {
       if (!route)
         throw new Error(
           "No migration route serves this source, so it cannot refund under a commitment",
         )
-      if (relayerTip !== 0n) throw new Error("A migration refund pays no relayer tip")
       const call = buildMigrationExecutorCall({
         executor: EthAddress.fromString(route.executor),
         recipientCommitment: recipient.recipientCommitment,
@@ -66,31 +43,17 @@ export function frozenRuntimeFromSourceGeneration(
         relayerPayload: hex(call.relayerPayload),
       }
     }
-    const call = await source.plainExecutorCall(recipient, relayerTip.toString())
+    const call = await source.plainExecutorCall(recipient, "0")
     if (![call.userPayload, call.relayerPayload].every((payload) => HEX.test(payload)))
       throw new Error("The source generation returned a malformed executor call")
     return call
   }
-  /** What `selection` refunds, from the generation's candidates. Throws when one is gone. */
-  const selectionAmount = async (selection: { kind: FrozenRefundKind; ids: string[] }) => {
-    const { candidates } = await source.candidates()
-    const available = new Map(
-      candidates.filter((c) => c.kind === selection.kind).map((c) => [c.id, BigInt(c.amount)]),
-    )
-    if (!selection.ids.length || selection.ids.some((id) => !available.has(id)))
-      throw new Error("A selected frozen refund is no longer refundable")
-    return selection.ids.reduce((sum, id) => sum + available.get(id)!, 0n)
-  }
   return {
-    // The route is bound per batch (`direct.executor`, `direct.subsidy`), never here: a route
-    // change then re-plans unsent batches instead of halting the run.
+    // The route is bound per batch (`direct.executor`), never here: a route change then re-plans
+    // unsent batches instead of halting the run.
     identity: source.identity,
     ...(route ? { migration: route } : {}),
-    validate: async (destinationAsset) => {
-      await source.validate(destinationAsset)
-      if (!route) return
-      await subsidy().assertServes(route)
-    },
+    validate: (destinationAsset) => source.validate(destinationAsset),
     candidates: async (opts) => {
       const { waiting, ...read } = await source.candidates(opts)
       return {
@@ -99,51 +62,18 @@ export function frozenRuntimeFromSourceGeneration(
         ...(waiting === undefined ? {} : { waiting: BigInt(waiting) }),
       }
     },
-    build: async (selection, recipient, relayerTip) => {
-      if (relayerTip < 0n) throw new Error("Frozen refund cannot cover its relayer tip")
-      // A commitment refund's subsidy must pay it: checked before any prompt or proof.
-      const checked =
-        typeof recipient !== "string" && route ? await selectionAmount(selection) : undefined
-      if (checked !== undefined) await subsidy().check(selection.kind, checked, false)
+    build: async (selection, recipient) => {
       beforeBuild?.()
-      const built = await source.build(selection, await executorCall(recipient, relayerTip))
-      const { target, payoutToken, calldata } = built.operation
-      if (!HEX.test(calldata)) throw new Error("The source generation returned malformed calldata")
-      // The generation does not read the payloads, so the tip is checked here.
+      const built = await source.build(selection, await executorCall(recipient))
+      const { target, calldata } = built.operation
+      if (!ADDRESS.test(target) || !HEX.test(calldata))
+        throw new Error("The source generation returned a malformed refund call")
       const amount = BigInt(built.amount)
-      if (amount <= relayerTip) throw new Error("Frozen refund cannot cover its relayer tip")
-      if (typeof recipient !== "string" && route) {
-        if (!sameAddress(target, route.sourcePortal))
-          throw new Error("The source generation's refund does not call the route's source portal")
-        if (amount !== checked)
-          throw new Error("The source generation's refund amount is not the selection's amount")
-        return {
-          amount,
-          operation: buildMigrationOperation({
-            subsidy: EthAddress.fromString(route.subsidy),
-            payoutToken: EthAddress.fromString(route.payoutToken),
-            calldata: calldata as `0x${string}`,
-          }),
-        }
-      }
-      return {
-        amount,
-        operation: {
-          target: EthAddress.fromString(target),
-          payoutToken: EthAddress.fromString(payoutToken),
-          calldata: Buffer.from(calldata.slice(2), "hex"),
-          condition: L1OperationCondition.immediate(),
-        },
-      }
+      if (amount <= 0n) throw new Error("The source generation's refund moves nothing")
+      if (typeof recipient !== "string" && route && !sameAddress(target, route.sourcePortal))
+        throw new Error("The source generation's refund does not call the route's source portal")
+      return { amount, call: { to: target as Address, data: calldata as Hex } }
     },
     refunded: (ids) => source.refunded(ids),
-    ...(route
-      ? {
-          assertMigrationReady: (selection: { kind: FrozenRefundKind }, amount: bigint) =>
-            subsidy().check(selection.kind, amount, true),
-          minimumMigratedAmount: async (opts: { fresh?: boolean } = {}) =>
-            (await (opts.fresh ? subsidy().fresh() : subsidy().read())).config.minMigratedAmount,
-        }
-      : {}),
   }
 }

@@ -1,12 +1,13 @@
 /**
  * ClaimFPC test fixture: a synthetic oxide identity (domain owner + bootstrap key, CREATE2 account
- * prediction, EIP-712 NameClaim + L2 binding signatures — byte-identical to the L1 Registry /
+ * prediction, EIP-712 NameClaim signatures — byte-identical to the L1 Registry /
  * OxideAccountFactory shapes) plus deploy-and-fund of the FPC itself.
  */
 
-import { type AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import type { ContractArtifact } from "@aztec-labs/aztec.js/abi"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { L1FeeJuicePortalManager } from "@aztec-labs/aztec.js/ethereum"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
@@ -16,6 +17,7 @@ import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
 import { InboxAbi } from "@aztec-foundation/l1-artifacts/InboxAbi"
 import { computeSecretHash } from "@aztec-labs/stdlib/hash"
 import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
+import type { TxHash } from "@aztec-labs/stdlib/tx"
 import { computeSaltedInitializationHash, type ContractInstance } from "@aztec-labs/stdlib/contract"
 import { createLogger } from "@aztec-labs/foundation/log"
 import type { BaseAccount } from "@aztec-labs/aztec.js/account"
@@ -38,29 +40,26 @@ import { ClaimFPCContract } from "@obsidion/contracts"
 import { waitForBridgeMessage } from "../helper.js"
 import { claimFpcPasswordHash } from "../../../src/feePaymentMethod/claimFpc/claimFpcRefuel.js"
 import { L1_CHAIN_ID } from "../../../src/utils/constants.js"
+import { ANVIL_TEST_MNEMONIC, L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
 import {
-  ANVIL_TEST_MNEMONIC,
-  CLAIM_FPC_MAX_BATCH_DA_GAS,
-  CLAIM_FPC_MAX_BATCH_L2_GAS,
-  L1_RPC_URL as CORE_L1_RPC_URL,
-} from "@obsidion/core/constants"
-import {
-  KIND_BY_ANY,
   type ClaimFpcConfig,
   type ClaimFpcGateKind,
   type ClaimFpcGateWitness,
   type ClaimFpcRail,
   type ClaimFpcRailPolicy,
+  type ClaimFpcRailTerms,
   type ClaimFpcWhitelistEntry,
   type ClassWitnessInput,
+  type MigrationWitness,
   type NameClaimWitness,
-  type OxideAccountBinding,
   bytes32ToFieldPair,
   buildClaimFpcPolicy,
   gateSelector,
+  nameClaimNonce,
   padClaimFpcRails,
   railByName,
 } from "../../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
+import { byAnyEntry } from "../../../src/feePaymentMethod/claimFpc/policyEntries.js"
 import { bootstrapKeyProof } from "../../../src/feePaymentMethod/claimFpc/bootstrapKeyWitness.js"
 import {
   REGISTRATION_MESSAGE_SECRET,
@@ -84,27 +83,27 @@ const L1_CHAIN = 31337
 
 const DOMAIN_OWNER_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex
 
-/** Default test fee-per-gas (both dimensions) — see `makeTestClaimFpcConfig`. */
-export const TEST_MAX_FEE_PER_GAS = 10n ** 15n
+/** One AZTEC, in base units. */
+export const AZTEC = 10n ** 18n
 
-/**
- * The production-shaped policy entry: one `ByAny` leaf whose per-batch budget is the shared cap
- * constants at `maxFeePerGas` — any private, non-FPC call dispatches under it.
- */
-export function byAnyEntry(maxFeePerGas: bigint = TEST_MAX_FEE_PER_GAS): ClaimFpcWhitelistEntry {
-  return {
-    kind: KIND_BY_ANY,
-    target: Fr.ZERO,
-    selector: Fr.ZERO,
-    max_fee:
-      BigInt(CLAIM_FPC_MAX_BATCH_DA_GAS) * maxFeePerGas +
-      BigInt(CLAIM_FPC_MAX_BATCH_L2_GAS) * maxFeePerGas,
-  }
+/** The allowance and relay caps a test rail has unless its spec says otherwise. */
+export const TEST_RAIL_TERMS: ClaimFpcRailTerms = {
+  allowance: 500n * AZTEC,
+  refillPeriod: 86400n,
+  maxAztecPerGas: AZTEC / 1000n,
+  maxPriorityAztecPerGas: AZTEC / 5000n,
+  maxRelayTip: 50n * AZTEC,
+  maxLatencyTip: 300n * AZTEC,
 }
 
 /** A NameClaim witness as the gate-dispatch ABI takes it. */
 export function nameClaimGate(witness: NameClaimWitness): ClaimFpcGateWitness {
   return { kind: "nameClaim", ...witness }
+}
+
+/** A migration witness as the gate-dispatch ABI takes it. */
+export function migrationGate(witness: MigrationWitness): ClaimFpcGateWitness {
+  return { kind: "migration", ...witness }
 }
 
 /** The witness of a rail with no gate: none. A subscribe naming it is how a test shows the refusal. */
@@ -175,13 +174,19 @@ export function testL1Client(account: ReturnType<typeof mnemonicToAccount>) {
 }
 
 /**
+ * The L2 recipient the fixtures' registration gates accept a message for. Every test FPC names it,
+ * as every ClaimFPC of one rollup names one recipient, and none of them is deployed at it.
+ */
+export const TEST_NAME_PORTAL_RECIPIENT = AztecAddress.fromBigIntUnsafe(0x9a7e0fc1a1n)
+
+/**
  * Send the L1->L2 message a registration-gated rail admits on, standing in for oxide's NamePortal.
  * Returns the leaf index the gate takes as a witness plus the message hash callers wait on.
  */
 export async function sendRegistrationMessage(
   l1: ReturnType<typeof testL1Client>,
   inbox: Hex,
-  fpc: AztecAddress,
+  recipient: AztecAddress,
   registrant: Pick<TestRegistrant, "bootstrapPk" | "nameHash">,
   opts: { rollupVersion: number; secret?: Fr },
 ): Promise<{ leafIndex: bigint; messageHash: Fr }> {
@@ -191,7 +196,7 @@ export async function sendRegistrationMessage(
   )
   const secretHash = await computeSecretHash(opts.secret ?? REGISTRATION_MESSAGE_SECRET)
   const args = [
-    { actor: fpc.toString() as Hex, version: BigInt(opts.rollupVersion) },
+    { actor: recipient.toString() as Hex, version: BigInt(opts.rollupVersion) },
     content.toString() as Hex,
     secretHash.toString() as Hex,
   ] as const
@@ -271,55 +276,22 @@ function sigToRS(sig: Hex): Uint8Array {
   return toBytes(sig).slice(0, 64)
 }
 
-/**
- * What the NameClaim gate rests on: the registrant's bootstrap pubkey, and its signature over
- * keccak("OBSIDION_L2_BINDING_V1" || l2_address_be32) — signed raw, so the digest is the message.
- */
-async function bindingFor(
-  user: AztecAddress,
-  registrant: TestRegistrant,
-  signBindingWith?: Hex,
-): Promise<OxideAccountBinding> {
-  const [x, y] = pubkeyXY(privateKeyToAccount(registrant.bootstrapPk))
-  const signer = privateKeyToAccount(signBindingWith ?? registrant.bootstrapPk)
-  const bindingSig = await signer.sign({
-    hash: keccak256(
-      concatHex([
-        toHex(new TextEncoder().encode("OBSIDION_L2_BINDING_V1")),
-        user.toString() as Hex,
-      ]),
-    ),
-  })
-  return {
-    nameHash: registrant.nameHash,
-    bootstrapPubKeyX: x,
-    bootstrapPubKeyY: y,
-    bindingSig: sigToRS(bindingSig),
+/** The registry domain the test claims are signed under, synthetic or deployed. */
+function nameClaimTypedData(
+  claim: { nameHash: Uint8Array; account: Hex; nonce: bigint; deadline: bigint },
+  deployed?: { nameRegistry: Hex },
+) {
+  if (deployed) {
+    return buildNameClaimTypedData({
+      chainId: L1_CHAIN,
+      nameRegistry: deployed.nameRegistry,
+      nameHash: toHex(claim.nameHash),
+      userAddress: claim.account,
+      nonce: claim.nonce,
+      deadline: claim.deadline,
+    })
   }
-}
-
-/**
- * Mint a full eligibility witness: fresh bootstrap key, its CREATE2-derived oxide account, the
- * domain owner's NameClaim signature over it, and the bootstrap key's binding signature over the
- * given L2 address.
- */
-export async function makeNameClaimWitness(
-  user: AztecAddress,
-  nameHash: Uint8Array,
-  bootstrapPk: Hex,
-  deployed?: { nameRegistry: Hex; accountFactory: Hex; domainOwnerKey: Hex },
-): Promise<{ witness: NameClaimWitness; identity: SyntheticOxideIdentity }> {
-  const domainOwner = privateKeyToAccount(deployed?.domainOwnerKey ?? DOMAIN_OWNER_PK)
-  const bootstrap = privateKeyToAccount(bootstrapPk)
-  const oxideAccount = deployed
-    ? predictAccountAddressLocally(deployed.accountFactory, bootstrap.address)
-    : predictOxideAccount(bootstrap.address)
-
-  const nonce = Fr.random().toBuffer()
-  const deadlineValue = BigInt(Math.floor(Date.now() / 1000) + 3600)
-  const deadline = toBytes(toHex(deadlineValue, { size: 32 }))
-
-  const claimData = {
+  return {
     domain: {
       name: "Oxide AccountRegistry",
       version: "1",
@@ -336,62 +308,120 @@ export async function makeNameClaimWitness(
     },
     primaryType: "NameClaim",
     message: {
-      nameHash: toHex(nameHash),
-      userAddress: oxideAccount,
-      nonce: BigInt(toHex(nonce)),
-      deadline: deadlineValue,
+      nameHash: toHex(claim.nameHash),
+      userAddress: claim.account,
+      nonce: claim.nonce,
+      deadline: claim.deadline,
     },
   } as const
-  const claimSig = await domainOwner.signTypedData(
-    deployed
-      ? buildNameClaimTypedData({
-          chainId: L1_CHAIN,
-          nameRegistry: deployed.nameRegistry,
-          nameHash: toHex(nameHash),
-          userAddress: oxideAccount,
-          nonce: BigInt(toHex(nonce)),
-          deadline: deadlineValue,
-        })
-      : claimData,
-  )
+}
 
+function identityOf(
+  bootstrapPk: Hex,
+  oxideAccount: Hex,
+  domainOwner: { publicKey: Hex },
+): SyntheticOxideIdentity {
+  const bootstrap = privateKeyToAccount(bootstrapPk)
   const [dX, dY] = pubkeyXY(domainOwner)
   const [bX, bY] = pubkeyXY(bootstrap)
-
   return {
-    witness: {
-      ...(await bindingFor(user, { bootstrapPk, oxideAccount, nameHash })),
-      nonce: new Uint8Array(nonce),
-      deadline,
-      claimSig: sigToRS(claimSig),
-    },
-    identity: {
-      bootstrapPk,
-      bootstrapAddress: bootstrap.address,
-      oxideAccount,
-      pubkeys: {
-        domainOwnerPubKeyX: dX,
-        domainOwnerPubKeyY: dY,
-        bootstrapPubKeyX: bX,
-        bootstrapPubKeyY: bY,
-      },
+    bootstrapPk,
+    bootstrapAddress: bootstrap.address,
+    oxideAccount,
+    pubkeys: {
+      domainOwnerPubKeyX: dX,
+      domainOwnerPubKeyY: dY,
+      bootstrapPubKeyX: bX,
+      bootstrapPubKeyY: bY,
     },
   }
 }
 
-/** One rail of a test deployment: the name clients declare, its gate, policy and allowance. */
-export interface TestRailSpec {
+/**
+ * A NameClaim gate witness: a bootstrap key, the OxideAccount it derives, and the domain owner's
+ * NameClaim over that account, whose nonce names `user` (`nameClaimNonce`). `signNonceFor` signs
+ * the nonce of another L2 address, which is how a test shows the gate refuses it.
+ */
+export async function makeNameClaimWitness(
+  user: AztecAddress,
+  nameHash: Uint8Array,
+  bootstrapPk: Hex,
+  deployed?: { nameRegistry: Hex; accountFactory: Hex; domainOwnerKey: Hex },
+  opts?: { r?: Fr; signNonceFor?: AztecAddress; deadline?: bigint },
+): Promise<{ witness: NameClaimWitness; identity: SyntheticOxideIdentity }> {
+  const domainOwner = privateKeyToAccount(deployed?.domainOwnerKey ?? DOMAIN_OWNER_PK)
+  const bootstrap = privateKeyToAccount(bootstrapPk)
+  const oxideAccount = deployed
+    ? predictAccountAddressLocally(deployed.accountFactory, bootstrap.address)
+    : predictOxideAccount(bootstrap.address)
+
+  const r = opts?.r ?? Fr.random()
+  const nonce = await nameClaimNonce(opts?.signNonceFor ?? user, r)
+  const deadlineValue = opts?.deadline ?? BigInt(Math.floor(Date.now() / 1000) + 3600)
+  const claimSig = await domainOwner.signTypedData(
+    nameClaimTypedData(
+      { nameHash, account: oxideAccount, nonce: BigInt(toHex(nonce)), deadline: deadlineValue },
+      deployed,
+    ),
+  )
+
+  return {
+    witness: {
+      nameHash,
+      account: toBytes(oxideAccount),
+      r,
+      deadline: toBytes(toHex(deadlineValue, { size: 32 })),
+      claimSig: sigToRS(claimSig),
+    },
+    identity: identityOf(bootstrapPk, oxideAccount, domainOwner),
+  }
+}
+
+/** The deadline the test configs take as the migration cutoff. */
+export const TEST_MIGRATION_CLAIM_DEADLINE = 1794082763n
+
+/**
+ * A migration gate witness: a bootstrap key and the domain owner's NameClaim over the account it
+ * derives, with any nonce. `deadline` defaults to the cutoff, the newest claim the gate admits.
+ * `signFor` signs the claim over another account, which is how a test shows the gate derives it.
+ */
+export async function makeMigrationWitness(
+  nameHash: Uint8Array,
+  bootstrapPk: Hex,
+  opts?: { deadline?: bigint; nonce?: bigint; signFor?: Hex },
+): Promise<{ witness: MigrationWitness; identity: SyntheticOxideIdentity }> {
+  const domainOwner = privateKeyToAccount(DOMAIN_OWNER_PK)
+  const oxideAccount = predictOxideAccount(privateKeyToAccount(bootstrapPk).address)
+  const nonce = opts?.nonce ?? Fr.random().toBigInt()
+  const deadline = opts?.deadline ?? TEST_MIGRATION_CLAIM_DEADLINE
+  const claimSig = await domainOwner.signTypedData(
+    nameClaimTypedData({ nameHash, account: opts?.signFor ?? oxideAccount, nonce, deadline }),
+  )
+  return {
+    witness: {
+      ...bootstrapKeyProof(BigInt(bootstrapPk)),
+      nameHash,
+      nonce: toBytes(toHex(nonce, { size: 32 })),
+      deadline: toBytes(toHex(deadline, { size: 32 })),
+      claimSig: sigToRS(claimSig),
+    },
+    identity: identityOf(bootstrapPk, oxideAccount, domainOwner),
+  }
+}
+
+/** One rail of a test deployment: the name clients declare, its gate, its policy, and the terms
+ *  that differ from `TEST_RAIL_TERMS`. */
+export interface TestRailSpec extends Partial<ClaimFpcRailTerms> {
   name: string
   gate: ClaimFpcGateKind
   entries: ClaimFpcWhitelistEntry[]
-  maxTx?: number
-  refillPeriodSeconds?: bigint
 }
 
 /** The rail names the fixtures deploy, matching the shipped deployment's (backend RailSpec[]). */
-export const TEST_RAIL_REGISTRATION_BROADCAST = "registration-broadcast"
+export const TEST_RAIL_REGISTRATION = "registration"
 export const TEST_RAIL_REGISTERED = "registered"
 export const TEST_RAIL_VOUCHER = "voucher"
+export const TEST_RAIL_MIGRATION = "migration"
 
 export interface TestClaimFpcConfig {
   config: ClaimFpcConfig
@@ -405,10 +435,14 @@ export interface TestClaimFpcConfig {
 export async function makeTestClaimFpcConfig(
   specs: TestRailSpec[],
   opts?: {
-    /** Sponsored fee-per-gas (both dimensions); the circuit prices the entrypoint overhead at it. */
-    maxFeePerGas?: bigint
     /** Public skim-pool claim secret `refuel` consumes messages with. */
     claimSecret?: Fr
+    /** The ledger the rails' relays go to. Unset, a rail can request none. */
+    relayLedger?: AztecAddress
+    /** The recipient a registration gate's message names; defaults to `TEST_NAME_PORTAL_RECIPIENT`. */
+    namePortalRecipient?: AztecAddress
+    /** The newest NameClaim deadline the migration gate admits. */
+    migrationClaimDeadline?: bigint
     /** The only L1 sender a registration gate accepts; defaults to `testNamePortalAccount()`. */
     namePortalAddress?: Hex
     deployedIdentity?: {
@@ -435,23 +469,30 @@ export async function makeTestClaimFpcConfig(
               userAddress: identity.accountFactory,
               nonce: 0n,
               deadline: 0n,
-            }).domain,
+            }).domain!,
           }),
         )
       : registryDomainSeparator(),
   )
   const artifact = await getClaimFPCArtifact()
 
+  const relayLedger = opts?.relayLedger ?? AztecAddress.ZERO
   const rails: ClaimFpcRailPolicy[] = []
   const configured: ClaimFpcRail[] = []
   for (const [railId, spec] of specs.entries()) {
-    const policy = await buildClaimFpcPolicy(spec.entries)
-    rails.push({ railId, name: spec.name, gate: spec.gate, policy })
+    const { name, gate, entries, ...overrides } = spec
+    const terms = { ...TEST_RAIL_TERMS, ...overrides }
+    const policy = await buildClaimFpcPolicy(entries, relayLedger)
+    rails.push({ railId, name, gate, policy, ...terms })
     configured.push({
-      gate_selector: (await gateSelector(artifact, spec.gate)).toField(),
+      gate_selector: (await gateSelector(artifact, gate)).toField(),
       policy_root: policy.root,
-      max_tx: spec.maxTx ?? 10,
-      refill_period: spec.refillPeriodSeconds ?? 86400n,
+      allowance: terms.allowance,
+      refill_period: terms.refillPeriod,
+      max_aztec_per_gas: terms.maxAztecPerGas,
+      max_priority_aztec_per_gas: terms.maxPriorityAztecPerGas,
+      max_relay_tip: terms.maxRelayTip,
+      max_latency_tip: terms.maxLatencyTip,
     })
   }
 
@@ -468,40 +509,40 @@ export async function makeTestClaimFpcConfig(
     ),
     // An EOA: this sender has to be able to put a real message in the Inbox.
     name_portal_address: new Fr(BigInt(opts?.namePortalAddress ?? testNamePortalAccount().address)),
-    max_fee_per_da_gas: opts?.maxFeePerGas ?? 10n ** 15n,
-    max_fee_per_l2_gas: opts?.maxFeePerGas ?? 10n ** 15n,
+    name_portal_recipient: opts?.namePortalRecipient ?? TEST_NAME_PORTAL_RECIPIENT,
+    migration_claim_deadline: opts?.migrationClaimDeadline ?? TEST_MIGRATION_CLAIM_DEADLINE,
+    relay_ledger: relayLedger,
     rails: padClaimFpcRails(configured),
     claim_secret: opts?.claimSecret ?? new Fr(0x746573745f736b696dn), // "test_skim"
   }
   return { config, rails }
 }
 
-/** The production-shaped open rail: one `ByAny` leaf, refilling daily, plus any leaves a test adds. */
-export function openRailSpec(opts?: {
-  name?: string
-  gate?: ClaimFpcGateKind
-  maxTx?: number
-  refillPeriodSeconds?: bigint
-  maxFeePerGas?: bigint
-}): TestRailSpec {
+/** The production-shaped open rail: one `ByAny` leaf, refilling daily, plus any terms a test sets. */
+export function openRailSpec(
+  opts?: Partial<ClaimFpcRailTerms> & { name?: string; gate?: ClaimFpcGateKind },
+): TestRailSpec {
+  const { name, gate, ...terms } = opts ?? {}
   return {
-    name: opts?.name ?? TEST_RAIL_REGISTERED,
-    gate: opts?.gate ?? "nameClaim",
-    entries: [byAnyEntry(opts?.maxFeePerGas)],
-    maxTx: opts?.maxTx,
-    refillPeriodSeconds: opts?.refillPeriodSeconds,
+    name: name ?? TEST_RAIL_REGISTERED,
+    gate: gate ?? "nameClaim",
+    entries: [byAnyEntry()],
+    ...terms,
   }
 }
 
 /** The shipped voucher rail: entered by gift alone, the open rail's own policy, single-use notes,
  * no refill. */
-export function voucherRailSpec(opts?: { name?: string; maxFeePerGas?: bigint }): TestRailSpec {
+export function voucherRailSpec(
+  opts?: Partial<ClaimFpcRailTerms> & { name?: string },
+): TestRailSpec {
+  const { name, ...terms } = opts ?? {}
   return {
-    name: opts?.name ?? TEST_RAIL_VOUCHER,
+    name: name ?? TEST_RAIL_VOUCHER,
     gate: "none",
-    entries: [byAnyEntry(opts?.maxFeePerGas)],
-    maxTx: 1,
-    refillPeriodSeconds: 0n,
+    entries: [byAnyEntry()],
+    refillPeriod: 0n,
+    ...terms,
   }
 }
 
@@ -527,6 +568,16 @@ export interface ClaimFPCFixture {
 /** The rail a test declares by name, the way a client resolves one from the published manifest. */
 export function fixtureRail(fpc: ClaimFPCFixture, name: string): ClaimFpcRailPolicy {
   return railByName(fpc.rails, name)
+}
+
+/** The most fee juice the tx could cost: what the ClaimFPC takes from the allowance for it. */
+export async function txFeeLimit(
+  node: Pick<AztecNode, "getTxByHash">,
+  txHash: TxHash,
+): Promise<bigint> {
+  const tx = await node.getTxByHash(txHash)
+  if (!tx) throw new Error(`tx ${txHash.toString()} is not in the node's pool`)
+  return tx.data.constants.txContext.gasSettings.getFeeLimit().toBigInt()
 }
 
 /** Deploy a ClaimFPC with `config` and bridge it fee juice. */

@@ -16,24 +16,23 @@ import {
   type CompiledRoute,
   type MultiStepPayload,
 } from "@obsidion/l1-contracts/multi_step/index.js"
-import { MAINNET_USDC, MAINNET_WETH } from "@obsidion/l1-contracts/deposit_tokens.js"
+import {
+  MAINNET_DAI,
+  MAINNET_USDC,
+  MAINNET_WETH,
+} from "@obsidion/l1-contracts/deposit_tokens.js"
 import { UniswapV3AdapterAbi, WethAdapterAbi } from "@obsidion/l1-contracts/artifacts.js"
+import type { MeasuredRelease } from "@obsidion/l1-contracts/relay_gas.js"
 import type { WithdrawOperation } from "@oxide/oxide-client/l2_operations.js"
 import { decodeFunctionData, getAddress, type Address, type Hex } from "viem"
 import { encodeWithdrawalMemo } from "../../services/withdrawal/withdrawalMemo.js"
 import { quoteStep } from "../holdings/conversion.js"
 import { executorAdapter } from "../holdings/holdingDeployment.js"
-import {
-  bufferedMinOut,
-  routeTip,
-  simulateExecutorRoute,
-  type QuoteClient,
-} from "../holdings/moveQuote.js"
+import { bufferedMinOut, simulateExecutorRoute, type QuoteClient } from "../holdings/moveQuote.js"
 import { MOVE_RECOVERY_CHUNKS } from "../holdings/moveRoute.js"
-import type { RelayerTipEstimate } from "../tip/l1OperationQuote.js"
-import { PAR_TIP_TOKEN, type EthUsdSource } from "../tip/tipQuote.js"
 import { stableConversionMinOut } from "./executorBridgeOut.js"
-import type { ExecutorRouteDeployment } from "./executorUnwrap.js"
+import { withFeeTransfer, type ExecutorRouteDeployment } from "./executorUnwrap.js"
+import { measuredRoute } from "./measuredRoute.js"
 import { withdrawalRecoveryChunks } from "./walletWithdrawals.js"
 import { decodeStableConversion, psmConversion } from "./stableConversion.js"
 
@@ -55,9 +54,7 @@ export interface ExecutorSwapArgs {
   from: AztecAddress
   amount: bigint
   proverTip: bigint
-  /** The release's tip, in DAI. */
-  relayerTip: bigint
-  /** The protocol fee the fee jar takes, in DAI. */
+  /** What the fee jar takes, in DAI. */
   fee: bigint
   recipient: Address
   /** The least ETH the recipient gets, wei. */
@@ -71,6 +68,8 @@ export interface ExecutorSwapArgs {
 export interface ExecutorSwap {
   operation: WithdrawOperation
   payload: MultiStepPayload
+  /** The release the route was measured as: mainnet DAI's alone. */
+  measured: MeasuredRelease | undefined
 }
 
 /**
@@ -94,7 +93,7 @@ export function buildExecutorSwap(
     executor: EthAddress.fromString(deployment.executor.address),
     amount: args.amount,
     proverTip: args.proverTip,
-    relayerTip: args.relayerTip,
+    relayerTip: 0n,
     feePoolCut: { amount: args.fee, beneficiary: EthAddress.fromString(deployment.feeJar) },
     compiledRoute: route,
     recoveryAccount: EthAddress.fromString(args.recovery.account),
@@ -108,56 +107,45 @@ export function buildExecutorSwap(
       `the swap's recovery data takes ${chunks} chunks, over ${MOVE_RECOVERY_CHUNKS}`,
     )
   }
-  return { operation, payload: decodeMultiStepPayload(operation.userPayload) }
+  return {
+    operation,
+    payload: decodeMultiStepPayload(operation.userPayload),
+    measured: measuredRoute(deployment, MAINNET_DAI, "ETH_FROM_DAI"),
+  }
 }
 
-/** What a withdrawal of `amount` as ETH pays the relayer and the recipient. */
+/** What a withdrawal of `amount` as ETH pays the recipient. */
 export interface ExecutorSwapQuote {
-  tip: RelayerTipEstimate & { routeGas: bigint }
-  /** The ETH the route pays at the current prices, wei. Absent when the tip leaves nothing. */
+  /** The ETH the route pays at the current prices, wei. Absent when the fee leaves nothing. */
   amountOut?: bigint
 }
 
-/** The release tip the simulation pays: nonzero, so the measured gas counts the tip's transfer. */
-const SIMULATION_TIP = 1n
-
 /**
- * Prices a withdrawal of `amount` as ETH: the release's tip, by simulating the route to `recipient`
- * at the floors the burn will carry, then the ETH the route pays after the fee and that tip. A
- * recipient that refuses ETH fails the simulation.
+ * The ETH a withdrawal of `amount` pays after the fee, once the route to `recipient` ran in a
+ * simulation at the floors the burn will carry. A recipient that refuses ETH fails the simulation.
  */
 export async function quoteExecutorSwap(
   client: QuoteClient,
-  eth: EthUsdSource,
   deployment: ExecutorRouteDeployment,
   args: { amount: bigint; proverTip: bigint; fee: bigint; recipient: Address },
 ): Promise<ExecutorSwapQuote> {
-  const ethOut = async (relayerTip: bigint) => {
-    const daiIn = args.amount - args.proverTip - args.fee - relayerTip
-    const usdc = await quoteStep(client, psmConversion(deployment, 0n), daiIn)
-    return quoteStep(client, usdcToEthSteps(deployment, 0n).swap, usdc)
-  }
-  const floors = { ...args, relayerTip: SIMULATION_TIP }
+  const executed = args.amount - args.proverTip
+  if (executed <= args.fee) return {}
+  const usdc = await quoteStep(client, psmConversion(deployment, 0n), executed - args.fee)
+  const amountOut = await quoteStep(client, usdcToEthSteps(deployment, 0n).swap, usdc)
   const route = compileExecutorSwap(deployment, {
     recipient: args.recipient,
-    usdcMinOut: stableConversionMinOut(floors),
-    minOut: executorSwapMinOut(await ethOut(SIMULATION_TIP)),
+    usdcMinOut: stableConversionMinOut(args),
+    minOut: executorSwapMinOut(amountOut),
   })
-  const tip = await routeTip(client, eth, PAR_TIP_TOKEN, () =>
-    simulateExecutorRoute(
-      client,
-      { executor: deployment.executor.address as Address },
-      { portal: deployment.portal, token: deployment.token },
-      // The payload holds the fee's transfer to the fee jar ahead of the route's.
-      {
-        ...route,
-        transfers: [{ amount: args.fee, recipient: deployment.feeJar }, ...route.transfers],
-      },
-      { executed: args.amount - args.proverTip, relayerTip: SIMULATION_TIP },
-    ),
+  await simulateExecutorRoute(
+    client,
+    { executor: deployment.executor.address as Address },
+    { portal: deployment.portal, token: deployment.token },
+    withFeeTransfer(deployment, args.fee, route),
+    { executed, relayerTip: 0n },
   )
-  if (tip.relayerTip >= args.amount - args.proverTip - args.fee) return { tip }
-  return { tip, amountOut: await ethOut(tip.relayerTip) }
+  return { amountOut }
 }
 
 /** What an executor swap's payload names, read back on a device that did not make it. */

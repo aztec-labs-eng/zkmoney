@@ -1,16 +1,13 @@
 import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
 import { getAddress, zeroAddress, type Hex } from "viem"
-import { WITHDRAWAL_RECOVERY_CHUNKS } from "../../../src/feePaymentMethod/claimFpc/gas/claimFpcGasModel.js"
 import {
   buildExecutorPayout,
   decodeExecutorPayout,
   type ExecutorRail,
 } from "../../../src/oxide/withdrawal/executorPayout.js"
-import { withdrawalRecoveryChunks } from "../../../src/oxide/withdrawal/walletWithdrawals.js"
 import { EXECUTOR, MAIN_PORTAL, MULTI_STEP } from "../holdings/holdingFixtures.js"
 
 const address = (byte: string) => getAddress(`0x${byte.repeat(20)}`)
@@ -39,19 +36,15 @@ const payout = (over: { recipient?: string; amount?: bigint } = {}) =>
   })
 
 describe("buildExecutorPayout", () => {
-  it("burns to the executor a payload that pays the tip, the fee jar and the recipient the rest", () => {
+  it("burns to the executor a payload that tips no relayer and pays the fee jar, then the recipient the rest", () => {
     const operation = payout()
     const payload = decodeMultiStepPayload(operation.userPayload)
 
     expect(operation.executor.toString()).toBe(EXECUTOR.toLowerCase())
-    expect(payload.relayerTip).toBe(WITHDRAW_RELAYER_TIP)
+    expect(payload.relayerTip).toBe(0n)
     expect(payload.transfers).toEqual([{ amount: FEE, recipient: JAR }])
     expect(payload.steps).toEqual([])
     expect(decodeExecutorPayout(payload, JAR)).toEqual({ recipient: RECIPIENT, fee: FEE })
-  })
-
-  it("emits no more recovery chunks than every sponsored exit is budgeted", () => {
-    expect(withdrawalRecoveryChunks(payout())).toBeLessThanOrEqual(WITHDRAWAL_RECOVERY_CHUNKS)
   })
 
   it.each([
@@ -63,8 +56,8 @@ describe("buildExecutorPayout", () => {
     )
   })
 
-  it("refuses an amount the tips and the fee leave nothing of", () => {
-    const charges = FEE + WITHDRAW_RELAYER_TIP + PROVER_TIP
+  it("refuses an amount the prover tip and the fee leave nothing of", () => {
+    const charges = FEE + PROVER_TIP
     expect(() => payout({ amount: charges })).toThrow()
     expect(() => payout({ amount: charges + 1n })).not.toThrow()
   })

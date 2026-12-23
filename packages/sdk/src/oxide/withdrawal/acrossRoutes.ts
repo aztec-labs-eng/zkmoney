@@ -3,7 +3,6 @@ import {
   acrossEvmDestination,
   type AcrossBridgeRoute,
 } from "@obsidion/app-client/bridge_out/across_bridge.js"
-import type { RelayerTipEstimate } from "../tip/l1OperationQuote.js"
 
 export type { AcrossBridgeRoute } from "@obsidion/app-client/bridge_out/across_bridge.js"
 export { fetchAcrossDepositStatus } from "@obsidion/app-client/bridge_out/across_api.js"
@@ -25,11 +24,10 @@ export function acrossBridgeRoute(
   return chain ? acrossEvmDestination(token, chain as never) : undefined
 }
 
-/** A bridge-out's price: what Across keeps and lands, and the release's tip. */
+/** A bridge-out's price: what Across keeps and lands. */
 export interface BridgeOutQuote {
   /** Across input-token units the route keeps back for Across. */
   acrossFee: bigint
   /** Output-token units the recipient receives at the conversion's floor. */
   minReceived: bigint
-  tip: RelayerTipEstimate
 }

@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { MAINNET_DAI } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
-import { BroadcasterContract, getBroadcasterArtifact } from "@obsidion/contracts"
+import { RELAY_GAS_LIMITS } from "@obsidion/l1-contracts/relay_gas_limits.js"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { buildSimulationFinalizationData } from "@oxide/oxide-client/submitted_withdrawal.js"
 import { getAddress, type Address, type Hex } from "viem"
 import { HOLDING_ADAPTERS } from "../../../src/oxide/holdings/adapters.js"
 import { readHoldingRoute } from "../../../src/oxide/holdings/holdingDeployment.js"
@@ -14,6 +16,7 @@ import {
   decodeExecutorPayout,
   type ExecutorRail,
 } from "../../../src/oxide/withdrawal/executorPayout.js"
+import { priceRelay } from "../../../src/relay/relayQuote.js"
 import {
   planPayout,
   planWithdrawal,
@@ -24,45 +27,52 @@ import {
   decodeWithdrawalMemo,
   encodeWithdrawalMemo,
 } from "../../../src/services/withdrawal/withdrawalMemo.js"
-import { buildFinalizationRequestCall } from "@obsidion/app-client/withdrawal_finalization_request.js"
 import {
   EXECUTOR,
+  FEE_JAR,
   MULTI_STEP,
   fakeChain,
   vaultHolding,
 } from "../../oxide/holdings/holdingFixtures.js"
+import {
+  FPC,
+  JAR,
+  L2_TOKEN as token,
+  PORTAL,
+  WITHDRAWER,
+  domainOn,
+  inputs,
+  quote,
+  signed,
+  sponsor,
+  wallet,
+} from "./releaseFixtures.js"
 
-const token = AztecAddress.fromBigIntUnsafe(10n)
 const from = AztecAddress.fromBigIntUnsafe(20n)
-const BROADCASTER = AztecAddress.fromBigIntUnsafe(11n)
 const tuple = {
   l2Token: token.toString(),
-  portal: getAddress(`0x${"11".repeat(20)}`),
+  portal: PORTAL,
   token: getAddress(`0x${"33".repeat(20)}`),
-  l2Broadcaster: BROADCASTER.toString(),
+  feeJar: JAR,
+  oxideWithdrawer: WITHDRAWER,
 } as OxideEnvTuple
+const release = { quote, domain: domainOn(1n) }
 const recovery = { account: getAddress(`0x${"5a".repeat(20)}`), salt: new Fr(9n) }
 const amount = 1_000n * 10n ** 18n
 const nonce = `0x${"77".repeat(32)}` as Hex
 
-/** A PXE that already holds the broadcaster, so registering it reads nothing. */
-const wallet = {
-  pxe: {
-    getContractInstance: async () => ({ originalContractClassId: new Fr(1n) }),
-    getContractArtifact: async () => ({}),
-  },
-  node: {},
-} as never
-const service = {
-  oxideTuple: async () => null,
-  getArtifactForInstance: () => getBroadcasterArtifact(),
-} as never
+const service = { oxideTuple: async () => null } as never
+
+/** What a release costs per unit of gas at the fixture's quote. */
+const { maxAztecPerGas } = priceRelay(inputs, { waitsForProof: true, withLatencyTip: false })
 
 describe("planPayout of a vault move", () => {
   const MEMO = encodeWithdrawalMemo({ vaultMove: { nonce } })
   const recipient = EthAddress.fromString(EXECUTOR)
+  /** The deployment the move burns on: its fee jar is the one the route pays. */
+  const moveTuple = { ...tuple, feeJar: FEE_JAR }
 
-  async function vaultMove(over: { amount?: bigint } = {}) {
+  async function vaultMove(over: { amount?: bigint; measured?: RouteBurn["measured"] } = {}) {
     const route = await readHoldingRoute(fakeChain(), HOLDING_ADAPTERS, vaultHolding("DaiUsds"))
     const { operation } = buildMove(route, {
       direction: "in",
@@ -72,32 +82,57 @@ describe("planPayout of a vault move", () => {
       from,
       amount: over.amount ?? amount,
       proverTip: 0n,
-      relayerTip: 2n,
+      fee: 2n,
       recovery,
       recoveryMemo: MEMO,
     })
-    return { operation, executor: MULTI_STEP }
+    return { operation, executor: MULTI_STEP, measured: over.measured }
   }
 
   it("burns to the executor under the move's own route and memo", async () => {
     const multiStep = await vaultMove()
-    const options = { tuple, multiStep }
-    const payout = await planPayout(wallet, service, token, { from, recipient, amount }, options)
+    const options = { tuple: moveTuple, release, multiStep }
+    const burn = { from, recipient, amount }
+    const payout = await planPayout(wallet, service, token, burn, options, sponsor)
     expect(payout.executor).toEqual(recipient)
     expect(payout.userPayload).toEqual(multiStep.operation.userPayload)
     expect(payout.memo).toEqual(MEMO)
 
-    const burn = { from, recipient, amount }
-    const operation = await planWithdrawal(wallet, service, token, burn, options)
+    const operation = await planWithdrawal(wallet, service, token, burn, options, sponsor)
     expect(operation.executor).toEqual(recipient)
     expect(operation.recoveryMemo).toEqual(MEMO)
+  })
+
+  it("offers its release the gas its route was measured at, and the cap for an unmeasured one", async () => {
+    const burn = { from, recipient, amount }
+    const charge = async (measured: RouteBurn["measured"]) => {
+      const multiStep = await vaultMove({ measured })
+      const payout = await planPayout(
+        wallet,
+        service,
+        token,
+        burn,
+        { tuple: moveTuple, release, multiStep },
+        sponsor,
+      )
+      return payout.release.charge
+    }
+    const saved = RELAY_GAS_LIMITS.WITHDRAWAL_CAP - RELAY_GAS_LIMITS.WITHDRAWAL_SAVINGS_ENTRY
+    expect((await charge(undefined)) - (await charge("SAVINGS_ENTRY"))).toBe(saved * maxAztecPerGas)
   })
 
   it("takes a route built for another sender, as a link's escrow burns one", async () => {
     const multiStep = await vaultMove()
     const escrow = AztecAddress.fromBigIntUnsafe(21n)
     const burn = { from: escrow, recipient, amount }
-    const payout = await planPayout(wallet, service, token, burn, { tuple, multiStep })
+    const payout = await planPayout(
+      wallet,
+      service,
+      token,
+      burn,
+      { tuple: moveTuple, release, multiStep },
+      sponsor,
+    )
     expect(payout.userPayload).toEqual(multiStep.operation.userPayload)
   })
 
@@ -105,9 +140,16 @@ describe("planPayout of a vault move", () => {
     const multiStep = await vaultMove()
     const burn = { from, recipient, amount }
     const refused = (options: { multiStep: RouteBurn }, code: string) =>
-      expect(planPayout(wallet, service, token, burn, { tuple, ...options })).rejects.toMatchObject(
-        { code },
-      )
+      expect(
+        planPayout(
+          wallet,
+          service,
+          token,
+          burn,
+          { tuple: moveTuple, release, ...options },
+          sponsor,
+        ),
+      ).rejects.toMatchObject({ code })
     await refused({ multiStep: await vaultMove({ amount: amount - 1n }) }, "invariant")
     const elsewhere = { ...MULTI_STEP, adapters: {} }
     await refused({ multiStep: { ...multiStep, executor: elsewhere } }, "move.routeMismatch")
@@ -115,9 +157,7 @@ describe("planPayout of a vault move", () => {
 })
 
 describe("planPayout of a payout on the executor", () => {
-  const JAR = getAddress(`0x${"6a".repeat(20)}`)
   const recipient = EthAddress.fromString(`0x${"66".repeat(20)}`)
-  const jarTuple = { ...tuple, feeJar: JAR }
   const executorPayout: ExecutorRail = {
     fee: 5n,
     deployment: {
@@ -128,9 +168,16 @@ describe("planPayout of a payout on the executor", () => {
     },
   }
   const burn = { from, recipient, amount, proverTip: 3n }
-  const options: WithdrawalOptions = { tuple: jarTuple, executorPayout }
-  const plan = (rail = executorPayout) =>
-    planPayout(wallet, service, token, burn, { tuple: jarTuple, executorPayout: rail })
+  const options: WithdrawalOptions = { tuple, release, executorPayout }
+  const plan = (rail = executorPayout, over: Partial<WithdrawalOptions> = {}) =>
+    planPayout(
+      wallet,
+      service,
+      token,
+      burn,
+      { tuple, release, ...over, executorPayout: rail },
+      sponsor,
+    )
 
   it("burns to the executor, whose release pays the recipient", async () => {
     const payout = await plan()
@@ -142,26 +189,28 @@ describe("planPayout of a payout on the executor", () => {
     expect(payout.memo).toEqual(Buffer.alloc(0))
   })
 
-  it("broadcasts the release its deployment's portal pays, so a relayer can send it", async () => {
-    const { finalizationRequest } = await plan()
-    expect((finalizationRequest.broadcaster as BroadcasterContract).address).toEqual(BROADCASTER)
-    expect(finalizationRequest.portal).toEqual(EthAddress.fromString(tuple.portal))
-    expect(finalizationRequest.payoutToken).toEqual(EthAddress.fromString(tuple.token))
+  it("requests its release in the burn's own tx, through the rail's FPC", async () => {
+    const operation = await planWithdrawal(wallet, service, token, burn, options, sponsor)
+    const finalizationData = signed(buildSimulationFinalizationData(operation))
+    const [call] = (await operation.buildFinalizationRequestCall!(finalizationData).request()).calls
+    expect(call!.to).toEqual(FPC)
+    const [carried] = (await operation.release.call(finalizationData).request()).calls
+    expect(call!.args).toEqual(carried!.args)
+  })
 
-    const operation = await planWithdrawal(wallet, service, token, burn, options)
-    const finalizationData = {
-      executor: operation.executor,
-      amount,
-      proverTip: burn.proverTip,
-      randomness: Fr.ZERO,
-      withdrawalSignature: { sLo: Fr.ZERO, sHi: Fr.ZERO, rLo: Fr.ZERO, rHi: Fr.ZERO },
-      userPayload: operation.userPayload,
+  it("offers DAI's measured gas on mainnet and off it, and the cap for another mainnet token", async () => {
+    const dai = MAINNET_DAI.toString() as Address
+    const charge = async (chainId: bigint, held: Address) => {
+      const payout = await plan(
+        { ...executorPayout, deployment: { ...executorPayout.deployment, token: held } },
+        { tuple: { ...tuple, token: held }, release: { quote, domain: domainOn(chainId) } },
+      )
+      return payout.release.charge
     }
-    // The broadcast's arguments: the request's portal, payout token, calldata and condition.
-    const args = (call: object) => Reflect.get(call, "args")
-    expect(args(operation.buildFinalizationRequestCall!(finalizationData))).toEqual(
-      args(buildFinalizationRequestCall(finalizationRequest, finalizationData)),
-    )
+    const saved = RELAY_GAS_LIMITS.WITHDRAWAL_CAP - RELAY_GAS_LIMITS.WITHDRAWAL_DAI
+    const measured = await charge(1n, dai)
+    expect((await charge(1n, getAddress(tuple.token))) - measured).toBe(saved * maxAztecPerGas)
+    expect(await charge(11155111n, getAddress(tuple.token))).toBe(measured)
   })
 
   it("refuses a rail of another deployment", async () => {
@@ -177,23 +226,35 @@ describe("planPayout of a payout on the executor", () => {
     }
   })
 
+  it("refuses a portal domain of another deployment, whose message no relayer would find", async () => {
+    const domain = domainOn(1n)
+    for (const other of [
+      { ...domain, l1Portal: EthAddress.fromString(WITHDRAWER) },
+      { ...domain, l2Token: AztecAddress.fromBigIntUnsafe(12n) },
+    ]) {
+      await expect(
+        plan(executorPayout, { release: { quote, domain: other } }),
+      ).rejects.toMatchObject({ code: "invariant" })
+    }
+  })
+
   it("refuses an unknown or incomplete source deployment", async () => {
-    await expect(planPayout(wallet, service, token, burn, { executorPayout })).rejects.toThrow(
-      "deployment is unavailable",
-    )
+    await expect(
+      planPayout(wallet, service, token, burn, { release, executorPayout }, sponsor),
+    ).rejects.toThrow("deployment is unavailable")
     const other = AztecAddress.fromBigIntUnsafe(12n)
-    await expect(planPayout(wallet, service, other, burn, options)).rejects.toThrow(
+    await expect(planPayout(wallet, service, other, burn, options, sponsor)).rejects.toThrow(
       "differs from its source deployment",
     )
-    const silent = { ...jarTuple, l2Broadcaster: undefined }
-    await expect(
-      planPayout(wallet, service, token, burn, { tuple: silent, executorPayout }),
-    ).rejects.toThrow("no broadcaster")
+    for (const missing of ["oxideWithdrawer", "feeJar"] as const) {
+      await expect(
+        plan(executorPayout, { tuple: { ...tuple, [missing]: undefined } }),
+      ).rejects.toMatchObject({ code: "config.invalid" })
+    }
   })
 })
 
 describe("planPayout of a swapped payout on the executor", () => {
-  const JAR = getAddress(`0x${"6a".repeat(20)}`)
   const PAYEE = getAddress(`0x${"66".repeat(20)}`)
   const adapter = (byte: string) => getAddress(`0x${byte.repeat(20)}`)
   const executor = {
@@ -215,7 +276,6 @@ describe("planPayout of a swapped payout on the executor", () => {
       recipient: PAYEE,
       amount: 100n * 10n ** 18n,
       proverTip: 3n,
-      relayerTip: 2n,
       output: "DAI",
       minOut: 0n,
       gas: { dai: 10n ** 18n, minOut: 1n },
@@ -230,10 +290,14 @@ describe("planPayout of a swapped payout on the executor", () => {
     proverTip: 3n,
   }
   const plan = (recipient?: Address) =>
-    planPayout(wallet, service, token, burn, {
-      tuple: { ...tuple, feeJar: JAR },
-      multiStep: { operation, executor, recipient },
-    })
+    planPayout(
+      wallet,
+      service,
+      token,
+      burn,
+      { tuple, release, multiStep: { operation, executor, recipient, measured: undefined } },
+      sponsor,
+    )
 
   it("takes the DAI the route pays its recipient straight, and no other stranger's", async () => {
     const payout = await plan(PAYEE)

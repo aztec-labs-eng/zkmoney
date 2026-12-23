@@ -35,14 +35,10 @@ export * from "./oxide/token/tokenRegistration.js"
 export * from "./oxide/portal/portalCapError.js"
 export * from "./oxide/portal/sipaPortalTerms.js"
 export * from "./oxide/portal/deploymentTable.js"
-export * from "./oxide/tip/balanceSlot.js"
-export * from "./oxide/tip/proverTipQuote.js"
-export * from "./oxide/tip/tipQuote.js"
-export {
-  simulateBackupSweep,
-  RevertingSweepError,
-  type RelayerTipEstimate,
-} from "./oxide/tip/l1OperationQuote.js"
+export * from "./oxide/holdings/balanceSlot.js"
+export * from "./oxide/usdPrices.js"
+export * from "./relay/fasterWithdrawalPrice.js"
+export * from "./services/backupSweepSimulation.js"
 export { Fr } from "@aztec-labs/aztec.js/fields"
 export {
   encodeAddPasskeyIntentData,
@@ -51,6 +47,7 @@ export {
 export { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 export * from "./email/index.js"
 export * from "./feePaymentMethod/index.js"
+export * from "./relay/index.js"
 export * from "./obsidion/index.js"
 export * from "./services/index.js"
 export * from "./utils/index.js"

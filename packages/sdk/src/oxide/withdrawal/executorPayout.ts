@@ -1,6 +1,6 @@
 /**
- * A withdrawal to its recipient on the deployment's `MultiStepExecutor`: the release pays the
- * relayer its tip, the fee jar the protocol fee and the recipient the rest.
+ * A withdrawal to its recipient on the deployment's `MultiStepExecutor`: the release pays the fee
+ * jar the protocol fee and the recipient the rest.
  *
  * A plain payout pays the burned token. No step runs, so the route has nothing that can fail. A
  * swapped payout converts DAI to USDC or USDT, sells a share of it for ETH, or both. A swap that
@@ -9,7 +9,6 @@
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import { deploymentMultiStepExecutor, type MultiStepExecutor } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -22,22 +21,17 @@ import {
   type CompiledRoute,
   type MultiStepPayload,
 } from "@obsidion/l1-contracts/multi_step/index.js"
+import type { MeasuredRelease } from "@obsidion/l1-contracts/relay_gas.js"
 import type { WithdrawOperation } from "@oxide/oxide-client/l2_operations.js"
 import { getAddress, isAddressEqual, zeroAddress, type Address, type Hex } from "viem"
 import { encodeWithdrawalMemo } from "../../services/withdrawal/withdrawalMemo.js"
 import { quoteStep } from "../holdings/conversion.js"
-import {
-  bufferedMinOut,
-  routeTip,
-  simulateExecutorRoute,
-  type QuoteClient,
-} from "../holdings/moveQuote.js"
+import { bufferedMinOut, simulateExecutorRoute, type QuoteClient } from "../holdings/moveQuote.js"
 import { MOVE_RECOVERY_CHUNKS } from "../holdings/moveRoute.js"
-import type { RelayerTipEstimate } from "../tip/l1OperationQuote.js"
-import { PAR_TIP_TOKEN, type EthUsdSource } from "../tip/tipQuote.js"
 import { stableConversionMinOut } from "./executorBridgeOut.js"
 import { decodeUsdcToEth, usdcToEthSteps } from "./executorSwap.js"
-import type { ExecutorRouteDeployment } from "./executorUnwrap.js"
+import { withFeeTransfer, type ExecutorRouteDeployment } from "./executorUnwrap.js"
+import { measuredRoute } from "./measuredRoute.js"
 import { withdrawalRecoveryChunks } from "./walletWithdrawals.js"
 import {
   curveConversion,
@@ -63,8 +57,8 @@ export interface ExecutorRail {
 const PAYOUT_RECOVERY_SALT = Fr.ZERO
 
 /**
- * The burn to the executor that pays `recipient`. It offers `WITHDRAW_RELAYER_TIP`, and throws when
- * the tips and the fee leave the recipient nothing. Its memo is empty: the payload names it all.
+ * The burn to the executor that pays `recipient`. It throws when the prover tip and the fee leave
+ * the recipient nothing. Its memo is empty: the payload names it all.
  */
 export function buildExecutorPayout(
   { deployment, fee }: ExecutorRail,
@@ -77,7 +71,7 @@ export function buildExecutorPayout(
     executor: EthAddress.fromString(deployment.executor.address),
     amount: burn.amount,
     proverTip: burn.proverTip,
-    relayerTip: WITHDRAW_RELAYER_TIP,
+    relayerTip: 0n,
     feePoolCut: { amount: fee, beneficiary: EthAddress.fromString(deployment.feeJar) },
     compiledRoute: compileExecutorPayout(deployment, recipient),
     recoveryAccount: burn.recipient,
@@ -179,8 +173,6 @@ export interface SwappedExecutorPayoutArgs {
   recipient: Address
   amount: bigint
   proverTip: bigint
-  /** The release's tip, in DAI. */
-  relayerTip: bigint
   output: ExecutorPayoutOutput
   /** The least the recipient gets, in `output`'s units. DAI has no floor: it is paid as is. */
   minOut: bigint
@@ -191,6 +183,13 @@ export interface SwappedExecutorPayoutArgs {
   nonce: Hex
 }
 
+export interface SwappedExecutorPayout {
+  operation: WithdrawOperation
+  payload: MultiStepPayload
+  /** The release the route was measured as: mainnet DAI's, by its output and its gas share. */
+  measured: MeasuredRelease | undefined
+}
+
 /**
  * The burn to the executor that pays `recipient` a swapped payout. Throws `move.routeTooLong` when
  * its recovery data takes more than a sponsored withdrawal's budget.
@@ -198,7 +197,7 @@ export interface SwappedExecutorPayoutArgs {
 export function buildSwappedExecutorPayout(
   { deployment, fee }: ExecutorRail,
   args: SwappedExecutorPayoutArgs,
-): { operation: WithdrawOperation; payload: MultiStepPayload } {
+): SwappedExecutorPayout {
   if (BigInt(args.recovery.account) === 0n) {
     throw new Error("buildSwappedExecutorPayout: the recovery account must be nonzero")
   }
@@ -214,7 +213,7 @@ export function buildSwappedExecutorPayout(
     executor: EthAddress.fromString(deployment.executor.address),
     amount: args.amount,
     proverTip: args.proverTip,
-    relayerTip: args.relayerTip,
+    relayerTip: 0n,
     feePoolCut: { amount: fee, beneficiary: EthAddress.fromString(deployment.feeJar) },
     compiledRoute: compileSwappedPayout(deployment, {
       ...args,
@@ -231,32 +230,32 @@ export function buildSwappedExecutorPayout(
       `the payout's recovery data takes ${chunks} chunks, over ${MOVE_RECOVERY_CHUNKS}`,
     )
   }
-  return { operation, payload: decodeMultiStepPayload(operation.userPayload) }
+  return {
+    operation,
+    payload: decodeMultiStepPayload(operation.userPayload),
+    measured: measuredRoute(
+      deployment,
+      MAINNET_DAI,
+      args.gas ? `${args.output}_WITH_GAS` : args.output,
+    ),
+  }
 }
 
-/** What a swapped payout of `amount` pays the relayer and the recipient. */
+/** What a swapped payout of `amount` pays the recipient. */
 export interface SwappedExecutorPayoutQuote {
-  tip: RelayerTipEstimate & { routeGas: bigint }
-  /**
-   * What the recipient gets now, in `output`'s units. Absent when the tip leaves nothing, or 0
-   * beside a gas share: the burn then adds what the gas costs on top of the quoted amount.
-   */
+  /** What the recipient gets now, in `output`'s units. Absent when the fee and the gas share leave nothing. */
   amountOut?: bigint
   /** The ETH the gas share buys now, wei. Absent without one. */
   gasOut?: bigint
 }
 
-/** The release tip the simulation pays: nonzero, so the measured gas counts the tip's transfer. */
-const SIMULATION_TIP = 1n
-
 /**
- * Prices a swapped payout of `amount`: the release's tip, by simulating the route to `recipient`
- * at the floors the burn will carry, then what the route pays after the fee, that tip and the gas
- * share. A recipient that refuses the ETH fails the simulation.
+ * What a swapped payout of `amount` pays after the fee and the gas share, once the route to
+ * `recipient` ran in a simulation at the floors the burn will carry. A recipient that refuses the
+ * ETH fails the simulation.
  */
 export async function quoteSwappedExecutorPayout(
   client: QuoteClient,
-  eth: EthUsdSource,
   { deployment, fee }: ExecutorRail,
   args: {
     recipient: Address
@@ -268,34 +267,27 @@ export async function quoteSwappedExecutorPayout(
   },
 ): Promise<SwappedExecutorPayoutQuote> {
   const { output, daiForGas, recipient } = args
-  const daiAfter = (relayerTip: bigint) => payoutDai({ ...args, fee, relayerTip })
-  const outOf = async (dai: bigint) =>
-    output === "DAI" ? dai : quoteStep(client, stableConversion(deployment, output, 0n), dai)
-  const [simulatedOut, gasOut] = await Promise.all([
-    outOf(daiAfter(SIMULATION_TIP)),
+  const left = payoutDai({ ...args, fee })
+  if (left <= 0n) return {}
+  const [amountOut, gasOut] = await Promise.all([
+    output === "DAI" ? left : quoteStep(client, stableConversion(deployment, output, 0n), left),
     daiForGas > 0n ? quoteGasShare(client, deployment, output, daiForGas) : undefined,
   ])
   const route = compileSwappedPayout(deployment, {
     recipient,
     output,
-    minOut: stablecoinPayoutMinOut(simulatedOut),
-    payoutDai: daiAfter(SIMULATION_TIP),
+    minOut: stablecoinPayoutMinOut(amountOut),
+    payoutDai: left,
     gas: gasOut === undefined ? undefined : { dai: daiForGas, minOut: gasShareMinOut(gasOut) },
   })
-  const tip = await routeTip(client, eth, PAR_TIP_TOKEN, () =>
-    simulateExecutorRoute(
-      client,
-      { executor: deployment.executor.address as Address },
-      { portal: deployment.portal, token: deployment.token },
-      // The payload holds the fee's transfer to the fee jar ahead of the route's.
-      { ...route, transfers: [{ amount: fee, recipient: deployment.feeJar }, ...route.transfers] },
-      { executed: args.amount - args.proverTip, relayerTip: SIMULATION_TIP },
-    ),
+  await simulateExecutorRoute(
+    client,
+    { executor: deployment.executor.address as Address },
+    { portal: deployment.portal, token: deployment.token },
+    withFeeTransfer(deployment, fee, route),
+    { executed: args.amount - args.proverTip, relayerTip: 0n },
   )
-  const left = daiAfter(tip.relayerTip)
-  const amountOut = left > 0n ? await outOf(left) : undefined
-  if (gasOut !== undefined) return { tip, amountOut: amountOut ?? 0n, gasOut }
-  return { tip, ...(amountOut === undefined ? {} : { amountOut }) }
+  return { amountOut, ...(gasOut === undefined ? {} : { gasOut }) }
 }
 
 /** What a swapped payout's payload names, read back on a device that did not make it. */
@@ -351,15 +343,14 @@ const payoutOf = ({ to: output, minOut, recipient }: StableConversion) => ({
   recipient,
 })
 
-/** The DAI left for the payout itself, after the tips, the fee and the gas share. */
+/** The DAI left for the payout itself, after the prover tip, the fee and the gas share. */
 function payoutDai(args: {
   amount: bigint
   proverTip: bigint
-  relayerTip: bigint
   fee: bigint
   daiForGas: bigint
 }): bigint {
-  return args.amount - args.proverTip - args.relayerTip - args.fee - args.daiForGas
+  return args.amount - args.proverTip - args.fee - args.daiForGas
 }
 
 /**
@@ -410,12 +401,7 @@ function compileSwappedPayout(
       : lane.step(stableConversion(deployment, output, terms.minOut)).to(recipient)
   const route = withdrawalRoute<Address>({ token: deployment.token })
   if (!gas) return route.remainder(pay)
-  const usdcMinOut = stableConversionMinOut({
-    amount: gas.dai,
-    proverTip: 0n,
-    fee: 0n,
-    relayerTip: 0n,
-  })
+  const usdcMinOut = stableConversionMinOut({ amount: gas.dai, proverTip: 0n, fee: 0n })
   const { swap, unwrap } = usdcToEthSteps(deployment, gas.minOut)
   return route
     .fixed(terms.payoutDai, pay)

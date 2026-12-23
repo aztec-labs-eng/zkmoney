@@ -26,7 +26,10 @@ import {
 } from "../../../src/feePaymentMethod/index.js"
 import type { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import type { ClaimSponsorContext } from "../../../src/services/claimFpc/claimSponsor.js"
+import {
+  claimSponsorOf,
+  type ClaimSponsorContext,
+} from "../../../src/services/claimFpc/claimSponsor.js"
 import {
   readSipaDepositsConsumed,
   sipaNullifierHidingKey,
@@ -210,16 +213,9 @@ beforeAll(async () => {
     wallet,
     sandbox.accounts[0]!,
     sandbox.sponsoredFeePaymentMethod,
-    await makeTestClaimFpcConfig([openRailSpec({ maxTx: 8 })]),
+    await makeTestClaimFpcConfig([openRailSpec()]),
   )
-  const rail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
-  sponsor = {
-    fpcAddress: fpc.fpcAddress,
-    fpcArtifact: fpc.fpcArtifact,
-    railId: rail.railId,
-    gate: rail.gate,
-    policy: rail.policy,
-  }
+  sponsor = claimSponsorOf(fixtureRail(fpc, TEST_RAIL_REGISTERED), fpc.fpcAddress, fpc.fpcArtifact)
 
   // The payer subscribes to the rail with a send of its own, as tokenService.payer does.
   const from = payer.getAddress()
@@ -282,7 +278,6 @@ beforeAll(async () => {
     sendMessagesAs: from,
     additionalScopes: [from, ...op.sendOpts.additionalScopes],
     finalize: op.sendOpts.finalize,
-    fee: op.sendOpts.fee,
   })
 }, TIMEOUT * 3)
 

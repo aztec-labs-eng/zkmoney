@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
-import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
-import { WITHDRAW_RELAYER_TIP as TIP } from "@obsidion/core/constants"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
-import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import {
   FrozenMetadataMigrationSource,
   selectFrozenBatch,
@@ -11,21 +9,16 @@ import {
 } from "../../../src/services/migration/FrozenMetadataMigrationSource.js"
 
 const addr = (byte: string) => `0x${byte.repeat(20)}` as `0x${string}`
-const ROUTE = {
-  executor: addr("e1"),
-  subsidy: addr("5b"),
-  payoutToken: addr("da"),
-  sourcePortal: addr("51"),
-  destinationPortal: addr("de"),
-  operationExecutor: addr("0e"),
-}
+const ROUTE = { executor: addr("e1"), sourcePortal: addr("51"), destinationPortal: addr("de") }
+/** A tenth of a token. */
+const UNIT = 10n ** 17n
 
 const AMOUNTS: Record<string, bigint> = {
-  small: TIP,
-  medium: 8n * TIP,
-  large: 20n * TIP,
-  deposit: 30n * TIP,
-  link: 20n * TIP,
+  small: UNIT,
+  medium: 8n * UNIT,
+  large: 20n * UNIT,
+  deposit: 30n * UNIT,
+  link: 20n * UNIT,
 }
 const note = (id: string, amount = AMOUNTS[id]!): Candidate => ({
   id,
@@ -33,11 +26,8 @@ const note = (id: string, amount = AMOUNTS[id]!): Candidate => ({
   kind: "note",
 })
 
-/** A frozen source on the migration route, whose subsidy floor is `floor`. */
-function fixture(
-  candidates: Candidate[] = [note("small"), note("medium"), note("large")],
-  floor = 1n,
-) {
+/** A frozen source on the migration route. It plans and quotes, and sends nothing. */
+function fixture(candidates: Candidate[] = [note("small"), note("medium"), note("large")]) {
   const saved = new Map<string, MigrationFundingBatch>()
   const amounts = new Map(candidates.map((c) => [c.id, BigInt(c.amount)]))
   const runtime: Runtime = {
@@ -46,20 +36,14 @@ function fixture(
     validate: vi.fn(async () => {}),
     candidates: vi.fn(async () => ({
       maxNotesPerBatch: 2,
-      maxBatchAmount: 1000n * TIP,
+      maxBatchAmount: 1000n * UNIT,
       candidates,
     })),
     build: vi.fn(async ({ ids }: { ids: string[] }) => ({
       amount: ids.reduce((sum, id) => sum + (amounts.get(id) ?? AMOUNTS[id] ?? 0n), 0n),
-      operation: {
-        target: EthAddress.fromString(ROUTE.subsidy),
-        payoutToken: EthAddress.fromString(ROUTE.payoutToken),
-        calldata: Buffer.from("1234", "hex"),
-        condition: L1OperationCondition.immediate(),
-      },
+      call: { to: ROUTE.sourcePortal, data: "0x1234" as const },
     })),
     refunded: vi.fn(async () => false),
-    minimumMigratedAmount: vi.fn(async () => floor),
   }
   const options = {
     runtime,
@@ -70,7 +54,7 @@ function fixture(
       generation: { depositSIPAFactory: addr("fa") },
       rollupVersion: 5n,
     },
-    registered: { user: AztecAddress.ZERO },
+    migration: { user: AztecAddress.ZERO },
     selfResolver: { resolve: async () => ({ messageSecret: { toBigInt: () => 7n } }) },
     wallet: { node: {} },
     client: {
@@ -133,7 +117,7 @@ describe("frozen refund batch selection", () => {
       selectFrozenBatch({
         candidates: [{ id: "d", amount: String(amount), kind: "frozen-deposit" }],
         maxNotesPerBatch: 10,
-        maxBatchAmount: 10_000n * TIP,
+        maxBatchAmount: 10_000n * UNIT,
         minimumAmount: 6n,
       })
     expect(at(5n)).toBeUndefined()
@@ -154,26 +138,26 @@ describe("frozen refund batch selection", () => {
     })
     const candidates = [
       note("small"),
-      link("a1", "0xa", 6n * TIP),
-      link("a2", "0xa", 6n * TIP),
-      link("b1", "0xb", 10n * TIP),
+      link("a1", "0xa", 6n * UNIT),
+      link("a2", "0xa", 6n * UNIT),
+      link("b1", "0xb", 10n * UNIT),
     ]
     const select = (left: Candidate[]) =>
       selectFrozenBatch({
         candidates: left,
         maxNotesPerBatch: 10,
-        maxBatchAmount: 1000n * TIP,
-        minimumAmount: 5n * TIP + TIP,
+        maxBatchAmount: 1000n * UNIT,
+        minimumAmount: 6n * UNIT,
       })
     expect(select(candidates)).toEqual({
       kind: "escrow-note",
       ids: ["a1", "a2"],
-      amount: 12n * TIP,
+      amount: 12n * UNIT,
     })
     expect(select(candidates.filter((c) => c.owner !== "0xa"))).toEqual({
       kind: "escrow-note",
       ids: ["b1"],
-      amount: 10n * TIP,
+      amount: 10n * UNIT,
     })
     expect(() => select([{ id: "x", amount: "1", kind: "escrow-note" }])).toThrow(
       "Invalid frozen-source candidate",
@@ -182,18 +166,18 @@ describe("frozen refund batch selection", () => {
 
   it("takes a payment link's batch only once no deposit clears the minimum", () => {
     const candidates: Candidate[] = [
-      { id: "l", amount: String(20n * TIP), kind: "escrow-note", owner: "0xa" },
-      { id: "d", amount: String(10n * TIP), kind: "frozen-deposit" },
+      { id: "l", amount: String(20n * UNIT), kind: "escrow-note", owner: "0xa" },
+      { id: "d", amount: String(10n * UNIT), kind: "frozen-deposit" },
     ]
-    const select = (minimumNetAmount: bigint) =>
+    const select = (minimumAmount: bigint) =>
       selectFrozenBatch({
         candidates,
         maxNotesPerBatch: 10,
-        maxBatchAmount: 1000n * TIP,
-        minimumAmount: minimumNetAmount + TIP,
+        maxBatchAmount: 1000n * UNIT,
+        minimumAmount,
       })
-    expect(select(5n * TIP)).toMatchObject({ kind: "frozen-deposit", ids: ["d"] })
-    expect(select(15n * TIP)).toMatchObject({ kind: "escrow-note", ids: ["l"] })
+    expect(select(6n * UNIT)).toMatchObject({ kind: "frozen-deposit", ids: ["d"] })
+    expect(select(16n * UNIT)).toMatchObject({ kind: "escrow-note", ids: ["l"] })
   })
 
   it("refunds a deposit alone and never with notes", () => {
@@ -201,15 +185,15 @@ describe("frozen refund batch selection", () => {
       note("medium"),
       { id: "deposit", amount: String(AMOUNTS.deposit), kind: "frozen-deposit" },
     ]
-    const select = (minimumNetAmount: bigint) =>
+    const select = (minimumAmount: bigint) =>
       selectFrozenBatch({
         candidates,
         maxNotesPerBatch: 10,
-        maxBatchAmount: 1000n * TIP,
-        minimumAmount: minimumNetAmount + TIP,
+        maxBatchAmount: 1000n * UNIT,
+        minimumAmount,
       })
     expect(select(1n)).toMatchObject({ kind: "note", ids: ["medium"] })
-    expect(select(10n * TIP)).toMatchObject({ kind: "frozen-deposit", ids: ["deposit"] })
+    expect(select(11n * UNIT)).toMatchObject({ kind: "frozen-deposit", ids: ["deposit"] })
   })
 })
 
@@ -222,15 +206,15 @@ describe("a frozen source on the migration route", () => {
     )
   })
 
-  it("is movable only at the subsidy's floor", async () => {
-    const f = fixture([note("medium")], 9n * TIP)
-    const source = f.make()
-    expect(await source.movable()).toBe(false)
+  it.each([
+    ["any amount a batch can take", UNIT, true],
+    ["nothing above the portal's amount cap", 1001n * UNIT, false],
+  ])("moves %s", async (_, amount, movable) => {
     expect(
-      await fixture([note("medium")], 8n * TIP)
+      await fixture([note("n", amount)])
         .make()
         .movable(),
-    ).toBe(true)
+    ).toBe(movable)
   })
 
   it("plans an unsent batch again once the deployments it was planned for changed", async () => {
@@ -270,7 +254,7 @@ describe("a frozen source on the migration route", () => {
     // Its refund ran, so the source holds nothing: the run still has the batch to follow.
     vi.mocked(f.runtime.candidates).mockResolvedValue({
       maxNotesPerBatch: 2,
-      maxBatchAmount: 1000n * TIP,
+      maxBatchAmount: 1000n * UNIT,
       candidates: [],
     })
     expect(await source.state()).toBe("frozen")
@@ -294,8 +278,8 @@ describe("a frozen source on the migration route", () => {
     expect(f.saved.get("remaining-0")!.binding).toBe("planned-for-the-old-deployments")
   })
 
-  it("settles with a stranded residual below the subsidy's floor, after a fresh scan", async () => {
-    const f = fixture([note("dust", TIP)], 2n * TIP)
+  it("settles with a stranded residual no batch can take, after a fresh scan", async () => {
+    const f = fixture([note("whale", 1001n * UNIT)])
     const source = f.make()
     await source.recoverRemaining()
     expect(f.runtime.build).not.toHaveBeenCalled()
@@ -327,25 +311,29 @@ describe("frozen migration quote", () => {
   }
 
   it("counts no approval for a payment link's batch, which its fallback key signs", async () => {
-    const f = fixture([note("large"), link], 15n * TIP)
+    const f = fixture([note("large"), link])
     expect(await f.make().quote()).toMatchObject({ batches: 2, approvals: 1 })
   })
 
-  it("quotes every batch a run takes and leaves what none can afford stranded", async () => {
-    // Two notes per batch: dust rides along with the large note; the rest is below the floor.
-    const f = fixture([note("large"), note("d1", 1n), note("d2", 1n), note("d3", 1n)], 15n * TIP)
+  it("quotes every batch a run takes: no amount is too small to move", async () => {
+    // Two notes per batch.
+    const f = fixture([note("large"), note("d1", 1n), note("d2", 1n), note("d3", 1n)])
     expect(await f.make().quote()).toEqual({
-      movable: AMOUNTS.large! + 1n,
-      stranded: 2n,
+      movable: AMOUNTS.large! + 3n,
+      stranded: 0n,
       waiting: 0n,
-      batches: 1,
-      approvals: 1,
+      batches: 2,
+      approvals: 2,
     })
   })
 
-  it("splits notes above the portal's amount cap across batches", async () => {
-    const f = fixture([note("a", 600n * TIP), note("b", 600n * TIP)])
-    expect(await f.make().quote()).toMatchObject({ movable: 1200n * TIP, batches: 2 })
+  it("splits notes above the portal's amount cap across batches, and strands one above it", async () => {
+    const f = fixture([note("a", 600n * UNIT), note("b", 600n * UNIT), note("c", 1001n * UNIT)])
+    expect(await f.make().quote()).toMatchObject({
+      movable: 1200n * UNIT,
+      stranded: 1001n * UNIT,
+      batches: 2,
+    })
   })
 
   it("counts a deposit by itself, and the runtime's waiting deposits apart", async () => {
@@ -353,19 +341,19 @@ describe("frozen migration quote", () => {
       note("small"),
       { id: "deposit", amount: String(AMOUNTS.deposit), kind: "frozen-deposit" as const },
     ]
-    const f = fixture(candidates, 15n * TIP)
+    const f = fixture(candidates)
     vi.mocked(f.runtime.candidates).mockResolvedValue({
       maxNotesPerBatch: 2,
-      maxBatchAmount: 1000n * TIP,
+      maxBatchAmount: 1000n * UNIT,
       candidates,
-      waiting: 7n * TIP,
+      waiting: 7n * UNIT,
     })
     expect(await f.make().quote()).toEqual({
-      movable: AMOUNTS.deposit,
-      stranded: AMOUNTS.small,
-      waiting: 7n * TIP,
-      batches: 1,
-      approvals: 1,
+      movable: AMOUNTS.deposit! + AMOUNTS.small!,
+      stranded: 0n,
+      waiting: 7n * UNIT,
+      batches: 2,
+      approvals: 2,
     })
   })
 })

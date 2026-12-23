@@ -1,5 +1,5 @@
 /**
- * A swap from one vault to another in one burn, through the running relayer. Needs
+ * A swap from one vault to another in one burn, whose release aztec-relay's relayer runs. Needs
  * `pnpm sandbox:up` with the `svdai` and `svdai2` mock vaults.
  */
 import { expect, it, vi } from "vitest"
@@ -24,11 +24,9 @@ import {
   erc20Abi,
   fallback,
   http,
-  keccak256,
   maxUint256,
   parseAbi,
   parseEther,
-  toBytes,
 } from "viem"
 import type { Address, Hex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
@@ -42,7 +40,6 @@ import {
   buildMultiStepRecoverCall,
   buildVaultSwap,
   encodeWithdrawalMemo,
-  hasClaimFpcSubscription,
   isWithdrawalSpent,
   loadTeeSigner,
   quoteMove,
@@ -50,23 +47,15 @@ import {
   readHoldingRoute,
   readMultiStepRecoveries,
 } from "../../src/index.js"
-import type { HoldingRoute, RouteBurn } from "../../src/index.js"
-import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
+import type { BuiltMove, HoldingRoute } from "../../src/index.js"
 import { advanceChain, setupTest, waitForBridgeMessage } from "../utils/index.js"
 import { fundOxideDeposit } from "../utils/relayer/oxideDeposit.js"
-import {
-  setupClaimFPC,
-  makeTestClaimFpcConfig,
-  openRailSpec,
-  fixtureRail,
-  TEST_RAIL_REGISTERED,
-  makeNameClaimWitness,
-  nameClaimGate,
-} from "../utils/claimFpc/claimFpcFixture.js"
 import { shareStackTokenImmutables } from "../utils/oxide/oxideTokenSandbox.js"
+import { setupStackExits } from "../utils/relay/stackExits.js"
 
 const MOVED = 20n * 10n ** 18n
-/** How long a blocked swap is watched after its epoch is proven: past two relayer retries. */
+/** How long a blocked swap is watched after its epoch is proven. The relayer retries it at a backoff
+ *  that starts at a second, and again each time the proven tip moves. */
 const BLOCKED_WATCH_MS = 150_000
 const L1_RPC_URL = process.env.L1_RPC_URL ?? "http://localhost:8545"
 /** Anvil account 0, which deploys and owns the mock vaults. */
@@ -120,41 +109,18 @@ it("swaps svdai shares into svdai2 in one burn, and holds a blocked swap unspent
     [vaultA, vaultB].map((h) => readHoldingRoute(l1, HOLDING_ADAPTERS, h)),
   )) as [HoldingRoute, HoldingRoute]
   shareStackTokenImmutables(l1, vaultA.base.tuple, vaultA.held.tuple, vaultB.held.tuple)
-  const { wallet, node, accounts, sponsoredFeePaymentMethod } = await setupTest()
+  const stack = await setupTest()
+  const { wallet, node, accounts, sponsoredFeePaymentMethod } = stack
   try {
-    const fixture = await setupClaimFPC(
-      wallet,
-      accounts[0]!,
-      sponsoredFeePaymentMethod,
-      await makeTestClaimFpcConfig([openRailSpec({ maxTx: 10 })]),
-    )
-    const rail = fixtureRail(fixture, TEST_RAIL_REGISTERED)
+    const exits = await setupStackExits(stack, [
+      vaultA.base.tuple,
+      vaultA.held.tuple,
+      vaultB.held.tuple,
+    ])
     const account = await wallet.createObsidionAccount(
       Fr.random(),
       new EcdsaK256AlphaAuthProvider(Fr.random().toBuffer()),
     )
-    const { witness } = await makeNameClaimWitness(
-      account.getAddress(),
-      toBytes(keccak256(toBytes(account.getAddress().toString()))),
-      generatePrivateKey(),
-    )
-    const sponsor = async (): Promise<ClaimSponsorContext> => {
-      const base = {
-        fpcAddress: fixture.fpcAddress,
-        fpcArtifact: fixture.fpcArtifact,
-        railId: rail.railId,
-        gate: rail.gate,
-        policy: rail.policy,
-      }
-      const subscribed = await hasClaimFpcSubscription(
-        wallet,
-        fixture.fpcAddress,
-        fixture.fpcArtifact,
-        account.getAddress(),
-        rail.railId,
-      )
-      return subscribed ? base : { ...base, subscribe: { gate: nameClaimGate(witness) } }
-    }
     type Tuple = typeof vaultA.base.tuple
     const signers = new Map<string, Awaited<ReturnType<typeof loadTeeSigner>>>()
     const signer = async (tuple: Tuple) => {
@@ -183,7 +149,6 @@ it("swaps svdai shares into svdai2 in one burn, and holds a blocked swap unspent
     const heldB = await tokenService(vaultB.held.tuple)
     const recoveryKey = privateKeyToAccount(generatePrivateKey())
     const executor = routeA.deployment.executor
-    const eth = { chainId: BigInt(await l1.getChainId()) }
     const l1Balance = (token: Address, holder: Address) =>
       l1.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [holder] })
 
@@ -212,21 +177,26 @@ it("swaps svdai shares into svdai2 in one burn, and holds a blocked swap unspent
       return { secret, recipientCommitment: hex }
     }
 
+    /** Burns `amount` into `built`'s route, with the release its ClaimFPC requests. */
     const burn = async (
       service: TokenService,
       sourceTuple: Tuple,
       amount: bigint,
-      multiStep: RouteBurn,
+      { operation, measured }: BuiltMove,
     ) =>
       service.exitToL1PrivateSponsored(
         EthAddress.fromString(executor),
         amount.toString(),
-        await sponsor(),
+        await exits.sponsor(account.getAddress()),
         {
           userAccount: account,
           useRawAmount: true,
           proverTip: 0n,
-          withdrawal: { tuple: sourceTuple, multiStep },
+          withdrawal: {
+            tuple: sourceTuple,
+            multiStep: { operation, executor: vaultA.executor, measured },
+            release: await exits.offer(sourceTuple),
+          },
         },
       )
 
@@ -257,9 +227,9 @@ it("swaps svdai shares into svdai2 in one burn, and holds a blocked swap unspent
       const recoveryMemo = encodeWithdrawalMemo({
         vaultMove: { nonce: Fr.random().toString() as Hex },
       })
-      const quoted = await quoteMove(l1, routeA, { direction: "in", amount, eth, recoveryMemo })
+      const quoted = await quoteMove(l1, routeA, { direction: "in", amount, recoveryMemo })
       const { secret, recipientCommitment } = await commitment()
-      const { operation } = buildMove(routeA, {
+      const built = buildMove(routeA, {
         direction: "in",
         minOut: quoted.minOut,
         conversionMinOut: quoted.conversionMinOut,
@@ -267,12 +237,12 @@ it("swaps svdai shares into svdai2 in one burn, and holds a blocked swap unspent
         from: account.getAddress(),
         amount,
         proverTip: 0n,
-        relayerTip: quoted.relayerTip,
+        fee: quoted.fee,
         recovery: { salt: Fr.random(), account: recoveryKey.address },
         recoveryMemo,
       })
       const fromBlock = await l1.getBlockNumber()
-      await burn(base, vaultA.base.tuple, amount, { operation, executor: vaultA.executor })
+      await burn(base, vaultA.base.tuple, amount, built)
       const deposit = await waitDeposit(vaultA.held.portal, recipientCommitment, fromBlock)
       await waitForBridgeMessage(node, Fr.fromHexString(deposit.args.key!))
       await heldA.claimSweptDeposit({
@@ -289,7 +259,7 @@ it("swaps svdai shares into svdai2 in one burn, and holds a blocked swap unspent
       const recoveryMemo = encodeWithdrawalMemo({
         vaultMove: { nonce: Fr.random().toString() as Hex },
       })
-      const quoted = await quoteVaultSwap(l1, routeA, routeB, { amount, eth, recoveryMemo })
+      const quoted = await quoteVaultSwap(l1, routeA, routeB, { amount, recoveryMemo })
       const { secret, recipientCommitment } = await commitment()
       const salt = Fr.random()
       const built = buildVaultSwap(routeA, routeB, {
@@ -298,7 +268,7 @@ it("swaps svdai shares into svdai2 in one burn, and holds a blocked swap unspent
         from: account.getAddress(),
         amount,
         proverTip: 0n,
-        relayerTip: quoted.relayerTip,
+        fee: quoted.fee,
         recovery: { salt, account: recoveryKey.address },
         recoveryMemo,
       })
@@ -360,17 +330,14 @@ it("swaps svdai shares into svdai2 in one burn, and holds a blocked swap unspent
     // 2. All of A's shares into B, in one burn.
     const sw = await prepareVaultSwap(shares)
     console.log(
-      `swap quote: amount ${sw.quoted.amount}, tip ${sw.quoted.relayerTip}, ` +
+      `swap quote: amount ${sw.quoted.amount}, fee ${sw.quoted.fee}, ` +
         `redeemMinOut ${sw.quoted.redeemMinOut}, minOut ${sw.quoted.minOut}, ` +
-        `expectedOut ${sw.quoted.expectedOut}, gasUsed ${sw.quoted.gasUsed} (route ${sw.quoted.routeGas}), ` +
+        `expectedOut ${sw.quoted.expectedOut}, ` +
         `steps ${sw.built.calls.map((c) => c.call).join(",")}, chunks ${sw.built.recoveryChunks}`,
     )
     const fromBlock = await l1.getBlockNumber()
     const started = Date.now()
-    const vaultSwapped = await burn(heldA, vaultA.held.tuple, shares, {
-      operation: sw.built.operation,
-      executor: vaultA.executor,
-    })
+    const vaultSwapped = await burn(heldA, vaultA.held.tuple, shares, sw.built)
     const burnedAt = Date.now()
     const deposit = await waitDeposit(vaultB.held.portal, sw.recipientCommitment, fromBlock)
     const releasedAt = Date.now()
@@ -386,7 +353,7 @@ it("swaps svdai shares into svdai2 in one burn, and holds a blocked swap unspent
     const gas = await burnGas(vaultSwapped.txHash)
     console.log(
       `swap: burn ${vaultSwapped.txHash} L2 gas ${gas.l2}, DA gas ${gas.da}; release ${deposit.transactionHash} ` +
-        `gas ${release.gasUsed}, quoted ${sw.quoted.gasUsed}; deposited ${deposit.args.amount} svDAI2 ` +
+        `gas ${release.gasUsed}; deposited ${deposit.args.amount} svDAI2 ` +
         `(minOut ${sw.quoted.minOut}); burn ${burnedAt - started} ms, release +${
           releasedAt - burnedAt
         } ms, ` +
@@ -405,10 +372,7 @@ it("swaps svdai shares into svdai2 in one burn, and holds a blocked swap unspent
     const capped = await prepareVaultSwap(half)
     await knob(routeB.deployment.held.token, "setDepositCap", 1n)
     const cappedFrom = await l1.getBlockNumber()
-    const cappedBurn = await burn(heldA, vaultA.held.tuple, half, {
-      operation: capped.built.operation,
-      executor: vaultA.executor,
-    })
+    const cappedBurn = await burn(heldA, vaultA.held.tuple, half, capped.built)
     const cap = await watchBlocked(cappedBurn.txHash, capped.recipientCommitment, cappedFrom)
     console.log(
       `blocked at B's cap: burn ${cappedBurn.txHash}, withdrawal ${cap.args.withdrawalId}, ` +
@@ -432,10 +396,7 @@ it("swaps svdai shares into svdai2 in one burn, and holds a blocked swap unspent
     const dry = await prepareVaultSwap(more - half)
     await knob(routeA.deployment.held.token, "setLiquidity", 0n)
     const dryFrom = await l1.getBlockNumber()
-    const dryBurn = await burn(heldA, vaultA.held.tuple, more - half, {
-      operation: dry.built.operation,
-      executor: vaultA.executor,
-    })
+    const dryBurn = await burn(heldA, vaultA.held.tuple, more - half, dry.built)
     const dried = await watchBlocked(dryBurn.txHash, dry.recipientCommitment, dryFrom)
     console.log(
       `blocked by A's liquidity: burn ${dryBurn.txHash}, withdrawal ${dried.args.withdrawalId}, ` +
@@ -450,7 +411,7 @@ it("swaps svdai shares into svdai2 in one burn, and holds a blocked swap unspent
     const call = await buildMultiStepRecoverCall({
       executor,
       portal: vaultA.held.portal as Address,
-      chainId: eth.chainId,
+      chainId: BigInt(await l1.getChainId()),
       release: dried.args,
       recoverySalt: dry.salt.toString() as Hex,
       account: recoveryKey.address,
