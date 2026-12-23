@@ -391,6 +391,8 @@ html[data-theme="light"]
 /* A FAQ contents group label: body text, so the list under it reads as its section. */
 .markdown .dlw-faq-group {
   margin: 1.5em 0 0.5em;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .dlw-images {

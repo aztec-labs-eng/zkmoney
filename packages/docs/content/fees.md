@@ -46,7 +46,7 @@ Sponsorship is not guaranteed. It stops while the fee-paying contract is empty, 
 Network's fee is higher than that contract will pay. You cannot pay a network fee out of your
 balance instead, so your transactions wait until sponsorship resumes.
 
-Sponsorship may change, and there is no set date for when it ends.
+zk.money can change or end sponsorship. There is no set end date.
 
 ## Ethereum gas
 

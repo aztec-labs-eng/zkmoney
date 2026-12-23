@@ -25,9 +25,9 @@ over the shared capacity waits until it refills.
 4. Select **Review** and check the fee.
 5. Select **Withdraw ETH** and confirm with the passkey.
 
-A withdrawal can be up to 3 ETH. The fee is taken from the amount. It is a network fee that follows
-Ethereum gas prices, plus a 0.00007 ETH protocol fee. zk.money screens the address before the
-withdrawal starts; see [Address screening](/docs/address-screening).
+A withdrawal can be up to 3 ETH. zk.money deducts the fee from the amount you withdraw. The fee is a
+network fee that follows Ethereum gas prices, plus a 0.00007 ETH protocol fee. zk.money screens the
+address before the withdrawal starts. See [Address screening](/docs/address-screening).
 
 ## Price risk
 
