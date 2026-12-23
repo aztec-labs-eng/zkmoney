@@ -21,6 +21,7 @@ import { buildTransferMetaForSend } from "../../src/services/token/transferMeta.
 import {
   type ClaimSponsorContext,
   chainInfoFields,
+  claimSponsorOf,
   signIntents,
 } from "../../src/services/claimFpc/claimSponsor.js"
 import { TIMEOUT } from "../utils/index.js"
@@ -87,8 +88,8 @@ describe("sponsored sends an earlier signature covers", () => {
     const prompts: AlphaAuthProvider = {
       getPubkeys: () => key.getPubkeys(),
       getPasskeySet: () => key.getPasskeySet(),
-      createAuthWit: (hash, options) =>
-        signing ? key.createAuthWit(hash, options) : Promise.reject(new Error("no prompt here")),
+      createAuthWit: (hash) =>
+        signing ? key.createAuthWit(hash) : Promise.reject(new Error("no prompt here")),
     }
     acting = await wallet.createObsidionAccount(Fr.random(), prompts)
     const funded = await sandbox.tokenService.sendToken(
@@ -107,16 +108,13 @@ describe("sponsored sends an earlier signature covers", () => {
       wallet,
       sandbox.accounts[0]!,
       sandbox.sponsoredFeePaymentMethod,
-      await makeTestClaimFpcConfig([openRailSpec({ maxTx: 8 })]),
+      await makeTestClaimFpcConfig([openRailSpec()]),
     )
-    const rail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
-    sponsor = {
-      fpcAddress: fpc.fpcAddress,
-      fpcArtifact: fpc.fpcArtifact,
-      railId: rail.railId,
-      gate: rail.gate,
-      policy: rail.policy,
-    }
+    sponsor = claimSponsorOf(
+      fixtureRail(fpc, TEST_RAIL_REGISTERED),
+      fpc.fpcAddress,
+      fpc.fpcArtifact,
+    )
 
     const from = acting.getAddress()
     const own = Fr.random()
@@ -169,7 +167,6 @@ describe("sponsored sends an earlier signature covers", () => {
       sendMessagesAs: from,
       additionalScopes: [from, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
-      fee: op.sendOpts.fee,
     })
     signing = false
   }, TIMEOUT * 3)

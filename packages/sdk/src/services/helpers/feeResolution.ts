@@ -24,7 +24,7 @@ import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
  * Returns `undefined` when all three are absent; downstream code tolerates
  * `undefined` and lets the wallet pick its own default at send time.
  *
- * NOT used by `TokenService.sendToken` / `exitToL1Private`. Those paths read
+ * NOT used by `TokenService.sendToken`. That path reads
  * `paymentMethod` directly from the `sendOptions` already resolved by
  * `ServiceBase.getSendOptions`, which avoids invoking
  * `wallet.getDefaultSendOptions` a second time.

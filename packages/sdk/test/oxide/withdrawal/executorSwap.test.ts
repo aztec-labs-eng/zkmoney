@@ -12,7 +12,7 @@ import {
   type ExecutorSwapArgs,
 } from "../../../src/oxide/withdrawal/executorSwap.js"
 import { decodeWithdrawalMemo } from "../../../src/services/withdrawal/withdrawalMemo.js"
-import { ethFor, FEED, fakePools, usdcFor } from "./fakePools.js"
+import { ethFor, fakePools, usdcFor } from "./fakePools.js"
 
 const at = (n: number) => getAddress(`0x${n.toString(16).padStart(40, "0")}`)
 const ADAPTERS = {
@@ -37,7 +37,6 @@ const ARGS: ExecutorSwapArgs = {
   from: AztecAddress.ZERO,
   amount: 100n * 10n ** 18n,
   proverTip: 10n ** 16n,
-  relayerTip: 10n ** 18n,
   fee: FEE,
   recipient: RECIPIENT,
   minOut: 3n * 10n ** 16n,
@@ -46,8 +45,11 @@ const ARGS: ExecutorSwapArgs = {
 }
 
 describe("buildExecutorSwap", () => {
-  it("pays the fee jar, then the PSM, Uniswap V3 and the unwrap to the recipient", () => {
-    const { operation, payload } = buildExecutorSwap(DEPLOYMENT, ARGS)
+  it("tips no relayer and pays the fee jar, then the PSM, Uniswap V3 and the unwrap to the recipient", () => {
+    const { operation, payload, measured } = buildExecutorSwap(DEPLOYMENT, ARGS)
+    expect(measured).toBe("ETH_FROM_DAI")
+    expect(payload.relayerTip).toBe(0n)
+    expect(payload.transfers).toEqual([{ amount: FEE, recipient: DEPLOYMENT.feeJar }])
     expect(payload.steps.map((step) => step.target)).toEqual([
       ADAPTERS.makerPsm,
       ADAPTERS.uniswapV3,
@@ -71,6 +73,10 @@ describe("buildExecutorSwap", () => {
     ).not.toThrow()
   })
 
+  it("names no measured release for a token its gas was not measured with", () => {
+    expect(buildExecutorSwap({ ...DEPLOYMENT, token: at(0xda) }, ARGS).measured).toBe(undefined)
+  })
+
   it("reads a bridge-out's payload as no swap", () => {
     const { payload } = buildExecutorBridgeOut(DEPLOYMENT, {
       ...ARGS,
@@ -88,30 +94,27 @@ describe("quoteExecutorSwap", () => {
   const PROVER_TIP = 10n ** 16n
 
   const quote = (client: PublicClient, amount = AMOUNT) =>
-    quoteExecutorSwap(client, { feed: FEED }, DEPLOYMENT, {
+    quoteExecutorSwap(client, DEPLOYMENT, {
       amount,
       proverTip: PROVER_TIP,
       fee: FEE,
       recipient: RECIPIENT,
     })
 
-  it("pays the recipient the ETH the pools give for what the fee and both tips leave", async () => {
+  it("pays the recipient the ETH the pools give for what the fee and the prover tip leave", async () => {
     const { client, simulated } = fakePools(ADAPTERS)
 
-    const { tip, amountOut } = await quote(client)
+    const { amountOut } = await quote(client)
 
-    expect(tip.relayerTip).toBeGreaterThan(0n)
-    expect(amountOut).toBe(ethFor(usdcFor(AMOUNT - PROVER_TIP - FEE - tip.relayerTip)))
+    expect(amountOut).toBe(ethFor(usdcFor(AMOUNT - PROVER_TIP - FEE)))
     expect(simulated.at(-1)?.[0]).toEqual({ amount: FEE, recipient: DEPLOYMENT.feeJar })
   })
 
-  it("names no ETH when the release tip takes what the fee and the prover tip leave", async () => {
-    const { client } = fakePools(ADAPTERS)
-    const { tip } = await quote(client)
+  it("names no ETH when the fee and the prover tip leave nothing, and runs no simulation", async () => {
+    const { client, simulated } = fakePools(ADAPTERS)
 
-    expect(await quote(client, tip.relayerTip + FEE + PROVER_TIP)).toEqual({
-      tip: expect.anything(),
-    })
+    expect(await quote(client, FEE + PROVER_TIP)).toEqual({})
+    expect(simulated).toEqual([])
   })
 
   it("refuses with `move.routeUnread` when the release reverts, as for a recipient that takes no ETH", async () => {

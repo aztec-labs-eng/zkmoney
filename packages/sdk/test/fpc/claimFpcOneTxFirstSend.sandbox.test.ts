@@ -95,7 +95,7 @@ describe("ClaimFPC one-tx first send (subscribe + TEE op folded)", () => {
 
     paylinkArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkDirect)
 
-    const config = await makeTestClaimFpcConfig([openRailSpec({ maxTx: 5 })])
+    const config = await makeTestClaimFpcConfig([openRailSpec()])
     fpc = await setupClaimFPC(
       wallet,
       sandbox.accounts[0]!,
@@ -196,7 +196,6 @@ describe("ClaimFPC one-tx first send (subscribe + TEE op folded)", () => {
         sendMessagesAs: userAddr,
         additionalScopes: [userAddr, ...createOp.sendOpts.additionalScopes],
         finalize: createOp.sendOpts.finalize,
-        fee: createOp.sendOpts.fee,
       })
 
       const userBalance = (

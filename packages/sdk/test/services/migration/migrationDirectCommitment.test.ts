@@ -9,7 +9,6 @@ import {
   migrationDirectAnnouncementCalls,
   migrationDirectCommitment,
   migrationSipaCoordinates,
-  resolveMigrationDeposit,
   type MigrationDestinationContext,
 } from "../../../src/services/migration/migrationDeposit.js"
 
@@ -49,7 +48,15 @@ it("is the recipient commitment of the DepositSIPA at the same coordinates, with
   const direct = await migrationDirectCommitment(c, 20_000, 300_001)
   expect(readContract).not.toHaveBeenCalled()
 
-  const sipa = await resolveMigrationDeposit(c, 20_000, 300_001)
+  const sipa = await c.selfResolver.resolveAddress({
+    user: c.recipient,
+    recoveryAccount: c.recoveryAccount,
+    day: 20_000,
+    nonce: 300_001,
+    publicClient: c.client,
+    generation: c.destination.generation,
+    rollupVersion: c.destination.rollupVersion,
+  })
   expect(direct.recipientCommitment).toBe(sipa.resolution.recipientHash.toString())
   expect(direct.sharedSecret).toBe(sipa.resolution.messageSecret.toBigInt())
   expect(direct.sharedSecret).toBe(deriveSelfSipaSecret(selfSipaKey, 20_000, 300_001).toBigInt())

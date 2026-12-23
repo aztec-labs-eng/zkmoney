@@ -9,16 +9,11 @@ it("starts the host's prover before it reads or proves a refund", async () => {
     token: { address },
     owner: { address },
     executor: address,
-    tipRecipient: address,
     startProver: async () => {
       throw new Error("the prover did not start")
     },
   } as never)
   await expect(
-    runtime.build(
-      { kind: "note", ids: ["0x01"] },
-      "0x00000000000000000000000000000000000000aa",
-      0n,
-    ),
+    runtime.build({ kind: "note", ids: ["0x01"] }, "0x00000000000000000000000000000000000000aa"),
   ).rejects.toThrow("the prover did not start")
 })

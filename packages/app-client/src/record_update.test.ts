@@ -4,7 +4,6 @@ import type { AuthKeyEntry } from '@obsidion/l1-contracts/account.js';
 import { CANONICAL_ENTRY_POINT_V08 } from '@obsidion/l1-contracts/entrypoint.js';
 import { EntryPointAbi, NamePortalAbi } from '@obsidion/l1-contracts/artifacts.js';
 import { type UserRecordArg, userRecordStateHash } from '@obsidion/l1-contracts/account_metadata_registry.js';
-import { L1OperationConditionKind } from '@obsidion/l1-contracts/l1_operation_calldata.js';
 
 import { describe, expect, it } from 'vitest';
 import {
@@ -19,7 +18,7 @@ import {
   getAbiItem,
 } from 'viem';
 
-import { buildRecordUpdate, buildRecordUpdateOperation, readRecordUpdateResult } from './record_update.js';
+import { buildRecordUpdate, readRecordUpdateResult } from './record_update.js';
 
 const OWNER: Address = '0x00000000000000000000000000000000000000aa';
 const NAME_REGISTRY: Address = '0x00000000000000000000000000000000000000bb';
@@ -44,17 +43,8 @@ const AUTH_KEYS: AuthKeyEntry[] = [
   { key: { qx: '0x03', qy: '0x04' }, metadata: '0x0102' },
   { key: { qx: '0x01', qy: '0x02' }, metadata: '0x' },
 ];
-const ASSERTION = {
-  r: `0x${'7a'.repeat(32)}`,
-  s: `0x${'7a'.repeat(32)}`,
-  challengeIndex: 23n,
-  typeIndex: 1n,
-  authenticatorData: '0x05',
-  clientDataJSON: '{}',
-} as const;
-
 /** A client of a chain that holds the account, its registries and the EntryPoint. */
-function chain({ nonce = NONCE, stateHash = userRecordStateHash(RECORD), reverts = false } = {}) {
+function chain({ nonce = NONCE, stateHash = userRecordStateHash(RECORD) } = {}) {
   const reads: Record<string, (address: Address, args: readonly unknown[]) => unknown> = {
     NAME_REGISTRY: () => NAME_REGISTRY,
     accountMetadataRegistry: () => METADATA_REGISTRY,
@@ -67,7 +57,6 @@ function chain({ nonce = NONCE, stateHash = userRecordStateHash(RECORD), reverts
     chain: { id: CHAIN_ID },
     readContract: ({ address, functionName, args }: { address: Address; functionName: string; args?: unknown[] }) =>
       Promise.resolve(reads[functionName](address, args ?? [])),
-    call: () => (reverts ? Promise.reject(new Error('execution reverted')) : Promise.resolve({ data: '0x' })),
   } as unknown as PublicClient;
   return { publicClient };
 }
@@ -124,26 +113,6 @@ describe('buildRecordUpdate', () => {
     await expect(build(publicClient, { metadataRegistry: OWNER })).rejects.toThrow('current metadata registry');
     await expect(build(publicClient, { rollupVersion: 5n })).rejects.toThrow('rollup version');
     await expect(build(publicClient, { passkey: { qx: '0x09', qy: '0x09' } })).rejects.toThrow('has no passkey');
-  });
-});
-
-describe('buildRecordUpdateOperation', () => {
-  it('targets the relay target at once, and refuses an update whose simulation reverts', async () => {
-    const update = await build(chain().publicClient);
-    const target: Address = '0x0000000000000000000000000000000000000abc';
-    const payoutToken: Address = '0x0000000000000000000000000000000000000dad';
-
-    const operation = await buildRecordUpdateOperation(chain().publicClient, update, ASSERTION, {
-      target,
-      payoutToken,
-    });
-    expect(operation.target.toString()).toBe(target);
-    expect(operation.payoutToken.toString()).toBe(payoutToken);
-    expect(operation.condition.kind).toBe(L1OperationConditionKind.Immediate);
-
-    await expect(
-      buildRecordUpdateOperation(chain({ reverts: true }).publicClient, update, ASSERTION, { target, payoutToken }),
-    ).rejects.toThrow("record update's account call reverts");
   });
 });
 
