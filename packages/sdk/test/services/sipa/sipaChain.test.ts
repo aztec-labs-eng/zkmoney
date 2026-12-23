@@ -3,7 +3,7 @@ import type { Address, Hex, PublicClient } from "viem"
 import { encodeAbiParameters, encodeEventTopics, parseAbiItem } from "viem"
 import {
   readPortalDeposits,
-  readSweepEmitters,
+  readSweepLogs,
   readTokenTransfers,
   SIPA_TOPICS_PER_FILTER,
 } from "../../../src/services/sipa/sipaChain.js"
@@ -110,7 +110,7 @@ describe("readTokenTransfers", () => {
   })
 })
 
-describe("readSweepEmitters", () => {
+describe("readSweepLogs", () => {
   const sweepEvent = parseAbiItem("event Sweep(uint256 index, uint256 amount)")
   const sweepLog = (address: Address, index: bigint) => ({
     address,
@@ -124,7 +124,7 @@ describe("readSweepEmitters", () => {
     removed: false,
   })
 
-  it("lists every emitter of a Sweep carrying the deposit's index, in log order", async () => {
+  it("lists every Sweep log of the transaction with its emitter, in log order", async () => {
     const a = hex(0xaa, 20) as Address
     const b = hex(0xbb, 20) as Address
     const forger = hex(0xff, 20) as Address
@@ -134,7 +134,10 @@ describe("readSweepEmitters", () => {
       })),
     } as unknown as PublicClient
 
-    expect(await readSweepEmitters(client, hex(9, 32), 4n)).toEqual([forger, b])
-    expect(await readSweepEmitters(client, hex(9, 32), 5n)).toEqual([])
+    expect(await readSweepLogs(client, hex(9, 32))).toEqual([
+      { emitter: a, index: 3n, logIndex: 0 },
+      { emitter: forger, index: 4n, logIndex: 0 },
+      { emitter: b, index: 4n, logIndex: 0 },
+    ])
   })
 })

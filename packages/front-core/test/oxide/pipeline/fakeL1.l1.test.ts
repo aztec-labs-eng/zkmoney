@@ -72,7 +72,7 @@ import {
   readSipaHoldingsAtHead,
   readSipaIntent,
   readSipaPortalTerms,
-  readSweepEmitters,
+  readSweepLogs,
   prepareVerifiedSipa,
   readTokenTransfers,
   sipaRowKey,
@@ -416,7 +416,7 @@ describe("the fake L1 against the L1 sim", () => {
     const [tx] = transfers
     const fakeTx = (await readTokenTransfers(fake.client, [token], "to", [SIPA], 0n, fake.head))[0]!
       .txHash
-    expect(await readSweepEmitters(chain, tx!, 0n)).toEqual([])
-    expect(await readSweepEmitters(fake.client, fakeTx, 0n)).toEqual([])
+    expect(await readSweepLogs(chain, tx!)).toEqual([])
+    expect(await readSweepLogs(fake.client, fakeTx)).toEqual([])
   })
 })
