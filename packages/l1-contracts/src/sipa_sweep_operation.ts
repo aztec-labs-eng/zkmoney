@@ -1,45 +1,17 @@
-import { MULTI_CALL_3_ADDRESS } from '@aztec-labs/ethereum/contracts';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import type { BroadcastL1Operation, L1OperationCondition } from './l1_operation_calldata.js';
 
-import {
-  type Address,
-  type Hex,
-  type PublicClient,
-  decodeFunctionData,
-  encodeFunctionData,
-  getAddress,
-  multicall3Abi,
-} from 'viem';
+import { type Address, type Hex, decodeFunctionData, getAddress, multicall3Abi } from 'viem';
 
 import { ISIPAFactoryAbi, SIPAAbi } from './artifacts.js';
 import { type IntentSipaDeployArgs, encodeIntentDeploySIPA } from './intent_sipa.js';
 import { type LegacySipaDeployArgs, encodeLegacySipaDeploy } from './legacy_sipa.js';
 import { type SweepArgs, encodeSweep } from './sipa.js';
 import { type SipaCloneArgs, encodeDeploySIPA } from './sipa_factory.js';
+import { type Aggregate3Call, MULTICALL3_ADDRESS, encodeAggregate3 } from './sipa_sweep_call.js';
 
-/** Canonical Multicall3 deployment; batches the deploy+sweep into one atomic L1 call. */
-export const MULTICALL3_ADDRESS = MULTI_CALL_3_ADDRESS as Address;
-
-/** One sub-call in an `aggregate3` batch. */
-export interface Aggregate3Call {
-  target: Address;
-  /** When false, a reverting sub-call reverts the whole batch (the deploy+sweep is all-or-nothing). */
-  allowFailure: boolean;
-  callData: Hex;
-}
-
-/** Encode the `aggregate3(calls)` calldata for a Multicall3 batch. */
-export function encodeAggregate3(calls: Aggregate3Call[]): Hex {
-  return encodeFunctionData({ abi: multicall3Abi, functionName: 'aggregate3', args: [calls] });
-}
-
-/** Whether an address has contract code on chain, i.e. the SIPA has already been deployed. */
-export async function isContractDeployed(publicClient: PublicClient, address: Address): Promise<boolean> {
-  const code = await publicClient.getCode({ address });
-  return code !== undefined && code !== '0x';
-}
+export { type Aggregate3Call, MULTICALL3_ADDRESS, encodeAggregate3, isContractDeployed } from './sipa_sweep_call.js';
 
 export interface BuildSipaSweepOperationParams {
   sipa: Address;
