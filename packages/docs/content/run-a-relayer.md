@@ -1,5 +1,10 @@
 # How to run a relayer
 
+The relayer is documented in the Oxide documentation. See
+[How relayers work](https://oxide.aztec-labs.com/relayer/) and
+[Run a relayer](https://oxide.aztec-labs.com/relayer/run) for the full guide. This page is a short
+summary.
+
 A relayer sends the Ethereum transactions that users do not want to send themselves, so users need
 no ETH. It moves deposits from deposit addresses into zk.money, sends the final transaction of each
 withdrawal and claims prover tips. Each job pays the relayer a tip.
@@ -34,9 +39,5 @@ To try it without sending transactions, set `DISABLE_SUBMISSION=true`.
 
 ## Learn more
 
-The Oxide documentation covers the rest:
-
-- [How relayers work](https://oxide.aztec-labs.com/relayer/): operations, deposits, withdrawals,
-  prover tips and races between relayers.
-- [Run a relayer](https://oxide.aztec-labs.com/relayer/run): requirements, the deployment manifest,
-  every option, payout rules, early proofs and monitoring.
+[Run a relayer](https://oxide.aztec-labs.com/relayer/run) in the Oxide documentation covers the
+requirements, the deployment manifest, every option, payout rules, early proofs and monitoring.
