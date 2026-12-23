@@ -38,7 +38,6 @@ flowchart LR
     oxide["Oxide<br/>manifest, enclave,<br/>resolver, relayer"]
     predicate["Predicate"]
     posthog["PostHog"]
-    xmtp["XMTP"]
   end
 
   user --> wallet
@@ -48,7 +47,6 @@ flowchart LR
   wallet -->|"L2 txs and sync"| node
   wallet -->|"L1 reads"| l1
   wallet -->|"deposits, withdrawals"| oxide
-  wallet -->|"messages"| xmtp
   proxy --> api
   proxy --> predicate
   acct --> db
@@ -88,7 +86,6 @@ flowchart LR
 | PostHog | zkmoney-api | Product analytics |
 | Sentry | zkmoney-api, the deploy workflow | Error reports a user sends, in a tier with `SENTRY_DSN`, and the wallet's source maps, which resolve a report's frames; US region |
 | Mailgun | zkmoney-api | Feedback email from `mailgun.zk.money` |
-| XMTP | wallet | Payment requests and transfer notifications |
 | Google, Apple | wallet | OIDC signing keys, Google sign-in |
 
 ## Environments

@@ -15,7 +15,7 @@ import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { encodeRecord, loadRecords, timeKey } from "../../../src/engine/store/persistentStore"
 import { ACCOUNT_STORAGE_KEY, TRANSACTIONS_STORAGE_KEY } from "../../../src/core/storages/constants"
 import { payoutRow, scannedRow } from "../../../src/engine/transfers/transferEvents"
-import type { NewIncomingTokenTx } from "../../../src/xmtp/receiverTypes"
+import type { NewIncomingTokenTx } from "../../../src/engine/transfers/transferPorts"
 import type { OnNetwork } from "../../../src/types/networkStamp"
 import type {
   PaylinkTransaction,

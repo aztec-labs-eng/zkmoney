@@ -20,7 +20,6 @@ packages:
   - packages/backend/oxide-relayer
   - packages/backend/resolver-service
   - packages/backend/zkmoney-api
-  - packages/cli/xmtp-bot
   # The wallet page the mobile app hosts in a hidden web view.
   - packages/mobile-engine
   - packages/web-wallet

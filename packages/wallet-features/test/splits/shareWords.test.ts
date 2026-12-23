@@ -23,7 +23,7 @@ it("says how a share was paid, or what its payer still has to do", () => {
     fmt(copy.saysPaidAmount, { amount: "$31.00", method: bank.inline }),
   )
   expect(share({ status: "claimed" })).toBe(copy.saysPaidAnotherWay)
-  expect(share({ unsent: true })).toBe(copy.notSent)
+  expect(share({ status: "declined" })).toBe(line(tag, copy.declined))
   expect(share({})).toBe(line(tag, copy.hasntPaid))
 })
 

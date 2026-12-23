@@ -33,7 +33,8 @@ import { flowCancelled } from "../../operations/flowCancelled"
 import { runBegunOperation, type BegunOptions } from "../../operations/operations"
 import copy from "../../payDetails/payDetails.copy"
 import type { ShortLinkSession } from "../requests/shortLinks"
-import { announceLink, beginPublish, BY_TASK } from "../requests/shortRequest"
+import { beginPublish, BY_TASK } from "../operations/sponsoredSend"
+import { announceLink } from "../requests/shortRequest"
 import type { PayWaySave } from "./payWays"
 
 /** What publishing reads of the session: its signer, its operations and the account's secret. */

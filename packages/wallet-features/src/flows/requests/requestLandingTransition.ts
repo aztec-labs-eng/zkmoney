@@ -34,7 +34,7 @@ export type AccountlessPanelEvent =
 /** Telling the requester the payer paid another way: `failed` holds why the last try didn't. */
 export type Report = { kind: "idle" } | { kind: "sending" } | { kind: "failed"; error: unknown }
 
-/** The payer's word that they paid by the requester's way `method`, last said at `at`. */
+/** The payer's word that they paid by the requester's way `method`, said at `at`. */
 export type Claim = { method: number; at: number }
 
 /**
@@ -44,8 +44,8 @@ export type Claim = { method: number; at: number }
 export type RequestWay =
   | { step: "ways" }
   | { step: "method"; method: number; report: Report }
-  /** The requester was told: `claim` is what the payer said, and `remind` is saying it again. */
-  | { step: "sent"; claim: Claim; remind?: Report }
+  /** The requester was told: `claim` is what the payer said. */
+  | { step: "sent"; claim: Claim }
 
 export type RequestWayEvent =
   | { type: "method"; method: number }
@@ -55,9 +55,6 @@ export type RequestWayEvent =
   | { type: "reported"; claim: Claim }
   /** This device told the requester earlier: the link opens on it sent. */
   | { type: "claimed"; claim: Claim }
-  | { type: "reminding" }
-  | { type: "remindFailed"; error: unknown }
-  | { type: "reminded"; claim: Claim }
 
 export function requestWayTransition(s: RequestWay, e: RequestWayEvent): RequestWay {
   switch (e.type) {
@@ -79,18 +76,6 @@ export function requestWayTransition(s: RequestWay, e: RequestWayEvent): Request
         : s
     case "claimed":
       return s.step === "ways" ? { step: "sent", claim: e.claim } : s
-    case "reminding":
-      return s.step === "sent" && s.remind?.kind !== "sending"
-        ? { ...s, remind: { kind: "sending" } }
-        : s
-    case "remindFailed":
-      return s.step === "sent" && s.remind?.kind === "sending"
-        ? { ...s, remind: { kind: "failed", error: e.error } }
-        : s
-    case "reminded":
-      return s.step === "sent" && s.remind?.kind === "sending"
-        ? { step: "sent", claim: e.claim }
-        : s
   }
 }
 

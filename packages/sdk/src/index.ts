@@ -54,7 +54,6 @@ export * from "./feePaymentMethod/index.js"
 export * from "./obsidion/index.js"
 export * from "./services/index.js"
 export * from "./utils/index.js"
-export * from "./xmtp/index.js"
 export * from "./node/createNode.js"
 
 // RegistrationIntent + K1PointArg surface from both @obsidion/contracts (core's

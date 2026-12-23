@@ -84,7 +84,7 @@ describe("clearSiteData", () => {
     const { root, removed } = fakeRoot([
       ".aztec-kv-pxe-0xabc",
       ".aztec-kv-wallet_1821665230",
-      "xmtp.db3",
+      "other.db3",
     ])
     const deletePoolDirectory = vi.fn(async () => {})
     const { idb, deleted } = fakeIdb(["a", "b"])
@@ -100,7 +100,7 @@ describe("clearSiteData", () => {
     expect(left).toEqual([])
     expect(deletePoolDirectory).toHaveBeenCalledWith(".aztec-kv-pxe-0xabc")
     expect(deletePoolDirectory).toHaveBeenCalledWith(".aztec-kv-wallet_1821665230")
-    expect(removed).toEqual(["xmtp.db3"])
+    expect(removed).toEqual(["other.db3"])
     expect(deleted).toEqual(["a", "b"])
     expect(localStorage.length).toBe(0)
     expect(sessionStorage.length).toBe(0)
@@ -126,7 +126,7 @@ describe("clearSiteData", () => {
 
   it("retries a file whose handle is still being released", async () => {
     let first = true
-    const { root, removed } = fakeRoot(["xmtp.db3"], async () => {
+    const { root, removed } = fakeRoot(["other.db3"], async () => {
       if (first) {
         first = false
         throw named("NoModificationAllowedError")
@@ -134,11 +134,11 @@ describe("clearSiteData", () => {
     })
 
     expect(await run(deps({ opfsRoot: async () => root }))).toEqual([])
-    expect(removed).toEqual(["xmtp.db3"])
+    expect(removed).toEqual(["other.db3"])
   })
 
   it("reports a pool held past the retries as busy, never removes it raw, and clears the rest", async () => {
-    const { root, removed } = fakeRoot([".aztec-kv-pxe-0xabc", "xmtp.db3"])
+    const { root, removed } = fakeRoot([".aztec-kv-pxe-0xabc", "other.db3"])
     const deletePoolDirectory = vi.fn(async () => {
       throw named("SqlitePoolBusyError")
     })
@@ -153,7 +153,7 @@ describe("clearSiteData", () => {
     )
 
     expect(left).toEqual([{ kind: "files", item: ".aztec-kv-pxe-0xabc", reason: "busy" }])
-    expect(removed).toEqual(["xmtp.db3"])
+    expect(removed).toEqual(["other.db3"])
     expect(deleted).toEqual(["a"])
     expect(localStorage.length).toBe(0)
   })
@@ -205,7 +205,7 @@ describe("clearSiteData", () => {
   })
 
   it("removes only plain files when the pool module fails to load", async () => {
-    const { root, removed } = fakeRoot([".aztec-kv-pxe-0xabc", "xmtp.db3"])
+    const { root, removed } = fakeRoot([".aztec-kv-pxe-0xabc", "other.db3"])
     const left = await run(
       deps({
         opfsRoot: async () => root,
@@ -213,7 +213,7 @@ describe("clearSiteData", () => {
       }),
     )
     expect(left).toEqual([{ kind: "files", item: ".aztec-kv-pxe-0xabc", reason: "unavailable" }])
-    expect(removed).toEqual(["xmtp.db3"])
+    expect(removed).toEqual(["other.db3"])
     expect(localStorage.length).toBe(0)
   })
 

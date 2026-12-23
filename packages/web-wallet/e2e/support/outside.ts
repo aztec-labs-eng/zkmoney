@@ -47,8 +47,6 @@ const falseReads =
 const OUTSIDE: readonly (readonly [RegExp, Answer])[] = [
   // bb.js's proving CRS (the golden ticket's prover): the points bb on node reads, from the local cache.
   [CRS_URL, fulfillLocalCrs],
-  // XMTP's dev network, which the sandbox profile names. No spec exchanges messages, and the wallet runs without it.
-  [/^https:\/\/[^/]+\.xmtp\.network(:\d+)?\//, unavailable],
   // RainbowKit's WalletConnect remote configuration and telemetry. The injected L1 wallet needs neither.
   [/^https:\/\/(api\.web3modal\.org|pulse\.walletconnect\.org)\//, unavailable],
   // The ether.fi address check reads two factories: neither knows any address a spec withdraws to.

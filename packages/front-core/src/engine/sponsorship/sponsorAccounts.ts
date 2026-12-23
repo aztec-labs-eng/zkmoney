@@ -200,6 +200,9 @@ export interface PageSponsors {
   /** One registration at a time per address. Not the registration turn: a registration session
    *  resolves its payer from inside that turn. */
   registering: KeyedTurn
+  /** One message at a time per account, from its `context` until it lands: two that both read the
+   *  account as unsubscribed would both subscribe, and the chain refuses the second. */
+  messaging: KeyedTurn
   /** The ClaimFPC context a batch rides on a rail: its payer, and the subscribe leg it owes. */
   context: typeof claimSponsorContext
   /** One rail's ClaimFPC, registered, with no subscribe leg: a batch whose user is no account. */
@@ -219,6 +222,7 @@ export function pageSponsors(): PageSponsors {
   const registering = createKeyedTurn()
   return {
     registering,
+    messaging: createKeyedTurn(),
     accounts: ({ wallet, account, session, holdsSubscription }, sponsor) =>
       sponsorAccounts(
         { wallet, session: session.auth, registering, holdsSubscription },

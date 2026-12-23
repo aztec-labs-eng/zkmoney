@@ -66,7 +66,6 @@ const PROFILE: DocumentSpec = {
         [row.network, profile.network],
         [row.l1Chain, String(profile.shared.l1ChainId)],
         [row.rollup, profile.shared.rollupVersion],
-        [row.xmtp, profile.shared.xmtpEnv],
         [row.l1Rpc, version.l1RpcUrl],
         [row.l2Rpc, version.nodeUrl],
         [row.bundlerRpc, row.notInProfile],

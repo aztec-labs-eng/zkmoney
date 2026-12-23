@@ -33,7 +33,7 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 it("creates the split in base units with the ways left on, reports it, then opens it", async () => {
   const asked: NewSplit[] = []
-  const created = { index: 3, url: "https://zk.money/s#x", unsent: [] }
+  const created = { index: 3, url: "https://zk.money/s#x" }
   const { flow, opened, events } = flowWith(async (split) => {
     asked.push(split)
     return created
@@ -63,7 +63,7 @@ it("creates the split in base units with the ways left on, reports it, then open
 })
 
 it("stays on the form until the amounts add up", async () => {
-  const { flow } = flowWith(async () => ({ index: 0, url: "", unsent: [] }))
+  const { flow } = flowWith(async () => ({ index: 0, url: "" }))
   await settled()
   flow.custom()
   flow.setAmount(0, "100")
@@ -80,7 +80,7 @@ it("stays on the form until the amounts add up", async () => {
 })
 
 it("fills the requester's own part with what is left", async () => {
-  const { flow } = flowWith(async () => ({ index: 0, url: "", unsent: [] }))
+  const { flow } = flowWith(async () => ({ index: 0, url: "" }))
   await settled()
   flow.custom()
   flow.setMine("")
@@ -90,7 +90,7 @@ it("fills the requester's own part with what is left", async () => {
 })
 
 it("starts custom amounts at each one's even share", async () => {
-  const { flow } = flowWith(async () => ({ index: 0, url: "", unsent: [] }))
+  const { flow } = flowWith(async () => ({ index: 0, url: "" }))
   await settled()
   flow.more()
   flow.custom()
@@ -129,7 +129,7 @@ it("lists open places last once it leaves custom amounts, so Fewer takes them aw
 })
 
 it("splits custom amounts evenly again and keeps them custom", async () => {
-  const { flow } = flowWith(async () => ({ index: 0, url: "", unsent: [] }))
+  const { flow } = flowWith(async () => ({ index: 0, url: "" }))
   await settled()
   flow.more()
   flow.custom()
@@ -141,14 +141,14 @@ it("splits custom amounts evenly again and keeps them custom", async () => {
 })
 
 it("keeps a refused entry off the list with the reason", async () => {
-  const { flow } = flowWith(async () => ({ index: 0, url: "", unsent: [] }))
+  const { flow } = flowWith(async () => ({ index: 0, url: "" }))
   await settled()
   expect(await flow.add("@joe")).toBe(false)
   expect(flow.state.get()).toMatchObject({ refusal: "self", places: [{ payer: { open: true } }] })
 })
 
 it("adds a tag the registry doesn't hold as a name without its @", async () => {
-  const { flow } = flowWith(async () => ({ index: 0, url: "", unsent: [] }))
+  const { flow } = flowWith(async () => ({ index: 0, url: "" }))
   await settled()
   expect(await flow.add("@noor")).toBe(true)
   expect(flow.state.get().places[0]!.payer).toEqual({ name: "noor" })
@@ -160,7 +160,7 @@ it("adds a tag the registry doesn't hold as a name without its @", async () => {
 it("adds nothing else while a tag is checked", async () => {
   let answer: (registered: boolean) => void = () => undefined
   const { flow } = flowWith(
-    async () => ({ index: 0, url: "", unsent: [] }),
+    async () => ({ index: 0, url: "" }),
     [1, 2],
     () => new Promise((resolve) => (answer = resolve)),
   )
@@ -176,7 +176,7 @@ it("adds nothing else while a tag is checked", async () => {
 
 it("adds a tag when the registry can't be read, for creating the split to check", async () => {
   const { flow } = flowWith(
-    async () => ({ index: 0, url: "", unsent: [] }),
+    async () => ({ index: 0, url: "" }),
     [1, 2],
     async () => {
       throw new WalletError("unknown", "registry down")

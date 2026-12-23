@@ -14,7 +14,8 @@ import {
 } from "@obsidion/front-core/headless"
 import { randomLinkKey, shortLinksEnabled, type LinkAnnouncer, type LinkKey } from "@obsidion/sdk"
 import { shortRequestUrl } from "../shortLinks"
-import { publishCode, type AnnounceDeps } from "./shortRequest"
+import type { SponsoredDeps } from "../operations/sponsoredSend"
+import { publishCode } from "./shortRequest"
 
 /** `idle` until handed out; `failed` already holds the fresh key the next hand-out publishes. */
 export type ShortLinkStatus = "idle" | "publishing" | "ready" | "failed"
@@ -109,7 +110,7 @@ export function shortLinks(query: QueryFactory, deps: ShortLinkDeps) {
 /** What the session's short links take of it: its signer, its operations and its page. */
 export type ShortLinkSession = Pick<Session, "wallet" | "account" | "contractService"> &
   Parameters<typeof publishCode>[0] &
-  AnnounceDeps["session"] & { page: Pick<Page, "query" | "config"> }
+  SponsoredDeps["session"] & { page: Pick<Page, "query" | "config"> }
 
 /** The session's short links: each announce runs as the request's operation, sponsored, with no passkey. */
 export const sessionShortLinks = (

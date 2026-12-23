@@ -4,6 +4,8 @@ import { MAX_LOGS_PER_TAG, MAX_RPC_LEN } from "@aztec-labs/stdlib/interfaces/api
 import { computeAddressSecret, deriveMasterIncomingViewingSecretKey } from "@aztec-labs/stdlib/keys"
 import type { PrivateLogsByTagsFetcher } from "@aztec-labs/stdlib/logs"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
+import type { ContractName } from "@obsidion/core/types"
+import type { ContractClasses } from "../../../src/services/helpers/contractClasses.js"
 import { classSiloedTags } from "../../../src/services/noticeboard/classSiloedTags.js"
 import {
   bundledNoticeboard,
@@ -12,7 +14,7 @@ import {
 
 type Query = Parameters<PrivateLogsByTagsFetcher["getPrivateLogsByTags"]>[0]
 
-/** The Noticeboard as a node serves it: up to 100 tags a call, and 20 logs a tag. */
+/** The Noticeboard and the link locator as a node serves them: up to 100 tags a call, and 20 logs a tag. */
 export function fakeNoticeboard() {
   const posts = new Map<string, { logData: Fr[]; blockNumber: number }[]>()
   const calls: number[] = []
@@ -29,6 +31,7 @@ export function fakeNoticeboard() {
         .map((log) => ({
           ...log,
           blockTimestamp: BigInt(log.blockNumber),
+          txHash: `0x${log.blockNumber.toString(16).padStart(64, "0")}`,
           txIndexWithinBlock: 0,
           logIndexWithinTx: 0,
         }))
@@ -40,13 +43,15 @@ export function fakeNoticeboard() {
     pass(blocks: number) {
       head += blocks
     },
-    async add({ tag, payload }: NoticeboardPost) {
-      const blockNumber = ++head
-      for (const siloed of await classSiloedTags(
+    async add(
+      { tag, payload }: NoticeboardPost,
+      [classes, contract]: [ContractClasses, ContractName] = [
         bundledNoticeboard,
         DEFAULT_CONTRACTS.noticeboard,
-        tag,
-      )) {
+      ],
+    ) {
+      const blockNumber = ++head
+      for (const siloed of await classSiloedTags(classes, contract, tag)) {
         const key = String(siloed)
         posts.set(key, [...(posts.get(key) ?? []), { logData: [tag, ...payload], blockNumber }])
       }
