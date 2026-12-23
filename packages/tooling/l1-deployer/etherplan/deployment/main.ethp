@@ -51,7 +51,7 @@ module "accounts" {
   existingAccountFactory = each.value.existing.accountFactory
 }
 
-# Fees. The FeePool, its funder and the fee converter, whose jar each forwarding table pays. Every deployment has one.
+# Fees. The FeePool, its funders and the fee converter, whose jar each forwarding table pays. Every deployment has one.
 module "fees" {
   source = "../modules/fees"
   for_each = var.fees
@@ -69,6 +69,19 @@ module "fees" {
   idleTimeout = each.value.idleTimeout
   activeUntil = each.value.activeUntil
   reserve = each.value.reserve
+  relayVaultAddress = each.value.relayVaultAddress
+  relayVaultCodeHash = each.value.relayVaultCodeHash
+  relayExecutorAddress = each.value.relayExecutorAddress
+  relayExecutorCodeHash = each.value.relayExecutorCodeHash
+  oxideWithdrawerAddress = each.value.oxideWithdrawerAddress
+  oxideWithdrawerCodeHash = each.value.oxideWithdrawerCodeHash
+  relayLedger = each.value.relayLedger
+  relayMinFundableBalance = each.value.relayMinFundableBalance
+  relayAmountPerPeriod = each.value.relayAmountPerPeriod
+  relayPeriod = each.value.relayPeriod
+  relayIdleTimeout = each.value.relayIdleTimeout
+  relayActiveUntil = each.value.relayActiveUntil
+  relayReserve = each.value.relayReserve
   feeJarFactoryAddress = each.value.feeJarFactoryAddress
   feeJarFactoryCodeHash = each.value.feeJarFactoryCodeHash
   ethUsdFeedAddress = each.value.ethUsdFeedAddress
