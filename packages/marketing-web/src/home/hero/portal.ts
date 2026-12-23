@@ -5,12 +5,15 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js"
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js"
 import { FontLoader } from "three/addons/loaders/FontLoader.js"
 import { TextGeometry } from "three/addons/geometries/TextGeometry.js"
-import { MeshSurfaceSampler } from "three/addons/math/MeshSurfaceSampler.js"
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js"
 
-// The hero's portal: extruded Sen dollar signs drift through a quiet seam and leave as numerals.
-// Loaded on demand by hero.ts, so the page never waits on three.js. The hero's still is a capture
-// of the first frame (public/home/portal-start*.webp). Recapture it when the look or framing
-// changes.
+// The hero's portal: extruded Sen dollar signs drift toward a quiet seam of light, a steel box with a
+// smoked glass door closes around each one, and its corners and dial lock on at the seam. The
+// dollars leave whole, held in their boxes. Loaded on demand by hero.ts, so the page never waits on
+// three.js. The hero's still is a capture of the first frame (public/home/portal-start*.webp).
+// Recapture it when the look or framing changes.
+
+const { clamp, euclideanModulo, smoothstep } = THREE.MathUtils
 
 const LINE_X = 0
 const LINE_H = 2.7
@@ -18,10 +21,42 @@ const LINE_W = 5
 const LINE_PH = 4.2
 const SPEED = 1.55
 const SPACING = 4.4
-const COUNT = 4
+// Enough dollars to fill a stage about 2600px wide, so none appears or leaves in view.
+const COUNT = 11
 const LOOP = SPACING * COUNT
-const END_X = 2.4
-const GLYPHS = "0123456789"
+const SPIN = 0.85
+// The dollar's spin per unit of travel.
+const SPIN_RATE = SPIN / SPEED
+// The box's outer side, and the width and depth of the steel rim around each pane.
+const BOX = 1.95
+const RIM = 0.12
+const RIM_DEPTH = 0.1
+// Each box turns its glass front toward the camera, a little to one side so it reads as a box.
+const BOX_YAW = 0.36
+// How far left of the seam the box starts to close, and where it is shut.
+const CLOSE_FROM = 2.9
+const SHUT_AT = 0.3
+// The distance over which the dollar's spin slows to a stop.
+const SETTLE = CLOSE_FROM - SHUT_AT
+// The sides close back first and front last, each from this far out.
+const SIDES: [number, number, number][] = [
+  [0, 0, -1],
+  [0, -1, 0],
+  [1, 0, 0],
+  [0, 1, 0],
+  [-1, 0, 0],
+  [0, 0, 1],
+]
+const STAGGER = 0.1
+// The share of the close each side takes.
+const SIDE_SPAN = 1 - (SIDES.length - 1) * STAGGER
+const SIDE_OUT = 0.9
+const SIDE_TILT = 0.45
+// Steel corners and a dial on the door lock onto the box as it crosses the seam, overshooting a
+// little like a click.
+const CORNER = 0.3
+const LOCK_LENGTH = 0.7
+const OVERSHOOT = 1.7
 const BACKGROUND = 0x1e1e1e
 // The shortest gap between rendered frames. Screens of 120 Hz and faster get every other frame,
 // about 60 a second. Screens up to 90 Hz keep every frame.
@@ -38,15 +73,15 @@ export async function startPortal(
   // only cost memory. The default power preference keeps dual-GPU laptops on the integrated GPU.
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false })
   const small = stage.clientWidth < 900
-  // Phones sample the dollar signs a little more coarsely.
-  const SAMPLES = small ? 5000 : 12000
-  const GMAX = small ? 2000 : 4000
+  // The stage shows many dollars at once, so they are built from coarse curves, and coarser on
+  // phones. At the hero's size the facets don't show.
+  const CURVE = small ? 12 : 16
+  const BEVEL = small ? 4 : 5
 
   renderer.setPixelRatio(Math.min(devicePixelRatio, small ? 1.5 : 2))
   renderer.setClearColor(BACKGROUND, 1)
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.6
-  renderer.localClippingEnabled = true
 
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(BACKGROUND)
@@ -56,7 +91,6 @@ export async function startPortal(
   camera.position.set(0, 0.55, 12.5)
   camera.lookAt(0, 0, 0)
 
-  const clip = new THREE.Plane(new THREE.Vector3(-1, 0, 0), LINE_X)
   // A true extruded dollar in the site's Sen typeface: the shape, not a picture stretched over
   // geometry. Every face catches the same studio light as the closing and mobile renders.
   const font = await new FontLoader().loadAsync("/home/sen-dollar.typeface.json")
@@ -64,11 +98,11 @@ export async function startPortal(
     font,
     size: 1.75,
     depth: 0.36,
-    curveSegments: 24,
+    curveSegments: CURVE,
     bevelEnabled: true,
     bevelThickness: 0.09,
     bevelSize: 0.055,
-    bevelSegments: 8,
+    bevelSegments: BEVEL,
   })
   dollarGeo.center()
   dollarGeo.computeVertexNormals()
@@ -78,119 +112,149 @@ export async function startPortal(
     roughness: 0.3,
     clearcoat: 0.35,
     clearcoatRoughness: 0.3,
-    clippingPlanes: [clip],
   })
 
-  // The dollars share one geometry, so one surface sample serves all of them.
-  const sampler = new MeshSurfaceSampler(new THREE.Mesh(dollarGeo)).build()
-  const local = new Float32Array(SAMPLES * 3)
-  const p = new THREE.Vector3()
-  for (let s = 0; s < SAMPLES; s++) {
-    sampler.sample(p)
-    local.set([p.x, p.y, p.z], s * 3)
+  // One side of the box: a beveled steel rim around a steel plate, or around smoked glass on the
+  // front. The rims meet without overlapping, so their faces never fight: the front and back rims
+  // reach the box's edges, the left and right ones stop at them, and the top and bottom ones stop
+  // at all four. Turned into place, a left or right rim's x and a top or bottom rim's y run front
+  // to back.
+  const outer = BOX / 2 - 0.02
+  const inner = outer - RIM
+  const short = outer - RIM_DEPTH
+  const rim = (x: number, y: number) => {
+    const shape = new THREE.Shape()
+      .moveTo(-x, -y)
+      .lineTo(x, -y)
+      .lineTo(x, y)
+      .lineTo(-x, y)
+      .closePath()
+    shape.holes.push(
+      new THREE.Path()
+        .moveTo(-inner, -inner)
+        .lineTo(-inner, inner)
+        .lineTo(inner, inner)
+        .lineTo(inner, -inner)
+        .closePath(),
+    )
+    return new THREE.ExtrudeGeometry(shape, {
+      depth: RIM_DEPTH - 0.04,
+      bevelEnabled: true,
+      bevelThickness: 0.02,
+      bevelSize: 0.02,
+      bevelSegments: 3,
+    }).center()
   }
+  const frontRim = rim(outer, outer)
+  const sideRim = rim(short, outer)
+  const capRim = rim(short, short)
+  const paneGeo = new THREE.PlaneGeometry(inner * 2 + 0.02, inner * 2 + 0.02)
+  const plateMat = new THREE.MeshPhysicalMaterial({
+    color: 0x3c3f46,
+    metalness: 1,
+    roughness: 0.46,
+    side: THREE.DoubleSide,
+  })
+  // The way a side's rim and pane face before the side turns into place.
+  const facing = new THREE.Vector3(0, 0, 1)
+  const lockMat = new THREE.MeshPhysicalMaterial({
+    color: 0xc2c5ce,
+    metalness: 1,
+    roughness: 0.28,
+    clearcoat: 0.35,
+    clearcoatRoughness: 0.3,
+  })
+  const corners = new THREE.InstancedMesh(
+    new RoundedBoxGeometry(CORNER, CORNER, CORNER, 2, 0.07),
+    lockMat,
+    COUNT * 8,
+  )
+  // A two-step combination dial, turned to face out of the door.
+  const dials = new THREE.InstancedMesh(
+    new THREE.LatheGeometry(
+      [
+        [0.17, 0],
+        [0.165, 0.04],
+        [0.15, 0.055],
+        [0.085, 0.06],
+        [0.08, 0.1],
+        [0.065, 0.115],
+        [0, 0.115],
+      ].map(([r, h]) => new THREE.Vector2(r, h)),
+      24,
+    ).rotateX(Math.PI / 2),
+    lockMat,
+    COUNT,
+  )
+  corners.frustumCulled = false
+  dials.frustumCulled = false
+  scene.add(corners, dials)
+  const cornerAt = BOX / 2 - CORNER / 2 + 0.03
+  const cornerSpots = Array.from(
+    { length: 8 },
+    (_, c) =>
+      new THREE.Vector3(
+        c & 1 ? cornerAt : -cornerAt,
+        c & 2 ? cornerAt : -cornerAt,
+        c & 4 ? cornerAt : -cornerAt,
+      ),
+  )
+  const dialSpot = new THREE.Vector3(0.62, 0, BOX / 2)
+  const partLocal = new THREE.Matrix4()
+  const partWorld = new THREE.Matrix4()
+  // A lock part's world matrix: at `spot` on box `g`, at scale `s`.
+  const placed = (g: THREE.Object3D, spot: THREE.Vector3, s: number) =>
+    partWorld.multiplyMatrices(g.matrixWorld, partLocal.makeScale(s, s, s).setPosition(spot))
 
   const items = Array.from({ length: COUNT }, (_, i) => {
-    const mesh = new THREE.Mesh(dollarGeo, dollarMat)
     const group = new THREE.Group()
-    group.add(mesh)
-    scene.add(group)
-    return {
-      group,
-      mesh,
-      local,
-      emitted: new Uint8Array(SAMPLES),
-      offset: i * SPACING,
-      phase: i * 1.7,
-      lastX: -Infinity,
-    }
-  })
-
-  // Plain numerals sampled from a 5x4 glyph atlas. Their shape and digit stay fixed for life, and
-  // their spread and fade keep the field from gathering into a solid block.
-  const atlas = document.createElement("canvas")
-  atlas.width = 320
-  atlas.height = 256
-  const atlasTex = new THREE.CanvasTexture(atlas)
-  const drawAtlas = () => {
-    const g = atlas.getContext("2d")
-    if (!g) return
-    g.clearRect(0, 0, 320, 256)
-    g.fillStyle = "#fff"
-    g.textAlign = "center"
-    g.textBaseline = "middle"
-    Array.from(GLYPHS).forEach((ch, i) => {
-      g.font = '600 44px "Sen", system-ui, sans-serif'
-      g.fillText(ch, (i % 5) * 64 + 32, Math.floor(i / 5) * 64 + 34)
+    const dollar = new THREE.Mesh(dollarGeo, dollarMat)
+    group.add(dollar)
+    // Each box gets its own rim and glass materials, so its rims can catch the seam and its glass
+    // can darken on its own schedule.
+    const rimMat = new THREE.MeshPhysicalMaterial({
+      color: 0x666a74,
+      metalness: 1,
+      roughness: 0.34,
+      clearcoat: 0.3,
+      clearcoatRoughness: 0.3,
+      emissive: 0xffffff,
+      emissiveIntensity: 0,
     })
-    atlasTex.needsUpdate = true
-  }
-  drawAtlas()
-  document.fonts?.load('600 44px "Sen"').then(drawAtlas, () => {})
-
-  const gPos = new Float32Array(GMAX * 3)
-  const gVel = new Float32Array(GMAX * 3)
-  const gAge = new Float32Array(GMAX).fill(1)
-  const gLife = new Float32Array(GMAX).fill(1)
-  const gBase = new Float32Array(GMAX)
-  const gAlpha = new Float32Array(GMAX)
-  const gSize = new Float32Array(GMAX)
-  const gGlyph = new Float32Array(GMAX)
-  let gHead = 0
-  const gGeo = new THREE.BufferGeometry()
-  const glyphAttributes: [string, Float32Array, number][] = [
-    ["position", gPos, 3],
-    ["aAlpha", gAlpha, 1],
-    ["aSize", gSize, 1],
-    ["aGlyph", gGlyph, 1],
-  ]
-  for (const [name, arr, n] of glyphAttributes) gGeo.setAttribute(name, dynamic(arr, n))
-  const gMat = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    uniforms: { uScale: { value: 1 }, uAtlas: { value: atlasTex } },
-    vertexShader: `
-      attribute float aAlpha; attribute float aSize; attribute float aGlyph;
-      uniform float uScale; varying float vAlpha; varying float vGlyph;
-      void main() {
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_Position = projectionMatrix * mv;
-        gl_PointSize = aSize * uScale / -mv.z;
-        vAlpha = aAlpha; vGlyph = aGlyph;
-      }`,
-    fragmentShader: `
-      uniform sampler2D uAtlas;
-      varying float vAlpha; varying float vGlyph;
-      void main() {
-        vec2 pc = vec2(gl_PointCoord.x, 1.0 - gl_PointCoord.y);
-        float col = mod(vGlyph, 5.0);
-        float row = floor(vGlyph / 5.0);
-        float a = texture2D(uAtlas, (pc + vec2(col, 3.0 - row)) / vec2(5.0, 4.0)).a;
-        vec3 c = mix(vec3(0.5, 0.5, 0.53), vec3(0.88, 0.88, 0.9), vAlpha);
-        gl_FragColor = vec4(c, a * vAlpha);
-      }`,
+    // Smoked glass with two soft diagonal glints, so the front reads as shut at any size. The glints
+    // slide a little as the box turns.
+    const paneMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: { uTint: { value: 0 }, uShift: { value: 0 } },
+      vertexShader: PASS_VERTEX,
+      fragmentShader: `
+        varying vec2 vUv; uniform float uTint; uniform float uShift;
+        float band(float s, float a, float b, float soft){ return smoothstep(a - soft, a, s) * (1.0 - smoothstep(b, b + soft, s)); }
+        void main(){
+          float s = (vUv.x + vUv.y) * 0.5 + uShift;
+          float glint = 0.06 * band(s, 0.7, 0.78, 0.05) + 0.05 * band(s, 0.84, 0.86, 0.015);
+          float a = uTint + glint;
+          gl_FragColor = vec4(mix(vec3(0.03, 0.032, 0.04), vec3(0.9, 0.92, 0.96), glint / max(a, 0.001)), a);
+        }`,
+    })
+    const sides = SIDES.map(([nx, ny, nz]) => {
+      const pivot = new THREE.Group()
+      pivot.quaternion.setFromUnitVectors(facing, new THREE.Vector3(nx, ny, nz))
+      const side = new THREE.Group()
+      side.add(
+        new THREE.Mesh(nz ? frontRim : nx ? sideRim : capRim, rimMat),
+        new THREE.Mesh(paneGeo, nz > 0 ? paneMat : plateMat),
+      )
+      pivot.add(side)
+      group.add(pivot)
+      return side
+    })
+    scene.add(group)
+    return { group, dollar, sides, rimMat, paneMat, index: i, offset: i * SPACING, phase: i * 1.7 }
   })
-  const glyphs = new THREE.Points(gGeo, gMat)
-  glyphs.frustumCulled = false
-  scene.add(glyphs)
 
-  function emitGlyph(x: number, y: number, z: number) {
-    const i = gHead
-    gHead = (gHead + 1) % GMAX
-    gPos[i * 3] = x
-    gPos[i * 3 + 1] = y
-    gPos[i * 3 + 2] = z
-    const r = Math.hypot(y, z) || 1
-    gVel[i * 3] = 0.45 + Math.random() * 1.05
-    gVel[i * 3 + 1] = (y / r) * (0.18 + Math.random() * 0.55) + (Math.random() - 0.5) * 0.42
-    gVel[i * 3 + 2] = (Math.random() - 0.5) * 0.85
-    gAge[i] = 0
-    gLife[i] = 5 + Math.random() * 3.5
-    gBase[i] = 12 + Math.random() * 7
-    gGlyph[i] = Math.floor(Math.random() * GLYPHS.length)
-  }
-
-  // The line of light. It stays steady as the dollars pass through.
+  // The line of light. It stays steady as the boxes pass through.
   const lineMat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -255,77 +319,74 @@ export async function startPortal(
     renderer.setSize(w, h, false)
     composer.setSize(w, h)
     camera.aspect = w / h
-    // Phones frame the portal closer and let the coins run off the sides.
+    // Phones frame the portal closer and let the boxes run off the sides.
     camera.position.z = 12.5 * Math.max(1, (w < 900 ? 1.7 : 2.7) / camera.aspect)
     // Re-aim, so pulling back shrinks the frame about its center as the still does.
     camera.lookAt(0, 0, 0)
     camera.updateProjectionMatrix()
-    gMat.uniforms.uScale.value = h * renderer.getPixelRatio() * 0.022
   }
   resize()
   const resizer = new ResizeObserver(resize)
   resizer.observe(stage)
 
-  let time = 0
-  const v = new THREE.Vector3()
+  // Starts mid-flight, so the first frame already shows a box closing left of the seam and a
+  // sealed one right of it, with the seam in the gap between them.
+  let time = (LOOP / 2 + 2.8) / SPEED
 
   function step(dt: number) {
     time += dt
+    // Each dollar's state follows from how far it is left of the seam, so every dollar takes the
+    // same path.
     for (const it of items) {
-      const x = ((((it.offset + SPEED * time) % LOOP) + LOOP) % LOOP) - LOOP + END_X
-      if (x < it.lastX) it.emitted.fill(0)
-      it.lastX = x
+      const x = euclideanModulo(it.offset + SPEED * time, LOOP) - LOOP / 2
+      const d = LINE_X - x
+      const closing = clamp((CLOSE_FROM - d) / SETTLE, 0, 1)
+      const sealed = clamp((SHUT_AT - d) / 1.6, 0, 1)
+
       const g = it.group
-      g.position.set(x, 0.12 * Math.sin(time * 1.1 + it.phase), 0)
-      g.rotation.set(
-        0.18 * Math.sin(time * 0.7 + it.phase),
-        it.phase + time * 0.85,
-        0.12 * Math.sin(time * 0.9 + it.phase),
+      g.position.set(x, 0.12 * (1 - 0.5 * closing) * Math.sin(time * 1.1 + it.phase), 0)
+      const face = Math.atan2(-x, camera.position.z)
+      g.rotation.set(0, face + BOX_YAW + 0.1 * sealed * Math.sin(time * 0.6 + it.phase), 0)
+
+      // The spin slows to a stop as the box shuts, with the dollar facing the box's front.
+      const r = d - SHUT_AT
+      let yaw = 0
+      if (r >= SETTLE) yaw = SPIN_RATE * (r - SETTLE / 2)
+      else if (r > 0) yaw = (SPIN_RATE * r * r) / (2 * SETTLE)
+      const sway = 1 - smoothstep(closing, 0, 1)
+      it.dollar.rotation.set(
+        0.18 * sway * Math.sin(time * 0.7 + it.phase),
+        yaw,
+        0.12 * sway * Math.sin(time * 0.9 + it.phase),
       )
-      g.updateMatrixWorld(true)
-      if (x < LINE_X - 1.4) continue
-      const m = it.mesh.matrixWorld
-      for (let s = 0; s < SAMPLES; s++) {
-        if (it.emitted[s]) continue
-        v.set(it.local[s * 3], it.local[s * 3 + 1], it.local[s * 3 + 2]).applyMatrix4(m)
-        if (v.x < LINE_X) continue
-        it.emitted[s] = 1
-        if (Math.random() < 0.018)
-          emitGlyph(LINE_X + 0.08 + Math.random() * 0.55, v.y, v.z + (Math.random() - 0.5) * 1.1)
-      }
+
+      // Each side flies in from outside, turns flat and closes, back first and front last.
+      it.sides.forEach((side, k) => {
+        const q = clamp((closing - k * STAGGER) / SIDE_SPAN, 0, 1)
+        const e = 1 - (1 - q) ** 3
+        side.visible = q > 0
+        side.scale.setScalar(Math.max(e, 0.001))
+        side.position.z = BOX / 2 - RIM_DEPTH / 2 + SIDE_OUT * (1 - e)
+        side.rotation.x = SIDE_TILT * (1 - e)
+      })
+
+      const lock = clamp((SHUT_AT - d) / LOCK_LENGTH, 0, 1) - 1
+      const snap = 1 + (OVERSHOOT + 1) * lock ** 3 + OVERSHOOT * lock ** 2
+      g.updateWorldMatrix(false, false)
+      cornerSpots.forEach((spot, c) => corners.setMatrixAt(it.index * 8 + c, placed(g, spot, snap)))
+      dials.setMatrixAt(it.index, placed(g, dialSpot, snap))
+
+      // The seam catches on the rims as the box passes through it, and the glass darkens.
+      const glint = Math.exp(-(d * d) / 0.25)
+      it.rimMat.emissiveIntensity = 0.06 * glint
+      it.paneMat.uniforms.uTint.value = 0.2 + 0.25 * smoothstep(sealed, 0, 1)
+      it.paneMat.uniforms.uShift.value = 0.12 * (g.rotation.y - BOX_YAW)
     }
+    corners.instanceMatrix.needsUpdate = true
+    dials.instanceMatrix.needsUpdate = true
     lineMat.uniforms.uTime.value = time
-
-    const damp = Math.exp(-1.3 * dt)
-    const drag = Math.exp(-0.12 * dt)
-    for (let i = 0; i < GMAX; i++) {
-      // Age before the death check: a glyph past its life would make the fade below NaN, which
-      // some GPUs draw as a white square.
-      gAge[i] += dt
-      if (gAge[i] >= gLife[i]) {
-        gAlpha[i] = 0
-        continue
-      }
-      const k = i * 3
-      gVel[k] += 0.18 * dt
-      gVel[k] *= drag
-      gVel[k + 1] += 0.2 * Math.sin(gPos[k] * 0.7 + time * 0.8 + i) * dt
-      gVel[k + 1] *= damp
-      gVel[k + 2] *= damp
-      gPos[k] += gVel[k] * dt
-      gPos[k + 1] += gVel[k + 1] * dt
-      gPos[k + 2] += gVel[k + 2] * dt
-      const t = gAge[i] / gLife[i]
-      gSize[i] = gBase[i]
-      // Thin the field before the age fade, so no dense block reaches the right edge.
-      const spread = Math.max(0, 1 - gPos[k] / 8)
-      gAlpha[i] = 0.78 * Math.min(1, gAge[i] * 5) * Math.pow(1 - t, 1.8) * spread * spread
-    }
-    for (const a of Object.values(gGeo.attributes)) a.needsUpdate = true
   }
-
-  // Starts mid-flight, so the first frame already shows a dollar crossing the line.
-  for (let i = 0; i < 120; i++) step(1 / 60)
+  step(0)
 
   // The loop runs only while the stage is on screen. Hidden tabs get no frames at all.
   let last = performance.now()
@@ -348,10 +409,6 @@ export async function startPortal(
     resizer.disconnect()
     renderer.dispose()
   }
-}
-
-function dynamic(array: Float32Array, size: number) {
-  return new THREE.BufferAttribute(array, size).setUsage(THREE.DynamicDrawUsage)
 }
 
 /** A soft studio, baked into an environment map, that the metal dollars reflect. */
