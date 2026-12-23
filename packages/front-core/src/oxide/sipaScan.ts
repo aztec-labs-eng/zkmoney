@@ -687,12 +687,12 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
       if (!plan.addresses.every((address) => observed.has(address.toLowerCase()))) {
         // Its window failed: it keeps its place and re-reads that window next pass.
         result.failed += 1
-        run.record(markForRescan(deps, windowKeeper(plan), window.fromBlock))
+        keepWindow(run, plan, window.fromBlock)
         continue
       }
       const scans = await attempt("event", () => finishEvent(plan, observed, window, result, run))
       if (scans) due.push(...scans)
-      else run.record(markForRescan(deps, windowKeeper(plan), window.fromBlock))
+      else keepWindow(run, plan, window.fromBlock)
     }
     await prefetchSweepReads(deps, due)
     for (const scan of due) {
@@ -1016,11 +1016,6 @@ function rereadFrom(run: SyncRunContext, owner: Address, block: bigint) {
   if (known === undefined || block < known) run.retryFrom.set(key, block)
 }
 
-/** The address whose record holds `plan`'s window: a probe with no record reads its counterpart's. */
-function windowKeeper({ deps, probe, addresses: [primary] }: PlannedEvent): Address {
-  return (!deps.store.get(primary!) && probe?.counterpart) || primary!
-}
-
 /** A failed SIPA re-reads from the window it missed, however far the cursor moves meanwhile. */
 function markForRescan(deps: PassDeps, sipaAddress: Address, fromBlock: bigint) {
   return () => {
@@ -1029,6 +1024,17 @@ function markForRescan(deps: PassDeps, sipaAddress: Address, fromBlock: bigint) 
     if (stored.rescanFrom && BigInt(stored.rescanFrom) <= fromBlock) return
     observe(deps, sipaAddress, { rescanFrom: fromBlock.toString() })
   }
+}
+
+/**
+ * Leaves the window a failed plan missed for the next pass: on its own record, or, for a probe with
+ * none, on its counterpart's, whose own scan this pass may still be covered.
+ */
+function keepWindow(run: SyncRunContext, plan: PlannedEvent, fromBlock: bigint) {
+  const { deps, probe } = plan
+  const address = plan.addresses[0]!
+  if (probe?.counterpart && !deps.store.get(address)) rereadFrom(run, probe.counterpart, fromBlock)
+  else run.record(markForRescan(deps, address, fromBlock))
 }
 
 /** Stamps the funder and funding tx off the first observed `Transfer(to = sipa)`. */

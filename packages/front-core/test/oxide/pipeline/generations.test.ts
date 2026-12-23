@@ -506,25 +506,36 @@ describe("earlier verified SIPA sets", () => {
   })
 
   // The plain address reads while neither verified one does, and neither has a record yet.
-  it("reads a sweep of both sets' addresses again after its receipt did not read", async () => {
-    const { w, earlier, current } = await replacedVerified()
-    const block = w.l1.head - 500n
-    w.pay(earlier.address, ONE)
-    w.pay(current.address, ONE)
-    const { tx } = w.sweep(earlier, 7n, { block })
-    w.sweep(current, 8n, { block, tx })
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-    w.l1.failing = (call) => call.method === "eth_getTransactionReceipt"
-    expect(await w.scan()).toMatchObject({ complete: false })
-    warn.mockRestore()
-    w.l1.failing = () => false
+  it.each([
+    ["unused", []],
+    ["swept on its own", [9n]],
+  ])(
+    "reads both sets' shared sweep again after its receipt did not read, the plain address %s",
+    async (_, plainSweeps) => {
+      const { w, earlier, current } = await replacedVerified()
+      const block = w.l1.head - 500n
+      const plain = await w.derive(salt(1))
+      for (const index of plainSweeps) {
+        w.pay(plain.address, ONE)
+        w.sweep(plain, index, { block })
+      }
+      w.pay(earlier.address, ONE)
+      w.pay(current.address, ONE)
+      const { tx } = w.sweep(earlier, 7n, { block })
+      w.sweep(current, 8n, { block, tx })
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      w.l1.failing = (call) => call.method === "eth_getTransactionReceipt"
+      expect(await w.scan()).toMatchObject({ complete: false })
+      warn.mockRestore()
+      w.l1.failing = () => false
 
-    await w.pass()
+      await w.pass()
 
-    for (const sipa of [earlier, current])
-      expect(await w.get(sipa.address)).toMatchObject({ phase: "claimed" })
-    expect(w.l2.claims.map((c) => c.inboxIndex).sort()).toEqual([7n, 8n])
-  })
+      for (const sipa of [earlier, current])
+        expect(await w.get(sipa.address)).toMatchObject({ phase: "claimed" })
+      expect(w.l2.claims.map((c) => c.inboxIndex).sort()).toEqual([7n, 8n, ...plainSweeps])
+    },
+  )
 
   it("files the current verified address once paid, after the replaced factory's got its record", async () => {
     const { w, earlier, current } = await replacedVerified()
