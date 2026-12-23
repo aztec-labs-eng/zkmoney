@@ -35,6 +35,7 @@ import { fmt } from "../../fmt"
 import { truncateMiddle } from "../../truncateMiddle"
 import { assetFigure, usdFigure } from "../../format"
 import { usdCents } from "../../money"
+import type { ArrivingNet } from "../deposit/arrivingNet"
 
 export const DETECTING_AMOUNT = copy.amount.detecting
 
@@ -125,15 +126,21 @@ export function depositRowAmount(
   decimals: number = DEFAULT_DECIMALS,
   /** The symbol the row token counts in, when it is an investing asset's. */
   unit?: string,
+  /**
+   * What a deposit on its way credits where the record stores no fee: the net off the fee its
+   * bridge-in quoted, or `unknown`, when the row shows its gross.
+   */
+  net?: ArrivingNet,
 ): string {
   const amounts = depositAmounts(record, decimals)
   const gross = depositGrossFigure(record, "row", decimals, unit)
   if (neverCreditsL2(record.phase)) return gross
+  const credit = (atomic: bigint) =>
+    `+${unit ? assetFigure(atomic, decimals, unit) : usdFigure(formatUnits(atomic, decimals))}`
   // An exact net needs a stored fee or a stored net; crediting a record with neither hands the user the fee.
   if ((amounts.feeKnown || record.netAmount != null) && amounts.netAtomic > 0n)
-    return `+${
-      unit ? assetFigure(amounts.netAtomic, decimals, unit) : usdFigure(amounts.netDisplay)
-    }`
+    return credit(amounts.netAtomic)
+  if (typeof net === "bigint" && !exitable && amounts.grossAtomic > 0n) return credit(net)
   // A gross of zero on a phase still headed for L2 means the L1 amount is not read yet, never a real zero.
   return exitable || amounts.grossAtomic > 0n ? gross : DETECTING_AMOUNT
 }

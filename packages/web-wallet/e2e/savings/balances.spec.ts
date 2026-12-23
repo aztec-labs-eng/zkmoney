@@ -167,7 +167,7 @@ async function move(
     expect(requotes, "the move's fees kept rising after each confirm").toBeLessThan(MAX_REQUOTES)
   }
 
-  // The relayer releases the burn and runs the escrow; the settle pass claims the deposit.
+  // The relayer releases the burn, which runs the move on the executor; the settle pass claims the deposit.
   await navigateTo(page, "Accounts")
   const mine = pacedMiner()
   const samples = await watchFigures(page, CLAIM_WATCH_MS, async () => {

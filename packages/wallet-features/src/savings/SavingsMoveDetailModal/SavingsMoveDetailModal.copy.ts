@@ -10,6 +10,8 @@ export default {
   },
   // Proposed copy for what a delayed move waits on, pending review.
   delay: {
+    releaseLate:
+      "This move is taking longer than usual. You can finish it yourself or get its funds back.",
     relayerDropped: "This move is taking longer than usual.",
   },
   kept: "Your money is still in {account}.",
@@ -27,10 +29,10 @@ export default {
     received: "{account} received",
     receives: "{account} receives",
     shares: "Shares",
-    aztecTx: "Aztec ID",
-    releaseTx: "Release ID",
+    aztecTx: "Aztec Tx",
+    releaseTx: "Release Tx",
     escrow: "Escrow",
-    recoveryTx: "Recovery ID",
+    recoveryTx: "Recovery Tx",
   },
   noFigure: "--",
   noNet: "--",

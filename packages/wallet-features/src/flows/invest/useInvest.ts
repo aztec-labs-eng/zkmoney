@@ -11,9 +11,13 @@ import {
   type ReadonlyStore,
   type Session,
   type SpotAsset,
+  type SpotPriceRead,
+  type ChainReads,
+  type QueryEntry,
 } from "@obsidion/front-core/headless"
 import { useAfter, useStore } from "@obsidion/front-core/react"
 import { investOpen } from "./investView"
+import { NO_INVESTING_ASSETS, selectInvestingAssets, type InvestingAssets } from "./investAsset"
 
 /** Invest's figures show after the first balance, as Savings' do. */
 const SHOWN_AFTER: After = { firstBalance: true }
@@ -33,6 +37,24 @@ export function useInvest({
   const shown = useAfter(milestones, SHOWN_AFTER)
   const line = useStore(investLine)
   return { ...line, available: shown && investOpen(page.config.invest, line) }
+}
+
+/**
+ * What the Investments preview reads: every investing asset with its decimals, and their prices,
+ * each in one load.
+ */
+export function useInvestPreviewReads({
+  page,
+}: {
+  page: {
+    chain: Pick<ChainReads, "spotAssets">
+    spotPrices: QueryEntry<readonly SpotPriceRead[]>
+  }
+}): {
+  assets: QueryState<readonly SpotAsset[]>
+  prices: QueryState<readonly SpotPriceRead[]>
+} {
+  return { assets: useStore(page.chain.spotAssets), prices: useStore(page.spotPrices) }
 }
 
 /** The day's price change of each line's asset, at the line's index, as its reads stand. */
@@ -84,6 +106,18 @@ declare module "@obsidion/front-core/headless" {
 }
 
 const NO_ASSETS: readonly SpotAsset[] = []
+
+/**
+ * Every investing asset the wallet knows, read from the config and the deployment; none for a
+ * Session that cannot invest.
+ */
+export function useInvestingAssets({
+  moveCommands,
+  page,
+}: Pick<Session, "moveCommands" | "page">): InvestingAssets {
+  const assets = useStore(moveCommands ? page.chain.spotHoldings : UNREAD, selectInvestingAssets)
+  return moveCommands ? assets : NO_INVESTING_ASSETS
+}
 
 /**
  * The investing assets a deposit may land in: none for a Session that cannot invest, such as a

@@ -2338,8 +2338,11 @@
   box-shadow: var(--shadow-raised);
 }
 .zkm-quick-actions--lg .zkm-quick-action--disabled .zkm-quick-action__tile {
-  border-color: var(--border-strong);
+  border-color: var(--hero-action-disabled-edge);
   box-shadow: none;
+}
+.zkm-quick-actions--lg .zkm-quick-action--disabled .zkm-quick-action__caption {
+  color: var(--hero-action-disabled-ink);
 }
 .zkm-quick-actions--lg .zkm-quick-action__caption {
   line-height: 1.4;
@@ -2625,7 +2628,8 @@
   gap: var(--space-8);
   min-width: 0;
 }
-.zkm-menu-row__subline > .zkm-coming-soon {
+.zkm-menu-row__subline > .zkm-coming-soon,
+.zkm-menu-row__head > .zkm-coming-soon {
   flex: none;
 }
 .zkm-menu-row__value {
@@ -2750,6 +2754,15 @@
 }
 .zkm-menu-row--wrap .zkm-menu-row__subline {
   align-items: flex-start;
+}
+/* A wrapping row keeps its whole title and moves the title's chip under it when both do not fit. */
+.zkm-menu-row--wrap .zkm-menu-row__head {
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
+}
+.zkm-menu-row--wrap .zkm-menu-row__head .zkm-menu-row__title {
+  overflow: visible;
+  white-space: normal;
 }
 .zkm-menu-row__control {
   display: flex;

@@ -5,18 +5,19 @@ import {
   ACTIVE_SOURCE,
   amountBucket,
   derived,
+  directPayout,
   fasterIsWorthIt,
   isEtherfiCash,
   isEtherfiContact,
   lapTimer,
   routeFee,
   shownOffer,
-  withdrawalExecutor,
   within,
   type Contacts,
   type EtherfiAddressVerdict,
   type ExecutorReads,
   type Loaded,
+  type MultiStepExecutorReads,
   type PageChainCore,
   type PlatformTelemetry,
   type QueryEntry,
@@ -52,7 +53,7 @@ import type {
   WithdrawTo,
 } from "../protocol"
 
-type WithdrawChain = ExecutorReads & Pick<PageChainCore, "oxideTuple">
+type WithdrawChain = ExecutorReads & MultiStepExecutorReads & Pick<PageChainCore, "oxideTuple">
 
 /** The page's routes and quotes of Across, which list no chain where the profile names none. */
 export type BridgeQueries = Pick<
@@ -169,9 +170,9 @@ export async function bridgeAsk(
 }
 
 /**
- * The fee `submitSponsoredWithdrawal` takes with no prover tip, as the web's direct route quotes it,
- * and the coins the address can receive. To another chain, the Across quote for `amount` at
- * `proverTip`; none until the amount is typed.
+ * The fee `submitSponsoredWithdrawal` takes from a DAI withdrawal with no prover tip, as the web's
+ * direct route quotes it, and the coins the address can receive. To another chain, the Across quote
+ * for `amount` at `proverTip`; none until the amount is typed.
  */
 export async function quoteWithdrawal(
   deps: WithdrawQuoteDeps,
@@ -183,24 +184,24 @@ export async function quoteWithdrawal(
   const checksummed = getAddress(address)
   const tuple = await chain.oxideTuple.read()
   if (chainId === undefined) {
-    const [executor, cash] = await Promise.all([
-      withdrawalExecutor(chain, tuple, "stablecoin"),
+    const [direct, cash] = await Promise.all([
+      directPayout(chain, tuple),
       isEtherfiAddress(etherfi, checksummed),
     ])
-    const fee = routeFee(0n, executor).floorAtomic.toString()
+    const fee = routeFee(0n, direct).floorAtomic.toString()
     const coins = withdrawCoins(tuple, cash)
     return { valid: true, fee, firstTime, coins, ...(cash && { etherfi: true as const }) }
   }
   const atomic = amount ? parseUnits(amount, DEFAULT_DECIMALS) : 0n
-  const [{ token, label, ask }, cash, plain] = await Promise.all([
+  const [{ token, label, ask }, cash, direct] = await Promise.all([
     bridgeAsk(deps, chainId, atomic, coin, parseProverTip(proverTip)),
     isEtherfiAddress(etherfi, checksummed),
-    withdrawalExecutor(chain, tuple, "plain"),
+    directPayout(chain, tuple),
   ])
   if (cash && !etherfiAcceptsChain(chainId, token)) {
     return { valid: true, firstTime, etherfi: true as const, unsupported: true as const }
   }
-  const ownFee = routeFee(0n, plain).floorAtomic
+  const ownFee = routeFee(0n, direct).floorAtomic
   const known = { valid: true as const, firstTime, ownFee: ownFee.toString() }
   if (!amount) return { ...known, ...(cash && { etherfi: true as const }) }
   // Under the withdrawal's own fee and the prover tip nothing reaches the escrow, so probe above
@@ -294,6 +295,11 @@ export const arrivalKey = (
   daiForGas: 0n,
 })
 
+/** What a swapped withdrawal commits to, and the whole fee it was priced at, prover tip included. */
+export interface PricedArrival extends SwapCommit {
+  fee: bigint
+}
+
 /**
  * What the withdrawal pays out in `coin`, as the web's confirm commits to its quote: the estimate,
  * with the relayer tip its swap pays. Undefined when the fee leaves nothing to swap.
@@ -304,11 +310,11 @@ export async function arrivalCommit(
   amountAtomic: bigint,
   coin: WithdrawCoin,
   proverTip = 0n,
-): Promise<SwapCommit | undefined> {
+): Promise<PricedArrival | undefined> {
   const { fee, estimate } = await swapQuote(
     arrivalKey(recipient, amountAtomic, coin, proverTip),
   ).read()
-  return estimate && { ...estimate, relayerTip: fee.swapRelayerTip }
+  return estimate && { ...estimate, relayerTip: fee.swapRelayerTip, fee: fee.floorAtomic }
 }
 
 /** Reads what a withdrawal pays out in a coin now: `arrivalCommit` over the page's quotes. */
@@ -317,7 +323,7 @@ export type ArrivalRead = (
   amountAtomic: bigint,
   coin: WithdrawCoin,
   proverTip?: bigint,
-) => Promise<SwapCommit | undefined>
+) => Promise<PricedArrival | undefined>
 
 /** What a withdrawal reads while the person prices it and once they confirm it. */
 export interface PayoutReads {
@@ -335,8 +341,10 @@ export async function quoteWithdrawalArrival(
   amountAtomic: bigint,
 ): Promise<WithdrawArrival> {
   if (!isAddress(address)) throw new WalletError("invariant", "the address fails its checksum")
-  const commit = await arrival(getAddress(address), amountAtomic, coin, parseProverTip(proverTip))
-  return commit ? { atomic: commit.amountOut.toString(), decimals: commit.decimals } : null
+  const priced = await arrival(getAddress(address), amountAtomic, coin, parseProverTip(proverTip))
+  if (!priced) return null
+  const { amountOut, decimals, fee } = priced
+  return { atomic: amountOut.toString(), decimals, fee: fee.toString() }
 }
 
 /**

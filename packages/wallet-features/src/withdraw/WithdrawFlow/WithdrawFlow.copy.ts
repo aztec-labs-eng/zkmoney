@@ -123,6 +123,13 @@ export default {
   picker: {
     title: "Withdraw money",
   },
+  // Proposed copy, pending review.
+  /** The From picker: Wallet's balance, or an investing asset that leaves as its exit's coin. */
+  source: {
+    menu: "Withdraw from",
+    wallet: "Wallet",
+    invest: "Investments",
+  },
   gas: {
     title: "Add ETH for network fees?",
     subtitle: "Optional · to {name} on Ethereum",
@@ -153,7 +160,7 @@ export default {
       withdrawal: "Withdrawal fee",
       fast: "Speed-up fee",
       gas: "Fee for adding ETH",
-      bridge: "Cross-chain fee",
+      bridge: "Cross-chain fee (Across)",
     },
     speedLabel: "Speed",
     standard: "Standard",

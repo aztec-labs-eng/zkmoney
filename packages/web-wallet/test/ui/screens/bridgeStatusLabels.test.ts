@@ -76,15 +76,16 @@ describe("depositStatus", () => {
     expect(depositStatus(deposit("sweeping", SWEEP_TX)).badge).toBe("pending")
   })
 
-  it("reads Waiting for deposit, Receiving, Updating balance, then Completed", () => {
+  it("reads Waiting for deposit, Arriving, Updating balance, then Completed", () => {
     expect(depositStatus(deposit("resolved")).label).toBe(DEPOSIT_PHASE_COPY.resolved.status)
     expect(depositStatus({ ...deposit("broadcast"), amountAtomic: "0" }).label).toBe(
       DEPOSIT_PHASE_COPY.resolved.status,
     )
     for (const phase of ["funding", "funded", "broadcast", "sweeping"] as const) {
-      expect(depositStatus(deposit(phase)).label, phase).toBe("Receiving")
+      expect(depositStatus(deposit(phase)).label, phase).toBe("Arriving")
     }
-    expect(depositStatus(deposit("sweeping", SWEEP_TX)).label).toBe("Receiving")
+    expect(depositStatus(deposit("sweeping", SWEEP_TX)).label).toBe("Arriving")
+    expect(depositStatus(deposit("sweeping"), "unknown").label).toBe(rowCopy.status.inProgress)
     expect(depositStatus(deposit("pendingClaim")).label).toBe(
       DEPOSIT_PHASE_COPY.pendingClaim.status,
     )
@@ -99,8 +100,9 @@ describe("depositRowStatusLabel", () => {
 
   it("names where a deposit still moving is, with a badge the row draws", () => {
     expect(depositRowStatusLabel(deposit("resolved"))).toBe(DEPOSIT_PHASE_COPY.resolved.pill)
-    expect(depositRowStatusLabel(deposit("broadcast"))).toBe("Receiving")
-    expect(depositRowStatusLabel(deposit("sweeping"))).toBe("Receiving")
+    expect(depositRowStatusLabel(deposit("broadcast"))).toBe("Arriving")
+    expect(depositRowStatusLabel(deposit("sweeping"))).toBe("Arriving")
+    expect(depositRowStatusLabel(deposit("sweeping"), "unknown")).toBe(rowCopy.status.inProgress)
     expect(depositRowStatusLabel(deposit("pendingClaim"))).toBe(
       DEPOSIT_PHASE_COPY.pendingClaim.pill,
     )

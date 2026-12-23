@@ -19,7 +19,13 @@ import withdrawalPhaseCopy from "@obsidion/wallet-features/withdraw/withdrawalPh
 import { fmt } from "../../../lib/fmt"
 import { upgradeRunTitle } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { upgradeRunAccount } from "@obsidion/wallet-features/flows/migration/upgradeRunAccount"
-import { bridgeInPaid } from "@obsidion/wallet-features/deposit/bridgeInView"
+import {
+  bridgeInCoinFigure,
+  bridgeInLandingSymbol,
+  bridgeInPaid,
+} from "@obsidion/wallet-features/deposit/bridgeInView"
+import { bridgeInNet, depositNet } from "@obsidion/wallet-features/flows/deposit/arrivingNet"
+import { assetFigure } from "@obsidion/wallet-features/format"
 import { withdrawalSent } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
 import { savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
 import moveCopy from "@obsidion/wallet-features/savings/savingsMove.copy"
@@ -40,6 +46,7 @@ import {
   withdrawalHeroAmount,
 } from "@obsidion/wallet-features/flows/activity/activityRows"
 import {
+  arrivingRowLabel,
   depositRowStatusLabel,
   requestAmountText,
   rowView,
@@ -278,6 +285,13 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
     }
     case "deposit": {
       const { record, intent, subline, arriving, offer } = item
+      // On its way, it credits its net: off its stored fee, else off the fee its bridge-in quoted.
+      const net =
+        item.pending && !arriving
+          ? item.bridgeIn
+            ? bridgeInNet(item.bridgeIn, record)
+            : depositNet(record)
+          : undefined
       const from = record.walletAddress ?? record.fundingFromAddress
       return {
         title:
@@ -291,7 +305,7 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
             ? host.chainName(item.bridgeIn.originChainId)
             : record.walletName?.trim() || copy.ethereum,
         kind: intent === "registration" ? rowCopy.badge.registration : undefined,
-        label: arriving ? rowCopy.status.pending : depositRowStatusLabel(record),
+        label: arriving ? rowCopy.status.pending : depositRowStatusLabel(record, net),
         detail: intent === "deposit" && from ? shortL1Addr(from) : undefined,
         note:
           subline === "stuck"
@@ -308,24 +322,33 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
               !!offer,
               host.depositDecimals(record.tokenAddress),
               host.depositUnit(record),
+              net,
             ),
         ...(offer?.action === "sweep" ? { sweep: true as const } : {}),
       }
     }
     case "bridgeIn": {
       const { record, pays } = item
+      const net = bridgeInNet(record, undefined)
       const back = record.status !== "pending" && record.status !== "filled"
       const returned = bridgeInReturned(record)
       return {
         title: pays
           ? taggedPayerName(pays.payee, ctx.contacts ?? [])
           : host.chainName(record.originChainId),
-        label: bridgeInPaid(record) ? rowCopy.status.paid : BRIDGE_IN_LABEL[record.status],
+        label: bridgeInPaid(record)
+          ? rowCopy.status.paid
+          : record.status === "filled" && !pays
+          ? arrivingRowLabel(net)
+          : BRIDGE_IN_LABEL[record.status],
         amount: back
           ? tokenFigure(formatUnits(returned.amount, returned.decimals), returned.symbol)
-          : `${pays ? "-" : "+"}${usdFigure(
-              formatUnits(BigInt(record.outputAmount), record.outputDecimals),
-            )}`,
+          : `${pays ? "-" : net === "unknown" ? "" : "+"}${
+              typeof net === "bigint"
+                ? assetFigure(net, record.outputDecimals, bridgeInLandingSymbol(record))
+                : bridgeInCoinFigure(record) ??
+                  usdFigure(formatUnits(BigInt(record.outputAmount), record.outputDecimals))
+            }`,
       }
     }
     case "move":

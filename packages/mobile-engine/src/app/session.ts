@@ -27,6 +27,7 @@ import {
   createClaims,
   createXmtpCatchUp,
   derived,
+  directPayout,
   etherfiDeps,
   etherfiVerdicts,
   fasterOffers,
@@ -73,7 +74,6 @@ import {
   tokenMetadata,
   trackerRails,
   UpgradeActivity,
-  withdrawalExecutor,
   withdrawalReads,
   withFeePayer,
   type AddressScreener,
@@ -81,6 +81,7 @@ import {
   type Claims,
   type CorePage,
   type DepositTokensConfig,
+  type DirectPayout,
   type FasterOffer,
   type FeePayerEntry,
   type Namespace,
@@ -131,18 +132,14 @@ import { markWalletOpened } from "../platform/walletStore"
 import { secondKeyMap, type SecondKey } from "../platform/secondKey"
 import { base64UrlToBytes } from "@obsidion/passkey-web"
 import { walletOpenedReport } from "@obsidion/wallet-features/flows/identity/walletOpenedReport"
-import {
-  acrossEscrowFactory,
-  acrossExit,
-  type Features,
-  type HoldingWords,
-} from "@obsidion/config-client"
+import type { Features, HoldingWords } from "@obsidion/config-client"
 import {
   acrossBridgeOut,
   bridgeOutQueries,
 } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import { acrossBridge, bridgeChainClients } from "@obsidion/wallet-features/flows/walletChains"
 import { withdrawReports } from "@obsidion/wallet-features/flows/withdraw/withdrawReports"
+import { executorReleases } from "@obsidion/wallet-features/flows/withdraw/swapRecovery"
 import { moveReports } from "@obsidion/wallet-features/flows/savings/moveReports"
 import { openMessaging } from "@obsidion/wallet-features/flows/contacts/inbox"
 import { createContactsByL2 } from "@obsidion/wallet-features/flows/contacts/inboxPorts"
@@ -217,7 +214,6 @@ import {
   type createNode,
   type ObsidionAccount,
   type ObsidionWallet,
-  type WithdrawalExecutor,
   type RecoveredPaylinkParams,
   type RecoveryMetadata,
   type TokenService,
@@ -362,7 +358,16 @@ export function mobilePage(
     page.chain,
   )
   const across = acrossBridge({ features })
-  const executorReads = withdrawalReads(page.chain.l1Client, query)
+  const executorReads = {
+    ...withdrawalReads(page.chain.l1Client, query),
+    /** The pinned deployment's `MultiStepExecutor`, as the web's page chain reads it. */
+    async multiStepExecutor(tuple: OxideEnvTuple) {
+      const { deployment } = await page.chain.oxideDeployment.read()
+      return bridgeByPortal(deployment, tuple.portal)
+        ? deploymentMultiStepExecutor(deployment.features ?? [])
+        : undefined
+    },
+  }
   const speedupEstimator = pageSpeedupEstimator(wallet, config, now)
   // One co-signer per fleet and portal domain, as the web's page chain keeps them.
   const connect = fleetSignerConnector(config.l1RpcUrl, config.l1Chain)
@@ -382,12 +387,6 @@ export function mobilePage(
   )
   const chain = {
     ...page.chain,
-    /** The Across escrow factory a burn from `tuple` pays; undefined where nothing bridges out. */
-    acrossEscrowFactory: async (tuple: OxideEnvTuple) => {
-      if (!across?.oxide.exit) return undefined
-      const { deployment } = await page.chain.oxideDeployment.read()
-      return acrossEscrowFactory(acrossExit(across, deployment), tuple)
-    },
     holdings: reads.holdings,
     spotHoldings: reads.spotHoldings,
     spotAssets: reads.spotAssets,
@@ -396,22 +395,14 @@ export function mobilePage(
     ensName: reads.ensName,
     withdrawalRails: () => rails(),
     ...executorReads,
-    /** The pinned deployment's stablecoin executor, whose fee a paylink ticket's burn pays. */
-    activeWithdrawalExecutor: query<[], WithdrawalExecutor>("activeWithdrawalExecutor", {
-      load: async (signal) =>
-        withdrawalExecutor(executorReads, await page.chain.oxideTuple.read(signal), "stablecoin"),
+    /** What a direct burn from the pinned deployment pays, such as a paylink ticket's. */
+    activeWithdrawalExecutor: query<[], DirectPayout>("activeWithdrawalExecutor", {
+      load: async (signal) => directPayout(executorReads, await page.chain.oxideTuple.read(signal)),
     })(),
     /** The deployment a paylink in `token` was made on, which a link's note must name. */
     paylinkTuple: query<[string], OxideEnvTuple>("paylinkTuple", {
       load: (token) => paylinkTuple({ config, chain: page.chain }, token),
     }),
-    /** The pinned deployment's `MultiStepExecutor`, as the web's page chain reads it. */
-    async multiStepExecutor(tuple: OxideEnvTuple) {
-      const { deployment } = await page.chain.oxideDeployment.read()
-      return bridgeByPortal(deployment, tuple.portal)
-        ? deploymentMultiStepExecutor(deployment.features ?? [])
-        : undefined
-    },
     /** The co-signer of `token`'s deployment, which a burn out of Savings needs. */
     async teeSignerOfToken(token: string) {
       const [bridge, { portal }] = await Promise.all([
@@ -454,16 +445,13 @@ export function mobilePage(
     etherfiVerdict: etherfiVerdicts(query, () => etherfiDeps(config, () => page.chain.l1Client())),
     /**
      * The swap simulations a withdrawal to USDC or USDT prices its payout with, as the web's page
-     * keeps them. The page sends no swap escrow and prices no paylink's token.
+     * keeps them. The page prices no paylink's token.
      */
     swapQuote: swapQuotes(query, {
       active: (signal) => page.chain.oxideTuple.read(signal),
       token: refuse("paylink token deployment"),
       simulate: (args, tuple) =>
-        simulateSwapForTuple(args, tuple, {
-          config,
-          chain: { ...executorReads, swapSimulator: refuse("swap escrow") },
-        }),
+        simulateSwapForTuple(args, tuple, { config, chain: executorReads }),
     }),
     // The fee reads the web's Home warns on. The page reads only whether fees are above the ClaimFPC's cap.
     highFees: highFees(
@@ -946,8 +934,8 @@ const mobileFront =
     const fasterOffer = fasterOffers(
       page.query,
       { speedupEstimator: page.speedupEstimator },
-      (signal, { speedupEstimator }) =>
-        loadFasterWithdrawal(core.burnDurations, page, speedupEstimator, signal),
+      (_signal, { speedupEstimator }) =>
+        loadFasterWithdrawal(core.burnDurations, page, speedupEstimator),
       page.now,
     )
     return {
@@ -1011,7 +999,12 @@ const mobileFront =
           claims: core.owedClaims,
           telemetry: page.platform.telemetry,
         }),
-        moveReports({ moves: core.moves, telemetry: page.platform.telemetry, now: page.now }),
+        moveReports({
+          moves: core.moves,
+          holdings: page.chain.holdings,
+          telemetry: page.platform.telemetry,
+          now: page.now,
+        }),
         ...(messaging?.tasks ?? []),
         ...(rotation ? [rotation.work.task] : []),
         ...previousAccountTasks({
@@ -1040,6 +1033,13 @@ const mobileFront =
         shortLinks: sessionShortLinks(sponsored, requests),
         claims,
         linkStatus: page.linkStatus,
+        // Whether a late executor withdrawal's release runs, as the web's exit sheet reads it.
+        executorRelease: executorReleases(page.query, {
+          wallet: core.wallet,
+          account,
+          withdrawals: core.withdrawals,
+          chain: page.chain,
+        }),
         holdBroadcast,
         xmtpClient: messaging?.client ?? null,
         xmtpCatchUp: xmtpCatchUp.readonly,

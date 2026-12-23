@@ -1,5 +1,6 @@
 import { useNavigate } from "react-router-dom"
 import {
+  ComingSoonPill,
   MenuList,
   MenuListRow,
   PageHeader,
@@ -39,6 +40,7 @@ import { HIDDEN_BALANCE, usdAtomicFloor } from "../../parts/format"
 import { INVEST_PATH, SAVINGS_PATH, WALLET_PATH } from "../../shell/navPaths"
 import { fmt } from "../../../lib/fmt"
 import { BalanceHero } from "../BalanceHero/BalanceHero"
+import { useInvestNew } from "../../invest/useInvestNew"
 import { WorthAndMove } from "../../parts/WorthAndMove/WorthAndMove"
 import copy from "./PortfolioScreen.copy"
 import styles from "./PortfolioScreen.module.css"
@@ -70,6 +72,7 @@ function Portfolio() {
   const { invest: listed = [] } = session.page.config
   const invest = useInvest(session)
   const investIsOpen = investOpen(listed, invest)
+  const investNew = useInvestNew(investIsOpen).shown
   // With several assets, the change is the whole account's.
   const investMove = selectDayMove(invest.lines, useDayChanges(session.page, invest.lines))
   const savings = useSavings(session)
@@ -142,6 +145,9 @@ function Portfolio() {
                 iconTone="brand"
                 title={copy.invest.title}
                 subtitle={copy.invest.subtitle}
+                titleBadge={
+                  investNew ? <ComingSoonPill size="sm" label={copy.newBadge} /> : undefined
+                }
                 wrap
                 {...(investIsOpen
                   ? {
@@ -157,6 +163,14 @@ function Portfolio() {
           <Section>
             <SectionHeader title={copy.explore} />
             <PromoCarousel ariaLabel={copy.promos.label}>
+              {investIsOpen && (
+                <PromoCard
+                  title={copy.promos.eth.title}
+                  body={copy.promos.eth.body}
+                  icon="eth-line"
+                  onClick={() => navigate(INVEST_PATH)}
+                />
+              )}
               {session.splits && (
                 <PromoCard
                   title={copy.promos.split.title}

@@ -62,9 +62,9 @@ export function sweepTokensFor(chainId: bigint, payoutTokens: readonly EthAddres
 }
 
 /**
- * The token a sweep of `sentToken` pays its fee and its subsidy in, and so the payout token of the L1 operation
- * that sweeps it. Every SIPA swaps: on mainnet it swaps USDC and USDT to DAI, cbBTC to WBTC and ETH to WETH before it
- * routes the funds. Every other sweep pays in the sent token. The deposit subsidy pays in the same token.
+ * The token a sweep of `sentToken` pays its fee and its tip in, and so the payout token of the L1 operation that
+ * sweeps it. Every SIPA swaps: on mainnet it swaps USDC and USDT to DAI, cbBTC to WBTC and ETH to WETH before it routes
+ * the funds. Every other sweep pays in the sent token.
  */
 export function depositPayoutTokenFor(chainId: bigint, sentToken: EthAddress): EthAddress {
   return mainnetSwapOf(chainId, sentToken)?.payout ?? sentToken;

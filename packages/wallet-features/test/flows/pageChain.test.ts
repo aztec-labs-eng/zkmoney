@@ -72,8 +72,6 @@ const TUPLE: OxideEnvTuple = {
   forwardingTable: address("fb"),
   sipaResolver: address("8e"),
   registry: address("1e"),
-  depositSubsidy: address("d1"),
-  withdrawalSubsidy: address("d2"),
   plainWithdrawalExecutor: address("e8"),
   acrossBridgeEscrowFactory: address("ac"),
 }
@@ -94,8 +92,7 @@ const testChain = () => ({
 })
 
 /**
- * The page's chain over `config`, on an engine chain core of its own as the page builds it. Its
- * profile binds no Across exit.
+ * The page's chain over `config`, on an engine chain core of its own as the page builds it.
  */
 function testPageChain(
   pageConfig: PageReadsConfig & PageChainConfig,
@@ -105,7 +102,7 @@ function testPageChain(
   const client = () => l1PublicClient(pageConfig)
   return createPageChain(
     pageConfig,
-    { ...deps, acrossExit: () => undefined, acrossEscrowFactory: () => undefined },
+    deps,
     openPageChain(
       pageConfig,
       { ...deps, client, liveProfilePortal: async () => pageConfig.oxideProfile.portal },
@@ -236,7 +233,6 @@ describe("createPageChain", () => {
     const reads = testPageChain(config)
     const services = {
       withdrawalRails: reads.withdrawalRails(),
-      swapSimulator: reads.swapSimulator(TUPLE),
       connectFleetSigner: reads.connectFleetSigner("https://fleet.example/rpc", PORTAL),
     }
     const every = {
@@ -270,7 +266,6 @@ describe("createPageChain", () => {
       bridgeOfToken: reads.bridgeOfToken(FEE_TOKEN),
       withdrawalExecutorAt: reads.withdrawalExecutorAt(PORTAL),
       executorPortalAt: reads.executorPortalAt(PORTAL),
-      executorSubsidyAt: reads.executorSubsidyAt(PORTAL),
       activeWithdrawalExecutor: reads.activeWithdrawalExecutor,
       paylinkExecutor: reads.paylinkExecutor(FEE_TOKEN),
       paylinkTuple: reads.paylinkTuple(FEE_TOKEN),
@@ -299,7 +294,6 @@ describe("createPageChain", () => {
         | "originChain"
         | keyof typeof services
         | "teeSignerOfToken"
-        | "acrossEscrowFactory"
         | "multiStepExecutor"
         | "resolveTag"
       >,

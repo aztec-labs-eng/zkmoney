@@ -8,7 +8,7 @@ import {
   type MoveDirection,
   type VaultSwapQuotes,
 } from "@obsidion/front-core/headless"
-import { tipsOf } from "../../savings/moveFee"
+import { tipsOf } from "../../fees/refusedTips"
 
 /** A move's quote as the sheet shows it, in DAI: what leaves the source, what lands, the fee. */
 export interface SheetQuote {
@@ -28,7 +28,7 @@ export function sheetQuote(
   assetDecimals: number,
 ): SheetQuote {
   const usd = (assets: bigint) => assetUsd(assets, { assetDecimals })
-  const value = direction === "in" ? amount : usd(quote.expectedOut)
+  const value = direction === "in" ? amount : usd(quote.burnOut ?? quote.expectedOut)
   const net = direction === "in" ? usd(quote.conversionOut) : quote.conversionOut
   return { amount, value, net, fee: value - net, quote }
 }

@@ -25,6 +25,7 @@ import {
   type UpgradeRun,
 } from "@obsidion/front-core"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
+import type { ArrivingNet } from "@obsidion/wallet-features/flows/deposit/arrivingNet"
 import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
 import { upgradeStepLabel } from "@obsidion/wallet-features/migration/upgradeStep"
 import { PAYLINK_ROW_STATUS, PAYLINK_ROW_TITLE } from "@obsidion/wallet-features/paylink/paylinkRow"
@@ -125,12 +126,37 @@ export function depositHeadline(
 }
 
 /**
- * The badge under a deposit row's amount, from `DEPOSIT_PHASE_COPY` so the row, the detail sheet
- * and the bell read the same word. A claimed deposit carries no badge.
+ * The badge under a deposit row's amount, which its detail sheet reads too. On its way in it is
+ * {@link arrivingRowLabel} of its `net`; else the phase's word from `DEPOSIT_PHASE_COPY`. A claimed
+ * deposit carries no badge.
  */
-export function depositRowStatusLabel(record: SipaDeposit): StatusLabel | undefined {
+export function depositRowStatusLabel(
+  record: SipaDeposit,
+  net?: ArrivingNet,
+): StatusLabel | undefined {
+  if (depositOnItsWay(record)) return arrivingRowLabel(net)
   return DEPOSIT_PHASE_COPY[shownSipaPhase(record)].pill as StatusLabel | undefined
 }
+
+/**
+ * The badge for a deposit on its way in, whose `net` its row shows: Arriving at its exact net, In
+ * progress while no fee is stored and the row shows its gross.
+ */
+export function arrivingRowLabel(net: ArrivingNet | undefined): StatusLabel {
+  return net === "unknown" ? copy.status.inProgress : copy.status.arriving
+}
+
+/** Whether `record` is between its funds leaving the sender and reaching Aztec. */
+export function depositOnItsWay(record: SipaDeposit): boolean {
+  return ON_ITS_WAY.has(shownSipaPhase(record))
+}
+
+const ON_ITS_WAY: ReadonlySet<ReturnType<typeof shownSipaPhase>> = new Set([
+  "funding",
+  "funded",
+  "broadcast",
+  "sweeping",
+])
 
 /** An upgrade's row status (`upgradeRunStep`), which the row draws a badge for. */
 export function upgradeRowStatusLabel(run: UpgradeRun): StatusLabel | undefined {
