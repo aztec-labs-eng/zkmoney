@@ -4,7 +4,7 @@ import type {
   InvestWithdrawProblem,
   InvestWithdrawQuote,
 } from "@obsidion/mobile-engine/protocol"
-import webCopy from "@obsidion/wallet-features/invest/InvestWithdrawSheet/InvestWithdrawSheet.copy"
+import webCopy from "@obsidion/wallet-features/withdraw/investWithdraw.copy"
 import * as Clipboard from "expo-clipboard"
 import { useEffect, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, StyleSheet, View } from "react-native"
@@ -209,7 +209,7 @@ export function InvestWithdrawSheet({
             {problemWords(quote.problem, held, quote.limitText)}
           </Text>
         )}
-        <NoteLine icon="info" label={webCopy.arrival} />
+        <NoteLine icon="info" label={copy.arrival} />
         {failure && (
           <FailureMessage
             failure={failure}
@@ -290,7 +290,7 @@ export function InvestWithdrawSheet({
         }
       />
       {shown?.figures && <DetailRows rows={priceRows(shown)} />}
-      <NoteLine icon="info" label={webCopy.arrival} />
+      <NoteLine icon="info" label={copy.arrival} />
       {quoted.failure && (
         <FailureMessage failure={quoted.failure} reports={engine.reports} onRetry={retry} />
       )}
@@ -370,7 +370,7 @@ function OnItsWay({
       <SheetHead
         mark={<Disc icon="check" tone="good" size={size.waitMark} />}
         title={title}
-        subtitle={webCopy.arrival}
+        subtitle={copy.arrival}
         onClose={onDone}
       />
       {receives && <DetailRows rows={[{ label: webCopy.receives, value: receives }]} />}
