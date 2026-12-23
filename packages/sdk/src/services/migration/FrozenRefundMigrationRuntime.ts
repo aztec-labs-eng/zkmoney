@@ -16,12 +16,10 @@ import type {
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import { assertRefundOwner, signMigrationOf } from "@oxide/oxide-client/sign_migration.js"
 import { computeNoteNullifier } from "@oxide/oxide-lib/hash.js"
-import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import { MAX_FROZEN_NOTES_PER_REFUND } from "@oxide/oxide-lib/oxide_constants.gen.js"
 import { buildMultiStepPayoutCall } from "@obsidion/l1-contracts/multi_step/index.js"
 import { buildPlainExecutorCall } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
 import { buildMigrationExecutorCall } from "@obsidion/l1-contracts/migration_executor.js"
-import { buildMigrationOperation } from "@obsidion/app-client/migration_operation.js"
 import type { RefundOwner } from "@oxide/oxide-lib/migration_signature.js"
 import { keccak256, toHex, type Address, type PublicClient } from "viem"
 import { deploymentMultiStepExecutor, type OxideDeployment } from "@obsidion/core/oxide"
@@ -40,6 +38,7 @@ import {
   type FrozenRefundRecipient,
   type FrozenRefundSelection,
   type MetadataMigrationSourceOptions,
+  MINIMUM_REFUND_AMOUNT,
   refundedDeposits,
   selectFrozenBatch,
   type MigrationExecutorRoute,
@@ -47,7 +46,6 @@ import {
 import { FrozenWithdrawalSource } from "./FrozenWithdrawalSource.js"
 import { sameAddress } from "../../oxide/address.js"
 import { migrationFeatureFor } from "../../oxide/portal/migrationFeature.js"
-import { MigrationSubsidyReader } from "./migrationSubsidy.js"
 import { TokenService } from "../token/TokenService.js"
 
 /** The Aztec major version this runtime proves refunds for. Older sources need their own SDK realm. */
@@ -81,17 +79,15 @@ interface Options {
   teeSigner: RegisteredTeeSigner
   /**
    * The source deployment's executor for a refund to an address: its plain withdrawal executor, or
-   * its `MultiStepExecutor` with `multiStep`. It pays the tip and forwards the rest. It is part of
-   * the identity on both routes, so adding, changing or removing the migration route does not
+   * its `MultiStepExecutor` with `multiStep`. It pays the whole refund to the address. It is part
+   * of the identity on both routes, so adding, changing or removing the migration route does not
    * change the identity; the migration route names its own executor.
    */
   executor: EthAddress
   multiStep?: boolean
-  /** Paid the relayer tip: the destination's operation executor, which forwards it to the relayer. */
-  tipRecipient: EthAddress
   /**
-   * The destination's migration route for this source. Present: every refund deposits straight
-   * into the destination portal through the route's executor, with no tip.
+   * The destination's migration route for this source. Present: a refund under a commitment
+   * deposits straight into the destination portal through the route's executor.
    */
   migration?: MigrationExecutorRoute
   /** Starts the bb.js instance that the refund proofs share, so it takes the host's options. */
@@ -371,15 +367,9 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
   readonly migration?: MigrationExecutorRoute
   private descriptors?: Promise<FrozenDepositDescriptor[]>
   private escrows?: Promise<FrozenEscrow[]>
-  private readonly subsidy?: MigrationSubsidyReader
 
   constructor(private readonly o: Options) {
     this.migration = o.migration
-    if (o.migration)
-      this.subsidy = new MigrationSubsidyReader(
-        o.portal.client as PublicClient,
-        o.migration.subsidy,
-      )
     this.identity = keccak256(
       toHex(
         JSON.stringify({
@@ -390,37 +380,11 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
           token: o.token.address.toString(),
           owner: o.owner.address.toString(),
           executor: o.executor.toString(),
-          // The route is bound per batch (`direct.executor`, `direct.subsidy`), never here: a
-          // route change then re-plans unsent batches instead of halting the run.
+          // The route is bound per batch (`direct.executor`), never here: a route change then
+          // re-plans unsent batches instead of halting the run.
         }),
       ),
     )
-  }
-
-  private get subsidyReader(): MigrationSubsidyReader {
-    if (!this.subsidy) throw new Error("This source has no migration route")
-    return this.subsidy
-  }
-
-  /** The subsidy serves this route and this source portal, and pays this deployment's relayer. */
-  private async validateMigration(route: MigrationExecutorRoute) {
-    if (!sameAddress(route.sourcePortal, this.o.portal.address.toString()))
-      throw new Error("The migration subsidy does not serve this source and destination")
-    await this.subsidyReader.assertServes(route)
-  }
-
-  /** A commitment refund's subsidy pays it: checked before any prompt or proof. */
-  private async checkBeforeProof(kind: FrozenRefundKind, amount: bigint, direct: boolean) {
-    if (direct) await this.subsidyReader.check(kind, amount, false)
-  }
-
-  async assertMigrationReady(selection: FrozenRefundSelection, amount: bigint): Promise<void> {
-    await this.subsidyReader.check(selection.kind, amount, true)
-  }
-
-  async minimumMigratedAmount(opts: { fresh?: boolean } = {}): Promise<bigint> {
-    const reader = this.subsidyReader
-    return (await (opts.fresh ? reader.fresh() : reader.read())).config.minMigratedAmount
   }
 
   async validate(destinationAsset: Address): Promise<void> {
@@ -462,7 +426,8 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
         "Frozen source does not match its pinned proof generation or destination funding asset",
       )
     }
-    if (o.migration) await this.validateMigration(o.migration)
+    if (o.migration && !sameAddress(o.migration.sourcePortal, o.portal.address.toString()))
+      throw new Error("The migration route does not serve this source portal")
   }
 
   /** Brings the source PXE to the node's tip; a sync that resolves behind it is an incomplete scan. */
@@ -539,18 +504,17 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
 
   /**
    * The executor call, chosen by the recipient's kind on every call. A commitment refunds through
-   * the migration route's executor with no tip. An address refunds through the source's own
-   * executor with `relayerTip` paid to `tipRecipient`, whether or not a route exists,
-   * so a self-refund to the user's own L1 address works on a source the upgrade migrates.
+   * the migration route's executor. An address refunds through the source's own executor, whether
+   * or not a route exists, so a self-refund to the user's own L1 address works on a source the
+   * upgrade migrates. Neither pays a relayer tip.
    */
-  private executorCall(recipient: FrozenRefundRecipient, relayerTip: bigint) {
+  private executorCall(recipient: FrozenRefundRecipient) {
     const o = this.o
     if (typeof recipient !== "string") {
       if (!o.migration)
         throw new Error(
           "No migration route serves this source, so it cannot refund under a commitment",
         )
-      if (relayerTip !== 0n) throw new Error("A migration refund pays no relayer tip")
       return buildMigrationExecutorCall({
         executor: EthAddress.fromString(o.migration.executor),
         recipientCommitment: recipient.recipientCommitment,
@@ -559,24 +523,16 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
     if (o.executor.isZero())
       throw new Error("This source has no withdrawal executor, so it cannot refund to an address")
     const buildCall = o.multiStep ? buildMultiStepPayoutCall : buildPlainExecutorCall
-    return buildCall({
-      executor: o.executor,
-      recipient: EthAddress.fromString(recipient),
-      relayerTip,
-      tipRecipient: o.tipRecipient,
-    })
+    // The tip is 0, so the tip recipient the payload names, the refund's own, is paid nothing.
+    const to = EthAddress.fromString(recipient)
+    return buildCall({ executor: o.executor, recipient: to, relayerTip: 0n, tipRecipient: to })
   }
 
-  async build(
-    { kind, ids }: FrozenRefundSelection,
-    recipient: FrozenRefundRecipient,
-    relayerTip: bigint,
-  ) {
+  async build({ kind, ids }: FrozenRefundSelection, recipient: FrozenRefundRecipient) {
     const o = this.o
     const ctx = { portal: o.portal, chain: o.node, signer: o.teeSigner, l2Token: o.token.address }
-    const direct = typeof recipient !== "string"
     // Refuses a recipient this source cannot pay before anything is read or proven.
-    const executorCall = this.executorCall(recipient, relayerTip)
+    const executorCall = this.executorCall(recipient)
     await o.startProver?.()
     let amount: bigint
     let calldata: `0x${string}`
@@ -605,9 +561,7 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
         throw new Error("A frozen refund selection spans payment links")
       const notes = picked.map((c) => c.note)
       amount = notes.reduce((sum, note) => sum + note.amount.toBigInt(), 0n)
-      if (relayerTip < 0n || amount <= relayerTip)
-        throw new Error("Frozen refund cannot cover its relayer tip")
-      await this.checkBeforeProof(kind, amount, direct)
+      if (amount <= 0n) throw new Error("The selected frozen notes hold nothing to refund")
       const owner = escrow?.owner ?? o.owner
       const { buildRefundFrozenNotesCalldata } = await refundCalldata()
       calldata = await buildRefundFrozenNotesCalldata(ctx, {
@@ -624,9 +578,7 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
       if (!deposit) throw new Error("The selected frozen deposit is no longer refundable")
       const { descriptor } = deposit
       amount = BigInt(descriptor.amount)
-      if (relayerTip < 0n || amount <= relayerTip)
-        throw new Error("Frozen refund cannot cover its relayer tip")
-      await this.checkBeforeProof(kind, amount, direct)
+      if (amount <= 0n) throw new Error("The selected frozen deposit holds nothing to refund")
       const refund = {
         executorCall,
         l2Recipient: o.owner,
@@ -657,26 +609,7 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
               messageLeafIndex,
             })
     }
-    const route = o.migration
-    if (direct && route) {
-      return {
-        amount,
-        operation: buildMigrationOperation({
-          subsidy: EthAddress.fromString(route.subsidy),
-          payoutToken: EthAddress.fromString(route.payoutToken),
-          calldata,
-        }),
-      }
-    }
-    return {
-      amount,
-      operation: {
-        target: o.portal.address,
-        payoutToken: await o.portal.getUnderlying(),
-        calldata: Buffer.from(calldata.slice(2), "hex"),
-        condition: L1OperationCondition.immediate(),
-      },
-    }
+    return { amount, call: { to: o.portal.address.toString() as Address, data: calldata } }
   }
 
   async refunded(ids: string[]): Promise<boolean> {
@@ -697,22 +630,13 @@ export function migrationRouteFor(
   destinationDeployment: Pick<OxideDeployment, "features" | "bridges"> | undefined,
   sourcePortal: Address,
   destinationPortal: Address,
-  /** The destination's operation executor, whose code the subsidy must pay. */
-  operationExecutor: Address,
 ): MigrationExecutorRoute | undefined {
   const feature = destinationDeployment && migrationFeatureFor(destinationDeployment, sourcePortal)
   if (!feature) return undefined
   const bridge = destinationDeployment.bridges.find((b) => b.id === feature.destinationBridge)
   if (!bridge || !sameAddress(bridge.portal, destinationPortal))
     throw new Error(`Migration feature ${feature.id} does not deposit into the destination portal`)
-  return {
-    executor: feature.executor,
-    subsidy: feature.subsidy,
-    payoutToken: feature.payoutToken,
-    sourcePortal,
-    destinationPortal,
-    operationExecutor,
-  }
+  return { executor: feature.executor, sourcePortal, destinationPortal }
 }
 
 /**
@@ -729,8 +653,6 @@ export async function createLocalMetadataMigrationSource(
     /** The source account's payment link escrows, registered in the source chain's wallet. */
     escrows?(opts: { fresh: boolean }): Promise<FrozenEscrow[]>
     wrapRefundSigner?: (sign: RefundChallengeSigner) => RefundChallengeSigner
-    /** Takes the deployment's subsidy; the destination's executor unless the user submits. */
-    tipRecipient?: Address
     /**
      * A withdrawal to L1 in place of the upgrade, which needs no migration route: the source opens
      * as a {@link FrozenWithdrawalSource}.
@@ -756,7 +678,6 @@ export async function createLocalMetadataMigrationSource(
     options.destinationDeployment,
     tuple.portal as Address,
     options.destination.portal,
-    options.destination.operationExecutor,
   )
   // A frozen source moves funds only through the destination's migration executor. A withdrawal to
   // the user's own address needs none.
@@ -792,9 +713,6 @@ export async function createLocalMetadataMigrationSource(
       teeSigner: options.teeSigner,
       executor: executor ? EthAddress.fromString(executor) : EthAddress.ZERO,
       multiStep: multiStepExecutor !== undefined,
-      tipRecipient: EthAddress.fromString(
-        options.tipRecipient ?? options.destination.operationExecutor,
-      ),
       startProver: options.startProver,
       ...(migration ? { migration } : {}),
     }),
@@ -805,9 +723,8 @@ export async function createLocalMetadataMigrationSource(
 }
 
 /**
- * The next refund of a frozen portal that `recipient` submits itself, paid to it in full: no relayer
- * tip, so the runtime must name `recipient` as its tip recipient to take the deployment's subsidy.
- * None once nothing refundable is left; `waiting` is what the portal cannot refund yet.
+ * The next refund of a frozen portal that `recipient` submits itself, paid to it in full. None once
+ * nothing refundable is left; `waiting` is what the portal cannot refund yet.
  */
 export async function nextFrozenSelfRefund(
   runtime: Pick<FrozenMigrationRuntime, "candidates" | "build">,
@@ -817,9 +734,9 @@ export async function nextFrozenSelfRefund(
   const candidates = await runtime.candidates(opts)
   const waiting = candidates.waiting ?? 0n
   const remaining = candidates.candidates.reduce((sum, c) => sum + BigInt(c.amount), 0n)
-  const batch = selectFrozenBatch({ ...candidates, minimumAmount: 1n })
+  const batch = selectFrozenBatch({ ...candidates, minimumAmount: MINIMUM_REFUND_AMOUNT })
   if (!batch) return { remaining, waiting }
-  const { amount, operation } = await runtime.build(batch, recipient, 0n)
+  const { amount, call } = await runtime.build(batch, recipient)
   return {
     remaining,
     waiting,
@@ -827,25 +744,22 @@ export async function nextFrozenSelfRefund(
       ids: batch.ids,
       deposits: refundedDeposits(candidates.candidates, batch.ids),
       amount,
-      to: operation.target.toString() as Address,
-      data: toHex(operation.calldata),
+      to: call.to,
+      data: call.data,
     },
   }
 }
 
-/**
- * Every refund a self refund of `o.candidates` sends, in the order {@link nextFrozenSelfRefund} sends them.
- * `minimumAmount` (default 1) is the least a batch moves, such as more than its relayer tip.
- */
+/** Every refund a self refund of `o.candidates` sends, in {@link nextFrozenSelfRefund}'s order. */
 export function planFrozenSelfRefunds(
-  o: Omit<Parameters<typeof selectFrozenBatch>[0], "minimumAmount"> & { minimumAmount?: bigint },
+  o: Omit<Parameters<typeof selectFrozenBatch>[0], "minimumAmount">,
 ) {
   const batches: NonNullable<ReturnType<typeof selectFrozenBatch>>[] = []
   for (let left = o.candidates; ; ) {
     const batch = selectFrozenBatch({
       ...o,
       candidates: left,
-      minimumAmount: o.minimumAmount ?? 1n,
+      minimumAmount: MINIMUM_REFUND_AMOUNT,
     })
     if (!batch) return batches
     batches.push(batch)

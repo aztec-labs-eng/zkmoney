@@ -8,7 +8,6 @@ import { TxHash } from "@aztec-labs/stdlib/tx"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { computeWithdrawalId } from "@oxide/oxide-lib/hash.js"
 import { encodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   buildExecutorPayout,
   buildSwappedExecutorPayout,
@@ -187,7 +186,6 @@ describe("readRecoveredWithdrawals", () => {
     from: AztecAddress.ZERO,
     amount: 100n * 10n ** 18n,
     proverTip: 0n,
-    relayerTip: 10n ** 18n,
     fee: 10n ** 17n,
     recovery: { salt: new Fr(3n), account: at(0x7e) },
     nonce: NONCE,
@@ -285,7 +283,7 @@ describe("readRecoveredWithdrawals", () => {
           executor: EXECUTOR,
           l1Recipient: pays,
           withdrawalFee: 10n ** 17n,
-          relayerTip: 10n ** 18n,
+          relayerTip: 0n,
           ...route,
         },
       ])
@@ -324,7 +322,7 @@ describe("readRecoveredWithdrawals", () => {
         executor: EXECUTOR,
         l1Recipient: recipient,
         withdrawalFee: BURN.fee,
-        relayerTip: WITHDRAW_RELAYER_TIP,
+        relayerTip: 0n,
       },
     ])
     expect(await scan(at(0x99), EXECUTOR)).toEqual({ withdrawals: [], unread: [] })
@@ -381,7 +379,6 @@ describe("readRecoveredWithdrawals", () => {
         from: AztecAddress.fromNumberUnsafe(2),
         amount: 1_000n,
         proverTip: 0n,
-        relayerTip: 30n,
         fee: 7n,
         recipient,
         recovery: { salt: new Fr(3n), account: getAddress(`0x${"0b".repeat(20)}`) },
@@ -419,7 +416,7 @@ describe("readRecoveredWithdrawals", () => {
           txHash: TX.toString(),
           executor: EXECUTOR,
           amount: 1_000n,
-          relayerTip: 30n,
+          relayerTip: 0n,
           withdrawalFee: 7n,
           executorUnwrap: { recipient, fee: 7n, nonce },
         }),

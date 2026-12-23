@@ -29,8 +29,8 @@ export function declaredWithdrawals(operations: Operation[]): WithdrawOperation[
 }
 
 /**
- * Throw unless every withdrawal pays `executor` and broadcasts its finalization request, so a relayer can finalize it.
- * Nobody can release the burn otherwise.
+ * Throw unless every withdrawal pays `executor` and requests its release, so a relayer can release it. Nobody can
+ * release the burn otherwise.
  */
 export function assertWalletWithdrawals(
   withdrawals: WithdrawOperation[],
@@ -41,7 +41,7 @@ export function assertWalletWithdrawals(
       throw new Error("A withdrawal pays an executor its batch does not name")
     }
     if (!withdrawal.buildFinalizationRequestCall) {
-      throw new Error("A wallet withdrawal must broadcast its finalization request")
+      throw new Error("A wallet withdrawal must request its release")
     }
   }
 }

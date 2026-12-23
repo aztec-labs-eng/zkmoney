@@ -1,7 +1,8 @@
 /**
  * A payout that no relayer releases is recovered by its recovery account: it signs the
  * `MultiStepExecutor`'s `recover` over the burn's own release arguments, and the executor pays all
- * of it but the prover tip to an address the account picks. No relayer watches the harness portal.
+ * of it but the prover tip to an address the account picks. The suite never steps aztec-relay's
+ * relayer, so the release each burn requests stays unrun.
  * A payout with no swap has its recipient as its recovery account. The release arguments come from
  * the owner's recovery events, or from the finalization request the burn reported, which needs no
  * wallet: a link's burn has only that.
@@ -24,14 +25,23 @@ import {
   buildMultiStepRecoverCall,
   readMultiStepRecoveries,
 } from "../../src/oxide/withdrawal/multiStepRecovery.js"
+import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { sendEmptyTx } from "../../src/utils/helper.js"
 import { TIMEOUT } from "../utils/index.js"
 import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
+import {
+  fundedSandboxUser,
+  setupSandboxExits,
+  type SandboxExits,
+} from "../utils/relay/sandboxExits.js"
 
 const AMOUNT = 2n * 10n ** 18n
 
 let sandbox: OxideTokenSandbox
+let exits: SandboxExits
 let executor: Address
+/** Burns both payouts: the first subscribes it to the exit rail. */
+let owner: ObsidionAccount
 
 /** Retries `build` while the burn's epoch is unproven, mining a block between tries. */
 async function onceReleasable<T>(build: () => Promise<T>): Promise<T> {
@@ -68,9 +78,30 @@ const balance = (holder: Address) =>
     args: [holder],
   })
 
+/** Burns `AMOUNT` to `recipient`, and returns the burn's tx and the finalization requests it reported. */
+async function burnTo(recipient: Address) {
+  let requests: readonly Hex[] | undefined
+  const exit = await sandbox.tokenService.exitToL1PrivateSponsored(
+    EthAddress.fromString(recipient),
+    AMOUNT.toString(),
+    await exits.sponsor(owner.getAddress()),
+    {
+      userAccount: owner,
+      useRawAmount: true,
+      withdrawal: await exits.withdrawal(),
+      onTxHash: async (_hash, tx) => {
+        requests = tx.finalizationRequests
+      },
+    },
+  )
+  return { burnTxHash: exit.txHash as Hex, requests }
+}
+
 beforeAll(async () => {
   sandbox = await setupOxideTokenSandbox()
   executor = getAddress(sandbox.oxideStack.l1Deployment.multiStepExecutor)
+  exits = await setupSandboxExits(sandbox)
+  owner = await fundedSandboxUser(sandbox, 2n * AMOUNT)
 }, TIMEOUT)
 
 it(
@@ -78,19 +109,7 @@ it(
   async () => {
     const recipient = privateKeyToAccount(generatePrivateKey())
     const target = privateKeyToAccount(generatePrivateKey()).address
-    const owner = sandbox.accounts[0]!
-    const exit = await sandbox.tokenService.exitToL1Private(
-      EthAddress.fromString(recipient.address),
-      AMOUNT.toString(),
-      {
-        withdrawal: sandbox.withdrawal,
-        userAccount: owner,
-        useRawAmount: true,
-        resolveSpendMetadata: sandbox.resolveSpendMetadata,
-        resolveDepositSpendMetadata: sandbox.resolveDepositSpendMetadata,
-      },
-    )
-    const burnTxHash = (await exit.txPromise).txHash as Hex
+    const { burnTxHash } = await burnTo(recipient.address)
     const { publicClient } = sandbox.oxideStack
     const release = await onceReleasable(() =>
       buildBurnReleaseArgs(
@@ -140,26 +159,7 @@ it(
   async () => {
     const recipient = privateKeyToAccount(generatePrivateKey())
     const target = privateKeyToAccount(generatePrivateKey()).address
-    const owner = sandbox.accounts[0]!
-    let requests: readonly Hex[] | undefined
-    const exit = await sandbox.tokenService.exitToL1Private(
-      EthAddress.fromString(recipient.address),
-      AMOUNT.toString(),
-      {
-        withdrawal: sandbox.withdrawal,
-        userAccount: owner,
-        useRawAmount: true,
-        resolveSpendMetadata: sandbox.resolveSpendMetadata,
-        resolveDepositSpendMetadata: sandbox.resolveDepositSpendMetadata,
-        sendOptions: {
-          ...(await sandbox.wallet.getDefaultSendOptions(owner.getAddress())),
-          onTxHash: async (_hash: string, tx: { finalizationRequests?: readonly Hex[] }) => {
-            requests = tx.finalizationRequests
-          },
-        } as never,
-      },
-    )
-    const burnTxHash = (await exit.txPromise).txHash as Hex
+    const { burnTxHash, requests } = await burnTo(recipient.address)
     expect(requests).toHaveLength(1)
     const { publicClient } = sandbox.oxideStack
     const deps = {

@@ -1,10 +1,14 @@
 /** The balance's shape read over a scripted PXE, and the refusals a move planner re-cuts on. */
+import { readFileSync } from "node:fs"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { describe, expect, it, vi } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { NoteStatus, type NoteDao } from "@aztec-labs/stdlib/note"
 import { OxideTokenContract } from "@obsidion/contracts"
 import {
+  SPEND_LADDER,
   SPEND_SHAPE_ATTEMPTS,
   ShapeUnreadError,
   isSpendEnvelopeRefusal,
@@ -27,6 +31,25 @@ function fixture(reads: NoteDao[][], balances: unknown[]) {
   const token: SpendShapeToken = { address: TOKEN, methods: { balance_of: () => ({ simulate }) } }
   return { wallet, token, getNotes, simulate }
 }
+
+it("SPEND_LADDER mirrors the vendored oxide token's spend ladder", () => {
+  const source = join(
+    dirname(fileURLToPath(import.meta.url)),
+    "../../../../../vendor/oxide/noir-projects/oxide_token_contract/src/main.nr",
+  )
+  const src = readFileSync(source, "utf8")
+  const noirGlobal = (name: string): number => {
+    const match = new RegExp(`global ${name}: u32 = (\\d+);`).exec(src)
+    if (!match) throw new Error(`global ${name} not found in ${source}`)
+    return Number(match[1])
+  }
+  expect(SPEND_LADDER).toEqual({
+    initialNotes: noirGlobal("INITIAL_TRANSFER_CALL_MAX_NOTES"),
+    recursiveNotes: noirGlobal("RECURSIVE_TRANSFER_CALL_MAX_NOTES"),
+    initialDeposits: noirGlobal("INITIAL_TRANSFER_CALL_MAX_DEPOSITS"),
+    recursiveDeposits: noirGlobal("RECURSIVE_TRANSFER_CALL_MAX_DEPOSITS"),
+  })
+})
 
 describe("readSpendShape", () => {
   it("lists the notes largest first and puts the rest of the balance down to deposits", async () => {
@@ -120,7 +143,7 @@ describe("isSpendEnvelopeRefusal", () => {
   it("recognizes the token, the fee payer and the gas refusing the envelope", () => {
     for (const message of [
       "Assertion failed: Balance too low",
-      "Assertion failed: Gas settings exceed whitelist max_fee",
+      "Assertion failed: cost above the allowance",
       "Tx exceeded L2 gas limit",
       "DA gas used 1234 exceeds the limit",
       "Circuit execution ran out of gas",

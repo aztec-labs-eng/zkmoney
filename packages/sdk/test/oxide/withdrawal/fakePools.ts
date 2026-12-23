@@ -1,33 +1,25 @@
 /** A client whose pools pay fixed prices, for the quotes that simulate a `MultiStepExecutor` route. */
-import { ETH_USD_FEED_DECIMALS } from "@obsidion/app-client/eth_usd_price_feed.js"
 import { MultiStepExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
 import {
   decodeFunctionData,
-  getAddress,
   hexToBytes,
   isAddressEqual,
-  parseGwei,
   type Address,
   type Hex,
   type PublicClient,
   type StateOverride,
 } from "viem"
-import { mappingSlot } from "../../../src/oxide/tip/balanceSlot.js"
+import { mappingSlot } from "../../../src/oxide/holdings/balanceSlot.js"
 import { withMulticall } from "../../utils/withMulticall.js"
 
-const NOW = 1_800_000_000n
 const BALANCE_SLOT = 3n
-export const FEED = getAddress(`0x${"fe".padStart(40, "0")}`)
 
 /** The pools' prices: DAI converts to a stablecoin at par, and Uniswap pays ETH at USD 2,000. */
 export const usdcFor = (dai: bigint) => dai / 10n ** 12n
 export const ethFor = (usdc: bigint) => usdc * 5n * 10n ** 8n
 
-/**
- * An ETH/USD feed, adapters that pay at the pools' prices, and an executor whose simulated release
- * runs unless it `reverts`.
- */
+/** Adapters that pay at the pools' prices, and an executor whose simulated release runs unless it `reverts`. */
 export function fakePools(
   adapters: { uniswapV3: Address },
   { reverts = false }: { reverts?: boolean } = {},
@@ -45,19 +37,11 @@ export function fakePools(
     args?: readonly unknown[]
     stateOverride?: StateOverride
   }) => {
-    switch (functionName) {
-      case "latestRoundData":
-        return [0n, 2_000n * 10n ** ETH_USD_FEED_DECIMALS, 0n, NOW, 0n]
-      case "decimals":
-        return isAddressEqual(target, FEED) ? 8 : 18
-      case "balanceOf": {
-        const wanted = mappingSlot(args[0] as Address, BALANCE_SLOT)
-        const hit = stateOverride?.[0]?.stateDiff?.find((entry) => entry.slot === wanted)
-        return hit ? BigInt(hit.value) : 0n
-      }
-      default:
-        throw new Error(`unexpected read ${functionName} on ${target}`)
-    }
+    if (functionName !== "balanceOf")
+      throw new Error(`unexpected read ${functionName} on ${target}`)
+    const wanted = mappingSlot(args[0] as Address, BALANCE_SLOT)
+    const hit = stateOverride?.[0]?.stateDiff?.find((entry) => entry.slot === wanted)
+    return hit ? BigInt(hit.value) : 0n
   }
   const simulateBlocks = async ({
     blocks: [block],
@@ -96,8 +80,6 @@ export function fakePools(
     getChainId: async () => 1,
     readContract,
     simulateBlocks,
-    getBlock: async () => ({ number: 7n, baseFeePerGas: parseGwei("10"), timestamp: NOW }),
-    estimateMaxPriorityFeePerGas: async () => parseGwei("1"),
   }) as unknown as PublicClient
   return { client, simulated }
 }

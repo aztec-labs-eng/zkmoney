@@ -22,11 +22,14 @@ import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { PortalFactoryContract } from "@oxide/l1-contracts/portal_factory.js"
 import { TeeRegistryContract } from "@oxide/l1-contracts/tee_registry.js"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
+import { SignatureBudget } from "@oxide/tee-enclave/signature_budget.js"
+import type { EnclaveKeyMaterial } from "@oxide/tee-enclave/worker_data.js"
 import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
+import type { P256PublicKey } from "@oxide/oxide-lib/encryption.js"
 import type { OxideTokenImmutables } from "@oxide/oxide-lib/token_immutables.js"
-import type { PortalDomain } from "@oxide/oxide-lib/types.js"
+import { PortalLink, type PortalDomain } from "@oxide/oxide-lib/types.js"
 import { deriveKeys } from "@aztec-labs/stdlib/keys"
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 import { parseUnits } from "viem"
@@ -39,7 +42,8 @@ import { foundry } from "viem/chains"
 import {
   type OxideTokenContract,
   type ContractService,
-  type WithdrawalOptions,
+  type ExecutorRail,
+  type WithdrawalDeployment,
   BroadcasterContract,
   DEFAULT_CONTRACTS,
   getBroadcasterArtifact,
@@ -55,6 +59,14 @@ import {
   type TeeRegistration,
 } from "../tee/registerTeeSigner.js"
 import { LocalEnclave } from "../tee/local_enclave.js"
+import {
+  attestedEnclave,
+  enclaveKeysRecipe,
+  generateEnclaveKeys,
+  restoreEnclaveKeys,
+  type EnclaveKeys,
+  type EnclaveKeysRecipe,
+} from "../tee/sandboxEnclave.js"
 import { setupTest, testPxeDirectory } from "../helper.js"
 import { shareTokenImmutables } from "./sandboxTokenImmutables.js"
 import { lightWorld, memoSetup, snapshotKey } from "../../lightnode/snapshots.js"
@@ -99,6 +111,8 @@ export type SandboxTeePortalStackOptions = {
   existingTestToken?: Address
   /** Signs the stack's L1 txs; the minter of `existingTestToken`. Default: a fresh funded key. */
   relayerPrivateKey?: Hex
+  /** The key requests to the TEE are sealed to. Default: `teeSigner`'s own, which opens nothing. */
+  encryptionPublicKey?: P256PublicKey
 }
 
 /**
@@ -143,6 +157,7 @@ export async function tryDeploySandboxTeePortalStack(
     transport: http(httpUrl),
   })
 
+  const encryptionPublicKey = options.encryptionPublicKey ?? teeSigner.encryptionPublicKey
   const l1Block = await publicClient.getBlock()
   const l1Deployment = await deploySandboxOxidePortalStack(
     relayerWallet,
@@ -155,7 +170,7 @@ export async function tryDeploySandboxTeePortalStack(
       // the field for the post-registration eth-address lookup helpers, but the
       // fixture no longer takes it as a separate input.
       ethAddress: teeSigner.ethAddress,
-      encryptionPublicKey: teeSigner.encryptionPublicKey,
+      encryptionPublicKey,
     },
     {
       relayerPrivateKey,
@@ -175,7 +190,11 @@ export async function tryDeploySandboxTeePortalStack(
     },
   )
   const teeRegistration = await registerTeeSigner({
-    signer: teeSigner,
+    signer: {
+      publicKey: teeSigner.publicKey,
+      ethAddress: teeSigner.ethAddress,
+      encryptionPublicKey,
+    },
     teeRegistry: l1Deployment.teeRegistry,
     fixture: l1Deployment.fixture,
     l1Client: createExtendedL1Client([httpUrl], relayerPrivateKey, foundry),
@@ -375,6 +394,13 @@ export async function l1DepositAndClaimPrivateBalance(params: {
   return deposit
 }
 
+/** The sandbox's burn to its recipient, which a release offer completes into a `WithdrawalOptions`. */
+export type SandboxWithdrawal = {
+  /** The deployment, before aztec-relay's `OxideWithdrawer` is deployed for it. */
+  tuple: WithdrawalDeployment & { l2Broadcaster: string }
+  executorPayout: ExecutorRail
+}
+
 /**
  * Everything an oxide-token test needs after `beforeAll`: a wallet with three
  * Schnorr fixture accounts registered, the Nitro/TEE L1 stack deployed and the TEE
@@ -393,12 +419,14 @@ export type OxideTokenSandbox = {
   secretKeys: Fr[]
   tokenService: TokenService
   /** A burn to its recipient, as the wallet sends one: DAI through the `MultiStepExecutor`. */
-  withdrawal: WithdrawalOptions
+  withdrawal: SandboxWithdrawal
   tokenContract: OxideTokenContract
   /** The TEE signer the wallet signs with, registered for the token's portal. */
   teeSigner: RegisteredTeeSigner
   /** The same TEE's in-process key, bound to the token's portal. */
   localTeeSigner: LocalTeeSigner
+  /** The same TEE as an enclave, which answers the requests sealed to its registered key. */
+  enclave: EnclaveKeyMaterial
   portalDomain: PortalDomain
   oxideStack: SandboxTeePortalStack
   /** Spend-metadata resolver bound to the Schnorr fixture keys. */
@@ -447,6 +475,7 @@ type SandboxCore = {
   setup: Awaited<ReturnType<typeof setupTest>>
   relayerAccount: BaseAccount
   tokenService: TokenService
+  enclaveKeys: EnclaveKeys
   unlinked: LocalTeeSigner
   oxideStack: SandboxTeePortalStack
   tokenContract: OxideTokenContract
@@ -463,7 +492,7 @@ type SandboxRecipe = {
   bridgeSharedSecret: Fr
   broadcaster: AztecAddress
   tokenContract: AztecAddress
-  teeKey: unknown
+  enclaveKeys: EnclaveKeysRecipe
   relayerPrivateKey: Hex
   teeRegistration: TeeRegistration
   l1Deployment: Record<string, unknown>
@@ -482,11 +511,17 @@ function sandboxAccounts(setup: SandboxCore["setup"], opts: OxideTokenSandboxOpt
   return { relayerAccount, holderAccount }
 }
 
-const unlinkedLink = () => ({
-  l1Portal: EthAddress.ZERO,
-  l2Token: AztecAddress.ZERO,
-  teeRegistry: EthAddress.ZERO,
-})
+/** The TEE's signer over `keys`, before it is bound to a portal. */
+const unlinkedSigner = (keys: EnclaveKeys) =>
+  new LocalTeeSigner(
+    keys.signingKey,
+    PortalLink.from({
+      l1Portal: EthAddress.ZERO,
+      l2Token: AztecAddress.ZERO,
+      teeRegistry: EthAddress.ZERO,
+    }),
+    SignatureBudget.create(),
+  )
 
 /** Deploys and registers everything live: the PXE's accounts, the L1 stack and its TEE, the L2 token, the initial fund. */
 async function buildSandboxCore(opts: OxideTokenSandboxOptions): Promise<SandboxCore> {
@@ -497,9 +532,11 @@ async function buildSandboxCore(opts: OxideTokenSandboxOptions): Promise<Sandbox
 
   const rollupVersion = BigInt((await wallet.node.getNodeInfo()).rollupVersion)
   const tokenService = await TokenService.create(wallet, holderAccount)
-  const unlinked = LocalTeeSigner.random(unlinkedLink())
+  const enclaveKeys = await generateEnclaveKeys()
+  const unlinked = unlinkedSigner(enclaveKeys)
   const publisher = publishThrough(tokenService, relayerAccount)
   const oxideStack = await tryDeploySandboxTeePortalStack(node, unlinked, {
+    encryptionPublicKey: enclaveKeys.encryptionKeypair.publicKey,
     publishL2Token: publisher.publishL2Token,
     existingTestToken: opts.existingTestToken,
     relayerPrivateKey: opts.relayerPrivateKey,
@@ -547,6 +584,7 @@ async function buildSandboxCore(opts: OxideTokenSandboxOptions): Promise<Sandbox
     setup,
     relayerAccount,
     tokenService,
+    enclaveKeys,
     unlinked,
     oxideStack,
     tokenContract,
@@ -557,7 +595,7 @@ async function buildSandboxCore(opts: OxideTokenSandboxOptions): Promise<Sandbox
   }
 }
 
-function sandboxRecipe(core: SandboxCore): SandboxRecipe {
+async function sandboxRecipe(core: SandboxCore): Promise<SandboxRecipe> {
   const { portal, teeRegistry, portalFactory, ...l1Deployment } = core.oxideStack.l1Deployment
   return {
     rollupVersion: core.rollupVersion,
@@ -565,7 +603,7 @@ function sandboxRecipe(core: SandboxCore): SandboxRecipe {
     bridgeSharedSecret: core.bridgeSharedSecret,
     broadcaster: core.broadcaster,
     tokenContract: core.tokenContract.address,
-    teeKey: (core.unlinked as unknown as { privateKey: unknown }).privateKey,
+    enclaveKeys: await enclaveKeysRecipe(core.enclaveKeys),
     relayerPrivateKey: core.oxideStack.relayerPrivateKey,
     teeRegistration: core.oxideStack.teeRegistration,
     l1Deployment: {
@@ -596,14 +634,8 @@ async function restoreSandboxCore(
     tokenService as unknown as { requireBridgeContract(): Promise<OxideTokenContract> }
   ).requireBridgeContract()
 
-  // LocalTeeSigner takes its key only through the constructor; borrow the link and budget of a fresh one.
-  const fresh = LocalTeeSigner.random(unlinkedLink()) as unknown as {
-    portalLink: unknown
-    budget: unknown
-  }
-  const unlinked: LocalTeeSigner = new (LocalTeeSigner as unknown as new (
-    ...args: unknown[]
-  ) => LocalTeeSigner)(recipe.teeKey, fresh.portalLink, fresh.budget)
+  const enclaveKeys = await restoreEnclaveKeys(recipe.enclaveKeys)
+  const unlinked = unlinkedSigner(enclaveKeys)
 
   const publicClient = createPublicClient({
     chain: foundry,
@@ -638,6 +670,7 @@ async function restoreSandboxCore(
     setup,
     relayerAccount,
     tokenService,
+    enclaveKeys,
     unlinked,
     oxideStack,
     tokenContract,
@@ -745,6 +778,7 @@ async function finishSandbox(core: SandboxCore): Promise<OxideTokenSandbox> {
     tokenContract,
     teeSigner,
     localTeeSigner,
+    enclave: attestedEnclave(core.enclaveKeys, oxideStack.l1Deployment.fixture.attestationCose),
     portalDomain: sandboxPortalDomain(oxideStack, core.rollupVersion),
     oxideStack,
     resolveSpendMetadata,
@@ -786,7 +820,7 @@ export async function setupOxideTokenSandbox(
     pxeDirectory: () => testPxeDirectory(),
     build: async () => {
       const core = await buildSandboxCore(opts)
-      return { result: await finishSandbox(core), recipe: sandboxRecipe(core) }
+      return { result: await finishSandbox(core), recipe: await sandboxRecipe(core) }
     },
     restore: async (recipe: SandboxRecipe) => finishSandbox(await restoreSandboxCore(opts, recipe)),
   })

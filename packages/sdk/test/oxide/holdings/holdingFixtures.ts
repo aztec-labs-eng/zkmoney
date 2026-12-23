@@ -18,6 +18,7 @@ export const MAKER_PSM_ADAPTER = address(0xad4)
 export const UNISWAP_V3_ADAPTER = address(0xad5)
 export const MAIN_PORTAL = address(0x9001)
 export const HELD_PORTAL = address(0x9002)
+export const FEE_JAR = address(0x6a7)
 
 export const MULTI_STEP: MultiStepExecutor = {
   id: "fea-multistep-v6",
@@ -32,7 +33,13 @@ export const MULTI_STEP: MultiStepExecutor = {
 }
 
 const bridge = (underlying: Address, portal: Address) =>
-  ({ underlying, token: underlying, portal, l2Token: "0x01" } as unknown as OxideBridge)
+  ({
+    underlying,
+    token: underlying,
+    portal,
+    l2Token: "0x01",
+    tuple: { feeJar: FEE_JAR.toLowerCase() },
+  } as unknown as OxideBridge)
 
 /** A vault of `conversion`'s asset, as the core catalog reads it, its addresses in lower case. */
 export const vaultHolding = (conversion: Holding["conversion"]): Holding => ({
@@ -50,10 +57,10 @@ const base = {
   chainId: 1n,
   executor: EXECUTOR,
   portalDepositAdapter: PORTAL_DEPOSIT_ADAPTER,
-  base: { portal: MAIN_PORTAL, token: DAI },
+  base: { portal: MAIN_PORTAL, token: DAI, feeJar: FEE_JAR },
 }
 
-const held = (asset: Address) => ({ portal: HELD_PORTAL, token: VAULT, asset })
+const held = (asset: Address) => ({ portal: HELD_PORTAL, token: VAULT, asset, feeJar: FEE_JAR })
 
 /** A vault of DAI, with no conversion. */
 export const DAI_VAULT: HoldingDeployment = { ...base, held: held(DAI) }

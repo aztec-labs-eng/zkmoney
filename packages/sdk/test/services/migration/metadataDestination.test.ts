@@ -16,7 +16,6 @@ const tuple = {
   portal: addr(6),
   namePortal: addr(8),
   token: addr(9),
-  operationExecutor: addr(11),
 } as unknown as OxideEnvTuple
 
 it("reads the settlement token from the portal's asset", async () => {

@@ -18,7 +18,10 @@ import {
 } from "../tee/sponsoredTeeOperation.js"
 import { MAX_SPONSORED_CALLS } from "../../feePaymentMethod/claimFpc/sponsoredCall.js"
 import { sponsoredAccounts } from "../claimFpc/sponsoredAccounts.js"
-import { claimFpcPolicySponsorsAnyCall } from "../../feePaymentMethod/claimFpc/claimSponsoredCall.js"
+import {
+  claimFpcPolicySponsorsAnyCall,
+  type ClaimFpcRailPolicy,
+} from "../../feePaymentMethod/claimFpc/claimSponsoredCall.js"
 import {
   type ClaimSponsorContext,
   type PreauthorizedIntents,
@@ -27,6 +30,7 @@ import {
   preauthorizedBatch,
   contractClassWitness,
   registerSponsorFpc,
+  giftVoucherCharge,
   giftVoucherInteraction,
   linkChainInfo,
 } from "../claimFpc/claimSponsor.js"
@@ -560,71 +564,6 @@ export class PaylinkService extends ServiceBase {
     )
 
     return result
-  }
-
-  /**
-   * Fee-paying `claim_to_l1`: burns the escrow straight to an Ethereum address (see
-   * {@link ClaimToL1Args}) through the same `outerCall` TEE pipeline as `claimPaylink`. The
-   * burn publishes the recipient and amount, so the claim is visible to anyone holding the link.
-   */
-  public async claimPaylinkToL1(
-    claimParams: PaylinkParams,
-    args: ClaimToL1Args,
-    options?: MethodOptions,
-  ): Promise<{
-    txPromise: Promise<{ txHash: string; receipt: TxReceipt }>
-    txHash: Promise<string>
-  }> {
-    const paylinkType = claimParams.paylinkType as ContractName
-    const {
-      contract: escrow,
-      instance,
-      keys,
-      depositTxHash,
-    } = await this.reconstructPaylinkContract(claimParams)
-
-    const { amount } = await this.readEscrowNote(escrow, claimParams)
-    const token = (await this.tokenService.getTokenContract()).address
-    const payout = await planPayout(
-      this.wallet,
-      this.contractService,
-      token,
-      { from: escrow.address, recipient: args.l1Recipient, amount, proverTip: args.proverTip },
-      args.withdrawal,
-    )
-    const interaction = escrow.methods.claim_to_l1!(
-      ...(await paylinkL1ClaimArgs(
-        paylinkType,
-        { executor: payout.executor, userPayload: payout.userPayload },
-        args.proverTip,
-      )),
-      ...(await this.claimTerms(escrow, claimParams)),
-    )
-    const submitContext = this.buildClaimSubmitContext({
-      paylinkInstance: instance,
-      paylinkKeys: keys,
-      depositTxHash,
-      feePaymentMethod: options?.sendOptions?.fee?.paymentMethod,
-    })
-    const { initFn, buildResult, sendOptions } = await preparePaylinkClaimSubmit({
-      wallet: this.wallet,
-      node: this.wallet.node,
-      interaction,
-      batchSender: this.sender.getAddress(),
-      submitContext,
-      options,
-      withdrawal: nestedWithdrawal(payout, {
-        from: escrow.address,
-        amount,
-        proverTip: args.proverTip,
-      }),
-    })
-    return this.sendAndWait(initFn, buildResult, {
-      sendOptions,
-      profile: options?.profile,
-      operationId: options?.operationId,
-      kind: options?.kind,
-    })
   }
 
   /**
@@ -1250,11 +1189,11 @@ export class PaylinkService extends ServiceBase {
       memo?: string
       senderTag?: string
       /**
-       * Hand one use of the creator's allowance to the escrow as a single-use note on the named
-       * rail, so a link holder with no account can exit to Ethereum (`exitPaylinkWithVoucher`).
-       * Rides the create batch as `gift_voucher`, filling it to `MAX_SPONSORED_CALLS`.
+       * Give the escrow a single-use note on this rail, paid from the creator's allowance, so a
+       * link holder with no account can exit to Ethereum (`exitPaylinkWithVoucher`). Rides the
+       * create batch as `gift_voucher`, filling it to `MAX_SPONSORED_CALLS`.
        */
-      voucher?: { railId: number }
+      voucher?: ClaimFpcRailPolicy
     },
     sponsor: PaylinkSponsorContext,
     options?: {
@@ -1387,17 +1326,12 @@ export class PaylinkService extends ServiceBase {
           ...(announce ? [announce] : []),
           ...(args.voucher
             ? [
-                // The gift spends a use of the payer's subscription.
-                giftVoucherInteraction(
-                  this.wallet,
-                  sponsor,
-                  paying.args.user,
-                  instance.address,
-                  args.voucher.railId,
-                ),
+                // The payer's allowance pays for the gift.
+                giftVoucherInteraction(this.wallet, sponsor, instance.address, args.voucher),
               ]
             : []),
         ],
+        charge: args.voucher ? giftVoucherCharge(args.voucher) : 0n,
         gate: sponsor.subscribe?.gate,
       },
     )
@@ -1411,7 +1345,6 @@ export class PaylinkService extends ServiceBase {
       sendMessagesAs: user,
       additionalScopes: [...paying.scopes, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
-      fee: op.sendOpts.fee,
       operationId: options?.operationId,
       kind: "paylink-create",
       onTxHash: options?.onTxHash,
@@ -1504,6 +1437,7 @@ export class PaylinkService extends ServiceBase {
       ).address,
       { from: prepared.escrow.address, recipient: l1Recipient, amount, proverTip: args.proverTip },
       args.withdrawal,
+      sponsor,
     )
     const claimArgs = await paylinkL1ClaimArgs(
       claimParams.paylinkType,
@@ -1552,6 +1486,7 @@ export class PaylinkService extends ServiceBase {
         proverTip: withdraw.proverTip,
       },
       withdraw.withdrawal,
+      sponsor,
     )
     // The claim, the extra broadcasts, the finalization request the TEE batch appends, and
     // `publish_da`.
@@ -1675,6 +1610,7 @@ export class PaylinkService extends ServiceBase {
           authwitNonce: Fr.random(),
         },
         withdraw.withdrawal,
+        sponsor,
       ))
     const intentHashes = [intentHash]
     if (withdrawOp) {
@@ -1748,7 +1684,6 @@ export class PaylinkService extends ServiceBase {
         ...op.sendOpts.additionalScopes,
       ],
       finalize: op.sendOpts.finalize,
-      fee: op.sendOpts.fee,
       operationId: options?.operationId,
       kind: "paylink-claim",
       onTxHash: options?.onTxHash,
@@ -1886,7 +1821,6 @@ export class PaylinkService extends ServiceBase {
       sendMessagesAs: user,
       additionalScopes: [...paying.scopes, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
-      fee: op.sendOpts.fee,
       operationId: options?.operationId,
       kind: "paylink-refund",
       onTxHash: options?.onTxHash,

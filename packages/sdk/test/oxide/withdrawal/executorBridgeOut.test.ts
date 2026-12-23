@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { ETH_USD_FEED_DECIMALS } from "@obsidion/app-client/eth_usd_price_feed.js"
 import {
   AcrossAdapterAbi,
   MakerPsmAdapterAbi,
@@ -13,14 +12,12 @@ import {
   decodeFunctionData,
   getAddress,
   hexToBytes,
-  isAddressEqual,
-  parseGwei,
   type Address,
   type Hex,
   type PublicClient,
   type StateOverride,
 } from "viem"
-import { mappingSlot } from "../../../src/oxide/tip/balanceSlot.js"
+import { mappingSlot } from "../../../src/oxide/holdings/balanceSlot.js"
 import { assertRouteOnExecutor } from "../../../src/oxide/holdings/holdingDeployment.js"
 import {
   stableConversionMinOut,
@@ -54,7 +51,6 @@ const args = (token: "USDC" | "USDT"): ExecutorBridgeOutArgs => ({
   from: AztecAddress.ZERO,
   amount: 100n * 10n ** 18n,
   proverTip: 10n ** 16n,
-  relayerTip: 10n ** 18n,
   fee: FEE,
   recovery: { salt: Fr.random(), account: RECOVERY },
   nonce: NONCE,
@@ -62,12 +58,15 @@ const args = (token: "USDC" | "USDT"): ExecutorBridgeOutArgs => ({
 
 describe("buildExecutorBridgeOut", () => {
   it.each([
-    ["USDC", ADAPTERS.makerPsm],
-    ["USDT", ADAPTERS.curve],
+    ["USDC", ADAPTERS.makerPsm, undefined],
+    ["USDT", ADAPTERS.curve, "BRIDGE_OUT_USDT"],
   ] as const)(
-    "pays the fee jar, converts DAI to %s and deposits it on Across, refunding the recovery account",
-    (token, conversion) => {
-      const { operation, payload } = buildExecutorBridgeOut(DEPLOYMENT, args(token))
+    "tips no relayer, pays the fee jar, converts DAI to %s and deposits it on Across, refunding the recovery account",
+    (token, conversion, measured) => {
+      const built = buildExecutorBridgeOut(DEPLOYMENT, args(token))
+      const { operation, payload } = built
+      expect(built.measured).toBe(measured)
+      expect(payload.relayerTip).toBe(0n)
       expect(payload.transfers).toEqual([{ amount: FEE, recipient: DEPLOYMENT.feeJar }])
       expect(payload.steps.map((step) => step.target)).toEqual([conversion, ADAPTERS.across])
       const { args: deposit } = decodeFunctionData({
@@ -92,6 +91,11 @@ describe("buildExecutorBridgeOut", () => {
       ).not.toThrow()
     },
   )
+
+  it("names no measured release for a token its gas was not measured with", () => {
+    const built = buildExecutorBridgeOut({ ...DEPLOYMENT, token: at(0xda) }, args("USDT"))
+    expect(built.measured).toBe(undefined)
+  })
 
   it("refuses a chain Across has no route to", () => {
     expect(() => buildExecutorBridgeOut(DEPLOYMENT, { ...args("USDC"), chainId: 9 })).toThrow(
@@ -124,9 +128,7 @@ describe("decodeExecutorBridgeOut", () => {
 })
 
 describe("quoteExecutorBridgeOut", () => {
-  const NOW = 1_800_000_000n
   const BALANCE_SLOT = 3n
-  const FEED = at(0xfe)
   const AMOUNT = 100n * 10n ** 18n
   const PROVER_TIP = 10n ** 16n
 
@@ -143,7 +145,7 @@ describe("quoteExecutorBridgeOut", () => {
       }),
     )
 
-  /** An ETH/USD feed, and an executor whose Lite PSM pays `poolPays` USDC for the DAI. */
+  /** An executor whose Lite PSM pays `poolPays` USDC for the DAI. */
   function fakeChain(poolPays: bigint) {
     const readContract = async ({
       address: target,
@@ -156,19 +158,11 @@ describe("quoteExecutorBridgeOut", () => {
       args?: readonly unknown[]
       stateOverride?: StateOverride
     }) => {
-      switch (functionName) {
-        case "latestRoundData":
-          return [0n, 2_000n * 10n ** ETH_USD_FEED_DECIMALS, 0n, NOW, 0n]
-        case "decimals":
-          return isAddressEqual(target, FEED) ? 8 : 18
-        case "balanceOf": {
-          const wanted = mappingSlot(callArgs[0] as Address, BALANCE_SLOT)
-          const hit = stateOverride?.[0]?.stateDiff?.find((entry) => entry.slot === wanted)
-          return hit ? BigInt(hit.value) : 0n
-        }
-        default:
-          throw new Error(`unexpected read ${functionName} on ${target}`)
-      }
+      if (functionName !== "balanceOf")
+        throw new Error(`unexpected read ${functionName} on ${target}`)
+      const wanted = mappingSlot(callArgs[0] as Address, BALANCE_SLOT)
+      const hit = stateOverride?.[0]?.stateDiff?.find((entry) => entry.slot === wanted)
+      return hit ? BigInt(hit.value) : 0n
     }
     const simulateBlocks = async ({
       blocks: [block],
@@ -197,13 +191,11 @@ describe("quoteExecutorBridgeOut", () => {
       getChainId: async () => 1,
       readContract,
       simulateBlocks,
-      getBlock: async () => ({ number: 7n, baseFeePerGas: parseGwei("10"), timestamp: NOW }),
-      estimateMaxPriorityFeePerGas: async () => parseGwei("1"),
     }) as unknown as PublicClient
   }
 
   const quote = (client: PublicClient) =>
-    quoteExecutorBridgeOut(client, { feed: FEED }, DEPLOYMENT, {
+    quoteExecutorBridgeOut(client, DEPLOYMENT, {
       token: "USDC",
       chainId: 42_161,
       amount: AMOUNT,
@@ -211,19 +203,15 @@ describe("quoteExecutorBridgeOut", () => {
       fee: FEE,
     })
 
-  /** The conversion floor a burn of `AMOUNT` carries at the simulation's one-unit tip. */
-  const floor = stableConversionMinOut({
-    amount: AMOUNT,
-    proverTip: PROVER_TIP,
-    fee: FEE,
-    relayerTip: 1n,
-  })
+  /** The conversion floor a burn of `AMOUNT` carries. */
+  const floor = stableConversionMinOut({ amount: AMOUNT, proverTip: PROVER_TIP, fee: FEE })
 
-  it("prices a route whose pool pays the burn's conversion floor", async () => {
+  it("prices a route whose pool pays the burn's conversion floor, off what the fee and the prover tip leave", async () => {
     acrossFees()
-    const { tip, minReceived } = await quote(fakeChain(floor))
-    expect(tip.relayerTip).toBeGreaterThan(0n)
-    expect(minReceived).toBeGreaterThan(0n)
+    const { acrossFee, minReceived } = await quote(fakeChain(floor))
+    // 0.1% of the deposit at the peg, then twice the 10,000-unit gas fee.
+    expect(acrossFee).toBe((AMOUNT - PROVER_TIP - FEE) / 10n ** 15n + 20_000n)
+    expect(minReceived).toBe(floor - acrossFee)
   })
 
   it("refuses a route whose pool pays under the burn's conversion floor", async () => {

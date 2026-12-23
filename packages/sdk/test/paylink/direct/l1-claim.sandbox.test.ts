@@ -1,276 +1,184 @@
 /**
- * PaylinkDirect.claim_to_l1 through `PaylinkService.claimPaylinkToL1`: bearer claim straight to an
- * Ethereum address.
+ * PaylinkDirect.claim_to_l1 through `exitPaylinkWithVoucher`: a bearer's claim straight to an
+ * Ethereum address, paid by the link's voucher.
  *
- * Proves the burn publishes one enclave-signed withdrawal for the escrow amount, consumes the
- * escrow nullifier, and that a rejected claim leaves the creator's refund path open.
- *
- * Prerequisites: aztec start --local-network + Anvil on L1_RPC_URL.LOCAL
+ * Proves the burn publishes one enclave-signed withdrawal for the escrow amount, which the relayer
+ * releases on Ethereum, consumes the escrow nullifier, and that a rejected claim leaves the voucher
+ * and the creator's refund path open.
  */
-
 import { beforeAll, it, describe, expect } from "vitest"
-import type { BaseAccount } from "@aztec-labs/aztec.js/account"
-import { type AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import type { PaylinkWindow } from "@obsidion/core/types"
-import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { type ContractArtifact, loadContractArtifact } from "@aztec-labs/stdlib/abi"
-import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
-import type { ContractInstanceWithAddress } from "@aztec-labs/aztec.js/contracts"
 import { TxHash } from "@aztec-labs/stdlib/tx"
-import { readFileSync } from "fs"
-import { resolve } from "path"
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 
+import { TIMEOUT, getChainTimestamp } from "../../utils/index.js"
 import {
-  RECEIVER_ACCOUNT_INDEX,
-  SENDER_ACCOUNT_INDEX,
-  setupAdditionalPXE,
-  waitForPaylinkDepositMined,
-  getChainTimestamp,
-} from "../../utils/index.js"
-import {
-  setupOxideTokenSandbox,
-  type OxideTokenSandbox,
-} from "../../utils/oxide/oxideTokenSandbox.js"
+  setupPaylinkVouchers,
+  type PaylinkVoucherFixture,
+} from "../../utils/claimFpc/paylinkVoucherFixture.js"
 import {
   escrowBalance,
   escrowInstance,
   readEscrowL1Claim,
-  waitForBalance,
-  ZERO_TIPS,
-  type L1ClaimTips,
 } from "../../utils/paylink/paylinkL1Claim.js"
-import { type ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
-import { PaylinkService, type PaylinkParams } from "../../../src/services/paylink/PaylinkService.js"
+import { HARNESS_WITHDRAWAL_FEE } from "../../utils/tee/oxidePortalHarness.js"
+import type { PaylinkParams } from "../../../src/services/paylink/PaylinkService.js"
+import type { RequestedRelay } from "../../../src/relay/index.js"
 import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
-import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
-import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 
 const L1_RECIPIENT = EthAddress.fromString("0x1111111111111111111111111111111111111111")
-// Above WITHDRAW_RELAYER_TIP, which the executor pays out of the burn.
+// Above the release's fee, which the executor pays out of the burn.
 const AMOUNT = 10n ** 18n
 
 describe("PaylinkDirect: claim_to_l1", () => {
-  let sandbox: OxideTokenSandbox
-  let wallet: ObsidionWalletTest
-  let senderAccount: BaseAccount
-  let recipientAccount: BaseAccount
-  let contractService: ContractService
-  let token: AztecAddress
-  let tokenService: TokenService
-  let node: AztecNode
-  let paylinkService: PaylinkService
-  let receiverWallet: ObsidionWalletTest
-  let receiverTokenService: TokenService
-  let receiverPaylinkService: PaylinkService
-  let resolveSpendMetadata: SpendMetadataResolver
-  let resolveDepositSpendMetadata: DepositSpendMetadataResolver
+  let v: PaylinkVoucherFixture
 
   beforeAll(async () => {
-    sandbox = await setupOxideTokenSandbox({
-      relayerAccountIndex: SENDER_ACCOUNT_INDEX,
-      holderAccountIndex: SENDER_ACCOUNT_INDEX,
-      initialFundHuman: "1000",
-    })
-    wallet = sandbox.wallet
-    contractService = sandbox.contractService
-    tokenService = sandbox.tokenService
-    resolveSpendMetadata = sandbox.resolveSpendMetadata
-    resolveDepositSpendMetadata = sandbox.resolveDepositSpendMetadata
-    node = sandbox.node
-    token = sandbox.tokenContract.address
-    const tokenArtifact: ContractArtifact = await contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.oxideToken,
-    )
-    const tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
-
-    senderAccount = sandbox.accounts[SENDER_ACCOUNT_INDEX]!
-    recipientAccount = sandbox.accounts[RECEIVER_ACCOUNT_INDEX]!
-
-    const artifactJsonPath = resolve(
-      __dirname,
-      "../../../../contracts/src/artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json",
-    )
-    const freshArtifact = loadContractArtifact(
-      JSON.parse(readFileSync(artifactJsonPath, "utf-8")) as NoirCompiledContract,
-    )
-    contractService.overrideArtifact(DEFAULT_CONTRACTS.paylinkDirect, freshArtifact)
-
-    await wallet.setAccounts([senderAccount])
-    paylinkService = new PaylinkService(
-      wallet,
-      senderAccount,
-      tokenService,
-      contractService,
-      sandbox.teeSigner,
-    )
-
-    const receiverSetup = await setupAdditionalPXE(wallet)
-    recipientAccount = receiverSetup.accounts[RECEIVER_ACCOUNT_INDEX]!
-    receiverWallet = receiverSetup.wallet
-    receiverTokenService = await TokenService.create(
-      receiverWallet,
-      recipientAccount,
-      token,
-      sandbox.teeSigner,
-    )
-    await receiverWallet.pxe.registerContractClass(tokenArtifact)
-    await receiverWallet.pxe.registerContract(tokenInstance)
-    await receiverWallet.setAccounts([recipientAccount])
-    receiverPaylinkService = new PaylinkService(
-      receiverWallet,
-      recipientAccount,
-      receiverTokenService,
-      contractService,
-      sandbox.teeSigner,
-    )
+    v = await setupPaylinkVouchers({ funds: AMOUNT * 8n, vouchers: 6 })
   }, 600_000)
 
-  async function createDirectPaylink(window: PaylinkWindow) {
-    const balanceBefore = await tokenService.getBalance(senderAccount)
-    const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect)
-    const params = await paylinkService.createPaylinkContract(
-      {
-        amount: AMOUNT,
-        hash: commitment,
-        token,
-        window,
-        masterSecret: Fr.random(),
-      },
-      DEFAULT_CONTRACTS.paylinkDirect,
-      { resolveSpendMetadata, resolveDepositSpendMetadata },
-    )
-    await waitForPaylinkDepositMined(node, params)
-    await waitForBalance(tokenService, senderAccount, balanceBefore - AMOUNT)
-    return params
+  /** A vouchered link, and a wallet that holds it alone. */
+  async function vouchered(window?: PaylinkWindow) {
+    const params = await v.createLink({ amount: AMOUNT, voucher: true, window })
+    return { params, holder: await v.linkHolder() }
   }
 
-  async function openWindow(): Promise<PaylinkWindow> {
-    const until = BigInt((await getChainTimestamp(node)) + 86400)
-    return { fromClaimable: 0n, untilClaimable: until, refundableUntil: until }
-  }
-
-  async function claimToL1(
+  /** The holder's exit, and the releases its batch requested. */
+  async function exitToL1(
+    holder: ObsidionWalletTest,
     params: PaylinkParams,
-    l1Recipient: EthAddress,
-    tips: L1ClaimTips = ZERO_TIPS,
-  ): Promise<{ txHash: TxHash; instance: ContractInstanceWithAddress }> {
-    const instance = await escrowInstance(receiverPaylinkService, params)
-    // The claimer reads an escrow the creator's wallet just made.
-    await receiverWallet.advance()
-    const result = await receiverPaylinkService.claimPaylinkToL1(params, {
-      l1Recipient,
-      withdrawal: sandbox.withdrawal,
+    exit: { l1Recipient?: EthAddress; proverTip?: bigint } = {},
+  ): Promise<{ txHash: TxHash; relays: RequestedRelay[] }> {
+    const { l1Recipient = L1_RECIPIENT, ...tips } = exit
+    const relays: RequestedRelay[] = []
+    const { txHash } = await v.exitLink(holder, params, l1Recipient, {
       ...tips,
+      onTxHash: (_hash, tx) => {
+        relays.push(...(tx.relays ?? []))
+        return Promise.resolve()
+      },
     })
-    const { txHash } = await result.txPromise
-    return { txHash: TxHash.fromString(txHash), instance }
+    return { txHash: TxHash.fromString(txHash), relays }
   }
 
-  async function isClaimed(params: PaylinkParams) {
-    return receiverPaylinkService.isPaylinkClaimed(params)
-  }
+  const claimToL1 = async (...exit: Parameters<typeof exitToL1>): Promise<TxHash> =>
+    (await exitToL1(...exit)).txHash
 
-  async function refund(params: PaylinkParams) {
-    const result = await paylinkService.refundPaylink(params)
-    await result.txHash
-    await result.txPromise
-  }
+  const isClaimed = (params: PaylinkParams) => v.paylinkService.isPaylinkClaimed(params)
 
-  it("burns the escrow to L1 with an enclave-signed withdrawal", async () => {
-    const params = await createDirectPaylink(await openWindow())
-    expect(await isClaimed(params)).toBe(false)
+  it(
+    "burns the escrow to L1 with an enclave-signed withdrawal that carries the caller's prover tip, and the relayer releases it",
+    async () => {
+      const { params, holder } = await vouchered()
+      expect(await isClaimed(params)).toBe(false)
+      // The creator's wallet holds the escrow's keys.
+      const { address: escrow } = await escrowInstance(v.paylinkService, params)
+      const escrowFunds = () => escrowBalance(v.creatorTokens, escrow, v.creator.getAddress())
+      expect(await escrowFunds()).toBe(AMOUNT)
 
-    const { txHash, instance } = await claimToL1(params, L1_RECIPIENT)
+      // An address nothing else pays: what it holds on Ethereum is this burn's payout.
+      const recipient = privateKeyToAccount(generatePrivateKey()).address
+      const { txHash, relays } = await exitToL1(holder, params, {
+        l1Recipient: EthAddress.fromString(recipient),
+        proverTip: 1n,
+      })
 
-    expect(await isClaimed(params)).toBe(true)
-    const published = await readEscrowL1Claim(sandbox, txHash, params, receiverWallet)
-    expect(published).toHaveLength(1)
-    const w = published[0]!
-    expect(w.recipient.toString().toLowerCase()).toBe(L1_RECIPIENT.toString().toLowerCase())
-    expect(w.amount).toBe(AMOUNT)
-    expect(w.relayerTip).toBe(WITHDRAW_RELAYER_TIP)
-    expect(w.proverTip).toBe(0n)
-    expect(w.signedByEnclave).toBe(true)
+      expect(await isClaimed(params)).toBe(true)
+      const published = await readEscrowL1Claim(v.sandbox, txHash, params, holder)
+      expect(published).toHaveLength(1)
+      const w = published[0]!
+      expect(w.recipient.toString().toLowerCase()).toBe(recipient.toLowerCase())
+      expect(w.amount).toBe(AMOUNT)
+      expect(w.relayerTip).toBe(0n)
+      expect(w.proverTip).toBe(1n)
+      expect(w.signedByEnclave).toBe(true)
 
-    expect(
-      await escrowBalance(receiverTokenService, instance.address, recipientAccount.getAddress()),
-    ).toBe(0n)
-  }, 300_000)
+      // The creator's wallet reads at the block of its own last send, which the exit follows.
+      await v.sandbox.wallet.advance()
+      expect(await escrowFunds()).toBe(0n)
 
-  it("carries a caller-chosen prover tip out of the L1 payout", async () => {
-    const params = await createDirectPaylink(await openWindow())
-    const { txHash } = await claimToL1(params, L1_RECIPIENT, { proverTip: 1n })
-    const [w] = await readEscrowL1Claim(sandbox, txHash, params, receiverWallet)
-    expect(w!.amount).toBe(AMOUNT)
-    expect(w!.relayerTip).toBe(WITHDRAW_RELAYER_TIP)
-    expect(w!.proverTip).toBe(1n)
-    expect(w!.signedByEnclave).toBe(true)
-  }, 300_000)
+      // The relayer runs the release the exit requested. The portal keeps the prover's tip, and the
+      // executor pays the recipient the rest but its fee.
+      expect(relays).toHaveLength(1)
+      await v.runRelease(relays[0]!)
+      expect(await v.l1Balance(recipient)).toBe(AMOUNT - 1n - HARNESS_WITHDRAWAL_FEE)
+    },
+    TIMEOUT * 3,
+  )
 
-  it("rejects a second claim of any kind after the L1 claim", async () => {
-    const params = await createDirectPaylink(await openWindow())
-    await claimToL1(params, L1_RECIPIENT)
+  it(
+    "rejects a second claim of any kind after the L1 claim",
+    async () => {
+      const { params, holder } = await vouchered()
+      await claimToL1(holder, params)
 
-    await expect(claimToL1(params, L1_RECIPIENT)).rejects.toThrow()
-    await expect(
-      (async () => {
-        const r = await receiverPaylinkService.claimPaylink(
-          DEFAULT_CONTRACTS.paylinkDirect,
-          params,
-          {},
-        )
-        await r.txPromise
-      })(),
-    ).rejects.toThrow()
-  }, 400_000)
+      // The exit spent the voucher with the escrow.
+      await expect(claimToL1(holder, params)).rejects.toThrow(/no allowance on this rail/)
+      // Nor does a registered account's own allowance buy a claim of the spent escrow.
+      await expect(
+        v.paylinkService.claimSponsoredPaylink(params, v.sponsorOn(v.registeredRail)),
+      ).rejects.toThrow(/Balance too low/)
+    },
+    TIMEOUT * 4,
+  )
 
-  it("rejects a claim after the window closes and leaves the expired refund open", async () => {
-    const params = await createDirectPaylink({
-      fromClaimable: 0n,
-      untilClaimable: 1n,
-      refundableUntil: 0n,
-    })
-    await expect(claimToL1(params, L1_RECIPIENT)).rejects.toThrow()
-    expect(await isClaimed(params)).toBe(false)
+  it.each([
+    {
+      name: "after the window closes and leaves the expired refund open",
+      window: (): PaylinkWindow => ({ fromClaimable: 0n, untilClaimable: 1n, refundableUntil: 0n }),
+      // The claim's tx expires with the window, so the node takes none after it.
+      refusal: /expiration timestamp/,
+    },
+    {
+      name: "before the window opens and leaves the in-window refund open",
+      window: (now: bigint): PaylinkWindow => ({
+        fromClaimable: now + 86400n,
+        untilClaimable: now + 86500n,
+        refundableUntil: now + 86500n,
+      }),
+      refusal: /window not open/,
+    },
+  ])(
+    "rejects a claim $name",
+    async ({ window, refusal }) => {
+      const now = BigInt(await getChainTimestamp(v.sandbox.node))
+      const { params, holder } = await vouchered(window(now))
+      await expect(claimToL1(holder, params)).rejects.toThrow(refusal)
+      expect(await isClaimed(params)).toBe(false)
+      expect(await v.voucherUses(holder, params)).toBe(1)
 
-    const before = await tokenService.getBalance(senderAccount)
-    await refund(params)
-    expect(await tokenService.getBalance(senderAccount)).toBeGreaterThan(before)
-  }, 300_000)
+      const before = await v.creatorTokens.getBalance()
+      await v.paylinkService.refundSponsoredPaylink(params, v.sponsorOn(v.registeredRail))
+      expect(await v.creatorTokens.getBalance()).toBe(before + AMOUNT)
+    },
+    TIMEOUT * 3,
+  )
 
-  it("rejects a claim before the window opens and leaves the in-window refund open", async () => {
-    const now = BigInt(await getChainTimestamp(node))
-    const params = await createDirectPaylink({
-      fromClaimable: now + 86400n,
-      untilClaimable: now + 86500n,
-      refundableUntil: now + 86500n,
-    })
-    await expect(claimToL1(params, L1_RECIPIENT)).rejects.toThrow()
-    expect(await isClaimed(params)).toBe(false)
+  it.each([
+    {
+      name: "a zero L1 recipient",
+      exit: { l1Recipient: EthAddress.ZERO },
+      refusal: /must not be zero/,
+    },
+    {
+      name: "a prover tip above the amount",
+      exit: { proverTip: AMOUNT + 1n },
+      refusal: /prover tip exceeds/,
+    },
+  ])(
+    "rejects $name without consuming the note",
+    async ({ exit, refusal }) => {
+      const { params, holder } = await vouchered()
+      await expect(claimToL1(holder, params, exit)).rejects.toThrow(refusal)
+      expect(await isClaimed(params)).toBe(false)
+      expect(await v.voucherUses(holder, params)).toBe(1)
 
-    const before = await tokenService.getBalance(senderAccount)
-    await refund(params)
-    expect(await tokenService.getBalance(senderAccount)).toBeGreaterThan(before)
-  }, 300_000)
-
-  it("rejects a zero L1 recipient without consuming the note", async () => {
-    const params = await createDirectPaylink(await openWindow())
-    await expect(claimToL1(params, EthAddress.ZERO)).rejects.toThrow(/must not be zero/)
-    expect(await isClaimed(params)).toBe(false)
-
-    const { txHash } = await claimToL1(params, L1_RECIPIENT)
-    const [w] = await readEscrowL1Claim(sandbox, txHash, params, receiverWallet)
-    expect(w!.signedByEnclave).toBe(true)
-  }, 400_000)
-
-  it("rejects a prover tip above the amount without consuming the note", async () => {
-    const params = await createDirectPaylink(await openWindow())
-    await expect(claimToL1(params, L1_RECIPIENT, { proverTip: AMOUNT + 1n })).rejects.toThrow()
-    expect(await isClaimed(params)).toBe(false)
-
-    await claimToL1(params, L1_RECIPIENT)
-    expect(await isClaimed(params)).toBe(true)
-  }, 400_000)
+      const txHash = await claimToL1(holder, params)
+      const [w] = await readEscrowL1Claim(v.sandbox, txHash, params, holder)
+      expect(w!.signedByEnclave).toBe(true)
+      expect(await isClaimed(params)).toBe(true)
+    },
+    TIMEOUT * 4,
+  )
 })

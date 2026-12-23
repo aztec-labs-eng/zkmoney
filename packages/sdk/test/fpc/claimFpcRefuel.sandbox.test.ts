@@ -6,9 +6,10 @@
  *     password hash matches the circuit's (`configure` would revert on a mismatch).
  *  2. `refuel`: a FeeJuicePortal deposit to the FPC with the config's PUBLIC claim secret is
  *     claimable by a bare NO_FROM tx, fee-paid by the claimed juice itself.
- *  3. `FpcRefuelService`: reads the claim secret, names the nullifier a claim leaves, and tops
- *     the FPC up end to end, also from a deposit too small for the FPC's fee-per-gas. Finding the
- *     deposit is front-core's scan.
+ *  3. `refuel` refuses a claim that declares more gas than a refuel uses, or that can cost more
+ *     than it claims.
+ *  4. `FpcRefuelService`: reads the claim secret, names the nullifier a claim leaves, and tops
+ *     the FPC up end to end. Finding the deposit is front-core's scan.
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM, type BaseAccount } from "@aztec-labs/aztec.js/account"
@@ -22,19 +23,20 @@ import { createEthereumChain } from "@aztec-labs/ethereum/chain"
 import { FeeJuicePortalAbi } from "@aztec-foundation/l1-artifacts/FeeJuicePortalAbi"
 import { computeSecretHash } from "@aztec-labs/stdlib/hash"
 import { computeFeePayerBalanceStorageSlot } from "@aztec-labs/protocol-contracts/fee-juice"
+import { Gas } from "@aztec-labs/stdlib/gas"
 import { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { getContract, parseEventLogs, type Hex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { ClaimFPCContract, claimFpcRefuelGas } from "@obsidion/contracts"
-import { L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
+import { FEE_MULTIPLIER, L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
 import type { TxHash } from "@aztec-labs/stdlib/tx"
 import {
+  CLAIM_FPC_REFUEL_GAS,
   claimFpcRefuelFee,
   claimFpcRefuelFees,
   claimFpcRefuelMaxFee,
-  type ClaimFpcMeasuredTx,
 } from "../../src/feePaymentMethod/index.js"
 import type { PayloadFinalizer } from "../../src/obsidion/stagedExecution.js"
 import { FpcRefuelService } from "../../src/services/claimFpc/FpcRefuelService.js"
@@ -50,10 +52,6 @@ import {
   openRailSpec,
   setupClaimFPC,
 } from "../utils/claimFpc/claimFpcFixture.js"
-import {
-  withClaimFpcGasCapture,
-  withClaimFpcGasRecord,
-} from "../utils/claimFpc/claimFpcGasRecorder.js"
 
 describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
   let wallet: ObsidionWalletTest
@@ -185,53 +183,43 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
     TIMEOUT,
   )
 
+  /** A bare `refuel` of the deposit, with the FPC as its fee payer. */
+  async function refuelPayload(amount: bigint, leafIndex: bigint): Promise<ExecutionPayload> {
+    const requested = await Contract.at(fpc.fpcAddress, fpc.fpcArtifact, wallet).methods.refuel!(
+      amount,
+      leafIndex,
+    ).request()
+    // feePayer must be declared or the test wallet merges its default sponsored fee call in.
+    return new ExecutionPayload(
+      requested.calls,
+      requested.authWitnesses,
+      requested.capsules,
+      requested.extraHashedArgs,
+      fpc.fpcAddress,
+    )
+  }
+
   it(
     "refuel claims a portal deposit and the claimed juice pays for the claim",
     async () => {
       const { amount, leafIndex } = await depositSkim()
       const before = await feeJuiceBalance(fpc.fpcAddress)
+      const payload = await refuelPayload(amount, leafIndex)
+      const maxFeesPerGas = claimFpcRefuelFees(amount, await getBlockBaseMaxFees(wallet.node))!
 
-      const requested = await Contract.at(fpc.fpcAddress, fpc.fpcArtifact, wallet).methods.refuel!(
-        amount,
-        leafIndex,
-      ).request()
-      // feePayer must be declared or the test wallet merges its default sponsored fee call in.
-      const payload = new ExecutionPayload(
-        requested.calls,
-        requested.authWitnesses,
-        requested.capsules,
-        requested.extraHashedArgs,
-        fpc.fpcAddress,
-      )
       // refuel is a fixed-shape tx (its side effects don't vary with the args), so this send IS
-      // the measurement: the artifact's REFUEL_OVERHEAD_GAS literal is pinned to it exactly, like
-      // CLAIM_FPC_OVERHEAD_GAS to its noop batch.
-      let simulated: ClaimFpcMeasuredTx | undefined
-      const baseOpts: {
-        from: typeof NO_FROM
-        fee: ReturnType<typeof claimFpcRefuelFee>
-        finalize?: PayloadFinalizer
-      } = {
-        from: NO_FROM,
-        fee: claimFpcRefuelFee(
-          (
-            await new FpcRefuelService(wallet, wallet.node).refuelConfig({
-              address: fpc.fpcAddress,
-              artifact: fpc.fpcArtifact,
-            })
-          ).maxFeesPerGas,
-        ),
+      // the measurement: the artifact's REFUEL_GAS literal is pinned to it exactly.
+      let simulated: { daGas: number; l2Gas: number } | undefined
+      const finalize: PayloadFinalizer = async (simResult) => {
+        const total = simResult.gasUsed.totalGas.add(simResult.gasUsed.teardownGas)
+        simulated = { daGas: total.daGas, l2Gas: total.l2Gas }
+        return { payload }
       }
-      const sent = await wallet.sendTx(
-        payload,
-        withClaimFpcGasCapture(
-          payload,
-          withClaimFpcGasRecord("refuel", payload, baseOpts),
-          (gas) => {
-            simulated = gas
-          },
-        ),
-      )
+      const sent = await wallet.sendTx(payload, {
+        from: NO_FROM,
+        fee: claimFpcRefuelFee(maxFeesPerGas),
+        finalize,
+      })
       expect(simulated).toEqual(claimFpcRefuelGas())
 
       const txHash = (sent as { receipt: { txHash: TxHash } }).receipt.txHash
@@ -255,16 +243,36 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
         l2ToL1Msgs: 0,
       })
 
-      const after = await feeJuiceBalance(fpc.fpcAddress)
-      const credited = after - before
-      // Full claim minus at most the refuel fee cap (REFUEL_OVERHEAD_GAS at the config price).
-      const refuelGas = claimFpcRefuelGas()
-      const maxRefuelFee =
-        BigInt(refuelGas.daGas) * config.max_fee_per_da_gas +
-        BigInt(refuelGas.l2Gas) * config.max_fee_per_l2_gas
-      expect(credited).toBeGreaterThan(0n)
-      expect(credited).toBeGreaterThanOrEqual(amount - maxRefuelFee)
-      expect(credited).toBeLessThanOrEqual(amount)
+      // The whole claim, less at most the fee a refuel declares.
+      const credited = (await feeJuiceBalance(fpc.fpcAddress)) - before
+      expect(credited).toBeGreaterThanOrEqual(amount - claimFpcRefuelMaxFee(maxFeesPerGas))
+      expect(credited).toBeLessThan(amount)
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "refuel refuses to declare more gas than a refuel uses, or a fee above its claim",
+    async () => {
+      const baseFees = await getBlockBaseMaxFees(wallet.node)
+      const maxFeesPerGas = baseFees.mul(FEE_MULTIPLIER)
+      // A unit short of what a refuel can cost at the market fee.
+      const { amount, leafIndex } = await depositSkim(claimFpcRefuelMaxFee(maxFeesPerGas) - 1n)
+      expect(claimFpcRefuelFees(amount, baseFees)).toBeUndefined()
+      const payload = await refuelPayload(amount, leafIndex)
+
+      await expect(
+        wallet.sendTx(payload, { from: NO_FROM, fee: claimFpcRefuelFee(maxFeesPerGas) }),
+      ).rejects.toThrow(/refuel can cost more than it claims/)
+
+      const { gasSettings } = claimFpcRefuelFee(maxFeesPerGas)
+      const tooMuchGas = new Gas(CLAIM_FPC_REFUEL_GAS.daGas, CLAIM_FPC_REFUEL_GAS.l2Gas + 1)
+      await expect(
+        wallet.sendTx(payload, {
+          from: NO_FROM,
+          fee: { gasSettings: { ...gasSettings, gasLimits: tooMuchGas } },
+        }),
+      ).rejects.toThrow(/gas limits above a refuel's gas/)
     },
     TIMEOUT,
   )
@@ -276,44 +284,20 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
       const target = { address: fpc.fpcAddress, artifact: fpc.fpcArtifact }
       const service = new FpcRefuelService(wallet, wallet.node)
       // A wrong claim secret or nullifier derivation names a nullifier the claim never leaves.
-      const { claimSecret, maxFeesPerGas } = await service.refuelConfig(target)
+      const { claimSecret } = await service.refuelConfig(target)
       const [nullifier] = await service.claimNullifiers(claimSecret, [messageHash])
       expect(await held(nullifier!)).toBe(false)
       const before = await feeJuiceBalance(fpc.fpcAddress)
+      const maxFeesPerGas = claimFpcRefuelFees(amount, await getBlockBaseMaxFees(wallet.node))!
 
       // The refuel send itself is NO_WAIT.
       await service.refuel(target, { amount, leafIndex, maxFeesPerGas })
 
       const after = await balanceAfterClaim(before)
       expect(after).toBeGreaterThan(before)
-      expect(after - before).toBeLessThanOrEqual(amount)
+      expect(after - before).toBeLessThan(amount)
       expect(await service.feeJuiceBalance(fpc.fpcAddress)).toBe(after)
       expect(await held(nullifier!)).toBe(true)
-    },
-    TIMEOUT,
-  )
-
-  it(
-    "the service claims a deposit too small for the FPC's fee-per-gas, at the fee the deposit can pay",
-    async () => {
-      const target = { address: fpc.fpcAddress, artifact: fpc.fpcArtifact }
-      const service = new FpcRefuelService(wallet, wallet.node)
-      const { maxFeesPerGas: fpcFees } = await service.refuelConfig(target)
-      // Half of what a refuel declares at the FPC's fee-per-gas, which the circuit caps at the deposit.
-      const { amount, leafIndex } = await depositSkim(claimFpcRefuelMaxFee(fpcFees) / 2n)
-      const maxFeesPerGas = claimFpcRefuelFees(
-        amount,
-        fpcFees,
-        await getBlockBaseMaxFees(wallet.node),
-      )
-      expect(maxFeesPerGas, "the sandbox base fee is too high for this deposit").toBeDefined()
-      const before = await feeJuiceBalance(fpc.fpcAddress)
-
-      await service.refuel(target, { amount, leafIndex, maxFeesPerGas: maxFeesPerGas! })
-
-      const after = await balanceAfterClaim(before)
-      expect(after).toBeGreaterThan(before)
-      expect(after - before).toBeLessThanOrEqual(amount)
     },
     TIMEOUT,
   )

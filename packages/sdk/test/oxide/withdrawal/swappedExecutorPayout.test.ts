@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { MAINNET_DAI } from "@obsidion/l1-contracts/deposit_tokens.js"
+import type { MeasuredRelease } from "@obsidion/l1-contracts/relay_gas.js"
 import { getAddress, type Address, type Hex, type PublicClient } from "viem"
 import { assertRouteOnExecutor } from "../../../src/oxide/holdings/holdingDeployment.js"
 import {
@@ -14,7 +15,7 @@ import {
 } from "../../../src/oxide/withdrawal/executorPayout.js"
 import { buildExecutorSwap } from "../../../src/oxide/withdrawal/executorSwap.js"
 import { decodeWithdrawalMemo } from "../../../src/services/withdrawal/withdrawalMemo.js"
-import { ethFor, FEED, fakePools, usdcFor } from "./fakePools.js"
+import { ethFor, fakePools, usdcFor } from "./fakePools.js"
 
 const at = (n: number) => getAddress(`0x${n.toString(16).padStart(40, "0")}`)
 const ADAPTERS = { makerPsm: at(0xa1), curve: at(0xa2), uniswapV3: at(0xa4), weth: at(0xa5) }
@@ -37,57 +38,71 @@ const ARGS = {
   recipient: RECIPIENT,
   amount: 100n * DAI,
   proverTip: DAI / 100n,
-  relayerTip: 2n * DAI,
   recovery: { salt: Fr.random(), account: at(0x7e) },
   nonce: NONCE,
 } satisfies Partial<SwappedExecutorPayoutArgs>
 const EXECUTED = ARGS.amount - ARGS.proverTip
 /** What the payout's own lane gets when a gas share takes the remainder. */
-const PAID = EXECUTED - ARGS.relayerTip - RAIL.fee - GAS.dai
+const PAID = EXECUTED - RAIL.fee - GAS.dai
 
 type Terms = Pick<SwappedExecutorPayoutArgs, "output" | "minOut" | "gas">
 const build = (terms: Terms, over: Partial<SwappedExecutorPayoutArgs> = {}) =>
   buildSwappedExecutorPayout(RAIL, { ...ARGS, ...terms, ...over })
 
-const ROUTES: { name: string; terms: Terms; transfers: bigint[]; steps: Address[] }[] = [
+const ROUTES: {
+  name: string
+  terms: Terms
+  transfers: bigint[]
+  steps: Address[]
+  measured: MeasuredRelease
+}[] = [
   {
     name: "USDC",
     terms: { output: "USDC", minOut: 95_000_000n },
     transfers: [RAIL.fee],
     steps: [ADAPTERS.makerPsm],
+    measured: "USDC",
   },
   {
     name: "USDT",
     terms: { output: "USDT", minOut: 95_000_000n },
     transfers: [RAIL.fee],
     steps: [ADAPTERS.curve],
+    measured: "USDT",
   },
   {
     name: "DAI with a gas share",
     terms: { output: "DAI", minOut: 0n, gas: GAS },
     transfers: [RAIL.fee, PAID],
     steps: [ADAPTERS.makerPsm, ADAPTERS.uniswapV3, ADAPTERS.weth],
+    measured: "DAI_WITH_GAS",
   },
   {
     name: "USDC with a gas share",
     terms: { output: "USDC", minOut: 90_000_000n, gas: GAS },
     transfers: [RAIL.fee, PAID],
     steps: [ADAPTERS.makerPsm, ADAPTERS.curve, ADAPTERS.uniswapV3, ADAPTERS.weth],
+    measured: "USDC_WITH_GAS",
   },
   {
     name: "USDT with a gas share",
     terms: { output: "USDT", minOut: 90_000_000n, gas: GAS },
     transfers: [RAIL.fee, PAID],
     steps: [ADAPTERS.curve, ADAPTERS.makerPsm, ADAPTERS.uniswapV3, ADAPTERS.weth],
+    measured: "USDT_WITH_GAS",
   },
 ]
 
 describe("buildSwappedExecutorPayout", () => {
   it.each(ROUTES)(
-    "pays $name, its ETH last, and reads back off the payload",
-    ({ terms, transfers, steps }) => {
-      const { operation, payload } = build(terms)
+    "pays $name, its ETH last, tips no relayer and reads back off the payload",
+    ({ terms, transfers, steps, measured }) => {
+      const built = build(terms)
+      const { operation, payload } = built
 
+      expect(built.measured).toBe(measured)
+      expect(payload.relayerTip).toBe(0n)
+      expect(payload.transfers[0]).toEqual({ amount: RAIL.fee, recipient: JAR })
       expect(payload.transfers.map(({ amount }) => amount)).toEqual(transfers)
       expect(payload.steps.map(({ target }) => target)).toEqual(steps)
       expect(new Set(steps)).toEqual(
@@ -140,7 +155,14 @@ describe("buildSwappedExecutorPayout", () => {
     )
   })
 
-  it("refuses an amount the gas share, the tips and the fee leave nothing of", () => {
+  it("names no measured release for a token its gas was not measured with", () => {
+    const rail = { ...RAIL, deployment: { ...RAIL.deployment, token: at(0xda) } }
+    expect(buildSwappedExecutorPayout(rail, { ...ARGS, ...ROUTES[0]!.terms }).measured).toBe(
+      undefined,
+    )
+  })
+
+  it("refuses an amount the gas share, the prover tip and the fee leave nothing of", () => {
     const charges = ARGS.amount - PAID
     const { terms } = ROUTES[3]!
     expect(() => build(terms, { amount: charges })).toThrow()
@@ -188,7 +210,7 @@ describe("quoteSwappedExecutorPayout", () => {
     daiForGas: bigint,
     amount = ARGS.amount,
   ) =>
-    quoteSwappedExecutorPayout(client, { feed: FEED }, RAIL, {
+    quoteSwappedExecutorPayout(client, RAIL, {
       recipient: RECIPIENT,
       amount,
       proverTip: ARGS.proverTip,
@@ -201,29 +223,27 @@ describe("quoteSwappedExecutorPayout", () => {
     { output: "USDT", daiForGas: GAS.dai },
     { output: "DAI", daiForGas: GAS.dai },
   ] as const)(
-    "prices $output with $daiForGas DAI for gas off what the fee and both tips leave",
+    "prices $output with $daiForGas DAI for gas off what the fee and the prover tip leave",
     async ({ output, daiForGas }) => {
       const { client, simulated } = fakePools(ADAPTERS)
 
-      const { tip, amountOut, gasOut } = await quote(client, output, daiForGas)
+      const { amountOut, gasOut } = await quote(client, output, daiForGas)
 
-      expect(tip.relayerTip).toBeGreaterThan(0n)
-      const dai = EXECUTED - RAIL.fee - tip.relayerTip - daiForGas
+      const dai = EXECUTED - RAIL.fee - daiForGas
       expect(amountOut).toBe(output === "DAI" ? dai : usdcFor(dai))
       expect(gasOut).toBe(daiForGas > 0n ? ethFor(usdcFor(daiForGas)) : undefined)
       expect(simulated.at(-1)?.[0]).toEqual({ amount: RAIL.fee, recipient: JAR })
     },
   )
 
-  it("names no output when the tip leaves nothing, but still prices a gas share", async () => {
-    const { client } = fakePools(ADAPTERS)
-    const { tip } = await quote(client, "USDC", GAS.dai)
-    const charges = tip.relayerTip + RAIL.fee + ARGS.proverTip
+  it.each([0n, GAS.dai])(
+    "names no output when the fee and a gas share of %d leave nothing, and runs no simulation",
+    async (daiForGas) => {
+      const { client, simulated } = fakePools(ADAPTERS)
+      const charges = RAIL.fee + ARGS.proverTip + daiForGas
 
-    expect(await quote(client, "USDC", 0n, charges)).not.toHaveProperty("amountOut")
-    expect(await quote(client, "USDC", GAS.dai, charges + GAS.dai)).toMatchObject({
-      amountOut: 0n,
-      gasOut: ethFor(usdcFor(GAS.dai)),
-    })
-  })
+      expect(await quote(client, "USDC", daiForGas, charges)).toEqual({})
+      expect(simulated).toEqual([])
+    },
+  )
 })
