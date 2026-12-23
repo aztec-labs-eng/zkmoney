@@ -33,9 +33,8 @@ export default {
       },
     },
     etherscan: "Want to check this address's onchain activity?",
-    openEtherscan: "Open Etherscan",
-    // Proposed copy, pending review.
-    openExplorer: "Open {network} explorer",
+    /** A link to an address's page on a named explorer, such as Etherscan or BaseScan. */
+    openExplorer: "Open {explorer}",
     or: "or",
     connect: "Connect your wallet",
     connectDetail: "Use MetaMask, Rainbow and more",

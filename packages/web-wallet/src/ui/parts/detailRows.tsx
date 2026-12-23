@@ -6,7 +6,11 @@ import { ConfirmationSheetDetailRow, Icon } from "@obsidion/web-ds"
 import { sepolia } from "viem/chains"
 import type { WebWalletConfig } from "../../config/env"
 import type { DemoMode } from "../../dev/demoFlag"
-import { l1AddressUrl as etherscanAddress, l1TxUrl as etherscanTx } from "../../lib/explorer"
+import {
+  addressExplorer,
+  l1AddressUrl as etherscanAddress,
+  l1TxUrl as etherscanTx,
+} from "../../lib/explorer"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
 import detailCopy from "./detailRows.copy"
@@ -31,6 +35,8 @@ export function l1Links({
   return {
     l1TxUrl: (hash: string) => etherscanTx(chainId, hash) ?? undefined,
     l1AddressUrl: (address: string) => etherscanAddress(chainId, address) ?? undefined,
+    /** An address's page on the L1's explorer, with the explorer's name. */
+    l1AddressExplorer: (address: string) => addressExplorer(chainId, address) ?? undefined,
   }
 }
 

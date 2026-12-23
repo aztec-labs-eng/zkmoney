@@ -8,6 +8,7 @@ import {
   type Chain,
   type Hex,
   type PublicClient,
+  type HttpTransportConfig,
   type Transport,
 } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
@@ -226,6 +227,7 @@ const lower = (address: string) => address.toLowerCase()
 /** A bridge chain's public client, one per chain of `config`'s profile; an unlisted chain throws. */
 function bridgeChainClients(
   config: Pick<PageReadsConfig, "features">,
+  transport: HttpTransportConfig = {},
 ): (chainId: number) => PublicClient<Transport, Chain> {
   const clients = new Map<number, PublicClient<Transport, Chain>>()
   return (chainId) => {
@@ -235,7 +237,7 @@ function bridgeChainClients(
       if (!chain) throw new WalletError("invariant", `No bridge chain ${chainId} to read`)
       client = createPublicClient({
         chain: bridgeChainFor(chain),
-        transport: http(undefined, { batch: true }),
+        transport: http(undefined, transport),
       })
       clients.set(chainId, client)
     }
@@ -254,6 +256,12 @@ const NO_NATIVE_BALANCE: readonly number[] = [4217]
 
 /** How long an address's activity on the bridge's chains is kept before it is read again. */
 const CHAIN_ACTIVITY_STALE_MS = 5 * 60_000
+
+/**
+ * How long one chain's batch of activity reads may take. Under the address check's 5 s wait, so a
+ * chain that is slow or rate limited counts as no activity before the check gives up on the L1.
+ */
+export const CHAIN_ACTIVITY_TIMEOUT_MS = 3_000
 
 type ActivityChain = {
   chainId: number
@@ -291,6 +299,36 @@ export async function chainActivity(
   ])
   if (reads.some((r) => r.status === "fulfilled" && r.value)) return true
   return reads.every((r) => r.status === "fulfilled") ? false : undefined
+}
+
+/**
+ * Each address's activity on every chain of `config`'s bridge, one batch per chain. A chain that
+ * refuses, rate limits or passes `timeoutMs` reads as undefined; the read never fails.
+ */
+export function otherChainActivities(
+  query: QueryFactory,
+  config: Pick<PageReadsConfig, "features">,
+  {
+    load,
+    timeoutMs = CHAIN_ACTIVITY_TIMEOUT_MS,
+  }: {
+    load?: ((address: Address) => Promise<readonly ChainActivity[]>) | undefined
+    timeoutMs?: number
+  } = {},
+) {
+  const clientOf = bridgeChainClients(config, { batch: true, timeout: timeoutMs, retryCount: 0 })
+  return query<[Address], readonly ChainActivity[]>("otherChainActivity", {
+    load:
+      load ??
+      ((address) =>
+        Promise.all(
+          (acrossBridge(config)?.chains ?? []).map(async (c) => ({
+            chainId: c.chainId,
+            active: await chainActivity(clientOf(c.chainId), c, address),
+          })),
+        )),
+    stale: CHAIN_ACTIVITY_STALE_MS,
+  })
 }
 
 /**
@@ -527,17 +565,8 @@ export function createPageReads(
         })
       : chain.l1AddressActivity,
     /** An address's activity on each of the bridge's chains, read on each at once. */
-    otherChainActivity: query<[Address], readonly ChainActivity[]>("otherChainActivity", {
-      load:
-        loaders.otherChainActivity ??
-        ((address) =>
-          Promise.all(
-            (acrossBridge(config)?.chains ?? []).map(async (c) => ({
-              chainId: c.chainId,
-              active: await chainActivity(chain.bridgeChainClient(c.chainId), c, address),
-            })),
-          )),
-      stale: CHAIN_ACTIVITY_STALE_MS,
+    otherChainActivity: otherChainActivities(query, config, {
+      load: loaders.otherChainActivity,
     }),
     etherfiVerdict: loaders.etherfiVerdict
       ? query<[Address], EtherfiAddressVerdict>("etherfiVerdict", {

@@ -29,7 +29,7 @@ import { fmt, fmtNodes } from "../../../lib/fmt"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useSession } from "../../../session/session"
 import { l1Links } from "../../parts/detailRows"
-import { l1AddressUrl as l1AddressUrlOn } from "../../../lib/explorer"
+import { addressExplorer } from "../../../lib/explorer"
 import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
 import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/withdrawStart"
 import { networkNameOf } from "@obsidion/wallet-features/flows/walletChains"
@@ -280,7 +280,7 @@ export function WithdrawFlow({
   const { page } = session
   const acrossTerms = useAcrossTerms(session)
   const { config, demo } = page
-  const { l1AddressUrl } = l1Links({ config, demo })
+  const { l1AddressExplorer } = l1Links({ config, demo })
   const networkName = networkNameOf(config)
   const statuses = [
     useStore(session.wallet, serviceStatus),
@@ -708,22 +708,14 @@ export function WithdrawFlow({
   const addressStep = () => {
     const place = privacy ? activityPlace(privacy.activeOn) : null
     const summary = privacy && privacySummary(privacy.ring, place, networkName)
-    // The explorer of each network it has activity on, else Etherscan.
+    // The explorer of each network it has activity on, else the L1's.
     const explorers = !target
       ? []
-      : privacy?.activeOn.length
-      ? privacy.activeOn.flatMap((chainId) => {
-          const url = chainId === l1ChainId ? l1AddressUrl(target) : l1AddressUrlOn(chainId, target)
-          if (!url) return []
-          const label =
-            chainId === l1ChainId
-              ? copy.address.openEtherscan
-              : fmt(copy.address.openExplorer, { network: networkName(chainId) })
-          return [{ chainId, url, label }]
+      : (privacy?.activeOn.length ? privacy.activeOn : [l1ChainId]).flatMap((chainId) => {
+          const found =
+            chainId === l1ChainId ? l1AddressExplorer(target) : addressExplorer(chainId, target)
+          return found ? [{ chainId, ...found }] : []
         })
-      : [l1AddressUrl(target)].flatMap((url) =>
-          url ? [{ chainId: l1ChainId, url, label: copy.address.openEtherscan }] : [],
-        )
     const blocked = screenStatus === "blocked"
     const failed = screenFailed || readFailed
     const answered = !!target && !reading && !blocked && !failed
@@ -843,11 +835,12 @@ export function WithdrawFlow({
               {result && explorers.length > 0 && (
                 <p>
                   {copy.address.etherscan}{" "}
-                  {explorers.map(({ chainId, url, label }, i) => (
+                  {explorers.map(({ chainId, url, name }, i) => (
                     <Fragment key={chainId}>
                       {i > 0 && " · "}
                       <a href={url} target="_blank" rel="noreferrer">
-                        {label} <Icon name="arrow-square-out" size={12} />
+                        {fmt(copy.address.openExplorer, { explorer: name })}{" "}
+                        <Icon name="arrow-square-out" size={12} />
                       </a>
                     </Fragment>
                   ))}

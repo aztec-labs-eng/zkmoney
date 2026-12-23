@@ -1,32 +1,47 @@
 import { l2ExplorerTxEffectsBase } from "@obsidion/front-core"
 import type { Network } from "@obsidion/sdk"
 
-/** Public explorers: the L1s and the bridge's origin chains. Local anvil has none. */
-const EXPLORERS: Record<number, string> = {
-  1: "https://etherscan.io",
-  11155111: "https://sepolia.etherscan.io",
-  8453: "https://basescan.org",
-  42161: "https://arbiscan.io",
-  10: "https://optimistic.etherscan.io",
-  137: "https://polygonscan.com",
-  999: "https://hyperevmscan.io",
-  59144: "https://lineascan.build",
-  130: "https://uniscan.xyz",
-  57073: "https://explorer.inkonchain.com",
-  480: "https://worldchain-mainnet-explorer.alchemy.com",
-  324: "https://explorer.zksync.io",
-  43114: "https://snowscan.xyz",
-  143: "https://monadvision.com",
-  9745: "https://plasmascan.to",
-  4326: "https://megaeth.blockscout.com",
-  56: "https://bscscan.com",
-  1868: "https://soneium.blockscout.com",
-  4217: "https://explore.mainnet.tempo.xyz",
-  4663: "https://robinhoodchain.blockscout.com",
-  5042: "https://explorer.arc.io",
+/** A public explorer: the name it goes by and its origin. */
+export interface Explorer {
+  name: string
+  origin: string
 }
 
-const explorerOrigin = (chainId: number): string | null => EXPLORERS[chainId] ?? null
+/** Public explorers: the L1s and the bridge's origin chains. Local anvil has none. */
+const EXPLORERS: Record<number, Explorer> = {
+  1: { name: "Etherscan", origin: "https://etherscan.io" },
+  11155111: { name: "Sepolia Etherscan", origin: "https://sepolia.etherscan.io" },
+  8453: { name: "BaseScan", origin: "https://basescan.org" },
+  42161: { name: "Arbiscan", origin: "https://arbiscan.io" },
+  10: { name: "Optimistic Etherscan", origin: "https://optimistic.etherscan.io" },
+  137: { name: "PolygonScan", origin: "https://polygonscan.com" },
+  999: { name: "HyperEVMScan", origin: "https://hyperevmscan.io" },
+  59144: { name: "LineaScan", origin: "https://lineascan.build" },
+  130: { name: "Uniscan", origin: "https://uniscan.xyz" },
+  57073: { name: "Ink Blockscout", origin: "https://explorer.inkonchain.com" },
+  480: { name: "Worldscan", origin: "https://worldscan.org" },
+  324: { name: "ZKsync Explorer", origin: "https://explorer.zksync.io" },
+  43114: { name: "SnowScan", origin: "https://snowscan.xyz" },
+  143: { name: "MonadVision", origin: "https://monadvision.com" },
+  9745: { name: "Plasmascan", origin: "https://plasmascan.to" },
+  4326: { name: "MegaETH Blockscout", origin: "https://megaeth.blockscout.com" },
+  56: { name: "BscScan", origin: "https://bscscan.com" },
+  1868: { name: "Soneium Blockscout", origin: "https://soneium.blockscout.com" },
+  4217: { name: "Tempo Explorer", origin: "https://tempo.com/explorer" },
+  4663: { name: "Robinhood Chain Blockscout", origin: "https://robinhoodchain.blockscout.com" },
+  5042: { name: "Arc Explorer", origin: "https://explorer.arc.io" },
+}
+
+const explorerOrigin = (chainId: number): string | null => EXPLORERS[chainId]?.origin ?? null
+
+/** An address's page on its chain's explorer, with the explorer's name; null with no explorer. */
+export function addressExplorer(
+  chainId: number,
+  address: string,
+): { name: string; url: string } | null {
+  const explorer = EXPLORERS[chainId]
+  return explorer ? { name: explorer.name, url: `${explorer.origin}/address/${address}` } : null
+}
 
 /** A tx link, or null on chains with no public explorer (local anvil). */
 export function l1TxUrl(chainId: number, txHash: string): string | null {
