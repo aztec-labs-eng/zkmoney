@@ -110,6 +110,11 @@
   line-height: 24px;
 }
 
+/* Phones read the short sentence; the wider layout reads the full one. */
+.send__text-short {
+  display: none;
+}
+
 .send--tabs .send__step {
   cursor: pointer;
 }
@@ -765,5 +770,77 @@
 
   .send__action.is-done .send__ok {
     animation: none;
+  }
+}
+
+@media (max-width: 899px) {
+  .send__intro {
+    align-items: flex-start;
+    text-align: left;
+  }
+
+  /* Keep the three steps readable as one horizontal sequence. Only this row can scroll: a
+     176px step and a 12px gap leave the next step's edge in view. */
+  .send__steps {
+    display: grid;
+    grid-template-columns: repeat(3, 176px);
+    gap: 12px;
+    width: calc(100vw - 2 * var(--gutter));
+    margin-right: calc(-1 * var(--gutter));
+    padding-right: var(--gutter);
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: none;
+    scroll-snap-type: inline mandatory;
+  }
+
+  .send__steps::-webkit-scrollbar {
+    display: none;
+  }
+
+  .send__step {
+    gap: 8px;
+    min-width: 0;
+    padding-right: 4px;
+    scroll-snap-align: start;
+  }
+
+  .send__head {
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 16px;
+    line-height: 22px;
+    white-space: nowrap;
+  }
+
+  .send__tile {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+
+  /* Each sentence is short enough to show whole in two lines, so nothing is cut. */
+  .send__text {
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 20px;
+  }
+
+  .send__text-long {
+    display: none;
+  }
+
+  .send__text-short {
+    display: inline;
+  }
+
+  .send__stage {
+    min-height: 410px;
+    padding: 16px 12px;
+  }
+
+  .send__card {
+    width: min(330px, 100%);
+    padding: 20px;
   }
 }

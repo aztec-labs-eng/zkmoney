@@ -528,3 +528,10 @@
     animation: none;
   }
 }
+
+@media (max-width: 899px) {
+  .overview .overview__cta {
+    align-self: stretch;
+    width: 100%;
+  }
+}
