@@ -1,45 +1,42 @@
 /**
- * ClaimFPC sponsorship × TEE-attested OxideToken: the composition the web
- * paylink rail runs on. A DIRECT paylink holding the REAL (oxide/asserted)
- * token is created AND claimed under ClaimFPC sponsorship, with the TEE
- * signing pipeline riding the wallet's staged execution (single sim) —
- * `buildSponsoredTeeOperation`.
+ * ClaimFPC sponsorship of TEE-attested batches on the oxide token, each built with
+ * `buildSponsoredTeeOperation`: a direct and an email paylink's create and claim, a transfer and a
+ * withdrawal. The email link's expired refund goes through `PaylinkService`.
  *
  * Batch shapes:
- *   create: [authorize_intents(pull), deposit, announce, publish_da]
- *   claim:  [authorize_intents(claim), claim,   publish_da]
+ *   create:   [authorize_intents(pull), deposit, announce, publish_da]
+ *   claim:    [authorize_intents(claim), claim, publish_da]
+ *   transfer: [authorize_intents(transfer), transfer, publish_da]
+ *   withdraw: [authorize_intents(burn), withdraw, the FPC's relay of the release, publish_da]
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { Contract, type ContractBase } from "@aztec-labs/aztec.js/contracts"
+import { Contract, type ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
-import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/contract"
-import { TxHash, type Capsule } from "@aztec-labs/stdlib/tx"
+import {
+  getContractInstanceFromInstantiationParams,
+  type ContractInstanceWithAddress,
+} from "@aztec-labs/stdlib/contract"
+import type { TxHash, Capsule } from "@aztec-labs/stdlib/tx"
 import { keccak256, toBytes, type Hex } from "viem"
-import {
-  BroadcasterContract,
-  DEFAULT_CONTRACTS,
-  getBroadcasterArtifact,
-  getHardcodedArtifact,
-} from "@obsidion/contracts"
-import { buildExecutorPayout } from "../../src/index.js"
-import { readL1Claim } from "../utils/paylink/paylinkL1Claim.js"
+import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import { escrowTerms } from "../utils/paylink/escrowTerms.js"
+import { readL1Claim } from "../utils/paylink/paylinkL1Claim.js"
 import {
-  KIND_BY_ADDRESS,
-  KIND_BY_CLASS,
-  claimFpcCallGas,
   buildClaimSubscribePayload,
-  claimFpcSponsoredFee,
   computeIntentsOnlyAuthWitHash,
   padIntentHashes,
   type ClaimFpcRailPolicy,
   type ClassWitnessInput,
 } from "../../src/feePaymentMethod/index.js"
-import { buildSponsoredTeeOperation } from "../../src/services/tee/sponsoredTeeOperation.js"
+import { claimFpcSpendable, claimSponsorOf } from "../../src/services/claimFpc/claimSponsor.js"
+import {
+  buildSponsoredTeeOperation,
+  type SponsoredTeeOperationArgs,
+} from "../../src/services/tee/sponsoredTeeOperation.js"
 import {
   linkAnnounceInteraction,
   LinkKind,
@@ -75,25 +72,25 @@ import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { OidcKeyRegistryServer } from "../../src/services/oidc/OidcKeyRegistryServer.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import {
+  AZTEC,
   type ClaimFPCFixture,
   classWitnessFor,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
   fixtureRail,
   nameClaimGate,
-  openRailSpec,
   TEST_RAIL_REGISTERED,
-  TEST_MAX_FEE_PER_GAS,
   setupClaimFPC,
+  txFeeLimit,
 } from "../utils/claimFpc/claimFpcFixture.js"
-import { withClaimFpcGasRecord } from "../utils/claimFpc/claimFpcGasRecorder.js"
-import { emptyTransferMeta } from "@obsidion/core/constants"
 import {
-  broadcastL1Operation,
-  broadcastL1OperationPair,
-} from "@obsidion/app-client/broadcaster_calls.js"
-import { finalizationRequestCallFor } from "@obsidion/app-client/withdrawal_finalization_request.js"
-import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
+  fundRelayBalance,
+  releaseRailEntries,
+  releasedWithdrawal,
+  setupRelease,
+} from "../utils/claimFpc/releaseFixture.js"
+import { relayBalanceOf, type RelayFixture } from "../utils/relay/relayFixture.js"
+import { emptyTransferMeta } from "@obsidion/core/constants"
 import { buildTokenOperationCall } from "../../src/services/tee/tokenOperationCall.js"
 import { planWithdrawal } from "../../src/services/withdrawal/planWithdrawal.js"
 
@@ -108,8 +105,7 @@ const intentsAuthWitHash = (account: ObsidionAccount, intents: Fr[]) =>
     intents,
   )
 
-/** The short link's announce a create carries, as `createSponsoredPaylink` sends it. Every locator
- * log fills the log, so the payload does not move the gas. */
+/** The short link's announce a create carries, as `createSponsoredPaylink` sends it. */
 const linkAnnounce = async (
   wallet: Parameters<typeof linkAnnounceInteraction>[0],
   contractService: Parameters<typeof linkAnnounceInteraction>[1],
@@ -122,13 +118,33 @@ const linkAnnounce = async (
     new TextEncoder().encode("a synthetic paylink locator"),
   )
 
+/** An escrow the suite funds and claims by hand. */
+type Escrow = {
+  keys: Awaited<ReturnType<typeof derivePaylinkKeys>>
+  instance: ContractInstanceWithAddress
+  contract: Contract
+  classWitness: ClassWitnessInput
+}
+
+/** What differs between the suite's batches. A batch with no resolver spends the user's own notes. */
+type Batch = Pick<
+  SponsoredTeeOperationArgs,
+  "operations" | "buildOperationCall" | "operationClassWitnesses"
+> &
+  Partial<
+    Pick<
+      SponsoredTeeOperationArgs,
+      "resolveSpendMetadata" | "teeUnsignedInteractions" | "withdrawalExecutor"
+    >
+  >
+
 describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () => {
   let sandbox: Awaited<ReturnType<typeof setupOxideTokenSandbox>>
+  let relay: RelayFixture
   let fpc: ClaimFPCFixture
   let rail: ClaimFpcRailPolicy
   let user: ObsidionAccount
   let userAuthProvider: EcdsaK256AlphaAuthProvider
-  let accountArtifact: ContractArtifact
   let accountContract: Contract
   let paylinkArtifact: ContractArtifact
   let emailArtifact: ContractArtifact
@@ -137,9 +153,130 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
 
   const PAYLINK_AMOUNT = 10n ** 18n
   const L1_RECIPIENT = EthAddress.fromString(`0x${"ab".repeat(20)}`)
+  /** What the FPC's relay balance starts with: a few releases' worth. */
+  const RELAY_BALANCE = 2_000n * AZTEC
 
-  const withdrawalExecutor = () =>
-    EthAddress.fromString(sandbox.oxideStack.l1Deployment.multiStepExecutor)
+  const chain = () => ({ chainId: user.getChainId(), version: user.getVersion() })
+
+  const userBalance = async () =>
+    BigInt(
+      (
+        await sandbox.tokenContract.methods.balance_of!(user.getAddress()).simulate({
+          from: user.getAddress(),
+        })
+      ).result,
+    )
+
+  /** Sends a batch on the user's rail, which the user's account call authorizes by `intents`. */
+  const sendSponsored = async (intents: Fr[], batch: Batch): Promise<TxHash> => {
+    const { wallet, node, tokenContract, teeSigner } = sandbox
+    const userAddr = user.getAddress()
+    const authCall = (
+      await accountContract.methods.authorize_intents!(padIntentHashes(intents)).request()
+    ).calls[0]!
+    const op = await buildSponsoredTeeOperation(
+      { wallet, node },
+      {
+        fpcAddress: fpc.fpcAddress,
+        fpcArtifact: fpc.fpcArtifact,
+        railId: rail.railId,
+        policy: rail.policy,
+        user: userAddr,
+        tokenContract: tokenContract as unknown as Contract,
+        signer: teeSigner,
+        ...(batch.resolveSpendMetadata
+          ? {}
+          : {
+              resolveSpendMetadata: userSpendResolver,
+              resolveDepositSpendMetadata: await user.makeDepositSpendMetadataResolver(),
+            }),
+        accountCall: { call: authCall, classWitness: accountWitness },
+        intentHashes: intents,
+        combinedAuthWitness: await userAuthProvider.createAuthWit(
+          await intentsAuthWitHash(user, intents),
+        ),
+        ...batch,
+      },
+    )
+    const sent = await wallet.sendTx(op.payload, {
+      from: NO_FROM,
+      sendMessagesAs: userAddr,
+      additionalScopes: [userAddr, ...op.sendOpts.additionalScopes],
+      finalize: op.sendOpts.finalize,
+    })
+    return (sent as { receipt: { txHash: TxHash } }).receipt.txHash
+  }
+
+  /** A fresh escrow of `artifact`, registered with its keys in the suite's wallet. */
+  const newEscrow = async (artifact: ContractArtifact): Promise<Escrow> => {
+    const { wallet } = sandbox
+    const keys = await derivePaylinkKeys({ secretKey: Fr.random(), fallbackSecret: Fr.random() })
+    const instance = await getContractInstanceFromInstantiationParams(artifact, {
+      salt: new Fr(0n),
+      publicKeys: keys.publicKeys,
+    })
+    await registerPaylinkContractWithKeys({ wallet, instance, artifact, keyMaterial: keys })
+    // The deposit tags every note it mints, the funder's change note included, with the escrow as
+    // sender, and the wallet finds the oxide token's notes by sender tag only.
+    await wallet.registerSender(instance.address)
+    return {
+      keys,
+      instance,
+      contract: Contract.at(instance.address, artifact, wallet),
+      classWitness: await classWitnessFor(instance),
+    }
+  }
+
+  /** Funds `escrow` with `deposit`, which pulls the amount from the user under the user's intent. */
+  const sponsoredCreate = async (
+    escrow: Escrow,
+    deposit: ContractFunctionInteraction,
+  ): Promise<TxHash> => {
+    const { wallet, tokenContract, contractService } = sandbox
+    const pull = tokenContract.methods.transfer!(
+      user.getAddress(),
+      escrow.instance.address,
+      PAYLINK_AMOUNT,
+      emptyTransferMeta(),
+      0,
+    )
+    const pullIntent = await computeAuthWitMessageHash(
+      { caller: escrow.instance.address, action: pull },
+      chain(),
+    )
+    return sendSponsored([pullIntent], {
+      operations: [
+        { kind: "outerCall", interaction: deposit, additionalScopes: [escrow.instance.address] },
+      ],
+      buildOperationCall,
+      operationClassWitnesses: [escrow.classWitness],
+      teeUnsignedInteractions: [await linkAnnounce(wallet, contractService)],
+    })
+  }
+
+  /** Runs `claim` on `escrow`, which the user authorizes as the claim's recipient. */
+  const sponsoredClaim = async (
+    escrow: Escrow,
+    claim: ContractFunctionInteraction,
+    depositTxHash: TxHash,
+  ): Promise<TxHash> => {
+    const claimIntent = await computeAuthWitMessageHash(
+      { caller: fpc.fpcAddress, action: claim },
+      chain(),
+    )
+    return sendSponsored([claimIntent], {
+      operations: [
+        { kind: "outerCall", interaction: claim, additionalScopes: [escrow.instance.address] },
+      ],
+      buildOperationCall,
+      resolveSpendMetadata: makePaylinkSpendMetadataResolver(
+        escrow.instance,
+        depositTxHash,
+        escrow.keys,
+      ),
+      operationClassWitnesses: [escrow.classWitness],
+    })
+  }
 
   beforeAll(async () => {
     sandbox = await setupOxideTokenSandbox({ initialFundHuman: "1000" })
@@ -150,24 +287,31 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
     user = await wallet.createObsidionAccount(Fr.random(), userAuthProvider)
     userSpendResolver = await user.makeSpendMetadataResolver()
 
-    // Fund the user's REAL-token private balance through the bridge rail.
+    // Fund the user's private balance through the bridge rail.
     await sandbox.fundPrivateBalance({
       amount: PAYLINK_AMOUNT * 10n,
       recipient: user.getAddress(),
     })
 
-    accountArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest)
+    const accountArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest)
     accountContract = Contract.at(user.getAddress(), accountArtifact, wallet)
     accountWitness = await classWitnessFor(await user.getContractInstance())
 
     paylinkArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkDirect)
     emailArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkEmail)
 
-    // Production-shaped open policy. Allowance: subscribe + direct create/claim + email
-    // create/claim + short-window create/refund + direct grace create/cancel + direct
-    // short-window create/reclaim + transfer + withdraw + swap-claim create/claim_to_l1
-    // = 15 sponsored batches.
-    const config = await makeTestClaimFpcConfig([openRailSpec({ maxTx: 16 })])
+    // The rail of a registered user: any call, and the release a burn's batch requests.
+    relay = await setupRelease(sandbox)
+    const config = await makeTestClaimFpcConfig(
+      [
+        {
+          name: TEST_RAIL_REGISTERED,
+          gate: "nameClaim",
+          entries: await releaseRailEntries(relay),
+        },
+      ],
+      { relayLedger: relay.ledger.address },
+    )
     fpc = await setupClaimFPC(
       wallet,
       sandbox.accounts[0]!,
@@ -175,15 +319,16 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       config,
     )
     rail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
+    await fundRelayBalance(sandbox, relay, fpc.fpcAddress, RELAY_BALANCE)
   }, TIMEOUT)
 
   it(
     "sponsored create + sponsored claim of a REAL-token paylink, TEE-attested, single sim each",
     async () => {
-      const { wallet, node, tokenContract, teeSigner } = sandbox
+      const { wallet, node, tokenContract } = sandbox
       const userAddr = user.getAddress()
 
-      // Subscribe (account call alone, empty intents).
+      // Subscribe: the account call alone, with no intents.
       const { witness } = await makeNameClaimWitness(userAddr, NAME_HASH, BOOTSTRAP_PK)
       const authorizeCall = (
         await accountContract.methods.authorize_intents!(padIntentHashes([])).request()
@@ -201,179 +346,39 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         ),
         gate: nameClaimGate(witness),
       })
-      // Not recorded: a NameClaim subscribe carrying the account call alone is fixture plumbing
-      // (the shipped NameClaim rail admits the SIPA publish alone); the table prices the
-      // registration shape.
       await wallet.sendTx(subscribePayload, {
         from: NO_FROM,
         sendMessagesAs: userAddr,
         additionalScopes: [userAddr],
-        fee: claimFpcSponsoredFee(rail.policy, []),
       })
 
-      // ── Sponsored CREATE on the oxide token ─────────────────────────────
       const untilClaimable = BigInt((await getChainTimestamp(node)) + 86400)
-      const paylinkKeys = await derivePaylinkKeys({
-        secretKey: Fr.random(),
-        fallbackSecret: Fr.random(),
-      })
-      const depositArgs = [
-        PAYLINK_AMOUNT,
-        0n,
-        untilClaimable,
-        untilClaimable,
-        tokenContract.address,
-        userAddr,
-        emptyTransferMeta(),
-      ]
-      const instance = await getContractInstanceFromInstantiationParams(paylinkArtifact, {
-        salt: new Fr(0n),
-        publicKeys: paylinkKeys.publicKeys,
-      })
-      await registerPaylinkContractWithKeys({
-        wallet,
-        instance,
-        artifact: paylinkArtifact,
-        keyMaterial: paylinkKeys,
-      })
-      // The deposit tags every note it mints (the escrow's balance note AND the
-      // funder's change note) as sender = the escrow (`set_sender_for_tags`), and
-      // oxide-token notes ride the custom message handler — discovered ONLY via
-      // sender tags, never via own-tx tracking. Without this the minting PXE
-      // itself never sees them.
-      await wallet.registerSender(instance.address)
-      const escrow = Contract.at(instance.address, paylinkArtifact, wallet)
-      const paylinkWitness = await classWitnessFor(instance)
-
-      const pull = tokenContract.methods.transfer!(
-        userAddr,
-        instance.address,
-        PAYLINK_AMOUNT,
-        emptyTransferMeta(),
-        0,
-      )
-      const pullIntent = await computeAuthWitMessageHash(
-        { caller: instance.address, action: pull },
-        { chainId: user.getChainId(), version: user.getVersion() },
-      )
-      const createAuthCall = (
-        await accountContract.methods.authorize_intents!(padIntentHashes([pullIntent])).request()
-      ).calls[0]!
-      const createWitness = await userAuthProvider.createAuthWit(
-        await intentsAuthWitHash(user, [pullIntent]),
-      )
-
-      const createOp = await buildSponsoredTeeOperation(
-        { wallet, node },
-        {
-          fpcAddress: fpc.fpcAddress,
-          fpcArtifact: fpc.fpcArtifact,
-          railId: rail.railId,
-          policy: rail.policy,
-          user: userAddr,
-          tokenContract: tokenContract as unknown as Contract,
-          signer: teeSigner,
-          operations: [
-            {
-              kind: "outerCall",
-              interaction: escrow.methods.deposit!(...depositArgs),
-              additionalScopes: [instance.address],
-            },
-          ],
-          buildOperationCall,
-          resolveSpendMetadata: userSpendResolver,
-          resolveDepositSpendMetadata: await user.makeDepositSpendMetadataResolver(),
-          operationClassWitnesses: [paylinkWitness],
-          accountCall: { call: createAuthCall, classWitness: accountWitness },
-          intentHashes: [pullIntent],
-          combinedAuthWitness: createWitness,
-          teeUnsignedInteractions: [await linkAnnounce(wallet, sandbox.contractService)],
-        },
-      )
-      const created = await wallet.sendTx(
-        createOp.payload,
-        withClaimFpcGasRecord(
-          "sponsor[authorize_intents,paylink_direct.deposit,link_locator.announce,oxide_token.publish_da]",
-          createOp.payload,
-          {
-            from: NO_FROM,
-            sendMessagesAs: userAddr,
-            additionalScopes: [userAddr, ...createOp.sendOpts.additionalScopes],
-            finalize: createOp.sendOpts.finalize,
-            fee: createOp.sendOpts.fee,
-          },
-        ),
-      )
-      const depositTxHash = (created as { receipt: { txHash: TxHash } }).receipt.txHash
-
-      // ── Sponsored CLAIM back to the user, recipient-authorized ────────────
-      const balanceBefore = (
-        await tokenContract.methods.balance_of!(userAddr).simulate({ from: userAddr })
-      ).result
-      const claimInteraction = escrow.methods.claim!(
-        userAddr,
-        Fr.random(),
-        emptyTransferMeta(),
-        await escrowTerms(escrow, userAddr),
-      )
-      const claimIntent = await computeAuthWitMessageHash(
-        { caller: fpc.fpcAddress, action: claimInteraction },
-        { chainId: user.getChainId(), version: user.getVersion() },
-      )
-      const claimAuthCall = (
-        await accountContract.methods.authorize_intents!(padIntentHashes([claimIntent])).request()
-      ).calls[0]!
-      const claimWitness = await userAuthProvider.createAuthWit(
-        await intentsAuthWitHash(user, [claimIntent]),
-      )
-      const claimOp = await buildSponsoredTeeOperation(
-        { wallet, node },
-        {
-          fpcAddress: fpc.fpcAddress,
-          fpcArtifact: fpc.fpcArtifact,
-          railId: rail.railId,
-          policy: rail.policy,
-          user: userAddr,
-          tokenContract: tokenContract as unknown as Contract,
-          signer: teeSigner,
-          operations: [
-            {
-              kind: "outerCall",
-              interaction: claimInteraction,
-              additionalScopes: [instance.address],
-            },
-          ],
-          buildOperationCall,
-          resolveSpendMetadata: makePaylinkSpendMetadataResolver(
-            instance,
-            depositTxHash,
-            paylinkKeys,
-          ),
-          operationClassWitnesses: [paylinkWitness],
-          accountCall: { call: claimAuthCall, classWitness: accountWitness },
-          intentHashes: [claimIntent],
-          combinedAuthWitness: claimWitness,
-        },
-      )
-      await wallet.sendTx(
-        claimOp.payload,
-        withClaimFpcGasRecord(
-          "sponsor[authorize_intents,paylink_direct.claim,oxide_token.publish_da]",
-          claimOp.payload,
-          {
-            from: NO_FROM,
-            sendMessagesAs: userAddr,
-            additionalScopes: [userAddr, ...claimOp.sendOpts.additionalScopes],
-            finalize: claimOp.sendOpts.finalize,
-            fee: claimOp.sendOpts.fee,
-          },
+      const escrow = await newEscrow(paylinkArtifact)
+      const depositTxHash = await sponsoredCreate(
+        escrow,
+        escrow.contract.methods.deposit!(
+          PAYLINK_AMOUNT,
+          0n,
+          untilClaimable,
+          untilClaimable,
+          tokenContract.address,
+          userAddr,
+          emptyTransferMeta(),
         ),
       )
 
-      const balanceAfter = (
-        await tokenContract.methods.balance_of!(userAddr).simulate({ from: userAddr })
-      ).result
-      expect(BigInt(balanceAfter) - BigInt(balanceBefore)).toBe(PAYLINK_AMOUNT)
+      const balanceBefore = await userBalance()
+      await sponsoredClaim(
+        escrow,
+        escrow.contract.methods.claim!(
+          userAddr,
+          Fr.random(),
+          emptyTransferMeta(),
+          await escrowTerms(escrow.contract, userAddr),
+        ),
+        depositTxHash,
+      )
+      expect((await userBalance()) - balanceBefore).toBe(PAYLINK_AMOUNT)
     },
     TIMEOUT,
   )
@@ -408,177 +413,49 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         fixture,
       })
 
-      // ── Sponsored email CREATE on the oxide token ──────────────────────
       const untilClaimable = BigInt((await getChainTimestamp(node)) + 86400)
       const preEmailHash = Fr.fromHexString(fixture.public_inputs[2]!)
-      const paylinkKeys = await derivePaylinkKeys({
-        secretKey: Fr.random(),
-        fallbackSecret: Fr.random(),
-      })
-      const depositArgs = [
-        PAYLINK_AMOUNT,
-        registryContract.address,
-        fixtureVkeyHash(fixture),
-        preEmailHash,
-        0n,
-        untilClaimable,
-        untilClaimable,
-        tokenContract.address,
-        userAddr,
-        emptyTransferMeta(),
-      ]
-      const instance = await getContractInstanceFromInstantiationParams(emailArtifact, {
-        salt: new Fr(0n),
-        publicKeys: paylinkKeys.publicKeys,
-      })
-      await registerPaylinkContractWithKeys({
-        wallet,
-        instance,
-        artifact: emailArtifact,
-        keyMaterial: paylinkKeys,
-      })
-      await wallet.registerSender(instance.address)
-      const escrow = Contract.at(instance.address, emailArtifact, wallet)
-      const emailWitness = await classWitnessFor(instance)
-
-      const pull = tokenContract.methods.transfer!(
-        userAddr,
-        instance.address,
-        PAYLINK_AMOUNT,
-        emptyTransferMeta(),
-        0,
-      )
-      const pullIntent = await computeAuthWitMessageHash(
-        { caller: instance.address, action: pull },
-        { chainId: user.getChainId(), version: user.getVersion() },
-      )
-      const createAuthCall = (
-        await accountContract.methods.authorize_intents!(padIntentHashes([pullIntent])).request()
-      ).calls[0]!
-      const createOp = await buildSponsoredTeeOperation(
-        { wallet, node },
-        {
-          fpcAddress: fpc.fpcAddress,
-          fpcArtifact: fpc.fpcArtifact,
-          railId: rail.railId,
-          policy: rail.policy,
-          user: userAddr,
-          tokenContract: tokenContract as unknown as Contract,
-          signer: teeSigner,
-          operations: [
-            {
-              kind: "outerCall",
-              interaction: escrow.methods.deposit!(...depositArgs),
-              additionalScopes: [instance.address],
-            },
-          ],
-          buildOperationCall,
-          resolveSpendMetadata: userSpendResolver,
-          resolveDepositSpendMetadata: await user.makeDepositSpendMetadataResolver(),
-          operationClassWitnesses: [emailWitness],
-          accountCall: { call: createAuthCall, classWitness: accountWitness },
-          intentHashes: [pullIntent],
-          combinedAuthWitness: await userAuthProvider.createAuthWit(
-            await intentsAuthWitHash(user, [pullIntent]),
-          ),
-          teeUnsignedInteractions: [await linkAnnounce(wallet, sandbox.contractService)],
-        },
-      )
-      const created = await wallet.sendTx(
-        createOp.payload,
-        withClaimFpcGasRecord(
-          "sponsor[authorize_intents,paylink_email.deposit,link_locator.announce,oxide_token.publish_da]",
-          createOp.payload,
-          {
-            from: NO_FROM,
-            sendMessagesAs: userAddr,
-            additionalScopes: [userAddr, ...createOp.sendOpts.additionalScopes],
-            finalize: createOp.sendOpts.finalize,
-            fee: createOp.sendOpts.fee,
-          },
+      const escrow = await newEscrow(emailArtifact)
+      const depositTxHash = await sponsoredCreate(
+        escrow,
+        escrow.contract.methods.deposit!(
+          PAYLINK_AMOUNT,
+          registryContract.address,
+          fixtureVkeyHash(fixture),
+          preEmailHash,
+          0n,
+          untilClaimable,
+          untilClaimable,
+          tokenContract.address,
+          userAddr,
+          emptyTransferMeta(),
         ),
       )
-      const depositTxHash = (created as { receipt: { txHash: TxHash } }).receipt.txHash
 
-      // ── Sponsored zkJWT CLAIM back to the user, recipient-authorized ─────
-      const balanceBefore = (
-        await tokenContract.methods.balance_of!(userAddr).simulate({ from: userAddr })
-      ).result
+      const balanceBefore = await userBalance()
       const { zkProof } = toZkProofClaimInput(fixture)
       const [, emailHash, , audHash, iat, jwkId, hIss] = zkProof.public_inputs.map((hex) =>
         Fr.fromHexString(hex),
       )
-      const claimInteraction = escrow.methods.claim!(
-        zkProof.vkey,
-        zkProof.proof,
-        emailHash,
-        preEmailHash,
-        audHash,
-        iat,
-        jwkId,
-        hIss,
-        userAddr,
-        Fr.random(),
-        emptyTransferMeta(),
-        await escrowTerms(escrow, userAddr),
-      )
-      const claimIntent = await computeAuthWitMessageHash(
-        { caller: fpc.fpcAddress, action: claimInteraction },
-        { chainId: user.getChainId(), version: user.getVersion() },
-      )
-      const claimAuthCall = (
-        await accountContract.methods.authorize_intents!(padIntentHashes([claimIntent])).request()
-      ).calls[0]!
-      const claimOp = await buildSponsoredTeeOperation(
-        { wallet, node },
-        {
-          fpcAddress: fpc.fpcAddress,
-          fpcArtifact: fpc.fpcArtifact,
-          railId: rail.railId,
-          policy: rail.policy,
-          user: userAddr,
-          tokenContract: tokenContract as unknown as Contract,
-          signer: teeSigner,
-          operations: [
-            {
-              kind: "outerCall",
-              interaction: claimInteraction,
-              additionalScopes: [instance.address],
-            },
-          ],
-          buildOperationCall,
-          resolveSpendMetadata: makePaylinkSpendMetadataResolver(
-            instance,
-            depositTxHash,
-            paylinkKeys,
-          ),
-          operationClassWitnesses: [emailWitness],
-          accountCall: { call: claimAuthCall, classWitness: accountWitness },
-          intentHashes: [claimIntent],
-          combinedAuthWitness: await userAuthProvider.createAuthWit(
-            await intentsAuthWitHash(user, [claimIntent]),
-          ),
-        },
-      )
-      await wallet.sendTx(
-        claimOp.payload,
-        withClaimFpcGasRecord(
-          "sponsor[authorize_intents,paylink_email.claim,oxide_token.publish_da]",
-          claimOp.payload,
-          {
-            from: NO_FROM,
-            sendMessagesAs: userAddr,
-            additionalScopes: [userAddr, ...claimOp.sendOpts.additionalScopes],
-            finalize: claimOp.sendOpts.finalize,
-            fee: claimOp.sendOpts.fee,
-          },
+      await sponsoredClaim(
+        escrow,
+        escrow.contract.methods.claim!(
+          zkProof.vkey,
+          zkProof.proof,
+          emailHash,
+          preEmailHash,
+          audHash,
+          iat,
+          jwkId,
+          hIss,
+          userAddr,
+          Fr.random(),
+          emptyTransferMeta(),
+          await escrowTerms(escrow.contract, userAddr),
         ),
+        depositTxHash,
       )
-
-      const balanceAfter = (
-        await tokenContract.methods.balance_of!(userAddr).simulate({ from: userAddr })
-      ).result
-      expect(BigInt(balanceAfter) - BigInt(balanceBefore)).toBe(PAYLINK_AMOUNT)
+      expect((await userBalance()) - balanceBefore).toBe(PAYLINK_AMOUNT)
 
       // ── Short-window link through the production surface: expire → sponsored refund ──
       // Exactly the web reclaim path: deposit opens immediately, the claim window lapses
@@ -598,11 +475,8 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         contractService,
         teeSigner,
       )
-      const creatorBalance = async () =>
-        BigInt(
-          (await tokenContract.methods.balance_of!(userAddr).simulate({ from: userAddr })).result,
-        )
-      const balBeforeShort = await creatorBalance()
+      const sponsor = claimSponsorOf(rail, fpc.fpcAddress, fpc.fpcArtifact)
+      const balBeforeShort = await userBalance()
       const shortUntil = BigInt((await getChainTimestamp(node)) + 30)
       const shortParams = await paylinkService.createSponsoredPaylink(
         {
@@ -620,16 +494,10 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
           },
           masterSecret: Fr.random(),
         },
-        {
-          fpcAddress: fpc.fpcAddress,
-          fpcArtifact: fpc.fpcArtifact,
-          railId: rail.railId,
-          gate: rail.gate,
-          policy: rail.policy,
-        },
+        sponsor,
       )
       await waitForPaylinkDepositMined(node, shortParams)
-      expect(await creatorBalance()).toBe(balBeforeShort - PAYLINK_AMOUNT)
+      expect(await userBalance()).toBe(balBeforeShort - PAYLINK_AMOUNT)
 
       // Advance chain time past the window by mining blocks (the sandbox clock warps per
       // block, and CI runs --no-ticker so nothing else mines). Bounded so a stuck clock
@@ -638,14 +506,8 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         await sendEmptyTxs(wallet, sandbox.accounts[0]!, 1, sandbox.sponsoredFeePaymentMethod)
       }
       expect(BigInt(await getChainTimestamp(node))).toBeGreaterThan(shortUntil)
-      await paylinkService.refundSponsoredPaylink(shortParams, {
-        fpcAddress: fpc.fpcAddress,
-        fpcArtifact: fpc.fpcArtifact,
-        railId: rail.railId,
-        gate: rail.gate,
-        policy: rail.policy,
-      })
-      expect(await creatorBalance()).toBe(balBeforeShort)
+      await paylinkService.refundSponsoredPaylink(shortParams, sponsor)
+      expect(await userBalance()).toBe(balBeforeShort)
     },
     // The first zkJWT fixture of a job pays a cold nargo compile (~5 min on a CI runner).
     TIMEOUT * 3,
@@ -659,258 +521,75 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
   it(
     "sponsored direct transfer and sponsored withdraw on the real token, TEE-attested",
     async () => {
-      const { wallet, node, tokenContract, teeSigner } = sandbox
+      const { wallet, tokenContract } = sandbox
       const userAddr = user.getAddress()
 
       const buildTokenOpCall = (op: Operation, capsules: Capsule[]) =>
         buildTokenOperationCall(tokenContract, op, capsules)
 
-      // The FPC dispatches the op directly (msg_sender = FPC ≠ from), so each is a delegated
-      // spend authorized via the account's intent; the fresh nonce salts the authorize_once hash.
-      // Batch shape mirrors TokenService's sponsored rails:
-      // [authorize_intents, op, ...finalization requests, publish_da].
-      const sponsoredTokenOp = async (op: Operation, gasFlavor: string) => {
+      // The FPC dispatches the op, so it is a delegated spend that the account's intent authorizes.
+      // The fresh nonce salts the intent's hash.
+      const sponsoredTokenOp = async (op: Operation) => {
         const intentHash = await computeAuthWitMessageHash(
           { caller: fpc.fpcAddress, action: buildTokenOpCall(op, []) },
-          { chainId: user.getChainId(), version: user.getVersion() },
+          chain(),
         )
-        const authCall = (
-          await accountContract.methods.authorize_intents!(padIntentHashes([intentHash])).request()
-        ).calls[0]!
-        const teeOp = await buildSponsoredTeeOperation(
-          { wallet, node },
-          {
-            fpcAddress: fpc.fpcAddress,
-            fpcArtifact: fpc.fpcArtifact,
-            railId: rail.railId,
-            policy: rail.policy,
-            user: userAddr,
-            tokenContract: tokenContract as unknown as Contract,
-            signer: teeSigner,
-            operations: [op],
-            buildOperationCall: buildTokenOpCall,
-            resolveSpendMetadata: userSpendResolver,
-            resolveDepositSpendMetadata: await user.makeDepositSpendMetadataResolver(),
-            operationClassWitnesses: [undefined],
-            accountCall: { call: authCall, classWitness: accountWitness },
-            intentHashes: [intentHash],
-            combinedAuthWitness: await userAuthProvider.createAuthWit(
-              await intentsAuthWitHash(user, [intentHash]),
-            ),
-            withdrawalExecutor: withdrawalExecutor(),
-          },
-        )
-        await wallet.sendTx(
-          teeOp.payload,
-          withClaimFpcGasRecord(gasFlavor, teeOp.payload, {
-            from: NO_FROM,
-            sendMessagesAs: userAddr,
-            additionalScopes: [userAddr, ...teeOp.sendOpts.additionalScopes],
-            finalize: teeOp.sendOpts.finalize,
-            fee: teeOp.sendOpts.fee,
-          }),
-        )
+        return sendSponsored([intentHash], {
+          operations: [op],
+          buildOperationCall: buildTokenOpCall,
+          operationClassWitnesses: [undefined],
+          withdrawalExecutor: EthAddress.fromString(
+            sandbox.oxideStack.l1Deployment.multiStepExecutor,
+          ),
+        })
       }
 
-      const balance = async () =>
-        BigInt(
-          (await tokenContract.methods.balance_of!(userAddr).simulate({ from: userAddr })).result,
-        )
+      const before = await userBalance()
+      await sponsoredTokenOp({
+        kind: "transfer",
+        from: userAddr,
+        to: sandbox.accounts[1]!.getAddress(),
+        amount: PAYLINK_AMOUNT,
+        authwitNonce: Fr.random(),
+      })
+      const afterTransfer = await userBalance()
+      expect(before - afterTransfer).toBe(PAYLINK_AMOUNT)
 
-      const AMOUNT = PAYLINK_AMOUNT
-      const before = await balance()
-      await sponsoredTokenOp(
-        {
-          kind: "transfer",
-          from: userAddr,
-          to: sandbox.accounts[1]!.getAddress(),
-          amount: AMOUNT,
-          authwitNonce: Fr.random(),
-        },
-        "sponsor[authorize_intents,oxide_token.transfer,oxide_token.publish_da]",
-      )
-      const afterTransfer = await balance()
-      expect(before - afterTransfer).toBe(AMOUNT)
-
-      // What TokenService sends: the burn; the batch broadcasts its finalization request.
+      // What TokenService sends: the burn, whose batch requests its release from aztec-relay.
+      const spendable = () =>
+        claimFpcSpendable(wallet, fpc.fpcAddress, fpc.fpcArtifact, userAddr, rail.railId)
+      const allowanceBefore = await spendable()
       const withdrawal = await planWithdrawal(
         wallet,
         sandbox.contractService,
         tokenContract.address,
-        { from: userAddr, recipient: L1_RECIPIENT, amount: AMOUNT, authwitNonce: Fr.random() },
-        sandbox.withdrawal,
+        {
+          from: userAddr,
+          recipient: L1_RECIPIENT,
+          amount: PAYLINK_AMOUNT,
+          authwitNonce: Fr.random(),
+        },
+        await releasedWithdrawal(sandbox, relay),
+        claimSponsorOf(rail, fpc.fpcAddress, fpc.fpcArtifact),
       )
-      await sponsoredTokenOp(
-        withdrawal,
-        "sponsor[authorize_intents,oxide_token.withdraw,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
+      const burnTx = await sponsoredTokenOp(withdrawal)
+      expect(afterTransfer - (await userBalance())).toBe(PAYLINK_AMOUNT)
+
+      // The burn made one withdrawal, which the enclave signed.
+      const withdrawals = await readL1Claim(sandbox, burnTx, userAddr)
+      expect(withdrawals).toHaveLength(1)
+      expect(withdrawals[0]!.amount).toBe(PAYLINK_AMOUNT)
+      expect(withdrawals[0]!.recipient).toEqual(L1_RECIPIENT)
+      expect(withdrawals[0]!.signedByEnclave).toBe(true)
+      // The release's max cost came off the allowance beside the batch's fee limit, and the ledger
+      // holds it out of the FPC's relay balance.
+      const { charge } = withdrawal.release
+      expect(charge).toBeGreaterThan(0n)
+      expect(await spendable()).toBe(
+        allowanceBefore - (await txFeeLimit(sandbox.node, burnTx)) - charge,
       )
-      expect(afterTransfer - (await balance())).toBe(AMOUNT)
+      expect(await relayBalanceOf(relay, fpc.fpcAddress)).toBe(RELAY_BALANCE - charge)
     },
     TIMEOUT,
-  )
-
-  it(
-    "sponsors real withdrawals with one or two L1 operations beside the finalization request",
-    async () => {
-      const { wallet, node, tokenContract, teeSigner } = sandbox
-      // A subscription initializes the account's empty-intents note, so the account that the
-      // shared rail subscribed cannot subscribe again; this rail gets its own funded account.
-      const batchAuthProvider = new EcdsaK256AlphaAuthProvider(
-        new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
-      )
-      const batchUser = await wallet.createObsidionAccount(Fr.random(), batchAuthProvider)
-      await sandbox.fundPrivateBalance({
-        amount: PAYLINK_AMOUNT * 4n,
-        recipient: batchUser.getAddress(),
-      })
-      const batchAccount = Contract.at(batchUser.getAddress(), accountArtifact, wallet)
-      const batchWitness = await classWitnessFor(await batchUser.getContractInstance())
-      const batchSpendResolver = await batchUser.makeSpendMetadataResolver()
-      const artifact = await getBroadcasterArtifact()
-      const broadcaster = (
-        await BroadcasterContract.deploy(wallet, artifact).send({
-          from: sandbox.accounts[0]!.getAddress(),
-          fee: { paymentMethod: sandbox.sponsoredFeePaymentMethod },
-        })
-      ).contract
-      const entries = await Promise.all(
-        [
-          { contract: batchAccount, name: "authorize_intents", classId: batchWitness.classId },
-          { contract: tokenContract, name: "withdraw" },
-          { contract: tokenContract, name: "publish_da" },
-          { contract: broadcaster, name: "broadcast_l1_operation_2k" },
-          { contract: broadcaster, name: "broadcast_l1_operation_pair_2k" },
-        ].map(async (entry) => {
-          const gas = claimFpcCallGas({ name: entry.name })
-          return {
-            kind: entry.classId ? KIND_BY_CLASS : KIND_BY_ADDRESS,
-            target: entry.classId ?? entry.contract.address.toField(),
-            selector: (
-              await (entry.contract as ContractBase).methods[entry.name]!.selector()
-            ).toField(),
-            max_fee: (BigInt(gas.daGas) + BigInt(gas.l2Gas)) * TEST_MAX_FEE_PER_GAS,
-          }
-        }),
-      )
-      const fixture = await setupClaimFPC(
-        wallet,
-        sandbox.accounts[0]!,
-        sandbox.sponsoredFeePaymentMethod,
-        await makeTestClaimFpcConfig([
-          { name: TEST_RAIL_REGISTERED, gate: "nameClaim", entries, maxTx: 10 },
-        ]),
-      )
-      const policy = fixtureRail(fixture, TEST_RAIL_REGISTERED)
-      const userAddress = batchUser.getAddress()
-      const { witness } = await makeNameClaimWitness(userAddress, NAME_HASH, BOOTSTRAP_PK)
-      const emptyAuth = (
-        await batchAccount.methods.authorize_intents!(padIntentHashes([])).request()
-      ).calls[0]!
-      const subscribe = await buildClaimSubscribePayload({
-        fpcAddress: fixture.fpcAddress,
-        fpcArtifact: fixture.fpcArtifact,
-        railId: policy.railId,
-        policy: policy.policy,
-        user: userAddress,
-        innerCalls: [emptyAuth],
-        classWitnesses: [batchWitness],
-        combinedAuthWitness: await batchAuthProvider.createAuthWit(
-          await intentsAuthWitHash(batchUser, []),
-        ),
-        gate: nameClaimGate(witness),
-      })
-      await wallet.sendTx(subscribe, {
-        from: NO_FROM,
-        sendMessagesAs: userAddress,
-        additionalScopes: [userAddress],
-        fee: claimFpcSponsoredFee(policy.policy, [emptyAuth]),
-      })
-      const portal = EthAddress.fromString(sandbox.oxideStack.l1Deployment.tokenPortal)
-      const payoutToken = EthAddress.fromString(sandbox.oxideStack.l1Deployment.testToken)
-      for (const pair of [false, true]) {
-        const operation: Operation = {
-          ...buildExecutorPayout(sandbox.withdrawal.executorPayout!, {
-            from: userAddress,
-            recipient: L1_RECIPIENT,
-            amount: PAYLINK_AMOUNT,
-            proverTip: 0n,
-          }),
-          authwitNonce: Fr.random(),
-          buildFinalizationRequestCall: finalizationRequestCallFor({
-            broadcaster,
-            portal,
-            payoutToken,
-          }),
-        }
-        const intent = await computeAuthWitMessageHash(
-          {
-            caller: fixture.fpcAddress,
-            action: buildTokenOperationCall(tokenContract, operation, []),
-          },
-          { chainId: batchUser.getChainId(), version: batchUser.getVersion() },
-        )
-        const accountCall = (
-          await batchAccount.methods.authorize_intents!(padIntentHashes([intent])).request()
-        ).calls[0]!
-        const broadcast = {
-          target: portal,
-          payoutToken,
-          calldata: Buffer.alloc(2048, 1),
-          condition: L1OperationCondition.messageInOutbox(),
-        }
-        const interaction = pair
-          ? broadcastL1OperationPair(broadcaster, [broadcast, broadcast])
-          : broadcastL1Operation(broadcaster, broadcast)
-        const staged = await buildSponsoredTeeOperation(
-          { wallet, node },
-          {
-            fpcAddress: fixture.fpcAddress,
-            fpcArtifact: fixture.fpcArtifact,
-            railId: policy.railId,
-            policy: policy.policy,
-            user: userAddress,
-            tokenContract: tokenContract as unknown as Contract,
-            signer: teeSigner,
-            operations: [operation],
-            buildOperationCall: (op, capsules) =>
-              buildTokenOperationCall(tokenContract, op, capsules),
-            resolveSpendMetadata: batchSpendResolver,
-            resolveDepositSpendMetadata: await batchUser.makeDepositSpendMetadataResolver(),
-            operationClassWitnesses: [undefined],
-            accountCall: { call: accountCall, classWitness: batchWitness },
-            intentHashes: [intent],
-            combinedAuthWitness: await batchAuthProvider.createAuthWit(
-              await intentsAuthWitHash(batchUser, [intent]),
-            ),
-            teeUnsignedInteractions: [interaction],
-            withdrawalExecutor: withdrawalExecutor(),
-          },
-        )
-        const flavor = `sponsor[authorize_intents,oxide_token.withdraw,broadcaster.${
-          (await interaction.request()).calls[0]!.name
-        },broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]`
-        const sent = await wallet.sendTx(
-          staged.payload,
-          withClaimFpcGasRecord(flavor, staged.payload, {
-            from: NO_FROM,
-            sendMessagesAs: userAddress,
-            additionalScopes: [userAddress, ...staged.sendOpts.additionalScopes],
-            finalize: staged.sendOpts.finalize,
-            fee: staged.sendOpts.fee,
-          }),
-        )
-        const hash = TxHash.fromString(sent.receipt.txHash.toString())
-        const withdrawals = await readL1Claim(sandbox, hash, userAddress)
-        expect(withdrawals).toHaveLength(1)
-        expect(withdrawals[0]!.amount).toBe(PAYLINK_AMOUNT)
-        expect(withdrawals[0]!.signedByEnclave).toBe(true)
-        const effect = await node.getTxEffect(hash)
-        // The test's operations and the finalization request.
-        expect(
-          effect!.data.publicLogs.filter((log) => log.contractAddress.equals(broadcaster.address)),
-        ).toHaveLength((pair ? 2 : 1) + 1)
-      }
-    },
-    TIMEOUT * 2,
   )
 })

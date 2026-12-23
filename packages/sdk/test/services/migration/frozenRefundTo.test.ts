@@ -1,75 +1,116 @@
-import { describe, expect, it, vi } from "vitest"
-import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
-import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
-import { WITHDRAW_RELAYER_TIP as TIP } from "@obsidion/core/constants"
+// Old funds to L1: each refund is one relay request on the migration rail, and arrives whole.
+import { describe, expect, it } from "vitest"
+import { RELAY_GAS_LIMITS } from "@obsidion/l1-contracts/relay_gas_limits.js"
+import { ClaimFpcRelayRefusedError } from "../../../src/feePaymentMethod/claimFpc/relayCall.js"
+import type { FrozenAddressRefund } from "../../../src/services/migration/FrozenWithdrawalSource.js"
+import { addr, refundCall } from "./frozenSourceFixture.js"
+import { deposit, frozenWithdrawalFixture } from "./frozenWithdrawalFixture.js"
+import { DEADLINE, txHash, USER } from "./migrationRailFixture.js"
 
-import { FrozenWithdrawalSource } from "../../../src/services/migration/FrozenWithdrawalSource.js"
-
-const addr = (byte: string) => `0x${byte.repeat(20)}` as `0x${string}`
 const TO = addr("12")
-const PORTAL = addr("51")
-const deposit = (id: string, amount: bigint) => ({
-  id,
-  amount: String(amount),
-  kind: "frozen-deposit" as const,
-  leafIndex: `${id}-leaf`,
-})
 
-/** A source whose destination publishes no migration route, which a withdrawal never needs. */
-function fixture(candidates: ReturnType<typeof deposit>[], call = vi.fn(async () => ({}))) {
-  const build = vi.fn(async ({ ids }: { ids: string[] }) => ({
-    amount: ids.reduce((sum, id) => sum + BigInt(candidates.find((c) => c.id === id)!.amount), 0n),
-    operation: {
-      target: EthAddress.fromString(PORTAL),
-      payoutToken: EthAddress.fromString(addr("da")),
-      calldata: Buffer.from("1234", "hex"),
-      condition: L1OperationCondition.immediate(),
-    },
-  }))
-  const sendTx = vi.fn(
-    async (_payload: unknown, opts: { onTxHash(hash: string): Promise<void> }) => {
-      await opts.onTxHash(`0x${String(sendTx.mock.calls.length).padStart(64, "0")}`)
-    },
-  )
-  const source = new FrozenWithdrawalSource({
-    owner: addr("0a"),
-    runtime: {
-      identity: "frozen",
-      validate: async () => {},
-      candidates: async () => ({
-        maxNotesPerBatch: 2,
-        maxBatchAmount: 1000n * TIP,
-        candidates,
-        waiting: 7n,
-      }),
-      build,
-      refunded: async () => false,
-    },
-    destinationAsset: addr("01"),
-    registered: { user: AztecAddress.ZERO, policy: {} },
-    client: { call },
-    wallet: { sendTx },
-  } as never)
-  return { source, build, sendTx, call }
+/** A source, and the refunds it saved as sent. */
+async function fixture(candidates: ReturnType<typeof deposit>[], target?: `0x${string}`) {
+  const f = await frozenWithdrawalFixture(candidates, { target })
+  const saved: FrozenAddressRefund[] = []
+  const onSent = (refund: FrozenAddressRefund) => void saved.push(refund)
+  return { ...f, saved, onSent }
 }
 
 describe("refunding a frozen source to an L1 address", () => {
-  it("spends no sponsored send on a refund that would revert on L1", async () => {
-    const { source, sendTx } = fixture(
-      [deposit("a", 20n * TIP)],
-      vi.fn(async () => {
-        throw new Error("execution reverted")
-      }),
-    )
+  it("asks for each batch's refund of the old portal in its own transaction, and it arrives whole", async () => {
+    const f = await fixture([deposit("a", 20n), deposit("b", 30n)])
+    f.held.waiting = 7n
+    const cost = await f.charge({
+      call: refundCall(["b"]),
+      gasLimit: RELAY_GAS_LIMITS.MIGRATION_FROZEN_DEPOSIT,
+    })
 
-    await expect(source.refundTo(TO, TIP)).rejects.toThrow("execution reverted")
-    expect(sendTx).not.toHaveBeenCalled()
+    const result = await f.source.refundTo(TO, { onSent: f.onSent })
+
+    // The first batch opens the rail's allowance, and the second spends the note it left.
+    expect(f.chain.sent).toEqual([
+      { hash: txHash(1), entrypoint: "subscribe", railId: f.rail.railId, user: USER, charge: cost },
+      { hash: txHash(2), entrypoint: "sponsor", railId: f.rail.railId, user: USER, charge: cost },
+    ])
+    expect(f.saved).toEqual([
+      {
+        ids: ["b"],
+        deposits: [{ leafIndex: "b-leaf", amount: "30" }],
+        amount: 30n,
+        txHash: txHash(1),
+        relay: {
+          requestId: expect.stringMatching(/^0x[0-9a-f]{64}$/),
+          deadline: DEADLINE,
+          attempt: 0,
+        },
+      },
+      {
+        ids: ["a"],
+        deposits: [{ leafIndex: "a-leaf", amount: "20" }],
+        amount: 20n,
+        txHash: txHash(2),
+        relay: {
+          requestId: expect.stringMatching(/^0x[0-9a-f]{64}$/),
+          deadline: DEADLINE,
+          attempt: 0,
+        },
+      },
+    ])
+    expect(f.saved[0]!.relay.requestId).not.toBe(f.saved[1]!.relay.requestId)
+    expect(result).toEqual({ sent: f.saved, stranded: 0n, waiting: 7n })
+  })
+
+  it("asks only for the old portal's refund: the rail refuses a call to any other contract", async () => {
+    const f = await fixture([deposit("a", 20n)], addr("99"))
+
+    await expect(f.source.refundTo(TO, { onSent: f.onSent })).rejects.toSatisfy(
+      (error) => error instanceof ClaimFpcRelayRefusedError && error.reason === "notWhitelisted",
+    )
+    expect(f.chain.sent).toEqual([])
+  })
+
+  it("spends no sponsored send on a refund that would revert on L1", async () => {
+    const f = await fixture([deposit("a", 20n)])
+    f.chain.l1Reverts = true
+
+    await expect(f.source.refundTo(TO, { onSent: f.onSent })).rejects.toThrow("execution reverted")
+    expect(f.chain.sent).toEqual([])
+    expect(f.saved).toEqual([])
+  })
+
+  it("offers more gas and tip for a refund whose earlier requests expired unrun", async () => {
+    const f = await fixture([deposit("a", 20n)])
+    const relay = { call: refundCall(["a"]), gasLimit: RELAY_GAS_LIMITS.MIGRATION_FROZEN_DEPOSIT }
+
+    await f.source.refundTo(TO, { onSent: f.onSent, attempt: (ids) => (ids[0] === "a" ? 2 : 0) })
+
+    expect(f.saved[0]!.relay.attempt).toBe(2)
+    expect(f.chain.sent[0]!.charge).toBe(await f.charge({ ...relay, attempt: 2 }))
+    expect(f.chain.sent[0]!.charge).toBeGreaterThan(await f.charge(relay))
+  })
+
+  it("never takes a refund that is on its way", async () => {
+    const f = await fixture([deposit("a", 20n), deposit("b", 30n)])
+
+    const result = await f.source.refundTo(TO, { onSent: f.onSent, skip: new Set(["b"]) })
+
+    expect(f.saved.map((refund) => refund.ids)).toEqual([["a"]])
+    expect(result.stranded).toBe(0n)
+  })
+
+  it("saves a refund before its transaction reaches the node, so a failed send can still land", async () => {
+    const f = await fixture([deposit("a", 20n)])
+    f.chain.sendError = { error: new Error("receipt read failed"), afterHash: true }
+
+    await expect(f.source.refundTo(TO, { onSent: f.onSent })).rejects.toThrow("receipt read failed")
+    expect(f.saved.map((refund) => refund.txHash)).toEqual([txHash(1)])
   })
 })
 
 describe("a frozen source opened for a withdrawal", () => {
   it("moves nothing in an upgrade run", async () => {
-    const { source } = fixture([deposit("a", 20n * TIP)])
+    const { source } = await fixture([deposit("a", 20n)])
 
     await expect(source.state()).rejects.toThrow("moves nothing in an upgrade run")
     await expect(source.recoverRemaining()).rejects.toThrow("moves nothing in an upgrade run")

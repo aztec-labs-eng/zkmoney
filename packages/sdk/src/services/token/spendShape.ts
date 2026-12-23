@@ -7,6 +7,24 @@ import type { NotesFilter } from "@aztec-labs/pxe/client/lazy"
 import { NoteStatus, type NoteDao } from "@aztec-labs/stdlib/note"
 import { OxideTokenContract } from "@obsidion/contracts"
 
+/**
+ * How many notes and deposits the oxide token spends per call, from the vendored contract
+ * (vendor/oxide/noir-projects/oxide_token_contract/src/main.nr). `spendShape.test.ts` reads that
+ * source, so a pin bump that moves these fails.
+ */
+export const SPEND_LADDER = {
+  initialNotes: 2,
+  recursiveNotes: 8,
+  initialDeposits: 2,
+  recursiveDeposits: 8,
+}
+/**
+ * How many full recursive spend calls the wallet plans one transfer at, after the initial call.
+ * With 2, one tx covers 18 input notes and 18 consumed deposits. A more fragmented balance moves in
+ * several transfers.
+ */
+export const SPONSORED_SPEND_RECURSIONS = 2
+
 export interface SpendShape {
   /** Active note amounts, largest first. */
   notes: bigint[]
@@ -101,12 +119,13 @@ export async function readSpendShape(
 
 /**
  * A simulation refused the spend's envelope rather than failing: the token found no balance for
- * a deposit set the planner misjudged, the fee payer refused the gas settings, or the declared gas
- * did not cover the proof. The move planner re-cuts on these and reports anything else.
+ * a deposit set the planner misjudged, the batch costs more than the fee payer's whole allowance,
+ * or the declared gas did not cover the proof. The move planner re-cuts on these and reports
+ * anything else.
  */
 export const SPEND_ENVELOPE_REFUSALS: readonly RegExp[] = [
   /Balance too low/,
-  /Gas settings exceed whitelist max_fee/,
+  /cost above the allowance/,
   /(l2|da) gas (limit|used)/i,
   /out of gas/i,
   /exceeds? (the )?gas limit/i,

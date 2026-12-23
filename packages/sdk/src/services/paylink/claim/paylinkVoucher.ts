@@ -4,11 +4,11 @@ import {
   type WithdrawalOptions,
 } from "../../withdrawal/planWithdrawal.js"
 /**
- * A paylink's voucher: the escrow's own single-use subscription on the ClaimFPC voucher rail, gifted
- * by the creator in the create batch and spent by whoever holds the link. These legs take a wallet,
- * the contract service and a TEE signer, never an account: the escrow's keys, derived from the link's
- * secret, are the only identity a sponsored exit needs, so a recipient with no account, passkey or
- * registration can burn the escrow to an Ethereum address.
+ * A paylink's voucher: the escrow's own allowance note on the ClaimFPC voucher rail, gifted by the
+ * creator in the create batch and spent on one batch by whoever holds the link. These legs take a
+ * wallet, the contract service and a TEE signer, never an account: the escrow's keys, derived from
+ * the link's secret, are the only identity a sponsored exit needs, so a recipient with no account,
+ * passkey or registration can burn the escrow to an Ethereum address.
  */
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import type { EthAddress } from "@aztec-labs/aztec.js/addresses"
@@ -77,7 +77,7 @@ export async function readPaylinkEscrowNote(
   return note
 }
 
-/** Sponsored txs the link's escrow still holds on the voucher rail: how many exits it can pay for. */
+/** How many exits the link's escrow can pay for: one while it holds its voucher, else none. */
 export async function paylinkVoucherUses(
   deps: PaylinkVoucherDeps,
   params: PaylinkParams,
@@ -85,11 +85,11 @@ export async function paylinkVoucherUses(
   const { instance } = await registerEscrow(deps, params)
   const fpcArtifact = await registerSponsorFpc(deps.wallet, deps.sponsor)
   const fpc = Contract.at(deps.sponsor.fpcAddress, fpcArtifact, deps.wallet)
-  const result = await fpc.methods.get_subscription_uses!(
-    instance.address,
-    deps.sponsor.railId,
-  ).simulate({ from: instance.address, additionalScopes: [instance.address] } as never)
-  return Number((result as { result: unknown }).result)
+  const held = await fpc.methods.has_allowance!(instance.address, deps.sponsor.railId).simulate({
+    from: instance.address,
+    additionalScopes: [instance.address],
+  } as never)
+  return (held as { result: unknown }).result ? 1 : 0
 }
 
 export interface PaylinkExitArgs extends PaylinkVoucherDeps {
@@ -127,6 +127,7 @@ export async function exitPaylinkWithVoucher(
     args.tokenAddress,
     { from: instance.address, recipient: args.l1Recipient, amount, proverTip },
     args.withdrawal,
+    args.sponsor,
   )
   const claimArgs = [
     ...(await paylinkL1ClaimArgs(
@@ -193,7 +194,6 @@ export async function exitPaylinkWithVoucher(
     sendMessagesAs: instance.address,
     additionalScopes: [instance.address, ...op.sendOpts.additionalScopes],
     finalize: op.sendOpts.finalize,
-    fee: op.sendOpts.fee,
     operationId: args.operationId,
     kind: "paylink-claim",
     onTxHash: args.onTxHash,

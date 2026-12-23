@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest"
-import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import {
   estimateFrozenSelfRefundCost,
   nextFrozenSelfRefund,
@@ -22,18 +21,15 @@ describe("nextFrozenSelfRefund", () => {
     build: vi.fn<
       (selection: { ids: string[] }) => Promise<{
         amount: bigint
-        operation: { target: EthAddress; calldata: Buffer }
+        call: { to: string; data: string }
       }>
     >(async () => ({
       amount: 5n,
-      operation: {
-        target: EthAddress.fromString("0x00000000000000000000000000000000000000bb"),
-        calldata: Buffer.from([0x12, 0x34]),
-      },
+      call: { to: "0x00000000000000000000000000000000000000bb", data: "0x1234" },
     })),
   })
 
-  it("proves a capped batch paid in full to the submitter, with no relayer tip", async () => {
+  it("proves a capped batch paid in full to the submitter", async () => {
     const rt = selfRuntime(
       [
         { id: "a", amount: "1" },
@@ -47,7 +43,6 @@ describe("nextFrozenSelfRefund", () => {
     expect(rt.build).toHaveBeenCalledWith(
       { kind: "note", ids: expect.any(Array), amount: expect.any(BigInt) },
       recipient,
-      0n,
     )
     expect(rt.build.mock.calls[0]![0].ids).toHaveLength(2)
     expect(next).toEqual({

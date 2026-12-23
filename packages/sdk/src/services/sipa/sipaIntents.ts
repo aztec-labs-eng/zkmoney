@@ -1,5 +1,4 @@
 import { predictLegacySIPA, type LegacySipaDeployArgs } from "@obsidion/l1-contracts/legacy_sipa.js"
-import { EthAddress } from "@aztec-labs/foundation/eth-address"
 /**
  * SIPA intent builders — the wallet-side wrappers over the vendored intent codec.
  *
@@ -9,19 +8,13 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
  * forwarding table that routes its sweeps. `intentData` and any
  * `proofs` are revealed at sweep. The record encoders, the deploy/sweep/predict encoders,
  * and the payload frame all live in `@obsidion/l1-contracts`; these builders assemble the
- * `(implementation, intentHash, intentData, proofs)` tuple one intent at a time and pack it
- * for the L2 broadcast.
+ * `(implementation, intentHash, intentData, proofs)` tuple one intent at a time.
  */
 
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { encodeDepositIntentData, type RegistrationIntent } from "@obsidion/l1-contracts/intent.js"
-import {
-  buildSipaDeployAndSweepOperation,
-  buildSipaSweepOperation,
-} from "@obsidion/l1-contracts/sipa_sweep_operation.js"
-import { depositPayoutTokenFor } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { SIPAAbi } from "@obsidion/l1-contracts/artifacts.js"
 import {
   predictSIPA,
@@ -46,18 +39,7 @@ import {
   type TypedIntent,
 } from "./sipaGeneration.js"
 import type { DomainAuthArg } from "@obsidion/l1-contracts/name_registry.js"
-import {
-  broadcastL1Operation,
-  broadcastL1OperationPair,
-  type L1OperationBroadcaster,
-  type L1OperationPairBroadcaster,
-} from "@obsidion/app-client/broadcaster_calls.js"
 import { notifySipaRecipient, type SipaNotifier } from "@obsidion/app-client/sipa_event_calls.js"
-import {
-  encodeL1OperationCalldata,
-  L1OperationCondition,
-  type BroadcastL1Operation,
-} from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import {
   BaseError,
   ContractFunctionRevertedError,
@@ -324,33 +306,13 @@ export interface SipaNotification {
   intentHash: Hex
 }
 
-/** The Broadcaster calls a SIPA broadcast makes: one operation per call, or two in the pair tier. */
-export type SipaOperationBroadcaster = L1OperationBroadcaster & L1OperationPairBroadcaster
-
-const fitsPairTier = (operation: BroadcastL1Operation) =>
-  encodeL1OperationCalldata(operation.calldata).tier.method === "broadcast_l1_operation_2k"
-
-/**
- * Publish a SIPA: the token's `SIPA` event to its recipient, then the L1 operations that sweep it. The calls must ride
- * one L2 tx, and a sponsored tx carries at most `MAX_SPONSORED_CALLS`, so operations that fit the 2k tier ride two per
- * call.
- */
-export function buildSipaBroadcast(
+/** The token call that sends a SIPA's `SIPA` event to its recipient: this wallet finds the address by it. */
+export function buildSipaEvent(
   token: SipaNotifier,
-  broadcaster: SipaOperationBroadcaster,
   notification: SipaNotification,
-  operations: BroadcastL1Operation[],
-): ContractFunctionInteraction[] {
+): ContractFunctionInteraction {
   const { recipient, ...event } = notification
-  const pairable = operations.filter(fitsPairTier)
-  const pairs = Array.from({ length: Math.floor(pairable.length / 2) }, (_, i) =>
-    broadcastL1OperationPair(broadcaster, [pairable[2 * i]!, pairable[2 * i + 1]!]),
-  )
-  const singles = [
-    ...operations.filter((operation) => !fitsPairTier(operation)),
-    ...pairable.slice(pairs.length * 2),
-  ].map((operation) => broadcastL1Operation(broadcaster, operation))
-  return [notifySipaRecipient(token, recipient, event), ...pairs, ...singles]
+  return notifySipaRecipient(token, recipient, event)
 }
 
 /** Re-exported so a caller names the intent/auth shapes the builders take from one import site. */
@@ -361,13 +323,18 @@ export type { K1PointArg } from "@obsidion/l1-contracts/account_metadata_registr
  *  registration intent's `proofs` without importing the vendored package directly. */
 export { encodeRegistrationProofs } from "@obsidion/l1-contracts/intent.js"
 
-export { buildSipaDeployAndSweepOperation } from "@obsidion/l1-contracts/sipa_sweep_operation.js"
 export {
   predictAccountAddress,
   predictAccountAddressLocally,
   encodeAccountInitCode,
 } from "@obsidion/l1-contracts/account.js"
 export { depositPayoutTokenFor } from "@obsidion/l1-contracts/deposit_tokens.js"
+export {
+  addPasskeyGasLimit,
+  depositSweepGasLimit,
+  registrationGasLimit,
+} from "@obsidion/l1-contracts/relay_gas.js"
+export { RELAY_GAS_LIMITS } from "@obsidion/l1-contracts/relay_gas_limits.js"
 export { SipaIntent as OxideSipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
 export {
   isIntentGeneration,
@@ -376,7 +343,6 @@ export {
   sipaRowKey,
   type TypedIntent,
 } from "./sipaGeneration.js"
-export { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 export { predictLegacySIPA } from "@obsidion/l1-contracts/legacy_sipa.js"
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
@@ -405,54 +371,4 @@ export async function assertFactoryDeploysSipa(
   if (!sameAddress(predicted, sipa)) {
     throw new Error(`Factory ${sipaFactory} would deploy ${predicted}, not SIPA ${sipa}`)
   }
-}
-
-/**
- * Publish a SIPA with one sweep operation per token, deploying it first when it has no code. A relayer never rewrites
- * an operation, so a token left out is never swept.
- */
-export function buildSipaSweepBroadcasts(
-  notifier: SipaNotifier,
-  broadcaster: SipaOperationBroadcaster,
-  params: SipaNotification & {
-    sipa: Address
-    deployed: boolean
-    sipaFactory: Address
-    deployArgs: SipaDeployArgs | IntentSipaDeployArgs | LegacySipaDeployArgs
-    intentData: Hex
-    proofs: Hex
-    operationExecutor: Address
-    chainId: bigint
-    /** The tokens to sweep, each once. */
-    tokens: readonly Address[]
-  },
-): ContractFunctionInteraction[] {
-  return buildSipaBroadcast(
-    notifier,
-    broadcaster,
-    params,
-    params.tokens.map((token) => {
-      const sweep = {
-        sipa: params.sipa,
-        sweepArgs: {
-          token,
-          relayer: params.operationExecutor,
-          intentData: params.intentData,
-          proofs: params.proofs,
-        },
-        payoutToken: depositPayoutTokenFor(
-          params.chainId,
-          EthAddress.fromString(token),
-        ).toString() as Address,
-        condition: L1OperationCondition.immediate(),
-      }
-      return params.deployed
-        ? buildSipaSweepOperation(sweep)
-        : buildSipaDeployAndSweepOperation({
-            ...sweep,
-            sipaFactory: params.sipaFactory,
-            deployArgs: params.deployArgs,
-          })
-    }),
-  )
 }

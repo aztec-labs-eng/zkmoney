@@ -1,52 +1,55 @@
 import { beforeAll, describe, expect, it } from "vitest"
-import type { BaseAccount } from "@aztec-labs/aztec.js/account"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
-import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
-import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 
 import type { TokenService } from "../../src/index.js"
-import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
+import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
+import { TIMEOUT } from "../utils/index.js"
+import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
+import {
+  fundedSandboxUser,
+  setupSandboxExits,
+  type SandboxExits,
+} from "../utils/relay/sandboxExits.js"
 
 // A non-zero L1 recipient. The OxideToken `withdraw` circuit rejects a zero
 // recipient; these tests only assert the recipient round-trips through the SDK
-// and never claim it on L1, so a fixed placeholder suffices.
+// and never release the burn on L1, so a fixed placeholder suffices.
 const L1_RECIPIENT = EthAddress.fromString(`0x${"11".repeat(20)}`)
+const ONE = 10n ** 18n
+const FUNDED = 5n * ONE
 
-describe("TokenService — exitToL1Private", () => {
-  let withdrawal: OxideTokenSandbox["withdrawal"]
+describe("TokenService — exitToL1PrivateSponsored", () => {
+  let exits: SandboxExits
   let tokenService: TokenService
-  let deployerAccount: BaseAccount
-  let resolveSpendMetadata: SpendMetadataResolver
-  let resolveDepositSpendMetadata: DepositSpendMetadataResolver
+  let user: ObsidionAccount
+
+  /** Burns `amount` of the user's balance on the exit rail. */
+  const exit = async (amount: bigint) =>
+    tokenService.exitToL1PrivateSponsored(
+      L1_RECIPIENT,
+      amount.toString(),
+      await exits.sponsor(user.getAddress()),
+      { userAccount: user, useRawAmount: true, withdrawal: await exits.withdrawal() },
+    )
 
   beforeAll(async () => {
     const sandbox = await setupOxideTokenSandbox({ initialFundHuman: "500" })
-    withdrawal = sandbox.withdrawal
     tokenService = sandbox.tokenService
-    resolveSpendMetadata = sandbox.resolveSpendMetadata
-    resolveDepositSpendMetadata = sandbox.resolveDepositSpendMetadata
-    deployerAccount = sandbox.accounts[0]!
-  })
+    exits = await setupSandboxExits(sandbox)
+    user = await fundedSandboxUser(sandbox, FUNDED)
+  }, TIMEOUT)
 
   it("should exit tokens to L1 and reduce private balance", async () => {
-    // 1 token at 18 decimals. Must stay above WITHDRAW_RELAYER_TIP — the circuit
-    // asserts `processor_tip + prover_tip <= amount`.
-    const exitRawAmount = 1_000_000_000_000_000_000n
+    // Must stay above the executor's fee, which the payout takes out of it.
+    const exitRawAmount = ONE
 
-    const balanceBefore = await tokenService.getBalance(deployerAccount)
+    const balanceBefore = await tokenService.getBalance(user)
     expect(balanceBefore).toBeGreaterThanOrEqual(exitRawAmount)
 
-    const result = await tokenService.exitToL1Private(L1_RECIPIENT, exitRawAmount.toString(), {
-      withdrawal,
-      userAccount: deployerAccount,
-      useRawAmount: true,
-      resolveSpendMetadata,
-      resolveDepositSpendMetadata,
-    })
-    const settled = await result.txPromise
+    const settled = await exit(exitRawAmount)
 
     // The settled result must surface the L2 blockNumber so callers can
-    // hand it to whatever finalizes the exit on L1.
+    // hand it to whatever tracks the exit's release on L1.
     expect(settled.blockNumber).toBeGreaterThan(0)
 
     // Callers depend on `amount` / `humanReadableAmount` / `l1Recipient` on
@@ -56,36 +59,22 @@ describe("TokenService — exitToL1Private", () => {
     expect(settled.l1Recipient.toLowerCase()).toBe(L1_RECIPIENT.toString().toLowerCase())
     expect(settled.txHash).toMatch(/^0x[0-9a-fA-F]+$/)
 
-    const balanceAfter = await tokenService.getBalance(deployerAccount)
+    const balanceAfter = await tokenService.getBalance(user)
     expect(balanceBefore - balanceAfter).toBe(exitRawAmount)
   })
 
   it("should exit full balance to L1", async () => {
-    const balanceBefore = await tokenService.getBalance(deployerAccount)
+    const balanceBefore = await tokenService.getBalance(user)
     expect(balanceBefore).toBeGreaterThan(0n)
 
-    const result = await tokenService.exitToL1Private(L1_RECIPIENT, balanceBefore.toString(), {
-      withdrawal,
-      userAccount: deployerAccount,
-      useRawAmount: true,
-      resolveSpendMetadata,
-      resolveDepositSpendMetadata,
-    })
-    await result.txPromise
+    await exit(balanceBefore)
 
-    const balanceAfter = await tokenService.getBalance(deployerAccount)
+    const balanceAfter = await tokenService.getBalance(user)
     expect(balanceAfter).toBe(0n)
   })
 
   it("should fail when exiting more than available balance", async () => {
-    // Balance is 0 after previous test — any amount should fail
-    const result = await tokenService.exitToL1Private(L1_RECIPIENT, "1", {
-      withdrawal,
-      userAccount: deployerAccount,
-      useRawAmount: true,
-      resolveSpendMetadata,
-      resolveDepositSpendMetadata,
-    })
-    await expect(result.txPromise).rejects.toThrow()
+    // Balance is 0 after previous test — any amount the payout takes should fail
+    await expect(exit(ONE)).rejects.toThrow(/Balance too low/)
   })
 })

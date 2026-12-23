@@ -32,6 +32,7 @@ export * from "./sipa/sipaChain.js"
 export * from "./sipa/sipaStealth.js"
 export * from "./sipa/sipaSelfResolve.js"
 export * from "./sipa/sipaIntents.js"
+export * from "./sipa/sipaSweepRelays.js"
 export * from "./passkeyRotation.js"
 export * from "./token/spendShape.js"
 export * from "./name/registrationMessage.js"
@@ -43,15 +44,17 @@ export * from "./token/transferEventSource.js"
 export * from "./withdrawal/withdrawalMemo.js"
 export * from "./withdrawal/withdrawEventSource.js"
 
-export { registerBroadcaster } from "./withdrawal/planWithdrawal.js"
 export type {
+  ReleaseOffer,
   RouteBurn,
   WithdrawalDeployment,
   WithdrawalOptions,
 } from "./withdrawal/planWithdrawal.js"
+export * from "./withdrawal/withdrawalRelease.js"
 export * from "./migration/metadataMigrationContext.js"
 export * from "./token/depositReceipt.js"
 export * from "./migration/migrationDeposit.js"
+export * from "./migration/migrationRail.js"
 export * from "./migration/FrozenMetadataMigrationSource.js"
 export * from "./migration/FrozenWithdrawalSource.js"
 export * from "./migration/FrozenRefundMigrationRuntime.js"

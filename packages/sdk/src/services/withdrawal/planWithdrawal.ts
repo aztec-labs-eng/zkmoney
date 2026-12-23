@@ -1,29 +1,33 @@
-import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { Fr } from "@aztec-labs/aztec.js/fields"
-import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import {
-  type FinalizationRequestBroadcastParams,
-  finalizationRequestCallFor,
-} from "@obsidion/app-client/withdrawal_finalization_request.js"
+import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
+import type { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
 import {
-  BroadcasterContract,
-  type ContractService,
-  ensureContractRegisteredInPXE,
-  getBroadcasterArtifact,
-} from "@obsidion/contracts"
+  plainPayoutRelease,
+  withdrawalGasLimit,
+  type MeasuredRelease,
+} from "@obsidion/l1-contracts/relay_gas.js"
+import type { ContractService } from "@obsidion/contracts"
 import { WalletError } from "@obsidion/core/errors"
 import type { MultiStepExecutor } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { PortalDomain } from "@oxide/oxide-lib/types.js"
 import { getAddress, isAddressEqual, type Address } from "viem"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import type { WithdrawOperation } from "../../oxide/withdrawal/walletWithdrawals.js"
 import { buildExecutorPayout, type ExecutorRail } from "../../oxide/withdrawal/executorPayout.js"
 import { assertRouteOnExecutor } from "../../oxide/holdings/holdingDeployment.js"
+import type { RelayQuote, RelaySponsor } from "../../relay/sponsoredRelays.js"
+import {
+  planWithdrawalRelease,
+  type ReleasedWithdrawal,
+  type ReleaseTerms,
+  type WithdrawalRelease,
+} from "./withdrawalRelease.js"
 
 export type WithdrawalDeployment = Pick<
   OxideEnvTuple,
-  "portal" | "token" | "l2Token" | "l2Broadcaster" | "feeJar"
+  "portal" | "token" | "l2Token" | "feeJar" | "oxideWithdrawer"
 >
 
 /**
@@ -37,12 +41,24 @@ export interface RouteBurn {
   operation: WithdrawOperation
   executor: MultiStepExecutor
   recipient?: Address
+  /** The release its route was measured as. Undefined takes the gas limit's cap. */
+  measured: MeasuredRelease | undefined
+}
+
+/** What a burn's release request is built from, read when the burn is planned. */
+export interface ReleaseOffer {
+  /** The L1 fees and the chain time the request is priced and dated at. */
+  quote: RelayQuote
+  /** The domain of the burned token's portal, as the portal reports it. */
+  domain: PortalDomain
+  latency?: ReleaseTerms["latency"]
 }
 
 /** How a burn settles on the deployment's `MultiStepExecutor`. */
 export type WithdrawalOptions = {
   /** The source deployment. Absent: the contract service's current tuple. */
   tuple?: WithdrawalDeployment
+  release: ReleaseOffer
 } & (
   | { multiStep: RouteBurn; executorPayout?: never }
   /** A burn to its recipient, in the burned token. */
@@ -53,10 +69,10 @@ export type WithdrawalOptions = {
 export interface PlannedPayout {
   /** The executor the burn pays. */
   executor: EthAddress
-  /** The user payload the burn commits to: the route the executor runs and the relayer tip. */
+  /** The user payload the burn commits to: the route the executor runs. */
   userPayload: Buffer
-  /** Where the burn tx broadcasts the finalization request, so a relayer can release the burn. */
-  finalizationRequest: FinalizationRequestBroadcastParams
+  /** The request the burn's tx makes, so a relayer releases the burn. */
+  release: WithdrawalRelease
   /** The burn's recovery memo, so a rescan rebuilds its record. */
   memo: Buffer
 }
@@ -70,8 +86,8 @@ export interface PlannedBurn {
 }
 
 /**
- * Plan a burn of `amount` from `from`, and the finalization request the same tx broadcasts. It settles into the
- * deployment's `MultiStepExecutor`: `multiStep` runs its route, and `executorPayout` pays `recipient`.
+ * Plan a burn of `amount` from `from`, and the release request the same tx makes on `sponsor`'s rail. It settles into
+ * the deployment's `MultiStepExecutor`: `multiStep` runs its route, and `executorPayout` pays `recipient`.
  */
 export async function planPayout(
   wallet: ObsidionWallet,
@@ -79,17 +95,41 @@ export async function planPayout(
   token: AztecAddress,
   burn: PlannedBurn,
   options: WithdrawalOptions,
+  sponsor: RelaySponsor,
 ): Promise<PlannedPayout> {
   const tuple = options.tuple ?? (await currentDeployment(service))
   if (tuple.l2Token.toLowerCase() !== token.toString().toLowerCase()) {
     throw new Error("The withdrawal token differs from its source deployment")
   }
-  if (!tuple.l2Broadcaster) throw new Error("The withdrawal deployment has no broadcaster")
+  const { quote, domain, latency } = options.release
+  if (!tuple.oxideWithdrawer || !tuple.feeJar) {
+    throw new WalletError("config.invalid", "The withdrawal deployment has no release contract")
+  }
+  if (
+    !isAddressEqual(getAddress(domain.l1Portal.toString()), getAddress(tuple.portal)) ||
+    !domain.l2Token.equals(token)
+  ) {
+    throw new WalletError("invariant", "the portal domain is for another deployment")
+  }
   const operation = burnOperation(burn, options, tuple)
+  const measured = options.multiStep
+    ? options.multiStep.measured
+    : plainPayoutRelease({ chainId: domain.l1ChainId, token: getAddress(tuple.token) })
   return {
     executor: operation.executor,
     userPayload: operation.userPayload,
-    finalizationRequest: await finalizationRequestOf(wallet, service, tuple, tuple.l2Broadcaster),
+    release: await planWithdrawalRelease(
+      wallet,
+      sponsor,
+      {
+        oxideWithdrawer: getAddress(tuple.oxideWithdrawer),
+        domain,
+        feeJar: getAddress(tuple.feeJar),
+      },
+      operation,
+      quote,
+      { gasLimit: withdrawalGasLimit(measured), latency },
+    ),
     memo: operation.recoveryMemo ?? Buffer.alloc(0),
   }
 }
@@ -111,8 +151,8 @@ function burnOperation(
 /** The withdrawal a contract's nested `withdraw` makes for `payout`, as its batch declares it. */
 export function nestedWithdrawal(
   payout: PlannedPayout,
-  burn: { from: AztecAddress; amount: bigint; proverTip: bigint },
-): WithdrawOperation {
+  burn: { from: AztecAddress; amount: bigint; proverTip: bigint; authwitNonce?: Fr },
+): ReleasedWithdrawal {
   return {
     kind: "withdraw",
     from: burn.from,
@@ -120,8 +160,10 @@ export function nestedWithdrawal(
     userPayload: payout.userPayload,
     amount: burn.amount,
     proverTip: burn.proverTip,
-    buildFinalizationRequestCall: finalizationRequestCallFor(payout.finalizationRequest),
+    buildFinalizationRequestCall: payout.release.call,
+    release: payout.release,
     recoveryMemo: payout.memo,
+    authwitNonce: burn.authwitNonce,
   }
 }
 
@@ -132,25 +174,10 @@ export async function planWithdrawal(
   token: AztecAddress,
   burn: PlannedBurn & { authwitNonce?: Fr },
   options: WithdrawalOptions,
-): Promise<WithdrawOperation> {
-  const { executor, userPayload, finalizationRequest, memo } = await planPayout(
-    wallet,
-    service,
-    token,
-    burn,
-    options,
-  )
-  return {
-    kind: "withdraw",
-    from: burn.from,
-    executor,
-    userPayload,
-    amount: burn.amount,
-    proverTip: burn.proverTip ?? 0n,
-    buildFinalizationRequestCall: finalizationRequestCallFor(finalizationRequest),
-    recoveryMemo: memo,
-    authwitNonce: burn.authwitNonce,
-  }
+  sponsor: RelaySponsor,
+): Promise<ReleasedWithdrawal> {
+  const payout = await planPayout(wallet, service, token, burn, options, sponsor)
+  return nestedWithdrawal(payout, { ...burn, proverTip: burn.proverTip ?? 0n })
 }
 
 /**
@@ -194,36 +221,8 @@ function assertPayoutDeployment(
   }
 }
 
-/** Where a burn on `tuple` broadcasts its finalization request. */
-async function finalizationRequestOf(
-  wallet: ObsidionWallet,
-  service: ContractService,
-  tuple: Pick<WithdrawalDeployment, "portal" | "token">,
-  l2Broadcaster: string,
-): Promise<FinalizationRequestBroadcastParams> {
-  return {
-    broadcaster: await registerBroadcaster(wallet, service, l2Broadcaster),
-    portal: EthAddress.fromString(tuple.portal),
-    payoutToken: EthAddress.fromString(tuple.token),
-  }
-}
-
 async function currentDeployment(service: ContractService): Promise<WithdrawalDeployment> {
   const tuple = await service.oxideTuple()
   if (!tuple) throw new Error("The withdrawal deployment is unavailable")
   return tuple
-}
-
-/** The Broadcaster at `l2Broadcaster`, registered in the PXE, for building its calls. */
-export async function registerBroadcaster(
-  wallet: ObsidionWallet,
-  service: ContractService,
-  l2Broadcaster: string,
-): Promise<BroadcasterContract> {
-  const address = AztecAddress.fromStringUnsafe(l2Broadcaster)
-  const artifact = await service.getArtifactForInstance(address, getBroadcasterArtifact)
-  await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, address, () =>
-    Promise.resolve(artifact),
-  )
-  return BroadcasterContract.at(address, artifact, wallet)
 }

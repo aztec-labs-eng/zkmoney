@@ -609,162 +609,6 @@ export class TokenService extends ServiceContractBase {
   }
 
   /**
-   * Exit tokens from L2 private balance to L1. Burns tokens on L2 and emits an
-   * L2->L1 message for withdrawal on L1.
-   *
-   * The consolidated bridge holds the balance state directly, so there is no
-   * cross-contract burn and no `authwit_nonce`. The burn settles into the
-   * deployment's `MultiStepExecutor`, which pays the relayer tip, the protocol fee
-   * and the rest to `l1Recipient` (see `planWithdrawal`). The portal
-   * keeps `proverTip` (default `0n`) off the top for the first prover of the burn's
-   * checkpoint.
-   *
-   * Routed through `buildTeeOperation + sendAndWait`, so the final
-   * `BatchCall.send` flows back through `wallet.sendTx` and the
-   * stage + persist pipeline runs.
-   */
-  public async exitToL1Private(
-    l1Recipient: EthAddress,
-    amount: string,
-    options: MethodOptions<{
-      withdrawal: WithdrawalOptions
-      /** Paid to the first prover of the burn's checkpoint, out of `amount`. */
-      proverTip?: bigint
-      userAccount?: Account
-      useRawAmount?: boolean
-      /**
-       * Resolves spend metadata for each nullified note the TEE will sign
-       * over. Production callers obtain this via
-       * `ObsidionAccountContractManager.makeSpendMetadataResolver()`. Test
-       * fixtures bind it directly to `buildSpendMetadata` from
-       * `@oxide/oxide-client` for Schnorr-fixture accounts. Required because
-       * `withdraw` always nullifies spending notes.
-       */
-      resolveSpendMetadata?: SpendMetadataResolver
-      /** Metadata for deposits this batch may spend; defaults from the ObsidionAccount. */
-      resolveDepositSpendMetadata?: DepositSpendMetadataResolver
-    }>,
-  ) {
-    await this.ensureContractsRegistered()
-
-    const userAccount = options?.userAccount ?? this.account
-    const useRawAmount = options?.useRawAmount ?? false
-
-    const rawAmount = useRawAmount ? BigInt(amount) : await this.parseAmount(amount)
-
-    // Merge caller-supplied operationId / kind onto sendOptions. With the U4
-    // dispatch path (`buildTeeOperation` + `sendAndWait`), the final
-    // `BatchCall.send` routes back through `wallet.sendTx`, so op-id minting,
-    // its stages and persistPendingRecord run as expected.
-    const sendOptionsBase = await this.getSendOptions(userAccount.getAddress(), options)
-    const sendOptions =
-      options?.operationId !== undefined || options?.kind !== undefined
-        ? {
-            ...sendOptionsBase,
-            ...(options?.operationId !== undefined ? { operationId: options.operationId } : {}),
-            ...(options?.kind !== undefined ? { kind: options.kind } : {}),
-          }
-        : sendOptionsBase
-
-    this.emitInit()
-
-    const humanReadableAmount = await this.formatAmount(rawAmount)
-
-    const resolveSpendMetadata = requireSpendMetadataResolver(
-      options ?? {},
-      "TokenService.exitToL1Private",
-    )
-    const resolveDepositSpendMetadata = await this.resolveDepositSpendMetadataFor(
-      userAccount,
-      options,
-    )
-
-    // See `sendToken` for the same rationale: reuse the already-resolved fee
-    // payment method from `sendOptionsBase` to avoid a duplicate
-    // `wallet.getDefaultSendOptions` call.
-    const paymentMethod = sendOptions.fee?.paymentMethod
-
-    return this.sendAndWait(
-      async () => {
-        const tokenContract = await this.getTokenContract()
-        const withdrawal = await planWithdrawal(
-          this.wallet,
-          this.contractService,
-          tokenContract.address,
-          {
-            from: userAccount.getAddress(),
-            recipient: l1Recipient,
-            amount: rawAmount,
-            proverTip: options.proverTip,
-          },
-          options.withdrawal,
-        )
-        const { batchCall, sendOpts } = await buildTeeOperation(
-          {
-            wallet: this.wallet,
-            node: this.wallet.node,
-            paymentMethod,
-            // Benchmark correlation (U3) — inert unless the flag + a caller
-            // operationId are both set. Flow tag = the kind send-option.
-            operationId: options?.operationId,
-            benchmarkFlow: options?.kind,
-          },
-          userAccount.getAddress(),
-          {
-            tokenContract,
-            signer: this.getTeeSigner(),
-            operations: [withdrawal],
-            buildOperationCall: (op, capsules) =>
-              buildTokenOperationCall(tokenContract, op, capsules),
-            resolveSpendMetadata,
-            resolveDepositSpendMetadata,
-            additionalScopes: undefined,
-            withdrawalExecutor: withdrawal.executor,
-          },
-        )
-        return {
-          interaction: batchCall,
-          sendOpts,
-          amount: rawAmount,
-          humanReadableAmount,
-        }
-      },
-      ({
-        txHash,
-        amount,
-        humanReadableAmount,
-        receipt,
-      }: {
-        txHash: string
-        amount: bigint
-        humanReadableAmount: string
-        receipt: TxReceipt
-      }) => ({
-        txHash,
-        amount,
-        humanReadableAmount,
-        l1Recipient: l1Recipient.toString(),
-        blockNumber: receipt.blockNumber,
-      }),
-      {
-        sendOptions,
-        profile: options?.profile,
-        operationId: options?.operationId,
-        kind: options?.kind,
-        // Lazy-start: the sendAndWait third-arg options bag is
-        // cherry-picked (not the full `options`), so `confirmGate`
-        // and `silent` must be listed explicitly or they never reach
-        // wallet.sendTx / sendAndWait. `silent` keeps the speculative pre-confirm
-        // leg from emitting PROVING/FAILED status; `confirmGate` blocks
-        // signing/prove/submit until the user confirms.
-        // All undefined for non-lazy callers (inert).
-        confirmGate: options?.confirmGate,
-        silent: options?.silent,
-      },
-    )
-  }
-
-  /**
    * ClaimFPC-sponsored, TEE-attested transfer — the `NO_FROM`, gasless counterpart of
    * {@link sendToken} for fronts with no fee service (web). Batch shape
    * `[authorize_intents, transfer, publish_da]`: the FPC dispatches `transfer(from=user, ...)`
@@ -893,7 +737,6 @@ export class TokenService extends ServiceContractBase {
       sendMessagesAs: user,
       additionalScopes: [...paying.scopes, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
-      fee: op.sendOpts.fee,
       operationId: options?.operationId,
       kind: options?.kind ?? "send",
       confirmGate: options?.confirmGate,
@@ -936,15 +779,13 @@ export class TokenService extends ServiceContractBase {
   }
 
   /**
-   * ClaimFPC-sponsored, TEE-attested exit to L1 — the `NO_FROM`, gasless counterpart of
-   * {@link exitToL1Private} for fronts with no fee service (web). The burn is authorized BY the
-   * user via a delegated authwit (`withdraw` is `#[authorize_once]`; msg_sender is the FPC), so
-   * an `authorize_intents` account call rides the batch:
-   * `[authorize_intents, withdraw, finalization request, publish_da]`. The calls match
-   * the FPC's policy (the shipped `ByAny` entry matches any non-FPC private call).
+   * ClaimFPC-sponsored, TEE-attested exit to L1: burns `amount` on L2, and the same tx requests the
+   * burn's release from aztec-relay. The burn settles into the deployment's `MultiStepExecutor`,
+   * which pays the protocol fee and the rest to `l1Recipient` (see `planWithdrawal`).
    *
-   * Recovery and finalization (oxide relayer, the client's withdrawal tracker)
-   * are identical to the self-paid path.
+   * The burn is authorized BY the user via a delegated authwit (`withdraw` is `#[authorize_once]`;
+   * msg_sender is the FPC), so an `authorize_intents` account call rides the batch:
+   * `[authorize_intents, withdraw, release request, publish_da]`.
    */
   public async exitToL1PrivateSponsored(
     l1Recipient: EthAddress,
@@ -956,7 +797,7 @@ export class TokenService extends ServiceContractBase {
       resolveSpendMetadata?: SpendMetadataResolver
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
       withdrawal: WithdrawalOptions
-      /** See {@link exitToL1Private}. */
+      /** Paid by the portal to the first prover of the burn's checkpoint, out of `amount`. */
       proverTip?: bigint
       onTxHash?: TxHashCallback
       /** Intents of later sends the burn's one signature also covers, at most three. */
@@ -1039,7 +880,6 @@ export class TokenService extends ServiceContractBase {
       sendMessagesAs: user,
       additionalScopes: [...paying.scopes, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
-      fee: op.sendOpts.fee,
       operationId: options?.operationId,
       kind: "withdraw",
       onTxHash: options?.onTxHash,
@@ -1094,6 +934,7 @@ export class TokenService extends ServiceContractBase {
         authwitNonce,
       },
       options.withdrawal,
+      sponsor,
     )
     const intentHash = await computeAuthWitMessageHash(
       {

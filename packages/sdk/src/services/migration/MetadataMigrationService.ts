@@ -1,9 +1,5 @@
-import { NO_FROM } from "@aztec-labs/aztec.js/account"
-import { EthAddress } from "@aztec-labs/aztec.js/addresses"
-import { Fr } from "@aztec-labs/aztec.js/fields"
+import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { TxHash, TxStatus, TxExecutionResult } from "@aztec-labs/stdlib/tx"
-import type { BlockParameter } from "@aztec-labs/stdlib/block"
-import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import {
   encodeUserRecordMetadata,
   userRecordStateHash,
@@ -12,44 +8,35 @@ import {
 import { readMetadataStateHash } from "@obsidion/l1-contracts/registration_controller.js"
 import { readNameOf } from "@obsidion/l1-contracts/name_registry.js"
 import { CANONICAL_ENTRY_POINT_V08, getAccountNonce } from "@obsidion/l1-contracts/entrypoint.js"
-import {
-  getBootstrapOwner,
-  type R1PublicKeyArg,
-  type WebAuthnAuthArg,
-} from "@obsidion/l1-contracts/account.js"
+import type { R1PublicKeyArg, WebAuthnAuthArg } from "@obsidion/l1-contracts/account.js"
+import { RELAY_GAS_LIMITS } from "@obsidion/l1-contracts/relay_gas_limits.js"
 import { readRecordUpdateResult } from "@obsidion/app-client/record_update.js"
+import type { MigrationRelay } from "@obsidion/core/types"
 import { keccak256, toHex, type Address, type Hex } from "viem"
+import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import { MAX_MIGRATION_RESENDS } from "./FrozenMetadataMigrationSource.js"
 import {
   checkRecordUpdate,
   MigrationHaltedError,
+  migrationRelayEnded,
   prepareRecordUpdate,
   readMetadataDestinationState,
   restoreRecordUpdate,
   serializeRecordUpdate,
   StalePlanError,
+  type MigrationGateWitness,
   type PreparedRecordUpdate,
   type RecordUpdateContext,
+  type UpgradeRailContext,
 } from "./metadataMigration.js"
-import {
-  prepareMigrationBootstrap,
-  claimFpcIdentitySubscribed,
-  claimFpcRegistrationSubscribed,
-  type MigrationBootstrapOptions,
-} from "./migrationBootstrap.js"
-import {
-  buildClaimSubscribePayload,
-  buildClaimSponsorPayload,
-  type RegistrationWitness,
-} from "../../feePaymentMethod/claimFpc/claimSponsoredCall.js"
-import { claimFpcSponsoredFee } from "../../feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js"
-import { claimFpcSubscriptionUses, hasClaimFpcSubscription } from "../claimFpc/claimSponsor.js"
-import { findRegistrationMessage, registrationInbox } from "../name/registrationMessage.js"
-import {
-  migrationDepositCalls,
-  migrationSipaCoordinates,
-  resolveMigrationDeposit,
-  type MigrationDestinationContext,
-} from "./migrationDeposit.js"
+import type { MigrationDestinationContext } from "./migrationDeposit.js"
+import { trackedRelay, UpgradeRail } from "./migrationRail.js"
+
+/** An account update's gas limit: the larger of the two measured record writes. */
+const RECORD_UPDATE_GAS_LIMIT =
+  RELAY_GAS_LIMITS.RECORD_UPDATE_FIRST_WRITE > RELAY_GAS_LIMITS.RECORD_UPDATE_OVERWRITE
+    ? RELAY_GAS_LIMITS.RECORD_UPDATE_FIRST_WRITE
+    : RELAY_GAS_LIMITS.RECORD_UPDATE_OVERWRITE
 
 /**
  * Runs one step that sends one transaction, as the operation it names to the step. The host uses it
@@ -63,18 +50,29 @@ export type MigrationSendGate = <T>(
 
 export type SubmittedFundsState = "waiting" | "complete" | "replan" | "repair" | "unknown"
 
-/** `unknown` preserves the journal for recovery. Only `replan` releases the run for fresh approval. */
-export type SubmittedMigrationObservation = { kind: SubmittedFundsState | "subscribe" }
+/**
+ * `unknown` preserves the journal for recovery. Only `replan` releases the run for fresh approval.
+ * `update`: the run's account update is asked again, from the record's saved one.
+ */
+export type SubmittedMigrationObservation = { kind: SubmittedFundsState | "update" }
 
-type SaveSetupHash = (hash: string) => Promise<void>
-/** Saves a bootstrap's hash with the EntryPoint nonce of the record update it carries. */
-type SaveBootstrapHash = (hash: string, recordNonce: bigint) => Promise<void>
+/** The account update's relay request, with the signed update it carries. */
+export interface AccountUpdateRelay extends MigrationRelay {
+  /** The signed record update as sent, so asking again needs no new signature. */
+  recordUpdate: string
+}
+
+/** Saves an account update's hash, its record update's EntryPoint nonce and its relay request. */
+export type SaveAccountUpdate = (
+  hash: string,
+  sent: { recordNonce: bigint; relay: AccountUpdateRelay },
+) => Promise<void>
 
 interface SubmittedSetup {
   bootstrapTx?: string
-  subscriptionTx?: string
   /** The nonce of the record update the bootstrap carries, in decimal. */
   recordNonce?: string
+  updateRelay?: AccountUpdateRelay
 }
 
 /** A source generation supplies public DTOs; its Aztec objects/prover never cross into this SDK. */
@@ -88,24 +86,22 @@ export interface MetadataMigrationSource {
   readonly fundsOnly?: boolean
   /** Read actual source state. A source that is not frozen moves nothing. */
   state(): Promise<"frozen" | "empty">
-  /** Send every planned batch once recurring sponsorship exists. It sends each transaction inside `gate`. */
+  /** Send every planned batch on the migration rail. It sends each transaction inside `gate`. */
   recoverRemaining(signal?: AbortSignal, gate?: MigrationSendGate): Promise<void>
   /**
    * Plan and prove every batch inside the user's action, so recovery only sends. A source without it
    * plans each batch during recovery. It chooses its batches by its own minimum.
    */
   prepareRemaining?(opts: {
-    /** Coordinates that the run's plan already uses. */
-    reserved?: { day: number; nonce: number }[]
     signal?: AbortSignal
     onApproval?: (approved: number, total: number) => Promise<void>
   }): Promise<void>
   /** Whether every planned batch has been sent. */
   remainingSent?(): Promise<boolean>
   /**
-   * Bring every sent batch up to date from chain evidence. It asks no approval. It can send again
-   * a broadcast that a relayer did not run in time, byte for byte as first sent. A cancelled
-   * `signal` stops it before a send records a new hash. It sends each transaction inside `gate`.
+   * Bring every sent batch up to date from chain evidence. It asks no approval. It can ask again
+   * for a refund no relayer ran in time, byte for byte as first asked. A cancelled `signal` stops
+   * it before a send records a new hash. It sends each transaction inside `gate`.
    */
   reconcileRemaining?(signal?: AbortSignal, gate?: MigrationSendGate): Promise<void>
   remainingComplete(): Promise<boolean>
@@ -138,71 +134,60 @@ export interface MigrationSourceQuote {
   fees?: bigint
 }
 
-type FpcOptions = MigrationBootstrapOptions["fpc"]
-
 export interface MetadataMigrationServiceOptions
-  extends Omit<MigrationDestinationContext, "node" | "recipient" | "recoveryAccount"> {
-  wallet: MigrationBootstrapOptions["wallet"]
+  extends Pick<MigrationDestinationContext, "client" | "destination"> {
+  wallet: ObsidionWallet
   /** Ordinary deposits can preserve an asset after the fee-token registration update. */
   depositDestination?: MigrationDestinationContext["destination"]
   /**
-   * Another run establishes registration; prepare only the source's batches. A source with
-   * `fundsOnly` runs so too, and waits for registration as an asset recovery does.
+   * Another run updates the account; prepare only the source's batches. A source with `fundsOnly`
+   * runs so too.
    */
   recoveryOnly?: boolean
   /** The registered OxideAccount; it recovers every migration SIPA. */
   owner: Address
   record: UserRecordArg
   source: MetadataMigrationSource
-  bootstrap: FpcOptions
-  registered: FpcOptions
-  nameClaim(): Promise<
-    Extract<MigrationBootstrapOptions["sponsorship"], { kind: "bootstrap" }>["gate"]
-  >
-  /** The registration gate's key witnesses for the account's bootstrap key and `nameHash`. */
-  registrationKeyProof(nameHash: Hex): Omit<RegistrationWitness, "leafIndex">
+  /** The migration rail, which pays an upgrading account's update. */
+  migration: UpgradeRailContext
+  /** The registered rail, which pays the update of an account that holds its allowance. */
+  registered: UpgradeRailContext
+  /** The migration gate's witness for the account. */
+  migrationGate(): Promise<MigrationGateWitness>
+  /** The deployment's attestation recipient, which the record update's name notification names. */
+  namePortalRecipient: AztecAddress
   /** The installed passkey that signs the record update. */
   recordPasskey: R1PublicKeyArg
   /** Signs a record update's `userOpHash`; an approval holds only over `expectedStateHash`. */
   signRecordUpdate(userOpHash: Hex, expectedStateHash: Hex): Promise<WebAuthnAuthArg>
   /** Scan bound captured before publication, persisted with the signed plan. */
   fromBlock?: bigint
-  /** Saved direct refunds of the account. An ordinary receive SIPA cannot share their coordinates. */
-  reservedCoordinates?(): Promise<{ day: number; nonce: number }[]>
-}
-
-/** What a preparation saves before it signs, so resuming it asks for the same approvals. */
-interface Draft {
-  day: number
-  nonce: number
 }
 
 interface Plan {
   /** This source follows the registration run and only moves funds. */
   recoveryOnly?: boolean
   binding: string
-  day: number
-  nonce: number
   fromBlock: string
   sourceState: "frozen" | "empty"
   /** The signed record update; absent when the destination record was already current. */
   recordUpdate?: string
 }
 
-/** Contract adapter used by the shared front-core durable driver. No L1 writes or relayer requests. */
+/** Contract adapter of the front-core durable driver. Its L1 calls go out as relay requests. */
 export class MetadataMigrationService {
-  private prepared?: { plan: string; batch: Awaited<ReturnType<typeof prepareMigrationBootstrap>> }
-  constructor(private readonly options: MetadataMigrationServiceOptions) {}
+  private readonly migration: UpgradeRail
+  private readonly registered: UpgradeRail
 
-  private get deposits(): MigrationDestinationContext {
-    const o = this.options
-    return {
-      ...o,
-      destination: o.depositDestination ?? o.destination,
-      node: o.wallet.node,
-      recipient: o.registered.user,
-      recoveryAccount: o.owner,
-    }
+  constructor(private readonly options: MetadataMigrationServiceOptions) {
+    const { wallet, client } = options
+    this.migration = new UpgradeRail({
+      wallet,
+      client,
+      rail: options.migration,
+      gate: options.migrationGate,
+    })
+    this.registered = new UpgradeRail({ wallet, client, rail: options.registered })
   }
 
   private get recordContext(): RecordUpdateContext {
@@ -212,7 +197,7 @@ export class MetadataMigrationService {
       destination: o.destination,
       owner: o.owner,
       record: o.record,
-      fpc: o.bootstrap.fpcAddress,
+      namePortalRecipient: o.namePortalRecipient,
     }
   }
 
@@ -252,45 +237,35 @@ export class MetadataMigrationService {
             : {}),
           owner: o.owner,
           record: encodeUserRecordMetadata(o.record),
-          fpc: o.bootstrap.fpcAddress.toString(),
-          bootstrap: o.bootstrap.railId,
+          fpc: o.migration.fpcAddress.toString(),
+          migration: o.migration.railId,
           registered: o.registered.railId,
+          namePortalRecipient: o.namePortalRecipient.toString(),
         }),
       ),
     )
   }
 
-  /**
-   * Prepare from `draft` when one was saved, else from new coordinates. `saveDraft` persists each step
-   * before the approval that follows it; `signal` stops before each approval and before returning.
-   */
+  /** Sign the record update, or plan and prove a funds run. `signal` stops before each approval. */
   async prepare(
-    draft?: string,
-    saveDraft?: (draft: string) => Promise<void>,
     signal?: AbortSignal,
     onApproval?: (approved: number, total: number) => Promise<void>,
   ): Promise<string> {
     const o = this.options
-    if (!o.bootstrap.fpcAddress.equals(o.registered.fpcAddress)) {
-      throw new Error("Bootstrap and recurring rails must belong to the same destination FPC")
+    if (!o.migration.fpcAddress.equals(o.registered.fpcAddress)) {
+      throw new Error("The migration and registered rails must belong to the same destination FPC")
     }
-    if (!o.bootstrap.user.equals(o.registered.user)) {
-      throw new Error("Bootstrap and recurring sponsorship must name the same destination account")
+    if (!o.migration.user.equals(o.registered.user)) {
+      throw new Error("The migration and registered rails must name the same destination account")
     }
     const info = await o.wallet.node.getNodeInfo()
     if (BigInt(info.rollupVersion) !== o.destination.rollupVersion) {
       throw new Error("The wallet is connected to a different destination rollup")
     }
-    const saved: Draft = draft
-      ? (JSON.parse(draft) as Draft)
-      : migrationSipaCoordinates(Date.now(), await o.reservedCoordinates?.())
-    if (!draft) await saveDraft?.(JSON.stringify(saved))
     const sourceState = await o.source.state()
     const plan = async (extra: Pick<Plan, "recoveryOnly" | "recordUpdate">): Promise<string> =>
       JSON.stringify({
         binding: await this.binding(),
-        day: saved.day,
-        nonce: saved.nonce,
         fromBlock: String(o.fromBlock ?? (await o.client.getBlockNumber())),
         sourceState,
         ...extra,
@@ -303,7 +278,7 @@ export class MetadataMigrationService {
         if (journal === "complete") return plan({ recoveryOnly: true })
         if (journal !== "replan") throw new Error("The source journal still has an unsettled batch")
       }
-      await this.prepareLater(saved, signal, onApproval)
+      await o.source.prepareRemaining?.({ signal, onApproval })
       return plan({ recoveryOnly: true })
     }
     // The run with no source updates the record; a frozen source moves only funds.
@@ -321,32 +296,12 @@ export class MetadataMigrationService {
       : undefined
     await onApproval?.(consent, consent)
     signal?.throwIfAborted()
-    // Preparing the real payload also checks the rails and the call budget before front-core
-    // persists the plan. It does not prove or submit a transaction.
-    const prepared = signed && (await this.bootstrap(signed))
-    const raw = await plan(signed ? { recordUpdate: serializeRecordUpdate(signed) } : {})
-    this.prepared = prepared ? { plan: raw, batch: prepared } : undefined
-    return raw
+    return plan(signed ? { recordUpdate: serializeRecordUpdate(signed) } : {})
   }
 
   /** The record update counts as an approval until the destination record is current. */
   async consentApprovals(): Promise<number> {
-    return (await this.bootstrapSkipped()) ? 0 : 1
-  }
-
-  /** Plan and prove every batch, beside the plan's own coordinates. */
-  private async prepareLater(
-    plan: Pick<Plan, "day" | "nonce">,
-    signal?: AbortSignal,
-    onApproval?: (approved: number, total: number) => Promise<void>,
-  ) {
-    const o = this.options
-    if (!o.source.prepareRemaining) return
-    await o.source.prepareRemaining({
-      reserved: [{ day: plan.day, nonce: plan.nonce }],
-      signal,
-      onApproval,
-    })
+    return (await this.recordCurrent()) ? 0 : 1
   }
 
   /**
@@ -361,15 +316,10 @@ export class MetadataMigrationService {
     onApproval?: (approved: number, total: number) => Promise<void>,
   ): Promise<void> {
     const plan = await this.restore(raw)
-    if (!published && plan.recordUpdate) {
-      const signed = await this.fresh(plan)
-      signal?.throwIfAborted()
-      if (this.prepared?.plan !== raw)
-        this.prepared = { plan: raw, batch: await this.bootstrap(signed) }
-    }
+    if (!published && plan.recordUpdate) await this.fresh(plan)
     signal?.throwIfAborted()
     // The plan's state is a snapshot: a source empty at preparation can hold refundable funds now.
-    await this.prepareLater(plan, signal, onApproval)
+    await this.options.source.prepareRemaining?.({ signal, onApproval })
   }
 
   private async restore(raw: string): Promise<Plan> {
@@ -402,13 +352,12 @@ export class MetadataMigrationService {
     return checkRecordUpdate(this.options.client, this.options.destination, signed)
   }
 
-  /** A current destination record with recurring sponsorship needs no bootstrap: recovery only moves funds. */
-  private async bootstrapSkipped(): Promise<boolean> {
+  /** Whether the destination record is the upgrade's: it then needs no account update. */
+  private async recordCurrent(): Promise<boolean> {
     const o = this.options
     return (
-      (await this.recurring()) &&
       (await readMetadataDestinationState(o.client, o.destination, o.owner)) ===
-        userRecordStateHash(o.record)
+      userRecordStateHash(o.record)
     )
   }
 
@@ -429,115 +378,69 @@ export class MetadataMigrationService {
     return this.options.source.holdings?.()
   }
 
-  private async recurring(): Promise<boolean> {
-    const o = this.options
-    if (
-      (await claimFpcSubscriptionUses(
-        o.wallet,
-        o.registered.fpcAddress,
-        o.registered.fpcArtifact,
-        o.registered.user,
-        o.registered.railId,
-      )) > 0
-    )
-      return true
-    if (
-      !(await hasClaimFpcSubscription(
-        o.wallet,
-        o.registered.fpcAddress,
-        o.registered.fpcArtifact,
-        o.registered.user,
-        o.registered.railId,
-      ))
-    )
-      return false
-    // A zero-use note may refill. Ask the contract through a read-only sponsor simulation,
-    // using its actual anchor and policy instead of duplicating the refill calculation.
-    const innerCalls = await this.receiveCalls(0, 0)
-    const payload = await buildClaimSponsorPayload({ ...o.registered, innerCalls })
-    try {
-      await o.wallet.simulateTx(payload, {
-        from: NO_FROM,
-        additionalScopes: [o.registered.user],
-        fee: claimFpcSponsoredFee(o.registered.policy, innerCalls),
-      })
-      return true
-    } catch (error) {
-      if (String(error).includes("allowance exhausted")) return false
-      throw error
-    }
+  /** The rail that pays the account update: the registered rail where the account holds its allowance. */
+  private async updateRail(): Promise<UpgradeRail> {
+    return (await this.registered.held()) ? this.registered : this.migration
   }
 
-  private async bootstrap(recordUpdate: PreparedRecordUpdate) {
-    const o = this.options
-    const recurring = await this.recurring()
-    return prepareMigrationBootstrap({
-      wallet: o.wallet,
-      recordUpdate,
-      broadcaster: o.broadcaster,
-      sponsorship: recurring
-        ? { kind: "registered" }
-        : { kind: "bootstrap", gate: await o.nameClaim() },
-      fpc: recurring ? o.registered : o.bootstrap,
-    })
-  }
-
-  async broadcast(raw: string, onTxHash: SaveBootstrapHash, operationId?: string): Promise<void> {
-    const o = this.options
+  /** Send the plan's account update: one relay request for its `handleOps`, alone in its batch. */
+  async broadcast(raw: string, onTxHash: SaveAccountUpdate, operationId?: string): Promise<void> {
     const plan = await this.restore(raw)
     if (plan.recoveryOnly) throw new Error("Asset recovery cannot broadcast a record update")
     if (!plan.recordUpdate)
       throw new StalePlanError("The destination record changed; prepare the upgrade again")
-    const signed = await this.fresh(plan)
-    // Reuse every collected signature in this process. A cold restart re-creates only the
-    // unpublished L2 transaction; the signed record update stays in the plan on disk.
-    const prepared =
-      this.prepared?.plan === raw ? this.prepared.batch : await this.bootstrap(signed)
-    await o.wallet.sendTx(prepared.payload, {
-      ...prepared.sendOptions,
-      operationId,
-      onTxHash: async (hash) => {
-        await checkRecordUpdate(o.client, o.destination, signed)
-        await onTxHash(hash, signed.update.userOp.nonce)
-      },
-    })
-  }
-
-  private async attestation(fromBlock?: bigint) {
-    const o = this.options
-    const info = await o.wallet.node.getNodeInfo()
-    const nameHash = await readNameOf(o.client, o.destination.nameRegistry, o.owner)
-    const message = await findRegistrationMessage(
-      registrationInbox(o.client, info.l1ContractAddresses.inboxAddress),
-      o.wallet.node,
-      {
-        fpc: o.registered.fpcAddress,
-        namePortal: EthAddress.fromString(o.destination.namePortal),
-        bootstrap: EthAddress.fromString(await getBootstrapOwner(o.client, o.owner)),
-        nameHash: Buffer.from(nameHash.slice(2), "hex"),
-        rollupVersion: info.rollupVersion,
-        l1ChainId: Number(o.destination.chainId),
-      },
-      { fromBlock: fromBlock ?? (await o.wallet.node.getL1Constants()).l1StartBlock },
-    )
-    return { message, nameHash }
+    await this.sendUpdate(plan.recordUpdate, 0, onTxHash, operationId)
   }
 
   /**
-   * Whether the destination record is the upgrade's. A published record update settles once it
-   * ran and its record holds. Before the registered subscription exists, so before any refund is
-   * sent, an update that can no longer run stops the run.
+   * Ask again for the account update a run sent, with the signature it holds: with more gas and
+   * tip once its request's deadline passed, else as asked, for a transaction that never landed.
    */
-  private async metadataSettled(
-    plan: Plan,
-    published: boolean,
-    subscribed: boolean,
-  ): Promise<boolean> {
+  async rebroadcast(
+    sent: AccountUpdateRelay,
+    onTxHash: SaveAccountUpdate,
+    operationId?: string,
+  ): Promise<void> {
+    const ended = await migrationRelayEnded(this.options.client, sent)
+    const attempt = ended ? sent.attempt + 1 : sent.attempt
+    await this.sendUpdate(sent.recordUpdate, attempt, onTxHash, operationId)
+  }
+
+  private async sendUpdate(
+    recordUpdate: string,
+    attempt: number,
+    onTxHash: SaveAccountUpdate,
+    operationId?: string,
+  ): Promise<void> {
     const o = this.options
-    const current =
-      (await readMetadataDestinationState(o.client, o.destination, o.owner)) ===
-      userRecordStateHash(o.record)
-    if (!plan.recordUpdate || !published) return current
+    const signed = await restoreRecordUpdate(recordUpdate, this.recordContext)
+    const { update, call } = await checkRecordUpdate(o.client, o.destination, signed)
+    if (update.record.l2Address.toLowerCase() !== o.migration.user.toString().toLowerCase())
+      throw new Error("The record update and the sponsored account must name the same account")
+    const rail = await this.updateRail()
+    await rail.send(
+      { calls: [], relays: [{ call, gasLimit: RECORD_UPDATE_GAS_LIMIT, attempt }] },
+      {
+        operationId,
+        onTxHash: async (hash, [request]) => {
+          await checkRecordUpdate(o.client, o.destination, signed)
+          await onTxHash(hash, {
+            recordNonce: update.userOp.nonce,
+            relay: { ...trackedRelay(request!, attempt), recordUpdate },
+          })
+        },
+      },
+    )
+  }
+
+  /**
+   * Whether the destination record is the upgrade's. A published record update that can no longer
+   * run, with another record held, stops the run.
+   */
+  private async metadataSettled(plan: Plan, published: boolean): Promise<boolean> {
+    const o = this.options
+    if (await this.recordCurrent()) return true
+    if (!plan.recordUpdate || !published) return false
     const { update } = await restoreRecordUpdate(plan.recordUpdate, this.recordContext)
     const read = () =>
       readRecordUpdateResult(o.client, update, { fromBlock: BigInt(plan.fromBlock) })
@@ -545,8 +448,7 @@ export class MetadataMigrationService {
     // The reader reads the logs, then the nonce: an update that lands between them reads as not run
     // with its nonce used. Read after the nonce moved, its logs show it.
     if (result.status === "not-run" && result.nonceUsed) result = await read()
-    if (result.status === "succeeded" && (result.recordHeld || subscribed)) return true
-    if (subscribed && current) return true
+    if (result.status === "succeeded" && result.recordHeld) return true
     if (result.status === "not-run" && !result.nonceUsed) return false
     throw new MigrationHaltedError(
       "reverted",
@@ -556,98 +458,84 @@ export class MetadataMigrationService {
     )
   }
 
+  /**
+   * Whether the account update's request expired unrun, so it is asked again. A request that
+   * expires after every allowed ask stops the run.
+   */
+  private async updateExpired(sent: AccountUpdateRelay | undefined): Promise<boolean> {
+    if (!sent || !(await migrationRelayEnded(this.options.client, sent))) return false
+    if (sent.attempt >= MAX_MIGRATION_RESENDS)
+      throw new MigrationHaltedError("reverted", "No relayer ran the upgrade's account update")
+    return true
+  }
+
   async observe(record: SubmittedSetup & { plan?: string }) {
     const o = this.options
     if (!record.plan) throw new Error("Migration has no prepared plan")
     const plan = await this.restore(record.plan)
-    const recurringSponsorship = await this.recurring()
     const metadataSettled = plan.recoveryOnly
-      ? (await readMetadataDestinationState(o.client, o.destination, o.owner)) ===
-        userRecordStateHash(o.record)
-      : await this.metadataSettled(
-          plan,
-          !!record.bootstrapTx,
-          // Spent allowance only holds sending back: the subscription still shows refunds may be out.
-          recurringSponsorship ||
-            (await hasClaimFpcSubscription(
-              o.wallet,
-              o.registered.fpcAddress,
-              o.registered.fpcArtifact,
-              o.registered.user,
-              o.registered.railId,
-            )),
-        )
-    const { message } = plan.recoveryOnly
-      ? { message: undefined }
-      : await this.attestation(BigInt(plan.fromBlock))
+      ? await this.recordCurrent()
+      : await this.metadataSettled(plan, !!record.bootstrapTx)
+    const bootstrapStatus = (await this.setupState(record.bootstrapTx))?.state
     return {
-      bootstrapStatus: (await this.setupState(record.bootstrapTx))?.state,
-      subscriptionStatus: (await this.setupState(record.subscriptionTx))?.state,
-      bootstrapSpent: await claimFpcIdentitySubscribed(
-        o.wallet.node,
-        o.bootstrap.fpcAddress,
-        o.owner,
-        o.bootstrap.railId,
-      ),
+      bootstrapStatus,
       metadataSettled,
-      messagesReady: metadataSettled && (message?.status === "ready" || recurringSponsorship),
-      recurringSponsorship,
+      updateExpired:
+        !plan.recoveryOnly &&
+        !metadataSettled &&
+        bootstrapStatus === "included" &&
+        (await this.updateExpired(record.updateRelay)),
+      fundsOnly: !!plan.recoveryOnly,
       sent: (await o.source.remainingSent?.()) ?? false,
-      complete: metadataSettled && recurringSponsorship && (await o.source.remainingComplete()),
+      complete: (!!plan.recoveryOnly || metadataSettled) && (await o.source.remainingComplete()),
     }
   }
 
-  /** Observe durable submissions against today's destination. This never restores a plan, proves or sends. */
+  /** Observe durable submissions against today's destination, with no plan restored or proven. */
   async observeSubmitted(
     record: SubmittedSetup & { fundsSent?: boolean },
   ): Promise<SubmittedMigrationObservation> {
     const o = this.options
-    const [metadata, recurring] = await Promise.all([
-      readMetadataDestinationState(o.client, o.destination, o.owner),
-      this.recurring(),
-    ])
-    const current = metadata === userRecordStateHash(o.record)
     const funds = await o.source.observeSubmitted?.(!!record.fundsSent)
     if (record.fundsSent && funds === undefined) return { kind: "unknown" }
-    if (current && recurring) {
-      return { kind: funds ?? ((await o.source.remainingComplete()) ? "complete" : "waiting") }
-    }
-    if (funds === "unknown") return { kind: "unknown" }
-    if (this.fundsOnly || this.separateAsset()) return { kind: "waiting" }
+    const journal = async () =>
+      funds ?? ((await o.source.remainingComplete()) ? "complete" : "waiting")
+    // A funds run follows its journal alone: its refunds wait for no account update.
+    if (this.fundsOnly || this.separateAsset() || (await this.recordCurrent()))
+      return { kind: await journal() }
+    if (funds !== undefined && funds !== "complete" && funds !== "replan") return { kind: funds }
 
-    // A setup transaction counts once its block is final: what is left then comes from the chain.
-    // A dropped one is gone and a final revert stops the run, as in a live run.
-    const pending = async (hash: string | undefined, step: string) => {
-      const tx = await this.setupState(hash)
-      if (!tx || tx.state === "dropped") return false
-      if (tx.final && tx.state === "reverted")
-        throw new MigrationHaltedError("reverted", `The upgrade's ${step} transaction reverted`)
-      return !tx.final
+    const tx = await this.setupState(record.bootstrapTx)
+    if (tx?.state === "reverted")
+      throw new MigrationHaltedError(
+        "reverted",
+        "The upgrade's account update transaction reverted",
+      )
+    // The transaction may still land.
+    if (tx?.state === "pending" || tx?.state === "unknown") return { kind: "waiting" }
+    const sent = record.updateRelay
+    // No update of this run can be asked again, such as one an older build broadcast, or one whose
+    // nonce is used with another record held: the user's start signs the next one.
+    if (!tx || !sent || !(await this.recordUpdateCanRun(record.recordNonce)))
+      return { kind: "replan" }
+    if (tx.state === "included" && !(await this.updateExpired(sent))) return { kind: "waiting" }
+    // The user approved the update over another record state: their start signs a new one.
+    return { kind: (await this.updateStands(sent)) ? "update" : "replan" }
+  }
+
+  /** Whether the saved update still matches the destination and the record it was signed over. */
+  private async updateStands(sent: AccountUpdateRelay): Promise<boolean> {
+    const o = this.options
+    let expected: Hex
+    try {
+      expected = (await restoreRecordUpdate(sent.recordUpdate, this.recordContext))
+        .expectedStateHash
+    } catch (error) {
+      if (error instanceof StalePlanError) return false
+      throw error
     }
-    if (!recurring && (await pending(record.subscriptionTx, "sponsorship")))
-      return { kind: "waiting" }
-    if (current && !recurring) {
-      const { message, nameHash } = await this.attestation()
-      if (message?.status === "ready")
-        return { kind: await this.registrationStep(o.registrationKeyProof(nameHash).keyWitness) }
-      if (message) return { kind: "waiting" }
-    }
-    // Refunds in flight settle before a new plan.
-    if ((await pending(record.bootstrapTx, "bootstrap")) || funds === "waiting")
-      return { kind: "waiting" }
-    // Only an account that sponsors itself can send a refund's repair.
-    if (funds === "repair") return { kind: "unknown" }
-    if (recurring) return { kind: "replan" }
-    const spent = await claimFpcIdentitySubscribed(
-      o.wallet.node,
-      o.bootstrap.fpcAddress,
-      o.owner,
-      o.bootstrap.railId,
-    )
-    if (!spent) return { kind: "replan" }
-    // Nothing can pay for another bootstrap: the run goes on only through the record update a
-    // landed bootstrap carries, whichever of its sends landed. It can run while its nonce is unused.
-    return { kind: (await this.recordUpdateCanRun(record.recordNonce)) ? "waiting" : "unknown" }
+    const state = await readMetadataDestinationState(o.client, o.destination, o.owner)
+    return state.toLowerCase() === expected.toLowerCase()
   }
 
   /** Whether the run's record update can still run, or ran after the record was read. */
@@ -657,18 +545,16 @@ export class MetadataMigrationService {
     if ((await getAccountNonce(o.client, CANONICAL_ENTRY_POINT_V08, o.owner)) <= BigInt(nonce))
       return true
     // An update that lands between the record read and the nonce read shows in a record read after it.
-    return (
-      (await readMetadataDestinationState(o.client, o.destination, o.owner)) ===
-      userRecordStateHash(o.record)
-    )
+    return this.recordCurrent()
   }
 
-  /** Repair a known refund submission only while the destination account can sponsor it. */
+  /** Ask again for a known refund submission. The source sends each transaction inside `gate`. */
   async repairSubmitted(signal?: AbortSignal, gate?: MigrationSendGate) {
     signal?.throwIfAborted()
-    if (await this.bootstrapSkipped()) await this.options.source.repairSubmitted?.(signal, gate)
+    await this.options.source.repairSubmitted?.(signal, gate)
   }
 
+  /** A setup transaction's state. `reverted` is a revert in a final block; `pending` before it. */
   private async setupState(
     hash?: string,
   ): Promise<
@@ -687,110 +573,9 @@ export class MetadataMigrationService {
   }
 
   /**
-   * Activate the registered rail. Another flow of the wallet, such as the deposit-address ledger, can subscribe the
-   * account first: the run then sends nothing. The rail admits one subscription per key, so a key that subscribed
-   * with no note this wallet holds for the account, once it has synced past that subscription, stops the run instead.
-   */
-  async subscribe(raw: string, onTxHash: SaveSetupHash, operationId?: string): Promise<void> {
-    const plan = await this.restore(raw)
-    await this.sendSubscription(plan, BigInt(plan.fromBlock), onTxHash, operationId)
-  }
-
-  /** Subscribe after observing a landed setup, without reusing its payload or coordinates. */
-  async subscribeSubmitted(onTxHash: SaveSetupHash, operationId?: string) {
-    const coordinates = migrationSipaCoordinates(
-      Date.now(),
-      await this.options.reservedCoordinates?.(),
-    )
-    await this.sendSubscription(coordinates, undefined, onTxHash, operationId)
-  }
-
-  private async registrationStep(
-    keyWitness: Uint8Array,
-  ): Promise<"subscribe" | "waiting" | "unknown"> {
-    const o = this.options
-    const subscribed = (block?: BlockParameter) =>
-      claimFpcRegistrationSubscribed(
-        o.wallet.node,
-        o.registered.fpcAddress,
-        keyWitness,
-        o.registered.railId,
-        block,
-      )
-    if (!(await subscribed())) return "subscribe"
-    // The note and the subscription are read at one anchor, at the chain head.
-    const { value } = await o.wallet.atAnchor(
-      async () => ({
-        held: await hasClaimFpcSubscription(
-          o.wallet,
-          o.registered.fpcAddress,
-          o.registered.fpcArtifact,
-          o.registered.user,
-          o.registered.railId,
-        ),
-        seen: await subscribed(await (await o.wallet.pxe.getSyncedBlockHeader()).hash()),
-      }),
-      { fresh: true },
-    )
-    // An anchor that has not seen the subscription reads again on a later pass.
-    return value.held || !value.seen ? "waiting" : "unknown"
-  }
-
-  private async sendSubscription(
-    { day, nonce }: Draft,
-    fromBlock: bigint | undefined,
-    onTxHash: SaveSetupHash,
-    operationId?: string,
-  ) {
-    const o = this.options
-    if (
-      (await readMetadataDestinationState(o.client, o.destination, o.owner)) !==
-      userRecordStateHash(o.record)
-    ) {
-      throw new Error("Destination metadata changed before sponsorship activation")
-    }
-    const { message, nameHash } = await this.attestation(fromBlock)
-    if (message?.status !== "ready")
-      throw new Error("The registration attestation is not available to subscribe")
-    const keyProof = o.registrationKeyProof(nameHash)
-    const step = await this.registrationStep(keyProof.keyWitness)
-    if (step === "waiting") return
-    if (step === "unknown")
-      throw new Error(
-        "The account's key already subscribed on the registered rail, and this wallet holds no subscription note for the account",
-      )
-    // ClaimFPC requires at least one real batched call: announce the ordinary receive SIPA.
-    const innerCalls = await this.receiveCalls(day, nonce)
-    const payload = await buildClaimSubscribePayload({
-      ...o.registered,
-      innerCalls,
-      gate: {
-        kind: "registration",
-        ...keyProof,
-        leafIndex: new Fr(message.leafIndex),
-      },
-    })
-    await o.wallet.sendTx(payload, {
-      from: NO_FROM,
-      sendMessagesAs: o.registered.user,
-      additionalScopes: [o.registered.user],
-      fee: claimFpcSponsoredFee(o.registered.policy, innerCalls),
-      operationId,
-      onTxHash,
-    })
-  }
-
-  private async receiveCalls(day: number, nonce: number): Promise<FunctionCall[]> {
-    return migrationDepositCalls(
-      this.deposits,
-      await resolveMigrationDeposit(this.deposits, day, nonce),
-    )
-  }
-
-  /**
-   * Bring the run's sent batches up to date from chain evidence, and send again each broadcast that
-   * is due. It asks no approval. A cancelled `signal` stops it before a send records a new hash.
-   * The source sends each transaction inside `gate`.
+   * Bring the run's sent batches up to date from chain evidence, and ask again for each refund
+   * that is due. It asks no approval. A cancelled `signal` stops it before a send records a new
+   * hash. The source sends each transaction inside `gate`.
    */
   async reconcileRemaining(
     raw: string,
@@ -808,7 +593,6 @@ export class MetadataMigrationService {
     gate?: MigrationSendGate,
   ): Promise<void> {
     await this.restore(raw)
-    if (!(await this.recurring())) throw new Error("Recurring sponsorship is not available")
     await this.options.source.recoverRemaining(signal, gate)
   }
 }

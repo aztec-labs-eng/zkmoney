@@ -1,25 +1,15 @@
-/**
- * Prices prover tips and relayer tips. A tip pays for L1 gas in the token the operation pays out, so a quote needs the
- * ETH/USD price and that token's price. Each quote states the token's price source here; the gas maths stays oxide's.
- */
+/** The USD prices that turn an L1 gas cost into a token amount: ETH's, which pays the gas, and the token's own. */
 import {
   ETH_USD_FEED_DECIMALS,
   priceFeedForChainId,
   readUsdPerEth,
-  weiToUSD,
 } from "@obsidion/app-client/eth_usd_price_feed.js"
-import {
-  WEI_PER_ETH,
-  gasCostAtQuotePrice,
-  type L1OperationQuoteBlock,
-} from "@obsidion/app-client/l1_operation_quote.js"
 import {
   PAR_TOKEN_PRICE,
   type PortalTokenPrice,
 } from "@obsidion/app-client/partial_epoch_proof_profit.js"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import type { Address, FeeValuesEIP1559, PublicClient } from "viem"
-import { L1_OPERATION_TIP_MARGIN_BPS } from "@obsidion/core/constants"
+import type { Address, PublicClient } from "viem"
 
 /** How a tip token is valued in USD. */
 export type TipTokenPrice =
@@ -106,27 +96,4 @@ export async function readTipPrices(
     readTokenPrice(client, args.token ?? PAR_TIP_TOKEN),
   ])
   return { usdPerEth, token }
-}
-
-/** The token amount worth `usd` (18 decimals), rounded up as a cost must be. */
-function usdToToken(usd: bigint, price: PortalTokenPrice): bigint {
-  return (usd * 10n ** BigInt(price.decimals) + price.usdPerToken - 1n) / price.usdPerToken
-}
-
-/** Token units one ETH is worth: `OperationExecutor.execute`'s `tokenWeiPerEth`. */
-export function tokenWeiPerEth(prices: TipPrices): bigint {
-  return usdToToken(weiToUSD(WEI_PER_ETH, prices.usdPerEth), prices.token)
-}
-
-/** The token amount that pays for `gasToCover` at the relayer's quote price: the base fee plus the priority fee. */
-export function tipQuote(
-  prices: TipPrices,
-  gas: { gasToCover: bigint; block: L1OperationQuoteBlock; feeValues: FeeValuesEIP1559 },
-): bigint {
-  return gasCostAtQuotePrice(gas.gasToCover, gas.block, gas.feeValues, tokenWeiPerEth(prices))
-}
-
-/** The relayer's floor with the wallet's margin, which covers gas rising before the relayer sends. */
-export function withTipMargin(minPayout: bigint): bigint {
-  return (minPayout * L1_OPERATION_TIP_MARGIN_BPS + 9_999n) / 10_000n
 }

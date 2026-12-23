@@ -8,6 +8,7 @@ const OWNER = "0x00000000000000000000000000000000000000a1"
 const REGISTRY = "0x00000000000000000000000000000000000000a2"
 const NAME_PORTAL = "0x00000000000000000000000000000000000000a3"
 const FPC = "0x00000000000000000000000000000000000000a4"
+const RECIPIENT = "0x00000000000000000000000000000000000000a6"
 const PASSKEY = { qx: "0x01", qy: "0x02" }
 
 type Progress = (approved: number, total: number) => Promise<void>
@@ -34,11 +35,12 @@ function fixture(options: object = {}) {
       metadataRegistry: REGISTRY,
       namePortal: NAME_PORTAL,
     },
-    bootstrap: { fpcAddress: fpc, user: fpc, railId: 0 },
+    migration: { fpcAddress: fpc, user: fpc, railId: 0 },
     registered: { fpcAddress: fpc, user: fpc, railId: 1 },
+    namePortalRecipient: { toString: () => RECIPIENT },
     wallet: { node: { getNodeInfo: async () => ({ rollupVersion: 7 }) }, sendTx: vi.fn() },
     client: { getBlockNumber: async () => 100n },
-    nameClaim: async () => ({ kind: "nameClaim" }),
+    migrationGate: async () => ({ kind: "migration" }),
     recordPasskey: PASSKEY,
     signRecordUpdate: vi.fn(),
     ...options,
@@ -91,7 +93,7 @@ describe("a funds-only run", () => {
     await expect(f.service.prepare()).rejects.toThrow("requires a frozen source")
   })
 
-  it("passes the cancel signal and the send gate to the source's reconcile, which can send a due broadcast again", async () => {
+  it("passes the cancel signal and the send gate to the source's reconcile, which can ask again for a due refund", async () => {
     const f = fundsOnly()
     const reconcileRemaining = vi.fn<(signal?: AbortSignal, gate?: unknown) => Promise<void>>()
     Object.assign(f.source, { reconcileRemaining })

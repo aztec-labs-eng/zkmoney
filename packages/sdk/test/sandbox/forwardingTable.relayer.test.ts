@@ -43,7 +43,7 @@ it("lists one row for each bridge of the newest deployment, in one table", async
   const rows = await Promise.all(bridges.map((bridge) => rowOf(bridge, SipaIntent.Deposit)))
   rows.forEach((row, i) => {
     expect(row?.portal.toLowerCase()).toBe(bridges[i]!.portal.toLowerCase())
-    expect(row?.sweepTip).toBeGreaterThan(0n)
+    expect(row?.sweepTip).toBe(0n)
   })
   const [beneficiary, ...more] = new Set(rows.map((row) => row!.beneficiary.toLowerCase()))
   expect(more).toEqual([])

@@ -1,13 +1,14 @@
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import {
   CANONICAL_ENTRY_POINT_V08,
   computeUserOpHash,
   getAccountNonce,
 } from "@obsidion/l1-contracts/entrypoint.js"
-import { depositPayoutTokenFor } from "@obsidion/l1-contracts/deposit_tokens.js"
+import { EntryPointAbi } from "@obsidion/l1-contracts/artifacts.js"
+import type { L1Call } from "@obsidion/l1-contracts/l1_call.js"
 import {
   encodeExecuteBatch,
+  encodeR1UserOpSignature,
   type R1PublicKeyArg,
   type WebAuthnAuthArg,
 } from "@obsidion/l1-contracts/account.js"
@@ -26,14 +27,50 @@ import {
 import { readMetadataStateHash } from "@obsidion/l1-contracts/registration_controller.js"
 import {
   buildRecordUpdate,
-  buildRecordUpdateOperation,
+  intrinsicGas,
   recordUpdateCalls,
   type RecordUpdate,
 } from "@obsidion/app-client/record_update.js"
-import type { BroadcastL1Operation } from "@obsidion/l1-contracts/l1_operation_calldata.js"
-import { zeroAddress, zeroHash, type Address, type Hex, type PublicClient } from "viem"
+import {
+  encodeFunctionData,
+  hexToBigInt,
+  slice,
+  zeroAddress,
+  zeroHash,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem"
 import { bridgeUnderlying, sipaGenerations } from "@obsidion/core/oxide"
-import type { OxideEnvTuple, SipaGeneration } from "@obsidion/core/types"
+import type { MigrationRelay, OxideEnvTuple, SipaGeneration } from "@obsidion/core/types"
+import type { ClaimFpcGateWitness } from "../../feePaymentMethod/claimFpc/claimSponsoredCall.js"
+import type { ClaimSponsorContext } from "../claimFpc/claimSponsor.js"
+
+/** A rail of the destination's ClaimFPC, for the account an upgrade pays into. */
+export type UpgradeRailContext = ClaimSponsorContext & { user: AztecAddress }
+
+/** The migration gate's witness: the bootstrap key's proof and the account's NameClaim. */
+export type MigrationGateWitness = Extract<ClaimFpcGateWitness, { kind: "migration" }>
+
+/** How long past its deadline a request still counts as live: a read of L1 may lag its head. */
+export const MIGRATION_RELAY_EXPIRY_MARGIN_MS = 10 * 60_000
+
+/** Whether no relayer can run `relay` at `now`, in ms. */
+export function migrationRelayExpired(relay: MigrationRelay, now: number): boolean {
+  return now > relay.deadline * 1000 + MIGRATION_RELAY_EXPIRY_MARGIN_MS
+}
+
+/**
+ * Whether L1 no longer runs `relay`. The device's clock only says when to look and L1's decides,
+ * so a device that runs ahead neither asks again nor stops a run for a request that is live.
+ */
+export async function migrationRelayEnded(
+  client: Pick<PublicClient, "getBlock">,
+  relay: MigrationRelay,
+): Promise<boolean> {
+  if (!migrationRelayExpired(relay, Date.now())) return false
+  return migrationRelayExpired(relay, Number((await client.getBlock()).timestamp) * 1000)
+}
 
 export interface MetadataDestination {
   chainId: bigint
@@ -49,7 +86,6 @@ export interface MetadataDestination {
   namePortal: Address
   /** The fee token: the portal's underlying, which the SIPA is funded and swept in. */
   token: Address
-  operationExecutor: Address
 }
 
 /**
@@ -65,9 +101,9 @@ export class StalePlanError extends Error {
 }
 
 /**
- * Why a retry soon repeats a stop: the account or its deployments changed after the run sent a
- * transaction, a sent transaction reverted, or a saved transfer's deposit address no longer
- * resolves to the one approved.
+ * Why a retry soon repeats a stop: a sent transaction reverted or the account update could not
+ * run, or a saved transfer's deposit address no longer resolves to the one approved. `account` is
+ * an older build's: the account or its deployments changed after its run sent a transaction.
  */
 export type MigrationHalt = "account" | "reverted" | "recipient"
 
@@ -128,7 +164,6 @@ export function bridgeDestination(tuple: OxideEnvTuple): MetadataDestination {
     portal: address(tuple.portal, "portal"),
     namePortal: address(tuple.namePortal, "namePortal"),
     token: address(token, "underlying"),
-    operationExecutor: address(tuple.operationExecutor, "operationExecutor"),
   }
 }
 
@@ -175,8 +210,8 @@ export interface PreparedRecordUpdate {
   update: RecordUpdate
   expectedStateHash: Hex
   assertion: WebAuthnAuthArg
-  /** The L1 operation the bootstrap broadcasts; building it simulated the signed update. */
-  operation: BroadcastL1Operation
+  /** The EntryPoint's `handleOps` a relayer runs; building it simulated the signed update. */
+  call: L1Call
 }
 
 export interface RecordUpdateContext {
@@ -184,8 +219,8 @@ export interface RecordUpdateContext {
   destination: MetadataDestination
   owner: Address
   record: UserRecordArg
-  /** The destination ClaimFPC: the name notification opens its registered rail. */
-  fpc: AztecAddress
+  /** The deployment's attestation recipient, which the name notification goes to. */
+  namePortalRecipient: AztecAddress
 }
 
 /**
@@ -207,7 +242,7 @@ export async function prepareRecordUpdate(
     owner,
     metadataRegistry: destination.metadataRegistry,
     namePortal: destination.namePortal,
-    namePortalRecipient: args.fpc,
+    namePortalRecipient: args.namePortalRecipient,
     rollupVersion: destination.rollupVersion,
     record,
     passkey: args.passkey,
@@ -223,7 +258,7 @@ export async function prepareRecordUpdate(
 export async function checkRecordUpdate(
   client: PublicClient,
   destination: MetadataDestination,
-  signed: Omit<PreparedRecordUpdate, "operation">,
+  signed: Omit<PreparedRecordUpdate, "call">,
 ): Promise<PreparedRecordUpdate> {
   const { update, expectedStateHash } = signed
   const [state, nonce] = await Promise.all([
@@ -234,14 +269,45 @@ export async function checkRecordUpdate(
     throw new StalePlanError("The account's record changed; prepare the upgrade again")
   if (nonce !== update.userOp.nonce)
     throw new StalePlanError("The account sent another operation; prepare the upgrade again")
-  const operation = await buildRecordUpdateOperation(client, update, signed.assertion, {
-    target: CANONICAL_ENTRY_POINT_V08,
-    payoutToken: depositPayoutTokenFor(
-      destination.chainId,
-      EthAddress.fromString(destination.token),
-    ).toString() as Address,
+  return { ...signed, call: await recordUpdateCall(client, update, signed.assertion) }
+}
+
+/**
+ * The `handleOps` call that runs the signed `update`, once two simulations pass: the account's call
+ * with the gas the user operation gives it, and the signed operation, which checks the signature
+ * and the nonce.
+ */
+async function recordUpdateCall(
+  client: PublicClient,
+  update: RecordUpdate,
+  assertion: WebAuthnAuthArg,
+): Promise<L1Call> {
+  const { owner, userOp } = update
+  const simulate = async (label: string, call: Promise<unknown>) => {
+    try {
+      await call
+    } catch (cause) {
+      throw new Error(`The record update's ${label} reverts`, { cause })
+    }
+  }
+  // The low 16 bytes of `accountGasLimits` hold the call gas limit.
+  const callGasLimit = hexToBigInt(slice(userOp.accountGasLimits, 16))
+  await simulate(
+    "account call",
+    client.call({
+      account: CANONICAL_ENTRY_POINT_V08,
+      to: owner,
+      data: userOp.callData,
+      gas: callGasLimit + intrinsicGas(userOp.callData),
+    }),
+  )
+  const data = encodeFunctionData({
+    abi: EntryPointAbi,
+    functionName: "handleOps",
+    args: [[{ ...userOp, signature: encodeR1UserOpSignature(update.keyIndex, assertion) }], owner],
   })
-  return { ...signed, operation }
+  await simulate("signed operation", client.call({ to: CANONICAL_ENTRY_POINT_V08, data }))
+  return { to: CANONICAL_ENTRY_POINT_V08, data }
 }
 
 const bigintJson = (_: string, value: unknown) =>
@@ -255,7 +321,7 @@ export function serializeRecordUpdate({
   update,
   expectedStateHash,
   assertion,
-}: Omit<PreparedRecordUpdate, "operation">): string {
+}: Omit<PreparedRecordUpdate, "call">): string {
   return JSON.stringify({ update, expectedStateHash, assertion }, bigintJson)
 }
 
@@ -266,12 +332,12 @@ export function serializeRecordUpdate({
 export async function restoreRecordUpdate(
   raw: string,
   context: RecordUpdateContext,
-): Promise<Omit<PreparedRecordUpdate, "operation">> {
-  const signed = JSON.parse(raw, bigintRevive) as Omit<PreparedRecordUpdate, "operation">
+): Promise<Omit<PreparedRecordUpdate, "call">> {
+  const signed = JSON.parse(raw, bigintRevive) as Omit<PreparedRecordUpdate, "call">
   const { update } = signed
   const { destination, owner, record } = context
   const writeData = encodeSetUserRecord(owner, record)
-  const namePortalRecipient = context.fpc.toString() as Hex
+  const namePortalRecipient = context.namePortalRecipient.toString() as Hex
   const op = update.userOp
   const zero32 = `0x${"0".repeat(64)}`
   const expected =
