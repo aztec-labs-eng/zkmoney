@@ -69,6 +69,8 @@ export default {
     decline: "Decline",
     pay: "Pay",
     cancelRequest: "Cancel request",
+    // Proposed: sends a request that failed again.
+    retry: "Retry",
   },
   shareText: "I sent you {amount} on zk.money",
   aria: {

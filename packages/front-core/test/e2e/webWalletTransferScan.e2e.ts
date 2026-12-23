@@ -22,8 +22,8 @@ import type { TokenTransaction } from "../../src/types/transactions"
 
 /**
  * Sandbox e2e for the chain-native web-wallet receive path: two wallets with no prior contact,
- * everything B learns rides the on-chain `Transfer.meta` and B's own `transferEvents` scan — no
- * XMTP, no off-chain hint anywhere. A sends with a tag + memo and the row lands attributed on one
+ * everything B learns rides the on-chain `Transfer.meta` and B's own `transferEvents` scan — with
+ * no off-chain hint anywhere. A sends with a tag + memo and the row lands attributed on one
  * scanner tick; a link-request row flips through the same tick via the meta reference entry; a forged sender tag
  * (registry resolves it to someone else) falls back to the raw address and adds no contact.
  *

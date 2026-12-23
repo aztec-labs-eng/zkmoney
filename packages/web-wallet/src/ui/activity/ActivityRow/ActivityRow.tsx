@@ -27,7 +27,6 @@ import { useEnsName, useStore } from "@obsidion/front-core/react"
 import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
-import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
 import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
 import { taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
 import { SavingsMoveRow } from "../../savings/SavingsMoveRow/SavingsMoveRow"
@@ -243,13 +242,16 @@ export function useRowBehavior(item: FeedItem): {
   }
 }
 
-/** Pending request: Decline/Send incoming, Cancel/Remind to a contact, Cancel/Copy link on a link. */
+/**
+ * Pending request: Decline/Pay incoming, Cancel to a contact with Retry when it failed to send,
+ * Cancel/Copy link on a link.
+ */
 export function useRequestRow(item: Of<"request">) {
   const host = useActivityHost()
   const { request, role, contact } = item
   const link = role === "outgoingLink"
   const tag = request.contactTag
-  const remind = host.remindState(request.id, request.remindedAt)
+  const post = host.postState(request)
   const open = () =>
     link
       ? host.open({ kind: "requestLink", id: request.id })
@@ -259,8 +261,17 @@ export function useRequestRow(item: Of<"request">) {
   const actions: TransactionRowAction[] =
     role === "incoming"
       ? [
-          { title: copy.action.decline, onClick: () => host.decline(request.id) },
-          { title: copy.action.pay, actionStyle: gradient, onClick: () => host.send(request) },
+          {
+            title: copy.action.decline,
+            isLoading: post === "declining",
+            onClick: () => host.decline(request.id),
+          },
+          {
+            title: copy.action.pay,
+            actionStyle: gradient,
+            isDisabled: post === "declining",
+            onClick: () => host.send(request),
+          },
         ]
       : role === "outgoingContact"
       ? [
@@ -268,13 +279,15 @@ export function useRequestRow(item: Of<"request">) {
             title: copy.action.cancelRequest,
             onClick: () => host.open({ kind: "cancelRequest", id: request.id }),
           },
-          {
-            title: remindCopy[remind],
-            actionStyle: gradient,
-            isLoading: remind === "sending",
-            isDisabled: remind === "sent",
-            onClick: () => host.remind(request.id),
-          },
+          ...(post === "failed"
+            ? [
+                {
+                  title: copy.action.retry,
+                  actionStyle: gradient,
+                  onClick: () => host.retry(request.id),
+                },
+              ]
+            : []),
         ]
       : [
           {
@@ -293,6 +306,7 @@ export function useRequestRow(item: Of<"request">) {
   return {
     open,
     actions,
+    post,
     link,
     tag,
     counterparty: link
@@ -304,7 +318,11 @@ export function useRequestRow(item: Of<"request">) {
       role === "incoming"
         ? copy.status.youOwe
         : role === "outgoingContact"
-        ? copy.status.owesYou
+        ? post === "sending"
+          ? copy.status.pending
+          : post === "failed"
+          ? copy.status.failed
+          : copy.status.owesYou
         : item.detected
         ? copy.status.paymentDetected
         : copy.status.unpaid,

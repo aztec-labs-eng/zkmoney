@@ -487,7 +487,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
 
 /**
  * The standing prompt for a nameless account: the wallet works, but receiving by tag, sponsored
- * fees, and messaging all wait on a registered name. Leads to the name step; the ceremony there
+ * fees, and requests all wait on a registered name. Leads to the name step; the ceremony there
  * asserts the existing passkey instead of minting one. A name already on its way asks nothing.
  */
 export function RegisterNameCard() {

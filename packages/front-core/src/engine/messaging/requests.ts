@@ -1,11 +1,10 @@
 import { metaRequestId } from "@obsidion/sdk"
-import { bestEffort, WalletError } from "../errors"
+import { bestEffort, bestEffortSync, WalletError } from "../errors"
 import type { SipaLinkPreimage } from "../../core/paymentRequest/requestInlineCodec"
 import { sipaDepositFulfillsRequest } from "../../core/paymentRequest/sipaRequestFulfillment"
 import { sipaPaymentIndex } from "../../core/services/deposits/sipaCredits"
 import type { SipaDeposit } from "../deposits/sipaDeposits"
 import type { TokenTransaction, Transaction } from "../../types/transactions"
-import { fulfillmentSatisfiesRequest } from "../../xmtp/RequestReceiver"
 import type { Database, Reads, Write } from "../store/database"
 import { loadRecords, persistentStore } from "../store/persistentStore"
 import type { Milestones } from "../runtime/milestones"
@@ -28,7 +27,7 @@ export type StoredStatus = RequestAction | "paid"
 /** `fulfilled` is not stored for new requests: `resolveRequests` reads it from the chain. */
 export type RequestStatus = RequestAction | "fulfilled"
 
-/** `contact`: announced to a saved contact over XMTP. `link`: a shareable `…/request#…` link. */
+/** `contact`: posted on chain to its payer's account. `link`: a shareable `…/request#…` link. */
 export type RequestKind = "contact" | "link"
 
 export interface StoredRequest {
@@ -50,20 +49,18 @@ export interface StoredRequest {
   networkId?: string
   /** Requester's tag at mint time, preferred when re-minting a share URL. */
   requesterTag?: string
+  /** On a received request, the account that sent it. */
   requesterAddress?: string
+  /**
+   * The account a sent request reached, once this account's own copy of it is read off the chain.
+   * Until then the request may not have landed.
+   */
+  payerAddress?: string
+  /** The Operation that posts a sent request. Absent on one read back from the chain. */
+  operationId?: string
   /** Self-broadcast L1 SIPA at mint time. */
   sipaAddress?: string
   sipaPreimage?: SipaLinkPreimage
-  /**
-   * When the payer was last reminded (epoch ms): by the user on an outgoing request, by its requester
-   * on an incoming one.
-   */
-  remindedAt?: number
-  /**
-   * An incoming request's newest message, at its sender's time as XMTP gives it, unclamped. A replay
-   * of a message already seen is no later, so it records no reminder.
-   */
-  sentAt?: number
   /** When the requester cancelled it (epoch ms), so a list can let its row go. */
   cancelledAt?: number
   /** The payment's tx hash; unset while a paying send has none yet. Stored only on `paid`. */
@@ -113,25 +110,26 @@ export interface Requests {
   /** `inserted: false` when a row with the id exists: a re-delivered request is a no-op. */
   addIfAbsent(request: StoredRequest, w?: Write): Promise<{ inserted: boolean }>
   /**
-   * Saves a received request. Once the history is at the chain head, it keeps the unpaid incoming
+   * Saves received requests. Once the history is at the chain head, it keeps the unpaid incoming
    * requests within `INCOMING_REQUEST_BUDGETS` and drops the rest, as `overBudget` picks them.
    * `inserted: false` when a row with the id exists, and with `overBudget` when the request itself
-   * does not fit.
+   * does not fit. With `w`, it joins that transaction.
    */
-  addIncoming(request: StoredRequest): Promise<{ inserted: boolean; overBudget?: true }>
+  addIncoming(
+    requests: readonly StoredRequest[],
+    w?: Write,
+  ): Promise<{ inserted: boolean; overBudget?: true }[]>
   /**
    * Drops the unpaid incoming requests past the budgets. False, dropping nothing, until the history
    * is at the chain head; rejects when the payments can't be read.
    */
   trimIncoming(): Promise<boolean>
-  decline(id: string): Promise<{ applied: boolean }>
+  /** With `w`, it joins that transaction. */
+  decline(id: string, w?: Write): Promise<{ applied: boolean }>
+  /** A sent request's own copy is on chain: it reached `payerAddress`. */
+  posted(id: string, payerAddress: string, w?: Write): Promise<{ applied: boolean }>
   /** Stamped `at` (epoch ms); with `w`, it joins that transaction. */
   cancel(id: string, at: number, w?: Write): Promise<{ applied: boolean }>
-  /** Its requester cancelled the incoming request. */
-  markCancelReceived(id: string): Promise<{ applied: boolean }>
-  markReminded(id: string, at: number): Promise<{ applied: boolean }>
-  /** Its requester, `from`, sent the incoming request again at `sentAt`, as a reminder. */
-  markReminderReceived(id: string, reminder: ReminderReceived): Promise<{ applied: boolean }>
   markPayerApproved(id: string): Promise<{ applied: boolean }>
   setShortLink(id: string, shortLink: string): Promise<{ applied: boolean }>
   /** Lists a Receive code's request once it is handed out. */
@@ -143,9 +141,12 @@ export interface Requests {
    * An outgoing request's payer said they paid with pay method `method`: recorded once. It reads
    * paid only once its requester confirms it.
    */
-  claimPaidAnotherWay(id: string, method: number, at: number): Promise<{ applied: boolean }>
-  /** A split share's payer was shown `sipaAddress`: a deposit there pays the share. */
-  setDepositAddress(id: string, sipaAddress: string): Promise<{ applied: boolean }>
+  claimPaidAnotherWay(
+    id: string,
+    method: number,
+    at: number,
+    w?: Write,
+  ): Promise<{ applied: boolean }>
   remove(id: string, w?: Write): Promise<void>
 }
 
@@ -209,39 +210,25 @@ export interface RequestsDeps {
   milestones: Pick<Milestones, "reached">
 }
 
-/** A request its sender sent again: who sent it, at their time, and the device's time now. */
-export interface ReminderReceived {
-  from: string
-  sentAt: number
-  now: number
-}
-
 /** What the user, or the payer, does to a request. */
 export type RequestEvent =
   | { type: "decline" }
   | { type: "cancel"; at: number }
-  | { type: "cancelReceived" }
-  | { type: "remind"; at: number }
-  | ({ type: "reminderReceived" } & ReminderReceived)
+  | { type: "posted"; payerAddress: string }
   | { type: "payerApproved" }
   | { type: "shortLink"; shortLink: string }
   | { type: "list" }
   | { type: "paidOutside" }
   | { type: "claimPaid"; method: number; at: number }
-  | { type: "depositAddress"; sipaAddress: string }
 
 /**
- * The one place a stored request changes; `undefined` leaves it as it is. A short link is recorded
- * whatever the request reads. A paid request only records its payer's approval, once. Otherwise only
- * a request that reads pending moves: a declined or cancelled one stays so. Only its requester's
- * cancel closes an incoming request. Only an outgoing request is reminded, and only an incoming one
- * receives a reminder, from its requester, sent after the request and any earlier reminder. A
- * reminder's time is never later than the device's. Only an outgoing request the feed lists is
- * marked paid another way or claimed so, once: a Receive code minted without an amount is kept out
- * of it, so nobody would see the claim. A claim is only recorded until its requester confirms it,
- * on a plain request as on a split share. Only an outgoing split share is given the deposit
- * address its payer was shown. A declined incoming request keeps only what dedupes its
- * re-delivery.
+ * The one place a stored request changes; `undefined` leaves it as it is. A short link, and that an
+ * outgoing request is on chain, are recorded whatever the request reads. A paid request only records
+ * its payer's approval, once. Otherwise only a request that reads pending moves: a declined or
+ * cancelled one stays so. Only an outgoing request the feed lists is marked paid another way or claimed so,
+ * once: a Receive code minted without an amount is kept out of it, so nobody would see the claim.
+ * A claim is only recorded until its requester confirms it, on a plain request as on a split share.
+ * A declined incoming request keeps only what dedupes its re-delivery.
  */
 export function requestTransition(
   row: StoredRequest,
@@ -249,6 +236,11 @@ export function requestTransition(
   resolved: RequestStatus,
 ): StoredRequest | undefined {
   if (event.type === "shortLink") return { ...row, shortLink: event.shortLink }
+  if (event.type === "posted") {
+    return row.direction === "outgoing" && !row.payerAddress
+      ? { ...row, payerAddress: event.payerAddress }
+      : undefined
+  }
   if (event.type === "payerApproved") {
     return resolved === "fulfilled" && !row.payerApproved
       ? { ...row, payerApproved: true }
@@ -260,21 +252,6 @@ export function requestTransition(
       return row.direction === "incoming" ? declinedIncoming(row) : { ...row, status: "declined" }
     case "cancel":
       return { ...row, status: "cancelled", cancelledAt: event.at }
-    case "cancelReceived":
-      return row.direction === "incoming" ? { ...row, status: "cancelled" } : undefined
-    case "remind":
-      return row.direction === "outgoing" ? { ...row, remindedAt: event.at } : undefined
-    case "reminderReceived": {
-      const at = Math.min(event.sentAt, event.now)
-      // A row saved without its message's time compares the device's times.
-      const later =
-        row.sentAt === undefined
-          ? at > (row.remindedAt ?? row.createdAt)
-          : event.sentAt > row.sentAt
-      return row.direction === "incoming" && lower(row.contactTag) === lower(event.from) && later
-        ? { ...row, remindedAt: at, sentAt: event.sentAt }
-        : undefined
-    }
     case "list":
       return row.unlisted ? { ...row, unlisted: false } : undefined
   }
@@ -286,10 +263,6 @@ export function requestTransition(
       if (row.claimedPaid) return undefined
       return { ...row, claimedPaid: { method: event.method, at: event.at } }
     }
-    case "depositAddress":
-      return !row.split || lower(row.sipaAddress) === lower(event.sipaAddress)
-        ? undefined
-        : { ...row, sipaAddress: event.sipaAddress }
   }
 }
 
@@ -371,20 +344,25 @@ export function createRequests({ db, payments, legacy, milestones }: RequestsDep
         await store.put(request, w)
         return { inserted: true }
       }),
-    addIncoming: (request) =>
+    addIncoming: (requests, w) =>
       holdingPayments(async () => {
-        // A payments read that fails keeps the request and drops nothing.
+        // A payments read that fails keeps the requests and drops nothing.
         await bestEffort("storage.unavailable", all())
-        return writing(undefined, async (w) => {
-          if (await store.get(request.id, w)) return { inserted: false }
+        return writing(w, async (w) => {
+          const fresh = new Map<string, StoredRequest>()
+          for (const request of requests)
+            if (!(await store.get(request.id, w))) fresh.set(request.id, request)
           // Every row held now is judged by every payment committed before this write.
-          const rows = [...store.view.get().records, request]
+          const rows = [...store.view.get().records, ...fresh.values()]
           const paid = paidAmong(rows)
-          const dropped = paid ? overBudget(rows, paid) : []
-          for (const id of dropped) if (id !== request.id) await store.remove(id, w)
-          if (dropped.includes(request.id)) return { inserted: false, overBudget: true }
-          await store.put(request, w)
-          return { inserted: true }
+          const dropped = new Set(paid ? overBudget(rows, paid) : [])
+          for (const id of dropped) if (!fresh.has(id)) await store.remove(id, w)
+          for (const request of fresh.values())
+            if (!dropped.has(request.id)) await store.put(request, w)
+          return requests.map(({ id }) => {
+            if (!fresh.has(id)) return { inserted: false }
+            return dropped.has(id) ? { inserted: false, overBudget: true } : { inserted: true }
+          })
         })
       }),
     trimIncoming: () =>
@@ -398,19 +376,32 @@ export function createRequests({ db, payments, legacy, milestones }: RequestsDep
           return true
         })
       }),
-    decline: (id) => apply(id, { type: "decline" }),
+    decline: (id, w) => apply(id, { type: "decline" }, w),
+    posted: (id, payerAddress, w) => apply(id, { type: "posted", payerAddress }, w),
     cancel: (id, at, w) => apply(id, { type: "cancel", at }, w),
-    markReminded: (id, at) => apply(id, { type: "remind", at }),
-    markCancelReceived: (id) => apply(id, { type: "cancelReceived" }),
-    markReminderReceived: (id, reminder) => apply(id, { type: "reminderReceived", ...reminder }),
     markPayerApproved: (id) => apply(id, { type: "payerApproved" }),
     setShortLink: (id, shortLink) => apply(id, { type: "shortLink", shortLink }),
     list: (id) => apply(id, { type: "list" }),
     markPaidOutside: (id, w) => apply(id, { type: "paidOutside" }, w),
-    claimPaidAnotherWay: (id, method, at) => apply(id, { type: "claimPaid", method, at }),
-    setDepositAddress: (id, sipaAddress) => apply(id, { type: "depositAddress", sipaAddress }),
+    claimPaidAnotherWay: (id, method, at, w) => apply(id, { type: "claimPaid", method, at }, w),
     remove: store.remove,
   }
+}
+
+/** Whether a receive pays a request: its token, when both name one, and at least its amount. */
+export function fulfillmentSatisfiesRequest(
+  request: Pick<StoredRequest, "amountAtomic" | "tokenAddress">,
+  tx: TokenTransaction,
+): boolean {
+  if (
+    request.tokenAddress &&
+    tx.token.address &&
+    request.tokenAddress.toLowerCase() !== tx.token.address.toLowerCase()
+  ) {
+    return false
+  }
+  // An amount that doesn't parse satisfies nothing.
+  return bestEffortSync("unknown", () => tx.amountAtomic >= BigInt(request.amountAtomic), false)
 }
 
 /**
@@ -657,11 +648,4 @@ export function incomingRequestTrim(requests: Pick<Requests, "trimIncoming">): T
         throw new WalletError("scan.incomplete", "requests: the history is not at the chain head")
     },
   })
-}
-
-/** A reminder blocks the next one for this long. */
-export const REMIND_INTERVAL_MS = 12 * 60 * 60 * 1000
-
-export function remindedRecently(remindedAt: number | undefined, now: number): boolean {
-  return remindedAt !== undefined && now - remindedAt < REMIND_INTERVAL_MS
 }

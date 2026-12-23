@@ -40,7 +40,7 @@ The copy of a document in this repository is authoritative. Some documents also 
 - [`paylink/paylinks.md`](paylink/paylinks.md): paylink lifecycle, encoding, claims and refunds.
 - [`paylink/paylink-contracts.md`](paylink/paylink-contracts.md): the Noir escrow contracts.
 - [`paylink/golden-ticket.md`](paylink/golden-ticket.md): the link that pays for its recipient's registration.
-- [`messaging/xmtp.md`](messaging/xmtp.md): XMTP identity, notifications and payment requests.
+- [`messaging/requests.md`](messaging/requests.md): payment requests between accounts, incoming transfers and contact codes.
 
 ## Protocol migration
 
@@ -89,3 +89,4 @@ The copy of a document in this repository is authoritative. Some documents also 
 
 - [`proposals/web-wallet-refactor-preamble.md`](proposals/web-wallet-refactor-preamble.md): the process every refactor task follows.
 - [`proposals/web-wallet-rewrite.md`](proposals/web-wallet-rewrite.md): the lessons, target architecture, review findings and debt that the preamble cites.
+- [`proposals/onchain-payment-requests-tldr.md`](proposals/onchain-payment-requests-tldr.md): payment requests, split shares and replies as encrypted posts on the L2 `Noticeboard`, and the removal of XMTP. Draft, and the short version of [`proposals/onchain-payment-requests.md`](proposals/onchain-payment-requests.md).

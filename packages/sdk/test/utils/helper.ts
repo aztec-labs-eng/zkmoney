@@ -142,11 +142,8 @@ export const setupTest = async (pxeOptions?: PXECreationOptions): Promise<TestSe
   // Register all accounts with the wallet at once
   await wallet.setAccounts(accounts)
 
-  const sponsoredFPCInstance = await getSponsoredFPCInstance()
-
   console.log("registering sponsored fpc contract...")
-  await wallet.pxe.registerContractClass(SponsoredFPCContractArtifact)
-  await wallet.pxe.registerContract(sponsoredFPCInstance)
+  await registerSponsoredFpc(wallet)
 
   // Get fee payment method for direct contract method calls (not going through services)
   const sponsoredFeePaymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
@@ -189,6 +186,12 @@ export const setupTest = async (pxeOptions?: PXECreationOptions): Promise<TestSe
 
 /** What an additional PXE shares with the primary setup. */
 type Primary = { node: AztecNode; contractService: ContractService }
+
+/** Lets `wallet`'s PXE run the sandbox's SponsoredFPC, which pays for calls no other sponsor covers. */
+export async function registerSponsoredFpc(wallet: ObsidionWalletTest): Promise<void> {
+  await wallet.pxe.registerContractClass(SponsoredFPCContractArtifact)
+  await wallet.pxe.registerContract(await getSponsoredFPCInstance())
+}
 
 /** A wallet over a fresh PXE at `dataDirectory` with no account, on `primary`'s node and contract service. */
 export const additionalWallet = (
@@ -245,10 +248,7 @@ export const setupAdditionalPXE = async (
   // Register all accounts with the wallet at once
   await wallet.setAccounts(accounts)
 
-  // Register sponsored FPC
-  const sponsoredFPCInstance = await getSponsoredFPCInstance()
-  await wallet.pxe.registerContractClass(SponsoredFPCContractArtifact)
-  await wallet.pxe.registerContract(sponsoredFPCInstance)
+  await registerSponsoredFpc(wallet)
 
   // Get fee payment method for direct contract method calls (not going through services)
   const sponsoredFeePaymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
