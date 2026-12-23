@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { claimFpcPasswordBytes } from './bridge/derive_claim_fpc_address.js';
+import { generateOperatorKey, operatorPrivateKeyPattern } from './resolver/operator_key.js';
 import {
   type Entry,
   type Section,
@@ -60,6 +61,12 @@ export async function seedAwsParams(args: string[]): Promise<void> {
     else throw new Error(usage);
   }
   if (!environmentInput || environmentInput.startsWith('--') || (kindArg && !unitId)) throw new Error(usage);
+  for (const entry of rotated) {
+    // Accounts seal their resolver shared secrets to this key, and no wallet re-seals them to a new one.
+    if (entry.kind === 'mlkem1024-p384-key') {
+      throw new Error(`${entry.name} is never rotated: the accounts sealed to it would stop resolving`);
+    }
+  }
   const environment: string = environmentInput;
   const unit = unitId ? unitKinds[unitKind(unitId, kindArg)] : undefined;
   checkAccount(environment);
@@ -104,6 +111,10 @@ export async function seedAwsParams(args: string[]): Promise<void> {
       case 'ethereum-key': {
         const wallet = newWallet<{ private_key: string; address: string }>([]);
         return [wallet.private_key, `address ${wallet.address}`];
+      }
+      case 'mlkem1024-p384-key': {
+        const key = await generateOperatorKey();
+        return [key.privateKey, `public key SHA-256 ${key.publicKeyHash}`];
       }
       case 'ethereum-keystore': {
         const password = randomBytes(32).toString('base64url');
@@ -216,6 +227,9 @@ export async function seedAwsParams(args: string[]): Promise<void> {
     }
     if (entry.section === 'vars' && /[\r\n\0]/.test(value)) throw new Error(`${entry.name} must be one line`);
     if (entry.kind === 'claim-fpc-password') claimFpcPasswordBytes(value);
+    if (entry.kind === 'mlkem1024-p384-key' && !operatorPrivateKeyPattern.test(value)) {
+      throw new Error(`${entry.name} must be a 32-byte 0x-hex MLKEM1024-P384 key`);
+    }
     if (entry.section === 'secrets' && entry.fields) {
       let object: Record<string, unknown>;
       try {

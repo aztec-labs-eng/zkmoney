@@ -1034,8 +1034,7 @@ export function smokeRequired(store: Store, records: Records, serving: ServingRe
 }
 
 const metadataAbi = parseAbi([
-  'struct K1Point { uint256 x; uint256 y; }',
-  'struct ResolverOperator { K1Point publicKey; bytes32 l2Address; string url; address oxidePortal; }',
+  'struct ResolverOperator { bytes32 publicKeyHash; bytes32 l2Address; string url; address oxidePortal; }',
   'function getResolverOperator(address resolverOperator) view returns (ResolverOperator)',
   'function balanceOf(address account) view returns (uint256)',
   'function ownerOf(bytes32 nameHash) view returns (address)',
@@ -1163,8 +1162,7 @@ async function liveFull(records: Records, rpc: string, smoke: Json | undefined, 
     live.url === operator!.entry.url &&
       equalHex(live.oxidePortal, operator!.entry.forwardingTable) &&
       equalHex(live.l2Address, operator!.entry.l2Address) &&
-      live.publicKey.x.toString() === operator!.entry.publicKey.x &&
-      live.publicKey.y.toString() === operator!.entry.publicKey.y,
+      equalHex(live.publicKeyHash, operator!.entry.publicKeyHash),
     'the live operator entry differs from the operator receipt',
   );
   // The table still routes each row that name-core wrote to its Portal, with the fees of name-core's factories.

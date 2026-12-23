@@ -57,31 +57,24 @@ docker run --rm --platform linux/amd64 --entrypoint sh "$tag" -ec '
 
 docker run --rm -i --platform linux/amd64 --entrypoint node "$tag" \
   --input-type=module - <<'JS'
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
-import { Secp256k1Point } from '@obsidion/resolver-lib/secp256k1_point.js';
 import { generateResolutionProof } from '@obsidion/resolver-proof/index.js';
-
-const publicKey = new Secp256k1Point(
-  55066263022277343669578718895168534326250603453777594175500187360389116729240n,
-  32670510020758816978083085130507043184471273380659243275938904335757337482424n,
-);
-const privateKey = new Uint8Array(32);
-privateKey[31] = 1;
 
 const result = await generateResolutionProof({
   day: Math.floor(Date.now() / 86_400_000),
   nonce: 1,
-  userPublicKey: publicKey,
-  resolverPublicKey: publicKey,
+  sharedSecret: new Fr(1n),
+  account: EthAddress.fromString(`0x${'0'.repeat(39)}1`),
   userL2Address: AztecAddress.fromStringUnsafe(`0x${'0'.repeat(63)}1`),
-  resolverPrivateKey: privateKey,
 }, {
   threads: 2,
   noirExecuteBinaryPath: process.env.OXIDE_RESOLVER_NOIR_EXECUTE_BINARY_PATH,
 });
 
-if (result.publicInputs.length !== 12 || result.proof.length < 1_000) {
+if (result.publicInputs.length !== 6 || result.proof.length < 1_000) {
   throw new Error('resolver image did not produce the expected pinned proof');
 }
 console.log(`Native resolver proof passed (${result.proof.length} bytes)`);

@@ -1,6 +1,7 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import {
   type Abi,
   type Account,
@@ -31,6 +32,7 @@ import { bytes32, l1Artifacts, parseJson, record, requireValue, stringField } fr
 import { type CatalogRef } from '../lib/s3_catalog_store.js';
 import { parseRevisionRef, s3Store, sameIdentity, sameRef } from '../lib/unit_record.js';
 import { readOperator } from '../resolver/operator.js';
+import { resolverSharedSecretCommitment, sealResolverSharedSecret } from '../resolver/resolver_shared_secret.js';
 import { readAccounts } from './accounts.js';
 import { nameCoreBridges, nameCoreSeed, nameCoreSipaFactories, nameCoreTableRows, readNameCore } from './name_core.js';
 import { feeTokenRow, rowFees } from './table_rows.js';
@@ -45,7 +47,7 @@ import { waitForReceipt } from '../lib/l1_receipt.js';
 type Json = Record<string, unknown>;
 type State = {
   label?: string;
-  keys?: { bootstrap: Hex; user: Hex; r1: { qx: Hex; qy: Hex } };
+  keys?: { bootstrap: Hex; sharedSecret: Hex; r1: { qx: Hex; qy: Hex } };
   units?: Record<string, CatalogRef>;
   name?: string;
   nameHash?: Hex;
@@ -235,10 +237,6 @@ export async function namesSmoke(args: string[]): Promise<void> {
       types.map(type => ({ type })),
       values,
     );
-  const point = (key: Hex) => {
-    const raw = privateKeyToAccount(key).publicKey.slice(4);
-    return { x: BigInt(`0x${raw.slice(0, 64)}`), y: BigInt(`0x${raw.slice(64)}`) };
-  };
 
   if (!state.keys) {
     const jwk = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ format: 'jwk' });
@@ -246,7 +244,8 @@ export async function namesSmoke(args: string[]): Promise<void> {
       padHex(toHex(Buffer.from(stringField(value, 'P-256 key part'), 'base64url')), { size: 32 });
     state.keys = {
       bootstrap: generatePrivateKey(),
-      user: generatePrivateKey(),
+      // The test account's resolver shared secret. Any field element serves: the smoke never scans for its payments.
+      sharedSecret: Fr.random().toString() as Hex,
       r1: { qx: scalar(jwk.x), qy: scalar(jwk.y) },
     };
     state.label = `smoke-${nameCore.id}-${Math.floor(Date.now() / 1000)}`;
@@ -260,10 +259,11 @@ export async function namesSmoke(args: string[]): Promise<void> {
     const accountAddress = await read<Address>(a.accountFactory, abis.accountFactory, 'predictAccountAddress', [
       bootstrap.address,
     ]);
+    const sharedSecret = Fr.fromHexString(keys.sharedSecret);
     const userRecord = {
       l2Address: operatorL2,
       rollupVersion,
-      publicKey: point(keys.user),
+      sharedSecretCommitment: await resolverSharedSecretCommitment(sharedSecret, accountAddress),
       resolverOperator: operatorRecord.operator as Address,
     };
     const recordData = encodeAbiParameters(
@@ -275,14 +275,7 @@ export async function namesSmoke(args: string[]): Promise<void> {
           components: [
             { name: 'l2Address', type: 'bytes32' },
             { name: 'rollupVersion', type: 'uint256' },
-            {
-              name: 'publicKey',
-              type: 'tuple',
-              components: [
-                { name: 'x', type: 'uint256' },
-                { name: 'y', type: 'uint256' },
-              ],
-            },
+            { name: 'sharedSecretCommitment', type: 'bytes32' },
             { name: 'resolverOperator', type: 'address' },
           ],
         },
@@ -323,8 +316,18 @@ export async function namesSmoke(args: string[]): Promise<void> {
       primaryType: 'NameClaim',
       message: { nameHash, userAddress: accountAddress, nonce, deadline },
     });
+    // The registry emits the shared secret, sealed to the operator's key, with the record.
+    const handover = await sealResolverSharedSecret(operatorRecord.entry.publicKey as Hex, sharedSecret, {
+      chainId: BigInt(bridge.l1ChainId),
+      registry: a.metadata,
+      account: accountAddress,
+      operator: operatorRecord.operator as Address,
+    });
     const consentHash = keccak256(
-      encode(['bytes', 'uint256', 'address', 'address'], [recordData, BigInt(bridge.l1ChainId), a.metadata, sipa]),
+      encode(
+        ['bytes', 'bytes32', 'uint256', 'address', 'address'],
+        [recordData, keccak256(handover), BigInt(bridge.l1ChainId), a.metadata, sipa],
+      ),
     );
     const personal = keccak256(
       encode(['bytes32', 'bytes32'], [keccak256(stringToHex('PersonalSign(bytes prefixed)')), consentHash]),
@@ -420,6 +423,7 @@ export async function namesSmoke(args: string[]): Promise<void> {
             { name: 'signature', type: 'bytes' },
           ],
         },
+        { type: 'bytes' },
       ],
       [
         consentSignature,
@@ -427,6 +431,7 @@ export async function namesSmoke(args: string[]): Promise<void> {
         { nonce, deadline, signature: domainSignature },
         { fee: 0n, minDeposit: 0n, nonce: 0n, deadline: 0n, signature: '0x' },
         { keys: [{ key: { qx: keys.r1.qx, qy: keys.r1.qy }, metadata: '0x' }], signature: r1Signature },
+        handover,
       ],
     );
     const sweepArgs = [a.token, owner.address, registrationData, proofs];

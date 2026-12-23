@@ -30,6 +30,24 @@ aws lambda update-alias --function-name <function> --name live --function-versio
 
 Alternatively, accept the current candidate after checking health with the same command without `--function-version <previous>`. Both commands reject intervening alias changes.
 
+## Operator key
+
+The operator's key is an MLKEM1024-P384 key pair ([resolver-shared-secret.md](resolver-shared-secret.md)). Its private key is a 32-byte seed, as 0x-hex, in the operator's `circuit-key` Secrets Manager secret. The operator's entry on L1 publishes the 1,665-byte public key that the seed expands to, and the wallet seals each account's resolver shared secret to that key.
+
+Every command that handles the key needs Node 24.22 or later, which has native MLKEM1024-P384. The commands below run in `packages/tooling/l1-deployer` after `pnpm build:l1-deployer`.
+
+### Generate the key
+
+The resolver bring-up generates the key. `bootstrap_resolver_foundation` runs `seed_aws_params`, which writes a new private key to `circuit-key` when the secret is empty and prints the SHA-256 of its public key. It keeps a key that is already there, and refuses `--rotate` for it. The operator job of `deploy-oxide-periphery.yml` then publishes the key: `set_operator_entry` derives the public key from `RESOLVER_PRIVATE_KEY` and writes it with the entry.
+
+To generate a key outside AWS, for a local gateway or to supply one yourself, run:
+
+```sh
+node dist/cli.js new_operator_key
+```
+
+It prints the private key, the public key and the SHA-256 of the public key. The sandbox registers a fixed key, which `OXIDE_RESOLVER_PRIVATE_KEY` overrides.
+
 ## Capacity
 
 The environment profile sets the gateway capacity in its `resolverGateway` field. Every environment that runs a resolver operator sets the field. `reservedConcurrency` has no default, so the profile must set it. Another field that the profile does not set keeps the default of the resolver Terraform roots. Production environments must set all fields.

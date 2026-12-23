@@ -97,12 +97,14 @@ variable "otel_collector" {
   type        = object({ metrics_endpoint_url = string, security_group_id = string })
 }
 
-# The gateway's release. Null creates the foundation only: the gateway needs the image and the deployed contracts.
+# The gateway's release, which the handover indexer shares. Null creates the foundation only: the gateway needs the
+# image and the deployed contracts.
 variable "gateway" {
   type = object({
     image_digest            = string
     name_registry_address   = string
     resolver_address        = string
+    operator_address        = string
     deposit_token_addresses = list(string)
   })
   default = null
@@ -113,6 +115,10 @@ variable "gateway" {
   validation {
     condition     = var.gateway == null || try(length(var.gateway.deposit_token_addresses) > 0 && alltrue([for a in var.gateway.deposit_token_addresses : can(regex("^0x[0-9a-fA-F]{40}$", a))]), false)
     error_message = "At least one Ethereum deposit token address is required."
+  }
+  validation {
+    condition     = var.gateway == null || try(can(regex("^0x[0-9a-fA-F]{40}$", var.gateway.operator_address)), false)
+    error_message = "operator_address must be the operator's Ethereum address."
   }
 }
 variable "db_schema" {
