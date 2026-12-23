@@ -66,6 +66,18 @@ describe("bubbleOf", () => {
     ).toMatchObject({ side: "in", meta: fmt(meta.cancelled, { time }), struck: true })
   })
 
+  it("says a request on its way is sending, and one that did not go out failed, with its amount kept", () => {
+    expect(bubbleOf(message("request-out"), "@alex", false, "sending")).toMatchObject({
+      meta: meta.sending,
+      metaTone: "default",
+    })
+    expect(bubbleOf(message("request-out"), "@alex", false, "failed")).toMatchObject({
+      meta: fmt(meta.failed, { time }),
+      metaTone: "error",
+      struck: false,
+    })
+  })
+
   it("says a payment on its way is sending, and a receive on its way pending", () => {
     expect(bubbleOf(message("sent-proving", { status: "proving" }), "@alex", false).meta).toBe(
       meta.sending,
@@ -132,6 +144,21 @@ describe("roleBubbleOf", () => {
       label: pill.youOwe,
       icon: "clock",
       request: true,
+    })
+  })
+
+  it("says a request on its way is pending, and one that did not go out failed", () => {
+    const asked = { ...plain, side: "right", request: true }
+    expect(roleBubbleOf("request-out", "sending")).toEqual({
+      ...asked,
+      label: pill.pending,
+      icon: "clock-outline",
+    })
+    expect(roleBubbleOf("request-out", "failed")).toEqual({
+      ...asked,
+      label: pill.failed,
+      icon: "clock",
+      error: true,
     })
   })
 

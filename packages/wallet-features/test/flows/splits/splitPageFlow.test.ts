@@ -1,4 +1,4 @@
-/** The split page's screen state: its sheets, a command in flight, and the shares sent again. */
+/** The split page's screen state: its sheets and a command in flight. */
 import { expect, it } from "vitest"
 import {
   openSplitPageFlow,
@@ -7,7 +7,7 @@ import {
 } from "../../../src/flows/splits/splitPageFlow"
 import type { SplitSession } from "../../../src/flows/splits/splits"
 
-const idle: SplitPageState = { unsent: [1, 3], busy: false }
+const idle: SplitPageState = { busy: false }
 
 it("keeps the open sheet while its command runs, and closes it once the command lands", () => {
   const open = splitPageTransition(idle, { type: "open", sheet: { kind: "confirm", share: 2 } })
@@ -33,20 +33,12 @@ it("keeps the sheet open on a failure, so the user can try again or close it", (
 
 it("holds the failure's code when a confirm fails, so the sheet can say why", async () => {
   const session = { auth: { getSecretKey: async () => undefined } } as unknown as SplitSession
-  const flow = openSplitPageFlow({ session, index: 0, unsent: [] }, () => ({ cancelled() {} }))
+  const flow = openSplitPageFlow({ session, index: 0 }, () => ({ cancelled() {} }))
   flow.openConfirm(1)
   await flow.confirm()
   expect(flow.state.get()).toMatchObject({
     busy: false,
     sheet: { kind: "confirm", share: 1 },
     failed: { kind: "confirm", code: "wallet.notReady" },
-  })
-})
-
-it("drops a share from the unsent ones once its request reaches the payer", () => {
-  const busy = splitPageTransition(idle, { type: "busy" })
-  expect(splitPageTransition(busy, { type: "sent", share: 3 })).toEqual({
-    unsent: [1],
-    busy: false,
   })
 })

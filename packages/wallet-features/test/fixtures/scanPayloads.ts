@@ -17,7 +17,7 @@ export const CONNECT_FRAGMENT = encodeInline({
   kind: "handshake",
   tag: "alice",
   l2Address: PEER_L2,
-  xmtpHandle: PEER_L1,
+  bootstrapOwner: PEER_L1,
   uuid: "a1b2c3d4-e5f6-4a7b-89ab-cdef01234567",
 })
 export const CONNECT_LINK = `https://wallet.staging.zk.money/connect#${CONNECT_FRAGMENT}`
@@ -62,7 +62,7 @@ export async function walletQrCorpus() {
     encodeInline({
       version: `${CONNECT_FORMAT_VERSION}:${Network.TESTNET}`,
       kind: "handshake",
-      xmtpHandle: PEER_L1,
+      bootstrapOwner: PEER_L1,
       uuid: "01234567-89ab-4def-8123-456789abcdef",
       time: 1750000000000,
       l2Address: PEER_L2,

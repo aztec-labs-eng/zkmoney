@@ -14,7 +14,6 @@ import { exceedsBalance, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { useStore } from "@obsidion/front-core/react"
 import { Icon } from "@obsidion/web-ds"
-import { MessagingBanner } from "../MessagingBanner/MessagingBanner"
 import { PayeeTitle, PayModalChrome } from "../../parts/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../parts/hooks"
 import { useScreenFlow } from "../../parts/useScreenFlow"
@@ -181,9 +180,6 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
               // A request that names an amount opens on review: there is no amount to go back to.
               onBack={phase === "confirm" && !request?.amount ? flow.toAmount : undefined}
             />
-            {/* A request fails while messaging can't start; surface the state before submit. */}
-            {!isSend && <MessagingBanner />}
-
             {notFound && <div className="ww-pay__handle">{copy.notFound}</div>}
             {lookupFailure && (
               <div className="ww-pay__handle">{errorMessage(new WalletError(lookupFailure))}</div>

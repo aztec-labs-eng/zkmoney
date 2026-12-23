@@ -12,6 +12,8 @@ export default {
     send: "Send",
     cancel: "Cancel",
     cancelRequest: "Cancel request",
+    // Proposed: sends a request that failed again.
+    retry: "Retry",
     request: "Request",
     requesting: "Requesting…",
     deposit: "Deposit",
@@ -35,7 +37,6 @@ export default {
     adding: "Adding…",
     add: "Add contact",
   },
-  catchingUp: "Catching up on messages…",
   empty: {
     title: "No payments yet",
     payable: "Send or request money",

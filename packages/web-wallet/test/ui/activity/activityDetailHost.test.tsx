@@ -62,7 +62,7 @@ afterEach(async () => {
   closeTestSession()
 })
 
-it("opens the error sheet with request.undeclined's words when a decline fails", async () => {
+it("opens the error sheet with request.undeclined's words when a decline can't start", async () => {
   await session.requests.add({
     id: "r1",
     contactTag: "mina",
@@ -74,7 +74,7 @@ it("opens the error sheet with request.undeclined's words when a decline fails",
     createdAt: Date.now() - 60_000,
     kind: "contact",
   })
-  vi.spyOn(session.requests, "decline").mockRejectedValue(new Error("disk full"))
+  vi.spyOn(session.operations, "begin").mockRejectedValue(new Error("disk full"))
   await act(async () => host.decline("r1"))
   await vi.waitFor(() =>
     expect(sheets.map((s) => s.message)).toEqual([

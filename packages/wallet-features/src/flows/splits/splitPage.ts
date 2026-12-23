@@ -19,8 +19,11 @@ import { shortL1Addr } from "../l1Address"
 /** Who a row names: a tag, a name, the wallet address that paid an open place, or nobody yet. */
 export type ShareWho = { tag: string } | { name: string } | { address: string } | { open: true }
 
-/** `claimed`: its payer said they paid another way, and the requester has yet to confirm it. */
-export type ShareStatus = "paid" | "paidOutside" | "claimed" | "owed"
+/**
+ * `claimed`: its payer said they paid another way, and the requester has yet to confirm it.
+ * `declined`: its payer won't pay it.
+ */
+export type ShareStatus = "paid" | "paidOutside" | "claimed" | "declined" | "owed"
 
 export interface SplitShareRow {
   share: number
@@ -33,6 +36,8 @@ export interface SplitShareRow {
   at?: number
   /** The way a payer said they paid with, while it is still saved. */
   method?: PayMethod
+  /** The requester can still mark it paid: its request is open, and the split is not cancelled. */
+  markable?: true
 }
 
 export interface SplitPageView {
@@ -50,8 +55,8 @@ export interface SplitPageView {
    * its payer says they paid, so the requester can confirm it.
    */
   owing: readonly SplitShareRow[]
-  /** What each open place asks that nobody has paid or said they paid yet, in the split's order. */
-  openAmounts: readonly bigint[]
+  /** The open places nobody has paid or said they paid yet, in the split's order. */
+  open: readonly SplitShareRow[]
   everyonePaid: boolean
   /**
    * The split's cancel is sent. Until then, or when it failed, the page reads as before it, so the
@@ -118,6 +123,8 @@ const statusOf = (request: PaymentRequest): ShareStatus =>
       : "paid"
     : request.claimedPaid
     ? "claimed"
+    : request.status === "declined"
+    ? "declined"
     : "owed"
 
 /**
@@ -156,12 +163,19 @@ export function splitPageView(record: SplitRecord, sources: SplitPageSources): S
       r.split?.index === record.index ? [[r.split.share, r] as const] : [],
     ),
   )
+  const cancelled = cancelSent(record, sources.operations)
   const rows = record.shares.map((share, i): SplitShareRow => {
     const request = byShare.get(i)
     const status = request ? statusOf(request) : share.state
     const claimed = request?.claimedPaid?.method
     const method = sources.methods.find((m) => m.id === claimed)
-    const base = { share: i, amount: share.amountAtomic, status, ...(method && { method }) }
+    const base = {
+      share: i,
+      amount: share.amountAtomic,
+      status,
+      ...(method && { method }),
+      ...(request?.status === "pending" && !cancelled && { markable: true as const }),
+    }
     if (status !== "paid" || !request) return { ...base, who: share.payer }
     const { from, ...how } = paidBy(request, sources)
     return { ...base, ...how, who: "open" in share.payer ? openPayer(how.via, from) : share.payer }
@@ -170,7 +184,6 @@ export function splitPageView(record: SplitRecord, sources: SplitPageSources): S
   const paidRows = rows.filter(isPaid).sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity))
   const unpaid = rows.filter((row) => !isPaid(row))
   const owing = unpaid.filter((row) => row.status === "claimed" || !("open" in row.who))
-  const open = unpaid.filter((row) => !owing.includes(row))
   const amounts = record.shares.map((s) => s.amountAtomic)
   return {
     count: rows.length,
@@ -183,8 +196,8 @@ export function splitPageView(record: SplitRecord, sources: SplitPageSources): S
       ...owing.filter((row) => row.status === "claimed"),
       ...owing.filter((row) => row.status !== "claimed"),
     ],
-    openAmounts: open.map((row) => row.amount),
+    open: unpaid.filter((row) => !owing.includes(row)),
     everyonePaid: unpaid.length === 0,
-    cancelled: cancelSent(record, sources.operations),
+    cancelled,
   }
 }

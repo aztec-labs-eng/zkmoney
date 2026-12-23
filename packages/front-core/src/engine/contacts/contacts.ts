@@ -16,8 +16,8 @@ import type { ReadonlyStore } from "../store/store"
  * Address format a `Contact.address` is stored in:
  *   - `"aztec-l2"`            — a 32-byte Aztec L2 address (the real recipient).
  *   - `"ethereum-l1"`         — a 20-byte Ethereum L1 wallet address (deposit/recall).
- *   - `"pending-handshake"`   — a 20-byte XMTP/Ethereum-format handle from a QR
- *                               handshake before we know the peer's L2 address.
+ *   - `"pending-handshake"`   — the 20-byte bootstrap owner from a QR handshake,
+ *                               before we know the peer's L2 address.
  *                               This is handshake state, not a payment route.
  */
 export type AddressKind = "aztec-l2" | "ethereum-l1" | "pending-handshake"
@@ -800,18 +800,17 @@ function absorbDeletedL1Collisions(
 }
 
 /**
- * No-op-on-duplicate contact add, for callers (the QR handshake scanner and receiver) that must not
- * throw when the contact already exists. Unlike `addEntry`, which throws on any address, tag or
+ * No-op-on-duplicate contact add, for the QR handshake scanner, which must not throw when the
+ * contact already exists. Unlike `addEntry`, which throws on any address, tag or
  * name collision, it returns the existing entry unchanged when a row collides by address, tag or
  * normalized name, and otherwise adds the entry. It returns `entry` itself when it added it.
  *
  * A QR/link handshake hands over an identity the scanner chose to scan. A throw here would fail
- * the scan as `contact.unsaved` with no add, or, on the receiver side, defer the connect-back so
- * the driver presents it again every poll. A collision is a no-op so the handshake loop ends.
+ * the scan as `contact.unsaved` with no add.
  *
- * A pending handshake row upgrades to a real L2 row when a later scan or connect-back brings the
- * address. An entry without `autoAdded` approves an `autoAdded` row with the same address and tag;
- * a row with another tag stays as it is.
+ * A pending handshake row upgrades to a real L2 row when a later scan brings the address. An entry
+ * without `autoAdded` approves an `autoAdded` row with the same address and tag; a row with another
+ * tag stays as it is.
  */
 export function mergeContact(
   book: readonly StoredContact[],
