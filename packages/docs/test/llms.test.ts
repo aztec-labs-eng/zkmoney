@@ -49,6 +49,13 @@ describe("the crawler files", () => {
     expect(text).toContain("(https://docs.zk.money/llms-full.txt)")
   })
 
+  it("open with key facts that link to the pages holding the figures", () => {
+    const text = llmsIndex(pages, ORIGIN)
+    expect(text.indexOf("## Key facts")).toBeLessThan(text.indexOf("## Overview"))
+    expect(text).toContain("(https://docs.zk.money/docs/limits)")
+    expect(text).toContain("(https://docs.zk.money/docs/fees)")
+  })
+
   it("nests desktop guides without nesting the next local tool", () => {
     const local = docPages({ faq: false })
       .filter(({ nav }) => nav.group === "Run zk.money locally")

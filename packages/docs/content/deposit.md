@@ -1,13 +1,12 @@
 # Deposit
 
-Users fund a zk.money private balance by sending USDC, USDT or DAI on Ethereum to a single-use
-[deposit address](/docs/glossary#deposit-address). Cross-chain deposits are powered by Across
-([https://across.to/](https://across.to/)), and can be accessed by connecting your Ethereum wallet
-via the application.
+You add funds to a zk.money private balance by sending USDC, USDT or DAI on Ethereum to a
+single-use [deposit address](/docs/glossary#deposit-address). Deposits from another chain go through
+[Across](https://across.to/) and need a connected wallet.
 
-## What users need
+## What you need
 
-- An active [tag](/docs/glossary#tag). The opening deposit claims the tag; see
+- An active [tag](/docs/glossary#tag). The opening deposit claims the tag. See
   [Get started](/docs/get-started).
 - USDC, USDT or DAI on Ethereum, or on another supported chain.
 
@@ -16,8 +15,8 @@ via the application.
 Do not save or reuse a deposit address. A second payment to the same address reduces privacy.
 
 A deposit address accepts USDC, USDT or DAI on Ethereum only. From another supported chain, such as
-Base or Arbitrum, choose **Deposit from another chain**. The desktop app does not offer it. Users
-claiming a tag cannot choose it either.
+Base or Arbitrum, choose **Deposit from another chain**. It is not available in the desktop app
+or while claiming a tag.
 
 1. Open **Deposit** from **Accounts**, **Wallet** or **Payments**.
 2. Send the funds in one of these ways:
@@ -25,11 +24,10 @@ claiming a tag cannot choose it either.
    - **Connect wallet.** Send USDC, USDT or DAI from a connected Ethereum wallet.
    - **Deposit from another chain.** Connect the wallet that holds the funds and choose the network,
      token and amount. Review the bridging fee, deposit fee and estimated arrival time, then confirm
-     the network switch, token approval and transfer. Users can close the sheet while that transfer
+     the network switch, token approval and transfer. You can close the sheet while that transfer
      is in flight.
-3. Wait up to a few minutes for an [Oxide relayer](/docs/glossary#oxide-relayer) to move the funds
-   into the shared pool and for Ethereum's message to settle on
-   [the Aztec Network](/docs/glossary#aztec-network).
+3. Wait up to a few minutes while an [Oxide relayer](/docs/glossary#oxide-relayer) moves the funds
+   to your private balance on [the Aztec Network](/docs/glossary#aztec-network).
 
 ## Costs and limits
 
@@ -43,32 +41,29 @@ ETH lands in [Investments](/docs/investments). Anything else sent there may not 
 
 ## How it works
 
-1. **Your wallet derives the address.** Nothing is requested from a server. You derive a secret from
-   your passkey, a salt and your Aztec address (a commitment). The Ethereum address is the CREATE2
-   address of the deposit factory for that commitment, a separate commitment for recovery, and this
-   deployment's token forwarding table. zk.money calls these deposit addresses SIPAs (Segregated
-   Incoming Payment Addresses).
-2. **The wallet broadcasts it.** The wallet broadcasts this commitment onto the Aztec Network. This
-   delivers a private SIPA event to the user, and broadcasts an L1 operation for the relayers to
-   fulfill: deploy the address if there is no code, then sweep to the portal.
-3. **The address is funded.** DAI, USDC or USDT is sent to the address.
-4. **A relayer sweeps.** Any Oxide relayer can run the published operation. USDC and USDT are
-   swapped to DAI and the funds enter the portal.
-5. **The wallet claims the deposit.** The portal sends an L1->L2 message. This is the secret
-   commitment. The wallet proves knowledge of the ingredients used to make the deposit and claims
-   the funds.
+1. Your wallet derives the address. Nothing is requested from a server. The address comes from a
+   secret made from your passkey, a salt and your address on the Aztec Network. zk.money calls these
+   deposit addresses SIPAs (Segregated Incoming Payment Addresses).
+2. The wallet publishes the address on the Aztec Network. You get a private record of it, and
+   relayers get a task on Ethereum: deploy the address if needed, then sweep it to the
+   [Oxide portal](/docs/glossary#oxide-portal).
+3. The address is funded. DAI, USDC or USDT is sent to the address.
+4. A relayer sweeps the address. Any Oxide relayer can run the task. USDC and USDT are swapped to
+   DAI, and the funds enter the Oxide portal.
+5. The wallet claims the deposit. The Oxide portal sends a message to the Aztec Network. The wallet
+   proves it knows the secret behind the address and claims the funds.
 
 ## Troubleshooting failed deposits
 
 - No Oxide relayer picked up the deposit: after 4 minutes, **Activity** offers **Add to balance**.
   Choose **Finish deposit** to submit it from an Ethereum wallet. This sends the funds into the
-  private balance and pays the [tip](/docs/glossary#tip) to that wallet, though it publicly links
-  that Ethereum wallet to the deposit.
-- When gas prices on Ethereum are high you may wait longer than expected for a deposit to get swept.
-  Relayers only sweep when it is profitable for them to do so.
+  private balance and pays the [tip](/docs/glossary#tip) to that wallet. It also publicly links that
+  Ethereum wallet to the deposit.
+- When gas prices on Ethereum are high, you may wait longer for a deposit to be swept. Relayers
+  sweep only when it is profitable for them.
 - Amount below the fee or above the cap: **Activity** marks the deposit recoverable and offers
   **Recover**. Choose **Recover to an Ethereum address** to send the funds out. A second payment to
-  a previously used deposit address is not lost; zk.money republishes the address so an Oxide
+  a previously used deposit address is not lost. zk.money republishes the address so an Oxide
   relayer sweeps it.
 
 Every exit above requires an Ethereum wallet with ETH for gas and works in both the web wallet and
