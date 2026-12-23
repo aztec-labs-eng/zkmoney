@@ -9,7 +9,8 @@
 //   2. `gen_abis.mjs` of @aztec-relay/l1-contracts.
 //   3. tsc of l1-contracts, relay-lib and oxide.
 //   4. With AZTEC_RELAY_RELAYER=1, the RelayLedger bindings of @aztec-relay/noir-contracts.js, generated from the
-//      wallet's pinned RelayLedger artifact, and the relayer. Only the local sandbox and @obsidion/app-e2e run them.
+//      wallet's pinned RelayLedger artifact, and the relayer. The local sandbox and @obsidion/app-e2e run them, and
+//      the relayer image holds them (iac/modules/oxide-periphery/relayer/release/build_image.sh).
 //
 // @obsidion/oxide-build runs first: it installs vendor/oxide/l1-contracts and builds the `@oxide/*` packages that
 // @aztec-relay/oxide compiles against.

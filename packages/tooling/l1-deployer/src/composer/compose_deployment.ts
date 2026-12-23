@@ -67,7 +67,6 @@ import {
 import { feeTokenRow, planRowWrites } from '../names/table_rows.js';
 import { type OperatorReceipt, operatorGatewayUrl, operatorUnit } from '../resolver/operator.js';
 import { deletedEntryValues } from './entry_diff.js';
-import { type ServingRelayer, servingRelayer } from './serving_relayer.js';
 
 type Json = Record<string, unknown>;
 
@@ -77,7 +76,7 @@ export const deploymentTypes = ['oxide-bridge', 'oxide-app'] as const;
 export type DeploymentType = (typeof deploymentTypes)[number];
 
 const zeroAddress = `0x${'0'.repeat(40)}`;
-// The warning an app entry carries while its funded-deposit smoke step has not run, because no relayer served it.
+// The warning an app entry carries while its funded-deposit smoke step has not run.
 export const skippedDepositWarning = 'funded-deposit-smoke-skipped';
 // The warning an app entry carries while its names smoke did not run, because the environment holds no key of the
 // accounts' domain owner, so the smoke could not register its test name.
@@ -100,8 +99,7 @@ export type BridgeFields = {
   portalCodeHash: string;
   l2Token: string;
   l2TokenImmutables: Record<string, unknown>;
-  // The FPC funder and the ClaimFPC that it pays. A bridge without a funder omits them, which the relayer reads as no
-  // funder.
+  // The FPC funder and the ClaimFPC that it pays. A bridge without a funder omits them.
   fpcFunder?: string;
   fpcBeneficiary?: string;
   fpcBeneficiarySalt?: string;
@@ -152,7 +150,7 @@ export type BridgeEntry = {
 };
 
 // The fees of a deployment: the L2 address of the ClaimFPC that the funder bridges to, the fee asset, and the
-// contracts. The relayer of the bridge with that FPC calls the funder.
+// contracts.
 export type FeesFields = {
   id: string;
   fpcBeneficiary: string;
@@ -453,8 +451,7 @@ export function resolveRecords(
     }
     return { ref, feature };
   });
-  // The fees fund the ClaimFPC of a bridge of this deployment, so that bridge's relayer calls their funder. A bridge
-  // without an FPC funder has no ClaimFPC.
+  // The fees fund the ClaimFPC of a bridge of this deployment. A bridge without an FPC funder has no ClaimFPC.
   const fees = request.fees && readRecord(store, feesUnit, request.fees);
   if (fees) {
     requireCurrentRevision(store, feesUnit, fees.id, request.fees!, `fees ${fees.id} reference is not their current revision`);
@@ -635,7 +632,7 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     certManager: oxide.certManager,
     nitroValidator: oxide.nitroValidator,
     pcr0: oxide.pcr0.toLowerCase(),
-    // The relayer reads this URL from the public entry.
+    // A relayer's release reads this URL from the public entry.
     enclaveUrl: oxide.enclaveUrl,
     bridges: bridges.map(bridgeFields),
     ...(records.features.length
@@ -978,8 +975,8 @@ async function liveChannel(records: Records, rpc: string, node: ReturnType<typeo
 const smokeRoles = ['accounts', 'nameCore', 'forwardingTable', 'operator'] as const;
 
 // The funded-deposit step of a smoke: `passed` carries the sweep evidence; `skipped` means the step has not been
-// exercised yet. Its reason says why: `no-serving-relayer` when no relayer served the Portal, `no-sipa-broadcaster`
-// when nothing broadcasts the funded SIPA on L2.
+// exercised yet. Its reason says why, and any reason parses: a smoke gives `no-sipa-broadcaster` when nothing
+// broadcasts the funded SIPA on L2, and published evidence may hold `no-serving-relayer`.
 export type DepositStatus = 'passed' | 'skipped';
 
 export function depositStatus(smoke: Json): DepositStatus {
@@ -999,11 +996,6 @@ export function namesSkipped(smoke: Json): boolean {
   return true;
 }
 
-// Whether a serving relayer can let the deposit step pass. It cannot when nothing broadcasts the funded SIPA on L2.
-function skippedForRelayer(smoke: Json): boolean {
-  return record(smoke.fundedDeposit, 'funded-deposit exercise').reason !== noSipaBroadcasterReason;
-}
-
 // The warnings an entry carries for its smoke evidence.
 export function smokeWarnings(smoke: Json | undefined): string[] {
   if (!smoke) return [];
@@ -1011,16 +1003,12 @@ export function smokeWarnings(smoke: Json | undefined): string[] {
   return depositStatus(smoke) === 'skipped' ? [skippedDepositWarning] : [];
 }
 
-// Whether an app entry needs fresh smoke evidence: it has none yet, a deposit-path unit moved since it ran, or its
-// deposit step was skipped for want of a relayer and a relayer serves the Portal now. A repeat skip changes nothing
-// in the entry, so it publishes no revision; a pass clears the warning and does.
-export function smokeRequired(store: Store, records: Records, serving: ServingRelayer | null = null): boolean {
+// Whether an app entry needs fresh smoke evidence: it has none yet, or a deposit-path unit moved since it ran.
+export function smokeRequired(store: Store, records: Records): boolean {
   if (!records.nameCore) return false;
   const current = readCurrent(store, entryUnit, records.request.deploymentId);
   if (!current?.record.smoke) return true;
   const smoke = record(current.record.smoke, 'entry smoke');
-  // A relayer cannot help a skipped names smoke; it runs again when a deposit-path unit moves.
-  if (depositStatus(smoke) === 'skipped' && serving && !namesSkipped(smoke) && skippedForRelayer(smoke)) return true;
   return smokeRoles.some(role => {
     const ref = records.request[role];
     return !ref || !sameRef(smoke[role] as CatalogRef | undefined, ref);
@@ -1272,14 +1260,7 @@ export async function composeDeployment(args: string[], operations = composeOper
   const gitSha = mode === 'publish' ? operations.cleanCommit() : output('git', ['rev-parse', 'HEAD']);
   const store = operations.s3Store(bucket, environment);
   const records = resolveRecords(request, store);
-  const served = smokeBridge(records);
-  const serving = await servingRelayer(store, {
-    deploymentId,
-    portal: served.bridge.portal,
-    rollupVersion: served.bridge.rollupVersion,
-    token: served.bridge.underlying,
-  });
-  const needsSmoke = smokeRequired(store, records, serving);
+  const needsSmoke = smokeRequired(store, records);
   let smoke = smokeFile ? record(parseJson(readFileSync(smokeFile), smokeFile), 'smoke evidence') : undefined;
   requireValue(
     mode === 'plan' || !needsSmoke || smoke || smokeDirectory,
@@ -1311,7 +1292,6 @@ export async function composeDeployment(args: string[], operations = composeOper
   const entry = buildEntry(records, live, { gitSha, deployedAt: now, updatedAt: now });
   const plan = planEntry(store, records, entry, smoke);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-  writeJson(path.join(directory, 'serving-relayer.json'), serving);
   writeFileSync(path.join(directory, 'smoke-required'), `${needsSmoke && !smoke}\n`, { mode: 0o600 });
   writeJson(path.join(directory, 'request.json'), request);
   const planSha256 = entryPlanSha256(entry);

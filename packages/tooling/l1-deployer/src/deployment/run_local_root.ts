@@ -162,7 +162,6 @@ function writeLocalEnvironment(
     domain: 'localhost',
     catalogPrefix: 'local/',
     chain,
-    allowUnprofitableRelayer: true,
     oxide: { site: 'https://localhost/' },
   });
   writeJson(path.join(seeds, 'forwarding-tables', `${ids.forwardingTable}.json`), { beneficiaryRow: feeKey });

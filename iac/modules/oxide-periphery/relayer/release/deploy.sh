@@ -120,10 +120,13 @@ if $prover; then seeded+=,RELAYER_PROVER_PUBLISHER_KEY,RELAYER_PROVER_NODE_API_K
 RELAYER_PROVER_NODE_API_KEY=$(node -e 'console.log(require("node:crypto").randomBytes(32).toString("hex"))') \
   cli seed_aws_params "$TARGET_ENVIRONMENT" --unit "$RELAYER_ID" --kind relayer --secrets-only --only "$seeded"
 funding=$(jq -ec '.oxidePeriphery.relayerFunding // {minimumWei: "50000000000000000", targetWei: "100000000000000000"}' <<< "$target")
-# fund SECRET_NAME: tops the key up and prints its address.
+# fund SECRET_NAME: tops the key up, logs the top-up and prints the key's address.
 fund() {
-  cli fund_l1_key "$unit/$1" "$(jq -er .minimumWei <<< "$funding")" "$(jq -er .targetWei <<< "$funding")" \
-    | tee /dev/stderr | tail -n 1 | jq -er .recipient
+  local funded
+  funded=$(cli fund_l1_key "$unit/$1" "$(jq -er .minimumWei <<< "$funding")" "$(jq -er .targetWei <<< "$funding")") \
+    || return
+  echo "$funded" >&2
+  tail -n 1 <<< "$funded" | jq -er .recipient
 }
 relayer_address=$(fund l1-private-key)
 publisher_address=
