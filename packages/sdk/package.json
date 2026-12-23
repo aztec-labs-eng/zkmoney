@@ -44,8 +44,7 @@
     "test:debug": "rm -rf pxe-* && LOG_LEVEL='info;debug:contract_log' CI=true vitest run --config vitest.sandbox.config.ts",
     "typecheck:test": "tsc -p tsconfig.test.json",
     "test:paylink-relayer": "vitest run --config vitest.relayer.config.ts",
-    "typecheck:shared-e2e": "tsc -p tsconfig.shared-e2e.json",
-    "gas:record": "./scripts/record-claimfpc-gas.sh"
+    "typecheck:shared-e2e": "tsc -p tsconfig.shared-e2e.json"
   },
   "dependencies": {
     "@aztec-labs/accounts": "v6.0.0",
@@ -63,6 +62,8 @@
     "@aztec-labs/simulator": "v6.0.0",
     "@aztec-labs/stdlib": "v6.0.0",
     "@aztec-labs/wallet-sdk": "v6.0.0",
+    "@aztec-relay/l1-contracts": "workspace:*",
+    "@aztec-relay/relay-lib": "workspace:*",
     "@noble/ciphers": "^1.2.1",
     "@noble/curves": "^1.9.7",
     "@noble/hashes": "^1.4.0",
@@ -100,7 +101,10 @@
     "@aztec-labs/standard-contracts": "6.0.0",
     "@aztec-labs/telemetry-client": "6.0.0",
     "@aztec-labs/world-state": "6.0.0",
+    "@aztec-relay/noir-contracts.js": "workspace:*",
+    "@aztec-relay/relayer": "workspace:*",
     "@obsidion/account-service": "workspace:*",
+    "@obsidion/aztec-relay-build": "workspace:*",
     "@obsidion/e2e-harness": "workspace:*",
     "@obsidion/l1-sim": "workspace:*",
     "@obsidion/lint-config": "workspace:*",

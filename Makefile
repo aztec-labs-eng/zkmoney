@@ -101,7 +101,7 @@ web-deps: contracts oxide-build
 app-builds: web-deps
 	$(call build,$@,app_builds)
 
-# @oxide/noir-contracts.js and the resolver's and relayer's runtime copies.
+# @oxide/noir-contracts.js, aztec-relay's relayer, and the resolver's and relayer's runtime copies.
 e2e-runtime: contracts oxide-build
 	$(call build,$@,e2e_runtime)
 
