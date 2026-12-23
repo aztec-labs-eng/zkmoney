@@ -27,13 +27,10 @@ export function nominalValuationNote(symbol: string): string {
   return `The limit counts 1 ${symbol} as $1. This is a fixed rate, not a market price.`
 }
 
-/**
- * The limit in the words of the amount it counts. A fresh-address withdrawal is two burns, each its
- * own withdrawal under the limit.
- */
-export const LIMIT_LINE: Record<"address" | "eachWithdrawal", string> = {
-  eachWithdrawal: `Max per withdrawal: ${formatPublicLimit()} incl. fees`,
-  address: `Deposit limit: ${formatPublicLimit()} incl. fees`,
-}
+/** The limit in the words of the amount it counts; `limit` is `formatPublicLimit`'s figure. */
+export const LIMIT_LINE = {
+  eachWithdrawal: "Max per withdrawal: {limit} incl. fees",
+  address: "Deposit limit: {limit} incl. fees",
+} as const
 
 export type LimitProblem = "public" | "protocol" | "valuation"

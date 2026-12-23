@@ -7,23 +7,29 @@ import {
   LIMIT_LINE,
   type LimitProblem,
 } from "@obsidion/wallet-features/limits/publicLimitWords"
+import { fmt } from "../../lib/fmt"
 import "./aboutLimits.css"
 
 type Operation = "deposit" | "withdrawal" | "move"
 
-/** One compact limit row. `info` is the button that opens the explanation. */
+/**
+ * One compact limit row. `ceiling` is a verified limit in the published one's place, as
+ * `formatPublicLimit` takes it. `info` is the button beside it.
+ */
 export function LimitLine({
   kind,
+  ceiling,
   info,
   testId = "limit-line",
 }: {
   kind: keyof typeof LIMIT_LINE
+  ceiling?: string
   info?: ReactNode
   testId?: string
 }) {
   return (
     <div className="ww-limit-line" data-testid={testId}>
-      <span>{LIMIT_LINE[kind]}</span>
+      <span>{fmt(LIMIT_LINE[kind], { limit: formatPublicLimit(ceiling) })}</span>
       {info}
     </div>
   )
