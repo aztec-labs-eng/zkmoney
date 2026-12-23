@@ -104,7 +104,7 @@ export interface SponsoredTeeOperationArgs {
    * that holds less than the link claims.
    */
   expectedWithdrawalAmount?: bigint
-  /** The deployment's plain withdrawal executor. Required when the batch withdraws. */
+  /** The executor the batch's withdrawals pay. Required when the batch withdraws. */
   plainWithdrawal?: PlainWithdrawalContext
   intentHashes?: Fr[]
   combinedAuthWitness?: AuthWitness
@@ -279,7 +279,9 @@ export async function buildSponsoredTeeOperation(
   const firstOp = args.accountCall ? 1 : 0
   const priced = innerCalls.map((call, i) => {
     const op = operations[i - firstOp]
-    return op?.kind === "withdraw" ? { ...call, recoveryChunks: withdrawalRecoveryChunks(op) } : call
+    return op?.kind === "withdraw"
+      ? { ...call, recoveryChunks: withdrawalRecoveryChunks(op) }
+      : call
   })
   const fee = deps.claimFpcSponsoredFee(args.policy, [...priced, { name: "publish_da" }])
 

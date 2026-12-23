@@ -50,7 +50,7 @@ ETH lands in [Investments](/docs/investments). Anything else sent there may not 
    Incoming Payment Addresses).
 2. **The wallet broadcasts it.** The wallet broadcasts this commitment onto the Aztec Network. This
    delivers a private SIPA event to the user, and broadcasts an L1 operation for the relayers to
-   fulfil: deploy the address if there is no code, then sweep to the portal.
+   fulfill: deploy the address if there is no code, then sweep to the portal.
 3. **The address is funded.** DAI, USDC or USDT is sent to the address.
 4. **A relayer sweeps.** Any Oxide relayer can run the published operation. USDC and USDT are
    swapped to DAI and the funds enter the portal.

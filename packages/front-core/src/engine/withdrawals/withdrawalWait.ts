@@ -16,7 +16,7 @@ import {
 export interface WithdrawalWait {
   /** The user may send the release no relayer has sent. */
   selfFinalize: boolean
-  /** The user may take the swapped payout no relayer has released as DAI. */
+  /** The user may take the payout on the stablecoin withdrawal executor no relayer has released as DAI. */
   recoverStablecoin: boolean
   /** The user may send the `MultiStepExecutor` release no relayer has sent, or take it as DAI. */
   executorExit: boolean

@@ -19,15 +19,10 @@ import {
   withdrawalRoute,
   type CompiledRoute,
   type MultiStepPayload,
-  type Step,
 } from "@obsidion/l1-contracts/multi_step/index.js"
 import { ACROSS_INPUT_TOKEN_DECIMALS } from "@obsidion/l1-contracts/across_bridge_on_withdraw.js"
 import { MAINNET_USDC, MAINNET_USDT } from "@obsidion/l1-contracts/deposit_tokens.js"
-import {
-  AcrossAdapterAbi,
-  CurveAdapterAbi,
-  MakerPsmAdapterAbi,
-} from "@obsidion/l1-contracts/artifacts.js"
+import { AcrossAdapterAbi } from "@obsidion/l1-contracts/artifacts.js"
 import type { WithdrawOperation } from "@oxide/oxide-client/l2_operations.js"
 import { decodeFunctionData, getAddress, isAddressEqual, type Address, type Hex } from "viem"
 import { encodeWithdrawalMemo } from "../../services/withdrawal/withdrawalMemo.js"
@@ -36,13 +31,13 @@ import {
   type BridgeOutQuote,
   type BridgeOutToken,
 } from "../escrow/acrossBridgeOnWithdraw.js"
-import { PSM_MAINNET } from "../holdings/conversions/psm.js"
 import { executorAdapter } from "../holdings/holdingDeployment.js"
 import { routeTip, simulateExecutorRoute, type QuoteClient } from "../holdings/moveQuote.js"
 import { MOVE_RECOVERY_CHUNKS } from "../holdings/moveRoute.js"
 import { PAR_TIP_TOKEN, type EthUsdSource } from "../tip/tipQuote.js"
 import type { ExecutorRouteDeployment } from "./executorUnwrap.js"
 import { withdrawalRecoveryChunks } from "./plainWithdrawal.js"
+import { decodeStableConversion, stableConversion } from "./stableConversion.js"
 
 /** Where a bridge-out lands and what Across keeps of it. */
 export interface ExecutorBridgeOutTerms {
@@ -230,7 +225,7 @@ export function decodeExecutorBridgeOut(
     return undefined
   }
   if (!feeJar || !isAddressEqual(getAddress(transfer.recipient), feeJar)) return undefined
-  const conversionMinOut = decodeConversionMinOut(convert.data)
+  const conversionMinOut = decodeStableConversion(convert.data)?.minOut
   const across = decodeAcrossDeposit(deposit.data)
   if (conversionMinOut === undefined || !across) return undefined
   const token = (["USDC", "USDT"] as const).find((candidate) =>
@@ -260,17 +255,6 @@ export function decodeExecutorBridgeOut(
   }
 }
 
-function decodeConversionMinOut(data: Hex): bigint | undefined {
-  try {
-    const call = decodeFunctionData({ abi: [...MakerPsmAdapterAbi, ...CurveAdapterAbi], data })
-    if (call.functionName === "psmBuyGem") return call.args[2]
-    if (call.functionName === "curveExchange") return call.args[4]
-  } catch {
-    // Neither conversion: no bridge-out.
-  }
-  return undefined
-}
-
 function decodeAcrossDeposit(data: Hex) {
   try {
     const call = decodeFunctionData({ abi: AcrossAdapterAbi, data })
@@ -280,9 +264,6 @@ function decodeAcrossDeposit(data: Hex) {
   }
 }
 
-/** Curve's DAI–USDC–USDT pool, which a bridge-out of USDT swaps through. */
-const THREE_POOL_MAINNET: Address = "0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7"
-
 /** The route the remainder runs: the conversion, then the Across deposit. */
 function compileExecutorBridgeOut(
   deployment: ExecutorRouteDeployment,
@@ -291,34 +272,12 @@ function compileExecutorBridgeOut(
   const across = acrossBridgeRoute(terms.token, terms.chainId)
   if (!across) throw new Error(`Across has no ${terms.token} route to chain ${terms.chainId}`)
   const { executor, token: dai } = deployment
-  const {
-    makerPsm,
-    curve,
-    across: acrossAdapter,
-  } = adapters({
+  const { across: acrossAdapter } = adapters({
     chainId: 1n,
-    configs: {
-      makerPsm: { address: executorAdapter(executor, "makerPsm") },
-      curve: { address: executorAdapter(executor, "curve") },
-      across: { address: executorAdapter(executor, "across") },
-    },
+    configs: { across: { address: executorAdapter(executor, "across") } },
   })
   const token = across.acrossInputToken.toString() as Address
-  const convert: Step =
-    terms.token === "USDC"
-      ? makerPsm.buyGem({
-          psm: { address: getAddress(PSM_MAINNET.litePsm), stable: dai, gem: token },
-          minOut: terms.conversionMinOut,
-        })
-      : curve.exchange({
-          pool: {
-            address: THREE_POOL_MAINNET,
-            coins: [dai, MAINNET_USDC.toString() as Address, MAINNET_USDT.toString() as Address],
-          },
-          from: dai,
-          to: token,
-          minOut: terms.conversionMinOut,
-        })
+  const convert = stableConversion(deployment, terms.token, terms.conversionMinOut)
   const deposit = acrossAdapter.deposit({
     inputToken: token,
     destinationChainId: across.destinationChainId,

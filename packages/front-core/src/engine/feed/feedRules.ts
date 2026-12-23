@@ -463,7 +463,7 @@ export interface MigrationAmounts {
   /** What leaves before it reaches the new balance: the exit's fee, then the arrival's. */
   exitFeeDisplay: string
   arrivalFeeDisplay: string
-  /** What the new balance receives, before any subsidy. */
+  /** What the new balance receives, before any migration subsidy. */
   netAtomic: bigint
   netDisplay: string
 }

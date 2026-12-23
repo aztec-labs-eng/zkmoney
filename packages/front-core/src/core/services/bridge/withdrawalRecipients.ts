@@ -6,9 +6,10 @@ import type { WithdrawalRecord } from "./types"
  *
  * A direct withdrawal has one answer to both. A swap-on-withdraw has two: the portal releases DAI
  * to a counterfactual escrow, and a later L1 operation swaps and pays the recipient. An unwrap to
- * ETH has two as well: the portal releases WETH to the executor, which pays the recipient. Every
- * consumer that names an address — the burn, the release-tx lookup, the detail sheet, the
- * self-finalize helper page — has to pick the right one, so the pick is made once here.
+ * ETH has two as well: the portal releases WETH to the executor, which pays the recipient, and so
+ * does a swapped payout on the same executor. Every consumer that names an address — the burn, the
+ * release-tx lookup, the detail sheet, the self-finalize helper page — has to pick the right one, so
+ * the pick is made once here.
  */
 export interface WithdrawalRecipients {
   /** L1 address the burn pays and the portal releases to. An escrow on a swap. */
@@ -21,7 +22,13 @@ export interface WithdrawalRecipients {
 
 type WithdrawalRecipientFields = Pick<
   WithdrawalRecord,
-  "recipient" | "swapOutput" | "swapEscrow" | "bridgeOut" | "executorSwap" | "executorUnwrap"
+  | "recipient"
+  | "swapOutput"
+  | "swapEscrow"
+  | "bridgeOut"
+  | "executorSwap"
+  | "executorUnwrap"
+  | "stablecoinPayout"
 >
 
 export function withdrawalRecipients(record: WithdrawalRecipientFields): WithdrawalRecipients {
@@ -36,6 +43,7 @@ export function withdrawalRecipients(record: WithdrawalRecipientFields): Withdra
       record.bridgeOut?.executor ??
       record.executorSwap?.executor ??
       record.executorUnwrap?.executor ??
+      record.stablecoinPayout?.executor ??
       record.recipient,
     final: record.recipient,
     viaEscrow: escrow !== undefined,

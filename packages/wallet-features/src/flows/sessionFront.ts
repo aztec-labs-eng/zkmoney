@@ -146,7 +146,7 @@ import type { OwedRegistration } from "./registration/owedRegistration"
 import { registrationWork, type RegistrationParts } from "./registrationWork"
 import { movesPorts, shareRescanTokens } from "./savings/movesSession"
 import { movePrices, type MovePrices } from "./savings/movePrice"
-import { investRescanTokens, investWithdrawQuotes } from "./invest/investWithdrawFlow"
+import { investRescanTokens, investWithdrawQuotes } from "./withdraw/investWithdrawFlow"
 import { l2TokenService } from "../token/l2TokenService"
 import { upgradePricing } from "./migration/upgradeRunAccount"
 import { settleOldVersionWithdrawal } from "./withdraw/oldVersionWithdrawals"
@@ -1083,8 +1083,8 @@ export function sessionFront(
     : fasterOffers(
         page.query,
         { speedupEstimator: page.speedupEstimator },
-        (signal, { speedupEstimator }) =>
-          loadFasterWithdrawal(session.burnDurations, page, speedupEstimator, signal),
+        (_signal, { speedupEstimator }) =>
+          loadFasterWithdrawal(session.burnDurations, page, speedupEstimator),
         page.now,
       )
   const backupAddRelease = backupAddReleases(page.query, session.burnDurations, {

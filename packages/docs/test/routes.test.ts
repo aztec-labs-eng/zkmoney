@@ -25,8 +25,10 @@ const EXPECTED_ROUTES = [
   "/docs/withdraw",
   "/docs/savings",
   "/docs/investments",
+  "/docs/trust-overview",
   "/docs/trust",
   "/docs/privacy",
+  "/docs/privacy-hygiene",
   "/docs/limits",
   "/docs/fees",
   "/docs/address-screening",
@@ -60,8 +62,10 @@ const EXPECTED_NAV = [
   {
     group: "About the system",
     labels: [
-      "Trust model",
+      "Trust",
+      "Services and risks",
       "Privacy",
+      "Maintaining privacy hygiene",
       { section: "Limits and fees", labels: ["Limits", "Fees", "Address screening"] },
       "Exiting zk.money",
       "Upgrades",

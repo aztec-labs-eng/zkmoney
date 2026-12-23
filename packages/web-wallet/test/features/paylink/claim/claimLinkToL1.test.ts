@@ -11,8 +11,12 @@ import { assignReads, fakeExecutors } from "../../../support/fakeReads"
 import { testPage, testCore, closeTestSession } from "../../../support/page"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
 import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
-import { decodeExecutorSwap } from "@obsidion/sdk"
-import { DEFAULT_CONTRACTS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import {
+  decodeExecutorSwap,
+  decodeSwappedExecutorPayout,
+  stablecoinPayoutMinOut,
+} from "@obsidion/sdk"
+import { DEFAULT_CONTRACTS, WITHDRAWAL_FEES, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
@@ -63,6 +67,7 @@ const EXECUTOR = {
   address: getAddress(`0x${"e0".repeat(20)}`),
   adapters: {
     makerPsm: getAddress(`0x${"a1".repeat(20)}`),
+    curve: getAddress(`0x${"a2".repeat(20)}`),
     uniswapV3: getAddress(`0x${"a4".repeat(20)}`),
     weth: getAddress(`0x${"a5".repeat(20)}`),
   },
@@ -443,6 +448,60 @@ describe("claimLinkToL1", () => {
     expect(earlier?.failure).toBeUndefined()
   })
 
+  it("pays a DAI claim to its recipient through the MultiStepExecutor", async () => {
+    mockTuple.mockReturnValue(SWAP_TUPLE)
+    multiStep.mockResolvedValue(EXECUTOR)
+    const record = await claimLinkToL1(deps(), "frag-dai", RECIPIENT, screener, vi.fn())
+
+    const { recipient, opts } = burnArgs()
+    expect(recipient).toBe(RECIPIENT.toLowerCase())
+    expect(opts.withdrawal).toMatchObject({
+      executorPayout: { deployment: { executor: EXECUTOR }, fee: WITHDRAWAL_FEES.dai },
+    })
+    expect(record).toMatchObject({
+      recipient: RECIPIENT,
+      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+      withdrawalFee: WITHDRAWAL_FEES.dai.toString(),
+      deployment: { executor: EXECUTOR.address },
+    })
+  })
+
+  it.each(["USDC", "USDT"] as const)(
+    "burns a %s claim to the MultiStepExecutor, whose release converts it for the recipient",
+    async (output) => {
+      mockTuple.mockReturnValue(SWAP_TUPLE)
+      multiStep.mockResolvedValue(EXECUTOR)
+      const amountOut = 100_000_000n
+      const record = await claimLinkToL1(
+        deps(),
+        `frag-${output}`,
+        RECIPIENT,
+        screener,
+        vi.fn(),
+        undefined,
+        output,
+        { relayerTip: RELAYER_TIP, amountOut, decimals: 6 },
+      )
+
+      const { recipient, opts } = burnArgs()
+      expect(recipient).toBe(EXECUTOR.address.toLowerCase())
+      const minOut = stablecoinPayoutMinOut(amountOut)
+      const payload = decodeMultiStepPayload(opts.withdrawal.multiStep!.operation.userPayload)
+      expect(
+        decodeSwappedExecutorPayout(payload, getAddress(SWAP_TUPLE.feeJar), escrowAmount),
+      ).toEqual({ recipient: getAddress(RECIPIENT), output, minOut, fee: WITHDRAWAL_FEES.dai })
+      expect(record).toMatchObject({
+        recipient: RECIPIENT,
+        amount: formatUnits(escrowAmount - WITHDRAWAL_FEES.dai - RELAYER_TIP, 18),
+        relayerTip: "0",
+        withdrawalFee: WITHDRAWAL_FEES.dai.toString(),
+        swapRelayerTip: RELAYER_TIP.toString(),
+        deployment: { executor: EXECUTOR.address },
+        stablecoinPayout: { executor: EXECUTOR.address, output, minOut: minOut.toString() },
+      })
+    },
+  )
+
   it("burns an ETH claim to the MultiStepExecutor, whose release swaps to ETH for the recipient", async () => {
     mockTuple.mockReturnValue(SWAP_TUPLE)
     multiStep.mockResolvedValue(EXECUTOR)
@@ -472,12 +531,12 @@ describe("claimLinkToL1", () => {
     })
 
     const stored = await withdrawals().get(record.localId)
-    // The fee jar takes its fee, and no withdrawal relayer is paid.
+    // The fee jar takes its fee, and the release pays its own tip rather than the burn's flat one.
     expect(stored).toMatchObject({
       recipient: RECIPIENT,
       recipientAlias: "Rainbow",
       phase: "l2_mined",
-      amount: formatUnits(escrowAmount - FEE, 18),
+      amount: formatUnits(escrowAmount - FEE - RELAYER_TIP, 18),
       relayerTip: "0",
       swapOutput: "ETH",
       swapRelayerTip: RELAYER_TIP.toString(),
@@ -495,7 +554,6 @@ describe("claimLinkToL1", () => {
       ...SWAP_TUPLE,
       token: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
       stablecoinWithdrawalExecutor: `0x${"e7".repeat(20)}`,
-      stablecoinWithdrawalSubsidy: `0x${"e6".repeat(20)}`,
     }
     mockTuple.mockReturnValue(tuple)
     const record = await claimLinkToL1(

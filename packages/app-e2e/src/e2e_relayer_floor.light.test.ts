@@ -86,8 +86,8 @@ const SCENARIOS: Scenario[] = [
  * The relayer's profit floor. It is the same code for every L1 operation: the relayer executes an operation only when
  * the payout covers its gas at the gas price it quotes, and the executor enforces that gas cost at the gas price that
  * the relayer transaction pays. It defers a short operation without charging an attempt, and
- * it executes the operation once the base fee or the ETH price comes back down. The rows run on withdrawals from a
- * portal with no subsidy, so the processor tip is the whole payout.
+ * it executes the operation once the base fee or the ETH price comes back down. The rows run on withdrawals, whose
+ * payout is the processor tip.
  *
  * The light node proves the withdrawal when it seals it, so the relayer quotes it at once. Each row sets its condition
  * before the withdrawal, so the first quote sees the row's condition.
@@ -187,7 +187,6 @@ describe('e2e_relayer_floor', () => {
         token: portal.token.address,
         executor: relayer.executor,
         relayer: relayer.relayer,
-        subsidy: portal.withdrawalSubsidyAddress,
       });
       const executedEthUsd = scenario.recover?.ethUsd ?? scenario.ethUsd;
       logger.info(
@@ -198,7 +197,6 @@ describe('e2e_relayer_floor', () => {
       // The required payout covers the gas, and the payout covers the required payout.
       expectRelayerTransactionPaysItsGas(relayerTx, relayer.relayer, feedAnswer(executedEthUsd));
       expect(relayerTx.payout).toBe(scenario.processorTip);
-      expect(relayerTx.subsidyPaid).toBe(0n);
       if (deferredAtBaseFee !== undefined) {
         // The relayer transaction executes the same operation, so its gas at the deferred base fee, without the tip, is
         // a lower bound of the gas cost that the relayer deferred at.

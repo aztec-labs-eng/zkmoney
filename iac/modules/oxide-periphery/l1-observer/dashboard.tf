@@ -5,7 +5,6 @@ locals {
   l1_observer_balance_dimensions = "\"deployment.environment.name\", \"oxide.l1_observer.token_symbol\", \"service.name\""
   l1_observer_label_dimensions   = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"service.name\""
   l1_observer_escrow_dimensions  = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"oxide.l1_observer.portal_address\", \"oxide.l1_observer.token_symbol\", \"service.name\""
-  l1_observer_kind_dimensions    = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"oxide.l1_observer.operation_kind\", \"oxide.l1_observer.token_symbol\", \"service.name\""
   l1_observer_filter             = "\"service.name\"=\"oxide-l1-observer\" \"deployment.environment.name\"=\"${var.deployment_env_name}\""
 
   l1_observer_search = {
@@ -13,10 +12,6 @@ locals {
     sipa_deployed      = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.sipa.deployed\" ${local.l1_observer_filter}', 'Maximum', 300)"
     accounts           = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.account.deployed\" ${local.l1_observer_filter}', 'Maximum', 300)"
     frozen_portals     = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.portal.frozen\" ${local.l1_observer_filter}', 'Maximum', 300)"
-    deposit_subsidy    = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.deposit_subsidy.balance\" ${local.l1_observer_filter}', 'Maximum', 300)"
-    withdrawal_subsidy = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.withdrawal_subsidy.balance\" ${local.l1_observer_filter}', 'Maximum', 300)"
-    stablecoin_subsidy = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.stablecoin_withdrawal_subsidy.balance\" ${local.l1_observer_filter}', 'Maximum', 300)"
-    prover_subsidy     = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.prover_subsidy.balance\" ${local.l1_observer_filter}', 'Maximum', 300)"
     fpc_balance        = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.fpc_funder.balance\" ${local.l1_observer_filter}', 'Maximum', 300)"
     fpc_bounty         = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.fpc_funder.bounty\" ${local.l1_observer_filter}', 'Maximum', 300)"
     deposit_count      = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.portal.deposit.count\" ${local.l1_observer_filter}', 'Maximum', 300)"
@@ -52,8 +47,6 @@ locals {
     refund_pending     = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.migration.refund_pending\" ${local.l1_observer_filter}', 'Maximum', 300)"
     l1_base_fee        = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.l1.base_fee_gwei\" ${local.l1_observer_filter}', 'Maximum', 300)"
     l1_priority_fee    = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.l1.priority_fee_gwei\" ${local.l1_observer_filter}', 'Maximum', 300)"
-    relayer_min_tip    = "SEARCH('{Oxide,${local.l1_observer_kind_dimensions}} MetricName=\"oxide.l1_observer.relayer.min_tip\" ${local.l1_observer_filter}', 'Maximum', 300)"
-    relayer_break_even = "SEARCH('{Oxide,${local.l1_observer_kind_dimensions}} MetricName=\"oxide.l1_observer.relayer.break_even_gwei\" ${local.l1_observer_filter}', 'Minimum', 300)"
     fee_headroom       = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.claim_fpc.fee_headroom\" ${local.l1_observer_filter}', 'Minimum', 300)"
   }
 }
@@ -74,7 +67,7 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
             "## Oxide L1 protocol (${var.deployment_env_name})",
             "**Portal balances** use the ERC-20 symbol read from the token contract. If the contract does not provide a valid symbol, the legend shows its address. **All portals** is the sum over every portal listed in the deployment-env manifest. Balances below 0.000001 token report as zero.",
             "**Deployed SIPAs** are Segregated Incoming Payment Address contracts used for private deposits and registration. The value excludes resolved or funded SIPA addresses that do not have contract code. **Deployed accounts** are Oxide ERC-4337 smart-account contracts.",
-            "**Protocol funding** shows current deposit-subsidy, withdrawal-subsidy, prover-subsidy, and FPC-funder token balances. Each subsidy contract pays from its own balance. The FPC bounty is the amount currently offered to a caller that funds fee juice.",
+            "**FPC funder** shows the current token balance of the FPC funders. The bounty is the amount currently offered to a caller that funds fee juice.",
             "**Observed activity** contains cumulative finalized L1 events since this observer initialized its cursor. It excludes events from before that point.",
             "**L2 tips** show, per manifest label, the age of the proven and finalized L2 tips of its rollup, from their block timestamps. **Overdue** is the part of the proven tip age beyond the proof submission window of the rollup, and it is zero while the rollup proves on time. A user can claim a withdrawal on L1 only after the rollup proves its initiation block.",
             "**Unclaimed withdrawals** are proven L2 withdrawals of a label whose withdrawal id is not spent on its portal after the observer's stuck threshold (2 hours by default). The observer scans the last 20,000 L2 blocks below the proven tip, and up to the checkpointed tip. On a frozen portal it scans only up to the freeze checkpoint. **Claimable** counts the same withdrawals from the L1 proof of their checkpoint. **Unproven** counts withdrawals above the proven tip.",
@@ -131,16 +124,12 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
         width  = 12
         height = 6
         properties = {
-          title     = "Current protocol funding"
+          title     = "FPC funder"
           region    = var.region
           period    = 300
           view      = "singleValue"
           sparkline = true
           metrics = [
-            [{ expression = local.l1_observer_search.deposit_subsidy, id = "deposit_subsidy", label = "Deposit subsidy ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
-            [{ expression = local.l1_observer_search.withdrawal_subsidy, id = "withdrawal_subsidy", label = "Withdrawal subsidy ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
-            [{ expression = local.l1_observer_search.stablecoin_subsidy, id = "stablecoin_subsidy", label = "Stablecoin withdrawal subsidy ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
-            [{ expression = local.l1_observer_search.prover_subsidy, id = "prover_subsidy", label = "Prover subsidy ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
             [{ expression = local.l1_observer_search.fpc_balance, id = "fpc_balance", label = "FPC funder balance ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
             [{ expression = local.l1_observer_search.fpc_bounty, id = "fpc_bounty", label = "FPC caller bounty ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
           ]
@@ -220,15 +209,11 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
         width  = 12
         height = 6
         properties = {
-          title  = "Protocol funding history"
+          title  = "FPC funder history"
           region = var.region
           period = 300
           view   = "timeSeries"
           metrics = [
-            [{ expression = local.l1_observer_search.deposit_subsidy, id = "deposit_subsidy_history", label = "Deposit subsidy ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
-            [{ expression = local.l1_observer_search.withdrawal_subsidy, id = "withdrawal_subsidy_history", label = "Withdrawal subsidy ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
-            [{ expression = local.l1_observer_search.stablecoin_subsidy, id = "stablecoin_subsidy_history", label = "Stablecoin withdrawal subsidy ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
-            [{ expression = local.l1_observer_search.prover_subsidy, id = "prover_subsidy_history", label = "Prover subsidy ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
             [{ expression = local.l1_observer_search.fpc_balance, id = "fpc_balance_history", label = "FPC funder ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
             [{ expression = local.l1_observer_search.fpc_bounty, id = "fpc_bounty_history", label = "FPC bounty ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
           ]
@@ -344,27 +329,9 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
             [{ expression = "MAX(l1_base_fee_raw)", id = "l1_base_fee", label = "L1 base fee, gwei" }],
             [{ expression = local.l1_observer_search.l1_priority_fee, id = "l1_priority_fee_raw", visible = false }],
             [{ expression = "MAX(l1_priority_fee_raw)", id = "l1_priority_fee", label = "L1 priority fee, gwei" }],
-            [{ expression = local.l1_observer_search.relayer_break_even, id = "relayer_break_even", label = "Break-even base fee ($${PROP('Dim.oxide.l1_observer.deployment_label')} $${PROP('Dim.oxide.l1_observer.token_symbol')} $${PROP('Dim.oxide.l1_observer.operation_kind')}), gwei" }],
             [{ expression = local.l1_observer_search.fee_headroom, id = "fee_headroom", label = "ClaimFPC fee headroom ($${PROP('Dim.oxide.l1_observer.deployment_label')})", yAxis = "right" }],
           ]
           yAxis = { left = { min = 0, showUnits = false }, right = { min = 0, showUnits = false } }
-        }
-      },
-      {
-        type   = "metric"
-        x      = 0
-        y      = 43
-        width  = 12
-        height = 6
-        properties = {
-          title  = "Relayer minimum tips"
-          region = var.region
-          period = 300
-          view   = "timeSeries"
-          metrics = [
-            [{ expression = local.l1_observer_search.relayer_min_tip, id = "relayer_min_tip", label = "Minimum tip ($${PROP('Dim.oxide.l1_observer.deployment_label')} $${PROP('Dim.oxide.l1_observer.token_symbol')} $${PROP('Dim.oxide.l1_observer.operation_kind')}), tokens" }],
-          ]
-          yAxis = { left = { min = 0, showUnits = false } }
         }
       },
     ]

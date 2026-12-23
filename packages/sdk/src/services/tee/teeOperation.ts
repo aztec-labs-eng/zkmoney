@@ -439,7 +439,7 @@ export async function buildTeeOperation(
      *  claimer.account` but the spent notes are owned by `paylink.address`. */
     additionalScopes?: AztecAddress[]
     teeUnsignedInteractions?: ContractFunctionInteraction[]
-    /** The deployment's plain withdrawal executor. Required when the batch withdraws. */
+    /** The executor the batch's withdrawals pay. Required when the batch withdraws. */
     plainWithdrawal?: PlainWithdrawalContext
   },
 ): Promise<BuildTeeOperationResult> {

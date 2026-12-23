@@ -71,7 +71,13 @@ function AssetChip({ asset }: { asset: TransferAsset }) {
         </span>
       )}
       {asset.menu && (
-        <PickerMenu anchor={slot} trigger={trigger} onDismiss={asset.onDismiss} {...asset.menu} />
+        <PickerMenu
+          anchor={slot}
+          trigger={trigger}
+          onDismiss={asset.onDismiss}
+          className={styles.menu}
+          {...asset.menu}
+        />
       )}
     </div>
   )
