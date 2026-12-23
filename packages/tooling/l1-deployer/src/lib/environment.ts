@@ -30,8 +30,6 @@ export type DeployEnvironment = {
   catalogPrefix: string;
   chain: ChainIdentity;
   oxide: { site: string };
-  // Relayers may execute operations that pay less than their gas cost. Only test environments set it.
-  allowUnprofitableRelayer: boolean;
   // An accounts seed may adopt contracts that an earlier pipeline deployed. Only environments that have such contracts
   // set it.
   allowAccountsAdoption: boolean;
@@ -127,7 +125,6 @@ export function deployEnvironment(name: unknown = process.env.TARGET_ENVIRONMENT
     oxide: {
       site: stringField(record(facts.oxide, `${environment} oxide`).site, `${environment} Oxide site`, /^https:\/\/[^@]+\/$/),
     },
-    allowUnprofitableRelayer: optionalBoolean(facts.allowUnprofitableRelayer, `${environment} allowUnprofitableRelayer`),
     allowAccountsAdoption: accountsAdoptionAllowed(environment),
   };
 }

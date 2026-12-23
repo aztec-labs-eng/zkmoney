@@ -1,6 +1,6 @@
 import { appendFileSync, readFileSync } from 'node:fs';
 
-import { awsOrMissing, checkAccount, checkRollupVersion, parameterPath, resolve } from './aws_param_helpers.js';
+import { checkAccount, resolve } from './aws_param_helpers.js';
 import { deploymentAztecNode } from './aztec_node.js';
 import { address, parseJson, record, requireValue, run, stringField } from './commands.js';
 import { type L2Identity, deployEnvironment, rollupVersionPattern } from './environment.js';
@@ -25,14 +25,6 @@ export function registryL2(registry: string, rollupVersion: string, rpc = l1Rpc(
     inbox: call(rollup, 'getInbox()(address)'),
     outbox: call(rollup, 'getOutbox()(address)'),
   };
-}
-
-// The SSM parameter that holds the Aztec node URL for one L2: its own value when one is set, else the environment's.
-export function aztecNodeUrlParameter(environment: string, rollupVersion: string): string {
-  const own = parameterPath(environment, undefined, 'L2_AZTEC_NODE_URL', checkRollupVersion(rollupVersion));
-  return awsOrMissing(environment, ['ssm', 'get-parameter', '--name', own])
-    ? own
-    : parameterPath(environment, undefined, 'AZTEC_NODE_URL');
 }
 
 // The L2 a unit revision serves: its own rollup version (bridge, bridge factory, channel), or that of the bridge or
