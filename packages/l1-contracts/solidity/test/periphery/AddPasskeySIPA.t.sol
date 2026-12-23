@@ -67,7 +67,7 @@ abstract contract AddPasskeySIPAFixture is RegistrationTestBase {
     vm.stopPrank();
   }
 
-  function _setupInbox() internal override {
+  function _setupInbox() internal virtual override {
     wiredInbox = IInbox(address(new Inbox(address(rollup), IERC20(address(underlying)), ROLLUP_VERSION, 512)));
   }
 
