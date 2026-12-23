@@ -149,7 +149,7 @@ import { createSipaAddresses } from "./deposit/sipaAddresses"
 import { payDetailsPublish, payDetailsRebuild } from "./payDetails/payDetails"
 import { splitTasks } from "./splits/splits"
 import { sipaPipeline } from "./deposit/sipaTasks"
-import { sessionShortLinks } from "./requests/shortLinks"
+import { sessionShortLinks, type ShortLinkSession } from "./requests/shortLinks"
 import { receiveCodeWork } from "./receive/receiveCodeTask"
 import { backupRotationWork } from "./backupPasskey/backupRotationTask"
 import { receiveOwner, walletCodeDeps } from "./receive/walletCodeDeps"
@@ -238,7 +238,7 @@ function accountHistory(
 
 /** What the feed, the bell and the contact lists read, and the watchers that write from them. */
 function views(
-  session: SessionCore & { page: Page } & SponsorParts,
+  session: SessionCore & { page: Page } & SponsorParts & Pick<ShortLinkSession, "auth">,
   pricing: ReadonlyStore<UpgradePricing>,
   previousAccount: PreviousAccountWatcher | null,
 ) {

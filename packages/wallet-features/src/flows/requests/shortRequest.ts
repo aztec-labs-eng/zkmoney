@@ -1,7 +1,8 @@
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, WalletError } from "@obsidion/core/errors"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
+  decodeRequestInline,
   loadRecords,
   requestLinkOperationId,
   trackSubmission,
@@ -38,6 +39,7 @@ import type {
   Operations,
   Page,
   ReceiveCode,
+  RequestInlinePacket,
   Session,
   Write,
 } from "@obsidion/front-core/headless"
@@ -54,6 +56,14 @@ export function codePayload(code: ShareableRequest): Uint8Array | undefined {
   const bytes = base64UrlToBytes(fragment)
   return bytes.length > 0 && bytes.length <= MAX_LINK_PAYLOAD_BYTES ? bytes : undefined
 }
+
+/** The request a link's payload holds, or undefined for one that does not read. */
+export const requestIn = (bytes: Uint8Array): RequestInlinePacket | undefined =>
+  bestEffortSync(
+    "request.linkInvalid",
+    () => decodeRequestInline(bytesToBase64Url(bytes)),
+    undefined,
+  )
 
 /** The sponsor's deps, with the prover the announce tx reports its progress to. */
 export type AnnounceDeps = ClaimSponsorDeps & { session: { page: Pick<Page, "prover"> } }
@@ -169,7 +179,10 @@ function chainOutcome(operations: Operations, operationId: string): Promise<void
 export const requestLinkSummary = (amount: Money) =>
   amount.atomic > 0n ? `${requestAmountLabel(amount)} request link` : "Request link for any amount"
 
-/** Publish a code as an operation the bell lists; resolves once the chain includes it. */
+/**
+ * Publish a code as an operation the bell lists; resolves once the chain includes it. When
+ * `unpublished` resolves false the chain holds it already, and nothing is sent.
+ */
 export async function publishCode(
   session: RunSession & { page: Pick<Page, "platform"> },
   deps: AnnounceDeps,
@@ -177,6 +190,7 @@ export async function publishCode(
   key: LinkKey,
   bytes: Uint8Array,
   amount: Money,
+  unpublished: () => Promise<boolean> = async () => true,
 ): Promise<void> {
   const operationId = requestLinkOperationId(requestId)
   const summary = requestLinkSummary(amount)
@@ -189,7 +203,7 @@ export async function publishCode(
       async (op) => {
         // No screen waits on it, so the bell reports how it ends.
         await operations.apply(operationId, { type: "handedOff", at: session.page.now() })
-        await announceLink(deps, LinkKind.Request, key, [bytes], op)
+        if (await unpublished()) await announceLink(deps, LinkKind.Request, key, [bytes], op)
       },
     )
   } catch (e) {

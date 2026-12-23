@@ -208,8 +208,8 @@ above, with the seed as an extra key, stays the wallet's internal form and the c
   reader drops a payload whose public key does not hash to the seed, or whose signature fails,
   before it decodes anything. Anyone holding a link can announce under its tag, and `announce`
   reserves nothing, so a viewer can neither redirect a link nor block it; the reader takes the
-  oldest signed payload. A request's key is random and stays with its request; a paylink's derives
-  from the master secret, so a link holder never has it.
+  oldest signed payload. A request's key and a paylink's derive from the master secret, so a link
+  holder never has them.
 - **Terms** — a paylink's payload, and its full link, carry `terms`: `paylink_terms`, one Poseidon2
   hash over the deposited note's fields. Every note read refuses another note ("This link doesn't
   match its escrow"), and the claim entrypoints of a class that takes `terms` assert it against
@@ -224,7 +224,8 @@ above, with the seed as an extra key, stays the wallet's internal form and the c
   replaces the fragment with the full one, so every later step is unchanged. Until the create tx
   lands the link shows the boot splash and retries.
 - **Requests** use the same locator with their own kind byte. The first Share or Copy of a Receive
-  code publishes the code's own fragment under a fresh key, in a sponsored tx with no passkey;
+  code publishes the code's own fragment under the account's next free request key, in a sponsored tx
+  with no passkey;
   the pay page resolves `/request#<seed>` (`zk.money/r#<seed>` on the apex) back to that
   fragment. The short link names no payee: a path reaches the host and link-preview bots, and the
   payload carries the tag. The publish runs as a `request-link` operation, so the bell shows it
