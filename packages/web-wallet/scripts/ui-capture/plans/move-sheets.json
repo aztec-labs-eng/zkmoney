@@ -1,5 +1,6 @@
 {
   "scenario": "fresh",
+  "clock": "flowing",
   "path": "/dev/mock/deposit/send-eth",
   "ready": {
     "selector": "[role=\"dialog\"]"
