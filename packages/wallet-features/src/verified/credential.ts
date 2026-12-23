@@ -1,4 +1,4 @@
-import type { QueryEntry } from "@obsidion/front-core/headless"
+import type { QueryEntry, VerifiedRoutes } from "@obsidion/front-core/headless"
 import type { HeldCredential } from "@obsidion/sdk"
 import { fmt } from "../fmt"
 import copy from "./verified.copy"
@@ -31,6 +31,12 @@ export function selectCredential(
     ? { kind: "renew", validUntil }
     : { kind: "valid", validUntil }
 }
+
+/** The verified route while the account holds a credential for it, so its tier's limit applies. */
+export const selectHeldRoute = (
+  standing: CredentialStanding | undefined,
+  routes: VerifiedRoutes | null,
+): VerifiedRoutes | null => (standing && standing.kind !== "none" ? routes : null)
 
 /**
  * What Settings' ID verification row says of `standing`; `formatDate` writes the day the credential
