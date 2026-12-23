@@ -4,7 +4,9 @@ import type {
   DepositToken,
   EngineFailure,
   EngineProtection,
+  NotificationItem,
   PasskeyAssertion,
+  RequestNotice,
 } from "@obsidion/mobile-engine/protocol"
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react"
 import { AppState, BackHandler } from "react-native"
@@ -16,6 +18,7 @@ import type { Links } from "../../logic/links/links"
 import type { Sends } from "../../logic/payment/sends"
 import type { OpenedLinks } from "../../logic/links/opened"
 import { contactOf, counterpartyOf, requestParty, type Person } from "../../logic/contacts/contacts"
+import { alertEntry, type TappedAlert } from "../../logic/notifications/alerts"
 import { entryTap, unseenRequest } from "../../logic/notifications/notifications"
 import { l1WalletNamed, l1WalletTitle } from "../../logic/withdraw/withdraw"
 import { offersDemo } from "../../logic/demo/demoEntry"
@@ -141,6 +144,8 @@ interface Props {
   links: Links
   /** Where the link the phone opened the app with takes it, when not to the claim sheet. */
   openedLinks: OpenedLinks
+  /** The background check's alert that the person tapped. */
+  alerts: TappedAlert
   /** The pay sheet's send, which Wallet carries (src/logic/payment/sends.ts). */
   sends: Sends
   /** The look Settings picked. */
@@ -215,6 +220,7 @@ export function Root({
   engine,
   links,
   openedLinks,
+  alerts,
   sends,
   appearance,
   app,
@@ -237,6 +243,7 @@ export function Root({
   const last = remembered[0]
   const look = useSyncExternalStore(appearance.subscribe, appearance.get)
   const link = useSyncExternalStore(openedLinks.subscribe, openedLinks.get)
+  const alert = useSyncExternalStore(alerts.subscribe, alerts.get)
   const [notHosted, setNotHosted] = useState<string>()
   const [signIn, setSignIn] = useState(IDLE)
   /** The passkey ids of the remembered accounts whose phone key can log in, read of the phone. */
@@ -847,6 +854,49 @@ export function Root({
     if (address && person?.tag !== tag) openPerson({ tag, address })
     openSheet({ kind: "ask", tag, amount })
   }
+  /** What a tap on an entry of Notifications does, when it does anything. */
+  const openerOf = (item: NotificationItem) => {
+    // Opening an entry may clear it, so only an entry whose row or Account
+    // protection opens is opened.
+    const tap = entryTap(item, account?.activity, multiPasskey)
+    if (!tap) return undefined
+    if (tap === "read")
+      return () => void engine.request("notificationsAction", { action: "read", id: item.id })
+    return () => {
+      void engine.request("notificationsAction", { action: "open", id: item.id })
+      if (tap === "protection") open("protection")
+      else if ("split" in tap) openSplit(tap.split)
+      else if ("chat" in tap) openPerson({ tag: tap.chat, address: tap.address })
+      else openDetail(tap.open)
+    }
+  }
+  const openNotice = ({ id, tag }: RequestNotice) =>
+    openAsked({ id, ...requestParty(account?.contacts, { tag }) })
+  // A tapped alert opens Notifications, then its entry once the page lists it: the account reads
+  // what the background check found once it opens. Leaving Notifications first forgets the alert.
+  // It waits for a payment, a move or a key's add to close, since that sheet may hold work under way.
+  const busySheet = !!paying || !!moving || pageSheet?.kind === "keyAdd"
+  const alerted = !!account && alert !== undefined && !busySheet
+  useEffect(() => {
+    if (!alerted) return
+    closeSheet(pageSheet)
+    setScanning(false)
+    open("notifications")
+  }, [alerted, alert])
+  useEffect(() => {
+    if (!alerted || tab !== "notifications") return
+    return () => alerts.done(alert)
+  }, [alerts, alerted, alert, tab])
+  const alertedEntry =
+    alerted && tab === "notifications"
+      ? alertEntry(alert, account.notifications, account.activity)
+      : undefined
+  useEffect(() => {
+    if (!alertedEntry || alert === undefined) return
+    alerts.done(alert)
+    if ("request" in alertedEntry) openNotice(alertedEntry.request)
+    else openerOf(alertedEntry.item)?.()
+  })
   /** Leaves the open page for the one under it. */
   const goBack = (to: Where) => (to.tab === tab ? setOver(undefined) : open(to.tab))
   /** Android's back, and the swipe from the left edge on iOS where it leaves a page. */
@@ -1579,24 +1629,8 @@ export function Root({
                   notifications={account.notifications}
                   contacts={account.contacts}
                   onShown={onNotificationsShown}
-                  opener={(item) => {
-                    // Opening an entry may clear it, so only an entry whose row or Account
-                    // protection opens is opened.
-                    const tap = entryTap(item, account.activity, multiPasskey)
-                    if (!tap) return undefined
-                    if (tap === "read")
-                      return () =>
-                        void engine.request("notificationsAction", { action: "read", id: item.id })
-                    return () => {
-                      void engine.request("notificationsAction", { action: "open", id: item.id })
-                      if (tap === "protection") open("protection")
-                      else if ("split" in tap) openSplit(tap.split)
-                      else openDetail(tap.open)
-                    }
-                  }}
-                  onRequest={({ id, tag }) =>
-                    openAsked({ id, ...requestParty(account.contacts, { tag }) })
-                  }
+                  opener={openerOf}
+                  onRequest={openNotice}
                   onDismiss={(item) =>
                     void engine.request("notificationsAction", { action: "dismiss", id: item.id })
                   }

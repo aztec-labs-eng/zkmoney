@@ -130,6 +130,12 @@ export default {
     for: "For {note}. Check it arrived.",
     check: "Check it arrived.",
   },
+  // Proposed: a payer declined a request or split share of the account's.
+  requestDeclined: {
+    title: "{who} declined your request",
+    amount: "{amount}",
+    amountFor: "{amount} for {note}",
+  },
   paylink: {
     amount: "{amount} ",
     to: " to {to}",

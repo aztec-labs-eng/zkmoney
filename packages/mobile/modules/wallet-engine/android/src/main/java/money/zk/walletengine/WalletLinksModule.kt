@@ -17,10 +17,19 @@ class WalletLinksModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("WalletLinks")
 
-    Events("onLink")
+    Events("onLink", "onAlert")
 
     OnStartObserving("onLink") {
       appContext.mainQueue.launch { AppLinks.inbox.onLink = { sendEvent("onLink") } }
+    }
+
+    OnStartObserving("onAlert") {
+      appContext.mainQueue.launch { AlertInbox.onAlert = { sendEvent("onAlert") } }
+    }
+
+    /** The entry of the background check's alert that the person tapped last, once. */
+    AsyncFunction("takeAlert") Coroutine { ->
+      withContext(Dispatchers.Main) { AlertInbox.take() }
     }
 
     /**

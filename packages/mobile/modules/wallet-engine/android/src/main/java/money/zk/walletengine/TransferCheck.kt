@@ -134,6 +134,9 @@ internal object TransferCheck {
   private const val EVERY = "transferCheck.everyMinutes"
   private const val DEFAULT_EVERY_MINUTES = 60
 
+  /** The kinds of event whose id is its entry's in Notifications, which a tap opens. */
+  private val LISTED = setOf("request", "requestDeclined", "claimedPaid")
+
   private const val BUNDLE = "transfer-check-bundle"
   private const val SEEN_FILE = "transfer-check-seen"
 
@@ -271,6 +274,7 @@ internal object TransferCheck {
               event.getString("title"),
               event.getString("description"),
               System.currentTimeMillis(),
+              id.takeIf { event.getString("kind") in LISTED },
             )
             seen.add(id)
             runCatching { writeSeenLocked(app, seen) }
@@ -316,9 +320,12 @@ internal object ActivityNotice {
     }
   }
 
-  /** False when the person has not turned the app's notifications on. */
+  /**
+   * False when the person has not turned the app's notifications on. A tap opens the app, at `entry`
+   * of its Notifications when there is one (`AlertInbox`).
+   */
   @SuppressLint("MissingPermission")
-  fun post(context: Context, id: String, title: String, text: String, ts: Long): Boolean {
+  fun post(context: Context, id: String, title: String, text: String, ts: Long, entry: String?): Boolean {
     val notifications = NotificationManagerCompat.from(context)
     if (!notifications.areNotificationsEnabled()) return false
     notifications.createNotificationChannel(
@@ -327,7 +334,10 @@ internal object ActivityNotice {
         .build(),
     )
     val open = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
-      PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE)
+      it.putExtra(AlertInbox.ENTRY, entry)
+      // Android tells two pending intents apart by the request code, not by their extras.
+      val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+      PendingIntent.getActivity(context, entry.hashCode(), it, flags)
     }
     val hidden = NotificationCompat.Builder(context, CHANNEL)
       .setSmallIcon(R.drawable.wallet_engine_notification)

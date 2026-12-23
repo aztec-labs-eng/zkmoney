@@ -122,6 +122,17 @@ export interface EnginePayWayWords {
   account: string
 }
 
+/** What a request's payer says they paid another way, as the web's request link page words it. */
+export interface RequestClaim {
+  /** The payer: a contact's name or @tag, or "Someone". */
+  title: string
+  /** "Says they paid by Chase". */
+  line: string
+  /** What the request asks for. Absent on a link that takes any amount. */
+  amount?: string
+  method?: EnginePayWayWords
+}
+
 /** A share on a split's page, as wallet-features' `SplitShareRow`. */
 export interface EngineSplitShareRow {
   share: number

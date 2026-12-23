@@ -22,6 +22,7 @@ import {
 import copy from "@obsidion/wallet-features/activity/activityRow.copy"
 import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
 import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
+import type { ClaimSources } from "@obsidion/wallet-features/flows/notifications/notificationText"
 import { DETECTING_AMOUNT } from "@obsidion/wallet-features/flows/activity/activityRows"
 import { encodeLinkFragment, LinkKind } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
@@ -34,6 +35,7 @@ const UNTIMED = memoryStore<QueryState<SavingsMoveTiming>>({
   refreshing: false,
 }).readonly
 /** No rotated wallet's previous account. */
+const NO_CLAIMS: ClaimSources = { methods: [], splits: [], contacts: [] }
 const NO_PREVIOUS = memoryStore<string | undefined>(undefined).readonly
 const ZERO = `0x${"00".repeat(32)}`
 const ZERO_L1 = `0x${"00".repeat(20)}` as const
@@ -645,6 +647,7 @@ describe("openActivity", () => {
       splits?: SplitRecord[]
       feed?: ReadonlyStore<FeedSources>
       seconds?: ReadonlyStore<number>
+      claims?: ClaimSources
     } = {},
   ) => {
     const chainClock = memoryStore<ChainTime | undefined>(undefined)
@@ -673,6 +676,7 @@ describe("openActivity", () => {
       savings: memoryStore({}).readonly,
       moveTiming: UNTIMED,
       previousAccount: memoryStore(account.previousAccount).readonly,
+      claims: memoryStore(account.claims ?? NO_CLAIMS).readonly,
     })
     return { activity, chainClock }
   }
@@ -868,6 +872,28 @@ describe("openActivity", () => {
     off()
   })
 
+  it("says on a request link's row what its payer reports, and nothing without a report", () => {
+    const methods = [{ id: 3, kind: "other", label: "Cash", details: "" }]
+    const claimedPaid = { method: 3, at: 1 }
+    const { activity } = opened([], [], {
+      claims: { ...NO_CLAIMS, methods } as ClaimSources,
+      requests: [
+        asked("link", "", 10, { direction: "outgoing", kind: "link", claimedPaid }),
+        asked("quiet", "", 20, { direction: "outgoing", kind: "link" }),
+      ],
+    })
+    const off = activity.list.subscribe(() => {})
+    const claims = activity.list.get().items.map((i) => [i.id, i.kind === "request" && i.claim])
+    off()
+    expect(Object.fromEntries(claims)).toEqual({
+      link: expect.objectContaining({
+        amount: "$10.00",
+        method: expect.objectContaining({ name: "Cash" }),
+      }),
+      quiet: undefined,
+    })
+  })
+
   it("finds the link a cancel names by its activity id, and no other", () => {
     const { activity } = opened([made])
     expect(activity.madeLink(made.id)).toBe(made)
@@ -904,6 +930,7 @@ describe("openActivity", () => {
       savings: memoryStore({}).readonly,
       moveTiming: UNTIMED,
       previousAccount: NO_PREVIOUS,
+      claims: memoryStore(NO_CLAIMS).readonly,
     })
     const off = activity.chats.subscribe(() => {})
     expect(activity.chats.get().nonContact).toEqual([])
@@ -948,6 +975,7 @@ describe("openActivity", () => {
       savings: memoryStore({}).readonly,
       moveTiming: UNTIMED,
       previousAccount: NO_PREVIOUS,
+      claims: memoryStore(NO_CLAIMS).readonly,
     })
     const off = activity.asks.subscribe(() => {})
     expect(activity.asks.get()).toEqual([])

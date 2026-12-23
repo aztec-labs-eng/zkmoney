@@ -521,6 +521,40 @@ describe("claimed paid entries", () => {
   })
 })
 
+describe("declined entries", () => {
+  const request = (over: Partial<PaymentRequest> = {}): PaymentRequest => ({
+    id: "0xAB",
+    contactTag: "ada",
+    amount: 31,
+    asset: "DAI",
+    direction: "outgoing",
+    status: "declined",
+    createdAt: NOW - 2 * HOUR,
+    kind: "contact",
+    declinedAt: NOW - HOUR,
+    ...over,
+  })
+  const listed = (requests: PaymentRequest[]) =>
+    deriveNotifications(sources({ requests }), new Map(), NOW)
+
+  it("lists a request or split share its payer declined, at when they did", () => {
+    const [asked] = listed([request()])
+    expect(asked).toMatchObject({
+      id: "request-declined:0xab",
+      timestampMs: NOW - HOUR,
+      target: { type: "contact.chat", tag: "ada" },
+    })
+    const [share] = listed([request({ split: { index: 2, share: 1 } })])
+    expect(share!.target).toEqual({ type: "split.detail", index: 2 })
+  })
+
+  it("lists none with no time, such as one the user declined, nor one paid after all", () => {
+    expect(listed([request({ declinedAt: undefined }), request({ status: "fulfilled" })])).toEqual(
+      [],
+    )
+  })
+})
+
 describe("the join", () => {
   it("lists only entries the writer has seen, hides dismissed ones, and reads unread off the state", () => {
     const s = sources({ rows: [receive(), receive({ id: "0xr2", txHash: "0xR2" })] })

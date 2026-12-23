@@ -210,7 +210,8 @@ describe("scanRequests", () => {
 
     await post(bob, alice.address, { type: "declined", requestId: ID })
     await atAlice.scan()
-    expect((await atAlice.requests.all())[0]?.status).toBe("declined")
+    const [declined] = await atAlice.requests.all()
+    expect(declined).toMatchObject({ status: "declined", declinedAt: expect.any(Number) })
   })
 
   it("keeps a decline that arrives before its request until the request is known", async () => {

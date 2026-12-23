@@ -182,6 +182,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   requests: {
     declineRequest: () => Promise.resolve(true),
     cancelRequest: () => Promise.resolve(true),
+    confirmRequest: () => Promise.resolve(true),
     retryRequest: () => Promise.resolve(null),
   },
   deposits: {

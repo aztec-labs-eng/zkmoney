@@ -1,20 +1,20 @@
 # transfer-check
 
-A small native Rust library and CLI that checks for incoming account activity without running the full PXE. It finds and authenticates incoming private `Transfer` events from the oxide token, payment requests from contacts, payers' reports on split shares, SIPA deposits swept into the portal, and released pending withdrawals. It reads a check bundle exported by `mobile-engine` after each PXE sync, and reads new handshake announcements itself so it finds the first payment from a sender the PXE has never seen. It ignores notes.
+A small native Rust library and CLI that checks for incoming account activity without running the full PXE. It finds and authenticates incoming private `Transfer` events from the oxide token, payment requests and split shares from contacts, payers' declines and reports, SIPA deposits swept into the portal, and released pending withdrawals. It reads a check bundle exported by `mobile-engine` after each PXE sync, and reads new handshake announcements itself so it finds the first payment from a sender the PXE has never seen. It ignores notes.
 
 See [internal-docs/mobile/transfer-check.md](../../../internal-docs/mobile/transfer-check.md) for the design rationale, parity test, and derivation maintenance policy.
 
 ## Files
 
 - `src/lib.rs`: the library entry point (`check_transfers`) and UniFFI scaffolding that the Android and iOS apps call.
-- `src/check.rs`: the background check orchestrator across L2 transfers, requests, reports on split shares, SIPA deposits, and L1 withdrawal releases, plus cursor updates.
+- `src/check.rs`: the background check orchestrator across L2 transfers, requests, split shares, declines, reports, SIPA deposits, and L1 withdrawal releases, plus cursor updates.
 - `src/format.rs`: notification wording, dollar formatting, and address truncation.
 - `src/check_tests.rs`: unit tests covering cursors, L1 retry isolation, sender formatting, and private-event commitment verification.
 - `src/main.rs`: the `transfer-check` CLI. It reads the handshakes announced to the recipient since `fromBlock`, adds 20 tags for each, queries `node_getPrivateLogsByTags` with all the tags, and prints each `Transfer` event as JSON. With `--confirm` it also reads `node_getTxEffect` for each event's tx.
 - `src/bundle.rs`: the check bundle. `src/node.rs`: the node's JSON-RPC calls.
 - `src/tags.rs`: message and announcement tags. `src/handshake.rs`: a new sender's tagging secret from its announcement.
 - `src/decrypt.rs`: message decryption. `src/event.rs`: event messages. `src/transfer.rs`: the `Transfer` event.
-- `src/requests.rs`: payment requests, and reports on split shares, posted on the Noticeboard. `src/requests.fixture.json`: posts the sdk sealed, for the parity test.
+- `src/requests.rs`: payment requests, split shares, declines and reports posted on the Noticeboard, and splits' records. `src/requests.fixture.json`: posts the sdk sealed, for the parity test.
 - `src/sipa.rs`: the `SIPA` event, recipient commitments and the portal's `Deposit` logs. `src/withdrawal.rs`: pending withdrawals. `src/l1.rs`: the L1 JSON-RPC calls.
 - `src/field.rs` and `src/poseidon2.rs`: field, curve and hash helpers.
 - `demo.sandbox.ts`: the end-to-end driver on the local sandbox, and the export step.
@@ -70,13 +70,17 @@ Each run reads the next 20 tags of each sender, from the bundle's `fromBlock` to
 
 The run also reads the requests that contacts posted, from the bundle's `requests.fromBlock` to the tip. `requests.contacts` holds each contact with the index of their next post, which moves past their last one. `requests.known` holds the ids that never notify. When this read fails, the output has `requestsError`, the rest still reports, and `requests` stays. The page leaves `requests` out until its request scan has run once.
 
-It then reads the reports that payers posted on the account's open split shares. `requests.claims` holds each share with its words, and the run drops a share once its payer reports. A share has one tag, so each run reads it from the first block. When this read fails, the output has `requestsError`, the rest still reports, and `requests.claims` stays.
+The same read finds declines. `requests.declines` holds each open request with its payer's account and its words, and the run drops one once that account declines it. A payer who is not a contact is in `requests.contacts` with no tag.
+
+A split share that a contact sent goes to `requests.shares`. The run then reads the record of each share's split, whose tag comes from the seed that the share names. It drops a share that it notified of, or that is not the account's to pay. A share whose split has no readable record waits there for the next run, up to 50 of them. `requests.splits` holds the account's tag and the LinkLocator addresses, and a run without it keeps no share. When this read fails, the output has `requestsError`, the rest still reports, and `requests.shares` stays.
+
+It then reads the reports that payers posted on the account's open request links and split shares. `requests.claims` holds each one with its words, and the run drops it once its payer reports. A request has one tag for reports, so each run reads it from the first block. When this read fails, the output has `requestsError`, the rest still reports, and `requests.claims` stays.
 
 The run also reads L1, in one `eth_getLogs` for deposits and one for withdrawals, from the bundle's `l1FromBlock` to the L1 tip. For this, the page adds the L1 URL, the portals and the L1 block after its export to the bundle. It also adds the commitments of the account's deposit addresses, each deposit that the app saw swept but the L2 cannot claim yet, and each withdrawal that the portal has not released yet. A deposit reports once the L2 can claim it, and waits in the bundle's `pendingDeposits` until then. A withdrawal reports at its release. A Savings move is a withdrawal here, because the bell reports the release of its burn. `l1FromBlock` moves past the L1 tip. A failed L1 read leaves the L1 part of the bundle as it was, and the run's payments still report.
 
-The run words each event as the bell does. A payment takes the bell's receive words, with the amount in dollars. It names the sender by the contact's tag, or falls back to the truncated address. A mint names the faucet. A deposit takes the bell's "Deposit complete" words, with the amount in the portal's `Deposit`. A withdrawal takes the words that the page wrote for its end at export time. A request takes the bell's request words, with the contact's name and the note. A report on a split share takes the words that the page wrote for its pay method.
+The run words each event as the bell does. A payment takes the bell's receive words, with the amount in dollars. It names the sender by the contact's tag, or falls back to the truncated address. A mint names the faucet. A deposit takes the bell's "Deposit complete" words, with the amount in the portal's `Deposit`. A withdrawal takes the words that the page wrote for its end at export time. A request takes the bell's request words, with the contact's name and the note, and so does a split share. A decline takes the words that the page wrote for its request. A report takes the words that the page wrote for its pay method.
 
-The app remembers each event it posted by its id, so it never posts one twice. A transfer's id is `<txHash>:<tagIndex>`, a deposit's is its L1→L2 message key, a withdrawal's is its withdrawal id, a request's is the request's id, and a report's is `claimed-paid:` and the share's request id. It skips events whose `to` is not the account, such as the sender's own copy of a send.
+The app remembers each event it posted by its id, so it never posts one twice. A transfer's id is `<txHash>:<tagIndex>`, a deposit's is its L1→L2 message key, a withdrawal's is its withdrawal id, a request's or a split share's is its request id, a decline's is `request-declined:` and the request id, and a report's is `claimed-paid:` and the request id. The last four are the ids of their entries in Notifications, which a tap on the alert opens. It skips events whose `to` is not the account, such as the sender's own copy of a send.
 
 ### Known limits
 
@@ -84,10 +88,11 @@ The app remembers each event it posted by its id, so it never posts one twice. A
 - A run misses a payment that lands after a later payment from the same sender, because the sender's index already moved past it.
 - A run reads up to the node's latest block. If a chain prune drops a payment that the run posted, the notification stays.
 - The senders include the account's own payees, since the PXE computes their tags too. Their logs never decrypt, so they only add lookups.
-- A run reports no incoming split share or decline, and no report on a plain request link. It finds at most four new posts from one contact.
+- A run finds at most four new posts from one contact or payer.
+- The page finds the accounts of at most ten new payers an export. Until it finds one, a decline from them shows only once the app opens.
 - Anyone can post under the account's address, and the node returns at most 20 logs a tag. That many posts from strangers in one run hide a contact's first request until the app opens.
-- A run reads reports for the newest 100 open requests' split shares, as the app's scan does. Anyone with a split's link can post a false report, or 20 posts that hide a real one.
-- A request or a report that the app read after its last export shows in the bell and as a notification.
+- A run reads reports for the newest 100 open requests, as the app's scan does. Anyone with a link can post a false report, or 20 posts that hide a real one.
+- A request, a decline or a report that the app read after its last export shows in the bell and as a notification.
 - A request's note loses its direction controls, but keeps every mark stacked on a letter. The bell keeps three.
 - A run reads at most the last 10,000 L1 blocks, about 33 hours, as the sdk does. A phone off for longer misses what came before.
 - The app claims a deposit only when it next opens. Only deposits to the account's own token's portal report, so each amount is in that token.

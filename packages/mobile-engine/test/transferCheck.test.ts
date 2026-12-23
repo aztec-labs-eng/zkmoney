@@ -3,7 +3,13 @@ import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { AppTaggingSecret, AppTaggingSecretKind, SiloedTag } from "@aztec-labs/stdlib/logs"
 import { memoryStore, type PaymentRequest, type SplitRecord } from "@obsidion/front-core/headless"
-import { bundledNoticeboard, classOnlyAddresses, DEFAULT_CONTRACTS } from "@obsidion/sdk"
+import {
+  bundledLinkLocator,
+  bundledNoticeboard,
+  classOnlyAddresses,
+  type ContractClasses,
+  DEFAULT_CONTRACTS,
+} from "@obsidion/sdk"
 import type { ClaimSources } from "@obsidion/wallet-features/flows/notifications/notificationText"
 import { exportTransferChecks, type TransferCheckDeps } from "../src/app/transferCheck"
 
@@ -20,15 +26,29 @@ const SHARE: PaymentRequest = {
   split: { index: 2, share: 0 },
 }
 
+const NO_CLAIMS: ClaimSources = { methods: [], splits: [], contacts: [] }
+
+/** Each contract at its bundled class. */
+const bundledOf = (contract: string) =>
+  contract === DEFAULT_CONTRACTS.linkLocator ? bundledLinkLocator : bundledNoticeboard
+const classes: ContractClasses = {
+  getArtifactForClass: (id, contract) => bundledOf(contract).getArtifactForClass(id, contract),
+  getKnownClassIds: (contract) => bundledOf(contract).getKnownClassIds(contract),
+}
+
 describe("exportTransferChecks", () => {
   const originalWindow = globalThis.window
   const posted: Array<{ kind: string; body?: string }> = []
 
   let boards: AztecAddress[]
+  let locators: AztecAddress[]
 
-  // The sdk keeps the hash of the contract's class. Hashing yields on a timer, so a fake clock stops it.
+  // The sdk keeps the hash of each contract's class. Hashing yields on a timer, so a fake clock stops it.
   beforeAll(async () => {
-    boards = await classOnlyAddresses(bundledNoticeboard, DEFAULT_CONTRACTS.noticeboard)
+    ;[boards, locators] = await Promise.all([
+      classOnlyAddresses(classes, DEFAULT_CONTRACTS.noticeboard),
+      classOnlyAddresses(classes, DEFAULT_CONTRACTS.linkLocator),
+    ])
   }, 30_000)
 
   beforeEach(() => {
@@ -81,9 +101,13 @@ describe("exportTransferChecks", () => {
       decimals: 6,
       contacts: async () => [],
       networkId: "0xr0llup",
-      contractService: bundledNoticeboard,
+      contractService: classes,
       scannedMessages: async () => undefined,
       requests: async () => [],
+      claims: memoryStore(NO_CLAIMS).readonly,
+      splits: true,
+      tag: "me",
+      addressOf: async () => null,
       l1Url: "https://l1.example",
       l1Head: async () => 1_000n,
       deployment: async () =>
@@ -258,7 +282,71 @@ describe("exportTransferChecks", () => {
     }
   })
 
-  it("exports each open split share with the words of its payer's report", async () => {
+  /** The requests' part of the first bundle a page with `overrides` posts. */
+  async function exportedRequests(overrides: Partial<TransferCheckDeps>) {
+    posted.length = 0
+    const { deps, token } = makeDeps({ scannedMessages: async () => ({ next: {} }), ...overrides })
+    const stop = exportTransferChecks(deps)
+    try {
+      const secret = new AppTaggingSecret(new Fr(7n), token, AppTaggingSecretKind.UNCONSTRAINED)
+      await SiloedTag.compute({ extendedSecret: secret, index: 0 })
+      await vi.advanceTimersByTimeAsync(5_000)
+      return JSON.parse(posted.at(-1)!.body!).requests as Record<string, unknown[]>
+    } finally {
+      stop()
+    }
+  }
+
+  it("exports each open request to a tag the Registry resolves, and its payer as a sender", async () => {
+    const [ann, bob] = [`0x${"0a".repeat(32)}`, `0x${"0B".repeat(32)}`]
+    const saved = "Ann Lee"
+    const asked = (id: string, contactTag: string, over: Partial<PaymentRequest> = {}) => ({
+      ...SHARE,
+      kind: "contact" as const,
+      split: undefined,
+      id,
+      contactTag,
+      ...over,
+    })
+    const page: Partial<TransferCheckDeps> = {
+      contacts: async () => [
+        { id: "ann", address: ann, name: saved, tag: "Ann", addressKind: "aztec-l2" },
+      ],
+      scannedMessages: async () => ({ next: { [bob.toLowerCase()]: 2 } }),
+      requests: async () => [
+        asked("0xA1", "ann"),
+        asked("0xb1", "bob"),
+        asked("0xb2", "bob", { split: { index: 2, share: 1 } }),
+        asked("0xc1", "nobody"),
+        asked("0xd1", "unread"),
+        asked("0xe1", "bob", { direction: "incoming" }),
+        asked("0xf1", "bob", { status: "declined" }),
+        SHARE,
+      ],
+      addressOf: async (tag) => {
+        if (tag === "unread") throw new Error("node down")
+        return { ann, bob }[tag] ?? null
+      },
+    }
+    const requests = await exportedRequests(page)
+    expect(requests.declines).toMatchObject([
+      { id: "0xa1", payer: ann },
+      { id: "0xb1", payer: bob.toLowerCase() },
+      { id: "0xb2", payer: bob.toLowerCase() },
+    ])
+    // Bob is no contact, so he has no tag to ask under.
+    expect(requests.contacts).toEqual([
+      { address: ann, tag: "ann", name: saved, next: 0 },
+      { address: bob.toLowerCase(), next: 2 },
+    ])
+    expect(requests.splits).toEqual({ tag: "me", locators: locators.map(String) })
+
+    const without = await exportedRequests({ ...page, splits: false })
+    expect(without.declines).toMatchObject([{ id: "0xa1" }, { id: "0xb1" }])
+    expect(without).not.toHaveProperty("splits")
+  })
+
+  it("exports each open request link and split share with the words of its payer's report", async () => {
     const cash = { id: 3, kind: "other" as const, label: "Cash", details: "" }
     const dinner = { index: 2, shares: [{ payer: { name: "Cara" } }] } as unknown as SplitRecord
     const claims = memoryStore({
@@ -272,33 +360,18 @@ describe("exportTransferChecks", () => {
       { ...SHARE, id: "0x02", claimedPaid: { method: 3, at: 2 } },
       { ...SHARE, id: "0x03", status: "fulfilled" as const },
     ]
-    const exported = async (overrides: Partial<TransferCheckDeps>) => {
-      posted.length = 0
-      const { deps, token } = makeDeps({
-        scannedMessages: async () => ({ next: {} }),
-        requests: async () => requests,
-        ...overrides,
-      })
-      const stop = exportTransferChecks(deps)
-      try {
-        const secret = new AppTaggingSecret(new Fr(7n), token, AppTaggingSecretKind.UNCONSTRAINED)
-        await SiloedTag.compute({ extendedSecret: secret, index: 0 })
-        await vi.advanceTimersByTimeAsync(5_000)
-        return JSON.parse(posted.at(-1)!.body!).requests.claims as unknown[]
-      } finally {
-        stop()
-      }
-    }
-    expect(await exported({ claims })).toEqual([
+    const exported = async (splits: boolean) =>
+      (await exportedRequests({ claims, splits, requests: async () => requests })).claims
+    expect(await exported(true)).toMatchObject([
       {
         id: "0xab",
         title: expect.stringContaining("Cara"),
         description: expect.not.stringContaining("Cash"),
         byMethod: { 3: expect.stringContaining("Cash") },
       },
+      { id: "0x01", byMethod: { 3: expect.stringContaining("Cash") } },
     ])
-    // A page that opens no splits.
-    expect(await exported({})).toEqual([])
+    expect(await exported(false)).toMatchObject([{ id: "0x01" }])
   })
 
   it("uses the 64-block overlap when no rescanFrom is set", async () => {

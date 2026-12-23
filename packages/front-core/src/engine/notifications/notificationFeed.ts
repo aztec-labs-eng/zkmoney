@@ -73,6 +73,8 @@ export type NotificationTarget =
   | { type: "withdraw.oldVersion"; id: string }
   | { type: "request.share"; requestId: string }
   | { type: "request.pay"; requestId: string }
+  /** The chat with whoever holds `tag`, a contact or not. */
+  | { type: "contact.chat"; tag: string }
   | { type: "split.detail"; index: number }
   | { type: "bridgeIn.detail"; id: string }
   | { type: "backup.add" }
@@ -116,6 +118,8 @@ export type NotificationAbout =
   | { kind: "incomingRequest"; request: PaymentRequest }
   /** A payer said they paid one of the account's request links or split shares another way. */
   | { kind: "claimedPaid"; request: PaymentRequest }
+  /** A payer declined a request or a split share of the account's. */
+  | { kind: "requestDeclined"; request: PaymentRequest }
   /** `link`: the link a reclaim notice names. A backup add's ending lists as `backupAdd`. */
   | {
       kind: "event"
@@ -471,6 +475,31 @@ function claimedPaidEntries(sources: NotificationSources): DerivedNotification[]
   })
 }
 
+/**
+ * One entry per request or split share of the account's that its payer declined, as of when they did.
+ * Its row opens the split, or the chat with the payer, which both show it declined.
+ */
+function declinedEntries(sources: NotificationSources): DerivedNotification[] {
+  return sources.requests.flatMap((request): DerivedNotification[] => {
+    const { declinedAt, split } = request
+    if (request.status !== "declined" || declinedAt === undefined) return []
+    return [
+      {
+        id: `request-declined:${lower(request.id)}`,
+        about: { kind: "requestDeclined", request },
+        timestampMs: declinedAt,
+        severity: "info",
+        icon: "xmark.circle.fill",
+        pending: false,
+        target: split
+          ? { type: "split.detail", index: split.index }
+          : { type: "contact.chat", tag: request.contactTag },
+        settledAt: declinedAt,
+      },
+    ]
+  })
+}
+
 /** A receive the bell leaves out: the wallet's own move, or funds waiting on its previous account. */
 const quietReceive = (tx: Transaction, previousAccount?: string) =>
   isMoveFromPrevious(tx, previousAccount) || isReceiveAtPrevious(tx, previousAccount)
@@ -601,6 +630,7 @@ export function deriveNotifications(
     ...bugReportEntries(sources),
     ...incomingRequestEntries(sources),
     ...claimedPaidEntries(sources),
+    ...declinedEntries(sources),
     ...rowEntries(sources, reversed),
     ...[...events.values()]
       .filter((event) => event.kind !== "reorg" || !quiet.has(lower(event.data.txHash)))

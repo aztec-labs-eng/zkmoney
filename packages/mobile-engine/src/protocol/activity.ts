@@ -1,5 +1,6 @@
 /** The account's activity: every movement of its funds. */
 import type { EngineDollars, SavingsMoveState } from "./savings"
+import type { RequestClaim } from "./splits"
 
 /**
  * The other side of a transfer, the name the chain verified for it and its L2 address, or the contact
@@ -99,6 +100,8 @@ export type ActivityItem = {
       detected?: true
       /** A request to a contact that is on its way to them, or failed and can be sent again. */
       post?: "sending" | "failed"
+      /** Its payer says they paid another way, which `confirmRequest` confirms. */
+      claim?: RequestClaim
     }
   | {
       /**

@@ -18,6 +18,7 @@ import { featuresOf } from "./src/logic/features/features"
 import { createLinks } from "./src/logic/links/links"
 import { followClaims } from "./src/logic/links/claims"
 import { followOpenedLinks } from "./src/logic/links/opened"
+import { followAlerts } from "./src/logic/notifications/alerts"
 import { followSends } from "./src/logic/payment/sends"
 import { recordedPasskey } from "./src/logic/passkey/passkey"
 import { AWAY, followLiveNotificationCopy } from "./src/logic/payment/liveNotificationCopy"
@@ -52,6 +53,7 @@ const links = createLinks(
 // The links the phone opens the app with. Native code hands each one to the page, and JavaScript
 // hears the page's reply alone (src/logic/links/opened.ts).
 const openedLinks = followOpenedLinks(engine, links, WalletLinks)
+const alerts = followAlerts(WalletLinks)
 
 // What iOS's Live Activity, and Android's notification, say of a payment that runs while the person
 // is away from the app. On iOS 26 and later the app holds the payment as a continued processing task
@@ -182,6 +184,7 @@ function App() {
           engine={demo?.engine ?? engine}
           links={links}
           openedLinks={openedLinks}
+          alerts={alerts}
           sends={demo?.sends ?? sends}
           appearance={demo?.appearance ?? appearance}
           app={app}

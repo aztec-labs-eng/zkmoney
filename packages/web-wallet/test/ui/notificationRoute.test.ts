@@ -28,6 +28,14 @@ describe("the earlier address's move notification", () => {
   })
 })
 
+describe("a declined request's notification", () => {
+  it("opens the chat with its payer", () => {
+    expect(notificationRoute(entry({ type: "contact.chat", tag: "ada" }), session)).toEqual({
+      to: "/contacts/ada",
+    })
+  })
+})
+
 describe("a backup add's notification", () => {
   it("opens the Passkeys sheet, which shows the add's current screen", () => {
     expect(notificationRoute(entry({ type: "backup.add" }), session)).toEqual({

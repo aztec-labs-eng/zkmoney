@@ -13,8 +13,10 @@
  * is. A Savings move is a withdrawal here, as its burn's release is in the bell.
  *
  * For the requests it holds each contact's name, tag and next message, from where the request scan
- * got to, so the job starts at the first message the scan has not read. It also holds each open split
- * share, with the words the bell shows once its payer reports that they paid another way.
+ * got to, so the job starts at the first message the scan has not read. It also holds each open
+ * request link and split share, with the words the bell shows once its payer reports that they paid
+ * another way. Each open request to someone goes with the account that holds their tag, since only a
+ * decline from that account counts, and the job can't read the Registry.
  */
 
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
@@ -27,6 +29,7 @@ import type { PinnedOxideDeployment } from "@obsidion/core/oxide"
 import {
   awaitingReport,
   LIVE_WITHDRAWAL_PHASES,
+  normalizeTag,
   selectContactDirectory,
   tagVouched,
   withdrawalRecipients,
@@ -66,6 +69,8 @@ const L1_RETRY_MAX_MS = 5 * 60_000
 const L1_OVERLAP_BLOCKS = 64
 /** Maximum L1 block lookback the native check reads in one run (`L1_LOG_RANGE` in lib.rs). */
 const L1_LOG_RANGE = 10_000
+/** The most tags one export looks up in the Registry, newest request first. The next export goes on. */
+const MAX_PAYER_LOOKUPS = 10
 
 export interface TransferCheckDeps {
   account: ObsidionAccount
@@ -84,8 +89,14 @@ export interface TransferCheckDeps {
   scannedMessages: () => Promise<MessagePositions | undefined>
   /** The account's requests, read at each export. */
   requests: () => Promise<readonly PaymentRequest[]>
-  /** What words a payer's report on a split's share; none in a page that opens no splits. */
-  claims?: ReadonlyStore<ClaimSources>
+  /** What names a payer who answers a request, and the way they say they paid. */
+  claims: ReadonlyStore<ClaimSources>
+  /** The page opens splits. The bundle holds nothing about them without it. */
+  splits: boolean
+  /** The account's own @tag, which a split's record names its share by. */
+  tag: string
+  /** The account that holds `tag`, off a fresh read, or null. Throws when the Registry is out of reach. */
+  addressOf: (tag: string) => Promise<string | null>
   l1Url: string
   l1Head: () => Promise<bigint>
   deployment: () => Promise<PinnedOxideDeployment>
@@ -102,8 +113,8 @@ export interface TransferCheckDeps {
   }
 }
 
-/** An open split share, with the words of a report by each saved pay method, and by any other. */
-function shareClaim(request: PaymentRequest, claims: ClaimSources) {
+/** An open request, with the words of a report by each saved pay method, and by any other. */
+function reportWords(request: PaymentRequest, claims: ClaimSources) {
   const words = (method: number) =>
     notificationText(
       { about: { kind: "claimedPaid", request: { ...request, claimedPaid: { method, at: 0 } } } },
@@ -120,43 +131,95 @@ function shareClaim(request: PaymentRequest, claims: ClaimSources) {
   }
 }
 
-/** The requests' part of the bundle: what `requests.rs` needs to find a contact's next message. */
-async function requestInputs(deps: TransferCheckDeps, book: readonly StoredContact[]) {
+/**
+ * The open requests to someone whose tag the Registry names an account for, with that account
+ * and the words the bell shows once they decline. `payers` keeps each account found.
+ */
+async function declinable(
+  requests: readonly PaymentRequest[],
+  deps: Pick<TransferCheckDeps, "addressOf" | "claims">,
+  payers: Map<string, string>,
+) {
+  const open = requests.filter(
+    (r) => r.direction === "outgoing" && r.status === "pending" && r.contactTag,
+  )
+  // ponytail: an account found stays while this one is open. The app's scan reads it fresh.
+  const unread = open.map((r) => r.contactTag).filter((tag) => !payers.has(tag))
+  await Promise.all(
+    [...new Set(unread.reverse())].slice(0, MAX_PAYER_LOOKUPS).map(async (tag) => {
+      const address = await bestEffort("contact.unavailable", deps.addressOf(tag))
+      if (address) payers.set(tag, address.toLowerCase())
+    }),
+  )
+  const claims = deps.claims.get()
+  return open.flatMap((request) => {
+    const payer = payers.get(request.contactTag)
+    if (!payer) return []
+    const { title, description } = notificationText(
+      { about: { kind: "requestDeclined", request } },
+      undefined,
+      claims,
+    )
+    return [{ id: request.id.toLowerCase(), payer, title, description }]
+  })
+}
+
+/** The requests' part of the bundle: what `requests.rs` needs to find the next message. */
+async function requestInputs(
+  deps: TransferCheckDeps,
+  book: readonly StoredContact[],
+  payers: Map<string, string>,
+) {
   const scanned = await deps.scannedMessages()
   if (!scanned) return undefined
   const boards = await classOnlyAddresses(deps.contractService, DEFAULT_CONTRACTS.noticeboard)
   const requests = await deps.requests()
-  const claims = deps.claims?.get()
+  // As the bell: a share lists only where the page opens its split.
+  const shown = requests.filter(({ split }) => deps.splits || !split)
+  const claims = deps.claims.get()
+  const declines = await declinable(shown, deps, payers)
   // As the bell: nobody the user did not add, and no tag that only a scanned code claims.
   const { contacts } = selectContactDirectory({
     records: book.filter((c) => !c.autoAdded && tagVouched(c)),
     loaded: true,
     failed: false,
   })
+  const next = (address: string) => scanned.next[address.toLowerCase()] ?? 0
+  const people = contacts.flatMap(({ addressKind, address, tag }) =>
+    addressKind === "aztec-l2" && tag
+      ? [
+          {
+            address,
+            tag: normalizeTag(tag) ?? tag,
+            name: payeeName(contacts, tag),
+            next: next(address),
+          },
+        ]
+      : [],
+  )
   return {
     known: requests.map(({ id }) => id.toLowerCase()),
-    // As the bell: only a split's page confirms a report.
-    claims: claims
-      ? awaitingReport(requests)
-          .filter(({ split }) => split)
-          .map((request) => shareClaim(request, claims))
-      : [],
+    claims: awaitingReport(shown).map((request) => reportWords(request, claims)),
+    declines,
+    ...(deps.splits && {
+      splits: {
+        tag: normalizeTag(deps.tag),
+        locators: (
+          await classOnlyAddresses(deps.contractService, DEFAULT_CONTRACTS.linkLocator)
+        ).map(String),
+      },
+    }),
     boards: boards.map(String),
     networkId: deps.networkId,
     // The scan reads whole blocks, so every message up to its last first message is read.
     fromBlock: (scanned.first?.block ?? 0) + 1,
-    contacts: contacts.flatMap(({ addressKind, address, tag }) =>
-      addressKind === "aztec-l2" && tag
-        ? [
-            {
-              address,
-              tag,
-              name: payeeName(contacts, tag),
-              next: scanned.next[address.toLowerCase()] ?? 0,
-            },
-          ]
-        : [],
-    ),
+    contacts: [
+      ...people,
+      // With no tag, only their declines count: a request from someone not added stays silent.
+      ...[...new Set(declines.map(({ payer }) => payer))]
+        .filter((payer) => !people.some(({ address }) => address.toLowerCase() === payer))
+        .map((address) => ({ address, next: next(address) })),
+    ],
     asked: copy.incomingRequest.asked,
   }
 }
@@ -270,6 +333,8 @@ export function exportTransferChecks(deps: TransferCheckDeps): () => void {
   let rerun = false
   let stopped = false
   let lastL1: Awaited<ReturnType<typeof l1Inputs>> | undefined
+  /** The account each payer's tag names, by tag. */
+  const payers = new Map<string, string>()
 
   const loadPersistedL1 = async (): Promise<Awaited<ReturnType<typeof l1Inputs>> | undefined> => {
     if (!deps.lastL1Store) return undefined
@@ -356,7 +421,7 @@ export function exportTransferChecks(deps: TransferCheckDeps): () => void {
     if (stopped) return
     const secret = await deps.account.getEncryptionSecret()
     const book = (await bestEffort("unknown", deps.contacts())) ?? []
-    const requests = await bestEffort("unknown", requestInputs(deps, book))
+    const requests = await bestEffort("unknown", requestInputs(deps, book, payers))
     const bundle = {
       nodeUrl: deps.nodeUrl,
       nodeApiKey: deps.nodeApiKey,

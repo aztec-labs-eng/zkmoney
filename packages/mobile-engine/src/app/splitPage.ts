@@ -65,7 +65,7 @@ const sourcesOf = (feed: FeedSources, methods: readonly PayMethod[]): SplitPageS
   operations: feed.operations.records,
 })
 
-const words = (method: PayMethod): EnginePayWayWords => ({
+export const wayWords = (method: PayMethod): EnginePayWayWords => ({
   kind: method.kind,
   name: payWayName(method),
   inline: payWayInline(method),
@@ -130,7 +130,7 @@ export function splitPageOf(
     status: r.status,
     ...(r.via && { via: r.via }),
     ...(r.at !== undefined && { at: r.at }),
-    ...(r.method && { method: words(r.method) }),
+    ...(r.method && { method: wayWords(r.method) }),
     ...(r.markable && { markable: true as const }),
   })
   return {

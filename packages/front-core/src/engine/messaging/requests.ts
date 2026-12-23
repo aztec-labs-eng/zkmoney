@@ -61,6 +61,8 @@ export interface StoredRequest {
   /** Self-broadcast L1 SIPA at mint time. */
   sipaAddress?: string
   sipaPreimage?: SipaLinkPreimage
+  /** When its payer declined it (epoch ms), on a request this account sent. */
+  declinedAt?: number
   /** When the requester cancelled it (epoch ms), so a list can let its row go. */
   cancelledAt?: number
   /** The payment's tx hash; unset while a paying send has none yet. Stored only on `paid`. */
@@ -124,8 +126,8 @@ export interface Requests {
    * is at the chain head; rejects when the payments can't be read.
    */
   trimIncoming(): Promise<boolean>
-  /** With `w`, it joins that transaction. */
-  decline(id: string, w?: Write): Promise<{ applied: boolean }>
+  /** `at` (epoch ms): when the payer of a sent request declined it. With `w`, it joins that transaction. */
+  decline(id: string, at?: number, w?: Write): Promise<{ applied: boolean }>
   /** A sent request's own copy is on chain: it reached `payerAddress`. */
   posted(id: string, payerAddress: string, w?: Write): Promise<{ applied: boolean }>
   /** Stamped `at` (epoch ms); with `w`, it joins that transaction. */
@@ -212,7 +214,7 @@ export interface RequestsDeps {
 
 /** What the user, or the payer, does to a request. */
 export type RequestEvent =
-  | { type: "decline" }
+  | { type: "decline"; at?: number }
   | { type: "cancel"; at: number }
   | { type: "posted"; payerAddress: string }
   | { type: "payerApproved" }
@@ -249,7 +251,9 @@ export function requestTransition(
   if (resolved !== "pending") return undefined
   switch (event.type) {
     case "decline":
-      return row.direction === "incoming" ? declinedIncoming(row) : { ...row, status: "declined" }
+      return row.direction === "incoming"
+        ? declinedIncoming(row)
+        : { ...row, status: "declined", ...(event.at !== undefined && { declinedAt: event.at }) }
     case "cancel":
       return { ...row, status: "cancelled", cancelledAt: event.at }
     case "list":
@@ -376,7 +380,7 @@ export function createRequests({ db, payments, legacy, milestones }: RequestsDep
           return true
         })
       }),
-    decline: (id, w) => apply(id, { type: "decline" }, w),
+    decline: (id, at, w) => apply(id, { type: "decline", ...(at !== undefined && { at }) }, w),
     posted: (id, payerAddress, w) => apply(id, { type: "posted", payerAddress }, w),
     cancel: (id, at, w) => apply(id, { type: "cancel", at }, w),
     markPayerApproved: (id) => apply(id, { type: "payerApproved" }),

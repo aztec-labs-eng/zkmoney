@@ -49,6 +49,8 @@ const POSITION_KEY = "acct/requestScan"
 interface Decline {
   requestId: string
   from: string
+  /** When it was posted, in ms since 1970. Absent on one an older build saved. */
+  at?: number
 }
 
 interface ScanPosition {
@@ -231,10 +233,12 @@ export async function scanRequests(
   }
 
   // A decline takes effect at once, so it counts only from the account that holds the row's tag.
-  const declined: string[] = []
+  const declined: Decline[] = []
   const waiting: Decline[] = []
-  const answers = received.flatMap(({ from, message }): Decline[] =>
-    message.type === "declined" ? [{ requestId: message.requestId, from: from.toString() }] : [],
+  const answers = received.flatMap(({ from, at, message }): Decline[] =>
+    message.type === "declined"
+      ? [{ requestId: message.requestId, from: from.toString(), at: Math.min(at, now) }]
+      : [],
   )
   for (const decline of [...position.declines, ...answers]) {
     const row = known.get(decline.requestId)
@@ -245,7 +249,7 @@ export async function scanRequests(
       row.contactTag &&
       (await holds(row.contactTag, decline.from))
     )
-      declined.push(decline.requestId)
+      declined.push(decline)
   }
   const waitingOnce = [...new Map(waiting.map((d) => [`${d.requestId}:${d.from}`, d])).values()]
 
@@ -264,7 +268,7 @@ export async function scanRequests(
       if (!inserted) await requests.posted(row.id, to.address, w)
     }
     await requests.addIncoming(asked, w)
-    for (const id of declined) await requests.decline(id, w)
+    for (const { requestId, at } of declined) await requests.decline(requestId, at, w)
     for (const [i, { id }] of open.entries())
       for (const { bytes, at } of reports[i] ?? []) {
         const message = decodeRequestMessage(bytes)

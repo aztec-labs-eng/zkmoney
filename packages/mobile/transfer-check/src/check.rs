@@ -27,6 +27,8 @@ const L1_LOG_RANGE: u64 = 10_000;
 const TOTAL_BUDGET: Duration = Duration::from_secs(22);
 /// Cap on newly announced handshake senders scanned per run.
 const MAX_NEW_HANDSHAKES: usize = 20;
+/// The most split shares that wait on their split's record, newest kept.
+const MAX_WAITING_SHARES: usize = 50;
 /// Cap on topic filter entries per `eth_getLogs` call.
 const MAX_L1_TOPICS: usize = 200;
 
@@ -245,6 +247,17 @@ pub(crate) fn check_with(mut b: Value, node: &dyn L2Source, l1: Option<&dyn L1So
             // The next run reads the same blocks again.
             Err(e) => requests_error = Some(panic_text(e)),
         }
+        match catch_unwind(AssertUnwindSafe(|| share_events(&b, node, token, head))) {
+            Ok((asked, known, waiting)) => {
+                events.extend(asked);
+                b["requests"]["known"] = json!(known);
+                b["requests"]["shares"] = json!(waiting);
+            }
+            // The shares wait in the bundle, so the next run reads their splits again.
+            Err(e) => {
+                requests_error.get_or_insert(panic_text(e));
+            }
+        }
         match catch_unwind(AssertUnwindSafe(|| {
             claim_events(&b["requests"], node, head)
         })) {
@@ -278,12 +291,17 @@ pub(crate) fn check_with(mut b: Value, node: &dyn L2Source, l1: Option<&dyn L1So
 
 /// The requests that contacts posted in blocks `requests.fromBlock` to `head`, and the bundle's
 /// `requests` for the next run: past these posts, with these ids in `known`. Anyone can post a
-/// contact's first message again, so a known id never notifies. A request counts as the app's scan counts it: it asks for
-/// the account's own token, under the name of the contact that sent it. Anyone else's never notifies.
+/// contact's first message again, so a known id never notifies. A request counts as the app's scan
+/// counts it: it asks for the account's own token, under the name of the contact that sent it. Anyone
+/// else's never notifies. A share of a split only names the split's record, so it goes to `shares`,
+/// which `share_events` reads.
 ///
-/// ponytail: a share of a split only names the split's record, so it waits for the app to open. Read
-/// the record here to notify of it. Strangers can post under the account's address too, and the node
-/// returns one page of logs a tag, so enough of them in one run hide a contact's first request.
+/// A decline of one of `declines` notifies when it comes from the account that holds its payer's tag,
+/// and goes from the list, so a second one stays quiet. A payer who is not a contact is in `contacts`
+/// with no tag, which no request can match.
+///
+/// ponytail: strangers can post under the account's address too, and the node returns one page of
+/// logs a tag, so enough of them in one run hide a contact's first request.
 fn request_events(
     b: &Value,
     node: &dyn L2Source,
@@ -327,6 +345,9 @@ fn request_events(
     slots.push(None);
 
     let mut known = strings(&bundle["known"]);
+    let decimals = b["decimals"].as_u64().expect("bundle.decimals") as u32;
+    let mut declines = bundle["declines"].as_array().cloned().unwrap_or_default();
+    let mut shares = bundle["shares"].as_array().cloned().unwrap_or_default();
     let mut events = Vec::new();
     let logs = node.logs_by_tags(&lookups, from, head);
     for (slot, logs) in slots.iter().zip(logs.chunks(boards.len().max(1))) {
@@ -346,10 +367,43 @@ fn request_events(
                 let next = contacts[i]["next"].as_u64().unwrap_or(0);
                 contacts[i]["next"] = json!(next.max(index + 1));
             }
-            let Some(request) = requests::decode(&message) else {
-                continue; // a split share, a decline, or a newer format
-            };
             let contact = &contacts[i];
+            if let Some(id) = requests::decode_decline(&message) {
+                let row = declines.iter().position(|d| {
+                    lower(&d["id"]) == id && d["payer"].as_str().map(fr_hex) == Some(addresses[i])
+                });
+                if let Some(row) = row {
+                    let row = declines.remove(row);
+                    events.push(json!({
+                        "kind": "requestDeclined",
+                        "id": format!("request-declined:{id}"),
+                        "title": row["title"],
+                        "description": row["description"],
+                    }));
+                }
+                continue;
+            }
+            if let Some(share) = requests::decode_share(&message) {
+                let id = requests::share_id(&share);
+                if bundle["splits"].is_object()
+                    && contact["tag"].is_string()
+                    && !known.contains(&id)
+                    && !shares
+                        .iter()
+                        .any(|s| s["id"] == json!(id) && s["from"] == contact["address"])
+                {
+                    shares.push(json!({
+                        "id": id,
+                        "seed": hex::encode(share.seed),
+                        "index": share.index,
+                        "from": contact["address"],
+                    }));
+                }
+                continue;
+            }
+            let Some(request) = requests::decode(&message) else {
+                continue; // a newer format
+            };
             if request.token != token
                 || contact["tag"] != json!(request.requester_tag)
                 || !request
@@ -360,30 +414,129 @@ fn request_events(
                 continue;
             }
             known.push(request.id.clone());
-            let decimals = b["decimals"].as_u64().expect("bundle.decimals") as u32;
-            let title = bundle["asked"]
-                .as_str()
-                .expect("bundle words for request")
-                .replace("{amount}", &dollars_up(request.amount, decimals))
-                .replace("{name}", contact["name"].as_str().unwrap_or_default());
-            events.push(json!({
-                "kind": "request",
-                "id": request.id,
-                "title": title,
-                "description": note_text(request.note.as_deref().unwrap_or_default()),
-            }));
+            events.push(asked(
+                bundle,
+                &request.id,
+                contact,
+                request.amount,
+                decimals,
+                request.note.as_deref().unwrap_or_default(),
+            ));
         }
     }
+    shares.drain(..shares.len().saturating_sub(MAX_WAITING_SHARES));
     let mut next = bundle.clone();
     next["contacts"] = json!(contacts);
     next["known"] = json!(known);
+    next["declines"] = json!(declines);
+    next["shares"] = json!(shares);
     next["fromBlock"] = json!(head + 1);
     (events, next)
 }
 
-/// The open split shares whose payer reports that they paid another way, in the words the page wrote,
-/// and the shares still to report. Anyone with the split's link can report, as often as they like, so
-/// a share notifies once. A share has one tag, so every run reads it from the first block.
+/// The event for a request that `contact` sent, in the words of the page's `asked`.
+fn asked(
+    bundle: &Value,
+    id: &str,
+    contact: &Value,
+    amount: u128,
+    decimals: u32,
+    note: &str,
+) -> Value {
+    let title = bundle["asked"]
+        .as_str()
+        .expect("bundle words for request")
+        .replace("{amount}", &dollars_up(amount, decimals))
+        .replace("{name}", contact["name"].as_str().unwrap_or_default());
+    json!({ "kind": "request", "id": id, "title": title, "description": note_text(note) })
+}
+
+/// The split shares in `requests.shares` that the account still owes, with `known` past them, and the
+/// shares whose split has no readable record yet, which wait for the next run. A share counts as the
+/// app's scan counts it: the split names the account's tag, the contact that sent it as its
+/// requester, and the account's own token. Any other is dropped. A split's record has one tag, so
+/// every run reads it from the first block.
+fn share_events(
+    b: &Value,
+    node: &dyn L2Source,
+    token: Fr,
+    head: u64,
+) -> (Vec<Value>, Vec<String>, Vec<Value>) {
+    let bundle = &b["requests"];
+    let shares = bundle["shares"].as_array().cloned().unwrap_or_default();
+    let locators: Vec<Fr> = strings(&bundle["splits"]["locators"])
+        .iter()
+        .map(|a| fr_hex(a))
+        .collect();
+    let slots: Vec<requests::Slot> = shares
+        .iter()
+        .map(|s| {
+            let seed = hex::decode(s["seed"].as_str().expect("share.seed")).expect("share.seed");
+            requests::split_slot(seed.try_into().expect("share.seed"))
+        })
+        .collect();
+    let lookups: Vec<String> = slots
+        .iter()
+        .flat_map(|slot| {
+            locators
+                .iter()
+                .map(|l| fr_to_hex(&tags::siloed(*l, slot.tag)))
+        })
+        .collect();
+    let logs = node.logs_by_tags(&lookups, 1, head);
+    // The share is for the account's own token, so what the split says of its decimals never counts.
+    let decimals = b["decimals"].as_u64().expect("bundle.decimals") as u32;
+    let mut known = strings(&bundle["known"]);
+    let mut events = Vec::new();
+    let mut waiting = Vec::new();
+    for (i, (share, slot)) in shares.into_iter().zip(&slots).enumerate() {
+        let parts: Vec<(u64, Vec<u8>)> = logs[i * locators.len()..(i + 1) * locators.len()]
+            .iter()
+            .flatten()
+            .filter_map(|log| {
+                let part = requests::open_slot(slot, log.fields.get(1..)?)?;
+                Some((log.block.as_u64().unwrap_or(0), part))
+            })
+            .collect();
+        let Some(record) = requests::latest_record(&parts) else {
+            waiting.push(share);
+            continue;
+        };
+        let id = lower(&share["id"]);
+        let index = share["index"].as_u64().expect("share.index") as u8;
+        let contacts = bundle["contacts"].as_array().expect("requests.contacts");
+        let (Some(owed), Some(contact)) = (
+            requests::decode_owed(&record, index),
+            contacts.iter().find(|c| c["address"] == share["from"]),
+        ) else {
+            continue;
+        };
+        let from = fr_hex(share["from"].as_str().expect("share.from"));
+        if owed.token != token
+            || bundle["splits"]["tag"] != json!(owed.payer_tag)
+            || contact["tag"] != json!(owed.requester_tag)
+            || owed.requester.is_some_and(|pinned| pinned != from)
+            || known.contains(&id)
+        {
+            continue;
+        }
+        events.push(asked(
+            bundle,
+            &id,
+            contact,
+            owed.amount,
+            decimals,
+            &owed.note,
+        ));
+        known.push(id);
+    }
+    (events, known, waiting)
+}
+
+/// The account's open requests, request links and split shares whose payer reports that they paid
+/// another way, in the words the page wrote, and those still to report. Anyone with the link can
+/// report, as often as they like, so a request notifies once. A request has one tag, so every run
+/// reads it from the first block.
 fn claim_events(bundle: &Value, node: &dyn L2Source, head: u64) -> (Vec<Value>, Vec<Value>) {
     let claims = bundle["claims"].as_array().cloned().unwrap_or_default();
     let boards: Vec<Fr> = strings(&bundle["boards"])

@@ -3,6 +3,8 @@ import { requireNativeModule, type NativeModule } from "expo"
 type Events = {
   /** A link opened the app. It carries nothing: the link goes to the page alone. */
   onLink(): void
+  /** On Android, the person tapped an alert of the background check. */
+  onAlert(): void
 }
 
 /**
@@ -22,6 +24,11 @@ declare class WalletLinksModule extends NativeModule<Events> {
   done(): Promise<void>
   /** Opens the link the page answered last in the phone's browser, and forgets it. */
   openInBrowser(): Promise<void>
+  /**
+   * The id in Notifications of the entry whose alert the person tapped last, once. Absent on
+   * platforms without background checks.
+   */
+  takeAlert?(): Promise<string | null>
 }
 
 export default requireNativeModule<WalletLinksModule>("WalletLinks")

@@ -137,6 +137,11 @@ export interface ContactRequests {
    * contact isn't told, so their copy stays open.
    */
   cancelRequest: { params: { id: string }; result: boolean }
+  /**
+   * The payment that a request's payer says they made another way arrived: the request reads paid.
+   * False when it is no longer open.
+   */
+  confirmRequest: { params: { id: string }; result: boolean }
   /** wallet-features' `retryRequestById`: sends a request that failed to go out again. */
   retryRequest: { params: { id: string }; result: null }
   renameL1Wallet: { params: L1WalletName; result: null }

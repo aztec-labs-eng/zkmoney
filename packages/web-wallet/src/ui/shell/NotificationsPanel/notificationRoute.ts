@@ -54,6 +54,10 @@ export function notificationRoute(
     const requestId = (entry.target as { requestId?: string }).requestId
     return requestId ? { to: `/request-links/${encodeURIComponent(requestId)}` } : null
   }
+  if (t.type === "contact.chat") {
+    const tag = (entry.target as { tag?: string }).tag
+    return tag ? { to: `/contacts/${encodeURIComponent(tag)}` } : null
+  }
   if (t.type === "split.detail") {
     const index = (entry.target as { index?: number }).index
     return index === undefined ? null : { to: `/splits/${index}` }

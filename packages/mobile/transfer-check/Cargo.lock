@@ -2230,6 +2230,7 @@ name = "transfer-check"
 version = "0.1.0"
 dependencies = [
  "acir_field",
+ "acvm_blackbox_solver",
  "aes 0.8.4",
  "aes-gcm",
  "ark-bn254",

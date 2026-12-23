@@ -59,7 +59,7 @@ export function openedRow(
   opens: NotificationOpens | undefined,
   items: readonly ActivityItem[],
 ): ActivityItem | undefined {
-  if (!opens || "protection" in opens || "split" in opens) return undefined
+  if (!opens || "protection" in opens || "split" in opens || "chat" in opens) return undefined
   const byTx = (hash: string) =>
     items.find(({ tx }) => tx?.hash.toLowerCase() === hash.toLowerCase())
   if ("deposit" in opens) {
@@ -85,8 +85,8 @@ export function openedRow(
 
 /**
  * What a tap on an entry does: open Account protection for a key's add, read or not, when the build
- * shows it (`protection`), a split's page, which outlives the split's row, or the Activity row it
- * names, or else mark it read. A read entry with no row does nothing, and so does one whose row Activity may still list once it has loaded. The web's
+ * shows it (`protection`), a split's page, which outlives the split's row, a person's chat, or the
+ * Activity row it names, or else mark it read. A read entry with no row does nothing, and so does one whose row Activity may still list once it has loaded. The web's
  * bell counts the same tap as opening the entry, which clears an ended one other than a payment's
  * result; here it only turns read.
  */
@@ -94,10 +94,16 @@ export function entryTap(
   item: NotificationItem,
   activity: EngineActivity | undefined,
   protection = false,
-): { open: ActivityItem } | { split: number } | "protection" | "read" | undefined {
+):
+  | { open: ActivityItem }
+  | { split: number }
+  | { chat: string; address?: string }
+  | "protection"
+  | "read"
+  | undefined {
   if (item.opens && "protection" in item.opens)
     return protection ? "protection" : item.read ? undefined : "read"
-  if (item.opens && "split" in item.opens) return { split: item.opens.split }
+  if (item.opens && ("split" in item.opens || "chat" in item.opens)) return item.opens
   const row = openedRow(item.opens, activity?.items ?? [])
   if (row) return { open: row }
   return item.read || (item.opens && !activity?.complete) ? undefined : "read"

@@ -215,6 +215,12 @@ test("a payer's word that they paid a share opens the split's page, listed in Ac
   })
 })
 
+test("a decline opens the chat with the payer, read or not", () => {
+  const opens = { chat: "cara", address: "0x0c" }
+  assert.deepEqual(entryTap(item({ opens }), undefined), opens)
+  assert.deepEqual(entryTap(item({ opens, read: true }), undefined), opens)
+})
+
 test("a key's add opens Account protection, read or not, whatever Activity lists", () => {
   const add = item({ title: "Your account is protected", opens: { protection: true } })
   for (const activity of [undefined, { items: [], complete: false }, { items: [], complete: true }])

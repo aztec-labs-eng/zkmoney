@@ -520,6 +520,8 @@ export function createDemoEngineClient(
       }))
       return done
     },
+    // Nobody in the demo pays another way.
+    confirmRequest: async () => false,
     // Every request in the demo goes out at once.
     retryRequest: async () => null,
     // The demo keeps nothing past the app's life, so a restart drops no queued payment.

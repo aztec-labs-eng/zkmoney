@@ -465,6 +465,19 @@ function claimedPaidText(request: PaymentRequest, claims?: ClaimSources): Notifi
   }
 }
 
+/** "Ada declined your request", then what it asked for: "$20.00 for Dinner". */
+function requestDeclinedText(request: PaymentRequest, claims?: ClaimSources): NotificationText {
+  const words = copy.requestDeclined
+  const amount = shareRequestAmount(request)
+  const { note } = request
+  return {
+    title: fmt(words.title, {
+      who: (claims && claimPayer(request, claims)) ?? copy.claimedPaid.someone,
+    }),
+    description: note ? fmt(words.amountFor, { amount, note }) : fmt(words.amount, { amount }),
+  }
+}
+
 /** The toast's line for a notification: its own, else "Title: description". */
 export const toastLine = (text: NotificationText): string =>
   text.toast ?? fmt(copy.panel.toast, text)
@@ -578,6 +591,8 @@ export function notificationText(
     }
     case "claimedPaid":
       return claimedPaidText(about.request, claims)
+    case "requestDeclined":
+      return requestDeclinedText(about.request, claims)
     case "paylinkClaimed": {
       const { link } = about
       const to = link.flavor !== "direct" && link.to ? fmt(copy.paylink.to, { to: link.to }) : ""

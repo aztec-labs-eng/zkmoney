@@ -37,7 +37,10 @@ import {
   readClaimFpcIdentityCatalog,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { resolveSignInTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
+import {
+  resolveSignInTag,
+  verifyTag,
+} from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import { lookupPasskeyByTag } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
 import { claimTag } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { defineChain, parseUnits, type Address, type PublicClient } from "viem"
@@ -374,7 +377,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       ...(second && { second }),
     })
     addRuns = () => addRunsOn(session)
-    const claims = page.splitBill ? splitClaims(session) : undefined
+    const claims = splitClaims(session)
     // Exports the background transfer-check bundle to the native host after each sync.
     const l1CacheKey = `acct/transferCheckL1/${account.getAddress().toString().toLowerCase()}`
     const stopTransferChecks = exportTransferChecks({
@@ -390,7 +393,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       contractService: contracts,
       scannedMessages: () => scannedMessages(session.db),
       requests: () => session.requests.all(),
-      ...(claims && { claims }),
+      claims,
+      splits: page.splitBill === true,
+      tag,
+      addressOf: async (of) => (await verifyTag(session.page, of))?.l2Address ?? null,
       l1Url: ctx.l1RpcUrl,
       l1Head: () => ctx.page.chain.l1Client().getBlockNumber(),
       deployment: () => ctx.page.chain.oxideDeployment.read(),
@@ -463,6 +469,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       savings: savingsFeed,
       moveTiming,
       previousAccount: session.savedPreviousAccount.address,
+      claims,
     })
     const savings = openSavings(
       session.milestones,
@@ -494,6 +501,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         phoneKeyListed,
       },
       claims,
+      page.splitBill,
     )
     const kept: KeptAccount = {
       version: 1,
@@ -544,6 +552,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       requests: {
         declineRequest: ({ id }) => declineRequestById(session, id),
         cancelRequest: ({ id }) => cancelRequestById(session, id),
+        confirmRequest: async ({ id }) => (await session.requests.markPaidOutside(id)).applied,
         retryRequest: async ({ id }) => {
           await retryRequestById(session, id)
           return null

@@ -13,13 +13,13 @@ export interface NotificationItem {
   /** Work still in flight: it cannot be cleared. */
   pending: boolean
   read: boolean
-  /** Where it opens: the Activity row the web's bell opens, a split's page or Account protection. */
+  /** Where it opens: the Activity row the web's bell opens, a chat, a split's page or Account protection. */
   opens?: NotificationOpens
 }
 
 /**
- * Where an entry opens: an Activity row, found as the web's bell finds it, a split's page, or
- * Account protection. Hashes match in any case.
+ * Where an entry opens: an Activity row, found as the web's bell finds it, a person's chat, a
+ * split's page, or Account protection. Hashes match in any case.
  */
 export type NotificationOpens =
   /** The row whose transaction it is: a transfer, a paylink, or a withdrawal's or Savings move's burn. */
@@ -36,6 +36,8 @@ export type NotificationOpens =
   | { withdrawal: string; tx?: string }
   /** A request link's row by the request's id: its own, or the receive that paid it. */
   | { request: string }
+  /** The chat with whoever holds this @tag, and the account that a request to them reached. */
+  | { chat: string; address?: string }
   /** A split's page, by its index. */
   | { split: number }
   /** Account protection, where a key's add shows its row, in place of the web's Passkeys sheet. */

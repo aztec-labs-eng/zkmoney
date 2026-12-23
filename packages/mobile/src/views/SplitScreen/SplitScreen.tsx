@@ -35,6 +35,7 @@ import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { splitFailureWords } from "../../logic/splits/splits"
 import { rowTime } from "../../logic/time/time"
+import { ConfirmPayment } from "../ConfirmPayment/ConfirmPayment"
 import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
 import { CodeAction, FullScreenCode } from "../FullScreenCode/FullScreenCode"
 import { copy as txCopy } from "../TxDetailSheet/TxDetailSheet.copy"
@@ -89,18 +90,6 @@ function shareRow(row: EngineSplitShareRow, even: boolean, now: number): ShareRo
       ...(row.markable && { settle: claimed ? copy.confirm : copy.markPaid }),
     },
   }
-}
-
-/** The confirm sheet's words: a payer says they paid another way, or nobody said anything. */
-function confirmBody(row: EngineSplitShareRow): string {
-  const values = { name: row.title, amount: row.amount }
-  if (row.status !== "claimed") return fill(copy.markBody, { amount: row.amount })
-  const { method } = row
-  if (!method) return fill(copy.confirmBodyAnotherWay, values)
-  return fill(method.kind === "bank" ? copy.confirmBody : copy.confirmBodyApp, {
-    ...values,
-    method: method.inline,
-  })
 }
 
 const failedWords = (page: EngineSplitPage, kind: "confirm" | "cancel", line: string) =>
@@ -387,26 +376,6 @@ export function SplitPageSheet({
   const close = busy
     ? undefined
     : () => void engine.request("splitPageAction", { action: "closeSheet" })
-  const pair = (secondary: string, primary: string, danger: boolean, onPrimary: () => void) => (
-    <View style={styles.buttons}>
-      <View style={styles.half}>
-        <Button
-          buttonStyle="secondary"
-          title={secondary}
-          isDisabled={busy}
-          onPress={() => close?.()}
-        />
-      </View>
-      <View style={styles.half}>
-        <Button
-          {...(danger && { buttonStyle: "danger" as const })}
-          title={primary}
-          busy={busy}
-          onPress={onPrimary}
-        />
-      </View>
-    </View>
-  )
   if (sheet.kind === "cancel") {
     const failed = failedWords(page, "cancel", copy.cancelFailed)
     const cancel = async () => {
@@ -421,31 +390,39 @@ export function SplitPageSheet({
           {txCopy.cancelRequest.warning}
         </Text>
         {failed && <Announced tone="bad">{failed}</Announced>}
-        {pair(txCopy.cancelRequest.keep, txCopy.cancelRequest.cancel, true, () => void cancel())}
+        <View style={styles.buttons}>
+          <View style={styles.half}>
+            <Button
+              buttonStyle="secondary"
+              title={txCopy.cancelRequest.keep}
+              isDisabled={busy}
+              onPress={() => close?.()}
+            />
+          </View>
+          <View style={styles.half}>
+            <Button
+              buttonStyle="danger"
+              title={txCopy.cancelRequest.cancel}
+              busy={busy}
+              onPress={() => void cancel()}
+            />
+          </View>
+        </View>
       </Sheet>
     )
   }
   if (!row) return null
-  const claimed = row.status === "claimed"
   const failed = failedWords(page, "confirm", copy.confirmFailed)
   return (
     <Sheet onClose={close}>
-      <SheetHead title={claimed ? copy.confirmTitle : copy.markTitle} />
-      <Text tone="secondary">{confirmBody(row)}</Text>
-      <DetailRows
-        rows={[
-          [copy.from, row.title],
-          [copy.amount, row.amount],
-          ...(row.method ? [[copy.paidInto, row.method.account] as const] : []),
-        ]}
+      <ConfirmPayment
+        claim={row}
+        claimed={row.status === "claimed"}
+        busy={busy}
+        failure={failed && <Announced tone="bad">{failed}</Announced>}
+        onConfirm={() => void engine.request("splitPageAction", { action: "confirm" })}
+        onClose={() => close?.()}
       />
-      {failed && <Announced tone="bad">{failed}</Announced>}
-      {pair(
-        copy.notYet,
-        claimed ? copy.yesArrived : copy.markPaid,
-        false,
-        () => void engine.request("splitPageAction", { action: "confirm" }),
-      )}
     </Sheet>
   )
 }

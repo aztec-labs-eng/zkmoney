@@ -1,10 +1,13 @@
-//! Payment requests that a contact posted to the account on the Noticeboard, and a payer's reports
-//! that they paid one of the account's another way.
+//! Payment requests and split shares that a contact posted to the account on the Noticeboard, and
+//! what the payers of the account's own requests answer: a decline, or that they paid another way.
 //!
 //! Reads what sdk `AccountMessages` seals and front-core `requestMessages` encodes. A contact with
 //! history writes under tags of the pair's shared secret, and any other under a tag of the
 //! recipient's address. `requests.fixture.json` holds posts the sdk sealed, which both sides open.
 
+use std::collections::BTreeMap;
+
+use acvm_blackbox_solver::keccakf1600;
 use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit};
 use ark_ec::CurveGroup;
 use ark_ff::PrimeField;
@@ -14,7 +17,7 @@ use ed25519_dalek::{Signature, SigningKey, VerifyingKey};
 use hkdf::Hkdf;
 use sha2::{Digest, Sha256};
 
-use crate::field::{fr_be, fr_hex, point_from_x_positive, xy, Fr, GScalar};
+use crate::field::{fr_be, fr_hex, fr_to_hex, point_from_x_positive, xy, Fr, GScalar};
 use crate::poseidon2::hash_with_sep;
 
 type Aes256Ctr = ctr::Ctr128BE<aes::Aes256>;
@@ -22,10 +25,11 @@ type Aes256Ctr = ctr::Ctr128BE<aes::Aes256>;
 /// Indexes of a contact's sequence read at a time, as sdk `SEQUENCE_WINDOW`.
 pub const WINDOW: u64 = 4;
 
-/// sdk linkLocator.ts "LKSE" and "LKTG", and `LinkKind.Request`.
+/// sdk linkLocator.ts "LKSE" and "LKTG", and `LinkKind`'s `Request` and `Split`.
 const SECRET_SEPARATOR: u64 = 0x4c4b5345;
 const TAG_SEPARATOR: u64 = 0x4c4b5447;
-const KIND: u8 = 2;
+const REQUEST_LINK: u8 = 2;
+const SPLIT_LINK: u8 = 4;
 const ENVELOPE_VERSION: u8 = 1;
 
 const LOG_FIELDS: usize = 15;
@@ -36,10 +40,20 @@ const DATA_OFFSET: usize = 98;
 /// The sender's address and its MAC, which open a first message.
 const SENDER_BYTES: usize = 48;
 
-/// front-core `requestMessages`: the format, and the types of a request and a payer's report.
+/// sdk linkRecord.ts: version (4) ‖ publish id (4) ‖ index ‖ count open each part of a record.
+const PART_HEADER_BYTES: usize = 10;
+const MAX_PARTS: u8 = 4;
+
+/// front-core `requestMessages`: the format and the types.
 const MESSAGE_FORMAT: u64 = 1;
 const REQUEST: u64 = 1;
+const SPLIT_SHARE: u64 = 3;
+const DECLINED: u64 = 4;
 const PAID_ANOTHER_WAY: u64 = 5;
+/// front-core `splitCodec`: the format, a payer who is a tag, and a share still owed.
+const SPLIT_FORMAT: u64 = 1;
+const TAG_PAYER: u64 = 1;
+const OWED: u64 = 0;
 /// front-core `requestInlineCodec`, format 3.
 const PACKET_FORMAT: u64 = 3;
 
@@ -51,6 +65,25 @@ pub struct Request {
     pub network_id: String,
     pub token: Fr,
     pub note: Option<String>,
+}
+
+/// A share of the split under `seed`, by its place in the split's list.
+#[derive(Debug, PartialEq)]
+pub struct Share {
+    pub seed: [u8; 16],
+    pub index: u8,
+}
+
+/// What one share of a split asks for, off the split's record.
+#[derive(Debug, PartialEq)]
+pub struct OwedShare {
+    pub payer_tag: String,
+    pub requester_tag: String,
+    /// The account the requester pinned, if any.
+    pub requester: Option<Fr>,
+    pub amount: u128,
+    pub token: Fr,
+    pub note: String,
 }
 
 fn hash(label: &str, parts: &[&[u8]]) -> [u8; 32] {
@@ -74,10 +107,12 @@ pub fn first_tag(recipient: Fr) -> Fr {
     Fr::from_be_bytes_mod_order(&hash("first", &[&fr_be(&recipient)]))
 }
 
-/// One post under a secret both sides hold: the tag it goes under, and the seed that opens it.
+/// A place on the Noticeboard or the LinkLocator: the tag its posts go under, and the seed that
+/// opens them.
 pub struct Slot {
     pub tag: Fr,
     seed: [u8; 16],
+    kind: u8,
 }
 
 /// The posts `from` sends the account at `indexes`, in order. None when `from` is no account.
@@ -107,11 +142,21 @@ pub fn answer_slot(id: Fr) -> Slot {
 
 fn slot_of(secret: &[u8; 32]) -> Slot {
     let seed = seed_of(SigningKey::from_bytes(secret).verifying_key().as_bytes());
+    link_slot(REQUEST_LINK, seed)
+}
+
+/// Where the LinkLocator holds the record of the split under `seed`.
+pub fn split_slot(seed: [u8; 16]) -> Slot {
+    link_slot(SPLIT_LINK, seed)
+}
+
+fn link_slot(kind: u8, seed: [u8; 16]) -> Slot {
     let value = Fr::from(u128::from_be_bytes(seed));
-    let secret = hash_with_sep(&[Fr::from(KIND), value], SECRET_SEPARATOR);
+    let secret = hash_with_sep(&[Fr::from(kind), value], SECRET_SEPARATOR);
     Slot {
         tag: hash_with_sep(&[secret], TAG_SEPARATOR),
         seed,
+        kind,
     }
 }
 
@@ -139,7 +184,7 @@ pub fn open_slot(slot: &Slot, payload: &[Fr]) -> Option<Vec<u8>> {
     let mut envelope = bytes_of(payload.get(..LOG_FIELDS)?)?;
     let (nonce, plain) = envelope.split_at_mut(NONCE_BYTES);
     let mut info = b"zk.money link cipher".to_vec();
-    info.extend([ENVELOPE_VERSION, KIND]);
+    info.extend([ENVELOPE_VERSION, slot.kind]);
     let mut key = [0u8; 32];
     Hkdf::<Sha256>::new(None, &slot.seed)
         .expand(&info, &mut key)
@@ -155,7 +200,7 @@ pub fn open_slot(slot: &Slot, payload: &[Fr]) -> Option<Vec<u8>> {
         return None;
     }
     let mut signed = b"zk.money link".to_vec();
-    signed.extend([ENVELOPE_VERSION, KIND]);
+    signed.extend([ENVELOPE_VERSION, slot.kind]);
     signed.extend_from_slice(data);
     let signature = Signature::from_slice(&plain[34..DATA_OFFSET]).ok()?;
     VerifyingKey::from_bytes(&public_key)
@@ -191,23 +236,141 @@ fn open(key: &[u8; 32], sealed: &[u8]) -> Option<Vec<u8>> {
         .ok()
 }
 
-/// The one field of a message of type `kind`, or None for any other message.
-fn field_of(bytes: &[u8], kind: u64) -> Option<Cbor> {
+/// The `N` fields of a message of type `kind`, or None for any other message.
+fn fields_of<const N: usize>(bytes: &[u8], kind: u64) -> Option<[Cbor; N]> {
     let message: Cbor = ciborium::from_reader(bytes).ok()?;
-    let [format, found, field] = message.as_array()?.as_slice() else {
+    let [format, found, fields @ ..] = message.as_array()?.as_slice() else {
         return None;
     };
-    (uint(format)? == MESSAGE_FORMAT && uint(found)? == kind).then(|| field.clone())
+    if uint(format)? != MESSAGE_FORMAT || uint(found)? != kind {
+        return None;
+    }
+    fields.to_vec().try_into().ok()
 }
 
 /// The requester's pay method that a payer says they paid with.
 pub fn decode_report(bytes: &[u8]) -> Option<u64> {
-    uint(&field_of(bytes, PAID_ANOTHER_WAY)?).filter(|method| (1..=255).contains(method))
+    let [method] = fields_of(bytes, PAID_ANOTHER_WAY)?;
+    uint(&method).filter(|method| (1..=255).contains(method))
 }
 
-/// The request `bytes` holds, or None for a split share, a decline or anything else.
+/// The id of the request its payer declines.
+pub fn decode_decline(bytes: &[u8]) -> Option<String> {
+    let [id] = fields_of(bytes, DECLINED)?;
+    Some(format!("0x{}", hex::encode(fixed::<32>(&id)?)))
+}
+
+/// The split share a requester asks the account for.
+pub fn decode_share(bytes: &[u8]) -> Option<Share> {
+    let [seed, index] = fields_of(bytes, SPLIT_SHARE)?;
+    Some(Share {
+        seed: fixed(&seed)?,
+        index: uint(&index)?.try_into().ok()?,
+    })
+}
+
+/// front-core `splitShareRequestId`: the keccak256 of its label, the seed and the index, as a field.
+pub fn share_id(share: &Share) -> String {
+    let mut block = [0u8; 136];
+    let text = [b"zk.money:split-share", &share.seed[..], &[share.index]].concat();
+    block[..text.len()].copy_from_slice(&text);
+    block[text.len()] = 0x01;
+    block[135] |= 0x80;
+    let mut state = [0u64; 25];
+    for (lane, bytes) in state.iter_mut().zip(block.chunks_exact(8)) {
+        *lane = u64::from_le_bytes(bytes.try_into().unwrap());
+    }
+    let state = keccakf1600(state).expect("keccak");
+    let digest: Vec<u8> = state[..4]
+        .iter()
+        .flat_map(|lane| lane.to_le_bytes())
+        .collect();
+    fr_to_hex(&Fr::from_be_bytes_mod_order(&digest))
+}
+
+/// sdk `latestLinkRecord`: the newest complete record among a link's opened `parts`, each with its
+/// block. The later publish wins a tied version.
+pub fn latest_record(parts: &[(u64, Vec<u8>)]) -> Option<Vec<u8>> {
+    struct Publish<'a> {
+        count: u8,
+        block: u64,
+        parts: BTreeMap<u8, &'a [u8]>,
+    }
+    let mut publishes: BTreeMap<[u8; 8], Publish> = BTreeMap::new();
+    for (block, bytes) in parts {
+        let Some((header, chunk)) = bytes.split_at_checked(PART_HEADER_BYTES) else {
+            continue;
+        };
+        let (index, count) = (header[8], header[9]);
+        if header[..4] == [0; 4] || !(1..=MAX_PARTS).contains(&count) || index >= count {
+            continue;
+        }
+        let publish = publishes
+            .entry(header[..8].try_into().unwrap())
+            .or_insert(Publish {
+                count,
+                block: *block,
+                parts: BTreeMap::new(),
+            });
+        if publish.count != count {
+            continue;
+        }
+        publish.block = publish.block.max(*block);
+        publish.parts.insert(index, chunk);
+    }
+    publishes
+        .iter()
+        .filter(|(_, p)| p.parts.len() == usize::from(p.count))
+        .max_by_key(|(key, p)| (key[..4].to_vec(), p.block))
+        .map(|(_, p)| p.parts.values().copied().collect::<Vec<_>>().concat())
+}
+
+/// The share at `index` of the split that `record` holds, or None once nobody owes it.
+pub fn decode_owed(record: &[u8], index: u8) -> Option<OwedShare> {
+    let split: Cbor = ciborium::from_reader(record).ok()?;
+    let [format, _, note, token, requester, _, shares, _, _, cancelled] =
+        split.as_array()?.as_slice()
+    else {
+        return None;
+    };
+    let [address, ..] = token.as_array()?.as_slice() else {
+        return None;
+    };
+    let [requester_tag, pinned, ..] = requester.as_array()?.as_slice() else {
+        return None;
+    };
+    let share = shares.as_array()?.get(usize::from(index))?;
+    let [payer, who, amount, state] = share.as_array()?.as_slice() else {
+        return None;
+    };
+    if uint(format)? != SPLIT_FORMAT
+        || cancelled.as_bool()?
+        || uint(payer)? != TAG_PAYER
+        || uint(state)? != OWED
+    {
+        return None;
+    }
+    let requester = match pinned {
+        Cbor::Null => None,
+        pinned => Some(Fr::from_be_bytes_mod_order(&fixed::<32>(pinned)?)),
+    };
+    let amount = untagged(amount).as_bytes()?;
+    let mut padded = [0u8; 16];
+    padded[16usize.checked_sub(amount.len())?..].copy_from_slice(amount);
+    let amount = u128::from_be_bytes(padded);
+    (amount > 0).then_some(OwedShare {
+        payer_tag: who.as_text()?.to_string(),
+        requester_tag: requester_tag.as_text()?.to_string(),
+        requester,
+        amount,
+        token: Fr::from_be_bytes_mod_order(&fixed::<32>(address)?),
+        note: note.as_text()?.to_string(),
+    })
+}
+
+/// The request `bytes` holds, or None for any other message.
 pub fn decode(bytes: &[u8]) -> Option<Request> {
-    let packet = field_of(bytes, REQUEST)?;
+    let [packet] = fields_of(bytes, REQUEST)?;
     let packet: Cbor = ciborium::from_reader(untagged(&packet).as_bytes()?.as_slice()).ok()?;
     let map = untagged(&packet).as_map()?;
     let get = |key: u64| {
@@ -240,6 +403,10 @@ fn untagged(value: &Cbor) -> &Cbor {
         Cbor::Tag(_, inner) => inner,
         _ => value,
     }
+}
+
+fn fixed<const N: usize>(value: &Cbor) -> Option<[u8; N]> {
+    untagged(value).as_bytes()?.as_slice().try_into().ok()
 }
 
 fn uint(value: &Cbor) -> Option<u64> {

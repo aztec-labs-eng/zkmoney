@@ -25,6 +25,7 @@ import {
   type FeedSources,
   type LinkOrigins,
   type PaylinkRecord,
+  type PaymentRequest,
   type ReadonlyStore,
   type Registrations,
   type SipaDeposit,
@@ -40,6 +41,9 @@ import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import copy from "@obsidion/wallet-features/activity/activityRow.copy"
 import requestCopy from "@obsidion/wallet-features/contacts/RequestDetailModal/RequestDetailModal.copy"
 import { requestPostState } from "@obsidion/wallet-features/flows/contacts/requestPosts"
+import type { ClaimSources } from "@obsidion/wallet-features/flows/notifications/notificationText"
+import { requestLinkRow, shareWhoTitle } from "@obsidion/wallet-features/flows/splits/splitPage"
+import { shareLine } from "@obsidion/wallet-features/splits/shareWords"
 import { fmt } from "@obsidion/wallet-features/fmt"
 import { usdFigure } from "@obsidion/wallet-features/format"
 import { usdCents } from "@obsidion/wallet-features/money"
@@ -60,11 +64,18 @@ import {
   txRow,
 } from "@obsidion/wallet-features/flows/activity/activityRows"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
-import type { ActivityItem, Counterparty, EngineActivity, EngineChats } from "../protocol"
+import type {
+  ActivityItem,
+  Counterparty,
+  EngineActivity,
+  EngineChats,
+  RequestClaim,
+} from "../protocol"
 import { chatLines, chatPeople, type PostOf } from "./chats"
 import { recordDecimals } from "./deposits"
 import { walletNames, type WalletNames } from "./ensNames"
 import type { ContactAsk } from "./requestNotices"
+import { wayWords } from "./splitPage"
 import { savingsMoveRow, type MoveRowContext, type SavingsFeedContext } from "./savings"
 
 export interface ActivityDeps {
@@ -106,6 +117,8 @@ export interface ActivityDeps {
   moveTiming: ReadonlyStore<QueryState<SavingsMoveTiming>>
   /** A rotated wallet's previous account, whose deposits and moves the feed tells apart. */
   previousAccount: ReadonlyStore<string | undefined>
+  /** What names a payer who says they paid a request another way, and that way. */
+  claims: ReadonlyStore<ClaimSources>
 }
 
 export interface AccountActivity {
@@ -162,6 +175,33 @@ const postsOf =
   (request) =>
     loaded ? requestPostState(request, records) : undefined
 
+/** What an open request's payer says they paid another way. A split's share has it on its own page. */
+function claimOf(
+  request: PaymentRequest,
+  { methods, contacts }: ClaimSources,
+): RequestClaim | undefined {
+  if (!request.claimedPaid || request.split) return undefined
+  const {
+    who,
+    amount: atomic,
+    method,
+  } = requestLinkRow(request, { deposits: [], rows: [], methods })
+  const amount = usdCents({ atomic, decimals: request.tokenDecimals })
+  const way = method && wayWords(method)
+  const line = shareLine({
+    status: "claimed",
+    amount,
+    ...(way && { method: way }),
+    even: atomic === 0n,
+  })
+  return {
+    title: shareWhoTitle(who, contacts),
+    line: line ?? "",
+    ...(atomic > 0n && { amount }),
+    ...(way && { method: way }),
+  }
+}
+
 /** The account's feed, in the words the app lists. */
 export function openActivity(deps: ActivityDeps): AccountActivity {
   const { wallet, account } = deps
@@ -198,8 +238,8 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
     deps.ensName,
   )
   const read = derived(
-    [selected, names, deps.moveTiming, deps.clock] as const,
-    (selection, ensNames, timing, now) => {
+    [selected, names, deps.moveTiming, deps.clock, deps.claims] as const,
+    (selection, ensNames, timing, now, claims) => {
       const { sources, rows, feed, savings } = selection
       const items = activityItems(
         feed.items,
@@ -211,6 +251,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         { readsFills: deps.readsFills, names: ensNames },
         { ...(timing.status === "ready" && { timing: timing.value }), now },
         postsOf(sources.operations),
+        (request) => claimOf(request, claims),
       )
       return { ...selection, items, ensNames }
     },
@@ -425,6 +466,8 @@ export function activityItems(
   /** What a Savings move's time left is counted from. */
   moves: Omit<MoveRowContext, "webWallet"> = {},
   postOf: PostOf = () => undefined,
+  /** What an open request's payer says they paid another way. */
+  claimed: (request: PaymentRequest) => RequestClaim | undefined = () => undefined,
 ): ActivityItem[] {
   const listed = items.flatMap((item): ActivityItem[] => {
     const base = { id: item.id, ts: item.ts, direction: item.direction, pending: item.pending }
@@ -562,6 +605,7 @@ export function activityItems(
         }
         const row = requestRow(item)
         const post = item.kind === "request" ? postOf(item.request) : undefined
+        const claim = item.kind === "request" ? claimed(item.request) : undefined
         const sending = post === "sending" || post === "failed" ? post : undefined
         return [
           {
@@ -574,6 +618,7 @@ export function activityItems(
             kind: "request",
             paid: item.kind === "paidLink",
             link: item.kind === "paidLink" || item.role === "outgoingLink",
+            ...(claim && { claim }),
             ...(item.kind === "request" && item.detected && { detected: true as const }),
             ...(item.kind === "request" &&
               item.role === "outgoingContact" && {

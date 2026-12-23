@@ -9,7 +9,6 @@ import {
   type NotificationSources,
   type OperationRecord,
   type PaymentRequest,
-  type ReadonlyStore,
   type SipaDeposit,
   type SplitRecord,
   type TokenTransaction,
@@ -316,7 +315,7 @@ describe("openNotifications", () => {
     list.close()
   })
 
-  it("leaves out a contact's request, a split share or not, and a payer's word that they paid", async () => {
+  it("leaves out a contact's request, a split share or not, and lists a payer's word that they paid a link", async () => {
     const db = openDatabase(memoryBackend())
     const notifications = createNotifications({ db, now: () => NOW })
     const operations = createOperations({ db, now: () => NOW })
@@ -381,10 +380,74 @@ describe("openNotifications", () => {
       true,
     )
     await vi.waitFor(() =>
-      expect(list.list.get().items.map(({ id }) => id)).toEqual(["operation:send-3"]),
+      expect(list.list.get().items.map(({ id }) => id)).toEqual([
+        "operation:send-3",
+        `claimed-paid:${claimed.id}`,
+      ]),
     )
     off()
     list.close()
+  })
+
+  it("lists a decline, which opens the payer's chat, or the split in a page that opens splits", async () => {
+    const db = openDatabase(memoryBackend())
+    const notifications = createNotifications({ db, now: () => NOW })
+    const operations = createOperations({ db, now: () => NOW })
+    await Promise.all([notifications.ready, operations.ready])
+    const declined: PaymentRequest = {
+      id: "0x01",
+      contactTag: "cara",
+      payerAddress: "0x0c",
+      asset: "USDC",
+      direction: "outgoing",
+      kind: "contact",
+      status: "declined",
+      createdAt: NOW - 1_000,
+      declinedAt: NOW - 400,
+      amountAtomic: "10000000",
+      tokenDecimals: 6,
+    }
+    const share = {
+      ...declined,
+      id: "0x02",
+      declinedAt: NOW - 500,
+      split: { index: 2, share: 0 },
+    }
+    const seconds = memoryStore(NOW)
+    const sources = { ...SOURCES, requests: [declined, share] }
+    const session = {
+      bell: bell(memoryStore(sources), memoryStore({ settled: true }), notifications, seconds),
+      notifications,
+      operations,
+      db,
+    }
+    const claims = memoryStore<ClaimSources>({ methods: [], splits: [], contacts: [] }).readonly
+    const [all, without] = [true, false].map((splits) =>
+      openNotifications(
+        session,
+        { now: () => NOW, seconds: seconds.readonly },
+        memoryStore<readonly ContactAsk[]>([]).readonly,
+        memoryStore<readonly string[] | undefined>([]).readonly,
+        undefined,
+        claims,
+        splits,
+      ),
+    )
+    const off = all!.list.subscribe(() => {})
+    const ids = [{ id: "request-declined:0x01" }, { id: "request-declined:0x02" }]
+    await notifications.observe(ids, [], NOW, true)
+    const chat = {
+      opens: { chat: "cara", address: "0x0c" },
+      title: expect.stringContaining("cara"),
+    }
+    await vi.waitFor(() =>
+      expect(all!.list.get().items).toMatchObject([chat, { opens: { split: 2 } }]),
+    )
+    expect(without!.list.get().items).toMatchObject([chat])
+    expect(without!.list.get().items).toHaveLength(1)
+    off()
+    all!.close()
+    without!.close()
   })
 
   it("lists a payer's word that they paid a split's share, naming them, in a page that opens splits", async () => {
@@ -414,17 +477,19 @@ describe("openNotifications", () => {
       db,
     }
     const dinner = { index: 2, shares: [{ payer: { name: "Cara" } }] } as unknown as SplitRecord
-    const opened = (claims?: ReadonlyStore<ClaimSources>) =>
+    const claims = memoryStore<ClaimSources>({ methods: [], splits: [dinner], contacts: [] })
+    const opened = (splits: boolean) =>
       openNotifications(
         session,
         { now: () => NOW, seconds: seconds.readonly },
         memoryStore<readonly ContactAsk[]>([]).readonly,
         memoryStore<readonly string[] | undefined>([]).readonly,
         undefined,
-        claims,
+        claims.readonly,
+        splits,
       )
-    const list = opened(memoryStore({ methods: [], splits: [dinner], contacts: [] }).readonly)
-    const without = opened()
+    const list = opened(true)
+    const without = opened(false)
     const off = list.list.subscribe(() => {})
     await notifications.observe([{ id: `claimed-paid:${claimed.id}` }], [], NOW, true)
     await vi.waitFor(() =>

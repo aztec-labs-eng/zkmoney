@@ -229,6 +229,35 @@ describe("a payer's word that they paid", () => {
   })
 })
 
+describe("a payer's decline", () => {
+  const declined = (request: Record<string, unknown>) =>
+    notificationText(
+      {
+        about: {
+          kind: "requestDeclined",
+          request: { amountAtomic: "20000000", tokenDecimals: 6, contactTag: "ada", ...request },
+        },
+      } as unknown as Pick<NotificationEntry, "about">,
+      undefined,
+      {
+        methods: [],
+        splits: [{ index: 4, shares: [{ payer: { tag: "mia" } }] }],
+        contacts: [],
+      } as unknown as ClaimSources,
+    )
+
+  it("names who declined, and what they were asked for", () => {
+    expect(declined({ note: "Dinner" })).toEqual({
+      title: fmt(copy.requestDeclined.title, { who: "@ada" }),
+      description: fmt(copy.requestDeclined.amountFor, { amount: "$20.00", note: "Dinner" }),
+    })
+    expect(declined({ contactTag: "mia", split: { index: 4, share: 0 } })).toEqual({
+      title: fmt(copy.requestDeclined.title, { who: "@mia" }),
+      description: fmt(copy.requestDeclined.amount, { amount: "$20.00" }),
+    })
+  })
+})
+
 describe("a vault move's burn", () => {
   const burn = (record: Partial<WithdrawalRecord>) =>
     ({ localId: "w1", phase: "done", amount: "25", startTime: 0, ...record } as WithdrawalRecord)

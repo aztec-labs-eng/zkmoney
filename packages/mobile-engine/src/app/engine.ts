@@ -135,7 +135,7 @@ export interface OpenedAccount extends Payments {
   contacts: AccountContacts
   /** Answers the open requests in a contact's chat. */
   requests: {
-    [M in "declineRequest" | "cancelRequest" | "retryRequest"]: (
+    [M in "declineRequest" | "cancelRequest" | "confirmRequest" | "retryRequest"]: (
       params: EngineRequests[M]["params"],
     ) => Promise<EngineRequests[M]["result"]>
   }
@@ -1536,6 +1536,7 @@ export function createEngine(deps: EngineDeps): Engine {
         signedIn().requests.declineRequest(request),
       ),
     cancelRequest: async (request) => signedIn().requests.cancelRequest(request),
+    confirmRequest: async (request) => signedIn().requests.confirmRequest(request),
     retryRequest: async (request) =>
       heldUntilSent("postRequest", "request", () => signedIn().requests.retryRequest(request)),
     renameL1Wallet: async (name) => signedIn().contacts.renameL1Wallet(name),

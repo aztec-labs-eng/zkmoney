@@ -19,6 +19,7 @@ bindgen = ["uniffi/cli"]
 
 [dependencies]
 acir_field = "1.0.0"
+acvm_blackbox_solver = "1.0.0"
 aes = "0.8"
 aes-gcm = "0.10"
 ark-bn254 = "0.6"

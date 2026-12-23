@@ -39,10 +39,12 @@ impl std::fmt::Display for CheckError {
 ///   `description` the bell shows for it:
 ///   - `transfer`: each authenticated incoming `Transfer` to the bundle's `recipient` in blocks
 ///     `fromBlock` to the node's tip. Its id is `<txHash>:<tagIndex>`.
-///   - `request`: each payment request for the account's token that one of `requests.contacts` posted
-///     in those blocks. Its id is the request's.
-///   - `claimedPaid`: each open split share in `requests.claims` whose payer reports that they paid
-///     another way. Its id is `claimed-paid:<request id>`.
+///   - `request`: each payment request or split share for the account's token that one of
+///     `requests.contacts` posted in those blocks. Its id is the request's.
+///   - `requestDeclined`: each open request in `requests.declines` whose payer declined it. Its id is
+///     `request-declined:<request id>`.
+///   - `claimedPaid`: each open request, request link or split share in `requests.claims` whose payer
+///     reports that they paid another way. Its id is `claimed-paid:<request id>`.
 ///   - `deposit`: each deposit in `pendingDeposits`, and each portal `Deposit` to one of the
 ///     account's deposit addresses in L1 blocks `l1FromBlock` to the L1 tip, once the L2 can claim
 ///     it. Its id is the L1→L2 message key.
@@ -51,11 +53,12 @@ impl std::fmt::Display for CheckError {
 /// - `bundle`: the same bundle with `fromBlock` past the tip, each sender's `next` index past its
 ///   last log, each contact's `next` past its last post, and each newly handshaked sender that delivered an authenticated transfer added.
 ///   `l1FromBlock` moves past the L1 tip, `pendingDeposits` holds each deposit the L2 cannot claim
-///   yet, released withdrawals are pruned from `withdrawals`, and reported shares from
-///   `requests.claims`.
+///   yet, and released withdrawals are pruned from `withdrawals`. Answered requests leave
+///   `requests.declines` and `requests.claims`, and `requests.shares` holds each split share whose
+///   split has no readable record yet.
 /// - `l1Error`: why the L1 checks failed. The transfers still report, and `l1FromBlock` stays.
-/// - `requestsError`: why the requests, or the shares, failed. The rest still reports, and what failed
-///   stays in `requests`.
+/// - `requestsError`: why the requests, the split shares or the reports failed. The rest still
+///   reports, and what failed stays in `requests`.
 ///
 /// The L1 checks run only when the bundle has `l1Url`. The check reads the next `DEFAULT_WINDOW`
 /// tags of each sender. Errors return `Err(CheckError::Failed { reason })`.

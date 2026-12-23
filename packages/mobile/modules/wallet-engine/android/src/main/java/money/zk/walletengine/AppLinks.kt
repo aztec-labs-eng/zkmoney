@@ -62,15 +62,42 @@ internal object AppLinks {
 }
 
 /**
- * Hears the app links Android opens the app with: a cold start's in the activity's intent, and a
+ * Holds the alert of the background check that the person tapped, until JavaScript takes it. Any app
+ * can start this one with the extra, which only opens an entry the account already lists. Used on
+ * the main thread only.
+ */
+internal object AlertInbox {
+  const val ENTRY = "money.zk.walletengine.ENTRY"
+
+  private var entry: String? = null
+  var onAlert: (() -> Unit)? = null
+
+  fun receive(intent: Intent?, restored: Boolean) {
+    val id = intent?.getStringExtra(ENTRY) ?: return
+    intent.removeExtra(ENTRY)
+    if (restored || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+    entry = id
+    onAlert?.invoke()
+  }
+
+  fun take(): String? = entry.also { entry = null }
+}
+
+/**
+ * Hears the alerts and the app links Android opens the app with: a cold start's in the activity's intent, and a
  * running app's in `onNewIntent`, as `MainActivity` is `singleTask`. The counterpart of
  * `UniversalLinkSubscriber` in `ios/UniversalLinks.swift`. A URL on any other scheme is not one
  * the app's intent filters name.
  */
 internal class AppLinkListener : ReactActivityLifecycleListener {
   override fun onCreate(activity: Activity, savedInstanceState: Bundle?) {
-    AppLinks.receive(activity.intent, restored = savedInstanceState != null)
+    val restored = savedInstanceState != null
+    AlertInbox.receive(activity.intent, restored)
+    AppLinks.receive(activity.intent, restored)
   }
 
-  override fun onNewIntent(intent: Intent?): Boolean = AppLinks.receive(intent, restored = false)
+  override fun onNewIntent(intent: Intent?): Boolean {
+    AlertInbox.receive(intent, restored = false)
+    return AppLinks.receive(intent, restored = false)
+  }
 }
