@@ -3,8 +3,10 @@
  * account's next details once a method is added, changed or removed.
  */
 import {
+  BANK_COUNTRIES,
   BANK_FORMATS,
   MAX_PAY_METHODS,
+  PAY_APP_IDS,
   bankFormatsFor,
   isBankCountry,
   nextPayMethodId,
@@ -99,6 +101,25 @@ export function payWayAccount(method: PayMethod): string {
   if (method.format === "czLocal") return [method.name, ...bankNumbers(method)].join(" · ")
   const key = (["account", "iban", "clabe", "cbu", "details"] as const).find((k) => fields[k])
   return key ? `${method.name} · ${shown(method, key, fields[key]!)}` : method.name
+}
+
+/** Every pay app, A to Z by name, as an app's picker lists them. */
+export const PAY_APPS: readonly PayApp[] = [...PAY_APP_IDS].sort((a, b) =>
+  copy.apps[a].localeCompare(copy.apps[b]),
+)
+
+/** A country's name in the device's language, by its ISO 3166 code: "Czechia". */
+export function countryNames(locales: readonly string[]): (code: string) => string {
+  const names = new Intl.DisplayNames([...locales, "en"], { type: "region" })
+  return (code) => names.of(code) ?? code
+}
+
+/** Every country a bank account can be in, by its name in the device's language, A to Z. */
+export function countryOptions(locales: readonly string[]): { code: string; name: string }[] {
+  const name = countryNames(locales)
+  return BANK_COUNTRIES.map((code) => ({ code, name: name(code) })).sort((a, b) =>
+    a.name.localeCompare(b.name),
+  )
 }
 
 /** The country a new bank account defaults to: the first of the device's locales that names one. */
