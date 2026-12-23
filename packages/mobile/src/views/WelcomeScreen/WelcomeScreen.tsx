@@ -31,6 +31,7 @@ import {
   themedStyles,
 } from "@obsidion/mobile-ds"
 import { DEMO_ENTRY } from "../../logic/demo/demoEntry"
+import { loudest } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
 import { PRIVACY_URL, TERMS_URL } from "../../logic/legal/legal"
 import type { RouteNote, SignInRoute } from "../../logic/passkey/passkey"
@@ -38,7 +39,7 @@ import type { Reports } from "../../logic/report/report"
 import type { KeptMissed, Welcome } from "../../logic/walletFirst/walletFirst"
 import { AccountRow } from "../AccountRow/AccountRow"
 import { DemoHold } from "../DemoHold/DemoHold"
-import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { failureOption, type TileOption } from "../FailureMessage/FailureMessage"
 import { copy } from "../WayInSheet/WayInSheet.copy"
 import { WayInNotice } from "../WayInNotice/WayInNotice"
 
@@ -290,62 +291,65 @@ export function WelcomeScreen({
       break
     }
   }
-  const lines = ready && [
-    trouble && <WayInNotice key="trouble" notice={trouble} reports={reports} />,
-    stopped && !failure && !signUp && (
-      <Callout
-        key="stopped"
-        tone="warn"
-        icon="arrow-clockwise"
-        title={copy.stopped.title}
-        body={copy.stopped.body}
-        announce
-      />
-    ),
-    closed && (
-      <Text key="closed" variant="caption" tone="secondary" align="center">
-        {copy.closed}
-      </Text>
-    ),
-    failure && (
-      <FailureMessage
-        key="failure"
-        failure={failure}
-        reports={reports}
-        words={failure.unreachable ? copy.offline : undefined}
-      />
-    ),
-    signUp && (
-      <FailureMessage
-        key="signUp"
-        failure={signUp.failure}
-        reports={reports}
-        words={
+  // One tile at a time, so two never tell the same trouble: the loudest, and of two as loud, the
+  // first. A sign-up, sign-in or Remove the person just tried comes before what the wallet does
+  // by itself.
+  const tile = loudest<TileOption>([
+    signUp &&
+      failureOption("signUp", {
+        failure: signUp.failure,
+        reports,
+        words:
           signUp.kind === "saved"
             ? copy.signUpSaved
             : signUp.kind === "failed"
             ? copy.signUpFailed
-            : undefined
-        }
-      />
-    ),
-    !failure && !signUp && unremoved && (
-      <FailureMessage
-        key="unremoved"
-        failure={unremoved.failure}
-        reports={reports}
-        words={copy.unremoved}
-        onRetry={unremoved.retry}
-      />
-    ),
-    !failure && !signUp && dataStayed && (
-      <FailureMessage
-        key="dataStayed"
-        failure={dataStayed}
-        reports={reports}
-        words={copy.dataStayed}
-        tone="warn"
-      />
+            : undefined,
+      }),
+    failure &&
+      failureOption("failure", {
+        failure,
+        reports,
+        words: failure.unreachable ? copy.offline : undefined,
+      }),
+    unremoved &&
+      failureOption("unremoved", {
+        failure: unremoved.failure,
+        reports,
+        words: copy.unremoved,
+        onRetry: unremoved.retry,
+      }),
+    trouble && {
+      tone: "warn",
+      node: <WayInNotice key="trouble" notice={trouble} reports={reports} />,
+    },
+    dataStayed &&
+      failureOption("dataStayed", {
+        failure: dataStayed,
+        reports,
+        words: copy.dataStayed,
+        tone: "warn",
+      }),
+    stopped && {
+      tone: "warn",
+      node: (
+        <Callout
+          key="stopped"
+          tone="warn"
+          icon="arrow-clockwise"
+          title={copy.stopped.title}
+          body={copy.stopped.body}
+          announce
+        />
+      ),
+    },
+  ])
+  const lines = ready && [
+    tile?.node,
+    closed && (
+      <Text key="closed" variant="caption" tone="secondary" align="center">
+        {copy.closed}
+      </Text>
     ),
     note && (
       <Text key="note" variant="fine" tone="secondary" align="center">

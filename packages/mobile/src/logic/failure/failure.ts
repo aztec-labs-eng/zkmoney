@@ -52,6 +52,23 @@ export const wordsTile = (
 export const offersReport = (failure: EngineFailure, copy: FailureCopy, shown: FailureTile) =>
   shown.tone === "bad" || failureTile(failure, copy).tone === "bad"
 
+/** How loud each tone is: a fault, then a wait or what can be tried again, then a result. */
+const LOUDNESS: Readonly<Record<FailureTile["tone"], number>> = { bad: 0, warn: 1, neutral: 2 }
+
+/**
+ * The one tile a screen shows of several it could show at once, so two never tell the same trouble:
+ * the loudest, and of two as loud, the first. What is absent counts for nothing.
+ */
+export function loudest<T extends Pick<FailureTile, "tone">>(
+  tiles: readonly (T | false | null | undefined)[],
+): T | undefined {
+  let chosen: T | undefined
+  for (const tile of tiles) {
+    if (tile && (!chosen || LOUDNESS[tile.tone] < LOUDNESS[chosen.tone])) chosen = tile
+  }
+  return chosen
+}
+
 /** A sentence or two as a tile's title and line: the first sentence, without its full stop, then the rest. */
 export function splitWords(words: string): Pick<FailureTile, "title" | "body"> {
   const [, first = words, rest] = /^(.+?[.!?])\s+(\S[\s\S]*)$/.exec(words.trim()) ?? []

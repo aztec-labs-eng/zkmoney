@@ -4,6 +4,7 @@ import {
   debugText,
   failureTile,
   failureWords,
+  loudest,
   offersReport,
   splitWords,
   wordsTile,
@@ -100,6 +101,28 @@ test("a fault's tile offers Report, and a wait or a result by its code does not,
   const fallback = failureTile({ code: "scan.incomplete" }, TILES)
   assert.equal(offersReport({ code: "scan.incomplete" }, TILES, fallback), true)
 })
+
+type Shown = { what: string; tone: "bad" | "warn" | "neutral" }
+const bootRetrying: Shown = { what: "boot retrying", tone: "warn" }
+const signInFailed: Shown = { what: "sign-in failed", tone: "bad" }
+const signInOffline: Shown = { what: "sign-in offline", tone: "warn" }
+const noPasskey: Shown = { what: "no passkey", tone: "neutral" }
+const loudestCases: [when: string, tiles: (Shown | false | undefined)[], shown?: Shown][] = [
+  [
+    "a fault outranks a warning listed before it",
+    [false, bootRetrying, signInFailed],
+    signInFailed,
+  ],
+  ["a warning outranks a result listed before it", [noPasskey, bootRetrying], bootRetrying],
+  ["of two as loud, the first shows", [signInOffline, bootRetrying], signInOffline],
+  ["a screen with no tile shows none", [false, undefined]],
+]
+
+for (const [when, tiles, shown] of loudestCases) {
+  test(`one tile at a time: ${when}`, () => {
+    assert.equal(loudest(tiles), shown)
+  })
+}
 
 const splitCases: [words: string, split: ReturnType<typeof splitWords>][] = [
   ["One sentence.", { title: "One sentence" }],

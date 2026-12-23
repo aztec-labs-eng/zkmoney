@@ -57,8 +57,9 @@ interface Props {
 /**
  * The notice on the payment the app carries once the pay sheet closed: the beat while the page
  * proves and sends, and a few seconds of "Sent" once the node has it. Below it, one on a queued
- * payment a restart dropped. Accounts, Wallet and Savings each show it under their balance, and
- * `PaymentVoice` says its result to VoiceOver.
+ * payment a restart dropped, which waits while the payment's own failure shows, so the two never
+ * stack. Accounts, Wallet and Savings each show it under their balance, and `PaymentVoice` says its
+ * result to VoiceOver.
  */
 export function PaymentNotice({
   payment,
@@ -98,7 +99,7 @@ export function PaymentNotice({
         }
       />
       <Tile
-        notice={lost}
+        notice={notice?.kind === "failed" ? undefined : lost}
         l1Wallets={l1Wallets}
         // A dropped move names no direction, and another chain's withdrawal can't reopen its network.
         onRetry={
@@ -125,7 +126,7 @@ export function PaymentVoice({
 }: Pick<Props, "payment" | "dropped" | "activity" | "l1Wallets" | "paused">) {
   const { notice, lost } = useNotices(payment, dropped, activity, paused)
   useHeard(notice, noticeVoiceKey(payment, notice), l1Wallets)
-  useHeard(lost, droppedVoiceKey(dropped), l1Wallets)
+  useHeard(notice?.kind === "failed" ? undefined : lost, droppedVoiceKey(dropped), l1Wallets)
   return null
 }
 

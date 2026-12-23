@@ -22,7 +22,7 @@ import {
 } from "@obsidion/mobile-ds"
 import { useSavingsMoveQuote } from "../../hooks/useSavingsMoveQuote"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
-import { failureTile, failureWords } from "../../logic/failure/failure"
+import { failureTile, failureWords, loudest } from "../../logic/failure/failure"
 import { fill, sentences } from "../../logic/fill/fill"
 import { TERMS_URL } from "../../logic/legal/legal"
 import { shownAmount } from "../../logic/pay/pay"
@@ -60,7 +60,7 @@ import {
 } from "../../logic/savings/savingsMove"
 import { copy } from "../../logic/savings/savingsMove.copy"
 import { AmountForm } from "../AmountForm/AmountForm"
-import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { FailureMessage, failureOption, type TileOption } from "../FailureMessage/FailureMessage"
 import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
 import { Held, Wait } from "../PaySheet/PaySheet"
 import { copy as payCopy } from "../PaySheet/PaySheet.copy"
@@ -249,21 +249,27 @@ export function SavingsMoveSheet({
           pricing={quoted.pricing}
           onConfirm={onConfirm}
         >
-          {failure && (
-            <FailureMessage
-              failure={failure}
-              reports={engine.reports}
-              words={moveFailureWords(failure, {
-                direction,
-                reached: false,
-                general: fill(failureWords(failure, failureCopy), { tag: "" }),
-              })}
-              tone={failureTile(failure, failureCopy).tone}
-            />
-          )}
-          {quoted.failure && (
-            <FailureMessage failure={quoted.failure} reports={engine.reports} onRetry={retry} />
-          )}
+          {
+            loudest<TileOption>([
+              failure &&
+                failureOption("failure", {
+                  failure,
+                  reports: engine.reports,
+                  words: moveFailureWords(failure, {
+                    direction,
+                    reached: false,
+                    general: fill(failureWords(failure, failureCopy), { tag: "" }),
+                  }),
+                  tone: failureTile(failure, failureCopy).tone,
+                }),
+              quoted.failure &&
+                failureOption("unpriced", {
+                  failure: quoted.failure,
+                  reports: engine.reports,
+                  onRetry: retry,
+                }),
+            ])?.node
+          }
         </Review>
       </Sheet>
     )

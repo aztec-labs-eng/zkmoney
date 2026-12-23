@@ -65,7 +65,7 @@ import {
 import type { Reports } from "../../logic/report/report"
 import { AmountForm } from "../AmountForm/AmountForm"
 import { useWithdrawNetworks, WithdrawRoute } from "../WithdrawRoute/WithdrawRoute"
-import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { failureOption, oneOf, type TileOption } from "../FailureMessage/FailureMessage"
 import { copy as noticeCopy } from "../PaymentNotice/PaymentNotice.copy"
 import { ReportAction } from "../ReportAction/ReportAction"
 import { SpeedPicker } from "../SpeedPicker/SpeedPicker"
@@ -472,6 +472,51 @@ export function PaySheet({
     : "…"
   // A held payment goes with the sheet.
   const close = held ? cancel : onClose
+  // One warning or error at a time: the loudest, and of two as loud, the one higher on the sheet.
+  const heldTile: TileOption | false = held && {
+    tone: "bad",
+    node: (
+      <Callout
+        key="held"
+        tone="bad"
+        title={copy.wait.held.title}
+        body={copy.wait.held.body}
+        announce
+        actions={[{ title: copy.wait.held.view, onPress: viewLast }]}
+      />
+    ),
+  }
+  const failed =
+    failure &&
+    failureOption("failure", {
+      failure,
+      reports: engine.reports,
+      ...(toTag && { tag: to.tag }),
+      ...(to.kind === "link" &&
+        failure.code === "tx.failed" && {
+          words: sentences(noticeCopy.failedLink, noticeCopy.failedBody),
+        }),
+    })
+  const unpriced =
+    quoted.failure &&
+    failureOption("unpriced", {
+      failure: quoted.failure,
+      reports: engine.reports,
+      // A bridge that couldn't price another chain's withdrawal has words of its own.
+      words:
+        quoted.failure.code === "bridge.quoteFailed" && !quoted.failure.unreachable
+          ? undefined
+          : withdrawCopy.feeFailed[quoted.failure.unreachable ? "offline" : "other"],
+      onRetry: quoted.retry,
+    })
+  const unarrived =
+    arriving.failure &&
+    failureOption("unarrived", {
+      failure: arriving.failure,
+      reports: engine.reports,
+      onRetry: arriving.retry,
+    })
+  const pick = oneOf([heldTile, failed, unpriced, unarrived])
   return (
     <Sheet onClose={close}>
       <AmountForm
@@ -577,26 +622,8 @@ export function PaySheet({
             : copy.link.note
         }
       >
-        {held && (
-          <Callout
-            tone="bad"
-            title={copy.wait.held.title}
-            body={copy.wait.held.body}
-            announce
-            actions={[{ title: copy.wait.held.view, onPress: viewLast }]}
-          />
-        )}
-        {failure && (
-          <FailureMessage
-            failure={failure}
-            reports={engine.reports}
-            {...(toTag && { tag: to.tag })}
-            {...(to.kind === "link" &&
-              failure.code === "tx.failed" && {
-                words: sentences(noticeCopy.failedLink, noticeCopy.failedBody),
-              })}
-          />
-        )}
+        {pick(heldTile)}
+        {pick(failed)}
         {/* Not while the chain is pending, which would show Ethereum in its place. */}
         {address && !networkPending && (
           <WithdrawRoute
@@ -627,26 +654,8 @@ export function PaySheet({
         {address && (
           <SpeedPicker speed={speed} decimals={balance?.decimals ?? 18} onPick={setPickedSpeed} />
         )}
-        {quoted.failure && (
-          <FailureMessage
-            failure={quoted.failure}
-            reports={engine.reports}
-            // A bridge that couldn't price another chain's withdrawal has words of its own.
-            words={
-              quoted.failure.code === "bridge.quoteFailed" && !quoted.failure.unreachable
-                ? undefined
-                : withdrawCopy.feeFailed[quoted.failure.unreachable ? "offline" : "other"]
-            }
-            onRetry={quoted.retry}
-          />
-        )}
-        {arriving.failure && (
-          <FailureMessage
-            failure={arriving.failure}
-            reports={engine.reports}
-            onRetry={arriving.retry}
-          />
-        )}
+        {pick(unpriced)}
+        {pick(unarrived)}
       </AmountForm>
     </Sheet>
   )

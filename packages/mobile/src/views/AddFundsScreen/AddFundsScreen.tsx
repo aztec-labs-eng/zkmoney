@@ -24,7 +24,7 @@ import {
   type Network,
 } from "../../logic/receive/receive"
 import { copy as receiveCopy } from "../../logic/receive/receive.copy"
-import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { failureOption, oneOf, type TileOption } from "../FailureMessage/FailureMessage"
 import { copy } from "./AddFundsScreen.copy"
 
 interface Props {
@@ -60,6 +60,45 @@ export function AddFundsScreen({ engine, onPick, onConnectWallet, onBack, testNe
   const shown = tokens && searchTokens(tokens, query)
   const test = network === "ethereum" ? testNetwork : undefined
   const name = test ?? copy.networks[network]
+  // One warning or error at a time: a list that didn't load outranks a network's warning.
+  const testWarning: TileOption | false = !!test && {
+    tone: "warn",
+    node: (
+      <Notice
+        key="test"
+        icon="info"
+        tone="warn"
+        title={receiveCopy.testWarning.title}
+        body={fill(receiveCopy.testWarning.body, { network: test })}
+      />
+    ),
+  }
+  const unloaded =
+    failure &&
+    failureOption("unloaded", {
+      failure,
+      reports: engine.reports,
+      onRetry: () => {
+        setFailure(undefined)
+        setAttempt((n) => n + 1)
+      },
+    })
+  const walletOnly: TileOption | false = network !== "ethereum" && {
+    tone: "warn",
+    node: (
+      <Notice
+        key="walletOnly"
+        icon="info"
+        tone="warn"
+        title={fill(copy.walletOnly, { network: name })}
+      >
+        <View style={styles.start}>
+          <TextButton label={copy.switchToEthereum} onPress={() => setNetwork("ethereum")} />
+        </View>
+      </Notice>
+    ),
+  }
+  const pick = oneOf([testWarning, unloaded, walletOnly])
   return (
     <>
       <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
@@ -77,14 +116,7 @@ export function AddFundsScreen({ engine, onPick, onConnectWallet, onBack, testNe
         current={network}
         onPick={(n) => setNetwork(n as Network)}
       />
-      {test && (
-        <Notice
-          icon="info"
-          tone="warn"
-          title={receiveCopy.testWarning.title}
-          body={fill(receiveCopy.testWarning.body, { network: test })}
-        />
-      )}
+      {pick(testWarning)}
       {/* The field grows to fill its column, and a page's body stretches to the screen. */}
       <View>
         <SearchField
@@ -122,24 +154,9 @@ export function AddFundsScreen({ engine, onPick, onConnectWallet, onBack, testNe
             <GradientSpinner />
           </View>
         )}
-        {failure && (
-          <FailureMessage
-            failure={failure}
-            reports={engine.reports}
-            onRetry={() => {
-              setFailure(undefined)
-              setAttempt((n) => n + 1)
-            }}
-          />
-        )}
+        {pick(unloaded)}
       </View>
-      {network !== "ethereum" && (
-        <Notice icon="info" tone="warn" title={fill(copy.walletOnly, { network: name })}>
-          <View style={styles.start}>
-            <TextButton label={copy.switchToEthereum} onPress={() => setNetwork("ethereum")} />
-          </View>
-        </Notice>
-      )}
+      {pick(walletOnly)}
     </>
   )
 }

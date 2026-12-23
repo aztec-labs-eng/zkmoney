@@ -22,7 +22,7 @@ import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { sentences } from "../../logic/fill/fill"
 import { isEthAddress, shortAddress, l1WalletAt } from "../../logic/withdraw/withdraw"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
-import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { failureOption, oneOf, type TileOption } from "../FailureMessage/FailureMessage"
 import { useWithdrawNetworks } from "../WithdrawRoute/WithdrawRoute"
 import { copy } from "./WithdrawScreen.copy"
 
@@ -62,6 +62,21 @@ export function WithdrawScreen({ engine, l1Wallets, onBack, onSend, onL1Wallet }
   // The warning shows unless the page confirms an earlier withdrawal there.
   const firstTime = !(quote?.valid && !quote.firstTime)
   const recipientLabel = l1WalletAt(l1Wallets, address)?.name || shortAddress(address)
+  // One warning or error at a time: a fee that couldn't be priced holds Send back, and the warning
+  // on a new address waits for the next price.
+  const newAddress: TileOption | false = firstTime && {
+    tone: "warn",
+    node: <Notice key="firstTime" compact icon="alert" tone="warn" title={copy.firstTime} />,
+  }
+  const unpriced =
+    failure &&
+    failureOption("unpriced", {
+      failure,
+      reports: engine.reports,
+      words: copy.feeFailed[failure.unreachable ? "offline" : "other"],
+      onRetry: retry,
+    })
+  const pick = oneOf([newAddress, unpriced])
 
   return (
     <>
@@ -141,16 +156,9 @@ export function WithdrawScreen({ engine, l1Wallets, onBack, onSend, onL1Wallet }
                 </View>
               </Card>
             </Pressable>
-            {firstTime && <Notice compact icon="alert" tone="warn" title={copy.firstTime} />}
+            {pick(newAddress)}
           </View>
-          {failure && (
-            <FailureMessage
-              failure={failure}
-              reports={engine.reports}
-              words={copy.feeFailed[failure.unreachable ? "offline" : "other"]}
-              onRetry={retry}
-            />
-          )}
+          {pick(unpriced)}
           {quote?.valid && (
             <View style={styles.foot}>
               <Button title={copy.send} onPress={() => onSend(address)} />

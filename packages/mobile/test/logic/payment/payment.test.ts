@@ -19,6 +19,7 @@ import {
   holdsNext,
   INCLUDED_WAIT_MS,
   linkStanding,
+  noticeFails,
   noticeHaptic,
   onWallet,
   paymentFigure,
@@ -509,6 +510,25 @@ test("the payment notice says a queued payment a restart dropped, a send's or a 
   })
 })
 
+test("the notice fails for a failed or dropped payment, not a running one", () => {
+  const DROPPED = { kind: "send", amount: "5", tag: "bob" } as const
+  const cases: [
+    what: string,
+    payment: EnginePayment | undefined,
+    dropped: typeof DROPPED | undefined,
+    fails: boolean,
+  ][] = [
+    ["a failed send", failed("sending"), undefined, true],
+    ["a dropped send", undefined, DROPPED, true],
+    ["a running send beside a dropped one", at("proving"), DROPPED, true],
+    ["a running send", at("proving"), undefined, false],
+    ["no payment", undefined, undefined, false],
+  ]
+  for (const [what, payment, dropped, fails] of cases) {
+    assert.equal(noticeFails(payment, dropped, NOTHING, false, NOW), fails, what)
+  }
+})
+
 test("Try again opens the pay sheet to the same payee with the same amount", () => {
   assert.deepEqual(retryOf({ amount: "25", tag: "leo" }), {
     kind: "tag",
@@ -610,9 +630,15 @@ test("a payment follows the page's run until its Operation holds the transaction
   assert.equal(paymentOf(move, undefined, sentAt, NOW)?.vault, "steak")
   // While the phone key asks, the payment names how the phone checks its owner, or fingerprint or
   // face when the phone can't say.
-  const touchID = () => ({ kind: "touchID", ready: true }) as const
-  assert.equal(paymentOf({ ...RUN, phoneKey: true }, undefined, sentAt, NOW, touchID)?.phoneKey, "touchID")
-  assert.equal(paymentOf({ ...RUN, phoneKey: true }, undefined, sentAt, NOW)?.phoneKey, "biometrics")
+  const touchID = () => ({ kind: "touchID", ready: true } as const)
+  assert.equal(
+    paymentOf({ ...RUN, phoneKey: true }, undefined, sentAt, NOW, touchID)?.phoneKey,
+    "touchID",
+  )
+  assert.equal(
+    paymentOf({ ...RUN, phoneKey: true }, undefined, sentAt, NOW)?.phoneKey,
+    "biometrics",
+  )
   assert.deepEqual(paymentOf(RUN, op("local"), sentAt, NOW), {
     ...SEND,
     operationId: "send-1",
