@@ -202,7 +202,7 @@ import { shareRescanTokens } from "@obsidion/wallet-features/flows/savings/moves
 import {
   investRescanTokens,
   investWithdrawQuotes,
-} from "@obsidion/wallet-features/flows/invest/investWithdrawFlow"
+} from "@obsidion/wallet-features/flows/withdraw/investWithdrawFlow"
 import type { PreparedTicket } from "@obsidion/wallet-features/flows/onboarding/goldenTicket"
 import type {
   PaylinkSession,
