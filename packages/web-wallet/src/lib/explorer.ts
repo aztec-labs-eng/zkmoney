@@ -24,7 +24,7 @@ const EXPLORERS: Record<number, Explorer> = {
   43114: { name: "SnowScan", origin: "https://snowscan.xyz" },
   143: { name: "MonadVision", origin: "https://monadvision.com" },
   9745: { name: "Plasmascan", origin: "https://plasmascan.to" },
-  4326: { name: "MegaETH Blockscout", origin: "https://megaeth.blockscout.com" },
+  4326: { name: "MegaETH Etherscan", origin: "https://mega.etherscan.io" },
   56: { name: "BscScan", origin: "https://bscscan.com" },
   1868: { name: "Soneium Blockscout", origin: "https://soneium.blockscout.com" },
   4217: { name: "Tempo Explorer", origin: "https://tempo.com/explorer" },
