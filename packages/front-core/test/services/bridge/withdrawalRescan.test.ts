@@ -16,6 +16,10 @@ import { createWithdrawals, type Withdrawals } from "../../../src/engine/withdra
 import { isMoveBurn, rebuildWithdrawals } from "../../../src/core/services/bridge/withdrawalRescan"
 import { escrowLeg } from "../../../src/core/services/bridge/escrowLeg"
 import { withdrawalRecipients } from "../../../src/core/services/bridge/withdrawalRecipients"
+import {
+  swapWithdrawalAmounts,
+  withdrawalAmounts,
+} from "../../../src/core/services/bridge/withdrawalAmounts"
 import { syncCatchUp } from "../../../src/engine/store/catchUp"
 
 const RECIPIENT = getAddress(`0x${"b0".repeat(20)}`)
@@ -398,6 +402,141 @@ describe("rebuildWithdrawals", () => {
     expect(escrowLeg(record)).toBeUndefined()
   })
 
+  it("rebuilds an executor's ether to another chain as an unwrap that bridges out, its tip and Across's cut in WETH", async () => {
+    const store = await newStore()
+    const ETH_TX = `0x${"69".repeat(32)}` as Hash
+    const refundTo = getAddress(`0x${"5a".repeat(20)}`)
+    const AMOUNT = 10n ** 18n
+    const executorAcrossOut = {
+      source: "WETH" as const,
+      token: "ETH" as const,
+      chainId: 8453,
+      recipient: RECIPIENT,
+      acrossFee: 520_000_000_000_000n,
+      refundTo,
+      fee: 7n * 10n ** 13n,
+      nonce: NONCE,
+    }
+    const source = makeSource([
+      {
+        ...EVENTS[0]!,
+        txHash: ETH_TX,
+        l1Recipient: EXECUTOR,
+        amount: AMOUNT,
+        proverTip: 0n,
+        withdrawalFee: executorAcrossOut.fee,
+        executorAcrossOut,
+      },
+    ])
+
+    await rebuildWithdrawals({
+      now: () => Date.now(),
+      networkId: "0xnet",
+      source,
+      store,
+      tokenSymbol: "WETH",
+      tokenDecimals: 18,
+      deployment: DEPLOYMENT,
+      chainName: (chainId) => (chainId === 8453 ? "Base" : undefined),
+    })
+
+    const record = (await store.byHash(ETH_TX))!
+    const received = AMOUNT - TIP - executorAcrossOut.fee - executorAcrossOut.acrossFee
+    expect(record).toMatchObject({
+      recipient: RECIPIENT,
+      relayerTip: TIP.toString(),
+      executorUnwrap: { executor: EXECUTOR, nonce: NONCE },
+      bridgeOut: {
+        chainId: 8453,
+        chainName: "Base",
+        minReceived: received.toString(),
+        acrossFee: executorAcrossOut.acrossFee.toString(),
+        executor: EXECUTOR,
+        refundTo,
+      },
+    })
+    expect(record.swapOutput).toBeUndefined()
+    expect(withdrawalAmounts(record).netAtomic).toBe(received)
+    expect(withdrawalRecipients(record).release).toBe(EXECUTOR)
+  })
+
+  it.each([
+    {
+      name: "WETH swapped to USDC",
+      tokenSymbol: "WETH",
+      route: { source: "WETH" as const, token: "USDC" as const, acrossFee: 300_000n },
+      conversionMinOut: 1_900_000_000n,
+      minReceived: 1_899_700_000n,
+      outDecimals: 6,
+    },
+    {
+      name: "DAI swapped to ETH",
+      tokenSymbol: "DAI",
+      route: { source: "DAI" as const, token: "ETH" as const, acrossFee: 10n ** 13n },
+      conversionMinOut: 5n * 10n ** 17n,
+      minReceived: 5n * 10n ** 17n - 10n ** 13n,
+      outDecimals: 18,
+    },
+  ])(
+    "rebuilds $name to another chain as a bridge-out of its output, Across's cut in the burned token",
+    async ({ tokenSymbol, route, conversionMinOut, minReceived, outDecimals }) => {
+      const store = await newStore()
+      const TX = `0x${"6a".repeat(32)}` as Hash
+      const refundTo = getAddress(`0x${"5b".repeat(20)}`)
+      const AMOUNT = 10n ** 18n
+      const FEE = 7n * 10n ** 13n
+      const source = makeSource([
+        {
+          ...EVENTS[0]!,
+          txHash: TX,
+          l1Recipient: EXECUTOR,
+          amount: AMOUNT,
+          proverTip: 0n,
+          withdrawalFee: FEE,
+          executorAcrossOut: {
+            ...route,
+            chainId: 8453,
+            recipient: RECIPIENT,
+            conversionMinOut,
+            minReceived,
+            refundTo,
+            fee: FEE,
+            nonce: NONCE,
+          },
+        },
+      ])
+
+      await rebuildWithdrawals({
+        now: () => Date.now(),
+        networkId: "0xnet",
+        source,
+        store,
+        tokenSymbol,
+        tokenDecimals: 18,
+        deployment: DEPLOYMENT,
+      })
+
+      const record = (await store.byHash(TX))!
+      const acrossFeeSource = (route.acrossFee * (AMOUNT - TIP - FEE)) / conversionMinOut
+      expect(record).toMatchObject({
+        relayerTip: "0",
+        swapOutput: route.token,
+        swapOutputDecimals: outDecimals,
+        bridgeOut: {
+          minReceived: minReceived.toString(),
+          acrossFee: route.acrossFee.toString(),
+          acrossFeeSource: acrossFeeSource.toString(),
+          relayerTip: TIP.toString(),
+          refundTo,
+        },
+      })
+      expect(record.executorUnwrap).toBeUndefined()
+      expect(swapWithdrawalAmounts(record)?.swapInputAtomic).toBe(
+        AMOUNT - FEE - TIP - acrossFeeSource,
+      )
+    },
+  )
+
   it("rebuilds an executor's swap to ETH released to the executor, with no escrow leg", async () => {
     const store = await newStore()
     const SWAP_TX = `0x${"68".repeat(32)}` as Hash
@@ -596,6 +735,7 @@ describe("isMoveBurn", () => {
     // A bridge-out or a swap on the move executor is no move.
     expect(isMoveBurn({ executor: EXECUTOR, executorBridge: {} as never }, holdings)).toBe(false)
     expect(isMoveBurn({ executor: EXECUTOR, executorSwap: {} as never }, holdings)).toBe(false)
+    expect(isMoveBurn({ executor: EXECUTOR, executorAcrossOut: {} as never }, holdings)).toBe(false)
     // The executor of a deployment with no vault is no move's.
     expect(isMoveBurn({ executor: EXECUTOR }, holdings.slice(0, 1))).toBe(false)
     // A burn the scan read as an unwrap pays the same executor, and is a withdrawal.

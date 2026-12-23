@@ -330,6 +330,7 @@ export const errorCatalog = {
   "price.unavailable": failure,
   "screening.unavailable": failure,
   "withdraw.bridgeBelowFloor": { ...failure, words: copy["withdraw.bridgeBelowFloor"] },
+  "withdraw.bridgeOutOfRange": { ...failure, words: copy["withdraw.bridgeOutOfRange"] },
   "withdraw.escrowRan": { ...notice, words: copy["withdraw.escrowRan"] },
   "withdraw.recoveryAccountMismatch": {
     ...failure,

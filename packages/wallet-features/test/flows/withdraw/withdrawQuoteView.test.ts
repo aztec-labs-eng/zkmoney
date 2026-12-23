@@ -1,6 +1,6 @@
 /** What a withdrawal pays and lands on each route, and when it may continue. */
 import { describe, expect, it } from "vitest"
-import { getAddress, parseUnits } from "viem"
+import { getAddress, parseUnits, zeroAddress } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { BalanceView, WithdrawalQuoteState } from "@obsidion/front-core/headless"
 import { withdrawInitial } from "../../../src/flows/withdraw/withdrawScreenFlow"
@@ -218,6 +218,32 @@ describe("selectWithdrawQuote", () => {
       kind: "bridge",
       choice: { chain: ROUTE.chain, token: "USDC", quote },
     })
+  })
+
+  it("prices ETH on another chain from what the burn pays: the fee and tips, and Across's cut in DAI", () => {
+    const amount = dai("100")
+    const ask = { chainId: BASE, token: "ETH" as const, amount }
+    const quote: BridgeOutPriced = {
+      ...bridgeQuote("0"),
+      acrossFee: 10n ** 13n,
+      minReceived: parseUnits("0.0326", 18),
+      toEth: { acrossFeeSource: dai("0.03"), usdcMinOut: 0n, conversionMinOut: 0n },
+    }
+    const s = typed("100", {
+      route: { chainId: BASE, coin: "ETH" },
+      bridge: { key: bridgeKey(ask), answer: { quote } },
+    })
+    const routes = [
+      { ...ROUTE, tokens: [...ROUTE.tokens, { symbol: "ETH" as const, address: zeroAddress }] },
+    ]
+    const v = selectWithdrawQuote(s, quotes({ routes, bridge: { status: "answered" } }), {
+      wallet: wallet(),
+    })
+    expect(v.feeAtomic).toBe(
+      quote.withdrawalFee + quote.withdrawalRelayerTip + quote.tip.relayerTip + dai("0.03"),
+    )
+    expect(v.receivedAtomic).toBe(quote.minReceived)
+    expect(v.valid).toBe(true)
   })
 
   it("warns on a contract recipient on any route, and lets it through", () => {

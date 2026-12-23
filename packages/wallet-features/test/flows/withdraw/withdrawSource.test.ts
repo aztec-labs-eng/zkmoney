@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import type { InvestLineFigures } from "@obsidion/front-core/headless"
 import { EXECUTOR_UNWRAP_BRIDGE } from "@obsidion/sdk"
 import {
+  selectInvestDestinations,
   selectInvestSources,
   selectWithdrawSource,
   withdrawSourceDestination,
@@ -72,5 +73,41 @@ describe("withdrawSourceDestination", () => {
   ])("%s", (_name, picked, destination) => {
     const source = selectWithdrawSource([ETH, SECOND], picked, OPEN)
     expect(withdrawSourceDestination(source, L1)).toEqual(destination)
+  })
+})
+
+describe("selectInvestDestinations", () => {
+  const ETH = { symbol: "ETH" }
+  const USDC = { symbol: "USDC", address: `0x${"0c".repeat(20)}` }
+  const USDT = { symbol: "USDT", address: `0x${"07".repeat(20)}` }
+  const chain = (chainId: number, out: { symbol: string; address?: string }[]) => ({
+    chainId,
+    name: `Chain ${chainId}`,
+    etaMinutes: 2,
+    out,
+  })
+  const ETHEREUM = { chainId: 1, name: "Ethereum" }
+
+  it("offers Ethereum as ETH, then each Across chain with the tokens of its out list Across lands there", () => {
+    const config = {
+      features: {
+        across: {
+          apiUrl: "https://across.test",
+          // Polygon lists ETH, which Across pays as no gas coin there; 424242 has no route at all.
+          chains: [chain(8453, [USDC, ETH]), chain(137, [ETH, USDT]), chain(424242, [ETH, USDC])],
+        },
+      },
+    }
+    expect(selectInvestDestinations(config, ETHEREUM)).toEqual([
+      { ...ETHEREUM, tokens: ["ETH"] },
+      { ...chain(8453, []), out: undefined, tokens: ["USDC", "ETH"] },
+      { ...chain(137, []), out: undefined, tokens: ["USDT"] },
+    ])
+  })
+
+  it("offers Ethereum alone without Across", () => {
+    expect(selectInvestDestinations({ features: {} }, ETHEREUM)).toEqual([
+      { ...ETHEREUM, tokens: ["ETH"] },
+    ])
   })
 })

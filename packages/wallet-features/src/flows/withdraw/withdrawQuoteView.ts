@@ -17,7 +17,7 @@ import {
   type WithdrawalProvenance,
   type WithdrawalQuoteState,
 } from "@obsidion/front-core/headless"
-import type { BridgeOutToken } from "@obsidion/sdk"
+import type { AcrossOutToken } from "@obsidion/sdk"
 import { parseUnits } from "viem"
 import { withdrawalLimitProblem } from "../../limits/withdrawalLimit"
 import type { BridgeOutChoice } from "./bridgeOut"
@@ -173,15 +173,28 @@ export const feeRoute = (chainId: number, coin: string, proverTip: bigint) =>
 export const bridgeLanded = (quote: Pick<BridgeOutPriced, "minReceived">, decimals: number) =>
   quote.minReceived * 10n ** BigInt(DEFAULT_DECIMALS - decimals)
 
-/** The bridge-out's whole fee: the amount less what lands. */
+/**
+ * The bridge-out's whole fee: the amount less what lands. ETH lands at no DAI price, so its fee is
+ * what the burn pays out of the amount: the withdrawal's fee and tips, the release's tip, and
+ * Across's cut in DAI.
+ */
 export const bridgeFee = (amount: bigint, quote: BridgeOutPriced, decimals: number) => {
+  if (quote.toEth) {
+    return (
+      quote.withdrawalFee +
+      quote.withdrawalRelayerTip +
+      quote.proverTip +
+      quote.tip.relayerTip +
+      quote.toEth.acrossFeeSource
+    )
+  }
   const landed = bridgeLanded(quote, decimals)
   return amount > landed ? amount - landed : 0n
 }
 
 /** The units To is typed and quoted in: off Ethereum, the token Across lands there. */
 function decimalsOf(onL1: boolean, coin: WithdrawalReceiveAsset, chainId: number): number {
-  if (!onL1) return bridgeOutDecimals(coin as BridgeOutToken, chainId)
+  if (!onL1) return bridgeOutDecimals(coin as AcrossOutToken, chainId)
   return coin === "USDC" || coin === "USDT" ? STABLE_DECIMALS : DEFAULT_DECIMALS
 }
 
@@ -316,7 +329,7 @@ export function bridgeAsk(
     provider: route.provider,
     l2Token: route.l2Token,
     chainId: route.chain.chainId,
-    token: coin as BridgeOutToken,
+    token: coin as AcrossOutToken,
     amount,
     proverTip: pricedTip,
     probe,
@@ -487,7 +500,7 @@ export function selectWithdrawQuote(
 
   const bridgeChoice =
     !onL1 && route && bridgeQuote && bridgeQuote.proverTip === proverTip
-      ? { chain: route.chain, token: coin as BridgeOutToken, quote: bridgeQuote, proverTip }
+      ? { chain: route.chain, token: coin as AcrossOutToken, quote: bridgeQuote, proverTip }
       : undefined
 
   const plan = (): WithdrawPlan | undefined => {

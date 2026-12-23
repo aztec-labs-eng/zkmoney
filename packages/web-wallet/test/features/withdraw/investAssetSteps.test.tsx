@@ -48,7 +48,11 @@ const withdrawal = (
   } as unknown as InvestWithdrawal)
 
 const FEE = "0.0005 ETH ($1.71)"
-const QUOTE = { amount: 25n * 10n ** 16n, receives: 2495n * 10n ** 14n }
+const QUOTE = {
+  amount: 25n * 10n ** 16n,
+  receives: 2495n * 10n ** 14n,
+  output: { token: "ETH", decimals: 18 },
+}
 /** 0.25 ETH typed, with its quote at `status`. */
 const typed = (status: "idle" | "waiting" | "failed" | "answered", over = {}) =>
   withdrawal(false, () => {}, {

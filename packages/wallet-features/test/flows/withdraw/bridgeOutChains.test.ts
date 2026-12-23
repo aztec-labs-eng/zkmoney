@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { zeroAddress } from "viem"
 import { bridgeOutChains, bridgeOutDecimals } from "../../../src/flows/withdraw/bridgeOutQuote"
 
 const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
@@ -29,6 +30,7 @@ describe("bridgeOutChains", () => {
     const routes = bridgeOutChains(
       cfg([chain(8453, "Base"), chain(424242, "Nowhere")]),
       burn(DAI_BRIDGE),
+      { eth: true },
     )
     expect(routes.map((r) => [r.provider, r.l2Token, r.chain.name])).toEqual([
       ["across", L2_TOKEN, "Base"],
@@ -36,15 +38,34 @@ describe("bridgeOutChains", () => {
     expect(routes[0]!.tokens.map((t) => t.symbol)).toEqual(["USDC", "USDT"])
   })
 
-  it("skips the tokens out it has no route for: the gas token, and an asset it does not know", () => {
+  it("lands ETH as the gas coin, and skips an asset it does not know", () => {
     const base = chain(8453, "Base")
     const out = [
-      { symbol: "ETH", native: true as const },
+      { symbol: "ETH" },
       { symbol: "WBTC", address: `0x${"0c".repeat(20)}` },
       ...base.out,
     ]
-    const routes = bridgeOutChains(cfg([{ ...base, out }] as never), burn(DAI_BRIDGE))
-    expect(routes[0]!.tokens.map((t) => t.symbol)).toEqual(["USDC", "USDT"])
+    const routes = bridgeOutChains(cfg([{ ...base, out }] as never), burn(DAI_BRIDGE), {
+      eth: true,
+    })
+    expect(routes[0]!.tokens).toEqual([
+      { symbol: "ETH", address: zeroAddress },
+      { symbol: "USDC", address: BASE_USDC },
+      { symbol: "USDT", address: `0x${"07".repeat(20)}` },
+    ])
+  })
+
+  it.each([
+    ["an executor without the swap to WETH", 8453, { eth: false }],
+    ["a chain whose gas coin is not ETH", 137, { eth: true }],
+  ])("offers no ETH for %s", (_name, chainId, offers) => {
+    const out = [{ symbol: "ETH" }, { symbol: "USDC", address: BASE_USDC }]
+    const routes = bridgeOutChains(
+      cfg([{ ...chain(chainId, "Chain"), out }] as never),
+      burn(DAI_BRIDGE),
+      offers,
+    )
+    expect(routes[0]!.tokens.map((t) => t.symbol)).toEqual(["USDC"])
   })
 })
 
@@ -53,6 +74,7 @@ describe("bridgeOutDecimals", () => {
     ["USDC", 8453, 6],
     ["USDC", 56, 18],
     ["USDT", 56, 18],
+    ["ETH", 42161, 18],
   ] as const)("lands %s on chain %i in %i decimals", (token, chainId, decimals) => {
     expect(bridgeOutDecimals(token, chainId)).toBe(decimals)
   })

@@ -290,6 +290,7 @@ export default {
   "bridge.belowFee": "This amount is too small to cover the fee.",
   "bridge.quoteFailed": "Couldn't get a quote. Try again.",
   "withdraw.bridgeBelowFloor": "This amount is too small to withdraw.",
+  "withdraw.bridgeOutOfRange": "This amount is outside what this network takes.",
   "withdraw.escrowRan": "This withdrawal has already gone through. Activity will update shortly.",
   "withdraw.recoveryAccountMismatch": "This wallet can't recover this withdrawal.",
   "withdraw.gasShareToContract":

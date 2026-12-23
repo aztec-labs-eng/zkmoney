@@ -14,15 +14,17 @@ import {
   SWAP_QUOTE_REFRESH_MS,
 } from "@obsidion/front-core/headless"
 import {
-  acrossBridgeRoute,
+  ACROSS_OUT_TOKENS,
+  acrossOutRoute,
+  executorAcrossOutAdapters,
   fetchAcrossDepositStatus,
-  isBridgeOutToken,
+  quoteExecutorAcrossOut,
   quoteExecutorBridgeOut,
+  type AcrossOutToken,
   type BridgeOutProviderId,
   type BridgeOutQuote,
-  type BridgeOutToken,
 } from "@obsidion/sdk"
-import type { Address, PublicClient } from "viem"
+import { zeroAddress, type Address, type PublicClient } from "viem"
 import { fillReader } from "../deposit/bridgeChains"
 
 /** A token a withdrawal can land on a bridge chain. */
@@ -69,7 +71,23 @@ export interface BridgeOutChain {
   provider: BridgeOutProviderId
   l2Token: string
   chain: BridgeOutChainProfile
-  tokens: { symbol: BridgeOutToken; label?: string; address: Address }[]
+  /** Each token, at its address there; the zero address for the chain's gas coin. */
+  tokens: { symbol: AcrossOutToken; label?: string; address: Address }[]
+}
+
+/**
+ * The tokens of `out` a withdrawal can land on `chainId`: USDC and USDT as the ERC-20s oxide's
+ * Across table names, and ETH as the gas coin of a chain Across pays it out on.
+ */
+export function acrossOutTokens(
+  chainId: number,
+  out: readonly BridgeOutTokenProfile[] | undefined,
+): AcrossOutToken[] {
+  return (out ?? []).flatMap((token) => {
+    const symbol = ACROSS_OUT_TOKENS.find((known) => known === token.symbol)
+    if (!symbol || (symbol === "ETH") !== (token.address === undefined)) return []
+    return acrossOutRoute(symbol, chainId) ? [symbol] : []
+  })
 }
 
 /** The bridge-out providers a page can build, in the order their routes list. */
@@ -107,12 +125,13 @@ export async function requireBridgeOutRail(
 }
 
 /**
- * The Across destinations a burn from `tuple` can reach: only the tokens oxide's route table
- * delivers to that chain.
+ * The Across destinations a burn from `tuple` can reach: the tokens of each chain's `out` list that
+ * Across lands there, ETH only where `eth` holds, as the executor has the swap it takes.
  */
 export function bridgeOutChains(
   config: Pick<BridgeOutConfig, "features">,
   tuple: Pick<OxideEnvTuple, "l2Token">,
+  { eth }: { eth: boolean },
 ): BridgeOutChain[] {
   const bridge = config.features.across
   if (!bridge) return []
@@ -121,22 +140,26 @@ export function bridgeOutChains(
       provider: "across" as const,
       l2Token: tuple.l2Token,
       chain,
-      tokens: (chain.out ?? []).flatMap((token) =>
-        token.address !== undefined &&
-        isBridgeOutToken(token.symbol) &&
-        acrossBridgeRoute(token.symbol, chain.chainId)
-          ? [
-              {
-                symbol: token.symbol,
-                ...(token.label !== undefined && { label: token.label }),
-                address: token.address as Address,
-              },
-            ]
-          : [],
-      ),
+      tokens: acrossOutTokens(chain.chainId, chain.out).flatMap((symbol) => {
+        if (symbol === "ETH" && !eth) return []
+        const token = chain.out!.find((listed) => listed.symbol === symbol)!
+        return [
+          {
+            symbol,
+            ...(token.label !== undefined && { label: token.label }),
+            address: (token.address ?? zeroAddress) as Address,
+          },
+        ]
+      }),
     }))
     .filter((route) => route.tokens.length > 0)
 }
+
+/** Whether a rail's executor has every adapter a route from DAI to ETH calls. */
+export const railLandsEth = (rail: Pick<ExecutorRail, "deployment">): boolean =>
+  executorAcrossOutAdapters("DAI", "ETH").every(
+    (kind) => rail.deployment.executor.adapters[kind] !== undefined,
+  )
 
 const acrossApiUrl = (config: Pick<BridgeOutConfig, "features">) => config.features.across?.apiUrl
 
@@ -167,8 +190,8 @@ export function belowFloorCost(e: unknown): bigint | undefined {
 export const ACROSS_INPUT_TO_DAI = 10n ** BigInt(18 - ACROSS_INPUT_DECIMALS)
 
 /** The decimals of what Across lands: the token on that chain, 18 for USDC and USDT on BNB. */
-export const bridgeOutDecimals = (token: BridgeOutToken, chainId: number): number =>
-  acrossBridgeRoute(token, chainId)?.acrossOutputTokenDecimals ?? ACROSS_INPUT_DECIMALS
+export const bridgeOutDecimals = (token: AcrossOutToken, chainId: number): number =>
+  acrossOutRoute(token, chainId)?.outputDecimals ?? ACROSS_INPUT_DECIMALS
 
 /** The least burn a bridge-out clears: the withdrawal's fee and tips, then what the bridge costs. */
 export const bridgeFloor = (
@@ -184,7 +207,7 @@ export interface BridgeOutAsk {
   provider: BridgeOutProviderId
   l2Token: string
   chainId: number
-  token: BridgeOutToken
+  token: AcrossOutToken
   amount: bigint
   proverTip: bigint
 }
@@ -197,6 +220,11 @@ export type BridgeOutPriced = BridgeOutQuote & {
   withdrawalFee: bigint
   withdrawalRelayerTip: bigint
   proverTip: bigint
+  /**
+   * A route to ETH, which swaps the DAI to WETH ahead of Across: Across's fee in DAI at the quote's
+   * rate, and the floors the swap carries.
+   */
+  toEth?: { acrossFeeSource: bigint; usdcMinOut: bigint; conversionMinOut: bigint }
 }
 
 /** A priced bridge-out, or a refusal naming the least burn that clears. */
@@ -215,16 +243,17 @@ export async function quoteBridgeOut(
   price = quoteExecutorBridgeOut,
 ): Promise<BridgeOutPriced> {
   const { proverTip } = args
-  if (!acrossBridgeRoute(args.token, args.chainId))
+  if (!acrossOutRoute(args.token, args.chainId))
     throw new WalletError("invariant", "Across has no route there")
   const rail = await requireBridgeOutRail(chain, tuple)
   const withdrawalFee = rail.fee
   const withdrawalRelayerTip = 0n
+  if (args.token === "ETH") return quoteBridgeOutToEth({ config }, rail, args)
   const quoted: Promise<BridgeOutQuote> = price(
     l1PublicClient(config),
     { chainId: BigInt(config.l1ChainId) },
     rail.deployment,
-    { ...args, fee: withdrawalFee, acrossApiUrl: acrossApiUrl(config) },
+    { ...args, token: args.token, fee: withdrawalFee, acrossApiUrl: acrossApiUrl(config) },
   )
   const quote = await quoted.catch((e: unknown) => {
     const cost = belowFloorCost(e)
@@ -240,16 +269,71 @@ export async function quoteBridgeOut(
 }
 
 /**
+ * A route from DAI to ETH on `chainId`: the PSM and Uniswap swap the DAI to WETH, and Across lands
+ * it as ETH. A burn under Across's least, or one its fees leave nothing of, refuses as too small,
+ * naming the least burn that clears.
+ */
+async function quoteBridgeOutToEth(
+  { config }: Pick<BridgeOutFacts, "config">,
+  rail: ExecutorRail,
+  args: BridgeOutAsk,
+): Promise<BridgeOutPriced> {
+  const { proverTip } = args
+  const withdrawalFee = rail.fee
+  const withdrawalRelayerTip = 0n
+  const funding = { withdrawalFee, withdrawalRelayerTip, proverTip }
+  const below = (floor: bigint, cause?: unknown) =>
+    new WalletError("withdraw.bridgeBelowFloor", `below ${floor}`, {
+      ...(cause !== undefined && { cause }),
+      data: { floor: floor.toString() },
+    })
+  const quote = await quoteExecutorAcrossOut(
+    l1PublicClient(config),
+    { chainId: BigInt(config.l1ChainId) },
+    rail.deployment,
+    {
+      source: "DAI",
+      token: "ETH",
+      chainId: args.chainId,
+      amount: args.amount,
+      proverTip,
+      fee: withdrawalFee,
+      acrossApiUrl: acrossApiUrl(config),
+    },
+  ).catch((e: unknown) => {
+    const least = e instanceof WalletError ? e.data?.least : undefined
+    if (typeof least === "string") throw below(BigInt(least), e)
+    if (e instanceof WalletError) throw e
+    throw new WalletError("bridge.quoteFailed", "bridge-out quote", { cause: e })
+  })
+  if (quote.minReceived === undefined || quote.usdcMinOut === undefined) {
+    throw below(bridgeFloor(funding, quote.tip.relayerTip + quote.acrossFeeSource) + 1n)
+  }
+  return {
+    acrossFee: quote.acrossFee,
+    minReceived: quote.minReceived,
+    tip: quote.tip,
+    ...funding,
+    toEth: {
+      acrossFeeSource: quote.acrossFeeSource,
+      usdcMinOut: quote.usdcMinOut,
+      conversionMinOut: quote.conversionMinOut,
+    },
+  }
+}
+
+/** Across's fee in DAI: at the quote's rate for ETH, else its USDC or USDT taken at par. */
+export const acrossFeeInDai = (quote: Pick<BridgeOutPriced, "acrossFee" | "toEth">): bigint =>
+  quote.toEth?.acrossFeeSource ?? quote.acrossFee * ACROSS_INPUT_TO_DAI
+
+/**
  * The least burn an answer names: a refusal's floor, else the quote's own release tip and Across
  * fee, near the floor's as both are mostly gas.
  */
 export const answerFloor = (answer: BridgeOutAnswer): bigint =>
   answer.below
     ? answer.floor
-    : bridgeFloor(
-        answer.quote,
-        answer.quote.tip.relayerTip + answer.quote.acrossFee * ACROSS_INPUT_TO_DAI,
-      )
+    : bridgeFloor(answer.quote, answer.quote.tip.relayerTip + acrossFeeInDai(answer.quote))
 
 /** How far a send's fresh quote may land below the review's before the review shows it. */
 export const BRIDGE_OUT_REPRICE_PERCENT = 1n
@@ -287,7 +371,8 @@ export function acrossBridgeOut(
     id: "across",
     routes: async (token) => {
       const tuple = await deps.tupleOf(token)
-      return (await bridgeOutRail(chain, tuple)) ? bridgeOutChains(config, tuple) : []
+      const rail = await bridgeOutRail(chain, tuple)
+      return rail ? bridgeOutChains(config, tuple, { eth: railLandsEth(rail) }) : []
     },
     quote: async (ask) => quoteBridgeOut(facts, await deps.tupleOf(ask.l2Token), ask, deps.price),
     async status(executeTxHash) {

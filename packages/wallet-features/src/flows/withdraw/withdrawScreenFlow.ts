@@ -23,7 +23,7 @@ import {
   lapTimer,
 } from "@obsidion/front-core/headless"
 import { actionFailed } from "../../failureCode"
-import type { BridgeOutToken } from "@obsidion/sdk"
+import type { AcrossOutToken } from "@obsidion/sdk"
 import { failureCodeOf } from "../../operations/operations"
 import type { ProvingOutcome } from "../../operations/provingOutcome"
 import { submitBridgeOut } from "./bridgeOut"
@@ -282,7 +282,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
         provider: route.provider,
         l2Token: route.l2Token,
         chainId,
-        token: coin as BridgeOutToken,
+        token: coin as AcrossOutToken,
         amount: from,
         proverTip: pricedTip,
       }
