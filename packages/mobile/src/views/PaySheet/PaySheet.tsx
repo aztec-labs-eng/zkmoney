@@ -4,6 +4,10 @@ import {
   selectWithdrawalSpeed,
 } from "@obsidion/wallet-features/withdraw/speedChoice"
 import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
+import { payeeName } from "@obsidion/wallet-features/contactName"
+import payCopy from "@obsidion/wallet-features/contacts/PayConfirmForm.copy"
+import shareCopy from "@obsidion/wallet-features/splits/SharePaySheet/SharePaySheet.copy"
+import splitCopy from "@obsidion/wallet-features/splits/SplitLandingScreen/SplitLandingScreen.copy"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, Share, View } from "react-native"
 import {
@@ -52,6 +56,7 @@ import {
 } from "../../logic/payment/payment"
 import type { Sends } from "../../logic/payment/sends"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
+import { savesRequester, shareLine } from "../../logic/pay/sharePay"
 import { useCopy } from "../../hooks/useCopy"
 import { useEngineReply } from "../../hooks/useEngineReply"
 import { networkName } from "../WithdrawScreen/WithdrawScreen"
@@ -96,6 +101,8 @@ export interface PaidRequest {
   note?: string
   /** A request link's: the account it was made for, which the send checks the @tag still names. */
   requesterPin?: string
+  /** A split's share, which the sheet reads as the person's share of the bill, as the web's does. */
+  splitShare?: true
 }
 
 interface Props {
@@ -116,6 +123,11 @@ interface Props {
   onConfirmed?(): void
   /** Opens the last payment, which failed while the sheet's payment waited for it. */
   onViewLast(): void
+  /**
+   * The balance is short of a request's fixed amount: Add money, then the request's sheet again once
+   * the balance covers it.
+   */
+  onAddMoney?(): void
 }
 
 const IDLE: TagCheck = { status: "idle" }
@@ -182,6 +194,7 @@ export function PaySheet({
   sends,
   onConfirmed,
   onViewLast,
+  onAddMoney,
 }: Props) {
   const styles = useStyles()
   const demo = !!engine.demo
@@ -417,7 +430,19 @@ export function PaySheet({
     { tag: toTag ? to.tag : undefined, address },
     network ? undefined : account.contacts?.l1Wallets,
   )
-  const { title, subtitle } =
+  // A request that fixes its amount is paid as the web's share sheet pays it: its own words, no
+  // message, and Add money in place of Pay while the balance is short.
+  const share =
+    to.kind === "tag" && asked && fixed !== undefined
+      ? {
+          title: fill(shareCopy.payName, { name: payeeName(account.contacts?.all ?? [], to.tag) }),
+          caption: shareLine(asked, splitCopy),
+          savesContact: savesRequester(account.contacts, to.tag, asked.requesterPin)
+            ? fill(payCopy.savesContact, { tag: to.tag })
+            : undefined,
+        }
+      : undefined
+  const named =
     to.kind === "tag"
       ? {
           title: fill(copy.tag.title, { tag: to.tag }),
@@ -433,6 +458,7 @@ export function PaySheet({
               : fill(copy.address.subtitle, { network: networkName(network) }),
         }
       : copy.link
+  const { title, subtitle } = share ? { title: share.title, subtitle: share.caption } : named
   const what = payee
     ? fill(paymentCopy.sending, { amount: paid, tag: payee })
     : fill(paymentCopy.creating, { amount: paid })
@@ -472,6 +498,8 @@ export function PaySheet({
     : "…"
   // A held payment goes with the sheet.
   const close = held ? cancel : onClose
+  /** A request's fixed amount is over the balance, which only Add money changes. */
+  const addMoney = share && over && onAddMoney
   return (
     <Sheet onClose={close}>
       <AmountForm
@@ -483,8 +511,10 @@ export function PaySheet({
         onAmount={(next) => edit({ amount: next, note })}
         editable={fixed === undefined}
         available={{
-          text: fill(copy.available, { amount: shownBalance }),
-          label: hidden ? fill(copy.available, { amount: copy.hiddenSpoken }) : undefined,
+          text: fill(share ? shareCopy.balance : copy.available, { amount: shownBalance }),
+          label: hidden
+            ? fill(share ? shareCopy.balance : copy.available, { amount: copy.hiddenSpoken })
+            : undefined,
         }}
         action={
           fixed !== undefined || !balance
@@ -495,7 +525,9 @@ export function PaySheet({
               }
         }
         limit={
-          over
+          addMoney
+            ? undefined
+            : over
             ? hidden
               ? copy.overspentHidden
               : fill(copy.overspent, { balance: shownBalance })
@@ -508,23 +540,29 @@ export function PaySheet({
             : undefined
         }
         message={
-          address ? undefined : { value: note, onChange: (text) => edit({ amount, note: text }) }
+          address || share
+            ? undefined
+            : { value: note, onChange: (text) => edit({ amount, note: text }) }
         }
         submit={
           !balance
             ? copy.checking
+            : addMoney
+            ? shareCopy.addMoney
+            : share
+            ? splitCopy.pay
             : to.kind !== "link"
             ? request
               ? fill(copy.tag.submitAmount, { amount: figure })
               : copy.tag.submit
             : copy.link.submit
         }
-        ready={!!request && (!address || !speed.loading) && (!swapped || !!arrival)}
+        ready={!!addMoney || (!!request && (!address || !speed.loading) && (!swapped || !!arrival))}
         busy={
           (!!address && checkAmount(amount, balance) === "ok" && speed.loading) ||
           (!!network && !!typed && !offer && !quoted.failure)
         }
-        onSubmit={onConfirm}
+        onSubmit={addMoney || onConfirm}
         footnote={
           demo
             ? copy.demo.note
@@ -577,6 +615,7 @@ export function PaySheet({
             : copy.link.note
         }
       >
+        {share?.savesContact && <NoteLine icon="user-follow" label={share.savesContact} />}
         {held && (
           <Callout
             tone="bad"
