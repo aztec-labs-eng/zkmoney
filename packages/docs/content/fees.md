@@ -27,7 +27,7 @@ side, and $0.10 to top up the fee-paying contract.
 
 An ETH withdrawal from Investments costs a network fee in ETH, which pays the relayer's Ethereum
 transaction and follows gas prices, plus a 0.00007 ETH protocol fee that tops up the fee-paying
-contract. The withdrawal review shows both.
+contract. zk.money shows both before you confirm.
 
 ## Swaps
 
