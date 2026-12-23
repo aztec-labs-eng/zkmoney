@@ -38,6 +38,7 @@ import {
   http,
   isAddressEqual,
   parseEventLogs,
+  zeroAddress,
   type Abi,
   type Address,
   type Hex,
@@ -45,6 +46,7 @@ import {
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 
 import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+import type { RelayReceipt } from "../../../src/relay/index.js"
 import { L1_CHAIN_ID } from "../../../src/utils/constants.js"
 import { waitForBridgeMessage } from "../helper.js"
 
@@ -296,6 +298,20 @@ export function relayRemainderOf(relay: RelayFixture, app: AztecAddress): Promis
     functionName: "remainders",
     args: [app.toString()],
   })
+}
+
+/** What the executor recorded for `requestId`, or undefined while no relayer has run it. */
+export async function relayReceiptOf(
+  { l1, executor }: Pick<RelayFixture, "l1" | "executor">,
+  requestId: Hex,
+): Promise<RelayReceipt | undefined> {
+  const [relayer, gasPayment] = await l1.readContract({
+    address: executor,
+    abi: RelayExecutorAbi,
+    functionName: "receipts",
+    args: [requestId],
+  })
+  return relayer === zeroAddress ? undefined : { relayer, gasPayment }
 }
 
 /** The AZTEC `owner` holds on L1. */

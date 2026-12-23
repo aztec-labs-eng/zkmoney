@@ -4,6 +4,7 @@ import {
   priceLatencyTip,
   priceRelay,
   readRelayQuoteInputs,
+  relayerPrice,
   type RelayQuoteInputs,
 } from "../../src/relay/relayQuote.js"
 
@@ -24,7 +25,8 @@ describe("priceRelay", () => {
     {
       call: "a call that runs once its request is in a block",
       opts: { waitsForProof: false, withLatencyTip: false },
-      // 15 gwei of base fee and 2 gwei of priority fee; a 120k-gas claim at 5 gwei, plus half.
+      // The 12 gwei a relayer bids over a 10 gwei base fee, plus a quarter, and 2 gwei of priority
+      // fee; a 120k-gas claim at 5 gwei, plus half.
       price: {
         maxAztecPerGas: 3_400_000n * GWEI,
         maxPriorityAztecPerGas: 400_000n * GWEI,
@@ -34,9 +36,9 @@ describe("priceRelay", () => {
     {
       call: "a call that waits for a proof",
       opts: { waitsForProof: true, withLatencyTip: false },
-      // 20 gwei of base fee.
+      // The same 12 gwei, plus half.
       price: {
-        maxAztecPerGas: 4_400_000n * GWEI,
+        maxAztecPerGas: 4_000_000n * GWEI,
         maxPriorityAztecPerGas: 400_000n * GWEI,
         relayTip: 180n * AZTEC,
       },
@@ -46,7 +48,7 @@ describe("priceRelay", () => {
       opts: { waitsForProof: true, withLatencyTip: true },
       // The claim takes 100k gas more.
       price: {
-        maxAztecPerGas: 4_400_000n * GWEI,
+        maxAztecPerGas: 4_000_000n * GWEI,
         maxPriorityAztecPerGas: 400_000n * GWEI,
         relayTip: 330n * AZTEC,
       },
@@ -61,15 +63,23 @@ describe("priceRelay", () => {
     ["a price above one wei per base unit", 3n * 10n ** 12n + 7n],
   ])("covers what a relayer checks before it runs the request, at %s", (_, ethPerFeeAsset) => {
     const inputs = { ...QUOTE, ethPerFeeAsset, baseFee: 10n * GWEI + 3n, priorityFee: GWEI + 1n }
-    const price = priceRelay(inputs, { waitsForProof: false, withLatencyTip: false })
     // A relayer's transaction offers 1.2 x the base fee, plus the priority fee.
     const maxFeePerGas = (inputs.baseFee * 12n) / 10n + inputs.priorityFee
-    expect(feeAssetToEth(price.maxAztecPerGas, ethPerFeeAsset)).toBeGreaterThanOrEqual(maxFeePerGas)
-    expect(feeAssetToEth(price.maxPriorityAztecPerGas, ethPerFeeAsset)).toBeGreaterThanOrEqual(
-      inputs.priorityFee,
-    )
-    expect(feeAssetToEth(price.relayTip, ethPerFeeAsset)).toBeGreaterThanOrEqual(
-      120_000n * (inputs.claimBaseFee + inputs.priorityFee),
+    const least = relayerPrice(inputs, { withLatencyTip: false })
+    for (const price of [
+      least,
+      priceRelay(inputs, { waitsForProof: false, withLatencyTip: false }),
+    ]) {
+      const inEth = (amount: bigint) => feeAssetToEth(amount, ethPerFeeAsset)
+      expect(inEth(price.maxAztecPerGas)).toBeGreaterThanOrEqual(maxFeePerGas)
+      expect(inEth(price.maxPriorityAztecPerGas)).toBeGreaterThanOrEqual(inputs.priorityFee)
+      expect(inEth(price.relayTip)).toBeGreaterThanOrEqual(
+        120_000n * (inputs.claimBaseFee + inputs.priorityFee),
+      )
+    }
+    // The least leaves no room: a gas price a hundredth lower is short.
+    expect(feeAssetToEth((least.maxAztecPerGas * 99n) / 100n, ethPerFeeAsset)).toBeLessThan(
+      maxFeePerGas,
     )
   })
 

@@ -5,10 +5,7 @@ import { type DeploymentFeature, MigrationFlow, findMigrationExecution, findMigr
 
 const SOURCE_PORTAL = '0x1111111111111111111111111111111111111111' as Address;
 const EXECUTOR = '0x3333333333333333333333333333333333333333' as Address;
-const SUBSIDY = '0x4444444444444444444444444444444444444444' as Address;
-const DAI = '0x5555555555555555555555555555555555555555' as Address;
 const OTHER_PORTAL = '0x7777777777777777777777777777777777777777' as Address;
-const CODE_HASH = `0x${'ab'.repeat(32)}` as Hex;
 const COMMITMENT = `0x${'01'.repeat(32)}` as Hex;
 const TX_HASH = `0x${'cd'.repeat(32)}` as Hex;
 
@@ -16,8 +13,8 @@ function migrationFeature(sourcePortal: string, executor = EXECUTOR): Deployment
   return {
     project: 'migration',
     bridges: { destination: 'brg-susds-v6' },
-    contracts: { migrationExecutor: executor, migrationExecutorSubsidy: SUBSIDY },
-    variables: { sourcePortal, payoutToken: DAI, operationExecutorCodeHash: CODE_HASH },
+    contracts: { migrationExecutor: executor },
+    variables: { sourcePortal },
   };
 }
 
@@ -43,8 +40,6 @@ describe('findMigrationFeature', () => {
     expect(findMigrationFeature(features, SOURCE_PORTAL)).toEqual({
       id: 'fea-mig-susds-v6',
       executor: EXECUTOR,
-      subsidy: SUBSIDY,
-      payoutToken: DAI,
       destinationBridge: 'brg-susds-v6',
     });
   });
@@ -54,10 +49,13 @@ describe('findMigrationFeature', () => {
     expect(() => findMigrationFeature(features, SOURCE_PORTAL)).toThrow(/More than one migration feature.*a, b/);
   });
 
-  it('throws when the matching feature misses its subsidy', () => {
+  it('throws when the matching feature misses its executor or its destination', () => {
     const feature = migrationFeature(SOURCE_PORTAL);
-    const features = { a: { ...feature, contracts: { migrationExecutor: EXECUTOR } } };
-    expect(() => findMigrationFeature(features, SOURCE_PORTAL)).toThrow(/migrationExecutorSubsidy/);
+    for (const broken of [
+      { ...feature, contracts: {} },
+      { ...feature, bridges: {} },
+    ])
+      expect(() => findMigrationFeature({ a: broken }, SOURCE_PORTAL)).toThrow(/Migration feature a must have/);
   });
 });
 

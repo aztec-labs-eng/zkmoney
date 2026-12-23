@@ -376,9 +376,9 @@ export async function readSipaFundingStatus(
 
 /**
  * The fee a sweep on `route` pays: the row's sweep tip plus its beneficiary fee. Each intent has
- * its own row, so a registration costs more than a plain deposit. It is the deposit floor. The
- * receive UX pre-checks the send against it: a sweep at or below it hard-reverts, and a third-party
- * sender has no client guard, which is why the recovery affordance exists.
+ * its own row, and a registration's charges nothing beside its signed fee. It is the deposit floor.
+ * The receive UX pre-checks the send against it: a sweep at or below it hard-reverts, and a
+ * third-party sender has no client guard, which is why the recovery affordance exists.
  *
  * Read off the table, never a clone: the quote a payer is shown exists before any SIPA is deployed.
  */

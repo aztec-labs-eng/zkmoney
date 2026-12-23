@@ -1,6 +1,7 @@
 /**
  * A registered paylink creator on a ClaimFPC of the suite's own. The creator's rail gifts a link its
- * voucher, and the voucher rail pays the link's one batch, an exit to Ethereum included.
+ * voucher, and the voucher rail pays the link's one batch, an exit to Ethereum included. A suite
+ * that registers names also gets the rail of a sign-up.
  */
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import type { EthAddress } from "@aztec-labs/aztec.js/addresses"
@@ -12,15 +13,21 @@ import {
   getHardcodedArtifact,
 } from "@obsidion/contracts"
 import type { PaylinkWindow } from "@obsidion/core/types"
-import { erc20Abi, keccak256, toBytes, type Address } from "viem"
-import { generatePrivateKey } from "viem/accounts"
+import { OxideAccountFactoryAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { RELAY_GAS_LIMITS } from "@obsidion/l1-contracts/relay_gas_limits.js"
+import { DEPLOY_AND_SWEEP_SELECTOR } from "@obsidion/l1-contracts/sipa_factory.js"
+import { erc20Abi, hexToNumber, keccak256, toBytes, type Address, type Hex } from "viem"
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 
 import {
   CLAIM_FPC_GIFT_FUNCTION,
   buildClaimSubscribePayload,
+  byAnyEntry,
   bySelfEntry,
   computeIntentsOnlyAuthWitHash,
   padIntentHashes,
+  relayEntry,
+  relayForwarderEntries,
   type ClaimFpcRailPolicy,
 } from "../../../src/feePaymentMethod/index.js"
 import type { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
@@ -38,10 +45,13 @@ import {
 import { PaylinkService, type PaylinkParams } from "../../../src/services/paylink/PaylinkService.js"
 import { TokenService } from "../../../src/services/token/TokenService.js"
 import { additionalWallet, getChainTimestamp, waitForPaylinkDepositMined } from "../index.js"
-import { setupOxideTokenSandbox } from "../oxide/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../oxide/oxideTokenSandbox.js"
+import { exitRailEntries } from "../relay/sponsoredExit.js"
+import type { RegistrationDeployOpts } from "../tee/oxidePortalHarness.js"
 import {
   AZTEC,
   TEST_RAIL_REGISTERED,
+  TEST_RAIL_REGISTRATION,
   TEST_RAIL_TERMS,
   TEST_RAIL_VOUCHER,
   classWitnessFor,
@@ -51,14 +61,9 @@ import {
   makeTestClaimFpcConfig,
   nameClaimGate,
   setupClaimFPC,
+  type TestRailSpec,
 } from "./claimFpcFixture.js"
-import {
-  fundRelayBalance,
-  releaseRailEntries,
-  releasedWithdrawal,
-  runRelease,
-  setupRelease,
-} from "./releaseFixture.js"
+import { fundRelayBalance, releasedWithdrawal, runRelease, setupRelease } from "./releaseFixture.js"
 
 /** What a voucher costs its gifter and pays for its one batch: the shipped voucher rail's allowance. */
 export const VOUCHER_WORTH = 250n * AZTEC
@@ -75,13 +80,60 @@ export type PaylinkVoucherFixture = Awaited<ReturnType<typeof setupPaylinkVouche
 /** A link's email lock, as `createSponsoredPaylink` takes it. */
 type EmailLock = NonNullable<Parameters<PaylinkService["createSponsoredPaylink"]>[0]["email"]>
 
+/** The terms of the L1 contracts that register a name, and the key that signs its claims. */
+type Registration = Omit<RegistrationDeployOpts, "domainOwner"> & { domainOwnerKey: Hex }
+
+/** The registry and accounts `sandbox` deployed, as the ClaimFPC's config names them. */
+async function deployedIdentity({ oxideStack }: OxideTokenSandbox, domainOwnerKey: Hex) {
+  const { nameRegistry, accountFactory } = oxideStack.l1Deployment
+  if (!accountFactory) throw new Error("the sandbox deployed no account factory")
+  const accountImplementation = await oxideStack.publicClient.readContract({
+    address: accountFactory,
+    abi: OxideAccountFactoryAbi,
+    functionName: "implementation",
+  })
+  return { nameRegistry, accountFactory, accountImplementation, domainOwnerKey }
+}
+
+/** The shipped registration rail: a sign-up publishes its address and requests its sweep. */
+async function registrationRailSpec({ oxideStack }: OxideTokenSandbox): Promise<TestRailSpec> {
+  return {
+    name: TEST_RAIL_REGISTRATION,
+    gate: "nameClaim",
+    entries: [
+      byAnyEntry(),
+      ...(await relayForwarderEntries(await getClaimFPCArtifact())),
+      relayEntry(
+        oxideStack.l1Deployment.registrationSIPAFactory,
+        hexToNumber(DEPLOY_AND_SWEEP_SELECTOR),
+        RELAY_GAS_LIMITS.REGISTRATION_CAP,
+      ),
+    ],
+    allowance: 1_000n * AZTEC,
+    refillPeriod: 30n * 86_400n,
+    maxRelayTip: 250n * AZTEC,
+    maxLatencyTip: 0n,
+  }
+}
+
 export async function setupPaylinkVouchers(opts: {
   /** The creator's private balance. */
   funds: bigint
   /** The vouchers the creator's allowance pays for, beside its own batches. */
   vouchers: number
+  /** Deploys the L1 contracts that register a name, and gives the FPC a sign-up's rail. */
+  registration?: Registration
 }) {
-  const sandbox = await setupOxideTokenSandbox({ initialFundHuman: "1000" })
+  const { registration } = opts
+  const sandbox = await setupOxideTokenSandbox({
+    initialFundHuman: "1000",
+    registration: registration && {
+      domainOwner: privateKeyToAccount(registration.domainOwnerKey).address,
+      feeBeneficiary: registration.feeBeneficiary,
+      registrationMin: registration.registrationMin,
+      registrationFee: registration.registrationFee,
+    },
+  })
   const { wallet, node, tokenContract, teeSigner, contractService } = sandbox
   const tokenAddress = tokenContract.address
 
@@ -92,7 +144,8 @@ export async function setupPaylinkVouchers(opts: {
   // Each rail holds what the shipped one does of these: any call and the release of a burn, and on
   // the creator's rail the gift.
   const relay = await setupRelease(sandbox)
-  const releaseEntries = await releaseRailEntries(relay)
+  const releaseEntries = await exitRailEntries([relay.oxideWithdrawer])
+  const identity = registration && (await deployedIdentity(sandbox, registration.domainOwnerKey))
   const fpc = await setupClaimFPC(
     wallet,
     sandbox.accounts[0]!,
@@ -115,8 +168,9 @@ export async function setupPaylinkVouchers(opts: {
           allowance: VOUCHER_WORTH,
           refillPeriod: 0n,
         },
+        ...(registration ? [await registrationRailSpec(sandbox)] : []),
       ],
-      { relayLedger: relay.ledger.address },
+      { relayLedger: relay.ledger.address, deployedIdentity: identity },
     ),
   )
   await fundRelayBalance(sandbox, relay, fpc.fpcAddress, RELAY_BALANCE)
@@ -131,6 +185,7 @@ export async function setupPaylinkVouchers(opts: {
     creator.getAddress(),
     CREATOR_NAME_HASH,
     generatePrivateKey(),
+    identity,
   )
   const authorizeCall = (
     await Contract.at(creator.getAddress(), accountArtifact, wallet).methods.authorize_intents!(
