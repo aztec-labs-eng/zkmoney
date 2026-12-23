@@ -10,7 +10,6 @@ import {
   deployNameRegistryStack,
   ADD_PASSKEY_SWEEP_FEE,
   DEPOSIT_SWEEP_FEE,
-  REGISTRATION_SWEEP_FEE,
   deployForwardingTable,
   deployRegistrationController,
   readSIPAImplementations,
@@ -58,13 +57,10 @@ const CAPS_RATE = ONE_ETH
 const CAPS_GLOBAL_LIMIT = 500_000n * ONE_ETH
 /** Each harness portal's default `TX_AMOUNT_CAP()`, and its token's `maxNoteAmount`. */
 export const HARNESS_TX_AMOUNT_CAP = 5166n * ONE_ETH
-/** The sweep tips the table charges deposit and registration SIPAs — oxide's own defaults, so a
- *  harness sweep costs what a deployed one does. */
-export const HARNESS_DEPOSIT_FEE = DEPOSIT_SWEEP_FEE
-export const HARNESS_REGISTRATION_FEE = REGISTRATION_SWEEP_FEE
 /** What a burn's payload pays `HARNESS_FEE_BENEFICIARY`: 0.1 token, so a release pays a fee as a deployed one does. */
 export const HARNESS_WITHDRAWAL_FEE = ONE_ETH / 10n
-/** Receives `HARNESS_WITHDRAWAL_FEE`: a stand-in for the fee jar, with no code and no other inflow. */
+/** Receives every fee, of a sweep and of a withdrawal: a stand-in for the fee jar, with no code and
+ *  no other inflow. */
 export const HARNESS_FEE_BENEFICIARY = `0x${"fee".padStart(40, "0")}` as Address
 
 export interface AztecL1Wiring {
@@ -276,7 +272,7 @@ export async function deploySandboxOxidePortalStack(
   const forwardingTable = await deployForwardingTable(walletClient, publicClient, {
     owner: account.address,
     rollupVersion: aztec.rollupVersion,
-    beneficiary: reg?.feeBeneficiary ?? account.address,
+    beneficiary: reg?.feeBeneficiary ?? HARNESS_FEE_BENEFICIARY,
     rows: [],
   })
   const {
@@ -367,14 +363,11 @@ export async function deploySandboxOxidePortalStack(
   await addForwardingTableRow(walletClient, publicClient, forwardingTable, {
     token: testToken,
     portal: portal.address.toString() as Address,
+    // As the deployer lists them: no row tips the sweeper, and a registration's fee is its terms'.
     factories: [
-      { sipaFactory: depositSIPAFactory, beneficiaryFee: 0n, sweepTip: HARNESS_DEPOSIT_FEE },
-      {
-        sipaFactory: registrationSIPAFactory,
-        beneficiaryFee: 0n,
-        sweepTip: HARNESS_REGISTRATION_FEE,
-      },
-      { sipaFactory: addPasskeySIPAFactory, beneficiaryFee: 0n, sweepTip: ADD_PASSKEY_SWEEP_FEE },
+      { sipaFactory: depositSIPAFactory, beneficiaryFee: DEPOSIT_SWEEP_FEE, sweepTip: 0n },
+      { sipaFactory: registrationSIPAFactory, beneficiaryFee: 0n, sweepTip: 0n },
+      { sipaFactory: addPasskeySIPAFactory, beneficiaryFee: ADD_PASSKEY_SWEEP_FEE, sweepTip: 0n },
     ],
   })
   const [

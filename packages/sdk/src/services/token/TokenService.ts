@@ -117,9 +117,6 @@ export class TokenService extends ServiceContractBase {
   private tokenInfo?: Token
   /** The token contract: its load, in flight or done. A failed load is not kept. */
   private bridgeContract?: Promise<OxideTokenContract>
-  private relayerUrl?: string
-  private relayerHeaders?: Record<string, string>
-  private relayerSenderAddress?: AztecAddress
 
   private constructor(
     wallet: ObsidionWallet,
@@ -136,8 +133,6 @@ export class TokenService extends ServiceContractBase {
     account: Account,
     contractAddress?: AztecAddress,
     teeSigner?: RegisteredTeeSigner,
-    relayerUrl?: string,
-    relayerHeaders?: Record<string, string>,
   ): Promise<TokenService> {
     const service = new TokenService(wallet, account, teeSigner)
     if (contractAddress) {
@@ -180,54 +175,12 @@ export class TokenService extends ServiceContractBase {
       )
     }
 
-    service.relayerUrl = relayerUrl
-    service.relayerHeaders = relayerHeaders
-    await service.ensureRelayerSenderRegistered()
-
     return service
   }
 
   // ============================================================
   // PUBLIC LIFECYCLE / SETUP
   // ============================================================
-
-  /**
-   * Register the relayer's L2 account as a PXE sender so claim notes
-   * minted by `/sweep` jobs become visible to `balance_of_private`. Safe to
-   * call repeatedly (e.g. on pull-to-refresh if the relayer wasn't up at
-   * first TokenService.create).
-   */
-  public async ensureRelayerSenderRegistered(
-    relayerUrl?: string,
-    relayerHeaders?: Record<string, string>,
-  ): Promise<void> {
-    const url = relayerUrl ?? this.relayerUrl
-    const headers = relayerHeaders ?? this.relayerHeaders
-    if (!url) return
-
-    try {
-      const res = await fetch(`${url}/relayer-address`, headers ? { headers } : undefined)
-      if (!res.ok) {
-        console.warn(
-          `[TokenService] relayer-address fetch failed (${res.status}); claim notes may stay invisible`,
-        )
-        return
-      }
-      const { address } = (await res.json()) as { address: string }
-      if (!address) return
-
-      const sender = AztecAddress.fromStringUnsafe(address)
-      await this.wallet.registerSender(sender)
-      if (!this.relayerSenderAddress?.equals(sender)) {
-        console.log("[TokenService] Registered relayer as sender:", address.slice(0, 10) + "...")
-      }
-      this.relayerSenderAddress = sender
-      this.relayerUrl = url
-      this.relayerHeaders = headers
-    } catch (err) {
-      console.warn("[TokenService] Could not register relayer sender:", err)
-    }
-  }
 
   public get tokenAddress(): AztecAddress {
     if (!this.contractAddress) {

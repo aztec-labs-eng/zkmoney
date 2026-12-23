@@ -12,9 +12,15 @@ import {
   relayForwarderEntries,
 } from "../../src/feePaymentMethod/claimFpc/policyEntries.js"
 import { ClaimFpcRelayRefusedError } from "../../src/feePaymentMethod/claimFpc/relayCall.js"
-import { priceRelay, type RelayPrice, type RelayQuoteInputs } from "../../src/relay/relayQuote.js"
+import {
+  priceRelay,
+  relayerPrice,
+  type RelayPrice,
+  type RelayQuoteInputs,
+} from "../../src/relay/relayQuote.js"
 import { relayDeadline } from "../../src/relay/relayRequest.js"
 import {
+  estimateRelayCharge,
   planSponsoredRelays,
   type PlannedRelay,
   type RelayQuote,
@@ -45,6 +51,8 @@ const inputs: RelayQuoteInputs = {
 }
 const quote: RelayQuote = { inputs, chainNow: CHAIN_NOW }
 const plain = priceRelay(inputs, { waitsForProof: false, withLatencyTip: false })
+/** What a relayer takes at the same fees: the least the wallet may offer. */
+const least = relayerPrice(inputs, { withLatencyTip: false })
 
 const sponsor = {
   fpcAddress: FPC,
@@ -145,13 +153,29 @@ describe("planSponsoredRelays", () => {
     expect(plan.charge).toBe(cost(GAS_CAP, { ...plain, relayTip: sponsor.maxRelayTip }))
   })
 
-  it("refuses a quote above the rail's tip cap on every attempt, and names the tip", async () => {
-    const tight = { ...sponsor, maxRelayTip: plain.relayTip - 1n }
+  it("offers the rail's caps where they leave less room than the quote", async () => {
+    const tight = {
+      ...sponsor,
+      maxAztecPerGas: least.maxAztecPerGas,
+      maxPriorityAztecPerGas: least.maxPriorityAztecPerGas,
+      maxRelayTip: least.relayTip,
+    }
+    for (const attempt of [0, 3]) {
+      const plan = await planSponsoredRelays(tight, quote, [{ ...relay(400_000n), attempt }])
+      expect(plan.charge).toBe(cost(attempt === 0 ? 400_000n : GAS_CAP, least))
+    }
+  })
+
+  it.each([
+    ["gasPrice", { maxAztecPerGas: least.maxAztecPerGas - 1n }],
+    ["priorityGasPrice", { maxPriorityAztecPerGas: least.maxPriorityAztecPerGas - 1n }],
+    ["relayTip", { maxRelayTip: least.relayTip - 1n }],
+  ])("refuses for its %s a request no relayer would run within the caps", async (reason, cap) => {
     for (const attempt of [0, 3]) {
       await expect(
-        planSponsoredRelays(tight, quote, [{ ...relay(100_000n), attempt }]),
+        planSponsoredRelays({ ...sponsor, ...cap }, quote, [{ ...relay(100_000n), attempt }]),
       ).rejects.toSatisfy(
-        (error) => error instanceof ClaimFpcRelayRefusedError && error.reason === "relayTip",
+        (error) => error instanceof ClaimFpcRelayRefusedError && error.reason === reason,
       )
     }
   })
@@ -161,5 +185,20 @@ describe("planSponsoredRelays", () => {
     await expect(planSponsoredRelays(sponsor, quote, [other])).rejects.toSatisfy(
       (error) => error instanceof ClaimFpcRelayRefusedError && error.reason === "notWhitelisted",
     )
+  })
+})
+
+describe("estimateRelayCharge", () => {
+  it.each([
+    ["at once", undefined],
+    ["after a proof", { message: `0x${"0a".repeat(32)}` as Hex }],
+  ])("is what a request that runs %s is charged for a call without args", async (_, wait) => {
+    const bare: PlannedRelay = {
+      call: { to: TARGET, data: "0x12345678" },
+      gasLimit: 100_000n,
+      precondition: wait,
+    }
+    const { charge } = await planSponsoredRelays(sponsor, quote, [bare])
+    expect(estimateRelayCharge(quote, { gasLimit: 100_000n, waitsForProof: !!wait })).toBe(charge)
   })
 })
