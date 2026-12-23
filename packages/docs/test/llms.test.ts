@@ -42,9 +42,11 @@ describe("the crawler files", () => {
 
   it("index every page under its sidebar group, with its description", () => {
     const text = llmsIndex(pages, ORIGIN)
-    expect(text).toContain("## Overview\n\n- [Overview](https://docs.zk.money/docs): What it is.")
     expect(text).toContain(
-      "## About the system\n\n- [Services and risks](https://docs.zk.money/docs/trust): Who can do what.",
+      "## Overview\n\n- [Overview](https://docs.zk.money/docs.md): What it is.",
+    )
+    expect(text).toContain(
+      "## About the system\n\n- [Services and risks](https://docs.zk.money/docs/trust.md): Who can do what.",
     )
     expect(text).toContain("(https://docs.zk.money/llms-full.txt)")
   })
@@ -63,10 +65,10 @@ describe("the crawler files", () => {
     expect(llmsIndex(local, ORIGIN)).toContain(
       [
         "- Desktop app",
-        "  - [What is the desktop app?](https://docs.zk.money/docs/desktop-app)",
-        "  - [Run the desktop app](https://docs.zk.money/docs/desktop)",
-        "  - [How the desktop app works](https://docs.zk.money/docs/how-it-works)",
-        "- [How to run an enclave](https://docs.zk.money/docs/run-an-enclave)",
+        "  - [What is the desktop app?](https://docs.zk.money/docs/desktop-app.md)",
+        "  - [Run the desktop app](https://docs.zk.money/docs/desktop.md)",
+        "  - [How the desktop app works](https://docs.zk.money/docs/how-it-works.md)",
+        "- [How to run an enclave](https://docs.zk.money/docs/run-an-enclave.md)",
       ].join("\n"),
     )
   })

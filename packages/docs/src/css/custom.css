@@ -435,3 +435,26 @@ html[data-theme="light"]
 .dlw-images__muted {
   color: var(--text-muted);
 }
+
+/* Copy as Markdown and View as Markdown, above each page's title. */
+.dlw-markdown-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 16px;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+
+.dlw-markdown-actions button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ifm-link-color);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dlw-markdown-actions button:hover,
+.dlw-markdown-actions a:hover {
+  text-decoration: underline;
+}

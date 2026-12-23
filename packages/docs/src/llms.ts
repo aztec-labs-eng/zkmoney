@@ -1,4 +1,4 @@
-import { docNav, type DocPage } from "./docs"
+import { docNav, type DocPage, markdownPath } from "./docs"
 import { SITE_DESCRIPTION } from "./site"
 
 /**
@@ -24,12 +24,12 @@ export function describe(markdown: string): string {
 
 export type LlmsPage = { page: DocPage; markdown: string }
 
-/** llms.txt: an index of every page, grouped as the sidebar groups them. */
+/** llms.txt: an index of every page's markdown, grouped as the sidebar groups them. */
 export function llmsIndex(pages: LlmsPage[], origin: string): string {
   const lines = new Map<string, string>()
   for (const { page, markdown } of pages) {
     const description = describe(markdown)
-    const line = `- [${page.nav.label}](${origin}${page.path})${
+    const line = `- [${page.nav.label}](${origin}${markdownPath(page)})${
       description ? `: ${description}` : ""
     }`
     lines.set(page.id, line)

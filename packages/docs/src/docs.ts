@@ -95,6 +95,9 @@ function desktopPage(id: string, label: string): DocPage {
   return page(id, label, "Run zk.money locally", { section: "Desktop app" })
 }
 
+/** Where a page's markdown is served: its route plus `.md`. */
+export const markdownPath = (page: DocPage): string => `${page.path}.md`
+
 /**
  * A section heading opens the section's first page, so Docusaurus lists that page twice in the page
  * order and its Next link points to itself. Maps each such page to the page that follows it.
