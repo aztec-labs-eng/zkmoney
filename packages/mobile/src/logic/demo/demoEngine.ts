@@ -630,6 +630,10 @@ export function createDemoEngineClient(
     keyAdd: async () => refused(),
     keyAddCreate: async () => refused(),
     keyAddSign: async () => refused(),
+    // The demo has no splits, and the app offers none in it: its account isn't on a chain.
+    savePayWay: async () => refused(),
+    removePayWay: async () => refused(),
+    bankFormats: async () => [],
     depositTokens: async () => DEMO_TOKENS,
     depositAddress: async () => ({
       address: `0x${"de70".repeat(10)}`,
