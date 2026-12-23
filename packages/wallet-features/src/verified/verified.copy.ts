@@ -25,7 +25,7 @@ export default {
     issuing: "Verifying your ID",
     done: "Your ID is verified",
     doneNote: "Your deposit limit is now higher.",
-    /** With the figures, once read. It is shown on a renewal too, whose limit does not change. */
+    /** With the figures, once read. `from` is the limit without a verified ID. */
     doneNoteLimit: "Your deposit limit is now {to}, up from the standard {from}.",
     finish: "Done",
     retry: "Try again",
