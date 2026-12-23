@@ -50,8 +50,9 @@ export type SavingsPriceRead = SavingsPrice | { holding: Holding; failed: true }
 
 /** An address's activity on the L1; each fact is undefined when its read did not answer. */
 export interface L1AddressActivity {
-  /** Whether its code makes it a contract, as {@link isContractCode} reads it. */
   code?: boolean
+  /** Whether that code is an EIP-7702 delegation: the address is a smart account, not a contract. */
+  delegated?: boolean
   nonce?: number
   balance?: bigint
 }
@@ -134,12 +135,7 @@ const settled = <T>(result: PromiseSettledResult<T>): T | undefined =>
 /** The code of an EOA with an EIP-7702 delegation: this prefix, then its delegate's address. */
 const DELEGATION = /^0xef0100[0-9a-f]{40}$/i
 
-/**
- * Whether `code`, an address's code on the L1, makes it a contract. A delegated EOA has code but is
- * no contract: its key still controls it.
- */
-export const isContractCode = (code: Hex | undefined): boolean =>
-  !!code && code !== "0x" && !DELEGATION.test(code)
+const isDelegation = (code: Hex | undefined): boolean => !!code && DELEGATION.test(code)
 
 /** Each address's nonce, ETH balance and code on the L1, read again on every read. */
 export function l1AddressActivities(
@@ -154,8 +150,10 @@ export function l1AddressActivities(
         l1.getBalance({ address }),
         l1.getCode({ address }),
       ])
+      const codeRead = settled(code)
       return {
-        code: code.status === "fulfilled" ? isContractCode(code.value) : undefined,
+        code: code.status === "fulfilled" ? !!codeRead && codeRead !== "0x" : undefined,
+        delegated: code.status === "fulfilled" ? isDelegation(codeRead) : undefined,
         nonce: settled(nonce),
         balance: settled(balance),
       }

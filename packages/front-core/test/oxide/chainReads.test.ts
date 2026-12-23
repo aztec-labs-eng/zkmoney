@@ -135,8 +135,24 @@ describe("l1AddressActivities", () => {
       getCode: vi.fn().mockResolvedValue("0x"),
     }
     const activity = l1AddressActivities(chainDeps().query, () => client)
-    expect(await activity(PORTAL).read()).toEqual({ code: false, nonce: 0, balance: 0n })
+    expect(await activity(PORTAL).read()).toMatchObject({ code: false, nonce: 0, balance: 0n })
     client.getTransactionCount.mockResolvedValue(3)
     expect((await activity(PORTAL).read()).nonce).toBe(3)
+  })
+
+  const delegation = `0xef0100${"63".repeat(20)}`
+  it.each([
+    ["no code", "0x", { code: false, delegated: false }],
+    ["an EIP-7702 delegation", delegation, { code: true, delegated: true }],
+    ["a contract", "0x6000", { code: true, delegated: false }],
+    ["longer code with the prefix", `${delegation}00`, { code: true, delegated: false }],
+  ])("tells a delegated EOA from a contract: %s", async (_, code, expected) => {
+    const client = {
+      getTransactionCount: vi.fn().mockResolvedValue(1),
+      getBalance: vi.fn().mockResolvedValue(0n),
+      getCode: vi.fn().mockResolvedValue(code),
+    }
+    const activity = l1AddressActivities(chainDeps().query, () => client)
+    expect(await activity(PORTAL).read()).toMatchObject(expected)
   })
 })

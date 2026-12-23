@@ -25,7 +25,7 @@ import {
   type WithdrawDeps,
   type WithdrawStage,
 } from "./withdrawGateway"
-import { accountKitOf, isContractCode } from "@obsidion/front-core/headless"
+import { accountKitOf } from "@obsidion/front-core/headless"
 
 /** What the confirmed quote commits to: the swap's relayer tip, the estimate the record keeps, and the route's floor. */
 export interface FreshQuote extends SwapCommit {
@@ -78,7 +78,7 @@ export async function submitFreshAddressWithdrawal(
       // A contract may refuse the ETH, which reverts the whole release, payout included.
       if (daiForGas > 0n) {
         const code = await deps.session.page.chain.l1Client().getCode({ address: recipient })
-        if (isContractCode(code)) throw new WalletError("withdraw.gasShareToContract", recipient)
+        if (code && code !== "0x") throw new WalletError("withdraw.gasShareToContract", recipient)
       }
       const ctx = await burnContext(kit, recipient)
       const { proverTip = 0n } = quote

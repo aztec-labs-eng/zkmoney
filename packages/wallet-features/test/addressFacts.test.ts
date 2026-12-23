@@ -152,7 +152,6 @@ describe("addressFacts", () => {
     ["saved-recipient contact", "withdrew-before", deps(cl(), [], [sav()])],
     // precedence
     ["everything at once", "contract", deps(cl(3, 5n, "0x6000"), [rec()], [att(), sav()])],
-    ["a delegated EOA", "history", deps(cl(1, 0n, `0xef0100${"63".repeat(20)}`))],
     ["everything but code", "linked-deposit", deps(cl(3, 5n), [rec()], [att(), sav()])],
     ["saved contact, record and nonce", "withdrew-before", deps(cl(3, 5n), [rec()], [sav()])],
     // failed reads

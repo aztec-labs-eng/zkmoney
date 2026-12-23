@@ -272,14 +272,7 @@ describe("submitFreshAddressWithdrawal", () => {
     expect(opts.withdrawal.swap).toBeUndefined()
   })
 
-  it("sends a gas share to a delegated EOA", async () => {
-    getCode.mockResolvedValueOnce(`0xef0100${"63".repeat(20)}`)
-    const d = deps()
-    const record = await submitFreshAddressWithdrawal(d, INPUT, vi.fn())
-    expect(record.stablecoinPayout).toMatchObject({ daiForGas: GAS.toString() })
-  })
-
-  it("refuses a gas share to a contract before signing", async () => {
+  it("refuses a gas share to an address with code before signing", async () => {
     getCode.mockResolvedValueOnce("0x6080")
     const d = deps()
     await expect(submitFreshAddressWithdrawal(d, INPUT, vi.fn())).rejects.toMatchObject({
