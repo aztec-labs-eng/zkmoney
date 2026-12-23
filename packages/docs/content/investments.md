@@ -5,31 +5,27 @@ asset in Investments today.
 
 ## Deposit ETH
 
-1. Open **Investments** and select **Deposit**. ETH is also listed on the **Deposit** screen.
+1. Open **Investments** and select **Deposit**.
 2. Copy the [deposit address](/docs/glossary#deposit-address).
-3. Send ETH to it on Ethereum.
+3. Send ETH to it on Ethereum. Use each deposit address once.
 
-Use each deposit address once. Each deposit costs 0.00027 ETH, which zk.money deducts from the ETH
-you send. See [Fees](/docs/fees).
+Each deposit can be up to 3 ETH and costs 0.00027 ETH, which zk.money deducts from the ETH you send.
+See [Fees](/docs/fees).
 
-A deposit can be up to 3 ETH. All users share 60 ETH of deposit capacity, which refills by 60 ETH a
-day. **Limits and fees** on the deposit screen shows how much capacity is left. If you send more
-than a limit allows, you do not lose the ETH. A deposit over 3 ETH stays at its address, and
-**Activity** offers **Recover**. A deposit over the shared capacity waits until capacity refills.
+All users share a deposit capacity of 60 ETH a day. **Limits and fees** on the deposit screen shows
+how much is left. If you send too much, you do not lose it. A deposit over 3 ETH can be recovered
+from **Activity**, and a deposit over the shared capacity arrives when capacity refills.
 
 ## Withdraw ETH
 
 1. Open **Investments** and select **Withdraw**.
-2. Paste an Ethereum address.
-3. Enter the amount.
-4. Select **Review** and check the fee.
-5. Select **Withdraw ETH** and confirm with the passkey.
+2. Paste an Ethereum address and enter the amount, up to 3 ETH.
+3. Select **Review** and check the fee.
+4. Select **Withdraw ETH** and confirm with your passkey.
 
-A withdrawal can be up to 3 ETH. The fee is an Ethereum network fee, which rises and falls with gas
-prices, plus a 0.00007 ETH protocol fee. zk.money deducts both from the amount you withdraw.
-
-zk.money checks the address before the withdrawal starts. See
-[Address screening](/docs/address-screening).
+The fee is an Ethereum network fee, which changes with gas prices, plus a 0.00007 ETH protocol fee.
+zk.money deducts it from the amount you withdraw and
+[checks the address](/docs/address-screening) before the withdrawal starts.
 
 ## Price risk
 
@@ -37,10 +33,8 @@ ETH is a cryptocurrency, and its price is volatile. It can rise or fall sharply 
 
 ## Privacy and safety
 
-ETH in Investments is private, like the rest of your balance. Deposits and withdrawals are public
-on Ethereum, like every Ethereum transaction. See [Privacy](/docs/privacy).
+Your ETH in Investments is private, like the rest of your balance. Deposits and withdrawals are
+public on Ethereum. See [Privacy](/docs/privacy).
 
-No zk.money service holds your keys or can move your ETH. ETH in Investments has the same
-protections and the same ways out as the rest of your wallet. See [Services and risks](/docs/trust)
-and [Exiting zk.money](/docs/exit). If no relayer finishes a withdrawal, **Activity** offers
-**Finalize manually**.
+Only your passkey can move your ETH, and it has the same ways out as the rest of your balance. See
+[Exiting zk.money](/docs/exit).
