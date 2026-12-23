@@ -43,6 +43,7 @@ import {
   http,
   keccak256,
   parseAbiParameters,
+  zeroHash,
 } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -55,11 +56,7 @@ import {
   nameNotificationContentHash,
   waitForOperationStatus,
 } from './test_utils/migration/metadata_migration.js';
-import {
-  CIRCUIT_RESOLVER_PRIVATE_KEY,
-  RESOLVER_OPERATOR_PUBLIC_KEY,
-  USER_PUBLIC_KEY,
-} from './test_utils/resolver/name_resolution.js';
+import { USER_RESOLVER_SHARED_SECRET } from './test_utils/resolver/name_resolution.js';
 
 const TIMEOUT = 600_000;
 const logger = getLogger();
@@ -146,14 +143,14 @@ describe('e2e_record_update', () => {
       const { owner, sourceRegistry, sourceRecord, recipient, namePortal, nameHash, bootstrap, destination } = fixture;
       const relayer = await harness.startRelayer(fixture);
       try {
-        // A public key that is not on the curve makes the registry write revert, so the simulation refuses it.
-        const record = { ...fixture.record, publicKey: { x: 5n, y: fixture.record.publicKey.y } };
+        // A record with no shared secret commitment makes the registry write revert, so the simulation refuses it.
+        const record = { ...fixture.record, sharedSecretCommitment: zeroHash };
         const failing = await harness.recordUpdate(fixture, {
           record,
           write: { data: encodeSetUserRecord(owner, record), stateHash: userRecordStateHash(record) },
         });
         await expect(harness.recordUpdateOperation(fixture, failing)).rejects.toThrow(
-          /AccountMetadataRegistry__InvalidPublicKey/,
+          /AccountMetadataRegistry__ZeroSharedSecretCommitment/,
         );
         // The test encodes the operation itself. This stands for a change of the chain between the simulation and
         // the relay.
@@ -179,7 +176,7 @@ describe('e2e_record_update', () => {
           throw new Error(`The failing record update reported ${failed.status}`);
         }
         expect(decodeErrorResult({ abi: ErrorsAbi, data: failed.revertReason }).errorName).toBe(
-          'AccountMetadataRegistry__InvalidPublicKey',
+          'AccountMetadataRegistry__ZeroSharedSecretCommitment',
         );
         expect(await getAccountNonce(publicClient, CANONICAL_ENTRY_POINT_V08, owner)).toBe(failing.userOp.nonce + 1n);
         expect(await getUserRecord(publicClient, sourceRegistry, owner)).toEqual(sourceRecord);
@@ -361,20 +358,20 @@ async function expectDestinationResolves(
   accountIndex: number,
 ): Promise<void> {
   const { publicClient } = harness;
-  const { recipient, record, nameHash } = fixture;
+  const { recipient, owner, record, nameHash } = fixture;
   logger.info('Generating and verifying the destination resolver response');
   const resolver = await harness.destinationResolver();
   const { day, commitment, predicted } = await harness.expectedResolution(fixture, accountIndex);
   const proof = await generateResolutionProof({
     day,
     nonce: accountIndex,
-    userPublicKey: USER_PUBLIC_KEY,
-    resolverPublicKey: RESOLVER_OPERATOR_PUBLIC_KEY,
+    sharedSecret: USER_RESOLVER_SHARED_SECRET,
+    account: EthAddress.fromString(owner),
     userL2Address: recipient,
-    resolverPrivateKey: CIRCUIT_RESOLVER_PRIVATE_KEY,
   });
   expect(proof.publicInputs[0]).toBe(commitment);
-  expect(proof.publicInputs[6]).toBe(record.l2Address);
+  expect(proof.publicInputs[2]).toBe(record.sharedSecretCommitment);
+  expect(proof.publicInputs[4]).toBe(record.l2Address);
   const response = encodeAbiParameters(parseAbiParameters('bytes,bytes32[],address'), [
     bytesToHex(proof.proof),
     proof.publicInputs,

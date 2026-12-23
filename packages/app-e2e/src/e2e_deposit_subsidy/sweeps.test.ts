@@ -22,12 +22,12 @@ import {
   computeL1OperationId,
 } from '@obsidion/l1-contracts/l1_operation_calldata.js';
 import { updateRegistrationController } from '@obsidion/l1-contracts/name_registry.js';
+import { deriveRecoveryCommitment } from '@obsidion/l1-contracts/sipa_recovery_commitment.js';
 import {
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
 } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@obsidion/oxide-relayer/index.js';
-import { deriveRecoveryCommitment } from '@obsidion/resolver-lib/resolution.js';
 import { type Address, type Hex, type PublicClient, bytesToHex, createPublicClient, http, parseGwei } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -282,6 +282,7 @@ describe('e2e_deposit_subsidy/sweeps', () => {
           domainOwner,
           nonce: domainNonces.take(),
           resolverOperator: l1.resolverOperator,
+          operatorPublicKey: l1.resolverOperatorKey.publicKey,
           depositSubsidy: l1.depositSubsidy,
           operationExecutor: l1.operationExecutor,
           token: l1.token,

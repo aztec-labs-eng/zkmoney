@@ -1,21 +1,13 @@
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { AccountMetadataRegistryAbi } from '@obsidion/l1-contracts/abis/AccountMetadataRegistry.js';
 import { NameRegistryAbi } from '@obsidion/l1-contracts/abis/NameRegistry.js';
+import { setResolverOperator } from '@obsidion/l1-contracts/account_metadata_registry.js';
 import { defaultForwardingTableFees } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
 import { readSIPAImplementations } from '@obsidion/l1-contracts/deploy/deploy_sipa_factory.js';
-import type { Address, PublicClient } from 'viem';
+import { type Address, type PublicClient, bytesToHex } from 'viem';
 
 import { addTestForwardingTableRows } from './deposit/forwarding_table.js';
-import { waitForL1 } from './l1/l1.js';
-
-// The registry only accepts on-curve public keys. Callers of this module never resolve a name, so the operator
-// entry just needs some valid point: the secp256k1 generator.
-const SECP256K1_G = {
-  x: 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n,
-  y: 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n,
-};
 
 export interface DepositPeriphery {
   resolverOperator: EthAddress;
@@ -37,6 +29,8 @@ export async function deployDepositPeriphery(
     portal: EthAddress;
     token: Address;
     resolverUrl: string;
+    /** The MLKEM1024-P384 public key of the operator, which accounts seal their resolver shared secrets to. */
+    operatorPublicKey: Uint8Array;
   },
 ): Promise<DepositPeriphery> {
   // A SIPA reaches the portal through its factory's forwarding table, so the table lists the token for each factory.
@@ -61,21 +55,12 @@ export async function deployDepositPeriphery(
     abi: NameRegistryAbi,
     functionName: 'accountMetadataRegistry',
   });
-  await waitForL1(
+  await setResolverOperator(
     l1Client,
-    await l1Client.writeContract({
-      address: accountMetadataRegistry,
-      abi: AccountMetadataRegistryAbi,
-      functionName: 'setResolverOperator',
-      args: [
-        {
-          publicKey: SECP256K1_G,
-          l2Address: `0x${'11'.repeat(32)}`,
-          url: args.resolverUrl,
-          oxidePortal: forwardingTable,
-        },
-      ],
-    }),
+    publicClient,
+    accountMetadataRegistry,
+    { l2Address: `0x${'11'.repeat(32)}`, url: args.resolverUrl, oxidePortal: forwardingTable },
+    bytesToHex(args.operatorPublicKey),
   );
 
   return {

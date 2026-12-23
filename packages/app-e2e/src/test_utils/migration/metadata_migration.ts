@@ -10,7 +10,6 @@ import { retryUntil } from '@aztec-labs/foundation/retry';
 
 import { getL1RpcUrl } from '@oxide/end-to-end/dest/src/test_utils/l1/l1.js';
 import { addRollupAsGovernance } from '@oxide/end-to-end/dest/src/test_utils/rollup/make_rollup_non_canonical.js';
-import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
 import { broadcastL1Operation } from '@obsidion/app-client/broadcaster.js';
 import {
@@ -58,7 +57,6 @@ import {
   getUserOpHash,
   handleOps,
 } from '@obsidion/l1-contracts/entrypoint.js';
-import { encodeDepositIntentData } from '@obsidion/l1-contracts/intent.js';
 import { type BroadcastL1Operation, computeL1OperationId } from '@obsidion/l1-contracts/l1_operation_calldata.js';
 import {
   claimName,
@@ -70,9 +68,12 @@ import {
 } from '@obsidion/l1-contracts/name_registry.js';
 import { buildR1InstallUserOp } from '@obsidion/l1-contracts/r1_install.js';
 import { readMetadataStateHash, setRegistrationFactory } from '@obsidion/l1-contracts/registration_controller.js';
-import { predictSIPA } from '@obsidion/l1-contracts/sipa_factory.js';
+import {
+  type OperatorKeyPair,
+  deriveSharedSecretSalt,
+  generateOperatorKeyPair,
+} from '@obsidion/l1-contracts/resolver_shared_secret.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type SqliteStateStore } from '@obsidion/oxide-relayer/index.js';
-import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@obsidion/resolver-lib/resolution.js';
 import {
   type Address,
   type Hex,
@@ -87,6 +88,7 @@ import {
   getContract,
   http,
   keccak256,
+  sha256,
   toBytes,
   zeroHash,
 } from 'viem';
@@ -100,10 +102,10 @@ import type { Portal } from '../portal/portal.js';
 import { PortalFactory } from '../portal/portal_factory.js';
 import { RelayerHarness, relayerDeploymentFor } from '../relayer_harness.js';
 import {
-  CIRCUIT_RESOLVER_PRIVATE_KEY,
-  RESOLVER_OPERATOR_PUBLIC_KEY,
   SECONDS_PER_DAY,
-  USER_PUBLIC_KEY,
+  USER_RESOLVER_SHARED_SECRET,
+  predictResolvedSipa,
+  sealSharedSecret,
 } from '../resolver/name_resolution.js';
 import { LightRollupSetup } from '../rollup/light_rollup_setup.js';
 import type { AppRollupRoot } from '../rollup/rollup_setup.js';
@@ -270,6 +272,8 @@ export class MetadataMigrationHarness {
     readonly notification: NameNotificationTestContract,
     /** The Aztec Registry that the NamePortal sends through: the one that names the canonical rollup. */
     readonly aztecRegistry: Address,
+    /** The key pair of the resolver operator that every name's record names. */
+    readonly operatorKey: OperatorKeyPair,
   ) {}
 
   static async create(): Promise<MetadataMigrationHarness> {
@@ -373,6 +377,7 @@ export class MetadataMigrationHarness {
       broadcaster,
       notification,
       aztecRegistry,
+      await generateOperatorKeyPair(),
     );
   }
 
@@ -423,11 +428,11 @@ export class MetadataMigrationHarness {
     const sourceLayout = await this.deploySourceLayout({ schema, accountIndex }, source);
     const stack = await this.deployDestinationStack(schema, sourceLayout, token);
 
+    // The record keeps its shared secret commitment and its operator, so its write posts no handover.
     const record: UserRecordArg = {
       ...sourceLayout.sourceRecord,
       l2Address: recipient.toString() as Hex,
       rollupVersion: this.rollupVersion,
-      publicKey: USER_PUBLIC_KEY.toCoordinates(),
     };
     const tag = keccak256(toBytes(`destination-${accountIndex}`));
     const metadata = encodeDestinationMetadata(schema, record, tag);
@@ -589,18 +594,20 @@ export class MetadataMigrationHarness {
     return resolver;
   }
 
-  /** The recipient commitment and the deposit SIPA that today's resolution for `nonce` must return. */
+  /**
+   * The recipient commitment and the deposit SIPA that today's resolution for `nonce` must return. The salt hashes
+   * from the account's resolver shared secret, {@link USER_RESOLVER_SHARED_SECRET}.
+   */
   async expectedResolution(fixture: Pick<NameRecord, 'recipient' | 'owner'>, nonce: number) {
     const { recipient, owner } = fixture;
     const day = Number((await this.publicClient.getBlock()).timestamp / SECONDS_PER_DAY);
-    const salt = computeSharedSecretSalt(USER_PUBLIC_KEY, CIRCUIT_RESOLVER_PRIVATE_KEY, day, nonce);
-    const commitment = bytesToHex((await computeRecipientCommitment(salt, recipient)).toBuffer());
-    const predicted = await predictSIPA(this.publicClient, this.sipaFactories.depositSIPAFactory, {
-      intentHash: keccak256(encodeDepositIntentData(commitment)),
-      recoveryCommitment: deriveRecoveryCommitment(salt, EthAddress.fromString(owner)).toString() as Hex,
-      resweepable: true,
-    });
-    return { day, commitment, predicted };
+    const salt = await deriveSharedSecretSalt(USER_RESOLVER_SHARED_SECRET, owner, day, nonce);
+    const { recipientCommitment, sipa } = await predictResolvedSipa(
+      this.publicClient,
+      this.sipaFactories.depositSIPAFactory,
+      { salt, account: owner, l2Address: recipient },
+    );
+    return { day, commitment: recipientCommitment, predicted: sipa };
   }
 
   /** The production layout before the migration: an owner account whose name has a record in the source registry. */
@@ -628,21 +635,37 @@ export class MetadataMigrationHarness {
 
     await updateAccountMetadataRegistry(l1Client, this.publicClient, this.nameRegistry, sourceRegistry);
     await this.claimNameAsDomainOwner(owner, nameHash, { nonce, deadline });
+    const { sharedSecretCommitment, handover } = await sealSharedSecret(
+      this.operatorKey.publicKey,
+      USER_RESOLVER_SHARED_SECRET,
+      {
+        chainId: this.chainId,
+        registry: sourceRegistry,
+        account: owner,
+        operator: DOMAIN_OWNER.address,
+      },
+    );
     const sourceRecord: UserRecordArg = {
       l2Address: sourceRecipient.toString() as Hex,
       rollupVersion: source.rollupVersion,
-      publicKey: RESOLVER_OPERATOR_PUBLIC_KEY.toCoordinates(),
+      sharedSecretCommitment,
       resolverOperator: DOMAIN_OWNER.address,
     };
-    await setUserRecord(l1Client, this.publicClient, sourceRegistry, owner, sourceRecord);
+    await setUserRecord(l1Client, this.publicClient, sourceRegistry, owner, sourceRecord, handover);
     const sourceOperator: ResolverOperatorArg = {
-      publicKey: RESOLVER_OPERATOR_PUBLIC_KEY.toCoordinates(),
+      publicKeyHash: sha256(this.operatorKey.publicKey),
       l2Address: source.operatorL2Address.toString() as Hex,
       url: RESOLVER_URL,
       // The resolver does not read this field, but the registry needs a nonzero value.
       oxidePortal: getAddress(source.portal),
     };
-    await setResolverOperator(l1Client, this.publicClient, sourceRegistry, sourceOperator);
+    await setResolverOperator(
+      l1Client,
+      this.publicClient,
+      sourceRegistry,
+      sourceOperator,
+      bytesToHex(this.operatorKey.publicKey),
+    );
     expect(await getUserRecord(this.publicClient, sourceRegistry, owner)).toEqual(sourceRecord);
     expect(await readUserAddress(this.publicClient, this.nameRegistry, nameHash)).toBe(owner);
     return { bootstrap, owner, nameHash, sourceRecipient, sourceRegistry, sourceRecord, sourceOperator };
@@ -689,7 +712,13 @@ export class MetadataMigrationHarness {
       l2Address: accounts[0].toString() as Hex,
       oxidePortal: getAddress(this.forwardingTable),
     };
-    await setResolverOperator(l1Client, this.publicClient, destinationRegistry, operator);
+    await setResolverOperator(
+      l1Client,
+      this.publicClient,
+      destinationRegistry,
+      operator,
+      bytesToHex(this.operatorKey.publicKey),
+    );
     expect(await readResolverOperator(this.publicClient, destinationRegistry, sourceRecord.resolverOperator)).toEqual(
       operator,
     );

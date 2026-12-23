@@ -1,19 +1,14 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
-
-import { encodeDepositIntentData } from '@obsidion/l1-contracts/intent.js';
-import { predictSIPA } from '@obsidion/l1-contracts/sipa_factory.js';
+import { getUserRecord } from '@obsidion/l1-contracts/account_metadata_registry.js';
+import { deriveSharedSecretSalt, generateOperatorKeyPair } from '@obsidion/l1-contracts/resolver_shared_secret.js';
 import { encodeResolve, resolveWithProof } from '@obsidion/l1-contracts/sipa_resolver.js';
-import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@obsidion/resolver-lib/resolution.js';
 import { generateResolutionProof } from '@obsidion/resolver-proof/index.js';
 import {
-  type Hex,
   bytesToHex,
   decodeAbiParameters,
   encodeAbiParameters,
   encodeFunctionData,
-  keccak256,
   parseAbiParameters,
   toFunctionSelector,
 } from 'viem';
@@ -23,17 +18,16 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type L1Chain, startL1Chain } from './test_utils/l1/chain.js';
 import {
   ADDR_RESOLVER_ABI,
-  CIRCUIT_RESOLVER_PRIVATE_KEY,
   DEPLOYER_PRIVATE_KEY,
   DOMAIN_OWNER_PRIVATE_KEY,
   NAME,
   NAME_HASH,
-  RESOLVER_OPERATOR_PUBLIC_KEY,
   SECONDS_PER_DAY,
   USER_L2_ADDRESS,
   USER_PRIVATE_KEY,
-  USER_PUBLIC_KEY,
+  USER_RESOLVER_SHARED_SECRET,
   deployResolverStack,
+  predictResolvedSipa,
   registerResolverOperatorAndUser,
 } from './test_utils/resolver/name_resolution.js';
 import { bytes32, expectOffchainLookup } from './utils.js';
@@ -41,7 +35,8 @@ import { bytes32, expectOffchainLookup } from './utils.js';
 const RESOLVER_URL = 'https://gateway.example.com/resolve';
 
 // Similar to `resolver_service.test.ts` but the resolver service is NOT running. Instead the test plays the resolver'
-// role inline — derives the secret, generates the proof, builds the response — and drives the SIPAResolver directly with
+// role inline — derives the salt from the user's resolver shared secret, generates the proof, builds the response — and drives
+// the SIPAResolver directly with
 // ccipRead off, checking that the crypto, circuit, and on-chain verifier compose (including the exact OffchainLookup
 // shape and public-input layout).
 //
@@ -88,7 +83,9 @@ describe('name resolution', () => {
       accountMetadataRegistryAddress,
       forwardingTableAddress,
       resolverUrl: RESOLVER_URL,
+      operatorPublicKey: (await generateOperatorKeyPair()).publicKey,
     });
+    const { sharedSecretCommitment } = await getUserRecord(publicClient, accountMetadataRegistryAddress, user.address);
 
     const resolveData = encodeFunctionData({ abi: ADDR_RESOLVER_ABI, functionName: 'addr', args: [NAME_HASH] });
     const offchainLookup = await expectOffchainLookup(publicClient, sipaResolverAddress, NAME, resolveData);
@@ -101,36 +98,30 @@ describe('name resolution', () => {
     const block = await publicClient.getBlock();
     const day = Number(block.timestamp / SECONDS_PER_DAY);
     const nonce = 42;
-    const sharedSecretSalt = computeSharedSecretSalt(USER_PUBLIC_KEY, CIRCUIT_RESOLVER_PRIVATE_KEY, day, nonce);
-    const recipientCommitment = bytesToHex(
-      (await computeRecipientCommitment(sharedSecretSalt, USER_L2_ADDRESS)).toBuffer(),
-    );
-    const recoveryCommitment = deriveRecoveryCommitment(
-      sharedSecretSalt,
-      EthAddress.fromString(user.address),
-    ).toString() as Hex;
+    const salt = await deriveSharedSecretSalt(USER_RESOLVER_SHARED_SECRET, user.address, day, nonce);
     const generated = await generateResolutionProof({
       day,
       nonce,
-      userPublicKey: USER_PUBLIC_KEY,
-      resolverPublicKey: RESOLVER_OPERATOR_PUBLIC_KEY,
+      sharedSecret: USER_RESOLVER_SHARED_SECRET,
+      account: EthAddress.fromString(user.address),
       userL2Address: USER_L2_ADDRESS,
-      resolverPrivateKey: CIRCUIT_RESOLVER_PRIVATE_KEY,
     });
-
-    expect(generated.publicInputs).toHaveLength(12);
-    expect(generated.publicInputs[0]).toBe(recipientCommitment);
-    expect(generated.publicInputs[1]).toBe(bytesToHex(sharedSecretSalt.toBuffer()));
-    expect(generated.publicInputs[6]).toBe(USER_L2_ADDRESS.toString());
-    expect(generated.publicInputs[11]).toBe(bytes32(BigInt(day)));
-
     // The deposit intent is the recipient commitment alone; the SIPA address commits to its keccak.
-    const intentHash = keccak256(encodeDepositIntentData(recipientCommitment));
-    const predictedSipa = await predictSIPA(publicClient, depositSIPAFactoryAddress, {
-      intentHash,
-      recoveryCommitment,
-      resweepable: true,
-    });
+    const { recipientCommitment, sipa: predictedSipa } = await predictResolvedSipa(
+      publicClient,
+      depositSIPAFactoryAddress,
+      { salt, account: user.address, l2Address: USER_L2_ADDRESS },
+    );
+
+    expect(generated.publicInputs).toEqual([
+      recipientCommitment,
+      bytesToHex(salt.toBuffer()),
+      sharedSecretCommitment,
+      bytes32(BigInt(user.address)),
+      USER_L2_ADDRESS.toString(),
+      bytes32(BigInt(day)),
+    ]);
+
     const response = encodeAbiParameters(parseAbiParameters('bytes,bytes32[],address'), [
       bytesToHex(generated.proof),
       generated.publicInputs,

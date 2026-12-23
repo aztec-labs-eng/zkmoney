@@ -9,9 +9,9 @@ import { TX_AMOUNT_CAP } from '@oxide/end-to-end/dest/src/test_utils/portal/port
 import { deployPortalFactory } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
-import { AccountMetadataRegistryAbi } from '@obsidion/l1-contracts/abis/AccountMetadataRegistry.js';
 import { DepositSubsidyAbi } from '@obsidion/l1-contracts/abis/DepositSubsidy.js';
 import { MockVerifierAbi, MockVerifierBytecode } from '@obsidion/l1-contracts/abis/MockVerifier.js';
+import { setResolverOperator } from '@obsidion/l1-contracts/account_metadata_registry.js';
 import { deployDepositSubsidy, defaultSweepGasCeilings, setSweepGasCeiling } from '@obsidion/l1-contracts/deploy/deploy_deposit_subsidy.js';
 import {
   ADD_PASSKEY_SWEEP_FEE,
@@ -31,6 +31,7 @@ import {
 import { encodeDepositIntentData } from '@obsidion/l1-contracts/intent.js';
 import { type BroadcastL1Operation, L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
 import { setRegistrationFactory } from '@obsidion/l1-contracts/registration_controller.js';
+import { type OperatorKeyPair, generateOperatorKeyPair } from '@obsidion/l1-contracts/resolver_shared_secret.js';
 import { predictSIPA, readSIPAImplementation } from '@obsidion/l1-contracts/sipa_factory.js';
 import { buildSipaDeployAndSweepOperation } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
 import {
@@ -53,12 +54,6 @@ import { addTestForwardingTableRows, deployTestForwardingTable } from './forward
 
 const MAX_UINT256 = (1n << 256n) - 1n;
 const RESOLVER_URL = 'http://resolver.local.invalid';
-// The registry only accepts on-curve public keys. These suites never resolve a name, so the operator entry just
-// needs some valid point: the secp256k1 generator.
-const SECP256K1_G = {
-  x: 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n,
-  y: 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n,
-};
 
 export interface DeployedDepositL1 {
   token: Address;
@@ -78,6 +73,8 @@ export interface DeployedDepositL1 {
   /** The table that the factories pin. It lists `token` at `portal` for the deposit and the registration factory. */
   forwardingTable: Address;
   resolverOperator: Address;
+  /** The key pair of the resolver operator, whose public key its entry publishes. */
+  resolverOperatorKey: OperatorKeyPair;
   depositSubsidy: Address;
   operationExecutor: Address;
 }
@@ -121,7 +118,7 @@ export function depositToken(
 /**
  * Deploys a portal with its deposit path: a token minted to the deployer, a forwarding table, the name registry stack
  * with the deposit and the registration SIPA factories on that table, a configured and funded deposit subsidy that
- * lists both factories, a resolver operator entry, and an operation executor.
+ * lists both factories, a resolver operator entry with a new operator key, and an operation executor.
  */
 export async function deployDepositL1(
   l1Client: ExtendedViemWalletClient,
@@ -231,22 +228,18 @@ export async function deployDepositL1(
   ).toString() as Address;
   await setDepositSubsidyConfig(l1Client, depositSubsidy, args.subsidy);
   await waitForL1(l1Client, await tokenContract.write.mint([depositSubsidy, args.subsidyBudget]));
-  await waitForL1(
+  const resolverOperatorKey = await generateOperatorKeyPair();
+  await setResolverOperator(
     l1Client,
-    await l1Client.writeContract({
-      address: accountMetadataRegistry,
-      abi: AccountMetadataRegistryAbi,
-      functionName: 'setResolverOperator',
-      args: [
-        {
-          publicKey: SECP256K1_G,
-          l2Address: `0x${'11'.repeat(32)}`,
-          url: RESOLVER_URL,
-          // The entry names the forwarding table that resolved SIPAs route their sweeps through.
-          oxidePortal: forwardingTable,
-        },
-      ],
-    }),
+    publicClient,
+    accountMetadataRegistry,
+    {
+      l2Address: `0x${'11'.repeat(32)}`,
+      url: RESOLVER_URL,
+      // The entry names the forwarding table that resolved SIPAs route their sweeps through.
+      oxidePortal: forwardingTable,
+    },
+    bytesToHex(resolverOperatorKey.publicKey),
   );
 
   return {
@@ -264,6 +257,7 @@ export async function deployDepositL1(
     portal: portalAddress,
     forwardingTable,
     resolverOperator: l1Client.account.address,
+    resolverOperatorKey,
     depositSubsidy,
     operationExecutor,
   };

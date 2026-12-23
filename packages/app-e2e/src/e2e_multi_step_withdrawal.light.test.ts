@@ -61,13 +61,14 @@ import {
 } from 'viem';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { SECP256K1_G, deployNamedAccount } from './test_utils/deposit/identity_sweeps.js';
+import { deployNamedAccount } from './test_utils/deposit/identity_sweeps.js';
 import { deployCanonicalEntryPoint } from './test_utils/l1/entry_point.js';
 import { deploy, waitForL1 } from './test_utils/l1/l1.js';
 import { passkeySignature } from './test_utils/l1/smart_account.js';
 import { DOMAIN_OWNER } from './test_utils/migration/metadata_migration.js';
 import type { Portal } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
+import { standInSharedSecret } from './test_utils/resolver/name_resolution.js';
 import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
 import { type WithdrawalRelayer, depositToAlice, startWithdrawalRelayer } from './test_utils/withdrawal_relayer.js';
 import { P256_N, hashToScalar, privateR1KeyToPublicKey } from './utils.js';
@@ -310,13 +311,19 @@ describe('e2e_multi_step_withdrawal', () => {
     await handleOps(l1Client, publicClient, CANONICAL_ENTRY_POINT_V08, [install], l1Client.account.address, {
       waitForReceipt: true,
     });
+    const { sharedSecretCommitment, handover } = await standInSharedSecret({
+      chainId: BigInt(l1Client.chain.id),
+      registry,
+      account,
+      operator: l1Client.account.address,
+    });
     const record: UserRecordArg = {
       l2Address: alice.toString() as Hex,
       rollupVersion: BigInt(rollupVersion),
-      publicKey: SECP256K1_G,
+      sharedSecretCommitment,
       resolverOperator: l1Client.account.address,
     };
-    await setUserRecord(l1Client, publicClient, registry, account, record);
+    await setUserRecord(l1Client, publicClient, registry, account, record, handover);
     return { account, registry, namePortal, record };
   }
   type NamedAccount = Awaited<ReturnType<typeof deployNamedAccountWithPasskeyA>>;

@@ -1,15 +1,7 @@
-import { toBufferBE } from '@aztec-labs/foundation/bigint-buffer';
-import { EthAddress } from '@aztec-labs/foundation/eth-address';
-
 import { TestERC20Abi, TestERC20Bytecode } from '@oxide/l1-contracts';
-import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
 import { deployContract } from '@obsidion/l1-contracts/deploy/deploy_contract.js';
-import { encodeDepositIntentData } from '@obsidion/l1-contracts/intent.js';
-import { predictSIPA } from '@obsidion/l1-contracts/sipa_factory.js';
-import { secp256k1 } from '@obsidion/resolver-lib/libsecp256k1.js';
-import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@obsidion/resolver-lib/resolution.js';
-import { Secp256k1Point } from '@obsidion/resolver-lib/secp256k1_point.js';
+import { deriveSharedSecretSalt, generateOperatorKeyPair } from '@obsidion/l1-contracts/resolver_shared_secret.js';
 import { type RunningGatewayService, loadConfig, runGateway } from '@obsidion/resolver-service/index.js';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -25,7 +17,6 @@ import {
   encodeFunctionData,
   getAddress,
   http,
-  keccak256,
   parseAbi,
   parseAbiParameters,
   size,
@@ -37,16 +28,16 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { type L1Chain, L1_POLLING_INTERVAL_MS, startL1Chain } from './test_utils/l1/chain.js';
 import {
   ADDR_RESOLVER_ABI,
-  CIRCUIT_RESOLVER_PRIVATE_KEY,
   DEPLOYER_PRIVATE_KEY,
   DOMAIN_OWNER_PRIVATE_KEY,
   NAME,
   NAME_HASH,
-  RESOLVER_OPERATOR_PUBLIC_KEY,
   SECONDS_PER_DAY,
   USER_L2_ADDRESS,
   USER_PRIVATE_KEY,
+  USER_RESOLVER_SHARED_SECRET,
   deployResolverStack,
+  predictResolvedSipa,
   registerResolverOperatorAndUser,
 } from './test_utils/resolver/name_resolution.js';
 
@@ -54,10 +45,6 @@ const MULTICHAIN_ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node, uint
 const RESOLVE_ABI = parseAbi(['function resolve(bytes name, bytes data) view returns (bytes)']);
 
 const TIMEOUT = 600_000;
-
-/** The key the recipient derives its SIPAs with. The wallet keeps it; the resolver sees only its public key. */
-const RECIPIENT_SIPA_PRIVATE_KEY = toBufferBE(0x5eed5eed5eed5eed5eed5eed5eed5eed5eed5eed5eed5eed5eed5eed5eed5eedn, 32);
-const RECIPIENT_SIPA_PUBLIC_KEY = Secp256k1Point.fromSec1(secp256k1.publicKeyCreate(RECIPIENT_SIPA_PRIVATE_KEY, false));
 
 describe('resolver service e2e', () => {
   const deployer = privateKeyToAccount(DEPLOYER_PRIVATE_KEY);
@@ -82,7 +69,6 @@ describe('resolver service e2e', () => {
       pollingInterval: L1_POLLING_INTERVAL_MS,
     });
     const deployerWallet = chain.walletFor(deployer);
-
     // The gateway refuses a name unless the portal of a deposit token is open, so the portal holds a real token.
     const depositToken = await deployContract(deployerWallet, publicClient, TestERC20Abi, TestERC20Bytecode, [
       'Oxide Test',
@@ -99,7 +85,11 @@ describe('resolver service e2e', () => {
       sipaResolverAddress,
     } = await deployResolverStack({ deployerWallet, publicClient, deployer, domainOwner, underlying: depositToken }));
 
-    process.env.OXIDE_RESOLVER_PRIVATE_KEY = bytesToHex(CIRCUIT_RESOLVER_PRIVATE_KEY);
+    // The operator's MLKEM1024-P384 key pair: its entry publishes the public key, and the gateway holds the
+    // private key. The deployer is the operator: it writes the entry that the user's record names.
+    const operatorKey = await generateOperatorKeyPair();
+    process.env.OXIDE_RESOLVER_PRIVATE_KEY = bytesToHex(operatorKey.privateKey);
+    process.env.OXIDE_RESOLVER_OPERATOR_ADDRESS = deployer.address;
     process.env.OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS = nameRegistryAddress;
     process.env.OXIDE_RESOLVER_ADDRESS = sipaResolverAddress;
     process.env.OXIDE_RESOLVER_L1_RPC_URL = chain.rpcUrl;
@@ -120,7 +110,7 @@ describe('resolver service e2e', () => {
       accountMetadataRegistryAddress,
       forwardingTableAddress,
       resolverUrl: `http://127.0.0.1:${service.gateway.port}/{sender}/{data}.json`,
-      userPublicKey: RECIPIENT_SIPA_PUBLIC_KEY,
+      operatorPublicKey: operatorKey.publicKey,
     });
   }, TIMEOUT);
 
@@ -155,32 +145,21 @@ describe('resolver service e2e', () => {
   };
 
   /**
-   * The SIPA that the recipient derives for `(day, nonce)` with its own private key and the resolver public key, the
-   * way a wallet discovers its SIPAs without a notification. ECDH gives the same shared point as the gateway, which
-   * uses the recipient public key and the resolver private key.
+   * The SIPA that the recipient derives for `(day, nonce)` from its resolver shared secret, the way a wallet discovers its SIPAs
+   * without a notification. The gateway derives the same salt from the shared secret it opened from the user's handover.
    */
   const deriveSipa = async (day: number, nonce: number): Promise<Address> => {
-    const sharedSecretSalt = computeSharedSecretSalt(
-      RESOLVER_OPERATOR_PUBLIC_KEY,
-      RECIPIENT_SIPA_PRIVATE_KEY,
-      day,
-      nonce,
-    );
-    const recipientCommitment = bytesToHex(
-      (await computeRecipientCommitment(sharedSecretSalt, USER_L2_ADDRESS)).toBuffer(),
-    );
-    const recoveryCommitment = deriveRecoveryCommitment(sharedSecretSalt, EthAddress.fromString(user.address));
-    return getAddress(
-      await predictSIPA(publicClient, depositSIPAFactoryAddress, {
-        intentHash: keccak256(encodeDepositIntentData(recipientCommitment)),
-        recoveryCommitment: recoveryCommitment.toString(),
-        resweepable: true,
-      }),
-    );
+    const salt = await deriveSharedSecretSalt(USER_RESOLVER_SHARED_SECRET, user.address, day, nonce);
+    const { sipa } = await predictResolvedSipa(publicClient, depositSIPAFactoryAddress, {
+      salt,
+      account: user.address,
+      l2Address: USER_L2_ADDRESS,
+    });
+    return getAddress(sipa);
   };
 
   it(
-    'resolves a name to a fresh SIPA for each lookup, and the recipient derives each one from its own key',
+    'resolves a name to a fresh SIPA for each lookup, and the recipient derives each one from its resolver shared secret',
     async () => {
       const day = Number((await publicClient.getBlock()).timestamp / SECONDS_PER_DAY);
       const first = await resolveSipa();
