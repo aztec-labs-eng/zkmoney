@@ -1,5 +1,5 @@
 /**
- * ClaimFPC deterministic instantiation + the `refuel` tx's fee declaration.
+ * ClaimFPC deterministic instantiation, and the fee declaration of a `refuel` tx.
  *
  * The address must be computable before the oxide L1 side exists (their skim pool deposits to it),
  * so the deploy is universal (zero deployer), the salt is a pinned versioned constant per network,
@@ -15,8 +15,10 @@ import {
   type ContractInstanceWithAddress,
 } from "@aztec-labs/stdlib/contract"
 import { FEE_MULTIPLIER } from "@obsidion/core/constants"
-import { CLAIM_FPC_GAS_TABLE } from "./gas/claimFpcGasTable.js"
-import type { claimFpcSponsoredFee } from "./gas/claimFpcBatchGas.js"
+
+/** The most gas a `refuel` may declare: the contract's `REFUEL_GAS`. A literal, so the wallet's
+ *  boot bundle needs no ClaimFPC artifact. */
+export const CLAIM_FPC_REFUEL_GAS = { daGas: 224, l2Gas: 659123 } as const
 
 /** TS mirror of the circuit's `password_hash_of`: the `str<31>` packed as one big-endian field
  * (FieldCompressedString), poseidon2-hashed. ASCII-only. */
@@ -48,64 +50,32 @@ export async function getClaimFpcInstance(
   })
 }
 
-/**
- * The `fee` for a `refuel` send: the contract's own `REFUEL_OVERHEAD_GAS` declared exactly as the
- * limits, mirroring `claimFpcSponsoredFee` — the circuit bounds declared gas x fee-per-gas, so the
- * declaration must be the budget, at the fee-per-gas the claimed deposit sets (`claimFpcRefuelFees`).
- *
- * refuel is a fixed shape, so its measured table entry is that global to the gas; the inventory
- * test pins the two equal. Reading the table keeps the ClaimFPC artifact out of the wallet's boot
- * bundle.
- */
-export function claimFpcRefuelFee(maxFeesPerGas: GasFees): ReturnType<typeof claimFpcSponsoredFee> {
-  const gas = CLAIM_FPC_GAS_TABLE["refuel"]
-  if (!gas) {
-    throw new Error(
-      "the measured gas table has no refuel entry; re-run the sdk fpc suites with CLAIMFPC_GAS_REPORT=1",
-    )
-  }
+/** The `fee` of a `refuel` send: `CLAIM_FPC_REFUEL_GAS` as its limits, at `maxFeesPerGas`. */
+export function claimFpcRefuelFee(maxFeesPerGas: GasFees): {
+  gasSettings: { gasLimits: Gas; teardownGasLimits: Gas; maxFeesPerGas: GasFees }
+} {
   return {
     gasSettings: {
-      gasLimits: new Gas(gas.daGas, gas.l2Gas),
+      gasLimits: new Gas(CLAIM_FPC_REFUEL_GAS.daGas, CLAIM_FPC_REFUEL_GAS.l2Gas),
       teardownGasLimits: Gas.empty(),
       maxFeesPerGas,
     },
   }
 }
 
-/**
- * The most a `refuel` send can pay, as the contract's `_assert_fee_within_max` counts it: its
- * declared gas and teardown gas, both DA and L2, at its max fees. `refuel` caps the fee at the
- * deposit it claims, so a send can never claim a deposit smaller than this.
- */
+/** The most a `refuel` send at `maxFeesPerGas` can pay. The contract refuses a refuel that claims
+ *  less than this. */
 export function claimFpcRefuelMaxFee(maxFeesPerGas: GasFees): bigint {
-  const { gasLimits, teardownGasLimits } = claimFpcRefuelFee(maxFeesPerGas).gasSettings
-  return gasLimits.add(teardownGasLimits).computeFee(maxFeesPerGas).toBigInt()
+  const { gasLimits } = claimFpcRefuelFee(maxFeesPerGas).gasSettings
+  return gasLimits.computeFee(maxFeesPerGas).toBigInt()
 }
 
 /**
- * The fee-per-gas the `refuel` that claims a deposit of `amount` declares, or undefined while the
- * claim isn't worth sending.
- *
- * `refuel` caps its fee at its overhead at the FPC's fee-per-gas (`fpcFees`) and at the deposit. So
- * the send declares the FPC's fee-per-gas when the deposit covers that, as it always did, and
- * otherwise the most the deposit can pay, the same in both dimensions. A tx pays the base fee, not
- * what it declares.
- *
- * A claim is worth sending when what it declares covers the fee an unsponsored tx declares now,
- * `FEE_MULTIPLIER` x `baseFees`, or the FPC's fee-per-gas where that is lower. A deposit that covers
- * the FPC's fee-per-gas is always worth it, whatever the base fee.
+ * The fee-per-gas that the `refuel` of a deposit of `amount` declares: what an unsponsored tx
+ * declares now, `FEE_MULTIPLIER` x `baseFees`. Undefined while the deposit cannot pay for a refuel
+ * at that price, so the claim waits for cheaper blocks.
  */
-export function claimFpcRefuelFees(
-  amount: bigint,
-  fpcFees: GasFees,
-  baseFees: GasFees,
-): GasFees | undefined {
-  if (amount >= claimFpcRefuelMaxFee(fpcFees)) return fpcFees
-  const { gasLimits, teardownGasLimits } = claimFpcRefuelFee(fpcFees).gasSettings
-  const gas = gasLimits.add(teardownGasLimits)
-  const perGas = amount / BigInt(gas.daGas + gas.l2Gas)
-  const market = GasFees.min(baseFees.mul(FEE_MULTIPLIER), fpcFees)
-  if (perGas < market.feePerDaGas || perGas < market.feePerL2Gas) return undefined
-  return GasFees.min(new GasFees(perGas, perGas), fpcFees)
+export function claimFpcRefuelFees(amount: bigint, baseFees: GasFees): GasFees | undefined {
+  const market = baseFees.mul(FEE_MULTIPLIER)
+  return amount >= claimFpcRefuelMaxFee(market) ? market : undefined
 }

@@ -1,8 +1,8 @@
 /**
  * A batch the ClaimFPC refuses comes back from the wallet as the refusal's code, whichever rail it
  * went out on: the wallet reads the rail off the batch's `sponsor` or `subscribe` call. Only the
- * account's registered rail spends an allowance it renews, so an allowance refusal on the voucher or
- * registration-broadcast rail stays the flow's own failure.
+ * account's registered rail spends the allowance the wallet shows, so an allowance refusal on the
+ * voucher or registration rail stays the flow's own failure.
  */
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -14,34 +14,39 @@ import { DEFAULT_CONTRACTS, getHardcodedArtifact, type ContractService } from "@
 import type { ErrorCode } from "@obsidion/core/errors"
 import { describe, expect, it } from "vitest"
 import {
-  KIND_BY_ANY,
   buildClaimFpcPolicy,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   serializeClaimFpcPolicyManifest,
 } from "../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
+import { byAnyEntry } from "../../src/feePaymentMethod/claimFpc/policyEntries.js"
 import {
   RAIL_REGISTERED,
-  RAIL_REGISTRATION_BROADCAST,
+  RAIL_REGISTRATION,
   RAIL_VOUCHER,
 } from "../../src/feePaymentMethod/claimFpc/rails.js"
 import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
 
 const FPC = AztecAddress.fromNumberUnsafe(0xf9c)
 const USER = AztecAddress.fromNumberUnsafe(0xa11ce)
-const policy = await buildClaimFpcPolicy([
-  { kind: KIND_BY_ANY, target: Fr.ZERO, selector: Fr.ZERO, max_fee: 1n },
-])
+const policy = await buildClaimFpcPolicy([byAnyEntry()], AztecAddress.fromNumberUnsafe(0x1ed9e7))
+const TERMS = {
+  allowance: 500n * 10n ** 18n,
+  refillPeriod: 86_400n,
+  maxAztecPerGas: 10n ** 15n,
+  maxPriorityAztecPerGas: 10n ** 14n,
+  maxRelayTip: 10n ** 19n,
+  maxLatencyTip: 10n ** 20n,
+}
 
 /** The deployment's rails in `rail_id` order, as its manifest publishes them. */
 const RAILS = [
-  { name: RAIL_REGISTRATION_BROADCAST, gate: "nameClaim" },
+  { name: RAIL_REGISTRATION, gate: "nameClaim" },
   { name: RAIL_REGISTERED, gate: "registration" },
   { name: RAIL_VOUCHER, gate: "none" },
 ] as const
 const manifest = serializeClaimFpcPolicyManifest(
-  RAILS.map((rail) => ({ ...rail, policy })),
-  policy.maxFeePerGas,
+  RAILS.map((rail) => ({ ...rail, ...TERMS, policy })),
 )
 const contracts = {
   getContractRecord: async () => ({ address: FPC, meta: { policyManifest: manifest } }),
@@ -52,24 +57,39 @@ const REFUSALS = {
     "Invalid tx: Insufficient fee payer balance (required=7484993534692000000, available=7303099756045634134)",
   ),
   "sponsorship.feesTooHigh": new Error(
-    "Assertion failed: Gas settings exceed whitelist max_fee 'assert(max_possible_fee <= max_fee, " +
-      '"Gas settings exceed whitelist max_fee")\'',
+    "Assertion failed: cost above the allowance 'assert(cost <= allowance, " +
+      '"cost above the allowance")\'',
   ),
   "sponsorship.allowanceExhausted": new Error("Simulation failed", {
     cause: new Error("Assertion failed: allowance exhausted"),
   }),
 } satisfies Partial<Record<ErrorCode, Error>>
 
-/** A wallet whose PXE fails every batch it runs with `failure`, as the ClaimFPC's assertions do. */
+const FEES = new GasFees(1n, 1n)
+/** Less than a tx at the node's limits costs at `FEES`. */
+const SHORT_BUDGET = 1_000_000n
+
+/**
+ * A wallet whose PXE fails every batch it runs with `failure`, as the ClaimFPC's assertions do.
+ * Its batches have `budget` to pay their fee with, by default more than a whole tx costs.
+ */
 class FailingWallet extends ObsidionWallet {
-  constructor(private readonly failure: Error) {
+  constructor(private readonly failure: Error, private readonly budget = TERMS.allowance) {
     const info = { l1ChainId: 1, rollupVersion: 1, txsLimits: { gas: { daGas: 1e6, l2Gas: 1e7 } } }
     const node = {
-      getPredictedMinFees: async () => [GasFees.empty()],
+      getPredictedMinFees: async () => [FEES],
       getNodeInfo: async () => info,
     }
     const pxe = { sync: async () => {}, getSyncedBlockHeader: async () => ({}) }
     super(pxe as never, node as never, "0xrollup", { contractService: () => contracts })
+  }
+
+  protected override sponsoredFeeBudget(): Promise<bigint> {
+    return Promise.resolve(this.budget)
+  }
+
+  protected override allowanceShortfall(_: FunctionCall, cause: unknown): Promise<Error> {
+    return Promise.resolve(new Error("allowance exhausted: stubbed", { cause }))
   }
 
   protected override simulateViaEntrypoint(): Promise<never> {
@@ -140,6 +160,39 @@ describe.each(Object.entries(tries))("a refused batch the wallet was asked to %s
     )
     const refused = run(new FailingWallet(failure), await batch(1, "sponsor"))
     await expect(refused).rejects.toMatchObject({ code: "sponsorship.feesTooHigh", cause: failure })
+  })
+
+  it("reads a relay the FPC's relay balance cannot cover as sponsorship.paused", async () => {
+    const failure = new Error(
+      "Assertion failed: attempt to subtract with overflow 'balance.read() - max_cost'",
+    )
+    const refused = run(new FailingWallet(failure), await batch(1, "sponsor"))
+    await expect(refused).rejects.toMatchObject({ code: "sponsorship.paused", cause: failure })
+  })
+
+  describe("a simulation that ran out of gas", () => {
+    const outOfGas = new Error(
+      "Out of gas: total L2 used 643402 of 215037, total DA used 736 of 1835",
+    )
+
+    it("is the allowance's refusal when the allowance pays for less than a whole tx", async () => {
+      const refused = run(new FailingWallet(outOfGas, SHORT_BUDGET), await batch(1, "sponsor"))
+      await expect(refused).rejects.toMatchObject({
+        code: "sponsorship.allowanceExhausted",
+        cause: { cause: outOfGas },
+      })
+    })
+
+    it("stays itself when the allowance pays for a whole tx", async () => {
+      const refused = run(new FailingWallet(outOfGas), await batch(1, "sponsor"))
+      await expect(refused).rejects.toBe(outOfGas)
+    })
+
+    it("stays any other failure under a short allowance", async () => {
+      const down = new Error("node unreachable")
+      const refused = run(new FailingWallet(down, SHORT_BUDGET), await batch(1, "sponsor"))
+      await expect(refused).rejects.toBe(down)
+    })
   })
 
   it("keeps any other failure, and a refusal of a batch the ClaimFPC does not pay for", async () => {

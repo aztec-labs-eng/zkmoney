@@ -1,8 +1,8 @@
 /**
- * The facts behind splitting a ClaimFPC allowance by what spent it. Every sponsored batch pops the
- * user's SubscriptionNote and writes a new one, so the notes this PXE holds, spent ones included,
- * name the txs that used the allowance. A SIPA broadcast also sends the user a `SIPA` event in the
- * same tx, which marks the batch as a deposit-address broadcast.
+ * What a ClaimFPC allowance was spent on. Every sponsored batch pops the user's AllowanceNote and,
+ * on a rail that refills, writes a new one, so the notes this PXE holds, spent ones included, name
+ * the txs that spent the allowance and what each left. A SIPA notification also sends the user a
+ * `SIPA` event in the same tx.
  */
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
@@ -13,29 +13,30 @@ import { OxideTokenContract } from "@obsidion/contracts"
 
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 
-/** One SubscriptionNote and the tx that wrote it. */
-export interface ClaimFpcSubscriptionNote {
+/** One AllowanceNote and the tx that wrote it. */
+export interface ClaimFpcAllowanceNote {
   txHash: string
   blockNumber: number
-  uses: number
-  /** Seconds. Every note of one allowance carries the same value. */
+  /** AZTEC the note holds, in base units. */
+  available: bigint
+  /** Seconds: when the note last became a full allowance. */
   refilledAt: bigint
 }
 
 /**
- * `user`'s SubscriptionNotes on `railId`, spent and unspent. Read through `ObsidionWallet.getNotes`,
+ * `user`'s AllowanceNotes on `railId`, spent and unspent. Read through `ObsidionWallet.getNotes`,
  * over the one note-preimage read `@aztec-labs/pxe` exposes; the note layout is the wallet's own
- * ClaimFPC (`rail, uses, refilled_at`), and the slot comes from the artifact's storage layout.
+ * ClaimFPC (`rail, available, refilled_at`), and the slot comes from the artifact's storage layout.
  */
-export async function readClaimFpcSubscriptionNotes(
+export async function readClaimFpcAllowanceNotes(
   wallet: ObsidionWallet,
   fpcAddress: AztecAddress,
   fpcArtifact: ContractArtifact,
   user: AztecAddress,
   railId: number,
-): Promise<ClaimFpcSubscriptionNote[]> {
-  const slot = fpcArtifact.storageLayout.subscriptions?.slot
-  if (!slot) throw new Error(`ClaimFPC artifact ${fpcArtifact.name} has no subscriptions storage`)
+): Promise<ClaimFpcAllowanceNote[]> {
+  const slot = fpcArtifact.storageLayout.allowances?.slot
+  if (!slot) throw new Error(`ClaimFPC artifact ${fpcArtifact.name} has no allowances storage`)
   const filter: NotesFilter = {
     contractAddress: fpcAddress,
     owner: user,
@@ -45,13 +46,13 @@ export async function readClaimFpcSubscriptionNotes(
   }
   const notes: NoteDao[] = await wallet.getNotes(filter)
   return notes.flatMap((dao) => {
-    const [rail, uses, refilledAt] = dao.note.items
-    if (!rail || !uses || !refilledAt || Number(rail.toBigInt()) !== railId) return []
+    const [rail, available, refilledAt] = dao.note.items
+    if (!rail || !available || !refilledAt || Number(rail.toBigInt()) !== railId) return []
     return [
       {
         txHash: dao.txHash.toString(),
         blockNumber: Number(dao.l2BlockNumber),
-        uses: Number(uses.toBigInt()),
+        available: available.toBigInt(),
         refilledAt: refilledAt.toBigInt(),
       },
     ]

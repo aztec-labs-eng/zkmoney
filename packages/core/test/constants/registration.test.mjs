@@ -9,30 +9,32 @@ test("the floor is the fee plus the minimum", () => {
   assert.equal(registrationFloor({ min: dai(4.4), fee: dai(0.5) }), dai(4.9))
 })
 
-const TIPS = {
+const DEDUCTIONS = {
   withdrawalFee: dai(0.2),
-  relayerTip: dai(0.1),
   proverTip: dai(1),
   bridgeRemainder: dai(0.01),
 }
-const ticket = (min) => goldenTicketQuote({ min, fee: dai(0.5) }, TIPS)
+const ticket = (min) => goldenTicketQuote({ min, fee: dai(0.5) }, DEDUCTIONS)
 
-test("a ticket burn funds the fee, the remainder, the executor's fee and the tips", () => {
+test("a ticket burn funds the fee, the remainder, the withdrawal fee and the prover tip", () => {
   const quote = ticket(0n)
   assert.equal(quote.sipaTarget, dai(0.51))
-  assert.equal(quote.burn, dai(1.81))
+  assert.equal(quote.burn, dai(1.71))
   assert.equal(quote.returned, dai(0.01))
 })
 
 test("a minimum above the remainder is funded once, not on top of it", () => {
   const quote = ticket(dai(1))
   assert.equal(quote.sipaTarget, dai(1.5))
-  assert.equal(quote.burn, dai(2.8))
+  assert.equal(quote.burn, dai(2.7))
   assert.equal(quote.returned, dai(1))
 })
 
 test("the floor binds the target once the remainder falls under one wei", () => {
-  const quote = goldenTicketQuote({ min: 0n, fee: dai(0.5) }, { ...TIPS, bridgeRemainder: 0n })
+  const quote = goldenTicketQuote(
+    { min: 0n, fee: dai(0.5) },
+    { ...DEDUCTIONS, bridgeRemainder: 0n },
+  )
   assert.equal(quote.sipaTarget, dai(0.5) + 1n)
   assert.equal(quote.returned, 1n)
 })

@@ -8,7 +8,7 @@ import { computeSaltedInitializationHash } from "@aztec-labs/stdlib/contract"
 import type { ContractInstancePreimageWithAddress } from "@aztec-labs/stdlib/contract"
 import { Contract, type ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractArtifact, FunctionCall } from "@aztec-labs/stdlib/abi"
 import type { AuthWitness } from "@aztec-labs/stdlib/auth-witness"
 import {
@@ -32,12 +32,13 @@ import {
   type ClaimFpcGateWitness,
   type ClaimFpcPolicy,
   type ClaimFpcRailPolicy,
+  type ClaimFpcRailTerms,
   type ClassWitnessInput,
 } from "../../feePaymentMethod/index.js"
 
 /**
  * First-transaction subscribe context: when present, the sponsored leg rides `subscribe` instead of
- * `sponsor`, so ONE tx claims the rail's subscription and runs the batched operation. `gate`
+ * `sponsor`, so ONE tx opens the rail's allowance and runs the batched operation. `gate`
  * carries the witnesses the rail's gate consumes.
  */
 export interface ClaimSubscribeContext {
@@ -48,9 +49,9 @@ export interface ClaimSubscribeContext {
  * ClaimFPC sponsorship inputs for the `NO_FROM`, gasless legs. The account-entrypoint
  * (self-paid) methods take none of this; the sponsored methods wrap the SAME TEE-attested op in
  * a ClaimFPC batch instead of paying through the sender's account. Rate limiting is the rail's
- * own SubscriptionNote — no client-managed state.
+ * own AllowanceNote — no client-managed state.
  */
-export interface ClaimSponsorContext {
+export interface ClaimSponsorContext extends ClaimFpcRailTerms {
   fpcAddress: AztecAddress
   fpcArtifact: ContractArtifact
   /** The rail this leg rides, and the gate its subscribe has to satisfy. */
@@ -59,10 +60,20 @@ export interface ClaimSponsorContext {
   policy: ClaimFpcPolicy
   subscribe?: ClaimSubscribeContext
   /**
-   * The account whose subscription note the batch spends when it is not the acting account: the
+   * The account whose allowance note the batch spends when it is not the acting account: the
    * FPC's `user`, read as a scope beside the acting account. Absent means the acting account pays.
    */
   payer?: AztecAddress
+}
+
+/** The context of a batch on `rail` of the ClaimFPC at `fpcAddress`, with no subscribe leg. */
+export function claimSponsorOf(
+  rail: ClaimFpcRailPolicy,
+  fpcAddress: AztecAddress,
+  fpcArtifact: ContractArtifact,
+): ClaimSponsorContext {
+  const { name: _name, ...terms } = rail
+  return { ...terms, fpcAddress, fpcArtifact }
 }
 
 const railsCache = new WeakMap<object, Promise<ClaimFpcRailPolicy[]>>()
@@ -82,15 +93,6 @@ export async function loadClaimFpcPolicy(
 ): Promise<{ rail: ClaimFpcRailPolicy; fpcAddress: AztecAddress | undefined }> {
   const { rails, fpcAddress } = await loadClaimFpcRails(contractService)
   return { rail: railByName(rails, railName), fpcAddress }
-}
-
-/**
- * The fee-per-gas the current ClaimFPC sponsors at, from the same parse that prices its batches: a
- * profile whose manifest every batch would refuse has no fee either.
- */
-export async function loadClaimFpcMaxFeePerGas(contractService: ContractService): Promise<bigint> {
-  const { rails } = await loadClaimFpcRails(contractService)
-  return rails[0]!.policy.maxFeePerGas
 }
 
 /** The current ClaimFPC's address and its parsed rails, parsed once per published manifest. */
@@ -114,45 +116,6 @@ async function loadClaimFpcRails(
   })
   railsCache.set(manifest, rails)
   return { rails: await rails, fpcAddress }
-}
-
-/**
- * The declared rail of one named ClaimFPC instance: the current one, or the retired generation the
- * profile still publishes. An oxide portal roll leaves the displaced FPC live and sponsoring its own
- * generation's token, so a balance on a retired deployment is spent through the instance that
- * deployment named.
- *
- * Callers name the instance from the deployment's own `fpcBeneficiary`, which is the address oxide's
- * FPCFunder pays and the deploy refuses to land anywhere else. An address the profile does not
- * publish is refused rather than substituted: an FPC's Config pins its own NamePortal, and its
- * address is part of the message leaf its registration gate consumes, so any other instance yields a
- * subscribe that can never be gated.
- */
-export async function loadClaimFpcPolicyAt(
-  contractService: ContractService,
-  railName: string,
-  fpcAddress: string,
-): Promise<{ rail: ClaimFpcRailPolicy; fpcAddress: AztecAddress | undefined }> {
-  const wanted = fpcAddress.toLowerCase()
-  const current = await loadClaimFpcPolicy(contractService, railName)
-  if (current.fpcAddress?.toString().toLowerCase() === wanted) return current
-
-  const { meta } = await contractService.getContractRecord(DEFAULT_CONTRACTS.claimFpc)
-  const retired = Array.isArray(meta?.retired)
-    ? (meta.retired as { address?: string; policyManifest?: unknown }[])
-    : []
-  const generation = retired.find((entry) => entry.address?.toLowerCase() === wanted)
-  if (!generation?.address) {
-    throw new Error(
-      `this profile publishes no ClaimFPC at ${fpcAddress} — it names ` +
-        `${current.fpcAddress?.toString() ?? "no current instance"} and ${retired.length} ` +
-        "retired generation(s)",
-    )
-  }
-  return {
-    rail: railByName(await parseClaimFpcPolicyManifest(generation.policyManifest), railName),
-    fpcAddress: AztecAddress.fromStringUnsafe(generation.address),
-  }
 }
 
 /**
@@ -242,25 +205,29 @@ export async function preauthorizedBatch(
 }
 
 /**
- * The FPC's `gift_voucher` as a batch carries it: hand one use of `from`'s allowance on the batch's
- * rail to `recipient`, as a single-use note on `toRailId`. A `BY_SELF` call the TEE does not sign,
- * so it rides `teeUnsignedInteractions` and matches the rail's gift leaf. The send has to scope the
- * recipient beside the sender: the note is tagged from the recipient to itself.
+ * The FPC's `gift_voucher` as a batch carries it: give `recipient` a single-use note on `toRail`,
+ * paid from the batch's own rail. It costs the batch `giftVoucherCharge(toRail)`. A `BY_SELF` call
+ * the TEE does not sign, so it rides `teeUnsignedInteractions` and matches the rail's gift leaf.
+ * The send has to scope the recipient beside the sender: the note is tagged from the recipient to
+ * itself.
  */
 export function giftVoucherInteraction(
   wallet: ObsidionWallet,
   sponsor: ClaimSponsorContext,
-  from: AztecAddress,
   recipient: AztecAddress,
-  toRailId: number,
+  toRail: ClaimFpcRailPolicy,
 ): ContractFunctionInteraction {
   // The typed binding omits `#[only_self]` functions; the artifact still has them.
   return Contract.at(sponsor.fpcAddress, sponsor.fpcArtifact, wallet).methods.gift_voucher!(
-    from,
     sponsor.railId,
     recipient,
-    toRailId,
+    toRail.railId,
   )
+}
+
+/** What a `gift_voucher` to `toRail` adds to its batch's `charge`: that rail's allowance. */
+export function giftVoucherCharge(toRail: ClaimFpcRailPolicy): bigint {
+  return toRail.allowance
 }
 
 /** Register the on-chain ClaimFPC instance in this PXE; returns the artifact for call building. */
@@ -272,9 +239,9 @@ export async function registerSponsorFpc(
     Promise.resolve(sponsor.fpcArtifact),
   )
   // Sponsored calls run with the FPC as msg_sender, so every note they mint for the user (the
-  // SubscriptionNote itself, SIPA broadcasts) is tagged with the FPC. A PXE that did not mint them
+  // AllowanceNote itself, SIPA events) is tagged with the FPC. A PXE that did not mint them
   // discovers them only with the FPC as a registered sender — so it is registered before the first
-  // read, which is `has_subscription`.
+  // read, which is `has_allowance`.
   await wallet.registerSender(sponsor.fpcAddress)
   return sponsor.fpcArtifact
 }
@@ -311,16 +278,15 @@ export async function buildAccountBatchCall(
 }
 
 /**
- * Whether `user` already holds a subscription to THIS rail of THIS ClaimFPC instance — the only
- * correct input to the `subscribe` vs `sponsor` choice. Subscription notes live in the deployed
- * contract's storage and name their rail, so a redeployed FPC answers false for every account that
- * subscribed to the previous one, riding one rail says nothing about another, and any local
- * "already subscribed" flag is wrong the moment either moves.
+ * Whether `user` holds an allowance note on THIS rail of THIS ClaimFPC instance: the only correct
+ * input to the `subscribe` vs `sponsor` choice. The notes live in the deployed contract's storage
+ * and name their rail, so a redeployed FPC answers false for every account that subscribed to the
+ * previous one, and one rail says nothing about another.
  *
  * A utility (unconstrained) call: no transaction, no fee. Callers should memoize per
  * (user, fpcAddress, railId) rather than asking once per transaction.
  */
-export async function hasClaimFpcSubscription(
+export async function hasClaimFpcAllowance(
   wallet: ObsidionWallet,
   fpcAddress: AztecAddress,
   fpcArtifact: ContractArtifact,
@@ -328,27 +294,26 @@ export async function hasClaimFpcSubscription(
   railId: number,
 ): Promise<boolean> {
   const contract = Contract.at(fpcAddress, fpcArtifact, wallet)
-  // `from: user` scopes the utility's note view to the subscription's owner; without it PXE reads
-  // an empty set and every account looks unsubscribed.
-  const sim = await contract.methods.has_subscription!(user, railId).simulate({ from: user })
+  // `from: user` scopes the utility's note view to the note's owner; without it PXE reads an empty
+  // set and every account looks unsubscribed.
+  const sim = await contract.methods.has_allowance!(user, railId).simulate({ from: user })
   return Boolean(sim.result)
 }
 
 /**
- * Sponsored txs `user` still holds on the rail, summed over its notes; 0 without a subscription. A
- * stored 0 may still refill on the next batch, so this understates an allowance whose window has
- * lapsed.
+ * The most AZTEC, in base units, that one batch of `user` on the rail can cost now: what its note
+ * holds, or the rail's whole allowance once the note can refill. 0 without a note.
  */
-export async function claimFpcSubscriptionUses(
+export async function claimFpcSpendable(
   wallet: ObsidionWallet,
   fpcAddress: AztecAddress,
   fpcArtifact: ContractArtifact,
   user: AztecAddress,
   railId: number,
-): Promise<number> {
+): Promise<bigint> {
   const contract = Contract.at(fpcAddress, fpcArtifact, wallet)
-  const sim = await contract.methods.get_subscription_uses!(user, railId).simulate({ from: user })
-  return Number(sim.result)
+  const sim = await contract.methods.get_allowance!(user, railId).simulate({ from: user })
+  return BigInt(sim.result as bigint | number | string)
 }
 
 /** The rollup a link is stamped with (`PaylinkParams.chainId` / `rollupVersion`), as plain numbers. */
