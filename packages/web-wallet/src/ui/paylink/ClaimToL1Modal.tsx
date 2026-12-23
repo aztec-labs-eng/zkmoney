@@ -147,9 +147,10 @@ export function ClaimToL1Modal({
   const routesRead = useLookup(link.tokenAddress || undefined, page.bridgeOutRoutes, {
     delayMs: 0,
   })
+  const routesAnswered = routesRead.status === "answered" ? routesRead.value : undefined
   const routes = useMemo(
-    () => (routesRead.status === "answered" ? selectClaimRoutes(routesRead.value) : NO_ROUTES),
-    [routesRead],
+    () => (routesAnswered ? selectClaimRoutes(routesAnswered) : NO_ROUTES),
+    [routesAnswered],
   )
   const [choosingChain, setChoosingChain] = useState(false)
   const valid = isAddress(recipient)
