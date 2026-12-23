@@ -1,6 +1,7 @@
 import type { QueryEntry } from "@obsidion/front-core/headless"
 import type { HeldCredential } from "@obsidion/sdk"
 import { fmt } from "../fmt"
+import { formatPublicLimit } from "../limits/publicLimitWords"
 import copy from "./verified.copy"
 
 const DAY_MS = 24 * 60 * 60_000
@@ -43,6 +44,15 @@ export function selectCredentialDetail(
   if (standing.kind === "none") return copy.credential.none
   return fmt(copy.credential[standing.kind], { date: formatDate(standing.validUntil) })
 }
+
+/**
+ * What the verify sheet says of the deposit limit once the ID is verified. `limit` is a verified
+ * address's, a decimal display of a coin counted as $1; undefined while it is unread.
+ */
+export const selectVerifiedNote = (limit: string | undefined): string =>
+  limit === undefined
+    ? copy.verify.doneNote
+    : fmt(copy.verify.doneNoteLimit, { from: formatPublicLimit(), to: formatPublicLimit(limit) })
 
 /** The scan a standing asks for: a first one, or a new one before the credential ends. */
 export type CredentialAction = "verify" | "renew"

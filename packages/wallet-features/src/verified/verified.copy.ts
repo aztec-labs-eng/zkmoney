@@ -24,8 +24,9 @@ export default {
     },
     issuing: "Verifying your ID",
     done: "Your ID is verified",
-    doneNote:
-      "Your deposit limit is now higher. Your deposit address takes about 1-2 minutes to get ready.",
+    doneNote: "Your deposit limit is now higher.",
+    /** With the figures, once read. It is shown on a renewal too, whose limit does not change. */
+    doneNoteLimit: "Your deposit limit is now {to}, up from the standard {from}.",
     finish: "Done",
     retry: "Try again",
   },

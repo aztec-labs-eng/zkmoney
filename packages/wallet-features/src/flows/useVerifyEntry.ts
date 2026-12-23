@@ -1,5 +1,7 @@
+import { formatUnits } from "viem"
 import {
   selectVerifiedRoutes,
+  settlementDecimals,
   UNREAD,
   type Page,
   type RailQuery,
@@ -9,14 +11,21 @@ import { useStore } from "@obsidion/front-core/react"
 import type { CredentialProof } from "@obsidion/sdk"
 import type { CredentialStanding } from "../verified/credential"
 import { useSponsoredRailPending } from "./registration/useSponsoredRailPending"
+import { useDepositTokens } from "./sipa/useDepositTokens"
 import { useCredential } from "./verified/useCredential"
 import { verifyFlowPorts, type VerifySession } from "./verified/verifyFlowPorts"
 import type { VerifyPorts } from "./verified/verifyTypes"
 
-/** What a view takes to offer the verify sheet: its ports, and where the credential stands. */
+/** What a view takes to offer the verify sheet. */
 export interface VerifyEntry {
   ports: VerifyPorts<CredentialProof>
+  /** Where the credential stands. */
   standing: CredentialStanding
+  /**
+   * The most one deposit to a verified address credits, a decimal display of its token. Undefined
+   * until the deposit tokens are read.
+   */
+  depositLimit: string | undefined
 }
 
 /**
@@ -28,7 +37,11 @@ export interface VerifyEntry {
  */
 export function useVerifyEntry(
   session: VerifySession &
-    Pick<Session, "credential"> & { page: Pick<Page, "wallClock">; railPending: RailQuery },
+    Pick<Session, "credential"> &
+    Parameters<typeof useDepositTokens>[0] & {
+      page: Pick<Page, "wallClock">
+      railPending: RailQuery
+    },
   token?: string,
 ): VerifyEntry | null {
   const ports = verifyFlowPorts(session)
@@ -36,13 +49,17 @@ export function useVerifyEntry(
   const standing = useCredential(session, Math.floor(now / 1000))
   const read = useStore(ports ? session.page.chain.oxideDeployment : UNREAD)
   const railPending = useSponsoredRailPending(session)
+  const tokens = useDepositTokens(session)
   if (!ports || !standing || read.status !== "ready" || railPending !== false) return null
   const route = selectVerifiedRoutes(
     read.value.deployment,
     session.page.config.features.verifiedDeposits,
   )
   if (!route) return null
-  if (token !== undefined && token.toLowerCase() !== route.bridge.underlying.toLowerCase())
-    return null
-  return { ports, standing }
+  const { underlying, verification } = route.bridge
+  if (token !== undefined && token.toLowerCase() !== underlying.toLowerCase()) return null
+  const decimals = settlementDecimals(tokens, underlying)
+  const depositLimit =
+    decimals === undefined ? undefined : formatUnits(BigInt(verification.depositLimit), decimals)
+  return { ports, standing, depositLimit }
 }

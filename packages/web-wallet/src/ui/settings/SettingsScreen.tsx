@@ -384,6 +384,7 @@ export function SettingsScreen() {
       {modal === "verify" && verifyEntry && (
         <VerifySheet
           ports={verifyEntry.ports}
+          depositLimit={verifyEntry.depositLimit}
           issuingLine={(id) => <TabLine operationId={id} keepOnly />}
           onClose={() => setModal(undefined)}
         />
