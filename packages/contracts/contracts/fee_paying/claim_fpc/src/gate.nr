@@ -1,25 +1,25 @@
-use crate::gas::OverheadGas;
 use aztec::protocol::{address::AztecAddress, traits::{Deserialize, Serialize}};
 use std::meta::derive;
 
-/// Keys the rail's one-subscription-per-holder nullifier.
+/// Keys the rail's nullifier of one subscription per identity.
 pub global DOM_SEP__CLAIM_SUBSCRIPTION: u32 = 1236;
 
-/// What a gate hands back to `subscribe`.
+/// What a gate returns to `subscribe`.
 ///
-/// `user` is the L2 address the gate's witnesses admit -- `subscribe` compares it with the address
-/// it was asked to subscribe, which is what stops a gate proof for one user from minting another's
-/// subscription. Every gate proves control of `user` from its own witnesses, so the receipt is the
-/// whole admission and `subscribe` defers nothing.
+/// `user` is the L2 address the gate's witnesses admit. `subscribe` compares it with the address it was asked to
+/// subscribe, so a gate proof for one user cannot open another's allowance.
 ///
-/// `identity` is what the rail's one-subscription-per-holder nullifier is keyed on, and it is the
-/// gate's choice: both gates report the L1 OxideAccount, so a holder's allowance is one per rail
-/// however many L2 addresses they point it at. `gas` is the gate's own metered cost, so
-/// `subscribe`'s fee cap prices the gate that actually ran rather than the most expensive gate the
-/// contract could run.
+/// `identity` keys the rail's nullifier, so one identity subscribes once per rail whatever L2 address it names.
 #[derive(Deserialize, Eq, Serialize)]
 pub struct GateReceipt {
     pub user: AztecAddress,
     pub identity: Field,
-    pub gas: OverheadGas,
+}
+
+/// What a dispatched call into this contract costs its batch on top of the L2 fee, in AZTEC. Every function a
+/// `BY_SELF` policy entry names returns one. The batch paid for it during setup, on `rail`.
+#[derive(Deserialize, Eq, Serialize)]
+pub struct Charge {
+    pub rail: u8,
+    pub amount: u128,
 }
