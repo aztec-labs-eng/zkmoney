@@ -116,11 +116,11 @@ export default {
     /** Added where the amount came out of the balance, so the user hears it is still there. */
     kept: " The amount is still in your balance.",
   },
-  /** A request link's failure: its link was never published, so sharing again makes a new one. */
+  /** A request link's failure: its link was never published, and sharing again publishes it. */
   requestLink: {
-    interrupted: "The tab closed before it was sent. Share again for a new link.",
-    dropped: "The network turned it down. Share again for a new link.",
-    thrown: "It didn't go through. Share again for a new link.",
+    interrupted: "The tab closed before it was sent. Share again to publish the same link.",
+    dropped: "The network turned it down. Share again to publish the same link.",
+    thrown: "It didn't go through. Share again to publish the same link.",
   },
   /** An arrival address runs before the burn: nothing moved, and the move is offered again. */
   migrationArrival: "Nothing moved. You can try again.",

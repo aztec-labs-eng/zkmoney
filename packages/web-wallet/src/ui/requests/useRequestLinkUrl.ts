@@ -6,12 +6,13 @@ import { useSession } from "../../session/session"
 
 /**
  * A request link's URL to share: its short link, else the full one. A request with no short link
- * yet publishes one when `publish` runs on its first share, as Receive does.
+ * yet publishes one when `publish` runs on its first share, as Receive does, and its QR encodes the
+ * full link until then.
  */
 export function useRequestLinkUrl(
   request: PaymentRequest,
   requesterTag: string,
-): { url?: string; publish(): void } {
+): { url?: string; qrUrl?: string; publish(): void } {
   const session = useSession()
   const full =
     buildRequestShareUrl(
@@ -32,5 +33,9 @@ export function useRequestLinkUrl(
     [full, request.shortLink, request.id, request.amountAtomic, request.tokenDecimals],
   )
   const short = useShortRequestLink(session, unpublished)
-  return { url: request.shortLink ?? short.url, publish: short.publish }
+  return {
+    url: request.shortLink ?? short.url,
+    qrUrl: request.shortLink ?? short.qrUrl,
+    publish: short.publish,
+  }
 }

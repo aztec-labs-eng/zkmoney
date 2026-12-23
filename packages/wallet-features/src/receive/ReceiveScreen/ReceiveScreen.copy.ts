@@ -31,7 +31,7 @@ export default {
   share: "Share",
   copied: "Copied",
   copyLink: "Copy link",
-  notPublished: "Your link didn't publish. Share again for a new one.",
+  notPublished: "Your link didn't publish. Share again to retry.",
   yourCode: "Your code",
   closeFullScreen: "Close full screen",
   save: "Save",

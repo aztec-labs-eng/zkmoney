@@ -33,7 +33,8 @@ export type ShortRequestSession = Pick<
 
 /**
  * A request's view from its short link, which is undefined while the session can't publish it: the
- * wallet isn't ready, the deployment states no locator, or the request is too big to announce.
+ * wallet isn't ready or has not read its next free link, the deployment states no locator, or the
+ * request is too big to announce.
  */
 export function shortRequestView(
   request: ShareableRequest,
@@ -57,16 +58,8 @@ export function shortRequestLink(
 ): { view: ReadonlyStore<ShortRequestView>; publish(): void } {
   const bytes = codePayload(request)
   const publishable = derived(
-    [
-      session.wallet,
-      session.account ?? NO_SERVICE,
-      session.contractService,
-      session.shortLinks.enabled,
-    ] as const,
-    (wallet, account, contracts, enabled) =>
-      !!bytes &&
-      enabled &&
-      [wallet, account, contracts].every((state) => serviceStatus(state) === "ready"),
+    [session.wallet, session.account ?? NO_SERVICE, session.contractService] as const,
+    (...services) => !!bytes && services.every((state) => serviceStatus(state) === "ready"),
   )
   return {
     view: derived([publishable, session.shortLinks.of(request.requestId)] as const, (ok, link) =>

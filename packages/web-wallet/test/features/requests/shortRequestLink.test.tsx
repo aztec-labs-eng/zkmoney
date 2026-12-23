@@ -1,59 +1,44 @@
 /** The hook's no-double-send guard: one announce per request, across remounts and racing taps. */
 import { act } from "react"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { memoryStore, type QueryState } from "@obsidion/front-core"
+import { decodeLinkFragment, randomLinkKey, type LinkKey } from "@obsidion/sdk"
+import { requestLinkOrigin } from "@obsidion/wallet-features/flows/requests/requestLinkCreation"
+import { shortLinks, type LinkKeys } from "@obsidion/wallet-features/flows/requests/shortLinks"
+import { useShortRequestLink } from "@obsidion/wallet-features/flows/requests/useShortRequestLink"
+import { useSession } from "../../../src/session/session"
 import { closeTestSession, pageRoot } from "../../support/page"
+import { openTestSession } from "../../support/session"
 
-const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex")
-const h = vi.hoisted(() => ({
-  sendTx: vi.fn(),
-  enabled: true,
-  announced: [] as string[],
-}))
-const wallet = { sendTx: h.sendTx }
-const account = { getAddress: () => AztecAddress.fromStringUnsafe(`0x${"0b".repeat(32)}`) }
-
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  buildClaimSponsorPayload: async () => ({}),
-  claimFpcSponsoredFee: () => ({}),
-  shortLinksEnabled: async () => h.enabled,
-  linkAnnounceInteractions: async (
-    _wallet: unknown,
-    _contractService: unknown,
-    _kind: number,
-    key: { seed: Uint8Array },
-    payloads: readonly Uint8Array[],
-  ) => {
-    h.announced.push(hex(key.seed))
-    return payloads.map(() => ({ request: async () => ({ calls: [] }) }))
-  },
-}))
-
-const { decodeLinkFragment } = await import("@obsidion/sdk")
-const { requestLinkOrigin } = await import(
-  "@obsidion/wallet-features/flows/requests/requestLinkCreation"
-)
-const { useShortRequestLink } = await import(
-  "@obsidion/wallet-features/flows/requests/useShortRequestLink"
-)
-const { sessionShortLinks } = await import("@obsidion/wallet-features/flows/requests/shortLinks")
-const { useSession } = await import("../../../src/session/session")
-const { openTestSession } = await import("../../support/session")
-
-let CODE = {
+const CODE = {
   requestId: "0x0a1b",
   url: "https://wallet.zk.money/pay/someone#oWFhAQ",
   amountAtomic: "0",
   tokenDecimals: 18,
-  expiresAt: 0,
 }
-let requests = 0
 
 /** The seed a short URL carries, as the announce sees it. */
-function seedOf(url: string): string {
-  return hex(decodeLinkFragment(url.slice(url.indexOf("#") + 1))!.seed)
-}
+const seedOf = (url: string) => decodeLinkFragment(url.slice(url.indexOf("#") + 1))!.seed
+
+const announced: LinkKey[] = []
+let land = (): void => undefined
+
+/** The session's short links, over an announce the case lands. */
+const part = () =>
+  shortLinks({
+    keys: memoryStore<QueryState<LinkKeys>>({
+      status: "ready",
+      value: { free: [{ index: 0, key: randomLinkKey() }], taken: new Map() },
+      refreshing: false,
+    }).readonly,
+    take: async () => undefined,
+    opens: async () => undefined,
+    announce: (_requestId, key) => {
+      announced.push(key)
+      return new Promise<void>((resolve) => (land = resolve))
+    },
+    save: async () => undefined,
+  })
 
 /** Every mounted probe: each unmounts before its session closes. */
 const roots: ReturnType<typeof pageRoot>[] = []
@@ -74,24 +59,11 @@ async function mount() {
 
 describe("useShortRequestLink", () => {
   beforeEach(() => {
-    // Links are kept per request for the session, so each case shares a request of its own.
-    CODE = { ...CODE, requestId: `0x0a1b${++requests}` }
-    h.announced.length = 0
-    h.sendTx.mockReset()
-    h.enabled = true
-    const session = openTestSession({
-      wallet,
-      account,
-      contractService: {},
-      sponsors: { context: async () => ({ fpcAddress: "0xfpc", railId: 1, policy: {} } as never) },
-    })
-    // The session builds its short links over its own services: these are swapped in after.
-    Object.defineProperty(session, "shortLinks", {
-      value: sessionShortLinks(session, session.requests),
-    })
-    const { page } = session
+    announced.length = 0
+    const session = openTestSession({ wallet: {}, account: {}, contractService: {} })
+    Object.defineProperty(session, "shortLinks", { value: part() })
     // Request links open on the production wallet's origin, as a deploy there mints them.
-    page.platform.links.requestOrigin = (network) =>
+    session.page.platform.links.requestOrigin = (network) =>
       requestLinkOrigin("https://wallet.zk.money", network)
   })
   afterEach(async () => {
@@ -100,18 +72,16 @@ describe("useShortRequestLink", () => {
   })
 
   it("publishes the link it shares, once", async () => {
-    h.sendTx.mockResolvedValue({})
     const hook = await mount()
     const url = hook().url!
     expect(url).toMatch(/^https:\/\/wallet\.zk\.money\/request#/)
     await act(async () => hook().publish())
+    await act(async () => land())
     await act(async () => hook().publish())
-    expect(h.announced).toEqual([seedOf(url)])
+    expect(announced.map((key) => key.seed)).toEqual([seedOf(url)])
   })
 
   it("a tap on a remounted or second sheet joins the publish in flight", async () => {
-    let land!: () => void
-    h.sendTx.mockReturnValue(new Promise((resolve) => (land = () => resolve({}))))
     const first = await mount()
     const url = first().url!
     await act(async () => first().publish())
@@ -123,8 +93,7 @@ describe("useShortRequestLink", () => {
     await act(async () => again().publish())
     await act(async () => beside().publish())
     await act(async () => land())
-    expect(h.announced).toEqual([seedOf(url)])
-    expect(h.sendTx).toHaveBeenCalledTimes(1)
+    expect(announced.map((key) => key.seed)).toEqual([seedOf(url)])
     expect(again().status).toBe("ready")
     expect(beside().status).toBe("ready")
   })

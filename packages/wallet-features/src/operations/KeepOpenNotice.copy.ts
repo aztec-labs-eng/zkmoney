@@ -50,7 +50,7 @@ export default {
     "paylink-claim": "The money is still in the paylink",
     "paylink-claim-l1": "The money is still in the paylink",
     "paylink-reclaim": "The money is still in the paylink",
-    "request-link": "Try again to create a new link",
+    "request-link": "Try again to publish the link",
     "split": "Try again to create a new link",
     "split-update": "The link still shows the earlier details",
     "split-cancel": "The link is still open",
