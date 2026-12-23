@@ -11,9 +11,9 @@
 # Usage: run_contract_deployer.sh <target> [--slot <version>] [--dry-run | --plan]
 #        --plan resolves every address and writes the envelope without funding or sending; it
 #        neither restores nor persists the resume state
-#        run_contract_deployer.sh <target> --preflight   resolve facts, slot, deploy params, and
-#        the oxide manifest's accountFactory, then stop — proves the deploy CAN start before
-#        anything upstream mutates (`deployctl deploy`'s gate)
+#        run_contract_deployer.sh <target> --preflight   resolve facts, slot, deploy params, the
+#        target's ClaimFPC inputs and the oxide manifest's accountFactory, then stop — proves the
+#        deploy CAN start before anything upstream mutates (`deployctl deploy`'s gate)
 #
 # The deploy CLI also inherits the profile handoff, set by `deployctl deploy`:
 #   MANIFEST_SLICE_PATH   absolute path for the deployment manifest's contracts envelope
@@ -43,9 +43,15 @@ source "${DEPLOYCTL}/bash/lib/target_common.sh"
 load_target_env "${TARGET}"
 SSM_PREFIX="$(jq -r .ssmPrefix "${TARGET_FILE}")"
 NETWORK="$(jq -r .network "${TARGET_FILE}")"
-# The fee-per-gas the target's ClaimFPC sponsors at; deploy.ts keeps the core default when it is empty.
-CLAIM_FPC_MAX_FEE_PER_GAS="$(jq -r '.claimFpcMaxFeePerGas // empty' "${TARGET_FILE}")"
-export CLAIM_FPC_MAX_FEE_PER_GAS
+# ClaimFPC's one-shot configure binds both, and neither has a default: a target without one fails
+# here, before --preflight returns. deploy.ts checks the values further.
+CLAIM_FPC_NAME_PORTAL_RECIPIENT="$(jq -r '.claimFpcNamePortalRecipient // empty' "${TARGET_FILE}")"
+CLAIM_FPC_MIGRATION_CLAIM_DEADLINE="$(jq -r '.claimFpcMigrationClaimDeadline // empty' "${TARGET_FILE}")"
+[[ "${CLAIM_FPC_NAME_PORTAL_RECIPIENT}" =~ ^0x[0-9a-fA-F]{64}$ ]] ||
+  { echo "target ${TARGET} needs claimFpcNamePortalRecipient, the 32-byte L2 address its NamePortal's attestations name (targets/README.md): ClaimFPC's config has no default for it" >&2; exit 1; }
+[[ "${CLAIM_FPC_MIGRATION_CLAIM_DEADLINE}" =~ ^[1-9][0-9]*$ ]] ||
+  { echo "target ${TARGET} needs claimFpcMigrationClaimDeadline, an L1 timestamp in seconds (targets/README.md): ClaimFPC's config has no default for it" >&2; exit 1; }
+export CLAIM_FPC_NAME_PORTAL_RECIPIENT CLAIM_FPC_MIGRATION_CLAIM_DEADLINE
 AWS_REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
 export AWS_REGION
 
