@@ -31,19 +31,22 @@ interface Props {
   subtitle: string | undefined
   /** The sender's or the requester's note. */
   note: string | undefined
+  /** Back to the sheet's last step, such as a split's names from its open places. */
+  onBack?(): void
   onClose(): void
   /** The sheet's step: its words and its actions. */
   children: ReactNode
 }
 
 /** A paylink's or a request link's sheet: the amount, who, the link's mark and the note, over its step. */
-export function LinkSheetFrame({ title, subtitle, note, onClose, children }: Props) {
+export function LinkSheetFrame({ title, subtitle, note, onBack, onClose, children }: Props) {
   return (
     <Sheet onClose={onClose}>
       <SheetHead
         title={title}
         subtitle={subtitle}
         mark={<Disc icon="link" size={size.optionMark} />}
+        {...(onBack && { onBack })}
       />
       {note && <NoteLine icon="chat-bubble" label={fill(copy.note, { note })} spoken={note} tile />}
       <View style={styles.body}>{children}</View>
