@@ -48,8 +48,8 @@ library RelayGasLimits {
   uint64 internal constant RELAY_FUNDING = 170_000;
   uint64 internal constant RELAY_FUNDING_CAP = 300_000;
 
-  /// `OxideWithdrawer.withdraw()`, by the payout the user's payload builds. No limit covers a move into or out of
-  /// the steakUSDC vault: the pinned fork lacks the state that vault's deposits and redeems read.
+  /// `OxideWithdrawer.withdraw()`, by the payout the user's payload builds. A move into or out of the steakUSDC
+  /// vault walks the vault's market queues, so its gas moves when the vault's curator changes them.
   uint64 internal constant WITHDRAWAL_DAI = 255_000;
   uint64 internal constant WITHDRAWAL_USDC = 385_000;
   uint64 internal constant WITHDRAWAL_USDT = 510_000;
@@ -58,10 +58,14 @@ library RelayGasLimits {
   uint64 internal constant WITHDRAWAL_USDT_WITH_GAS = 895_000;
   uint64 internal constant WITHDRAWAL_ETH_FROM_DAI = 610_000;
   uint64 internal constant WITHDRAWAL_ETH_FROM_WETH = 320_000;
-  uint64 internal constant WITHDRAWAL_SAVINGS_ENTRY = 805_000;
-  uint64 internal constant WITHDRAWAL_SAVINGS_EXIT = 800_000;
+  uint64 internal constant WITHDRAWAL_SAVINGS_ENTRY = 840_000;
+  uint64 internal constant WITHDRAWAL_SAVINGS_EXIT = 830_000;
+  uint64 internal constant WITHDRAWAL_STEAKUSDC_ENTRY = 1_110_000;
+  uint64 internal constant WITHDRAWAL_STEAKUSDC_EXIT = 1_115_000;
+  uint64 internal constant WITHDRAWAL_SWAP_SUSDS_TO_STEAKUSDC = 1_495_000;
+  uint64 internal constant WITHDRAWAL_SWAP_STEAKUSDC_TO_SUSDS = 1_510_000;
   uint64 internal constant WITHDRAWAL_BRIDGE_OUT_USDT = 605_000;
-  uint64 internal constant WITHDRAWAL_CAP = 1_350_000;
+  uint64 internal constant WITHDRAWAL_CAP = 2_300_000;
 
   /// The frozen portal's refunds, with the proof verifier's gas.
   uint64 internal constant MIGRATION_FROZEN_NOTES_ONE_NOTE = 2_825_000;
