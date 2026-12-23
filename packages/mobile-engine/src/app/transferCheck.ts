@@ -11,6 +11,9 @@
  * For the L1 checks it holds the account's deposit addresses, by the commitment the portal's
  * `Deposit` names, and each withdrawal still to be released, with the words the bell shows once it
  * is. A Savings move is a withdrawal here, as its burn's release is in the bell.
+ *
+ * For the requests it holds each contact's name, tag and next message, from where the request scan
+ * got to, so the job starts at the first message the scan has not read.
  */
 
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
@@ -22,12 +25,24 @@ import { bestEffort } from "@obsidion/core/errors"
 import type { PinnedOxideDeployment } from "@obsidion/core/oxide"
 import {
   LIVE_WITHDRAWAL_PHASES,
+  selectContactDirectory,
+  tagVouched,
   withdrawalRecipients,
   type BurnMove,
   type SipaDeposit,
+  type StoredContact,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
-import { OxideTokenContract, type ObsidionAccount, type ObsidionWallet } from "@obsidion/sdk"
+import {
+  classOnlyAddresses,
+  DEFAULT_CONTRACTS,
+  OxideTokenContract,
+  type ContractClasses,
+  type MessagePositions,
+  type ObsidionAccount,
+  type ObsidionWallet,
+} from "@obsidion/sdk"
+import { payeeName } from "@obsidion/wallet-features/contactName"
 import { notificationText } from "@obsidion/wallet-features/flows/notifications/notificationText"
 import copy from "@obsidion/wallet-features/notifications/notifications.copy"
 
@@ -54,7 +69,14 @@ export interface TransferCheckDeps {
   nodeApiKey?: string
   decimals: number
   /** The account's contacts, read at each export. */
-  contacts: () => Promise<readonly { address: string; tag?: string }[]>
+  contacts: () => Promise<readonly StoredContact[]>
+  /** The rollup a request must name. */
+  networkId: string
+  contractService: ContractClasses
+  /** How far the request scan got; none before its first pass, and then the job reads no request. */
+  scannedMessages: () => Promise<MessagePositions | undefined>
+  /** The account's requests, read at each export. */
+  requests: () => Promise<readonly { id: string }[]>
   l1Url: string
   l1Head: () => Promise<bigint>
   deployment: () => Promise<PinnedOxideDeployment>
@@ -68,6 +90,39 @@ export interface TransferCheckDeps {
   lastL1Store?: {
     get: () => Promise<string | undefined>
     set: (value: string) => Promise<void>
+  }
+}
+
+/** The requests' part of the bundle: what `requests.rs` needs to find a contact's next message. */
+async function requestInputs(deps: TransferCheckDeps, book: readonly StoredContact[]) {
+  const scanned = await deps.scannedMessages()
+  if (!scanned) return undefined
+  const boards = await classOnlyAddresses(deps.contractService, DEFAULT_CONTRACTS.noticeboard)
+  // As the bell: nobody the user did not add, and no tag that only a scanned code claims.
+  const { contacts } = selectContactDirectory({
+    records: book.filter((c) => !c.autoAdded && tagVouched(c)),
+    loaded: true,
+    failed: false,
+  })
+  return {
+    known: (await deps.requests()).map(({ id }) => id.toLowerCase()),
+    boards: boards.map(String),
+    networkId: deps.networkId,
+    // The scan reads whole blocks, so every message up to its last first message is read.
+    fromBlock: (scanned.first?.block ?? 0) + 1,
+    contacts: contacts.flatMap(({ addressKind, address, tag }) =>
+      addressKind === "aztec-l2" && tag
+        ? [
+            {
+              address,
+              tag,
+              name: payeeName(contacts, tag),
+              next: scanned.next[address.toLowerCase()] ?? 0,
+            },
+          ]
+        : [],
+    ),
+    asked: copy.incomingRequest.asked,
   }
 }
 
@@ -266,6 +321,7 @@ export function exportTransferChecks(deps: TransferCheckDeps): () => void {
     if (stopped) return
     const secret = await deps.account.getEncryptionSecret()
     const book = (await bestEffort("unknown", deps.contacts())) ?? []
+    const requests = await bestEffort("unknown", requestInputs(deps, book))
     const bundle = {
       nodeUrl: deps.nodeUrl,
       nodeApiKey: deps.nodeApiKey,
@@ -283,6 +339,7 @@ export function exportTransferChecks(deps: TransferCheckDeps): () => void {
         ),
       },
       notice: copy.receive,
+      ...(requests && { requests }),
       ...lastL1,
     }
     if (stopped) return

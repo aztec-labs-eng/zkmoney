@@ -1,12 +1,20 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { AppTaggingSecret, AppTaggingSecretKind, SiloedTag } from "@aztec-labs/stdlib/logs"
+import { bundledNoticeboard, classOnlyAddresses, DEFAULT_CONTRACTS } from "@obsidion/sdk"
 import { exportTransferChecks, type TransferCheckDeps } from "../src/app/transferCheck"
 
 describe("exportTransferChecks", () => {
   const originalWindow = globalThis.window
   const posted: Array<{ kind: string; body?: string }> = []
+
+  let boards: AztecAddress[]
+
+  // The sdk keeps the hash of the contract's class. Hashing yields on a timer, so a fake clock stops it.
+  beforeAll(async () => {
+    boards = await classOnlyAddresses(bundledNoticeboard, DEFAULT_CONTRACTS.noticeboard)
+  }, 30_000)
 
   beforeEach(() => {
     vi.useFakeTimers()
@@ -57,6 +65,10 @@ describe("exportTransferChecks", () => {
       nodeUrl: "https://node.example",
       decimals: 6,
       contacts: async () => [],
+      networkId: "0xr0llup",
+      contractService: bundledNoticeboard,
+      scannedMessages: async () => undefined,
+      requests: async () => [],
       l1Url: "https://l1.example",
       l1Head: async () => 1_000n,
       deployment: async () =>
@@ -163,6 +175,69 @@ describe("exportTransferChecks", () => {
       expect(second.l1FromBlock).toBe(900)
       expect(second.pendingDeposits).toEqual(first.pendingDeposits)
       expect(second.knownDepositKeys).toEqual(first.knownDepositKeys)
+    } finally {
+      stop()
+    }
+  })
+
+  it("exports each zk.money contact's next message once the request scan has run", async () => {
+    const ann = `0x${"0a".repeat(32)}`
+    const bob = `0x${"0b".repeat(32)}`
+    const saved = "Ann Lee"
+    let scanned: Awaited<ReturnType<TransferCheckDeps["scannedMessages"]>>
+    const { deps, token } = makeDeps({
+      contacts: async () => [
+        { id: "ann", address: ann, name: saved, tag: "ann", addressKind: "aztec-l2" },
+        { id: "bob", address: bob, name: "bob", tag: "bob", addressKind: "aztec-l2" },
+        {
+          id: "eve",
+          address: `0x${"0e".repeat(32)}`,
+          name: "eve",
+          tag: "eve",
+          addressKind: "aztec-l2",
+          autoAdded: true,
+        },
+        {
+          id: "mal",
+          address: `0x${"0d".repeat(32)}`,
+          name: "mal",
+          tag: "mal",
+          addressKind: "aztec-l2",
+          provenance: "qr-scan",
+          verified: false,
+        },
+        {
+          id: "ledger",
+          address: `0x${"0c".repeat(20)}`,
+          name: "Ledger",
+          addressKind: "ethereum-l1",
+        },
+      ],
+      scannedMessages: async () => scanned,
+      requests: async () => [{ id: "0xAB" }],
+    })
+    const stop = exportTransferChecks(deps)
+    try {
+      const secret = new AppTaggingSecret(new Fr(7n), token, AppTaggingSecretKind.UNCONSTRAINED)
+      const exported = async (index: number) => {
+        await SiloedTag.compute({ extendedSecret: secret, index })
+        await vi.advanceTimersByTimeAsync(5_000)
+        expect(posted).toHaveLength(index + 1)
+        return JSON.parse(posted.at(-1)!.body!) as { requests?: unknown }
+      }
+      expect(await exported(0)).not.toHaveProperty("requests")
+
+      scanned = { next: { [ann]: 3 }, first: { block: 30, tx: 0, log: 0, more: false } }
+      expect((await exported(1)).requests).toMatchObject({
+        boards: boards.map(String),
+        networkId: "0xr0llup",
+        fromBlock: 31,
+        known: ["0xab"],
+        contacts: [
+          { address: ann, tag: "ann", name: saved, next: 3 },
+          { address: bob, tag: "bob", name: "@bob", next: 0 },
+        ],
+      })
     } finally {
       stop()
     }

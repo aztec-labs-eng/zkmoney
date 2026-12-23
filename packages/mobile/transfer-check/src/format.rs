@@ -38,6 +38,36 @@ pub(crate) fn dollars(atomic: u128, decimals: u32) -> String {
     format!("${}.{:02}", cents / 100, cents % 100)
 }
 
+/// `$1,234.57`, its cents rounded up so the payer never sends short, as wallet-features
+/// `shareRequestAmount`.
+pub(crate) fn dollars_up(atomic: u128, decimals: u32) -> String {
+    let cents = match decimals {
+        0..=2 => atomic.saturating_mul(10u128.pow(2 - decimals)),
+        _ => 10u128
+            .checked_pow(decimals - 2)
+            .map_or(1, |cent| atomic.div_ceil(cent)),
+    };
+    let whole = (cents / 100).to_string();
+    let mut grouped = String::new();
+    for (i, digit) in whole.chars().enumerate() {
+        if i > 0 && (whole.len() - i) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    format!("${grouped}.{:02}", cents % 100)
+}
+
+/// A contact's note without the direction controls that could reorder the text around it. Core
+/// `plainText` also limits the marks on a letter.
+pub(crate) fn note_text(note: &str) -> String {
+    note.chars()
+        .filter(|c| {
+            !matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        })
+        .collect()
+}
+
 /// `text` cut to `max` characters, with `...` in the middle.
 pub(crate) fn truncate_middle(text: &str, max: usize) -> String {
     let chars: Vec<char> = text.chars().collect();
@@ -65,6 +95,11 @@ mod tests {
         assert_eq!(dollars(15, 1), "$1.50");
         assert_eq!(dollars(42, 0), "$42");
         assert_eq!(dollars(u128::MAX, 18), "$340282366920938463463.37");
+        assert_eq!(dollars_up(7 * 10u128.pow(18), 18), "$7.00");
+        assert_eq!(dollars_up(1_234_567_891, 6), "$1,234.57");
+        assert_eq!(dollars_up(1, 18), "$0.01");
+        assert_eq!(dollars_up(42, 0), "$42.00");
+        assert_eq!(note_text("Taxi\u{202e} home"), "Taxi home");
         assert_eq!(truncate_middle("0x0123456789abcdef", 15), "0x0123...abcdef");
         assert_eq!(truncate_middle("0x0123", 15), "0x0123");
         assert_eq!(truncate_middle("0x0123", 2), "0x");

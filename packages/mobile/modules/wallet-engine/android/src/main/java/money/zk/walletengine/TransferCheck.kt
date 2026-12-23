@@ -251,6 +251,7 @@ internal object TransferCheck {
       val kinds = (0 until events.length()).joinToString { events.getJSONObject(it).optString("kind") }
       step("check done: ${events.length()} events ($kinds) from ${JSONObject(bundle).getJSONArray("senders").length()} senders")
       result.optString("l1Error").takeIf { it.isNotEmpty() }?.let { step("L1 check failed: $it") }
+      result.optString("requestsError").takeIf { it.isNotEmpty() }?.let { step("requests check failed: $it") }
       for (i in 0 until events.length()) {
         val event = events.getJSONObject(i)
         val id = event.getString("id")

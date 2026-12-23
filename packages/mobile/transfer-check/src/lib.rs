@@ -11,6 +11,7 @@ pub mod handshake;
 pub mod l1;
 pub mod node;
 pub mod poseidon2;
+mod requests;
 pub mod sipa;
 pub mod tags;
 pub mod transfer;
@@ -33,21 +34,24 @@ impl std::fmt::Display for CheckError {
 }
 
 /// Finds what reached the account with the app's check bundle, and moves the bundle past it.
-/// Returns `{ events, bundle, l1Error? }`:
+/// Returns `{ events, bundle, l1Error?, requestsError? }`:
 /// - `events`, each with its `kind`, an `id` that names it across runs, and the `title` and
 ///   `description` the bell shows for it:
 ///   - `transfer`: each authenticated incoming `Transfer` to the bundle's `recipient` in blocks
 ///     `fromBlock` to the node's tip. Its id is `<txHash>:<tagIndex>`.
+///   - `request`: each payment request for the account's token that one of `requests.contacts` posted
+///     in those blocks. Its id is the request's.
 ///   - `deposit`: each deposit in `pendingDeposits`, and each portal `Deposit` to one of the
 ///     account's deposit addresses in L1 blocks `l1FromBlock` to the L1 tip, once the L2 can claim
 ///     it. Its id is the L1→L2 message key.
 ///   - `withdrawal`: each pending withdrawal the portals released in those L1 blocks, with the
 ///     words the page wrote for it. Its id is the withdrawal id.
 /// - `bundle`: the same bundle with `fromBlock` past the tip, each sender's `next` index past its
-///   last log, and each newly handshaked sender that delivered an authenticated transfer added.
+///   last log, each contact's `next` past its last post, and each newly handshaked sender that delivered an authenticated transfer added.
 ///   `l1FromBlock` moves past the L1 tip, `pendingDeposits` holds each deposit the L2 cannot claim
 ///   yet, and released withdrawals are pruned from `withdrawals`.
 /// - `l1Error`: why the L1 checks failed. The transfers still report, and `l1FromBlock` stays.
+/// - `requestsError`: why the requests failed. The rest still reports, and `requests` stays.
 ///
 /// The L1 checks run only when the bundle has `l1Url`. The check reads the next `DEFAULT_WINDOW`
 /// tags of each sender. Errors return `Err(CheckError::Failed { reason })`.

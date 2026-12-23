@@ -4,11 +4,30 @@ title: Mobile background transfer-check
 
 # Mobile background transfer-check
 
-`packages/mobile/transfer-check` is a native Rust library exposed to the Android and iOS apps through UniFFI (`check_transfers`). It checks for incoming private `Transfer` events, claimable SIPA deposits, and released pending withdrawals while the app is in the background, without booting the WebView or the full PXE.
+`packages/mobile/transfer-check` is a native Rust library exposed to the Android and iOS apps through UniFFI (`check_transfers`). It checks for incoming private `Transfer` events, payment requests from contacts, claimable SIPA deposits, and released pending withdrawals while the app is in the background, without booting the WebView or the full PXE.
 
 ## Why a standalone native check
 
-Running the full PXE in a background WebView takes over a minute on Android and peaks above 600 MB of memory, and iOS background tasks and notification extensions enforce strict memory and wall-clock limits (around 24 MB for an NSE and 30 seconds for background refresh). The native check performs only tag derivation, handshake decryption, private-event decryption and nullifier verification, and L1 deposit/withdrawal log queries, completing in roughly one second at under 30 MB of memory.
+Running the full PXE in a background WebView takes over a minute on Android and peaks above 600 MB of memory, and iOS background tasks and notification extensions enforce strict memory and wall-clock limits (around 24 MB for an NSE and 30 seconds for background refresh). The native check performs only tag derivation, handshake decryption, private-event decryption and nullifier verification, request decryption, and L1 deposit/withdrawal log queries, completing in roughly one second at under 30 MB of memory.
+
+## Payment requests
+
+A request to a person is an encrypted post on the Noticeboard contract ([how requests travel](../messaging/requests.md)), so the job can read it from the node as it reads a payment. The page adds each contact's name, tag and next message index to the bundle, from where the request scan got to. The job then looks for:
+
+- the next four posts of each contact, under the tags that only the two accounts can compute
+- first messages, which stand under a tag of the account's own address
+
+It notifies of a request only when a contact sent it, it names that contact's tag, and it asks for the account's own token on the same rollup. A stranger's request never notifies. Nor does one from a person the user did not add, or under a tag that only a scanned code claims. Anyone can post a contact's first message again, so the bundle also holds the ids of the requests the app has, and those stay quiet. The words are the web bell's: "{name} asked for {amount}", with the note under them.
+
+Posts and payments never compete for lookups. A payment to someone new announces a handshake, and a run reads a limited number of those. A post announces none.
+
+The job reports no split share, decline or "I paid another way". A share names only the split's record, which takes a second read. The person sees all of these when the app next opens.
+
+`requests.rs` repeats the sealing of sdk `accountMessages.ts` and `linkRecord.ts` and the encoding of front-core `requestMessages.ts`. These are zk.money's own formats, not Aztec's, but the job has no JavaScript runtime to call them in.
+
+- **Parity / drift test:** `src/requests.fixture.json` holds posts that the sdk sealed. `packages/mobile-engine/test/transferCheckRequests.test.ts` opens them with the wallet's reader, and `src/check_tests.rs` opens them with the job's. A change to the format writes the fixture again, and the side that did not follow fails.
+- **Owner:** Mobile team (`@Cheetah0x`).
+- **Removal condition:** the same as below.
 
 ## Aztec 6 derivation exception
 

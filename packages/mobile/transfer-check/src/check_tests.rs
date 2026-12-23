@@ -10,6 +10,7 @@ use crate::event;
 use crate::field::{self, fr_to_hex, scalar_hex, Fr};
 use crate::l1::{self, L1Log};
 use crate::node::Log;
+use crate::requests;
 use crate::tags;
 use crate::transfer::Transfer;
 
@@ -449,4 +450,145 @@ fn ignores_unverified_sender_tag_and_rejects_missing_nullifier() {
         "must not display unverified senderTag: {desc}"
     );
     assert_eq!(desc, "$3 from 0x0000...000099");
+}
+
+/// The posts of `requests.fixture.json`, which `mobile-engine/test/transferCheckRequests.test.ts`
+/// seals with the sdk and opens with the wallet's reader.
+fn requests_fixture(contact_tag: &str, token: &str) -> (Value, FakeL2) {
+    let fixture: Value = serde_json::from_str(include_str!("requests.fixture.json")).unwrap();
+    let mut logs_by_tag: HashMap<String, Vec<(u64, String, Vec<Fr>)>> = HashMap::new();
+    for post in fixture["posts"].as_array().unwrap() {
+        let block = post["block"].as_u64().unwrap();
+        let fields = post["fields"].as_array().unwrap().iter();
+        logs_by_tag
+            .entry(post["tag"].as_str().unwrap().to_string())
+            .or_default()
+            .push((
+                block,
+                format!("0x{block}"),
+                fields.map(|f| field::fr_hex(f.as_str().unwrap())).collect(),
+            ));
+    }
+    let bundle = json!({
+        "nodeUrl": "http://unused",
+        "tokenAddress": token,
+        "transferEventSelector": "0x01",
+        "recipient": fixture["recipient"],
+        "addressSecret": fixture["addressSecret"],
+        "decimals": 6,
+        // The transfers start past the posts: the requests keep their own first block.
+        "fromBlock": 30,
+        "senders": [],
+        "names": {},
+        "notice": { "title": "Payment received", "description": "{amount} from {from}" },
+        "requests": {
+            "boards": fixture["boards"],
+            "networkId": fixture["networkId"].as_str().unwrap().to_uppercase().replace("0X", "0x"),
+            "fromBlock": 1,
+            "contacts": [
+                { "address": fixture["contact"], "tag": contact_tag, "name": "Ann Lee", "next": 0 }
+            ],
+            "asked": "{name} asked for {amount}"
+        }
+    });
+    let l2 = FakeL2 {
+        head: 40,
+        logs_by_tag,
+        nullifiers: HashSet::new(),
+        ready_messages: HashSet::new(),
+    };
+    (bundle, l2)
+}
+
+const REQUESTS_TOKEN: &str = "0x1212121212121212121212121212121212121212121212121212121212121212";
+
+#[test]
+fn reports_a_contacts_requests_once_and_no_strangers() {
+    let (bundle, l2) = requests_fixture("ann", REQUESTS_TOKEN);
+    let out: Value = serde_json::from_str(&check_with(bundle, &l2, None)).unwrap();
+    // Not the decline between the two, nor the stranger's under the contact's tag.
+    assert_eq!(
+        out["events"],
+        json!([
+            {
+                "kind": "request",
+                "id": format!("0x{:064x}", 2),
+                "title": "Ann Lee asked for $12.35",
+                "description": "Dinner"
+            },
+            {
+                "kind": "request",
+                "id": format!("0x{:064x}", 1),
+                "title": "Ann Lee asked for $5.00",
+                "description": ""
+            }
+        ])
+    );
+    let next = &out["bundle"]["requests"];
+    assert_eq!(next["contacts"][0]["next"], 2);
+    assert_eq!(next["fromBlock"], 41);
+    let again: Value = serde_json::from_str(&check_with(out["bundle"].clone(), &l2, None)).unwrap();
+    assert_eq!(again["events"], json!([]));
+}
+
+#[test]
+fn stays_quiet_about_a_request_the_app_holds() {
+    let (mut bundle, l2) = requests_fixture("ann", REQUESTS_TOKEN);
+    bundle["requests"]["known"] = json!([format!("0x{:064x}", 1)]);
+    let out: Value = serde_json::from_str(&check_with(bundle, &l2, None)).unwrap();
+    assert_eq!(out["events"].as_array().unwrap().len(), 1);
+    assert_eq!(out["events"][0]["id"], json!(format!("0x{:064x}", 2)));
+}
+
+#[test]
+fn a_failed_request_read_leaves_the_rest_of_the_run() {
+    let (mut bundle, l2) = requests_fixture("ann", REQUESTS_TOKEN);
+    bundle["requests"]["contacts"][0]["address"] = json!("not hex");
+    let requests = bundle["requests"].clone();
+    let out: Value = serde_json::from_str(&check_with(bundle, &l2, None)).unwrap();
+    assert!(out["requestsError"].is_string());
+    assert_eq!(out["bundle"]["requests"], requests);
+    assert_eq!(out["bundle"]["fromBlock"], 41);
+}
+
+#[test]
+fn drops_requests_under_another_tag_or_in_another_token() {
+    for (tag, token) in [("bob", REQUESTS_TOKEN), ("ann", "0x01")] {
+        let (bundle, l2) = requests_fixture(tag, token);
+        let out: Value = serde_json::from_str(&check_with(bundle, &l2, None)).unwrap();
+        assert_eq!(out["events"], json!([]), "{tag} {token}");
+    }
+}
+
+#[test]
+fn reads_no_message_that_was_changed() {
+    let (bundle, l2) = requests_fixture("ann", REQUESTS_TOKEN);
+    let secret = scalar_hex(bundle["addressSecret"].as_str().unwrap());
+    let recipient = field::fr_hex(bundle["recipient"].as_str().unwrap());
+    let contact = field::fr_hex(
+        bundle["requests"]["contacts"][0]["address"]
+            .as_str()
+            .unwrap(),
+    );
+    let slots = requests::pair_slots(secret, recipient, contact, 0..2).unwrap();
+    for (block, _, fields) in l2.logs_by_tag.values().flatten() {
+        let payload = &fields[1..];
+        let open = |p: &[Fr]| {
+            slots
+                .iter()
+                .find_map(|slot| requests::open_pair(slot, p))
+                .or_else(|| requests::open_first(secret, p).map(|(_, message)| message))
+        };
+        let message = open(payload).unwrap_or_else(|| panic!("post at {block}"));
+        for i in 0..payload.len() {
+            let mut changed = payload.to_vec();
+            changed[i] += Fr::from(1u64);
+            // The padding after a short message is not signed, and nothing reads it.
+            assert!(
+                open(&changed).is_none_or(|m| m == message),
+                "post at {block}, field {i}"
+            );
+        }
+        assert!(open(&payload[..3]).is_none());
+    }
 }

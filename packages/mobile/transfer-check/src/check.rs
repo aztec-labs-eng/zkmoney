@@ -1,4 +1,4 @@
-//! Background L2 + L1 transfer, deposit, and withdrawal check orchestration and cursor updates.
+//! Background transfer, request, deposit, and withdrawal check orchestration and cursor updates.
 
 use std::any::Any;
 use std::collections::HashSet;
@@ -10,11 +10,12 @@ use serde_json::{json, Value};
 
 use crate::bundle::DEFAULT_WINDOW;
 use crate::decrypt;
-use crate::field::{fr_hex, fr_to_hex, scalar_hex, Fr};
-use crate::format::{event, truncate_middle};
+use crate::field::{fr_hex, fr_to_hex, scalar_hex, Fr, GScalar};
+use crate::format::{dollars_up, event, note_text, truncate_middle};
 use crate::handshake;
 use crate::l1::{L1Log, L1};
 use crate::node::{make_agent, Log, Node};
+use crate::requests;
 use crate::sipa;
 use crate::tags;
 use crate::transfer::Transfer;
@@ -231,6 +232,20 @@ pub(crate) fn check_with(mut b: Value, node: &dyn L2Source, l1: Option<&dyn L1So
             Err(e) => l1_error = Some(panic_text(e)),
         }
     }
+    // Last, so the requests' lookups take no time from payments and deposits.
+    let mut requests_error = None;
+    if from <= head && b["requests"].is_object() {
+        match catch_unwind(AssertUnwindSafe(|| {
+            request_events(&b, node, address_secret, recipient, token, head)
+        })) {
+            Ok((asked, requests)) => {
+                events.extend(asked);
+                b["requests"] = requests;
+            }
+            // The next run reads the same blocks again.
+            Err(e) => requests_error = Some(panic_text(e)),
+        }
+    }
     b["fromBlock"] = json!(from.max(head.saturating_add(1)));
     // Keep all senders from the input bundle, plus newly handshaked senders that delivered an
     // authenticated transfer so spam handshakes never bloat the persisted bundle.
@@ -244,7 +259,115 @@ pub(crate) fn check_with(mut b: Value, node: &dyn L2Source, l1: Option<&dyn L1So
     if let Some(e) = l1_error {
         out["l1Error"] = json!(e);
     }
+    if let Some(e) = requests_error {
+        out["requestsError"] = json!(e);
+    }
     out.to_string()
+}
+
+/// The requests that contacts posted in blocks `requests.fromBlock` to `head`, and the bundle's
+/// `requests` for the next run: past these posts, with these ids in `known`. Anyone can post a
+/// contact's first message again, so a known id never notifies. A request counts as the app's scan counts it: it asks for
+/// the account's own token, under the name of the contact that sent it. Anyone else's never notifies.
+///
+/// ponytail: a share of a split only names the split's record, so it waits for the app to open. Read
+/// the record here to notify of it. Strangers can post under the account's address too, and the node
+/// returns one page of logs a tag, so enough of them in one run hide a contact's first request.
+fn request_events(
+    b: &Value,
+    node: &dyn L2Source,
+    address_secret: GScalar,
+    recipient: Fr,
+    token: Fr,
+    head: u64,
+) -> (Vec<Value>, Value) {
+    let bundle = &b["requests"];
+    let mut contacts = bundle["contacts"]
+        .as_array()
+        .cloned()
+        .expect("requests.contacts");
+    let from = bundle["fromBlock"].as_u64().expect("requests.fromBlock");
+    let boards: Vec<Fr> = strings(&bundle["boards"])
+        .iter()
+        .map(|a| fr_hex(a))
+        .collect();
+    let addresses: Vec<Fr> = contacts
+        .iter()
+        .map(|c| fr_hex(c["address"].as_str().expect("contact.address")))
+        .collect();
+    // The posts to look for: each contact's next ones, then the first messages, which name theirs.
+    let mut slots: Vec<Option<(usize, u64, requests::Slot)>> = Vec::new();
+    let mut lookups: Vec<String> = Vec::new();
+    for (i, address) in addresses.iter().enumerate() {
+        let next = contacts[i]["next"].as_u64().unwrap_or(0);
+        let indexes = next..next.saturating_add(requests::WINDOW);
+        let found = requests::pair_slots(address_secret, recipient, *address, indexes.clone());
+        for (index, slot) in indexes.zip(found.unwrap_or_default()) {
+            lookups.extend(
+                boards
+                    .iter()
+                    .map(|b| fr_to_hex(&tags::siloed(*b, slot.tag))),
+            );
+            slots.push(Some((i, index, slot)));
+        }
+    }
+    let first = requests::first_tag(recipient);
+    lookups.extend(boards.iter().map(|b| fr_to_hex(&tags::siloed(*b, first))));
+    slots.push(None);
+
+    let mut known = strings(&bundle["known"]);
+    let mut events = Vec::new();
+    let logs = node.logs_by_tags(&lookups, from, head);
+    for (slot, logs) in slots.iter().zip(logs.chunks(boards.len().max(1))) {
+        for log in logs.iter().flatten() {
+            let Some(payload) = log.fields.get(1..) else {
+                continue;
+            };
+            let opened = match slot {
+                Some((i, _, slot)) => requests::open_pair(slot, payload).map(|m| (*i, m)),
+                None => requests::open_first(address_secret, payload)
+                    .and_then(|(from, m)| Some((addresses.iter().position(|a| *a == from)?, m))),
+            };
+            let Some((i, message)) = opened else {
+                continue;
+            };
+            if let Some((_, index, _)) = slot {
+                let next = contacts[i]["next"].as_u64().unwrap_or(0);
+                contacts[i]["next"] = json!(next.max(index + 1));
+            }
+            let Some(request) = requests::decode(&message) else {
+                continue; // a split share, a decline, or a newer format
+            };
+            let contact = &contacts[i];
+            if request.token != token
+                || contact["tag"] != json!(request.requester_tag)
+                || !request
+                    .network_id
+                    .eq_ignore_ascii_case(&lower(&bundle["networkId"]))
+                || known.contains(&request.id)
+            {
+                continue;
+            }
+            known.push(request.id.clone());
+            let decimals = b["decimals"].as_u64().expect("bundle.decimals") as u32;
+            let title = bundle["asked"]
+                .as_str()
+                .expect("bundle words for request")
+                .replace("{amount}", &dollars_up(request.amount, decimals))
+                .replace("{name}", contact["name"].as_str().unwrap_or_default());
+            events.push(json!({
+                "kind": "request",
+                "id": request.id,
+                "title": title,
+                "description": note_text(request.note.as_deref().unwrap_or_default()),
+            }));
+        }
+    }
+    let mut next = bundle.clone();
+    next["contacts"] = json!(contacts);
+    next["known"] = json!(known);
+    next["fromBlock"] = json!(head + 1);
+    (events, next)
 }
 
 /// The deposits the L2 can now claim and the withdrawals released in L1 blocks `l1FromBlock` to the
