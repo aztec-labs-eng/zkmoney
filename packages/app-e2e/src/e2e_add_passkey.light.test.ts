@@ -1,7 +1,7 @@
 // A passkey addition: passkey A signs an AddPasskey SIPA that adds passkey B. The addition moves the funds to a new L2
 // address that commits the passkey set {A, B}. After a freeze, B refunds that address's note.
 import { Fr } from '@aztec-labs/aztec.js/fields';
-import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { getLogger } from '@oxide/end-to-end/dest/src/aztec_e2e/fixtures/setup.js';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import {

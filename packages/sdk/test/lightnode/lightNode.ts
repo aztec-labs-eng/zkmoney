@@ -40,13 +40,13 @@ import {
   PublicProcessorFactory,
   createPublicTxSimulatorForBlockBuilding,
 } from "@aztec-labs/simulator/server"
-import { STANDARD_MULTI_CALL_ENTRYPOINT_ADDRESS } from "@aztec-labs/standard-contracts/multi-call-entrypoint"
+import { LatestStandardContractAddress } from "@aztec-labs/standard-contracts/data"
 import { CollectionLimitsConfig, PublicSimulatorConfig } from "@aztec-labs/stdlib/avm"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { CommitteeAttestationsAndSigners, type L2Tips } from "@aztec-labs/stdlib/block"
 import { Checkpoint, L1PublishedData, PublishedCheckpoint } from "@aztec-labs/stdlib/checkpoint"
 import { EmptyL1RollupConstants } from "@aztec-labs/stdlib/epoch-helpers"
-import { GasFees, getNetworkTxGasLimits } from "@aztec-labs/stdlib/gas"
+import { GasFees, TestRollupFeeConfigProvider, getNetworkTxGasLimits } from "@aztec-labs/stdlib/gas"
 import { NullDebugLogStore } from "@aztec-labs/stdlib/logs"
 import {
   accumulateCheckpointOutHashes,
@@ -87,6 +87,8 @@ const versionOf = (l1?: LightL1) => l1?.fixture.rollupVersion ?? 1
 const GAS_FEES = new GasFees(0, 1_145_010_100_000n)
 /** The sandbox's slot timing; the TXE's empty constants give a nonsensical per-checkpoint gas budget. */
 const L1_CONSTANTS = { ...EmptyL1RollupConstants, slotDuration: 72, ethereumSlotDuration: 12 }
+/** Its default mana limit is one that no checkpoint or tx reaches, so the light node checks none. */
+const FEE_CONFIG = new TestRollupFeeConfigProvider()
 
 type CheckpointArgs = ConstructorParameters<typeof Checkpoint>
 type HeaderFields = Parameters<typeof CheckpointHeader.from>[0]
@@ -144,7 +146,7 @@ type Arg<T, K extends keyof T, I extends number> = T[K] extends (...args: infer 
   : never
 
 class LightArchiver extends ArchiverDataSourceBase {
-  updater = new ArchiverDataStoreUpdater(this.stores)
+  updater = new ArchiverDataStoreUpdater(this.stores, FEE_CONFIG)
   /** Witnesses against the Outbox roots the light node settles on L1, when it has an L1. */
   outboxTrees?: OutboxTreesResolver
   /**
@@ -392,7 +394,7 @@ export class LightAztecNode {
 
   // Node info and fees
   async getNodeInfo() {
-    const gas = getNetworkTxGasLimits({} as never, L1_CONSTANTS as never)
+    const gas = getNetworkTxGasLimits({} as never, L1_CONSTANTS as never, FEE_CONFIG.getFeeConfig())
     return {
       nodeVersion: NODE_VERSION,
       l1ChainId: CHAIN_ID,
@@ -434,7 +436,7 @@ export class LightAztecNode {
       classRegistry: ProtocolContractAddress.ContractClassRegistry,
       feeJuice: ProtocolContractAddress.FeeJuice,
       instanceRegistry: ProtocolContractAddress.ContractInstanceRegistry,
-      multiCallEntrypoint: STANDARD_MULTI_CALL_ENTRYPOINT_ADDRESS,
+      multiCallEntrypoint: LatestStandardContractAddress.MultiCallEntrypoint,
     })
   }
   getNodeVersion() {
@@ -635,7 +637,7 @@ export class LightAztecNode {
     }: { isSimulation?: boolean; skipFeeEnforcement?: boolean } = {},
   ) {
     const globals = this.nextGlobals()
-    const gas = getNetworkTxGasLimits({} as never, L1_CONSTANTS as never)
+    const gas = getNetworkTxGasLimits({} as never, L1_CONSTANTS as never, FEE_CONFIG.getFeeConfig())
     const validator = createTxValidatorForAcceptingTxsOverRPC(
       this.sync.getCommitted(),
       this.archiver,

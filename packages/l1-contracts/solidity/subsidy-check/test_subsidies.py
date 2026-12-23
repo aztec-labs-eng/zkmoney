@@ -157,11 +157,9 @@ class Flows(unittest.TestCase):
         self.assertFalse([p for p in gen.problems([flow], [], {}) if flow.id in p])
 
     def deposit_flows(self, cap: str):
-        """The deposit flows of a mainnet environment whose name core routes deposits on a row that gas.json lacks."""
+        """The deposit flows of a checked environment whose name core routes deposits on a row that gas.json lacks."""
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
-            (root / "profiles").mkdir()
-            (root / "profiles" / "fixture.json").write_text(json.dumps({"chain": {"chainId": 1}}))
             cores = root / "seeds" / "fixture" / "name-cores"
             cores.mkdir(parents=True)
             deployment = {
@@ -173,7 +171,7 @@ class Flows(unittest.TestCase):
             }
             (cores / "nc-fixture.json").write_text(json.dumps({"deployment": deployment}))
             with (
-                mock.patch.object(flows, "PROFILES", root / "profiles"),
+                mock.patch.object(flows, "CHECKED_ENVS", ("fixture",)),
                 mock.patch.object(flows, "SEEDS", root / "seeds"),
             ):
                 return flows.flows()

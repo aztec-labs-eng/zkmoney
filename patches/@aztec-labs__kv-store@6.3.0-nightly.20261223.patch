@@ -1,5 +1,5 @@
 diff --git a/dest/sqlite-opfs/array.js b/dest/sqlite-opfs/array.js
-index 8dcfe46b2f2f812b7192ce46bfe989dbccb123c2..0ab7fdc5334cac9feb29f7998c23c8626cc475c7 100644
+index 8dcfe46..0ab7fdc 100644
 --- a/dest/sqlite-opfs/array.js
 +++ b/dest/sqlite-opfs/array.js
 @@ -37,7 +37,8 @@ _computedKey = Symbol.asyncIterator;
@@ -22,10 +22,10 @@ index 8dcfe46b2f2f812b7192ce46bfe989dbccb123c2..0ab7fdc5334cac9feb29f7998c23c862
              ]);
              return true;
 diff --git a/dest/sqlite-opfs/map.js b/dest/sqlite-opfs/map.js
-index 74ca79af5611bf2ffcf5d44919a162908c3f051d..f87243854594489bc7be0db219d27cfa7b1aff4e 100644
+index 4e07382..43f7bf6 100644
 --- a/dest/sqlite-opfs/map.js
 +++ b/dest/sqlite-opfs/map.js
-@@ -61,7 +61,8 @@ import { hash } from 'ohash';
+@@ -60,7 +60,8 @@ import { hash } from 'ohash';
              this.container,
              this.encodedKey(key),
              1,
@@ -36,7 +36,7 @@ index 74ca79af5611bf2ffcf5d44919a162908c3f051d..f87243854594489bc7be0db219d27cfa
          ]);
      }
 diff --git a/dest/sqlite-opfs/singleton.js b/dest/sqlite-opfs/singleton.js
-index 8f92ead7a0e0563659041538e171408773197618..881f7fe385b623c608cb1acb8d96bfb96d761478 100644
+index 8f92ead..881f7fe 100644
 --- a/dest/sqlite-opfs/singleton.js
 +++ b/dest/sqlite-opfs/singleton.js
 @@ -34,7 +34,8 @@ import { hash } from 'ohash';

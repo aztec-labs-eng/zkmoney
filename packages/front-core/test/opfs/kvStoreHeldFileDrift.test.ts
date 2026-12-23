@@ -7,5 +7,5 @@ it("reviews openPooledStore's Safari text match on each @aztec-labs/kv-store ver
   )
   const removal =
     "if it contains AztecProtocol/aztec-packages PR 25554, delete the match; else update"
-  expect(version, removal).toBe("6.0.0")
+  expect(version, removal).toBe("6.3.0-nightly.20261223")
 })

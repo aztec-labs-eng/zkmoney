@@ -62,8 +62,8 @@
   },
   "devDependencies": {
     "@obsidion/lint-config": "workspace:*",
-    "@aztec-labs/aztec.js": "v6.0.0",
-    "@aztec-labs/stdlib": "v6.0.0",
+    "@aztec-labs/aztec.js": "v6.3.0-nightly.20261223",
+    "@aztec-labs/stdlib": "v6.3.0-nightly.20261223",
     "@types/node": "^18.19.83",
     "eslint": "^9.36.0",
     "typescript": "5.7.3"

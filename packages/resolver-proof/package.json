@@ -16,10 +16,10 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@aztec-foundation/bb.js": "v6.0.0",
-    "@aztec-foundation/noir-noir_js": "v6.0.0",
-    "@aztec-labs/foundation": "v6.0.0",
-    "@aztec-labs/stdlib": "v6.0.0",
+    "@aztec-foundation/bb.js": "v6.3.0-rc.1",
+    "@aztec-foundation/noir-noir_js": "v6.3.0-rc.1",
+    "@aztec-labs/foundation": "v6.3.0-nightly.20261223",
+    "@aztec-labs/stdlib": "v6.3.0-nightly.20261223",
     "@obsidion/contracts": "workspace:*",
     "@obsidion/resolver-lib": "workspace:*"
   },

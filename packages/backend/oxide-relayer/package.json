@@ -19,11 +19,11 @@
     "test:anvil": "vitest run -c vitest.anvil.config.ts"
   },
   "dependencies": {
-    "@aztec-labs/aztec.js": "v6.0.0",
-    "@aztec-labs/constants": "v6.0.0",
-    "@aztec-labs/ethereum": "v6.0.0",
-    "@aztec-labs/foundation": "v6.0.0",
-    "@aztec-labs/stdlib": "v6.0.0",
+    "@aztec-labs/aztec.js": "v6.3.0-nightly.20261223",
+    "@aztec-labs/constants": "v6.3.0-nightly.20261223",
+    "@aztec-labs/ethereum": "v6.3.0-nightly.20261223",
+    "@aztec-labs/foundation": "v6.3.0-nightly.20261223",
+    "@aztec-labs/stdlib": "v6.3.0-nightly.20261223",
     "@obsidion/app-client": "workspace:*",
     "@obsidion/contracts": "workspace:*",
     "@obsidion/core": "workspace:*",

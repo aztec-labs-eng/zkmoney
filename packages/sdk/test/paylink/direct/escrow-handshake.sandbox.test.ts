@@ -9,6 +9,7 @@ import { beforeAll, it, describe, expect } from "vitest"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { defaultMessagingSecretStrategy } from "@aztec-labs/pxe/config"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
 import type { ContractArtifact } from "@aztec-labs/aztec.js/abi"
 import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
@@ -58,10 +59,11 @@ describe("escrow note discovery (creator absent from the reader's PXE)", () => {
       pxeOptions: {
         loggers: {},
         hooks: {
-          resolveTaggingSecretStrategy: async ({ recipient, deliveryMode }) =>
-            legacyEscrows.has(recipient.toString()) && deliveryMode === "unconstrained"
+          resolveMessagingSecretStrategy: async (request) =>
+            legacyEscrows.has(request.recipient.toString()) &&
+            request.deliveryMode === "unconstrained"
               ? { type: "address-derived" }
-              : { type: "non-interactive-handshake" },
+              : defaultMessagingSecretStrategy(request),
         },
       },
     })

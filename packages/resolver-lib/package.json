@@ -17,8 +17,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@aztec-labs/foundation": "v6.0.0",
-    "@aztec-labs/stdlib": "v6.0.0",
+    "@aztec-labs/foundation": "v6.3.0-nightly.20261223",
+    "@aztec-labs/stdlib": "v6.3.0-nightly.20261223",
     "@obsidion/core": "workspace:*",
     "@obsidion/l1-contracts": "workspace:*",
     "@oxide/oxide-lib": "workspace:*",

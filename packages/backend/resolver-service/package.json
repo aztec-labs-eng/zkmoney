@@ -18,9 +18,9 @@
   },
   "dependencies": {
     "@aws-sdk/client-secrets-manager": "^3.1045.0",
-    "@aztec-labs/foundation": "v6.0.0",
-    "@aztec-labs/kv-store": "v6.0.0",
-    "@aztec-labs/stdlib": "v6.0.0",
+    "@aztec-labs/foundation": "v6.3.0-nightly.20261223",
+    "@aztec-labs/kv-store": "v6.3.0-nightly.20261223",
+    "@aztec-labs/stdlib": "v6.3.0-nightly.20261223",
     "@obsidion/core": "workspace:*",
     "@obsidion/l1-contracts": "workspace:*",
     "@obsidion/resolver-lib": "workspace:*",
