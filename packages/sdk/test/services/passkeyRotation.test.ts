@@ -148,7 +148,7 @@ function fakeChain(initial: Partial<Snapshot> = {}) {
     row: [PORTAL, BENEFICIARY, 0n, TIP] as [Address, Address, bigint, bigint] | undefined,
     withdrawalFee: ONE_ETH / 10n,
     /** What `eth_estimateGas` answers for the add's account call. */
-    estimate: 1_200_000n,
+    estimate: 520_000n,
     failing: new Set<string>(),
   }
   const latest = () => history[history.length - 1]!
@@ -328,7 +328,7 @@ describe("prepareBackupRotation", () => {
   it("signs the call gas oxide estimates, and refuses an estimate above oxide's cap", async () => {
     const low = fakeChain()
     const high = fakeChain()
-    high.state.estimate = 2_000_000n
+    high.state.estimate = 900_000n
     const [a, b] = await Promise.all([
       prepareBackupRotation(low.client, PREPARE),
       prepareBackupRotation(high.client, PREPARE),

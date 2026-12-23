@@ -3,11 +3,11 @@
  * priced at the L1 fees read now, given the latest deadline, and charged its max cost.
  */
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractArtifact, FunctionCall } from "@aztec-labs/stdlib/abi"
 import { splitCalldata } from "@aztec-relay/relay-lib"
 import { ensureContractRegisteredInPXE, getRelayLedgerArtifact } from "@obsidion/contracts"
-import type { Address, Hex } from "viem"
+import { zeroAddress, zeroHash, type Address, type Hex } from "viem"
 
 import { WalletError } from "@obsidion/core/errors"
 import {
@@ -18,9 +18,15 @@ import {
   type ClaimFpcRelayRefusal,
 } from "../feePaymentMethod/claimFpc/relayCall.js"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { priceRelay, readRelayQuoteInputs, type RelayQuoteInputs } from "./relayQuote.js"
+import {
+  priceRelay,
+  readRelayQuoteInputs,
+  relayerPrice,
+  type RelayQuoteInputs,
+} from "./relayQuote.js"
 import {
   buildRelayParams,
+  identifyRelayRequest,
   relayDeadline,
   type L1Call,
   type RelayRequestOptions,
@@ -35,7 +41,7 @@ export interface PlannedRelay {
   precondition?: RelayRequestOptions["precondition"]
   /** Pays the first prover of the request's checkpoint when its proof lands by the deadline. */
   latency?: RelayRequestOptions["latency"]
-  /** The earlier requests of this call that expired unrun. Absent means none. */
+  /** The requests made for this call before it. Absent means none. */
   attempt?: number
 }
 
@@ -85,11 +91,15 @@ export async function readRelayQuote(
 const RETRY_GAS_STEP = 4n
 const RETRY_TIP_STEP = 2n
 
-/** `value` raised by `attempt` steps of `value / step`, up to `cap`. */
-const raised = (value: bigint, attempt: number, step: bigint, cap: bigint): bigint => {
-  const next = value + (value * BigInt(attempt)) / step
-  return next > cap ? cap : next
-}
+/** `value` raised by `attempt` steps of `value / step`. */
+const raised = (value: bigint, attempt: number, step: bigint): bigint =>
+  value + (value * BigInt(attempt)) / step
+
+const min = (a: bigint, b: bigint): bigint => (a < b ? a : b)
+
+/** `offer` lowered to `cap`, unless the cap is below `least`: the rail then refuses it as offered. */
+const fitted = (offer: bigint, least: bigint, cap: bigint): bigint =>
+  least <= cap ? min(offer, cap) : offer
 
 /** The rail a request rides, on the FPC that carries it. */
 export type RelaySponsor = ClaimFpcRelayRail & {
@@ -99,7 +109,7 @@ export type RelaySponsor = ClaimFpcRelayRail & {
 
 /**
  * What a request for `relay` on `sponsor`'s rail offers at `quote`: the latest deadline, the L1
- * fees read now, and more gas and tip with each attempt, up to the rail's caps.
+ * fees read now with room to rise, and more gas and tip with each attempt, up to the rail's caps.
  */
 export function relayRequestOptions(
   sponsor: RelaySponsor,
@@ -107,24 +117,29 @@ export function relayRequestOptions(
   relay: PlannedRelay,
 ): RelayRequestOptions {
   const attempt = relay.attempt ?? 0
-  const price = priceRelay(quote.inputs, {
-    waitsForProof: relay.precondition !== undefined,
-    withLatencyTip: relay.latency !== undefined,
-  })
+  const withLatencyTip = relay.latency !== undefined
+  const waitsForProof = relay.precondition !== undefined
+  const price = priceRelay(quote.inputs, { waitsForProof, withLatencyTip })
+  const least = relayerPrice(quote.inputs, { withLatencyTip })
   const { selector } = splitCalldata(relay.call.data)
   const leaf = claimFpcRelayLeaf(sponsor.policy, relay.call.to, selector)
-  // A quote the rail refuses stays as quoted, so the refusal names what was too high.
-  const fits = price.relayTip <= sponsor.maxRelayTip
   return {
     gasLimit: leaf
-      ? raised(relay.gasLimit, attempt, RETRY_GAS_STEP, leaf.entry.max_gas_limit)
+      ? min(raised(relay.gasLimit, attempt, RETRY_GAS_STEP), leaf.entry.max_gas_limit)
       : relay.gasLimit,
-    price: fits
-      ? {
-          ...price,
-          relayTip: raised(price.relayTip, attempt, RETRY_TIP_STEP, sponsor.maxRelayTip),
-        }
-      : price,
+    price: {
+      maxAztecPerGas: fitted(price.maxAztecPerGas, least.maxAztecPerGas, sponsor.maxAztecPerGas),
+      maxPriorityAztecPerGas: fitted(
+        price.maxPriorityAztecPerGas,
+        least.maxPriorityAztecPerGas,
+        sponsor.maxPriorityAztecPerGas,
+      ),
+      relayTip: fitted(
+        raised(price.relayTip, attempt, RETRY_TIP_STEP),
+        least.relayTip,
+        sponsor.maxRelayTip,
+      ),
+    },
     deadline: relayDeadline(quote.chainNow),
     precondition: relay.precondition,
     latency: relay.latency,
@@ -157,6 +172,25 @@ export async function planSponsoredRelays(
     charge: built.reduce((sum, { charge }) => sum + charge, 0n),
     requests: built.map(({ requestId, maxCost }) => ({ requestId, deadline, maxCost })),
   }
+}
+
+/**
+ * About what a request will charge the allowance at `quote`, for a flow that checks the allowance
+ * before it can build the call. It leaves out the call's args, a few percent of the charge.
+ */
+export function estimateRelayCharge(
+  quote: RelayQuote,
+  { gasLimit, waitsForProof }: { gasLimit: bigint; waitsForProof: boolean },
+): bigint {
+  const call = { to: zeroAddress, data: "0x00000000" } as const
+  const params = buildRelayParams(call, {
+    gasLimit,
+    price: priceRelay(quote.inputs, { waitsForProof, withLatencyTip: false }),
+    deadline: relayDeadline(quote.chainNow),
+    precondition: waitsForProof ? { message: zeroHash } : undefined,
+    salt: zeroHash,
+  })
+  return identifyRelayRequest(AztecAddress.ZERO, params).maxCost
 }
 
 /** The refusals that pass once L1 gas is cheaper. */

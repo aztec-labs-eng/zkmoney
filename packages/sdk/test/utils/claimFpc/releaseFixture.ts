@@ -1,25 +1,21 @@
 /**
- * aztec-relay for a suite's own ClaimFPC: a relayer that releases burns, the relay balance the FPC's
- * requests draw on, and what a rail needs to sponsor a burn to L1.
+ * aztec-relay for a suite's own ClaimFPC: a relayer that releases burns, and the relay balance the
+ * FPC's requests draw on.
  */
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { RELAY_GAS_LIMITS } from "@obsidion/l1-contracts/relay_gas_limits.js"
 
-import {
-  OXIDE_WITHDRAW_SELECTOR,
-  byAnyEntry,
-  relayEntry,
-  relayForwarderEntries,
-  type ClaimFpcWhitelistEntry,
-} from "../../../src/feePaymentMethod/index.js"
-import { readRelayReceipt, type RequestedRelay } from "../../../src/relay/index.js"
+import type { RequestedRelay } from "../../../src/relay/index.js"
 import type { WithdrawalOptions } from "../../../src/services/withdrawal/planWithdrawal.js"
 import { sendEmptyTx } from "../../../src/utils/helper.js"
 import type { OxideTokenSandbox } from "../oxide/oxideTokenSandbox.js"
-import { depositRelayBalance, setupRelay, type RelayFixture } from "../relay/relayFixture.js"
+import {
+  depositRelayBalance,
+  relayReceiptOf,
+  setupRelay,
+  type RelayFixture,
+} from "../relay/relayFixture.js"
 import { readExitOffer } from "../relay/sponsoredExit.js"
 import { routeEnclave } from "../tee/sandboxEnclave.js"
-import { getClaimFPCArtifact } from "./claimFpcFixture.js"
 
 /** The relayer's tries at one release. It retries a failed one after a backoff that starts at a second. */
 const RELEASE_TRIES = 4
@@ -38,17 +34,6 @@ export async function setupRelease(sandbox: OxideTokenSandbox): Promise<RelayFix
   // A relayer skips the requests mined before its first poll.
   await relay.pollRelayer()
   return relay
-}
-
-/** A rail's policy when its batches burn to L1: any call, the FPC's relay forwarders, and the release. */
-export async function releaseRailEntries(
-  relay: Pick<RelayFixture, "oxideWithdrawer">,
-): Promise<ClaimFpcWhitelistEntry[]> {
-  return [
-    byAnyEntry(),
-    ...(await relayForwarderEntries(await getClaimFPCArtifact())),
-    relayEntry(relay.oxideWithdrawer, OXIDE_WITHDRAW_SELECTOR, RELAY_GAS_LIMITS.WITHDRAWAL_CAP),
-  ]
 }
 
 /** Gives `app` a relay balance of `amount` AZTEC on `relay`'s ledger, which its relay requests draw on. */
@@ -89,7 +74,7 @@ export async function runRelease(
       await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** (tried - 1)))
     }
     await relay.pollRelayer()
-    if (await readRelayReceipt(relay.l1, relay.executor, requestId)) return
+    if (await relayReceiptOf(relay, requestId)) return
   }
   throw new Error(`the relayer did not run relay request ${requestId}`)
 }

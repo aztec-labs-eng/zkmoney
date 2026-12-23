@@ -10,8 +10,6 @@ const addr = (byte: string) => `0x${byte.repeat(20)}` as `0x${string}`
 const SOURCE = addr("51")
 const DEST = addr("de")
 const EXECUTOR = addr("e1")
-const SUBSIDY = addr("5b")
-const DAI = addr("da")
 const PLAIN = addr("9a")
 const COMMITMENT = new Fr(1234n).toString() as `0x${string}`
 
@@ -58,25 +56,22 @@ function makeRuntime(migration?: typeof route, over: Record<string, unknown> = {
 const NOTE_ID = new Fr(11n).toString()
 
 describe("migrationRouteFor", () => {
-  const deployment = (variables: Record<string, string>) => ({
+  const deployment = (sourcePortal: string) => ({
     bridges: [{ id: "brg-susds-v6", portal: DEST }],
     features: [
       {
         id: "fea-migration-susds",
         project: "migration",
         bridges: { destination: "brg-susds-v6" },
-        contracts: { migrationExecutor: EXECUTOR, migrationExecutorSubsidy: SUBSIDY },
-        variables,
+        contracts: { migrationExecutor: EXECUTOR },
+        variables: { sourcePortal },
       },
     ],
   })
 
   it("takes the executor route when the destination publishes a feature for the source portal", () => {
     const found = migrationRouteFor(
-      deployment({
-        sourcePortal: SOURCE.toUpperCase().replace("0X", "0x"),
-        payoutToken: DAI,
-      }) as never,
+      deployment(SOURCE.toUpperCase().replace("0X", "0x")) as never,
       SOURCE,
       DEST,
     )
@@ -84,25 +79,15 @@ describe("migrationRouteFor", () => {
   })
 
   it("keeps the plain route for a source without a feature, or with no destination deployment", () => {
-    expect(
-      migrationRouteFor(
-        deployment({ sourcePortal: addr("99"), payoutToken: DAI }) as never,
-        SOURCE,
-        DEST,
-      ),
-    ).toBeUndefined()
+    expect(migrationRouteFor(deployment(addr("99")) as never, SOURCE, DEST)).toBeUndefined()
     expect(migrationRouteFor({ bridges: [] } as never, SOURCE, DEST)).toBeUndefined()
     expect(migrationRouteFor(undefined, SOURCE, DEST)).toBeUndefined()
   })
 
   it("refuses a feature that deposits into another portal", () => {
-    expect(() =>
-      migrationRouteFor(
-        deployment({ sourcePortal: SOURCE, payoutToken: DAI }) as never,
-        SOURCE,
-        addr("01"),
-      ),
-    ).toThrow("does not deposit into the destination portal")
+    expect(() => migrationRouteFor(deployment(SOURCE) as never, SOURCE, addr("01"))).toThrow(
+      "does not deposit into the destination portal",
+    )
   })
 })
 

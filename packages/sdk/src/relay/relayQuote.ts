@@ -6,7 +6,7 @@
  * claim. It converts at the rollup's `getEthPerFeeAsset`.
  */
 import { claimBaseFee, ethToFeeAsset } from "@aztec-relay/relay-lib"
-import { submitEpochProofGas } from "@obsidion/app-client/partial_epoch_proof_profit.js"
+import { submitEpochProofGas } from "@obsidion/app-client/prover_tip.js"
 import { parseAbi, type Address, type PublicClient } from "viem"
 
 /** What a quote reads from L1. Fees are in wei per gas. */
@@ -58,11 +58,13 @@ interface Ratio {
   den: bigint
 }
 
+/** A relayer's own max fee over the base fee: viem's default. A request covers it, then the headroom. */
+export const RELAYER_BASE_FEE_FACTOR: Ratio = { num: 6n, den: 5n }
 /** Room for the base fee to rise in the minutes before a relayer runs a call whose request is in a
- *  block. A relayer's own max fee is 1.2 times the base fee, so a quarter of the room is left. */
-export const BASE_FEE_HEADROOM: Ratio = { num: 3n, den: 2n }
+ *  block. */
+export const BASE_FEE_HEADROOM: Ratio = { num: 5n, den: 4n }
 /** The same for a call that waits for a proof, such as a withdrawal: it runs up to an hour later. */
-export const BASE_FEE_HEADROOM_AFTER_PROOF: Ratio = { num: 2n, den: 1n }
+export const BASE_FEE_HEADROOM_AFTER_PROOF: Ratio = { num: 3n, den: 2n }
 /** Room for a relayer whose node suggests a higher priority fee than ours. */
 export const PRIORITY_FEE_HEADROOM: Ratio = { num: 2n, den: 1n }
 /** Gas of the relayer's later claim, which the relay tip pays for. */
@@ -76,18 +78,36 @@ export const LATENCY_TIP_HEADROOM: Ratio = { num: 3n, den: 2n }
 
 const scaleUp = (value: bigint, { num, den }: Ratio) => (value * num + den - 1n) / den
 
-/** The price of a request quoted now. */
+/** The L1 cost of the claim that a relay tip pays for, in wei. */
+const relayClaimCost = (inputs: RelayQuoteInputs, withLatencyTip: boolean) =>
+  (RELAY_CLAIM_GAS + (withLatencyTip ? RELAY_CLAIM_LATENCY_GAS : 0n)) *
+  (inputs.claimBaseFee + inputs.priorityFee)
+
+/** The least a request offers for a relayer to run it at the fees read now. */
+export function relayerPrice(
+  inputs: RelayQuoteInputs,
+  opts: { withLatencyTip: boolean },
+): RelayPrice {
+  const maxFeePerGas = scaleUp(inputs.baseFee, RELAYER_BASE_FEE_FACTOR) + inputs.priorityFee
+  return {
+    maxAztecPerGas: ethToFeeAsset(maxFeePerGas, inputs.ethPerFeeAsset),
+    maxPriorityAztecPerGas: ethToFeeAsset(inputs.priorityFee, inputs.ethPerFeeAsset),
+    relayTip: ethToFeeAsset(relayClaimCost(inputs, opts.withLatencyTip), inputs.ethPerFeeAsset),
+  }
+}
+
+/** The price of a request quoted now: `relayerPrice` with room for fees to rise. */
 export function priceRelay(
   inputs: RelayQuoteInputs,
   opts: { waitsForProof: boolean; withLatencyTip: boolean },
 ): RelayPrice {
   const priorityFee = scaleUp(inputs.priorityFee, PRIORITY_FEE_HEADROOM)
   const headroom = opts.waitsForProof ? BASE_FEE_HEADROOM_AFTER_PROOF : BASE_FEE_HEADROOM
-  const claimGas = RELAY_CLAIM_GAS + (opts.withLatencyTip ? RELAY_CLAIM_LATENCY_GAS : 0n)
-  const claimCost = claimGas * (inputs.claimBaseFee + inputs.priorityFee)
+  const relayerBaseFee = scaleUp(inputs.baseFee, RELAYER_BASE_FEE_FACTOR)
+  const claimCost = relayClaimCost(inputs, opts.withLatencyTip)
   return {
     maxAztecPerGas: ethToFeeAsset(
-      scaleUp(inputs.baseFee, headroom) + priorityFee,
+      scaleUp(relayerBaseFee, headroom) + priorityFee,
       inputs.ethPerFeeAsset,
     ),
     maxPriorityAztecPerGas: ethToFeeAsset(priorityFee, inputs.ethPerFeeAsset),

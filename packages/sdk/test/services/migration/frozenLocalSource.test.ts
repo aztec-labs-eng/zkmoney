@@ -24,8 +24,8 @@ const migrationFeature = {
   id: "fea-migration-dai",
   project: "migration",
   bridges: { destination: "brg-dai" },
-  contracts: { migrationExecutor: addr("e1"), migrationExecutorSubsidy: addr("5b") },
-  variables: { sourcePortal: SOURCE, payoutToken: DAI },
+  contracts: { migrationExecutor: addr("e1") },
+  variables: { sourcePortal: SOURCE },
 }
 
 async function options(

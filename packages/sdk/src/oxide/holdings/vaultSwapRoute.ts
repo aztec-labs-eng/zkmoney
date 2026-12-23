@@ -136,7 +136,7 @@ export function buildVaultSwap(
 }
 
 /** Floors no amount falls below, which size a swap and never revert its route. */
-export const SIZING_FLOORS: VaultSwapFloors = {
+const SIZING_FLOORS: VaultSwapFloors = {
   redeemMinOut: 1n,
   baseMinOut: 1n,
   assetMinOut: 1n,

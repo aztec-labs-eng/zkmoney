@@ -33,7 +33,6 @@ import {
   buildRelayParams,
   priceRelay,
   readRelayQuoteInputs,
-  readRelayReceipt,
   relayDeadline,
 } from "../../../src/relay/index.js"
 import { TIMEOUT } from "../../utils/index.js"
@@ -56,6 +55,7 @@ import {
   isSwept,
   pushRelayRemainder,
   relayBalanceOf,
+  relayReceiptOf,
   relayRemainderOf,
   setupRelay,
 } from "../../utils/relay/relayFixture.js"
@@ -233,14 +233,12 @@ describe("ClaimFPC: relays through aztec-relay (e2e)", () => {
   it(
     "a relayer runs the request and the executor records its receipt",
     async () => {
-      expect(
-        await readRelayReceipt(relay.l1, relay.executor, requested.relay.requestId),
-      ).toBeUndefined()
+      expect(await relayReceiptOf(relay, requested.relay.requestId)).toBeUndefined()
 
       await relay.pollRelayer()
 
       expect(await isSwept(relay, requested.id)).toBe(true)
-      const receipt = await readRelayReceipt(relay.l1, relay.executor, requested.relay.requestId)
+      const receipt = await relayReceiptOf(relay, requested.relay.requestId)
       expect(receipt?.relayer).toBe(relay.relayerAddress)
       expect(receipt!.gasPayment).toBeGreaterThan(0n)
       expect(receipt!.gasPayment).toBeLessThan(maxGasPayment(requested.relay.request))
@@ -252,7 +250,7 @@ describe("ClaimFPC: relays through aztec-relay (e2e)", () => {
     "the relayer's claim pays it, and the unused cost becomes the FPC's remainder",
     async () => {
       const { request, requestId } = requested.relay
-      const receipt = (await readRelayReceipt(relay.l1, relay.executor, requestId))!
+      const receipt = (await relayReceiptOf(relay, requestId))!
       expect(await aztecBalanceOf(relay, relay.relayerAddress)).toBe(0n)
       expect(await relayRemainderOf(relay, fpc.fpcAddress)).toBe(0n)
 

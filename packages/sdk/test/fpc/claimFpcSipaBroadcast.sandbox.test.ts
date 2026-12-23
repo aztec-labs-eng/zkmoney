@@ -19,7 +19,6 @@ import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import type { ExecutionPayload, TxHash } from "@aztec-labs/stdlib/tx"
 import { erc20Abi, hexToNumber, keccak256, parseUnits, toBytes, type Address, type Hex } from "viem"
 import { generatePrivateKey } from "viem/accounts"
-import { readForwardingTableRow } from "@obsidion/l1-contracts/forwarding_table.js"
 import { RELAY_GAS_LIMITS } from "@obsidion/l1-contracts/relay_gas_limits.js"
 import { DEPLOY_AND_SWEEP_SELECTOR } from "@obsidion/l1-contracts/sipa_factory.js"
 import {
@@ -31,7 +30,6 @@ import {
   fetchSipaEvents,
   planSipaSweeps,
   readDepositFee,
-  readRelayReceipt,
   type RequestedRelay,
   type SelfResolvedSipa,
 } from "../../src/index.js"
@@ -76,7 +74,12 @@ import {
 import { readSweepEvents, readDepositMessageKey } from "../utils/oxide/sipaSweeps.js"
 import { fundRelayBalance } from "../utils/claimFpc/releaseFixture.js"
 import { signUpRecoveryEntries } from "../utils/claimFpc/signUpRecoveryEntries.js"
-import { type RelayFixture, relayBalanceOf, setupRelay } from "../utils/relay/relayFixture.js"
+import {
+  type RelayFixture,
+  relayBalanceOf,
+  relayReceiptOf,
+  setupRelay,
+} from "../utils/relay/relayFixture.js"
 
 const NONCE = 4242
 const DEPOSIT_AMOUNT = 50n * 10n ** 18n
@@ -316,7 +319,7 @@ describe("ClaimFPC: a deposit address's sponsored publish and sweep (e2e)", () =
       await relay.pollRelayer()
 
       // The factory deployed the clone at the address the sender funded, and swept it.
-      const receipt = await readRelayReceipt(relay.l1, relay.executor, sweepRequest.requestId)
+      const receipt = await relayReceiptOf(relay, sweepRequest.requestId)
       expect(receipt?.relayer).toBe(relay.relayerAddress)
       expect(await publicClient.getCode({ address: sipa })).toBeTruthy()
 
@@ -324,17 +327,11 @@ describe("ClaimFPC: a deposit address's sponsored publish and sweep (e2e)", () =
       // one block before the sweep just mined.
       const sweeps = await readSweepEvents(publicClient, sipa)
       expect(sweeps).toHaveLength(1)
-      // The sweep forwards the amount less the row's deposit fee, and pays the row's sweep tip to
-      // the fee jar the request named.
+      // The sweep forwards the amount less the row's deposit fee, which the fee jar gets whole.
       const fee = await readDepositFee(publicClient, route)
+      expect(fee).toBeGreaterThan(0n)
       expect(sweeps[0]!.amount).toBe(DEPOSIT_AMOUNT - fee)
-      const row = await readForwardingTableRow(
-        publicClient,
-        route.forwardingTable,
-        route.token,
-        route.rowKey,
-      )
-      expect((await l1TokenBalance(HARNESS_FEE_BENEFICIARY)) - feeJarBefore).toBe(row!.sweepTip)
+      expect((await l1TokenBalance(HARNESS_FEE_BENEFICIARY)) - feeJarBefore).toBe(fee)
 
       const messageKey = await readDepositMessageKey(
         publicClient,

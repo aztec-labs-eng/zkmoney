@@ -1,5 +1,6 @@
-/** Reads what the `RelayExecutor` recorded for a request: the relayer that ran it, and its gas payment. */
+/** Reads what the `RelayExecutor` recorded for requests: the relayer that ran each, and its gas payment. */
 import { RelayExecutorAbi } from "@aztec-relay/l1-contracts"
+import { MULTICALL3_ADDRESS } from "@obsidion/l1-contracts/sipa_sweep_call.js"
 import { zeroAddress, type Address, type Hex, type PublicClient } from "viem"
 
 export interface RelayReceipt {
@@ -8,26 +9,7 @@ export interface RelayReceipt {
   gasPayment: bigint
 }
 
-const receiptOf = ([relayer, gasPayment]: readonly [Address, bigint]): RelayReceipt | undefined =>
-  relayer === zeroAddress ? undefined : { relayer, gasPayment }
-
-/** The receipt of the request `requestId`, or undefined while no relayer has run it. */
-export async function readRelayReceipt(
-  l1: Pick<PublicClient, "readContract">,
-  executor: Address,
-  requestId: Hex,
-): Promise<RelayReceipt | undefined> {
-  return receiptOf(
-    await l1.readContract({
-      address: executor,
-      abi: RelayExecutorAbi,
-      functionName: "receipts",
-      args: [requestId],
-    }),
-  )
-}
-
-/** The receipt of each of `requestIds`, in one L1 request. */
+/** The receipt of each of `requestIds`, undefined while no relayer has run it, in one L1 request. */
 export async function readRelayReceipts(
   l1: Pick<PublicClient, "multicall">,
   executor: Address,
@@ -36,6 +18,7 @@ export async function readRelayReceipts(
   if (requestIds.length === 0) return []
   const receipts = await l1.multicall({
     allowFailure: false,
+    multicallAddress: MULTICALL3_ADDRESS,
     contracts: requestIds.map((requestId) => ({
       address: executor,
       abi: RelayExecutorAbi,
@@ -43,5 +26,7 @@ export async function readRelayReceipts(
       args: [requestId] as const,
     })),
   })
-  return receipts.map(receiptOf)
+  return receipts.map(([relayer, gasPayment]) =>
+    relayer === zeroAddress ? undefined : { relayer, gasPayment },
+  )
 }

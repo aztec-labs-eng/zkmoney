@@ -1,88 +1,45 @@
 import { describe, expect, it, vi } from "vitest"
-import { quoteProverTip } from "@obsidion/app-client/partial_epoch_proof_profit.js"
 import type { PublicClient } from "viem"
 
-import { PROVER_TIP_STEP, quoteWithdrawalProverTip } from "../../src/relay/fasterWithdrawalPrice.js"
+import { quoteWithdrawalProverTip } from "../../src/relay/fasterWithdrawalPrice.js"
 import { withMulticall } from "../utils/withMulticall.js"
 
 const NOW = 1_800_000_000n
-const GWEI = 10n ** 9n
+const GAS_PRICE = 10n * 10n ** 9n
 const USD_PER_ETH = 2_500n * 10n ** 8n
+const cents = (n: bigint) => n * 10n ** 16n
 
-function client({
-  gasPrice = 10n * GWEI,
-  answer = USD_PER_ETH,
-  updatedAt = NOW - 60n,
-}: { gasPrice?: bigint; answer?: bigint; updatedAt?: bigint } = {}) {
+function client({ updatedAt = NOW - 60n }: { updatedAt?: bigint } = {}) {
   // The ETH/USD feed's reads.
   const readContract = async (read: { address: string; functionName: string }) => {
-    if (read.functionName === "latestRoundData") return [1n, answer, 0n, updatedAt, 1n]
+    if (read.functionName === "latestRoundData") return [1n, USD_PER_ETH, 0n, updatedAt, 1n]
     if (read.functionName === "decimals") return 8
     throw new Error(`unexpected read ${read.functionName} on ${read.address}`)
   }
   return withMulticall({
     readContract,
-    getGasPrice: vi.fn(async () => gasPrice),
+    getGasPrice: vi.fn(async () => GAS_PRICE),
     getBlock: vi.fn(async () => ({ timestamp: NOW })),
-  })
+  }) as unknown as PublicClient
 }
 
-const quote = (c: ReturnType<typeof client>) =>
-  quoteWithdrawalProverTip(c as unknown as PublicClient, { chainId: 1n })
-
-// oxide's tip at 1.5x the read price.
-const upstreamTip = (gasPrice: bigint, { checkpointCount = 1n } = {}) =>
-  quoteProverTip({
-    gasPriceWei: (gasPrice * 15_000n) / 10_000n,
-    usdPerEth: USD_PER_ETH,
-    checkpointCount,
-  })
-const toCents = (value: bigint) =>
-  ((value + PROVER_TIP_STEP - 1n) / PROVER_TIP_STEP) * PROVER_TIP_STEP
-
 describe("quoteWithdrawalProverTip", () => {
-  it("quotes oxide's tip at a buffered gas price, rounded up to a cent", async () => {
-    const c = client()
-    const result = await quote(c)
-
-    expect(result).toEqual({
-      proverTip: toCents(upstreamTip(10n * GWEI)),
-      gasPriceWei: 10n * GWEI,
+  it("quotes a proof of the burn's checkpoints at half over the gas price it reads, up to a whole cent", async () => {
+    // A proof of one checkpoint and the claim of its tip are 1,727,000 gas: $64.7625 at 15 gwei.
+    expect(await quoteWithdrawalProverTip(client(), { chainId: 1n, checkpointCount: 1n })).toEqual({
+      proverTip: cents(6_477n),
+      gasPriceWei: GAS_PRICE,
       usdPerEth: USD_PER_ETH,
     })
-    expect(result.proverTip % PROVER_TIP_STEP).toBe(0n)
-    expect(result.proverTip).toBeGreaterThanOrEqual(upstreamTip(10n * GWEI))
-  })
-
-  it("quotes a later checkpoint higher: the proof's gas grows with each checkpoint it covers", async () => {
-    const first = await quote(client())
-    const later = await quoteWithdrawalProverTip(client() as unknown as PublicClient, {
-      chainId: 1n,
-      checkpointCount: 20n,
-    })
-    expect(later.proverTip).toBe(toCents(upstreamTip(10n * GWEI, { checkpointCount: 20n })))
-    expect(later.proverTip).toBeGreaterThan(first.proverTip)
-  })
-
-  it("prices the tip in the portal token's units, rounded up to a hundredth", async () => {
-    // A $2, 6-dec token: a hundredth of it is 10,000 units.
-    const tokenPrice = { usdPerToken: 2n * 10n ** 18n, decimals: 6 }
-    const result = await quoteWithdrawalProverTip(
-      client({ gasPrice: 100n * GWEI }) as unknown as PublicClient,
-      { chainId: 1n, token: { kind: "fixed", price: tokenPrice } },
-    )
-    const tip = quoteProverTip({
-      gasPriceWei: (100n * GWEI * 15_000n) / 10_000n,
-      usdPerEth: USD_PER_ETH,
-      tokenPrice,
-      checkpointCount: 1n,
-    })
-
-    expect(tip % 10_000n).not.toBe(0n)
-    expect(result.proverTip).toBe(((tip + 9_999n) / 10_000n) * 10_000n)
+    // Each further checkpoint is 37,000 gas more: $91.125 for twenty.
+    const later = await quoteWithdrawalProverTip(client(), { chainId: 1n, checkpointCount: 20n })
+    expect(later.proverTip).toBe(cents(9_113n))
   })
 
   it("refuses a stale price feed", async () => {
-    await expect(quote(client({ updatedAt: NOW - 2n * 60n * 60n }))).rejects.toThrow(/stale/)
+    const stale = client({ updatedAt: NOW - 2n * 60n * 60n })
+    await expect(
+      quoteWithdrawalProverTip(stale, { chainId: 1n, checkpointCount: 1n }),
+    ).rejects.toThrow(/stale/)
   })
 })

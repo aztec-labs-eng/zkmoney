@@ -16,6 +16,7 @@ import {
   relayEntry,
   relayForwarderEntries,
   type ClaimFpcRailTerms,
+  type ClaimFpcWhitelistEntry,
 } from "../../../src/feePaymentMethod/index.js"
 import type { ObsidionWallet } from "../../../src/obsidion/ObsidionWallet.js"
 import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
@@ -52,6 +53,22 @@ export interface ExitRelay {
 /** What a user spends on the exit rail per day: its batches' fee limits and its releases' max costs. */
 export const EXIT_RAIL_ALLOWANCE = 20_000n * AZTEC
 
+/**
+ * A rail's policy when its batches exit to L1: any call, the FPC's relay forwarders, and a release
+ * through each of `oxideWithdrawers`.
+ */
+export async function exitRailEntries(
+  oxideWithdrawers: readonly Address[],
+): Promise<ClaimFpcWhitelistEntry[]> {
+  return [
+    byAnyEntry(),
+    ...(await relayForwarderEntries(await getClaimFPCArtifact())),
+    ...oxideWithdrawers.map((withdrawer) =>
+      relayEntry(withdrawer, OXIDE_WITHDRAW_SELECTOR, RELAY_GAS_LIMITS.WITHDRAWAL_CAP),
+    ),
+  ]
+}
+
 /** The config of a ClaimFPC whose one rail takes any call and relays a release through `relay`. */
 async function exitFpcConfig(
   relay: ExitRelay,
@@ -59,18 +76,7 @@ async function exitFpcConfig(
 ): Promise<TestClaimFpcConfig> {
   const spec = openRailSpec({ allowance: EXIT_RAIL_ALLOWANCE, ...terms })
   return makeTestClaimFpcConfig(
-    [
-      {
-        ...spec,
-        entries: [
-          byAnyEntry(),
-          ...(await relayForwarderEntries(await getClaimFPCArtifact())),
-          ...relay.oxideWithdrawers.map((withdrawer) =>
-            relayEntry(withdrawer, OXIDE_WITHDRAW_SELECTOR, RELAY_GAS_LIMITS.WITHDRAWAL_CAP),
-          ),
-        ],
-      },
-    ],
+    [{ ...spec, entries: await exitRailEntries(relay.oxideWithdrawers) }],
     { relayLedger: relay.relayLedger },
   )
 }
