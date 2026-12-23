@@ -5,10 +5,14 @@ import { parseUnits, type Address, type Hex } from "viem"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { WalletError } from "@obsidion/core/errors"
+import { directQuote, withdrawalAmounts } from "@obsidion/front-core"
 import type { ClaimFpcAllowance, HeldCredential } from "@obsidion/sdk"
 import { withdrawalParts } from "@obsidion/wallet-features/limits/withdrawalParts"
 import type { WithdrawStage } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
-import type { WithdrawPlan } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
+import {
+  selectWithdrawQuote,
+  type WithdrawPlan,
+} from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
 import {
   openWithdrawFlow,
   sendPlan,
@@ -42,7 +46,9 @@ const dai = (amount: string) => parseUnits(amount, 18)
 const NETWORK_MAX = dai("5166")
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
 const PORTAL = VERIFIED_ROUTES.bridge.portal
-const EXECUTORS = fakeExecutors(PORTAL)
+/** What the executor keeps of each burn. */
+const EXECUTOR_FEE = dai("1.15")
+const EXECUTORS = fakeExecutors(PORTAL, EXECUTOR_FEE)
 const TUPLE = {
   ...EXECUTORS.tuple,
   accountFactory: `0x${"af".repeat(20)}`,
@@ -404,6 +410,83 @@ describe("a withdrawal in parts", () => {
     await send(inParts("20000"))
     expect(await withdrawals()).toHaveLength(4)
   })
+})
+
+describe("an amount typed on the withdraw screen", () => {
+  /** Faster's tip: with it, the executor's fee and the relayer's tip, each burn pays 1.65 DAI. */
+  const offer = {
+    proverTip: dai("0.4"),
+    standardEtaSeconds: 1800,
+    tippedEtaSeconds: 480,
+    worstSpeedupSeconds: 1320,
+    measured: true,
+  }
+
+  /** The plan the review shows for `text` of DAI typed on `side`, at the limits the gate reads. */
+  async function planTyped(
+    { session }: ReturnType<typeof wallet>,
+    text: string,
+    side: "from" | "to",
+  ) {
+    const executor = { status: "ready", value: { fee: EXECUTOR_FEE }, refreshing: false } as const
+    const swap = directQuote(executor, offer.proverTip, dai(text))
+    const { plan } = selectWithdrawQuote(
+      {
+        ...withdrawInitial({ recipient: RECIPIENT, atAmount: true }, 1),
+        amount: { text, side, maxed: false },
+      },
+      {
+        l1ChainId: 1,
+        l1Name: "Ethereum",
+        routes: [],
+        ethCoins: ["DAI"],
+        gasOffered: true,
+        contract: false,
+        hasEth: false,
+        fresh: true,
+        cleared: true,
+        offer,
+        speedLoading: false,
+        swap,
+        gasless: swap,
+        bridge: { status: "idle" },
+      },
+      {
+        wallet: {
+          main: { atomic: dai("60000") },
+          readThisSession: true,
+          known: true,
+          syncing: false,
+          progress: null,
+          readAt: undefined,
+          token: null,
+          anchor: undefined,
+        },
+        txAmountCap: await session.page.chain.currentTxAmountCap.read(),
+        verifiedCeiling: await withdrawVerifiedCeiling(session)!(true),
+      },
+    )
+    return plan()!
+  }
+
+  it.each([
+    { typed: "20000", side: "from", parts: 4, burned: "20000", landed: "19993.4" },
+    // Three parts, one of them a base unit larger.
+    { typed: "12000.01", side: "from", parts: 3, burned: "12000.01", landed: "11995.06" },
+    { typed: "10000", side: "to", parts: 2, burned: "10003.3", landed: "10000" },
+  ] as const)(
+    "burns and lands what its review showed ($typed DAI typed in $side)",
+    async ({ typed, side, parts, burned, landed }) => {
+      const account = wallet()
+      const plan = await planTyped(account, typed, side)
+      expect(plan).toMatchObject({ burnAtomic: dai(burned), receivedAtomic: dai(landed) })
+      await account.send(plan)
+      const sent = (await account.withdrawals()).map(withdrawalAmounts)
+      expect(sent).toHaveLength(parts)
+      expect(sent.reduce((sum, part) => sum + part.grossAtomic, 0n)).toBe(dai(burned))
+      expect(sent.reduce((sum, part) => sum + part.netAtomic, 0n)).toBe(dai(landed))
+    },
+  )
 })
 
 describe("the sheet of a withdrawal in parts", () => {
