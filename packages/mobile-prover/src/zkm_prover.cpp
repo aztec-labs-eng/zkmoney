@@ -17,6 +17,10 @@
 #include <optional>
 #include <stdexcept>
 
+#ifdef ZKM_METAL
+void zkm_install_metal_msm(bool low_memory); // src/metal/metal_offload.cpp
+#endif
+
 namespace {
 
 // A streamed proof writes Chonk's private list of circuit kinds. An explicit template
@@ -60,6 +64,9 @@ void prove(const std::filesystem::path& inputs,
     std::filesystem::create_directories(out);
     slow_low_memory = low_memory;
     bb::srs::init_net_crs_factory(crs);
+#ifdef ZKM_METAL
+    zkm_install_metal_msm(low_memory);
+#endif
     bb::API::Flags flags;
     flags.scheme = "chonk";
     bb::ChonkAPI api;
@@ -115,6 +122,9 @@ void start_stream(const std::filesystem::path& crs)
     stream = std::make_unique<Stream>();
     slow_low_memory = false;
     bb::srs::init_net_crs_factory(crs);
+#ifdef ZKM_METAL
+    zkm_install_metal_msm(false);
+#endif
     // Chonk refuses a list that does not start with an app and end with the hiding kernel.
     std::vector<bb::CircuitKind> kinds(MAX_STREAMED_CIRCUITS, bb::CircuitKind::Kernel);
     kinds.front() = bb::CircuitKind::App;
