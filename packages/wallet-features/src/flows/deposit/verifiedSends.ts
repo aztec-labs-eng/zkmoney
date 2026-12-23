@@ -51,12 +51,12 @@ export const verifiedSends =
   (session: VerifiedSendSession) =>
   (wallet: ObsidionWallet, keys: SipaKeys): VerifiedSends => {
     /**
-     * The record's address, derived again on the verified factory. A step for any other address
-     * would authorize or sweep one the user does not hold.
+     * The record's address, derived again on the factory that derived it. A step for any other
+     * address would authorize or sweep one the user does not hold.
      */
     const verifiedSipa = async (record: SipaDeposit, routes: VerifiedRoutes) => {
       const sipa = await prepareVerifiedSipa(session.page.chain.l1Client(), {
-        factory: routes.sipaFactory as Address,
+        factory: (record.origin?.sipaFactory ?? routes.sipaFactory) as Address,
         user: AztecAddress.fromStringUnsafe(record.recipientL2Address),
         salt: Fr.fromHexString(record.messageSecret),
         recoveryAccount: EthAddress.fromString(keys.recoveryAccount),

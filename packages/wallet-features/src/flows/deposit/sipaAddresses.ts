@@ -10,7 +10,8 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { getAddress, type Address } from "viem"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { sipaFactoryFor } from "@obsidion/core/oxide"
+import type { OxideEnvTuple, SipaGeneration } from "@obsidion/core/types"
 import {
   chainEpochDay,
   deriveSelfSipaSecret,
@@ -105,11 +106,17 @@ export function sipaPoolDeployment(tuple: OxideEnvTuple): string {
 /** A deposit pool: the main rail's addresses, or the verified rail's. */
 export type SipaPoolRail = "main" | "verified"
 
+/** Whether the deposit factory of `set` derived `record`. A record with no origin counts as its own. */
+function derivedOn(record: SipaDeposit, set: SipaGeneration): boolean {
+  const factory = record.origin?.sipaFactory
+  return !factory || factory.toLowerCase() === sipaFactoryFor(set, "deposit")?.toLowerCase()
+}
+
 /**
  * Whether `record` is in `account`'s pool of `rail` for `tuple`: made ready ahead of need on its
- * deployment, under its forwarding table, shown to nobody, and derived after `oldestDay`. Both
- * rails share the deployment and the table, so a verified address is the verified rail's alone,
- * while the factory that derived it is `tuple`'s.
+ * deployment, by its factory and under its forwarding table, shown to nobody, and derived after
+ * `oldestDay`. Both rails share the deployment and the table, so a verified address is the verified
+ * rail's alone.
  */
 export function inSipaPool(
   record: SipaDeposit,
@@ -121,12 +128,11 @@ export function inSipaPool(
   const origin = record.origin
   const table = origin && origin.protocol !== "legacy-eoa" ? origin.forwardingTable : undefined
   const unshown = record.verified
-    ? rail === "verified" &&
-      record.verified.shownAt === undefined &&
-      onVerifiedSet(record, account, tuple)
+    ? rail === "verified" && record.verified.shownAt === undefined
     : rail === "main" && record.broadcast?.kind === "pool"
   return (
     unshown &&
+    derivedOn(record, tuple) &&
     record.slot?.deployment === sipaPoolDeployment(tuple) &&
     record.slot.day > oldestDay &&
     record.recipientL2Address.toLowerCase() === account.toLowerCase() &&
@@ -138,12 +144,11 @@ export function inSipaPool(
  * Whether `record` is one of `account`'s verified addresses under `set`: the verified factory
  * derived it. Both rails share the table, so its factory is what names the set.
  */
-export function onVerifiedSet(record: SipaDeposit, account: string, set: OxideEnvTuple): boolean {
-  const factory = record.origin?.sipaFactory
+export function onVerifiedSet(record: SipaDeposit, account: string, set: SipaGeneration): boolean {
   return (
     !!record.verified &&
     record.recipientL2Address.toLowerCase() === account.toLowerCase() &&
-    (!factory || factory.toLowerCase() === set.depositSIPAFactory?.toLowerCase())
+    derivedOn(record, set)
   )
 }
 

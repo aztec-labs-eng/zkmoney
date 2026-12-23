@@ -512,7 +512,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     const unplanned: Address[] = []
     const planPins = async (
       event: SipaEvent,
-      pins: readonly (Address | undefined)[],
+      pins: readonly Address[],
       set: (pin: Address | undefined) => SipaSet,
       probe?: VerifiedProbe,
     ) => {
@@ -539,21 +539,10 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
       }
       const isVerified = (pin: Address) => !!deps.store.get(pin)?.verified
       const plainPins = pins.filter((pin) => !isVerified(pin))
-      const verifiedPins = pins.filter(isVerified)
-      // An earlier verified set's record stands for its own address alone: the event's address under
-      // the current set is still read.
-      const current = verified.deps.tuple.depositSIPAFactory?.toLowerCase()
-      const pinsCurrent = verifiedPins.some((pin) => {
-        const factory = deps.store.get(pin)?.origin?.sipaFactory
-        return !factory || factory.toLowerCase() === current
-      })
       const [plainPlan] = await planPins(event, plainPins, () => plain)
-      await planPins(
-        event,
-        pinsCurrent ? verifiedPins : [...verifiedPins, undefined],
-        () => verified,
-        { counterpart: plainPlan?.addresses[0] ?? plainPins[0] },
-      )
+      await planPins(event, pins.filter(isVerified), () => verified, {
+        counterpart: plainPlan?.addresses[0] ?? plainPins[0],
+      })
     }
     for (const r of eventless) {
       const plan = await attempt("record", () => {
@@ -1333,7 +1322,8 @@ async function planEvent(
   const recoveryCommitment = accountProtocol
     ? deriveRecoveryCommitment(sharedSecretSalt, EthAddress.fromString(deps.recoveryAccount))
     : undefined
-  const [current, ...prior] = sipaGenerations(tuple)
+  const generations = sipaGenerations(tuple)
+  const [current] = generations
   const predict = (
     implementation: EthAddress,
     type: SipaIntentName,
@@ -1469,29 +1459,22 @@ async function planEvent(
       addPasskeyCandidates.push(found)
     }
   }
-  // An event's address under each earlier SIPA set is read too, whatever the event's own address
-  // holds: a device may have handed the earlier one out before the set was replaced, and another
-  // device reused its slot under the current set. Once it has a record, that record's plan reads it.
+  // An event's address under every other SIPA set is read too, whatever this one holds: a device may
+  // have handed one out before the set was replaced, and another device reused its slot under the
+  // current set. Once it has a record, that record's plan reads it.
   const generationCandidates: GenerationCandidate[] = []
   if (fromEvent && guess !== "add-passkey") {
-    for (const generation of prior) {
-      const implementation =
+    for (const generation of generations) {
+      const listed =
         guess === "registration"
           ? generation.registrationSIPAImplementation
           : generation.depositSIPAImplementation
-      if (!implementation) continue
-      const address = predict(
-        EthAddress.fromString(implementation),
-        typeOf(guess),
-        generation,
-      )?.toString() as Address | undefined
+      const on = generation === current ? implementation : listed && EthAddress.fromString(listed)
+      if (!on) continue
+      const address = predict(on, typeOf(guess), generation)?.toString() as Address | undefined
       if (!address || taken.has(address.toLowerCase()) || deps.store.get(address)) continue
       taken.add(address.toLowerCase())
-      generationCandidates.push({
-        generation,
-        implementation: EthAddress.fromString(implementation),
-        address,
-      })
+      generationCandidates.push({ generation, implementation: on, address })
     }
   }
   return {

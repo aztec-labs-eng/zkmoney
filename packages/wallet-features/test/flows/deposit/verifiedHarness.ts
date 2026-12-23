@@ -116,8 +116,6 @@ export function chain() {
   const sent: { step: string; notify?: boolean }[] = []
   /** The address of each send in `sent`. */
   const to: string[] = []
-  /** The factory each send in `sent` derives its address on. */
-  const factories: string[] = []
   let count = 0
   let hung!: () => void
   const state = {
@@ -154,15 +152,13 @@ export function chain() {
   }
   const hash = () => `0x${(++count).toString(16).padStart(64, "0")}`
   const sends: VerifiedSends = {
-    async authorize(record, routes, _deadline, attempt) {
+    async authorize(record, _routes, _deadline, attempt) {
       to.push(record.sipaAddress)
-      factories.push(routes.sipaFactory)
       await attempt.onTxHash(hash(), LIMIT)
       await mined("authorize")
     },
-    async broadcast(record, routes, { witness, notify }, attempt) {
+    async broadcast(record, _routes, { witness, notify }, attempt) {
       to.push(record.sipaAddress)
-      factories.push(routes.sipaFactory)
       await attempt.onTxHash(hash())
       await mined(witness.kind, notify)
     },
@@ -172,7 +168,7 @@ export function chain() {
     if (state.down === what) throw NODE_DOWN
     return value()
   }
-  return { sent, to, factories, sends, state, read }
+  return { sent, to, sends, state, read }
 }
 
 /** What stops each page the test opened. */

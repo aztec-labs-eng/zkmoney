@@ -11,11 +11,11 @@ import {
 } from "@obsidion/wallet-features/flows/deposit/verifiedSends"
 import { REPLACED_FACTORY, ROUTES, SIPA } from "./verifiedHarness"
 
-const PXE_DOWN = new Error("pxe down")
+const NODE_DOWN = new Error("node down")
 
 describe("verifiedSends", () => {
   it.each([
-    ["sends for an address the replaced factory derives", REPLACED_FACTORY, PXE_DOWN],
+    ["sends for an address the replaced factory derives", REPLACED_FACTORY, NODE_DOWN],
     [
       "refuses an address its factory does not derive",
       ROUTES.sipaFactory,
@@ -27,7 +27,7 @@ describe("verifiedSends", () => {
       address === REPLACED_FACTORY ? SIPA : "0x00000000000000000000000000000000000000ee"
     const session = { page: { chain: { l1Client: () => ({ readContract }) } } }
     // The first read past the address check fails.
-    const wallet = { pxe: { getContractInstance: () => Promise.reject(PXE_DOWN) } }
+    const wallet = { pxe: {}, node: { getContract: () => Promise.reject(NODE_DOWN) } }
     const recipient = AztecAddress.fromStringUnsafe(`0x0a${"a1".repeat(31)}`)
     const sends = verifiedSends(session as unknown as VerifiedSendSession)(
       wallet as unknown as ObsidionWallet,
@@ -38,11 +38,11 @@ describe("verifiedSends", () => {
       recipientL2Address: recipient.toString(),
       messageSecret: new Fr(1).toString(),
       origin: { sipaFactory },
-    } as SipaDeposit
+    } as unknown as SipaDeposit
 
     const sent = sends.authorize(record, ROUTES, 1, { operationId: "a", onTxHash: async () => {} })
 
-    if (outcome === PXE_DOWN) await expect(sent).rejects.toBe(PXE_DOWN)
+    if (outcome === NODE_DOWN) await expect(sent).rejects.toBe(NODE_DOWN)
     else await expect(sent).rejects.toMatchObject({ code: outcome })
   })
 })

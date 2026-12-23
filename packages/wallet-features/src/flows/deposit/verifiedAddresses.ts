@@ -11,6 +11,7 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxHash } from "@aztec-labs/aztec.js/tx"
 import { bestEffort } from "@obsidion/core/errors"
+import { sipaGenerations } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   derived,
@@ -140,24 +141,6 @@ export function selectVerifiedKept(
   const newestShown = newestVerifiedShown(records, account, set)
   const pooled = mine.filter((r) => inSipaPool(r, account, set, oldestDay, "verified"))
   return newestShown ? [...pooled, newestShown] : pooled
-}
-
-/**
- * The routes `record`'s steps take: `routes`, on the replaced factory for an address one derived.
- * Undefined for an address that is not `account`'s, or that no verified factory of the deployment
- * derived.
- */
-function routesOf(
-  record: SipaDeposit,
-  account: string,
-  routes: VerifiedRoutes,
-): VerifiedRoutes | undefined {
-  const onSet = (route: VerifiedRoutes) =>
-    onVerifiedSet(record, account, verifiedSipaSet(route.bridge.tuple, route))
-  const replaced = (routes.priorSipaGenerations ?? []).flatMap(({ depositSIPAFactory }) =>
-    depositSIPAFactory ? [{ ...routes, sipaFactory: depositSIPAFactory }] : [],
-  )
-  return [routes, ...replaced].find(onSet)
 }
 
 interface StepRule {
@@ -392,6 +375,8 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
       const routes = await deps.routes(signal)
       if (!routes) return
       const set = verifiedSipaSet(routes.bridge.tuple, routes)
+      // An address a replaced factory derived still takes its steps.
+      const sets = sipaGenerations(set)
       const limit = BigInt(routes.bridge.verification.depositLimit)
       const account = keys.recipient.toString()
       const sends = deps.sends(wallet, keys)
@@ -411,12 +396,12 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
         const until = () => (covered ??= bestEffort("unknown", deps.authorizedUntil(now, signal)))
         const records = await loadRecords(store.view)
         const kept = new Set(selectVerifiedKept(records, account, set, now))
-        const steps = records.flatMap((record) => {
-          const own = routesOf(record, account, routes)
-          if (!own) return []
-          const rule = { kept: kept.has(record), limit, renewWithin: deps.renewWithin }
-          return [{ record, own, next: nextStep(record, state, now, rule) }]
-        })
+        const steps = records
+          .filter((record) => sets.some((each) => onVerifiedSet(record, account, each)))
+          .map((record) => {
+            const rule = { kept: kept.has(record), limit, renewWithin: deps.renewWithin }
+            return { record, next: nextStep(record, state, now, rule) }
+          })
         // Steps with no witness to read go first. Reads take turns between the addresses with no
         // broadcast landed, or swept since their last, which lead, and those that wait for their
         // Outbox witness, which can take an epoch's proof or never come.
@@ -436,13 +421,13 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
             ),
           ),
         ]
-        for (const { record, own, next } of order) {
+        for (const { record, next } of order) {
           if (next.authorize) {
             const deadline = await until()
             // One under the same deadline would admit no more than the newest; with none, the
             // witness read below still goes on.
             if (deadline !== undefined && (next.authorize.until ?? 0) < deadline) {
-              await authorizeStep(deps, sends, own, record, deadline, signal)
+              await authorizeStep(deps, sends, routes, record, deadline, signal)
               return true
             }
           }
@@ -473,7 +458,7 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
               witness: held.kind,
               operationId,
             }),
-            (attempt) => sends.broadcast(record, own, { sent, witness: held, notify }, attempt),
+            (attempt) => sends.broadcast(record, routes, { sent, witness: held, notify }, attempt),
           )
           return true
         }

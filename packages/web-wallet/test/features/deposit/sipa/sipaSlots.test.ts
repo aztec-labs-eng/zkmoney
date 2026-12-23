@@ -93,7 +93,7 @@ describe("inSipaPool", () => {
     ).toBe(false)
     // A replaced factory can share the current one's portal and table.
     const sipaFactory = "0x00000000000000000000000000000000000000f1"
-    const origin = { sipaFactory, forwardingTable: TUPLE.forwardingTable } as SipaDeposit["origin"]
+    const origin = { sipaFactory, forwardingTable: TUPLE.forwardingTable } as never
     const on = (factory: string) =>
       inSipaPool(pooled({ origin }), USER, { ...TUPLE, sipaFactory: factory }, 9)
     expect(on(sipaFactory)).toBe(true)
