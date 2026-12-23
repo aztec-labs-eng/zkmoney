@@ -106,9 +106,10 @@
   color: var(--night-ink);
 }
 
+/* Sign in keeps the light pill over dark sections, so it never changes color while scrolling. */
 .topbar.is-dark .nav__sign-in {
-  background: var(--night-control);
-  color: var(--night-ink);
+  background: #e8e8eb;
+  color: var(--ink);
 }
 
 @media (min-width: 900px) {
@@ -189,6 +190,8 @@
 
 .nav__sign-in.btn--dark {
   display: inline-flex;
+  background: #e8e8eb;
+  color: var(--ink);
 }
 
 /* The phone bar keeps one button; Create account is in the open menu there. */
