@@ -9,7 +9,10 @@ import {
 } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
 import type { CredentialProof } from "@obsidion/sdk"
+import { fmt } from "../fmt"
+import { formatPublicLimit } from "../limits/publicLimitWords"
 import type { CredentialStanding } from "../verified/credential"
+import copy from "../verified/verified.copy"
 import { useSponsoredRailPending } from "./registration/useSponsoredRailPending"
 import { useDepositTokens } from "./sipa/useDepositTokens"
 import { useCredential } from "./verified/useCredential"
@@ -21,12 +24,18 @@ export interface VerifyEntry {
   ports: VerifyPorts<CredentialProof>
   /** Where the credential stands. */
   standing: CredentialStanding
-  /**
-   * The most one deposit to a verified address credits, a decimal display of its token. Undefined
-   * until the deposit tokens are read.
-   */
-  depositLimit: string | undefined
+  /** What the sheet says of the deposit limit once the ID is verified. */
+  doneNote: string
 }
+
+/**
+ * The note for a verified address's `limit`, a decimal display of a coin counted as $1. It has no
+ * figures while `limit` is unread.
+ */
+const verifiedNote = (limit: string | undefined): string =>
+  limit === undefined
+    ? copy.verify.doneNote
+    : fmt(copy.verify.doneNoteLimit, { from: formatPublicLimit(), to: formatPublicLimit(limit) })
 
 /**
  * The one gate for every way into the verify sheet: Settings' row and each "Increase limit" tag.
@@ -59,7 +68,7 @@ export function useVerifyEntry(
   const { underlying, verification } = route.bridge
   if (token !== undefined && token.toLowerCase() !== underlying.toLowerCase()) return null
   const decimals = settlementDecimals(tokens, underlying)
-  const depositLimit =
+  const limit =
     decimals === undefined ? undefined : formatUnits(BigInt(verification.depositLimit), decimals)
-  return { ports, standing, depositLimit }
+  return { ports, standing, doneNote: verifiedNote(limit) }
 }

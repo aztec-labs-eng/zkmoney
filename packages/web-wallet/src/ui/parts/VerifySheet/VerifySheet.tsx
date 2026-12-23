@@ -10,7 +10,6 @@ import { WalletError } from "@obsidion/core/errors"
 import { useStore } from "@obsidion/front-core/react"
 import type { VerifyPorts } from "@obsidion/wallet-features/flows/verified/verifyTypes"
 import { openVerifyFlow } from "@obsidion/wallet-features/flows/verified/verifyFlow"
-import { selectVerifiedNote } from "@obsidion/wallet-features/verified/credential"
 import copy from "@obsidion/wallet-features/verified/verified.copy"
 import { errorMessage } from "../../../errors/catalog"
 import { Modal } from "../Modal"
@@ -21,16 +20,16 @@ import styles from "./VerifySheet.module.css"
 /**
  * The zkPassport scan that gives the account its credential, from the request to its `issue`.
  * `issuingLine` is what the caller shows under the issuing step for the operation's `operationId`.
- * `depositLimit` is the limit a verified ID gives, once read.
+ * `doneNote` is what the sheet says once the ID is verified.
  */
 export function VerifySheet<Proof>({
   ports,
-  depositLimit,
+  doneNote,
   issuingLine,
   onClose,
 }: {
   ports: VerifyPorts<Proof>
-  depositLimit: string | undefined
+  doneNote: string
   issuingLine: (operationId: string) => ReactNode
   onClose: () => void
 }) {
@@ -70,7 +69,7 @@ export function VerifySheet<Proof>({
           <>
             <Icon name="check" size={32} />
             <span className={styles.line}>{copy.verify.done}</span>
-            <p className={styles.intro}>{selectVerifiedNote(depositLimit)}</p>
+            <p className={styles.intro}>{doneNote}</p>
             <PrimaryGradientButton title={copy.verify.finish} onClick={onClose} />
           </>
         )}

@@ -1034,7 +1034,7 @@ function DepositScreenBody({
       {verifying && verifyEntry && (
         <VerifySheet
           ports={verifyEntry.ports}
-          depositLimit={verifyEntry.depositLimit}
+          doneNote={verifyEntry.doneNote}
           issuingLine={(id) => <TabLine operationId={id} keepOnly />}
           onClose={() => setVerifying(false)}
         />
