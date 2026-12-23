@@ -65,13 +65,15 @@ const CLASS_IDS: Record<string, string> = {
 }
 
 const POLICY_MANIFEST = {
-  version: 2,
+  version: 3,
   depth: 6,
+  relayLedger: L2(13),
   rails: [
-    { name: "registration-broadcast", gate: "nameClaim", policy: { root: "0x0a", entries: [] } },
-    { name: "registered", gate: "nameClaim", policy: { root: "0x0b", entries: [] } },
+    { name: "registration", gate: "nameClaim", policy: { root: "0x0a", entries: [] } },
+    { name: "registered", gate: "registration", policy: { root: "0x0b", entries: [] } },
   ],
 }
+const NAME_PORTAL_RECIPIENT = L2(14)
 
 const testnetInput = (overrides: Partial<ManifestSliceInput> = {}): ManifestSliceInput => ({
   classIds: CLASS_IDS,
@@ -82,7 +84,11 @@ const testnetInput = (overrides: Partial<ManifestSliceInput> = {}): ManifestSlic
     claimFpc: L2(5),
     passwordFPC: L2(6),
   },
-  claimFpcMeta: { configHash: "0xc0ffee", policyManifest: POLICY_MANIFEST },
+  claimFpcMeta: {
+    configHash: "0xc0ffee",
+    policyManifest: POLICY_MANIFEST,
+    namePortalRecipient: NAME_PORTAL_RECIPIENT,
+  },
   ...overrides,
 })
 
@@ -127,7 +133,11 @@ describe("manifest slice", () => {
         claimFpc: {
           address: L2(5),
           classId: CLASS(6),
-          meta: { configHash: "0xc0ffee", policyManifest: POLICY_MANIFEST },
+          meta: {
+            configHash: "0xc0ffee",
+            policyManifest: POLICY_MANIFEST,
+            namePortalRecipient: NAME_PORTAL_RECIPIENT,
+          },
         },
         passwordFPC: { address: L2(6), classId: CLASS(5) },
         paylinkDirect: { classId: CLASS(7) },
@@ -147,7 +157,7 @@ describe("manifest slice", () => {
     expect(contracts).toHaveProperty("claimFpc")
   })
 
-  it("omits ClaimFPC's meta entirely when neither field is present", () => {
+  it("omits ClaimFPC's meta entirely when it has nothing to carry", () => {
     const { contracts } = buildManifestSlice(testnetInput({ claimFpcMeta: {} }))
 
     expect(contracts.claimFpc).not.toHaveProperty("meta")

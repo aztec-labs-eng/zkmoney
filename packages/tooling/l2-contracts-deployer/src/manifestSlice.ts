@@ -86,10 +86,12 @@ export async function manifestClassIds(
 export interface ClaimFpcMeta {
   configHash?: string
   policyManifest?: unknown
+  /** The L2 address the config names as the recipient of the NamePortal's attestations. */
+  namePortalRecipient?: string
   /**
-   * Instances displaced by an oxide portal roll. Each still sponsors the calls its immutable
-   * policy pins (the retired generation's token/broadcaster), so clients keep them selectable
-   * for cross-generation flows like a retired paylink's refund.
+   * Instances displaced by an oxide portal roll. Each still sponsors what its immutable policy
+   * admits, so clients keep them selectable for cross-generation flows like a retired paylink's
+   * refund.
    */
   retired?: RetiredClaimFpcGeneration[]
 }
@@ -294,6 +296,7 @@ function claimFpcMeta(meta: ClaimFpcMeta | undefined): Record<string, unknown> |
   const record: Record<string, unknown> = {}
   if (meta?.configHash) record.configHash = meta.configHash
   if (meta?.policyManifest) record.policyManifest = meta.policyManifest
+  if (meta?.namePortalRecipient) record.namePortalRecipient = meta.namePortalRecipient
   if (meta?.retired?.length) record.retired = meta.retired
   return Object.keys(record).length > 0 ? record : undefined
 }

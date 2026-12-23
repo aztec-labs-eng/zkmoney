@@ -29,6 +29,8 @@
  *   GOOGLE_CLIENT_ID        Google OAuth client ID(s), comma-separated (OidcKeyRegistry auds)
  *   FPC_PASSWORD            PasswordFPC constructor password (testnet/mainnet)
  *   CLAIM_FPC_PASSWORD      ClaimFPC configure password (testnet/mainnet)
+ *   CLAIM_FPC_NAME_PORTAL_RECIPIENT     L2 address the NamePortal's attestations name (required)
+ *   CLAIM_FPC_MIGRATION_CLAIM_DEADLINE  Latest NameClaim deadline of the migration rail (required)
  *   L1_RPC_URL_TESTNET      Testnet L1 RPC URL (falls back to public Sepolia)
  *   OXIDE_MANIFEST_URL      Oxide deployment manifest: a URL, or a local file path
  *   OXIDE_PORTAL            Portal of the manifest entry to pin
