@@ -43,3 +43,20 @@ test("a target file missing a required field fails to resolve, naming the field"
     assert.throws(() => resolveStaging(rest), new RegExp(`\\b${field}$`), field)
   }
 })
+
+test("a playground target carries the ClaimFPC inputs its contracts deploy requires", () => {
+  const root = mkdtempSync(join(tmpdir(), "deployctl-target-"))
+  try {
+    mkdirSync(join(root, "packages/contracts"), { recursive: true })
+    writeFileSync(
+      join(root, "packages/contracts/package.json"),
+      JSON.stringify({ dependencies: { "@aztec-labs/aztec.js": "6.0.0" } }),
+    )
+    const target = resolveTarget(root, "playground/demo", undefined, {})
+    assert.match(target.claimFpcNamePortalRecipient, /^0x(?!0{64}$)[0-9a-f]{64}$/)
+    assert.match(target.claimFpcMigrationClaimDeadline, /^[1-9][0-9]*$/)
+    assert.ok(BigInt(target.claimFpcMigrationClaimDeadline) < 1n << 32n)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

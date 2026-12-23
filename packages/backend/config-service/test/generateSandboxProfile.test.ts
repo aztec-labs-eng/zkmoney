@@ -11,6 +11,7 @@ import {
   GIT_SHA,
   L2,
   L2_TOKEN,
+  NAME_PORTAL_RECIPIENT,
   OIDC_KEY_REGISTRY,
   PASSWORD_FPC,
   POLICY_MANIFEST,
@@ -228,6 +229,10 @@ describe("contract entries", () => {
       POLICY_MANIFEST,
     )
     expect(claimFpc && isL2ContractEntry(claimFpc) && claimFpc.meta?.configHash).toBe(L2("c"))
+  })
+
+  it("names the recipient of the NamePortal's messages that the ClaimFPC's config names", async () => {
+    expect(liveVersion(await build()).namePortalRecipient).toBe(NAME_PORTAL_RECIPIENT)
   })
 
   it("pins paylinks by class alone, from the envelope", async () => {

@@ -263,6 +263,12 @@ const versionSchema = z.strictObject({
    */
   artifactManifestSha256: sha256.optional(),
   /**
+   * The L2 address a registration and a record update name as the recipient of the NamePortal's
+   * message, which the ClaimFPC's registration gate reads. Every ClaimFPC of the rollup is
+   * configured with it, so it outlives a ClaimFPC redeploy. Absent on versions that predate it.
+   */
+  namePortalRecipient: field32.optional(),
+  /**
    * Both layers, one map. Key sets differ per version by design — a version predating a
    * contract omits it. The OxideAccountFactory is oxide's and lives in their manifest, not here.
    */
