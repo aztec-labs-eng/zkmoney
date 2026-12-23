@@ -148,6 +148,8 @@ export type ErrorCode =
   | "verified.scanDeclined"
   /** The zkPassport request failed, or its proof can't be verified on Aztec. */
   | "verified.scanFailed"
+  /** The credentials contract is paused, or its policy is retired, so no scan can verify an ID. */
+  | "verified.paused"
   /** Neither the share sheet nor a copy took a link, so nothing was shared. */
   | "share.linkUncopied"
   /** A positive amount that rounds to zero at its token's decimals. */

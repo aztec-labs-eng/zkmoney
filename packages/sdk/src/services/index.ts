@@ -44,6 +44,7 @@ export * from "./withdrawal/withdrawalMemo.js"
 export * from "./withdrawal/withdrawEventSource.js"
 export * from "./verified/verifiedContracts.js"
 export * from "./verified/credential.js"
+export type { PolicyMethod, PolicyRequirements } from "./verified/policyRequirements.js"
 
 export {
   plainUserPayload,

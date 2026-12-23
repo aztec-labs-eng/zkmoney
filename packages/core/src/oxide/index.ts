@@ -392,21 +392,32 @@ function parseVerificationTier(value: unknown, field: string): Readonly<OxideVer
   if (!isRecord(value)) {
     throw new OxideManifestValidationError(`oxide env registry: ${field} is not an object`)
   }
-  const index = (key: "policyId" | "tier"): number => {
-    const n = value[key]
-    if (typeof n !== "number" || !Number.isSafeInteger(n) || n < 0) {
-      throw new OxideManifestValidationError(
-        `oxide env registry: ${field}.${key} must be a non-negative integer`,
-      )
-    }
-    return n
+  const { tier } = value
+  if (!isIndex(tier)) {
+    throw new OxideManifestValidationError(
+      `oxide env registry: ${field}.tier must be a non-negative integer`,
+    )
   }
   return Object.freeze({
-    tier: index("tier"),
+    tier,
     credentials: requireNonZeroL2Address(value.credentials, `${field}.credentials`),
-    policyId: index("policyId"),
+    policyId: parsePolicyId(value.policyId, `${field}.policyId`),
     depositLimit: requirePattern(value.depositLimit, /^[1-9]\d*$/, `${field}.depositLimit`),
   })
+}
+
+const isIndex = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+
+/** A policy's 128-bit ID as a decimal string. A manifest entry can also list a small one as a number. */
+function parsePolicyId(value: unknown, field: string): string {
+  const id = isIndex(value) ? String(value) : value
+  if (typeof id !== "string" || !/^(0|[1-9]\d{0,38})$/.test(id) || BigInt(id) >= 1n << 128n) {
+    throw new OxideManifestValidationError(
+      `oxide env registry: ${field} must be a decimal integer below 2^128`,
+    )
+  }
+  return id
 }
 
 function parseTokenImmutables(

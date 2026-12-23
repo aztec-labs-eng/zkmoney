@@ -32,7 +32,7 @@ import { CREDENTIAL_FLOW } from "./verifyFlow"
 /** Where `issue` goes: the credentials contract and policy of the bridge's `verification`. */
 export interface IssueTarget {
   credentials: string
-  policyId: number
+  policyId: string
 }
 
 /** What `issue` takes of the session: its signer, its Operations, its page and its sponsors. */

@@ -77,6 +77,8 @@ export default {
   "receive.cardUnsaved": "Couldn't save your printable code. Try again.",
   "verified.scanDeclined": "You declined the request on your phone.",
   "verified.scanFailed": "Couldn't verify your ID. Try again.",
+  // Proposed copy, pending review.
+  "verified.paused": "ID verification is not available now. Try again later.",
   "messaging.unsupported": "Messaging isn't supported in this browser. Contacts still work.",
   "messaging.failed":
     "Requests are paused because we couldn't connect. We'll keep trying, and you can still send and receive money.",

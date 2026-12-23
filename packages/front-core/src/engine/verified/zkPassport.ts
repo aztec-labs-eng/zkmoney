@@ -1,4 +1,4 @@
-import type { CredentialProof } from "@obsidion/sdk"
+import type { CredentialPolicy, CredentialProof } from "@obsidion/sdk"
 import type { ReadonlyStore } from "../store/store"
 
 /** What the phone has done with the request since it scanned the code. */
@@ -25,8 +25,8 @@ export interface VerifyRequest<Proof> {
 export interface CredentialRequest {
   /** The account the proof binds. */
   account: string
-  /** The nationalities the credentials policy excludes, as ISO alpha-3 codes. */
-  excluded: readonly string[]
+  /** The policy the credential is for: the proof carries its scope and shows what it requires. */
+  policy: CredentialPolicy
   /** The service domain the proof binds, which the credentials contract was deployed with. */
   domain: string
   /** The request accepts zkPassport's mock documents. */
@@ -35,7 +35,7 @@ export interface CredentialRequest {
   name: string
   /** Why, as the phone shows it. */
   purpose: string
-  /** A request a reload left open, as its `resume`. */
+  /** A request a reload left open, as its `resume`. One for another account or policy is dropped. */
   resume?: string
 }
 

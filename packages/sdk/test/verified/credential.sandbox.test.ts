@@ -1,43 +1,64 @@
 /**
- * Oxide's ZkPassportCredentials, deployed from its pin, read as the verify flow reads it before a
- * scan. Issuing a credential needs a real zkPassport proof, which no sandbox makes.
+ * Oxide's ZkPassportCredentials and its policy evaluator, deployed from their pins, read as the
+ * verify flow reads them before a scan. Issuing a credential needs a real zkPassport proof, which no
+ * sandbox makes.
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
-import { getZkPassportCredentialsArtifact } from "@obsidion/contracts"
-import { readCredential, readExcludedNationalities } from "../../src/index.js"
+import {
+  getZkPassportCredentialsArtifact,
+  getZkPassportPolicyEvaluatorArtifact,
+} from "@obsidion/contracts"
+import { readCredential, readCredentialPolicy } from "../../src/index.js"
 import { TIMEOUT } from "../utils/index.js"
 import { setupTest, type TestSetupResult } from "../utils/helper.js"
 
-const EXCLUDED = ["IRN", "PRK"]
 const DAY_SECONDS = 24 * 60 * 60
-
-// A code's three letters, first letter highest, as `create_policy` takes them.
-const packed = (code: string) =>
-  (code.charCodeAt(0) << 16) | (code.charCodeAt(1) << 8) | code.charCodeAt(2)
+const SALTED_IDENTIFIER = 1
+// Age 18, strict sanctions, a regular face match, a chip or Aadhaar; DEU, FRA, ITA and NLD in, IRN
+// and PRK out.
+const REQUIREMENTS = [
+  0x020406010212n,
+  0x49524e4e4c44495441465241444555n,
+  0x50524bn,
+  ...Array<bigint>(29).fill(0n),
+]
 
 describe("a zkPassport credential's reads", () => {
   let setup: TestSetupResult
   let credentials: AztecAddress
-  let policyId: number
+  let policyId: string
 
   beforeAll(async () => {
     setup = await setupTest()
     const admin = setup.accounts[0]!.getAddress()
     const send = await setup.wallet.getDefaultSendOptions(admin)
+    const { contract: evaluator } = await Contract.deploy(
+      setup.wallet,
+      await getZkPassportPolicyEvaluatorArtifact(),
+      [true, SALTED_IDENTIFIER, AztecAddress.ZERO],
+      "constructor",
+    ).send(send)
     const { contract } = await Contract.deploy(
       setup.wallet,
       await getZkPassportCredentialsArtifact(),
-      [admin, 0n, true, AztecAddress.ZERO],
+      [1n, admin, evaluator.address],
       "constructor",
     ).send(send)
     credentials = contract.address
-    const excluded = [...EXCLUDED.map(packed), ...Array(16 - EXCLUDED.length).fill(0)]
-    // `create_policy` takes the next policy ID, and a fresh contract's first is 0.
-    policyId = 0
-    const duration = 30 * DAY_SECONDS
-    await contract.methods.create_policy!(policyId, duration, false, 0, 0n, excluded).send(send)
+    const create = contract.methods.create_policy!(
+      1n,
+      REQUIREMENTS,
+      30 * DAY_SECONDS,
+      [0n, 0n, 0n, 0n],
+      true,
+      false,
+      false,
+      false,
+    )
+    policyId = String((await create.simulate({ from: admin })).result)
+    await create.send(send)
   }, TIMEOUT)
 
   it(
@@ -50,9 +71,17 @@ describe("a zkPassport credential's reads", () => {
   )
 
   it(
-    "reads the policy's excluded countries as their codes",
+    "reads the policy as a proof request needs it",
     async () => {
-      expect(await readExcludedNationalities(setup.wallet, credentials, policyId)).toEqual(EXCLUDED)
+      const owner = setup.accounts[1]!.getAddress()
+      expect(await readCredentialPolicy(setup.wallet, credentials, policyId, owner)).toEqual({
+        credentials: credentials.toString(),
+        policyId,
+        termsVersion: 0,
+        scope: expect.stringMatching(/^0x[0-9a-f]{64}$/),
+        enforceUniqueness: true,
+        requirements: expect.objectContaining({ excludedCountries: ["IRN", "PRK"] }),
+      })
     },
     TIMEOUT,
   )

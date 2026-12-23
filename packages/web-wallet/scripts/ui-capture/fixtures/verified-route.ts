@@ -17,7 +17,7 @@ export const verifiedTuple = (tuple: OxideEnvTuple): OxideEnvTuple => ({
       {
         tier: 0,
         credentials: `0x0c${"c1".repeat(31)}`,
-        policyId: 0,
+        policyId: "0",
         depositLimit: "50000000000000000000000",
       },
     ],

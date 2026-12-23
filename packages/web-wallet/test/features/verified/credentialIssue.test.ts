@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { Capsule } from "@aztec-labs/stdlib/tx"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { Session } from "@obsidion/front-core"
 import { RAIL_REGISTERED, getHardcodedArtifact } from "@obsidion/sdk"
@@ -16,6 +17,8 @@ const FPC = AztecAddress.fromStringUnsafe(`0x${"0a".repeat(32)}`)
 const USER = AztecAddress.fromStringUnsafe(`0x${"0b".repeat(32)}`)
 const PAYER = AztecAddress.fromStringUnsafe(`0x${"0d".repeat(32)}`)
 const CREDENTIALS = `0x${"0e".repeat(32)}`
+const EVALUATOR = AztecAddress.fromStringUnsafe(`0x${"0f".repeat(32)}`)
+const POLICY = (2n ** 128n - 1n).toString()
 const TX = `0x${"0c".repeat(32)}`
 const BY_ANY_ROOT = "0x132c3179e1b98a786a84be2824a607a50271804d108870905f64b3e80fb5e141"
 const ZERO = `0x${"00".repeat(32)}`
@@ -54,10 +57,13 @@ const auth = {
 }
 const account = { getAddress: () => USER, getAuthProvider: () => authProvider }
 
+/** `get_policy`'s return: 6 fields of config and 2 of status, then the terms, evaluator first. */
+const policyFields = [...Array(8).fill(Fr.ZERO), EVALUATOR.toField(), ...Array(11).fill(Fr.ZERO)]
+
 /** A wallet whose PXE and node hold every contract, zkPassport's registry included. */
 function fakeWallet() {
   const sent: {
-    payload: { calls: { name: string; args: Fr[] }[] }
+    payload: { calls: { name: string; args: Fr[] }[]; capsules: Capsule[] }
     options: Record<string, unknown>
   }[] = []
   const wallet = {
@@ -74,6 +80,11 @@ function fakeWallet() {
     getContractMetadata: async () => ({ instance: {} }),
     getContractClassMetadata: async () => ({ isArtifactRegistered: true }),
     registerSender: async () => {},
+    simulateTx: async () => ({
+      getPublicReturnValues: () => [{ values: policyFields }],
+      offchainEffects: [],
+      publicInputs: { constants: { anchorBlockHeader: { globalVariables: { timestamp: 0n } } } },
+    }),
     sendTx: async (payload: never, options: WalletSendOptions & Record<string, unknown>) => {
       sent.push({ payload, options })
       await sendLikeTheWallet(options, TX, () => {})
@@ -102,11 +113,16 @@ describe("credentialIssue", () => {
     const paying = Object.assign(Object.create(session), { page })
     const proof = { capsules: [{ slot: 1, fields: ["0x01"] }] }
 
-    await credentialIssue(paying, { credentials: CREDENTIALS, policyId: 0 })(proof, "credential_1")
+    await credentialIssue(paying, { credentials: CREDENTIALS, policyId: POLICY })(
+      proof,
+      "credential_1",
+    )
 
     const [{ payload, options }] = sent
     // The FPC's `user` is `sponsor`'s last argument.
     expect(payload.calls[0]!.args.at(-1)).toEqual(PAYER.toField())
+    // The policy's evaluator reads the proof, so the capsules are at its address.
+    expect(payload.capsules.map((c) => c.contractAddress)).toEqual([EVALUATOR])
     expect(options).toMatchObject({ sendMessagesAs: USER, additionalScopes: [PAYER, USER] })
   })
 })

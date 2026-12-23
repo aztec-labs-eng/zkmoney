@@ -1,5 +1,5 @@
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError, diagnosticText } from "@obsidion/core/errors"
 import {
   selectVerifiedRoutes,
   signerKitOf,
@@ -7,7 +7,11 @@ import {
   type Session,
   type VerifiedPage,
 } from "@obsidion/front-core/headless"
-import { readExcludedNationalities, type CredentialProof } from "@obsidion/sdk"
+import {
+  CredentialPolicyUnusableError,
+  readCredentialPolicy,
+  type CredentialProof,
+} from "@obsidion/sdk"
 import copy from "../../verified/verified.copy"
 import { credentialIssue, type IssueSession } from "./credentialIssue"
 import type { VerifyPorts } from "./verifyTypes"
@@ -15,6 +19,13 @@ import type { VerifyPorts } from "./verifyTypes"
 /** What the verify flow takes of a Session. */
 export type VerifySession = IssueSession &
   Pick<Session, "accountRecord"> & { page: VerifiedPage & Pick<Page, "platform"> }
+
+/** Gives a policy that can issue nothing its code. */
+function refused(err: unknown): never {
+  if (!(err instanceof CredentialPolicyUnusableError)) throw err
+  const code = err.reason === "unknown-schema" ? "config.invalid" : "verified.paused"
+  throw new WalletError(code, diagnosticText(err), { cause: err })
+}
 
 /**
  * The verify flow's ports for the session's account. Null for a visitor, and where the features
@@ -36,15 +47,16 @@ export function verifyFlowPorts(session: VerifySession): VerifyPorts<CredentialP
         verification(signal),
         signerKitOf(session, signal),
       ])
-      const excluded = await readExcludedNationalities(
+      const policy = await readCredentialPolicy(
         wallet,
         AztecAddress.fromStringUnsafe(credentials),
         policyId,
-      )
+        account.getAddress(),
+      ).catch(refused)
       return session.page.platform.zkPassport.open(
         {
           account: account.getAddress().toString(),
-          excluded,
+          policy,
           domain: feature.domain,
           devMode: feature.devMode ?? false,
           ...copy.request,

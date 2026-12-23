@@ -1,17 +1,16 @@
 /**
  * The browser's zkPassport requests, over `@zkpassport/sdk`, loaded on the first request. A request
- * asks for what `ZkPassportCredentials.issue` verifies: a chip-read ID, sanctions, a strict face
- * match and a nationality outside the policy's excluded ones, with a salted identifier under the
- * scope `verified-portal`, bound to the account and the Aztec network, as one compressed proof.
+ * asks for exactly what the credentials policy requires, since `ZkPassportCredentials.issue` refuses
+ * a proof that shows more or less: its checks and accepted IDs under its scope, with a salted
+ * identifier only if it allows one account per passport, bound to the account and the Aztec network,
+ * as one compressed proof.
  */
 import { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import { memoryStore, type PhoneStage, type PlatformZkPassport } from "@obsidion/front-core"
-import type { CredentialProof } from "@obsidion/sdk"
-import type { IDCredentialValue } from "@zkpassport/sdk"
+import type { CredentialPolicy, CredentialProof, PolicyRequirements } from "@obsidion/sdk"
+import type { IDCredentialValue, QueryBuilder } from "@zkpassport/sdk"
 import { bytesToHex, hexToBytes, type Hex } from "viem"
-
-const SCOPE = "verified-portal"
 
 /** The Aztec networks zkPassport keeps a registry on. */
 const AZTEC_NETWORKS: Partial<Record<Network, "aztec" | "aztec_testnet">> = {
@@ -19,54 +18,94 @@ const AZTEC_NETWORKS: Partial<Record<Network, "aztec" | "aztec_testnet">> = {
   [Network.TESTNET]: "aztec_testnet",
 }
 
+/** How old a proof can be, seconds. The evaluator refuses one a day old; this leaves time to issue. */
+const PROOF_VALIDITY = 12 * 60 * 60
+
 interface KeyPair {
   privateKey: Uint8Array
   publicKey: Uint8Array
 }
 
-/** A request's `resume`: its bridge key pair, and the account its proof binds. */
-const toResume = (account: string, { privateKey, publicKey }: KeyPair) =>
-  JSON.stringify({ account, privateKey: bytesToHex(privateKey), publicKey: bytesToHex(publicKey) })
+/**
+ * What a request's proof is good for: the account it binds, and the policy with its terms. Two
+ * credentials contracts can have the same policy ID and scope, so the contract is part of it.
+ */
+const subjectOf = (account: string, policy: CredentialPolicy) =>
+  [account, policy.credentials, policy.policyId, policy.termsVersion, policy.scope].join(":")
 
-/** The key pair `resume` holds for `account`; none for another account's or an unreadable one. */
-function keyPairOf(resume: string | undefined, account: string): KeyPair | undefined {
+/** A request's `resume`: its bridge key pair, and its subject. */
+const toResume = (subject: string, { privateKey, publicKey }: KeyPair) =>
+  JSON.stringify({ subject, privateKey: bytesToHex(privateKey), publicKey: bytesToHex(publicKey) })
+
+/** The key pair `resume` holds for `subject`; none for another subject's or an unreadable one. */
+function keyPairOf(resume: string | undefined, subject: string): KeyPair | undefined {
   if (!resume) return undefined
   try {
-    const held = JSON.parse(resume) as { account: string; privateKey: Hex; publicKey: Hex }
-    if (held.account !== account) return undefined
+    const held = JSON.parse(resume) as { subject: string; privateKey: Hex; publicKey: Hex }
+    if (held.subject !== subject) return undefined
     return { privateKey: hexToBytes(held.privateKey), publicKey: hexToBytes(held.publicKey) }
   } catch {
     return undefined
   }
 }
 
-export function browserZkPassport(network: Network): PlatformZkPassport {
+/** `builder` with a check for each requirement, and no other. */
+function withRequirements(builder: QueryBuilder, requirements: PolicyRequirements): QueryBuilder {
+  const { minimumAge, sanctions, faceMatch, includedCountries, excludedCountries } = requirements
+  type Nationalities = IDCredentialValue<"nationality">[]
+  if (minimumAge > 0) builder.gte("age", minimumAge)
+  if (sanctions !== "none") builder.sanctions("all", "all", { strict: sanctions === "strict" })
+  if (faceMatch !== "none") builder.facematch(faceMatch)
+  if (includedCountries.length > 0) builder.in("nationality", includedCountries as Nationalities)
+  if (excludedCountries.length > 0) builder.out("nationality", excludedCountries as Nationalities)
+  return builder
+}
+
+/** zkPassport's SDK, loaded when a request first needs it. */
+export type LoadZkPassportSdk = () => Promise<typeof import("@zkpassport/sdk")>
+
+export function browserZkPassport(
+  network: Network,
+  loadSdk: LoadZkPassportSdk = () => import("@zkpassport/sdk"),
+): PlatformZkPassport {
   return {
-    async open({ account, excluded, domain, devMode, name, purpose, resume }, signal) {
+    async open({ account, policy, domain, devMode, name, purpose, resume }, signal) {
       const chain = AZTEC_NETWORKS[network]
       if (!chain)
         throw new WalletError("verified.scanFailed", `no zkPassport registry on ${network}`)
-      const { ZKPassport, NullifierType, VerificationMethod } = await import("@zkpassport/sdk")
+      // The SDK makes a salted identifier only with a strict face match, or a regular one in dev mode.
+      const { faceMatch } = policy.requirements
+      const canSalt = faceMatch === "strict" || (devMode && faceMatch === "regular")
+      if (policy.enforceUniqueness && !canSalt)
+        throw new WalletError("config.invalid", `no salted identifier with face match ${faceMatch}`)
+      const { ZKPassport, NullifierType, VerificationMethod, VerificationTier } = await loadSdk()
       const zk = new ZKPassport(domain)
-      const resumed = keyPairOf(resume, account)
+      const accepted = {
+        governmentSigned: VerificationTier.GOVERNMENT_SIGNED,
+        chip: VerificationMethod.ICAO_CHIP,
+        aadhaar: VerificationMethod.UIDAI_AADHAAR,
+      }
+      const subject = subjectOf(account, policy)
+      const resumed = keyPairOf(resume, subject)
       const builder = await zk
         .request({
           name,
           purpose,
           devMode,
-          scope: SCOPE,
+          scope: policy.scope,
+          validity: PROOF_VALIDITY,
           mode: "compressed",
-          uniqueIdentifierType: NullifierType.SALTED,
-          allowedVerificationMethods: [VerificationMethod.ICAO_CHIP],
+          // Explicit, because a proof carries an identifier when the request names no type.
+          uniqueIdentifierType: policy.enforceUniqueness
+            ? NullifierType.SALTED
+            : NullifierType.NONE,
+          allowedVerificationMethods: policy.requirements.methods.map((m) => accepted[m]),
           ...(resumed && { keyPairOverride: resumed, replayMissedMessages: true }),
         })
         .catch((err: unknown) => {
           throw new WalletError("verified.scanFailed", "request", { cause: err })
         })
-      const request = builder
-        .sanctions()
-        .facematch("strict")
-        .out("nationality", excluded as IDCredentialValue<"nationality">[])
+      const request = withRequirements(builder, policy.requirements)
         .bind("user_address", account as Hex)
         .bind("chain", chain)
         .done()
@@ -92,7 +131,7 @@ export function browserZkPassport(network: Network): PlatformZkPassport {
         if (signal.aborted) stop()
         else signal.addEventListener("abort", stop, { once: true })
       })
-      return { url: request.url, resume: toResume(account, keyPair), phone: phone.readonly, proof }
+      return { url: request.url, resume: toResume(subject, keyPair), phone: phone.readonly, proof }
     },
   }
 }

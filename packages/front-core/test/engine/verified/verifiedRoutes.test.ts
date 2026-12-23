@@ -18,8 +18,8 @@ const PROFILE: VerifiedDepositsProfile = { oxide: { verified: FEATURE }, domain:
 const VERIFICATION = {
   depositAuth: l2("d1"),
   tiers: [
-    { tier: 0, credentials: l2("c1"), policyId: 0, depositLimit: "20000000000000000000000" },
-    { tier: 1, credentials: l2("c2"), policyId: 1, depositLimit: "50000000000000000000000" },
+    { tier: 0, credentials: l2("c1"), policyId: "0", depositLimit: "20000000000000000000000" },
+    { tier: 1, credentials: l2("c2"), policyId: "1", depositLimit: "50000000000000000000000" },
   ],
 } as const
 const [TIER_0, TIER_1] = VERIFICATION.tiers

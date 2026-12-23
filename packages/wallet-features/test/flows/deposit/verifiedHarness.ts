@@ -73,7 +73,7 @@ export const ROUTES: VerifiedRoutes = {
     verification: {
       credentials: `0x${"cc".repeat(32)}`,
       depositAuth: `0x${"1d".repeat(32)}`,
-      policyId: 1,
+      policyId: "1",
       tier: 1,
       depositLimit: LIMIT.toString(),
     },

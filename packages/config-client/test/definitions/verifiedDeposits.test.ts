@@ -63,7 +63,7 @@ describe("the verifiedDeposits feature", () => {
           {
             tier: 0,
             credentials: `0x${"c1".repeat(32)}`,
-            policyId: 0,
+            policyId: "0",
             depositLimit: "20000000000000000000000",
           },
         ],

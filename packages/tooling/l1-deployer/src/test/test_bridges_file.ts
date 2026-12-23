@@ -137,16 +137,28 @@ test("the app entry carries a bridge's verification from the bridges file, and a
     ).bridges[0]!;
   const verification = {
     depositAuth: hex('3', 64),
-    tiers: [{ tier: 0, credentials: hex('4', 64), policyId: 0, depositLimit: '20000000000000000000000' }],
+    tiers: [
+      {
+        tier: 0,
+        credentials: hex('4', 64),
+        policyId: (2n ** 128n - 1n).toString(),
+        depositLimit: '20000000000000000000000',
+      },
+    ],
   };
   assert.deepEqual(compose(verification).verification, verification);
   assert.ok(!('verification' in compose()));
+  const numbered = { ...verification, tiers: [{ ...verification.tiers[0]!, policyId: 0 }] };
+  assert.equal(compose(numbered).verification?.tiers[0]?.policyId, '0');
   const tier = verification.tiers[0]!;
   for (const [malformed, message] of [
     [{ ...verification, depositAuth: hex('0', 64) }, /depositAuth is zero/],
     [{ ...verification, tiers: [] }, /tiers must be a non-empty list/],
     [{ ...verification, tiers: [{ ...tier, tier: -1 }] }, /tiers\[0\]\.tier must be a non-negative integer/],
-    [{ ...verification, tiers: [{ ...tier, policyId: '0' }] }, /tiers\[0\]\.policyId must be a non-negative integer/],
+    [
+      { ...verification, tiers: [{ ...tier, policyId: (2n ** 128n).toString() }] },
+      /tiers\[0\]\.policyId must be a decimal integer/,
+    ],
     [{ ...verification, tiers: [{ ...tier, credentials: hex('0', 64) }] }, /credentials is zero/],
     [{ ...verification, tiers: [{ ...tier, depositLimit: '0' }] }, /depositLimit/],
   ] as [unknown, RegExp][])

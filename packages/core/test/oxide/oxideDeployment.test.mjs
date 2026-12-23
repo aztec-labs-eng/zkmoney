@@ -464,10 +464,10 @@ test("the mainnet gate holds a deployment with a forwarding table to a non-zero 
 const TIER_0 = {
   tier: 0,
   credentials: l2("c1"),
-  policyId: 0,
+  policyId: "0",
   depositLimit: "20000000000000000000000",
 }
-const TIER_1 = { tier: 1, credentials: l2("c1"), policyId: 1, depositLimit: "50000" }
+const TIER_1 = { tier: 1, credentials: l2("c1"), policyId: "1", depositLimit: "50000" }
 const VERIFICATION = { depositAuth: l2("d1"), tiers: [TIER_0, TIER_1] }
 /** `VERIFICATION` listing `tiers`. */
 const withTiers = (...tiers) => ({ ...VERIFICATION, tiers })
@@ -505,6 +505,18 @@ test("a bridge with verification parses with every tier and is found like any br
   assert.deepEqual(mainnet.pinned.tuple.verification, VERIFICATION)
 })
 
+test("a policy ID parses as a decimal string from every form a manifest lists", () => {
+  const widest = (2n ** 128n - 1n).toString()
+  const manifest = withVerification(
+    withTiers({ ...TIER_0, policyId: 0 }, { ...TIER_1, policyId: widest }),
+  )
+  const { deployment } = pinnedOxideDeployment(manifest, { portal: DAI_PORTAL })
+  assert.deepEqual(
+    deployment.bridges[0].tuple.verification.tiers.map((t) => t.policyId),
+    ["0", widest],
+  )
+})
+
 test("a malformed verification fails its deployment", () => {
   for (const verification of [
     null,
@@ -514,6 +526,9 @@ test("a malformed verification fails its deployment", () => {
     withTiers(TIER_0, null),
     withTiers({ ...TIER_0, credentials: `0x${"c1".repeat(20)}` }),
     withTiers({ ...TIER_0, tier: -1 }),
+    withTiers({ ...TIER_0, policyId: -1 }),
+    withTiers({ ...TIER_0, policyId: "0x1" }),
+    withTiers({ ...TIER_0, policyId: (2n ** 128n).toString() }),
     withTiers(TIER_0, { ...TIER_1, depositLimit: "0" }),
   ]) {
     assert.throws(

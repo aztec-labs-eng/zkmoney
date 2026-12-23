@@ -185,7 +185,8 @@ export interface OxideVerificationTier {
   tier: number
   /** The L2 ZkPassportCredentials contract. */
   credentials: string
-  policyId: number
+  /** The policy's 128-bit ID, as a decimal string. */
+  policyId: string
   /** The tier's limit at the portal, in the portal's base units, as a decimal string. */
   depositLimit: string
 }

@@ -182,6 +182,7 @@ export const errorCatalog = {
     words: copy["verified.scanFailed"],
     report: "verified_scan_failed",
   },
+  "verified.paused": { ...notice, words: copy["verified.paused"] },
   "share.linkUncopied": { ...failure, words: copy["share.linkUncopied"] },
   "amount.belowUnit": failure,
   "receive.cardUnrendered": failure,
