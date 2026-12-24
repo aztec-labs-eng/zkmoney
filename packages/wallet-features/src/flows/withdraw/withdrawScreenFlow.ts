@@ -189,7 +189,7 @@ export function sendPlan(
         { ...route.choice, ...recipient, amountAtomic: plan.burnAtomic, proverTip: plan.proverTip },
         onStage,
       )
-    if (plan.parts && plan.parts.count > 1n)
+    if (plan.parts)
       return submitWithdrawalInParts(deps, plan, plan.parts, onStage, onPart, readAllowance)
     if (plan.fresh)
       return submitFreshAddressWithdrawal(
