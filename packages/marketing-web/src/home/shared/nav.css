@@ -87,6 +87,16 @@
   color: var(--ink);
 }
 
+.topbar .nav__sign-in.btn--dark {
+  border-color: transparent;
+  background: #e8e8eb;
+  color: var(--ink);
+}
+
+.topbar .nav__sign-in.btn--dark:hover {
+  background: #e8e8eb;
+}
+
 .topbar .nav__sign-in {
   background: #e8e8eb;
   color: var(--ink);
@@ -106,9 +116,14 @@
   color: var(--night-ink);
 }
 
-.topbar.is-dark .nav__sign-in {
-  background: var(--night-control);
-  color: var(--night-ink);
+.topbar.is-dark .nav__sign-in.btn--dark {
+  border-color: var(--border-card);
+  background: var(--surface-raised);
+  color: #ffffff;
+}
+
+.topbar.is-dark .nav__sign-in.btn--dark:hover {
+  background: rgb(255 255 255 / 0.16);
 }
 
 @media (min-width: 900px) {
@@ -187,22 +202,23 @@
   font-size: 14px;
 }
 
+/* Sign in is the secondary button on dark: the raised surface and card border of the Invest panel's
+   Buy button. The border is part of the 40px height, and the light pill in the compact bar keeps a transparent
+   one, so the box never changes size. */
 .nav__sign-in.btn--dark {
   display: inline-flex;
+  border: 1px solid var(--border-card);
+  background: var(--surface-raised);
+  color: #ffffff;
 }
 
+.nav__sign-in.btn--dark:hover {
+  background: rgb(255 255 255 / 0.16);
+}
+
+/* The phone bar keeps one button; Create account is in the open menu there. */
 .nav__create {
   display: none;
-  opacity: 0;
-  transform: translateY(4px);
-  pointer-events: none;
-  transition: opacity 0.25s ease, transform 0.25s ease;
-}
-
-.nav__create.is-visible {
-  opacity: 1;
-  transform: translateY(0);
-  pointer-events: auto;
 }
 
 .nav__toggle {
@@ -362,13 +378,19 @@
     font-size: 15px;
   }
 
-  .nav__create:not(.is-visible) {
-    display: none;
-  }
-
   .nav__toggle,
   .nav__menu {
     display: none;
+  }
+}
+
+/* Two buttons at the full 146px would meet the section links on a narrow desktop. */
+@media (min-width: 900px) and (max-width: 1099px) {
+  .nav__sign-in,
+  .nav__create {
+    width: auto;
+    padding-inline: 16px;
+    font-size: 14px;
   }
 }
 
