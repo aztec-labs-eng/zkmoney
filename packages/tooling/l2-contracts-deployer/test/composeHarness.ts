@@ -18,11 +18,7 @@ export const contractsEnvelope = (network: string, oxide: Record<string, unknown
     claimFpc: {
       address: "0x" + "0c".repeat(32),
       classId: "0x" + "1c".repeat(32),
-      meta: {
-        configHash: "0x" + "3c".repeat(32),
-        policyManifest: { version: 1, entries: [] },
-        namePortalRecipient: "0x" + "4c".repeat(32),
-      },
+      meta: { config: { namePortalRecipient: "0x" + "4c".repeat(32), rails: [] } },
     },
     paylinkDirect: { classId: "0x" + "2c".repeat(32) },
   },

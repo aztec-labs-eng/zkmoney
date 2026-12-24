@@ -57,7 +57,8 @@ test('fees stop without every term of both funders or a relay seed, and the erro
     rollup: l2.rollup,
     portalOwner: hex('4', 40),
   };
-  const inputs = () => feesInputs('v6-prod', 'fee-test', common, memoryStore(), undefined);
+  const derive = () => Promise.reject(new Error('the run derives no ClaimFPC for these seeds'));
+  const inputs = () => feesInputs('v6-prod', 'fee-test', common, memoryStore(), derive, undefined);
   const stopsAt = (message: string) => (error: unknown) => (error as Error).message === message;
   const previous = process.env.ZKMONEY_ENVIRONMENTS_DIR;
   process.env.ZKMONEY_ENVIRONMENTS_DIR = environments;

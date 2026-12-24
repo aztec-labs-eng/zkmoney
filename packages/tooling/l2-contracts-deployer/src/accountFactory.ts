@@ -1,10 +1,9 @@
 /**
  * On-chain validation of the OxideAccountFactory before ClaimFPC binds it. Oxide owns the factory
- * on every network and their manifest is the only source; ClaimFPC bakes the address in immutably
- * at one-shot `configure`, so a bad value cannot be fixed in place — it costs a new ClaimFPC salt
- * from oxide plus an FPCFunderDAI redeploy. Validation therefore runs before the bind: live chain
- * id, code at the factory and its implementation, and the factory's own address derivation
- * matching the local one the wallets use.
+ * on every network and their manifest is the only source. ClaimFPC's address commits to it, so a
+ * bad value cannot be fixed in place: it costs another ClaimFPC and the L1 funders that pay it.
+ * Validation therefore runs before the deploy: live chain id, code at the factory and its
+ * implementation, and the factory's own address derivation matching the local one the wallets use.
  */
 
 import { requireNonZeroL1Address } from "@obsidion/core/oxide"
@@ -45,11 +44,12 @@ export interface FactoryChainReader {
 // works. Lower-case, which is what its EIP-55 checksum is — viem rejects a mis-cased address.
 const PROBE_BOOTSTRAP: Address = "0x00000000000000000000000000000000000000ff"
 
+/** Checks the factory and returns the implementation its accounts are clones of. */
 export async function validateFactoryOnChain(
   client: FactoryChainReader,
   factory: Address,
   expectedChainId: number,
-): Promise<void> {
+): Promise<Address> {
   const chainId = await client.getChainId()
   if (chainId !== expectedChainId) {
     throw new Error(
@@ -83,4 +83,5 @@ export async function validateFactoryOnChain(
       `address derivation mismatch: factory says ${onchain}, local derivation says ${local}`,
     )
   }
+  return implementation
 }

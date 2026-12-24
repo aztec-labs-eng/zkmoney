@@ -1,15 +1,9 @@
 {
-  "extends": "@obsidion/lint-config/tsconfig.strict.json",
-  // Oxide's deployer settings (deployer/tsconfig.json at c6806ecc) on top of the wallet's strict checks.
+  // Typecheck, lint and editor config: @obsidion/sdk resolves to its source.
+  // `build` emits from tsconfig.build.json, which resolves its dist.
+  "extends": "./tsconfig.build.json",
   "compilerOptions": {
-    "target": "ES2022",
-    "module": "NodeNext",
-    "moduleResolution": "NodeNext",
-    "noUncheckedIndexedAccess": true,
-    "esModuleInterop": true,
-    "outDir": "dist",
-    "rootDir": "src",
-    "skipLibCheck": true
-  },
-  "include": ["src/**/*.ts"]
+    "customConditions": ["source"],
+    "noEmit": true
+  }
 }

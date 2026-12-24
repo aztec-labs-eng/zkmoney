@@ -1,9 +1,11 @@
 {
   "rollupVersion": "2070860440",
   "claimFpc": {
-    "classId": "0x195bfe46f4ddbe52a985ac81479bba4a3246f4c34fe4a0447a0e40dce2b775a8",
+    "classId": "0x3029a825d3405d5a12ee49cb30d590af5bf3bf74b5aff0ae25b192f011c69d58",
     "salt": "0x0090ca4ecfcbc1bd04639f6a6831e4ffbbee8105952e8699e3567452d621cc29",
-    "passwordHash": "0x1ebf86f058b4ea01e3b6c7daf4dca9dfae08e962ff215d3fbf057976a7c6fa96"
+    "domainOwnerPubKey": "0x046b07e4ba2f03573bac6e6c4e19758ce5941912d106a7b495277f58c5a6c10abf13750b7215e728c4e092dc7b1e0b74e87ea4496a912999c0ea89592dff2d33d2",
+    "namePortalRecipient": "0x2f48768c491328031dfea8ec84a6f34e64c296440d23fe464e9282a876669b4e",
+    "migrationClaimDeadline": "1794082763"
   },
   "feeAsset": {
     "address": "0xa27ec0006e59f245217ff08cd52a7e8b169e62d2",

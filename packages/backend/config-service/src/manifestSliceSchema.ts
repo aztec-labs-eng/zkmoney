@@ -22,35 +22,29 @@ const classOnlyEntry = z.strictObject({ classId })
 const CLAIM_FPC_MAX_RAILS = 4
 
 /**
- * The published rails, which are what clients resolve a declared rail name against. Rail ORDER is
- * the `rail_id` the entrypoints take, so the array is part of the deployment's identity. Names must
- * be unique: a client declaring one of two identically named rails would ride whichever came first.
+ * The config a ClaimFPC's address commits to, as far as this host reads it. Clients resolve a
+ * declared rail name against `rails`, and the profile names the recipient of the NamePortal's
+ * messages. Rail ORDER is the `rail_id` the entrypoints take. Names must be unique: a client
+ * declaring one of two identically named rails would ride whichever came first.
  */
-const claimFpcPolicyManifest = z
+const claimFpcConfig = z
   .looseObject({
-    version: z.literal(3),
+    namePortalRecipient: l2Address,
     rails: z
       .array(z.looseObject({ name: z.string().min(1), gate: z.string().min(1) }))
       .min(1)
       .max(CLAIM_FPC_MAX_RAILS),
   })
   .refine(
-    (manifest) => new Set(manifest.rails.map((rail) => rail.name)).size === manifest.rails.length,
+    (config) => new Set(config.rails.map((rail) => rail.name)).size === config.rails.length,
     "rail names must be unique",
   )
 
-/**
- * claimFpc's config is load-bearing (sponsorship dies without it) — the envelope must carry the
- * bound config identity, and the recipient of the NamePortal's messages that the config names.
- */
+/** claimFpc's config is load-bearing: every sponsored call passes it to the contract. */
 const claimFpcEntry = z.looseObject({
   address: l2Address,
   classId,
-  meta: z.looseObject({
-    configHash: z.string().min(1),
-    policyManifest: claimFpcPolicyManifest,
-    namePortalRecipient: l2Address,
-  }),
+  meta: z.looseObject({ config: claimFpcConfig }),
 })
 
 const envelopeEntry = z.union([instanceEntry, classOnlyEntry])

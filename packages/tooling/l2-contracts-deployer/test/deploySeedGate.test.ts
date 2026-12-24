@@ -29,7 +29,7 @@ describe("the seed envelope gates the deploy before any chain call", () => {
         contracts: {
           claimFpc: {
             address: "0x" + "0a".repeat(32),
-            meta: { policyManifest: {}, retired: [{ address: "0x0bb", policyManifest: {} }] },
+            meta: { config: {}, retired: [{ address: "0x0bb", config: {} }] },
           },
         },
       }),
