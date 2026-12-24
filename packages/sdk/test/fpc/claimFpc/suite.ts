@@ -22,8 +22,7 @@ import {
   getHardcodedArtifact,
 } from "@obsidion/contracts"
 import {
-  type ClaimFpcRailPolicy,
-  type ClassWitnessInput,
+  type ClaimFpcRail,
   computeIntentsOnlyAuthWitHash,
   padIntentHashes,
 } from "../../../src/feePaymentMethod/index.js"
@@ -39,7 +38,6 @@ import {
   TEST_NAME_PORTAL_RECIPIENT,
   TEST_RAIL_REGISTERED,
   type ClaimFPCFixture,
-  classWitnessFor,
   fixtureRail,
   makeTestClaimFpcConfig,
   openRailSpec,
@@ -78,17 +76,16 @@ export type ClaimFpcSuite = {
   emailArtifact: ContractArtifact
   accountArtifact: ContractArtifact
   accountContract: Contract
-  accountWitness: ClassWitnessInput
   inboxAddress: Hex
   rollupVersion: number
   portalL1: ReturnType<typeof testL1Client>
   /** The four-rail test FPC; only files set up with `fourRailFpc` have it. */
   fpc: ClaimFPCFixture
   fpcContract: ClaimFPCContract
-  sponsoredRail: ClaimFpcRailPolicy
-  singleShotRail: ClaimFpcRailPolicy
-  messageRail: ClaimFpcRailPolicy
-  messageRailAlt: ClaimFpcRailPolicy
+  sponsoredRail: ClaimFpcRail
+  singleShotRail: ClaimFpcRail
+  messageRail: ClaimFpcRail
+  messageRailAlt: ClaimFpcRail
 }
 
 /** Filled by {@link setupClaimFpcSuite}; one per worker process. */
@@ -121,7 +118,6 @@ export async function setupClaimFpcSuite({
 
   s.accountArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest)
   s.accountContract = Contract.at(s.user.getAddress(), s.accountArtifact, s.wallet)
-  s.accountWitness = await classWitnessFor(await s.user.getContractInstance())
 
   s.paylinkArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkDirect)
   s.emailArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkEmail)
@@ -132,11 +128,10 @@ export async function setupClaimFpcSuite({
   s.portalL1 = testL1Client(testNamePortalAccount())
 
   if (fourRailFpc) {
-    // A test deployment, not the production rail set. The first rail takes production's policy
-    // shape, ONE `ByAny` entry, and a daily allowance every batch's fee comes out of. The second
-    // exists to be independent of it: same gate, one use, no refill. The last two are gated on
-    // the portal's L1->L2 message instead, and there are two of them so a spent message can be
-    // shown not to open the other.
+    // A test deployment, not the production rail set. The first rail has a daily allowance every
+    // batch's fee comes out of. The second exists to be independent of it: same gate, one use, no
+    // refill. The last two are gated on the portal's L1->L2 message instead, and there are two of
+    // them so a spent message can be shown not to open the other.
     s.fpc = await setupClaimFPC(
       s.wallet,
       s.admin,
@@ -173,7 +168,7 @@ export const txHashOf = (sent: unknown): TxHash =>
   (sent as { receipt: { txHash: TxHash } }).receipt.txHash
 
 /** The AZTEC `user` can still spend on `rail`, as the wallet reads it. */
-export async function spendable(user: AztecAddress, rail: ClaimFpcRailPolicy): Promise<bigint> {
+export async function spendable(user: AztecAddress, rail: ClaimFpcRail): Promise<bigint> {
   const { result } = await s.fpcContract.methods
     .get_allowance(user, rail.railId)
     .simulate({ from: user })

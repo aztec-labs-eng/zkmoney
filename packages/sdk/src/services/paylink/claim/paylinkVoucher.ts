@@ -21,11 +21,7 @@ import {
   ensureContractRegisteredInPXE,
 } from "@obsidion/contracts"
 import type { ObsidionWallet, TxHashCallback } from "../../../obsidion/ObsidionWallet.js"
-import {
-  contractClassWitness,
-  registerSponsorFpc,
-  type ClaimSponsorContext,
-} from "../../claimFpc/claimSponsor.js"
+import { registerSponsorFpc, type ClaimSponsorContext } from "../../claimFpc/claimSponsor.js"
 import type { PaylinkParams } from "../PaylinkService.js"
 import { buildSponsoredTeeOperation } from "../../tee/sponsoredTeeOperation.js"
 import { buildOperationCall } from "./paylinkClaimSubmit.js"
@@ -161,7 +157,6 @@ export async function exitPaylinkWithVoucher(
       fpcAddress: args.sponsor.fpcAddress,
       fpcArtifact,
       railId: args.sponsor.railId,
-      policy: args.sponsor.policy,
       user: instance.address,
       tokenContract: token,
       signer: args.signer,
@@ -181,7 +176,6 @@ export async function exitPaylinkWithVoucher(
         )?.txHash,
         keys,
       ),
-      operationClassWitnesses: [await contractClassWitness(instance)],
       withdrawalExecutor: payout.executor,
       // The caller quoted the payout for the escrow note's amount.
       expectedWithdrawalAmount: amount,

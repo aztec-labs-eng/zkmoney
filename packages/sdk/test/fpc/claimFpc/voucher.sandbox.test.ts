@@ -9,17 +9,13 @@ import { NO_FROM, type BaseAccount } from "@aztec-labs/aztec.js/account"
 import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
-import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
+import type { ContractArtifact, FunctionCall } from "@aztec-labs/stdlib/abi"
 import type { ExecutionPayload, TxHash } from "@aztec-labs/stdlib/tx"
 import { ClaimFPCContract } from "@obsidion/contracts"
 import {
-  CLAIM_FPC_GIFT_FUNCTION,
-  type ClaimFpcRailPolicy,
-  type ClassWitnessInput,
+  type ClaimFpcRail,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
-  byAnyEntry,
-  bySelfEntry,
   padIntentHashes,
 } from "../../../src/feePaymentMethod/index.js"
 import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
@@ -32,13 +28,12 @@ import {
   TEST_RAIL_REGISTERED,
   TEST_RAIL_VOUCHER,
   type ClaimFPCFixture,
-  classWitnessFor,
   fixtureRail,
-  getClaimFPCArtifact,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
   nameClaimGate,
   noGate,
+  openRailSpec,
   setupClaimFPC,
 } from "../../utils/claimFpc/claimFpcFixture.js"
 import {
@@ -56,6 +51,8 @@ import {
 
 /** What one voucher pays for: a batch of up to this much AZTEC. */
 const VOUCHER_WORTH = 20n * AZTEC
+/** A rail with the open rail's gate and terms that relays one L1 call. */
+const LIMITED_RAIL = "limited"
 
 describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   let wallet: ObsidionWalletTest
@@ -64,28 +61,20 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   let user: ObsidionAccount
   let userAuthProvider: EcdsaK256AlphaAuthProvider
   let accountArtifact: ContractArtifact
-  let accountWitness: ClassWitnessInput
 
   beforeAll(async () => {
     await setupClaimFpcSuite({ fourRailFpc: false })
-    ;({
-      wallet,
-      admin,
-      sponsoredFeePaymentMethod,
-      user,
-      userAuthProvider,
-      accountArtifact,
-      accountWitness,
-    } = s)
+    ;({ wallet, admin, sponsoredFeePaymentMethod, user, userAuthProvider, accountArtifact } = s)
   }, TIMEOUT)
 
   describe("voucher rail: an allowance minted by a gift", () => {
-    // Rail 0 is an open rail that also commits the gift leaf, rail 1 the voucher rail the gifts
-    // land on.
+    // Rail 0 relays any L1 call, rail 1 is the voucher rail the gifts land on, and rail 2 relays
+    // one L1 call.
     let vfpc: ClaimFPCFixture
     let vfpcContract: ClaimFPCContract
-    let openRail: ClaimFpcRailPolicy
-    let voucherRail: ClaimFpcRailPolicy
+    let openRail: ClaimFpcRail
+    let voucherRail: ClaimFpcRail
+    let limitedRail: ClaimFpcRail
 
     /** A gift's note is tagged from the recipient to itself, so the recipient's keys must be in the
      * send's scopes beside the sender's -- the way a paylink create scopes its escrow. */
@@ -96,37 +85,41 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     })
 
     /** The most a batch of `who` on `rail` can cost now. */
-    const spendableOf = async (who: AztecAddress, rail: ClaimFpcRailPolicy): Promise<bigint> =>
+    const spendableOf = async (who: AztecAddress, rail: ClaimFpcRail): Promise<bigint> =>
       BigInt(
         (await vfpcContract.methods.get_allowance(who, rail.railId).simulate({ from: who })).result,
       )
 
-    const holdsNote = async (who: AztecAddress, rail: ClaimFpcRailPolicy): Promise<boolean> =>
+    const holdsNote = async (who: AztecAddress, rail: ClaimFpcRail): Promise<boolean> =>
       Boolean(
         (await vfpcContract.methods.has_allowance(who, rail.railId).simulate({ from: who })).result,
       )
 
-    /** A gift as a batch of `sender` on `batchRail` carries it: one `BY_SELF` call into the FPC. */
+    /** The FPC's own call that gives `to` a note on `toRail`, paid from `fromRail`. */
+    async function giftCall(
+      fromRail: ClaimFpcRail,
+      to: AztecAddress,
+      toRail: ClaimFpcRail,
+    ): Promise<FunctionCall> {
+      // The typed binding omits `#[only_self]` functions; the artifact still has them.
+      const { methods } = Contract.at(vfpc.fpcAddress, vfpc.fpcArtifact, wallet)
+      const gift = methods.gift_voucher!(fromRail.railId, to, toRail.railId)
+      return (await gift.request()).calls[0]!
+    }
+
+    /** A gift as a batch of `sender` on `batchRail` carries it. */
     async function giftPayload(
       sender: AztecAddress,
-      batchRail: ClaimFpcRailPolicy,
+      batchRail: ClaimFpcRail,
       to: AztecAddress,
-      toRail: ClaimFpcRailPolicy,
-      opts: { fromRail?: ClaimFpcRailPolicy; charge?: bigint } = {},
+      toRail: ClaimFpcRail,
+      opts: { fromRail?: ClaimFpcRail; charge?: bigint } = {},
     ): Promise<ExecutionPayload> {
-      // The typed binding omits `#[only_self]` functions; the artifact still has them.
-      const call = (
-        await Contract.at(vfpc.fpcAddress, vfpc.fpcArtifact, wallet).methods.gift_voucher!(
-          (opts.fromRail ?? batchRail).railId,
-          to,
-          toRail.railId,
-        ).request()
-      ).calls[0]!
+      const call = await giftCall(opts.fromRail ?? batchRail, to, toRail)
       return buildClaimSponsorPayload({
         fpcAddress: vfpc.fpcAddress,
         fpcArtifact: vfpc.fpcArtifact,
         railId: batchRail.railId,
-        policy: batchRail.policy,
         user: sender,
         innerCalls: [call],
         charge: opts.charge ?? toRail.allowance,
@@ -159,10 +152,8 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         fpcAddress: vfpc.fpcAddress,
         fpcArtifact: vfpc.fpcArtifact,
         railId: voucherRail.railId,
-        policy: voucherRail.policy,
         user: holder.getAddress(),
         innerCalls: [(await accountCall.request()).calls[0]!, call],
-        classWitnesses: [await classWitnessFor(await holder.getContractInstance()), undefined],
         intentHashes: [intentHash],
         combinedAuthWitness: combinedWitness,
       })
@@ -170,29 +161,22 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     }
 
     beforeAll(async () => {
-      // Both rails carry the open policy and the gift leaf. The shipped voucher rail has no gift
-      // leaf; this one has it so that a gift paid by a voucher reaches the contract.
-      const entries = [
-        byAnyEntry(),
-        await bySelfEntry(await getClaimFPCArtifact(), CLAIM_FPC_GIFT_FUNCTION),
-      ]
       vfpc = await setupClaimFPC(
         wallet,
         admin,
         sponsoredFeePaymentMethod,
         await makeTestClaimFpcConfig([
-          { name: TEST_RAIL_REGISTERED, gate: "nameClaim", entries },
-          {
-            name: TEST_RAIL_VOUCHER,
-            gate: "none",
-            entries,
-            allowance: VOUCHER_WORTH,
-            refillPeriod: 0n,
-          },
+          openRailSpec(),
+          { name: TEST_RAIL_VOUCHER, gate: "none", allowance: VOUCHER_WORTH, refillPeriod: 0n },
+          openRailSpec({
+            name: LIMITED_RAIL,
+            relay: { target: "0x00000000000000000000000000000000deadbeef", selector: "0x12345678" },
+          }),
         ]),
       )
       openRail = fixtureRail(vfpc, TEST_RAIL_REGISTERED)
       voucherRail = fixtureRail(vfpc, TEST_RAIL_VOUCHER)
+      limitedRail = fixtureRail(vfpc, LIMITED_RAIL)
       vfpcContract = ClaimFPCContract.at(vfpc.fpcAddress, vfpc.fpcArtifact, wallet)
 
       // The gifter: the suite's user, subscribed on this FPC's open rail with a transfer. The
@@ -209,10 +193,8 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         fpcAddress: vfpc.fpcAddress,
         fpcArtifact: vfpc.fpcArtifact,
         railId: openRail.railId,
-        policy: openRail.policy,
         user: user.getAddress(),
         innerCalls: [await buildAuthorizeIntentsCall(intentHash), call],
-        classWitnesses: [accountWitness, undefined],
         intentHashes: [intentHash],
         combinedAuthWitness: combinedWitness,
         gate: nameClaimGate(witness),
@@ -295,6 +277,30 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     )
 
     it(
+      "refuses a gift out of a rail that relays one L1 call",
+      async () => {
+        // A voucher relays any L1 call, so it would lift the rail's limit.
+        const { account: other } = await freshFundedUser()
+        const me = user.getAddress()
+        const to = other.getAddress()
+        const { witness } = await makeNameClaimWitness(me, NAME_HASH, BOOTSTRAP_PK)
+        const payload = await buildClaimSubscribePayload({
+          fpcAddress: vfpc.fpcAddress,
+          fpcArtifact: vfpc.fpcArtifact,
+          railId: limitedRail.railId,
+          user: me,
+          innerCalls: [await giftCall(limitedRail, to, voucherRail)],
+          charge: VOUCHER_WORTH,
+          gate: nameClaimGate(witness),
+        })
+        await expect(wallet.sendTx(payload, sendAs(me, to))).rejects.toThrow(
+          /rail gives no vouchers/,
+        )
+      },
+      TIMEOUT,
+    )
+
+    it(
       "admits no subscription: a subscribe on the voucher rail is refused outright",
       async () => {
         const { call, intentHash, combinedWitness } = await buildSponsoredTransfer(
@@ -308,10 +314,8 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           fpcAddress: vfpc.fpcAddress,
           fpcArtifact: vfpc.fpcArtifact,
           railId: voucherRail.railId,
-          policy: voucherRail.policy,
           user: user.getAddress(),
           innerCalls: [await buildAuthorizeIntentsCall(intentHash), call],
-          classWitnesses: [accountWitness, undefined],
           intentHashes: [intentHash],
           combinedAuthWitness: combinedWitness,
           gate: noGate(),

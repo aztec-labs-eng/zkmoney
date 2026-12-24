@@ -4,8 +4,7 @@
  * OxideAccountFactory shapes) plus deploy-and-fund of the FPC itself.
  */
 
-import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
-import type { ContractArtifact } from "@aztec-labs/aztec.js/abi"
+import { type AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
@@ -13,18 +12,14 @@ import { L1FeeJuicePortalManager } from "@aztec-labs/aztec.js/ethereum"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { createEthereumChain } from "@aztec-labs/ethereum/chain"
 import { FeeJuiceContract } from "@aztec-labs/aztec.js/protocol"
-import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
 import { InboxAbi } from "@aztec-foundation/l1-artifacts/InboxAbi"
 import { computeSecretHash } from "@aztec-labs/stdlib/hash"
-import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 import type { TxHash } from "@aztec-labs/stdlib/tx"
-import { computeSaltedInitializationHash, type ContractInstance } from "@aztec-labs/stdlib/contract"
 import { createLogger } from "@aztec-labs/foundation/log"
 import type { BaseAccount } from "@aztec-labs/aztec.js/account"
 import { sharedStack } from "@obsidion/e2e-harness/suite-client"
 import {
   concatHex,
-  domainSeparator,
   encodeAbiParameters,
   keccak256,
   parseEventLogs,
@@ -32,69 +27,49 @@ import {
   toHex,
   type Hex,
 } from "viem"
-import { generatePrivateKey, mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
+import { generatePrivateKey, privateKeyToAccount, type mnemonicToAccount } from "viem/accounts"
 import { buildNameClaimTypedData } from "@obsidion/l1-contracts/name_registry.js"
 import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import { ClaimFPCContract } from "@obsidion/contracts"
 import { waitForBridgeMessage } from "../helper.js"
-import { claimFpcPasswordHash } from "../../../src/feePaymentMethod/claimFpc/claimFpcRefuel.js"
 import { L1_CHAIN_ID } from "../../../src/utils/constants.js"
-import { ANVIL_TEST_MNEMONIC, L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
+import { L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
 import {
-  type ClaimFpcConfig,
-  type ClaimFpcGateKind,
-  type ClaimFpcGateWitness,
+  claimFpcConfigHash,
+  railByName,
   type ClaimFpcRail,
-  type ClaimFpcRailPolicy,
-  type ClaimFpcRailTerms,
-  type ClaimFpcWhitelistEntry,
-  type ClassWitnessInput,
+  type ParsedClaimFpcConfig,
+} from "../../../src/feePaymentMethod/claimFpc/claimFpcConfig.js"
+import {
+  nameClaimNonce,
+  type ClaimFpcGateWitness,
   type MigrationWitness,
   type NameClaimWitness,
-  bytes32ToFieldPair,
-  buildClaimFpcPolicy,
-  gateSelector,
-  nameClaimNonce,
-  padClaimFpcRails,
-  railByName,
 } from "../../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
-import { byAnyEntry } from "../../../src/feePaymentMethod/claimFpc/policyEntries.js"
 import { bootstrapKeyProof } from "../../../src/feePaymentMethod/claimFpc/bootstrapKeyWitness.js"
+import {
+  registerSponsorFpc,
+  type ClaimSponsorContext,
+  type DeployedClaimFpc,
+} from "../../../src/services/claimFpc/claimSponsor.js"
 import {
   REGISTRATION_MESSAGE_SECRET,
   nameOwnershipMessageContent,
 } from "../../../src/services/name/registrationMessage.js"
+import {
+  SYNTHETIC_IDENTITY,
+  TEST_MIGRATION_CLAIM_DEADLINE,
+  getClaimFPCArtifact,
+  type TestClaimFpcIdentity,
+} from "./testClaimFpcConfig.js"
+
+export * from "./testClaimFpcConfig.js"
 
 /** The sandbox anvil, overridable like `oxideTokenSandbox`. */
 const SANDBOX_L1_RPC = process.env.SANDBOX_L1_RPC_URL || CORE_L1_RPC_URL.LOCAL
 
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e21
-
-/** Configure-password for test instances; not a secret. */
-export const TEST_CLAIM_FPC_PASSWORD = "test-claim-fpc-password"
-
-// Synthetic L1 constants — the FPC only checks signature/derivation consistency against its
-// config, so the Registry/factory need not exist on the test chain.
-const REGISTRY_ADDRESS = "0x00000000000000000000000000000000000eeee1" as Hex
-const FACTORY_ADDRESS = "0x00000000000000000000000000000000000eeee2" as Hex
-const IMPLEMENTATION_ADDRESS = "0x00000000000000000000000000000000000eeee3" as Hex
-const L1_CHAIN = 31337
-
-const DOMAIN_OWNER_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex
-
-/** One AZTEC, in base units. */
-export const AZTEC = 10n ** 18n
-
-/** The allowance and relay caps a test rail has unless its spec says otherwise. */
-export const TEST_RAIL_TERMS: ClaimFpcRailTerms = {
-  allowance: 500n * AZTEC,
-  refillPeriod: 86400n,
-  maxAztecPerGas: AZTEC / 1000n,
-  maxPriorityAztecPerGas: AZTEC / 5000n,
-  maxRelayTip: 50n * AZTEC,
-  maxLatencyTip: 300n * AZTEC,
-}
 
 /** A NameClaim witness as the gate-dispatch ABI takes it. */
 export function nameClaimGate(witness: NameClaimWitness): ClaimFpcGateWitness {
@@ -155,15 +130,6 @@ export function registrationGate(
   }
 }
 
-/**
- * The anvil EOA the fixtures pin as `name_portal_address` — an EOA rather than a deployed portal
- * because the gate only checks WHO sent the message, and an EOA can send it on a test chain. Index
- * 5 keeps it clear of the deployer at index 0, which the "another sender" cases use.
- */
-export function testNamePortalAccount(addressIndex = 5) {
-  return mnemonicToAccount(ANVIL_TEST_MNEMONIC, { addressIndex })
-}
-
 /** An L1 client signing as `account`, on the local chain the sandbox runs against. */
 export function testL1Client(account: ReturnType<typeof mnemonicToAccount>) {
   return createExtendedL1Client(
@@ -172,12 +138,6 @@ export function testL1Client(account: ReturnType<typeof mnemonicToAccount>) {
     createEthereumChain([SANDBOX_L1_RPC], L1_CHAIN_ID.LOCAL).chainInfo,
   )
 }
-
-/**
- * The L2 recipient the fixtures' registration gates accept a message for. Every test FPC names it,
- * as every ClaimFPC of one rollup names one recipient, and none of them is deployed at it.
- */
-export const TEST_NAME_PORTAL_RECIPIENT = AztecAddress.fromBigIntUnsafe(0x9a7e0fc1a1n)
 
 /**
  * Send the L1->L2 message a registration-gated rail admits on, standing in for oxide's NamePortal.
@@ -219,15 +179,6 @@ export async function sendRegistrationMessage(
   return { messageHash: Fr.fromHexString(sent.args.hash), leafIndex: sent.args.message.index }
 }
 
-/** BY_CLASS whitelist witness for a (deployed or counterfactual) contract instance. */
-export async function classWitnessFor(instance: ContractInstance): Promise<ClassWitnessInput> {
-  return {
-    classId: instance.originalContractClassId,
-    saltedInitializationHash: await computeSaltedInitializationHash(instance),
-    publicKeys: instance.publicKeys.toNoirStruct(),
-  }
-}
-
 export interface SyntheticOxideIdentity {
   bootstrapPk: Hex
   bootstrapAddress: Hex
@@ -245,29 +196,21 @@ function pubkeyXY(account: { publicKey: Hex }): [Uint8Array, Uint8Array] {
   return [pub.slice(1, 33), pub.slice(33, 65)]
 }
 
-export function registryDomainSeparator(): Uint8Array {
-  return toBytes(
-    domainSeparator({
-      domain: {
-        name: "Oxide AccountRegistry",
-        version: "1",
-        chainId: L1_CHAIN,
-        verifyingContract: REGISTRY_ADDRESS,
-      },
-    }),
-  )
-}
-
 /** OxideAccountFactory.predictAccountAddress: OZ ERC-1167 clone with immutable args, salt 0. */
 export function predictOxideAccount(bootstrap: Hex): Hex {
   const initCode = concatHex([
     "0x61004d3d81600a3d39f3363d3d373d3d3d363d73",
-    IMPLEMENTATION_ADDRESS,
+    SYNTHETIC_IDENTITY.accountImplementation,
     "0x5af43d82803e903d91602b57fd5bf3",
     encodeAbiParameters([{ type: "address" }], [bootstrap]),
   ])
   const digest = keccak256(
-    concatHex(["0xff", FACTORY_ADDRESS, toHex(0n, { size: 32 }), keccak256(initCode)]),
+    concatHex([
+      "0xff",
+      SYNTHETIC_IDENTITY.accountFactory,
+      toHex(0n, { size: 32 }),
+      keccak256(initCode),
+    ]),
   )
   return `0x${digest.slice(26)}` as Hex
 }
@@ -276,45 +219,18 @@ function sigToRS(sig: Hex): Uint8Array {
   return toBytes(sig).slice(0, 64)
 }
 
-/** The registry domain the test claims are signed under, synthetic or deployed. */
-function nameClaimTypedData(
+const nameClaimTypedData = (
   claim: { nameHash: Uint8Array; account: Hex; nonce: bigint; deadline: bigint },
-  deployed?: { nameRegistry: Hex },
-) {
-  if (deployed) {
-    return buildNameClaimTypedData({
-      chainId: L1_CHAIN,
-      nameRegistry: deployed.nameRegistry,
-      nameHash: toHex(claim.nameHash),
-      userAddress: claim.account,
-      nonce: claim.nonce,
-      deadline: claim.deadline,
-    })
-  }
-  return {
-    domain: {
-      name: "Oxide AccountRegistry",
-      version: "1",
-      chainId: L1_CHAIN,
-      verifyingContract: REGISTRY_ADDRESS,
-    },
-    types: {
-      NameClaim: [
-        { name: "nameHash", type: "bytes32" },
-        { name: "userAddress", type: "address" },
-        { name: "nonce", type: "uint256" },
-        { name: "deadline", type: "uint256" },
-      ],
-    },
-    primaryType: "NameClaim",
-    message: {
-      nameHash: toHex(claim.nameHash),
-      userAddress: claim.account,
-      nonce: claim.nonce,
-      deadline: claim.deadline,
-    },
-  } as const
-}
+  { nameRegistry }: Pick<TestClaimFpcIdentity, "nameRegistry"> = SYNTHETIC_IDENTITY,
+) =>
+  buildNameClaimTypedData({
+    chainId: L1_CHAIN_ID.LOCAL,
+    nameRegistry,
+    nameHash: toHex(claim.nameHash),
+    userAddress: claim.account,
+    nonce: claim.nonce,
+    deadline: claim.deadline,
+  })
 
 function identityOf(
   bootstrapPk: Hex,
@@ -346,10 +262,10 @@ export async function makeNameClaimWitness(
   user: AztecAddress,
   nameHash: Uint8Array,
   bootstrapPk: Hex,
-  deployed?: { nameRegistry: Hex; accountFactory: Hex; domainOwnerKey: Hex },
+  deployed?: Omit<TestClaimFpcIdentity, "accountImplementation">,
   opts?: { r?: Fr; signNonceFor?: AztecAddress; deadline?: bigint },
 ): Promise<{ witness: NameClaimWitness; identity: SyntheticOxideIdentity }> {
-  const domainOwner = privateKeyToAccount(deployed?.domainOwnerKey ?? DOMAIN_OWNER_PK)
+  const domainOwner = privateKeyToAccount((deployed ?? SYNTHETIC_IDENTITY).domainOwnerKey)
   const bootstrap = privateKeyToAccount(bootstrapPk)
   const oxideAccount = deployed
     ? predictAccountAddressLocally(deployed.accountFactory, bootstrap.address)
@@ -377,9 +293,6 @@ export async function makeNameClaimWitness(
   }
 }
 
-/** The deadline the test configs take as the migration cutoff. */
-export const TEST_MIGRATION_CLAIM_DEADLINE = 1794082763n
-
 /**
  * A migration gate witness: a bootstrap key and the domain owner's NameClaim over the account it
  * derives, with any nonce. `deadline` defaults to the cutoff, the newest claim the gate admits.
@@ -390,7 +303,7 @@ export async function makeMigrationWitness(
   bootstrapPk: Hex,
   opts?: { deadline?: bigint; nonce?: bigint; signFor?: Hex },
 ): Promise<{ witness: MigrationWitness; identity: SyntheticOxideIdentity }> {
-  const domainOwner = privateKeyToAccount(DOMAIN_OWNER_PK)
+  const domainOwner = privateKeyToAccount(SYNTHETIC_IDENTITY.domainOwnerKey)
   const oxideAccount = predictOxideAccount(privateKeyToAccount(bootstrapPk).address)
   const nonce = opts?.nonce ?? Fr.random().toBigInt()
   const deadline = opts?.deadline ?? TEST_MIGRATION_CLAIM_DEADLINE
@@ -409,165 +322,21 @@ export async function makeMigrationWitness(
   }
 }
 
-/** One rail of a test deployment: the name clients declare, its gate, its policy, and the terms
- *  that differ from `TEST_RAIL_TERMS`. */
-export interface TestRailSpec extends Partial<ClaimFpcRailTerms> {
-  name: string
-  gate: ClaimFpcGateKind
-  entries: ClaimFpcWhitelistEntry[]
+export interface ClaimFPCFixture extends DeployedClaimFpc {
+  rails: ClaimFpcRail[]
 }
 
-/** The rail names the fixtures deploy, matching the shipped deployment's (backend RailSpec[]). */
-export const TEST_RAIL_REGISTRATION = "registration"
-export const TEST_RAIL_REGISTERED = "registered"
-export const TEST_RAIL_VOUCHER = "voucher"
-export const TEST_RAIL_MIGRATION = "migration"
-
-export interface TestClaimFpcConfig {
-  config: ClaimFpcConfig
-  rails: ClaimFpcRailPolicy[]
-}
-
-/**
- * The deploy-time config for tests: synthetic L1 constants plus the given rails. Rail order is the
- * `rail_id` — the same contract between deployment and client the published manifest carries.
- */
-export async function makeTestClaimFpcConfig(
-  specs: TestRailSpec[],
-  opts?: {
-    /** Public skim-pool claim secret `refuel` consumes messages with. */
-    claimSecret?: Fr
-    /** The ledger the rails' relays go to. Unset, a rail can request none. */
-    relayLedger?: AztecAddress
-    /** The recipient a registration gate's message names; defaults to `TEST_NAME_PORTAL_RECIPIENT`. */
-    namePortalRecipient?: AztecAddress
-    /** The newest NameClaim deadline the migration gate admits. */
-    migrationClaimDeadline?: bigint
-    /** The only L1 sender a registration gate accepts; defaults to `testNamePortalAccount()`. */
-    namePortalAddress?: Hex
-    deployedIdentity?: {
-      nameRegistry: Hex
-      accountFactory: Hex
-      accountImplementation: Hex
-      domainOwnerKey: Hex
-    }
-  },
-): Promise<TestClaimFpcConfig> {
-  const identity = opts?.deployedIdentity
-  const domainOwner = privateKeyToAccount(identity?.domainOwnerKey ?? DOMAIN_OWNER_PK)
-  const [ownerX, ownerY] = pubkeyXY(domainOwner)
-  const [xHi, xLo] = bytes32ToFieldPair(ownerX)
-  const [yHi, yLo] = bytes32ToFieldPair(ownerY)
-  const [hi, lo] = bytes32ToFieldPair(
-    identity
-      ? toBytes(
-          domainSeparator({
-            domain: buildNameClaimTypedData({
-              chainId: L1_CHAIN,
-              nameRegistry: identity.nameRegistry,
-              nameHash: `0x${"00".repeat(32)}`,
-              userAddress: identity.accountFactory,
-              nonce: 0n,
-              deadline: 0n,
-            }).domain!,
-          }),
-        )
-      : registryDomainSeparator(),
-  )
-  const artifact = await getClaimFPCArtifact()
-
-  const relayLedger = opts?.relayLedger ?? AztecAddress.ZERO
-  const rails: ClaimFpcRailPolicy[] = []
-  const configured: ClaimFpcRail[] = []
-  for (const [railId, spec] of specs.entries()) {
-    const { name, gate, entries, ...overrides } = spec
-    const terms = { ...TEST_RAIL_TERMS, ...overrides }
-    const policy = await buildClaimFpcPolicy(entries, relayLedger)
-    rails.push({ railId, name, gate, policy, ...terms })
-    configured.push({
-      gate_selector: (await gateSelector(artifact, gate)).toField(),
-      policy_root: policy.root,
-      allowance: terms.allowance,
-      refill_period: terms.refillPeriod,
-      max_aztec_per_gas: terms.maxAztecPerGas,
-      max_priority_aztec_per_gas: terms.maxPriorityAztecPerGas,
-      max_relay_tip: terms.maxRelayTip,
-      max_latency_tip: terms.maxLatencyTip,
-    })
-  }
-
-  const config: ClaimFpcConfig = {
-    domain_owner_pub_key_x_hi: xHi,
-    domain_owner_pub_key_x_lo: xLo,
-    domain_owner_pub_key_y_hi: yHi,
-    domain_owner_pub_key_y_lo: yLo,
-    registry_domain_separator_hi: hi,
-    registry_domain_separator_lo: lo,
-    factory_address: new Fr(BigInt(identity?.accountFactory ?? FACTORY_ADDRESS)),
-    implementation_address: new Fr(
-      BigInt(identity?.accountImplementation ?? IMPLEMENTATION_ADDRESS),
-    ),
-    // An EOA: this sender has to be able to put a real message in the Inbox.
-    name_portal_address: new Fr(BigInt(opts?.namePortalAddress ?? testNamePortalAccount().address)),
-    name_portal_recipient: opts?.namePortalRecipient ?? TEST_NAME_PORTAL_RECIPIENT,
-    migration_claim_deadline: opts?.migrationClaimDeadline ?? TEST_MIGRATION_CLAIM_DEADLINE,
-    relay_ledger: relayLedger,
-    rails: padClaimFpcRails(configured),
-    claim_secret: opts?.claimSecret ?? new Fr(0x746573745f736b696dn), // "test_skim"
-  }
-  return { config, rails }
-}
-
-/** The production-shaped open rail: one `ByAny` leaf, refilling daily, plus any terms a test sets. */
-export function openRailSpec(
-  opts?: Partial<ClaimFpcRailTerms> & { name?: string; gate?: ClaimFpcGateKind },
-): TestRailSpec {
-  const { name, gate, ...terms } = opts ?? {}
-  return {
-    name: name ?? TEST_RAIL_REGISTERED,
-    gate: gate ?? "nameClaim",
-    entries: [byAnyEntry()],
-    ...terms,
-  }
-}
-
-/** The shipped voucher rail: entered by gift alone, the open rail's own policy, single-use notes,
- * no refill. */
-export function voucherRailSpec(
-  opts?: Partial<ClaimFpcRailTerms> & { name?: string },
-): TestRailSpec {
-  const { name, ...terms } = opts ?? {}
-  return {
-    name: name ?? TEST_RAIL_VOUCHER,
-    gate: "none",
-    entries: [byAnyEntry()],
-    refillPeriod: 0n,
-    ...terms,
-  }
-}
-
-/**
- * The ClaimFPC artifact. Exported because a BY_SELF policy entry needs the FPC's own selector,
- * and the policy root rides the `configure` config — so tests need it before `setupClaimFPC` runs.
- */
-export async function getClaimFPCArtifact(): Promise<ContractArtifact> {
-  const artifactJson = await import(
-    "../../../../contracts/src/artifacts/target/claim_fpc/claim_fpc-ClaimFPC.json",
-    { with: { type: "json" } }
-  )
-  return loadContractArtifact(artifactJson.default as unknown as NoirCompiledContract)
-}
-
-export interface ClaimFPCFixture {
-  fpcAddress: AztecAddress
-  fpcArtifact: ContractArtifact
-  config: ClaimFpcConfig
-  rails: ClaimFpcRailPolicy[]
-}
-
-/** The rail a test declares by name, the way a client resolves one from the published manifest. */
-export function fixtureRail(fpc: ClaimFPCFixture, name: string): ClaimFpcRailPolicy {
+/** The rail a test declares by name, the way a client resolves one from the published config. */
+export function fixtureRail(fpc: Pick<ClaimFPCFixture, "rails">, name: string): ClaimFpcRail {
   return railByName(fpc.rails, name)
+}
+
+/** The rail `name` of a test FPC, as a sponsored batch rides it. */
+export function fixtureSponsor(
+  { rails, ...fpc }: ClaimFPCFixture,
+  name: string,
+): ClaimSponsorContext {
+  return { ...railByName(rails, name), ...fpc }
 }
 
 /** The most fee juice the tx could cost: what the ClaimFPC takes from the allowance for it. */
@@ -580,22 +349,20 @@ export async function txFeeLimit(
   return tx.data.constants.txContext.gasSettings.getFeeLimit().toBigInt()
 }
 
-/** Deploy a ClaimFPC with `config` and bridge it fee juice. */
+/** Deploys the ClaimFPC of `config`, registers it in the wallet's PXE and bridges it fee juice. */
 export async function setupClaimFPC(
   wallet: ObsidionWalletTest,
   deployerAccount: BaseAccount,
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod,
-  deploymentConfig: TestClaimFpcConfig,
+  { config, rails }: ParsedClaimFpcConfig,
 ): Promise<ClaimFPCFixture> {
-  const { config, rails } = deploymentConfig
   const node = wallet.node
   const fpcArtifact = await getClaimFPCArtifact()
 
-  // Random salt: production uses each network's pinned salt for a deterministic address, but tests
-  // deploy several differently-configured instances against one sandbox and configure is one-shot.
+  // A random salt: tests deploy several FPCs with one config against one sandbox.
   console.log("Deploying ClaimFPC...")
-  const passwordHash = await claimFpcPasswordHash(TEST_CLAIM_FPC_PASSWORD)
-  const deployment = ClaimFPCContract.deploy(wallet, fpcArtifact, passwordHash, {
+  const deployment = ClaimFPCContract.deploy(wallet, fpcArtifact, {
+    immutablesHash: await claimFpcConfigHash(fpcArtifact, config),
     salt: Fr.random(),
     universalDeploy: true,
   })
@@ -605,17 +372,7 @@ export async function setupClaimFPC(
   })
   const fpcAddress = deployed.contract.address
   console.log("ClaimFPC deployed at:", fpcAddress.toString())
-
-  const fpcInstance = await node.getContract(fpcAddress)
-  await wallet.registerContract(fpcInstance!, fpcArtifact)
-
-  console.log("Configuring ClaimFPC...")
-  await ClaimFPCContract.at(fpcAddress, fpcArtifact, wallet)
-    .methods.configure(TEST_CLAIM_FPC_PASSWORD, config)
-    .send({
-      from: deployerAccount.getAddress(),
-      fee: { paymentMethod: sponsoredFeePaymentMethod },
-    })
+  await registerSponsorFpc(wallet, { fpcAddress, fpcArtifact, config })
 
   console.log("Bridging fee juice to ClaimFPC...")
   // A key of its own per bridge: ClaimFPC files deploy side by side, and a shared L1 sender

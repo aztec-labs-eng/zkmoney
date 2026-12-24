@@ -21,7 +21,7 @@ import {
   type CompiledRoute,
   type MultiStepPayload,
 } from "@obsidion/l1-contracts/multi_step/index.js"
-import type { MeasuredRelease } from "@obsidion/l1-contracts/relay_gas.js"
+import { daiPayoutRelease, type MeasuredRelease } from "@obsidion/l1-contracts/relay_gas.js"
 import type { WithdrawOperation } from "@oxide/oxide-client/l2_operations.js"
 import { getAddress, isAddressEqual, zeroAddress, type Address, type Hex } from "viem"
 import { encodeWithdrawalMemo } from "../../services/withdrawal/withdrawalMemo.js"
@@ -236,7 +236,7 @@ export function buildSwappedExecutorPayout(
     measured: measuredRoute(
       deployment,
       MAINNET_DAI,
-      args.gas ? `${args.output}_WITH_GAS` : args.output,
+      daiPayoutRelease({ coin: args.output, withGas: args.gas !== undefined }),
     ),
   }
 }

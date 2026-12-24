@@ -8,7 +8,6 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { TxHash } from "@aztec-labs/stdlib/tx"
 import { OXIDE_WITHDRAW_SELECTOR, encodeWithdrawArgs } from "@aztec-relay/oxide/withdraw_args.js"
-import { ensureContractRegisteredInPXE, getRelayLedgerArtifact } from "@obsidion/contracts"
 import { WalletError } from "@obsidion/core/errors"
 import { encodeExecutorRelayerPayload } from "@obsidion/l1-contracts/executor.js"
 import type { WithdrawOperation } from "@oxide/oxide-client/l2_operations.js"
@@ -29,6 +28,7 @@ import {
   type RelayRequestOptions,
 } from "../../relay/relayRequest.js"
 import {
+  registerRelayLedger,
   relayRefusal,
   relayRequestOptions,
   type PlannedRelay,
@@ -176,18 +176,13 @@ export function buildWithdrawalRelease(
   }
 }
 
-/** {@link buildWithdrawalRelease}, with the rail's RelayLedger in the PXE: the FPC's relay call calls into it. */
+/** {@link buildWithdrawalRelease}, with the FPC's RelayLedger registered in the PXE. */
 export async function planWithdrawalRelease(
   wallet: ObsidionWallet,
   ...release: Parameters<typeof buildWithdrawalRelease> extends [unknown, ...infer Rest]
     ? Rest
     : never
 ): Promise<WithdrawalRelease> {
-  await ensureContractRegisteredInPXE(
-    wallet.pxe,
-    wallet.node,
-    release[0].policy.relayLedger,
-    getRelayLedgerArtifact,
-  )
+  await registerRelayLedger(wallet, release[0])
   return buildWithdrawalRelease(wallet, ...release)
 }

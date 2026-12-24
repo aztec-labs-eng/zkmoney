@@ -1,52 +1,27 @@
-/** A relay request as a rail admits it: the policy entries a rail is built from, and the FPC call. */
-import { Fr } from "@aztec-labs/aztec.js/fields"
+/** A relay request as a ClaimFPC batch carries it: the call of the FPC, and what a rail refuses. */
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import { describe, expect, it } from "vitest"
 import { getAddress, type Hex } from "viem"
 import type { RelayRequestParams } from "@aztec-relay/relay-lib"
 
-import {
-  KIND_BY_SELF,
-  buildClaimFpcPolicy,
-  claimFpcPolicyMerkleProofsForCalls,
-  type ClaimFpcRailPolicy,
-} from "../../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
-import {
-  CLAIM_FPC_GIFT_FUNCTION,
-  CLAIM_FPC_RELAY_FUNCTIONS,
-  byAddressEntry,
-  byAnyEntry,
-  bySelfEntry,
-  relayEntry,
-  relayForwarderEntries,
-} from "../../../src/feePaymentMethod/claimFpc/policyEntries.js"
+import type { ClaimFpcRail } from "../../../src/feePaymentMethod/claimFpc/claimFpcConfig.js"
 import {
   ClaimFpcRelayRefusedError,
   buildClaimFpcRelayCall,
-  claimFpcRelayLeaf,
+  claimFpcRelays,
 } from "../../../src/feePaymentMethod/claimFpc/relayCall.js"
 
 const FPC = AztecAddress.fromNumberUnsafe(0xf9c)
-const LEDGER = AztecAddress.fromNumberUnsafe(0x1ed9e7)
 const TARGET = "0x00000000000000000000000000000000deadbeef"
 const SELECTOR = 0x12345678
-const GAS_CAP = 120_000n
 
 const fpcArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.claimFpc)
-const policy = await buildClaimFpcPolicy(
-  [
-    byAnyEntry(),
-    ...(await relayForwarderEntries(fpcArtifact)),
-    relayEntry(TARGET, SELECTOR, GAS_CAP),
-  ],
-  LEDGER,
-)
-const rail: ClaimFpcRailPolicy = {
+/** A rail that relays any L1 call. */
+const rail: ClaimFpcRail = {
   railId: 1,
   name: "registered",
   gate: "registration",
-  policy,
   allowance: 500n * 10n ** 18n,
   refillPeriod: 86_400n,
   maxAztecPerGas: 1_000n,
@@ -54,13 +29,15 @@ const rail: ClaimFpcRailPolicy = {
   maxRelayTip: 50_000n,
   maxLatencyTip: 300_000n,
 }
+/** A rail that relays one L1 function. */
+const sweepRail: ClaimFpcRail = { ...rail, relay: { target: TARGET, selector: "0x12345678" } }
 
-/** A request at every cap of the rail and of its entry. */
+/** A request at every cap of the rail. */
 const AT_CAPS: RelayRequestParams = {
   target: TARGET,
   selector: SELECTOR,
   args: `0x${"11".repeat(32)}`,
-  gasLimit: GAS_CAP,
+  gasLimit: 120_000n,
   maxAztecPerGas: rail.maxAztecPerGas,
   maxPriorityAztecPerGas: rail.maxPriorityAztecPerGas,
   relayTip: rail.maxRelayTip,
@@ -70,41 +47,32 @@ const AT_CAPS: RelayRequestParams = {
   salt: `0x${"00".repeat(31)}01`,
 }
 
-const build = (params: RelayRequestParams) =>
-  buildClaimFpcRelayCall({ fpcAddress: FPC, fpcArtifact, rail, params })
+const build = (params: RelayRequestParams, on = rail) =>
+  buildClaimFpcRelayCall({ fpcAddress: FPC, fpcArtifact, rail: on, params })
 
-describe("a rail's policy entries", () => {
-  it("has one relay forwarder per size of the ledger's arguments", async () => {
-    const entries = await relayForwarderEntries(fpcArtifact)
-    expect(CLAIM_FPC_RELAY_FUNCTIONS).toEqual(
-      [16, 32, 64, 128, 256, 512, 1024, 2048].map((size) => `relay_${size}_fields`),
-    )
-    expect(entries.every((entry) => entry.kind === KIND_BY_SELF)).toBe(true)
-    expect(new Set(entries.map((entry) => entry.selector.toString())).size).toBe(8)
+const refusalOf = (params: RelayRequestParams, on?: ClaimFpcRail) =>
+  build(params, on).then(
+    () => undefined,
+    (error: unknown) => error,
+  )
+
+const OTHER_CALLS = [
+  ["another function of its target", { target: TARGET, selector: SELECTOR + 1 }],
+  [
+    "its selector at another target",
+    { target: "0x00000000000000000000000000000000deadbeee", selector: SELECTOR },
+  ],
+] as const
+
+describe("claimFpcRelays", () => {
+  it("finds the call a rail names, whatever the case of the address", () => {
+    expect(claimFpcRelays(sweepRail, { target: TARGET, selector: SELECTOR })).toBe(true)
+    expect(claimFpcRelays(sweepRail, { target: getAddress(TARGET), selector: SELECTOR })).toBe(true)
   })
 
-  it("finds a relay entry by its L1 function, whatever the case of the address", () => {
-    const leaf = claimFpcRelayLeaf(policy, getAddress(TARGET), SELECTOR)
-    expect(leaf?.entry.max_gas_limit).toBe(GAS_CAP)
-    expect(claimFpcRelayLeaf(policy, TARGET, SELECTOR)).toBe(leaf)
-    expect(claimFpcRelayLeaf(policy, TARGET, SELECTOR + 1)).toBeUndefined()
-    expect(
-      claimFpcRelayLeaf(policy, "0x00000000000000000000000000000000deadbeee", SELECTOR),
-    ).toBeUndefined()
-  })
-
-  it("refuses an entry for a function the artifact lacks", async () => {
-    await expect(bySelfEntry(fpcArtifact, "relay_8_fields")).rejects.toThrow(
-      /no "relay_8_fields" function/,
-    )
-    await expect(byAddressEntry(LEDGER, fpcArtifact, "credit")).rejects.toThrow(
-      /no "credit" function/,
-    )
-  })
-
-  it("names the gift function the FPC has", async () => {
-    const entry = await bySelfEntry(fpcArtifact, CLAIM_FPC_GIFT_FUNCTION)
-    expect(entry.selector.equals(Fr.ZERO)).toBe(false)
+  it.each(OTHER_CALLS)("tells %s from it", (_, call) => {
+    expect(claimFpcRelays(sweepRail, call)).toBe(false)
+    expect(claimFpcRelays(rail, call)).toBe(true)
   })
 })
 
@@ -117,36 +85,38 @@ describe("buildClaimFpcRelayCall", () => {
     expect(built.request.app).toBe(FPC.toString())
     expect(built.charge).toBe(built.maxCost)
     expect(built.charge).toBeGreaterThan(
-      GAS_CAP * rail.maxAztecPerGas + rail.maxRelayTip + rail.maxLatencyTip,
+      AT_CAPS.gasLimit * rail.maxAztecPerGas + rail.maxRelayTip + rail.maxLatencyTip,
     )
-    // The batch matches the call to the forwarder's own leaf.
-    const [leaf] = claimFpcPolicyMerkleProofsForCalls(policy, [built.call], [], FPC)
-    expect(leaf!.entry).toMatchObject({
-      kind: KIND_BY_SELF,
-      selector: built.call.selector.toField(),
-    })
   })
 
   it.each([
-    [496, "relay_16_fields"],
-    [497, "relay_32_fields"],
+    [16 * 31, "relay_16_fields"],
+    [16 * 31 + 1, "relay_32_fields"],
+    [64 * 31, "relay_64_fields"],
+    [128 * 31, "relay_128_fields"],
+    [256 * 31, "relay_256_fields"],
+    [512 * 31, "relay_512_fields"],
+    [1024 * 31, "relay_1024_fields"],
     [2048 * 31, "relay_2048_fields"],
   ])("takes the smallest forwarder that holds %d bytes of arguments", async (bytes, name) => {
     const args = `0x${"ab".repeat(bytes)}` as Hex
     expect((await build({ ...AT_CAPS, args })).call.name).toBe(name)
   })
 
+  it.each(OTHER_CALLS)("refuses %s on a rail that names one call", async (_, call) => {
+    const refusal = await refusalOf({ ...AT_CAPS, ...call }, sweepRail)
+    expect(refusal).toBeInstanceOf(ClaimFpcRelayRefusedError)
+    expect(refusal).toMatchObject({ reason: "otherCall" })
+  })
+
   it.each([
-    ["notWhitelisted", { selector: SELECTOR + 1 }],
-    ["notWhitelisted", { target: "0x00000000000000000000000000000000deadbeee" }],
-    ["gasLimit", { gasLimit: GAS_CAP + 1n }],
     ["gasPrice", { maxAztecPerGas: rail.maxAztecPerGas + 1n }],
     ["priorityGasPrice", { maxPriorityAztecPerGas: rail.maxPriorityAztecPerGas + 1n }],
     ["relayTip", { relayTip: rail.maxRelayTip + 1n }],
     ["latencyTip", { latencyTip: rail.maxLatencyTip + 1n }],
     ["latencyDeadline", { latencyDeadline: AT_CAPS.deadline + 1n }],
   ] as const)("refuses a request the rail would, as %s", async (reason, over) => {
-    const refusal = await build({ ...AT_CAPS, ...over }).catch((err: unknown) => err)
+    const refusal = await refusalOf({ ...AT_CAPS, ...over })
     expect(refusal).toBeInstanceOf(ClaimFpcRelayRefusedError)
     expect(refusal).toMatchObject({ reason })
   })

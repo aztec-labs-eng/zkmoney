@@ -8,7 +8,7 @@ import {
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { RAIL_MIGRATION, RAIL_REGISTERED } from "../../feePaymentMethod/claimFpc/rails.js"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
-import { claimSponsorOf, loadClaimFpcPolicy, registerSponsorFpc } from "../claimFpc/claimSponsor.js"
+import { loadClaimFpcRail, registerSponsorFpc } from "../claimFpc/claimSponsor.js"
 import type { UpgradeRailContext } from "./metadataMigration.js"
 
 /** Bind both rails and the token to one destination deployment before any signing. */
@@ -22,15 +22,15 @@ export async function metadataMigrationContext(
     name: string,
     gate: "migration" | "registration",
   ): Promise<UpgradeRailContext> => {
-    const { rail, fpcAddress } = await loadClaimFpcPolicy(contracts, name)
+    const { rail, config, fpcAddress } = await loadClaimFpcRail(contracts, name)
     if (!fpcAddress || rail.gate !== gate)
       throw new Error(`Destination ${name} sponsorship is unavailable`)
-    const sponsor = claimSponsorOf(
-      rail,
+    const fpcArtifact = await contracts.getArtifactForContract(
+      DEFAULT_CONTRACTS.claimFpc,
       fpcAddress,
-      await contracts.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc, fpcAddress),
     )
-    return { ...sponsor, fpcArtifact: await registerSponsorFpc(wallet, sponsor), user }
+    await registerSponsorFpc(wallet, { fpcAddress, fpcArtifact, config })
+    return { ...rail, fpcAddress, fpcArtifact, config, user }
   }
   const migration = await rail(RAIL_MIGRATION, "migration")
   const registered = await rail(RAIL_REGISTERED, "registration")

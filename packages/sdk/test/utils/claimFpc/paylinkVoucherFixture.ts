@@ -14,21 +14,15 @@ import {
 } from "@obsidion/contracts"
 import type { PaylinkWindow } from "@obsidion/core/types"
 import { OxideAccountFactoryAbi } from "@obsidion/l1-contracts/artifacts.js"
-import { RELAY_GAS_LIMITS } from "@obsidion/l1-contracts/relay_gas_limits.js"
-import { DEPLOY_AND_SWEEP_SELECTOR } from "@obsidion/l1-contracts/sipa_factory.js"
-import { erc20Abi, hexToNumber, keccak256, toBytes, type Address, type Hex } from "viem"
+import { erc20Abi, keccak256, toBytes, type Address, type Hex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 
+import { claimFpcRails } from "../../../src/feePaymentMethod/claimFpc/claimFpcDeployConfig.js"
 import {
-  CLAIM_FPC_GIFT_FUNCTION,
   buildClaimSubscribePayload,
-  byAnyEntry,
-  bySelfEntry,
   computeIntentsOnlyAuthWitHash,
   padIntentHashes,
-  relayEntry,
-  relayForwarderEntries,
-  type ClaimFpcRailPolicy,
+  type ClaimFpcRail,
 } from "../../../src/feePaymentMethod/index.js"
 import type { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { deriveAccountSecretKey } from "../../../src/obsidion/alpha/account/accountSecretKey.js"
@@ -36,7 +30,6 @@ import { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/Ecd
 import type { TxHashCallback } from "../../../src/obsidion/ObsidionWallet.js"
 import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import type { RequestedRelay } from "../../../src/relay/index.js"
-import { claimSponsorOf } from "../../../src/services/claimFpc/claimSponsor.js"
 import type { PaylinkL1Proof } from "../../../src/services/paylink/claim/paylinkL1Claim.js"
 import {
   exitPaylinkWithVoucher,
@@ -46,20 +39,18 @@ import { PaylinkService, type PaylinkParams } from "../../../src/services/paylin
 import { TokenService } from "../../../src/services/token/TokenService.js"
 import { additionalWallet, getChainTimestamp, waitForPaylinkDepositMined } from "../index.js"
 import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../oxide/oxideTokenSandbox.js"
-import { exitRailEntries } from "../relay/sponsoredExit.js"
 import type { RegistrationDeployOpts } from "../tee/oxidePortalHarness.js"
 import {
   AZTEC,
   TEST_RAIL_REGISTERED,
-  TEST_RAIL_REGISTRATION,
   TEST_RAIL_TERMS,
   TEST_RAIL_VOUCHER,
-  classWitnessFor,
   fixtureRail,
-  getClaimFPCArtifact,
+  fixtureSponsor,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
   nameClaimGate,
+  openRailSpec,
   setupClaimFPC,
   type TestRailSpec,
 } from "./claimFpcFixture.js"
@@ -96,24 +87,9 @@ async function deployedIdentity({ oxideStack }: OxideTokenSandbox, domainOwnerKe
 }
 
 /** The shipped registration rail: a sign-up publishes its address and requests its sweep. */
-async function registrationRailSpec({ oxideStack }: OxideTokenSandbox): Promise<TestRailSpec> {
-  return {
-    name: TEST_RAIL_REGISTRATION,
-    gate: "nameClaim",
-    entries: [
-      byAnyEntry(),
-      ...(await relayForwarderEntries(await getClaimFPCArtifact())),
-      relayEntry(
-        oxideStack.l1Deployment.registrationSIPAFactory,
-        hexToNumber(DEPLOY_AND_SWEEP_SELECTOR),
-        RELAY_GAS_LIMITS.REGISTRATION_CAP,
-      ),
-    ],
-    allowance: 1_000n * AZTEC,
-    refillPeriod: 30n * 86_400n,
-    maxRelayTip: 250n * AZTEC,
-    maxLatencyTip: 0n,
-  }
+function registrationRailSpec({ oxideStack }: OxideTokenSandbox): TestRailSpec {
+  const [registration] = claimFpcRails(oxideStack.l1Deployment.registrationSIPAFactory)
+  return registration!
 }
 
 export async function setupPaylinkVouchers(opts: {
@@ -141,10 +117,7 @@ export async function setupPaylinkVouchers(opts: {
   const creator = await wallet.createObsidionAccount(Fr.random(), provider)
   await sandbox.fundPrivateBalance({ amount: opts.funds, recipient: creator.getAddress() })
 
-  // Each rail holds what the shipped one does of these: any call and the release of a burn, and on
-  // the creator's rail the gift.
   const relay = await setupRelease(sandbox)
-  const releaseEntries = await exitRailEntries([relay.oxideWithdrawer])
   const identity = registration && (await deployedIdentity(sandbox, registration.domainOwnerKey))
   const fpc = await setupClaimFPC(
     wallet,
@@ -152,32 +125,19 @@ export async function setupPaylinkVouchers(opts: {
     sandbox.sponsoredFeePaymentMethod,
     await makeTestClaimFpcConfig(
       [
-        {
-          name: TEST_RAIL_REGISTERED,
-          gate: "nameClaim",
-          entries: [
-            ...releaseEntries,
-            await bySelfEntry(await getClaimFPCArtifact(), CLAIM_FPC_GIFT_FUNCTION),
-          ],
+        openRailSpec({
           allowance: TEST_RAIL_TERMS.allowance + BigInt(opts.vouchers) * VOUCHER_WORTH,
-        },
-        {
-          name: TEST_RAIL_VOUCHER,
-          gate: "none",
-          entries: releaseEntries,
-          allowance: VOUCHER_WORTH,
-          refillPeriod: 0n,
-        },
-        ...(registration ? [await registrationRailSpec(sandbox)] : []),
+        }),
+        { name: TEST_RAIL_VOUCHER, gate: "none", allowance: VOUCHER_WORTH, refillPeriod: 0n },
+        ...(registration ? [registrationRailSpec(sandbox)] : []),
       ],
-      { relayLedger: relay.ledger.address, deployedIdentity: identity },
+      { relayLedger: relay.ledger.address, identity },
     ),
   )
   await fundRelayBalance(sandbox, relay, fpc.fpcAddress, RELAY_BALANCE)
   const registeredRail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
   const voucherRail = fixtureRail(fpc, TEST_RAIL_VOUCHER)
-  const sponsorOn = (rail: ClaimFpcRailPolicy) =>
-    claimSponsorOf(rail, fpc.fpcAddress, fpc.fpcArtifact)
+  const sponsorOn = (rail: ClaimFpcRail) => fixtureSponsor(fpc, rail.name)
 
   // The creator subscribes with its account call alone.
   const accountArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest)
@@ -197,10 +157,8 @@ export async function setupPaylinkVouchers(opts: {
       fpcAddress: fpc.fpcAddress,
       fpcArtifact: fpc.fpcArtifact,
       railId: registeredRail.railId,
-      policy: registeredRail.policy,
       user: creator.getAddress(),
       innerCalls: [authorizeCall],
-      classWitnesses: [await classWitnessFor(await creator.getContractInstance())],
       combinedAuthWitness: await provider.createAuthWit(
         await computeIntentsOnlyAuthWitHash(
           creator.getAddress(),

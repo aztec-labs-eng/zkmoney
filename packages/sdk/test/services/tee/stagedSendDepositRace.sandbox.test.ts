@@ -26,10 +26,7 @@ import {
 } from "../../../src/feePaymentMethod/index.js"
 import type { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import {
-  claimSponsorOf,
-  type ClaimSponsorContext,
-} from "../../../src/services/claimFpc/claimSponsor.js"
+import type { ClaimSponsorContext } from "../../../src/services/claimFpc/claimSponsor.js"
 import {
   readSipaDepositsConsumed,
   sipaNullifierHidingKey,
@@ -37,8 +34,7 @@ import {
 import { buildSponsoredTeeOperation } from "../../../src/services/tee/sponsoredTeeOperation.js"
 import { waitForSandboxL1ToL2Message } from "../../../src/utils/helper.js"
 import {
-  classWitnessFor,
-  fixtureRail,
+  fixtureSponsor,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
   nameClaimGate,
@@ -215,7 +211,7 @@ beforeAll(async () => {
     sandbox.sponsoredFeePaymentMethod,
     await makeTestClaimFpcConfig([openRailSpec()]),
   )
-  sponsor = claimSponsorOf(fixtureRail(fpc, TEST_RAIL_REGISTERED), fpc.fpcAddress, fpc.fpcArtifact)
+  sponsor = fixtureSponsor(fpc, TEST_RAIL_REGISTERED)
 
   // The payer subscribes to the rail with a send of its own, as tokenService.payer does.
   const from = payer.getAddress()
@@ -261,11 +257,7 @@ beforeAll(async () => {
       },
       resolveSpendMetadata: await payer.makeSpendMetadataResolver(),
       resolveDepositSpendMetadata: await payer.makeDepositSpendMetadataResolver(),
-      operationClassWitnesses: [undefined],
-      accountCall: {
-        call: accountCall,
-        classWitness: await classWitnessFor(await payer.getContractInstance()),
-      },
+      accountCall,
       intentHashes: [intent],
       combinedAuthWitness: await payerSigns.createAuthWit(
         await computeIntentsOnlyAuthWitHash(from, chain, [intent]),

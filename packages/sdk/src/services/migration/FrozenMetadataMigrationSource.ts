@@ -109,8 +109,7 @@ const GAS_PER_NOTE =
 
 /**
  * The gas limit of the old portal's refund of `count` selections of `kind`, measured with the
- * migration executor's deposit, and never above the rail's cap. A refund paid to an L1 address
- * runs less L1 work, so it fits.
+ * migration executor's deposit. A refund paid to an L1 address runs less L1 work, so it fits.
  */
 export function migrationRefundGasLimit(kind: FrozenRefundKind, count: number): bigint {
   if (kind === "frozen-deposit") return RELAY_GAS_LIMITS.MIGRATION_FROZEN_DEPOSIT
@@ -118,8 +117,7 @@ export function migrationRefundGasLimit(kind: FrozenRefundKind, count: number): 
   if (count <= 1) return RELAY_GAS_LIMITS.MIGRATION_FROZEN_NOTES_ONE_NOTE
   const past = BigInt(count) - MEASURED_NOTES
   if (past <= 0n) return RELAY_GAS_LIMITS.MIGRATION_FROZEN_NOTES_TEN_NOTES
-  const limit = RELAY_GAS_LIMITS.MIGRATION_FROZEN_NOTES_TEN_NOTES + past * GAS_PER_NOTE
-  return limit < RELAY_GAS_LIMITS.MIGRATION_CAP ? limit : RELAY_GAS_LIMITS.MIGRATION_CAP
+  return RELAY_GAS_LIMITS.MIGRATION_FROZEN_NOTES_TEN_NOTES + past * GAS_PER_NOTE
 }
 
 /**

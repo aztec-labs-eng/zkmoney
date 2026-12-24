@@ -136,12 +136,10 @@ describe("buildWithdrawalRelease", () => {
     )
   })
 
-  it("refuses a release its rail relays no call for", () => {
-    const elsewhere = { ...deployment, oxideWithdrawer: PORTAL }
-    expect(() =>
-      buildWithdrawalRelease(wallet, sponsor, elsewhere, burn, quote, { gasLimit: GAS_LIMIT }),
-    ).toThrowError(
-      expect.objectContaining({ name: "ClaimFpcRelayRefusedError", reason: "notWhitelisted" }),
+  it("refuses a release on a rail that relays another call", () => {
+    const sweepOnly = { ...sponsor, relay: { target: PORTAL, selector: "0x12345678" } } as const
+    expect(() => release({ gasLimit: GAS_LIMIT }, sweepOnly)).toThrowError(
+      expect.objectContaining({ name: "ClaimFpcRelayRefusedError", reason: "otherCall" }),
     )
   })
 })

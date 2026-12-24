@@ -18,17 +18,13 @@ import {
 } from "../tee/sponsoredTeeOperation.js"
 import { MAX_SPONSORED_CALLS } from "../../feePaymentMethod/claimFpc/sponsoredCall.js"
 import { sponsoredAccounts } from "../claimFpc/sponsoredAccounts.js"
-import {
-  claimFpcPolicySponsorsAnyCall,
-  type ClaimFpcRailPolicy,
-} from "../../feePaymentMethod/claimFpc/claimSponsoredCall.js"
+import type { ClaimFpcRail } from "../../feePaymentMethod/claimFpc/claimFpcConfig.js"
 import {
   type ClaimSponsorContext,
   type PreauthorizedIntents,
   authorizeSponsoredBatch,
   chainInfoFields,
   preauthorizedBatch,
-  contractClassWitness,
   registerSponsorFpc,
   giftVoucherCharge,
   giftVoucherInteraction,
@@ -1193,7 +1189,7 @@ export class PaylinkService extends ServiceBase {
        * link holder with no account can exit to Ethereum (`exitPaylinkWithVoucher`). Rides the
        * create batch as `gift_voucher`, filling it to `MAX_SPONSORED_CALLS`.
        */
-      voucher?: ClaimFpcRailPolicy
+      voucher?: ClaimFpcRail
     },
     sponsor: PaylinkSponsorContext,
     options?: {
@@ -1304,7 +1300,6 @@ export class PaylinkService extends ServiceBase {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
         railId: sponsor.railId,
-        policy: sponsor.policy,
         ...paying.args,
         tokenContract: token,
         signer: this.getTeeSigner(),
@@ -1319,7 +1314,6 @@ export class PaylinkService extends ServiceBase {
         resolveSpendMetadata: await account.makeSpendMetadataResolver(),
         // The funding pull may lazily consume the sender's unclaimed deposits.
         resolveDepositSpendMetadata: await account.makeDepositSpendMetadataResolver(),
-        operationClassWitnesses: [await contractClassWitness(instance)],
         ...authorized,
         // The escrow is already in scope for its own notes, which the gift's tag also needs.
         teeUnsignedInteractions: [
@@ -1496,13 +1490,6 @@ export class PaylinkService extends ServiceBase {
         `the claim batch would need ${calls} calls; the FPC dispatches at most ${MAX_SPONSORED_CALLS}`,
       )
     }
-    // A per-call policy budgets each call at its worst case, which for this batch with a broadcast
-    // riding it sums above the flat caps the deployment prices; only an open policy declares those.
-    if (broadcasts.length > 0 && !claimFpcPolicySponsorsAnyCall(sponsor.policy)) {
-      throw new ClaimBatchFullError(
-        "a per-call policy cannot sponsor a claim with a withdrawal and a broadcast in one batch",
-      )
-    }
     const interaction = escrow.methods.claim_with_withdrawal!(
       user,
       withdraw.amount,
@@ -1646,7 +1633,6 @@ export class PaylinkService extends ServiceBase {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
         railId: sponsor.railId,
-        policy: sponsor.policy,
         user: payer,
         ...(authorized && { intentsAccount: user, ...authorized }),
         tokenContract: token,
@@ -1665,10 +1651,6 @@ export class PaylinkService extends ServiceBase {
             ? buildOperationCall(op, capsules)
             : buildTokenOperationCall(token, op, capsules),
         resolveSpendMetadata: makePaylinkSpendMetadataResolver(instance, depositTxHash, keys),
-        operationClassWitnesses: [
-          await contractClassWitness(instance),
-          ...(withdrawOp ? [undefined] : []),
-        ],
         gate: sponsor.subscribe?.gate,
         teeUnsignedInteractions: extra?.teeUnsignedInteractions,
         withdrawalExecutor: extra?.withdrawalExecutor ?? withdrawOp?.executor,
@@ -1797,7 +1779,6 @@ export class PaylinkService extends ServiceBase {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
         railId: sponsor.railId,
-        policy: sponsor.policy,
         ...paying.args,
         tokenContract: token,
         signer: this.getTeeSigner(),
@@ -1810,7 +1791,6 @@ export class PaylinkService extends ServiceBase {
         ],
         buildOperationCall,
         resolveSpendMetadata: makePaylinkSpendMetadataResolver(instance, depositTxHash, keys),
-        operationClassWitnesses: [await contractClassWitness(instance)],
         ...authorized,
         gate: sponsor.subscribe?.gate,
       },

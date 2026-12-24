@@ -63,11 +63,12 @@ interface Vaults {
   a: { kind: ConversionKind; vault: Address }
   b: { kind: ConversionKind; vault: Address }
   base: Address
+  chainId?: number
 }
 
 /** A chain with both vaults, Sky's converter and the PSM. */
-const chain = ({ a, b, base }: Vaults) => ({
-  getChainId: async () => 1,
+const chain = ({ a, b, base, chainId = 1 }: Vaults) => ({
+  getChainId: async () => chainId,
   simulateBlocks: async () => {
     throw new Error("unexpected simulateBlocks")
   },
@@ -252,6 +253,18 @@ describe("a swap's measured release", () => {
   ] as const)("names none for $name, either way", async ({ a, b, base }) => {
     expect(await measured({ a, b, base })).toBeUndefined()
     expect(await measured({ a: b, b: a, base })).toBeUndefined()
+  })
+
+  it("names the larger release for stand-in vaults on another chain, and a mainnet fork's own", async () => {
+    const chainId = 31337
+    const [a, b] = [
+      { kind: "DaiUsds", vault: VAULT_A },
+      { kind: "None", vault: VAULT_B },
+    ] as const
+    expect(await measured({ a, b, base: DAI, chainId })).toBe("SWAP_STEAKUSDC_TO_SUSDS")
+    expect(await measured({ a: SUSDS, b: STEAK, base: MAINNET, chainId })).toBe(
+      "SWAP_SUSDS_TO_STEAKUSDC",
+    )
   })
 
   it("names none for the measured vaults on a route with one call changed", async () => {
