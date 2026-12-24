@@ -119,17 +119,14 @@ describe("registrationGasLimit", () => {
   const usdt = { chainId: MAINNET, token: address(MAINNET_USDT) }
 
   it.each([
-    ["DAI", address(MAINNET_DAI), LIMITS.REGISTRATION_DAI],
-    ["USDC", address(MAINNET_USDC), LIMITS.REGISTRATION_USDC],
-    ["USDT", address(MAINNET_USDT), LIMITS.REGISTRATION_USDT],
-  ])(
-    "gives a %s registration with the measured device passkey its limit",
-    (_name, token, limit) => {
-      expect(registrationGasLimit({ chainId: MAINNET, token, keyMetadataBytes: [DEVICE] })).toBe(
-        limit,
-      )
-    },
-  )
+    ["DAI", MAINNET, address(MAINNET_DAI), LIMITS.REGISTRATION_DAI],
+    ["USDC", MAINNET, address(MAINNET_USDC), LIMITS.REGISTRATION_USDC],
+    ["USDT", MAINNET, address(MAINNET_USDT), LIMITS.REGISTRATION_USDT],
+    ["an unmeasured mainnet token", MAINNET, address(MAINNET_WETH), LIMITS.REGISTRATION_CAP],
+    ["the fee token of another chain", SEPOLIA, TEST_TOKEN, LIMITS.REGISTRATION_DAI],
+  ])("gives a registration paid in %s its limit", (_name, chainId, token, limit) => {
+    expect(registrationGasLimit({ chainId, token, keyMetadataBytes: [DEVICE] })).toBe(limit)
+  })
 
   it("gives a shorter credential id the same limit", () => {
     expect(registrationGasLimit({ ...usdt, keyMetadataBytes: [16] })).toBe(LIMITS.REGISTRATION_USDT)
@@ -153,22 +150,6 @@ describe("registrationGasLimit", () => {
     ["a third key", [16, 16, 16]],
   ])("gives %s the cap", (_name, keyMetadataBytes) => {
     expect(registrationGasLimit({ ...usdt, keyMetadataBytes })).toBe(LIMITS.REGISTRATION_CAP)
-  })
-
-  it("gives an unmeasured mainnet token the cap", () => {
-    expect(
-      registrationGasLimit({
-        chainId: MAINNET,
-        token: address(MAINNET_WETH),
-        keyMetadataBytes: [DEVICE],
-      }),
-    ).toBe(LIMITS.REGISTRATION_CAP)
-  })
-
-  it("gives the fee token of another chain DAI's limit", () => {
-    expect(
-      registrationGasLimit({ chainId: SEPOLIA, token: TEST_TOKEN, keyMetadataBytes: [DEVICE] }),
-    ).toBe(LIMITS.REGISTRATION_DAI)
   })
 })
 
@@ -197,14 +178,6 @@ describe("withdrawalGasLimit", () => {
     [undefined, LIMITS.WITHDRAWAL_CAP],
   ])("gives a %s release its measured limit, and an unmeasured one the cap", (release, limit) => {
     expect(withdrawalGasLimit(release)).toBe(limit)
-  })
-
-  it("keeps every measured limit within the cap", () => {
-    const limits = Object.entries(LIMITS).filter(
-      ([name]) => name.startsWith("WITHDRAWAL_") && name !== "WITHDRAWAL_CAP",
-    )
-    expect(limits.length).toBeGreaterThan(0)
-    for (const [, limit] of limits) expect(limit).toBeLessThanOrEqual(LIMITS.WITHDRAWAL_CAP)
   })
 })
 

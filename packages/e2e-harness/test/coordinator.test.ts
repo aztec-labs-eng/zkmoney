@@ -93,6 +93,8 @@ test("expiry exclusivity covers the entire active scenario and ordinary suites c
   assert.equal(seconds, 605)
   await assert.rejects(chain.warp("expiry", -1), /Invalid/)
   await assert.rejects(chain.warp("expiry", 86_401), /Invalid/)
+  await chain.warp("expiry", 86_400)
+  assert.equal(chain.warpedSeconds, 605 + 86_400)
   chain.deactivate("expiry")
   chain.deactivate("expiry")
   assert.throws(() => chain.progress("expiry", 10, 1), /Inactive/)
@@ -233,6 +235,12 @@ test("only a chain running ahead of wall time is unsafe drift", () => {
   assert.equal(assertSafeChainDrift(now + 19 * 3600, now), 19 * 3600)
   assert.throws(
     () => assertSafeChainDrift(now + 20 * 3600 + 1, now),
+    /Unsafe chain\/browser date drift/,
+  )
+  const day = 24 * 3600
+  assert.equal(assertSafeChainDrift(now + day + 19 * 3600, now, day), day + 19 * 3600)
+  assert.throws(
+    () => assertSafeChainDrift(now + day + 20 * 3600 + 1, now, day),
     /Unsafe chain\/browser date drift/,
   )
 })

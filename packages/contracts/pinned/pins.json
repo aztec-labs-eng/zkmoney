@@ -309,7 +309,7 @@
   },
   "test_token": {
     "dir": "packages/contracts/contracts/test_token",
-    "source": "908009b09dcc8b70caff914c1a36ec7b20d834283e89c9285c1e69f4a4a07571",
+    "source": "9b51d3d5fa8dc45f4f35d36958fd9b27415b823934c519808f79ca40308f13fc",
     "aztecVersion": "6.0.0",
     "deps": [
       "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
@@ -318,7 +318,7 @@
     ],
     "artifacts": {
       "test_token-TestToken.json": {
-        "sha256": "6187288fc1966e35d55852400db2e4e15c5cb9a445266ec4a84910f5a5ef4b94",
+        "sha256": "19ab38cf9864ae7f7013544a30408cf4e63e148c2ee71895e048c17a6f2a296d",
         "classId": "0x0b385ade1e9ad629aca1c3b58fdb6182006c8b02c808a7e71125889018af2726"
       }
     }

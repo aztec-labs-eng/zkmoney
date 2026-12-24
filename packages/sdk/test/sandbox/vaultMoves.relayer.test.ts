@@ -46,17 +46,25 @@ const l1 = createPublicClient({
   transport: fallback([http(process.env.L1_RPC_URL ?? "http://localhost:8545")]),
 })
 
-/** The sandbox's vault holdings, as core reads them from the manifest it serves. */
-async function sandboxVaults(): Promise<readonly Holding[]> {
-  const url = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
+/** The JSON the sandbox's config service serves at `url`. */
+async function served(url: string) {
   const response = await fetch(url)
-  if (!response.ok) throw new Error(`Sandbox manifest ${url}: HTTP ${response.status}`)
-  const manifest: unknown = await response.json()
+  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`)
+  return response.json()
+}
+
+/** The sandbox's vault holdings, as core reads them from the manifest and the profile it serves. */
+async function sandboxVaults(): Promise<readonly Holding[]> {
+  const [manifest, profile] = await Promise.all([
+    served(process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"),
+    served(process.env.CONFIG_PROFILE_URL ?? "http://localhost:8083/profiles/sandbox.json"),
+  ])
   const entries = oxideManifestEntries(manifest) as { portal: string }[]
   const pinned = pinnedOxideDeployment(manifest, {
     portal: process.env.OXIDE_PORTAL ?? entries.at(-1)!.portal,
   })
-  const vaults = deploymentHoldings(pinned.deployment).holdings
+  const { savings } = profile.versions[profile.current].portals
+  const vaults = deploymentHoldings(pinned.deployment, savings).holdings
   if (!vaults.length) throw new Error("The sandbox serves no vault holding")
   return vaults
 }
