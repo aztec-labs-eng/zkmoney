@@ -93,18 +93,18 @@ export interface SponsoredTeeOperationArgs {
   accountCall?: { call: FunctionCall; classWitness: ClassWitnessInput }
   /**
    * Non-token calls riding the batch that the TEE does not sign — oxide `submit`'s seam of the
-   * same name (e.g. the swap-on-withdraw L1-operation broadcast). They sit between the ops and
+   * same name (e.g. a SIPA's L1-operation broadcast). They sit between the ops and
    * `publish_da` in BOTH the sim and finalized shapes; `collectTokenEffects` filters by token
    * address, so they never reach the attestation. Matched by address or `ByAny` — no class witness.
    */
   teeUnsignedInteractions?: ContractFunctionInteraction[]
   /**
    * Abort before the enclave signs unless the batch burns exactly this much. Guards a
-   * caller-planned L1 leg (a swap escrow sized off a paylink's advertised amount) against a note
+   * caller-planned L1 leg (a payout quoted off a paylink's advertised amount) against a note
    * that holds less than the link claims.
    */
   expectedWithdrawalAmount?: bigint
-  /** The deployment's plain withdrawal executor. Required when the batch withdraws. */
+  /** The executor the batch's withdrawals pay. Required when the batch withdraws. */
   plainWithdrawal?: PlainWithdrawalContext
   intentHashes?: Fr[]
   combinedAuthWitness?: AuthWitness
@@ -277,7 +277,9 @@ export async function buildSponsoredTeeOperation(
   const firstOp = args.accountCall ? 1 : 0
   const priced = innerCalls.map((call, i) => {
     const op = operations[i - firstOp]
-    return op?.kind === "withdraw" ? { ...call, recoveryChunks: withdrawalRecoveryChunks(op) } : call
+    return op?.kind === "withdraw"
+      ? { ...call, recoveryChunks: withdrawalRecoveryChunks(op) }
+      : call
   })
   const fee = deps.claimFpcSponsoredFee(args.policy, [...priced, { name: "publish_da" }])
 

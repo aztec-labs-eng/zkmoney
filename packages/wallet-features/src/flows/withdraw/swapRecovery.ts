@@ -1,10 +1,12 @@
 /**
- * The two exits from a withdrawal's escrow (a swap or a bridge-out) no relayer is running, in the
- * browser: run it yourself (`factory.deployAndExecute`, the tip comes back to you) or recover what it
- * holds (`recoverERC20`, to an address you name). A wallet's own escrow is signed by its Oxide account with its passkey; a
- * paylink visitor's is signed by the destination wallet with `personal_sign`. front-core's
- * `runSwapEscrowExecute` / `runSwapEscrowRecovery` own the calls, the commitment check and the
- * store write; this file supplies the browser collaborators — the L1 channel shared with the
+ * The exits from a withdrawal no relayer has finished, in the browser. An escrow (a swap or a
+ * bridge-out) is run yourself (`factory.deployAndExecute`, the tip comes back to you) or recovered
+ * (`recoverERC20`, to an address you name). A burn that pays the `MultiStepExecutor` is released
+ * yourself, or recovered through the executor's `recover`, and its release is simulated first. A
+ * swapped stablecoin payout is recovered through its own executor's `recover`. A wallet's own
+ * recovery is signed by its Oxide account with its passkey; a paylink visitor's is signed by the
+ * destination wallet with `personal_sign`. front-core's runners own the calls, the commitment check
+ * and the store write; this file supplies the browser collaborators: the L1 channel shared with the
  * deposit exits, the escrow reader, and the account, salt and passkey the recovery opens with.
  */
 import { displayTokenSymbol } from "@obsidion/core/constants"
@@ -14,6 +16,7 @@ import {
   decodePaylinkInline,
   L1SwapEscrowReader,
   L1WithdrawalFinalizationReader,
+  releaseSimulates,
   type SwapEscrowRecovery,
   type WithdrawArgs,
 } from "@obsidion/sdk"
@@ -22,7 +25,9 @@ import {
   deriveStablecoinPayoutRecoverySalt,
   deriveSwapEscrowRecoverySalt,
   escrowLeg,
+  executorRecoveryNonce,
   canBuildRelease,
+  runExecutorWithdrawalRecovery,
   runStablecoinPayoutRecovery,
   runSwapEscrowExecute,
   runSwapEscrowRecovery,
@@ -34,6 +39,9 @@ import {
   type WithdrawalRecord,
   type L1ExitChannel,
   type L1ExitStage,
+  type QueryEntry,
+  type QueryFactory,
+  type QueryState,
 } from "@obsidion/front-core/headless"
 import { sessionSwapRecoverer, type SwapRecoverer, type WithdrawSession } from "./withdrawGateway"
 
@@ -45,6 +53,7 @@ export const SWAP_EXIT_RAILS = {
   runSwapEscrowExecute,
   runSwapEscrowRecovery,
   runStablecoinPayoutRecovery,
+  runExecutorWithdrawalRecovery,
   createOxideL1Reader,
   oxideAccountPasskey,
 }
@@ -178,18 +187,56 @@ export async function recoverSwapWithdrawal(
 }
 
 /**
- * Send a delayed swapped payout's DAI to `opts.destination` (the recipient by default): the stablecoin
- * withdrawal executor's `recover` releases the withdrawal itself. The account's passkey signs, or with
- * `opts.linkFragment` the recipient's connected wallet.
+ * Send the DAI of a delayed payout on the stablecoin withdrawal executor to `opts.destination` (the
+ * recipient by default): that executor's `recover` releases the withdrawal itself. The account's
+ * passkey signs, or with `opts.linkFragment` the recipient's connected wallet.
  */
 export async function recoverStablecoinPayout(
   record: WithdrawalRecord,
   opts: SwapExitOptions & { session: WithdrawSession },
   rails: SwapExitRails = SWAP_EXIT_RAILS,
 ): Promise<Hex> {
+  return await recoverRelease(
+    record,
+    record.stablecoinPayout?.nonce,
+    deriveStablecoinPayoutRecoverySalt,
+    rails.runStablecoinPayoutRecovery,
+    opts,
+    rails,
+  )
+}
+
+/**
+ * Send the DAI of a delayed bridge-out, withdrawal as ETH or swapped payout on the `MultiStepExecutor` to
+ * `opts.destination` (the recipient by default): the executor's `recover` releases the withdrawal
+ * itself. The account's passkey signs, or with `opts.linkFragment` the recipient's connected wallet.
+ */
+export async function recoverExecutorWithdrawal(
+  record: WithdrawalRecord,
+  opts: SwapExitOptions & { session: WithdrawSession },
+  rails: SwapExitRails = SWAP_EXIT_RAILS,
+): Promise<Hex> {
+  return await recoverRelease(
+    record,
+    executorRecoveryNonce(record),
+    deriveSwapEscrowRecoverySalt,
+    rails.runExecutorWithdrawalRecovery,
+    opts,
+    rails,
+  )
+}
+
+/** An executor's `recover` of `record`, with the recovery salt `salt` derives from its `nonce`. */
+async function recoverRelease(
+  record: WithdrawalRecord,
+  nonce: Hex | undefined,
+  salt: typeof deriveSwapEscrowRecoverySalt,
+  run: SwapExitRails["runStablecoinPayoutRecovery"],
+  opts: SwapExitOptions & { session: WithdrawSession },
+  rails: SwapExitRails,
+): Promise<Hex> {
   const target = opts.destination ?? record.recipient
   if (!isAddress(target)) throw new WalletError("recovery.destinationMissing")
-  const nonce = record.stablecoinPayout?.nonce
   if (!nonce || !record.l2TxHash || !record.deployment?.executor || !canBuildRelease(record)) {
     throw new WalletError("withdraw.detailsUnstored", record.localId)
   }
@@ -204,10 +251,16 @@ export async function recoverStablecoinPayout(
     "Recover your zk.money withdrawal",
     opts,
   )
-  return await rails.runStablecoinPayoutRecovery({
+  return await run({
     record,
-    release: () => payoutRelease(record, target, opts.session),
-    recovery: { account, salt: deriveStablecoinPayoutRecoverySalt(secret, nonce) },
+    release: async () =>
+      payoutRelease(
+        record,
+        target,
+        opts.session.page.chain,
+        await releaseServices(opts.session, record),
+      ),
+    recovery: { account, salt: salt(secret, nonce) },
     signAccount,
     target,
     chainId: config.l1ChainId,
@@ -217,6 +270,102 @@ export async function recoverStablecoinPayout(
   })
 }
 
+/** What a sheet knows of a late executor release; {@link executorReleaseState} reads it. */
+export type ExecutorRelease = "checking" | "runs" | "reverts" | "unknown" | "gone"
+
+/**
+ * What an exit sheet says of `record`'s release, from its check. `gone`: the record left
+ * `finalizing_l1` while the sheet was open, so there is no release left to send or recover. A
+ * check read again shows as `checking`, so a sheet that opens never shows an earlier sheet's answer.
+ */
+export function executorReleaseState(
+  record: WithdrawalRecord,
+  check: QueryState<boolean>,
+): ExecutorRelease {
+  if (record.phase !== "finalizing_l1") return "gone"
+  if (check.refreshing || check.status === "pending") return "checking"
+  if (check.status === "failed" || check.error !== undefined) return "unknown"
+  return check.value ? "runs" : "reverts"
+}
+
+/** The release check of each late withdrawal on the `MultiStepExecutor`, one entry per record. */
+export type ExecutorReleases = (record: WithdrawalRecord) => QueryEntry<boolean>
+
+/**
+ * The Session's release checks. A record that kept its finalization request needs only the wallet, so
+ * a locked account fails only the checks that read its recovery data. Each subscribe reads afresh,
+ * so a sheet checks the route as it stands when it opens.
+ */
+export function executorReleases(
+  query: QueryFactory,
+  {
+    wallet,
+    account,
+    withdrawals,
+    chain,
+  }: Pick<WithdrawSession, "wallet" | "account" | "withdrawals"> & {
+    chain: WithdrawSession["page"]["chain"]
+  },
+): ExecutorReleases {
+  const load = async (localId: string, services: ReleaseServices) => {
+    const stored = await withdrawals.get(localId)
+    if (!stored) throw new WalletError("withdraw.detailsUnstored", localId)
+    return await executorReleaseRuns(stored, chain, services)
+  }
+  const kept = { wallet }
+  const byRequest = query<[string], boolean, typeof kept>("executorReleaseRuns", {
+    needs: kept,
+    load: (localId, _signal, services) => load(localId, services),
+    stale: 0,
+  })
+  // A visitor has no account: its burns kept their finalization request.
+  const needs = account && { wallet, account }
+  const byAccount =
+    needs &&
+    query<[string], boolean, typeof needs>("executorReleaseRunsByAccount", {
+      needs,
+      load: (localId, _signal, services) => load(localId, services),
+      stale: 0,
+    })
+  return (record) =>
+    (record.finalizationRequest || !byAccount ? byRequest : byAccount)(record.localId)
+}
+
+/**
+ * Whether the committed release of `record`, a withdrawal on the `MultiStepExecutor`, runs its route
+ * now. Building the release asks the enclave to sign.
+ */
+export async function executorReleaseRuns(
+  record: WithdrawalRecord,
+  chain: WithdrawSession["page"]["chain"],
+  services: ReleaseServices,
+): Promise<boolean> {
+  const portal = record.deployment?.portal
+  if (!portal || !record.l2TxHash || !record.deployment?.executor || !canBuildRelease(record)) {
+    throw new WalletError("withdraw.detailsUnstored", record.localId)
+  }
+  const release = await payoutRelease(record, record.recipient, chain, services)
+  return await releaseSimulates(chain.l1Client(), portal as Address, release)
+}
+
+/**
+ * What a release's arguments are built with: the wallet, and the account only for a burn whose
+ * record kept no finalization request.
+ */
+export interface ReleaseServices {
+  wallet: Awaited<ReturnType<WithdrawSession["wallet"]["ready"]>>
+  account?: Awaited<ReturnType<NonNullable<WithdrawSession["account"]>["ready"]>>
+}
+
+async function releaseServices(
+  session: WithdrawSession,
+  record: WithdrawalRecord,
+): Promise<ReleaseServices> {
+  if (record.finalizationRequest) return { wallet: await session.wallet.ready() }
+  const [wallet, account] = await Promise.all([session.wallet.ready(), session.account!.ready()])
+  return { wallet, account }
+}
+
 /**
  * A payout's release arguments: from the finalization request its record kept, else from the account's recovery data
  * for its burn. The enclave signer is the one of the deployment the burn named, which may no longer be the active one.
@@ -224,30 +373,29 @@ export async function recoverStablecoinPayout(
 async function payoutRelease(
   record: WithdrawalRecord,
   tipRecipient: Address,
-  session: WithdrawSession,
+  chain: WithdrawSession["page"]["chain"],
+  { wallet, account }: ReleaseServices,
 ): Promise<WithdrawArgs> {
   const {
     portal: portalAddress,
     l2Token,
     executor,
   } = record.deployment as Required<NonNullable<WithdrawalRecord["deployment"]>>
-  const l1 = session.page.chain.l1Client()
+  const l1 = chain.l1Client()
   const [portal, signer] = await Promise.all([
-    session.page.chain.portalDomain(portalAddress).read(),
-    session.page.chain.teeSignerOfToken(l2Token),
+    chain.portalDomain(portalAddress).read(),
+    chain.teeSignerOfToken(l2Token),
   ])
   const args = { burnTxHash: record.l2TxHash!, tipRecipient }
   if (record.finalizationRequest) {
-    const { node } = await session.wallet.ready()
     return buildBurnReleaseArgs(
-      { node, signer, portal, executor, l1 },
+      { node: wallet.node, signer, portal, executor, l1 },
       { ...args, finalizationRequest: record.finalizationRequest },
     )
   }
-  const [wallet, account] = await Promise.all([session.wallet.ready(), session.account!.ready()])
   return buildBurnReleaseArgs(
     { node: wallet.node, wallet, signer, portal, executor, l1 },
-    { ...args, owner: account.getAddress() },
+    { ...args, owner: account!.getAddress() },
   )
 }
 
@@ -332,5 +480,11 @@ function bearerRecoverer(
       }
       return await walletClient.signMessage({ account: connected, message: { raw: digest } })
     },
+  }
+}
+
+declare module "@obsidion/front-core/headless" {
+  interface SessionParts {
+    executorRelease: ExecutorReleases
   }
 }

@@ -29,6 +29,8 @@ describe("selectFeed: holding moves", () => {
       phase: "finalizing_l1",
       minedAt: NOW - HOUR,
       startTime: NOW - HOUR,
+      // Proven within a withdrawal's wait, so its release is not late yet.
+      phaseEnteredAt: NOW - HOUR / 2,
       endTime: undefined,
     })
     const replayedBurn = burn({
@@ -155,6 +157,13 @@ describe("selectFeed: holding moves", () => {
     expect(feedOf({ movesReplayed: false }, { activating: true }).savings.hydrated).toBe(true)
     expect(feedOf({ movesReplayed: true }).savings.hydrated).toBe(true)
     expect(feedOf({ moves: [move()], movesReplayed: false }).savings.hydrated).toBe(true)
+  })
+
+  it("holds Savings' history as loading until its burns are read and the boot sync has replayed it", () => {
+    const moves = [move()]
+    expect(feedOf({ moves, withdrawalsHydrated: false }).savings.hydrated).toBe(false)
+    expect(feedOf({ moves, syncing: true }).savings.hydrated).toBe(false)
+    expect(feedOf({ moves, syncing: true }, { activating: true }).savings.hydrated).toBe(true)
   })
 
   it("opens a move from the notification of its burn", () => {

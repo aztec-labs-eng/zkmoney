@@ -1,25 +1,26 @@
-import { createRequire } from "node:module"
 import { relative } from "node:path"
 import { fileURLToPath } from "node:url"
 import type * as Preset from "@docusaurus/preset-classic"
 import type { Config } from "@docusaurus/types"
 import { buildTarget } from "./src/buildTarget"
-import { assertNoReviewComments, writeFaqDoc } from "./src/content"
-import { docPages } from "./src/docs"
+import { assertNoReviewComments, writeFaqDoc, writeMarkdownCopies } from "./src/content"
+import { docPages, sectionNext } from "./src/docs"
 import { showDrafts } from "./src/env"
 import { describe } from "./src/llms"
 import sitePlugin from "./src/sitePlugin"
 import { SITE_ORIGIN } from "./src/site"
 
 const CONTENT_DIR = fileURLToPath(new URL("./content", import.meta.url))
-// Inter, self-hosted, for the docs' text and headings. The brand keeps Sen.
-const INTER_CSS = createRequire(import.meta.url).resolve("@fontsource-variable/inter")
+/** Generated: every page's markdown, served at its route plus `.md`. */
+const MARKDOWN_DIR = fileURLToPath(new URL("./generated-markdown", import.meta.url))
 
 const target = buildTarget(process.env)
 if (target === "production") assertNoReviewComments(CONTENT_DIR)
 
 const faqOptions = { showDrafts: showDrafts(process.env) }
 const pages = docPages({ faq: writeFaqDoc(CONTENT_DIR, faqOptions) })
+writeMarkdownCopies(CONTENT_DIR, MARKDOWN_DIR, pages)
+const nextAfterSectionStart = sectionNext(pages)
 const pageByFile = new Map(pages.map((page) => [`${page.id}.md`, page]))
 
 const config: Config = {
@@ -27,6 +28,7 @@ const config: Config = {
   favicon: "favicon.png",
   url: SITE_ORIGIN,
   baseUrl: "/",
+  staticDirectories: ["static", MARKDOWN_DIR],
   titleDelimiter: "—",
   onBrokenLinks: "throw",
   onBrokenAnchors: "throw",
@@ -55,6 +57,9 @@ const config: Config = {
           sidebar_label: page.nav.label,
           tab_title: page.title,
           description: describe(params.fileContent),
+          ...(nextAfterSectionStart.has(page.id)
+            ? { pagination_next: nextAfterSectionStart.get(page.id) }
+            : {}),
         },
       }
     },
@@ -74,7 +79,6 @@ const config: Config = {
         blog: false,
         theme: {
           customCss: [
-            INTER_CSS,
             "../design-system/fonts/fonts.css",
             "../design-system/src/styles/styles.css",
             "./src/css/custom.css",
@@ -102,12 +106,14 @@ const config: Config = {
     ],
   ],
 
-  plugins: [(context) => sitePlugin(context, { pages, faq: faqOptions })],
+  plugins: [
+    (context) => sitePlugin(context, { pages, faq: faqOptions, markdownDir: MARKDOWN_DIR }),
+  ],
 
   clientModules: ["./src/docsHostRoot.ts", "./src/metricsClient.ts"],
 
   themeConfig: {
-    colorMode: { defaultMode: "dark", disableSwitch: true, respectPrefersColorScheme: false },
+    colorMode: { defaultMode: "light", disableSwitch: false, respectPrefersColorScheme: false },
     navbar: {
       title: "zk.money",
       // The brand opens the docs index, which is the home page.
@@ -124,14 +130,14 @@ const config: Config = {
     },
     docs: { sidebar: { hideable: false } },
     tableOfContents: { minHeadingLevel: 2, maxHeadingLevel: 3 },
-    // Monochrome code on a faint panel, as the pages always had: no syntax colors.
+    // Monochrome code on the theme's card surface: no syntax colors.
     prism: {
       theme: {
-        plain: { color: "#bfc2d7", backgroundColor: "rgba(255, 255, 255, 0.06)" },
+        plain: { color: "var(--text-primary)", backgroundColor: "var(--surface-card)" },
         styles: [],
       },
       darkTheme: {
-        plain: { color: "#bfc2d7", backgroundColor: "rgba(255, 255, 255, 0.06)" },
+        plain: { color: "var(--text-primary)", backgroundColor: "var(--surface-card)" },
         styles: [],
       },
     },

@@ -61,7 +61,7 @@ export const ValidAddress: Story = {
 /** `icon` and `action`: a note about something still to happen, with the one thing to do about it. */
 export const WithAction: Story = {
   args: {
-    icon: "clock-outline",
+    icon: "clock",
     children: "Waiting for @ada to confirm",
     action: { title: "Remind", onClick: () => {} },
   },

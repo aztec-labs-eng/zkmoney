@@ -17,6 +17,8 @@ export interface Fact {
   value: ReactNode
   /** Breakdown behind an info icon beside the label. */
   hint?: FactHint
+  /** Beside the label in place of a hint, such as a flow's own info button. */
+  info?: ReactNode
   /** A line under the fact, across the box, as what a fee includes. */
   note?: ReactNode
   /** What the value is made of, in a box under the row that its chevron folds; open at first. */
@@ -190,6 +192,7 @@ export function FactBox({ facts, head, layout = "split", summary }: FactBoxProps
           <dt className="zkm-fact-box__label">
             {fact.label}
             {fact.hint && <FactHintButton hint={fact.hint} />}
+            {fact.info}
           </dt>
           <dd className="zkm-fact-box__value">{fact.value}</dd>
           {fact.note !== undefined && <dd className="zkm-fact-box__note">{fact.note}</dd>}
@@ -229,14 +232,29 @@ export interface InfoBoxProps {
   icon?: IconName
   /** A small button at the end of the box, for the one thing the note lets you do. */
   action?: { title: string; onClick: () => void; disabled?: boolean }
+  /** "status" for a note that appears in answer to something, so a screen reader says it. */
+  role?: "note" | "status"
+  testId?: string
 }
 
-/** A boxed note under a sheet's lead: calm blue-gray, pink when something went wrong, or green
+/** A boxed note under a sheet's lead: indigo, pink when something went wrong, or green
  *  for a check that passed. */
-export function InfoBox({ title, children, tone = "note", icon, action }: InfoBoxProps) {
+export function InfoBox({
+  title,
+  children,
+  tone = "note",
+  icon,
+  action,
+  role = "note",
+  testId,
+}: InfoBoxProps) {
   const toneClass = tone === "note" ? "" : ` zkm-info-box--${tone}`
   return (
-    <div className={`zkm-info-box${toneClass}${action ? " zkm-info-box--action" : ""}`} role="note">
+    <div
+      className={`zkm-info-box${toneClass}${action ? " zkm-info-box--action" : ""}`}
+      role={role}
+      data-testid={testId}
+    >
       <Icon
         name={
           icon ??
@@ -244,7 +262,7 @@ export function InfoBox({ title, children, tone = "note", icon, action }: InfoBo
             ? "alert-fill"
             : tone === "success"
             ? "check-circle"
-            : "information-fill")
+            : "information-line")
         }
         size={16}
         className="zkm-info-box__icon"
@@ -315,7 +333,12 @@ export function ChoiceCard({
           disabled={disabled}
           onChange={() => onChange(value)}
         />
-        <span className="zkm-choice-card__radio" aria-hidden />
+        <span
+          className={["zkm-choice-card__radio zkm-radio", checked && "zkm-radio--on"]
+            .filter(Boolean)
+            .join(" ")}
+          aria-hidden
+        />
         <span className="zkm-choice-card__text">
           <span className="zkm-choice-card__title-row">
             <span className="zkm-choice-card__label">{label}</span>

@@ -41,6 +41,9 @@ export const PREF_KEYS = {
   hidePaylinkInfo: "webwallet.hide-paylink-info",
   ticketIntroSeen: "webwallet.ticket-intro-seen",
   localPasskeyHintShown: "webwallet.local-passkey-hint-shown",
+  wrappedDismissed: "webwallet.wrapped-2026-dismissed",
+  investNewSeen: "webwallet.invest-eth-new-seen",
+  ethNoticeDismissed: "webwallet.eth-notice-dismissed",
 } as const
 
 export const DEVICE_KEYS = {
@@ -55,6 +58,7 @@ export const DEVICE_KEYS = {
   pendingDeposits: "webwallet.pendingDeposits",
   unresolvedPayments: UNRESOLVED_PAYMENTS_KEY,
   lastDepositNetwork: "webwallet.deposit.lastNetwork",
+  lastWithdrawNetwork: "webwallet.withdraw.lastNetwork",
   walletOpenedOn: "webwallet.wallet-opened-on",
   ...PREF_KEYS,
 } as const
@@ -75,6 +79,12 @@ type Prefs = {
   ticketIntroSeen: boolean
   /** Signature attempts the local passkey hint accompanied. */
   localPasskeyHintShown: number
+  /** The 2026 Wrapped pill was dismissed on this device. */
+  wrappedDismissed: boolean
+  /** Investments was opened on this device since ETH arrived there, so its New marks are gone. */
+  investNewSeen: boolean
+  /** The ETH in Investments pill was dismissed on this device. */
+  ethNoticeDismissed: boolean
 }
 
 const PREF_DEFAULTS: Prefs = {
@@ -85,6 +95,9 @@ const PREF_DEFAULTS: Prefs = {
   hidePaylinkInfo: false,
   ticketIntroSeen: false,
   localPasskeyHintShown: 0,
+  wrappedDismissed: false,
+  investNewSeen: false,
+  ethNoticeDismissed: false,
 }
 
 const flag = (raw: string) =>
@@ -121,6 +134,9 @@ const READS: { [P in Pref]: (raw: string) => Prefs[P] | undefined } = {
   hidePaylinkInfo: flag,
   ticketIntroSeen: flag,
   localPasskeyHintShown: count,
+  wrappedDismissed: flag,
+  investNewSeen: flag,
+  ethNoticeDismissed: flag,
 }
 const PREFS = Object.keys(PREF_KEYS) as Pref[]
 const PREF_BY_KEY: ReadonlyMap<string, Pref> = new Map(PREFS.map((p) => [PREF_KEYS[p], p]))

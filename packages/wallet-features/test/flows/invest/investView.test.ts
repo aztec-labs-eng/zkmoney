@@ -12,7 +12,6 @@ import {
   selectDayMove,
   selectPriceView,
   selectRangeMove,
-  unitsUsd,
   worthMove,
 } from "../../../src/flows/invest/investView"
 import { formatDateLabel, formatTimeLabel } from "../../../src/dateLabels"
@@ -68,22 +67,6 @@ describe("dayMove", () => {
     [0, { direction: "flat", usd: "$0.00", percent: "0.00" }],
   ] as const)("reads a change of %s hundredths of a percent as dollars moved", (change, move) => {
     expect(dayMove(PRICE, change)).toEqual(move)
-  })
-})
-
-describe("unitsUsd", () => {
-  const E13 = 10n ** 13n
-
-  it.each([
-    // The 0.00007 ETH protocol fee at $1,729.25.
-    [7n * E13, "$0.12"],
-    [50_000n * E13, "$864.62"],
-  ])("prices %s wei at the asset's price", (units, usd) => {
-    expect(unitsUsd(units, 18, PRICE)).toBe(usd)
-  })
-
-  it("names no worth while the price is unread", () => {
-    expect(unitsUsd(7n * E13, 18, undefined)).toBeUndefined()
   })
 })
 
@@ -172,14 +155,33 @@ describe("day moves of what is held", () => {
 })
 
 describe("lineFigure", () => {
+  const read = { syncing: false, readThisSession: true }
+  const syncing = { syncing: true, readThisSession: true }
+  const cached = { syncing: false, readThisSession: false }
+  const held = { units: 10n ** 18n, value: 5n }
   it.each([
-    ["hidden", { units: 10n ** 18n, value: 5n }, true, { kind: "hidden" }],
-    ["its worth", { units: 10n ** 18n, value: 5n }, false, { kind: "worth", usd: 5n }],
-    ["nothing worth while none is held", { units: 0n }, false, { kind: "worth", usd: 0n }],
-    ["unpriced while held and not priced", { units: 10n ** 18n }, false, { kind: "unpriced" }],
-    ["nothing while unread", {}, false, undefined],
-  ])("shows %s", (_, line, hidden, expected) => {
-    expect(lineFigure(line, hidden)).toEqual(expected)
+    ["hidden", held, true, read, { kind: "hidden" }],
+    ["its worth, final", held, false, read, { kind: "worth", usd: 5n, final: true }],
+    ["its worth while syncing, not final", held, false, syncing, { kind: "worth", final: false }],
+    ["a cached worth, not final", held, false, cached, { kind: "worth", final: false }],
+    ["nothing worth while none is held", { units: 0n }, false, read, { kind: "worth", usd: 0n }],
+    [
+      "unpriced once the price failed",
+      { units: 10n ** 18n, priceFailed: true },
+      false,
+      read,
+      { kind: "unpriced" },
+    ],
+  ] as const)("shows %s", (_, line, hidden, sync, expected) => {
+    expect(lineFigure(line, hidden, sync)).toMatchObject(expected)
+  })
+
+  it.each([
+    ["none is found yet in the sync", { units: 0n }, syncing],
+    ["the price is still read", { units: 10n ** 18n }, read],
+    ["the units are unread", {}, read],
+  ] as const)("shows nothing while %s", (_, line, sync) => {
+    expect(lineFigure(line, false, sync)).toBeUndefined()
   })
 })
 

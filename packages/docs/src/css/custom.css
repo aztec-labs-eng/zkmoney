@@ -1,71 +1,212 @@
-/* docs.zk.money. Tokens and the Sen font come from the design system (styles.css); Docusaurus's
-   Infima theme reads them here. The docs' text and headings are Inter, which reads better than Sen
-   in long pages; the brand stays in Sen. The site is dark only. */
+/* docs.zk.money, styled after the zk.money homepage: light by default, Sen for all text, the
+   indigo accent and flat gray cards. Color tokens, both themes and the Sen font come from the
+   design system (styles.css, fonts.css); Docusaurus's Infima theme reads them here. */
 
-html[data-theme="dark"] {
-  /* The docs' accent is the design system's primary text color: white active states and links,
-     secondary gray prose. */
-  --ifm-color-primary: var(--text-primary, #fdfdfd);
-  --ifm-color-primary-dark: #e4e4e4;
-  --ifm-color-primary-darker: #d7d7d7;
-  --ifm-color-primary-darkest: #b1b1b1;
-  --ifm-color-primary-light: #ffffff;
-  --ifm-color-primary-lighter: #ffffff;
-  --ifm-color-primary-lightest: #ffffff;
-  --ifm-background-color: var(--surface-dark, #070707);
-  --ifm-background-surface-color: var(--surface-dark, #070707);
-  --ifm-font-color-base: var(--text-secondary, #bfc2d7);
-  --ifm-heading-color: var(--text-primary, #fdfdfd);
-  --ifm-font-family-base: "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-    sans-serif;
-  --ifm-heading-font-family: var(--ifm-font-family-base);
+html[data-theme="dark"],
+html[data-theme="light"] {
+  --ifm-background-color: var(--surface-dark);
+  --ifm-background-surface-color: var(--surface-dark);
+  --ifm-font-color-base: var(--text-secondary);
+  --ifm-heading-color: var(--text-primary);
+  --ifm-font-family-base: var(--font-body);
+  --ifm-heading-font-family: var(--font-display);
   --ifm-heading-font-weight: 600;
   --ifm-font-family-monospace: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --ifm-link-color: var(--text-primary, #fdfdfd);
-  --ifm-link-hover-color: var(--text-primary, #fdfdfd);
-  --ifm-toc-border-color: var(--border-hairline, rgba(255, 255, 255, 0.08));
-  --ifm-hr-background-color: rgba(255, 255, 255, 0.12);
-  --ifm-table-border-color: rgba(255, 255, 255, 0.1);
+  --ifm-toc-border-color: var(--border-panel);
+  --ifm-hr-background-color: var(--border-panel);
+  --ifm-table-border-color: var(--border-panel);
   --ifm-table-stripe-background: transparent;
-  --ifm-code-background: rgba(255, 255, 255, 0.08);
+  --ifm-code-background: rgba(var(--ink-rgb), 0.07);
   --ifm-code-font-size: 90%;
-  --ifm-code-border-radius: 4px;
+  --ifm-code-border-radius: var(--radius-4);
   --ifm-code-padding-horizontal: 5px;
   --ifm-code-padding-vertical: 1px;
   --ifm-pre-line-height: 1.65;
-  --ifm-navbar-background-color: rgba(7, 7, 7, 0.85);
-  --ifm-navbar-search-input-background-color: rgba(255, 255, 255, 0.04);
-  --ifm-navbar-search-input-color: var(--text-primary, #fdfdfd);
-  --ifm-navbar-search-input-placeholder-color: #8a8a8a;
-  --ifm-navbar-shadow: 0 1px 0 var(--border-hairline, rgba(255, 255, 255, 0.08));
-  --ifm-navbar-link-color: var(--text-secondary, #bfc2d7);
-  --ifm-navbar-link-hover-color: var(--text-primary, #fdfdfd);
-  --ifm-menu-color: var(--text-secondary, #bfc2d7);
-  --ifm-menu-color-active: var(--text-primary, #fdfdfd);
-  --ifm-menu-color-background-active: rgba(255, 255, 255, 0.09);
-  --ifm-menu-color-background-hover: rgba(255, 255, 255, 0.06);
-  --ifm-pagination-nav-color-hover: var(--text-primary, #fdfdfd);
-  --docusaurus-highlighted-code-line-bg: rgba(255, 255, 255, 0.08);
-  --search-local-modal-background: var(--surface-sheet, #212121);
-  --search-local-hit-background: var(--surface-raised, #2c2c2c);
-  --search-local-hit-active-color: var(--surface-dark, #070707);
-  --search-local-input-active-border-color: rgba(255, 255, 255, 0.28);
+  --ifm-navbar-shadow: 0 1px 0 var(--border-header);
+  --ifm-navbar-link-color: var(--text-secondary);
+  --ifm-navbar-link-hover-color: var(--text-primary);
+  --ifm-navbar-search-input-background-color: var(--surface-faint);
+  --ifm-navbar-search-input-color: var(--text-primary);
+  --ifm-navbar-search-input-placeholder-color: var(--text-muted);
+  --ifm-menu-color: var(--text-secondary);
+  --ifm-menu-color-active: var(--text-primary);
+  --ifm-menu-color-background-active: rgba(var(--ink-rgb), 0.06);
+  --ifm-menu-color-background-hover: rgba(var(--ink-rgb), 0.03);
+  --ifm-pagination-nav-color-hover: var(--border-accent);
+  --docusaurus-highlighted-code-line-bg: rgba(var(--ink-rgb), 0.08);
+  --search-local-modal-background: var(--surface-sheet);
+  --search-local-hit-background: var(--surface-raised);
+  --search-local-hit-color: var(--text-primary);
+  --search-local-muted-color: var(--text-muted);
+  --search-local-hit-active-color: var(--on-brand-text-primary);
+  --search-local-highlight-color: var(--accent-indigo);
+  --search-local-input-active-border-color: var(--accent-indigo);
 }
 
+html[data-theme="dark"] {
+  --ifm-color-primary: var(--link-from);
+  --ifm-color-primary-dark: #6f6cfe;
+  --ifm-color-primary-darker: #625efe;
+  --ifm-color-primary-darkest: #3c37fd;
+  --ifm-color-primary-light: #a3a1fe;
+  --ifm-color-primary-lighter: #b0aeff;
+  --ifm-color-primary-lightest: #d7d6ff;
+  --ifm-link-color: var(--link-from);
+  --ifm-link-hover-color: var(--accent-indigo-text);
+}
+
+/* The homepage's accent, #5762ea, with Infima's shades of it. */
+html[data-theme="light"] {
+  --ifm-color-primary: var(--link-from);
+  --ifm-color-primary-dark: #3a47e6;
+  --ifm-color-primary-darker: #2c3ae5;
+  --ifm-color-primary-darkest: #1926c8;
+  --ifm-color-primary-light: #747dee;
+  --ifm-color-primary-lighter: #828aef;
+  --ifm-color-primary-lightest: #adb2f5;
+  --ifm-link-color: var(--link-from);
+  --ifm-link-hover-color: var(--accent-indigo-text);
+  --search-local-hit-background: var(--surface-card);
+}
+
+::selection {
+  background: color-mix(in srgb, var(--ifm-color-primary) 25%, transparent);
+  color: var(--text-primary);
+}
+
+:focus-visible {
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: 2px;
+}
+
+/* ---- Navbar ---- */
+
+/* The frosted glass lives on ::before rather than .navbar itself, so .navbar never becomes a
+   containing block for its position:fixed mobile drawer (.navbar-sidebar) and backdrop. */
 .navbar {
-  backdrop-filter: blur(12px);
+  background: transparent;
 }
 
+.navbar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--glass-header);
+  backdrop-filter: saturate(1.6) blur(18px);
+  -webkit-backdrop-filter: saturate(1.6) blur(18px);
+  pointer-events: none;
+}
+
+/* The homepage's regular-weight wordmark. */
 .navbar__title {
-  color: var(--text-primary, #fdfdfd);
+  color: var(--text-primary);
   font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 400;
+  letter-spacing: -0.025em;
 }
 
+.navbar__link--active {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* Search field styled like @obsidion/web-ds SearchField. */
 .navbar__search-input {
-  border: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.08));
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-12);
   font-family: inherit;
   font-size: 13px;
+  transition: box-shadow 0.15s ease, border-color 0.15s ease;
 }
+
+.navbar__search-input:focus {
+  border-color: var(--accent-indigo);
+  box-shadow: var(--shadow-field-focus);
+  outline: none;
+}
+
+/* Keep highlighted match text readable on inactive dark search rows. */
+html[data-theme="dark"] [class*="hitWrapper"] mark {
+  color: var(--accent-indigo-text);
+}
+
+/* Theme switch button styled as a soft rounded control matching TopNavIconButton. */
+.navbar__items button[class*="toggleButton"] {
+  border-radius: var(--radius-12);
+  color: var(--text-secondary);
+}
+
+.navbar__items button[class*="toggleButton"]:hover {
+  background: rgba(var(--ink-rgb), 0.06);
+  color: var(--text-primary);
+}
+
+/* ---- Sidebar ---- */
+
+.theme-doc-sidebar-container {
+  background: var(--surface-card);
+  border-right: 1px solid var(--border-panel) !important;
+}
+
+.navbar-sidebar {
+  background: var(--surface-sheet);
+}
+
+/* The sidebar's group titles: labels, not links, as every group stays open. */
+.theme-doc-sidebar-item-category-level-1 > .menu__list-item-collapsible,
+.theme-doc-sidebar-item-category-level-1 > .menu__list-item-collapsible:hover {
+  background: none;
+}
+
+.theme-doc-sidebar-menu .menu__link {
+  border-radius: var(--radius-10);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.4;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+/* Highlight only the active leaf doc link, never its non-clickable parent group label. */
+.theme-doc-sidebar-item-link > .menu__link--active {
+  font-weight: 600;
+}
+
+/* A section heading links to its first page; only that page's own row shows as active. */
+.theme-doc-sidebar-item-category-level-2 > .menu__list-item-collapsible--active {
+  background: none;
+}
+
+/* Group titles read as the homepage's eyebrow labels. */
+.theme-doc-sidebar-item-category-level-1 > .menu__list-item-collapsible > .menu__link {
+  background: none;
+  color: var(--ifm-color-primary);
+  cursor: default;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+/* On the light sidebar surface, indigo-600 keeps AA contrast at 12px. */
+html[data-theme="light"]
+  .theme-doc-sidebar-item-category-level-1
+  > .menu__list-item-collapsible
+  > .menu__link {
+  color: var(--accent-indigo-text);
+}
+
+.theme-doc-sidebar-item-category-level-1 > .menu__list {
+  padding-left: 0;
+}
+
+.theme-doc-sidebar-item-category-level-1 + .theme-doc-sidebar-item-category-level-1 {
+  margin-top: 14px;
+}
+
+/* ---- Article prose ---- */
 
 .theme-doc-markdown {
   font-size: 16px;
@@ -80,6 +221,7 @@ html[data-theme="dark"] {
 
 .markdown > h2 {
   --ifm-h2-font-size: 22px;
+  letter-spacing: -0.015em;
 }
 
 .markdown > h3 {
@@ -88,21 +230,25 @@ html[data-theme="dark"] {
 
 .markdown :not(pre) > code {
   border: 0;
+  color: var(--text-primary);
 }
 
-.markdown pre {
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 8px;
+/* A flat card, as on the homepage. Docusaurus's code block reads these variables, and its own rule
+   loads after this file. */
+.theme-code-block {
+  --ifm-global-shadow-lw: none;
+  --ifm-code-border-radius: var(--radius-16);
+  --ifm-pre-border-radius: var(--radius-16);
 }
 
 .markdown pre code {
   font-size: 13px;
 }
 
-/* A docs table reads like the enclave images table: left-aligned, one hairline a row. */
+/* A docs table reads with left-aligned cells and one hairline per row. */
 .markdown table {
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .markdown table thead tr,
@@ -114,60 +260,116 @@ html[data-theme="dark"] {
 .markdown th,
 .markdown td {
   border: 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid var(--border-panel);
   padding: 8px 16px 8px 0;
   text-align: left;
   vertical-align: top;
 }
 
 .markdown th {
-  color: var(--text-primary, #fdfdfd);
-  font-weight: 500;
+  color: var(--text-primary);
+  font-weight: 600;
 }
 
-/* Article links read as the old pages did: white, underlined, with room under the line. */
+/* The Trust scorecard keeps each dimension and its rating on one line, and only Details wraps.
+   On a phone, Details moves under the other two. */
+.trust-scorecard th:nth-child(-n + 2),
+.trust-scorecard td:nth-child(-n + 2) {
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .trust-scorecard tr {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    border-bottom: 1px solid var(--border-panel);
+  }
+
+  .trust-scorecard th,
+  .trust-scorecard td {
+    border-bottom: 0;
+  }
+
+  .trust-scorecard th:nth-child(3),
+  .trust-scorecard td:nth-child(3) {
+    grid-column: 1 / -1;
+    padding-top: 0;
+  }
+}
+
+/* Article links use the web wallet's indigo link accent with a subtle underline. */
 .markdown a,
 .not-found-link {
   text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
   text-underline-offset: 3px;
+  transition: color 0.15s ease, text-decoration-color 0.15s ease;
+}
+
+.markdown a:hover,
+.not-found-link:hover {
+  text-decoration-color: currentColor;
 }
 
 .markdown strong {
-  color: var(--text-primary, #fdfdfd);
+  color: var(--text-primary);
 }
 
 .markdown span[id]:empty {
   scroll-margin-top: var(--ifm-navbar-height);
 }
 
-/* The sidebar's group titles: labels, not links, as every group stays open. */
-.theme-doc-sidebar-item-category-level-1 > .menu__list-item-collapsible,
-.theme-doc-sidebar-item-category-level-1 > .menu__list-item-collapsible:hover {
+.markdown blockquote {
+  border-left: 3px solid var(--ifm-color-primary);
+  background: var(--surface-card);
+  border-radius: 0 var(--radius-16) var(--radius-16) 0;
+  padding: 12px 16px;
+  color: var(--text-secondary);
+}
+
+/* ---- Pagination & Table of contents ---- */
+
+.pagination-nav__link {
+  border: 1px solid transparent;
+  border-radius: var(--radius-16);
+  background: var(--surface-card);
+  transition: border-color 0.15s ease;
+}
+
+.pagination-nav__link:hover {
+  border-color: var(--ifm-color-primary);
+}
+
+.pagination-nav__sublabel {
+  color: var(--text-label);
+}
+
+.pagination-nav__label {
+  color: var(--text-primary);
+  font-family: var(--font-display);
+}
+
+.pagination-nav__link--prev .pagination-nav__label::before,
+.pagination-nav__link--next .pagination-nav__label::after {
+  content: none;
+}
+
+.table-of-contents__link {
+  color: var(--text-muted);
+}
+
+.table-of-contents__link:hover,
+.table-of-contents__link--active {
+  color: var(--ifm-link-color);
+  font-weight: 500;
+}
+
+.table-of-contents code {
+  border: 0;
   background: none;
-}
-
-.theme-doc-sidebar-menu .menu__link {
-  font-size: 14px;
-  font-weight: 400;
-  line-height: 1.4;
-}
-
-.theme-doc-sidebar-item-category-level-1 > .menu__list-item-collapsible > .menu__link {
-  background: none;
-  color: #8a8a8a;
-  cursor: default;
-  font-size: 14px;
-  font-weight: 400;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.theme-doc-sidebar-item-category-level-1 > .menu__list {
-  padding-left: 0;
-}
-
-.theme-doc-sidebar-item-category-level-1 + .theme-doc-sidebar-item-category-level-1 {
-  margin-top: 12px;
+  padding: 0;
+  font-size: 0.92em;
+  color: inherit;
 }
 
 /* A flag or a mode is one token: it wraps the cell, never itself. */
@@ -182,13 +384,20 @@ html[data-theme="dark"] {
   vertical-align: middle;
   margin-left: 0.5em;
   padding: 0.1em 0.5em;
-  border: 1px solid var(--text-tertiary, #8a8a8a);
-  border-radius: 999px;
-  color: var(--text-tertiary, #8a8a8a);
+  border: 1px solid var(--border-panel);
+  border-radius: var(--radius-full);
+  color: var(--text-muted);
   font-size: 0.55em;
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+/* A FAQ contents group label: body text, so the list under it reads as its section. */
+.markdown .dlw-faq-group {
+  margin: 1.5em 0 0.5em;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .dlw-images {
@@ -206,12 +415,12 @@ html[data-theme="dark"] {
 .dlw-images td {
   text-align: left;
   vertical-align: top;
-  padding: var(--space-8, 8px) var(--space-12, 12px) var(--space-8, 8px) 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  padding: var(--space-8) var(--space-12) var(--space-8) 0;
+  border-bottom: 1px solid var(--border-panel);
 }
 
 .dlw-images th {
-  color: var(--text-primary, #fdfdfd);
+  color: var(--text-primary);
   font-weight: 500;
 }
 
@@ -220,9 +429,32 @@ html[data-theme="dark"] {
 }
 
 .dlw-images__hash {
-  margin-top: var(--space-4, 4px);
+  margin-top: var(--space-4);
 }
 
 .dlw-images__muted {
-  color: var(--text-tertiary, #8a8a8a);
+  color: var(--text-muted);
+}
+
+/* Copy as Markdown and View as Markdown, above each page's title. */
+.dlw-markdown-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 16px;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+
+.dlw-markdown-actions button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ifm-link-color);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dlw-markdown-actions button:hover,
+.dlw-markdown-actions a:hover {
+  text-decoration: underline;
 }

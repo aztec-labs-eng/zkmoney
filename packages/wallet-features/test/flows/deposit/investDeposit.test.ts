@@ -12,8 +12,15 @@ import {
   selectInvestDepositFunds,
   selectInvestDepositLimits,
   selectInvestDepositOutcome,
+  selectBridgeInvested,
   selectInvestCoins,
 } from "../../../src/flows/deposit/investDeposit"
+import {
+  bridgeLanding,
+  bridgeLandingWaits,
+  bridgeOutput,
+  bridgeRoutes,
+} from "../../../src/flows/deposit/bridgeChains"
 
 const E18 = 10n ** 18n
 const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
@@ -21,6 +28,8 @@ const WBTC = "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599"
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 const NATIVE = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
 const CBBTC = "0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf"
+const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+const USDT = "0xdAC17F958D2ee523a2206206994597C13D831ec7"
 
 const coin = (address: string, symbol: string, settlesIn = address): DepositTokenOption =>
   ({
@@ -90,6 +99,67 @@ describe("selectInvestCoins", () => {
     ["nothing while the account settles its name", [line(WETH)], [], true, []],
   ])("lists %s", (_, lines, offered, settling, expected) => {
     expect(symbols(lines, { options }, offered, settling)).toEqual(expected)
+  })
+})
+
+describe("a bridge-in to an investing coin", () => {
+  const options = [coin(DAI, "DAI"), coin(WETH, "WETH"), coin(NATIVE, "ETH", WETH)]
+  const wallet = [coin(DAI, "DAI"), coin(USDC, "USDC", DAI), coin(USDT, "USDT", DAI)]
+  const invested = selectInvestCoins([{ asset: asset(WETH) }], { options }, wallet, false).map(
+    (c) => c.coin,
+  )
+
+  it("lands Base's native ETH in Investments, asked for by the zero address and filled as WETH", () => {
+    const BASE_ETH = { symbol: "ETH" }
+    const routes = bridgeRoutes({ chains: [{ chainId: 10, in: [BASE_ETH] }] }, wallet, { invested })
+    expect(routes.map((route) => route.tokens.map((t) => t.symbol))).toEqual([["ETH"]])
+    const landing = bridgeLanding(wallet, BASE_ETH, invested)
+    expect(landing?.address).toBe("0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE")
+    expect(bridgeOutput(landing!)).toEqual({
+      token: "0x0000000000000000000000000000000000000000",
+      filled: "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+    })
+  })
+
+  // The investing assets' read is pending or failed: the invest lines are empty, as they are when no
+  // asset takes ETH, so the landing must come from the read's status, not from the empty lines.
+  const BASE_ETH = { symbol: "ETH" }
+  const landingWhile = (lines: { asset: SpotAsset }[], read: "pending" | "ready" | "failed") =>
+    bridgeLanding(
+      wallet,
+      BASE_ETH,
+      selectBridgeInvested(selectInvestCoins(lines, { options }, wallet, false), read, false),
+    )
+
+  it.each(["pending", "failed"] as const)(
+    "never lands Base's native ETH in Wallet while the investing assets' read is %s",
+    (read) => {
+      expect(landingWhile([], read)).toBeUndefined()
+      expect(bridgeLandingWaits(BASE_ETH, selectBridgeInvested([], read, false))).toBe(true)
+    },
+  )
+
+  it("lands it in Investments once the read answers, and in Wallet when no asset takes ETH", () => {
+    expect(landingWhile([{ asset: asset(WETH) }], "ready")?.symbol).toBe("ETH")
+    expect(landingWhile([], "ready")?.symbol).toBe("USDC")
+  })
+
+  it("lands it in Wallet at once while the account owes or claims its name", () => {
+    const invested = selectBridgeInvested([], "pending", true)
+    expect(bridgeLanding(wallet, BASE_ETH, invested)?.symbol).toBe("USDC")
+  })
+
+  it("never holds a contract token named ETH, which lands as USDC", () => {
+    const AVALANCHE_WETH = { symbol: "ETH", address: "0x49D5c2BdFfac6CE2BFdB6640F4F80f226bc10bAB" }
+    expect(bridgeLandingWaits(AVALANCHE_WETH, "failed")).toBe(false)
+    expect(bridgeLanding(wallet, AVALANCHE_WETH, "failed")?.symbol).toBe("USDC")
+  })
+
+  it("still lists ETH-only chains while the read is unanswered", () => {
+    const routes = bridgeRoutes({ chains: [{ chainId: 4663, in: [BASE_ETH] }] }, wallet, {
+      invested: "pending",
+    })
+    expect(routes.map((route) => route.tokens.map((t) => t.symbol))).toEqual([["ETH"]])
   })
 })
 

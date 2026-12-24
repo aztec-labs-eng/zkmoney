@@ -4,7 +4,7 @@
  * SIPA's funding — the deposit rail, the registration tick, the manual sweep — asks here and gets
  * the same answer.
  */
-import { getAddress, zeroAddress, type Address, type Hash, type PublicClient } from "viem"
+import { erc20Abi, getAddress, zeroAddress, type Address, type Hash, type PublicClient } from "viem"
 import { SIPA_SWAP_MAX_SLIPPAGE_BPS } from "@obsidion/core/constants"
 import { NATIVE_ETH as ROUTE_ETH } from "@obsidion/l1-contracts/deposit_tokens.js"
 import {
@@ -86,6 +86,49 @@ export interface SipaFundingRoute {
   txAmountCap: bigint
 }
 
+/**
+ * `sipa`'s funding in `token` against its row's fee and cap. Ether the SIPA wraps into `settlesIn`
+ * counts with the `settlesIn` it holds, since its sweep wraps the ether and then forwards the
+ * whole row-token balance. Without ether that sweep reverts, so the route then holds nothing.
+ */
+export async function readSipaTokenFunding(
+  publicClient: PublicClient,
+  params: {
+    sipa: Address
+    token: Address
+    settlesIn?: Address
+    fee: bigint
+    txAmountCap: bigint
+    balanceScale?: bigint
+    /** Balances already read, keyed by lowercased token; a missing one is read here. */
+    balances?: ReadonlyMap<string, bigint>
+  },
+): Promise<SipaFundingStatus> {
+  const { sipa, token, settlesIn, balances } = params
+  const status = (balance: bigint | undefined) =>
+    readSipaFundingStatus(publicClient as never, {
+      sipa: sipa as never,
+      token: token as never,
+      fee: params.fee,
+      txAmountCap: params.txAmountCap,
+      balanceScale: params.balanceScale,
+      balance,
+    })
+  if (!settlesIn || !isNativeEth(token) || isNativeEth(settlesIn))
+    return status(heldOf(balances, token))
+  const [ether, rowToken] = await Promise.all([
+    heldOf(balances, token) ?? publicClient.getBalance({ address: sipa }),
+    heldOf(balances, settlesIn) ??
+      (publicClient.readContract({
+        address: settlesIn,
+        abi: erc20Abi,
+        functionName: "balanceOf",
+        args: [sipa],
+      }) as Promise<bigint>),
+  ])
+  return status(ether > 0n ? ether + rowToken : 0n)
+}
+
 /** A balance in its row's units, comparable across rows of different decimals. */
 const comparable = (funding: Pick<SipaFunding, "status"> & { settlesIn: SipaFundingToken }) =>
   funding.status.scaledBalance * 10n ** BigInt(Math.max(36 - funding.settlesIn.decimals, 0))
@@ -94,7 +137,8 @@ const comparable = (funding: Pick<SipaFunding, "status"> & { settlesIn: SipaFund
  * The token a sweep of `sipa` takes: the first sweepable route in list order, otherwise the
  * largest balance, so dust in one token never hides funding in another. Each route's window is its
  * own row's fee and cap, in that row's units. `accepted` narrows `sweepable` to a schedule's floor.
- * An unpriced floor (`decided: false`) makes `sweepable` meaningless, so the largest balance wins.
+ * An unpriced floor (`decided: false`) makes `sweepable` meaningless, so the largest balance wins,
+ * each token's balance alone.
  * Every token is read at once: a slow read of one never delays a deposit that already shows in
  * another, and a failed read of one never hides a sweepable balance in another; it is rethrown
  * only when no token answers the sweep.
@@ -121,13 +165,14 @@ export async function readSipaFunding(
         "config.invalid",
         `${route.token.symbol} swaps into a token of fewer decimals`,
       )
-    const status = await readSipaFundingStatus(publicClient as never, {
-      sipa: params.sipa as never,
-      token: route.token.address as never,
+    const status = await readSipaTokenFunding(publicClient, {
+      sipa: params.sipa,
+      token: route.token.address,
+      settlesIn: decided ? settlesIn.address : undefined,
       fee: route.fee,
       txAmountCap: route.txAmountCap,
       balanceScale: 10n ** BigInt(shift),
-      balance: heldOf(params.balances, route.token.address),
+      balances: params.balances,
     })
     const refused =
       status.sweepable && params.accepted && !params.accepted(status.scaledBalance, route.token)

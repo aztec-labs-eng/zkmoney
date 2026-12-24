@@ -1,6 +1,4 @@
 import { z } from "zod"
-import type { OxideDeployment } from "@obsidion/core/oxide"
-import type { OxideEnvTuple, OxideFeature } from "@obsidion/core/types"
 import { assetSymbol, httpUrl, l1Address, nonEmpty, tokenLabel } from "../../fields.js"
 import {
   defineFeature,
@@ -8,7 +6,6 @@ import {
   type FeatureEntry,
   type FeatureIssue,
 } from "../define.js"
-import { resolveOxideRole } from "../oxideRole.js"
 
 type Erc20Token = { symbol: string; label?: string; address: string; comingSoon?: true }
 type NativeToken = { symbol: string; label?: string; native: true; comingSoon?: true }
@@ -16,9 +13,10 @@ type NativeToken = { symbol: string; label?: string; native: true; comingSoon?: 
 /**
  * An ERC-20 by `address`, or the chain's gas token by `native`. One strict object, not a union of
  * two: a key a later build adds then fails as an unknown key, which a served document drops,
- * rather than as a union no branch matched, which turns the whole feature off.
+ * rather than as a union no branch matched, which turns the whole feature off. Any symbol reads, so
+ * a build that cannot route an asset skips it rather than turning the feature off.
  */
-const inToken = z
+const token = z
   .strictObject({
     symbol: assetSymbol,
     /** The label shown in place of `symbol`, which still picks the icon and the landing. */
@@ -31,16 +29,6 @@ const inToken = z
     message: "names exactly one of address and native",
   })
   .transform((t) => t as Erc20Token | NativeToken)
-
-/** Oxide's Across escrow swaps DAI to these on L1 before bridging; nothing else can leave. */
-export const ACROSS_OUT_SYMBOLS = ["USDC", "USDT"] as const
-
-const outToken = z.strictObject({
-  symbol: z.enum(ACROSS_OUT_SYMBOLS),
-  label: tokenLabel.optional(),
-  address: l1Address,
-  comingSoon: z.literal(true).optional(),
-})
 
 const acrossSchema = z.strictObject({
   apiUrl: httpUrl,
@@ -55,9 +43,9 @@ const acrossSchema = z.strictObject({
       etaMinutes: z.int().positive(),
       rpcUrl: httpUrl,
       /** Tokens a wallet on this chain can bridge in. */
-      in: z.array(inToken),
-      /** Tokens a withdrawal can land here. Needs the `exit` role. */
-      out: z.array(outToken).optional(),
+      in: z.array(token),
+      /** Tokens a withdrawal can land here. A build offers those it has a route to. */
+      out: z.array(token).optional(),
       /**
        * Across's SpokePool and periphery here: the only contracts a bridge-in call and its
        * approvals may name. Without them the chain quotes nothing.
@@ -95,7 +83,7 @@ function checkChains(
   return issues
 }
 
-/** The escrow withdraws DAI from the bridge bound as `dai`. */
+/** The Across escrow's deployment, which profiles may still bind. The wallet doesn't read it. */
 const EXIT_ROLE = {
   project: "across",
   contracts: ["acrossBridgeEscrowFactory"],
@@ -142,40 +130,3 @@ export const acrossFeature = defineFeature({
 export type AcrossBridge = FeatureEntry<typeof acrossFeature>
 export type AcrossChain = AcrossBridge["chains"][number]
 export type BridgeToken = AcrossChain["in"][number]
-
-/** The Oxide feature Across bridges out through, and the bridges of the deployment it is in. */
-export interface AcrossExit {
-  feature: OxideFeature
-  pinnedBridges: ReadonlySet<string>
-}
-
-/** `across`'s `exit` role in the pinned `deployment`; absent, nothing bridges out through Across. */
-export function acrossExit(
-  across: AcrossBridge,
-  deployment: OxideDeployment,
-): AcrossExit | undefined {
-  if (!across.oxide.exit) return undefined
-  const feature = resolveOxideRole(deployment, EXIT_ROLE, across.oxide.exit)
-  if ("code" in feature) return undefined
-  return {
-    feature,
-    pinnedBridges: new Set(deployment.bridges.flatMap((bridge) => bridge.id ?? [])),
-  }
-}
-
-/**
- * The escrow factory a burn from `tuple`'s bridge pays. On the pinned deployment it is `exit`'s,
- * for the bridge it binds as `dai`. A deployment the profile left keeps the one its own manifest
- * entry names: a features document binds only the pinned deployment's features.
- */
-export function acrossEscrowFactory(
-  exit: AcrossExit | undefined,
-  tuple: Pick<OxideEnvTuple, "bridgeId" | "acrossBridgeEscrowFactory">,
-): string | undefined {
-  if (!exit) return undefined
-  if (tuple.bridgeId === undefined || !exit.pinnedBridges.has(tuple.bridgeId))
-    return tuple.acrossBridgeEscrowFactory
-  return exit.feature.bridges.dai === tuple.bridgeId
-    ? exit.feature.contracts.acrossBridgeEscrowFactory
-    : undefined
-}

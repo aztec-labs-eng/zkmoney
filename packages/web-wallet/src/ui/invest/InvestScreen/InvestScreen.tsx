@@ -1,11 +1,13 @@
 import { useNavigate } from "react-router-dom"
 import {
+  AztecMark,
   BalanceHeroCard,
   ComingSoonCard,
   MarkStack,
   MenuList,
   MenuListRow,
   PageHeader,
+  PrimaryGradientButton,
   Section,
   SectionHeader,
   Shimmer,
@@ -14,6 +16,7 @@ import {
   type HomeQuickAction,
   type StackMark,
 } from "@obsidion/web-ds"
+import type { ReactNode } from "react"
 import { investTotal, type InvestLineFigures } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import {
@@ -22,20 +25,29 @@ import {
   useInvest,
 } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { lineFigure, selectDayMove } from "@obsidion/wallet-features/flows/invest/investView"
+import { selectFigure, tokensSync } from "@obsidion/wallet-features/balanceFigure"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { assetFigure, usdAtomicFloor } from "@obsidion/wallet-features/format"
+import { useAnalytics } from "../../../lib/analytics"
 import { useSession } from "../../../session/session"
+import { investMailingListLink } from "../mailingList"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
 import { HIDDEN_BALANCE, splitCents } from "../../parts/format"
+import { Opened, useOpened } from "../../parts/useScreenFlow"
 import { INVEST_PATH } from "../../shell/navPaths"
+import { useInvestNew } from "../useInvestNew"
 import { InvestSheets, useInvestActions } from "../InvestSheets/InvestSheets"
 import { WorthAndMove } from "../../parts/WorthAndMove/WorthAndMove"
 import copy from "@obsidion/wallet-features/invest/InvestScreen/InvestScreen.copy"
 import styles from "./InvestScreen.module.css"
 
-/** What Investments has yet to carry, after the assets held: stocks, then commodities. */
-const COMING: readonly StackMark[] = [{ icon: "building-line" }, { icon: "gold-bars" }]
+/** Aztec, then what Investments has yet to carry: stocks, then commodities. */
+const MORE_SOON: readonly StackMark[] = [
+  { art: <AztecMark /> },
+  { icon: "buildings" },
+  { icon: "gold-bars" },
+]
 
 /**
  * Investments: what the investing assets are worth together with their Deposit and Withdraw, a
@@ -44,48 +56,59 @@ const COMING: readonly StackMark[] = [{ icon: "building-line" }, { icon: "gold-b
  */
 export function InvestScreen({
   openMigrationDialog,
+  activity,
 }: {
   /** Opens the upgrade dialog, for an account that must upgrade before it deposits. */
   openMigrationDialog: () => void
+  /** The assets' activity, which Activity draws. */
+  activity?: ReactNode
 }) {
   const navigate = useNavigate()
+  const analytics = useAnalytics()
   const session = useSession()
   const { database, device, page } = session
   const hidden = useStore(device, (s) => s.hideBalances)
   const invest = useInvest(session)
+  const balance = useStore(session.balances.view)
   const changes = useDayChanges(page, invest.lines)
   const actions = useInvestActions(openMigrationDialog)
   const symbolOf = ({ asset }: InvestLineFigures) => assetSymbol(page.config.investCopy, asset.id)
   const nameOf = (line: InvestLineFigures) =>
     page.config.investCopy[line.asset.id]?.name ?? symbolOf(line)
+  const { seen } = useInvestNew(true)
+  useOpened(() => analytics.fireEvent("invest_opened"))
 
   if (!investOpen(page.config.invest, invest))
     return (
       <div className={styles.page} data-testid="invest">
         <PageHeader title={copy.title} />
-        <ComingSoonCard icon="coins-line" title={copy.comingSoon} body={copy.body} />
+        <ComingSoonCard icon="chart-line-up" title={copy.comingSoon} body={copy.body} />
       </div>
     )
-  const total = investTotal(invest)
+  const total = selectFigure(
+    investTotal(invest),
+    tokensSync(
+      balance,
+      invest.lines.map(({ asset }) => asset.l2Token),
+    ),
+  )
   const figure = hidden
     ? { amount: HIDDEN_BALANCE }
-    : total === undefined
+    : total.value === undefined
     ? undefined
-    : splitCents(usdAtomicFloor(total))
+    : splitCents(usdAtomicFloor(total.value))
   // With several assets, the total's actions open the first that takes each.
   const onDeposit = actions.deposit(invest.lines.find((line) => !line.delisted))
   const onWithdraw = actions.withdraw(invest.lines.find((line) => line.units))
   const heroActions: HomeQuickAction[] = [
-    ...(onDeposit
-      ? [{ title: copy.actions.deposit, icon: "arrow-down-line", onClick: onDeposit }]
-      : []),
+    ...(onDeposit ? [{ title: copy.actions.deposit, icon: "arrow-down", onClick: onDeposit }] : []),
     ...(onWithdraw
-      ? [{ title: copy.actions.withdraw, icon: "arrow-right-up-line", onClick: onWithdraw }]
+      ? [{ title: copy.actions.withdraw, icon: "arrow-up-right", onClick: onWithdraw }]
       : []),
   ]
-  const held = invest.lines.filter((line) => (line.units ?? 0n) > 0n)
   return (
     <>
+      <Opened fire={seen} />
       <div
         className={styles.page}
         data-testid="invest"
@@ -104,6 +127,7 @@ export function InvestScreen({
           amount={figure?.amount ?? ""}
           fraction={figure?.fraction}
           loading={figure === undefined}
+          busy={!hidden && total.state === "provisional"}
           amountTestId="invest-total"
           caption={copy.caption}
           actions={heroActions}
@@ -126,8 +150,10 @@ export function InvestScreen({
           ) : (
             <MenuList ariaLabel={copy.assets}>
               {invest.lines.map((line, index) => {
-                const { asset, units } = line
-                const figure = lineFigure(line, hidden)
+                const { asset } = line
+                const sync = tokensSync(balance, [asset.l2Token])
+                const units = selectFigure(line.units, sync).value
+                const figure = lineFigure(line, hidden, sync)
                 return (
                   <MenuListRow
                     key={asset.id}
@@ -153,7 +179,7 @@ export function InvestScreen({
                         />
                       ) : undefined
                     }
-                    valueBusy={units === undefined}
+                    valueBusy={figure === undefined || (figure.kind === "worth" && !figure.final)}
                     valueTestId={`invest-value-${asset.id}`}
                     onClick={() => navigate(`${INVEST_PATH}/${encodeURIComponent(asset.id)}`)}
                   />
@@ -162,22 +188,25 @@ export function InvestScreen({
             </MenuList>
           )}
         </Section>
+        {activity}
         <div className={styles.moreSoon}>
           <ComingSoonCard
+            plain
             icon="plus"
-            art={
-              <MarkStack
-                label={copy.moreSoon.marks}
-                marks={[
-                  ...held.map((line) => ({
-                    art: <CoinIcon token={{ symbol: symbolOf(line) }} size={64} />,
-                  })),
-                  ...COMING,
-                ]}
-              />
-            }
+            art={<MarkStack label={copy.moreSoon.marks} marks={MORE_SOON} />}
             title={copy.moreSoon.title}
-            body={copy.moreSoon.body}
+            body={investMailingListLink ? copy.moreSoon.mailingList.body : copy.moreSoon.body}
+            action={
+              investMailingListLink && (
+                <div className={styles.join}>
+                  <PrimaryGradientButton
+                    title={copy.moreSoon.mailingList.join}
+                    href={investMailingListLink}
+                    testId="invest-mailing-list"
+                  />
+                </div>
+              )
+            }
           />
         </div>
       </div>

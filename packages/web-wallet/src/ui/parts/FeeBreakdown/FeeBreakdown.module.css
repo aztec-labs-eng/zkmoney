@@ -2,6 +2,13 @@
 :global(.ww-sheet__fact):has(.pop) {
   position: relative;
 }
+/* In a fact box the label anchors its own hint, so the row anchors the popover instead. */
+:global(.zkm-fact-box__row):has(.pop) {
+  position: relative;
+}
+:global(.zkm-fact-box__row):has(.pop) :global(.zkm-fact-box__label) {
+  position: static;
+}
 .pop {
   position: absolute;
   bottom: calc(100% + 8px);
@@ -15,7 +22,7 @@
   padding: 14px;
   border-radius: 12px;
   background: var(--surface-sheet-float);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.066), 0 8px 24px rgba(0, 0, 0, 0.4);
+  box-shadow: inset 0 0 0 1px var(--border-hairline), 0 8px 24px rgba(0, 0, 0, 0.4);
   font-size: 13px;
   color: var(--text-secondary);
   cursor: default;

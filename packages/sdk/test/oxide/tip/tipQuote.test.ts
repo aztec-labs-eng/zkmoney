@@ -5,7 +5,6 @@ import { estimateL1OperationFeeValues } from "@obsidion/app-client/l1_operation_
 import {
   PAR_TIP_TOKEN,
   ethUsdFeedOf,
-  netOfSubsidy,
   readTipPrices,
   tipQuote,
   type TipTokenPrice,
@@ -95,13 +94,5 @@ describe("tipQuote", () => {
     const client = fakeClient({ usdPerToken: usd(2000n) }) as unknown as PublicClient
     const prices = await readTipPrices(client, { eth: { feed: TOKEN_FEED } })
     expect(prices.usdPerEth).toBe(usd(2000n))
-  })
-})
-
-describe("netOfSubsidy", () => {
-  it("leaves what the subsidy does not cover, and nothing once it covers the tip", () => {
-    expect(netOfSubsidy(10n, 3n)).toBe(7n)
-    expect(netOfSubsidy(10n, 10n)).toBe(0n)
-    expect(netOfSubsidy(10n, 30n)).toBe(0n)
   })
 })

@@ -4,7 +4,6 @@ import { SkyWithdrawalExecutorAbi } from "@obsidion/app-client/sky/sky_savings.j
 import { PlainWithdrawalExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
 import {
   assertExecutorServesPortal,
-  readExecutorSubsidy,
   readWithdrawalExecutor,
 } from "../../../src/oxide/withdrawal/withdrawalExecutor.js"
 
@@ -56,13 +55,6 @@ describe("readWithdrawalExecutor", () => {
   })
 })
 
-describe("readExecutorSubsidy", () => {
-  it("reads the subsidy the executor created", async () => {
-    const l1 = client({ SUBSIDY: BENEFICIARY.toLowerCase() })
-    expect(await readExecutorSubsidy(l1 as never, EXECUTOR)).toBe(BENEFICIARY)
-  })
-})
-
 describe("executor kinds", () => {
   const functions = (abi: Abi) =>
     abi.flatMap((item) => (item.type === "function" ? [item.name] : []))
@@ -81,14 +73,10 @@ describe("executor kinds", () => {
     ])
   })
 
-  it("match the fee and subsidy terms oxide's contracts expose", () => {
+  it("match the fee terms oxide's contracts expose", () => {
     expect(functions(PlainWithdrawalExecutorAbi)).toEqual(
       expect.arrayContaining(["PORTAL", "FEE", "BENEFICIARY"]),
     )
-    expect(functions(SkyWithdrawalExecutorAbi)).toEqual(
-      expect.arrayContaining(["PORTAL", "SUBSIDY"]),
-    )
-    expect(functions(PlainWithdrawalExecutorAbi)).toContain("SUBSIDY")
     expect(functions(SkyWithdrawalExecutorAbi)).not.toContain("FEE")
     expect(functions(SkyWithdrawalExecutorAbi)).not.toContain("BENEFICIARY")
   })

@@ -454,6 +454,7 @@ describe("DepositScreen — claiming gate", () => {
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
       expect(fireEvent).toHaveBeenCalledWith("deposit_funded", {
         funding: "external",
+        asset: "main",
         amount_bucket: expect.anything(),
         registration: true,
       })

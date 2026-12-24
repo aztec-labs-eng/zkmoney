@@ -6,10 +6,7 @@ export default {
     cancelled: "Cancelled",
   },
   cancel: {
-    title: "Cancel request?",
-    cancelling: "Cancelling…",
     action: "Cancel request",
-    done: "Request cancelled",
   },
   title: "Request",
   handle: "{handle}.zk.money",
@@ -19,7 +16,7 @@ export default {
     amount: "Amount",
     note: "Note",
     date: "Request date",
-    hash: "Payment ID",
+    hash: "Transaction ID",
     status: "Status",
   },
 } as const

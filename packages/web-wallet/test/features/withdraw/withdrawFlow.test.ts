@@ -47,6 +47,7 @@ const BRIDGE_COST = dai("0.6")
 const WALLET: BalanceView = {
   main: { atomic: dai("500") },
   readThisSession: true,
+  readTokens: new Set(),
   known: true,
   syncing: false,
   progress: null,
@@ -109,6 +110,7 @@ const bridgeQuotes = () => {
             priorityFee: 0n,
           },
           withdrawalFee: dai("0.05"),
+          withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
           proverTip: ask.proverTip,
         },
       }
@@ -412,5 +414,53 @@ describe("openWithdrawFlow: solve", () => {
     await expect
       .poll(() => flow.state.get().solve)
       .toMatchObject({ from: dai("0.7"), fee: dai("0.5") })
+  })
+
+  it("keeps a typed DAI To at the flat fee when a gas share's quote prices its own tip", async () => {
+    const asked: SwapKey[] = []
+    const swapQuote = testQuery()<[SwapKey], SwapQuote>("swapQuote", {
+      load: async (key) => {
+        asked.push(key)
+        const { withdrawalFee } = DIRECT.fee!
+        const swapRelayerTip = dai("0.9")
+        return {
+          fee: {
+            withdrawalFee,
+            withdrawalRelayerTip: 0n,
+            swapRelayerTip,
+            proverTip: 0n,
+            floorAtomic: withdrawalFee + swapRelayerTip,
+          },
+          estimate: { amountOut: dai("20"), decimals: 18 },
+        }
+      },
+    })
+    const { flow } = harness(
+      withdrawInitial({ recipient: RECIPIENT, atAmount: true }, 1),
+      { swapQuote },
+      { ...QUOTES, gasOffered: true },
+    )
+    flow.typed("20", "to")
+    await expect.poll(() => flow.state.get().solve?.fee).toBe(dai("0.1"))
+    flow.go("gas")
+    const { gasAtomic } = flow.state.get()
+    expect(gasAtomic).toBeGreaterThan(0n)
+    const key: SwapKey = {
+      source: "active",
+      output: "DAI",
+      amountAtomic: dai("20.1") + gasAtomic,
+      recipient: RECIPIENT,
+      proverTip: 0n,
+      daiForGas: gasAtomic,
+    }
+    const quote = flow.swapQuote(key)
+    const off = quote.subscribe(() => {})
+    await expect.poll(() => quote.get().status).toBe("ready")
+    // A new speed solves again with the gas share picked.
+    flow.speed("faster")
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    off()
+    expect(flow.state.get().solve).toMatchObject({ from: dai("20.1"), fee: dai("0.1") })
+    expect(asked).toEqual([key])
   })
 })

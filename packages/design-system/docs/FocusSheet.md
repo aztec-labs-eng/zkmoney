@@ -7,7 +7,7 @@ From the top: a row with the back and close controls, the title with an optional
 it, the `focus` box, any `children` (a notice, an error), then the `actions` stacked 12px apart.
 Parts sit 24px apart. The title sits below the controls' row, not on it.
 
-The focus box is a filled, rounded box that centers what it holds. `FocusAmount` fills it with a
+The focus box is a rounded box in the sheet card fill (`--surface-sheet-card`, Paper p-Q-5 1FSU-5) that centers what it holds. `FocusAmount` fills it with a
 large amount and a quiet `caption`, such as the balance. Pass any other node for a different
 subject.
 

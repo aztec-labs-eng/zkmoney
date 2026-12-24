@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest"
 import { WITHDRAWAL_FEES } from "@obsidion/core/constants"
 import type { MultiStepExecutor } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { executorRail } from "../../../src/engine/withdrawals/executorRail"
+import { EXECUTOR_SWAP_ADAPTERS } from "@obsidion/sdk"
+import { ethPayoutRail, executorRail } from "../../../src/engine/withdrawals/executorRail"
 
 const address = (byte: string) => `0x${byte.repeat(20)}`
 const EXECUTOR: MultiStepExecutor = {
@@ -51,9 +52,35 @@ describe("executorRail", () => {
 
   it.each([
     { name: "no fee jar", tuple: { feeJar: undefined } },
-    { name: "a token with no fee", tuple: { bridgeKey: "dai" } },
+    { name: "a token with no fee", tuple: { bridgeKey: "susds" } },
     { name: "a bridge with no key", tuple: { bridgeKey: undefined } },
   ])("refuses a deployment with $name, so no burn skips the fee", async ({ tuple }) => {
     await expect(rail(tuple)).rejects.toMatchObject({ code: "config.invalid" })
+  })
+})
+
+describe("ethPayoutRail", () => {
+  const adaptersOf = (kinds: readonly string[]) => ({
+    ...EXECUTOR,
+    adapters: Object.fromEntries(kinds.map((kind) => [kind, address("ad")])),
+  })
+  const SWAPS = adaptersOf(EXECUTOR_SWAP_ADAPTERS)
+  const pays = async (tuple: Partial<OxideEnvTuple>, executor: MultiStepExecutor | undefined) =>
+    (await ethPayoutRail(
+      { multiStepExecutor: async () => executor },
+      { ...TUPLE, bridgeKey: "dai", ...tuple },
+    )) !== undefined
+
+  it("pays out ETH from a DAI burn on an executor with every adapter the swap calls", async () => {
+    expect(await pays({}, SWAPS)).toBe(true)
+  })
+
+  it.each([
+    { name: "no executor", tuple: {}, executor: undefined },
+    { name: "only the WETH adapter, as a sandbox has", tuple: {}, executor: adaptersOf(["weth"]) },
+    { name: "no fee jar", tuple: { feeJar: undefined }, executor: SWAPS },
+    { name: "a token the swap does not take", tuple: { bridgeKey: "weth" }, executor: SWAPS },
+  ])("offers none on a deployment with $name", async ({ tuple, executor }) => {
+    expect(await pays(tuple, executor)).toBe(false)
   })
 })

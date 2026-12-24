@@ -41,7 +41,7 @@ import {
 } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import { receiveAssetIcon } from "./withdrawAssetIcons/withdrawAssetIcons"
 import { bridgeTokenLabel } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
-import { l2TxUrl, originAddressUrl } from "../../lib/explorer"
+import { chainTxUrl, l2TxUrl } from "../../lib/explorer"
 import rowCopy from "../parts/ActivityRow.copy"
 import { l1Links, whenLabel } from "../parts/detailRows"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawalDetailModal.copy"
@@ -171,7 +171,7 @@ export function WithdrawalDetailModal({
 }) {
   const { config, demo, wallClock } = useSession().page
   const today = useStore(wallClock, localDay)
-  const { l1TxUrl, l1AddressUrl } = l1Links({ config, demo })
+  const { l1TxUrl, l1AddressUrl, recipientUrl } = l1Links({ config, demo })
   // A registration's or a backup passkey's burn pays this wallet's own deposit address, not a recipient.
   const registration = intent === "registration"
   const backup = intent === "backup"
@@ -225,10 +225,6 @@ export function WithdrawalDetailModal({
   const estimate = !unpaid ? swap?.estimate : undefined
   const { bridgeOut } = record
   const recipientLabel = record.phase === "done" ? copy.recipientReceived : copy.recipientReceives
-  // A bridge-out's recipient is on the destination chain, so its own explorer shows it.
-  const recipientUrl = bridgeOut
-    ? originAddressUrl(bridgeOut.chainId, record.recipient)
-    : l1AddressUrl(record.recipient)
   const recipientAlias = registration
     ? copy.recipientAlias.registration
     : backup
@@ -247,7 +243,7 @@ export function WithdrawalDetailModal({
             <L1AddressLabel
               address={record.recipient}
               name={recipientAlias || undefined}
-              href={recipientUrl}
+              href={recipientUrl(record)}
             />
           </b>
         )}
@@ -334,10 +330,20 @@ export function WithdrawalDetailModal({
           url={l1TxUrl(record.swapExecuteTxHash)}
         />
       )}
+      {bridgeOut?.fillTxHash && (
+        <DepositHashFact
+          label={fmt(copy.facts.chainTx, { chain: bridgeOut.chainName })}
+          hash={bridgeOut.fillTxHash}
+          url={chainTxUrl(bridgeOut.chainId, bridgeOut.fillTxHash)}
+        />
+      )}
       {record.recoveryTarget && (
         <DepositFact label={copy.facts.recoveredTo}>
           <b>
-            <L1AddressLabel address={record.recoveryTarget} />
+            <L1AddressLabel
+              address={record.recoveryTarget}
+              href={l1AddressUrl(record.recoveryTarget)}
+            />
           </b>
         </DepositFact>
       )}

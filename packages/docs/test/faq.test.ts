@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import faqJson from "../content/faq.json?raw"
-import { faqMarkdown, parseFaq, publishedFaq, visibleFaq } from "../src/faq"
+import { FAQ_GROUPS, faqMarkdown, parseFaq, publishedFaq, visibleFaq } from "../src/faq"
 
 const PRODUCTION = { showDrafts: false }
 const PREVIEW = { showDrafts: true }
@@ -12,6 +12,11 @@ describe("content/faq.json", () => {
     for (const entry of entries) {
       expect(entry.question.trim().endsWith("?"), `${entry.id}: "${entry.question}"`).toBe(true)
     }
+  })
+
+  it("groups every entry, each group in one run, in the groups' order", () => {
+    const runs = entries.map((entry) => entry.group).filter((group, i, all) => group !== all[i - 1])
+    expect(runs).toEqual(Object.keys(FAQ_GROUPS))
   })
 })
 
@@ -60,6 +65,12 @@ describe("parseFaq", () => {
     expect(() => parseFaq(JSON.stringify([{ ...valid, answer: 3 }]))).toThrow(/answer/)
   })
 
+  it("accepts a known group and rejects any other", () => {
+    expect(parseFaq(JSON.stringify([{ ...valid, group: "using" }]))[0].group).toBe("using")
+    expect(() => parseFaq(JSON.stringify([{ ...valid, group: "other" }]))).toThrow(/group/)
+    expect(() => parseFaq(JSON.stringify([{ ...valid, group: "toString" }]))).toThrow(/group/)
+  })
+
   it("drops unknown fields", () => {
     expect(parseFaq(JSON.stringify([{ ...valid, extra: 1 }]))).toEqual([valid])
   })
@@ -100,7 +111,39 @@ describe("faqMarkdown on a production build", () => {
       ],
       PRODUCTION,
     )
-    expect(md).toBe("# FAQ\n\n## One?\n\nFirst.\n\n## Two?\n\nSecond.\n")
+    expect(md).toBe(
+      "# FAQ\n\n" +
+        "Answers to common questions about zk.money.\n\n" +
+        "- [One?](#one)\n- [Two?](#two)\n\n" +
+        "## One? {#one}\n\nFirst.\n\n" +
+        "## Two? {#two}\n\nSecond.\n",
+    )
+  })
+
+  it("labels each group's run of the contents list", () => {
+    const md = faqMarkdown(
+      [
+        { id: "one", status: "published", group: "using", question: "One?", answer: "First." },
+        { id: "two", status: "published", group: "using", question: "Two?", answer: "Second." },
+        {
+          id: "three",
+          status: "published",
+          group: "how-it-works",
+          question: "Three?",
+          answer: "Third.",
+        },
+      ],
+      PRODUCTION,
+    )
+    expect(md).toBe(
+      "# FAQ\n\n" +
+        "Answers to common questions about zk.money.\n\n" +
+        '<p class="dlw-faq-group">Using zk.money</p>\n\n- [One?](#one)\n- [Two?](#two)\n\n' +
+        '<p class="dlw-faq-group">How zk.money works</p>\n\n- [Three?](#three)\n\n' +
+        "## One? {#one}\n\nFirst.\n\n" +
+        "## Two? {#two}\n\nSecond.\n\n" +
+        "## Three? {#three}\n\nThird.\n",
+    )
   })
 
   it("leaves drafts out, and carries no draft note", () => {
@@ -111,7 +154,12 @@ describe("faqMarkdown on a production build", () => {
       ],
       PRODUCTION,
     )
-    expect(md).toBe("# FAQ\n\n## Two?\n\nSecond.\n")
+    expect(md).toBe(
+      "# FAQ\n\n" +
+        "Answers to common questions about zk.money.\n\n" +
+        "- [Two?](#two)\n\n" +
+        "## Two? {#two}\n\nSecond.\n",
+    )
   })
 
   it("renders only the title when nothing is published", () => {
@@ -123,7 +171,7 @@ describe("faqMarkdown on a production build", () => {
   it("renders the committed FAQ with one heading per published entry", () => {
     const entries = parseFaq(faqJson)
     const md = faqMarkdown(entries, PRODUCTION)
-    const headings = [...md.matchAll(/^## (.+)$/gm)].map((m) => m[1])
+    const headings = [...md.matchAll(/^## (.+?) \{#[a-z0-9-]+\}$/gm)].map((m) => m[1])
     expect(headings).toEqual(publishedFaq(entries).map((e) => e.question))
   })
 })
@@ -139,9 +187,11 @@ describe("faqMarkdown on a preview build", () => {
     )
     expect(md).toBe(
       "# FAQ\n\n" +
+        "Answers to common questions about zk.money.\n\n" +
         '_Entries marked "Draft" are not yet published and do not appear on the live site._\n\n' +
-        '## One? <span class="dlw-doc-draft">Draft</span>\n\nFirst.\n\n' +
-        "## Two?\n\nSecond.\n",
+        '- [One?](#one) <span class="dlw-doc-draft">Draft</span>\n- [Two?](#two)\n\n' +
+        '## One? <span class="dlw-doc-draft">Draft</span> {#one}\n\nFirst.\n\n' +
+        "## Two? {#two}\n\nSecond.\n",
     )
   })
 
@@ -150,13 +200,18 @@ describe("faqMarkdown on a preview build", () => {
       [{ id: "two", status: "published", question: "Two?", answer: "Second." }],
       PREVIEW,
     )
-    expect(md).toBe("# FAQ\n\n## Two?\n\nSecond.\n")
+    expect(md).toBe(
+      "# FAQ\n\n" +
+        "Answers to common questions about zk.money.\n\n" +
+        "- [Two?](#two)\n\n" +
+        "## Two? {#two}\n\nSecond.\n",
+    )
   })
 
   it("renders the committed FAQ with one heading per entry", () => {
     const entries = parseFaq(faqJson)
     const md = faqMarkdown(entries, PREVIEW)
-    const headings = [...md.matchAll(/^## (.+?)(?: <span.*)?$/gm)].map((m) => m[1])
+    const headings = [...md.matchAll(/^## (.+?)(?: <span.*)? \{#[a-z0-9-]+\}$/gm)].map((m) => m[1])
     expect(headings).toEqual(entries.map((e) => e.question))
   })
 })

@@ -40,7 +40,7 @@ export function BalanceHero(props: {
   const actions: HomeQuickAction[] = [
     {
       title: copy.actions.deposit,
-      icon: "arrow-down-line",
+      icon: phone ? "arrow-down-bold" : "arrow-down",
       onClick: () => guard("deposit", () => openDeposit()),
     },
     ...(phone
@@ -48,18 +48,18 @@ export function BalanceHero(props: {
       : [
           {
             title: copy.actions.request,
-            icon: "arrow-left-down-line",
+            icon: "arrow-down-left",
             onClick: () => guard("receive", () => navigate("/receive")),
           },
         ]),
     {
       title: copy.actions.send,
-      icon: "arrow-right-up-line",
+      icon: phone ? "arrow-up-right-bold" : "arrow-up-right",
       onClick: () => guard("send", () => navigate("/send")),
     },
     {
       title: copy.actions.withdraw,
-      icon: "expand-right-line",
+      icon: phone ? "arrow-line-right-bold" : "arrow-line-right",
       onClick: () => guard("withdraw", () => navigate("/withdraw")),
     },
   ]

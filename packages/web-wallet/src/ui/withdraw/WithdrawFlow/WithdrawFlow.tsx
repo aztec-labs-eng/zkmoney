@@ -29,6 +29,7 @@ import { fmt, fmtNodes } from "../../../lib/fmt"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useSession } from "../../../session/session"
 import { l1Links } from "../../parts/detailRows"
+import { AddressLink } from "../../parts/AddressLink/AddressLink"
 import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
 import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/withdrawStart"
 import { Blockie, L1AddressText } from "../../parts/L1AddressText"
@@ -107,7 +108,7 @@ import { useEtherfiAddressVerdict } from "@obsidion/wallet-features/flows/useEth
 import { networkHasSwapStack } from "@obsidion/front-core"
 import {
   useFreshAddressAvailable,
-  useSwapEscrowAvailable,
+  useEthPayoutAvailable,
 } from "@obsidion/wallet-features/flows/withdraw/useSwapAvailability"
 import { PrivacyRingIcon } from "../../parts/PrivacyBadge/PrivacyBadge"
 import privacyCopy from "@obsidion/wallet-features/PrivacyBadge.copy"
@@ -148,14 +149,32 @@ import {
 import type { WithdrawInputs } from "@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow"
 import { RecipientCoinBalance } from "../RecipientCoinBalance/RecipientCoinBalance"
 import { SpeedCards } from "./SpeedCards/SpeedCards"
+import { selectFeeNote } from "@obsidion/wallet-features/fees/feeNote"
+import { InvestAmount, InvestAssetSteps } from "./InvestAssetSteps/InvestAssetSteps"
+import { useInvestLines } from "@obsidion/wallet-features/flows/withdraw/useInvestLines"
+import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
+import {
+  selectInvestSources,
+  selectWithdrawSource,
+  withdrawSourceDestination,
+} from "@obsidion/wallet-features/flows/withdraw/withdrawSource"
+import { assetFigure } from "@obsidion/wallet-features/format"
+import { useInvestWithdraw } from "../useInvestWithdraw"
+import type { TransferAsset } from "../../parts/TransferWidget/TransferWidget"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
 import brandCopy from "../../parts/brand/brand.copy"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import balanceCopy from "../../parts/balance.copy"
 import styles from "./WithdrawFlow.module.css"
+import {
+  lastWithdrawNetwork,
+  rememberWithdrawNetwork,
+} from "../../../platform/storage/lastDepositNetwork"
 import { useToWallet } from "../../operations/OperationHandOff/useToWallet"
 import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
 import { isEtherfiContact, type SavedL1Wallet } from "@obsidion/front-core"
+import { AcrossTerms } from "../../parts/AcrossTerms/AcrossTerms"
+import { useAcrossTerms } from "@obsidion/wallet-features/flows/useAcrossTerms"
 
 /** A token amount floored to its coin's display decimals, grouped. */
 const shownAmount = (atomic: bigint, decimals: number, symbol: string) => {
@@ -212,6 +231,12 @@ const RING_PHASE: Record<WithdrawView, RingPhase> = {
   failed: "failed",
 }
 
+/** The From picker's row for Wallet's balance; an investing asset's row is its id. */
+const WALLET_SOURCE = "wallet"
+
+/** How deep each step of an investing asset's withdrawal sits past the amount. */
+const INVEST_DEPTH = { form: 0, review: 1, working: 2 } as const
+
 const same = (a?: string | null, b?: string | null) =>
   !!a && !!b && a.toLowerCase() === b.toLowerCase()
 
@@ -239,8 +264,9 @@ export function WithdrawFlow({
   const analytics = useAnalytics()
   const session = useSession()
   const { page } = session
+  const acrossTerms = useAcrossTerms(session)
   const { config, demo } = page
-  const { l1AddressUrl } = l1Links({ config, demo })
+  const { l1AddressUrl, recipientUrl } = l1Links({ config, demo })
   const statuses = [
     useStore(session.wallet, serviceStatus),
     useStore(session.account ?? NO_SERVICE, serviceStatus),
@@ -250,7 +276,7 @@ export function WithdrawFlow({
   const wallet = useStore(session.balances.view)
   const txAmountCap = useTxAmountCap(session)
   const saved = useSavedL1Wallets(Infinity)
-  const swapReady = useSwapEscrowAvailable(session) === true
+  const swapReady = useEthPayoutAvailable(session) === true
   const gasReady = useFreshAddressAvailable(session) === true
   const tuple = useOxideTuple(session)
   const stablecoinSwaps = !!tuple && stablecoinSwapsOffered(tuple)
@@ -269,7 +295,15 @@ export function WithdrawFlow({
   const flow = useScreenFlow(
     () => inputs!,
     (latest) => {
-      const initial = withdrawInitial(entry, l1ChainId, start)
+      // Ethereum, or the network last picked here while a route still reaches it.
+      const last = lastWithdrawNetwork(session.device.get().lastWithdrawNetwork)
+      const remembered =
+        last === l1ChainId || routes.some((r) => r.chain.chainId === last) ? last : undefined
+      const initial = withdrawInitial(
+        { ...entry, startChainId: entry.startChainId ?? remembered },
+        l1ChainId,
+        start,
+      )
       const deps = withdrawFlowDeps(session, initial, start?.signing)
       return openWithdrawFlow(deps, () => latest()())
     },
@@ -279,12 +313,16 @@ export function WithdrawFlow({
   const opensAtAmount = !!entry.atAmount && !!entry.recipient
   const [picking, setPicking] = useState(!!start?.picker || (opensAtAmount && !!entry.pick))
   const [walletPicking, setWalletPicking] = useState(false)
+  const [networkPicked, setNetworkPicked] = useState(!!start?.chainId)
   // The overlay last opened, still shown while it slides out.
   const [overlay, setOverlay] = useState<"network" | "wallet">("network")
   // Each opening remounts the picker, which starts it again from the current pick.
   const [opened, setOpened] = useState(0)
   const [query, setQuery] = useState<string>(start?.query ?? entry.recipient ?? "")
   const [typedName, setTypedName] = useState(start?.name ?? entry.name ?? "")
+  // The investing asset picked as From, and whether the From picker is open.
+  const [picked, setPicked] = useState<string>()
+  const [sourceOpen, setSourceOpen] = useState(false)
   // The address an ether.fi verdict named the empty field for; a cleared field stays cleared.
   const [namedFor, setNamedFor] = useState<Address | null>(null)
 
@@ -298,7 +336,9 @@ export function WithdrawFlow({
   const [replacing, setReplacing] = useState(false)
   const [keep, setKeep] = useState(true)
   const usingSaved = onEtherfi && !!savedEtherfi && !replacing
-  useOpened(() => onEtherfi && analytics.fireEvent("withdraw_opened", { method: "etherfi" }))
+  useOpened(
+    () => onEtherfi && analytics.fireEvent("withdraw_opened", { method: "etherfi", asset: "main" }),
+  )
 
   // The address and ether.fi steps read the field; later steps read the chosen address.
   const search = query.trim()
@@ -340,6 +380,19 @@ export function WithdrawFlow({
   const etherfiRead = etherfiCheck.kind
   const privacy = facts && ratePrivacy(facts, etherfiContact)
   const etherfiCash = !s.donation && (etherfiContact || isEtherfiCash(etherfiRead))
+  const investLines = useInvestLines(session)
+  const payee = { donation: !!s.donation, etherfiCash }
+  const investSources = selectInvestSources(investLines, payee)
+  const source = selectWithdrawSource(investLines, picked, payee)
+  const investLine = source.kind === "invest" ? source.line : undefined
+  const locked = withdrawSourceDestination(source, l1ChainId)
+  const investShown = !!locked && step === "amount"
+  // Read only while the investing asset's steps show; another asset, or none, starts an empty form.
+  const investWithdrawal = useInvestWithdraw({
+    line: investShown ? investLine : undefined,
+    address: investShown ? recipient ?? "" : "",
+    onClose,
+  })
   if (
     step === "address" &&
     etherfiCash &&
@@ -383,7 +436,7 @@ export function WithdrawFlow({
     l1Name: chainsCopy.ethereum,
     routes: etherfiCash ? etherfiRoutes(routes) : routes,
     ethCoins,
-    // The subsidy pays no gas share to an address with code, so a failed code read offers none.
+    // An address with code can refuse the gas share, so a failed code read offers none.
     gasOffered: gasReady && !etherfiCash && facts?.code === false && !s.donation,
     contract,
     hasEth: (privacy?.balance ?? 0n) > 0n,
@@ -436,7 +489,7 @@ export function WithdrawFlow({
       symbol,
       label: bridgeTokenLabel(page.config, "out", id, symbol),
       name: tokenName(symbol),
-      icon: <CoinIcon token={{ icon: receiveAssetIcon(symbol) }} size={32} />,
+      icon: <CoinIcon token={{ icon: receiveAssetIcon(symbol) }} size={40} />,
       // Only the connected wallet's balances: a typed or saved address is not read.
       trailing: recipient && same(recipient, connected) && (
         <RecipientCoinBalance
@@ -508,9 +561,12 @@ export function WithdrawFlow({
       : undefined
   const walletPill = walletId && <WalletPill wallet={walletId.name} address={walletId.address} />
 
+  // Switching From keeps the amount step in place; only an asset's review and burn are steps of
+  // their own.
   const { showPicker, key, dir } = useFlowSteps({
-    key: step,
-    depth: s.history.length,
+    key:
+      investShown && investWithdrawal.phase !== "form" ? `invest-${investWithdrawal.phase}` : step,
+    depth: s.history.length + (investShown ? INVEST_DEPTH[investWithdrawal.phase] : 0),
     picking: picking || walletPicking,
   })
   const back = () => {
@@ -530,13 +586,23 @@ export function WithdrawFlow({
     setOverlay("wallet")
     setWalletPicking(true)
   }
+  /** The connected wallet as the recipient opens on the wallet's network, until one is picked here. */
+  const toWalletNetwork = (next: string) => {
+    const chain = l1.chainId
+    if (networkPicked || !connected || !same(next, connected) || chain == null) return
+    if (chain !== l1ChainId && !ctx.routes.some((r) => r.chain.chainId === chain)) return
+    flow.route(chain, s.route.coin)
+  }
   /** A saved wallet is only an address to pay: it becomes the recipient at once, as on the landing. */
   const pickSaved = (picked: SavedL1Wallet) => {
     flow.pickSaved(picked, isEtherfiContact(picked.entry))
+    toWalletNetwork(picked.address)
     setWalletPicking(false)
   }
   const choose = (nextChain: number, nextSymbol: string) => {
     setPicking(false)
+    setNetworkPicked(true)
+    rememberWithdrawNetwork(session.database, nextChain)
     flow.route(nextChain, nextSymbol as WithdrawalReceiveAsset)
   }
   const card = (label: string, children: ReactNode, backable = true, className?: string) => (
@@ -747,7 +813,7 @@ export function WithdrawFlow({
                 <p>
                   {copy.address.etherscan}{" "}
                   <a href={explorer} target="_blank" rel="noreferrer">
-                    {copy.address.openEtherscan} <Icon name="share-box" size={12} />
+                    {copy.address.openEtherscan} <Icon name="arrow-square-out" size={12} />
                   </a>
                 </p>
               )}
@@ -775,7 +841,11 @@ export function WithdrawFlow({
           title={copy.continue}
           testId="withdraw-address-continue"
           isDisabled={!target || reading || !screened.cleared}
-          onClick={() => target && flow.choose({ recipient: target, name: fieldName }, "amount")}
+          onClick={() => {
+            if (!target) return
+            flow.choose({ recipient: target, name: fieldName }, "amount")
+            toWalletNetwork(target)
+          }}
           className="ww-deposit-sheet__cta"
         />
         {!isDesktopL1SubmitActive() && (
@@ -787,7 +857,7 @@ export function WithdrawFlow({
             </div>
             <button
               type="button"
-              className="zkm-btn-reset zkm-pressable ww-deposit__connect"
+              className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-connect-wallet"
               onClick={() => {
                 if (!connected) return connectWallet()
                 type(connected)
@@ -795,7 +865,7 @@ export function WithdrawFlow({
               }}
             >
               <span className="ww-deposit__connect-icon">
-                <Icon name="wallet" size={20} color="#fff" />
+                <Icon name="plugs-connected" size={20} color="var(--ink)" />
               </span>
               <span className="ww-deposit__connect-text">
                 <b>{connected ? copy.address.connected : copy.address.connect}</b>
@@ -875,7 +945,7 @@ export function WithdrawFlow({
                   <b>{ec.getAddress}</b>
                   <span>{ec.getAddressHint}</span>
                 </span>
-                <Icon name="share-box" size={16} color="var(--text-secondary)" />
+                <Icon name="arrow-square-out" size={16} color="var(--text-secondary)" />
               </a>
               <div className="ww-withdraw__field">
                 <span>{ec.field}</span>
@@ -970,6 +1040,99 @@ export function WithdrawFlow({
     )
   }
 
+  const sourceSymbol = (id: string) => assetSymbol(config.investCopy, id)
+  /** Whose balance From is, whichever account it draws on. */
+  const fromWho = handle ? fmt(copy.amount.handle, { handle }) : copy.amount.balanceLabel
+  /** The From chip: Wallet's DAI or the picked asset, with the picker while an asset is held. */
+  const fromAsset = (): TransferAsset => {
+    const base: TransferAsset =
+      investLine && locked
+        ? {
+            icon: (
+              <CoinIcon token={{ icon: receiveAssetIcon(locked.coin) }} size={32} badge="brand" />
+            ),
+            symbol: sourceSymbol(investLine.asset.id),
+            detail: copy.source.invest,
+          }
+        : mainTransferAsset()
+    if (investSources.length === 0 && !investLine) return base
+    const pick = (id: string) => {
+      setSourceOpen(false)
+      setPicked(id === WALLET_SOURCE ? undefined : id)
+    }
+    return {
+      ...base,
+      testId: "withdraw-source",
+      onPick: () => setSourceOpen((open) => !open),
+      onDismiss: () => setSourceOpen(false),
+      menu: sourceOpen
+        ? {
+            label: copy.source.menu,
+            selected: investLine?.asset.id ?? WALLET_SOURCE,
+            onPick: pick,
+            focusSearch: false,
+            items: [
+              {
+                id: WALLET_SOURCE,
+                icon: (
+                  <CoinIcon token={{ icon: receiveAssetIcon("DAI") }} size={32} badge="brand" />
+                ),
+                title: copy.source.wallet,
+                detail: coinFigure(
+                  floorAtomic(v.balanceAtomic, DEFAULT_DECIMALS, displayDecimals("DAI")),
+                  DEFAULT_DECIMALS,
+                  "DAI",
+                ),
+                testId: "withdraw-source-wallet",
+              },
+              ...investSources.map((line) => {
+                const symbol = sourceSymbol(line.asset.id)
+                const leaves = line.exit.coin
+                return {
+                  id: line.asset.id,
+                  icon: (
+                    <CoinIcon token={{ icon: receiveAssetIcon(leaves) }} size={32} badge="brand" />
+                  ),
+                  title: copy.source.invest,
+                  tag: symbol,
+                  detail: assetFigure(line.units, line.asset.decimals, symbol),
+                  testId: `withdraw-source-${line.asset.id}`,
+                }
+              }),
+            ],
+          }
+        : undefined,
+    }
+  }
+
+  const investStep = (destination: NonNullable<typeof locked>) => {
+    // Ethereum, the first network, is where an investing asset leaves.
+    const network = networks[0]!
+    const steps = {
+      coin: destination.coin,
+      // Only Wallet's standard ETA: its offer and tip are DAI's.
+      standardEta: faster.eta,
+      withdrawal: investWithdrawal,
+      from: fromAsset(),
+      fromWho,
+      to: { who, name: name ?? short4, address: recipient ?? "" },
+      pill: walletId,
+      network,
+      onPickWho: walletId ? openWalletPicker : undefined,
+    }
+    // The amount takes Wallet's amount card, so switching From updates the step in place.
+    if (investWithdrawal.phase === "form")
+      return card(copy.title, <InvestAmount {...steps} />, s.history.length > 1, styles.amountStep)
+    return (
+      <InvestAssetSteps
+        {...steps}
+        onBack={s.history.length > 1 ? back : undefined}
+        onClose={flow.close}
+        className={styles.amountStep}
+      />
+    )
+  }
+
   const amountStep = () =>
     card(
       copy.title,
@@ -978,7 +1141,7 @@ export function WithdrawFlow({
         pill={walletId}
         subtitle={fmt(copy.amount.subtitle, { name: who })}
         send={{
-          who: handle ? fmt(copy.amount.handle, { handle }) : copy.amount.balanceLabel,
+          who: fromWho,
           testId: "withdraw-from",
           inputTestId: "withdraw-amount",
           ariaLabel: copy.amount.amount,
@@ -1000,7 +1163,7 @@ export function WithdrawFlow({
             loading: !wallet.readThisSession,
           },
           max: { disabled: !v.canMax, onClick: flow.max },
-          asset: mainTransferAsset(),
+          asset: fromAsset(),
         }}
         receive={{
           who,
@@ -1016,19 +1179,17 @@ export function WithdrawFlow({
               ? floorTo(receivedAtomic, toDecimals, displayDecimals(coin))
               : "",
           onChange: (next) => flow.typed(next, "to"),
-          // Below a bridge's floor the floor is the fee; a quote that failed says so; a re-price
-          // shows the last fee faded, never an endless shimmer.
-          fee: !hasAmount
-            ? "none"
-            : !onL1 && v.bridgeBelow && v.bridgeFloorAtomic !== undefined
-            ? { figure: dollars(v.bridgeFloorAtomic) }
-            : v.pricing && (v.feeAtomic ?? v.staleFeeAtomic) !== undefined
-            ? { figure: dollars(v.feeAtomic ?? v.staleFeeAtomic), stale: true }
-            : feeFigure !== undefined
-            ? { figure: feeFigure }
-            : v.bridgeFailed || quoteFailed
-            ? { error: copy.amount.quoteFailed }
-            : "unknown",
+          // Below a bridge's floor the floor is the fee.
+          fee:
+            hasAmount && !onL1 && v.bridgeBelow && v.bridgeFloorAtomic !== undefined
+              ? { figure: dollars(v.bridgeFloorAtomic) }
+              : selectFeeNote({
+                  typed: hasAmount,
+                  fee: feeFigure,
+                  lastFee: v.staleFeeAtomic !== undefined ? dollars(v.staleFeeAtomic) : undefined,
+                  pricing: v.pricing,
+                  failed: v.bridgeFailed || quoteFailed ? copy.amount.quoteFailed : undefined,
+                }),
           asset: {
             icon: <CoinIcon token={coinLogo} size={32} badge={coinBadge} />,
             symbol: coinLabel,
@@ -1041,10 +1202,11 @@ export function WithdrawFlow({
             ? fmt(amountCopy.belowFee, { fee: dollars(v.floorFeeAtomic) })
             : undefined
         }
+        // What the amount or address already rules out shows under To, above the speeds.
         notices={
           <>
-            <SpeedCards choice={speedChoice} outcome={speedOutcome} />
             {blockers}
+            <SpeedCards choice={speedChoice} outcome={speedOutcome} />
           </>
         }
         button={{
@@ -1063,7 +1225,7 @@ export function WithdrawFlow({
     const noEth = privacy?.balance === 0n
     const { hasEth } = ctx
     const body = hasEth ? copy.gas.hasEthBody : noEth ? copy.gas.noEthBody : copy.gas.other
-    // A gas share through the stablecoin withdrawal executor adds no fee.
+    // A gas share the stablecoin withdrawal executor swaps adds no fee; one on the MultiStepExecutor raises the release tip.
     const extraFee =
       v.gasTopUp === undefined ? (
         quoteFailed ? undefined : (
@@ -1249,6 +1411,7 @@ export function WithdrawFlow({
         {s.review.changed && (
           <Warning title={copy.review.feeChanged} testId="withdraw-fee-changed" />
         )}
+        {!onL1 && <AcrossTerms terms={acrossTerms} />}
         <LocalPasskeyHint />
         <PrimaryGradientButton
           title={
@@ -1261,8 +1424,11 @@ export function WithdrawFlow({
               : copy.review.confirm
           }
           testId="withdraw-confirm"
-          isDisabled={!ready || !v.valid || busy}
-          onClick={() => void flow.submit()}
+          isDisabled={!ready || !v.valid || busy || (!onL1 && !acrossTerms.accepted)}
+          onClick={() => {
+            if (!onL1) void acrossTerms.save()
+            void flow.submit()
+          }}
           className="ww-deposit-sheet__cta"
         />
       </>,
@@ -1281,8 +1447,10 @@ export function WithdrawFlow({
         onPicked={(changed) => {
           if (changed) flow.walletPicked()
           // The connected wallet's own row: it becomes the recipient.
-          else if (connected && !same(connected, recipient))
+          else if (connected && !same(connected, recipient)) {
             flow.choose(connectedRecipient(connected, saved, l1.walletName))
+            toWalletNetwork(connected)
+          }
           setWalletPicking(false)
         }}
       />
@@ -1309,6 +1477,16 @@ export function WithdrawFlow({
     const { plan: p, chain } = sent
     const bridge = p.route.kind === "bridge"
     const to = p.name ?? shortL1Addr(p.recipient)
+    const toLink = (
+      <AddressLink
+        address={p.recipient}
+        label={to}
+        url={recipientUrl({
+          recipient: p.recipient,
+          bridgeOut: p.route.kind === "bridge" ? p.route.choice.chain : undefined,
+        })}
+      />
+    )
     const { donation } = s
     // A verified link's title names the payee; any other donation names its address, marked unverified.
     const payee = donation?.verified ? donation.title : to
@@ -1338,7 +1516,7 @@ export function WithdrawFlow({
     const sentDai = fmt(copy.review.send, {
       amount: shownAmount(p.amountAtomic, DEFAULT_DECIMALS, "DAI"),
     })
-    const line = fmt(copy.status.line, { amount: sentDai, name: to })
+    const line = fmtNodes(copy.status.line, { amount: sentDai, name: toLink })
     const sentLabel = bridgeTokenLabel(
       page.config,
       "out",
@@ -1371,14 +1549,14 @@ export function WithdrawFlow({
         : undefined
     const doneLine = (amount: string) =>
       !gasFigure
-        ? fmt(copy.done.body, { amount, name: to, chain })
+        ? fmtNodes(copy.done.body, { amount, name: toLink, chain })
         : delivered === undefined
-        ? fmt(copy.done.bodyGas, { amount, name: to, chain, gas: gasFigure })
+        ? fmtNodes(copy.done.bodyGas, { amount, name: toLink, chain, gas: gasFigure })
         : delivered === "0"
-        ? fmt(copy.done.bodyGasSkipped, { amount, name: to, chain, coin: sentLabel })
-        : fmt(copy.done.bodyGasDelivered, {
+        ? fmtNodes(copy.done.bodyGasSkipped, { amount, name: toLink, chain, coin: sentLabel })
+        : fmtNodes(copy.done.bodyGasDelivered, {
             amount,
-            name: to,
+            name: toLink,
             chain,
             gas: shownAmount(BigInt(delivered), 18, "ETH"),
           })
@@ -1403,8 +1581,8 @@ export function WithdrawFlow({
           ? fmt(copy.status.donating, { title: payee })
           : fmt(bridging ? copy.status.bridging : copy.status.releasing, { chain }),
         line: gasFigure
-          ? fmt(copy.status.onItsWayGas, { amount: estimate, name: to, gas: gasFigure })
-          : fmt(copy.status.onItsWay, { amount: estimate, name: to }),
+          ? fmtNodes(copy.status.onItsWayGas, { amount: estimate, name: toLink, gas: gasFigure })
+          : fmtNodes(copy.status.onItsWay, { amount: estimate, name: toLink }),
         note: donationLine ?? copy.status.note,
         button: { label: sendCopy.arrived.close, onClick: flow.close },
       },
@@ -1481,6 +1659,7 @@ export function WithdrawFlow({
     if (step === "status") return statusStep()
     if (step === "review") return reviewStep()
     if (step === "gas") return gasStepView()
+    if (investShown && locked) return investStep(locked)
     if (step === "amount") return amountStep()
     if (step === "etherfi") return etherfiStep()
     return addressStep()

@@ -267,23 +267,6 @@
   opacity: 0.4;
   cursor: not-allowed;
 }
-.note {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin: 0;
-  padding: 12px 16px;
-  border: 1px solid rgba(122, 168, 199, 0.3);
-  border-radius: 12px;
-  background: rgba(122, 168, 199, 0.1);
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--text-secondary);
-}
-.note > svg {
-  flex: none;
-  transform: translateY(1px);
-}
 
 /* The method step: the crumb lower than the corner buttons. */
 .method .rows {
@@ -312,7 +295,7 @@
   align-items: center;
   gap: 12px;
   padding: 24px 24px 20px;
-  border-bottom: 1px solid rgba(var(--ink-rgb), 0.08);
+  border-bottom: 1px solid var(--border-hairline);
 }
 .bar > :global(.zkm-sheet-head) {
   flex: 1;
@@ -354,8 +337,10 @@
   flex-shrink: 1;
   min-height: 0;
 }
+/* The scroll bar's room is kept whether a list overflows or not, so its rows never narrow when the bar appears. */
 .pane {
   box-sizing: border-box;
   padding: 20px 20px 12px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }

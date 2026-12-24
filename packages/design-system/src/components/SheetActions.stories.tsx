@@ -24,7 +24,6 @@ const card: CSSProperties = {
   borderRadius: 24,
   background: "var(--surface-sheet)",
   color: "var(--text-secondary)",
-  ["--sheet-actions-inset" as string]: "40px",
 }
 
 const noop = () => {}

@@ -37,16 +37,25 @@ describe("the crawler files", () => {
   )
   const pages = [
     { page: index, markdown: "# Overview\n\nWhat it is." },
-    { page: trust, markdown: "# Trust model\n\nWho can do what." },
+    { page: trust, markdown: "# Services and risks\n\nWho can do what." },
   ]
 
   it("index every page under its sidebar group, with its description", () => {
     const text = llmsIndex(pages, ORIGIN)
-    expect(text).toContain("## Overview\n\n- [Overview](https://docs.zk.money/docs): What it is.")
     expect(text).toContain(
-      "## About the system\n\n- [Trust model](https://docs.zk.money/docs/trust): Who can do what.",
+      "## Overview\n\n- [Overview](https://docs.zk.money/docs.md): What it is.",
+    )
+    expect(text).toContain(
+      "## About the system\n\n- [Services and risks](https://docs.zk.money/docs/trust.md): Who can do what.",
     )
     expect(text).toContain("(https://docs.zk.money/llms-full.txt)")
+  })
+
+  it("open with key facts that link to the pages holding the figures", () => {
+    const text = llmsIndex(pages, ORIGIN)
+    expect(text.indexOf("## Key facts")).toBeLessThan(text.indexOf("## Overview"))
+    expect(text).toContain("(https://docs.zk.money/docs/limits)")
+    expect(text).toContain("(https://docs.zk.money/docs/fees)")
   })
 
   it("nests desktop guides without nesting the next local tool", () => {
@@ -56,10 +65,10 @@ describe("the crawler files", () => {
     expect(llmsIndex(local, ORIGIN)).toContain(
       [
         "- Desktop app",
-        "  - [What is the desktop app?](https://docs.zk.money/docs/desktop-app)",
-        "  - [Run the desktop app](https://docs.zk.money/docs/desktop)",
-        "  - [How the desktop app works](https://docs.zk.money/docs/how-it-works)",
-        "- [How to run an enclave](https://docs.zk.money/docs/run-an-enclave)",
+        "  - [What is the desktop app?](https://docs.zk.money/docs/desktop-app.md)",
+        "  - [Run the desktop app](https://docs.zk.money/docs/desktop.md)",
+        "  - [How the desktop app works](https://docs.zk.money/docs/how-it-works.md)",
+        "- [How to run an enclave](https://docs.zk.money/docs/run-an-enclave.md)",
       ].join("\n"),
     )
   })
@@ -69,7 +78,7 @@ describe("the crawler files", () => {
     expect(text).toBe(
       "<!-- https://docs.zk.money/docs -->\n\n# Overview\n\nWhat it is.\n" +
         "\n---\n\n" +
-        "<!-- https://docs.zk.money/docs/trust -->\n\n# Trust model\n\nWho can do what.\n",
+        "<!-- https://docs.zk.money/docs/trust -->\n\n# Services and risks\n\nWho can do what.\n",
     )
   })
 

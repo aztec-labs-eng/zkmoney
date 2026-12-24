@@ -3,7 +3,7 @@
  * fee, what arrives, the limit and balance checks, the speed's tip and the plan it submits.
  */
 import type { Address } from "viem"
-import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   NOMINAL_USD_VALUATION,
   decimalPlaces,
@@ -445,7 +445,7 @@ export function selectWithdrawQuote(
   // The tip is inside the fee, so Ethereum never refuses Fast; a bridge needs it under the amount.
   const covers =
     !onL1 && offer && fundsAtomic !== undefined && bridgeQuote
-      ? fundsAtomic > bridgeQuote.withdrawalFee + WITHDRAW_RELAYER_TIP + offer.proverTip
+      ? fundsAtomic > bridgeQuote.withdrawalFee + bridgeQuote.withdrawalRelayerTip + offer.proverTip
       : undefined
   // A blocked Faster falls back to Standard.
   const blocked = !!offer && !settled && covers === false

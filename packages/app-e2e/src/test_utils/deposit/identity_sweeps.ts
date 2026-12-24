@@ -80,7 +80,7 @@ export interface RegistrationFixture {
 
 /**
  * Builds a registration: the identity record (owner, name, metadata record), the authorizations that the sweep
- * reveals, the SIPA address that all of it commits to, and the sweep through `depositSubsidy`.
+ * reveals, the SIPA address that all of it commits to, and the operation that deploys and sweeps the SIPA.
  */
 export async function prepareRegistrationSipa(
   publicClient: PublicClient,
@@ -90,7 +90,6 @@ export async function prepareRegistrationSipa(
     domainOwner: PrivateKeyAccount;
     nonce: bigint;
     resolverOperator: Address;
-    depositSubsidy: Address;
     operationExecutor: Address;
     token: Address;
     recoveryCommitment: Fr;
@@ -187,7 +186,6 @@ export async function prepareRegistrationSipa(
     sipaFactory: contracts.registrationSIPAFactory,
     deployArgs: { intentHash, recoveryCommitment: args.recoveryCommitment.toString() as Hex, resweepable: false },
     sweepArgs: { token: args.token, relayer: args.operationExecutor, intentData, proofs },
-    depositSubsidy: args.depositSubsidy,
     payoutToken: args.token,
     condition: L1OperationCondition.immediate(),
   });

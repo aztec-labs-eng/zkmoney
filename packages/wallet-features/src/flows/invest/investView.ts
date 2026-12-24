@@ -1,7 +1,6 @@
 import {
   MARKET_FIGURE_DECIMALS,
   USD_PRICE_DECIMALS,
-  spotUsd,
   type AssetMarket,
   type AssetPrice,
   type InvestLineFigures,
@@ -9,20 +8,11 @@ import {
   type QueryState,
 } from "@obsidion/front-core/headless"
 import { formatDateLabel, formatTimeLabel } from "../../dateLabels"
-import { usdAtomicFloor, usdCharge } from "../../format"
+import { usdAtomicFloor } from "../../format"
+import { selectFigure, type FigureSync } from "../../balanceFigure"
 
 /** `$1,729.25`: a dollar price at `USD_PRICE_DECIMALS`, the cents truncated. */
 export const priceUsd = (usd: bigint): string => usdAtomicFloor(usd, USD_PRICE_DECIMALS)
-
-/**
- * `$0.10`: what `units` of a token with `decimals` are worth at `price`. Absent while the price
- * is unread.
- */
-export const unitsUsd = (
-  units: bigint,
-  decimals: number,
-  price: Pick<AssetPrice, "usd"> | undefined,
-): string | undefined => (price ? usdCharge(spotUsd(units, decimals, price)) : undefined)
 
 /** `4.18`: hundredths of a percent, unsigned, as a view shows them. */
 const percentText = (hundredths: number): string => {
@@ -43,18 +33,26 @@ const dayBefore = (value: bigint, change: number): bigint => {
 export type LineFigure =
   | { kind: "hidden" }
   | { kind: "unpriced" }
-  /** At `DEFAULT_DECIMALS`: its value, or nothing when none of the asset is held. */
-  | { kind: "worth"; usd: bigint }
+  /**
+   * At `DEFAULT_DECIMALS`: its value, or nothing when none of the asset is held. `final` is false
+   * while it may still change.
+   */
+  | { kind: "worth"; usd: bigint; final: boolean }
 
-/** What `line` shows for its worth; undefined while its units are unread. */
+/**
+ * What `line` shows for its worth; undefined while it is unknown, as {@link selectFigure} says, and
+ * while the units held wait on a price that has not failed.
+ */
 export function lineFigure(
-  { units, value }: Pick<InvestLineFigures, "units" | "value">,
+  { units, value, priceFailed }: Pick<InvestLineFigures, "units" | "value" | "priceFailed">,
   hidden: boolean,
+  sync: FigureSync,
 ): LineFigure | undefined {
   if (hidden) return { kind: "hidden" }
-  const worth = value ?? (units === 0n ? 0n : undefined)
-  if (worth !== undefined) return { kind: "worth", usd: worth }
-  return units === undefined ? undefined : { kind: "unpriced" }
+  const worth = selectFigure(value ?? (units === 0n ? 0n : undefined), sync)
+  if (worth.value !== undefined)
+    return { kind: "worth", usd: worth.value, final: worth.state === "final" }
+  return (units ?? 0n) > 0n && priceFailed ? { kind: "unpriced" } : undefined
 }
 
 /** How a price moved over a day, as a view shows it. */

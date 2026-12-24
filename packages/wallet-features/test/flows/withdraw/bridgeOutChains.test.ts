@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest"
 import { bridgeOutChains, bridgeOutDecimals } from "../../../src/flows/withdraw/bridgeOutQuote"
 
 const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
-const FACTORY = `0x${"fa".repeat(20)}`
 const L2_TOKEN = `0x${"0b".repeat(32)}`
 const DAI_BRIDGE = "brg-dai-v6"
 const chain = (chainId: number, name: string) => ({
@@ -26,22 +25,25 @@ const cfg = (chains = [chain(8453, "Base")]) =>
 const burn = (bridgeId: string) => ({ bridgeId, l2Token: L2_TOKEN })
 
 describe("bridgeOutChains", () => {
-  it.each<[string, string | undefined, number]>([
-    ["lists routes for a burn with an escrow factory", FACTORY, 1],
-    ["lists none without one", undefined, 0],
-  ])("%s", (_, factory, routes) => {
-    expect(bridgeOutChains(cfg(), factory, burn(DAI_BRIDGE))).toHaveLength(routes)
-  })
-
   it("keeps the tokens oxide's Across table delivers there, and drops chains it reaches none on", () => {
     const routes = bridgeOutChains(
       cfg([chain(8453, "Base"), chain(424242, "Nowhere")]),
-      FACTORY,
       burn(DAI_BRIDGE),
     )
     expect(routes.map((r) => [r.provider, r.l2Token, r.chain.name])).toEqual([
       ["across", L2_TOKEN, "Base"],
     ])
+    expect(routes[0]!.tokens.map((t) => t.symbol)).toEqual(["USDC", "USDT"])
+  })
+
+  it("skips the tokens out it has no route for: the gas token, and an asset it does not know", () => {
+    const base = chain(8453, "Base")
+    const out = [
+      { symbol: "ETH", native: true as const },
+      { symbol: "WBTC", address: `0x${"0c".repeat(20)}` },
+      ...base.out,
+    ]
+    const routes = bridgeOutChains(cfg([{ ...base, out }] as never), burn(DAI_BRIDGE))
     expect(routes[0]!.tokens.map((t) => t.symbol)).toEqual(["USDC", "USDT"])
   })
 })

@@ -10,13 +10,19 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
+/** The input over a list, as the network and token picker's. */
 export const Default: Story = {
-  args: { "placeholder": "Search", "aria-label": "Search" },
+  args: { "placeholder": "Search networks", "aria-label": "Search networks" },
 }
 
-/** A tag search: the domain trails the input. */
-export const WithSuffix: Story = {
-  args: { "placeholder": "Search tag", "aria-label": "Search tag", "suffix": ".zk.money" },
+/** The navigation's tag search: the 44px field, the domain trailing the input. */
+export const Navigation: Story = {
+  args: {
+    "size": "sm",
+    "placeholder": "Search tag",
+    "aria-label": "Search tag",
+    "suffix": ".zk.money",
+  },
 }
 
 /** A page's search: the large capsule with Paste while it is empty. */

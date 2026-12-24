@@ -1,5 +1,6 @@
 import {
   AccountPill,
+  ComingSoonPill,
   DropdownMenu,
   PrimaryGradientButton,
   SideNav,
@@ -77,6 +78,12 @@ import { useDomEffect, useDomLayoutEffect } from "../../parts/useDomEffect"
 import { activePath } from "./activePath"
 import { NoticeSlot } from "./noticeSlot"
 import { HeaderSlot } from "./headerSlot"
+import { useWrapped } from "../../wrapped/useWrapped"
+import { WrappedPill } from "../../wrapped/WrappedPill/WrappedPill"
+import { WrappedPlayer } from "../../wrapped/WrappedPlayer/WrappedPlayer"
+import { useInvestNew } from "../../invest/useInvestNew"
+import { useEthNotice } from "../../invest/useEthNotice"
+import { EthNoticePill } from "../../invest/EthNoticePill/EthNoticePill"
 
 /**
  * Root frame: dark canvas at full viewport width. Layout comes from the nested layouts below.
@@ -128,14 +135,14 @@ export function ShellRoot({ children }: { children: ReactNode }) {
 type NavItem = { label: string; icon: IconName; path: string }
 
 const NAV = {
-  portfolio: { label: copy.nav.portfolio, icon: "home-3-line", path: PORTFOLIO_PATH },
+  portfolio: { label: copy.nav.portfolio, icon: "house", path: PORTFOLIO_PATH },
   wallet: { label: copy.nav.wallet, icon: "wallet", path: WALLET_PATH },
-  payments: { label: copy.nav.payments, icon: "plus", path: PAYMENTS_PATH },
-  requests: { label: copy.nav.requests, icon: "arrow-up-down-line", path: REQUESTS_PATH },
-  savings: { label: copy.nav.savings, icon: "coins-line", path: SAVINGS_PATH },
-  invest: { label: copy.nav.invest, icon: "line-chart-line", path: INVEST_PATH },
-  activity: { label: copy.nav.activity, icon: "history-line", path: ACTIVITY_PATH },
-  contacts: { label: copy.nav.contacts, icon: "contacts-book-line", path: CONTACTS_PATH },
+  payments: { label: copy.nav.payments, icon: "receipt", path: PAYMENTS_PATH },
+  requests: { label: copy.nav.requests, icon: "arrows-down-up", path: REQUESTS_PATH },
+  savings: { label: copy.nav.savings, icon: "coins", path: SAVINGS_PATH },
+  invest: { label: copy.nav.invest, icon: "chart-line-up", path: INVEST_PATH },
+  activity: { label: copy.nav.activity, icon: "clock-counter-clockwise", path: ACTIVITY_PATH },
+  contacts: { label: copy.nav.contacts, icon: "address-book", path: CONTACTS_PATH },
   settings: { label: copy.nav.settings, icon: "settings", path: "/settings" },
 } satisfies Record<string, NavItem>
 /** Phone tab bar (Figma 3263:2289). The Payments page itself is in the desktop side nav only. */
@@ -212,6 +219,9 @@ export function SidebarLayout({
   const investIsOpen = useStore(session.investLine, (line) =>
     investOpen(session.page.config.invest, line),
   )
+  const investNew = useInvestNew(investIsOpen).shown && (
+    <ComingSoonPill size="sm" label={copy.nav.new} />
+  )
   const main = useRef<HTMLElement>(null)
   const header = useRef<HTMLDivElement>(null)
   const handoff = useScanNavigation()
@@ -223,6 +233,31 @@ export function SidebarLayout({
     phone && unlocked && mobilePageHeaderPaths.some((path) => matchPath(path, location.pathname))
   const setNoticeSlot = useContext(NoticeSlot)
   const noticeHost = <div ref={setNoticeSlot} className={styles.noticeHost} />
+  const wrapped = useWrapped(unlocked && active === PORTFOLIO_PATH)
+  const wrappedPill = wrapped.shown && (
+    <WrappedPill
+      campaign={wrapped.campaign}
+      phone={phone}
+      shimmer={wrapped.shimmer}
+      onShimmered={wrapped.shimmered}
+      onWatch={wrapped.watch}
+      onDismiss={wrapped.dismiss}
+    />
+  )
+  const ethNotice = useEthNotice({
+    onAccounts: unlocked && active === PORTFOLIO_PATH,
+    investIsOpen,
+    wrappedShown: wrapped.shown,
+  })
+  const leadPill =
+    wrappedPill ||
+    (ethNotice.shown && (
+      <EthNoticePill
+        phone={phone}
+        onView={() => navigate(INVEST_PATH)}
+        onDismiss={ethNotice.dismiss}
+      />
+    ))
   const [headerEnd, setHeaderEnd] = useState<HTMLElement | null>(null)
   const [headerLead, setHeaderLead] = useState<HTMLElement | null>(null)
   const headerSlot = useMemo(() => ({ lead: headerLead, end: headerEnd }), [headerLead, headerEnd])
@@ -417,7 +452,7 @@ export function SidebarLayout({
       }
       footer={
         <SideNavFooterCard
-          icon="hearts-fill"
+          icon="heart-fill"
           label={copy.nav.feedback}
           onClick={() => setFeedbackOpen(true)}
         />
@@ -432,18 +467,18 @@ export function SidebarLayout({
         onSelect={() => go(NAV.wallet.path)}
         toggleLabel={copy.nav.walletToggle}
       >
-        {navItem({ ...NAV.payments, icon: "exchange-funds-line" }, { sub: true })}
-        {navItem(
-          { ...NAV.requests, icon: "arrow-up-down-fill" },
-          {
-            sub: true,
-            count: requestCount,
-            countLabel: fmt(copy.nav.requestsCount, { count: requestCount }),
-          },
-        )}
+        {navItem(NAV.payments, { sub: true })}
+        {navItem(NAV.requests, {
+          sub: true,
+          count: requestCount,
+          countLabel: fmt(copy.nav.requestsCount, { count: requestCount }),
+        })}
       </SideNavExpandable>
       {navItem(NAV.savings)}
-      {navItem(NAV.invest, investIsOpen ? undefined : { comingSoon: copy.nav.comingSoon })}
+      {navItem(
+        NAV.invest,
+        investIsOpen ? { badge: investNew || undefined } : { comingSoon: copy.nav.comingSoon },
+      )}
     </SideNav>
   )
 
@@ -455,7 +490,7 @@ export function SidebarLayout({
     (phone ? (
       <TopNavIconButton
         variant="brand"
-        icon="user-line"
+        icon="user"
         ariaLabel={fmt(copy.settingsButton, { identity: identityLabel })}
         onClick={() => go(NAV.settings.path)}
       />
@@ -484,7 +519,7 @@ export function SidebarLayout({
   const receiveButton = !unpicked && (
     <TopNavIconButton
       variant="outline"
-      icon="qr-code-line"
+      icon="qr-code"
       ariaLabel={copy.receiveCode}
       onClick={() => receive()}
     />
@@ -493,7 +528,12 @@ export function SidebarLayout({
   const tabBar = phone && unlocked && !pageHeader && (
     <nav className="ww-tabbar" aria-label={copy.quickNav}>
       <TabBar
-        tabs={NAV_TABS.map((item) => ({ name: item.path, label: item.label, icon: item.icon }))}
+        tabs={NAV_TABS.map((item) => ({
+          name: item.path,
+          label: item.label,
+          icon: item.icon,
+          badge: (item === NAV.invest && investNew) || undefined,
+        }))}
         activeTab={WALLET_PAGES.includes(active) ? WALLET_PATH : active}
         onTabChange={go}
         gap={0}
@@ -529,7 +569,11 @@ export function SidebarLayout({
                       </div>
                     </div>
                   ) : (
-                    <TopBar banner={noticeHost}>
+                    <TopBar
+                      leading={leadPill || undefined}
+                      leadingGrows
+                      banner={leadPill ? undefined : noticeHost}
+                    >
                       {unlocked && <NotificationsBell />}
                       {receiveButton}
                       {account}
@@ -537,6 +581,7 @@ export function SidebarLayout({
                     </TopBar>
                   )}
                   {phone && noticeHost}
+                  {phone && leadPill}
                 </div>
               )}
               {pageHeader && <div className={styles.pageNotice}>{noticeHost}</div>}
@@ -546,6 +591,9 @@ export function SidebarLayout({
           {tabBar}
           {unlocked && <AnalyticsConsentPrompt />}
           {unlocked && asksAddMoney(location.state) && <AddMoneyOver onClose={closeAddMoney} />}
+          {wrapped.watching && (
+            <WrappedPlayer campaign={wrapped.campaign} onClose={wrapped.close} />
+          )}
           {logoutPrompt && (
             <LogoutPrompt kind={logoutPrompt} onClose={() => setLogoutPrompt(null)} />
           )}

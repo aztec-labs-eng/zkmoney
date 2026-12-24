@@ -10,9 +10,9 @@ import {
   type OxideBridge,
   type SkyEscrowHolding,
 } from "@obsidion/core/oxide"
+import { RATE_SCALE } from "@obsidion/core/savingsRate"
 import {
   arrivingFunds,
-  RATE_SCALE,
   type BackupRotationRecord,
   type BalanceEntry,
   type MoveRecord,
@@ -49,17 +49,24 @@ const bridge = (byte: string) =>
     portal: `0x${byte.repeat(20)}`,
     underlying: `0x${byte.toUpperCase().repeat(20)}`,
   } as OxideBridge)
-const sky = (id: string, byte: string): SkyEscrowHolding => ({
-  id,
-  kind: "yield",
-  rail: "skyEscrow",
-  l2Token: `0x${byte.repeat(32)}`,
-  base: bridge("d1"),
-  held: bridge(byte),
-  terms: "erc4626",
-  conversion: "DaiUsds",
-  escrow: { factory: `0x${"fa".repeat(20)}`, withdrawalExecutor: `0x${"e5".repeat(20)}` },
-})
+const sky = (id: string, byte: string): SkyEscrowHolding => {
+  const common = {
+    id,
+    kind: "yield",
+    l2Token: `0x${byte.repeat(32)}`,
+    base: bridge("d1"),
+    held: bridge(byte),
+    terms: "erc4626",
+    conversion: "DaiUsds",
+  } as const
+  const executor = { id: "fea-multistep", address: `0x${"e0".repeat(20)}`, adapters: {} }
+  return {
+    ...common,
+    rail: "skyEscrow",
+    escrow: { factory: `0x${"fa".repeat(20)}`, withdrawalExecutor: `0x${"e5".repeat(20)}` },
+    executorView: { ...common, rail: "executor", executor },
+  }
+}
 const LISTED = sky("fea-sky-new", "b1")
 const HELD = sky("fea-sky-old", "b2")
 const deployment: DeploymentHoldings = { holdings: [LISTED, HELD], rejected: [] }
@@ -316,6 +323,28 @@ describe("a vault's line beside Sky's", () => {
     const delisted = select(held(5n * WAD, 100n * WAD), undefined, [LISTED.id])
     expect(ids(moveLines(delisted, "in"))).toEqual([LISTED.id])
     expect(ids(moveLines(delisted, "out"))).toEqual([LISTED.id, VAULT.id])
+  })
+
+  it("starts no move from a holding the executor cannot move, and keeps its value in Savings", () => {
+    const { executorView: _, ...stuck } = LISTED
+    const beside = (all: Holding[]) =>
+      selectSavingsLine(
+        all.map((h) => h.id),
+        ready({ holdings: all, rejected: [] }),
+        ready([skyPrice, vaultPrice()]),
+        held(5n * WAD, 100n * WAD),
+        SCOPE,
+        [],
+        [],
+      )
+    const alone = beside([stuck])
+    expect(savingsTotal(alone)).toBe(10n * WAD)
+    for (const direction of ["in", "out"] as const) {
+      expect(moveLine(alone, direction)).toBeUndefined()
+      expect(moveLine(alone, direction, LISTED.id)).toBeUndefined()
+      expect(moveLines(alone, direction)).toEqual([])
+      expect(moveLine(beside([stuck, VAULT]), direction)?.line.id).toBe(VAULT.id)
+    }
   })
 
   it("names a move out a swap only from a line with shares the engine can swap", () => {
@@ -689,7 +718,23 @@ describe("selectHoldingPrices", () => {
 
 describe("on production's deployment", () => {
   const DAI_PORTAL = "0xCB99C58Fe81Ae6b2cB4835e46F7b703745879042"
-  const PROD = pinnedHoldings(pinnedOxideDeployment(prodReleases, { portal: DAI_PORTAL }))
+  const [release] = prodReleases.deployments
+  const adapters = ["portalDepositAdapter", "erc4626Adapter", "skyConverterAdapter"]
+  const multistep = {
+    project: "multistep",
+    bridges: {},
+    contracts: Object.fromEntries(
+      ["multiStepExecutor", ...adapters].map((name, i) => [name, `0x${`e${i}`.repeat(20)}`]),
+    ),
+    variables: {},
+  }
+  const releases = {
+    ...prodReleases,
+    deployments: [
+      { ...release, features: { ...release!.features, "fea-multistep-v6": multistep } },
+    ],
+  }
+  const PROD = pinnedHoldings(pinnedOxideDeployment(releases, { portal: DAI_PORTAL }))
   const SKY = PROD.holdings[0] as SkyEscrowHolding
   const shares = (atomic: bigint): RecordSet<BalanceEntry> => ({
     ...balances,

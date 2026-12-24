@@ -12,6 +12,7 @@ import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PaylinkTransaction } from "@obsidion/front-core"
 import type { Hex } from "viem"
+import { base } from "viem/chains"
 import type { WebWalletConfig } from "../../src/config/env"
 import type { Page } from "../../src/app/sessionDeps"
 import type { DemoMode } from "../../src/dev/demoFlag"
@@ -181,6 +182,18 @@ describe("explorer links", () => {
   it("links L1 hashes in demo mode, where the chain carries no explorer", async () => {
     window.history.replaceState({}, "", "/?demo=activity")
     expect((await l1TxUrl())("0xabc")).toBe("https://sepolia.etherscan.io/tx/0xabc")
+  })
+
+  it("links a recipient on the chain it receives on", async () => {
+    window.history.replaceState({}, "", "/?demo=activity")
+    const { recipientUrl } = (await import("../../src/ui/parts/detailRows")).l1Links({
+      config: (await bootConfig()).config,
+      demo,
+    })
+    expect(recipientUrl({ recipient: "0xabc" })).toBe("https://sepolia.etherscan.io/address/0xabc")
+    expect(recipientUrl({ recipient: "0xabc", bridgeOut: { chainId: base.id } })).toBe(
+      "https://basescan.org/address/0xabc",
+    )
   })
 
   it("leaves the hash bare off demo when the chain carries no explorer", async () => {
@@ -1029,7 +1042,7 @@ describe("withdrawal self-finalize", () => {
     expect(await wiring()).toMatchObject({
       portal: DEMO_OXIDE_TUPLE.portal,
       l2Token: DEMO_OXIDE_TUPLE.l2Token,
-      plainWithdrawalExecutor: DEMO_OXIDE_TUPLE.plainWithdrawalExecutor,
+      executor: DEMO_OXIDE_TUPLE.plainWithdrawalExecutor,
     })
   })
 
