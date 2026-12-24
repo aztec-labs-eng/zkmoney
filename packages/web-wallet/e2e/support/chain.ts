@@ -16,12 +16,6 @@ import { fixtureRequest, sharedProgress, sharedStack } from "@obsidion/e2e-harne
 export const nodeUrl = () => process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
 
 /**
- * Waiting on a chain-driven phase change — the relayer's deposit poll, its sweep, and the L1→L2
- * credit ripening in a mined block. The interval is wide on purpose: each mined block costs a slot
- * of chain time ({@link CHAIN_SECONDS_PER_BLOCK}), so a tight poll would warp the chain by hours
- * over a suite run and walk the chain into the next UTC day.
- */
-/**
  * How often a paced miner mines, and the budget it spends from.
  *
  * Day-scoped values are derived from either clock (`epochDay` over chain time for SIPA addresses,
@@ -33,6 +27,12 @@ export const nodeUrl = () => process.env.AZTEC_NODE_URL ?? "http://localhost:808
  */
 export const CHAIN_MINE_INTERVAL_MS = 2_000
 
+/**
+ * Waiting on a chain-driven phase change — the wallet's sweep request, the relayer's sweep, and the
+ * L1→L2 credit ripening in a mined block. The interval is wide on purpose: each mined block costs a
+ * slot of chain time ({@link CHAIN_SECONDS_PER_BLOCK}), so a tight poll would warp the chain by
+ * hours over a suite run and walk the chain into the next UTC day.
+ */
 export const CHAIN_POLL = { timeout: 180_000, intervals: [CHAIN_MINE_INTERVAL_MS] }
 
 /**
@@ -64,6 +64,8 @@ export function pacedMiner(): () => Promise<void> {
  * that mines every couple of seconds will drift the chain by hours over a suite run.
  */
 export const CHAIN_SECONDS_PER_BLOCK = 72
+
+const SECONDS_IN_DAY = 86_400
 
 /**
  * The sequencer refuses an empty block while it is already building one. The chain advances
@@ -121,6 +123,30 @@ export async function warpChainBy(seconds: number): Promise<void> {
     return
   }
   await nodeDebug("warpL2TimeAtLeastBy", [seconds])
+}
+
+/** The newest L2 block, and the newest final one. */
+async function chainTips(): Promise<{ latest: number; finalized: number }> {
+  const res = await fetch(nodeUrl(), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "node_getChainTips", params: [] }),
+  })
+  const { result } = (await res.json()) as {
+    result: { proposed: { number: number }; finalized: { block: { number: number } } }
+  }
+  return { latest: result.proposed.number, finalized: result.finalized.block.number }
+}
+
+/**
+ * Advances the chains a day and returns its first block. A warp finalizes no block and the PXE
+ * refuses a day-old block that is not final, so this mines every block so far to finality first.
+ */
+export async function warpChainByDay(): Promise<number> {
+  const { latest } = await chainTips()
+  while ((await chainTips()).finalized < latest) await mineBlocks(10)
+  await warpChainBy(SECONDS_IN_DAY)
+  return (await chainTips()).latest
 }
 
 /** Advances L1 and L2 time to at least `unixSeconds` — see {@link ./global-setup.ts}. */

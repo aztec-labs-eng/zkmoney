@@ -12,9 +12,8 @@ import type { SourceEntry } from './source_list.js';
 
 /**
  * How the recovered funds reach the destination. `sipa`: the recovery pays a destination SIPA through the plain
- * withdrawal executor, and the relayer sweeps the SIPA into the destination portal. `direct`: the recovery names the
- * destination's `MigrationExecutor`, which deposits into the destination portal in the same L1 transaction, and the
- * destination's migration subsidy pays the relayer.
+ * withdrawal executor, and a relayed sweep moves the SIPA's funds into the destination portal. `direct`: the recovery
+ * names the destination's `MigrationExecutor`, which deposits into the destination portal in the same L1 transaction.
  */
 export type MigrationPath = 'sipa' | 'direct';
 
@@ -31,7 +30,10 @@ export interface RequiredScenario {
   notes?: number;
   /** What the source user holds before the migration, in the underlying's base units. */
   amount: bigint;
-  /** What the user pays the relayer that runs the recovery on L1. */
+  /**
+   * The tip that the recovery's payload pays on L1. A refund pays none: its relay request pays the relayer. A withdrawal
+   * pays what its initiation committed to.
+   */
   relayerTip: bigint;
   /** Run the scenario only for the source's first portal. */
   firstPortalOnly?: boolean;
@@ -70,23 +72,24 @@ const E18 = 10n ** 18n;
 
 export const RECOVERIES: RecoveryCatalog = {
   'inter-rollup': [
-    { name: 'frozen-notes', recovery: 'frozen-notes', amount: 1_500n * E18, relayerTip: 20n * E18, notes: 1 },
+    { name: 'frozen-notes', recovery: 'frozen-notes', amount: 1_500n * E18, relayerTip: 0n, notes: 1 },
     // Twenty-one notes: one more than a frozen-notes proof of the current code holds (20), so the recovery takes two
     // proofs on every source.
     {
       name: 'frozen-notes-two-proofs',
       recovery: 'frozen-notes',
       amount: 1_100n * E18,
-      relayerTip: 24n * E18,
+      relayerTip: 0n,
       notes: 21,
       firstPortalOnly: true,
     },
-    { name: 'frozen-deposit', recovery: 'frozen-deposit', amount: 1_200n * E18, relayerTip: 21n * E18 },
-    { name: 'unprocessed-deposit', recovery: 'unprocessed-deposit', amount: 900n * E18, relayerTip: 22n * E18 },
+    { name: 'frozen-deposit', recovery: 'frozen-deposit', amount: 1_200n * E18, relayerTip: 0n },
+    { name: 'unprocessed-deposit', recovery: 'unprocessed-deposit', amount: 900n * E18, relayerTip: 0n },
+    // A withdrawal in flight at the freeze: its tip goes to the account that its finalizer names.
     { name: 'withdrawal', recovery: 'withdrawal', amount: 700n * E18, relayerTip: 23n * E18 },
-    // Direct migrations through the destination's `MigrationExecutor`. The migration subsidy pays the relayer, so the
-    // user pays no tip. Every migration subsidy pays in the first portal's underlying, as the production sUSDS subsidy
-    // pays in DAI. A direct row of a later portal therefore migrates one asset while its subsidy pays in another.
+    // Direct migrations through the destination's `MigrationExecutor`. Every executor names the first portal's
+    // underlying as its payout token, as the production sUSDS executor names DAI. A direct row of a later portal
+    // therefore migrates an asset that is not its executor's payout token, which the executor accepts without a tip.
     {
       name: 'frozen-notes-direct',
       recovery: 'frozen-notes',

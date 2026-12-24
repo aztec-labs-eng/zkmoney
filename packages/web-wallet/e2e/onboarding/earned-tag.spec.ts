@@ -1,6 +1,6 @@
 import { expect, test, worldAccountDb } from "../support/test"
 import pg from "pg"
-import { REGISTRATION_ASK_DEPOSIT_TOTAL } from "@obsidion/core/constants"
+import { REGISTRATION_ASK_DEPOSIT_TOTAL, REGISTRATION_SWEEP_FEE } from "@obsidion/core/constants"
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
 import { fundSipaAddress, signedRegistrationFloor } from "../support/l1"
@@ -29,11 +29,11 @@ const FUNDING = [
   { caseId: "pwfloor", name: "the signed floor", pick: (floor: bigint) => floor },
 ] as const
 
-// An earned tag signs the reduced schedule: the tag price is waived and the signed fee is the
-// relayer's sweep fee, the least `RegistrationController._checkPayment` accepts. The test records an
-// entitlement for the credential subject the moment the wallet asks the claim server to sign, off the
-// subject the sign request names (in test mode the gate takes the declared keyId as the subject). `onboard` proves the sweep still registered the
-// name.
+// An earned tag signs the reduced schedule: the tag price is waived and the signed fee is the sweep
+// fee alone, which every registration pays the fee jar. The test records an entitlement for the
+// credential subject the moment the wallet asks the claim server to sign, off the subject the sign
+// request names (in test mode the gate takes the declared keyId as the subject). `onboard` proves
+// the sweep still registered the name.
 for (const funding of FUNDING) {
   test(`onboarding: an earned tag signs the reduced schedule and sweeps at ${funding.name}`, async ({
     context,
@@ -69,8 +69,8 @@ for (const funding of FUNDING) {
       fund: async (depositAddress) => {
         const terms = await storedRegistrationTerms(page)
         expect(terms.feeWaived).toBe(true)
-        // The tag price is gone, the relayer's cut is not: a fee of 0 could never sweep.
-        expect(BigInt(terms.fee)).toBeGreaterThan(0n)
+        // The tag price is gone; the sweep fee is not.
+        expect(BigInt(terms.fee)).toBe(REGISTRATION_SWEEP_FEE)
         // The signed schedule's own floor stays strictly under the earned deposit, which is the
         // headroom a swapped stablecoin spends on the way in.
         const ask = REGISTRATION_ASK_DEPOSIT_TOTAL.earned_tag

@@ -1,7 +1,7 @@
 /** The sandbox's WETH bridge, for the Invest QA flows: its manifest entry and L1 sends to it. */
 import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
-import type { Page } from "@playwright/test"
+import type { Locator, Page } from "@playwright/test"
 import { L1_RPC } from "./l1"
 
 const MANIFEST_URL = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
@@ -49,6 +49,16 @@ export function l1Balance(holder: string, token?: string): bigint {
     ? cast(["call", token, "balanceOf(address)(uint256)", holder])
     : cast(["balance", holder])
   return BigInt(read.split(" ")[0]!)
+}
+
+/** Opens Ether's page from Investments, whose sidebar entry wears a "New" mark until its first visit. */
+export async function openEther(page: Page): Promise<Locator> {
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: /^Investments/ })
+    .click()
+  await page.getByTestId("invest-asset-eth").click({ timeout: 60_000 })
+  return page.getByTestId("invest-asset")
 }
 
 /** The Activity export's rows, each by its column names. It clicks Export CSV on Activity. */

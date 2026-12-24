@@ -157,8 +157,7 @@ export async function replayErrorName(client: PublicClient, to: Address, data: H
 
 /**
  * Adds the L1 account of `rollup` as a minter of `token`, a test token that another account owns. It impersonates the
- * token's owner on anvil, and gives the owner ETH for the transaction only when the owner holds less than 0.1 ETH. The
- * source runner and the destination both use it, on the same L1.
+ * token's owner on anvil, and gives the owner ETH for the transaction only when the owner holds less than 0.1 ETH.
  */
 export async function becomeMinterOf(rollup: RollupSetup, token: Address): Promise<void> {
   const { cheatCodes, deployL1ContractsValues } = rollup.context;

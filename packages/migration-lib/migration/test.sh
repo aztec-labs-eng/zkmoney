@@ -5,7 +5,8 @@
 # Usage: packages/migration-lib/migration/test.sh [<source id>[,<source id>...]]
 #
 # Run `pnpm bootstrap` once before, and build Oxide's e2e harness (`pnpm --filter @obsidion/oxide-build
-# build:e2e-harness`), as for any app e2e suite. The suite takes each pinned source artifact from
+# build:e2e-harness`) and aztec-relay's relayer (`pnpm --filter @obsidion/aztec-relay-build build:relayer`), as
+# packages/app-e2e/README.md says. The suite takes each pinned source artifact from
 # ~/.cache/oxide-migration/<sha256>.tar.zst, or fetches it from the artifactBaseUrl of the source list, and checks its
 # digest. The release is private, so an unauthenticated fetch fails. Download each artifact into the cache first:
 #   gh release download migration-sources --repo aztec-labs-eng/oxide --pattern <file> \

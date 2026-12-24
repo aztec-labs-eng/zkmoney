@@ -64,7 +64,7 @@ describe('requiredScenarios', () => {
       requiredScenarios(source, RECOVERIES)
         .filter(s => migrationPath(s) === 'direct')
         .map(s => `${s.id}:${s.recovery}:${s.relayerTip}`);
-    // The second portal mirrors sUSDS: its subsidy pays in another token, so its migration cannot take a tip.
+    // The second portal mirrors sUSDS: its executor's payout token is another token, so its migration cannot take a tip.
     expect(direct({ kind: 'inter-rollup', portals: ['dai', 'susds'], fromCheckout: true })).toEqual([
       'dai-frozen-notes-direct:frozen-notes:0',
       'dai-frozen-deposit-direct:frozen-deposit:0',

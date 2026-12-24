@@ -5,6 +5,7 @@ import { expect, test } from "../support/test"
 import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
 import { L1_RPC, L1_WALLET as WALLET, connectInjectedWallet, injectWallet } from "../support/l1"
 import { onboard } from "../support/onboarding"
+import { withRelayerPaused } from "../support/relayer"
 import {
   continueToAddress,
   depositAddressDialog,
@@ -148,16 +149,6 @@ async function shareRow(): Promise<{ share: string; asset: string; portal: strin
   throw new Error("the sandbox lists no share row")
 }
 
-/** Holds the sandbox relayer still, so the deposit waits at its address for a hand sweep. */
-function relayer(signal: "STOP" | "CONT") {
-  const pids = execFileSync("pgrep", ["-f", "oxide-relayer/dist/bin/oxide-relayer.js"], {
-    encoding: "utf8",
-  })
-    .trim()
-    .split(/\s+/)
-  for (const pid of pids) execFileSync("kill", [`-${signal}`, pid])
-}
-
 test("a listed token's deposit is swept by hand on its own row", async ({ context, page }) => {
   test.setTimeout(FLOW_TIMEOUT)
   await addVirtualAuthenticator(context, page)
@@ -168,8 +159,8 @@ test("a listed token's deposit is swept by hand on its own row", async ({ contex
   await navigateTo(page, "Deposit")
   const sipa = await waitForDepositAddress(page)
   const { share, asset, portal } = await shareRow()
-  relayer("STOP")
-  try {
+  // With the relayer held still, the deposit waits at its address for a hand sweep.
+  await withRelayerPaused(async () => {
     const funder = execFileSync("cast", ["wallet", "address", FUNDER_KEY], {
       encoding: "utf8",
     }).trim()
@@ -207,10 +198,9 @@ test("a listed token's deposit is swept by hand on its own row", async ({ contex
     await navigateTo(page, "Activity")
     const row = page
       .getByRole("main")
-      .getByText(/sUSDS|Deposit/)
-      .first()
-    await expect(row).toBeVisible({ timeout: 180_000 })
-    await row.click()
+      .getByRole("button", { name: "Open deposit details" })
+      .filter({ hasText: "Arriving" })
+    await row.click({ timeout: 180_000 })
     await page.getByRole("button", { name: "Add to balance" }).click({ timeout: 180_000 })
     const sheet = page.getByRole("dialog").filter({ hasText: "Finish deposit" }).last()
     await connectInjectedWallet(page, sheet)
@@ -223,7 +213,5 @@ test("a listed token's deposit is swept by hand on its own row", async ({ contex
     const credited = balanceOf(share, portal) - portalBefore
     expect(credited).toBeGreaterThan(0n)
     expect(credited).toBeLessThan(funded)
-  } finally {
-    relayer("CONT")
-  }
+  })
 })
