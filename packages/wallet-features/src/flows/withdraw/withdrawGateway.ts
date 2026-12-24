@@ -349,6 +349,7 @@ export async function rescanToken(
       recoveryEscrowFactory: executor?.recoveryEscrowFactory as Address | undefined,
       onSighted: deps.onSighted,
     }),
+    owner,
     store: deps.store,
     chainName: deps.chainName,
     now: deps.now,

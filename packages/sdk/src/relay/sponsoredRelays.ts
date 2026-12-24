@@ -89,10 +89,12 @@ export async function readRelayQuote(
  *  request expires unrun when one of them was too low. */
 const RETRY_GAS_STEP = 4n
 const RETRY_TIP_STEP = 2n
+/** How many attempts raise the offer: a call that still fails then lacks neither gas nor tip. */
+const MAX_RAISES = 4
 
-/** `value` raised by `attempt` steps of `value / step`. */
+/** `value` raised by `attempt` steps of `value / step`, at most `MAX_RAISES`. */
 const raised = (value: bigint, attempt: number, step: bigint): bigint =>
-  value + (value * BigInt(attempt)) / step
+  value + (value * BigInt(Math.min(attempt, MAX_RAISES))) / step
 
 const min = (a: bigint, b: bigint): bigint => (a < b ? a : b)
 
@@ -167,7 +169,7 @@ export async function planSponsoredRelays(
 }
 
 /** Room for a sponsored batch's own L2 fee, in AZTEC base units: mainnet's is 2 to 4 AZTEC. */
-const BATCH_FEE_ROOM = 5n * 10n ** 18n
+export const BATCH_FEE_ROOM = 5n * 10n ** 18n
 
 /**
  * The most a batch with one request will charge the allowance at `quote`, for a flow that checks

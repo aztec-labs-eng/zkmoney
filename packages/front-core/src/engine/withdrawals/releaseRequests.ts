@@ -19,14 +19,13 @@ import {
 } from "@oxide/oxide-lib/withdrawal_finalization_data.js"
 import { getAddress, isAddressEqual, type Address, type Hex } from "viem"
 import type { WithdrawalRecord, WithdrawalRelay } from "../../core/services/bridge/types"
-import { WITHDRAWAL_DELAYED_THRESHOLD_MS } from "../../core/services/bridge/withdrawalPhases"
 import {
-  allowanceCovers,
-  type SponsoredAllowanceState,
-} from "../../core/sponsorship/allowanceState"
+  canBuildRelease,
+  WITHDRAWAL_DELAYED_THRESHOLD_MS,
+} from "../../core/services/bridge/withdrawalPhases"
 import { RELAY_EXPIRY_MARGIN_MS } from "../deposits/broadcastRelays"
 import type { BroadcastTxState } from "../deposits/sipaBroadcasts"
-import { WalletError, type ErrorCode } from "../errors"
+import { WalletError } from "../errors"
 import { RELAYER_MAX_PENDING_AGE_MS } from "../moves/moveState"
 import type { PageChainCore } from "../page/pageChain"
 import { task, within, type Needs, type Ready, type Task } from "../runtime/runtime"
@@ -85,7 +84,7 @@ const requestable = (record: WithdrawalRecord): record is RequestableWithdrawal 
 
 /**
  * A withdrawal record as {@link releaseOwed} reads it. A rebuilt record's proof counts from when
- * this device saw it, as its burn's own request may still run. Its recovery events hold its data.
+ * this device saw it, as its burn's own request may still run.
  */
 export function releaseFacts(record: WithdrawalRecord): ReleaseFacts {
   return {
@@ -93,7 +92,7 @@ export function releaseFacts(record: WithdrawalRecord): ReleaseFacts {
     burnedAtMs: record.minedAt ?? record.startTime,
     provenAtMs:
       record.phase === "finalizing_l1" ? record.phaseEnteredAt ?? record.startTime : undefined,
-    hasFinalizationData: record.finalizationRequest !== undefined || record.rebuilt === true,
+    hasFinalizationData: canBuildRelease(record),
   }
 }
 
@@ -145,10 +144,10 @@ export function releaseRelay(burn: OwedRelease): PlannedRelay {
 
 /** A sponsored batch that requests releases, priced and ready to send. */
 export interface ReleaseBatch {
+  /** The burns it requests: those the allowance covers together. */
+  burns: readonly OwedRelease[]
   /** The request of each burn, in the burns' order. */
   requests: readonly RequestedRelay[]
-  /** What is left of the allowance that pays the batch. */
-  allowance: SponsoredAllowanceState
   /**
    * Proves and sends the batch behind the user's own transactions, and resolves once it is mined.
    * `onTxHash` must resolve before the node takes the tx.
@@ -170,8 +169,8 @@ export interface ReleaseRequestsDeps<N extends Needs> {
   /** Where a burn that left `portal` is released; undefined where no relayer serves it. */
   releaseDeployment(portal: Address): Promise<ReleaseDeployment | undefined>
   /**
-   * The finalization data of a rebuilt record's burn, from its owner's recovery events. Undefined
-   * while they do not hold the withdrawal. It reads a fixed number of things per burn.
+   * The finalization data of a burn whose record keeps none, from its owner's recovery events.
+   * Undefined while they do not hold the withdrawal. It reads a fixed number of things per burn.
    */
   recoveredData(
     services: Ready<N>,
@@ -183,43 +182,27 @@ export interface ReleaseRequestsDeps<N extends Needs> {
   busy(): boolean
   /**
    * The batch that requests the releases of `burns` on the account's registered rail, priced at the
-   * L1 fees read now. Undefined while the account has no such rail. Throws
-   * `sponsorship.feesTooHigh` when the rail refuses a request at those fees.
+   * L1 fees read now. Undefined while the account has no such rail or its allowance covers none of
+   * them. Throws `sponsorship.feesTooHigh` at fees above the rail's caps, which refuse every
+   * request alike.
    */
   plan(services: Ready<N>, burns: readonly OwedRelease[]): Promise<ReleaseBatch | undefined>
   now(): number
 }
 
-/** The sponsor's refusals that time lifts: the requests wait, and nothing was sent. */
-const SPONSOR_WAITS: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
-  "sponsorship.allowanceExhausted",
-  "sponsorship.feesTooHigh",
-])
-
-/** The burns whose requests the batch's allowance pays for together, taken in order. */
-function burnsPaid(
-  { requests, allowance }: ReleaseBatch,
-  burns: readonly OwedRelease[],
-): OwedRelease[] {
-  let charge = 0n
-  return burns.filter((_, i) => {
-    const next = charge + requests[i]!.maxCost
-    if (!allowanceCovers(allowance, next)) return false
-    charge = next
-    return true
-  })
-}
-
 /**
  * Requests the release of each burn that {@link releaseOwed} says is owed one, at most
- * `MAX_SPONSORED_CALLS` in one sponsored batch, oldest first. One the allowance does not cover
- * waits. A request is saved as sent before the node takes its tx, and the chain decides it from
- * there: it becomes the record's request once the tx lands, and is owed again once the tx drops. No
- * batch is sent while one is in flight, or while the rail refuses it at the L1 fees read now.
+ * `MAX_SPONSORED_CALLS` a pass in one sponsored batch, oldest first. One the allowance does not
+ * cover waits, and holds up no other. A request is saved as sent before the node takes its tx, and
+ * the chain decides it from there: it becomes the record's request once the tx lands, and is owed
+ * again once the tx drops. No batch is sent while one is in flight.
  */
 export function releaseRequests<const N extends Needs>(deps: ReleaseRequestsDeps<N>): Task {
   const { store, db, now } = deps
   const records = () => store.list.get().records
+  /** The pass that last looked at each burn. One looks first at those not looked at the longest. */
+  const lookedAt = new Map<string, number>()
+  let passes = 0
 
   /** Saves where the batch `txHash` ended on every record it requested for. */
   const settle = (txHash: string, landed: boolean) =>
@@ -258,8 +241,14 @@ export function releaseRequests<const N extends Needs>(deps: ReleaseRequestsDeps
         const deployment = deployments.get(portalOf(burn.record))
         return deployment ? [{ ...burn, deployment }] : []
       })
-      .sort((a, b) => a.record.startTime - b.record.startTime)
+      .sort(
+        ({ record: a }, { record: b }) =>
+          (lookedAt.get(a.localId) ?? 0) - (lookedAt.get(b.localId) ?? 0) ||
+          a.startTime - b.startTime,
+      )
       .slice(0, MAX_SPONSORED_CALLS)
+    passes += 1
+    for (const { record } of burns) lookedAt.set(record.localId, passes)
     // A relayer may have released a burn since the tracker read it.
     const spent = await within(
       Promise.all(
@@ -278,7 +267,7 @@ export function releaseRequests<const N extends Needs>(deps: ReleaseRequestsDeps
     return burns.filter((_, i) => !spent[i])
   }
 
-  /** Each burn with its finalization data: its record's, or a rebuilt record's recovery events'. */
+  /** Each burn with its finalization data: its record's, else its owner's recovery events'. */
   const withData = async (
     services: Ready<N>,
     burns: readonly OwedBurn[],
@@ -302,30 +291,25 @@ export function releaseRequests<const N extends Needs>(deps: ReleaseRequestsDeps
     })
   }
 
-  const request = async (services: Ready<N>, burns: readonly OwedRelease[]): Promise<void> => {
-    const batch = await deps.plan(services, burns)
-    if (!batch) return
-    const paid = burnsPaid(batch, burns)
-    if (paid.length === 0) return
-    if (paid.length < burns.length) return request(services, paid)
-    await batch.send((txHash) =>
-      db.write(async (w) => {
-        for (const [i, { record, attempt }] of burns.entries()) {
-          const { requestId, deadline } = batch.requests[i]!
-          await store.apply(
-            record.localId,
-            {
-              type: "relaySent",
-              txHash,
-              relay: { requestId, deadline: Number(deadline), attempt },
-              reorgEpoch: record.reorgEpoch,
-            },
-            w,
-          )
-        }
-      }),
-    )
-  }
+  /** Saves the batch `txHash` on each record it requests for, or on none of them. */
+  const saveSent = ({ burns, requests }: ReleaseBatch, txHash: string) =>
+    db.write(async (w) => {
+      for (const [i, { record, attempt }] of burns.entries()) {
+        const { requestId, deadline } = requests[i]!
+        const saved = await store.apply(
+          record.localId,
+          {
+            type: "relaySent",
+            txHash,
+            relay: { requestId, deadline: Number(deadline), attempt },
+            reorgEpoch: record.reorgEpoch,
+          },
+          w,
+        )
+        // Released, or taken back by a reorg, while the batch was proven.
+        if (!saved) throw new WalletError("withdrawal.recordMoved", record.localId)
+      }
+    })
 
   return task("releaseRequests", {
     needs: deps.needs,
@@ -347,12 +331,8 @@ export function releaseRequests<const N extends Needs>(deps: ReleaseRequestsDeps
       }
       if (deps.busy()) return
       const burns = await withData(services, await owedBurns(now(), signal), signal)
-      if (burns.length === 0) return
-      try {
-        await request(services, burns)
-      } catch (err) {
-        if (!(err instanceof WalletError && SPONSOR_WAITS.has(err.code))) throw err
-      }
+      const batch = burns.length > 0 ? await deps.plan(services, burns) : undefined
+      await batch?.send((txHash) => saveSent(batch, txHash))
     },
   })
 }

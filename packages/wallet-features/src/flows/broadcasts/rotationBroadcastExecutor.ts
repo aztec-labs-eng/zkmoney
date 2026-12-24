@@ -3,7 +3,7 @@
  * two-key account, the recovery entries for the two-key set and a relay request for the sweep of
  * each token the address holds, sponsored on the registered rail. The funding goes out after the
  * first one lands, so that one requests no sweep: the rotation flow publishes again once the
- * funding is at the address. A token whose earlier request can still run is not asked again. Each
+ * funding is at the address. A token whose earlier request is awaited is not asked again. Each
  * attempt is counted on the rotation's record, with its hash, before the node takes it, and each
  * landing written back; the flow's bound on that count decides when a funded, unswept address is
  * given up on. An attempt that dies before its hash sent nothing and is not counted. An address of
@@ -171,7 +171,7 @@ export function rotationExecutor(
   }
   const now = () => session.page.now()
   const bookkeeping = () => ({ store: store(), now })
-  /** The tokens the rotation's address holds that no request of `relays` can still sweep. */
+  /** The tokens the rotation's address holds that no request of `relays` is awaited for. */
   const sweepsOwed = async (
     tuple: OxideEnvTuple,
     rotation: PersistedRotation,
@@ -195,7 +195,7 @@ export function rotationExecutor(
       const record = await recordOf(store(), job, now)
       if (!record || "deferred" in record) return false
       if (publishLanded(record, job.republishSince ?? 0)) return true
-      // A request that can still run for every token the address holds: nothing is left to ask.
+      // An awaited request for every token the address holds: nothing is left to ask.
       // A job with no requests on record never reads as covered.
       if (!job.relays) return false
       const tuple = await session.page.chain.feeTokenBridgeTuple.read()
@@ -246,8 +246,8 @@ export function rotationExecutor(
       const calls = requests.flatMap((request) => request.calls)
       const chainId = BigInt(config.l1ChainId)
       const requested = await requestSipaSweeps(
-        wallet,
-        l1,
+        session.page,
+        { wallet, account: keys.account },
         sponsor,
         {
           sipa,

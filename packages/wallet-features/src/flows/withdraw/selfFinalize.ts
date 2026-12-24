@@ -41,6 +41,7 @@ import {
   type L1ExitStage,
   type PageChainConfig,
 } from "@obsidion/front-core/headless"
+import { burnOwner } from "./burnOwner"
 import type { WithdrawSession } from "./withdrawGateway"
 
 /** The wallet the finalization needs, held in React context rather than reachable from a module. */
@@ -85,7 +86,7 @@ export async function finalizeWalletFor(
   return {
     node: built.node,
     signer,
-    ...(unlocked ? { wallet: built, owner: unlocked.getAddress() } : {}),
+    ...(unlocked ? { wallet: built, owner: burnOwner(record, unlocked) } : {}),
   }
 }
 

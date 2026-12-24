@@ -90,23 +90,25 @@ export interface FasterWithdrawalState {
 
 /**
  * The offer as a view shows it at `now`: none once two refreshes old or while the account can't pay
- * it, as `pays` says, and current only while no quote is out. It loads until a quote answers, or
- * until the view's own wait ends at `waitEndsAt`.
+ * it, as `pays` says, and current only while no quote is out. It loads until a quote answers and
+ * `pays` knows, or until the view's own wait ends at `waitEndsAt`.
  */
 export function shownOffer(
   state: QueryState<QuotedOffer>,
   now: number,
   waitEndsAt?: number,
-  pays: (offer: FasterWithdrawal) => boolean = () => true,
+  pays: (offer: FasterWithdrawal) => boolean | undefined = () => true,
 ): FasterWithdrawalState {
   const value = state.status === "ready" ? state.value : undefined
   const young = value !== undefined && now - value.quotedAt < SWAP_QUOTE_MAX_AGE_MS
   const quoted = young ? value.offer : undefined
-  const offer = quoted && pays(quoted) ? quoted : undefined
+  const paid = quoted && pays(quoted)
+  const offer = paid ? quoted : undefined
+  const answered = young && !(quoted && paid === undefined)
   return {
     offer,
     eta: young ? value.eta : undefined,
     current: offer !== undefined && state.status === "ready" && !state.refreshing,
-    loading: !young && !(waitEndsAt !== undefined && now >= waitEndsAt),
+    loading: !answered && !(waitEndsAt !== undefined && now >= waitEndsAt),
   }
 }

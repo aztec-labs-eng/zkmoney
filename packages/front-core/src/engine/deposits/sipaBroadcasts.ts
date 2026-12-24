@@ -45,9 +45,9 @@ export interface BroadcastExecutor<J extends BroadcastJob = BroadcastJob> {
   /**
    * Build and send it. `onTxHash` must resolve before the node takes the tx: it saves the hash, so
    * a page that stops mid-send leaves the chain to decide. It also takes the tokens the tx sweeps
-   * and the relay requests it makes for them, which the record keeps: a token with no request that
-   * can still run is requested again. Resolves with the hash once the node accepted the tx, or with
-   * a deferral when the job cannot run yet. Throws `WalletError("deposit.addressRetired")` when
+   * and the relay requests it makes for them, which the record keeps: a token with no awaited
+   * request is requested again. Resolves with the hash once the node accepted the tx, or with a
+   * deferral when the job cannot run yet. Throws `WalletError("deposit.addressRetired")` when
    * nothing is left to publish.
    */
   send(

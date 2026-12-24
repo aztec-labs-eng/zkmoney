@@ -102,7 +102,7 @@ export function registrationPayloadDeadline(payload: RegistrationBroadcastPayloa
 }
 
 /**
- * The tokens a registration's address holds that no request of `relays` can still sweep. A
+ * The tokens a registration's address holds that no request of `relays` is awaited for. A
  * registration settles on the fee token's row, so its tokens need no payload to name.
  */
 export async function registrationSweepsOwed(
@@ -229,8 +229,8 @@ export function createRegistrationBroadcaster(deps: RegistrationBroadcasterDeps)
     const chainId = BigInt(config.l1ChainId)
     const keyMetadataBytes = payload.r1Install.keys.map(({ metadata }) => size(metadata))
     const requested = await requestSipaSweeps(
-      wallet,
-      l1,
+      session.page,
+      { wallet, account },
       sponsor,
       {
         sipa: payload.sipaAddress,

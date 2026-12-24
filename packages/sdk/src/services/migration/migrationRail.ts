@@ -16,7 +16,7 @@ import {
 } from "../../relay/sponsoredRelays.js"
 import { hasClaimFpcAllowance } from "../claimFpc/claimSponsor.js"
 import type { MigrationGateWitness, UpgradeRailContext } from "./metadataMigration.js"
-import { claimFpcRegistrationSubscribed } from "./migrationBootstrap.js"
+import { bootstrapKeySubscribed } from "../claimFpc/bootstrapKeySubscription.js"
 
 export interface UpgradeRailOptions {
   wallet: ObsidionWallet
@@ -77,14 +77,7 @@ export class UpgradeRail {
     const { wallet, rail } = this.o
     if (!this.o.gate) throw new Error("The account holds no allowance on this rail")
     const gate = await this.o.gate()
-    if (
-      await claimFpcRegistrationSubscribed(
-        wallet.node,
-        rail.fpcAddress,
-        gate.keyWitness,
-        rail.railId,
-      )
-    ) {
+    if (await bootstrapKeySubscribed(wallet.node, rail.fpcAddress, gate.keyWitness, rail.railId)) {
       throw new WalletError(
         "migration.allowanceSpent",
         "The account's key already subscribed on this rail, and this wallet holds no allowance note for the account",

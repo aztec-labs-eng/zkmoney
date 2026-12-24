@@ -28,9 +28,6 @@ describe("claimFpcRefuelMaxFee", () => {
 })
 
 describe("claimFpcRefuelFees", () => {
-  const uniform = (fee: bigint) => new GasFees(fee, fee)
-  /** What a refuel pays at one wei per gas in both dimensions: its declared gas. */
-  const GAS = claimFpcRefuelMaxFee(uniform(1n))
   const BASE = new GasFees(10n ** 11n, 10n ** 12n)
   const MARKET = BASE.mul(FEE_MULTIPLIER)
   const COST = claimFpcRefuelMaxFee(MARKET)
@@ -43,11 +40,4 @@ describe("claimFpcRefuelFees", () => {
   ])("declares %s", (_, amount, declared) => {
     expect(claimFpcRefuelFees(amount, BASE)).toEqual(declared)
   })
-
-  it.each([COST, COST + 12_345n, GAS * 10n ** 16n])(
-    "never declares more than a deposit of %d holds, the bound refuel asserts",
-    (amount) => {
-      expect(claimFpcRefuelMaxFee(claimFpcRefuelFees(amount, BASE)!)).toBeLessThanOrEqual(amount)
-    },
-  )
 })

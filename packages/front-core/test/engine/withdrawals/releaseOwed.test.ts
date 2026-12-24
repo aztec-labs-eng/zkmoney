@@ -143,8 +143,16 @@ describe("releaseFacts", () => {
     })
   })
 
-  it("names no finalization data on a record that keeps none and that no rescan rebuilt", () => {
-    const facts = releaseFacts(provenBurn(1, { finalizationRequest: undefined }))
-    expect(facts.hasFinalizationData).toBe(false)
+  it.each([
+    ["the account's own burn, from its recovery events", {}, true],
+    ["no link's burn, whose events are its escrow's", { source: "paylink" }, false],
+    [
+      "a ticket registration's burn, which is the account's",
+      { source: "paylink", intent: "registration" },
+      true,
+    ],
+  ] as const)("counts the data as readable for %s", (_, over, readable) => {
+    const facts = releaseFacts(provenBurn(1, { finalizationRequest: undefined, ...over }))
+    expect(facts.hasFinalizationData).toBe(readable)
   })
 })

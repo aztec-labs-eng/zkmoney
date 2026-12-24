@@ -235,8 +235,10 @@ const SHOWN_BALANCE = balancesOf({
 const mainBalance = memoryStore(SHOWN_BALANCE)
 /** The pace the faster option re-quotes on: a wake quotes again at once. */
 const offerPace = createPace()
-/** The account's allowance as the session reads it; unread unless a test sets one. */
-const allowance = memoryStore<AllowanceSnapshot>({ status: "loading" })
+/** An allowance whose read failed, which refuses nothing. */
+const UNREADABLE: AllowanceSnapshot = { status: "unavailable", error: new Error("no read") }
+/** The account's allowance as the session reads it. */
+const allowance = memoryStore<AllowanceSnapshot>(UNREADABLE)
 /** The funding's release read: a minute to land, 30 minutes to release, 10 with a tip. */
 const RELEASE: BackupAddRelease = {
   landingSeconds: 60,
@@ -328,7 +330,7 @@ afterEach(async () => {
   vi.clearAllMocks()
   vi.useRealTimers()
   mainBalance.set(SHOWN_BALANCE)
-  allowance.set({ status: "loading" })
+  allowance.set(UNREADABLE)
 })
 
 describe("BackupPasskeyScreens", () => {

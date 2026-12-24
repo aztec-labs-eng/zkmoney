@@ -29,7 +29,7 @@ import { forceSipaDeposit } from "../../../support/sipaDeposits"
 import { closeLinkSession, deps, openLinkSession, VOUCHER, withdrawals } from "./linkClaimSession"
 import { activeNote, escrow, L2_TX, noteRead, sends } from "./linkSdkFakes"
 
-vi.mock("@obsidion/sdk", async (load) => (await import("./linkSdkFakes")).sdkFakes(load)) // debt-check-ignore: moved from claimLinkToL1.test.ts with its cases; fakes the sdk's link service, not a wallet module
+vi.mock("@obsidion/sdk", async (load) => (await import("./linkSdkFakes")).sdkFakes(load)) // debt-check-ignore: fakes the sdk's link service, not a wallet module
 
 beforeEach(openLinkSession)
 afterEach(closeLinkSession)

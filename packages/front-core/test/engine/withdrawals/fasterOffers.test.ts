@@ -224,18 +224,21 @@ describe("shownOffer", () => {
     expect(shownOffer(state, NOW, waitEndsAt)).toEqual(shown)
   })
 
-  it("hides an offer the account can't pay, and keeps the standard ETA", () => {
+  it.each([
+    ["the account can't pay", false, false],
+    ["it is unknown whether the account pays", undefined, true],
+  ])("hides an offer while %s, and keeps the standard ETA", (_, paid, loading) => {
     const eta = { standardSeconds: 2_700 }
     const state: QueryState<QuotedOffer> = {
       status: "ready",
       value: { offer: OFFER, eta, quotedAt: NOW },
       refreshing: false,
     }
-    expect(shownOffer(state, NOW, undefined, (offer) => offer !== OFFER)).toEqual({
+    expect(shownOffer(state, NOW, undefined, () => paid)).toEqual({
       offer: undefined,
       eta,
       current: false,
-      loading: false,
+      loading,
     })
   })
 

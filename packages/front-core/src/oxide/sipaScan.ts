@@ -119,7 +119,7 @@ import {
   type SIPAPendingSweep,
   type SIPASweep,
 } from "../engine/deposits/sipaDeposits"
-import { relayNeed } from "../engine/deposits/broadcastRelays"
+import { relayNeed, SWEEP_OVERDUE_MS } from "../engine/deposits/broadcastRelays"
 import type { Database } from "../engine/store/database"
 
 /**
@@ -128,9 +128,6 @@ import type { Database } from "../engine/store/database"
  * nothing (inbox-index dedup); missing one strands the deposit.
  */
 const SCAN_REORG_OVERLAP_BLOCKS = 128n
-
-/** How long a funded, sweepable SIPA may wait for the relayer before it is published again. */
-export const SWEEP_OVERDUE_MS = 60 * 60_000
 
 /** How often an overdue SIPA is published again while it stays unswept. */
 export const REPUBLISH_INTERVAL_MS = 24 * 60 * 60_000
@@ -2100,8 +2097,8 @@ async function publishFunded(
 
 /**
  * Whether a funded address whose broadcast landed owes it again. A broadcast that recorded its
- * relay requests owes it for a token none of them can still sweep: one with no request, one whose
- * request ran before these funds arrived, or one whose request expired. A broadcast with no
+ * relay requests owes it for a token none of them is awaited for: one with no request, one whose
+ * request ran before these funds arrived, or one whose request is late or expired. A broadcast with no
  * requests on record, which an earlier version or another device sent, owes it once it is unswept
  * past `SWEEP_OVERDUE_MS`, once per `REPUBLISH_INTERVAL_MS`, and at once for a token it carries no
  * sweep of.

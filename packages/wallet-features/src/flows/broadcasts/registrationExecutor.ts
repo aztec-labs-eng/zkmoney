@@ -195,8 +195,8 @@ export function registrationExecutor(
         wallet,
         job.republishSince,
       )
-      // Posted, with a request that can still run for every token it holds: nothing is left to
-      // ask. A job with no requests on record never reads as covered.
+      // Posted, with an awaited request for every token it holds: nothing is left to ask. A job
+      // with no requests on record never reads as covered.
       if (seen || !record.broadcast || !job.relays) return seen
       return (await sweepsOwed(record, job)).length === 0
     },

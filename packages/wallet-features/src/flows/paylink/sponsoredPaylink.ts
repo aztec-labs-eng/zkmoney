@@ -91,6 +91,7 @@ import {
   PaylinkService,
   type ContractService,
   encodePaylinkInline,
+  BATCH_FEE_ROOM,
   decodePaylinkInline,
   giftVoucherCharge,
   nextOperationId,
@@ -736,11 +737,10 @@ async function linkVoucher(
 }
 
 /**
- * Whether a link created now can carry a voucher: the deployment offers the voucher rail and the
- * creator's allowance covers what the gift charges the create batch. The batch's L2 fee is not
- * counted: the wallet refuses a batch that cannot pay it once it has simulated it. A creator not
- * yet subscribed on the open rail subscribes in the create batch and holds the whole allowance.
- * Never throws — a link without a voucher is still a link.
+ * Whether a link created now can carry a voucher: the deployment offers the voucher rail, and the
+ * creator's allowance covers what the gift charges the create batch with room for the batch's L2
+ * fee. A creator not yet subscribed on the open rail subscribes in the create batch and holds the
+ * whole allowance. Never throws — a link without a voucher is still a link.
  */
 export async function voucherAvailable(
   input: PayerDeps & { session: { page: Pick<Page, "sponsors"> } },
@@ -758,7 +758,10 @@ export async function voucherAvailable(
       deps.account.getAddress(),
       sponsor.railId,
     )
-    return allowanceCovers(deriveAllowanceState(allowance), giftVoucherCharge(voucher.rail))
+    return allowanceCovers(
+      deriveAllowanceState(allowance),
+      BATCH_FEE_ROOM + giftVoucherCharge(voucher.rail),
+    )
   }
   const available = await bestEffort(
     "paylink.voucherUnread",

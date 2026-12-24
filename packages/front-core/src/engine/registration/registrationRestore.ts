@@ -19,7 +19,6 @@ import { loadRecords } from "../store/persistentStore"
 import { within } from "../runtime/runtime"
 import {
   isTerminalRegistrationPhase,
-  registrationId,
   type PendingRegistrationBackup,
   type PendingRegistrationRecord,
 } from "./registrationRecord"
@@ -45,8 +44,8 @@ export interface RegistrationRestoreDeps {
   networkId: string
   masterSecret: Fr
   l2Address: Hex
-  registrations: Pick<RegistrationStore, "view" | "apply">
-  sipaDeposits: Pick<SipaDeposits, "apply" | "applyAll">
+  registrations: Pick<RegistrationStore, "view" | "restore">
+  sipaDeposits: Pick<SipaDeposits, "apply">
 }
 
 /** The backup a registration installs after the sign-up passkey, as the record lists it. */
@@ -75,8 +74,8 @@ function recordedBackup(
  * keys this wallet would not install the same way restores nothing; nor does a browser that holds the
  * account's open registration already, which its sign-in resumes the way it always has. It throws
  * when the account holds no `SIPA` event of the record's broadcast for the derived address. That
- * broadcast is filed as the address's landed one, so the address's funding owes it again and its
- * sweep is requested from this browser.
+ * broadcast is filed as the address's landed one, so this browser requests the sweep once the
+ * address is funded.
  */
 export async function restoreRecordedRegistration(
   deps: RegistrationRestoreDeps,
@@ -133,23 +132,8 @@ export async function restoreRecordedRegistration(
     networkId: deps.networkId,
     now: deps.page.now,
   })(seed)
-  // Before the registration's record, whose presence ends a restore: a crash in between files it
-  // again.
-  const address = registrationId(derivation.sipaAddress)
-  await deps.sipaDeposits.applyAll([
-    [
-      address,
-      {
-        type: "broadcastOwed",
-        address,
-        owed: { kind: "registration", source: { type: "registration", account } },
-        at: deps.page.now(),
-      },
-    ],
-    [address, { type: "broadcastLanded" }],
-  ])
   const recorded = record.terms
-  const change = await registrations.apply(derivation.sipaAddress, {
+  return registrations.restore({
     type: "restored",
     ...(recorded && {
       terms: {
@@ -180,5 +164,4 @@ export async function restoreRecordedRegistration(
       depositToken: env.feeToken,
     },
   })
-  return change?.record
 }

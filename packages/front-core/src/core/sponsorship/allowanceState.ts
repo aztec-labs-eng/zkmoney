@@ -1,4 +1,9 @@
-import type { ClaimFpcAllowance } from "@obsidion/sdk"
+import {
+  BATCH_FEE_ROOM,
+  MAX_SPONSORED_CALLS,
+  type ClaimFpcAllowance,
+  type SponsoredRelays,
+} from "@obsidion/sdk"
 import { WalletError } from "../../engine/errors"
 
 /**
@@ -42,6 +47,31 @@ export function assertAllowancePays(allowance: SponsoredAllowanceState, charge: 
     aboveRail ? "sponsorship.feesTooHigh" : "sponsorship.allowanceExhausted",
     `the batch charges ${charge} AZTEC base units`,
   )
+}
+
+/**
+ * The requests of `requested` that `allowance` pays for in one batch, with room for the batch's own
+ * L2 fee. They are taken in order, passing over each one the rest does not cover. `kept` holds their
+ * indexes.
+ */
+export function coveredRelays(
+  allowance: SponsoredAllowanceState,
+  requested: SponsoredRelays,
+): SponsoredRelays & { kept: number[] } {
+  const kept: number[] = []
+  let charge = 0n
+  for (const [i, { maxCost }] of requested.requests.entries()) {
+    if (kept.length === MAX_SPONSORED_CALLS) break
+    if (!allowanceCovers(allowance, BATCH_FEE_ROOM + charge + maxCost)) continue
+    charge += maxCost
+    kept.push(i)
+  }
+  return {
+    kept,
+    charge,
+    calls: kept.map((i) => requested.calls[i]!),
+    requests: kept.map((i) => requested.requests[i]!),
+  }
 }
 
 /** Whether the read proves no sponsored batch on this rail can be paid again. */

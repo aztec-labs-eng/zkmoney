@@ -121,13 +121,18 @@ async function settledRecords(page: ZkMoneyExitPage, moves: RefundedMoves) {
   const records = await loadedRecords(page)
   const sending = records.list().filter((record) => record.phase === "sending")
   if (!sending.length) return records
-  const now = Number((await page.chain.l1Client().getBlock()).timestamp) * 1000
+  const head = await page.chain.l1Client().getBlock()
+  const now = Number(head.timestamp) * 1000
   for (const record of sending) {
     const gone = new Set(
       record.refunds.filter((refund) => late(record, refund, now)).map((refund) => refund.l2TxHash),
     )
-    await settleOldVersionWithdrawal(page, moves, record.id, (txHash) =>
-      Promise.resolve(gone.has(txHash) ? "dropped" : "pending"),
+    await settleOldVersionWithdrawal(
+      page,
+      moves,
+      record.id,
+      async (txHash) => (gone.has(txHash) ? "dropped" : "pending"),
+      head,
     )
   }
   return records

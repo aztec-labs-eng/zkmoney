@@ -8,13 +8,14 @@ import type { BroadcastJobOf, BroadcastRelay, SipaDepositFields } from "@obsidio
 import { MAINNET_DAI, MAINNET_USDC } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { encodeDeployAndSweep } from "@obsidion/l1-contracts/sipa_factory.js"
 import { MULTICALL3_ADDRESS } from "@obsidion/l1-contracts/sipa_sweep_call.js"
-import { buildDepositIntent } from "@obsidion/sdk"
+import { BATCH_FEE_ROOM, buildDepositIntent } from "@obsidion/sdk"
 import { slotExecutor } from "@obsidion/wallet-features/flows/broadcasts/slotExecutor"
 import { testRotations } from "../../support/backupAdd"
 import { assignReads } from "../../support/fakeReads"
 import { feeRowTable } from "../../support/feeRowTable"
 import { closeTestSession, defaultConfig } from "../../support/page"
 import {
+  allowanceReads,
   RELAY_DEADLINE,
   relayContracts,
   relayedCall,
@@ -92,12 +93,13 @@ const sweepOf = (token: Address) =>
     }),
   })
 
-/** A request for `token` that a relayer can still run. */
-const live = (token: Address, attempt = 0): BroadcastRelay => ({
+/** A request for `token` made just now. */
+const live = (token: Address): BroadcastRelay => ({
   token,
   requestId: `0x${"11".repeat(32)}`,
+  requestedAt: Date.now(),
   deadline: RELAY_DEADLINE,
-  attempt,
+  attempt: 0,
 })
 
 /** A request for `token` that no relayer ran in time, after `attempt` earlier ones. */
@@ -107,14 +109,22 @@ const expired = (token: Address, attempt: number): BroadcastRelay => ({
   attempt,
 })
 
-const REQUEST_ID = expect.stringMatching(/^0x[0-9a-f]{64}$/)
+/** The request a broadcast reports for `token`, as the one after `attempt` unrun ones. */
+const asked = (token: Address, attempt = 0) => ({
+  token,
+  requestId: expect.stringMatching(/^0x[0-9a-f]{64}$/),
+  requestedAt: expect.any(Number),
+  deadline: RELAY_DEADLINE,
+  attempt,
+})
 const WAITS_ON_RELAY = { deferred: { until: expect.any(Number), wait: "relay" } }
 
 /** The session owing the broadcast of an address of `set` that holds `held`. */
 async function owing(held: Address[], set: SipaGeneration = TUPLE) {
   const l1 = relayL1(ADDRESS)
   for (const token of held) l1.held.add(token)
-  const { wallet, sent } = relayWallet()
+  let spendable = RAIL.allowance
+  const { wallet, sent } = relayWallet(allowanceReads(() => spendable))
   const session = openTestSession({
     config: { ...defaultConfig, l1ChainId: 1 },
     sipaKeys: { recipient: USER, account: { getAddress: () => USER } },
@@ -161,6 +171,10 @@ async function owing(held: Address[], set: SipaGeneration = TUPLE) {
   const executor = slotExecutor(wallet, session)
   return {
     l1,
+    /** Leaves `left` of the account's allowance, in AZTEC base units. */
+    leaveAllowance: (left: bigint) => {
+      spendable = left
+    },
     /** Each batch the wallet took, decoded. */
     batches: () => sent.map(sentBatch),
     reported,
@@ -207,15 +221,32 @@ describe("a deposit address's send", () => {
       {
         txHash: TX_HASH,
         tokens: [DAI, USDC],
-        relays: [
-          { token: DAI, requestId: REQUEST_ID, deadline: RELAY_DEADLINE, attempt: 0 },
-          { token: USDC, requestId: REQUEST_ID, deadline: RELAY_DEADLINE, attempt: 0 },
-        ],
+        relays: [asked(DAI), asked(USDC)],
       },
     ])
   })
 
-  it("asks only for the tokens with no request that can still run", async () => {
+  it("asks for the sweeps the allowance covers, and leaves the rest to a later broadcast", async () => {
+    const { l1, leaveAllowance, send, batches, reported } = await owing([DAI])
+    await send()
+    leaveAllowance(BATCH_FEE_ROOM + batches()[0]!.charge)
+    l1.held.add(USDC)
+
+    expect(await send()).toBe(TX_HASH)
+
+    expect(batches()[1]!.relays).toMatchObject([{ gasLimit: 325_000n }])
+    expect(reported[1]).toMatchObject({ tokens: [DAI], relays: [asked(DAI)] })
+  })
+
+  it("sends nothing while the allowance covers no sweep", async () => {
+    const { leaveAllowance, send, batches } = await owing([DAI, USDC])
+    leaveAllowance(BATCH_FEE_ROOM)
+
+    await expect(send()).rejects.toMatchObject({ code: "sponsorship.allowanceExhausted" })
+    expect(batches()).toEqual([])
+  })
+
+  it("asks only for the tokens with no awaited request", async () => {
     const { send, batches, reported } = await owing([DAI, USDC])
 
     expect(await send([live(DAI)])).toBe(TX_HASH)
@@ -226,7 +257,7 @@ describe("a deposit address's send", () => {
     expect(reported[0]).toMatchObject({ tokens: [USDC], relays: [{ token: USDC, attempt: 0 }] })
   })
 
-  it("waits while every held token has a request that can still run", async () => {
+  it("waits while every held token has an awaited request", async () => {
     const { send, batches } = await owing([DAI])
 
     expect(await send([live(DAI)])).toEqual(WAITS_ON_RELAY)
@@ -241,20 +272,7 @@ describe("a deposit address's send", () => {
     expect(batches()[0]!.relays).toEqual([
       { ...(await sweepOf(DAI)), gasLimit: 487_500n, deadline: RELAY_DEADLINE },
     ])
-    expect(reported[0]!.relays).toEqual([
-      { token: DAI, requestId: REQUEST_ID, deadline: RELAY_DEADLINE, attempt: 2 },
-    ])
-  })
-
-  it("asks afresh for funds that came after a request ran", async () => {
-    const ran = live(DAI, 3)
-    const { l1, send, batches, reported } = await owing([DAI])
-    l1.ran.add(ran.requestId)
-
-    expect(await send([ran])).toBe(TX_HASH)
-
-    expect(batches()[0]!.relays).toMatchObject([{ gasLimit: 325_000n }])
-    expect(reported[0]!.relays).toMatchObject([{ token: DAI, attempt: 0 }])
+    expect(reported[0]!.relays).toEqual([asked(DAI, 2)])
   })
 
   it("retires an address whose funds left, sending nothing", async () => {
@@ -277,7 +295,7 @@ describe("a deposit address of an earlier set, whose factory has no deployAndSwe
     expect(reported[0]).toMatchObject({ tokens: [DAI], relays: [{ token: DAI, attempt: 0 }] })
   })
 
-  it("waits for its other tokens while the batch that deploys it can still run", async () => {
+  it("waits for its other tokens while the batch that deploys it is awaited", async () => {
     const { send, batches } = await owing([DAI, USDC], EARLIER)
 
     expect(await send([live(DAI)])).toEqual(WAITS_ON_RELAY)
@@ -299,7 +317,7 @@ describe("a deposit address of an earlier set, whose factory has no deployAndSwe
 
 describe("a deposit address's landing without its event", () => {
   it.each<[string, Address[], BroadcastRelay[] | undefined, boolean]>([
-    ["holds while every held token has a request that can still run", [DAI], [live(DAI)], true],
+    ["holds while every held token has an awaited request", [DAI], [live(DAI)], true],
     ["is owed again while a held token has no request", [DAI, USDC], [live(DAI)], false],
     ["never holds for a job that keeps no requests", [], undefined, false],
   ])("%s", async (_, held, relays, covered) => {

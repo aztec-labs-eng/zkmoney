@@ -29,6 +29,8 @@ const DEPLOYMENT = {
   portal: `0x${"70".repeat(20)}` as Hex,
   l2Token: "0xl2",
 }
+/** The account whose events the source reads. */
+const OWNER = `0x${"0e".repeat(32)}`
 const EXECUTOR = getAddress(`0x${"ec".repeat(20)}`)
 const OTHER_EXECUTOR = getAddress(`0x${"ed".repeat(20)}`)
 
@@ -89,6 +91,7 @@ describe("rebuildWithdrawals", () => {
     source.blockTimestampMs.mockImplementation(() => gate)
     const endScan = syncCatchUp.begin()
     const rebuild = rebuildWithdrawals({
+      owner: OWNER,
       now: () => Date.now(),
       networkId: "0xnet",
       source,
@@ -105,6 +108,7 @@ describe("rebuildWithdrawals", () => {
 
     // Without a catch-up in progress the rescan never starts one.
     await rebuildWithdrawals({
+      owner: OWNER,
       now: () => Date.now(),
       networkId: "0xnet",
       source: makeSource(),
@@ -132,6 +136,7 @@ describe("rebuildWithdrawals", () => {
     const source = makeSource()
 
     const rebuilt = await rebuildWithdrawals({
+      owner: OWNER,
       networkId: "0xnet",
       source,
       store,
@@ -159,6 +164,7 @@ describe("rebuildWithdrawals", () => {
       startTime: 1_000,
       deployment: { ...DEPLOYMENT, executor: EXECUTOR },
       rebuilt: true,
+      owner: OWNER,
       recipientProvenance: "saved-recipient",
     })
     expect(direct.swapOutput).toBeUndefined()
@@ -178,6 +184,7 @@ describe("rebuildWithdrawals", () => {
     ])
 
     await rebuildWithdrawals({
+      owner: OWNER,
       now: () => Date.now(),
       networkId: "0xnet",
       source,
@@ -217,6 +224,7 @@ describe("rebuildWithdrawals", () => {
 
     expect(
       await rebuildWithdrawals({
+        owner: OWNER,
         now: () => Date.now(),
         networkId: "0xnet",
         source,
@@ -350,6 +358,7 @@ describe("rebuildWithdrawals", () => {
       const store = await newStore()
       const txHash = `0x${"67".repeat(32)}` as Hash
       await rebuildWithdrawals({
+        owner: OWNER,
         now: () => Date.now(),
         networkId: "0xnet",
         source: makeSource([{ ...EVENTS[0]!, txHash, proverTip: 0n, ...event }]),
@@ -409,6 +418,7 @@ describe("rebuildWithdrawals", () => {
     const swap = executorRoutes.find(({ route }) => route === "swap to ETH")!
     const fee = 2n * 10n ** 17n
     await rebuildWithdrawals({
+      owner: OWNER,
       now: () => Date.now(),
       networkId: "0xnet",
       source: makeSource([
@@ -442,6 +452,7 @@ describe("rebuildWithdrawals", () => {
       const store = await newStore()
       const retiredPayout = { output: "USDC" as const, minOut: 90n, daiForGas }
       await rebuildWithdrawals({
+        owner: OWNER,
         now: () => Date.now(),
         networkId: "0xnet",
         source: makeSource([{ ...EVENTS[1]!, retiredPayout }]),
@@ -461,6 +472,7 @@ describe("rebuildWithdrawals", () => {
     const store = await newStore()
     const [unwrap] = EVENTS
     await rebuildWithdrawals({
+      owner: OWNER,
       now: () => Date.now(),
       networkId: "0xnet",
       source: makeSource([
@@ -491,6 +503,7 @@ describe("rebuildWithdrawals", () => {
     const source = makeSource(EVENTS, {})
     const report = vi.fn()
     const first = await rebuildWithdrawals({
+      owner: OWNER,
       networkId: "0xnet",
       source,
       store,
@@ -505,6 +518,7 @@ describe("rebuildWithdrawals", () => {
     )
 
     const again = await rebuildWithdrawals({
+      owner: OWNER,
       networkId: "0xnet",
       source,
       store,

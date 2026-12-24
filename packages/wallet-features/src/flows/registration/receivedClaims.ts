@@ -74,7 +74,7 @@ export function rememberReissuedClaim(
   return { ticketRefused: funded && claim.terms !== undefined && !fundable, saved }
 }
 
-/** `signDeps`, with each claim they re-issue for `record` saved on it. `onSaved` hears the outcome. */
+/** `signDeps`, with each claim they re-issue for `record` saved on it. `onSaved` hears each outcome. */
 export function savingReissuedClaims(
   rules: AskRules,
   registrations: TermsWriter,
@@ -88,7 +88,8 @@ export function savingReissuedClaims(
     accountService: {
       signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
         const claim = await accountService.signDomain(...args)
-        onSaved?.(rememberReissuedClaim(rules, registrations, record, claim))
+        const outcome = rememberReissuedClaim(rules, registrations, record, claim)
+        onSaved?.(outcome)
         return claim
       },
     },
