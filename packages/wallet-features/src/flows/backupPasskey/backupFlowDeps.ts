@@ -760,9 +760,9 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
           : undefined
       },
       // The funding's burn runs as an operation, whose hash commits with the row's.
-      stamp: async (localId, txHash) => {
+      stamp: async (localId, txHash, tx) => {
         await session.withdrawals.ready
-        await stampWithdrawal(session, localId, txHash)
+        await stampWithdrawal(session, localId, txHash, tx)
       },
     },
 

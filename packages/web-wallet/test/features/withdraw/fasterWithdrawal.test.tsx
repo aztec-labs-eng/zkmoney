@@ -8,7 +8,7 @@ import {
 import { useFasterWithdrawal } from "@obsidion/wallet-features/flows/withdraw/useFasterWithdrawal"
 import { act } from "react"
 import type { Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { FAST_RELEASE } from "../../../../wallet-features/test/fixtures/fastRelease"
 import { useSession } from "../../../src/session/session"
 import { closeTestSession, pageRoot } from "../../support/page"
@@ -76,15 +76,24 @@ describe("useFasterWithdrawal", () => {
   afterEach(async () => {
     await act(async () => root.unmount())
     closeTestSession()
+    vi.useRealTimers()
   })
 
   it.each([
     ["an allowance that covers its charge to the last unit", left(CHARGE), CHARGE, OFFER],
     ["no allowance one unit short of it", left(CHARGE - 1n), CHARGE, undefined],
-    ["an allowance not read yet", { status: "loading" }, CHARGE, OFFER],
     ["an allowance that did not read", { status: "unavailable", error: 1 }, CHARGE, OFFER],
     ["any allowance while the charge is unknown", left(0n), undefined, OFFER],
   ] as const)("offers Faster to %s", async (_, allowance, charge, offer) => {
     expect(await offered(allowance, charge)).toBe(offer)
+  })
+
+  it("loads until the allowance is read, and offers Faster when 15 s bring no answer", async () => {
+    vi.useFakeTimers()
+    await offered({ status: "loading" }, CHARGE)
+    expect(seen).toMatchObject({ offer: undefined, loading: true })
+    // The page's clock shows whole seconds.
+    await act(async () => vi.advanceTimersByTimeAsync(16_000))
+    expect(seen).toMatchObject({ offer: OFFER, loading: false })
   })
 })

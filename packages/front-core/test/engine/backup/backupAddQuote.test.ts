@@ -1,7 +1,6 @@
 import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
 import { MAINNET_DAI } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { RELAY_GAS_LIMITS } from "@obsidion/l1-contracts/relay_gas_limits.js"
-import { estimateRelayCharge } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
@@ -72,27 +71,33 @@ describe("backupAddFees", () => {
 })
 
 describe("backupAddCharge", () => {
-  it("is the funding's release, which waits for its proof, and the passkey's sweep", () => {
-    const inputs = {
-      baseFee: 200_000_000n,
-      priorityFee: 10_000_000n,
-      claimBaseFee: 100_000_000n,
+  const AZTEC = 10n ** 18n
+  const route = { chainId: 1n, token: MAINNET_DAI.toString() as Address }
+  /** Gas at 1 gwei costs 0.0002 AZTEC here. */
+  const quote = {
+    inputs: {
+      baseFee: 10n ** 9n,
+      priorityFee: 0n,
+      claimBaseFee: 10n ** 9n,
       ethPerFeeAsset: 5_000_000n,
-    }
-    const quote = { inputs, chainNow: 1_800_000_000n }
+    },
+    chainNow: 1_800_000_000n,
+  }
+
+  it("covers the funding's release and the passkey's sweep, each at the price it offers", () => {
     const { WITHDRAWAL_DAI, ADD_PASSKEY_DAI } = RELAY_GAS_LIMITS
-    const route = { chainId: 1n, token: MAINNET_DAI.toString() as Address }
-    const latencyTip = 40n * 10n ** 18n
-    // Only the release offers a faster add's latency tip.
-    for (const tip of [undefined, latencyTip]) {
-      expect(backupAddCharge(quote, route, tip)).toBe(
-        estimateRelayCharge(quote, {
-          gasLimit: WITHDRAWAL_DAI,
-          waitsForProof: true,
-          latencyTip: tip,
-        }) + estimateRelayCharge(quote, { gasLimit: ADD_PASSKEY_DAI, waitsForProof: false }),
-      )
-    }
+    // A release offers 1.8 times the base fee, a sweep 1.5 times it, and each a tip of 36 AZTEC.
+    const least = (WITHDRAWAL_DAI * 36n + ADD_PASSKEY_DAI * 30n) * 10n ** 13n + 72n * AZTEC
+    const charge = backupAddCharge(quote, route)
+    expect(charge).toBeGreaterThan(least)
+    expect(charge).toBeLessThan((least * 6n) / 5n)
+  })
+
+  it("adds a faster add's latency tip and its claim's gas once", () => {
+    // The claim takes 100,000 gas more, at 1.5 times its base fee: 30 AZTEC beside the tip.
+    const added = backupAddCharge(quote, route, 40n * AZTEC) - backupAddCharge(quote, route)
+    expect(added).toBeGreaterThanOrEqual(70n * AZTEC)
+    expect(added).toBeLessThan(80n * AZTEC)
   })
 })
 

@@ -126,15 +126,23 @@ const sweepOf = (token: Address) =>
     }),
   })
 
-/** A request for `token` that a relayer can still run. */
-const live = (token: Address, attempt = 0): BroadcastRelay => ({
+/** A request for `token` made just now. */
+const live = (token: Address): BroadcastRelay => ({
   token,
   requestId: `0x${"11".repeat(32)}`,
+  requestedAt: Date.now(),
   deadline: RELAY_DEADLINE,
-  attempt,
+  attempt: 0,
 })
 
-const REQUEST_ID = expect.stringMatching(/^0x[0-9a-f]{64}$/)
+/** The first request a broadcast reports for `token`. */
+const asked = (token: Address) => ({
+  token,
+  requestId: expect.stringMatching(/^0x[0-9a-f]{64}$/),
+  requestedAt: expect.any(Number),
+  deadline: RELAY_DEADLINE,
+  attempt: 0,
+})
 const WAITS_ON_RELAY = { deferred: { until: expect.any(Number), wait: "relay" } }
 
 /**
@@ -252,16 +260,13 @@ describe("a rotation's broadcast of a funded address", () => {
       {
         txHash: TX_HASH,
         tokens: [DAI, USDC],
-        relays: [
-          { token: DAI, requestId: REQUEST_ID, deadline: RELAY_DEADLINE, attempt: 0 },
-          { token: USDC, requestId: REQUEST_ID, deadline: RELAY_DEADLINE, attempt: 0 },
-        ],
+        relays: [asked(DAI), asked(USDC)],
       },
     ])
     expect(await published()).toBe(2)
   })
 
-  it("asks only for the tokens with no request that can still run", async () => {
+  it("asks only for the tokens with no awaited request", async () => {
     const { send, batches, reported } = await owing({ held: [DAI, USDC], publish: LANDED })
 
     expect(await send([live(DAI)])).toBe(TX_HASH)
@@ -274,35 +279,13 @@ describe("a rotation's broadcast of a funded address", () => {
 
   it.each<[string, Address[], BroadcastRelay[]]>([
     ["the published address holds nothing", [], []],
-    ["every held token has a request that can still run", [DAI], [live(DAI)]],
+    ["every held token has an awaited request", [DAI], [live(DAI)]],
   ])("waits, counting no send, while %s", async (_, held, relays) => {
     const { send, batches, published } = await owing({ held, publish: LANDED })
 
     expect(await send(relays)).toEqual(WAITS_ON_RELAY)
     expect(batches()).toEqual([])
     expect(await published()).toBe(1)
-  })
-
-  it("asks an expired request again as the next attempt, with a quarter more gas each", async () => {
-    const { send, batches, reported } = await owing({ held: [DAI], publish: LANDED })
-
-    expect(await send([{ ...live(DAI), deadline: 1 }])).toBe(TX_HASH)
-
-    expect(batches()[0]!.relays).toMatchObject([{ gasLimit: 1_443_750n }])
-    expect(reported[0]!.relays).toEqual([
-      { token: DAI, requestId: REQUEST_ID, deadline: RELAY_DEADLINE, attempt: 1 },
-    ])
-  })
-
-  it("asks afresh for funds that came after a request ran", async () => {
-    const ran = live(DAI, 3)
-    const { l1, send, batches, reported } = await owing({ held: [DAI], publish: LANDED })
-    l1.ran.add(ran.requestId)
-
-    expect(await send([ran])).toBe(TX_HASH)
-
-    expect(batches()[0]!.relays).toMatchObject([{ gasLimit: 1_155_000n }])
-    expect(reported[0]!.relays).toMatchObject([{ token: DAI, attempt: 0 }])
   })
 
   const intentArgs = { ...STORED.deployArgs, rollupVersion: "6", forwardingTable: addr(78) }
@@ -322,7 +305,7 @@ describe("a rotation's broadcast of a funded address", () => {
 
 describe("a republished rotation's landing before its broadcast mines", () => {
   it.each<[string, Address[], BroadcastRelay[] | undefined, boolean]>([
-    ["holds while every held token has a request that can still run", [DAI], [live(DAI)], true],
+    ["holds while every held token has an awaited request", [DAI], [live(DAI)], true],
     ["is owed again while a held token has no request", [DAI, USDC], [live(DAI)], false],
     ["never holds for a job that keeps no requests", [], undefined, false],
   ])("%s", async (_, held, relays, covered) => {

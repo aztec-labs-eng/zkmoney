@@ -102,10 +102,9 @@ export class StalePlanError extends Error {
 
 /**
  * Why a retry soon repeats a stop: a sent transaction reverted or the account update could not
- * run, or a saved transfer's deposit address no longer resolves to the one approved. `account` is
- * an older build's: the account or its deployments changed after its run sent a transaction.
+ * run, or a saved transfer's deposit address no longer resolves to the one approved.
  */
-export type MigrationHalt = "account" | "reverted" | "recipient"
+export type MigrationHalt = "reverted" | "recipient"
 
 /** A stop a blind retry repeats, so the durable flow stops for the user at once. */
 export class MigrationHaltedError extends Error {

@@ -1,12 +1,13 @@
 // @vitest-environment node
 /**
  * A landed broadcast that recorded its relay requests is owed again only for a held token that
- * none of them can still sweep.
+ * none of them is awaited for.
  */
 import { describe, expect, it } from "vitest"
 import type { Address, Hex } from "viem"
 import {
   RELAY_EXPIRY_MARGIN_MS,
+  SWEEP_OVERDUE_MS,
   type BroadcastRelay,
 } from "../../../src/engine/deposits/broadcastRelays"
 import { sipaCursorKey } from "../../../src/engine/deposits/sipaDeposits"
@@ -20,16 +21,21 @@ const ID_A = `0x${"a1".repeat(32)}` as Hex
 const ID_B = `0x${"b2".repeat(32)}` as Hex
 
 const seconds = (ms: number) => Math.floor(ms / 1000)
-/** A request for `token` that no relayer can run before `deadlineMs`. */
-const relay = (token: Address, requestId: Hex, deadlineMs: number): BroadcastRelay => ({
+const DAY = 86_400_000
+/** A first request for `token`, made `age` ms ago for a day. */
+const relay = (token: Address, requestId: Hex, age: number): BroadcastRelay => ({
   token: token.toLowerCase() as Address,
   requestId,
-  deadline: seconds(deadlineMs),
+  requestedAt: Date.now() - age,
+  deadline: seconds(Date.now() - age + DAY),
   attempt: 0,
 })
-const live = (token: Address, id: Hex) => relay(token, id, Date.now() + 3_600_000)
-const expired = (token: Address, id: Hex) =>
-  relay(token, id, Date.now() - RELAY_EXPIRY_MARGIN_MS - 60_000)
+const live = (token: Address, id: Hex) => relay(token, id, 60_000)
+const late = (token: Address, id: Hex) => relay(token, id, SWEEP_OVERDUE_MS)
+const expired = (token: Address, id: Hex) => ({
+  ...relay(token, id, DAY + RELAY_EXPIRY_MARGIN_MS + 60_000),
+  attempt: 1,
+})
 
 const HOUR = 3_600_000
 
@@ -68,7 +74,8 @@ const scan = (w: PipelineWorld) => w.scan({ tuple: RELAY_TUPLE })
 describe("a landed broadcast's relay requests", () => {
   it.each<[string, BroadcastRelay[], Address[], Hex[], boolean]>([
     ["leaves a token whose request can still run", [live(DAI, ID_A)], [DAI], [], false],
-    ["asks again for a token whose request expired", [expired(DAI, ID_A)], [DAI], [], true],
+    ["asks again for a token whose first request is late", [late(DAI, ID_A)], [DAI], [], true],
+    ["asks again for a token whose retry expired", [expired(DAI, ID_A)], [DAI], [], true],
     [
       "asks again for funds that came after the request ran",
       [live(DAI, ID_A)],

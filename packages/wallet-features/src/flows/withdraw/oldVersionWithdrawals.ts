@@ -3,7 +3,7 @@
  * pending until each refund ran on its old portal, its relay request expired or L2 dropped its
  * broadcast. A closed tab resumes the check in the wallet runtime.
  */
-import type { Address, Hex, PublicClient } from "viem"
+import type { Address, Block, Hex, PublicClient } from "viem"
 import {
   OldVersionWithdrawalStorage,
   type BroadcastTxState,
@@ -12,7 +12,7 @@ import {
   type RefundedMoves,
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
-import { migrationRelayEnded, OxidePortalAbi } from "@obsidion/sdk"
+import { migrationRelayExpired, OxidePortalAbi } from "@obsidion/sdk"
 
 /** How long a refund may stay unseen on L1 before the user can send it themselves. */
 const REFUND_STUCK_MS = 5 * 60 * 1000
@@ -69,9 +69,14 @@ export function oldVersionRefundOffer(record: OldVersionWithdrawal, now: number)
 
 const LOG_RANGE = 10_000n
 
-/** The portal's L1 transaction that ran a refund of `ids`, from `fromBlock` on. */
-async function refundTx(client: PublicClient, portal: Address, ids: string[], fromBlock: bigint) {
-  const head = await client.getBlockNumber()
+/** The portal's L1 transaction that ran a refund of `ids`, from `fromBlock` to `head`. */
+async function refundTx(
+  client: PublicClient,
+  portal: Address,
+  ids: string[],
+  fromBlock: bigint,
+  head: bigint,
+) {
   for (let start = fromBlock; start <= head; start += LOG_RANGE) {
     const end = start + LOG_RANGE - 1n < head ? start + LOG_RANGE - 1n : head
     const logs = await client.getContractEvents({
@@ -93,19 +98,24 @@ type RefundedDeposits = NonNullable<OldVersionWithdrawal["refunds"][number]["dep
 /**
  * Reads which refunds of `id` ran on L1, which relay requests ended unrun, and with `l2State` which
  * broadcasts L2 dropped, and saves them into the latest copy of the record. A refund found on L1
- * is run, whatever else holds. Resolves to the record as saved.
+ * is run, whatever else holds. `head`: L1's latest block, for a caller that has just read it.
+ * Resolves to the record as saved.
  */
 export async function settleOldVersionWithdrawal(
   page: OldVersionPage,
   moves: RefundedMoves,
   id: string,
   l2State?: (txHash: string) => Promise<BroadcastTxState>,
+  head?: Pick<Block, "timestamp"> & { number: bigint },
 ) {
   const records = getOldVersionWithdrawalStore(page.platform.storage.account)
   await records.load()
   const record = records.get(id)
   if (!record || record.phase !== "sending") return record
   const client = page.chain.l1Client()
+  // Read before the logs: a request that ended by then ran, if at all, in a block the logs cover.
+  const { number, timestamp } = head ?? (await client.getBlock())
+  const now = Number(timestamp) * 1000
   const checked = new Map<
     string,
     Pick<OldVersionWithdrawal["refunds"][number], "l1TxHash" | "dropped">
@@ -114,19 +124,20 @@ export async function settleOldVersionWithdrawal(
   await Promise.all(
     record.refunds.map(async (refund) => {
       if (refund.l1TxHash || refund.dropped) return
-      // The clock is read before the logs: a request that ended by then ran, if at all, in a block
-      // the logs cover.
-      const ended = !!refund.relay && (await migrationRelayEnded(client, refund.relay))
       const l1TxHash = await refundTx(
         client,
         refund.portal as Address,
         refund.ids,
         BigInt(record.fromBlock),
+        number,
       )
       if (l1TxHash) {
         checked.set(refund.l2TxHash, { l1TxHash })
         ran.push({ deposits: refund.deposits ?? [], l1TxHash })
-      } else if (ended || (await l2State?.(refund.l2TxHash)) === "dropped")
+      } else if (
+        (refund.relay && migrationRelayExpired(refund.relay, now)) ||
+        (await l2State?.(refund.l2TxHash)) === "dropped"
+      )
         checked.set(refund.l2TxHash, { dropped: true })
     }),
   )

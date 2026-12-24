@@ -117,7 +117,7 @@ export async function announceLink(
     : await buildClaimSponsorPayload(common)
   const submission = trackSubmission(deps.session.page.prover.progress, operationId)
   try {
-    // The acting account tags the tx, so the FPC's refreshed SubscriptionNote stays discoverable.
+    // The acting account tags the tx, so the FPC's refreshed AllowanceNote stays discoverable.
     await wallet.sendTx(payload, {
       from: NO_FROM,
       sendMessagesAs: user,

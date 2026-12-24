@@ -1,12 +1,14 @@
 /**
  * Whether a link being created can carry a cash-out voucher.
  *
- * The gift charges the creator's own allowance with the voucher rail's whole allowance, so
- * promising one the allowance cannot cover would fail the whole create — the link would never
- * exist. A creator who is not subscribed yet holds the whole allowance once the create subscribes.
+ * The gift charges the creator's own allowance with the voucher rail's whole allowance, beside the
+ * create batch's own L2 fee, so promising one the allowance cannot cover would fail the whole
+ * create — the link would never exist. A creator who is not subscribed yet holds the whole
+ * allowance once the create subscribes.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fixed } from "@obsidion/front-core/headless"
+import { BATCH_FEE_ROOM } from "@obsidion/sdk"
 import { voucherAvailable as availableFor } from "../../../src/flows/paylink/sponsoredPaylink"
 
 /** The creator's ClaimFPC allowance on its registered rail. */
@@ -17,6 +19,8 @@ const voucherAvailable = (deps: Parameters<typeof availableFor>[0]) =>
 /** What a gift charges the create batch: the voucher rail's allowance, in AZTEC base units. */
 const GIFT = 250n * 10n ** 18n
 const REGISTERED = 2n * GIFT
+/** The least that pays for a create batch that gifts a voucher. */
+const LEAST = GIFT + BATCH_FEE_ROOM
 
 const claimSponsorRail = async (_deps: unknown, rail: string) => ({
   sponsor: { fpcAddress: {}, fpcArtifact: {}, railId: rail === "voucher" ? 2 : 1 },
@@ -47,16 +51,16 @@ describe("voucherAvailable", () => {
   beforeEach(() => vi.clearAllMocks())
 
   it.each([
-    ["what is left covers the gift", allowance({ spendable: GIFT }), true],
-    ["what is left is below the gift", allowance({ spendable: GIFT - 1n }), false],
+    ["what is left covers the gift and the fee", allowance({ spendable: LEAST }), true],
+    ["what is left does not", allowance({ spendable: LEAST - 1n }), false],
     [
       "the create subscribes to an allowance that covers it",
       allowance({ subscribed: false }),
       true,
     ],
     [
-      "the create subscribes to an allowance below the gift",
-      allowance({ subscribed: false, allowance: GIFT - 1n }),
+      "the create subscribes to an allowance that does not",
+      allowance({ subscribed: false, allowance: LEAST - 1n }),
       false,
     ],
     ["a spent allowance never refills", allowance({ refillPeriod: 0 }), false],

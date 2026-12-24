@@ -16,13 +16,9 @@ import {
   type WithdrawalOptions,
 } from "@obsidion/sdk"
 import { getAddress } from "viem"
-import {
-  allowanceCovers,
-  assertAllowancePays,
-  deriveAllowanceState,
-  type SponsoredAllowanceState,
-} from "../../core/sponsorship/allowanceState"
+import { allowanceCovers, assertAllowancePays } from "../../core/sponsorship/allowanceState"
 import { WalletError } from "../errors"
+import { batchAllowance } from "../sponsorship/batchAllowance"
 
 /** What a burn moves, as its release request sizes it. */
 export interface ChargedBurn {
@@ -77,22 +73,6 @@ export function releaseCharge(
   ).charge
 }
 
-/** What is left of the allowance that pays a batch on `sponsor`'s rail; `read` is the chain read, which tests replace. */
-export async function releaseAllowance(
-  deps: { wallet: ObsidionWallet; account: { getAddress(): AztecAddress } },
-  sponsor: ClaimSponsorContext,
-  read = readClaimFpcAllowance,
-): Promise<SponsoredAllowanceState> {
-  const allowance = await read(
-    deps.wallet,
-    sponsor.fpcAddress,
-    sponsor.fpcArtifact,
-    sponsor.payer ?? deps.account.getAddress(),
-    sponsor.railId,
-  )
-  return deriveAllowanceState(allowance)
-}
-
 /**
  * Refuses a burn whose release request `sponsor`'s payer cannot pay, as `assertAllowancePays` does,
  * before anything is signed. The batch's L2 fee is not counted: the wallet refuses a batch that
@@ -104,8 +84,8 @@ export async function assertReleaseCovered(
   charge: bigint,
   read = readClaimFpcAllowance,
 ): Promise<void> {
-  if (allowanceCovers(await releaseAllowance(deps, sponsor, read), charge)) return
+  if (allowanceCovers(await batchAllowance(deps, sponsor, read), charge)) return
   // That read ran at the PXE's last sync, and the allowance may have refilled since.
   await deps.wallet.advance()
-  assertAllowancePays(await releaseAllowance(deps, sponsor, read), charge)
+  assertAllowancePays(await batchAllowance(deps, sponsor, read), charge)
 }

@@ -270,6 +270,11 @@ export interface WithdrawalRecord {
    * Confirm: no submit-time quote, and `startTime` is the burn's block time.
    */
   rebuilt?: boolean
+  /**
+   * The account whose recovery events a rescan rebuilt the record from: this wallet's, or its
+   * previous one. Absent on a record not rebuilt, and on one an older build rebuilt.
+   */
+  owner?: string
   /** `startTime` is the rebuild's clock, not the burn's block time; no deposit search may start from it. */
   startTimeEstimated?: boolean
 

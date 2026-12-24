@@ -1,6 +1,6 @@
 /**
  * What the session gives the Task that requests releases: the sponsored batch on the account's
- * registered rail, and a rebuilt record's finalization data.
+ * registered rail, and the finalization data of a burn whose record keeps none.
  */
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { TxHash } from "@aztec-labs/aztec.js/tx"
@@ -18,14 +18,16 @@ import {
 } from "@obsidion/sdk"
 import {
   WalletError,
+  batchAllowance,
+  coveredRelays,
   noteSubscribed,
-  releaseAllowance,
   releaseRelay,
   type OwedRelease,
   type Prover,
   type ReleaseBatch,
   type SponsorParts,
 } from "@obsidion/front-core/headless"
+import { burnOwner } from "./burnOwner"
 
 /** The services a batch is built and sent with. */
 export interface ReleaseRequester {
@@ -35,9 +37,9 @@ export interface ReleaseRequester {
 }
 
 /**
- * The finalization data of a rebuilt record's burn, from the account's recovery events: one read of
- * the PXE and one of the node. Undefined while they do not hold the withdrawal. `recover` is the
- * chain read, which tests replace.
+ * The finalization data of a burn whose record keeps none, from its owner's recovery events: one
+ * read of the PXE and one of the node. Undefined while they do not hold the withdrawal. `recover`
+ * is the chain read, which tests replace.
  */
 export async function recoveredFinalizationData(
   { wallet, account }: Pick<ReleaseRequester, "wallet" | "account">,
@@ -49,7 +51,7 @@ export async function recoveredFinalizationData(
     wallet,
     node: wallet.node,
     portal: deployment.domain,
-    owner: account.getAddress(),
+    owner: burnOwner(record, account),
     txHash,
   })
   return withdrawals.find(
@@ -59,8 +61,9 @@ export async function recoveredFinalizationData(
 }
 
 /**
- * The batch that requests the releases of `burns`: only the FPC's relay calls, charged their sum.
- * Undefined while the account is not registered: it has no rail to request on.
+ * The batch that requests the releases of the `burns` that the allowance covers: only the FPC's
+ * relay calls, charged their sum. Undefined where it covers none, and while the account is not
+ * registered: it has no rail to request on.
  */
 export async function planReleaseRequests(
   session: SponsorParts & { page: { prover: Pick<Prover, "runBackground"> } },
@@ -78,25 +81,27 @@ export async function planReleaseRequests(
     if (!(err instanceof WalletError && err.code === "registration.pending")) throw err
     return undefined
   }
-  const requested = await buildSponsoredRelays(
+  const priced = await buildSponsoredRelays(
     wallet,
     page.chain.l1Client(),
     sponsor,
     burns.map(releaseRelay),
   )
+  const requested = coveredRelays(await batchAllowance({ wallet, account }, sponsor), priced)
+  if (requested.kept.length === 0) return undefined
   const { fpcAddress, fpcArtifact, railId, subscribe } = sponsor
   const user = account.getAddress()
   const payer = sponsor.payer ?? user
   return {
+    burns: requested.kept.map((i) => burns[i]!),
     requests: requested.requests,
-    allowance: await releaseAllowance({ wallet, account }, sponsor),
     async send(onTxHash) {
       const common = {
         fpcAddress,
         fpcArtifact,
         railId,
         user: payer,
-        innerCalls: [...requested.calls],
+        innerCalls: requested.calls,
         charge: requested.charge,
       }
       const payload = subscribe

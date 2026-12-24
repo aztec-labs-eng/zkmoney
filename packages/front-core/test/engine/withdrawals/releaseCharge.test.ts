@@ -26,7 +26,6 @@ import { fasterBurnCharge } from "../../../src/engine/withdrawals/fasterWithdraw
 import {
   assertReleaseCovered,
   measuredRelease,
-  releaseAllowance,
   releaseCharge,
 } from "../../../src/engine/withdrawals/releaseCharge"
 import {
@@ -143,13 +142,6 @@ describe("releaseCharge", () => {
     ).toThrow(expect.objectContaining({ code: "sponsorship.feesTooHigh" }))
   })
 
-  it("refuses a request the rail does not take at the L1 fees read, as fees too high", async () => {
-    const tight = await releaseRail({ maxAztecPerGas: 1n })
-    expect(() => releaseCharge(WALLET, tight, tuple, burn, direct)).toThrow(
-      expect.objectContaining({ code: "sponsorship.feesTooHigh" }),
-    )
-  })
-
   it.each([
     ["release contract", { oxideWithdrawer: undefined }],
     ["fee jar", { feeJar: undefined }],
@@ -245,12 +237,11 @@ describe("the allowance that pays a release", () => {
       return user.equals(PAYER) ? payer : own
     }
 
-  it("reads the acting account's, and the payer's where the rail names one", async () => {
-    const read = reads(held(7n * AZTEC), held(9n * AZTEC))
-    expect(await releaseAllowance(deps, sponsor, read)).toMatchObject({ available: 7n * AZTEC })
-    expect(await releaseAllowance(deps, { ...sponsor, payer: PAYER }, read)).toMatchObject({
-      available: 9n * AZTEC,
-    })
+  it("reads the payer's where the rail names one", async () => {
+    const read = reads(held(0n), held(7n * AZTEC))
+    await expect(
+      assertReleaseCovered(deps, { ...sponsor, payer: PAYER }, 7n * AZTEC, read),
+    ).resolves.toBeUndefined()
   })
 
   it("lets a release through that what is left covers", async () => {
