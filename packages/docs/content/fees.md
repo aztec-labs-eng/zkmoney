@@ -43,8 +43,8 @@ The network fees for your transactions inside zk.money are sponsored, so you pay
 has an allowance of 500 AZTEC tokens a day, which the fee-paying contract spends for you.
 
 Each transaction uses the allowance for its Aztec Network fee. If a relayer finishes a step on
-Ethereum, such as moving a deposit in or releasing a withdrawal, the cost of that step at current gas
-prices uses the allowance too. **Settings** shows how much is left and when it renews.
+Ethereum, such as moving a deposit in or releasing a withdrawal, the cost of that step at current
+gas prices uses the allowance too. **Settings** shows how much is left and when it renews.
 
 Sponsorship is not guaranteed. It stops while the fee-paying contract is empty, and while a
 transaction costs more than your allowance has left. That can happen when Ethereum gas prices are

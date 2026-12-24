@@ -42,11 +42,12 @@ Recover them from **Activity**.
 
 Your balance leaves the Aztec Network as DAI. If a withdrawal swaps to another token, adds ETH or
 goes to another network, the Ethereum transaction that releases it does that step. A relayer sends
-that transaction and earns a tip for it.
+that transaction, and the [fee-paying contract](/docs/glossary#fee-paying-contract) pays the
+relayer.
 
 If no relayer sends it after the usual wait, **Activity** offers **Finalize manually**. Send it from
-your own Ethereum wallet, pay the gas and keep the tip, or recover the DAI to an Ethereum address.
-Sending it yourself links that wallet to the withdrawal, so do it only when you need to.
+your own Ethereum wallet and pay the gas, or recover the DAI to an Ethereum address. Sending it
+yourself links that wallet to the withdrawal, so do it only when you need to.
 
 ## <span id="faster-withdrawals"></span>Faster withdrawals
 
@@ -74,7 +75,7 @@ In each of these cases, your funds stay yours.
   move.
 - The fee does not load. Check your connection and try again.
 - No relayer finished the withdrawal. After the usual wait, **Activity** offers **Finalize
-  manually**. Send the final transaction from your own Ethereum wallet and keep the tip.
+  manually**. Send the final transaction from your own Ethereum wallet and pay the gas.
 - No [Oxide enclave](/docs/glossary#enclave) is running. Withdrawals wait until one is, or you can
   [run your own](/docs/exit#own-enclave).
 

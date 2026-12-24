@@ -1,6 +1,6 @@
 # FPC Funding
 
-A Fee Paying Contract (FPC) pays the fee juice of L2 operations, so a user who holds only portal tokens can transact. The same FPC sponsors the L1 calls that aztec-relay's relayers run for its users, and pays for them from its relay balance, which the `RelayVault` holds. Protocol fees keep the FPC and its relay balance funded, so no operator has to top them up by hand.
+A Fee Paying Contract (FPC) pays the fee juice of L2 operations, so a user who holds only portal tokens can transact. The same FPC sponsors the L1 calls that aztec-relay's relayers run for its users, and pays for them from its relay balance, which the `RelayVault` holds. Protocol fees supply the AZTEC for both, and a person moves it there with the calls in [Upkeep](#upkeep).
 
 ```mermaid
 flowchart LR
@@ -45,11 +45,13 @@ No service makes these calls, so a person does. Anyone can send each of them.
 | --- | --- | --- |
 | `depositAsFeeJuice()` on the `FPCFunderFeePool` | At least once in each `period`, while `fundableBalance()` is not 0 | Bridges fee juice to the ClaimFPC. A wallet claims it on L2 once the FPC's fee juice is low ([Claiming on L2](#claiming-on-l2)). |
 | `depositAsRelayBalance()` on the `RelayFunderFeePool` | The same | Deposits in the `RelayVault` for the ClaimFPC. It needs a `credit`. |
-| `pushRemainder(app)` on the `RelayVault`, with the ClaimFPC's L2 address | When `remainders(app)` is more than 1 wei | Takes the unused part of the settled requests out of the vault. It needs a `credit`. |
+| `pushRemainder(app)` on the `RelayVault`, with the ClaimFPC's L2 address | When `remainders(app)` is more than 1 wei | Credits the unused part of the settled requests back to the ClaimFPC's relay balance. The AZTEC stays in the vault. It needs a `credit`. |
 | `refund(request, witness)` on the `RelayVault` | One day after the last deadline of a request that no relayer ran | Adds the request's cost to the remainder. The l1-observer logs the fields of each expired request (`relay_request_expired`), because the node drops them once the request's tx is finalized. |
 | `credit(app, amount, messageIndex)` on the `RelayLedger`, on L2 | After a deposit or a push, with the values of its `Credited` event | Adds the amount to the ClaimFPC's relay balance. |
 
 The pool's allowance for a funder never holds more than one `amountPerPeriod`, so a period without a call loses that period's share. Anyone can remove a funder that nobody calls for its `idleTimeout`.
+
+The ledger takes a request's whole cost when a wallet asks for it, and only a claim or a `refund` frees the part that no relayer earned. So the relay balance has to cover every request that is open at once. A sign-up asks before the user has paid, and one that no relayer runs holds up to the registration rail's whole allowance, 1,000 AZTEC, until its `refund`. While the balance is below a request's cost, the ClaimFPC refuses that request for every user.
 
 ## Deployment
 

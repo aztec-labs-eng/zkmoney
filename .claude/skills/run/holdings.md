@@ -68,15 +68,15 @@ A move in on a fresh sandbox, after `pnpm holdings account create` and `pnpm hol
 $ pnpm holdings in --holding fea-sky-sandbox --amount 10
 Main: 100 DAI
 fea-sky-sandbox: 0 sUSDS, worth 0 USDS
-quote: lands 9.673560575091666 sUSDS
-  costs 0.326439424908334 DAI, withdrawal fee 0.1 DAI of it
-move wdraw_mwav641k_rggxl0dt: pending
-move wdraw_mwav641k_rggxl0dt: done
+quote: lands 9.87 sUSDS
+  costs 0.13 DAI
+move wdraw_my0zwfp7_1qavc7ni: pending
+move wdraw_my0zwfp7_1qavc7ni: done
 Main: 90 DAI
-fea-sky-sandbox: 9.673560575091666 sUSDS, worth 9.673560575091666 USDS
+fea-sky-sandbox: 9.87 sUSDS, worth 9.87 USDS
 ```
 
-It took 38 seconds: the burn is proven and mined on L2, the relayer releases it on L1, which runs the move on the executor, and the account claims the deposit the executor made. The sdk prints a few lines of its own before the first balance.
+It took 30 seconds: the burn is proven and mined on L2, the relayer releases it on L1, which runs the move on the executor, and the account claims the deposit the executor made. The sdk and the runtime print a few lines of their own, left out here.
 
 ### Tests
 

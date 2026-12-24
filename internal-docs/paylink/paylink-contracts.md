@@ -230,7 +230,7 @@ fn claim(
 
 ## 5b. Claim to L1
 
-Both flavours also expose `claim_to_l1`, which releases the escrow to Ethereum instead of an L2 account. It reads and nullifies the note exactly as `claim` does and enforces the same claim window, then burns the full amount through the per-link token's `withdraw` with the escrow as `from` (no authwit is needed because the escrow calls the token on itself), naming the caller's `executor` and `user_payload_hash`. The burn emits the L2→L1 portal message, and the wallet's batch broadcasts the withdrawal's finalization request beside it (sdk `planPayout`, `nestedWithdrawal`); the ordinary [withdrawal flow](../bridge/withdrawals.md) tracks it from there. The escrow is the burn's owner and receives its recovery data, which the wallet does not read: only a relayer, from the request, releases a link's burn.
+Both flavours also expose `claim_to_l1`, which releases the escrow to Ethereum instead of an L2 account. It reads and nullifies the note exactly as `claim` does and enforces the same claim window, then burns the full amount through the per-link token's `withdraw` with the escrow as `from` (no authwit is needed because the escrow calls the token on itself), naming the caller's `executor` and `user_payload_hash`. The burn emits the L2→L1 portal message, and the wallet's batch asks aztec-relay for the release beside it, through the ClaimFPC (sdk `planPayout`, `nestedWithdrawal`); the ordinary [withdrawal flow](../bridge/withdrawals.md) tracks it from there. The escrow is the burn's owner and receives its recovery data, which the wallet does not read. So a link's burn is released by a relayer, from the request, or by hand while the wallet's record keeps the finalization request.
 
 ```noir
 // PaylinkDirect
