@@ -32,8 +32,6 @@ export type MetadataMigrationPhase =
   | "broadcasting"
   /** The account update's transaction is mined, and no relayer has run the update yet. */
   | "awaitingMessages"
-  /** Saved by an older build only. */
-  | "subscribing"
   | "recovering"
   | "arriving"
   /**
@@ -64,10 +62,6 @@ export interface MetadataMigrationRecord {
   bootstrapStatus?: MigrationTxState
   /** The account update's relay request, with the signed update it carries. */
   updateRelay?: AccountUpdateRelay
-  /** An older build's sponsorship transaction. */
-  subscriptionTx?: string
-  /** An older build's reading of the account's first sponsored allowance. */
-  allowance?: "unspent" | "unknown" | "spent" | "registered"
   /** Why the run stopped: a code, and the cause as `detail`. */
   error?: Failure
   /** The error was a stale plan, so the next run prepares again. */
@@ -148,24 +142,12 @@ export function newMetadataMigration(id: string, binding: string): MetadataMigra
 }
 
 export function hasMigrationSubmission(record: MetadataMigrationRecord): boolean {
-  return !!(record.fundsSent || record.bootstrapTx || record.subscriptionTx)
+  return !!(record.fundsSent || record.bootstrapTx)
 }
 
-/**
- * A saved run. An older build saved `error` and `waitReason` as words: they become codes here, as
- * the record loads, and the run's next save keeps the codes.
- */
+/** A saved run. An older build's becomes this build's as it loads, and the next save keeps that. */
 export function parseMetadataMigrationRecord(raw: string): MetadataMigrationRecord {
   return migrateMetadataMigrationRecord(JSON.parse(raw) as SavedMetadataMigrationRecord)
-}
-
-/**
- * Whether a run an older build halted for changed deployments can start over: it sent no setup, or
- * the account already had recurring sponsorship. Funds it sent do not stop it: the source keeps
- * each sent batch and follows it to the end.
- */
-export function restartable(record: MetadataMigrationRecord): boolean {
-  return (!record.bootstrapTx && !record.subscriptionTx) || record.allowance === "registered"
 }
 
 /** Matched by name too: the error may come from another copy of the sdk module. */
@@ -353,7 +335,7 @@ export async function advanceMetadataMigration(
       }
       const previousSetupTxs = [
         ...(record.previousSetupTxs ?? []),
-        ...[record.bootstrapTx, record.subscriptionTx].filter((hash): hash is string => !!hash),
+        ...(record.bootstrapTx ? [record.bootstrapTx] : []),
       ]
       record = {
         ...newMetadataMigration(record.id, binding ?? (await steps.binding())),

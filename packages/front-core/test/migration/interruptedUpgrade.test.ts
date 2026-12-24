@@ -5,7 +5,6 @@ import type {
   MetadataMigrationRecord,
   MetadataMigrationSteps,
 } from "../../src/core/migration/metadataMigrationFlow"
-import { hardHalt } from "../../src/core/migration/runMetadataMigration"
 
 const RELAY: AccountUpdateRelay = {
   requestId: `0x${"01".repeat(32)}`,
@@ -64,7 +63,7 @@ describe("reopening an interrupted upgrade", () => {
   })
 
   it("follows a submitted refund to settlement without executing the old plan", async () => {
-    const { controller, steps, read } = savedRun({ fundsSent: true, halt: "account" })
+    const { controller, steps, read } = savedRun({ fundsSent: true, stale: true })
     steps.observeSubmitted.mockResolvedValueOnce({ kind: "waiting" }).mockResolvedValueOnce({
       kind: "complete",
     })
@@ -83,9 +82,8 @@ describe("reopening an interrupted upgrade", () => {
   it("does not treat a send attempt without conclusive evidence as a fresh start", async () => {
     const { controller, steps, read } = savedRun({ fundsSent: true })
     steps.observeSubmitted.mockResolvedValue({ kind: "unknown" })
-    const result = await controller.advance(true)
-    expect(hardHalt(result)).toBe(true)
-    expect(read()).toMatchObject({ phase: "needsAttention", fundsSent: true })
+    await controller.advance(true)
+    expect(read()).toMatchObject({ phase: "needsAttention", halt: "submission", fundsSent: true })
     expect(steps.prepare).not.toHaveBeenCalled()
     expect(steps.recoverRemaining).not.toHaveBeenCalled()
   })

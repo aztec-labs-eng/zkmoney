@@ -12,7 +12,7 @@ describe("the ring over a queued upgrade", () => {
       [["broadcasting", "preparing"], 2],
       [["broadcasting", "preparing"], 3],
       [["broadcasting", "broadcasting"], 3],
-      [["subscribing", "broadcasting"], 3],
+      [["awaitingMessages", "broadcasting"], 3],
       [["recovering", "broadcasting"], 3],
       [["arriving", "broadcasting"], 3],
       [["arriving", "waiting"], 3],
@@ -23,7 +23,7 @@ describe("the ring over a queued upgrade", () => {
       ([phases, approved]) => queueProgress(phases.map(run), { approved, total: 3 }).percent,
     )
     expect(percents).toEqual([...percents].sort((a, b) => a - b))
-    expect(percents).toEqual([1, 11, 21, 31, 33, 47, 52, 59, 68, 78, 85])
+    expect(percents).toEqual([1, 11, 21, 31, 33, 36, 52, 59, 68, 78, 85])
   })
 
   it("shows the upgrade's approvals while a run has yet to approve", () => {
@@ -32,34 +32,37 @@ describe("the ring over a queued upgrade", () => {
 })
 
 describe("the Upgrading page's steps", () => {
-  it("follow a queued upgrade in the order it runs: the account's update, then the old version's funds", () => {
-    const phases: MetadataMigrationPhase[][] = [
-      ["preparing", "preparing"],
-      ["broadcasting", "broadcasting"],
-      ["subscribing", "broadcasting"],
-      ["recovering", "broadcasting"],
-      ["arriving", "waiting"],
-      ["arriving", "recovering"],
-      ["arriving", "arriving"],
-      ["done", "done"],
-    ]
-    expect(phases.map((runs) => upgradeSteps(runs, false))).toEqual([
-      ["active", "todo", "todo"],
-      ["active", "todo", "todo"],
-      ["active", "todo", "todo"],
-      ["done", "active", "todo"],
-      ["done", "active", "todo"],
-      ["done", "active", "todo"],
-      ["done", "done", "active"],
-      ["done", "done", "done"],
+  /** The run that updates the account, then an old version's, which moves only funds. */
+  const queue = (update: MetadataMigrationPhase, funds: MetadataMigrationPhase) =>
+    upgradeSteps([
+      { phase: update, updates: true },
+      { phase: funds, updates: false },
     ])
+
+  it.each<[MetadataMigrationPhase, MetadataMigrationPhase, ReturnType<typeof upgradeSteps>]>([
+    ["preparing", "preparing", ["active", "todo", "todo"]],
+    ["broadcasting", "broadcasting", ["active", "todo", "todo"]],
+    // The old version's funds leave while Ethereum has yet to run the account's update.
+    ["awaitingMessages", "recovering", ["active", "todo", "todo"]],
+    ["awaitingMessages", "arriving", ["active", "todo", "todo"]],
+    ["done", "broadcasting", ["done", "active", "todo"]],
+    ["done", "waiting", ["done", "active", "todo"]],
+    ["done", "recovering", ["done", "active", "todo"]],
+    ["done", "arriving", ["done", "done", "active"]],
+    ["done", "done", ["done", "done", "done"]],
+  ])("for an account update that is %s and funds that are %s", (update, funds, steps) => {
+    expect(queue(update, funds)).toEqual(steps)
   })
 
-  it("keep the account's update open while a run waits for it", () => {
-    expect(upgradeSteps(["waiting"], false)).toEqual(["active", "todo", "todo"])
+  it("keep the account's update open while the run that sends it waits", () => {
+    expect(upgradeSteps([{ phase: "waiting", updates: true }])).toEqual(["active", "todo", "todo"])
   })
 
   it("start at the withdrawal for an account already updated", () => {
-    expect(upgradeSteps(["preparing"], true)).toEqual(["done", "active", "todo"])
+    expect(upgradeSteps([{ phase: "preparing", updates: false }])).toEqual([
+      "done",
+      "active",
+      "todo",
+    ])
   })
 })

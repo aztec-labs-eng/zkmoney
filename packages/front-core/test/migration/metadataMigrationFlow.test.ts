@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest"
 import { ApprovalNeededError, MigrationHaltedError, StalePlanError } from "@obsidion/sdk"
 import type { MigrationSendGate } from "@obsidion/sdk"
 import type { MetadataMigrationObservation } from "../../src/core/migration/metadataMigrationFlow"
-import { hardHalt } from "../../src/core/migration/runMetadataMigration"
 import { fixture, railRefuses, RELAY, RELAY_AGAIN } from "./metadataMigrationFlowFixture"
 
 describe("a run that updates the account", () => {
@@ -116,7 +115,6 @@ describe("a run that updates the account", () => {
       halt: "reverted",
       haltedIn: "broadcasting",
     })
-    expect(hardHalt(f.stored())).toBe(true)
     expect(f.asked).toEqual(["update:signed-plan"])
   })
 
