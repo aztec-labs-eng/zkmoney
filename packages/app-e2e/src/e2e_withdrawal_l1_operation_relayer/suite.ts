@@ -4,10 +4,13 @@ import { sleep } from '@aztec-labs/foundation/sleep';
 
 import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
 import { L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
+import type { Hex } from 'viem';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { setEthUsdPrice } from '../test_utils/l1/gas.js';
+import { waitForL1 } from '../test_utils/l1/l1.js';
 import { FEED_ANSWER, feedAnswer } from '../test_utils/l1/price_feed_stub.js';
+import type { Portal } from '../test_utils/portal/portal.js';
 import { PortalFactory } from '../test_utils/portal/portal_factory.js';
 import { LightRollupSetup } from '../test_utils/rollup/light_rollup_setup.js';
 import {
@@ -66,6 +69,25 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
               ).contract,
             };
       return { portal, broadcaster, pinned };
+    };
+
+    /** Withdraws `amounts` to Bob, each in an L2 tx of its own. Returns the L1 operations that release them. */
+    const withdrawToBob = async (
+      portal: Portal,
+      broadcaster: BroadcasterContract,
+      amounts: bigint[],
+    ): Promise<Hex[]> => {
+      const operationIds: Hex[] = [];
+      for (const amount of amounts) {
+        const { operationId } = await withdrawWithBroadcast(rollupSetup, portal, broadcaster, {
+          l1Recipient: BOB_L1_RECIPIENT,
+          amount,
+          processorTip: PROCESSOR_TIP,
+          proverTip: PROVER_TIP,
+        });
+        operationIds.push(operationId);
+      }
+      return operationIds;
     };
 
     it.each(modes)(
@@ -142,6 +164,45 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
         } finally {
           await setEthUsdPrice(rollupSetup, FEED_ANSWER);
           await relayer.stop();
+        }
+      },
+      TIMEOUT,
+    );
+
+    it.each(modes)(
+      'releases the whole of a %s withdrawal over the maximum of one message',
+      async mode => {
+        const { portal, broadcaster, pinned } = await deploy(mode);
+        const cap = await portal.portal.getTxAmountCap();
+        const amounts = [cap, cap / 2n];
+        const total = cap + cap / 2n;
+        const { l1Client } = rollupSetup.context.deployL1ContractsValues;
+        await waitForL1(l1Client, await portal.token.write.mint([l1Client.account.address, total]));
+        await waitForL1(l1Client, await portal.token.write.approve([portal.portal.address.toString(), total]));
+
+        const { relayer, executor, waitForOperation, stop } = await startWithdrawalRelayer(
+          rollupSetup,
+          portal,
+          broadcaster,
+          pinned,
+        );
+        try {
+          for (const amount of amounts) {
+            await depositToAlice(rollupSetup, portal, amount);
+          }
+          const operationIds = await withdrawToBob(portal, broadcaster, amounts);
+          await Promise.all(operationIds.map(id => waitForOperation(id, row => row.status === 'executed')));
+
+          // Each message pays its own tips.
+          const messages = BigInt(amounts.length);
+          expect(await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(
+            total - messages * (PROCESSOR_TIP + PROVER_TIP),
+          );
+          expect(await portal.getPublicTokenBalance(relayer)).toBe(messages * PROCESSOR_TIP);
+          expect(await portal.getPublicTokenBalance(executor)).toBe(0n);
+          expect(await portal.getPublicTokenBalance(portal.portal.address)).toBe(messages * PROVER_TIP);
+        } finally {
+          await stop();
         }
       },
       TIMEOUT,
