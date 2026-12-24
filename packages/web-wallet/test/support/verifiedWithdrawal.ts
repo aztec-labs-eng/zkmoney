@@ -149,8 +149,9 @@ export interface Given {
 /** The open session of an account holding `credential`, whose burns each mine as they are asked. */
 export function wallet({ credential = HELD }: Given = {}) {
   const user = AztecAddress.fromStringUnsafe(`0x${"0a".repeat(32)}`)
-  /** What the wallet asked for, in order, sent or not. */
-  const asked: string[] = []
+  /** The passkey prompts and the burns the wallet asked for, in order, sent or not. */
+  const asked: ("prompt" | "burn")[] = []
+  const count = (step: "prompt" | "burn") => asked.filter((other) => other === step).length
   const submitted: ExitMessage[] = []
   const token = {
     fetchTokenInformation: async () => ({ symbol: "oxDAI", decimals: DEFAULT_DECIMALS }),
@@ -162,10 +163,19 @@ export function wallet({ credential = HELD }: Given = {}) {
     ) => {
       const message = exitMessage(to, BigInt(amount), options.proverTip)
       asked.push("burn")
-      const hash = txHash(asked.length)
+      const hash = txHash(count("burn"))
+      await createAuthWit()
       await sendLikeTheWallet(options, hash, () => void submitted.push(message))
       return { txHash: hash, blockNumber: 42, amount: message.debit }
     },
+  }
+  // Reports each prompt to the page, as the passkey signer does.
+  const createAuthWit = async () => {
+    const { signing } = session.page.prover
+    asked.push("prompt")
+    signing.start()
+    signing.end()
+    return {}
   }
   const session = openTestSession({
     accountRecord: {},
