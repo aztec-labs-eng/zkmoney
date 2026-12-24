@@ -12,8 +12,8 @@ Step-by-step diagrams of what crosses a network boundary when a user does someth
 | [Claim a name](#claim-a-name) | A user picks a `@name` | account-service, Oxide registration contracts |
 | [Metrics and error reports](#metrics-and-error-reports) | The wallet sends an event or a crash report | svc proxy, zkmoney-api, PostHog |
 | [Address screening](#address-screening) | A user withdraws to an L1 address | svc proxy, Predicate |
-| [Deposit](#deposit) | Someone sends tokens to a user on L1 | Oxide resolver and relayer, Aztec |
-| [Withdrawal](#withdrawal) | A user moves funds back to L1 | Aztec, Oxide enclave and relayer |
+| [Deposit](#deposit) | Someone sends tokens to a user on L1 | Oxide resolver, aztec-relay, Aztec |
+| [Withdrawal](#withdrawal) | A user moves funds back to L1 | Aztec, Oxide enclave, aztec-relay |
 | [Tag link](#tag-link) | Someone opens `alice.zk.money` | Tag redirect, wallet pay page |
 
 `zone` below means the tier's DNS zone (`zk.money` on prod).
@@ -56,7 +56,7 @@ sequenceDiagram
   participant K as KMS domain-owner key
   participant L1 as Ethereum L1
 
-  U->>CF: POST /domain/sign with name and bootstrap-key signature
+  U->>CF: POST /domain/sign with name, claim nonce and bootstrap-key signature
   CF->>A: Forward via ALB
   A->>DB: Check blocklist, reservations and per-device ledger
   A->>K: kms Sign NameClaim and SignedTerms
@@ -68,6 +68,7 @@ sequenceDiagram
 ```
 
 - Every mutating route checks the wallet's bootstrap-key signature (`x-obsidion-bootstrap-signature`).
+- The wallet picks the `NameClaim`'s nonce, so ClaimFPC's gate can bind the claim to one L2 address. account-service signs the nonce the request names and refuses one that another claim in its ledger holds.
 - On dev the domain-owner key is a raw SSM secret, not KMS.
 - `FREEZE=true` in SSM makes every mutating route return 503. See [account-service runbook](../../iac/docs/services.md#account-service).
 - Detail: [`packages/backend/account-service/README.md`](../../packages/backend/account-service/README.md), [Golden ticket](../paylink/golden-ticket.md).
@@ -115,7 +116,7 @@ sequenceDiagram
 
 ## Deposit
 
-A deposit is a plain L1 token transfer to a fresh address that only the recipient can claim. Oxide's relayer sweeps it into the bridge.
+A deposit is a plain L1 token transfer to a fresh address that only the recipient can claim. Once the funds arrive, the recipient's wallet requests the sweep into the bridge on L2, and an aztec-relay relayer runs it. The ClaimFPC pays for the request and the relay.
 
 ```mermaid
 sequenceDiagram
@@ -123,15 +124,16 @@ sequenceDiagram
   participant R as Oxide resolver
   participant L1 as Ethereum L1
   participant N as Aztec L2
-  participant X as Oxide relayer
+  participant X as aztec-relay relayer
   participant U as Recipient wallet
 
   S->>R: Resolve recipient name to a SIPA address
   R-->>S: Address and proof
   S->>L1: Transfer tokens to the SIPA address
-  S->>N: Publish the SIPA event and sweep operation
-  X->>N: Read the sweep operation
-  X->>L1: Deploy and sweep the SIPA into the Portal
+  U->>L1: Derive its own addresses and read their balances
+  U->>N: One tx with the SIPA event and the sweep's relay request
+  X->>N: Read the relay request
+  X->>L1: RelayExecutor deploys and sweeps the SIPA into the Portal
   L1-->>N: An L2 block takes in the L1 to L2 message
   U->>N: Detect the SIPA event and simulate store_deposit
   Note over U: Balance shows. The deposit is consumed by a later spend
@@ -139,7 +141,7 @@ sequenceDiagram
 
 ## Withdrawal
 
-A withdrawal burns the token privately on L2 and releases it on L1 once the L2 block is proven. Oxide's relayer submits the release; the owner can, from the burn's recovery events, if it does not.
+A withdrawal burns the token privately on L2 and releases it on L1 once the L2 block is proven. The burn's L2 transaction also requests the release, and an aztec-relay relayer submits it; the owner can, from the burn's recovery events, if none does.
 
 The wallet starts from the token's L2 address. The manifest only says which tokens exist: the bridge that lists the token names the Portal its immutables are read from. Those immutables give the Portal, the `TeeRegistry`, the portal domain, the name, the symbol and the decimals, and every token call checks the address commits to them. One enclave fleet serves every token of a deployment; the wallet keeps one signer per portal domain and seals each request to that domain.
 
@@ -150,20 +152,20 @@ sequenceDiagram
   participant L1 as Ethereum L1 Portal
   participant E as Oxide enclave
   participant N as Aztec L2
-  participant X as Oxide relayer
+  participant X as aztec-relay relayer
 
   U->>O: Which bridge lists this token?
   O-->>U: Its Portal and the deployment's fleet URL
   U->>L1: Read the token's immutables off the Portal
   U->>E: Pin an enclave registered on the immutables' TeeRegistry
   U->>E: Sign the burn, sealed to the token's portal domain
-  U->>N: One private tx with the burn and its finalization request
-  X->>N: Read the finalization request
+  U->>N: One private tx with the burn and its release's relay request
+  X->>N: Read the relay request
   Note over X: Wait until the checkpoint is proven and the message is in the Outbox
   X->>E: Get the enclave co-signature over the proven release
-  X->>L1: OxidePortal.withdraw
+  X->>L1: RelayExecutor calls OxideWithdrawer, which calls OxidePortal.withdraw
   L1->>L1: Check payload, checkpoint, co-signature, Outbox membership
-  L1-->>U: Tokens to the recipient, tips to relayer and prover
+  L1-->>U: Tokens to the recipient, the fee to the fee jar
   U->>L1: Read isWithdrawalSpent and mark done
 ```
 

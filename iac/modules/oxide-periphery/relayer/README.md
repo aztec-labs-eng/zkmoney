@@ -21,7 +21,7 @@ Both hosts sit in a private subnet with no public address. The relayer host reac
 
 | Relayer setting | Value |
 | --- | --- |
-| `L1_RPC_URL` | The shared secret `l1-rpc-url`. The relayer needs `eth_simulateV1` and `eth_feeHistory` 7 × 1,024 blocks back from it, and refuses a Flashbots Protect URL. |
+| `L1_RPC_URL` | The shared secret `l1-rpc-url`. The relayer needs `eth_simulateV1`, `eth_getLogs` over 7,200 blocks and `eth_feeHistory` 7 × 1,024 blocks back from it, and refuses a Flashbots Protect URL. |
 | `RELAYER_PRIVATE_KEY` | The unit secret `l1-private-key`. The release workflow creates and funds it. |
 | `AZTEC_NODE_URL` | The URL in the release's `aztec_node_url_parameter`, else the unit's prover node. The relayer sends no API key, so the node must need none. |
 | `RELAY_LEDGER`, `RELAY_VAULT`, `OXIDE_WITHDRAWER`, `OXIDE_ENCLAVE_URL` | `relayLedger`, `relayVault`, `oxideWithdrawer` and `enclaveUrl` of one deployment of the app manifest. A relayer serves the Oxide withdrawals of that deployment only. |

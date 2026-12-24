@@ -52,17 +52,16 @@ Sending it yourself links that wallet to the withdrawal, so do it only when you 
 
 A withdrawal arrives once the Aztec Network proves the block that holds it. **Standard** adds no
 tip. **Fast** pays a prover tip so the block is proven sooner. zk.money offers **Fast** only when it
-saves time.
+saves time and your [network fee allowance](/docs/fees) covers it.
 
 ## What it costs
 
 zk.money deducts the fees from the amount you withdraw.
 
-- A withdrawal as DAI or USDC costs $0.20. Of that, $0.10 pays for the Ethereum transaction that
-  releases your funds, and $0.10 tops up the [fee-paying
-  contract](/docs/glossary#fee-paying-contract).
-- A swap, added ETH or a bridge adds the relayer's tip, priced at the current Ethereum gas price. A
-  bridge also adds Across's bridging fee.
+- A withdrawal costs $0.20. It tops up the [fee-paying
+  contract](/docs/glossary#fee-paying-contract), which pays the relayer that releases your funds on
+  Ethereum.
+- A swap adds its price, and a bridge adds Across's bridging fee.
 - **Fast** adds the prover tip.
 
 Each withdrawal, including fees, must be under $5,000. See [Limits](/docs/limits).

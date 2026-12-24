@@ -26,15 +26,15 @@ sweep's block. The record's sweep keeps its block number and hash for this, plus
 - Gone: the record keeps the re-root and is marked `gone`. The tracker and the done screen say the
   network is confirming the backup again. Funds at the deposit address are the dropped sweep's and
   are not reported as stranded, and the salt the sweep needs stays on the record. The mark clears
-  once the re-sweep is seen settled.
+  once the sweep is seen settled again.
 - Deep: the sweep is still there once the settled block is 32 past its block. The watch ends and the
   salt is stripped.
 - Lost: no sweep came by the time the settled block is 32 past the recorded block. The watch ends,
   and funds at the deposit address fall under the normal stranded rules: the record parks and the
   recovery is offered.
 
-A sweep read at the latest block, the first one or a re-sweep, counts only once it is settled, so a
-one-block reorg never writes it. A read that fails writes nothing, and the step runs. The re-root is
+A sweep read at the latest block, the first one or one that landed again, counts only once it is
+settled, so a one-block reorg never writes it. A read that fails writes nothing, and the step runs. The re-root is
 never reverted: no path leads from `swept` or later back to `funded`.
 
 The driver resumes a record every 15 seconds (`RESUME_POLL_MS`) while a step waits on the chain, and
@@ -53,7 +53,7 @@ two-key address and tells the name portal. When the wallet sees it settled, it r
 the two-key account, commits the secret under the new signer set, rewrites the identity, and moves
 every balance to the two-key account by L2 transfers. None of that can be undone. If Ethereum
 dropped the install after the re-root, the wallet would run on a key set Ethereum does not hold
-until oxide's relayer sweeps the deposit again, which it does on its own because the deposit is
+until the relayer's transaction lands again. It returns to the mempool, and the deposit it sweeps is
 still there.
 
 The funds stay the user's throughout: both accounts derive from the same secret, and the install is
@@ -65,8 +65,8 @@ acceptable where a custody decision would need finality.
 
 Ethereum's `finalized` tag is the only guarantee: two epochs, 13 to 19 minutes after inclusion.
 `safe` (the justified checkpoint) is 6 to 13 minutes. Both make the user wait after the key is
-already on Ethereum. Oxide's relayer sweeps and installs off the latest block within a minute or
-two, and the withdraw flow reads the latest block too. Decision of 2026-11-07: the add does not wait
+already on Ethereum. A relayer sweeps and installs off the latest block within a minute or two, and
+the withdraw flow reads the latest block too. Decision of 2026-11-07: the add does not wait
 on finality, and no wallet copy mentions it.
 
 ## Why one block and a re-check
@@ -76,8 +76,9 @@ last d blocks. A depth alone protects a read once, at the moment it is taken, so
 for the deepest reorg worth covering, and every block of it is a wait the user sits through.
 
 The sweep does not need that, because a dropped sweep does not go away. The funds return to the
-deposit address, and the relayer sweeps again with the same intent to the same two-key address, so
-the re-root stays correct and only needs Ethereum to catch up. The re-check watches for that for 32
+deposit address and the relayer's transaction returns to the mempool, still valid: it runs the same
+intent to the same two-key address, so the re-root stays correct and only needs Ethereum to catch
+up. The re-check watches for that for 32
 blocks, and the status line says so while it does. A depth then only has to keep the read off the
 latest block, where reorgs happen several times a day: one block.
 
@@ -106,9 +107,8 @@ Rejected:
 - 6, the first figure, borrowed from Bitcoin's six confirmations: doubles the wait for no measured
   gain. Bitcoin's six is a probability argument about hash power; Ethereum's reorgs come from late
   blocks and proposer boost, which bound them at one or two.
-- 0, what the withdraw flow's reads and oxide's relayer use: those reads only report status, or are
-  redone by a cursor that rewinds up to 64 blocks on a reorg. The add acts on its read and cannot
-  redo the re-root.
+- 0, what the withdraw flow's reads use: those reads only report status. The add acts on its read
+  and cannot redo the re-root.
 
 ## Each read at depth 1
 
@@ -142,9 +142,10 @@ The install is not re-checked. Its residual, a replaced install after the re-roo
 on a two-key account whose second key Ethereum does not hold. The release's and the recovery's
 residuals are the stale records above.
 
-A relayer that never re-sweeps a dropped sweep ends the watch `lost` 32 blocks after the recorded
-block. From there the stranded rules report the funds at the deposit address and offer the recovery,
-with the salt kept until then and the SIPA record's secret for good.
+A relay request runs once, and the relayer that ran it does not run it again after a reorg. So a
+dropped sweep whose transaction another one replaces ends the watch `lost` 32 blocks after the
+recorded block. From there the stranded rules report the funds at the deposit address and offer the
+recovery, with the salt kept until then and the SIPA record's secret for good.
 
 Figures kept out of the table because they do not measure reorg depth: a January 2026 analysis of
 EthPandaOps data ([gist](https://gist.github.com/reldothescribe/36a253c7b2b61abb92f89d1b2fdb32a6))

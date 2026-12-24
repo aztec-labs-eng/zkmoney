@@ -23,8 +23,7 @@ from **Activity**, and a deposit over the shared capacity arrives when capacity 
 3. Select **Review** and check the fee.
 4. Select **Withdraw ETH** and confirm with your passkey.
 
-The fee is an Ethereum network fee, which changes with gas prices, plus a 0.00007 ETH protocol fee.
-zk.money deducts it from the amount you withdraw. The wallet
+The fee is 0.00014 ETH, which zk.money deducts from the amount you withdraw. The wallet
 [checks the address](/docs/address-screening) before the withdrawal starts.
 
 ## Price risk

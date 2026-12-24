@@ -148,7 +148,9 @@ Run it on the bastion, not through a tunnel: it writes `RDS_ENDPOINT` into each 
 Wire the account-service signer first:
 
 - **staging, prod:** derive the KMS key's address and have the `Registry`'s domain owner authorize it. See [Verify the domain-owner address](services.md#verify-the-domain-owner-address).
-- **dev:** the raw `OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY` must already be the `Registry`'s domain owner, and the `passwordHash` in dev's ClaimFPC seeds (`packages/tooling/l1-deployer/environments/deployments/seeds/<environment>/claim-fpcs/`) must be the hash of dev's `CLAIM_FPC_PASSWORD` (the l1-deployer's `claim_fpc_password_hash` command). The manifest entry's `fpcBeneficiary` derives from that seed, and the deploy refuses a mismatch before sending any transaction.
+- **dev:** the raw `OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY` must already be the `Registry`'s domain owner.
+
+On every tier, the signer's public key must be the `domainOwnerPubKey` of the tier's ClaimFPC seeds (`packages/tooling/l1-deployer/environments/deployments/seeds/<environment>/claim-fpcs/`, and `claimFpc` in its fees seed). `kms-eoa-address.mjs --public-key` prints it for a KMS key. The manifest entry's `fpcBeneficiary` derives from the seed, and the deploy refuses a mismatch before sending any transaction.
 
 Then deploy everything except the wallet. This is the first profile for this tier, so tick `bootstrap_generation`:
 
