@@ -62,7 +62,7 @@ import type {
   NewIncomingTokenTx,
   NewPaylinkPayoutTx,
   TransactionStoreWrites,
-} from "../../xmtp/receiverTypes"
+} from "./transferPorts"
 import { syncCatchUp, type CatchUp } from "../store/catchUp"
 import { bestEffort, WalletError } from "../errors"
 import type { Database, Write } from "../store/database"

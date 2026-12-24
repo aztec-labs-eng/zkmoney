@@ -48,7 +48,7 @@ export function RequestContactPicker({
   const [query, setQuery] = useState("")
   const ownTag = useStore(useSession().identity, (s) => s.value?.handle)
 
-  // Requests travel over messaging, so only zk.money tags can get one.
+  // A request is posted to an L2 account, so only zk.money tags can get one.
   const people = useMemo(
     () =>
       (query.trim()

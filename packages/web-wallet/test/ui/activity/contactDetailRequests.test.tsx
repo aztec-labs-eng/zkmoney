@@ -34,7 +34,7 @@ const ALICE: RegistryTagResolution = {
   l2Address: `0x${"11".repeat(32)}`,
   rollupId: "r1",
   sipaStealthPublicKey: { x: 1n, y: 2n },
-  xmtpAddress: "0x00000000000000000000000000000000000000b0",
+  bootstrapOwner: "0x00000000000000000000000000000000000000b0",
 }
 
 let root: Root
@@ -101,8 +101,8 @@ it("opens the error sheet with request.unread's words when Send can't read the r
   )
 })
 
-it("opens the error sheet with request.undeclined's words when a decline fails", async () => {
-  vi.spyOn(session.requests, "decline").mockRejectedValue(new Error("disk full"))
+it("opens the error sheet with request.undeclined's words when a decline can't start", async () => {
+  vi.spyOn(session.operations, "begin").mockRejectedValue(new Error("disk full"))
   const decline = await requestButton(new RegExp(`^${copy.actions.decline}$`))
   await act(async () => decline.click())
   await vi.waitFor(() =>
@@ -110,4 +110,23 @@ it("opens the error sheet with request.undeclined's words when a decline fails",
       errorMessage(new WalletError("request.undeclined")),
     ]),
   )
+})
+
+it("offers Retry on a request that never went out, and takes it away once the request is cancelled", async () => {
+  // Its Operation is gone, as after a tab closed before the send began.
+  await session.requests.add({
+    id: "r2",
+    contactTag: "alice",
+    amountAtomic: "5000000000000000000",
+    tokenDecimals: 18,
+    asset: "DAI",
+    direction: "outgoing",
+    status: "pending",
+    createdAt: Date.now() - 30_000,
+    kind: "contact",
+    operationId: "request_r2",
+  })
+  const retry = await requestButton(new RegExp(`^${copy.actions.retry}$`))
+  await act(async () => void (await session.requests.cancel("r2", Date.now())))
+  await vi.waitFor(() => expect(retry.isConnected).toBe(false))
 })

@@ -56,9 +56,14 @@ import { openCopyFlow } from "@obsidion/wallet-features/flows/copyFlow"
 import type { LinkOrigins } from "@obsidion/front-core"
 import { useBalanceMovingPause } from "@obsidion/wallet-features/flows/backupPasskey/useBalanceMovingPause"
 import { RequestDetailModal } from "../../contacts/RequestDetailModal/RequestDetailModal"
-import { declineRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
-import type { RemindState } from "@obsidion/wallet-features/contacts/remind"
-import { useRemind } from "@obsidion/wallet-features/flows/contacts/useRemind"
+import {
+  declineRequestById,
+  retryRequestById,
+} from "@obsidion/wallet-features/flows/contacts/requestActions"
+import {
+  requestPostState,
+  type RequestPostState,
+} from "@obsidion/wallet-features/flows/contacts/requestPosts"
 import { BridgeInDetailModal } from "../../deposit/BridgeInDetailModal/BridgeInDetailModal"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
@@ -187,8 +192,10 @@ export interface ActivityHost {
    * signed, its detail.
    */
   openReceived(request: PaymentRequest): void
-  remind(id: string): void
-  remindState(id: string, remindedAt?: number): RemindState
+  /** Sends a request that failed again. */
+  retry(id: string): void
+  /** Where a request's message stands; undefined once there is nothing to wait for or retry. */
+  postState(request: PaymentRequest): RequestPostState | undefined
   shareLink(url: string, text: string): void
   copyLink(id: string, url: string): void
   /** A request link's address to copy: its short link once published, else its full one. */
@@ -270,7 +277,6 @@ export function ActivityDetailHost({
     openActionGuard,
   ).press
   const pauseForMove = useBalanceMovingPause(session)
-  const tokenAddress = useStore(session.mainToken)?.address
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const accountAddress = useStore(session.identity, (i) => i.value?.address)
   const { contacts } = useContactDirectory()
@@ -342,11 +348,20 @@ export function ActivityDetailHost({
   const copiedLinkId = useStore(linkCopy.state, (s) => s.copied?.key ?? null)
   const copyLink = linkCopy.copy
 
-  const { remind, stateOf } = useRemind(
-    session,
-    tokenAddress,
-    import.meta.env.DEV && session.page.demo.active(),
-  )
+  const operations = useStore(session.operations.view)
+  // A retry looks its payer up before its Operation is saved.
+  const [retrying, setRetrying] = useState<readonly string[]>([])
+  const retry = (id: string) => {
+    setRetrying((ids) => [...ids, id])
+    void retryRequestById(session, id)
+      .catch((cause: unknown) => session.page.platform.errors.report(cause, "request:retry"))
+      .finally(() => setRetrying((ids) => ids.filter((i) => i !== id)))
+  }
+  const postState = (request: PaymentRequest) => {
+    if (!operations.loaded) return undefined
+    const state = requestPostState(request, operations.records)
+    return state === "failed" && retrying.includes(request.id) ? "sending" : state
+  }
   const requests = feed.csv.requests
   const requestById = (id: string) => requests.find((r) => r.id === id)
   const { details: payWays } = usePayWays(session)
@@ -419,8 +434,8 @@ export function ActivityDetailHost({
     decline,
     send,
     openReceived,
-    remind,
-    remindState: stateOf,
+    retry,
+    postState,
     shareLink: (url, text) =>
       void shareLink(url, text).then((shared) => {
         if (!shared)
@@ -726,15 +741,17 @@ export function ActivityDetailHost({
         return <RequestDetailModal requestId={detail.id} initialStep="confirm" onClose={close} />
       case "paidRequest":
         return <RequestDetailModal requestId={detail.id} onClose={close} />
-      case "sentRequest":
+      case "sentRequest": {
+        const request = requestById(detail.id)
         return (
           <RequestDetailModal
             requestId={detail.id}
-            remind={stateOf(detail.id, requestById(detail.id)?.remindedAt)}
-            onRemind={() => remind(detail.id)}
+            post={request && postState(request)}
+            onRetry={() => retry(detail.id)}
             onClose={close}
           />
         )
+      }
       case "incomingRequest": {
         // Closes when its row is hidden, so it offers no Send.
         const shown = feed.items.some(

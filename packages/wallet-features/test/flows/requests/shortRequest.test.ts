@@ -7,7 +7,7 @@ import {
   openDatabase,
   type Write,
 } from "@obsidion/front-core/headless"
-import { beginPublish } from "../../../src/flows/requests/shortRequest"
+import { beginPublish } from "../../../src/flows/operations/sponsoredSend"
 
 async function opened() {
   const db = openDatabase(memoryBackend())

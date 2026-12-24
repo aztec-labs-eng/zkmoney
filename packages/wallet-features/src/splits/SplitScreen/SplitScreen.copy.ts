@@ -29,16 +29,18 @@ export default {
   cryptoWallet: "Crypto wallet",
   confirmedByYou: "Confirmed by you",
   hasntPaid: "Hasn’t paid yet",
+  // Proposed.
+  declined: "Declined",
   saysPaid: "Says they paid by {method}",
   saysPaidAmount: "Says they paid {amount} by {method}",
   saysPaidAnotherWay: "Says they paid another way",
   confirm: "Confirm",
+  // Proposed.
+  markPaid: "Mark as paid",
   anyoneCanPay: "Anyone can pay with the link",
   openPlace: "1 more person can pay with the link",
   openPlaces: "{count} more people can pay with the link",
   someone: "Someone",
-  notSent: "The request didn't reach their wallet",
-  sendAgain: "Send again",
   confirmTitle: "Did the payment arrive?",
   confirmBody:
     "{name} says they sent {amount} by {method}. We can’t see bank payments, so check your bank app before you confirm.",
@@ -46,6 +48,10 @@ export default {
     "{name} says they sent {amount} by {method}. We can’t see these payments, so check {method} before you confirm.",
   confirmBodyAnotherWay:
     "{name} says they sent {amount} another way. We can’t see these payments, so check before you confirm.",
+  // Proposed.
+  markTitle: "Mark this share as paid?",
+  markBody:
+    "Check that {amount} reached you first. Everyone with the link will see this share as paid, and you can’t undo it.",
   from: "From",
   amount: "Amount",
   paidInto: "Paid into",

@@ -9,8 +9,7 @@ import type { Claim, Report } from "../requests/requestLandingTransition"
 import { splitPicker, type SentShare } from "./splitLanding"
 
 /**
- * Paying by crypto wallet. Each attempt resolves an address and tells the requester of it before
- * the pay sheet shows it; `failed` holds the error when one was raised, `final` when trying again
+ * Paying by crypto wallet. Each attempt resolves an address for the pay sheet; `failed` holds the error when one was raised, `final` when trying again
  * can't help. `paid`: the sheet saw the payment confirm.
  */
 export type CryptoPay = { attempt: number } & (
@@ -34,9 +33,9 @@ export type SplitLanding =
   | { step: "method"; share: number; method: number; report: Report }
   /**
    * Share `share` paid. `claim`: the payer said they paid it another way, and the requester
-   * confirms it; `remind` is saying it again.
+   * confirms it.
    */
-  | { step: "paid"; share: number; claim?: Claim; remind?: Report }
+  | { step: "paid"; share: number; claim?: Claim }
   /**
    * The list took share `share` for a signed-in payer without asking, so they go on to pay it from
    * their balance, in Home's pay sheet.
@@ -61,9 +60,6 @@ export type SplitLandingEvent =
   | { type: "claimed"; share: number; claim: Claim }
   /** This device said it paid none of the split's shares. */
   | { type: "restored" }
-  | { type: "reminding" }
-  | { type: "remindFailed"; error: unknown }
-  | { type: "reminded"; claim: Claim }
 
 export function splitLandingTransition(s: SplitLanding, e: SplitLandingEvent): SplitLanding {
   switch (e.type) {
@@ -125,18 +121,6 @@ export function splitLandingTransition(s: SplitLanding, e: SplitLandingEvent): S
     case "claimed":
       return s.step === "pick" || (s.step === "route" && !s.crypto)
         ? { step: "paid", share: e.share, claim: e.claim }
-        : s
-    case "reminding":
-      return s.step === "paid" && s.claim && s.remind?.kind !== "sending"
-        ? { ...s, remind: { kind: "sending" } }
-        : s
-    case "remindFailed":
-      return s.step === "paid" && s.remind?.kind === "sending"
-        ? { ...s, remind: { kind: "failed", error: e.error } }
-        : s
-    case "reminded":
-      return s.step === "paid" && s.remind?.kind === "sending"
-        ? { step: "paid", share: s.share, claim: e.claim }
         : s
   }
 }

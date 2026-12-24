@@ -200,7 +200,7 @@ export function payMock(
         split: {
           seed: SPLIT_SEED,
           ...(def.split === "mine" && { account: true }),
-          reports: { depositAddress: async () => undefined, paidAnotherWay: async () => undefined },
+          reports: { paidAnotherWay: async () => undefined },
           chainIdentity: {
             l1ChainId: config.l1ChainId,
             rollupVersion: "1",

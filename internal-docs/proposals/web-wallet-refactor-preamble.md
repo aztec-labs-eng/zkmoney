@@ -50,7 +50,7 @@ Each slice moves the code it converts to its target place in the layout below. T
 ```
 app/        composition root: entry, routes, gates, sessionTasks.ts
 session/    openSession, services, runtime wiring, account identity, shared stateful services
-platform/   browser adapters only: storage/ (with storage/storageMigrations/), auth/, xmtp/, pxe/, desktop/, generations/, shims/
+platform/   browser adapters only: storage/ (with storage/storageMigrations/), auth/, pxe/, desktop/, generations/, shims/
 ui/<x>/     one feature's views
 ui/parts/   presentational parts that never read the Session
 ui/shell/   page-level views

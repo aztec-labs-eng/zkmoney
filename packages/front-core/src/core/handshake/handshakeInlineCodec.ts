@@ -21,7 +21,7 @@
  * missing required field, or an address that doesn't round-trip to a canonical
  * non-zero value all collapse to a single opaque `connect.invalid` `WalletError` — no
  * partial packet ever escapes. The codec is the single enforcement point so the
- * scan hook, the bot, and any future consumer get the same guarantee.
+ * scan hook and any future consumer get the same guarantee.
  *
  * Lives in `@obsidion/front-core` (it is a pure transform, no contract calls) —
  * NOT in `@obsidion/sdk`. It replaced the old sdk `HandshakeConnectPayload` /
@@ -50,7 +50,7 @@ export type HandshakeKind = "handshake"
 
 /**
  * The inline handshake packet. Self-contained identity: a scanner learns
- * everything it needs to add the sharer + connect back, with no server fetch.
+ * everything it needs to add the sharer, with no server fetch.
  *
  * The sharer's `tag` is a packet field: the link host carries no identity, so the scanner reads
  * the tag from here and cross-checks it against the registry.
@@ -64,9 +64,9 @@ export interface HandshakeInlinePacket {
   version: string
   /** Flow selector. Only `"handshake"` today. */
   kind: HandshakeKind
-  /** The sharer's XMTP handle (Ethereum-format address) — the connect-back target. */
-  xmtpHandle: string
-  /** Per-share UUID v4 the connect-back echoes back for local matching. */
+  /** The bootstrap owner (EOA) of the sharer's account, which the registry check compares. */
+  bootstrapOwner: string
+  /** Per-share UUID v4. */
   uuid: string
   /** Optional L1 stealth address (web-fallback deposit target). */
   stealthAddress?: string
@@ -108,7 +108,7 @@ const CBOR_TO_KIND = invert(KIND_TO_CBOR) as Readonly<Record<number, HandshakeKi
 const KEY_FORMAT = 1
 const KEY_CHAIN = 2
 const KEY_KIND = 3
-const KEY_XMTP = 4
+const KEY_BOOTSTRAP_OWNER = 4
 const KEY_UUID = 5
 const KEY_STEALTH = 6
 const KEY_L2 = 7
@@ -120,7 +120,7 @@ const KNOWN_KEYS: ReadonlySet<number> = new Set([
   KEY_FORMAT,
   KEY_CHAIN,
   KEY_KIND,
-  KEY_XMTP,
+  KEY_BOOTSTRAP_OWNER,
   KEY_UUID,
   KEY_STEALTH,
   KEY_L2,
@@ -128,7 +128,7 @@ const KNOWN_KEYS: ReadonlySet<number> = new Set([
   KEY_TAG,
 ])
 
-const EVM_SIZE = 20 // bytes — Ethereum / XMTP-format address
+const EVM_SIZE = 20 // bytes — Ethereum address
 const UUID_SIZE = 16 // bytes — per-share uuid
 const AZTEC_SIZE = 32 // bytes — Aztec L2 address (field element)
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -159,7 +159,7 @@ export function encodeInline(packet: HandshakeInlinePacket): string {
   map.set(KEY_FORMAT, formatUint)
   map.set(KEY_CHAIN, chainUint)
   map.set(KEY_KIND, kindUint)
-  map.set(KEY_XMTP, evmToBytes(packet.xmtpHandle, "invariant"))
+  map.set(KEY_BOOTSTRAP_OWNER, evmToBytes(packet.bootstrapOwner, "invariant"))
   map.set(KEY_UUID, uuidToBytes(packet.uuid, "invariant"))
   if (packet.stealthAddress !== undefined) {
     map.set(KEY_STEALTH, evmToBytes(packet.stealthAddress, "invariant"))
@@ -219,13 +219,13 @@ function decodeStrict(b64url: string): HandshakeInlinePacket {
     throw new WalletError("connect.invalid", INVALID_PACKET)
   }
 
-  const xmtpHandle = bytesToEvm(readRequired(decoded, KEY_XMTP))
+  const bootstrapOwner = bytesToEvm(readRequired(decoded, KEY_BOOTSTRAP_OWNER))
   const uuid = bytesToUuid(readRequired(decoded, KEY_UUID))
 
   const packet: HandshakeInlinePacket = {
     version: `${format}:${chain}`,
     kind,
-    xmtpHandle,
+    bootstrapOwner,
     uuid,
   }
 

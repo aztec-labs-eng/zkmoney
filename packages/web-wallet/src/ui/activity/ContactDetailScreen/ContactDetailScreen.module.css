@@ -120,15 +120,6 @@
 :global(.zkm-two-party-card).chatRequestCardError {
   --field-state-edge: var(--accent-pink);
 }
-.chatCatchup {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding-top: 12px;
-  font-size: 13px;
-  color: var(--text-secondary);
-}
 .chatNotUpgraded {
   flex: 1;
   display: flex;

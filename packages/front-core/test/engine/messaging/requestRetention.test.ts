@@ -141,14 +141,14 @@ async function fillAccount(
   )
   const first = tags.length * each + 1
   const { requests } = await open(backend)
-  for (const n of range(first, first + 9)) await requests.addIncoming(row(n, "late"))
+  for (const n of range(first, first + 9)) await requests.addIncoming([row(n, "late")])
 }
 
 describe("incoming request budgets", () => {
   it("keeps a sender's newest 20 unpaid requests, after a reload too", async () => {
     const backend = memoryBackend()
     const { requests } = await open(backend)
-    for (const n of range(1, 25)) await requests.addIncoming(incoming(n))
+    for (const n of range(1, 25)) await requests.addIncoming([incoming(n)])
 
     expect(saved(backend).ids).toEqual(range(6, 25).map(id))
     const { requests: reloaded } = await open(backend)
@@ -158,7 +158,7 @@ describe("incoming request budgets", () => {
   it("keeps a sender's newest requests within 16 KB", async () => {
     const backend = memoryBackend()
     const { requests } = await open(backend)
-    for (const n of range(1, SENDER.count)) await requests.addIncoming(large(n))
+    for (const n of range(1, SENDER.count)) await requests.addIncoming([large(n)])
 
     const kept = saved(backend)
     const row = bytesOf(encodeRecord(large(SENDER.count)))
@@ -181,7 +181,7 @@ describe("incoming request budgets", () => {
     expect(await requests.trimIncoming()).toBe(true)
     const kept = [1, ...range(3, fit + 2)].map(id)
     expect(saved(backend).ids).toEqual(kept)
-    expect(await requests.addIncoming(big(2))).toEqual({ inserted: false, overBudget: true })
+    expect(await requests.addIncoming([big(2)])).toEqual([{ inserted: false, overBudget: true }])
     expect(saved(backend).ids).toEqual(kept)
   })
 
@@ -217,10 +217,12 @@ describe("incoming request budgets", () => {
     )
     const { requests } = await open(backend, { rows: [0, ...paid].map(paying) })
     for (const n of range(SENDER.count + 1, 2 * SENDER.count))
-      await requests.addIncoming(incoming(n))
+      await requests.addIncoming([incoming(n)])
 
-    expect(await requests.addIncoming(incoming(0))).toEqual({ inserted: true })
-    expect(await requests.addIncoming(incoming(2 * SENDER.count + 1))).toEqual({ inserted: true })
+    expect(await requests.addIncoming([incoming(0)])).toEqual([{ inserted: true }])
+    expect(await requests.addIncoming([incoming(2 * SENDER.count + 1)])).toEqual([
+      { inserted: true },
+    ])
     const kept = saved(backend).ids
     for (const n of [0, ...paid]) expect(kept).toContain(id(n))
     expect(kept).not.toContain(id(SENDER.count + 1))
@@ -230,11 +232,13 @@ describe("incoming request budgets", () => {
   it("refuses a re-delivered request older than every kept one, and drops nothing for it", async () => {
     const backend = memoryBackend()
     const { requests } = await open(backend)
-    for (const n of range(2, SENDER.count + 1)) await requests.addIncoming(incoming(n))
+    for (const n of range(2, SENDER.count + 1)) await requests.addIncoming([incoming(n)])
     const before = saved(backend).ids
 
-    expect(await requests.addIncoming(incoming(1))).toEqual({ inserted: false, overBudget: true })
-    expect(await requests.addIncoming(incoming(2))).toEqual({ inserted: false })
+    expect(await requests.addIncoming([incoming(1)])).toEqual([
+      { inserted: false, overBudget: true },
+    ])
+    expect(await requests.addIncoming([incoming(2)])).toEqual([{ inserted: false }])
     expect(saved(backend).ids).toEqual(before)
   })
 
@@ -242,7 +246,7 @@ describe("incoming request budgets", () => {
     const backend = memoryBackend()
     const { requests } = await open(backend)
     for (const n of range(1, 25)) {
-      await requests.addIncoming(incoming(n))
+      await requests.addIncoming([incoming(n)])
       await requests.decline(id(n))
     }
 
@@ -253,7 +257,7 @@ describe("incoming request budgets", () => {
     const backend = memoryBackend()
     const { requests, head } = await open(backend, { atHead: false })
     for (const n of range(1, 25)) {
-      expect(await requests.addIncoming(incoming(n))).toEqual({ inserted: true })
+      expect(await requests.addIncoming([incoming(n)])).toEqual([{ inserted: true }])
     }
     expect(await requests.trimIncoming()).toBe(false)
     expect(saved(backend).count).toBe(25)
@@ -271,7 +275,7 @@ describe("incoming request budgets", () => {
     )
     const { requests } = await open(backend, { failed: true })
 
-    expect(await requests.addIncoming(incoming(SENDER.count + 1))).toEqual({ inserted: true })
+    expect(await requests.addIncoming([incoming(SENDER.count + 1)])).toEqual([{ inserted: true }])
     expect(saved(backend).count).toBe(SENDER.count + 1)
     await expect(requests.trimIncoming()).rejects.toThrow()
   })
@@ -303,20 +307,20 @@ describe("the once-a-session trim", () => {
     let release = () => {}
     const holding = db.write(() => new Promise<void>((resolve) => (release = resolve)))
     const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
-    const added = requests.addIncoming(incoming(1))
+    const added = requests.addIncoming([incoming(1)])
     await tick()
     const trimmed = requests.trimIncoming()
     await tick()
     release()
     await holding
 
-    expect(await added).toEqual({ inserted: true })
+    expect(await added).toEqual([{ inserted: true }])
     expect(await trimmed).toBe(true)
     expect(saved(backend).ids).toEqual(range(1, SENDER.count + 1).map(id))
   })
 
   it.each([
-    { waits: "save", rows: SENDER.count, run: (r: Requests) => r.addIncoming(incoming(99)) },
+    { waits: "save", rows: SENDER.count, run: (r: Requests) => r.addIncoming([incoming(99)]) },
     { waits: "trim", rows: SENDER.count + 1, run: (r: Requests) => r.trimIncoming() },
   ])("judges by a payment that landed while the $waits waited to write", async ({ rows, run }) => {
     const backend = memoryBackend()

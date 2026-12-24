@@ -111,6 +111,24 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     outcome: "operation",
     ...failures(false),
   },
+  "request": {
+    ...flows.request,
+    icon: "arrow.down.left",
+    outcome: "operation",
+    ...failures(false),
+  },
+  "request-decline": {
+    ...flows["request-decline"],
+    icon: "arrow.up.right",
+    outcome: "operation",
+    ...failures(false),
+  },
+  "request-report": {
+    ...flows["request-report"],
+    icon: "arrow.up.right",
+    outcome: "operation",
+    ...failures(false),
+  },
   "request-link": {
     ...flows["request-link"],
     icon: "link",

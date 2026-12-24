@@ -1,7 +1,6 @@
 /**
  * Pure validation for a decoded request-link packet. `networkId` compares
- * against the ROLLUP ADDRESS the encoder stamps — not the `aztec-<network>`
- * label used for XMTP signals. Legacy v1/v2 packets carry no tokenAddress:
+ * against the ROLLUP ADDRESS the encoder stamps. Legacy v1/v2 packets carry no tokenAddress:
  * the with-account flow tolerates that (the send uses the wallet's own token),
  * the accountless surface must reject it (token pairing is unverifiable).
  */

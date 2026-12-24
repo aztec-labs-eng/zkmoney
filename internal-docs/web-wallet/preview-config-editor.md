@@ -14,7 +14,7 @@ The tables map every profile field and the adjacent build and browser inputs. Th
 | `current`, `versions` | Selects the active deployment snapshot. Old entries can remain alongside new ones. | Edit `current` in JSON or load another document. |
 | `shared.rollupVersion` | Chooses wallet storage partition and must match the L1 portal and node identity. | Show as a deployment identity with a matching-chain warning, not an ordinary text preference. |
 | `shared.l1ChainId` | Schema derives it from `network`; the app also derives it from the build network. | Read-only derived value. |
-| `shared.xmtpEnv` | Selects the XMTP environment. The profile wins even if `VITE_XMTP_ENV` is present in the build. | Editable in the profile JSON. |
+| `shared.xmtpEnv` | None. The profile schema still requires it. | Leave it as it is. |
 | `versions[current].nodeUrl` | Default Aztec node, unless a saved endpoint or `VITE_NODE_URL` wins. Node choice also partitions PXE data and scan cursors. | Editable with saved/build/profile precedence visible. |
 | `versions[current].l1RpcUrl` | Default Ethereum RPC, unless a saved endpoint or `VITE_L1_RPC_URL` wins. The chain and `eth_simulateV1` are checked. | Editable with precedence visible. |
 | `versions[current].accountServiceUrl` | Account service URL. Local SIP ports 5060/5061 use the same-origin `/svc/account` proxy because browsers refuse those ports. | Editable with effective-source display. |
@@ -37,7 +37,6 @@ Sources: `packages/config-client/src/schema.ts`, `walletProfile.ts`, `toContract
 | `VITE_CONFIG_PROFILE_URL`, `VITE_CONFIG_EXPECTED_PROFILE_ID`, `VITE_NETWORK` | Build-selected source and identity. Only Desktop can override the URL through its launcher today. | Show the source and identity. A browser-local draft can replace the document body while retaining the build identity. |
 | Saved endpoint settings | Node URL/API key, L1 RPC URL, enclave URL win over defaults. | Keep the existing Endpoints editor; show its precedence in the config editor. |
 | `VITE_NODE_URL`, `VITE_NODE_API_KEY`, `VITE_L1_RPC_URL` | Can mask profile edits. The key is tied to the default node. | Show effective values and source. Decide whether the preview editor also needs an override layer for these values. |
-| `VITE_XMTP_ENV` | Ignored by profile boot; `shared.xmtpEnv` owns the XMTP environment. | Keep the profile value authoritative. |
 | `VITE_ENCLAVE_URL` | Explicit routing override; otherwise sandbox proxy or manifest enclave URL. The manifest, not the profile, supplies the default enclave. | Keep endpoint override separate from the Oxide deployment group. |
 | `VITE_PASSKEY_ENVIRONMENT`, `VITE_PASSKEY_RP_ID`, `VITE_PASSKEY_RP_NAME` | Determine RP and ceremony identity. RP changes can make existing passkeys unusable. | Build identity/diagnostic, not a profile field. |
 | `VITE_WALLETCONNECT_PROJECT_ID` | Wallet connector integration. | Separate build/integration section if these must become editable. Changes can require matching remote redirect/origin configuration. |

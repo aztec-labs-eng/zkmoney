@@ -1,5 +1,5 @@
 /**
- * Payment requests and split bills with no XMTP: encrypted posts on the Noticeboard, each sent in
+ * Payment requests and split bills as encrypted posts on the Noticeboard, each sent in
  * one sponsored transaction. Each `describe` is a section of
  * internal-docs/proposals/onchain-payment-requests.md, and each test is one of its cases. Every
  * person has a PXE of their own.
