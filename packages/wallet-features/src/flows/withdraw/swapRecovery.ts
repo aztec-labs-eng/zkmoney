@@ -31,6 +31,7 @@ import {
   type QueryFactory,
   type QueryState,
 } from "@obsidion/front-core/headless"
+import { burnOwner } from "./burnOwner"
 import { sessionSwapRecoverer, type SwapRecoverer, type WithdrawSession } from "./withdrawGateway"
 
 /**
@@ -263,7 +264,7 @@ async function payoutRelease(
   }
   return buildBurnReleaseArgs(
     { node: wallet.node, wallet, signer, portal, executor, l1 },
-    { ...args, owner: account!.getAddress() },
+    { ...args, owner: burnOwner(record, account!) },
   )
 }
 

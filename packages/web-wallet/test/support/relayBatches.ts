@@ -245,6 +245,8 @@ export interface SentBatch {
   entrypoint: string
   /** The account whose allowance pays. */
   user: string
+  /** What the relay requests take of the allowance, in AZTEC base units. */
+  charge: bigint
   calls: SentCall[]
   /** The relay requests among `calls`, in order. */
   relays: SentRelay[]
@@ -288,6 +290,7 @@ export function sentBatch({ payload }: SentBatchInput): SentBatch {
   return {
     entrypoint: entrypoint.name,
     user: String(args.user),
+    charge: BigInt(args.charge as bigint),
     calls,
     relays: calls.filter(({ name }) => name === "relay").map(({ args }) => relayOf(args)),
   }

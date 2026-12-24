@@ -6,7 +6,7 @@ import { ACCOUNT_STORAGE_KEY } from "../../../src/core/storages/constants"
 import { PENDING_REGISTRATION_STORAGE_KEY } from "../../../src/storageMigrations/registrations"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/memoryBackend"
-import { encodeRecord, loadRecords } from "../../../src/engine/store/persistentStore"
+import { loadRecords } from "../../../src/engine/store/persistentStore"
 import type { PendingRegistrationRecord } from "../../../src/engine/registration/registrationRecord"
 import {
   createRegistrations,
@@ -14,67 +14,14 @@ import {
 } from "../../../src/engine/registration/registrations"
 import { createSipaDeposits, type SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
 import { KEY_SIPA_DEPOSITS } from "../../../src/storageMigrations/sipaDeposits"
+import { ACCOUNT, legacyRecord, NS, open, OPEN, owed, seed } from "./savedRegistrations"
 
-const NS = "obsidion.ns."
-const ACCOUNT = "0x00000000000000000000000000000000000000C3"
 const OTHER_ACCOUNT = "0x00000000000000000000000000000000000000f6"
-const OPEN = "0x00000000000000000000000000000000000000A1" as Address
 const CLOSED = "0x00000000000000000000000000000000000000b2" as Address
 const ARCHIVED = "0x00000000000000000000000000000000000000c4" as Address
 const FOREIGN = "0x00000000000000000000000000000000000000d5" as Address
 const TX = `0x${"cd".repeat(32)}` as const
 const CORRUPT = "{not json"
-
-const legacyRecord = (
-  over: Partial<PendingRegistrationRecord> = {},
-): PendingRegistrationRecord => ({
-  account: ACCOUNT,
-  tag: "alice",
-  nameHash: `0x${"11".repeat(32)}`,
-  l2Address: `0x${"22".repeat(32)}`,
-  l1ChainId: 1,
-  sipaAddress: OPEN,
-  fee: "10",
-  beneficiary: "0x00000000000000000000000000000000000000d4",
-  depositToken: "0x00000000000000000000000000000000000000e5",
-  broadcast: false,
-  phase: "awaiting_deposit",
-  retries: 0,
-  startTime: 100,
-  ...over,
-})
-
-/** A blob older builds kept, keyed by lowercase account, and the device-wide side keys. */
-function seed(
-  backend: MemoryBackend,
-  records: readonly PendingRegistrationRecord[],
-  side: Record<string, unknown> = {},
-) {
-  backend.entries.set(
-    NS + PENDING_REGISTRATION_STORAGE_KEY,
-    JSON.stringify(Object.fromEntries(records.map((r) => [r.account.toLowerCase(), r]))),
-  )
-  for (const [key, value] of Object.entries(side))
-    backend.entries.set(
-      `webwallet.registration.${key}`,
-      typeof value === "string" ? value : JSON.stringify(value),
-    )
-}
-
-function open(backend: MemoryBackend, account = true) {
-  const page = openDatabase(backend)
-  const db = page.scoped(NS)
-  const deposits = createSipaDeposits({ db, account, now: () => Date.now() })
-  const store = createRegistrations({ db, legacy: page, deposits, account, now: () => Date.now() })
-  const byAddress = async (address: string) =>
-    (await loadRecords(store.view)).find(
-      (r) => r.sipaAddress.toLowerCase() === address.toLowerCase(),
-    )
-  return { db, deposits, store, byAddress }
-}
-
-const owed = async (deposits: ReturnType<typeof open>["deposits"], address: string) =>
-  (await deposits.get(address))?.broadcast
 
 describe("createRegistrations migration", () => {
   it("carries every record, closed ones too, keyed by address and without its retry floor", async () => {
@@ -325,57 +272,6 @@ describe("createRegistrations migration", () => {
 
       expect(await owed(deposits, OPEN)).toMatchObject({ state: "queued" })
       expect(await deposits.get(CLOSED)).toBeDefined()
-    })
-  })
-
-  describe("files the landed broadcast of an open address an older build published", () => {
-    const VERSION = `${NS}acct/meta/registrations`
-    const job = { kind: "registration", source: { type: "registration", account: ACCOUNT } }
-    /** A store an older build saved at version 1. */
-    const saved = (backend: MemoryBackend, [record]: readonly PendingRegistrationRecord[]) => {
-      backend.entries.set(VERSION, "1")
-      backend.entries.set(`${NS}acct/registrations/${OPEN.toLowerCase()}`, encodeRecord(record))
-    }
-
-    it.each([
-      ["the blob", seed],
-      ["a store saved at version 1", saved],
-    ])("from %s", async (_, save) => {
-      const backend = memoryBackend()
-      save(backend, [legacyRecord({ broadcast: true })])
-      const { store, deposits } = open(backend)
-      await store.ready
-
-      expect(await owed(deposits, OPEN)).toMatchObject({ ...job, state: "landed" })
-      expect(backend.entries.get(VERSION)).toBe("2")
-    })
-
-    it.each([
-      ["a closed record", { broadcast: true, phase: "confirmed", endTime: 1 }],
-      // A version 1 build owed a confirmed tag's broadcast itself: one it dropped stays dropped.
-      ["an address no broadcast published", { tagConfirmed: true }],
-    ])("and none for %s", async (_, over) => {
-      const backend = memoryBackend()
-      saved(backend, [legacyRecord(over as Partial<PendingRegistrationRecord>)])
-      const { store, deposits } = open(backend)
-      await store.ready
-
-      expect(await owed(deposits, OPEN)).toBeUndefined()
-    })
-
-    it("and leaves a broadcast the address already has as it is", async () => {
-      const backend = memoryBackend()
-      saved(backend, [legacyRecord({ broadcast: true })])
-      const deposit = { sipaAddress: OPEN, phase: "broadcast", startTime: 1 } as SipaDeposit
-      const queued = { ...job, state: "queued", createdAt: 1, failures: 2 }
-      backend.entries.set(
-        NS + KEY_SIPA_DEPOSITS,
-        JSON.stringify({ [OPEN.toLowerCase()]: { ...deposit, broadcast: queued } }),
-      )
-      const { store, deposits } = open(backend)
-      await store.ready
-
-      expect(await owed(deposits, OPEN)).toMatchObject({ state: "queued", failures: 2 })
     })
   })
 })

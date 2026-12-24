@@ -19,7 +19,7 @@ import {
   getHardcodedArtifact,
   registerContractInPXE,
 } from "@obsidion/contracts"
-import { claimFpcRegistrationSubscribed } from "../../../src/services/migration/migrationBootstrap.js"
+import { bootstrapKeySubscribed } from "../../../src/services/claimFpc/bootstrapKeySubscription.js"
 import { bootstrapKeyProof } from "../../../src/feePaymentMethod/claimFpc/bootstrapKeyWitness.js"
 import {
   type ClaimFpcRail,
@@ -306,7 +306,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           )
         // The wallet reads each rail's subscription from chain by the key alone.
         const subscribed = (rail: ClaimFpcRail) =>
-          claimFpcRegistrationSubscribed(
+          bootstrapKeySubscribed(
             wallet.node,
             fpc.fpcAddress,
             bootstrapKeyProof(BigInt(registrant.bootstrapPk)).keyWitness,

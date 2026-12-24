@@ -172,7 +172,13 @@ describe("sipaDepositTransition: broadcasts", () => {
     expect(next?.broadcast?.tokens).toEqual(want)
   })
 
-  const RELAY = { token: A, requestId: `0x${"01".repeat(32)}`, deadline: 9, attempt: 0 } as const
+  const RELAY = {
+    token: A,
+    requestId: `0x${"01".repeat(32)}`,
+    requestedAt: 1,
+    deadline: 9,
+    attempt: 0,
+  } as const
   const NEXT = { ...RELAY, requestId: `0x${"02".repeat(32)}`, attempt: 1 } as const
   const OTHER = { ...RELAY, token: "0x00000000000000000000000000000000000000bb" } as const
   it.each<[string, Partial<SipaBroadcast>, SipaDepositEvent, Partial<SipaBroadcast>]>([

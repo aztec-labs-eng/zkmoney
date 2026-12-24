@@ -32,7 +32,7 @@ import {
   balanceMovingNow,
   BROADCAST_WAIT_MS,
   broadcastDeferral,
-  relayLive,
+  relayAwaited,
   relaysOwed,
   relaysRun,
   requestSipaSweeps,
@@ -211,7 +211,7 @@ async function publishState(
 }
 
 /**
- * Whether every token the address holds has a request that can still run: nothing is left to ask.
+ * Whether every token the address holds has an awaited request: nothing is left to ask.
  * A broadcast with no requests on record never reads as covered.
  */
 async function sweepsCovered(
@@ -233,8 +233,8 @@ async function sweepsCovered(
 /**
  * Sponsors the L2 broadcast that publishes the address and requests its sweeps. An address that
  * no longer re-derives, or has no slot on this device, publishes from its record instead; nothing
- * else is published under it. A token whose earlier request can still run is not asked again, and
- * one whose request expired is asked with a higher gas limit and tip.
+ * else is published under it. A token whose earlier request is awaited is not asked again, and one
+ * whose request is late or expired is asked with a higher gas limit and tip.
  */
 async function broadcastSipa(
   wallet: ObsidionWallet,
@@ -273,7 +273,7 @@ async function broadcastSipa(
   const deploying =
     !deployed &&
     !deployAndSweep &&
-    (opts.relays ?? []).some((relay) => relayLive(relay, ran, now()))
+    (opts.relays ?? []).some((relay) => relayAwaited(relay, ran, now()))
   if (owed.length === 0 || deploying) return broadcastDeferral(now() + BROADCAST_WAIT_MS, "relay")
   if (!deployed && !("recoveryAddress" in sipaArgs)) {
     await assertFactoryDeploysSipa(publicClient, {
@@ -285,8 +285,8 @@ async function broadcastSipa(
   }
   const chainId = BigInt(config.l1ChainId)
   const requested = await requestSipaSweeps(
-    wallet,
-    publicClient,
+    session.page,
+    { wallet, account: keys.account },
     sponsor,
     {
       sipa: address,

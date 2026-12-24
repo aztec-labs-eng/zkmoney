@@ -60,7 +60,7 @@ async function fixture(held: { main?: Held; savings?: Held } = {}) {
   const l1 = { now: Number(CHAIN_NOW), ran: new Map<string, string>() }
   const client = {
     getBlockNumber: async () => 100n,
-    getBlock: async () => ({ timestamp: BigInt(l1.now) }),
+    getBlock: async () => ({ number: 100n, timestamp: BigInt(l1.now) }),
     getContractEvents: async ({ args }: { args: { nullifier: string[] } }) =>
       [...l1.ran]
         .filter(([, id]) => args.nullifier.includes(id))

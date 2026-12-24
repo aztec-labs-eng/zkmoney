@@ -78,6 +78,7 @@ export const errorCatalog = {
   "withdrawal.inactiveTab": { ...failure, words: copy["withdrawal.inactiveTab"] },
   "withdrawal.failed": { ...failure, words: copy["withdrawal.failed"] },
   "withdrawal.stepUnfinished": failure,
+  "withdrawal.recordMoved": failure,
   "operation.running": { ...failure, words: copy["operation.running"] },
   "operation.sent": { ...failure, words: copy["operation.sent"] },
   "sponsorship.paused": {

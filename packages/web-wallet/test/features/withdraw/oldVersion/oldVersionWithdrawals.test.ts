@@ -26,8 +26,7 @@ let ran = new Map<string, string>()
 /** L1's clock, in seconds. */
 let l1Now = 0
 const l1 = {
-  getBlockNumber: async () => 25_000n,
-  getBlock: async () => ({ timestamp: BigInt(l1Now) }),
+  getBlock: async () => ({ number: 25_000n, timestamp: BigInt(l1Now) }),
   getContractEvents: async ({ args }: { args: { nullifier: string[] } }) =>
     [...ran]
       .filter(([, id]) => args.nullifier.includes(id))
@@ -215,7 +214,7 @@ describe("ending a refund whose relay request expired unrun", () => {
     // A check that read the logs before the clock would miss this refund and end it.
     vi.spyOn(l1, "getBlock").mockImplementation(async () => {
       ran.set("0xaaa", "a")
-      return { timestamp: BigInt(l1Now) }
+      return { number: 25_000n, timestamp: BigInt(l1Now) }
     })
     expect(await check()).toMatchObject({
       phase: "done",

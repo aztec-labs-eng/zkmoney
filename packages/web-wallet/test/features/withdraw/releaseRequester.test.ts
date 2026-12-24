@@ -2,8 +2,8 @@
 // The release request hashes its selectors in one realm, which jsdom splits.
 /**
  * The sponsored batch that requests proven burns' releases again, read back by the ClaimFPC's own
- * ABI, and the finalization data a rebuilt record's request is built from. The session and the sdk
- * are real. The wallet, the L1 client and the read of a burn's recovery events are fakes.
+ * ABI, and the finalization data read for a record that keeps none. The session and the sdk are
+ * real. The wallet, the L1 client and the read of a burn's recovery events are fakes.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
@@ -17,12 +17,13 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { RELAY_GAS_LIMITS } from "@obsidion/l1-contracts/relay_gas_limits.js"
-import type {
-  ClaimFpcGateWitness,
-  ClaimSponsorContext,
-  ContractService,
-  ObsidionAccount,
-  recoverBurnWithdrawals,
+import {
+  BATCH_FEE_ROOM,
+  type ClaimFpcGateWitness,
+  type ClaimSponsorContext,
+  type ContractService,
+  type ObsidionAccount,
+  type recoverBurnWithdrawals,
 } from "@obsidion/sdk"
 import {
   planReleaseRequests,
@@ -46,7 +47,6 @@ import {
 import { openTestSession } from "../../support/session"
 import { OXIDE_WITHDRAWER, portalDomain } from "../../support/releaseReads"
 
-const AZTEC = 10n ** 18n
 const PORTAL = getAddress(`0x${"70".repeat(20)}`)
 const USER = AztecAddress.fromStringUnsafe(`0x${"0b".repeat(32)}`)
 /** Where the burns are released. */
@@ -74,8 +74,6 @@ const GATE: ClaimFpcGateWitness = {
 }
 /** The registered rail. */
 const RAIL = relaySponsor()
-/** What the rail has left to pay a batch. */
-const SPENDABLE = 7n * AZTEC
 
 /** The withdrawals `USER`'s recovery events hold of each burn that left `PORTAL`, by burn tx. */
 const recoverable = new Map<string, Awaited<ReturnType<typeof recoverBurnWithdrawals>>>()
@@ -106,7 +104,8 @@ const owed = (n: number, attempt: number, over: Partial<WithdrawalRecord> = {}):
 
 /** A signed-in session whose sponsor reads answer `rail`, and the wallet its batches are sent with. */
 function open(rail: () => Promise<ClaimSponsorContext> = async () => RAIL) {
-  const { wallet, sent } = relayWallet(allowanceReads(() => SPENDABLE))
+  let spendable = RAIL.allowance
+  const { wallet, sent } = relayWallet(allowanceReads(() => spendable))
   const session = openTestSession({ sponsors: { context: rail } })
   assignReads(session.page.chain, { l1Client: () => relayL1(PORTAL).client })
   const services = {
@@ -115,6 +114,10 @@ function open(rail: () => Promise<ClaimSponsorContext> = async () => RAIL) {
     contractService: relayContracts as unknown as ContractService,
   }
   return {
+    /** Leaves `left` of the account's allowance, in AZTEC base units. */
+    leaveAllowance: (left: bigint) => {
+      spendable = left
+    },
     plan: (burns: OwedRelease[]) => planReleaseRequests(session, services, burns),
     /** Each batch the wallet took, decoded. */
     batches: () => sent.map(sentBatch),
@@ -136,12 +139,7 @@ describe("planReleaseRequests", () => {
 
     const batch = (await plan(burns))!
 
-    expect(batch.allowance).toEqual({
-      kind: "available",
-      available: SPENDABLE,
-      allowance: RAIL.allowance,
-      renews: true,
-    })
+    expect(batch.burns).toEqual(burns)
     expect(batch.requests).toEqual(
       burns.map(() => ({
         requestId: expect.stringMatching(/^0x[0-9a-f]{64}$/),
@@ -191,6 +189,22 @@ describe("planReleaseRequests", () => {
     )
   })
 
+  it("requests the releases the allowance covers together, and none where it covers none", async () => {
+    const { leaveAllowance, plan, batches } = open()
+    const [large, small] = [owed(1, 0), owed(2, 0, { measuredRelease: "DAI" })]
+    const [, cheaper] = (await plan([large, small]))!.requests
+    leaveAllowance(BATCH_FEE_ROOM + cheaper!.maxCost)
+
+    const batch = (await plan([large, small]))!
+    expect(batch.burns).toEqual([small])
+    expect(batch.requests).toHaveLength(1)
+    await batch.send(async () => {})
+    expect(batches()[0]!.relays).toMatchObject([{ gasLimit: RELAY_GAS_LIMITS.WITHDRAWAL_DAI }])
+
+    leaveAllowance(BATCH_FEE_ROOM)
+    expect(await plan([large, small])).toBeUndefined()
+  })
+
   it("opens the allowance with the batch on a rail the account has not subscribed to", async () => {
     const unsubscribed = relaySponsor({ subscribe: { gate: GATE } })
     const { plan, batches } = open(async () => unsubscribed)
@@ -224,12 +238,23 @@ describe("recoveredFinalizationData", () => {
   }
   const MESSAGE = new Fr(0x4d5347n)
   const { record } = owed(1, 0)
-  /** The record of a burn a rescan rebuilt, under the id the portal keeps its withdrawal by. */
-  const rebuilt = (account = services.account, deployment = DEPLOYMENT) =>
+  const stranger = {
+    getAddress: () => AztecAddress.fromStringUnsafe(`0x${"0c".repeat(32)}`),
+  } as unknown as ObsidionAccount
+  /** The data of a record that keeps none, under the id the portal keeps its withdrawal by. */
+  const rebuilt = (
+    account = services.account,
+    deployment = DEPLOYMENT,
+    over: Partial<WithdrawalRecord> = {},
+  ) =>
     recoveredFinalizationData(
       { ...services, account },
       {
-        record: { ...record, withdrawalId: sha256(concat([record.l2TxHash, MESSAGE.toString()])) },
+        record: {
+          ...record,
+          withdrawalId: sha256(concat([record.l2TxHash, MESSAGE.toString()])),
+          ...over,
+        },
         deployment,
       },
       recover,
@@ -253,6 +278,13 @@ describe("recoveredFinalizationData", () => {
     expect(await rebuilt()).toBe(FINALIZATION_DATA)
   })
 
+  it("reads the events of the account that made a rebuilt burn, once a rotation moved this one", async () => {
+    recoverable.set(record.l2TxHash, [held])
+    expect(await rebuilt(stranger, DEPLOYMENT, { rebuilt: true, owner: USER.toString() })).toBe(
+      FINALIZATION_DATA,
+    )
+  })
+
   it.each([
     ["hold none of the burn yet", () => rebuilt()],
     [
@@ -266,8 +298,7 @@ describe("recoveredFinalizationData", () => {
       "are another account's",
       () => {
         recoverable.set(record.l2TxHash, [held])
-        const stranger = AztecAddress.fromStringUnsafe(`0x${"0c".repeat(32)}`)
-        return rebuilt({ getAddress: () => stranger } as unknown as ObsidionAccount)
+        return rebuilt(stranger)
       },
     ],
     [

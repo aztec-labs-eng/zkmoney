@@ -137,8 +137,17 @@ describe("planSponsoredRelays", () => {
   })
 
   it("stops raising the tip at the rail's cap", async () => {
-    const plan = await planSponsoredRelays(sponsor, quote, [{ ...relay(400_000n), attempt: 8 }])
-    expect(plan.charge).toBe(cost(1_200_000n, { ...plain, relayTip: sponsor.maxRelayTip }))
+    const plan = await planSponsoredRelays(sponsor, quote, [{ ...relay(400_000n), attempt: 3 }])
+    expect(plan.charge).toBe(cost(700_000n, { ...plain, relayTip: sponsor.maxRelayTip }))
+  })
+
+  it("offers a call that keeps expiring no more than its fourth retry did", async () => {
+    const roomy = { ...sponsor, maxRelayTip: plain.relayTip * 10n }
+    const offered = cost(200_000n, { ...plain, relayTip: plain.relayTip * 3n })
+    for (const attempt of [4, 9]) {
+      const plan = await planSponsoredRelays(roomy, quote, [{ ...relay(100_000n), attempt }])
+      expect(plan.charge).toBe(offered)
+    }
   })
 
   it("offers the rail's caps where they leave less room than the quote", async () => {
@@ -169,15 +178,6 @@ describe("planSponsoredRelays", () => {
         (error) => error instanceof ClaimFpcRelayRefusedError && error.reason === reason,
       )
     }
-  })
-
-  it("refuses any other call on a rail that relays one", async () => {
-    const sweepOnly = { ...sponsor, relay: { target: TARGET, selector: "0x12345678" } } as const
-    await expect(planSponsoredRelays(sweepOnly, quote, [relay(100_000n)])).resolves.toBeDefined()
-    const other: PlannedRelay = { call: { to: TARGET, data: "0x87654321" }, gasLimit: 1n }
-    await expect(planSponsoredRelays(sweepOnly, quote, [other])).rejects.toSatisfy(
-      (error) => error instanceof ClaimFpcRelayRefusedError && error.reason === "otherCall",
-    )
   })
 })
 

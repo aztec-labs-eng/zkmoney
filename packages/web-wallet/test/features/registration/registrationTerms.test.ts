@@ -5,7 +5,10 @@ import type { PendingRegistrationRecord, RegistrationTerms, Session } from "@obs
 import { activeNamespace, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { registrationOffer } from "@obsidion/wallet-features/registration/registrationAsk"
-import { rememberReissuedClaim } from "@obsidion/wallet-features/flows/registration/receivedClaims"
+import {
+  rememberReissuedClaim,
+  savingReissuedClaims,
+} from "@obsidion/wallet-features/flows/registration/receivedClaims"
 import { askRules } from "../../../src/app/askRules"
 import { releaseLinkDeposit } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { checkpointRegistrationTerms } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
@@ -77,6 +80,21 @@ describe("a re-issued claim against the stored quote", () => {
     expect(
       await after(stored, (r) => rememberReissuedClaim(askRules, session.registrations, r, claim)),
     ).toEqual(stored)
+  })
+
+  it("is saved for a caller that hears no outcome, such as a broadcast's rebuild", async () => {
+    const claim = nameClaim({ deadline: "500" })
+    const signDeps = { accountService: { signDomain: async () => claim } } as never
+    expect(
+      await after(stored, (r) =>
+        savingReissuedClaims(
+          askRules,
+          session.registrations,
+          r,
+          signDeps,
+        ).accountService.signDomain({} as never),
+      ),
+    ).toEqual({ ...stored, deadline: 500 })
   })
 
   it("keeps the campaign expectation through a renewal", async () => {

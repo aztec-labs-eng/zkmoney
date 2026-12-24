@@ -15,7 +15,7 @@ import {
 } from "../../../src/feePaymentMethod/index.js"
 import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import type { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
-import { claimFpcRegistrationSubscribed } from "../../../src/services/migration/migrationBootstrap.js"
+import { bootstrapKeySubscribed } from "../../../src/services/claimFpc/bootstrapKeySubscription.js"
 import { TIMEOUT } from "../../utils/index.js"
 import {
   AZTEC,
@@ -85,7 +85,7 @@ describe("ClaimFPC: migration rail (e2e)", () => {
       const { account } = await freshFundedUser()
       // The wallet reads the rail's subscription from chain by the key alone.
       const subscribed = () =>
-        claimFpcRegistrationSubscribed(wallet.node, fpc.fpcAddress, witness.keyWitness, rail.railId)
+        bootstrapKeySubscribed(wallet.node, fpc.fpcAddress, witness.keyWitness, rail.railId)
       expect(await subscribed()).toBe(false)
 
       const sent = await subscribe(account, witness)
