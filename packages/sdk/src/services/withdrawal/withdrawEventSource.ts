@@ -8,15 +8,21 @@
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { createLogger } from "@aztec-labs/foundation/log"
-import { recoverWithdrawals } from "@oxide/oxide-client/withdrawal_recovery.js"
-import type { WithdrawalRecoveryResult } from "@oxide/oxide-client/withdrawal_recovery.js"
-import { computeWithdrawalId } from "@oxide/oxide-lib/hash.js"
 import { StablecoinWithdrawalRoute } from "@obsidion/l1-contracts/stablecoin_withdrawal_executor.js"
 import type { PortalDomain } from "@oxide/oxide-lib/types.js"
 import { getAddress, isAddressEqual, type Address, type Hex } from "viem"
-import { OxideTokenContract } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import {
+  recoverBurns,
+  retryableBurns,
+  type RecoveredBurns,
+} from "../../oxide/withdrawal/burnWithdrawals.js"
 import { decodeWalletWithdrawalPayload } from "../../oxide/withdrawal/plainWithdrawal.js"
+import {
+  signedWithdrawal,
+  withdrawalIdentity,
+  type WithdrawalIdentity,
+} from "../../oxide/withdrawal/withdrawalIdentity.js"
 import type { WithdrawalExecutor } from "../../oxide/withdrawal/withdrawalExecutor.js"
 import {
   decodeWithdrawalMemo,
@@ -57,11 +63,24 @@ export interface ScannedWithdrawEvent {
 
 /**
  * A scan's withdrawals, and the L2 txs of those it could not read: the node has not indexed the tx,
- * or the executor's terms did not read. A later scan reads them.
+ * its recovery events did not yet verify, or the executor's terms did not read. A later scan reads
+ * them.
  */
 export interface WithdrawScan {
   withdrawals: ScannedWithdrawEvent[]
   unread: string[]
+}
+
+/** A scanned withdrawal, named as its send reported it. */
+export type ScannedWithdrawal = ScannedWithdrawEvent & WithdrawalIdentity
+
+/** A scan that says what each burn holds. `isWholeBurn` tells whether it found all of one. */
+export interface BurnScan extends WithdrawScan {
+  withdrawals: ScannedWithdrawal[]
+  /** The L2 txs of failed burns that attest no withdrawal, so no later scan reads one. */
+  unreadable: string[]
+  /** The ID of every withdrawal each recovered burn attests, by its `txHash`. */
+  attested: RecoveredBurns["attested"]
 }
 
 export interface WithdrawEventSource {
@@ -74,6 +93,11 @@ export interface WithdrawEventSource {
   blockTimestampMs(blockNumber: number): Promise<number | undefined>
 }
 
+/** The source {@link createWithdrawEventSource} makes. */
+export interface BurnEventSource extends WithdrawEventSource {
+  scanWithdrawals(fromBlock: number, toBlockExclusive: number): Promise<BurnScan>
+}
+
 /** `memo` when its escrow's args derive `escrow` from its factory, else no escrow. */
 export function memoForEscrow(
   memo: WithdrawalMemo,
@@ -84,21 +108,6 @@ export function memoForEscrow(
   return named && memoDerivesEscrow(named, escrow) ? named : {}
 }
 
-/**
- * The failed burns a later scan reads: those whose tx the node has not indexed. One it has indexed
- * will never verify, so it is logged.
- */
-export async function unindexedFailures(
-  failures: WithdrawalRecoveryResult["failures"],
-  node: Pick<ObsidionWallet["node"], "getTxEffect">,
-): Promise<string[]> {
-  const unread: string[] = []
-  for (const { txHash, reason } of failures)
-    if (!(await node.getTxEffect(txHash))) unread.push(txHash.toString())
-    else log.warn(`burn ${txHash.toString()} does not verify: ${reason}`)
-  return unread
-}
-
 const PAYOUT_OUTPUTS: Record<StablecoinWithdrawalRoute, "DAI" | "USDC" | "USDT"> = {
   [StablecoinWithdrawalRoute.DAI]: "DAI",
   [StablecoinWithdrawalRoute.USDC]: "USDC",
@@ -106,13 +115,13 @@ const PAYOUT_OUTPUTS: Record<StablecoinWithdrawalRoute, "DAI" | "USDC" | "USDT">
 }
 
 /**
- * The scan of what `recoverWithdrawals` returned: each burn through an executor of `portal`, and the
+ * The scan of what `recoverBurns` returned: each burn through an executor of `portal`, and the
  * txs a later scan reads.
  */
 export async function readRecoveredWithdrawals(
-  recovered: Awaited<ReturnType<typeof recoverWithdrawals>>,
+  recovered: Pick<RecoveredBurns, "withdrawals" | "failures">,
   deps: {
-    node: Pick<ObsidionWallet["node"], "getTxEffect" | "getTxReceipt">
+    node: Pick<ObsidionWallet["node"], "getTxReceipt">
     portal: Address
     readExecutor(address: Address): Promise<WithdrawalExecutor>
     /**
@@ -121,11 +130,11 @@ export async function readRecoveredWithdrawals(
      */
     onSighted?: (txHash: string) => void
   },
-): Promise<WithdrawScan> {
+): Promise<Pick<BurnScan, "withdrawals" | "unread">> {
   const { node, portal } = deps
-  const unread = await unindexedFailures(recovered.failures, node)
+  const unread = retryableBurns(recovered.failures)
   const executors = new Map<Address, Promise<WithdrawalExecutor | "unread">>()
-  const scanned: ScannedWithdrawEvent[] = []
+  const scanned: ScannedWithdrawal[] = []
   for (const { txHash, messageHash, finalizationData, memo } of recovered.withdrawals) {
     const decoded = decodeWithdrawalMemo(memo)
     // A vault move's burn pays an executor with no plain terms; the moves engine reads it.
@@ -160,13 +169,12 @@ export async function readRecoveredWithdrawals(
     // Only a payout with a swap carries a nonce: a DAI one without a gas share needs no recovery.
     const nonce = decoded.stablecoin?.nonce
     scanned.push({
+      ...withdrawalIdentity(txHash, signedWithdrawal(messageHash, finalizationData)),
       txHash: txHash.toString(),
       blockNumber: Number(blockNumber),
-      withdrawalId: computeWithdrawalId(txHash, messageHash).toString() as Hex,
       executor: executor.address,
       withdrawalFee: executor.fee,
       l1Recipient,
-      amount: finalizationData.amount,
       proverTip: finalizationData.proverTip,
       relayerTip,
       ...memoForEscrow(decoded, l1Recipient),
@@ -182,8 +190,9 @@ export async function readRecoveredWithdrawals(
         : {}),
     })
   }
-  for (const txHash of unread) deps.onSighted?.(txHash)
-  return { withdrawals: scanned, unread }
+  const unreadBurns = [...new Set(unread)]
+  for (const txHash of unreadBurns) deps.onSighted?.(txHash)
+  return { withdrawals: scanned, unread: unreadBurns }
 }
 
 export function createWithdrawEventSource(deps: {
@@ -193,25 +202,25 @@ export function createWithdrawEventSource(deps: {
   /** The terms of an executor a burn names. A burn through an executor of another portal is skipped. */
   readExecutor(address: Address): Promise<WithdrawalExecutor>
   onSighted?: (txHash: string) => void
-}): WithdrawEventSource {
+}): BurnEventSource {
   const owner = AztecAddress.fromStringUnsafe(deps.accountAddress)
   const node = deps.wallet.node
   const portal = getAddress(deps.portal.l1Portal.toString())
   const scanWithdrawals = async (
     fromBlock: number,
     toBlockExclusive: number,
-  ): Promise<WithdrawScan> =>
-    readRecoveredWithdrawals(
-      await recoverWithdrawals({
-        wallet: deps.wallet,
-        chain: node,
-        portal: deps.portal,
-        owner,
-        recoveryEventMetadata: OxideTokenContract.events.WithdrawalRecoveryChunk,
-        filter: { fromBlock: BlockNumber(fromBlock), toBlock: BlockNumber(toBlockExclusive) },
-      }),
-      { node, portal, readExecutor: deps.readExecutor, onSighted: deps.onSighted },
-    )
+  ): Promise<BurnScan> => {
+    const recovered = await recoverBurns({
+      wallet: deps.wallet,
+      node,
+      portal: deps.portal,
+      owner,
+      filter: { fromBlock: BlockNumber(fromBlock), toBlock: BlockNumber(toBlockExclusive) },
+    })
+    const scan = await readRecoveredWithdrawals(recovered, { ...deps, node, portal })
+    const unreadable = recovered.failures.filter((f) => f.permanent).map((f) => f.txHash.toString())
+    return { ...scan, unreadable, attested: recovered.attested }
+  }
   return {
     headBlock: async () => Number(await node.getBlockNumber()),
     scanWithdrawals,

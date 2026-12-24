@@ -5,6 +5,7 @@ import { getAddress, type Address } from "viem"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { TxHash } from "@aztec-labs/stdlib/tx"
+import { ZERO_K1_NOTE_SIGNATURE } from "@oxide/oxide-lib/types.js"
 import { encodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
 import { stablecoinUserPayload } from "../../../src/services/withdrawal/plainWithdrawal.js"
 import { readRecoveredWithdrawals } from "../../../src/services/withdrawal/withdrawEventSource.js"
@@ -17,24 +18,29 @@ const TX = TxHash.fromField(new Fr(7n))
 const UNINDEXED = TxHash.fromField(new Fr(8n))
 const BROKEN = TxHash.fromField(new Fr(9n))
 
-/** One burn naming EXECUTOR, one failure the node has not indexed, and one it has. */
+/** One burn naming EXECUTOR, one failure a later scan reads, and one that none will. */
 const recovered = {
   withdrawals: [
     {
       txHash: TX,
       messageHash: new Fr(1n),
-      finalizationData: { executor: EthAddress.fromString(EXECUTOR), amount: 5n, proverTip: 0n },
+      finalizationData: {
+        executor: EthAddress.fromString(EXECUTOR),
+        amount: 5n,
+        proverTip: 0n,
+        randomness: new Fr(2n),
+        withdrawalSignature: ZERO_K1_NOTE_SIGNATURE,
+      },
       memo: [],
     },
   ],
   failures: [
     { txHash: UNINDEXED, reason: "no effect" },
-    { txHash: BROKEN, reason: "bad chunk" },
+    { txHash: BROKEN, reason: "attests no withdrawal", permanent: true },
   ],
 } as unknown as Parameters<typeof readRecoveredWithdrawals>[0]
 
 const node = {
-  getTxEffect: async (tx: TxHash) => (tx.equals(BROKEN) ? {} : undefined),
   getTxReceipt: async () => ({ blockNumber: 3 }),
 } as unknown as Parameters<typeof readRecoveredWithdrawals>[1]["node"]
 
@@ -65,7 +71,6 @@ describe("readRecoveredWithdrawals", () => {
     } as unknown as typeof recovered
     let mined = false
     const pending = {
-      getTxEffect: async () => undefined,
       getTxReceipt: async () => (mined ? { blockNumber: 3 } : {}),
     } as unknown as typeof node
     const plain = { address: EXECUTOR, kind: "plain", portal: PORTAL, fee: 1n } as const
