@@ -6,6 +6,9 @@ export default {
   /** The desktop helper page picks its account after the calldata is built, so the tip goes to the recipient. */
   desktopExplainer:
     "All that's left is one Ethereum step that sends the money to the recipient, and you can send it yourself. You pay the network fee; the money, and the tip this withdrawal set aside for whoever sends it, go to the address the withdrawal already named, so nobody can redirect them. If a relayer gets there first, yours fails without moving anything and the withdrawal still finishes.",
+  /** A withdrawal that set no tip aside for whoever sends it. */
+  untippedExplainer:
+    "All that's left is one Ethereum step that sends the funds to the recipient, and you can send it yourself. You pay the network fee, and the funds go to the address the withdrawal already named, so nobody can redirect them. If a relayer gets there first, yours fails without moving anything and the withdrawal still finishes.",
   button: "Finalize this withdrawal",
   failed: "Finalization failed",
 } as const

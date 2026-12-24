@@ -7,11 +7,7 @@ import type { Pace } from "@obsidion/core/cadence"
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { formatUnits, isAddress, type Address, type Hex } from "viem"
-import {
-  DEFAULT_DECIMALS,
-  WALLET_TOKEN_SYMBOL,
-  WITHDRAW_RELAYER_TIP,
-} from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { bestEffort, savingsValue, refundedMoves, type L1ExitStage } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
@@ -146,7 +142,6 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
   const zkRoute = route === "zk-money"
   const shareUsd = (shares: bigint) =>
     sharePrice === undefined ? shares : savingsValue(shares, sharePrice)
-  const fee = quote && quote.tips.main + shareUsd(quote.tips.savings)
   const moving = quote && quote.moving.main + shareUsd(quote.moving.savings)
   // Each refund's dollar figure is saved, so Savings waits for a real share price.
   const priced = !quote?.moving.savings || sharePrice !== undefined
@@ -171,7 +166,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
         setScanned(next)
         // Both routes refund every source, so an unread one leaves neither priced.
         if (next.funds.savingsFailed) return setFeeFailed(true)
-        zk.fee(reads)
+        zk.quote(reads)
           .then((q) => live && setQuote(q))
           .catch((e) => {
             if (!live) return
@@ -390,25 +385,10 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     />
   )
   const zkAmount = moving ?? total
-  const zkFee =
-    !refundable || moving === undefined || !priced
-      ? undefined
-      : moving === 0n
-      ? // No refund covers its tip, so the route moves nothing: its fee takes the whole balance.
-        total > WITHDRAW_RELAYER_TIP
-        ? total
-        : WITHDRAW_RELAYER_TIP
-      : fee
+  // The migration rail pays the relayers, so the route takes nothing from the amount.
+  const zkFee = !refundable || moving === undefined || !priced ? undefined : 0n
   const zkReceive =
-    !scanned || zkFee === undefined || !quote
-      ? "--"
-      : received(
-          {
-            main: net(quote.moving.main, quote.tips.main),
-            savings: net(quote.moving.savings, quote.tips.savings),
-          },
-          scanned.savingsSymbol,
-        )
+    !scanned || zkFee === undefined || !quote ? "--" : received(quote.moving, scanned.savingsSymbol)
   const zkReview = to && (
     <ReviewSheet
       route="zk-money"
@@ -417,7 +397,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
         total: status ?? usd(zkAmount),
         spendable: usd(quote?.moving.main),
         savings: usd(quote && shareUsd(quote.moving.savings)),
-        fee: zkFee === undefined ? "--" : `-${usdAtomicFloor(zkFee)}`,
+        fee: usd(zkFee),
         receive: zkReceive,
       }}
       failed={unread || feeFailed}
@@ -521,8 +501,6 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     />
   )
 }
-
-const net = (gross: bigint, tip: bigint) => (gross > tip ? gross - tip : 0n)
 
 const received = ({ main, savings }: AccountAmounts, savingsSymbol: string) =>
   [

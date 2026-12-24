@@ -1,6 +1,5 @@
 /** The claim-to-wallet modal's bridge route: its quote, kept while a new tip prices it, and its leg. */
 import { describe, expect, it } from "vitest"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/front-core"
 import {
   bridgeOutQueries,
@@ -44,11 +43,10 @@ const ask = (proverTip: bigint): BridgeOutAsk => ({
   amount: AMOUNT,
   proverTip,
 })
-const priced = (proverTip: bigint, withdrawalRelayerTip = 0n) =>
+const priced = (proverTip: bigint) =>
   ({
     minReceived: 24_500_000n,
     withdrawalFee: 10n ** 17n,
-    withdrawalRelayerTip,
     proverTip,
   } as BridgeOutPriced)
 
@@ -152,18 +150,12 @@ describe("claim to another chain", () => {
     expect(bridge(read).quote).toEqual(worse)
   })
 
-  it.each([
-    ["the executor, which pays no withdrawal relayer", 0n],
-    ["the escrow, which pays the withdrawal relayer", WITHDRAW_RELAYER_TIP],
-  ])(
-    "lets Faster's tip ride only when the amount covers the withdrawal with it on %s",
-    async (_, relayerTip) => {
-      const { answer, view, bridge } = setup()
-      const { read } = view(0n)
-      await answer(priced(0n, relayerTip))
-      const room = AMOUNT - 10n ** 17n - relayerTip
-      expect(claimBridgeCovers(bridge(read), AMOUNT, room - 1n)).toBe(true)
-      expect(claimBridgeCovers(bridge(read), AMOUNT, room)).toBe(false)
-    },
-  )
+  it("lets Faster's tip ride only when the amount covers the withdrawal fee with it", async () => {
+    const { answer, view, bridge } = setup()
+    const { read } = view(0n)
+    await answer(priced(0n))
+    const room = AMOUNT - 10n ** 17n
+    expect(claimBridgeCovers(bridge(read), AMOUNT, room - 1n)).toBe(true)
+    expect(claimBridgeCovers(bridge(read), AMOUNT, room)).toBe(false)
+  })
 })

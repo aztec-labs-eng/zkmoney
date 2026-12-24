@@ -28,7 +28,7 @@ export function stepIndex({ stage }: BackupProgress): number {
   }
 }
 
-/** While a reorg dropped the sweep and the relayer's re-sweep has yet to settle. */
+/** While a reorg dropped the sweep and it has yet to land again and settle. */
 export const relandingCopy = {
   // Proposed: titles the note beside the step's own line, and on the done screen.
   title: "Confirming again",

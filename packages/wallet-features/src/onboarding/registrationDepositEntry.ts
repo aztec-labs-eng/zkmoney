@@ -54,7 +54,7 @@ export function registrationDepositPricing(
   const amounts = unsignedFallback ? chainAmounts ?? undefined : undefined
   // A schedule prices this record only while it names the fee the address committed to. Committed
   // fee on the record wins; the schedule is only for pre-intent records. A waived tag still owes
-  // that fee (the relayer's cut).
+  // that fee to the fee jar.
   const schedule = scheduleForRecord(terms, amounts, committedFee)
   // Nothing prices this record and no read is outstanding, so no placeholder will be replaced. The
   // row names what was deposited instead.

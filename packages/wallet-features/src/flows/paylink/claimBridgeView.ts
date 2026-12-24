@@ -60,9 +60,7 @@ export const claimBridgeCovers = (
   amount: bigint | undefined,
   tip: bigint,
 ): boolean | undefined =>
-  bridge.quote && amount !== undefined
-    ? amount > bridge.quote.withdrawalFee + bridge.quote.withdrawalRelayerTip + tip
-    : undefined
+  bridge.quote && amount !== undefined ? amount > bridge.quote.withdrawalFee + tip : undefined
 
 /** The bridge leg the claim burns with `proverTip`; undefined until a quote at that tip. */
 export function claimBridgeChoice(

@@ -1,8 +1,8 @@
 /**
  * The self-finalize exit in the browser: when no relayer has released a proven withdrawal, the user
  * submits its `OxidePortal.withdraw` call themselves. Nobody chooses the payee: the burn named the
- * recipient before it was ever signed. The call names who takes the relayer tip the burn offered:
- * the channel's `target`.
+ * recipient before it was ever signed. The call names who takes the relayer tip a burn's payload
+ * offers, which is zero on a burn this wallet builds: the channel's `target`.
  *
  * The sdk owns the calldata (`buildWithdrawFinalizationCall`), from the finalization request the
  * record kept or the burn's recovery events; this file supplies the browser collaborators — the

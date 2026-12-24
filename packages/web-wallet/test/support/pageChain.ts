@@ -17,7 +17,6 @@ export function testPageChain(config: WebWalletConfig, deps = testChain(), prime
     openPageChain(
       config,
       { ...deps, client, liveProfilePortal: async () => config.oxideProfile.portal },
-      undefined,
       primed,
     ),
   )

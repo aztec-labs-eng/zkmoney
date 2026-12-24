@@ -260,7 +260,7 @@ export function registrationSavedFunding(own: {
 
 /** What the pending entry reads beside the record: its stage's reads, the prices and refunds. */
 export type EntryReads = StageReads & {
-  sweepFee: QueryEntry<bigint>
+  registrationRowFee: QueryEntry<bigint>
   registrationSchedule: QueryEntry<RegistrationSchedule | null>
   registrationRecovery: Pick<RegistrationRecovery, "refunded">
 }
@@ -287,7 +287,7 @@ export function pendingEntry(
     refunded: own.registrationRecovery.refunded(record),
     depositSeen: depositShown(rules, deposit),
     shown: depositShown(rules, deposit),
-    sweepFee: valueOf(own.sweepFee),
+    rowFee: valueOf(own.registrationRowFee),
     expectedEarned: earned,
     feeWaived: !termsUnpriced(terms) && (signedWaiver ?? earned),
     signedQuote: signedSchedule(terms),
@@ -322,9 +322,9 @@ export function registrationEntry(
       const records = await within(loadRecords(own.registrations.view), "registrations", { signal })
       const record = currentRegistration(records)
       if (!record || record.tagConfirmed === true) return
-      // Only an earned tag's refund reads the sweep fee; only an unsigned quote reads the schedule.
+      // Only an earned tag's refund reads the row's fee; only an unsigned quote reads the schedule.
       const prices: QueryEntry<unknown>[] = []
-      if (expectsEarned(record)) prices.push(own.sweepFee)
+      if (expectsEarned(record)) prices.push(own.registrationRowFee)
       if (signedWithoutSchedule(record.terms)) prices.push(own.registrationSchedule)
       await Promise.all(prices.map((r) => r.read(signal)))
       if (!pendingEntry(rules, own, record, own.now(), own.linkFunds).settles) return

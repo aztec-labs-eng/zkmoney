@@ -547,6 +547,12 @@ function DepositRow({ item, now }: { item: Of<"deposit">; now: number }) {
   )
 }
 
+const OLD_VERSION_STATUS = {
+  sending: copy.status.releasing,
+  failed: copy.status.failed,
+  done: undefined,
+} as const
+
 /** A "Withdraw to Ethereum" run from old versions; it opens its last refund on Ethereum. */
 function OldVersionWithdrawalRow({ item }: { item: Of<"oldVersionWithdrawal"> }) {
   const { open, actions } = useRowBehavior(item)
@@ -561,7 +567,7 @@ function OldVersionWithdrawalRow({ item }: { item: Of<"oldVersionWithdrawal"> })
         oldVersionRefundOffer(record, now) ? copy.stuck : rowTimestamp(record.startTime, now)
       }
       amount={`-${usdFigure(formatUnits(withdrawalSent(record), DEFAULT_DECIMALS))}`}
-      statusLabel={record.phase === "done" ? undefined : copy.status.releasing}
+      statusLabel={OLD_VERSION_STATUS[record.phase]}
       avatar={<EthereumAvatar />}
       avatarIcon="arrow.up.right"
       onClick={open}

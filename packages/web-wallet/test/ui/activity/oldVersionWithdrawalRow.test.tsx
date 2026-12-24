@@ -8,6 +8,7 @@ import {
   type FeedItem,
   type OldVersionWithdrawal,
 } from "@obsidion/front-core/headless"
+import copy from "../../../src/ui/parts/ActivityRow.copy"
 import { rowTimestamp } from "../../../src/ui/parts/format"
 import { closeTestSession, pageRoot } from "../../support/page"
 
@@ -61,21 +62,24 @@ beforeEach(async () => {
   container = document.createElement("div")
   document.body.append(container)
   root = pageRoot(container)
-  await act(async () =>
-    root.render(
-      <MemoryRouter>
-        <ActivityDetailHost>
-          <ActivityRow item={item} />
-        </ActivityDetailHost>
-      </MemoryRouter>,
-    ),
-  )
+  await show(item)
 })
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   closeTestSession()
 })
+
+const show = (shown: FeedItem) =>
+  act(async () =>
+    root.render(
+      <MemoryRouter>
+        <ActivityDetailHost>
+          <ActivityRow item={shown} />
+        </ActivityDetailHost>
+      </MemoryRouter>,
+    ),
+  )
 
 /** The row's time line, and whether it offers its manual exit. */
 const timeLine = () => container.querySelector(".zkm-activity-row__time")?.textContent
@@ -89,4 +93,16 @@ it("turns stuck on the wall clock's tick past the threshold, with nothing else r
 
   expect(timeLine()).not.toBe(rowTimestamp(SENT, SENT + REFUND_STUCK_MS))
   expect(offersExit()).toBe(true)
+})
+
+it.each([
+  ["sending", copy.status.releasing],
+  ["failed", copy.status.failed],
+  ["done", undefined],
+] as const)("a %s run's status", async (phase, status) => {
+  await show({ ...item, pending: phase === "sending", record: { ...record, phase } })
+
+  const text = container.textContent ?? ""
+  const shown = Object.values(copy.status).filter((label) => text.includes(label))
+  expect(shown).toEqual(status ? [status] : [])
 })

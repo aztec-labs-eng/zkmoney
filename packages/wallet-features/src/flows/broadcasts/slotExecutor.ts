@@ -1,8 +1,8 @@
 /**
  * Sends the broadcast of one of the account's own deposit addresses once it holds funds: a
- * sponsored L2 batch that sends this wallet the address's `SIPA` event and has the `Broadcaster`
- * publish a sweep operation for each token the address holds, which the relayer runs at once. It needs no user signature: the account's subscription is
- * the eligibility, and a first-ever broadcast folds the deferred subscribe into the same tx.
+ * sponsored L2 batch that sends this wallet the address's `SIPA` event and requests the relay of a
+ * sweep for each token the address holds. It needs no user signature: the account's allowance is
+ * the eligibility, and a first-ever broadcast opens the allowance in the same tx.
  */
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
@@ -11,13 +11,14 @@ import { getAddress, type Address, type Hex, type PublicClient } from "viem"
 import { sipaFactoryFor, sipaGenerationOf } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  MAX_SPONSORED_CALLS,
   RAIL_REGISTERED,
   assertFactoryDeploysSipa,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   buildDepositIntent,
-  buildSipaSweepBroadcasts,
-  claimFpcSponsoredFee,
+  buildSipaEvent,
+  depositSweepGasLimit,
   fetchSipaEvents,
   isIntentDeployArgs,
   OxideSipaIntent,
@@ -31,10 +32,17 @@ import {
   balanceMovingNow,
   BROADCAST_WAIT_MS,
   broadcastDeferral,
+  relayLive,
+  relaysOwed,
+  relaysRun,
+  requestSipaSweeps,
   sipaDeployArgCandidates,
   WalletError,
+  type BroadcastDeferral,
   type BroadcastExecutor,
   type BroadcastJobOf,
+  type BroadcastRelay,
+  type BroadcastSentHook,
   type SipaDeposit,
   type SipaRecoverCandidate,
   type Service,
@@ -42,7 +50,6 @@ import {
   getSipaSweepTokens,
   heldSipaSweepTokens,
   predictSipaCandidate,
-  type SipaDiscovery,
   type SipaKeys,
   noteSubscribed,
   getOxideToken,
@@ -96,13 +103,16 @@ export function publishInputsFromRecord(
   }
 }
 
+/** Whether `sipaFactory` is the deployment's own, and not one of an earlier SIPA set. */
+const isCurrentFactory = (sipaFactory: string, tuple: OxideEnvTuple): boolean =>
+  sipaFactory.toLowerCase() === sipaFactoryFor(tuple, "deposit")?.toLowerCase()
+
 /**
  * Whether `candidate` deploys through the deployment's factory, or is of one of its earlier SIPA
  * sets.
  */
 export function isKnownSipaSet(candidate: SipaRecoverCandidate, tuple: OxideEnvTuple): boolean {
-  const current = sipaFactoryFor(tuple, "deposit")
-  if (candidate.sipaFactory.toLowerCase() === current?.toLowerCase()) return true
+  if (isCurrentFactory(candidate.sipaFactory, tuple)) return true
   const forwardingTable = isIntentDeployArgs(candidate.args)
     ? candidate.args.forwardingTable
     : undefined
@@ -165,37 +175,21 @@ async function broadcastLanded(
   return events.some((event) => event.sharedSecretSalt.toString().toLowerCase() === wanted)
 }
 
-/**
- * Sponsors the L2 broadcast that tells the relayer the address exists. Re-derives from the slot
- * rather than taking the first derivation: the second derivation is independent, which makes the
- * equality check below a real check. An address that no longer re-derives, or has no slot on this
- * device, publishes from its record instead; nothing else is published under it.
- */
-async function broadcastSipa(
+/** What an address publishes, and the tokens it holds that a sweep moves. */
+async function publishState(
+  session: Pick<SlotSession, "page">,
   wallet: ObsidionWallet,
   tuple: OxideEnvTuple,
   keys: SipaKeys,
   record: SipaDeposit,
-  slot: { day: number; nonce: number } | undefined,
-  opts: {
-    session: Pick<
-      SlotSession,
-      "sipaDiscovery" | "subscriptionChecks" | "page" | "contractService" | "oweFpcRefuel"
-    >
-    sponsor: ClaimSponsorContext
-    operationId?: string
-    /** Saves the hash, with the tokens this broadcast sweeps. */
-    onTxHash?: (txHash: string, tokens: readonly Address[]) => Promise<void>
-  },
-): Promise<string> {
-  const { config } = opts.session.page
-  const publicClient = opts.session.page.chain.l1Client()
-
-  const contractService = await opts.session.contractService.ready()
+): Promise<{ inputs: SipaPublishInputs; held: Address[] }> {
+  const publicClient = session.page.chain.l1Client()
+  const { slot } = record
+  // Re-derived from the slot: the second derivation is independent, which makes the equality
+  // check below a real check. The user already holds the address and may have shared it, so
+  // broadcasting anything else strands whatever they were sent.
   const derived =
-    slot && (await deriveSipa(opts.session.page, wallet, tuple, keys, slot.day, slot.nonce))
-  // The user already holds the address and may have shared it. Broadcasting anything else strands
-  // whatever they were sent.
+    slot && (await deriveSipa(session.page, wallet, tuple, keys, slot.day, slot.nonce))
   const inputs: SipaPublishInputs | null =
     derived && derived.address.toLowerCase() === record.sipaAddress.toLowerCase()
       ? {
@@ -205,20 +199,82 @@ async function broadcastSipa(
         }
       : await recordedPublishInputs(publicClient, record, tuple)
   if (!inputs) throw new WalletError("deposit.addressRetired")
-  const { address, user, messageSecret, intent, sipaArgs, sipaFactory } = inputs
-  const [deployed, tokens] = await Promise.all([
-    readSipaDeployed(publicClient, address),
-    getSipaSweepTokens(
-      opts.session.page,
-      tuple,
-      sipaArgs,
-      "deposit",
-      requireTupleField(tuple, "token"),
-      sipaFactory,
-    ).then((all) => heldSipaSweepTokens(publicClient, address, all)),
+  const all = await getSipaSweepTokens(
+    session.page,
+    tuple,
+    inputs.sipaArgs,
+    "deposit",
+    requireTupleField(tuple, "token"),
+    inputs.sipaFactory,
+  )
+  return { inputs, held: await heldSipaSweepTokens(publicClient, inputs.address, all) }
+}
+
+/**
+ * Whether every token the address holds has a request that can still run: nothing is left to ask.
+ * A broadcast with no requests on record never reads as covered.
+ */
+async function sweepsCovered(
+  session: SlotSession,
+  wallet: ObsidionWallet,
+  job: BroadcastJobOf<"slot">,
+): Promise<boolean> {
+  const keys = session.sipaKeys?.get()
+  const record = await session.sipaDeposits.get(job.address)
+  if (!job.relays || !record || keys?.status !== "ready") return false
+  const tuple = await session.page.chain.oxideTuple.read()
+  const [{ held }, ran] = await Promise.all([
+    publishState(session, wallet, tuple, keys.value, record),
+    relaysRun(session.page.chain.l1Client(), tuple, job.relays),
   ])
+  return relaysOwed(job.relays, held, ran, session.page.now()).length === 0
+}
+
+/**
+ * Sponsors the L2 broadcast that publishes the address and requests its sweeps. An address that
+ * no longer re-derives, or has no slot on this device, publishes from its record instead; nothing
+ * else is published under it. A token whose earlier request can still run is not asked again, and
+ * one whose request expired is asked with a higher gas limit and tip.
+ */
+async function broadcastSipa(
+  wallet: ObsidionWallet,
+  tuple: OxideEnvTuple,
+  keys: SipaKeys,
+  record: SipaDeposit,
+  opts: {
+    session: Pick<
+      SlotSession,
+      "sipaDiscovery" | "subscriptionChecks" | "page" | "contractService" | "oweFpcRefuel"
+    >
+    sponsor: ClaimSponsorContext
+    /** The latest request of each token that an earlier broadcast of the address made. */
+    relays: readonly BroadcastRelay[] | undefined
+    operationId?: string
+    onTxHash: BroadcastSentHook
+  },
+): Promise<string | BroadcastDeferral> {
+  const { session, sponsor, onTxHash } = opts
+  const { config, now } = session.page
+  const publicClient = session.page.chain.l1Client()
+
+  const contractService = await session.contractService.ready()
+  const { inputs, held } = await publishState(session, wallet, tuple, keys, record)
+  const { address, user, messageSecret, intent, sipaArgs, sipaFactory } = inputs
   // The funds left since the broadcast was owed: nothing is left to sweep.
-  if (tokens.length === 0) throw new WalletError("deposit.addressRetired")
+  if (held.length === 0) throw new WalletError("deposit.addressRetired")
+  const [deployed, ran] = await Promise.all([
+    readSipaDeployed(publicClient, address),
+    relaysRun(publicClient, tuple, opts.relays),
+  ])
+  const owed = relaysOwed(opts.relays, held, ran, now())
+  const deployAndSweep = isCurrentFactory(sipaFactory, tuple)
+  // Without `deployAndSweep`, the first request's batch deploys the address and sweeps one token:
+  // the others are asked once it ran, since no second batch can deploy it.
+  const deploying =
+    !deployed &&
+    !deployAndSweep &&
+    (opts.relays ?? []).some((relay) => relayLive(relay, ran, now()))
+  if (owed.length === 0 || deploying) return broadcastDeferral(now() + BROADCAST_WAIT_MS, "relay")
   if (!deployed && !("recoveryAddress" in sipaArgs)) {
     await assertFactoryDeploysSipa(publicClient, {
       sipaFactory,
@@ -227,65 +283,63 @@ async function broadcastSipa(
       sipa: address,
     })
   }
-  const { sponsor, onTxHash } = opts
-  const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
+  const chainId = BigInt(config.l1ChainId)
+  const requested = await requestSipaSweeps(
+    wallet,
+    publicClient,
+    sponsor,
+    {
+      sipa: address,
+      deployed,
+      sipaFactory,
+      deployAndSweep,
+      deployArgs: sipaArgs,
+      intentData: intent.intentData,
+      proofs: intent.proofs,
+      feeJar: requireTupleField(tuple, "feeJar") as Address,
+      gasLimit: (sweep) => depositSweepGasLimit({ chainId, ...sweep }),
+      // The `SIPA` event takes one of the batch's calls.
+      maxRelays: MAX_SPONSORED_CALLS - 1,
+    },
+    owed,
+  )
+
+  const { fpcAddress, fpcArtifact, railId, subscribe } = sponsor
   // The payer's note pays, else the session account's. The event is still sent to, and read as,
   // the address's account, which a previous account's record names.
   const payer = sponsor.payer ?? keys.recipient
   const scopes = payer.equals(user) ? [user] : [payer, user]
   // The event rides the pinned bridge's token, where this wallet reads its own SIPA events.
   const token = await getOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token"))
-
-  const { broadcaster } = await opts.session.sipaDiscovery().ready()
-  const interactions = buildSipaSweepBroadcasts(token, broadcaster, {
+  const event = await buildSipaEvent(token, {
     recipient: user,
     sharedSecretSalt: messageSecret,
     resweepable: sipaArgs.resweepable,
     intentHash: intent.intentHash,
-    sipa: address,
-    deployed,
-    sipaFactory,
-    deployArgs: sipaArgs,
-    intentData: intent.intentData,
-    proofs: intent.proofs,
-    operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
-    chainId: BigInt(config.l1ChainId),
-    tokens,
-  })
-  const broadcastCalls = (await Promise.all(interactions.map((call) => call.request()))).flatMap(
-    (payload) => payload.calls,
-  )
-  // A first-ever broadcast folds the deferred subscription into this very tx. Later ones ride
-  // `sponsor`, which spends one SubscriptionNote use.
+  }).request()
+  // A first-ever broadcast opens the allowance in this very tx. Later ones spend it.
   const common = {
     fpcAddress,
     fpcArtifact,
     railId,
-    policy,
     user: payer,
-    innerCalls: broadcastCalls,
-    // The broadcast matches by address or the `ByAny` entry — no class witness.
-    classWitnesses: [],
+    innerCalls: [...event.calls, ...requested.calls],
+    charge: requested.charge,
   }
   const payload = subscribe
     ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
     : await buildClaimSponsorPayload(common)
-  // NO_FROM: the entrypoint's subscription is the eligibility. The `SIPA` event is sent to this
+  // NO_FROM: the entrypoint's allowance is the eligibility. The `SIPA` event is sent to this
   // account, so this PXE discovers what it just broadcast. Resolves once mined.
   const { receipt } = await wallet.sendTx(payload, {
     from: NO_FROM,
     sendMessagesAs: user,
     additionalScopes: scopes,
-    fee: claimFpcSponsoredFee(policy, common.innerCalls),
     operationId: opts.operationId,
-    ...(onTxHash
-      ? {
-          onTxHash: (txHash: string) => onTxHash(txHash, tokens),
-        }
-      : {}),
+    onTxHash: (txHash: string) => onTxHash(txHash, requested.tokens, requested.relays),
   })
-  if (subscribe) noteSubscribed({ ...opts, account: keys.account }, fpcAddress, railId)
-  opts.session.oweFpcRefuel({ address: fpcAddress, artifact: fpcArtifact })
+  if (subscribe) noteSubscribed({ ...opts, account: keys.account }, sponsor)
+  session.oweFpcRefuel({ address: fpcAddress, artifact: fpcArtifact })
   return receipt.txHash.toString()
 }
 
@@ -297,7 +351,7 @@ async function broadcastSipa(
 type SlotSession = ExecutorSession & {
   page: SipaPage
   sipaKeys: Service<SipaKeys> | null
-  sipaDiscovery: () => Service<SipaDiscovery>
+  sipaDiscovery: () => Service<void>
 }
 
 /** What the broadcasts task runs for the account's own deposit addresses. */
@@ -306,7 +360,9 @@ export function slotExecutor(
   session: SlotSession,
 ): BroadcastExecutor<BroadcastJobOf<"slot">> {
   return {
-    landed: (job) => broadcastLanded(session, wallet, job.address, job.republishSince),
+    landed: async (job) =>
+      (await broadcastLanded(session, wallet, job.address, job.republishSince)) ||
+      sweepsCovered(session, wallet, job),
     send: async (job, attempt) => {
       const { sipaDeposits, sipaKeys } = session
       const record = await sipaDeposits.get(job.address)
@@ -330,9 +386,10 @@ export function slotExecutor(
         if (!(err instanceof WalletError && err.code === "registration.pending")) throw err
         return broadcastDeferral(session.page.now() + BROADCAST_WAIT_MS, "registration")
       }
-      return broadcastSipa(wallet, tuple, keys.value, record, record.slot, {
+      return broadcastSipa(wallet, tuple, keys.value, record, {
         session,
         sponsor,
+        relays: job.relays,
         operationId: attempt.operationId,
         onTxHash: attempt.onTxHash,
       })

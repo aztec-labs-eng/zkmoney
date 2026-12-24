@@ -44,76 +44,74 @@ const rail = (state: BroadcastState) => ({
 const BACKUP = {
   backup: { pubkey: { qx: "0x01", qy: "0x02" }, credentialId: "0x03", envelope: "0x04" },
 } satisfies Partial<PendingRegistrationRecord>
-const NON_DISCOVERABLE = { nonDiscoverable: true } satisfies Partial<PendingRegistrationRecord>
-const NON_DISCOVERABLE_BACKUP = {
-  backup: { ...BACKUP.backup, nonDiscoverable: true },
-} satisfies Partial<PendingRegistrationRecord>
 
-const record = pendingRecord({ broadcast: false })
+const published = pendingRecord({ broadcast: true })
+/** An address that is never broadcast: its predecessor spent the rail. */
+const spent = pendingRecord({
+  broadcast: false,
+  replaced: { sipaAddress: published.sipaAddress, refunded: false, broadcastSpent: true },
+})
 
 describe("selectRegistrationAddressWithheld", () => {
   it.each<[string, Partial<PendingRegistrationRecord>]>([
-    ["a backup that stores nothing", NON_DISCOVERABLE_BACKUP],
-    ["a sign-up passkey that stores nothing", NON_DISCOVERABLE],
+    ["passkeys any authenticator returns", {}],
+    ["a backup any authenticator returns", BACKUP],
+    ["a backup that stores nothing", { backup: { ...BACKUP.backup, nonDiscoverable: true } }],
+    ["a sign-up passkey that stores nothing", { nonDiscoverable: true }],
   ])("holding %s, withholds the address until its broadcast lands", (_, over) => {
     expect(
       selectRegistrationAddressWithheld(
         pendingRecord({ broadcast: false, ...over }),
         undefined,
         true,
+        false,
       ),
     ).toBe(true)
     const sent = pendingRecord({ broadcast: true, ...over })
     for (const state of ["queued", "proving", "sent"] satisfies BroadcastState[])
-      expect(selectRegistrationAddressWithheld(sent, rail(state), true)).toBe(true)
-    expect(selectRegistrationAddressWithheld(sent, rail("landed"), true)).toBe(false)
-  })
-
-  it("offers an address whose passkeys any authenticator returns before its broadcast", () => {
-    expect(selectRegistrationAddressWithheld(record, undefined, true)).toBe(false)
-  })
-
-  it("offers a discoverable sign-up with a discoverable backup while the job is queued", () => {
-    expect(
-      selectRegistrationAddressWithheld(
-        pendingRecord({ broadcast: true, ...BACKUP }),
-        rail("queued"),
-        true,
-      ),
-    ).toBe(false)
+      expect(selectRegistrationAddressWithheld(sent, rail(state), true, false)).toBe(true)
+    expect(selectRegistrationAddressWithheld(sent, rail("landed"), true, false)).toBe(false)
   })
 
   it("offers an address an older build published, with no broadcast job", () => {
-    for (const over of [NON_DISCOVERABLE_BACKUP, NON_DISCOVERABLE]) {
-      const published = pendingRecord({ broadcast: true, ...over })
-      expect(selectRegistrationAddressWithheld(published, undefined, true)).toBe(false)
-      expect(selectRegistrationAddressWithheld(published, {}, true)).toBe(false)
-    }
+    expect(selectRegistrationAddressWithheld(published, undefined, true, false)).toBe(false)
+    expect(selectRegistrationAddressWithheld(published, {}, true, false)).toBe(false)
   })
 
-  it("waits on nothing for an address whose predecessor spent the rail", () => {
-    const spent = pendingRecord({
-      broadcast: false,
-      ...NON_DISCOVERABLE_BACKUP,
-      replaced: { sipaAddress: record.sipaAddress, refunded: false, broadcastSpent: true },
-    })
-    expect(selectRegistrationAddressWithheld(spent, undefined, true)).toBe(false)
+  it("waits on no broadcast for an address whose predecessor spent the rail", () => {
+    expect(selectRegistrationAddressWithheld(spent, undefined, true, false)).toBe(false)
+  })
+
+  it.each<[string, Partial<PendingRegistrationRecord>, BroadcastState | undefined]>([
+    ["its broadcast landed", {}, "landed"],
+    ["an older build published it", {}, undefined],
+    [
+      "its predecessor spent the rail",
+      { replaced: { sipaAddress: published.sipaAddress, refunded: false, broadcastSpent: true } },
+      undefined,
+    ],
+  ])("never offers a retired address, though %s", (_, over, state) => {
+    const retired = pendingRecord({ broadcast: true, retiredAt: 5, ...over })
+    expect(selectRegistrationAddressWithheld(retired, state && rail(state), true, false)).toBe(true)
   })
 
   it("keeps offering an address whose broadcast landed once when the address is paid again", () => {
-    for (const over of [NON_DISCOVERABLE, NON_DISCOVERABLE_BACKUP]) {
-      const sent = pendingRecord({ broadcast: true, ...over })
-      const republished = { broadcast: { ...rail("queued").broadcast, republishSince: 7 } }
-      expect(selectRegistrationAddressWithheld(sent, republished, true)).toBe(false)
-    }
+    const republished = { broadcast: { ...rail("queued").broadcast, republishSince: 7 } }
+    expect(selectRegistrationAddressWithheld(published, republished, true, false)).toBe(false)
   })
 
-  it("withholds the address of a passkey that stores nothing until the deposits have loaded", () => {
-    for (const over of [NON_DISCOVERABLE, NON_DISCOVERABLE_BACKUP]) {
-      const sent = pendingRecord({ broadcast: true, ...over })
-      expect(selectRegistrationAddressWithheld(sent, undefined, false)).toBe(true)
-      expect(selectRegistrationAddressWithheld(sent, undefined, true)).toBe(false)
-    }
-    expect(selectRegistrationAddressWithheld(pendingRecord(BACKUP), undefined, false)).toBe(false)
+  it.each<[string, PendingRegistrationRecord]>([
+    ["a published address", published],
+    ["an address whose predecessor spent the rail", spent],
+  ])("withholds %s until the deposits have loaded", (_, record) => {
+    expect(selectRegistrationAddressWithheld(record, undefined, false, false)).toBe(true)
+    expect(selectRegistrationAddressWithheld(record, undefined, true, false)).toBe(false)
+  })
+
+  it.each<[string, PendingRegistrationRecord]>([
+    ["its broadcast landed", published],
+    ["its predecessor spent the rail", spent],
+  ])("never offers an address the deployment is not known to mint, though %s", (_, record) => {
+    expect(selectRegistrationAddressWithheld(record, rail("landed"), true, true)).toBe(true)
   })
 })

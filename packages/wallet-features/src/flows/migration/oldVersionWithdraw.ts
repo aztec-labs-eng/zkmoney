@@ -17,7 +17,10 @@ export interface WithdrawableSource {
   source: OxideEnvTuple
   /** A Savings source, which refunds sUSDS shares. */
   savings: boolean
-  /** The source's migration session, which holds its refund runtime. */
+  /**
+   * The source's migration session, which holds its refund runtime. Its refunds name
+   * `tipRecipient` to take the source's subsidy; without one the session only reads.
+   */
   open(tipRecipient?: Address): ReturnType<typeof createWebMetadataMigration>
   /** This version's registration run, which claims the account's name here. */
   registration(): ReturnType<typeof createWebMetadataMigration>

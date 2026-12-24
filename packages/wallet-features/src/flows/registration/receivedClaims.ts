@@ -4,6 +4,7 @@ import type { NameClaimResponse } from "@obsidion/core/types"
 import {
   claimTerms,
   updateRegistrationTerms,
+  type OxideSignDeps,
   type PendingRegistrationRecord,
   type TermsWriter,
 } from "@obsidion/front-core/headless"
@@ -71,4 +72,25 @@ export function rememberReissuedClaim(
     }),
   )
   return { ticketRefused: funded && claim.terms !== undefined && !fundable, saved }
+}
+
+/** `signDeps`, with each claim they re-issue for `record` saved on it. `onSaved` hears the outcome. */
+export function savingReissuedClaims(
+  rules: AskRules,
+  registrations: TermsWriter,
+  record: Pick<PendingRegistrationRecord, "sipaAddress" | "fee" | "terms">,
+  signDeps: OxideSignDeps,
+  onSaved?: (outcome: ReturnType<typeof rememberReissuedClaim>) => void,
+): OxideSignDeps {
+  const { accountService } = signDeps
+  return {
+    ...signDeps,
+    accountService: {
+      signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
+        const claim = await accountService.signDomain(...args)
+        onSaved?.(rememberReissuedClaim(rules, registrations, record, claim))
+        return claim
+      },
+    },
+  }
 }

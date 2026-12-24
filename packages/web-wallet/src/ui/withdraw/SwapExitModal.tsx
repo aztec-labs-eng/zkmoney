@@ -26,6 +26,7 @@ import {
   withdrawKind,
   lapTimer,
   NO_SERVICE,
+  offersReleaseTip,
   serviceStatus,
 } from "@obsidion/front-core"
 import { actionFailed } from "@obsidion/wallet-features/failureCode"
@@ -130,7 +131,14 @@ export function SwapExitModal({
   // A relayer or another device ended the withdrawal while the sheet was open: no exit is left.
   const gone = release === "gone"
   const bridgedOut = swap?.bridgeOut
-  const releaseRun = bridgeMode ? exitCopy.desktopReleaseRun : exitCopy.releaseRun
+  const releaseRun =
+    swap && !offersReleaseTip(swap)
+      ? exitCopy.untippedReleaseRun
+      : bridgeMode
+      ? exitCopy.desktopReleaseRun
+      : exitCopy.releaseRun
+  // A move with no quote on this device names a tip only where its burn's record does.
+  const moveTipped = (moved?.quote?.relayerTip ?? 0n) > 0n || (!!record && offersReleaseTip(record))
   const runCopy = bridgedOut
     ? fmt(releaseRun.bridge, { output: String(swap?.swapOutput), chain: bridgedOut.chainName })
     : swap?.stablecoinPayout
@@ -333,7 +341,9 @@ export function SwapExitModal({
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
               {move
-                ? fmt(exitCopy.moveRelease, { to: moveTo })
+                ? fmt(moveTipped ? exitCopy.moveRelease : exitCopy.untippedMoveRelease, {
+                    to: moveTo,
+                  })
                 : release === "checking"
                 ? exitCopy.preparing
                 : swap && (canExecute ? runCopy : unswappableCopy(swap))}

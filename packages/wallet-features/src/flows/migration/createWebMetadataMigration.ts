@@ -28,7 +28,7 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
-import type { Address } from "viem"
+import { zeroAddress, type Address } from "viem"
 import { historicTokenContext, type TeeSigners } from "./historicTokenContext"
 import { sourceFrozenEscrows, sourceLinkRows, type LinkSession } from "./sourceFrozenEscrows"
 import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
@@ -112,14 +112,17 @@ export async function createWebMetadataMigration(params: {
   recoveryOnly?: boolean
   /** A withdrawal to L1 in place of the upgrade, which needs no migration route. */
   withdrawal?: boolean
-  /** A withdrawal's L1 submitter, which takes the source's subsidy. */
+  /**
+   * Named in a withdrawal's refunds to take the source's subsidy: its L1 submitter, or its
+   * recipient when a relayer submits. A session opened without one builds no refund to an address.
+   */
   tipRecipient?: Address
   /** Swept deposits the account's own scan misses, such as an address no `SIPA` event announced. */
   extraDeposits?: FrozenDepositDescriptor[]
   steps?: MigrationSteps
 }) {
   const { config, chain: pageChain, platform } = params.own.page
-  // Folds contract reads, such as the migration subsidy's, into Multicall3 calls.
+  // Folds contract reads into Multicall3 calls.
   const client = pageChain.l1MulticallClient()
   const keys = await collectOnboardingKeys({ auth: params.auth }, params.account)
   const { own } = params
@@ -171,7 +174,7 @@ export async function createWebMetadataMigration(params: {
    * that cannot be used (two features, missing fields, another destination portal) is logged and
    * reads as none: that source cannot move yet, and no other source is blocked.
    */
-  const usableRoute = async (destinationPortal: Address, operationExecutor: Address) => {
+  const usableRoute = async (destinationPortal: Address) => {
     const { deployment } = await pageChain.oxideDeployment.read().catch((error) => {
       throw new WalletError("config.unread", "The oxide manifest could not be read", {
         cause: error,
@@ -186,7 +189,6 @@ export async function createWebMetadataMigration(params: {
               deployment,
               params.historic.portal as Address,
               destinationPortal,
-              operationExecutor,
             )
             return { deployment, route }
           } catch (error) {
@@ -227,6 +229,7 @@ export async function createWebMetadataMigration(params: {
     client,
     scans: pageChain.scans,
     secretKey: keys.secretKey,
+    namePortalRecipient: (await pageChain.oxideEnv.read()).env.namePortalRecipient,
     key,
     activity: UpgradeActivity.get(platform.storage.account),
     deposits: params.deposits,
@@ -276,10 +279,7 @@ export async function createWebMetadataMigration(params: {
         // A frozen source moves only through its destination's migration executor. The probe
         // lists a source with no usable feature as waiting, so no run reaches here without one.
         // A withdrawal to the user's own address needs none.
-        const { route } = await usableRoute(
-          context.destination.portal,
-          context.destination.operationExecutor,
-        )
+        const { route } = await usableRoute(context.destination.portal)
         if (!route && !params.withdrawal)
           throw new WalletError(
             "migration.noRoute",
@@ -287,13 +287,20 @@ export async function createWebMetadataMigration(params: {
           )
         const generation = await chain.session.refundRuntime({
           tuple: params.historic,
-          tipRecipient: params.tipRecipient ?? context.destination.operationExecutor,
+          tipRecipient: params.tipRecipient ?? zeroAddress,
           depositDescriptors,
           paylinkRows,
         })
         // Its passkey prompts go through the saved signer, as a local source's do.
         const runtime = {
           ...generation,
+          // A refund to an address names who takes the source's subsidy, so a session opened for
+          // nobody builds none. An upgrade's refunds name the migration executor and never ask.
+          plainExecutorCall: (...args: Parameters<typeof generation.plainExecutorCall>) => {
+            if (!params.tipRecipient)
+              throw new WalletError("invariant", "This session names nobody to submit a refund")
+            return generation.plainExecutorCall(...args)
+          },
           build: (...args: Parameters<typeof generation.build>) =>
             platform.generations.withSigner(
               (sign) => {
@@ -309,11 +316,7 @@ export async function createWebMetadataMigration(params: {
           client,
           wallet: params.wallet,
           batches,
-          runtime: frozenRuntimeFromSourceGeneration(
-            runtime,
-            beforeSourceApproval,
-            route && { route, client },
-          ),
+          runtime: frozenRuntimeFromSourceGeneration(runtime, beforeSourceApproval, route),
           destinationAsset: asset.toString() as Address,
         }
         return params.withdrawal
@@ -335,16 +338,13 @@ export async function createWebMetadataMigration(params: {
         account: params.account,
         batches,
         // A migration feature for the source portal routes its refunds through the executor.
-        destinationDeployment: (
-          await usableRoute(context.destination.portal, context.destination.operationExecutor)
-        ).deployment,
+        destinationDeployment: (await usableRoute(context.destination.portal)).deployment,
         wrapRefundSigner: savedRefundSigner,
         startProver: platform.startProver,
         source: { tuple: params.historic, tokenService: sourceContext.tokenService },
         sourceChain: chain?.kind === "pxe" ? chain : undefined,
         depositDescriptors,
         withdrawal: params.withdrawal,
-        tipRecipient: params.tipRecipient,
         escrows: async () =>
           sourceFrozenEscrows({
             chain:

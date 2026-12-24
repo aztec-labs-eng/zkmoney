@@ -8,7 +8,10 @@ import { selectSipaDeposit } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { Spinner, TextLink } from "@obsidion/web-ds"
 import { useSession } from "../../../session/session"
-import { broadcastStatus } from "@obsidion/wallet-features/broadcasts/broadcastStatus"
+import {
+  broadcastStatus,
+  type BroadcastStatus,
+} from "@obsidion/wallet-features/broadcasts/broadcastStatus"
 import copy from "@obsidion/wallet-features/broadcasts/BroadcastStatusRow/BroadcastStatusRow.copy"
 
 const STAGE: Record<ProvingStage, string> = {
@@ -17,6 +20,15 @@ const STAGE: Record<ProvingStage, string> = {
   [ProvingStage.Proving]: copy.stage.proving,
   [ProvingStage.Mining]: copy.stage.mining,
 }
+
+/** The statuses in which nothing runs until something outside the broadcast changes. */
+const HELD: ReadonlySet<BroadcastStatus> = new Set([
+  "unlock",
+  "registration",
+  "moving",
+  "allowance",
+  "fees",
+])
 
 /** `fallback` reads while no broadcast is owed for the address yet, e.g. before a tick owes it. */
 export function BroadcastStatusRow({
@@ -43,7 +55,7 @@ export function BroadcastStatusRow({
     )
   const status = broadcastStatus(job, now)
   if (status === "published") return null
-  const working = status !== "unlock" && status !== "registration" && status !== "moving"
+  const working = !HELD.has(status)
   const line = status === "proving" ? (stage ? STAGE[stage] : copy.proving) : copy[status]
   return (
     <div className="ww-send-to__note" data-testid="broadcast-status" data-status={status}>

@@ -32,29 +32,15 @@ export function sponsorshipFacts(snapshot: AllowanceSnapshot): SponsorshipFacts 
       return { state: "unavailable" }
   }
   const { state, read } = snapshot
-  const refillPeriodSeconds =
-    read.allowance.refillPeriod > 0 ? read.allowance.refillPeriod : undefined
+  const refillPeriodSeconds = read.allowance.refillPeriod
   switch (state.kind) {
     case "not-subscribed":
-      return {
-        state: "not-subscribed",
-        maxTx: state.maxTx,
-        renews: state.renews,
-        refillPeriodSeconds,
-      }
+      return { state: "not-subscribed", allowance: state.allowance, refillPeriodSeconds }
     case "available":
       return {
         state: "available",
-        uses: state.available,
-        maxTx: read.allowance.maxTx,
-        renews: state.renews,
-        refillPeriodSeconds,
-        usage: read.usage,
-      }
-    case "renewal-unknown":
-      return {
-        state: "renewal-unknown",
-        maxTx: state.maxTx,
+        available: state.available,
+        allowance: state.allowance,
         refillPeriodSeconds,
         usage: read.usage,
       }

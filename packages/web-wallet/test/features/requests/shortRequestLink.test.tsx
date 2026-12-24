@@ -16,7 +16,6 @@ const account = { getAddress: () => AztecAddress.fromStringUnsafe(`0x${"0b".repe
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   buildClaimSponsorPayload: async () => ({}),
-  claimFpcSponsoredFee: () => ({}),
   shortLinksEnabled: async () => h.enabled,
   linkAnnounceInteractions: async (
     _wallet: unknown,
@@ -83,7 +82,7 @@ describe("useShortRequestLink", () => {
       wallet,
       account,
       contractService: {},
-      sponsors: { context: async () => ({ fpcAddress: "0xfpc", railId: 1, policy: {} } as never) },
+      sponsors: { context: async () => ({ fpcAddress: "0xfpc", railId: 1 } as never) },
     })
     // The session builds its short links over its own services: these are swapped in after.
     Object.defineProperty(session, "shortLinks", {

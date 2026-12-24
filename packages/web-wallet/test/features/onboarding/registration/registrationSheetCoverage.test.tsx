@@ -35,7 +35,7 @@ vi.mock("../../../../../wallet-features/src/flows/token/useTxAmountCap", () => (
 const { RegistrationSheet } = await import(
   "../../../../src/ui/onboarding/RegistrationSheet/RegistrationSheet"
 )
-const { DEPOSIT_TERMS_PENDING } = await import(
+const { DEPOSIT_TERMS_PENDING, formatDepositAmount } = await import(
   "../../../../src/ui/deposit/DepositTermsRows/DepositTermsRows"
 )
 const { formatDepositDue } = await import("@obsidion/wallet-features/registration/depositAmounts")
@@ -46,12 +46,13 @@ afterEach(closeTestSession)
 const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
 /** Figures are built from the formatters the sheet prices with, never from its sentences. */
 const due = (amount: bigint) => formatDepositDue(amount, 18)
+const NETWORK_FUNDING = formatDepositAmount(dai(0.5), 18)
 /** A standard schedule: a 15 total. */
 const payment = {
   chainLabel: "Sepolia",
   total: dai(15) as bigint | undefined,
   fee: dai(5) as bigint | undefined,
-  sweepFee: dai(0.5) as bigint | undefined,
+  scheduleUnavailable: false,
   kind: "standard" as RegistrationKind,
   tokenSymbol: "DAI",
   tokenDecimals: 18,
@@ -89,17 +90,27 @@ afterEach(() => {
 
 describe("the sheet asks the quoted deposit", () => {
   it("asks the full total before any chain read lands", async () => {
-    await render({ fee: undefined, sweepFee: undefined })
+    await render({ fee: undefined })
     expect(termsValue("total")).toBe(due(dai(15)))
-    // Every figure derived from the reads waits for them rather than guessing.
+    expect(termsValue("network-funding")).toBe(NETWORK_FUNDING)
+    // Every figure derived from the fee waits for it rather than guessing.
     expect(termsValue("tag-price")).toBe(DEPOSIT_TERMS_PENDING)
-    expect(termsValue("network-funding")).toBe(DEPOSIT_TERMS_PENDING)
     expect(termsValue("opening-balance")).toBe(DEPOSIT_TERMS_PENDING)
   })
 
   it("names no figure while the total is unsettled", async () => {
     await render({ total: undefined })
     expect(termsValue("total")).toBe(DEPOSIT_TERMS_PENDING)
+  })
+
+  it("names a free tag's network funding, unless no schedule prices it", async () => {
+    const summary = () =>
+      container.querySelector('[data-testid="registration-sheet-summary"]')?.textContent
+    await render({ kind: "earned_tag", fee: dai(0.5) })
+    expect(summary()).toContain(NETWORK_FUNDING)
+    await render({ kind: "earned_tag", fee: undefined, scheduleUnavailable: true })
+    expect(summary()).toContain(due(dai(15)))
+    expect(summary()).not.toContain(NETWORK_FUNDING)
   })
 })
 

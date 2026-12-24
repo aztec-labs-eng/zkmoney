@@ -68,15 +68,13 @@ describe("a signup review's split", () => {
   })
 
   it.each([
-    ["free on the signed waiver", true, true],
-    ["at its price without one", false, false],
-  ])(
-    "prices the tag on a deposit the link pays %s, whatever the sweep fee",
-    (_, feeWaived, waived) => {
-      const paid = { ...terms, paylinkDeposit: true, feeWaived }
-      expect(quote({ terms: paid, sweepFee: 100n })?.tagWaived).toBe(waived)
-    },
-  )
+    ["free on the signed waiver", true, 0n],
+    ["at its price without one", false, 375n * 10n ** 16n],
+  ])("prices the tag on a deposit the link pays %s", (_, feeWaived, tagFee) => {
+    const paid = { ...terms, paylinkDeposit: true, feeWaived }
+    const standard = { fee: 425n * 10n ** 16n, min: 0n }
+    expect(quote({ terms: paid, schedule: standard })?.tagFee).toBe(tagFee)
+  })
 
   it("prices an older build's terms, which carry no fee, off the live fee", () => {
     const older = { deadline: 1, proverTip: "40" }

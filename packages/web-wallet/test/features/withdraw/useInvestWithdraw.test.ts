@@ -59,13 +59,7 @@ describe("useInvestWithdraw", () => {
           throw new WalletError("move.tipsExceedAmount", "tips over the amount", {
             data: { tips: FEE.toString() },
           })
-        return {
-          amount,
-          networkFee: 1_000n,
-          relayerFloor: 1_000n,
-          protocolFee: 0n,
-          receives: amount - 1_000n,
-        }
+        return { amount, protocolFee: FEE, receives: amount - FEE }
       },
       stale: 0,
     })
