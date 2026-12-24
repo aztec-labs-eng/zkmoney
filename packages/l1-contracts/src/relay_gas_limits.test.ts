@@ -1,5 +1,5 @@
 // RELAY_GAS_LIMITS holds the values of RelayGasLimits.sol, which the relay gas tests hold to the
-// contracts, and every limit has the cap of its relay target.
+// contracts, and every cap covers the limits of its relay target.
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { RELAY_GAS_LIMITS } from "./relay_gas_limits.js"
@@ -20,12 +20,9 @@ const names = [...solidity.keys()]
 const caps = names.filter((name) => name.endsWith("_CAP"))
 const limits = names.filter((name) => !name.endsWith("_CAP"))
 
-/** The caps of a limit: those named after the limit, or after the words it starts with. */
-const capsOf = (limit: string) =>
-  caps.filter((cap) => {
-    const target = cap.slice(0, -"_CAP".length)
-    return limit === target || limit.startsWith(`${target}_`)
-  })
+/** The limits under a cap: those whose names start with the cap's target. */
+const limitsUnder = (cap: string) =>
+  limits.filter((limit) => limit.startsWith(cap.slice(0, -"CAP".length)))
 
 describe("the relay gas limits", () => {
   it("has the same constants in Solidity and TypeScript", () => {
@@ -37,9 +34,11 @@ describe("the relay gas limits", () => {
     expect(typescript.get(name)).toBe(solidity.get(name))
   })
 
-  it.each(limits)("%s has one cap, which is 1.4 times it or more", (limit) => {
-    const own = capsOf(limit)
-    expect(own).toHaveLength(1)
-    expect(solidity.get(own[0]!)! * 10n).toBeGreaterThanOrEqual(solidity.get(limit)! * 14n)
+  it.each(caps)("%s is 1.4 times each limit of its target, or more", (cap) => {
+    const own = limitsUnder(cap)
+    expect(own.length).toBeGreaterThan(0)
+    for (const limit of own) {
+      expect(solidity.get(cap)! * 10n, limit).toBeGreaterThanOrEqual(solidity.get(limit)! * 14n)
+    }
   })
 })

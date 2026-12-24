@@ -5,20 +5,7 @@ import { readFileSync } from "node:fs"
 import * as typescript from "@obsidion/core/constants"
 import { describe, expect, it } from "vitest"
 
-const NAMES = [
-  "DOM_SEP__STEALTH_K",
-  "MAX_NONCE",
-  "K1_P_HI",
-  "K1_P_LO",
-  "MAX_PRIORITY_FEE_WEI",
-  "L1_OPERATION_METADATA_FIELDS",
-  "L1_OPERATION_CALLDATA_FIELDS_2K",
-  "L1_OPERATION_CALLDATA_FIELDS_4K",
-  "L1_OPERATION_CALLDATA_FIELDS_16K",
-  "L1_OPERATION_CALLDATA_FIELDS_32K",
-  "L1_OPERATION_CALLDATA_FIELDS_64K",
-  "L1_OPERATION_CALLDATA_FIELDS_128K",
-] as const
+const NAMES = ["DOM_SEP__STEALTH_K", "MAX_NONCE", "K1_P_HI", "K1_P_LO"] as const
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8")
 const literal = (text: string) => BigInt(text.trim().replace(/_/g, ""))

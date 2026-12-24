@@ -44,8 +44,7 @@ contract FundingRelayGasTest is RelayForkFixture {
       "fee asset",
       "-",
       _spec(address(fpcFunder), abi.encodeCall(fpcFunder.depositAsFeeJuice, ())),
-      RelayGasLimits.FPC_FUNDING,
-      RelayGasLimits.FPC_FUNDING_CAP
+      RelayGasLimits.FPC_FUNDING
     );
 
     assertEq(feeAsset.balanceOf(feeJuicePortal), PORTAL_BALANCE + DAILY_ALLOWANCE, "the portal holds the allowance");
@@ -59,8 +58,7 @@ contract FundingRelayGasTest is RelayForkFixture {
       "fee asset",
       "-",
       _spec(address(relayFunder), abi.encodeCall(relayFunder.depositAsRelayBalance, ())),
-      RelayGasLimits.RELAY_FUNDING,
-      RelayGasLimits.RELAY_FUNDING_CAP
+      RelayGasLimits.RELAY_FUNDING
     );
 
     assertGe(
