@@ -75,10 +75,8 @@ What every change to the build or the tests holds to. A change that breaks one s
 
 Where the suite falls short today: the Postgres suites (`account-service`'s and `zkmoney-api`'s `test:pg`,
 the web wallet's `test:reports`) need a real Postgres beside them, which CI3 starts as a compose project
-(`scripts/postgres-suite.sh`) rather than the test, and the metadata settlement suite opens
-loopback ports (`LIGHT_NODE_HTTP`) for its relayer's child process. Besides the E2E world's snapshot,
-the light node restores a checked-in L1 fixture, and light suites that share a setup snapshot it once
-per run.
+(`scripts/postgres-suite.sh`) rather than the test. Besides the E2E world's snapshot, the light node
+restores a checked-in L1 fixture, and light suites that share a setup snapshot it once per run.
 
 ## In CI
 
@@ -177,7 +175,7 @@ with GNU parallel, slowest kinds first, and writes each command's output and exi
 | A sandbox-env `*.sandbox.test.ts` | Its own E2E world in the test process, which also mines its L2 blocks on a timer. |
 | A package typecheck, a repository check | As the package defines it. |
 | A Postgres suite (`test:pg`, the web wallet's `test:reports`) | A disposable Postgres 16 beside it, as a CI3 compose project (`scripts/postgres-suite.sh`), on the host's network: a project network's interface would make the E2E tests' browsers drop requests. The suite reads `TEST_DATABASE_URL` and runs no docker. |
-| An app e2e suite (`packages/app-e2e`, `ci-full` and pushes to `main` only) | Its own anvil (the Aztec toolchain's) and an in-process Aztec node, as upstream's e2e setup starts them, in a container with only loopback (CI3's `ISOLATE=1`). A suite on the light node (`*.light.test.ts`, `vitest.light.config.ts`) runs instead on its own light node and L1 sim in the test process, as the chain suites do, with no anvil. `app-deps` builds Oxide's bridge e2e harness, which the suites build on, so the package's typecheck runs in this kind too. The inter-rollup migration suite (`src/inter_rollup.migration.ts`) keeps the network (CI3's `NET=1`): its current-code source stages from the checkout and fetches the toolchain's solc and Barretenberg's reference strings when they are not cached, and its pinned older source is the copy of Oxide's private release that `v5-deps` fetches with the token. The resolver gateway's suite (`src/resolver_service.test.ts`) needs a Redis, as its rate limiter is fleet-wide, so it runs beside a disposable Valkey as a CI3 compose project on the host's network, like the Postgres suites (`scripts/valkey-suite.sh`); its container mounts `$HOME`, which holds the toolchain, as an `ISOLATE=1` container does. The relayer's suites that start their own anvil (`packages/backend/oxide-relayer`, `*.anvil.test.ts`) run in this kind too, on the same anvil. |
+| An app e2e suite (`packages/app-e2e`, `ci-full` and pushes to `main` only) | Its own anvil (the Aztec toolchain's) and an in-process Aztec node, as upstream's e2e setup starts them, in a container with only loopback (CI3's `ISOLATE=1`). A suite on the light node (`*.light.test.ts`, `vitest.light.config.ts`) runs instead on its own light node and L1 sim in the test process, as the chain suites do, with no anvil. `app-deps` builds Oxide's bridge e2e harness, which the suites build on, so the package's typecheck runs in this kind too. The inter-rollup migration suite (`src/inter_rollup.migration.ts`) keeps the network (CI3's `NET=1`): its current-code source stages from the checkout and fetches the toolchain's solc and Barretenberg's reference strings when they are not cached, and its pinned older source is the copy of Oxide's private release that `v5-deps` fetches with the token. The resolver gateway's suite (`src/resolver_service.test.ts`) needs a Redis, as its rate limiter is fleet-wide, so it runs beside a disposable Valkey as a CI3 compose project on the host's network, like the Postgres suites (`scripts/valkey-suite.sh`); its container mounts `$HOME`, which holds the toolchain, as an `ISOLATE=1` container does. app-client's suites that start their own anvil (`packages/app-client`, `*.anvil.test.ts`) run in this kind too, on the same anvil. |
 | The v5 migration suite (`ci-full` and pushes to `main` only) | A local network (`aztec start --local-network`) in a container of its own: a CI3 compose project on the host's network, like the Postgres suites (`packages/front-core/scripts/v5-migration`). It reads the v5 bundle and Oxide's v5 source runner that the `v5-deps` target fetches. |
 
 Vitest runs with `--experimental.fsModuleCache`, so a source file is transformed once for every
@@ -192,15 +190,17 @@ would rewrite.
   L1 sim restored from a snapshot of Aztec's L1 contracts as the local network deploys them
   (`fixtures/aztec-l1.json`). The snapshot holds two such deployments, each with its own registry,
   as two local networks on one anvil: a migration test starts a second light node on the other one
-  (`otherRollup`), and the others never see it. The metadata settlement suite's relayer is a child
-  process, so that suite's node and L1 also listen on local ports (`LIGHT_NODE_HTTP`).
+  (`otherRollup`), and the others never see it.
 - **The L1 sim** (`@obsidion/l1-sim`) is an `@ethereumjs/vm` chain behind an EIP-1193 provider or
   a local JSON-RPC URL. It mines each transaction as it arrives, or with automine off pools it for
   the next mine as anvil does, and answers anvil's cheat codes.
 - **The E2E world** (`packages/tooling/sandbox-env/scripts/e2e-world`) is the sandbox's services
-  (enclave, config service, account service on PGlite, resolver, relayer, fixture coordinator)
-  around a light node, all in the test's process at placeholder origins (`*.e2e.invalid`): a
-  Playwright worker, or the Vitest worker of a sandbox-env sandbox suite.
+  (enclave, config service, account service on PGlite, resolver, aztec-relay's relayer, fixture
+  coordinator) around a light node, all in the test's process at placeholder origins
+  (`*.e2e.invalid`): a Playwright worker, or the Vitest worker of a sandbox-env sandbox suite.
+  The relayer serves the snapshot's RelayLedger and RelayVault and runs a relay request as soon as
+  its block lands, and the mock enclave signs each Oxide withdrawal it finalizes. It screens
+  nothing: the L1 sim traces no transfer.
   Its L1 starts with the mainnet accounts and slots the forge fork suites recorded
   (`packages/l1-contracts/solidity/test/fixtures/fork`), so the deploy binds mainnet's DAI and Sky
   and deploys the executor with adapters bound to mainnet's contracts, as on a mainnet fork, with no

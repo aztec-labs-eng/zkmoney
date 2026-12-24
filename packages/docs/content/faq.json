@@ -18,7 +18,7 @@
     "status": "published",
     "group": "using",
     "question": "Does zk.money charge fees?",
-    "answer": "zk.money pays the network fees for up to 100 of your transactions a day, so payments inside zk.money are free.\n\nA deposit costs $0.40 and a withdrawal costs $0.20. zk.money deducts each fee from the amount you deposit or withdraw.\n\nYour first deposit also claims your [tag](/docs/glossary#tag). zk.money asks for $1 if you keep a random tag, or $5 if you choose your own. Part of that deposit pays for registration, and the rest becomes your opening balance.\n\n[Fees](/docs/fees) lists every fee, including fees for ETH in Investments and when a chosen tag is free."
+    "answer": "zk.money pays the network fees for your transactions out of a daily allowance, so payments inside zk.money are free.\n\nA deposit costs $0.40 and a withdrawal costs $0.20. zk.money deducts each fee from the amount you deposit or withdraw.\n\nYour first deposit also claims your [tag](/docs/glossary#tag). zk.money asks for $1 if you keep a random tag, or $5 if you choose your own. Part of that deposit pays for registration, and the rest becomes your opening balance.\n\n[Fees](/docs/fees) lists every fee, including fees for ETH in Investments and when a chosen tag is free."
   },
   {
     "id": "which-tokens",

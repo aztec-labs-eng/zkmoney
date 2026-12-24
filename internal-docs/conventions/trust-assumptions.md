@@ -24,7 +24,7 @@ The wallet trusts the device it runs on: its operating system, browser, browser 
 
 zk.money owns the Oxide periphery: the resolver, the relayers, the SIPAs, the migration subsidies and the forwarding table. These assumptions came with it from Oxide's [trust model](https://github.com/aztec-labs-eng/oxide/blob/main/engineering-design-docs/trust_model.md), which keeps the assumptions of the bridges.
 
-- Resolver operators are trusted only for the liveness of name resolution. They do not broadcast or announce funded SIPAs. The recipient wallet finds its SIPAs with its own key and broadcasts their sweeps.
+- Resolver operators are trusted only for the liveness of name resolution. They do not broadcast or announce funded SIPAs. The recipient wallet finds its SIPAs with its own key and requests their sweeps.
 - A depositor accepts the resolver-selected SIPA configuration of an otherwise valid resolution by funding the address. The address commits to the pool, the pinned fee, and the routing. Proof, identity, recovery-key, and address-binding checks in the resolver are not part of that acceptance.
 - Resolver deposits retain a recovery path.
 - A deposit sent to a SIPA address on another EVM chain stays recoverable with the account bootstrap key.

@@ -21,7 +21,7 @@ Each step runs only after the one before succeeds. A failed scheduled run posts 
 
 - `oxidePeriphery.nightly` in `targets/<target>.json`: the feature keys of the app.
 - Oxide's `bridges/current.json` and bridges file under the target's `bridgeSite`: Oxide's deployment, its bridge IDs, tokens and Portals, its L2 and its Portal owner.
-- The target's shared seeds (`v6-dev` or `v6-staging`): the rows of the name-core seed are the bridges of the run, and the feature, fees and forwarding-table seeds.
+- The target's shared seeds (`v6-dev` or `v6-staging`): the rows of the name-core seed are the bridges of the run, and the feature, fees, relay and forwarding-table seeds.
 - `NAME_OWNER`, `DOMAIN_OWNER` and `RESOLVER_OPERATOR` from SSM.
 - The current app deployment: the one that `manifest/v6/<environment>/apps/current.json` in the config-service bucket names, and the records of its name-core and forwarding table. A missing file means there is none.
 - The build's OperationExecutor, ForwardingTable and Broadcaster artifacts.
@@ -37,7 +37,7 @@ Oxide's deployment and bridge IDs are given. Every zk.money unit's ID is `<seed>
 | `acc` | The L1, the name owner, the domain owner, and the accounts seed when it adopts contracts |
 | `nc` | Its accounts and the name owner |
 | `rop` | Its accounts and the operator |
-| `fee` | The L1, the L2, the Portal owner, the ClaimFPC, the fee asset, the converter, and the pool terms other than the minimum |
+| `fee` | The L1, the L2, the Portal owner, the ClaimFPC's seed, the fee asset, the converter, the relay vault, and each funder's pool terms other than the minimum |
 | `ftb` | The name owner, the L2, the beneficiary row, the table's initcode, the rows, and the table it replaces |
 | `dep` | Its accounts, its bridges and features, and the deployment it replaces |
 
