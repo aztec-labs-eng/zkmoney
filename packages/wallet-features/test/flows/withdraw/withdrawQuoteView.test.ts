@@ -426,12 +426,17 @@ describe("selectWithdrawQuote: a verified ceiling", () => {
     expect(v.valid).toBe(problem === undefined)
   })
 
+  /** Standard's quote for a user who passes on Faster's offer. */
+  const passed = { ...standard, offer: OFFER }
+
   describe.each([
-    { speed: "Standard", priced: standard, fee: FEE, proverTip: 0n, between: 1n },
-    { speed: "Faster", priced: faster, fee: FASTER_FEE, proverTip: OFFER.proverTip, between: 2n },
-  ])("at $speed", ({ priced, fee, proverTip, between }) => {
-    /** The most one part lands. */
+    { speed: "Standard", pick: "standard" as const, priced: passed, fee: FEE, between: 1n },
+    { speed: "Faster", pick: undefined, priced: faster, fee: FASTER_FEE, between: 2n },
+  ])("at $speed", ({ pick, priced, fee, between }) => {
+    const proverTip = fee - FEE
+    /** The most one part lands, and how many parts Faster lands it in. */
     const lands = NETWORK_MAX - fee
+    const landsFaster = fee < FASTER_FEE ? 2n : 1n
 
     it("totals the fee, the tips and what lands over four parts", () => {
       const count = 4n
@@ -439,7 +444,7 @@ describe("selectWithdrawQuote: a verified ceiling", () => {
       const part = NETWORK_MAX - CENT
       const total = part * count
       const received = total - fee * count
-      const v = selectWithdrawQuote(typedFrom(total), priced, verified)
+      const v = selectWithdrawQuote(typedFrom(total, { speed: pick }), priced, verified)
       expect(v.feeAtomic).toBe(fee * count)
       expect(v.wholeAtomic).toBe(fee * count)
       expect(v.reviewFeeAtomic).toBe(fee * count)
@@ -457,17 +462,18 @@ describe("selectWithdrawQuote: a verified ceiling", () => {
     })
 
     it.each([
-      ["From at the maximum", typedFrom(NETWORK_MAX), NETWORK_MAX, 1n],
-      ["From a cent over the maximum", typedFrom(NETWORK_MAX + CENT), NETWORK_MAX + CENT, 2n],
-      ["To at the most one part lands", typedTo(lands), NETWORK_MAX, 1n],
-      ["To a cent over what one part lands", typedTo(lands + CENT), lands + CENT + fee * 2n, 2n],
-      ["To between the speeds' thresholds", typedTo(BETWEEN), BETWEEN + fee * between, between],
-    ])("prices %s exactly", (_, s, from, count) => {
-      const v = selectWithdrawQuote(s, priced, verified)
+      ["From at the maximum", typedFrom(NETWORK_MAX), NETWORK_MAX, 1n, 1n],
+      ["From a cent over the maximum", typedFrom(NETWORK_MAX + CENT), NETWORK_MAX + CENT, 2n, 2n],
+      ["To at the most one part lands", typedTo(lands), NETWORK_MAX, 1n, landsFaster],
+      ["To a cent over that", typedTo(lands + CENT), lands + CENT + fee * 2n, 2n, 2n],
+      ["To between the speeds' thresholds", typedTo(BETWEEN), BETWEEN + fee * between, between, 2n],
+    ])("prices %s exactly", (_, s, from, count, fast) => {
+      const v = selectWithdrawQuote({ ...s, speed: pick }, priced, verified)
       expect(v.valid).toBe(true)
       const plan = v.plan()
       expect(plan).toMatchObject({ amountAtomic: from, receivedAtomic: from - fee * count })
       expect(plan?.parts?.count).toBe(count > 1n ? count : undefined)
+      expect(v.fastBurns).toBe(fast)
     })
   })
 
