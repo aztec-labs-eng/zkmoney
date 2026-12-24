@@ -29,6 +29,7 @@ import { answered, testQuery } from "../../support/query"
 import { createWalletPrompt } from "@obsidion/front-core"
 import type { L1WalletView } from "@obsidion/front-core"
 import { testPlatform } from "../../support/page"
+import { DEMO_TX_AMOUNT_CAP as CAP } from "../../../src/dev/fakeL1Rpc"
 
 const ACCOUNT = `0x${"a1".repeat(20)}` as Address
 const ADDRESS = `0x${"5e".repeat(20)}` as Address
@@ -37,7 +38,6 @@ const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" as Address
 const DAI = FAKE_ACTIVE_KEY.token as Address
 const dai = (display: string) => parseUnits(display, 18)
 const SHOWN_FEE = "0.4"
-const CAP = dai("5166")
 const token = {
   address: DAI,
   symbol: "DAI",

@@ -31,6 +31,7 @@ import {
   type AccountKit,
 } from "@obsidion/front-core"
 import { LIMIT, LIMIT_USD } from "../../support/publicLimit"
+import { DEMO_TX_AMOUNT_CAP as TX_AMOUNT_CAP } from "../../../src/dev/fakeL1Rpc"
 import {
   sendLikeTheWallet,
   watchWalletDb,
@@ -39,7 +40,6 @@ import {
 import { operationRecord, testOperations } from "../../support/operations"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
-const TX_AMOUNT_CAP = 5166n * 10n ** 18n
 // The tip a swap commits to is whatever the confirm step's simulation said; the gateway takes it as given.
 const RELAYER_TIP = 3n * 10n ** 18n
 const SWAP_COMMIT = { relayerTip: RELAYER_TIP, amountOut: 96_000_000n, decimals: 6 }

@@ -19,6 +19,7 @@ import { DEFAULT_CONTRACTS, WITHDRAWAL_FEES, WITHDRAW_RELAYER_TIP } from "@obsid
 import { WalletError } from "@obsidion/core/errors"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
+import { DEMO_TX_AMOUNT_CAP as TX_AMOUNT_CAP } from "../../../../src/dev/fakeL1Rpc"
 import {
   sendLikeTheWallet,
   watchWalletDb,
@@ -44,7 +45,6 @@ const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
 // The claimer's Oxide account, as the stubbed account factory predicts it.
 const ACCOUNT = `0x${"ac".repeat(20)}` as Address
-const TX_AMOUNT_CAP = 5166n * 10n ** 18n
 /** The source executor's withdrawal fee. */
 const FEE = parseUnits("0.1", 18)
 const PORTAL = `0x${"70".repeat(20)}`

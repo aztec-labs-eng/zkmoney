@@ -23,6 +23,7 @@ import {
   tokenOption,
   twoRowTokens,
 } from "../../support/depositTokens"
+import { DEMO_TX_AMOUNT_CAP as TX_AMOUNT_CAP } from "../../../src/dev/fakeL1Rpc"
 import { fmt } from "../../../src/lib/fmt"
 import { tokenFigure } from "../../../src/ui/parts/format"
 import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
@@ -59,7 +60,6 @@ const deposit = vi.fn(
 )
 
 const useL1TokenBalance = vi.hoisted(() => vi.fn())
-const TX_AMOUNT_CAP = vi.hoisted(() => 5166n * 10n ** 18n)
 const rowCap = vi.hoisted(() => ({ asked: [] as (string | undefined)[], twoRows: false }))
 vi.mock("../../../../wallet-features/src/flows/token/useTxAmountCap", () => ({
   useTxAmountCap: () => TX_AMOUNT_CAP,
@@ -392,7 +392,7 @@ describe("DepositFromWalletModal", () => {
 
   it("checks the credit against the protocol ceiling separately from the published limit", async () => {
     // A valuation under a dollar puts the published limit above the ceiling, so only the ceiling
-    // stops 5,166.01; the correction names no figure for it.
+    // stops a cent over it; the correction names no figure for it.
     const cheap: UsdValuation = { source: "test", usdPerToken: { numerator: 4n, denominator: 10n } }
     balance.current = holds(String(2 * LIMIT))
     await render("0.5", token, cheap)
@@ -402,7 +402,7 @@ describe("DepositFromWalletModal", () => {
     expect(button("Review").disabled).toBe(true)
     const notice = container.querySelector('[data-testid="limit-notice"]')!
     expect(notice.textContent).toContain("Over the network's maximum per deposit")
-    expect(notice.textContent).not.toMatch(/5,?166/)
+    expect(notice.textContent!.replaceAll(",", "")).not.toContain(formatUnits(TX_AMOUNT_CAP, 18))
     await act(async () => button("Use maximum").click())
     expect(receiveInput().value).toBe(formatUnits(TX_AMOUNT_CAP, 18))
   })

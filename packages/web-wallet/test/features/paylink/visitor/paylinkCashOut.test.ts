@@ -11,6 +11,7 @@ import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "vie
 import { WITHDRAWAL_FEES, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
+import { DEMO_TX_AMOUNT_CAP } from "../../../../src/dev/fakeL1Rpc"
 import {
   sendLikeTheWallet,
   watchWalletDb,
@@ -139,7 +140,7 @@ beforeEach(() => {
   const page = testPage(fakeAuth())
   assignReads(page.chain, {
     oxideTuple,
-    txAmountCap: async () => 5166n * 10n ** 18n,
+    txAmountCap: async () => DEMO_TX_AMOUNT_CAP,
     tokenImmutablesOf: async () => ({ symbol: "DAI", decimals: 18 }),
     withdrawalExecutorAt: EXECUTORS.withdrawalExecutorAt,
     multiStepExecutor: multiStep,

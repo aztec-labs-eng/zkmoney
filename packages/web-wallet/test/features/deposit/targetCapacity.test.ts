@@ -16,6 +16,7 @@ import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
 import type { OxideBridge } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { defaultConfig, testPage } from "../../support/page"
+import { DEMO_TX_AMOUNT_CAP as CAP } from "../../../src/dev/fakeL1Rpc"
 
 const DAI = getAddress(`0x${"da".repeat(20)}`)
 const SUSDS = getAddress(`0x${"5d".repeat(20)}`)
@@ -25,7 +26,6 @@ const BENEFICIARY = getAddress(`0x${"be".repeat(20)}`)
 const FACTORY = getAddress(`0x${"df".repeat(20)}`)
 const TIP = 200_000_000_000_000_000n
 const BENEFICIARY_FEE = 50_000_000_000_000_000n
-const CAP = 5166n * 10n ** 18n
 
 let next = 1
 /** A forwarding table no earlier case read, so no terms are remembered for it. */

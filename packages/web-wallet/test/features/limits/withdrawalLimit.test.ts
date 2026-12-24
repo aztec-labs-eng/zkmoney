@@ -11,11 +11,10 @@ import {
   withdrawalMaxAtomic,
 } from "@obsidion/wallet-features/limits/withdrawalLimit"
 import { LIMIT, LIMIT_USD } from "../../support/publicLimit"
+import { DEMO_TX_AMOUNT_CAP as CAP } from "../../../src/dev/fakeL1Rpc"
 import { errorMessage } from "../../../src/errors/catalog"
 
 const LIMIT_ATOMIC = parseUnits(String(LIMIT), 18)
-/** The source portal's `TX_AMOUNT_CAP()`, as the oxide deployments set it. */
-const CAP = parseUnits("5166", 18)
 
 describe("withdrawalLimitProblem", () => {
   it(`admits a burn of exactly ${LIMIT_USD} and refuses one atomic unit more`, () => {

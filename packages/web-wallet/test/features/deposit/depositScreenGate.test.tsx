@@ -13,6 +13,7 @@ import {
 import { ScreeningProvider } from "@obsidion/front-core/react"
 import type { Hex } from "viem"
 import { testScreenings, closeTestSession, pageRoot } from "../../support/page"
+import { DEMO_TX_AMOUNT_CAP } from "../../../src/dev/fakeL1Rpc"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
@@ -52,7 +53,7 @@ vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (impor
       fee: "0.25",
       token: MANIFEST_TOKEN,
       sweepFeeAtomic: 250_000_000_000_000_000n,
-      txAmountCap: 5166n * 10n ** 18n,
+      txAmountCap: DEMO_TX_AMOUNT_CAP,
     }),
   )
 })
