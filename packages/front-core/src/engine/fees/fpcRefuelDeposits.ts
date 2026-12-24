@@ -135,12 +135,12 @@ export class FpcRefuelDeposits {
    * The skim deposits that wait for their claim, each with the fee-per-gas its `refuel` declares
    * when it is worth claiming now. Only skim deposits carry the hash of the FPC's claim secret, and
    * `refuel` caps its fee at the deposit it claims, so a deposit is worth claiming when it can pay
-   * for its claim at the market fee, or at the FPC's fee-per-gas (`claimFpcRefuelFees`). One that
-   * can't yet waits for `WAIT_BLOCKS`, since the base fee may fall. After that it holds no scan, so
-   * a deposit too small to ever pay for its claim can't stall them.
+   * for its claim at the market fee (`claimFpcRefuelFees`). One that can't yet waits for
+   * `WAIT_BLOCKS`, since the base fee may fall. After that it holds no scan, so a deposit too small
+   * to ever pay for its claim can't stall them.
    */
   private async waiting(fpc: FpcRefuelTarget, logs: DepositLog[], head: bigint) {
-    const [{ claimSecret: secret, maxFeesPerGas: fpcFees }, baseFees] = await Promise.all([
+    const [{ claimSecret: secret }, baseFees] = await Promise.all([
       this.claims.refuelConfig(fpc),
       getBlockBaseMaxFees(this.node),
     ])
@@ -156,7 +156,7 @@ export class FpcRefuelDeposits {
       .map(({ blockNumber, args }) => ({
         blockNumber,
         args,
-        maxFeesPerGas: claimFpcRefuelFees(args.amount, fpcFees, baseFees),
+        maxFeesPerGas: claimFpcRefuelFees(args.amount, baseFees),
       }))
       .filter((deposit) => deposit.maxFeesPerGas || deposit.blockNumber + WAIT_BLOCKS > head)
     const messageHashes = waiting.map(({ args }) => Fr.fromHexString(args.key))

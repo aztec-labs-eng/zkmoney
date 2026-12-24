@@ -119,7 +119,7 @@ function fakeClient(state: { nonce: bigint; keys: AuthKeyEntry[] }): PublicClien
         throw new Error(`unexpected read ${params.functionName}`)
     }
   })
-  const estimateGas = vi.fn(async () => 1_200_000n)
+  const estimateGas = vi.fn(async () => 520_000n)
   return { chain: { id: CHAIN_ID }, readContract, estimateGas } as unknown as PublicClient
 }
 

@@ -17,8 +17,8 @@ export function retryableStop(record: MetadataMigrationRecord | null): boolean {
 }
 
 /**
- * A halt the user's start cannot clear, so the run waits for a report. An `account` halt on a run
- * that can start over, such as one an earlier version left, prepares again instead.
+ * A halt the user's start cannot clear, so the run waits for a report. An older build's `account`
+ * halt on a run that can start over prepares again instead.
  */
 export function hardHalt(record: MetadataMigrationRecord | null): boolean {
   return !!record?.halt && (record.halt !== "account" || !restartable(record))
@@ -42,7 +42,7 @@ export async function runMetadataMigration(
     observeOnly?: boolean
     /**
      * A run the user did not start that carries a published plan to the end: it sends, but stops
-     * for the user rather than prepare, sign a consent or broadcast a bootstrap.
+     * for the user rather than prepare, sign a consent or ask for the first account update.
      */
     promptless?: boolean
     /** Runs each step that sends one transaction, as the operation it names to the step. */

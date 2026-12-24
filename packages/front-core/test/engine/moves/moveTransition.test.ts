@@ -90,14 +90,15 @@ describe("moveTransition", () => {
   })
 
   it("keeps the quote's figures, not what else the reads returned", () => {
-    const quote = { ...built.quote, gasUsed: 9n }
+    const quote = { ...built.quote, fee: 9n }
     const created = moveTransition(undefined, { type: "built", record: { ...built, quote } })
     expect(created?.quote).toEqual(built.quote)
     // A move out also quotes what its whole burn redeems for.
     const out = { ...built.quote, burnOut: 99n }
+    const priced = { ...out, fee: 9n }
     const moved = moveTransition(undefined, {
       type: "built",
-      record: { ...built, quote: { ...out, gasUsed: 9n } },
+      record: { ...built, quote: priced },
     })
     expect(moved?.quote).toEqual(out)
   })
@@ -174,7 +175,7 @@ describe("moveTransition", () => {
   })
 
   it("keeps a migrated record's quote figures only, and adds no quote to one without", () => {
-    const quote = { ...built.quote, gasUsed: 9n }
+    const quote = { ...built.quote, fee: 9n }
     const migrated = (r: MoveRecord) =>
       moveTransition(undefined, { type: "migrated", record: r, at: NOW })
     expect(migrated({ ...record("burned"), quote })?.quote).toEqual(built.quote)

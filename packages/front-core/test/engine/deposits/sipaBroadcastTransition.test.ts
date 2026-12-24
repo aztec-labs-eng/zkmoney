@@ -40,7 +40,7 @@ const record = (broadcast?: SipaBroadcast): SipaDeposit => ({
   ...(broadcast ? { broadcast } : {}),
 })
 
-const owed: SipaDepositEvent = {
+const owed: Extract<SipaDepositEvent, { type: "broadcastOwed" }> = {
   type: "broadcastOwed",
   address: SIPA,
   owed: { kind: "deposit", source: { type: "slot" } },
@@ -95,6 +95,11 @@ const TABLE: [string, SipaDepositEvent, (from: BroadcastState | "none") => unkno
     // One in flight may carry no sweep, so it stays unmarked and is asked again once it lands.
     (from) => (from === "landed" || from === "queued" ? "queued" : undefined),
   ],
+  [
+    "broadcastReopened",
+    { type: "broadcastReopened" },
+    (from) => (from === "landed" ? "queued" : undefined),
+  ],
 ]
 
 describe("sipaDepositTransition: broadcasts", () => {
@@ -122,13 +127,13 @@ describe("sipaDepositTransition: broadcasts", () => {
   it("owes a broadcast whose Operation holds its hash as sent, and only moves an owed one's evidence", () => {
     const sent = sipaDepositTransition(
       undefined,
-      { ...owed, owed: { ...(owed as { owed: SipaBroadcast }).owed, operationId: "op" } },
+      { ...owed, owed: { ...owed.owed, operationId: "op" } },
       NOW,
     )
     expect(sent?.broadcast).toMatchObject({ state: "sent", operationId: "op" })
     const funded = sipaDepositTransition(
       record(job("queued", { failures: 3, retryAt: NOW + 9 })),
-      { ...owed, owed: { ...(owed as { owed: SipaBroadcast }).owed, fundedAt: 6 } },
+      { ...owed, owed: { ...owed.owed, fundedAt: 6 } },
       NOW,
     )
     expect(funded?.broadcast).toMatchObject({ fundedAt: 6, failures: 3, retryAt: undefined })
@@ -165,6 +170,57 @@ describe("sipaDepositTransition: broadcasts", () => {
   )("%s", (_name, from, tokens, event, want) => {
     const next = sipaDepositTransition(record(job(from, { tokens })), event, NOW)
     expect(next?.broadcast?.tokens).toEqual(want)
+  })
+
+  const RELAY = { token: A, requestId: `0x${"01".repeat(32)}`, deadline: 9, attempt: 0 } as const
+  const NEXT = { ...RELAY, requestId: `0x${"02".repeat(32)}`, attempt: 1 } as const
+  const OTHER = { ...RELAY, token: "0x00000000000000000000000000000000000000bb" } as const
+  it.each<[string, Partial<SipaBroadcast>, SipaDepositEvent, Partial<SipaBroadcast>]>([
+    [
+      "a send holds its requests apart until it lands",
+      { state: "proving", relays: [RELAY, OTHER] },
+      { type: "broadcastSent", tokens: [A], relays: [NEXT] },
+      { relays: [RELAY, OTHER], sentRelays: [NEXT] },
+    ],
+    [
+      "a landing takes each token's request from the send",
+      { state: "sent", relays: [RELAY, OTHER], sentRelays: [NEXT] },
+      { type: "broadcastLanded" },
+      { relays: [OTHER, NEXT], sentRelays: undefined },
+    ],
+    [
+      "a landing of a send that asked nothing records that it asked nothing",
+      { state: "sent", sentRelays: [] },
+      { type: "broadcastLanded" },
+      { relays: [], sentRelays: undefined },
+    ],
+    [
+      "a landing found on chain keeps what is on record",
+      { state: "queued", relays: [RELAY] },
+      { type: "broadcastLanded" },
+      { relays: [RELAY], sentRelays: undefined },
+    ],
+    [
+      "a failed send leaves the landed requests as they were",
+      { state: "sent", relays: [RELAY], sentRelays: [NEXT] },
+      { type: "broadcastFailed", failure: { code: "deposit.broadcastDropped" }, at: NOW },
+      { relays: [RELAY] },
+    ],
+    [
+      "a republish keeps the requests the next send reads",
+      { state: "landed", relays: [RELAY] },
+      { type: "broadcastRepublish", sinceBlock: 9, at: NOW },
+      { relays: [RELAY] },
+    ],
+    [
+      "a reopening keeps the requests, and none of its last attempt",
+      { state: "landed", relays: [RELAY], failures: 2 },
+      { type: "broadcastReopened" },
+      { relays: [RELAY], failures: 0, operationId: undefined },
+    ],
+  ])("%s", (_name, from, event, want) => {
+    const next = sipaDepositTransition(record(job(from.state ?? "queued", from)), event, NOW)
+    expect(next?.broadcast).toMatchObject(want)
   })
 
   it("lands a republished broadcast only from its block on, with its funds first", () => {

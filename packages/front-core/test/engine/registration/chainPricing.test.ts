@@ -1,5 +1,5 @@
 // @vitest-environment node
-/** The registration sweep fee, as the deployment's forwarding table prices it on L1. */
+/** What the deployment's forwarding table row demands of a registration's fee, read off L1. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   createPublicClient,
@@ -45,7 +45,7 @@ function l1Node() {
 }
 
 describe("chainPricing", () => {
-  it("reads the sweep fee off the fee token's registration row: its fee plus its tip", async () => {
+  it("reads the fee token's registration row: its fee plus its tip", async () => {
     const tuple = {
       rollupVersion: "1",
       forwardingTable: TABLE,
@@ -60,7 +60,7 @@ describe("chainPricing", () => {
       },
     } as unknown as RegistrationFacts
     const rows = l1Node()
-    await expect(chainPricing(() => page).sweepFee()).resolves.toBe(7n)
+    await expect(chainPricing(() => page).rowFee()).resolves.toBe(7n)
     expect(rows).toEqual([[getAddress(FEE_TOKEN), getAddress(REGISTRATION_FACTORY)]])
   })
 })

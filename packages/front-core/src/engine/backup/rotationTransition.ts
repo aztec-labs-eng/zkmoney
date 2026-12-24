@@ -67,7 +67,7 @@ export const sweepWatched = (record: Pick<BackupRotationRecord, "sweep">): boole
   record.sweep?.blockNumber !== undefined &&
   (record.sweep.recheck === undefined || record.sweep.recheck === "gone")
 
-/** Whether a reorg dropped the sweep and the relayer's re-sweep has yet to settle. */
+/** Whether a reorg dropped the sweep and it has yet to land again and settle. */
 export const sweepGone = (record: Pick<BackupRotationRecord, "sweep">): boolean =>
   record.sweep?.recheck === "gone"
 
@@ -192,7 +192,7 @@ export function cancellable(record: BackupRotationRecord, landing: boolean): boo
 /**
  * Whether the user may send the deposit address's money back out: from a stranded record, or a
  * damaged one that cannot be cancelled. A damaged record that can be cancelled is started over.
- * Never while the sweep is gone: that money is the relayer's to sweep again. The panel shows its
+ * Never while the sweep is gone: that money waits for it to land again. The panel shows its
  * recovery card on the same test, so it never offers what `noteRecovery` would refuse.
  */
 export const recoverable = (record: BackupRotationRecord, landing: boolean): boolean =>

@@ -1,10 +1,10 @@
 // @vitest-environment node
 /**
- * The faster option is offered whenever a nonzero tip can be quoted, whatever it saves. It offers
- * nothing when a quote fails or outruns its wait, at a zero tip, or past the tip cutoff, and it
- * re-quotes while a view offers it. A view shows only an offer younger than two refreshes, takes it
- * as settled only once no quote is out, and stops loading once a quote gives up or its own wait
- * ends.
+ * The faster option is offered whenever a nonzero price can be quoted, whatever it saves. It offers
+ * nothing when a quote fails or outruns its wait, at a zero price, past the tip cutoff, or while the
+ * latency tip is above the rail's cap, and it re-quotes while a view offers it. A view shows only an
+ * offer younger than two refreshes that the account can pay, takes it as settled only once no quote
+ * is out, and stops loading once a quote gives up or its own wait ends.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WithdrawalSpeedupEstimate } from "../../../src/core/services/bridge/withdrawalSpeedup"
@@ -24,14 +24,19 @@ import {
 import { createPace } from "@obsidion/core/cadence"
 import { queries, type QueryState } from "../../../src/engine/runtime/query"
 import { memoryStore } from "../../../src/engine/store/store"
+import { QUOTE } from "./releaseFixtures"
 
 const testQuery = () =>
   queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() })
 
 const TIP = 42n * 10n ** 16n
+const AZTEC = 10n ** 18n
+/** The most latency tip the rail lets a request offer. */
+const CAP = 400n * AZTEC
 const speedup = (seconds: number, pastTipCutoff = false): WithdrawalSpeedupEstimate => ({
   epoch: 10 as WithdrawalSpeedupEstimate["epoch"],
   checkpointIndex: 3,
+  standardAt: 1_800_002_700,
   standardEtaSeconds: 2_700,
   tippedEtaSeconds: 2_700 - seconds,
   worstSpeedupSeconds: seconds,
@@ -45,10 +50,13 @@ const tipQuote = (proverTip: bigint): ProverTipQuote => ({
   usdPerEth: 2_500n * 10n ** 8n,
 })
 const quotes =
-  (seconds: number, tip = TIP, pastTipCutoff = false) =>
+  (seconds: number, tip = TIP, pastTipCutoff = false, latencyTip = 12n * AZTEC) =>
   async (): Promise<FasterWithdrawalQuote> => ({
     estimate: speedup(seconds, pastTipCutoff),
     quote: tipQuote(tip),
+    relay: QUOTE,
+    latencyTip,
+    maxLatencyTip: CAP,
   })
 
 const flush = () => vi.advanceTimersByTimeAsync(0)
@@ -74,10 +82,19 @@ afterEach(() => {
 })
 
 describe("fasterOffers", () => {
-  it("offers a tip that saves nothing too, but none at a zero tip or past the tip cutoff", async () => {
+  it("offers a price that saves nothing too, but none at a zero price or past the tip cutoff", async () => {
     expect(offered(await offer(quotes(0)))?.worstSpeedupSeconds).toBe(0)
     expect(offered(await offer(quotes(1_200, 0n)))).toBeUndefined()
     expect(offered(await offer(quotes(1_200, TIP, true)))).toBeUndefined()
+  })
+
+  it("offers nothing while the latency tip is above the rail's cap, and the price up to it", async () => {
+    expect(offered(await offer(quotes(1_200, TIP, false, CAP)))).toMatchObject({
+      proverTip: TIP,
+      latencyTip: CAP,
+      relay: QUOTE,
+    })
+    expect(offered(await offer(quotes(1_200, TIP, false, CAP + 1n)))).toBeUndefined()
   })
 
   it("gives the standard ETA with or without a tip", async () => {
@@ -138,7 +155,7 @@ describe("fasterOffers", () => {
 
   it("re-quotes while offered, since waiting moves the burn later in its epoch", async () => {
     let seconds = 1_200
-    const entry = await offer(async () => ({ estimate: speedup(seconds), quote: tipQuote(TIP) }))
+    const entry = await offer(() => quotes(seconds)())
     expect(offered(entry)?.tippedEtaSeconds).toBe(1_500)
     seconds = 60
     await vi.advanceTimersByTimeAsync(SWAP_QUOTE_REFRESH_MS)
@@ -205,6 +222,21 @@ describe("shownOffer", () => {
     ],
   ] as const)("shows %s", (_, state, waitEndsAt, shown) => {
     expect(shownOffer(state, NOW, waitEndsAt)).toEqual(shown)
+  })
+
+  it("hides an offer the account can't pay, and keeps the standard ETA", () => {
+    const eta = { standardSeconds: 2_700 }
+    const state: QueryState<QuotedOffer> = {
+      status: "ready",
+      value: { offer: OFFER, eta, quotedAt: NOW },
+      refreshing: false,
+    }
+    expect(shownOffer(state, NOW, undefined, (offer) => offer !== OFFER)).toEqual({
+      offer: undefined,
+      eta,
+      current: false,
+      loading: false,
+    })
   })
 
   it("drops an offer within a second of two refreshes on the page's clocks, and not before", async () => {

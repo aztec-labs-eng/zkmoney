@@ -380,13 +380,15 @@ const sweepKept = (sweep: SweepSeen): NonNullable<BackupRotationRecord["sweep"]>
 
 /** The phases from the sweep on, where the sweep the record counts on is read again. */
 const AFTER_SWEEP: readonly BackupRotationPhase[] = ["swept", "rerooted", "moved", "done"]
+/** The phases of a change that counts as run, up to `done`. */
+const RAN: readonly BackupRotationPhase[] = ["swept", "installed", "rerooted", "moved"]
 
 /**
  * The counted sweep read again: a reorg may have moved it to another block or dropped it, and a
- * dropped one is swept again by the relayer. Dropped, or replaced by one not settled yet, reads
- * `gone`, or `lost` once no sweep came within `L1_SWEEP_RECHECK_DEPTH` blocks of the recorded one;
- * one seen and settled is kept as read, `deep` once that far behind the settled block. Nothing for
- * a sweep that reads as saved.
+ * dropped one returns to the mempool. Dropped, or landed again but not settled yet, reads `gone`,
+ * or `lost` once no sweep came within `L1_SWEEP_RECHECK_DEPTH` blocks of the recorded one; one seen
+ * and settled is kept as read, `deep` once that far behind the settled block. Nothing for a sweep
+ * that reads as saved.
  */
 async function recheckSweep(
   deps: RotationFlowDeps,
@@ -1229,7 +1231,7 @@ function moveAttempt(
  * `moved` → `done`: the signature and the envelope leave the record, and the salt once no funding
  * can land unswept, the deposit address holds nothing, read now, and the sweep is no longer re-read.
  * An attempt with money there and no sweep to take it parks over `done` as stranded, unless the
- * sweep is gone: that money waits for the relayer's re-sweep.
+ * sweep is gone: that money waits for the sweep to land again.
  */
 export async function finishRotation(
   deps: RotationFlowDeps,
@@ -1447,8 +1449,10 @@ async function reconcileFundings(
 
 /**
  * Runs the next step for a saved record, in a fixed order: the structural check, then what the
- * chain and the other stores already show, then the step the phase calls for. A read that cannot
- * complete leaves the record as it is. Without `prompt` a chunk's send stops at `approval`.
+ * chain and the other stores already show, then the step the phase calls for. A record that fails
+ * the check is parked as corrupt unless the chain shows its change applied: once that is settled,
+ * the record is installed, or goes on from the phase it reached. A read that cannot complete leaves
+ * the record as it is. Without `prompt` a chunk's send stops at `approval`.
  */
 export async function resumeRotation(
   deps: RotationFlowDeps,
@@ -1481,21 +1485,33 @@ async function resumeOnce(
   options: RunOptions,
 ): Promise<FlowResult | typeof MOVED> {
   let current = record
-  // A damaged record is not checked again: the check reads the same record and keys, so it would fail
-  // again and return before the record can end at `recovered`.
-  const rotation = current.attention === "corrupt" ? undefined : whole(current)
+  const rotation = whole(current)
+  // The chain shows a damaged record's change applied, so nothing is left for the check to guard.
+  let ran = false
   if (rotation) {
-    let verdict: PersistedRotationVerdict
-    try {
-      verdict = await deps.verify(rotation)
-    } catch (err) {
-      if (err instanceof VerificationUnavailableError)
-        return { record: current, wait: "unverifiable" }
-      throw err
+    // A parked record is not checked again: the check reads the same record and keys, so it would
+    // fail again.
+    const parked = current.attention === "corrupt"
+    let damaged = parked
+    if (!parked) {
+      try {
+        damaged = (await deps.verify(rotation)).verdict === "corrupt"
+      } catch (err) {
+        if (err instanceof VerificationUnavailableError)
+          return { record: current, wait: "unverifiable" }
+        throw err
+      }
     }
-    if (verdict.verdict === "corrupt") {
-      return {
-        record: await save(deps, current, { type: "parked", reason: "corrupt", basis: current }),
+    if (damaged) {
+      // A read that fails proves nothing, and never keeps a damaged record from its recovery.
+      const live = await bestEffort("unknown", readFundability(deps, rotation))
+      // The next settled block decides.
+      if (live === "applied-pending") return { record: current, wait: "applied-pending" }
+      ran = live === "applied"
+      if (!ran && !parked) {
+        return {
+          record: await save(deps, current, { type: "parked", reason: "corrupt", basis: current }),
+        }
       }
     }
   }
@@ -1541,6 +1557,10 @@ async function resumeOnce(
       watched = rechecking && sweepWatched({ sweep })
       if (burn && after === "published") {
         wait = "burn"
+      } else if (rotation && ran) {
+        // Installed, unless the record had counted the change as run.
+        if (!under || !RAN.includes(under))
+          outcome = { type: "installed", ...(await readInstalled(deps, rotation)) }
       } else if (rotation && beforeSweep) {
         const seen = await deps.l1.sweep(sipa, fromBlock)
         // A published record's own wait is the user's: what settles on its own returns a polled one.
@@ -1571,7 +1591,7 @@ async function resumeOnce(
       }
     }
     const finished = snapshot.phase === "done" || snapshot.phase === "recovered"
-    // Money at the address while the sweep is gone waits for the re-sweep: not held.
+    // Money at the address while the sweep is gone waits for it to land again: not held.
     const held = finished && !sweepGone({ sweep }) && (await depositHeld(deps, sipa))
     try {
       current = await save(deps, snapshot, {
@@ -1593,6 +1613,9 @@ async function resumeOnce(
     if (wait) return watching({ record: current, wait, ...(soon && { soon }) })
     // Nothing on chain releases a stuck funding: a wait would have the driver re-check it forever.
     if (stuck) return watching({ record: current })
+    // The record had counted the change as run before its park: it goes on from the phase it left.
+    if (ran && !corrupt && current.attention === "corrupt")
+      current = await save(deps, current, { type: "lifted", basis: current })
     return watching(await step(deps, current, options))
   }
   return step(deps, current, options)
@@ -1642,7 +1665,7 @@ async function step(
  * recovery ends the attempt at `recovered` once the recovery is settled, unless the signed change ran
  * anyway: then the backup is installed and the attempt goes on. A finished attempt stays parked
  * while money may sit there, with nothing run twice. A paused move waits for the user; a corrupt
- * record waits until its money is recovered.
+ * record waits until its funds are recovered, or a resume reads its change applied.
  */
 async function resumeAttention(
   deps: RotationFlowDeps,
@@ -1708,8 +1731,8 @@ async function resumeAttention(
       return { record: await rerootRotation(deps, installed) }
     }
     case "corrupt": {
-      // A damaged record never moves on, and cancelling refuses it over a funding, so it would block
-      // every new add: once its money is recovered, end it.
+      // A damaged record moves on only once its change ran, and cancelling refuses it over a
+      // funding, so it would block every new add: once its funds are recovered, end it.
       if (finished) return { record }
       // Read the recovery before the balance: the panel re-checks a damaged record only while this
       // returns a `wait`, so a recovery still settling must return one.
@@ -1806,7 +1829,7 @@ async function nothingLanding(
 /**
  * A finished attempt parked over money at its deposit address returns to its phase once nothing can
  * land there, nothing is held and a recovery that took it is settled; the salt leaves with it. It
- * returns at once while the sweep is gone: that money waits for the re-sweep, and the salt stays.
+ * returns at once while the sweep is gone: that money waits for it to land again, and the salt stays.
  */
 async function strandedStanding(
   deps: RotationFlowDeps,
@@ -1827,7 +1850,7 @@ async function strandedStanding(
 /**
  * A finished attempt with money that may sit at its deposit address is reported: a funding on L2
  * with no sweep to take it, money held after the change ran, or money at the address now. Not while
- * the sweep is gone: that money waits for the re-sweep.
+ * the sweep is gone: that money waits for it to land again.
  */
 async function lateFunding(
   deps: RotationFlowDeps,

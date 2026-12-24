@@ -23,8 +23,9 @@ export type MovePhase =
 
 /** What a move was priced at when built, in base units. */
 export interface MoveQuote {
-  /** What the route keeps: the burn less both tips and the bridge fee. */
+  /** What the route keeps: the burn less what it pays in fees and tips. */
   routed: bigint
+  /** What the burn's payload pays its release's sender: zero where its tx requests the release. */
   relayerTip: bigint
   /**
    * What the conversion returns, and the floor the route holds it to. On a swap: what the
@@ -37,7 +38,7 @@ export interface MoveQuote {
   minOut: bigint
   /**
    * Moving out, what the whole burn redeems for at the quoted rate, where the terms step redeems
-   * only `routed` because the tip came off in shares first.
+   * only `routed` because what the burn pays comes off in shares first.
    */
   burnOut?: bigint
   /**

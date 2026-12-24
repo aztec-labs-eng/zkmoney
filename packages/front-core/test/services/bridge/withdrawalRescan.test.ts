@@ -5,6 +5,7 @@ import { getAddress, type Hash, type Hex } from "viem"
 import { bridgeRefundEscrowAddress, type ScannedWithdrawEvent } from "@obsidion/sdk"
 import { createWithdrawals, type Withdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import { rebuildWithdrawals } from "../../../src/core/services/bridge/withdrawalRescan"
+import { offersReleaseTip } from "../../../src/core/services/bridge/withdrawalAmounts"
 import {
   canBuildRelease,
   executorRecoveryNonce,
@@ -161,8 +162,8 @@ describe("rebuildWithdrawals", () => {
       recipientProvenance: "saved-recipient",
     })
     expect(direct.swapOutput).toBeUndefined()
-    // A burn through an executor that takes no fee records none.
-    expect(direct.withdrawalFee).toBeUndefined()
+    // The payload names the fee, so a burn through an executor that takes none records zero.
+    expect(direct.withdrawalFee).toBe("0")
     expect(releaseRecipient(direct)).toBe(RECIPIENT)
     const flags = await Promise.all([DIRECT_TX, OTHER_TX].map((tx) => store.byHash(tx)))
     expect(flags.map((record) => record!.toEscrow)).toEqual([undefined, true])
@@ -362,10 +363,11 @@ describe("rebuildWithdrawals", () => {
       const record = (await store.byHash(txHash))!
       expect(record).toMatchObject({
         recipient: RECIPIENT,
-        relayerTip: "0",
         deployment: { executor: EXECUTOR },
         ...expected,
       })
+      // The route's release paid the tip, so the burn itself names none.
+      expect(record.relayerTip).toBeUndefined()
       expect(releaseRecipient(record)).toBe(EXECUTOR)
       if (recoveryNonce) expect(executorRecoveryNonce(record)).toBe(recoveryNonce)
     },
@@ -400,6 +402,31 @@ describe("rebuildWithdrawals", () => {
     const own = (await rebuilt())!
     expect(own.source).toBeUndefined()
     expect(own.finalizationRequest).toBeUndefined()
+  })
+
+  it("rebuilds a burn whose payload offers no tip with its fee and no tip, on any route", async () => {
+    const store = await newStore()
+    const swap = executorRoutes.find(({ route }) => route === "swap to ETH")!
+    const fee = 2n * 10n ** 17n
+    await rebuildWithdrawals({
+      now: () => Date.now(),
+      networkId: "0xnet",
+      source: makeSource([
+        { ...EVENTS[1]!, relayerTip: 0n, withdrawalFee: fee, proverTip: 0n },
+        { ...EVENTS[0]!, relayerTip: 0n, withdrawalFee: fee, proverTip: 0n, ...swap.event },
+      ]),
+      store,
+      tokenSymbol: "DAI",
+      tokenDecimals: 18,
+      deployment: DEPLOYMENT,
+    })
+    for (const txHash of [DIRECT_TX, OTHER_TX]) {
+      const record = (await store.byHash(txHash))!
+      expect(record.withdrawalFee).toBe(fee.toString())
+      expect(record.relayerTip).toBeUndefined()
+      expect(record.swapRelayerTip).toBeUndefined()
+      expect(offersReleaseTip(record)).toBe(false)
+    }
   })
 
   it.each([
