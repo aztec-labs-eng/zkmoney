@@ -1,14 +1,23 @@
 /** An account that may withdraw over the published limit, and what its withdrawals did. */
 import type { Address, Hex } from "viem"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import type { HeldCredential } from "@obsidion/sdk"
+import type { WithdrawalRecord } from "@obsidion/front-core"
+import type { ClaimFpcAllowance, HeldCredential } from "@obsidion/sdk"
+import { openHandOffFlow } from "@obsidion/wallet-features/flows/operations/handOffFlow"
+import type { WithdrawStage } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import { CENT, type WithdrawPlan } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
 import {
+  openWithdrawFlow,
   sendPlan,
+  withdrawFlowDeps,
+  withdrawInitial,
+  type WithdrawInputs,
   type WithdrawScreenSession,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow"
 import { withdrawVerifiedCeiling } from "@obsidion/wallet-features/flows/withdrawVerified"
+import { withdrawalParts } from "@obsidion/wallet-features/limits/withdrawalParts"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { DEMO_TX_AMOUNT_CAP } from "../../src/dev/fakeL1Rpc"
 import { activeNamespace, switchSession } from "../../src/session/session"
@@ -65,6 +74,9 @@ export function openVerifiedPage(): void {
       features: { ...defaultConfig.features, verifiedDeposits: VERIFIED_PROFILE },
     },
   )
+  // Ticks at each read, so records sort by the order they began.
+  let now = Date.now()
+  page.now = () => ++now
   Object.assign(
     page.chain,
     fakeReads({
@@ -105,6 +117,18 @@ export const planOf = (debit: bigint, over: Partial<WithdrawPlan> = {}): Withdra
   ...over,
 })
 
+/** The review of a withdrawal that takes `messages`, equal unless `debit` says otherwise. */
+export const planInMessages = (
+  messages: number,
+  debit = BigInt(messages) * (NETWORK_MAX - CENT),
+  over: Partial<WithdrawPlan> = {},
+): WithdrawPlan =>
+  planOf(debit, {
+    receivedAtomic: debit - BigInt(messages) * MESSAGE_FEE,
+    parts: withdrawalParts(debit, NETWORK_MAX),
+    ...over,
+  })
+
 /** One message to Ethereum. Each exit has its own object, so one sent again is seen twice. */
 interface ExitMessage {
   recipient: string
@@ -142,12 +166,45 @@ export const NOTHING: Outcome = {
 const sum = (figures: readonly (bigint | string | undefined)[]) =>
   figures.reduce<bigint>((total, figure) => total + BigInt(figure ?? 0), 0n)
 
+/** An allowance with uses left, on a rail that renews daily. */
+export const ALLOWANCE = { subscribed: true, uses: 100, maxTx: 100, refillPeriod: 86_400 }
+
 export interface Given {
   credential?: HeldCredential | null
+  /** What the chain reads of the account's sponsored allowance. */
+  allowance?: ClaimFpcAllowance
+  /** Runs at each passkey prompt, counted from 1; a throw refuses it. */
+  onPrompt?: (prompt: number) => void
+  /** Runs once a prompt is answered, counted from 1; a throw rejects its signature. */
+  onSigned?: (prompt: number) => void
+  /** Runs at each sponsor read, with how many burns were asked for so far; a throw fails it. */
+  onSponsor?: (burns: number) => void
+  /** The burn that fails with {@link UNPROVEN} before it is sent, counted from 1. */
+  fails?: number
+  /** The burn that is sent and gets no receipt. */
+  unanswered?: number
+}
+
+/** What a burn that never goes out throws, and a prompt the user closed. */
+export const UNPROVEN = new Error("no proof")
+export const DISMISSED = new DOMException("dismissed", "NotAllowedError")
+/** What a signature the witness cannot carry throws. */
+export const UNSIGNED = new Error("client data too long")
+/** Throws `error` at the call numbered `at`. */
+export const throwAt = (at: number, error: Error) => (call: number) => {
+  if (call === at) throw error
 }
 
 /** The open session of an account holding `credential`, whose burns each mine as they are asked. */
-export function wallet({ credential = HELD }: Given = {}) {
+export function wallet({
+  credential = HELD,
+  allowance = ALLOWANCE,
+  onPrompt,
+  onSigned,
+  onSponsor,
+  fails,
+  unanswered,
+}: Given = {}) {
   const user = AztecAddress.fromStringUnsafe(`0x${"0a".repeat(32)}`)
   /** The passkey prompts and the burns the wallet asked for, in order, sent or not. */
   const asked: ("prompt" | "burn")[] = []
@@ -155,17 +212,33 @@ export function wallet({ credential = HELD }: Given = {}) {
   const submitted: ExitMessage[] = []
   const token = {
     fetchTokenInformation: async () => ({ symbol: "oxDAI", decimals: DEFAULT_DECIMALS }),
+    prepareSponsoredExits: async (
+      to: { toString(): string },
+      debits: readonly bigint[],
+      _sponsor: unknown,
+      { proverTip }: { proverTip?: bigint },
+    ) =>
+      debits.map((debit) => ({ intent: Fr.random(), message: exitMessage(to, debit, proverTip) })),
     exitToL1PrivateSponsored: async (
       to: { toString(): string },
       amount: string,
       _sponsor: unknown,
-      options: WalletSendOptions & { proverTip?: bigint },
+      options: WalletSendOptions & {
+        proverTip?: bigint
+        prepared?: { message: ExitMessage }
+        preauthorized?: unknown
+      },
     ) => {
-      const message = exitMessage(to, BigInt(amount), options.proverTip)
+      const message =
+        options.prepared?.message ?? exitMessage(to, BigInt(amount), options.proverTip)
+      if (message.debit !== BigInt(amount)) throw new Error("prepared for another burn")
       asked.push("burn")
-      const hash = txHash(count("burn"))
-      await createAuthWit()
+      const burn = count("burn")
+      const hash = txHash(burn)
+      if (!options.preauthorized) await createAuthWit()
+      if (burn === fails) throw UNPROVEN
       await sendLikeTheWallet(options, hash, () => void submitted.push(message))
+      if (burn === unanswered) throw new Error("fetch failed")
       return { txHash: hash, blockNumber: 42, amount: message.debit }
     },
   }
@@ -174,28 +247,58 @@ export function wallet({ credential = HELD }: Given = {}) {
     const { signing } = session.page.prover
     asked.push("prompt")
     signing.start()
+    try {
+      onPrompt?.(count("prompt"))
+    } catch (e) {
+      signing.end(true)
+      throw e
+    }
     signing.end()
+    onSigned?.(count("prompt"))
     return {}
   }
   const session = openTestSession({
     accountRecord: {},
     credential: answered(credential),
-    wallet: { networkId: "0xnet", node: {} },
-    account: { getAddress: () => user },
+    wallet: {
+      networkId: "0xnet",
+      node: { getTxReceipt: async () => ({ status: "pending" }) },
+      getChainInfo: async () => ({ chainId: new Fr(1), version: new Fr(1) }),
+    },
+    account: { getAddress: () => user, getAuthProvider: () => ({ createAuthWit }) },
     contractService: {},
     token,
-    sponsors: { context: async () => ({ fpcAddress: user, policy: {} } as never) },
+    sponsors: {
+      context: async () => {
+        onSponsor?.(count("burn"))
+        return { fpcAddress: user, policy: {} } as never
+      },
+    },
   })
   const screener = { screen: async () => ({ compliant: true }) } as never
+  const operations = () => session.operations.view.get().records
   return {
     session,
     asked,
-    send: (plan: WithdrawPlan) =>
-      sendPlan(session as WithdrawScreenSession, withdrawVerifiedCeiling(session))(
-        plan,
-        screener,
-        () => {},
-      ),
+    send: (
+      plan: WithdrawPlan,
+      onStage: (stage: WithdrawStage) => void = () => {},
+      onPart?: (record: WithdrawalRecord) => void,
+    ) =>
+      sendPlan(
+        session as WithdrawScreenSession,
+        withdrawVerifiedCeiling(session),
+        async () => allowance,
+      )(plan, screener, onStage, onPart),
+    operations,
+    /** The stored withdrawals in the order they began, each with its Operation's state. */
+    withdrawals: async () =>
+      [...(await session.withdrawals.all())]
+        .sort((a, b) => a.startTime - b.startTime)
+        .map((record) => ({
+          ...record,
+          operation: operations().find((op) => op.operationId === record.operationId)?.state,
+        })),
     outcome: async (): Promise<Outcome> => {
       const records = await session.withdrawals.all()
       const gross = sum(records.map((r) => r.rawAmount))
@@ -212,4 +315,46 @@ export function wallet({ credential = HELD }: Given = {}) {
       }
     },
   }
+}
+
+/**
+ * Submits `plan` from its review on the withdraw sheet, with the hand-off the status step shows.
+ * `given` takes the sheet's close, for a user who closes it on the way.
+ */
+export async function submitOnSheet(
+  plan: WithdrawPlan,
+  given: (close: () => void) => Given = () => ({}),
+) {
+  const close = () => {
+    if (!flow.state.get().closed) flow.close()
+  }
+  const account = wallet(given(close))
+  const session = account.session as WithdrawScreenSession
+  /** What had been asked for at each close. */
+  const closes: string[][] = []
+  const handOff = openHandOffFlow(() => ({
+    session: account.session,
+    onLeave: () => {},
+    onBeat: flow.beat,
+    until: "prepared",
+  }))
+  const inputs = {
+    view: { plan: () => plan },
+    network: "Ethereum",
+    outcome: { start() {}, updateStage() {}, finish() {}, cancel() {} },
+    handOff: { current: { beat: "preparing", leave: handOff.leave } },
+    onClose: () => void closes.push([...account.asked]),
+  } as unknown as WithdrawInputs
+  const deps = {
+    ...withdrawFlowDeps(session, withdrawInitial({}, 1)),
+    send: (burning: WithdrawPlan, _screener: unknown, onStage: (stage: WithdrawStage) => void) =>
+      account.send(burning, onStage),
+    auth: { beginSigning: () => new AbortController(), endSigning() {} },
+  }
+  const flow = openWithdrawFlow(deps, () => inputs)
+  const shown = new AbortController()
+  handOff.start(shown.signal)
+  await flow.submit()
+  shown.abort()
+  return { ...account, closes, state: flow.state.get() }
 }
