@@ -59,8 +59,7 @@ RUN pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --reporter=
 
 # ── build ────────────────────────────────────────────────────────────────────
 # The service and its declared dependency closure. Foundry, yarn and git build the vendored Oxide and aztec-relay
-# packages and the zk.money L1 contracts' ABIs; python3, make and g++ build the native modules the deploy stage
-# rebuilds.
+# packages and the zk.money L1 contracts' ABIs.
 FROM ${NODE_IMAGE} AS build
 
 # As oxide's builders: a release sets the build time from its commit.
@@ -76,7 +75,7 @@ RUN corepack enable && corepack prepare pnpm@9.14.4 --activate && corepack prepa
 
 # Foundry 1.8.5, the release the pinned Aztec toolchain ships and packages/l1-contracts builds with.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends curl ca-certificates git python3 make g++ \
+ && apt-get install -y --no-install-recommends curl ca-certificates git \
  && rm -rf /var/lib/apt/lists/* \
  && curl -fsSL https://github.com/foundry-rs/foundry/releases/download/v1.8.5/foundry_v1.8.5_linux_amd64.tar.gz -o /tmp/foundry.tar.gz \
  && mkdir -p /opt/foundry/bin \
@@ -115,13 +114,6 @@ ARG MAX_BYTES
 
 RUN test -n "${MAX_BYTES}" || { echo "MAX_BYTES is required: the service's maxBytes in packages/backend/images.json" >&2; exit 1; }
 RUN pnpm deploy --prod --ignore-scripts --reporter=silent --filter "./${SERVICE_DIR}" /out
-
-# --ignore-scripts leaves sqlite3, which @obsidion/watcher-lib depends on, without its native binding. Its own install
-# fetches the release's prebuilt binding and falls back to node-gyp.
-RUN for dir in /out/node_modules/.pnpm/sqlite3@*/node_modules/sqlite3; do \
-      [ -d "${dir}" ] || continue; \
-      (cd "${dir}" && npm run install); \
-    done
 
 RUN size=$(du -sb /out | cut -f1) \
  && echo "deploy tree: $((size / 1048576)) MiB (ceiling $((MAX_BYTES / 1048576)) MiB)" \
