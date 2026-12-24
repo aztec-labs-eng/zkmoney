@@ -167,7 +167,7 @@ console.log(
       flows,
     ),
     "## Caps",
-    "The most a fee-paying contract lets a request set, per relay target.",
+    "The limit the wallet sets on a call that no flow here measures, per relay target.",
     table(["Cap", "Gas", "Largest limit", "Its gas", "Cap over limit"], caps),
     "## Claims",
     CLAIMS_INTRO,

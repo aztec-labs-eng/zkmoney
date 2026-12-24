@@ -85,8 +85,7 @@ pub contract TestToken {
     }
 
     /// Side-effect-free private call. A private tx is metered on its side effects, so a sponsored
-    /// batch carrying only this one costs exactly the FPC entrypoint's own overhead -- which is how
-    /// the sdk pins ClaimFPC's `CLAIM_FPC_OVERHEAD_GAS` against simulation.
+    /// batch carrying only this one costs exactly the FPC entrypoint's own overhead.
     #[external("private")]
     fn noop() {}
 

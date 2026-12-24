@@ -11,7 +11,8 @@
  * The caller picks each claim's nonce. No two rows hold one nonce (`domain_claims_nonce_idx`): a
  * second signature over a pending nonce could be burned on L1 before its holder registers. A row
  * that takes another nonce keeps the one it replaced in `past_nonces` and is refused it, so a
- * replayed request cannot move the row back.
+ * replayed request cannot move the row back. The replaced nonce is free for other rows: it carried
+ * a claim the wallet gave up.
  *
  * Rows are transient: `cleanupExpired` drops them past deadline + grace (the chain
  * enforces expiry, nonce burn, and name uniqueness on its own), which also makes

@@ -109,7 +109,7 @@ async function health() {
   const header = (await node.getBlockData("latest"))?.header
   if (!header) throw new Error("Node has no latest block")
   const timestamp = Number(header.globalVariables.timestamp)
-  const drift = assertSafeChainDrift(timestamp, Math.floor(Date.now() / 1000))
+  const drift = assertSafeChainDrift(timestamp, Math.floor(Date.now() / 1000), chain.warpedSeconds)
   return { runKey, block: await node.getBlockNumber(), timestamp, drift }
 }
 

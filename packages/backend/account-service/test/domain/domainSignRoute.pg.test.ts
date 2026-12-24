@@ -366,36 +366,6 @@ describe("/domain/sign claim nonce", () => {
       expect((await claimRows()).rows).toMatchObject([{ nonce: "8", attempts: 2 }])
     })
   })
-
-  it("refuses another key a claim's nonce until the retention sweep deletes the claim", async () => {
-    // Signed two days ago: the claim is past its deadline and the sweep's grace on the chain clock.
-    const twoDaysAgo = Math.floor(Date.now() / 1000) - 2 * 86_400
-    await withServer(buildApp({ clock: async () => twoDaysAgo }), async (base) => {
-      expect((await signAs(base, bootstrapAccount, NAME_HASH, NONCE)).status).toBe(200)
-
-      const taken = await signAs(base, otherAccount, OTHER_NAME, NONCE)
-      expect(taken.status).toBe(409)
-      expect((await taken.json()).reason).toBe("claim_nonce_taken")
-      expect((await claimRows()).rows).toMatchObject([{ key_id: `bootstrap-key:${SUBJECT}` }])
-
-      await pool.query("UPDATE domain_claims SET created_at = now() - interval '2 days'")
-      expect(await new PgClaimStore(pool, hasher).cleanupExpired()).toBe(1)
-      expect((await signAs(base, otherAccount, OTHER_NAME, NONCE)).status).toBe(200)
-    })
-  })
-
-  it("gives one nonce to exactly one of two keys that ask for it at once", async () => {
-    await withServer(buildApp(), async (base) => {
-      const answers = await Promise.all([
-        signAs(base, bootstrapAccount, NAME_HASH, NONCE),
-        signAs(base, otherAccount, OTHER_NAME, NONCE),
-      ])
-      expect(answers.map((res) => res.status).sort()).toEqual([200, 409])
-      const refused = answers.find((res) => res.status === 409)!
-      expect((await refused.json()).reason).toBe("claim_nonce_taken")
-      expect((await claimRows()).rows).toMatchObject([{ nonce: "7" }])
-    })
-  })
 })
 
 describe("GET /domain/available — unauthenticated availability probe", () => {

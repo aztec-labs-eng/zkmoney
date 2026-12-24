@@ -59,11 +59,15 @@ const EXPIRED_SLOT = /Checkpoint or block for slot \d+ is expired/
 const SLOT_REFUSALS = 2
 /** A day, which refills a wallet's sponsored allowance: the longest advance a suite needs. */
 const MAX_WARP_SECONDS = 86_400
+/** How far mined blocks may put the chain ahead of the browser clock. */
+const MAX_AHEAD_SECONDS = 20 * 3600
 
 export class ChainCoordinator {
   private queue = new SerialQueue()
   private active = new Map<string, { phase: string; closing: boolean }>()
   private lastMine = 0
+  /** The seconds that suites advanced the chain by, besides the blocks they mined. */
+  warpedSeconds = 0
 
   constructor(
     private chain: {
@@ -143,6 +147,7 @@ export class ChainCoordinator {
       if (!Number.isSafeInteger(seconds) || seconds <= 0 || seconds > MAX_WARP_SECONDS)
         throw new Error("Invalid time advance")
       await this.chain.warp(seconds)
+      this.warpedSeconds += seconds
       return { block: await this.chain.block() }
     })
   }
@@ -184,14 +189,16 @@ export class SuiteLifecycle {
 /**
  * An idle chain sits behind wall time by construction: anvil stamps the next block with the clock
  * when it is mined. Only a chain ahead of the browser clock endangers expiry logic, so only that
- * direction is bounded. Returns the drift in seconds.
+ * direction is bounded, on top of the `warpedSeconds` that exclusive suites asked for. Returns the
+ * drift in seconds.
  */
 export function assertSafeChainDrift(
   chainTimestamp: number,
   nowSeconds: number,
-  maxAheadSeconds = 20 * 3600,
+  warpedSeconds = 0,
 ): number {
   const drift = chainTimestamp - nowSeconds
-  if (drift > maxAheadSeconds) throw new Error(`Unsafe chain/browser date drift: ${drift}s`)
+  if (drift > MAX_AHEAD_SECONDS + warpedSeconds)
+    throw new Error(`Unsafe chain/browser date drift: ${drift}s`)
   return drift
 }
