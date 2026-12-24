@@ -1,6 +1,6 @@
 // The `holdings` commands' functions on the running sandbox, for Sky's savings. The cases share one
 // account, in order.
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createPace } from "@obsidion/core/cadence"
@@ -20,6 +20,7 @@ import {
   settledMove,
   startMove,
 } from "../../scripts/holdings/commands"
+import { claimFpcPath } from "../../scripts/holdings/exitFpc"
 import { readServed, servedProfileUrl } from "../../scripts/holdings/served"
 import { openSession, type HoldingsSession } from "../../scripts/holdings/session"
 
@@ -49,6 +50,12 @@ const close = async () => {
   session = undefined
   await closing?.close()
 }
+
+/** The address of the state dir's ClaimFPC. */
+const savedFpc = (): string => JSON.parse(readFileSync(claimFpcPath(stateDir), "utf8")).address
+let deployedFpc = ""
+/** An L2 address the sandbox holds nothing at. */
+const NOWHERE = `0x${"11".repeat(32)}`
 
 const figures = async () => {
   const { main, holdings } = await readBalances(current(), SKY)
@@ -93,6 +100,7 @@ async function savedMoves() {
 
 beforeAll(async () => {
   await createAccount(env, ALIAS)
+  deployedFpc = savedFpc()
   const opened = await openAccount(env, ALIAS)
   try {
     await fundAccount(opened, served.main, 3n * AMOUNT)
@@ -126,6 +134,12 @@ describe("the holdings commands on the sandbox", () => {
     expect(await figures()).toEqual({ main: before.main + landed, shares: 0n })
   })
 
+  it("keeps one ClaimFPC through a session's burns and a second `account create`", async () => {
+    expect(savedFpc()).toBe(deployedFpc)
+    await createAccount(env, "second")
+    expect(savedFpc()).toBe(deployedFpc)
+  })
+
   it("rebuilds the same moves from the chain on an empty database", async () => {
     const saved = await savedMoves()
     expect(saved.map((m) => m.phase).sort()).toEqual(["claimed", "claimed"])
@@ -136,4 +150,25 @@ describe("the holdings commands on the sandbox", () => {
       expect(await savedMoves()).toEqual(saved.map((m) => ({ ...m, replayed: true })))
     }, L1_WAIT)
   })
+
+  it.each([
+    ["is one the node does not hold", NOWHERE],
+    ["has another config, as the wallet's has", served.contracts.contracts.claimFpc?.address],
+  ])(
+    "deploys another ClaimFPC where the state dir's %s, and burns through it",
+    async (_, stale) => {
+      if (!stale) throw new Error("the sandbox serves no ClaimFPC")
+      await close()
+      const kept = savedFpc()
+      writeFileSync(claimFpcPath(stateDir), JSON.stringify({ address: stale }))
+      await open()
+      const before = await figures()
+      const landed = await moved("in", AMOUNT)
+      expect(await figures()).toEqual({
+        main: before.main - AMOUNT,
+        shares: before.shares + landed,
+      })
+      expect([kept, stale]).not.toContain(savedFpc())
+    },
+  )
 })

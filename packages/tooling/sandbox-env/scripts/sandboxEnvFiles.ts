@@ -4,11 +4,12 @@
  * dependency tree.
  */
 
+import type { SandboxRelay } from "./sandboxManifest.js"
 import type { SandboxRegistrationAmounts } from "./sandboxRegistration.js"
 
 /**
  * Sandbox paylink threshold. It must exceed the slice a ticket registration burns — sweep fee 0.5,
- * bridge remainder 0.01, processor tip 0.1, prover tip 1 — with room for the recipient; the
+ * bridge remainder 0.01, withdrawal fee 0.2, prover tip 1 — with room for the recipient; the
  * account service refuses to boot otherwise.
  */
 export const SANDBOX_GOLDEN_TICKET_THRESHOLD = "3000000000000000000"
@@ -60,5 +61,27 @@ export function accountServiceSandboxEnv(values: {
     ...(values.goldenTicketThreshold
       ? { ACCOUNT_GOLDEN_TICKET_THRESHOLD: values.goldenTicketThreshold }
       : {}),
+  }
+}
+
+/** The env of aztec-relay's relayer for one relay deployment. The relayer runs from its runner's directory. */
+export function relayerSandboxEnv(values: {
+  l1RpcUrl: string
+  aztecNodeUrl: string
+  relay: SandboxRelay
+  /** The enclave that signs the finalization of each Oxide withdrawal. */
+  enclaveUrl: string
+  relayerKey: string
+}): Record<string, string> {
+  return {
+    L1_RPC_URL: values.l1RpcUrl,
+    AZTEC_NODE_URL: values.aztecNodeUrl,
+    RELAY_LEDGER: values.relay.relayLedger,
+    RELAY_VAULT: values.relay.relayVault,
+    OXIDE_ENCLAVE_URL: values.enclaveUrl,
+    OXIDE_WITHDRAWER: values.relay.oxideWithdrawer,
+    RELAYER_PRIVATE_KEY: values.relayerKey,
+    // A ledger's requests are of one chain, so each ledger has a state file of its own.
+    RELAYER_STATE_PATH: `state/relayer.${values.relay.relayLedger.slice(2, 10).toLowerCase()}.json`,
   }
 }

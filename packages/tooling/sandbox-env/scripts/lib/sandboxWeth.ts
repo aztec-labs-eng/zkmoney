@@ -25,8 +25,8 @@ export const WETH_ROW = "weth"
 const ONE_WETH = 10n ** 18n
 /** The WETH Portal's `TX_AMOUNT_CAP` and its L2 token's `maxNoteAmount`: mainnet's 3 WETH. */
 export const WETH_TX_AMOUNT_CAP = 3n * ONE_WETH
-/** The WETH row's deposit sweep tip: 0.0001 WETH, close to DAI's 0.25 at the sandbox feed's $3,000 an ETH. */
-export const WETH_DEPOSIT_SWEEP_TIP = ONE_WETH / 10_000n
+/** The WETH row's deposit fee: 0.0001 WETH, close to DAI's 0.25 at the sandbox feed's $3,000 an ETH. */
+export const WETH_DEPOSIT_FEE = ONE_WETH / 10_000n
 
 export interface WethBridge {
   weth: Address

@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { dispatch, routeOrigin } from "../../../../sdk/test/lightnode/fetchRoutes.js"
-import { accountServiceDatabase } from "./pglite.js"
+import { accountServiceDatabase } from "../../../../backend/account-service/test/harness/pglite.js"
 import { PLACEHOLDERS } from "./placeholders.js"
 import {
   readEnv,
@@ -25,8 +25,6 @@ import { installVirtualListen, nodeHandler } from "./virtualNet.js"
 
 export type { E2EWorld }
 
-/** Anvil #8, the relayer's key in the shared stack: not the deployer, so the two never race on a nonce. */
-const RELAYER_KEY = "0xdbda1821b80551c9d65939329250298aa3472ba22feea921c0cf5d620ea67b97"
 /** Anvil's first dev key: the sandbox deployer, which owns the test token's mint. */
 const DEPLOYER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80" as const
 /** The account-service blocklist's domain: the sandbox deploy's ENS domain. */
@@ -139,7 +137,7 @@ export async function startE2EWorld(snapshotDir: string): Promise<E2EWorld> {
   unroutes.push(routeOrigin(PLACEHOLDERS.account, signalling(nodeHandler(account.app as never))))
   services.push({ name: "account-service", stop: () => account.shutdown() })
 
-  // ---- the resolver (watcher, CCIP gateway, sweeps) and the relayer (l1-operations) ----
+  // ---- the resolver (watcher, CCIP gateway, sweeps) and the relayer of the snapshot's relay requests ----
   services.push(
     await startResolver({
       envFile: join(snapshotDir, "env", "resolver.env"),
@@ -147,11 +145,7 @@ export async function startE2EWorld(snapshotDir: string): Promise<E2EWorld> {
     }),
   )
   services.push(
-    await startRelayer({
-      envFile: join(snapshotDir, "env", "relayer.env"),
-      stateDir: dir,
-      privateKey: RELAYER_KEY,
-    }),
+    await startRelayer({ envFile: join(snapshotDir, "env", "relayer.env"), stateDir: dir }),
   )
   // The services' loops keep their production intervals as a backstop; a new block runs them at once.
   unroutes.push(world.onChange(runServiceLoops))

@@ -20,13 +20,13 @@ Run a wallet feature against the local sandbox: real anvil L1, real Aztec node, 
 pnpm fund:sipa --tag <handle> --amount 100
 ```
 
-It resolves the tag's SIPA, mints test DAI to it and drives blocks until the relayer sweeps it: one to two minutes. The wallet credits the amount less the 0.25 DAI deposit fee. Alternatively, in the wallet: **Receive** → **Deposit from wallet**, with the browser wallet on anvil account #0 (`0xf39F…2266`), chain 31337. The mint is minter-gated.
+It resolves the tag's SIPA, mints test DAI to it and drives blocks until the sweep lands: one to two minutes with the owner's wallet open, which requests the sweep that the relayer runs. The wallet credits the amount less the 0.25 DAI deposit fee. Alternatively, in the wallet: **Receive** → **Deposit from wallet**, with the browser wallet on anvil account #0 (`0xf39F…2266`), chain 31337. The mint is minter-gated.
 
 `fund:sipa` runs `pnpm oxide:sandbox:fund-sipa` in `packages/tooling/sandbox-env`. With `--sipa <address> --amount <tokens>` it mints the local sandbox DAI (`MintableToken`) to the sandbox token-owner EOA, transfers it to the SIPA address, and checks that the amount is above the deposit fee of the manifest forwarding table's deposit row. `--asset sUSDS` funds the sUSDS row instead: it mints the vault's asset (USDS), approves the vault and deposits it for the SIPA, so the SIPA receives the shares, and checks the amount against the sUSDS row's fee. It reads the token and table addresses from the generated sandbox manifest, so no MetaMask custom network is needed. `pnpm oxide:sandbox:fund-resolver` tops up the resolver's L2 account, which pays for every `broadcast_sipa`.
 
 ## Email paylink contracts
 
-The wallet makes and claims no email link; the email contracts stay on chain until a ClaimFPC roll, and the ClaimFPC suite still measures them. `CLAIMFPC_GAS_REPORT=1 pnpm --filter @obsidion/sdk test:sandbox test/fpc/claimFpcPaylinkExit.sandbox.test.ts` covers direct and email voucher creation, account-free email cash-out and registered email withdrawal at the contract level, and asserts exact recipient ERC20 deltas.
+The wallet makes and claims no email link; the email contracts stay on chain until a ClaimFPC roll, and the ClaimFPC suite still covers them. `pnpm --filter @obsidion/sdk test:sandbox test/fpc/claimFpcPaylinkExit.sandbox.test.ts` covers direct and email voucher creation, account-free email cash-out and registered email withdrawal at the contract level, and asserts exact recipient ERC20 deltas.
 
 ## The web-wallet e2e suite
 
