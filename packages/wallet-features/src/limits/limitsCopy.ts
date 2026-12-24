@@ -119,3 +119,6 @@ export const RENEWAL_UNKNOWN_NOTE =
 export const OVER_LIMIT = "Over the limit"
 export const maximumNow = (operation: string, maximum: string) =>
   `The most you can ${operation} right now is ${maximum}.`
+export const overPublicLimit = (limit: string) => `Over the ${limit} limit`
+export const overNetworkMaximum = (operation: string) =>
+  `Over the network's maximum per ${operation}`

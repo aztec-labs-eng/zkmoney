@@ -1,7 +1,13 @@
 import type { ReactNode } from "react"
 import { Icon } from "@obsidion/web-ds"
 import { InfoButton } from "../parts/InfoButton/InfoButton"
-import { maximumNow, OVER_LIMIT, SHEET_TITLE } from "@obsidion/wallet-features/limits/limitsCopy"
+import {
+  maximumNow,
+  OVER_LIMIT,
+  overNetworkMaximum,
+  overPublicLimit,
+  SHEET_TITLE,
+} from "@obsidion/wallet-features/limits/limitsCopy"
 import {
   formatPublicLimit,
   LIMIT_LINE,
@@ -59,8 +65,8 @@ export function LimitNotice({
   const reason = maximum
     ? maximumNow(OPERATION_VERB[operation], maximum)
     : problem === "public"
-    ? `Over the ${formatPublicLimit(ceiling)} limit`
-    : `Over the network's maximum per ${operation}`
+    ? overPublicLimit(formatPublicLimit(ceiling))
+    : overNetworkMaximum(operation)
   return (
     <LimitReason
       title={OVER_LIMIT}
