@@ -138,18 +138,15 @@ export function assertProdOxideTuple(
           `(got ${JSON.stringify(tuple.rollupVersion)})`,
       )
     }
-    // a1 / tag resolution reads registry; SIPA wiring reads resolverGatewayUrl; sweeps, registrations and
-    // withdrawals read the relay ledger, executor and withdrawer; token/portal/l2Token are the base tuple. All
-    // must be well-formed and non-zero on mainnet.
+    // a1 / tag resolution reads registry; SIPA wiring reads resolverGatewayUrl; token/portal/l2Token are the
+    // base tuple. All must be well-formed and non-zero on mainnet. The relay contracts are
+    // `assertRelayContracts`'s, because an earlier deployment has none.
     //
     // The deposit fee is NOT gated here. It is an immutable on the intent implementation the
     // `sipaFactory` serves, and the live mainnet document publishes no `sipaFactory` — gating it
     // would reject prod.json rather than describe it. A mainnet manifest without one has no
     // priceable SIPA rail at all, which the deposit reads report where they run.
     requireNonZeroL1Address(tuple.registry, "registry")
-    requireNonZeroL2Address(tuple.relayLedger, "relayLedger")
-    requireNonZeroL1Address(tuple.relayExecutor, "relayExecutor")
-    requireNonZeroL1Address(tuple.oxideWithdrawer, "oxideWithdrawer")
     requireHttpUrl(tuple.resolverGatewayUrl, "resolverGatewayUrl")
     // A deployment that serves a forwarding table names the operator whose record serves it.
     if (tuple.forwardingTable !== undefined) {
@@ -614,6 +611,18 @@ export function assertProdOxideDeployment(
         `oxide env registry: deployment ${deployment.label} has no bridge for its fee token ${deployment.feeToken}`,
       )
     }
+  }
+}
+
+/**
+ * The relay contracts a wallet needs of its own deployment: its transactions request every L1 call from them. The
+ * deployments a wallet only reads, such as an earlier generation's, may have none.
+ */
+export function assertRelayContracts({ bridges }: OxideDeployment): void {
+  for (const { tuple } of bridges) {
+    requireNonZeroL2Address(tuple.relayLedger, "relayLedger")
+    requireNonZeroL1Address(tuple.relayExecutor, "relayExecutor")
+    requireNonZeroL1Address(tuple.oxideWithdrawer, "oxideWithdrawer")
   }
 }
 
