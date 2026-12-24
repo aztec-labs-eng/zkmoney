@@ -2,16 +2,26 @@
 import { act, createElement } from "react"
 import { afterEach, expect, it, vi } from "vitest"
 import { parseUnits } from "viem"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { HeldCredential } from "@obsidion/sdk"
 import { useVerifyEntry } from "@obsidion/wallet-features/flows/useVerifyEntry"
 import { singleToken } from "../../support/depositTokens"
 import { closeTestSession, defaultConfig, pageRoot } from "../../support/page"
+import { LIMIT } from "../../support/publicLimit"
 import { answered } from "../../support/query"
 import { openTestSession } from "../../support/session"
-import { tierAt, VERIFIED_PROFILE, VERIFIED_TOKEN } from "../../support/verifiedDeployment"
+import {
+  tierAt,
+  VERIFIED_PROFILE,
+  VERIFIED_ROUTES,
+  VERIFIED_TOKEN,
+} from "../../support/verifiedDeployment"
 
-/** Which entries an unverified account is offered under a tier of `limit` DAI. */
-async function offersUnder(limit: string) {
+const PUBLISHED = parseUnits(String(LIMIT), DEFAULT_DECIMALS)
+const TIER = BigInt(VERIFIED_ROUTES.bridge.verification.depositLimit)
+
+/** Which entries an unverified account is offered under a tier of `limit`, in base units. */
+async function offersUnder(limit: bigint) {
   const session = openTestSession({
     config: {
       ...defaultConfig,
@@ -23,9 +33,7 @@ async function offersUnder(limit: string) {
   })
   const tokens = answered(singleToken(VERIFIED_TOKEN))
   Object.assign(session.page, { depositTokens: () => tokens })
-  Object.assign(session.page.chain, {
-    oxideDeployment: answered(tierAt(parseUnits(limit, 18))),
-  })
+  Object.assign(session.page.chain, { oxideDeployment: answered(tierAt(limit)) })
   const offers = { deposit: false, withdrawal: false }
   const Probe = () => {
     offers.deposit = !!useVerifyEntry(session, VERIFIED_TOKEN)
@@ -43,9 +51,9 @@ async function offersUnder(limit: string) {
 afterEach(closeTestSession)
 
 it.each([
-  ["1000", false],
-  ["5000", false],
-  ["20000", true],
-])("offers it from a withdrawal under a tier of %s: %s", async (limit, withdrawal) => {
+  ["not under it", PUBLISHED / 2n, false],
+  ["not at it", PUBLISHED, false],
+  ["over it", TIER, true],
+])("offers a withdrawal a tier over the published limit: %s", async (_, limit, withdrawal) => {
   expect(await offersUnder(limit)).toEqual({ deposit: true, withdrawal })
 })

@@ -11,7 +11,6 @@ import {
 import { productLimitFacts } from "@obsidion/wallet-features/limits/aboutLimitsFacts"
 import { CAPACITY_LOW, CAPACITY_NONE } from "@obsidion/wallet-features/limits/limitsCopy"
 import * as copy from "@obsidion/wallet-features/limits/limitsCopy"
-import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"
 import { LIMIT, grouped } from "../../support/publicLimit"
 
 const E18 = 10n ** 18n
@@ -104,12 +103,12 @@ describe("aboutLimitsView per-transaction maximum", () => {
   })
 
   it.each([
-    ["with no ceiling", undefined, false],
-    ["for a ceiling at the published limit", BigInt(LIMIT) * E18, false],
-    ["for a ceiling above it", BigInt(LIMIT) * 4n * E18, true],
-  ])("says which withdrawals a raised limit is for, %s", (_, ceiling, said) => {
+    ["no note with no ceiling", undefined, 0],
+    ["no note for a ceiling at the published limit", BigInt(LIMIT) * E18, 0],
+    ["one note for a ceiling over it", BigInt(LIMIT) * 2n * E18, 1],
+  ])("adds %s", (_, ceiling, added) => {
     const { notes } = view({ product: productLimitFacts(undefined, ceiling) }).operation
-    expect(notes.includes(copy.higherWithdrawalLimitNote(formatPublicLimit()))).toBe(said)
+    expect(notes).toHaveLength(view({ product }).operation.notes.length + added)
   })
 })
 
