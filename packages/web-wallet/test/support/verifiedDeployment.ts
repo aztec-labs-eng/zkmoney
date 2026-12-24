@@ -61,3 +61,13 @@ export const VERIFIED_ROUTES = selectVerifiedRoutes(
   VERIFIED_DEPLOYMENT.deployment,
   VERIFIED_PROFILE,
 )!
+/** The verified deployment with its tier's limit at `limit`. */
+export const tierAt = (limit: bigint) => {
+  const { deployment } = VERIFIED_DEPLOYMENT
+  const bridges = deployment.bridges.map((bridge) => {
+    const { verification } = bridge.tuple
+    const tiers = verification?.tiers.map((tier) => ({ ...tier, depositLimit: `${limit}` }))
+    return { ...bridge, tuple: { ...bridge.tuple, verification: { ...verification, tiers } } }
+  })
+  return { ...VERIFIED_DEPLOYMENT, deployment: { ...deployment, bridges } }
+}
