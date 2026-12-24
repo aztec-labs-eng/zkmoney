@@ -129,6 +129,50 @@ describe("the overdue republish", () => {
     expect(record?.republishAskedAt).toBeUndefined()
     expect(record?.broadcast).toBeUndefined()
   })
+
+  it("owes one of the account's own addresses its broadcast in the pass that sees its funds, once", async () => {
+    const w = await pipelineWorld()
+    await setCursor(w, w.l1.head - 1n)
+    const sipa = await observed(w, 1, {
+      phase: "resolved",
+      startTime: Date.now() - 60_000,
+      slot: { day: 1, nonce: 1 },
+    })
+    w.l1.setBalance(sipa.address, DAI, ONE)
+
+    expect(await w.scan()).toMatchObject({ republished: 1 })
+    expect((await w.get(sipa.address))?.broadcast).toMatchObject({
+      kind: "deposit",
+      source: { type: "slot" },
+      state: "queued",
+      fundedAt: expect.any(Number),
+      republishSince: w.l2.block + 1,
+    })
+    expect(await w.scan()).toMatchObject({ republished: 0 })
+  })
+
+  it("owes again a broadcast that landed before its funds arrived, once it is no longer in flight", async () => {
+    const w = await pipelineWorld()
+    await setCursor(w, w.l1.head - 1n)
+    const sipa = await observed(w, 1, { phase: "resolved", startTime: Date.now() - 60_000 })
+    await w.store.oweBroadcast(sipa.address, {
+      kind: "registration",
+      source: { type: "registration", account: RECIPIENT.toString() },
+    })
+    await w.store.apply(sipa.address, { type: "broadcastProving", operationId: "op" })
+    w.l1.setBalance(sipa.address, DAI, ONE)
+
+    expect(await w.scan()).toMatchObject({ republished: 0 })
+    await w.store.apply(sipa.address, { type: "broadcastLanded" })
+    expect(await w.scan()).toMatchObject({ republished: 1 })
+    expect((await w.get(sipa.address))?.broadcast).toMatchObject({
+      kind: "registration",
+      state: "queued",
+      fundedAt: expect.any(Number),
+      republishSince: w.l2.block + 1,
+    })
+    expect(await w.scan()).toMatchObject({ republished: 0 })
+  })
 })
 
 describe("a token the landed broadcast does not route", () => {
@@ -154,8 +198,9 @@ describe("a token the landed broadcast does not route", () => {
     const w = await pipelineWorld()
     await setCursor(w, w.l1.head - 1n)
     const sipa = await observed(w, 1, { phase: "sweeping", startTime: Date.now() - 60_000, origin })
-    // Its broadcast landed, naming `tokens`. An older build's send named none.
-    const owed = { kind: "deposit", source: { type: "slot" } } as const
+    // Its broadcast, owed once its funds were seen, landed naming `tokens`. An older build's send
+    // named none.
+    const owed = { kind: "deposit", source: { type: "slot" }, fundedAt: 1 } as const
     await w.store.apply(sipa.address, { type: "broadcastOwed", address: sipa.address, owed, at: 1 })
     await w.store.apply(sipa.address, { type: "broadcastProving", operationId: "op" })
     if (tokens) await w.store.apply(sipa.address, { type: "broadcastSent", tokens })

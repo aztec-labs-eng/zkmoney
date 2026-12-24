@@ -720,8 +720,8 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       // A registration record names the account, so its sweep's L1 calldata carries the account's L2
       // address: the separate broadcast publishes it, and the merged batch publishes it the same way,
       // beside the escrow claim. The claim alone never names the account, but its withdrawal's DA log
-      // names the SIPA it burns to, and the broadcast's condition names it too: anyone joins the two
-      // separate txs by that address.
+      // names the SIPA it burns to, and the broadcast's sweep calls it: anyone joins the two separate
+      // txs by that address.
       expect(hits.account).toEqual([0, hits.account[1], hits.account[1]])
       expect(hits.account[1]).toBeGreaterThan(0)
       expect(hits.separateSipa[0]).toBeGreaterThan(0)

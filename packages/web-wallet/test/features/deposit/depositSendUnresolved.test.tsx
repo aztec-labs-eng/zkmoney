@@ -438,20 +438,19 @@ describe("DepositScreen after an unresolved desktop send", () => {
     })
   })
 
-  it("resolves the next address only once the sent deposit's detail is closed", async () => {
+  it("resolves the next address on the coin press after a sent deposit, never before", async () => {
     await render()
     await openSheet()
     await click("approve")
     await click("sent")
     expect(openSheets()).toHaveLength(1)
-    expect(gateway.depositAddress).toHaveBeenCalledTimes(1)
     await closeTop()
-    expect(gateway.depositAddress).toHaveBeenCalledTimes(2)
-    // Closing the detail closes the modal; Deposit opens it again on a fresh address.
-    pool.next.push(THIRD)
+    expect(gateway.depositAddress).toHaveBeenCalledTimes(1)
+    // Closing the detail closes the modal; Deposit opens it again.
     await startDeposit()
     await openAddress()
-    expect(byTestId("deposit-address")?.title).toBe(THIRD)
+    expect(gateway.depositAddress).toHaveBeenCalledTimes(2)
+    expect(byTestId("deposit-address")?.title).toBe(SECOND)
   })
 
   it("keeps the hold when starting again cannot remove the saved marker", async () => {

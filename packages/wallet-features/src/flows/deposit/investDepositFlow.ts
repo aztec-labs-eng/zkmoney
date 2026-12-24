@@ -43,29 +43,24 @@ export function openInvestDepositFlow(
   const state = memoryStore<InvestDepositState>({})
   const dispatch = (event: InvestDepositEvent) =>
     state.set(investDepositTransition(state.get(), event))
-  const handOut = openDepositHandOutFlow(
-    () => ({ sheetOpen: true }),
-    () => {
-      const { value } = identity.get()
-      const claiming = isTagPresentationPending(registrations, value)
-      return {
-        handle: value?.handle,
-        account: value?.address,
-        addresses: (!claiming && sipaAddresses) || undefined,
-      }
-    },
-    sipaDeposits.view,
-    page.platform,
-  )
+  const handOut = openDepositHandOutFlow(() => {
+    const { value } = identity.get()
+    const claiming = isTagPresentationPending(registrations, value)
+    return {
+      handle: value?.handle,
+      account: value?.address,
+      addresses: (!claiming && sipaAddresses) || undefined,
+    }
+  }, page.platform)
   const { telemetry } = page.platform
   const shown = new Set<string>()
   const watch = () => {
     const handed = handOut.state.get().address
     if (!handed) return
-    const { address, source } = handed
+    const { address } = handed
     if (!shown.has(address)) {
       shown.add(address)
-      telemetry.event("deposit_address_shown", { address_source: source, asset: asset.id })
+      telemetry.event("deposit_address_shown", { address_source: "derived", asset: asset.id })
     }
     const record = selectSipaDeposit(sipaDeposits.view.get(), address)
     const unfunded = state.get().funded === undefined

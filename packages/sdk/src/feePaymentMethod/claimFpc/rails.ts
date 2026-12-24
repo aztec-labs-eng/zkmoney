@@ -7,8 +7,8 @@
  * name this deployment does not offer fails loudly rather than sending a batch the FPC refuses.
  */
 
-/** One sponsored batch, ever, with no refill — what a NameClaim buys. Carries the registration
- *  SIPA broadcast today; the policy is open, so what it carries is the flow's choice. */
+/** Two sponsored batches, ever, with no refill — what a NameClaim buys. They carry the registration
+ *  SIPA's broadcast and its sweep today; the policy is open, so what they carry is the flow's choice. */
 export const RAIL_REGISTRATION_BROADCAST = "registration-broadcast"
 
 /** Sponsors the product's flows: sends, paylinks, deposits, withdrawals. */
