@@ -874,7 +874,7 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
             send(old.portal, "recovering")
             return untilAborted(opts.signal)
           }
-          send(current.portal, "subscribing")
+          send(current.portal, "awaitingMessages")
           await new Promise<void>((resolve) => (registered = resolve))
           send(current.portal, "arriving")
           return sending[current.portal]

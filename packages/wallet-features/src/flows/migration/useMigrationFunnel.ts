@@ -20,13 +20,15 @@ const STAGES: Partial<Record<MetadataMigrationPhase, MigrationStage>> = {
   preparing: "preparing",
   broadcasting: "broadcasting",
   awaitingMessages: "awaiting_messages",
-  subscribing: "subscribing",
   recovering: "recovering",
   arriving: "arriving",
   waiting: "waiting",
 }
 
-/** `check`: the check that offers the upgrade failed, before any run. */
+/**
+ * `check`: the check that offers the upgrade failed, before any run. `subscribing`: an older
+ * build's stage, which the saved times of an upgrade it started can hold.
+ */
 export const MIGRATION_STAGES = [
   "check",
   "preparing",
@@ -52,7 +54,6 @@ export const MIGRATION_ERROR_CODES = [
 ] as const
 
 export const MIGRATION_STOP_CODES = [
-  "wrong_account",
   "reverted",
   "recipient",
   "passkey_refused",
@@ -79,14 +80,12 @@ export type MigrationPromptAction = (typeof MIGRATION_PROMPT_ACTIONS)[number]
 
 const HALT_CODES: Record<NonNullable<MetadataMigrationRecord["halt"]>, MigrationStopCode> = {
   submission: "unknown",
-  account: "wrong_account",
   reverted: "reverted",
   recipient: "recipient",
 }
 
 const CODE_KINDS: Record<MigrationStopCode, MigrationFailKind> = {
   passkey_refused: "user",
-  wrong_account: "plan",
   recipient: "plan",
   stale_plan: "plan",
   reverted: "chain",

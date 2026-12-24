@@ -31,7 +31,6 @@ import {
   checkSpentViaPaylinkService,
   type After,
   dataKey,
-  hardHalt,
   hasMigrationSubmission,
   loadRecords,
   parseMetadataMigrationRecord,
@@ -268,8 +267,10 @@ export function MigrationDetectionMount({
   const metadataRecord = dialogRun?.record ?? null
   // The approvals of every run of the upgrade, counted as one; unset, the shown run's own count.
   const [upgradeCount, setUpgradeCount] = useState<{ approved: number; total: number }>()
-  // Every queued run's record while a queue runs; the ring is drawn over all of them.
-  const [queueRecords, setQueueRecords] = useState<(MetadataMigrationRecord | null)[]>()
+  // Every queued run while a queue runs, and which one updates the account: the ring and the steps
+  // are drawn over all of them.
+  const [queueRuns, setQueueRuns] =
+    useState<{ record: MetadataMigrationRecord | null; updates: boolean }[]>()
   // The highest figure the ring showed since the run started here; it never goes back.
   const ringShown = useRef(0)
   // No unfinished migration record was found for this account.
@@ -1700,7 +1701,7 @@ export function MigrationDetectionMount({
     setSignOpen(false)
     setErrorClosed(false)
     setUpgradeCount(undefined)
-    setQueueRecords(undefined)
+    setQueueRuns(undefined)
     ringShown.current = 0
     setMigrating(true)
     setRunActive(true)
@@ -1727,7 +1728,12 @@ export function MigrationDetectionMount({
           .reduce((total, r) => total + valueOf(r, quoteOf(r)?.movable ?? 0n), 0n)
         const count = () => {
           const records = jobs.map((job) => job.controller.getSnapshot())
-          setQueueRecords(records)
+          setQueueRuns(
+            jobs.map(({ tuple, controller }) => ({
+              record: controller.getSnapshot(),
+              updates: tuple.portal.toLowerCase() === current.portal.toLowerCase(),
+            })),
+          )
           setUpgradeCount(
             upgradeApprovals(jobs.map((job, i) => ({ record: records[i], summary: job.summary }))),
           )
@@ -1975,15 +1981,24 @@ export function MigrationDetectionMount({
       : {}
   const flowApprovals = metadataRecord?.approvals && (upgradeCount ?? metadataRecord.approvals)
   // A queue's records stand until its dialog closes: the check after the run reads no phase.
-  const queued = flowRun ? queueRecords : undefined
+  const queued = flowRun ? queueRuns : undefined
   const steps = upgradeSteps(
-    queued ? queued.map((record) => record?.phase) : [runPhase],
-    !(flowRun ? updatesAccount : updateFollowed),
+    queued
+      ? [
+          ...queued.map(({ record, updates }) => ({ phase: record?.phase, updates })),
+          // With no queued run that updates the account, a background one does, and ends once it did.
+          ...(updateFollowed && !queued.some(({ updates }) => updates) ? [{ updates: true }] : []),
+        ]
+      : [{ phase: runPhase, updates: flowRun ? updatesAccount : updateFollowed }],
   )
   const updateOnly = flowRun || celebrate ? startedUpdateOnly : movesNoFunds
   const updating = updateOnly || steps[0] === "active"
   const drawn = queued
-    ? queueProgress(queued, flowApprovals, updating)
+    ? queueProgress(
+        queued.map(({ record }) => record),
+        flowApprovals,
+        updating,
+      )
     : upgradeProgress(runPhase, flowApprovals, updating)
   if (flowRun) ringShown.current = Math.max(ringShown.current, drawn.percent)
   const ring = flowRun ? { ...drawn, percent: ringShown.current } : drawn
@@ -2087,9 +2102,8 @@ export function MigrationDetectionMount({
       r.paylinkCandidates.some((row) => !r.lockedPaylinks.includes(row)) ||
       r.frozenLinks.some(escrowed),
   )
-  const halted = hardHalt(metadataRecord)
-  const reopen =
-    state === "stopped" && metadataRecord ? reopenScreen(metadataRecord, halted) : undefined
+  const halted = !!metadataRecord?.halt
+  const reopen = state === "stopped" && metadataRecord ? reopenScreen(metadataRecord) : undefined
   if (metadataFlow && reopen && metadataRecord && !actionAsked && !withdrawing) {
     const resume = () => void onMigrate()
     const support = supportOpen && (
@@ -2359,7 +2373,7 @@ export function MigrationDetectionMount({
             {phase && <p className="ww-migration__note">{phase}</p>}
             {metadataRecord?.error && !retrying && (
               <p className="ww-migration__note" role="alert">
-                {upgradeStopText(metadataRecord, halted)}
+                {upgradeStopText(metadataRecord)}
               </p>
             )}
             {offer && metadataFlow && notes.length > 0 && (
