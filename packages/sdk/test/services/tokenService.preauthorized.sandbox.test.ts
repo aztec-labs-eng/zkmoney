@@ -6,7 +6,6 @@
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
-import type { AuthWitness } from "@aztec-labs/aztec.js/authorization"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -22,6 +21,7 @@ import type { PreparedSponsoredExit } from "../../src/services/token/TokenServic
 import { buildTransferMetaForSend } from "../../src/services/token/transferMeta.js"
 import {
   type ClaimSponsorContext,
+  type PreauthorizedIntents,
   PreparedExitSponsorError,
   chainInfoFields,
   signIntents,
@@ -74,7 +74,7 @@ describe("sponsored sends an earlier signature covers", () => {
       nonce,
     )
 
-  const sendCovered = (nonce: Fr, preauthorized: { intents: Fr[]; witness?: AuthWitness }) =>
+  const sendCovered = (nonce: Fr, preauthorized: PreauthorizedIntents) =>
     sandbox.tokenService.sendTokenSponsored(recipient(), AMOUNT.toString(), sponsor, {
       userAccount: acting,
       useRawAmount: true,
@@ -90,25 +90,34 @@ describe("sponsored sends an earlier signature covers", () => {
 
   const sendPrepared = (
     prepared: PreparedSponsoredExit,
-    options: {
-      amount?: bigint
-      sponsor?: ClaimSponsorContext
-      preauthorized?: { intents: Fr[] }
-      alsoAuthorize?: Fr[]
-      onAuthorized?: () => Promise<void>
-    } = {},
-  ) => {
-    const {
+    {
       amount = prepared.planned.operation.amount,
       sponsor: under = sponsor,
-      ...rest
-    } = options
-    return sandbox.tokenService.exitToL1PrivateSponsored(L1_RECIPIENT, amount.toString(), under, {
+      preauthorized,
+    }: {
+      amount?: bigint
+      sponsor?: ClaimSponsorContext
+      preauthorized?: PreauthorizedIntents
+    } = {},
+  ) =>
+    sandbox.tokenService.exitToL1PrivateSponsored(L1_RECIPIENT, amount.toString(), under, {
       userAccount: acting,
       useRawAmount: true,
       prepared,
-      ...rest,
+      preauthorized,
     })
+
+  /** One signature over `intents`, after which the account's key answers no prompt. */
+  const signAhead = async (intents: Fr[]) => {
+    signing = true
+    const witness = await signIntents(
+      acting.getAuthProvider(),
+      acting.getAddress(),
+      await chainInfoFields(sandbox.wallet),
+      intents,
+    )
+    signing = false
+    return witness
   }
 
   beforeAll(async () => {
@@ -120,8 +129,8 @@ describe("sponsored sends an earlier signature covers", () => {
     const prompts: AlphaAuthProvider = {
       getPubkeys: () => key.getPubkeys(),
       getPasskeySet: () => key.getPasskeySet(),
-      createAuthWit: (hash, options) =>
-        signing ? key.createAuthWit(hash, options) : Promise.reject(new Error("no prompt here")),
+      createAuthWit: (hash) =>
+        signing ? key.createAuthWit(hash) : Promise.reject(new Error("no prompt here")),
     }
     acting = await wallet.createObsidionAccount(Fr.random(), prompts)
     const funded = await sandbox.tokenService.sendToken(
@@ -225,14 +234,7 @@ describe("sponsored sends an earlier signature covers", () => {
     async () => {
       const ahead = { first: Fr.random(), second: Fr.random() }
       const batch = await Promise.all([intentOf(ahead.first), intentOf(ahead.second)])
-      signing = true
-      const witness = await signIntents(
-        acting.getAuthProvider(),
-        acting.getAddress(),
-        await chainInfoFields(sandbox.wallet),
-        batch,
-      )
-      signing = false
+      const witness = await signAhead(batch)
       const before = await balanceOf(acting)
       await sendCovered(ahead.first, { intents: batch, witness })
       await sendCovered(ahead.second, { intents: batch })
@@ -242,22 +244,15 @@ describe("sponsored sends an earlier signature covers", () => {
   )
 
   it(
-    "sends four prepared withdrawals under the first one's signature",
+    "sends four prepared withdrawals under one signature made before the first",
     async () => {
       const amounts = [AMOUNT + 1n, AMOUNT, AMOUNT, AMOUNT]
       const before = await balanceOf(acting)
-      const [first, ...later] = await prepareExits(amounts)
-      const intents = [first!, ...later].map(({ intent }) => intent)
-      signing = true
-      const mined = [
-        await sendPrepared(first!, {
-          alsoAuthorize: intents.slice(1),
-          onAuthorized: async () => {
-            signing = false
-          },
-        }),
-      ]
-      for (const part of later) {
+      const [first, ...rest] = await prepareExits(amounts)
+      const intents = [first!, ...rest].map(({ intent }) => intent)
+      const witness = await signAhead(intents)
+      const mined = [await sendPrepared(first!, { preauthorized: { intents, witness } })]
+      for (const part of rest) {
         mined.push(await sendPrepared(part, { preauthorized: { intents } }))
       }
       expect(new Set(mined.map(({ txHash }) => txHash)).size).toBe(4)
