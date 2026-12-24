@@ -60,7 +60,7 @@ if (want("unit")) {
 const pkgs = JSON.parse(execFileSync("pnpm", ["-r", "ls", "--depth", "-1", "--json"], { encoding: "utf8" }))
 await Promise.all(
   pkgs
-    .filter((p) => p.path !== root && !p.name?.startsWith("@oxide/")) // the vendored oxide workspace runs its own CI
+    .filter((p) => p.path !== root && !rel(p.path).startsWith("vendor/")) // the vendored workspaces run their own CI
     // app-e2e reads Oxide's e2e harness, which only app-deps builds, so the app kind lists its typecheck.
     .filter((p) => p.name !== "@obsidion/app-e2e")
     .map(async (p) => {
