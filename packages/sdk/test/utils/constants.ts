@@ -10,6 +10,10 @@ export const DEFAULT_ACCOUNT_INDEX = 0
 export const SENDER_ACCOUNT_INDEX = 1
 export const RECEIVER_ACCOUNT_INDEX = 2
 export const MINT_AMOUNT = 1000000000000000000n
+/**
+ * The `TX_AMOUNT_CAP()` of a test's 18-decimal portal. It is a test input, not a deployment's value.
+ */
+export const TX_AMOUNT_CAP = 6_000n * 10n ** 18n
 
 export const TEST_TOKEN: PayLinkAsset = {
   name: "BOLD",

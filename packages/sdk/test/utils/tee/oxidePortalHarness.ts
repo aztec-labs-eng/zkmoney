@@ -54,12 +54,13 @@ import {
 
 import { generateTestAttestation, type TestAttestationFixture } from "./gen_test_attestation.js"
 import { deployTestCertManager } from "./deploy_test_cert_manager.js"
+import { TX_AMOUNT_CAP } from "../constants.js"
 
 const ONE_ETH = 10n ** 18n
 const CAPS_RATE = ONE_ETH
 const CAPS_GLOBAL_LIMIT = 500_000n * ONE_ETH
 /** Each harness portal's default `TX_AMOUNT_CAP()`, and its token's `maxNoteAmount`. */
-export const HARNESS_TX_AMOUNT_CAP = 5166n * ONE_ETH
+export const HARNESS_TX_AMOUNT_CAP = TX_AMOUNT_CAP
 /** The sweep tips the table charges deposit and registration SIPAs — oxide's own defaults, so a
  *  harness sweep costs what a deployed one does. */
 export const HARNESS_DEPOSIT_FEE = DEPOSIT_SWEEP_FEE

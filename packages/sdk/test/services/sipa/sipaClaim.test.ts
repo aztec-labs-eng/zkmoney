@@ -41,10 +41,10 @@ import {
   readSipaFundingStatus,
 } from "../../../src/services/sipa/sipaClaim.js"
 import { OxideTokenContract } from "@obsidion/contracts"
+import { TX_AMOUNT_CAP } from "../../utils/constants.js"
 
 const SIPA = "0x1234567890abcdef1234567890abcdef12345678" as Address
 const TX_HASH = `0x${"ab".repeat(32)}` as Hex
-const TX_AMOUNT_CAP = 5166n * 10n ** 18n
 
 describe("readSipaDepositsConsumed", () => {
   const scope = {
