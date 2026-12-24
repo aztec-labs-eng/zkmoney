@@ -8,6 +8,7 @@
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { createLogger } from "@aztec-labs/foundation/log"
+import type { WithdrawalRecoveryResult } from "@oxide/oxide-client/withdrawal_recovery.js"
 import { StablecoinWithdrawalRoute } from "@obsidion/l1-contracts/stablecoin_withdrawal_executor.js"
 import type { PortalDomain } from "@oxide/oxide-lib/types.js"
 import { getAddress, isAddressEqual, type Address, type Hex } from "viem"
@@ -16,7 +17,7 @@ import { decodeWalletWithdrawalPayload } from "../../oxide/withdrawal/plainWithd
 import type { WithdrawalExecutor } from "../../oxide/withdrawal/withdrawalExecutor.js"
 import {
   recoverBurns,
-  retryableBurns,
+  type BurnRecoveryFailure,
   type RecoveredBurns,
 } from "../../oxide/withdrawal/burnWithdrawals.js"
 import {
@@ -69,6 +70,8 @@ export interface ScannedWithdrawEvent {
 export interface WithdrawScan {
   withdrawals: ScannedWithdrawEvent[]
   unread: string[]
+  /** Those of `unread` that failed though the node has indexed them. A move replay waits for none. */
+  unverified?: string[]
 }
 
 /** A scanned withdrawal, named as its send reported it. */
@@ -77,6 +80,7 @@ export type ScannedWithdrawal = ScannedWithdrawEvent & WithdrawalIdentity
 /** A scan that says what each burn holds. `isWholeBurn` tells whether it found all of one. */
 export interface BurnScan extends WithdrawScan {
   withdrawals: ScannedWithdrawal[]
+  unverified: string[]
   /** The L2 txs of failed burns that attest no withdrawal, so no later scan reads one. */
   unreadable: string[]
   /** The ID of every withdrawal each recovered burn attests, by its `txHash`. */
@@ -108,6 +112,26 @@ export function memoForEscrow(
   return named && memoDerivesEscrow(named, escrow) ? named : {}
 }
 
+/**
+ * The failed burns a vault move replay waits for: those whose tx the node has not indexed. It drops
+ * one the node has indexed, and logs it.
+ */
+export async function unindexedFailures(
+  failures: WithdrawalRecoveryResult["failures"],
+  node: Pick<ObsidionWallet["node"], "getTxEffect">,
+): Promise<string[]> {
+  const unread: string[] = []
+  for (const { txHash, reason } of failures)
+    if (!(await node.getTxEffect(txHash))) unread.push(txHash.toString())
+    else log.warn(`burn ${txHash.toString()} does not verify: ${reason}`)
+  return unread
+}
+
+const failedBurns = (
+  { failures }: Pick<RecoveredBurns, "failures">,
+  kind: (failure: BurnRecoveryFailure) => boolean,
+): string[] => failures.filter(kind).map(({ txHash }) => txHash.toString())
+
 const PAYOUT_OUTPUTS: Record<StablecoinWithdrawalRoute, "DAI" | "USDC" | "USDT"> = {
   [StablecoinWithdrawalRoute.DAI]: "DAI",
   [StablecoinWithdrawalRoute.USDC]: "USDC",
@@ -116,7 +140,7 @@ const PAYOUT_OUTPUTS: Record<StablecoinWithdrawalRoute, "DAI" | "USDC" | "USDT">
 
 /**
  * The scan of what `recoverBurns` returned: each burn through an executor of `portal`, and the
- * txs a later scan reads.
+ * txs a later scan reads. A failed burn the node has indexed is in neither.
  */
 export async function readRecoveredWithdrawals(
   recovered: Pick<RecoveredBurns, "withdrawals" | "failures">,
@@ -132,7 +156,7 @@ export async function readRecoveredWithdrawals(
   },
 ): Promise<Pick<BurnScan, "withdrawals" | "unread">> {
   const { node, portal } = deps
-  const unread = retryableBurns(recovered.failures)
+  const unread = failedBurns(recovered, (f) => !f.indexed)
   const executors = new Map<Address, Promise<WithdrawalExecutor | "unread">>()
   const scanned: ScannedWithdrawal[] = []
   for (const { txHash, messageHash, finalizationData, memo } of recovered.withdrawals) {
@@ -218,8 +242,10 @@ export function createWithdrawEventSource(deps: {
       filter: { fromBlock: BlockNumber(fromBlock), toBlock: BlockNumber(toBlockExclusive) },
     })
     const scan = await readRecoveredWithdrawals(recovered, { ...deps, node, portal })
-    const unreadable = recovered.failures.filter((f) => f.permanent).map((f) => f.txHash.toString())
-    return { ...scan, unreadable, attested: recovered.attested }
+    const unverified = failedBurns(recovered, (f) => f.indexed && !f.permanent)
+    const unreadable = failedBurns(recovered, (f) => f.permanent)
+    const unread = [...scan.unread, ...unverified]
+    return { ...scan, unread, unverified, unreadable, attested: recovered.attested }
   }
   return {
     headBlock: async () => Number(await node.getBlockNumber()),

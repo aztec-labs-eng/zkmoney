@@ -7,14 +7,19 @@ import { createLogger } from "@aztec-labs/foundation/log"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { PortalDepositAdapterAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
-import type { RecoveredWithdrawal } from "@oxide/oxide-client/withdrawal_recovery.js"
+import { recoverWithdrawals } from "@oxide/oxide-client/withdrawal_recovery.js"
+import type {
+  RecoveredWithdrawal,
+  WithdrawalRecoveryResult,
+} from "@oxide/oxide-client/withdrawal_recovery.js"
 import { computeWithdrawalId } from "@oxide/oxide-lib/hash.js"
 import type { PortalDomain } from "@oxide/oxide-lib/types.js"
 import { decodeFunctionData, getAddress, isAddressEqual } from "viem"
 import type { Address, Hex } from "viem"
+import { OxideTokenContract } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import { unindexedFailures } from "../../services/withdrawal/withdrawEventSource.js"
 import { decodeWithdrawalMemo } from "../../services/withdrawal/withdrawalMemo.js"
-import { recoverBurns, retryableBurns, type RecoveredBurns } from "../withdrawal/burnWithdrawals.js"
 
 const log = createLogger("wallet-sdk:move-burns")
 
@@ -64,17 +69,17 @@ export function readVaultMove(
 }
 
 /**
- * The vault moves among what `recoverBurns` returned, and the txs of burns a later read reads: a
- * failure that can clear, or a receipt that names no block yet.
+ * The vault moves among what `recoverWithdrawals` returned, and the txs of burns a later read
+ * reads: the node has not indexed the tx, or its receipt names no block yet.
  */
 export async function readVaultMoveBurns(
-  recovered: Pick<RecoveredBurns, "withdrawals" | "failures">,
+  recovered: WithdrawalRecoveryResult,
   deps: {
-    node: Pick<ObsidionWallet["node"], "getTxReceipt">
+    node: Pick<ObsidionWallet["node"], "getTxEffect" | "getTxReceipt">
     executors: readonly Address[]
   },
 ): Promise<{ burns: VaultMoveBurn[]; unread: string[] }> {
-  const unread = retryableBurns(recovered.failures)
+  const unread = await unindexedFailures(recovered.failures, deps.node)
   const burns: VaultMoveBurn[] = []
   for (const withdrawal of recovered.withdrawals) {
     const move = readVaultMove(withdrawal, deps.executors)
@@ -109,11 +114,12 @@ export async function recoverVaultMoveBurns(args: {
   toBlockExclusive: number
 }): Promise<{ burns: VaultMoveBurn[]; unread: string[] }> {
   const node = args.wallet.node
-  const recovered = await recoverBurns({
+  const recovered = await recoverWithdrawals({
     wallet: args.wallet,
-    node,
+    chain: node,
     portal: args.portal,
     owner: args.owner,
+    recoveryEventMetadata: OxideTokenContract.events.WithdrawalRecoveryChunk,
     filter: { fromBlock: BlockNumber(args.fromBlock), toBlock: BlockNumber(args.toBlockExclusive) },
   })
   return readVaultMoveBurns(recovered, { node, executors: args.executors })

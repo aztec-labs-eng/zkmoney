@@ -77,6 +77,8 @@ export async function recoverBurnWithdrawals(args: {
 
 /** A burn whose recovery failed. */
 export interface BurnRecoveryFailure extends WithdrawalRecoveryFailure {
+  /** The node returned the burn's effect once recovery had failed. */
+  indexed: boolean
   /**
    * The burn's indexed effect attests no withdrawal of the token, so no later read can recover one.
    * Any other failure can clear: the node had not indexed the burn or did not answer, or the PXE has
@@ -120,19 +122,13 @@ export async function recoverBurns(args: {
     if (!attested.has(txHash.toString())) attested.set(txHash.toString(), await attestedBy(txHash))
   const failures: BurnRecoveryFailure[] = []
   for (const failure of recovered.failures) {
-    const permanent = await attestedBy(failure.txHash).then(
-      (ids) => ids.length === 0,
-      () => false,
-    )
+    const ids = await attestedBy(failure.txHash).catch(() => undefined)
+    const permanent = ids?.length === 0
     log.warn(`burn ${failure.txHash} ${permanent ? "never reads" : "is unread"}: ${failure.reason}`)
-    failures.push({ ...failure, permanent })
+    failures.push({ ...failure, indexed: ids !== undefined, permanent })
   }
   return { withdrawals: recovered.withdrawals, failures, attested }
 }
-
-/** The txs of the failed burns a later read may recover. */
-export const retryableBurns = (failures: readonly BurnRecoveryFailure[]): string[] =>
-  failures.filter(({ permanent }) => !permanent).map(({ txHash }) => txHash.toString())
 
 /** `node`, keeping each effect it returns, so recovery and the attested IDs share one read. */
 function heldEffects(node: Pick<AztecNode, "getTxEffect">): Pick<AztecNode, "getTxEffect"> {

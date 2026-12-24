@@ -33,6 +33,8 @@ import {
 import { getAddress, type Hex } from "viem"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { ObsidionWallet, type TxHashCallback } from "../../../src/obsidion/ObsidionWallet.js"
+import { recoverSkyEscrowBurns } from "../../../src/oxide/escrow/skyEscrowBurns.js"
+import { recoverVaultMoveBurns } from "../../../src/oxide/holdings/moveBurns.js"
 import { isWholeBurn } from "../../../src/oxide/withdrawal/withdrawalIdentity.js"
 import { buildSponsoredTeeOperation } from "../../../src/services/tee/sponsoredTeeOperation.js"
 import { buildTeeOperation } from "../../../src/services/tee/teeOperation.js"
@@ -87,22 +89,34 @@ const eventsOf = (withdrawals: WithdrawalFinalizationData[], memo = Buffer.alloc
       metadata: { txHash: TX },
     }))
 
-/** Scans an account whose PXE holds `chain.events`, over a node that answers `chain.effect`. */
-const scan = (chain: { events: ReturnType<typeof eventsOf>; effect: () => Promise<unknown> }) =>
+type Chain = { events: ReturnType<typeof eventsOf>; effect: () => Promise<unknown> }
+
+/** A wallet whose PXE holds `chain.events`, over a node that answers `chain.effect`. */
+const walletOn = (chain: Chain) =>
+  ({
+    getPrivateEvents: async () => chain.events,
+    node: { getTxEffect: chain.effect, getTxReceipt: async () => ({ blockNumber: 3 }) },
+  } as unknown as ObsidionWallet)
+
+const OWNER = AztecAddress.fromNumberUnsafe(2)
+const RANGE = { fromBlock: 1, toBlockExclusive: 4 }
+
+const sourceOn = (chain: Chain, onSighted?: (txHash: string) => void) =>
   createWithdrawEventSource({
-    wallet: {
-      getPrivateEvents: async () => chain.events,
-      node: { getTxEffect: chain.effect, getTxReceipt: async () => ({ blockNumber: 3 }) },
-    } as unknown as ObsidionWallet,
+    wallet: walletOn(chain),
     portal: PORTAL,
-    accountAddress: AztecAddress.fromNumberUnsafe(2).toString(),
+    accountAddress: OWNER.toString(),
+    onSighted,
     readExecutor: async (address) => ({
       address,
       kind: "plain",
       portal: getAddress(PORTAL.l1Portal.toString()),
       fee: 1n,
     }),
-  }).scanWithdrawals(1, 4)
+  })
+
+const scan = (chain: Chain) =>
+  sourceOn(chain).scanWithdrawals(RANGE.fromBlock, RANGE.toBlockExclusive)
 
 describe("a scanned burn", () => {
   it.each([
@@ -180,6 +194,33 @@ describe("a burn the scan could not read", () => {
     })
     expect(withdrawals).toEqual([])
     expect({ unread, unreadable }).toEqual({ unread: c.unread, unreadable: c.unreadable })
+  })
+})
+
+describe("a move replay", () => {
+  it.each([
+    { node: "has not indexed", indexed: false },
+    { node: "has indexed", indexed: true },
+  ])("waits for a failed burn only until it is indexed: the node $node it", async (c) => {
+    const sent = withdrawalsOf([5n])
+    const effect = await effectOf(sent)
+    const chain = {
+      events: eventsOf(sent, Buffer.alloc(RECOVERY_CHUNK_BYTES)).slice(0, -1),
+      effect: async () => (c.indexed ? effect : undefined),
+    }
+    const sighted: string[] = []
+    const source = sourceOn(chain, (txHash) => void sighted.push(txHash))
+    const vault = { wallet: walletOn(chain), portal: PORTAL, owner: OWNER, executors: [] }
+    const waitsFor = c.indexed ? [] : [BURN]
+
+    expect((await recoverVaultMoveBurns({ ...vault, ...RANGE })).unread).toEqual(waitsFor)
+    expect((await recoverSkyEscrowBurns(source, { factories: [], ...RANGE })).unread).toBe(
+      waitsFor.length > 0,
+    )
+    // What binds a vault's rail, and so starts its replay again.
+    expect(sighted).toEqual(waitsFor)
+    // The withdrawal scan reports it either way.
+    expect((await scan(chain)).unread).toEqual([BURN])
   })
 })
 

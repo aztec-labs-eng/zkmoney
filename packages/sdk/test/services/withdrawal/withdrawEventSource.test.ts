@@ -18,7 +18,7 @@ const TX = TxHash.fromField(new Fr(7n))
 const UNINDEXED = TxHash.fromField(new Fr(8n))
 const BROKEN = TxHash.fromField(new Fr(9n))
 
-/** One burn naming EXECUTOR, one failure a later scan reads, and one that none will. */
+/** One burn naming EXECUTOR, one failure the node has not indexed, and one it has. */
 const recovered = {
   withdrawals: [
     {
@@ -36,7 +36,7 @@ const recovered = {
   ],
   failures: [
     { txHash: UNINDEXED, reason: "no effect" },
-    { txHash: BROKEN, reason: "attests no withdrawal", permanent: true },
+    { txHash: BROKEN, reason: "bad chunk", indexed: true },
   ],
 } as unknown as Parameters<typeof readRecoveredWithdrawals>[0]
 
