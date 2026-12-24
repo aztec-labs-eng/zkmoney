@@ -3,7 +3,7 @@
 -- route writes it. A snapshot time in any other shape is dropped, and a snapshot that is not an object is
 -- left as it is, so no stored value can make this fail on a later deploy. Each run catches the rows
 -- an earlier build wrote since the last one. A row with a NULL report_environment is left as it is,
--- because legacy classification selects those rows by time. Apart from 024's ALTER TABLE, in a
+-- because legacy classification selects those rows by time. Apart from 026's ALTER TABLE, in a
 -- transaction of its own, the scan holds only ROW EXCLUSIVE and never blocks report inserts.
 UPDATE error_reports SET
   created_at = date_trunc('hour', created_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',
