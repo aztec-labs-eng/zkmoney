@@ -555,6 +555,7 @@ describe("selectWithdrawQuote: a verified ceiling", () => {
     ["an amount at the ceiling", typedFrom(TIER_LIMIT), 0n, "direct", []],
     ["a verified MAX", maxed(), 0n, "direct", []],
     ["the most beside the largest share", beside(MOST_SHARE), USUAL_SHARE, "swap", SHARES],
+    ["a cent more than that", beside(MOST_SHARE - CENT), USUAL_SHARE, "swap", SHARES.slice(0, -1)],
     ["the most beside the least share", beside(LEAST_SHARE), LEAST_SHARE, "swap", [LEAST_SHARE]],
   ])("starts %s at a gas share its limit allows", (_, s, gas, kind, chips) => {
     expect(selectWithdrawQuote(s, withShare, verified).defaultGasAtomic).toBe(gas)
