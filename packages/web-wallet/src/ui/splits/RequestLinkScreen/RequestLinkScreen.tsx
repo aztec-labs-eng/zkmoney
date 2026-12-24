@@ -210,8 +210,13 @@ function RequestLinkPage({ request, back }: { request: PaymentRequest; back: () 
             <>
               <QrShareCard
                 code={
-                  link.url && (
-                    <StyledQr value={link.url} icon={CODE_LOGO} label={copy.scanToPay} size={144} />
+                  link.qrUrl && (
+                    <StyledQr
+                      value={link.qrUrl}
+                      icon={CODE_LOGO}
+                      label={copy.scanToPay}
+                      size={144}
+                    />
                   )
                 }
                 title={copy.scanToPay}
@@ -221,7 +226,7 @@ function RequestLinkPage({ request, back }: { request: PaymentRequest; back: () 
                 onExpand={() => setFull(true)}
                 shareLabel={copy.share}
                 onShare={() => void share()}
-                pending={!link.url}
+                pending={!link.qrUrl}
               />
               <div className={styles.actions}>
                 <PrimaryGradientButton
@@ -255,7 +260,7 @@ function RequestLinkPage({ request, back }: { request: PaymentRequest; back: () 
         <CancelRequestLinkModal requestId={request.id} onClose={() => setCancelling(false)} />
       )}
       {full &&
-        link.url &&
+        link.qrUrl &&
         createPortal(
           <div className="ww-receive-full" role="dialog" aria-label={copy.scanToPay}>
             <div className="ww-receive-full__bar">
@@ -270,7 +275,7 @@ function RequestLinkPage({ request, back }: { request: PaymentRequest; back: () 
             <div className="ww-receive__card">
               <span className="ww-receive__eyebrow">{copy.scanToPay}</span>
               <span className="ww-receive__qr">
-                <StyledQr value={link.url} icon={CODE_LOGO} label={copy.scanToPay} size={236} />
+                <StyledQr value={link.qrUrl} icon={CODE_LOGO} label={copy.scanToPay} size={236} />
               </span>
             </div>
           </div>,

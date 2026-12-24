@@ -302,6 +302,25 @@ describe("publishCode", () => {
     })
   })
 
+  it("reports a check that fails before the send, and sends nothing", async () => {
+    const unread = new Error("node timeout")
+    const { wallet, sent } = fakeWallet(landing())
+    const check = () => Promise.reject(unread)
+    await expect(
+      publishCode(session, depsOver(wallet), REQUEST, randomLinkKey(), bytes, ANY, check),
+    ).rejects.toBe(unread)
+    expect(sent).toEqual([])
+    expect(operationEntry(latest())).toMatchObject({ severity: "error" })
+  })
+
+  it("sends nothing for a link the chain already holds", async () => {
+    const { wallet, sent } = fakeWallet(landing())
+    const check = async () => false
+    await publishCode(session, depsOver(wallet), REQUEST, randomLinkKey(), bytes, ANY, check)
+    expect(sent).toEqual([])
+    expect(latest().state).toBe("settled")
+  })
+
   describe("a send that may still land", () => {
     const inFlight = async () => {
       const { wallet } = fakeWallet(
