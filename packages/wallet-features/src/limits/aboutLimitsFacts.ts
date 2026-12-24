@@ -24,7 +24,10 @@ export function productLimitFacts(deposit?: string, withdrawal?: bigint): Produc
     withdrawal:
       lifted === undefined
         ? maximum
-        : { maximumUsd: plainDecimal({ atomic: lifted, decimals: DEFAULT_DECIMALS }) },
+        : {
+            maximumUsd: plainDecimal({ atomic: lifted, decimals: DEFAULT_DECIMALS }),
+            raised: true,
+          },
   }
 }
 

@@ -136,7 +136,7 @@ describe("productLimitFacts", () => {
     expect(productLimitFacts(undefined, parseUnits("20000", 18))).toEqual({
       send: maximum,
       deposit: maximum,
-      withdrawal: verified,
+      withdrawal: { ...verified, raised: true },
     })
     expect(productLimitFacts("20000")).toEqual({
       send: maximum,

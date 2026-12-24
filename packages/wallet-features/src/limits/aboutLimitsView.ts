@@ -9,6 +9,7 @@ import type { AllowanceUsage } from "@obsidion/front-core/headless"
 import { formatPeriod } from "../allowance/allowanceView"
 import { capacityAmount } from "./fundingCapacity"
 import * as copy from "./limitsCopy"
+import { formatPublicLimit } from "./publicLimitWords"
 
 /** Product maximum for one kind of transaction, as the product-limit policy defines it. */
 export interface OperationLimitFact {
@@ -19,7 +20,8 @@ export interface OperationLimitFact {
 export interface ProductLimitFacts {
   send?: OperationLimitFact
   deposit?: OperationLimitFact
-  withdrawal?: OperationLimitFact
+  /** `raised`: a verified account's figure, which only DAI on Ethereum with no gas share takes. */
+  withdrawal?: OperationLimitFact & { raised?: boolean }
 }
 
 export type CapacityReadState = "loading" | "fresh" | "stale" | "unavailable" | "unsupported"
@@ -147,13 +149,16 @@ function operationView(product: ProductLimitFacts): AboutLimitsView["operation"]
     return fact && usdLabel(fact.maximumUsd)
   })
   const known = maxima.filter(Boolean).length
+  const raised = product.withdrawal?.raised
+    ? [copy.higherWithdrawalLimitNote(formatPublicLimit())]
+    : []
   return {
     state: known === kinds.length ? "known" : known > 0 ? "partial" : "unknown",
     rows: kinds.map((kind, i) => ({
       label: copy.LIMIT_ROW[kind],
       value: maxima[i] ?? copy.UNAVAILABLE,
     })),
-    notes: known > 0 ? [copy.LIMIT_NOTE] : [],
+    notes: known > 0 ? [...raised, copy.LIMIT_NOTE] : [],
   }
 }
 
