@@ -580,9 +580,8 @@ export class DomainService {
   }
 
   /**
-   * A ticket fee of 0 or below the sweep fee can never register: RegistrationController reverts
-   * with FeeBelowRelayerFee. Refused rather than signed, and never swapped for a paid quote the
-   * subject did not agree to.
+   * A ticket pays the sweep fee like every registration. A ticket fee of 0 or below it is refused
+   * rather than signed, and never swapped for a paid quote the subject did not agree to.
    */
   private assertRegistrable(schedule: TermsSchedule): void {
     if (schedule.fee <= 0n || schedule.fee < this.config.registrationSweepFee) {
