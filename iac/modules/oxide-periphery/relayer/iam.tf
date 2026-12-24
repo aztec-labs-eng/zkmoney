@@ -65,7 +65,7 @@ resource "aws_iam_role_policy" "prover" {
   role = aws_iam_role.prover[0].id
   policy = jsonencode({ Version = "2012-10-17", Statement = [
     { Effect = "Allow", Action = ["ssm:GetParameter"], Resource = [local.release_parameter_arn, "${local.parameter_arn_prefix}${local.relayer_address_parameter}"] },
-    { Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = [for name in ["l1-rpc-url", "prover-publisher-key", "prover-node-api-key"] : local.secret_arns[name]] },
+    { Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = [for name in ["prover-l1-rpc-url", "prover-publisher-key", "prover-node-api-key"] : local.secret_arns[name]] },
     { Effect = "Allow", Action = ["kms:Decrypt"], Resource = [aws_kms_key.secrets.arn, var.shared_secrets_kms_key_arn] },
     { Effect = "Allow", Action = ["logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"], Resource = "${trimsuffix(aws_cloudwatch_log_group.prover[0].arn, ":*")}:*" },
     local.publish_health,

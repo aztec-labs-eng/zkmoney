@@ -9,7 +9,7 @@ One [aztec-relay](../../../../vendor/aztec-relay/SPEC.md) relayer per relayer ID
 | Relayer host and state volume | The host runs the relayer image as `aztec-relayer.service`. The volume holds the relayer's state file: the requests it ran and has yet to claim, and the tips it proves for. So it has `prevent_destroy`. |
 | Prover host and data volume | Only with a `prover` in the release. The host runs `docker.io/azteclabs/aztec` 6.0.0 as `aztec-prover-broker.service` and `aztec-prover-node.service`. The node's proving agents run inside it. The volume holds the chain data, the broker's jobs, the CRS and the proving scratch space. |
 | Release parameter | `<ssm_prefix>/relayer/<relayer_id>/release`. Each service reads it when it starts. It holds no secret. |
-| Secret containers | `l1-private-key`, `prover-publisher-key` and `prover-node-api-key` of [`env.json`](env.json), under the unit's KMS key. The hosts also read the target's shared `l1-rpc-url`. |
+| Secret containers | `l1-private-key`, `prover-publisher-key` and `prover-node-api-key` of [`env.json`](env.json), under the unit's KMS key. The hosts also read the target's shared `l1-rpc-url` and `prover-l1-rpc-url`. |
 | Log groups | `/zkmoney/relayer/<target>/<relayer_id>` and, for the prover node and its broker, `.../prover`. |
 | Alarms | See [Alarms](#alarms). |
 
@@ -40,7 +40,7 @@ Both hosts sit in a private subnet with no public address. The relayer host reac
 | `PROVER_AGENT_COUNT` | The release's `agents`. |
 | `NETWORK`, `L1_CHAIN_ID`, `REGISTRY_CONTRACT_ADDRESS` | `network`, `l1ChainId` and `oxidePeriphery.chain.registryAddress` of `targets/<target>.json`. |
 | `ROLLUP_VERSION` | The deployment's `rollupVersion` in the app manifest. |
-| `ETHEREUM_HOSTS` | The shared secret `l1-rpc-url`. |
+| `ETHEREUM_HOSTS` | The shared secret `prover-l1-rpc-url`. The image writes this URL to its log group when an L1 request fails, so give it a key that no other service uses and that can be revoked alone. |
 | `AZTEC_ADMIN_API_KEY_HASH` | The SHA-256 of the unit secret `prover-node-api-key`. |
 
 The prover host's instance type, data volume and agent count have no default. An operator sizes them for the network and gives them to the release workflow.
@@ -61,6 +61,8 @@ The prover host's instance type, data volume and agent count have no default. An
 
 A new host has its services disabled until this workflow starts them. A plan that replaces a host, such as one with a new host AMI or a changed `templates/` file, leaves the services of the new host stopped: run the workflow again. A release without a `prover` destroys the unit's prover host and its data.
 
+A relayer that starts skips every request whose block is already proven, because an Aztec node drops the payload of a finalized transaction. The wallet asks again: for a late sweep or release after an hour, and for the others at the latest when the request expires.
+
 A prover node syncs for a long time on its first start. Until its RPC answers, `...-prover-process-unhealthy` is in alarm, and so is `...-poll-failing` when the relayer scans the prover node.
 
 `bash release/build_image.sh load aztec-relayer:local` builds the image into the local Docker.
@@ -74,7 +76,7 @@ Every alarm notifies the tier's alert topic. The L1 observer watches the ClaimFP
 | `<unit>-instance-status`, `<unit>-prover-instance-status` | An EC2 status check of the host fails. |
 | `<unit>-process-unhealthy`, `<unit>-prover-process-unhealthy` | A service of the host is not running, its volume is not mounted, the prover node's RPC does not answer, or the host's probe reports nothing for 3 minutes. |
 | `<unit>-disk-low`, `<unit>-prover-disk-low` | The state volume has less than `disk_free_alarm_gb` free, or the prover's data volume less than a tenth. |
-| `<unit>-poll-failing` | The relayer logged an error in each of three 5-minute periods. Its poll logs one whenever it cannot read its Aztec node, its L1 RPC or its prover node. |
+| `<unit>-poll-failing` | The relayer logged an error in each of three 5-minute periods. Its poll logs one whenever it cannot read its Aztec node or its L1 RPC. A failed start of a proof is only a warning, which no alarm reads. |
 
 The relayer has no health endpoint and publishes no metrics. Each host's probe writes `Healthy` and `DiskFreeBytes` to the CloudWatch namespace `AztecRelay/Relayer` every minute.
 
@@ -89,7 +91,7 @@ An operator applies the root once per target, with no release input, as [the roo
 - **Forgotten, not destroyed**: every `module.oxide_periphery.module.relayer["<id>"]` address except its cursor alarm, and `aws_ssm_parameter.relayer_release["<id>"]`. Terraform reports each as "will no longer be managed by Terraform, but will not be destroyed".
 - **Destroyed**: `module.oxide_periphery.module.relayer["<id>"].aws_cloudwatch_metric_alarm.cursor_age` and the collector's `aws_vpc_security_group_ingress_rule.otlp_from_producer["relayer-<id>"]`.
 - **Replaced**: the collector's task definition, whose configuration loses the oxide-relayer's metrics. Its service changes in place to run the new one.
-- **Created**: the `zkmoney-aztec-relayer-<target>` repository and lifecycle policy of `module.oxide_periphery.module.image["aztec-relayer"]`, and its fact, `aws_ssm_parameter.image_fact["aztec-relayer"]`.
+- **Created**: the `zkmoney-aztec-relayer-<target>` repository and lifecycle policy of `module.oxide_periphery.module.image["aztec-relayer"]`, and its fact, `aws_ssm_parameter.image_fact["aztec-relayer"]`, and the secret container `module.oxide_periphery.aws_secretsmanager_secret.shared["PROVER_L1_RPC_URL"]`.
 
 Stop if the plan destroys anything else.
 

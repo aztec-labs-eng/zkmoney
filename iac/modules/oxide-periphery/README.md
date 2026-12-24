@@ -42,7 +42,7 @@ These files replace what oxide's root gave the moved roots. Nothing in them is c
 | File | Replaces in oxide | Why |
 | --- | --- | --- |
 | `network.tf` | `<ssmRoot>/<env>/shared/network`, oxide's VPC for each environment | The services run in the tier's app VPC, found by its `Name` and `Tier` tags. Its private subnets are both the service and the data subnets |
-| `secrets.tf` | The `l1-rpc-url`, `l1-metrics-rpc-url` and `aztec-node-api-key` containers of `infra/root/deployment_secrets.tf`, and their key | The services read these from Secrets Manager by ARN. They are `zkmoney/<target>/shared/*`, and an operator writes the values |
+| `secrets.tf` | The `l1-rpc-url`, `l1-metrics-rpc-url` and `aztec-node-api-key` containers of `infra/root/deployment_secrets.tf`, and their key | The services read these from Secrets Manager by ARN. They are `zkmoney/<target>/shared/*`, and an operator writes the values. `prover-l1-rpc-url` is new here: the relayers' prover nodes read it |
 | `images.tf` | The relayer and resolver repositories in oxide's root | Each image needs a repository in the environment's account. `oxide-relayer` stays for the draining oxide-relayers, which pull from it |
 | `main.tf` | The module calls in oxide's roots, and `infra/root/otel_collector.tf` | Wires the services to each other and to the collector in one state |
 | `variables.tf`, `outputs.tf` | The roots' tfvars and outputs | Takes the per-target values and releases from the root, and gives each service's outputs in the shape oxide's roots gave them |
