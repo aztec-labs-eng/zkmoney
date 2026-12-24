@@ -392,8 +392,7 @@ abstract contract RelayHarness is OxidePortalBase {
     vm.roll(block.number + 1);
   }
 
-  /// Relays the call in a new block at `_limit`, claims it, and logs the flow's report line. The limit holds
-  /// between 1.2 and 1.3 times the smallest gas limit the call succeeds with, and `_cap`, its target's, covers it.
+  /// Measures the flow, whose target has `_cap`: 1.4 times the limit or over.
   function _measureFlow(
     string memory _flow,
     string memory _variant,
@@ -401,6 +400,19 @@ abstract contract RelayHarness is OxidePortalBase {
     RelaySpec memory _relaySpec,
     uint64 _limit,
     uint64 _cap
+  ) internal returns (FlowGas memory gas) {
+    assertGe(uint256(_cap) * 10, uint256(_limit) * 14, "the cap is under 1.4x the limit: raise it");
+    gas = _measureFlow(_flow, _variant, _order, _relaySpec, _limit);
+  }
+
+  /// Relays the call in a new block at `_limit`, claims it, and logs the flow's report line. The limit holds
+  /// between 1.2 and 1.3 times the smallest gas limit the call succeeds with.
+  function _measureFlow(
+    string memory _flow,
+    string memory _variant,
+    string memory _order,
+    RelaySpec memory _relaySpec,
+    uint64 _limit
   ) internal returns (FlowGas memory gas) {
     RelayCall memory call = _relayCall(_relaySpec, _limit);
     OutboxWitness memory claimWitness;
@@ -416,7 +428,7 @@ abstract contract RelayHarness is OxidePortalBase {
 
     _nextBlock();
     gas.minGasLimit = _minGasLimit(call) + _relaySpec.unstagedGas;
-    _assertLimit(string.concat(_flow, "|", _variant, "|", _order), gas.minGasLimit, _limit, _cap);
+    _assertLimit(string.concat(_flow, "|", _variant, "|", _order), gas.minGasLimit, _limit);
     RelayRun memory run = _execute(call);
     gas.callGas = run.callGas + _relaySpec.unstagedGas;
     gas.executeTxGas = run.txGas + _relaySpec.unstagedGas;
@@ -432,16 +444,15 @@ abstract contract RelayHarness is OxidePortalBase {
     _logFlow(_flow, _variant, _order, gas, _limit, _relaySpec.args.length);
   }
 
-  /// The limit sits between 1.2 and 1.3 times the minimum, and the cap at 1.4 times the limit or over. A limit off
-  /// 1.2 times the minimum, rounded up to 5,000, logs that value: the one to pin.
-  function _assertLimit(string memory _row, uint256 _minGasLimit, uint64 _limit, uint64 _cap) internal pure {
+  /// The limit sits between 1.2 and 1.3 times the minimum. A limit off 1.2 times the minimum, rounded up to 5,000,
+  /// logs that value: the one to pin.
+  function _assertLimit(string memory _row, uint256 _minGasLimit, uint64 _limit) internal pure {
     uint256 pin = ((_minGasLimit * 120 + 99) / 100 + 4999) / 5000 * 5000;
     if (_limit != pin) {
       console2.log(string.concat("LIMIT|", _row, "|", vm.toString(_minGasLimit), "|", vm.toString(pin)));
     }
     assertLe(_minGasLimit * 120 / 100, _limit, "the limit is under 1.2x the minimum: raise it");
     assertLe(_limit, _minGasLimit * 130 / 100 + 5000, "the limit is over 1.3x the minimum: lower it");
-    assertGe(uint256(_cap) * 10, uint256(_limit) * 14, "the cap is under 1.4x the limit: raise it");
   }
 
   function _withFinalization(OutboxWitness memory _witness, bytes32[] memory _finalization)

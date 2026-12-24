@@ -370,7 +370,8 @@ contract AddPasskeySIPAStableSettleTest is AddPasskeySIPAFixture {
 }
 
 contract AddPasskeySIPACallGasTest is AddPasskeySIPAFixture {
-  uint256 internal constant MAX_ADD_PASSKEY_CALL_GAS = 4_000_000;
+  /// `MAX_ADD_PASSKEY_CALL_GAS` of `add_passkey.ts`.
+  uint256 internal constant MAX_ADD_PASSKEY_CALL_GAS = 1_500_000;
   uint256 internal constant MAX_SIMULATION_GAS = 15_000_000;
 
   /// forge-config: default.isolate = true

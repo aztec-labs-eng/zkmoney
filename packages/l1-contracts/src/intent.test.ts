@@ -1,11 +1,5 @@
-import {
-  L1OperationCondition,
-  L1_OPERATION_BROADCAST_TIERS,
-  encodeL1OperationCalldata,
-} from './l1_operation_calldata.js';
-
 import { describe, expect, test } from 'vitest';
-import { type Hex, decodeAbiParameters, keccak256, parseAbiParameters } from 'viem';
+import { type Hex, decodeAbiParameters, keccak256, parseAbiParameters, size } from 'viem';
 
 import type { AuthKeyEntry } from './account.js';
 import type { UserRecordArg } from './account_metadata_registry.js';
@@ -30,10 +24,9 @@ import {
   buildR1InstallUserOp,
   r1InstallCallGas,
 } from './r1_install.js';
-import { buildSipaDeployAndSweepOperation } from './sipa_sweep_operation.js';
+import { buildSipaSweepCall } from './sipa_sweep_call.js';
 
-const [TIER_2K, TIER_4K] = L1_OPERATION_BROADCAST_TIERS;
-
+const SELECTOR_BYTES = 4;
 const RECIPIENT_COMMITMENT = `0x${'ab'.repeat(32)}` as Hex;
 const NAME_PORTAL_RECIPIENT = `0x${'ac'.repeat(32)}` as Hex;
 
@@ -81,17 +74,17 @@ const SIGNED_TERMS_PROOFS: RegistrationProofs = {
   signedTerms: { fee: 1n, minDeposit: 2n, nonce: 3n, deadline: 444n, signature: `0x${'ba'.repeat(65)}` },
 };
 
-/** The deploy-and-sweep bundle a broadcaster hands relayers for an undeployed SIPA of `intentData` and `proofs`. */
-function sweepBundle(intentData: Hex, proofs: Hex): Buffer {
-  const operation = buildSipaDeployAndSweepOperation({
+/** The bytes of the arguments that a relay request carries for the sweep of `intentData` and `proofs`. */
+function sweepArgsSize(intentData: Hex, proofs: Hex): number {
+  const { data } = buildSipaSweepCall({
     sipa: OWNER,
+    deployed: false,
     sipaFactory: CONTRACT,
+    deployAndSweep: true,
     deployArgs: { intentHash: NAME_HASH, recoveryCommitment: RECOVERY_COMMITMENT, resweepable: false },
     sweepArgs: { token: OWNER, relayer: OWNER, intentData, proofs },
-    payoutToken: OWNER,
-    condition: L1OperationCondition.immediate(),
   });
-  return operation.calldata;
+  return size(data) - SELECTOR_BYTES;
 }
 
 describe('intent codec', () => {
@@ -116,27 +109,17 @@ describe('intent codec', () => {
     expect(decodeRegistrationProofs(encodeRegistrationProofs(twoKeys))).toEqual(twoKeys);
   });
 
-  // Registration is the largest intent, and its worst case is operator-signed terms — the terms signature is present
-  // only then, and it is what pushes the bundle closest to the cap. The broadcaster's calldata tiers are fixed-size,
-  // so a bundle that outgrows the 4k tier rides the 16 KiB one, which multiplies the broadcaster's proving work. The
-  // registration bundle carries the r1 install next to the record and its signatures, all in one Multicall3 batch.
-  test('a registration bundle takes the 4k tier and a deposit bundle the 2k tier', () => {
-    const registration = sweepBundle(
-      encodeRegistrationIntentData(INTENT),
-      encodeRegistrationProofs(SIGNED_TERMS_PROOFS),
-    );
-    expect(encodeL1OperationCalldata(registration).tier).toBe(TIER_4K);
-    const deposit = sweepBundle(encodeDepositIntentData(RECIPIENT_COMMITMENT), '0x');
-    expect(encodeL1OperationCalldata(deposit).tier).toBe(TIER_2K);
+  // A relay costs more with each byte of its arguments, and the L2 tx that requests it with each doubling of the
+  // 31-byte fields that carry them: 16 fields hold 496 bytes, 64 hold 1984 and 128 hold 3968. A codec that inflates a
+  // sweep shows up here.
+  test('a deposit sweep fits 16 fields', () => {
+    expect(sweepArgsSize(encodeDepositIntentData(RECIPIENT_COMMITMENT), '0x')).toBe(288);
   });
 
-  // Pinned so a codec change that inflates the bundle shows up here rather than as a costlier broadcast.
-  test('the largest one-key registration bundle measures 2308 bytes', () => {
-    const registration = sweepBundle(
-      encodeRegistrationIntentData(INTENT),
-      encodeRegistrationProofs(SIGNED_TERMS_PROOFS),
-    );
-    expect(registration.length).toBe(2308);
+  // Operator-signed terms make a registration the longest: only then is the signature of its terms present.
+  test('the longest registration sweep of one passkey fits 64 fields', () => {
+    const proofs = encodeRegistrationProofs(SIGNED_TERMS_PROOFS);
+    expect(sweepArgsSize(encodeRegistrationIntentData(INTENT), proofs)).toBe(1824);
   });
 
   test('the r1 install call gas counts metadata in whole words plus the length word', () => {
@@ -159,17 +142,11 @@ describe('intent codec', () => {
     );
   });
 
-  test('a two-key registration bundle with 64-byte credential ids and signed terms takes the 4k tier', () => {
+  test('the longest registration sweep of two passkeys with 64 bytes of metadata each fits 128 fields', () => {
     const metadata = `0x${'ab'.repeat(64)}` as Hex;
     const keys = [FIRST_KEY, SECOND_KEY].map(k => ({ ...k, metadata }));
-    const bundle = sweepBundle(
-      encodeRegistrationIntentData(INTENT),
-      encodeRegistrationProofs({
-        ...SIGNED_TERMS_PROOFS,
-        r1Install: { ...SIGNED_TERMS_PROOFS.r1Install, keys },
-      }),
-    );
-    expect(encodeL1OperationCalldata(bundle).tier).toBe(TIER_4K);
+    const proofs = { ...SIGNED_TERMS_PROOFS, r1Install: { ...SIGNED_TERMS_PROOFS.r1Install, keys } };
+    expect(sweepArgsSize(encodeRegistrationIntentData(INTENT), encodeRegistrationProofs(proofs))).toBe(2112);
   });
 
   test('the r1 install op adds the call gas of each key to the batch call gas', () => {

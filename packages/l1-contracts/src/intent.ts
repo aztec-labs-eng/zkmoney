@@ -6,9 +6,8 @@ import type { DomainAuthArg } from './name_registry.js';
 
 /**
  * The intent codec a SIPA sweep reveals. Each SIPA commits to `intentHash = keccak256(intentData)`; the data plus any
- * `proofs` are fed to `SIPA.sweep(token, relayer, intentData, proofs)` inside the L1 operation a broadcaster
- * publishes (`buildSipaSweepOperation`), so a relayer never inspects them. Only the per-intent encoders below
- * understand a specific record.
+ * `proofs` are fed to `SIPA.sweep(token, relayer, intentData, proofs)` by the L1 call that `buildSipaSweepCall`
+ * builds, so a relayer never inspects them. Only the per-intent encoders below understand a specific record.
  */
 
 /** The deposit intent's `intentData`: `abi.encode(bytes32 recipientCommitment)`. Proofs are empty. */

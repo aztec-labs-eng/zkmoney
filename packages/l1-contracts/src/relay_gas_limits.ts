@@ -1,9 +1,9 @@
 /**
- * The gas limit the wallet sets on each relay request, and the most a fee-paying contract lets a
- * request set per relay target. A limit is 1.2 times the smallest gas limit its flow succeeds with,
- * rounded up to 5,000. A cap is about 1.5 times its target's largest limit, rounded up to 50,000.
- * The values are those of solidity/test/relay/RelayGasLimits.sol, which the relay gas tests hold to
- * the contracts.
+ * The gas limit the wallet sets on a call's first relay request. A limit is 1.2 times the smallest
+ * gas limit its flow succeeds with, rounded up to 5,000. A cap is the most of its target, and the
+ * limit of a call no flow here measures: about 1.5 times the target's largest limit, rounded up to
+ * 50,000. The values are those of solidity/test/relay/RelayGasLimits.sol, which the relay gas tests
+ * hold to the contracts.
  */
 export const RELAY_GAS_LIMITS = {
   // The deposit factory's `deployAndSweep`: the first sweep deploys the deposit address.
@@ -39,15 +39,12 @@ export const RELAY_GAS_LIMITS = {
   // The EntryPoint's `handleOps`, with the one user operation that updates a record.
   RECORD_UPDATE_FIRST_WRITE: 690_000n,
   RECORD_UPDATE_OVERWRITE: 690_000n,
-  RECORD_UPDATE_CAP: 1_050_000n,
 
   // `FPCFunderFeePool.depositAsFeeJuice()`.
   FPC_FUNDING: 175_000n,
-  FPC_FUNDING_CAP: 300_000n,
 
   // `RelayFunderFeePool.depositAsRelayBalance()`.
   RELAY_FUNDING: 170_000n,
-  RELAY_FUNDING_CAP: 300_000n,
 
   // `OxideWithdrawer.withdraw()`, by the payout the user's payload builds. A move into or out of
   // the steakUSDC vault walks the vault's market queues, so its gas moves when the vault's curator
@@ -66,6 +63,7 @@ export const RELAY_GAS_LIMITS = {
   WITHDRAWAL_STEAKUSDC_EXIT: 1_115_000n,
   WITHDRAWAL_SWAP_SUSDS_TO_STEAKUSDC: 1_495_000n,
   WITHDRAWAL_SWAP_STEAKUSDC_TO_SUSDS: 1_510_000n,
+  WITHDRAWAL_BRIDGE_OUT_USDC: 485_000n,
   WITHDRAWAL_BRIDGE_OUT_USDT: 605_000n,
   WITHDRAWAL_CAP: 2_300_000n,
 
