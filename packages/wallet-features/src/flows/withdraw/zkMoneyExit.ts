@@ -15,10 +15,11 @@ import {
 import {
   FrozenWithdrawalSource,
   MIGRATION_RESEND_AFTER_MS,
+  MINIMUM_RELAYED_REFUND,
   planFrozenSelfRefunds,
 } from "@obsidion/sdk"
 import type { Pace } from "@obsidion/core/cadence"
-import type { WithdrawableSource } from "../migration/oldVersionWithdraw"
+import { noteOldVersionWithdrawn, type WithdrawableSource } from "../migration/oldVersionWithdraw"
 import type { FrozenExitRead } from "./frozenExitRun"
 import {
   getOldVersionWithdrawalStore,
@@ -178,6 +179,7 @@ export function zkMoneyExit(
         const batches = planFrozenSelfRefunds({
           ...read,
           candidates: read.candidates.filter((c) => !skip.has(c.id)),
+          minimumAmount: MINIMUM_RELAYED_REFUND,
         })
         moving[ws.savings ? "savings" : "main"] += batches.reduce(
           (sum, batch) => sum + batch.amount,
@@ -203,50 +205,55 @@ export function zkMoneyExit(
       }
       let sent = 0
       let left = 0n
-      setProducingOldVersionWithdrawal(base.id)
       try {
-        // Main first, then Savings, which pays out its own token.
-        for (const ws of [
-          ...sources.filter((s) => !s.savings),
-          ...sources.filter((s) => s.savings),
-        ]) {
-          const result = await (
-            await openSource(ws, to)
-          ).refundTo(to, {
-            skip,
-            attempt,
-            onSent: async ({ ids, deposits, amount, txHash, relay }) => {
-              const add = (record: OldVersionWithdrawal): OldVersionWithdrawal => ({
-                ...record,
-                refunds: [
-                  ...record.refunds,
-                  {
-                    portal: ws.source.portal,
-                    ids,
-                    deposits,
-                    usd: String(usd(ws, amount)),
-                    l2TxHash: txHash,
-                    sentAt: page.now(),
-                    relay,
-                  },
-                ],
-              })
-              await (sent++ ? records.update(base.id, add) : records.put(add(base)))
-            },
-          })
-          left += usd(ws, result.stranded + result.waiting)
+        setProducingOldVersionWithdrawal(base.id)
+        try {
+          // Main first, then Savings, which pays out its own token.
+          for (const ws of [
+            ...sources.filter((s) => !s.savings),
+            ...sources.filter((s) => s.savings),
+          ]) {
+            const result = await (
+              await openSource(ws, to)
+            ).refundTo(to, {
+              skip,
+              attempt,
+              onSent: async ({ ids, deposits, amount, txHash, relay }) => {
+                const add = (record: OldVersionWithdrawal): OldVersionWithdrawal => ({
+                  ...record,
+                  refunds: [
+                    ...record.refunds,
+                    {
+                      portal: ws.source.portal,
+                      ids,
+                      deposits,
+                      usd: String(usd(ws, amount)),
+                      l2TxHash: txHash,
+                      sentAt: page.now(),
+                      relay,
+                    },
+                  ],
+                })
+                await (sent++ ? records.update(base.id, add) : records.put(add(base)))
+              },
+            })
+            left += usd(ws, result.stranded + result.waiting)
+          }
+        } finally {
+          setProducingOldVersionWithdrawal(undefined)
+          // A stopped run sends no more, so its record can end once its refunds do.
+          if (sent) await records.update(base.id, (record) => ({ ...record, allSent: true }))
         }
+        if (!sent) throw new WalletError("withdraw.nothingToSend")
+        // Every refund is asked for, so closing the app now loses nothing.
+        onStage("sending")
+        const done = await settled(page, moves, base.id, pace)
+        const hash = done.refunds.at(-1)?.l1TxHash as Hex | undefined
+        return { sent: withdrawalSent(done), left, ...(hash ? { hash } : {}) }
       } finally {
-        setProducingOldVersionWithdrawal(undefined)
-        // A stopped run sends no more, so its record can end once its refunds do.
-        if (sent) await records.update(base.id, (record) => ({ ...record, allSent: true }))
+        // Not after a stopped name claim: read again, its run would show as a stopped upgrade.
+        noteOldVersionWithdrawn()
       }
-      if (!sent) throw new WalletError("withdraw.nothingToSend")
-      // Every refund is asked for, so closing the app now loses nothing.
-      onStage("sending")
-      const done = await settled(page, moves, base.id, pace)
-      const hash = done.refunds.at(-1)?.l1TxHash as Hex | undefined
-      return { sent: withdrawalSent(done), left, ...(hash ? { hash } : {}) }
     },
   }
 }

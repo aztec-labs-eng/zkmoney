@@ -12,7 +12,11 @@ const m = vi.hoisted(() => ({
   extra: [] as unknown[],
   l1: { connect: vi.fn() },
   networkReady: true,
+  /** What each old version holds, in one note. */
   refundable: 10n * 10n ** 18n,
+  /** The own wallet route's run. */
+  refund: vi.fn(),
+  desktop: false,
 }))
 vi.mock("@obsidion/web-ds", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
@@ -36,10 +40,11 @@ vi.mock("../../../../src/config/oxideTuple", () => ({
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  planFrozenSelfRefunds: () => [{ kind: "note" }],
   estimateFrozenSelfRefundCost: async () => 165n * 10n ** 16n,
 }))
-vi.mock("../../../../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => false }))
+vi.mock("../../../../src/platform/desktopBridge", () => ({
+  isDesktopL1SubmitActive: () => m.desktop,
+}))
 vi.mock("../../../../src/ui/parts/BrandLockup", () => ({ BrandLockup: () => null }))
 vi.mock("../../../../src/ui/parts/screening", () => ({
   useScreenedAddress: () => ({ cleared: true }),
@@ -55,35 +60,49 @@ vi.mock("../../../../src/session/useL1Wallet", () => ({
 }))
 vi.mock("../../../../../wallet-features/src/flows/deposit/strandedToken", () => ({}))
 vi.mock("@obsidion/wallet-features/flows/identity/logout", () => ({ logout: vi.fn() })) // debt-check-ignore: the base mocked web's features/identity/logout.ts, now in wallet-features
-vi.mock("../../../../../wallet-features/src/flows/migration/oldVersionWithdraw", () => {
-  // One list for each `m.extra`, as the store keeps one until it changes.
-  const lists = new WeakMap<unknown[], unknown[]>()
-  return {
-    noteOldVersionWithdrawn: vi.fn(),
+vi.mock(
+  "../../../../../wallet-features/src/flows/migration/oldVersionWithdraw",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@obsidion/wallet-features/flows/migration/oldVersionWithdraw")
+    >()),
     openOldVersionExit: async (
       _: unknown,
       ws: { savings: boolean; source: { portal: string } },
     ) => {
       if (ws.source.portal === "0xdown") throw new Error("savings node down")
-      return { runtime: { candidates: async () => ({}) }, symbol: ws.savings ? "sUSDS" : "DAI" }
+      const candidates = async () => ({
+        candidates: [{ id: "0x01", kind: "note", amount: m.refundable.toString() }],
+        maxNotesPerBatch: 10,
+        maxBatchAmount: 10n ** 24n,
+      })
+      return {
+        runtime: { candidates },
+        lock: (run: () => Promise<unknown>) => run(),
+        symbol: ws.savings ? "sUSDS" : "DAI",
+      }
     },
-    skipUnrefundableSource: vi.fn(),
-    withdrawableSources: {
-      subscribe: () => () => {},
-      get: () => lists.get(m.extra) ?? lists.set(m.extra, [m.source, ...m.extra]).get(m.extra),
-    },
-  }
-})
-vi.mock("../../../../../wallet-features/src/flows/withdraw/frozenExitRun", () => ({
-  frozenExitSummary: () => ({ refundable: m.refundable, links: 0n, waiting: 0n }),
-  runFrozenExit: vi.fn(),
-}))
+  }),
+)
+vi.mock(
+  "../../../../../wallet-features/src/flows/withdraw/frozenExitRun",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@obsidion/wallet-features/flows/withdraw/frozenExitRun")
+    >()),
+    runFrozenExit: () => m.refund(),
+  }),
+)
 vi.mock("../../../../../wallet-features/src/flows/withdraw/zkMoneyExit", () => ({
   zkMoneyExit: () => m.zk,
 }))
 
 const { reviewCopy, withdrawChoiceCopy, withdrawDoneCopy, withdrawingCopy } = await import(
   "@obsidion/wallet-features/cutover/cutoverCopy"
+)
+const { MINIMUM_RELAYED_REFUND } = await import("@obsidion/sdk")
+const { setSourceRefundable, setWithdrawableSources, withdrawableSources } = await import(
+  "@obsidion/wallet-features/flows/migration/oldVersionWithdraw"
 )
 const { shortL1Addr } = await import("../../../../src/ui/parts/format")
 const { OldVersionWithdrawScreen } = await import(
@@ -110,8 +129,11 @@ const received = () =>
     .find((row) => row.firstElementChild?.textContent === reviewCopy.receive)!
     .querySelector(".ww-cutover__row-value")!
 const press = (title: string) => act(async () => button(title).click())
+/** The old versions that take over Withdraw. */
+const offered = () => withdrawableSources.get().map(({ source }) => source.portal)
 
 async function render() {
+  setWithdrawableSources([m.source, ...m.extra] as never)
   await act(async () => root.render(<OldVersionWithdrawScreen pace={createPace()} />))
 }
 
@@ -135,6 +157,9 @@ afterEach(() => {
   host.remove()
   // After the unmount: a mounted screen reads the session as it renders.
   closeTestSession()
+  m.refundable = 10n * 10n ** 18n
+  m.desktop = false
+  setSourceRefundable("0xold", true)
 })
 
 const { openTestSession } = await import("../../../support/session")
@@ -267,6 +292,66 @@ describe("withdrawing an old version's funds", () => {
     expect(button("Confirm with passkey").disabled).toBe(true)
   })
 
+  it.each([
+    [MINIMUM_RELAYED_REFUND, ["0xold"]],
+    [MINIMUM_RELAYED_REFUND - 1n, []],
+  ])(
+    "takes over Withdraw for %i base units only when a relay moves them",
+    async (held, sources) => {
+      m.zk = { quote: vi.fn(async () => QUOTE), run: vi.fn() }
+      m.refundable = held
+      await render()
+      expect(offered()).toEqual(sources)
+    },
+  )
+
+  it.each(["Privately", "Publicly"])(
+    "keeps its screen once a run (%s) stops with too little left, until the user leaves",
+    async (route) => {
+      const stop = async () => {
+        m.refundable = MINIMUM_RELAYED_REFUND - 1n
+        throw new Error("stopped")
+      }
+      m.zk = { quote: vi.fn(async () => QUOTE), run: vi.fn(stop) }
+      m.refund = vi.fn(stop)
+      m.desktop = true
+      await render()
+      await act(async () => radio(route).click())
+      await press("Continue")
+      await type(ADDRESS)
+      await tick()
+      await press("Continue")
+      await press("Confirm with passkey")
+      expect((route === "Privately" ? m.zk.run : m.refund).mock.calls).toHaveLength(1)
+      expect(offered()).toEqual(["0xold"])
+      // The migration check, which the run started, publishes that nothing is left to offer.
+      act(() => setWithdrawableSources([]))
+      expect(offered()).toEqual(["0xold"])
+
+      act(() => root.unmount())
+      expect(offered()).toEqual([])
+    },
+  )
+
+  it.each([
+    [10n ** 16n, true],
+    [10n ** 16n - 1n, false],
+  ])("names %i base units left behind only from a cent up", async (left, named) => {
+    m.zk = {
+      quote: vi.fn(async () => QUOTE),
+      run: vi.fn(async () => ({ sent: 10n * 10n ** 18n, left })),
+    }
+    await render()
+    await press("Continue")
+    await type(ADDRESS)
+    await tick()
+    await press("Continue")
+    await press("Confirm with passkey")
+    expect(text()).toContain(withdrawDoneCopy.title)
+    expect(text()?.includes(withdrawDoneCopy.left("$0.01"))).toBe(named)
+    expect(text()).not.toContain(withdrawDoneCopy.left("$0.00"))
+  })
+
   it("names the receiving account in the wallet review, and offers another wallet", async () => {
     m.zk = { quote: vi.fn(async () => QUOTE), run: vi.fn() }
     m.l1 = { connect: vi.fn(), account: ADDRESS, walletName: "Rainbow", wrongChain: false } as never
@@ -363,7 +448,6 @@ describe("withdrawing an old version's funds", () => {
     await act(async () => radio("Publicly").click())
     await press("Continue")
     expect(text()).toContain(reviewCopy.lowBanner.body("~$1.65", "1 DAI"))
-    m.refundable = 10n * 10n ** 18n
     m.l1 = { connect: vi.fn() }
   })
 

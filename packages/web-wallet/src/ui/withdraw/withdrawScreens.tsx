@@ -275,7 +275,7 @@ export function WalletProgress(props: {
 /** W8 and F1 Done. */
 export function WithdrawDone(props: {
   amount: bigint
-  /** What the old versions still hold, which a later withdrawal sends. */
+  /** What the old versions still hold for a later withdrawal, named from a cent up. */
   left: bigint
   /** The wallet's name, if the user connected one. */
   wallet: string | null
@@ -288,6 +288,7 @@ export function WithdrawDone(props: {
   const [shown] = useState(cutoverAccount(session))
   const where = props.wallet ? `${props.wallet} (${shortL1Addr(props.to)})` : shortL1Addr(props.to)
   const open = (hash: Hex) => window.open(l1TxUrl(hash), "_blank", "noopener")
+  const left = usdAtomicFloor(props.left)
   return (
     <CutoverPage account={shown} testId="cutover-withdraw-done" center>
       <span className="ww-cutover__hero" aria-hidden>
@@ -296,7 +297,7 @@ export function WithdrawDone(props: {
       <div className="ww-cutover__intro">
         <Title>{doneCopy.title}</Title>
         <Lead>{doneCopy.body(usdAtomicFloor(props.amount), where, shown?.tag)}</Lead>
-        {props.left > 0n && <Lead>{doneCopy.left(usdAtomicFloor(props.left))}</Lead>}
+        {left !== usdAtomicFloor(0n) && <Lead>{doneCopy.left(left)}</Lead>}
       </div>
       <div className="ww-cutover__actions">
         {props.hashes.length === 1 ? (

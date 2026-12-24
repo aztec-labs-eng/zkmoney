@@ -175,8 +175,11 @@ export interface FrozenMigrationRuntime {
   refunded(ids: string[]): Promise<boolean>
 }
 
-/** The least a refund batch moves: the old portal refunds any amount, whole. */
-export const MINIMUM_REFUND_AMOUNT = 1n
+/**
+ * The least a relayed refund moves, in the base units of an 18-decimal token: 0.001 DAI or sUSDS.
+ * Less is not worth its relay, so it stays on the source.
+ */
+export const MINIMUM_RELAYED_REFUND = 10n ** 15n
 
 /** The covering note subset is searched exactly over this many of the largest notes. */
 const EXACT_COVER_NOTES = 16
@@ -491,8 +494,8 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
   }
 
   /**
-   * Frozen while it holds funds to move, or while the run has a sent batch: a run prepared again
-   * after it sent every batch still follows them to the end.
+   * Frozen while it holds any funds, even too little for a batch, or while the run has a sent batch:
+   * a run prepared again after it sent every batch still follows them to the end.
    */
   async state(): Promise<"frozen" | "empty"> {
     if ((await this.inventory()).candidates.length) return "frozen"
@@ -511,7 +514,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
   /** Whether one batch moves anything. */
   async movable(fresh = false): Promise<boolean> {
     const candidates = await this.inventory(fresh)
-    return !!selectFrozenBatch({ ...candidates, minimumAmount: MINIMUM_REFUND_AMOUNT })
+    return !!selectFrozenBatch({ ...candidates, minimumAmount: MINIMUM_RELAYED_REFUND })
   }
 
   /** Everything the source holds for the account, dust and waiting deposits included. */
@@ -563,7 +566,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
   /** Every batch a run takes, chosen as recovery chooses them. */
   async quote(): Promise<MigrationSourceQuote> {
     const { candidates, waiting = 0n, ...limits } = await this.inventory()
-    const minimumAmount = MINIMUM_REFUND_AMOUNT
+    const minimumAmount = MINIMUM_RELAYED_REFUND
     let left = candidates
     let movable = 0n
     let batches = 0
@@ -725,7 +728,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     await o.runtime.validate(o.destinationAsset)
     const { candidates, waiting: _, ...limits } = await this.candidates()
     const available = new Map(candidates.map((c) => [c.id, BigInt(c.amount)]))
-    const minimumAmount = MINIMUM_REFUND_AMOUNT
+    const minimumAmount = MINIMUM_RELAYED_REFUND
     // An unsent batch planned for other deployments is planned again for these. A sent one is bound
     // to these, so the run follows it to the end and never plans its funds again.
     for (let index = 0; ; index++) {
