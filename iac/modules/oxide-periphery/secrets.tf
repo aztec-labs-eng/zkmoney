@@ -5,6 +5,7 @@ locals {
   shared_secret_names = {
     L1_RPC_URL         = "l1-rpc-url"
     L1_METRICS_RPC_URL = "l1-metrics-rpc-url"
+    PROVER_L1_RPC_URL  = "prover-l1-rpc-url"
     AZTEC_NODE_API_KEY = "aztec-node-api-key"
   }
   shared_secret_arns = { for ref, secret in aws_secretsmanager_secret.shared : ref => secret.arn }

@@ -73,7 +73,7 @@ resource "aws_cloudwatch_metric_alarm" "poll_failing" {
   threshold           = 0
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
-  alarm_description   = "The relayer logged an error in each of the last three 5-minute periods. Its poll logs one whenever it fails, so the relayer cannot read its Aztec node, its L1 RPC or its prover node. Read the errors in ${aws_cloudwatch_log_group.relayer.name}."
+  alarm_description   = "The relayer logged an error in each of the last three 5-minute periods. Its poll logs one whenever it fails, so the relayer cannot read its Aztec node or its L1 RPC. A failed start of a proof is only a warning, which this alarm does not count. Read the errors in ${aws_cloudwatch_log_group.relayer.name}."
   alarm_actions       = local.alarm_actions
   ok_actions          = local.alarm_actions
 }

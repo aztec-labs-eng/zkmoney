@@ -32,6 +32,7 @@ const release = {
 }
 const secrets = {
   "/rpc": "https://l1.example/key",
+  "/prover-rpc": "https://l1.example/prover-key",
   "/key": "0x" + "9".repeat(64),
   "/publisher": "0x" + "8".repeat(64),
   "/api": "prover-api-key",
@@ -51,6 +52,7 @@ function host({ release: held = release, parameters = {}, mounted = true } = {})
       relayer_address_parameter: "/address",
       secret_arns: {
         "l1-rpc-url": "/rpc",
+        "prover-l1-rpc-url": "/prover-rpc",
         "l1-private-key": "/key",
         "prover-publisher-key": "/publisher",
         "prover-node-api-key": "/api",
@@ -135,7 +137,7 @@ test("the prover node proves for the relayer through the vault's timestamper", (
     L1_CHAIN_ID: "1",
     REGISTRY_CONTRACT_ADDRESS: prover.registry_address,
     ROLLUP_VERSION: "2934756905",
-    ETHEREUM_HOSTS: "https://l1.example/key",
+    ETHEREUM_HOSTS: "https://l1.example/prover-key",
     AZTEC_PORT: "8080",
     AZTEC_ADMIN_PORT: "8880",
     // sha256 of "prover-api-key", the key the relayer sends.
@@ -164,7 +166,7 @@ test("the prover broker gets the chain and its own port and data", () => {
     L1_CHAIN_ID: "1",
     REGISTRY_CONTRACT_ADDRESS: prover.registry_address,
     ROLLUP_VERSION: "2934756905",
-    ETHEREUM_HOSTS: "https://l1.example/key",
+    ETHEREUM_HOSTS: "https://l1.example/prover-key",
     AZTEC_PORT: "8081",
     DATA_DIRECTORY: "/data/broker",
   })
