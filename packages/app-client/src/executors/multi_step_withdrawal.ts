@@ -9,7 +9,6 @@ import { deriveRecoveryCommitment } from '@obsidion/l1-contracts/sipa_recovery_c
 import { zeroAddress } from 'viem';
 
 import type { WithdrawOperation } from '@oxide/oxide-client/l2_operations.js';
-import { type FinalizationRequestBroadcastParams, finalizationRequestCallFor } from '../withdrawal_finalization_request.js';
 
 export type MultiStepWithdrawalArgs = {
   from: AztecAddress;
@@ -26,7 +25,6 @@ export type MultiStepWithdrawalArgs = {
   recoveryAccount: EthAddress;
   /** Hides `recoveryAccount` in the payload. Fresh randomness if omitted. Do not use one salt for two withdrawals. */
   recoverySalt?: Fr;
-  finalizationRequestBroadcastParams?: FinalizationRequestBroadcastParams;
   recoveryMemo?: Buffer;
   authwitNonce?: Fr;
 };
@@ -86,8 +84,6 @@ export function buildMultiStepWithdrawal(args: MultiStepWithdrawalArgs): MultiSt
     userPayload,
     amount: args.amount,
     proverTip: args.proverTip,
-    buildFinalizationRequestCall:
-      args.finalizationRequestBroadcastParams && finalizationRequestCallFor(args.finalizationRequestBroadcastParams),
     recoveryMemo: args.recoveryMemo,
     authwitNonce: args.authwitNonce,
   };

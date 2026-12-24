@@ -63,14 +63,14 @@ All under `packages/`:
 
 - The chain and its two leaves, above.
 - `service-runtime`: backend boot-time secrets and retries. `metrics-policy`: analytics target stamping and audit.
-- `oxide-build`: the build-only adapter for the vendored Oxide workspace.
+- `oxide-build`, `aztec-relay-build`: the build-only adapters for the vendored Oxide and aztec-relay workspaces.
 - `l1-contracts`: zk.money's L1 Solidity and the TypeScript that deploys and calls it.
 - `app-client`: the app half of Oxide's client.
-- `watcher-lib`, `resolver-lib`, `resolver-proof`, `migration-lib`: libraries of the relayer, the resolver and the migration tests.
+- `resolver-lib`, `resolver-proof`, `migration-lib`: libraries of the resolver and the migration tests.
 - `generation-v5`: the bundle that reads and refunds a frozen Aztec v5 deployment.
 - `design-system`: `@obsidion/web-ds`, with Storybook. `lint-config`: lint rules and `tsconfig.strict.json`.
 - `e2e-harness`: the shared-sandbox E2E harness. `app-e2e`: the app E2E suites moved from Oxide.
-- `backend/`: `account-service`, `config-service`, `l1-observer`, `oxide-relayer`, `resolver-service`, `zkmoney-api`.
+- `backend/`: `account-service`, `config-service`, `l1-observer`, `resolver-service`, `zkmoney-api`.
 - `tooling/`: `ci-exporter`, `deployctl`, `l1-deployer`, `l1-sim`, `l2-contracts-deployer`, `local-review-vscode`, `package-graph`, `sandbox-env`.
 - `cli/xmtp-bot`: a development counterparty over XMTP.
 - `web-wallet-desktop`: the Electron launcher, outside the pnpm workspace.

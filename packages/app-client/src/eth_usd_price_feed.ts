@@ -6,7 +6,7 @@ import { ETH_USD_FEED_BY_CHAIN_ID, ETH_USD_MAX_PRICE_AGE_SECONDS } from '@obsidi
 import { type PublicClient, multicall3Abi } from 'viem';
 
 /** The read surface of a Chainlink AggregatorV3Interface feed. */
-export const AGGREGATOR_V3_READ_ABI = [
+const AGGREGATOR_V3_READ_ABI = [
   {
     type: 'function',
     name: 'latestRoundData',
@@ -47,24 +47,11 @@ export function weiToUSD(wei: bigint, usdPerEth: bigint): bigint {
   return (wei * usdPerEth + denominator - 1n) / denominator;
 }
 
-/** The latest ETH/USD answer of `feed`, scaled by `10**ETH_USD_FEED_DECIMALS`. */
-export async function readUsdPerEth(client: ChainlinkFeedClient, feed: EthAddress): Promise<bigint> {
-  const { answer, decimals } = await readUsdFeedAnswer(client, feed, ETH_USD_MAX_PRICE_AGE_SECONDS);
-  if (decimals !== ETH_USD_FEED_DECIMALS) {
-    throw new Error(`price feed ${feed} answers with ${decimals} decimals, not ${ETH_USD_FEED_DECIMALS}`);
-  }
-  return answer;
-}
-
 /**
- * The latest answer of `feed` and its decimals. The answer is aged against the timestamp of the block it is read in.
- * Throws on a non-positive answer, or one older than `maxAgeSeconds`.
+ * The latest ETH/USD answer of `feed`, scaled by `10**ETH_USD_FEED_DECIMALS`. It is aged against the timestamp of the
+ * block it is read in, and an answer that is not positive or is too old throws.
  */
-export async function readUsdFeedAnswer(
-  client: ChainlinkFeedClient,
-  feed: EthAddress,
-  maxAgeSeconds: bigint,
-): Promise<{ answer: bigint; decimals: bigint }> {
+export async function readUsdPerEth(client: ChainlinkFeedClient, feed: EthAddress): Promise<bigint> {
   const address = feed.toString();
   const [[, answer, , updatedAt], decimals, l1Timestamp] = await client.multicall({
     contracts: [
@@ -75,13 +62,18 @@ export async function readUsdFeedAnswer(
     allowFailure: false,
     multicallAddress: MULTI_CALL_3_ADDRESS,
   });
+  if (BigInt(decimals) !== ETH_USD_FEED_DECIMALS) {
+    throw new Error(`price feed ${feed} answers with ${decimals} decimals, not ${ETH_USD_FEED_DECIMALS}`);
+  }
   if (answer <= 0n) {
     throw new Error(`price feed ${feed} answered ${answer}; refusing to price with it`);
   }
 
   const ageSeconds = l1Timestamp - updatedAt;
-  if (ageSeconds > maxAgeSeconds) {
-    throw new Error(`price feed ${feed} is stale: answer is ${ageSeconds}s old, max age is ${maxAgeSeconds}s`);
+  if (ageSeconds > ETH_USD_MAX_PRICE_AGE_SECONDS) {
+    throw new Error(
+      `price feed ${feed} is stale: answer is ${ageSeconds}s old, max age is ${ETH_USD_MAX_PRICE_AGE_SECONDS}s`,
+    );
   }
-  return { answer, decimals: BigInt(decimals) };
+  return answer;
 }
