@@ -158,12 +158,6 @@
     "phase": "ordinary"
   },
   {
-    "id": "savings-balances",
-    "runner": "playwright",
-    "path": "savings/balances.spec.ts",
-    "phase": "ordinary"
-  },
-  {
     "id": "sdk-forwarding-table",
     "runner": "vitest",
     "path": "test/sandbox/forwardingTable.relayer.test.ts",
@@ -216,6 +210,13 @@
     "path": "paylink-swap/ticket-backup-signup.spec.ts",
     "phase": "expiry",
     "order": 6
+  },
+  {
+    "id": "savings-balances",
+    "runner": "playwright",
+    "path": "savings/balances.spec.ts",
+    "phase": "expiry",
+    "order": 7
   },
   {
     "id": "migration",

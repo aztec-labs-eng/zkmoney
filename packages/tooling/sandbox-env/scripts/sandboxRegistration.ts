@@ -10,8 +10,7 @@ import { REGISTRATION_SCHEDULE_DEFAULTS, registrationFloor } from "@obsidion/cor
  * The registration schedule. The RegistrationController takes it as immutables and the account
  * service signs the same figures into every SignedTerms grant, so one source keeps the two in step.
  * Mirrors staging, so the sandbox exercises the same gap between floor and ask a real deployment
- * has. The fee must clear the sweep fee, or `RegistrationController._checkPayment` reverts every
- * sweep.
+ * has. The account service signs no fee below the sweep fee.
  */
 export const SANDBOX_REGISTRATION_MIN = REGISTRATION_SCHEDULE_DEFAULTS.standard.min
 export const SANDBOX_REGISTRATION_FEE = REGISTRATION_SCHEDULE_DEFAULTS.standard.fee
@@ -19,8 +18,8 @@ export const SANDBOX_REGISTRATION_FEE = REGISTRATION_SCHEDULE_DEFAULTS.standard.
 export const SANDBOX_REGISTRATION_EARNED_MIN = REGISTRATION_SCHEDULE_DEFAULTS.earned_tag.min
 
 /**
- * What the deploy resolves off its env before pricing: both schedules, the RegistrationSIPA's
- * sweep fee, and the deposit each kind asks for.
+ * What the deploy resolves off its env before pricing: both schedules, the sweep fee every
+ * registration pays, and the deposit each kind asks for.
  */
 export interface SandboxRegistrationAmounts {
   min: bigint

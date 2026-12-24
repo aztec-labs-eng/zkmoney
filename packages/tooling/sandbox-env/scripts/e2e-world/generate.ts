@@ -162,7 +162,10 @@ try {
     const { readSandboxManifest, sandboxPortal, sandboxTuple } = await import(
       "../sandboxManifest.js"
     )
-    const current = sandboxTuple(readSandboxManifest(manifestPath), sandboxPortal())
+    const current = sandboxTuple(
+      readSandboxManifest(manifestPath),
+      sandboxPortal(process.env, manifestPath),
+    )
     const l1Client = createExtendedL1Client([PLACEHOLDERS.l1], ANVIL_KEY_0, foundry)
     const portal = new OxidePortalContract(l1Client, current.portal as `0x${string}`)
     const teeRegistry = new TeeRegistryContract(l1Client, await portal.getTeeRegistry())

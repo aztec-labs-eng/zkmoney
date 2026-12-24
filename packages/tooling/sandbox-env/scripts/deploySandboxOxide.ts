@@ -9,6 +9,7 @@ import { extractSharedAddresses, L1_ADDRESS, type SharedAddresses } from "./shar
 import {
   type OxideSandboxOutputs,
   type SandboxBridgeOutputs,
+  type SandboxRelay,
   deploymentBridges,
   sandboxDeployment,
   sandboxManifest,
@@ -18,6 +19,7 @@ import {
   SANDBOX_GOLDEN_TICKET_THRESHOLD,
   accountServiceSandboxEnv,
   envFile,
+  relayerSandboxEnv,
 } from "./sandboxEnvFiles.js"
 import {
   assertSandboxRegistrationPricing,
@@ -29,7 +31,7 @@ import {
 import { getSchnorrAccountContractAddress } from "@aztec-labs/accounts/schnorr"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
-import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { ContractInitializationStatus } from "@aztec-labs/aztec.js/wallet"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
@@ -44,7 +46,6 @@ import {
   CONTRACT_SERVICE_VERSION,
   DEFAULT_CONTRACTS,
   REGISTRATION_ASK_DEPOSIT_TOTAL,
-  SANDBOX_CLAIM_FPC_PASSWORD,
   SERVICE_PORTS,
 } from "@obsidion/core/constants"
 import {
@@ -52,13 +53,9 @@ import {
   getBroadcasterArtifact,
   getHardcodedArtifact,
 } from "@obsidion/contracts"
-import {
-  claimFpcPasswordHash,
-  getClaimFpcInstance,
-  getSponsoredFPCInstance,
-  type getSponsoredFeePaymentMethod,
-} from "@obsidion/sdk"
+import { getSponsoredFPCInstance, type getSponsoredFeePaymentMethod } from "@obsidion/sdk"
 import { createAztecDeploymentWallet } from "./sandboxDeploymentWallet.js"
+import { sandboxClaimFpcPin, sandboxClaimFpcSeed } from "./lib/sandboxClaimFpc.js"
 import { SKY_ROW, deploySkyBridge, type SkyBridge } from "./lib/sandboxSky.js"
 import { readForkSky, wardDevAccounts } from "./lib/sandboxFork.js"
 import { deployVaults, readSandboxVaults, type SandboxVault } from "./lib/sandboxHoldings.js"
@@ -75,7 +72,14 @@ import {
   vaultFeatureKey,
 } from "./lib/holdingFeatures.js"
 import { deployMockPriceFeed } from "./lib/sandboxPriceFeed.js"
-import { WETH_DEPOSIT_SWEEP_TIP, WETH_ROW, deployWethBridge } from "./lib/sandboxWeth.js"
+import {
+  SANDBOX_RELAY_BALANCE,
+  deploySandboxFunders,
+  deploySandboxRelay,
+  depositRelayBalance,
+  relaySeed,
+} from "./lib/sandboxRelay.js"
+import { WETH_DEPOSIT_FEE, WETH_ROW, deployWethBridge } from "./lib/sandboxWeth.js"
 import {
   ACCOUNT_SERVICE_ENV_PATH,
   ETHERPLAN_STATE_DIR,
@@ -147,11 +151,14 @@ import {
 } from "@oxide/oxide-client/token_registration.js"
 import { hashPcr0 } from "@oxide/oxide-lib/attestation/pcr0.js"
 import {
+  concat,
   createPublicClient,
   createWalletClient,
   erc20Abi,
   getContract,
   http,
+  keccak256,
+  toHex,
   type Address,
   type Hex,
   type PublicClient,
@@ -166,12 +173,25 @@ export const DEFAULT_L1_RPC_URL = "http://localhost:8545"
 export const DEFAULT_AZTEC_NODE_URL = "http://localhost:8080"
 const DEFAULT_CHAIN_ID = "31337"
 const DEFAULT_ENTRY_POINT = "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108"
-const DEFAULT_RELAYER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+/** Anvil's first dev key, which deploys the sandbox and owns what it deploys. */
+const DEFAULT_DEPLOYER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+const deployerKey = () => env("L1_PRIVATE_KEY", DEFAULT_DEPLOYER_KEY) as Hex
+/**
+ * The L1 key of the relayer that serves `ledger`. A relayer counts its account's nonces itself, so no other sandbox
+ * role signs with its key, the relayer of another ledger included.
+ */
+export const sandboxRelayerKey = (ledger: string): Hex =>
+  keccak256(concat([toHex("zk.money sandbox relayer"), ledger as Hex]))
+/** What a relayer's account starts with for gas. */
+const RELAYER_ETH = 100n * 10n ** 18n
 const DEFAULT_DOMAIN_OWNER_KEY =
   "0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a"
+/** The key that signs the account service's NameClaims: the NameRegistry's domain owner. */
+const domainOwnerKey = () =>
+  env("OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY", DEFAULT_DOMAIN_OWNER_KEY) as Hex
 /**
- * Stand-in FPC funder: the forwarding table's beneficiary, which the registration fee pays. Anvil account 1, unused by
- * any other sandbox role.
+ * The old path's fee jar: its forwarding table's beneficiary, which every sweep's fee and a withdrawal's protocol fee
+ * pay. Anvil account 1, unused by any other sandbox role.
  */
 const DEFAULT_FEE_BENEFICIARY = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 const feeBeneficiary = () =>
@@ -180,7 +200,7 @@ const feeBeneficiary = () =>
 export const anvilPublicClient = (l1RpcUrl: string, opts: { ccipRead?: false } = {}) =>
   createPublicClient({ chain: foundry, transport: http(l1RpcUrl), pollingInterval: 100, ...opts })
 
-/** The relayer's cut each registration sweep pays: the sweep tip of the table's registration row. */
+/** The least fee the account service signs into a registration's terms: the earned schedule's fee. */
 const registrationSweepFee = () =>
   BigInt(env("OXIDE_SANDBOX_REGISTRATION_SWEEP_FEE", String(REGISTRATION_SWEEP_FEE)))
 
@@ -214,7 +234,7 @@ function checkRegistrationPricing(): void {
   if (registrationFee < registrationSweepFee()) {
     throw new Error(
       `registration schedule fee ${registrationFee} is below the registration sweep fee ${registrationSweepFee()}; ` +
-        "every registration sweep would revert with RegistrationController__FeeBelowRelayerFee",
+        "the account service refuses to boot on such a schedule",
     )
   }
   assertSandboxRegistrationPricing(registrationAmounts())
@@ -292,12 +312,24 @@ const REQUIRED: RequiredSpec[] = [
   // Required (not optionalAddress like certManager/the refund verifiers): a roll adopts the
   // MockNitroValidator from the manifest and deploys its TeeRegistry against it.
   { env: "OXIDE_SANDBOX_NITRO_VALIDATOR", field: "nitroValidator", pattern: L1_ADDRESS },
-  // Required: the relayer's manifest parse hard-requires the entry's operationExecutor, and its
-  // L1-operations submitter sends sweep/finalization txs TO it — a manifest without one kills the
-  // relayer at boot.
+  // Required: a manifest's readers refuse a deployment without an operationExecutor.
   {
     env: "OXIDE_SANDBOX_OPERATION_EXECUTOR",
     field: "operationExecutor",
+    pattern: L1_ADDRESS,
+  },
+  // Required: every L1 call the wallet asks for is a relay request on the ledger, which the relayer
+  // runs through the executor.
+  { env: "OXIDE_SANDBOX_RELAY_LEDGER", field: "relayLedger", pattern: L2_ADDRESS },
+  { env: "OXIDE_SANDBOX_RELAY_VAULT", field: "relayVault", pattern: L1_ADDRESS },
+  { env: "OXIDE_SANDBOX_RELAY_EXECUTOR", field: "relayExecutor", pattern: L1_ADDRESS },
+  { env: "OXIDE_SANDBOX_OXIDE_WITHDRAWER", field: "oxideWithdrawer", pattern: L1_ADDRESS },
+  { env: "OXIDE_SANDBOX_RELAY_FUNDER", field: "relayFunder", pattern: L1_ADDRESS },
+  { env: "OXIDE_SANDBOX_FEE_ASSET", field: "fees.feeAsset", pattern: L1_ADDRESS },
+  { env: "OXIDE_SANDBOX_FEE_POOL", field: "fees.feePool", pattern: L1_ADDRESS },
+  {
+    env: "OXIDE_SANDBOX_FPC_FUNDER_FEE_POOL",
+    field: "fees.fpcFunderFeePool",
     pattern: L1_ADDRESS,
   },
   // Required: registration sweeps resolve the payment policy via registry.registrationController(),
@@ -308,6 +340,8 @@ const REQUIRED: RequiredSpec[] = [
     field: "registrationController",
     pattern: L1_ADDRESS,
   },
+  // Required: the ClaimFPC's config names it, so its address does too.
+  { env: "OXIDE_SANDBOX_NAME_PORTAL", field: "namePortal", pattern: L1_ADDRESS },
   // Required: the CCIP `resolve` target moved off the registry onto a swappable Resolver module, so
   // an env set without one resolves nothing.
   { env: "OXIDE_SANDBOX_SIPA_RESOLVER", field: "sipaResolver", pattern: L1_ADDRESS },
@@ -324,7 +358,7 @@ export type { OxideSandboxOutputs }
 
 /** The fee token's forwarding-table row key. */
 const DAI_ROW = "dai"
-/** The sUSDS row's deposit fee to the beneficiary, in sUSDS units: 0.01 sUSDS. */
+/** What the sUSDS row adds to the deposit fee, in sUSDS units: 0.01 sUSDS. */
 const SKY_DEPOSIT_BENEFICIARY_FEE = () =>
   BigInt(env("OXIDE_SANDBOX_SKY_BENEFICIARY_FEE", String(10n ** 16n)))
 
@@ -334,7 +368,7 @@ function addSkyRow(
   publicClient: PublicClient,
   forwardingTable: Address,
   sky: Pick<SkyBridge, "sUsds" | "portal">,
-  fees: { depositSIPAFactory: Address; sweepTip: bigint },
+  fees: { depositSIPAFactory: Address; depositFee: bigint },
 ): Promise<void> {
   return addForwardingTableRow(walletClient, publicClient, forwardingTable, {
     token: sky.sUsds,
@@ -342,8 +376,8 @@ function addSkyRow(
     factories: [
       {
         sipaFactory: fees.depositSIPAFactory,
-        beneficiaryFee: SKY_DEPOSIT_BENEFICIARY_FEE(),
-        sweepTip: fees.sweepTip,
+        beneficiaryFee: fees.depositFee + SKY_DEPOSIT_BENEFICIARY_FEE(),
+        sweepTip: 0n,
       },
     ],
   })
@@ -499,15 +533,25 @@ function spec(envName: string): RequiredSpec {
   return found
 }
 
-function envOutputs(): OxideSandboxOutputs {
+async function envOutputs(l1RpcUrl: string): Promise<OxideSandboxOutputs> {
   const req = (envName: string) => required(spec(envName))
-  return {
-    bridgeKey: DAI_ROW,
-    token: req("OXIDE_SANDBOX_TOKEN"),
+  const nonZero = (envName: string) => requiredNonZero(spec(envName))
+  const bound = {
     registry: req("OXIDE_SANDBOX_REGISTRY"),
     accountFactory: req("OXIDE_SANDBOX_ACCOUNT_FACTORY"),
-    depositSIPAFactory: req("OXIDE_SANDBOX_DEPOSIT_SIPA_FACTORY"),
     registrationSIPAFactory: req("OXIDE_SANDBOX_REGISTRATION_SIPA_FACTORY"),
+    namePortal: nonZero("OXIDE_SANDBOX_NAME_PORTAL"),
+  }
+  const relayLedger = nonZero("OXIDE_SANDBOX_RELAY_LEDGER")
+  return {
+    ...bound,
+    ...(await sandboxClaimFpcPin(anvilPublicClient(l1RpcUrl), domainOwnerKey(), {
+      ...bound,
+      relayLedger,
+    })),
+    bridgeKey: DAI_ROW,
+    token: req("OXIDE_SANDBOX_TOKEN"),
+    depositSIPAFactory: req("OXIDE_SANDBOX_DEPOSIT_SIPA_FACTORY"),
     addPasskeySIPAFactory: req("OXIDE_SANDBOX_ADD_PASSKEY_SIPA_FACTORY"),
     resolverProofVerifier: req("OXIDE_SANDBOX_RESOLVER_PROOF_VERIFIER"),
     portal: req("OXIDE_SANDBOX_PORTAL"),
@@ -523,12 +567,24 @@ function envOutputs(): OxideSandboxOutputs {
     l2Token: req("OXIDE_SANDBOX_L2_TOKEN"),
     l2Broadcaster: req("OXIDE_SANDBOX_L2_BROADCASTER"),
     operationExecutor: req("OXIDE_SANDBOX_OPERATION_EXECUTOR"),
+    relay: {
+      relayLedger,
+      relayVault: nonZero("OXIDE_SANDBOX_RELAY_VAULT"),
+      relayExecutor: nonZero("OXIDE_SANDBOX_RELAY_EXECUTOR"),
+      oxideWithdrawer: nonZero("OXIDE_SANDBOX_OXIDE_WITHDRAWER"),
+    },
+    relayFunder: nonZero("OXIDE_SANDBOX_RELAY_FUNDER"),
+    fees: {
+      jar: feeBeneficiary(),
+      feeAsset: nonZero("OXIDE_SANDBOX_FEE_ASSET"),
+      feePool: nonZero("OXIDE_SANDBOX_FEE_POOL"),
+      fpcFunderFeePool: nonZero("OXIDE_SANDBOX_FPC_FUNDER_FEE_POOL"),
+    },
     registrationController: requiredNonZero(spec("OXIDE_SANDBOX_REGISTRATION_CONTROLLER")),
     sipaResolver: requiredNonZero(spec("OXIDE_SANDBOX_SIPA_RESOLVER")),
     accountMetadataRegistry: requiredNonZero(spec("OXIDE_SANDBOX_ACCOUNT_METADATA_REGISTRY")),
     zkTranscriptLib: optionalAddress("OXIDE_SANDBOX_ZK_TRANSCRIPT_LIB"),
     certManager: optionalAddress("OXIDE_SANDBOX_CERT_MANAGER"),
-    namePortal: optionalAddress("OXIDE_SANDBOX_NAME_PORTAL"),
     nitroValidator: requiredNonZero(spec("OXIDE_SANDBOX_NITRO_VALIDATOR")),
     frozenNotesRefundVerifier: optionalAddress("OXIDE_SANDBOX_FROZEN_NOTES_REFUND_VERIFIER"),
     frozenDepositsRefundVerifier: optionalAddress("OXIDE_SANDBOX_FROZEN_DEPOSIT_REFUND_VERIFIER"),
@@ -630,10 +686,8 @@ export async function deployPortalWithToken(params: {
 
 const MAINNET_ETH_USD_FEED = "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419" as Address
 
-/**
- * Etch the mock Chainlink ETH/USD feed at the mainnet address, where the relayer reads it.
- */
-async function etchRelayerPriceFeed(
+/** Etches the mock Chainlink ETH/USD feed at mainnet's address, where the wallet reads the price on a local chain. */
+async function etchEthUsdFeed(
   publicClient: ReturnType<typeof createPublicClient>,
   deployedFeed: EthAddress,
 ): Promise<void> {
@@ -670,9 +724,8 @@ export async function ensureSandboxResolver(params: {
    */
   adoptingShared?: boolean
 }): Promise<Address> {
-  const relayerKey = env("L1_PRIVATE_KEY", DEFAULT_RELAYER_KEY) as Hex
   const publicClient = anvilPublicClient(params.l1RpcUrl, { ccipRead: false })
-  const account = privateKeyToAccount(relayerKey)
+  const account = privateKeyToAccount(deployerKey())
   const walletClient = createWalletClient({
     account,
     chain: foundry,
@@ -766,12 +819,12 @@ export async function ensureSponsoredFpcPublished(params: {
 
 /**
  * Deploy the band-invariant L1 contracts (the alternative to adopting them from a source manifest).
- * Builds its own clients from the same relayer key the caller uses, so the deployer/owner match
+ * Builds its own clients from the same deployer key the caller uses, so the deployer/owner match
  * and the viem client types are the proven inferred ones.
  */
 async function deploySharedContracts(c: {
   l1RpcUrl: string
-  relayerKey: Hex
+  deployerKey: Hex
   domainOwnerKey: Hex
   /** The Aztec L1 Registry, which the NamePortal resolves a rollup version's Inbox through. */
   aztecRegistry: Address
@@ -780,13 +833,13 @@ async function deploySharedContracts(c: {
 }): Promise<SharedAddresses> {
   console.log("Deploying L1 account/registry stack (shared)...")
   const publicClient = anvilPublicClient(c.l1RpcUrl)
-  const deployer = privateKeyToAccount(c.relayerKey)
+  const deployer = privateKeyToAccount(c.deployerKey)
   const walletClient = createWalletClient({
     account: deployer,
     chain: foundry,
     transport: http(c.l1RpcUrl),
   })
-  const extendedClient = createExtendedL1Client([c.l1RpcUrl], c.relayerKey, foundry)
+  const extendedClient = createExtendedL1Client([c.l1RpcUrl], c.deployerKey, foundry)
   const owner = EthAddress.fromString(deployer.address)
 
   await deployCanonicalEntryPoint(walletClient, publicClient)
@@ -858,7 +911,7 @@ async function deploySharedContracts(c: {
  */
 async function deployNameRelay(c: {
   l1RpcUrl: string
-  relayerKey: Hex
+  deployerKey: Hex
   aztecRegistry: Address
   registry: Address
   accountFactory: Address
@@ -866,7 +919,7 @@ async function deployNameRelay(c: {
 }): Promise<{ namePortal: Address; registrationController: Address }> {
   const publicClient = anvilPublicClient(c.l1RpcUrl)
   const walletClient = createWalletClient({
-    account: privateKeyToAccount(c.relayerKey),
+    account: privateKeyToAccount(c.deployerKey),
     chain: foundry,
     transport: http(c.l1RpcUrl),
   })
@@ -934,7 +987,7 @@ async function bindNameCore(
  */
 async function deployNameCore(c: {
   l1RpcUrl: string
-  relayerKey: Hex
+  deployerKey: Hex
   aztecRegistry: Address
   registry: Address
   accountFactory: Address
@@ -946,7 +999,7 @@ async function deployNameCore(c: {
   >
 > {
   const publicClient = anvilPublicClient(c.l1RpcUrl)
-  const deployer = privateKeyToAccount(c.relayerKey)
+  const deployer = privateKeyToAccount(c.deployerKey)
   const walletClient = createWalletClient({
     account: deployer,
     chain: foundry,
@@ -956,8 +1009,8 @@ async function deployNameCore(c: {
     walletClient,
     publicClient,
   )
-  const relay = await deployNameRelay(c)
-  return { resolverProofVerifier: verifier, zkTranscriptLib, ...relay }
+  const nameRelay = await deployNameRelay(c)
+  return { resolverProofVerifier: verifier, zkTranscriptLib, ...nameRelay }
 }
 
 /** The Aztec node's info, once its L1 contracts are on the L1 that `l1RpcUrl` serves. */
@@ -1008,6 +1061,9 @@ const OXIDE_DIR = resolve(REPO_ROOT, "vendor/oxide")
 const L1_DEPLOYER_DIR = resolve(REPO_ROOT, "packages/tooling/l1-deployer")
 const LOCAL_BRIDGES_DIR = resolve(OXIDE_DIR, "dist/sandbox-bridges")
 const LOCAL_ROOT_DIR = resolve(L1_DEPLOYER_DIR, "out/sandbox-root")
+/** The seeds the deploy hands run_local_root, beside the root's output. */
+const LOCAL_RELAY_SEED = resolve(L1_DEPLOYER_DIR, "out/sandbox-relay.json")
+const LOCAL_CLAIM_FPC_SEED = resolve(L1_DEPLOYER_DIR, "out/sandbox-claim-fpc.json")
 /** The OxideToken `pnpm build-contracts` compiled, which run_local_bridges --prebuilt publishes as the bridge's L2 token. */
 const BUILT_OXIDE_TOKEN = resolve(
   REPO_ROOT,
@@ -1040,6 +1096,16 @@ type LocalRootFile = {
   accounts: Record<"accountFactory" | "accountMetadataRegistry" | "nameRegistry", string>
   forwardingTable: { forwardingTable: string }
   nameCore: Record<string, string>
+  fees: Record<
+    | "jar"
+    | "releaser"
+    | "feeJarThresholdSetter"
+    | "feePool"
+    | "fpcFunderFeePool"
+    | "relayFunderFeePool",
+    string
+  >
+  claimFpc: { address: string; salt: string }
 }
 
 /** Runs one of the roots' CLIs and reads the JSON file it names on its last line of output. */
@@ -1068,13 +1134,28 @@ function runRootCli(
   return JSON.parse(readFileSync(file, "utf8"))
 }
 
+/** Sends a relayer's account its ETH for gas from the deployer's, unless it holds half of it. */
+export async function fundRelayer(l1RpcUrl: string, relayerKey: Hex): Promise<void> {
+  const publicClient = anvilPublicClient(l1RpcUrl)
+  const relayer = privateKeyToAccount(relayerKey).address
+  if ((await publicClient.getBalance({ address: relayer })) >= RELAYER_ETH / 2n) return
+  const hash = await createWalletClient({
+    account: privateKeyToAccount(deployerKey()),
+    chain: foundry,
+    transport: http(l1RpcUrl),
+  }).sendTransaction({ to: relayer, value: RELAYER_ETH })
+  const receipt = await publicClient.waitForTransactionReceipt({ hash })
+  if (receipt.status !== "success") throw new Error(`funding relayer ${relayer} reverted: ${hash}`)
+}
+
 /**
  * Deploys the sandbox on the roots a deployed network runs: Oxide's run_local_bridges deploys the DAI bridge, and
- * zk.money's run_local_root the app on it, with the sandbox's registration terms and domain owner. The sandbox adds
- * what neither root deploys: the ERC-4337 EntryPoint, the L2 Broadcaster and the SponsoredFPC, and Sky savings and
- * WETH, whose Portals come from the bridges' PortalFactory and whose rows join the root's table. run_local_root
- * deploys no feature yet, so the sandbox deploys the multistep feature's executor, which every withdrawal runs
- * through, with the adapters that Sky's moves and a withdrawal as ETH run through. It deploys no vault.
+ * zk.money's run_local_root the app on it, with the sandbox's registration terms and ClaimFPC seed. The sandbox adds
+ * what neither root deploys: aztec-relay's contracts, which run_local_root takes as a relay seed, the relay balance of
+ * the ClaimFPC whose address run_local_root derives, the ERC-4337 EntryPoint, the L2 Broadcaster and the SponsoredFPC,
+ * and Sky savings and WETH, whose Portals come from the bridges' PortalFactory and whose rows join the root's table.
+ * run_local_root deploys no feature yet, so the sandbox deploys the multistep feature's executor, which every
+ * withdrawal runs through, with the adapters that Sky's moves and a withdrawal as ETH run through. It deploys no vault.
  */
 export async function deploySandboxOnRoots(params: {
   l1RpcUrl: string
@@ -1094,21 +1175,17 @@ export async function deploySandboxOnRoots(params: {
     )
   }
   checkRegistrationPricing()
-  const relayerKey = env("L1_PRIVATE_KEY", DEFAULT_RELAYER_KEY) as Hex
-  const domainOwnerKey = env(
-    "OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY",
-    DEFAULT_DOMAIN_OWNER_KEY,
-  ) as Hex
   const publicClient = anvilPublicClient(params.l1RpcUrl)
-  const deployer = privateKeyToAccount(relayerKey)
+  const deployer = privateKeyToAccount(deployerKey())
   const walletClient = createWalletClient({
     account: deployer,
     chain: foundry,
     transport: http(params.l1RpcUrl),
   })
-  const extendedClient = createExtendedL1Client([params.l1RpcUrl], relayerKey, foundry)
+  const extendedClient = createExtendedL1Client([params.l1RpcUrl], deployerKey(), foundry)
   const owner = EthAddress.fromString(deployer.address)
   const nodeInfo = await nodeOnL1(params.l1RpcUrl, params.aztecNodeUrl)
+  const l1 = nodeInfo.l1ContractAddresses
   const chain = { ETH_RPC_URL: params.l1RpcUrl, AZTEC_NODE_URL: params.aztecNodeUrl }
 
   const local = runRootCli(
@@ -1122,39 +1199,6 @@ export async function deploySandboxOnRoots(params: {
     },
     "localBridgesFile",
   ) as LocalBridgesFile
-  const root = runRootCli(
-    "zk.money's run_local_root",
-    L1_DEPLOYER_DIR,
-    [
-      "dist/cli.js",
-      "run_local_root",
-      LOCAL_ROOT_DIR,
-      resolve(LOCAL_BRIDGES_DIR, "local-bridges.json"),
-      "--registration-fee",
-      String(registrationScheduleFee()),
-      "--registration-min",
-      String(registrationScheduleMin()),
-      "--domain-owner",
-      privateKeyToAccount(domainOwnerKey).address,
-    ],
-    chain,
-    "localRootFile",
-  ) as LocalRootFile
-  const dai = root.bridges[DAI_ROW]!
-  const token = dai.underlying as Address
-  const portal = EthAddress.fromString(dai.portal!)
-  const priceFeed = EthAddress.fromString(root.priceFeed)
-  const operationExecutor = EthAddress.fromString(root.channel.operationExecutor)
-  const factories: SIPAFactories = {
-    depositSIPAFactory: root.nameCore.depositSIPAFactory as Address,
-    registrationSIPAFactory: root.nameCore.registrationSIPAFactory as Address,
-    addPasskeySIPAFactory: root.nameCore.addPasskeySIPAFactory as Address,
-  }
-  const forwardingTable = root.forwardingTable.forwardingTable as Address
-
-  console.log("Deploying the ERC-4337 EntryPoint...")
-  await deployCanonicalEntryPoint(walletClient, publicClient)
-  await etchRelayerPriceFeed(publicClient, priceFeed)
 
   const {
     node: deployNode,
@@ -1164,6 +1208,60 @@ export async function deploySandboxOnRoots(params: {
   } = await createAztecDeploymentWallet(params.aztecNodeUrl)
   try {
     await ensureSponsoredFpcPublished({ node: deployNode, wallet, from, paymentMethod })
+    const l2 = { wallet, from, paymentMethod }
+    const relay = await deploySandboxRelay(
+      extendedClient,
+      l1.rollupAddress.toString() as Address,
+      l2,
+    )
+    const writeSeed = (path: string, seed: object) =>
+      atomicWrite(path, `${JSON.stringify(seed, null, 2)}\n`)
+    writeSeed(LOCAL_RELAY_SEED, await relaySeed(extendedClient, relay))
+    writeSeed(LOCAL_CLAIM_FPC_SEED, await sandboxClaimFpcSeed(domainOwnerKey()))
+    const root = runRootCli(
+      "zk.money's run_local_root",
+      L1_DEPLOYER_DIR,
+      [
+        "dist/cli.js",
+        "run_local_root",
+        LOCAL_ROOT_DIR,
+        resolve(LOCAL_BRIDGES_DIR, "local-bridges.json"),
+        LOCAL_RELAY_SEED,
+        LOCAL_CLAIM_FPC_SEED,
+        "--registration-fee",
+        String(registrationScheduleFee()),
+        "--registration-min",
+        String(registrationScheduleMin()),
+      ],
+      chain,
+      "localRootFile",
+    ) as LocalRootFile
+    console.log(`Depositing the relay balance of ClaimFPC ${root.claimFpc.address}...`)
+    await depositRelayBalance({
+      client: extendedClient,
+      node: deployNode,
+      nodeUrl: params.aztecNodeUrl,
+      l2,
+      relay,
+      app: AztecAddress.fromStringUnsafe(root.claimFpc.address),
+      amount: SANDBOX_RELAY_BALANCE,
+    })
+    const dai = root.bridges[DAI_ROW]!
+    const token = dai.underlying as Address
+    const portal = EthAddress.fromString(dai.portal!)
+    const priceFeed = EthAddress.fromString(root.priceFeed)
+    const operationExecutor = EthAddress.fromString(root.channel.operationExecutor)
+    const factories: SIPAFactories = {
+      depositSIPAFactory: root.nameCore.depositSIPAFactory as Address,
+      registrationSIPAFactory: root.nameCore.registrationSIPAFactory as Address,
+      addPasskeySIPAFactory: root.nameCore.addPasskeySIPAFactory as Address,
+    }
+    const forwardingTable = root.forwardingTable.forwardingTable as Address
+
+    console.log("Deploying the ERC-4337 EntryPoint...")
+    await deployCanonicalEntryPoint(walletClient, publicClient)
+    await etchEthUsdFeed(publicClient, priceFeed)
+
     console.log("Deploying the L2 Broadcaster...")
     const { contract: l2Broadcaster } = await BroadcasterContract.deploy(
       wallet,
@@ -1207,11 +1305,11 @@ export async function deploySandboxOnRoots(params: {
     if (sky) {
       await addSkyRow(walletClient, publicClient, forwardingTable, sky, {
         depositSIPAFactory: factories.depositSIPAFactory,
-        sweepTip: DEPOSIT_SWEEP_FEE,
+        depositFee: DEPOSIT_SWEEP_FEE,
       })
       bridges.push(skyBridgeOutputs(sky))
     }
-    // WETH's row takes deposit SIPAs alone, with no beneficiary fee. Its bridge has the periphery every bridge has; a
+    // WETH's row takes deposit SIPAs alone. Its bridge has the periphery every bridge has; a
     // withdrawal as ETH names the deployment's executor in its burn, which a Portal pays as it pays any executor.
     const weth = params.weth
       ? await deployWethBridge({ client: extendedClient, owner, deployPortal })
@@ -1223,8 +1321,8 @@ export async function deploySandboxOnRoots(params: {
         factories: [
           {
             sipaFactory: factories.depositSIPAFactory,
-            beneficiaryFee: 0n,
-            sweepTip: WETH_DEPOSIT_SWEEP_TIP,
+            beneficiaryFee: WETH_DEPOSIT_FEE,
+            sweepTip: 0n,
           },
         ],
       })
@@ -1272,6 +1370,18 @@ export async function deploySandboxOnRoots(params: {
       fpcFunder: dai.fpcFunder,
       firstProverProofSubmitter: dai.firstProverProofSubmitter,
       operationExecutor: operationExecutor.toString(),
+      relay,
+      relayFunder: root.fees.relayFunderFeePool,
+      fees: {
+        jar: root.fees.jar,
+        feeAsset: l1.feeJuiceAddress.toString(),
+        feePool: root.fees.feePool,
+        fpcFunderFeePool: root.fees.fpcFunderFeePool,
+        releaser: root.fees.releaser,
+        thresholdSetter: root.fees.feeJarThresholdSetter,
+      },
+      fpcBeneficiary: root.claimFpc.address,
+      fpcBeneficiarySalt: root.claimFpc.salt,
       l2Token: dai.l2Token!,
       l2Broadcaster: l2Broadcaster.address.toString(),
       rollupVersion: String(nodeInfo.rollupVersion),
@@ -1297,6 +1407,8 @@ export async function deployLocalOxideSandbox(params: {
   adoptShared?: SharedAddresses
   /** With `adoptShared`: keep only its accounts and token, and deploy a new verifier, NamePortal and controller. */
   newNameCore?: boolean
+  /** aztec-relay's contracts on this rollup, where an earlier deployment deployed them. */
+  adoptRelay?: SandboxRelay
   /** Deploy Sky savings as the deployment's second bridge. */
   sky: boolean
   /** Vault holdings, each a bridge of its shares; with any, the executor they move through. */
@@ -1308,20 +1420,14 @@ export async function deployLocalOxideSandbox(params: {
       : "Deploying local oxide sandbox stack.",
   )
 
-  const relayerKey = env("L1_PRIVATE_KEY", DEFAULT_RELAYER_KEY) as Hex
-  const domainOwnerKey = env(
-    "OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY",
-    DEFAULT_DOMAIN_OWNER_KEY,
-  ) as Hex
-
   const publicClient = anvilPublicClient(params.l1RpcUrl)
-  const deployer = privateKeyToAccount(relayerKey)
+  const deployer = privateKeyToAccount(deployerKey())
   const walletClient = createWalletClient({
     account: deployer,
     chain: foundry,
     transport: http(params.l1RpcUrl),
   })
-  const extendedClient = createExtendedL1Client([params.l1RpcUrl], relayerKey, foundry)
+  const extendedClient = createExtendedL1Client([params.l1RpcUrl], deployerKey(), foundry)
 
   const nodeInfo = await nodeOnL1(params.l1RpcUrl, params.aztecNodeUrl)
   const l1 = nodeInfo.l1ContractAddresses
@@ -1340,8 +1446,8 @@ export async function deployLocalOxideSandbox(params: {
     params.adoptShared ??
     (await deploySharedContracts({
       l1RpcUrl: params.l1RpcUrl,
-      relayerKey,
-      domainOwnerKey,
+      deployerKey: deployerKey(),
+      domainOwnerKey: domainOwnerKey(),
       aztecRegistry: l1.registryAddress.toString() as Address,
       feeToken: forkedSky?.dai,
     }))
@@ -1362,7 +1468,7 @@ export async function deployLocalOxideSandbox(params: {
         ...shared,
         ...(await deployNameCore({
           l1RpcUrl: params.l1RpcUrl,
-          relayerKey,
+          deployerKey: deployerKey(),
           aztecRegistry: l1.registryAddress.toString() as Address,
           registry: shared.registry as Address,
           accountFactory: shared.accountFactory as Address,
@@ -1375,7 +1481,7 @@ export async function deployLocalOxideSandbox(params: {
         ...shared,
         ...(await deployNameRelay({
           l1RpcUrl: params.l1RpcUrl,
-          relayerKey,
+          deployerKey: deployerKey(),
           aztecRegistry: l1.registryAddress.toString() as Address,
           registry: shared.registry as Address,
           accountFactory: shared.accountFactory as Address,
@@ -1443,7 +1549,7 @@ export async function deployLocalOxideSandbox(params: {
     const { portal: portalContract, l2Token } = await deployPortal(token)
 
     const priceFeed = await deployMockPriceFeed(extendedClient)
-    await etchRelayerPriceFeed(publicClient, priceFeed)
+    await etchEthUsdFeed(publicClient, priceFeed)
     const sky: SkyBridge | undefined = params.sky
       ? await deploySkyBridge({
           client: extendedClient,
@@ -1471,8 +1577,9 @@ export async function deployLocalOxideSandbox(params: {
     })
 
     console.log("Deploying the portal's L1 periphery (per-generation)...")
-    // A forwarding table routes this generation's SIPAs, one row per token, at each factory's sweep tip. Each factory
-    // pins the table, so the table lists no rows until the factories exist. Only the fee token registers.
+    // A forwarding table routes this generation's SIPAs, one row per token, at each factory's fee for the beneficiary: a
+    // relay pays the relayer, so no row takes a sweep tip. Each factory pins the table, so the table lists no rows until
+    // the factories exist. Only the fee token registers, at the fee its terms sign.
     const forwardingTable = await deployForwardingTable(walletClient, publicClient, {
       owner: deployer.address,
       rollupVersion,
@@ -1502,32 +1609,54 @@ export async function deployLocalOxideSandbox(params: {
       ),
       addPasskeySIPAFactory: await deployAddPasskeySIPAFactory(walletClient, publicClient, names),
     }
-    const depositSweepTip = BigInt(env("OXIDE_SANDBOX_DEPOSIT_FEE", String(DEPOSIT_SWEEP_FEE)))
+    const l2 = { wallet, from, paymentMethod }
+    const relay =
+      params.adoptRelay ??
+      (await deploySandboxRelay(extendedClient, l1.rollupAddress.toString() as Address, l2))
+    const claimFpc = await sandboxClaimFpcPin(publicClient, domainOwnerKey(), {
+      registry: shared.registry,
+      accountFactory: shared.accountFactory,
+      namePortal: shared.namePortal,
+      registrationSIPAFactory: factories.registrationSIPAFactory,
+      relayLedger: relay.relayLedger,
+    })
+    console.log(`Depositing the relay balance of ClaimFPC ${claimFpc.fpcBeneficiary}...`)
+    await depositRelayBalance({
+      client: extendedClient,
+      node: deployNode,
+      nodeUrl: params.aztecNodeUrl,
+      l2,
+      relay,
+      app: AztecAddress.fromStringUnsafe(claimFpc.fpcBeneficiary),
+      amount: SANDBOX_RELAY_BALANCE,
+    })
+    // The FeePool and the funders a root's fees unit deploys.
+    const feeAsset = l1.feeJuiceAddress.toString() as Address
+    const funders = await deploySandboxFunders(extendedClient, {
+      registry: l1.registryAddress.toString() as Address,
+      rollupVersion,
+      feeAsset,
+      relayVault: relay.relayVault as Address,
+      fpcBeneficiary: claimFpc.fpcBeneficiary as Hex,
+    })
+    const depositFee = BigInt(env("OXIDE_SANDBOX_DEPOSIT_FEE", String(DEPOSIT_SWEEP_FEE)))
     await addForwardingTableRow(walletClient, publicClient, forwardingTable, {
       token: token as Address,
       portal: portalContract.address.toString() as Address,
       factories: [
-        {
-          sipaFactory: factories.depositSIPAFactory,
-          beneficiaryFee: 0n,
-          sweepTip: depositSweepTip,
-        },
-        {
-          sipaFactory: factories.registrationSIPAFactory,
-          beneficiaryFee: 0n,
-          sweepTip: registrationSweepFee(),
-        },
+        { sipaFactory: factories.depositSIPAFactory, beneficiaryFee: depositFee, sweepTip: 0n },
+        { sipaFactory: factories.registrationSIPAFactory, beneficiaryFee: 0n, sweepTip: 0n },
         {
           sipaFactory: factories.addPasskeySIPAFactory,
-          beneficiaryFee: 0n,
-          sweepTip: ADD_PASSKEY_SWEEP_FEE,
+          beneficiaryFee: ADD_PASSKEY_SWEEP_FEE,
+          sweepTip: 0n,
         },
       ],
     })
     if (sky) {
       await addSkyRow(walletClient, publicClient, forwardingTable, sky, {
         depositSIPAFactory: factories.depositSIPAFactory,
-        sweepTip: depositSweepTip,
+        depositFee,
       })
     }
     const sipaResolver = await bindNameCore(walletClient, publicClient, {
@@ -1543,8 +1672,6 @@ export async function deployLocalOxideSandbox(params: {
       readSIPAImplementations(publicClient, factories),
       readSIPAImplementation(publicClient, factories.addPasskeySIPAFactory),
     ])
-    // Stateless; the relayer submits sweeps/finalizations through it and hard-requires its
-    // manifest entry at boot.
     const operationExecutor = await deployOperationExecutor(extendedClient)
     const proverSubsidy = await deployProverSubsidy(extendedClient, owner, portalContract.address)
 
@@ -1584,7 +1711,7 @@ export async function deployLocalOxideSandbox(params: {
         ? await deployMultiStep({
             client: publicClient,
             rpcUrl: params.l1RpcUrl,
-            deployerKey: relayerKey,
+            deployerKey: deployerKey(),
             deployer: deployer.address,
             stateRoot: ETHERPLAN_STATE_DIR,
             externals: forkedSky && mainnetExternals(),
@@ -1630,6 +1757,15 @@ export async function deployLocalOxideSandbox(params: {
       addPasskeySIPAImplementation,
       proverSubsidy: proverSubsidy.toString(),
       operationExecutor: operationExecutor.toString(),
+      relay,
+      relayFunder: funders.relayFunder,
+      fees: {
+        jar: feeBeneficiary(),
+        feeAsset,
+        feePool: funders.feePool,
+        fpcFunderFeePool: funders.fpcFunderFeePool,
+      },
+      ...claimFpc,
       l2Token: l2Token.toString(),
       l2Broadcaster: l2Broadcaster.address.toString(),
       rollupVersion: String(nodeInfo.rollupVersion),
@@ -1637,22 +1773,6 @@ export async function deployLocalOxideSandbox(params: {
   } finally {
     await wallet.stop()
   }
-}
-
-const SANDBOX_CLAIM_FPC_SALT = "0x0000000000000000000000000000000000000000636c61696d5f6670635f7633"
-
-/** The ClaimFPC counterfactual oxide's funder would pay: the sandbox publishes the pair itself. */
-async function sandboxClaimFpcPin(): Promise<{
-  fpcBeneficiary: string
-  fpcBeneficiarySalt: string
-}> {
-  const artifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.claimFpc)
-  const instance = await getClaimFpcInstance(
-    artifact,
-    await claimFpcPasswordHash(SANDBOX_CLAIM_FPC_PASSWORD),
-    Fr.fromHexString(SANDBOX_CLAIM_FPC_SALT),
-  )
-  return { fpcBeneficiary: instance.address.toString(), fpcBeneficiarySalt: SANDBOX_CLAIM_FPC_SALT }
 }
 
 /** Load a manifest JSON from an http(s) URL or a local file path (adopt-shared source). */
@@ -1709,7 +1829,8 @@ sandbox manifest: one deployment, label "sandbox", with a DAI bridge, a Sky savi
 the DAI bridge and zk.money's run_local_root the app on it; adopting shared contracts, or a
 mainnet fork, takes the old path's own stack, which has no WETH bridge. OXIDE_SANDBOX_SKY=0,
 or adopting shared contracts without OXIDE_SANDBOX_SKY=1, deploys no Sky savings, and
-OXIDE_SANDBOX_WETH=0 no WETH. If every
+OXIDE_SANDBOX_WETH=0 no WETH. Every deploy also deploys aztec-relay's contracts, deposits the
+ClaimFPC's relay balance, and writes the env of aztec-relay's relayer. If every
 OXIDE_SANDBOX_* output env var is already set, it skips deployment and only writes config
 for the DAI bridge from those supplied addresses.`)
     return
@@ -1775,7 +1896,9 @@ for the DAI bridge from those supplied addresses.`)
       weth: env("OXIDE_SANDBOX_WETH", "1") !== "0",
     })
   }
-  const outputs = deployed ? envOutputs() : await deploy()
+  const outputs = deployed ? await envOutputs(l1RpcUrl) : await deploy()
+  const relayerKey = sandboxRelayerKey(outputs.relay.relayLedger)
+  await fundRelayer(l1RpcUrl, relayerKey)
   const resolverGatewayUrl = requireHttpUrl(
     "OXIDE_SANDBOX_RESOLVER_GATEWAY_URL",
     `${hostUrl}:${port(5070)}/{sender}/{data}.json`,
@@ -1803,8 +1926,6 @@ for the DAI bridge from those supplied addresses.`)
     resolverGatewayUrl,
     resolverOperator,
     accountServiceUrl: env("OXIDE_SANDBOX_ACCOUNT_SERVICE_URL", `${hostUrl}:${port(5060)}`),
-    feeJar: feeBeneficiary(),
-    ...(await sandboxClaimFpcPin()),
     frozenNotesRefundVkSha256: env("OXIDE_SANDBOX_FROZEN_NOTES_REFUND_VK_SHA256"),
     frozenDepositsRefundVkSha256: env("OXIDE_SANDBOX_FROZEN_DEPOSIT_REFUND_VK_SHA256"),
     unprocessedDepositRefundVkSha256: env("OXIDE_SANDBOX_UNPROCESSED_DEPOSIT_REFUND_VK_SHA256"),
@@ -1821,10 +1942,7 @@ for the DAI bridge from those supplied addresses.`)
           port: port(5060),
           configServiceBaseUrl: `${hostUrl}:${SERVICE_PORTS.configService}`,
           l1RpcUrl,
-          domainOwnerPrivateKey: env(
-            "OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY",
-            DEFAULT_DOMAIN_OWNER_KEY,
-          ),
+          domainOwnerPrivateKey: domainOwnerKey(),
           // The controller itself reaches the service through the sandbox manifest; with one
           // present the standard SignedTerms schedule is required (no silent-free fallback) —
           // quote the same min/fee the controller was deployed with, and the earned schedule at
@@ -1839,21 +1957,15 @@ for the DAI bridge from those supplied addresses.`)
     )
     atomicWrite(
       RELAYER_ENV_PATH,
-      envFile({
-        NETWORK: "sandbox",
-        AZTEC_NODE_URL: aztecNodeUrl,
-        L1_RPC_URL: l1RpcUrl,
-        OXIDE_ENV_REGISTRY_URL: env(
-          "OXIDE_ENV_REGISTRY_URL",
-          `${hostUrl}:${SERVICE_PORTS.configService}/oxide/sandbox.json`,
-        ),
-        OXIDE_PORTAL: outputs.portal,
-        // Sandbox baseline is deposits-only (no enclave yet); run.sh passes --modes explicitly, so this value just
-        // documents the default.
-        OXIDE_RELAYER_MODES: "l1-operations",
-        OXIDE_RELAYER_ALLOW_UNPROFITABLE: "true",
-        L1_PRIVATE_KEY: env("L1_PRIVATE_KEY", DEFAULT_RELAYER_KEY),
-      }),
+      envFile(
+        relayerSandboxEnv({
+          l1RpcUrl,
+          aztecNodeUrl,
+          relay: outputs.relay,
+          enclaveUrl,
+          relayerKey,
+        }),
+      ),
     )
     const sponsoredFpcAddress = (await getSponsoredFPCInstance()).address.toString()
     atomicWrite(

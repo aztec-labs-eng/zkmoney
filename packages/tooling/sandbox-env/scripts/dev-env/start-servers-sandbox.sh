@@ -1,6 +1,6 @@
 #!/bin/bash
 # Start all backend services for sandbox development, including the resolver-service and
-# oxide-relayer. Deploys the oxide stack AND the Obsidion contract set first when the chain is
+# aztec-relay's relayer. Deploys the oxide stack AND the Obsidion contract set first when the chain is
 # fresh (or --force-deploy). Pass --with-enclave to also start the mock TEE/enclave and register
 # it on-chain, enabling withdrawals/TEE-signed sends; without it, deposits (which need no enclave)
 # still work.
@@ -125,15 +125,14 @@ echo "Verifying resolver_circuit pin..."
 "$REPO_ROOT/packages/tooling/sandbox-env/scripts/build-oxide-resolver-circuit.sh"
 
 # 0b. Deploy the sandbox oxide stack if it hasn't been deployed yet, is stale (a manifest with a
-# missing or zero shared.nitroValidator predates resolver-service/oxide-relayer/mock-tee support,
-# so the generated .env.sandbox files this launcher now depends on are missing too), or
-# --force-deploy.
+# missing or zero nitroValidator, or with no relayLedger, has none of the generated .env.sandbox
+# files this launcher depends on), or --force-deploy.
 MANIFEST_PATH="$BACKEND_DIR/config-service/generated/oxide/sandbox.json"
 NEEDS_DEPLOY=0
 if [ ! -f "$MANIFEST_PATH" ] || [ "$FORCE_DEPLOY" = "1" ]; then
   NEEDS_DEPLOY=1
-elif ! node -e "const v = require('$MANIFEST_PATH').deployments?.at(-1)?.nitroValidator; process.exit(v && !/^0x0+$/i.test(v) ? 0 : 1)" 2>/dev/null; then
-  echo "Existing sandbox.json predates resolver-service/oxide-relayer/mock-tee support; redeploying."
+elif ! node -e "const d = require('$MANIFEST_PATH').deployments?.at(-1); process.exit(d?.nitroValidator && !/^0x0+$/i.test(d.nitroValidator) && d.relayLedger ? 0 : 1)" 2>/dev/null; then
+  echo "Existing sandbox.json names no enclave validator or no relay ledger; redeploying."
   NEEDS_DEPLOY=1
 else
   # Chain-liveness probe: the manifest outlives a sandbox/harness reset. If its
@@ -258,7 +257,7 @@ sleep 1
 
 # 3. Sandbox config profile + config-service first — the document server profile-mode clients boot
 # from, and the manifest authority. It must be serving /oxide/sandbox.json before any manifest
-# consumer starts: the relayer's run.sh fetches it once with no retry.
+# consumer starts.
 CONFIG_DIR="$BACKEND_DIR/config-service"
 PROFILE_DIR="$CONFIG_DIR/generated"
 echo "Generating sandbox config profile..."
@@ -291,8 +290,8 @@ PID_ACCOUNT=$!
 start_resolver_service &
 PID_RESOLVER=$!
 
-# 5. Mock TEE/enclave (--with-enclave only) — must be up + registered before the relayer runs
-# withdrawals mode, since FleetSigner.connect fails without a registered binding.
+# 5. Mock TEE/enclave (--with-enclave only) — the relayer runs an Oxide withdrawal only once it is
+# up and registered: FleetSigner.connect fails without a registered binding.
 if [ "$WITH_ENCLAVE" = "1" ]; then
   # @oxide/tee-enclave, @oxide/oxide-client, and @oxide/l1-contracts export gitignored dest/
   # output. mock-oxide-tee/run.sh builds it too, but registerSandboxEnclave.ts's static imports
@@ -349,35 +348,23 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
   fi
 fi
 
-# 6. Oxide relayer — broadcast L1 operations (withdrawal completion). Withdrawal completion needs
-# the registered enclave. The resolver service sweeps deposits.
-RELAYER_MODES="l1-operations"
+# 6. aztec-relay's relayer — runs the L1 call of each relay request: a SIPA sweep, an account
+# registration, a withdrawal. A withdrawal needs the registered enclave.
 stop_services() {
   kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE $PID_RELAYER 2>/dev/null || true
 }
 
-# Pin the deposit poll rather than inheriting the upstream default: the e2e sizes its sweep waits
-# against this number, and a wait tuned to a value nobody set silently changes on a vendor bump.
-(
-  cd "$SANDBOX_ENV_DIR/oxide-relayer" || exit 1
-  # Shared E2E reserves the deployment owner for coordinated fixture minting.
-  if [ -n "${SANDBOX_RELAYER_PRIVATE_KEY:-}" ]; then
-    export L1_PRIVATE_KEY="$SANDBOX_RELAYER_PRIVATE_KEY"
-  fi
-  NETWORK=sandbox OXIDE_RELAYER_MODES="$RELAYER_MODES" \
-  OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS="${OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS:-5000}" \
-  "$SANDBOX_ENV_DIR/oxide-relayer/run.sh") &
+"$SANDBOX_ENV_DIR/relayer/run.sh" &
 PID_RELAYER=$!
 
-# Nothing needs a sweeper until a deposit is funded, and the caller reaches that long after this
-# returns (the e2e blocks on the sweeper in its own global setup). A short probe still catches a
-# runner that dies on the spot.
-RELAYER_BIN="$REPO_ROOT/packages/backend/oxide-relayer/dist/bin/oxide-relayer.js"
-echo "Oxide relayer starting in the background..."
+# Nothing needs a relayer until a wallet requests a relay, and the caller reaches that long after
+# this returns. A short probe still catches a runner that dies on the spot.
+RELAYER_MAIN="$REPO_ROOT/vendor/aztec-relay/yarn-project/relayer/dest/main.js"
+echo "Relayer starting in the background..."
 for _ in $(seq 1 6); do
-  pgrep -f "$RELAYER_BIN" > /dev/null 2>&1 && break
+  pgrep -f "$RELAYER_MAIN" > /dev/null 2>&1 && break
   kill -0 "$PID_RELAYER" 2>/dev/null || {
-    echo "oxide-relayer runner exited during startup" >&2
+    echo "relayer runner exited during startup" >&2
     stop_services
     exit 1
   }
@@ -416,7 +403,7 @@ echo "  Resolver Service  PID: $PID_RESOLVER"
 if [ -n "$PID_ENCLAVE" ]; then
   echo "  Mock TEE Enclave  PID: $PID_ENCLAVE"
 fi
-echo "  Oxide Relayer     PID: $PID_RELAYER"
+echo "  Relayer           PID: $PID_RELAYER"
 echo ""
 echo "Press Ctrl+C to stop all services"
 

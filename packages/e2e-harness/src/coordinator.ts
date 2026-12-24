@@ -57,6 +57,8 @@ export class SuiteActivity {
 /** The node refuses a block whose slot ended while it built; the refused block never lands. */
 const EXPIRED_SLOT = /Checkpoint or block for slot \d+ is expired/
 const SLOT_REFUSALS = 2
+/** A day, which refills a wallet's sponsored allowance: the longest advance a suite needs. */
+const MAX_WARP_SECONDS = 86_400
 
 export class ChainCoordinator {
   private queue = new SerialQueue()
@@ -138,7 +140,7 @@ export class ChainCoordinator {
       const state = this.active.get(id)
       if (this.active.size !== 1 || state?.phase !== "expiry" || state.closing)
         throw new Error("Only the exclusive expiry suite may warp time")
-      if (!Number.isSafeInteger(seconds) || seconds <= 0 || seconds > 7200)
+      if (!Number.isSafeInteger(seconds) || seconds <= 0 || seconds > MAX_WARP_SECONDS)
         throw new Error("Invalid time advance")
       await this.chain.warp(seconds)
       return { block: await this.chain.block() }

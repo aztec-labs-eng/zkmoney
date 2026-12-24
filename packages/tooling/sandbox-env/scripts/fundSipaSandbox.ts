@@ -28,8 +28,8 @@ const DEFAULT_AZTEC_NODE_URL = "http://localhost:8080"
 const DEFAULT_MINTER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 const HEX_PRIVATE_KEY = /^0x[0-9a-fA-F]{64}$/
 // The sandbox L2 has no continuous sequencer — an L1->L2 message only becomes consumable once
-// blocks are produced, and only filler txs produce them here. The resolver's SIPA watcher polls
-// every ~12s, so give it (plus the relayer's sweep) a generous window before giving up.
+// blocks are produced, and only filler txs produce them here. The owner's wallet requests the sweep
+// once it sees the funds and the relayer runs it, so give them a generous window before giving up.
 const SWEEP_WAIT_MS = 2 * 60 * 1000
 
 const tokenAbi = parseAbi([
@@ -64,15 +64,15 @@ Options:
                             deposited into the vault for the SIPA. WETH is wrapped from the
                             token owner's ETH.
   --manifestPath <path>     Sandbox manifest file (default: ${SANDBOX_MANIFEST_PATH})
-  --portal <address>        Deployment to fund (default: OXIDE_PORTAL, else the pin the sandbox
-                            oxide deploy wrote to oxide-relayer/.env.sandbox)
+  --portal <address>        Deployment to fund (default: OXIDE_PORTAL, else the fee token's
+                            bridge of the manifest's newest deployment)
   --l1RpcUrl <url>          Local L1 RPC URL (default: ${DEFAULT_L1_RPC_URL})
   --aztecNodeUrl <url>      Local Aztec node URL, used to advance L2 blocks after the sweep
                             (default: ${DEFAULT_AZTEC_NODE_URL})
   --privateKey <key>        Token-owner key (default: Anvil account #0; or L1_PRIVATE_KEY)
   --allowBelowFee           Allow funding at/below the SIPA deposit fee floor
   --allowAboveCap           Allow funding above what one sweep can deposit
-  --skipBlockAdvance        Skip waiting for the relayer's sweep and advancing L2 blocks
+  --skipBlockAdvance        Skip waiting for the sweep and advancing L2 blocks
   -h, --help                Show this help
 `)
 }
@@ -87,7 +87,7 @@ function requirePrivateKey(value: string): Hex {
 /**
  * Sender-side CCIP resolve of `<tag>.<ensDomain>` to a deposit address. The resolver derives the
  * address itself, so — unlike one the wallet derives locally — it is already watched and needs no
- * broadcast from the recipient before the relayer will sweep it.
+ * broadcast from the recipient.
  */
 async function resolveTag(
   publicClient: PublicClient,
@@ -155,9 +155,9 @@ async function main(): Promise<void> {
   }
 
   const amountText = values.amount ?? (tag ? positionals[0] : positionals[1]) ?? "1000"
-  const portal = values.portal ?? sandboxPortal()
   const manifestPath =
     values.manifestPath ?? env("OXIDE_SANDBOX_MANIFEST_PATH", SANDBOX_MANIFEST_PATH)
+  const portal = values.portal ?? sandboxPortal(process.env, manifestPath)
   const l1RpcUrl = values.l1RpcUrl ?? env("L1_RPC_URL", DEFAULT_L1_RPC_URL)
   const privateKey = requirePrivateKey(
     values.privateKey ?? env("L1_PRIVATE_KEY", DEFAULT_MINTER_KEY),
@@ -249,14 +249,12 @@ async function main(): Promise<void> {
   console.log(`  mint tx:    ${mintHash}`)
   console.log(`  transfer:   ${transferHash}`)
   console.log(`  balance:    ${formatUnits(afterBalance, decimals)} ${symbol}`)
-  console.log(
-    "If resolver-service/oxide-relayer are running, they should now discover and sweep it.",
-  )
+  console.log("The owner's wallet requests the sweep, and the relayer runs it.")
 
   if (values.skipBlockAdvance) return
 
   // The sandbox L2 produces a block only when a tx lands in one — nothing drives it on a timer. The
-  // relayer's sweep sends an L1->L2 message that needs blocks to become consumable, so without this
+  // sweep sends an L1->L2 message that needs blocks to become consumable, so without this
   // the deposit can sit "discovered but not credited" indefinitely. Poll the SIPA's L1 balance for
   // the sweep, driving L2 blocks throughout, then advance a few more so the resulting message ripens.
   console.log("")
@@ -282,15 +280,13 @@ async function main(): Promise<void> {
       }
     }
     if (swept) {
-      console.log(
-        "Swept by the relayer — advancing further blocks so the L2 credit becomes consumable...",
-      )
+      console.log("Swept — advancing further blocks so the L2 credit becomes consumable...")
       await sendEmptyTxs(wallet, driver, 2, paymentMethod)
       console.log("Done.")
     } else {
       console.log(
-        `Timed out after ${SWEEP_WAIT_MS / 1000}s waiting for the relayer to sweep the SIPA; ` +
-          "check that resolver-service and oxide-relayer are running.",
+        `Timed out after ${SWEEP_WAIT_MS / 1000}s waiting for the sweep of the SIPA; ` +
+          "check that its owner's wallet is open and the relayer is running.",
       )
     }
   } finally {
