@@ -168,17 +168,6 @@ export function sandboxEndpoints(
   }
 }
 
-/** claimFpc's config is load-bearing (sponsorship dies without it) — never half-populated. */
-function requireClaimFpcMeta(meta: unknown): Record<string, unknown> {
-  if (!isRecord(meta) || typeof meta.configHash !== "string" || meta.policyManifest === undefined) {
-    throw new Error(
-      "envelope claimFpc entry carries no configHash/policyManifest meta — the deploy that " +
-        "wrote this envelope did not bind a ClaimFPC config; re-run the deploy",
-    )
-  }
-  return meta
-}
-
 export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<ConfigProfile> {
   const warn = input.warn ?? ((message: string) => console.warn(message))
   const envelope = parseManifestEnvelope(input.envelope)
@@ -246,10 +235,7 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     if (!("address" in entry)) {
       throw new Error(`envelope entry "${name}" carries no deployed address`)
     }
-    const meta =
-      name === "claimFpc"
-        ? requireClaimFpcMeta((entry as { meta?: unknown }).meta)
-        : (entry as { meta?: unknown }).meta
+    const { meta } = entry as { meta?: unknown }
     contracts[name] = {
       address: entry.address,
       classId: entry.classId,
@@ -409,6 +395,7 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
               investCopy: Object.fromEntries(invest.map(({ id, words }) => [id, words])),
             }
           : {}),
+        namePortalRecipient: envelope.contracts.claimFpc.meta.config.namePortalRecipient,
         contracts,
       },
     },

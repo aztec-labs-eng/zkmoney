@@ -70,9 +70,9 @@ describe("a swap between Sky's savings and a vault", () => {
       [V, SKY],
     ] as const) {
       const quote = await quotes(from, into, AMOUNT).read()
-      expect(await world.service.vaultSwap(from, into, AMOUNT, `op-${from}`, quote)).toMatchObject({
-        quote,
-      })
+      const move = await world.service.vaultSwap(from, into, AMOUNT, `op-${from}`, quote)
+      // The record keeps the engine's figures of the quote, not what the port adds for its build.
+      expect(quote).toMatchObject(move.quote!)
     }
   })
 

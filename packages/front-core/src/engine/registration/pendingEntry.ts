@@ -42,7 +42,8 @@ export interface PendingEntryFacts {
   depositSeen: bigint
   /** The most the address showed, sweeps included. */
   shown: bigint
-  sweepFee: bigint | undefined
+  /** What the forwarding table's row demands of a committed fee; undefined while unread. */
+  rowFee: bigint | undefined
   expectedEarned: boolean
   feeWaived: boolean
   signedQuote: RegistrationSchedule | undefined
@@ -70,7 +71,7 @@ export function selectPendingEntry(f: PendingEntryFacts) {
       f.terms,
       f.depositAdmitted || f.refunded || depositSeenAny || record.fundedAt !== undefined,
       f.shown,
-      f.sweepFee,
+      f.rowFee,
     )
   // Wall clock against the claim's chain-time deadline. Custody keeps the machine's own recovery.
   const quoteExpired =

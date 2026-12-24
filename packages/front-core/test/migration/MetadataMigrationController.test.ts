@@ -1,9 +1,27 @@
-import { TxRejectedError } from "@obsidion/sdk"
+import { TxRejectedError, type AccountUpdateRelay } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import { MetadataMigrationController } from "../../src/core/migration/MetadataMigrationController"
 import { ApprovalGate } from "../../src/core/migration/savedApprovals"
-import type { MetadataMigrationSteps } from "../../src/core/migration/metadataMigrationFlow"
+import type {
+  MetadataMigrationObservation,
+  MetadataMigrationSteps,
+} from "../../src/core/migration/metadataMigrationFlow"
 import type { StorageLock } from "../../src/core/storages/adapter"
+
+const RELAY: AccountUpdateRelay = {
+  requestId: `0x${"01".repeat(32)}`,
+  deadline: 1_800_000_000,
+  attempt: 0,
+  recordUpdate: "signed-update",
+}
+/** An account update that no relayer has run yet. */
+const UNSETTLED: MetadataMigrationObservation = {
+  metadataSettled: false,
+  updateExpired: false,
+  fundsOnly: false,
+  sent: false,
+  complete: false,
+}
 
 function fixture() {
   let raw: string | null = null
@@ -16,21 +34,14 @@ function fixture() {
   const steps: MetadataMigrationSteps = {
     binding: async () => "account-and-deployments",
     prepare: vi.fn(async () => "signed-plan"),
+    ready: vi.fn(async () => {}),
     observeSubmitted: async () => ({ kind: "waiting" }),
-    subscribeSubmitted: vi.fn(),
     repairSubmitted: vi.fn(),
-    observe: async () => ({
-      bootstrapSpent: false,
-      metadataSettled: false,
-      messagesReady: false,
-      recurringSponsorship: false,
-      complete: false,
-    }),
+    observe: async () => UNSETTLED,
     broadcast: vi.fn(async (_plan, onTxHash) => {
-      await onTxHash("tx-hash", 0n)
+      await onTxHash("tx-hash", { recordNonce: 0n, relay: RELAY })
     }),
-    fund: vi.fn(),
-    subscribe: vi.fn(),
+    rebroadcast: vi.fn(),
     recoverRemaining: vi.fn(),
   }
   let tail: Promise<unknown> = Promise.resolve()
@@ -71,7 +82,7 @@ describe("MetadataMigrationController durability", () => {
       const { make, steps } = fixture()
       const hash = "tx-hash"
       const broadcast = vi.fn<MetadataMigrationSteps["broadcast"]>(async (_plan, saveHash) => {
-        await saveHash(hash, 0n)
+        await saveHash(hash, { recordNonce: 0n, relay: RELAY })
         throw new TxRejectedError(hash, new Error(`Invalid tx: ${reason}`), [reason])
       })
       steps.broadcast = broadcast
@@ -92,7 +103,6 @@ describe("MetadataMigrationController durability", () => {
         id: "migration",
         binding: "account-and-deployments",
         phase: "waiting",
-        allowance: "unknown",
         plan: "signed-plan",
         error: cause,
         waitReason,
@@ -121,7 +131,7 @@ describe("MetadataMigrationController durability", () => {
     const { make, steps, storage } = fixture()
     const sent = vi.fn()
     steps.broadcast = async (_plan, onTxHash) => {
-      await onTxHash("tx-hash", 0n)
+      await onTxHash("tx-hash", { recordNonce: 0n, relay: RELAY })
       sent()
     }
     const save = storage.setItem.getMockImplementation()!
@@ -139,23 +149,18 @@ describe("the approval gate", () => {
   it("holds the running advance's signal, and none after it", async () => {
     const gate = new ApprovalGate()
     const seen: (AbortSignal | boolean | undefined)[] = []
-    const steps = {
+    const steps: MetadataMigrationSteps = {
       binding: async () => "bound",
       prepare: async () => {
         seen.push(gate.signal, gate.prompts)
         return "plan"
       },
       ready: async () => {},
-      observe: async () => ({
-        bootstrapSpent: false,
-        metadataSettled: false,
-        messagesReady: false,
-        recurringSponsorship: false,
-        complete: false,
-      }),
+      observe: async () => UNSETTLED,
+      observeSubmitted: async () => ({ kind: "waiting" }),
+      repairSubmitted: async () => {},
       broadcast: async () => {},
-      fund: async () => {},
-      subscribe: async () => {},
+      rebroadcast: async () => {},
       recoverRemaining: async () => {},
     }
     const items = new Map<string, string>()

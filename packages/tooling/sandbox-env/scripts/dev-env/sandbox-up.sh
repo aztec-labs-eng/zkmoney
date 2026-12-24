@@ -203,6 +203,10 @@ if [ "$probe" != "0x000000000000000000000000000000000000000000000000000000000000
 fi
 say "P256 precompile OK"
 
+# Aztec's L1 client bids 20% over the recent tip, which compounds on an L1 with no other senders, until a relay costs
+# more than the wallet's sponsor pays. Oxide's e2e suites set the same.
+export L1_PRIORITY_FEE_BUMP_PERCENTAGE="${L1_PRIORITY_FEE_BUMP_PERCENTAGE:-0}"
+
 # ── 1b. Datastores + sanctions fixture ──────────────────────────────────────
 # The containers need no chain, so they start under the deploys; the launcher's own
 # `docker compose up` then finds them running.
@@ -215,7 +219,7 @@ SDN_FIXTURE_PORT=5097
 if ! port_in_use "$SDN_FIXTURE_PORT"; then
   SDN_FIXTURE_PORT="$SDN_FIXTURE_PORT" "${DETACH[@]}" node "$HERE/sdn-fixture-server.mjs" > "$LOG_DIR/sdn-fixture.log" 2>&1 &
 fi
-export OXIDE_RELAYER_SDN_URL="${OXIDE_RELAYER_SDN_URL:-http://127.0.0.1:$SDN_FIXTURE_PORT/SDN.XML}"
+export OFAC_LIST_URL="${OFAC_LIST_URL:-http://127.0.0.1:$SDN_FIXTURE_PORT/SDN.XML}"
 export OXIDE_RESOLVER_SDN_URL="${OXIDE_RESOLVER_SDN_URL:-http://127.0.0.1:$SDN_FIXTURE_PORT/SDN.XML}"
 
 # ── 1c. Analytics ingest (zkmoney-api on 5090 + its dockerized postgres) ─────
@@ -339,8 +343,8 @@ mkdir -p "$LOG_DIR"
   echo "@obsidion/core build failed (see $LOG_DIR/core-build.log)"; exit 1; }
 (cd "$REPO_ROOT" && node packages/oxide-build/scripts/build-oxide-tee.mjs) > "$LOG_DIR/oxide-vendor.log" 2>&1
 
-# The token and Broadcaster reuse `pnpm build-contracts`' artifacts, which @obsidion/contracts and the relayer and
-# resolver runtime builds read too, so every deploy and binding uses one class.
+# The token and Broadcaster reuse `pnpm build-contracts`' artifacts, which @obsidion/contracts and the resolver's
+# runtime build read too, so every deploy and binding uses one class.
 BUILT_ARTIFACTS=(
   "$REPO_ROOT/packages/contracts/src/artifacts/target/oxide_token_contract/oxide_token_contract-OxideToken.json"
   "$REPO_ROOT/packages/contracts/src/artifacts/target/broadcaster_contract/broadcaster_contract-Broadcaster.json"
@@ -392,12 +396,13 @@ ACCOUNT_PORT=$((5060 + ${PORT_OFFSET:-0}))
 RESOLVER_PORT=$((5070 + ${PORT_OFFSET:-0}))
 BACKEND_UP=0
 wait_http http://localhost:8083/health 1 && wait_http http://localhost:$ACCOUNT_PORT/health 2 && BACKEND_UP=1
-# The relayer and the resolver run from their workspace packages' builds (packages/backend), which the launcher's
-# run.sh calls read. They build here, before the deploys load the workspace packages they share.
+# The resolver runs from its workspace package's build (packages/backend) and the relayer from the vendored
+# aztec-relay's, which the launcher's run.sh calls read. They build here, before the deploys load the workspace
+# packages they share.
 if [ "$BACKEND_UP" = 0 ]; then
   say "building the relayer and the resolver"
-  (cd "$REPO_ROOT" && pnpm --filter '@obsidion/oxide-relayer...' --filter '@obsidion/resolver-service...' \
-    --filter '!@oxide/*' -r --if-present run build) > "$LOG_DIR/services-build.log" 2>&1 || {
+  (cd "$REPO_ROOT" && pnpm --filter '@obsidion/resolver-service...' --filter '!@oxide/*' -r --if-present run build &&
+    pnpm --filter @obsidion/aztec-relay-build run build:relayer) > "$LOG_DIR/services-build.log" 2>&1 || {
     echo "relayer and resolver build failed (see $LOG_DIR/services-build.log)"; exit 1; }
 fi
 
@@ -426,7 +431,7 @@ if [ ! -f "$MANIFEST" ] || [ "$FORCE_DEPLOY" = "1" ]; then
     pnpm --filter @obsidion/l1-deployer run build) > "$LOG_DIR/deployers-build.log" 2>&1 || {
     echo "the roots' deployers failed to build (see $LOG_DIR/deployers-build.log)"; exit 1; }
   say "deploying oxide sandbox stack"
-  drop_oxide_service_state
+  drop_chain_state
   # A DAI-only stack leaves out Sky savings' sUSDS bridge and the WETH bridge.
   if [ "${SANDBOX_DAI_ONLY:-0}" = "1" ]; then export OXIDE_SANDBOX_SKY=0 OXIDE_SANDBOX_WETH=0; fi
   (cd "$SANDBOX_ENV_DIR" && pnpm run oxide:sandbox:deploy) > "$LOG_DIR/oxide-deploy.log" 2>&1 || {
@@ -529,20 +534,19 @@ else
   }
   wait_launcher_http http://localhost:8083/health 240 || { echo "config-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
   wait_launcher_http http://localhost:$ACCOUNT_PORT/health 120 || { echo "account-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
-  # The relayer needs no user before a deposit is funded, and the specs spend their first minute
-  # building the app and booting PXE — so its startup overlaps that instead of preceding it. The
-  # sweeper is still a hard requirement: e2e/support/global-setup.ts blocks on it before any spec
-  # runs. This short probe only catches a runner that died on the spot.
-  RELAYER_BIN="$REPO_ROOT/packages/backend/oxide-relayer/dist/bin/oxide-relayer.js"
+  # Nothing needs the relayer before a wallet requests a relay, and the specs spend their first
+  # minute building the app and booting PXE — so its startup overlaps that instead of preceding
+  # it. This short probe only catches a runner that died on the spot.
+  RELAYER_MAIN="$REPO_ROOT/vendor/aztec-relay/yarn-project/relayer/dest/main.js"
   if [ "${SANDBOX_UP_SERIAL:-0}" = "1" ]; then
-    say "waiting for the oxide relayer"
+    say "waiting for the relayer"
     tries=$(( ${RELAYER_BOOT_SECS:-1200} / 5 ))
   else
-    say "oxide relayer starting in the background (global-setup waits for the sweeper)"
+    say "relayer starting in the background"
     tries=6
   fi
   for _ in $(seq 1 "$tries"); do
-    pgrep -f "$RELAYER_BIN" > /dev/null 2>&1 && break
+    pgrep -f "$RELAYER_MAIN" > /dev/null 2>&1 && break
     sleep 5
   done
 fi
@@ -628,15 +632,15 @@ for p in "8083/health" "8083/profiles/sandbox.json" "8083/oxide/sandbox.json" "$
   [ "$code" = "200" ] || UNHEALTHY="$UNHEALTHY $p"
 done
 # The relayer has no HTTP surface, so its liveness is the process itself.
-if pgrep -f "oxide-relayer/dist/bin/oxide-relayer.js" >/dev/null 2>&1; then
-  printf "  %-30s %s\n" "oxide-relayer (process)" "up"
+if pgrep -f "aztec-relay/yarn-project/relayer/dest/main.js" >/dev/null 2>&1; then
+  printf "  %-30s %s\n" "relayer (process)" "up"
 else
-  printf "  %-30s %s\n" "oxide-relayer (process)" "DOWN"
-  UNHEALTHY="$UNHEALTHY oxide-relayer"
+  printf "  %-30s %s\n" "relayer (process)" "DOWN"
+  UNHEALTHY="$UNHEALTHY relayer"
 fi
 echo ""
 # Fail loudly. Every service here gates a flow that breaks far from its cause when the service is
-# missing — a SIPA that is discovered but never broadcast, a sweep that never lands on L1.
+# missing — a SIPA that is discovered but never broadcast, a relay that never lands on L1.
 if [ -n "$UNHEALTHY" ]; then
   echo "Stack is NOT healthy —$UNHEALTHY"
   echo "  grep -iE 'error|fatal' $LOG_DIR/servers.log"

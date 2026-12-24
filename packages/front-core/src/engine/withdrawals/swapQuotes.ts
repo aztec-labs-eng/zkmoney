@@ -4,7 +4,7 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { formatUnits } from "viem"
 import type { SwapArgs, SwapQuote, WithdrawalQuoteState } from "./routeQuote"
 
-/** How often a priced route is re-simulated: the relayer's own re-quote cadence. */
+/** How often a route is simulated again while a view shows it. */
 export const SWAP_QUOTE_REFRESH_MS = 30_000
 
 /** A quote older than two refreshes prices a market, or a burn's landing, that has moved on. */
@@ -87,24 +87,8 @@ export function shownQuote(typed: RouteKey, held: Read, before?: Read): Withdraw
 /** A new input holds this long first, so typing simulates only the amount it settles on. */
 export const SWAP_DEBOUNCE_MS = 300
 
-/** A floor that moves by less than this between quotes is kept: one cent of the wallet asset. */
-export const FLOOR_SETTLE_ATOMIC = 10n ** 16n
-
 /**
- * The floor a burn carries once a route has priced it. The burn is the typed amount plus the floor,
- * and the floor comes from pricing that very burn, so each quote could re-key the next; a swap tip
- * that jitters by atomic units (the simulator feeds the last tip into its gas estimate) would then
- * never settle. A move under {@link FLOOR_SETTLE_ATOMIC} keeps the floor the burn already carries;
- * an unpriced route keeps it too, so an unavailable state can settle instead of restarting the read.
- */
-export function settledFloor(previous: bigint, learned: bigint | undefined): bigint {
-  if (learned === undefined || previous === 0n) return learned ?? previous
-  const delta = learned > previous ? learned - previous : previous - learned
-  return delta < FLOOR_SETTLE_ATOMIC ? previous : learned
-}
-
-/**
- * The atomic floor an amount has to clear to leave anything behind: the route's fees and tips.
+ * The atomic floor an amount has to clear to leave anything behind: the route's whole fee.
  * Zero until the route is priced — the form then only applies its own minimum, and a too-small
  * swap would still be caught at plan time.
  */

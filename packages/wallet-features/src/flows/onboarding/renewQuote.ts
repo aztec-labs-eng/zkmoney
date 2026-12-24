@@ -6,7 +6,7 @@ import {
   type OxideResumeDeps,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core/headless"
-import { rememberReissuedClaim } from "../registration/receivedClaims"
+import { savingReissuedClaims } from "../registration/receivedClaims"
 import { runDetectionTick } from "../registration/registrationDetection"
 import type { SignupFront, SignupSession } from "./signupFlow"
 
@@ -27,21 +27,12 @@ export async function renewRegistrationQuote(
   const detection = await front.detectionDeps(session, {
     getSignDeps: async (record) => {
       const built = await signDeps(record)
-      if (!built) return null
-      // The terms follow a re-issued claim.
-      const { accountService } = built
-      return {
-        ...built,
-        accountService: {
-          signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
-            const claim = await accountService.signDomain(...args)
-            saves.push(
-              rememberReissuedClaim(front.askRules, session.registrations, rec, claim).saved,
-            )
-            return claim
-          },
-        },
-      }
+      return (
+        built &&
+        savingReissuedClaims(front.askRules, session.registrations, record, built, ({ saved }) =>
+          saves.push(saved),
+        )
+      )
     },
   })
   const { outcome } = await runDetectionTick(detection, {

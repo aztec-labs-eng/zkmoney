@@ -2,6 +2,7 @@ import type { Address, Hash } from "viem"
 import type { SIPADepositPhase } from "@obsidion/core/types"
 import { notElsewhere, type OnNetwork } from "../../types/networkStamp"
 import { WalletError, type Failure } from "../errors"
+import { mergeRelays, type BroadcastRelay } from "./broadcastRelays"
 import type {
   OwedBroadcast,
   SIPASweep,
@@ -94,9 +95,9 @@ export type SipaDepositEvent =
   | { type: "broadcastProving"; operationId: string }
   /**
    * The attempt's Operation holds the proven tx's hash, saved before the node takes the tx.
-   * `tokens` are the ones it sweeps.
+   * `tokens` are the ones it sweeps, and `relays` the requests it makes for them.
    */
-  | { type: "broadcastSent"; tokens: Address[] }
+  | { type: "broadcastSent"; tokens: Address[]; relays?: BroadcastRelay[] }
   | { type: "broadcastLanded" }
   /** The attempt failed: back to the queue after a backoff. */
   | { type: "broadcastFailed"; failure: Failure; at: number }
@@ -108,6 +109,8 @@ export type SipaDepositEvent =
   | { type: "broadcastAbandoned" }
   /** Paid again or overdue: the broadcast is owed again, landing only at or after `sinceBlock`. */
   | { type: "broadcastRepublish"; sinceBlock: number; at: number }
+  /** The address's owner has more for its executor to do: a landed broadcast is queued again. */
+  | { type: "broadcastReopened" }
 
 /**
  * Phases with nothing left to observe: the deposit is credited (`claimed`), abandoned (`failed`), or
@@ -271,11 +274,24 @@ function owe(job: SipaBroadcast | undefined, owed: OwedBroadcast, at: number): S
   return owed.fundedAt === undefined ? job : markFunded(job, owed.fundedAt)
 }
 
+/** A landed `job`, queued again with nothing of its last attempt. */
+function requeued(job: SipaBroadcast): SipaBroadcast {
+  return {
+    ...job,
+    state: "queued",
+    failures: 0,
+    retryAt: undefined,
+    failure: undefined,
+    wait: undefined,
+    operationId: undefined,
+  }
+}
+
 /**
- * The relayer sweeps an address once per publish, so its broadcast is owed again: a landed one
- * reopens, an owed one moves to the front. A resweepable address with none owes one its record
- * rebuilds, which the executor drops if the record no longer deploys there; any other publishes
- * only from the inputs its own device signed.
+ * A request sweeps an address once, so its broadcast is owed again: a landed one reopens, an owed
+ * one moves to the front. A resweepable address with none owes one its record rebuilds, which the
+ * executor drops if the record no longer deploys there; any other publishes only from the inputs
+ * its own device signed.
  */
 function republish(
   record: SipaDeposit,
@@ -291,23 +307,13 @@ function republish(
         )
       : undefined
   return job.state === "landed"
-    ? {
-        ...job,
-        state: "queued",
-        republishSince: sinceBlock,
-        fundedAt: at,
-        failures: 0,
-        retryAt: undefined,
-        failure: undefined,
-        wait: undefined,
-        operationId: undefined,
-      }
+    ? { ...requeued(job), republishSince: sinceBlock, fundedAt: at }
     : markFunded(job, at)
 }
 
 /**
  * A broadcast's next state: `null` when it leaves the record, `undefined` when it stays as it is.
- * A landed broadcast is final but for a republish; only a proving one is sent.
+ * A landed broadcast is final but for a republish or a reopening; only a proving one is sent.
  */
 function broadcastTransition(
   record: SipaDeposit,
@@ -317,6 +323,7 @@ function broadcastTransition(
   if (event.type === "broadcastOwed") return owe(job, event.owed, event.at)
   if (event.type === "broadcastRepublish") return republish(record, event)
   if (!job) return undefined
+  if (event.type === "broadcastReopened") return job.state === "landed" ? requeued(job) : undefined
   if (job.state === "landed") return undefined
   switch (event.type) {
     case "broadcastRetry":
@@ -332,9 +339,18 @@ function broadcastTransition(
         operationId: event.operationId,
       }
     case "broadcastSent":
-      return job.state === "proving" ? { ...job, state: "sent", tokens: event.tokens } : undefined
+      return job.state === "proving"
+        ? { ...job, state: "sent", tokens: event.tokens, sentRelays: event.relays }
+        : undefined
     case "broadcastLanded":
-      return { ...job, state: "landed", retryAt: undefined }
+      return {
+        ...job,
+        state: "landed",
+        retryAt: undefined,
+        sentRelays: undefined,
+        // A broadcast sent elsewhere lands with no requests on record: what it asked stays unknown.
+        relays: job.sentRelays ? mergeRelays(job.relays, job.sentRelays) : job.relays,
+      }
     case "broadcastFailed": {
       const failures = job.failures + 1
       return {

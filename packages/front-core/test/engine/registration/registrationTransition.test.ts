@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
+import type { PendingRegistrationRecord } from "../../../src/engine/registration/registrationRecord"
 import {
   registrationTransition,
   type RegistrationEvent,
-  type PendingRegistrationRecord,
   type RegistrationStart,
 } from "../../../src/engine/registration/registrationTransition"
 
@@ -183,8 +183,15 @@ const table: Record<string, Record<string, string>> = {
   failed: closed("failed_terminal", "failed_terminal notice"),
   recovery: closed("confirmed", "confirmed notice", "notice,"),
   replaced: closed("replaced", "-"),
-  // The derivation that lands here again clears the stamp; another miss keeps the first one.
-  retired: { ...FUNDED, derivedElsewhere: "-", derivedHere: "funded retiredAt" },
+  // The derivation that lands here again clears the stamp; another miss keeps the first one. A
+  // sweep, or the name it registered, clears it too: the address was not stranded.
+  retired: {
+    ...FUNDED,
+    "swept": "funded retiredAt,sweepTxHash,sweptAt",
+    "closed confirmed": "confirmed endTime,retiredAt",
+    "derivedElsewhere": "-",
+    "derivedHere": "funded retiredAt",
+  },
 }
 
 const recordOf = (state: string) =>

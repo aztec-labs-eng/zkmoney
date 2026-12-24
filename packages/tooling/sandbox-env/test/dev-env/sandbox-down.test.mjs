@@ -28,20 +28,24 @@ test("sandbox paths resolve from the helper location outside the checkout cwd", 
   ])
 })
 
-test("an oxide redeploy drops the relayer's and resolver's state for the old deployment, and nothing else", () => {
+test("an oxide redeploy drops what the old chain's deployment left behind, and nothing else", () => {
   const root = mkdtempSync(join(tmpdir(), "sandbox-state-"))
-  const at = (path) => join(root, "packages/tooling/sandbox-env", path)
+  const at = (path) => join(root, "packages/tooling", path)
   const stale = [
-    "oxide-relayer/state/oxide-relayer.2357fe5b.0xc578.sqlite3",
-    "oxide-relayer/state/oxide-relayer.2357fe5b.0xc578.sqlite3-wal",
-    "resolver-service/data/sandbox-resolver.2357fe5b/cursor.json",
+    "sandbox-env/relayer/state/relayer.2357fe5b.json",
+    "sandbox-env/resolver-service/data/sandbox-resolver.2357fe5b/cursor.json",
+    "l2-contracts-deployer/.deploy-state/sandbox/manifest-slice.json",
   ]
-  const kept = ["oxide-relayer/package.json", "resolver-service/data/.gitkeep"]
+  const kept = [
+    "sandbox-env/relayer/run.sh",
+    "sandbox-env/resolver-service/data/.gitkeep",
+    "l2-contracts-deployer/.deploy-state/testnet/state.json",
+  ]
   for (const path of [...stale, ...kept]) {
     mkdirSync(dirname(at(path)), { recursive: true })
     writeFileSync(at(path), "")
   }
-  execFileSync("bash", ["-c", '. "$1"; drop_oxide_service_state', "test", lib], {
+  execFileSync("bash", ["-c", '. "$1"; drop_chain_state', "test", lib], {
     env: { ...process.env, REPO_ROOT: root },
   })
   assert.deepEqual(

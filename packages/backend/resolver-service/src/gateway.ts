@@ -9,7 +9,6 @@ import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitmen
 import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@obsidion/resolver-lib/resolution.js';
 import { Secp256k1Point } from '@obsidion/resolver-lib/secp256k1_point.js';
 import { generateResolutionProof } from '@obsidion/resolver-proof/index.js';
-import { addressKey } from '@obsidion/watcher-lib/address-key';
 
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http';
 import {
@@ -352,7 +351,7 @@ async function checkRateLimit(deps: GatewayDeps, ip: string, nameHash: Hex): Pro
  *  check for a mismatched module, not a security control. */
 function checkSender(deps: GatewayDeps, sender: Hex): void {
   const expected = deps.config.resolverAddress.toString();
-  if (addressKey(sender) !== addressKey(expected)) {
+  if (sender.toLowerCase() !== expected.toLowerCase()) {
     throw new UnexpectedSenderError(sender, expected);
   }
 }

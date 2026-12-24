@@ -25,12 +25,12 @@ import {
 
 /**
  * Where a backup-passkey rotation stands: the backup is created and sealed (`created`), the account
- * change is signed (`signed`), its deposit address is published to the relayer (`published`), a
- * funding is on its way (`funded`), the sweep that runs the change is settled (`swept`), the wallet
- * runs on the two-key account (`rerooted`), the balance has moved (`moved`) and the backup is ready
- * (`done`). `installed`: the change ran without this wallet's funding; it joins at `swept`.
- * `conflict`: the account's keys changed elsewhere. `recovered`: stranded funding was recovered.
- * `attention`: stopped for a reason the user must see.
+ * change is signed (`signed`), its deposit address is published on L2 (`published`), a funding is on
+ * its way (`funded`), the sweep that runs the change is settled (`swept`), the wallet runs on the
+ * two-key account (`rerooted`), the balance has moved (`moved`) and the backup is ready (`done`).
+ * `installed`: the change ran without this wallet's funding; it joins at `swept`. `conflict`: the
+ * account's keys changed elsewhere. `recovered`: stranded funding was recovered. `attention`:
+ * stopped for a reason the user must see.
  */
 export const BACKUP_ROTATION_PHASES = [
   "created",
@@ -454,8 +454,8 @@ export interface BackupRotationRecord {
   installed?: { blockHash: Hex }
   /**
    * The sweep that ran the change, counted once its block is settled and re-read from the chain
-   * until `L1_SWEEP_RECHECK_DEPTH` blocks deep (`deep`). `gone` while a reorg dropped it and the
-   * relayer's re-sweep has yet to settle, `lost` once no re-sweep came within that depth.
+   * until `L1_SWEEP_RECHECK_DEPTH` blocks deep (`deep`). `gone` while a reorg dropped it and it has
+   * yet to land again and settle, `lost` once it did not within that depth.
    */
   sweep?: {
     index: string

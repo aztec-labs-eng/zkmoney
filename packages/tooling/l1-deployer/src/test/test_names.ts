@@ -5,11 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import type { BridgeReceipt } from '../bridge/bridge_receipt.js';
 import { channelUnit } from '../channel/channel_record.js';
 import { feesUnit } from '../fees/fees.js';
 import {
-  forwardingTableBeneficiary,
+  forwardingTableInputs,
   forwardingTableUnit,
   parseForwardingTableSeedDocument,
   resolveForwardingTable,
@@ -39,11 +38,12 @@ import {
   dependsOn,
   feesCandidate,
   hex,
+  l2,
   memoryStore,
   portal,
   sipaFactories,
 } from './fixtures.js';
-import { fees, owner, sweepFees, tip, units } from './name_fixtures.js';
+import { fees, owner, rowFee, sweepFees, units } from './name_fixtures.js';
 
 type Json = Record<string, unknown>;
 
@@ -154,17 +154,17 @@ test('the name-core seed holds the fee token, the registration terms and the swe
   });
   // The sweep fees list each SIPA type by row.
   assert.throws(
-    () => parseNameCoreSeedDocument({ deployment: { ...seed, sweepFees: { ...sweepFees, updateMetadata: { dai: tip('1') } } } }),
+    () => parseNameCoreSeedDocument({ deployment: { ...seed, sweepFees: { ...sweepFees, updateMetadata: { dai: rowFee('1') } } } }),
     /sweep fees list an unknown SIPA type: updateMetadata/,
   );
   assert.throws(
-    () => parseNameCoreSeedDocument({ deployment: { ...seed, sweepFees: { deposit: { DAI: tip('1') } } } }),
+    () => parseNameCoreSeedDocument({ deployment: { ...seed, sweepFees: { deposit: { DAI: rowFee('1') } } } }),
     /deposit sweep fees name an invalid row key: DAI/,
   );
-  assert.throws(
-    () => parseNameCoreSeedDocument({ deployment: { ...seed, sweepFees: { deposit: { dai: tip('0') } } } }),
-    /sweepTip must be positive/,
-  );
+  // The relay vault pays the caller of a sweep, so a checked-in seed lists no tip. A recorded seed can.
+  const tipped = { deployment: { ...seed, sweepFees: { deposit: { dai: rowFee('1', '1') } } } };
+  assert.throws(() => parseNameCoreSeedDocument(tipped), /deposit sweep fees of row dai must have a sweepTip of 0/);
+  assert.deepEqual(parseNameCoreSeedDocument(tipped, { recorded: true }).sweepFees, tipped.deployment.sweepFees);
   // The dropped registration factories are a list of distinct addresses.
   const dropped = hex('1', 40).toLowerCase();
   assert.deepEqual(
@@ -305,10 +305,24 @@ test('name-core stays on its accounts and owner, and binds the bridge of each ro
   );
 });
 
-test("the forwarding-table seed names the beneficiary row, whose bridge's FPC funder is the beneficiary", () => {
+test('a new forwarding table starts with its owner as the beneficiary, and a deployed table keeps its first one', () => {
+  const f = units();
+  const jar = hex('e', 40);
+  const bridges = { dai: {} } as unknown as Parameters<typeof forwardingTableInputs>[4];
+  const inputs = (id: string, selected = bridges) =>
+    forwardingTableInputs('v6-staging', id, owner, l2.rollupVersion, selected, f.store, jar);
+  const created = inputs('ftb-v2');
+  assert.equal(created.variables.initialBeneficiary, owner.toLowerCase());
+  assert.equal(created.variables.previousBeneficiary, owner.toLowerCase());
+  assert.equal(created.evidence.beneficiary, jar);
+  const deployed = f.tableCandidate();
+  assert.notEqual(deployed.initialBeneficiary, owner.toLowerCase());
+  assert.equal(inputs('ftb-v1').variables.initialBeneficiary, deployed.initialBeneficiary);
+  assert.throws(() => inputs('ftb-v2', {}), /beneficiary row dai has no selected bridge/);
+});
+
+test("the forwarding-table seed names the beneficiary row, whose bridge the table's record requires", () => {
   assert.deepEqual(parseForwardingTableSeedDocument({ beneficiaryRow: 'dai' }), { beneficiaryRow: 'dai' });
-  const funder = hex('f', 40);
-  assert.equal(forwardingTableBeneficiary({ fpcFunder: funder } as BridgeReceipt), funder.toLowerCase());
   // Name-core holds the rows and their fees; the seed names a row, not an address.
   assert.throws(
     () => parseForwardingTableSeedDocument({ beneficiaryRow: 'dai', rows: { dai: { factories: {} } } }),
@@ -519,17 +533,17 @@ test("name-core lists its factory of each SIPA type on each row, with the seed's
     dai: { bridge: 'brg-dai-v1', token: hex('5', 40), portal },
     susds: { bridge: 'brg-susds-v1', token: hex('4', 40), portal: hex('3', 40) },
   };
-  const fees = { ...sweepFees, deposit: { ...sweepFees.deposit, susds: tip('3') } };
+  const fees = { ...sweepFees, deposit: { ...sweepFees.deposit, susds: rowFee('3') } };
   assert.deepEqual(targetTableRows(rows, fees, sipaFactories), {
     dai: {
       ...rows.dai,
       factories: {
-        [sipaFactories.deposit]: { sipaType: 'deposit', ...tip('1') },
-        [sipaFactories.registration]: { sipaType: 'registration', ...tip('2') },
+        [sipaFactories.deposit]: { sipaType: 'deposit', ...rowFee('1') },
+        [sipaFactories.registration]: { sipaType: 'registration', ...rowFee('2') },
       },
     },
     // A row lists only the SIPA types that the seed lists fees for.
-    susds: { ...rows.susds, factories: { [sipaFactories.deposit]: { sipaType: 'deposit', ...tip('3') } } },
+    susds: { ...rows.susds, factories: { [sipaFactories.deposit]: { sipaType: 'deposit', ...rowFee('3') } } },
   });
 });
 
@@ -541,17 +555,13 @@ test('the name-core seed rows are the bridges of the run, and any row can charge
     () => requireSeedRows(seed, { dai, susds: { token: hex('4', 40) } }),
     /the name-core seed rows \(dai\) differ from the bridges of the run \(dai, susds\)/,
   );
-  // Registrations settle in the fee token, and the registration fee pays the registration sweep tip of its row.
+  // Registrations settle in the fee token, so its row lists registration fees.
   assert.throws(
     () => requireSeedRows({ ...seed, sweepFees: { deposit: sweepFees.deposit } }, { dai }),
     /row dai has the fee token, so the seed must list its registration fees/,
   );
-  assert.throws(
-    () => requireSeedRows({ ...seed, sweepFees: { ...sweepFees, registration: { dai: tip('21') } } }, { dai }),
-    /registration fee is below the registration sweep tip of row dai/,
-  );
   // The table pays the jar of the run's fees, which takes every token, so a row other than the fee token's can charge.
-  const charged = { ...sweepFees, deposit: { dai: tip('1'), susds: tip('1', '5') } };
+  const charged = { ...sweepFees, deposit: { dai: rowFee('1'), susds: rowFee('5') } };
   requireSeedRows({ ...seed, sweepFees: charged }, { dai, susds: { token: hex('4', 40) } });
 });
 

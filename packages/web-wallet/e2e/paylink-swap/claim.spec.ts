@@ -1,7 +1,8 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test } from "../support/test"
+import { WITHDRAWAL_FEES } from "@obsidion/core/constants"
+import { deploymentMultiStepExecutor } from "@obsidion/core/oxide"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
-import { parseAbiItem, type Address } from "viem"
 import { mineBlocks, warpChainBy } from "../support/chain"
 import {
   addVirtualAuthenticator,
@@ -12,16 +13,12 @@ import {
   walletEntries,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
-import { fundWalletBalance } from "../support/l1"
+import { feeTokenPaid, fundWalletBalance, pinnedDeployment } from "../support/l1"
 import { liveSwapSandbox } from "../../../sdk/test/utils/relayer/liveSwapSandbox"
 import { openCreatePaymentLink } from "../support/wallet"
 
-const TRANSFER = parseAbiItem(
-  "event Transfer(address indexed from, address indexed to, uint256 value)",
-)
-
-// Two real, onboarded browser accounts. The running relayer's release runs the advertised swap on
-// the deployment's executor, in the same L1 transaction.
+// Two real, onboarded browser accounts. The claim's burn asks for its release, and the relayer runs
+// the advertised swap on the deployment's executor in that one L1 transaction.
 test("account holder withdraws a direct paylink as ETH through the relayer", async ({
   browser,
   context,
@@ -77,18 +74,20 @@ test("account holder withdraws a direct paylink as ETH through the relayer", asy
       const records = storedRecords<{
         recipient: string
         phase: string
+        rawAmount?: string
+        withdrawalFee?: string
+        proverTip?: string
         swapOutput?: string
         executorSwap?: { executor: string }
         swapEstimatedOut?: string
-        swapRelayerTip?: string
-        txHash?: string
+        l1TxHash?: string
       }>(await walletEntries(recipient), "withdrawals")
       return records.find((r) => r.recipient.toLowerCase() === payout.toLowerCase()) ?? null
     }
     await expect.poll(readSwap, { timeout: 180_000 }).toMatchObject({ swapOutput: "ETH" })
     const swap = (await readSwap())!
-    const executor = swap.executorSwap?.executor as Address
-    expect(executor).toMatch(/^0x[0-9a-fA-F]{40}$/)
+    const executor = deploymentMultiStepExecutor(sandbox.tuple.features ?? [])!
+    expect(swap.executorSwap?.executor.toLowerCase()).toBe(executor.address.toLowerCase())
     expect(swap.swapEstimatedOut).toMatch(/^[1-9][0-9]*$/)
     const expectedOutput = BigInt(swap.swapEstimatedOut!)
     await expect
@@ -100,19 +99,15 @@ test("account holder withdraws a direct paylink as ETH through the relayer", asy
         { timeout: 240_000, intervals: [10_000] },
       )
       .toBe(expectedOutput)
-    // The link pays for its own swap: the executor tips the relayer exactly the committed DAI.
-    expect(swap.swapRelayerTip).toMatch(/^[1-9][0-9]*$/)
-    const tips = await sandbox.client.getLogs({
-      address: sandbox.token,
-      event: TRANSFER,
-      args: { from: executor },
-      fromBlock: 0n,
-    })
-    expect(
-      tips.some((log) => log.args.value === BigInt(swap.swapRelayerTip!)),
-      "the executor must have paid the relayer its committed tip in DAI",
-    ).toBe(true)
     await expect.poll(readSwap, { timeout: 60_000 }).toMatchObject({ phase: "done" })
+    // The link pays for its own swap: the wallet's fee goes whole to the jar, and the rest is swapped.
+    expect(BigInt(swap.rawAmount!)).toBe(20n * 10n ** 18n)
+    expect(BigInt(swap.withdrawalFee!)).toBe(WITHDRAWAL_FEES.dai)
+    const fee = BigInt(swap.withdrawalFee!) + BigInt(swap.proverTip ?? 0)
+    expect(await feeTokenPaid((await readSwap())!.l1TxHash!, executor.address)).toEqual({
+      [(await pinnedDeployment()).fees.jar.toLowerCase()]: fee,
+      [executor.adapters.makerPsm!.toLowerCase()]: BigInt(swap.rawAmount!) - fee,
+    })
     await recipient.evaluate((href) => {
       history.pushState(null, "", href)
       dispatchEvent(new PopStateEvent("popstate"))

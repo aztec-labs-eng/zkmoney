@@ -52,10 +52,9 @@ interface PredicateAttestationResponse {
 }
 
 /**
- * Predicate `/v2/attestation` client — the same endpoint and policy oxide's relayer enforces at
- * withdrawal-batching time, so this client-side verdict is a pre-flight of the relayer's (a
- * blocked recipient there means a burned-but-never-finalized withdrawal; here it's a disabled
- * button). Uncached: {@link screenings} keeps the verdicts.
+ * Predicate `/v2/attestation` client. A relayer screens the recipient too, but only once the funds
+ * are burned: a refusal there leaves the release to the user, where here it is a disabled button.
+ * Uncached: {@link screenings} keeps the verdicts.
  */
 export class PredicateScreeningService implements AddressScreener {
   private readonly baseUrl: string
@@ -102,9 +101,8 @@ export class PredicateScreeningService implements AddressScreener {
 export type Screenings = Query<[address: string, chainId: number | undefined], ScreeningVerdict>
 
 /**
- * One check per wallet and chain: a compliant address keeps its verdict for the page's life (the relayer
- * re-enforces the policy at commit time), a blocked one for BLOCKED_TTL_MS, and a failure is
- * read again on the next screen.
+ * One check per wallet and chain: a compliant address keeps its verdict for the page's life, a
+ * blocked one for BLOCKED_TTL_MS, and a failure is read again on the next screen.
  */
 export function screenings(query: QueryFactory, screener: AddressScreener): Screenings {
   return query<[address: string, chainId: number | undefined], ScreeningVerdict>("screening", {

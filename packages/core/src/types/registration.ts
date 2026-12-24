@@ -86,7 +86,7 @@ export interface SignedTermsResponse {
   nonce: string
   deadline: string
   signature: `0x${string}`
-  /** The reduced schedule: the tag price is waived and `fee` is at least the relayer's sweep fee. */
+  /** The reduced schedule: the tag price is waived and `fee` is at least the sweep fee. */
   reduced: boolean
   /** A golden ticket bought the reduced schedule (no opening minimum); otherwise an earned tag. */
   ticket: boolean

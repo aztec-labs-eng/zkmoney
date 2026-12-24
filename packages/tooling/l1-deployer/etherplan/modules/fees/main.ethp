@@ -1,7 +1,8 @@
 # Fees: the FeePool, which holds the AZTEC that the fee converter buys, the FPCFunderFeePool, which bridges it to the
-# FPC of the funded bridge, and the fee converter: a Uniswap TJAR jar and its ExchangeReleaser, which the factory
-# creates, and the TokenJarThresholdSetter, which opens the jar. The forwarding tables pay the jar
-# (internal-docs/oxide-periphery/fpc-funding.md). The owner appends the funder as a spender of the pool.
+# FPC of the funded bridge, the RelayFunderFeePool, which deposits it in aztec-relay's vault as the relay balance of
+# that FPC, and the fee converter: a Uniswap TJAR jar and its ExchangeReleaser, which the factory creates, and the
+# TokenJarThresholdSetter, which opens the jar. The forwarding tables pay the jar
+# (internal-docs/oxide-periphery/fpc-funding.md). The owner appends each funder as a spender of the pool.
 
 mixer = var.mixer
 
@@ -67,6 +68,95 @@ resource "check" "appendFpcFunderResult" {
   target = calls.appendFpcFunder
   getter = "isListed"
   args = [contracts.fpcFunderFeePool.address]
+  before = false
+  equals = true
+}
+
+# Relay funder
+
+# aztec-relay's contracts, which the aztec-relay team deploys for every app of the rollup. The vault names its executor
+# and its L2 ledger. A relayed withdrawal targets the OxideWithdrawer.
+resource "external" "relayVault" {
+  address = var.relayVaultAddress
+  code_hash = var.relayVaultCodeHash
+  abi = [
+    { type = "function", name = "EXECUTOR", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+    { type = "function", name = "LEDGER", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "bytes32" }] },
+    { type = "function", name = "ROLLUP", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+  ]
+}
+
+resource "check" "relayVaultState" {
+  target = externals.relayVault
+  EXECUTOR = var.relayExecutorAddress
+  LEDGER = var.relayLedger
+  ROLLUP = var.rollup
+}
+
+resource "external" "relayExecutor" {
+  address = var.relayExecutorAddress
+  code_hash = var.relayExecutorCodeHash
+}
+
+resource "external" "oxideWithdrawer" {
+  address = var.oxideWithdrawerAddress
+  code_hash = var.oxideWithdrawerCodeHash
+}
+
+resource "contract" "relayFunderFeePool" {
+  artifact = "../../../../../l1-contracts/solidity/out/RelayFunderFeePool.sol/RelayFunderFeePool.json"
+  source = "src/periphery/relay_funder/RelayFunderFeePool.sol"
+  name = "RelayFunderFeePool"
+  salt = derive
+  args = [
+    var.registry,
+    var.rollupVersion,
+    externals.relayVault.address,
+    var.fundedFpcBeneficiary,
+    contracts.feePool.address,
+    var.relayMinFundableBalance,
+  ]
+  after = [contracts.feePool, externals.relayVault]
+}
+
+resource "check" "relayFunderFeePoolState" {
+  target = contracts.relayFunderFeePool
+  REGISTRY = var.registry
+  ROLLUP = var.rollup
+  FEE_POOL = contracts.feePool.address
+  FEE_ASSET = externals.feeAsset.address
+  RELAY_VAULT = externals.relayVault.address
+  APP = var.fundedFpcBeneficiary
+  MIN_FUNDABLE_BALANCE = var.relayMinFundableBalance
+}
+
+# The pool keeps a spender's reserve from the spenders that the owner appends after it. A plan that appends both funders
+# signs the append of the FPC funder first: the call is declared first and the Portal owner signs both, and
+# check_root_plan refuses any other order. This call does not wait for appendFpcFunder, because a later run can append
+# another FPC funder alone, and Etherplan refuses a completed call whose prerequisite is pending.
+resource "call" "appendRelayFunder" {
+  signer_role = "portalOwner"
+  target = contracts.feePool
+  method = "append"
+  args = [
+    [
+      contracts.relayFunderFeePool.address,
+      var.relayIdleTimeout,
+      var.relayReserve,
+      var.relayActiveUntil,
+      var.relayAmountPerPeriod,
+      var.relayPeriod,
+    ],
+    0, # idleDelay
+  ]
+  owner_only = true
+  after = [contracts.relayFunderFeePool]
+}
+
+resource "check" "appendRelayFunderResult" {
+  target = calls.appendRelayFunder
+  getter = "isListed"
+  args = [contracts.relayFunderFeePool.address]
   before = false
   equals = true
 }

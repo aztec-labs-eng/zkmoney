@@ -21,16 +21,12 @@ import {
   userRecordStateHash,
 } from '@obsidion/l1-contracts/account_metadata_registry.js';
 import { CANONICAL_ENTRY_POINT_V08, getAccountNonce } from '@obsidion/l1-contracts/entrypoint.js';
-import {
-  type BroadcastL1Operation,
-  L1OperationCondition,
-  computeL1OperationId,
-} from '@obsidion/l1-contracts/l1_operation_calldata.js';
 import { readNameOf, readUserAddress } from '@obsidion/l1-contracts/name_registry.js';
 import { readMetadataStateHash } from '@obsidion/l1-contracts/registration_controller.js';
 import { resolveWithProof } from '@obsidion/l1-contracts/sipa_resolver.js';
 import { generateResolutionProof } from '@obsidion/resolver-proof/index.js';
 import {
+  BaseError,
   type Hex,
   bytesToHex,
   createWalletClient,
@@ -50,10 +46,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   MetadataMigrationHarness,
   type MigrationScenario,
-  RELAYER_ADDRESS,
   type RecordMigrationFixture,
   nameNotificationContentHash,
-  waitForOperationStatus,
 } from './test_utils/migration/metadata_migration.js';
 import {
   CIRCUIT_RESOLVER_PRIVATE_KEY,
@@ -66,7 +60,8 @@ const logger = getLogger();
 
 /**
  * Migrations of a tag-only account, with no funds at all, by a record update: the account's passkey signs one zero-fee
- * user operation that writes the record and notifies L2. Nothing pays the relayer.
+ * user operation that writes the record and notifies L2. aztec-relay's relayer runs it through the RelayExecutor, and
+ * the relay balance of the app that asks pays for it.
  *
  * | Rollup | Schema  | The record update                                                   |
  * | ------ | ------- | ------------------------------------------------------------------- |
@@ -95,45 +90,34 @@ describe('e2e_record_update', () => {
   it.each(RECORD_CASES)(
     'rewrites the $schema record on the $rollup rollup with one zero-fee user operation, from no funds',
     async scenario => {
-      const { setup, publicClient } = harness;
+      const { publicClient, relay } = harness;
       const fixture = await harness.prepareRecordMigration(scenario);
       await expectNoFunds(harness, fixture);
-      const relayerBalanceBefore = await fixture.source.token.read.balanceOf([RELAYER_ADDRESS]);
-      const relayer = await harness.startRelayer(fixture);
-      try {
-        const fromBlock = await publicClient.getBlockNumber();
-        const update = await harness.recordUpdate(fixture);
-        const operation = await harness.recordUpdateOperation(fixture, update);
-        expect(await readRecordUpdateResult(publicClient, update, { fromBlock })).toEqual({
-          status: 'not-run',
-          nonceUsed: false,
-        });
-        const operationId = computeL1OperationId(operation);
-        const { receipt } = await harness.broadcastRecordUpdate(fixture, operation);
-        const executed = await waitForOperationStatus(relayer, operationId, 'Record update', 'executed');
-        expect(executed.l2TxHash).toBe(receipt.txHash.toString());
-        const result = await readRecordUpdateResult(publicClient, update, { fromBlock });
-        await expectRecordUpdated(harness, fixture, update, result, scenario.schema);
-        // The relayer got no payout, and the account paid nothing.
-        expect(await fixture.source.token.read.balanceOf([RELAYER_ADDRESS])).toBe(relayerBalanceBefore);
-        await expectNoFunds(harness, fixture);
-        expect(
-          await getContract({
-            address: fixture.destination.portal.address.toString() as Hex,
-            abi: OxidePortalAbi,
-            client: publicClient,
-          }).getEvents.Deposit({}, { fromBlock: 0n }),
-        ).toHaveLength(0);
-        expect(await fixture.source.token.getEvents.Transfer({ to: fixture.owner }, { fromBlock: 0n })).toHaveLength(0);
-        expect(await fixture.source.token.getEvents.Transfer({ from: fixture.owner }, { fromBlock: 0n })).toHaveLength(
-          0,
-        );
-        relayer.assertHealthy();
-        // Each relayer reads broadcasts from the proven tip, so this keeps the broadcast from the next case's relayer.
-        await setup.waitForReceiptProven(receipt);
-      } finally {
-        await relayer.stop();
-      }
+      const relayerBalanceBefore = await fixture.source.token.read.balanceOf([relay.relayerAddress]);
+      const fromBlock = await publicClient.getBlockNumber();
+      const update = await harness.recordUpdate(fixture);
+      const call = await harness.recordUpdateCall(fixture, update);
+      expect(await readRecordUpdateResult(publicClient, update, { fromBlock })).toEqual({
+        status: 'not-run',
+        nonceUsed: false,
+      });
+      const { requestId } = await harness.requestRecordUpdate(fixture, call);
+      const execution = await relay.waitForExecution(requestId);
+      const result = await readRecordUpdateResult(publicClient, update, { fromBlock });
+      await expectRecordUpdated(harness, fixture, update, result, scenario.schema);
+      expect(succeeded(result).txHash).toBe(execution.txHash);
+      // The call paid the relayer no tokens, and the account paid nothing.
+      expect(await fixture.source.token.read.balanceOf([relay.relayerAddress])).toBe(relayerBalanceBefore);
+      await expectNoFunds(harness, fixture);
+      expect(
+        await getContract({
+          address: fixture.destination.portal.address.toString() as Hex,
+          abi: OxidePortalAbi,
+          client: publicClient,
+        }).getEvents.Deposit({}, { fromBlock: 0n }),
+      ).toHaveLength(0);
+      expect(await fixture.source.token.getEvents.Transfer({ to: fixture.owner }, { fromBlock: 0n })).toHaveLength(0);
+      expect(await fixture.source.token.getEvents.Transfer({ from: fixture.owner }, { fromBlock: 0n })).toHaveLength(0);
       await expectDestinationResolves(harness, fixture, scenario.accountIndex);
     },
   );
@@ -141,126 +125,106 @@ describe('e2e_record_update', () => {
   it(
     'reports a record update whose account call fails, and the account recovers with a new signature',
     async () => {
-      const { setup, publicClient, rollupVersion, notification } = harness;
+      const { setup, publicClient, rollupVersion, notification, relay } = harness;
       const fixture = await harness.prepareRecordMigration({ rollup: 'new', schema: 'current', accountIndex: 4 });
-      const { owner, sourceRegistry, sourceRecord, recipient, namePortal, nameHash, bootstrap, destination } = fixture;
-      const relayer = await harness.startRelayer(fixture);
-      try {
-        // A public key that is not on the curve makes the registry write revert, so the simulation refuses it.
-        const record = { ...fixture.record, publicKey: { x: 5n, y: fixture.record.publicKey.y } };
-        const failing = await harness.recordUpdate(fixture, {
-          record,
-          write: { data: encodeSetUserRecord(owner, record), stateHash: userRecordStateHash(record) },
-        });
-        await expect(harness.recordUpdateOperation(fixture, failing)).rejects.toThrow(
-          /AccountMetadataRegistry__InvalidPublicKey/,
-        );
-        // The test encodes the operation itself. This stands for a change of the chain between the simulation and
-        // the relay.
-        const signature = encodeR1UserOpSignature(failing.keyIndex, harness.signRecordUpdate(fixture, failing));
-        const handleOps = encodeFunctionData({
-          abi: EntryPointAbi,
-          functionName: 'handleOps',
-          args: [[{ ...failing.userOp, signature }], owner],
-        });
-        const operation: BroadcastL1Operation = {
-          target: EthAddress.fromString(CANONICAL_ENTRY_POINT_V08),
-          payoutToken: EthAddress.fromString(destination.token.address),
-          calldata: Buffer.from(handleOps.slice(2), 'hex'),
-          condition: L1OperationCondition.immediate(),
-        };
-        const fromBlock = await publicClient.getBlockNumber();
-        await harness.broadcastRecordUpdate(fixture, operation);
-        await waitForOperationStatus(relayer, computeL1OperationId(operation), 'Failing record update', 'executed');
+      const { owner, sourceRegistry, sourceRecord, recipient, namePortal, nameHash, bootstrap } = fixture;
+      // A public key that is not on the curve makes the registry write revert, so the wallet's check refuses it.
+      const record = { ...fixture.record, publicKey: { x: 5n, y: fixture.record.publicKey.y } };
+      const failing = await harness.recordUpdate(fixture, {
+        record,
+        write: { data: encodeSetUserRecord(owner, record), stateHash: userRecordStateHash(record) },
+      });
+      const refusal = await harness.recordUpdateCall(fixture, failing).catch((err: unknown) => err);
+      expect(refusal).toMatchObject({ message: "The record update's account call reverts" });
+      expect(revertOf(refusal)).toBe('AccountMetadataRegistry__InvalidPublicKey');
+      // The test encodes the call itself. This stands for a change of the chain between the check and the relay.
+      const signature = encodeR1UserOpSignature(failing.keyIndex, harness.signRecordUpdate(fixture, failing));
+      const handleOps = encodeFunctionData({
+        abi: EntryPointAbi,
+        functionName: 'handleOps',
+        args: [[{ ...failing.userOp, signature }], owner],
+      });
+      const fromBlock = await publicClient.getBlockNumber();
+      const { requestId } = await harness.requestRecordUpdate(fixture, {
+        to: CANONICAL_ENTRY_POINT_V08,
+        data: handleOps,
+      });
+      await relay.waitForExecution(requestId);
 
-        // The relayer's transaction succeeded, but the account call failed and used the nonce.
-        const failed = await readRecordUpdateResult(publicClient, failing, { fromBlock });
-        if (failed.status !== 'failed') {
-          throw new Error(`The failing record update reported ${failed.status}`);
-        }
-        expect(decodeErrorResult({ abi: ErrorsAbi, data: failed.revertReason }).errorName).toBe(
-          'AccountMetadataRegistry__InvalidPublicKey',
-        );
-        expect(await getAccountNonce(publicClient, CANONICAL_ENTRY_POINT_V08, owner)).toBe(failing.userOp.nonce + 1n);
-        expect(await getUserRecord(publicClient, sourceRegistry, owner)).toEqual(sourceRecord);
-        expect(await harness.nameNotifications(fixture)).toHaveLength(0);
-
-        logger.info('An operator pays for the name notification on L1');
-        const operator = privateKeyToAccount(generatePrivateKey());
-        await setup.context.cheatCodes.eth.setBalance(EthAddress.fromString(operator.address), 10n ** 18n);
-        const operatorClient = createWalletClient({
-          account: operator,
-          chain: setup.context.deployL1ContractsValues.l1Client.chain,
-          transport: http(getL1RpcUrl(setup)),
-        });
-        const notifyHash = await operatorClient.writeContract({
-          address: namePortal,
-          abi: NamePortalAbi,
-          functionName: 'notify',
-          args: [owner, notification.address.toString() as Hex, rollupVersion],
-        });
-        expect((await publicClient.waitForTransactionReceipt({ hash: notifyHash })).status).toBe('success');
-        const [notified] = await harness.nameNotifications(fixture);
-        await setup.makeInboxMessageConsumable(Fr.fromString(notified.args.key!));
-        await notification.methods
-          .consume(
-            nameNotificationContentHash(bootstrap.address, nameHash),
-            EthAddress.fromString(namePortal),
-            notified.args.index!,
-          )
-          .send({ from: recipient });
-
-        logger.info('The wallet signs the record update again, with the new nonce');
-        const retry = await harness.sendRecordUpdate(fixture);
-        expect(retry.update.userOp.nonce).toBe(failing.userOp.nonce + 1n);
-        await waitForOperationStatus(relayer, retry.operationId, 'Record update after a failure', 'executed');
-        const result = await readRecordUpdateResult(publicClient, retry.update, { fromBlock });
-        expect(result).toMatchObject({ status: 'succeeded', recordHeld: true });
-        expect(await getUserRecord(publicClient, sourceRegistry, owner)).toEqual(fixture.record);
-        relayer.assertHealthy();
-        await setup.waitForReceiptProven(retry.receipt);
-      } finally {
-        await relayer.stop();
+      // The relayer's transaction succeeded, but the account call failed and used the nonce.
+      const failed = await readRecordUpdateResult(publicClient, failing, { fromBlock });
+      if (failed.status !== 'failed') {
+        throw new Error(`The failing record update reported ${failed.status}`);
       }
+      expect(decodeErrorResult({ abi: ErrorsAbi, data: failed.revertReason }).errorName).toBe(
+        'AccountMetadataRegistry__InvalidPublicKey',
+      );
+      expect(await getAccountNonce(publicClient, CANONICAL_ENTRY_POINT_V08, owner)).toBe(failing.userOp.nonce + 1n);
+      expect(await getUserRecord(publicClient, sourceRegistry, owner)).toEqual(sourceRecord);
+      expect(await harness.nameNotifications(fixture)).toHaveLength(0);
+
+      logger.info('An operator pays for the name notification on L1');
+      const operator = privateKeyToAccount(generatePrivateKey());
+      await setup.context.cheatCodes.eth.setBalance(EthAddress.fromString(operator.address), 10n ** 18n);
+      const operatorClient = createWalletClient({
+        account: operator,
+        chain: setup.context.deployL1ContractsValues.l1Client.chain,
+        transport: http(getL1RpcUrl(setup)),
+      });
+      const notifyHash = await operatorClient.writeContract({
+        address: namePortal,
+        abi: NamePortalAbi,
+        functionName: 'notify',
+        args: [owner, notification.address.toString() as Hex, rollupVersion],
+      });
+      expect((await publicClient.waitForTransactionReceipt({ hash: notifyHash })).status).toBe('success');
+      const [notified] = await harness.nameNotifications(fixture);
+      await setup.makeInboxMessageConsumable(Fr.fromString(notified.args.key!));
+      await notification.methods
+        .consume(
+          nameNotificationContentHash(bootstrap.address, nameHash),
+          EthAddress.fromString(namePortal),
+          notified.args.index!,
+        )
+        .send({ from: recipient });
+
+      logger.info('The wallet signs the record update again, with the new nonce');
+      const retry = await harness.sendRecordUpdate(fixture);
+      expect(retry.update.userOp.nonce).toBe(failing.userOp.nonce + 1n);
+      await relay.waitForExecution(retry.requestId);
+      const result = await readRecordUpdateResult(publicClient, retry.update, { fromBlock });
+      expect(result).toMatchObject({ status: 'succeeded', recordHeld: true });
+      expect(await getUserRecord(publicClient, sourceRegistry, owner)).toEqual(fixture.record);
     },
     TIMEOUT,
   );
 
   it(
-    'broadcasts a record update that never ran again, with the same signature',
+    'asks again for a record update that never ran, with the same signature',
     async () => {
-      const { setup, publicClient } = harness;
+      const { setup, publicClient, relay } = harness;
       const fixture = await harness.prepareRecordMigration({ rollup: 'new', schema: 'current', accountIndex: 5 });
       const update = await harness.recordUpdate(fixture);
-      const operation = await harness.recordUpdateOperation(fixture, update);
-      const operationId = computeL1OperationId(operation);
+      const call = await harness.recordUpdateCall(fixture, update);
       const fromBlock = await publicClient.getBlockNumber();
-      // No relayer runs. A relayer starts from the proven tip, so no relayer reads this broadcast.
-      const { receipt: missed } = await harness.broadcastRecordUpdate(fixture, operation);
-      await setup.waitForReceiptProven(missed);
-      const relayer = await harness.startRelayer(fixture);
-      try {
-        expect(await readRecordUpdateResult(publicClient, update, { fromBlock })).toEqual({
-          status: 'not-run',
-          nonceUsed: false,
-        });
-        const { receipt } = await harness.broadcastRecordUpdate(fixture, operation);
-        const executed = await waitForOperationStatus(
-          relayer,
-          operationId,
-          'Record update broadcast again',
-          'executed',
-        );
-        expect(executed.l2TxHash).toBe(receipt.txHash.toString());
-        expect(await readRecordUpdateResult(publicClient, update, { fromBlock })).toMatchObject({
-          status: 'succeeded',
-          recordHeld: true,
-        });
-        relayer.assertHealthy();
-        await setup.waitForReceiptProven(receipt);
-      } finally {
-        await relayer.stop();
-      }
+      const missed = await harness.requestRecordUpdate(fixture, call);
+      await setup.waitForReceiptProven(missed.receipt);
+      // A relayer without state reads the requests after the proven tip, so no relayer reads this one.
+      await relay.restartRelayer();
+      expect(await readRecordUpdateResult(publicClient, update, { fromBlock })).toEqual({
+        status: 'not-run',
+        nonceUsed: false,
+      });
+      // The wallet checks the signed update before each request, and the call it asks for is the same.
+      expect(await harness.recordUpdateCall(fixture, update)).toEqual(call);
+      const again = await harness.requestRecordUpdate(fixture, call);
+      const execution = await relay.waitForExecution(again.requestId);
+      expect(await relay.executed(missed.requestId)).toBe(false);
+      expect(await readRecordUpdateResult(publicClient, update, { fromBlock })).toMatchObject({
+        status: 'succeeded',
+        recordHeld: true,
+        txHash: execution.txHash,
+      });
     },
     TIMEOUT,
   );
@@ -272,6 +236,17 @@ function succeeded(result: RecordUpdateResult) {
     throw new Error(`The record update reported ${result.status}`);
   }
   return result;
+}
+
+/** The name of the contract error that made the wallet's check refuse a record update. */
+function revertOf(refusal: unknown): string {
+  const cause = refusal instanceof Error ? refusal.cause : undefined;
+  const reverted =
+    cause instanceof BaseError ? cause.walk(err => typeof (err as { data?: unknown }).data === 'string') : null;
+  if (!reverted) {
+    throw new Error(`The refusal carries no revert data: ${String(refusal)}`);
+  }
+  return decodeErrorResult({ abi: ErrorsAbi, data: (reverted as { data?: Hex }).data! }).errorName;
 }
 
 /** The tag-only account holds nothing: no ETH and no tokens on L1, and no portal funds on L1 or L2. */
@@ -320,10 +295,10 @@ async function expectRecordUpdated(
   expect(await readUserAddress(publicClient, nameRegistry, nameHash)).toBe(owner);
   expect(await getAccountNonce(publicClient, CANONICAL_ENTRY_POINT_V08, owner)).toBe(update.userOp.nonce + 1n);
 
-  // The relayer sent the operation through its OperationExecutor, and the EntryPoint charged the account nothing.
+  // The relayer sent the operation through the RelayExecutor, and the EntryPoint charged the account nothing.
   const tx = await publicClient.getTransaction({ hash: txHash });
-  expect(getAddress(tx.from)).toBe(getAddress(RELAYER_ADDRESS));
-  expect(getAddress(tx.to!)).toBe(getAddress(fixture.executor.toString()));
+  expect(getAddress(tx.from)).toBe(getAddress(harness.relay.relayerAddress));
+  expect(getAddress(tx.to!)).toBe(getAddress(harness.relay.executor));
   const [execution] = await publicClient.getContractEvents({
     address: CANONICAL_ENTRY_POINT_V08,
     abi: EntryPointAbi,

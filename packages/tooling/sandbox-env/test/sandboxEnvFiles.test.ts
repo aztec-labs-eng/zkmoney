@@ -3,13 +3,13 @@ import { REGISTRATION_ASK_DEPOSIT_TOTAL } from "@obsidion/core/constants"
 import {
   GOLDEN_TICKET_BRIDGE_REMAINDER,
   goldenTicketQuote,
-  WITHDRAW_RELAYER_TIP,
   WITHDRAWAL_FEES,
 } from "@obsidion/core/constants"
 import {
   SANDBOX_GOLDEN_TICKET_THRESHOLD,
   accountServiceSandboxEnv,
   envFile,
+  relayerSandboxEnv,
 } from "../scripts/sandboxEnvFiles.js"
 
 describe("envFile", () => {
@@ -74,7 +74,6 @@ describe("accountServiceSandboxEnv", () => {
       {
         bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
         withdrawalFee: WITHDRAWAL_FEES.dai!,
-        relayerTip: WITHDRAW_RELAYER_TIP,
         proverTip: 0n,
       },
     )
@@ -96,5 +95,37 @@ describe("accountServiceSandboxEnv", () => {
       goldenTicketThreshold: SANDBOX_GOLDEN_TICKET_THRESHOLD,
     })
     expect(env.ACCOUNT_GOLDEN_TICKET_THRESHOLD).toBe(SANDBOX_GOLDEN_TICKET_THRESHOLD)
+  })
+})
+
+describe("relayerSandboxEnv", () => {
+  const relay = (n: string) => ({
+    relayLedger: "0x" + n.repeat(64),
+    relayVault: "0x" + "a".repeat(40),
+    relayExecutor: "0x" + "b".repeat(40),
+    oxideWithdrawer: "0x" + "c".repeat(40),
+  })
+  const values = {
+    l1RpcUrl: "http://localhost:8545",
+    aztecNodeUrl: "http://localhost:8080",
+    enclaveUrl: "http://localhost:5071/rpc",
+    relayerKey: "0x" + "2".repeat(64),
+  }
+
+  it("serves the deployment's ledger and vault, with Oxide withdrawals on", () => {
+    const env = relayerSandboxEnv({ ...values, relay: relay("1") })
+
+    expect(env.RELAY_LEDGER).toBe(relay("1").relayLedger)
+    expect(env.RELAY_VAULT).toBe(relay("1").relayVault)
+    // The relayer takes both or neither.
+    expect(env.OXIDE_WITHDRAWER).toBe(relay("1").oxideWithdrawer)
+    expect(env.OXIDE_ENCLAVE_URL).toBe(values.enclaveUrl)
+  })
+
+  it("keeps each ledger's state in a file of its own", () => {
+    const first = relayerSandboxEnv({ ...values, relay: relay("1") })
+    const second = relayerSandboxEnv({ ...values, relay: relay("2") })
+
+    expect(first.RELAYER_STATE_PATH).not.toBe(second.RELAYER_STATE_PATH)
   })
 })

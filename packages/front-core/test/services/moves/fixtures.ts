@@ -7,7 +7,7 @@ import { TxInFlightError } from "@obsidion/core/errors"
 import { readVaultMove, type WithdrawArgs } from "@obsidion/sdk"
 import { MultiStepExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { multiStepRecoveryDigest } from "@obsidion/l1-contracts/multi_step/index.js"
-import { decodeFunctionData, isAddressEqual, parseGwei, zeroAddress, zeroHash } from "viem"
+import { decodeFunctionData, isAddressEqual, zeroAddress, zeroHash } from "viem"
 import type { Address, Hash, Hex, PublicClient, StateOverride } from "viem"
 import type { L1Log, MoveDeposit, MoveDirection } from "../../../src/engine/moves/moveTransition"
 import type {
@@ -28,7 +28,8 @@ export const SUSDS = "0x00000000000000000000000000000000000000d2" as Address
 const USDS = "0x00000000000000000000000000000000000000d3" as Address
 export const DAI_PORTAL = "0x1E6142c98D83c8D14b09668d90583E940A646458" as Address
 export const SUSDS_PORTAL = "0x2E6142c98D83c8D14b09668d90583E940A646458" as Address
-export const FEED = "0x000000000000000000000000000000000000feed" as Address
+/** Where every fake bridge's burns pay their fee. */
+export const FEE_JAR = "0x00000000000000000000000000000000000006A7" as Address
 const CHAIN_ID = 31337
 export const RECOVERY_ACCOUNT = "0x00000000000000000000000000000000000000aa" as Address
 /** A vault of DAI, its share token, and the portal of its bridge. */
@@ -66,6 +67,7 @@ const bridge = (token: Address, portal: Address, l2Byte: string): OxideBridge =>
     enclaveUrl: "https://enclave.example/rpc",
     pcr0: "",
     rollupVersion: "1",
+    feeJar: FEE_JAR,
   })
 
 /** A vault of DAI on the DAI bridge, moved to and from it through `MULTI_STEP_EXECUTOR`. */
@@ -232,8 +234,6 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
   const l1 = {
     /** What `shares` of the held token redeem for. */
     price: { shares: WAD, assets: (WAD * 105n) / 100n },
-    /** Gas a simulated executor route uses, its tx's intrinsic gas included. */
-    routeGas: 400_000n,
     /** How many of the next portal deposit reads leave their logs out, as a lagging node can. */
     shortDepositReads: 0,
     /** How many of the next withdrawal reads answer unspent, as a lagging node can. */
@@ -486,7 +486,6 @@ interface FakeChain {
 /** What a test sets on the fake L1's contracts. */
 interface FakeContracts {
   price: { shares: bigint; assets: bigint }
-  routeGas: bigint
   shortDepositReads: number
   unspentReads: number
   tokens: Map<string, { symbol: string; decimals: number }>
@@ -519,9 +518,7 @@ type FakeClientMethod =
   | "getChainId"
   | "getBlockNumber"
   | "getBlock"
-  | "estimateMaxPriorityFeePerGas"
   | "readContract"
-  | "multicall"
   | "getContractEvents"
   | "simulateBlocks"
 
@@ -533,17 +530,14 @@ type FakeClientMethod =
  * over an ABI round-trip, as `test/oxide/pipeline/fakeL1.ts` is) closes it. What the client
  * emulates rather than reads:
  * - a token's `balanceOf` under a state override: the first entry of the override on that token;
- * - the tip simulation: success for any call to the multi-step executor with a funding override;
- * - the ETH/USD feed: a fixed answer timed at the head.
+ * - the route simulation: success for any call to the multi-step executor with a funding override.
  */
 function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, FakeClientMethod> {
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-  const isFeed = (address: string) => same(address, FEED)
   const block = ({ number, timeMs }: { number: bigint; timeMs: number }) => ({
     number,
     hash: stub(0xb1, Number(number), 32),
     timestamp: BigInt(timeMs / 1000),
-    baseFeePerGas: parseGwei("10"),
   })
   const log = (tx: L1Tx, address: Address, args: Record<string, unknown>, logIndex = 0) => ({
     address,
@@ -555,9 +549,6 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
   })
   const read = ({ address, functionName, args = [], stateOverride }: Read): unknown => {
     switch (functionName) {
-      case "latestRoundData":
-        if (isFeed(address)) return [1n, 3000n * 10n ** 8n, 0n, block(chain.head()).timestamp, 1n]
-        break
       case "getCurrentBlockTimestamp":
         return block(chain.head()).timestamp
       case "DAI":
@@ -579,7 +570,6 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
         return readSpent(l1, address, args[0] as Hex)
       case "symbol":
       case "decimals":
-        if (functionName === "decimals" && isFeed(address)) return 8
         return l1.tokens.get(address.toLowerCase())?.[functionName]
       case "balanceOf": {
         const funded = stateOverride?.find((o) => same(o.address, address))?.stateDiff?.[0]
@@ -659,7 +649,7 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
     if (!run || !same(run.to, MULTI_STEP_EXECUTOR)) throw new Error("not the multi-step executor")
     if (!simulated?.stateOverrides?.[0]?.stateDiff?.[0])
       throw new Error("the simulation funds no executor")
-    return [{ calls: [{ status: "success", gasUsed: l1.routeGas, data: "0x", logs: [] }] }]
+    return [{ calls: [{ status: "success", data: "0x", logs: [] }] }]
   }
   // viem types each method for every call shape; the fake answers only those the port makes.
   return {
@@ -669,10 +659,7 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
       block(
         blockNumber === undefined ? chain.head() : chain.blockOf(blockNumber),
       )) as PublicClient["getBlock"],
-    estimateMaxPriorityFeePerGas: async () => parseGwei("1"),
     readContract: (async (request: Read) => read(request)) as PublicClient["readContract"],
-    multicall: (async ({ contracts }: { contracts: readonly Read[] }) =>
-      contracts.map(read)) as unknown as PublicClient["multicall"],
     getContractEvents: (async (query: EventQuery) =>
       events(query)) as unknown as PublicClient["getContractEvents"],
     simulateBlocks: (async (request: Simulated) =>

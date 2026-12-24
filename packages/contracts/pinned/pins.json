@@ -60,11 +60,10 @@
   },
   "claim_fpc": {
     "dir": "packages/contracts/contracts/fee_paying/claim_fpc",
-    "source": "96cfc6aa3bf788c10b12284a58957f418b83536514a7b62736f2b6e9a8a06d66",
+    "source": "df62195734ee5fe4c14a0c1d139dfc377ced9435d08d94d21f97352666c2621c",
     "aztecVersion": "6.0.0",
     "deps": [
       "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
-      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/compressed-string",
       "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/fee-juice-interface",
       "https://github.com/madztheo/noir-date.git@v0.5.6:",
       "https://github.com/noir-lang/keccak256@v0.1.3:",
@@ -73,8 +72,8 @@
     ],
     "artifacts": {
       "claim_fpc-ClaimFPC.json": {
-        "sha256": "ecae64109126b20578bda9f251479663fa8e7201b712915cc500b1df64275ca3",
-        "classId": "0x283d2bc372c29215bd0473948a6e4cad92078d685a9a1236be69968734d02a3b"
+        "sha256": "b1d632ef2cbf5fc79b489742fdc9243eccdc05836d04525697c9f6b0d4fdc610",
+        "classId": "0x3029a825d3405d5a12ee49cb30d590af5bf3bf74b5aff0ae25b192f011c69d58"
       }
     }
   },
@@ -259,6 +258,20 @@
       }
     }
   },
+  "relay_ledger_contract": {
+    "dir": "vendor/aztec-relay/noir-projects/relay_ledger_contract",
+    "source": "1e0a2ad2dd543903ec203881ea1e1dc7490e8214d84876648281e81bb50af947",
+    "aztecVersion": "6.0.0",
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec"
+    ],
+    "artifacts": {
+      "relay_ledger_contract-RelayLedger.json": {
+        "sha256": "7035ab9e3112d0dd179c6af1c61f60a01ee567d048f0e980ab2ec49b673cab9a",
+        "classId": "0x0e204ff667bbc8082bb188da10ec7ef097e97e880ad9d04881bb78a3305b3fbe"
+      }
+    }
+  },
   "resolver_circuit": {
     "dir": "packages/contracts/circuits/resolver_circuit",
     "source": "0f2d8d1e99b4ae94fccd00e92cf81ec26a10887a27e63d3d1ecaa39fb5fb46f3",
@@ -296,7 +309,7 @@
   },
   "test_token": {
     "dir": "packages/contracts/contracts/test_token",
-    "source": "908009b09dcc8b70caff914c1a36ec7b20d834283e89c9285c1e69f4a4a07571",
+    "source": "9b51d3d5fa8dc45f4f35d36958fd9b27415b823934c519808f79ca40308f13fc",
     "aztecVersion": "6.0.0",
     "deps": [
       "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
@@ -305,7 +318,7 @@
     ],
     "artifacts": {
       "test_token-TestToken.json": {
-        "sha256": "6187288fc1966e35d55852400db2e4e15c5cb9a445266ec4a84910f5a5ef4b94",
+        "sha256": "19ab38cf9864ae7f7013544a30408cf4e63e148c2ee71895e048c17a6f2a296d",
         "classId": "0x0b385ade1e9ad629aca1c3b58fdb6182006c8b02c808a7e71125889018af2726"
       }
     }

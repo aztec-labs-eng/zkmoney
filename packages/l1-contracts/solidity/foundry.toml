@@ -5,8 +5,13 @@ script = "script"
 out = "out"
 cache_path = "cache"
 libs = ["../node_modules"]
-# pnpm links the dependencies from the workspace store; Oxide's core and its dependencies come from vendor/oxide.
-allow_paths = ["../../../node_modules/.pnpm", "../../../vendor/oxide/l1-contracts"]
+# pnpm links the dependencies from the workspace store; Oxide's core and its dependencies come from vendor/oxide, and
+# the relay's request structs from vendor/aztec-relay.
+allow_paths = [
+  "../../../node_modules/.pnpm",
+  "../../../vendor/oxide/l1-contracts",
+  "../../../vendor/aztec-relay/l1-contracts"
+]
 build_info = false
 solc = "0.8.30"
 evm_version = "osaka"
@@ -27,6 +32,8 @@ remappings = [
   "@periphery/=src/periphery/",
   "../../../vendor/oxide/l1-contracts/:@periphery/=../../../vendor/oxide/l1-contracts/src/periphery/",
   "@generated/=../../../vendor/oxide/l1-contracts/src/generated/",
+  # The relay gas tests import only core/RelayLib.sol: aztec-relay's other sources need its own `@core/`.
+  "@aztec-relay/=../../../vendor/aztec-relay/l1-contracts/src/",
   "@aztec/=../node_modules/@aztec-foundation/l1-artifacts/l1-contracts/src/",
   "@aztec-blob-lib/=../node_modules/@aztec-foundation/l1-artifacts/l1-contracts/src/mock/libraries/",
   "@zkpassport/=../node_modules/@aztec-foundation/l1-artifacts/l1-contracts/lib/circuits/src/solidity/src/",
@@ -56,7 +63,12 @@ remappings = [
 fs_permissions = [
   { access = "read", path = "./test/fixtures" },
   { access = "read", path = "../../../vendor/oxide/l1-contracts/test/fixtures" },
-  { access = "read", path = "../../../vendor/oxide/environments" }
+  { access = "read", path = "../../../vendor/oxide/environments" },
+  # The relay gas tests deploy aztec-relay's contracts and Aztec's Inbox and Outbox from their builds, and Multicall3
+  # from the deployment transaction that Aztec's tooling holds.
+  { access = "read", path = "../../../vendor/aztec-relay/dist/l1_contracts/artifacts" },
+  { access = "read", path = "../node_modules/@aztec-foundation/l1-artifacts/l1-contracts/out" },
+  { access = "read", path = "../node_modules/@aztec-labs/ethereum/dest/contracts" }
 ]
 
 [fmt]

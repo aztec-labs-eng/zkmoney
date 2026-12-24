@@ -29,13 +29,13 @@ Your account:
 - Your account gets a new address on v6.
 - The same passkey signs in and approves the upgrade. You can add a [backup passkey](/docs/passkeys#backup-passkeys) once the upgrade finishes.
 
-The upgrade is free. The account update has no fee, and a migration subsidy contract pays the relayer that sends each batch to Ethereum. Each batch is a public Ethereum transaction that shows the amount it moves. See [Privacy](/docs/privacy).
+The upgrade is free. The account update has no fee, and the [fee-paying contract](/docs/glossary#fee-paying-contract) pays the relayer that sends each batch to Ethereum. Each batch is a public Ethereum transaction that shows the amount it moves. See [Privacy](/docs/privacy).
 
 ## Withdraw instead, or do nothing
 
 To take your v5 money out instead of upgrading, select **Withdraw funds instead** on the upgrade screen and enter an Ethereum address. You choose how each refund is sent:
 
-- **Privately, pay with zk.money.** A relayer sends it for a fixed fee, which zk.money deducts from the amount.
+- **Privately, pay with zk.money.** A relayer sends it, and the fee-paying contract pays the relayer. The whole amount arrives.
 - **Publicly, pay with your wallet.** Your Ethereum wallet sends it and pays the network fee in ETH, so it shows in that wallet's history.
 
 If you do nothing, your money stays in the frozen v5 portals. No contract sets a deadline to move it. The wallet offers the upgrade each time it opens, and v6 stays closed to your account until you upgrade. For every route out of zk.money, see [Exiting zk.money](/docs/exit).
@@ -51,7 +51,7 @@ An inter-rollup upgrade starts when the Aztec Network moves to a new rollup. Onc
 
 Money leaves a frozen portal through refunds that prove against that record, so refunds keep working after the old rollup stops. zk.money stays non-custodial throughout. Each refund needs:
 
-- A signature from your own keys. It fixes where the money goes, so the [relayer](/docs/glossary#oxide-relayer) that sends the refund cannot redirect it.
+- A signature from your own keys. It fixes where the money goes, so the [relayer](/docs/glossary#relayer) that sends the refund cannot redirect it.
 - A signature from an [Oxide enclave](/docs/glossary#enclave).
 - Data from the old chain, which an archive node of the old rollup serves. A snapshot of the old chain and its recovery client stay on Arweave, so anyone can run one. See [Access money on the old network](/docs/desktop#old-network).
 

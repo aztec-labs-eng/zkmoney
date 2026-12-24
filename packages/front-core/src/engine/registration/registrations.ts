@@ -10,6 +10,7 @@ import {
 import {
   isTerminalRegistrationPhase,
   isTicketSignup,
+  registrationFundsCommitted,
   registrationId,
   routeConfirmsTag,
   type PendingRegistrationRecord,
@@ -20,6 +21,7 @@ import {
   registrationTransition,
   type RegistrationChange,
   type RegistrationEvent,
+  type RegistrationStart,
 } from "./registrationTransition"
 import type { SipaDeposits } from "../deposits/sipaDeposits"
 import { memoryStore, type ReadonlyStore } from "../store/store"
@@ -155,10 +157,12 @@ function inheritSpentRail(
 ): Extract<RegistrationEvent, { type: "started" }> {
   const { account, sipaAddress, replaced } = event.record
   if (replaced?.broadcastSpent) return event
+  // A retired address spent another deployment's rail.
   const spender = records.find(
     (r) =>
       sameAddress(r.account, account) &&
       !sameAddress(r.sipaAddress, sipaAddress) &&
+      r.retiredAt === undefined &&
       (r.broadcast || r.replaced?.broadcastSpent === true),
   )
   if (!spender) return event
@@ -173,6 +177,35 @@ function inheritSpentRail(
       },
     },
   }
+}
+
+/**
+ * What `record` commits at `sipaAddress`, the address the current deployment derives for it. That
+ * deployment's rail has sponsored nothing for the account, so the spent rail stays behind.
+ */
+function renewedAt(record: PendingRegistrationRecord, sipaAddress: string): RegistrationStart {
+  const { r1Key, credentialId, nonDiscoverable, backup, refundedEntry, replaced } = record
+  return {
+    account: record.account,
+    tag: record.tag,
+    nameHash: record.nameHash,
+    l2Address: record.l2Address,
+    l1ChainId: record.l1ChainId,
+    sipaAddress,
+    fee: record.fee,
+    depositToken: record.depositToken,
+    ...(r1Key ? { r1Key } : {}),
+    ...(credentialId ? { credentialId } : {}),
+    ...(nonDiscoverable ? { nonDiscoverable } : {}),
+    ...(backup ? { backup } : {}),
+    ...(refundedEntry ? { refundedEntry } : {}),
+    ...(replaced ? { replaced: { ...replaced, broadcastSpent: false } } : {}),
+  }
+}
+
+/** Whether the user settled on the record's tag: a published address had its tag settled. */
+function tagSettled(record: PendingRegistrationRecord): boolean {
+  return record.broadcast || record.tagConfirmed === true || routeConfirmsTag(record.route)
 }
 
 /** Whether a write that confirms the tag owes the address's broadcast. */
@@ -225,6 +258,27 @@ export interface RegistrationStore {
    * route that confirms the tag owes the address's broadcast.
    */
   start(event: Extract<RegistrationEvent, { type: "started" }>): Promise<PendingRegistrationRecord>
+  /**
+   * Moves the open record at `from` to `sipaAddress`, the address the current deployment derives
+   * for it, in one write: the one at `from` closes as retired and replaced, and the one at
+   * `sipaAddress` opens with its terms, its route and its settled tag, which owes its broadcast.
+   * Undefined when no open record is at `from`.
+   */
+  renew(from: string, sipaAddress: string): Promise<PendingRegistrationRecord | undefined>
+  /**
+   * A retired address that funds have not reached owes its renewal once its tag is settled: its
+   * broadcast is queued, landed or not, in one write, and the ledger's next run with the keys moves
+   * the registration.
+   */
+  oweRenewal(sipaAddress: string): Promise<void>
+  /**
+   * A registration its account record names, with the broadcast that published its address filed as
+   * landed, in one write: the address's funding owes the broadcast again, which requests the sweep.
+   * Undefined when this browser holds a record at the address.
+   */
+  restore(
+    event: Extract<RegistrationEvent, { type: "restored" }>,
+  ): Promise<PendingRegistrationRecord | undefined>
   /** The user settled on the tag, and the address's broadcast is owed, in one write. */
   confirmTag(sipaAddress: string): Promise<RegistrationChange | undefined>
   /**
@@ -234,7 +288,8 @@ export interface RegistrationStore {
   releaseLink(sipaAddress: string): Promise<RegistrationChange | undefined>
   /**
    * A broadcast of `sipaAddress` landed. When the account opened another record since, it spent
-   * that record's rail too, in the same write.
+   * that record's rail too, in the same write, unless the address is retired: that broadcast rode
+   * another deployment's rail.
    */
   broadcastSent(sipaAddress: string): Promise<void>
 }
@@ -247,11 +302,12 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
     () =>
       persistentStore<PendingRegistrationRecord>(db, {
         prefix: PREFIX,
-        version: 1,
+        version: 2,
         id: (record) => registrationId(record.sipaAddress),
         migrate: (from, w) =>
           migrateRegistrations(from, w, {
             prefix: PREFIX,
+            db,
             legacy,
             deposits: deps.deposits,
             owesBroadcast,
@@ -379,6 +435,59 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
       if (!started) throw new WalletError("invariant", "registrations: a start wrote no record")
       return started
     },
+    async restore(event) {
+      const [change] = await own(async (store, w) => {
+        const changes = await applied(store, [[event.record.sipaAddress, event]], w)
+        for (const { record } of changes) {
+          await owe(record, w)
+          await deps.deposits.apply(record.sipaAddress, { type: "broadcastLanded" }, w)
+        }
+        return changes
+      })
+      return change?.record
+    },
+    async renew(from, sipaAddress) {
+      let renewed: PendingRegistrationRecord | undefined
+      await own(async (store, w) => {
+        const moved = await store.get(registrationId(from), w)
+        if (!moved || isTerminalRegistrationPhase(moved.phase)) return []
+        // A published address had its tag settled.
+        const confirmed = moved.broadcast || moved.tagConfirmed === true
+        const changes = await applied(
+          store,
+          [
+            [from, { type: "derived", lands: false }],
+            [from, { type: "replaced" }],
+            [
+              sipaAddress,
+              {
+                type: "started",
+                record: renewedAt(moved, sipaAddress),
+                ...(moved.terms ? { terms: moved.terms } : {}),
+                ...(moved.route ? { route: moved.route } : {}),
+              },
+            ],
+            ...(confirmed ? [[sipaAddress, { type: "tagConfirmed" }] as const] : []),
+          ],
+          w,
+        )
+        renewed = await store.get(registrationId(sipaAddress), w)
+        if (renewed && tagSettled(renewed) && owesBroadcast(renewed)) await owe(renewed, w)
+        return changes
+      })
+      return renewed
+    },
+    async oweRenewal(sipaAddress) {
+      await writing(undefined, async (store, w) => {
+        const record = await store.get(registrationId(sipaAddress), w)
+        if (!record || isTerminalRegistrationPhase(record.phase)) return
+        if (record.retiredAt === undefined || registrationFundsCommitted(record)) return
+        // An unsettled tag files nothing on the ledger.
+        if (!tagSettled(record)) return
+        await owe(record, w)
+        await deps.deposits.apply(record.sipaAddress, { type: "broadcastReopened" }, w)
+      })
+    },
     async confirmTag(sipaAddress) {
       const [change] = await own(async (store, w) => {
         const changes = await applied(store, [[sipaAddress, { type: "tagConfirmed" }]], w)
@@ -407,9 +516,12 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
       await own(async (store, w) => {
         const record = await store.get(registrationId(sipaAddress), w)
         if (!record) return []
-        const spent = others(store, record.account, sipaAddress).map(
-          (r) => [r.sipaAddress, { type: "predecessorBroadcast", sipaAddress }] as const,
-        )
+        const spent =
+          record.retiredAt === undefined
+            ? others(store, record.account, sipaAddress).map(
+                (r) => [r.sipaAddress, { type: "predecessorBroadcast", sipaAddress }] as const,
+              )
+            : []
         return applied(store, [[sipaAddress, { type: "broadcastSent" }], ...spent], w)
       })
     },

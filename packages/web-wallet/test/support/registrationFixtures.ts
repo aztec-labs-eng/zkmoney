@@ -53,7 +53,7 @@ export const pendingRecord = (
   ...over,
 })
 
-/** The earned schedule: the tag price waived, the relayer's 0.5 fee over a 4.5 minimum. */
+/** The earned schedule: the tag price waived, the 0.5 sweep fee over a 4.5 minimum. */
 export const earnedTerms = (over: Partial<SignedTermsResponse> = {}): SignedTermsResponse => ({
   fee: String(RANDOM.fee),
   minDeposit: String(RANDOM.min),

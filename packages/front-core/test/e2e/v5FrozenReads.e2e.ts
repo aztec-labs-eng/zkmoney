@@ -6,20 +6,14 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple, SourceRefundRuntime } from "@obsidion/core/types"
 import { buildMigrationExecutorCall } from "@obsidion/l1-contracts/migration_executor.js"
-import { createWalletClient, http, type Address, type Hex } from "viem"
+import { createWalletClient, http, zeroAddress, type Address, type Hex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import { migrationRouteFor } from "../../../sdk/src/services/migration/FrozenRefundMigrationRuntime.js"
 import { SoftwareWebauthnKey } from "../../../sdk/test/utils/wallet/softwareWebauthn.js"
 import type { OxideTokenSandbox } from "../../../sdk/test/utils/oxide/oxideTokenSandbox.js"
-import {
-  deployMigrationExecutorFeature,
-  deployMigrationSweep,
-  ETH_USD_FEED,
-  installEthUsdFeed,
-  setupMigrationSandbox,
-} from "./metadataMigration/fixture"
+import { deployMigrationExecutorFeature, setupMigrationSandbox } from "./metadataMigration/fixture"
 import { startV5Bundle, type V5Bundle } from "./metadataMigration/v5Bundle"
 import { fundAndFreezeV5Source, startV5Source, type V5Source } from "./metadataMigration/v5Runner"
 
@@ -94,11 +88,9 @@ describe("v5 frozen source reads", () => {
 
   it("reads each owner's notes once per session and drops what L1 refunded", async () => {
     const { publicClient, relayerWallet, l1Deployment: d } = sandbox.oxideStack
-    const sweep = await deployMigrationSweep(sandbox)
     const passkey = new SoftwareWebauthnKey()
     const secretKey = Fr.random().toString()
     v5 = await startV5Source({ l1RpcUrl: L1_URL, underlying: d.testToken })
-    await installEthUsdFeed(sandbox)
 
     const start = (rows: Row[]) =>
       startV5Bundle({
@@ -161,18 +153,9 @@ describe("v5 frozen source reads", () => {
     expect(await bundle.frozenSummary(tuple)).toEqual(summary)
     expect(noteReads()).toBe(0)
 
-    const feature = await deployMigrationExecutorFeature(sandbox, {
-      sourcePortal: tuple.portal as Hex,
-      sweep,
-      priceFeed: ETH_USD_FEED,
-    })
-    const route = migrationRouteFor(
-      feature.deployment,
-      tuple.portal as Hex,
-      d.tokenPortal as Hex,
-      sweep.operationExecutor,
-    )!
-    const runtime = await bundle.refundRuntime(tuple, sweep.operationExecutor)
+    const feature = await deployMigrationExecutorFeature(sandbox, tuple.portal as Hex)
+    const route = migrationRouteFor(feature.deployment, tuple.portal as Hex, d.tokenPortal as Hex)!
+    const runtime = await bundle.refundRuntime(tuple, zeroAddress)
     const listed = async (fresh: boolean) =>
       (await runtime.candidates({ fresh })).candidates.map((c) => `${c.kind}:${c.id}`).sort()
     const all = (await runtime.candidates({ fresh: false })).candidates
@@ -249,11 +232,9 @@ describe("v5 frozen source reads", () => {
 
   it("refunds a payment link from a snapshot after the source node stops", async () => {
     const { publicClient, relayerWallet, l1Deployment: d } = sandbox.oxideStack
-    const sweep = await deployMigrationSweep(sandbox)
     const passkey = new SoftwareWebauthnKey()
     const secretKey = Fr.random().toString()
     v5 = await startV5Source({ l1RpcUrl: L1_URL, underlying: d.testToken })
-    await installEthUsdFeed(sandbox)
     const links = makeLinks(v5.start.rollupVersion, 2)
     // Open links as the v5 wallet stores them, funded inside the freeze archive.
     const rows = links.map((link) => ({
@@ -296,18 +277,9 @@ describe("v5 frozen source reads", () => {
     await bundle.open({ secretKey, l1ChainId: foundry.id, ...PROFILE, proverEnabled: false })
     expect(await bundle.refundedLinks(tuple)).toEqual([])
 
-    const feature = await deployMigrationExecutorFeature(sandbox, {
-      sourcePortal: tuple.portal as Hex,
-      sweep,
-      priceFeed: ETH_USD_FEED,
-    })
-    const route = migrationRouteFor(
-      feature.deployment,
-      tuple.portal as Hex,
-      d.tokenPortal as Hex,
-      sweep.operationExecutor,
-    )!
-    const runtime = await bundle.refundRuntime(tuple, sweep.operationExecutor)
+    const feature = await deployMigrationExecutorFeature(sandbox, tuple.portal as Hex)
+    const route = migrationRouteFor(feature.deployment, tuple.portal as Hex, d.tokenPortal as Hex)!
+    const runtime = await bundle.refundRuntime(tuple, zeroAddress)
     const escrowNotes = (await runtime.candidates({ fresh: false })).candidates.filter(
       (c) => c.kind === "escrow-note",
     )

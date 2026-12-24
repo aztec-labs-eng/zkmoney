@@ -1,29 +1,41 @@
 import { describe, expect, it, vi } from "vitest"
 import type { PublicClient } from "viem"
 import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
-import { createRegistrationDepositReader } from "../../src/oxide/oxideRegistrationDeps"
+import type { SipaGeneration } from "@obsidion/core/types"
+import type { SipaRoute } from "@obsidion/sdk"
+import {
+  createRegistrationDepositReader,
+  registrationMintedBy,
+} from "../../src/oxide/oxideRegistrationDeps"
 
 const REGISTRY = "0x0000000000000000000000000000000000000e40"
 const TABLE = "0x0000000000000000000000000000000000000fb1"
 const PORTAL = "0x0000000000000000000000000000000000000a01"
 const TOKEN = "0x00000000000000000000000000000000000000da"
 const DAI = 10n ** 18n
-/** The registration row's sweep tip: the relayer's take on a sweep. */
+/** What the registration row demands of a committed fee, where it demands one. */
 const SWEEP = DAI / 2n
-const ROUTE = { forwardingTable: TABLE, token: TOKEN, intent: SipaIntent.Registration } as const
+const FACTORY = "0x0000000000000000000000000000000000000fAc"
+const ROUTE = { forwardingTable: TABLE, token: TOKEN, rowKey: FACTORY } as const
 /** The rail's store; the floor never reads it. */
-const STORE = { load: async () => {}, get: () => null }
+const STORE = { get: async () => undefined }
 
 /** Chain stub: the schedule immutables, the table's registration row and its portal's cap. */
-function client(values: { min: bigint; fee: bigint; fail?: boolean; sweepFail?: boolean }) {
+function client(values: {
+  min: bigint
+  fee: bigint
+  fail?: boolean
+  rowFee?: bigint
+  rowFail?: boolean
+}) {
   const readContract = vi.fn(async ({ address, functionName }: never) => {
     if ((address as string).toLowerCase() === REGISTRY) {
       if (values.fail) throw new Error("registry read refused")
       return functionName === "REGISTRATION_MIN" ? values.min : values.fee
     }
     if ((address as string).toLowerCase() === TABLE) {
-      if (values.sweepFail) throw new Error("table read refused")
-      return [PORTAL, `0x${"0".repeat(40)}`, 0n, SWEEP]
+      if (values.rowFail) throw new Error("table read refused")
+      return [PORTAL, `0x${"0".repeat(40)}`, 0n, values.rowFee ?? SWEEP]
     }
     if ((address as string).toLowerCase() === PORTAL) return 10n ** 30n
     throw new Error(`unexpected read of ${address}`)
@@ -73,7 +85,19 @@ describe("registration deposit floor", () => {
     expect(await reader.floor(TOKEN, "0xshort")).toBeNull()
   })
 
-  it("caches the immutables and the sweep fee after the first read", async () => {
+  it("prices any signed fee on a row that demands none", async () => {
+    const { client: publicClient } = client({ min: 10n * DAI, fee: 1n * DAI, rowFee: 0n })
+    const reader = createRegistrationDepositReader({
+      publicClient,
+      registrationRoute: ROUTE,
+      registry: REGISTRY,
+      store: STORE,
+      termsFor: () => ({ fee: SWEEP - 1n, minDeposit: 2n * DAI }),
+    })
+    expect(await reader.floor(TOKEN, "0xacc1")).toBe(2n * DAI + SWEEP - 1n)
+  })
+
+  it("caches the immutables and the row's fee after the first read", async () => {
     const { client: publicClient, readContract } = client({ min: 10n * DAI, fee: 1n * DAI })
     const reader = createRegistrationDepositReader({
       publicClient,
@@ -91,8 +115,8 @@ describe("registration deposit floor", () => {
     expect(reads(TABLE)).toBe(1)
   })
 
-  it("gives no floor while the sweep fee is unreadable", async () => {
-    const values = { min: 10n * DAI, fee: 1n * DAI, sweepFail: true }
+  it("gives no floor while the row is unreadable", async () => {
+    const values = { min: 10n * DAI, fee: 1n * DAI, rowFail: true }
     const { client: publicClient } = client(values)
     const reader = createRegistrationDepositReader({
       publicClient,
@@ -101,7 +125,7 @@ describe("registration deposit floor", () => {
       store: STORE,
     })
     expect(await reader.floor(TOKEN, "0xacc1")).toBeUndefined()
-    values.sweepFail = false
+    values.rowFail = false
     expect(await reader.floor(TOKEN, "0xacc1")).toBe(11n * DAI)
   })
 
@@ -124,12 +148,12 @@ describe("registration deposit floor", () => {
 
 describe("registration deposit state", () => {
   const SIPA = "0x0000000000000000000000000000000000005195"
-  const reader = (record: Record<string, unknown> | null) =>
+  const reader = (record: Record<string, unknown> | null, route: SipaRoute = ROUTE) =>
     createRegistrationDepositReader({
       publicClient: {} as PublicClient,
-      registrationRoute: ROUTE,
+      registrationRoute: route,
       registry: REGISTRY,
-      store: { load: async () => {}, get: () => record as never },
+      store: { get: () => record as never },
     })
 
   it("reads the balance the rail last observed, in fee-token units", async () => {
@@ -153,6 +177,43 @@ describe("registration deposit state", () => {
     ).toEqual([{ txHash: "0x01" }, { txHash: "0x02" }])
     expect(await reader({ sweepTxHash: "0x03" }).readSweeps(SIPA)).toEqual([{ txHash: "0x03" }])
     expect(await reader(null).readSweeps(SIPA)).toEqual([])
+  })
+
+  /** The deployment whose registration route is `ROUTE`, and one whose table is keyed by intent. */
+  const PER_TYPE: SipaGeneration = { registrationSIPAFactory: FACTORY }
+  const BY_INTENT: SipaGeneration = { sipaFactory: FACTORY }
+
+  it.each<[string, Record<string, unknown> | null, SipaRoute, SipaGeneration, boolean | undefined]>(
+    [
+      [
+        "the deployment's registration factory",
+        { origin: { sipaFactory: FACTORY.toLowerCase() } },
+        ROUTE,
+        PER_TYPE,
+        true,
+      ],
+      ["another factory", { origin: { sipaFactory: TABLE } }, ROUTE, PER_TYPE, false],
+      // Neither says which deployment minted it: the keyed rebuild decides.
+      ["no factory on record", { origin: { protocol: "legacy-eoa" } }, ROUTE, PER_TYPE, undefined],
+      ["no record", null, ROUTE, PER_TYPE, undefined],
+      [
+        "a factory, on a table keyed by intent",
+        { origin: { sipaFactory: TABLE } },
+        { ...ROUTE, rowKey: SipaIntent.Registration },
+        BY_INTENT,
+        undefined,
+      ],
+    ],
+  )(
+    "tells whether this deployment minted an address of %s, from its route and from its set alike",
+    async (_, record, route, deployment, minted) => {
+      expect(await reader(record, route).mintedHere(SIPA)).toBe(minted)
+      expect(registrationMintedBy((record ?? undefined) as never, deployment)).toBe(minted)
+    },
+  )
+
+  it("gives no verdict where the deployment mints no registration address", () => {
+    expect(registrationMintedBy({ origin: { sipaFactory: TABLE } } as never, {})).toBeUndefined()
   })
 
   it("names the funding transfer once the rail attributed it", async () => {

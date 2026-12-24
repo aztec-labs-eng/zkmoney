@@ -5,7 +5,7 @@ import { useSession } from "../../session/session"
 
 /**
  * Why the sponsored action on this sheet cannot be sent, or undefined. The allowance is read again
- * when the sheet enables it, since the last batch may have spent a use.
+ * when the sheet enables it, since the last batch may have spent from it.
  */
 export function useSponsoredActionBlock(enabled: boolean): string | undefined {
   const { snapshot } = useSponsoredAllowance(useSession(), enabled)

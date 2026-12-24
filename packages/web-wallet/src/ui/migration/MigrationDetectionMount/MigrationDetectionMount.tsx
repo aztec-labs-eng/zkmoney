@@ -31,7 +31,6 @@ import {
   checkSpentViaPaylinkService,
   type After,
   dataKey,
-  hardHalt,
   hasMigrationSubmission,
   loadRecords,
   parseMetadataMigrationRecord,
@@ -45,6 +44,7 @@ import {
 import { useStore, useResource } from "@obsidion/front-core/react"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  MINIMUM_RELAYED_REFUND,
   PaylinkService,
   TokenService,
   type MigrationSourceQuote,
@@ -163,7 +163,9 @@ import { setUpgradeStatus } from "@obsidion/wallet-features/flows/migration/upgr
 import type { UpgradeState } from "@obsidion/wallet-features/migration/upgradeState"
 import {
   oldVersionWithdrawals,
+  setSourceRefundable,
   setWithdrawableSources,
+  withdrawableSources,
 } from "@obsidion/wallet-features/flows/migration/oldVersionWithdraw"
 import {
   useSponsoredRailPending,
@@ -268,8 +270,10 @@ export function MigrationDetectionMount({
   const metadataRecord = dialogRun?.record ?? null
   // The approvals of every run of the upgrade, counted as one; unset, the shown run's own count.
   const [upgradeCount, setUpgradeCount] = useState<{ approved: number; total: number }>()
-  // Every queued run's record while a queue runs; the ring is drawn over all of them.
-  const [queueRecords, setQueueRecords] = useState<(MetadataMigrationRecord | null)[]>()
+  // Every queued run while a queue runs, and which one updates the account: the ring and the steps
+  // are drawn over all of them.
+  const [queueRuns, setQueueRuns] =
+    useState<{ record: MetadataMigrationRecord | null; updates: boolean }[]>()
   // The highest figure the ring showed since the run started here; it never goes back.
   const ringShown = useRef(0)
   // No unfinished migration record was found for this account.
@@ -572,7 +576,7 @@ export function MigrationDetectionMount({
             ),
             historic: source,
             current: destination,
-            // An old version's run moves only funds, and waits for the registration run.
+            // An old version's run moves only funds: the registration run updates the account.
             ...(isCurrent(source) ? {} : { recoveryOnly: true }),
           },
           observing.signal,
@@ -850,6 +854,10 @@ export function MigrationDetectionMount({
       }
       if (cancelled) return
       setChecked({ residuals, quotes: next, prices, failed })
+      // Withdraw can refund what an upgrade can't, such as a note above this version's cap, so only a
+      // source too small for either is ruled out here.
+      for (const [portal, { movable, stranded }] of next)
+        setSourceRefundable(portal, movable + stranded >= MINIMUM_RELAYED_REFUND)
       setHoldingsUnread(unread)
       if (!unread) markOldHoldingsRead(session.page, obsidionAccount.getAddress().toString())
     })()
@@ -931,7 +939,7 @@ export function MigrationDetectionMount({
       !resumeSource &&
       !migrating
         ? residuals
-            .filter((r) => r.frozen && !r.incomplete && holdsFunds(r) && !followed(r))
+            .filter((r) => r.frozen && !r.incomplete && mayRelay(r) && !followed(r))
             .map((r) => ({
               source: r.tuple,
               savings: destinationOf(r.tuple) !== current,
@@ -996,6 +1004,7 @@ export function MigrationDetectionMount({
   useEffect(() => setWithdrawableSources(withdrawable), [withdrawable])
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => () => setWithdrawableSources([]), [])
+  const withdrawOffered = useStore(withdrawableSources).length > 0
   const withdrawn = useStore(oldVersionWithdrawals)
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
@@ -1700,7 +1709,7 @@ export function MigrationDetectionMount({
     setSignOpen(false)
     setErrorClosed(false)
     setUpgradeCount(undefined)
-    setQueueRecords(undefined)
+    setQueueRuns(undefined)
     ringShown.current = 0
     setMigrating(true)
     setRunActive(true)
@@ -1727,7 +1736,12 @@ export function MigrationDetectionMount({
           .reduce((total, r) => total + valueOf(r, quoteOf(r)?.movable ?? 0n), 0n)
         const count = () => {
           const records = jobs.map((job) => job.controller.getSnapshot())
-          setQueueRecords(records)
+          setQueueRuns(
+            jobs.map(({ tuple, controller }) => ({
+              record: controller.getSnapshot(),
+              updates: tuple.portal.toLowerCase() === current.portal.toLowerCase(),
+            })),
+          )
           setUpgradeCount(
             upgradeApprovals(jobs.map((job, i) => ({ record: records[i], summary: job.summary }))),
           )
@@ -1876,8 +1890,8 @@ export function MigrationDetectionMount({
             // As in a queue, a stop while preparing is the user's: nothing was sent.
             stopped(prepared)
             if (!prepared) return prepared
-            // The send pass can wait for the subsidy or for the registration run's
-            // sponsorship. Thus it is not a user flow, and each send is a background step.
+            // The send pass can wait until the rail pays again. Thus it is not a user flow, and
+            // each send is a background step.
             const record = await runMetadataMigration(migration.controller, {
               ...progress,
               beforeApproval: undefined,
@@ -1975,15 +1989,24 @@ export function MigrationDetectionMount({
       : {}
   const flowApprovals = metadataRecord?.approvals && (upgradeCount ?? metadataRecord.approvals)
   // A queue's records stand until its dialog closes: the check after the run reads no phase.
-  const queued = flowRun ? queueRecords : undefined
+  const queued = flowRun ? queueRuns : undefined
   const steps = upgradeSteps(
-    queued ? queued.map((record) => record?.phase) : [runPhase],
-    !(flowRun ? updatesAccount : updateFollowed),
+    queued
+      ? [
+          ...queued.map(({ record, updates }) => ({ phase: record?.phase, updates })),
+          // With no queued run that updates the account, a background one does, and ends once it did.
+          ...(updateFollowed && !queued.some(({ updates }) => updates) ? [{ updates: true }] : []),
+        ]
+      : [{ phase: runPhase, updates: flowRun ? updatesAccount : updateFollowed }],
   )
   const updateOnly = flowRun || celebrate ? startedUpdateOnly : movesNoFunds
   const updating = updateOnly || steps[0] === "active"
   const drawn = queued
-    ? queueProgress(queued, flowApprovals, updating)
+    ? queueProgress(
+        queued.map(({ record }) => record),
+        flowApprovals,
+        updating,
+      )
     : upgradeProgress(runPhase, flowApprovals, updating)
   if (flowRun) ringShown.current = Math.max(ringShown.current, drawn.percent)
   const ring = flowRun ? { ...drawn, percent: ringShown.current } : drawn
@@ -2087,9 +2110,8 @@ export function MigrationDetectionMount({
       r.paylinkCandidates.some((row) => !r.lockedPaylinks.includes(row)) ||
       r.frozenLinks.some(escrowed),
   )
-  const halted = hardHalt(metadataRecord)
-  const reopen =
-    state === "stopped" && metadataRecord ? reopenScreen(metadataRecord, halted) : undefined
+  const halted = !!metadataRecord?.halt
+  const reopen = state === "stopped" && metadataRecord ? reopenScreen(metadataRecord) : undefined
   if (metadataFlow && reopen && metadataRecord && !actionAsked && !withdrawing) {
     const resume = () => void onMigrate()
     const support = supportOpen && (
@@ -2203,7 +2225,7 @@ export function MigrationDetectionMount({
         }}
         // A held lock sends every action, withdraw too, to the upgrade.
         onWithdraw={
-          registerForFollower || held || (updateOnly && withdrawable.length === 0)
+          registerForFollower || held || (updateOnly && !withdrawOffered)
             ? undefined
             : () => {
                 if (account)
@@ -2359,7 +2381,7 @@ export function MigrationDetectionMount({
             {phase && <p className="ww-migration__note">{phase}</p>}
             {metadataRecord?.error && !retrying && (
               <p className="ww-migration__note" role="alert">
-                {upgradeStopText(metadataRecord, halted)}
+                {upgradeStopText(metadataRecord)}
               </p>
             )}
             {offer && metadataFlow && notes.length > 0 && (
@@ -2445,6 +2467,11 @@ function liveSource(r: HistoricResidualSummary): boolean {
 /** Funds a source's first batch could move: a balance, or a frozen source's unclaimed deposits. */
 function holdsFunds(r: HistoricResidualSummary): boolean {
   return r.balance > 0n || (r.frozen && r.sweptDeposits > 0)
+}
+
+/** Whether a relay could be worth a frozen source's funds. Only its quote knows what its deposits hold. */
+function mayRelay(r: HistoricResidualSummary): boolean {
+  return r.balance >= MINIMUM_RELAYED_REFUND || r.sweptDeposits > 0
 }
 
 /** Funds Home counts on a source: what a batch could move, and deposits still waiting to. */

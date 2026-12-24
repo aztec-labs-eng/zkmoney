@@ -102,7 +102,7 @@ import {
   ticketSignupRegistration,
   ticketSignupRoute,
 } from "../paylink/ticketContinuation"
-import { rememberReissuedClaim } from "../registration/receivedClaims"
+import { savingReissuedClaims } from "../registration/receivedClaims"
 import { abandonPendingRegistration } from "../registration/abandonRegistration"
 import { labelSessionPasskey } from "../registration/chooseOwnName"
 import { runDetectionTick, type DetectionDeps } from "../registration/registrationDetection"
@@ -1661,27 +1661,18 @@ export function openSignupFlow<P extends CreateTypes>(
   const forcedTick = async (rec: PendingRegistrationRecord) => {
     dispatch({ type: "busyStage", stage: "checking" })
     const detection = await front.detectionDeps(session, {
-      getSignDeps: async () => {
+      getSignDeps: async (record) => {
         const { keys } = s()
         const wallet = valueOf(session.wallet)
         if (!keys || !wallet) return null
-        const signDeps = await retrySignDeps(session, keys, wallet.networkId, rec)
-        // The terms follow a re-issued claim; a ticket's refusal is kept for the tick to report.
-        const { accountService } = signDeps
-        return {
-          ...signDeps,
-          accountService: {
-            signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
-              const claim = await accountService.signDomain(...args)
-              if (
-                rememberReissuedClaim(front.askRules, session.registrations, rec, claim)
-                  .ticketRefused
-              )
-                renewalRefused = true
-              return claim
-            },
-          },
-        }
+        return savingReissuedClaims(
+          front.askRules,
+          session.registrations,
+          record,
+          await retrySignDeps(session, keys, wallet.networkId, record),
+          // A ticket's refusal is kept for the tick to report.
+          ({ ticketRefused }) => (renewalRefused ||= ticketRefused),
+        )
       },
     })
     // A failed chain read keeps the step pending; the next check retries.

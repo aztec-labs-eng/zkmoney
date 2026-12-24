@@ -177,6 +177,99 @@ contract DepositSIPASweepTest is OxidePortalBase {
     assertEq(second.balanceOf(relayer), fee, "the tip is paid in the swept token");
   }
 
+  function test_aZeroTipRowPaysTheRelayerNothing() external {
+    _switchToNewTable();
+    _listUnderlying(_fees(BENEFICIARY_FEE, 0));
+    DepositSIPA sipa = _sipa();
+    underlying.mint(address(sipa), DEPOSIT_AMOUNT);
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+
+    vm.expectCall(address(underlying), abi.encodeCall(underlying.transfer, (relayer, 0)), 0);
+    sipa.sweep(address(underlying), relayer, _depositIntent(), "");
+
+    assertEq(underlying.balanceOf(relayer), 0);
+    assertEq(underlying.balanceOf(TABLE_BENEFICIARY), BENEFICIARY_FEE);
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - BENEFICIARY_FEE);
+    assertEq(underlying.balanceOf(address(sipa)), 0, "the SIPA must keep nothing");
+  }
+
+  function test_aRowWithNoFeeAndNoTipBridgesTheWholeBalance() external {
+    _switchToNewTable();
+    _listUnderlying(_fees(0, 0));
+    DepositSIPA sipa = _sipa();
+    underlying.mint(address(sipa), 1);
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+
+    sipa.sweep(address(underlying), relayer, _depositIntent(), "");
+
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, 1);
+  }
+
+  function test_deployAndSweepDeploysTheSIPAAndSweepsIt() external {
+    address predicted =
+      depositSIPAFactory.predictSIPA(keccak256(_depositIntent()), _recoveryCommitment("recovery"), true);
+    underlying.mint(predicted, DEPOSIT_AMOUNT);
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+    assertEq(predicted.code.length, 0);
+
+    address sipa = depositSIPAFactory.deployAndSweep(
+      _recoveryCommitment("recovery"), true, address(underlying), relayer, _depositIntent(), ""
+    );
+
+    assertEq(sipa, predicted);
+    assertTrue(depositSIPAFactory.isSIPA(sipa));
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee);
+    assertEq(underlying.balanceOf(relayer), fee);
+    assertEq(underlying.balanceOf(sipa), 0, "the SIPA must keep nothing");
+  }
+
+  function test_deployAndSweepSweepsASIPAThatIsDeployed() external {
+    DepositSIPA sipa = _sipa();
+    for (uint256 i = 0; i < 2; i++) {
+      underlying.mint(address(sipa), DEPOSIT_AMOUNT);
+      address swept = depositSIPAFactory.deployAndSweep(
+        _recoveryCommitment("recovery"), true, address(underlying), relayer, _depositIntent(), ""
+      );
+      assertEq(swept, address(sipa));
+    }
+
+    assertEq(underlying.balanceOf(relayer), 2 * fee);
+    assertEq(underlying.balanceOf(address(sipa)), 0, "the SIPA must keep nothing");
+  }
+
+  function test_deployAndSweepNamesTheAddressByItsResweepFlag() external {
+    address once = depositSIPAFactory.predictSIPA(keccak256(_depositIntent()), _recoveryCommitment("recovery"), false);
+    underlying.mint(once, 2 * DEPOSIT_AMOUNT);
+
+    depositSIPAFactory.deployAndSweep(
+      _recoveryCommitment("recovery"), false, address(underlying), relayer, _depositIntent(), ""
+    );
+    underlying.mint(once, DEPOSIT_AMOUNT);
+
+    vm.expectRevert(Errors.SIPA__AlreadySwept.selector);
+    depositSIPAFactory.deployAndSweep(
+      _recoveryCommitment("recovery"), false, address(underlying), relayer, _depositIntent(), ""
+    );
+  }
+
+  function test_aDeployAndSweepThatFailsDeploysNothing() external {
+    address predicted =
+      depositSIPAFactory.predictSIPA(keccak256(_depositIntent()), _recoveryCommitment("recovery"), true);
+
+    vm.expectRevert(Errors.SIPA__EmptyBalance.selector);
+    depositSIPAFactory.deployAndSweep(
+      _recoveryCommitment("recovery"), true, address(underlying), relayer, _depositIntent(), ""
+    );
+
+    assertEq(predicted.code.length, 0);
+  }
+
+  function test_deployAndSweepRefusesARecoveryCommitmentAboveTheL2Field() external {
+    bytes32 tooLarge = bytes32(type(uint256).max);
+    vm.expectRevert(abi.encodeWithSelector(Errors.SIPAFactoryBase__RecoveryCommitmentTooLarge.selector, tooLarge));
+    depositSIPAFactory.deployAndSweep(tooLarge, true, address(underlying), relayer, _depositIntent(), "");
+  }
+
   function test_aRegistrationImplementationRefusesAZeroNameRegistry() external {
     vm.expectRevert(Errors.RegistrationSIPA__ZeroNameRegistry.selector);
     new RegistrationSIPA(accountFactory, INameRegistry(address(0)), namePortal, forwardingTable);
@@ -206,10 +299,18 @@ contract DepositSIPASweepTest is OxidePortalBase {
     ForwardingTableFixture.listAndHandOver(forwardingTable, IOxidePortal(address(portal)), _fees, OWNER);
   }
 
-  function _depositFees(uint128 _beneficiaryFee) internal view returns (IForwardingTable.FactoryFees[] memory fees) {
+  function _depositFees(uint128 _beneficiaryFee) internal view returns (IForwardingTable.FactoryFees[] memory) {
+    return _fees(_beneficiaryFee, DEPOSIT_SWEEP_TIP);
+  }
+
+  function _fees(uint128 _beneficiaryFee, uint128 _sweepTip)
+    internal
+    view
+    returns (IForwardingTable.FactoryFees[] memory fees)
+  {
     fees = new IForwardingTable.FactoryFees[](1);
     fees[0] = IForwardingTable.FactoryFees({
-      sipaFactory: address(depositSIPAFactory), beneficiaryFee: _beneficiaryFee, sweepTip: DEPOSIT_SWEEP_TIP
+      sipaFactory: address(depositSIPAFactory), beneficiaryFee: _beneficiaryFee, sweepTip: _sweepTip
     });
   }
 

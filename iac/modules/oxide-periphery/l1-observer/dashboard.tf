@@ -36,15 +36,24 @@ locals {
     unproven_oldest    = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.withdrawal.unproven_oldest_age\" ${local.l1_observer_filter}', 'Maximum', 300)"
     unmatched          = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.withdrawal.unmatched\" ${local.l1_observer_filter}', 'Maximum', 300)"
     escrow_unexplained = "SEARCH('{Oxide,${local.l1_observer_escrow_dimensions}} MetricName=\"oxide.l1_observer.portal.escrow_unexplained\" ${local.l1_observer_filter}', 'Minimum', 300)"
-    sweeps_open        = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.open\" ${local.l1_observer_filter}', 'Maximum', 300)"
-    sweeps_unswept     = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.unswept\" ${local.l1_observer_filter}', 'Maximum', 300)"
-    sweeps_dust        = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.dust\" ${local.l1_observer_filter}', 'Maximum', 300)"
-    sweeps_stranded    = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.stranded\" ${local.l1_observer_filter}', 'Maximum', 300)"
-    sweeps_oldest      = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.unswept_oldest_age\" ${local.l1_observer_filter}', 'Maximum', 300)"
-    refund_pending     = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.migration.refund_pending\" ${local.l1_observer_filter}', 'Maximum', 300)"
     l1_base_fee        = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.l1.base_fee_gwei\" ${local.l1_observer_filter}', 'Maximum', 300)"
     l1_priority_fee    = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.l1.priority_fee_gwei\" ${local.l1_observer_filter}', 'Maximum', 300)"
     fee_headroom       = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.claim_fpc.fee_headroom\" ${local.l1_observer_filter}', 'Minimum', 300)"
+    relay_balance      = format(local.relay_searches.relay_balance, "Minimum")
+    relay_remainder    = format(local.relay_searches.vault_remainder, "Maximum")
+    fee_juice          = format(local.relay_searches.fee_juice, "Minimum")
+    fee_pool           = format(local.relay_searches.fee_pool, "Minimum")
+    funder_available   = format(local.relay_searches.funder_available, "Minimum")
+    funder_time_left   = format(local.relay_searches.funder_time_left, "Minimum")
+    relay_requests     = format(local.relay_searches.requests, "Maximum")
+    relay_pending      = format(local.relay_searches.requests_pending, "Maximum")
+    relay_pending_age  = format(local.relay_searches.requests_pending_oldest_age, "Maximum")
+    relay_expired      = format(local.relay_searches.requests_unrefunded, "Maximum")
+    relay_locked       = format(local.relay_searches.requests_locked, "Maximum")
+    relay_cost         = format(local.relay_searches.relay_cost, "Maximum")
+    fee_pool_inflow    = format(local.relay_searches.fee_pool_inflow, "Maximum")
+    fee_jar_inflow     = format(local.relay_searches.fee_jar_inflow, "Maximum")
+    fee_asset_per_usd  = format(local.relay_searches.fee_asset_per_usd, "Maximum")
   }
 }
 
@@ -68,7 +77,8 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
             "**Observed activity** contains cumulative finalized L1 events since this observer initialized its cursor. It excludes events from before that point.",
             "**L2 tips** show, per manifest label, the age of the proven and finalized L2 tips of its rollup, from their block timestamps. **Overdue** is the part of the proven tip age beyond the proof submission window of the rollup, and it is zero while the rollup proves on time. A user can claim a withdrawal on L1 only after the rollup proves its initiation block.",
             "**Unclaimed withdrawals** are proven L2 withdrawals of a label whose withdrawal id is not spent on its portal after the observer's stuck threshold (2 hours by default). The observer scans the last 20,000 L2 blocks below the proven tip, and up to the checkpointed tip. On a frozen portal it scans only up to the freeze checkpoint. **Claimable** counts the same withdrawals from the L1 proof of their checkpoint. **Unproven** counts withdrawals above the proven tip.",
-            "**Unswept SIPAs** are SIPAs of a label with a sweep broadcast on L2 that still hold a balance. **Open** counts every such SIPA; **unswept** counts those older than the observer's stuck threshold (1 hour by default) from the broadcast. **Dust** counts SIPAs whose balance is at or below their deposit fee; no sweep can execute for them, so they never count as unswept. A sweep broadcast before funding counts only once the SIPA holds a balance. The observer learns a sweep only while the node still holds the broadcast tx, so a broadcast that finalizes during an observer outage is not counted.",
+            "**Relay requests** are the L1 calls that the ClaimFPC of a label asks aztec-relay to run. **Pending** ones have no L1 receipt yet. **Oldest pending** leaves out a request that waits for a proof, such as a withdrawal. **Expired** ones passed their deadline with no receipt and are not refunded yet. **Locked** is the max cost of every request that the vault has not claimed or refunded. The counts by state are cumulative since the observer's first scan. The observer learns a request only while the node still holds its tx, so a request that finalizes during an observer outage is not counted.",
+            "**ClaimFPC balances** are what pays for sponsored transactions: the relay balance in the L2 ledger, the remainder that the L1 vault holds until a push returns it, and the fee juice. **FeePool** shows its AZTEC balance, and for the funder of each balance what it can pull now and how long the pool still serves it. **Relay cost against fees in** is cumulative, in AZTEC: what the vault paid for relays, what reached the FeePool, and what reached the fee jar, valued at the jar's current AZTEC price with each jar token counted as 1 USD. The fees reach the FeePool when someone converts the jar, so the two fee lines show the same fees at two stages.",
           ])
         }
       },
@@ -279,7 +289,6 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
             [{ expression = local.l1_observer_search.claimable_oldest, id = "claimable_oldest", label = "Oldest claimable, s since proof ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
             [{ expression = local.l1_observer_search.unproven, id = "unproven", label = "Unproven ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
             [{ expression = local.l1_observer_search.unproven_oldest, id = "unproven_oldest", label = "Oldest unproven, s ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
-            [{ expression = local.l1_observer_search.refund_pending, id = "refund_pending", label = "Pending migration refunds ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
             [{ expression = local.l1_observer_search.unmatched, id = "unmatched", label = "Paid with no L2 burn ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
           ]
           yAxis = { left = { min = 0, showUnits = false } }
@@ -292,17 +301,16 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
         width  = 12
         height = 6
         properties = {
-          title     = "Unswept SIPAs"
+          title     = "Relay requests"
           region    = var.region
           period    = 300
           view      = "singleValue"
           sparkline = true
           metrics = [
-            [{ expression = local.l1_observer_search.sweeps_open, id = "sweeps_open", label = "Open ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
-            [{ expression = local.l1_observer_search.sweeps_unswept, id = "sweeps_unswept", label = "Unswept ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
-            [{ expression = local.l1_observer_search.sweeps_dust, id = "sweeps_dust", label = "Dust ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
-            [{ expression = local.l1_observer_search.sweeps_stranded, id = "sweeps_stranded", label = "Stranded ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
-            [{ expression = local.l1_observer_search.sweeps_oldest, id = "sweeps_oldest", label = "Oldest unswept, s ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
+            [{ expression = local.l1_observer_search.relay_pending, id = "relay_pending", label = "Pending ($${PROP('Dim.label')})" }],
+            [{ expression = local.l1_observer_search.relay_pending_age, id = "relay_pending_age", label = "Oldest pending, s ($${PROP('Dim.label')})" }],
+            [{ expression = local.l1_observer_search.relay_expired, id = "relay_expired", label = "Expired, not refunded ($${PROP('Dim.label')})" }],
+            [{ expression = local.l1_observer_search.relay_locked, id = "relay_locked", label = "Locked, AZTEC ($${PROP('Dim.label')})" }],
           ]
           yAxis = { left = { min = 0, showUnits = false } }
         }
@@ -326,6 +334,85 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
             [{ expression = local.l1_observer_search.fee_headroom, id = "fee_headroom", label = "ClaimFPC fee headroom ($${PROP('Dim.oxide.l1_observer.deployment_label')})", yAxis = "right" }],
           ]
           yAxis = { left = { min = 0, showUnits = false }, right = { min = 0, showUnits = false } }
+        }
+      },
+      {
+        type   = "metric"
+        x      = 0
+        y      = 43
+        width  = 12
+        height = 6
+        properties = {
+          title     = "ClaimFPC balances"
+          region    = var.region
+          period    = 300
+          view      = "singleValue"
+          sparkline = true
+          metrics = [
+            [{ expression = local.l1_observer_search.relay_balance, id = "relay_balance", label = "Relay balance, AZTEC ($${PROP('Dim.label')})" }],
+            [{ expression = local.l1_observer_search.relay_remainder, id = "relay_remainder", label = "Remainder in the vault, AZTEC ($${PROP('Dim.label')})" }],
+            [{ expression = local.l1_observer_search.fee_juice, id = "fee_juice", label = "Fee juice, AZTEC ($${PROP('Dim.label')})" }],
+          ]
+          yAxis = { left = { min = 0, showUnits = false } }
+        }
+      },
+      {
+        type   = "metric"
+        x      = 12
+        y      = 43
+        width  = 12
+        height = 6
+        properties = {
+          title     = "FeePool"
+          region    = var.region
+          period    = 300
+          view      = "singleValue"
+          sparkline = true
+          metrics = [
+            [{ expression = local.l1_observer_search.fee_pool, id = "fee_pool", label = "FeePool balance, AZTEC ($${PROP('Dim.label')})" }],
+            [{ expression = local.l1_observer_search.funder_available, id = "funder_available", label = "Funder can pull, AZTEC ($${PROP('Dim.funder')}, $${PROP('Dim.label')})" }],
+            [{ expression = local.l1_observer_search.funder_time_left, id = "funder_time_left", label = "Funder served for, s ($${PROP('Dim.funder')}, $${PROP('Dim.label')})" }],
+          ]
+          yAxis = { left = { min = 0, showUnits = false } }
+        }
+      },
+      {
+        type   = "metric"
+        x      = 0
+        y      = 49
+        width  = 12
+        height = 6
+        properties = {
+          title     = "Relay requests by state"
+          region    = var.region
+          period    = 300
+          view      = "singleValue"
+          sparkline = true
+          metrics = [
+            [{ expression = local.l1_observer_search.relay_requests, id = "relay_requests", label = "$${PROP('Dim.state')} ($${PROP('Dim.label')})" }],
+          ]
+          yAxis = { left = { min = 0, showUnits = false } }
+        }
+      },
+      {
+        type   = "metric"
+        x      = 12
+        y      = 49
+        width  = 12
+        height = 6
+        properties = {
+          title  = "Relay cost against fees in"
+          region = var.region
+          period = 300
+          view   = "timeSeries"
+          metrics = [
+            [{ expression = local.l1_observer_search.relay_cost, id = "relay_cost", label = "Relay cost ($${PROP('Dim.label')})" }],
+            [{ expression = local.l1_observer_search.fee_pool_inflow, id = "fee_pool_inflow", label = "Into the FeePool ($${PROP('Dim.label')})" }],
+            [{ expression = local.l1_observer_search.fee_jar_inflow, id = "fee_jar_inflow_raw", visible = false }],
+            [{ expression = local.l1_observer_search.fee_asset_per_usd, id = "fee_asset_per_usd_raw", visible = false }],
+            [{ expression = "SUM(fee_jar_inflow_raw) * MAX(fee_asset_per_usd_raw)", id = "fee_jar_inflow", label = "Into the fee jar, at 1 USD per token" }],
+          ]
+          yAxis = { left = { min = 0, label = "AZTEC", showUnits = false } }
         }
       },
     ]

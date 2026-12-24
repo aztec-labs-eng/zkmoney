@@ -2,7 +2,7 @@ import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
-import { MULTICALL3_ADDRESS } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
+import { MULTICALL3_ADDRESS } from '@obsidion/l1-contracts/sipa_sweep_call.js';
 import { computeSiloedWithdrawalMessageHashesTag } from '@oxide/oxide-lib/da_extractors.js';
 import { computeWithdrawalId } from '@oxide/oxide-lib/hash.js';
 

@@ -20,7 +20,10 @@ export function requireClaimFpcPin(
   return { salt: tuple.fpcBeneficiarySalt, address: tuple.fpcBeneficiary }
 }
 
-/** The counterfactual rederived from the salt must be the address the funder pays. */
+/**
+ * The address that the salt and this run's config derive must be the one the funders pay. Another
+ * one means that the L1 deployer built its config from other inputs, or from another artifact.
+ */
 export function assertClaimFpcPin(
   network: Network,
   pin: ClaimFpcPin,
@@ -29,7 +32,8 @@ export function assertClaimFpcPin(
   if (counterfactual.toLowerCase() !== pin.address.toLowerCase()) {
     throw new Error(
       `ClaimFPC counterfactual ${counterfactual} diverges from the ${network} address ` +
-        `${pin.address} (oxide manifest, salt ${pin.salt})`,
+        `${pin.address} (oxide manifest, salt ${pin.salt}): the config or the artifact differs ` +
+        `from the L1 deploy's`,
     )
   }
 }

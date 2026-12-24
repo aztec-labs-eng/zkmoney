@@ -47,6 +47,7 @@ import {
   type SeededRotations,
 } from "../../../front-core/test/__test-helpers__/backupRotation"
 import { moveTries } from "../../../front-core/test/__test-helpers__/moveTries"
+import { FAST_RELEASE } from "../../../wallet-features/test/fixtures/fastRelease"
 
 export type { SeededRotations }
 
@@ -307,6 +308,7 @@ export function fasterQuote(offer?: FasterWithdrawal): FasterWithdrawalQuote {
       epoch: 1 as WithdrawalSpeedupEstimate["epoch"],
       checkpointIndex: 1,
       standardEtaSeconds: eta.standardEtaSeconds,
+      standardAt: eta.standardEtaSeconds,
       tippedEtaSeconds: eta.tippedEtaSeconds,
       speedupSeconds: eta.worstSpeedupSeconds,
       worstSpeedupSeconds: eta.worstSpeedupSeconds,
@@ -314,6 +316,10 @@ export function fasterQuote(offer?: FasterWithdrawal): FasterWithdrawalQuote {
       pastTipCutoff: false,
     },
     quote: { proverTip: offer?.proverTip ?? 0n, gasPriceWei: 1n, usdPerEth: 1n },
+    // A latency tip at the rail's cap, which the rail takes.
+    relay: offer?.relay ?? FAST_RELEASE.relay,
+    latencyTip: offer?.latencyTip ?? 1n,
+    maxLatencyTip: offer?.latencyTip ?? 1n,
   }
 }
 
@@ -371,7 +377,7 @@ export function makeFlowDeps(
     },
     tracker: {
       row: vi.fn(async (localId: string) => world.rows.get(localId)),
-      stamp: vi.fn(async (localId: string, txHash: string) => {
+      stamp: vi.fn(async (localId: string, txHash: string, _tx: object) => {
         const row = world.rows.get(localId)
         if (row) world.rows.set(localId, { ...row, phase: "submitting", l2TxHash: txHash })
       }),

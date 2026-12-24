@@ -13,13 +13,14 @@ import { paylinkRowUrl, paylinkShareUrl } from "../shortLinks"
  */
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
 import { TxHash } from "@aztec-labs/aztec.js/tx"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
 import type { Network } from "@obsidion/sdk"
 import {
   type AddressScreener,
   allowanceCovers,
+  assertReleaseCovered,
+  assertVoucherPays,
   bestEffort,
   broadcastAttemptEnded,
   type BurnTx,
@@ -58,6 +59,8 @@ import {
   recordBurnDuration,
   refundRuns,
   registrationBroadcastCalls,
+  registrationMintedBy,
+  releaseCharge,
   reportPaylinkClaims,
   type CheckpointedTip,
   type Database,
@@ -88,7 +91,9 @@ import {
   PaylinkService,
   type ContractService,
   encodePaylinkInline,
+  BATCH_FEE_ROOM,
   decodePaylinkInline,
+  giftVoucherCharge,
   nextOperationId,
   paylinkVoucherUses,
   readClaimFpcAllowance,
@@ -103,7 +108,6 @@ import {
   type RegisteredTeeSigner,
   type TokenService,
   type TxHashCallback,
-  type WithdrawalOptions,
 } from "@obsidion/sdk"
 import {
   DEFAULT_CONTRACTS,
@@ -112,7 +116,6 @@ import {
   SECONDS_IN_A_DAY,
   tokenDecimalsForNetwork,
 } from "@obsidion/core/constants"
-import type { OxideEnvTuple } from "@obsidion/core/types"
 import { registrationOffer, signedSchedule } from "../../registration/registrationAsk"
 import {
   runBackgroundOperation,
@@ -131,6 +134,7 @@ import {
   planPayoutLeg,
   sessionSwapRecoverer,
   runBurn,
+  settlementRecord,
   withdrawalFailure,
   type SwapCommit,
   type ExecutorLeg,
@@ -674,14 +678,14 @@ export interface CreateLinkOptions {
 }
 
 /**
- * The voucher rail's sponsor context, or undefined where this deployment declares no such rail. A
- * read that failed throws `paylink.voucherUnread`: whether the link still pays is unknown, so the
- * claim stops for a retry rather than deciding on a guess. A guess of "spent" sends a claimer with no
- * rail of their own to a refusal, and the voucher stays unspent either way.
+ * The voucher rail and its sponsor context, or undefined where this deployment declares no such
+ * rail. A read that failed throws `paylink.voucherUnread`: whether the link still pays is unknown,
+ * so the claim stops for a retry rather than deciding on a guess. A guess of "spent" sends a
+ * claimer with no rail of their own to a refusal, and the voucher stays unspent either way.
  */
-async function voucherSponsor(deps: ReadyPaylinkDeps): Promise<ClaimSponsorContext | undefined> {
+async function readVoucherRail(deps: VoucherRailDeps) {
   try {
-    return (await deps.session.page.sponsors.rail(deps, RAIL_VOUCHER)).sponsor
+    return await deps.session.page.sponsors.rail(deps, RAIL_VOUCHER)
   } catch (err) {
     if (err instanceof UnknownRailError) return undefined
     throw new WalletError(
@@ -690,6 +694,16 @@ async function voucherSponsor(deps: ReadyPaylinkDeps): Promise<ClaimSponsorConte
       { cause: err },
     )
   }
+}
+
+/** What the voucher rail's read takes: the PXE and contracts, and the page's sponsors. */
+export type VoucherRailDeps = Pick<ReadyPaylinkDeps, "wallet" | "contractService"> & {
+  session: { page: Pick<ReadyPaylinkDeps["session"]["page"], "sponsors"> }
+}
+
+/** The most latency tip the rail that pays a funding claim takes: none without that rail. */
+export async function fundingLatencyCap(deps: VoucherRailDeps): Promise<bigint> {
+  return (await readVoucherRail(deps))?.sponsor.maxLatencyTip ?? 0n
 }
 
 /**
@@ -703,7 +717,7 @@ async function linkVoucher(
   timeoutMs = VOUCHER_CHECK_TIMEOUT_MS,
   voucherUses = paylinkVoucherUses,
 ): Promise<ClaimSponsorContext | undefined> {
-  const sponsor = await voucherSponsor(deps)
+  const sponsor = (await readVoucherRail(deps))?.sponsor
   if (!sponsor) return undefined
   let uses: number
   try {
@@ -723,11 +737,10 @@ async function linkVoucher(
 }
 
 /**
- * Whether a link created now can carry a voucher: the deployment offers the voucher rail and the
- * creator's allowance covers both the create and the gift it pops. A creator not yet subscribed on
- * the open rail subscribes in the create batch and holds the whole allowance. A stored zero counts as
- * none, since the read cannot say whether the create renews it. Never throws — a link without a
- * voucher is still a link.
+ * Whether a link created now can carry a voucher: the deployment offers the voucher rail, and the
+ * creator's allowance covers what the gift charges the create batch with room for the batch's L2
+ * fee. A creator not yet subscribed on the open rail subscribes in the create batch and holds the
+ * whole allowance. Never throws — a link without a voucher is still a link.
  */
 export async function voucherAvailable(
   input: PayerDeps & { session: { page: Pick<Page, "sponsors"> } },
@@ -736,7 +749,7 @@ export async function voucherAvailable(
   const read = async () => {
     const deps = await readyPaylinkDeps(input)
     // The deployment has to offer the rail at all — an older one has no voucher slot.
-    await deps.session.page.sponsors.rail(deps, RAIL_VOUCHER)
+    const voucher = await deps.session.page.sponsors.rail(deps, RAIL_VOUCHER)
     const { sponsor } = await deps.session.page.sponsors.rail(deps, RAIL_REGISTERED)
     const allowance = await readAllowance(
       deps.wallet,
@@ -745,7 +758,10 @@ export async function voucherAvailable(
       deps.account.getAddress(),
       sponsor.railId,
     )
-    return allowanceCovers(deriveAllowanceState(allowance), 2)
+    return allowanceCovers(
+      deriveAllowanceState(allowance),
+      BATCH_FEE_ROOM + giftVoucherCharge(voucher.rail),
+    )
   }
   const available = await bestEffort(
     "paylink.voucherUnread",
@@ -790,8 +806,8 @@ async function createSponsoredLinkFlow(
   const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
   // A link matters more than the gift riding it: a voucher rail that has rolled away or cannot be
   // read since the review sheet asked costs the recipient a cash-out, not the creator their link.
-  const voucherRail = voucher
-    ? await bestEffort("paylink.voucherUnread", voucherSponsor(deps))
+  const gift = voucher
+    ? (await bestEffort("paylink.voucherUnread", readVoucherRail(deps)))?.rail
     : undefined
   await redeemPendingDeposits(deps.session, deps)
 
@@ -869,7 +885,7 @@ async function createSponsoredLinkFlow(
         // Binds the paylink's secrets to the creator, so a refund needs only the link and the
         // passkey.
         masterSecret,
-        ...(voucherRail ? { voucher: { railId: voucherRail.railId } } : {}),
+        ...(gift ? { voucher: gift } : {}),
       },
       sponsor,
       {
@@ -889,7 +905,7 @@ async function createSponsoredLinkFlow(
         },
       },
     )
-    if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
+    if (sponsor.subscribe) noteSubscribed(deps, sponsor)
     deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
     onStage?.("submitting")
     if (!link)
@@ -1003,10 +1019,11 @@ async function claimSponsoredLinkFlow(
   let txHash: string
   let burn: Awaited<ReturnType<typeof seedRegistrationBurn>> | undefined
   let publish: Awaited<ReturnType<typeof registrationPublish>> | undefined
+  let releaseBroadcast: (() => void) | undefined
   const submission = trackSubmission(deps.session.page.prover.progress, operationId)
   try {
     const slice = await prepare(
-      registrationSlice(deps, note?.amount, Boolean(opts?.fundRegistration)),
+      registrationSlice(deps, note?.amount, opts?.fundRegistration ? sponsor : undefined),
     )
     const batched = opts?.batchRegistrationBroadcast ?? CLAIM_BATCHES_REGISTRATION_BROADCAST
     publish = slice?.unpublished
@@ -1019,12 +1036,13 @@ async function claimSponsoredLinkFlow(
       publish = undefined
     }
     burn = slice ? await seedRegistrationBurn(deps, params, slice, operationId) : undefined
-    const send = (broadcasts?: ContractFunctionInteraction[]) =>
+    const send = (carried?: NonNullable<typeof publish>) =>
       svc.claimSponsoredPaylink(params, sponsor, {
         operationId,
-        // The claim's operation and the burn riding it hold the hash, in one write, before the
-        // node takes it.
+        // The address's ledger job, then the claim's operation and the burn riding it in one
+        // write, hold the hash before the node takes it.
         onTxHash: async (hash, tx) => {
+          await carried?.sending(hash)
           await writing(stores, async (w) => {
             if (!(await stores.operations.apply(operationId, { type: "sent", txHash: hash }, w)))
               throw new WalletError("invariant", "paylink claim: no record for its hash")
@@ -1042,30 +1060,33 @@ async function claimSponsoredLinkFlow(
           : slice
           ? { withdraw: burnArgs(slice) }
           : {}),
-        ...(broadcasts ? { broadcasts } : {}),
+        ...(carried?.calls ? { broadcasts: carried.calls } : {}),
       })
+    releaseBroadcast = publish?.hold()
     try {
       try {
-        txHash = await send(publish?.calls)
+        txHash = await send(publish)
       } catch (err) {
         if (!publish || !(err instanceof ClaimBatchFullError)) throw err
         // A batch with no room for the broadcast: it goes first, on its own, and the burn after.
+        // The batch's hold ends first, so the ledger can decide a send that `alone` leaves unknown.
+        releaseBroadcast?.()
+        releaseBroadcast = undefined
         await publish.alone()
         publish = undefined
         txHash = await send()
       }
     } catch (err) {
       // A batch that went out is a claim that went out: the burn's record keeps its hash, and the
-      // chain settles both.
+      // chain settles both, and the broadcast the batch carries.
       const broadcast = burn ? await burn.recover(err) : null
       if (!broadcast) throw err
-      await publish?.inFlight(broadcast)
       // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new TxInFlightError(broadcast, err)
     }
     await publish?.landed()
     await burn?.mined(txHash)
-    if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
+    if (sponsor.subscribe) noteSubscribed(deps, sponsor)
     deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
     onStage?.("submitting")
     await bestEffort(
@@ -1077,35 +1098,29 @@ async function claimSponsoredLinkFlow(
     const failure = await paylinkFailure(stores, operationId, e, submission, deps.wallet.node)
     throw failure === e ? claimWindowFailure(e) : failure
   } finally {
+    releaseBroadcast?.()
     submission.stop()
   }
   emitPaylinkStage("claimed", "direct", deps, params.secret, note?.amount, decimals)
   return txHash
 }
 
-/** The burn a funding claim adds to its batch, with what priced it. */
-export interface RegistrationSlice {
+/** A funding claim's burn in its batch, and how it settles: the batch requests its release. */
+export interface RegistrationSlice extends BurnSettlement {
   l1Recipient: EthAddress
   /** The gross the batch burns. */
   amount: bigint
-  withdrawalFee: bigint
-  relayerTip: bigint
-  proverTip: bigint
   /** What the SIPA holds once the portal releases the burn. */
   target: bigint
   /** What the sweep sends back to this wallet: the target above the registration's fee. */
   returned: bigint
-  /** How the burn settles; its finalization request rides the claim batch. */
-  withdrawal: WithdrawalOptions
-  /** The deployment the burn pays, as its record names it. */
-  deployment: BurnSettlement["deployment"]
   /** The registration whose address is not published yet: the claim publishes it. */
   unpublished?: PendingRegistrationRecord
 }
 
-/** The burn as the batch takes it. */
-function burnArgs({ l1Recipient, amount, proverTip, withdrawal }: RegistrationSlice) {
-  return { l1Recipient, amount, proverTip, withdrawal }
+/** The burn as the batch takes it. The portal tips no prover: a faster burn pays the fee jar. */
+function burnArgs({ l1Recipient, amount, withdrawal }: RegistrationSlice) {
+  return { l1Recipient, amount, proverTip: 0n, withdrawal }
 }
 
 /**
@@ -1150,19 +1165,21 @@ export async function claimRail(
 /**
  * The golden ticket's second half: when this account's registration still waits for its deposit,
  * the claim batch also burns the ticket quote to the registration SIPA, so the link pays for the
- * tag. The quote is `goldenTicketCoverage` off the signed schedule and the prover tip the review
- * committed, none when it committed nothing. Undefined leaves an
- * ordinary claim as it was; a required burn that cannot be priced or covered refuses the claim, as
- * do lapsed terms, which need a renewal before the irreversible burn. An address not yet published
- * is published by the claim.
+ * tag. `rail` is the voucher rail a funding claim rides. The quote is `goldenTicketCoverage` off
+ * the signed schedule and the prover tip the review committed, none when it committed nothing or
+ * `rail` takes no latency tip, which is what a faster burn buys. Without a rail an
+ * ordinary claim stays as it was; a required burn that cannot be priced or covered, or whose
+ * release the voucher cannot pay, refuses the claim, as do lapsed terms, which need a renewal
+ * before the irreversible burn, and an address another deployment's factory minted, where no sweep
+ * of this wallet lands. An address not yet published is published by the claim.
  */
 export async function registrationSlice(
   deps: ReadyPaylinkDeps,
   noteAmount: bigint | undefined,
-  required: boolean,
+  rail: ClaimSponsorContext | undefined,
   nowMs: number = deps.session.page.now(),
 ): Promise<RegistrationSlice | undefined> {
-  if (!required) return undefined
+  if (!rail) return undefined
   const record = currentRegistration(
     loadedRegistrations(deps.session.registrations),
     deps.account.getAddress().toString(),
@@ -1201,80 +1218,55 @@ export async function registrationSlice(
     throw new WalletError("registration.fundingRefused", "the link's amount is unknown")
   }
   const tuple = await deps.session.page.chain.oxideTuple.read()
+  const deposit = await deps.session.sipaDeposits.get(record.sipaAddress)
+  if (record.retiredAt !== undefined || registrationMintedBy(deposit, tuple) === false) {
+    // Not published yet, it moves to this deployment's address, which the next claim pays.
+    if (!record.broadcast) await publishPayload(deps, record)
+    throw new WalletError(
+      "deposit.addressRetired",
+      "another deployment's factory minted the registration's deposit address",
+    )
+  }
   const unpriced = (what: string, err: unknown) =>
     new WalletError("registration.fundingRefused", `the portal's ${what} could not be read`, {
       cause: err,
     })
-  const proverTip = committedProverTip(terms)
+  const proverTip = rail.maxLatencyTip > 0n ? committedProverTip(terms) : 0n
   let settlement: BurnSettlement
   try {
-    settlement = await burnSettlement(deps.session.page.chain, tuple, record.sipaAddress as Address)
+    settlement = await burnSettlement(deps.session, tuple, record.sipaAddress as Address, {
+      proverTip,
+    })
   } catch (err) {
     throw unpriced("withdrawal terms", err)
   }
-  const { withdrawal, withdrawalFee, relayerTip, deployment } = settlement
-  const coverage = goldenTicketCoverage(noteAmount, schedule, proverTip, withdrawalFee)
+  const coverage = goldenTicketCoverage(noteAmount, schedule, proverTip, settlement.withdrawalFee)
   if (!coverage.covers) {
     throw new WalletError(
       "registration.fundingUncovered",
       `the link holds ${noteAmount} and the registration burns ${coverage.burn}`,
     )
   }
+  const l1Recipient = EthAddress.fromString(record.sipaAddress)
+  const burned = { from: deps.account.getAddress(), recipient: l1Recipient, amount: coverage.burn }
+  // Before the seed and the publish: a burn its voucher cannot release leaves nothing behind.
+  assertVoucherPays(rail, releaseCharge(deps.wallet, rail, tuple, burned, settlement.withdrawal))
   return {
-    l1Recipient: EthAddress.fromString(record.sipaAddress),
+    ...settlement,
+    l1Recipient,
     amount: coverage.burn,
-    withdrawalFee,
-    relayerTip,
-    proverTip,
-    deployment,
     target: coverage.sipaTarget,
     returned: coverage.returned,
-    withdrawal,
     ...(record.broadcast ? {} : { unpublished: record }),
   }
 }
 
 /**
- * A ticket signup's registration broadcast, which its claim sends: in the claim's own batch
- * (`calls`, when `batched`), or `alone` ahead of it. A queued ledger job for the address is dropped,
- * since the claim sends it. One the ledger is proving or sent is waited out: undefined once it
- * landed, nothing left to publish.
+ * What publishes the registration's address, and the account that sends it. Refuses the claim with
+ * `registration.fundingUnpublished` while there is none: the wallet is locked, or the rebuild must
+ * wait or moved the registration off the address.
  */
-async function registrationPublish(
-  deps: ReadyPaylinkDeps,
-  record: PendingRegistrationRecord,
-  batched: boolean,
-) {
-  const { config } = deps.session.page
-  const address = record.sipaAddress.toLowerCase()
-  const { sipaDeposits: store, holdBroadcast, registrationPayloads } = deps.session
-  await store.ready
-  // The claim's burn funds the address, so the broadcast it carries publishes the sweep.
-  const own = ownBroadcast(deps.session, address, {
-    kind: "registration",
-    source: { type: "registration", account: record.account },
-    fundedAt: deps.session.page.now(),
-  })
-  try {
-    await within(broadcastAttemptEnded(store.view, address), "registration publish", {
-      ms: PUBLISH_SETTLE_MS,
-    })
-  } catch (err) {
-    throw new WalletError(
-      "registration.publishUnsettled",
-      "the registration's deposit address is still being published; claim once it lands",
-      { cause: err },
-    )
-  }
-  const landed = async (): Promise<void> => {
-    registrationPayloads.delete(address)
-    await deps.session.registrations.broadcastSent(address)
-    await own.land()
-  }
-  if (own.job()?.state === "landed") {
-    await landed()
-    return undefined
-  }
+async function publishPayload(deps: ReadyPaylinkDeps, record: PendingRegistrationRecord) {
   let built: Awaited<ReturnType<typeof registrationBroadcastPayload>>
   try {
     built = await registrationBroadcastPayload(
@@ -1295,6 +1287,49 @@ async function registrationPublish(
       "registration.fundingUnpublished",
       "the registration's deposit address cannot be published yet: its broadcast was deferred",
     )
+  return built
+}
+
+/**
+ * A ticket signup's registration broadcast, which its claim sends: in the claim's own batch
+ * (`calls`, when `batched`), or `alone` ahead of it. A queued ledger job for the address is dropped,
+ * since the claim sends it. One the ledger is proving or sent is waited out: undefined once it
+ * landed, nothing left to publish. The broadcast requests no sweep and lands unfunded: the claim's
+ * burn funds the address later, and the broadcast owed then requests it.
+ */
+async function registrationPublish(
+  deps: ReadyPaylinkDeps,
+  record: PendingRegistrationRecord,
+  batched: boolean,
+) {
+  const { config } = deps.session.page
+  const address = record.sipaAddress.toLowerCase()
+  const { sipaDeposits: store, holdBroadcast } = deps.session
+  await store.ready
+  const own = ownBroadcast(deps.session, address, {
+    kind: "registration",
+    source: { type: "registration", account: record.account },
+  })
+  try {
+    await within(broadcastAttemptEnded(store.view, address), "registration publish", {
+      ms: PUBLISH_SETTLE_MS,
+    })
+  } catch (err) {
+    throw new WalletError(
+      "registration.publishUnsettled",
+      "the registration's deposit address is still being published; claim once it lands",
+      { cause: err },
+    )
+  }
+  const landed = async (): Promise<void> => {
+    await deps.session.registrations.broadcastSent(address)
+    await own.land()
+  }
+  if (own.job()?.state === "landed") {
+    await landed()
+    return undefined
+  }
+  const built = await publishPayload(deps, record)
   const sender = {
     wallet: deps.wallet,
     account: built.account,
@@ -1304,9 +1339,7 @@ async function registrationPublish(
     session: deps.session,
   }
   await cacheFreshClaim(sender, built.payload)
-  const calls = batched
-    ? (await registrationBroadcastCalls(sender, built.payload)).calls
-    : undefined
+  const calls = batched ? await registrationBroadcastCalls(sender, built.payload) : undefined
   await own.replace()
   return {
     calls,
@@ -1343,12 +1376,15 @@ async function registrationPublish(
         release()
       }
     },
-    /** The tx carrying the broadcast landed: the record says so, and no ledger job is left owing. */
+    /** The claim's batch landed: the record says so, and the address's job lands. */
     landed,
-    /** The tx carrying it reached the node: the ledger watches that hash, and re-sends if it drops. */
-    async inFlight(txHash: string): Promise<void> {
-      await own.owe(txHash)
-    },
+    /**
+     * The claim's batch is about to reach the node: the ledger holds its hash, so the chain decides
+     * a send whose outcome is unknown, and the job re-sends the broadcast if the batch drops.
+     */
+    sending: (txHash: string) => own.owe(txHash),
+    /** This page sends the batch: the address's job is neither decided nor run until released. */
+    hold: () => holdBroadcast(address),
   }
 }
 
@@ -1382,14 +1418,11 @@ async function seedRegistrationBurn(
     amount: formatUnits(slice.amount, token.decimals),
     rawAmount: slice.amount.toString(),
     ...(slice.returned > 0n ? { returned: slice.returned.toString() } : {}),
-    relayerTip: slice.relayerTip.toString(),
-    ...(slice.withdrawalFee ? { withdrawalFee: slice.withdrawalFee.toString() } : {}),
-    ...(slice.proverTip ? { proverTip: slice.proverTip.toString() } : {}),
+    ...settlementRecord(slice),
     tokenSymbol: token.symbol,
     tokenDecimals: token.decimals,
     phase: "submitting",
     startTime,
-    deployment: slice.deployment,
   })
   // The claim's own write sends the operation.
   const submission = trackWithdrawalSubmission(
@@ -1441,7 +1474,6 @@ async function seedRegistrationBurn(
               l2TxHash: txHash,
               blockNumber: receipt.blockNumber,
               rawAmount: slice.amount.toString(),
-              relayerTip: slice.relayerTip.toString(),
             })
             void recordBurnDuration(deps.session.burnDurations, durationMs)
           } else {
@@ -1564,9 +1596,8 @@ async function claimLinkToL1Flow(
     "link",
     decimals,
   )
-  // Same commit-point screen as a balance withdrawal: oxide's relayer enforces the policy at
-  // batching time, where a blocked recipient means a burned-but-never-finalized withdrawal. A
-  // bridge screens on its destination chain.
+  // Same commit-point screen as a balance withdrawal, before any record or burn exists. A bridge
+  // screens on its destination chain.
   const verdict = await screener.screen(recipient, bridge?.chain.chainId)
   if (!verdict.compliant) {
     const reason = verdict.reason?.message
@@ -1574,7 +1605,7 @@ async function claimLinkToL1Flow(
       ? new WalletError("withdraw.addressRefused", reason, { data: { reason } })
       : new WalletError("withdraw.addressBlocked")
   }
-  const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED, { tuple })
+  const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
   // The route is sized off the note; the burn refuses to sign if the note holds anything else.
   const leg = bridge
     ? await planBridgeLeg(input.session.page, tuple, {
@@ -1594,14 +1625,17 @@ async function claimLinkToL1Flow(
         quote,
         proverTip,
       )
-  const { withdrawal, withdrawalFee, relayerTip, releaseTip, deployment } = await burnSettlement(
-    input.session.page.chain,
-    tuple,
-    recipient,
-    leg,
-  )
-  const fee = withdrawalFee + releaseTip + proverTip
+  const settlement = await burnSettlement(deps.session, tuple, recipient, leg ?? { proverTip })
+  const { withdrawal } = settlement
+  const fee = settlement.withdrawalFee + proverTip
   if (amount <= fee) throw new WalletError("paylink.belowWithdrawalFee", `${amount} <= ${fee}`)
+  // Before the seed and the passkey: a claim the allowance cannot release leaves nothing behind.
+  const burned = { from: account.getAddress(), recipient: EthAddress.fromString(recipient), amount }
+  await assertReleaseCovered(
+    deps,
+    sponsor,
+    releaseCharge(wallet, sponsor, tuple, burned, withdrawal),
+  )
   const token = await deps.tokenService.fetchTokenInformation()
   op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)
@@ -1623,32 +1657,27 @@ async function claimLinkToL1Flow(
       paylinkId,
       amount: formatUnits(amount - fee, token.decimals),
       rawAmount: amount.toString(),
-      relayerTip: relayerTip.toString(),
-      ...(withdrawalFee ? { withdrawalFee: withdrawalFee.toString() } : {}),
-      ...(proverTip ? { proverTip: proverTip.toString() } : {}),
+      ...settlementRecord(settlement),
       tokenSymbol: token.symbol,
       tokenDecimals: token.decimals,
       phase: "submitting",
       startTime: deps.session.page.now(),
-      deployment,
       ...leg?.record,
     },
     burn: (seeded, onTxHash) => {
       onStage("proving")
       // Off the persisted record, so what the burn pays can never drift from what was written.
+      // The portal tips no prover: a faster burn pays the fee jar, in `withdrawal`.
       return svc.claimSponsoredPaylinkToL1(
         params,
         EthAddress.fromString(releaseRecipient(seeded)),
-        { proverTip, withdrawal },
+        { proverTip: 0n, withdrawal },
         sponsor,
         { operationId: op.operationId, onTxHash },
       )
     },
     // The batch refuses to sign unless the burn spends the whole note.
-    minedFigures: async () => ({
-      amount: amount.toString(),
-      relayerTip: relayerTip.toString(),
-    }),
+    minedFigures: async () => ({ amount: amount.toString() }),
   }).catch((e: unknown) => {
     throw claimWindowFailure(e)
   })
@@ -1674,7 +1703,7 @@ async function claimLinkToL1Flow(
           (await deps.session.withdrawals.apply(mined.localId, { type: "patch", fields: net })) ??
           mined
       }
-      if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
+      if (sponsor.subscribe) noteSubscribed(deps, sponsor)
       deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
       await markLinkClaimed(deps.session, params, deps.account.getAddress().toString())
       if (deps.session.contacts)
@@ -1791,19 +1820,18 @@ export const HISTORIC_READS = {
 
 /**
  * The escrow refunds the token baked into its note. For a link created on a retired deployment
- * that is the historic l2Token, so the refund runs through that generation's token service, TEE
- * signer and ClaimFPC; a row without a token, on the current token, or on a delisted one keeps the
- * live deps.
+ * that is the historic l2Token, so the refund runs through that generation's token service and TEE
+ * signer; a row without a token, on the current token, or on a delisted one keeps the live deps.
  */
 export async function refundDepsForRow(
   deps: ReadyPaylinkDeps,
   row: Pick<PaylinkRecord, "tokenAddress"> | null,
   reads = HISTORIC_READS,
-): Promise<{ deps: ReadyPaylinkDeps; tuple?: OxideEnvTuple }> {
+): Promise<ReadyPaylinkDeps> {
   const tokenAddress = row?.tokenAddress
   const current = deps.tokenService.tokenAddressOrNull?.toString()
   if (!tokenAddress || !current || tokenAddress.toLowerCase() === current.toLowerCase()) {
-    return { deps }
+    return deps
   }
   const { config, chain } = deps.session.page
   const historic = await reads.findHistoricTuple(config, tokenAddress)
@@ -1814,7 +1842,7 @@ export async function refundDepsForRow(
     )
   }
   const context = await reads.historicTokenContext(chain, deps.wallet, deps.account, historic)
-  return { deps: { ...deps, ...context }, tuple: historic }
+  return { ...deps, ...context }
 }
 
 async function recoverSponsoredLinkFlow(
@@ -1839,9 +1867,9 @@ async function recoverSponsoredLinkFlow(
   if (row && !linkMadeBy(row, liveDeps.account.getAddress().toString())) {
     throw new WalletError("paylink.notCreator")
   }
-  const { deps, tuple } = await refundDepsForRow(liveDeps, row)
+  const deps = await refundDepsForRow(liveDeps, row)
   const svc = service(deps)
-  const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED, { tuple })
+  const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
   const expired = row?.untilClaimable != null && now > row.untilClaimable
   const refundKind: PaylinkRecovery = expired ? "reclaim" : "cancel"
   if (!expired && row?.refundableUntil != null && !canCancelAt(row.refundableUntil, now)) {
@@ -1875,7 +1903,7 @@ async function recoverSponsoredLinkFlow(
         await onTxHash?.(hash, tx)
       },
     })
-    if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
+    if (sponsor.subscribe) noteSubscribed(deps, sponsor)
     deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
     onStage?.("submitting")
     await bestEffort("unknown", markLinkRefunded(stores, params, account, txHash, refundKind))

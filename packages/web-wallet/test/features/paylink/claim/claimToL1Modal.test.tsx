@@ -54,8 +54,7 @@ vi.mock("../../../../src/ui/withdraw/withdrawQuote", () => {
         ? {
             status: "ready",
             fee: {
-              withdrawalRelayerTip: DIRECT_FEE,
-              swapRelayerTip: 0n,
+              withdrawalFee: DIRECT_FEE,
               proverTip,
               floorAtomic: DIRECT_FEE + proverTip,
             },

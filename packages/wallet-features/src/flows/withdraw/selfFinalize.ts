@@ -1,8 +1,8 @@
 /**
  * The self-finalize exit in the browser: when no relayer has released a proven withdrawal, the user
  * submits its `OxidePortal.withdraw` call themselves. Nobody chooses the payee: the burn named the
- * recipient before it was ever signed. The call names who takes the relayer tip the burn offered:
- * the channel's `target`.
+ * recipient before it was ever signed. The call names who takes the relayer tip a burn's payload
+ * offers, which is zero on a burn this wallet builds: the channel's `target`.
  *
  * The sdk owns the calldata (`buildWithdrawFinalizationCall`), from the finalization request the
  * record kept or the burn's recovery events; this file supplies the browser collaborators — the
@@ -41,6 +41,7 @@ import {
   type L1ExitStage,
   type PageChainConfig,
 } from "@obsidion/front-core/headless"
+import { burnOwner } from "./burnOwner"
 import type { WithdrawSession } from "./withdrawGateway"
 
 /** The wallet the finalization needs, held in React context rather than reachable from a module. */
@@ -85,7 +86,7 @@ export async function finalizeWalletFor(
   return {
     node: built.node,
     signer,
-    ...(unlocked ? { wallet: built, owner: unlocked.getAddress() } : {}),
+    ...(unlocked ? { wallet: built, owner: burnOwner(record, unlocked) } : {}),
   }
 }
 

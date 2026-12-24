@@ -22,7 +22,6 @@ import { memoryStore } from "../../../src/engine/store/store"
 import { createWithdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import {
   DAI_PORTAL,
-  FEED,
   fakeAccount,
   fakeL1,
   frontAccount,
@@ -75,7 +74,7 @@ export async function moveWorld(opts: WorldOptions = {}) {
   const holdings = opts.holdings ?? [VAULT_HOLDING]
   // The fake account claims only the deposits whose commitment the fake L1 stubbed.
   const routes: Routes = {
-    ...executorRoutes({ l1: l1.client, eth: { feed: FEED } }),
+    ...executorRoutes({ l1: l1.client }),
     commitment: async (secret, recipient) => l1.commitment(secret, recipient),
   }
   const bound = [

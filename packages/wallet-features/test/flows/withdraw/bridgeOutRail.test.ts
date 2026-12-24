@@ -1,6 +1,6 @@
 // A bridge-out runs on the deployment's MultiStepExecutor, paying the fee jar.
 import { describe, expect, it, vi } from "vitest"
-import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { WITHDRAWAL_FEES } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError } from "@obsidion/front-core/headless"
@@ -98,27 +98,23 @@ describe("quoteBridgeOut on the executor", () => {
     chain: reads(EXECUTOR),
   } as never
 
-  it("prices the route on the fee jar's fee, with no withdrawal relayer", async () => {
-    const priceOnExecutor = vi.fn(async () => ({
+  it("prices the route with the speed's price in the fee cut, and no portal tip", async () => {
+    const priceOnExecutor = vi.fn(async () => ({ acrossFee: 1n, minReceived: 2n }))
+    const quote = await quoteBridgeOut(facts, TUPLE, ask, priceOnExecutor)
+    expect(quote).toEqual({
       acrossFee: 1n,
       minReceived: 2n,
-      tip: { relayerTip: 4n },
-    }))
-    const quote = await quoteBridgeOut(facts, TUPLE, ask, priceOnExecutor as never)
-    expect(quote).toMatchObject({
       withdrawalFee: WITHDRAWAL_FEES.dai,
-      withdrawalRelayerTip: 0n,
       proverTip: 3n,
     })
     expect(priceOnExecutor).toHaveBeenCalledWith(
       expect.anything(),
-      { chainId: 1n },
       expect.objectContaining({ executor: EXECUTOR }),
-      expect.objectContaining({ amount: ask.amount, fee: WITHDRAWAL_FEES.dai }),
+      expect.objectContaining({ amount: ask.amount, proverTip: 0n, fee: WITHDRAWAL_FEES.dai + 3n }),
     )
   })
 
-  it("names a floor without a withdrawal relayer's tip when Across refuses the amount", async () => {
+  it("names the fee, the speed's price and Across's minimum as the floor Across refuses under", async () => {
     const priceOnExecutor = async () => {
       throw new Error("the deposit at the swap floor (1) is below the Across minDeposit (2000000)")
     }
@@ -133,42 +129,79 @@ describe("quoteBridgeOut on the executor", () => {
 })
 
 describe("planBridgeLeg on the executor", () => {
-  it("refunds Across to the recoverer's account and records the executor that runs it", async () => {
-    const quote: BridgeOutPriced = {
-      acrossFee: 500_000n,
-      minReceived: 97_000_000n,
-      tip: { relayerTip: 2n * 10n ** 18n } as BridgeOutPriced["tip"],
-      withdrawalFee: WITHDRAWAL_FEES.dai,
-      withdrawalRelayerTip: 0n,
-      proverTip: 0n,
-    }
-    const recoverer = { account: at(0x5a), secret: "0x09" as never }
-    const tuple = { ...TUPLE, l2Token: at(0xc2), plainWithdrawalExecutor: at(0xd0) }
-    const leg = await planBridgeLeg({ chain: reads(EXECUTOR) as never }, tuple, {
+  const recoverer = { account: at(0x5a), secret: "0x09" as never }
+  const tuple = { ...TUPLE, l2Token: at(0xc2), plainWithdrawalExecutor: at(0xd0) }
+  const DOMAIN = { l1ChainId: 1n }
+  /** A session whose node dates a release request and whose L1 answers its quote's reads. */
+  const session = {
+    wallet: {
+      ready: async () => ({
+        node: {
+          getL1ContractAddresses: async () => ({ rollupAddress: EthAddress.fromString(at(0x70)) }),
+          getBlockData: async () => ({
+            header: { globalVariables: { timestamp: 2_000_000_000n } },
+          }),
+        },
+      }),
+    },
+    page: {
+      chain: {
+        ...reads(EXECUTOR),
+        l1Client: () => ({
+          getBlock: async () => ({ baseFeePerGas: 4n }),
+          estimateMaxPriorityFeePerGas: async () => 1n,
+          getBlockNumber: async () => 0n,
+          getFeeHistory: async () => ({ baseFeePerGas: [1n, 1n] }),
+          readContract: async () => 10n ** 12n,
+        }),
+        portalDomain: () => ({ read: async () => DOMAIN }),
+      },
+    },
+  } as never
+  const leg = (token: "USDC" | "USDT", proverTip = 0n) =>
+    planBridgeLeg({ chain: reads(EXECUTOR) as never }, tuple, {
       chain: { chainId: 8453, name: "Base" } as never,
-      token: "USDC",
-      quote,
+      token,
+      quote: {
+        acrossFee: 500_000n,
+        minReceived: 97_000_000n,
+        withdrawalFee: WITHDRAWAL_FEES.dai,
+        proverTip,
+      } satisfies BridgeOutPriced,
       from: AztecAddress.fromBigIntUnsafe(20n),
       amount: 100n * 10n ** 18n,
       recipient: at(0xb1),
       recoverer,
     })
-    expect(leg.multiStep.executor).toBe(EXECUTOR)
-    expect(leg.record).toMatchObject({
-      bridgeOut: {
-        executor: EXECUTOR.address,
-        refundTo: recoverer.account,
-        minReceived: "97000000",
-        relayerTip: quote.tip.relayerTip.toString(),
-      },
+
+  it("refunds Across to the recoverer's account and records the executor that runs it", async () => {
+    const planned = await leg("USDC")
+    expect(planned.multiStep.executor).toBe(EXECUTOR)
+    expect(planned.record.bridgeOut).toMatchObject({
+      executor: EXECUTOR.address,
+      refundTo: recoverer.account,
+      minReceived: "97000000",
     })
-    // The burn offers no tip of its own: the release pays the leg's.
-    const chain = { ...reads(EXECUTOR), l1Client: () => ({}) } as never
-    await expect(burnSettlement(chain, tuple, at(0xb1), leg)).resolves.toMatchObject({
+    expect(planned.record.bridgeOut).not.toHaveProperty("relayerTip")
+  })
+
+  it.each([
+    ["USDT", "BRIDGE_OUT_USDT"],
+    ["USDC", "BRIDGE_OUT_USDC"],
+  ] as const)("names a %s bridge-out's measured release: %s", async (token, measured) => {
+    expect((await leg(token)).multiStep.measured).toBe(measured)
+  })
+
+  it("settles with the leg's fee, its route's release and a standard release offer", async () => {
+    const planned = await leg("USDT")
+    const settled = await burnSettlement(session, tuple, at(0xb1), planned)
+    expect(settled).toMatchObject({
       withdrawalFee: WITHDRAWAL_FEES.dai,
-      relayerTip: 0n,
-      releaseTip: quote.tip.relayerTip,
+      proverTip: 0n,
       deployment: { executor: EXECUTOR.address },
+      measuredRelease: "BRIDGE_OUT_USDT",
+      withdrawal: { multiStep: planned.multiStep, release: { domain: DOMAIN } },
     })
+    expect(settled.withdrawal.release.latency).toBeUndefined()
   })
 })

@@ -14,10 +14,9 @@ const terms = (patch: Partial<DepositTerms>): DepositTerms => ({
 })
 
 describe("depositTermsSplit", () => {
-  // A free schedule's fee is the relayer's sweep fee alone.
-  const earned = { fee: dai(0.5), sweepFee: dai(0.5), total: dai(5) }
+  const earned = { fee: dai(0.5), total: dai(5) }
 
-  it("prices a free schedule's tag at nothing and gives its sweep fee to network funding", () => {
+  it("prices a free schedule's tag at nothing and gives its whole fee to network funding", () => {
     expect(depositTermsSplit(terms(earned))).toEqual({
       price: 0n,
       funding: dai(0.5),
@@ -25,25 +24,20 @@ describe("depositTermsSplit", () => {
     })
   })
 
-  it("leaves each part unknown until its own read lands", () => {
+  it("leaves the price and the opening balance unknown until the fee is read", () => {
     expect(depositTermsSplit(terms({ ...earned, fee: undefined }))).toEqual({
       price: undefined,
       funding: dai(0.5),
       opening: undefined,
     })
-    expect(depositTermsSplit(terms({ ...earned, sweepFee: undefined }))).toEqual({
-      price: undefined,
-      funding: undefined,
-      opening: dai(4.5),
-    })
   })
 
-  it("prices the tag above the sweep fee on a standard schedule", () => {
-    const standard = terms({ kind: "standard", fee: dai(5.5), sweepFee: dai(0.5), total: dai(10) })
+  it("prices a standard schedule's tag at its fee less the 0.50 of network funding", () => {
+    const standard = terms({ kind: "standard", fee: dai(4.25), total: dai(10) })
     expect(depositTermsSplit(standard)).toEqual({
-      price: dai(5),
+      price: dai(3.75),
       funding: dai(0.5),
-      opening: dai(4.5),
+      opening: dai(5.75),
     })
   })
 })

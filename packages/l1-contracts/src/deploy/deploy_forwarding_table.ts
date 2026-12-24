@@ -4,16 +4,16 @@ import { ForwardingTableAbi, ForwardingTableBytecode } from '../artifacts.js';
 import { deployContract } from './deploy_contract.js';
 import type { SIPAFactories } from './deploy_sipa_factory.js';
 
+export { REGISTRATION_SWEEP_FEE } from '@obsidion/core/constants';
+
 /**
- * The sweep tip of each SIPA type in a forwarding table row, in the units of the row's token. The relayer gets the tip
- * from each sweep.
+ * What a sweep of each SIPA type pays the table's beneficiary by default, in the units of the row's token. A relay
+ * pays the relayer, so a row takes no sweep tip.
  *
- * The tips are different because the sweeps are different: a registration writes two registries, deploys the owner's
- * 4337 account and notifies the name portal, but a plain deposit does none of these. The registration tip is the
- * relayer's part of the registration fee; the FPC funder gets the remainder.
+ * A deposit and a passkey add pay their fee through the row. A registration pays the fee its terms sign, which is at
+ * least `REGISTRATION_SWEEP_FEE`, so its row adds none.
  */
 export const DEPOSIT_SWEEP_FEE = 250_000_000_000_000_000n;
-export const REGISTRATION_SWEEP_FEE = 500_000_000_000_000_000n;
 export const ADD_PASSKEY_SWEEP_FEE = 350_000_000_000_000_000n;
 
 /** The fees of the SIPAs of one factory in a forwarding table row. `IForwardingTable.FactoryFees`. */
@@ -30,15 +30,15 @@ export interface ForwardingTableInitialRow {
   factories: ForwardingTableFactoryFees[];
 }
 
-/** Each factory of `sipaFactories` with its default sweep tip and no beneficiary fee. */
+/** Each factory of `sipaFactories` with its default fee for the beneficiary and no sweep tip. */
 export function defaultForwardingTableFees(sipaFactories: Partial<SIPAFactories>): ForwardingTableFactoryFees[] {
-  const tips: [Address | undefined, bigint][] = [
+  const fees: [Address | undefined, bigint][] = [
     [sipaFactories.depositSIPAFactory, DEPOSIT_SWEEP_FEE],
-    [sipaFactories.registrationSIPAFactory, REGISTRATION_SWEEP_FEE],
+    [sipaFactories.registrationSIPAFactory, 0n],
     [sipaFactories.addPasskeySIPAFactory, ADD_PASSKEY_SWEEP_FEE],
   ];
-  return tips.flatMap(([sipaFactory, sweepTip]) =>
-    sipaFactory ? [{ sipaFactory, beneficiaryFee: 0n, sweepTip }] : [],
+  return fees.flatMap(([sipaFactory, beneficiaryFee]) =>
+    sipaFactory ? [{ sipaFactory, beneficiaryFee, sweepTip: 0n }] : [],
   );
 }
 

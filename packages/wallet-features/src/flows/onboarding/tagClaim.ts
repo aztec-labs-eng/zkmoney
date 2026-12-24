@@ -304,11 +304,14 @@ export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise
   if (prior) {
     // The checkpoint closes the old record as replaced, and a deposit reaching its address later is
     // recovered off it. The old address spent the account's broadcast rail only if it recorded
-    // one, or inherited that: a refund moves L1 funds and says nothing about it.
+    // one, or inherited that: a refund moves L1 funds and says nothing about it. A retired address
+    // spent another deployment's rail.
     session.replaced = {
       sipaAddress: prior.sipaAddress,
       refunded: refundedRecord !== undefined,
-      broadcastSpent: prior.broadcast || prior.replaced?.broadcastSpent === true,
+      broadcastSpent:
+        prior.retiredAt === undefined &&
+        (prior.broadcast || prior.replaced?.broadcastSpent === true),
     }
   }
   // The address commits the fee, so a quote that only lowered the minimum re-derives the old

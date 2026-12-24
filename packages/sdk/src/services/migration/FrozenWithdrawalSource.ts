@@ -1,9 +1,8 @@
-import { NO_FROM } from "@aztec-labs/aztec.js/account"
-import { broadcastL1Operation } from "@obsidion/app-client/broadcaster_calls.js"
+import type { MigrationRelay } from "@obsidion/core/types"
 import type { Address } from "viem"
-import { buildClaimSponsorPayload } from "../../feePaymentMethod/claimFpc/claimSponsoredCall.js"
-import { claimFpcSponsoredFee } from "../../feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js"
 import {
+  migrationRefundGasLimit,
+  MINIMUM_RELAYED_REFUND,
   refundedDeposits,
   selectFrozenBatch,
   type FrozenMigrationRuntime,
@@ -11,10 +10,11 @@ import {
   type RefundedDeposit,
 } from "./FrozenMetadataMigrationSource.js"
 import type { MetadataMigrationSource, MigrationSendGate } from "./MetadataMigrationService.js"
+import { trackedRelay, UpgradeRail } from "./migrationRail.js"
 
 type Options = Pick<
   MetadataMigrationSourceOptions,
-  "client" | "wallet" | "broadcaster" | "registered" | "owner"
+  "client" | "wallet" | "migration" | "migrationGate" | "owner"
 > & {
   /** The source's refund runtime. It needs no migration route. */
   runtime: FrozenMigrationRuntime
@@ -22,12 +22,14 @@ type Options = Pick<
   destinationAsset: Address
 }
 
-/** A refund to an L1 address, sent in a sponsored broadcast. `txHash` is the L2 transaction. */
+/** A refund to an L1 address, asked of a relayer. `txHash` is the L2 transaction that asked. */
 export interface FrozenAddressRefund {
   ids: string[]
   deposits: RefundedDeposit[]
   amount: bigint
   txHash: string
+  /** The relay request that runs the refund. */
+  relay: MigrationRelay
 }
 
 const NO_UPGRADE = "A frozen source opened for a withdrawal moves nothing in an upgrade run"
@@ -41,9 +43,16 @@ const NO_UPGRADE = "A frozen source opened for a withdrawal moves nothing in an 
 export class FrozenWithdrawalSource implements MetadataMigrationSource {
   readonly identity: string
   readonly fundsOnly = true
+  private readonly rail: UpgradeRail
 
   constructor(private readonly o: Options) {
     this.identity = o.runtime.identity
+    this.rail = new UpgradeRail({
+      wallet: o.wallet,
+      client: o.client,
+      rail: o.migration,
+      gate: o.migrationGate,
+    })
   }
 
   /** The refund runtime, for a withdrawal the user submits on L1. */
@@ -52,23 +61,25 @@ export class FrozenWithdrawalSource implements MetadataMigrationSource {
   }
 
   /**
-   * Withdraw with no ETH: refund every batch to the L1 address `to`, each in a broadcast that the
-   * account's recurring sponsorship pays. The relayer that runs a refund takes `relayerTip` from
-   * it. Each send waits for L2 inclusion, not for the refund on L1. A batch never takes an id in
-   * `skip`, such as one sent earlier whose refund has not run yet. `onSent` runs once a refund is
-   * submitted, before its inclusion, and must save it: a send whose receipt read fails may still
-   * land.
+   * Withdraw with no ETH: refund every batch to the L1 address `to`, which receives each refund
+   * whole. Each batch is one transaction on the migration rail that asks a relayer to call the old
+   * portal's refund. Each send waits for L2 inclusion, not for the refund on L1. A batch never
+   * takes an id in `skip`, such as one sent earlier whose refund has not run yet. `attempt` gives
+   * how many requests for a refund of `ids` expired unrun, so its next one offers more. `onSent`
+   * runs once a refund is submitted, before its inclusion, and must save it: a send whose receipt
+   * read fails may still land.
    */
   async refundTo(
     to: Address,
-    relayerTip: bigint,
     {
       skip = new Set<string>(),
+      attempt = () => 0,
       onSent,
       signal,
       gate = (step) => step(),
     }: {
       skip?: ReadonlySet<string>
+      attempt?: (ids: readonly string[]) => number
       onSent?: (batch: FrozenAddressRefund) => Promise<void> | void
       signal?: AbortSignal
       gate?: MigrationSendGate
@@ -85,40 +96,40 @@ export class FrozenWithdrawalSource implements MetadataMigrationSource {
       const batch = selectFrozenBatch({
         ...limits,
         candidates: left,
-        minimumAmount: relayerTip + 1n,
+        minimumAmount: MINIMUM_RELAYED_REFUND,
       })
       if (!batch)
         return { sent, stranded: left.reduce((sum, c) => sum + BigInt(c.amount), 0n), waiting }
-      const { amount, operation } = await o.runtime.build(batch, to, relayerTip)
-      // A refund that would revert on L1 must not spend a sponsored send.
-      await o.client.call({
-        account: o.owner,
-        to: operation.target.toString() as Address,
-        data: `0x${operation.calldata.toString("hex")}`,
-      })
-      const innerCalls = (await broadcastL1Operation(o.broadcaster, operation).request()).calls
-      const payload = await buildClaimSponsorPayload({ ...o.registered, innerCalls })
+      const { amount, call } = await o.runtime.build(batch, to)
+      // A refund that would revert on L1 must not spend the rail's allowance.
+      await o.client.call({ account: o.owner, to: call.to, data: call.data })
+      const asked = attempt(batch.ids)
+      const relay = {
+        call,
+        gasLimit: migrationRefundGasLimit(batch.kind, batch.ids.length),
+        attempt: asked,
+      }
       await gate(async (operationId, opSent) => {
         signal?.throwIfAborted()
-        await o.wallet.sendTx(payload, {
-          from: NO_FROM,
-          sendMessagesAs: o.registered.user,
-          additionalScopes: [o.registered.user],
-          fee: claimFpcSponsoredFee(o.registered.policy, innerCalls),
-          operationId,
-          onTxHash: async (txHash) => {
-            batch.ids.forEach((id) => taken.add(id))
-            const refund = {
-              ids: batch.ids,
-              deposits: refundedDeposits(candidates, batch.ids),
-              amount,
-              txHash,
-            }
-            sent.push(refund)
-            await onSent?.(refund)
-            await opSent?.(txHash)
+        await this.rail.send(
+          { calls: [], relays: [relay] },
+          {
+            operationId,
+            onTxHash: async (txHash, requests) => {
+              batch.ids.forEach((id) => taken.add(id))
+              const refund = {
+                ids: batch.ids,
+                deposits: refundedDeposits(candidates, batch.ids),
+                amount,
+                txHash,
+                relay: trackedRelay(requests[0]!, asked),
+              }
+              sent.push(refund)
+              await onSent?.(refund)
+              await opSent?.(txHash)
+            },
           },
-        })
+        )
       })
     }
   }

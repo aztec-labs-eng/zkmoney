@@ -1,6 +1,6 @@
 /** The bridge-out quote and routes Queries, and the floor an answer names. */
 import { describe, expect, it, vi } from "vitest"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { WITHDRAWAL_FEES } from "@obsidion/core/constants"
 import { WalletError, SWAP_QUOTE_MAX_AGE_MS, SWAP_QUOTE_REFRESH_MS } from "@obsidion/front-core"
 import {
   ACROSS_INPUT_TO_DAI,
@@ -22,12 +22,11 @@ const ASK: BridgeOutAsk = {
   amount: 10n ** 19n,
   proverTip: 3n,
 }
-const priced = {
+const priced: BridgeOutPriced = {
   withdrawalFee: 100n,
-  withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
   proverTip: 3n,
   acrossFee: 2n,
-  tip: { relayerTip: 50n },
+  minReceived: 7n,
 }
 
 const queries = (quote: (ask: BridgeOutAsk) => Promise<BridgeOutPriced>) =>
@@ -39,7 +38,7 @@ const queries = (quote: (ask: BridgeOutAsk) => Promise<BridgeOutPriced>) =>
 
 describe("bridgeOutQuote", () => {
   it("answers a priced quote, and a refusal under the floor as a value", async () => {
-    const { bridgeOutQuote } = queries(async () => priced as never)
+    const { bridgeOutQuote } = queries(async () => priced)
     expect(await bridgeOutQuote(ASK).read()).toEqual({ quote: priced })
     const below = new WalletError("withdraw.bridgeBelowFloor", "below", { data: { floor: "900" } })
     const refused = queries(() => Promise.reject(below)).bridgeOutQuote(ASK)
@@ -56,7 +55,7 @@ describe("bridgeOutQuote", () => {
   it("prices again once the quote is past its max age", async () => {
     vi.useFakeTimers()
     try {
-      const quote = vi.fn(async () => priced as never)
+      const quote = vi.fn(async () => priced)
       const { bridgeOutQuote } = queries(quote)
       await bridgeOutQuote(ASK).read()
       await bridgeOutQuote({ ...ASK }).read()
@@ -72,7 +71,7 @@ describe("bridgeOutQuote", () => {
   it("prices again every refresh while a view shows it", async () => {
     vi.useFakeTimers()
     try {
-      const quote = vi.fn(async () => priced as never)
+      const quote = vi.fn(async () => priced)
       const off = queries(quote)
         .bridgeOutQuote(ASK)
         .subscribe(() => {})
@@ -88,11 +87,9 @@ describe("bridgeOutQuote", () => {
 })
 
 describe("answerFloor", () => {
-  it("names a refusal's floor, else the quote's fees, tips and bridge cost", () => {
+  it("names a refusal's floor, else the quote's fee, its speed's price and the bridge's cost", () => {
     expect(answerFloor({ below: true, floor: 900n })).toBe(900n)
-    expect(answerFloor({ quote: priced as never })).toBe(
-      100n + WITHDRAW_RELAYER_TIP + 3n + 50n + 2n * ACROSS_INPUT_TO_DAI,
-    )
+    expect(answerFloor({ quote: priced })).toBe(100n + 3n + 2n * ACROSS_INPUT_TO_DAI)
   })
 })
 
@@ -132,11 +129,7 @@ describe("acrossBridgeOut", () => {
       config: { ...defaultConfig, features: { across: ACROSS } },
       chain: { multiStepExecutor },
     }
-    const priceOnExecutor = vi.fn(async () => ({
-      acrossFee: 1n,
-      minReceived: 2n,
-      tip: { relayerTip: 3n },
-    }))
+    const priceOnExecutor = vi.fn(async () => ({ acrossFee: 1n, minReceived: 2n }))
     const across = acrossBridgeOut(facts as never, {
       tupleOf: async () => deployment,
       client: () => ({} as never),
@@ -145,18 +138,18 @@ describe("acrossBridgeOut", () => {
 
     const quote = await across.quote({ ...ASK, l2Token: RETIRED.l2Token })
 
-    // The fee jar takes the bridge's fee, and no withdrawal relayer is paid.
-    expect(quote).toMatchObject({
-      withdrawalFee: 10n ** 17n,
-      withdrawalRelayerTip: 0n,
+    expect(quote).toEqual({
+      acrossFee: 1n,
+      minReceived: 2n,
+      withdrawalFee: WITHDRAWAL_FEES.dai,
       proverTip: ASK.proverTip,
     })
     expect(multiStepExecutor).toHaveBeenCalledWith(deployment)
+    // The fee jar takes the fee and the speed's price, and the portal takes no tip.
     expect(priceOnExecutor).toHaveBeenCalledWith(
       expect.anything(),
-      expect.anything(),
       { executor, portal: RETIRED.portal, token: RETIRED.token, feeJar: deployment.feeJar },
-      expect.objectContaining({ fee: 10n ** 17n }),
+      expect.objectContaining({ fee: WITHDRAWAL_FEES.dai! + ASK.proverTip, proverTip: 0n }),
     )
   })
 })

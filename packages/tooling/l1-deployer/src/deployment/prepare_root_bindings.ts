@@ -11,8 +11,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import path from 'node:path';
 import { type Hex, createPublicClient, getContractAddress, http } from 'viem';
 
+import type { ClaimFpcContracts } from '../bridge/derive_claim_fpc_address.js';
 import { publishL2Broadcaster } from '../channel/deploy_l2_broadcaster.js';
 import { type FeaturePins, readFeaturePin, withPinFork } from '../feature/feature_pins.js';
+import { readFundedFeesSeed } from '../fees/fees.js';
+import { readRelaySeed } from '../fees/relay_seed.js';
 import {
   bytes32,
   cleanCommit,
@@ -29,6 +32,7 @@ import {
   moduleContractAddresses,
   prepareRootInputs,
   rootBridgesFile,
+  rootClaimFpcContracts,
   rootInputs,
   rootResources,
   rootSelection,
@@ -215,7 +219,10 @@ export async function publishRootL2(args: string[]): Promise<void> {
   requireValue(selectionFile && directory && extra.length === 0, 'usage: publish_root_l2 SELECTION_JSON OUTPUT_DIR');
   const out = requireIgnoredOutput(directory, 'root binding directory');
   mkdirSync(out, { recursive: true });
-  const { selection } = rootSelection(parseJson(readFileSync(selectionFile), 'root selection'));
+  const { selection, environment, feesId } = rootSelection(parseJson(readFileSync(selectionFile), 'root selection'));
+  // A person writes these seeds, so a run that lacks one stops before it sends anything.
+  readFundedFeesSeed(environment, feesId);
+  readRelaySeed(environment, feesId);
   const channel = selection.channel;
   if (channel != null) {
     writeJson(path.join(out, 'broadcaster.json'), await publishL2Broadcaster(stringField(channel, 'channel ID')));
@@ -248,6 +255,7 @@ export async function prepareRootBindings(args: string[]): Promise<void> {
       nameCores: {} as Record<string, FeaturePins>,
       forwardingTables: {} as Record<string, string>,
       fees: null as { thresholdSetter: string; feePool: string } | null,
+      claimFpc: null as ClaimFpcContracts | null,
     };
     const prepared = await rootInputs(selection, bindings, bucket);
     const vars = path.join(temporary, 'root.ethpvars');
@@ -270,6 +278,8 @@ export async function prepareRootBindings(args: string[]): Promise<void> {
       thresholdSetter: moduleContractAddresses(spec, resources, 'fees', 'feeJarThresholdSetter').main!,
       feePool: moduleContractAddresses(spec, resources, 'fees', 'feePool').main!,
     };
+    // So does the address of a ClaimFPC on the contracts that its config names.
+    bindings.claimFpc = rootClaimFpcContracts(spec, resources, prepared.evidence.accounts, prepared.fees.relay.ledger);
     writeJson(path.join(out, 'bindings.json'), { ...bindings, sourceCommit });
   } finally {
     rmSync(temporary, { recursive: true, force: true });

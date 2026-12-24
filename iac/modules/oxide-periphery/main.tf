@@ -1,5 +1,5 @@
-# The Oxide periphery's services for one wallet target: the resolver gateway, the relayers and the L1 observer,
-# with the target's OTel collector. Every AWS name starts with zkmoney- and follows the target, because the dev and
+# The Oxide periphery's services for one wallet target: the resolver gateway, the aztec-relay relayers with their
+# prover nodes and the L1 observer, with the target's OTel collector. Every AWS name starts with zkmoney- and follows the target, because the dev and
 # devnext targets share an account with oxide's own v6-dev and devnext stacks. Metrics keep the Oxide environment.
 
 terraform {
@@ -66,7 +66,7 @@ module "resolver" {
   permissions_boundary_arn   = var.permissions_boundary_arn
 }
 
-module "relayer" {
+module "aztec_relayer" {
   source   = "./relayer"
   for_each = var.relayers
 
@@ -76,13 +76,13 @@ module "relayer" {
   relayer_id               = each.key
   ssm_prefix               = var.ssm_prefix
   image_digest             = each.value.image_digest
-  portal                   = each.value.portal
-  major_version            = each.value.major_version
-  rollup_version           = each.value.rollup_version
-  manifest_url             = each.value.manifest_url
-  policy                   = each.value.policy
+  relay_ledger             = each.value.relay_ledger
+  relay_vault              = each.value.relay_vault
+  oxide_withdrawer         = each.value.oxide_withdrawer
+  enclave_url              = each.value.enclave_url
   aztec_node_url_parameter = each.value.aztec_node_url_parameter
-  allow_unprofitable       = var.relayer_allow_unprofitable
+  prover                   = each.value.prover
+  aztec_network            = var.aztec_network
   alarm_topic_arn          = var.alarm_topic_arn
 
   network = {
@@ -90,10 +90,9 @@ module "relayer" {
     public_subnet_ids  = local.network.public_subnet_ids
     service_subnet_ids = local.network.private_subnet_ids
   }
-  repository                 = { url = module.image["oxide-relayer"].url, arn = module.image["oxide-relayer"].arn }
+  repository                 = { url = module.image["aztec-relayer"].url, arn = module.image["aztec-relayer"].arn }
   shared_secret_arns         = local.shared_secret_arns
   shared_secrets_kms_key_arn = aws_kms_key.shared_secrets.arn
-  otel_collector             = local.otel_collector
   permissions_boundary_arn   = var.permissions_boundary_arn
 }
 
@@ -113,10 +112,10 @@ module "otel_collector" {
   # The root tags every resource of a target with peripheryTarget (iac/oxide-periphery/main.tf).
   aws_metrics_search_tag = { key = "peripheryTarget", value = var.target }
 
+  # The relayers publish no OTel metrics: their hosts write their health to CloudWatch themselves.
   producer_security_group_ids = merge(
     { "l1-observer" = module.l1_observer.security_group_id },
     var.resolver == null ? {} : { "resolver-gateway" = module.resolver[0].gateway_security_group_id },
-    { for id in keys(var.relayers) : "relayer-${id}" => module.relayer[id].relayer_security_group_id },
   )
 
   alarm_sns_topic_arn       = var.alarm_topic_arn

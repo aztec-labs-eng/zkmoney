@@ -14,8 +14,6 @@ export function haltId(record: MetadataMigrationRecord): string {
     record.halt ?? "none",
     record.haltedIn ?? "unknown",
     `bootstrap:${tx(record.bootstrapTx, record.bootstrapStatus)}`,
-    `subscription:${tx(record.subscriptionTx, record.subscriptionStatus)}`,
-    `allowance:${record.allowance}`,
     `funds:${record.fundsSent ? "sent" : "none"}`,
   ].join("/")
 }

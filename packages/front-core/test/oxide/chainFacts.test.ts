@@ -2,7 +2,7 @@
 /** The page's manifest reads: one fetch serves the tuple and the table, each kept as long as it holds. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Network } from "@obsidion/core/constants"
-import { pinnedOxideDeployment } from "@obsidion/core/oxide"
+import { OxideManifestValidationError, pinnedOxideDeployment } from "@obsidion/core/oxide"
 import {
   ASSET_TUPLE_TIMEOUT_MS,
   createChainFacts,
@@ -188,6 +188,71 @@ describe("createChainFacts", () => {
     const tuple = await reads.portalTuple(PORTAL.toUpperCase().replace("0X", "0x")).read()
     expect(await reads.portalTuple(PORTAL).read()).toBe(tuple)
     expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("on mainnet", () => {
+  const EARLIER_MANIFEST = "https://oxide.example/earlier.json"
+  const EARLIER_PORTAL = address("b5")
+  const RELAY = {
+    relayLedger: `0x${"a1".repeat(32)}`,
+    relayExecutor: address("c1"),
+    oxideWithdrawer: address("d1"),
+  }
+  /** A deployment on `rollupVersion` that the mainnet gate accepts, with `fields`. */
+  const published = (label: string, rollupVersion: string, portal: string, fields = {}) => ({
+    ...manifest.deployments[0]!,
+    label,
+    rollupVersion,
+    nameRegistry: address("e1"),
+    accountFactory: address("e2"),
+    namePortal: address("e3"),
+    resolverOperator: address("e4"),
+    resolverGatewayUrl: "https://resolver.example/{sender}/{data}.json",
+    bridges: [
+      {
+        token: FEE_TOKEN,
+        portal,
+        l2Token: `0x${"a1".repeat(32)}`,
+        plainWithdrawalExecutor: address("e5"),
+      },
+    ],
+    ...fields,
+  })
+  /** The facts of a page whose manifest lists `deployments`, with an earlier generation's beside it. */
+  const mainnetFacts = (deployments: ReturnType<typeof published>[]) => {
+    const earlier = [published("v5", "5", EARLIER_PORTAL)]
+    fetchMock.mockImplementation(async (url) =>
+      Response.json({
+        schemaVersion: "5",
+        deployments: url === EARLIER_MANIFEST ? earlier : deployments,
+      }),
+    )
+    return createChainFacts(
+      {
+        ...config,
+        network: Network.MAINNET,
+        sourceRollups: [{ manifestUrl: EARLIER_MANIFEST, pins: [{ portal: EARLIER_PORTAL }] }],
+      },
+      chainDeps(L1_RPC_URL),
+    )
+  }
+
+  it("reads the deployments from before the relay contracts", async () => {
+    const reads = mainnetFacts([
+      published("v6", "6", PORTAL, RELAY),
+      published("v6-before", "6", address("b6")),
+    ])
+    expect((await reads.oxideTuple.read()).relayExecutor).toBe(RELAY.relayExecutor)
+    const sources = await reads.retiredRollupSources.read()
+    expect(sources.map(({ portal }) => portal)).toEqual([EARLIER_PORTAL])
+    const deployments = await reads.manifestDeployments.read()
+    expect(deployments.map(({ label }) => label)).toEqual(["v6", "v6-before"])
+  })
+
+  it("refuses its own deployment without the relay contracts", async () => {
+    const reads = mainnetFacts([published("v6", "6", PORTAL)])
+    await expect(reads.oxideDeployment.read()).rejects.toThrow(OxideManifestValidationError)
   })
 })
 

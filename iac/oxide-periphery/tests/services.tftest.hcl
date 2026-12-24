@@ -152,8 +152,8 @@ run "dev_names_match_the_backend" {
     error_message = "The target's facts or SSM path moved."
   }
   assert {
-    condition     = local.relayer_allow_unprofitable == true && jsonencode(local.l1_observer_token_symbols) == jsonencode(["TST", "sUSDS"])
-    error_message = "The target's relayer or observer settings changed."
+    condition     = jsonencode(local.l1_observer_token_symbols) == jsonencode(["TST", "sUSDS"])
+    error_message = "The target's observer settings changed."
   }
   assert {
     condition     = local.global_otel_endpoint == "https://otel.aztec-labs.com"
@@ -203,8 +203,8 @@ run "devnext_names_match_the_backend" {
     error_message = "The target's facts or SSM path moved."
   }
   assert {
-    condition     = local.relayer_allow_unprofitable == true && jsonencode(local.l1_observer_token_symbols) == jsonencode([])
-    error_message = "The target's relayer or observer settings changed."
+    condition     = jsonencode(local.l1_observer_token_symbols) == jsonencode([])
+    error_message = "The target's observer settings changed."
   }
   assert {
     condition     = local.global_otel_endpoint == null
@@ -254,8 +254,8 @@ run "staging_names_match_the_backend" {
     error_message = "The target's facts or SSM path moved."
   }
   assert {
-    condition     = local.relayer_allow_unprofitable == true && jsonencode(local.l1_observer_token_symbols) == jsonencode([])
-    error_message = "The target's relayer or observer settings changed."
+    condition     = jsonencode(local.l1_observer_token_symbols) == jsonencode([])
+    error_message = "The target's observer settings changed."
   }
   assert {
     condition     = local.global_otel_endpoint == "https://otel.aztec-labs.com"
@@ -305,8 +305,8 @@ run "prod_names_match_the_backend" {
     error_message = "The target's facts or SSM path moved."
   }
   assert {
-    condition     = local.relayer_allow_unprofitable == false && jsonencode(local.l1_observer_token_symbols) == jsonencode([])
-    error_message = "The target's relayer or observer settings changed."
+    condition     = jsonencode(local.l1_observer_token_symbols) == jsonencode([])
+    error_message = "The target's observer settings changed."
   }
   assert {
     condition     = local.global_otel_endpoint == "https://otel.aztec-labs.com"
@@ -334,8 +334,8 @@ run "records_keep_every_service" {
   override_data {
     target = data.aws_ssm_parameters_by_path.release
     values = {
-      names  = ["/obsidion/dev/facts/oxide-periphery/dev/release/l1-observer", "/obsidion/dev/facts/oxide-periphery/dev/release/relayer/rly-a"]
-      values = ["{\"image_digest\":\"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"manifest_url\":\"https://cdn.dev.zk.money/manifest/v6/v6-dev/releases.json\"}", "{\"aztec_node_url_parameter\":\"/obsidion/dev/oxide-periphery/dev/deploy/AZTEC_NODE_URL\",\"image_digest\":\"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"major_version\":\"1\",\"manifest_url\":\"https://cdn.dev.zk.money/manifest/v6/v6-dev/releases.json\",\"policy\":{\"excludePortals\":null,\"payoutTokens\":null},\"portal\":\"0x5555555555555555555555555555555555555555\",\"rollup_version\":\"7\"}"]
+      names  = ["/obsidion/dev/facts/oxide-periphery/dev/release/l1-observer", "/obsidion/dev/facts/oxide-periphery/dev/release/aztec-relayer/rly-a", "/obsidion/dev/facts/oxide-periphery/dev/release/relayer/rly-old"]
+      values = ["{\"image_digest\":\"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"manifest_url\":\"https://cdn.dev.zk.money/manifest/v6/v6-dev/releases.json\"}", "{\"aztec_node_url_parameter\":null,\"enclave_url\":\"https://enclave.dev.zk.money\",\"image_digest\":\"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"oxide_withdrawer\":\"0x6666666666666666666666666666666666666666\",\"prover\":{\"agents\":4,\"data_volume_gb\":500,\"instance_type\":\"c7i.8xlarge\",\"proof_submission_target\":\"0x7777777777777777777777777777777777777777\",\"proving_seconds\":600,\"rollup_version\":\"7\"},\"relay_ledger\":\"0x1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e\",\"relay_vault\":\"0x5555555555555555555555555555555555555555\"}", "{\"aztec_node_url_parameter\":\"/obsidion/dev/oxide-periphery/dev/deploy/AZTEC_NODE_URL\",\"image_digest\":\"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"major_version\":\"1\",\"manifest_url\":\"https://cdn.dev.zk.money/manifest/v6/v6-dev/releases.json\",\"policy\":{\"excludePortals\":null,\"payoutTokens\":null},\"portal\":\"0x5555555555555555555555555555555555555555\",\"rollup_version\":\"7\"}"]
     }
   }
   assert {
@@ -347,8 +347,16 @@ run "records_keep_every_service" {
     error_message = "The recorded relayer is kept, named after the target, with the Oxide environment on its metrics."
   }
   assert {
-    condition     = aws_ssm_parameter.relayer_release["rly-a"].value == local.recorded["relayer/rly-a"] && aws_ssm_parameter.release["l1-observer"].value == local.recorded["l1-observer"]
+    condition     = output.relayers["rly-a"].relayer_address_parameter_name == "/obsidion/dev/oxide-periphery/dev/deploy/rly-a/RELAYER_L1_ADDRESS" && output.relayers["rly-a"].prover_log_group_name == "/zkmoney/relayer/dev/rly-a/prover" && contains(output.relayers["rly-a"].alarm_names, "zkmoney-relayer-dev-rly-a-prover-process-unhealthy")
+    error_message = "The relayer's prover node reads the address the deployer seeds, and has its own log group and alarms."
+  }
+  assert {
+    condition     = aws_ssm_parameter.aztec_relayer_release["rly-a"].value == local.recorded["aztec-relayer/rly-a"] && aws_ssm_parameter.release["l1-observer"].value == local.recorded["l1-observer"]
     error_message = "A run that sets no release rewrites no record."
+  }
+  assert {
+    condition     = local.draining_relayer_ids == ["rly-old"] && keys(aws_ssm_parameter.release) == ["l1-observer"] && keys(aws_ssm_parameter.aztec_relayer_release) == ["rly-a"]
+    error_message = "A draining oxide-relayer's record gets no relayer and no managed record."
   }
 }
 
@@ -361,12 +369,12 @@ run "a_release_changes_only_its_own_record" {
   override_data {
     target = data.aws_ssm_parameters_by_path.release
     values = {
-      names  = ["/obsidion/dev/facts/oxide-periphery/dev/release/l1-observer", "/obsidion/dev/facts/oxide-periphery/dev/release/relayer/rly-a"]
-      values = ["{\"image_digest\":\"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"manifest_url\":\"https://cdn.dev.zk.money/manifest/v6/v6-dev/releases.json\"}", "{\"aztec_node_url_parameter\":\"/obsidion/dev/oxide-periphery/dev/deploy/AZTEC_NODE_URL\",\"image_digest\":\"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"major_version\":\"1\",\"manifest_url\":\"https://cdn.dev.zk.money/manifest/v6/v6-dev/releases.json\",\"policy\":{\"excludePortals\":null,\"payoutTokens\":null},\"portal\":\"0x5555555555555555555555555555555555555555\",\"rollup_version\":\"7\"}"]
+      names  = ["/obsidion/dev/facts/oxide-periphery/dev/release/l1-observer", "/obsidion/dev/facts/oxide-periphery/dev/release/aztec-relayer/rly-a", "/obsidion/dev/facts/oxide-periphery/dev/release/relayer/rly-old"]
+      values = ["{\"image_digest\":\"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"manifest_url\":\"https://cdn.dev.zk.money/manifest/v6/v6-dev/releases.json\"}", "{\"aztec_node_url_parameter\":null,\"enclave_url\":\"https://enclave.dev.zk.money\",\"image_digest\":\"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"oxide_withdrawer\":\"0x6666666666666666666666666666666666666666\",\"prover\":{\"agents\":4,\"data_volume_gb\":500,\"instance_type\":\"c7i.8xlarge\",\"proof_submission_target\":\"0x7777777777777777777777777777777777777777\",\"proving_seconds\":600,\"rollup_version\":\"7\"},\"relay_ledger\":\"0x1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e\",\"relay_vault\":\"0x5555555555555555555555555555555555555555\"}", "{\"aztec_node_url_parameter\":\"/obsidion/dev/oxide-periphery/dev/deploy/AZTEC_NODE_URL\",\"image_digest\":\"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"major_version\":\"1\",\"manifest_url\":\"https://cdn.dev.zk.money/manifest/v6/v6-dev/releases.json\",\"policy\":{\"excludePortals\":null,\"payoutTokens\":null},\"portal\":\"0x5555555555555555555555555555555555555555\",\"rollup_version\":\"7\"}"]
     }
   }
   assert {
-    condition     = aws_ssm_parameter.release["l1-observer"].value == jsonencode(var.l1_observer) && aws_ssm_parameter.relayer_release["rly-a"].value == local.recorded["relayer/rly-a"]
+    condition     = aws_ssm_parameter.release["l1-observer"].value == jsonencode(var.l1_observer) && aws_ssm_parameter.aztec_relayer_release["rly-a"].value == local.recorded["aztec-relayer/rly-a"]
     error_message = "The observer's record takes the new release, the relayer's stays."
   }
 }
@@ -375,18 +383,50 @@ run "a_release_given_again_equals_its_record" {
   command = plan
   variables {
     environment = "dev"
-    relayers    = { "rly-a" = { image_digest = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", portal = "0x5555555555555555555555555555555555555555", major_version = "1", rollup_version = "7", manifest_url = "https://cdn.dev.zk.money/manifest/v6/v6-dev/releases.json", aztec_node_url_parameter = "/obsidion/dev/oxide-periphery/dev/deploy/AZTEC_NODE_URL" } }
+    relayers    = { "rly-a" = { image_digest = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", relay_ledger = "0x1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e", relay_vault = "0x5555555555555555555555555555555555555555", oxide_withdrawer = "0x6666666666666666666666666666666666666666", enclave_url = "https://enclave.dev.zk.money", prover = { instance_type = "c7i.8xlarge", data_volume_gb = 500, agents = 4, rollup_version = "7", proof_submission_target = "0x7777777777777777777777777777777777777777", proving_seconds = 600 } } }
   }
   override_data {
     target = data.aws_ssm_parameters_by_path.release
     values = {
-      names  = ["/obsidion/dev/facts/oxide-periphery/dev/release/relayer/rly-a"]
-      values = ["{\"aztec_node_url_parameter\":\"/obsidion/dev/oxide-periphery/dev/deploy/AZTEC_NODE_URL\",\"image_digest\":\"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"major_version\":\"1\",\"manifest_url\":\"https://cdn.dev.zk.money/manifest/v6/v6-dev/releases.json\",\"policy\":{\"excludePortals\":null,\"payoutTokens\":null},\"portal\":\"0x5555555555555555555555555555555555555555\",\"rollup_version\":\"7\"}"]
+      names  = ["/obsidion/dev/facts/oxide-periphery/dev/release/aztec-relayer/rly-a"]
+      values = ["{\"aztec_node_url_parameter\":null,\"enclave_url\":\"https://enclave.dev.zk.money\",\"image_digest\":\"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"oxide_withdrawer\":\"0x6666666666666666666666666666666666666666\",\"prover\":{\"agents\":4,\"data_volume_gb\":500,\"instance_type\":\"c7i.8xlarge\",\"proof_submission_target\":\"0x7777777777777777777777777777777777777777\",\"proving_seconds\":600,\"rollup_version\":\"7\"},\"relay_ledger\":\"0x1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e\",\"relay_vault\":\"0x5555555555555555555555555555555555555555\"}"]
     }
   }
   assert {
-    condition     = local.release["relayer/rly-a"] == local.recorded["relayer/rly-a"]
+    condition     = local.release["aztec-relayer/rly-a"] == local.recorded["aztec-relayer/rly-a"]
     error_message = "Releasing the recorded inputs again plans no change."
+  }
+}
+
+run "a_relayer_cannot_take_a_draining_relayers_id" {
+  command = plan
+  variables {
+    environment = "dev"
+    relayers    = { "rly-old" = { image_digest = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", relay_ledger = "0x1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e", relay_vault = "0x5555555555555555555555555555555555555555", oxide_withdrawer = "0x6666666666666666666666666666666666666666", enclave_url = "https://enclave.dev.zk.money", prover = { instance_type = "c7i.8xlarge", data_volume_gb = 500, agents = 4, rollup_version = "7", proof_submission_target = "0x7777777777777777777777777777777777777777", proving_seconds = 600 } } }
+  }
+  override_data {
+    target = data.aws_ssm_parameters_by_path.release
+    values = {
+      names  = ["/obsidion/dev/facts/oxide-periphery/dev/release/relayer/rly-old"]
+      values = ["{\"aztec_node_url_parameter\":\"/obsidion/dev/oxide-periphery/dev/deploy/AZTEC_NODE_URL\",\"image_digest\":\"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"major_version\":\"1\",\"manifest_url\":\"https://cdn.dev.zk.money/manifest/v6/v6-dev/releases.json\",\"policy\":{\"excludePortals\":null,\"payoutTokens\":null},\"portal\":\"0x5555555555555555555555555555555555555555\",\"rollup_version\":\"7\"}"]
+    }
+  }
+  expect_failures = [aws_ssm_parameter.aztec_relayer_release]
+}
+
+run "a_relayer_without_a_prover_names_its_aztec_node" {
+  command = plan
+  variables {
+    environment = "dev"
+    relayers    = { "rly-a" = { image_digest = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", relay_ledger = "0x1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e", relay_vault = "0x5555555555555555555555555555555555555555", oxide_withdrawer = "0x6666666666666666666666666666666666666666", enclave_url = "https://enclave.dev.zk.money", aztec_node_url_parameter = "/obsidion/dev/oxide-periphery/dev/deploy/AZTEC_NODE_URL" } }
+  }
+  override_data {
+    target = data.aws_ssm_parameters_by_path.release
+    values = { names = [], values = [] }
+  }
+  assert {
+    condition     = output.relayers["rly-a"].prover_instance_id == null && output.relayers["rly-a"].prover_log_group_name == null && length(output.relayers["rly-a"].alarm_names) == 4
+    error_message = "A relayer without a prover node has only its own host and alarms."
   }
 }
 

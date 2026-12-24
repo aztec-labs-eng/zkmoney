@@ -12,6 +12,7 @@ export {
   ACROSS_INPUT_DECIMALS,
   swapWithdrawalAmounts,
   withdrawalOutput,
+  offersReleaseTip,
   withdrawalAmounts,
 } from "./withdrawalAmounts"
 export type { SwapWithdrawalAmounts, WithdrawalAmounts } from "./withdrawalAmounts"

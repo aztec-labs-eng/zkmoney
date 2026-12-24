@@ -9,7 +9,8 @@
   "l1ChainId": 11155111,
   "domain": "dev.zk.money",
   "zkmoneyApi": true,
-  "claimFpcMaxFeePerGas": "1000000000000000",
+  "claimFpcNamePortalRecipient": "0x1178b70122c426a5475f0de3ec664ede98bd1fc228e829c1cd05ae6ad5b92167",
+  "claimFpcMigrationClaimDeadline": "1794082763",
   "shared": {
     "xmtpEnv": "dev",
     "rollupVersion": "679261766"
@@ -135,7 +136,6 @@
       "registryAddress": "0xA0BFb1B494FB49041e5c6e8c2C1BE09cD171c6Ba",
       "registryCodeHash": "0xa6f9db74a1a5cfba93197f11187a697b9ee16f09b1fd9599092e4879e1310439"
     },
-    "allowUnprofitableRelayer": true,
     "sharedSeeds": true,
     "nightly": {
       "features": ["multistep"]

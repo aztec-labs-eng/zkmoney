@@ -1,12 +1,10 @@
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
-import { type Address, type Hex, decodeFunctionData, getAddress, multicall3Abi } from 'viem';
+import { getAddress } from 'viem';
 import { describe, expect, it } from 'vitest';
 
-import { computeIntentSIPAAddress, encodeIntentDeploySIPA } from './intent_sipa.js';
+import { computeIntentSIPAAddress } from './intent_sipa.js';
 import { computeIntentSIPAAddress as computeIntentSIPAEthAddress } from './intent_sipa_address.js';
-import { L1OperationCondition } from './l1_operation_calldata.js';
-import { buildSipaDeployAndSweepOperation } from './sipa_sweep_operation.js';
 
 // The expected addresses are what the intent SIPAFactory's predictSIPA returned on anvil, for a factory deployed at
 // the address.
@@ -49,24 +47,5 @@ describe('computeIntentSIPAAddress', () => {
       forwardingTable: EthAddress.fromString(args.forwardingTable),
     });
     expect(getAddress(address.toString())).toBe(getAddress(expected));
-  });
-});
-
-describe('buildSipaDeployAndSweepOperation', () => {
-  it('batches an intent-factory SIPA deploy with its clone args', () => {
-    const sipa = getAddress(vectors[0].expected);
-    const token = '0x8888888888888888888888888888888888888888';
-    const operation = buildSipaDeployAndSweepOperation({
-      sipa,
-      sweepArgs: { token, relayer: factory, intentData: '0x01', proofs: '0x' },
-      payoutToken: token,
-      condition: L1OperationCondition.balance(EthAddress.fromString(token), EthAddress.fromString(sipa)),
-      sipaFactory: factory,
-      deployArgs: vectors[0].args,
-    });
-    const batch = decodeFunctionData({ abi: multicall3Abi, data: `0x${operation.calldata.toString('hex')}` });
-    const [deploy, sweep] = batch.args![0] as readonly { target: Address; callData: Hex }[];
-    expect(deploy).toMatchObject({ target: getAddress(factory), callData: encodeIntentDeploySIPA(vectors[0].args) });
-    expect(sweep.target).toBe(sipa);
   });
 });

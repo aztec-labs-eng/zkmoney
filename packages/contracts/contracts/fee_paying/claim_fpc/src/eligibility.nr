@@ -2,11 +2,17 @@
 // the Registry's EIP-712 NameClaim digest and the OxideAccountFactory's CREATE2 clone address --
 // so the FPC can verify them in-circuit from public constants plus witnesses.
 
-use aztec::protocol::{address::AztecAddress, traits::ToField};
+use aztec::protocol::{
+    address::AztecAddress,
+    hash::poseidon2_hash_with_separator,
+    traits::{FromField, ToField},
+};
 use keccak256::keccak256;
 
-global BINDING_PREFIX: str<22> = "OBSIDION_L2_BINDING_V1";
-global NAME_CLAIM_TYPE: str<78> = "NameClaim(bytes32 nameHash,address userAddress,uint256 nonce,uint256 deadline)";
+pub global DOM_SEP__NAME_CLAIM_NONCE: u32 = 1242;
+
+global NAME_CLAIM_TYPE: str<78> =
+    "NameClaim(bytes32 nameHash,address userAddress,uint256 nonce,uint256 deadline)";
 
 /// Ethereum address of an uncompressed secp256k1 pubkey: keccak(x || y)[12..32].
 pub fn eth_address_from_pubkey(pub_key_x: [u8; 32], pub_key_y: [u8; 32]) -> [u8; 20] {
@@ -111,19 +117,24 @@ pub fn name_claim_digest(
     keccak256(digest_preimage, 66)
 }
 
-/// The message the user's bootstrap key signs to bind their L2 account:
-/// keccak("OBSIDION_L2_BINDING_V1" || l2_address_be32).
-pub fn binding_digest(user: AztecAddress) -> [u8; 32] {
-    let mut preimage: [u8; 54] = [0; 54];
-    let prefix = BINDING_PREFIX.as_bytes();
-    for i in 0..22 {
-        preimage[i] = prefix[i];
+/// The nonce of a NameClaim that admits `user`. L1 only checks that a claim's nonce is unused, so the wallet picks
+/// it, and a claim with this nonce can open an allowance for `user` alone. `r` keeps the nonce from naming the user
+/// in public, and only the wallet that asked for the claim knows it.
+pub fn name_claim_nonce(user: AztecAddress, r: Field) -> [u8; 32] {
+    poseidon2_hash_with_separator([user.to_field(), r], DOM_SEP__NAME_CLAIM_NONCE).to_be_bytes()
+}
+
+/// Whether the big-endian `value` is at most `max`.
+pub fn bytes32_at_most(value: [u8; 32], max: u64) -> bool {
+    let mut high_is_zero = true;
+    for i in 0..24 {
+        high_is_zero &= value[i] == 0;
     }
-    let user_bytes: [u8; 32] = user.to_field().to_be_bytes();
-    for i in 0..32 {
-        preimage[22 + i] = user_bytes[i];
+    let mut low: u64 = 0;
+    for i in 24..32 {
+        low = low * 256 + value[i] as u64;
     }
-    keccak256(preimage, 54)
+    high_is_zero & (low <= max)
 }
 
 /// A Field holding a 20-byte big-endian ETH address -> bytes.
@@ -155,4 +166,49 @@ pub fn eth_address_to_field(addr: [u8; 20]) -> Field {
         f = f * 256 + addr[i] as Field;
     }
     f
+}
+
+// -- tests -------------------------------------------------------------------
+
+fn bytes32_of(low: u64) -> [u8; 32] {
+    let bytes: [u8; 32] = (low as Field).to_be_bytes();
+    bytes
+}
+
+#[test]
+fn a_value_up_to_the_bound_is_at_most_it() {
+    assert(bytes32_at_most(bytes32_of(0), 1794082763));
+    assert(bytes32_at_most(bytes32_of(1794082763), 1794082763));
+    assert(!bytes32_at_most(bytes32_of(1794082764), 1794082763));
+}
+
+#[test]
+fn the_largest_u64_is_at_most_itself() {
+    assert(bytes32_at_most(bytes32_of(0xffffffffffffffff), 0xffffffffffffffff));
+}
+
+#[test]
+fn a_value_past_64_bits_is_above_every_bound() {
+    // Its low 8 bytes are zero, so only the high bytes can refuse it.
+    let mut value = [0; 32];
+    value[23] = 1;
+    assert(!bytes32_at_most(value, 0xffffffffffffffff));
+    value = [0; 32];
+    value[0] = 1;
+    assert(!bytes32_at_most(value, 0xffffffffffffffff));
+}
+
+#[test]
+fn the_nonce_matches_the_typescript_builder() {
+    // packages/sdk/test/feePaymentMethod/claimFpc/nameClaimNonce.test.ts derives the same nonce.
+    let expected: Field = 0x0d15188575bcba3f3b8de88f2f875c3905443aedc92065d437224114cca377af;
+    assert_eq(name_claim_nonce(AztecAddress::from_field(0x1234), 7), expected.to_be_bytes());
+}
+
+#[test]
+fn the_nonce_binds_the_user_and_the_blinding() {
+    let user = AztecAddress::from_field(0x1234);
+    let nonce = name_claim_nonce(user, 7);
+    assert(name_claim_nonce(AztecAddress::from_field(0x1235), 7) != nonce);
+    assert(name_claim_nonce(user, 8) != nonce);
 }

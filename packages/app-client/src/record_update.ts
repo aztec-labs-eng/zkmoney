@@ -1,5 +1,4 @@
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
-import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import {
   CANONICAL_ENTRY_POINT_V08,
@@ -8,15 +7,8 @@ import {
   computeUserOpHash,
   getAccountNonce,
 } from '@obsidion/l1-contracts/entrypoint.js';
-import {
-  type Call,
-  type R1PublicKeyArg,
-  type WebAuthnAuthArg,
-  encodeExecuteBatch,
-  encodeR1UserOpSignature,
-  getAuthKeys,
-} from '@obsidion/l1-contracts/account.js';
-import { EntryPointAbi, ErrorsAbi, NamePortalAbi } from '@obsidion/l1-contracts/artifacts.js';
+import { type Call, type R1PublicKeyArg, encodeExecuteBatch, getAuthKeys } from '@obsidion/l1-contracts/account.js';
+import { EntryPointAbi, NamePortalAbi } from '@obsidion/l1-contracts/artifacts.js';
 import {
   type UserRecordArg,
   encodeSetUserRecord,
@@ -24,21 +16,16 @@ import {
 } from '@obsidion/l1-contracts/account_metadata_registry.js';
 import { readAccountMetadataRegistry, readRegistrationController } from '@obsidion/l1-contracts/name_registry.js';
 import { readMetadataStateHash } from '@obsidion/l1-contracts/registration_controller.js';
-import { type BroadcastL1Operation, L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
 
 import {
   type Address,
-  BaseError,
   type Hex,
   type Log,
   type PublicClient,
-  decodeErrorResult,
   encodeFunctionData,
-  hexToBigInt,
   hexToBytes,
   isAddressEqual,
   parseEventLogs,
-  slice,
 } from 'viem';
 
 /**
@@ -81,13 +68,13 @@ export type RecordUpdateResult =
 /**
  * A record update of `owner` for the migration to `rollupVersion`: one user operation writes `record` to the current
  * metadata registry and notifies `namePortalRecipient` through the name portal. Its fees are zero and it has no
- * paymaster, so the account pays nothing. The relayer gets no payout.
+ * paymaster, so the account pays nothing.
  *
  * - There is no on-chain check that the record did not change since the build, so a pending update can overwrite a
  *   newer record. Send one record update for each account at a time, and serialize every user operation of the account
  *   on nonce key 0, passkey additions included.
- * - `namePortalRecipient` must be the ClaimFPC of the destination: the gate of its registered rail consumes the
- *   notification. The builder cannot check that.
+ * - `namePortalRecipient` must be the recipient that the ClaimFPC of the destination is configured with: the gate of
+ *   its registered rail reads the notification. The builder cannot check that.
  * - `write` defaults to `setUserRecord`. A registry of another schema needs its own `write`; its address alone does
  *   not show the schema.
  *
@@ -187,49 +174,9 @@ export function configuredChainId(publicClient: PublicClient): number {
 }
 
 /**
- * The L1 operation that runs a signed record update, for a broadcast with an immediate condition. It pays no payout.
- * `target` is the contract that the relayer calls: the canonical EntryPoint.
- *
- * It simulates the update first and throws when it would fail: the account call, with the gas that the signed
- * operation gives it, and the signed `handleOps`, which checks the signature and the nonce. The chain can still change
- * before the relay, so check the result with `readRecordUpdateResult`.
- */
-export async function buildRecordUpdateOperation(
-  publicClient: PublicClient,
-  update: RecordUpdate,
-  assertion: WebAuthnAuthArg,
-  args: { target: Address; payoutToken: Address },
-): Promise<BroadcastL1Operation> {
-  const { owner, userOp } = update;
-  // The low 16 bytes of `accountGasLimits` hold the call gas limit.
-  const callGasLimit = hexToBigInt(slice(userOp.accountGasLimits, 16));
-  await simulate(
-    'account call',
-    publicClient.call({
-      account: CANONICAL_ENTRY_POINT_V08,
-      to: owner,
-      data: userOp.callData,
-      gas: callGasLimit + intrinsicGas(userOp.callData),
-    }),
-  );
-  const calldata = encodeFunctionData({
-    abi: EntryPointAbi,
-    functionName: 'handleOps',
-    args: [[{ ...userOp, signature: encodeR1UserOpSignature(update.keyIndex, assertion) }], owner],
-  });
-  await simulate('signed operation', publicClient.call({ to: CANONICAL_ENTRY_POINT_V08, data: calldata }));
-  return {
-    target: EthAddress.fromString(args.target),
-    payoutToken: EthAddress.fromString(args.payoutToken),
-    calldata: Buffer.from(calldata.slice(2), 'hex'),
-    condition: L1OperationCondition.immediate(),
-  };
-}
-
-/**
  * Reads what the chain shows about `update`, from `logs` (for example a receipt's) or from the logs since `fromBlock`.
  * The EntryPoint reports an account call that fails without a revert of the relayer's transaction, and the nonce is
- * used anyway. Stop on `failed`, and start the refunds only after `succeeded` with `recordHeld`.
+ * used anyway. Stop on `failed`.
  */
 export async function readRecordUpdateResult(
   publicClient: PublicClient,
@@ -321,32 +268,6 @@ async function logsOfExecution(publicClient: PublicClient, update: RecordUpdate,
   return (await publicClient.getTransactionReceipt({ hash: execution.transactionHash })).logs;
 }
 
-/** Awaits a simulation call, and throws with the decoded error when it reverts. */
-async function simulate(label: string, call: Promise<unknown>): Promise<void> {
-  try {
-    await call;
-  } catch (err) {
-    const data = err instanceof BaseError ? revertData(err) : undefined;
-    throw new Error(`The record update's ${label} reverts: ${data ? decodeRevert(data) : String(err)}`, {
-      cause: err,
-    });
-  }
-}
-
-function revertData(err: BaseError): Hex | undefined {
-  const found = err.walk(e => typeof (e as { data?: unknown }).data === 'string') as { data?: Hex } | null;
-  return found?.data;
-}
-
-function decodeRevert(data: Hex): string {
-  try {
-    const { errorName, args } = decodeErrorResult({ abi: [...EntryPointAbi, ...ErrorsAbi], data });
-    return `${errorName}(${(args ?? []).map(String).join(', ')})`;
-  } catch {
-    return data;
-  }
-}
-
 /** The intrinsic gas of a call with `data`: the base cost and the calldata cost. */
 export function intrinsicGas(data: Hex): bigint {
   const bytes = hexToBytes(data);
@@ -363,14 +284,21 @@ function sameKey(a: R1PublicKeyArg, b: R1PublicKeyArg): boolean {
 }
 
 /**
- * The verification gas limit of a passkey user operation. A WebAuthn signature check used 27k in a test with the
- * P-256 precompile, and 268k in Solidity without it. The limit is about 1.5 times the larger.
+ * The verification gas limit of a passkey user operation: twice the 60k that the validation phase of a WebAuthn
+ * signature uses with the P-256 precompile. The EntryPoint reserves the whole limit, so a relay's gas limit holds it.
+ * `PasskeyUserOpGasTest` measures it.
  */
-export const USER_OP_VERIFICATION_GAS = 400_000n;
+export const USER_OP_VERIFICATION_GAS = 120_000n;
 
 /**
- * The call gas limit of a record update. In a test, an overwrite of the record and `notify` used 129k, and a first
- * write into a registry with one more field and `notify` used 240k. The limit is 2.5 times the larger. A higher limit
- * costs the account nothing at zero fees, but a lower one makes the account call fail and uses the nonce.
+ * The verification gas limits that a signed passkey addition can carry: {@link USER_OP_VERIFICATION_GAS}, and the
+ * 400k of an addition that a wallet up to 2026-12 signed and left pending.
  */
-export const RECORD_UPDATE_CALL_GAS = 600_000n;
+export const ADD_PASSKEY_VERIFICATION_GAS_LIMITS: readonly bigint[] = [USER_OP_VERIFICATION_GAS, 400_000n];
+
+/**
+ * The call gas limit of a record update: twice the 236k that a first write into a registry and `notify` need. An
+ * overwrite needs 140k. The EntryPoint reserves the whole limit, and a lower one makes the account call fail and uses
+ * the nonce. `PasskeyUserOpGasTest` measures it.
+ */
+export const RECORD_UPDATE_CALL_GAS = 480_000n;

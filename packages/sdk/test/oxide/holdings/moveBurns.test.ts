@@ -41,7 +41,7 @@ async function burnOf(
     from: AztecAddress.fromNumberUnsafe(2),
     amount: 1_000n,
     proverTip: 1n,
-    relayerTip: 2n,
+    fee: 2n,
     recovery: { salt: new Fr(3n), account: `0x${"0a".repeat(20)}` as Address },
     recoveryMemo: memo,
   })

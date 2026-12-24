@@ -18,14 +18,14 @@ import {
   withClaimRetry,
 } from "../../src/oxide/accountServiceClient"
 
-describe("account-service preimages", () => {
-  it("builds the service-namespaced preimages, lowercasing hex", () => {
-    expect(DOMAIN_SIGN_PREIMAGE("0xAB", "0xCd")).toBe("OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:0xab:0xcd")
-  })
-})
-
 describe("account-service preimage parity (pinned)", () => {
   // Pinned in BOTH this test and the account-service route test.
+  it("the NameClaim preimage matches the pinned vector, lowercasing hex", () => {
+    expect(DOMAIN_SIGN_PREIMAGE("0xAB", "0xCd", "0xEf")).toBe(
+      "OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:0xab:0xcd:0xef",
+    )
+  })
+
   it("the reservation lookup preimage matches the pinned vector", () => {
     expect(
       DOMAIN_RESERVATION_PREIMAGE("0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf", 1_789_500_000),
@@ -109,6 +109,7 @@ describe("withClaimRetry", () => {
       refusal(409, "name_reserved"),
       refusal(403, "name_blocked"),
       refusal(429, "claim_attempts_exhausted", 600),
+      refusal(409, "claim_nonce_taken"),
       new Error("network down"),
     ]
     for (const err of terminal) {
@@ -152,6 +153,11 @@ describe("AccountServiceClient HTTP", () => {
 
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } })
+  const CLAIM = {
+    nameHash: `0x${"11".repeat(32)}`,
+    userAddress: "0x2222222222222222222222222222222222222222",
+    nonce: `0x${"00".repeat(31)}07`,
+  } as const
 
   it("reads availability from the open route, with no credential", async () => {
     fetchMock.mockResolvedValueOnce(json({ status: "reserved" }))
@@ -244,13 +250,7 @@ describe("AccountServiceClient HTTP", () => {
       now: () => Date.now(),
     })
 
-    await expect(
-      client.signDomain({
-        keyId: "k",
-        nameHash: `0x${"11".repeat(32)}`,
-        userAddress: "0x2222222222222222222222222222222222222222",
-      }),
-    ).rejects.toThrow()
+    await expect(client.signDomain({ keyId: "k", ...CLAIM })).rejects.toThrow()
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
@@ -260,13 +260,7 @@ describe("AccountServiceClient HTTP", () => {
       testMode: true,
       now: () => Date.now(),
     })
-    const err = await client
-      .signDomain({
-        keyId: "k1",
-        nameHash: `0x${"11".repeat(32)}`,
-        userAddress: "0x2222222222222222222222222222222222222222",
-      })
-      .catch((e) => e)
+    const err = await client.signDomain({ keyId: "k1", ...CLAIM }).catch((e) => e)
     expect(err).toMatchObject({
       code: "accountService.refused",
       // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
@@ -300,28 +294,31 @@ describe("AccountServiceClient HTTP", () => {
     expect(JSON.parse(init.body)).toMatchObject({ keyId: owner, owner, nullifier, classIds })
   })
 
-  it("names a testMode NameClaim with the bootstrap subject when one is wired", async () => {
-    fetchMock.mockResolvedValueOnce(
-      json({ signature: "0xsig", nonce: "1", deadline: "9999999999" }),
-    )
-    const subject = "0x2222222222222222222222222222222222222222"
-    const client = new AccountServiceClient("https://acct.test", {
-      testMode: true,
-      now: () => Date.now(),
-      bootstrapProvider: {
-        subject,
-        signClientDataHash: async () => "0xsig" as Hex,
-      },
-    })
+  it("names a NameClaim with the bootstrap subject, and signs it over its nonce outside testMode", async () => {
+    const subject = "0x3333333333333333333333333333333333333333"
+    const signClientDataHash = vi.fn(async (_hash: Uint8Array) => "0xcred" as Hex)
+    /** Asks for CLAIM and returns the credential header the request carried. */
+    const credentialSent = async (testMode: boolean) => {
+      fetchMock.mockResolvedValueOnce(json({ signature: "0xsig", nonce: "7", deadline: "9" }))
+      const client = new AccountServiceClient("https://acct.test", {
+        testMode,
+        now: () => Date.now(),
+        bootstrapProvider: { subject, signClientDataHash },
+      })
+      await client.signDomain(CLAIM)
+      const [url, init] = fetchMock.mock.calls.at(-1)!
+      expect(url).toBe("https://acct.test/domain/sign")
+      expect(JSON.parse(init.body)).toEqual({ keyId: subject, ...CLAIM })
+      return init.headers[BOOTSTRAP_SIGNATURE_HEADER]
+    }
 
-    await client.signDomain({
-      nameHash: `0x${"11".repeat(32)}`,
-      userAddress: "0x3333333333333333333333333333333333333333",
-    })
+    // The testMode gate is a pass-through, so the request goes out unsigned.
+    expect(await credentialSent(true)).toBeUndefined()
+    expect(signClientDataHash).not.toHaveBeenCalled()
 
-    const [, init] = fetchMock.mock.calls[0]
-    expect(JSON.parse(init.body).keyId).toBe(subject)
-    expect(init.headers["x-obsidion-bootstrap-signature"]).toBeUndefined()
+    expect(await credentialSent(false)).toBe("0xcred")
+    const preimage = DOMAIN_SIGN_PREIMAGE(CLAIM.nameHash, CLAIM.userAddress, CLAIM.nonce)
+    expect(signClientDataHash).toHaveBeenCalledWith(sha256(Buffer.from(preimage, "utf-8")))
   })
 
   it("claims a past user with the bootstrap key signing the proof's nullifier and owner", async () => {

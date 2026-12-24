@@ -34,8 +34,7 @@ import {
 import { buildSponsoredTeeOperation } from "../../../src/services/tee/sponsoredTeeOperation.js"
 import { waitForSandboxL1ToL2Message } from "../../../src/utils/helper.js"
 import {
-  classWitnessFor,
-  fixtureRail,
+  fixtureSponsor,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
   nameClaimGate,
@@ -210,16 +209,9 @@ beforeAll(async () => {
     wallet,
     sandbox.accounts[0]!,
     sandbox.sponsoredFeePaymentMethod,
-    await makeTestClaimFpcConfig([openRailSpec({ maxTx: 8 })]),
+    await makeTestClaimFpcConfig([openRailSpec()]),
   )
-  const rail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
-  sponsor = {
-    fpcAddress: fpc.fpcAddress,
-    fpcArtifact: fpc.fpcArtifact,
-    railId: rail.railId,
-    gate: rail.gate,
-    policy: rail.policy,
-  }
+  sponsor = fixtureSponsor(fpc, TEST_RAIL_REGISTERED)
 
   // The payer subscribes to the rail with a send of its own, as tokenService.payer does.
   const from = payer.getAddress()
@@ -265,11 +257,7 @@ beforeAll(async () => {
       },
       resolveSpendMetadata: await payer.makeSpendMetadataResolver(),
       resolveDepositSpendMetadata: await payer.makeDepositSpendMetadataResolver(),
-      operationClassWitnesses: [undefined],
-      accountCall: {
-        call: accountCall,
-        classWitness: await classWitnessFor(await payer.getContractInstance()),
-      },
+      accountCall,
       intentHashes: [intent],
       combinedAuthWitness: await payerSigns.createAuthWit(
         await computeIntentsOnlyAuthWitHash(from, chain, [intent]),
@@ -282,7 +270,6 @@ beforeAll(async () => {
     sendMessagesAs: from,
     additionalScopes: [from, ...op.sendOpts.additionalScopes],
     finalize: op.sendOpts.finalize,
-    fee: op.sendOpts.fee,
   })
 }, TIMEOUT * 3)
 

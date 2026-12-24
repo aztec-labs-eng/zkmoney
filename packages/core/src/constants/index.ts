@@ -465,34 +465,9 @@ export const CLAIM_FPC_FUNDING: Record<
   },
 }
 
-/** Fixed sandbox configure-password (sandbox chains are disposable). Other tiers hold theirs in
- * SSM (`deploy/CLAIM_FPC_PASSWORD`). */
-export const SANDBOX_CLAIM_FPC_PASSWORD = "sandbox-claim-fpc-password-4"
-
 /** Fixed sandbox PasswordFPC password, so the self-funded bootstrap can be exercised on a sandbox
- * chain without an operator secret. Same disposable-chain reasoning as the ClaimFPC one above. */
+ * chain, which is disposable, without an operator secret. */
 export const SANDBOX_FPC_PASSWORD = "sandbox-password-fpc-pw"
-
-/**
- * ClaimFPC flat per-batch gas caps, per dimension — the budget an OPEN sponsorship policy runs on.
- * The deploy prices them (at its fee-per-gas knob) into the `ByAny` policy entry's per-batch
- * `max_fee`, and a sponsored tx under such a policy declares exactly these as its gas limits — the
- * circuit bounds declared gas x declared fee-per-gas against that budget, so the two sides must
- * share one number. (A per-call policy budgets each committed call instead, and its clients declare
- * the per-call inventory: sdk `claimFpcBatchGas.ts`.)
- *
- * Sized to the largest measured shape (a golden-ticket claim with a burn carrying a two-operation
- * registration broadcast, l2 ~2.40M) and the largest per-call inventory sum (paylink deposit plus
- * gift, da ~14.3k), so a per-call policy can replace the open one without moving them. `claimFpcGasInventory.test.ts`
- * asserts they dominate every measured shape and every per-call inventory sum, so a
- * re-measurement that outgrows them fails there instead of in a sponsored send. Worst case per
- * sponsored tx is caps x the config's fee-per-gas ceilings.
- */
-export const CLAIM_FPC_MAX_BATCH_DA_GAS = 16_000
-export const CLAIM_FPC_MAX_BATCH_L2_GAS = 2_450_000
-/** The fee-per-gas a ClaimFPC sponsors at, in both dimensions, when its deploy target sets no
- * `claimFpcMaxFeePerGas`. Above an FPC's fee-per-gas every sponsored tx fails its fee cap. */
-export const CLAIM_FPC_MAX_FEE_PER_GAS = 10n ** 13n
 
 // Every network runs an 18-dec stablecoin (a mintable mock on sandbox/testnet, DAI on
 // mainnet). The resolver + fail-loud guard are retained so a future token with
@@ -532,16 +507,6 @@ export function displayTokenSymbol(symbol: string): string {
 export const PUBLIC_TX_LIMIT_USD = 5_000
 
 /**
- * What every withdrawal offers the relayer that settles it on L1, in the 18-dec token above.
- *
- * It rides the withdrawal's user payload. The portal takes the prover tip, then the plain
- * withdrawal executor pays this tip out of the rest, so the recipient lands `amount - tips`. A tip
- * above what reaches the executor makes the L1 release revert, so the wallet checks it before the
- * burn. Flat rather than proportional at oxide's request.
- */
-export const WITHDRAW_RELAYER_TIP = 100_000_000_000_000_000n
-
-/**
  * The gas price a withdrawal's prover tip is quoted at, as a share of the price read now, in basis
  * points: 1.5x. The prover decides minutes after the burn, and gas can rise in between.
  */
@@ -561,9 +526,9 @@ export const L1_SWEEP_RECHECK_DEPTH = 32
 export const DOM_SEP__GOLDEN_TICKET = 0x474f4c44
 
 /**
- * Dust a golden-ticket SIPA burn keeps above the signed floor, the relayer tip and the prover tip.
- * The SIPA sweeps only above the fee, so this is the slice that actually bridges back to the
- * recipient.
+ * Dust a golden-ticket SIPA burn keeps above the signed floor, the withdrawal fee and the prover
+ * tip. The SIPA sweeps only above the registration's fee, so this is the slice that actually bridges
+ * back to the recipient.
  */
 export const GOLDEN_TICKET_BRIDGE_REMAINDER = 10n ** 16n
 
@@ -597,13 +562,6 @@ export * from "./zkMoneyConstants.js"
 
 // The price feeds that value L1 gas in USD.
 export * from "./ethUsdFeed.js"
-
-/**
- * A relayer tip committed before its L1 operation is broadcast, as a share of the relayer's `minPayout` for
- * the operation now, in basis points. The relayer prices the operation later,
- * when gas may be higher; a tip that does not clear its floor then is deferred, not lost.
- */
-export const L1_OPERATION_TIP_MARGIN_BPS = 11_000n
 
 // ── Local config ─────────────────────────────────────────────────────
 
@@ -644,13 +602,6 @@ export function l1ChainIdForNetwork(network: Network): number {
   if (id === undefined) throw new Error(`l1ChainIdForNetwork: unknown network ${network}`)
   return id
 }
-
-/**
- * Prefix of the bootstrap key's L2 binding message,
- * keccak(L2_BINDING_MESSAGE_PREFIX || l2_address_be32). Must match ClaimFPC's
- * in-circuit BINDING_PREFIX (claim_fpc/src/eligibility.nr).
- */
-export const L2_BINDING_MESSAGE_PREFIX = "OBSIDION_L2_BINDING_V1"
 
 // Keyless public endpoints, used only as the last-resort default when no build supplies its own
 // (VITE_L1_RPC_URL). They are rate-limited — a deployment that reads L1 in
@@ -703,13 +654,16 @@ export const MAINNET_ENS_DOMAIN = "zk.money"
 
 /**
  * The protocol fee a withdrawal on the multi-step executor pays the deployment's fee jar, by the
- * bridge key of the token it burns, in that token's base units. DAI's is 0.1 DAI, and wrapped
- * ether's is 0.00007 ETH.
+ * bridge key of the token it burns, in that token's base units. DAI's is 0.2 DAI, and wrapped
+ * ether's is 0.00014 ETH.
  */
 export const WITHDRAWAL_FEES: Readonly<Record<string, bigint>> = {
-  dai: 10n ** 17n,
-  weth: 7n * 10n ** 13n,
+  dai: 2n * 10n ** 17n,
+  weth: 14n * 10n ** 13n,
 }
+
+/** What a Savings move pays the fee jar, in the token it burns: 0.13 of a dollar, 18 decimals. */
+export const MOVE_FEE_USD = 13n * 10n ** 16n
 
 // ── Service ports ────────────────────────────────────────────────────
 // Default ports for backend services. Each service composes

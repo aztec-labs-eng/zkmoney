@@ -7,74 +7,21 @@ import { PENDING_REGISTRATION_STORAGE_KEY } from "../../../src/storageMigrations
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/memoryBackend"
 import { loadRecords } from "../../../src/engine/store/persistentStore"
+import type { PendingRegistrationRecord } from "../../../src/engine/registration/registrationRecord"
 import {
   createRegistrations,
   registrationSpentLink,
-  type PendingRegistrationRecord,
 } from "../../../src/engine/registration/registrations"
 import { createSipaDeposits, type SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
 import { KEY_SIPA_DEPOSITS } from "../../../src/storageMigrations/sipaDeposits"
+import { ACCOUNT, legacyRecord, NS, open, OPEN, owed, seed } from "./savedRegistrations"
 
-const NS = "obsidion.ns."
-const ACCOUNT = "0x00000000000000000000000000000000000000C3"
 const OTHER_ACCOUNT = "0x00000000000000000000000000000000000000f6"
-const OPEN = "0x00000000000000000000000000000000000000A1" as Address
 const CLOSED = "0x00000000000000000000000000000000000000b2" as Address
 const ARCHIVED = "0x00000000000000000000000000000000000000c4" as Address
 const FOREIGN = "0x00000000000000000000000000000000000000d5" as Address
-const TX = `0x${"cd".repeat(32)}`
+const TX = `0x${"cd".repeat(32)}` as const
 const CORRUPT = "{not json"
-
-const legacyRecord = (
-  over: Partial<PendingRegistrationRecord> = {},
-): PendingRegistrationRecord => ({
-  account: ACCOUNT,
-  tag: "alice",
-  nameHash: `0x${"11".repeat(32)}`,
-  l2Address: `0x${"22".repeat(32)}`,
-  l1ChainId: 1,
-  sipaAddress: OPEN,
-  fee: "10",
-  beneficiary: "0x00000000000000000000000000000000000000d4",
-  depositToken: "0x00000000000000000000000000000000000000e5",
-  broadcast: false,
-  phase: "awaiting_deposit",
-  retries: 0,
-  startTime: 100,
-  ...over,
-})
-
-/** A blob older builds kept, keyed by lowercase account, and the device-wide side keys. */
-function seed(
-  backend: MemoryBackend,
-  records: readonly PendingRegistrationRecord[],
-  side: Record<string, unknown> = {},
-) {
-  backend.entries.set(
-    NS + PENDING_REGISTRATION_STORAGE_KEY,
-    JSON.stringify(Object.fromEntries(records.map((r) => [r.account.toLowerCase(), r]))),
-  )
-  for (const [key, value] of Object.entries(side))
-    backend.entries.set(
-      `webwallet.registration.${key}`,
-      typeof value === "string" ? value : JSON.stringify(value),
-    )
-}
-
-function open(backend: MemoryBackend, account = true) {
-  const page = openDatabase(backend)
-  const db = page.scoped(NS)
-  const deposits = createSipaDeposits({ db, account, now: () => Date.now() })
-  const store = createRegistrations({ db, legacy: page, deposits, account, now: () => Date.now() })
-  const byAddress = async (address: string) =>
-    (await loadRecords(store.view)).find(
-      (r) => r.sipaAddress.toLowerCase() === address.toLowerCase(),
-    )
-  return { db, deposits, store, byAddress }
-}
-
-const owed = async (deposits: ReturnType<typeof open>["deposits"], address: string) =>
-  (await deposits.get(address))?.broadcast
 
 describe("createRegistrations migration", () => {
   it("carries every record, closed ones too, keyed by address and without its retry floor", async () => {
@@ -260,7 +207,6 @@ describe("createRegistrations migration", () => {
 
     it.each([
       ["an unconfirmed tag", {}, {}],
-      ["a published address", { confirmed: [OPEN.toLowerCase()] }, { broadcast: true }],
       [
         "a rail its predecessor spent",
         { confirmed: [OPEN.toLowerCase()] },
@@ -369,7 +315,7 @@ describe("createRegistrations writes", () => {
     const { store, byAddress } = open(backend)
     await store.ready
 
-    const change = await store.apply(OPEN, { type: "funded", fundingTxHash: TX as Address })
+    const change = await store.apply(OPEN, { type: "funded", fundingTxHash: TX })
     expect(change?.first).toContain("fundedAt")
     expect((await byAddress(OPEN))?.phase).toBe("funded")
     expect(await store.apply(OPEN, { type: "funded" })).toBeUndefined()
@@ -401,22 +347,24 @@ describe("createRegistrations writes", () => {
     expect(await store.confirmTag(OPEN)).toBeUndefined()
   })
 
+  const spent = { replaced: { sipaAddress: CLOSED, refunded: false, broadcastSpent: true } }
   it.each([
-    ["a ticket signup", { terms: { deadline: 1, paylinkFunded: true, paylinkId: "l" } }],
-    ["a spent rail", { replaced: { sipaAddress: CLOSED, refunded: false, broadcastSpent: true } }],
-    ["a published address", { broadcast: true }],
-  ])("confirms the tag of %s and owes nothing", async (_, over) => {
+    ["a ticket signup", { terms: { deadline: 1, paylinkFunded: true, paylinkId: "l" } }, undefined],
+    ["a spent rail", spent, undefined],
+    // The open filed its landed broadcast.
+    ["a published address", { broadcast: true }, "landed"],
+  ])("confirms the tag of %s and owes nothing", async (_, over, state) => {
     const backend = memoryBackend()
     seed(backend, [legacyRecord(over as Partial<PendingRegistrationRecord>)])
     const { store, deposits } = open(backend)
     await store.ready
 
     await store.confirmTag(OPEN)
-    expect(await owed(deposits, OPEN)).toBeUndefined()
+    expect((await owed(deposits, OPEN))?.state).toBe(state)
   })
 
   it("starts an address with the rail its closed predecessor spent, and owes it no broadcast", async () => {
-    // The wallet closed the published address itself when it stopped deriving: no session names it.
+    // An older build closed the published address itself when it stopped deriving: no session names it.
     const backend = memoryBackend()
     seed(backend, [legacyRecord({ sipaAddress: CLOSED, broadcast: true, phase: "replaced" })])
     const { store, deposits, byAddress } = open(backend)
@@ -455,7 +403,7 @@ describe("createRegistrations writes", () => {
     expect((await byAddress(OPEN))?.terms).toEqual({ ...link, deadline: 2, fee: "10" })
   })
 
-  it.each([
+  it.each<[string, Partial<PendingRegistrationRecord>, object | undefined]>([
     ["a settled tag", { tagConfirmed: true }, { kind: "registration", state: "queued" }],
     ["a tag still open", {}, undefined],
   ])(
@@ -519,7 +467,10 @@ describe("createRegistrations writes", () => {
 describe("registrationSpentLink", () => {
   const LINK = `0x${"ab".repeat(32)}`
   const ticket = (phase: PendingRegistrationRecord["phase"]) =>
-    legacyRecord({ phase, terms: { feeWaived: true, paylinkFunded: true, paylinkId: LINK } })
+    legacyRecord({
+      phase,
+      terms: { deadline: 1, feeWaived: true, paylinkFunded: true, paylinkId: LINK },
+    })
   const claim = (phase: string) => [{ recipient: OPEN, phase }]
 
   it("spends the link a confirmed signup's claim burned, so its claim is never offered again", () => {

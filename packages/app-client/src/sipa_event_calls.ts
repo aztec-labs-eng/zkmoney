@@ -30,7 +30,7 @@ export interface SipaNotifier {
 }
 
 /**
- * Notify the recipient of a SIPA. Batch the sweep broadcast into the same L2 transaction.
+ * Notify the recipient of a SIPA, whose other devices then find it and its deposit.
  * TODO(benesjan): Fit intentHash into one field and drop this helper and the event above.
  */
 export function notifySipaRecipient(

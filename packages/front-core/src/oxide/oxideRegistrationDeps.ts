@@ -25,11 +25,16 @@ import {
 } from "@obsidion/l1-contracts/name_registry.js"
 import { readR1InstallGas } from "@obsidion/l1-contracts/r1_install.js"
 import { readIsRegistrationFactory } from "@obsidion/l1-contracts/registration_controller.js"
-import type { OxideEnvTuple, RegistrationIntent, RegistrationSchedule } from "@obsidion/core/types"
+import type {
+  OxideEnvTuple,
+  RegistrationIntent,
+  RegistrationSchedule,
+  SipaGeneration,
+} from "@obsidion/core/types"
 import { registrationFloor } from "@obsidion/core/constants"
-import { requireNonZeroL1Address, sipaIntentToken } from "@obsidion/core/oxide"
+import { requireNonZeroL1Address, sipaFactoryFor, sipaIntentToken } from "@obsidion/core/oxide"
 import type { DeploymentScans } from "./resolverOperatorRecords"
-import { sipaOriginOf, type SipaDeposits } from "../engine/deposits/sipaDeposits"
+import { sipaOriginOf, type SipaDeposit, type SipaDeposits } from "../engine/deposits/sipaDeposits"
 import {
   MAX_NONCE,
   SipaSelfResolver,
@@ -40,6 +45,7 @@ import {
   OxideSipaIntent,
   readRegistrationSIPAImplementation,
   sipaFactoryOf,
+  sipaRowKey,
   selectManifestResolverOperator,
   type SipaK1Point,
   type SipaResolverOperatorRecord,
@@ -230,15 +236,15 @@ export async function registrationCommitments(
 
 /**
  * Refuses a manifest whose SIPA factory the live controller does not sweep from. While a redeploy
- * moves the controller before the manifest, every address derived here would revert its sweep with
- * `CallerNotSIPA` and hold its deposit until recovered. The registry names the live controller; the
- * manifest's own pin is stale in exactly that window.
+ * moves the controller before the manifest, every address minted under it would revert its sweep
+ * with `CallerNotSIPA` and hold its deposit until recovered. The registry names the live
+ * controller; the manifest's own pin is stale in exactly that window.
  */
-async function acceptedFactory(
+export async function acceptedFactory(
   publicClient: PublicClient,
   tuple: OxideEnvTuple,
-  sipaFactory: Address,
 ): Promise<void> {
+  const sipaFactory = sipaFactoryOf(tuple, OxideSipaIntent.Registration)
   const registry = requireNonZeroL1Address(tuple.registry, "registry") as Address
   const controller = await readRegistrationController(publicClient, registry)
   if (!(await readIsRegistrationFactory(publicClient, controller, sipaFactory)))
@@ -280,7 +286,7 @@ export function createRegistrationSipaDeriver(deps: {
   let implementationRead: Promise<Address> | undefined
   const registrationImplementation = () => {
     const read = (implementationRead ??= (
-      deps.mints ? acceptedFactory(deps.publicClient, deps.tuple, sipaFactory) : Promise.resolve()
+      deps.mints ? acceptedFactory(deps.publicClient, deps.tuple) : Promise.resolve()
     ).then(() => readRegistrationSIPAImplementation(deps.publicClient, deps.tuple)))
     void bestEffort("unknown", read).then((implementation) => {
       if (implementation === undefined && implementationRead === read)
@@ -368,13 +374,36 @@ const REGISTRATION_IMMUTABLES_ABI = [
 ] as const
 
 /**
+ * Whether the factory `rowKey` names minted `deposit`'s address. Undefined when the record names no
+ * minter, or the table keys its rows by intent.
+ */
+export function sipaMintedBy(
+  deposit: Pick<SipaDeposit, "origin"> | undefined,
+  rowKey: SipaRoute["rowKey"],
+): boolean | undefined {
+  const minter = deposit?.origin?.sipaFactory
+  if (!minter || typeof rowKey !== "string") return undefined
+  return minter.toLowerCase() === rowKey.toLowerCase()
+}
+
+/** `sipaMintedBy` for `deployment`'s registration row; undefined too where it mints none. */
+export function registrationMintedBy(
+  deposit: Pick<SipaDeposit, "origin"> | undefined,
+  deployment: SipaGeneration,
+): boolean | undefined {
+  if (!sipaFactoryFor(deployment, "registration")) return undefined
+  return sipaMintedBy(deposit, sipaRowKey(deployment, OxideSipaIntent.Registration))
+}
+
+/**
  * The detection tick's deposit reads. The address's balance, sweeps and funding come from its record
  * in the deposit rail's store, which the rail's observation keeps current; nothing here reads them
  * from L1. The `floor` is the bar a registration sweep accepts: the schedule (the signed terms when
  * held, else the immutable one read from the chain), so a deposit the sweep would refuse never reads
- * funded. The schedule and the implementation's sweep fee are each read once and cached;
- * a failed read drops its cache, and until it lands the floor stays unknown. The floor is a
- * progress signal — the Registry read is the authoritative confirmation.
+ * funded. The schedule and what the forwarding table's row demands of a committed fee are each read
+ * once and cached; a failed read drops its cache, and until it lands the floor stays unknown. The
+ * floor is a progress signal — the Registry read is the authoritative confirmation. The record's
+ * origin names the factory that minted the address.
  */
 export function createRegistrationDepositReader(deps: {
   publicClient: PublicClient
@@ -413,13 +442,13 @@ export function createRegistrationDepositReader(deps: {
       if (!schedule) immutables = undefined
       return schedule
     }))
-  let sweepFee: Promise<bigint | undefined> | undefined
-  const implementationSweepFee = () =>
-    (sweepFee ??= bestEffort(
+  let rowFee: Promise<bigint | undefined> | undefined
+  const registrationRowFee = () =>
+    (rowFee ??= bestEffort(
       "registration.feeUnread",
       readDepositFee(deps.publicClient, deps.registrationRoute),
     ).then((fee) => {
-      if (fee === undefined) sweepFee = undefined
+      if (fee === undefined) rowFee = undefined
       return fee
     }))
   return {
@@ -443,14 +472,14 @@ export function createRegistrationDepositReader(deps: {
     },
     floor: async (_token, account) => {
       const terms = deps.termsFor?.(account)
-      const [schedule, sweep] = await Promise.all([
+      const [schedule, demanded] = await Promise.all([
         terms
           ? Promise.resolve({ min: terms.minDeposit, fee: terms.fee })
           : registrationImmutables(),
-        implementationSweepFee(),
+        registrationRowFee(),
       ])
-      if (schedule === undefined || sweep === undefined) return undefined
-      if (schedule.fee < sweep) return null
+      if (schedule === undefined || demanded === undefined) return undefined
+      if (schedule.fee < demanded) return null
       return registrationFloor(schedule)
     },
     scheduleFee: () =>
@@ -459,6 +488,7 @@ export function createRegistrationDepositReader(deps: {
           throw new WalletError("unknown", "registration schedule unreadable")
         return schedule.fee
       }),
+    mintedHere: async (sipa) => sipaMintedBy(await recordOf(sipa), deps.registrationRoute.rowKey),
   }
 }
 

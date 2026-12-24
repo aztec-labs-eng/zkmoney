@@ -64,12 +64,12 @@ const CLASS_IDS: Record<string, string> = {
   noticeboard: CLASS(12),
 }
 
-const POLICY_MANIFEST = {
-  version: 2,
-  depth: 6,
+const CONFIG = {
+  relayLedger: L2(13),
+  namePortalRecipient: L2(14),
   rails: [
-    { name: "registration-broadcast", gate: "nameClaim", policy: { root: "0x0a", entries: [] } },
-    { name: "registered", gate: "nameClaim", policy: { root: "0x0b", entries: [] } },
+    { name: "registration", gate: "nameClaim" },
+    { name: "registered", gate: "registration" },
   ],
 }
 
@@ -82,7 +82,7 @@ const testnetInput = (overrides: Partial<ManifestSliceInput> = {}): ManifestSlic
     claimFpc: L2(5),
     passwordFPC: L2(6),
   },
-  claimFpcMeta: { configHash: "0xc0ffee", policyManifest: POLICY_MANIFEST },
+  claimFpcMeta: { config: CONFIG },
   ...overrides,
 })
 
@@ -118,17 +118,13 @@ describe("manifest artifact mapping", () => {
 })
 
 describe("manifest slice", () => {
-  it("emits addresses, class ids and ClaimFPC's flat meta for a testnet deployment", () => {
+  it("emits addresses, class ids and ClaimFPC's config for a testnet deployment", () => {
     expect(buildManifestSlice(testnetInput())).toEqual({
       contracts: {
         adminAccount: { address: L2(1), classId: CLASS(1) },
         sponsorFPC: { address: L2(2), classId: CLASS(2) },
         oidcKeyRegistry: { address: L2(4), classId: CLASS(4) },
-        claimFpc: {
-          address: L2(5),
-          classId: CLASS(6),
-          meta: { configHash: "0xc0ffee", policyManifest: POLICY_MANIFEST },
-        },
+        claimFpc: { address: L2(5), classId: CLASS(6), meta: { config: CONFIG } },
         passwordFPC: { address: L2(6), classId: CLASS(5) },
         paylinkDirect: { classId: CLASS(7) },
         paylinkEmail: { classId: CLASS(8) },
@@ -147,10 +143,10 @@ describe("manifest slice", () => {
     expect(contracts).toHaveProperty("claimFpc")
   })
 
-  it("omits ClaimFPC's meta entirely when neither field is present", () => {
-    const { contracts } = buildManifestSlice(testnetInput({ claimFpcMeta: {} }))
-
-    expect(contracts.claimFpc).not.toHaveProperty("meta")
+  it("refuses a ClaimFPC without the config its address commits to", () => {
+    expect(() => buildManifestSlice(testnetInput({ claimFpcMeta: undefined }))).toThrow(
+      /without its config/,
+    )
   })
 
   it("refuses an address for anything it does not publish an instance of", () => {
@@ -280,18 +276,11 @@ describe("readSeedEnvelope", () => {
         portal: "0x" + "ab".repeat(20),
         timestamp: "2026-08-19T12:00:00Z",
       },
-      ...buildManifestSlice(
-        testnetInput({
-          claimFpcMeta: { configHash: "0xc0ffee", policyManifest: POLICY_MANIFEST, retired },
-        }),
-      ),
+      ...buildManifestSlice(testnetInput({ claimFpcMeta: { config: CONFIG, retired } })),
     })
 
     const fresh = JSON.parse(readFileSync(path, "utf8"))
-    expect(fresh.contracts.claimFpc.meta).toEqual({
-      configHash: "0xc0ffee",
-      policyManifest: POLICY_MANIFEST,
-    })
+    expect(fresh.contracts.claimFpc.meta).toEqual({ config: CONFIG })
     expect(fresh.contracts).toHaveProperty("sponsorFPC")
     rmSync(dir, { recursive: true, force: true })
   })
@@ -321,28 +310,28 @@ describe("readSeedEnvelope", () => {
     }
     expect(seed({ address: 7 })).toThrow(/no string address/)
     expect(seed({ address: "0x0aa" })).toThrow(/32-byte/)
-    expect(seed({ address: A, meta: "policy" })).toThrow(/meta is not an object/)
-    expect(seed({ address: A, meta: {} })).toThrow(/no policyManifest/)
-    expect(seed({ address: A, meta: { policyManifest: {}, retired: {} } })).toThrow(/not an array/)
-    expect(
-      seed({ address: A, meta: { policyManifest: {}, retired: [{ policyManifest: {} }] } }),
-    ).toThrow(/retired\[0\]/)
-    expect(
-      seed({
-        address: A,
-        meta: { policyManifest: {}, retired: [{ address: "0x0bb", policyManifest: {} }] },
-      }),
-    ).toThrow(/32-byte/)
-    expect(seed({ address: A, meta: { policyManifest: {}, retired: [{ address: B }] } })).toThrow(
+    expect(seed({ address: A, meta: "config" })).toThrow(/meta is not an object/)
+    expect(seed({ address: A, meta: {} })).toThrow(/no config and no policyManifest/)
+    expect(seed({ address: A, meta: { config: false } })).toThrow(/no config and no policyManifest/)
+    expect(seed({ address: A, meta: { config: {}, retired: {} } })).toThrow(/not an array/)
+    expect(seed({ address: A, meta: { config: {}, retired: [{ config: {} }] } })).toThrow(
       /retired\[0\]/,
     )
+    expect(
+      seed({ address: A, meta: { config: {}, retired: [{ address: "0x0bb", config: {} }] } }),
+    ).toThrow(/32-byte/)
+    for (const unusable of [{ address: B }, { address: B, config: false }]) {
+      expect(seed({ address: A, meta: { config: {}, retired: [unusable] } })).toThrow(
+        /retired\[0\]/,
+      )
+    }
     expect(
       seed({
         address: A,
         meta: {
-          policyManifest: {},
+          config: {},
           retired: [
-            { address: B, policyManifest: {} },
+            { address: B, config: {} },
             { address: B.toUpperCase().replace("0X", "0x"), policyManifest: {} },
           ],
         },
@@ -354,53 +343,65 @@ describe("readSeedEnvelope", () => {
         meta: { policyManifest: {}, retired: [{ address: B, policyManifest: {} }] },
       })(),
     ).toBeDefined()
+    expect(
+      seed({ address: A, meta: { config: {}, retired: [{ address: B, config: {} }] } })(),
+    ).toBeDefined()
     expect(seed({ address: A })()).toBeDefined()
     rmSync(dir, { recursive: true, force: true })
   })
 })
 
 describe("carryRetiredClaimFpc", () => {
-  const MANIFEST_A = { root: "0x0a" }
-  const MANIFEST_B = { root: "0x0b" }
+  const CONFIG_A = { namePortal: "0x0a" }
+  const CONFIG_B = { namePortal: "0x0b" }
+  const POLICY = { root: "0x0c" }
   const envelope = (claimFpc: Record<string, unknown>): ManifestEnvelope =>
     ({ contracts: { claimFpc } } as unknown as ManifestEnvelope)
 
   it("moves the displaced live record into retired, deduped by address", () => {
-    const prev = envelope({ address: "0x0AA", meta: { policyManifest: MANIFEST_A } })
+    const prev = envelope({ address: "0x0AA", meta: { config: CONFIG_A } })
     const once = carryRetiredClaimFpc(prev, "0x0bb")
-    expect(once).toEqual([{ address: "0x0AA", policyManifest: MANIFEST_A }])
+    expect(once).toEqual([{ address: "0x0AA", config: CONFIG_A }])
     const again = carryRetiredClaimFpc(
-      envelope({ address: "0x0aa", meta: { policyManifest: MANIFEST_A, retired: once } }),
+      envelope({ address: "0x0aa", meta: { config: CONFIG_A, retired: once } }),
       "0x0bb",
     )
-    expect(again).toEqual([{ address: "0x0aa", policyManifest: MANIFEST_A }])
+    expect(again).toEqual([{ address: "0x0aa", config: CONFIG_A }])
   })
 
-  it("replaces a same-address entry whose manifest differs (fresh chain reuses the canonical address)", () => {
+  it("carries the policy of an instance that keeps its config on chain", () => {
+    const prev = envelope({
+      address: "0x0aa",
+      meta: { configHash: "0x01", policyManifest: POLICY, retired: [] },
+    })
+    expect(carryRetiredClaimFpc(prev, "0x0bb")).toEqual([
+      { address: "0x0aa", policyManifest: POLICY },
+    ])
+  })
+
+  it("replaces a same-address entry whose config differs", () => {
     const prev = envelope({
       address: "0x0aa",
       meta: {
-        policyManifest: MANIFEST_B,
-        retired: [{ address: "0x0AA", policyManifest: MANIFEST_A }],
+        config: CONFIG_B,
+        retired: [{ address: "0x0AA", config: CONFIG_A }],
       },
     })
-    expect(carryRetiredClaimFpc(prev, "0x0bb")).toEqual([
-      { address: "0x0aa", policyManifest: MANIFEST_B },
-    ])
+    expect(carryRetiredClaimFpc(prev, "0x0bb")).toEqual([{ address: "0x0aa", config: CONFIG_B }])
   })
 
   it("drops a retired entry equal to the new live address (crash-after-retire leftovers)", () => {
     const prev = envelope({
       address: "0x0bb",
       meta: {
-        policyManifest: MANIFEST_B,
-        retired: [{ address: "0x0BB", policyManifest: MANIFEST_A }],
+        config: CONFIG_B,
+        retired: [{ address: "0x0BB", config: CONFIG_A }],
       },
     })
     expect(carryRetiredClaimFpc(prev, "0x0bb")).toEqual([])
   })
 
-  it("is empty without a previous envelope or without an address/manifest pair", () => {
+  it("is empty without a previous envelope or without an address/config pair", () => {
     expect(carryRetiredClaimFpc(undefined, "0x0bb")).toEqual([])
     expect(carryRetiredClaimFpc(envelope({ address: "0x0aa", meta: {} }), "0x0bb")).toEqual([])
   })
@@ -408,7 +409,7 @@ describe("carryRetiredClaimFpc", () => {
   it("throws on a carried entry without a string address", () => {
     const prev = envelope({
       address: "0x0aa",
-      meta: { policyManifest: MANIFEST_A, retired: [{ policyManifest: MANIFEST_B }] },
+      meta: { config: CONFIG_A, retired: [{ config: CONFIG_B }] },
     })
     expect(() => carryRetiredClaimFpc(prev, "0x0bb")).toThrow(/retired\[0\]/)
   })
@@ -417,13 +418,13 @@ describe("carryRetiredClaimFpc", () => {
     const prev = envelope({
       address: "0x0aa",
       meta: {
-        policyManifest: MANIFEST_A,
-        retired: [{ address: "0x099", policyManifest: MANIFEST_B }],
+        config: CONFIG_A,
+        retired: [{ address: "0x099", policyManifest: POLICY }],
       },
     })
     expect(carryRetiredClaimFpc(prev, "0x0bb")).toEqual([
-      { address: "0x099", policyManifest: MANIFEST_B },
-      { address: "0x0aa", policyManifest: MANIFEST_A },
+      { address: "0x099", policyManifest: POLICY },
+      { address: "0x0aa", config: CONFIG_A },
     ])
   })
 })

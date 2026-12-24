@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   createMoveStore,
   memoryBackend,
@@ -9,10 +9,12 @@ import {
   type OldVersionWithdrawal,
   type OldVersionWithdrawalStorage,
 } from "@obsidion/front-core"
+import { MIGRATION_RELAY_EXPIRY_MARGIN_MS } from "@obsidion/sdk"
 import {
   getOldVersionWithdrawalStore,
   noteSelfRefunded,
   oldVersionRefundOffer,
+  pendingRefundIds,
   setProducingOldVersionWithdrawal,
   settleOldVersionWithdrawal,
 } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
@@ -21,8 +23,10 @@ import { moveRecord } from "../../../support/moves"
 
 /** The refund nullifier each L1 transaction ran. */
 let ran = new Map<string, string>()
+/** L1's clock, in seconds. */
+let l1Now = 0
 const l1 = {
-  getBlockNumber: async () => 25_000n,
+  getBlock: async () => ({ number: 25_000n, timestamp: BigInt(l1Now) }),
   getContractEvents: async ({ args }: { args: { nullifier: string[] } }) =>
     [...ran]
       .filter(([, id]) => args.nullifier.includes(id))
@@ -138,6 +142,83 @@ describe("following a withdrawal of old-version funds", () => {
     expect(await settling).toMatchObject({
       phase: "sending",
       refunds: [{ l1TxHash: "0xaaa" }, { l1TxHash: "0xbbb" }, { ids: ["d"] }],
+    })
+  })
+})
+
+describe("ending a refund whose relay request expired unrun", () => {
+  /** The requests' deadline on L1, in seconds, and the last second at which they count as live. */
+  const DEADLINE = 1_800_000_000
+  const LIVE_UNTIL = DEADLINE + MIGRATION_RELAY_EXPIRY_MARGIN_MS / 1000
+  const relay = { requestId: `0x${"0b".repeat(32)}`, deadline: DEADLINE, attempt: 0 }
+  const requested = { ...record, refunds: record.refunds.map((refund) => ({ ...refund, relay })) }
+  /** Sets the device's clock and L1's, in seconds. */
+  const at = (device: number, chain = device) => {
+    vi.setSystemTime(device * 1000)
+    l1Now = chain
+  }
+  /** The wallet runtime's check, with every refund's transaction mined on L2. */
+  const check = () => settleOldVersionWithdrawal(page, MOVES, "w1", async () => "included")
+  const dropped = (settled: OldVersionWithdrawal | null) =>
+    settled?.refunds.map((refund) => refund.dropped)
+
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"] }))
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it("ends a withdrawal none of whose requests ran as failed, freeing its funds", async () => {
+    await save(requested)
+    at(LIVE_UNTIL + 1)
+    expect(await check()).toMatchObject({
+      phase: "failed",
+      refunds: [{ dropped: true }, { dropped: true }],
+    })
+    expect(pendingRefundIds(records.list())).toEqual(new Set())
+  })
+
+  it.each<[string, unknown, number, number]>([
+    ["its request's margin has not passed", requested, LIVE_UNTIL, LIVE_UNTIL],
+    ["only the device's clock passed its request", requested, LIVE_UNTIL + 3_600, LIVE_UNTIL],
+    [
+      "an older build broadcast it, with no request to expire",
+      record,
+      LIVE_UNTIL + 1,
+      LIVE_UNTIL + 1,
+    ],
+  ])("leaves a refund pending while %s", async (_, saved, device, chain) => {
+    await save(saved)
+    at(device, chain)
+    const settled = await check()
+    expect(settled).toMatchObject({ phase: "sending" })
+    expect(dropped(settled)).toEqual([undefined, undefined])
+    expect(pendingRefundIds(records.list())).toEqual(new Set(["a", "b", "c"]))
+  })
+
+  it("keeps a refund that ran on L1 as run in the check that ends an expired one", async () => {
+    await save(requested)
+    ran.set("0xaaa", "a")
+    at(LIVE_UNTIL + 1)
+    const settled = await check()
+    expect(settled).toMatchObject({
+      phase: "done",
+      refunds: [{ l1TxHash: "0xaaa" }, { dropped: true }],
+    })
+    expect(dropped(settled)).toEqual([undefined, true])
+  })
+
+  it("keeps a refund that landed on L1 before the check read L1's clock", async () => {
+    await save(requested)
+    at(LIVE_UNTIL + 1)
+    // A check that read the logs before the clock would miss this refund and end it.
+    vi.spyOn(l1, "getBlock").mockImplementation(async () => {
+      ran.set("0xaaa", "a")
+      return { number: 25_000n, timestamp: BigInt(l1Now) }
+    })
+    expect(await check()).toMatchObject({
+      phase: "done",
+      refunds: [{ l1TxHash: "0xaaa" }, { dropped: true }],
     })
   })
 })

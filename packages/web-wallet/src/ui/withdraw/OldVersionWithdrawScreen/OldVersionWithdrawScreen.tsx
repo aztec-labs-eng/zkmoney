@@ -7,14 +7,14 @@ import type { Pace } from "@obsidion/core/cadence"
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { formatUnits, isAddress, type Address, type Hex } from "viem"
-import {
-  DEFAULT_DECIMALS,
-  WALLET_TOKEN_SYMBOL,
-  WITHDRAW_RELAYER_TIP,
-} from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { bestEffort, savingsValue, refundedMoves, type L1ExitStage } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
+import {
+  estimateFrozenSelfRefundCost,
+  MINIMUM_RELAYED_REFUND,
+  planFrozenSelfRefunds,
+} from "@obsidion/sdk"
 import { l1PublicClient } from "../../../config/oxideTuple"
 import type { PageFacts, PageReads } from "@obsidion/wallet-features/flows/pageChain"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
@@ -24,9 +24,10 @@ import { isWalletRejection } from "../../../session/l1Wallet"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { desktopBridgeChannel, injectedWalletChannel } from "../../../session/l1ExitChannels"
 import {
+  holdWithdrawableSources,
   noteOldVersionWithdrawn,
   openOldVersionExit,
-  skipUnrefundableSource,
+  setSourceRefundable,
   withdrawableSources,
   type WithdrawableSource,
 } from "@obsidion/wallet-features/flows/migration/oldVersionWithdraw"
@@ -96,6 +97,10 @@ async function scanSources(
   }
 }
 
+/** Whether a relayed refund takes any of `read`'s funds, one already on its way included. */
+const relayable = (read: FrozenExitRead) =>
+  planFrozenSelfRefunds({ ...read, minimumAmount: MINIMUM_RELAYED_REFUND }).length > 0
+
 /** The own-wallet route's gas, in USD: every refund it sends. */
 async function refundGasUsd(
   page: Pick<PageFacts, "config"> & Pick<PageReads, "ethUsd">,
@@ -146,7 +151,6 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
   const zkRoute = route === "zk-money"
   const shareUsd = (shares: bigint) =>
     sharePrice === undefined ? shares : savingsValue(shares, sharePrice)
-  const fee = quote && quote.tips.main + shareUsd(quote.tips.savings)
   const moving = quote && quote.moving.main + shareUsd(quote.moving.savings)
   // Each refund's dollar figure is saved, so Savings waits for a real share price.
   const priced = !quote?.moving.savings || sharePrice !== undefined
@@ -169,9 +173,10 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
       .then(({ reads, ...next }) => {
         if (!live) return
         setScanned(next)
+        for (const { ws, read } of reads) setSourceRefundable(ws.source.portal, relayable(read))
         // Both routes refund every source, so an unread one leaves neither priced.
         if (next.funds.savingsFailed) return setFeeFailed(true)
-        zk.fee(reads)
+        zk.quote(reads)
           .then((q) => live && setQuote(q))
           .catch((e) => {
             if (!live) return
@@ -193,28 +198,11 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
       live = false
     }
   }, [session.page, zk, scan])
-  // Withdraw stops offering what no batch refunds, such as a note above the portal's cap.
+  // Held from the first run until the user leaves: the gate would replace this screen once the old
+  // versions, read again, hold nothing to offer.
+  const release = useRef<(() => void) | undefined>(undefined)
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
-  useEffect(() => {
-    if (!funds || done) return
-    if (!funds.main.refundable)
-      opened.current.filter((s) => !s.savings).forEach((s) => skipUnrefundableSource(s.source))
-    if (funds.savings && !funds.savings.refundable)
-      opened.current.filter((s) => s.savings).forEach((s) => skipUnrefundableSource(s.source))
-  }, [funds, done])
-  // Read again once the user leaves: before that, the gate would replace this screen.
-  const mounted = useRef(true)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1625
-  useEffect(
-    () => () => {
-      mounted.current = false
-    },
-    [],
-  )
-  // eslint-disable-next-line local/effect-hook -- ZKM-1625
-  useEffect(() => {
-    if (done || zkDone) return noteOldVersionWithdrawn
-  }, [done, zkDone])
+  useEffect(() => () => release.current?.(), [])
   // The desktop helper page picks its account after the refund is proven, so the user names it and
   // the helper refuses any other payer.
   const typedAddress = (zkRoute ? typed : destination).trim()
@@ -236,6 +224,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
 
   const submitZk = async () => {
     if (!to) return
+    release.current ??= holdWithdrawableSources()
     setZkStage("preparing")
     try {
       const result = await runOperation(
@@ -251,10 +240,8 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
         () => zk.run(opened.current, to, setZkStage, sourceUsd),
       )
       notifyIfArmed(withdrawDoneCopy.title, withdrawDoneCopy.notice)
-      if (mounted.current) setZkDone({ ...result, to })
-      else noteOldVersionWithdrawn()
+      setZkDone({ ...result, to })
     } catch (e) {
-      noteOldVersionWithdrawn()
       if (!flowCancelled(session.page.platform)(e))
         session.page.platform.errors.report(e, "withdraw:zk-money", { title: "Withdrawal stopped" })
       setScan((n) => n + 1)
@@ -265,6 +252,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
 
   const submit = async () => {
     if (!to || !funds) return
+    release.current ??= holdWithdrawableSources()
     setStage("proving")
     setSent(undefined)
     const progress: FrozenExitSent = { refunded: 0n, hashes: [] }
@@ -321,8 +309,8 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
         },
       )
       notifyIfArmed(withdrawDoneCopy.title, withdrawDoneCopy.notice)
-      if (mounted.current) setDone({ ...progress, left, to })
-      else noteOldVersionWithdrawn()
+      setDone({ ...progress, left, to })
+      noteOldVersionWithdrawn()
     } catch (e) {
       if (moved) noteOldVersionWithdrawn()
       if (!flowCancelled(session.page.platform)(e) && !isWalletRejection(e))
@@ -390,25 +378,10 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     />
   )
   const zkAmount = moving ?? total
-  const zkFee =
-    !refundable || moving === undefined || !priced
-      ? undefined
-      : moving === 0n
-      ? // No refund covers its tip, so the route moves nothing: its fee takes the whole balance.
-        total > WITHDRAW_RELAYER_TIP
-        ? total
-        : WITHDRAW_RELAYER_TIP
-      : fee
+  // The migration rail pays the relayers, so the route takes nothing from the amount.
+  const zkFee = !refundable || moving === undefined || !priced ? undefined : 0n
   const zkReceive =
-    !scanned || zkFee === undefined || !quote
-      ? "--"
-      : received(
-          {
-            main: net(quote.moving.main, quote.tips.main),
-            savings: net(quote.moving.savings, quote.tips.savings),
-          },
-          scanned.savingsSymbol,
-        )
+    !scanned || zkFee === undefined || !quote ? "--" : received(quote.moving, scanned.savingsSymbol)
   const zkReview = to && (
     <ReviewSheet
       route="zk-money"
@@ -417,7 +390,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
         total: status ?? usd(zkAmount),
         spendable: usd(quote?.moving.main),
         savings: usd(quote && shareUsd(quote.moving.savings)),
-        fee: zkFee === undefined ? "--" : `-${usdAtomicFloor(zkFee)}`,
+        fee: usd(zkFee),
         receive: zkReceive,
       }}
       failed={unread || feeFailed}
@@ -521,8 +494,6 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     />
   )
 }
-
-const net = (gross: bigint, tip: bigint) => (gross > tip ? gross - tip : 0n)
 
 const received = ({ main, savings }: AccountAmounts, savingsSymbol: string) =>
   [

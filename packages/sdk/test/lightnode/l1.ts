@@ -3,7 +3,12 @@
 // in this process (fetchRoutes.ts) for code that dials an L1 URL. The fixture holds two rollups; each light node
 // follows one through its own view of the chain (`LightL1.rollup`).
 import { readFileSync } from "node:fs"
-import { InboxContract, OutboxContract, RollupContract } from "@aztec-labs/ethereum/contracts"
+import {
+  InboxContract,
+  OutboxContract,
+  RollupContract,
+  TempCheckpointLogField,
+} from "@aztec-labs/ethereum/contracts"
 import { createPublicClient, custom, encodeAbiParameters, hexToBigInt, keccak256 } from "viem"
 import { foundry } from "viem/chains"
 import { span } from "./spans.js"
@@ -53,9 +58,9 @@ export interface LightL1 {
   /** The Outbox, read the way the archiver reads it. */
   readonly outbox: OutboxContract
   /**
-   * Records a checkpoint on L1 as proposing and proving it would: its archive and the chain tips on the rollup, and
-   * its epoch's Outbox root (one checkpoint per epoch). Writes storage directly, as the rollup cheat codes do, and
-   * mines a block at the checkpoint's time, as the propose would land.
+   * Records a checkpoint on L1 as proposing and proving it would: its archive, its fee header and the chain tips on
+   * the rollup, and its epoch's Outbox root (one checkpoint per epoch). Writes storage directly, as the rollup cheat
+   * codes do, and mines a block at the checkpoint's time, as the propose would land.
    */
   settleCheckpoint(
     checkpoint: bigint,
@@ -94,6 +99,8 @@ export async function startLightL1(): Promise<LightL1> {
     inbox: undefined as unknown as InboxContract,
     outbox: undefined as unknown as OutboxContract,
     scanned: 0n,
+    /** How many checkpoints the rollup keeps a log of. A constant of its deployment. */
+    logs: undefined as Promise<bigint> | undefined,
   }))
   const use = (next: L1Chain, scannedTo: bigint) => {
     chain = next
@@ -177,11 +184,28 @@ export async function startLightL1(): Promise<LightL1> {
       get outbox() {
         return view.outbox
       },
-      settleCheckpoint: (checkpoint, archiveRoot, outHash, timestamp) =>
-        provider.exclusive(async () => {
+      settleCheckpoint: async (checkpoint, archiveRoot, outHash, timestamp) => {
+        const rollup = fixture.addresses.rollupAddress! as `0x${string}`
+        const stf = hexToBigInt(RollupContract.stfStorageSlot as `0x${string}`)
+        // Read ahead of the exclusive step: a read through the client queues behind it.
+        view.logs ??= (async () => {
+          const contract = new RollupContract(client as never, rollup)
+          const [epoch, epochs] = await Promise.all([
+            contract.getEpochDuration(),
+            contract.getProofSubmissionEpochs(),
+          ])
+          return BigInt(epoch) * (BigInt(epochs) + 1n) + 1n
+        })()
+        const logs = await view.logs
+        /** Where the rollup keeps the fee header of checkpoint `n`: a field of its log, in a ring of `logs`. */
+        const feeHeaderSlot = (n: bigint) =>
+          hexToBigInt(
+            keccak256(
+              encodeAbiParameters([{ type: "uint256" }, { type: "uint256" }], [n % logs, stf + 2n]),
+            ),
+          ) + BigInt(TempCheckpointLogField.FeeHeader)
+        return provider.exclusive(async () => {
           const word = (v: bigint) => `0x${v.toString(16).padStart(64, "0")}` as const
-          const rollup = fixture.addresses.rollupAddress! as `0x${string}`
-          const stf = hexToBigInt(RollupContract.stfStorageSlot as `0x${string}`)
           const archiveSlot = hexToBigInt(
             keccak256(
               encodeAbiParameters(
@@ -191,6 +215,17 @@ export async function startLightL1(): Promise<LightL1> {
             ),
           )
           await chain.setStorageAt(rollup, archiveSlot, word(archiveRoot))
+          // Fees never move on this chain, so the checkpoint keeps the header of the one before it. The rollup
+          // prices its fee asset from the pending checkpoint's.
+          await chain.setStorageAt(
+            rollup,
+            feeHeaderSlot(checkpoint),
+            await chain.getStorageAt(
+              rollup,
+              feeHeaderSlot(checkpoint - 1n),
+              Number(chain.head.header.number),
+            ),
+          )
           await chain.setStorageAt(
             rollup,
             stf,
@@ -205,7 +240,8 @@ export async function startLightL1(): Promise<LightL1> {
           if (timestamp > Number(chain.head.header.timestamp))
             chain.setNextBlockTimestamp(timestamp)
           await mineEmpty()
-        }),
+        })
+      },
       warpTo: (timestamp: number) =>
         provider.exclusive(async () => {
           if (Number(chain.head.header.timestamp) >= timestamp) return

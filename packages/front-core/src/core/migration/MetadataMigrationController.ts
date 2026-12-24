@@ -12,7 +12,7 @@ import type { ApprovalGate } from "./savedApprovals"
 /** Durable migration driver. The host supplies storage and the SDK contract adapter. */
 export class MetadataMigrationController {
   private running?: Promise<MetadataMigrationRecord | null>
-  private execution?: { id: string; plan?: string; draft?: string; signal?: AbortSignal }
+  private execution?: { id: string; plan: string; signal?: AbortSignal }
   // eslint-disable-next-line local/listener-set -- ZKM-1625
   private listeners = new Set<() => void>()
   private record: MetadataMigrationRecord | null = null
@@ -48,11 +48,11 @@ export class MetadataMigrationController {
 
   /**
    * start=true is the user's initial action; subsequent calls reconcile the same saved plan.
-   * `observeOnly` never prepares or signs and sends only what the run sent before, and
-   * `promptless` never prepares, signs or broadcasts a bootstrap; `onPrepared` fires once a start
-   * has approved and proven everything it needs. `prompts` (default `start`) off lets a start run
-   * on saved approvals. A start saves `summary`, what it was quoted, with the record. `exclusive`
-   * runs each step that sends one transaction.
+   * `observeOnly` never prepares or signs and asks again only for what the run asked before, and
+   * `promptless` never prepares, signs or asks for the first account update; `onPrepared` fires
+   * once a start has approved and proven everything it needs. `prompts` (default `start`) off lets
+   * a start run on saved approvals. A start saves `summary`, what it was quoted, with the record.
+   * `exclusive` runs each step that sends one transaction.
    */
   advance(
     start = false,
@@ -94,15 +94,14 @@ export class MetadataMigrationController {
       const live =
         owned && owned.id === existing?.executionId && !owned.signal?.aborted ? owned : undefined
       const record = existing
-        ? { ...existing, plan: live?.plan, draft: live?.draft }
+        ? { ...existing, plan: live?.plan }
         : newMetadataMigration(this.key, await this.steps.binding())
       const result = await advanceMetadataMigration(
         record,
         this.steps,
         async (next) => {
-          const { plan, draft, ...checkpoint } = next
-          const execution =
-            plan || draft ? { id: crypto.randomUUID(), plan, draft, signal } : undefined
+          const { plan, ...checkpoint } = next
+          const execution = plan ? { id: crypto.randomUUID(), plan, signal } : undefined
           await this.storage.setItem(
             this.key,
             JSON.stringify({ ...checkpoint, executionId: execution?.id }),

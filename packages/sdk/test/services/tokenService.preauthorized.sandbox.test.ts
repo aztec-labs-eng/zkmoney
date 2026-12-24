@@ -26,8 +26,7 @@ import {
 import { TIMEOUT } from "../utils/index.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import {
-  classWitnessFor,
-  fixtureRail,
+  fixtureSponsor,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
   nameClaimGate,
@@ -87,8 +86,8 @@ describe("sponsored sends an earlier signature covers", () => {
     const prompts: AlphaAuthProvider = {
       getPubkeys: () => key.getPubkeys(),
       getPasskeySet: () => key.getPasskeySet(),
-      createAuthWit: (hash, options) =>
-        signing ? key.createAuthWit(hash, options) : Promise.reject(new Error("no prompt here")),
+      createAuthWit: (hash) =>
+        signing ? key.createAuthWit(hash) : Promise.reject(new Error("no prompt here")),
     }
     acting = await wallet.createObsidionAccount(Fr.random(), prompts)
     const funded = await sandbox.tokenService.sendToken(
@@ -107,16 +106,9 @@ describe("sponsored sends an earlier signature covers", () => {
       wallet,
       sandbox.accounts[0]!,
       sandbox.sponsoredFeePaymentMethod,
-      await makeTestClaimFpcConfig([openRailSpec({ maxTx: 8 })]),
+      await makeTestClaimFpcConfig([openRailSpec()]),
     )
-    const rail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
-    sponsor = {
-      fpcAddress: fpc.fpcAddress,
-      fpcArtifact: fpc.fpcArtifact,
-      railId: rail.railId,
-      gate: rail.gate,
-      policy: rail.policy,
-    }
+    sponsor = fixtureSponsor(fpc, TEST_RAIL_REGISTERED)
 
     const from = acting.getAddress()
     const own = Fr.random()
@@ -149,11 +141,7 @@ describe("sponsored sends an earlier signature covers", () => {
           buildTokenOperationCall(tokenContract as unknown as Contract, o, capsules),
         resolveSpendMetadata: await acting.makeSpendMetadataResolver(),
         resolveDepositSpendMetadata: await acting.makeDepositSpendMetadataResolver(),
-        operationClassWitnesses: [undefined],
-        accountCall: {
-          call: accountCall,
-          classWitness: await classWitnessFor(await acting.getContractInstance()),
-        },
+        accountCall,
         intentHashes: firstBatch,
         combinedAuthWitness: await signIntents(
           prompts,
@@ -169,7 +157,6 @@ describe("sponsored sends an earlier signature covers", () => {
       sendMessagesAs: from,
       additionalScopes: [from, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
-      fee: op.sendOpts.fee,
     })
     signing = false
   }, TIMEOUT * 3)

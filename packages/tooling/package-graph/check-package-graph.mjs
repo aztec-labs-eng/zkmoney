@@ -171,17 +171,29 @@ const dependenciesByName = new Map(
 )
 const errors = []
 
-// An uninitialized vendor/oxide submodule removes every @oxide/* package from pnpm's workspace
-// inventory. Failing closed here keeps the import audit from silently treating those imports as
-// third-party packages and makes the required repository check prove that its Oxide targets exist.
-const declaredOxidePackages = new Set(
-  [...dependenciesByName.values()]
-    .flatMap((dependencies) => [...dependencies])
-    .filter((dependency) => dependency.startsWith("@oxide/")),
-)
-for (const name of [...declaredOxidePackages].sort()) {
-  if (!importTargetsByName.has(name)) {
-    errors.push(`missing Oxide workspace target: ${name} (initialize vendor/oxide)`)
+// The vendored workspaces: each scope's packages live in a submodule and compile only through a build adapter.
+const vendoredScopes = [
+  { scope: "@oxide/", submodule: "vendor/oxide", adapter: "@obsidion/oxide-build" },
+  {
+    scope: "@aztec-relay/",
+    submodule: "vendor/aztec-relay",
+    adapter: "@obsidion/aztec-relay-build",
+  },
+]
+
+// An uninitialized submodule removes every package of its scope from pnpm's workspace inventory. Failing closed here
+// keeps the import audit from silently treating those imports as third-party packages and makes the required
+// repository check prove that its vendored targets exist.
+for (const { scope, submodule } of vendoredScopes) {
+  const declaredVendored = new Set(
+    [...dependenciesByName.values()]
+      .flatMap((dependencies) => [...dependencies])
+      .filter((dependency) => dependency.startsWith(scope)),
+  )
+  for (const name of [...declaredVendored].sort()) {
+    if (!importTargetsByName.has(name)) {
+      errors.push(`missing ${scope}* workspace target: ${name} (initialize ${submodule})`)
+    }
   }
 }
 
@@ -247,9 +259,11 @@ for (const { name, root, manifest } of packages) {
     }
   }
 
-  const hasOxideDependency = [...declared].some((dependency) => dependency.startsWith("@oxide/"))
-  if (hasOxideDependency && !reaches(name, "@obsidion/oxide-build", dependenciesByName)) {
-    errors.push(`${name} imports @oxide/* but its dependency closure lacks @obsidion/oxide-build`)
+  for (const { scope, adapter } of vendoredScopes) {
+    const hasVendoredDependency = [...declared].some((dependency) => dependency.startsWith(scope))
+    if (hasVendoredDependency && !reaches(name, adapter, dependenciesByName)) {
+      errors.push(`${name} imports ${scope}* but its dependency closure lacks ${adapter}`)
+    }
   }
 }
 

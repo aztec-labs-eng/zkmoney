@@ -9,6 +9,8 @@
   "l1ChainId": 1,
   "domain": "staging.zk.money",
   "zkmoneyApi": true,
+  "claimFpcNamePortalRecipient": "0x2f48768c491328031dfea8ec84a6f34e64c296440d23fe464e9282a876669b4e",
+  "claimFpcMigrationClaimDeadline": "1794082763",
   "shared": {
     "xmtpEnv": "dev",
     "rollupVersion": "2070860440"
@@ -102,7 +104,6 @@
       "registryCodeHash": "0x7c4e241c9ac6d2d77919675d4bf60b01af766f3941800867f0a076bdc98dfabe"
     },
     "allowAccountsAdoption": true,
-    "allowUnprofitableRelayer": true,
     "relayerFunding": { "minimumWei": "10000000000000000", "targetWei": "30000000000000000" },
     "sharedSeeds": true,
     "nightly": {

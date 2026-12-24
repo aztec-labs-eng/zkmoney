@@ -7,4 +7,14 @@ export const CAPTURE_OFFER: FasterWithdrawal = {
   tippedEtaSeconds: 12 * 60,
   worstSpeedupSeconds: 30 * 60,
   measured: true,
+  relay: {
+    inputs: {
+      baseFee: 200_000_000n,
+      priorityFee: 10_000_000n,
+      claimBaseFee: 100_000_000n,
+      ethPerFeeAsset: 5_000_000n,
+    },
+    chainNow: 1_800_000_000n,
+  },
+  latencyTip: 12n * 10n ** 18n,
 }

@@ -15,7 +15,6 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { claimFpcPasswordBytes } from './bridge/derive_claim_fpc_address.js';
 import {
   type Entry,
   type Section,
@@ -122,8 +121,6 @@ export async function seedAwsParams(args: string[]): Promise<void> {
         );
         return [secret.toString(), `address ${address}`];
       }
-      case 'claim-fpc-password':
-        return [randomBytes(24).toString('base64url').slice(0, 31), ''];
       case 'aztec-initializerless-account': {
         const [secret, salt] = [Fr.random(), Fr.random()];
         const address = await getSchnorrInitializerlessAccountContractAddress(
@@ -215,7 +212,6 @@ export async function seedAwsParams(args: string[]): Promise<void> {
       throw new Error(`${entry.name} needs a nonempty, nonplaceholder value`);
     }
     if (entry.section === 'vars' && /[\r\n\0]/.test(value)) throw new Error(`${entry.name} must be one line`);
-    if (entry.kind === 'claim-fpc-password') claimFpcPasswordBytes(value);
     if (entry.section === 'secrets' && entry.fields) {
       let object: Record<string, unknown>;
       try {

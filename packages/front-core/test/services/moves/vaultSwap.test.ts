@@ -211,7 +211,8 @@ describe("a swap between two vaults", () => {
     )
     const quote = await quotesOf(world)(A, B, AMOUNT).read()
     const move = await world.service.vaultSwap(A, B, AMOUNT, "op-1", quote)
-    expect(move.quote).toEqual(quote)
+    // The record keeps the engine's figures of the quote, not what the port adds for its build.
+    expect(quote).toMatchObject(move.quote!)
     await expect(world.service.vaultSwap(B, A, 1n, "op-2")).rejects.toMatchObject({
       code: "move.exitOnly",
     })

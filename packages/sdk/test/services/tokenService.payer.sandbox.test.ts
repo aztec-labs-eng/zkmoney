@@ -1,6 +1,6 @@
 /**
- * A sponsored send whose fee note belongs to another account of the same wallet: the payer holds
- * the ClaimFPC subscription, the acting account holds the tokens and signs the intent. The batch
+ * A sponsored send whose allowance belongs to another account of the same wallet: the payer holds
+ * the ClaimFPC allowance, the acting account holds the tokens and signs the intent. The batch
  * spends the payer's note, the payer signs nothing, and the acting account stays unsubscribed. A
  * request's short link publishes on the payer's note the same way.
  */
@@ -9,6 +9,7 @@ import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { TxHash } from "@aztec-labs/stdlib/tx"
 import { keccak256, toBytes, type Hex } from "viem"
 import {
   ContractService,
@@ -20,8 +21,7 @@ import {
 import { emptyTransferMeta } from "@obsidion/core/constants"
 import {
   buildClaimSponsorPayload,
-  type ClaimFpcRailPolicy,
-  claimFpcSponsoredFee,
+  type ClaimFpcRail,
   computeIntentsOnlyAuthWitHash,
   padIntentHashes,
 } from "../../src/feePaymentMethod/index.js"
@@ -35,7 +35,7 @@ import { buildSponsoredTeeOperation } from "../../src/services/tee/sponsoredTeeO
 import { readClaimFpcAllowance } from "../../src/services/claimFpc/claimFpcAllowance.js"
 import {
   type ClaimSponsorContext,
-  hasClaimFpcSubscription,
+  hasClaimFpcAllowance,
 } from "../../src/services/claimFpc/claimSponsor.js"
 import { sponsoredAccounts } from "../../src/services/claimFpc/sponsoredAccounts.js"
 import {
@@ -49,14 +49,15 @@ import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { sandboxTokenImmutables } from "../utils/oxide/sandboxTokenImmutables.js"
 import {
   type ClaimFPCFixture,
-  classWitnessFor,
   fixtureRail,
+  fixtureSponsor,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
   nameClaimGate,
   openRailSpec,
   setupClaimFPC,
   TEST_RAIL_REGISTERED,
+  txFeeLimit,
 } from "../utils/claimFpc/claimFpcFixture.js"
 
 const BOOTSTRAP_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex
@@ -66,7 +67,7 @@ const AMOUNT = 10n ** 18n
 describe("sponsored send paid by another account's note", () => {
   let sandbox: Awaited<ReturnType<typeof setupOxideTokenSandbox>>
   let fpc: ClaimFPCFixture
-  let rail: ClaimFpcRailPolicy
+  let rail: ClaimFpcRail
   let payer: ObsidionAccount
   let payerSecret: Fr
   let payerSigns: EcdsaK256AlphaAuthProvider
@@ -85,7 +86,8 @@ describe("sponsored send paid by another account's note", () => {
     createAuthWit: () => Promise.reject(new Error("the payer signs nothing on this device")),
   })
 
-  const payerUses = async () =>
+  /** The AZTEC the payer's note can still pay. */
+  const payerSpendable = async () =>
     (
       await readClaimFpcAllowance(
         sandbox.wallet,
@@ -94,7 +96,10 @@ describe("sponsored send paid by another account's note", () => {
         payer.getAddress(),
         rail.railId,
       )
-    ).uses
+    ).spendable
+
+  /** What the ClaimFPC took from the paying note for the batch of `txHash`. */
+  const costOf = (txHash: string) => txFeeLimit(sandbox.node, TxHash.fromString(txHash))
 
   const fund = async (account: ObsidionAccount) => {
     const sent = await sandbox.tokenService.sendToken(
@@ -120,7 +125,7 @@ describe("sponsored send paid by another account's note", () => {
     )
 
   const subscribed = (account: ObsidionAccount) =>
-    hasClaimFpcSubscription(
+    hasClaimFpcAllowance(
       sandbox.wallet,
       fpc.fpcAddress,
       fpc.fpcArtifact,
@@ -140,7 +145,7 @@ describe("sponsored send paid by another account's note", () => {
     await fund(payer)
     await fund(acting)
 
-    const config = await makeTestClaimFpcConfig([openRailSpec({ maxTx: 8 })])
+    const config = await makeTestClaimFpcConfig([openRailSpec()])
     fpc = await setupClaimFPC(
       wallet,
       sandbox.accounts[0]!,
@@ -148,13 +153,7 @@ describe("sponsored send paid by another account's note", () => {
       config,
     )
     rail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
-    sponsor = {
-      fpcAddress: fpc.fpcAddress,
-      fpcArtifact: fpc.fpcArtifact,
-      railId: rail.railId,
-      gate: rail.gate,
-      policy: rail.policy,
-    }
+    sponsor = fixtureSponsor(fpc, TEST_RAIL_REGISTERED)
 
     // The payer subscribes with a send of its own: the first-send shape, subscribe folded in.
     const { wallet: w, node, tokenContract, teeSigner } = sandbox
@@ -204,11 +203,7 @@ describe("sponsored send paid by another account's note", () => {
         },
         resolveSpendMetadata: await payer.makeSpendMetadataResolver(),
         resolveDepositSpendMetadata: await payer.makeDepositSpendMetadataResolver(),
-        operationClassWitnesses: [undefined],
-        accountCall: {
-          call: accountCall,
-          classWitness: await classWitnessFor(await payer.getContractInstance()),
-        },
+        accountCall,
         intentHashes: [intent],
         combinedAuthWitness: await payerSigns.createAuthWit(
           await computeIntentsOnlyAuthWitHash(
@@ -225,7 +220,6 @@ describe("sponsored send paid by another account's note", () => {
       sendMessagesAs: from,
       additionalScopes: [from, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
-      fee: op.sendOpts.fee,
     })
     expect(await subscribed(payer)).toBe(true)
     expect(await subscribed(acting)).toBe(false)
@@ -238,18 +232,10 @@ describe("sponsored send paid by another account's note", () => {
       const before = {
         acting: await balanceOf(acting),
         payer: await balanceOf(payer),
-        uses: (
-          await readClaimFpcAllowance(
-            sandbox.wallet,
-            fpc.fpcAddress,
-            fpc.fpcArtifact,
-            payer.getAddress(),
-            rail.railId,
-          )
-        ).uses,
+        spendable: await payerSpendable(),
       }
 
-      await sandbox.tokenService.sendTokenSponsored(
+      const sent = await sandbox.tokenService.sendTokenSponsored(
         recipient,
         AMOUNT.toString(),
         { ...sponsor, payer: payer.getAddress() },
@@ -258,14 +244,7 @@ describe("sponsored send paid by another account's note", () => {
 
       expect(await balanceOf(acting)).toBe(before.acting - AMOUNT)
       expect(await balanceOf(payer)).toBe(before.payer)
-      const after = await readClaimFpcAllowance(
-        sandbox.wallet,
-        fpc.fpcAddress,
-        fpc.fpcArtifact,
-        payer.getAddress(),
-        rail.railId,
-      )
-      expect(after.uses).toBe(before.uses - 1)
+      expect(await payerSpendable()).toBe(before.spendable - (await costOf(sent.txHash)))
       expect(await subscribed(acting)).toBe(false)
     },
     TIMEOUT,
@@ -309,8 +288,8 @@ describe("sponsored send paid by another account's note", () => {
         sandbox.tokenContract.address,
         sandbox.teeSigner,
       )
-      const before = { acting: await balanceOf(acting), uses: await payerUses() }
-      await service.sendTokenSponsored(
+      const before = { acting: await balanceOf(acting), spendable: await payerSpendable() }
+      const sent = await service.sendTokenSponsored(
         sandbox.accounts[1]!.getAddress(),
         AMOUNT.toString(),
         { ...sponsor, payer: payer.getAddress() },
@@ -318,7 +297,7 @@ describe("sponsored send paid by another account's note", () => {
       )
       await sandbox.wallet.pxe.sync()
       expect(await balanceOf(acting)).toBe(before.acting - AMOUNT)
-      expect(await payerUses()).toBe(before.uses - 1)
+      expect(await payerSpendable()).toBe(before.spendable - (await costOf(sent.txHash)))
     },
     TIMEOUT * 3,
   )
@@ -340,7 +319,7 @@ describe("sponsored send paid by another account's note", () => {
         sandbox.teeSigner,
       )
       const paid = { ...sponsor, payer: payer.getAddress() }
-      const before = { acting: await balanceOf(acting), uses: await payerUses() }
+      const before = { acting: await balanceOf(acting), spendable: await payerSpendable() }
       // The link opens far ahead, so only the sender's refund can spend it.
       const now = BigInt(await getChainTimestamp(sandbox.node))
       const params = await paylinks.createSponsoredPaylink(
@@ -359,9 +338,11 @@ describe("sponsored send paid by another account's note", () => {
       await waitForPaylinkDepositMined(sandbox.node, params)
       expect(await balanceOf(acting)).toBe(before.acting - AMOUNT)
 
-      await paylinks.refundSponsoredPaylink(params, paid)
+      const refundTx = await paylinks.refundSponsoredPaylink(params, paid)
       expect(await balanceOf(acting)).toBe(before.acting)
-      expect(await payerUses()).toBe(before.uses - 2)
+      expect(await payerSpendable()).toBe(
+        before.spendable - (await costOf(params.txHash)) - (await costOf(refundTx)),
+      )
       expect(await subscribed(acting)).toBe(false)
     },
     TIMEOUT * 2,
@@ -390,17 +371,10 @@ describe("sponsored send paid by another account's note", () => {
             fpcAddress: fpc.fpcAddress,
             fpcArtifact: fpc.fpcArtifact,
             railId: rail.railId,
-            policy: rail.policy,
             ...paying.args,
             innerCalls,
-            classWitnesses: [],
           }),
-          {
-            from: NO_FROM,
-            sendMessagesAs: acting.getAddress(),
-            additionalScopes: paying.scopes,
-            fee: claimFpcSponsoredFee(rail.policy, innerCalls),
-          },
+          { from: NO_FROM, sendMessagesAs: acting.getAddress(), additionalScopes: paying.scopes },
         )
       const published = async () =>
         (
@@ -409,16 +383,16 @@ describe("sponsored send paid by another account's note", () => {
 
       // Named as its own payer, the acting account has no note to spend.
       await expect(announce(sponsoredAccounts(sponsor, acting.getAddress()))).rejects.toThrow(
-        /No active subscription/,
+        /no allowance on this rail/,
       )
       expect(await published()).toEqual([])
 
-      const before = await payerUses()
-      await announce(
+      const before = await payerSpendable()
+      const sent = await announce(
         sponsoredAccounts({ ...sponsor, payer: payer.getAddress() }, acting.getAddress()),
       )
       expect(await published()).toEqual([packet])
-      expect(await payerUses()).toBe(before - 1)
+      expect(await payerSpendable()).toBe(before - (await costOf(sent.receipt.txHash.toString())))
       expect(await subscribed(acting)).toBe(false)
     },
     TIMEOUT,

@@ -1,7 +1,7 @@
 /**
  * The withdrawal tracker: drives a withdrawal record through its phases by WATCHING chain, not by
- * talking to a relayer. oxide's relayer finalizes L2→L1 withdrawals headlessly (no status
- * endpoint), so the client only observes:
+ * talking to a relayer. A relayer of aztec-relay runs the release the burn's tx requested, so the
+ * client only observes:
  *
  *   submitting → l2_mined → awaiting_proven → finalizing_l1 → done
  *                                                           → recovered (the executor's `Recovered` in the release:
@@ -28,7 +28,7 @@
  * `failed` is reachable from a pre-mine local error (owned by the flow),
  * from a rejected/reverted paylink submission verified by its receipt,
  * or from a reorg-dropped burn (a `demoted` event
- * with `droppedBurn`, owned by the reorg layer). A post-mine stall (relayer not running, gas spike)
+ * with `droppedBurn`, owned by the reorg layer). A post-mine stall (no relayer running, gas spike)
  * surfaces as the derived, non-terminal `delayed` presentation (see
  * `isWithdrawalDelayed`) — never a false failure notification. Every write
  * here carries the record's `reorgEpoch`, so a demote racing a pass fences
@@ -48,6 +48,7 @@ import {
   fetchWithdrawalIds,
   STABLECOIN_TOKENS,
   type ObsidionWallet,
+  type RequestedRelay,
   type WithdrawalFinalizationReader,
 } from "@obsidion/sdk"
 import type { BridgeOutProviderId } from "@obsidion/sdk"
@@ -79,25 +80,20 @@ import { task, within, type Task } from "../runtime/runtime"
 import type { Withdrawals } from "./withdrawals"
 import type { WithdrawalPatch } from "./withdrawalTransition"
 
-/**
- * {@link trackSubmission} over a withdrawal record. `stamp` is the burn's `onTxHash`: it saves the
- * hash onto the record and, given `own`, onto its operation, strictly and in one write, so
- * a stamp that did not persist sends nothing. A rejection is answered with the record whenever the
- * burn may still land, so a lost connection never fails a withdrawal that is already on chain. A
- * record riding another's tx takes no `own`: that tx's write sends its operation.
- */
 /** What the sdk reports of a burn's tx before the node takes it. */
 export interface BurnTx {
   /** The finalization request of each withdrawal the tx makes. */
   finalizationRequests?: readonly Hex[]
+  /** The relay request the tx makes for each withdrawal's release. */
+  relays?: readonly RequestedRelay[]
   /** When the tx can no longer be included, ms. */
   expiresAtMs?: number
 }
 
 /**
  * Saves a burn's hash on its withdrawal and, when `operations` is given, on its operation too. A
- * burn that makes one withdrawal saves its finalization request, and every burn its expiry; a new
- * hash drops an older one's.
+ * burn that makes one withdrawal saves its finalization request and its release's relay request,
+ * and every burn its expiry; a new hash drops an older one's.
  */
 async function stampRecord(
   store: Withdrawals,
@@ -111,6 +107,7 @@ async function stampRecord(
   if (!(await store.get(localId, w)))
     throw new WalletError("invariant", `withdrawal: no record ${localId} to stamp`)
   const requests = tx?.finalizationRequests
+  const [relay] = tx?.relays?.length === 1 ? tx.relays : []
   await store.apply(
     localId,
     {
@@ -119,6 +116,11 @@ async function stampRecord(
         phase: "submitting",
         l2TxHash: txHash as Hex,
         finalizationRequest: requests?.length === 1 ? requests[0] : undefined,
+        relay: relay && {
+          requestId: relay.requestId,
+          deadline: Number(relay.deadline),
+          attempt: 0,
+        },
         expiresAtMs: tx?.expiresAtMs,
       },
     },
@@ -129,18 +131,26 @@ async function stampRecord(
     throw new WalletError("invariant", `withdrawal: no operation ${operationId} to stamp`)
 }
 
-/** Saves a burn's hash on its withdrawal and on the operation the record names, in one write. */
+/** Saves a burn's tx on its withdrawal and on the operation the record names, in one write. */
 export function stampWithdrawal(
   own: { db: Database; withdrawals: Withdrawals; operations: Pick<Operations, "apply"> },
   localId: string,
   txHash: string,
+  tx: BurnTx,
 ): Promise<void> {
   return own.db.write(async (w) => {
     const operationId = (await own.withdrawals.get(localId, w))?.operationId
-    await stampRecord(own.withdrawals, localId, operationId, own.operations, txHash, w)
+    await stampRecord(own.withdrawals, localId, operationId, own.operations, txHash, w, tx)
   })
 }
 
+/**
+ * {@link trackSubmission} over a withdrawal record. `stamp` is the burn's `onTxHash`: it saves the
+ * hash onto the record and, given `own`, onto its operation, strictly and in one write, so
+ * a stamp that did not persist sends nothing. A rejection is answered with the record whenever the
+ * burn may still land, so a lost connection never fails a withdrawal that is already on chain. A
+ * record riding another's tx takes no `own`: that tx's write sends its operation.
+ */
 export function trackWithdrawalSubmission(
   progress: ReadonlyStore<ProvingProgress>,
   store: Withdrawals,

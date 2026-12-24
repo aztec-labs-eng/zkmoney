@@ -1,6 +1,7 @@
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { type ContractService, DEFAULT_CONTRACTS } from "@obsidion/contracts"
 
+import { parseClaimFpcConfig } from "../../feePaymentMethod/claimFpc/claimFpcConfig.js"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import { readPublicImmutable } from "../../utils/publicImmutable.js"
 
@@ -18,6 +19,7 @@ export interface ClaimFpcIdentityBinding {
   namePortal: string
 }
 
+/** What a binding needs of an FPC's config. */
 export interface ClaimFpcConfigFields {
   factory_address: bigint
   implementation_address: bigint
@@ -25,7 +27,6 @@ export interface ClaimFpcConfigFields {
   name_portal_address?: bigint
 }
 
-/** One FPC's `get_config()` answer, as the chain returned it. */
 export interface ClaimFpcReadConfig {
   fpcAddress: string
   config: ClaimFpcConfigFields
@@ -81,30 +82,39 @@ export function identityBindingFromConfig(
 
 const L2_ADDRESS = /^0[xX][0-9a-fA-F]{64}$/
 
-export function claimFpcCatalogAddresses(
+/** A ClaimFPC the profile publishes. */
+export interface ClaimFpcCatalogEntry {
+  fpcAddress: string
+  /** Its published config, not yet parsed. An FPC without one keeps its config on chain. */
+  config?: unknown
+}
+
+/** The current ClaimFPC and the retired ones, each once. */
+export function claimFpcCatalogEntries(
   currentAddress: AztecAddress | undefined,
   meta: Record<string, unknown> | undefined,
-): string[] {
+): ClaimFpcCatalogEntry[] {
   const published = meta?.retired
   if (published !== undefined && !Array.isArray(published)) {
     throw new ClaimFpcCatalogUnavailableError(
       `the profile's retired ClaimFPC list is ${typeof published}, not a list`,
     )
   }
-  const retired = (published ?? []) as unknown[]
-  const retiredAddresses = retired.map((entry, index) => {
-    const address = (entry as { address?: unknown } | null)?.address
+  const retired = ((published ?? []) as unknown[]).map((entry, index) => {
+    const { address, config } = (entry ?? {}) as { address?: unknown; config?: unknown }
     if (typeof address !== "string" || !L2_ADDRESS.test(address)) {
       throw new ClaimFpcCatalogUnavailableError(
         `retired ClaimFPC entry ${index} names no well-formed address (${JSON.stringify(address)})`,
       )
     }
-    return address
+    return { fpcAddress: address, config }
   })
-  const addresses = [...(currentAddress ? [currentAddress.toString()] : []), ...retiredAddresses]
+  const entries: ClaimFpcCatalogEntry[] = currentAddress
+    ? [{ fpcAddress: currentAddress.toString(), config: meta?.config }, ...retired]
+    : retired
   const seen = new Set<string>()
-  const distinct = addresses.filter((address) => {
-    const key = address.toLowerCase()
+  const distinct = entries.filter(({ fpcAddress }) => {
+    const key = fpcAddress.toLowerCase()
     if (seen.has(key)) return false
     seen.add(key)
     return true
@@ -128,12 +138,23 @@ async function answering<T>(fpcAddress: string, step: () => Promise<T>): Promise
   }
 }
 
-/** Read through the node: a generation the PXE has never registered costs no class hash. */
+/**
+ * The published config, or for an FPC that keeps its config on chain, a read through the node: a
+ * generation the PXE has never registered costs no class hash.
+ */
 async function readConfig(
   wallet: ObsidionWallet,
   contractService: ContractService,
-  fpcAddress: string,
+  { fpcAddress, config }: ClaimFpcCatalogEntry,
 ): Promise<ClaimFpcConfigFields> {
+  if (config !== undefined) {
+    const published = parseClaimFpcConfig(config).config
+    return {
+      factory_address: published.factory_address.toBigInt(),
+      implementation_address: published.implementation_address.toBigInt(),
+      name_portal_address: published.name_portal_address.toBigInt(),
+    }
+  }
   const address = AztecAddress.fromStringUnsafe(fpcAddress)
   const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc, address)
   return (await readPublicImmutable(
@@ -182,11 +203,10 @@ export async function readClaimFpcIdentityCatalog(
       const reason = error instanceof Error ? error.message : String(error)
       throw new ClaimFpcCatalogUnavailableError(`the profile's ClaimFPC record: ${reason}`)
     })
-  const addresses = claimFpcCatalogAddresses(address, meta)
   const configs = await Promise.all(
-    addresses.map(async (fpcAddress) => ({
-      fpcAddress,
-      config: await answering(fpcAddress, () => readConfig(wallet, contractService, fpcAddress)),
+    claimFpcCatalogEntries(address, meta).map(async (entry) => ({
+      fpcAddress: entry.fpcAddress,
+      config: await answering(entry.fpcAddress, () => readConfig(wallet, contractService, entry)),
     })),
   )
   return bindClaimFpcCatalog(address?.toString(), configs)

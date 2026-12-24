@@ -11,6 +11,7 @@ import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/mem
 import { fixed } from "../../../src/engine/runtime/service"
 import { startRuntime, type Runtime } from "../../../src/engine/runtime/runtime"
 import {
+  BROADCAST_SPONSOR_WAIT_MS,
   broadcastDeferral,
   broadcastJob,
   sipaBroadcasts,
@@ -353,6 +354,45 @@ describe("sipaBroadcasts", () => {
     }
     await p.drain()
     expect(p.job(1)?.state).toBe("landed")
+  })
+
+  it.each([
+    ["sponsorship.allowanceExhausted", "allowance"],
+    ["sponsorship.feesTooHigh", "fees"],
+  ] as const)(
+    "waits when the sponsor refuses with %s, without counting a failure",
+    async (code, wait) => {
+      const p = page()
+      await p.owe(1)
+      p.prover.next = new WalletError(code, "refused before anything was sent")
+      await p.drain()
+      expect(p.job(1)).toMatchObject({
+        state: "queued",
+        failures: 0,
+        wait,
+        retryAt: clock + BROADCAST_SPONSOR_WAIT_MS,
+      })
+      expect(p.job(1)?.failure).toBeUndefined()
+      clock += BROADCAST_SPONSOR_WAIT_MS - 1
+      await p.drain()
+      expect(p.prover.sent).toHaveLength(1)
+      clock += 1
+      await p.drain()
+      expect(p.job(1)?.state).toBe("landed")
+    },
+  )
+
+  it("counts a refusal that time does not lift as a failure", async () => {
+    const p = page()
+    await p.owe(1)
+    p.prover.next = new WalletError("sponsorship.paused", "the sponsor is out of funds")
+    await p.drain()
+    expect(p.job(1)).toMatchObject({
+      state: "queued",
+      failures: 1,
+      failure: { code: "sponsorship.paused" },
+    })
+    expect(p.job(1)?.wait).toBeUndefined()
   })
 
   it("keeps retrying an address nobody funded, five minutes apart at most", async () => {

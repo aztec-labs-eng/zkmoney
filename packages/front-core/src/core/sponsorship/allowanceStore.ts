@@ -11,7 +11,7 @@ export interface AllowanceRead {
   /** The account whose notes hold the allowance: the batches' payer. */
   payer: string
   allowance: ClaimFpcAllowance
-  /** Absent when the split could not be read; the count still stands. */
+  /** Absent when the split could not be read; the amount still stands. */
   usage?: AllowanceUsage
 }
 
@@ -27,70 +27,70 @@ export type AllowanceSnapshot =
     }
   | { status: "unavailable"; error: unknown }
 
-/** One session's sponsored-transaction allowance, read for the session's account. */
+/** One session's sponsored allowance, read for the session's account. */
 export interface SponsoredAllowance {
   /** A first reader reads it again; readers open together share that read. */
   readonly snapshot: ReadonlyStore<AllowanceSnapshot>
-  /** Reads the count and its split again; a count read in flight is shared. */
+  /** Reads the amount and its split again; an amount read in flight is shared. */
   refresh(): void
 }
 
 /** How long a failed split waits before it is read again, while something shows it. */
 const USAGE_RETRY = { baseMs: 5_000, maxMs: 60_000 }
 
-/** A split, with the count read it splits. */
+/** A split, with the amount read it splits. */
 type Split = { of: AllowanceRead; usage: AllowanceUsage | undefined }
 
 /**
- * The count, with the split of that same read: no count read shows whether the allowance renewed
- * since another. The count alone gates the block on a known zero.
+ * The amount, with the split of that same read: two reads do not show whether the allowance
+ * refilled between them. The amount alone gates the block on an allowance that never renews.
  */
 function selectAllowance(
-  counted: QueryState<AllowanceRead>,
+  amount: QueryState<AllowanceRead>,
   split: QueryState<Split>,
 ): AllowanceSnapshot {
-  if (counted.status === "pending") return { status: "loading" }
-  if (counted.status === "failed") return { status: "unavailable", error: counted.error }
+  if (amount.status === "pending") return { status: "loading" }
+  if (amount.status === "failed") return { status: "unavailable", error: amount.error }
   const last = split.status === "ready" ? split.value : undefined
-  const usage = last?.of === counted.value ? last.usage : undefined
-  const read = usage ? { ...counted.value, usage } : counted.value
+  const usage = last?.of === amount.value ? last.usage : undefined
+  const read = usage ? { ...amount.value, usage } : amount.value
   return {
     status: "ready",
     read,
     state: deriveAllowanceState(read.allowance),
-    refreshing: counted.refreshing,
-    ...(counted.error !== undefined && { error: counted.error }),
+    refreshing: amount.refreshing,
+    ...(amount.error !== undefined && { error: amount.error }),
   }
 }
 
 /**
- * The allowance over `read`. `readUsage` splits what spent it, after the count is shown, so a slow
- * split never holds the count. Both read again when a first reader opens, the split on the count's
- * latest read.
+ * The allowance over `read`. `readUsage` splits what spent it, after the amount is shown, so a slow
+ * split never holds the amount. Both read again when a first reader opens, the split on the latest
+ * amount read.
  */
 export function sponsoredAllowance(
   query: QueryFactory,
   read: (signal: AbortSignal) => Promise<AllowanceRead>,
   readUsage: (read: AllowanceRead, signal: AbortSignal) => Promise<AllowanceUsage | undefined>,
 ): SponsoredAllowance {
-  const count = query<[], AllowanceRead>("sponsoredAllowance", { load: read, stale: 0 })()
+  const amount = query<[], AllowanceRead>("sponsoredAllowance", { load: read, stale: 0 })()
   const split = query<[], Split>("sponsoredAllowanceUsage", {
     load: async (signal) => {
-      let counted = await count.read(signal)
+      let held = await amount.read(signal)
       for (;;) {
-        const usage = await readUsage(counted, signal)
-        const latest = count.get()
-        if (signal.aborted || latest.status !== "ready" || latest.value === counted)
-          return { of: counted, usage }
-        // A newer count landed during this split, so split it.
-        counted = latest.value
+        const usage = await readUsage(held, signal)
+        const latest = amount.get()
+        if (signal.aborted || latest.status !== "ready" || latest.value === held)
+          return { of: held, usage }
+        // A newer amount landed during this split, so split it.
+        held = latest.value
       }
     },
     stale: 0,
     retry: USAGE_RETRY,
   })()
   return {
-    snapshot: derived([count, split] as const, selectAllowance),
+    snapshot: derived([amount, split] as const, selectAllowance),
     refresh: () => split.refresh(),
   }
 }

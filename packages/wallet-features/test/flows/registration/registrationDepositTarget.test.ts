@@ -2,11 +2,12 @@
  * The deposit screen's registration target and the owed registration decide on one clock, the
  * **Page**'s wall clock: between a quote's deadline and the clock's next tick the screen still asks
  * for the deposit at the address it shows, and on the tick both stop. An address withheld until its
- * broadcast lands is still the target, withheld, never a case for the pending step's check.
+ * broadcast lands is still the target, withheld, never a case for the pending step's check. So is
+ * one the deployment is not known to mint.
  */
 import { describe, expect, it, vi } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
-import type { RegistrationSchedule } from "@obsidion/core/types"
+import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
 import {
   createIdentity,
   createRegistrations,
@@ -35,6 +36,10 @@ import { signedWithoutSchedule } from "../../../src/registration/registrationAsk
 
 const DEADLINE = 1_800_000_000
 const SIPA = "0x00000000000000000000000000000000000000c3"
+const FACTORY = "0x00000000000000000000000000000000000000Fa"
+const EARLIER_FACTORY = "0x00000000000000000000000000000000000000eb"
+/** A deployment whose table keys its registration rows by `FACTORY`. */
+const DEPLOYMENT = { registrationSIPAFactory: FACTORY } as OxideEnvTuple
 const record = {
   account: "0x00000000000000000000000000000000000000aa",
   sipaAddress: SIPA,
@@ -63,14 +68,18 @@ const rules: AdmissionRules = {
   formatUnits: unused,
 }
 
-/** The address's record on the deposit rail, holding the registration's broadcast job at `state`. */
-const rail = (state: BroadcastState) =>
+/**
+ * The address's record on the deposit rail, holding the registration's broadcast job at `state`,
+ * and naming `sipaFactory` as what minted the address when one is given.
+ */
+const rail = (state: BroadcastState, sipaFactory?: string) =>
   encodeRecord({
     sipaAddress: SIPA,
     phase: "resolved",
     networkId: "0xnet",
     amount: "0",
     startTime: 1,
+    ...(sipaFactory && { origin: { protocol: "factory", sipaFactory } }),
     broadcast: {
       kind: "registration",
       source: { type: "registration", account: record.account },
@@ -80,8 +89,14 @@ const rail = (state: BroadcastState) =>
     },
   })
 
-/** One owed registration whose quote lapsed a second ago, on a wall clock that last ticked before it. */
-async function world(over: Partial<PendingRegistrationRecord> = {}) {
+/**
+ * One owed registration whose quote lapsed a second ago, on a wall clock that last ticked before
+ * it, in a page that reads `deployment`.
+ */
+async function world(
+  over: Partial<PendingRegistrationRecord> = {},
+  deployment: () => Promise<OxideEnvTuple> = async () => DEPLOYMENT,
+) {
   const root = openDatabase(memoryBackend())
   const db = root.scoped("webwallet.ns.")
   const now = () => DEADLINE * 1000 + 1_000
@@ -107,11 +122,12 @@ async function world(over: Partial<PendingRegistrationRecord> = {}) {
   const unsubscribe = withdrawals.list.subscribe(() => {})
   await withdrawals.all()
   const wallClock = memoryStore(DEADLINE * 1000 - 29_000)
+  const query = queries({ pace: createPace(), visible: memoryStore(true).readonly, now })
   const page = {
     wallClock: wallClock.readonly,
     platform: { registrationAsks: { admissionRules: rules } } as Page["platform"],
+    chain: { oxideTuple: query<[], OxideEnvTuple>("oxideTuple", { load: deployment })() },
   }
-  const query = queries({ pace: createPace(), visible: memoryStore(true).readonly, now })
   const facts = registrationAsk({
     registrations,
     identity,
@@ -154,7 +170,7 @@ describe("registrationDepositTarget", () => {
   })
 
   it("offers a withheld address as the target, withheld until its broadcast lands", async () => {
-    const { db, owed, target, unsubscribe } = await world({ nonDiscoverable: true })
+    const { db, owed, target, unsubscribe } = await world()
     const job = (state: BroadcastState) =>
       db.write(async (w) => w.put(`acct/sipaDeposits/${sipaDepositId(SIPA)}`, rail(state)))
     await job("queued")
@@ -162,6 +178,28 @@ describe("registrationDepositTarget", () => {
     expect(target.get()?.address).toMatchObject({ address: SIPA, withheld: true })
     await job("landed")
     expect(target.get()?.address).toMatchObject({ address: SIPA, withheld: false })
+    unsubscribe()
+  })
+
+  it("withholds an address the deployment is not known to mint, though its broadcast landed", async () => {
+    let read = (_: OxideEnvTuple) => {}
+    const { db, target, unsubscribe } = await world(
+      {},
+      () => new Promise<OxideEnvTuple>((resolve) => (read = resolve)),
+    )
+    const mintedBy = (sipaFactory: string) =>
+      db.write(async (w) =>
+        w.put(`acct/sipaDeposits/${sipaDepositId(SIPA)}`, rail("landed", sipaFactory)),
+      )
+    const unwatch = target.subscribe(() => {})
+    await mintedBy(FACTORY.toLowerCase())
+    // Until the deployment is read, nothing says its factory minted the address.
+    expect(target.get()?.address).toMatchObject({ address: SIPA, withheld: true })
+    read(DEPLOYMENT)
+    await vi.waitFor(() => expect(target.get()?.address).toMatchObject({ withheld: false }))
+    await mintedBy(EARLIER_FACTORY)
+    expect(target.get()?.address).toMatchObject({ address: SIPA, withheld: true })
+    unwatch()
     unsubscribe()
   })
 

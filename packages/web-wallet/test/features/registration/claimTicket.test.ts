@@ -15,6 +15,7 @@ import {
   bindLinkDeposit,
   ticketSignupContinuation,
   ticketSignupRegistration,
+  unfundedRegistration,
 } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys, closeTestSession } from "../../support/page"
@@ -25,6 +26,7 @@ import {
   earnedTerms,
   nameClaim,
   pendingRecord,
+  registrationTerms,
   seedRegistration,
   storedRegistration,
 } from "../../support/registrationFixtures"
@@ -215,6 +217,18 @@ describe("a link with no ticket for this signup, which pays the name's own depos
 })
 
 describe("Home's bind of a link to an unfunded registration", () => {
+  it("offers none whose address the deployment no longer sweeps", async () => {
+    const session = openTestSession()
+    const record = pendingRecord({
+      terms: registrationTerms({ fee: String(RANDOM.fee), minDeposit: String(RANDOM.min) }),
+    })
+    await seedRegistration(record)
+    const offered = () => unfundedRegistration(session, record.l2Address, [])?.record.sipaAddress
+    expect(offered()).toBe(SIPA)
+    await session.registrations.apply(SIPA, { type: "derived", lands: false })
+    expect(offered()).toBeUndefined()
+  })
+
   it.each([
     ["marks the past-user check's link", true],
     ["leaves another link unmarked", false],

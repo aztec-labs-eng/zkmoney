@@ -1,24 +1,20 @@
 import { EthAddress, type AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import { notifySipaRecipient, type SipaNotifier } from "@obsidion/app-client/sipa_event_calls.js"
 import { concat, keccak256, toHex, type Address, type Hex, type PublicClient } from "viem"
 import { computeStealthRecipientHash } from "../../oxide/token/contentHash.js"
 import type { MetadataDestination } from "./metadataMigration.js"
-import type { SipaOperationBroadcaster } from "../sipa/sipaIntents.js"
-import type { SelfResolvedSipa, SipaSelfResolver } from "../sipa/sipaSelfResolve.js"
+import type { SipaSelfResolver } from "../sipa/sipaSelfResolve.js"
 import { MAX_NONCE } from "../sipa/sipaStealth.js"
 
-/** What a migration needs to publish and receive SIPAs on its destination. */
+/** What a migration needs to deposit under a commitment on its destination, and announce it. */
 export interface MigrationDestinationContext {
   client: PublicClient
-  node: AztecNode
   destination: MetadataDestination
   selfResolver: SipaSelfResolver
   /** The destination token; it emits the SIPA event and stores the swept deposits. */
   token: SipaNotifier
-  broadcaster: SipaOperationBroadcaster
   recipient: AztecAddress
   /** The OxideAccount that may recover a SIPA's balance. */
   recoveryAccount: Address
@@ -41,33 +37,17 @@ export function migrationSipaCoordinates(
   return { day, nonce }
 }
 
-/** The ordinary DepositSIPA at `(day, nonce)` on the destination. */
-export function resolveMigrationDeposit(
-  c: MigrationDestinationContext,
-  day: number,
-  nonce: number,
-): Promise<SelfResolvedSipa> {
-  return c.selfResolver.resolveAddress({
-    user: c.recipient,
-    recoveryAccount: c.recoveryAccount,
-    day,
-    nonce,
-    publicClient: c.client,
-    generation: c.destination.generation,
-    rollupVersion: c.destination.rollupVersion,
-  })
-}
-
 /**
- * The deposit commitment at `(day, nonce)` for a deposit straight into the destination portal, with no SIPA. It uses
- * the same stealth secret that {@link resolveMigrationDeposit} derives for the account, its recovery account and
- * `(day, nonce)`, and it is the recipient commitment of that DepositSIPA. It does not deploy, predict or announce a
- * SIPA, and it reads no chain.
+ * The deposit commitment at `(day, nonce)` for a deposit straight into the destination portal, with
+ * no SIPA. It uses the stealth secret of the account's DepositSIPA at `(day, nonce)` under its
+ * recovery account (`SipaSelfResolver.resolveAddress`), and it is the recipient commitment of that
+ * DepositSIPA. It does not deploy, predict or announce a SIPA, and it reads no chain.
  *
- * The destination's `MigrationExecutor` deposits a refund into the portal under this commitment. No SIPA event
- * announces that deposit: the deposit rail finds it in the portal's `Deposit` events by this commitment and claims it
- * on L2 with `sharedSecret` as the shared-secret salt. Use coordinates from {@link migrationSipaCoordinates}, and do
- * not use the same coordinates for a SIPA.
+ * The destination's `MigrationExecutor` deposits a refund into the portal under this commitment. No
+ * SIPA event announces that deposit: the deposit rail finds it in the portal's `Deposit` events by
+ * this commitment and claims it on L2 with `sharedSecret` as the shared-secret salt. Use
+ * coordinates from {@link migrationSipaCoordinates}, and do not use the same coordinates for a
+ * SIPA.
  */
 export async function migrationDirectCommitment(
   c: Pick<MigrationDestinationContext, "selfResolver" | "recipient" | "recoveryAccount">,
@@ -109,8 +89,8 @@ export function directAnnouncementIntentHash(recipientCommitment: Hex): Hex {
  * The call that announces the direct deposit at `(day, nonce)` to the account on L2, so any device
  * of the account can find and claim it, not only the browser that sent it. It is the token's
  * ordinary `SIPA` event: the shared secret as its salt, not resweepable, and
- * {@link directAnnouncementIntentHash} as its intent hash. It rides the same L2 transaction as the
- * refund's broadcast. Throws when the coordinates no longer derive `recipientCommitment`.
+ * {@link directAnnouncementIntentHash} as its intent hash. It rides the L2 transaction that asks
+ * for the refund. Throws when the coordinates no longer derive `recipientCommitment`.
  */
 export async function migrationDirectAnnouncementCalls(
   c: Pick<MigrationDestinationContext, "selfResolver" | "recipient" | "recoveryAccount" | "token">,
@@ -125,22 +105,6 @@ export async function migrationDirectAnnouncementCalls(
     sharedSecretSalt: new Fr(derived.sharedSecret),
     resweepable: false,
     intentHash: directAnnouncementIntentHash(derived.recipientCommitment),
-  })
-  return (await announcement.request()).calls
-}
-
-/**
- * The call that announces `resolved`, the account's receive address, to it on L2. Nothing funds the
- * address here, so no sweep is broadcast: a batch that needs a call of its own carries this one.
- */
-export async function migrationDepositCalls(
-  c: Pick<MigrationDestinationContext, "token" | "recipient">,
-  { sipaArgs, intent, resolution }: SelfResolvedSipa,
-): Promise<FunctionCall[]> {
-  const announcement = notifySipaRecipient(c.token, c.recipient, {
-    sharedSecretSalt: resolution.messageSecret,
-    resweepable: sipaArgs.resweepable,
-    intentHash: intent.intentHash,
   })
   return (await announcement.request()).calls
 }

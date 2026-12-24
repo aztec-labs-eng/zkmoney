@@ -232,7 +232,7 @@ export interface SourceGenerationSession {
   refundedLinks(o: { tuple: OxideEnvTuple; paylinkRows: SourcePaylinkRows }): Promise<string[]>
   refundRuntime(o: {
     tuple: OxideEnvTuple
-    /** Paid the relayer tip: the destination's operation executor. */
+    /** Takes the source's subsidy: a refund's L1 sender, or its recipient when a relayer sends it. */
     tipRecipient: string
     depositDescriptors(opts: { fresh: boolean }): Promise<FrozenDepositDescriptor[]>
     paylinkRows: SourcePaylinkRows

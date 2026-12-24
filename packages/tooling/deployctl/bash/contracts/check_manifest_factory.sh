@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Early factory gate: the deploy binds oxide's manifest `accountFactory` immutably into ClaimFPC,
-# so refuse BEFORE anything mutates (terraform, contracts) when the pinned deployment carries
-# none. Uses the same @obsidion/core/oxide parser as the tuple loader. Mainnet publishes a zero
-# placeholder until oxide ships their ERC-4337 stack there — this gate is what makes that a clean
-# early refusal.
+# Early manifest gate: ClaimFPC's address commits to the manifest's `accountFactory` and
+# `relayLedger`, so refuse BEFORE anything mutates (terraform, contracts) when the pinned deployment
+# lacks one. Uses the same @obsidion/core/oxide parser as the tuple loader. Mainnet publishes a zero
+# factory until oxide ships their ERC-4337 stack there — this gate is what makes that a clean early
+# refusal.
 #
 # Read-only: one manifest fetch, no credentials. Shared by `deployctl deploy`'s gates and
 # run_contract_deployer.sh.
@@ -24,18 +24,18 @@ portal="${OXIDE_PORTAL:?OXIDE_PORTAL unset}"
 # The format check runs INSIDE jq on the raw JSON value: command substitution strips trailing
 # newlines, so a bash-side match would pass a value the loader rejects. The raw value is
 # manifest-controlled, so failures print a truncated escaped form, never the raw bytes.
-# Oxide owns the factory on every network; mainnet publishes a zero placeholder until they ship it.
-require_factory() { # <json value> <scope for the message>
-  local factory got
-  factory="$(printf '%s' "$1" | jq -r '
-    if type == "string" and test("^0x[0-9a-fA-F]{40}\\z") and (test("^0x0{40}\\z") | not) then . else "" end')"
-  if [ -z "${factory}" ]; then
-    got="$(printf '%s' "$1" | jq -r 'if . == null then "absent" else tostring end')"
-    printf 'oxide manifest %s (%s) carries no usable accountFactory (got %q) — oxide owns the factory on every network, and the deploy stays blocked until their manifest ships the field\n' \
-      "${url}" "$2" "${got:0:60}" >&2
+require_address() { # <field> <hex digits> <who ships it>
+  local value got
+  value="$(jq -r --arg field "$1" --arg digits "$2" '
+    .[$field] | if type == "string" and test("^0x[0-9a-fA-F]{\($digits)}\\z") and (test("^0x0+\\z") | not)
+      then . else "" end' <<< "${entry}")"
+  if [ -z "${value}" ]; then
+    got="$(jq -r --arg field "$1" '.[$field] | if . == null then "absent" else tostring end' <<< "${entry}")"
+    printf 'oxide manifest %s (portal %s) carries no usable %s (got %q) — %s, and the deploy stays blocked until the manifest ships the field\n' \
+      "${url}" "${portal}" "$1" "${got:0:60}" "$3" >&2
     exit 1
   fi
-  echo "oxide manifest accountFactory: ${factory} ($2)"
+  echo "oxide manifest $1: ${value} (portal ${portal})"
 }
 
 # One entry per portal: a schema 4 deployment, or a schema 5 bridge carrying its deployment's fields.
@@ -54,4 +54,5 @@ entry="$(jq -c --arg p "${portal}" \
   echo "oxide manifest ${url} has no deployment for pinned portal ${portal} (available: ${available:-none}) — check OXIDE_PORTAL" >&2
   exit 1
 }
-require_factory "$(printf '%s' "${entry}" | jq -c '.accountFactory')" "portal ${portal}"
+require_address accountFactory 40 "oxide owns the factory on every network"
+require_address relayLedger 64 "the periphery deploy takes the ledger from its relay seed"

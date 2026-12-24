@@ -24,17 +24,18 @@ import {
   type CompiledRoute,
   type MultiStepPayload,
 } from "@obsidion/l1-contracts/multi_step/index.js"
-import { MAINNET_USDC, MAINNET_USDT } from "@obsidion/l1-contracts/deposit_tokens.js"
+import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { AcrossAdapterAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { daiPayoutRelease, type MeasuredRelease } from "@obsidion/l1-contracts/relay_gas.js"
 import type { WithdrawOperation } from "@oxide/oxide-client/l2_operations.js"
 import { decodeFunctionData, getAddress, isAddressEqual, type Address, type Hex } from "viem"
 import { encodeWithdrawalMemo } from "../../services/withdrawal/withdrawalMemo.js"
 import { executorAdapter } from "../holdings/holdingDeployment.js"
-import { routeTip, simulateExecutorRoute, type QuoteClient } from "../holdings/moveQuote.js"
+import { simulateExecutorRoute, type QuoteClient } from "../holdings/moveQuote.js"
 import { MOVE_RECOVERY_CHUNKS } from "../holdings/moveRoute.js"
-import { PAR_TIP_TOKEN, type EthUsdSource } from "../tip/tipQuote.js"
 import { acrossBridgeRoute, type BridgeOutQuote, type BridgeOutToken } from "./acrossRoutes.js"
-import type { ExecutorRouteDeployment } from "./executorUnwrap.js"
+import { withFeeTransfer, type ExecutorRouteDeployment } from "./executorUnwrap.js"
+import { measuredRoute } from "./measuredRoute.js"
 import { withdrawalRecoveryChunks } from "./walletWithdrawals.js"
 import { decodeStableConversion, stableConversion } from "./stableConversion.js"
 
@@ -56,9 +57,7 @@ export interface ExecutorBridgeOutArgs extends Omit<ExecutorBridgeOutTerms, "ref
   from: AztecAddress
   amount: bigint
   proverTip: bigint
-  /** The release's tip, in DAI. */
-  relayerTip: bigint
-  /** The protocol fee the fee jar takes, in DAI. */
+  /** What the fee jar takes, in DAI. */
   fee: bigint
   /** Who may take the burn back with `MultiStepExecutor.recover`, and who Across refunds. */
   recovery: { salt: Fr; account: Address }
@@ -69,6 +68,8 @@ export interface ExecutorBridgeOutArgs extends Omit<ExecutorBridgeOutTerms, "ref
 export interface ExecutorBridgeOut {
   operation: WithdrawOperation
   payload: MultiStepPayload
+  /** The release the route was measured as: mainnet DAI's, by the token it bridges. */
+  measured: MeasuredRelease | undefined
 }
 
 /**
@@ -88,7 +89,7 @@ export function buildExecutorBridgeOut(
     executor: EthAddress.fromString(deployment.executor.address),
     amount: args.amount,
     proverTip: args.proverTip,
-    relayerTip: args.relayerTip,
+    relayerTip: 0n,
     feePoolCut: { amount: args.fee, beneficiary: EthAddress.fromString(deployment.feeJar) },
     compiledRoute: route,
     recoveryAccount: EthAddress.fromString(args.recovery.account),
@@ -102,22 +103,26 @@ export function buildExecutorBridgeOut(
       `the bridge-out's recovery data takes ${chunks} chunks, over ${MOVE_RECOVERY_CHUNKS}`,
     )
   }
-  return { operation, payload: decodeMultiStepPayload(operation.userPayload) }
+  return {
+    operation,
+    payload: decodeMultiStepPayload(operation.userPayload),
+    measured: measuredRoute(
+      deployment,
+      MAINNET_DAI,
+      daiPayoutRelease({ coin: args.token, bridged: true }),
+    ),
+  }
 }
 
 /** Where a simulated route sends what it deposits; only nonzero matters. */
 const SIMULATION_ADDRESS: Address = `0x${"0b".repeat(20)}`
 
-/** The release tip the simulation pays: nonzero, so the measured gas counts the tip's transfer. */
-const SIMULATION_TIP = 1n
-
 /**
- * Prices a bridge-out of `amount`: the release's tip, by simulating the route on the executor,
- * then Across's fee on what the conversion deposits after the fee and the tip.
+ * Prices a bridge-out of `amount`: Across's fee on what the conversion deposits after the fee, once
+ * the route ran in a simulation on the executor.
  */
 export async function quoteExecutorBridgeOut(
   client: QuoteClient,
-  eth: EthUsdSource,
   deployment: ExecutorRouteDeployment,
   args: {
     token: BridgeOutToken
@@ -130,57 +135,42 @@ export async function quoteExecutorBridgeOut(
 ): Promise<BridgeOutQuote> {
   const across = acrossBridgeRoute(args.token, args.chainId)
   if (!across) throw new Error(`Across has no ${args.token} route to chain ${args.chainId}`)
-  const funding = (releaseTip: bigint) => ({
+  const funding = {
     amount: args.amount,
     proverTip: args.proverTip,
     fee: args.fee,
-    relayerTip: releaseTip,
+    relayerTip: 0n,
     route: across,
-  })
-  const api = { baseUrl: args.acrossApiUrl }
-  // A tip only shrinks the deposit, so the tip-free fee is one the simulated route can afford.
-  const free = funding(0n)
-  const tipFreeFees = await fetchAcrossFees(free, api)
-  const ceiling = quoteAcrossBridge(free, tipFreeFees)
+  }
+  const quote = quoteAcrossBridge(
+    funding,
+    await fetchAcrossFees(funding, { baseUrl: args.acrossApiUrl }),
+  )
   const route = compileExecutorBridgeOut(deployment, {
     token: args.token,
     chainId: args.chainId,
     recipient: SIMULATION_ADDRESS,
-    acrossFee: ceiling.acrossFee,
+    acrossFee: quote.acrossFee,
     // The floor the burn will carry, so a pool that pays less refuses the quote, not the release.
-    conversionMinOut: stableConversionMinOut({
-      amount: args.amount,
-      proverTip: args.proverTip,
-      fee: args.fee,
-      relayerTip: SIMULATION_TIP,
-    }),
+    conversionMinOut: stableConversionMinOut(funding),
     refundTo: SIMULATION_ADDRESS,
   })
-  const tip = await routeTip(client, eth, PAR_TIP_TOKEN, () =>
-    simulateExecutorRoute(
-      client,
-      { executor: deployment.executor.address as Address },
-      { portal: deployment.portal, token: deployment.token },
-      // The payload holds the fee's transfer to the fee jar ahead of the route's.
-      {
-        ...route,
-        transfers: [{ amount: args.fee, recipient: deployment.feeJar }, ...route.transfers],
-      },
-      { executed: args.amount - args.proverTip, relayerTip: SIMULATION_TIP },
-    ),
+  await simulateExecutorRoute(
+    client,
+    { executor: deployment.executor.address as Address },
+    { portal: deployment.portal, token: deployment.token },
+    withFeeTransfer(deployment, args.fee, route),
+    args.amount - args.proverTip,
   )
-  const priced = funding(tip.relayerTip)
-  const pricedFees = await fetchAcrossFees(priced, api)
-  const { acrossFee, minReceived } = quoteAcrossBridge(priced, pricedFees)
-  return { acrossFee, minReceived, tip }
+  return quote
 }
 
 /**
- * The least a route's DAI-to-stablecoin conversion must return of `amount` after the fee and the
- * tip, in 6-decimal units: 1% under the peg.
+ * The least a route's DAI-to-stablecoin conversion must return of `amount` after the prover tip
+ * and the fee, in 6-decimal units: 1% under the peg.
  */
-export const stableConversionMinOut = (funding: ConversionFunding): bigint =>
-  convertedAtFloor(funding)
+export const stableConversionMinOut = (funding: Omit<ConversionFunding, "relayerTip">): bigint =>
+  convertedAtFloor({ ...funding, relayerTip: 0n })
 
 /** What an executor bridge-out's payload names, read back on a device that did not make it. */
 export interface ExecutorBridgeOutRoute {

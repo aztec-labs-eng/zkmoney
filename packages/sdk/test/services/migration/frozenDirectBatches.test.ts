@@ -5,11 +5,8 @@ import { FrozenMetadataMigrationSource } from "../../../src/services/migration/F
 const addr = (byte: string) => `0x${byte.repeat(20)}` as `0x${string}`
 const ROUTE = {
   executor: addr("e1"),
-  subsidy: addr("5b"),
-  payoutToken: addr("da"),
   sourcePortal: addr("51"),
   destinationPortal: addr("de"),
-  operationExecutor: addr("0e"),
 }
 
 function fixture() {
@@ -23,7 +20,7 @@ function fixture() {
         generation: { depositSIPAFactory: "0x01" },
         rollupVersion: 5n,
       },
-      registered: { user: AztecAddress.ZERO, policy: {} },
+      migration: { user: AztecAddress.ZERO },
     } as never)
   return { make }
 }

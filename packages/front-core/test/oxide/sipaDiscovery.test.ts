@@ -1,28 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
-const { fetchRecordsMock, historicalRecordsMock, selectResolverMock, FAKE_ARTIFACT } = vi.hoisted(
-  () => ({
-    fetchRecordsMock: vi.fn(),
-    historicalRecordsMock: vi.fn(),
-    selectResolverMock: vi.fn(),
-    FAKE_ARTIFACT: { name: "Broadcaster", functions: [] },
-  }),
-)
+const { fetchRecordsMock, historicalRecordsMock, selectResolverMock } = vi.hoisted(() => ({
+  fetchRecordsMock: vi.fn(),
+  historicalRecordsMock: vi.fn(),
+  selectResolverMock: vi.fn(),
+}))
 
-// package; the bundled artifact loader needs no real artifact here. AztecAddress
-// gets a minimal fromString/toString fake. Registration runs through the real
-// `ensureContractRegisteredInPXE`.
+// The sdk's L1 record reads are faked, and AztecAddress gets a minimal fromString/toString fake.
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1682
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ensureContractRegisteredInPXE: (await importOriginal<typeof import("@obsidion/sdk")>())
-    .ensureContractRegisteredInPXE,
   sipaResolverOperatorsOf: (await importOriginal<typeof import("@obsidion/sdk")>())
     .sipaResolverOperatorsOf,
   readSipaResolverOperatorEvents: fetchRecordsMock,
   fetchHistoricalSipaResolverOperators: historicalRecordsMock,
   selectManifestResolverOperator: selectResolverMock,
-  getBroadcasterArtifact: () => FAKE_ARTIFACT,
 }))
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1682
 vi.mock("@aztec-labs/aztec.js/addresses", () => ({
@@ -60,7 +52,6 @@ const TUPLE = {
   registry: "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f",
   accountMetadataRegistry: "0x1c903b955dbc0c97252f1ce9e43f8c26e8f5635f",
   resolverOperator: "0xf902DF6c3d057230ac8c2FbD7a86aD03AFf2F871",
-  l2Broadcaster: "0x29c4d02a2e26828eb5efb19467719a8430b7993ce18f4a6506f79f6ce072f796",
 } as unknown as OxideEnvTuple
 
 const RESOLVER_RECORD = {
@@ -71,7 +62,6 @@ const RESOLVER_RECORD = {
   forwardingTable: "0xfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfb",
 }
 
-const INSTANCE = { address: "instance-marker" }
 const CLIENT = {
   readContract: vi.fn(),
   getBlockNumber: async () => HEAD,
@@ -83,14 +73,14 @@ const CLIENT = {
 function makePxe() {
   return {
     registerTaggingSecretSource: vi.fn(async (source: unknown) => source),
-    registerContractClass: vi.fn(async () => undefined),
-    registerContract: vi.fn(async () => undefined),
   }
 }
 
-function makeNode(instance: unknown = INSTANCE) {
-  return { getContract: vi.fn(async () => instance as never) }
-}
+/** The senders the PXE holds, in the order they were registered. */
+const sendersOf = (pxe: ReturnType<typeof makePxe>) =>
+  pxe.registerTaggingSecretSource.mock.calls.map(([source]) =>
+    (source as { sender: { toString(): string } }).sender.toString(),
+  )
 
 beforeEach(() => {
   scans = deploymentScans(
@@ -106,16 +96,10 @@ beforeEach(() => {
 })
 
 describe("setupSipaDiscovery", () => {
-  it("registers the selected resolver's L2 sender, then the Broadcaster instance + artifact", async () => {
+  it("registers the L2 sender of the resolver the manifest selects", async () => {
     const pxe = makePxe()
-    const node = makeNode()
 
-    const result = await setupSipaDiscovery({
-      pxe,
-      node,
-      publicClient: CLIENT,
-      tuple: TUPLE,
-    })
+    await setupSipaDiscovery({ pxe, publicClient: CLIENT, tuple: TUPLE })
 
     expect(fetchRecordsMock).toHaveBeenCalledWith(CLIENT, TUPLE.accountMetadataRegistry, {
       fromBlock: DEPLOY_BLOCK,
@@ -126,18 +110,7 @@ describe("setupSipaDiscovery", () => {
       resolverOperator: TUPLE.resolverOperator,
       resolverGatewayUrl: TUPLE.resolverGatewayUrl,
     })
-
-    expect(pxe.registerTaggingSecretSource).toHaveBeenCalledTimes(1)
-
-    expect(node.getContract).toHaveBeenCalledTimes(1)
-    expect((node.getContract.mock.calls[0]![0] as { toString(): string }).toString()).toBe(
-      TUPLE.l2Broadcaster,
-    )
-    expect(pxe.registerContractClass).toHaveBeenCalledWith(FAKE_ARTIFACT)
-    expect(pxe.registerContract).toHaveBeenCalledWith(INSTANCE)
-
-    expect(result.resolver).toBe(RESOLVER_RECORD)
-    expect(result.broadcaster.toString()).toBe(TUPLE.l2Broadcaster)
+    expect(sendersOf(pxe)).toEqual([RESOLVER_RECORD.l2Address])
   })
 
   // The resolver tags SIPA events from address keys, with no handshake, so a PXE that skips this
@@ -147,7 +120,6 @@ describe("setupSipaDiscovery", () => {
 
     await setupSipaDiscovery({
       pxe,
-      node: makeNode(),
       publicClient: CLIENT,
       tuple: TUPLE,
       sponsorFpc: "fpc-marker" as never,
@@ -172,7 +144,6 @@ describe("setupSipaDiscovery", () => {
 
     await setupSipaDiscovery({
       pxe: makePxe(),
-      node: makeNode(),
       publicClient: client,
       tuple: TUPLE,
       historical: true,
@@ -194,16 +165,11 @@ describe("setupSipaDiscovery", () => {
     const pxe = makePxe()
     await setupSipaDiscovery({
       pxe,
-      node: makeNode(),
       publicClient: CLIENT,
       tuple: TUPLE,
       historical: true,
     })
-    expect(
-      pxe.registerTaggingSecretSource.mock.calls.map(([source]) =>
-        (source as { sender: { toString(): string } }).sender.toString(),
-      ),
-    ).toEqual([RESOLVER_RECORD.l2Address, rotated.l2Address])
+    expect(sendersOf(pxe)).toEqual([RESOLVER_RECORD.l2Address, rotated.l2Address])
     expect(fetchRecordsMock).not.toHaveBeenCalled()
     expect(selectResolverMock).not.toHaveBeenCalled()
     expect(historicalRecordsMock).toHaveBeenCalledWith(
@@ -220,7 +186,6 @@ describe("setupSipaDiscovery", () => {
     await expect(
       setupSipaDiscovery({
         pxe,
-        node: makeNode(),
         publicClient: CLIENT,
         tuple: TUPLE,
         historical: true,
@@ -238,7 +203,6 @@ describe("setupSipaDiscovery", () => {
     await expect(
       setupSipaDiscovery({
         pxe: makePxe(),
-        node: makeNode(),
         publicClient: CLIENT,
         tuple: TUPLE,
       }),
@@ -263,7 +227,7 @@ describe("setupSipaDiscovery", () => {
         records.map((record, logIndex) => ({ record, blockNumber: DEPLOY_BLOCK, logIndex })),
       )
       const pxe = makePxe()
-      const result = setupSipaDiscovery({ pxe, node: makeNode(), publicClient: CLIENT, tuple })
+      const result = setupSipaDiscovery({ pxe, publicClient: CLIENT, tuple })
       return { pxe, result }
     }
 
@@ -279,13 +243,9 @@ describe("setupSipaDiscovery", () => {
       "registers the operator the manifest names, on its record's table, %s",
       async (_, records) => {
         const { pxe, result } = setUp(records)
+        await result
 
-        expect((await result).resolver).toEqual(moved)
-        expect(
-          (
-            pxe.registerTaggingSecretSource.mock.calls[0]![0] as { sender: { toString(): string } }
-          ).sender.toString(),
-        ).toBe(moved.l2Address)
+        expect(sendersOf(pxe)).toEqual([moved.l2Address])
       },
     )
 
@@ -305,20 +265,18 @@ describe("setupSipaDiscovery", () => {
   })
 
   it("throws on a staging-shaped tuple (no SIPA surface) before any PXE call", async () => {
-    for (const missing of ["accountMetadataRegistry", "portal", "l2Broadcaster"]) {
+    for (const missing of ["accountMetadataRegistry", "portal"]) {
       const pxe = makePxe()
       const tuple = { ...TUPLE, [missing]: undefined } as unknown as OxideEnvTuple
       await expect(
         setupSipaDiscovery({
           pxe,
-          node: makeNode(),
           publicClient: CLIENT,
           tuple,
         }),
         // eslint-disable-next-line no-restricted-syntax -- ZKM-1682
       ).rejects.toThrow(/SIPA surface/)
       expect(pxe.registerTaggingSecretSource).not.toHaveBeenCalled()
-      expect(pxe.registerContract).not.toHaveBeenCalled()
     }
   })
 
@@ -326,39 +284,10 @@ describe("setupSipaDiscovery", () => {
     const pxe = makePxe()
     const tuple = { ...TUPLE, forwardingTable: undefined } as unknown as OxideEnvTuple
     await expect(
-      setupSipaDiscovery({ pxe, node: makeNode(), publicClient: CLIENT, tuple }),
+      setupSipaDiscovery({ pxe, publicClient: CLIENT, tuple }),
       // eslint-disable-next-line no-restricted-syntax -- ZKM-1682
     ).rejects.toThrow(/lacks forwardingTable/)
     expect(selectResolverMock).not.toHaveBeenCalled()
     expect(pxe.registerTaggingSecretSource).not.toHaveBeenCalled()
-  })
-
-  it("throws when the node has no instance at l2Broadcaster; the Broadcaster stays unregistered", async () => {
-    const pxe = makePxe()
-    await expect(
-      setupSipaDiscovery({
-        pxe,
-        node: makeNode(null),
-        publicClient: CLIENT,
-        tuple: TUPLE,
-      }),
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1682
-    ).rejects.toThrow(/Contract not found on-chain/)
-    expect(pxe.registerContract).not.toHaveBeenCalled()
-  })
-
-  it("leaves a Broadcaster the PXE already holds alone: no node read, no class hash", async () => {
-    const pxe = {
-      ...makePxe(),
-      getContractInstance: vi.fn(async () => ({ originalContractClassId: "class-marker" })),
-      getContractArtifact: vi.fn(async () => FAKE_ARTIFACT),
-    }
-    const node = makeNode()
-
-    await setupSipaDiscovery({ pxe, node, publicClient: CLIENT, tuple: TUPLE })
-
-    expect(node.getContract).not.toHaveBeenCalled()
-    expect(pxe.registerContractClass).not.toHaveBeenCalled()
-    expect(pxe.registerContract).not.toHaveBeenCalled()
   })
 })

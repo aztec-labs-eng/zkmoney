@@ -1,15 +1,25 @@
 /**
  * The shared migration session keeps a run's approvals under the passkey that signs them, for the
  * record update and the source's refund prompts alike: another passkey on the same run is asked
- * again, and the first passkey's saved approvals answer when it returns.
+ * again, and the first passkey's saved approvals answer when it returns. It also builds the witness
+ * that opens the migration rail.
  */
 import { describe, expect, it, vi } from "vitest"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 
 type Hex = `0x${string}`
 type RecordSigner = (userOpHash: Hex, expectedStateHash: Hex) => Promise<unknown>
 
 const h = vi.hoisted(() => ({
   services: [] as Array<{ signRecordUpdate: RecordSigner }>,
+  /** The name claim the registry logged for the account, if it holds a name. */
+  claim: null as { nameHash: Hex; nonce: string; deadline: string; signature: Hex } | null,
+  /** The bootstrap key's proof, which the sdk derives from the key. */
+  keyProof: {
+    bootstrapPubKeyX: new Uint8Array(32).fill(1),
+    bootstrapPubKeyY: new Uint8Array(32).fill(2),
+    keyWitness: new Uint8Array(32).fill(3),
+  },
 }))
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
@@ -26,7 +36,8 @@ vi.mock("@obsidion/sdk", () => ({
     rollupVersion: "7",
   }),
   metadataMigrationContext: async () => ({}),
-  readNameClaimLog: vi.fn(),
+  readNameClaimLog: async () => h.claim,
+  bootstrapKeyProof: () => h.keyProof,
   accountRecordState: vi.fn(),
   SipaSelfResolver: class {
     userPublicKey = "0xpk"
@@ -39,8 +50,6 @@ vi.mock("../../src/oxide/oxideAccountKeys", async (original) => ({
   deriveBootstrapKey: () => ({ address: "0xboot" }),
   selfSipaResolverKeys: () => ({}),
 }))
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
-vi.mock("../../src/oxide/metadataMigrationBinding", () => ({ metadataMigrationBinding: vi.fn() }))
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 vi.mock("../../src/oxide/deploymentScanRange", () => ({ deploymentScanRange: async () => ({}) }))
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
@@ -82,25 +91,29 @@ const passkey = (qx: string, qy: string) => ({
 
 async function compose(storage: ReturnType<typeof memory>, who: ReturnType<typeof passkey>) {
   let wrapped: RefundSigner | undefined
+  let gate: (() => Promise<unknown>) | undefined
   await createMetadataMigrationSession({
     wallet: {} as never,
     account: { getAddress: () => "0xl2" } as never,
     contracts: {} as never,
     tokenService: {} as never,
     current: { portal: "0xportal" } as never,
-    secretKey: {} as never,
+    secretKey: new Fr(5n),
+    namePortalRecipient: `0x${"00".repeat(31)}0e`,
+    deposits: {} as never,
     client: {} as never,
-    scans: { operatorRecords: () => ({ read: async () => [] }) },
+    scans: { operatorRecords: () => ({ read: async () => [] } as never) },
     storage,
     lock: (fn) => fn(),
     key: "run",
     passkey: { publicKey: who.key as never, signChallenge: who.record as never },
-    source: async (_context, _batches, savedRefundSigner) => {
+    source: async (context, _batches, savedRefundSigner) => {
       wrapped = savedRefundSigner(who.refund as never) as unknown as RefundSigner
+      gate = context.migrationGate
       return {} as never
     },
   })
-  return { refund: wrapped!, record: h.services.at(-1)!.signRecordUpdate }
+  return { refund: wrapped!, record: h.services.at(-1)!.signRecordUpdate, gate: gate! }
 }
 
 describe("the migration session's approvals", () => {
@@ -140,5 +153,36 @@ describe("the migration session's approvals", () => {
     // The record moved and the nonce did not: the same user operation hash asks again.
     await (await compose(storage, alice)).record(userOpHash, `0x${"dd".repeat(32)}`)
     expect(alice.record).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("the migration session's gate witness", () => {
+  it("is the account's logged name claim under its bootstrap key's proof", async () => {
+    h.claim = {
+      nameHash: `0x${"ab".repeat(32)}`,
+      nonce: "7",
+      deadline: "1794082763",
+      // The domain owner's signature, with its recovery byte.
+      signature: `0x${"cd".repeat(64)}1b`,
+    }
+    const { gate } = await compose(memory(), passkey("0x01", "0x02"))
+
+    const word = (n: number) =>
+      Uint8Array.from(Buffer.from(n.toString(16).padStart(64, "0"), "hex"))
+    expect(await gate()).toEqual({
+      kind: "migration",
+      ...h.keyProof,
+      nameHash: new Uint8Array(32).fill(0xab),
+      nonce: word(7),
+      deadline: word(1794082763),
+      claimSig: new Uint8Array(64).fill(0xcd),
+    })
+  })
+
+  it("is refused to an account that holds no name", async () => {
+    h.claim = null
+    const { gate } = await compose(memory(), passkey("0x01", "0x02"))
+
+    await expect(gate()).rejects.toMatchObject({ code: "migration.nameClaimMissing" })
   })
 })

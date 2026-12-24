@@ -29,7 +29,6 @@ const FIELDS: Record<Field, true> = {
 const PLAIN = new Set([
   "l1Client",
   "invalidateDeployment",
-  "broadcasterArtifact",
   "ensClient",
   "ensName",
   "teeSignerOfToken",

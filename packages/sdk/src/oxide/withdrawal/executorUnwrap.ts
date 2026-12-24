@@ -1,8 +1,8 @@
 /**
  * A withdrawal of wrapped ether as ETH on the deployment's `MultiStepExecutor`: the release pays
- * the relayer its tip and the fee jar the protocol fee in WETH, then unwraps the rest and pays it
- * to the recipient, in one L1 transaction. A recipient that refuses ETH reverts the release, and
- * the recovery account can then `recover` the WETH.
+ * the fee jar the protocol fee in WETH, then unwraps the rest and pays it to the recipient, in one
+ * L1 transaction. A recipient that refuses ETH reverts the release, and the recovery account can
+ * then `recover` the WETH.
  */
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
@@ -18,14 +18,13 @@ import {
   type MultiStepPayload,
 } from "@obsidion/l1-contracts/multi_step/index.js"
 import { WethAdapterAbi } from "@obsidion/l1-contracts/artifacts.js"
+import type { MeasuredRelease } from "@obsidion/l1-contracts/relay_gas.js"
 import type { WithdrawOperation } from "@oxide/oxide-client/l2_operations.js"
 import { decodeFunctionData, getAddress, isAddressEqual, type Address, type Hex } from "viem"
 import { encodeWithdrawalMemo } from "../../services/withdrawal/withdrawalMemo.js"
 import { executorAdapter } from "../holdings/holdingDeployment.js"
-import { routeTip, simulateExecutorRoute, type QuoteClient } from "../holdings/moveQuote.js"
+import { simulateExecutorRoute, type QuoteClient } from "../holdings/moveQuote.js"
 import { MOVE_RECOVERY_CHUNKS } from "../holdings/moveRoute.js"
-import type { RelayerTipEstimate } from "../tip/l1OperationQuote.js"
-import { ethUsdFeedOf, type EthUsdSource } from "../tip/tipQuote.js"
 import { withdrawalRecoveryChunks } from "./walletWithdrawals.js"
 
 /** The executor's adapters the unwrap calls. */
@@ -48,9 +47,7 @@ export interface ExecutorUnwrapArgs {
   from: AztecAddress
   amount: bigint
   proverTip: bigint
-  /** The release's tip, in WETH. */
-  relayerTip: bigint
-  /** The protocol fee, in WETH. */
+  /** What the fee jar takes, in WETH. */
   fee: bigint
   recipient: Address
   /** Who may take the burn back with `MultiStepExecutor.recover`. */
@@ -62,6 +59,8 @@ export interface ExecutorUnwrapArgs {
 export interface ExecutorUnwrap {
   operation: WithdrawOperation
   payload: MultiStepPayload
+  /** The release the route was measured as: it has one shape on every chain. */
+  measured: MeasuredRelease
 }
 
 /**
@@ -77,7 +76,7 @@ export function buildExecutorUnwrap(
     executor: EthAddress.fromString(deployment.executor.address),
     amount: args.amount,
     proverTip: args.proverTip,
-    relayerTip: args.relayerTip,
+    relayerTip: 0n,
     feePoolCut: { amount: args.fee, beneficiary: EthAddress.fromString(deployment.feeJar) },
     compiledRoute: compileExecutorUnwrap(deployment, args.recipient),
     recoveryAccount: EthAddress.fromString(args.recovery.account),
@@ -91,53 +90,49 @@ export function buildExecutorUnwrap(
       `the unwrap's recovery data takes ${chunks} chunks, over ${MOVE_RECOVERY_CHUNKS}`,
     )
   }
-  return { operation, payload: decodeMultiStepPayload(operation.userPayload) }
+  return {
+    operation,
+    payload: decodeMultiStepPayload(operation.userPayload),
+    measured: "ETH_FROM_WETH",
+  }
 }
 
-/** What a withdrawal of `amount` as ETH pays the relayer and the recipient. */
+/** What a withdrawal of `amount` as ETH pays the recipient. */
 export interface ExecutorUnwrapQuote {
-  tip: RelayerTipEstimate & { routeGas: bigint }
-  /** The ETH the recipient gets, wei. Absent when the tips and the fee leave nothing. */
+  /** The ETH the recipient gets, wei. Absent when the fee leaves nothing. */
   amountOut?: bigint
 }
 
-/** The release tip the simulation pays: nonzero, so the measured gas counts the tip's transfer. */
-const SIMULATION_TIP = 1n
-
 /**
- * Prices a withdrawal of `amount` as ETH: the release's tip, by simulating the fee's transfer and
- * the unwrap to `recipient`, then the ETH left after the tips and the fee. Throws
- * `move.routeUnread` when a read fails or the simulation reverts, as it does for a recipient that
- * refuses ETH.
+ * What a withdrawal of `amount` as ETH pays `recipient` after the fee, once the fee's transfer and
+ * the unwrap ran in a simulation. Throws `move.routeUnread` when a read fails or the simulation
+ * reverts, as it does for a recipient that refuses ETH.
  */
 export async function quoteExecutorUnwrap(
   client: QuoteClient,
-  eth: EthUsdSource,
   deployment: ExecutorRouteDeployment,
   args: { amount: bigint; proverTip: bigint; fee: bigint; recipient: Address },
 ): Promise<ExecutorUnwrapQuote> {
   const executed = args.amount - args.proverTip
-  const route = compileExecutorUnwrap(deployment, args.recipient)
-  // The route's gas does not depend on its amount, so an amount the fee would swallow is priced on
-  // one the fee and the simulated tip leave some of, and reads as fees that leave nothing.
-  const least = args.fee + SIMULATION_TIP + 1n
-  // WETH is worth ETH, so the tip is priced off the ETH feed alone.
-  const weth = { kind: "feed", feed: ethUsdFeedOf(eth), decimals: 18 } as const
-  const tip = await routeTip(client, eth, weth, () =>
-    simulateExecutorRoute(
-      client,
-      { executor: getAddress(deployment.executor.address) },
-      deployment,
-      // The payload holds the fee's transfer to the fee jar ahead of the route's.
-      {
-        ...route,
-        transfers: [{ amount: args.fee, recipient: deployment.feeJar }, ...route.transfers],
-      },
-      { executed: executed > least ? executed : least, relayerTip: SIMULATION_TIP },
-    ),
+  if (executed <= args.fee) return {}
+  await simulateExecutorRoute(
+    client,
+    { executor: getAddress(deployment.executor.address) },
+    deployment,
+    withFeeTransfer(deployment, args.fee, compileExecutorUnwrap(deployment, args.recipient)),
+    executed,
   )
-  const spent = tip.relayerTip + args.fee
-  return spent >= executed ? { tip } : { tip, amountOut: executed - spent }
+  return { amountOut: executed - args.fee }
+}
+
+/** `route` as its payload runs it: the fee's transfer to the fee jar, when there is one, comes first. */
+export function withFeeTransfer(
+  { feeJar }: ExecutorRouteDeployment,
+  fee: bigint,
+  route: CompiledRoute,
+): CompiledRoute {
+  if (fee === 0n) return route
+  return { ...route, transfers: [{ amount: fee, recipient: feeJar }, ...route.transfers] }
 }
 
 /** What an executor unwrap's payload names, read back on a device that did not make it. */
@@ -149,8 +144,8 @@ export interface ExecutorUnwrapRoute {
 
 /**
  * The unwrap a payload runs: it pays `feeJar` at most one transfer, the protocol fee, and
- * everything the tips and that fee leave goes through one `unwrapWeth` to the recipient. Anything
- * else reads as no unwrap.
+ * everything the payload's tip and that fee leave goes through one `unwrapWeth` to the recipient.
+ * Anything else reads as no unwrap.
  */
 export function decodeExecutorUnwrap(
   payload: MultiStepPayload,

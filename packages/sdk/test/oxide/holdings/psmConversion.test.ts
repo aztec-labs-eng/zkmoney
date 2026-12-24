@@ -1,16 +1,17 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { MOVE_FEE_USD } from "@obsidion/core/constants"
 import type { Step } from "@obsidion/l1-contracts/multi_step/index.js"
 import { decodeFunctionData, getAddress } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
 import { UniswapV3AdapterAbi } from "@obsidion/l1-contracts/artifacts.js"
-import { mappingSlot } from "../../../src/oxide/tip/balanceSlot.js"
+import { mappingSlot } from "../../../src/oxide/holdings/balanceSlot.js"
 import { HOLDING_ADAPTERS } from "../../../src/oxide/holdings/adapters.js"
 import { readHoldingRoute } from "../../../src/oxide/holdings/holdingDeployment.js"
 import { EXIT_BUFFER_BPS, PSM_MAINNET } from "../../../src/oxide/holdings/conversions/psm.js"
 import { MOVE_RECOVERY_CHUNKS, buildMove } from "../../../src/oxide/holdings/moveRoute.js"
-import { vaultShareTipPrice } from "../../../src/oxide/holdings/moveQuote.js"
+import { moveFee } from "../../../src/oxide/holdings/moveQuote.js"
 import { encodeWithdrawalMemo } from "../../../src/services/withdrawal/withdrawalMemo.js"
 import {
   DAI,
@@ -161,12 +162,13 @@ describe("the Psm conversion", () => {
     await expect(conversion.quote("in", ONE)).rejects.toMatchObject({ code: "move.routeUnread" })
   })
 
-  it("prices a share tip from the six-decimal asset's rate", async () => {
-    const route = await bind(fakeChain(atPsm).client)
-    expect(await vaultShareTipPrice(fakeChain(atPsm).client, route)).toEqual({
-      kind: "fixed",
-      price: { usdPerToken: USDC_RATE * SCALE, decimals: 18 },
-    })
+  it("takes a move's fee in shares at the six-decimal asset's rate, and in DAI moving in", async () => {
+    const { client } = fakeChain(atPsm)
+    const route = await bind(client)
+    // 0.13 of a dollar at 1.05 a share, rounded up.
+    const shares = (MOVE_FEE_USD * ONE) / (USDC_RATE * SCALE) + 1n
+    expect(await moveFee(client, route, "out")).toBe(shares)
+    expect(await moveFee(client, route, "in")).toBe(MOVE_FEE_USD)
   })
 
   it.each(["in", "out"] as const)(
@@ -180,7 +182,7 @@ describe("the Psm conversion", () => {
         from: AztecAddress.fromNumberUnsafe(2),
         amount: ONE,
         proverTip: 0n,
-        relayerTip: 1n,
+        fee: 1n,
         recovery: { salt: new Fr(3n), account: `0x${"0a".repeat(20)}` },
         recoveryMemo: encodeWithdrawalMemo({ vaultMove: { nonce: `0x${"aa".repeat(32)}` } }),
       })

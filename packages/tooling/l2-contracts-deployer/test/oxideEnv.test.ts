@@ -43,7 +43,7 @@ describe("loadOxideTupleForDeploy", () => {
       "fetch",
       vi.fn(async () => new Response(JSON.stringify(v4), { status: 200 })),
     )
-    const read = await loadOxideTupleForDeploy(Network.TESTNET, "/unused")
+    const read = await loadOxideTupleForDeploy(Network.TESTNET)
     expect(read.tuple.portal).toBe(PORTAL)
     expect(read.tuple.version).toBe("v1")
     expect(read.tuple.timestamp).toBe("2026-09-03T20:32:18.761Z")
@@ -52,9 +52,7 @@ describe("loadOxideTupleForDeploy", () => {
   it("refuses a pointer without OXIDE_PORTAL", async () => {
     process.env.OXIDE_MANIFEST_URL = "https://manifest.example/staging.v4.json"
     delete process.env.OXIDE_PORTAL
-    await expect(loadOxideTupleForDeploy(Network.TESTNET, "/unused")).rejects.toThrow(
-      /OXIDE_PORTAL/,
-    )
+    await expect(loadOxideTupleForDeploy(Network.TESTNET)).rejects.toThrow(/OXIDE_PORTAL/)
   })
 })
 

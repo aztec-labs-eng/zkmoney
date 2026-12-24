@@ -51,7 +51,7 @@ export function savingsMoveStatus(
 
 /**
  * The dollar value of what the move burned: its amount moving in, the quoted redemption of the
- * whole burn, tip included, moving out, which is unknown until the vault is priced.
+ * whole burn, its fee included, moving out, which is unknown until the vault is priced.
  */
 export const moveValue = (
   move: Pick<MoveRecord, "direction" | "amount" | "quote">,

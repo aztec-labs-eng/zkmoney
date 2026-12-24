@@ -12,6 +12,7 @@ import {
   bestEffort,
   claimSipaDeposits,
   createTurn,
+  createResolverLookback,
   createResolverPassReads,
   createResolverWindow,
   derived,
@@ -47,7 +48,6 @@ import {
   railRows,
   windowKeys,
   type ResolverDeployments,
-  type SipaDiscovery,
   type SipaKeys,
   type openSipaDiscovery,
   type openSipaKeys,
@@ -133,7 +133,7 @@ export interface SipaPipelineDeps {
   db: Pick<Database, "get" | "write">
   wallet: Service<ObsidionWallet>
   keys: Service<SipaKeys>
-  discovery: () => Service<SipaDiscovery>
+  discovery: () => Service<void>
   deployments: ResolverDeployments
   account: Service<ObsidionAccount>
   token: Service<TokenService>
@@ -180,6 +180,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
   /** The head's time at the last balance read, ms epoch. */
   const chainTime = memoryStore<number | undefined>(undefined)
   const window = createResolverWindow(RESOLVER_SLOTS)
+  const lookback = createResolverLookback()
   const passReads = createResolverPassReads()
   const ownWindow = createResolverWindow(SELF_SLOTS)
   // Addresses are keyed by the chain's UTC day, not the device's.
@@ -247,13 +248,11 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
 
   /** The resolver's addresses with no record yet, read while the page is shown, a pass's share each. */
   const resolverCandidates = async (keys: SipaKeys, signal: AbortSignal) => {
+    const deployments = await deps.deployments(keys).read(signal)
+    const days = lookback(keys.toString(), deployments.length > 0, chainTime.get())
+    const records = await loadRecords(store.view)
     return passReads(
-      await window(
-        windowKeys(keys),
-        await deps.deployments(keys).read(signal),
-        await loadRecords(store.view),
-        chainNow(),
-      ),
+      await window(windowKeys(keys), deployments, records, chainNow(), undefined, days),
     )
   }
 

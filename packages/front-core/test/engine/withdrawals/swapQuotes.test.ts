@@ -6,7 +6,6 @@
  */
 import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { memoryStore } from "../../../src/engine/store/store"
 import { queries, type QueryState } from "../../../src/engine/runtime/query"
@@ -20,14 +19,10 @@ import {
 } from "../../../src/engine/withdrawals/swapQuotes"
 import type { SwapQuote } from "../../../src/engine/withdrawals/routeQuote"
 
-const fee = (swapRelayerTip: bigint) => ({
-  withdrawalFee: 1n,
-  withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
-  swapRelayerTip,
-  proverTip: 0n,
-  floorAtomic: 1n + WITHDRAW_RELAYER_TIP + swapRelayerTip,
+/** A quote told apart by its fee. */
+const quote = (withdrawalFee: bigint): SwapQuote => ({
+  fee: { withdrawalFee, proverTip: 0n, floorAtomic: withdrawalFee },
 })
-const quote = (swapRelayerTip: bigint): SwapQuote => ({ fee: fee(swapRelayerTip) })
 const key = (amountAtomic: bigint, over: Partial<SwapKey> = {}): SwapKey => ({
   source: "active",
   output: "USDC",
@@ -108,7 +103,7 @@ describe("swapQuotes", () => {
     expect(entry.get()).toMatchObject({ status: "ready", refreshing: true })
   })
 
-  it("closes the route when a simulation fails, a re-run too: there is no fallback tip", async () => {
+  it("closes the route when a simulation fails, a re-run too: there is no fallback fee", async () => {
     let fail = false
     const { quotes } = page(async () => {
       if (fail) throw new Error("rpc down")
@@ -188,9 +183,9 @@ describe("shownQuote", () => {
       "loading",
       undefined,
     ],
-  ] as const)("shows %s", (_, held, before, status, tip) => {
+  ] as const)("shows %s", (_, held, before, status, fee) => {
     const shown = shownQuote(typed, held, before)
     expect(shown.status).toBe(status)
-    expect(shown.fee?.swapRelayerTip).toBe(tip)
+    expect(shown.fee?.withdrawalFee).toBe(fee)
   })
 })

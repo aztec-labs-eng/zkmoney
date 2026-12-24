@@ -206,6 +206,17 @@ describe("executorReleaseRuns", () => {
     call.mockRejectedValue(new ExecutionRevertedError())
     await expect(executorReleaseRuns(ethSwap(), s.page.chain, services)).resolves.toBe(false)
   })
+
+  it("reads a rebuilt burn's release as the account that made it", async () => {
+    const previous = `0x${"0e".repeat(32)}`
+    const s = await open()
+    vi.spyOn(s.page.chain, "l1Client").mockReturnValue({
+      call: async () => ({ data: "0x" }),
+    } as never)
+    const services = { wallet: await s.wallet.ready(), account: await s.account!.ready() }
+    await executorReleaseRuns(ethSwap({ rebuilt: true, owner: previous }), s.page.chain, services)
+    expect(String(h.buildBurnReleaseArgs.mock.calls[0]![1].owner)).toBe(previous)
+  })
 })
 
 describe("recoverExecutorWithdrawal", () => {

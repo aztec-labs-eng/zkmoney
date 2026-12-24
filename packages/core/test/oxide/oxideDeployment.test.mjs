@@ -3,6 +3,7 @@ import { test } from "node:test"
 import { MAINNET_ENS_DOMAIN, MAINNET_ENTRY_POINT, Network } from "../../dist/constants/index.js"
 import {
   OxideManifestValidationError,
+  assertRelayContracts,
   loadOxideManifestTuple,
   bridgeByPortal,
   bridgeByToken,
@@ -40,7 +41,9 @@ const shared = {
   nameRegistry: "0xee17cff830cd8344d3908c2e07f1a57d9605efb6",
   resolverGatewayUrl: "https://resolver.example/{sender}/{data}.json",
   resolverOperator: OPERATOR,
-  l2Broadcaster: l2("08"),
+  relayLedger: l2("08"),
+  relayExecutor: `0x${"a5".repeat(20)}`,
+  oxideWithdrawer: `0x${"a6".repeat(20)}`,
   forwardingTable: TABLE,
   feeToken: DAI,
 }
@@ -179,6 +182,20 @@ test("the mainnet gate rejects two bridges for one token", () => {
     () => pinnedOxideDeployment(manifest, { portal: DAI_PORTAL }, policy),
     /two bridges for token/,
   )
+})
+
+test("a wallet's own deployment names the relay contracts on every bridge", () => {
+  const read = (overrides = {}) => {
+    const manifest = twoBridges()
+    Object.assign(manifest.deployments[0].bridges[1], overrides)
+    return pinnedOxideDeployment(manifest, { portal: DAI_PORTAL }).deployment
+  }
+  assertRelayContracts(read())
+  for (const field of ["relayLedger", "relayExecutor", "oxideWithdrawer"]) {
+    const zero = `0x${"0".repeat(field === "relayLedger" ? 64 : 40)}`
+    assert.throws(() => assertRelayContracts(read({ [field]: null })), new RegExp(field))
+    assert.throws(() => assertRelayContracts(read({ [field]: zero })), new RegExp(field))
+  }
 })
 
 test("loadOxideDeployment overlays the mainnet constants on every bridge", async () => {

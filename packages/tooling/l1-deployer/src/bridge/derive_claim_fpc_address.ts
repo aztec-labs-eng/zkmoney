@@ -1,86 +1,84 @@
-
+import { type NoirCompiledContract, loadContractArtifact } from '@aztec-labs/aztec.js/abi';
 import { Fr } from '@aztec-labs/aztec.js/fields';
-import { poseidon2Hash } from '@aztec-labs/foundation/crypto/poseidon';
-import type { FunctionAbi } from '@aztec-labs/stdlib/abi';
-import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
-import { computeContractAddressFromInstance, computeInitializationHash } from '@aztec-labs/stdlib/contract';
-import { PublicKeys } from '@aztec-labs/stdlib/keys';
+import { planClaimFpc } from '@obsidion/sdk/claim-fpc';
 
+import { readFileSync } from 'node:fs';
+import type { Address, Hex } from 'viem';
+import { publicKeyToAddress } from 'viem/accounts';
+
+import { address, bytes32, claimFpcArtifact, parseJson, record, requireValue, stringField } from '../lib/commands.js';
 import { unitSalt } from '../lib/unit_salt.js';
-import { readClaimFpcSeed } from './claim_fpc_seed.js';
-
-// ClaimFPC is deployed by the wallet team; its artifact is not in this repository.
-// Match the constructor ABI used by their counterfactual address calculation.
-const CLAIM_FPC_CONSTRUCTOR = {
-  name: 'constructor',
-  parameters: [{ name: 'password_hash', type: { kind: 'field' }, visibility: 'private' }],
-} as unknown as FunctionAbi;
-
-// ClaimFPC's `password_hash_of`: the password as a str<31>, zero-filled to 31 bytes and read
-// big-endian as one field (FieldCompressedString), then poseidon2-hashed.
-export function claimFpcPasswordBytes(password: string): Buffer {
-  const bytes = Buffer.from(password, 'utf8');
-  if (!/^[\x20-\x7e]+$/.test(password) || bytes.length > 31) {
-    throw new Error('ClaimFPC password must be 1 to 31 printable ASCII characters');
-  }
-  return bytes;
-}
-
-export async function claimFpcPasswordHash(password: string): Promise<string> {
-  const packed = Buffer.alloc(32);
-  claimFpcPasswordBytes(password).copy(packed, 1);
-  return (await poseidon2Hash([Fr.fromBuffer(packed)])).toString();
-}
+import type { ClaimFpcSeed } from './claim_fpc_seed.js';
 
 export function claimFpcSalt(environment: string, bridgeId: string): string {
   return unitSalt('claim-fpc', environment, 'bridge', bridgeId);
 }
 
-export async function deriveClaimFpcAddress(inputs: {
-  classId: string;
-  passwordHash: string;
-  salt: string;
-}): Promise<string> {
-  const bytes32 = /^0x[a-fA-F0-9]{64}$/;
-  if (!bytes32.test(inputs.classId) || !bytes32.test(inputs.passwordHash) || !bytes32.test(inputs.salt)) {
-    throw new Error('ClaimFPC class ID, password hash, and salt must each be 32-byte hex values');
-  }
-  let classId: Fr;
-  let passwordHash: Fr;
-  let salt: Fr;
-  try {
-    classId = Fr.fromHexString(inputs.classId);
-    passwordHash = Fr.fromHexString(inputs.passwordHash);
-    salt = Fr.fromHexString(inputs.salt);
-  } catch {
-    throw new Error('ClaimFPC class ID, password hash, and salt must be valid Aztec field values');
-  }
-  if (classId.isZero()) throw new Error('ClaimFPC class ID must be nonzero');
-  const initializationHash = await computeInitializationHash(CLAIM_FPC_CONSTRUCTOR, [passwordHash]);
-  const address = await computeContractAddressFromInstance({
-    version: 2,
-    salt,
-    deployer: AztecAddress.ZERO,
-    originalContractClassId: classId,
-    initializationHash,
-    immutablesHash: Fr.ZERO,
-    publicKeys: PublicKeys.default(),
-  });
-  return address.toString();
+const contractFields = [
+  'nameRegistry',
+  'accountFactory',
+  'accountImplementation',
+  'namePortal',
+  'registrationSIPAFactory',
+] as const;
+
+// The contracts that the config of a ClaimFPC names: five that a root deploys, and the L2 address of the RelayLedger.
+export type ClaimFpcContracts = Record<(typeof contractFields)[number], string> & { relayLedger: string };
+
+export function parseClaimFpcContracts(value: unknown): ClaimFpcContracts {
+  const contracts = record(value, 'ClaimFPC contracts');
+  return {
+    ...(Object.fromEntries(
+      contractFields.map(name => [name, stringField(contracts[name], `ClaimFPC ${name}`, address).toLowerCase()]),
+    ) as Record<(typeof contractFields)[number], string>),
+    relayLedger: stringField(contracts.relayLedger, 'ClaimFPC relayLedger', bytes32).toLowerCase(),
+  };
 }
 
-// Prints the ClaimFPC address that a bridge's ClaimFPC seed names, where the L2 deploy places the ClaimFPC.
-export async function deriveClaimFpcAddressCommand(args: string[]): Promise<void> {
-  if (args.length !== 2) throw new Error('usage: derive_claim_fpc_address ENVIRONMENT BRIDGE_ID');
-  const [environment, bridgeId] = args;
-  const claimFpc = readClaimFpcSeed(environment!, bridgeId!);
-  const beneficiary = await deriveClaimFpcAddress(claimFpc);
-  console.log(JSON.stringify({ bridgeId, beneficiary, ...claimFpc }));
-}
+// The ClaimFPC of a seed: its L2 address, and the hash of its config, which the address commits to.
+export type DerivedClaimFpc = { address: string; configHash: string | null };
+export type DeriveClaimFpc = (seed: ClaimFpcSeed) => Promise<DerivedClaimFpc>;
 
-// Prints the password hash for a bridge seed. It reads the password from BRIDGE_CLAIM_FPC_PASSWORD, so the password
-// stays out of the shell history.
-export async function claimFpcPasswordHashCommand(args: string[]): Promise<void> {
-  if (args.length !== 0) throw new Error('usage: BRIDGE_CLAIM_FPC_PASSWORD=... claim_fpc_password_hash');
-  console.log(await claimFpcPasswordHash(process.env.BRIDGE_CLAIM_FPC_PASSWORD ?? ''));
+// The address that funders get while the addresses of the contracts that a config names are unknown.
+const unknownClaimFpc: DerivedClaimFpc = { address: `0x${'0'.repeat(63)}1`, configHash: null };
+
+// Derives the ClaimFPCs of a root's seeds. Only the FPC funders depend on a ClaimFPC's address, and no config names a
+// funder. So a root is resolved once without `contracts`, which gives their addresses, and then with them.
+export function claimFpcDeriver(root: {
+  chainId: number;
+  domainOwner: string;
+  contracts: ClaimFpcContracts | undefined;
+}): DeriveClaimFpc {
+  const { chainId, domainOwner, contracts } = root;
+  const compiled = parseJson(readFileSync(claimFpcArtifact), 'ClaimFPC artifact');
+  const artifact = loadContractArtifact(compiled as NoirCompiledContract);
+  return async seed => {
+    requireValue(
+      publicKeyToAddress(seed.domainOwnerPubKey as Hex).toLowerCase() === domainOwner.toLowerCase(),
+      `claimFpc.domainOwnerPubKey is not the public key of the domain owner ${domainOwner}`,
+    );
+    if (!contracts) return unknownClaimFpc;
+    const { configHash, instance } = await planClaimFpc(
+      artifact,
+      {
+        chainId,
+        nameRegistry: contracts.nameRegistry as Address,
+        accountFactory: contracts.accountFactory as Address,
+        accountImplementation: contracts.accountImplementation as Address,
+        namePortal: contracts.namePortal as Address,
+        registrationSIPAFactory: contracts.registrationSIPAFactory as Address,
+        relayLedger: contracts.relayLedger as Hex,
+        domainOwnerPubKey: seed.domainOwnerPubKey as Hex,
+        namePortalRecipient: seed.namePortalRecipient as Hex,
+        migrationClaimDeadline: BigInt(seed.migrationClaimDeadline),
+      },
+      Fr.fromHexString(seed.salt),
+    );
+    const classId = instance.currentContractClassId.toString();
+    requireValue(
+      classId === seed.classId,
+      `claimFpc.classId ${seed.classId} is not the class ${classId} of the ClaimFPC that this checkout pins`,
+    );
+    return { address: instance.address.toString(), configHash: configHash.toString() };
+  };
 }

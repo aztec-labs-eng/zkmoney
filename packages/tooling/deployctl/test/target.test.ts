@@ -1,9 +1,11 @@
 import assert from "node:assert/strict"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import { test } from "node:test"
 import { resolveTarget } from "../src/target/resolve_target.ts"
+
+const REPO_ROOT = resolve(import.meta.dirname, "../../../..")
 
 const STAGING = {
   target: "staging",
@@ -42,4 +44,13 @@ test("a target file missing a required field fails to resolve, naming the field"
     const { [field]: _, ...rest } = STAGING as Record<string, unknown>
     assert.throws(() => resolveStaging(rest), new RegExp(`\\b${field}$`), field)
   }
+})
+
+test("a playground deploys the ClaimFPC of dev, which the funders of its deployment pay", () => {
+  const inputs = (selection: string) => {
+    const target = resolveTarget(REPO_ROOT, selection, undefined, {})
+    return [target.claimFpcNamePortalRecipient, target.claimFpcMigrationClaimDeadline]
+  }
+  assert.ok(inputs("dev").every(Boolean))
+  assert.deepEqual(inputs("playground/demo"), inputs("dev"))
 })

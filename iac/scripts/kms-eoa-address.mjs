@@ -3,11 +3,12 @@
  * kms-eoa-address.mjs — derive the Ethereum address of a KMS-backed EOA.
  *
  * Usage:
- *   node iac/scripts/kms-eoa-address.mjs <key-arn-or-id>
+ *   node iac/scripts/kms-eoa-address.mjs <key-arn-or-id> [--public-key]
  *
  * Run after `terraform apply` creates a kms-signing-key. Tells you which
  * Ethereum address to fund and which address on-chain contracts (e.g. the
- * ENS resolver's signer allowlist) need to recognize.
+ * ENS resolver's signer allowlist) need to recognize. --public-key prints the
+ * uncompressed public key (0x04 || X || Y) instead, for the ClaimFPC seeds.
  *
  * Reads:
  *   AWS_REGION (env, falls back to the key ARN's region, else eu-west-2)
@@ -20,9 +21,9 @@ import { createRequire } from "node:module"
 const require = createRequire(new URL("../../packages/backend/account-service/package.json", import.meta.url))
 const { keccak256, toHex } = require("viem")
 
-const keyId = process.argv[2]
-if (!keyId) {
-  console.error("Usage: kms-eoa-address.mjs <kms-key-arn-or-id>")
+const [keyId, option, ...extra] = process.argv.slice(2)
+if (!keyId || extra.length > 0 || (option !== undefined && option !== "--public-key")) {
+  console.error("Usage: kms-eoa-address.mjs <kms-key-arn-or-id> [--public-key]")
   process.exit(1)
 }
 
@@ -73,4 +74,4 @@ const xy = spki.subarray(spki.length - 64) // 64 bytes: X || Y
 const hash = keccak256(toHex(xy))
 const address = "0x" + hash.slice(-40) // last 20 bytes (40 hex chars)
 
-console.log(address)
+console.log(option === "--public-key" ? toHex(spki.subarray(spki.length - 65)) : address)

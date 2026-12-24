@@ -1,9 +1,8 @@
 /**
- * The chain read behind the sponsored-transaction allowance, in its own module so UI fixtures can
- * replace it. It reads the instance, rail and payer that `claimSponsorContext` picks for this
- * account's sponsored batches: the instance may be a retired generation the account is still
- * subscribed on, and the payer another account of this wallet's whose note the batches spend. While
- * the account's registration is pending no instance is picked yet, so the current one answers.
+ * The chain read behind the sponsored allowance, in its own module so UI fixtures can replace it.
+ * It reads the rail and payer that `claimSponsorContext` picks for this account's sponsored
+ * batches: the payer may be another account of this wallet's, whose note the batches spend. While
+ * the account's registration is pending no payer is picked, so the account itself answers.
  */
 import {
   RAIL_REGISTERED,

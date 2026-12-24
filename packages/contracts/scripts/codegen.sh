@@ -151,12 +151,12 @@ FAILED_CONTRACTS=0
 # Progress spinner characters
 SPINNER=('-' '\' '|' '/')
 
-# 1) Find each folder that has Nargo.toml, including the vendored oxide contract build_contracts.sh compiles
-OXIDE_ROOTS=()
-for d in vendor/oxide/noir-projects/oxide_token_contract; do
-  [[ -d "$d" ]] && OXIDE_ROOTS+=("$d")
+# 1) Find each folder that has Nargo.toml, including the vendored contracts build_contracts.sh compiles
+VENDOR_ROOTS=()
+for d in vendor/oxide/noir-projects/oxide_token_contract vendor/aztec-relay/noir-projects/relay_ledger_contract; do
+  [[ -d "$d" ]] && VENDOR_ROOTS+=("$d")
 done
-for NARGO_FILE in $(find packages/contracts/contracts "${OXIDE_ROOTS[@]}" -type f -name "Nargo.toml" -not -path '*/node_modules/*' -not -path '*/libs/*' -not -path '*/lib/*' -not -path '*/.git/*'); do
+for NARGO_FILE in $(find packages/contracts/contracts "${VENDOR_ROOTS[@]}" -type f -name "Nargo.toml" -not -path '*/node_modules/*' -not -path '*/libs/*' -not -path '*/lib/*' -not -path '*/.git/*'); do
   CONTRACT_DIR=$(dirname "$NARGO_FILE")
   
   if [[ "$DEBUG" -eq 1 ]]; then

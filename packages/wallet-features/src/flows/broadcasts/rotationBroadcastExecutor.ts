@@ -1,17 +1,20 @@
 /**
  * A backup passkey rotation's deposit-address broadcast on the ledger: the `SIPA` event to the
- * two-key account, the recovery entries for the two-key set and the sweep of what the address
- * holds, sponsored on the registered rail. The funding goes out after the first one lands, so that
- * one carries no sweep: the rotation flow publishes again once the funding is at the address. Each
+ * two-key account, the recovery entries for the two-key set and a relay request for the sweep of
+ * each token the address holds, sponsored on the registered rail. The funding goes out after the
+ * first one lands, so that one requests no sweep: the rotation flow publishes again once the
+ * funding is at the address. A token whose earlier request is awaited is not asked again. Each
  * attempt is counted on the rotation's record, with its hash, before the node takes it, and each
  * landing written back; the flow's bound on that count decides when a funded, unswept address is
- * given up on. An attempt that dies before its hash sent nothing and is not counted.
+ * given up on. An attempt that dies before its hash sent nothing and is not counted. An address of
+ * another SIPA set is not published: no sweep through this deployment's factory moves its funds.
  */
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxHash } from "@aztec-labs/aztec.js/tx"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   devicePasskeyFacts,
   rotationRecoveryEntries,
@@ -29,12 +32,13 @@ import {
   type BroadcastDeferral,
   type BroadcastExecutor,
   type BroadcastJobOf,
+  type BroadcastRelay,
   type Session,
   type Task,
   readSipaDeployed,
   getSipaSweepTokens,
-  heldSipaSweepTokens,
-  registeredBroadcaster,
+  requestSipaSweeps,
+  sipaSweepsOwed,
   noteSubscribed,
   type SponsorParts,
   unlockedSessionKeys,
@@ -45,21 +49,24 @@ import {
   type ReadonlyStore,
 } from "@obsidion/front-core/headless"
 import {
+  MAX_SPONSORED_CALLS,
   RAIL_REGISTERED,
+  addPasskeyGasLimit,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
-  buildSipaSweepBroadcasts,
-  claimFpcSponsoredFee,
+  buildSipaEvent,
   encodeAddPasskeyIntentData,
   encodeAddPasskeyProofs,
+  isIntentDeployArgs,
   noticeboardPostInteractions,
   OxideSipaIntent,
+  predictSipaAddress,
   type RecoveryEntry,
   sipaFactoryOf,
   type ObsidionWallet,
   type PersistedRotation,
 } from "@obsidion/sdk"
-import type { Address } from "viem"
+import type { Address, PublicClient } from "viem"
 
 /** The session whose ledger owes a rotation's broadcast, and whose broadcasts task sends it. */
 export type RotationSession = Pick<Session, "sipaDeposits" | "wake"> & {
@@ -142,6 +149,17 @@ function signedRotation(record: BackupRotationRecord): PersistedRotation {
   }
 }
 
+/** Whether `sipaFactory`, a factory of clones, deploys the rotation's address. */
+async function deploysRotation(
+  l1: PublicClient,
+  sipaFactory: Address,
+  { deployArgs, sipa }: PersistedRotation,
+): Promise<boolean> {
+  if (isIntentDeployArgs(deployArgs)) return false
+  const predicted = await predictSipaAddress(l1, sipaFactory, deployArgs)
+  return predicted.toLowerCase() === sipa.toLowerCase()
+}
+
 /** A visitor's session owes no rotation broadcast, and sends none. */
 export function rotationExecutor(
   wallet: ObsidionWallet,
@@ -153,12 +171,35 @@ export function rotationExecutor(
   }
   const now = () => session.page.now()
   const bookkeeping = () => ({ store: store(), now })
+  /** The tokens the rotation's address holds that no request of `relays` is awaited for. */
+  const sweepsOwed = async (
+    tuple: OxideEnvTuple,
+    rotation: PersistedRotation,
+    relays: readonly BroadcastRelay[] | undefined,
+  ) =>
+    sipaSweepsOwed(
+      session.page,
+      tuple,
+      rotation.sipa,
+      await getSipaSweepTokens(
+        session.page,
+        tuple,
+        rotation.deployArgs,
+        "add-passkey",
+        bridgeUnderlying(tuple),
+      ),
+      relays,
+    )
   return {
     landed: async (job) => {
       const record = await recordOf(store(), job, now)
-      return record && !("deferred" in record)
-        ? publishLanded(record, job.republishSince ?? 0)
-        : false
+      if (!record || "deferred" in record) return false
+      if (publishLanded(record, job.republishSince ?? 0)) return true
+      // An awaited request for every token the address holds: nothing is left to ask.
+      // A job with no requests on record never reads as covered.
+      if (!job.relays) return false
+      const tuple = await session.page.chain.feeTokenBridgeTuple.read()
+      return (await sweepsOwed(tuple, signedRotation(record), job.relays)).length === 0
     },
     send: async (job, attempt) => {
       const record = await recordOf(store(), job, now)
@@ -170,59 +211,69 @@ export function rotationExecutor(
       const keys = await unlockedSessionKeys(session, wallet)
       if (!keys) return broadcastDeferral(now() + BROADCAST_WAIT_MS, "unlock")
       const { config, chain } = session.page
+      const tuple = await chain.feeTokenBridgeTuple.read()
+      const l1 = chain.l1Client()
+      const sipaFactory = sipaFactoryOf(tuple, OxideSipaIntent.AddPasskey)
+      // Another SIPA set minted the address: this factory's sweep would move nothing.
+      if (!(await deploysRotation(l1, sipaFactory, rotation)))
+        throw new WalletError("deposit.addressRetired", "the address is another SIPA set's")
+      const owed = await sweepsOwed(tuple, rotation, job.relays)
+      // The first broadcast publishes the address ahead of its funding. A later one only requests
+      // sweeps: with none to request, it waits for funds, or for a request to run or expire.
+      if (owed.length === 0 && publishLanded(record, 0))
+        return broadcastDeferral(now() + BROADCAST_WAIT_MS, "relay")
 
       const contractService = await session.contractService.ready()
       const sponsorDeps = { session, wallet, account: keys.account, contractService }
-      const tuple = await chain.feeTokenBridgeTuple.read()
       const sipa = rotation.sipa
-      const [sponsor, token, broadcaster, deployed, tokens] = await Promise.all([
+      const [sponsor, token, deployed] = await Promise.all([
         sponsorDeps.session.page.sponsors.context(sponsorDeps, RAIL_REGISTERED),
         getOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
-        registeredBroadcaster(chain, wallet, tuple),
-        readSipaDeployed(chain.l1Client(), sipa),
-        getSipaSweepTokens(
-          session.page,
-          tuple,
-          rotation.deployArgs,
-          "add-passkey",
-          bridgeUnderlying(tuple),
-        ).then((all) => heldSipaSweepTokens(chain.l1Client(), sipa, all)),
+        readSipaDeployed(l1, sipa),
       ])
-      const sweeps = buildSipaSweepBroadcasts(token, broadcaster, {
+      const event = buildSipaEvent(token, {
         recipient: AztecAddress.fromStringUnsafe(record.plan.address),
         sharedSecretSalt: rotation.sharedSecretSalt,
         resweepable: rotation.deployArgs.resweepable,
         intentHash: rotation.deployArgs.intentHash,
-        sipa,
-        deployed,
-        sipaFactory: sipaFactoryOf(tuple, OxideSipaIntent.AddPasskey),
-        deployArgs: rotation.deployArgs,
-        intentData: encodeAddPasskeyIntentData(rotation.intent),
-        proofs: encodeAddPasskeyProofs(rotation.signature),
-        operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
-        chainId: BigInt(config.l1ChainId),
-        tokens,
       })
       const recovery = await noticeboardPostInteractions(
         wallet,
         contractService,
         await rotationEntries(session, keys.secretKey, record, rotation),
       )
-      const interactions = [...sweeps, ...recovery]
-      const innerCalls = (await Promise.all(interactions.map((call) => call.request()))).flatMap(
-        (request) => request.calls,
+      const requests = await Promise.all([event, ...recovery].map((call) => call.request()))
+      const calls = requests.flatMap((request) => request.calls)
+      const chainId = BigInt(config.l1ChainId)
+      const requested = await requestSipaSweeps(
+        session.page,
+        { wallet, account: keys.account },
+        sponsor,
+        {
+          sipa,
+          deployed,
+          sipaFactory,
+          deployAndSweep: true,
+          deployArgs: rotation.deployArgs,
+          intentData: encodeAddPasskeyIntentData(rotation.intent),
+          proofs: encodeAddPasskeyProofs(rotation.signature),
+          feeJar: requireTupleField(tuple, "feeJar") as Address,
+          gasLimit: ({ token }) => addPasskeyGasLimit({ chainId, token }),
+          // The event and the recovery entries take the batch's other calls.
+          maxRelays: MAX_SPONSORED_CALLS - calls.length,
+        },
+        owed,
       )
-      const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
+      const { fpcAddress, fpcArtifact, railId, subscribe } = sponsor
       const user = keys.account.getAddress()
       const payer = sponsor.payer ?? user
       const common = {
         fpcAddress,
         fpcArtifact,
         railId,
-        policy,
         user: payer,
-        innerCalls,
-        classWitnesses: [],
+        innerCalls: [...calls, ...requested.calls],
+        charge: requested.charge,
       }
       const payload = subscribe
         ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
@@ -234,14 +285,13 @@ export function rotationExecutor(
         ...(attempt.operationId ? { operationId: attempt.operationId } : {}),
         onTxHash: async (txHash) => {
           await recordPublishSend(bookkeeping(), record)
-          await attempt.onTxHash(txHash, tokens)
+          await attempt.onTxHash(txHash, requested.tokens, requested.relays)
         },
         from: NO_FROM,
         sendMessagesAs: user,
         additionalScopes: sponsor.payer ? [payer, user] : [user],
-        fee: claimFpcSponsoredFee(policy, innerCalls),
       })
-      if (subscribe) noteSubscribed({ session, account: keys.account }, fpcAddress, railId)
+      if (subscribe) noteSubscribed({ session, account: keys.account }, sponsor)
       session.oweFpcRefuel({ address: fpcAddress, artifact: fpcArtifact })
       return receipt.txHash.toString()
     },

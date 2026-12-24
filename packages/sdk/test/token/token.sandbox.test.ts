@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest"
+import { beforeAll, describe, expect, it, vi } from "vitest"
 import type { BaseAccount } from "@aztec-labs/aztec.js/account"
 import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
@@ -16,26 +16,24 @@ import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import {
   type OxideTokenContract,
-  type ContractService,
   TokenService,
   buildTeeOperation,
   type FinalizedPayload,
   type PayloadFinalizer,
 } from "../../src/index.js"
 import { collectAccountingEffects, type Operation } from "../../src/oxide/index.js"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
+import { TIMEOUT } from "../utils/index.js"
+import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import {
-  planWithdrawal,
-  type WithdrawalOptions,
-} from "../../src/services/withdrawal/planWithdrawal.js"
-import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
+  fundedSandboxUser,
+  setupSandboxExits,
+  type SandboxExits,
+} from "../utils/relay/sandboxExits.js"
 import { HARNESS_WITHDRAWAL_FEE } from "../utils/tee/oxidePortalHarness.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { shouldProfile } from "../utils/bench/testFlags.js"
 import { inspectTransaction } from "../utils/bench/txInspector.js"
-
-/** What a withdrawal pays before its recipient: the protocol fee and the relayer tip. */
-const WITHDRAWAL_COSTS = HARNESS_WITHDRAWAL_FEE + WITHDRAW_RELAYER_TIP
 
 const profile = shouldProfile()
 
@@ -44,7 +42,6 @@ describe("TokenService (OxideToken)", () => {
   let node: AztecNode
   let networkTxGasLimits: Gas
   let tokenService: TokenService
-  let contractService: ContractService
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let resolveSpendMetadata: SpendMetadataResolver
   let resolveDepositSpendMetadata: DepositSpendMetadataResolver
@@ -57,18 +54,16 @@ describe("TokenService (OxideToken)", () => {
   let teeSigner: RegisteredTeeSigner
   let tokenDecimals: number
   let fundPrivateBalance: Awaited<ReturnType<typeof setupOxideTokenSandbox>>["fundPrivateBalance"]
-  let withdrawalExecutor: EthAddress
-  let withdrawal: WithdrawalOptions
+  let sandbox: OxideTokenSandbox
 
   const smallTransferAmount = "25"
   const mediumTransferAmount = "50"
 
   beforeAll(async () => {
-    const sandbox = await setupOxideTokenSandbox({ initialFundHuman: "1000" })
+    sandbox = await setupOxideTokenSandbox({ initialFundHuman: "1000" })
     ;({
       wallet,
       node,
-      contractService,
       sponsoredFeePaymentMethod,
       tokenService,
       tokenContract,
@@ -77,12 +72,10 @@ describe("TokenService (OxideToken)", () => {
       resolveDepositSpendMetadata,
       tokenDecimals,
       fundPrivateBalance,
-      withdrawal,
     } = sandbox)
     deployerAccount = sandbox.accounts[0]!
     recipientAccount = sandbox.accounts[1]!
     userAccount = sandbox.accounts[2]!
-    withdrawalExecutor = EthAddress.fromString(sandbox.oxideStack.l1Deployment.multiStepExecutor)
     networkTxGasLimits = Gas.from((await node.getNodeInfo()).txsLimits.gas)
   })
 
@@ -244,6 +237,12 @@ describe("TokenService (OxideToken)", () => {
       legacySim: TxSimulationResultWithAppOffset
     }
 
+    let exits: SandboxExits
+
+    beforeAll(async () => {
+      exits = await setupSandboxExits(sandbox)
+    }, TIMEOUT)
+
     /** Builds the staged op exactly like TokenService does, exposing the sidecar. */
     async function prepareStagedOp(operations: Operation[], sender: BaseAccount) {
       const tokenC = await tokenService.getTokenContract()
@@ -259,19 +258,7 @@ describe("TokenService (OxideToken)", () => {
           buildOperationCall,
           resolveSpendMetadata,
           resolveDepositSpendMetadata,
-          withdrawalExecutor,
         },
-      )
-    }
-
-    /** A withdrawal, with the finalization request its tx broadcasts. */
-    async function withdrawOp(from: BaseAccount, amount: bigint): Promise<Operation> {
-      return await planWithdrawal(
-        wallet,
-        contractService,
-        tokenContract.address,
-        { from: from.getAddress(), recipient: EthAddress.random(), amount },
-        withdrawal,
       )
     }
 
@@ -312,6 +299,46 @@ describe("TokenService (OxideToken)", () => {
         throw new Error("finalize spy never ran — the staged path is not wired through sendTx")
       }
       return { capture, receipt }
+    }
+
+    /**
+     * Burns `amount` of `user`'s balance on the exit rail, with a spy on the wallet's send that
+     * captures the staged pass as {@link dispatchStagedWithCapture} does.
+     */
+    async function exitStagedWithCapture(user: ObsidionAccount, amount: bigint) {
+      const sendTx = wallet.sendTx.bind(wallet)
+      let capture: StagedCapture | undefined
+      const spy = vi.spyOn(wallet, "sendTx").mockImplementation(((payload, opts) =>
+        sendTx(payload, {
+          ...opts,
+          finalize: async (sim) => {
+            if (!opts.finalize) throw new Error("the exit's send carries no finalizer")
+            const finalized = await opts.finalize(sim)
+            const legacySim = await wallet.simulateTx(finalized.payload, {
+              from: opts.from,
+              sendMessagesAs: opts.sendMessagesAs,
+              additionalScopes: opts.additionalScopes,
+              skipTxValidation: true,
+              skipFeeEnforcement: true,
+            })
+            capture = { sim, finalized, legacySim }
+            return finalized
+          },
+        })) as typeof wallet.sendTx)
+      try {
+        await tokenService.exitToL1PrivateSponsored(
+          EthAddress.random(),
+          amount.toString(),
+          await exits.sponsor(user.getAddress()),
+          { userAccount: user, useRawAmount: true, withdrawal: await exits.withdrawal() },
+        )
+      } finally {
+        spy.mockRestore()
+      }
+      if (!capture) {
+        throw new Error("finalize spy never ran — the staged path is not wired through sendTx")
+      }
+      return capture
     }
 
     function expectStagedEqualsLegacy(capture: StagedCapture) {
@@ -355,18 +382,19 @@ describe("TokenService (OxideToken)", () => {
       expect(await tokenService.getBalance(recipientAccount)).toBe(toBefore + amount)
     })
 
-    it("withdraw: estimate stays exact with an exit message + withdrawal publishing log", async () => {
-      const amount = WITHDRAWAL_COSTS + 5n
-      const fromBefore = await tokenService.getBalance(deployerAccount)
+    it(
+      "withdraw: estimate stays exact with an exit message, its release request + withdrawal publishing log",
+      async () => {
+        const amount = HARNESS_WITHDRAWAL_FEE + 5n
+        const user = await fundedSandboxUser(sandbox, 2n * amount)
 
-      const { capture } = await dispatchStagedWithCapture(
-        [await withdrawOp(deployerAccount, amount)],
-        deployerAccount,
-      )
+        const capture = await exitStagedWithCapture(user, amount)
 
-      expectStagedEqualsLegacy(capture)
-      expect(await tokenService.getBalance(deployerAccount)).toBe(fromBefore - amount)
-    })
+        expectStagedEqualsLegacy(capture)
+        expect(await tokenService.getBalance(user)).toBe(amount)
+      },
+      TIMEOUT,
+    )
 
     it("under-declared finalize deltas fail locally before submission", async () => {
       const amount = 3n
@@ -466,25 +494,26 @@ describe("TokenService (OxideToken)", () => {
         expect(await tokenService.getBalance(deployerAccount)).toBe(depositAmount - spend)
       })
 
-      it("withdraw consumes the deposit and emits one DEPOSIT_EFFECT", async () => {
-        await drainPrivateBalance(deployerAccount)
-        const depositAmount = WITHDRAWAL_COSTS + 30n
-        await fundPrivateBalance({ amount: depositAmount, claimSender: deployerAccount })
-        const spend = WITHDRAWAL_COSTS + 12n
+      it(
+        "withdraw consumes the deposit and emits one DEPOSIT_EFFECT",
+        async () => {
+          // A user with no note: its one deposit is all its first spend can take.
+          const depositAmount = HARNESS_WITHDRAWAL_FEE + 30n
+          const user = await fundedSandboxUser(sandbox, depositAmount)
+          const spend = HARNESS_WITHDRAWAL_FEE + 12n
 
-        const { capture } = await dispatchStagedWithCapture(
-          [await withdrawOp(deployerAccount, spend)],
-          deployerAccount,
-        )
+          const capture = await exitStagedWithCapture(user, spend)
 
-        const collected = collectAccountingEffects(
-          tokenContract.address,
-          capture.sim.offchainEffects,
-        )
-        expect(collected.deposits).toHaveLength(1)
-        expect(collected.deposits[0]!.amount).toBe(depositAmount)
-        expect(await tokenService.getBalance(deployerAccount)).toBe(depositAmount - spend)
-      })
+          const collected = collectAccountingEffects(
+            tokenContract.address,
+            capture.sim.offchainEffects,
+          )
+          expect(collected.deposits).toHaveLength(1)
+          expect(collected.deposits[0]!.amount).toBe(depositAmount)
+          expect(await tokenService.getBalance(user)).toBe(depositAmount - spend)
+        },
+        TIMEOUT,
+      )
     })
   })
 })

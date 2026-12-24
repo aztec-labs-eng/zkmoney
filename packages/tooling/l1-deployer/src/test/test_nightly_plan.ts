@@ -18,7 +18,7 @@ import {
   parseNightlyConfig,
   planNightlyIds,
 } from '../nightly/plan_nightly_ids.js';
-import { hex } from './fixtures.js';
+import { feesSeed, hex } from './fixtures.js';
 
 const environment = 'v6-dev';
 const seed = (name: string) => `${name}-test`;
@@ -51,7 +51,12 @@ function inputs(): NightlyInputs {
     },
     beneficiaryRow: readForwardingTableSeed(environment, seed('ftb')).seed.beneficiaryRow,
     sweepFees: readNameCoreSeed(environment, seed('nc')).seed.sweepFees,
-    fees: readFeesSeed(environment, seed('fee')).seed,
+    fees: {
+      ...readFeesSeed(environment, seed('fee')).seed,
+      pool: { ...feesSeed.pool },
+      relayPool: { ...feesSeed.relayPool },
+    },
+    relayVault: hex('7', 40),
     code: { operationExecutor: hex('1', 64), forwardingTable: hex('2', 64), broadcasterClassId: hex('3', 64) },
   };
 }
@@ -164,6 +169,10 @@ test('a changed fixed input moves its unit and the units that depend on it, and 
     ['Portal owner', given => (given.oxide.portalOwner = hex('9', 40)), ['fee']],
     ['pool terms', given => (given.fees.pool.amountPerPeriod = '1'), ['fee']],
     ['pool minimum', given => (given.fees.pool.minFundableBalance = '1'), []],
+    ['relay pool terms', given => (given.fees.relayPool.amountPerPeriod = '1'), ['fee']],
+    ['relay pool minimum', given => (given.fees.relayPool.minFundableBalance = '1'), []],
+    ['relay vault', given => (given.relayVault = hex('9', 40)), ['fee']],
+    ['ClaimFPC', given => (given.fees.claimFpc.classId = hex('9', 64)), ['fee']],
     ['feature project', given => (given.features.mig!.project = 'multistep'), ['dep', 'fea-mig']],
     [
       "Oxide's bridges",

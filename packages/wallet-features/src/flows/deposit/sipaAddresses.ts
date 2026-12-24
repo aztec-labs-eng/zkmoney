@@ -33,7 +33,6 @@ import {
   type Service,
   pinnedToken,
   windowKeys,
-  type SipaDiscovery,
   type SipaKeys,
   l1PublicClient,
   requireTupleField,
@@ -133,7 +132,7 @@ export interface SipaAddressesDeps {
   store: SipaDeposits
   wallet: Service<ObsidionWallet>
   keys: Service<SipaKeys>
-  discovery: () => Service<SipaDiscovery>
+  discovery: () => Service<void>
   /** The sets the resolver hands out this account's addresses on. */
   deployments: ResolverDeployments
   /** Runs the broadcasts task now: something it owes changed. */

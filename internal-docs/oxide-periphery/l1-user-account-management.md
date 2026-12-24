@@ -48,7 +48,7 @@ Contract that stores, keyed by user address, everything we know about a user tha
 
 It also stores the `ResolverOperator` entries (operator public key, L2 address, gateway URL and forwarding table), keyed by operator address and written by the operators themselves. The forwarding table of the entry is the table of the deposit SIPA factory that the operator serves. The resolver does not read it: a name resolves to a SIPA of the resolver's deposit SIPA factory. They live in this contract as the format for the Resolver operator entries is tightly coupled with user metadata entries, as their role is to create SIPAs for users. The operator L2 address must be the account that sends the SIPA notifications. The operator tags them with a secret from its own and the recipient address keys, so no log names the recipient. A recipient finds them only after it registers this address as a sender.
 
-A recipient finds its SIPAs without the operator. The SIPA salt is an ECDH secret of the recipient key and the operator key, tweaked by the day and a nonce. The gateway gives out the nonces of each user and day in sequence from 0. Thus the wallet derives the salt with its own private key and the operator public key, computes the SIPA of each nonce of a day, and checks which of them hold funds. Then it broadcasts the sweep of each funded SIPA.
+A recipient finds its SIPAs without the operator. The SIPA salt is an ECDH secret of the recipient key and the operator key, tweaked by the day and a nonce. The gateway gives out the nonces of each user and day in sequence from 0. Thus the wallet derives the salt with its own private key and the operator public key, computes the SIPA of each nonce of a day, and checks which of them hold funds. Then it requests a relay of the sweep of each funded SIPA.
 
 This contract is replaceable, in the case that we need to change what metadata is stored about a user, for example, when changing how SIPA resolution works. In those cases, users can still realize the fact by reading `NameRegistry` state (they are registered, there is an `AccountMetadataRegistry`, and they're not set up there) and they can rewrite their metadata there. The contract is built pointing to the `NameRegistry` immutably.
 
@@ -95,6 +95,8 @@ The registration SIPA fixes the `NamePortal`, the account factory and the passke
 
 The name portal tells an L2 recipient which name a user holds. `notify(user, l2Recipient, rollupVersion)` sends `sha256ToField(abi.encodePacked(bootstrap, nameHash))` with the constant public secret. `bootstrap` is the bootstrap address of the user's account, so the recipient can prove ownership with the bootstrap key alone. Anyone can call `notify`.
 
+The wallet's registrations and record updates name one fixed recipient: the address in the config of every ClaimFPC of the rollup, which the config profile carries as `namePortalRecipient`. A new ClaimFPC therefore admits every account that already has a message, with no new `notify`.
+
 A new Aztec Registry or inbox format needs a new portal, and new registration and AddPasskey SIPA factories.
 
 ## Metadata updates
@@ -109,16 +111,16 @@ A migration from a frozen deployment to a new rollup moves the record and the fu
 
 The migration moves all users to the new rollup at the same time. When the `NameRegistry` points at the resolver of the new rollup, a name resolves only after its account has done the record update of step 1. Until then, the resolver reverts for that name.
 
-1. The record update. The account writes its own record: the `AccountMetadataRegistry` accepts a write from the account itself. The passkey of the account signs one ERC-4337 user operation that has zero fees and no paymaster. The operation writes the complete record to the current `AccountMetadataRegistry`, in the format of that registry, and then calls the `NamePortal`. The `NamePortal` sends the name notification to the ClaimFPC of the destination rollup. The wallet broadcasts the operation on the destination L2 as an L1 operation with no payout. A relayer submits it through the EntryPoint. This broadcast uses the one sponsored transaction that the ClaimFPC gives an account before its name notification. The notification opens the registered rail of the ClaimFPC, which then pays for the broadcasts of step 2.
-2. The funds. Each refund of the frozen deployment names the `MigrationExecutor` of the destination, which deposits the funds into the new portal in the same L1 transaction. The migration subsidy pays the relayer. An account that has no funds does only step 1.
+1. The record update. The account writes its own record: the `AccountMetadataRegistry` accepts a write from the account itself. The passkey of the account signs one ERC-4337 user operation that has zero fees and no paymaster. The operation writes the complete record to the current `AccountMetadataRegistry`, in the format of that registry, and then calls the `NamePortal`. The `NamePortal` sends the name notification to the fixed recipient that the profile names. The wallet asks a relayer for the EntryPoint's `handleOps` in an aztec-relay request on the destination L2, and the ClaimFPC of the destination rollup pays the relayer. The request rides the `migration` rail, which admits an account by the NameClaim that the domain owner signed for it before the rail's cutoff, or the `registered` rail when the account already holds that rail's allowance.
+2. The funds. Each refund of the frozen deployment names the `MigrationExecutor` of the destination, which deposits the funds into the new portal in the same L1 transaction. The wallet asks a relayer for each refund in a request of its own, whose L1 call is the old portal's refund function, and the `migration` rail pays the relayer. The refunds do not wait for the record update. An account that has no funds does only step 1.
 
 A portal freezes only when its rollup is no longer canonical. On the same rollup, the old portal stays live, and the funds leave it through withdrawals. The record update is the same.
 
 The record update has no check that the record did not change after the account signed it, so a pending update can overwrite a newer record. The wallet therefore sends one record update for each account at a time, and it puts all user operations of the account, passkey additions included, in one nonce sequence.
 
-The EntryPoint does not revert when the call of the account fails, and the failed operation still uses its nonce. The wallet therefore simulates the operation before the broadcast and reads the result after it. The L2 sponsorship is spent when the broadcast lands, even if the L1 operation never runs. To recover, an operator pays for a name notification on L1, which gives the account its sponsorship back. The wallet then broadcasts the same operation again if it did not run, or signs a new operation if its nonce is used.
+The EntryPoint does not revert when the call of the account fails, and the failed operation still uses its nonce. The wallet therefore simulates the operation before it asks for it, and afterwards reads the result on L1, not the request's receipt. A request that no relayer ran before its deadline expires. The wallet then asks again for the same operation if it did not run, with more gas and a higher tip, or signs a new operation if its nonce is used.
 
-The relayer gets no payout for a record update, so only a relayer that runs without a profit floor submits it.
+The user operation of a record update pays the relayer nothing: the ClaimFPC pays the relayer through the relay request.
 
 ## AddPasskey SIPA
 
@@ -140,11 +142,11 @@ Each factory pins one forwarding table, and gives it to its implementation. The 
 
 The `ForwardingTable` routes the funds at a SIPA to the portal of each token. The contract comment in `ForwardingTable.sol` describes the rows and what the owner can change. [TA-4](../conventions/trust-assumptions.md#ta-4-the-oxide-peripherys-services-and-owners) states what the owner is trusted with.
 
-A sweep reads the fees of the SIPA's factory in the row of the swept token. It pays the `beneficiaryFee` to the beneficiary and the `sweepTip` to the relayer, and it deposits the remainder in the row's portal. When the intent data of the SIPA names a fee, the SIPA pays the fee minus the `sweepTip` to the beneficiary. On mainnet, every SIPA swaps a USDC or USDT funding into DAI, a cbBTC funding into WBTC, and an ETH funding into WETH, and then reads the row of the swapped token. A swap that returns less than its minimum amount out reverts, and the funds stay in the SIPA.
+A sweep reads the fees of the SIPA's factory in the row of the swept token. It pays the `beneficiaryFee` to the beneficiary and the `sweepTip` to the relayer, and it deposits the remainder in the row's portal. When the intent data of the SIPA names a fee, the SIPA pays the fee minus the `sweepTip` to the beneficiary. The deployer writes every row with a `sweepTip` of 0, so a sweep pays its whole fee to the beneficiary: aztec-relay's vault pays the relayer. On mainnet, every SIPA swaps a USDC or USDT funding into DAI, a cbBTC funding into WBTC, and an ETH funding into WETH, and then reads the row of the swapped token. A swap that returns less than its minimum amount out reverts, and the funds stay in the SIPA.
 
 The table is pinned to one rollup version, so the SIPAs of a factory serve one rollup version. A new rollup version needs a new table and new factories.
 
-One sweep moves one token. A client that broadcasts a sweep before the funds arrive broadcasts one sweep for each token that it accepts. The wallet broadcasts one sweep for each token that it finds in a SIPA. The relayer settles each sweep as it is broadcast, and it does not change the token of a sweep.
+One sweep moves one token. The wallet requests one relay for each token that it finds in a SIPA, and the relayer runs each call as it was requested.
 
 ## Other contracts
 

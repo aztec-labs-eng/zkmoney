@@ -1,6 +1,6 @@
 # Copied from Oxide
 
-Every file of this package that comes from Oxide, with its path at Oxide c6806ecc. A file is **adapted** when it differs from Oxide's: the wallet's paths and package names, zk.money's AWS layout, the bridges that Oxide's bridges file now gives and the gadget settings that zk.money's `bridge-gadgets` seeds give (README.md, "Choices made when moving the code"), the `fees` unit, which only the wallet has (internal-docs/oxide-periphery/fpc-funding.md), the withdrawal and deposit subsidies of the bridges, the plain and stablecoin withdrawal executors and the swap, Across, CCTP and Sky escrow features, which the wallet does not deploy, or bridges with no ClaimFPC (README.md, "Choices made when moving the code"). The seeds come from Oxide temp-main f7496754, whose commits this package ports; global-dev, which temp-main lacks, has their shape.
+Every file of this package that comes from Oxide, with its path at Oxide c6806ecc. A file is **adapted** when it differs from Oxide's: the wallet's paths and package names, zk.money's AWS layout, the bridges that Oxide's bridges file now gives and the gadget settings that zk.money's `bridge-gadgets` seeds give (README.md, "Choices made when moving the code"), the `fees` unit, which only the wallet has, with the relay deployment that it verifies (internal-docs/oxide-periphery/fpc-funding.md), the rows with no sweep tip, because aztec-relay's vault pays the caller of a sweep (internal-docs/oxide-periphery/l1-user-account-management.md, "ForwardingTable"), the withdrawal and deposit subsidies of the bridges, the plain and stablecoin withdrawal executors and the swap, Across, CCTP and Sky escrow features, which the wallet does not deploy, Oxide's relayer, which the wallet does not release, or bridges with no ClaimFPC (README.md, "Choices made when moving the code"). The seeds come from Oxide temp-main f7496754, whose commits this package ports; global-dev, which temp-main lacks, has their shape.
 
 ## Generic copies
 
@@ -46,7 +46,7 @@ Oxide keeps these files (they are at the `vendor/oxide` pin); the app half calls
 | `deployer/src/lib/commands.ts` | `src/lib/commands.ts` | adapted |
 | `deployer/src/lib/environment.ts` | `src/lib/environment.ts` | adapted |
 | `deployer/src/lib/l1_receipt.ts` | `src/lib/l1_receipt.ts` | byte for byte |
-| `deployer/src/lib/l2.ts` | `src/lib/l2.ts` | byte for byte |
+| `deployer/src/lib/l2.ts` | `src/lib/l2.ts` | adapted |
 | `deployer/src/lib/operations_funder.ts` | `src/lib/operations_funder.ts` | byte for byte |
 | `deployer/src/lib/release_schema.ts` | `src/lib/release_schema.ts` | byte for byte |
 | `deployer/src/lib/s3_catalog_store.ts` | `src/lib/s3_catalog_store.ts` | byte for byte |
@@ -65,11 +65,8 @@ oxide#1678 deletes these files.
 | Oxide path at c6806ecc | Wallet path | |
 | --- | --- | --- |
 | `deployer/bash/composer/run_smoke.sh` | `bash/composer/run_smoke.sh` | adapted |
-| `deployer/bash/lib/relayer_common.sh` | `bash/lib/relayer_common.sh` | adapted |
 | `deployer/bash/lib/resolver_common.sh` | `bash/lib/resolver_common.sh` | adapted |
 | `deployer/bash/observer/deploy_observer.sh` | `bash/observer/deploy_observer.sh` | adapted |
-| `deployer/bash/relayer/build_relayer_image.sh` | `bash/relayer/build_relayer_image.sh` | adapted |
-| `deployer/bash/relayer/relayer_state.sh` | `bash/relayer/relayer_state.sh` | adapted |
 | `deployer/bash/resolver/apply_resolver_runtime.sh` | `bash/resolver/apply_resolver_runtime.sh` | adapted |
 | `deployer/bash/resolver/bootstrap_resolver_db.sh` | `bash/resolver/bootstrap_resolver_db.sh` | byte for byte |
 | `deployer/bash/resolver/bootstrap_resolver_foundation.sh` | `bash/resolver/bootstrap_resolver_foundation.sh` | adapted |
@@ -114,7 +111,6 @@ oxide#1678 deletes these files.
 | `deployer/src/channel/deploy_l2_broadcaster.ts` | `src/channel/deploy_l2_broadcaster.ts` | adapted |
 | `deployer/src/channel/derive_broadcaster_salt.ts` | `src/channel/derive_broadcaster_salt.ts` | byte for byte |
 | `deployer/src/channel/publish_channel.ts` | `src/channel/publish_channel.ts` | adapted |
-| `deployer/src/composer/serving_relayer.ts` | `src/composer/serving_relayer.ts` | byte for byte |
 | `deployer/src/deployment/owner_call_inputs.ts` | `src/deployment/owner_call_inputs.ts` | adapted |
 | `deployer/src/feature/feature_pins.ts` | `src/feature/feature_pins.ts` | adapted |
 | `deployer/src/feature/feature_record.ts` | `src/feature/feature_record.ts` | adapted |
@@ -131,13 +127,6 @@ oxide#1678 deletes these files.
 | `deployer/src/operations/freeze_portals.ts` | `src/operations/freeze_portals.ts` | byte for byte |
 | `deployer/src/operations/fund_migration_subsidies.ts` | `src/operations/fund_migration_subsidies.ts` | byte for byte |
 | `deployer/src/operations/verify_etherscan.ts` | `src/operations/verify_etherscan.ts` | adapted |
-| `deployer/src/relayer/common.ts` | `src/relayer/common.ts` | adapted |
-| `deployer/src/relayer/prepare_relayer.ts` | `src/relayer/prepare_relayer.ts` | adapted |
-| `deployer/src/relayer/publish_relayer.ts` | `src/relayer/publish_relayer.ts` | byte for byte |
-| `deployer/src/relayer/publish_relayer_image.ts` | `src/relayer/publish_relayer_image.ts` | byte for byte |
-| `deployer/src/relayer/relayer_record.ts` | `src/relayer/relayer_record.ts` | byte for byte |
-| `deployer/src/relayer/relayer_runtime.ts` | `src/relayer/relayer_runtime.ts` | byte for byte |
-| `deployer/src/relayer/selection.ts` | `src/relayer/selection.ts` | byte for byte |
 | `deployer/src/resolver/account_factory_pins.ts` | `src/resolver/account_factory_pins.ts` | adapted |
 | `deployer/src/resolver/check_operator_runtime.ts` | `src/resolver/check_operator_runtime.ts` | byte for byte |
 | `deployer/src/resolver/check_resolver_bootstrap.ts` | `src/resolver/check_resolver_bootstrap.ts` | byte for byte |
@@ -147,16 +136,13 @@ oxide#1678 deletes these files.
 | `deployer/src/resolver/write_resolver_db_url.ts` | `src/resolver/write_resolver_db_url.ts` | byte for byte |
 | `deployer/src/test/test_account_factory_pins.ts` | `src/test/test_account_factory_pins.ts` | byte for byte |
 | `deployer/src/test/test_accounts_adoption.ts` | `src/test/test_accounts_adoption.ts` | adapted |
-| `deployer/src/test/test_claim_fpc.ts` | `src/test/test_claim_fpc.ts` | byte for byte |
+| `deployer/src/test/test_claim_fpc.ts` | `src/test/test_claim_fpc.ts` | adapted |
 | `deployer/src/test/test_derive_broadcaster_salt.ts` | `src/test/test_derive_broadcaster_salt.ts` | byte for byte |
 | `deployer/src/test/test_feature.ts` | `src/test/test_feature.ts` | adapted |
 | `deployer/src/test/test_names.ts` | `src/test/test_names.ts` | adapted |
 | `deployer/src/test/test_operator_image_record.ts` | `src/test/test_operator_image_record.ts` | byte for byte |
 | `deployer/src/test/test_owner_call_inputs.ts` | `src/test/test_owner_call_inputs.ts` | adapted |
 | `deployer/src/test/test_owner_call_recovery.ts` | `src/test/test_owner_call_recovery.ts` | adapted |
-| `deployer/src/test/test_relayer_host_prepare.ts` | `src/test/test_relayer_host_prepare.ts` | adapted |
-| `deployer/src/test/test_relayer_prepare.ts` | `src/test/test_relayer_prepare.ts` | adapted |
-| `deployer/src/test/test_serving_relayer.ts` | `src/test/test_serving_relayer.ts` | adapted |
 | `deployer/src/test/test_verify_etherscan.ts` | `src/test/test_verify_etherscan.ts` | byte for byte |
 
 ## Ported from Oxide temp-main
@@ -172,13 +158,13 @@ Oxide temp-main f7496754 adds these files. The wallet keeps only the parts its r
 ## New in the wallet
 
 - `bash/lib/periphery_root.sh`
-- `bash/relayer/apply_relayer.sh`
 - `bash/shared/build_service_image.sh`
 - `bash/lib/service_images.sh`, `bash/lib/targets.sh`, `src/lib/targets.ts`, `src/deployment/run_local_root.ts`, `src/test/test_run_local_root.ts`
 - `src/bridge/bridges_file.ts`
 - `src/lib/l1_artifact.ts`
 - `src/test/test_deployment_manifest.ts`
 - `etherplan/modules/fees/`, `src/fees/fees.ts`, `src/test/test_fees.ts` and the fees seeds, `environments/deployments/seeds/*/fees/`
+- `src/fees/relay_seed.ts`, `src/test/test_relay_seed.ts`
 - `etherplan/modules/name-core/registration-factory/main.ethp`
 - `environments/deployments/seeds/v6-prod/forwarding-tables/ftb-v6b.json`
 - `environments/deployments/seeds/v6-staging/`: staging's mainnet seeds, copied from `v6-prod` with fresh ClaimFPC salts

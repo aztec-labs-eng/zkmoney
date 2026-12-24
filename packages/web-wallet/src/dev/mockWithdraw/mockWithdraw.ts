@@ -5,7 +5,7 @@
  */
 import { formatUnits, parseUnits } from "viem"
 import type { Address, Hex } from "viem"
-import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, WITHDRAWAL_FEES } from "@obsidion/core/constants"
 import {
   ACROSS_INPUT_DECIMALS,
   WalletError,
@@ -19,7 +19,7 @@ import {
   type SwapQuote,
   type Page,
 } from "@obsidion/front-core"
-import type { BridgeOutToken } from "@obsidion/sdk"
+import type { BridgeOutToken, RelayQuote } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
 import type { PageLoaders } from "@obsidion/wallet-features/flows/pageChain"
 import { delay } from "../delay"
@@ -64,16 +64,27 @@ const LOCAL_ID = "wdraw_mock"
 
 const dai = (amount: string) => parseUnits(amount, DEFAULT_DECIMALS)
 const BALANCE = dai("1240.5")
-/** Fast: 8 min for a 0.40 DAI tip; Standard: 30 min. */
+/** Fast: 8 min for 0.40 DAI; Standard: 30 min. */
 const TIP = dai("0.4")
 const STANDARD_ETA_SECONDS = 30 * 60
 const FAST_ETA_SECONDS = 8 * 60
-/** What every route takes besides the tip: $0.10, so Fast prices at $0.50. */
-const BASE_FEE = dai("0.1")
+/** What every route takes besides Fast's price: the withdrawal fee, so Fast prices at $0.60. */
+const BASE_FEE = WITHDRAWAL_FEES.dai
 /** What a swap loses to the pool: 500 DAI lands as 499.15 USDC. */
 const SWAP_COST = dai("0.85")
-/** What a gas share's second swap adds to the swap relayer's tip. */
-const GAS_SWAP_TIP = dai("0.12")
+/** What a Fast release offers its checkpoint's prover, and the most the rail lets it offer, in AZTEC. */
+const LATENCY_TIP = 12n * 10n ** 18n
+const MAX_LATENCY_TIP = 400n * 10n ** 18n
+/** The L1 fees that price a release. */
+const RELAY: RelayQuote = {
+  inputs: {
+    baseFee: 200_000_000n,
+    priorityFee: 10_000_000n,
+    claimBaseFee: 100_000_000n,
+    ethPerFeeAsset: 5_000_000n,
+  },
+  chainNow: 1_800_000_000n,
+}
 const USD_PER_ETH = 3_000n
 
 type Speed = "ready" | "loading" | "none" | "failed"
@@ -181,33 +192,20 @@ const bridged =
   })
 
 const quoteFor = (amountOut: bigint, decimals: number, proverTip: bigint): FreshQuote => ({
-  relayerTip: dai("0.05"),
   amountOut,
   decimals,
   floorAtomic: BASE_FEE + proverTip,
   proverTip,
 })
 
-/** Oxide's bridge-out quote: the release tip, the 1% swap floor, then Across's fee. */
+/** Oxide's bridge-out quote: the 1% swap floor, then Across's fee. */
 function bridgeQuote(amountAtomic: bigint, proverTip: bigint, decimals: number): BridgeOutPriced {
-  const relayerTip = dai("0.05")
   const acrossFee = parseUnits("0.05", ACROSS_INPUT_DECIMALS)
-  const atFloor =
-    ((amountAtomic - proverTip - BASE_FEE - relayerTip) * 9_900n) / 10_000n / ACROSS_INPUT_TO_DAI
+  const atFloor = ((amountAtomic - proverTip - BASE_FEE) * 9_900n) / 10_000n / ACROSS_INPUT_TO_DAI
   return {
     acrossFee,
     minReceived: (atFloor - acrossFee) * 10n ** BigInt(decimals - ACROSS_INPUT_DECIMALS),
-    tip: {
-      relayerTip,
-      minPayout: dai("0.04"),
-      gasUsed: 180_000n,
-      maxFeePerGas: 2_000_000_000n,
-      tokenWeiPerEth: dai(String(USD_PER_ETH)),
-      baseFee: 1_500_000_000n,
-      priorityFee: 500_000_000n,
-    },
-    withdrawalFee: BASE_FEE - WITHDRAW_RELAYER_TIP,
-    withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
+    withdrawalFee: BASE_FEE,
     proverTip,
   }
 }
@@ -302,7 +300,6 @@ function sentRecord({ plan }: WithdrawSent, phase: WithdrawalPhase, now: number)
         minReceived: route.choice.quote.minReceived.toString(),
         acrossFee: route.choice.quote.acrossFee.toString(),
         nonce: TX,
-        relayerTip: route.choice.quote.tip.relayerTip.toString(),
         executor: EXECUTOR,
         refundTo: LEDGER,
       },
@@ -565,13 +562,16 @@ function speedLoader(speed: Speed, clock: () => PageClock): LoadFasterWithdrawal
         gasPriceWei: 2_000_000_000n,
         usdPerEth: USD_PER_ETH * 10n ** 8n,
       },
+      relay: RELAY,
+      latencyTip: LATENCY_TIP,
+      maxLatencyTip: MAX_LATENCY_TIP,
     }
   }
 }
 
 /**
- * A route's quote at once: $0.10 plus the tip, $0.12 more with a gas share, and a swap that loses
- * 0.85 DAI at $3,000 an ETH.
+ * A route's quote at once: the withdrawal fee plus Fast's price, and a swap that loses 0.85 DAI at
+ * $3,000 an ETH.
  */
 export function mockSwapQuote({
   receiveAsset,
@@ -585,23 +585,8 @@ export function mockSwapQuote({
   daiForGas?: bigint
 }): SwapQuote {
   const direct = receiveAsset === "DAI" && daiForGas === 0n
-  const gasTip = daiForGas > 0n ? GAS_SWAP_TIP : 0n
-  const floorAtomic = BASE_FEE + proverTip + gasTip
-  const fee = direct
-    ? {
-        withdrawalFee: BASE_FEE - WITHDRAW_RELAYER_TIP,
-        withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
-        swapRelayerTip: 0n,
-        proverTip,
-        floorAtomic,
-      }
-    : {
-        withdrawalFee: 0n,
-        withdrawalRelayerTip: dai("0.05"),
-        swapRelayerTip: dai("0.05") + gasTip,
-        proverTip,
-        floorAtomic,
-      }
+  const floorAtomic = BASE_FEE + proverTip
+  const fee = { withdrawalFee: BASE_FEE, proverTip, floorAtomic }
   if (amountAtomic === undefined || amountAtomic <= 0n) return { fee }
   if (direct)
     return {
@@ -620,7 +605,7 @@ export function mockSwapQuote({
   return { fee, estimate }
 }
 
-/** A bridge-out quote after a short wait on `clock`: $0.10 plus the tip off the amount. */
+/** A bridge-out quote after a short wait on `clock`: the withdrawal fee plus Fast's price off the amount. */
 export async function mockQuoteBridgeOut(
   args: {
     chainId: number
@@ -678,7 +663,7 @@ export function withdrawMock(
     swapQuote: {
       simulate: async ({ output, amountAtomic, proverTip, daiForGas }) =>
         mockSwapQuote({ receiveAsset: output, amountAtomic, proverTip, daiForGas }),
-      executor: async () => ({ fee: BASE_FEE - WITHDRAW_RELAYER_TIP }),
+      executor: async () => ({ fee: BASE_FEE }),
     },
     fasterOffer: speedLoader(def.speed ?? "ready", clock),
   }

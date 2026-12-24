@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { acrossBridgeRoute, quoteExecutorBridgeOut, stableConversionMinOut } from "@obsidion/sdk"
+import { acrossBridgeRoute, quoteExecutorBridgeOut } from "@obsidion/sdk"
 
 import { belowFloorCost } from "../../../src/flows/withdraw/bridgeOutQuote"
 
@@ -25,7 +25,7 @@ describe("belowFloorCost", () => {
       "fetch",
       vi.fn(async () => response),
     )
-    return quoteExecutorBridgeOut({} as never, {} as never, {} as never, {
+    return quoteExecutorBridgeOut({} as never, {} as never, {
       token: "USDT",
       chainId: 8453,
       amount,
@@ -39,19 +39,6 @@ describe("belowFloorCost", () => {
   }
   afterEach(() => {
     vi.unstubAllGlobals()
-  })
-
-  it("reads the release tip oxide-client names, in DAI", () => {
-    // The check the executor's quote makes once its simulation priced the tip: here the tip takes
-    // all the route has.
-    const refused = (() => {
-      try {
-        stableConversionMinOut({ amount: 10n, proverTip: 0n, fee: 0n, relayerTip: 10n })
-      } catch (e) {
-        return e
-      }
-    })()
-    expect(belowFloorCost(refused)).toBe(10n)
   })
 
   it("scales Across's minimum and fee from its 6-decimal input to DAI", async () => {

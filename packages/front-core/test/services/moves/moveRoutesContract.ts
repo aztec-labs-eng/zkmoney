@@ -110,9 +110,10 @@ export function moveRoutesContract<
       expect(quote.routed).toBeGreaterThan(0n)
       expect(quote.minOut).toBeLessThanOrEqual(quote.expectedOut)
       expect(quote.conversionMinOut).toBeLessThanOrEqual(quote.conversionOut)
-      // The multi-step executor takes no fee: what the tips leave is routed.
+      // The burn's tx requests its release, so its payload tips no one.
       expect(quote.withdrawalFee).toBe(0n)
-      expect(quote.relayerTip + quote.routed).toBe(amount)
+      expect(quote.relayerTip).toBe(0n)
+      expect(quote.routed).toBeLessThan(amount)
     }
   })
 

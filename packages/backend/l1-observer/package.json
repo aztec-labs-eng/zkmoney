@@ -22,6 +22,8 @@
     "@aztec-labs/aztec.js": "v6.0.0",
     "@aztec-labs/foundation": "v6.0.0",
     "@aztec-labs/stdlib": "v6.0.0",
+    "@aztec-relay/l1-contracts": "workspace:*",
+    "@aztec-relay/relay-lib": "workspace:*",
     "@obsidion/core": "workspace:*",
     "@obsidion/l1-contracts": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",
@@ -30,6 +32,8 @@
     "viem": "2.57.1"
   },
   "devDependencies": {
+    "@obsidion/aztec-relay-build": "workspace:*",
+    "@obsidion/contracts": "workspace:*",
     "@obsidion/lint-config": "workspace:*",
     "@obsidion/oxide-build": "workspace:*",
     "@types/aws-lambda": "^8.10.147",

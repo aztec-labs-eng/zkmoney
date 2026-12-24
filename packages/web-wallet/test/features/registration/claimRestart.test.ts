@@ -236,8 +236,11 @@ describe("a restart from a refund", () => {
     )
   })
 
-  it("leaves the broadcast to the relayer rail when the refunded address never used it", async () => {
-    await accountRecords.upsert(OWNER, { broadcast: false })
+  it.each<[string, Partial<PendingRegistrationRecord>]>([
+    ["never used it", { broadcast: false }],
+    ["was retired, having used another deployment's", { retiredAt: 5 }],
+  ])("leaves the broadcast to the relayer rail when the refunded address %s", async (_, over) => {
+    await accountRecords.upsert(OWNER, over)
     await pending(restart())
     // The sheet that shows the new address owes it, on the payload the session kept.
     expect(broadcastJob(session.sipaDeposits.view.get().records, NEW)).toBeUndefined()

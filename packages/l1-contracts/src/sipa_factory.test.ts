@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { getAddress } from 'viem';
+import { getAddress, toFunctionSelector } from 'viem';
 
-import { computeSIPAAddress } from './sipa_factory.js';
+import { ISIPAFactoryAbi } from './artifacts.js';
+import { DEPLOY_AND_SWEEP_SELECTOR, computeSIPAAddress, encodeDeployAndSweep } from './sipa_factory.js';
 
 describe('computeSIPAAddress', () => {
   // The expected addresses are what a factory's predictSIPA returned on anvil, for a factory deployed at the address.
@@ -28,5 +29,22 @@ describe('computeSIPAAddress', () => {
     },
   ] as const)('returns the address that the factory predicts', ({ args, expected }) => {
     expect(computeSIPAAddress(factory, args)).toBe(getAddress(expected));
+  });
+});
+
+describe('encodeDeployAndSweep', () => {
+  const args = {
+    recoveryCommitment: '0x0033333333333333333333333333333333333333333333333333333333333333',
+    resweepable: true,
+    token: getAddress('0x6b175474e89094c44da98b954eedeac495271d0f'),
+    relayer: getAddress('0x00000000000000000000000000000000000000fe'),
+    intentData: '0x1234',
+    proofs: '0xabcdef',
+  } as const;
+
+  it('starts with the selector that the registration rail names', () => {
+    expect(encodeDeployAndSweep(args).slice(0, 10)).toBe(DEPLOY_AND_SWEEP_SELECTOR);
+    const item = ISIPAFactoryAbi.find(entry => entry.type === 'function' && entry.name === 'deployAndSweep');
+    expect(toFunctionSelector(item as never)).toBe(DEPLOY_AND_SWEEP_SELECTOR);
   });
 });

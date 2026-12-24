@@ -6,7 +6,7 @@
  * than falling back to a default.
  */
 import type { AllowanceUsage } from "@obsidion/front-core/headless"
-import { formatPeriod } from "../allowance/allowanceView"
+import { aztecFigure, formatPeriod } from "../allowance/allowanceView"
 import { capacityAmount } from "./fundingCapacity"
 import * as copy from "./limitsCopy"
 
@@ -63,26 +63,19 @@ export interface CapacityFacts {
 export type CapacityViewState = CapacityReadState | "general"
 
 /**
- * `maxTx` and `refillPeriodSeconds` are the rail's configured allowance and renewal period.
- * `renewal-unknown`: none stored on a renewing rail; the read cannot tell whether the next eligible
- * action starts a new allowance. `spent`: none stored on a rail that never renews. `usage`: what
- * spent the current allowance, when it could be read.
+ * Amounts are AZTEC in base units. `allowance` and `refillPeriodSeconds` are the rail's configured
+ * allowance and renewal period; a period of 0 never renews. `available`: what a sponsored batch can
+ * cost now, 0 while the account waits for a renewal. `spent`: none left on a rail that never renews.
+ * `usage`: what spent the current allowance, when it could be read.
  */
 export type SponsorshipFacts =
   | { state: "loading" | "unavailable" | "unsupported" | "no-account" }
-  | { state: "not-subscribed"; maxTx: number; renews?: boolean; refillPeriodSeconds?: number }
+  | { state: "not-subscribed"; allowance: bigint; refillPeriodSeconds: number }
   | {
       state: "available"
-      uses: number
-      maxTx?: number
-      renews?: boolean
-      refillPeriodSeconds?: number
-      usage?: AllowanceUsage
-    }
-  | {
-      state: "renewal-unknown"
-      maxTx: number
-      refillPeriodSeconds?: number
+      available: bigint
+      allowance: bigint
+      refillPeriodSeconds: number
       usage?: AllowanceUsage
     }
   | { state: "spent"; usage?: AllowanceUsage }
@@ -237,17 +230,12 @@ function capacityView(
   }
 }
 
-// The contract renews only a used-up allowance, on the first eligible action once the period has
-// passed; while uses remain, each action spends one.
-function renewsRow(renews: boolean | undefined, refillPeriodSeconds: number | undefined) {
+// The contract refills the allowance once the period has passed since its last refill.
+function renewsRow(refillPeriodSeconds: number) {
   const value =
-    renews === undefined
-      ? copy.RENEWS_VALUE.unknown
-      : !renews
-      ? copy.RENEWS_VALUE.no
-      : refillPeriodSeconds
-      ? copy.renewsAfterUsedUp(formatPeriod(refillPeriodSeconds))
-      : copy.RENEWS_VALUE.whenUsedUp
+    refillPeriodSeconds > 0
+      ? copy.renewsEvery(formatPeriod(refillPeriodSeconds))
+      : copy.RENEWS_VALUE.no
   return { label: copy.SPONSORSHIP_ROW.renews, value }
 }
 
@@ -256,8 +244,8 @@ const status = (text: string, icon: LimitsStatusIcon) => ({ text, icon })
 function usageRows(usage: AllowanceUsage | undefined): LimitsRow[] {
   if (!usage) return []
   return [
-    { label: copy.SPONSORSHIP_ROW.usedByYou, value: String(usage.yours) },
-    { label: copy.SPONSORSHIP_ROW.usedByAddresses, value: String(usage.depositAddresses) },
+    { label: copy.SPONSORSHIP_ROW.usedByYou, value: aztecFigure(usage.yours) },
+    { label: copy.SPONSORSHIP_ROW.usedByAddresses, value: aztecFigure(usage.depositAddresses) },
   ]
 }
 
@@ -266,12 +254,11 @@ function sponsorshipView(sponsorship: SponsorshipFacts): AboutLimitsView["sponso
     text: string | undefined,
     icon: LimitsStatusIcon,
     rows: LimitsRow[] = [],
-    notes: string[] = [],
   ): AboutLimitsView["sponsorship"] => ({
     state: sponsorship.state,
     status: text === undefined ? undefined : status(text, icon),
     rows,
-    notes: [copy.ALLOWANCE_SCOPE, ...notes],
+    notes: [copy.ALLOWANCE_SCOPE],
     canRetry: sponsorship.state === "unavailable",
   })
   switch (sponsorship.state) {
@@ -284,35 +271,23 @@ function sponsorshipView(sponsorship: SponsorshipFacts): AboutLimitsView["sponso
     case "no-account":
       return section(copy.SPONSORSHIP_STATUS.noAccount, "info-circle")
     case "not-subscribed": {
-      // The first sponsored batch opens the allowance and spends one of its uses.
-      const { maxTx, renews, refillPeriodSeconds } = sponsorship
+      // The first sponsored batch opens the allowance and pays from it.
+      const { allowance, refillPeriodSeconds } = sponsorship
       return section(undefined, "info-circle", [
-        { label: copy.SPONSORSHIP_ROW.firstAllowance, value: String(maxTx) },
-        renewsRow(renews, refillPeriodSeconds),
+        { label: copy.SPONSORSHIP_ROW.firstAllowance, value: aztecFigure(allowance) },
+        renewsRow(refillPeriodSeconds),
       ])
     }
     case "available": {
-      const { uses, maxTx, renews, refillPeriodSeconds } = sponsorship
-      return section(copy.usesLeft(uses), "check-circle", [
-        ...(maxTx === undefined
-          ? []
-          : [{ label: copy.SPONSORSHIP_ROW.allowance, value: String(maxTx) }]),
-        ...usageRows(sponsorship.usage),
-        renewsRow(renews, refillPeriodSeconds),
-      ])
-    }
-    case "renewal-unknown": {
-      // A stored zero on a renewing rail never holds an action back: the chain decides.
-      const { maxTx, refillPeriodSeconds } = sponsorship
+      const { available, allowance, refillPeriodSeconds } = sponsorship
       return section(
-        copy.SPONSORSHIP_STATUS.renewalUnknown,
-        "info-circle",
+        copy.allowanceLeft(aztecFigure(available)),
+        available > 0n ? "check-circle" : "info-circle",
         [
-          { label: copy.SPONSORSHIP_ROW.allowance, value: String(maxTx) },
+          { label: copy.SPONSORSHIP_ROW.allowance, value: aztecFigure(allowance) },
           ...usageRows(sponsorship.usage),
-          renewsRow(true, refillPeriodSeconds),
+          renewsRow(refillPeriodSeconds),
         ],
-        [copy.RENEWAL_UNKNOWN_NOTE],
       )
     }
     case "spent":

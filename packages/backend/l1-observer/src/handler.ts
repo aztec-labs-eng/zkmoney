@@ -20,14 +20,8 @@ import { type L1Stats, type L1TokenBalances, type L1TokenStats, readL1Stats } fr
 import { type ClaimFpcFeeCap, type L2FeesByLabel, readL2Fees } from './l2_fees.js';
 import { type L2TipAgesByLabel, readL2Tips } from './l2_tips.js';
 import { type MigrationFlow, type MigrationStatsByLabel, S3MigrationStore, updateMigrations } from './migrations.js';
-import { S3SipaSweepStore } from './sipa_sweep_store.js';
-import { type SipaSweepCheckConfig, type SipaSweepStatsByLabel, updateSipaSweeps } from './sipa_sweeps.js';
-import { S3TrackedOperationStore } from './tracked_operation_store.js';
-import {
-  type TrackedOperationCheckConfig,
-  type TrackedOperationStatsByLabel,
-  updateTrackedOperations,
-} from './tracked_operations.js';
+import { type RelayStatsByLabel, S3RelayStore, updateRelay } from './relay.js';
+import { logRelayReadings } from './relay_readings.js';
 import {
   type UnclaimedWithdrawalsByLabel,
   type WithdrawalCheckConfig,
@@ -54,6 +48,7 @@ export async function handler(): Promise<void> {
     updateEventStats({ client, manifest, portalTokens, store }),
     runL2Checks({ client, manifest, portalTokens, env: process.env }),
   ]);
+  logRelayReadings(l2.relay.value ?? new Map());
   await publishAndSaveEvents({ manifest, events, l2, store }, unmatched =>
     publishMetrics({
       stats,
@@ -107,8 +102,7 @@ export interface L2Checks {
   nodes: CheckOutcome<NodesByLabel>;
   tips: CheckOutcome<L2TipAgesByLabel>;
   withdrawals: CheckOutcome<UnclaimedWithdrawalsByLabel>;
-  sipaSweeps: CheckOutcome<SipaSweepStatsByLabel>;
-  trackedOperations: CheckOutcome<TrackedOperationStatsByLabel>;
+  relay: CheckOutcome<RelayStatsByLabel>;
   fees: CheckOutcome<L2FeesByLabel>;
   migrations: CheckOutcome<MigrationStatsByLabel>;
 }
@@ -124,31 +118,17 @@ async function runL2Checks(args: {
   const migrations = runMigrationCheck({ client, manifest, portalTokens, env });
   const nodes = await runNodesCheck(manifest, env);
   const connected = nodes.value ?? new Map();
-  const [tips, withdrawals, sipaSweeps, trackedOperations, fees] = await Promise.all([
+  const [tips, withdrawals, relay, fees] = await Promise.all([
     runCheck('l2_tips', () => readL2Tips(connected, nowSeconds), CHECK_TIMEOUT_MS),
     runCheck(
       'withdrawals',
       () => readUnclaimedWithdrawals({ client, manifest, nodes: connected, config: withdrawalConfig(env), nowSeconds }),
       CHECK_TIMEOUT_MS,
     ),
-    runCheck(
-      'sipa_sweeps',
-      deadline =>
-        updateSipaSweeps({
-          client,
-          manifest,
-          nodes: connected,
-          store: new S3SipaSweepStore(sipaStateLocation(env), s3),
-          config: sipaSweepConfig(env),
-          nowSeconds,
-          deadline,
-        }),
-      CHECK_TIMEOUT_MS,
-    ),
-    runTrackedOperationCheck({ client, manifest, nodes: connected, env, nowSeconds }),
+    runRelayCheck({ client, manifest, portalTokens, nodes: connected, env, nowSeconds }),
     runCheck('l2_fees', () => readL2Fees({ nodes: connected, claimFpc: claimFpcFeeCap(env) }), CHECK_TIMEOUT_MS),
   ]);
-  return { nodes, tips, withdrawals, sipaSweeps, trackedOperations, fees, migrations: await migrations };
+  return { nodes, tips, withdrawals, relay, fees, migrations: await migrations };
 }
 
 function claimFpcFeeCap(env: NodeJS.ProcessEnv): ClaimFpcFeeCap | undefined {
@@ -176,53 +156,27 @@ function claimFpcFeePadding(env: NodeJS.ProcessEnv): number {
   return value;
 }
 
-function sipaSweepConfig(env: NodeJS.ProcessEnv): SipaSweepCheckConfig {
-  return {
-    stuckAfterSeconds: integerEnv(env, 'OXIDE_L1_OBSERVER_SIPA_STUCK_AFTER_SECONDS', 3_600),
-    rowTtlSeconds: integerEnv(env, 'OXIDE_L1_OBSERVER_SIPA_ROW_TTL_SECONDS', 1_209_600),
-  };
-}
-
-function sipaStateLocation(env: NodeJS.ProcessEnv): { bucket: string; key: string } {
-  return {
-    bucket: requiredEnv(env, 'OXIDE_L1_OBSERVER_SIPA_STATE_BUCKET'),
-    key: env.OXIDE_L1_OBSERVER_SIPA_STATE_KEY?.trim() || 'l1-observer/sipa-sweeps.json',
-  };
-}
-
-function runTrackedOperationCheck(args: {
+/** Runs the relay check. The telemetry registry names it `tracked_operations`: it tracks the relayed L1 operations. */
+function runRelayCheck(args: {
   client: PublicClient;
   manifest: DeploymentManifest;
+  portalTokens: PortalTokens;
   nodes: NodesByLabel;
   env: NodeJS.ProcessEnv;
   nowSeconds: number;
-}): Promise<CheckOutcome<TrackedOperationStatsByLabel>> {
+}): Promise<CheckOutcome<RelayStatsByLabel>> {
   const { env, ...rest } = args;
   return runCheck(
     'tracked_operations',
-    deadline =>
-      updateTrackedOperations({
-        ...rest,
-        deadline,
-        store: new S3TrackedOperationStore(trackedOperationStateLocation(env), s3),
-        config: trackedOperationConfig(env),
-      }),
+    deadline => updateRelay({ ...rest, deadline, store: new S3RelayStore(relayStateLocation(env), s3) }),
     CHECK_TIMEOUT_MS,
   );
 }
 
-function trackedOperationConfig(env: NodeJS.ProcessEnv): TrackedOperationCheckConfig {
-  return {
-    refundResimulateAfterSeconds: integerEnv(env, 'OXIDE_L1_OBSERVER_REFUND_RESIMULATE_AFTER_SECONDS', 3_600),
-    rowTtlSeconds: integerEnv(env, 'OXIDE_L1_OBSERVER_TRACKED_OPERATION_ROW_TTL_SECONDS', 1_209_600),
-    lookbackBlocks: integerEnv(env, 'OXIDE_L1_OBSERVER_TRACKED_OPERATION_LOOKBACK_BLOCKS', 300),
-  };
-}
-
-function trackedOperationStateLocation(env: NodeJS.ProcessEnv): { bucket: string; key: string } {
+function relayStateLocation(env: NodeJS.ProcessEnv): { bucket: string; key: string } {
   return {
     bucket: requiredEnv(env, 'OXIDE_L1_OBSERVER_SIPA_STATE_BUCKET'),
-    key: env.OXIDE_L1_OBSERVER_TRACKED_OPERATION_STATE_KEY?.trim() || 'l1-observer/tracked-operations.json',
+    key: env.OXIDE_L1_OBSERVER_RELAY_STATE_KEY?.trim() || 'l1-observer/relay.json',
   };
 }
 
@@ -379,8 +333,6 @@ function recordL2Metrics(meter: Meter, l2: L2Checks): void {
   }
   recordWithdrawalMetrics(meter, l2);
   recordL2FeeMetrics(meter, l2);
-  recordSipaSweepMetrics(meter, l2);
-  recordTrackedOperationMetrics(meter, l2);
   recordMigrationMetrics(meter, l2);
   recordCheckFailures(meter, l2);
 }
@@ -451,31 +403,6 @@ function tokenMetricAttributes(symbol: string): { 'oxide.l1_observer.token_symbo
   return { [Attributes.L1_OBSERVER_TOKEN_SYMBOL.name]: symbol };
 }
 
-function recordSipaSweepMetrics(meter: Meter, l2: L2Checks): void {
-  for (const [label, sweeps] of l2.sipaSweeps.value ?? []) {
-    meter.createGauge(Metrics.L1_OBSERVER_SIPA_SWEEP_OPEN).record(sweeps.open, labelAttributes(label));
-    meter.createGauge(Metrics.L1_OBSERVER_SIPA_SWEEP_UNSWEPT).record(sweeps.unswept, labelAttributes(label));
-    meter.createGauge(Metrics.L1_OBSERVER_SIPA_SWEEP_DUST).record(sweeps.dust, labelAttributes(label));
-    meter.createGauge(Metrics.L1_OBSERVER_SIPA_SWEEP_STRANDED).record(sweeps.stranded, labelAttributes(label));
-    meter
-      .createGauge(Metrics.L1_OBSERVER_SIPA_SWEEP_UNSWEPT_OLDEST_AGE)
-      .record(sweeps.oldestUnsweptAgeSeconds, labelAttributes(label));
-  }
-}
-
-const TRACKED_OPERATION_METRICS = {
-  refundPending: Metrics.L1_OBSERVER_MIGRATION_REFUND_PENDING,
-  refundPendingOldestAgeSeconds: Metrics.L1_OBSERVER_MIGRATION_REFUND_PENDING_OLDEST_AGE,
-};
-
-function recordTrackedOperationMetrics(meter: Meter, l2: L2Checks): void {
-  for (const [label, stats] of l2.trackedOperations.value ?? []) {
-    for (const [field, metric] of Object.entries(TRACKED_OPERATION_METRICS)) {
-      meter.createGauge(metric).record(stats[field as keyof typeof stats], labelAttributes(label));
-    }
-  }
-}
-
 function recordMigrationMetrics(meter: Meter, l2: L2Checks): void {
   for (const [label, stats] of l2.migrations.value ?? []) {
     const flowAttributes = (flow: MigrationFlow) => ({
@@ -505,7 +432,7 @@ function recordMigrationMetrics(meter: Meter, l2: L2Checks): void {
 
 function recordCheckFailures(meter: Meter, l2: L2Checks): void {
   const failed = meter.createCounter(Metrics.L1_OBSERVER_CHECK_FAILED);
-  const outcomes = [l2.nodes, l2.tips, l2.withdrawals, l2.sipaSweeps, l2.trackedOperations, l2.fees, l2.migrations];
+  const outcomes = [l2.nodes, l2.tips, l2.withdrawals, l2.relay, l2.fees, l2.migrations];
   for (const outcome of outcomes) {
     if (outcome.failed) {
       failed.add(1, { [Attributes.L1_OBSERVER_CHECK_NAME.name]: outcome.name });

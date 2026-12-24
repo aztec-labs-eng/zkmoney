@@ -3,10 +3,13 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   WalletError,
   accountKitOf,
+  assertReleaseCovered,
   deriveExecutorRecoverySalt,
   executorRail,
   lapTimer,
   memoryStore,
+  readReleaseOffer,
+  releaseCharge,
   tokenMetadata,
   type AddressScreener,
   type ChainReads,
@@ -80,25 +83,19 @@ async function unwrapRail(chain: InvestChain, id: string, signal?: AbortSignal) 
  */
 export function investWithdrawQuotes(
   query: QueryFactory,
-  page: { chain: InvestChain; config: { l1ChainId: number } },
+  page: { chain: InvestChain },
 ): InvestWithdrawQuotes {
   return query<[InvestWithdrawRequest], InvestWithdrawQuote>("investWithdrawQuote", {
     load: async ({ asset, amount, recipient }, signal) => {
       const { deployment, fee } = await unwrapRail(page.chain, asset, signal)
-      const { tip, amountOut } = await quoteExecutorUnwrap(
-        page.chain.l1Client(),
-        { chainId: BigInt(page.config.l1ChainId) },
-        deployment,
-        { amount, proverTip: 0n, fee, recipient: recipient as Address },
-      )
-      if (amountOut === undefined) throw tipsExceedAmount(amount, tip.relayerTip + fee)
-      return {
+      const { amountOut } = await quoteExecutorUnwrap(page.chain.l1Client(), deployment, {
         amount,
-        networkFee: tip.relayerTip,
-        relayerFloor: tip.minPayout,
-        protocolFee: fee,
-        receives: amountOut,
-      }
+        proverTip: 0n,
+        fee,
+        recipient: recipient as Address,
+      })
+      if (amountOut === undefined) throw tipsExceedAmount(amount, fee)
+      return { amount, protocolFee: fee, receives: amountOut }
     },
     stale: 0,
   })
@@ -106,15 +103,14 @@ export function investWithdrawQuotes(
 
 /**
  * Burns `quote.amount` of an investing asset for `recipient`: the release unwraps it and pays ETH
- * in one L1 transaction, and the relayer's tip and the protocol fee come out of the burn. Fees the
- * reviewed quote no longer covers refuse with `move.quoteChanged` before anything is signed.
- * Resolves once the burn is sent, mined or not.
+ * in one L1 transaction, and the protocol fee comes out of the burn. A release request the
+ * sponsored allowance cannot pay refuses before anything is signed. Resolves once the burn is sent,
+ * mined or not.
  */
 export function submitInvestWithdrawal(
   deps: {
     session: InvestWithdrawSession
     screener: AddressScreener
-    quotes: InvestWithdrawQuotes
   },
   request: InvestWithdrawRequest,
   quote: InvestWithdrawQuote,
@@ -136,29 +132,23 @@ export function submitInvestWithdrawal(
       await assertRecipientAllowed(screener, recipient)
       const { asset, deployment } = await unwrapRail(chain, request.asset)
       op.describe(fmt(copy.summaryAmount, { amount: assetFigure(amount, asset.decimals, symbol) }))
-      // The burn pays the reviewed fees, so only a relayer that now takes more than the reviewed
-      // tip, or a changed protocol fee, sends the person back to review.
-      const fresh = await deps.quotes({ ...request, amount }).read()
-      if (fresh.relayerFloor > quote.networkFee || fresh.protocolFee !== quote.protocolFee) {
-        throw new WalletError("move.quoteChanged", request.asset)
-      }
       const cap = await chain.txAmountCap(asset.held.portal as Address).read()
       if (amount > cap) throw new WalletError("move.overNetworkLimit", `${amount} over ${cap}`)
       const token = await l2TokenService(page, account, asset.l2Token)
       token.setTeeSigner(await chain.teeSignerOfToken(asset.l2Token))
       if ((await token.getBalance()) < amount) throw new WalletError("move.overspent")
-      const [recoverer, unit, sponsor] = await Promise.all([
+      const [recoverer, unit, sponsor, release] = await Promise.all([
         chain.oxideTuple.read().then((tuple) => sessionSwapRecoverer(session, tuple)),
         tokenMetadata(page, asset.held.underlying as Address),
         page.sponsors.context(kit, RAIL_REGISTERED),
+        readReleaseOffer({ wallet: kit.wallet, chain }, asset.held.portal as Address),
       ])
       const nonce = Fr.random().toString() as Hex
       const executor = deployment.executor.address as Address
-      const { operation } = buildExecutorUnwrap(deployment, {
+      const { operation, measured } = buildExecutorUnwrap(deployment, {
         from: account.getAddress(),
         amount,
         proverTip: 0n,
-        relayerTip: quote.networkFee,
         fee: quote.protocolFee,
         recipient,
         recovery: {
@@ -167,6 +157,18 @@ export function submitInvestWithdrawal(
         },
         nonce,
       })
+      const withdrawal = {
+        tuple: asset.held.tuple,
+        multiStep: { operation, executor: deployment.executor, measured },
+        release,
+      }
+      const burn = {
+        from: account.getAddress(),
+        recipient: EthAddress.fromString(executor),
+        amount,
+      }
+      const charge = releaseCharge(kit.wallet, sponsor, asset.held.tuple, burn, withdrawal)
+      await assertReleaseCovered(kit, sponsor, charge)
       const { record, result } = await runBurn({
         op,
         session,
@@ -175,8 +177,8 @@ export function submitInvestWithdrawal(
           recipientProvenance: "saved-recipient",
           amount: formatUnits(amount, asset.decimals),
           rawAmount: amount.toString(),
-          relayerTip: quote.networkFee.toString(),
-          ...(quote.protocolFee > 0n ? { withdrawalFee: quote.protocolFee.toString() } : {}),
+          withdrawalFee: quote.protocolFee.toString(),
+          measuredRelease: measured,
           tokenSymbol: unit.symbol,
           tokenDecimals: asset.decimals,
           phase: "submitting",
@@ -189,21 +191,13 @@ export function submitInvestWithdrawal(
           executorUnwrap: { executor, nonce },
         },
         burn: (_record, onTxHash) =>
-          token.exitToL1PrivateSponsored(
-            EthAddress.fromString(executor),
-            amount.toString(),
-            sponsor,
-            {
-              operationId,
-              userAccount: account,
-              useRawAmount: true,
-              withdrawal: {
-                tuple: asset.held.tuple,
-                multiStep: { operation, executor: deployment.executor },
-              },
-              onTxHash,
-            },
-          ),
+          token.exitToL1PrivateSponsored(burn.recipient, amount.toString(), sponsor, {
+            operationId,
+            userAccount: account,
+            useRawAmount: true,
+            withdrawal,
+            onTxHash,
+          }),
       })
       // A burn sent but not yet mined is left to the chain, and the tracker follows its record.
       if (result) noteSponsoredMine(kit, sponsor)
@@ -223,16 +217,14 @@ export interface InvestWithdrawFlow {
 
 /**
  * An Invest withdraw sheet's steps and its burn. A burn that does not go out returns to the review:
- * a passkey the person closed says nothing, a fee that rose shows the new quote, and anything else
- * is reported. The confirm and a burn that went out send the withdraw funnel's steps.
+ * a passkey the person closed says nothing, and anything else is reported. The confirm and a burn
+ * that went out send the withdraw funnel's steps.
  */
 export function openInvestWithdrawFlow(
-  session: InvestWithdrawSession & { investWithdrawQuote: InvestWithdrawQuotes },
+  session: InvestWithdrawSession,
   latest: () => {
     screener: AddressScreener
     symbol: string
-    /** Prices the sheet's withdrawal again, so the review shows what it costs now. */
-    requote(): void
     cancelled(error: unknown): boolean
     failed(error: unknown): void
   },
@@ -251,15 +243,9 @@ export function openInvestWithdrawFlow(
       const { telemetry } = session.page.platform
       telemetry.event("withdraw_confirmed", { asset: request.asset })
       const elapsed = lapTimer(session.page.now)
-      const { screener, symbol, requote, cancelled, failed } = latest()
-      const quotes = session.investWithdrawQuote
+      const { screener, symbol, cancelled, failed } = latest()
       try {
-        const record = await submitInvestWithdrawal(
-          { session, screener, quotes },
-          request,
-          quote,
-          symbol,
-        )
+        const record = await submitInvestWithdrawal({ session, screener }, request, quote, symbol)
         // `submitting`: sent, receipt pending. Only a mined burn's duration spans confirm to mine.
         const mined = record.phase !== "submitting"
         telemetry.event("withdraw_submitted", {
@@ -268,10 +254,8 @@ export function openInvestWithdrawFlow(
         })
         return true
       } catch (error) {
-        const requoted = error instanceof WalletError && error.code === "move.quoteChanged"
-        if (requoted) requote()
-        else if (!cancelled(error)) failed(error)
-        dispatch({ type: "stopped", requoted })
+        if (!cancelled(error)) failed(error)
+        dispatch({ type: "stopped" })
         return false
       }
     },
