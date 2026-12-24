@@ -6,20 +6,12 @@ import { RegistryContract } from '@aztec-labs/ethereum/contracts';
 import type { ViemClient } from '@aztec-labs/ethereum/types';
 import { sha256ToField } from '@aztec-labs/foundation/crypto/sha256';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
-import { retryUntil } from '@aztec-labs/foundation/retry';
 
 import { getL1RpcUrl } from '@oxide/end-to-end/dest/src/test_utils/l1/l1.js';
 import { addRollupAsGovernance } from '@oxide/end-to-end/dest/src/test_utils/rollup/make_rollup_non_canonical.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
-import { broadcastL1Operation } from '@obsidion/app-client/broadcaster.js';
-import {
-  type RecordUpdate,
-  type RecordWrite,
-  buildRecordUpdate,
-  buildRecordUpdateOperation,
-} from '@obsidion/app-client/record_update.js';
-import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
+import { type RecordUpdate, type RecordWrite, buildRecordUpdate } from '@obsidion/app-client/record_update.js';
 import { NameNotificationTestContract, getNameNotificationTestArtifact } from '@obsidion/contracts';
 import {
   MetadataV2ControllerAbi,
@@ -43,7 +35,6 @@ import {
 import { deployAccountMetadataRegistry } from '@obsidion/l1-contracts/deploy/deploy_account_metadata_registry.js';
 import { deployForwardingTable } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
 import { deployNamePortal } from '@obsidion/l1-contracts/deploy/deploy_name_portal.js';
-import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
 import { deployOxideAccountFactory } from '@obsidion/l1-contracts/deploy/deploy_oxide_account_factory.js';
 import { deployRegistrationController } from '@obsidion/l1-contracts/deploy/deploy_registration_controller.js';
 import { deployResolverVerifierAndZkTranscriptLib } from '@obsidion/l1-contracts/deploy/deploy_resolver_verifier.js';
@@ -59,7 +50,7 @@ import {
   handleOps,
 } from '@obsidion/l1-contracts/entrypoint.js';
 import { encodeDepositIntentData } from '@obsidion/l1-contracts/intent.js';
-import { type BroadcastL1Operation, computeL1OperationId } from '@obsidion/l1-contracts/l1_operation_calldata.js';
+import type { L1Call } from '@obsidion/l1-contracts/l1_call.js';
 import {
   claimName,
   readUserAddress,
@@ -70,9 +61,10 @@ import {
 } from '@obsidion/l1-contracts/name_registry.js';
 import { buildR1InstallUserOp } from '@obsidion/l1-contracts/r1_install.js';
 import { readMetadataStateHash, setRegistrationFactory } from '@obsidion/l1-contracts/registration_controller.js';
+import { RELAY_GAS_LIMITS } from '@obsidion/l1-contracts/relay_gas_limits.js';
 import { predictSIPA } from '@obsidion/l1-contracts/sipa_factory.js';
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type SqliteStateStore } from '@obsidion/oxide-relayer/index.js';
 import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@obsidion/resolver-lib/resolution.js';
+import { type MetadataDestination, checkRecordUpdate } from '@obsidion/sdk';
 import {
   type Address,
   type Hex,
@@ -98,7 +90,7 @@ import { deployCanonicalEntryPoint } from '../l1/entry_point.js';
 import { deploy, getL1PrivateKey } from '../l1/l1.js';
 import type { Portal } from '../portal/portal.js';
 import { PortalFactory } from '../portal/portal_factory.js';
-import { RelayerHarness, relayerDeploymentFor } from '../relayer_harness.js';
+import { RelayHarness, type RequestedRelay } from '../relay/relay_harness.js';
 import {
   CIRCUIT_RESOLVER_PRIVATE_KEY,
   RESOLVER_OPERATOR_PUBLIC_KEY,
@@ -109,9 +101,12 @@ import { LightRollupSetup } from '../rollup/light_rollup_setup.js';
 import type { AppRollupRoot } from '../rollup/rollup_setup.js';
 
 export const DOMAIN_OWNER = privateKeyToAccount(getL1PrivateKey(L1_DIRECT_WRITE_ACCOUNT_INDEX));
-const RELAYER_KEY = getL1PrivateKey(9);
-export const RELAYER_ADDRESS = privateKeyToAccount(RELAYER_KEY).address;
 const RESOLVER_URL = 'http://resolver.local.invalid';
+/** The gas limit of a record update's relay, as the wallet sets it: the larger of the two measured record writes. */
+const RECORD_UPDATE_GAS_LIMIT =
+  RELAY_GAS_LIMITS.RECORD_UPDATE_FIRST_WRITE > RELAY_GAS_LIMITS.RECORD_UPDATE_OVERWRITE
+    ? RELAY_GAS_LIMITS.RECORD_UPDATE_FIRST_WRITE
+    : RELAY_GAS_LIMITS.RECORD_UPDATE_OVERWRITE;
 const [, ...V2_METADATA_PARAMETERS] = getAbiItem({ abi: MetadataV2RegistryAbi, name: 'setTaggedRecord' }).inputs;
 const logger = getLogger();
 
@@ -148,7 +143,6 @@ export interface NameRecord {
   write: RecordWrite;
   /** The P-256 key of the owner's passkey, if it has one. An account with a passkey accepts only WebAuthn. */
   passkey?: bigint;
-  executor: EthAddress;
 }
 
 /** The source deployment that a name's record points at before the migration. */
@@ -191,56 +185,18 @@ export function nameNotificationContentHash(bootstrap: Address, nameHash: Hex): 
   return sha256ToField([Buffer.from(toBytes(encodePacked(['address', 'bytes32'], [bootstrap, nameHash])))]);
 }
 
-/** Waits until the relayer stores the operation, in any status. */
-export function waitForOperation(
-  relayer: RelayerHarness,
-  operationId: Hex,
-  label: string,
-  store: SqliteStateStore = relayer.store,
-) {
-  return retryUntil(
-    async () => {
-      relayer.assertHealthy();
-      return await store.getPendingL1Operation(operationId);
-    },
-    `${label} discovery`,
-    60,
-    1,
-  );
-}
-
-export function waitForOperationStatus(
-  relayer: RelayerHarness,
-  operationId: Hex,
-  label: string,
-  status: 'executed' | 'dropped',
-  store: SqliteStateStore = relayer.store,
-) {
-  return retryUntil(
-    async () => {
-      relayer.assertHealthy();
-      const operation = await store.getPendingL1Operation(operationId);
-      if (!operation || operation.status === 'waiting' || operation.status === 'pending') {
-        return undefined;
-      }
-      if (operation.status !== status) {
-        throw new Error(`${label} reached ${operation.status} (${operation.lastReason}), not ${status}`);
-      }
-      return operation;
-    },
-    `${label} ${status}`,
-    180,
-    1,
-  );
-}
-
 function sourceAztecRegistry(sourceSetup: AppRollupRoot): Address {
   return sourceSetup.context.deployL1ContractsValues.l1ContractAddresses.registryAddress.toString() as Address;
 }
 
-async function stopSetups(setup: AppRollupRoot | undefined, sourceSetup: AppRollupRoot): Promise<void> {
-  // The source setup owns the shared L1, so it stops last.
+async function stopSetups(
+  setup: AppRollupRoot | undefined,
+  sourceSetup: AppRollupRoot,
+  relay?: RelayHarness,
+): Promise<void> {
+  // The relayer reads the destination's node, so it stops first. The source setup owns the shared L1, so it stops last.
   try {
+    await relay?.stop();
     await setup?.teardown();
   } finally {
     await sourceSetup.teardown();
@@ -266,10 +222,11 @@ export class MetadataMigrationHarness {
     /** The destination table that both factories pin. It has no rows. */
     readonly forwardingTable: Address,
     readonly accountFactory: Address,
-    readonly broadcaster: BroadcasterContract,
     readonly notification: NameNotificationTestContract,
     /** The Aztec Registry that the NamePortal sends through: the one that names the canonical rollup. */
     readonly aztecRegistry: Address,
+    /** aztec-relay on the destination rollup, which runs each record update. */
+    readonly relay: RelayHarness,
   ) {}
 
   static async create(): Promise<MetadataMigrationHarness> {
@@ -277,6 +234,7 @@ export class MetadataMigrationHarness {
     // has its own account index.
     const sourceSetup = await LightRollupSetup.start({ accounts: { amount: 6 } });
     let setup: LightRollupSetup | undefined;
+    let relay: RelayHarness | undefined;
     try {
       setup = await sourceSetup.otherRollup({ accounts: { amount: 6 } });
       expect(setup.context.deployL1ContractsValues.rollupVersion).not.toBe(
@@ -295,18 +253,23 @@ export class MetadataMigrationHarness {
       expect(await aztecRegistry.getOwner()).toEqual((await aztecRegistry.getGovernanceAddresses()).governanceAddress);
       await addRollupAsGovernance(sourceSetup, EthAddress.fromString(setup.rollup.address));
       expect((await aztecRegistry.getCanonicalAddress()).toString()).toBe(setup.rollup.address.toLowerCase());
-      return await MetadataMigrationHarness.deploy(sourceSetup, setup, sourceAztecRegistry(sourceSetup));
+      relay = await RelayHarness.start(setup);
+      return await MetadataMigrationHarness.deploy(sourceSetup, setup, sourceAztecRegistry(sourceSetup), relay);
     } catch (err) {
-      await stopSetups(setup, sourceSetup);
+      await stopSetups(setup, sourceSetup, relay);
       throw err;
     }
   }
 
   /**
-   * A harness whose destination rollup is `setup`, for a source that runs elsewhere.
+   * A harness whose destination rollup is `setup`, for a source that runs elsewhere. `relay` is aztec-relay on `setup`.
    */
-  static forDestination(setup: AppRollupRoot, aztecRegistry: Address): Promise<MetadataMigrationHarness> {
-    return MetadataMigrationHarness.deploy(setup, setup, aztecRegistry);
+  static forDestination(
+    setup: AppRollupRoot,
+    aztecRegistry: Address,
+    relay: RelayHarness,
+  ): Promise<MetadataMigrationHarness> {
+    return MetadataMigrationHarness.deploy(setup, setup, aztecRegistry, relay);
   }
 
   private static publicClientOf(setup: AppRollupRoot): PublicClient {
@@ -317,17 +280,15 @@ export class MetadataMigrationHarness {
     });
   }
 
-  /** Deploys the L2 broadcaster, the name notification contract, the account factory and the SIPA factories. */
+  /** Deploys the name notification contract, the account factory and the SIPA factories. */
   private static async deploy(
     sourceSetup: AppRollupRoot,
     setup: AppRollupRoot,
     aztecRegistry: Address,
+    relay: RelayHarness,
   ): Promise<MetadataMigrationHarness> {
     const { accounts, wallet, deployL1ContractsValues } = setup.context;
     const publicClient = MetadataMigrationHarness.publicClientOf(setup);
-    const broadcaster = (
-      await BroadcasterContract.deploy(wallet, await getBroadcasterArtifact()).send({ from: accounts[0] })
-    ).contract;
     const notification = (
       await NameNotificationTestContract.deploy(wallet, await getNameNotificationTestArtifact()).send({
         from: accounts[0],
@@ -370,14 +331,15 @@ export class MetadataMigrationHarness {
       sipaFactories,
       forwardingTable,
       accountFactory,
-      broadcaster,
       notification,
       aztecRegistry,
+      relay,
     );
   }
 
+  /** Stops the relayer and both setups. */
   teardown(): Promise<void> {
-    return stopSetups(this.setup, this.sourceSetup);
+    return stopSetups(this.setup, this.sourceSetup, this.relay);
   }
 
   /**
@@ -419,7 +381,6 @@ export class MetadataMigrationHarness {
    */
   async prepareNameRecord(args: NameRecordArgs & { passkey?: boolean }): Promise<NameRecord> {
     const { schema, accountIndex, source, token, destination, recipient } = args;
-    const { l1Client } = this.setup.context.deployL1ContractsValues;
     const sourceLayout = await this.deploySourceLayout({ schema, accountIndex }, source);
     const stack = await this.deployDestinationStack(schema, sourceLayout, token);
 
@@ -439,9 +400,8 @@ export class MetadataMigrationHarness {
     );
     const write = destinationWrite(schema, sourceLayout.owner, record, tag);
     expect(write.stateHash).toBe(keccak256(metadata));
-    const executor = args.executor ?? (await deployOperationExecutor(l1Client));
     const passkey = args.passkey ? await this.installPasskey(sourceLayout) : undefined;
-    return { recipient, destination, record, tag, metadata, write, executor, passkey, ...sourceLayout, ...stack };
+    return { recipient, destination, record, tag, metadata, write, passkey, ...sourceLayout, ...stack };
   }
 
   /** Installs a passkey on the owner, signed by its bootstrap key. Then the owner accepts only WebAuthn. */
@@ -483,32 +443,45 @@ export class MetadataMigrationHarness {
     return webAuthnSign(passkeyOf(fixture), update.userOpHash);
   }
 
-  /** The L1 operation of a signed record update through the canonical EntryPoint, paid in `payoutToken`. */
-  recordUpdateOperation(fixture: NameRecord, update: RecordUpdate, payoutToken = fixture.destination.token.address) {
-    return buildRecordUpdateOperation(this.publicClient, update, this.signRecordUpdate(fixture, update), {
-      target: CANONICAL_ENTRY_POINT_V08,
-      payoutToken,
+  /**
+   * The wallet's check before it asks for a relay of `update`: the record and the nonce are as signed, and the signed
+   * update runs. Returns the EntryPoint's `handleOps` call that a relayer runs.
+   */
+  async recordUpdateCall(fixture: NameRecord, update: RecordUpdate): Promise<L1Call> {
+    const { call } = await checkRecordUpdate(this.publicClient, this.destinationOf(fixture), {
+      update,
+      expectedStateHash: await readMetadataStateHash(this.publicClient, fixture.controller, fixture.owner),
+      assertion: this.signRecordUpdate(fixture, update),
     });
+    return call;
   }
 
-  /** The recipient broadcasts `operation` on `broadcaster` in one L2 transaction. */
-  broadcastRecordUpdate(
-    fixture: Pick<NameRecord, 'recipient'>,
-    operation: BroadcastL1Operation,
-    broadcaster: BroadcasterContract = this.broadcaster,
-  ) {
-    return broadcastL1Operation(broadcaster, operation).send({ from: fixture.recipient });
+  /** The recipient asks for `call` on the RelayLedger, with the gas limit of a record update. */
+  requestRecordUpdate(fixture: Pick<NameRecord, 'recipient'>, call: L1Call): Promise<RequestedRelay> {
+    return this.relay.request(fixture.recipient, call, { gasLimit: RECORD_UPDATE_GAS_LIMIT });
   }
 
-  /** The wallet's steps: builds, signs, simulates and broadcasts the record update of `fixture`. */
-  async sendRecordUpdate(
-    fixture: NameRecord,
-    options: { payoutToken?: Address; broadcaster?: BroadcasterContract } = {},
-  ) {
+  /** The wallet's steps: builds, signs and checks the record update of `fixture`, and asks for its relay. */
+  async sendRecordUpdate(fixture: NameRecord) {
     const update = await this.recordUpdate(fixture);
-    const operation = await this.recordUpdateOperation(fixture, update, options.payoutToken);
-    const { receipt } = await this.broadcastRecordUpdate(fixture, operation, options.broadcaster);
-    return { update, operation, operationId: computeL1OperationId(operation), receipt };
+    const requested = await this.requestRecordUpdate(fixture, await this.recordUpdateCall(fixture, update));
+    return { update, ...requested };
+  }
+
+  /** The destination deployment that the record of `fixture` moves to, as the wallet's manifest names it. */
+  private destinationOf(fixture: NameRecord): MetadataDestination {
+    return {
+      chainId: this.chainId,
+      rollupVersion: this.rollupVersion,
+      nameRegistry: this.nameRegistry,
+      metadataRegistry: fixture.destinationRegistry,
+      controller: fixture.controller,
+      generation: { ...this.sipaFactories, forwardingTable: this.forwardingTable },
+      forwardingTable: this.forwardingTable,
+      portal: fixture.destination.portal.address.toString() as Address,
+      namePortal: fixture.namePortal,
+      token: fixture.destination.token.address,
+    };
   }
 
   /** Logs the validation and execution gas of the record update in `txHash`, from a call trace. */
@@ -525,37 +498,6 @@ export class MetadataMigrationHarness {
       `record-update-gas ${label} validation=${gasOf(VALIDATE_USER_OP_SELECTOR)} ` +
         `execution=${gasOf(update.userOp.callData.slice(0, 10) as Hex)} tx=${txHash}`,
     );
-  }
-
-  /** Starts the production relayer. A record update pays nothing, so it runs with `allowUnprofitable`, as on mainnet. */
-  async startRelayer(
-    fixture: Pick<RecordMigrationFixture, 'source' | 'destination' | 'destinationRegistry' | 'executor'>,
-  ): Promise<RelayerHarness> {
-    const { source, destination, destinationRegistry, executor } = fixture;
-    return await RelayerHarness.start({
-      rollupSetup: this.setup,
-      tempDirPrefix: 'oxide-metadata-migration-',
-      relayerPrivateKey: RELAYER_KEY,
-      teeSigner: source.signer,
-      // The NameRegistry comes from the source setup, not from the destination setup.
-      deployment: relayerDeploymentFor(destination, this.setup, {
-        nameRegistry: this.nameRegistry,
-        depositSIPAFactory: this.sipaFactories.depositSIPAFactory,
-        accountMetadataRegistry: destinationRegistry,
-        broadcaster: this.broadcaster.address.toString(),
-        operationExecutor: executor.toString(),
-      }),
-      config: {
-        readL1RpcUrl: getL1RpcUrl(this.setup),
-        flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
-        modes: ['l1-operations'],
-        signer: { backend: 'env', privateKeyEnvVar: 'OXIDE_E2E_METADATA_RELAYER_KEY' },
-        l1OperationsPollIntervalMs: 1000,
-        disableSubmission: false,
-        allowUnprofitable: true,
-        l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
-      },
-    });
   }
 
   /** The NamePortal notifications for the fixture's owner. */
@@ -738,7 +680,6 @@ interface NameRecordArgs {
   token: Address;
   destination: Portal;
   recipient: AztecAddress;
-  executor?: EthAddress;
 }
 
 /** A same-rollup migration changes only the deployment, so the account keeps its L2 address and rollup version. */

@@ -7,18 +7,18 @@ import {
   FLOW_TIMEOUT,
   forwardBrowserProblems,
 } from "../support/browser"
-import { exportedActivity, sendWeth, wethBridge } from "../support/invest"
+import { exportedActivity, openEther, sendWeth, wethBridge } from "../support/invest"
 import { onboard } from "../support/onboarding"
 import { depositAddressDialog, navigateTo } from "../support/wallet"
 
 /**
- * Manual QA of Invest on the sandbox, whose profile lists ETH on the WETH bridge. The screen shows
- * the asset's price, its move over a day and its chart, read from DefiLlama through the dev
- * server's `/svc/prices` proxy. WETH sent to the address its Deposit hands out is swept by the
- * relayer and shows as ETH, valued in dollars, in Invest and in the Portfolio total. The sandbox
- * address takes WETH: a deposit address wraps ether on mainnet alone.
+ * Manual QA of Investments on the sandbox, whose profile lists ETH on the WETH bridge. Ether's page
+ * shows its price, its move over a day and its chart, read from DefiLlama through the dev server's
+ * `/svc/prices` proxy. WETH sent to the address its Deposit hands out is swept by the relayer and
+ * shows as ETH, valued in dollars, in Investments and in the Portfolio total. The sandbox address
+ * takes WETH: a deposit address wraps ether on mainnet alone.
  */
-/** 0.5 WETH, and what the 0.0001 sweep fee leaves of it. */
+/** 0.5 WETH, and what the 0.0001 deposit fee leaves of it. */
 const SENT = 5n * 10n ** 17n
 const CREDITED = "0.4999 ETH"
 const USD = /^\$[\d,]+\.\d\d$/
@@ -27,7 +27,7 @@ const USD = /^\$[\d,]+\.\d\d$/
 const shot = (page: Page, name: string, fullPage = false) =>
   page.screenshot({ path: test.info().outputPath(name), fullPage, animations: "disabled" })
 
-test("Invest shows ETH's price, and WETH sent to its deposit address shows as ETH", async ({
+test("Investments shows ETH's price, and WETH sent to its deposit address shows as ETH", async ({
   context,
   page,
 }) => {
@@ -42,23 +42,21 @@ test("Invest shows ETH's price, and WETH sent to its deposit address shows as ET
   await expect(portfolio.getByTestId("portfolio-total")).toHaveText(USD, { timeout: 120_000 })
   const totalBefore = await portfolio.getByTestId("portfolio-total").innerText()
   const dollarsBefore = await portfolio.getByTestId("wallet-balance").innerText()
-  await navigateTo(page, "Invest")
-  const invest = page.getByTestId("invest")
-  await expect(invest.getByTestId("invest-units")).toHaveText("0 ETH", { timeout: 120_000 })
-  await expect(invest.getByTestId("invest-value")).toHaveText("$0.00")
-  await expect(invest.getByTestId("invest-price")).toHaveText(USD, { timeout: 60_000 })
-  await expect(invest.getByTestId("invest-move")).toHaveText(/today$/)
-  await expect(invest.getByTestId("invest-chart")).toBeVisible()
+  const ether = await openEther(page)
+  const units = ether.getByTestId("invest-asset-units")
+  const value = ether.getByTestId("invest-asset-value")
+  await expect(units).toHaveText("0 ETH", { timeout: 120_000 })
+  await expect(value).toHaveText("$0.00")
+  await expect(ether.getByTestId("invest-price")).toHaveText(USD, { timeout: 60_000 })
+  await expect(ether.getByTestId("invest-move")).toHaveText(/today$/)
+  await expect(ether.getByTestId("invest-chart")).toBeVisible()
   for (const timeframe of ["1H", "1W", "1M", "1Y", "1D"]) {
-    await invest.getByRole("tab", { name: timeframe, exact: true }).click()
-    await expect(invest.getByTestId("invest-chart")).toBeVisible({ timeout: 30_000 })
+    await ether.getByRole("tab", { name: timeframe, exact: true }).click()
+    await expect(ether.getByTestId("invest-chart")).toBeVisible({ timeout: 30_000 })
   }
-  // Buy and sell wait; the Invest nav item is open.
-  await expect(invest.getByTestId("invest-soon")).toBeVisible()
-  await expect(page.getByRole("navigation").getByText("Coming soon")).toHaveCount(0)
   await shot(page, "invest-empty.png", true)
 
-  await invest.getByRole("button", { name: "Deposit", exact: true }).click()
+  await ether.getByRole("button", { name: "Deposit", exact: true }).click()
   const sheet = depositAddressDialog(page)
   const address = sheet.getByTestId("deposit-address")
   await expect(address).toBeVisible({ timeout: 180_000 })
@@ -75,7 +73,7 @@ test("Invest shows ETH's price, and WETH sent to its deposit address shows as ET
   await expect(spotted).toBeVisible({ timeout: 120_000 })
   await expect(spotted).toContainText("0.5 WETH")
   await shot(page, "invest-spotted.png")
-  await expect(invest.getByTestId("invest-units")).toHaveText(CREDITED, { timeout: 600_000 })
+  await expect(units).toHaveText(CREDITED, { timeout: 600_000 })
   // Every block of the sheet is in the page: the one it shows carries the mark.
   await expect(spotted.locator("[data-arrived]")).toContainText(`${CREDITED} arrived`, {
     timeout: 300_000,
@@ -84,9 +82,9 @@ test("Invest shows ETH's price, and WETH sent to its deposit address shows as ET
   await page.getByRole("dialog").getByRole("button", { name: "Close" }).first().click()
   await expect(page.getByRole("dialog")).toBeHidden()
 
-  await expect(invest.getByTestId("invest-units")).toHaveText(CREDITED, { timeout: 600_000 })
-  await expect(invest.getByTestId("invest-value")).toHaveText(USD)
-  await expect(invest.getByTestId("invest-value")).not.toHaveText("$0.00")
+  await expect(units).toHaveText(CREDITED, { timeout: 600_000 })
+  await expect(value).toHaveText(USD)
+  await expect(value).not.toHaveText("$0.00")
   await shot(page, "invest-held.png", true)
   // The bell names what arrived in ETH, never in dollars.
   await expect
@@ -124,13 +122,11 @@ test("Invest shows ETH's price, and WETH sent to its deposit address shows as ET
   await expect(portfolio.getByTestId("portfolio-total")).not.toHaveText(totalBefore)
   await expect(portfolio.getByTestId("wallet-balance")).toHaveText(dollarsBefore)
   await shot(page, "portfolio.png", true)
-  // The Invest row names its asset and opens Invest.
-  const investRow = portfolio
+  await portfolio
     .getByRole("button")
     .filter({ has: page.getByTestId("invest-balance") })
-  await expect(investRow).toContainText("Ether")
-  await investRow.click()
-  await expect(invest).toBeVisible()
+    .click()
+  await expect(page.getByTestId("invest").getByTestId("invest-asset-eth")).toContainText(CREDITED)
 
   // Savings keeps to the holdings that earn a yield.
   await navigateTo(page, "Savings")
@@ -151,13 +147,13 @@ test("Invest shows ETH's price, and WETH sent to its deposit address shows as ET
 
   await page.keyboard.press("Escape")
 
-  // With no price read, Invest still shows the ETH held, and never prices it at zero.
+  // With no price read, Ether's page still shows the ETH held, and never prices it at zero.
   await page.route("**/svc/prices/**", (route) => route.fulfill({ status: 502, json: {} }))
   await page.reload()
-  await navigateTo(page, "Invest")
-  await expect(invest.getByTestId("invest-units")).toHaveText(CREDITED, { timeout: 600_000 })
-  await expect(invest.getByTestId("invest-price-failed")).toBeVisible({ timeout: 120_000 })
-  await expect(invest.getByTestId("invest-price")).toHaveCount(0)
-  await expect(invest.getByTestId("invest-value")).not.toHaveText("$0.00")
+  await openEther(page)
+  await expect(units).toHaveText(CREDITED, { timeout: 600_000 })
+  await expect(ether.getByTestId("invest-price-failed")).toBeVisible({ timeout: 120_000 })
+  await expect(ether.getByTestId("invest-price")).toHaveCount(0)
+  await expect(value).not.toHaveText("$0.00")
   await shot(page, "invest-unpriced.png", true)
 })

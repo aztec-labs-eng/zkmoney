@@ -24,8 +24,8 @@ type StoredBurn = { recipient: string; phase: string; l2TxHash?: string; error?:
 
 // One onboarded creator funds a link; a visitor with no account takes its golden ticket. The tag
 // is reserved on the passkey and the wallet opens at once; Home then claims the link and funds the
-// registration in one batch on its own, the bell carrying it, and the running relayer finalizes the
-// burn and sweeps the address.
+// registration in one batch on its own, the bell carrying it. The relayer runs the burn's release,
+// then the sweep the wallet requests once the address is funded.
 test("golden ticket: the visitor enters on the passkey and the wallet claims and registers in the background", async ({
   browser,
   context,
@@ -133,8 +133,8 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
       visitor.locator(".zkm-feed-row").filter({ hasText: "Registration" }),
     ).toContainText(/-\$\d/, { timeout: 120_000 })
 
-    // The relayer finalizes the burn and sweeps the address; the registration settles behind the
-    // bell, and nothing about it reads as a withdrawal.
+    // The relayer runs the burn's release, then the sweep; the registration settles behind the bell,
+    // and nothing about it reads as a withdrawal.
     await expect
       .poll(
         async () => {

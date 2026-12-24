@@ -2,15 +2,15 @@
 # One of this package's tests, from anywhere, as CI3 runs it (scripts/test-cmds.sh at the repository root lists them):
 #   scripts/run_test.sh <suite file>.light.test.ts [vitest args]   a suite on the light node (ci-full only, --kind
 #   app): an in-process Aztec node and L1 sim, with no anvil, so the stand-ins stay.
-#   scripts/run_test.sh <suite file> [vitest args]   a suite (ci-full only, --kind app). It starts its own anvil and
-#   Aztec node, so it runs apart from the stand-ins, on the Aztec toolchain's anvil, in a container of its own (CI3's
+#   scripts/run_test.sh <suite file> [vitest args]   a suite on an L1 sim of its own, with no rollup (ci-full only,
+#   --kind app). It runs apart from the stand-ins, with the Aztec toolchain on PATH, in a container of its own (CI3's
 #   ISOLATE=1) with only loopback.
 #   scripts/run_test.sh src/resolver_service.test.ts   the resolver gateway's suite, whose rate limiter is fleet-wide:
 #   without OXIDE_TEST_REDIS_URL it runs beside a disposable Valkey (scripts/valkey-suite.sh), with the same toolchain.
-#   scripts/run_test.sh src/inter_rollup.migration.ts [vitest args]   the inter-rollup migration suite (--kind app). Its
-#   pinned older source comes from the copy of the private release that v5-deps fetched, and its current-code source
-#   stages from this checkout, which fetches the toolchain's solc and the Barretenberg reference strings when they are
-#   not cached.
+#   scripts/run_test.sh src/inter_rollup.migration.ts [vitest args]   the inter-rollup migration suite (--kind app). It
+#   starts its own anvil and Aztec node, on the toolchain's anvil. Its pinned older source comes from the copy of the
+#   private release that v5-deps fetched, and its current-code source stages from this checkout, which fetches the
+#   toolchain's solc and the Barretenberg reference strings when they are not cached.
 #   scripts/run_test.sh <package script> [args]     a package.json script, e.g. typecheck
 set -euo pipefail
 cd "$(dirname "$0")/.."

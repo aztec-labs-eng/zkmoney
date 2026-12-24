@@ -18,10 +18,10 @@ import { homeScreen, shownTag } from "../support/wallet"
 // passkey (PRF) → MSK → L2 account → NameClaim through account-service → the revealed
 // registration SIPA is funded on L1 (min deposit + fee) → instant access on the covered
 // quote → the relayer's sweep registers the name and the detection tick settles the
-// identity. The broadcast rides the one-shot `registration-broadcast` rail, whose gate is
-// the NameClaim and which carries the broadcast alone. The sponsored rail's subscribe waits for
-// the first sponsored flow, which this spec never reaches. account-service runs in test mode
-// (sandbox); everything else is live. The stage-by-stage on-chain assertions live in `onboard`
+// identity. The address's first broadcast and its sweep request both ride the `registration`
+// rail, whose gate is the NameClaim. The `registered` rail's subscribe waits for the first
+// sponsored flow, which this spec never reaches. account-service runs in test mode (sandbox);
+// everything else is live. The stage-by-stage on-chain assertions live in `onboard`
 // (support/onboarding.ts).
 test("onboarding: passkey → deposit-funded claim → home", async ({ context, page }) => {
   test.setTimeout(FLOW_TIMEOUT)

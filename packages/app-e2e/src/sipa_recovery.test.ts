@@ -29,7 +29,7 @@ import {
   sipaETHRecoveryDigest,
 } from '@obsidion/l1-contracts/sipa_recovery.js';
 import { deriveRecoveryCommitment } from '@obsidion/l1-contracts/sipa_recovery_commitment.js';
-import { MULTICALL3_ADDRESS, encodeAggregate3 } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
+import { MULTICALL3_ADDRESS, encodeAggregate3 } from '@obsidion/l1-contracts/sipa_sweep_call.js';
 import { readFileSync } from 'node:fs';
 import {
   type Address,

@@ -6,9 +6,13 @@ import { warpChainTo } from "./chain"
 import { fixtureRequest, sharedStack } from "@obsidion/e2e-harness/suite-client"
 
 const here = dirname(fileURLToPath(import.meta.url))
-const RELAYER_BIN = resolve(here, "../../../backend/oxide-relayer/dist/bin/oxide-relayer.js")
+/** aztec-relay's relayer, as the sandbox runs it from the vendored build. */
+const RELAYER_MAIN = resolve(
+  here,
+  "../../../../vendor/aztec-relay/yarn-project/relayer/dest/main.js",
+)
 /** What the sandbox's oxide deploy writes for the relayer it runs. */
-const RELAYER_ENV = resolve(here, "../../../tooling/sandbox-env/oxide-relayer/.env.sandbox")
+const RELAYER_ENV = resolve(here, "../../../tooling/sandbox-env/relayer/.env.sandbox")
 
 const pgrepMatches = (pattern: string): boolean => {
   try {
@@ -19,13 +23,13 @@ const pgrepMatches = (pattern: string): boolean => {
   }
 }
 
-const running = () => pgrepMatches(RELAYER_BIN)
+const running = () => pgrepMatches(RELAYER_MAIN)
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 /**
- * The deposit flows need a live sweeper. sandbox-up hands the relayer off still starting, so the
- * wait lands here, where it overlaps Playwright's own boot rather than the bring-up. A stack
+ * The deposit flows need a relayer to run their sweeps. sandbox-up hands it off still starting, so
+ * the wait lands here, where it overlaps Playwright's own boot rather than the bring-up. A stack
  * whose oxide deploy wrote no relayer configuration never intended to run one — a wallet pointed
  * at a shared sandbox — so that is not this suite's failure to report.
  */
@@ -36,7 +40,7 @@ async function waitForRelayer(timeoutMs = 20 * 60 * 1000): Promise<void> {
     if (running()) return
     await sleep(2000)
   }
-  throw new Error(`oxide relayer never started (${RELAYER_BIN})`)
+  throw new Error(`the relayer never started (${RELAYER_MAIN})`)
 }
 
 /**

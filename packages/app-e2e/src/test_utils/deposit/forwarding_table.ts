@@ -1,6 +1,10 @@
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 
-import { deployForwardingTable, type ForwardingTableFactoryFees, addForwardingTableRow } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
+import {
+  deployForwardingTable,
+  type ForwardingTableFactoryFees,
+  addForwardingTableRow,
+} from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
 import type { Address, PublicClient } from 'viem';
 
 /**
@@ -23,7 +27,7 @@ export function deployTestForwardingTable(
 
 /**
  * Lists each token at its portal in `forwardingTable`, with the fees of each SIPA factory of `fees` for every row.
- * `defaultForwardingTableFees` gives each factory its default sweep tip and no beneficiary fee. The deployer must own
+ * `defaultForwardingTableFees` gives each factory its default beneficiary fee and no sweep tip. The deployer must own
  * the table.
  */
 export async function addTestForwardingTableRows(

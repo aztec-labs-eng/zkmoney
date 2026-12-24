@@ -1,10 +1,9 @@
-import { execFileSync, execSync, spawn, type ChildProcess } from "node:child_process"
+import { execSync } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import { mkdirSync, openSync, readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, test } from "../support/test"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { oxideManifestEntries } from "@obsidion/core/oxide"
 import {
   createPublicClient,
@@ -26,6 +25,7 @@ import {
 import { CHAIN_READ_POLL, pacedMiner } from "../support/chain"
 import { fundSipaAddress, fundWalletBalance } from "../support/l1"
 import { onboard } from "../support/onboarding"
+import { withRelayerPaused } from "../support/relayer"
 import {
   continueToAmount,
   continueToReview,
@@ -45,15 +45,15 @@ import {
 //
 // Residuals left on A before the roll:
 //   - a private balance (the stored-unclaimed-deposit rail + one $5 link create to redeem it);
-//   - a SIPA published and funded on L1 with no wallet deposit record — the relayer sweeps it
-//     into A, but the app reboots into B seconds later and never claims it, so SIPA-event +
-//     L1 discovery must keep surfacing it as swept-unclaimed (or in transit) after the roll;
-//   - a withdrawal burned on A and not yet finalized — migration must leave it alone; portal A's
-//     relayer still releases it to the EOA afterwards.
+//   - a SIPA published and funded on L1 with no wallet deposit record — no relayer sweeps it
+//     before the app reboots into C, so SIPA-event + L1 discovery must keep surfacing it as
+//     swept-unclaimed (or in transit) after the rolls;
+//   - a withdrawal burned on A — migration must leave it alone; the relayer still releases it to
+//     the EOA.
 //
 // Each roll appends the new deployment to `deployments[]` and snapshots the retiring one as
-// sandbox.historic.json. Finalization on A and sweeping into C are different relayers' jobs, so the
-// spec owns the relayers for its duration. The sandbox is consumed by the rolls — bring it up fresh
+// sandbox.historic.json. The deployments share the rollup's RelayLedger, so the one relayer runs
+// the release on A and the sweep into C. The sandbox is consumed by the rolls — bring it up fresh
 // (`pnpm sandbox:up`) before each run.
 //
 // Background console noise from rails re-probing the retired tuple is expected: no collectPageErrors.
@@ -61,11 +61,9 @@ const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
 const MIGRATE_TIMEOUT = 1_800_000
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
 const SANDBOX_ENV_DIR = resolve(REPO_ROOT, "packages/tooling/sandbox-env")
-const RELAYER_DIR = resolve(SANDBOX_ENV_DIR, "oxide-relayer")
-const LOG_DIR = resolve(REPO_ROOT, "packages/web-wallet/test-results/migration-relayers")
+const LOG_DIR = resolve(REPO_ROOT, "packages/web-wallet/test-results/migration-rolls")
 const FUND_AMOUNT = 100n * 10n ** 18n
-const REGISTRY_URL = "http://localhost:8083"
-const MANIFEST_URL = `${REGISTRY_URL}/oxide/sandbox.json`
+const MANIFEST_URL = "http://localhost:8083/oxide/sandbox.json"
 const L1_RPC_URL = "http://localhost:8545"
 /** Unrelated EOA receiving the pre-roll withdrawal; fresh per run so a reused chain cannot leak
  *  an earlier run's release into the balance checks. */
@@ -95,107 +93,91 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
     }
   })
   await addVirtualAuthenticator(context, page)
-  const relayers: ChildProcess[] = []
 
-  try {
-    const address = await onboard(page, handle, FLOW_TIMEOUT)
+  const address = await onboard(page, handle, FLOW_TIMEOUT)
 
-    // Fund via the stored-unclaimed-deposit rail; the parked deposit only becomes balance-visible
-    // notes at create-time (redeemPendingDeposits' sole caller is createSponsoredLink), so a $5
-    // link create follows.
-    await fundWalletBalance(page, address, FUND_AMOUNT)
+  // Fund via the stored-unclaimed-deposit rail; the parked deposit only becomes balance-visible
+  // notes at create-time (redeemPendingDeposits' sole caller is createSponsoredLink), so a $5
+  // link create follows.
+  await fundWalletBalance(page, address, FUND_AMOUNT)
 
-    await openCreatePaymentLink(page)
-    await page.getByLabel("Amount", { exact: true }).fill("5")
-    await page.getByRole("button", { name: "Next" }).click()
-    await page.getByRole("button", { name: "Review" }).click()
-    await expect(page.getByText("Recipient", { exact: true })).toBeVisible()
-    // The CTA reads "Connecting…" until the background TEE signer connect lands; bound that wait.
-    await expect(page.getByRole("button", { name: "Create paylink" })).toBeEnabled({
-      timeout: 180_000,
-    })
-    await page.getByRole("button", { name: "Create paylink" }).click()
-    await openCreatedPaylink(page, 600_000)
+  await openCreatePaymentLink(page)
+  await page.getByLabel("Amount", { exact: true }).fill("5")
+  await page.getByRole("button", { name: "Next" }).click()
+  await page.getByRole("button", { name: "Review" }).click()
+  await expect(page.getByText("Recipient", { exact: true })).toBeVisible()
+  // The CTA reads "Connecting…" until the background TEE signer connect lands; bound that wait.
+  await expect(page.getByRole("button", { name: "Create paylink" })).toBeEnabled({
+    timeout: 180_000,
+  })
+  await page.getByRole("button", { name: "Create paylink" }).click()
+  await openCreatedPaylink(page, 600_000)
 
-    // The share screen hands off before the create mines, and the redeemed deposit can already
-    // satisfy the balance check below. Wait for the create's receipt-backed success so the
-    // withdrawal cannot race it and collide on a nullifier.
-    const mineCreate = pacedMiner()
-    await expect
-      .poll(
-        async () => {
-          await mineCreate()
-          const rows = await readAccountRecords<{ kind?: string; status: string }>(
-            page,
-            "transfers",
-          )
-          return rows.find((row) => row.kind === "paylink-create")?.status
-        },
-        { timeout: 600_000, intervals: CHAIN_READ_POLL.intervals },
-      )
-      .toBe("success")
+  // The share screen hands off before the create mines, and the redeemed deposit can already
+  // satisfy the balance check below. Wait for the create's receipt-backed success so the
+  // withdrawal cannot race it and collide on a nullifier.
+  const mineCreate = pacedMiner()
+  await expect
+    .poll(
+      async () => {
+        await mineCreate()
+        const rows = await readAccountRecords<{ kind?: string; status: string }>(page, "transfers")
+        return rows.find((row) => row.kind === "paylink-create")?.status
+      },
+      { timeout: 600_000, intervals: CHAIN_READ_POLL.intervals },
+    )
+    .toBe("success")
 
-    // Balance lands as real notes: $100 deposit − $5 escrowed, plus the registration deposit's
-    // remainder whenever its sweep credits — so assert the redemption landed (≥ $95), not a
-    // fixed figure. The hero balance is the only bare $N.NN element on Home.
-    await page.getByRole("button", { name: "Close" }).click()
-    await navigateTo(page, "Home")
-    await pollBalance(page, 240_000).toBeGreaterThanOrEqual(95)
+  // Balance lands as real notes: $100 deposit − $5 escrowed, plus the registration deposit's
+  // remainder whenever its sweep credits — so assert the redemption landed (≥ $95), not a
+  // fixed figure. The hero balance is the only bare $N.NN element on Home.
+  await page.getByRole("button", { name: "Close" }).click()
+  await navigateTo(page, "Home")
+  await pollBalance(page, 240_000).toBeGreaterThanOrEqual(95)
 
-    // Take a genuine SIPA on A, then fund it directly on L1, which publishes it. The wallet's own
-    // deposit record is dropped afterwards: the historic probe must rediscover the identity from
-    // the retired `SIPA` event alone.
-    await navigateTo(page, "Deposit")
-    const sipa = await waitForDepositAddress(page)
-    await navigateTo(page, "Home")
+  // Take a genuine SIPA on A, then fund it directly on L1, which publishes it. The wallet's own
+  // deposit record is dropped afterwards: the historic probe must rediscover the identity from
+  // the retired `SIPA` event alone.
+  await navigateTo(page, "Deposit")
+  const sipa = await waitForDepositAddress(page)
+  await navigateTo(page, "Home")
 
-    // Burn a withdrawal on A right before the roll. $95 − $10 leaves $85 on A to migrate.
-    await navigateTo(page, "Withdraw")
-    const sheet = await startExistingWithdrawal(page)
-    await fillWithdrawalAddress(sheet, WITHDRAW_EOA, "E2E wallet")
-    await continueToAmount(sheet)
-    await sheet.getByTestId("withdraw-amount").fill(WITHDRAW_AMOUNT)
-    const confirm = await continueToReview(sheet)
-    // The CTA reads "Connecting…" until the TEE signer connect lands; bound that wait.
-    await expect(confirm).toBeEnabled({ timeout: 180_000 })
-    await confirm.click()
-    // The sheet stays on its status step, so the stored record's phase is the signal that the
-    // burn mined. Both no record and a record stuck pre-mine read as not-yet.
-    await expect
-      .poll(
-        async () => {
-          const records = await readAccountRecords<{ phase: string }>(page, "withdrawals")
-          return records[0]?.phase ?? "none"
-        },
-        { timeout: 300_000, intervals: [5_000] },
-      )
-      .toMatch(/l2_mined|awaiting_proven|finalizing_l1|done/)
-    const manifestA = await servedManifest(page)
-    expect(daiDeployments(manifestA)).toHaveLength(1)
-    const token = daiDeployments(manifestA)[0].token as string
-    const portalA = daiDeployments(manifestA)[0].portal as string
+  // Burn a withdrawal on A right before the roll. $95 − $10 leaves $85 on A to migrate.
+  await navigateTo(page, "Withdraw")
+  const sheet = await startExistingWithdrawal(page)
+  await fillWithdrawalAddress(sheet, WITHDRAW_EOA, "E2E wallet")
+  await continueToAmount(sheet)
+  await sheet.getByTestId("withdraw-amount").fill(WITHDRAW_AMOUNT)
+  const confirm = await continueToReview(sheet)
+  // The CTA reads "Connecting…" until the TEE signer connect lands; bound that wait.
+  await expect(confirm).toBeEnabled({ timeout: 180_000 })
+  await confirm.click()
+  // The sheet stays on its status step, so the stored record's phase is the signal that the
+  // burn mined. Both no record and a record stuck pre-mine read as not-yet.
+  await expect
+    .poll(
+      async () => {
+        const records = await readAccountRecords<{ phase: string }>(page, "withdrawals")
+        return records[0]?.phase ?? "none"
+      },
+      { timeout: 300_000, intervals: [5_000] },
+    )
+    .toMatch(/l2_mined|awaiting_proven|finalizing_l1|done/)
+  const manifestA = await servedManifest(page)
+  expect(daiDeployments(manifestA)).toHaveLength(1)
+  const token = daiDeployments(manifestA)[0].token as string
+  const portalA = daiDeployments(manifestA)[0].portal as string
 
-    // Steady state: history is empty — no modal.
-    await expect(page.getByTestId("migration-detected-modal")).toHaveCount(0)
+  // Steady state: history is empty — no modal.
+  await expect(page.getByTestId("migration-detected-modal")).toHaveCount(0)
 
-    // ---- Roll TWICE: A → B → C. The funds stay on A while the app boots into C, so the probe
-    // must reach past the most recent retired deployment. Each roll snapshots the retiring
-    // deployment as sandbox.historic.json and run.sh reads its manifest once at start, so the
-    // historic relayer for A is spawned between the rolls. The launcher's relayer (started
-    // against A) is replaced by: historic A (finalizes the withdrawal and the migration's burn),
-    // historic B (idle), current C (sweeps the migration SIPA into portal C).
-    // No shell: `sh -c "pkill -f …"` would match its own command line and be killed first.
-    try {
-      execFileSync("pkill", ["-f", "oxide-relayer/dist/bin/oxide-relayer.js"], { stdio: "ignore" })
-    } catch {
-      // nothing to kill
-    }
-    // Fund the A SIPA only now: with no relayer alive to sweep it before the roll, the live wallet
-    // cannot claim it on A, and the historic relayer defers it (portal A is out of the shared
-    // resolver's scope once it points at the rolled portal). It stays an in-transit residual.
+  // ---- Roll TWICE: A → B → C. The funds stay on A while the app boots into C, so the probe
+  // must reach past the most recent retired deployment. The relayer stays still until both rolls
+  // are done: the live wallet cannot claim on A what nothing swept.
+  const { manifestB, manifestC } = await withRelayerPaused(async () => {
     // Above the deposit-fee floor, in token units, as a real deposit would be.
     await fundSipaAddress(sipa, 300_000_000_000n * 10n ** 18n)
-    // The wallet publishes the address once it sees the funds.
+    // The wallet publishes the address, and requests its sweep, once it sees the funds.
     await waitForDepositBroadcast(page, sipa)
     // Drop the wallet's own record so the probe's rediscovery runs from the `SIPA` event + L1
     // alone.
@@ -204,146 +186,134 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
       const deposits = await walletEntries(page, `obsidion.${storageId}.acct/sipaDeposits`)
       for (const key of Object.keys(deposits)) await writeWalletKey(page, key, null)
     }
-    const manifestB = await rollPortal(page, "a-to-b")
-    const portalB = oxideManifestEntries(manifestB).at(-1)!.portal as string
-    relayers.push(
-      startRelayer("historic-a", `${REGISTRY_URL}/oxide/sandbox.historic.json`, portalA),
-    )
-    const manifestC = await rollPortal(page, "b-to-c")
-    const portalC = oxideManifestEntries(manifestC).at(-1)!.portal as string
-    expect(daiDeployments(manifestC).map((d) => d.portal.toLowerCase())).toEqual([
-      portalA.toLowerCase(),
-      portalB.toLowerCase(),
-      portalC.toLowerCase(),
-    ])
-    expect(portalC.toLowerCase()).not.toBe(portalA.toLowerCase())
-    relayers.push(
-      startRelayer("historic-b", `${REGISTRY_URL}/oxide/sandbox.historic.json`, portalB),
-      startRelayer("current", MANIFEST_URL, portalC),
-    )
-
-    // Reboot into the rolled world: the probe finds the real balance on the historic l2Token.
-    // Home's banner offers the upgrade; a reload would keep the route the test is on.
-    await page.goto("/")
-    const modal = page.getByTestId("migration-detected-modal")
-    const banner = page.getByTestId("upgrade-banner")
-    await unlockIfLocked(page, banner, 240_000)
-    // Home offers the upgrade; the dialog opens only from the banner.
-    await banner.click({ timeout: 240_000 })
-    await expect(modal).toBeVisible({ timeout: 60_000 })
-    await expect(modal.getByText("Upgrade to a faster zk.money", { exact: true })).toBeVisible()
-    await expect(modal.getByText(/Your balance stays safe/)).toBeVisible()
-    await expect(modal.getByText(/unclaimed deposit|in transit/)).toBeVisible()
-    // The prompt prices the move off both deployments; the sweep below must bring at least that.
-    await expect(modal).toContainText(/You'll receive\s*~\$\d/, { timeout: 60_000 })
-    const quoted = Number(
-      (await modal.textContent())!.match(/You'll receive\s*~\$([\d,.]+)/)![1]!.replace(/,/g, ""),
-    )
-
-    // ---- Upgrade now: publish a self-resolved C SIPA, then burn on A to it. The burn waits for
-    // the publish to be included, and the modal hands off at the passkey; the withdrawal row
-    // follows the exit, and the deposit rail sweeps and claims the arrival. Every step needs
-    // blocks, and nothing mines on its own under --no-ticker. ----
-    const l1 = createPublicClient({ transport: http(L1_RPC_URL) })
-    const migrateFromBlock = await l1.getBlockNumber()
-    const mine = pacedMiner()
-    await modal.getByRole("button", { name: "Upgrade now" }).click()
-    await expect(modal.getByText("Publishing your new address")).toBeVisible({ timeout: 240_000 })
-    await expect
-      .poll(
-        async () => {
-          await mine()
-          return modal.isHidden()
-        },
-        { ...CHAIN_READ_POLL, timeout: 600_000 },
-      )
-      .toBe(true)
-    const sweepEvent = parseAbiItem("event Sweep(uint256 index, uint256 amount)")
-    await expect
-      .poll(
-        async () => {
-          await mine()
-          return (await l1.getLogs({ event: sweepEvent, fromBlock: migrateFromBlock })).length
-        },
-        { ...CHAIN_READ_POLL, timeout: MIGRATE_TIMEOUT },
-      )
-      .toBeGreaterThan(0)
-
-    // Value continuity: the one Sweep since Upgrade now is the migration SIPA entering portal C;
-    // what it credited is what the wallet shows. $85 gross less A's relayer tip, then C's deposit
-    // fee, is the floor (a funded subsidy manager can credit some back), and it is what the prompt
-    // quoted.
-    const sweeps = await l1.getLogs({ event: sweepEvent, fromBlock: migrateFromBlock })
-    expect(sweeps).toHaveLength(1)
-    const forwarded = sweeps[0]!.args.amount!
-    const entryC = oxideManifestEntries(manifestC).at(-1)!
-    const depositFee = await readDepositFee(
-      page,
-      entryC.forwardingTable as string,
-      entryC.token as string,
-    )
-    expect(forwarded).toBeGreaterThanOrEqual(85n * 10n ** 18n - WITHDRAW_RELAYER_TIP - depositFee)
-    expect(Number(forwarded / 10n ** 16n) / 100).toBeGreaterThanOrEqual(quoted - 0.01)
-    // The deposit rail claims the arrival once its L1→L2 message ripens, which also needs blocks.
-    await navigateTo(page, "Home")
-    await expect
-      .poll(
-        async () => {
-          await mine()
-          return page.getByText(usd(forwarded), { exact: true }).isVisible()
-        },
-        { ...CHAIN_READ_POLL, timeout: MIGRATE_TIMEOUT },
-      )
-      .toBe(true)
-
-    // The pre-roll withdrawal was never touched: portal A's relayer released it to the EOA.
-    await expect
-      .poll(() => erc20Balance(page, token, WITHDRAW_EOA), {
-        timeout: 900_000,
-        intervals: [5_000],
-      })
-      .toBeGreaterThan(0n)
-
-    // ...and the wallet observes it: the record is stamped with portal A, so the tracker polls
-    // A's `$isWithdrawalSpent` even though the live deployment is now C. Picked by its recipient:
-    // the migration's exit row shares the label until its release. On the full feed, since the
-    // Home widget holds only the newest three rows and the SIPA funded after this burn is one.
-    await navigateTo(page, "Activity")
-    await page
-      .getByRole("button", { name: "Open withdrawal details" })
-      .filter({ hasText: "E2E wallet" })
-      .click()
-    await expect(page.getByText("Paid", { exact: true })).toBeVisible({ timeout: 600_000 })
-    await page.getByRole("button", { name: "Close" }).click()
-
-    // The unclaimed SIPA on A is still detected on a fresh boot, but with nothing to move it is a
-    // notification, not a modal.
-    await page.reload()
-    await unlockIfLocked(page, page.getByRole("button", { name: "Notifications" }), 240_000)
-    await page.getByRole("button", { name: "Notifications" }).click()
-    await expect(page.getByText("Money on an old version")).toBeVisible({ timeout: 240_000 })
-    await expect(page.getByTestId("migration-detected-modal")).toHaveCount(0)
-  } finally {
-    for (const relayer of relayers) {
-      if (relayer.pid) {
-        try {
-          process.kill(-relayer.pid, "SIGTERM")
-        } catch {
-          // already gone
-        }
-      }
+    return {
+      manifestB: await rollPortal(page, "a-to-b"),
+      manifestC: await rollPortal(page, "b-to-c"),
     }
-  }
+  })
+  const portalB = oxideManifestEntries(manifestB).at(-1)!.portal as string
+  const portalC = oxideManifestEntries(manifestC).at(-1)!.portal as string
+  expect(daiDeployments(manifestC).map((d) => d.portal.toLowerCase())).toEqual([
+    portalA.toLowerCase(),
+    portalB.toLowerCase(),
+    portalC.toLowerCase(),
+  ])
+  expect(portalC.toLowerCase()).not.toBe(portalA.toLowerCase())
+
+  // Reboot into the rolled world: the probe finds the real balance on the historic l2Token.
+  // Home's banner offers the upgrade; a reload would keep the route the test is on.
+  await page.goto("/")
+  const modal = page.getByTestId("migration-detected-modal")
+  const banner = page.getByTestId("upgrade-banner")
+  await unlockIfLocked(page, banner, 240_000)
+  // Home offers the upgrade; the dialog opens only from the banner.
+  await banner.click({ timeout: 240_000 })
+  await expect(modal).toBeVisible({ timeout: 60_000 })
+  await expect(modal.getByText("Upgrade to a faster zk.money", { exact: true })).toBeVisible()
+  await expect(modal.getByText(/Your balance stays safe/)).toBeVisible()
+  await expect(modal.getByText(/unclaimed deposit|in transit/)).toBeVisible()
+  // The prompt prices the move off both deployments; the sweep below must bring at least that.
+  await expect(modal).toContainText(/You'll receive\s*~\$\d/, { timeout: 60_000 })
+  const quoted = Number(
+    (await modal.textContent())!.match(/You'll receive\s*~\$([\d,.]+)/)![1]!.replace(/,/g, ""),
+  )
+
+  // ---- Upgrade now: publish a self-resolved C SIPA, then burn on A to it. The burn waits for
+  // the publish to be included, and the modal hands off at the passkey; the withdrawal row
+  // follows the exit, and the deposit rail sweeps and claims the arrival. Every step needs
+  // blocks, and nothing mines on its own under --no-ticker. ----
+  const l1 = createPublicClient({ transport: http(L1_RPC_URL) })
+  const migrateFromBlock = await l1.getBlockNumber()
+  const mine = pacedMiner()
+  await modal.getByRole("button", { name: "Upgrade now" }).click()
+  await expect(modal.getByText("Publishing your new address")).toBeVisible({ timeout: 240_000 })
+  await expect
+    .poll(
+      async () => {
+        await mine()
+        return modal.isHidden()
+      },
+      { ...CHAIN_READ_POLL, timeout: 600_000 },
+    )
+    .toBe(true)
+  const sweepEvent = parseAbiItem("event Sweep(uint256 index, uint256 amount)")
+  // The SIPA funded on A before the rolls can still be swept there.
+  const newSweeps = async () =>
+    (await l1.getLogs({ event: sweepEvent, fromBlock: migrateFromBlock })).filter(
+      (log) => log.address.toLowerCase() !== sipa.toLowerCase(),
+    )
+  await expect
+    .poll(
+      async () => {
+        await mine()
+        return (await newSweeps()).length
+      },
+      { ...CHAIN_READ_POLL, timeout: MIGRATE_TIMEOUT },
+    )
+    .toBeGreaterThan(0)
+
+  // Value continuity: the one Sweep since Upgrade now is the migration SIPA entering portal C;
+  // what it credited is what the wallet shows. A's refund pays no relayer tip, so $85 gross less
+  // C's deposit fee is the floor, and it is what the prompt quoted.
+  const sweeps = await newSweeps()
+  expect(sweeps).toHaveLength(1)
+  const forwarded = sweeps[0]!.args.amount!
+  const entryC = oxideManifestEntries(manifestC).at(-1)!
+  const depositFee = await readDepositFee(
+    page,
+    entryC.forwardingTable as string,
+    entryC.token as string,
+  )
+  expect(forwarded).toBeGreaterThanOrEqual(85n * 10n ** 18n - depositFee)
+  expect(Number(forwarded / 10n ** 16n) / 100).toBeGreaterThanOrEqual(quoted - 0.01)
+  // The deposit rail claims the arrival once its L1→L2 message ripens, which also needs blocks.
+  await navigateTo(page, "Home")
+  await expect
+    .poll(
+      async () => {
+        await mine()
+        return page.getByText(usd(forwarded), { exact: true }).isVisible()
+      },
+      { ...CHAIN_READ_POLL, timeout: MIGRATE_TIMEOUT },
+    )
+    .toBe(true)
+
+  // The pre-roll withdrawal was never touched: the relayer released it from portal A to the EOA.
+  await expect
+    .poll(() => erc20Balance(page, token, WITHDRAW_EOA), {
+      timeout: 900_000,
+      intervals: [5_000],
+    })
+    .toBeGreaterThan(0n)
+
+  // ...and the wallet observes it: the record is stamped with portal A, so the tracker polls
+  // A's `$isWithdrawalSpent` even though the live deployment is now C. Picked by its recipient:
+  // the migration's exit row shares the label until its release. On the full feed, since the
+  // Home widget holds only the newest three rows and the SIPA funded after this burn is one.
+  await navigateTo(page, "Activity")
+  await page
+    .getByRole("button", { name: "Open withdrawal details" })
+    .filter({ hasText: "E2E wallet" })
+    .click()
+  await expect(page.getByText("Paid", { exact: true })).toBeVisible({ timeout: 600_000 })
+  await page.getByRole("button", { name: "Close" }).click()
+
+  // The unclaimed SIPA on A is still detected on a fresh boot, but with nothing to move it is a
+  // notification, not a modal.
+  await page.reload()
+  await unlockIfLocked(page, page.getByRole("button", { name: "Notifications" }), 240_000)
+  await page.getByRole("button", { name: "Notifications" }).click()
+  await expect(page.getByText("Money on an old version")).toBeVisible({ timeout: 240_000 })
+  await expect(page.getByTestId("migration-detected-modal")).toHaveCount(0)
 })
 
-/** One `oxide:sandbox:roll-portal --no-relayers`; returns the rolled manifest. The script's own
- *  relayer restart would kill the earlier roll's historic relayer, so the spec owns them all.
- *  Capped so a stall fails fast with the script's own PXE logs. */
+/** One `oxide:sandbox:roll-portal`; returns the rolled manifest. Capped so a stall fails fast with
+ *  the script's own PXE logs. */
 async function rollPortal(page: import("@playwright/test").Page, name: string) {
   const path = logPath(`roll-portal-${name}.log`)
   const log = openSync(path, "w")
   try {
-    execSync("pnpm oxide:sandbox:roll-portal --no-relayers", {
+    execSync("pnpm oxide:sandbox:roll-portal", {
       cwd: SANDBOX_ENV_DIR,
       stdio: ["ignore", log, log],
       env: { ...process.env, LOG_LEVEL: "info" },
@@ -360,23 +330,6 @@ async function rollPortal(page: import("@playwright/test").Page, name: string) {
 function logPath(name: string): string {
   mkdirSync(LOG_DIR, { recursive: true })
   return resolve(LOG_DIR, name)
-}
-
-/** One oxide relayer (L1 operations, which complete withdrawals) against the `portal` entry of `manifestUrl`, in its
- *  own process group so run.sh's `exec`'d node dies with it. */
-function startRelayer(name: string, manifestUrl: string, portal: string): ChildProcess {
-  const log = openSync(logPath(`relayer-${name}.log`), "w")
-  return spawn("./run.sh", [], {
-    cwd: RELAYER_DIR,
-    detached: true,
-    stdio: ["ignore", log, log],
-    env: {
-      ...process.env,
-      OXIDE_ENV_REGISTRY_URL: manifestUrl,
-      OXIDE_RELAYER_MODES: "l1-operations",
-      OXIDE_PORTAL: portal,
-    },
-  })
 }
 
 async function servedManifest(page: import("@playwright/test").Page) {

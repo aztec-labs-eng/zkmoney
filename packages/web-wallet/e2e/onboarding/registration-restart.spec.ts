@@ -1,5 +1,5 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import type { CDPSession } from "@playwright/test"
+import type { CDPSession, Route } from "@playwright/test"
 import { expect, test } from "../support/test"
 import {
   addVirtualAuthenticator,
@@ -25,8 +25,9 @@ async function answering(cdp: CDPSession, on: string, off: string): Promise<void
  * A sign-up with a backup passkey whose broadcast never lands leaves no account record. A sign-in
  * with the sign-up passkey on a wiped browser restarts that sign-up at its passkey-ready card, where
  * "Use existing backup" picks the backup the first run made. The account is then the first run's:
- * the deposit opens at the registration address the first run predicted, for the same L2 account.
- * Each passkey sits on its own authenticator, so each prompt is answered by the one passkey it names.
+ * once its broadcast lands, the deposit opens at the registration address the first run predicted,
+ * for the same L2 account. Each passkey sits on its own authenticator, so each prompt is answered by
+ * the one passkey it names.
  */
 test("a sign-in to a registration with no record restarts it, and its existing backup keeps the first account", async ({
   context,
@@ -40,13 +41,10 @@ test("a sign-in to a registration with no record restarts it, and its existing b
   await answering(cdp, signUp.authenticatorId, backup)
   forwardBrowserProblems(page, "sign-up device")
   // No broadcast reaches the node, so no account record names the passkeys.
-  await context.route(
-    (url) => url.origin === new URL(nodeUrl()).origin,
-    (route) =>
-      /"method":"\w*sendTx"/.test(route.request().postData() ?? "")
-        ? route.abort()
-        : route.fallback(),
-  )
+  const toNode = (url: URL) => url.origin === new URL(nodeUrl()).origin
+  const dropSends = (route: Route) =>
+    /"method":"\w*sendTx"/.test(route.request().postData() ?? "") ? route.abort() : route.fallback()
+  await context.route(toNode, dropSends)
   const first = await signUpToBroadcast(page, handle, {
     broadcast: false,
     afterPasskey: async (p) => {
@@ -98,11 +96,22 @@ test("a sign-in to a registration with no record restarts it, and its existing b
   await answering(cdp, signUp.authenticatorId, backup)
   await proceed.click()
 
-  // Home's deposit, as a sign-up's: its coin step's Continue opens the address. The click waits
+  // Home's deposit, as a sign-up's: its coin step's Continue opens the address step. The click waits
   // for the sheet the claim reopens to settle.
   await coinStep.getByTestId("deposit-coin-continue").click({ timeout: 180_000 })
+  // The broadcast posts what recovers the address, so the sheet withholds it while none lands.
+  await expect(page.getByTestId("broadcast-status")).toHaveAttribute("data-status", "retrying", {
+    timeout: 60_000,
+  })
   const address = page.getByTestId("deposit-address")
-  await expect(address).toBeVisible({ timeout: 60_000 })
+  await expect(address).toHaveCount(0)
+  await context.unroute(toNode, dropSends)
+  // The wallet may retry by itself first, which takes the button away.
+  const publish = page.getByTestId("broadcast-retry")
+  await expect(async () => {
+    if (await publish.isVisible()) await publish.click({ timeout: 5_000 })
+    await expect(address).toBeVisible({ timeout: 30_000 })
+  }).toPass({ timeout: 180_000 })
   expect((await address.getAttribute("title"))!.toLowerCase()).toBe(first.sipaAddress.toLowerCase())
   const restarted = (await pendingRegistrationRecord(page))!
   expect(restarted.l2Address.toLowerCase()).toBe(first.l2Address.toLowerCase())

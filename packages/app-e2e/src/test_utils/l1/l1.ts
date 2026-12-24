@@ -2,9 +2,13 @@
 import { getPrivateKeyFromIndex } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import { deployL1Contract } from '@aztec-labs/ethereum/deploy-l1-contract';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import type { Address, Hex } from 'viem';
 import { expect } from 'vitest';
+
+/** A stand-in for the fee jar, which takes the fee of a withdrawal and the sweep tip of a forwarding row. */
+export const FEE_JAR = EthAddress.fromString(`0x${'fee'.padStart(40, '0')}`);
 
 export function getL1PrivateKey(index: number): Hex {
   const privateKey = getPrivateKeyFromIndex(index);

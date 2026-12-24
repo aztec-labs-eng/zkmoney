@@ -3,7 +3,6 @@ import { expect, test } from "../support/test"
 import { CHAIN_POLL, mineBlocks } from "../support/chain"
 import {
   addVirtualAuthenticator,
-  continueSignIn,
   signInPrompt,
   continuePastPhoneSteps,
   FLOW_TIMEOUT,
@@ -29,23 +28,18 @@ import { homeScreen, shownTag } from "../support/wallet"
  *                                  dead end
  *   checkpoint 2: retry          → the in-modal retry signs the claim against the healed endpoint,
  *                                  which mints the `awaiting_deposit` record and enters the wallet;
- *                                  the activation card's deposit screen lands the deferred SIPA
+ *                                  the activation card's deposit screen lands the address's first
  *                                  broadcast (`broadcast: true`)
  *   crash                        → a fresh load keeps the durable record and the SAME deposit
  *                                  address
- *   checkpoints 3–5              → the L1 deposit is observed hands-free by credential-less
- *                                  detection (custody), the relayer's sweep registers the name,
- *                                  and only the Registry read closes the record; home renders the
- *                                  settled identity
+ *   checkpoints 3–5              → the L1 deposit is observed hands-free (custody), the reloaded
+ *                                  tab requests its sweep on the master key it cached, the
+ *                                  relayer's sweep registers the name, and only the Registry read
+ *                                  closes the record; home renders the settled identity
  *
  * Faults are injected at the network edge (route interception), so the whole client machine —
  * session, store, boot detection, retry flow, detection loop — runs unmodified against the live
- * sandbox stack.
- *
- * Not walked: a first broadcast from a RELOADED tab. The recovered-account path does not register
- * the account contract class with the fresh tab's PXE, so the broadcast tx lands on L2 but the
- * client throws ("Contract class not found when getting class id preimage") and never stamps
- * `broadcast`. Walk it here once that registration gap is fixed.
+ * sandbox stack. `registration-restart.spec.ts` walks a first broadcast that fails.
  */
 test("registration checkpoints: a fault at every phase boundary still converges", async ({
   context,
@@ -55,7 +49,7 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   const handle = suiteHandle("cp")
   await addVirtualAuthenticator(context, page)
   forwardBrowserProblems(page)
-  // The shell's analytics question would cover the exit lanes' sign-in.
+  // The shell's analytics question would cover home.
   await page.addInitScript(() => {
     window.__zkmWalletSeed = {
       ...window.__zkmWalletSeed,
@@ -110,8 +104,8 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   expect(reloaded?.sipaAddress).toBe(cp1.sipaAddress)
   expect(reloaded?.broadcast).toBe(true)
 
-  // ── Checkpoints 3→5: fund the deposit; no further user action, and no credentials — the
-  //    reloaded tab holds no keys, so custody, entry, and the close are detection-driven.
+  // ── Checkpoints 3→5: fund the deposit; no further user action and no prompt — custody, the sweep
+  //    request and the close all run in the background of the reloaded tab.
   await fundRegistrationDeposit(cp1.sipaAddress)
   await expect
     .poll(async () => {
@@ -131,23 +125,9 @@ test("registration checkpoints: a fault at every phase boundary still converges"
     }, CHAIN_POLL)
     .toBe("confirmed")
 
-  // Exit depends on who observed custody: with no keys in the tab, the record-identity entry
-  // lands home LOCKED (the settled tag already in the nav; the passkey opens the wallet); a
-  // session that held keys lands home open, and a fail-closed close routes to /enter. All three
-  // lanes end at home with the settled tag.
-  const home = homeScreen(page)
-  // The confirm step's field: the sign-in screen that precedes the prompt has one by the same name.
-  const accountFound = page.getByTestId("confirm-tag").getByRole("textbox", { name: "Your tag" })
-  // The locked pane and the /enter lane both hold at a sign-in prompt; pressing on drives them on.
-  const prompt = signInPrompt(page)
-  await expect(home.or(accountFound).or(prompt).first()).toBeVisible({ timeout: 180_000 })
-  if (await prompt.first().isVisible()) await continueSignIn(page)
-  await expect(home.or(accountFound).first()).toBeVisible({ timeout: 180_000 })
-  if (await accountFound.isVisible()) {
-    await accountFound.fill(handle)
-    await page.getByRole("button", { name: "Login" }).click()
-  }
+  // The sweep request takes the master key, so the tab ends home and open, with no sign-in.
   await expect(homeScreen(page)).toBeVisible({ timeout: 180_000 })
+  await expect(signInPrompt(page)).toHaveCount(0)
   expect(await hasSettledIdentity(page, 300_000)).toBe(true)
   await expect(shownTag(page, handle)).toBeVisible()
 })
