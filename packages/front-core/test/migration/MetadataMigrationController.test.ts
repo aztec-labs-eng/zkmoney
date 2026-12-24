@@ -103,7 +103,6 @@ describe("MetadataMigrationController durability", () => {
         id: "migration",
         binding: "account-and-deployments",
         phase: "waiting",
-        allowance: "unknown",
         plan: "signed-plan",
         error: cause,
         waitReason,
