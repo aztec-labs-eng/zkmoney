@@ -84,8 +84,11 @@ import {
   coinmarketcapMarket,
   defillamaPrices,
   spotPrices,
+  termsDates,
+  zkmoneyTermsDates,
   type AssetMarketRead,
   type AssetPriceReads,
+  type TermsDatesRead,
 } from "@obsidion/front-core/headless"
 import {
   bridgeInQueries,
@@ -136,6 +139,8 @@ export type PageReadsConfig = Pick<
     pricesUrl: string
     /** Where CoinMarketCap answers: the same-origin `/svc/market` proxy, which adds the key. */
     marketUrl: string
+    /** zkmoney-api's `/v1/terms`, the dates on the providers' terms pages; none where unset. */
+    termsUrl?: string
   }
 
 /**
@@ -380,6 +385,8 @@ export interface PageLoaders {
   assetPrices: AssetPriceReads
   /** An investing asset's market figures, by CoinMarketCap id. */
   assetMarket: AssetMarketRead
+  /** The dates on the providers' terms pages. */
+  termsDates: TermsDatesRead
   /** A pay page's request, resolved to its payee's address. */
   accountlessRequest: (packet: RequestInlinePacket) => Promise<AccountlessResolveResult>
   /** What a donation link's recipient has received through the zk.money portal. */
@@ -525,6 +532,8 @@ export function createPageReads(
     assetPrices: prices,
     /** An investing asset's market cap, volume and supply, by CoinMarketCap id. */
     assetMarkets: markets,
+    /** The date on each provider's terms page, by its URL, which a review compares with the accepted one. */
+    termsDates: termsDates(query, loaders.termsDates ?? zkmoneyTermsDates(config.termsUrl)),
     /** The dollar price of each of the deployment's investing assets, each read on its own. */
     spotPrices: spotPrices(query, chain.spotAssets, prices),
     /** A demo page's stand-ins for the remote reads no Query holds; empty on any other page. */

@@ -40,6 +40,13 @@ export function rowDateLabel(timestamp: number, now: number): string {
   return `${date.getDate()} ${month} ${date.getFullYear()}`
 }
 
+/** A calendar date such as `2026-10-21` as `21 Oct 2026`, the same in every time zone. */
+export function calendarDateLabel(isoDate: string): string {
+  const date = new Date(`${isoDate}T00:00:00Z`)
+  const month = date.toLocaleString("en-US", { month: "short", timeZone: "UTC" })
+  return `${date.getUTCDate()} ${month} ${date.getUTCFullYear()}`
+}
+
 export function formatTimeLabel(timestamp: number): string {
   const date = new Date(timestamp)
   const hh = date.getHours().toString().padStart(2, "0")
