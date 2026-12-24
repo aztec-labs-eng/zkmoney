@@ -10,12 +10,13 @@ SANDBOX_DEPLOY_STATE="$REPO_ROOT/packages/tooling/l2-contracts-deployer/.deploy-
 
 say() { echo ">>> $*"; }
 
-# The relayer's and resolver's state for the sandbox deployment. A redeploy on a fresh chain
-# reproduces the addresses they key it on and none of the chain it records, so every oxide deploy
-# drops it.
-drop_oxide_service_state() {
+# What the last chain's deployment left behind. An oxide deploy starts on a fresh chain, so it drops
+# all of it: the relayer and the resolver would resume at blocks that are gone, and the next
+# envelope would list a ClaimFPC of the old chain as retired.
+drop_chain_state() {
   rm -rf "$SANDBOX_ENV_DIR/relayer/state"
   rm -rf "$SANDBOX_ENV_DIR/resolver-service/data"/sandbox-resolver*
+  rm -rf "$SANDBOX_DEPLOY_STATE"
 }
 
 # One sandbox:up at a time. A second run, such as a preview relaunch fired mid bring-up, would rebuild
