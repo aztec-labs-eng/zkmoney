@@ -22,7 +22,7 @@ const erc20Abi = parseAbi(["function mint(address to, uint256 amount)"])
 
 /**
  * A new L1 key holding ETH for gas and `wraps` more to wrap, which may mint a fork's DAI. A depositor
- * of its own shares a nonce with no sandbox signer: the relayer signs as the deployer.
+ * of its own shares a nonce with no sandbox signer.
  */
 export async function fundedDepositorKey(l1RpcUrl: string, wraps = 0n): Promise<Hex> {
   const key = generatePrivateKey()

@@ -1,10 +1,9 @@
 /**
  * The CLI account's L2 side of the moves engine. A burn seeds its withdrawal record, as every
- * front's burn does, and pays its fee through the sandbox's SponsoredFPC. A recovery is signed and
- * sent by the account's recovery key, which the sandbox's anvil funds. A move's withdrawal record
- * has no field for its route.
+ * front's burn does. The state dir's ClaimFPC sponsors it, and its tx requests its release from
+ * aztec-relay. A recovery is signed and sent by the account's recovery key, which the sandbox's
+ * anvil funds.
  */
-import type { SendInteractionOptions } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
@@ -31,7 +30,6 @@ import {
   buildBurnReleaseArgs,
   recoverVaultMoveBurns,
   WithdrawFinalizationError,
-  type TxHashCallback,
   type VaultMoveBurn,
 } from "@obsidion/sdk"
 import {
@@ -73,10 +71,12 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
   const burn = async (request: BurnRequest, signal?: AbortSignal): Promise<BurnResult> => {
     const { source, amount, withdrawalLocalId: localId, operationId } = request
     const { multiStep } = request.withdrawal
-    if (!multiStep) throw new WalletError("invariant", "a move's burn has no route")
     const token = await tokenService(source)
     if ((await token.getBalance()) < amount) throw new WalletError("move.overspent")
     token.setTeeSigner(await connectSigner(source))
+    const exits = await opened.exits()
+    const sponsor = await exits.sponsor(account.getAddress())
+    const release = await exits.offer(await portalContract(l1, source.portal).getPortalDomain())
     const info = await token.fetchTokenInformation()
     await withdrawals.create({
       localId,
@@ -86,7 +86,8 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
       recipientProvenance: "saved-recipient",
       amount: formatUnits(amount, info.decimals),
       rawAmount: amount.toString(),
-      relayerTip: request.releaseTip.toString(),
+      withdrawalFee: request.fee.toString(),
+      measuredRelease: multiStep.measured,
       tokenSymbol: info.symbol,
       tokenDecimals: info.decimals,
       phase: "submitting",
@@ -94,39 +95,48 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
       deployment: {
         portal: source.portal as Hex,
         l2Token: source.l2Token,
+        executor: multiStep.executor.address as Hex,
       },
+      vaultMove: { nonce: request.nonce },
     })
     let stamped: string | undefined
     own(operationId, true)
     try {
       // Only here: past the proof the burn is away, and an abort would erase a real move.
       if (signal?.aborted) throw new WalletError("aborted", "the burn's signal aborted")
-      // The wallet awaits `onTxHash` before the node takes the tx; a token send passes its send
-      // options on to it.
-      const sendOptions: SendInteractionOptions & { onTxHash: TxHashCallback } = {
-        from: account.getAddress(),
-        fee: { paymentMethod: opened.paymentMethod },
-        onTxHash: async (hash) => {
-          const fields = { phase: "submitting" as const, l2TxHash: hash as Hex }
-          await withdrawals.apply(localId, { type: "patch", fields })
-          stamped = hash
-        },
-      }
-      const sent = await token.exitToL1Private(
+      const { txHash, blockNumber } = await token.exitToL1PrivateSponsored(
         EthAddress.fromString(request.target),
         amount.toString(),
+        sponsor,
         {
+          operationId,
           userAccount: account,
           useRawAmount: true,
-          proverTip: 0n,
-          operationId,
-          resolveSpendMetadata: await account.makeSpendMetadataResolver(),
-          sendOptions,
-          withdrawal: { tuple: source.tuple, ...request.withdrawal },
+          withdrawal: { tuple: source.tuple, ...request.withdrawal, release },
+          // The wallet awaits it before the node takes the tx. It stamps the record as the engine
+          // stamps a burn of one withdrawal: with its finalization request and its release's relay.
+          onTxHash: async (hash, tx) => {
+            const [finalizationRequest] =
+              tx.finalizationRequests?.length === 1 ? tx.finalizationRequests : []
+            const [relay] = tx.relays?.length === 1 ? tx.relays : []
+            const fields = {
+              phase: "submitting" as const,
+              l2TxHash: hash as Hex,
+              finalizationRequest,
+              relay: relay && {
+                requestId: relay.requestId,
+                deadline: Number(relay.deadline),
+                attempt: 0,
+              },
+              expiresAtMs: tx.expiresAtMs,
+            }
+            await withdrawals.apply(localId, { type: "patch", fields })
+            stamped = hash
+          },
         },
       )
-      const { txHash, blockNumber } = await sent.txPromise
-      if (blockNumber === undefined) throw new TxInFlightError(txHash, "burn sent, not yet mined")
+      if (!Number.isInteger(blockNumber))
+        throw new TxInFlightError(txHash, "burn sent, not yet mined")
       await withdrawals.apply(localId, { type: "mined", l2TxHash: txHash, blockNumber })
       return { txHash, blockNumber }
     } catch (error) {
@@ -176,7 +186,7 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
       sign: (digest) => recovery.signMessage({ message: { raw: digest } }),
       send: sendL1,
     },
-    // The recovery account submits, so it takes the release's tip.
+    // The recovery account submits, so the release names it for its tip.
     sendRelease: async (build) => sendL1(await build(recovery.address)),
     salts: (nonce) => deriveVaultMoveSalts(secret, nonce),
     balance: async (bridge: OxideBridge) => (await tokenService(bridge)).getBalance(),

@@ -72,15 +72,13 @@ async function move(session: HoldingsSession, command: Command & { name: "in" | 
   await printBalances(session, holding)
   const quote = await session.quote(holding, direction, amount).read()
   // As the wallet's sheet reads a quote: the cost is the value moved less what the route nets.
-  const value = direction === "in" ? amount : quote.expectedOut
+  const value = direction === "in" ? amount : quote.burnOut ?? quote.expectedOut
   const lands = direction === "in" ? show(quote.expectedOut, held) : show(quote.conversionOut, base)
-  const fee = show(quote.withdrawalFee, base)
   out(`quote: lands ${lands}`)
   // Across a conversion to a token of other decimals, such as Psm's USDC, the value and what the
   // route nets are in different units.
   const asset = await session.token(await assetOf(session, target.held.underlying))
-  if (asset.decimals === base.decimals)
-    out(`  costs ${show(value - quote.conversionOut, base)}, withdrawal fee ${fee} of it`)
+  if (asset.decimals === base.decimals) out(`  costs ${show(value - quote.conversionOut, base)}`)
   const { id } = await startMove(session, direction, holding, amount, quote)
   await follow(session, id, command.wait)
   if (command.wait) await printBalances(session, holding)

@@ -171,7 +171,7 @@ async function accountSession(
   const db = openDatabase(fileBackend(accountPaths(stateDir, alias).db))
   const withdrawals = createWithdrawals({ db, now })
   const live = memoryStore<ReadonlySet<string>>(new Set())
-  const routes = executorRoutes({ l1, eth: { chainId: BigInt(await l1.getChainId()) } })
+  const routes = executorRoutes({ l1 })
   const reader = (d: { portal: Hex }) =>
     new L1WithdrawalFinalizationReader(l1 as ReaderClient, { portal: d.portal })
   const deployment = { portal: served.main.portal as Hex, l2Token: served.main.l2Token }

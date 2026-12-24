@@ -4,7 +4,7 @@ Run the `pnpm holdings` and `pnpm sandbox:vault` commands from `packages/tooling
 
 ## Sky savings
 
-The sUSDS bridge has mock USDS, DaiUsds and sUSDS on L1, and an sUSDS Portal with zk-sUSDS. The deployment's `MultiStepExecutor` moves funds between it and the DAI bridge, through the `erc4626Adapter`, `portalDepositAdapter` and `skyConverterAdapter` that the manifest's `fea-multistep-<label>` feature lists. No feature names the bridge as a holding: the profile does, as the savings portal `fea-sky-<label>` over the DAI portal with conversion `DaiUsds`, and lists that id in its `holdings`. The profile also lists the bridge as its sUSDS asset, and the relayer serves both bridges.
+The sUSDS bridge has mock USDS, DaiUsds and sUSDS on L1, and an sUSDS Portal with zk-sUSDS. The deployment's `MultiStepExecutor` moves funds between it and the DAI bridge, through the `erc4626Adapter`, `portalDepositAdapter` and `skyConverterAdapter` that the manifest's `fea-multistep-<label>` feature lists. No feature names the bridge as a holding: the profile does, as the savings portal `fea-sky-<label>` over the DAI portal with conversion `DaiUsds`, and lists that id in its `holdings`. The profile also lists the bridge as its sUSDS asset, and aztec-relay's relayer releases both bridges' withdrawals.
 
 ## Vault holdings
 
@@ -30,9 +30,9 @@ Each vault gets a bridge of its shares, with a Portal from the deployment's fact
 
 ### Moving a vault
 
-The [Holdings CLI](#holdings-cli) moves a vault as it moves Sky: `pnpm holdings in --holding fea-vault-svdai-sandbox --amount 10`, and `out` with the shares. A move's burn pays the executor, the relayer's release runs the route into the vault and deposits the shares (or, moving out, the DAI) into the other bridge's portal, and the account claims that deposit. On a fresh sandbox a move each way settles in about 25 seconds.
+The [Holdings CLI](#holdings-cli) moves a vault as it moves Sky: `pnpm holdings in --holding fea-vault-svdai-sandbox --amount 10`, and `out` with the shares. A move's burn pays the executor and requests its release from aztec-relay in the same tx. The relayer's release runs the route into the vault and deposits the shares (or, moving out, the DAI) into the other bridge's portal, and the account claims that deposit. On a fresh sandbox a move each way settles in about 25 seconds.
 
-A route that reverts does not revert on L1: the relayer simulates the release first, defers it while the simulation reverts, and retries with a backoff that doubles from 30 seconds to 15 minutes. The move waits in `burned` and its burn's record in `finalizing_l1`, with no failure. Once the route can run again, such as after `pnpm sandbox:vault unpause`, the next retry releases it and the move settles. The relayer drops an operation still pending after 14 days. From then on `pnpm holdings recover --id <id>` releases the withdrawal through the executor's `recover` instead: the base token moving in, the vault's shares moving out. The recovery pays the address it is given and is signed by the account's recovery key. Without `--to` the CLI gives the recovery key's own address, the one L1 address the CLI's account has. Before the 14 days, or once the relayer has released it, the recovery is refused.
+A route that reverts does not revert on L1: the relayer estimates the release's gas before it sends, and a release whose route reverts fails the estimate. The relayer sends nothing and retries with a backoff that doubles from 1 second to 15 minutes and starts over each time the proven tip moves. The move waits in `burned` and its burn's record in `finalizing_l1`, with no failure. Once the route can run again, such as after `pnpm sandbox:vault unpause`, the next retry releases it and the move settles. The relayer drops the request at its deadline, 23 hours 50 minutes of chain time after the burn was built, and the CLI requests no other. `pnpm holdings recover --id <id>` releases the withdrawal through the executor's `recover` instead: the base token moving in, the vault's shares moving out. The recovery pays the address it is given and is signed by the account's recovery key. Without `--to` the CLI gives the recovery key's own address, the one L1 address the CLI's account has. The recovery is refused until the burn has been proven for an hour with no release, and once the relayer has released it.
 
 ## Holdings CLI
 
@@ -52,11 +52,13 @@ A route that reverts does not revert on L1: the relayer simulates the release fi
 
 Every command takes `--account <alias>` (default `default`). Amounts are in whole tokens, with as many decimals as the token has.
 
-`in` and `out` wait for the move to settle and exit 1 when it ends any other way than done. `--no-wait` returns once the burn is mined; the move then settles during later commands, and `moves` shows where it stands. A move's `recover` is refused until its burn has waited 14 days, and once its release is spent.
+`in` and `out` wait for the move to settle and exit 1 when it ends any other way than done. `--no-wait` returns once the burn is mined; the move then settles during later commands, and `moves` shows where it stands. A move's `recover` is refused until its burn has been proven for an hour with no release, and once its release is spent.
 
-Every command needs the running sandbox (`pnpm sandbox:up` at the repo root): the config service on 8083 for the profile, the Aztec node and anvil. A move also needs the mock enclave, which co-signs its burn, the relayer, which runs its L1 leg, and the block ticker, without which (`--no-ticker`) its deposit never becomes claimable. `CONFIG_PROFILE_URL` names another profile.
+Every command needs the running sandbox (`pnpm sandbox:up` at the repo root): the config service on 8083 for the profile, the Aztec node and anvil. A move also needs the mock enclave, which co-signs its burn and signs its release, aztec-relay's relayer, which runs its L1 leg, and the block ticker, without which (`--no-ticker`) its deposit never becomes claimable. `CONFIG_PROFILE_URL` names another profile.
 
-An account's keys, PXE store and engine records live under `.holdings/` in this package. They belong to the chain that made them: `pnpm sandbox:down --wipe` removes them, and `sandbox:up` does when it finds the chain gone. Run one command at a time per account. Two at once each load the records file, and the later save wins.
+A burn is a sponsored exit, as the wallet's is: a ClaimFPC pays its fee and requests its release from aztec-relay in the burn's tx. The CLI has a ClaimFPC of its own, a test one whose one rail sponsors any call. The first `account create` deploys it, bridges it fee juice and deposits its relay balance, 100,000 AZTEC, in the `RelayVault`. Each later `account create`, and each command's first burn, deploys another when the node holds none with that rail, and deposits again when the balance is below 20,000 AZTEC. An account subscribes in its first burn. Each burn then takes its tx's max fee and its release's max cost out of the account's allowance on the rail, 20,000 AZTEC a day. The account's other txs pay through the sandbox's SponsoredFPC. The CLI requests a release once. The wallet requests again a release that is late or whose request expired, and the CLI does not.
+
+An account's keys, PXE store and engine records live under `.holdings/` in this package, beside `claim-fpc.json`, which names the CLI's ClaimFPC. They belong to the chain that made them: `pnpm sandbox:down --wipe` removes them, and `sandbox:up` does when it finds the chain gone. Run one command at a time per account. Two at once each load the records file, and the later save wins.
 
 ### Example
 
@@ -78,7 +80,7 @@ It took 38 seconds: the burn is proven and mined on L2, the relayer releases it 
 
 ### Tests
 
-`pnpm test` covers the CLI with the argument parser's tests, the commands against the engine's fakes, and the file store against the engine's storage contract. `pnpm test:sandbox` needs the running sandbox and is not part of `pnpm test`. CI runs the same two files, each in an in-process E2E world of its own, with no sandbox: `scripts/run_test.sh packages/tooling/sandbox-env <file>` at the repo root, after `make e2e-world`. They run the account against the engine's account contract (`test/holdings/nodeAccount.sandbox.test.ts`), and the commands' own functions through a move in, a move out and a replay on an empty database (`test/holdings/moves.sandbox.test.ts`). Under `pnpm test:sandbox` with the sandbox down, each file fails where it reads the profile, with `no sandbox config at <url>: is it up?`.
+`pnpm test` covers the CLI with the argument parser's tests, the commands against the engine's fakes, and the file store against the engine's storage contract. `pnpm test:sandbox` needs the running sandbox and is not part of `pnpm test`. CI runs the same two files, each in an in-process E2E world of its own, with no sandbox: `scripts/run_test.sh packages/tooling/sandbox-env <file>` at the repo root, after `make e2e-world`. They run the account against the engine's account contract (`test/holdings/nodeAccount.sandbox.test.ts`), and the commands' own functions through a move in, a move out, a replay on an empty database, and a move in after the state dir's ClaimFPC is gone from the node or of another rail (`test/holdings/moves.sandbox.test.ts`). Under `pnpm test:sandbox` with the sandbox down, each file fails where it reads the profile, with `no sandbox config at <url>: is it up?`.
 
 `pnpm test:sandbox:vault` runs the vault's suite (`test/holdings/vaultMoves.sandbox.test.ts`), which `pnpm test:sandbox` also runs: a move in, a move out, a move in and out with deposit and redeem fees set, a move each way recovered after its paused vault outlasts the relayer's wait, the recovery of a move the relayer released first refused, a move out of a vault the profile no longer lists, a replay on an empty database, and an unfinished move into an unlisted vault rebuilt on an empty database and recovered. The session's clock runs ahead to pass the wait; nothing sleeps. CI does not run it: an E2E world deploys no vault, and deploying one would need Etherplan fetched and built and `MockVault` compiled with Foundry in the world's build. It pauses the mock vault and sets its fees while it runs and resets both after, so run no other vault move on the sandbox during the suite.
 
@@ -97,15 +99,15 @@ What the fork changes:
 
 What it needs:
 
-- **An archive-capable mainnet RPC.** The bring-up checks that the endpoint's chain id is 1. Anvil reads accounts and storage from it lazily, so it must serve the pinned block's state for the whole session; most full nodes drop state older than 128 blocks.
+- **An archive-capable mainnet RPC.** The bring-up checks that the endpoint's chain id is 1. Anvil reads accounts and storage from it lazily, so it must serve the pinned block's state for the whole session; most full nodes drop state older than 128 blocks. It must also serve `eth_getLogs` over 7,200 blocks: for each request it has not run yet, the relayer reads the last day's logs. Most keyless endpoints allow 50 to 1,500 blocks, and then every relay fails with `Relay request <id> cannot run now: InvalidParamsRpcError`.
 - **A pinned block** after Sky launched, for a run that repeats. The deploy refuses a fork that has DAI but lacks USDS, sUSDS or the converter. Without `SANDBOX_L1_FORK_BLOCK` the fork follows the endpoint's head.
 - **The URL kept secret** when it carries a key. Pass it in the environment only. The bring-up prints the scheme and host alone, but anvil prints the whole URL to `/tmp/webwallet-sandbox-logs/anvil.log`, carries it on its command line, and answers `anvil_nodeInfo` with it on port 8545, which it opens to the local network. Do not paste the log or the command line, and do not fork with a keyed URL on a network you do not trust.
 
 What it costs:
 
-- **Time.** A bring-up from `--wipe` took 133 s on an 8-core machine against the public `https://eth.drpc.org` at block 26335681, about what a plain one takes. Anvil fetches the block in about 2 s.
+- **Time.** A bring-up from `--wipe` took 420 s on a busy machine against a keyed endpoint at block 26335681. A plain one took 291 s there.
 - **Memory.** Anvil held 235 MB after the bring-up and 505 MB after a dozen moves, and the whole stack about 5 GB.
-- **RPC requests.** Anvil fetches each account and storage slot on first use and keeps a pinned block's state in `~/.foundry/cache/rpc`, which it writes when it stops. That public endpoint's free tier served the bring-up and the moves with no rate-limit error.
+- **RPC requests.** Anvil fetches each account and storage slot on first use and keeps a pinned block's state in `~/.foundry/cache/rpc`, which it writes when it stops. A rate-limited endpoint answers some of them with HTTP 429, and anvil tries each up to 20 times.
 
 What does not work on a fork:
 
@@ -118,7 +120,7 @@ What does not work on a fork:
 
 ### Runbook: a move into Sky and back
 
-From a clean checkout to a completed move. The times and balances are one run's, on an 8-core machine against the public `https://eth.drpc.org` at block 26335681; another block prices the shares differently. It needs Docker, Foundry and the Node version in `.nvmrc`.
+From a clean checkout to a completed move. The times and balances are one run's, on a busy machine against a keyed endpoint at block 26335681; another block prices the shares differently. It needs Docker, Foundry and the Node version in `.nvmrc`.
 
 1. Build what the sandbox runs. Once per checkout; 121 s the first time and 55 s after.
 
@@ -134,16 +136,17 @@ From a clean checkout to a completed move. The times and balances are one run's,
    pnpm sandbox:down --wipe
    ```
 
-3. Bring the sandbox up on the fork (133 s). Keep the block ticker: without it (`--no-ticker`) a move's deposit never becomes claimable.
+3. Bring the sandbox up on the fork (420 s). `OXIDE_SANDBOX_VAULTS=0` leaves out the [vaults](#vault-holdings), which do not deploy at the current Oxide pin. Keep the block ticker: without it (`--no-ticker`) a move's deposit never becomes claimable.
 
    ```shell
    export SANDBOX_L1_FORK_URL=<mainnet archive RPC>
    export SANDBOX_L1_FORK_BLOCK=26335681
+   export OXIDE_SANDBOX_VAULTS=0
    pnpm sandbox:up
    ```
 
    ```
-   >>> forking https://eth.drpc.org at block 26335681
+   >>> forking https://mainnet.example at block 26335681
    >>> starting anvil
    >>> cleared the dev accounts' mainnet delegations and Uniswap's StateView
    ...
@@ -152,7 +155,7 @@ From a clean checkout to a completed move. The times and balances are one run's,
    Stack is up. Next (or rerun with --wallet):
    ```
 
-4. Make an account (6 s) and fund it with mainnet DAI (8 s). The other commands run from this package too. Each prints a few lines of the sdk's own first, left out below.
+4. Make an account (60 s the first time on a chain, when it also deploys and funds the CLI's ClaimFPC) and fund it with mainnet DAI (25 s). The other commands run from this package too. The lines that the sdk and the engine's runtime print are left out below.
 
    ```shell
    cd packages/tooling/sandbox-env
@@ -161,11 +164,11 @@ From a clean checkout to a completed move. The times and balances are one run's,
    ```
 
    ```
-   account default: 0x25b02d498fa6a12e4d3cd32a5bc25577beb4639d4a0bba51177b1b0e2a60070b
+   account default: 0x0f909058c80f95da07c158184ea0c06377020f17d6cc5936779641061f9ff73e
    funded 100 DAI
    ```
 
-5. See the holding the fork serves (7 s): the base and held tokens are mainnet's DAI and sUSDS.
+5. See the holding the fork serves (11 s): the base and held tokens are mainnet's DAI and sUSDS.
 
    ```shell
    pnpm holdings list
@@ -175,7 +178,7 @@ From a clean checkout to a completed move. The times and balances are one run's,
    fea-sky-sandbox: base DAI 0x6B175474E89094C44Da98b954EedeAC495271d0F, held sUSDS 0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD, moves in open
    ```
 
-6. Move 10 DAI into Sky (37 s). The first two lines are the balances before, the last two the balances after.
+6. Move 10 DAI into Sky (63 s). The first two lines are the balances before, the last two the balances after.
 
    ```shell
    pnpm holdings in --holding fea-sky-sandbox --amount 10
@@ -184,15 +187,15 @@ From a clean checkout to a completed move. The times and balances are one run's,
    ```
    Main: 100 DAI
    fea-sky-sandbox: 0 sUSDS, worth 0 USDS
-   quote: lands 8.65408006852523605 sUSDS
-     costs 0.3430410570128728 DAI, withdrawal fee 0.1 DAI of it
-   move wdraw_mwb0dpiq_u6tsbag8: pending
-   move wdraw_mwb0dpiq_u6tsbag8: done
+   quote: lands 8.805938681637114538 sUSDS
+     costs 0.13 DAI
+   move wdraw_my0w4nkp_6skzb18h: pending
+   move wdraw_my0w4nkp_6skzb18h: done
    Main: 90 DAI
-   fea-sky-sandbox: 8.654077755489019595 sUSDS, worth 9.656956361904493445 USDS
+   fea-sky-sandbox: 8.805936400912454776 sUSDS, worth 9.869997443685085065 USDS
    ```
 
-7. Read the balance again (6 s). The shares are worth more than a moment ago: the vault accrues with the chain's clock, as it does on mainnet.
+7. Read the balance again (14 s). The shares are worth more than a moment ago: the vault accrues with the chain's clock, as it does on mainnet.
 
    ```shell
    pnpm holdings balance
@@ -200,27 +203,27 @@ From a clean checkout to a completed move. The times and balances are one run's,
 
    ```
    Main: 90 DAI
-   fea-sky-sandbox: 8.654077755489019595 sUSDS, worth 9.65695966249258611 USDS
+   fea-sky-sandbox: 8.805936400912454776 sUSDS, worth 9.870001634174265123 USDS
    ```
 
-8. Move the shares back (27 s). `out` takes its amount in shares, so pass what `balance` shows.
+8. Move the shares back (45 s). `out` takes its amount in shares, so pass what `balance` shows.
 
    ```shell
-   pnpm holdings out --holding fea-sky-sandbox --amount 8.654077755489019595
+   pnpm holdings out --holding fea-sky-sandbox --amount 8.805936400912454776
    ```
 
    ```
    Main: 90 DAI
-   fea-sky-sandbox: 8.654077755489019595 sUSDS, worth 9.656960484784604799 USDS
-   quote: lands 9.4507121203472203 DAI
-     costs 0.2062483644373845 DAI, withdrawal fee 0 DAI of it
-   move wdraw_mwb0eqet_g60zef2x: pending
-   move wdraw_mwb0eqet_g60zef2x: done
-   Main: 99.450713764931467729 DAI
+   fea-sky-sandbox: 8.805936400912454776 sUSDS, worth 9.87000247460684969 USDS
+   quote: lands 9.740002474606849697 DAI
+     costs 0.13 DAI
+   move wdraw_my0w61ba_rpvbuu4l: pending
+   move wdraw_my0w61ba_rpvbuu4l: done
+   Main: 99.740004156371049037 DAI
    fea-sky-sandbox: 0 sUSDS, worth 0 USDS
    ```
 
-9. List the moves (7 s), then stop the sandbox. A fork's accounts belong to its chain, and `--wipe` removes them.
+9. List the moves (10 s), then stop the sandbox. A fork's accounts belong to its chain, and `--wipe` removes them.
 
    ```shell
    pnpm holdings moves
@@ -228,8 +231,8 @@ From a clean checkout to a completed move. The times and balances are one run's,
    ```
 
    ```
-   wdraw_mwb0eqet_g60zef2x: out fea-sky-sandbox, 8.654077755489019595 sUSDS, done, 2026-11-10T18:14:20.213Z
-   wdraw_mwb0dpiq_u6tsbag8: in fea-sky-sandbox, 10 DAI, done, 2026-11-10T18:13:32.402Z
+   wdraw_my0w61ba_rpvbuu4l: out fea-sky-sandbox, 8.805936400912454776 sUSDS, done, 2026-12-24T01:37:18.886Z
+   wdraw_my0w4nkp_6skzb18h: in fea-sky-sandbox, 10 DAI, done, 2026-12-24T01:36:14.425Z
    ```
 
 A move that does not end `done` exits 1; `pnpm holdings moves` shows where it stands, and [Holdings CLI](#holdings-cli) has `recover`.

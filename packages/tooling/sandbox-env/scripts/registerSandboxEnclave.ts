@@ -13,7 +13,7 @@ import { SANDBOX_MANIFEST_PATH } from "./sandboxPaths.js"
 const DEFAULT_L1_RPC_URL = "http://localhost:8545"
 const DEFAULT_AZTEC_NODE_URL = "http://localhost:8080"
 // Any funded anvil key: registration is permissionless.
-const DEFAULT_RELAYER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+const DEFAULT_REGISTRANT_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 
 function env(name: string, fallback = ""): string {
   return process.env[name] || fallback
@@ -29,11 +29,14 @@ export async function registerSandboxEnclaveFromManifest(
   )
   const l1RpcUrl = env("L1_RPC_URL", DEFAULT_L1_RPC_URL)
   const aztecNodeUrl = env("AZTEC_NODE_URL", DEFAULT_AZTEC_NODE_URL)
-  const relayerKey = env("L1_PRIVATE_KEY", DEFAULT_RELAYER_KEY) as Hex
+  const registrantKey = env("L1_PRIVATE_KEY", DEFAULT_REGISTRANT_KEY) as Hex
 
-  const current = sandboxTuple(readSandboxManifest(resolvedPath), portalPin ?? sandboxPortal())
+  const current = sandboxTuple(
+    readSandboxManifest(resolvedPath),
+    portalPin ?? sandboxPortal(process.env, resolvedPath),
+  )
 
-  const l1Client = createExtendedL1Client([l1RpcUrl], relayerKey, foundry)
+  const l1Client = createExtendedL1Client([l1RpcUrl], registrantKey, foundry)
   const portal = new OxidePortalContract(l1Client, current.portal as Hex)
   const teeRegistry = new TeeRegistryContract(l1Client, await portal.getTeeRegistry())
 
