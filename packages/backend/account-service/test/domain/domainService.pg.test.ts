@@ -443,7 +443,7 @@ describe("DomainService — signed registration terms", () => {
     expect(out.terms?.minDeposit).toBe("10000")
     expect(out.terms?.nonce).toBe("999")
     // The wallet reads "free tag" off this flag, never off the fee: a reduced fee is still the
-    // relayer's cut, not zero.
+    // sweep fee, not zero.
     expect(out.terms?.reduced).toBe(true)
     // The terms ride the SAME deadline as the NameClaim they accompany.
     expect(out.terms?.deadline).toBe(out.deadline)

@@ -13,7 +13,6 @@ import {
   REGISTRATION_ASK_DEPOSIT_TOTAL,
   registrationFloor,
   SERVICE_PORTS,
-  WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
 import { isAllZeroHex } from "@obsidion/core/oxide"
 import type { RegistrationKind } from "@obsidion/core/types"
@@ -76,15 +75,14 @@ export interface AccountServiceConfig {
   registrationFee: bigint
   registrationMin: bigint
   /**
-   * The relayer's cut every registration sweep pays, an immutable on the deployed RegistrationSIPA.
-   * Defaults to the SDK's `REGISTRATION_SWEEP_FEE`; a sandbox deployed with another fee sets it.
+   * What every registration pays the fee jar, whatever its tag costs: the least a schedule's fee
+   * may be. Defaults to `REGISTRATION_SWEEP_FEE`; a sandbox deployed with another fee sets it.
    */
   registrationSweepFee: bigint
   /**
-   * Reduced schedule for earned tags. The fee cannot sign away entirely: the registration sweep pays
-   * the relayer `registrationSweepFee` out of it and the controller rejects a fee below that, so
-   * the fee defaults to exactly the sweep fee. The minimum has no default: every deployment states
-   * the opening balance it enforces.
+   * Reduced schedule for earned tags. The tag is free and the registration is not, so the fee
+   * defaults to exactly the sweep fee. The minimum has no default: every deployment states the
+   * opening balance it enforces.
    */
   earnedFee: bigint
   earnedMin: bigint
@@ -258,9 +256,8 @@ function assertCorrectSchedule(
 
   if (fee < sweepFee) {
     throw new Error(
-      `the ${kind} registration fee (${fee}) is below the sweep fee (${sweepFee}); every ` +
-        "registration sweep on that schedule would revert with RegistrationController__FeeBelowRelayerFee" +
-        `; raise ${names.fee}`,
+      `the ${kind} registration fee (${fee}) is below the sweep fee (${sweepFee}), which every ` +
+        `registration pays; raise ${names.fee}`,
     )
   }
 
@@ -318,16 +315,16 @@ export interface ProfileSuppliedConfig {
 }
 
 /**
- * A ticket fee of 0 or below the sweep fee signs a quote that can never register:
- * RegistrationController reverts with FeeBelowRelayerFee. Checked whenever tickets are accepted.
+ * A ticket pays the sweep fee like every registration: a ticket fee of 0 or below it is refused.
+ * Checked whenever tickets are accepted.
  */
 function assertTicketScheduleRegistrable(config: AccountServiceConfig): void {
   if (!config.goldenTicket || !config.registrationController) return
   if (config.ticketFee <= 0n || config.ticketFee < config.registrationSweepFee) {
     throw new Error(
       `ACCOUNT_GOLDEN_TICKET_FEE=${config.ticketFee} must be above 0 and at least the ` +
-        `registration sweep fee ${config.registrationSweepFee} (ACCOUNT_REGISTRATION_SWEEP_FEE); ` +
-        "RegistrationController refuses a fee below the relayer's cut",
+        `registration sweep fee ${config.registrationSweepFee} (ACCOUNT_REGISTRATION_SWEEP_FEE), ` +
+        "which every registration pays",
     )
   }
 }
@@ -363,7 +360,6 @@ function assertGoldenTicketFundable(config: AccountServiceConfig): void {
     {
       bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
       withdrawalFee: config.withdrawalFee,
-      relayerTip: WITHDRAW_RELAYER_TIP,
       proverTip: 0n,
     },
   )
@@ -371,8 +367,7 @@ function assertGoldenTicketFundable(config: AccountServiceConfig): void {
     throw new Error(
       `ACCOUNT_GOLDEN_TICKET_THRESHOLD=${ticket.threshold} must exceed the registration burn ` +
         `${burn} (ticket fee ${config.ticketFee}, ticket min ${config.ticketMin}, ` +
-        `bridge remainder ${GOLDEN_TICKET_BRIDGE_REMAINDER}, withdrawal fee ${config.withdrawalFee}, ` +
-        `relayer tip ${WITHDRAW_RELAYER_TIP})`,
+        `bridge remainder ${GOLDEN_TICKET_BRIDGE_REMAINDER}, withdrawal fee ${config.withdrawalFee})`,
     )
   }
 }
