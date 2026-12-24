@@ -1062,7 +1062,7 @@ export function WithdrawFlow({
         }
         notices={
           <>
-            <SpeedCards choice={speedChoice} outcome={speedOutcome} burns={v.parts?.count} />
+            <SpeedCards choice={speedChoice} outcome={speedOutcome} burns={v.fastBurns} />
             {blockers}
           </>
         }

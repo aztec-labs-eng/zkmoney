@@ -438,7 +438,7 @@ describe("selectWithdrawQuote: a verified ceiling", () => {
     })
   })
 
-  it.each([
+  it.each<[string, WithdrawState, WithdrawQuotes, string, string, bigint | undefined, bigint?]>([
     ["From at one part's most", typed("5166"), standard, "5166", "5164.75", undefined],
     ["From just over it", typed("5166.01"), standard, "5166.01", "5163.51", 2n],
     ["To at the most one part lands", typedTo("5164.75"), standard, "5166", "5164.75", undefined],
@@ -452,12 +452,22 @@ describe("selectWithdrawQuote: a verified ceiling", () => {
       undefined,
     ],
     ["To in two Faster parts", typedTo("10000"), faster, "10003.3", "10000", 2n],
-  ])("prices %s exactly", (_, s, priced, from, to, count) => {
+    [
+      "To in one Standard part that Faster lands in two",
+      typedTo("5164.5", { speed: "standard" }),
+      { ...standard, offer: OFFER },
+      "5165.75",
+      "5164.5",
+      undefined,
+      2n,
+    ],
+  ])("prices %s exactly", (_, s, priced, from, to, count, fast = count ?? 1n) => {
     const v = selectWithdrawQuote(s, priced, verified)
     expect(v.valid).toBe(true)
     const plan = v.plan()
     expect(plan).toMatchObject({ amountAtomic: dai(from), receivedAtomic: dai(to) })
     expect(plan?.parts?.count).toBe(count)
+    expect(v.fastBurns).toBe(fast)
   })
 
   it("follows the ceiling, the network's maximum and the fee under a typed To", () => {

@@ -24,8 +24,8 @@ interface Card {
 /**
  * Fast and Standard as two radio cards, Fast first, rendered in every state so the step keeps its
  * height. Both are off while the first offer loads; without an offer Fast is off and Standard is
- * chosen; a tip that cannot be paid leaves Fast off, saying why under its tip. Each of `burns`
- * carries the offer's tip, so Fast shows their total.
+ * chosen; a tip that cannot be paid leaves Fast off, saying why under its tip. Each of the
+ * `burns` the amount takes at Fast carries the offer's tip, so Fast shows their total.
  */
 export function SpeedCards({
   choice,

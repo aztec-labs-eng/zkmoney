@@ -384,19 +384,24 @@ export function selectWithdrawQuote(
     return most === undefined ? undefined : withdrawalParts(debitAtomic, most)
   }
   const burnFee = gaslessQuote.fee?.floorAtomic
-  // Under a ceiling a typed To gives its From outright; the solve's guess stands in until the
-  // network's maximum and the fee are read.
-  const exactFrom =
+  // Under a ceiling a typed To gives its From outright, at `fee` for each burn; the solve's guess
+  // stands in until the network's maximum and the fee are read.
+  const exactFrom = (fee: bigint | undefined) =>
     verifiedCeiling !== undefined &&
     state.amount.side === "to" &&
     typedAtomic &&
     txAmountCap !== undefined &&
-    burnFee !== undefined
-      ? debitForReceived(typedAtomic, txAmountCap, burnFee)
+    fee !== undefined
+      ? debitForReceived(typedAtomic, txAmountCap, fee)
       : undefined
-  const fundsAtomic = exactFrom ?? asks.fundsAtomic
+  const fundsAtomic = exactFrom(burnFee) ?? asks.fundsAtomic
   const burns = fundsAtomic === undefined ? undefined : burnsOf(fundsAtomic)
   const parts = burns && burns.count > 1n ? burns : undefined
+  // Fast's tip leaves less of each burn to land, so a typed To can need more burns at Fast.
+  const fastFee =
+    offer && quote.fee && quote.fee.floorAtomic - quote.fee.proverTip + offer.proverTip
+  const fastFrom = exactFrom(fastFee)
+  const fastBurns = (fastFrom === undefined ? burns : burnsOf(fastFrom))?.count
   /** One burn's fee over all of them; with no amount yet, one burn's. */
   const overBurns = (fee: bigint | undefined): bigint | undefined => {
     const count = fundsAtomic === undefined ? 1n : burns?.count
@@ -605,6 +610,8 @@ export function selectWithdrawQuote(
     burnsOf,
     /** The burns it goes out as, when more than one. */
     parts,
+    /** How many burns the amount takes at Fast, whichever speed is picked. */
+    fastBurns,
     gasTopUp,
     topUp,
     topUpPending,
