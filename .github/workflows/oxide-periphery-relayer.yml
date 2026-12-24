@@ -115,10 +115,7 @@ jobs:
       - name: Build the deployer and the contracts it reads
         run: pnpm build:l1-deployer
       - name: Build the relayer from the pinned aztec-relay
-        run: |
-          set -euo pipefail
-          pnpm --filter @obsidion/oxide-build build
-          pnpm --filter @obsidion/aztec-relay-build build:relayer
+        run: pnpm --filter @obsidion/aztec-relay-build build:relayer
       - name: Check the environment's role, region and ref
         run: |
           set -euo pipefail

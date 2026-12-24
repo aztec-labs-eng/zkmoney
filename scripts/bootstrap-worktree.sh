@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Prepares a checkout for builds, tests and deploys: submodule, install, contract artifacts, a root build target
 # (default build:web-deps) and, when asked, the v5 source generation. Laptops, deployctl and the web deploy workflows
-# prepare through it; the Oxide periphery workflows build the deployer alone, with `pnpm build:l1-deployer`. Contract
-# artifacts and Oxide's forge output are shared across worktrees through caches keyed by their sources and toolchain
-# versions, so only the first worktree pays the Noir and Solidity compiles.
+# prepare through it; the Oxide periphery workflows build only the L1 deployer's closure, with
+# `pnpm build:l1-deployer`. Contract artifacts and Oxide's forge output are shared across worktrees through caches keyed
+# by their sources and toolchain versions, so only the first worktree pays the Noir and Solidity compiles.
 #
 # usage: pnpm bootstrap [build-target ...]     e.g. pnpm bootstrap build:sdk
 # env:   OBSIDION_BUILD_CACHE=<dir>            cache root (default ~/.cache/obsidion-wallet); "off" disables
