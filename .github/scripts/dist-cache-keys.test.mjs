@@ -57,18 +57,27 @@ test("the v5 generation is verified before it can be saved to the cache", () => 
   assert.ok(check < save, "a failed check must prevent caching the bundle")
 })
 
-// A hit skips the oxide build wholesale, so every package it compiles must come back from the cache.
-test("the web wallet preview dist cache restores every vendored oxide package the build compiles", () => {
-  const build = readFileSync(`${repoRoot}packages/oxide-build/scripts/build-oxide-tee.mjs`, "utf8")
-  const packages = [.../const PACKAGES = \[([^\]]*)\]/.exec(build)[1].matchAll(/"([\w-]+)"/g)].map(
-    (match) => match[1],
-  )
-  assert.ok(packages.includes("oxide-client"), "the build's PACKAGES list was not found")
-  const paths = cachePaths(action("setup-web-wallet-preview-deps")).map((line) => line.trim())
-  for (const pkg of packages) {
-    assert.ok(
-      paths.includes(`vendor/oxide/yarn-project/${pkg}/dest`),
-      `setup-web-wallet-preview-deps does not cache vendor/oxide/yarn-project/${pkg}/dest`,
-    )
-  }
-})
+// A hit skips the vendored builds wholesale, so every package they compile must come back from the cache.
+for (const [vendor, script, known] of [
+  ["oxide", "packages/oxide-build/scripts/build-oxide-tee.mjs", "oxide-client"],
+  ["aztec-relay", "packages/aztec-relay-build/scripts/build-aztec-relay.mjs", "relay-lib"],
+]) {
+  test(`the web wallet preview dist cache restores every vendored ${vendor} package the build compiles`, () => {
+    const build = readFileSync(`${repoRoot}${script}`, "utf8")
+    const packages = [
+      .../const PACKAGES = \[([^\]]*)\]/.exec(build)[1].matchAll(/"([\w-]+)"/g),
+    ].map((match) => match[1])
+    assert.ok(packages.includes(known), "the build's PACKAGES list was not found")
+    const source = action("setup-web-wallet-preview-deps")
+    const paths = cachePaths(source).map((line) => line.trim())
+    for (const pkg of packages) {
+      assert.ok(
+        paths.includes(`vendor/${vendor}/yarn-project/${pkg}/dest`),
+        `setup-web-wallet-preview-deps does not cache vendor/${vendor}/yarn-project/${pkg}/dest`,
+      )
+    }
+    const key = cacheKey(source)
+    for (const input of [`vendor/${vendor}/**`, script])
+      assert.ok(key.includes(`'${input}'`), `${input} is missing from the key`)
+  })
+}

@@ -11,9 +11,9 @@
 #   scripts/test-cmds.sh --kind v5       the v5 migration suite (ci-full only, never in the default listing). It
 #                                        starts a local network, so its line starts with CI3's variables for its
 #                                        resources, which bootstrap.sh's test_cmds joins to the hash
-#   scripts/test-cmds.sh --kind app      the app e2e suites moved from Oxide and the relayer's and app-client's anvil
-#                                        suites (ci-full only, never in the default listing), each on its own anvil in a
-#                                        container of its own
+#   scripts/test-cmds.sh --kind app      the app e2e suites moved from Oxide and app-client's anvil suites (ci-full
+#                                        only, never in the default listing), each on its own anvil in a container of
+#                                        its own
 #
 # Assumes a built checkout (./bootstrap.sh, the Makefile's build): a kind's commands need only what the Makefile builds
 # before that kind's -tests target, and so does listing them.
@@ -88,9 +88,9 @@ for (const file of await vitestFiles(`${root}/packages/tooling/l2-contracts-depl
 // front-core's L1 tests, each on its own in-process L1 sim.
 for (const file of await vitestFiles(`${root}/packages/front-core`, ["-c", "vitest.l1.config.ts"]))
   medium.push(runTest("packages/front-core", file))
-// front-core's sandbox E2E suites that run on a light node of their own (vitest.e2e.light.config.ts). The others
-// still need what the light node lacks: the config service and relayer, a v5 generation.
-for (const file of ["fakeL2", "requestMetaFulfillment", "webWalletTransferScan", "metadataSettlement", "reorg"])
+// front-core's sandbox E2E suites that run on a light node of their own (vitest.e2e.light.config.ts). The other one,
+// v5FrozenReads, needs what the light node lacks: a v5 generation.
+for (const file of ["fakeL2", "requestMetaFulfillment", "webWalletTransferScan", "metadataSettlement", "reorg", "sipaRowSweeps"])
   slow.push(runTest("packages/front-core", `test/e2e/${file}.e2e.ts`))
 // The metadata settlement suite's two-rollup modes, on the light world's second rollup: one command each, as each
 // spends most of a minute verifying refund proofs in the L1 sim.
@@ -175,10 +175,9 @@ if (kind === "app") {
     slow.push(
       `:ISOLATE=1:NET=1:CPUS=8:MEM=32g:TMPFS_SIZE=8g:TIMEOUT=3600s OXIDE_MIGRATION_SOURCES=${id} ${runTest("packages/app-e2e", "src/inter_rollup.migration.ts")}`,
     )
-  // The relayer's and app-client's suites that start their own anvil, on the toolchain's anvil as the suites above.
-  for (const pkg of ["packages/backend/oxide-relayer", "packages/app-client"])
-    for (const file of await vitestFiles(`${root}/${pkg}`, ["-c", "vitest.anvil.config.ts"]))
-      medium.push(`:ISOLATE=1:CPUS=4:TIMEOUT=900s ${runTest(pkg, file)}`)
+  // app-client's suites that start their own anvil, on the toolchain's anvil as the suites above.
+  for (const file of await vitestFiles(`${root}/packages/app-client`, ["-c", "vitest.anvil.config.ts"]))
+    medium.push(`:ISOLATE=1:CPUS=4:TIMEOUT=900s ${runTest("packages/app-client", file)}`)
 }
 
 const wanted = (cmd) => filters.length === 0 || filters.some((f) => cmd.includes(f))

@@ -53,8 +53,6 @@ jobs:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: .github/scripts/init-oxide-submodule.sh
       - uses: ./.github/actions/setup-pnpm
-        with:
-          install-args: "--filter '@obsidion/l1-deployer...' --filter '@obsidion/l1-contracts'"
       - uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}

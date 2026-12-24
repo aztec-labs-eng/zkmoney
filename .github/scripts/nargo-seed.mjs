@@ -22,7 +22,11 @@ const KEY_SCHEMA = 'v2';
 
 // Every tree whose Nargo.toml files pin git dependencies. Kept in step with
 // packages/contracts/scripts/build_contracts.sh SEARCH_ROOTS plus the libs they reach through.
-const MANIFEST_ROOTS = ['packages/contracts', 'vendor/oxide/noir-projects'];
+const MANIFEST_ROOTS = [
+  'packages/contracts',
+  'vendor/oxide/noir-projects',
+  'vendor/aztec-relay/noir-projects',
+];
 
 const repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], {
   encoding: 'utf8',
@@ -96,12 +100,12 @@ function cacheDir(dest, { url, tag }) {
 function declaredDeps() {
   const seen = new Map();
   for (const root of MANIFEST_ROOTS) {
-    // An uninitialised vendor/oxide would silently drop its pins from the key
+    // An uninitialised submodule would silently drop its pins from the key
     // and from the seed, so a missing root is fatal rather than empty.
     const manifests = findManifests(path.join(repoRoot, root));
     if (manifests.length === 0) {
       throw new Error(
-        `no Nargo.toml under ${root} — is the oxide submodule initialised?`,
+        `no Nargo.toml under ${root} — is its submodule initialised?`,
       );
     }
     for (const m of manifests) {
