@@ -1,11 +1,10 @@
 /**
  * Process manually: when no relayer ran a refund of an old-version withdrawal, the user sends it from
- * their own L1 wallet. The refund is rebuilt with the same notes, recipient and tip. Only the tip
- * recipient changes, as a relayer would name itself: the proof and the enclave's signature leave it
- * open. The channel's `target` takes the tip, as in `selfFinalize`.
+ * their own L1 wallet. The refund is rebuilt with the same notes and recipient, and pays no tip. It
+ * names the channel's `target` to take the source's subsidy: the proof and the enclave's signature
+ * leave that open.
  */
-import { toHex, type Address, type Hex } from "viem"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import type { Address, Hex } from "viem"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import type {
   OldVersionRefund,
@@ -31,7 +30,7 @@ import {
 
 export interface SelfRefundDeps {
   channel: L1ExitChannel
-  /** The refund's source, with `tipRecipient` named to take the tip. */
+  /** The refund's source, with `tipRecipient` named to take the source's subsidy. */
   open: (tipRecipient: Address) => Promise<OldVersionExit>
   /** Reads which refunds ran and saves them; resolves to the record as saved. */
   settle: (id: string) => Promise<OldVersionWithdrawal | null>
@@ -62,15 +61,8 @@ export async function selfRefundOldVersionWithdrawal(
       throw new WalletError("invariant", "This refund mixes kinds of funds")
     let hash: Hex
     try {
-      const { operation } = await exit.runtime.build(
-        { kind, ids: refund.ids },
-        record.to as Address,
-        WITHDRAW_RELAYER_TIP,
-      )
-      hash = await deps.channel.sendTransaction(
-        operation.target.toString() as Address,
-        toHex(operation.calldata),
-      )
+      const { call } = await exit.runtime.build({ kind, ids: refund.ids }, record.to as Address)
+      hash = await deps.channel.sendTransaction(call.to, call.data)
     } catch (e) {
       // A relayer that ran it after the read fails the rebuild or the gas estimate.
       if (await bestEffort("refund.unchecked", ran())) throw alreadyRan()
@@ -86,7 +78,7 @@ export async function selfRefundOldVersionWithdrawal(
 }
 
 export interface SelfRefundOptions {
-  /** Injected-wallet mode: pins the submitting (and tipped) account to the app's selection. */
+  /** Injected-wallet mode: pins the submitting account to the app's selection. */
   from?: Hex
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
@@ -99,8 +91,9 @@ export interface SelfRefundPage extends OldVersionPage {
 }
 
 /**
- * An injected wallet submits and is tipped. The desktop helper page picks its account only after the
- * calldata is built, so there the tip goes to the withdrawal's own recipient.
+ * An injected wallet submits and takes the source's subsidy. The desktop helper page picks its
+ * account only after the calldata is built, so there the subsidy goes to the withdrawal's own
+ * recipient.
  */
 async function refundChannel(
   page: SelfRefundPage,

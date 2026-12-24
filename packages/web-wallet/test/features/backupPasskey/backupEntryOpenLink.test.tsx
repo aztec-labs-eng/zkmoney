@@ -1,6 +1,6 @@
 /**
- * Guards: the backup entry waits for its reads, fails closed, counts Savings and refunds, and reads
- * the chain again as Main Account's balance changes.
+ * Guards: the backup entry waits for its reads, fails closed, counts the links it takes back, and
+ * reads the chain again as Main Account's balance changes.
  */
 import { act } from "react"
 import { testPage, testCore, closeTestSession, pageRoot } from "../../support/page"
@@ -60,6 +60,10 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     breakdown: { sweepTip: DAI / 2n },
   }),
   readSpendShape: async () => ({ notes: [3n * DAI], depositTotal: 0n, balance: 3n * DAI }),
+  readRelayQuote: async () => ({
+    inputs: { baseFee: 1n, priorityFee: 1n, claimBaseFee: 1n, ethPerFeeAsset: 1n },
+    chainNow: BigInt(NOW),
+  }),
 }))
 
 const { useBackupEntryFacts } = await import(
@@ -312,16 +316,7 @@ describe("the backup entry's chain read", () => {
     expect(balanceRead()).toBe(100n * DAI)
   })
 
-  it("counts the sends that move Savings' shares beside Main Account's", async () => {
-    moving = [...moving, { token: "0xsavings", cap: 2n * DAI }]
-    await sync()
-    await act(async () => markPaylinksRescanned(true))
-    await settle()
-    // Each balance reads 3 DAI: one send under Main's cap, two under Savings'.
-    expect(typeof facts === "object" && facts.moves).toBe(3)
-  })
-
-  it("counts a link's refund into Main Account's move, and holds on a create in flight", async () => {
+  it("counts a link the add takes back, and holds on a create in flight", async () => {
     await sync()
     await act(async () => {
       await openTestSession().transfers.importHistoricRows([
@@ -330,9 +325,7 @@ describe("the backup entry's chain read", () => {
       markPaylinksRescanned(true)
     })
     await settle()
-    // The 2 DAI funding leaves 1 of the 3 DAI held, and with 3 DAI refunded, 4 DAI moves in one
-    // send under a 5 DAI cap.
-    expect(facts).toMatchObject({ links: 1, moves: 1 })
+    expect(facts).toMatchObject({ links: 1, plan: true })
     expect(typeof facts === "object" && facts.linkHold).toBeUndefined()
 
     await act(async () => {

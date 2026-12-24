@@ -8,7 +8,7 @@
  * commit point exactly as the wallet's own withdraw screens it. The burn spends the whole escrow,
  * so a link over the per-withdrawal limit cannot be cashed out.
  *
- * The burn lands in the shared withdrawal store, so oxide's relayer finalizes it and the tracker
+ * The burn lands in the shared withdrawal store: its batch requests its release, and the tracker
  * walks it to `done` like any other. Its provenance says nobody here owns the destination.
  */
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
@@ -23,6 +23,7 @@ import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
   type AddressScreener,
+  assertVoucherPays,
   bestEffort,
   type Chain,
   chainOf,
@@ -30,6 +31,7 @@ import {
   owePaylinkClaim,
   paylinkIdentity,
   type Page,
+  releaseCharge,
   reportPaylinkClaims,
   type Session,
   releaseRecipient,
@@ -47,7 +49,9 @@ import {
   burnSettlement,
   planPayoutLeg,
   runBurn,
+  settlementRecord,
   type BurnSession,
+  type SettlementSession,
   type SwapCommit,
   type ExecutorLeg,
   type WithdrawChain,
@@ -62,6 +66,7 @@ export interface PaylinkExitDeps {
   rollupAddress?: string
   session: ChainSession &
     BurnSession &
+    SettlementSession &
     Pick<Session, "owedClaims"> & { page: PaylinkSourcePage & { chain: BridgeOutReads } }
 }
 
@@ -69,16 +74,16 @@ export interface PaylinkExitDeps {
 async function voucherDeps(session: PaylinkExitDeps["session"], fragment: string) {
   const chain = await chainOf(session)
   const source = await readPaylinkSource(chain, fragment, session.page)
-  const { sponsor } = await session.page.sponsors.rail(chain, RAIL_VOUCHER, { tuple: source.tuple })
+  const { sponsor } = await session.page.sponsors.rail(chain, RAIL_VOUCHER)
   return { ...chain, sponsor, ...source }
 }
 
 /**
- * Sponsored transactions this link's escrow still holds — how many cash-outs it can pay for. Zero
- * for a link created without a voucher, and for one whose voucher has been spent. Registering the
- * escrow in this PXE is part of the read, so it is slower than a plain simulation, and its caller
- * bounds the wait. `tokenAddress`: the note's token as a read already found it, so the note is not
- * read again for it.
+ * How many cash-outs this link's escrow can pay for. Zero for a link created without a voucher, and
+ * for one whose voucher has been spent. A note in a token no deployment of this page knows refuses
+ * as `paylink.deploymentUnavailable`. Registering the escrow in this PXE is part of the read, so it
+ * is slower than a plain simulation, and its caller bounds the wait. `tokenAddress`: the note's
+ * token as a read already found it, so the note is not read again for it.
  */
 export async function linkVoucherUses(
   session: { page: PaylinkSourcePage & Pick<Page, "sponsors"> },
@@ -87,10 +92,9 @@ export async function linkVoucherUses(
   tokenAddress?: string,
 ): Promise<number> {
   const params = decodePaylinkInline(fragment)
-  const tuple = tokenAddress
-    ? await paylinkTuple(session.page, tokenAddress)
-    : (await readPaylinkSource(chain, fragment, session.page)).tuple
-  const { sponsor } = await session.page.sponsors.rail(chain, RAIL_VOUCHER, { tuple })
+  if (tokenAddress) await paylinkTuple(session.page, tokenAddress)
+  else await readPaylinkSource(chain, fragment, session.page)
+  const { sponsor } = await session.page.sponsors.rail(chain, RAIL_VOUCHER)
   return paylinkVoucherUses({ ...chain, sponsor }, params)
 }
 
@@ -99,13 +103,9 @@ export function linkWithdrawalIdentity(fragment: string) {
   return { id: linkIdentity(fragment) }
 }
 
-/** What the recipient is left with after the burn's fee and the release's tip. */
-export function cashOutNet(
-  amountAtomic: bigint,
-  withdrawalFee: bigint,
-  releaseTip: bigint,
-): bigint {
-  const net = amountAtomic - withdrawalFee - releaseTip
+/** What the recipient is left with after the burn's fee. */
+export function cashOutNet(amountAtomic: bigint, withdrawalFee: bigint): bigint {
+  const net = amountAtomic - withdrawalFee
   return net > 0n ? net : 0n
 }
 
@@ -114,8 +114,9 @@ export const cashOutSummary = (chain = "Ethereum") => `Paylink to ${chain}`
 
 /**
  * Burn the link's escrow to `recipient`, or to the executor whose route pays them. Returns the
- * persisted record, already mined on L2 and armed with the chain watcher; the L1 release is oxide's
- * relayer, as for every withdrawal.
+ * persisted record, already mined on L2 and armed with the chain watcher; the burn's batch requests
+ * its L1 release, as for every withdrawal. A release the link's voucher cannot pay refuses as
+ * `sponsorship.feesTooHigh` before the record exists.
  * The link has one burn operation, so a cash-out while one runs or after one was sent is refused.
  */
 export function cashOutLink(
@@ -175,9 +176,8 @@ async function cashOutLinkFlow(
 ): Promise<WithdrawalRecord> {
   onStage?.("building")
 
-  // Re-screen at the commit point, before the burn: oxide's relayer enforces the same policy when
-  // it batches, where a blocked recipient means a burned-but-never-finalized withdrawal. A screener
-  // throw (verdict unknown) aborts too — fail closed. A bridge screens on its destination chain.
+  // Re-screen at the commit point, before any record or burn exists. A screener throw (verdict
+  // unknown) aborts too — fail closed. A bridge screens on its destination chain.
   const verdict = await deps.screener.screen(recipient, bridge?.chain.chainId)
   if (!verdict.compliant) {
     const reason = verdict.reason?.message
@@ -213,16 +213,19 @@ async function cashOutLinkFlow(
         recoverer: { account: recipient, secret: params.secret },
       })
     : await planCashOutSwap(deps.session, fragment, amount, recipient, receiveAsset, quote)
-  const { withdrawal, withdrawalFee, relayerTip, releaseTip, deployment } = await burnSettlement(
-    deps.session.page.chain,
-    tuple,
-    recipient,
-    leg,
+  const settlement = await burnSettlement(deps.session, tuple, recipient, leg)
+  const { withdrawal, withdrawalFee } = settlement
+  if (amount <= withdrawalFee)
+    throw new WalletError("paylink.belowWithdrawalFee", `${amount} <= ${withdrawalFee}`)
+  // The charge is sized off the payout, whoever burns it, so the escrow's address plays no part.
+  const burned = { from: AztecAddress.ZERO, recipient: EthAddress.fromString(recipient), amount }
+  // Before the seed: an exit its voucher cannot pay leaves nothing behind.
+  assertVoucherPays(
+    voucher.sponsor,
+    releaseCharge(voucher.wallet, voucher.sponsor, tuple, burned, withdrawal),
   )
-  const fee = withdrawalFee + releaseTip
-  if (amount <= fee) throw new WalletError("paylink.belowWithdrawalFee", `${amount} <= ${fee}`)
 
-  const netAtomic = cashOutNet(amount, withdrawalFee, releaseTip)
+  const netAtomic = cashOutNet(amount, withdrawalFee)
   const net = formatUnits(netAtomic, decimals)
   op.describe(`$${net} to ${bridge?.chain.name ?? "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)
@@ -246,13 +249,11 @@ async function cashOutLinkFlow(
       paylinkId,
       amount: formatUnits(netAtomic, token.decimals),
       rawAmount: amount.toString(),
-      relayerTip: relayerTip.toString(),
-      ...(withdrawalFee ? { withdrawalFee: withdrawalFee.toString() } : {}),
+      ...settlementRecord(settlement),
       tokenSymbol: token.symbol,
       tokenDecimals: token.decimals,
       phase: "submitting",
       startTime: deps.session.page.now(),
-      deployment,
       ...leg?.record,
     },
     burn: (seeded, onTxHash) => {
@@ -270,10 +271,7 @@ async function cashOutLinkFlow(
       })
     },
     // The burn's own figures, not the link packet's: the escrow note is what was spent.
-    minedFigures: async (exit) => ({
-      amount: exit.amount.toString(),
-      relayerTip: relayerTip.toString(),
-    }),
+    minedFigures: async (exit) => ({ amount: exit.amount.toString() }),
   })
   if (result) onStage?.("submitting")
   // A burn left to the chain reports once the tracker marks its record mined.

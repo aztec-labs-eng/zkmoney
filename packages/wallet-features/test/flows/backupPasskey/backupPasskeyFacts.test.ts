@@ -1,9 +1,5 @@
 // @vitest-environment node
-import {
-  planPreauthorizedMoves,
-  type MoveRecord,
-  type WithdrawalRecord,
-} from "@obsidion/front-core/headless"
+import type { MoveRecord, WithdrawalRecord } from "@obsidion/front-core/headless"
 import type { FundingAmount, SpendShape } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import {
@@ -44,6 +40,7 @@ describe("chainFacts", () => {
       funding: undefined,
       shape: shape([3n * DAI]),
       cap: 5n * DAI,
+      charge: 0n,
     })
     expect(facts).toMatchObject({ routeLive: false, fundingAmount: 0n, chunk: { kind: "fits" } })
     expect(facts.quote).toBeUndefined()
@@ -54,6 +51,7 @@ describe("chainFacts", () => {
       funding: funding(4n * DAI),
       shape: shape([10n * DAI]),
       cap: 5n * DAI,
+      charge: 0n,
     })
     expect(facts.quote).toEqual({ total: 2n * DAI, fixed: DAI, network: DAI })
   })
@@ -64,60 +62,25 @@ describe("chainFacts", () => {
       funding: funding(2n * DAI),
       shape: shape([3n * DAI]),
       cap: 5n * DAI,
+      charge: 0n,
     })
     expect(facts.credited).toBe(DAI)
     expect(facts.fits(3n * DAI)).toBe(true)
     expect(facts.fits(3n * DAI + 1n)).toBe(false)
   })
 
-  it("has no plan over a cap of nothing", () => {
-    const facts = chainFacts({
-      funding: funding(DAI),
-      shape: shape([3n * DAI]),
-      cap: 0n,
-    })
-    expect(facts).toMatchObject({ plan: false, moves: 0 })
-  })
+  const main = { funding: funding(DAI), shape: shape([3n * DAI]), cap: 2n * DAI, charge: 0n }
 
-  const main = { funding: funding(DAI), shape: shape([3n * DAI]), cap: 2n * DAI }
-
-  it("counts the Savings shares' sends beside Main Account's, each cut to its own cap", () => {
+  it("has a plan over Main Account and the Savings shares", () => {
     const facts = chainFacts({ ...main, others: [{ shape: shape([5n * DAI]), cap: 4n * DAI }] })
-    // One send of the 2 DAI the funding leaves Main Account, and two of the shares' 5 at 4.
-    expect(facts).toMatchObject({ plan: true, moves: 3, balance: 3n * DAI })
+    expect(facts.plan).toBe(true)
   })
 
-  it("counts Savings shares alone when Main Account holds nothing", () => {
-    const savings = { shape: shape([DAI]), cap: 4n * DAI }
-    const facts = chainFacts({ ...main, shape: shape([]), others: [savings] })
-    expect(facts).toMatchObject({ plan: true, moves: 1, balance: 0n })
-  })
-
-  it("moves dust shares in one send rather than leaving them behind", () => {
-    const facts = chainFacts({ ...main, others: [{ shape: shape([1n]), cap: 4n * DAI }] })
-    expect(facts).toMatchObject({ plan: true, moves: 2 })
-  })
-
-  it("counts the open paylinks' refunds into Main Account's move, as notes", () => {
-    const facts = chainFacts({ ...main, refunds: [DAI, 2n * DAI, 0n] })
-    // 2 DAI left after the 1 DAI funding, and 3 DAI refunded, cut at 2 DAI.
-    expect(facts).toMatchObject({ plan: true, moves: 3, balance: 3n * DAI })
-  })
-
-  it("counts Main Account's sends over what the funding leaves, as signing plans them", () => {
-    // Held, 3 DAI takes two sends at a cap of 2 DAI; the 1 DAI funding leaves 2 DAI, one send.
-    const signed = planPreauthorizedMoves({
-      pay: { token: "0xmain", amount: DAI },
-      holdings: [{ token: "0xmain", shape: main.shape, cap: main.cap }],
-      links: [],
-    })
-    expect(signed).toHaveLength(1)
-    expect(chainFacts(main).moves).toBe(signed.length)
-  })
-
-  it("has no plan when a Savings cap is nothing", () => {
-    const facts = chainFacts({ ...main, others: [{ shape: shape([DAI]), cap: 0n }] })
-    expect(facts.plan).toBe(false)
+  it.each([
+    ["Main Account's", { cap: 0n }],
+    ["a Savings", { others: [{ shape: shape([DAI]), cap: 0n }] }],
+  ])("has no plan when %s cap is nothing", (_, over) => {
+    expect(chainFacts({ ...main, ...over }).plan).toBe(false)
   })
 })
 

@@ -1,8 +1,8 @@
 /**
  * An upgrade shares the single-flight prover with the user's own transactions through the REAL
- * proving gate and operations. Only the prepare pass is a user flow. Each funds send, and each
- * re-send of the observe pass, is its own background operation. So a funds-only run that waits for
- * the registration run's sponsorship never holds the user flow that the sponsorship step waits for.
+ * proving gate and operations. Only the prepare pass is a user flow. The account update, each funds
+ * send, and each re-send of the observe pass, is its own background operation. So the wait for the
+ * account update's transaction to be mined holds no user flow.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
@@ -11,6 +11,7 @@ import {
   type MetadataMigrationObservation,
   type MetadataMigrationRecord,
   type MetadataMigrationSteps,
+  type MigrationTxState,
   userFlowActive,
 } from "@obsidion/front-core"
 import {
@@ -40,11 +41,18 @@ function deferred() {
   return { promise, resolve }
 }
 
-/** A durable controller on memory, with `record` saved under its key. */
-function controllerOf(steps: MetadataMigrationSteps, record?: MetadataMigrationRecord) {
+const RELAY = {
+  requestId: `0x${"01".repeat(32)}`,
+  deadline: 1_800_000_000,
+  attempt: 0,
+  recordUpdate: "signed-update",
+} as const
+
+/** A durable controller on memory under `key`, or with `record` saved under its id. */
+function controllerOf(steps: MetadataMigrationSteps, record: MetadataMigrationRecord | string) {
   const memory = new Map<string, string>()
-  if (record) memory.set(record.id, JSON.stringify(record))
-  const key = record?.id ?? "funds"
+  if (typeof record !== "string") memory.set(record.id, JSON.stringify(record))
+  const key = typeof record === "string" ? record : record.id
   const controller = new MetadataMigrationController(
     {
       getItem: async (k: string) => memory.get(k) ?? null,
@@ -70,20 +78,18 @@ function steps(
     ready: async () => {},
     observe: async () => observe(),
     observeSubmitted: never("observe submitted"),
-    subscribeSubmitted: never("subscribe submitted"),
     repairSubmitted: never("repair submitted"),
     broadcast: never("broadcast"),
-    subscribe: never("subscribe"),
+    rebroadcast: never("rebroadcast"),
     recoverRemaining: never("recoverRemaining"),
     ...patch,
   }
 }
 
 const observation = (patch: Partial<MetadataMigrationObservation>) => ({
-  bootstrapSpent: false,
   metadataSettled: false,
-  messagesReady: false,
-  recurringSponsorship: false,
+  updateExpired: false,
+  fundsOnly: false,
   sent: false,
   complete: false,
   ...patch,
@@ -99,66 +105,52 @@ afterEach(() => {
 })
 
 describe("an upgrade on the real proving gate", () => {
-  it("lets the registration run subscribe while a funds-only run waits, then sends the funds", async () => {
-    let sponsored = false
-    let fundsSent = false
+  it("prepares in one user flow, then sends the account update and the funds as background operations", async () => {
     const events: string[] = []
+    let updateTx: MigrationTxState | undefined
+    let fundsSent = false
+    const inUserFlow = () => userFlowActive(testSession().page.prover.state.get())
+    /** A step that sends one transaction: no user flow runs, and it has its own operation. */
+    const background = (operationId?: string) => {
+      expect(inUserFlow()).toBe(false)
+      expect(operationRecord(operationId!)?.background).toBe(true)
+    }
 
-    // The funds-only run: it waits until the destination has recurring sponsorship.
-    let fundsPhase: string | undefined
-    const funds = controllerOf(
-      steps(
-        () =>
-          observation({
-            recurringSponsorship: sponsored,
-            metadataSettled: sponsored,
-            sent: fundsSent,
-          }),
-        {
-          waitsForRegistration: true,
-          prepare: async () => {
-            expect(userFlowActive(testSession().page.prover.state.get())).toBe(true)
-            events.push("funds prepared")
-            return "funds-plan"
-          },
-          recoverRemaining: async (_plan, _signal, gate) => {
-            // Every batch is sent: a later pass has nothing to send.
-            if (fundsSent) return
-            await gate!(async (operationId) => {
-              // A background step: no user flow runs, and the step has its own operation.
-              expect(userFlowActive(testSession().page.prover.state.get())).toBe(false)
-              expect(operationRecord(operationId!)?.background).toBe(true)
-              events.push("funds sent")
-              fundsSent = true
-            })
-          },
-        },
-      ),
-    )
-    funds.subscribe(() => (fundsPhase = funds.getSnapshot()?.phase))
-
-    // The registration run: its bootstrap is included and its messages are ready, so its promptless
-    // follower sends the subscription.
+    // The registration run: Ethereum never runs its account update in this case.
     const registration = controllerOf(
-      steps(() => observation({ messagesReady: !sponsored, recurringSponsorship: sponsored }), {
-        observeSubmitted: async () => ({ kind: sponsored ? "complete" : "subscribe" }),
-        subscribeSubmitted: async (onTxHash, operationId) => {
-          expect(userFlowActive(testSession().page.prover.state.get())).toBe(false)
-          expect(operationRecord(operationId!)?.background).toBe(true)
-          events.push(`subscribe while funds ${fundsPhase}`)
-          await onTxHash("0xsubscription")
-          sponsored = true
+      steps(() => observation({ bootstrapStatus: updateTx }), {
+        prepare: async () => {
+          expect(inUserFlow()).toBe(true)
+          events.push("update-signed")
+          return "registration-plan"
+        },
+        broadcast: async (_plan, onTxHash, operationId) => {
+          background(operationId)
+          await onTxHash("0xupdate", { recordNonce: 0n, relay: RELAY })
+          events.push("update-asked")
+          updateTx = "pending"
         },
       }),
-      {
-        id: "registration",
-        binding: "bound",
-        phase: "awaitingMessages",
-        plan: "registration-plan",
-        bootstrapTx: "0xbootstrap",
-        bootstrapStatus: "included",
-        allowance: "spent",
-      },
+      "registration",
+    )
+    const funds = controllerOf(
+      steps(() => observation({ fundsOnly: true, sent: fundsSent }), {
+        prepare: async () => {
+          expect(inUserFlow()).toBe(true)
+          events.push("funds-proven")
+          return "funds-plan"
+        },
+        recoverRemaining: async (_plan, _signal, gate) => {
+          // Every batch is sent: a later pass has nothing to send.
+          if (fundsSent) return
+          await gate!(async (operationId) => {
+            background(operationId)
+            events.push("funds-sent")
+            fundsSent = true
+          })
+        },
+      }),
+      "funds",
     )
 
     const signal = new AbortController()
@@ -166,7 +158,10 @@ describe("an upgrade on the real proving gate", () => {
     const queue = runGatedMigrationQueue(
       testSession(),
       { operationId, flow: "migration", summary: "Upgrade" },
-      [{ controller: funds }],
+      [
+        { controller: registration, name: "registration" },
+        { controller: funds, name: "funds" },
+      ],
       {
         signal: signal.signal,
         page: page(),
@@ -174,33 +169,26 @@ describe("an upgrade on the real proving gate", () => {
         pollMs: POLL_MS,
         onActive: () => () => {},
         onPrepared: () => events.push("prepared"),
-        onArriving: () => events.push("funds arriving"),
+        onArriving: (job) => events.push(`${job.name}-handed-on`),
       },
     )
-    // The send pass waits for the registration; it holds no user flow while it waits.
-    await until(() => fundsPhase === "waiting", "the funds run waits")
-    expect(userFlowActive(testSession().page.prover.state.get())).toBe(false)
+    // The send pass waits for the update's transaction; it holds no user flow while it waits.
+    await until(() => updateTx === "pending", "the account update is asked for")
+    expect(inUserFlow()).toBe(false)
     expect(operationRecord(operationId)).toMatchObject({ state: "local" })
     expect(operationRecord(operationId)?.background).toBeFalsy()
+    expect(fundsSent).toBe(false)
 
-    const follower = runMetadataMigration(registration, {
-      signal: signal.signal,
-      page: page(),
-      promptless: true,
-      pollMs: POLL_MS,
-      exclusive: backgroundSend(testSession()),
-      until: (record) => record.allowance === "registered",
-    })
-
+    updateTx = "included"
     await expect(queue).resolves.toBe(true)
-    signal.abort()
-    await follower
     expect(events).toEqual([
-      "funds prepared",
+      "update-signed",
+      "funds-proven",
       "prepared",
-      "subscribe while funds waiting",
-      "funds sent",
-      "funds arriving",
+      "update-asked",
+      "registration-handed-on",
+      "funds-sent",
+      "funds-handed-on",
     ])
     // The bell row covered the whole upgrade, and ended with it.
     expect(operationRecord(operationId)?.state).toBe("settled")
@@ -209,7 +197,7 @@ describe("an upgrade on the real proving gate", () => {
   it("holds an observe pass's re-send while a user flow runs, and sends it once the flow ends", async () => {
     const sent = vi.fn()
     const observed = controllerOf(
-      steps(() => observation({ recurringSponsorship: true, metadataSettled: true, sent: true }), {
+      steps(() => observation({ metadataSettled: true, sent: true }), {
         observeSubmitted: async () => ({ kind: "repair" }),
         repairSubmitted: async (_signal, gate) => {
           await gate!(async (operationId) => {
@@ -224,7 +212,6 @@ describe("an upgrade on the real proving gate", () => {
         phase: "arriving",
         plan: "plan",
         bootstrapTx: "0xbootstrap",
-        allowance: "registered",
       },
     )
     const userTx = deferred()

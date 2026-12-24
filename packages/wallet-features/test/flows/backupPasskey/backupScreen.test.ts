@@ -47,6 +47,7 @@ import {
   SIPA,
   word,
 } from "../../fixtures/backupAdd"
+import { FAST_RELEASE } from "../../fixtures/fastRelease"
 
 const DAI = 10n ** 18n
 const MIN = 60_000
@@ -61,9 +62,9 @@ const READY: Extract<AllowanceSnapshot, { status: "ready" }> = {
     fpcAddress: "0x1",
     railId: 0,
     payer: "0x2",
-    allowance: { subscribed: true, uses: 10, maxTx: 10, refillPeriod: 0 },
+    allowance: { subscribed: true, spendable: 10n, allowance: 10n, refillPeriod: 0 },
   },
-  state: { kind: "available", available: 10, renews: false },
+  state: { kind: "available", available: 10n, allowance: 10n, renews: false },
   refreshing: false,
 }
 const FACTS: EntryFacts = {
@@ -74,7 +75,7 @@ const FACTS: EntryFacts = {
   chunk: { kind: "fits" },
   fits: (amount) => amount <= 10n * DAI,
   plan: true,
-  moves: 2,
+  charge: 5n,
   savingsMoving: false,
   withdrawalInFlight: false,
   links: 1,
@@ -661,6 +662,15 @@ describe("selectBackupScreen, a parked or ended rotation", () => {
     })
   })
 
+  it("delays a paid add whose sweep waits for the allowance, and names a parked route first", () => {
+    const paid = signedRecord({ phase: "funded", ...landing })
+    expect(at(paid, {}, { sweepWait: "allowance" })).toMatchObject({ id: "adding", delay: "uses" })
+    expect(at(paid, {}, { sweepWait: "relay" })).not.toHaveProperty("delay")
+    expect(at(parked("route", landing), {}, { sweepWait: "allowance" })).toMatchObject({
+      delay: "route",
+    })
+  })
+
   it("keeps a recheck that failed on a parked route's sheet", () => {
     expect(at(parked("route", { suspended: "signed" }), { error: new Error("rpc") })).toMatchObject(
       {
@@ -939,16 +949,23 @@ describe("selectBackupScreen, the add", () => {
     })
   })
 
-  it("counts the publish, the funding, the refunds and the moves against the allowance", () => {
-    const left = (available: number) =>
-      select({
-        entry: entry({
-          allowance: { ...READY, state: { kind: "available", available, renews: false } },
-        }),
+  it.each([
+    [{ kind: "available", available: 5n, allowance: 10n, renews: true }, 5n, "ready"],
+    [{ kind: "available", available: 4n, allowance: 10n, renews: true }, 5n, "blocked"],
+    [{ kind: "not-subscribed", allowance: 10n, renews: true }, 5n, "ready"],
+    [{ kind: "does-not-renew" }, 5n, "blocked"],
+    // An add that charges more than a whole allowance starts on a whole one.
+    [{ kind: "available", available: 10n, allowance: 10n, renews: true }, 11n, "ready"],
+    [{ kind: "available", available: 9n, allowance: 10n, renews: true }, 11n, "blocked"],
+  ] as const)(
+    "starts only on an allowance that pays the add: %o, charged %s",
+    (state, charge, kind) => {
+      const facts = { ...FACTS, charge }
+      expect(select({ entry: entry({ allowance: { ...READY, state }, facts }) })).toMatchObject({
+        add: { kind },
       })
-    expect(left(5)).toMatchObject({ add: { kind: "ready", links: 1 } })
-    expect(left(4)).toMatchObject({ add: { kind: "blocked", screen: "blocked" } })
-  })
+    },
+  )
 
   it("shows the add button idle while its reads are out, and busy only once tapped", () => {
     const idle = select({ laptop: true, entry: entry() })
@@ -1016,6 +1033,7 @@ describe("selectBackupScreen, the add", () => {
       tippedEtaSeconds: 180,
       worstSpeedupSeconds: 420,
       measured: true,
+      ...FAST_RELEASE,
     }
     expect(intro({ release: RELEASE, offer })).toMatchObject({
       eta: 120 + 180 + TAIL,

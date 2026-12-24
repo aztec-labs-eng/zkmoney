@@ -1,7 +1,9 @@
+// @vitest-environment node
+// The release request hashes its selectors in one realm, which jsdom splits.
 /**
- * What the web withdraw rail persists about a mined burn. The tip is the load-bearing part: the
- * executor pays it out of the burned amount, and the record is the only place the sheet can learn
- * what the recipient is left with, since nothing reads it back off chain.
+ * What the web withdraw rail burns and persists. The burn pays the fee jar its fee and tips no
+ * relayer, and the record keeps the fee, since nothing reads it back off chain.
+ * `withdrawRelease.test.ts` covers the release request and a faster withdrawal.
  */
 import { WalletError } from "@obsidion/core/errors"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -10,7 +12,7 @@ import { fakeReads } from "../../support/fakeReads"
 import { testPage, testCore, closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { custom, getAddress, parseUnits, type Address, type Hex } from "viem"
-import { WITHDRAWAL_FEES, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { WITHDRAWAL_FEES } from "@obsidion/core/constants"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import {
   decodeMultiStepPayload,
@@ -37,23 +39,30 @@ import {
   type WalletSendOptions,
 } from "../../support/submitBoundary"
 import { operationRecord, testOperations } from "../../support/operations"
+import { relaySponsor } from "../../support/relayBatches"
+import { OXIDE_WITHDRAWER, portalDomain, releaseL1, releaseNode } from "../../support/releaseReads"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const TX_AMOUNT_CAP = 5166n * 10n ** 18n
-// The tip a swap commits to is whatever the confirm step's simulation said; the gateway takes it as given.
-const RELAYER_TIP = 3n * 10n ** 18n
-const SWAP_COMMIT = { relayerTip: RELAYER_TIP, amountOut: 96_000_000n, decimals: 6 }
+const FEE = WITHDRAWAL_FEES.dai!
+/** The tip a burn of an older wallet version set aside for the relayer that released it. */
+const OLD_RELAYER_TIP = 10n ** 17n
+const SWAP_COMMIT = { amountOut: 96_000_000n, decimals: 6 }
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
 // The wallet's Oxide account, as the stubbed account factory predicts it.
 const ACCOUNT = getAddress(`0x${"ac".repeat(20)}`)
 const PORTAL = `0x${"70".repeat(20)}`
+/** What every deployment of this suite names for a release: aztec-relay's contract and the fee jar. */
+const RELEASED = { ...EXECUTOR_TUPLE, oxideWithdrawer: OXIDE_WITHDRAWER }
 const SWAP_TUPLE = {
-  ...EXECUTOR_TUPLE,
+  ...RELEASED,
   accountFactory: `0x${"af".repeat(20)}`,
   portal: PORTAL,
   // Leading byte below the BN254 modulus — AztecAddress rejects anything at or above the field.
   l2Broadcaster: `0x${"1b".repeat(32)}`,
 }
+/** The rail that pays each burn's batch and its release request. */
+const SPONSOR = relaySponsor()
 const multiStep = vi.fn(async (): Promise<typeof EXECUTOR | undefined> => EXECUTOR)
 
 /** An executor only older burns name. */
@@ -66,7 +75,7 @@ vi.mock("../../../src/config/env", async (importOriginal) => ({
 }))
 // The portal alone resolves no withdrawal wiring, so the chain watcher is skipped. Swap tests
 // override the tuple per-test via mockTuple.
-const PORTAL_ONLY = { portal: PORTAL, ...EXECUTOR_TUPLE }
+const PORTAL_ONLY = { portal: PORTAL, ...RELEASED }
 const WIRED_TUPLE = {
   ...PORTAL_ONLY,
   l2Token: `0x${"2a".repeat(32)}`,
@@ -76,16 +85,15 @@ const reads = fakeReads({
   oxideTuple: () => mockTuple(),
   currentTxAmountCap: () => TX_AMOUNT_CAP,
   multiStepExecutor: multiStep,
+  portalDomain: () => portalDomain(PORTAL),
 })
 // Only the seams that would dial the network are stubbed; `requireTupleField` stays REAL, so the
 // thin-manifest tests below assert the message and the rejection rule production actually has.
-// A swap asks the account factory for the wallet's account.
-const readContract = vi.fn(async ({ functionName }: { functionName: string }) =>
-  functionName === "predictAccountAddress" ? ACCOUNT : undefined,
-)
+// The L1 answers a release request's quote, and a swap's ask for the wallet's account.
+const L1 = releaseL1(ACCOUNT)
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
-  l1PublicClient: () => ({ readContract }),
+  l1PublicClient: () => L1,
 }))
 // The L1 token a burn's amount counts; its symbol differs from the L2 token's.
 const SUSDS = `0x${"5d".repeat(20)}`
@@ -113,6 +121,12 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     listWithdrawals: () => scannedEvents(source),
     blockTimestampMs: async () => 1_234_000,
   })),
+  readClaimFpcAllowance: async () => ({
+    subscribed: true,
+    spendable: SPONSOR.allowance,
+    allowance: SPONSOR.allowance,
+    refillPeriod: 86_400,
+  }),
 }))
 
 const D120 = parseUnits("120", 18)
@@ -141,7 +155,11 @@ const clearWithdrawals = () =>
 
 const deps = () => {
   const kit = {
-    wallet: { networkId: "0xnet", node: { getContract: async () => ({}) }, pxe: {} },
+    wallet: {
+      networkId: "0xnet",
+      node: releaseNode({ getContract: async () => ({}) }),
+      pxe: {},
+    },
     account: { getAddress: () => ({ toString: () => "0xuser" }) },
     contractService: {},
     tokenService: {
@@ -159,7 +177,7 @@ const deps = () => {
   const session = openTestSession({
     ...kit,
     token: kit.tokenService,
-    sponsors: { context: async () => ({ fpcAddress: {}, policy: {} } as never) },
+    sponsors: { context: async () => SPONSOR },
   })
   return {
     ...kit,
@@ -190,9 +208,7 @@ describe("submitBridgeOut", () => {
     const quote: BridgeOutPriced = {
       acrossFee: 500_000n,
       minReceived: 97_000_000n,
-      tip: { relayerTip: RELAYER_TIP } as BridgeOutPriced["tip"],
-      withdrawalFee: 10n ** 17n,
-      withdrawalRelayerTip: 0n,
+      withdrawalFee: FEE,
       proverTip: 0n,
     }
     const record = await submitBridgeOut(
@@ -216,11 +232,11 @@ describe("submitBridgeOut", () => {
     expect(record).toMatchObject({
       recipient: RECIPIENT,
       phase: "l2_mined",
-      relayerTip: "0",
-      withdrawalFee: (10n ** 17n).toString(),
+      withdrawalFee: FEE.toString(),
       deployment: { executor: EXECUTOR.address },
       bridgeOut: { executor: EXECUTOR.address, refundTo: ACCOUNT, minReceived: "97000000" },
     })
+    expect(record.relayerTip).toBeUndefined()
 
     // Across refunds this wallet's Oxide account, which alone recovers a release that reverts,
     // under a salt only its secret re-derives from the record's nonce.
@@ -236,8 +252,9 @@ describe("submitBridgeOut", () => {
       chainId: 8453,
       recipient: getAddress(RECIPIENT),
       refundTo: ACCOUNT,
-      fee: 10n ** 17n,
+      fee: FEE,
     })
+    expect(payload.relayerTip).toBe(0n)
     expect(payload.recoveryCommitment).toBe(
       deriveRecoveryCommitment(
         deriveExecutorRecoverySalt(MASTER_SECRET, record.bridgeOut!.nonce),
@@ -253,15 +270,16 @@ describe("submitSponsoredWithdrawal", () => {
     mockTuple.mockReturnValue({ ...PORTAL_ONLY })
   })
 
-  it("records the relayer tip beside the amount the burn removed", async () => {
+  it("records the fee beside the amount the burn removed, and no relayer tip", async () => {
     const record = await submitSponsoredWithdrawal(deps(), RECIPIENT, D120, vi.fn())
 
     expect(record.phase).toBe("l2_mined")
     expect(record.rawAmount).toBe(D120.toString())
-    expect(record.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
     expect(record.tokenSymbol).toBe("DAI")
-    const stored = await withdrawals().get(record.localId)
-    expect(stored?.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
+    const stored = (await withdrawals().get(record.localId))!
+    expect(stored.withdrawalFee).toBe(FEE.toString())
+    expect(stored.relayerTip).toBeUndefined()
+    expect(withdrawalAmounts(stored).netAtomic).toBe(D120 - FEE)
   })
 
   it("pays the recipient through the deployment's executor, and records it and the jar's fee", async () => {
@@ -273,13 +291,12 @@ describe("submitSponsoredWithdrawal", () => {
       .calls[0]!
     expect(getAddress(exit[0].toString())).toBe(getAddress(RECIPIENT))
     expect(exit[3].withdrawal.executorPayout).toMatchObject({
-      fee: WITHDRAWAL_FEES.dai,
+      fee: FEE,
       deployment: { executor: EXECUTOR, feeJar: SWAP_TUPLE.feeJar },
     })
     expect(record).toMatchObject({
       recipient: RECIPIENT,
-      withdrawalFee: WITHDRAWAL_FEES.dai.toString(),
-      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+      withdrawalFee: FEE.toString(),
       deployment: { executor: EXECUTOR.address },
     })
   })
@@ -319,7 +336,7 @@ describe("submitSponsoredWithdrawal", () => {
         proverTip: 0n,
         route: {
           kind: "direct",
-          quote: { relayerTip: 0n, amountOut: D120, decimals: 18, floorAtomic: 0n },
+          quote: { amountOut: D120, decimals: 18, floorAtomic: 0n },
         },
         fresh: false,
       },
@@ -366,9 +383,9 @@ describe("submitSponsoredWithdrawal", () => {
 
   it("keeps a burn that reached the node when the call then fails", async () => {
     const d = deps()
-    ;(d.wallet as unknown as { node: object }).node = {
+    ;(d.wallet as unknown as { node: object }).node = releaseNode({
       getTxReceipt: vi.fn(async () => ({ status: "pending" })),
-    }
+    })
     d.tokenService.exitToL1PrivateSponsored = (async (...args: unknown[]) => {
       await sendLikeTheWallet(args[3] as WalletSendOptions, L2_TX, () => {})
       throw new Error("fetch failed")
@@ -411,33 +428,6 @@ describe("submitSponsoredWithdrawal", () => {
     expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
       0,
     )
-  })
-
-  it("burns and records the prover tip it is given, and none by default", async () => {
-    const tip = parseUnits("2", 18)
-    const d = deps()
-    const record = await submitSponsoredWithdrawal(
-      d,
-      RECIPIENT,
-      D120,
-      vi.fn(),
-      undefined,
-      "DAI",
-      undefined,
-      tip,
-    )
-    const exit = d.tokenService.exitToL1PrivateSponsored as ReturnType<typeof vi.fn>
-    expect((exit.mock.calls[0]![3] as { proverTip?: bigint }).proverTip).toBe(tip)
-    expect(record.proverTip).toBe(tip.toString())
-    expect(withdrawalAmounts(record).netAtomic).toBe(
-      D120 - tip - WITHDRAW_RELAYER_TIP - WITHDRAWAL_FEES.dai!,
-    )
-
-    const plain = deps()
-    const untipped = await submitSponsoredWithdrawal(plain, RECIPIENT, D120, vi.fn())
-    const plainExit = plain.tokenService.exitToL1PrivateSponsored as ReturnType<typeof vi.fn>
-    expect((plainExit.mock.calls[0]![3] as { proverTip?: bigint }).proverTip).toBe(0n)
-    expect(untipped.proverTip).toBeUndefined()
   })
 
   // A stale sheet or a direct caller reaches the gateway with whatever amount it holds.
@@ -534,12 +524,12 @@ describe("submitSponsoredWithdrawal — a converted payout", () => {
       expect(record).toMatchObject({
         recipient: RECIPIENT,
         phase: "l2_mined",
-        relayerTip: "0",
-        withdrawalFee: (10n ** 17n).toString(),
-        swapRelayerTip: RELAYER_TIP.toString(),
+        withdrawalFee: FEE.toString(),
         deployment: { executor: EXECUTOR.address },
         ...leg,
       })
+      expect(record.relayerTip).toBeUndefined()
+      expect(record.swapRelayerTip).toBeUndefined()
 
       // The payload pays the recipient at that floor, and commits recovery to this wallet's Oxide
       // account under a salt only its secret re-derives from the record's nonce.
@@ -548,9 +538,10 @@ describe("submitSponsoredWithdrawal — a converted payout", () => {
       const payload = decodeMultiStepPayload(sent.operation.userPayload)
       expect(decode(payload)).toEqual({
         recipient: getAddress(RECIPIENT),
-        fee: 10n ** 17n,
+        fee: FEE,
         ...route,
       })
+      expect(payload.relayerTip).toBe(0n)
       const { nonce } = (record.executorSwap ?? record.stablecoinPayout)!
       expect(payload.recoveryCommitment).toBe(
         deriveRecoveryCommitment(
@@ -571,45 +562,6 @@ describe("submitSponsoredWithdrawal — a converted payout", () => {
     expect([...(await withdrawals().all())]).toHaveLength(0)
   })
 
-  it("burns the prover tip it is given, and refuses one that leaves nothing to swap", async () => {
-    const tip = parseUnits("2", 18)
-    const d = deps()
-    const record = await submitSponsoredWithdrawal(
-      d,
-      RECIPIENT,
-      D120,
-      vi.fn(),
-      undefined,
-      "ETH",
-      SWAP_COMMIT,
-      tip,
-    )
-    const exit = d.tokenService.exitToL1PrivateSponsored as ReturnType<typeof vi.fn>
-    expect((exit.mock.calls[0]![3] as { proverTip?: bigint }).proverTip).toBe(tip)
-    expect(record.proverTip).toBe(tip.toString())
-
-    // A tip that leaves the route nothing to swap fails the plan before anything is stored.
-    const eaten = parseUnits("120", 18) - 10n ** 17n - RELAYER_TIP
-    await clearWithdrawals()
-    const rejected = deps()
-    await expect(
-      submitSponsoredWithdrawal(
-        rejected,
-        RECIPIENT,
-        D120,
-        vi.fn(),
-        undefined,
-        "ETH",
-        SWAP_COMMIT,
-        eaten,
-      ),
-    ).rejects.toThrow(/relayerTip/)
-    expect(rejected.tokenService.exitToL1PrivateSponsored).not.toHaveBeenCalled()
-    expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
-      0,
-    )
-  })
-
   it("rebuilds the records a rescan finds and skips the burns already stored", async () => {
     // The rescan reads the account's burns only where the withdrawal rails resolve.
     mockTuple.mockReturnValue({ ...SWAP_TUPLE, ...WIRED_TUPLE })
@@ -626,7 +578,7 @@ describe("submitSponsoredWithdrawal — a converted payout", () => {
         l1Recipient: RECIPIENT,
         amount: parseUnits("120", 18),
         proverTip: 0n,
-        relayerTip: WITHDRAW_RELAYER_TIP,
+        relayerTip: OLD_RELAYER_TIP,
       },
       {
         txHash: `0x${"0b".repeat(32)}`,
@@ -638,7 +590,7 @@ describe("submitSponsoredWithdrawal — a converted payout", () => {
         l1Recipient: PAID,
         amount: parseUnits("60", 18),
         proverTip: 0n,
-        relayerTip: WITHDRAW_RELAYER_TIP,
+        relayerTip: OLD_RELAYER_TIP,
       },
     ])
 
@@ -653,7 +605,7 @@ describe("submitSponsoredWithdrawal — a converted payout", () => {
       phase: "l2_mined",
       amount: "60",
       recipient: PAID,
-      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+      relayerTip: OLD_RELAYER_TIP.toString(),
       startTime: 1_234_000,
       deployment: {
         portal: WIRED_TUPLE.portal,
@@ -683,7 +635,7 @@ describe("submitSponsoredWithdrawal — a converted payout", () => {
         l1Recipient: RECIPIENT,
         amount: parseUnits("10", 18),
         proverTip: 0n,
-        relayerTip: WITHDRAW_RELAYER_TIP,
+        relayerTip: 0n,
       },
     ])
 
@@ -743,16 +695,15 @@ describe("submitSponsoredWithdrawal — a converted payout", () => {
       vi.fn(),
       undefined,
       "ETH",
-      { relayerTip: RELAYER_TIP, amountOut: parseUnits("0.5", 18), decimals: 18 },
+      { amountOut: parseUnits("0.5", 18), decimals: 18 },
     )
 
     const stored = await withdrawals().get(record.localId)
-    expect(stored?.swapRelayerTip).toBe(RELAYER_TIP.toString())
     expect(stored?.swapEstimatedOut).toBe(parseUnits("0.5", 18).toString())
     expect(stored?.swapOutputDecimals).toBe(18)
   })
 
-  it("refuses a swap without a simulated tip, before any record exists", async () => {
+  it("refuses a swap without a confirmed quote, before any record exists", async () => {
     await expect(
       submitSponsoredWithdrawal(deps(), RECIPIENT, D120, vi.fn(), undefined, "ETH"),
     ).rejects.toMatchObject({ code: "withdraw.swapFeeUnavailable" })

@@ -18,14 +18,14 @@ const TUPLE = {
 } as OxideEnvTuple
 const RECIPIENT = at(0xb1)
 const RECOVERER = { account: at(0x5a), secret: "0x09" as never }
-const COMMIT = { relayerTip: 2n * 10n ** 18n, amountOut: 3n * 10n ** 16n, decimals: 18 }
+const COMMIT = { amountOut: 3n * 10n ** 16n, decimals: 18 }
 
 const GAS = 5n * 10n ** 18n
 
 const plan = (
   executor: unknown,
   output: "DAI" | "USDC" | "USDT" | "ETH" = "ETH",
-  over: { commit?: object; daiForGas?: bigint } = {},
+  over: { commit?: object; daiForGas?: bigint; proverTip?: bigint } = {},
 ) =>
   planPayoutLeg(
     {
@@ -38,18 +38,18 @@ const plan = (
     100n * 10n ** 18n,
     { ...COMMIT, ...over.commit },
     TUPLE,
-    0n,
+    over.proverTip,
     over.daiForGas,
   )
 
 describe("planPayoutLeg for ETH", () => {
-  it("runs the swap on the executor, under the quote's floor", async () => {
-    expect(await plan(EXECUTOR)).toMatchObject({
-      multiStep: { executor: EXECUTOR },
+  it("runs the swap on the executor, under the quote's floor, as the release it was measured as", async () => {
+    const leg = await plan(EXECUTOR)
+    expect(leg).toMatchObject({
+      multiStep: { executor: EXECUTOR, measured: "ETH_FROM_DAI" },
       fee: WITHDRAWAL_FEES.dai,
-      releaseTip: COMMIT.relayerTip,
+      proverTip: 0n,
       record: {
-        swapRelayerTip: COMMIT.relayerTip.toString(),
         swapEstimatedOut: COMMIT.amountOut.toString(),
         executorSwap: {
           executor: EXECUTOR.address,
@@ -58,6 +58,15 @@ describe("planPayoutLeg for ETH", () => {
         },
       },
     })
+    expect(leg?.record).not.toHaveProperty("swapRelayerTip")
+  })
+
+  it("keeps a faster withdrawal's price apart from the fee, at the same measured release", async () => {
+    expect(await plan(EXECUTOR, "ETH", { proverTip: 4n * 10n ** 17n })).toMatchObject({
+      multiStep: { measured: "ETH_FROM_DAI" },
+      fee: WITHDRAWAL_FEES.dai,
+      proverTip: 4n * 10n ** 17n,
+    })
   })
 })
 
@@ -65,15 +74,16 @@ describe("planPayoutLeg for a swapped payout", () => {
   const PAYOUT = { ...EXECUTOR, adapters: { ...ADAPTERS, curve: at(0xa2) } }
   const commit = { amountOut: 90_000_000n, decimals: 6, gasOut: 10n ** 16n }
 
-  it.each(["USDC", "USDT"] as const)(
-    "puts %s's floor and the gas share's under the quote",
-    async (output) => {
+  it.each([
+    ["USDC", "USDC_WITH_GAS"],
+    ["USDT", "USDT_WITH_GAS"],
+  ] as const)(
+    "puts %s's floor and the gas share's under the quote, measured as %s",
+    async (output, measured) => {
       expect(await plan(PAYOUT, output, { commit, daiForGas: GAS })).toMatchObject({
-        multiStep: { executor: PAYOUT, recipient: RECIPIENT },
+        multiStep: { executor: PAYOUT, recipient: RECIPIENT, measured },
         fee: WITHDRAWAL_FEES.dai,
-        releaseTip: COMMIT.relayerTip,
         record: {
-          swapRelayerTip: COMMIT.relayerTip.toString(),
           stablecoinPayout: {
             executor: EXECUTOR.address,
             output,
@@ -84,6 +94,18 @@ describe("planPayoutLeg for a swapped payout", () => {
           },
         },
       })
+    },
+  )
+
+  it.each([
+    ["USDC", 0n, "USDC"],
+    ["USDT", 0n, "USDT"],
+    ["DAI", GAS, "DAI_WITH_GAS"],
+  ] as const)(
+    "measures a %s payout with a gas share of %d as %s",
+    async (output, daiForGas, measured) => {
+      const leg = await plan(PAYOUT, output, { commit, daiForGas })
+      expect(leg?.multiStep.measured).toBe(measured)
     },
   )
 

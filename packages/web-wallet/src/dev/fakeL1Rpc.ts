@@ -6,7 +6,7 @@
  *
  * Unknown methods log and resolve `null`: a demo must degrade to a blank field, never to a throw.
  */
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { WALLET_TOKEN_SYMBOL, WITHDRAWAL_FEES } from "@obsidion/core/constants"
 import { encodeAbiParameters, toFunctionSelector, type Address, type Hex } from "viem"
 
 /** The demo's L1 EOA — connected wallet, transaction sender, recovery destination and tip target. */
@@ -16,11 +16,11 @@ export const DEMO_L1_ACCOUNT = "0x7c4a1b9d2ef3a5b60c81de4f72a93b5c6d0e8f14" as H
  *  balance guards pass. */
 export const DEMO_SIPA_BALANCE = 2_500_000_000_000_000_000n
 
-/** The forwarding-table deposit row's sweep tip — the relayer's sweep fee, at the deployed figure. */
+/** What the forwarding table's deposit row sends the fee jar, at the deployer's default. */
 export const DEMO_DEPOSIT_FEE = 250_000_000_000_000_000n
 
-/** The plain withdrawal executor's `FEE()`, at the deployed figure. */
-export const DEMO_WITHDRAWAL_FEE = 100_000_000_000_000_000n
+/** The fee every demo withdrawal shows: the one a withdrawal the wallet builds pays. */
+export const DEMO_WITHDRAWAL_FEE = WITHDRAWAL_FEES.dai
 
 /** Who the plain withdrawal executor pays its fee to. */
 export const DEMO_WITHDRAWAL_FEE_BENEFICIARY =
@@ -67,7 +67,6 @@ const BLOCK_TIME_MS = 2_000
 
 const SELECTOR = {
   rowFor: toFunctionSelector("rowFor(address,uint8)"),
-  withdrawalFee: toFunctionSelector("FEE()"),
   feeBeneficiary: toFunctionSelector("BENEFICIARY()"),
   executorPortal: toFunctionSelector("PORTAL()"),
   txAmountCap: toFunctionSelector("TX_AMOUNT_CAP()"),
@@ -150,14 +149,13 @@ function contractRead(predictions: SipaPredictions, data?: Hex, to?: string): He
       return encodeAbiParameters([{ type: "string" }], [token.symbol])
     if (selector === SELECTOR.balanceOf) return word(token.balance)
   }
-  // Every token and intent routes to the one portal, at the deposit tip and no beneficiary fee.
+  // Every token and intent routes to the one portal, at the deposit fee and no sweep tip.
   if (selector === SELECTOR.rowFor) {
     return encodeAbiParameters(
       [{ type: "address" }, { type: "address" }, { type: "uint128" }, { type: "uint128" }],
       [DEMO_PORTAL, `0x${"00".repeat(20)}`, 0n, DEMO_DEPOSIT_FEE],
     )
   }
-  if (selector === SELECTOR.withdrawalFee) return word(DEMO_WITHDRAWAL_FEE)
   if (selector === SELECTOR.feeBeneficiary) {
     return encodeAbiParameters([{ type: "address" }], [DEMO_WITHDRAWAL_FEE_BENEFICIARY])
   }

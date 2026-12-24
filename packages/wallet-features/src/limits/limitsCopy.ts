@@ -95,12 +95,10 @@ export const SPONSORSHIP_STATUS = {
   unavailable: "Sponsored payments could not be checked.",
   unsupported: "Sponsored payment details are not available for this deployment.",
   noAccount: "Sponsored payments come with a zk.money account.",
-  renewalUnknown: "Renewal status unknown",
   spent: "No sponsored payments left",
 }
 
-export const usesLeft = (uses: number) =>
-  `${uses} sponsored ${uses === 1 ? "payment" : "payments"} left`
+export const allowanceLeft = (amount: string) => `${amount} left for sponsored payments`
 
 export const SPONSORSHIP_ROW = {
   firstAllowance: "First allowance",
@@ -110,11 +108,8 @@ export const SPONSORSHIP_ROW = {
   renews: "Renews",
 }
 
-export const RENEWS_VALUE = { unknown: "Unknown", no: "No", whenUsedUp: "When used up" }
-export const renewsAfterUsedUp = (period: string) => `${period} after being used up`
-
-export const RENEWAL_UNKNOWN_NOTE =
-  "We can't confirm renewal yet. Your next eligible payment may start a new allowance."
+export const RENEWS_VALUE = { no: "No" }
+export const renewsEvery = (period: string) => `Every ${period}`
 
 // The notice under an amount over a limit
 

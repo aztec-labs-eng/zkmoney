@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
-import { EthAddress } from "@aztec-labs/aztec.js/addresses"
-import { WITHDRAW_RELAYER_TIP as TIP } from "@obsidion/core/constants"
 
 vi.mock("../../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
 vi.mock("../../../../../wallet-features/src/flows/deposit/strandedToken", () => ({}))
@@ -22,7 +20,6 @@ const record = {
   id: "w1",
   startTime: 1,
   to: TO,
-  feeUsd: "0",
   fromBlock: "10",
   allSent: true,
   phase: "sending" as const,
@@ -37,10 +34,7 @@ const runtime = {
     maxBatchAmount: 1_000n,
     candidates: [...left].map(([id, kind]) => ({ id, amount: "5", kind })),
   })),
-  build: vi.fn(async () => ({
-    amount: 10n,
-    operation: { target: EthAddress.fromString(PORTAL), calldata: Buffer.from("cafe", "hex") },
-  })),
+  build: vi.fn(async () => ({ amount: 10n, call: { to: PORTAL, data: "0xcafe" } })),
 }
 const lock = vi.fn(<T>(fn: () => Promise<T>) => fn())
 const open = vi.fn(async () => ({ runtime, lock, symbol: "DAI", decimals: 18 }))
@@ -69,11 +63,11 @@ beforeEach(() => {
 })
 
 describe("processing an old-version refund from the user's wallet", () => {
-  it("rebuilds the same refund to the withdrawal's address, tipping the wallet that sends it", async () => {
+  it("rebuilds the same refund to the withdrawal's address, with no tip", async () => {
     expect(await send()).toBe(HASH)
     expect(open).toHaveBeenCalledWith(PAYER)
     expect(lock).toHaveBeenCalledOnce()
-    expect(runtime.build).toHaveBeenCalledWith({ kind: "note", ids: ["b", "c"] }, TO, TIP)
+    expect(runtime.build).toHaveBeenCalledWith({ kind: "note", ids: ["b", "c"] }, TO)
     expect(channel.sendTransaction).toHaveBeenCalledWith(PORTAL, "0xcafe")
     expect(saveRun).toHaveBeenCalledWith("w1", refund, HASH)
   })

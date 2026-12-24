@@ -1,266 +1,188 @@
 // @vitest-environment node
-import { beforeEach, describe, expect, it, vi } from "vitest"
+/**
+ * The witness that opens the registered rail's allowance: the NamePortal's message that the
+ * wallet's key holds its name, found in the Inbox the profile's portal names.
+ */
+import { describe, expect, it, vi } from "vitest"
 
-const {
-  findRegistrationMessage,
-  readPortalChainIdentity,
-  registrationInbox,
-  loadClaimFpcPolicy,
-  registerSponsorFpc,
-  hasClaimFpcSubscription,
-} = vi.hoisted(() => ({
-  findRegistrationMessage: vi.fn(),
-  readPortalChainIdentity: vi.fn(),
-  registrationInbox: vi.fn(),
-  loadClaimFpcPolicy: vi.fn(),
-  registerSponsorFpc: vi.fn(),
-  hasClaimFpcSubscription: vi.fn(),
-}))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  findRegistrationMessage,
-  readPortalChainIdentity,
-  registrationInbox,
-  loadClaimFpcPolicy,
-  registerSponsorFpc,
-  hasClaimFpcSubscription,
+  // The Inbox scan, as a search of the messages the fake L1 holds.
+  findRegistrationMessage: async (
+    inbox: { address: string; client: ReturnType<typeof fakeL1> },
+    _node: unknown,
+    target: RegistrationMessageTarget,
+    opts: FindRegistrationMessageOptions,
+  ) => inbox.client.findMessage(inbox.address, target, opts),
 }))
 
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { RAIL_REGISTERED, bootstrapKeyProof } from "@obsidion/sdk"
 import {
   deriveBootstrapKey,
   deriveBootstrapScalar,
   registrationGateWitness,
-  claimSponsorContext,
+  type RegistrationPending,
+  type RegistrationRailDeps,
 } from "@obsidion/front-core"
-import { selfPayingSession } from "../../../support/sponsors"
-import { answered } from "../../../support/query"
+import {
+  bootstrapKeyProof,
+  type FindRegistrationMessageOptions,
+  type RegistrationMessage,
+  type RegistrationMessageTarget,
+} from "@obsidion/sdk"
+import { toBytes, toHex, type Hex } from "viem"
+import { fakeReads } from "../../../support/fakeReads"
 
-const REGISTRY = "0x1111111111111111111111111111111111111111"
-const INBOX = "0x2222222222222222222222222222222222222222"
-const ACCOUNT_FACTORY = "0x3333333333333333333333333333333333333333"
-const NAME_PORTAL = "0x4444444444444444444444444444444444444444"
-const PORTAL = "0x9999999999999999999999999999999999999999"
-const ROLLUP = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 const L1_CHAIN_ID = 11155111
 const ROLLUP_VERSION = 3
-const CURRENT_TUPLE = {
-  l2Token: `0x${"07".repeat(32)}`,
-  registry: REGISTRY,
-  accountFactory: ACCOUNT_FACTORY,
+const HEAD = 9_000n
+/** How far below the head a scan that is given no first block looks. */
+const REACH = 1_000n
+/** The first L1 block of the rollup's first deployment. */
+const DEPLOYED_AT = 7_000n
+const PORTAL = `0x${"99".repeat(20)}`
+const INBOX = `0x${"2a".repeat(20)}`
+const NAME_PORTAL = `0x${"44".repeat(20)}`
+const OXIDE_ACCOUNT = `0x${"a1".repeat(20)}` as const
+const NAME_HASH: Hex = `0x${"ab".repeat(31)}cd`
+/** The L2 address every NamePortal message of the profile names. */
+const NAME_PORTAL_RECIPIENT = AztecAddress.fromNumberUnsafe(0x7ec)
+const SECRET = new Fr(0xb00751n)
+
+/** A message an Inbox holds: what its leaf commits to, and what a scan that finds it answers. */
+interface Sent {
+  inbox: string
+  block: bigint
+  namePortal: string
+  recipient: string
+  bootstrap: string
+  nameHash: string
+  rollupVersion: number
+  l1ChainId: number
+  found: RegistrationMessage
+}
+
+/** The NamePortal's message that the wallet's key holds its name, which the rollup has imported. */
+const MESSAGE: Sent = {
+  inbox: INBOX,
+  block: HEAD - 10n,
   namePortal: NAME_PORTAL,
+  recipient: NAME_PORTAL_RECIPIENT.toString(),
+  bootstrap: deriveBootstrapKey(SECRET).address,
+  nameHash: NAME_HASH,
+  rollupVersion: ROLLUP_VERSION,
+  l1ChainId: L1_CHAIN_ID,
+  found: { leafIndex: 9n, messageHash: new Fr(0x5151n), status: "ready" },
 }
-const HISTORIC_TUPLE = {
-  l2Token: `0x${"c0".repeat(32)}`,
-  registry: "0x6666666666666666666666666666666666666666",
-  accountFactory: "0x7777777777777777777777777777777777777777",
-  namePortal: "0x8888888888888888888888888888888888888888",
-}
-/** What the portal attests about: the wallet's OxideAccount and the name the registry holds for it. */
-const OXIDE_ACCOUNT = "0x5555555555555555555555555555555555555555"
-const NAME_HASH = `0x${"ab".repeat(32)}`
-const FPC = AztecAddress.fromNumberUnsafe(7)
-const L1_CLIENT = { getBlockNumber: async () => 9_000n }
-/** The manifest's deployments on the pinned rollup: the earliest starts at block 7,000. */
-const DEPLOYMENTS = [
-  {
-    bridges: [
-      { tuple: { rollupVersion: String(ROLLUP_VERSION), portal: PORTAL, deployedAtBlock: "7000" } },
-    ],
-  },
-]
-const INBOX_SOURCE = { kind: "inbox-source" }
-const MESSAGE_HASH = new Fr(0x5151n)
 
-/** Answers other values than the pinned identity, so a read off the node would show. */
-const node = {
-  getNodeInfo: async () => ({
-    l1ChainId: 31337,
-    rollupVersion: 9,
-    l1ContractAddresses: {
-      inboxAddress: { toString: () => "0x2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b" },
+const same = (a: unknown, b: string) => String(a).toLowerCase() === b.toLowerCase()
+
+/** The L1 the gate reads: the profile's portal, and the messages `sent` to Inboxes. */
+function fakeL1(sent: Sent[]) {
+  const portal: Record<string, unknown> = {
+    ROLLUP_VERSION: BigInt(ROLLUP_VERSION),
+    ROLLUP: `0x${"2b".repeat(20)}`,
+    INBOX,
+  }
+  return {
+    getChainId: async () => L1_CHAIN_ID,
+    getBlockNumber: async () => HEAD,
+    async readContract({ address, functionName }: { address: string; functionName: string }) {
+      if (!same(address, PORTAL) || !(functionName in portal))
+        throw new Error(`no ${functionName} at ${address}`)
+      return portal[functionName]
     },
-  }),
-}
-const wallet = {
-  node,
-  getNodeIdentity: async () => ({ l1ChainId: L1_CHAIN_ID, rollupVersion: ROLLUP_VERSION }),
+    /** The newest message for `target` in the Inbox at `inbox`, from `fromBlock` up. */
+    findMessage(
+      inbox: string,
+      target: RegistrationMessageTarget,
+      { fromBlock = HEAD - REACH }: FindRegistrationMessageOptions,
+    ) {
+      return sent
+        .filter(
+          (message) =>
+            same(message.inbox, inbox) &&
+            message.block >= fromBlock &&
+            same(target.namePortal, message.namePortal) &&
+            same(target.fpc, message.recipient) &&
+            same(target.bootstrap, message.bootstrap) &&
+            same(toHex(target.nameHash), message.nameHash) &&
+            target.rollupVersion === message.rollupVersion &&
+            target.l1ChainId === message.l1ChainId,
+        )
+        .sort((a, b) => Number(b.found.leafIndex - a.found.leafIndex))[0]?.found
+    },
+  }
 }
 
-/** What the caller resolved before it chose a generation: the account and the name it holds. */
-const IDENTITY = { account: OXIDE_ACCOUNT, nameHash: NAME_HASH, generations: [] }
-const witnessDeps = (identity: unknown, tuple: { namePortal: string } = CURRENT_TUPLE) =>
-  ({
-    wallet,
+/** The gate's deps for a wallet whose name is registered, over an L1 that holds `sent`. */
+function depsOver(sent: Sent[]) {
+  const l1 = fakeL1(sent)
+  return {
+    wallet: {
+      node: {},
+      getNodeIdentity: async () => ({ l1ChainId: L1_CHAIN_ID, rollupVersion: ROLLUP_VERSION }),
+    },
     page: {
-      config: { network: "sandbox", l1ChainId: L1_CHAIN_ID, oxideProfile: { portal: PORTAL } },
-      chain: { l1Client: () => L1_CLIENT, manifestDeployments: answered(DEPLOYMENTS) },
+      config: { l1ChainId: L1_CHAIN_ID, oxideProfile: { portal: PORTAL } },
+      chain: fakeReads({
+        l1Client: () => l1,
+        oxideEnv: async () => ({
+          tuple: { namePortal: NAME_PORTAL },
+          env: { namePortalRecipient: NAME_PORTAL_RECIPIENT.toString() },
+        }),
+        manifestDeployments: async () => [
+          {
+            bridges: [
+              {
+                tuple: {
+                  rollupVersion: String(ROLLUP_VERSION),
+                  portal: PORTAL,
+                  deployedAtBlock: DEPLOYED_AT.toString(),
+                },
+              },
+            ],
+          },
+        ],
+      }),
     },
-    identity,
-    generation: { fpcAddress: FPC.toString(), namePortal: tuple.namePortal },
-  } as never)
+    identity: { account: OXIDE_ACCOUNT, nameHash: NAME_HASH, generations: [] },
+  } as unknown as RegistrationRailDeps
+}
 
-/** The unlocked wallet's key material; `buildOxideAccountBinding` runs for real over it. */
-const keys = (user: AztecAddress) =>
-  ({ account: { getAddress: () => user }, secretKey: new Fr(0xb00751n) } as never)
+const gateOver = (sent: Sent[]) => registrationGateWitness(depsOver(sent), { secretKey: SECRET })
 
-const witnessFor = (user: AztecAddress) =>
-  registrationGateWitness(witnessDeps(IDENTITY), keys(user))
-
-describe("the registration message a sponsored subscribe rides on", () => {
-  beforeEach(() => {
-    findRegistrationMessage.mockReset()
-    readPortalChainIdentity.mockReset()
-    readPortalChainIdentity.mockResolvedValue({
-      l1ChainId: L1_CHAIN_ID,
-      rollupVersion: String(ROLLUP_VERSION),
-      rollupAddress: ROLLUP,
-      inboxAddress: INBOX,
-    })
-    registrationInbox.mockReset()
-    registrationInbox.mockReturnValue(INBOX_SOURCE)
-  })
-
-  it("waits while no published generation holds a name for this wallet's key", async () => {
-    // Nothing to attest yet, so there is no message to look for.
-    const found = await registrationGateWitness(
-      witnessDeps(undefined),
-      keys(AztecAddress.fromNumberUnsafe(10)),
-    )
-
-    expect(found).toEqual({ pending: "message" })
-    expect(findRegistrationMessage).not.toHaveBeenCalled()
-  })
-
-  it("waits for the message while the rollup has not imported it, naming what to wait on", async () => {
-    findRegistrationMessage.mockResolvedValue({
-      leafIndex: 9n,
-      messageHash: MESSAGE_HASH,
-      status: "pending",
-    })
-
-    expect(await witnessFor(AztecAddress.fromNumberUnsafe(11))).toEqual({
-      pending: "import",
-      messageHash: MESSAGE_HASH,
-    })
-  })
-
-  it("waits when the portal has sent no message for this account", async () => {
-    findRegistrationMessage.mockResolvedValue(undefined)
-
-    expect(await witnessFor(AztecAddress.fromNumberUnsafe(12))).toEqual({ pending: "message" })
-  })
-
-  it("turns a ready message into the gate witness, bound to this FPC and bootstrap key", async () => {
-    findRegistrationMessage.mockResolvedValue({
-      leafIndex: 9n,
-      messageHash: MESSAGE_HASH,
-      status: "ready",
-    })
-    const user = AztecAddress.fromNumberUnsafe(13)
-
-    const found = await witnessFor(user)
-    if (!("gate" in found)) throw new Error(`expected a witness, got ${JSON.stringify(found)}`)
-
-    // The key witness re-derives from the master secret; only the key's holder can produce it.
-    const proof = bootstrapKeyProof(deriveBootstrapScalar(new Fr(0xb00751n)))
-    expect(found.gate).toEqual({
-      kind: "registration",
-      leafIndex: new Fr(9n),
-      nameHash: Uint8Array.from(Buffer.from(NAME_HASH.slice(2), "hex")),
-      ...proof,
-    })
-
-    const target = findRegistrationMessage.mock.calls[0][2]
-    expect(target.fpc.toString()).toBe(FPC.toString())
-    expect(target.bootstrap.toString()).toBe(
-      deriveBootstrapKey(new Fr(0xb00751n)).address.toLowerCase(),
-    )
-    expect(target.namePortal.toString()).toBe(NAME_PORTAL)
-    expect(target.nameHash.toString("hex")).toBe(NAME_HASH.slice(2))
-    // The wallet's pinned identity, not the node's answer.
-    expect(target.rollupVersion).toBe(ROLLUP_VERSION)
-    expect(target.l1ChainId).toBe(L1_CHAIN_ID)
-  })
-
-  it("scans the Inbox the portal names through the sdk's reader, not a hand-rolled ABI", async () => {
-    findRegistrationMessage.mockResolvedValue({
-      leafIndex: 1n,
-      messageHash: MESSAGE_HASH,
-      status: "ready",
-    })
-
-    await witnessFor(AztecAddress.fromNumberUnsafe(14))
-
-    expect(readPortalChainIdentity).toHaveBeenCalledWith(L1_CLIENT, PORTAL, L1_CHAIN_ID)
-    expect(registrationInbox.mock.calls[0][0]).toBe(L1_CLIENT)
-    expect(registrationInbox.mock.calls[0][1].toString()).toBe(INBOX)
-    expect(findRegistrationMessage.mock.calls[0][0]).toBe(INBOX_SOURCE)
-    // From the rollup's first deployment, not a walk back from the head.
-    expect(findRegistrationMessage.mock.calls[0][3]).toEqual({ fromBlock: 7_000n })
-  })
-
-  it("sponsors on a held subscription note without looking for a message at all", async () => {
-    // The note is what keeps sponsoring a subscribed account, so nothing scans L1 for it.
-    findRegistrationMessage.mockResolvedValue({
-      leafIndex: 9n,
-      messageHash: MESSAGE_HASH,
-      status: "ready",
-    })
-    loadClaimFpcPolicy.mockResolvedValue({
-      rail: {
-        railId: 1,
-        name: RAIL_REGISTERED,
-        gate: "registration",
-        policy: { root: "0xroot", witnesses: [{ entry: { kind: 4 } }] },
-      },
-      fpcAddress: FPC,
-    })
-    registerSponsorFpc.mockResolvedValue({ name: "ClaimFPC" })
-    hasClaimFpcSubscription.mockResolvedValue(true)
-
-    const sponsor = await claimSponsorContext(
-      {
-        session: selfPayingSession({ oxideTuple: answered(CURRENT_TUPLE) }),
-        wallet: {
-          pxe: {},
-          node,
-          atAnchor: async (read: () => Promise<unknown>) => ({
-            value: await read(),
-            anchorBlock: 0,
-          }),
+describe("the registration gate's witness", () => {
+  it.each([
+    ["sent a few blocks ago", MESSAGE.block],
+    ["as old as the rollup's first deployment", DEPLOYED_AT],
+  ])(
+    "is the NamePortal's message to the profile's recipient, %s, and a proof of the bootstrap key",
+    async (_, block) => {
+      expect(await gateOver([{ ...MESSAGE, block }])).toEqual({
+        gate: {
+          kind: "registration",
+          nameHash: toBytes(NAME_HASH),
+          ...bootstrapKeyProof(deriveBootstrapScalar(SECRET)),
+          leafIndex: new Fr(MESSAGE.found.leafIndex),
         },
-        account: { getAddress: () => AztecAddress.fromNumberUnsafe(15) },
-        contractService: { getArtifactForContract: vi.fn().mockResolvedValue({}) },
-      } as never,
-      RAIL_REGISTERED,
-    )
+      })
+    },
+  )
 
-    expect(sponsor.subscribe).toBeUndefined()
-    expect(findRegistrationMessage).not.toHaveBeenCalled()
-  })
-
-  it("reads the generation it was given, not the current one", async () => {
-    findRegistrationMessage.mockResolvedValue({
-      leafIndex: 3n,
-      messageHash: MESSAGE_HASH,
-      status: "ready",
-    })
-
-    const found = await registrationGateWitness(
-      witnessDeps(IDENTITY, HISTORIC_TUPLE),
-      keys(AztecAddress.fromNumberUnsafe(17)),
-    )
-    if (!("gate" in found)) throw new Error(`expected a witness, got ${JSON.stringify(found)}`)
-
-    expect(findRegistrationMessage.mock.calls[0][2].namePortal.toString()).toBe(
-      HISTORIC_TUPLE.namePortal,
-    )
-    expect(findRegistrationMessage.mock.calls[0][2].fpc.toString()).toBe(FPC.toString())
-    expect(findRegistrationMessage.mock.calls[0][2].bootstrap.toString()).toBe(
-      deriveBootstrapKey(new Fr(0xb00751n)).address.toLowerCase(),
-    )
+  it.each<[string, Sent, RegistrationPending]>([
+    [
+      "for the NamePortal's message while the Inbox holds one about another key only",
+      { ...MESSAGE, bootstrap: deriveBootstrapKey(new Fr(0xb00752n)).address },
+      { pending: "message" },
+    ],
+    [
+      "for the rollup to import the message, which it names",
+      { ...MESSAGE, found: { ...MESSAGE.found, status: "pending" } },
+      { pending: "import", messageHash: MESSAGE.found.messageHash },
+    ],
+  ])("waits %s", async (_, sent, waits) => {
+    expect(await gateOver([sent])).toEqual(waits)
   })
 })

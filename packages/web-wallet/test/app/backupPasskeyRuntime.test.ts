@@ -1,8 +1,9 @@
 // @vitest-environment node
 import { WalletError } from "@obsidion/core/errors"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
-import { WITHDRAWAL_FEES, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { WITHDRAWAL_FEES } from "@obsidion/core/constants"
 import {
   deriveBootstrapKey,
   fixed,
@@ -18,8 +19,13 @@ import {
 } from "@obsidion/front-core"
 import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import { encodeUserHandle, runBackupPasskeyCreation } from "@obsidion/passkey-web"
-import { decodePaylinkInline, encodePaylinkInline, RevertingSweepError } from "@obsidion/sdk"
-import type { FundingAmount, ObsidionWallet } from "@obsidion/sdk"
+import {
+  decodePaylinkInline,
+  encodePaylinkInline,
+  priceLatencyTip,
+  RevertingSweepError,
+} from "@obsidion/sdk"
+import type { FundingAmount, ObsidionWallet, WithdrawalOptions } from "@obsidion/sdk"
 import { TransactionReceiptNotFoundError } from "viem"
 import type { Address, PublicClient } from "viem"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -27,6 +33,7 @@ import { seedDeviceKeys, closeTestSession } from "../support/page"
 import { EXECUTOR } from "../support/executor"
 import { fakeReads } from "../support/fakeReads"
 import { holdingsOf } from "../support/holdings"
+import { allowanceReads, relayL1, relaySponsor } from "../support/relayBatches"
 import { openTestSession } from "../support/session"
 import { savedIdentity, setIdentity } from "../support/identity"
 import {
@@ -45,6 +52,7 @@ import {
   sweepFunding,
   type BackupFlowReads,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
+import { OXIDE_WITHDRAWER, portalDomain, releaseNode } from "../support/releaseReads"
 import type { UpgradeStatus } from "@obsidion/wallet-features/migration/upgradeState"
 import copy from "@obsidion/wallet-features/operations/operation.copy"
 import {
@@ -58,12 +66,15 @@ import {
 } from "../../src/app/backupPasskeyRuntime"
 import { fmt } from "../../src/lib/fmt"
 
+/** The rail that pays the funding burn's batch and its release request, a faster one's latency tip included. */
+const SPONSOR = relaySponsor({ maxLatencyTip: 400n * 10n ** 18n })
+
 // What the flow's dependencies read off the session and the other services, set per test.
 const fakes = {
   store: {} as unknown,
   /** The unlocked session's signer and the account its wallet builds for it. */
   keys: undefined as { authProvider: unknown; account: unknown } | undefined,
-  sponsor: { fpcAddress: { fpc: true }, fpcArtifact: { artifact: true } },
+  sponsor: SPONSOR,
   tokenService: {
     setTeeSigner: vi.fn(),
     sendTokenSponsored: vi.fn(async () => undefined),
@@ -75,6 +86,8 @@ const fakes = {
     ),
   },
   burnHash: `0x${"01".repeat(32)}`,
+  /** What the allowance pays now: all of it while unset. */
+  spendable: undefined as bigint | undefined,
   /** The least the deposit address must hold for the sweep to run. */
   sweepNeeds: 0n,
   client: {} as unknown,
@@ -101,6 +114,8 @@ const SAVINGS_TOKEN = `0x${"5a".repeat(32)}`
 const SAVINGS_PORTAL = `0x${"5b".repeat(20)}`
 
 const ACCOUNT_FACTORY = `0x${"af".repeat(20)}`
+const FEE_JAR = `0x${"6a".repeat(20)}` as Address
+const RELAY_EXECUTOR = `0x${"e7".repeat(20)}` as Address
 const h = { auth: { providerFor: () => ({}) } as Record<string, unknown> }
 const fakeAuth = () => h.auth
 
@@ -113,11 +128,18 @@ const FLOW_READS: BackupFlowReads = {
   })) as never,
   readBridgeDestination: async () => fakes.tuple as never,
   fundingAmount: fakes.fundingAmount,
-  buildBackupSweep: async () => ({ sweep: true } as never),
-  // The sweep reverts unless the deposit address holds what the test sets.
-  simulateBackupSweep: async (_client, { funding }) => {
+  // The call's data stands for the fee jar it pays, which the simulation checks.
+  buildBackupSweep: async (_client, _rotation, _signature, _tuple, feeJar) => ({
+    to: ACCOUNT_FACTORY as Address,
+    data: feeJar,
+  }),
+  // Only the deployment's RelayExecutor running the sweep that pays its fee jar is simulated. That
+  // sweep reverts unless the deposit address holds what the test sets.
+  simulateBackupSweep: async (_client, { call, relayExecutor, funding }) => {
+    if (relayExecutor !== RELAY_EXECUTOR || call.data !== FEE_JAR) {
+      throw new Error("not the deployment's sweep")
+    }
     if (funding < fakes.sweepNeeds) throw new RevertingSweepError("short", new Error("revert"))
-    return funding
   },
   prepareBackupRotation: fakes.prepareBackupRotation,
   readSpendShape: fakes.readSpendShape,
@@ -134,14 +156,19 @@ const OWNER = `0x${"ab".repeat(20)}` as Address
 const READS = fakeReads({
   feeTokenBridgeTuple: async () => ({
     bridgeKey: "dai",
-    feeJar: `0x${"6a".repeat(20)}`,
+    feeJar: FEE_JAR,
+    relayExecutor: RELAY_EXECUTOR,
     l2Token: `0x${"2a".repeat(32)}`,
     portal: `0x${"b0".repeat(20)}`,
     token: L1_DAI,
+    oxideWithdrawer: OXIDE_WITHDRAWER,
   }),
   tokenMetadata: async (token: string) =>
     token === L1_DAI ? { symbol: "DAI", decimals: 18 } : undefined,
   multiStepExecutor: async () => EXECUTOR,
+  // The L1 a release request's quote reads.
+  l1Client: () => relayL1(OWNER).client,
+  portalDomain: async (portal: string) => portalDomain(portal),
   oxideEnv: async () => ({
     resolver: { owner: `0x${"0d".repeat(20)}` },
     env: { factory: fakes.envFactory },
@@ -328,14 +355,13 @@ describe("sweepFunding", () => {
     const breakdown = {
       withdrawalFee: 10n,
       proverTip: 0n,
-      relayerTip: 5n,
       sweepTip: 7n,
       beneficiaryFee: 3n,
       ...over,
     }
     const b = breakdown
     return {
-      amount: b.withdrawalFee + b.proverTip + b.relayerTip + b.sweepTip + b.beneficiaryFee + 1n,
+      amount: b.withdrawalFee + b.proverTip + b.sweepTip + b.beneficiaryFee + 1n,
       credited: 1n,
       breakdown,
     }
@@ -343,18 +369,18 @@ describe("sweepFunding", () => {
 
   it("is what the deposit address holds once the funding is withdrawn: the live amount before a plan, the saved one after", () => {
     expect(sweepFunding(live(), undefined)).toBe(7n + 3n + 1n)
-    expect(sweepFunding(live(), "175")).toBe(160n)
+    expect(sweepFunding(live(), "175")).toBe(165n)
   })
 
   it("keeps for the plan what reaches the deposit address, without the withdrawal's charges", () => {
-    expect(depositedAmount(live(), 175n)).toBe(160n)
-    expect(depositedAmount(live({ proverTip: 4n }), 175n)).toBe(156n)
+    expect(depositedAmount(live(), 175n)).toBe(165n)
+    expect(depositedAmount(live({ proverTip: 4n }), 175n)).toBe(161n)
   })
 
   it("refuses a saved funding the route's current charges leave nothing to bridge", () => {
-    expect(sweepFunding(live({ sweepTip: 156n }), "175")).toBe(160n)
-    expect(sweepFunding(live({ sweepTip: 157n }), "175")).toBeUndefined()
-    expect(sweepFunding(live({ withdrawalFee: 160n }), "175")).toBeUndefined()
+    expect(sweepFunding(live({ sweepTip: 161n }), "175")).toBe(165n)
+    expect(sweepFunding(live({ sweepTip: 162n }), "175")).toBeUndefined()
+    expect(sweepFunding(live({ withdrawalFee: 165n }), "175")).toBeUndefined()
   })
 })
 
@@ -727,7 +753,7 @@ describe("the move's tokens", () => {
       implementation: addr(0x1e),
       add: {},
     })
-    const breakdown = { withdrawalFee: 1n, proverTip: 0n, relayerTip: 1n }
+    const breakdown = { withdrawalFee: 1n, proverTip: 0n }
     fakes.fundingAmount.mockResolvedValue({ amount: 10n, credited: 5n, breakdown })
     const record = signedRecord({ phase: "created" })
     const { plan } = await deps.prepare({
@@ -751,6 +777,8 @@ describe("the funding", () => {
     session: "life-1",
   }
   type Plan = typeof PLAN & { proverTip?: string }
+  /** Where a faster funding lands: its checkpoint, and a standard proof 45 minutes after the node's clock. */
+  const FASTER = { checkpointIndex: 3, standardAt: 2_000_000_000 + 2_700 }
   /** The session the deps run over, read back for what the burn persisted. */
   let open: Session
   /** What the burn owes the session's refuel task. */
@@ -765,7 +793,11 @@ describe("the funding", () => {
   beforeEach(() => {
     // The suite's session outlives each test; the burn's operation needs one whose stores load.
     closeTestSession()
-    Object.assign(openSession({ auth: fakeAuth(), sponsors }).page.chain, READS)
+    const { page } = openSession({ auth: fakeAuth(), sponsors })
+    Object.assign(page.chain, READS)
+    Object.assign(page, {
+      speedupEstimator: fixed("speedupEstimator", { estimate: async () => FASTER }),
+    })
     fakes.tokenService.exitToL1PrivateSponsored.mockClear()
   })
 
@@ -775,7 +807,7 @@ describe("the funding", () => {
    */
   const fundDeps = async (plan: Plan) => {
     const root = rotation.expectedKeys[0]!.key
-    unlock(root, { getAddress: () => ({ toString: () => source }) })
+    unlock(root, { getAddress: () => AztecAddress.fromStringUnsafe(source) })
     const store = testRotations()
     await store.put(signedRecord({ phase: "published", plan }))
     fakes.store = store
@@ -784,7 +816,6 @@ describe("the funding", () => {
       factory: addr(0xfa),
       token: addr(0xd4),
       portal: addr(0x90),
-      operationExecutor: addr(0x0e),
       metadataRegistry: addr(0x3e),
       namePortal: addr(0x4e),
     }
@@ -794,7 +825,9 @@ describe("the funding", () => {
         toString: () => (set.length === 1 ? source : PLAN.address),
       }),
       createObsidionAccount: async () => ({ getAddress: () => ({ toString: () => source }) }),
-      node: {},
+      node: releaseNode({}),
+      advance: async () => {},
+      ...allowanceReads(() => fakes.spendable ?? SPONSOR.allowance),
     } as unknown as ObsidionWallet
     // The burn reads its wallet off the session it runs in.
     openSession({ contractService: {} })
@@ -810,16 +843,16 @@ describe("the funding", () => {
       { toString(): string },
       string,
       unknown,
-      Record<string, unknown>,
+      { proverTip?: bigint; useRawAmount: boolean; withdrawal: WithdrawalOptions },
     ]
   const persisted = () => open.withdrawals.get(entry.localId)
 
-  it("burns the plan's tip through the deployment's MultiStepExecutor, checkpoints the hash before the node takes it, and persists the record with the tip", async () => {
-    const tip = (4n * DAI) / 10n
+  it("burns a faster plan's price into the fee jar's cut through the deployment's MultiStepExecutor, checkpoints the hash before the node takes it, and persists the record with the price", async () => {
+    const price = (4n * DAI) / 10n
     const plan = {
       ...PLAN,
-      fundingAmount: (BigInt(PLAN.fundingAmount) + tip).toString(),
-      proverTip: tip.toString(),
+      fundingAmount: (BigInt(PLAN.fundingAmount) + price).toString(),
+      proverTip: price.toString(),
     }
     const { deps, store } = await fundDeps(plan)
     const checkpointed: string[] = []
@@ -839,22 +872,27 @@ describe("the funding", () => {
     expect(to.toString()).toBe(SIPA)
     expect(amount).toBe(plan.fundingAmount)
     expect(sponsor).toBe(fakes.sponsor)
-    expect(options).toMatchObject({
-      proverTip: tip,
-      useRawAmount: true,
-      withdrawal: {
-        executorPayout: { deployment: { executor: EXECUTOR }, fee: WITHDRAWAL_FEES.dai },
-      },
+    // The portal pays no prover: the price rides the fee, and the request offers the prover AZTEC.
+    expect(options.proverTip).toBeUndefined()
+    expect(options.useRawAmount).toBe(true)
+    const { executorPayout, release } = options.withdrawal
+    expect(executorPayout).toMatchObject({
+      deployment: { executor: EXECUTOR },
+      fee: WITHDRAWAL_FEES.dai! + price,
     })
-    expect(await persisted()).toMatchObject({
+    expect(release.latency).toEqual({
+      tip: priceLatencyTip(release.quote.inputs, BigInt(FASTER.checkpointIndex)),
+      deadline: BigInt(FASTER.standardAt - 60),
+    })
+    const stored = (await persisted())!
+    expect(stored).toMatchObject({
       localId: entry.localId,
       intent: "backup",
       recipient: SIPA,
       amount: "2.4",
       rawAmount: plan.fundingAmount,
       withdrawalFee: WITHDRAWAL_FEES.dai!.toString(),
-      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
-      proverTip: tip.toString(),
+      proverTip: price.toString(),
       tokenSymbol: "DAI",
       tokenDecimals: 18,
       deployment: DEPLOYMENT,
@@ -862,8 +900,8 @@ describe("the funding", () => {
       l2TxHash: fakes.burnHash,
       blockNumber: 7,
     })
-    const { operationId } = (await persisted())!
-    expect(await open.operations.get(operationId!)).toMatchObject({
+    expect(stored.relayerTip).toBeUndefined()
+    expect(await open.operations.get(stored.operationId!)).toMatchObject({
       flow: "withdraw",
       state: "settled",
     })
@@ -871,19 +909,34 @@ describe("the funding", () => {
     expect(owed).toHaveBeenCalledTimes(1)
   })
 
-  it("burns no tip for a plan without one, and persists no field for it", async () => {
+  it("burns the fee alone for a plan without a faster price, and persists no field for one", async () => {
     const { deps, store } = await fundDeps(PLAN)
     await deps.fund((await store.get(RECORD_OWNER))!, entry, vi.fn())
     const [, amount, , options] = burnCall()
     expect(amount).toBe(PLAN.fundingAmount)
-    expect(options.proverTip).toBe(0n)
+    expect(options.withdrawal.executorPayout?.fee).toBe(WITHDRAWAL_FEES.dai)
+    expect(options.withdrawal.release.latency).toBeUndefined()
     const record = (await persisted())!
     expect(record).toMatchObject({ rawAmount: PLAN.fundingAmount, phase: "l2_mined" })
     expect("proverTip" in record).toBe(false)
   })
 
-  it("runs the sweep over what reaches the deposit address, the charges and stored tip off", async () => {
-    const charges = { withdrawalFee: 10n, relayerTip: 5n, sweepTip: 7n, beneficiaryFee: 3n }
+  it("refuses a funding whose release request the allowance cannot pay, before anything is sent", async () => {
+    const { deps, store } = await fundDeps(PLAN)
+    fakes.spendable = 1n
+    try {
+      await expect(
+        deps.fund((await store.get(RECORD_OWNER))!, entry, async () => {}),
+      ).rejects.toMatchObject({ code: "sponsorship.allowanceExhausted" })
+    } finally {
+      fakes.spendable = undefined
+    }
+    expect(fakes.tokenService.exitToL1PrivateSponsored).not.toHaveBeenCalled()
+    expect(await persisted()).toBeUndefined()
+  })
+
+  it("runs the sweep over what reaches the deposit address, the charges and stored price off", async () => {
+    const charges = { withdrawalFee: 10n, sweepTip: 7n, beneficiaryFee: 3n }
     fakes.fundingAmount.mockImplementation(
       async (_client: unknown, { proverTip }: { proverTip: bigint }) => ({
         amount: BigInt(PLAN.fundingAmount) + proverTip,
@@ -891,19 +944,19 @@ describe("the funding", () => {
         breakdown: { ...charges, proverTip },
       }),
     )
-    // What the deposit address holds once the untipped funding is released, less its charges.
-    const held = BigInt(PLAN.fundingAmount) - charges.withdrawalFee - charges.relayerTip
-    const tipped = await fundDeps({
+    // What the deposit address holds once the standard funding is released, less its fee.
+    const held = BigInt(PLAN.fundingAmount) - charges.withdrawalFee
+    const faster = await fundDeps({
       ...PLAN,
       fundingAmount: (BigInt(PLAN.fundingAmount) + 400n).toString(),
       proverTip: "400",
     })
     try {
       fakes.sweepNeeds = held
-      expect(await tipped.deps.route(persistedRotation(rotation))).toBe("ok")
-      // Run over the gross funding, or with the tip left on, the sweep would hold this much.
+      expect(await faster.deps.route(persistedRotation(rotation))).toBe("ok")
+      // Run over the gross funding, or with the price left on, the sweep would hold this much.
       fakes.sweepNeeds = held + 1n
-      expect(await tipped.deps.route(persistedRotation(rotation))).toBe("route")
+      expect(await faster.deps.route(persistedRotation(rotation))).toBe("route")
     } finally {
       fakes.sweepNeeds = 0n
     }

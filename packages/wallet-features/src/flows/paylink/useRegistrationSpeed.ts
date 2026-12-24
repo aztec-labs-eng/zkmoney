@@ -1,12 +1,13 @@
 /**
  * The speed a ticket registration's burn takes. Registration needs no tip, so Faster, the default,
- * tips only when that buys a faster withdrawal and the note still covers the burn with it. The
- * user's tap commits the decision a surface shows, and the claim burns what was committed. A tap
- * before the quote answers commits Standard.
+ * tips only when that buys a faster withdrawal and the note still covers the burn with it. Faster
+ * is offered only where the rail that pays the burn takes its latency tip. The user's tap commits
+ * the decision a surface shows, and the claim burns what was committed. A tap before the quote
+ * answers commits Standard.
  */
 import { useState } from "react"
 import type { RegistrationSchedule } from "@obsidion/core/types"
-import { goldenTicketCoverage } from "@obsidion/front-core/headless"
+import { goldenTicketCoverage, type Session } from "@obsidion/front-core/headless"
 import {
   useSpeedChoice,
   useSpeedOutcome,
@@ -36,7 +37,8 @@ export interface RegistrationSpeed {
 
 /** The speed choice a split surface shows while `active`, and the decision a tap commits. */
 export function useRegistrationSpeed(
-  session: Parameters<typeof useSpeedChoice>[0],
+  session: Pick<Parameters<typeof useSpeedChoice>[0], "page" | "wallet"> &
+    Pick<Session, "fundingOffer">,
   {
     active,
     noteAmount,
@@ -52,12 +54,22 @@ export function useRegistrationSpeed(
     initialSpeed?: WithdrawalSpeed
   },
 ): RegistrationSpeed {
-  const choice = useSpeedChoice(session, {
-    active,
-    amount: noteAmount,
-    initialSpeed,
-    answerWithinMs: REGISTRATION_OFFER_TIMEOUT_MS,
-  })
+  const choice = useSpeedChoice(
+    {
+      fasterOffer: session.fundingOffer,
+      page: session.page,
+      wallet: session.wallet,
+      sponsoredAllowance: null,
+    },
+    {
+      active,
+      // The link's voucher pays the burn, and the session's allowance nothing.
+      charge: () => undefined,
+      amount: noteAmount,
+      initialSpeed,
+      answerWithinMs: REGISTRATION_OFFER_TIMEOUT_MS,
+    },
+  )
   const offer = choice.offer
   const covers =
     offer && noteAmount !== undefined && schedule && withdrawalFee !== undefined

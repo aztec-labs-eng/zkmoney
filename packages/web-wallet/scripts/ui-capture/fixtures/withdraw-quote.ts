@@ -1,4 +1,3 @@
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { DEMO_WITHDRAWAL_FEE, DEMO_WITHDRAWAL_FEE_BENEFICIARY } from "../../../src/dev/fakeL1Rpc"
 import * as actual from "@obsidion/front-core"
 import { fixtureState, pause } from "./control"
@@ -10,7 +9,6 @@ export const defillamaPrices: typeof actual.defillamaPrices = (...args) =>
   investFixture() ? investPrices : actual.defillamaPrices(...args)
 export const coinmarketcapMarket: typeof actual.coinmarketcapMarket = (...args) =>
   investFixture() ? investMarket : actual.coinmarketcapMarket(...args)
-const RELAYER_TIP = 3n * 10n ** 18n
 const simulate = async ({
   output,
   amountAtomic,
@@ -27,10 +25,8 @@ const simulate = async ({
   const fee = {
     withdrawalFee: DEMO_WITHDRAWAL_FEE,
     feeBeneficiary: DEMO_WITHDRAWAL_FEE_BENEFICIARY,
-    withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
-    swapRelayerTip: RELAYER_TIP,
     proverTip,
-    floorAtomic: DEMO_WITHDRAWAL_FEE + WITHDRAW_RELAYER_TIP + proverTip + RELAYER_TIP,
+    floorAtomic: DEMO_WITHDRAWAL_FEE + proverTip,
   }
   if (amountAtomic === undefined || amountAtomic <= fee.floorAtomic) return { fee }
   const swapInput = amountAtomic - fee.floorAtomic

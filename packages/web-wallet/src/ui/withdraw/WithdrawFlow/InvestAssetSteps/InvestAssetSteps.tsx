@@ -11,13 +11,11 @@ import { OperationHandOff } from "../../../operations/OperationHandOff/Operation
 import brandCopy from "../../../parts/brand/brand.copy"
 import { CoinIcon } from "../../../parts/CoinIcon/CoinIcon"
 import { DepositFact } from "../../../parts/DepositFact"
-import { FeeInfoButton } from "../../../parts/FeeBreakdown/FeeBreakdown"
 import { AmountStep } from "../../../parts/flow/AmountStep/AmountStep"
 import { FlowCard } from "../../../parts/flow/FlowCard/FlowCard"
 import { floorTo } from "../../../parts/format"
 import { Hops, MoveReview } from "../../../parts/MoveReview/MoveReview"
 import type { TransferAsset } from "../../../parts/TransferWidget/TransferWidget"
-import { Warning } from "../../../parts/Warning"
 import { receiveAssetIcon } from "../../withdrawAssetIcons/withdrawAssetIcons"
 import { SpeedCards } from "../SpeedCards/SpeedCards"
 import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
@@ -126,15 +124,9 @@ export function InvestAssetSteps({
           }
           feeLabel={w.fee.label}
           fee={w.fee.value}
-          feeInfo={
-            w.fee.rows && (
-              <FeeInfoButton rows={w.fee.rows} total={w.fee.value} testId="withdraw-fee-info" />
-            )
-          }
           total={w.priced(quoted?.amount)}
           network={{ hops: [brandCopy.name, network.name] }}
         />
-        {w.requoted && <Warning tone="warning" title={sheetCopy.requoted} />}
         <SponsoredActionNotice reason={w.unsponsored} />
         <LocalPasskeyHint />
         <PrimaryGradientButton

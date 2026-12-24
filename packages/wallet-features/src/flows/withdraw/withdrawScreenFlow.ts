@@ -411,15 +411,11 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
   }
 
   const observed = new WeakMap<QueryEntry<SwapQuote>, ReadonlyStore<QueryState<SwapQuote>>>()
-  /** A live swap quote answered on `key`'s route and tip. */
+  /** A live swap quote answered on `key`'s route and speed. */
   const swapPriced = (key: SwapKey, fee: bigint) => {
-    const { quotes, view } = latest()
-    const route = feeRoute(quotes.l1ChainId, key.output, key.proverTip ?? 0n)
-    const withGas = (key.daiForGas ?? 0n) > 0n
-    dispatch({ type: "priced", fee, ...(!withGas && { lastFee: { route, fee } }) })
-    // A typed To is solved without the gas share, so only the fee without it can move From.
-    const solvedFee = withGas ? view.feeAtomic : fee
-    if (solvedFee !== undefined) resolveIfMoved(solvedFee)
+    const route = feeRoute(latest().quotes.l1ChainId, key.output, key.proverTip ?? 0n)
+    dispatch({ type: "priced", fee, lastFee: { route, fee } })
+    resolveIfMoved(fee)
   }
 
   /** The connected wallet, as the recipient on the amount step. */
@@ -524,7 +520,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       dispatch({ type: "back" })
     },
     enterReview() {
-      dispatch({ type: "enterReview", feeAtomic: latest().view.reviewFeeAtomic })
+      dispatch({ type: "enterReview", feeAtomic: latest().view.feeAtomic })
     },
     choose(chosen: Chosen, then?: WithdrawStep) {
       dispatch({ type: "choose", chosen, then })

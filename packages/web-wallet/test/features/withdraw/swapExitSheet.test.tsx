@@ -262,6 +262,13 @@ describe("SwapExitModal", () => {
       expect(button(exitCopy.runRelease)!.disabled).toBe(true)
     })
 
+    it("says a tip comes back to the wallet only for a burn that set one aside", async () => {
+      expect(shows(exitCopy.untippedReleaseRun.swap)).toBe(true)
+
+      await render({ record: { ...record, swapRelayerTip: "5" } })
+      expect(shows(exitCopy.releaseRun.swap)).toBe(true)
+    })
+
     it("starts the recovery destination at the withdrawal's recipient and lets it be changed", async () => {
       expect(destination().value).toBe(RECIPIENT)
       await typeDestination(TYPED)
@@ -329,10 +336,16 @@ describe("SwapExitModal", () => {
     ])("sends the move's release, and says where it lands: %s", async (_, fields, to) => {
       const late = moveRecord({ amount: 10n, ...fields })
       await render({ move: { record: late } })
-      expect(shows(fmt(exitCopy.moveRelease, { to }))).toBe(true)
+      expect(shows(fmt(exitCopy.untippedMoveRelease, { to }))).toBe(true)
       await click(button(exitCopy.releaseMove))
       expect(h.runMove).toHaveBeenCalledWith(late.id, expect.anything())
       expect(shows(fmt(exitCopy.moveSentTo, { to }))).toBe(true)
+    })
+
+    it("names the tip a move set aside for whoever releases it, where its quote did", async () => {
+      const quote = { relayerTip: 5n } as NonNullable<MoveRecord["quote"]>
+      await render({ move: { record: moveRecord({ amount: 10n, quote }) } })
+      expect(shows(fmt(exitCopy.moveRelease, { to: exitCopy.savings }))).toBe(true)
     })
 
     it("offers a way back after 30 seconds at the wallet prompt, and swallows a late rejection", async () => {

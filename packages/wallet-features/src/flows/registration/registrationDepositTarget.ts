@@ -5,9 +5,11 @@
 import type { Address } from "viem"
 import {
   derived,
+  registrationMintedBy,
   registrationPayment,
   selectSipaDeposit,
   type Page,
+  type PageChainCore,
   type ReadonlyStore,
   type Session,
 } from "@obsidion/front-core/headless"
@@ -22,7 +24,7 @@ export type RegistrationTargetReads = Pick<
   Session,
   "registrationAsk" | "owedRegistration" | "identity" | "sipaDeposits"
 > & {
-  page: Pick<Page, "platform">
+  page: Pick<Page, "platform"> & { chain: Pick<PageChainCore, "oxideTuple"> }
 }
 
 const sameTarget = (a: DepositTarget | undefined, b: DepositTarget | undefined) =>
@@ -43,8 +45,8 @@ const sameTarget = (a: DepositTarget | undefined, b: DepositTarget | undefined) 
 /**
  * The registration's target while the owed registration lets the deposit screen ask for it, under
  * the wallet's name. The pending step resolves the rest first. Its address is withheld while it waits
- * on its broadcast, paused while registrations are, which price nothing to ask, and sending while
- * a transfer this wallet saved to it may still land.
+ * on its broadcast or the deployment does not mint it, paused while registrations are, which price
+ * nothing to ask, and sending while a transfer this wallet saved to it may still land.
  */
 export function registrationDepositTarget(
   session: RegistrationTargetReads,
@@ -52,23 +54,24 @@ export function registrationDepositTarget(
   const { registrationAsk, owedRegistration, identity, sipaDeposits, page } = session
   const rules = page.platform.registrationAsks.admissionRules
   return derived(
-    [registrationAsk, owedRegistration, identity, sipaDeposits.view],
-    (facts, owed, { value }, deposits): DepositTarget | undefined => {
+    [registrationAsk, owedRegistration, identity, sipaDeposits.view, page.chain.oxideTuple],
+    (facts, owed, { value }, deposits, tuple): DepositTarget | undefined => {
       const name = value?.handle
       if (!facts || owed?.needsCheck !== false || !name) return undefined
       const { record } = facts
       const ask = selectRegistrationAsk(facts, rules)
+      const deposit = selectSipaDeposit(deposits, record.sipaAddress)
+      // An address that names its factory is the deployment's own only once the deployment says so.
+      const foreign =
+        deposit?.origin?.sipaFactory !== undefined &&
+        (tuple.status !== "ready" || registrationMintedBy(deposit, tuple.value) === false)
       return {
         kind: "registration",
         address: {
           address: record.sipaAddress as Address,
           name,
           publishing: !facts.published,
-          withheld: selectRegistrationAddressWithheld(
-            record,
-            selectSipaDeposit(deposits, record.sipaAddress),
-            deposits.loaded,
-          ),
+          withheld: selectRegistrationAddressWithheld(record, deposit, deposits.loaded, foreign),
           paused: selectRegistrationsPaused(facts),
           // An earlier build's pay block saved its transfer and dropped the send hold before the
           // receipt: it may still land until the address holds the ask.

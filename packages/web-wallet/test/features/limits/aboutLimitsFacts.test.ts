@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   deriveAllowanceState,
   type AllowanceSnapshot,
+  type AllowanceUsage,
   type PortalCapacityState,
 } from "@obsidion/front-core"
 import type { ClaimFpcAllowance } from "@obsidion/sdk"
@@ -14,17 +15,19 @@ import {
 import { CAPACITY_LOW } from "@obsidion/wallet-features/limits/limitsCopy"
 
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
+const AZTEC = 10n ** 18n
+const DAILY = 500n * AZTEC
 const allowance = (overrides: Partial<ClaimFpcAllowance> = {}): ClaimFpcAllowance => ({
   subscribed: true,
-  uses: 0,
-  maxTx: 100,
+  spendable: 0n,
+  allowance: DAILY,
   refillPeriod: 86_400,
   ...overrides,
 })
 
-const ready = (read: ClaimFpcAllowance): AllowanceSnapshot => ({
+const ready = (read: ClaimFpcAllowance, usage?: AllowanceUsage): AllowanceSnapshot => ({
   status: "ready",
-  read: { fpcAddress: "0xfpc", railId: 1, payer: "account", allowance: read },
+  read: { fpcAddress: "0xfpc", railId: 1, payer: "account", allowance: read, usage },
   state: deriveAllowanceState(read),
   refreshing: false,
 })
@@ -40,23 +43,31 @@ describe("sponsorshipFacts", () => {
   it("maps each allowance state, with the rail's configured allowance and renewal period", () => {
     expect(sponsorshipFacts(ready(allowance({ subscribed: false })))).toEqual({
       state: "not-subscribed",
-      maxTx: 100,
-      renews: true,
+      allowance: DAILY,
       refillPeriodSeconds: 86_400,
     })
-    expect(sponsorshipFacts(ready(allowance({ uses: 3 })))).toEqual({
+    expect(sponsorshipFacts(ready(allowance({ spendable: 3n * AZTEC })))).toEqual({
       state: "available",
-      uses: 3,
-      maxTx: 100,
-      renews: true,
+      available: 3n * AZTEC,
+      allowance: DAILY,
       refillPeriodSeconds: 86_400,
     })
+    // An empty allowance that renews waits for its refill: it is not spent for good.
     expect(sponsorshipFacts(ready(allowance()))).toEqual({
-      state: "renewal-unknown",
-      maxTx: 100,
+      state: "available",
+      available: 0n,
+      allowance: DAILY,
       refillPeriodSeconds: 86_400,
     })
     expect(sponsorshipFacts(ready(allowance({ refillPeriod: 0 })))).toEqual({ state: "spent" })
+  })
+
+  it("carries what spent the allowance, once its split is read", () => {
+    const usage = { yours: 9n * AZTEC, depositAddresses: 4n * AZTEC }
+    const held = sponsorshipFacts(ready(allowance({ spendable: 487n * AZTEC }), usage))
+    expect(held).toMatchObject({ state: "available", usage })
+    const spent = sponsorshipFacts(ready(allowance({ refillPeriod: 0 }), usage))
+    expect(spent).toEqual({ state: "spent", usage })
   })
 })
 

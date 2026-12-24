@@ -1,5 +1,4 @@
 import * as actual from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { WithdrawalRecord, Session } from "@obsidion/front-core"
 import { formatUnits, parseUnits, type Address } from "viem"
 import { fixtureState, inOperation, operation } from "./control"
@@ -30,7 +29,6 @@ export async function captureWithdrawal(
     recipientProvenance: "saved-recipient",
     phase: "submitting",
     startTime: Date.now(),
-    relayerTip: WITHDRAW_RELAYER_TIP.toString(),
     ...extra,
     rawAmount,
   })
@@ -47,7 +45,6 @@ export async function captureWithdrawal(
           l2TxHash: TX_HASH,
           blockNumber: 4212,
           rawAmount,
-          relayerTip: WITHDRAW_RELAYER_TIP.toString(),
         })
         if (!mined) throw new Error(`no withdrawal record ${localId}`)
         return mined

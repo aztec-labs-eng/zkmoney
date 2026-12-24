@@ -2,7 +2,6 @@
 import { testErrors } from "../../support/errors"
 import { describe, expect, it } from "vitest"
 import { getAddress, parseUnits } from "viem"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
@@ -36,6 +35,7 @@ import { openL1Wallet } from "../../../src/session/l1Wallet"
 import { testPlatform, testWagmi } from "../../support/page"
 import { answered, testQuery } from "../../support/query"
 import { DISCONNECTED, fakeL1Wallet } from "../../support/fakeL1Wallet"
+import { FAST_RELEASE } from "../../../../wallet-features/test/fixtures/fastRelease"
 
 const RECIPIENT = getAddress(`0x${"11".repeat(20)}`)
 const BASE = 8453
@@ -63,13 +63,7 @@ const ROUTE: BridgeOutChain = {
 }
 const DIRECT: WithdrawalQuoteState = {
   status: "ready",
-  fee: {
-    withdrawalFee: dai("0.1") - WITHDRAW_RELAYER_TIP,
-    withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
-    swapRelayerTip: 0n,
-    proverTip: 0n,
-    floorAtomic: dai("0.1"),
-  },
+  fee: { withdrawalFee: dai("0.1"), proverTip: 0n, floorAtomic: dai("0.1") },
   estimate: { amountOut: dai("20"), decimals: 18 },
 }
 const QUOTES: WithdrawQuotes = {
@@ -84,7 +78,6 @@ const QUOTES: WithdrawQuotes = {
   cleared: true,
   speedLoading: false,
   swap: DIRECT,
-  gasless: DIRECT,
   bridge: { status: "idle" },
 }
 
@@ -100,17 +93,7 @@ const bridgeQuotes = () => {
         quote: {
           acrossFee: 0n,
           minReceived: (ask.amount - market.cost) / 10n ** BigInt(18 - USDC),
-          tip: {
-            relayerTip: 0n,
-            minPayout: 0n,
-            gasUsed: 0n,
-            maxFeePerGas: 0n,
-            tokenWeiPerEth: 0n,
-            baseFee: 0n,
-            priorityFee: 0n,
-          },
-          withdrawalFee: dai("0.05"),
-          withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
+          withdrawalFee: dai("0.15"),
           proverTip: ask.proverTip,
         },
       }
@@ -186,7 +169,7 @@ function harness(
         throw new WalletError("unknown", "no swap here")
       },
     }),
-    executorTerms: answered({ fee: dai("0.1") - WITHDRAW_RELAYER_TIP }),
+    executorTerms: answered({ fee: dai("0.1") }),
     ...over,
   }
   const balance = { wallet: WALLET }
@@ -386,6 +369,7 @@ describe("openWithdrawFlow: solve", () => {
           tippedEtaSeconds: 480,
           worstSpeedupSeconds: 1320,
           measured: true,
+          ...FAST_RELEASE,
         },
       },
     )
@@ -416,23 +400,13 @@ describe("openWithdrawFlow: solve", () => {
       .toMatchObject({ from: dai("0.7"), fee: dai("0.5") })
   })
 
-  it("keeps a typed DAI To at the flat fee when a gas share's quote prices its own tip", async () => {
+  it("keeps a typed DAI To at the flat fee with a gas share picked, and asks the burn's one swap quote", async () => {
     const asked: SwapKey[] = []
     const swapQuote = testQuery()<[SwapKey], SwapQuote>("swapQuote", {
       load: async (key) => {
         asked.push(key)
-        const { withdrawalFee } = DIRECT.fee!
-        const swapRelayerTip = dai("0.9")
-        return {
-          fee: {
-            withdrawalFee,
-            withdrawalRelayerTip: 0n,
-            swapRelayerTip,
-            proverTip: 0n,
-            floorAtomic: withdrawalFee + swapRelayerTip,
-          },
-          estimate: { amountOut: dai("20"), decimals: 18 },
-        }
+        // A gas share swaps beside the funds at the same fee.
+        return { fee: DIRECT.fee!, estimate: { amountOut: dai("20"), decimals: 18 } }
       },
     })
     const { flow } = harness(

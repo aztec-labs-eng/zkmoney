@@ -8,11 +8,14 @@ import {
   type ProductLimitFacts,
   type SponsorshipFacts,
 } from "@obsidion/wallet-features/limits/aboutLimitsView"
+import { aztecFigure, formatPeriod } from "@obsidion/wallet-features/allowance/allowanceView"
 import { CAPACITY_LOW, CAPACITY_NONE } from "@obsidion/wallet-features/limits/limitsCopy"
 import * as copy from "@obsidion/wallet-features/limits/limitsCopy"
 import { LIMIT, grouped } from "../../support/publicLimit"
 
 const E18 = 10n ** 18n
+const DAY = 86_400
+const DAILY = 500n * E18
 const format = { time: (ms: number) => `time:${ms}` }
 
 const product: ProductLimitFacts = {
@@ -36,7 +39,12 @@ const view = (facts: Partial<AboutLimitsFacts>) =>
     {
       product,
       capacity: { state: "fresh", observation: dai },
-      sponsorship: { state: "available", uses: 3, renews: true, refillPeriodSeconds: 86_400 },
+      sponsorship: {
+        state: "available",
+        available: 3n * E18,
+        allowance: DAILY,
+        refillPeriodSeconds: DAY,
+      },
       ...facts,
     },
     format,
@@ -72,14 +80,11 @@ const SPONSORSHIP_STATES: SponsorshipFacts[] = [
   { state: "unavailable" },
   { state: "unsupported" },
   { state: "no-account" },
-  { state: "not-subscribed", maxTx: 100, renews: true, refillPeriodSeconds: 86_400 },
-  { state: "not-subscribed", maxTx: 1, renews: false },
-  { state: "available", uses: 1, renews: true, refillPeriodSeconds: 86_400 },
-  { state: "available", uses: 1, renews: false },
-  { state: "available", uses: 1 },
-  { state: "available", uses: 1, maxTx: 100, renews: true, refillPeriodSeconds: 86_400 },
-  { state: "renewal-unknown", maxTx: 100, refillPeriodSeconds: 86_400 },
-  { state: "renewal-unknown", maxTx: 100 },
+  { state: "not-subscribed", allowance: DAILY, refillPeriodSeconds: DAY },
+  { state: "not-subscribed", allowance: 20n * E18, refillPeriodSeconds: 0 },
+  { state: "available", available: E18, allowance: DAILY, refillPeriodSeconds: DAY },
+  { state: "available", available: E18, allowance: 20n * E18, refillPeriodSeconds: 0 },
+  { state: "available", available: 0n, allowance: DAILY, refillPeriodSeconds: DAY },
   { state: "spent" },
 ]
 
@@ -230,13 +235,19 @@ describe("aboutLimitsView shared capacity", () => {
 
 describe("aboutLimitsView sponsorship allowance", () => {
   const sponsorship = (facts: SponsorshipFacts) => view({ sponsorship: facts }).sponsorship
+  const daily = (available: bigint, usage?: { yours: bigint; depositAddresses: bigint }) =>
+    sponsorship({
+      state: "available",
+      available,
+      allowance: DAILY,
+      refillPeriodSeconds: DAY,
+      usage,
+    })
 
   it("gives every allowance state but the first its own status text", () => {
-    // Variants of one state share its status text; the rows tell them apart.
+    // A rail that never renews shares the status text of one that does; the rows tell them apart.
     const variant = (s: SponsorshipFacts) =>
-      (s.state === "available" && (s.renews !== true || s.maxTx !== undefined)) ||
-      (s.state === "renewal-unknown" && !s.refillPeriodSeconds) ||
-      s.state === "not-subscribed"
+      s.state === "not-subscribed" || (s.state === "available" && s.refillPeriodSeconds === 0)
     const texts = SPONSORSHIP_STATES.filter((s) => !variant(s)).map(
       (s) => sponsorship(s).status?.text,
     )
@@ -244,48 +255,43 @@ describe("aboutLimitsView sponsorship allowance", () => {
     expect(texts.every(Boolean)).toBe(true)
   })
 
-  it("shows remaining uses, the configured allowance and its renewal period", () => {
-    const available = sponsorship({
-      state: "available",
-      uses: 3,
-      maxTx: 100,
-      renews: true,
-      refillPeriodSeconds: 86_400,
-    })
-    expect(available.status?.text).toBe(copy.usesLeft(3))
-    expect(row(available, copy.SPONSORSHIP_ROW.allowance)).toBe("100")
-    expect(row(available, copy.SPONSORSHIP_ROW.renews)).toBe(copy.renewsAfterUsedUp("24 hours"))
-    expect(row(sponsorship({ state: "available", uses: 3 }), copy.SPONSORSHIP_ROW.renews)).toBe(
-      copy.RENEWS_VALUE.unknown,
-    )
-  })
+  it.each([
+    ["the AZTEC left", (48_765n * E18) / 100n, "check-circle"],
+    // An empty allowance that renews waits for its renewal: it is never shown as used up.
+    ["none left on an empty allowance that renews", 0n, "info-circle"],
+  ] as const)(
+    "shows %s, with the configured allowance and its renewal period",
+    (_, left, icon) => {
+      const available = daily(left)
+      expect(available.state).toBe("available")
+      expect(available.status).toEqual({ text: copy.allowanceLeft(aztecFigure(left)), icon })
+      expect(row(available, copy.SPONSORSHIP_ROW.allowance)).toBe(aztecFigure(DAILY))
+      expect(row(available, copy.SPONSORSHIP_ROW.renews)).toBe(copy.renewsEvery(formatPeriod(DAY)))
+    },
+  )
 
-  it("splits the spent uses between your transactions and deposit addresses", () => {
-    const usage = { yours: 4, depositAddresses: 2 }
-    const available = sponsorship({ state: "available", uses: 4, maxTx: 10, usage })
-    expect(row(available, copy.SPONSORSHIP_ROW.usedByYou)).toBe("4")
-    expect(row(available, copy.SPONSORSHIP_ROW.usedByAddresses)).toBe("2")
-    expect(
-      row(
-        sponsorship({ state: "renewal-unknown", maxTx: 6, usage }),
-        copy.SPONSORSHIP_ROW.usedByAddresses,
-      ),
-    ).toBe("2")
-    expect(
-      row(sponsorship({ state: "available", uses: 4 }), copy.SPONSORSHIP_ROW.usedByYou),
-    ).toBeUndefined()
+  it("splits the spent AZTEC between your payments and deposit addresses", () => {
+    const usage = { yours: 9n * E18, depositAddresses: (435n * E18) / 100n }
+    const available = daily(486n * E18, usage)
+    expect(row(available, copy.SPONSORSHIP_ROW.usedByYou)).toBe(aztecFigure(usage.yours))
+    expect(row(available, copy.SPONSORSHIP_ROW.usedByAddresses)).toBe(
+      aztecFigure(usage.depositAddresses),
+    )
+    expect(row(sponsorship({ state: "spent", usage }), copy.SPONSORSHIP_ROW.usedByAddresses)).toBe(
+      aztecFigure(usage.depositAddresses),
+    )
+    expect(row(daily(486n * E18), copy.SPONSORSHIP_ROW.usedByYou)).toBeUndefined()
   })
 
   it("shows the first allowance without a status line", () => {
     const opening = sponsorship({
       state: "not-subscribed",
-      maxTx: 100,
-      renews: true,
-      refillPeriodSeconds: 86_400,
+      allowance: DAILY,
+      refillPeriodSeconds: DAY,
     })
     expect(opening.status).toBeUndefined()
-    expect(row(opening, copy.SPONSORSHIP_ROW.firstAllowance)).toBe("100")
-    expect(row(opening, copy.SPONSORSHIP_ROW.renews)).toBe(copy.renewsAfterUsedUp("24 hours"))
+    expect(row(opening, copy.SPONSORSHIP_ROW.firstAllowance)).toBe(aztecFigure(DAILY))
+    expect(row(opening, copy.SPONSORSHIP_ROW.renews)).toBe(copy.renewsEvery(formatPeriod(DAY)))
     expect(opening.notes).toEqual([copy.ALLOWANCE_SCOPE])
   })
 
@@ -295,26 +301,11 @@ describe("aboutLimitsView sponsorship allowance", () => {
     }
   })
 
-  it("says a stored zero that may renew is unknown, never used up", () => {
-    const unknown = sponsorship({
-      state: "renewal-unknown",
-      maxTx: 100,
-      refillPeriodSeconds: 86_400,
-    })
-    expect(unknown.state).toBe("renewal-unknown")
-    expect(unknown.status?.text).toBe(copy.SPONSORSHIP_STATUS.renewalUnknown)
-    expect(unknown.status?.icon).toBe("info-circle")
-    expect(row(unknown, copy.SPONSORSHIP_ROW.allowance)).toBe("100")
-    expect(row(unknown, copy.SPONSORSHIP_ROW.renews)).toBe(copy.renewsAfterUsedUp("24 hours"))
-    // The next eligible action is never held back.
-    expect(unknown.notes).toContain(copy.RENEWAL_UNKNOWN_NOTE)
-  })
-
   it("never describes a non-renewing allowance as renewing", () => {
     const nonRenewing: SponsorshipFacts[] = [
       { state: "spent" },
-      { state: "available", uses: 1, renews: false },
-      { state: "not-subscribed", maxTx: 1, renews: false },
+      { state: "available", available: E18, allowance: 20n * E18, refillPeriodSeconds: 0 },
+      { state: "not-subscribed", allowance: 20n * E18, refillPeriodSeconds: 0 },
     ]
     for (const facts of nonRenewing) {
       expect(row(sponsorship(facts), copy.SPONSORSHIP_ROW.renews)).toBe(copy.RENEWS_VALUE.no)

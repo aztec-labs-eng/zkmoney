@@ -12,6 +12,7 @@ import {
   fundRotation,
   noteRecovery,
   recordMoved,
+  selectSipaDeposit,
   serviceStatus,
   signRotation,
   UNREAD,
@@ -66,6 +67,7 @@ import {
   openFundFitFlow,
   type FundFit,
 } from "@obsidion/wallet-features/flows/backupPasskey/fundFitFlow"
+import { useFasterAddCharge } from "@obsidion/wallet-features/flows/backupPasskey/useFasterAddCharge"
 import { useFasterWithdrawal } from "@obsidion/wallet-features/flows/withdraw/useFasterWithdrawal"
 import {
   entryShows,
@@ -284,10 +286,16 @@ export function BackupPasskeyScreens({
     fundingBlock(funding),
   )
   // The add's figures are for the speed the pay step opens on, so they read the same offer.
+  const starting = entryShows({ keys, saved }) && start !== undefined
   const { offer, loading: offerLoading } = useFasterWithdrawal(session, {
-    active: entryShows({ keys, saved }) && start !== undefined,
+    active: starting,
+    charge: useFasterAddCharge(session.page, starting),
     answerWithinMs: OFFER_WAIT_MS,
   })
+  const sipa = record?.rotation?.sipa
+  const sweepWait = useStore(session.sipaDeposits.view, (deposits) =>
+    sipa ? selectSipaDeposit(deposits, sipa)?.broadcast?.wait : undefined,
+  )
   // A1's Add was tapped and what its reads found is not reported yet: once per tap.
   const unchecked = useRef(false)
   const reportChecked = (add: BackupAddState) => {
@@ -448,6 +456,7 @@ export function BackupPasskeyScreens({
     ...(mainToken && savingsTokens && { tokens: { main: mainToken, savings: savingsTokens } }),
     operations,
     ...(funding && { funding }),
+    ...(sweepWait && { sweepWait }),
     ...(release === "unreadable" ? { releaseFailed: true } : release && { release }),
     ...(offer && { offer }),
     ...(offerLoading && { offerLoading: true }),

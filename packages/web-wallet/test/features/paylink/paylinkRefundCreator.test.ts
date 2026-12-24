@@ -54,7 +54,7 @@ const link: PaylinkTransaction = {
 const deps = (account: string) =>
   ({
     session: openTestSession({
-      sponsors: { context: async () => ({ fpcAddress: {}, policy: {} } as never) },
+      sponsors: { context: async () => ({ fpcAddress: {} } as never) },
       wallet: {
         networkId: "0xnet",
         node: {

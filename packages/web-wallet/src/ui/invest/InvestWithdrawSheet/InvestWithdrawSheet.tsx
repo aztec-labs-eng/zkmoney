@@ -8,18 +8,16 @@ import { SponsoredActionNotice } from "../../allowance/SponsoredActionNotice"
 import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
 import { decimalInput } from "../../parts/format"
 import { L1AddressText } from "../../parts/L1AddressText"
-import { FeeInfoButton } from "../../parts/FeeBreakdown/FeeBreakdown"
 import { Modal } from "../../parts/Modal"
 import { SheetHeader } from "../../parts/SheetHeader/SheetHeader"
 import { useOpened } from "../../parts/useScreenFlow"
-import { Warning } from "../../parts/Warning"
 import { useInvestWithdraw } from "../../withdraw/useInvestWithdraw"
 
 const PHASE_DEPTH = { form: 0, review: 1, working: 2 } as const
 
 /**
  * An investing asset's withdrawal as ETH: the address it pays and the amount, a review of what the
- * network fee leaves, then the burn. The person leaves once the burn is with the chain, and
+ * fee leaves, then the burn. The person leaves once the burn is with the chain, and
  * Activity follows it from there.
  */
 export function InvestWithdrawSheet({
@@ -36,15 +34,14 @@ export function InvestWithdrawSheet({
   const { symbol, units, figure, priced, amount, max, recipient, screened, screenFailed, quoted } =
     w
   const { flow } = w
-  const { phase, requoted, busy, busyLabel, unsponsored, confirm, leave } = w
+  const { phase, busy, busyLabel, unsponsored, confirm, leave } = w
   const { addressLine, problemLine } = w
   const paste = () =>
     void bestEffort(
       "unknown",
       navigator.clipboard.readText().then((text) => setAddress(text.trim())),
     )
-  const fee = { label: w.fee.label, value: w.fee.value }
-  const receives = w.receives
+  const { fee, receives } = w
   const dismiss = phase === "working" ? undefined : onClose
 
   return (
@@ -174,20 +171,10 @@ export function InvestWithdrawSheet({
                 { label: copy.from, value: copy.invest },
                 { label: copy.to, value: recipient && <L1AddressText address={recipient} /> },
                 { label: copy.amount, value: priced(quoted?.amount) },
-                {
-                  ...fee,
-                  info: w.fee.rows && (
-                    <FeeInfoButton
-                      rows={w.fee.rows}
-                      total={w.fee.value}
-                      testId="invest-withdraw-fee-info"
-                    />
-                  ),
-                },
+                fee,
               ]}
               summary={[receives]}
             />
-            {requoted && <Warning tone="warning" title={copy.requoted} />}
           </div>
           <SponsoredActionNotice reason={unsponsored} />
           <PrimaryGradientButton

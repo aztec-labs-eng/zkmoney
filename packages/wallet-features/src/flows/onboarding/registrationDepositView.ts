@@ -12,7 +12,8 @@ import {
 
 /**
  * What the registration deposit's detail shows: whether its deposit needs a refund, and the
- * publishing row. While the deposit is owed, the deposit screen's sheet asks for it.
+ * publishing row. While the deposit is owed, the deposit screen's sheet asks for it. `rowFee` is
+ * what the forwarding table's row demands of a committed fee.
  */
 export function selectRegistrationDeposit(
   record: PendingRegistrationRecord,
@@ -23,10 +24,10 @@ export function selectRegistrationDeposit(
     refunded,
     seen,
   }: { depositAdmitted: boolean; refunded: boolean; seen: bigint },
-  sweepFee?: bigint,
+  rowFee?: bigint,
 ) {
   const reached = depositAdmitted || refunded
-  const needsRefund = registrationNeedsRefund(record, terms, reached, seen, sweepFee)
+  const needsRefund = registrationNeedsRefund(record, terms, reached, seen, rowFee)
   const closed = isTerminalRegistrationPhase(record.phase) || record.sweptAt !== undefined
   return {
     needsRefund,
