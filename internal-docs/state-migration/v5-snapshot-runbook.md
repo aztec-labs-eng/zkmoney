@@ -86,4 +86,4 @@ The node operators stop the v5 archive node only when every line holds for every
 
 ## What the snapshot does not replace
 
-A v5 refund also needs an L1 RPC with logs from the v5 deployment block onward, the v5 enclave and its key registered on each source portal, the migration subsidy of each source, the v5 source-generation bundle, and the retired v5 profiles. Any one of them down blocks v5 refunds.
+A v5 refund also needs an L1 RPC with logs from the v5 deployment block onward, the v5 enclave and its key registered on each source portal, the destination's migration executor of each source, the ClaimFPC's migration rail with relay balance and a relayer that runs its requests, the v5 source-generation bundle, and the retired v5 profiles. Any one of them down blocks v5 refunds.
