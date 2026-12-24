@@ -5,12 +5,13 @@ import type { ObsidionWallet } from "../../../src/obsidion/ObsidionWallet.js"
 import {
   ClaimFpcCatalogUnavailableError,
   bindClaimFpcCatalog,
-  claimFpcCatalogAddresses,
+  claimFpcCatalogEntries,
   fieldToL1Address,
   identityBindingFromConfig,
   readClaimFpcIdentityCatalog,
   type ClaimFpcConfigFields,
 } from "../../../src/services/claimFpc/claimFpcIdentityCatalog.js"
+import { openRailSpec, testClaimFpcConfigJson } from "../../utils/claimFpc/testClaimFpcConfig.js"
 
 const CURRENT = `0x${"0b".repeat(32)}`
 const RETIRED = `0x${"0a".repeat(32)}`
@@ -124,22 +125,47 @@ describe("bindClaimFpcCatalog", () => {
 })
 
 describe("readClaimFpcIdentityCatalog", () => {
-  it("reports a failed artifact lookup against the FPC it was for, without waiting on the others", async () => {
+  /** A profile whose record is `meta`. No artifact is there to read, so a chain read fails. */
+  const profile = (meta: Record<string, unknown>) => {
     const asked: string[] = []
     const contractService = {
-      getContractRecord: async () => ({
-        address: AztecAddress.fromStringUnsafe(CURRENT),
-        meta: { retired: [{ address: RETIRED }] },
-      }),
+      getContractRecord: async () => ({ address: AztecAddress.fromStringUnsafe(CURRENT), meta }),
       getArtifactForContract: (_name: string, address: AztecAddress) => {
         asked.push(address.toString())
-        if (address.toString() === RETIRED)
-          return Promise.reject(new Error("no artifact for this class"))
-        return new Promise(() => {})
+        return address.toString() === RETIRED
+          ? Promise.reject(new Error("no artifact for this class"))
+          : new Promise(() => {})
       },
     } as unknown as ContractService
-    const wallet = {} as ObsidionWallet
-    await expect(readClaimFpcIdentityCatalog(wallet, contractService)).rejects.toThrow(
+    return { asked, read: () => readClaimFpcIdentityCatalog({} as ObsidionWallet, contractService) }
+  }
+
+  it("binds generations that publish their config without reading the chain", async () => {
+    const config = await testClaimFpcConfigJson([openRailSpec()])
+    const { asked, read } = profile({ config, retired: [{ address: RETIRED, config }] })
+    const identity = {
+      accountFactory: config.accountFactory.toLowerCase(),
+      implementation: config.accountImplementation.toLowerCase(),
+      namePortal: config.namePortal.toLowerCase(),
+    }
+    expect(await read()).toEqual([
+      { fpcAddress: CURRENT, ...identity },
+      { fpcAddress: RETIRED, ...identity },
+    ])
+    expect(asked).toEqual([])
+  })
+
+  it("reports a published config it cannot read against its FPC", async () => {
+    const config = await testClaimFpcConfigJson([openRailSpec()])
+    const { read } = profile({ config, retired: [{ address: RETIRED, config: { rails: [] } }] })
+    await expect(read()).rejects.toThrow(
+      new RegExp(`${RETIRED} does not answer: invalid ClaimFPC config`),
+    )
+  })
+
+  it("reports a failed artifact lookup against the FPC it was for, without waiting on the others", async () => {
+    const { asked, read } = profile({ retired: [{ address: RETIRED }] })
+    await expect(read()).rejects.toThrow(
       new RegExp(`${RETIRED} does not answer: no artifact for this class`),
     )
     expect(asked).toEqual([CURRENT, RETIRED])
@@ -147,62 +173,61 @@ describe("readClaimFpcIdentityCatalog", () => {
   }, 5_000)
 })
 
-describe("claimFpcCatalogAddresses", () => {
+describe("claimFpcCatalogEntries", () => {
   const current = AztecAddress.fromStringUnsafe(CURRENT)
+  const config = { published: true }
+
+  it("carries each generation's published config, and none for one that keeps it on chain", () => {
+    const meta = { config, retired: [{ address: RETIRED, config }, { address: OLDER }] }
+    expect(claimFpcCatalogEntries(current, meta)).toEqual([
+      { fpcAddress: CURRENT, config },
+      { fpcAddress: RETIRED, config },
+      { fpcAddress: OLDER },
+    ])
+  })
 
   it("keeps a retired instance when the profile names no current one", () => {
-    expect(claimFpcCatalogAddresses(undefined, { retired: [{ address: RETIRED }] })).toEqual([
-      RETIRED,
+    expect(claimFpcCatalogEntries(undefined, { retired: [{ address: RETIRED }] })).toEqual([
+      { fpcAddress: RETIRED },
     ])
   })
 
   it("names one address once when the retired list repeats the current instance", () => {
     expect(
-      claimFpcCatalogAddresses(current, {
+      claimFpcCatalogEntries(current, {
+        config,
         retired: [{ address: CURRENT.toUpperCase() }, { address: RETIRED }],
       }),
-    ).toEqual([CURRENT, RETIRED])
+    ).toEqual([{ fpcAddress: CURRENT, config }, { fpcAddress: RETIRED }])
   })
 
-  it("refuses a retired entry that names no address, because dropping it hides an account", () => {
-    expect(() => claimFpcCatalogAddresses(current, { retired: [{}] })).toThrow(
-      ClaimFpcCatalogUnavailableError,
-    )
-  })
-
-  it("refuses a retired entry whose address is not a well-formed address", () => {
-    expect(() => claimFpcCatalogAddresses(current, { retired: [{ address: 7 }] })).toThrow(
-      ClaimFpcCatalogUnavailableError,
-    )
-    expect(() => claimFpcCatalogAddresses(current, { retired: [{ address: "0xabc" }] })).toThrow(
+  it.each([
+    ["that names no address, because dropping it hides an account", [{}]],
+    ["whose address is not a string", [{ address: 7 }]],
+    ["whose address is not well formed", [{ address: "0xabc" }]],
+    ["beside a good one, so no generation is lost", [{ address: RETIRED }, { address: null }]],
+  ])("refuses a retired entry %s", (_, retired) => {
+    expect(() => claimFpcCatalogEntries(current, { retired })).toThrow(
       ClaimFpcCatalogUnavailableError,
     )
   })
 
   it("refuses a retired list that is not a list, rather than reading it as none", () => {
-    expect(() => claimFpcCatalogAddresses(current, { retired: "not-a-list" })).toThrow(
+    expect(() => claimFpcCatalogEntries(current, { retired: "not-a-list" })).toThrow(
       ClaimFpcCatalogUnavailableError,
     )
   })
 
-  it("refuses a profile that publishes no ClaimFPC at all, rather than reporting none", () => {
-    expect(() => claimFpcCatalogAddresses(undefined, undefined)).toThrow(
-      ClaimFpcCatalogUnavailableError,
-    )
-    expect(() => claimFpcCatalogAddresses(undefined, {})).toThrow(ClaimFpcCatalogUnavailableError)
-    expect(() => claimFpcCatalogAddresses(undefined, { retired: [] })).toThrow(
-      ClaimFpcCatalogUnavailableError,
-    )
+  it.each([
+    ["no record", undefined],
+    ["an empty record", {}],
+    ["an empty retired list", { retired: [] }],
+  ])("refuses a profile that publishes no ClaimFPC: %s", (_, meta) => {
+    expect(() => claimFpcCatalogEntries(undefined, meta)).toThrow(ClaimFpcCatalogUnavailableError)
   })
 
   it("is the current instance alone when the profile publishes no retired list", () => {
-    expect(claimFpcCatalogAddresses(current, undefined)).toEqual([CURRENT])
-    expect(claimFpcCatalogAddresses(current, {})).toEqual([CURRENT])
-  })
-
-  it("refuses a good entry beside a malformed one, so no generation is quietly lost", () => {
-    expect(() =>
-      claimFpcCatalogAddresses(current, { retired: [{ address: RETIRED }, { address: null }] }),
-    ).toThrow(ClaimFpcCatalogUnavailableError)
+    expect(claimFpcCatalogEntries(current, undefined)).toEqual([{ fpcAddress: CURRENT }])
+    expect(claimFpcCatalogEntries(current, {})).toEqual([{ fpcAddress: CURRENT }])
   })
 })

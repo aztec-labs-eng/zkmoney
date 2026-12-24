@@ -58,7 +58,7 @@ const args = (token: "USDC" | "USDT"): ExecutorBridgeOutArgs => ({
 
 describe("buildExecutorBridgeOut", () => {
   it.each([
-    ["USDC", ADAPTERS.makerPsm, undefined],
+    ["USDC", ADAPTERS.makerPsm, "BRIDGE_OUT_USDC"],
     ["USDT", ADAPTERS.curve, "BRIDGE_OUT_USDT"],
   ] as const)(
     "tips no relayer, pays the fee jar, converts DAI to %s and deposits it on Across, refunding the recovery account",

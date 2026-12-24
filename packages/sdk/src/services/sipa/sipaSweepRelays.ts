@@ -6,15 +6,12 @@
  * batch that deploys it and sweeps one token, and its other tokens wait for that batch to run,
  * since a second batch could not deploy it again.
  */
-import { DEPLOY_AND_SWEEP_SELECTOR } from "@obsidion/l1-contracts/sipa_factory.js"
 import {
   buildSipaSweepCall,
   type SipaFactoryDeployArgs,
 } from "@obsidion/l1-contracts/sipa_sweep_call.js"
 import type { Address, Hex } from "viem"
 
-import { claimFpcRelayLeaf } from "../../feePaymentMethod/claimFpc/relayCall.js"
-import type { ClaimFpcPolicy } from "../../feePaymentMethod/claimFpc/claimSponsoredCall.js"
 import type { PlannedRelay } from "../../relay/sponsoredRelays.js"
 
 /** One token's sweep, as its gas limit depends on it. */
@@ -32,6 +29,8 @@ export interface SipaSweepParams {
   deployed: boolean
   /** The factory that deploys the SIPA. */
   sipaFactory: Address
+  /** Whether that factory has `deployAndSweep`: the deployment's own does, and an older one may not. */
+  deployAndSweep: boolean
   deployArgs: SipaFactoryDeployArgs
   intentData: Hex
   proofs: Hex
@@ -51,17 +50,9 @@ export interface SipaSweepPlan {
   tokens: Address[]
 }
 
-/** Whether `policy` relays `sipaFactory`'s `deployAndSweep`: its ClaimFPC lists only a factory that has it. */
-export function sweepsThroughFactory(policy: ClaimFpcPolicy, sipaFactory: Address): boolean {
-  return (
-    claimFpcRelayLeaf(policy, sipaFactory, Number(BigInt(DEPLOY_AND_SWEEP_SELECTOR))) !== undefined
-  )
-}
-
-/** The relays that sweep `params.tokens` on the rail of `policy`. */
-export function planSipaSweeps(policy: ClaimFpcPolicy, params: SipaSweepParams): SipaSweepPlan {
-  const { deployed } = params
-  const deployAndSweep = sweepsThroughFactory(policy, params.sipaFactory)
+/** The relays that sweep `params.tokens`. */
+export function planSipaSweeps(params: SipaSweepParams): SipaSweepPlan {
+  const { deployed, deployAndSweep } = params
   const room = deployAndSweep || deployed ? params.maxRelays : Math.min(params.maxRelays, 1)
   const tokens = params.tokens.slice(0, room)
   return {

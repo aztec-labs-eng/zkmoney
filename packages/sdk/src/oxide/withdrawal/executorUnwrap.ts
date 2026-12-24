@@ -18,7 +18,6 @@ import {
   type MultiStepPayload,
 } from "@obsidion/l1-contracts/multi_step/index.js"
 import { WethAdapterAbi } from "@obsidion/l1-contracts/artifacts.js"
-import { MAINNET_WETH } from "@obsidion/l1-contracts/deposit_tokens.js"
 import type { MeasuredRelease } from "@obsidion/l1-contracts/relay_gas.js"
 import type { WithdrawOperation } from "@oxide/oxide-client/l2_operations.js"
 import { decodeFunctionData, getAddress, isAddressEqual, type Address, type Hex } from "viem"
@@ -26,7 +25,6 @@ import { encodeWithdrawalMemo } from "../../services/withdrawal/withdrawalMemo.j
 import { executorAdapter } from "../holdings/holdingDeployment.js"
 import { simulateExecutorRoute, type QuoteClient } from "../holdings/moveQuote.js"
 import { MOVE_RECOVERY_CHUNKS } from "../holdings/moveRoute.js"
-import { measuredRoute } from "./measuredRoute.js"
 import { withdrawalRecoveryChunks } from "./walletWithdrawals.js"
 
 /** The executor's adapters the unwrap calls. */
@@ -61,8 +59,8 @@ export interface ExecutorUnwrapArgs {
 export interface ExecutorUnwrap {
   operation: WithdrawOperation
   payload: MultiStepPayload
-  /** The release the route was measured as: mainnet WETH's unwrap alone. */
-  measured: MeasuredRelease | undefined
+  /** The release the route was measured as: it has one shape on every chain. */
+  measured: MeasuredRelease
 }
 
 /**
@@ -95,7 +93,7 @@ export function buildExecutorUnwrap(
   return {
     operation,
     payload: decodeMultiStepPayload(operation.userPayload),
-    measured: measuredRoute(deployment, MAINNET_WETH, "ETH_FROM_WETH"),
+    measured: "ETH_FROM_WETH",
   }
 }
 

@@ -66,7 +66,7 @@ import {
 import {
   buildClaimSubscribePayload,
   nameClaimNonce,
-  type ClaimFpcRailPolicy,
+  type ClaimFpcRail,
 } from "../../src/feePaymentMethod/index.js"
 import type { TxHashCallback } from "../../src/obsidion/ObsidionWallet.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
@@ -139,7 +139,7 @@ async function proveTicket({ inputs }: GoldenTicketWitness): Promise<Hex> {
 describe("golden ticket: a paylink registers its recipient's name (e2e)", () => {
   let v: PaylinkVoucherFixture
   /** The rail of a sign-up's own batches. */
-  let registrationRail: ClaimFpcRailPolicy
+  let registrationRail: ClaimFpcRail
   let service: AccountServiceFixture | undefined
   let holder: ObsidionWalletTest | undefined
 
@@ -425,9 +425,10 @@ describe("golden ticket: a paylink registers its recipient's name (e2e)", () => 
         },
       ]
       const sponsor = v.sponsorOn(registrationRail)
-      const plan = planSipaSweeps(sponsor.policy, {
+      const plan = planSipaSweeps({
         sipa: sipa.address,
         deployed: false,
+        deployAndSweep: true,
         sipaFactory: l1Deployment.registrationSIPAFactory,
         deployArgs: sipa.deployArgs,
         intentData: sipa.intentData,
@@ -461,7 +462,6 @@ describe("golden ticket: a paylink registers its recipient's name (e2e)", () => 
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
           railId: registrationRail.railId,
-          policy: registrationRail.policy,
           user,
           innerCalls: [(await event.request()).calls[0]!, ...sweep.calls],
           charge: sweep.charge,

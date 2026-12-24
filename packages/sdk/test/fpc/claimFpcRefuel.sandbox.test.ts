@@ -1,14 +1,11 @@
 /**
- * ClaimFPC deterministic-deploy + configure + refuel e2e, against a live sandbox.
+ * ClaimFPC refuel e2e, against a live sandbox.
  *
- *  1. Configure gate: a wrong password cannot configure, a second configure cannot land
- *     (one-shot initialization nullifier). The fixture's own setup already proves the TS
- *     password hash matches the circuit's (`configure` would revert on a mismatch).
- *  2. `refuel`: a FeeJuicePortal deposit to the FPC with the config's PUBLIC claim secret is
+ *  1. `refuel`: a FeeJuicePortal deposit to the FPC with the config's PUBLIC claim secret is
  *     claimable by a bare NO_FROM tx, fee-paid by the claimed juice itself.
- *  3. `refuel` refuses a claim that declares more gas than a refuel uses, or that can cost more
+ *  2. `refuel` refuses a claim that declares more gas than a refuel uses, or that can cost more
  *     than it claims.
- *  4. `FpcRefuelService`: reads the claim secret, names the nullifier a claim leaves, and tops
+ *  3. `FpcRefuelService`: reads the claim secret, names the nullifier a claim leaves, and tops
  *     the FPC up end to end. Finding the deposit is front-core's scan.
  */
 import { beforeAll, describe, expect, it } from "vitest"
@@ -29,7 +26,7 @@ import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { getContract, parseEventLogs, type Hex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
-import { ClaimFPCContract, claimFpcRefuelGas } from "@obsidion/contracts"
+import { claimFpcRefuelGas } from "@obsidion/contracts"
 import { FEE_MULTIPLIER, L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
 import type { TxHash } from "@aztec-labs/stdlib/tx"
 import {
@@ -46,21 +43,18 @@ import { L1_CHAIN_ID } from "../../src/utils/constants.js"
 import { TIMEOUT } from "../utils/index.js"
 import { setupTest } from "../utils/helper.js"
 import {
-  TEST_CLAIM_FPC_PASSWORD,
   type ClaimFPCFixture,
   makeTestClaimFpcConfig,
   openRailSpec,
   setupClaimFPC,
 } from "../utils/claimFpc/claimFpcFixture.js"
 
-describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
+describe("ClaimFPC: skim refuel (e2e)", () => {
   let wallet: ObsidionWalletTest
   let admin: BaseAccount
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let fpc: ClaimFPCFixture
-  let fpcContract: ClaimFPCContract
   let l1Client: ReturnType<typeof createExtendedL1Client>
-  let config: Awaited<ReturnType<typeof makeTestClaimFpcConfig>>["config"]
 
   beforeAll(async () => {
     const setup = await setupTest()
@@ -68,12 +62,13 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
     admin = setup.accounts[0]!
     sponsoredFeePaymentMethod = setup.sponsoredFeePaymentMethod
 
-    // refuel never touches the policy, so the production-shaped `ByAny` entry just satisfies
-    // config validation.
-    const deploymentConfig = await makeTestClaimFpcConfig([openRailSpec()])
-    config = deploymentConfig.config
-    fpc = await setupClaimFPC(wallet, admin, sponsoredFeePaymentMethod, deploymentConfig)
-    fpcContract = ClaimFPCContract.at(fpc.fpcAddress, fpc.fpcArtifact, wallet)
+    // refuel uses no rail; a config needs one.
+    fpc = await setupClaimFPC(
+      wallet,
+      admin,
+      sponsoredFeePaymentMethod,
+      await makeTestClaimFpcConfig([openRailSpec()]),
+    )
 
     // Its own key: other files run beside this one, and anvil #0 is the sequencer's publisher.
     const hdAccount = privateKeyToAccount(generatePrivateKey())
@@ -118,7 +113,7 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
       abi: FeeJuicePortalAbi,
       client: l1Client,
     })
-    const secretHash = await computeSecretHash(config.claim_secret)
+    const secretHash = await computeSecretHash(fpc.config.claim_secret)
     const txHash = await portal.write.depositToAztecPublic([
       fpc.fpcAddress.toString() as Hex,
       amount,
@@ -155,33 +150,6 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
     ])
     return leaf !== undefined
   }
-
-  it(
-    "rejects configure with a wrong password",
-    async () => {
-      await expect(
-        fpcContract.methods
-          .configure("wrong-password", config)
-          .send({ from: admin.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } }),
-      ).rejects.toThrow(/invalid configure password/)
-    },
-    TIMEOUT,
-  )
-
-  it(
-    "rejects a second configure (one-shot)",
-    async () => {
-      expect(
-        (await fpcContract.methods.is_configured().simulate({ from: admin.getAddress() })).result,
-      ).toBe(true)
-      await expect(
-        fpcContract.methods
-          .configure(TEST_CLAIM_FPC_PASSWORD, config)
-          .send({ from: admin.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } }),
-      ).rejects.toThrow()
-    },
-    TIMEOUT,
-  )
 
   /** A bare `refuel` of the deposit, with the FPC as its fee payer. */
   async function refuelPayload(amount: bigint, leafIndex: bigint): Promise<ExecutionPayload> {

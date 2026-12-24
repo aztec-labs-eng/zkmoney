@@ -1,5 +1,5 @@
-// Oxide's relayer prices an L1 operation from an `eth_simulateV1` run with a state override, and the
-// wallet prices a swap-on-withdraw tip the same way, so every L1 RPC the wallet runs on must serve both.
+// The wallet prices a Savings move from an `eth_simulateV1` run with a state override, so every L1 RPC
+// it runs on must serve both.
 
 import { diagnosticText } from "../errors/index.js"
 import type { FetchFunction } from "../types/index.js"
