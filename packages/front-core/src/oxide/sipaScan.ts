@@ -15,13 +15,12 @@
  * The first `Transfer(to = sipa)` stamps the funding attribution (funder address + tx).
  *
  * Every known SIPA is observed every pass, settled or not, since a claimed SIPA can be paid again;
- * claims dedup by inbox index. A sweep is broadcast only once its funds arrived, so one of the
- * account's own addresses owes its broadcast when the pass first sees it funded. The relayer sweeps
- * an address once per publish, so new funds on a claimed SIPA reopen its record and owe its
- * broadcast again, as does a sweep the relayer left overdue; an address that is not resweepable
- * can only be recovered. A funded SIPA whose balance
- * is at or below the deposit floor — the relayer's sweep fee — can never be swept, so it flips to
- * `recoverable`, surfacing the `recoverERC20` exit.
+ * claims dedup by inbox index. A sweep is requested only once its funds arrived, so one of the
+ * account's own addresses owes its broadcast when the pass first sees it funded. A request sweeps an
+ * address once, so new funds on a claimed SIPA reopen its record and owe its broadcast again, as
+ * does a sweep left overdue; an address that is not resweepable can only be recovered. A funded
+ * SIPA whose balance is at or below the deposit floor, the fee its sweep pays, can never be swept,
+ * so it flips to `recoverable`, surfacing the `recoverERC20` exit.
  *
  * A SIPA reads its whole history once, then rides the deployment's cursor: each pass reads only the
  * blocks since the last. Per-event failures are isolated: one bad SIPA must not stall the rest.
@@ -37,7 +36,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex, PublicClient } from "viem"
 import type { OxideEnvTuple, RegistrationSchedule, SipaGeneration } from "@obsidion/core/types"
 import { sipaFactoryFor, sipaGenerations, type SipaIntentName } from "@obsidion/core/oxide"
-import { registrationFloor } from "@obsidion/core/constants"
+import { REGISTRATION_SWEEP_FEE, registrationFloor } from "@obsidion/core/constants"
 import {
   directAnnouncementIntentHash,
   fetchSipaEvents,
@@ -49,6 +48,7 @@ import {
   readSipaCloneArgs,
   readSipaCloneImplementation,
   readSipaDepositsConsumed,
+  readRelayReceipts,
   readSipaIntent,
   readSweepEmitters,
   type PortalDeposit,
@@ -119,6 +119,7 @@ import {
   type SIPAPendingSweep,
   type SIPASweep,
 } from "../engine/deposits/sipaDeposits"
+import { relayNeed } from "../engine/deposits/broadcastRelays"
 import type { Database } from "../engine/store/database"
 
 /**
@@ -431,6 +432,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
   }
   const recordWrites: (() => void)[] = []
   let l2HeadRead: Promise<number> | undefined
+  let relaysRunRead: Promise<ReadonlySet<Hex>> | undefined
   const run: SyncRunContext = {
     retryFrom: new Map(),
     head,
@@ -448,6 +450,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
       complete = false
     },
     l2Head: () => (l2HeadRead ??= deps.node.getBlockNumber().then(Number)),
+    relaysRun: () => (relaysRunRead ??= readRunRelays(deps)),
   }
 
   result.replaying = events.some((_, i) => !localByKey.has(eventKey(i)))
@@ -1076,6 +1079,8 @@ interface SyncRunContext {
   retryFrom: Map<string, bigint>
   /** The L2 head, read once per pass when a broadcast is owed again. */
   l2Head: () => Promise<number>
+  /** The relay requests of the pass's unsettled records that have a receipt on L1, read once. */
+  relaysRun: () => Promise<ReadonlySet<Hex>>
 }
 
 /** The pass's L1 client: a block is read once however many steps need it. A failed read is dropped. */
@@ -1642,7 +1647,7 @@ async function scanOne(due: DueScan): Promise<void> {
       run.incomplete()
       return undefined
     }
-    return bigMax(read.value, BigInt(stored?.registrationFee ?? 0)).toString()
+    return bigMax(read.value, signedFee(intent, stored)).toString()
   }
   const feeBreakdown = async (row: SipaRow): Promise<Partial<SipaDeposit>> => {
     const stored = deps.store.get(sipaAddress) ?? record
@@ -1717,7 +1722,7 @@ async function scanOne(due: DueScan): Promise<void> {
     const accepted = (balance: bigint) =>
       !unsweepable && (!schedule || balance >= registrationFloor(schedule))
     // A registration SIPA routes the schedule fee, which is at least the implementation's own.
-    const registrationFee = BigInt(record?.registrationFee ?? 0)
+    const registrationFee = signedFee(intent, record)
     const routes = rows.flatMap((row, i) => {
       const read = terms[i]
       const fee = bigMax(read?.status === "fulfilled" ? read.value.fee : 0n, registrationFee)
@@ -2072,10 +2077,7 @@ async function republishFrom(run: SyncRunContext): Promise<number | undefined> {
  * Owes a funded SIPA's broadcast. A sweep is broadcast only once its funds arrived, so an address
  * owes it at once while nothing published its sweep: one of the account's own that has no
  * broadcast, or one whose broadcast was owed before its funds were seen. A broadcast in flight is
- * asked once it lands. Any other address owes it again when the relayer has left it unswept past
- * `SWEEP_OVERDUE_MS`: it dropped the operation or never had it. Funds in a token its landed
- * broadcast carries no sweep of are overdue at once, whatever else the address holds: the relayer
- * never rewrites an operation, so a token the table gained since waits for a new broadcast.
+ * asked once it lands. Any other address owes it again as `sweepOverdue` says.
  */
 async function publishFunded(
   deps: PassDeps,
@@ -2088,15 +2090,52 @@ async function publishFunded(
   const job = record.broadcast
   const inFlight = job?.state === "proving" || job?.state === "sent"
   const unswept = job ? !inFlight && job.fundedAt === undefined : !!record.slot
-  const missing = sweepableTokens.some((token) => uncovered(record, token, deps.tuple))
-  const overdue = missing || run.now - record.startTime >= SWEEP_OVERDUE_MS
-  const asked = record.republishAskedAt && run.now - record.republishAskedAt < REPUBLISH_INTERVAL_MS
-  if (!unswept && (asked || !overdue)) return
+  if (!unswept && !(await sweepOverdue(deps, run, record, sweepableTokens))) return
   const sinceBlock = await republishFrom(run)
   if (sinceBlock === undefined) return
   // Once per interval whatever it owes: an address with nothing to rebuild owes nothing each time.
   if (!unswept) deps.store.apply(sipa, { type: "republishDue", at: run.now })
   deps.store.apply(sipa, { type: "broadcastRepublish", sinceBlock, at: run.now })
+}
+
+/**
+ * Whether a funded address whose broadcast landed owes it again. A broadcast that recorded its
+ * relay requests owes it for a token none of them can still sweep: one with no request, one whose
+ * request ran before these funds arrived, or one whose request expired. A broadcast with no
+ * requests on record, which an earlier version or another device sent, owes it once it is unswept
+ * past `SWEEP_OVERDUE_MS`, once per `REPUBLISH_INTERVAL_MS`, and at once for a token it carries no
+ * sweep of.
+ */
+async function sweepOverdue(
+  deps: PassDeps,
+  run: SyncRunContext,
+  record: SipaDeposit,
+  sweepableTokens: readonly Address[],
+): Promise<boolean> {
+  const job = record.broadcast
+  if (job?.state === "landed" && job.relays) {
+    const { relays } = job
+    const ran = await run.relaysRun()
+    return sweepableTokens.some(
+      (token) => relayNeed(relays, token, (id) => ran.has(id), run.now) !== undefined,
+    )
+  }
+  const missing = sweepableTokens.some((token) => uncovered(record, token, deps.tuple))
+  const overdue = missing || run.now - record.startTime >= SWEEP_OVERDUE_MS
+  const asked = record.republishAskedAt && run.now - record.republishAskedAt < REPUBLISH_INTERVAL_MS
+  return !asked && overdue
+}
+
+/** The relay requests of the unsettled records that a relayer has run, in one L1 read. */
+async function readRunRelays(deps: PassDeps): Promise<ReadonlySet<Hex>> {
+  const requestIds = deps.store
+    .list()
+    .filter((record) => !isSettledSipaPhase(record.phase))
+    .flatMap((record) => record.broadcast?.relays?.map((relay) => relay.requestId) ?? [])
+  const executor = deps.tuple.relayExecutor
+  if (requestIds.length === 0 || !executor) return new Set()
+  const receipts = await readRelayReceipts(deps.publicClient, executor as Address, requestIds)
+  return new Set(requestIds.filter((_, i) => receipts[i] !== undefined))
 }
 
 /**
@@ -2202,6 +2241,15 @@ function feeOnRow(
   return stored?.fee != null && row && pricedRow(deps, stored, intent) === row
     ? stored.fee
     : undefined
+}
+
+/**
+ * What a registration's signed terms take of its deposit, nothing for any other intent. A device that
+ * never saw the terms counts the least any are signed for.
+ */
+function signedFee(intent: SipaDeposit["intent"], stored: SipaDeposit | null | undefined): bigint {
+  if (intent !== "registration") return 0n
+  return BigInt(stored?.registrationFee ?? REGISTRATION_SWEEP_FEE)
 }
 
 function bigMax(a: bigint, b: bigint): bigint {

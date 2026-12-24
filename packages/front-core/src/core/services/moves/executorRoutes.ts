@@ -13,7 +13,7 @@ import {
   readHoldingRoute,
   readMultiStepRecoveries,
 } from "@obsidion/sdk"
-import type { EthUsdSource, HoldingRoute, VaultMoveBurn } from "@obsidion/sdk"
+import type { HoldingRoute, VaultMoveBurn } from "@obsidion/sdk"
 import {
   encodeFunctionData,
   erc20Abi,
@@ -37,6 +37,12 @@ export interface ExecutorRoute extends MoveRoute {
   executor: MultiStepExecutor
 }
 
+/** A move's quote on the executor, with the fee its burn pays. */
+export interface ExecutorQuote extends MoveQuote {
+  /** What the burn pays its source's fee jar, in the burned token. */
+  fee: bigint
+}
+
 /** The L1 reads the port makes. */
 export type ExecutorL1 = Pick<
   PublicClient,
@@ -44,16 +50,12 @@ export type ExecutorL1 = Pick<
   | "getBlockNumber"
   | "getBlock"
   | "readContract"
-  | "multicall"
   | "getContractEvents"
   | "simulateBlocks"
-  | "estimateMaxPriorityFeePerGas"
 >
 
 export interface ExecutorRoutesDeps {
   l1: ExecutorL1
-  /** Prices the relayer's tip. */
-  eth: EthUsdSource
 }
 
 /** Every vault move's memo is this long, whatever its nonce: it sizes a quote's route. */
@@ -151,7 +153,7 @@ async function releasedFunds(
 /** The executor's port over `deps.l1`. */
 export function executorRoutes(
   deps: ExecutorRoutesDeps,
-): MoveRoutes<Holding, ExecutorRoute, MoveQuote> {
+): MoveRoutes<Holding, ExecutorRoute, ExecutorQuote> {
   const { l1 } = deps
   return {
     ...l1MoveReads(l1),
@@ -166,17 +168,17 @@ export function executorRoutes(
       }
     },
 
-    // The executor charges no fee. The relayer's tip comes off the burn before the route runs.
+    // The move's fee comes off the burn before the route runs.
     quote: async (route, direction, amount) => {
       const quote = await quoteMove(l1, route.holding, {
         direction,
         amount,
-        eth: deps.eth,
         recoveryMemo: SIZING_MEMO,
       })
       return {
         routed: quote.routed,
-        relayerTip: quote.relayerTip,
+        relayerTip: 0n,
+        fee: quote.fee,
         conversionOut: quote.conversionOut,
         conversionMinOut: quote.conversionMinOut,
         expectedOut: quote.expectedOut,
@@ -189,7 +191,7 @@ export function executorRoutes(
     },
 
     build: (route, args, quote) => {
-      const { operation } = buildMove(route.holding, {
+      const { operation, measured } = buildMove(route.holding, {
         direction: args.direction,
         minOut: quote.minOut,
         conversionMinOut: quote.conversionMinOut,
@@ -197,14 +199,14 @@ export function executorRoutes(
         from: args.from,
         amount: args.amount,
         proverTip: 0n,
-        relayerTip: quote.relayerTip,
+        fee: quote.fee,
         recovery: args.recovery,
         recoveryMemo: encodeWithdrawalMemo({ vaultMove: { nonce: args.nonce } }),
       })
       return {
         target: route.holding.deployment.executor,
-        withdrawal: { multiStep: { operation, executor: route.executor } },
-        releaseTip: quote.relayerTip,
+        withdrawal: { multiStep: { operation, executor: route.executor, measured } },
+        fee: quote.fee,
       }
     },
 
@@ -267,12 +269,12 @@ export function executorRoutes(
       quote: async (from, to, amount) => {
         const quote = await quoteVaultSwap(l1, from.holding, to.holding, {
           amount,
-          eth: deps.eth,
           recoveryMemo: SIZING_MEMO,
         })
         return {
           routed: quote.routed,
-          relayerTip: quote.relayerTip,
+          relayerTip: 0n,
+          fee: quote.fee,
           conversionOut: quote.assetOut,
           conversionMinOut: quote.assetMinOut,
           expectedOut: quote.expectedOut,
@@ -284,7 +286,7 @@ export function executorRoutes(
 
       build: (from, to, args, quote) => {
         if (!quote.out) throw new WalletError("invariant", "a swap's quote has no floors out")
-        const { operation } = buildVaultSwap(from.holding, to.holding, {
+        const { operation, measured } = buildVaultSwap(from.holding, to.holding, {
           redeemMinOut: quote.out.minOut,
           baseMinOut: quote.out.conversionMinOut,
           assetMinOut: quote.conversionMinOut,
@@ -293,14 +295,14 @@ export function executorRoutes(
           from: args.from,
           amount: args.amount,
           proverTip: 0n,
-          relayerTip: quote.relayerTip,
+          fee: quote.fee,
           recovery: args.recovery,
           recoveryMemo: encodeWithdrawalMemo({ vaultMove: { nonce: args.nonce } }),
         })
         return {
           target: from.holding.deployment.executor,
-          withdrawal: { multiStep: { operation, executor: from.executor } },
-          releaseTip: quote.relayerTip,
+          withdrawal: { multiStep: { operation, executor: from.executor, measured } },
+          fee: quote.fee,
         }
       },
 

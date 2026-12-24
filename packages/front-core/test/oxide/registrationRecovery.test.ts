@@ -170,7 +170,7 @@ describe("registrationNeedsRefund", () => {
   })
 
   it("calls for a refund on the committed fee alone", () => {
-    // A fee under the relayer's sweep cut, and one the terms disagree with, both stand on their own.
+    // A fee under what the row demands, and one the terms disagree with, both stand on their own.
     expect(registrationNeedsRefund(RECORD, TERMS, true, SEEN, 20n * DAI)).toBe(true)
     expect(registrationNeedsRefund(RECORD, { ...TERMS, fee: String(3n * DAI) }, true, SEEN)).toBe(
       true,
@@ -179,14 +179,20 @@ describe("registrationNeedsRefund", () => {
     const unpriced = { ...TERMS, minDeposit: undefined }
     expect(registrationNeedsRefund({ ...RECORD, phase: "funded" }, unpriced, true, SEEN)).toBe(true)
     expect(registrationNeedsRefund(RECORD, unpriced, true, SEEN)).toBe(true)
-    // A legacy fee below the deployed sweep floor needs the refund however well the deposit covers.
-    const legacy = { ...RECORD, fee: "0" }
-    const legacyTerms = { ...TERMS, fee: "0", feeWaived: true }
-    expect(registrationNeedsRefund(legacy, legacyTerms, true, SEEN)).toBe(false)
-    expect(registrationNeedsRefund(legacy, legacyTerms, true, SEEN, DAI / 2n)).toBe(true)
-    expect(
-      registrationNeedsRefund({ ...legacy, fundedAt: 1 }, legacyTerms, true, SEEN, DAI / 2n),
-    ).toBe(true)
+  })
+
+  it.each([
+    ["none, on a row still unread", "0", undefined, false],
+    ["none, on a row that demands 0.5", "0", DAI / 2n, true],
+    ["none, on a row that demands nothing", "0", 0n, false],
+    ["0.5, on a row that demands 0.5", String(DAI / 2n), DAI / 2n, false],
+    ["0.5, on a row that demands nothing", String(DAI / 2n), 0n, false],
+  ])("judges a covered deposit at a committed fee of %s", (_, fee, rowFee, owed) => {
+    const record = { ...RECORD, fee }
+    const free = { ...TERMS, fee, minDeposit: String(DAI), feeWaived: true }
+    expect(registrationNeedsRefund(record, free, true, SEEN, rowFee)).toBe(owed)
+    const funded = { ...record, fundedAt: 1 }
+    expect(registrationNeedsRefund(funded, free, true, 0n, rowFee)).toBe(owed)
   })
 
   it("never flags a registration nobody promised the earned price", () => {

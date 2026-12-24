@@ -1,5 +1,3 @@
-import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
-import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { bestEffort } from "@obsidion/core/errors"
 import {
   deploymentSpotHoldings,
@@ -12,7 +10,7 @@ import {
   type SipaIntentName,
   type SpotHolding,
 } from "@obsidion/core/oxide"
-import { readSipaPortalTerms, type ObsidionWallet, type SipaPortalTerms } from "@obsidion/sdk"
+import { readSipaPortalTerms, type SipaPortalTerms } from "@obsidion/sdk"
 import type { Address, Chain, Hex, PublicClient, Transport } from "viem"
 import { rpcOriginChain } from "../core/services/crossChain/rpcOriginChain"
 import { ensNames, type EnsClient, type EnsNames } from "../core/services/ens"
@@ -110,15 +108,6 @@ export interface ChainReads {
    * theirs.
    */
   savingsPrices: QueryEntry<readonly SavingsPriceRead[]>
-  /**
-   * The broadcaster artifact of the instance at `address`. `instance`: the broadcaster's on-chain
-   * instance when the caller already read it.
-   */
-  broadcasterArtifact(
-    wallet: ObsidionWallet,
-    address: string | AztecAddress,
-    instance?: { currentContractClassId: { toString(): string } },
-  ): Promise<ContractArtifact>
   /** The L1's ENS client, or null when that chain has no ENS registry (a local chain). */
   ensClient(): EnsClient | null
   /** ENS primary names over {@link ensClient}, one entry per address. */
@@ -163,15 +152,14 @@ export function l1AddressActivities(
 }
 
 /**
- * The page's reads over the chain core's deployment, scans and broadcaster artifacts, and
- * `config`'s Savings. Each read is kept for the page unless its `stale` says otherwise, and its
- * next read reads a failed one again.
+ * The page's reads over the chain core's deployment and scans, and `config`'s Savings. Each read is
+ * kept for the page unless its `stale` says otherwise, and its next read reads a failed one again.
  */
 export function createChainReads(
   config: ChainReadsConfig,
   deps: ChainReadsDeps,
   core: Pick<ChainFacts, "oxideDeployment" | "tokenMetadata" | "txAmountCap"> &
-    Pick<ChainReads, "scans" | "broadcasterArtifact">,
+    Pick<ChainReads, "scans">,
 ): ChainReads {
   const { oxideDeployment: deployment } = core
   const { query, client, now } = deps
@@ -251,7 +239,6 @@ export function createChainReads(
       },
       poll: HOLDING_PRICE_EVERY_MS,
     })(),
-    broadcasterArtifact: core.broadcasterArtifact,
     ensClient: deps.ensClient,
     ensName: ensNames(query, () => reads.ensClient()),
     scans: core.scans,

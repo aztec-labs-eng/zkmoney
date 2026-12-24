@@ -12,15 +12,13 @@ import { FpcRefuelDeposits, SCAN_BLOCKS } from "../../../src/engine/fees/fpcRefu
 const FPC = { address: AztecAddress.fromBigIntUnsafe(0xfcn), artifact: {} as never }
 const SECRET = new Fr(7n)
 const SECRET_HASH = (await computeSecretHash(SECRET)).toString()
-/** The fee-per-gas the FPC's config sponsors at. */
-const FEES = new GasFees(10n ** 15n, 10n ** 15n)
-/** The least a deposit holds to pay for its claim at the FPC's own fee-per-gas. */
-const MIN_AMOUNT = claimFpcRefuelMaxFee(FEES)
-/** The L2 base fee, and the fee an unsponsored tx declares at it. */
+/** The L2 base fee, and the fees an unsponsored tx declares at it: the fixture's DA fee is zero. */
 const BASE_FEE = 10n ** 12n
-const MARKET_FEE = BASE_FEE * BigInt(FEE_MULTIPLIER)
+const MARKET = new GasFees(0n, BASE_FEE * BigInt(FEE_MULTIPLIER))
 /** The least a deposit holds to pay for its claim at the market fee. */
-const WORTH_AMOUNT = claimFpcRefuelMaxFee(new GasFees(MARKET_FEE, MARKET_FEE))
+const WORTH_AMOUNT = claimFpcRefuelMaxFee(MARKET)
+/** Enough to pay for a claim at any base fee a test sets. */
+const AMPLE_AMOUNT = WORTH_AMOUNT * 1_000n
 const HEAD = 200_000n
 const OLD_BLOCK = HEAD - SCAN_BLOCKS - 1_000n
 
@@ -106,18 +104,11 @@ describe("FpcRefuelDeposits", () => {
     expect(await leafOf(scan)).toBe(0n)
   })
 
-  it("claims a deposit that pays the market fee but not the FPC's, at no more than it holds", async () => {
+  it("claims a deposit that just pays the market fee at that fee, which is no more than it holds", async () => {
     const fixture = chain([{ block: OLD_BLOCK, index: 0n, amount: WORTH_AMOUNT }])
     const deposit = await firstDeposit(scanner(fixture, async () => 1n))
-    expect(deposit?.maxFeesPerGas.feePerL2Gas).toBeGreaterThanOrEqual(MARKET_FEE)
+    expect(deposit?.maxFeesPerGas).toEqual(MARKET)
     expect(claimFpcRefuelMaxFee(deposit!.maxFeesPerGas)).toBeLessThanOrEqual(WORTH_AMOUNT)
-  })
-
-  it("claims a deposit that pays the FPC's fee-per-gas at that fee, whatever the base fee", async () => {
-    const fixture = chain([{ block: OLD_BLOCK, index: 0n }])
-    fixture.state.baseFee = FEES.feePerL2Gas * 10n
-    const deposit = await firstDeposit(scanner(fixture, async () => 1n))
-    expect(deposit?.maxFeesPerGas).toEqual(FEES)
   })
 
   it("starts a later scan at the oldest open deposit", async () => {
@@ -179,7 +170,7 @@ type Deposit = {
   index: bigint
   /** The oldest L2 tip that holds its claim: "finalized" means finalized and latest. */
   consumed?: "finalized" | "latest"
-  /** By default, enough to pay for its claim at the FPC's fee-per-gas. */
+  /** By default, `AMPLE_AMOUNT` and its index. */
   amount?: bigint
   /** By default, the FPC's claim secret's: a skim deposit. */
   secretHash?: string
@@ -217,7 +208,7 @@ function chain(deposits: Deposit[]) {
         .map((deposit) => ({
           blockNumber: deposit.block,
           args: {
-            amount: deposit.amount ?? MIN_AMOUNT + deposit.index,
+            amount: deposit.amount ?? AMPLE_AMOUNT + deposit.index,
             secretHash: deposit.secretHash ?? SECRET_HASH,
             key: keyOf(deposit).toString(),
             index: deposit.index,
@@ -246,7 +237,7 @@ function chain(deposits: Deposit[]) {
     getCurrentMinFees: async () => new GasFees(0n, state.baseFee),
   }
   const claims = {
-    refuelConfig: async () => ({ claimSecret: SECRET, maxFeesPerGas: FEES }),
+    refuelConfig: async () => ({ claimSecret: SECRET }),
     claimNullifiers: async (_secret: Fr, messageHashes: readonly Fr[]) => [...messageHashes],
   }
   return { state, l1, node, claims }

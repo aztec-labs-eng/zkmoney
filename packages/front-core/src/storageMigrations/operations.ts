@@ -70,7 +70,7 @@ function legacyFailureCode(flow: string, error: string): ErrorCode | undefined {
   const window = flow === "paylink-claim" ? paylinkWindowRevert(error) : undefined
   if (window) return window === "notOpen" ? "paylink.windowNotOpen" : "paylink.windowClosed"
   if (/insufficient fee payer balance/i.test(error)) return "sponsorship.paused"
-  // `_assert_fee_within_max` in claim_fpc/src/main.nr.
+  // The refusal of a ClaimFPC that capped a batch's L2 fee.
   if (/gas settings exceed whitelist max_fee/i.test(error)) return "sponsorship.feesTooHigh"
   if (REGISTERED_RAIL_FLOWS.has(flow) && /allowance exhausted/i.test(error))
     return "sponsorship.allowanceExhausted"

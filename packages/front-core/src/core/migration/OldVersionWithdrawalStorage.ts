@@ -1,9 +1,10 @@
+import type { MigrationRelay } from "@obsidion/core/types"
 import type { IStorageAdapter } from "../storages/adapter"
 import { RecordStorage } from "./RecordStorage"
 
 const KEY_OLD_VERSION_WITHDRAWALS = "@obsidion/migration/old-version-withdrawals"
 
-/** One refund of a withdrawal, sent in a sponsored broadcast. */
+/** One refund of a withdrawal, asked of a relayer in a sponsored transaction. */
 export interface OldVersionRefund {
   /** The frozen portal that runs it on L1. */
   portal: string
@@ -11,27 +12,33 @@ export interface OldVersionRefund {
   ids: string[]
   /** The deposits it refunds, by Inbox leaf index and amount. */
   deposits?: { leafIndex: string; amount: string }[]
-  /** What it sends, net of the relayer's tip, in 18-decimal USD. */
+  /** What it sends, in 18-decimal USD. An older build saved it net of its relayer's tip. */
   usd: string
+  /** The L2 transaction that asked for it. */
   l2TxHash: string
-  /** When its broadcast was sent. */
+  /** When that transaction was sent. */
   sentAt?: number
+  /** Its relay request. Absent on a refund an older build broadcast. */
+  relay?: MigrationRelay
   /** Set once the portal ran it. */
   l1TxHash?: string
-  /** Its broadcast was dropped or reverted on L2, so it never runs and its funds stay to retry. */
+  /**
+   * Its transaction was dropped or reverted on L2, or its request expired unrun: it never runs,
+   * and its funds stay to retry.
+   */
   dropped?: boolean
 }
 
 /**
  * Old-version funds sent to an L1 address from zk.money. It is `sending` until its run sent its last
- * refund and the portal ran or L2 dropped each one, then `done`, or `failed` when none ran.
+ * refund and each one ran or was dropped, then `done`, or `failed` when none ran.
  */
 export interface OldVersionWithdrawal {
   id: string
   startTime: number
   to: string
-  /** What the relayers took, in 18-decimal USD. */
-  feeUsd: string
+  /** What an older build's relayers took from the refunds, in 18-decimal USD. */
+  feeUsd?: string
   /** The L1 block the run began at: no refund ran before it. */
   fromBlock: string
   refunds: OldVersionRefund[]

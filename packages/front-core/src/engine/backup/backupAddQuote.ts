@@ -3,7 +3,12 @@
  * stands against it. Amounts are in the fee token, an 18-decimal dollar token.
  */
 import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
-import type { FundingAmount } from "@obsidion/sdk"
+import {
+  addPasskeyGasLimit,
+  plainPayoutRelease,
+  withdrawalGasLimit,
+} from "@obsidion/l1-contracts/relay_gas.js"
+import { estimateRelayCharge, type FundingAmount, type RelayQuote } from "@obsidion/sdk"
 import type { WithdrawalRecord } from "../../core/services/bridge/types"
 import type { BackupRotationPhase, BackupRotationRecord } from "./backupRotations"
 import { withOperation, type OperationIndex } from "../operations/operations"
@@ -24,9 +29,9 @@ export const BACKUP_ADD_DELAYED_AFTER_MS = 15 * 60_000
 /** What an add charges. The credit that lands on the two-key account stays the user's. */
 export interface BackupAddFees {
   total: bigint
-  /** Every charge but the sweep tip; gas does not move them. */
+  /** Every charge but the row's sweep tip. */
   fixed: bigint
-  /** The sweep tip, which pays the sweep's Ethereum gas. */
+  /** The row's sweep tip: none on a row that pays its whole fee to the beneficiary. */
   network: bigint
 }
 
@@ -40,6 +45,22 @@ export function backupAddFees(
 
 /** The figures shown before the add starts. */
 export type BackupAddQuote = BackupAddFees
+
+/**
+ * The most an add charges the account's allowance at `quote`, in AZTEC base units: the release of
+ * its funding, which offers a faster add's `latencyTip`, and the sweep that adds the passkey.
+ */
+export function backupAddCharge(
+  quote: RelayQuote,
+  route: Parameters<typeof plainPayoutRelease>[0],
+  latencyTip?: bigint,
+): bigint {
+  const release = withdrawalGasLimit(plainPayoutRelease(route))
+  return (
+    estimateRelayCharge(quote, { gasLimit: release, waitsForProof: true, latencyTip }) +
+    estimateRelayCharge(quote, { gasLimit: addPasskeyGasLimit(route), waitsForProof: false })
+  )
+}
 
 /**
  * The most an add takes from paying to the last approval: the bound the delayed rule reads. The
@@ -59,19 +80,6 @@ export function backupAddTakesMs(
 /** A funding of the record went out and was not lost: the add has charged the user. */
 const charged = (record: Pick<BackupRotationRecord, "fundings">, ops: OperationIndex): boolean =>
   fundingInFlight(record, ops) || record.fundings.some((f) => fundingState(f, ops) === "swept")
-
-/**
- * The add waits, before charging anything, for its sweep to run again: the route check before
- * publishing and funding parked it.
- */
-export const waitsOnGas = (
-  record: Pick<BackupRotationRecord, "phase" | "attention" | "suspended" | "fundings">,
-  ops: OperationIndex,
-): boolean =>
-  record.phase === "attention" &&
-  record.attention === "route" &&
-  (record.suspended === "signed" || record.suspended === "published") &&
-  !charged(record, ops)
 
 /** Phases a paid add waits on the chain in, before the move asks for the last approval. */
 const WAITING: ReadonlySet<BackupRotationPhase> = new Set(["funded", "swept", "installed"])

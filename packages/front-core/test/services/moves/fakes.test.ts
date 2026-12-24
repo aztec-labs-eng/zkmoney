@@ -6,7 +6,6 @@ import { executorRoutes } from "../../../src/core/services/moves/executorRoutes"
 import { createWithdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import {
   DAI_PORTAL,
-  FEED,
   fakeAccount,
   fakeL1,
   frontAccount,
@@ -22,7 +21,7 @@ describe("frontAccount keeps the MovesAccount contract", () => {
   const amount = 1_000n * 10n ** 18n
   movesAccountContract({
     l1: () => fakeL1(),
-    routes: (l1) => executorRoutes({ l1: l1.client, eth: { feed: FEED } }),
+    routes: (l1) => executorRoutes({ l1: l1.client }),
     account: (l1) => {
       const now = () => BURNED_AT_MS
       const withdrawals = createWithdrawals({ db: openDatabase(memoryBackend()), now })
@@ -55,7 +54,7 @@ describe("fakeAccount keeps the MovesAccount contract", () => {
   const amount = 1_000n * 10n ** 18n
   movesAccountContract({
     l1: () => fakeL1(),
-    routes: (l1) => executorRoutes({ l1: l1.client, eth: { feed: FEED } }),
+    routes: (l1) => executorRoutes({ l1: l1.client }),
     account: (l1) => fakeAccount(l1, { [DAI_PORTAL]: 2n * amount }, () => BURNED_AT_MS),
     holding: VAULT_HOLDING,
     amount,

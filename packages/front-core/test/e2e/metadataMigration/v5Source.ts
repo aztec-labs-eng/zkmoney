@@ -5,7 +5,6 @@ import type { Address } from "viem"
 import { foundry } from "viem/chains"
 import type { OxideTokenSandbox } from "../../../../sdk/test/utils/oxide/oxideTokenSandbox.js"
 import type { SoftwareWebauthnKey } from "../../../../sdk/test/utils/wallet/softwareWebauthn.js"
-import { installEthUsdFeed } from "./fixture"
 import { startV5Bundle, type V5Bundle } from "./v5Bundle"
 import { fundAndFreezeV5Source, startV5Source } from "./v5Runner"
 
@@ -25,8 +24,6 @@ export async function prepareV5FrozenSource(
 ) {
   const { relayerWallet, l1Deployment: d } = sandbox.oxideStack
   const v5 = await startV5Source({ l1RpcUrl: L1_URL, underlying: d.testToken })
-  // The runner installs its own ETH/USD feed at the shared address. The destination's relayer reads the sandbox's.
-  await installEthUsdFeed(sandbox)
   const descriptors: FrozenDepositDescriptor[] = []
   let bundle: V5Bundle | undefined
   const stop = async () => {

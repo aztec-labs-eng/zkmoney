@@ -1,7 +1,7 @@
 /**
  * The withdrawal tracker: drives a withdrawal record through its phases by WATCHING chain, not by
- * talking to a relayer. oxide's relayer finalizes L2→L1 withdrawals headlessly (no status
- * endpoint), so the client only observes:
+ * talking to a relayer. A relayer of aztec-relay runs the release the burn's tx requested, so the
+ * client only observes:
  *
  *   submitting → l2_mined → awaiting_proven → finalizing_l1 → done
  *                                                           → recovered (the executor's `Recovered` in the release:
@@ -28,7 +28,7 @@
  * `failed` is reachable from a pre-mine local error (owned by the flow),
  * from a rejected/reverted paylink submission verified by its receipt,
  * or from a reorg-dropped burn (a `demoted` event
- * with `droppedBurn`, owned by the reorg layer). A post-mine stall (relayer not running, gas spike)
+ * with `droppedBurn`, owned by the reorg layer). A post-mine stall (no relayer running, gas spike)
  * surfaces as the derived, non-terminal `delayed` presentation (see
  * `isWithdrawalDelayed`) — never a false failure notification. Every write
  * here carries the record's `reorgEpoch`, so a demote racing a pass fences
@@ -48,6 +48,7 @@ import {
   fetchWithdrawalIds,
   STABLECOIN_TOKENS,
   type ObsidionWallet,
+  type RequestedRelay,
   type WithdrawalFinalizationReader,
 } from "@obsidion/sdk"
 import type { BridgeOutProviderId } from "@obsidion/sdk"
@@ -90,14 +91,16 @@ import type { WithdrawalPatch } from "./withdrawalTransition"
 export interface BurnTx {
   /** The finalization request of each withdrawal the tx makes. */
   finalizationRequests?: readonly Hex[]
+  /** The relay request the tx makes for each withdrawal's release. */
+  relays?: readonly RequestedRelay[]
   /** When the tx can no longer be included, ms. */
   expiresAtMs?: number
 }
 
 /**
  * Saves a burn's hash on its withdrawal and, when `operations` is given, on its operation too. A
- * burn that makes one withdrawal saves its finalization request, and every burn its expiry; a new
- * hash drops an older one's.
+ * burn that makes one withdrawal saves its finalization request and its release's relay request,
+ * and every burn its expiry; a new hash drops an older one's.
  */
 async function stampRecord(
   store: Withdrawals,
@@ -111,6 +114,7 @@ async function stampRecord(
   if (!(await store.get(localId, w)))
     throw new WalletError("invariant", `withdrawal: no record ${localId} to stamp`)
   const requests = tx?.finalizationRequests
+  const [relay] = tx?.relays?.length === 1 ? tx.relays : []
   await store.apply(
     localId,
     {
@@ -119,6 +123,11 @@ async function stampRecord(
         phase: "submitting",
         l2TxHash: txHash as Hex,
         finalizationRequest: requests?.length === 1 ? requests[0] : undefined,
+        relay: relay && {
+          requestId: relay.requestId,
+          deadline: Number(relay.deadline),
+          attempt: 0,
+        },
         expiresAtMs: tx?.expiresAtMs,
       },
     },

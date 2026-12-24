@@ -50,6 +50,8 @@ describe("estimateWithdrawalSpeedup", () => {
     expect(estimate.epoch).toBe(10)
     // Both ETAs run from the landing, 60 s out.
     expect(now + 60 + estimate.standardEtaSeconds).toBe(start(11) + 900)
+    // The same moment on the clock, which a faster release's deadline counts back from.
+    expect(estimate.standardAt).toBe(start(11) + 900)
     expect(now + 60 + estimate.tippedEtaSeconds).toBe(start(10) + 900)
     expect(estimate.speedupSeconds).toBe(EPOCH)
     expect(estimate.confidence).toBe("fallback")
@@ -147,6 +149,7 @@ describe("estimateWithdrawalSpeedup", () => {
     })
     expect(estimate.epoch).toBe(11)
     expect(now + 120 + estimate.standardEtaSeconds).toBe(start(12) + 900)
+    expect(estimate.standardAt).toBe(start(12) + 900)
     // Bound by epoch 10's full proof.
     expect(now + 120 + estimate.tippedEtaSeconds).toBe(start(11) + 900)
     expect(estimate.speedupSeconds).toBe(EPOCH)

@@ -36,9 +36,8 @@ export const chainReadsDeps = (l1RpcUrl = "http://l1.test"): ChainReadsDeps => (
   recordedRowToken: async ({ pinned }) => pinned.underlying as Address,
 })
 
-/** The chain core the reads are built over: its facts, scans in an in-memory database, no broadcaster. */
+/** The chain core the reads are built over: its facts, and scans in an in-memory database. */
 export const chainCore = (config: ChainFactsConfig, deps: ChainReadsDeps) => ({
   ...createChainFacts(config, { ...deps, liveProfilePortal: profileUnread }),
   scans: deploymentScans(deps.query, deps.client, openDatabase(memoryBackend())),
-  broadcasterArtifact: () => Promise.reject(new Error("no broadcaster")),
 })

@@ -1,17 +1,18 @@
 /**
  * The gross / fee / net split a withdrawal's detail sheet reads off the record. What is pinned is
  * the arithmetic and the encoding of each field, and the two records that carry no split at all:
- * one written without a tip, and one whose whole amount went to the tip.
+ * one written with neither a fee nor a tip, and one whose whole amount went to the tip.
  */
 import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
+  offersReleaseTip,
   swapWithdrawalAmounts,
   withdrawalAmounts,
 } from "../../../src/core/services/bridge/withdrawalAmounts"
 
-const TIP = WITHDRAW_RELAYER_TIP.toString()
+/** The 0.1 relayer tip the record of a burn that offered one carries. */
+const TIP = (10n ** 17n).toString()
 
 describe("withdrawalAmounts", () => {
   it("reads a 6-decimal token's record in its own decimals", () => {
@@ -35,9 +36,8 @@ describe("withdrawalAmounts", () => {
     })
 
     expect(a.grossAtomic).toBe(120000000000000000000n)
-    expect(a.tipAtomic).toBe(100000000000000000n)
     expect(a.proverTipAtomic).toBe(0n)
-    expect(a.feeAtomic).toBe(a.tipAtomic)
+    expect(a.feeAtomic).toBe(100000000000000000n)
     expect(a.netAtomic).toBe(a.grossAtomic - a.feeAtomic)
     expect(a.grossDisplay).toBe("120")
     expect(a.feeDisplay).toBe("0.1")
@@ -61,13 +61,28 @@ describe("withdrawalAmounts", () => {
     })
 
     expect(a.grossAtomic).toBe(120000000000000000000n)
-    expect(a.tipAtomic).toBe(100000000000000000n)
+    expect(a.feeAtomic).toBe(100000000000000000n)
     // A regression that re-parsed the raw strings would multiply by 10^18.
     expect(a.grossAtomic).not.toBe(parseUnits("120000000000000000000", 18))
-    expect(a.tipAtomic).not.toBe(parseUnits(TIP, 18))
+    expect(a.feeAtomic).not.toBe(parseUnits(TIP, 18))
   })
 
-  it("reports no fee and net = gross for a record written without a tip", () => {
+  it("splits a burn that offered no tip on its fee and its speed's price", () => {
+    const a = withdrawalAmounts({
+      tokenDecimals: 18,
+      amount: "120",
+      rawAmount: parseUnits("120", 18).toString(),
+      withdrawalFee: parseUnits("0.2", 18).toString(),
+      proverTip: parseUnits("0.4", 18).toString(),
+    })
+
+    expect(a.feeKnown).toBe(true)
+    expect(a.withdrawalFeeAtomic).toBe(parseUnits("0.2", 18))
+    expect(a.proverTipAtomic).toBe(parseUnits("0.4", 18))
+    expect([a.feeDisplay, a.netDisplay]).toEqual(["0.6", "119.4"])
+  })
+
+  it("reports no fee and net = gross for a record written with neither a fee nor a tip", () => {
     const a = withdrawalAmounts({
       tokenDecimals: 18,
       amount: "120",
@@ -75,7 +90,6 @@ describe("withdrawalAmounts", () => {
     })
 
     expect(a.feeKnown).toBe(false)
-    expect(a.tipAtomic).toBe(0n)
     expect(a.feeAtomic).toBe(0n)
     expect(a.netAtomic).toBe(a.grossAtomic)
   })
@@ -306,10 +320,34 @@ describe("swapWithdrawalAmounts", () => {
     expect(landed.estimate?.outDisplay).toBe("0.0302")
   })
 
-  it("reports the fee unknown on a record without the relayer tip", () => {
+  it("reports the fee unknown on a record with neither a fee nor a relayer tip", () => {
     const s = swapWithdrawalAmounts({ tokenDecimals: 18, ...swapRecord, relayerTip: undefined })!
 
     expect(s.feeKnown).toBe(false)
     expect(s.estimate).toBeUndefined()
+  })
+})
+
+describe("offersReleaseTip", () => {
+  const bridgeOut = {
+    provider: "across",
+    chainId: 8453,
+    chainName: "Base",
+    minReceived: "1",
+    acrossFee: "1",
+    nonce: `0x${"01".repeat(32)}`,
+    executor: `0x${"e0".repeat(20)}`,
+    refundTo: `0x${"f0".repeat(20)}`,
+  } as const
+
+  it.each([
+    ["a burn whose payload offers none", {}, false],
+    ["a zero tip", { relayerTip: "0", swapRelayerTip: "0" }, false],
+    ["a bridge-out that names none", { bridgeOut }, false],
+    ["a direct burn's tip", { relayerTip: TIP }, true],
+    ["a swapping release's tip", { swapRelayerTip: TIP }, true],
+    ["a bridge-out's tip", { bridgeOut: { ...bridgeOut, relayerTip: TIP } }, true],
+  ])("reads %s", (_, record, tipped) => {
+    expect(offersReleaseTip(record)).toBe(tipped)
   })
 })

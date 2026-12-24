@@ -1,12 +1,21 @@
 // @vitest-environment node
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
 import type { VaultMoveBurn } from "@obsidion/sdk"
 import { getAddress, type Hex } from "viem"
 import { describe, expect, it } from "vitest"
 import { executorMoveBurns, executorRoutes } from "../../../src/core/services/moves/executorRoutes"
 import type { MoveDirection } from "../../../src/engine/moves/moveTransition"
-import { DAI, FEED, fakeL1, RECOVERY_KEYS, releaseArgsOf, VAULT, VAULT_HOLDING } from "./fixtures"
+import {
+  DAI,
+  fakeL1,
+  FEE_JAR,
+  RECOVERY_KEYS,
+  releaseArgsOf,
+  VAULT,
+  VAULT_HOLDING,
+} from "./fixtures"
 import type { FakeL1 } from "./fixtures"
 import { moveRoutesContract, NONCE, sides } from "./moveRoutesContract"
 
@@ -16,7 +25,7 @@ const WITHDRAWAL = `0x${"5a".repeat(32)}` as Hex
 const OTHER_WITHDRAWAL = `0x${"6b".repeat(32)}` as Hex
 const RECIPIENT = getAddress(`0x${"0d".repeat(20)}`)
 
-const routesOver = (l1: FakeL1) => executorRoutes({ l1: l1.client, eth: { feed: FEED } })
+const routesOver = (l1: FakeL1) => executorRoutes({ l1: l1.client })
 
 describe("executorRoutes", () => {
   moveRoutesContract({
@@ -104,16 +113,40 @@ describe("executorRoutes", () => {
     },
   )
 
-  // Anyone can deposit to the move's commitment on its destination portal (ZKM-1969).
-  it("prices a move out's whole burn, the tip it pays in shares included", async () => {
+  // The fake vault's share redeems for 1.05, so 0.13 of a dollar is 0.1238... of a share, rounded up.
+  it.each([
+    { direction: "in", fee: 130_000_000_000_000_000n },
+    { direction: "out", fee: 123_809_523_809_523_810n },
+  ] as const)(
+    "quotes a move $direction its fee in the burned token, which the route does not keep",
+    async ({ direction, fee }) => {
+      const routes = routesOver(fakeL1())
+      const quote = await routes.quote(await routes.read(VAULT_HOLDING), direction, AMOUNT)
+      expect(quote).toMatchObject({ fee, relayerTip: 0n, routed: AMOUNT - fee })
+    },
+  )
+
+  it("prices a move out's whole burn, the fee it pays in shares included", async () => {
     const routes = routesOver(fakeL1())
     const route = await routes.read(VAULT_HOLDING)
     const out = await routes.quote(route, "out", AMOUNT)
-    expect(out.relayerTip).toBeGreaterThan(0n)
     expect(out.burnOut).toBeGreaterThan(out.expectedOut)
     expect(await routes.quote(route, "in", AMOUNT)).not.toHaveProperty("burnOut")
   })
 
+  it.each(["in", "out"] as const)(
+    "builds a move %s's burn that pays its quoted fee to the source's fee jar and tips no one",
+    async (direction) => {
+      const { routes, route, move } = await moveOn(direction)
+      const { fee } = await routes.quote(route, direction, AMOUNT)
+      const payload = decodeMultiStepPayload(move.withdrawal.multiStep.operation.userPayload)
+      expect(payload.relayerTip).toBe(0n)
+      expect(payload.transfers).toEqual([{ amount: fee, recipient: FEE_JAR }])
+      expect(move.fee).toBe(fee)
+    },
+  )
+
+  // Anyone can deposit to the move's commitment on its destination portal (ZKM-1969).
   it("reads the deposit its release's route made, not one another tx made to the commitment", async () => {
     const { l1, routes, route, move, source, destination, releasedIn } = await moveOn("in")
     await l1.deposit(destination, move.recipientCommitment, 9n)
