@@ -106,8 +106,8 @@ function retiredClaimFpc(
   address: string,
   meta: { config?: unknown; policyManifest?: unknown } | undefined,
 ): RetiredClaimFpcGeneration | undefined {
-  if (meta?.config != null) return { address, config: meta.config }
-  if (meta?.policyManifest != null) return { address, policyManifest: meta.policyManifest }
+  if (isRecord(meta?.config)) return { address, config: meta.config }
+  if (isRecord(meta?.policyManifest)) return { address, policyManifest: meta.policyManifest }
   return undefined
 }
 

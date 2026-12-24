@@ -34,12 +34,6 @@ function endpoint(value: string | undefined, label: string): string | undefined 
   return value.replace(/\/$/, "")
 }
 
-/** What a playground's NamePortal attestations name: a valid address that nothing deploys at. */
-const PLAYGROUND_NAME_PORTAL_RECIPIENT =
-  "0x1cefb84747ba0059959ce235b5ce0a3e00da7ede2302044834d109f7bb642e60"
-/** The latest timestamp a NameClaim deadline holds, so every playground account may migrate. */
-const PLAYGROUND_MIGRATION_CLAIM_DEADLINE = "4294967295"
-
 // Shell readers take fields with `jq -r .field`, which prints "null" for a missing one.
 const REQUIRED_TARGET_FIELDS = [
   "target",
@@ -112,6 +106,11 @@ export function resolveTarget(
     throw new Error("Invalid Oxide Portal")
   const region = env.PLYG_AWS_REGION || "eu-west-2"
   if (!/^[a-z]{2}-[a-z]+-\d$/.test(region)) throw new Error("Invalid playground AWS region")
+  // The Sepolia deployments a playground runs on fund the ClaimFPC of dev's inputs, which its address
+  // commits to.
+  const { claimFpcNamePortalRecipient, claimFpcMigrationClaimDeadline } = JSON.parse(
+    readFileSync(join(root, "targets/dev.json"), "utf8"),
+  )
   // Two adjacent ALB priorities per deployment. AWS reports a collision for the operator to resolve.
   const listenerPriority =
     1000 + (createHash("sha256").update(deployment).digest().readUInt32BE(0) % 24000) * 2
@@ -140,8 +139,8 @@ export function resolveTarget(
     zkmoneyApiUrl: null,
     listenerPriority,
     registrationMode: "test",
-    claimFpcNamePortalRecipient: PLAYGROUND_NAME_PORTAL_RECIPIENT,
-    claimFpcMigrationClaimDeadline: PLAYGROUND_MIGRATION_CLAIM_DEADLINE,
+    claimFpcNamePortalRecipient,
+    claimFpcMigrationClaimDeadline,
     l1RpcUrl: "https://ethereum-sepolia-rpc.publicnode.com",
     l1ChainId: 11155111,
     shared: { xmtpEnv: "dev" },
