@@ -20,7 +20,6 @@ import {
 import type { BridgeOutToken } from "@obsidion/sdk"
 import { parseUnits } from "viem"
 import { withdrawalLimitProblem } from "../../limits/withdrawalLimit"
-import type { WithdrawalParts } from "../../limits/withdrawalParts"
 import type { BridgeOutChoice } from "./bridgeOut"
 import {
   bridgeOutDecimals,
@@ -67,11 +66,6 @@ export interface WithdrawPlan {
   fresh: boolean
   /** Minutes until it lands, as the review estimated: the release, plus the bridge's on a bridge-out. */
   etaMinutes?: number
-  /**
-   * The burns it goes out as when one burn cannot hold it. The amounts above are then totals, and
-   * the tips and the fee in `route` are each burn's own.
-   */
-  parts?: WithdrawalParts
 }
 
 export type WithdrawStep = "etherfi" | "address" | "amount" | "gas" | "review" | "status"
