@@ -1,7 +1,7 @@
 /**
- * The protocol constants that only zk.money's code reads: the stealth resolution, the secp256k1 field limbs, the L1
- * operation calldata tiers and the relayer's priority fee cap. Their values equal Oxide's `oxide_lib/src/constants.nr`
- * at c6806ecc, where they were defined before the app moved out of Oxide.
+ * The protocol constants that only zk.money's code reads: the stealth resolution and the secp256k1 field limbs. Their
+ * values equal Oxide's `oxide_lib/src/constants.nr` at c6806ecc, where they were defined before the app moved out of
+ * Oxide.
  *
  * Two more copies exist: the `ZkMoneyConstants` Solidity library in packages/l1-contracts/solidity and the Noir module
  * in packages/contracts. A parity test pins all three to these values.
@@ -15,14 +15,3 @@ export const MAX_NONCE = 1000000
 export const K1_P_HI = 0xffffffffffffffffffffffffffffffffn
 /** The low 128 bits of the secp256k1 field modulus. */
 export const K1_P_LO = 0xfffffffffffffffffffffffefffffc2fn
-/** The cap on the priority fee a relayer quote or the migration subsidy pays: 0.1 gwei. */
-export const MAX_PRIORITY_FEE_WEI = 0x5f5e100n
-/** The fields of a broadcast L1 operation before its calldata. */
-export const L1_OPERATION_METADATA_FIELDS = 6
-/** The calldata fields of each Broadcaster size tier. */
-export const L1_OPERATION_CALLDATA_FIELDS_2K = 67
-export const L1_OPERATION_CALLDATA_FIELDS_4K = 133
-export const L1_OPERATION_CALLDATA_FIELDS_16K = 529
-export const L1_OPERATION_CALLDATA_FIELDS_32K = 1058
-export const L1_OPERATION_CALLDATA_FIELDS_64K = 2115
-export const L1_OPERATION_CALLDATA_FIELDS_128K = 4229

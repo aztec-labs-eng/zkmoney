@@ -17,10 +17,8 @@ import { NO_FROM, type BaseAccount } from "@aztec-labs/aztec.js/account"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import type { ExecutionPayload, TxHash } from "@aztec-labs/stdlib/tx"
-import { erc20Abi, hexToNumber, keccak256, parseUnits, toBytes, type Address, type Hex } from "viem"
+import { erc20Abi, keccak256, parseUnits, toBytes, type Address, type Hex } from "viem"
 import { generatePrivateKey } from "viem/accounts"
-import { RELAY_GAS_LIMITS } from "@obsidion/l1-contracts/relay_gas_limits.js"
-import { DEPLOY_AND_SWEEP_SELECTOR } from "@obsidion/l1-contracts/sipa_factory.js"
 import {
   SipaSelfResolver,
   buildSipaEvent,
@@ -36,14 +34,11 @@ import {
 import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
-  byAnyEntry,
-  relayEntry,
-  relayForwarderEntries,
-  type ClaimFpcRailPolicy,
+  type ClaimFpcRail,
 } from "../../src/feePaymentMethod/index.js"
 import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import { claimFpcSpendable, claimSponsorOf } from "../../src/services/claimFpc/claimSponsor.js"
+import { claimFpcSpendable } from "../../src/services/claimFpc/claimSponsor.js"
 import { noticeboardPostInteractions } from "../../src/services/noticeboard/noticeboard.js"
 import { L1_CHAIN_ID } from "../../src/utils/constants.js"
 import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
@@ -57,7 +52,7 @@ import {
   TEST_RAIL_REGISTRATION,
   type ClaimFPCFixture,
   fixtureRail,
-  getClaimFPCArtifact,
+  fixtureSponsor,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
   makeTestRegistrant,
@@ -98,9 +93,9 @@ describe("ClaimFPC: a deposit address's sponsored publish and sweep (e2e)", () =
   let relay: RelayFixture
   let fpc: ClaimFPCFixture
   /** The registration-gated rail a registered user's deposit addresses publish on. */
-  let depositRail: ClaimFpcRailPolicy
+  let depositRail: ClaimFpcRail
   /** The NameClaim-gated rail a sign-up's batches ride. */
-  let signUpRail: ClaimFpcRailPolicy
+  let signUpRail: ClaimFpcRail
   let resolver: SipaSelfResolver
   let day: number
   /** The user's deposit address: what its publishes announce and the relay sweeps. */
@@ -144,11 +139,11 @@ describe("ClaimFPC: a deposit address's sponsored publish and sweep (e2e)", () =
   /** The FPC calls that request the sweep of the test token from the user's undeployed address. */
   function sweepRelays() {
     const { l1Deployment } = sandbox.oxideStack
-    const sponsor = claimSponsorOf(depositRail, fpc.fpcAddress, fpc.fpcArtifact)
-    const plan = planSipaSweeps(sponsor.policy, {
+    const plan = planSipaSweeps({
       sipa: resolved.sipaAddress,
       deployed: false,
       sipaFactory: l1Deployment.depositSIPAFactory,
+      deployAndSweep: true,
       deployArgs: resolved.sipaArgs,
       intentData: resolved.intent.intentData,
       proofs: resolved.intent.proofs,
@@ -157,14 +152,14 @@ describe("ClaimFPC: a deposit address's sponsored publish and sweep (e2e)", () =
       gasLimit: (sweep) => depositSweepGasLimit({ chainId: BigInt(L1_CHAIN_ID.LOCAL), ...sweep }),
       maxRelays: 1,
     })
+    const sponsor = fixtureSponsor(fpc, TEST_RAIL_REGISTERED)
     return buildSponsoredRelays(sandbox.wallet, relay.l1, sponsor, plan.relays)
   }
 
-  const railBatch = (rail: ClaimFpcRailPolicy, owner: ObsidionAccount, calls: FunctionCall[]) => ({
+  const railBatch = (rail: ClaimFpcRail, owner: ObsidionAccount, calls: FunctionCall[]) => ({
     fpcAddress: fpc.fpcAddress,
     fpcArtifact: fpc.fpcArtifact,
     railId: rail.railId,
-    policy: rail.policy,
     user: owner.getAddress(),
     innerCalls: calls,
   })
@@ -179,7 +174,7 @@ describe("ClaimFPC: a deposit address's sponsored publish and sweep (e2e)", () =
     return (sent as { receipt: { txHash: TxHash } }).receipt.txHash
   }
 
-  const spendable = (rail: ClaimFpcRailPolicy, owner: ObsidionAccount) =>
+  const spendable = (rail: ClaimFpcRail, owner: ObsidionAccount) =>
     claimFpcSpendable(
       sandbox.wallet,
       fpc.fpcAddress,
@@ -216,29 +211,12 @@ describe("ClaimFPC: a deposit address's sponsored publish and sweep (e2e)", () =
     day = epochDay(await getChainTimestamp(node))
     resolved = await resolveSipa(user, NONCE)
 
-    // The rails of a deployment that sweeps deposit addresses: any call on both, and on the
-    // registered user's the FPC's relay forwarders with the one L1 function they may request.
     fpc = await setupClaimFPC(
       wallet,
       admin,
       sponsoredFeePaymentMethod,
       await makeTestClaimFpcConfig(
-        [
-          {
-            name: TEST_RAIL_REGISTERED,
-            gate: "registration",
-            entries: [
-              byAnyEntry(),
-              ...(await relayForwarderEntries(await getClaimFPCArtifact())),
-              relayEntry(
-                sandbox.oxideStack.l1Deployment.depositSIPAFactory,
-                hexToNumber(DEPLOY_AND_SWEEP_SELECTOR),
-                RELAY_GAS_LIMITS.DEPOSIT_SWEEP_CAP,
-              ),
-            ],
-          },
-          openRailSpec({ name: TEST_RAIL_REGISTRATION }),
-        ],
+        [openRailSpec({ gate: "registration" }), openRailSpec({ name: TEST_RAIL_REGISTRATION })],
         { relayLedger: relay.ledger.address },
       ),
     )

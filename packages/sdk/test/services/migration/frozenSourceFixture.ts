@@ -6,15 +6,15 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { FunctionCall, FunctionSelector, FunctionType } from "@aztec-labs/stdlib/abi"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
-import { RELAY_GAS_LIMITS } from "@obsidion/l1-contracts/relay_gas_limits.js"
 import type { Hex } from "viem"
+import type { L1Function } from "../../../src/feePaymentMethod/claimFpc/claimFpcConfig.js"
 import {
   FrozenMetadataMigrationSource,
   type FrozenRefundCandidate,
 } from "../../../src/services/migration/FrozenMetadataMigrationSource.js"
 import { migrationDirectCommitment } from "../../../src/services/migration/migrationDeposit.js"
 import { SipaSelfResolver } from "../../../src/services/sipa/sipaSelfResolve.js"
-import { GATE, migrationRailFixture, USER, type RelayedFunction } from "./migrationRailFixture.js"
+import { GATE, migrationRailFixture, USER } from "./migrationRailFixture.js"
 
 export const addr = (byte: string) => `0x${byte.repeat(20)}` as `0x${string}`
 export const ROUTE = {
@@ -26,13 +26,8 @@ export const OWNER = addr("0a")
 /** The amount of every batch a test plants. */
 export const AMOUNT = 100n
 const DAY = 20_000
-const REFUND_SELECTOR = 0x12345678
-/** The old portal's refund function, as the migration rail relays it. */
-export const REFUND: RelayedFunction = {
-  to: ROUTE.sourcePortal,
-  selector: REFUND_SELECTOR,
-  cap: RELAY_GAS_LIMITS.MIGRATION_CAP,
-}
+/** The old portal's refund function. */
+export const REFUND: L1Function = { target: ROUTE.sourcePortal, selector: "0x12345678" }
 
 /** The old portal's refund of `ids`, as the fake runtime proves it. */
 export const refundCall = (ids: string[]) => ({
@@ -60,7 +55,7 @@ export async function frozenSourceFixture(
   firstHash = 1,
   shared?: Awaited<ReturnType<typeof migrationRailFixture>>,
 ) {
-  const rail = shared ?? (await migrationRailFixture([REFUND], { firstHash }))
+  const rail = shared ?? (await migrationRailFixture({ relay: REFUND, firstHash }))
   const saved = new Map<string, MigrationFundingBatch>()
   const held = {
     candidates,

@@ -2,7 +2,7 @@ import type { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import type { ContractService } from "@obsidion/contracts"
 import { bestEffort, WalletError, type SponsorshipRefusalCode } from "@obsidion/core/errors"
 import { RAIL_REGISTERED } from "../feePaymentMethod/claimFpc/rails.js"
-import { loadClaimFpcPolicy } from "../services/claimFpc/claimSponsor.js"
+import { loadClaimFpcRail } from "../services/claimFpc/claimSponsor.js"
 import { sponsorEntrypoint } from "./sponsoredBatch.js"
 
 /**
@@ -27,7 +27,7 @@ export async function sponsorshipRefusal(
   if (!code) return undefined
   if (code === "sponsorship.allowanceExhausted") {
     const registered =
-      contracts && (await bestEffort("unknown", loadClaimFpcPolicy(contracts, RAIL_REGISTERED)))
+      contracts && (await bestEffort("unknown", loadClaimFpcRail(contracts, RAIL_REGISTERED)))
     if (
       !registered?.fpcAddress?.equals(payload.feePayer!) ||
       registered.rail.railId !== Number(entrypoint.args[0]!.toBigInt())

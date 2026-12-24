@@ -39,10 +39,12 @@ export interface SandboxExits {
 export async function setupSandboxExits(sandbox: OxideTokenSandbox): Promise<SandboxExits> {
   const { wallet, sponsoredFeePaymentMethod } = sandbox
   const relay = await setupRelease(sandbox)
-  const fpc = await setupExitFpc(wallet, sandbox.accounts[0]!, sponsoredFeePaymentMethod, {
-    relayLedger: relay.ledger.address,
-    oxideWithdrawers: [relay.oxideWithdrawer],
-  })
+  const fpc = await setupExitFpc(
+    wallet,
+    sandbox.accounts[0]!,
+    sponsoredFeePaymentMethod,
+    relay.ledger.address,
+  )
   await fundRelayBalance(sandbox, relay, fpc.fpcAddress, SANDBOX_RELAY_BALANCE)
 
   return {

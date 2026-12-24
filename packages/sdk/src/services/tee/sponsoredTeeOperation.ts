@@ -6,10 +6,8 @@
  *
  * Shape parity with the account-entrypoint variant, with two differences the
  * sponsored batch imposes:
- *   - calls are `FunctionCall` structs dispatched by the FPC, matched against
- *     its policy (the shipped single `ByAny` entry matches them all; class
- *     witnesses are still supplied so a per-call ByClass policy also matches),
- *     not an account `BatchCall`;
+ *   - calls are `FunctionCall` structs dispatched by the FPC, not an account
+ *     `BatchCall`;
  *   - capsules ride the ExecutionPayload tx-globally (`extraCapsules`) —
  *     they are keyed by (contract, slot), so per-call attachment was never
  *     load-bearing.
@@ -41,8 +39,6 @@ import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   type ClaimFpcGateWitness,
-  type ClaimFpcPolicy,
-  type ClassWitnessInput,
 } from "../../feePaymentMethod/index.js"
 import {
   encodeFinalizationRequests,
@@ -72,9 +68,8 @@ async function toCallAndCapsules(
 export interface SponsoredTeeOperationArgs {
   fpcAddress: AztecAddress
   fpcArtifact: ContractArtifact
-  /** The rail this batch rides and the policy that bounds it (`railByName`). */
+  /** The rail this batch rides (`railByName`). */
   railId: number
-  policy: ClaimFpcPolicy
   user: AztecAddress
   /** Owner of the intent capsule when the account authorizing the ops is not the paying `user`. */
   intentsAccount?: AztecAddress
@@ -86,17 +81,14 @@ export interface SponsoredTeeOperationArgs {
   /** Metadata (address preimage + nullifier hiding key) for deposits the batch spends. */
   resolveDepositSpendMetadata?: DepositSpendMetadataResolver
   additionalScopes?: AztecAddress[]
-  /** Class witnesses aligned with `operations` (undefined for ByAddress targets). */
-  operationClassWitnesses: (ClassWitnessInput | undefined)[]
   /** Account authorization riding the batch (authorize_intents); absent when the ops consume
    * intents an earlier batch authorized. */
-  accountCall?: { call: FunctionCall; classWitness: ClassWitnessInput }
+  accountCall?: FunctionCall
   /**
    * Non-token calls riding the batch that the TEE does not sign — oxide `submit`'s seam of the
    * same name (e.g. the FPC's relay of a sweep). They sit between the ops and
    * `publish_da` in BOTH the sim and finalized shapes; `collectTokenEffects` filters by token
-   * address, so they never reach the attestation. Matched by address, `BySelf` or `ByAny` — no
-   * class witness.
+   * address, so they never reach the attestation.
    */
   teeUnsignedInteractions?: ContractFunctionInteraction[]
   /**
@@ -146,7 +138,7 @@ export async function buildSponsoredTeeOperation(
   const { node } = ctx
   // Same gate as `buildTeeOperation`: flag on AND a caller-threaded operationId.
   const timingBench = readTimingBenchFlag() && ctx.operationId !== undefined
-  const { fpcAddress, fpcArtifact, user, tokenContract, operations, operationClassWitnesses } = args
+  const { fpcAddress, fpcArtifact, user, tokenContract, operations } = args
   if (operations.length === 0) {
     throw new Error("buildSponsoredTeeOperation called with no operations")
   }
@@ -182,26 +174,13 @@ export async function buildSponsoredTeeOperation(
       declared,
       finalizationData,
     })
-    const innerCalls: FunctionCall[] = []
-    const classWitnesses: (ClassWitnessInput | undefined)[] = []
+    const innerCalls: FunctionCall[] = args.accountCall ? [args.accountCall] : []
     const capsules: Capsule[] = []
-    const push = async (
-      interaction: ContractFunctionInteraction,
-      classWitness?: ClassWitnessInput,
-    ) => {
+    for (const interaction of [...operationCalls, ...tail, ...(publishDa ? [publishDa] : [])]) {
       const { call, capsules: callCapsules } = await toCallAndCapsules(interaction)
       innerCalls.push(call)
-      classWitnesses.push(classWitness)
       capsules.push(...callCapsules)
     }
-    if (args.accountCall) {
-      innerCalls.push(args.accountCall.call)
-      classWitnesses.push(args.accountCall.classWitness)
-    }
-    for (let i = 0; i < operationCalls.length; i++) {
-      await push(operationCalls[i]!, operationClassWitnesses[i])
-    }
-    for (const interaction of [...tail, ...(publishDa ? [publishDa] : [])]) await push(interaction)
     if (innerCalls.length + (publishDa ? 0 : 1) > MAX_SPONSORED_CALLS) {
       throw new Error(
         `sponsored TEE batch would need ${
@@ -213,11 +192,9 @@ export async function buildSponsoredTeeOperation(
       fpcAddress,
       fpcArtifact,
       railId: args.railId,
-      policy: args.policy,
       user,
       intentsAccount: args.intentsAccount,
       innerCalls,
-      classWitnesses,
       charge,
       intentHashes: args.intentHashes,
       combinedAuthWitness: args.combinedAuthWitness,

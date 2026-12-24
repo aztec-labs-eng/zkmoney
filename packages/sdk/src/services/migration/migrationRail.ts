@@ -62,7 +62,6 @@ export class UpgradeRail {
       fpcAddress: rail.fpcAddress,
       fpcArtifact: rail.fpcArtifact,
       railId: rail.railId,
-      policy: rail.policy,
       user: rail.user,
       innerCalls: [...batch.calls, ...requested.calls],
       charge: requested.charge,

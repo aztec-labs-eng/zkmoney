@@ -1,8 +1,8 @@
 /**
- * ClaimFPC e2e: how a rail's configuration binds, each case on an FPC of its own: an exhausted
+ * ClaimFPC e2e: how an FPC's configuration binds, each case on an FPC of its own: an exhausted
  * allowance and its refill, a batch that costs more than the whole allowance, a gate selector that
- * is not a gate, and a per-call policy. The subscription nullifier is siloed per instance, so the
- * user needs no subscription elsewhere.
+ * is not a gate, and a config the address does not commit to. The subscription nullifier is siloed
+ * per instance, so the user needs no subscription elsewhere.
  *
  * One of the ClaimFPC files that run side by side against one sandbox; see ./suite.ts.
  */
@@ -10,19 +10,17 @@ import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM, type BaseAccount } from "@aztec-labs/aztec.js/account"
 import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { Contract } from "@aztec-labs/aztec.js/contracts"
+import { poseidon2HashBytes } from "@aztec-labs/foundation/crypto/poseidon"
+import { encodeArguments } from "@aztec-labs/stdlib/abi"
+import { Capsule } from "@aztec-labs/stdlib/tx"
 import { type TestTokenContract, ClaimFPCContract } from "@obsidion/contracts"
 import {
-  KIND_BY_ADDRESS,
-  KIND_BY_CLASS,
-  type ClaimFpcRailPolicy,
-  type ClassWitnessInput,
+  type ClaimFpcRail,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
 } from "../../../src/feePaymentMethod/index.js"
 import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import type { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
-import type { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { TIMEOUT, getChainTimestamp } from "../../utils/index.js"
 import { warpSandboxTimeTo } from "../../../src/utils/helper.js"
 import {
@@ -36,27 +34,14 @@ import {
   openRailSpec,
   setupClaimFPC,
 } from "../../utils/claimFpc/claimFpcFixture.js"
-import {
-  BOOTSTRAP_PK,
-  NAME_HASH,
-  TRANSFER_AMOUNT,
-  buildAuthorizeIntentsCall,
-  buildSponsoredTransfer,
-  feeLimitOf,
-  s,
-  setupClaimFpcSuite,
-  txHashOf,
-} from "./suite.js"
+import { BOOTSTRAP_PK, NAME_HASH, feeLimitOf, s, setupClaimFpcSuite, txHashOf } from "./suite.js"
 
 describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   let wallet: ObsidionWalletTest
   let admin: BaseAccount
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let user: ObsidionAccount
-  let userAuthProvider: EcdsaK256AlphaAuthProvider
   let token: TestTokenContract
-  let accountContract: Contract
-  let accountWitness: ClassWitnessInput
 
   const sendOpts = () => ({
     from: NO_FROM,
@@ -68,7 +53,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   const publicCall = async () => (await token.methods.decimals().request()).calls[0]!
 
   /** The AZTEC `user` can still spend on `rail` of `fpc`. */
-  const spendableOn = async (fpc: ClaimFPCFixture, rail: ClaimFpcRailPolicy) => {
+  const spendableOn = async (fpc: ClaimFPCFixture, rail: ClaimFpcRail) => {
     const { result } = await ClaimFPCContract.at(fpc.fpcAddress, fpc.fpcArtifact, wallet)
       .methods.get_allowance(user.getAddress(), rail.railId)
       .simulate({ from: user.getAddress() })
@@ -78,7 +63,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   /** `user`'s subscription to `rail` of `fpc`, in a batch of `innerCalls`. */
   const subscribeTo = async (
     fpc: ClaimFPCFixture,
-    rail: ClaimFpcRailPolicy,
+    rail: ClaimFpcRail,
     batch: Partial<Parameters<typeof buildClaimSubscribePayload>[0]> = {},
   ) => {
     const { witness } = await makeNameClaimWitness(user.getAddress(), NAME_HASH, BOOTSTRAP_PK)
@@ -86,7 +71,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       fpcAddress: fpc.fpcAddress,
       fpcArtifact: fpc.fpcArtifact,
       railId: rail.railId,
-      policy: rail.policy,
       user: user.getAddress(),
       innerCalls: [await noopCall()],
       gate: nameClaimGate(witness),
@@ -97,30 +81,20 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   /** A sponsored batch of `user` on `rail` of `fpc` that carries `innerCalls`. */
   const sponsorOn = async (
     fpc: ClaimFPCFixture,
-    rail: ClaimFpcRailPolicy,
+    rail: ClaimFpcRail,
     innerCalls?: Parameters<typeof buildClaimSponsorPayload>[0]["innerCalls"],
   ) =>
     buildClaimSponsorPayload({
       fpcAddress: fpc.fpcAddress,
       fpcArtifact: fpc.fpcArtifact,
       railId: rail.railId,
-      policy: rail.policy,
       user: user.getAddress(),
       innerCalls: innerCalls ?? [await noopCall()],
     })
 
   beforeAll(async () => {
     await setupClaimFpcSuite({ fourRailFpc: false })
-    ;({
-      wallet,
-      admin,
-      sponsoredFeePaymentMethod,
-      user,
-      userAuthProvider,
-      token,
-      accountContract,
-      accountWitness,
-    } = s)
+    ;({ wallet, admin, sponsoredFeePaymentMethod, user, token } = s)
   }, TIMEOUT)
 
   it(
@@ -225,60 +199,40 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   )
 
   it(
-    "sponsors a per-call policy's committed calls and refuses anything else",
+    "runs only on the config its address commits to",
     async () => {
-      // The whitelist shape, end to end, on its own FPC (the subscription nullifier is siloed per
-      // instance, so the same user can subscribe again).
       const fpc = await setupClaimFPC(
         wallet,
         admin,
         sponsoredFeePaymentMethod,
-        await makeTestClaimFpcConfig([
-          {
-            name: TEST_RAIL_REGISTERED,
-            gate: "nameClaim",
-            entries: [
-              {
-                kind: KIND_BY_ADDRESS,
-                target: token.address.toField(),
-                selector: (await token.methods.transfer.selector()).toField(),
-                max_gas_limit: 0n,
-              },
-              {
-                kind: KIND_BY_CLASS,
-                target: accountWitness.classId,
-                selector: (await accountContract.methods.authorize_intents!.selector()).toField(),
-                max_gas_limit: 0n,
-              },
-            ],
-          },
-        ]),
+        await makeTestClaimFpcConfig([openRailSpec()]),
       )
       const rail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
-      const { call, intentHash, combinedWitness } = await buildSponsoredTransfer(
-        user,
-        userAuthProvider,
-        40,
-        TRANSFER_AMOUNT,
-        fpc.fpcAddress,
-      )
-      const payload = await subscribeTo(fpc, rail, {
-        innerCalls: [await buildAuthorizeIntentsCall(intentHash), call],
-        classWitnesses: [accountWitness, undefined],
-        intentHashes: [intentHash],
-        combinedAuthWitness: combinedWitness,
-      })
-      const sent = await wallet.sendTx(payload, sendOpts())
-      expect(await spendableOn(fpc, rail)).toBe(rail.allowance - (await feeLimitOf(txHashOf(sent))))
+      const { config: richer } = await makeTestClaimFpcConfig([
+        openRailSpec({ allowance: rail.allowance * 100n }),
+      ])
+      const refusal = /config differs from the one the address commits to/
 
-      // Nothing else dispatches: the call has no committed entry, so the builder refuses before
-      // simulation. The circuit refuses the same call with `call not whitelisted`.
+      const contract = ClaimFPCContract.at(fpc.fpcAddress, fpc.fpcArtifact, wallet)
       await expect(
-        sponsorOn(fpc, rail, [
-          (await token.methods.mint_to_private(user.getAddress(), 1n).request()).calls[0]!,
-        ]),
-      ).rejects.toThrow(/policy has no entry/i)
+        contract.methods.store_config(richer).simulate({ from: NO_FROM }),
+      ).rejects.toThrow(refusal)
+
+      // A user controls their own PXE, so nothing it holds is proof: a capsule that rides the batch
+      // hides the stored config, and the circuit checks what it reads.
+      const store = fpc.fpcArtifact.functions.find(({ name }) => name === "store_config")!
+      const forged = await subscribeTo(fpc, rail)
+      forged.capsules.push(
+        new Capsule(
+          fpc.fpcAddress,
+          await poseidon2HashBytes(Buffer.from("CLAIM_FPC_CONFIG")),
+          encodeArguments(store, [richer]),
+        ),
+      )
+      await expect(wallet.sendTx(forged, sendOpts())).rejects.toThrow(refusal)
+
+      await wallet.sendTx(await subscribeTo(fpc, rail), sendOpts())
     },
-    TIMEOUT,
+    TIMEOUT * 2,
   )
 })

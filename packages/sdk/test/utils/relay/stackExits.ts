@@ -21,7 +21,7 @@ import { depositRelayBalance, fundedL1Client } from "./relayFixture.js"
 import { EXIT_RAIL_ALLOWANCE, exitSponsor, readExitOffer, setupExitFpc } from "./sponsoredExit.js"
 
 /** A bridge of the stack, as its manifest serves it. */
-type StackBridge = Pick<OxideEnvTuple, "portal" | "relayLedger" | "relayVault" | "oxideWithdrawer">
+type StackBridge = Pick<OxideEnvTuple, "portal" | "relayLedger" | "relayVault">
 
 export interface StackExits {
   /** `user`'s sponsor: it subscribes `user` in its first batch, and spends the allowance after. */
@@ -57,12 +57,7 @@ export async function setupStackExits(
     throw new Error("the bridges relay through more than one ledger and vault")
   }
   const relayLedger = AztecAddress.fromStringUnsafe(ledger)
-  const fpc = await setupExitFpc(wallet, admin, sponsoredFeePaymentMethod, {
-    relayLedger,
-    oxideWithdrawers: [
-      ...new Set(bridges.map((b) => served(b.oxideWithdrawer, "oxideWithdrawer").toLowerCase())),
-    ] as Address[],
-  })
+  const fpc = await setupExitFpc(wallet, admin, sponsoredFeePaymentMethod, relayLedger)
 
   const l1 = await fundedL1Client()
   const aztec = (await wallet.node.getL1ContractAddresses()).feeJuiceAddress.toString() as Address

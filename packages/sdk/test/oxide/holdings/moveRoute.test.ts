@@ -136,6 +136,7 @@ describe("a move's measured release", () => {
     conversion: ConversionKind,
     tokens: { dai: Address; share: Address; asset: Address },
     direction: "in" | "out",
+    chainId = 1,
   ) => {
     const fixture = vaultHolding(conversion)
     const holding: Holding = {
@@ -145,6 +146,7 @@ describe("a move's measured release", () => {
     }
     const client = {
       ...fakeChain(),
+      getChainId: async () => chainId,
       readContract: async (read: { address: Address; functionName: string }) => {
         const answers: Record<string, unknown> = {
           [`${getAddress(tokens.share)}.asset`]: tokens.asset,
@@ -229,4 +231,31 @@ describe("a move's measured release", () => {
     expect((await built(conversion, tokens, "in")).measured).toBeUndefined()
     expect((await built(conversion, tokens, "out")).measured).toBeUndefined()
   })
+
+  it.each([
+    {
+      name: "a stand-in of Sky's vault",
+      conversion: "DaiUsds",
+      tokens: { dai: DAI, share: VAULT, asset: USDS },
+      releases: ["SAVINGS_ENTRY", "SAVINGS_EXIT"],
+    },
+    {
+      name: "a stand-in with no conversion",
+      conversion: "None",
+      tokens: { dai: DAI, share: VAULT, asset: DAI },
+      releases: ["SAVINGS_ENTRY", "SAVINGS_EXIT"],
+    },
+    {
+      name: "a mainnet fork's steakUSDC",
+      ...STEAK,
+      releases: ["STEAKUSDC_ENTRY", "STEAKUSDC_EXIT"],
+    },
+  ] as const)(
+    "names $releases for $name on another chain",
+    async ({ conversion, tokens, releases }) => {
+      const [entry, exit] = releases
+      expect((await built(conversion, tokens, "in", 31337)).measured).toBe(entry)
+      expect((await built(conversion, tokens, "out", 31337)).measured).toBe(exit)
+    },
+  )
 })

@@ -2,7 +2,6 @@
  * A frozen source opened for a withdrawal, over the rail fixture's fakes. Its destination publishes
  * no migration route, which a withdrawal never needs.
  */
-import type { Address } from "viem"
 import type { FrozenRefundCandidate } from "../../../src/services/migration/FrozenMetadataMigrationSource.js"
 import { FrozenWithdrawalSource } from "../../../src/services/migration/FrozenWithdrawalSource.js"
 import { addr, OWNER, REFUND, refundCall } from "./frozenSourceFixture.js"
@@ -18,17 +17,14 @@ export const deposit = (id: string, amount: bigint) => ({
 
 /**
  * The source holds `candidates`, less those in `held.refunded`, whose refund ran on L1. Its rail
- * relays only the old portal's refund, and its refunds call `target`. A source that runs beside
- * another one of the account takes the rail they share as `shared`.
+ * relays only the old portal's refund. A source that runs beside another one of the account takes
+ * the rail they share as `shared`.
  */
 export async function frozenWithdrawalFixture(
   candidates: FrozenRefundCandidate[],
-  {
-    target = REFUND.to,
-    shared,
-  }: { target?: Address; shared?: Awaited<ReturnType<typeof migrationRailFixture>> } = {},
+  { shared }: { shared?: Awaited<ReturnType<typeof migrationRailFixture>> } = {},
 ) {
-  const rail = shared ?? (await migrationRailFixture([REFUND]))
+  const rail = shared ?? (await migrationRailFixture({ relay: REFUND }))
   const held = { candidates, waiting: 0n, refunded: new Set<string>() }
   const source = new FrozenWithdrawalSource({
     owner: OWNER,
@@ -46,7 +42,7 @@ export async function frozenWithdrawalFixture(
           (sum, id) => sum + BigInt(held.candidates.find((c) => c.id === id)!.amount),
           0n,
         ),
-        call: { ...refundCall(ids), to: target },
+        call: refundCall(ids),
       }),
       refunded: async (ids: string[]) => ids.every((id) => held.refunded.has(id)),
     },

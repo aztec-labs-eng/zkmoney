@@ -20,7 +20,7 @@ function fixture() {
         generation: { depositSIPAFactory: "0x01" },
         rollupVersion: 5n,
       },
-      migration: { user: AztecAddress.ZERO, policy: {} },
+      migration: { user: AztecAddress.ZERO },
     } as never)
   return { make }
 }

@@ -14,42 +14,29 @@ import { DEFAULT_CONTRACTS, getHardcodedArtifact, type ContractService } from "@
 import type { ErrorCode } from "@obsidion/core/errors"
 import { describe, expect, it } from "vitest"
 import {
-  buildClaimFpcPolicy,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
-  serializeClaimFpcPolicyManifest,
 } from "../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
-import { byAnyEntry } from "../../src/feePaymentMethod/claimFpc/policyEntries.js"
 import {
   RAIL_REGISTERED,
   RAIL_REGISTRATION,
   RAIL_VOUCHER,
 } from "../../src/feePaymentMethod/claimFpc/rails.js"
 import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
+import { TEST_RAIL_TERMS, testClaimFpcConfigJson } from "../utils/claimFpc/testClaimFpcConfig.js"
 
 const FPC = AztecAddress.fromNumberUnsafe(0xf9c)
 const USER = AztecAddress.fromNumberUnsafe(0xa11ce)
-const policy = await buildClaimFpcPolicy([byAnyEntry()], AztecAddress.fromNumberUnsafe(0x1ed9e7))
-const TERMS = {
-  allowance: 500n * 10n ** 18n,
-  refillPeriod: 86_400n,
-  maxAztecPerGas: 10n ** 15n,
-  maxPriorityAztecPerGas: 10n ** 14n,
-  maxRelayTip: 10n ** 19n,
-  maxLatencyTip: 10n ** 20n,
-}
 
-/** The deployment's rails in `rail_id` order, as its manifest publishes them. */
+/** The deployment's rails, in `rail_id` order. */
 const RAILS = [
   { name: RAIL_REGISTRATION, gate: "nameClaim" },
   { name: RAIL_REGISTERED, gate: "registration" },
   { name: RAIL_VOUCHER, gate: "none" },
 ] as const
-const manifest = serializeClaimFpcPolicyManifest(
-  RAILS.map((rail) => ({ ...rail, ...TERMS, policy })),
-)
+const config = await testClaimFpcConfigJson([...RAILS])
 const contracts = {
-  getContractRecord: async () => ({ address: FPC, meta: { policyManifest: manifest } }),
+  getContractRecord: async () => ({ address: FPC, meta: { config } }),
 } as unknown as ContractService
 
 const REFUSALS = {
@@ -74,7 +61,10 @@ const SHORT_BUDGET = 1_000_000n
  * Its batches have `budget` to pay their fee with, by default more than a whole tx costs.
  */
 class FailingWallet extends ObsidionWallet {
-  constructor(private readonly failure: Error, private readonly budget = TERMS.allowance) {
+  constructor(
+    private readonly failure: Error,
+    private readonly budget = TEST_RAIL_TERMS.allowance,
+  ) {
     const info = { l1ChainId: 1, rollupVersion: 1, txsLimits: { gas: { daGas: 1e6, l2Gas: 1e7 } } }
     const node = {
       getPredictedMinFees: async () => [FEES],
@@ -102,7 +92,6 @@ const batch = async (railId: number, entrypoint: "sponsor" | "subscribe") => {
     fpcAddress: FPC,
     fpcArtifact: await getHardcodedArtifact(DEFAULT_CONTRACTS.claimFpc),
     railId,
-    policy,
     user: USER,
     innerCalls: [
       FunctionCall.from({

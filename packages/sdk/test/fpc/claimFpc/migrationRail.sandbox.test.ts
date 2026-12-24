@@ -9,7 +9,7 @@ import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { ClaimFPCContract, type TestTokenContract } from "@obsidion/contracts"
 import {
-  type ClaimFpcRailPolicy,
+  type ClaimFpcRail,
   type MigrationWitness,
   buildClaimSubscribePayload,
 } from "../../../src/feePaymentMethod/index.js"
@@ -38,7 +38,7 @@ describe("ClaimFPC: migration rail (e2e)", () => {
   let wallet: ObsidionWalletTest
   let token: TestTokenContract
   let fpc: ClaimFPCFixture
-  let rail: ClaimFpcRailPolicy
+  let rail: ClaimFpcRail
 
   /** `account` subscribing to the migration rail on `witness`, with one no-op call. */
   const subscribe = async (account: ObsidionAccount, witness: MigrationWitness) =>
@@ -47,7 +47,6 @@ describe("ClaimFPC: migration rail (e2e)", () => {
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
         railId: rail.railId,
-        policy: rail.policy,
         user: account.getAddress(),
         innerCalls: [(await token.methods.noop().request()).calls[0]!],
         gate: migrationGate(witness),

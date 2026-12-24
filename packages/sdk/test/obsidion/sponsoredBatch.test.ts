@@ -7,19 +7,16 @@ import { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import { describe, expect, it } from "vitest"
 import {
-  buildClaimFpcPolicy,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   claimFpcBatchTerms,
   type ClaimFpcGateWitness,
 } from "../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
-import { byAnyEntry } from "../../src/feePaymentMethod/claimFpc/policyEntries.js"
 import { affordableGas, sponsorEntrypoint } from "../../src/obsidion/sponsoredBatch.js"
 
 const FPC = AztecAddress.fromNumberUnsafe(0xf9c)
 const USER = AztecAddress.fromNumberUnsafe(0xa11ce)
 const fpcArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.claimFpc)
-const policy = await buildClaimFpcPolicy([byAnyEntry()], AztecAddress.fromNumberUnsafe(0x1ed9e7))
 
 const transfer = FunctionCall.from({
   name: "transfer",
@@ -41,7 +38,7 @@ const REGISTRATION_GATE: ClaimFpcGateWitness = {
 }
 
 describe("the terms of a sponsored batch", () => {
-  const opts = { fpcAddress: FPC, fpcArtifact, policy, user: USER, innerCalls: [transfer] }
+  const opts = { fpcAddress: FPC, fpcArtifact, user: USER, innerCalls: [transfer] }
 
   it.each([
     ["a sponsor batch with a charge", 2, 12_345n * 10n ** 18n],

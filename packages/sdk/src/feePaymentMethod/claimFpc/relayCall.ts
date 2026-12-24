@@ -1,9 +1,7 @@
 /**
  * A relay request as a ClaimFPC batch carries it: the FPC's `relay_<n>_fields` call, which checks
- * the request against the rail's policy and caps and then asks the ledger to relay it.
+ * the request against the rail and then asks the ledger to relay it.
  */
-import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   type ContractArtifact,
@@ -15,26 +13,14 @@ import {
   getFunctionReturnType,
 } from "@aztec-labs/stdlib/abi"
 import { toRequestRelayCall, type RelayRequestParams } from "@aztec-relay/relay-lib"
-import type { Address } from "viem"
+import { isAddressEqual, numberToHex } from "viem"
 
 import { identifyRelayRequest, type IdentifiedRelayRequest } from "../../relay/relayRequest.js"
-import {
-  KIND_RELAY,
-  type ClaimFpcPolicy,
-  type ClaimFpcPolicyMerkleProof,
-  type ClaimFpcRailTerms,
-} from "./claimSponsoredCall.js"
-
-/** What a relay request is checked against: a rail's policy and its caps. */
-export interface ClaimFpcRelayRail extends ClaimFpcRailTerms {
-  railId: number
-  policy: ClaimFpcPolicy
-}
+import type { ClaimFpcRail } from "./claimFpcConfig.js"
 
 /** Why the FPC would refuse a relay request. The wallet waits, or asks for less. */
 export type ClaimFpcRelayRefusal =
-  | "notWhitelisted"
-  | "gasLimit"
+  | "otherCall"
   | "gasPrice"
   | "priorityGasPrice"
   | "relayTip"
@@ -55,39 +41,26 @@ export interface ClaimFpcRelayCall extends IdentifiedRelayRequest {
   charge: bigint
 }
 
-/** The `RELAY` leaf of the function `selector` of the L1 contract `target`, if the policy has one. */
-export function claimFpcRelayLeaf(
-  policy: ClaimFpcPolicy,
-  target: Address,
-  selector: number,
-): ClaimFpcPolicyMerkleProof | undefined {
-  const targetField = EthAddress.fromString(target).toField()
-  const selectorField = new Fr(BigInt(selector))
-  return policy.witnesses.find(
-    ({ entry }) =>
-      entry.kind === KIND_RELAY &&
-      entry.target.equals(targetField) &&
-      entry.selector.equals(selectorField),
-  )
+/** Whether `rail` relays the L1 function `selector` of `target`. */
+export function claimFpcRelays(
+  { relay }: Pick<ClaimFpcRail, "relay">,
+  { target, selector }: Pick<RelayRequestParams, "target" | "selector">,
+): boolean {
+  if (!relay) return true
+  return isAddressEqual(relay.target, target) && Number(relay.selector) === selector
 }
 
 /** Throws the refusal the FPC's `relay_max_cost` would make, before anything is proven. */
-function assertWithinRail(
-  rail: ClaimFpcRelayRail,
-  leaf: ClaimFpcPolicyMerkleProof | undefined,
-  params: RelayRequestParams,
-): asserts leaf is ClaimFpcPolicyMerkleProof {
+function assertWithinRail(rail: ClaimFpcRail, params: RelayRequestParams): void {
   const refuse = (reason: ClaimFpcRelayRefusal, what: string): never => {
-    throw new ClaimFpcRelayRefusedError(reason, `rail ${rail.railId} refuses the relay: ${what}`)
+    throw new ClaimFpcRelayRefusedError(reason, `rail "${rail.name}" refuses the relay: ${what}`)
   }
-  if (!leaf) {
-    return refuse(
-      "notWhitelisted",
-      `no entry for ${params.target}:0x${params.selector.toString(16).padStart(8, "0")}`,
+  if (!claimFpcRelays(rail, params)) {
+    refuse(
+      "otherCall",
+      `it relays only ${rail.relay?.target}:${rail.relay?.selector}, not ` +
+        `${params.target}:${numberToHex(params.selector, { size: 4 })}`,
     )
-  }
-  if (params.gasLimit > leaf.entry.max_gas_limit) {
-    refuse("gasLimit", `gas limit ${params.gasLimit} above the cap ${leaf.entry.max_gas_limit}`)
   }
   if (params.maxAztecPerGas > rail.maxAztecPerGas) {
     refuse("gasPrice", `${params.maxAztecPerGas} per gas above the cap ${rail.maxAztecPerGas}`)
@@ -121,18 +94,17 @@ export interface ClaimFpcRelayRequest extends IdentifiedRelayRequest {
 interface ClaimFpcRelayOpts {
   fpcAddress: AztecAddress
   fpcArtifact: ContractArtifact
-  rail: ClaimFpcRelayRail
+  rail: ClaimFpcRail
   params: RelayRequestParams
 }
 
 /**
  * The FPC function that requests the relay of `params` on `rail`. Throws a
- * `ClaimFpcRelayRefusedError` for a request the rail's policy or caps refuse.
+ * `ClaimFpcRelayRefusedError` for a request the rail refuses.
  */
 export function claimFpcRelayRequest(opts: ClaimFpcRelayOpts): ClaimFpcRelayRequest {
   const { fpcAddress, fpcArtifact, rail, params } = opts
-  const leaf = claimFpcRelayLeaf(rail.policy, params.target, params.selector)
-  assertWithinRail(rail, leaf, params)
+  assertWithinRail(rail, params)
 
   const ledgerCall = toRequestRelayCall(params)
   const name = ledgerCall.method.replace("request_relay_", "relay_")
@@ -141,7 +113,7 @@ export function claimFpcRelayRequest(opts: ClaimFpcRelayOpts): ClaimFpcRelayRequ
   return {
     ...identifyRelayRequest(fpcAddress, params),
     abi,
-    args: [rail.railId, leaf, ...ledgerCall.args],
+    args: [rail.railId, ...ledgerCall.args],
   }
 }
 

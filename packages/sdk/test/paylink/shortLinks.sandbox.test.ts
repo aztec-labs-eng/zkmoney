@@ -53,10 +53,8 @@ describe("short links (e2e)", () => {
       fpcAddress: v.fpc.fpcAddress,
       fpcArtifact: v.fpc.fpcArtifact,
       railId: v.registeredRail.railId,
-      policy: v.registeredRail.policy,
       user,
       innerCalls,
-      classWitnesses: [],
     })
     return sandbox.wallet.sendTx(payload, {
       from: NO_FROM,

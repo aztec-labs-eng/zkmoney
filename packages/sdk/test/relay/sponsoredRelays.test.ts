@@ -5,12 +5,6 @@ import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
 
-import { buildClaimFpcPolicy } from "../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
-import {
-  byAnyEntry,
-  relayEntry,
-  relayForwarderEntries,
-} from "../../src/feePaymentMethod/claimFpc/policyEntries.js"
 import { ClaimFpcRelayRefusedError } from "../../src/feePaymentMethod/claimFpc/relayCall.js"
 import {
   priceRelay,
@@ -24,24 +18,15 @@ import {
   planSponsoredRelays,
   type PlannedRelay,
   type RelayQuote,
+  type RelaySponsor,
 } from "../../src/relay/sponsoredRelays.js"
+import { makeTestClaimFpcConfig, openRailSpec } from "../utils/claimFpc/testClaimFpcConfig.js"
 
 const FPC = AztecAddress.fromNumberUnsafe(0xf9c)
-const LEDGER = AztecAddress.fromNumberUnsafe(0x1ed9e7)
 const TARGET = "0x00000000000000000000000000000000deadbeef"
 const SELECTOR = 0x12345678
-const GAS_CAP = 500_000n
 const CHAIN_NOW = 1_800_000_000n
-
-const fpcArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.claimFpc)
-const policy = await buildClaimFpcPolicy(
-  [
-    byAnyEntry(),
-    ...(await relayForwarderEntries(fpcArtifact)),
-    relayEntry(TARGET, SELECTOR, GAS_CAP),
-  ],
-  LEDGER,
-)
+const AZTEC = 10n ** 18n
 
 const inputs: RelayQuoteInputs = {
   baseFee: 2_000_000_000n,
@@ -54,11 +39,14 @@ const plain = priceRelay(inputs, { waitsForProof: false, withLatencyTip: false }
 /** What a relayer takes at the same fees: the least the wallet may offer. */
 const least = relayerPrice(inputs, { withLatencyTip: false })
 
-const sponsor = {
+/** A rail that relays any L1 call, with room above the quote. */
+const sponsor: RelaySponsor = {
   fpcAddress: FPC,
-  fpcArtifact,
+  fpcArtifact: await getHardcodedArtifact(DEFAULT_CONTRACTS.claimFpc),
+  config: (await makeTestClaimFpcConfig([openRailSpec()])).config,
   railId: 1,
-  policy,
+  name: "registered",
+  gate: "registration",
   allowance: 10n ** 24n,
   refillPeriod: 86_400n,
   maxAztecPerGas: plain.maxAztecPerGas * 4n,
@@ -148,9 +136,9 @@ describe("planSponsoredRelays", () => {
     expect(plan.charge).toBe(cost(gasLimit, { ...plain, relayTip }))
   })
 
-  it("stops raising at the entry's gas cap and the rail's tip cap", async () => {
-    const plan = await planSponsoredRelays(sponsor, quote, [{ ...relay(400_000n), attempt: 9 }])
-    expect(plan.charge).toBe(cost(GAS_CAP, { ...plain, relayTip: sponsor.maxRelayTip }))
+  it("stops raising the tip at the rail's cap", async () => {
+    const plan = await planSponsoredRelays(sponsor, quote, [{ ...relay(400_000n), attempt: 8 }])
+    expect(plan.charge).toBe(cost(1_200_000n, { ...plain, relayTip: sponsor.maxRelayTip }))
   })
 
   it("offers the rail's caps where they leave less room than the quote", async () => {
@@ -160,9 +148,12 @@ describe("planSponsoredRelays", () => {
       maxPriorityAztecPerGas: least.maxPriorityAztecPerGas,
       maxRelayTip: least.relayTip,
     }
-    for (const attempt of [0, 3]) {
+    for (const [attempt, gasLimit] of [
+      [0, 400_000n],
+      [3, 700_000n],
+    ] as const) {
       const plan = await planSponsoredRelays(tight, quote, [{ ...relay(400_000n), attempt }])
-      expect(plan.charge).toBe(cost(attempt === 0 ? 400_000n : GAS_CAP, least))
+      expect(plan.charge).toBe(cost(gasLimit, least))
     }
   })
 
@@ -180,25 +171,37 @@ describe("planSponsoredRelays", () => {
     }
   })
 
-  it("refuses a call the rail's policy has no entry for", async () => {
+  it("refuses any other call on a rail that relays one", async () => {
+    const sweepOnly = { ...sponsor, relay: { target: TARGET, selector: "0x12345678" } } as const
+    await expect(planSponsoredRelays(sweepOnly, quote, [relay(100_000n)])).resolves.toBeDefined()
     const other: PlannedRelay = { call: { to: TARGET, data: "0x87654321" }, gasLimit: 1n }
-    await expect(planSponsoredRelays(sponsor, quote, [other])).rejects.toSatisfy(
-      (error) => error instanceof ClaimFpcRelayRefusedError && error.reason === "notWhitelisted",
+    await expect(planSponsoredRelays(sweepOnly, quote, [other])).rejects.toSatisfy(
+      (error) => error instanceof ClaimFpcRelayRefusedError && error.reason === "otherCall",
     )
   })
 })
 
 describe("estimateRelayCharge", () => {
+  const precondition = { message: `0x${"0a".repeat(32)}` as Hex }
+  const latency = { tip: 5n * AZTEC, deadline: CHAIN_NOW + 600n }
+
   it.each([
-    ["at once", undefined],
-    ["after a proof", { message: `0x${"0a".repeat(32)}` as Hex }],
-  ])("is what a request that runs %s is charged for a call without args", async (_, wait) => {
-    const bare: PlannedRelay = {
-      call: { to: TARGET, data: "0x12345678" },
-      gasLimit: 100_000n,
-      precondition: wait,
-    }
-    const { charge } = await planSponsoredRelays(sponsor, quote, [bare])
-    expect(estimateRelayCharge(quote, { gasLimit: 100_000n, waitsForProof: !!wait })).toBe(charge)
-  })
+    ["runs at once", {}],
+    ["waits for a proof", { precondition }],
+    ["tips the prover of its checkpoint", { precondition, latency }],
+  ] satisfies [string, Partial<PlannedRelay>][])(
+    "covers a request that %s, its args and the batch's L2 fee",
+    async (_, request) => {
+      const gasLimit = 255_000n
+      const call = { to: TARGET, data: `0x12345678${"ab".repeat(800)}` } as const
+      const { charge } = await planSponsoredRelays(sponsor, quote, [{ call, gasLimit, ...request }])
+      const estimate = estimateRelayCharge(quote, {
+        gasLimit,
+        waitsForProof: "precondition" in request,
+        latencyTip: "latency" in request ? latency.tip : undefined,
+      })
+      expect(estimate).toBeGreaterThanOrEqual(charge + 4n * AZTEC)
+      expect(estimate).toBeLessThanOrEqual((charge * 21n) / 20n + 5n * AZTEC)
+    },
+  )
 })

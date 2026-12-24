@@ -26,7 +26,7 @@ import {
 } from "@obsidion/l1-contracts/multi_step/index.js"
 import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { AcrossAdapterAbi } from "@obsidion/l1-contracts/artifacts.js"
-import type { MeasuredRelease } from "@obsidion/l1-contracts/relay_gas.js"
+import { daiPayoutRelease, type MeasuredRelease } from "@obsidion/l1-contracts/relay_gas.js"
 import { predictRecoveryEscrow } from "@obsidion/l1-contracts/recovery_escrow.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import type { WithdrawOperation } from "@oxide/oxide-client/l2_operations.js"
@@ -78,7 +78,7 @@ export interface ExecutorBridgeOut {
   payload: MultiStepPayload
   /** The escrow Across refunds, at `bridgeRefundEscrowAddress`. */
   refundEscrow: BridgeRefundEscrow
-  /** The release the route was measured as: a USDT bridge-out of mainnet DAI alone. */
+  /** The release the route was measured as: mainnet DAI's, by the token it bridges. */
   measured: MeasuredRelease | undefined
 }
 
@@ -122,8 +122,11 @@ export function buildExecutorBridgeOut(
     operation,
     payload: decodeMultiStepPayload(operation.userPayload),
     refundEscrow,
-    measured:
-      args.token === "USDT" ? measuredRoute(deployment, MAINNET_DAI, "BRIDGE_OUT_USDT") : undefined,
+    measured: measuredRoute(
+      deployment,
+      MAINNET_DAI,
+      daiPayoutRelease({ coin: args.token, bridged: true }),
+    ),
   }
 }
 

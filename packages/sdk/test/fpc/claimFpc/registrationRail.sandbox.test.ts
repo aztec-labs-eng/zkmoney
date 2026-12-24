@@ -22,7 +22,7 @@ import {
 import { claimFpcRegistrationSubscribed } from "../../../src/services/migration/migrationBootstrap.js"
 import { bootstrapKeyProof } from "../../../src/feePaymentMethod/claimFpc/bootstrapKeyWitness.js"
 import {
-  type ClaimFpcRailPolicy,
+  type ClaimFpcRail,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   padIntentHashes,
@@ -31,6 +31,7 @@ import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import type { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
 import type { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { TIMEOUT } from "../../utils/index.js"
+import { registerSponsorFpc } from "../../../src/services/claimFpc/claimSponsor.js"
 import {
   linkAnnounceInteraction,
   linkAnnounceInteractions,
@@ -44,7 +45,6 @@ import {
 } from "../../../src/services/paylink/link/linkRecord.js"
 import {
   type ClaimFPCFixture,
-  classWitnessFor,
   fixtureRail,
   makeTestClaimFpcConfig,
   makeTestRegistrant,
@@ -74,9 +74,9 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   let fpc: ClaimFPCFixture
   let fpcContract: ClaimFPCContract
   let accountArtifact: ContractArtifact
-  let sponsoredRail: ClaimFpcRailPolicy
-  let messageRail: ClaimFpcRailPolicy
-  let messageRailAlt: ClaimFpcRailPolicy
+  let sponsoredRail: ClaimFpcRail
+  let messageRail: ClaimFpcRail
+  let messageRailAlt: ClaimFpcRail
   let contractService: ContractService
 
   beforeAll(async () => {
@@ -109,7 +109,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
 
     const noopCall = async () => (await token.methods.noop().request()).calls[0]!
 
-    const hasAllowance = async (who: ObsidionAccount, rail: ClaimFpcRailPolicy) =>
+    const hasAllowance = async (who: ObsidionAccount, rail: ClaimFpcRail) =>
       Boolean(
         (
           await fpcContract.methods
@@ -147,10 +147,8 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
           railId: messageRail.railId,
-          policy: messageRail.policy,
           user: msgUser.getAddress(),
           innerCalls: [authorizeCall, call],
-          classWitnesses: [await classWitnessFor(await msgUser.getContractInstance()), undefined],
           intentHashes,
           combinedAuthWitness: combinedWitness,
           gate: registrationGate(msgRegistrant, { leafIndex }),
@@ -188,10 +186,8 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
           railId: messageRailAlt.railId,
-          policy: messageRailAlt.policy,
           user: fresh.account.getAddress(),
           innerCalls,
-          classWitnesses: [],
           gate: registrationGate(registrant, { leafIndex }),
         })
 
@@ -233,10 +229,8 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
           railId: messageRailAlt.railId,
-          policy: messageRailAlt.policy,
           user: fresh.account.getAddress(),
           innerCalls,
-          classWitnesses: [],
           gate: registrationGate(registrant, { leafIndex }),
         })
 
@@ -277,10 +271,8 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
           railId: messageRailAlt.railId,
-          policy: messageRailAlt.policy,
           user: fresh.account.getAddress(),
           innerCalls,
-          classWitnesses: [],
           gate: registrationGate(registrant, { leafIndex }),
         })
 
@@ -300,13 +292,12 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         // repeat on either rail fails, even for another L2 address.
         const registrant = makeTestRegistrant()
         const { leafIndex } = await deliverRegistrationMessage(registrant)
-        const subscribe = async (rail: ClaimFpcRailPolicy, account: ObsidionAccount) =>
+        const subscribe = async (rail: ClaimFpcRail, account: ObsidionAccount) =>
           wallet.sendTx(
             await buildClaimSubscribePayload({
               fpcAddress: fpc.fpcAddress,
               fpcArtifact: fpc.fpcArtifact,
               railId: rail.railId,
-              policy: rail.policy,
               user: account.getAddress(),
               innerCalls: [await noopCall()],
               gate: registrationGate(registrant, { leafIndex }),
@@ -314,7 +305,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
             sendOptsFor(account),
           )
         // The wallet reads each rail's subscription from chain by the key alone.
-        const subscribed = (rail: ClaimFpcRailPolicy) =>
+        const subscribed = (rail: ClaimFpcRail) =>
           claimFpcRegistrationSubscribed(
             wallet.node,
             fpc.fpcAddress,
@@ -355,7 +346,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         const { leafIndex } = await deliverRegistrationMessage(registrant)
         const subscribe = async (
           on: ClaimFPCFixture,
-          rail: ClaimFpcRailPolicy,
+          rail: ClaimFpcRail,
           gate: ReturnType<typeof registrationGate>,
         ) => {
           const { account } = await freshFundedUser()
@@ -364,7 +355,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
               fpcAddress: on.fpcAddress,
               fpcArtifact: on.fpcArtifact,
               railId: rail.railId,
-              policy: rail.policy,
               user: account.getAddress(),
               innerCalls: [await noopCall()],
               gate,
@@ -399,7 +389,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
               fpcAddress: fpc.fpcAddress,
               fpcArtifact: fpc.fpcArtifact,
               railId: messageRailAlt.railId,
-              policy: messageRailAlt.policy,
               user: stranger.account.getAddress(),
               innerCalls: [await noopCall()],
               gate: registrationGate(registrant, { leafIndex }),
@@ -426,7 +415,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
               fpcAddress: fpc.fpcAddress,
               fpcArtifact: fpc.fpcArtifact,
               railId: messageRailAlt.railId,
-              policy: messageRailAlt.policy,
               user: claimant.account.getAddress(),
               innerCalls: [await noopCall()],
               gate: registrationGate(mine, { leafIndex }),
@@ -450,7 +438,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
               fpcAddress: fpc.fpcAddress,
               fpcArtifact: fpc.fpcArtifact,
               railId: sponsoredRail.railId,
-              policy: sponsoredRail.policy,
               user: stranger.account.getAddress(),
               innerCalls: [await noopCall()],
               gate: registrationGate(msgRegistrant, { leafIndex: msgLeafIndex }),
@@ -476,7 +463,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
           railId: messageRailAlt.railId,
-          policy: messageRailAlt.policy,
           user: user.getAddress(),
           innerCalls: [await noopCall()],
         }
@@ -522,10 +508,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         )
         const restored = await freshWallet.createObsidionAccount(msgSecret, msgProvider)
         expect(restored.getAddress().toString()).toBe(msgUser.getAddress().toString())
-        await freshWallet.registerContract(
-          (await wallet.node.getContract(fpc.fpcAddress))!,
-          fpc.fpcArtifact,
-        )
+        await registerSponsorFpc(freshWallet, fpc)
         await freshWallet.registerContract(
           (await wallet.node.getContract(token.address))!,
           token.artifact,
@@ -549,7 +532,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
             fpcAddress: fpc.fpcAddress,
             fpcArtifact: fpc.fpcArtifact,
             railId: messageRail.railId,
-            policy: messageRail.policy,
             user: restored.getAddress(),
             innerCalls: [await noopCall()],
           }),

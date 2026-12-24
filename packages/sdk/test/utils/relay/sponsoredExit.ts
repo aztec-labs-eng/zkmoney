@@ -1,28 +1,25 @@
 /**
- * What a sponsored exit needs from a test ClaimFPC: a rail that relays a burn's release, a user's
- * sponsor on it, and the offer the release request is priced at.
+ * What a sponsored exit needs from a test ClaimFPC: a rail that pays for a burn and its release, a
+ * user's sponsor on it, and the offer the release request is priced at.
  */
 import type { BaseAccount } from "@aztec-labs/aztec.js/account"
 import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { RELAY_GAS_LIMITS } from "@obsidion/l1-contracts/relay_gas_limits.js"
+import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
 import type { PortalDomain } from "@oxide/oxide-lib/types.js"
-import { keccak256, toBytes, type Address } from "viem"
+import { keccak256, toBytes } from "viem"
 import { generatePrivateKey } from "viem/accounts"
 
 import {
-  OXIDE_WITHDRAW_SELECTOR,
-  byAnyEntry,
-  relayEntry,
-  relayForwarderEntries,
+  claimFpcConfigHash,
   type ClaimFpcRailTerms,
-  type ClaimFpcWhitelistEntry,
-} from "../../../src/feePaymentMethod/index.js"
+  type ParsedClaimFpcConfig,
+} from "../../../src/feePaymentMethod/claimFpc/claimFpcConfig.js"
 import type { ObsidionWallet } from "../../../src/obsidion/ObsidionWallet.js"
 import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import { readRelayQuote } from "../../../src/relay/index.js"
 import {
-  claimSponsorOf,
   hasClaimFpcAllowance,
   registerSponsorFpc,
   type ClaimSponsorContext,
@@ -31,7 +28,7 @@ import type { ReleaseOffer } from "../../../src/services/withdrawal/planWithdraw
 import {
   AZTEC,
   TEST_RAIL_REGISTERED,
-  fixtureRail,
+  fixtureSponsor,
   getClaimFPCArtifact,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
@@ -39,78 +36,60 @@ import {
   openRailSpec,
   setupClaimFPC,
   type ClaimFPCFixture,
-  type TestClaimFpcConfig,
 } from "../claimFpc/claimFpcFixture.js"
-
-/** aztec-relay as an exit's ClaimFPC names it. */
-export interface ExitRelay {
-  /** The ledger the FPC's relay requests go to. */
-  relayLedger: AztecAddress
-  /** Each `OxideWithdrawer` a release may target. */
-  oxideWithdrawers: readonly Address[]
-}
 
 /** What a user spends on the exit rail per day: its batches' fee limits and its releases' max costs. */
 export const EXIT_RAIL_ALLOWANCE = 20_000n * AZTEC
 
-/**
- * A rail's policy when its batches exit to L1: any call, the FPC's relay forwarders, and a release
- * through each of `oxideWithdrawers`.
- */
-export async function exitRailEntries(
-  oxideWithdrawers: readonly Address[],
-): Promise<ClaimFpcWhitelistEntry[]> {
-  return [
-    byAnyEntry(),
-    ...(await relayForwarderEntries(await getClaimFPCArtifact())),
-    ...oxideWithdrawers.map((withdrawer) =>
-      relayEntry(withdrawer, OXIDE_WITHDRAW_SELECTOR, RELAY_GAS_LIMITS.WITHDRAWAL_CAP),
-    ),
-  ]
-}
-
-/** The config of a ClaimFPC whose one rail takes any call and relays a release through `relay`. */
-async function exitFpcConfig(
-  relay: ExitRelay,
+/** The config of a ClaimFPC whose one rail relays any L1 call through `relayLedger`. */
+const exitFpcConfig = (
+  relayLedger: AztecAddress,
   terms: Partial<ClaimFpcRailTerms> = {},
-): Promise<TestClaimFpcConfig> {
-  const spec = openRailSpec({ allowance: EXIT_RAIL_ALLOWANCE, ...terms })
-  return makeTestClaimFpcConfig(
-    [{ ...spec, entries: await exitRailEntries(relay.oxideWithdrawers) }],
-    { relayLedger: relay.relayLedger },
-  )
-}
+): Promise<ParsedClaimFpcConfig> =>
+  makeTestClaimFpcConfig([openRailSpec({ allowance: EXIT_RAIL_ALLOWANCE, ...terms })], {
+    relayLedger,
+  })
 
 /**
- * Deploys a ClaimFPC that sponsors exits through `relay`, and bridges it fee juice. Its releases
- * need a relay balance on the ledger, which the caller deposits. `deployer` holds fee juice.
+ * Deploys a ClaimFPC that sponsors exits, and bridges it fee juice. Its releases need a relay
+ * balance on `relayLedger`, which the caller deposits. `deployer` holds fee juice.
  */
 export async function setupExitFpc(
   wallet: ObsidionWalletTest,
   deployer: BaseAccount,
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod,
-  relay: ExitRelay,
+  relayLedger: AztecAddress,
   terms?: Partial<ClaimFpcRailTerms>,
 ): Promise<ClaimFPCFixture> {
   return setupClaimFPC(
     wallet,
     deployer,
     sponsoredFeePaymentMethod,
-    await exitFpcConfig(relay, terms),
+    await exitFpcConfig(relayLedger, terms),
   )
 }
 
-/** The fixture of the ClaimFPC that {@link setupExitFpc} deployed at `fpcAddress` for `relay`. */
+/**
+ * The ClaimFPC that {@link setupExitFpc} deployed at `fpcAddress`. Undefined where the node holds none
+ * there with this checkout's class and config.
+ */
 export async function exitFpcAt(
+  node: Pick<AztecNode, "getContract">,
   fpcAddress: AztecAddress,
-  relay: ExitRelay,
-  terms?: Partial<ClaimFpcRailTerms>,
-): Promise<ClaimFPCFixture> {
-  return {
-    fpcAddress,
-    fpcArtifact: await getClaimFPCArtifact(),
-    ...(await exitFpcConfig(relay, terms)),
-  }
+  relayLedger: AztecAddress,
+): Promise<ClaimFPCFixture | undefined> {
+  const [instance, fpcArtifact, { config, rails }] = await Promise.all([
+    node.getContract(fpcAddress),
+    getClaimFPCArtifact(),
+    exitFpcConfig(relayLedger),
+  ])
+  const [{ id }, configHash] = await Promise.all([
+    getContractClassFromArtifact(fpcArtifact),
+    claimFpcConfigHash(fpcArtifact, config),
+  ])
+  return instance?.currentContractClassId.equals(id) && instance.immutablesHash.equals(configHash)
+    ? { fpcAddress, fpcArtifact, config, rails }
+    : undefined
 }
 
 /**
@@ -122,11 +101,7 @@ export async function exitSponsor(
   fpc: ClaimFPCFixture,
   user: AztecAddress,
 ): Promise<ClaimSponsorContext> {
-  const sponsor = claimSponsorOf(
-    fixtureRail(fpc, TEST_RAIL_REGISTERED),
-    fpc.fpcAddress,
-    fpc.fpcArtifact,
-  )
+  const sponsor = fixtureSponsor(fpc, TEST_RAIL_REGISTERED)
   await registerSponsorFpc(wallet, sponsor)
   if (await hasClaimFpcAllowance(wallet, fpc.fpcAddress, fpc.fpcArtifact, user, sponsor.railId)) {
     return sponsor
