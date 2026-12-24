@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IERC4626} from "@oz/interfaces/IERC4626.sol";
+import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {AcrossAdapter} from "@periphery/adapters/AcrossAdapter.sol";
 import {ERC4626Adapter} from "@periphery/adapters/ERC4626Adapter.sol";
 import {PortalDepositAdapter} from "@periphery/adapters/PortalDepositAdapter.sol";
@@ -29,6 +30,9 @@ contract WithdrawalRouteRelayGasTest is WithdrawalRelayFixture {
   /// The Uniswap V3 pool a move out of a USDC vault swaps back to DAI through.
   uint24 internal constant POOL_FEE_100 = 100;
   IAcrossSpokePool internal constant ACROSS_SPOKE_POOL = IAcrossSpokePool(0x5c7BCd6E7De5423a257D81B442095A1a6ced35C5);
+  uint256 internal constant BASE_CHAIN_ID = 8453;
+  address internal constant BASE_USDC = 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913;
+  uint8 internal constant BASE_USDC_DECIMALS = 6;
   uint256 internal constant BNB_CHAIN_ID = 56;
   address internal constant BNB_USDT = 0x55d398326f99059fF775485246999027B3197955;
   uint8 internal constant BNB_USDT_DECIMALS = 18;
@@ -44,6 +48,7 @@ contract WithdrawalRouteRelayGasTest is WithdrawalRelayFixture {
   uint256 internal constant EXIT_MIN_USDS = 2200e18;
   uint256 internal constant EXIT_STEAKUSDC = 2000e18;
   uint256 internal constant BRIDGED_DAI = 2495e18;
+  uint256 internal constant USDC_MIN_OUT = 2470e6;
   uint256 internal constant USDT_MIN_OUT = 2460e6;
 
   OxidePortal internal sUsdsPortal;
@@ -229,39 +234,70 @@ contract WithdrawalRouteRelayGasTest is WithdrawalRelayFixture {
     assertGe(SUSDS.balanceOf(address(sUsdsPortal)), PORTAL_HOLDINGS + minShares, "the portal gets the shares");
   }
 
+  function test_GivenAUsdcBridgeOut_ThenTheWithdrawalHoldsItsLimit() external {
+    _measureBridgeOut(
+      "USDC bridge-out on Across",
+      _psmStep(USDC_MIN_OUT, address(acrossAdapter)),
+      _acrossDeposit(USDC, BASE_CHAIN_ID, BASE_USDC, BASE_USDC_DECIMALS),
+      USDC_MIN_OUT,
+      RelayGasLimits.WITHDRAWAL_BRIDGE_OUT_USDC
+    );
+  }
+
   function test_GivenAUsdtBridgeOut_ThenTheWithdrawalHoldsItsLimit() external {
-    AcrossAdapter.Deposit memory deposit = AcrossAdapter.Deposit({
-      inputToken: USDT,
+    _measureBridgeOut(
+      "USDT bridge-out on Across",
+      _curveStep(POOL3_USDT_IDX, USDT_MIN_OUT, address(acrossAdapter)),
+      _acrossDeposit(USDT, BNB_CHAIN_ID, BNB_USDT, BNB_USDT_DECIMALS),
+      USDT_MIN_OUT,
+      RelayGasLimits.WITHDRAWAL_BRIDGE_OUT_USDT
+    );
+  }
+
+  /// A withdrawal of DAI that `_conversion` turns into the token of `_deposit`, which Across then holds.
+  function _measureBridgeOut(
+    string memory _flow,
+    MultiStepExecutor.Step memory _conversion,
+    AcrossAdapter.Deposit memory _deposit,
+    uint256 _minOut,
+    uint64 _limit
+  ) internal {
+    MultiStepExecutor.UserPayload memory payload = _tipless(
+      _conversion.target,
+      _feeOnly(WITHDRAWAL_FEE),
+      _steps(_conversion, _step(address(acrossAdapter), abi.encodeCall(AcrossAdapter.acrossDeposit, (_deposit))))
+    );
+    uint256 held = _deposit.inputToken.balanceOf(address(ACROSS_SPOKE_POOL));
+
+    outcome = Outcome({token: _deposit.inputToken, holder: address(ACROSS_SPOKE_POOL), floor: held, eth: false});
+    _measureFlow(
+      "withdrawal",
+      _flow,
+      "-",
+      _withdrawal(daiPortal, BRIDGED_DAI + WITHDRAWAL_FEE, payload),
+      _limit,
+      RelayGasLimits.WITHDRAWAL_CAP
+    );
+
+    assertGe(_deposit.inputToken.balanceOf(address(ACROSS_SPOKE_POOL)), held + _minOut, "Across gets the converted DAI");
+  }
+
+  /// The Across deposit of all the adapter holds of `_input`, which lands `_output` on `_chainId`.
+  function _acrossDeposit(IERC20 _input, uint256 _chainId, address _output, uint8 _outputDecimals)
+    internal
+    returns (AcrossAdapter.Deposit memory)
+  {
+    return AcrossAdapter.Deposit({
+      inputToken: _input,
       amount: MAX,
-      destinationChainId: BNB_CHAIN_ID,
-      outputToken: BNB_USDT,
-      outputDecimals: BNB_USDT_DECIMALS,
+      destinationChainId: _chainId,
+      outputToken: _output,
+      outputDecimals: _outputDecimals,
       recipient: recipient,
       fee: ACROSS_FEE,
       depositor: makeAddr("relay.refundTo"),
       fillDeadlineOffset: ACROSS_FILL_DEADLINE_OFFSET
     });
-    MultiStepExecutor.UserPayload memory payload = _tipless(
-      address(curveAdapter),
-      _feeOnly(WITHDRAWAL_FEE),
-      _steps(
-        _curveStep(POOL3_USDT_IDX, USDT_MIN_OUT, address(acrossAdapter)),
-        _step(address(acrossAdapter), abi.encodeCall(AcrossAdapter.acrossDeposit, (deposit)))
-      )
-    );
-    uint256 held = USDT.balanceOf(address(ACROSS_SPOKE_POOL));
-
-    outcome = Outcome({token: USDT, holder: address(ACROSS_SPOKE_POOL), floor: held, eth: false});
-    _measureFlow(
-      "withdrawal",
-      "USDT bridge-out on Across",
-      "-",
-      _withdrawal(daiPortal, BRIDGED_DAI + WITHDRAWAL_FEE, payload),
-      RelayGasLimits.WITHDRAWAL_BRIDGE_OUT_USDT,
-      RelayGasLimits.WITHDRAWAL_CAP
-    );
-
-    assertGe(USDT.balanceOf(address(ACROSS_SPOKE_POOL)), held + USDT_MIN_OUT, "Across gets the USDT");
   }
 
   function _step(address _target, bytes memory _data) internal pure returns (MultiStepExecutor.Step memory) {

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-/// The gas limit the wallet sets on each relay request, and the most a fee-paying contract lets a request set per
-/// relay target. A limit is 1.2 times the smallest gas limit its flow succeeds with, rounded up to 5,000. A cap is
-/// about 1.5 times its target's largest limit, rounded up to 50,000. The relay gas tests hold both to the contracts.
+/// The gas limit the wallet sets on a call's first relay request. A limit is 1.2 times the smallest gas limit its flow
+/// succeeds with, rounded up to 5,000. A cap is the most of its target, and the limit of a call no flow here measures:
+/// about 1.5 times the target's largest limit, rounded up to 50,000. The relay gas tests hold both to the contracts.
 library RelayGasLimits {
   /// The deposit factory's `deployAndSweep`: the first sweep deploys the deposit address.
   uint64 internal constant DEPOSIT_SWEEP_DAI_FIRST = 325_000;
@@ -38,15 +38,12 @@ library RelayGasLimits {
   /// The EntryPoint's `handleOps`, with the one user operation that updates a record.
   uint64 internal constant RECORD_UPDATE_FIRST_WRITE = 690_000;
   uint64 internal constant RECORD_UPDATE_OVERWRITE = 690_000;
-  uint64 internal constant RECORD_UPDATE_CAP = 1_050_000;
 
   /// `FPCFunderFeePool.depositAsFeeJuice()`.
   uint64 internal constant FPC_FUNDING = 175_000;
-  uint64 internal constant FPC_FUNDING_CAP = 300_000;
 
   /// `RelayFunderFeePool.depositAsRelayBalance()`.
   uint64 internal constant RELAY_FUNDING = 170_000;
-  uint64 internal constant RELAY_FUNDING_CAP = 300_000;
 
   /// `OxideWithdrawer.withdraw()`, by the payout the user's payload builds. A move into or out of the steakUSDC
   /// vault walks the vault's market queues, so its gas moves when the vault's curator changes them.
@@ -64,6 +61,7 @@ library RelayGasLimits {
   uint64 internal constant WITHDRAWAL_STEAKUSDC_EXIT = 1_115_000;
   uint64 internal constant WITHDRAWAL_SWAP_SUSDS_TO_STEAKUSDC = 1_495_000;
   uint64 internal constant WITHDRAWAL_SWAP_STEAKUSDC_TO_SUSDS = 1_510_000;
+  uint64 internal constant WITHDRAWAL_BRIDGE_OUT_USDC = 485_000;
   uint64 internal constant WITHDRAWAL_BRIDGE_OUT_USDT = 605_000;
   uint64 internal constant WITHDRAWAL_CAP = 2_300_000;
 

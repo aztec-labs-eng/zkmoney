@@ -89,6 +89,8 @@ abstract contract PasskeyRelayFixture is AddPasskeySIPAFixture, RelayForkFixture
 contract AddPasskeyRelayGasTest is PasskeyRelayFixture {
   uint256 internal constant AMOUNT_18DEC = 10e18;
   uint256 internal constant AMOUNT_6DEC = 10e6;
+  /// `MAX_ADD_PASSKEY_CALL_GAS` of `add_passkey.ts`.
+  uint256 internal constant MAX_ADD_PASSKEY_CALL_GAS = 1_500_000;
 
   function test_GivenDai_ThenAnAddOfTheLongestPasskeyIntoAnEmptyRegistryHoldsItsLimit() external {
     _add("DAI", address(DAI), AMOUNT_18DEC, RelayGasLimits.ADD_PASSKEY_DAI);
@@ -102,21 +104,40 @@ contract AddPasskeyRelayGasTest is PasskeyRelayFixture {
     _add("USDT", address(USDT), AMOUNT_6DEC, RelayGasLimits.ADD_PASSKEY_USDT);
   }
 
+  /// The EntryPoint runs an operation only with its whole call gas at hand, so what the wallet may sign has to fit the
+  /// cap. The USDT sweep has the most gas around the operation.
+  function test_GivenTheMostCallGasTheWalletSigns_ThenTheAddRunsAtTheCap() external {
+    AddPasskeyIntent memory intent = _addIntent();
+    _execute(
+      _relayCall(
+        _fundedAdd(address(USDT), AMOUNT_6DEC, intent, MAX_ADD_PASSKEY_CALL_GAS), RelayGasLimits.ADD_PASSKEY_CAP
+      )
+    );
+    assertEq(account.authKeyCount(), 2, "the passkey is added");
+  }
+
   /// Adds a passkey with the longest metadata through an undeployed address. The user operation carries the call
   /// gas the wallet signs for a first record write in a new Inbox bucket, the largest it estimates.
   function _add(string memory _label, address _token, uint256 _amount, uint64 _limit) internal {
     _useEmptyRegistry();
     _nextBlock();
     AddPasskeyIntent memory intent = _addIntent();
-    intent.accountGasLimits = bytes32((VERIFICATION_GAS << 128) | _walletCallGas(intent));
-    bytes memory data = abi.encode(intent);
-    deal(_token, addPasskeySIPAFactory.predictSIPA(keccak256(data), regRecovery, false), _amount);
-
-    bytes memory proofs = abi.encode(_browserAssertion(entryPoint.getUserOpHash(_userOp(intent))));
-    _measureFlow("add passkey", _label, "-", _sweep(_token, data, proofs), _limit, RelayGasLimits.ADD_PASSKEY_CAP);
+    RelaySpec memory spec = _fundedAdd(_token, _amount, intent, _walletCallGas(intent));
+    _measureFlow("add passkey", _label, "-", spec, _limit, RelayGasLimits.ADD_PASSKEY_CAP);
 
     assertEq(account.authKeyCount(), 2, "the passkey is added");
     assertTrue(_holdsNewRecord(), "the record is written");
+  }
+
+  /// Signs `_intent` with `_callGas`, funds its address and returns the sweep.
+  function _fundedAdd(address _token, uint256 _amount, AddPasskeyIntent memory _intent, uint256 _callGas)
+    internal
+    returns (RelaySpec memory)
+  {
+    _intent.accountGasLimits = bytes32((VERIFICATION_GAS << 128) | _callGas);
+    bytes memory data = abi.encode(_intent);
+    deal(_token, addPasskeySIPAFactory.predictSIPA(keccak256(data), regRecovery, false), _amount);
+    return _sweep(_token, data, abi.encode(_browserAssertion(entryPoint.getUserOpHash(_userOp(_intent)))));
   }
 
   function _sweep(address _token, bytes memory _data, bytes memory _proofs) internal view returns (RelaySpec memory) {
@@ -169,8 +190,7 @@ contract RecordUpdateRelayGasTest is PasskeyRelayFixture {
       _variant,
       "-",
       _spec(address(entryPoint), abi.encodeCall(entryPoint.handleOps, (ops, payable(address(account))))),
-      _limit,
-      RelayGasLimits.RECORD_UPDATE_CAP
+      _limit
     );
   }
 

@@ -55,7 +55,7 @@ describe('encodeDeployAndSweep', () => {
     ]);
   });
 
-  it('starts with the selector that a relay policy names', () => {
+  it('starts with the selector that the registration rail names', () => {
     expect(encodeDeployAndSweep(args).slice(0, 10)).toBe(DEPLOY_AND_SWEEP_SELECTOR);
     const item = ISIPAFactoryAbi.find(entry => entry.type === 'function' && entry.name === 'deployAndSweep');
     expect(toFunctionSelector(item as never)).toBe(DEPLOY_AND_SWEEP_SELECTOR);

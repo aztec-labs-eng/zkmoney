@@ -1,6 +1,6 @@
 import { MULTI_CALL_3_ADDRESS } from "@aztec-labs/ethereum/contracts"
 
-import { type Address, type Hex, type PublicClient, encodeFunctionData, multicall3Abi } from "viem"
+import { type Address, type Hex, encodeFunctionData, multicall3Abi } from "viem"
 
 import { type IntentSipaDeployArgs, encodeIntentDeploySIPA } from "./intent_sipa.js"
 import type { L1Call } from "./l1_call.js"
@@ -22,15 +22,6 @@ export interface Aggregate3Call {
 /** Encode the `aggregate3(calls)` calldata for a Multicall3 batch. */
 export function encodeAggregate3(calls: Aggregate3Call[]): Hex {
   return encodeFunctionData({ abi: multicall3Abi, functionName: "aggregate3", args: [calls] })
-}
-
-/** Whether an address has contract code on chain, i.e. the SIPA has already been deployed. */
-export async function isContractDeployed(
-  publicClient: PublicClient,
-  address: Address,
-): Promise<boolean> {
-  const code = await publicClient.getCode({ address })
-  return code !== undefined && code !== "0x"
 }
 
 /**

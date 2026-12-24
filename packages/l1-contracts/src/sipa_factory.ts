@@ -61,7 +61,7 @@ export function encodeDeployAndSweep(args: DeployAndSweepArgs): Hex {
   });
 }
 
-/** The selector of `ISIPAFactory.deployAndSweep`, which a relay policy names. */
+/** The selector of `ISIPAFactory.deployAndSweep`, which the ClaimFPC's registration rail names. */
 export const DEPLOY_AND_SWEEP_SELECTOR = toFunctionSelector(
   'deployAndSweep(bytes32,bool,address,address,bytes,bytes)',
 );
