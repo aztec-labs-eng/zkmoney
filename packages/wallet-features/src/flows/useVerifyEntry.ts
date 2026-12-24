@@ -54,8 +54,8 @@ const verifiedNote = (raises: RaisedLimit, limit: string | undefined): string =>
  * Null for a visitor, where `verifiedDeposits` is off, while the deployment lists no route or the
  * credential is unread, and, when `token` is given, for any token but the route's own. It is also
  * null until the sponsored rail is open, since the `issue` goes out on it and a scan taken before
- * the registration lands would be lost. `raises` is the limit its done note names, and it is null
- * for a withdrawal whose limit the tier does not raise.
+ * the registration lands would be lost. `raises` is the limit its done note and the phone's
+ * request name, and it is null for a withdrawal whose limit the tier does not raise.
  */
 export function useVerifyEntry(
   session: VerifySession &
@@ -67,7 +67,10 @@ export function useVerifyEntry(
   token?: string,
   raises: RaisedLimit = "deposit",
 ): VerifyEntry | null {
-  const ports = verifyFlowPorts(session)
+  const ports = verifyFlowPorts(
+    session,
+    raises === "withdrawal" ? copy.request.withdrawalPurpose : undefined,
+  )
   const now = useStore(session.page.wallClock)
   const standing = useCredential(session, Math.floor(now / 1000))
   const read = useStore(ports ? session.page.chain.oxideDeployment : UNREAD)
