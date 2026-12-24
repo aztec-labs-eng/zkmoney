@@ -17,6 +17,7 @@ import {
 } from "../../src/core/services/deposits/sipaProcessing"
 import { STUCK_SWEEP_MS } from "../../src/core/services/deposits/sipaStuck"
 import type { SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
+import { TX_AMOUNT_CAP } from "../__test-helpers__/limits"
 
 const E18 = 10n ** 18n
 const DAI = `0x${"da".repeat(20)}` as Address
@@ -29,7 +30,7 @@ const terms: SipaPortalTerms = {
   portal: PORTAL,
   token: DAI,
   depositFee: 1n * E18,
-  txAmountCap: 5_166n * E18,
+  txAmountCap: TX_AMOUNT_CAP,
 }
 
 const deposit = (over: Partial<SipaDeposit> = {}) => ({

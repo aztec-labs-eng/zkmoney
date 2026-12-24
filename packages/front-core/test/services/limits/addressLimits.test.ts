@@ -19,6 +19,7 @@ import {
   NOMINAL_USD_VALUATION,
   type UsdValuation,
 } from "../../../src/core/services/limits/amountLimits"
+import { TX_AMOUNT_CAP } from "../../__test-helpers__/limits"
 
 const dai = (v: string) => parseUnits(v, 18)
 const usdc = (v: string) => parseUnits(v, 6)
@@ -29,8 +30,7 @@ const QUARTER_USD: UsdValuation = {
 }
 const FEE = dai("0.35")
 const LIMIT = String(PUBLIC_TX_LIMIT_USD)
-/** The portal's `TX_AMOUNT_CAP()`, as a route carries it once read. */
-const TX_AMOUNT_CAP = dai("5166")
+/** The portal's cap, as a route carries it once read. */
 const cap = { txAmountCap: TX_AMOUNT_CAP } as const
 
 describe("amount basis per route", () => {

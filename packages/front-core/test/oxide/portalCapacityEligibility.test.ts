@@ -6,6 +6,7 @@ import {
   type RequiredCredit,
 } from "../../src/oxide/portalCapacityEligibility"
 import type { PortalCapacityKey, PortalCapacityState } from "../../src/oxide/portalCapacityStore"
+import { TX_AMOUNT_CAP as CAP } from "../__test-helpers__/limits"
 
 const E18 = 10n ** 18n
 const NOW = Date.UTC(2026, 8, 25, 12)
@@ -14,7 +15,6 @@ const KEY: PortalCapacityKey = {
   portal: `0x${"aa".repeat(20)}`,
   token: `0x${"bb".repeat(20)}`,
 }
-const CAP = 5_166n * E18
 
 const snapshot = (over: Partial<PortalCapacitySnapshot> = {}): PortalCapacitySnapshot => ({
   chainId: 1,
