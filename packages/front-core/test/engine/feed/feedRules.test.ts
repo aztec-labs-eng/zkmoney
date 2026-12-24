@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import type { BackupRotationRecord } from "../../../src/engine/backup/backupRotations"
@@ -360,18 +359,21 @@ describe("registrationTagForDeposit", () => {
 })
 
 describe("migrationAmounts", () => {
-  it("takes the tip, the executor fee and the arrival fee off the amount", () => {
-    // 85 less the 0.1 tip, the 0.05 executor fee and the 0.25 arrival fee.
+  // 85 less the 0.05 executor fee and the 0.25 arrival fee, and the 0.1 tip of a burn that set one aside.
+  it.each([
+    ["a burn that tipped no relayer", {}, "84.7"],
+    ["a burn that set a relayer's tip aside", { relayerTip: (10n ** 17n).toString() }, "84.6"],
+  ])("takes the fees off the amount: %s", (_, tip, net) => {
     expect(
       migrationAmounts({
         amount: "85",
         rawAmount: (85n * 10n ** 18n).toString(),
         tokenDecimals: 18,
-        relayerTip: WITHDRAW_RELAYER_TIP.toString(),
         withdrawalFee: (5n * 10n ** 16n).toString(),
         arrivalFee: (25n * 10n ** 16n).toString(),
+        ...tip,
       })?.netDisplay,
-    ).toBe("84.6")
+    ).toBe(net)
   })
 
   it("prices nothing while a fee is missing", () => {

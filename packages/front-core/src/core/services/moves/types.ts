@@ -46,8 +46,8 @@ export interface BuiltBurn {
   /** The L1 address the burn pays: the deployment's executor. */
   target: Address
   withdrawal: { multiStep: RouteBurn }
-  /** What the burn pays its release's relayer: the tip its withdrawal record shows. */
-  releaseTip: bigint
+  /** What the burn pays its source's fee jar, in the burned token. */
+  fee: bigint
 }
 
 /** L1 blocks `from` to `to`, both included. */
@@ -208,7 +208,7 @@ export interface MoveRoutes<
 }
 
 export interface BurnRequest
-  extends Pick<BuiltBurn, "target" | "withdrawal" | "releaseTip">,
+  extends Pick<BuiltBurn, "target" | "withdrawal" | "fee">,
     Pick<MoveRecord, "holdingId" | "intoHoldingId" | "nonce"> {
   direction: MoveDirection
   /** Tags the sdk's progress events, so the submission tracker sees the hash. */

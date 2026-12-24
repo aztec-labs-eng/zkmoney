@@ -1,7 +1,11 @@
 // @vitest-environment node
 import { createPace } from "@obsidion/core/cadence"
 import { describe, expect, it, vi } from "vitest"
-import { linkVouchers, newLinkVouchers } from "../../../src/engine/paylinks/linkVouchers"
+import {
+  assertVoucherPays,
+  linkVouchers,
+  newLinkVouchers,
+} from "../../../src/engine/paylinks/linkVouchers"
 import { queries } from "../../../src/engine/runtime/query"
 import { memoryStore } from "../../../src/engine/store/store"
 import { fakeClock, flush } from "../taskTable"
@@ -65,5 +69,19 @@ describe.each([
     expect(read).toHaveBeenCalledTimes(2)
     expect(entry.get()).toMatchObject({ status: "ready", refreshing: false })
     again()
+  })
+})
+
+describe("assertVoucherPays", () => {
+  const rail = { allowance: 250n }
+
+  it("passes a batch that charges the voucher's whole allowance", () => {
+    expect(() => assertVoucherPays(rail, 250n)).not.toThrow()
+  })
+
+  it("refuses a batch that charges more: only cheaper gas sends it", () => {
+    expect(() => assertVoucherPays(rail, 251n)).toThrow(
+      expect.objectContaining({ code: "sponsorship.feesTooHigh" }),
+    )
   })
 })

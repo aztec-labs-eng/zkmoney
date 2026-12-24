@@ -5,6 +5,7 @@ import {
   WITHDRAWAL_TERMINAL_PHASES,
   type WithdrawalPhase,
   type WithdrawalRecord,
+  type WithdrawalRelay,
 } from "../../core/services/bridge/types"
 
 /** What a burn's recovery data says it paid: the executor, and that executor's fee. */
@@ -18,22 +19,21 @@ export type WithdrawalPatch = Partial<WithdrawalRecord> & Pick<WithdrawalRecord,
 
 /**
  * What changes a withdrawal record. The flows and the tracker write `patch` and `mined`, and the
- * tracker writes `unspent`; the reorg pass writes `demoted`, `revived` and `burnDropped`; boot
- * writes `interrupted`; the rescan writes `executorMigrated`. A `patch` or `unspent` carries the
- * record's `reorgEpoch` as its writer read it.
+ * tracker writes `unspent`; the release requests write `relaySent` and `relaySettled`; the reorg
+ * pass writes `demoted`, `revived` and `burnDropped`; boot writes `interrupted`; the rescan writes
+ * `executorMigrated`. A `patch`, `unspent` or `relaySent` carries the record's `reorgEpoch` as its
+ * writer read it.
  */
 export type WithdrawalEvent =
   | { type: "patch"; fields: WithdrawalPatch }
-  /** `rawAmount` and `relayerTip` keep the record's own values when absent. */
-  | {
-      type: "mined"
-      l2TxHash: string
-      blockNumber: number
-      rawAmount?: string
-      relayerTip?: string
-    }
+  /** `rawAmount` keeps the record's own value when absent. */
+  | { type: "mined"; l2TxHash: string; blockNumber: number; rawAmount?: string }
   /** L1 read the burn unspent in `finalizing_l1`, so its release came after. */
   | { type: "unspent"; reorgEpoch?: number }
+  /** The tx `txHash` requests the release again. Written before the node takes the tx. */
+  | { type: "relaySent"; txHash: string; relay: WithdrawalRelay; reorgEpoch?: number }
+  /** Where the tx of a `relaySent` ended: on chain, or dropped. */
+  | { type: "relaySettled"; txHash: string; landed: boolean }
   /** A reorg: back one phase, or `failed` when the burn dropped. */
   | { type: "demoted"; droppedBurn?: boolean }
   /** A dropped-burn failure whose burn is on chain after all. */
@@ -73,6 +73,9 @@ function stampTerminal(record: WithdrawalRecord, now: number): WithdrawalRecord 
  *   is ignored.
  * - A `patch` never moves a `done` or `recovered` record to another phase.
  * - `unspent` stamps `unspentAt` once, in `finalizing_l1`; a reorg clears it.
+ * - `relaySent` applies only in `finalizing_l1`, with no request in flight, to a request later than
+ *   the record's own. `relaySettled` applies only to the tx in flight: a landed request becomes
+ *   `relay`, and a dropped one leaves `relay` as it was.
  * - `demoted` refuses a released, failed or pre-mine record; `revived` takes only a dropped-burn
  *   failure; `burnDropped` sets only on a demotable record and never moves a recorded time.
  * - Entering a terminal phase stamps `endTime` once.
@@ -100,7 +103,6 @@ export function withdrawalTransition(
         l2TxHash: event.l2TxHash,
         blockNumber: event.blockNumber,
         rawAmount: event.rawAmount ?? record.rawAmount,
-        relayerTip: event.relayerTip ?? record.relayerTip,
         phase: "l2_mined",
         minedAt: record.minedAt ?? now,
       }
@@ -108,6 +110,17 @@ export function withdrawalTransition(
       if (epoch > 0 && (event.reorgEpoch ?? 0) !== epoch) return undefined
       if (record.phase !== "finalizing_l1" || record.unspentAt !== undefined) return undefined
       return { ...record, unspentAt: now }
+    case "relaySent":
+      if (epoch > 0 && (event.reorgEpoch ?? 0) !== epoch) return undefined
+      if (record.phase !== "finalizing_l1" || record.sentRelay) return undefined
+      if (record.relay && event.relay.attempt <= record.relay.attempt) return undefined
+      return { ...record, sentRelay: { ...event.relay, txHash: event.txHash } }
+    case "relaySettled": {
+      if (record.sentRelay?.txHash !== event.txHash) return undefined
+      const { requestId, deadline, attempt } = record.sentRelay
+      const relay = event.landed ? { requestId, deadline, attempt } : record.relay
+      return { ...record, relay, sentRelay: undefined }
+    }
     case "demoted":
       if (!isDemotable(record.phase)) return undefined
       // `finalizeTxHash` and `unspentAt` name a release and a read the reorg invalidated.

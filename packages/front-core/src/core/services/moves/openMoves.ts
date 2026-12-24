@@ -235,7 +235,7 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
     const recipientCommitment = await routes.commitment(salts.recipient, account.address)
     const recovery = { salt: salts.recovery, account: account.recoveryAccount }
     const args = { direction, amount, from: account.address, nonce, recipientCommitment, recovery }
-    const { target, withdrawal, releaseTip } = to
+    const { target, withdrawal, fee } = to
       ? to.vaultSwaps.build(route, to.route, args, quote)
       : routes.build(route, args, quote)
     const startTime = deps.now()
@@ -266,7 +266,7 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
       amount,
       target,
       withdrawal,
-      releaseTip,
+      fee,
     }
     try {
       await account.burn(request, signal)

@@ -67,6 +67,15 @@ export function deriveBootstrapKey(masterSecret: FieldLike): PrivateKeyAccount {
   return privateKeyToAccount(bytes32(deriveBootstrapScalar(masterSecret)))
 }
 
+/**
+ * The `r` behind the nonce of this wallet's NameClaim of `nameHash`, by the reservation's attempt
+ * number (`nameClaimNonce` in the sdk). A restored wallet derives it again, so it is never stored.
+ */
+export function deriveNameClaimR(masterSecret: FieldLike, nameHash: Hex, attempt: number): Fr {
+  const label = `zkmoney:name-claim-r:${nameHash.toLowerCase()}:${attempt}`
+  return new Fr(deriveScalar(masterSecret, label, Fr.MODULUS))
+}
+
 /** The bootstrap private key as a scalar, for proofs that show it is held without revealing it. */
 export function deriveBootstrapScalar(masterSecret: FieldLike): bigint {
   return deriveScalar(masterSecret, OXIDE_L1_BOOTSTRAP_KEY_LABEL, secp256k1.CURVE.n)

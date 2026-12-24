@@ -1,3 +1,4 @@
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -13,8 +14,9 @@ import {
   type AccountRecordState,
   type ObsidionWallet,
   type TokenService,
-  type MetadataMigrationServiceOptions,
   type MetadataMigrationSource,
+  type MetadataMigrationSourceOptions,
+  type MigrationGateWitness,
   type RefundChallengeSigner,
 } from "@obsidion/sdk"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
@@ -22,10 +24,7 @@ import type { R1PublicKeyArg } from "@obsidion/l1-contracts/account.js"
 import { toBytes, toHex, type Address, type Hex, type PublicClient } from "viem"
 import { deriveBootstrapKey, selfSipaResolverKeys } from "../../oxide/oxideAccountKeys"
 import { toWebAuthnAuthArg, type PasskeySignResult } from "../../oxide/oxideWebAuthn"
-import {
-  metadataMigrationBinding,
-  registrationKeyProof,
-} from "../../oxide/metadataMigrationBinding"
+import { registrationKeyProof } from "../../oxide/metadataMigrationBinding"
 import type { DeploymentScans } from "../../oxide/resolverOperatorRecords"
 import type { IStorageAdapter, StorageLock } from "../storages/adapter"
 import {
@@ -56,6 +55,8 @@ export interface MetadataMigrationSessionOptions {
   /** A preceding queued source establishes registration before this source sends. */
   recoveryOnly?: boolean
   secretKey: Fr
+  /** The profile's attestation recipient, which the record update's name notification names. */
+  namePortalRecipient: Hex
   client: PublicClient
   scans: DeploymentScans
   // eslint-disable-next-line local/legacy-store -- ZKM-1625
@@ -75,14 +76,8 @@ export interface MetadataMigrationSessionOptions {
   holdings?(amount: bigint, anchor: number): Promise<void>
   source(
     context: Pick<
-      MetadataMigrationServiceOptions,
-      | "registered"
-      | "bootstrap"
-      | "broadcaster"
-      | "selfResolver"
-      | "token"
-      | "owner"
-      | "destination"
+      MetadataMigrationSourceOptions,
+      "migration" | "migrationGate" | "selfResolver" | "token" | "owner" | "destination"
     > & {
       tokenService: TokenService
       /** The total the rail claimed from the direct deposits to `recipientCommitment`, which have no SIPA. */
@@ -180,15 +175,30 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   })
   const selfResolver = new SipaSelfResolver(selfSipaResolverKeys(o.secretKey))
   const owner = await accountOwner(o)
+  // The migration rail's gate takes the name claim the registry logged and the bootstrap key proof.
+  const migrationGate = async (): Promise<MigrationGateWitness> => {
+    const claim = await readNameClaimLog(o.client, destination.nameRegistry, owner)
+    if (!claim)
+      throw new WalletError(
+        "migration.nameClaimMissing",
+        "No existing name claim is available for migration",
+      )
+    return {
+      kind: "migration",
+      ...registrationKeyProof(o.secretKey, claim.nameHash),
+      nonce: toBytes(toHex(BigInt(claim.nonce), { size: 32 })),
+      deadline: toBytes(toHex(BigInt(claim.deadline), { size: 32 })),
+      claimSig: toBytes(claim.signature).slice(0, 64),
+    }
+  }
   const context = {
     ...(await metadataMigrationContext(o.wallet, o.contracts, o.current, o.account.getAddress())),
+    migrationGate,
     selfResolver,
     owner,
     destination,
     tokenService: o.tokenService,
   }
-  const bindingWitness = (nameHash: Hex) =>
-    metadataMigrationBinding(o.secretKey, o.account.getAddress().toString() as Hex, nameHash)
   const storage = o.activity ? o.activity.reporting(o.key, o.storage) : o.storage
   const approvals = approvalsPrefix(o.key, o.passkey.publicKey)
   const gate = new ApprovalGate()
@@ -241,7 +251,6 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     )
   const service = new MetadataMigrationService({
     ...context,
-    reservedCoordinates,
     destination,
     ...(separateAsset ? { depositDestination } : {}),
     ...(o.recoveryOnly ? { recoveryOnly: true } : {}),
@@ -255,37 +264,19 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
       publicKey: selfResolver.userPublicKey,
       resolverOperator: resolver.owner,
     },
-    registrationKeyProof: (nameHash: Hex) => registrationKeyProof(o.secretKey, nameHash),
-    nameClaim: async () => {
-      const claim = await readNameClaimLog(o.client, destination.nameRegistry, owner)
-      if (!claim)
-        throw new WalletError(
-          "migration.nameClaimMissing",
-          "No existing name claim is available for migration",
-        )
-      return {
-        kind: "nameClaim",
-        ...(await bindingWitness(claim.nameHash)),
-        nonce: toBytes(toHex(BigInt(claim.nonce), { size: 32 })),
-        deadline: toBytes(toHex(BigInt(claim.deadline), { size: 32 })),
-        claimSig: toBytes(claim.signature).slice(0, 64),
-      }
-    },
+    namePortalRecipient: AztecAddress.fromStringUnsafe(o.namePortalRecipient),
     recordPasskey: o.passkey.publicKey,
     signRecordUpdate,
   })
   const steps: MetadataMigrationSteps = {
-    // A funds-only run waits for the run that registers the account; it never stops for it.
-    waitsForRegistration: !!o.recoveryOnly || !!source.fundsOnly,
     binding: () => service.binding(),
     prepare: (...args) => service.prepare(...args),
     ready: (...args) => service.ready(...args),
     observe: (record) => service.observe(record),
     observeSubmitted: (record) => service.observeSubmitted(record),
-    subscribeSubmitted: (...args) => service.subscribeSubmitted(...args),
     repairSubmitted: (...args) => service.repairSubmitted(...args),
     broadcast: (...args) => service.broadcast(...args),
-    subscribe: (...args) => service.subscribe(...args),
+    rebroadcast: (...args) => service.rebroadcast(...args),
     recoverRemaining: (...args) => service.recoverRemaining(...args),
     reconcileRemaining: (...args) => service.reconcileRemaining(...args),
   }

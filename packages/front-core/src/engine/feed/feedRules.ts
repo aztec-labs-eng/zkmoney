@@ -3,10 +3,7 @@
  * in. They name an action, never its words.
  */
 import { formatUnits, type Hex } from "viem"
-import {
-  GOLDEN_TICKET_BRIDGE_REMAINDER,
-  REGISTRATION_SCHEDULE_DEFAULTS,
-} from "@obsidion/core/constants"
+import { GOLDEN_TICKET_BRIDGE_REMAINDER, registrationTagPrice } from "@obsidion/core/constants"
 import type { UpgradeBatchItem } from "../../core/migration/upgradeActivity"
 import type { WithdrawalRecord } from "../../core/services/bridge/types"
 import { withdrawalAmounts } from "../../core/services/bridge/withdrawalAmounts"
@@ -614,11 +611,9 @@ export function moveExitOffer(
   return item.burn && canSelfFinalizeWithdrawal(item.burn, now) ? "finalize" : null
 }
 
-/** What a registration's signed fee charged for the tag itself: the part above the sweep fee. */
+/** What a registration's signed fee charged for the tag itself; nothing where it names no fee. */
 export function tagPriceOf(record: { registrationFee?: string }): bigint {
-  const fee = BigInt(record.registrationFee ?? 0)
-  const sweepFee = REGISTRATION_SCHEDULE_DEFAULTS.earned_tag.fee
-  return fee > sweepFee ? fee - sweepFee : 0n
+  return registrationTagPrice(BigInt(record.registrationFee ?? 0))
 }
 
 /**

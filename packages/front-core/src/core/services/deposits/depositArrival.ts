@@ -1,10 +1,13 @@
 /**
- * How long a spotted deposit takes to credit the private balance. The relayer sweeps it on L1, the
- * next slot's block takes in the portal's message, and the wallet's sync tick proves and sends the
- * claim, which mines in the next checkpoint.
+ * How long a spotted deposit takes to credit the private balance. The wallet requests its sweep, a
+ * relayer runs it on L1, the next slot's block takes in the portal's message, and the wallet's sync
+ * tick proves and sends the claim, which mines in the next checkpoint.
  */
 
-/** The relayer's pickup plus one L1 block, from a balance seen to the sweep landed. */
+/**
+ * From a balance seen to its sweep landed: the request's proof and L2 block, then the relayer's
+ * pickup and one L1 block. It bounds a release's pickup, whose burn requested it.
+ */
 export const SWEEP_PICKUP_SECONDS = 120
 /** The wallet's fast-lane sync tick, which sees the message ready. */
 export const SYNC_TICK_SECONDS = 12

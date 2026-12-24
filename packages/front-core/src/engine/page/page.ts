@@ -967,7 +967,6 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
       client: () => l1PublicClient(config),
       liveProfilePortal: config.liveProfilePortal,
     },
-    config.contractServiceOptions.resolveClassArtifact,
     primed,
   )
   const wallet = createPageWallet({

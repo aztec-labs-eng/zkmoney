@@ -1,7 +1,7 @@
 /** A withdrawal route's fee and estimate: read off its executor, or simulated for a swap. */
 import { l1PublicClient, type PageChainConfig } from "../page/pageChain"
 import type { QueryState } from "../runtime/query"
-import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple, WithdrawalReceiveAsset } from "@obsidion/core/types"
 import {
@@ -9,7 +9,6 @@ import {
   executorPayoutAdapters,
   quoteExecutorSwap,
   quoteSwappedExecutorPayout,
-  type RelayerTipEstimate,
 } from "@obsidion/sdk"
 import type { Address } from "viem"
 import {
@@ -19,7 +18,7 @@ import {
   type MultiStepExecutorReads,
 } from "./executorRail"
 
-/** The DAI a route takes off the burn, priced live. */
+/** The DAI a route takes off the burn. */
 export interface WithdrawalFee {
   /**
    * The protocol fee the burn's route on the MultiStepExecutor pays the fee jar.
@@ -27,14 +26,7 @@ export interface WithdrawalFee {
   withdrawalFee: bigint
   /** Who receives `withdrawalFee`. Absent when it names nobody. */
   feeBeneficiary?: Address
-  /**
-   * The flat tip the burn offers whoever finalizes the release on L1. Zero where the release pays
-   * `swapRelayerTip` instead.
-   */
-  withdrawalRelayerTip: bigint
-  /** DAI a swapping release on the MultiStepExecutor pays its relayer, priced from L1 gas. */
-  swapRelayerTip: bigint
-  /** What the portal pays the first prover of the burn's checkpoint. */
+  /** What a faster withdrawal costs: the route pays it to the fee jar with `withdrawalFee`. */
   proverTip: bigint
   /** Every component summed: the whole fee, and the atomic floor an amount has to clear. */
   floorAtomic: bigint
@@ -70,7 +62,7 @@ export interface SwapQuote {
 
 export type SwapArgs = {
   output: WithdrawalReceiveAsset
-  /** Absent prices the route alone, on a reference amount. */
+  /** Absent answers the route's fee alone. */
   amountAtomic?: bigint
   /** Absent prices against a placeholder recipient. */
   recipient?: Address
@@ -84,8 +76,6 @@ export interface RouteQuoteReads {
   chain: MultiStepExecutorReads
 }
 
-/** Priced when there is no amount yet. Gas does not depend on the swap size, so any fillable amount serves. */
-const REFERENCE_AMOUNT = 1_000n * 10n ** 18n
 /** Priced when there is no recipient yet: an address that accepts ETH and holds no code. */
 const REFERENCE_RECIPIENT = "0x000000000000000000000000000000000000dEaD" as Address
 
@@ -101,7 +91,7 @@ export interface ExecutorTerms {
   beneficiary?: Address
 }
 
-/** The whole fee at `proverTip` of a route that pays the flat relayer tip. */
+/** A route's whole fee at `proverTip`. */
 export function routeFee(
   proverTip: bigint,
   { fee: withdrawalFee, beneficiary }: ExecutorTerms,
@@ -109,18 +99,20 @@ export function routeFee(
   return {
     withdrawalFee,
     ...(beneficiary ? { feeBeneficiary: beneficiary } : {}),
-    withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
-    swapRelayerTip: 0n,
     proverTip,
-    floorAtomic: withdrawalFee + WITHDRAW_RELAYER_TIP + proverTip,
+    floorAtomic: withdrawalFee + proverTip,
   }
 }
+
+/** `rail`'s whole fee at `proverTip`, which its fee jar receives. */
+const railFee = (rail: ExecutorRail, proverTip: bigint): WithdrawalFee =>
+  routeFee(proverTip, { fee: rail.fee, beneficiary: rail.deployment.feeJar })
 
 /**
  * Price the route that pays this withdrawal on `tuple`'s `MultiStepExecutor`: a stablecoin payout's
  * or ETH's. A deployment whose executor lacks the route's adapters refuses with `config.invalid`.
- * The fee is always answered: an amount the fee leaves nothing of gets its floor back without an
- * estimate, and no amount at all prices the route on a reference amount.
+ * The fee is always answered: no amount, or one the fee leaves nothing of, gets it without an
+ * estimate.
  */
 export async function simulateSwapForTuple(
   args: SwapArgs,
@@ -137,25 +129,6 @@ export async function simulateSwapForTuple(
   return quoteEthOnExecutor(args, await requireEthPayoutRail(page.chain, tuple), page)
 }
 
-/**
- * A route's whole fee on the `MultiStepExecutor`: the protocol fee, the prover's tip and the
- * release's tip, which the route's simulation prices. No plain relayer tip applies.
- */
-function executorRouteFee(
-  { deployment, fee: withdrawalFee }: ExecutorRail,
-  proverTip: bigint,
-  { relayerTip }: RelayerTipEstimate,
-): WithdrawalFee {
-  return {
-    withdrawalFee,
-    feeBeneficiary: deployment.feeJar,
-    withdrawalRelayerTip: 0n,
-    swapRelayerTip: relayerTip,
-    proverTip,
-    floorAtomic: withdrawalFee + proverTip + relayerTip,
-  }
-}
-
 /** A USDC, USDT or gas-share payout on the deployment's `MultiStepExecutor`. */
 async function quotePayoutOnExecutor(
   args: SwapArgs & { output: "DAI" | "USDC" | "USDT" },
@@ -163,26 +136,24 @@ async function quotePayoutOnExecutor(
   page: RouteQuoteReads,
 ): Promise<SwapQuote> {
   const { output, amountAtomic, proverTip = 0n, daiForGas = 0n } = args
-  const exact =
-    amountAtomic !== undefined && amountAtomic > rail.fee + proverTip + daiForGas + 1n
-      ? amountAtomic
-      : undefined
-  const { tip, amountOut, gasOut } = await quoteSwappedExecutorPayout(
+  const fee = railFee(rail, proverTip)
+  if (amountAtomic === undefined || amountAtomic <= fee.floorAtomic + daiForGas) return { fee }
+  // The burn pays the faster withdrawal's price in its fee cut, and the portal no prover tip.
+  const { amountOut, gasOut } = await quoteSwappedExecutorPayout(
     l1PublicClient(page.config),
-    { chainId: BigInt(page.config.l1ChainId) },
-    rail,
+    { deployment: rail.deployment, fee: fee.floorAtomic },
     {
-      amount: exact ?? REFERENCE_AMOUNT + daiForGas,
-      proverTip,
+      amount: amountAtomic,
+      proverTip: 0n,
       output,
       daiForGas,
       recipient: args.recipient ?? REFERENCE_RECIPIENT,
     },
   )
   return {
-    fee: executorRouteFee(rail, proverTip, tip),
+    fee,
     estimate:
-      exact === undefined || amountOut === undefined
+      amountOut === undefined
         ? undefined
         : {
             amountOut,
@@ -197,35 +168,23 @@ async function quoteEthOnExecutor(
   rail: ExecutorRail,
   page: RouteQuoteReads,
 ): Promise<SwapQuote> {
-  const { deployment, fee: withdrawalFee } = rail
-  const proverTip = args.proverTip ?? 0n
-  const exact =
-    args.amountAtomic !== undefined && args.amountAtomic > withdrawalFee + proverTip
-      ? args.amountAtomic
-      : undefined
-  const { tip, amountOut } = await quoteExecutorSwap(
-    l1PublicClient(page.config),
-    { chainId: BigInt(page.config.l1ChainId) },
-    deployment,
-    {
-      amount: exact ?? REFERENCE_AMOUNT,
-      proverTip,
-      fee: withdrawalFee,
-      recipient: args.recipient ?? REFERENCE_RECIPIENT,
-    },
-  )
+  const fee = railFee(rail, args.proverTip ?? 0n)
+  if (args.amountAtomic === undefined || args.amountAtomic <= fee.floorAtomic) return { fee }
+  const { amountOut } = await quoteExecutorSwap(l1PublicClient(page.config), rail.deployment, {
+    amount: args.amountAtomic,
+    proverTip: 0n,
+    fee: fee.floorAtomic,
+    recipient: args.recipient ?? REFERENCE_RECIPIENT,
+  })
   return {
-    fee: executorRouteFee(rail, proverTip, tip),
-    estimate:
-      exact === undefined || amountOut === undefined
-        ? undefined
-        : { amountOut, decimals: DEFAULT_DECIMALS },
+    fee,
+    estimate: amountOut === undefined ? undefined : { amountOut, decimals: DEFAULT_DECIMALS },
   }
 }
 
 /**
- * The direct route: the typed amount lands, and the fee is the executor's fee plus the fixed tips.
- * Unavailable without an executor or once its read failed.
+ * The direct route: the typed amount lands, and the fee is the executor's fee plus a faster
+ * withdrawal's price. Unavailable without an executor or once its read failed.
  */
 export function directQuote(
   executor: QueryState<ExecutorTerms> | null,

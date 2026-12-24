@@ -1,5 +1,5 @@
 import type { Address } from "viem"
-import { bestEffort, WalletError, toFailure } from "../errors"
+import { bestEffort, WalletError, toFailure, type ErrorCode } from "../errors"
 import type { Database } from "../store/database"
 import type { Operations } from "../operations/operations"
 import { loadRecords, type RecordSet } from "../store/persistentStore"
@@ -15,6 +15,7 @@ import type {
 } from "./sipaDeposits"
 import { selectSipaDeposit } from "./sipaDeposits"
 import type { ReadonlyStore } from "../store/store"
+import type { BroadcastRelay } from "./broadcastRelays"
 
 /** A job that cannot run yet: a locked wallet, a rail not open yet. It runs again at `until`. */
 export interface BroadcastDeferral {
@@ -31,21 +32,29 @@ export type BroadcastJobOf<T extends BroadcastSource["type"]> = BroadcastJob & {
   source: Extract<BroadcastSource, { type: T }>
 }
 
+/** Saves a sent broadcast's hash, with the tokens it sweeps and its relay requests. */
+export type BroadcastSentHook = (
+  txHash: string,
+  tokens: readonly Address[],
+  relays?: readonly BroadcastRelay[],
+) => Promise<void>
+
 export interface BroadcastExecutor<J extends BroadcastJob = BroadcastJob> {
   /** The broadcast already landed: an earlier page sent it, or another device did. */
   landed(job: J): Promise<boolean>
   /**
    * Build and send it. `onTxHash` must resolve before the node takes the tx: it saves the hash, so
-   * a page that stops mid-send leaves the chain to decide. It also takes the tokens the tx's sweeps
-   * sweep, which the record keeps to tell a token added to the table since. Resolves with the hash once the node
-   * accepted the tx, or with a deferral when the job cannot run yet. Throws
-   * `WalletError("deposit.addressRetired")` when nothing is left to publish.
+   * a page that stops mid-send leaves the chain to decide. It also takes the tokens the tx sweeps
+   * and the relay requests it makes for them, which the record keeps: a token with no request that
+   * can still run is requested again. Resolves with the hash once the node accepted the tx, or with
+   * a deferral when the job cannot run yet. Throws `WalletError("deposit.addressRetired")` when
+   * nothing is left to publish.
    */
   send(
     job: J,
     attempt: {
       operationId?: string
-      onTxHash: (txHash: string, tokens: readonly Address[]) => Promise<void>
+      onTxHash: BroadcastSentHook
     },
   ): Promise<string | BroadcastDeferral>
   /**
@@ -68,6 +77,15 @@ export const SENT_POLL_MS = 5_000
 
 /** How long a broadcast waits for an unlock or a claim server before asking again. */
 export const BROADCAST_WAIT_MS = 30_000
+
+/** How long a broadcast that the sponsor refused waits before it is tried again. */
+export const BROADCAST_SPONSOR_WAIT_MS = 5 * 60_000
+
+/** The sponsor's refusals that time lifts, as the wait each one is. Nothing was sent. */
+const SPONSOR_WAITS: Partial<Record<ErrorCode, SipaBroadcastWait>> = {
+  "sponsorship.allowanceExhausted": "allowance",
+  "sponsorship.feesTooHigh": "fees",
+}
 
 /** Every record's broadcast, with its address. */
 export function broadcastJobs(records: readonly SipaDeposit[]): BroadcastJob[] {
@@ -237,9 +255,13 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
         executor.send(job, {
           operationId: owned,
           // The Operation takes the hash as the job goes sent: the chain decides both from here.
-          onTxHash: (txHash, tokens) =>
+          onTxHash: (txHash, tokens, relays) =>
             deps.db.write(async (w) => {
-              await store.apply(job.address, { type: "broadcastSent", tokens: lowered(tokens) }, w)
+              await store.apply(
+                job.address,
+                { type: "broadcastSent", tokens: lowered(tokens), relays: relays && [...relays] },
+                w,
+              )
               await operations.apply(owned, { type: "sent", txHash }, w)
             }),
         }),
@@ -252,11 +274,17 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
         await dropBroadcast(deps, job.address)
       } else if (current(job).state !== "sent") {
         // A sent job's tx may be on the node (a wait that timed out): the chain decides it.
-        await store.apply(job.address, {
-          type: "broadcastFailed",
-          failure: toFailure(err, "deposit.broadcastFailed"),
-          at: now(),
-        })
+        const wait = err instanceof WalletError ? SPONSOR_WAITS[err.code] : undefined
+        await store.apply(
+          job.address,
+          wait
+            ? { type: "broadcastDeferred", until: now() + BROADCAST_SPONSOR_WAIT_MS, wait }
+            : {
+                type: "broadcastFailed",
+                failure: toFailure(err, "deposit.broadcastFailed"),
+                at: now(),
+              },
+        )
       }
     } finally {
       if (operationId) operations.release(operationId)

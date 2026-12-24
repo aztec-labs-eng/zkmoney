@@ -6,13 +6,12 @@ import {
 import type { Failure } from "../errors"
 import type { MoveRecord } from "./moveTransition"
 
-/** The relayer retries a reverting release this long by default, then drops it. */
+/** The wallet asks relayers for a burn's release this long after the burn, then stops. */
 export const RELAYER_MAX_PENDING_AGE_MS = 14 * 24 * 60 * 60 * 1000
 
 /**
  * What a delayed move waits on: `releaseLate`, a proven move's release no relayer sent
- * within a withdrawal's wait; `relayerDropped`, the relayer dropped its release after its max
- * pending age.
+ * within a withdrawal's wait; `relayerDropped`, a release the wallet no longer asks relayers for.
  */
 export type MoveDelay = "releaseLate" | "relayerDropped"
 
@@ -72,9 +71,9 @@ export function selectMoveState(
 }
 
 /**
- * A move whose release waits on L1: since `since` for the relayer's drop, and since `proven` for
- * its late release, which its owner may then send or recover. A replayed move's proof is unread, so
- * its start stands in.
+ * A move whose release waits on L1: since `since` for the end of the wallet's requests, and since
+ * `proven` for its late release, which its owner may then send or recover. A replayed move's proof
+ * is unread, so its start stands in.
  */
 function waiting(since: number, proven: number, now: number): MoveState {
   if (now - since >= RELAYER_MAX_PENDING_AGE_MS)

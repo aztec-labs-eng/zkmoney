@@ -6,11 +6,11 @@ import type { PrivateKeyAccount } from "viem/accounts"
 import { AccountServiceClient, type BootstrapKeyProvider } from "../../oxide/accountServiceClient"
 import { composeWireNameHash } from "../../core/services/wireDomain"
 import {
+  acceptedFactory,
   createOxideL1Reader,
   createRegistrationSipaDeriver,
 } from "../../oxide/oxideRegistrationDeps"
 import { deriveBootstrapKey } from "../../oxide/oxideAccountKeys"
-import { metadataMigrationBinding } from "../../oxide/metadataMigrationBinding"
 import { pubkeyToR1KeyArg } from "../../oxide/oxideWebAuthn"
 import type { AccountRecord } from "../account/account"
 import type {
@@ -32,8 +32,9 @@ import {
   type RegistrationConfig,
   type RegistrationPage,
 } from "./registrationFacts"
-import type { NameClaimResponse } from "@obsidion/core/types"
-import type { NameClaimWitness, OxideAccountBinding } from "@obsidion/sdk"
+import type { NameClaimWitness } from "@obsidion/sdk"
+import { nameClaimR } from "../../oxide/nameClaimNonce"
+import type { NameClaimRecord } from "../account/nameClaims"
 import { devicePasskeyFacts } from "../recovery/accountRecovery"
 import { oxideAccountPasskey } from "../../oxide/oxideAccountPasskey"
 
@@ -233,47 +234,38 @@ export async function buildRetrySignDeps(
       now: page.now,
     }),
     seededSipaSalt: seededRegistrationSalt(deposits),
+    factoryAccepted: () => acceptedFactory(publicClient, tuple),
   }
 }
 
 /**
- * What both ClaimFPC gates rest on: the name the L1 side commits to, the bootstrap key that
- * CREATE2-derives the OxideAccount holding it, and that key's signature over this L2 address. The
- * signature never leaves the device, and every part re-derives from the master secret.
- */
-export async function buildOxideAccountBinding(
-  keys: Pick<OnboardingKeys, "account" | "secretKey">,
-  nameHash: Hex,
-): Promise<OxideAccountBinding> {
-  return metadataMigrationBinding(
-    keys.secretKey,
-    keys.account.getAddress().toString() as Hex,
-    nameHash,
-  )
-}
-
-/**
- * The NameClaim gate's eligibility witness: the binding above plus the REAL NameClaim the domain
- * owner signed.
+ * The NameClaim gate's witness: the claim the domain owner signed for `oxideAccount`, and the `r`
+ * that ties its nonce to this L2 account. Undefined when the nonce names no attempt of this
+ * wallet's for the account, so the gate would refuse it.
  *
- * `nameHash` is what the signature actually covers, so a recovered claim passes the value from the
- * Registry's `NameClaimed` log rather than recomposing it — recovery then needs no plaintext tag,
- * and a stale `handle` can't silently produce a node the signature doesn't match.
+ * `nameHash` is what the signature covers, so a recovered claim passes the value from the
+ * Registry's `NameClaimed` log: recovery then needs no plaintext tag, and a stale `handle` cannot
+ * produce a node the signature does not match.
  */
-export async function buildClaimSubscribeWitness(
-  handle: string,
+export async function nameClaimWitness(
   keys: Pick<OnboardingKeys, "account" | "secretKey">,
-  claim: Pick<NameClaimResponse, "signature" | "nonce" | "deadline">,
+  claim: Pick<NameClaimRecord, "handle" | "signature" | "nonce" | "deadline" | "nameHash">,
+  oxideAccount: Hex,
   { chain }: Pick<RegistrationPage, "chain">,
-  nameHash?: Hex,
-): Promise<NameClaimWitness> {
-  const tuple = await chain.oxideTuple.read()
-  const ensDomain = requireTupleField(tuple, "ensDomain")
-  const node = nameHash ?? composeWireNameHash(handle, ensDomain)
+): Promise<NameClaimWitness | undefined> {
+  const node =
+    (claim.nameHash as Hex | undefined) ??
+    composeWireNameHash(claim.handle, requireTupleField(await chain.oxideTuple.read(), "ensDomain"))
+  const r = await nameClaimR(keys.secretKey, keys.account.getAddress(), {
+    nameHash: node,
+    nonce: BigInt(claim.nonce),
+  })
+  if (!r) return undefined
   return {
-    ...(await buildOxideAccountBinding(keys, node)),
-    nonce: bigintTo32(BigInt(claim.nonce)),
+    nameHash: toBytes(node),
+    account: toBytes(oxideAccount),
+    r,
     deadline: bigintTo32(BigInt(claim.deadline)),
-    claimSig: toBytes(claim.signature).slice(0, 64),
+    claimSig: toBytes(claim.signature as Hex).slice(0, 64),
   }
 }

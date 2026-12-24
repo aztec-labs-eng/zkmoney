@@ -2,7 +2,7 @@
  * Shared types for the on-device bridge-flow stores.
  *
  * Withdrawal records model an L2→L1 exit the client only *observes*: the burn
- * happens on L2, finalization happens on L1 via oxide's relayer, and the client
+ * happens on L2, a relayer runs its release on L1, and the client
  * watches chain state to advance the record. This module hosts the withdrawal
  * record shape plus the small types the activity aggregator uses to unify
  * withdrawals with SIPA deposits at read time.
@@ -13,6 +13,7 @@ import type {
   WithdrawalPhase,
   WithdrawalReceiveAsset,
 } from "@obsidion/core/types"
+import type { MeasuredRelease } from "@obsidion/l1-contracts/relay_gas.js"
 import type { BridgeOutProviderId, QueueStatus } from "@obsidion/sdk"
 import type { Address, Hash, Hex } from "viem"
 import type { Failure } from "../../../engine/errors"
@@ -51,6 +52,16 @@ export interface WithdrawalDeployment {
 
 /** The record schema {@link WithdrawalStorage} writes: version 2 stamps `deployment.executor`. */
 export const WITHDRAWAL_RECORD_VERSION = 2
+
+/** A relay request for a burn's release. */
+export interface WithdrawalRelay {
+  /** Its key on the `RelayExecutor`. */
+  requestId: Hex
+  /** The L1 time after which no relayer can run it, in seconds. */
+  deadline: number
+  /** The requests made for the release before it. */
+  attempt: number
+}
 
 export interface WithdrawalRecord {
   /**
@@ -134,8 +145,8 @@ export interface WithdrawalRecord {
   swapOutput?: WithdrawalReceiveAsset
 
   /**
-   * DAI tip a swapping release on the `MultiStepExecutor` pays the relayer that sends it (bigint
-   * serialized as string).
+   * DAI tip a swapping release on the `MultiStepExecutor` paid the relayer that sent it (bigint
+   * serialized as string). Only on a burn that offered one.
    */
   swapRelayerTip?: string
 
@@ -212,8 +223,11 @@ export interface WithdrawalRecord {
   /** Where a recovery sent the DAI. */
   recoveryTarget?: Address
 
-  /** The prover tip the burn offered (DAI base units as string); the portal deducts it first.
-   *  Absent on burns that offered none. */
+  /**
+   * What the burn paid for a faster withdrawal (DAI base units as string): to the fee jar on top of
+   * `withdrawalFee`, or to the prover as the portal's tip on a burn that offered one. Absent on a
+   * standard burn.
+   */
   proverTip?: string
 
   /** Submit-time quote for the swap output, atomic units of `swapOutput` (bigint as string). An
@@ -266,11 +280,23 @@ export interface WithdrawalRecord {
   paylinkId?: string
 
   /**
-   * The burn's finalization request, as its tx broadcast it (oxide-lib `encodeFinalizationData`). A
-   * release or a recovery builds from it, with no recovery events, which for a link's burn only the
-   * link's keys read.
+   * The burn's finalization data as the enclave signed it (oxide-lib `encodeFinalizationData`). A
+   * release, a later relay request or a recovery builds from it, with no recovery events, which for
+   * a link's burn only the link's keys read.
    */
   finalizationRequest?: Hex
+
+  /**
+   * The release's latest relay request: the burn's own, or a later one whose tx landed. Absent on a
+   * burn whose tx requested none.
+   */
+  relay?: WithdrawalRelay
+
+  /** A later request whose tx is sent and not yet seen on chain. It becomes `relay` once it lands. */
+  sentRelay?: WithdrawalRelay & { txHash: string }
+
+  /** What the release was measured as, which sets a later request's gas limit. Absent: the cap. */
+  measuredRelease?: MeasuredRelease
 
   /** Decimal token-unit amount string (e.g. "12.5"). */
   amount: string
@@ -289,16 +315,14 @@ export interface WithdrawalRecord {
   returned?: string
 
   /**
-   * Relayer tip the burn's user payload offered, raw token units. The burn's executor pays it out of
-   * what the portal releases after the prover tip. Zero where the release pays `swapRelayerTip` or
-   * `bridgeOut.relayerTip` instead. Stamped with the rest of the mined burn data. Absent where the
-   * writer did not record it, which leaves the amount breakdown unrenderable rather than guessed.
+   * Relayer tip the burn's user payload offered, raw token units, which the burn's executor paid
+   * the relayer out of what the portal released. Only on a burn that offered one.
    */
   relayerTip?: string
 
   /**
-   * The fee the burn's executor (`deployment.executor`) takes (raw token units), ahead of the relayer
-   * tip. Absent for an executor that takes none.
+   * The fee the burn's executor (`deployment.executor`) takes (raw token units). A record with
+   * neither it nor `relayerTip` leaves the amount breakdown unrenderable rather than guessed.
    */
   withdrawalFee?: string
 
@@ -382,8 +406,8 @@ export interface BridgeOutRecord {
   /** Input-token units Across keeps (bigint as string). */
   acrossFee: string
   nonce: Hex
-  /** The release's tip, in DAI (bigint as string), which the record's own `relayerTip` leaves out. */
-  relayerTip: string
+  /** The tip the release paid its relayer, in DAI (bigint as string). Only on a burn that offered one. */
+  relayerTip?: string
   /** The `MultiStepExecutor` the burn pays, which deposits to Across in the release. */
   executor: Address
   /** Who Across refunds an unfilled deposit to: the burn's recovery account. */

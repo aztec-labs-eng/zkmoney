@@ -1,3 +1,4 @@
+import { assertAllowancePays } from "../../core/sponsorship/allowanceState"
 import type { Query, QueryEntry, QueryFactory } from "../runtime/query"
 import { within, type Needs, type Ready } from "../runtime/runtime"
 
@@ -35,4 +36,14 @@ export function newLinkVouchers(
   read: () => Promise<boolean>,
 ): QueryEntry<boolean> {
   return query<[], boolean>("voucherAvailable", { load: () => read(), stale: 0 })()
+}
+
+/**
+ * Throws `sponsorship.feesTooHigh` where a voucher on `rail` cannot pay a batch that charges
+ * `charge`. A voucher pays one batch of up to the rail's allowance, so only cheaper L1 gas sends
+ * it.
+ */
+export function assertVoucherPays(rail: { allowance: bigint }, charge: bigint): void {
+  const { allowance } = rail
+  assertAllowancePays({ kind: "available", available: allowance, allowance, renews: false }, charge)
 }

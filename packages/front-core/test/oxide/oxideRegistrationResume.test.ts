@@ -428,37 +428,6 @@ describe("rebuildRegistrationBroadcast", () => {
     expect(sign.accountService.signDomain).toHaveBeenCalledOnce()
   })
 
-  // A clean record whose derivation moved closes as replaced, and only once the chain confirms the
-  // old address is empty. Every other hold keeps it open.
-  it.each([
-    ["its old address cannot be read", {}, () => Promise.reject(new Error("rpc"))],
-    ["its old address holds funds", {}, async () => 3n],
-    ["a deposit was seen at it", { fundedAt: 1, phase: "funded" as const }, async () => 0n],
-    ["it was swept", { sweptAt: 1, phase: "funded" as const }, async () => 0n],
-    ["its funding was stamped", { fundingTxHash: `0x${"ee".repeat(32)}` as Hex }, async () => 0n],
-  ])("holds a record whose derivation moved while %s", async (_, over, balance) => {
-    const { deps, at, deposits, record } = resumeDeps({
-      broadcast: false,
-      sipaAddress: MOVED,
-      ...over,
-    })
-    deposits.readBalance.mockImplementation(balance)
-    expect((await rebuildRegistrationBroadcast(deps, record, signDeps())).kind).toBe("wait")
-    expect(warn).toHaveBeenCalledWith("[registration.addressRetired]", {
-      code: "registration.addressRetired",
-    })
-    expect(await at(MOVED)).toMatchObject({ phase: record.phase })
-  })
-
-  it("closes a clean record whose derivation moved as replaced, keeping its address", async () => {
-    const { deps, at, record } = resumeDeps({ broadcast: false, sipaAddress: MOVED })
-    expect(await rebuildRegistrationBroadcast(deps, record, signDeps())).toEqual({
-      kind: "closed",
-      outcome: "failed",
-    })
-    expect(await at(MOVED)).toMatchObject({ phase: "replaced", endTime: expect.any(Number) })
-  })
-
   it("rebuilds an address shown before the wallet's salt key from the salt seeded with it", async () => {
     const seeded = `0x${"03".repeat(32)}` as Hex
     const { deps, record } = resumeDeps({ broadcast: false, sipaAddress: MOVED, fundedAt: 1 })

@@ -43,6 +43,7 @@ import {
 import { composeWireNameHash } from "../core/services/wireDomain"
 import {
   isTerminalRegistrationPhase,
+  registrationFundsCommitted,
   type PendingRegistrationBackup,
   type PendingRegistrationRecord,
   type RegistrationRoute,
@@ -57,6 +58,7 @@ import {
 import { loadRecords } from "../engine/store/persistentStore"
 import type { NameClaimResponse, SignedTermsResponse } from "@obsidion/core/types"
 import type { AccountServiceClient } from "./accountServiceClient"
+import { signNameClaim } from "./nameClaimNonce"
 import {
   accountServiceRefusal,
   isClaimAttemptsExhausted,
@@ -388,7 +390,10 @@ async function recordHoldsL2Address(
 // ── Store surface + detection collaborators ─────────────────────────────────────
 
 /** The registrations the session and the tick drive. */
-export type RegistrationRecords = Pick<RegistrationStore, "view" | "get" | "apply" | "start">
+export type RegistrationRecords = Pick<
+  RegistrationStore,
+  "view" | "get" | "apply" | "start" | "renew" | "oweRenewal"
+>
 
 /** A close that loses the name, or settles it. */
 export type RegistrationClose = Extract<RegistrationEvent, { type: "closed" | "replaced" }>
@@ -409,11 +414,14 @@ export interface RegistrationDepositReader {
   /** `Sweep` events on `sipa`. */
   readSweeps(sipa: Address): Promise<{ txHash: Hex }[]>
   /** The least `account`'s deposit must hold, in `token` base units. Undefined while a read
-   *  is outstanding. Null when the schedule's fee is below the SIPA's sweep fee: the controller
-   *  rejects that sweep, so no balance can ever fund it. */
+   *  is outstanding. Null when the schedule's fee is below what the forwarding table's row
+   *  demands: the controller rejects that sweep, so no balance can ever fund it. */
   floor(token: Address, account: string): Promise<bigint | null | undefined>
   /** The controller's current schedule fee, base units: what a terms-less quote commits. */
   scheduleFee(): Promise<bigint>
+  /** Whether the deployment's registration factory minted `sipa`: undefined when its deposit
+   *  record names no factory. */
+  mintedHere(sipa: Address): Promise<boolean | undefined>
 }
 
 /** What rebuilding a broadcast needs: the unlocked wallet's keys and the claim server. */
@@ -437,6 +445,9 @@ export interface OxideSignDeps {
   seedSipaDeposit?: (seed: RegistrationSipaSeed) => Promise<void>
   /** The salt `seedSipaDeposit` recorded for an address on this device. */
   seededSipaSalt?: (sipaAddress: Address) => Promise<Hex | undefined>
+  /** Throws `registration.deploymentMoving` while the live controller does not sweep from the
+   *  deployment's factory. Asked before a renewal mints an address. */
+  factoryAccepted(): Promise<void>
 }
 
 export interface OxideRegistrationDeps {
@@ -501,8 +512,9 @@ export interface OxideResumeDeps {
   registrations: RegistrationRecords
   /** Writes a close; the page closes a lost name and retracts its identity in one write. */
   close: (record: PendingRegistrationRecord, event: RegistrationClose) => Promise<void>
-  /** Lazy + account-scoped: called only for a forced tick renewing a spent-rail record's claim.
-   *  Return null (or throw) when secrets are unavailable — the tick stays pending. */
+  /** Lazy + account-scoped: what a forced tick re-signs `record`'s claim with. A tick that moves the
+   *  registration off a retired address asks again, for the record it moved to. Return null (or
+   *  throw) when secrets are unavailable — the tick stays pending. */
   getSignDeps?: (record: PendingRegistrationRecord) => Promise<OxideSignDeps | null>
   /**
    * Owes the record's broadcast to the ledger, for a forced tick: the user asked from the sheet that
@@ -521,9 +533,9 @@ export interface OxideResumeDeps {
 
 /**
  * `claim`/`terms`/`payload` are handed to the caller in memory (persisted nowhere): the deposit
- * screen shows the address and, once oxide's relayer rail carries the payload (D3a), the sweep
- * consumes it. `awaiting_deposit` is the normal terminal state of the session — the record is
- * durable and the resume tick carries it to confirmation.
+ * screen shows the address, and the relay request that sweeps it carries the payload.
+ * `awaiting_deposit` is the normal terminal state of the session — the record is durable and the
+ * resume tick carries it to confirmation.
  */
 /**
  * Why a name could not be taken. They lead different places: a registered name belongs to an
@@ -666,7 +678,10 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   const tClaim = deps.now()
   let claim: NameClaimResponse
   try {
-    claim = await accountService.signDomain({ nameHash, userAddress: oxideAccount })
+    claim = await signNameClaim(accountService, deps.masterSecret, deps.l2Address, {
+      nameHash,
+      userAddress: oxideAccount,
+    })
   } catch (err) {
     // A name reserved or blocked by policy is a real loss; the wait-and-retry 409s (our own device)
     // propagate typed so the caller retries.
@@ -908,6 +923,22 @@ async function resumeTickBody(
   if (funded === false && !swept && deadline > 0 && deps.now() > deadline * 1000)
     await registrations.apply(sipa, { type: "lapsed" })
 
+  // ── An address another deployment's factory minted takes no sweep this wallet signs: it is
+  //    retired. Funds that reached it are only recovered. One that holds nothing is renewed by the
+  //    next run that has the keys: this tick when forced, else its broadcast's on the ledger. ──
+  const retired =
+    record.retiredAt !== undefined ||
+    (!swept &&
+      (await deposits.mintedHere(sipa)) === false &&
+      (await registrations.apply(sipa, { type: "derived", lands: false })) !== undefined)
+  if (retired && !swept) {
+    if (registrationFundsCommitted(record) || funded === true || balance !== 0n)
+      return backoff(
+        unreadDeposit ? RESUME_TRANSIENT_RETRY_MS : deps.pace.gateMs(RESUME_DETECT_POLL_MS),
+      )
+    await registrations.oweRenewal(sipa)
+  }
+
   // ── The broadcast is the ledger's, owed by the surface that shows the address; a tick only reads.
   //    A forced tick (the user refreshing a lapsed quote, or retrying) re-signs the claim now and
   //    hands the ledger the fresh payload. A record whose predecessor spent the account's broadcast
@@ -917,28 +948,31 @@ async function resumeTickBody(
   const sweptBefore = record.sweptAt !== undefined || record.sweepTxHash !== undefined
   if (swept || sweptBefore || (spent && !opts.force))
     return backoff(deps.pace.gateMs(RESUME_DETECT_POLL_MS))
-  if (!opts.force || (!spent && record.broadcast))
+  if (!opts.force || (!spent && record.broadcast && !retired))
     return backoff(
       unreadDeposit ? RESUME_TRANSIENT_RETRY_MS : deps.pace.gateMs(RESUME_DETECT_POLL_MS),
     )
-  const signDeps = deps.getSignDeps
-    ? (await bestEffort("unknown", deps.getSignDeps(record))) ?? null
-    : null
-  if (!signDeps) {
-    if (!spent && deps.oweBroadcast)
-      await bestEffort("deposit.broadcastFailed", deps.oweBroadcast(record, { now: true }))
-    return backoff(RESUME_TRANSIENT_RETRY_MS)
-  }
-  const rebuilt = await rebuildBody(deps, record, signDeps)
-  if (rebuilt.kind === "closed") return settled(rebuilt.outcome)
-  if (rebuilt.kind === "payload") {
-    if (deps.oweBroadcast)
+  const signFor = async (current: PendingRegistrationRecord): Promise<OxideResume> => {
+    const signDeps = deps.getSignDeps
+      ? (await bestEffort("unknown", deps.getSignDeps(current))) ?? null
+      : null
+    if (!signDeps) {
+      if (current.replaced?.broadcastSpent !== true && deps.oweBroadcast)
+        await bestEffort("deposit.broadcastFailed", deps.oweBroadcast(current, { now: true }))
+      return backoff(RESUME_TRANSIENT_RETRY_MS)
+    }
+    const rebuilt = await rebuildBody(deps, current, signDeps)
+    if (rebuilt.kind === "closed") return settled(rebuilt.outcome)
+    // The move signs no claim: the record it moved to gets its own in the same turn.
+    if (rebuilt.kind === "renewed") return signFor(rebuilt.record)
+    if (rebuilt.kind === "payload" && deps.oweBroadcast)
       await bestEffort(
         "deposit.broadcastFailed",
-        deps.oweBroadcast(record, { payload: rebuilt.payload, now: true }),
+        deps.oweBroadcast(current, { payload: rebuilt.payload, now: true }),
       )
+    return backoff(rebuilt.kind === "wait" ? rebuilt.ms : deps.pace.gateMs(RESUME_DETECT_POLL_MS))
   }
-  return backoff(rebuilt.kind === "wait" ? rebuilt.ms : deps.pace.gateMs(RESUME_DETECT_POLL_MS))
+  return signFor(record)
 }
 
 // ── Rebuilding a broadcast ──────────────────────────────────────────────────────
@@ -946,14 +980,19 @@ async function resumeTickBody(
 /**
  * `payload`: ready to send. `spent`: the rail was spent by a predecessor, so the claim was renewed
  * and nothing is published. `wait`: not possible yet, ask again in `ms`; why is logged under its
- * code. `closed`: the record ended (the name was lost, the claim budget ran out, or its address no
- * longer derives), so nothing is owed.
+ * code. `closed`: the record ended (the name was lost, or the claim budget ran out), so nothing is
+ * owed. The last two are of an address the current deployment does not derive, which publishes
+ * nothing. `renewed`: it never held funds, so the registration moved to `record`, at the address
+ * the deployment derives. `retired`: it is not known to be empty, so it stays for its recovery, or
+ * for the tick that reads it empty.
  */
 export type RegistrationRebuild =
   | { kind: "payload"; payload: RegistrationBroadcastPayload }
   | { kind: "spent" }
   | { kind: "wait"; ms: number }
   | { kind: "closed"; outcome: "failed" | "taken" }
+  | { kind: "renewed"; record: PendingRegistrationRecord }
+  | { kind: "retired" }
 
 /**
  * The derivation that lands at `sipaAddress`: the wallet key's, else one replaying the salt seeded
@@ -1012,9 +1051,6 @@ async function rebuildBody(
   if (!eqAddr(predicted, account))
     return wait(RESUME_TRANSIENT_RETRY_MS, { code: "account.changed" })
 
-  // Counted before anything is spent; a strict-write failure aborts.
-  await registrations.apply(sipa, { type: "retried" })
-
   // The record's own committed fee, never a fresh quote: the SIPA address commits to it.
   const committedFee = BigInt(record.fee)
   const derivation = await deriveRecordedRegistrationSipa(
@@ -1029,51 +1065,44 @@ async function rebuildBody(
     record.sipaAddress as Address,
     signDeps.seededSipaSalt,
   )
-  // A derivation that no longer lands at the recorded SIPA means the system iterated under the
-  // record (new derivation scheme, redeployed stack). A clean record closes as replaced, and the
-  // caller falls back to a fresh claim. A record money already touched holds for manual recovery:
-  // funds follow the address.
+  const seed: RegistrationSipaSeed = {
+    sipaAddress: derivation.sipaAddress,
+    messageSecret: derivation.sharedSecretSalt,
+    recipientHash: derivation.recipientCommitment,
+    origin: derivation.origin,
+    recipientL2Address: record.l2Address,
+    registrationFee: committedFee,
+  }
+  // A derivation that does not land at the recorded SIPA means the deployment changed under the
+  // record: the address is retired. Funds follow the address, so one that funds reached is only
+  // recovered. One that never held any moves to the address the deployment derives.
   if (!eqAddr(derivation.sipaAddress, record.sipaAddress)) {
-    const custodial =
-      record.fundedAt !== undefined ||
-      record.sweptAt !== undefined ||
-      record.fundingTxHash !== undefined
-    if (custodial) {
-      await registrations.apply(sipa, { type: "derived", lands: false })
-      return wait(RESUME_TRANSIENT_RETRY_MS, { code: "registration.addressRetired" })
-    }
-    // Those flags are written by deposit detection, which only ever polls the record's CURRENT
-    // SIPA — so a deposit sent to the address this record is about to be dropped for leaves no
-    // trace on it, and the record reads as clean. Ask the chain before discarding: money at the
-    // old address makes the record custodial no matter what the flags say. An unread balance is
-    // no proof the address is empty, so the record holds for a read that can tell.
-    const held = await bestEffort(
-      "unknown",
-      deposits.readBalance(record.sipaAddress as Address, env.feeToken as Address),
-    )
-    if (held === undefined || held > 0n)
-      return wait(RESUME_TRANSIENT_RETRY_MS, { code: "registration.addressRetired" })
-    // Closed, not dropped: the old address stays recoverable on the registration route.
-    await deps.close(record, { type: "replaced" })
-    return { kind: "closed", outcome: "failed" }
+    await registrations.apply(sipa, { type: "derived", lands: false })
+    // The rail shows a deposit or a sweep the record's own flags missed. An unread balance is no
+    // proof the address is empty: a tick that reads it empty owes the renewal again.
+    const empty =
+      !registrationFundsCommitted(record) &&
+      (await deposits.readSweeps(sipa)).length === 0 &&
+      (await bestEffort("unknown", deposits.readBalance(sipa, env.feeToken as Address))) === 0n
+    if (!empty) return { kind: "retired" }
+    await signDeps.factoryAccepted()
+    // Seeded first: the address's broadcast is filed on its deposit record.
+    await signDeps.seedSipaDeposit?.(seed)
+    const renewed = await registrations.renew(sipa, derivation.sipaAddress)
+    return renewed ? { kind: "renewed", record: renewed } : { kind: "closed", outcome: "failed" }
   }
   await registrations.apply(sipa, { type: "derived", lands: true })
-  if (signDeps.seedSipaDeposit)
-    await bestEffort(
-      "unknown",
-      signDeps.seedSipaDeposit({
-        sipaAddress: derivation.sipaAddress,
-        messageSecret: derivation.sharedSecretSalt,
-        recipientHash: derivation.recipientCommitment,
-        origin: derivation.origin,
-        recipientL2Address: record.l2Address,
-        registrationFee: committedFee,
-      }),
-    )
+  if (signDeps.seedSipaDeposit) await bestEffort("unknown", signDeps.seedSipaDeposit(seed))
+
+  // Counted before the claim is spent; a strict-write failure aborts.
+  await registrations.apply(sipa, { type: "retried" })
 
   let claim: NameClaimResponse
   try {
-    claim = await signDeps.accountService.signDomain({ nameHash, userAddress: account })
+    claim = await signNameClaim(signDeps.accountService, signDeps.masterSecret, record.l2Address, {
+      nameHash,
+      userAddress: account,
+    })
   } catch (err) {
     if (isClaimAttemptsExhausted(err)) {
       await deps.close(record, { type: "closed", outcome: "failed" })

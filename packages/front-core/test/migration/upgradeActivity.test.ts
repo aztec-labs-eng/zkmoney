@@ -177,7 +177,6 @@ describe("upgrade activity", () => {
     const s = storage()
     const direct = (n: string) => ({
       executor: "0xe0" as `0x${string}`,
-      subsidy: "0xf0" as `0x${string}`,
       day: 1,
       nonce: Number(n),
       recipientCommitment: `0x${n.repeat(64)}` as `0x${string}`,

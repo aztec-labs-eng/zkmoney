@@ -1,15 +1,16 @@
 /**
  * Storage migration: older builds' registration records and the device-wide side keys beside them.
- * Remove when no supported build older than the one that writes `acct/registrations` v1 remains.
+ * Remove when no supported build older than the one that writes `acct/registrations` v2 remains.
  */
 import { CompleteAddress } from "@aztec-labs/stdlib/contract"
 import { depositOwed, registrationStage } from "../core/services/registration"
 import { ACCOUNT_STORAGE_KEY } from "../core/storages/constants"
-import type { Reads, Write } from "../engine/store/database"
+import type { Database, Reads, Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
-import { encodeRecord } from "../engine/store/persistentStore"
+import { decodeRecord, encodeRecord } from "../engine/store/persistentStore"
 import {
   REGISTRATION_ROUTES,
+  isTerminalRegistrationPhase,
   routeConfirmsTag,
   type PendingRegistrationPhase,
   type PendingRegistrationRecord,
@@ -113,23 +114,61 @@ function confirmedUnpublished(
   )
 }
 
+interface MigrationDeps {
+  prefix: string
+  /** The account's database, for version 1's rows. */
+  db: Pick<Database, "range">
+  legacy: Pick<Reads, "getMany">
+  deposits: Pick<SipaDeposits, "get" | "apply">
+  owesBroadcast: (record: PendingRegistrationRecord) => boolean
+  now: () => number
+}
+
+const broadcastOwed = (id: string, record: PendingRegistrationRecord, at: number) =>
+  ({
+    type: "broadcastOwed",
+    address: id,
+    owed: { kind: "registration", source: { type: "registration", account: record.account } },
+    at,
+  } as const)
+
 /**
- * Version 1 carries every legacy record, then folds the side keys that name one of them onto it.
- * A record an older build confirmed and never published gets its broadcast owed. Corrupt records
- * fail the open, which keeps the saved bytes.
+ * Files the landed broadcast of an open address an older build published and left no job for. The
+ * deposit scan owes it again once the address holds funds, and that broadcast requests the sweep.
+ */
+async function filePublished(
+  id: string,
+  record: PendingRegistrationRecord,
+  w: Write,
+  { deposits }: Pick<MigrationDeps, "deposits">,
+  at: number,
+): Promise<void> {
+  if (isTerminalRegistrationPhase(record.phase) || !record.broadcast) return
+  if ((await deposits.get(id, w))?.broadcast) return
+  await deposits.apply(id, broadcastOwed(id, record, at), w)
+  await deposits.apply(id, { type: "broadcastLanded" }, w)
+}
+
+/**
+ * Version 1 carries every legacy record, then folds the side keys that name one of them onto it. A
+ * record an older build confirmed and never published gets its broadcast owed. Version 2 files the
+ * landed broadcast of each open address an older build published (`filePublished`). Corrupt
+ * records fail the open, which keeps the saved bytes.
  */
 export async function migrateRegistrations(
   from: number | undefined,
   w: Write,
-  deps: {
-    prefix: string
-    legacy: Pick<Reads, "getMany">
-    deposits: Pick<SipaDeposits, "get" | "apply">
-    owesBroadcast: (record: PendingRegistrationRecord) => boolean
-    now: () => number
-  },
+  deps: MigrationDeps,
 ): Promise<void> {
   const { prefix, legacy } = deps
+  if (from === 1) {
+    const at = deps.now()
+    for (const [, raw] of await deps.db.range(`${prefix}/`)) {
+      const record = decodeRecord(raw) as PendingRegistrationRecord
+      await filePublished(registrationId(record.sipaAddress), record, w, deps, at)
+    }
+    return
+  }
   if (from !== undefined)
     throw new WalletError("invariant", `registrations: unknown version ${from}`)
   const records = new Map<string, PendingRegistrationRecord>()
@@ -229,16 +268,8 @@ export async function migrateRegistrations(
   const at = deps.now()
   for (const [id, record] of records) {
     w.put(`${prefix}/${id}`, encodeRecord(record))
-    if (!confirmedUnpublished(record, await deps.deposits.get(id, w), deps.owesBroadcast)) continue
-    await deps.deposits.apply(
-      id,
-      {
-        type: "broadcastOwed",
-        address: id,
-        owed: { kind: "registration", source: { type: "registration", account: record.account } },
-        at,
-      },
-      w,
-    )
+    if (confirmedUnpublished(record, await deps.deposits.get(id, w), deps.owesBroadcast))
+      await deps.deposits.apply(id, broadcastOwed(id, record, at), w)
+    await filePublished(id, record, w, deps, at)
   }
 }
