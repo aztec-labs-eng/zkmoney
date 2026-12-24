@@ -160,7 +160,7 @@ Rules:
 
 A wallet migrates funds from an old portal to the new portal through `MigrationExecutor`. Every refund goes through it, the first refund too. The wallet gives no tip and does not call `MigrationSubsidy`: the ClaimFPC's relay balance pays the relayer.
 
-1. Find the feature. Call `findMigrationFeature(entry.features, oldPortal)` from `@oxide/l1-contracts/migration.js` with the deployment entry of the new portal. It returns the `executor`, the `subsidy`, the `payoutToken` and the `destinationBridge`. When it returns `undefined`, the deployment cannot migrate funds from this portal.
+1. Find the feature. Call `findMigrationFeature(entry.features, oldPortal)` from `@oxide/l1-contracts/migration.js` with the deployment entry of the new portal. It returns the `executor` and the `destinationBridge`. When it returns `undefined`, the deployment cannot migrate funds from this portal.
 2. Build the executor call. Call `buildMigrationExecutorCall({ executor: feature.executor, recipientCommitment })` from `@oxide/oxide-lib/migration_executor.js`, with no tip and no tip recipient.
 3. Build the refund. Give the executor call to the refund builder of the v5 bundle (`buildRefundFrozenNotesCalldata`, `buildRefundFrozenDepositCalldata` or `buildRefundUnprocessedDepositCalldata`). It returns the calldata for the old portal.
 4. Ask for the relay. The call goes straight to the old portal. The wallet asks aztec-relay for it on the `migration` rail of the ClaimFPC, one refund per batch, with the measured gas limit of its kind in `RELAY_GAS_LIMITS`. No refund shares an L2 transaction with the record update, which names the account in public.
