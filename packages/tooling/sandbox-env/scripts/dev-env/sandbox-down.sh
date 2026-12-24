@@ -67,10 +67,9 @@ if [ "$WIPE" = "1" ]; then
   # deploy's envelope and resume state. Normal teardown preserves both (warm relaunches read them);
   # --wipe removes everything a fresh chain invalidates.
   rm -rf "$BACKEND_DIR/config-service/generated"
-  rm -rf "$SANDBOX_DEPLOY_STATE"
   rm -f "$BACKEND_DIR/account-service/.env.sandbox"
   rm -f "$SANDBOX_ENV_DIR"/{relayer,resolver-service,mock-oxide-tee}/.env.sandbox
-  drop_oxide_service_state
+  drop_chain_state
   # sdk test PXE stores key on the rollup address, which is DETERMINISTIC on
   # sandbox — a fresh chain reuses the dir and anchors on dead block hashes
   # ("Block hash not found ... possibly a reorg").
