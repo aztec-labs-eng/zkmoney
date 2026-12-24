@@ -1,18 +1,21 @@
 /**
- * Which ClaimFPC instance the allowance is read from: the one `claimSponsorContext` picks for the
- * account's sponsored batches, which may be a retired generation. While registration is pending no
- * instance is picked yet, so the current instance answers (it reports no subscription).
+ * Where the allowance is read: on the ClaimFPC instance, rail and payer the account's sponsored
+ * batches use. While registration is pending no context is composed yet, so the rail's own answers
+ * (it reports no subscription).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { ClaimFpcAllowance } from "@obsidion/sdk"
 import { registrationPendingError } from "../../../src/engine/sponsorship/registrationRail"
 import { readSponsoredAllowance } from "../../../src/engine/sponsorship/readAllowance"
 
-const readClaimFpcAllowance = vi.fn(async () => ({
-  subscribed: false,
-  uses: 0,
-  maxTx: 100,
+const AZTEC = 10n ** 18n
+const held: ClaimFpcAllowance = {
+  subscribed: true,
+  spendable: 487n * AZTEC,
+  allowance: 500n * AZTEC,
   refillPeriod: 86_400,
-}))
+}
+const readClaimFpcAllowance = vi.fn(async () => held)
 
 const user = { toString: () => "0xuser" }
 const claimSponsorContext = vi.fn()
@@ -32,35 +35,35 @@ const sponsor = (address: string, railId: number) => ({
 describe("readSponsoredAllowance", () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it("reads the instance and rail the account's batches use", async () => {
-    claimSponsorContext.mockResolvedValueOnce(sponsor("0xretired", 1))
+  it("reads the instance and rail the account's batches use, in AZTEC", async () => {
+    claimSponsorContext.mockResolvedValueOnce(sponsor("0xfpc", 1))
     const read = await readSponsoredAllowance(deps, readClaimFpcAllowance)
     expect(claimSponsorContext).toHaveBeenCalledWith(deps, "registered")
     expect(readClaimFpcAllowance).toHaveBeenCalledWith(
       {},
       expect.anything(),
-      { name: "0xretired" },
+      { name: "0xfpc" },
       user,
       1,
     )
-    expect(read).toMatchObject({ fpcAddress: "0xretired", railId: 1, payer: "0xuser" })
+    expect(read).toEqual({ fpcAddress: "0xfpc", railId: 1, payer: "0xuser", allowance: held })
   })
 
   it("reads the payer's note when the context names one", async () => {
     const payer = { toString: () => "0xpayer" }
-    claimSponsorContext.mockResolvedValueOnce({ ...sponsor("0xcurrent", 1), payer })
+    claimSponsorContext.mockResolvedValueOnce({ ...sponsor("0xfpc", 1), payer })
     const read = await readSponsoredAllowance(deps, readClaimFpcAllowance)
     expect(readClaimFpcAllowance).toHaveBeenCalledWith(
       {},
       expect.anything(),
-      { name: "0xcurrent" },
+      { name: "0xfpc" },
       payer,
       1,
     )
     expect(read.payer).toBe("0xpayer")
   })
 
-  it("falls back to the current instance while registration is pending", async () => {
+  it("reads the rail's own context while registration is pending", async () => {
     claimSponsorContext.mockRejectedValueOnce(registrationPendingError({ pending: "message" }))
     claimSponsorRail.mockResolvedValueOnce({ sponsor: sponsor("0xcurrent", 1), rail: {} })
     const read = await readSponsoredAllowance(deps, readClaimFpcAllowance)

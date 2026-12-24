@@ -1,4 +1,5 @@
 import { getAddress, keccak256, type Address, type Hash, type Hex } from "viem"
+import type { BroadcastRelay } from "./broadcastRelays"
 import type { SIPADepositPhase } from "@obsidion/core/types"
 import { isIntentDeployArgs, type SipaSweepDeployArgs } from "@obsidion/sdk"
 import type { Database, Reads, Write } from "../store/database"
@@ -340,8 +341,17 @@ export interface SipaSlot {
  */
 export type BroadcastState = "queued" | "proving" | "sent" | "landed"
 
-/** What a deferred broadcast waits for. */
-export type SipaBroadcastWait = "unlock" | "registration" | "balanceMove"
+/**
+ * What a deferred broadcast waits for. `relay`: an earlier request of the address to run or expire.
+ * `allowance`: the sponsored allowance to refill. `fees`: fees to fall under what the sponsor pays.
+ */
+export type SipaBroadcastWait =
+  | "unlock"
+  | "registration"
+  | "balanceMove"
+  | "relay"
+  | "allowance"
+  | "fees"
 
 export interface SipaBroadcast {
   kind: BroadcastKind
@@ -367,6 +377,13 @@ export interface SipaBroadcast {
    * broadcast sent before the wallet recorded them, or one sent elsewhere.
    */
   tokens?: Address[]
+  /** The relay requests of the attempt in flight. They join `relays` once it lands. */
+  sentRelays?: BroadcastRelay[]
+  /**
+   * The latest relay request of each token that a landed broadcast made. Unset when it is unknown:
+   * a broadcast an earlier version sent, or one sent elsewhere.
+   */
+  relays?: BroadcastRelay[]
 }
 
 /** A record's broadcast with its lowercase address: what an executor runs. */

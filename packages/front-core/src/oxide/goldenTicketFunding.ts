@@ -1,19 +1,18 @@
 /**
  * Wallet-side pricing of a golden-ticket registration: what the link's note must burn so the
  * registration SIPA sweeps, what the recipient keeps at once, and what the sweep returns later.
- * The figures come from `goldenTicketQuote` in core; this layer adds the tips and the note. The
- * prover tip is the caller's: zero, or the one the review committed to. The withdrawal fee is the
- * source executor's `FEE()`.
+ * The figures come from `goldenTicketQuote` in core; this layer adds the fee, the prover tip and
+ * the note. The prover tip is the caller's: zero, or the one the review committed to. The
+ * withdrawal fee is what the source deployment's burn pays its fee jar.
  */
 import {
   GOLDEN_TICKET_BRIDGE_REMAINDER,
   goldenTicketQuote,
-  WITHDRAW_RELAYER_TIP,
   type GoldenTicketQuote,
 } from "@obsidion/core/constants"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 
-/** The burn for one signed schedule, with the executor's fee, the relayer tip and remainder. */
+/** The burn for one signed schedule, with the withdrawal fee, the prover tip and the remainder. */
 export function goldenTicketBurn(
   schedule: RegistrationSchedule,
   proverTip: bigint,
@@ -21,7 +20,6 @@ export function goldenTicketBurn(
 ): GoldenTicketQuote {
   return goldenTicketQuote(schedule, {
     withdrawalFee,
-    relayerTip: WITHDRAW_RELAYER_TIP,
     proverTip,
     bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
   })

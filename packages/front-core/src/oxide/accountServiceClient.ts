@@ -69,8 +69,12 @@ export { BOOTSTRAP_SIGNATURE_HEADER }
 
 // ── Request-auth preimages (byte-identical to the account-service routers) ─────
 
-export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string): string =>
-  `OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:${nameHash.toLowerCase()}:${userAddress.toLowerCase()}`
+export const DOMAIN_SIGN_PREIMAGE = (
+  nameHash: string,
+  userAddress: string,
+  nonce: string,
+): string =>
+  `OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:${[nameHash, userAddress, nonce].join(":").toLowerCase()}`
 
 export const DOMAIN_RESERVATION_PREIMAGE = (subject: string, timestamp: number): string =>
   `OBSIDION_ACCT_AUTH_V1:DOMAIN_RESERVATION:${subject.toLowerCase()}:${timestamp}`
@@ -133,7 +137,9 @@ export function isClaimAttemptsExhausted(err: unknown): boolean {
  * reservation is mid-sign) and `claim_superseded` (a concurrent request re-issued the reservation)
  * clear within seconds. `claim_conflict` (a still-live grant binds this device+name to a different
  * address) clears only when that grant's deadline lapses: no retry inside the window can succeed.
- * None of them means "the name is taken".
+ * `claim_nonce_taken` (another live claim holds the nonce, or this one replaced it) clears only
+ * when that claim's row is swept: the caller asks again with another nonce. None of them means
+ * "the name is taken".
  */
 export function claimRefusalReason(err: unknown): string | undefined {
   const data = accountServiceRefusal(err)
@@ -144,7 +150,7 @@ export function isClaimConflict(err: unknown): boolean {
   return claimRefusalReason(err) === "claim_conflict"
 }
 
-/** The three refusals above that end on their own. Every other one is terminal to a retry. */
+/** The refusals above that end on their own. Every other one is terminal to a retry. */
 const SELF_CLEARING_REFUSALS: readonly string[] = [
   "claim_conflict",
   "claim_inflight",
@@ -293,6 +299,8 @@ export class AccountServiceClient {
   async signDomain(req: {
     nameHash: Hex
     userAddress: Hex
+    /** The nonce the claim is signed over: a non-zero BN254 field element as 0x 32-byte hex. */
+    nonce: Hex
     /** Synthetic keyId for testMode without a bootstrap provider; ignored when one is set. */
     keyId?: string
   }): Promise<NameClaimResponse> {
@@ -303,9 +311,10 @@ export class AccountServiceClient {
         keyId: this.bootstrapProvider.subject,
         nameHash: req.nameHash,
         userAddress: req.userAddress,
+        nonce: req.nonce,
         grantToken: this.grantToken,
       }
-      const preimage = DOMAIN_SIGN_PREIMAGE(req.nameHash, req.userAddress)
+      const preimage = DOMAIN_SIGN_PREIMAGE(req.nameHash, req.userAddress, req.nonce)
       return this.postBootstrapSigned("/domain/sign", preimage, body)
     }
 
@@ -315,6 +324,7 @@ export class AccountServiceClient {
       keyId,
       nameHash: req.nameHash,
       userAddress: req.userAddress,
+      nonce: req.nonce,
       grantToken: this.grantToken,
     })
   }

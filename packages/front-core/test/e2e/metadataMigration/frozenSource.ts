@@ -1,5 +1,6 @@
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { Buffer32 } from "@aztec-labs/foundation/buffer"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
@@ -9,7 +10,7 @@ import type { Hex } from "viem"
 import { foundry } from "viem/chains"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { EXECUTOR_PROJECT } from "@obsidion/core/oxide"
-import type { ContractName, OxideEnvTuple } from "@obsidion/core/types"
+import type { ContractName, OxideEnvTuple, OxideFeature } from "@obsidion/core/types"
 import { nodeDebug, waitForProvenBlock } from "@obsidion/e2e-harness/proven"
 import type { ObsidionAccount } from "../../../../sdk/src/obsidion/alpha/account/ObsidionAccount.js"
 import { ObsidionWalletTest } from "../../../../sdk/src/obsidion/ObsidionWalletTest.js"
@@ -22,6 +23,9 @@ import {
 import { readSipaDepositsConsumed } from "../../../../sdk/src/services/sipa/sipaClaim.js"
 import { TokenService } from "../../../../sdk/src/services/token/TokenService.js"
 import { waitForSandboxL1ToL2Message } from "../../../../sdk/src/utils/helper.js"
+import { lightWorld } from "../../../../sdk/test/lightnode/snapshots.js"
+import type { World } from "../../../../sdk/test/lightnode/world.js"
+import { setupAdditionalPXE } from "../../../../sdk/test/utils/helper.js"
 import {
   l1DepositAndClaimPrivateBalance,
   l1PortalDeposit,
@@ -76,6 +80,15 @@ export async function createPasskeyUsers(
     }),
   )
 }
+
+/**
+ * One secret and passkey set: the account on the destination and on a fresh device, and its own address on Aztec v5.
+ */
+export const accountKeys = () => ({
+  secret: Fr.random(),
+  passkey: new SoftwareWebauthnKey(),
+  other: new SoftwareWebauthnKey(),
+})
 
 /** The two notes a self-transfer turns the funding deposit into. */
 export const FROZEN_NOTES = [30n * 10n ** 18n, 20n * 10n ** 18n] as const
@@ -142,19 +155,20 @@ async function deploySourcePortal(
     sandbox.tokenContract.address,
   )
   const d = stack.l1Deployment
+  const features: readonly OxideFeature[] = [
+    {
+      id: "fea-multistep-harness",
+      project: EXECUTOR_PROJECT,
+      bridges: {},
+      contracts: { multiStepExecutor: d.multiStepExecutor },
+      variables: {},
+    },
+  ]
   const tuple = {
     portal: d.tokenPortal,
     token: d.testToken,
     l2Token: token.address.toString(),
-    features: [
-      {
-        id: "fea-multistep-harness",
-        project: EXECUTOR_PROJECT,
-        bridges: {},
-        contracts: { multiStepExecutor: d.multiStepExecutor },
-        variables: {},
-      },
-    ],
+    features,
     rollupVersion: String(rollupVersion),
   } as OxideEnvTuple
   return {
@@ -277,5 +291,33 @@ export async function prepareFrozenMetadataSource(
       source.total +
       (funds === "notes" ? SPENT_AFTER_FREEZE : SECOND_DEPOSIT) +
       UNPROCESSED_DEPOSIT,
+  }
+}
+
+/**
+ * The frozen source's rollup, read through its own test wallet: another node on the same L1, the sandbox's second
+ * network or the light world's other rollup.
+ */
+async function sourceRollupChain({ contractService }: OxideTokenSandbox): Promise<SourceChain> {
+  const world = lightWorld() as World | undefined
+  const nodeUrl = process.env.METADATA_SOURCE_NODE_URL ?? (await world?.otherRollup())?.nodeUrl
+  if (!nodeUrl) throw new Error("Set METADATA_SOURCE_NODE_URL, or run on the light node")
+  const node = createAztecNodeClient(nodeUrl)
+  const { rollupVersion } = await node.getNodeInfo()
+  const chain = await setupAdditionalPXE({ node, contractService }, `pxe-source-${Date.now()}`)
+  return { ...chain, node, nodeUrl, rollupVersion: BigInt(rollupVersion) }
+}
+
+/** A two-rollup mode's world: the source rollup's wallet, the account on both chains, and its frozen portal. */
+export async function frozenSourceWorld(sandbox: OxideTokenSandbox, funds: FrozenFunds) {
+  const chain = await sourceRollupChain(sandbox)
+  try {
+    const keys = accountKeys()
+    const [user, sourceUser] = await createPasskeyUsers([sandbox, chain], keys)
+    const frozen = await prepareFrozenMetadataSource(sandbox, sourceUser!, chain, funds)
+    return { chain, keys, user: user!, sourceUser: sourceUser!, frozen }
+  } catch (error) {
+    await chain.wallet.stop()
+    throw error
   }
 }

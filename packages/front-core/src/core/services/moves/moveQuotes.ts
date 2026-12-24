@@ -4,7 +4,7 @@ import type { Service } from "../../../engine/runtime/service"
 import { withHolding, withVaultSwap } from "./openMoves"
 import type { MovePorts } from "./types"
 
-/** How long a move's quote holds: the relayer's tips follow L1 gas. */
+/** How long a move's quote holds: the vault's rate and the conversion's price move. */
 export const MOVE_QUOTE_STALE_MS = 30_000
 
 export type MoveQuotes = (

@@ -1,0 +1,107 @@
+// @vitest-environment node
+/**
+ * A landed broadcast that recorded its relay requests is owed again only for a held token that
+ * none of them can still sweep.
+ */
+import { describe, expect, it } from "vitest"
+import type { Address, Hex } from "viem"
+import {
+  RELAY_EXPIRY_MARGIN_MS,
+  type BroadcastRelay,
+} from "../../../src/engine/deposits/broadcastRelays"
+import { sipaCursorKey } from "../../../src/engine/deposits/sipaDeposits"
+import { DAI, PORTAL, pipelineWorld, RECIPIENT, TUPLE, USDC, type PipelineWorld } from "./world"
+
+const ONE = 10n ** 18n
+const USDC_ONE = 10n ** 6n
+const EXECUTOR = "0x00000000000000000000000000000000000000e8" as Address
+const RELAY_TUPLE = { ...TUPLE, relayExecutor: EXECUTOR }
+const ID_A = `0x${"a1".repeat(32)}` as Hex
+const ID_B = `0x${"b2".repeat(32)}` as Hex
+
+const seconds = (ms: number) => Math.floor(ms / 1000)
+/** A request for `token` that no relayer can run before `deadlineMs`. */
+const relay = (token: Address, requestId: Hex, deadlineMs: number): BroadcastRelay => ({
+  token: token.toLowerCase() as Address,
+  requestId,
+  deadline: seconds(deadlineMs),
+  attempt: 0,
+})
+const live = (token: Address, id: Hex) => relay(token, id, Date.now() + 3_600_000)
+const expired = (token: Address, id: Hex) =>
+  relay(token, id, Date.now() - RELAY_EXPIRY_MARGIN_MS - 60_000)
+
+const HOUR = 3_600_000
+
+/**
+ * A world whose address 1 holds `held`, after its funded broadcast landed with `relays`. A
+ * broadcast with no requests on record is owed again once it is `overdue`, so each case sets the
+ * age at which that rule would answer the other way.
+ */
+async function landed(relays: BroadcastRelay[], held: Address[], overdue: boolean) {
+  const w = await pipelineWorld()
+  w.l1.relayExecutor(EXECUTOR)
+  await w.db.write(async (tx) =>
+    tx.put(sipaCursorKey(PORTAL, RECIPIENT.toString()), String(w.l1.head - 1n)),
+  )
+  const sipa = await w.announced(1)
+  await w.saved(sipa, {
+    phase: "sweeping",
+    startTime: Date.now() - (overdue ? 2 * HOUR : 60_000),
+    observedFrom: (w.l1.head - 1_000n).toString(),
+  })
+  const owed = { kind: "deposit", source: { type: "slot" }, fundedAt: 1 } as const
+  await w.store.apply(sipa.address, { type: "broadcastOwed", address: sipa.address, owed, at: 1 })
+  await w.store.apply(sipa.address, { type: "broadcastProving", operationId: "op" })
+  await w.store.apply(sipa.address, {
+    type: "broadcastSent",
+    tokens: relays.map((r) => r.token),
+    relays,
+  })
+  await w.store.apply(sipa.address, { type: "broadcastLanded" })
+  for (const token of held) w.l1.setBalance(sipa.address, token, token === USDC ? USDC_ONE : ONE)
+  return { w, sipa }
+}
+
+const scan = (w: PipelineWorld) => w.scan({ tuple: RELAY_TUPLE })
+
+describe("a landed broadcast's relay requests", () => {
+  it.each<[string, BroadcastRelay[], Address[], Hex[], boolean]>([
+    ["leaves a token whose request can still run", [live(DAI, ID_A)], [DAI], [], false],
+    ["asks again for a token whose request expired", [expired(DAI, ID_A)], [DAI], [], true],
+    [
+      "asks again for funds that came after the request ran",
+      [live(DAI, ID_A)],
+      [DAI],
+      [ID_A],
+      true,
+    ],
+    ["asks for a held token that has no request", [live(DAI, ID_A)], [DAI, USDC], [], true],
+    [
+      "leaves every held token whose request can still run",
+      [live(DAI, ID_A), live(USDC, ID_B)],
+      [DAI, USDC],
+      [],
+      false,
+    ],
+  ])("%s", async (_name, relays, held, ran, republished) => {
+    const { w, sipa } = await landed(relays, held, !republished)
+    for (const id of ran) w.l1.relaysRun.add(id)
+
+    expect(await scan(w)).toMatchObject({ republished: republished ? 1 : 0 })
+    expect((await w.get(sipa.address))?.broadcast).toMatchObject({
+      state: republished ? "queued" : "landed",
+      relays,
+    })
+  })
+
+  it("reads the receipts of a pass in one request, however many requests the records hold", async () => {
+    const { w } = await landed([live(DAI, ID_A), live(USDC, ID_B)], [DAI, USDC], false)
+    const before = w.l1.count({ fn: "aggregate3" })
+
+    await scan(w)
+
+    expect(w.l1.count({ fn: "receipts" })).toBe(0)
+    expect(w.l1.count({ fn: "aggregate3" }) - before).toBe(2)
+  })
+})

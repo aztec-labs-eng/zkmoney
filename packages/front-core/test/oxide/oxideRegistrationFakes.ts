@@ -37,7 +37,8 @@ export const RESOLVER = "0x00000000000000000000000000000000000000e0" as Address
 export const OWNER = "0x00000000000000000000000000000000000000a1" as Address
 export const SIPA = "0x00000000000000000000000000000000000000b2" as Address
 export const REGISTRATION_SIPA = "0x00000000000000000000000000000000000000c5" as Address
-export const L2 = `0x${"cd".repeat(32)}` as Hex
+/** A field below the BN254 modulus: the claim's nonce is hashed over it. */
+export const L2 = `0x${"1d".repeat(32)}` as Hex
 export const NO_NAME = `0x${"00".repeat(32)}` as Hex
 
 export const RECORD: RegistrationIntent = {
@@ -229,6 +230,7 @@ export function resumeDeps(
     readSweeps: vi.fn<RegistrationDepositReader["readSweeps"]>(async () => []),
     floor: vi.fn<RegistrationDepositReader["floor"]>(async () => 10n),
     scheduleFee: vi.fn<RegistrationDepositReader["scheduleFee"]>(async () => 1n),
+    mintedHere: vi.fn<RegistrationDepositReader["mintedHere"]>(async () => true),
   } satisfies RegistrationDepositReader
   const l1 = l1Reads()
   const deps = {
@@ -267,5 +269,6 @@ export function signDeps(
       readAuthKeys: vi.fn(async () => []),
     },
     deriveRegistrationSipa: vi.fn(async () => DERIVATION),
+    factoryAccepted: vi.fn(async () => {}),
   } as never as OxideSignDeps & { accountService: { signDomain: typeof signDomain } }
 }

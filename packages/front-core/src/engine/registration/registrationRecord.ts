@@ -111,10 +111,25 @@ export interface PendingRegistrationRecord {
   notice?: { recovery?: true; acknowledged?: true }
   /** The quote ran out with the deposit still owed. */
   lapsedAt?: number
-  /** ms epoch the wallet last re-derived another address from this record's committed intent: the
-   *  deployment that minted it was replaced, so no sweep this wallet signs lands there and its
-   *  deposit is only recovered. Cleared when the derivation lands here again. */
+  /** ms epoch the wallet found that the current deployment does not derive this address: the one
+   *  that minted it was replaced, so no sweep this wallet signs lands there. A deposit there is
+   *  only recovered, and an address that holds none is renewed. Cleared when the derivation lands
+   *  here again, or when a sweep registers the name after all. */
   retiredAt?: number
+}
+
+/** Whether funds reached a registration's address, or left for it: it is never renewed then. */
+export function registrationFundsCommitted(record: PendingRegistrationRecord): boolean {
+  return (
+    record.fundedAt !== undefined ||
+    record.fundingTxHash !== undefined ||
+    record.sweptAt !== undefined ||
+    record.sweepTxHash !== undefined ||
+    record.submittedFunding !== undefined ||
+    record.submittedSweep !== undefined ||
+    // A ticket signup is published by its link's claim, which burns to the address.
+    (record.broadcast && isTicketSignup(record.terms))
+  )
 }
 
 /** A transaction this wallet sent, with its sender and nonce when the node reported them. */
@@ -184,8 +199,8 @@ export interface RegistrationTerms {
    *  immutable schedule prices the floor. */
   fee?: string
   minDeposit?: string
-  /** The signed schedule is the reduced one: the tag price is waived and `fee` is the relayer's
-   *  sweep fee. Stored, not derived, so pre-terms records stay readable. Absent where no signed
+  /** The signed schedule is the reduced one: the tag price is waived and `fee` is the sweep fee
+   *  alone. Stored, not derived, so pre-terms records stay readable. Absent where no signed
    *  schedule has named a kind, which is not the same as one signed on the standard schedule. */
   feeWaived?: boolean
   /** A paylink's golden ticket bought this schedule; the link's claim funds the SIPA. */
