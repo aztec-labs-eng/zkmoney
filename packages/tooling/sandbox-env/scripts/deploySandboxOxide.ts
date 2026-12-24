@@ -55,7 +55,7 @@ import {
 } from "@obsidion/contracts"
 import { getSponsoredFPCInstance, type getSponsoredFeePaymentMethod } from "@obsidion/sdk"
 import { createAztecDeploymentWallet } from "./sandboxDeploymentWallet.js"
-import { sandboxClaimFpcPin, sandboxClaimFpcSeed } from "./lib/sandboxClaimFpc.js"
+import { assertFundersPay, sandboxClaimFpcPin, sandboxClaimFpcSeed } from "./lib/sandboxClaimFpc.js"
 import { SKY_ROW, deploySkyBridge, type SkyBridge } from "./lib/sandboxSky.js"
 import { readForkSky, wardDevAccounts } from "./lib/sandboxFork.js"
 import { deployVaults, readSandboxVaults, type SandboxVault } from "./lib/sandboxHoldings.js"
@@ -543,12 +543,14 @@ async function envOutputs(l1RpcUrl: string): Promise<OxideSandboxOutputs> {
     namePortal: nonZero("OXIDE_SANDBOX_NAME_PORTAL"),
   }
   const relayLedger = nonZero("OXIDE_SANDBOX_RELAY_LEDGER")
+  const relayFunder = nonZero("OXIDE_SANDBOX_RELAY_FUNDER")
+  const fpcFunderFeePool = nonZero("OXIDE_SANDBOX_FPC_FUNDER_FEE_POOL")
+  const l1 = anvilPublicClient(l1RpcUrl)
+  const pin = await sandboxClaimFpcPin(l1, domainOwnerKey(), { ...bound, relayLedger })
+  await assertFundersPay(l1, pin.fpcBeneficiary, { fpcFunderFeePool, relayFunder })
   return {
     ...bound,
-    ...(await sandboxClaimFpcPin(anvilPublicClient(l1RpcUrl), domainOwnerKey(), {
-      ...bound,
-      relayLedger,
-    })),
+    ...pin,
     bridgeKey: DAI_ROW,
     token: req("OXIDE_SANDBOX_TOKEN"),
     depositSIPAFactory: req("OXIDE_SANDBOX_DEPOSIT_SIPA_FACTORY"),
@@ -573,12 +575,12 @@ async function envOutputs(l1RpcUrl: string): Promise<OxideSandboxOutputs> {
       relayExecutor: nonZero("OXIDE_SANDBOX_RELAY_EXECUTOR"),
       oxideWithdrawer: nonZero("OXIDE_SANDBOX_OXIDE_WITHDRAWER"),
     },
-    relayFunder: nonZero("OXIDE_SANDBOX_RELAY_FUNDER"),
+    relayFunder,
     fees: {
       jar: feeBeneficiary(),
       feeAsset: nonZero("OXIDE_SANDBOX_FEE_ASSET"),
       feePool: nonZero("OXIDE_SANDBOX_FEE_POOL"),
-      fpcFunderFeePool: nonZero("OXIDE_SANDBOX_FPC_FUNDER_FEE_POOL"),
+      fpcFunderFeePool,
     },
     registrationController: requiredNonZero(spec("OXIDE_SANDBOX_REGISTRATION_CONTROLLER")),
     sipaResolver: requiredNonZero(spec("OXIDE_SANDBOX_SIPA_RESOLVER")),

@@ -224,7 +224,10 @@ jobs:
           table_seed="$app_seeds/forwarding-tables/$(seed_of "$FORWARDING_TABLE_ID").json"
           core_seed="$app_seeds/name-cores/$(seed_of "$NAME_CORE_ID").json"
           fees_seed="$app_seeds/fees/$(seed_of "$FEES_ID").json"
-          [[ -f $table_seed && -f $core_seed && -f $fees_seed ]]
+          relay_seed="$app_seeds/relays/$(seed_of "$FEES_ID").json"
+          for seed in "$table_seed" "$core_seed" "$fees_seed" "$relay_seed"; do
+            [[ -f $seed ]] || { echo "Missing checked-in seed: $seed" >&2; exit 1; }
+          done
           unit_ids=("$DEPLOYMENT_ID" "$CHANNEL_ID" "$ACCOUNTS_ID" "$NAME_CORE_ID" "$FORWARDING_TABLE_ID" "$OPERATOR_ID" "$FEES_ID")
           declare -A overrides=()
           IFS=',' read -ra pairs <<< "$BRIDGE_IDS"

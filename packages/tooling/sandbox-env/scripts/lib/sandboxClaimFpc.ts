@@ -6,7 +6,11 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
 import { getHardcodedArtifact } from "@obsidion/contracts"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
-import { OxideAccountFactoryAbi } from "@obsidion/l1-contracts/artifacts.js"
+import {
+  FPCFunderFeePoolAbi,
+  OxideAccountFactoryAbi,
+  RelayFunderFeePoolAbi,
+} from "@obsidion/l1-contracts/artifacts.js"
 import { planClaimFpc } from "@obsidion/sdk/claim-fpc"
 import type { Address, Hex, PublicClient } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
@@ -65,4 +69,29 @@ export async function sandboxClaimFpcPin(
     Fr.fromHexString(seed.salt),
   )
   return { fpcBeneficiary: instance.address.toString(), fpcBeneficiarySalt: seed.salt }
+}
+
+/** Throws unless both funders pay `fpc`. Funders of an earlier run pay the ClaimFPC of that run. */
+export async function assertFundersPay(
+  l1: Pick<PublicClient, "readContract">,
+  fpc: string,
+  funders: { fpcFunderFeePool: string; relayFunder: string },
+): Promise<void> {
+  const paid = {
+    fpcFunderFeePool: await l1.readContract({
+      address: funders.fpcFunderFeePool as Address,
+      abi: FPCFunderFeePoolAbi,
+      functionName: "L2_BENEFICIARY",
+    }),
+    relayFunder: await l1.readContract({
+      address: funders.relayFunder as Address,
+      abi: RelayFunderFeePoolAbi,
+      functionName: "APP",
+    }),
+  }
+  for (const [funder, beneficiary] of Object.entries(paid)) {
+    if (BigInt(beneficiary) !== BigInt(fpc)) {
+      throw new Error(`the supplied ${funder} pays ${beneficiary}, not the ClaimFPC ${fpc}`)
+    }
+  }
 }
