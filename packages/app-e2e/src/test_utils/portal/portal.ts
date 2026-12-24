@@ -1,5 +1,5 @@
 // zk.money's half of the portal handle: the periphery of a test portal, and the withdrawals and refunds that pay through
-// its executors, on top of oxide's bridge portal (`@oxide/end-to-end`). Each one keeps the signature it has on oxide
+// its executor, on top of oxide's bridge portal (`@oxide/end-to-end`). Each one keeps the signature it has on oxide
 // c6806ecc. Oxide's own withdrawals and refunds pay the recipient as its own executor.
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
@@ -9,12 +9,6 @@ import type { ExecutorCall } from '@oxide/l1-contracts';
 import type * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 
 import { type FeePoolCut, buildMultiStepWithdrawal } from '@obsidion/app-client/executors/multi_step_withdrawal.js';
-import {
-  type FinalizationRequestBroadcastParams,
-  finalizationRequestOf,
-} from '@obsidion/app-client/withdrawal_finalization_request.js';
-import type { BroadcasterContract } from '@obsidion/contracts';
-import type { BroadcastL1Operation } from '@obsidion/l1-contracts/l1_operation_calldata.js';
 import { buildMultiStepPayoutCall } from '@obsidion/l1-contracts/multi_step/index.js';
 
 import type { AppRollupRoot } from '../rollup/rollup_setup.js';
@@ -23,10 +17,8 @@ import type { AppRollupRoot } from '../rollup/rollup_setup.js';
 export interface PortalPeriphery {
   /** The `MultiStepExecutor` that withdrawals and refunds pay out through. */
   multiStepExecutor: EthAddress;
-  /** What each withdrawal of {@link Portal.withdrawOps} pays the fee pool. */
+  /** What each withdrawal of {@link Portal.payoutBurn} pays the fee pool. */
   feePoolCut: FeePoolCut;
-  /** The executor a relayer sends withdrawals through. */
-  operationExecutorAddress: EthAddress;
 }
 
 /** The relayer tip of a refund, which the multi-step executor pays. */
@@ -34,13 +26,6 @@ interface RefundTip {
   processorTip?: bigint;
   tipRecipient?: EthAddress;
 }
-
-/** A withdrawal of a {@link Portal.submit} tx, with the finalization request that the tx broadcast for it. */
-type SubmitResultWithdrawal = l2Ops.SubmitResult['withdrawals'][number] & {
-  /** The broadcast L1 operation and its id. Undefined when the withdrawal does not broadcast its request. */
-  finalizationRequest?: { operation: BroadcastL1Operation; operationId: `0x${string}` };
-};
-export type SubmitResult = Omit<l2Ops.SubmitResult, 'withdrawals'> & { withdrawals: SubmitResultWithdrawal[] };
 
 type RefundArgs<M extends 'refundFrozenNotes' | 'refundFrozenDeposits' | 'refundUnprocessedDeposit'> = Omit<
   Parameters<BridgePortal[M]>[0],
@@ -50,13 +35,7 @@ type RefundArgs<M extends 'refundFrozenNotes' | 'refundFrozenDeposits' | 'refund
 
 export type Portal = Omit<
   BridgePortal,
-  | 'withdraw'
-  | 'withdrawOps'
-  | 'prebuiltOps'
-  | 'submit'
-  | 'refundFrozenNotes'
-  | 'refundFrozenDeposits'
-  | 'refundUnprocessedDeposit'
+  'withdraw' | 'withdrawOps' | 'prebuiltOps' | 'refundFrozenNotes' | 'refundFrozenDeposits' | 'refundUnprocessedDeposit'
 > &
   PortalPeriphery & {
     /** L1 account the test harness submits from. */
@@ -64,10 +43,16 @@ export type Portal = Omit<
     /** Queue prebuilt operations onto the pending-ops buffer. Send with {@link submit}. */
     prebuiltOps(...operations: l2Ops.Operation[]): Portal;
     /**
-     * The bridge's `submit`. A withdrawal staged with a `broadcaster` here also carries the finalization request that
-     * the tx broadcast.
+     * The burn that pays `amount`, less the fee pool cut and the tips, to `l1Recipient` through the multi-step
+     * executor. `l1Recipient` is also the recovery account.
      */
-    submit(...args: Parameters<BridgePortal['submit']>): Promise<SubmitResult>;
+    payoutBurn(
+      from: AztecAddress,
+      l1Recipient: EthAddress,
+      amount: bigint,
+      relayerTip?: bigint,
+      proverTip?: bigint,
+    ): l2Ops.WithdrawOperation;
     /**
      * L2 -> L1 withdraw initiation through the multi-step executor: spends notes on L2 and emits the L2 -> L1 withdrawal
      * message.
@@ -78,19 +63,14 @@ export type Portal = Omit<
       amount: bigint,
       relayerTip?: bigint,
       proverTip?: bigint,
-    ): Promise<SubmitResult>;
-    /**
-     * Stage an L2 -> L1 withdraw initiation through the multi-step executor onto the pending-ops buffer. Send with
-     * {@link submit}. `l1Recipient` is also the recovery account. With `broadcaster`, the tx also broadcasts the
-     * finalization request through it.
-     */
+    ): Promise<l2Ops.SubmitResult>;
+    /** Stage the {@link payoutBurn} of these arguments onto the pending-ops buffer. Send with {@link submit}. */
     withdrawOps(
       from: AztecAddress,
       l1Recipient: EthAddress,
       amount: bigint,
       relayerTip?: bigint,
       proverTip?: bigint,
-      broadcaster?: BroadcasterContract,
     ): Portal;
     /** The bridge's refunds through the multi-step executor, which pays `processorTip` to `tipRecipient`. */
     refundFrozenNotes(args: RefundArgs<'refundFrozenNotes'>): Promise<void>;
@@ -111,64 +91,29 @@ export function bridgeOf(portal: Portal): BridgePortal {
 
 /** Adds `periphery` and the withdrawals and refunds through it to `bridge`. */
 export function withPeriphery(bridge: BridgePortal, rollupSetup: AppRollupRoot, periphery: PortalPeriphery): Portal {
-  const broadcastParams = (broadcaster?: BroadcasterContract) =>
-    broadcaster && {
-      broadcaster,
-      portal: bridge.portal.address,
-      payoutToken: EthAddress.fromString(bridge.token.address),
-    };
-  // The broadcast parameters of each withdrawal staged since the last submit, in order.
-  let staged: (FinalizationRequestBroadcastParams | undefined)[] = [];
-  const stage = (operations: l2Ops.Operation[], params?: FinalizationRequestBroadcastParams): Portal => {
-    staged.push(...operations.filter(op => op.kind === 'withdraw').map(() => params));
-    BridgePortal.prototype.prebuiltOps.call(bridge, ...operations);
-    return portal;
-  };
+  const payoutBurn = (
+    from: AztecAddress,
+    l1Recipient: EthAddress,
+    amount: bigint,
+    relayerTip = 0n,
+    proverTip = 0n,
+  ): l2Ops.WithdrawOperation =>
+    buildMultiStepWithdrawal({
+      from,
+      executor: periphery.multiStepExecutor,
+      relayerTip,
+      feePoolCut: periphery.feePoolCut,
+      compiledRoute: { transfers: [], steps: [], remainderRecipient: l1Recipient.toChecksumString() },
+      amount,
+      proverTip,
+      recoveryAccount: l1Recipient,
+    }).operation;
   const portal: Portal = Object.assign(bridge, periphery, {
-    prebuiltOps: (...operations: l2Ops.Operation[]): Portal => stage(operations),
-    submit: async (...args: Parameters<BridgePortal['submit']>): Promise<SubmitResult> => {
-      const params = staged;
-      staged = [];
-      const result = await BridgePortal.prototype.submit.apply(bridge, args);
-      return {
-        ...result,
-        withdrawals: result.withdrawals.map((withdrawal, k) => {
-          const request = params[k];
-          return request
-            ? {
-                ...withdrawal,
-                finalizationRequest: finalizationRequestOf(request, withdrawal.finalizationData, result.receipt.txHash),
-              }
-            : withdrawal;
-        }),
-      };
-    },
     l1Account: (): EthAddress =>
       EthAddress.fromString(rollupSetup.context.deployL1ContractsValues.l1Client.account.address),
-    withdraw: (from: AztecAddress, l1Recipient: EthAddress, amount: bigint, relayerTip = 0n, proverTip = 0n) =>
-      portal.withdrawOps(from, l1Recipient, amount, relayerTip, proverTip).submit(from),
-    withdrawOps: (
-      from: AztecAddress,
-      l1Recipient: EthAddress,
-      amount: bigint,
-      relayerTip = 0n,
-      proverTip = 0n,
-      broadcaster?: BroadcasterContract,
-    ): Portal => {
-      const params = broadcastParams(broadcaster);
-      const { operation } = buildMultiStepWithdrawal({
-        from,
-        executor: periphery.multiStepExecutor,
-        relayerTip,
-        feePoolCut: periphery.feePoolCut,
-        compiledRoute: { transfers: [], steps: [], remainderRecipient: l1Recipient.toChecksumString() },
-        amount,
-        proverTip,
-        recoveryAccount: l1Recipient,
-        finalizationRequestBroadcastParams: params,
-      });
-      return stage([operation], params);
-    },
+    payoutBurn,
+    withdraw: (...args: Parameters<typeof payoutBurn>) => portal.withdrawOps(...args).submit(args[0]),
+    withdrawOps: (...args: Parameters<typeof payoutBurn>): Portal => portal.prebuiltOps(payoutBurn(...args)),
     refundFrozenNotes: ({ processorTip, tipRecipient, ...args }: RefundArgs<'refundFrozenNotes'>) =>
       BridgePortal.prototype.refundFrozenNotes.call(bridge, {
         ...args,

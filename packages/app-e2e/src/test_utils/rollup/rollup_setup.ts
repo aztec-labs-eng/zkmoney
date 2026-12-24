@@ -1,12 +1,12 @@
-// zk.money's half of the rollup root: the name registry stack and the ETH/USD feed that the periphery reads, on top of
-// oxide's bridge root (`@oxide/end-to-end`).
+// zk.money's half of the rollup root: the name registry stack that the periphery reads, on top of oxide's bridge root
+// (`@oxide/end-to-end`).
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import {
   RollupSetup as BridgeRollupSetup,
-  type RollupSetupCreateOptions as BridgeRollupSetupCreateOptions,
   type RollupRoot,
   type RollupRootContext,
+  type RollupSetupCreateOptions,
 } from '@oxide/end-to-end/dest/src/test_utils/rollup/rollup_setup.js';
 
 import { MockVerifierAbi, MockVerifierBytecode } from '@obsidion/l1-contracts/artifacts.js';
@@ -15,18 +15,6 @@ import { deployForwardingTable } from '@obsidion/l1-contracts/deploy/deploy_forw
 import { deployNameRegistryStack } from '@obsidion/l1-contracts/deploy/deploy_name_registry_stack.js';
 import { deployOxideAccountFactory } from '@obsidion/l1-contracts/deploy/deploy_oxide_account_factory.js';
 import { type Address, createPublicClient, custom } from 'viem';
-
-import { installPriceFeedStub } from '../l1/price_feed_stub.js';
-
-export interface RollupSetupCreateOptions extends BridgeRollupSetupCreateOptions {
-  /**
-   * The prover id `mode: 'prover'` proves under, so the Portal records it as the first prover. Defaults to the prover
-   * node's publisher. A relayer that collects the prover tips must be this address, since the Portal pays only it.
-   */
-  proverId?: EthAddress;
-  /** Keeps an ETH/USD feed that is already at the feed address, for an L1 that another rollup shares. */
-  keepPriceFeed?: boolean;
-}
 
 type NameRegistryStack = {
   /** The NameRegistry the suite's portals and record reads pin. */
@@ -41,12 +29,10 @@ type NameRegistryStack = {
   readonly forwardingTable: EthAddress;
 };
 
-/** The periphery that `deployRollupPeriphery` deploys: the name registry stack and the ETH/USD feed. */
+/** The periphery that `deployRollupPeriphery` deploys: the name registry stack. */
 export type RollupPeriphery = NameRegistryStack & {
   /** The deposit and the registration SIPA factories, keyed as `defaultForwardingTableFees` takes them. */
   readonly sipaFactories: { depositSIPAFactory: Address; registrationSIPAFactory: Address };
-  /** The chain's ETH/USD feed */
-  readonly priceFeed: EthAddress;
 };
 
 /** What the periphery fixtures read of a topology root: Oxide's bridge root, the periphery it deployed and its teardown. */
@@ -59,30 +45,23 @@ export type AppRollupRoot = RollupRoot &
 export type RollupSetup = BridgeRollupSetup & AppRollupRoot;
 
 export const RollupSetup = {
-  /**
-   * Oxide's bridge root, then the name registry stack and a stub of the chain's ETH/USD feed, so anything that prices
-   * gas finds an answer. The prover node takes `proverId` from the setup options.
-   */
-  async create({ proverId, keepPriceFeed, ...opts }: RollupSetupCreateOptions = {}): Promise<RollupSetup> {
-    const setup = await BridgeRollupSetup.create(
-      proverId ? { ...opts, setupOptions: { ...opts.setupOptions, proverId } } : opts,
-    );
-    return Object.assign(setup, await deployRollupPeriphery(setup.context.deployL1ContractsValues, { keepPriceFeed }));
+  /** Oxide's bridge root, then the name registry stack. */
+  async create(opts: RollupSetupCreateOptions = {}): Promise<RollupSetup> {
+    const setup = await BridgeRollupSetup.create(opts);
+    return Object.assign(setup, await deployRollupPeriphery(setup.context.deployL1ContractsValues));
   },
 };
 
-/** The name registry stack and the ETH/USD feed stub that the periphery reads, on the L1 of the rollup that `l1` names. */
+/** The name registry stack that the periphery reads, on the L1 of the rollup that `l1` names. */
 export async function deployRollupPeriphery(
   l1: RollupRootContext['deployL1ContractsValues'],
-  { keepPriceFeed }: { keepPriceFeed?: boolean } = {},
 ): Promise<RollupPeriphery> {
   const stack = await deployNameRegistryStackFor(l1);
-  const priceFeed = await installPriceFeedStub(l1.l1Client, { keepExisting: keepPriceFeed });
   const sipaFactories = {
     depositSIPAFactory: stack.depositSIPAFactory.toString() as Address,
     registrationSIPAFactory: stack.registrationSIPAFactory.toString() as Address,
   };
-  return { ...stack, sipaFactories, priceFeed };
+  return { ...stack, sipaFactories };
 }
 
 async function deployNameRegistryStackFor({

@@ -13,7 +13,7 @@ import { hasCachedNameClaim, onboard } from "../support/onboarding"
 import { openCreatePaymentLink } from "../support/wallet"
 
 // The paylink rail on the REAL (oxide/asserted) token, end to end, between two onboarded
-// browsers: the creator onboards (the broadcast rail's subscribe alone) → funds via the bridge's
+// browsers: the creator onboards (on the `registration` rail alone) → funds via the bridge's
 // stored-unclaimed-deposit rail (L1 portal deposit; the browser PXE stores the hint and the first
 // spend claims it lazily IN the same tx) → creates a DIRECT link (ClaimFPC-sponsored, TEE-attested
 // deposit on a counterfactual escrow, single sim, in-browser proof) and CANCELS it inside its
@@ -55,7 +55,7 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
 
   // Create: payment-link card → amount → confirm → sponsored deposit (one
   // passkey signature covers the escrow's funding pull; the proof runs
-  // in-browser). First batch on the sponsored rail, so it carries that rail's
+  // in-browser). First batch on the `registered` rail, so it carries that rail's
   // subscribe and the account setup beside the deposit.
   await openCreatePaymentLink(page)
   await page.getByLabel("Amount", { exact: true }).fill("5")
@@ -73,9 +73,9 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   // deposit lands, and its row opens the link's own detail sheet.
   await openCreatedPaylink(page)
   await expect(createdSheet(page)).toBeVisible()
-  // `sponsor` reverts without a subscription note, so the sponsored create + claim landing is what
+  // `sponsor` reverts without an allowance note, so the sponsored create + claim landing is what
   // proves the subscribe. The NameClaim artifacts are deliberately KEPT: subscription nullifiers are
-  // siloed per FPC instance, so the broadcast rail's subscribe is minted again on the next one.
+  // siloed per FPC instance, so the `registration` rail's subscribe is minted again on the next one.
   expect(await hasCachedNameClaim(page, address)).toBe(true)
 
   // ── Grace: the creator's own detail sheet offers Cancel link while `from_claimable` is ahead of

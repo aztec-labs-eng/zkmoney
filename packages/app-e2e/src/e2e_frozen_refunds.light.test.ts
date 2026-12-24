@@ -1,9 +1,7 @@
 import { type AztecAddress, CompleteAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
-import { retryUntil } from '@aztec-labs/foundation/retry';
 
-import { getL1RpcUrl } from '@oxide/end-to-end/dest/src/test_utils/l1/l1.js';
 import {
   findPasskeyTestAccount,
   passkeyRefundRecipient,
@@ -25,38 +23,19 @@ import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import type { DepositResult } from '@oxide/oxide-client/l1_operations.js';
 import { signMigrationOf } from '@oxide/oxide-client/sign_migration.js';
 
-import { broadcastL1Operation } from '@obsidion/app-client/broadcaster.js';
-import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
-import { MAX_PRIORITY_FEE_WEI } from '@obsidion/core/constants';
-import { OperationExecutorAbi } from '@obsidion/l1-contracts/abis/OperationExecutor.js';
-import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
-import {
-  type BroadcastL1Operation,
-  L1OperationCondition,
-  computeL1OperationId,
-} from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@obsidion/oxide-relayer/index.js';
+import type { FrozenRefundKind } from '@obsidion/core/types';
+import { migrationRefundGasLimit } from '@obsidion/sdk';
 import { type Address, type Hex, decodeFunctionData, hexToBigInt, toHex } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { setNextL1BaseFee } from './test_utils/l1/gas.js';
-import { getL1PrivateKey } from './test_utils/l1/l1.js';
-import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/l1/price_feed_stub.js';
 import { type Portal, payoutExecutorCall } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
-import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
+import { RelayHarness } from './test_utils/relay/relay_harness.js';
 import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
 
 const TIMEOUT = 300_000;
 const REFUND_AMOUNT = 1_000n * 10n ** 18n;
 const TOTAL_PORTAL_BALANCE = 3n * REFUND_AMOUNT;
-/** Pays the gas of each refund at the feed price. */
-const REFUND_TIP = 10n ** 18n;
-const L1_OPERATIONS_POLL_INTERVAL_MS = 1_000;
-// The gas price the relayer quotes and pays: the L1's suggested tip of 1 gwei, capped at the most that the relayer
-// bids, on a zero base fee.
-const GAS_PRICE_WEI = MAX_PRIORITY_FEE_WEI;
 // bb's optimized verifier reverts from assembly with the selector of its error and declares no errors in its ABI, so
 // viem cannot name a verifier refusal. A check matches the error name or its selector.
 const VALUE_GE_FIELD_ORDER = /ValueGeFieldOrder|0x20a33589/;
@@ -65,9 +44,16 @@ type RefundKind = 'frozen notes' | 'frozen deposit' | 'unprocessed deposit';
 /** The note deposit is spent on L2 before the freeze. */
 type DepositName = 'note deposit' | 'frozen deposit' | 'unprocessed deposit';
 
-interface BroadcastRefund {
+/** The wallet's name of each refund, which gives the gas limit of its relay. */
+const WALLET_KIND: Record<RefundKind, FrozenRefundKind> = {
+  'frozen notes': 'note',
+  'frozen deposit': 'frozen-deposit',
+  'unprocessed deposit': 'unprocessed-deposit',
+};
+
+interface RequestedRefund {
   kind: RefundKind;
-  operationId: Hex;
+  requestId: Hex;
   recipient: EthAddress;
   calldata: Hex;
 }
@@ -77,14 +63,13 @@ function aliasedByTheModulus(nullifier: Hex): Hex {
   return toHex(hexToBigInt(nullifier) + Fr.MODULUS, { size: 32 });
 }
 
-// A relayer runs each refund to an L1 address, and the tip that comes out of the refund is its only payment.
-// `inter_rollup.migration.ts` tests refunds into a new portal.
-describe('e2e_l1_operation_refunds', () => {
+// A frozen portal's refunds to L1 addresses. Each one is a relay of the portal's refund call, which pays its recipient
+// whole. `inter_rollup.migration.ts` tests refunds into a destination portal.
+describe('e2e_frozen_refunds', () => {
   let rollupSetup: LightRollupSetup;
   let portal: Portal;
-  let relayer: RelayerHarness | undefined;
-  let relayerAddress: Address;
-  const refunds = new Map<RefundKind, BroadcastRefund>();
+  let relay: RelayHarness | undefined;
+  const refunds = new Map<RefundKind, RequestedRefund>();
   const deposits = new Map<DepositName, DepositRefundCandidate>();
   let freezeArchive: ArchiveRef;
   const eligibilityAfterFreeze = new Map<DepositName, DepositRefundEligibility>();
@@ -95,7 +80,7 @@ describe('e2e_l1_operation_refunds', () => {
   beforeAll(async () => {
     rollupSetup = await LightRollupSetup.start({ accounts: { amount: 4 } });
     logger.info('Rollup setup complete');
-    const { accounts, aztecNode, deployL1ContractsValues, wallet } = rollupSetup.context;
+    const { accounts, aztecNode, deployL1ContractsValues } = rollupSetup.context;
     const [alice, bob, carol, dave] = accounts;
     const { l1Client } = deployL1ContractsValues;
     const factory = new PortalFactory(rollupSetup);
@@ -173,13 +158,9 @@ describe('e2e_l1_operation_refunds', () => {
 
     const carolRefundRecipient = await passkeyRefundRecipient(rollupSetup.fundedAccounts, carol);
     const daveRefundRecipient = await passkeyRefundRecipient(rollupSetup.fundedAccounts, dave);
-    const executor = await deployOperationExecutor(l1Client);
-    // The OperationExecutor collects the tip, then pays the relayer that ran the operation.
+    // The portal's executor pays the recipient everything: a refund carries no tip.
     const executorCallFor = (recipient: EthAddress) =>
-      payoutExecutorCall(portal, recipient, {
-        relayerTip: REFUND_TIP,
-        tipRecipient: executor,
-      });
+      payoutExecutorCall(portal, recipient, { tipRecipient: recipient });
     const bobOwner = findPasskeyTestAccount(rollupSetup.fundedAccounts, bob).account;
     const frozenNotesCall = executorCallFor(frozenNotesRecipient);
     const frozenDepositCall = executorCallFor(frozenDepositRecipient);
@@ -228,83 +209,22 @@ describe('e2e_l1_operation_refunds', () => {
     ];
     logger.info('Three refund proofs complete');
 
-    const { contract: broadcaster } = await BroadcasterContract.deploy(wallet, await getBroadcasterArtifact()).send({
-      from: alice,
-    });
-    const relayerPrivateKey = getL1PrivateKey(9);
-    relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
-    expect(await portal.token.read.balanceOf([relayerAddress])).toBe(0n);
-
-    // On a zero base fee the relayer pays only its capped tip: GAS_PRICE_WEI.
-    await setNextL1BaseFee(rollupSetup, 0n, { mine: true });
-
-    relayer = await RelayerHarness.start({
-      rollupSetup,
-      tempDirPrefix: 'oxide-l1-operation-refunds-',
-      relayerPrivateKey,
-      teeSigner: portal.signer,
-      deployment: relayerDeploymentFor(portal, rollupSetup, {
-        broadcaster: broadcaster.address.toString(),
-        operationExecutor: executor.toString(),
-      }),
-      config: {
-        readL1RpcUrl: getL1RpcUrl(rollupSetup),
-        flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
-        modes: ['l1-operations'],
-        signer: { backend: 'env', privateKeyEnvVar: 'OXIDE_E2E_L1_OPERATION_REFUND_RELAYER_KEY' },
-        disableSubmission: false,
-        allowUnprofitable: false,
-        l1OperationsPollIntervalMs: L1_OPERATIONS_POLL_INTERVAL_MS,
-        l1OperationsSubmission: { retryBackoffMs: 1, maxPendingAgeMs: 48 * 60 * 60_000 },
-      },
-    });
-    logger.info('Relayer started');
-
-    for (const item of requests) {
-      const operation: BroadcastL1Operation = {
-        target: portal.portal.address,
-        payoutToken: EthAddress.fromString(portal.token.address),
-        calldata: Buffer.from(item.calldata.slice(2), 'hex'),
-        condition: L1OperationCondition.immediate(),
-      };
-      const operationId = computeL1OperationId(operation);
-      const [quotedBlock] = await l1Client.simulateBlocks({
-        blocks: [
-          {
-            calls: [
-              {
-                to: executor.toString(),
-                abi: OperationExecutorAbi,
-                functionName: 'execute',
-                args: [operation.target.toString(), item.calldata, operation.payoutToken.toString(), 0n, 0n, 0n],
-                from: relayerAddress,
-                gasPrice: GAS_PRICE_WEI,
-              },
-            ],
-          },
-        ],
-      });
-      const quote = quotedBlock.calls[0];
-      if (quote.status === 'failure') {
-        throw quote.error;
-      }
-      logger.info('Refund execution quote', {
-        kind: item.kind,
-        payout: quote.result.toString(),
-        gasUsed: quote.gasUsed.toString(),
-      });
-      const executionCost = (quote.gasUsed * GAS_PRICE_WEI * FEED_ANSWER) / 10n ** BigInt(FEED_DECIMALS);
-      expect(quote.result).toBe(REFUND_TIP);
-      expect(quote.result).toBeGreaterThan(executionCost);
-      await broadcastL1Operation(broadcaster, operation).send({ from: alice });
-      refunds.set(item.kind, { kind: item.kind, operationId, recipient: item.recipient, calldata: item.calldata });
-      logger.info(`${item.kind} operation broadcast`);
+    relay = await RelayHarness.start(rollupSetup);
+    // Each refund is one request for the frozen portal's refund call, at the gas limit that the wallet gives it.
+    for (const { kind, recipient, calldata } of requests) {
+      const { requestId } = await relay.request(
+        alice,
+        { to: portal.portal.address.toString() as Address, data: calldata },
+        { gasLimit: migrationRefundGasLimit(WALLET_KIND[kind], 1) },
+      );
+      refunds.set(kind, { kind, requestId, recipient, calldata });
+      logger.info(`${kind} refund requested`);
     }
   }, TIMEOUT);
 
   afterAll(async () => {
     try {
-      await relayer?.stop();
+      await relay?.stop();
     } finally {
       await rollupSetup?.teardown();
     }
@@ -328,30 +248,12 @@ describe('e2e_l1_operation_refunds', () => {
   });
 
   it.each<RefundKind>(['frozen notes', 'frozen deposit', 'unprocessed deposit'])(
-    'handles a %s refund',
+    'relays the %s refund',
     async kind => {
       const refund = refunds.get(kind)!;
-      await retryUntil(
-        async () => {
-          relayer!.assertHealthy();
-          const operation = await relayer!.store.getPendingL1Operation(refund.operationId);
-          if (operation?.status === 'dropped' || operation?.status === 'blocked') {
-            throw new Error(`${kind} refund reached terminal status ${operation.status}`);
-          }
-          return operation?.status === 'executed' ? true : undefined;
-        },
-        `${kind} L1 operation execution`,
-        60,
-        1,
-      ).catch(async (error: unknown) => {
-        const operation = await relayer!.store.getPendingL1Operation(refund.operationId);
-        const balance = await portal.getPublicTokenBalance(refund.recipient);
-        throw new Error(
-          `${kind}: status=${operation?.status}, reason=${operation?.lastReason}, attempts=${operation?.attempts}, recipientBalance=${balance}`,
-          { cause: error },
-        );
-      });
-      expect(await portal.getPublicTokenBalance(refund.recipient)).toBe(REFUND_AMOUNT - REFUND_TIP);
+      const { relayer } = await relay!.waitForExecution(refund.requestId);
+      expect(relayer).toBe(relay!.relayerAddress);
+      expect(await portal.getPublicTokenBalance(refund.recipient)).toBe(REFUND_AMOUNT);
     },
     TIMEOUT,
   );
@@ -394,11 +296,11 @@ describe('e2e_l1_operation_refunds', () => {
     TIMEOUT,
   );
 
-  it('pays the relayer the three refund tips', async () => {
+  it('empties the portal with the three refunds, and pays the relayer no token', async () => {
     for (const refund of refunds.values()) {
-      expect((await relayer!.store.getPendingL1Operation(refund.operationId))?.status).toBe('executed');
+      expect(await relay!.executed(refund.requestId)).toBe(true);
     }
-    expect(await portal.token.read.balanceOf([relayerAddress])).toBe(3n * REFUND_TIP);
+    expect(await portal.token.read.balanceOf([relay!.relayerAddress])).toBe(0n);
     expect(await portal.getPortalBalance()).toBe(0n);
   });
 });

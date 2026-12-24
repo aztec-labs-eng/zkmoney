@@ -59,7 +59,7 @@ const DESTINATION_NODE = "http://localhost:8081"
 const DESTINATION_ADMIN = "http://localhost:8881"
 const FUND_AMOUNT = 100n * 10n ** 18n
 const LINK_AMOUNT = 20n * 10n ** 18n
-/** What the unbroadcast registration leaves on A, over its floor. */
+/** What the hand-swept registration leaves on A, over its floor. */
 const STUCK_REMAINDER = 10n * 10n ** 18n
 /** The plain deposit no `SIPA` event announces, which Settings refunds. */
 const STRANDED_AMOUNT = 5n * 10n ** 18n
@@ -143,8 +143,8 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     // can move.
     await pollBalance(emptyPage, 240_000).toBeGreaterThan(0.01)
     stamp(`onboarded the empty account @${emptyHandle}, $${await walletBalance(emptyPage)} left`)
-    // A registration swept with no `SIPA` event: its broadcast never reaches A, and the account
-    // sweeps it from L1 itself. What the fee leaves is a deposit on A that no event announces.
+    // A registration swept by hand: once its address shows, the account's sends to A fail, so it
+    // requests no sweep and claims nothing. What the fee leaves is a deposit on A never claimed.
     const stuckHandle = `st${Date.now().toString(36)}`
     const stuckContext = await browser.newContext({ ...devices["Desktop Chrome"], baseURL })
     contexts.push(stuckContext)
@@ -152,10 +152,9 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     forwardBrowserProblems(stuckPage, "stuck")
     const stuckAuthenticator = await addVirtualAuthenticator(stuckContext, stuckPage)
     await injectWallet(stuckPage)
-    await failSourceSends(stuckContext)
     await onboard(stuckPage, stuckHandle, 2_400_000, {
-      broadcast: false,
       fund: async (address) => {
+        await failSourceSends(stuckContext)
         await fundSipaAddress(
           address,
           (await signedRegistrationFloor(await storedRegistrationTerms(stuckPage))) +
@@ -165,10 +164,9 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       },
     })
     const stuckSipa = (await pendingRegistrationRecord(stuckPage))!
-    expect(stuckSipa.broadcast).toBe(false)
     const stuckDeposit = await sweptDeposit(l1, stuckSipa.sipaAddress as Address)
     stamp(
-      `@${stuckHandle} swept its unbroadcast registration ${stuckSipa.sipaAddress}: ` +
+      `@${stuckHandle} swept its registration ${stuckSipa.sipaAddress} by hand: ` +
         `${formatUnits(stuckDeposit.args.amount, 18)} at inbox index ${stuckDeposit.args.index}`,
     )
     // A plain deposit address taken once the account's sends to A fail, then funded and swept by
@@ -278,7 +276,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       }),
     )
 
-    // The unbroadcast registration's deposit, first after the cutover: 1 Choose counts it on A, and
+    // The hand-swept registration's deposit, first after the cutover: 1 Choose counts it on A, and
     // the upgrade refunds it to B.
     stops.push(watchAnalyticsPrompt(stuckPage, analyticsPrompts))
     await stuckPage.goto("/")
@@ -958,7 +956,7 @@ async function waitForSweep(
   throw new Error(`${sipa} was not swept after L1 block ${after}`)
 }
 
-/** Fails the context's sends to A, so its SIPA broadcasts never land. */
+/** Fails the context's sends to A, so it requests no sweep there and claims nothing. */
 async function failSourceSends(context: BrowserContext) {
   await context.route(
     (url) => url.origin === SOURCE_NODE,

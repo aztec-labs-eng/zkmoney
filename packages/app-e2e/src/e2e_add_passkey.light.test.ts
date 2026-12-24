@@ -13,22 +13,17 @@ import { getL1RpcUrl } from '@oxide/end-to-end/dest/src/test_utils/l1/l1.js';
 import { findPasskeyTestAccount } from '@oxide/end-to-end/dest/src/test_utils/rollup/passkey_accounts.js';
 import { OxidePortalAbi } from '@oxide/l1-contracts';
 
-import {
-  type AddPasskeySipa,
-  buildAddPasskeySipa,
-  buildAddPasskeySweep,
-  findPasskey,
-} from '@obsidion/app-client/add_passkey.js';
-import { broadcastL1Operation } from '@obsidion/app-client/broadcaster.js';
+import { type AddPasskeySipa, buildAddPasskeySipa, findPasskey } from '@obsidion/app-client/add_passkey.js';
 import { fetchSipaEvents, notifySipaRecipient } from '@obsidion/app-client/sipa_events.js';
-import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
 import { NamePortalAbi } from '@obsidion/l1-contracts/abis/NamePortal.js';
 import { NameRegistryAbi } from '@obsidion/l1-contracts/abis/NameRegistry.js';
 import { getAuthKeys, signK1UserOpHash } from '@obsidion/l1-contracts/account.js';
 import { type UserRecordArg, getUserRecord, setUserRecord } from '@obsidion/l1-contracts/account_metadata_registry.js';
-import { ADD_PASSKEY_SWEEP_FEE, defaultForwardingTableFees } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
+import {
+  ADD_PASSKEY_SWEEP_FEE,
+  defaultForwardingTableFees,
+} from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
 import { deployNamePortal } from '@obsidion/l1-contracts/deploy/deploy_name_portal.js';
-import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
 import { deployOxideAccountFactory } from '@obsidion/l1-contracts/deploy/deploy_oxide_account_factory.js';
 import { deployAddPasskeySIPAFactory } from '@obsidion/l1-contracts/deploy/deploy_sipa_factory.js';
 import {
@@ -37,36 +32,31 @@ import {
   getUserOpHash,
   handleOps,
 } from '@obsidion/l1-contracts/entrypoint.js';
-import {
-  type BroadcastL1Operation,
-  L1OperationCondition,
-  computeL1OperationId,
-} from '@obsidion/l1-contracts/l1_operation_calldata.js';
 import { buildR1InstallUserOp } from '@obsidion/l1-contracts/r1_install.js';
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@obsidion/oxide-relayer/index.js';
+import { addPasskeyGasLimit, plainPayoutRelease, withdrawalGasLimit } from '@obsidion/l1-contracts/relay_gas.js';
+import { type BackupRotationTuple, buildBackupSweep } from '@obsidion/sdk';
 import { type Address, type Hex, type PublicClient, bytesToHex, createPublicClient, getContract, http } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { addTestForwardingTableRows } from './test_utils/deposit/forwarding_table.js';
-import { ENCRYPTED_WALLET_KEY, deployNamedAccount } from './test_utils/deposit/identity_sweeps.js';
 import { deployCanonicalEntryPoint } from './test_utils/l1/entry_point.js';
-import { FLOOR_CLEARING_ETH_USD, setEthUsdPrice } from './test_utils/l1/gas.js';
-import { getL1PrivateKey } from './test_utils/l1/l1.js';
+import { FEE_JAR } from './test_utils/l1/l1.js';
+import { ENCRYPTED_WALLET_KEY, deployNamedAccount } from './test_utils/l1/named_account.js';
 import { passkeySignature } from './test_utils/l1/smart_account.js';
-import { DOMAIN_OWNER, waitForOperation, waitForOperationStatus } from './test_utils/migration/metadata_migration.js';
+import { DOMAIN_OWNER } from './test_utils/migration/metadata_migration.js';
 import type { Portal } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
-import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
+import { type RelayExecution, RelayHarness } from './test_utils/relay/relay_harness.js';
 import { RESOLVER_OPERATOR_PUBLIC_KEY } from './test_utils/resolver/name_resolution.js';
 import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
+import { type RoutedEnclave, startRoutedEnclave } from './test_utils/tee/routed_enclave.js';
 import { privateR1KeyToPublicKey } from './utils.js';
 
 const TIMEOUT = 900_000;
 const AMOUNT = 2000n * 10n ** 18n;
-const WITHDRAWAL_TIP = 10n * 10n ** 18n;
-const RELAYER_KEY = getL1PrivateKey(9);
-const RELAYER_ADDRESS = privateKeyToAccount(RELAYER_KEY).address;
+/** What the withdrawal that funds the SIPA pays the fee jar. */
+const WITHDRAWAL_FEE = 10n * 10n ** 18n;
 const logger = getLogger();
 
 describe('e2e_add_passkey', () => {
@@ -77,7 +67,8 @@ describe('e2e_add_passkey', () => {
   let setup: LightRollupSetup;
   let publicClient: PublicClient;
   let portal: Portal;
-  let broadcaster: BroadcasterContract;
+  let enclave: RoutedEnclave;
+  let relay: RelayHarness;
   /** Commits the passkey set {A}. */
   let accountA: PasskeyTestAccountData;
   /** Commits the passkey set {A, B}, with B as its first signer. */
@@ -87,7 +78,6 @@ describe('e2e_add_passkey', () => {
   let namePortal: Address;
   let accountFactory: Address;
   let addPasskeySIPAFactory: Address;
-  let executor: EthAddress;
   let record: UserRecordArg;
 
   beforeAll(async () => {
@@ -99,7 +89,6 @@ describe('e2e_add_passkey', () => {
 
     setup = await LightRollupSetup.start({ accounts: { passkey: [accountA, accountAB] } });
     const { l1Client, l1ContractAddresses } = setup.context.deployL1ContractsValues;
-    const { wallet, accounts } = setup.context;
     publicClient = createPublicClient({
       chain: l1Client.chain,
       transport: http(getL1RpcUrl(setup)),
@@ -107,14 +96,17 @@ describe('e2e_add_passkey', () => {
     });
     const nameRegistry = setup.nameRegistry.toString() as Address;
 
-    const portalFactory = new PortalFactory(setup);
-    portal = await portalFactory.deployPortal({ mintAmount: AMOUNT });
-    broadcaster = (await BroadcasterContract.deploy(wallet, await getBroadcasterArtifact()).send({ from: accounts[0] }))
-      .contract;
+    // The relayer gets each release's finalization signature from the enclave whose keys the portal registers.
+    enclave = await startRoutedEnclave();
+    portal = await new PortalFactory(setup).deployPortal({
+      mintAmount: AMOUNT,
+      signer: enclave.signer,
+      withdrawalFee: { fee: WITHDRAWAL_FEE, beneficiary: FEE_JAR },
+    });
+    relay = await RelayHarness.start(setup, { enclaveUrl: enclave.url });
 
     logger.info('Deploying the AddPasskey SIPA factory and listing it in the forwarding table');
     await deployCanonicalEntryPoint(l1Client, publicClient);
-    executor = await deployOperationExecutor(l1Client);
     accountFactory = await deployOxideAccountFactory(l1Client, publicClient);
     namePortal = await deployNamePortal(
       l1Client,
@@ -149,6 +141,8 @@ describe('e2e_add_passkey', () => {
   }, TIMEOUT);
 
   afterAll(async () => {
+    await relay?.stop();
+    enclave?.stop();
     await setup?.teardown();
   });
 
@@ -167,12 +161,7 @@ describe('e2e_add_passkey', () => {
   async function createAccountWithPasskeyA(): Promise<void> {
     const { l1Client, rollupVersion } = setup.context.deployL1ContractsValues;
     const named = await deployNamedAccount(l1Client, publicClient, {
-      contracts: {
-        nameRegistry: setup.nameRegistry.toString() as Address,
-        accountMetadataRegistry,
-        registrationSIPAFactory: setup.registrationSIPAFactory.toString() as Address,
-        accountFactory,
-      },
+      contracts: { nameRegistry: setup.nameRegistry.toString() as Address, accountFactory },
       domainOwner: DOMAIN_OWNER,
       nonce: 0n,
       name: 'add-passkey.oxide.eth',
@@ -203,10 +192,10 @@ describe('e2e_add_passkey', () => {
    */
   async function addPasskey(args: AddPasskeyChange & { from: PasskeyTestAccountData }): Promise<void> {
     const addition = await buildSipa(args.to, args.add);
-    const operation = signWithPasskeyA(addition);
     const [amount, balancesBefore] = await Promise.all([portal.getPrivateBalance(args.from.address), readL1Balances()]);
-    await withdrawToAddPasskeySipa(args.from, args.to, amount, addition, operation);
-    const deposit = await expectAddedAndDeposited(addition, args, depositOf(amount), balancesBefore);
+    await withdrawToAddPasskeySipa(args.from, args.to, amount, addition);
+    const sweep = await sweepAddPasskeySipa(args.from, addition);
+    const deposit = await expectAddedAndDeposited(addition, args, depositOf(amount), balancesBefore, sweep);
     await claimOnL2(args.from, args.to, addition, deposit);
     record = addition.newRecord;
   }
@@ -229,91 +218,81 @@ describe('e2e_add_passkey', () => {
     });
   }
 
-  /** The broadcast operation that deploys and sweeps the add-passkey SIPA with passkey A's signature. */
-  function signWithPasskeyA(addition: AddPasskeySipa): BroadcastL1Operation {
-    const token = portal.token.address;
-    return buildAddPasskeySweep(addition, passkeySignature(passkeyA.privateScalar, addition.userOpHash), {
-      addPasskeySIPAFactory,
-      token,
-      operationExecutor: executor.toString() as Address,
-      condition: L1OperationCondition.balance(EthAddress.fromString(token), EthAddress.fromString(addition.sipa)),
-    });
-  }
-
+  /** The token balances that the addition's fees change, and the ETH of the account. */
   async function readL1Balances() {
-    const [relayer, ownerEth] = await Promise.all([
-      portal.token.read.balanceOf([RELAYER_ADDRESS]),
+    const { l1Client } = setup.context.deployL1ContractsValues;
+    const [feeJar, beneficiary, ownerEth] = await Promise.all([
+      portal.token.read.balanceOf([FEE_JAR.toString()]),
+      // The suite's L1 account is the beneficiary of the forwarding table.
+      portal.token.read.balanceOf([l1Client.account.address]),
       publicClient.getBalance({ address: owner }),
     ]);
-    return { relayer, ownerEth };
+    return { feeJar, beneficiary, ownerEth };
   }
 
   /**
-   * Withdraws `amount` from `from` to the add-passkey SIPA with its notification and sweep, and waits for the relayer.
+   * Withdraws `amount` from `from` to the add-passkey SIPA with its notification, and waits until the relayer releases
+   * it there.
    */
   async function withdrawToAddPasskeySipa(
     from: PasskeyTestAccountData,
     to: PasskeyTestAccountData,
     amount: bigint,
     addition: AddPasskeySipa,
-    operation: BroadcastL1Operation,
   ): Promise<void> {
-    // The withdrawal tip and the sweep fee clear the relayer's floor at this price.
-    await setEthUsdPrice(setup, FLOOR_CLEARING_ETH_USD);
-    const relayer = await RelayerHarness.start({
-      rollupSetup: setup,
-      tempDirPrefix: 'oxide-add-passkey-',
-      relayerPrivateKey: RELAYER_KEY,
-      teeSigner: portal.signer,
-      deployment: relayerDeploymentFor(portal, setup, {
-        accountMetadataRegistry,
-        broadcaster: broadcaster.address.toString(),
-        operationExecutor: executor.toString(),
-      }),
-      config: {
-        readL1RpcUrl: getL1RpcUrl(setup),
-        flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
-        modes: ['l1-operations'],
-        signer: { backend: 'env', privateKeyEnvVar: 'OXIDE_E2E_ADD_PASSKEY_RELAYER_KEY' },
-        l1OperationsPollIntervalMs: 1000,
-        disableSubmission: false,
-        allowUnprofitable: false,
-        l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
-      },
-    });
-    try {
-      const { receipt, withdrawals } = await portal
-        .withdrawOps(
-          from.address,
-          EthAddress.fromString(addition.sipa),
-          amount,
-          WITHDRAWAL_TIP,
-          0n, // proverTip
-          broadcaster,
-        )
-        .submit(from.address, [
+    const chainId = BigInt(setup.context.deployL1ContractsValues.l1Client.chain.id);
+    // One L2 tx burns, asks for the release and tells the new address of its SIPA.
+    const { receipt, requestId } = await relay.burnWithRelease(
+      portal,
+      portal.payoutBurn(from.address, EthAddress.fromString(addition.sipa), amount),
+      {
+        gasLimit: withdrawalGasLimit(plainPayoutRelease({ chainId, token: portal.token.address })),
+        feeJar: FEE_JAR,
+        also: [
           notifySipaRecipient(portal.contract, to.address, {
             sharedSecretSalt: addition.sharedSecretSalt,
             resweepable: false,
             intentHash: addition.deployArgs.intentHash,
           }),
-          broadcastL1Operation(broadcaster, operation),
-        ]);
-      const withdrawalId = withdrawals[0].finalizationRequest!.operationId;
-      await waitForOperation(relayer, withdrawalId, 'Withdrawal operation');
-      await setup.waitForReceiptProven(receipt);
-      await waitForOperationStatus(relayer, withdrawalId, 'Withdrawal operation', 'executed');
-      const operationId = computeL1OperationId(operation);
-      const executed = await waitForOperationStatus(relayer, operationId, 'Add-passkey operation', 'executed');
-      expect(executed.l2TxHash).toBe(receipt.txHash.toString());
-      relayer.assertHealthy();
-    } finally {
-      await relayer.stop();
-    }
+        ],
+      },
+    );
+    await setup.waitForReceiptProven(receipt);
+    await relay.waitForExecution(requestId);
+    expect(await portal.token.read.balanceOf([addition.sipa])).toBe(amount - WITHDRAWAL_FEE);
   }
 
   /**
-   * Checks the account and record after the addition, the name notification, the deposit and the tips. Returns the
+   * Asks for the sweep that deploys the funded SIPA and runs the operation that passkey A signed, and waits for the
+   * relayer.
+   */
+  async function sweepAddPasskeySipa(from: PasskeyTestAccountData, addition: AddPasskeySipa): Promise<RelayExecution> {
+    const { l1Client, rollupVersion } = setup.context.deployL1ContractsValues;
+    const forwardingTable = setup.forwardingTable.toString() as Address;
+    const token = portal.token.address;
+    const tuple: BackupRotationTuple = {
+      rollupVersion: BigInt(rollupVersion),
+      metadataRegistry: accountMetadataRegistry,
+      generation: { addPasskeySIPAFactory, forwardingTable },
+      forwardingTable,
+      namePortal,
+      token,
+    };
+    const call = await buildBackupSweep(
+      publicClient,
+      addition,
+      passkeySignature(passkeyA.privateScalar, addition.userOpHash),
+      tuple,
+      FEE_JAR.toString(),
+    );
+    const { requestId } = await relay.request(from.address, call, {
+      gasLimit: addPasskeyGasLimit({ chainId: BigInt(l1Client.chain.id), token }),
+    });
+    return relay.waitForExecution(requestId);
+  }
+
+  /**
+   * Checks the account and record after the addition, the name notification, the deposit and the fees. Returns the
    * deposit.
    */
   async function expectAddedAndDeposited(
@@ -321,14 +300,20 @@ describe('e2e_add_passkey', () => {
     change: AddPasskeyChange,
     deposited: bigint,
     balancesBefore: Awaited<ReturnType<typeof readL1Balances>>,
+    sweep: RelayExecution,
   ) {
     const notificationTx = await expectAdded(addition, change, balancesBefore.ownerEth);
     const deposit = await expectDeposited(addition.intent.recipientCommitment, deposited);
     expect(deposit.transactionHash).toBe(notificationTx);
+    // The relayer's one transaction ran the sweep.
+    expect(deposit.transactionHash).toBe(sweep.txHash);
+    expect(sweep.relayer).toBe(relay.relayerAddress);
     expect(await portal.token.read.balanceOf([addition.sipa])).toBe(0n);
-    expect(await portal.token.read.balanceOf([RELAYER_ADDRESS])).toBe(
-      balancesBefore.relayer + WITHDRAWAL_TIP + ADD_PASSKEY_SWEEP_FEE,
-    );
+    // The fee jar takes the withdrawal's fee and the table's beneficiary the sweep's. No call pays the relayer.
+    const balances = await readL1Balances();
+    expect(balances.feeJar).toBe(balancesBefore.feeJar + WITHDRAWAL_FEE);
+    expect(balances.beneficiary).toBe(balancesBefore.beneficiary + ADD_PASSKEY_SWEEP_FEE);
+    expect(await portal.token.read.balanceOf([relay.relayerAddress])).toBe(0n);
     return deposit;
   }
 
@@ -393,7 +378,7 @@ describe('e2e_add_passkey', () => {
   /** Freezes the portal, and passkey B refunds the new address's note. */
   async function refundWithPasskeyB(): Promise<void> {
     await portal.freeze();
-    // The addition of B takes the withdrawal tip and the sweep fee.
+    // The addition of B takes the withdrawal fee and the sweep fee.
     const refunded = depositOf(AMOUNT);
     const notesToRefund = await portal.refundableFrozenNotes(accountAB.address);
     expect(notesToRefund).toHaveLength(1);
@@ -407,11 +392,11 @@ describe('e2e_add_passkey', () => {
 });
 
 /**
- * What an address deposits after a passkey addition withdraws `amount` from it: the withdrawal tip and the sweep fee
+ * What an address deposits after a passkey addition withdraws `amount` from it: the withdrawal fee and the sweep fee
  * go.
  */
 function depositOf(amount: bigint): bigint {
-  return amount - WITHDRAWAL_TIP - ADD_PASSKEY_SWEEP_FEE;
+  return amount - WITHDRAWAL_FEE - ADD_PASSKEY_SWEEP_FEE;
 }
 
 /** A passkey that an addition adds, with its stand-in WebAuthn credential ID. */

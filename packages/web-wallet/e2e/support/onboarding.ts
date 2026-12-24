@@ -127,8 +127,8 @@ export async function signUpToBroadcast(
   await (opts?.afterPasskey ?? passReadyCard)(page)
   // Home's deposit screen keeps the claimed tag and broadcasts the registration address.
   await openActivationDeposit(page)
-  // The deferred SIPA broadcast is what the relayer sweeps from — wait for it to land before
-  // funding, so a broadcast failure surfaces here instead of as a sweep that never comes.
+  // The first broadcast posts the address's recovery entries, and the screen shows the address only
+  // once it lands: waiting here surfaces a failed broadcast before anything is funded.
   await expect
     .poll(
       async () => {
@@ -143,9 +143,9 @@ export async function signUpToBroadcast(
 
 /**
  * Drive the full onboarding flow and land on the wallet home: {@link signUpToBroadcast}, then the
- * registration address funded on L1, which is what the relayer sweeps. Confirmation — the sweep
- * writing the Registry — is proven by waiting for the background detection tick to settle the
- * identity and cache the NameClaim artifacts.
+ * registration address funded on L1, whose sweep the wallet then requests from the relayer.
+ * Confirmation — the sweep writing the Registry — is proven by waiting for the background detection
+ * tick to settle the identity and cache the NameClaim artifacts.
  *
  * Returns the account's L2 address from the persisted identity.
  */
@@ -168,9 +168,9 @@ export async function onboard(
     JSON.parse((await readWalletKey(page, "webwallet.identity"))!) as { address: string }
   ).address
   expect(address).toMatch(/^0x/)
-  // Settlement rides the relayer's sweep plus the L1→L2 credit, whose message ripens only in a
-  // mined L2 block — nothing mines on its own under --no-ticker, so mine one between reads. The
-  // only genuine wait here is the relayer's poll cycle.
+  // Settlement rides the wallet's sweep request, the relayer's sweep and the L1→L2 credit, whose
+  // message ripens only in a mined L2 block — nothing mines on its own under --no-ticker, so mine
+  // one between reads.
   await expect
     .poll(async () => {
       await mineBlocks(1)

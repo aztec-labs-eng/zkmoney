@@ -315,8 +315,8 @@ export async function depositIntoWallet(page: Page, tokens: bigint): Promise<str
   expect(sipa).toMatch(/^0x[0-9a-fA-F]{40}$/)
 
   await fundSipaAddress(sipa, tokens * 10n ** 18n)
-  // The screen watches L1 and says when it sees the transfer, but the relayer sweeps the address
-  // on a shorter cycle than that poll, so the balance, not the sheet, is the signal to wait on.
+  // The screen says when it sees the transfer; the sweep it then requests has yet to land, so the
+  // balance, not the sheet, is the signal to wait on.
   await navigateTo(page, "Home")
   await pollBalance(page).toBeGreaterThan(before)
   // The balance counts a deposit while its claim is still crediting; it is spendable once that ends.
