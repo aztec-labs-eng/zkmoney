@@ -394,7 +394,7 @@ describe("DepositFromWalletModal", () => {
     // A valuation under a dollar puts the published limit above the ceiling, so only the ceiling
     // stops a cent over it; the correction names no figure for it.
     const cheap: UsdValuation = { source: "test", usdPerToken: { numerator: 4n, denominator: 10n } }
-    balance.current = holds(String(2 * LIMIT))
+    balance.current = holds(formatUnits(2n * TX_AMOUNT_CAP, 18))
     await render("0.5", token, cheap)
     await type(formatUnits(TX_AMOUNT_CAP, 18))
     expect(button("Review").disabled).toBe(false)
