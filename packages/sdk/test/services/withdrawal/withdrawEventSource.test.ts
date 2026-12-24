@@ -2,10 +2,10 @@
 // unread, so a replay retries it.
 import { describe, expect, it } from "vitest"
 import { getAddress, type Address } from "viem"
+import { ZERO_K1_NOTE_SIGNATURE } from "@oxide/oxide-lib/types.js"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { TxHash } from "@aztec-labs/stdlib/tx"
-import { ZERO_K1_NOTE_SIGNATURE } from "@oxide/oxide-lib/types.js"
 import { encodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
 import { stablecoinUserPayload } from "../../../src/services/withdrawal/plainWithdrawal.js"
 import { readRecoveredWithdrawals } from "../../../src/services/withdrawal/withdrawEventSource.js"

@@ -12,18 +12,18 @@ import { StablecoinWithdrawalRoute } from "@obsidion/l1-contracts/stablecoin_wit
 import type { PortalDomain } from "@oxide/oxide-lib/types.js"
 import { getAddress, isAddressEqual, type Address, type Hex } from "viem"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import { decodeWalletWithdrawalPayload } from "../../oxide/withdrawal/plainWithdrawal.js"
+import type { WithdrawalExecutor } from "../../oxide/withdrawal/withdrawalExecutor.js"
 import {
   recoverBurns,
   retryableBurns,
   type RecoveredBurns,
 } from "../../oxide/withdrawal/burnWithdrawals.js"
-import { decodeWalletWithdrawalPayload } from "../../oxide/withdrawal/plainWithdrawal.js"
 import {
   signedWithdrawal,
   withdrawalIdentity,
   type WithdrawalIdentity,
 } from "../../oxide/withdrawal/withdrawalIdentity.js"
-import type { WithdrawalExecutor } from "../../oxide/withdrawal/withdrawalExecutor.js"
 import {
   decodeWithdrawalMemo,
   memoDerivesEscrow,
