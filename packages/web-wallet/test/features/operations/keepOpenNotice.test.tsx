@@ -170,6 +170,39 @@ describe("KeepOpenNotice", () => {
     expect(notice()?.hasAttribute("popover")).toBe(false)
   })
 
+  const dim = () => document.querySelector("[data-testid=keep-open-scrim]")
+  /** The room a screen's top bar gives the notice. */
+  const barSlot = () => container.appendChild(document.createElement("div"))
+
+  it.each([
+    ["a request link, whose hand-out shows no wait", "request-link", true],
+    ["a send, whose sheet shows the wait", "send", false],
+  ] as const)("dims the page as the notice first shows for %s: %s", async (_name, kind, dims) => {
+    await act(async () => root.render(<KeepOpenNotice slot={barSlot()} />))
+    await start(`op-${kind}-dim`, { flow: kind, summary: "$25" })
+    expect(line()).toBe("keep")
+    expect(dim() !== null).toBe(dims)
+  })
+
+  it.each([
+    ["after it arrived", true],
+    ["before it arrived", false],
+  ])(
+    "brings a request link's notice in once, so a screen opened %s draws it in place",
+    async (_name, arrived) => {
+      await act(async () => root.render(<KeepOpenNotice slot={barSlot()} />))
+      await start(`op-link-${arrived}`, { flow: "request-link", summary: "$25 request link" })
+      expect(dim()).not.toBeNull()
+      if (arrived)
+        await act(
+          async () => void dim()!.dispatchEvent(new Event("animationend", { bubbles: true })),
+        )
+      await act(async () => root.render(<KeepOpenNotice slot={barSlot()} />))
+      expect(line()).toBe("keep")
+      expect(dim()).toBeNull()
+    },
+  )
+
   it("waits out the passkey, keeps the tab through the proof and the hand-off, and is safe once sent", async () => {
     const { signing } = testSession().page.prover
     await start("op-keep", undefined, false)
