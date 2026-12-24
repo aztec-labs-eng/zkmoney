@@ -96,6 +96,8 @@ afterEach(closeTestSession)
 /** What a burn that never goes out throws, and a prompt the user closed. */
 const UNPROVEN = new Error("no proof")
 const DISMISSED = new DOMException("dismissed", "NotAllowedError")
+/** What a signature the witness cannot carry throws. */
+const UNSIGNED = new Error("client data too long")
 const RAIL = { subscribed: true, maxTx: 100, refillPeriod: 86_400 }
 interface Given {
   credential?: HeldCredential | null
@@ -103,6 +105,8 @@ interface Given {
   allowance?: ClaimFpcAllowance
   /** Runs at each passkey prompt, counted from 1; a throw refuses it. */
   onPrompt?: (prompt: number) => void
+  /** Runs once a prompt is answered, counted from 1; a throw rejects its signature. */
+  onSigned?: (prompt: number) => void
   /** Runs at each sponsor read, with how many burns were asked for so far; a throw fails it. */
   onSponsor?: (burns: number) => void
   /** The burn that fails before it is sent, counted from 1. */
@@ -116,6 +120,7 @@ function wallet({
   credential = HELD,
   allowance = { ...RAIL, uses: 100 },
   onPrompt,
+  onSigned,
   onSponsor,
   fails,
   unanswered,
@@ -154,6 +159,7 @@ function wallet({
       throw e
     }
     signing.end()
+    onSigned?.(asked.length)
     return {}
   }
   const session = openTestSession({
@@ -370,16 +376,6 @@ describe("a withdrawal in parts", () => {
     expect(operations()).toEqual([])
   })
 
-  it("asks for no signature once its surface closed while it was built", async () => {
-    const { send, asked, operations } = wallet()
-    const run = send(inParts("20000"), (stage) => {
-      if (stage === "proving") throw new WalletError("aborted")
-    })
-    await expect(run).rejects.toMatchObject({ code: "aborted" })
-    expect(asked).toEqual([])
-    expect(operations()).toEqual([])
-  })
-
   it.each([
     ["without a credential", { credential: null }, inParts("10000"), "withdraw.overPublicLimit"],
     ["over the tier's limit", {}, inParts("50001"), "withdraw.overPublicLimit"],
@@ -430,9 +426,15 @@ describe("a withdrawal in parts", () => {
 })
 
 describe("the sheet of a withdrawal in parts", () => {
-  /** Submits `plan` from the review, with the hand-off the status step shows. */
-  async function submit(plan: WithdrawPlan, given?: Given) {
-    const { session, send, ...rest } = wallet(given)
+  /**
+   * Submits `plan` from the review, with the hand-off the status step shows. `given` takes the
+   * sheet's close, for a user who closes it on the way.
+   */
+  async function submit(plan: WithdrawPlan, given: (close: () => void) => Given = () => ({})) {
+    const close = () => {
+      if (!flow.state.get().closed) flow.close()
+    }
+    const { session, send, ...rest } = wallet(given(close))
     /** What had been asked for at each close. */
     const closes: string[][] = []
     const handOff = openHandOffFlow(() => ({
@@ -465,21 +467,35 @@ describe("the sheet of a withdrawal in parts", () => {
   it.each([
     ["10000", 1],
     ["45000", 3],
-  ])("closes once the last prompt is answered (%s DAI, prompts: %i)", async (amount, prompts) => {
+  ])("closes as its first part proves (%s DAI, prompts: %i)", async (amount, prompts) => {
     const { closes } = await submit(inParts(amount))
     expect(closes).toEqual([Array(prompts).fill("prompt")])
   })
 
-  it("stays to show a later prompt that fails, with nothing sent", async () => {
-    const { closes, state, asked, withdrawals, operations } = await submit(inParts("45000"), {
-      onPrompt: (prompt) => {
-        if (prompt === 2) throw new WalletError("timeout")
-      },
-    })
-    expect(closes).toEqual([])
-    expect(state).toMatchObject({ closed: false, failure: "timeout" })
-    expect(asked).toEqual(["prompt", "prompt"])
-    expect(await withdrawals()).toEqual([])
-    expect(operations()).toEqual([])
+  const throwAt = (at: number, error: Error) => (prompt: number) => {
+    if (prompt === at) throw error
+  }
+  it.each([
+    ["a later prompt", { onPrompt: throwAt(2, new WalletError("timeout")) }, 2, "timeout"],
+    ["the last signature, its prompt answered", { onSigned: throwAt(3, UNSIGNED) }, 3, "unknown"],
+  ])("stays to show the failure of %s, with nothing sent", async (_case, given, prompts, code) => {
+    const sheet = await submit(inParts("45000"), () => given)
+    expect(sheet.closes).toEqual([])
+    expect(sheet.state).toMatchObject({ closed: false, failure: code })
+    expect(sheet.asked).toEqual(Array(prompts).fill("prompt"))
+    expect(await sheet.withdrawals()).toEqual([])
+    expect(sheet.operations()).toEqual([])
+  })
+
+  it.each<[string, string, (close: () => void) => Given, string[]]>([
+    ["while it is built", "20000", (onSponsor) => ({ onSponsor }), []],
+    ["at a prompt before the last", "45000", (onPrompt) => ({ onPrompt }), ["prompt"]],
+    ["after the last prompt", "20000", (onSigned) => ({ onSigned }), ["prompt"]],
+  ])("sends nothing once the user closes it %s", async (_case, amount, given, asked) => {
+    const sheet = await submit(inParts(amount), given)
+    expect(sheet.closes).toEqual([asked])
+    expect(sheet.asked).toEqual(asked)
+    expect(await sheet.withdrawals()).toEqual([])
+    expect(sheet.operations()).toEqual([])
   })
 })

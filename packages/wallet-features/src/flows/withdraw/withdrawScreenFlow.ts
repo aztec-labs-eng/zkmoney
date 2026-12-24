@@ -43,7 +43,7 @@ import {
   type WithdrawStage,
 } from "./withdrawGateway"
 import type { ReadVerifiedCeiling } from "./withdrawalGate"
-import { promptsOf, submitWithdrawalInParts } from "./withdrawalRun"
+import { submitWithdrawalInParts } from "./withdrawalRun"
 import {
   CENT,
   bridgeFee,
@@ -270,8 +270,6 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
   let solving: AbortController | undefined
   let ceremony: AbortController | undefined
   let cancel: AbortController | undefined
-  /** The passkey prompts the live burn still waits on. */
-  let prompts = 1
   /** Stops waiting on a wallet the picker connects. */
   let following: (() => void) | undefined
 
@@ -439,6 +437,14 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
     dispatch({ type: "choose", chosen: connectedRecipient(account, latest().saved, walletName) })
   }
 
+  /** Closes the sheet over a live burn, which runs on: the bell carries it. */
+  const handOffBurn = () => {
+    if (!s().stage || s().closed) return
+    latest().handOff.current?.leave()
+    dispatch({ type: "closed" })
+    latest().onClose()
+  }
+
   return {
     state: state.readonly,
     start(started: AbortSignal) {
@@ -579,18 +585,14 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       if (moved && s().amount.side === "to") solve()
     },
     /**
-     * The passkey beat of a live burn's hand-off. Once its last prompt is answered the sheet
-     * closes: the burn runs on, the top notice says to keep the tab open, and the bell carries the
-     * rest. Until then nothing was sent, so only the sheet can say that a prompt failed.
+     * The passkey beat of a live burn's hand-off. Once the passkey is done the sheet closes: the
+     * burn runs on, the top notice says to keep the tab open, and the bell carries the rest. A burn
+     * in parts has no record until its first part proves, so its sheet stays until then to say what
+     * failed.
      */
     beat(beat: SendHandOff["beat"]) {
       dispatch({ type: "signing", signing: beat !== "proving" })
-      if (beat !== "proving" || !s().stage || s().closed) return
-      prompts -= 1
-      if (prompts > 0) return
-      latest().handOff.current?.leave()
-      dispatch({ type: "closed" })
-      latest().onClose()
+      if (beat === "proving" && !s().sent?.plan.parts) handOffBurn()
     },
     solve,
 
@@ -637,7 +639,6 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       const context = plan.route.kind === "bridge" ? "withdraw:bridge-out" : "withdraw:submit"
       const cancelled = (cancel = new AbortController())
       const signingWindow = (ceremony = deps.auth.beginSigning())
-      prompts = plan.parts ? promptsOf(plan.parts) : 1
       dispatch({ type: "submitted", plan, chain: network })
       const { telemetry, errors } = deps.platform
       outcome.start("building")
@@ -650,10 +651,11 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
         })
       let firstPart: SentRecord | undefined
       const onStage = (stage: WithdrawStage) => {
-        // Only here: past `proving` the burn may be away, and a cancel would drop its record.
-        if (stage === "proving" && cancelled.signal.aborted) throw cancelled.signal.reason
+        // Past `proving` the burn may be away, and a cancel would drop its record.
+        if (stage !== "submitting" && cancelled.signal.aborted) throw cancelled.signal.reason
         outcome.updateStage(stage)
         dispatch({ type: "staged", stage })
+        if (stage === "proving" && plan.parts) handOffBurn()
       }
       try {
         const burning = await sendable(plan, view, cancelled.signal)

@@ -74,19 +74,18 @@ async function assertAllowanceNotExhausted(
 const partAmounts = ({ count, larger, largerCount, smaller }: WithdrawalParts): bigint[] =>
   Array.from({ length: Number(count) }, (_, i) => (i < largerCount ? larger : smaller))
 
-/** How many passkey prompts a run of `parts` asks for, all before its first burn. */
-export const promptsOf = ({ count }: WithdrawalParts): number =>
-  Math.ceil(Number(count) / INTENTS_PER_SIGNATURE)
-
 /** Asks for every signature the run needs, each over as many parts as one covers. */
 async function signParts(
   { wallet, account }: WithdrawKit,
   exits: readonly PreparedSponsoredExit[],
+  onStage: (stage: WithdrawStage) => void,
 ): Promise<SignedPart[]> {
   const chainInfo = await chainInfoFields(wallet)
   const signer = account.getAuthProvider()
   const signed: SignedPart[] = []
   for (let at = 0; at < exits.length; at += INTENTS_PER_SIGNATURE) {
+    // Before each prompt, so a close while none is up cancels the run here.
+    onStage("building")
     const covered = exits.slice(at, at + INTENTS_PER_SIGNATURE)
     const intents = covered.map((exit) => exit.intent)
     const witness = await signIntents(signer, account.getAddress(), chainInfo, intents)
@@ -165,10 +164,8 @@ async function sendParts(
       const summary = withdrawalSummary(amounts[i]!, name)
       await operations.begin({ operationId, flow: "withdraw", summary }, at)
     }
-    // Before the prompts, so a close while the run builds cancels it here.
-    onStage("proving")
     let first: WithdrawalRecord | undefined
-    for (const [i, part] of (await signParts(kit, exits)).entries()) {
+    for (const [i, part] of (await signParts(kit, exits, onStage)).entries()) {
       const burn = {
         recipient,
         recipientAlias: name,
