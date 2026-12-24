@@ -310,6 +310,17 @@ describe("finalizeWalletFor", () => {
       owner,
     })
   })
+
+  it("reads a rebuilt burn as the account that made it, once a rotation moved this one", async () => {
+    const previous = `0x${"0e".repeat(32)}`
+    const { ready, ...session } = page({ account: true })
+    const wallet = await finalizeWalletFor(
+      session as never,
+      burnedOn({ rebuilt: true, owner: previous }),
+      ready,
+    )
+    expect(String(wallet?.owner)).toBe(previous)
+  })
 })
 
 describe("selfFinalize", () => {

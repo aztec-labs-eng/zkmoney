@@ -78,10 +78,6 @@ describe("selectRegistrationAddressWithheld", () => {
     expect(selectRegistrationAddressWithheld(published, {}, true, false)).toBe(false)
   })
 
-  it("waits on no broadcast for an address whose predecessor spent the rail", () => {
-    expect(selectRegistrationAddressWithheld(spent, undefined, true, false)).toBe(false)
-  })
-
   it.each<[string, Partial<PendingRegistrationRecord>, BroadcastState | undefined]>([
     ["its broadcast landed", {}, "landed"],
     ["an older build published it", {}, undefined],

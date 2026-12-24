@@ -4,11 +4,17 @@
  * exhausted for good.
  */
 import { describe, expect, it } from "vitest"
-import type { ClaimFpcAllowance } from "@obsidion/sdk"
+import {
+  BATCH_FEE_ROOM,
+  MAX_SPONSORED_CALLS,
+  type ClaimFpcAllowance,
+  type SponsoredRelays,
+} from "@obsidion/sdk"
 import {
   allowanceBlocksSponsoredAction,
   allowanceCovers,
   assertAllowancePays,
+  coveredRelays,
   deriveAllowanceState,
   type SponsoredAllowanceState,
 } from "../../src/core/sponsorship"
@@ -83,6 +89,43 @@ describe("allowanceCovers", () => {
     ["nothing on an allowance that never renews", { kind: "does-not-renew" }, 1n, false],
   ])("covers %s", (_, state, cost, covered) => {
     expect(allowanceCovers(state, cost)).toBe(covered)
+  })
+})
+
+describe("coveredRelays", () => {
+  const left = (available: bigint): SponsoredAllowanceState => ({
+    kind: "available",
+    available: BATCH_FEE_ROOM + available,
+    allowance: DAILY,
+    renews: true,
+  })
+  /** The requests that cost `costs`, in order. */
+  const priced = (...costs: bigint[]) =>
+    ({
+      calls: costs.map((_, i) => ({ name: `relay ${i}` })),
+      charge: costs.reduce((sum, cost) => sum + cost, 0n),
+      requests: costs.map((maxCost, i) => ({ requestId: `0x${i}`, deadline: 1n, maxCost })),
+    } as unknown as SponsoredRelays)
+
+  it.each<[string, SponsoredAllowanceState, bigint[], number[]]>([
+    ["every request that fits together", left(6n), [1n, 2n, 3n], [0, 1, 2]],
+    ["no request past what is left, but a cheaper one after it", left(4n), [3n, 2n, 1n], [0, 2]],
+    ["none where the batch's own fee leaves no room", left(0n), [1n], []],
+    ["none on an allowance that never renews", { kind: "does-not-renew" }, [1n], []],
+    [
+      "at most the calls a batch takes",
+      left(100n),
+      Array.from({ length: MAX_SPONSORED_CALLS + 1 }, () => 1n),
+      Array.from({ length: MAX_SPONSORED_CALLS }, (_, i) => i),
+    ],
+  ])("keeps %s", (_, allowance, costs, kept) => {
+    const requested = priced(...costs)
+    expect(coveredRelays(allowance, requested)).toEqual({
+      kept,
+      charge: kept.reduce((sum, i) => sum + costs[i]!, 0n),
+      calls: kept.map((i) => requested.calls[i]),
+      requests: kept.map((i) => requested.requests[i]),
+    })
   })
 })
 

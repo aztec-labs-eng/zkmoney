@@ -1331,7 +1331,7 @@ export class PaylinkService extends ServiceBase {
     )
 
     // The creator tags every note in this tx, including their own funding change note and the
-    // refreshed ClaimFPC SubscriptionNote -- both of which their PXE must still find after a
+    // refreshed ClaimFPC AllowanceNote -- both of which their PXE must still find after a
     // reload, when the escrow is no longer one of its accounts. The escrow's note goes through a
     // handshake.
     const sent = await this.wallet.sendTx(op.payload, {
@@ -1410,9 +1410,9 @@ export class PaylinkService extends ServiceBase {
 
   /**
    * ClaimFPC-sponsored, TEE-attested `claim_to_l1` (both flavors): the escrow burns its whole
-   * balance to `l1Recipient` through the plain withdrawal executor instead of paying the claimer's
-   * account. The prover tip and the relayer tip come out of the escrow amount. Returns the burn tx
-   * hash and block so the caller can track the withdrawal.
+   * balance to `l1Recipient` through the deployment's `MultiStepExecutor` instead of paying the
+   * claimer's account. The prover tip and the withdrawal fee come out of the escrow amount. Returns
+   * the burn tx hash and block so the caller can track the withdrawal.
    */
   public async claimSponsoredPaylinkToL1(
     claimParams: PaylinkParams,

@@ -271,6 +271,14 @@ export interface RegistrationStore {
    * the registration.
    */
   oweRenewal(sipaAddress: string): Promise<void>
+  /**
+   * A registration its account record names, with the broadcast that published its address filed as
+   * landed, in one write: the address's funding owes the broadcast again, which requests the sweep.
+   * Undefined when this browser holds a record at the address.
+   */
+  restore(
+    event: Extract<RegistrationEvent, { type: "restored" }>,
+  ): Promise<PendingRegistrationRecord | undefined>
   /** The user settled on the tag, and the address's broadcast is owed, in one write. */
   confirmTag(sipaAddress: string): Promise<RegistrationChange | undefined>
   /**
@@ -426,6 +434,17 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
       })
       if (!started) throw new WalletError("invariant", "registrations: a start wrote no record")
       return started
+    },
+    async restore(event) {
+      const [change] = await own(async (store, w) => {
+        const changes = await applied(store, [[event.record.sipaAddress, event]], w)
+        for (const { record } of changes) {
+          await owe(record, w)
+          await deps.deposits.apply(record.sipaAddress, { type: "broadcastLanded" }, w)
+        }
+        return changes
+      })
+      return change?.record
     },
     async renew(from, sipaAddress) {
       let renewed: PendingRegistrationRecord | undefined

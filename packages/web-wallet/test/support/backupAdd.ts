@@ -377,7 +377,7 @@ export function makeFlowDeps(
     },
     tracker: {
       row: vi.fn(async (localId: string) => world.rows.get(localId)),
-      stamp: vi.fn(async (localId: string, txHash: string) => {
+      stamp: vi.fn(async (localId: string, txHash: string, _tx: object) => {
         const row = world.rows.get(localId)
         if (row) world.rows.set(localId, { ...row, phase: "submitting", l2TxHash: txHash })
       }),

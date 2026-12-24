@@ -1,21 +1,25 @@
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import type { ContractService } from "@obsidion/contracts"
 import { bestEffort, WalletError, type SponsorshipRefusalCode } from "@obsidion/core/errors"
-import { RAIL_REGISTERED } from "../feePaymentMethod/claimFpc/rails.js"
+import { RAIL_MIGRATION, RAIL_REGISTERED } from "../feePaymentMethod/claimFpc/rails.js"
 import { loadClaimFpcRail } from "../services/claimFpc/claimSponsor.js"
 import { sponsorEntrypoint } from "./sponsoredBatch.js"
+
+/** The rails whose flows wait for a spent allowance: the account's daily one and the upgrade's. */
+const WAITED_RAILS = [RAIL_REGISTERED, RAIL_MIGRATION]
 
 /**
  * `error` as the code of the ClaimFPC's refusal to sponsor `payload`: the FPC was out of fee juice
  * or of relay balance, the batch costs more than the rail's whole allowance or the node's fees rose
- * above what the batch declared, or the account's registered allowance could not pay. All are
- * refused before the transaction lands, so nothing was sent. Undefined for a batch the ClaimFPC
- * does not pay for, and for any other failure.
+ * above what the batch declared, or the allowance could not pay. All are refused before the
+ * transaction lands, so nothing was sent. Undefined for a batch the ClaimFPC does not pay for, and
+ * for any other failure.
  *
  * The rail is the one the batch went out on, the `rail_id` its `sponsor` or `subscribe` call passes
- * first. The other rails refuse with the same "allowance exhausted", but their allowance is not the
- * account's daily one, so those failures keep their flow's own report. `contracts` publishes which
- * rail is the registered one; without it, none is.
+ * first. Only a rail of `WAITED_RAILS` has the code for a spent allowance: on any other, that
+ * failure keeps its flow's own report. `contracts` publishes which rail is which; without it, none
+ * is known.
  */
 export async function sponsorshipRefusal(
   payload: ExecutionPayload,
@@ -26,18 +30,27 @@ export async function sponsorshipRefusal(
   const code = entrypoint && refusalIn(error)
   if (!code) return undefined
   if (code === "sponsorship.allowanceExhausted") {
-    const registered =
-      contracts && (await bestEffort("unknown", loadClaimFpcRail(contracts, RAIL_REGISTERED)))
-    if (
-      !registered?.fpcAddress?.equals(payload.feePayer!) ||
-      registered.rail.railId !== Number(entrypoint.args[0]!.toBigInt())
-    ) {
+    const railId = Number(entrypoint.args[0]!.toBigInt())
+    if (!contracts || !(await ridesWaitedRail(contracts, payload.feePayer!, railId))) {
       return undefined
     }
   }
   return new WalletError(code, error instanceof Error ? error.message : String(error), {
     cause: error,
   })
+}
+
+/** Whether rail `railId` of the FPC at `fpcAddress` is one of `WAITED_RAILS`. */
+async function ridesWaitedRail(
+  contracts: ContractService,
+  fpcAddress: AztecAddress,
+  railId: number,
+): Promise<boolean> {
+  for (const name of WAITED_RAILS) {
+    const waited = await bestEffort("unknown", loadClaimFpcRail(contracts, name))
+    if (waited?.fpcAddress?.equals(fpcAddress) && waited.rail.railId === railId) return true
+  }
+  return false
 }
 
 /** The refusal `error` or one of its causes words, whatever rail it came from. */

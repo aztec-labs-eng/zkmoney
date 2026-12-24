@@ -262,8 +262,8 @@ export interface RotationFlowDeps {
   node: OutcomeNode
   tracker: {
     row(localId: string): Promise<FundingRow | undefined>
-    /** Stamps the row with its hash at the submit boundary, as the tracker does later. */
-    stamp(localId: string, txHash: string): Promise<void>
+    /** Saves the burn's tx on the row before the node takes it, as `stampWithdrawal` does. */
+    stamp(localId: string, txHash: string, tx: Parameters<TxHashCallback>[1]): Promise<void>
   }
   sign(rotation: Omit<PersistedRotation, "signature">): Promise<Hex>
   /** Writes the deposit address's rail record and enqueues its broadcast. */
@@ -563,14 +563,15 @@ export async function fundRotation(
     entry,
     proverTip,
   })
-  const onTxHash: FundingTxHash = async (txHash, { expiresAtMs }, preauth) => {
+  const onTxHash: FundingTxHash = async (txHash, tx, preauth) => {
+    const { expiresAtMs } = tx
     try {
       await save(deps, seeded, { type: "fundingHashed", funding: attemptId, expiresAtMs, preauth })
     } catch (err) {
       throw fundingUnsaved(err)
     }
     try {
-      await deps.tracker.stamp(entry.localId, txHash)
+      await deps.tracker.stamp(entry.localId, txHash, tx)
     } catch (err) {
       await bestEffort(
         "backupPasskey.recordUnsaved",

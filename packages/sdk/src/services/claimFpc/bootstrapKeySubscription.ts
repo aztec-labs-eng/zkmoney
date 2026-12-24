@@ -12,7 +12,7 @@ import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
  * `bootstrap_key_identity`, over the key witness's two 16-byte halves, and `subscribe` spends one
  * nullifier per identity and rail.
  */
-export async function claimFpcRegistrationSubscribed(
+export async function bootstrapKeySubscribed(
   node: Pick<AztecNode, "findLeavesIndexes">,
   fpc: AztecAddress,
   keyWitness: Uint8Array,

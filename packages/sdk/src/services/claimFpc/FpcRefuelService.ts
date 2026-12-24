@@ -63,7 +63,8 @@ export class FpcRefuelService {
   /** What `refuel` needs from the FPC's config: the public secret its skim deposits hash to. */
   async refuelConfig(fpc: FpcRefuelTarget): Promise<{ claimSecret: Fr }> {
     const contract = Contract.at(fpc.address, fpc.artifact, this.wallet)
-    // Utility read of public state; `from` only scopes note views, and this reads none.
+    // Reads the config this PXE holds, so `registerSponsorFpc` has to run first. `from` only scopes
+    // note views, and this reads none.
     const sim = await contract.methods.get_config!().simulate({ from: NO_FROM })
     return { claimSecret: new Fr((sim.result as { claim_secret: bigint }).claim_secret) }
   }

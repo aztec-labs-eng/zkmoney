@@ -397,8 +397,8 @@ describe("deposit addresses that hold two row tokens", () => {
       await assertFactoryDeploysSipa(l1, { sipaFactory, deployArgs: sipaArgs, intentData, sipa })
     const accepted = sipaSweepTokens(await readTable(set), foundry.id, "deposit")
     const requested = await requestSipaSweeps(
-      sandbox.wallet,
-      l1,
+      page,
+      { wallet: sandbox.wallet, account: { getAddress: () => user } },
       sponsor,
       {
         sipa,

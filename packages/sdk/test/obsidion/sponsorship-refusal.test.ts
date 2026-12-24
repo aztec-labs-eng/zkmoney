@@ -1,8 +1,8 @@
 /**
  * A batch the ClaimFPC refuses comes back from the wallet as the refusal's code, whichever rail it
- * went out on: the wallet reads the rail off the batch's `sponsor` or `subscribe` call. Only the
- * account's registered rail spends the allowance the wallet shows, so an allowance refusal on the
- * voucher or registration rail stays the flow's own failure.
+ * went out on: the wallet reads the rail off the batch's `sponsor` or `subscribe` call. A flow
+ * waits for the registered and the migration rail to refill, so an allowance refusal on the voucher
+ * or registration rail stays the flow's own failure.
  */
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -18,6 +18,7 @@ import {
   buildClaimSubscribePayload,
 } from "../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
 import {
+  RAIL_MIGRATION,
   RAIL_REGISTERED,
   RAIL_REGISTRATION,
   RAIL_VOUCHER,
@@ -33,7 +34,10 @@ const RAILS = [
   { name: RAIL_REGISTRATION, gate: "nameClaim" },
   { name: RAIL_REGISTERED, gate: "registration" },
   { name: RAIL_VOUCHER, gate: "none" },
+  { name: RAIL_MIGRATION, gate: "migration" },
 ] as const
+/** The rails whose spent allowance has a code. */
+const WAITED: readonly string[] = [RAIL_REGISTERED, RAIL_MIGRATION]
 const config = await testClaimFpcConfigJson([...RAILS])
 const contracts = {
   getContractRecord: async () => ({ address: FPC, meta: { config } }),
@@ -119,7 +123,7 @@ const tries = {
 
 const cases = RAILS.flatMap(({ name }, railId) =>
   (Object.keys(REFUSALS) as (keyof typeof REFUSALS)[]).map((refusal) => {
-    const coded = refusal !== "sponsorship.allowanceExhausted" || name === RAIL_REGISTERED
+    const coded = refusal !== "sponsorship.allowanceExhausted" || WAITED.includes(name)
     return {
       name,
       railId,

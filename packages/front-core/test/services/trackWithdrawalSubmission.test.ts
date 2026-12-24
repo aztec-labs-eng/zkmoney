@@ -74,19 +74,30 @@ it("keeps an ambiguous transport failure and ignores unrelated operations", asyn
   expect((await store.get("test"))?.l2TxHash).toBe(hash)
 })
 
-it("saves a burn's hash on its withdrawal and on the operation it names, in one write", async () => {
+it("saves a burn's tx on its withdrawal and its hash on the operation it names, in one write", async () => {
   const operations = createOperations({ db, now: () => Date.now() })
   await operations.begin({ operationId: "op", flow: "withdraw", summary: "Backup" })
   await store.apply("test", { type: "patch", fields: { operationId: "op" } })
-  await stampWithdrawal({ db, withdrawals: store, operations }, "test", hash)
-  expect((await store.get("test"))?.l2TxHash).toBe(hash)
+  const request = `0x${"ab".repeat(80)}` as const
+  const requestId = `0x${"1d".repeat(32)}` as const
+  await stampWithdrawal({ db, withdrawals: store, operations }, "test", hash, {
+    finalizationRequests: [request],
+    relays: [{ requestId, deadline: 90n, maxCost: 1n }],
+    expiresAtMs: 5_000,
+  })
+  expect(await store.get("test")).toMatchObject({
+    l2TxHash: hash,
+    finalizationRequest: request,
+    relay: { requestId, deadline: 90, attempt: 0 },
+    expiresAtMs: 5_000,
+  })
   expect(operations.view.get().records).toMatchObject([{ state: "sent", txHash: hash }])
 })
 
 it("saves no hash when the withdrawal names no operation", async () => {
   const operations = createOperations({ db, now: () => Date.now() })
   await expect(
-    stampWithdrawal({ db, withdrawals: store, operations }, "test", hash),
+    stampWithdrawal({ db, withdrawals: store, operations }, "test", hash, {}),
   ).rejects.toThrow()
   expect((await store.get("test"))?.l2TxHash).toBeUndefined()
 })

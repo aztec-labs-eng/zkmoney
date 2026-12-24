@@ -80,13 +80,6 @@ import { task, within, type Task } from "../runtime/runtime"
 import type { Withdrawals } from "./withdrawals"
 import type { WithdrawalPatch } from "./withdrawalTransition"
 
-/**
- * {@link trackSubmission} over a withdrawal record. `stamp` is the burn's `onTxHash`: it saves the
- * hash onto the record and, given `own`, onto its operation, strictly and in one write, so
- * a stamp that did not persist sends nothing. A rejection is answered with the record whenever the
- * burn may still land, so a lost connection never fails a withdrawal that is already on chain. A
- * record riding another's tx takes no `own`: that tx's write sends its operation.
- */
 /** What the sdk reports of a burn's tx before the node takes it. */
 export interface BurnTx {
   /** The finalization request of each withdrawal the tx makes. */
@@ -138,18 +131,26 @@ async function stampRecord(
     throw new WalletError("invariant", `withdrawal: no operation ${operationId} to stamp`)
 }
 
-/** Saves a burn's hash on its withdrawal and on the operation the record names, in one write. */
+/** Saves a burn's tx on its withdrawal and on the operation the record names, in one write. */
 export function stampWithdrawal(
   own: { db: Database; withdrawals: Withdrawals; operations: Pick<Operations, "apply"> },
   localId: string,
   txHash: string,
+  tx: BurnTx,
 ): Promise<void> {
   return own.db.write(async (w) => {
     const operationId = (await own.withdrawals.get(localId, w))?.operationId
-    await stampRecord(own.withdrawals, localId, operationId, own.operations, txHash, w)
+    await stampRecord(own.withdrawals, localId, operationId, own.operations, txHash, w, tx)
   })
 }
 
+/**
+ * {@link trackSubmission} over a withdrawal record. `stamp` is the burn's `onTxHash`: it saves the
+ * hash onto the record and, given `own`, onto its operation, strictly and in one write, so
+ * a stamp that did not persist sends nothing. A rejection is answered with the record whenever the
+ * burn may still land, so a lost connection never fails a withdrawal that is already on chain. A
+ * record riding another's tx takes no `own`: that tx's write sends its operation.
+ */
 export function trackWithdrawalSubmission(
   progress: ReadonlyStore<ProvingProgress>,
   store: Withdrawals,

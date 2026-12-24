@@ -22,6 +22,8 @@ import type { WithdrawalDeployment, WithdrawalRecord } from "./types"
 
 export interface WithdrawalRescanDeps {
   source: WithdrawEventSource
+  /** The account whose events `source` reads. */
+  owner: string
   store: Pick<Withdrawals, "ready" | "byHash" | "adopt" | "migrateExecutors">
   tokenSymbol: string
   tokenDecimals: number
@@ -122,6 +124,7 @@ function rebuiltRecord(
       ? { deployment: { ...deps.deployment, executor: event.executor as Hex } }
       : {}),
     rebuilt: true,
+    owner: deps.owner,
     ...(startTimeEstimated ? { startTimeEstimated: true } : {}),
     ...(executorBridge
       ? {

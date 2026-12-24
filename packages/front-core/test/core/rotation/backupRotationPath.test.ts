@@ -146,7 +146,9 @@ describe("the happy path", () => {
       expiresAtMs: 5000,
       state: "pending",
     })
-    expect(deps.tracker.stamp).toHaveBeenCalledWith("wdraw_backup_attempt-1", word(0x101))
+    expect(deps.tracker.stamp).toHaveBeenCalledWith("wdraw_backup_attempt-1", word(0x101), {
+      expiresAtMs: 5000,
+    })
 
     expect(await watchRotation(deps, funded)).toEqual({ record: funded, wait: "sweep" })
     world.receipts.set(word(0x101), receipt(TxStatus.FINALIZED))

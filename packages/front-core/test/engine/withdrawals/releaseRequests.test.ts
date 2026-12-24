@@ -1,10 +1,9 @@
 /**
  * The Task that requests a burn's release again: once for a request that expired unrun, as the next
  * attempt, and once for a proven burn whose record keeps no request. It builds a request from the
- * finalization data on record, or from the recovery events of a burn whose record a rescan rebuilt.
- * It asks nothing while a request can still run or one is in flight, waits while the allowance or
- * the rail does not take the batch, leaves a released burn alone, and reads a fixed number of
- * things a pass however many burns wait.
+ * finalization data on record, else from the burn's recovery events. It asks nothing while a
+ * request can still run or one is in flight, leaves a released burn alone and one the allowance
+ * does not cover waiting, and reads a fixed number of things a pass, taking the burns in turn.
  */
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { createPace } from "@obsidion/core/cadence"
@@ -17,7 +16,6 @@ import type { Address, Hex } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import { WITHDRAWAL_DELAYED_THRESHOLD_MS } from "../../../src/core/services/bridge/withdrawalPhases"
-import type { SponsoredAllowanceState } from "../../../src/core/sponsorship/allowanceState"
 import { RELAY_EXPIRY_MARGIN_MS } from "../../../src/engine/deposits/broadcastRelays"
 import type { BroadcastTxState } from "../../../src/engine/deposits/sipaBroadcasts"
 import { WalletError } from "../../../src/engine/errors"
@@ -46,9 +44,6 @@ import {
   txHash,
 } from "./releaseFixtures"
 
-const AZTEC = 10n ** 18n
-/** What a request holds of the allowance, unless the test prices its burn. */
-const COST = 3n * AZTEC
 /** A request's deadline, in seconds: two hours after the proof. */
 const DEADLINE = (PROVEN_AT + 120 * MINUTE) / 1000
 /** The first moment a request with `DEADLINE` counts as expired. */
@@ -119,16 +114,12 @@ async function page(records: readonly ReturnType<typeof provenBurn>[]) {
     sent: [] as string[],
     /** Whether a fresh page read the request as sent when `onTxHash` resolved, per send. */
     durable: [] as boolean[],
-    /** What the request of a burn holds of the allowance, by record. */
-    costs: new Map<string, bigint>(),
-    /** No batch while the account has no registered rail; an error is the rail's refusal. */
-    rail: true as boolean | Error,
-    allowance: {
-      kind: "available",
-      available: 100n * AZTEC,
-      allowance: 500n * AZTEC,
-      renews: true,
-    } as SponsoredAllowanceState,
+    /** The records whose requests the allowance does not cover. */
+    uncovered: new Set<string>(),
+    /** Why the rail makes no batch, if it does not. */
+    refusal: undefined as Error | undefined,
+    /** What happens while a batch is proven. */
+    whileProven: async () => {},
   }
   const state = { busy: false, rails: true }
   const reader = (spent: ReadonlySet<Hex>) =>
@@ -172,20 +163,22 @@ async function page(records: readonly ReturnType<typeof provenBurn>[]) {
       )
       for (const { record, finalizationData } of burns)
         sponsor.data.set(record.localId, encoded(finalizationData))
-      if (sponsor.rail instanceof Error) throw sponsor.rail
-      if (!sponsor.rail) return undefined
+      if (sponsor.refusal) throw sponsor.refusal
+      const covered = burns.filter(({ record }) => !sponsor.uncovered.has(record.localId))
+      if (covered.length === 0) return undefined
       const batch = sponsor.planned.length
       const batchHash = `0xbatch${batch}`
       return {
-        requests: burns.map(({ record }, i) => ({
+        burns: covered,
+        requests: covered.map((_, i) => ({
           requestId: requestId(batch * 100 + i),
           deadline: BigInt(DEADLINE) + 86_400n * BigInt(batch),
-          maxCost: sponsor.costs.get(record.localId) ?? COST,
+          maxCost: 1n,
         })),
-        allowance: sponsor.allowance,
         send: async (onTxHash) => {
+          await sponsor.whileProven()
           await onTxHash(batchHash)
-          const fresh = await open().get(burns[0]!.record.localId)
+          const fresh = await open().get(covered[0]!.record.localId)
           sponsor.durable.push(fresh?.sentRelay?.txHash === batchHash)
           chain.txs.set(batchHash, "pending")
           sponsor.sent.push(batchHash)
@@ -325,74 +318,57 @@ describe("releaseRequests", () => {
     expect((await p.record(1)).sentRelay).toMatchObject({ attempt: 1, txHash: "0xbatch2" })
   })
 
-  it("waits while the allowance covers no request, and asks once it does", async () => {
-    const p = await page([requested(1), requested(2)])
-    p.sponsor.allowance = {
-      kind: "available",
-      available: COST - 1n,
-      allowance: 500n * AZTEC,
-      renews: true,
-    }
+  it("saves the requests the allowance covers, and leaves the other burns waiting for it", async () => {
+    const p = await page([1, 2, 3, 4].map((n) => requested(n)))
+    for (const id of ["w2", "w4"]) p.sponsor.uncovered.add(id)
+    await p.pass()
+    expect(p.sponsor.sent).toEqual(["0xbatch1"])
+    expect((await p.record(1)).sentRelay).toMatchObject({ requestId: requestId(100), attempt: 1 })
+    expect((await p.record(3)).sentRelay).toMatchObject({ requestId: requestId(101), attempt: 1 })
+    for (const n of [2, 4]) expect((await p.record(n)).sentRelay).toBeUndefined()
+
+    p.sponsor.uncovered.clear()
+    p.chain.txs.set("0xbatch1", "included")
+    await p.pass()
+    expect(p.sponsor.planned[1]!.map(({ localId }) => localId)).toEqual(["w2", "w4"])
+    expect(p.sponsor.sent).toEqual(["0xbatch1", "0xbatch2"])
+  })
+
+  it("takes the burns in turn, so those the allowance never covers hold up no other", async () => {
+    const all = Array.from({ length: 2 * MAX_SPONSORED_CALLS + 1 }, (_, i) => i + 1)
+    const p = await page(all.map((n) => requested(n)))
+    for (const n of all.slice(0, -1)) p.sponsor.uncovered.add(`w${n}`)
+    await p.pass()
     await p.pass()
     expect(p.sponsor.sent).toEqual([])
-    expect((await p.record(1)).sentRelay).toBeUndefined()
-
-    p.sponsor.allowance = { ...p.sponsor.allowance, available: 2n * COST }
     await p.pass()
+    expect(p.sponsor.sent).toEqual(["0xbatch3"])
+    expect((await p.record(all.length)).sentRelay).toMatchObject({ txHash: "0xbatch3" })
+  })
+
+  it("sends no batch once one of its records moved on while it was proven", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const p = await page([requested(1), requested(2)])
+    // A reorg took the second burn back.
+    p.sponsor.whileProven = () =>
+      p.store.apply("w2", { type: "patch", fields: { phase: "l2_mined" } }).then(() => {})
+    await p.pass()
+    expect(p.sponsor.sent).toEqual([])
+    for (const n of [1, 2]) expect((await p.record(n)).sentRelay).toBeUndefined()
+
+    p.sponsor.whileProven = async () => {}
+    await p.pass()
+    expect(p.sponsor.planned[1]).toEqual([{ localId: "w1", attempt: 1 }])
     expect(p.sponsor.sent).toEqual(["0xbatch2"])
   })
 
-  it("asks for the burns the allowance covers together, oldest first, and leaves the rest waiting", async () => {
-    const p = await page([1, 2, 3, 4].map((n) => requested(n)))
-    // The second burn alone costs more than what is left, and the fourth does after two others.
-    p.sponsor.costs.set("w2", 10n * COST)
-    p.sponsor.allowance = {
-      kind: "available",
-      available: 2n * COST,
-      allowance: 500n * AZTEC,
-      renews: true,
-    }
-    await p.pass()
-    expect(p.sponsor.planned.at(-1)!.map(({ localId }) => localId)).toEqual(["w1", "w3"])
-    expect(p.sponsor.sent).toEqual(["0xbatch2"])
-    for (const n of [1, 3])
-      expect((await p.record(n)).sentRelay).toMatchObject({ txHash: "0xbatch2", attempt: 1 })
-    for (const n of [2, 4]) expect((await p.record(n)).sentRelay).toBeUndefined()
-  })
-
-  it.each(["sponsorship.feesTooHigh", "sponsorship.allowanceExhausted"] as const)(
-    "waits while the sponsor refuses the batch as %s, and asks at the next pass",
-    async (code) => {
-      const p = await page([requested(1)])
-      p.sponsor.rail = new WalletError(code, "refused")
-      await p.pass()
-      expect(p.sponsor.sent).toEqual([])
-      expect((await p.record(1)).sentRelay).toBeUndefined()
-      // A wait is no failure: the next pass comes at the Task's own cadence.
-      await new Promise((resolve) => setTimeout(resolve, 0))
-      expect(p.backoffs.entries.size).toBe(0)
-
-      p.sponsor.rail = true
-      await p.pass()
-      expect(p.sponsor.sent).toEqual(["0xbatch2"])
-    },
-  )
-
-  it("fails the pass on any other error, for the Runtime to retry on its backoff", async () => {
+  it("fails the pass while the rail refuses the batch, for the Runtime to retry on its backoff", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {})
     const p = await page([requested(1)])
-    p.sponsor.rail = new Error("the node is down")
+    p.sponsor.refusal = new WalletError("sponsorship.feesTooHigh", "refused")
     await p.pass()
     expect(p.sponsor.sent).toEqual([])
     await vi.waitFor(() => expect(p.backoffs.entries.size).toBe(1))
-  })
-
-  it("asks nothing for an account with no registered rail", async () => {
-    const p = await page([requested(1)])
-    p.sponsor.rail = false
-    await p.pass()
-    expect(p.sponsor.sent).toEqual([])
-    expect((await p.record(1)).sentRelay).toBeUndefined()
   })
 
   it("leaves a burn a relayer released alone, and asks for the rest", async () => {
@@ -414,8 +390,8 @@ describe("releaseRequests", () => {
     ["the user's own release is sent", { finalizeTxHash: `0x${"f1".repeat(32)}` }],
     ["the user's own recovery is sent", { recoveryTxHash: `0x${"f2".repeat(32)}` }],
     [
-      "its record keeps no finalization data and no rescan rebuilt it",
-      { finalizationRequest: undefined },
+      "it is a link's and its record keeps no finalization data",
+      { source: "paylink", finalizationRequest: undefined },
     ],
     ["its proof is still to come", { phase: "awaiting_proven" }],
   ] as const)("asks nothing for a burn when %s", async (_, over) => {

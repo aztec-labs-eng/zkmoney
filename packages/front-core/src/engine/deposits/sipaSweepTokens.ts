@@ -6,22 +6,24 @@ import {
 } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  BATCH_FEE_ROOM,
   buildSponsoredRelays,
   isIntentDeployArgs,
   planSipaSweeps,
   readRelayReceipts,
   readTokenBalanceAt,
-  type ObsidionWallet,
-  type RelaySponsor,
+  type ClaimSponsorContext,
   type SipaSweepDeployArgs,
   type SipaSweepParams,
   type SponsoredRelays,
 } from "@obsidion/sdk"
+import { assertAllowancePays, coveredRelays } from "../../core/sponsorship/allowanceState"
 import type { ChainFacts } from "../../oxide/chainFacts"
 import { depositTokenRoutes } from "../../oxide/depositTokenRoutes"
 import { WalletError } from "../errors"
 import type { PageChainConfig } from "../page/pageChain"
 import { requireTupleField } from "../registration/registrationFacts"
+import { batchAllowance, type BatchSigner } from "../sponsorship/batchAllowance"
 import { relaysOwed, type BroadcastRelay } from "./broadcastRelays"
 
 /**
@@ -88,7 +90,7 @@ export async function heldSipaSweepTokens(
   return tokens.filter((_, i) => balances[i]! > 0n)
 }
 
-/** A token an address holds that needs a sweep request: the one after `attempt` expired ones. */
+/** A token an address holds that needs a sweep request: the one after `attempt` unrun ones. */
 export interface OwedSweep {
   token: Address
   attempt: number
@@ -110,7 +112,7 @@ export async function relaysRun(
   return (requestId) => ran.has(requestId)
 }
 
-/** The tokens of `tokens` that `sipa` holds and that no request of `relays` can still sweep. */
+/** The tokens of `tokens` that `sipa` holds and that no request of `relays` is awaited for. */
 export async function sipaSweepsOwed(
   page: { chain: { l1Client(): PublicClient }; now(): number },
   tuple: OxideEnvTuple,
@@ -133,30 +135,43 @@ export interface RequestedSweeps extends Pick<SponsoredRelays, "calls" | "charge
   relays: BroadcastRelay[]
 }
 
-/** Prices and builds a sweep request for each token of `owed` that the batch has room for. */
+/**
+ * Prices and builds a sweep request for each token of `owed` that the batch has room for and that
+ * the allowance on `sponsor`'s rail covers. Throws as `assertAllowancePays` does where it covers
+ * none.
+ */
 export async function requestSipaSweeps(
-  wallet: Pick<ObsidionWallet, "pxe" | "node">,
-  l1: PublicClient,
-  sponsor: RelaySponsor,
+  page: { chain: { l1Client(): PublicClient }; now(): number },
+  signer: BatchSigner,
+  sponsor: ClaimSponsorContext,
   sweep: Omit<SipaSweepParams, "tokens">,
   owed: readonly OwedSweep[],
 ): Promise<RequestedSweeps> {
   const plan = planSipaSweeps({ ...sweep, tokens: owed.map(({ token }) => token) })
-  const requested = await buildSponsoredRelays(
-    wallet,
-    l1,
+  if (plan.relays.length === 0) return { calls: [], charge: 0n, tokens: [], relays: [] }
+  const priced = await buildSponsoredRelays(
+    signer.wallet,
+    page.chain.l1Client(),
     sponsor,
     plan.relays.map((relay, i) => ({ ...relay, attempt: owed[i]!.attempt })),
   )
+  const allowance = await batchAllowance(signer, sponsor)
+  const { calls, charge, requests, kept } = coveredRelays(allowance, priced)
+  if (kept.length === 0) {
+    const least = priced.requests.map(({ maxCost }) => maxCost).reduce((a, b) => (a < b ? a : b))
+    assertAllowancePays(allowance, least + BATCH_FEE_ROOM)
+  }
+  const requestedAt = page.now()
   return {
-    calls: requested.calls,
-    charge: requested.charge,
-    tokens: plan.tokens,
-    relays: requested.requests.map((request, i) => ({
-      token: plan.tokens[i]!.toLowerCase() as Address,
-      requestId: request.requestId,
-      deadline: Number(request.deadline),
-      attempt: owed[i]!.attempt,
+    calls,
+    charge,
+    tokens: kept.map((i) => plan.tokens[i]!),
+    relays: requests.map(({ requestId, deadline }, i) => ({
+      token: plan.tokens[kept[i]!]!.toLowerCase() as Address,
+      requestId,
+      requestedAt,
+      deadline: Number(deadline),
+      attempt: owed[kept[i]!]!.attempt,
     })),
   }
 }
