@@ -1,11 +1,20 @@
 // @vitest-environment node
 /** What a verified account's withdrawal over the published limit does, from its plan to its end. */
 import { beforeEach, describe, expect, it } from "vitest"
+import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { directQuote } from "@obsidion/front-core"
 import { stablecoinPayoutDecimals } from "@obsidion/sdk"
-import { CENT, type WithdrawPlan } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
+import {
+  CENT,
+  selectWithdrawQuote,
+  type WithdrawPlan,
+} from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
+import { withdrawInitial } from "@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow"
+import { withdrawVerifiedCeiling } from "@obsidion/wallet-features/flows/withdrawVerified"
 import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"
 import { withdrawalParts } from "@obsidion/wallet-features/limits/withdrawalParts"
+import { balancesOf } from "../../support/balances"
 import { assignReads } from "../../support/fakeReads"
 import { closeTestSession } from "../../support/page"
 import { LIMIT } from "../../support/publicLimit"
@@ -18,7 +27,9 @@ import {
   MESSAGE_FEE,
   NETWORK_MAX,
   NOTHING,
+  PROVER_TIP,
   PUBLISHED,
+  RECIPIENT,
   TIER,
   UNSIGNED,
   openVerifiedPage,
@@ -203,5 +214,68 @@ describe("a withdrawal over the network's maximum", () => {
     expect(sheet.closes).toHaveLength(1)
     expect(sheet.asked).toEqual([])
     expect(await sheet.outcome()).toEqual(NOTHING)
+  })
+})
+
+describe("an amount typed on the withdraw screen", () => {
+  const OFFER = {
+    proverTip: PROVER_TIP,
+    standardEtaSeconds: 1800,
+    tippedEtaSeconds: 480,
+    worstSpeedupSeconds: 1320,
+    measured: true,
+  }
+
+  /** The plan the review shows for `typed` on `side`, at the limits the gate reads. */
+  async function planTyped(
+    { session }: ReturnType<typeof wallet>,
+    side: "from" | "to",
+    typed: bigint,
+  ) {
+    const executor = { status: "ready", value: { fee: EXECUTOR_FEE }, refreshing: false } as const
+    const swap = directQuote(executor, PROVER_TIP, typed)
+    const { plan } = selectWithdrawQuote(
+      {
+        ...withdrawInitial({ recipient: RECIPIENT, atAmount: true }, 1),
+        amount: { text: formatUnits(typed, DEFAULT_DECIMALS), side, maxed: false },
+      },
+      {
+        l1ChainId: 1,
+        l1Name: "Ethereum",
+        routes: [],
+        ethCoins: ["DAI"],
+        gasOffered: true,
+        contract: false,
+        hasEth: false,
+        fresh: true,
+        cleared: true,
+        offer: OFFER,
+        speedLoading: false,
+        swap,
+        gasless: swap,
+        bridge: { status: "idle" },
+      },
+      {
+        wallet: balancesOf({ main: 2n * TIER, readThisSession: true, known: true }).view.get(),
+        txAmountCap: await session.page.chain.currentTxAmountCap.read(),
+        verifiedCeiling: await withdrawVerifiedCeiling(session)!(true),
+      },
+    )
+    return plan()!
+  }
+
+  const EVEN = 4n * (NETWORK_MAX - CENT)
+  const UNEVEN = 3n * NETWORK_MAX - 2n * CENT
+  it.each([
+    ["From, in four equal messages", "from", EVEN, EVEN - 4n * MESSAGE_FEE],
+    ["From, in three messages that cannot be equal", "from", UNEVEN, UNEVEN - 3n * MESSAGE_FEE],
+    ["To, in the two messages its fee takes", "to", NETWORK_MAX + 2n * MESSAGE_FEE, NETWORK_MAX],
+  ] as const)("burns and lands what its review showed: %s", async (_case, side, debit, landed) => {
+    const account = wallet()
+    const plan = await planTyped(account, side, side === "from" ? debit : landed)
+    await account.send(plan)
+    const outcome = await account.outcome()
+    expectAsReviewed(outcome, plan)
+    expect(outcome).toMatchObject({ total: debit, stored: { net: landed } })
   })
 })
