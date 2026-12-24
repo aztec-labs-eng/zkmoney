@@ -1,5 +1,6 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test } from "../support/test"
+import { WITHDRAWAL_FEES } from "@obsidion/core/constants"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { mineBlocks, warpChainBy } from "../support/chain"
 import {
@@ -11,12 +12,12 @@ import {
   walletEntries,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
-import { fundWalletBalance } from "../support/l1"
+import { feeTokenPaid, fundWalletBalance, pinnedDeployment } from "../support/l1"
 import { liveSwapSandbox } from "../../../sdk/test/utils/relayer/liveSwapSandbox"
 import { openCreatePaymentLink } from "../support/wallet"
 
-// One onboarded creator; the visitor is a fresh context with no account, paying with the link's
-// voucher. The running relayer must release the burn through the `MultiStepExecutor`.
+// One onboarded creator; the visitor is a fresh context with no account, whose link's voucher pays
+// for the burn and the release it asks for. The relayer runs it through the `MultiStepExecutor`.
 test("visitor with no account withdraws a direct paylink as DAI through the relayer", async ({
   browser,
   context,
@@ -71,8 +72,9 @@ test("visitor with no account withdraws a direct paylink as DAI through the rela
         rawAmount?: string
         proverTip?: string
         withdrawalFee?: string
-        relayerTip?: string
+        deployment?: { executor?: string }
         l2TxHash?: string
+        l1TxHash?: string
         error?: string
       }>(await walletEntries(visitor), "withdrawals")
       return records.find((r) => r.recipient.toLowerCase() === payout.toLowerCase()) ?? null
@@ -92,11 +94,9 @@ test("visitor with no account withdraws a direct paylink as DAI through the rela
     const payoutRecord = await waitForSubmitted()
     expect(payoutRecord.l2TxHash).toMatch(/^0x/)
     expect(BigInt(payoutRecord.rawAmount!)).toBe(20n * 10n ** 18n)
-    const net =
-      BigInt(payoutRecord.rawAmount!) -
-      BigInt(payoutRecord.proverTip ?? 0) -
-      BigInt(payoutRecord.withdrawalFee ?? 0) -
-      BigInt(payoutRecord.relayerTip!)
+    expect(BigInt(payoutRecord.withdrawalFee!)).toBe(WITHDRAWAL_FEES.dai)
+    const fee = BigInt(payoutRecord.withdrawalFee!) + BigInt(payoutRecord.proverTip ?? 0)
+    const net = BigInt(payoutRecord.rawAmount!) - fee
     await expect
       .poll(
         async () => {
@@ -107,6 +107,12 @@ test("visitor with no account withdraws a direct paylink as DAI through the rela
       )
       .toBe(net)
     await expect.poll(readPayout, { timeout: 60_000 }).toMatchObject({ phase: "done" })
+    // The release splits the burn between the payout and the fee jar alone.
+    const { l1TxHash } = (await readPayout())!
+    expect(await feeTokenPaid(l1TxHash!, payoutRecord.deployment!.executor!)).toEqual({
+      [payout.toLowerCase()]: net,
+      [(await pinnedDeployment()).fees.jar.toLowerCase()]: fee,
+    })
     // Reopened, the link reports this browser's own withdrawal rather than "someone claimed it".
     await visitor.reload()
     await expect(visitor.getByText("You withdrew")).toBeVisible({ timeout: 60_000 })

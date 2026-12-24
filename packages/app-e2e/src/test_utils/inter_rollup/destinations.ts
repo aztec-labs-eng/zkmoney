@@ -9,7 +9,6 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { OxidePortalAbi, TestERC20Abi } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
-import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
 import { defaultForwardingTableFees } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
 import {
   readSIPAImplementations,
@@ -17,25 +16,25 @@ import {
 } from '@obsidion/l1-contracts/deploy/deploy_sipa_factory.js';
 import { readForwardingTableRow } from '@obsidion/l1-contracts/forwarding_table.js';
 import { encodeDepositIntentData } from '@obsidion/l1-contracts/intent.js';
-import { type BroadcastL1Operation, L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
+import type { L1Call } from '@obsidion/l1-contracts/l1_call.js';
+import { depositSweepGasLimit } from '@obsidion/l1-contracts/relay_gas.js';
 import { predictSIPA } from '@obsidion/l1-contracts/sipa_factory.js';
 import { deriveRecoveryCommitment } from '@obsidion/l1-contracts/sipa_recovery_commitment.js';
-import { buildSipaDeployAndSweepOperation } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
+import { buildSipaSweepCall } from '@obsidion/l1-contracts/sipa_sweep_call.js';
 import { type Address, type Hex, type PublicClient, bytesToHex, getAddress, getContract, keccak256 } from 'viem';
 
 import { addTestForwardingTableRows } from '../deposit/forwarding_table.js';
+import { FEE_JAR } from '../l1/l1.js';
 import type { Portal } from '../portal/portal.js';
 import { PortalFactory } from '../portal/portal_factory.js';
 import type { RollupSetup } from '../rollup/rollup_setup.js';
 
 /**
- * What every destination portal shares: one portal-factory version with its TeeRegistry and TEE key, the deposit SIPA
- * factory, and one L2 Broadcaster.
+ * What every destination portal shares: one portal-factory version with its TeeRegistry and TEE key, and the deposit
+ * SIPA factory.
  */
 export interface DestinationDeployment {
   depositSIPAFactory: Address;
-  /** The relayer workers of every destination portal read the operations broadcast here. */
-  broadcaster: BroadcasterContract;
   /** The portal that started the version. Each later portal deploys into its version and links its TEE key. */
   version: Portal;
   portals: readonly DestinationPortal[];
@@ -63,17 +62,19 @@ export interface DestinationCommitment {
 }
 
 /**
- * A deposit SIPA that the destination wallet derives for one user. A recovery pays into it, and the relayer sweeps it
- * into the destination portal for the user's recipient commitment.
+ * A deposit SIPA that the destination wallet derives for one user. A recovery pays into it, and a relayed sweep moves
+ * its funds into the destination portal for the user's recipient commitment.
  */
 export interface DestinationDeposit extends DestinationCommitment {
   sipa: Address;
-  sweep: BroadcastL1Operation;
+  /** The factory call that deploys the SIPA and sweeps it, and the gas limit of its relay. */
+  sweep: { call: L1Call; gasLimit: bigint };
 }
 
 export class Destinations {
   private constructor(
     private readonly publicClient: PublicClient,
+    private readonly chainId: bigint,
     readonly deployment: DestinationDeployment,
   ) {}
 
@@ -123,15 +124,8 @@ export class Destinations {
       forwardingTable,
       implementations,
     }));
-    const { contract: broadcaster } = await BroadcasterContract.deploy(
-      dest.context.wallet,
-      await getBroadcasterArtifact(),
-    ).send({
-      from: dest.context.accounts[0],
-    });
-    return new Destinations(publicClient, {
+    return new Destinations(publicClient, BigInt(l1Client.chain.id), {
       depositSIPAFactory: factories.depositSIPAFactory,
-      broadcaster,
       version,
       portals,
     });
@@ -147,14 +141,10 @@ export class Destinations {
   }
 
   /**
-   * Derives a fresh deposit SIPA for `recipient` and the relayer operation that deploys and sweeps it once it holds the
-   * underlying. The relayer's executor collects the sweep fee.
+   * Derives a fresh deposit SIPA for `recipient`, and the sweep that the wallet asks a relayer for once the SIPA holds
+   * the underlying: the factory deploys the SIPA and sweeps it in one call.
    */
-  async prepareDeposit(
-    destination: DestinationPortal,
-    recipient: AztecAddress,
-    { operationExecutor }: { operationExecutor: Address },
-  ): Promise<DestinationDeposit> {
+  async prepareDeposit(destination: DestinationPortal, recipient: AztecAddress): Promise<DestinationDeposit> {
     const { sharedSecretSalt, recipientCommitment } = await this.prepareCommitment(destination, recipient);
     const intentData = encodeDepositIntentData(recipientCommitment);
     const intentHash = keccak256(intentData);
@@ -164,18 +154,17 @@ export class Destinations {
       intentHash,
       recoveryCommitment,
     );
-    const sweep = buildSipaDeployAndSweepOperation({
+    const shape = { deployed: false, deployAndSweep: true };
+    const call = buildSipaSweepCall({
+      ...shape,
       sipa,
       sipaFactory: this.deployment.depositSIPAFactory,
       deployArgs,
-      sweepArgs: { token: destination.underlying, relayer: operationExecutor, intentData, proofs: '0x' },
-      payoutToken: destination.underlying,
-      condition: L1OperationCondition.balance(
-        EthAddress.fromString(destination.underlying),
-        EthAddress.fromString(sipa),
-      ),
+      // The sweep names the fee jar for the sweep tip of its row. The rows carry no tip.
+      sweepArgs: { token: destination.underlying, relayer: FEE_JAR.toString(), intentData, proofs: '0x' },
     });
-    return { destination, recipient, sharedSecretSalt, recipientCommitment, sipa, sweep };
+    const gasLimit = depositSweepGasLimit({ ...shape, chainId: this.chainId, token: destination.underlying });
+    return { destination, recipient, sharedSecretSalt, recipientCommitment, sipa, sweep: { call, gasLimit } };
   }
 
   /** Derives a fresh recipient commitment for `recipient` on `destination`, as the destination wallet does. */

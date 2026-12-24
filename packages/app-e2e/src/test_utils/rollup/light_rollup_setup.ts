@@ -1,5 +1,5 @@
 // The rollup root on zk.money's light node: an in-process Aztec node and L1 sim (packages/sdk/test/lightnode) instead
-// of anvil and upstream's e2e node. It gives the part of a `RollupSetup` that the portal fixtures, the relayer harness
+// of anvil and upstream's e2e node. It gives the part of a `RollupSetup` that the portal fixtures, the relay harness
 // and the migration harness read. The light node seals each transaction into its own block and proves it at once.
 import { DefaultWaitOpts } from '@aztec-labs/aztec.js/contracts';
 import { Fr } from '@aztec-labs/aztec.js/fields';
@@ -46,7 +46,6 @@ export class LightRollupSetup implements AppRollupRoot {
   readonly namePortal: EthAddress;
   readonly forwardingTable: EthAddress;
   readonly sipaFactories: RollupPeriphery['sipaFactories'];
-  readonly priceFeed: EthAddress;
 
   private constructor(
     readonly context: RollupRootContext,
@@ -68,7 +67,6 @@ export class LightRollupSetup implements AppRollupRoot {
     this.namePortal = periphery.namePortal;
     this.forwardingTable = periphery.forwardingTable;
     this.sipaFactories = periphery.sipaFactories;
-    this.priceFeed = periphery.priceFeed;
   }
 
   /** A light world, and the root of its first rollup with the funded passkey test accounts of `accounts`. */
