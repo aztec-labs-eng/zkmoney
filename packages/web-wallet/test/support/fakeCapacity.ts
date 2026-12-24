@@ -9,6 +9,7 @@ import {
   type PortalCapacityStore,
 } from "@obsidion/front-core"
 import type { Page } from "../../src/app/sessionDeps"
+import { DEMO_TX_AMOUNT_CAP } from "../../src/dev/fakeL1Rpc"
 import { testQuery } from "./query"
 
 /** What a test page reads its capacity from in place of the network. */
@@ -76,7 +77,7 @@ export function fakeCapacityStore(capacity: FakeCapacity): CapacityFake {
               rateAtomicPerSecond: 10n ** 18n,
               globalLimitAtomic: capacity.globalLimitAtomic ?? 100_000n * 10n ** 18n,
               availableAtomic: capacity.availableAtomic,
-              txAmountCapAtomic: 5166n * 10n ** 18n,
+              txAmountCapAtomic: DEMO_TX_AMOUNT_CAP,
             }
           },
           policy: { maxHeadAgeMs: Infinity },
