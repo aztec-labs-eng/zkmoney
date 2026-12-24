@@ -8,7 +8,7 @@ import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   INTENTS_PER_SIGNATURE,
   accountKitOf,
-  allowanceCovers,
+  allowanceBlocksSponsoredAction,
   deriveAllowanceState,
   readSponsoredAllowance,
   type WithdrawalRecord,
@@ -58,17 +58,15 @@ async function assertPartsAllowed(
 }
 
 /**
- * Refuses a run the payer's allowance is short of. A failed read proves nothing, nor does a zero
- * that may renew: the chain decides.
+ * Refuses a run on an allowance the read proves used up: none left, on a rail that never renews.
+ * Any other answer, or a failed read, leaves each part to the chain.
  */
-async function assertAllowanceCovers(
+async function assertAllowanceNotExhausted(
   kit: WithdrawKit,
-  uses: number,
   readAllowance: typeof readClaimFpcAllowance,
 ): Promise<void> {
   const read = await bestEffort("unknown", readSponsoredAllowance(kit, readAllowance))
-  const state = read && deriveAllowanceState(read.allowance)
-  if (state && state.kind !== "renewal-unknown" && !allowanceCovers(state, uses))
+  if (read && allowanceBlocksSponsoredAction(deriveAllowanceState(read.allowance)))
     throw new WalletError("sponsorship.allowanceExhausted")
 }
 
@@ -76,19 +74,18 @@ async function assertAllowanceCovers(
 const partAmounts = ({ count, larger, largerCount, smaller }: WithdrawalParts): bigint[] =>
   Array.from({ length: Number(count) }, (_, i) => (i < largerCount ? larger : smaller))
 
-/** How many passkey prompts a run of `parts` asks for, all before its first burn. */
-export const promptsOf = ({ count }: WithdrawalParts): number =>
-  Math.ceil(Number(count) / INTENTS_PER_SIGNATURE)
-
 /** Asks for every signature the run needs, each over as many parts as one covers. */
 async function signParts(
   { wallet, account }: WithdrawKit,
   exits: readonly PreparedSponsoredExit[],
+  onStage: (stage: WithdrawStage) => void,
 ): Promise<SignedPart[]> {
   const chainInfo = await chainInfoFields(wallet)
   const signer = account.getAuthProvider()
   const signed: SignedPart[] = []
   for (let at = 0; at < exits.length; at += INTENTS_PER_SIGNATURE) {
+    // Before each prompt, so a close while none is up cancels the run here.
+    onStage("building")
     const covered = exits.slice(at, at + INTENTS_PER_SIGNATURE)
     const intents = covered.map((exit) => exit.intent)
     const witness = await signIntents(signer, account.getAddress(), chainInfo, intents)
@@ -119,7 +116,7 @@ export function submitWithdrawalInParts(
     const kit = { ...deps, ...(await accountKitOf(deps.session)) }
     const amounts = partAmounts(parts)
     await assertPartsAllowed(deps, plan, parts)
-    await assertAllowanceCovers(kit, amounts.length, readAllowance)
+    await assertAllowanceNotExhausted(kit, readAllowance)
     const ctx = await burnContext(kit, plan.recipient)
     const l1 = deps.session.page.chain.l1Client()
     const exits = await kit.tokenService.prepareSponsoredExits(
@@ -167,10 +164,8 @@ async function sendParts(
       const summary = withdrawalSummary(amounts[i]!, name)
       await operations.begin({ operationId, flow: "withdraw", summary }, at)
     }
-    // Before the prompts, so a close while the run builds cancels it here.
-    onStage("proving")
     let first: WithdrawalRecord | undefined
-    for (const [i, part] of (await signParts(kit, exits)).entries()) {
+    for (const [i, part] of (await signParts(kit, exits, onStage)).entries()) {
       const burn = {
         recipient,
         recipientAlias: name,
