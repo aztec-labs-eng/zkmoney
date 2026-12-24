@@ -165,7 +165,6 @@ Oxide temp-main f7496754 adds these files. The wallet keeps only the parts its r
 - `src/test/test_deployment_manifest.ts`
 - `etherplan/modules/fees/`, `src/fees/fees.ts`, `src/test/test_fees.ts` and the fees seeds, `environments/deployments/seeds/*/fees/`
 - `src/fees/relay_seed.ts`, `src/test/test_relay_seed.ts`
-- `src/test/test_row_fees.ts`
 - `etherplan/modules/name-core/registration-factory/main.ethp`
 - `environments/deployments/seeds/v6-prod/forwarding-tables/ftb-v6b.json`
 - `environments/deployments/seeds/v6-staging/`: staging's mainnet seeds, copied from `v6-prod` with fresh ClaimFPC salts
