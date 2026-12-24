@@ -12,6 +12,7 @@ import { Contract, type ContractFunctionInteraction } from "@aztec-labs/aztec.js
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
+import { MAX_RPC_LEN } from "@aztec-labs/stdlib/interfaces/api-limit"
 import { type ContractService, DEFAULT_CONTRACTS, registerContractInPXE } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../../../obsidion/ObsidionWallet.js"
 import {
@@ -19,7 +20,7 @@ import {
   classOnlyInstance,
   type ContractClasses,
 } from "../../helpers/contractClasses.js"
-import { classSiloedTags } from "../../noticeboard/classSiloedTags.js"
+import { classSiloedTagsOf } from "../../noticeboard/classSiloedTags.js"
 
 export const LINK_SEED_BYTES = 16
 
@@ -34,7 +35,11 @@ export enum LinkKind {
 }
 
 /** The kinds a short link's fragment opens. A pay-details record is only ever named by another. */
-const FRAGMENT_KINDS: ReadonlySet<number> = new Set([LinkKind.Paylink, LinkKind.Request, LinkKind.Split])
+const FRAGMENT_KINDS: ReadonlySet<number> = new Set([
+  LinkKind.Paylink,
+  LinkKind.Request,
+  LinkKind.Split,
+])
 
 // Frozen 4-byte ASCII selectors ("LKSE" / "LKTG"). Changing one strands every link minted under it.
 const SECRET_SEPARATOR = 0x4c4b5345
@@ -222,21 +227,48 @@ export async function findLinkPayloads(
   kind: LinkKind,
   seed: Uint8Array,
 ): Promise<LocatedLink[]> {
-  const tag = await linkTag(await linkSecret(kind, seed))
-  const tags = await classSiloedTags(contractService, DEFAULT_CONTRACTS.linkLocator, tag)
-  const results = await node.getPrivateLogsByTags({ tags, includeEffects: true })
-  const found: LocatedLink[] = []
-  for (const log of results.flat()) {
-    const bytes = openLinkPayload(kind, seed, log.logData.slice(1))
-    if (!bytes) continue
-    found.push({
-      bytes,
-      txHash: log.txHash.toString(),
-      blockNumber: Number(log.blockNumber),
-      nullifiers: log.nullifiers ?? [],
-    })
-  }
-  return found.sort((a, b) => a.blockNumber - b.blockNumber)
+  const [found] = await findLinksPayloads(node, contractService, kind, [seed])
+  return found!
+}
+
+/**
+ * {@link findLinkPayloads} for each of `seeds`, in their order: one request per `MAX_RPC_LEN` tags,
+ * where each seed has a tag per class the locator has had here.
+ */
+export async function findLinksPayloads(
+  node: Pick<AztecNode, "getPrivateLogsByTags">,
+  contractService: ContractClasses,
+  kind: LinkKind,
+  seeds: readonly Uint8Array[],
+): Promise<LocatedLink[][]> {
+  const linkTags = await Promise.all(
+    seeds.map(async (seed) => linkTag(await linkSecret(kind, seed))),
+  )
+  const siloed = await classSiloedTagsOf(contractService, DEFAULT_CONTRACTS.linkLocator, linkTags)
+  const wanted = siloed.flatMap((tags, link) => tags.map((tag) => ({ link, tag })))
+  const batches: (typeof wanted)[] = []
+  for (let i = 0; i < wanted.length; i += MAX_RPC_LEN)
+    batches.push(wanted.slice(i, i + MAX_RPC_LEN))
+  const results = await Promise.all(
+    batches.map((batch) =>
+      node.getPrivateLogsByTags({ tags: batch.map(({ tag }) => tag), includeEffects: true }),
+    ),
+  )
+  const found = seeds.map((): LocatedLink[] => [])
+  results.flat().forEach((logs, i) => {
+    const { link } = wanted[i]!
+    for (const log of logs) {
+      const bytes = openLinkPayload(kind, seeds[link]!, log.logData.slice(1))
+      if (!bytes) continue
+      found[link]!.push({
+        bytes,
+        txHash: log.txHash.toString(),
+        blockNumber: Number(log.blockNumber),
+        nullifiers: log.nullifiers ?? [],
+      })
+    }
+  })
+  return found.map((payloads) => payloads.sort((a, b) => a.blockNumber - b.blockNumber))
 }
 
 /** The `announce` call publishing `bytes` signed by `key`, with the locator registered in the PXE. */
