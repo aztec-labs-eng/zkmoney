@@ -130,9 +130,6 @@ concurrency:
 env:
   AZTEC_VERSION: 6.0.0 # must match pnpm-lock.yaml
   AWS_REGION: eu-west-2
-  # What `pnpm build:l1-deployer` needs installed: the deployer, and @obsidion/l1-contracts alone for the
-  # libraries its forge project compiles against.
-  DEPLOYER_INSTALL_ARGS: "--filter '@obsidion/l1-deployer...' --filter '@obsidion/l1-contracts'"
   DEPLOY_TARGET: ${{ inputs.target }}
   DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
   DEPLOYER: packages/tooling/l1-deployer
@@ -318,8 +315,6 @@ jobs:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: .github/scripts/init-oxide-submodule.sh
       - uses: ./.github/actions/setup-pnpm
-        with:
-          install-args: ${{ env.DEPLOYER_INSTALL_ARGS }}
       - uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
@@ -410,8 +405,6 @@ jobs:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: .github/scripts/init-oxide-submodule.sh
       - uses: ./.github/actions/setup-pnpm
-        with:
-          install-args: --filter '@obsidion/l1-deployer...'
       - uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
@@ -420,8 +413,8 @@ jobs:
         with:
           terraform_version: "1.10.5"
           terraform_wrapper: false
-      - name: Build the deployer CLI
-        run: pnpm --filter @obsidion/l1-deployer build
+      - name: Build the deployer and the contracts it reads
+        run: pnpm build:l1-deployer
       - name: Check the environment's role, region and ref
         run: |
           set -euo pipefail
@@ -489,11 +482,13 @@ jobs:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: .github/scripts/init-oxide-submodule.sh
       - uses: ./.github/actions/setup-pnpm
+      - uses: ./.github/actions/setup-aztec
         with:
-          install-args: --filter '@obsidion/l1-deployer...'
+          version: ${{ env.AZTEC_VERSION }}
+          foundry: required
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
-      - name: Build the deployer CLI
-        run: pnpm --filter @obsidion/l1-deployer build
+      - name: Build the deployer and the contracts it reads
+        run: pnpm build:l1-deployer
       - name: Check the environment's role, region and ref
         run: |
           set -euo pipefail
@@ -561,8 +556,6 @@ jobs:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: .github/scripts/init-oxide-submodule.sh
       - uses: ./.github/actions/setup-pnpm
-        with:
-          install-args: ${{ env.DEPLOYER_INSTALL_ARGS }}
       - uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
@@ -688,8 +681,6 @@ jobs:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: .github/scripts/init-oxide-submodule.sh
       - uses: ./.github/actions/setup-pnpm
-        with:
-          install-args: ${{ env.DEPLOYER_INSTALL_ARGS }}
       - uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
