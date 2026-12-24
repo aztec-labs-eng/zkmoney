@@ -2,7 +2,7 @@
   "name": "@obsidion/app-client",
   "version": "0.0.0",
   "private": true,
-  "description": "The zk.money app modules that Oxide's client held: Broadcaster calls, the MultiStepExecutor withdrawal, quotes, bridge-outs and record updates",
+  "description": "The zk.money app modules that Oxide's client held: the MultiStepExecutor withdrawal, quotes, bridge-outs, record updates and passkey additions",
   "type": "module",
   "exports": {
     "./*.js": {

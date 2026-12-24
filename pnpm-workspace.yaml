@@ -17,7 +17,6 @@ packages:
   - packages/backend/account-service
   - packages/backend/config-service
   - packages/backend/l1-observer
-  - packages/backend/oxide-relayer
   - packages/backend/resolver-service
   - packages/backend/zkmoney-api
   - packages/cli/xmtp-bot
@@ -37,8 +36,7 @@ packages:
   # stays out of the pnpm graph (and out of every root `pnpm i`).
   # The app half of Oxide's client.
   - packages/app-client
-  # The libraries of the relayer, the resolver and the migration tests.
-  - packages/watcher-lib
+  # The libraries of the resolver and the migration tests.
   - packages/resolver-lib
   - packages/resolver-proof
   - packages/migration-lib

@@ -11,12 +11,12 @@ import type { Address, Hex, PublicClient } from 'viem';
 
 import {
   MAX_ADD_PASSKEY_CALL_GAS,
+  SIMULATED_SENDER_BALANCE,
   buildAddPasskeySipa,
   buildAddPasskeyUserOp,
   findPasskey,
   passkeyMetadata,
 } from './add_passkey.js';
-import { SIMULATED_SENDER_BALANCE } from './l1_operation_quote.js';
 import { USER_OP_VERIFICATION_GAS } from './record_update.js';
 
 const OWNER: Address = '0x00000000000000000000000000000000000000aa';
@@ -148,7 +148,7 @@ describe('buildAddPasskeySipa', () => {
 
   it('signs a call gas at the limit', async () => {
     const { intent } = await buildFixedAddition(
-      factoryClient(predictFromArgs, () => Promise.resolve(2_666_667n + INTRINSIC_GAS)),
+      factoryClient(predictFromArgs, () => Promise.resolve(1_000_000n + INTRINSIC_GAS)),
     );
 
     expect(intent.accountGasLimits).toBe(packU128LimbsToBytes32(USER_OP_VERIFICATION_GAS, MAX_ADD_PASSKEY_CALL_GAS));
@@ -156,8 +156,8 @@ describe('buildAddPasskeySipa', () => {
 
   it('rejects a call gas above the limit', async () => {
     await expect(
-      buildFixedAddition(factoryClient(predictFromArgs, () => Promise.resolve(2_666_668n + INTRINSIC_GAS))),
-    ).rejects.toThrow('The passkey addition needs 4000002 call gas, more than 4000000');
+      buildFixedAddition(factoryClient(predictFromArgs, () => Promise.resolve(1_000_001n + INTRINSIC_GAS))),
+    ).rejects.toThrow('The passkey addition needs 1500001 call gas, more than 1500000');
   });
 
   it('rejects an addition whose account call fails in a gas estimate', async () => {

@@ -2,11 +2,7 @@ import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import {
-  type AddPasskeyIntent,
-  encodeAddPasskeyIntentData,
-  encodeAddPasskeyProofs,
-} from '@obsidion/l1-contracts/add_passkey_intent.js';
+import { type AddPasskeyIntent, encodeAddPasskeyIntentData } from '@obsidion/l1-contracts/add_passkey_intent.js';
 import { AddPasskeySIPAAbi } from '@obsidion/l1-contracts/artifacts.js';
 import {
   CANONICAL_ENTRY_POINT_V08,
@@ -23,10 +19,8 @@ import {
 } from '@obsidion/l1-contracts/account.js';
 import { type SipaDeployArgs, predictSIPA, readSIPAImplementation } from '@obsidion/l1-contracts/sipa_factory.js';
 import { type UserRecordArg, encodeSetUserRecord } from '@obsidion/l1-contracts/account_metadata_registry.js';
-import { buildSipaDeployAndSweepOperation } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
 import { readAccountMetadataRegistry } from '@obsidion/l1-contracts/name_registry.js';
 import { padGasEstimate } from '@oxide/l1-contracts/write_receipt.js';
-import type { BroadcastL1Operation, L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { computeSIPAAddress } from '@obsidion/l1-contracts/sipa_address.js';
 import { deriveRecoveryCommitment } from '@obsidion/l1-contracts/sipa_recovery_commitment.js';
@@ -43,7 +37,6 @@ import {
   stringToHex,
 } from 'viem';
 
-import { SIMULATED_SENDER_BALANCE } from './l1_operation_quote.js';
 import { USER_OP_VERIFICATION_GAS, configuredChainId, intrinsicGas, recordUpdateCalls } from './record_update.js';
 
 /**
@@ -163,32 +156,6 @@ export async function buildAddPasskeySipa(
   return { sharedSecretSalt, newRecord, intent, deployArgs, sipa, userOpHash };
 }
 
-/** The operation that deploys and sweeps a signed add-passkey SIPA. */
-export function buildAddPasskeySweep(
-  addition: AddPasskeySipa,
-  signature: Hex,
-  args: {
-    addPasskeySIPAFactory: Address;
-    token: Address;
-    operationExecutor: Address;
-    condition: L1OperationCondition;
-  },
-): BroadcastL1Operation {
-  return buildSipaDeployAndSweepOperation({
-    sipa: addition.sipa,
-    sipaFactory: args.addPasskeySIPAFactory,
-    deployArgs: addition.deployArgs,
-    sweepArgs: {
-      token: args.token,
-      relayer: args.operationExecutor,
-      intentData: encodeAddPasskeyIntentData(addition.intent),
-      proofs: encodeAddPasskeyProofs(signature),
-    },
-    payoutToken: args.token,
-    condition: args.condition,
-  });
-}
-
 /** Throws unless the AddPasskey SIPA `implementation` writes to `metadataRegistry` and notifies `namePortal`. */
 async function checkSipaTargets(
   publicClient: PublicClient,
@@ -271,16 +238,19 @@ async function addPasskeyCallGas(publicClient: PublicClient, owner: Address, cal
   return callGas;
 }
 
+/** A balance that pays for the gas of any estimate. */
+export const SIMULATED_SENDER_BALANCE = 2n ** 128n;
+
 /** The metadata version and the credential ID hash, which start a passkey's metadata. */
 function metadataPrefix(credentialId: Hex): Hex {
   return concat([PASSKEY_METADATA_VERSION, keccak256(concat([CREDENTIAL_ID_TAG, credentialId]))]);
 }
 
 /**
- * The most call gas that a passkey addition signs. The relayer's gas limit must be more than the call gas, so the cap
- * keeps the sweep in the relayer's simulation gas.
+ * The most call gas that a passkey addition signs, about twice the largest estimate. The EntryPoint runs the operation
+ * only with all of it at hand, so the relay's gas limit covers it, and `ADD_PASSKEY_CAP` covers the most.
  */
-export const MAX_ADD_PASSKEY_CALL_GAS = 4_000_000n;
+export const MAX_ADD_PASSKEY_CALL_GAS = 1_500_000n;
 
 /** The version of the passkey metadata format. */
 const PASSKEY_METADATA_VERSION: Hex = '0x01';
