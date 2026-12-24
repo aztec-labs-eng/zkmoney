@@ -16,8 +16,8 @@ takes no share of the yield. The Savings screen shows each vault's current APY, 
 ## Move funds into or out of Savings
 
 1. On Home, open Savings and select **Add to Savings**.
-2. Enter the amount you want in Savings. zk.money shows the L1 fee, which is the Ethereum network
-   fee for the move, and the total your Main Account pays.
+2. Enter the amount you want in Savings. zk.money shows the network fee for the move and the total
+   your Main Account pays.
 3. Check the amount, the fee and the estimated time, usually about 40 minutes.
 4. The first time you move funds into a vault on a device, accept its terms. zk.money asks again if
    the terms change.
@@ -43,9 +43,10 @@ move you signed. See [Services and risks](/docs/trust).
 
 ## What it costs
 
-Each move pays an L1 fee for its Ethereum transaction, and no withdrawal fee. zk.money shows the
-total before you confirm. Moving in and back out pays twice, so Savings suits money you plan to
-leave for a while.
+Each move costs $0.13, and no withdrawal fee. The fee tops up the
+[fee-paying contract](/docs/glossary#fee-paying-contract), which pays the relayer that runs the move
+on Ethereum. zk.money shows the total before you confirm. Moving in and back out pays twice, so
+Savings suits money you plan to leave for a while.
 
 ## Risks and timing
 
@@ -62,8 +63,7 @@ leave for a while.
 
 - **"The Savings co-signer isn't reachable."** The Oxide enclave that co-signs Savings moves is
   down. Your funds have not moved. Try again in a moment.
-- **"The amount does not cover the L1 fee."** Move a larger amount, or wait until Ethereum network
-  fees are lower.
+- **The amount does not cover the network fee.** Move more than $0.13.
 - **A move is taking longer than the estimate.** Open it in **Activity** to see which step it is
   waiting on. After the usual wait, you can run the Ethereum step yourself.
 

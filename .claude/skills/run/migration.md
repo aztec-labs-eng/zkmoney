@@ -34,7 +34,7 @@ B goes on `AZTEC_NODE_URL`'s rollup. On a second rollup (`scripts/destinationRol
    ```
    A portal freezes only once its rollup is no longer its registry's canonical one, so the script first makes a stand-in rollup canonical there; the nodes keep running their own rollups. A's other bridges (sUSDS) freeze with it, also on a rerun once A is frozen: a live one leaves the wallet unable to check the old funds, and the mock TEE refunds none of theirs. `--unprocessed-after <L1 tx hash>` instead leaves that transaction's portal deposit unprocessed: it freezes before a checkpoint absorbs the deposit, mines L1 past its finality, and prints whether it froze unprocessed. It refuses once a checkpoint has absorbed the deposit. On one rollup, step 5's deploys are L2 activity after any earlier deposit, so the two-rollup cutover is where to leave one unprocessed.
 7. [A] Deploy the migration feature for A on B (step 5 of the two-rollup cutover). You can deploy it before or after the freeze. A frozen source moves only through it: until the manifest lists it, the wallet lists A's funds as waiting ("… can upgrade once the new version is ready") and offers no upgrade. The wallet reads the manifest again every 30 s, so no reload is needed once the feature is in.
-8. Browser: reload, or wait for the feature to be read → **Upgrade now** → approve each passkey prompt: the tag moved with the roll, so first the record update, then one per refund batch of the account's own funds (two here: the notes, the deposit); the link's refund needs no prompt. Nothing asks for a deposit. If the tag is already current, there is no record update prompt.
+8. Browser: reload, or wait for the feature to be read → **Upgrade now** → **Confirm with passkey** → **Use passkey** for each later approval: the tag moved with the roll, so first the record update, then one per refund batch of the account's own funds (two here: the notes, the deposit); the link's refund needs no prompt. Nothing asks for a deposit. If the tag is already current, there is no record update prompt.
 9. Browser: reload. There is no migration prompt.
 
 Expect the tag to settle about two minutes after the last approval, and the refunds to reach B about two minutes after that. B receives the notes, the deposit and the open link's escrow in full: the account's migration allowance on B's ClaimFPC pays for the relays, and a direct deposit pays no fee.
@@ -109,19 +109,19 @@ Portal A stays frozen on rollup 1 (:8080); B goes on rollup 2 (:8081). The user 
    ```shell
    curl -s localhost:8083/profiles/sandbox.json | jq '.current, (.versions | map_values(.nodeUrl))'
    ```
-9. Browser: reload. The wallet has no session on rollup 2 and opens at `/claim`. **Log in** → type your tag → **Login** (or **Show passkeys**) → approve. Home shows the balance still on A, notes, deposits and the open link, and nothing opens by itself. The banner is **Upgrade to keep using zk.money**, and **Send** opens **Upgrade to send** with its approvals and no fee line: with the tag outdated on this version (the usual case after the cutover), the approvals count the record update too. The Send screen stays closed. **Maybe later**, then press the banner to open the upgrade.
-10. Browser: **Upgrade now** → approve each prompt as the dialog counts it (**Approve k of N**): the record update when the tag is outdated, then the notes and each deposit; the link's refund asks none. Nothing asks for a deposit, and the batches pay no relayer tip. A refused prompt stops the run, and **Continue approving (k of N)** asks only for what is left; a reload offers it too. Once the last approval is proven, **Upgrading...** stays up: keep the tab open while it shows **Keep zk.money open**, until every batch is sent. It then shows **Safe to close the app**, checks off **Withdraw from old wallet**, **Deposit to new wallet** and **Update your account** as the funds move, and ends on **Upgrade complete** once they land; **Go to wallet** returns to Home.
+9. Browser: reload. The wallet signs in from the session it kept on rollup 1, with no prompt, and opens **Upgrade to keep using zk.money** in place of Home, with the balance still on A: notes, deposits and the open link. An account with nothing to move keeps Home, with the upgrade on its banner. There **Send** opens **Upgrade to send** instead of the Send screen, and **Maybe later** closes it.
+10. Browser: **Upgrade now**, then **Confirm with passkey** on the sheet, which counts the approvals: the record update when the tag is outdated, then the notes and each deposit; the link's refund asks none. Each approval after the first waits for **Use passkey** (**Approval k of N**). Nothing asks for a deposit, and the batches pay no relayer tip. A refused prompt or a reload stops the run, and **Start again** asks only for what is left. Once the last approval is proven, **Upgrading…** stays up: keep the tab open while it shows **Keep zk.money open**, until every batch is sent. It checks off **Update your account**, **Withdraw from old wallet** and **Deposit to new wallet** as the funds move, and ends on **Upgrade complete** once they land; **Go to wallet** returns to Home.
 11. Browser: reload. There is no migration prompt, and activity lists the upgrade as one row over its batches; each batch shows its amount, its **Status** and the L2 transaction it was **Sent in**, and no relayer tip or deposit address. Once that row is complete and the banner is gone, **Send** opens the Send screen.
 
-Expect steps 3–6 to take under three minutes, the upgrade to settle about 220 s after **Upgrade now**, and the funds to reach rollup 2 about two minutes later.
+Expect steps 3–6 to take under three minutes, and the upgrade to settle about 210 s after **Upgrade now**, with the funds on rollup 2 by then.
 
 Manual acceptance, in a real Chrome with a real passkey (the automated run's virtual authenticator needs no focus or user activation):
 
-- **Cancel** the second prompt: **Continue approving (2 of N)** finishes, and no approval is asked twice.
-- Close the dialog during the last proof: nothing is published. The Home banner reopens it, and **Continue upgrade** asks for nothing.
+- Cancel the browser's second prompt: **Start again** finishes, and no approval is asked twice.
+- **Cancel** → **Stop upgrade** during the last proof: nothing is published, and **Start again** asks for nothing.
 - Once every batch is sent, the bell's running row ends and the tab may close; a reload finishes the upgrade on its own.
 - Activity shows one Upgrade row listing every batch, the first included, complete once each has arrived.
-- Until the upgrade is done, Deposit, Receive, Send, Withdraw, a payment link and a Savings move each open the sheet titled for the action. Right after a reload they hold on the loading screen for a moment while the check runs.
+- Until the upgrade is done, Home's Deposit, Receive, Send, Withdraw, payment link and Savings move each open the sheet titled for the action, on an account with nothing to move. Right after a reload they hold on the loading screen for a moment while the check runs.
 
 To verify the payout, use [Verify the payout independently](#verify-the-payout-independently) unchanged: A and B's L1 state lives on the one anvil both rollups share.
 
@@ -134,7 +134,7 @@ Automated:
   pnpm sandbox:down --wipe && pnpm sandbox:up --no-ticker
   pnpm --filter @obsidion/web-wallet test:e2e:qa:two-rollup
   ```
-  `QA_REFUSE_SECOND=1` refuses the second prompt, `QA_RELOAD_PREPARING=1` reloads while approving, and `QA_CLOSE_PREPARING=1` closes the dialog during the last proof; each run checks that no approval is asked twice.
+  `QA_REFUSE_SECOND=1` refuses the second prompt, `QA_RELOAD_PREPARING=1` reloads while approving, and `QA_STOP_PREPARING=1` stops the upgrade during the last proof; each run checks that no approval is asked twice.
 - The SDK-level run is `test:e2e:metadata-settlement` in `packages/front-core`, with `METADATA_SOURCE_NODE_URL` set to rollup 1 and `AZTEC_NODE_URL` / `AZTEC_NODE_ADMIN_URL` to rollup 2. CI runs the same modes on two light nodes on one L1 sim, with no sandbox: `METADATA_TWO_ROLLUP=1 packages/front-core/scripts/run_test.sh test/e2e/metadataSettlement.e2e.ts`.
 - `METADATA_V5_SOURCE=1` on the same command migrates from Oxide's v5 release instead. Oxide's v5 source runner starts its own Aztec 5.2.0 rollup on the sandbox's anvil, and the wallet's v5 bundle refunds it in a headless browser. Fetch or build that bundle first ([generation-v5](../../../packages/generation-v5/README.md)). Only `aztec start --local-network` must run.
 

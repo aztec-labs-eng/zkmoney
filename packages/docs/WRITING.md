@@ -4,7 +4,7 @@ title: zk.money docs writing guidelines
 
 # zk.money docs writing guidelines
 
-These rules apply to every page in `content/`, whether a person or an AI agent writes it. They are the only style rules for the docs: the style rules in the repository's `CLAUDE.md` cover everything else and do not apply here. The legal pages (`terms.md`, `privacy-policy.md`) carry counsel's text and are exempt. Operator reference pages (How to run a relayer, How to run an enclave, zkmoney CLI) may use H3s and go over the length caps, because readers look things up in them.
+These rules apply to every page in `content/`, whether a person or an AI agent writes it. They are the only style rules for the docs: the style rules in the repository's `CLAUDE.md` cover everything else and do not apply here. The legal pages (`terms.md`, `privacy-policy.md`) carry counsel's text and are exempt. Operator reference pages (How to run an enclave, zkmoney CLI) may use H3s and go over the length caps, because readers look things up in them.
 
 ## Reader
 
