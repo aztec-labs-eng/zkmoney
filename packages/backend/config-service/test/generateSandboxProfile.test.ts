@@ -7,6 +7,7 @@ import { SANDBOX_VERSION_ID, sandboxEndpoints } from "../src/generateSandboxProf
 import {
   ADMIN_ACCOUNT,
   CLAIM_FPC,
+  CLAIM_FPC_CONFIG,
   ENDPOINTS,
   GIT_SHA,
   L2,
@@ -14,7 +15,6 @@ import {
   NAME_PORTAL_RECIPIENT,
   OIDC_KEY_REGISTRY,
   PASSWORD_FPC,
-  POLICY_MANIFEST,
   MULTI_STEP,
   PORTAL,
   SKY_PORTAL,
@@ -222,13 +222,12 @@ describe("contract entries", () => {
     expect(warn.mock.calls.flat().join("\n")).toContain("passwordFPC")
   })
 
-  it("serves ClaimFPC's config meta verbatim from the envelope", async () => {
+  it("serves ClaimFPC's config verbatim from the envelope", async () => {
     const { contracts } = liveVersion(await build())
     const claimFpc = contracts.claimFpc
-    expect(claimFpc && isL2ContractEntry(claimFpc) && claimFpc.meta?.policyManifest).toEqual(
-      POLICY_MANIFEST,
+    expect(claimFpc && isL2ContractEntry(claimFpc) && claimFpc.meta?.config).toEqual(
+      CLAIM_FPC_CONFIG,
     )
-    expect(claimFpc && isL2ContractEntry(claimFpc) && claimFpc.meta?.configHash).toBe(L2("c"))
   })
 
   it("names the recipient of the NamePortal's messages that the ClaimFPC's config names", async () => {
@@ -295,13 +294,13 @@ describe("failure modes", () => {
     await expect(build({ envelope })).rejects.toThrow(/claimFpc\.meta/)
   })
 
-  it("fails closed when the claimFpc meta is half-populated", async () => {
-    const noPolicy = envelopeDoc()
-    delete noPolicy.contracts.claimFpc.meta.policyManifest
-    await expect(build({ envelope: noPolicy })).rejects.toThrow(/policyManifest/)
-    const noHash = envelopeDoc()
-    delete noHash.contracts.claimFpc.meta.configHash
-    await expect(build({ envelope: noHash })).rejects.toThrow(/claimFpc\.meta/)
+  it("fails closed when the claimFpc config is half-populated", async () => {
+    const noRails = envelopeDoc()
+    delete noRails.contracts.claimFpc.meta.config.rails
+    await expect(build({ envelope: noRails })).rejects.toThrow(/config\.rails/)
+    const noRecipient = envelopeDoc()
+    delete noRecipient.contracts.claimFpc.meta.config.namePortalRecipient
+    await expect(build({ envelope: noRecipient })).rejects.toThrow(/config\.namePortalRecipient/)
   })
 
   it("fails on a malformed manifest", async () => {

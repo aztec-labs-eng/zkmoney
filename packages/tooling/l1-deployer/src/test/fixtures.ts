@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { privateKeyToAccount } from 'viem/accounts';
 
 import { bridgeUnit } from '../bridge/bridge_receipt.js';
 import { channelUnit } from '../channel/channel_record.js';
@@ -257,7 +258,7 @@ export function bridgeCandidate(_id: string, seedRef: CatalogRef, overrides: Jso
     unprocessedDepositRefundVkSha256: '3'.repeat(64),
     withdrawalPriceFeed: hex('c', 40),
     fpcFunder: hex('b', 40),
-    claimFpc: { beneficiary: hex('4', 64), classId: hex('5', 64), salt: hex('6', 64), passwordHash: hex('7', 64) },
+    claimFpc: { beneficiary: hex('4', 64), classId: hex('5', 64), salt: hex('6', 64), configHash: hex('7', 64) },
     gadgetDeployment: { fpcFunder: proof('d') },
     ...overrides,
   };
@@ -407,10 +408,21 @@ export function addFeature(
   return catalog.addRecord(featureUnit, id, featureCandidate(catalog, id, bridges, overrides));
 }
 
+// A ClaimFPC seed, and the address of its domain owner: the first Anvil account.
+const domainOwnerAccount = privateKeyToAccount('0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80');
+export const domainOwner = domainOwnerAccount.address;
+export const claimFpcSeed = {
+  classId: hex('a', 64),
+  salt: `0x0${'b'.repeat(63)}`,
+  domainOwnerPubKey: domainOwnerAccount.publicKey as string,
+  namePortalRecipient: `0x0${'c'.repeat(63)}`,
+  migrationClaimDeadline: '4102444800',
+};
+
 // A fees seed, and a fees record.
 export const feesSeed = {
   rollupVersion: onChain.rollupVersion,
-  claimFpc: { classId: hex('a', 64), salt: hex('b', 64), passwordHash: hex('c', 64) },
+  claimFpc: claimFpcSeed,
   feeAsset: { address: hex('1', 40), codeHash: hex('1', 64) },
   pool: {
     minFundableBalance: '100000000000000000000',

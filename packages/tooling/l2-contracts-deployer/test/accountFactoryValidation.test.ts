@@ -44,15 +44,15 @@ describe("requireManifestFactory", () => {
 })
 
 describe("validateFactoryOnChain", () => {
-  it("accepts a factory with code, implementation code, and matching derivation", async () => {
-    await expect(validateFactoryOnChain(healthyClient(), FACTORY, 1)).resolves.toBeUndefined()
+  it("returns the implementation of a factory with code, implementation code, and matching derivation", async () => {
+    await expect(validateFactoryOnChain(healthyClient(), FACTORY, 1)).resolves.toBe(IMPLEMENTATION)
   })
 
   it("accepts sepolia for a testnet tier and 31337 for sandbox", async () => {
     const sepolia = healthyClient({ getChainId: async () => 11155111 })
-    await expect(validateFactoryOnChain(sepolia, FACTORY, 11155111)).resolves.toBeUndefined()
+    await expect(validateFactoryOnChain(sepolia, FACTORY, 11155111)).resolves.toBe(IMPLEMENTATION)
     const anvil = healthyClient({ getChainId: async () => 31337 })
-    await expect(validateFactoryOnChain(anvil, FACTORY, 31337)).resolves.toBeUndefined()
+    await expect(validateFactoryOnChain(anvil, FACTORY, 31337)).resolves.toBe(IMPLEMENTATION)
   })
 
   it("refuses an RPC serving a different chain than the tier declares", async () => {
@@ -60,14 +60,14 @@ describe("validateFactoryOnChain", () => {
     await expect(validateFactoryOnChain(client, FACTORY, 1)).rejects.toThrow(/declares 1/)
   })
 
-  it("refuses a factory with no code — undefined and the raw \"0x\" encoding alike", async () => {
+  it('refuses a factory with no code — undefined and the raw "0x" encoding alike', async () => {
     const absent = healthyClient({ getCode: async () => undefined })
     await expect(validateFactoryOnChain(absent, FACTORY, 1)).rejects.toThrow(/reports no code/)
     const raw = healthyClient({ getCode: async () => "0x" as `0x${string}` })
     await expect(validateFactoryOnChain(raw, FACTORY, 1)).rejects.toThrow(/reports no code/)
   })
 
-  it("refuses an implementation with no code — undefined and the raw \"0x\" encoding alike", async () => {
+  it('refuses an implementation with no code — undefined and the raw "0x" encoding alike', async () => {
     for (const empty of [undefined, "0x" as `0x${string}`]) {
       const client = healthyClient({
         getCode: async ({ address }) =>

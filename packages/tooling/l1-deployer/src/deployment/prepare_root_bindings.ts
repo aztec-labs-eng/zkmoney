@@ -11,6 +11,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import path from 'node:path';
 import { type Hex, createPublicClient, getContractAddress, http } from 'viem';
 
+import type { ClaimFpcContracts } from '../bridge/derive_claim_fpc_address.js';
 import { publishL2Broadcaster } from '../channel/deploy_l2_broadcaster.js';
 import { type FeaturePins, readFeaturePin, withPinFork } from '../feature/feature_pins.js';
 import {
@@ -29,6 +30,7 @@ import {
   moduleContractAddresses,
   prepareRootInputs,
   rootBridgesFile,
+  rootClaimFpcContracts,
   rootInputs,
   rootResources,
   rootSelection,
@@ -248,6 +250,7 @@ export async function prepareRootBindings(args: string[]): Promise<void> {
       nameCores: {} as Record<string, FeaturePins>,
       forwardingTables: {} as Record<string, string>,
       fees: null as { thresholdSetter: string; feePool: string } | null,
+      claimFpc: null as ClaimFpcContracts | null,
     };
     const prepared = await rootInputs(selection, bindings, bucket);
     const vars = path.join(temporary, 'root.ethpvars');
@@ -270,6 +273,8 @@ export async function prepareRootBindings(args: string[]): Promise<void> {
       thresholdSetter: moduleContractAddresses(spec, resources, 'fees', 'feeJarThresholdSetter').main!,
       feePool: moduleContractAddresses(spec, resources, 'fees', 'feePool').main!,
     };
+    // So does the address of a ClaimFPC on the contracts that its config names.
+    bindings.claimFpc = rootClaimFpcContracts(spec, resources, prepared.evidence.accounts, prepared.fees.relay.ledger);
     writeJson(path.join(out, 'bindings.json'), { ...bindings, sourceCommit });
   } finally {
     rmSync(temporary, { recursive: true, force: true });

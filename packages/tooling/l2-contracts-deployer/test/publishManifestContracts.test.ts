@@ -101,11 +101,7 @@ const envelope = (overrides: Record<string, unknown> = {}) => ({
     claimFpc: {
       address: "0x" + "0c".repeat(32),
       classId: "0x" + "1c".repeat(32),
-      meta: {
-        configHash: "0x" + "3c".repeat(32),
-        policyManifest: { version: 1, entries: [] },
-        namePortalRecipient: NAME_PORTAL_RECIPIENT,
-      },
+      meta: { config: { namePortalRecipient: NAME_PORTAL_RECIPIENT, rails: [] } },
     },
     paylinkDirect: { classId: "0x" + "2c".repeat(32) },
   },
@@ -236,30 +232,27 @@ describe("contracts publish: the envelope must have contracts in it", () => {
       }),
     ],
     [
-      "claimFpc meta without policyManifest",
+      "claimFpc meta without a config",
       envelope({
         contracts: {
           accountFactory: { address: "0x" + "f1".repeat(20) },
           claimFpc: {
             address: "0x" + "0c".repeat(32),
             classId: "0x" + "1c".repeat(32),
-            meta: {
-              configHash: "0x" + "3c".repeat(32),
-              namePortalRecipient: NAME_PORTAL_RECIPIENT,
-            },
+            meta: { retired: [] },
           },
         },
       }),
     ],
     [
-      "claimFpc meta without the NamePortal's recipient",
+      "a claimFpc config without the NamePortal's recipient",
       envelope({
         contracts: {
           accountFactory: { address: "0x" + "f1".repeat(20) },
           claimFpc: {
             address: "0x" + "0c".repeat(32),
             classId: "0x" + "1c".repeat(32),
-            meta: { configHash: "0x" + "3c".repeat(32), policyManifest: { version: 1 } },
+            meta: { config: { rails: [] } },
           },
         },
       }),
@@ -272,11 +265,7 @@ describe("contracts publish: the envelope must have contracts in it", () => {
           claimFpc: {
             address: "0x" + "0c".repeat(32),
             classId: "0x" + "1c".repeat(32),
-            meta: {
-              configHash: "0x" + "3c".repeat(32),
-              policyManifest: { version: 1 },
-              namePortalRecipient: "0x" + "4c".repeat(20),
-            },
+            meta: { config: { namePortalRecipient: "0x" + "4c".repeat(20), rails: [] } },
           },
         },
       }),
@@ -289,11 +278,7 @@ describe("contracts publish: the envelope must have contracts in it", () => {
           claimFpc: {
             address: "0x" + "0c".repeat(32) + "\n",
             classId: "0x" + "1c".repeat(32),
-            meta: {
-              configHash: "0x" + "3c".repeat(32),
-              policyManifest: { version: 1 },
-              namePortalRecipient: NAME_PORTAL_RECIPIENT,
-            },
+            meta: { config: { namePortalRecipient: NAME_PORTAL_RECIPIENT, rails: [] } },
           },
         },
       }),

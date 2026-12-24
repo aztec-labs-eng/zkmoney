@@ -10,8 +10,8 @@
  *
  * The deploy salt derives from the registry slot (`version`), so a new slot gets a fresh address
  * space while re-runs of an existing slot are no-ops. Two deliberate exceptions: the admin account
- * (salt 0 — one admin identity per environment across slots) and ClaimFPC (its pinned salt +
- * universal deploy — oxide's skim pool deposits to the pinned address before our config exists).
+ * (salt 0 — one admin identity per environment across slots) and ClaimFPC (its config and the
+ * manifest's salt decide its address — the L1 funders pay that address before this run).
  *
  * The admin is an initializerless Schnorr account: its address derives from the signing key and it
  * needs no deploy tx. Anything else that must act as this admin derives it the same way
@@ -20,6 +20,7 @@
  */
 
 import { loadDeploymentJwks } from "./deployOidc.js"
+import { publishContractClass, publishInstance } from "@aztec-labs/aztec.js/deployment"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
@@ -41,22 +42,18 @@ import {
   createNode,
   getHardcodedArtifact,
   SponsorFPCContract,
-  ClaimFPCContract,
   OidcKeyRegistryContract,
   PublicKeyRegistry,
   SUPPORTED_OIDC_ISSUERS,
   processAud,
   processIssuer,
-  claimFpcPasswordHash,
-  getClaimFpcInstance,
-  getRelayLedgerArtifact,
 } from "@obsidion/sdk"
+import { planClaimFpc } from "@obsidion/sdk/claim-fpc"
 import {
   AZTEC_NODE_URL,
   AZTEC_NODE_API_KEY,
   L1_CHAIN_ID,
   CLAIM_FPC_FUNDING,
-  SANDBOX_CLAIM_FPC_PASSWORD,
   SANDBOX_FPC_PASSWORD,
   TESTNET_V6_NODE_URL,
 } from "@obsidion/core/constants"
@@ -66,15 +63,12 @@ import { publicKeyToAddress } from "viem/accounts"
 import { readDomainOwner } from "@obsidion/l1-contracts/name_registry.js"
 import type { Hex } from "viem"
 import {
-  buildClaimFpcConfig,
-  assertClaimFpcConfigMatches,
+  claimFpcDeployment,
   claimFpcMigrationClaimDeadline,
   claimFpcNamePortalRecipient,
-  hashClaimFpcConfig,
-  loadOxideTupleForDeploy,
   resolveDomainOwnerPubKey,
 } from "./claimFpcConfig.js"
-import { resolveClaimFpcPolicySurface } from "./claimFpcPolicy.js"
+import { loadOxideTupleForDeploy } from "./oxideEnv.js"
 import type { DeployOptions } from "./deploy.types.js"
 import {
   buildManifestSlice,
@@ -233,19 +227,15 @@ function resolveEnv(options: DeployOptions): ResolvedEnv {
   }
 }
 
-// The graph contracts the envelope records.
-const CATALOG = [
-  DEFAULT_CONTRACTS.sponsorFPC,
-  DEFAULT_CONTRACTS.oidcKeyRegistry,
-  DEFAULT_CONTRACTS.claimFpc,
-] as const
+// The contract steps whose addresses the envelope records.
+const CATALOG = [DEFAULT_CONTRACTS.sponsorFPC, DEFAULT_CONTRACTS.oidcKeyRegistry] as const
 
 /** A run's inputs, all read before anything is sent. */
 interface ResolvedDeployment {
   spec: Omit<DeploymentSpec<Steps>, "fees" | "output">
   /** Set when the graph pays through a PasswordFPC, which has to be live before fees resolve. */
   passwordFpc?: DeployBootstrapOptions
-  claimFpcCounterfactual: AztecAddress
+  claimFpc: AztecAddress
   /** Writes the contracts envelope; absent without a manifest handoff. */
   writeEnvelope?: (addresses: Record<string, string>) => Promise<void>
 }
@@ -293,20 +283,12 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
 
   // ─── Pre-spec computation: everything the steps need that is not chain state ───
 
-  // ClaimFPC: eligibility constants bound to the live oxide deployment, immutable once configured.
-  // The password gates `configure`; sandbox carries no SSM secrets, so a fixed password is fine there.
-  const claimFpcPassword =
-    isSandbox && !process.env.CLAIM_FPC_PASSWORD
-      ? SANDBOX_CLAIM_FPC_PASSWORD
-      : assertFpcPassword(process.env.CLAIM_FPC_PASSWORD, "CLAIM_FPC_PASSWORD")
-  // Required on every network, with no default: both are immutable once configured.
+  // Required on every network, with no default: ClaimFPC's address commits to both.
   const claimFpcRecipient = await claimFpcNamePortalRecipient()
   const claimFpcDeadline = claimFpcMigrationClaimDeadline()
-  const {
-    tuple: oxideTuple,
-    fpcFunderFeePool,
-    manifestUrl: oxideManifestUrl,
-  } = await loadOxideTupleForDeploy(network)
+  const { tuple: oxideTuple, manifestUrl: oxideManifestUrl } = await loadOxideTupleForDeploy(
+    network,
+  )
   if (process.env.TARGET_DEPLOYMENT) {
     const info = await createNode(env.nodeUrl, AZTEC_NODE_API_KEY).getNodeInfo()
     if (
@@ -316,74 +298,45 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
       throw new Error("Aztec node does not serve the deployment's selected chain and rollup")
     }
   }
-  const { registry: oxideRegistry, namePortal: oxideNamePortal } = oxideTuple
   // Oxide owns the account factory on every network and their manifest is the only source.
   // Mainnet's manifest carries a zero placeholder until oxide ships their ERC-4337 stack there,
-  // so mainnet deploys refuse here until they do. ClaimFPC binds the value immutably.
-  if (!oxideRegistry) {
-    throw new Error(
-      "oxide manifest lacks registry — ClaimFPC cannot bind its eligibility constants without it",
-    )
-  }
-  // Without the portal the registration gate has no sender to accept, so it would admit no one.
-  if (!oxideNamePortal) {
-    throw new Error(
-      "oxide manifest lacks namePortal — ClaimFPC's registration gate would admit no one",
-    )
-  }
-  const accountFactory = requireManifestFactory(oxideTuple.accountFactory)
-  // What the rails' leaves name on this deployment. The relay ledger is the manifest's: aztec-relay
-  // deploys it, and a manifest without one, or without a contract a rail relays to, fails here.
-  const claimFpcSurface = resolveClaimFpcPolicySurface(
-    { ...oxideTuple, fpcFunderFeePool },
-    network,
-    { claimFpc: claimFpcArtifact, relayLedger: await getRelayLedgerArtifact() },
-  )
-  // ClaimFPC bakes the factory in immutably at configure; a bad manifest value cannot be fixed in
-  // place, so it is validated on-chain before it can reach the config.
+  // so mainnet deploys refuse here until they do.
+  const accountFactory = requireManifestFactory(oxideTuple.accountFactory) as Hex
   const l1Client = createPublicClient({ transport: http(env.l1RpcUrl) })
-  await validateFactoryOnChain(l1Client, accountFactory as Hex, env.l1ChainId)
-  const domainOwnerPubKey = await resolveDomainOwnerPubKey({
-    accountServiceUrl: process.env.ACCOUNT_SERVICE_URL,
+  const accountImplementation = await validateFactoryOnChain(
+    l1Client,
+    accountFactory,
+    env.l1ChainId,
+  )
+  const claimFpcBinds = claimFpcDeployment({
+    chainId: env.l1ChainId,
+    manifest: oxideTuple,
+    accountFactory,
+    accountImplementation,
+    domainOwnerPubKey: await resolveDomainOwnerPubKey({
+      accountServiceUrl: process.env.ACCOUNT_SERVICE_URL,
+    }),
+    namePortalRecipient: claimFpcRecipient,
+    migrationClaimDeadline: claimFpcDeadline,
   })
   if (process.env.TARGET_DEPLOYMENT) {
-    const owner = await readDomainOwner(l1Client, oxideRegistry as Hex)
-    if (owner.toLowerCase() !== publicKeyToAddress(domainOwnerPubKey).toLowerCase()) {
+    const owner = await readDomainOwner(l1Client, claimFpcBinds.nameRegistry)
+    if (owner.toLowerCase() !== publicKeyToAddress(claimFpcBinds.domainOwnerPubKey).toLowerCase()) {
       throw new Error("Domain-owner key does not match the selected Oxide NameRegistry")
     }
   }
-  const { config: claimFpcConfig, policyManifest: claimFpcPolicyManifest } =
-    await buildClaimFpcConfig({
-      surface: claimFpcSurface,
-      l1: l1Client,
-      registry: oxideRegistry as Hex,
-      namePortal: oxideNamePortal as Hex,
-      factory: accountFactory as Hex,
-      chainId: env.l1ChainId,
-      domainOwnerPubKey,
-      namePortalRecipient: claimFpcRecipient,
-      migrationClaimDeadline: claimFpcDeadline,
-    })
-  const claimFpcConfigHash = hashClaimFpcConfig(claimFpcConfig)
-  const claimFpcPwHash = await claimFpcPasswordHash(claimFpcPassword)
 
   // Oxide's manifest carries the salt AND the address its FPCFunder deposits to; deploying anywhere
-  // else would fund nothing. Rederiving from the salt and comparing catches an artifact or password
-  // that drifted from what oxide seeded.
+  // else would fund nothing. Rederiving the address from the salt catches an artifact or a config
+  // that differs from the one the L1 deployer funded.
   const claimFpcPin = requireClaimFpcPin(network, oxideTuple)
-  const claimFpcSalt = Fr.fromHexString(claimFpcPin.salt)
-  const claimFpcCounterfactual = await getClaimFpcInstance(
+  const { config: claimFpcConfig, instance: claimFpc } = await planClaimFpc(
     claimFpcArtifact,
-    claimFpcPwHash,
-    claimFpcSalt,
+    claimFpcBinds,
+    Fr.fromHexString(claimFpcPin.salt),
   )
-  assertClaimFpcPin(network, claimFpcPin, claimFpcCounterfactual.address.toString())
-  // The deployment lands at the counterfactual (asserted below), so the carry is known before the
-  // password-FPC bootstrap and the deployment touch the chain.
-  const retiredClaimFpc = carryRetiredClaimFpc(
-    seedEnvelope,
-    claimFpcCounterfactual.address.toString(),
-  )
+  assertClaimFpcPin(network, claimFpcPin, claimFpc.address.toString())
+  const retiredClaimFpc = carryRetiredClaimFpc(seedEnvelope, claimFpc.address.toString())
 
   // OIDC seeding data: current JWKs per issuer, fetched from the issuers themselves. The E2E world
   // skips it on sandbox: no E2E test signs in with a real Google or Apple token, and the fetch made
@@ -419,48 +372,29 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
       deployer: (r) => r.account("admin"),
       initializerArgs: (r) => [r.account("admin"), r.account("admin")],
     },
-    // Universal deploy at a fixed salt: the address must be deterministic across slots and
-    // environments (see the counterfactual pin check above). The admin sends and pays.
-    "claimFpc": {
-      kind: "contract",
-      mode: "publish",
-      contract: generated(claimFpcArtifact, ClaimFPCContract.at),
-      universal: true,
-      from: (r) => r.account("admin"),
-      salt: claimFpcSalt,
-      initializerArgs: () => [claimFpcPwHash],
-    },
-    "claimFpc:configure": {
+    // ClaimFPC is two actions: a contract step cannot give an instance its immutables hash, which
+    // is the config's. The address commits to the config, so nothing is left to set up on chain.
+    "claimFpc:class": {
       kind: "action",
       from: (r) => r.account("admin"),
-      call: (ctx) =>
-        ClaimFPCContract.at(
-          ctx.contract("claimFpc"),
-          claimFpcArtifact,
-          ctx.wallet,
-        ).methods.configure(claimFpcPassword, claimFpcConfig as never),
-      done: async (ctx) => {
-        const fpc = ClaimFPCContract.at(ctx.contract("claimFpc"), claimFpcArtifact, ctx.wallet)
-        const from = ctx.account("admin")
-        const configured = (await fpc.methods.is_configured().simulate({ from })).result as boolean
-        if (!configured) {
-          return false
-        }
-        assertClaimFpcConfigMatches(
-          claimFpcConfig as unknown as Record<string, unknown>,
-          (await fpc.methods.get_config().simulate({ from })).result as Record<string, unknown>,
-          ctx.contract("claimFpc"),
-        )
-        return true
-      },
-      dependsOn: ["claimFpc"],
+      call: (ctx) => publishContractClass(ctx.wallet, claimFpcArtifact),
+      done: async (ctx) =>
+        (await ctx.node.getContractClass(claimFpc.currentContractClassId)) !== undefined,
+    },
+    "claimFpc:instance": {
+      kind: "action",
+      from: (r) => r.account("admin"),
+      call: (ctx) => publishInstance(ctx.wallet, claimFpc),
+      done: async (ctx) => (await ctx.node.getContract(claimFpc.address)) !== undefined,
+      dependsOn: ["claimFpc:class"],
     },
     "fund:claimFpc": {
       kind: "fund",
-      recipient: (r) => r.contract("claimFpc"),
+      recipient: () => claimFpc.address,
       threshold: CLAIM_FPC_FUNDING[network].bridgeBelow,
       amount: CLAIM_FPC_FUNDING[network].initial,
       from: (r) => r.account("admin"),
+      dependsOn: ["claimFpc:instance"],
       ...l1,
     },
     // Seeding is add-only: re-runs skip auds/JWKs that are already allowed, and nothing here
@@ -564,7 +498,7 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
           local: isSandbox,
         }
       : undefined,
-    claimFpcCounterfactual: claimFpcCounterfactual.address,
+    claimFpc: claimFpc.address,
     // The profile records only what this run deployed, and pins the oxide entry it read.
     writeEnvelope: manifestHandoff
       ? async (addresses) => {
@@ -576,12 +510,7 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
             ...buildManifestSlice({
               classIds: await manifestClassIds(manifestArtifacts(artifactByContract)),
               addresses,
-              claimFpcMeta: {
-                configHash: claimFpcConfigHash,
-                policyManifest: claimFpcPolicyManifest,
-                namePortalRecipient: claimFpcRecipient.toString(),
-                retired: retiredClaimFpc,
-              },
+              claimFpcMeta: { config: claimFpcConfig, retired: retiredClaimFpc },
             }),
           })
           console.log(`📄 wrote the manifest contracts envelope to ${manifestHandoff.slicePath}`)
@@ -593,23 +522,14 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
 function envelopeAddresses(
   admin: AztecAddress,
   contract: (alias: string) => AztecAddress,
+  claimFpc: AztecAddress,
   passwordFpc: AztecAddress | undefined,
 ): Record<string, string> {
   const addresses: Record<string, string> = { adminAccount: admin.toString() }
   for (const alias of CATALOG) addresses[alias] = contract(alias).toString()
+  addresses[DEFAULT_CONTRACTS.claimFpc] = claimFpc.toString()
   if (passwordFpc) addresses[DEFAULT_CONTRACTS.passwordFPC] = passwordFpc.toString()
   return addresses
-}
-
-// Oxide's skim pool deposits to the pinned counterfactual, so a divergent derivation is never
-// recorded.
-function assertClaimFpcAt(resolved: AztecAddress, counterfactual: AztecAddress): void {
-  if (!resolved.equals(counterfactual)) {
-    throw new Error(
-      `ClaimFPC resolved to ${resolved.toString()} instead of the counterfactual ` +
-        counterfactual.toString(),
-    )
-  }
 }
 
 /**
@@ -627,11 +547,11 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     ...run.spec,
     fees: passwordFpc ? passwordFpc.fees : { kind: "sponsored" },
     output: async (ctx) => {
-      assertClaimFpcAt(ctx.contract("claimFpc"), run.claimFpcCounterfactual)
       await run.writeEnvelope?.(
         envelopeAddresses(
           ctx.account("admin"),
           (alias) => ctx.contract(alias),
+          run.claimFpc,
           passwordFpc?.result.instance.address,
         ),
       )
@@ -654,11 +574,10 @@ export async function planContracts(options: DeployOptions): Promise<Record<stri
     if (!address) throw new Error(`the plan resolved no address for ${alias}`)
     return address
   }
-  assertClaimFpcAt(resolved("claimFpc"), run.claimFpcCounterfactual)
   const passwordFpc = run.passwordFpc
     ? (await derivePasswordFpcInstance(run.passwordFpc, admin)).address
     : undefined
-  const addresses = envelopeAddresses(admin, resolved, passwordFpc)
+  const addresses = envelopeAddresses(admin, resolved, run.claimFpc, passwordFpc)
   await run.writeEnvelope?.(addresses)
   return addresses
 }

@@ -43,8 +43,8 @@ source "${DEPLOYCTL}/bash/lib/target_common.sh"
 load_target_env "${TARGET}"
 SSM_PREFIX="$(jq -r .ssmPrefix "${TARGET_FILE}")"
 NETWORK="$(jq -r .network "${TARGET_FILE}")"
-# ClaimFPC's one-shot configure binds both, and neither has a default: a target without one fails
-# here, before --preflight returns. deploy.ts checks the values further.
+# ClaimFPC's address commits to both, and neither has a default: a target without one fails here,
+# before --preflight returns. deploy.ts checks the values further.
 CLAIM_FPC_NAME_PORTAL_RECIPIENT="$(jq -r '.claimFpcNamePortalRecipient // empty' "${TARGET_FILE}")"
 CLAIM_FPC_MIGRATION_CLAIM_DEADLINE="$(jq -r '.claimFpcMigrationClaimDeadline // empty' "${TARGET_FILE}")"
 [[ "${CLAIM_FPC_NAME_PORTAL_RECIPIENT}" =~ ^0x[0-9a-fA-F]{64}$ ]] ||
@@ -85,9 +85,9 @@ fi
 SLOT="$("${DEPLOYCTL}/bash/shared/resolve_contract_slot.sh" "${slot}")"
 
 # Deploy secrets: SSM → this process's environment, via fetch_deploy_params.sh writing a private temp
-# file that is parsed (not sourced) and deleted. Values are never echoed. CLAIM_FPC_PASSWORD is
-# required: every run walks the full step graph, ClaimFPC included. The tier's one L1 RPC / node URL
-# is aliased onto both per-network env slots deploy.ts reads — the unused network's slot is inert.
+# file that is parsed (not sourced) and deleted. Values are never echoed. The tier's one L1 RPC /
+# node URL is aliased onto both per-network env slots deploy.ts reads — the unused network's slot is
+# inert.
 env_file="$(mktemp)"
 GITHUB_ENV="${env_file}" SSM_REGION="${AWS_REGION}" PARAMS="
   ${SSM_PREFIX}/deploy/ ADMIN_SECRET_KEY
@@ -98,7 +98,6 @@ GITHUB_ENV="${env_file}" SSM_REGION="${AWS_REGION}" PARAMS="
   ${SSM_PREFIX}/deploy/ FPC_PASSWORD
   ${SSM_PREFIX}/deploy/ L1_PRIVATE_KEY
   ${SSM_PREFIX}/deploy/ GOOGLE_CLIENT_ID
-  ${SSM_PREFIX}/deploy/ CLAIM_FPC_PASSWORD
   ${DOMAIN_OWNER_RAW_PARAM}
 " OPTIONAL_PARAMS="
   ${SSM_PREFIX}/deploy/ AZTEC_NODE_API_KEY | a gateway-fronted node rejects every deploy call with 403

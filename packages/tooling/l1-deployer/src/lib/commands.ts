@@ -12,11 +12,16 @@ export const l1Artifacts = path.join(repoRoot, 'packages/l1-contracts/solidity/o
 export function environmentsDirectory(): string {
   return process.env.ZKMONEY_ENVIRONMENTS_DIR || path.join(root, 'environments');
 }
-// The Noir artifacts that @obsidion/contracts pins: its pin list, and the Broadcaster artifact that its extract writes.
+// The Noir artifacts that @obsidion/contracts pins: its pin list, and the Broadcaster and ClaimFPC artifacts that its
+// extract writes.
 export const contractPins = path.join(repoRoot, 'packages/contracts/pinned/pins.json');
 export const broadcasterArtifact = path.join(
   repoRoot,
   'packages/contracts/src/artifacts/target/broadcaster_contract/broadcaster_contract-Broadcaster.json',
+);
+export const claimFpcArtifact = path.join(
+  repoRoot,
+  'packages/contracts/src/artifacts/target/claim_fpc/claim_fpc-ClaimFPC.json',
 );
 export const hex40 = /^[a-f0-9]{40}$/;
 export const hex64 = /^[a-f0-9]{64}$/;

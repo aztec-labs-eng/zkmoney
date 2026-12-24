@@ -3,35 +3,22 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
+import { privateKeyToAccount } from 'viem/accounts';
 
-import { parseClaimFpc, readClaimFpcSeed } from '../bridge/claim_fpc_seed.js';
-import { claimFpcPasswordHash, claimFpcSalt, deriveClaimFpcAddress } from '../bridge/derive_claim_fpc_address.js';
+import { parseClaimFpcSeed } from '../bridge/claim_fpc_seed.js';
+import { type ClaimFpcContracts, claimFpcDeriver, claimFpcSalt } from '../bridge/derive_claim_fpc_address.js';
 import { parseFeesSeed } from '../fees/fees.js';
 import { contractPins, environmentsDirectory } from '../lib/commands.js';
 import { deployTargets, targetDocument } from '../lib/targets.js';
+import { claimFpcSeed, domainOwner, hex } from './fixtures.js';
 
-// The ClaimFPCs of the class below, from the live v6-prod app manifest. Each seed keeps the salt and password hash of
-// its bridge's, so a ClaimFPC of the pinned class takes the same password at another address.
-const V6_PROD_LIVE_CLASS = '0x283d2bc372c29215bd0473948a6e4cad92078d685a9a1236be69968734d02a3b';
-const V6_PROD_LIVE_CLAIM_FPCS = {
-  'brg-dai-v6': '0x15cd6b14759b315baf74cd8f5934fa951ad9a2336e2968038835e84e1261612b',
-  'brg-steakusdc-v6': '0x25626611b47f760b9dfe81647ed35ac455e8c19c380def9d1527128d2d4bd365',
-  'brg-susds-v6': '0x2474c467e9e903c372395fdcb6d3ad31b1f20b98e9dbd4f27497acdbcaeca643',
-};
+const pinnedClass = JSON.parse(readFileSync(contractPins, 'utf8')).claim_fpc.artifacts['claim_fpc-ClaimFPC.json']
+  .classId as string;
 
-test('the v6-prod ClaimFPC seeds keep the salt and password hash of the live ClaimFPCs', async () => {
-  for (const [bridgeId, address] of Object.entries(V6_PROD_LIVE_CLAIM_FPCS)) {
-    const seed = readClaimFpcSeed('v6-prod', bridgeId);
-    assert.equal(await deriveClaimFpcAddress({ ...seed, classId: V6_PROD_LIVE_CLASS }), address, bridgeId);
-  }
-});
-
-// The L2 deploy places a ClaimFPC of the pinned class at the address that the manifest names, so a seed of another
-// class names an address that it refuses. A deployment is composed only with fees that fund the ClaimFPC of one of its
-// bridges.
-test('the ClaimFPC seeds of every environment that main deploys name the pinned class, and its fees fund one', () => {
-  const pins = JSON.parse(readFileSync(contractPins, 'utf8'));
-  const pinned = pins.claim_fpc.artifacts['claim_fpc-ClaimFPC.json'].classId;
+// The L2 deploy places a ClaimFPC of the pinned class, with the recipient and deadline of its target, at the address that
+// the manifest names. So a seed that differs names an address that the deploy refuses. A deployment is composed only with
+// fees that fund the ClaimFPC of one of its bridges.
+test('the ClaimFPC seeds of every environment that main deploys match the pinned class and their target, and its fees fund one', () => {
   const environments = deployTargets()
     .map(target => target.oxideEnvironment)
     .filter(environment => {
@@ -47,13 +34,16 @@ test('the ClaimFPC seeds of every environment that main deploys name the pinned 
     }));
   };
   for (const environment of environments) {
+    const target = targetDocument(environment)!;
     const claimFpcs = seeds(environment, 'claim-fpcs').map(({ name, value }) => {
-      const claimFpc = parseClaimFpc(value);
-      assert.equal(claimFpc.classId, pinned, name);
+      const claimFpc = parseClaimFpcSeed(value);
+      assert.equal(claimFpc.classId, pinnedClass, name);
+      assert.equal(claimFpc.namePortalRecipient, target.claimFpcNamePortalRecipient, name);
+      assert.equal(claimFpc.migrationClaimDeadline, target.claimFpcMigrationClaimDeadline, name);
       return claimFpc;
     });
     for (const { name, value } of seeds(environment, 'fees')) {
-      const funded = parseClaimFpc(parseFeesSeed(value).claimFpc);
+      const funded = parseFeesSeed(value).claimFpc;
       assert.ok(
         claimFpcs.some(claimFpc => isDeepStrictEqual(claimFpc, funded)),
         `${name} funds the ClaimFPC of no bridge`,
@@ -71,18 +61,76 @@ test('ClaimFPC salt is stable for a bridge and changes with its environment or I
   assert.notEqual(salt, claimFpcSalt('staging', 'brg-v1'));
 });
 
-test('ClaimFPC password hash matches the wallet team pin', async () => {
-  // zkmoney web-wallet claim-fpc.test.ts pins this pair against a deployed contract's stored hash.
-  assert.equal(
-    await claimFpcPasswordHash('spike-password-do-not-ship'),
-    '0x175f163047d921f09550e454fb6c604b232bab71fd827240e5962292ed6f624a',
-  );
-  assert.notEqual(await claimFpcPasswordHash('a'), await claimFpcPasswordHash('ab'));
+test('a ClaimFPC seed holds exactly what no contract of the root gives', () => {
+  assert.deepEqual(parseClaimFpcSeed(claimFpcSeed), claimFpcSeed);
+  const { domainOwnerPubKey: _key, ...withoutKey } = claimFpcSeed;
+  const cases: [Record<string, unknown>, RegExp][] = [
+    [withoutKey, /claimFpc must contain exactly .*domainOwnerPubKey/],
+    [{ ...claimFpcSeed, configHash: hex('1', 64) }, /claimFpc must contain exactly/],
+    [{ ...claimFpcSeed, classId: hex('0', 64) }, /classId must be nonzero/],
+    // A compressed key, and an address.
+    [{ ...claimFpcSeed, domainOwnerPubKey: `0x02${'1'.repeat(64)}` }, /domainOwnerPubKey/],
+    [{ ...claimFpcSeed, domainOwnerPubKey: domainOwner }, /domainOwnerPubKey/],
+    [{ ...claimFpcSeed, namePortalRecipient: hex('0', 64) }, /namePortalRecipient must be nonzero/],
+    // Milliseconds.
+    [{ ...claimFpcSeed, migrationClaimDeadline: '1794082763000' }, /migrationClaimDeadline/],
+    [{ ...claimFpcSeed, migrationClaimDeadline: '4294967296' }, /must be an L1 timestamp in seconds/],
+  ];
+  for (const [seed, error] of cases) assert.throws(() => parseClaimFpcSeed(seed), error);
 });
 
-test('ClaimFPC password must fit a str<31> of printable ASCII', async () => {
-  await claimFpcPasswordHash('x'.repeat(31));
-  for (const password of ['', 'x'.repeat(32), 'pässword', 'line\nbreak']) {
-    await assert.rejects(claimFpcPasswordHash(password), /1 to 31 printable ASCII/);
+const contracts: ClaimFpcContracts = {
+  nameRegistry: hex('1', 40),
+  accountFactory: hex('2', 40),
+  accountImplementation: hex('3', 40),
+  namePortal: hex('4', 40),
+  registrationSIPAFactory: hex('5', 40),
+  relayLedger: `0x0${'6'.repeat(63)}`,
+};
+const seed = { ...claimFpcSeed, classId: pinnedClass };
+const derive = (root: Partial<Parameters<typeof claimFpcDeriver>[0]> = {}, of = seed) =>
+  claimFpcDeriver({ chainId: 1, domainOwner, contracts, ...root })(of);
+
+test('the address of a ClaimFPC follows its salt, its config and every contract that the config names', async () => {
+  const { address, configHash } = await derive();
+  assert.deepEqual(await derive(), { address, configHash });
+  const moved = [
+    ...Object.keys(contracts).map(name =>
+      derive({
+        contracts: { ...contracts, [name]: name === 'relayLedger' ? `0x0${'7'.repeat(63)}` : hex('7', 40) },
+      }),
+    ),
+    // The chain is part of the domain that the domain owner signs NameClaims for.
+    derive({ chainId: 11155111 }),
+    derive({}, { ...seed, namePortalRecipient: `0x0${'8'.repeat(63)}` }),
+    derive({}, { ...seed, migrationClaimDeadline: '1794082763' }),
+  ];
+  const others = await Promise.all(moved);
+  assert.equal(new Set([configHash, ...others.map(other => other.configHash)]).size, others.length + 1);
+  assert.equal(new Set([address, ...others.map(other => other.address)]).size, others.length + 1);
+  // The salt is part of the address, not of the config.
+  const salted = await derive({}, { ...seed, salt: `0x0${'9'.repeat(63)}` });
+  assert.equal(salted.configHash, configHash);
+  assert.notEqual(salted.address, address);
+});
+
+test('before the contracts are known, every ClaimFPC has the same placeholder address and no config', async () => {
+  const placeholder = await derive({ contracts: undefined });
+  assert.equal(placeholder.configHash, null);
+  assert.deepEqual(await derive({ contracts: undefined }, { ...seed, salt: hex('1', 64) }), placeholder);
+  assert.notEqual((await derive()).address, placeholder.address);
+});
+
+test('a ClaimFPC of another class than the pinned one, or of a key that is not the domain owner, stops the run', async () => {
+  await assert.rejects(
+    derive({}, { ...seed, classId: hex('1', 64) }),
+    /is not the class 0x[0-9a-f]{64} of the ClaimFPC/,
+  );
+  const { publicKey } = privateKeyToAccount(hex('1', 64) as `0x${string}`);
+  for (const known of [contracts, undefined]) {
+    await assert.rejects(
+      derive({ contracts: known }, { ...seed, domainOwnerPubKey: publicKey }),
+      /domainOwnerPubKey is not the public key of the domain owner/,
+    );
   }
 });

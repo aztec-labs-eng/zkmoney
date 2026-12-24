@@ -2,7 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { type Hex, decodeFunctionResult, keccak256, stringToHex } from 'viem';
 
-import { deriveClaimFpcAddress } from '../bridge/derive_claim_fpc_address.js';
+import { type ClaimFpcSeed, parseClaimFpcSeed } from '../bridge/claim_fpc_seed.js';
+import type { DeriveClaimFpc } from '../bridge/derive_claim_fpc_address.js';
 import type { RootCommon } from '../bridge/prepare_bridge_inputs.js';
 import { type FeatureContract, parseFeatureContracts, verifiedContracts } from '../feature/feature_record.js';
 import {
@@ -62,9 +63,6 @@ export type FeeConverterSeed = {
   targetUsd: string;
 };
 
-// The ClaimFPC that the funder bridges to, as the bridge's `claim-fpcs` seed gives it: its L2 address derives from them.
-export type ClaimFpcSeed = { classId: string; salt: string; passwordHash: string };
-
 // A funder's terms as a seed has them. A person chooses each term, so a seed can lack some.
 export type SeedPoolTerms = Partial<FeePoolTerms>;
 
@@ -72,6 +70,7 @@ export type SeedPoolTerms = Partial<FeePoolTerms>;
 // pays the pool. The fee asset is the rollup's: the pool holds it, and the converter sells the fees for it.
 export type FeesSeed = {
   rollupVersion: string;
+  // The ClaimFPC that both funders fund, as the `claim-fpcs` seed of its bridge gives it.
   claimFpc: ClaimFpcSeed;
   feeAsset: { address: string; codeHash: string };
   // The terms of the FPCFunderFeePool that funds `claimFpc`.
@@ -82,8 +81,13 @@ export type FeesSeed = {
 };
 // A fees seed with every term of both funders. Fees deploy only from such a seed.
 export type FundedFeesSeed = FeesSeed & { pool: FeePoolTerms; relayPool: FeePoolTerms };
-// The seed of a fees record, with every term of each funder that the record names.
-export type RecordedFeesSeed = FeesSeed & { pool: FeePoolTerms; relayPool?: FeePoolTerms };
+// The seed of a fees record, with every term of each funder that the record names. Its `claimFpc` has the inputs that
+// the address of the record's own ClaimFPC derives from, which differ between ClaimFPCs.
+export type RecordedFeesSeed = Omit<FeesSeed, 'claimFpc'> & {
+  claimFpc: Json;
+  pool: FeePoolTerms;
+  relayPool?: FeePoolTerms;
+};
 
 const seedFields = ['rollupVersion', 'claimFpc', 'feeAsset', 'pool', 'converter'] as const;
 const poolFields = [
@@ -162,13 +166,18 @@ function hasEveryTerm(terms: SeedPoolTerms): terms is FeePoolTerms {
 }
 
 export function parseFeesSeed(value: unknown): FeesSeed {
+  const { claimFpc, ...seed } = parseRecordedSeed(value);
+  return { ...seed, claimFpc: parseClaimFpcSeed(claimFpc) };
+}
+
+// A fees seed that takes the inputs of any ClaimFPC, as a record can hold them.
+function parseRecordedSeed(value: unknown): Omit<FeesSeed, 'claimFpc'> & { claimFpc: Json } {
   const seed = record(value, 'fees seed');
   requireValue(
     seedFields.every(name => name in seed) &&
       Object.keys(seed).every(name => name === 'relayPool' || (seedFields as readonly string[]).includes(name)),
     `fees seed must contain exactly ${seedFields.join(', ')}, with or without relayPool`,
   );
-  const claimFpc = exactRecord(seed.claimFpc, ['classId', 'salt', 'passwordHash'], 'fees claimFpc');
   const feeAsset = exactRecord(seed.feeAsset, ['address', 'codeHash'], 'fees feeAsset');
   const pool = parsePoolTerms(seed.pool, 'fees pool');
   const converter = exactRecord(seed.converter, converterFields, 'fees converter');
@@ -178,11 +187,7 @@ export function parseFeesSeed(value: unknown): FeesSeed {
   );
   return {
     rollupVersion: stringField(seed.rollupVersion, 'fees rollup version', rollupVersionPattern),
-    claimFpc: {
-      classId: stringField(claimFpc.classId, 'fees claimFpc classId', bytes32),
-      salt: stringField(claimFpc.salt, 'fees claimFpc salt', bytes32),
-      passwordHash: stringField(claimFpc.passwordHash, 'fees claimFpc passwordHash', bytes32),
-    },
+    claimFpc: record(seed.claimFpc, 'fees claimFpc'),
     feeAsset: {
       address: stringField(feeAsset.address, 'fees feeAsset address', address).toLowerCase(),
       codeHash: stringField(feeAsset.codeHash, 'fees feeAsset codeHash', bytes32),
@@ -358,7 +363,7 @@ export const feesUnit: UnitSpec<FeesBody> = {
   facts: ({ sourceCommit: _commit, observed: _observed, ...facts }) => facts,
   parseBody: (r, { id, environment, requires }) => {
     requireL1Chain(environmentChain(environment), r, 'fees were deployed on another chain than their environment');
-    const { pool, relayPool, ...seed } = parseFeesSeed(r.seed);
+    const { pool, relayPool, ...seed } = parseRecordedSeed(r.seed);
     requireValue(r.rollupVersion === seed.rollupVersion, 'fees rollup version differs from their seed');
     requireValue(Object.keys(requires).length === 0, 'fees require no other unit');
     requireValue(
@@ -445,19 +450,20 @@ export function feesJar(environment: string, id: string, common: RootCommon) {
 }
 
 // The root variables and evidence of one fees ID, with the relay deployment of its relay seed and `listed`, the funders
-// of its current revision. The jar's releaser depends on the setter and the FeePool, so it is null until `measured`
-// gives their addresses.
+// of its current revision. `deriveClaimFpc` gives the address of the seed's ClaimFPC. The jar's releaser depends on the
+// setter and the FeePool, so it is null until `measured` gives their addresses.
 export async function feesInputs(
   environment: string,
   id: string,
   common: RootCommon,
   store: Store,
+  deriveClaimFpc: DeriveClaimFpc,
   measured: FeesMeasured | undefined,
 ) {
   const { seed, sha256: seedSha256 } = readFundedFeesSeed(environment, id);
   const { seed: relay, sha256: relaySeedSha256 } = readRelaySeed(environment, id);
   requireValue(seed.rollupVersion === common.rollupVersion, `fees ${id} serve another L2`);
-  const fpcBeneficiary = await deriveClaimFpcAddress(seed.claimFpc);
+  const { address: fpcBeneficiary } = await deriveClaimFpc(seed.claimFpc);
   const rpc = l1Rpc();
   const cast = (args: string[]) => run('cast', [...args, '--rpc-url', rpc]).stdout.trim();
   requireValue(
@@ -488,7 +494,7 @@ export async function feesInputs(
       seed,
       funders: listed,
       jar,
-    } as FeesBody,
+    } as Partial<FeesBody> as FeesBody,
     {},
   );
   const releaser = measured ? feeJarReleaser(seed, owner, salt, jar, measured, cast) : null;

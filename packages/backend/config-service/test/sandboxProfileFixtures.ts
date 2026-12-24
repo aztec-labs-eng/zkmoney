@@ -26,30 +26,22 @@ export const PORTAL = "0x4444444444444444444444444444444444444444"
 
 export const NAME_PORTAL_RECIPIENT = L2("b")
 
-export const POLICY_MANIFEST = {
-  version: 3,
-  depth: 6,
+export const CLAIM_FPC_CONFIG = {
   relayLedger: L2("d"),
+  namePortalRecipient: NAME_PORTAL_RECIPIENT,
   rails: [
     {
       name: "registration",
       gate: "nameClaim",
+      relay: { target: `0x${"8".repeat(40)}`, selector: "0x801813f1" },
       allowance: "1000000000000000000000",
       refillPeriod: "2592000",
-      policy: {
-        root: L2("7"),
-        entries: [{ kind: 5, target: L2("8"), selector: "0x801813f1", maxGasLimit: "3350000" }],
-      },
     },
     {
       name: "registered",
       gate: "registration",
       allowance: "500000000000000000000",
       refillPeriod: "86400",
-      policy: {
-        root: L2("a"),
-        entries: [{ kind: 4, target: L2("0"), selector: L2("0"), maxGasLimit: "0" }],
-      },
     },
   ],
 }
@@ -78,11 +70,7 @@ export function envelopeDoc(): any {
       claimFpc: {
         address: CLAIM_FPC,
         classId: classIdOf("claimFpc"),
-        meta: {
-          configHash: L2("c"),
-          policyManifest: POLICY_MANIFEST,
-          namePortalRecipient: NAME_PORTAL_RECIPIENT,
-        },
+        meta: { config: structuredClone(CLAIM_FPC_CONFIG) },
       },
       paylinkDirect: { classId: classIdOf("paylinkDirect") },
       paylinkEmail: { classId: classIdOf("paylinkEmail") },
