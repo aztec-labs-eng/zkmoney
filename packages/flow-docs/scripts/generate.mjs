@@ -171,6 +171,9 @@ const headlessLinks = Object.fromEntries(
 )
 if (errors.length) {
   console.error(errors.join("\n"))
+  console.error(
+    "\nUpdate the flow that names it. packages/flow-docs/README.md explains the fields.",
+  )
   process.exit(1)
 }
 console.log(`${flows.length} flows: every test, code and screen reference resolves`)
