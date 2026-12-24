@@ -13,7 +13,7 @@ Each target's [`targets/<target>.json`](../../targets/README.md) names its tier,
 | L1 observer | `zkmoney-l1-observer-<target>` | The Lambda, its schedule, alarms and dashboard |
 | OTel collector | `oxide-otel-collector-zkmoney-<target>` | Receives the services' metrics and writes them to the CloudWatch `Oxide` namespace |
 | ECR repositories | `zkmoney-aztec-relayer-<target>`, `zkmoney-resolver-service-<target>`, `zkmoney-l1-observer-<target>` | One per service image, published at `/obsidion/<tier>/facts/oxide-periphery/<target>/images/<image>/repository-url`. `zkmoney-oxide-relayer-<target>` stays for the draining oxide-relayers |
-| Secrets Manager | `zkmoney/<target>/shared/{l1-rpc-url,l1-metrics-rpc-url,aztec-node-api-key}` | The services' shared secrets. An operator writes them ([below](#write-the-shared-secrets)) |
+| Secrets Manager | `zkmoney/<target>/shared/{l1-rpc-url,l1-metrics-rpc-url,prover-l1-rpc-url,aztec-node-api-key}` | The services' shared secrets. An operator writes them ([below](#write-the-shared-secrets)) |
 | SSM parameters | `/obsidion/<tier>/facts/oxide-periphery/<target>/release/*` | Each service's release record ([Releases](#releases)) |
 
 The services run in the tier's app VPC. The resolver's CloudFront certificate and WAF are in `us-east-1`; everything else is in `eu-west-2`.
@@ -39,11 +39,12 @@ At a switch-over, check the gateway host against the gateway URL that the target
 
 ## Write the shared secrets
 
-The services read the L1 RPC URL, the L1 metrics RPC URL and the Aztec node API key from Secrets Manager. Terraform creates the containers and never sees the values. Write them once per target, after the first apply:
+The services read the L1 RPC URL, the L1 metrics RPC URL, the prover nodes' L1 RPC URL and the Aztec node API key from Secrets Manager. A target whose relayers have no prover node needs no value for the prover's. Terraform creates the containers and never sees the values. Write them once per target, after the first apply:
 
 ```sh
 aws secretsmanager put-secret-value --region eu-west-2 --secret-id zkmoney/$TARGET/shared/l1-rpc-url --secret-string "$L1_RPC_URL"
 aws secretsmanager put-secret-value --region eu-west-2 --secret-id zkmoney/$TARGET/shared/l1-metrics-rpc-url --secret-string "$L1_METRICS_RPC_URL"
+aws secretsmanager put-secret-value --region eu-west-2 --secret-id zkmoney/$TARGET/shared/prover-l1-rpc-url --secret-string "$PROVER_L1_RPC_URL"
 aws secretsmanager put-secret-value --region eu-west-2 --secret-id zkmoney/$TARGET/shared/aztec-node-api-key --secret-string "$AZTEC_NODE_API_KEY"
 ```
 
