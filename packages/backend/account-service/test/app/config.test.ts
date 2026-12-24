@@ -4,7 +4,7 @@ import {
   GOLDEN_TICKET_BRIDGE_REMAINDER,
   goldenTicketQuote,
   REGISTRATION_ASK_DEPOSIT_TOTAL,
-  WITHDRAW_RELAYER_TIP,
+  WITHDRAWAL_FEES,
 } from "@obsidion/core/constants"
 import { REGISTRATION_SWEEP_FEE } from "@obsidion/l1-contracts/deploy/index.js"
 
@@ -64,8 +64,8 @@ const withController = () =>
  * issuance, the factory the reduced sign predicts against, and the paylink classes the proof
  * commits to.
  */
-/** The executor fee the deployment charges each ticket burn: devnext's figure. */
-const WITHDRAWAL_FEE = 10n ** 17n
+/** What each ticket burn pays the fee jar, as the profile boot reads it for a DAI bridge. */
+const WITHDRAWAL_FEE = WITHDRAWAL_FEES.dai
 
 const withTicketProfile = (overrides: Partial<ProfileSuppliedConfig> = {}) =>
   profileFixture({
@@ -315,20 +315,17 @@ describe("loadConfig — the ticket schedule must register", () => {
 })
 
 describe("loadConfig — golden ticket", () => {
-  // Boot prices the burn with no prover tip; with no minimum that is the fee, the bridge remainder,
-  // the executor's fee and the relayer tip.
+  // Boot prices the burn with no prover tip; with no minimum that is the fee, the bridge remainder
+  // and the withdrawal fee.
   const SLICE = goldenTicketQuote(
     { fee: REGISTRATION_SWEEP_FEE, min: 0n },
     {
       bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
       withdrawalFee: WITHDRAWAL_FEE,
-      relayerTip: WITHDRAW_RELAYER_TIP,
       proverTip: 0n,
     },
   ).burn
-  expect(SLICE).toBe(
-    REGISTRATION_SWEEP_FEE + GOLDEN_TICKET_BRIDGE_REMAINDER + WITHDRAWAL_FEE + WITHDRAW_RELAYER_TIP,
-  )
+  expect(SLICE).toBe(REGISTRATION_SWEEP_FEE + GOLDEN_TICKET_BRIDGE_REMAINDER + WITHDRAWAL_FEE)
 
   function setTicketEnv(threshold: bigint) {
     setDevLiveEnv()

@@ -40,6 +40,7 @@
     "@obsidion/l1-contracts": "workspace:*"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.3.14",
     "@obsidion/oxide-build": "workspace:*",
     "@noble/curves": "^1.9.0",
     "@obsidion/lint-config": "workspace:*",
