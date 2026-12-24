@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tear down the local sandbox stack brought up by sandbox-up.sh: the service launcher,
-# backend services, oxide relayer, block ticker, aztec local network, anvil, and the wallet
+# backend services, relayer, block ticker, aztec local network, anvil, and the wallet
 # dev server when --wallet started it. Safe to run anytime — every step is a no-op when its
 # target is already gone.
 #
@@ -11,7 +11,7 @@
 # manifest and redeploys, so a warm down→up is fast. Flag:
 #   --wipe       also drop postgres volumes + all generated per-sandbox state
 #                (oxide manifest, config profile, generated .env.sandbox files,
-#                relayer sqlite, resolver data dirs, sdk test PXE stores, logs)
+#                relayer state, resolver data dirs, sdk test PXE stores, logs)
 #                for a cold start.
 set -uo pipefail # no -e: teardown keeps going when a target is already gone
 
@@ -41,7 +41,7 @@ stop_recorded_wallet "$LOG_DIR"
 for port in 8081 8881; do kill_port "$port" "second rollup"; done
 
 # Pattern-killed processes without a stable listener port.
-pkill -f "oxide-relayer.js"        2>/dev/null && say "stopped oxide relayer" || true
+pkill -f "aztec-relay/yarn-project/relayer/dest/main.js" 2>/dev/null && say "stopped relayer" || true
 pkill -f "driveSandboxBlocks.ts"   2>/dev/null && say "stopped L2 block ticker" || true
 pkill -f "start --local-network"   2>/dev/null && say "stopped aztec local network" || true
 pkill -f "bb msgpack run"          2>/dev/null && say "stopped bb workers" || true
@@ -69,7 +69,7 @@ if [ "$WIPE" = "1" ]; then
   rm -rf "$BACKEND_DIR/config-service/generated"
   rm -rf "$SANDBOX_DEPLOY_STATE"
   rm -f "$BACKEND_DIR/account-service/.env.sandbox"
-  rm -f "$SANDBOX_ENV_DIR"/{oxide-relayer,resolver-service,mock-oxide-tee}/.env.sandbox
+  rm -f "$SANDBOX_ENV_DIR"/{relayer,resolver-service,mock-oxide-tee}/.env.sandbox
   drop_oxide_service_state
   # sdk test PXE stores key on the rollup address, which is DETERMINISTIC on
   # sandbox — a fresh chain reuses the dir and anchors on dead block hashes

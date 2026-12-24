@@ -90,6 +90,21 @@ const outputs = (n: string): OxideSandboxOutputs => ({
   feeToken: L1("2"),
   proverSubsidy: L1("a"),
   operationExecutor: L1("1"),
+  relay: {
+    relayLedger: L2("7"),
+    relayVault: "0x" + "71".repeat(20),
+    relayExecutor: "0x" + "72".repeat(20),
+    oxideWithdrawer: "0x" + "73".repeat(20),
+  },
+  relayFunder: "0x" + "74".repeat(20),
+  fees: {
+    jar: L1("f"),
+    feeAsset: "0x" + "75".repeat(20),
+    feePool: "0x" + "76".repeat(20),
+    fpcFunderFeePool: "0x" + "77".repeat(20),
+  },
+  fpcBeneficiary: L2("d"),
+  fpcBeneficiarySalt: L2("e"),
   l2Token: L2(n),
   l2Broadcaster: L2("b"),
   rollupVersion: "7",
@@ -106,9 +121,6 @@ const META = {
   resolverGatewayUrl: "http://localhost:5070/{sender}/{data}.json",
   resolverOperator: L1("a"),
   accountServiceUrl: "http://localhost:5060",
-  fpcBeneficiary: L2("d"),
-  fpcBeneficiarySalt: L2("e"),
-  feeJar: L1("f"),
 }
 
 /** The bridge of a deployment as the wallet reads it: the deployment's fields beside its own. Default: the last. */
@@ -137,8 +149,8 @@ describe("sandboxDeployment", () => {
       nameRegistry: L1("3"),
       registrationController: L1("d"),
       namePortal: L1("c"),
-      fpcBeneficiary: META.fpcBeneficiary,
-      fpcBeneficiarySalt: META.fpcBeneficiarySalt,
+      fpcBeneficiary: L2("d"),
+      fpcBeneficiarySalt: L2("e"),
     })
     expect(entry.deployedAt).toBe(entry.updatedAt)
     expect(deployment.bridges[0]).not.toHaveProperty("fpcFunder")
@@ -173,7 +185,7 @@ describe("sandboxDeployment", () => {
     expect(deployment.bridges[0]).not.toHaveProperty("label")
   })
 
-  it("refuses a zero prover subsidy, which the relayer would refuse at start", () => {
+  it("refuses a zero prover subsidy, which a manifest's readers refuse", () => {
     for (const proverSubsidy of [L1("0"), "0x0"])
       expect(() => sandboxDeployment({ ...outputs("1"), proverSubsidy }, META)).toThrow(
         /proverSubsidy/,
@@ -192,6 +204,31 @@ describe("sandboxDeployment", () => {
     expect(tuple.l2Broadcaster).toBe(L2("b"))
     expect(tuple.forwardingTable).toBe("0x" + "fb".repeat(20))
     expect(tuple.feeToken).toBe(L1("2"))
+  })
+
+  it("names aztec-relay's contracts and the fees where a deployed network's manifest does", () => {
+    const { relay, relayFunder, fees, fpcBeneficiary } = outputs("1")
+    const deployment = sandboxDeployment(
+      { ...outputs("1"), fees: { ...fees, releaser: L1("5"), thresholdSetter: L1("7") } },
+      META,
+    )
+    expect(deployment).toMatchObject({ ...relay, relayFunder })
+    expect(deployment.fees).toEqual({
+      ...fees,
+      fpcBeneficiary,
+      releaser: L1("5"),
+      thresholdSetter: L1("7"),
+    })
+    // A stack with no jar converter names none.
+    expect(sandboxDeployment(outputs("1"), META).fees).toEqual({
+      ...fees,
+      fpcBeneficiary,
+    })
+    // The wallet reads the relay contracts and the jar off the pinned bridge.
+    const { tuple } = extractPinnedOxideEnvTuple(sandboxManifest([deployment]), {
+      portal: L1("1"),
+    })
+    expect(tuple).toMatchObject({ ...relay, relayFunder, feeJar: fees.jar })
   })
 })
 
@@ -221,7 +258,7 @@ describe("upsertDeployment", () => {
     expect(c.label).toBe("sandbox-2")
   })
 
-  it("gives every deployment its own label, as the relayer requires", () => {
+  it("gives every deployment its own label", () => {
     const a = sandboxDeployment(outputs("1"), META)
     expect(nextSandboxLabel(sandboxManifest([]))).toBe("sandbox")
     expect(nextSandboxLabel(sandboxManifest([a]))).toBe("sandbox-1")
@@ -315,14 +352,22 @@ describe("readSandboxManifest", () => {
 })
 
 describe("sandboxPortal", () => {
-  it("takes OXIDE_PORTAL, else the pin the sandbox deploy wrote, else refuses", () => {
-    const dir = mkdtempSync(join(tmpdir(), "sandbox-env-"))
-    const envPath = join(dir, ".env.sandbox")
-    expect(sandboxPortal({ OXIDE_PORTAL: L1("1") }, envPath)).toBe(L1("1"))
-    writeFileSync(envPath, `NETWORK=sandbox\nOXIDE_PORTAL="${L1("2")}"\n`)
-    expect(sandboxPortal({}, envPath)).toBe(L1("2"))
-    expect(() => sandboxPortal({}, join(dir, "absent"))).toThrow(/OXIDE_PORTAL/)
-    expect(() => sandboxPortal({ OXIDE_PORTAL: "v4" }, envPath)).toThrow(/OXIDE_PORTAL/)
+  it("takes OXIDE_PORTAL, else the newest deployment's fee-token bridge, else refuses", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sandbox-manifest-"))
+    const path = join(dir, "sandbox.json")
+    writeFileSync(
+      path,
+      JSON.stringify(
+        sandboxManifest([
+          sandboxDeployment(outputs("1"), META),
+          sandboxDeployment(outputs("2"), { ...META, label: "sandbox-1" }),
+        ]),
+      ),
+    )
+    expect(sandboxPortal({ OXIDE_PORTAL: L1("1") }, path)).toBe(L1("1"))
+    expect(sandboxPortal({}, path)).toBe(L1("2"))
+    expect(() => sandboxPortal({}, join(dir, "absent"))).toThrow(/not found/)
+    expect(() => sandboxPortal({ OXIDE_PORTAL: "v4" }, path)).toThrow(/OXIDE_PORTAL/)
   })
 })
 
@@ -506,8 +551,8 @@ describe("a deployment with two bridges", () => {
     const migration = (source: string) => ({
       project: "migration",
       bridges: { destination: "brg-dai-sandbox" },
-      contracts: { migrationExecutor: A("71"), migrationExecutorSubsidy: A("72") },
-      variables: { sourcePortal: source, payoutToken: L1("2"), operationExecutorCodeHash: L2("c") },
+      contracts: { migrationExecutor: A("71") },
+      variables: { sourcePortal: source },
     })
     const sameSource = (_: string, f: { variables?: Record<string, string> }) =>
       f.variables?.sourcePortal === A("51")

@@ -15,6 +15,8 @@ export TEST_ACCOUNTS=true L1_CHAIN_ID=31337 ETHEREUM_HOSTS="${L1_RPC_URL:-http:/
 export LOG_LEVEL="${LOG_LEVEL:-info;silent:sequencer;verbose:debug_log}"
 DESTINATION_KEY=0xdbda1821b80551c9d65939329250298aa3472ba22feea921c0cf5d620ea67b97
 export VALIDATOR_PRIVATE_KEYS=$DESTINATION_KEY SEQ_PUBLISHER_PRIVATE_KEYS=$DESTINATION_KEY
+# As sandbox-up.sh sets it, so that this sequencer's tips do not compound either.
+export L1_PRIORITY_FEE_BUMP_PERCENTAGE="${L1_PRIORITY_FEE_BUMP_PERCENTAGE:-0}"
 aztec start --port "${DESTINATION_PORT:-8081}" --admin-port "${DESTINATION_ADMIN_PORT:-8881}" --local-network &
 node=$!
 

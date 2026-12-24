@@ -10,11 +10,11 @@ SANDBOX_DEPLOY_STATE="$REPO_ROOT/packages/tooling/l2-contracts-deployer/.deploy-
 
 say() { echo ">>> $*"; }
 
-# The oxide relayer's and resolver's state for the sandbox deployment. A redeploy on a fresh chain
-# reproduces the l2Token they key it on but not the broadcaster, which the relayer then refuses as a
-# deployment mismatch, so every oxide deploy drops it.
+# The relayer's and resolver's state for the sandbox deployment. A redeploy on a fresh chain
+# reproduces the addresses they key it on and none of the chain it records, so every oxide deploy
+# drops it.
 drop_oxide_service_state() {
-  rm -f "$SANDBOX_ENV_DIR/oxide-relayer/state/"oxide-relayer.*.sqlite3*
+  rm -rf "$SANDBOX_ENV_DIR/relayer/state"
   rm -rf "$SANDBOX_ENV_DIR/resolver-service/data"/sandbox-resolver*
 }
 
@@ -161,7 +161,8 @@ fork_anvil_args() {
     http://?* | https://?* | ws://?* | wss://?*) ;;
     *) echo "SANDBOX_L1_FORK_URL must be an http(s) or ws(s) URL" >&2; return 1 ;;
   esac
-  FORK_ANVIL_ARGS=(--fork-url "$SANDBOX_L1_FORK_URL")
+  # The retries wait out the rate limit of a free plan, which anvil's first account reads exceed.
+  FORK_ANVIL_ARGS=(--fork-url "$SANDBOX_L1_FORK_URL" --retries 20)
   [ -n "${SANDBOX_L1_FORK_BLOCK:-}" ] || return 0
   case "$SANDBOX_L1_FORK_BLOCK" in
     *[!0-9]*) echo "SANDBOX_L1_FORK_BLOCK must be a block number" >&2; return 1 ;;

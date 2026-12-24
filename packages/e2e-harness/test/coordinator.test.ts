@@ -92,6 +92,7 @@ test("expiry exclusivity covers the entire active scenario and ordinary suites c
   await chain.warp("expiry", 605)
   assert.equal(seconds, 605)
   await assert.rejects(chain.warp("expiry", -1), /Invalid/)
+  await assert.rejects(chain.warp("expiry", 86_401), /Invalid/)
   chain.deactivate("expiry")
   chain.deactivate("expiry")
   assert.throws(() => chain.progress("expiry", 10, 1), /Inactive/)

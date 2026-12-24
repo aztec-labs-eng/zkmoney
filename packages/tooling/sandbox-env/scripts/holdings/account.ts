@@ -1,7 +1,7 @@
 /**
  * The zk.money account the `holdings` commands move from: an Obsidion account whose keys and PXE
  * store persist under the sandbox's state dir, so each command reuses it. It pays fees through the
- * sandbox's SponsoredFPC.
+ * sandbox's SponsoredFPC, and its burns ride the state dir's ClaimFPC.
  */
 import { existsSync, readFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
@@ -31,6 +31,7 @@ import { foundry } from "viem/chains"
 import { atomicWrite } from "../lib/atomicWrite.js"
 import { depositSandboxToken, fundedDepositorKey } from "../lib/sandboxTokenDeposit.js"
 import { createAztecDeploymentWallet } from "../sandboxDeploymentWallet.js"
+import { openExits, type Exits } from "./exitFpc.js"
 import type { Served } from "./served.js"
 
 /** What `account create` saves. Sandbox keys: the state dir is not a secret store. */
@@ -60,6 +61,10 @@ export interface AccountEnv {
   stateDir: string
   served: Served
 }
+
+/** A fallback transport: the co-signer's client type takes no other. */
+const l1Client = (l1RpcUrl: string) =>
+  createPublicClient({ chain: foundry, transport: fallback([http(l1RpcUrl)]) })
 
 /** The portal's L1 contract. The cast bridges this package's viem client to oxide's. */
 export const portalContract = (l1: PublicClient, portal: string) =>
@@ -98,7 +103,10 @@ const obsidionAccount = (wallet: ObsidionWalletTest, stored: Omit<StoredAccount,
     new EcdsaK256AlphaAuthProvider(Buffer.from(stored.signingKey.slice(2), "hex")),
   )
 
-/** Makes and saves the account; `replace` makes a new one in place of a saved one. */
+/**
+ * Makes and saves the account, and deploys the state dir's ClaimFPC where it keeps none; `replace`
+ * makes a new account in place of a saved one.
+ */
 export async function createAccount(
   env: AccountEnv,
   alias: string,
@@ -109,20 +117,21 @@ export async function createAccount(
     throw new WalletError("config.invalid", `account ${alias} exists at ${paths.keys}`)
   rmSync(paths.pxe, { recursive: true, force: true })
   rmSync(paths.db, { force: true })
-  const { wallet } = await openWallet(env, alias)
+  const deployer = await openWallet(env, alias)
   try {
+    await openExits(env, deployer, l1Client(env.served.l1RpcUrl))
     const keys = {
       alias,
       masterSecret: Fr.random().toString(),
       signingKey: generatePrivateKey(),
       recoveryKey: generatePrivateKey(),
     }
-    const account = await obsidionAccount(wallet, keys)
+    const account = await obsidionAccount(deployer.wallet, keys)
     const stored: StoredAccount = { ...keys, address: account.getAddress().toString() }
     atomicWrite(paths.keys, `${JSON.stringify(stored, null, 2)}\n`, 0o600)
     return stored
   } finally {
-    await wallet.stop()
+    await deployer.wallet.stop()
   }
 }
 
@@ -137,6 +146,8 @@ export interface OpenedAccount {
   tokenService: (bridge: OxideBridge) => Promise<TokenService>
   /** Connects the bridge's co-signer. */
   teeSigner: (bridge: OxideBridge) => ReturnType<typeof loadTeeSigner>
+  /** The ClaimFPC that sponsors the account's burns, opened on first use. */
+  exits: () => Promise<Exits>
   /** Produces one L2 block: the sandbox makes one only for a tx. */
   advance: () => Promise<void>
   close: () => Promise<void>
@@ -153,8 +164,7 @@ export async function openAccount(
 ): Promise<OpenedAccount> {
   const { l1RpcUrl, deployment } = env.served
   const stored = readStoredAccount(env.stateDir, alias)
-  // A fallback transport: the co-signer's client type takes no other.
-  const l1 = createPublicClient({ chain: foundry, transport: fallback([http(l1RpcUrl)]) })
+  const l1 = l1Client(l1RpcUrl)
   // A token's private functions read its immutables from the PXE, which takes them from L1.
   const portals = new Map(deployment.bridges.map((b) => [b.l2Token.toLowerCase(), b.portal]))
   const { wallet, from, paymentMethod } = await openWallet(env, alias, node, async (token) => {
@@ -180,6 +190,7 @@ export async function openAccount(
           bridge.portal as Hex,
           l1 as unknown as Parameters<typeof loadTeeSigner>[2],
         ),
+      exits: once(() => openExits(env, { wallet, from, paymentMethod }, l1)),
       advance: () => sendEmptyTxs(wallet, from, 1, paymentMethod),
       close: () => wallet.stop(),
     }
@@ -187,6 +198,16 @@ export async function openAccount(
     await wallet.stop()
     throw error
   }
+}
+
+/** `make`'s result, made on first use; a failed make is made again. */
+function once<T>(make: () => Promise<T>): () => Promise<T> {
+  let made: Promise<T> | undefined
+  return () =>
+    (made ??= make().catch((error: unknown) => {
+      made = undefined
+      throw error
+    }))
 }
 
 /** One token service per bridge, built on first use; a failed build is built again. */

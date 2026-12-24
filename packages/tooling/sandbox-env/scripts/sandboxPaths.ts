@@ -41,7 +41,8 @@ export const HOLDINGS_STATE_DIR = generatedPath(resolve(SANDBOX_ENV_ROOT, ".hold
 export const ACCOUNT_SERVICE_ENV_PATH = generatedPath(
   resolve(BACKEND_DIR, "account-service/.env.sandbox"),
 )
-export const RELAYER_DIR = resolve(SANDBOX_ENV_ROOT, "oxide-relayer")
+/** The runner of aztec-relay's relayer, with the env the oxide deploy writes for it. */
+export const RELAYER_DIR = resolve(SANDBOX_ENV_ROOT, "relayer")
 export const RELAYER_ENV_PATH = generatedPath(resolve(RELAYER_DIR, ".env.sandbox"))
 export const RESOLVER_ENV_PATH = generatedPath(
   resolve(SANDBOX_ENV_ROOT, "resolver-service/.env.sandbox"),

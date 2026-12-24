@@ -36,10 +36,8 @@ import {
 
 const DEFAULT_L1_RPC_URL = "http://localhost:8545"
 const DEFAULT_AZTEC_NODE_URL = "http://localhost:8080"
-// The sandbox deployer owns every portal; it is also the relayer's key.
-const DEFAULT_RELAYER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
-/** The relayer sends from the same key, so a send can lose the nonce race. */
-const NONCE_RACE = /nonce too low|replacement transaction underpriced|already known/i
+// The sandbox deployer owns every portal.
+const DEFAULT_DEPLOYER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 /** Anvil's default finality lag: 2 epochs of 32 slots. */
 const FINALITY_BLOCKS = 64
 
@@ -72,7 +70,7 @@ export async function freezeSandboxPortal(options: {
   assertEnclaveBound(portalAddress)
   const l1Client = createExtendedL1Client(
     [env("L1_RPC_URL", DEFAULT_L1_RPC_URL)],
-    env("L1_PRIVATE_KEY", DEFAULT_RELAYER_KEY) as Hex,
+    env("L1_PRIVATE_KEY", DEFAULT_DEPLOYER_KEY) as Hex,
     foundry,
   )
   const portal = new OxidePortalContract(l1Client, portalAddress as Hex)
@@ -104,10 +102,8 @@ export async function freezeSandboxPortal(options: {
   console.log(`Waiting until L2 block ${target} is proven...`)
   await waitForProvenBlock(node, nodeDebug(nodeUrl), target)
 
-  await racingRelayer(() =>
-    makeRollupNonCanonical(l1Client, portal, env("L1_RPC_URL", DEFAULT_L1_RPC_URL)),
-  )
-  await racingRelayer(() => portal.freeze({ waitForReceipt: true }))
+  await makeRollupNonCanonical(l1Client, portal, env("L1_RPC_URL", DEFAULT_L1_RPC_URL))
+  await portal.freeze({ waitForReceipt: true })
   console.log(`Froze portal ${portalAddress} at archive ${await portal.getFreezeArchive()}`)
   await freezeSiblings(l1Client, portalAddress)
   if (unprocessed) {
@@ -143,22 +139,10 @@ async function freezeSiblings(
     if (own(bridge.portal)) continue
     const sibling = new OxidePortalContract(l1Client, bridge.portal as Hex)
     if (await sibling.isFrozen()) continue
-    await racingRelayer(() => sibling.freeze({ waitForReceipt: true }))
+    await sibling.freeze({ waitForReceipt: true })
     console.log(
       `Froze portal ${bridge.portal} of the same deployment; the mock TEE refunds none of its funds`,
     )
-  }
-}
-
-/** Retries a send from the relayer's key that lost the nonce race. */
-async function racingRelayer<T>(send: () => Promise<T>): Promise<T> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await send()
-    } catch (error) {
-      if (attempt >= 3 || !NONCE_RACE.test(String(error))) throw error
-      await new Promise((done) => setTimeout(done, 1_000))
-    }
   }
 }
 

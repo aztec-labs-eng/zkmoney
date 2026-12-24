@@ -49,6 +49,16 @@ const outputs: OxideSandboxOutputs = {
   feeToken: L1("2"),
   proverSubsidy: L1("a"),
   operationExecutor: L1("1"),
+  relay: {
+    relayLedger: L2("7"),
+    relayVault: A("71"),
+    relayExecutor: A("72"),
+    oxideWithdrawer: A("73"),
+  },
+  relayFunder: A("74"),
+  fees: { jar: L1("f"), feeAsset: A("75"), feePool: A("76"), fpcFunderFeePool: A("77") },
+  fpcBeneficiary: L2("d"),
+  fpcBeneficiarySalt: L2("e"),
   l2Token: L2("1"),
   l2Broadcaster: L2("b"),
   rollupVersion: "7",
@@ -76,9 +86,6 @@ const meta = {
   resolverGatewayUrl: "http://localhost:5070/{sender}/{data}.json",
   resolverOperator: L1("a"),
   accountServiceUrl: "http://localhost:5060",
-  fpcBeneficiary: L2("d"),
-  fpcBeneficiarySalt: L2("e"),
-  feeJar: L1("f"),
 }
 const { deployment } = pinnedOxideDeployment(sandboxManifest([sandboxDeployment(outputs, meta)]), {
   portal: L1("1"),
