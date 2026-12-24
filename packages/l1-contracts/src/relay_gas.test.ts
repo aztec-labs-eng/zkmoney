@@ -14,10 +14,12 @@ import {
   MAINNET_STEAKUSDC,
   MAINNET_SUSDS,
   addPasskeyGasLimit,
+  daiPayoutRelease,
   depositSweepGasLimit,
   plainPayoutRelease,
   registrationGasLimit,
   withdrawalGasLimit,
+  type DaiPayout,
   type MeasuredRelease,
 } from "./relay_gas.js"
 import { RELAY_GAS_LIMITS as LIMITS } from "./relay_gas_limits.js"
@@ -190,6 +192,7 @@ describe("withdrawalGasLimit", () => {
     ["SAVINGS_EXIT", LIMITS.WITHDRAWAL_SAVINGS_EXIT],
     ["STEAKUSDC_ENTRY", LIMITS.WITHDRAWAL_STEAKUSDC_ENTRY],
     ["SWAP_STEAKUSDC_TO_SUSDS", LIMITS.WITHDRAWAL_SWAP_STEAKUSDC_TO_SUSDS],
+    ["BRIDGE_OUT_USDC", LIMITS.WITHDRAWAL_BRIDGE_OUT_USDC],
     ["BRIDGE_OUT_USDT", LIMITS.WITHDRAWAL_BRIDGE_OUT_USDT],
     [undefined, LIMITS.WITHDRAWAL_CAP],
   ])("gives a %s release its measured limit, and an unmeasured one the cap", (release, limit) => {
@@ -202,6 +205,18 @@ describe("withdrawalGasLimit", () => {
     )
     expect(limits.length).toBeGreaterThan(0)
     for (const [, limit] of limits) expect(limit).toBeLessThanOrEqual(LIMITS.WITHDRAWAL_CAP)
+  })
+})
+
+describe("daiPayoutRelease", () => {
+  it.each<[string, DaiPayout, MeasuredRelease]>([
+    ["DAI", { coin: "DAI" }, "DAI"],
+    ["USDC", { coin: "USDC" }, "USDC"],
+    ["USDT and ETH for gas", { coin: "USDT", withGas: true }, "USDT_WITH_GAS"],
+    ["ETH", { coin: "ETH" }, "ETH_FROM_DAI"],
+    ["USDC on another chain", { coin: "USDC", bridged: true }, "BRIDGE_OUT_USDC"],
+  ])("names the release of a DAI burn that pays out %s", (_name, payout, release) => {
+    expect(daiPayoutRelease(payout)).toBe(release)
   })
 })
 

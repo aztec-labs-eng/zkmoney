@@ -124,7 +124,22 @@ export type MeasuredRelease =
   | "STEAKUSDC_EXIT"
   | "SWAP_SUSDS_TO_STEAKUSDC"
   | "SWAP_STEAKUSDC_TO_SUSDS"
+  | "BRIDGE_OUT_USDC"
   | "BRIDGE_OUT_USDT"
+
+/** What a withdrawal of DAI pays out: `coin`, over Across when `bridged`, with ETH for gas beside it. */
+export interface DaiPayout {
+  coin: "DAI" | "USDC" | "USDT" | "ETH"
+  withGas?: boolean
+  bridged?: boolean
+}
+
+/** The measured release of a mainnet DAI burn that pays out `payout`. */
+export function daiPayoutRelease({ coin, withGas, bridged }: DaiPayout): MeasuredRelease {
+  if (coin === "ETH") return "ETH_FROM_DAI"
+  if (bridged && coin !== "DAI") return `BRIDGE_OUT_${coin}`
+  return withGas ? `${coin}_WITH_GAS` : coin
+}
 
 /**
  * The gas limit of a relayed release. A release without a measurement takes the cap of its target.

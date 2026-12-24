@@ -2,12 +2,7 @@ import { Fr } from '@aztec-labs/aztec.js/fields';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { decodeExecutorRelayerPayload } from './executor.js';
-import {
-  buildMigrationExecutorCall,
-  decodeMigrationPayload,
-  encodeMigrationPayload,
-  migratedAmount,
-} from './migration_executor.js';
+import { buildMigrationExecutorCall, decodeMigrationPayload, encodeMigrationPayload } from './migration_executor.js';
 import { describe, expect, it } from 'vitest';
 
 describe('migration codec', () => {
@@ -55,18 +50,6 @@ describe('migration codec', () => {
   it('rejects malformed payload lengths', () => {
     expect(() => decodeMigrationPayload(Buffer.alloc(63))).toThrow(/64/);
     expect(() => decodeMigrationPayload(Buffer.alloc(65))).toThrow(/64/);
-  });
-});
-
-describe('migrated amount', () => {
-  it('subtracts the tip from the executor amount', () => {
-    expect(migratedAmount(100n, 0n)).toBe(100n);
-    expect(migratedAmount(100n, 99n)).toBe(1n);
-  });
-
-  it('rejects a tip that leaves nothing to migrate', () => {
-    expect(() => migratedAmount(100n, 100n)).toThrow(/nothing/);
-    expect(() => migratedAmount(100n, 101n)).toThrow(/exceeds/);
   });
 });
 

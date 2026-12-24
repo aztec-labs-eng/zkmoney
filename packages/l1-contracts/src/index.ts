@@ -193,23 +193,8 @@ export { encodeSweep, getSipaSweeps } from './sipa.js';
 export type { SweepArgs, SweepEvent } from './sipa.js';
 export { readForwardingTableRow } from './forwarding_table.js';
 export type { ForwardingTableRow } from './forwarding_table.js';
-export {
-  MULTICALL3_ADDRESS,
-  buildSipaDeployAndSweepOperation,
-  buildSipaSweepOperation,
-  decodeSipaSweepOperation,
-  encodeAggregate3,
-  isContractDeployed,
-} from './sipa_sweep_operation.js';
-export type {
-  Aggregate3Call,
-  BuildSipaDeployAndSweepOperationParams,
-  BuildSipaSweepOperationParams,
-  SipaDeployCall,
-  SipaSweepTarget,
-} from './sipa_sweep_operation.js';
-export { classifyL1Operation } from './l1_operation_kind.js';
-export type { L1OperationKind } from './l1_operation_kind.js';
+export { MULTICALL3_ADDRESS, buildSipaSweepCall, encodeAggregate3 } from './sipa_sweep_call.js';
+export type { Aggregate3Call, SipaSweepCallParams } from './sipa_sweep_call.js';
 export * from './migration.js';
 export * from './multi_step/index.js';
 export * from './add_passkey_intent.js';
@@ -252,7 +237,6 @@ export {
   MAINNET_USDT,
   depositPayoutTokenFor,
   depositTokensFor,
-  sweepTokensFor,
 } from './deposit_tokens.js';
 
 export { ADD_PASSKEY_SWEEP_FEE } from './deploy/deploy_forwarding_table.js';

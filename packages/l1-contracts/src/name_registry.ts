@@ -34,15 +34,15 @@ const NAME_CLAIM_TYPES = {
 } as const;
 export type NameClaimTypedData = TypedDataDefinition<typeof NAME_CLAIM_TYPES, 'NameClaim'>;
 
+/// The registry's EIP-712 domain.
+export function nameRegistryDomain(chainId: bigint | number, nameRegistry: Address) {
+  return { name: 'Oxide NameRegistry', version: '1', chainId, verifyingContract: nameRegistry } as const;
+}
+
 /// The domain owner signs this to authorize `userAddress` to claim `nameHash`.
 export function buildNameClaimTypedData(args: NameClaimTypedDataArgs): NameClaimTypedData {
   return {
-    domain: {
-      name: 'Oxide NameRegistry',
-      version: '1',
-      chainId: args.chainId,
-      verifyingContract: args.nameRegistry,
-    },
+    domain: nameRegistryDomain(args.chainId, args.nameRegistry),
     primaryType: 'NameClaim',
     types: NAME_CLAIM_TYPES,
     message: {

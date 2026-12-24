@@ -4,6 +4,8 @@ import { ForwardingTableAbi, ForwardingTableBytecode } from '../artifacts.js';
 import { deployContract } from './deploy_contract.js';
 import type { SIPAFactories } from './deploy_sipa_factory.js';
 
+export { REGISTRATION_SWEEP_FEE } from '@obsidion/core/constants';
+
 /**
  * What a sweep of each SIPA type pays the table's beneficiary by default, in the units of the row's token. A relay
  * pays the relayer, so a row takes no sweep tip.
@@ -12,7 +14,6 @@ import type { SIPAFactories } from './deploy_sipa_factory.js';
  * least `REGISTRATION_SWEEP_FEE`, so its row adds none.
  */
 export const DEPOSIT_SWEEP_FEE = 250_000_000_000_000_000n;
-export const REGISTRATION_SWEEP_FEE = 500_000_000_000_000_000n;
 export const ADD_PASSKEY_SWEEP_FEE = 350_000_000_000_000_000n;
 
 /** The fees of the SIPAs of one factory in a forwarding table row. `IForwardingTable.FactoryFees`. */
