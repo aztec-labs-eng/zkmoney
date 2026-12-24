@@ -5,9 +5,9 @@ import {
   selectWithdrawalCeiling,
   type WithdrawalCeilingReads,
 } from "../../src/verified/withdrawalCeiling"
-import { LIMIT, ROUTES } from "../flows/deposit/verifiedHarness"
+import { A_MONTH, LIMIT, ROUTES } from "../flows/deposit/verifiedHarness"
 
-const VALID: CredentialStanding = { kind: "valid", validUntil: 1 }
+const VALID: CredentialStanding = { kind: "valid", ...A_MONTH }
 const READS: WithdrawalCeilingReads = {
   standing: VALID,
   routes: ROUTES,
@@ -18,7 +18,7 @@ const READS: WithdrawalCeilingReads = {
 describe("selectWithdrawalCeiling", () => {
   it.each<[string, Partial<WithdrawalCeilingReads>]>([
     ["a valid credential", {}],
-    ["one due for renewal", { standing: { kind: "renew", validUntil: 1 } }],
+    ["one due for renewal", { standing: { kind: "renew", ...A_MONTH } }],
     [
       "Main's portal in another letter case",
       { mainPortal: `0x${ROUTES.bridge.portal.slice(2).toUpperCase()}` },
