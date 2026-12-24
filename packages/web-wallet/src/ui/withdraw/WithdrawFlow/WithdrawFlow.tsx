@@ -404,6 +404,7 @@ export function WithdrawFlow({
     setTypedName(ETHERFI_CONTACT_NAME)
   }
   const contract = freshRead === "contract"
+  const smartAccount = facts?.delegated ? copy.amount.smartAccount : undefined
   const screenAnswer = screened.verdict?.status ?? "screening"
   const screenStatus = screenAnswer === "screening" && screened.late ? "timeout" : screenAnswer
   // A timed-out read stops counting as in flight.
@@ -662,14 +663,15 @@ export function WithdrawFlow({
       )}
       {/* A saved contract is one the user already knows: its card opens on tap. */}
       {v.ethOnContract && (
-        <Warning title={copy.amount.contract.title} expanded={!match}>
+        <Warning title={(smartAccount ?? copy.amount.contract).title} expanded={!match}>
           {copy.amount.contract.body}
         </Warning>
       )}
       {/* ether.fi Cash takes funds at its address on its top-up chains; ETH's own card explains. */}
       {v.onContract && !v.ethOnContract && !etherfiCash && (
-        <Warning title={copy.amount.contractRisk.title} expanded={!match}>
-          {fmt(copy.amount.contractRisk.body, { token: coinLabel, network: network.name })}
+        <Warning title={(smartAccount ?? copy.amount.contractRisk).title} expanded={!match}>
+          {smartAccount?.body ??
+            fmt(copy.amount.contractRisk.body, { token: coinLabel, network: network.name })}
         </Warning>
       )}
       {/* Past the amount step a typed From cannot move; a typed To re-solves From instead. */}
