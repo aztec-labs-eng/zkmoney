@@ -28,7 +28,7 @@ const PLAN: WithdrawPlan = {
   proverTip: 0n,
   route: {
     kind: "direct",
-    quote: { relayerTip: 0n, amountOut: dai("20"), decimals: 18, floorAtomic: dai("0.1") },
+    quote: { amountOut: dai("20"), decimals: 18, floorAtomic: dai("0.1"), proverTip: 0n },
   },
   fresh: false,
 }

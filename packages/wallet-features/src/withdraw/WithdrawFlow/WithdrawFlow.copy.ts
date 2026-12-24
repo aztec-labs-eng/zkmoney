@@ -149,8 +149,6 @@ export default {
     chip: "${amount}",
     share: "≈ {gas} of ETH lands with {received} {coin}.",
     noShare: "{received} {coin} lands without ETH for network fees.",
-    extraFee: "+{fee} fee",
-    quoting: "Quoting the fee…",
     with: "Add {gas} of ETH",
     without: "Continue without ETH",
   },
@@ -163,7 +161,6 @@ export default {
     feeBreakdown: {
       withdrawal: "Withdrawal fee",
       fast: "Speed-up fee",
-      gas: "Fee for adding ETH",
       bridge: "Cross-chain fee (Across)",
     },
     speedLabel: "Speed",

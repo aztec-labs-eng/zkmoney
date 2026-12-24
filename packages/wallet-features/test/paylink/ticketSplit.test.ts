@@ -23,7 +23,6 @@ describe("ticketSplitFigures", () => {
   const read = {
     stash: STASH,
     schedule: SIGNED,
-    sweepFee: 3n,
     proverTip: 4n,
     withdrawalFee: 6n,
     beforePasskey: false,
@@ -32,7 +31,6 @@ describe("ticketSplitFigures", () => {
   const figures = {
     paylink: 100n,
     schedule: SIGNED,
-    sweepFee: 3n,
     proverTip: 4n,
     withdrawalFee: 6n,
     ticket: true,

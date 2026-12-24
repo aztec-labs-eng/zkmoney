@@ -9,20 +9,11 @@ import { unitsUsd } from "../token/unitsUsd"
 export interface InvestWithdrawQuote {
   /** What the balance burns. */
   amount: bigint
-  /** The network fee: the tip of the relayer that releases the burn, taken out of it. */
-  networkFee: bigint
-  /** The least tip the relayer takes now. The network fee holds a margin over it. */
-  relayerFloor: bigint
   /** The protocol fee the release pays the deployment's fee jar, taken out of the burn. */
   protocolFee: bigint
   /** What the recipient gets. */
   receives: bigint
 }
-
-/** Everything a withdrawal costs: the network fee and the protocol fee. */
-export const investWithdrawFee = (
-  quote: Pick<InvestWithdrawQuote, "networkFee" | "protocolFee">,
-): bigint => quote.networkFee + quote.protocolFee
 
 /** A withdrawal the sheet prices: the asset, what it burns, and who is paid. */
 export interface InvestWithdrawRequest {
@@ -165,18 +156,7 @@ export function selectInvestWithdrawLines(input: {
       : problem?.kind === "unquoted"
       ? copy.unquoted
       : undefined)
-  const fee = {
-    label: copy.fee,
-    value: priced(quoted && investWithdrawFee(quoted)),
-    ...(quoted?.protocolFee
-      ? {
-          rows: [
-            { label: copy.feeBreakdown.network, value: priced(quoted.networkFee) },
-            { label: copy.feeBreakdown.protocol, value: priced(quoted.protocolFee) },
-          ],
-        }
-      : {}),
-  }
+  const fee = { label: copy.fee, value: priced(quoted?.protocolFee) }
   const receives = { label: copy.receives, value: priced(quoted?.receives) }
   return { screenFailed, checking, addressLine, problemLine, fee, receives }
 }
@@ -184,8 +164,6 @@ export function selectInvestWithdrawLines(input: {
 /** The sheet's step: the form, the review of a quoted withdrawal, or the burn being sent. */
 export interface InvestWithdrawState {
   phase: "form" | "review" | "working"
-  /** The fee rose past the reviewed quote, so nothing was sent: the review shows the new one. */
-  requoted?: boolean
 }
 
 export type InvestWithdrawEvent =
@@ -193,7 +171,7 @@ export type InvestWithdrawEvent =
   | { type: "back" }
   | { type: "confirm" }
   /** The burn did not go out. */
-  | { type: "stopped"; requoted?: boolean }
+  | { type: "stopped" }
 
 export function investWithdrawTransition(
   state: InvestWithdrawState,
@@ -207,8 +185,6 @@ export function investWithdrawTransition(
     case "confirm":
       return state.phase === "review" ? { phase: "working" } : state
     case "stopped":
-      return state.phase === "working"
-        ? { phase: "review", ...(event.requoted ? { requoted: true } : {}) }
-        : state
+      return state.phase === "working" ? { phase: "review" } : state
   }
 }

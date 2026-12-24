@@ -7,7 +7,7 @@ import { setIdentity } from "../../../support/identity"
 import { closeTestSession, pageRoot } from "../../../support/page"
 
 const m = vi.hoisted(() => ({
-  zk: { fee: vi.fn(), run: vi.fn() },
+  zk: { quote: vi.fn(), run: vi.fn() },
   source: { source: { portal: "0xold" }, savings: false, open: async () => ({}) },
   extra: [] as unknown[],
   l1: { connect: vi.fn() },
@@ -91,10 +91,9 @@ const { OldVersionWithdrawScreen } = await import(
 )
 
 const ADDRESS = `0x${"12".repeat(20)}`
-const TIPS = {
-  moving: { main: 10n * 10n ** 18n, savings: 0n },
-  tips: { main: 35n * 10n ** 16n, savings: 0n },
-}
+const QUOTE = { moving: { main: 10n * 10n ** 18n, savings: 0n } }
+/** All of {@link QUOTE}, as the screen writes it. */
+const QUOTED = "10 DAI"
 let root: Root
 let host: HTMLDivElement
 
@@ -183,7 +182,7 @@ describe("withdrawing an old version's funds", () => {
   it("withdraws privately by default, to the address the user checked last", async () => {
     let finish!: (result: { sent: bigint; left: bigint }) => void
     m.zk = {
-      fee: vi.fn(async () => TIPS),
+      quote: vi.fn(async () => QUOTE),
       run: vi.fn(
         (_sources, _to, onStage: (stage: string) => void) =>
           new Promise((resolve) => {
@@ -194,8 +193,8 @@ describe("withdrawing an old version's funds", () => {
     }
     await render()
     expect(radio("Privately").getAttribute("aria-checked")).toBe("true")
-    expect(radio("Privately").textContent).toContain("$0.35")
-    expect(radio("Privately").textContent).toContain("9.65 DAI")
+    // The route takes nothing from the amount.
+    expect(radio("Privately").textContent).toContain(QUOTED)
     await press("Continue")
 
     await type(`0x${"34".repeat(20)}`)
@@ -207,7 +206,7 @@ describe("withdrawing an old version's funds", () => {
     await tick()
     await press("Continue")
 
-    expect(received().textContent).toBe("9.65 DAI")
+    expect(received().textContent).toBe(QUOTED)
     await press("Confirm with passkey")
     expect(m.zk.run).toHaveBeenCalledWith(
       [m.source],
@@ -216,14 +215,14 @@ describe("withdrawing an old version's funds", () => {
       expect.any(Function),
     )
     expect(text()).toContain(withdrawingCopy.onItsWay(shortL1Addr(ADDRESS)))
-    await act(async () => finish({ sent: 965n * 10n ** 16n, left: 0n }))
+    await act(async () => finish({ sent: 10n * 10n ** 18n, left: 0n }))
     expect(text()).toContain(withdrawDoneCopy.title)
-    expect(text()).toContain("$9.65")
+    expect(text()).toContain("$10.00")
   })
 
   it("offers to read the fee again when its quote fails", async () => {
     m.zk = {
-      fee: vi.fn().mockRejectedValueOnce(new Error("rpc down")).mockResolvedValue(TIPS),
+      quote: vi.fn().mockRejectedValueOnce(new Error("rpc down")).mockResolvedValue(QUOTE),
       run: vi.fn(),
     }
     await render()
@@ -233,12 +232,12 @@ describe("withdrawing an old version's funds", () => {
     await tick()
     await press("Continue")
     await press("Try again")
-    expect(m.zk.fee).toHaveBeenCalledTimes(2)
+    expect(m.zk.quote).toHaveBeenCalledTimes(2)
     expect(button("Confirm with passkey").disabled).toBe(false)
   })
 
   it("asks for another scan before it withdraws while Savings is unread", async () => {
-    m.zk = { fee: vi.fn(async () => TIPS), run: vi.fn() }
+    m.zk = { quote: vi.fn(async () => QUOTE), run: vi.fn() }
     m.extra = [
       {
         source: { portal: "0xdown", underlying: "0xshares" },
@@ -256,35 +255,20 @@ describe("withdrawing an old version's funds", () => {
     m.extra = []
   })
 
-  it("closes the private route when its fee is more than the balance", async () => {
-    m.zk = {
-      fee: vi.fn(async () => ({ ...TIPS, tips: { main: 11n * 10n ** 18n, savings: 0n } })),
-      run: vi.fn(),
-    }
+  it("keeps the private route open, with nothing to confirm, while every refund is on its way", async () => {
+    m.zk = { quote: vi.fn(async () => ({ moving: { main: 0n, savings: 0n } })), run: vi.fn() }
     await render()
-    expect(radio("Privately").disabled).toBe(true)
-    expect(radio("Publicly").getAttribute("aria-checked")).toBe("true")
-    expect(text()).toContain("$11.00")
-    expect(radio("Publicly").textContent).toContain(
-      withdrawChoiceCopy.wallet.lowBody("~$1.65", "10 DAI"),
-    )
-  })
-
-  it("closes the private route when no refund covers its fee", async () => {
-    m.zk = {
-      fee: vi.fn(async () => ({
-        moving: { main: 0n, savings: 0n },
-        tips: { main: 0n, savings: 0n },
-      })),
-      run: vi.fn(),
-    }
-    await render()
-    expect(radio("Privately").disabled).toBe(true)
-    expect(radio("Publicly").getAttribute("aria-checked")).toBe("true")
+    expect(radio("Privately").disabled).toBe(false)
+    expect(radio("Privately").getAttribute("aria-checked")).toBe("true")
+    await press("Continue")
+    await type(ADDRESS)
+    await tick()
+    await press("Continue")
+    expect(button("Confirm with passkey").disabled).toBe(true)
   })
 
   it("names the receiving account in the wallet review, and offers another wallet", async () => {
-    m.zk = { fee: vi.fn(async () => TIPS), run: vi.fn() }
+    m.zk = { quote: vi.fn(async () => QUOTE), run: vi.fn() }
     m.l1 = { connect: vi.fn(), account: ADDRESS, walletName: "Rainbow", wrongChain: false } as never
     await render()
     await act(async () => radio("Publicly").click())
@@ -296,7 +280,7 @@ describe("withdrawing an old version's funds", () => {
   })
 
   it("waits on the private route until the network proves a checkpoint", async () => {
-    m.zk = { fee: vi.fn(async () => TIPS), run: vi.fn() }
+    m.zk = { quote: vi.fn(async () => QUOTE), run: vi.fn() }
     m.networkReady = false
     await render()
     expect(radio("Privately").disabled).toBe(true)
@@ -307,7 +291,7 @@ describe("withdrawing an old version's funds", () => {
   })
 
   it("shows no gas figure when a source can't be read", async () => {
-    m.zk = { fee: vi.fn(async () => TIPS), run: vi.fn() }
+    m.zk = { quote: vi.fn(async () => QUOTE), run: vi.fn() }
     m.extra = [
       {
         source: { portal: "0xdown", underlying: "0xshares" },
@@ -325,21 +309,18 @@ describe("withdrawing an old version's funds", () => {
     savings: true,
     open: async () => ({}),
   }
-  const BOTH = {
-    moving: { main: 10n * 10n ** 18n, savings: 10n * 10n ** 18n },
-    tips: { main: 35n * 10n ** 16n, savings: 35n * 10n ** 16n },
-  }
-  const PART_CENT = { ...TIPS, moving: { main: 10006n * 10n ** 15n, savings: 0n } }
+  const BOTH = { moving: { main: 10n * 10n ** 18n, savings: 10n * 10n ** 18n } }
+  const PART_CENT = { moving: { main: 10006n * 10n ** 15n, savings: 0n } }
   it.each([
-    ["Privately", "Main", [], TIPS, "9.65 DAI"],
-    ["Privately", "Main and Savings", [SAVINGS], BOTH, "9.65 DAI + 9.65 sUSDS"],
-    ["Privately", "part of a cent", [], PART_CENT, "9.65 DAI"],
-    ["Publicly", "Main", [], TIPS, "10 DAI"],
-    ["Publicly", "Main and Savings", [SAVINGS], TIPS, "10 DAI + 10 sUSDS"],
+    ["Privately", "Main", [], QUOTE, "10 DAI"],
+    ["Privately", "Main and Savings", [SAVINGS], BOTH, "10 DAI + 10 sUSDS"],
+    ["Privately", "part of a cent", [], PART_CENT, "10 DAI"],
+    ["Publicly", "Main", [], QUOTE, "10 DAI"],
+    ["Publicly", "Main and Savings", [SAVINGS], QUOTE, "10 DAI + 10 sUSDS"],
   ])(
     "names each token received in the %s review of %s",
     async (route, _, extra, quote, receive) => {
-      m.zk = { fee: vi.fn(async () => quote), run: vi.fn() }
+      m.zk = { quote: vi.fn(async () => quote), run: vi.fn() }
       m.extra = extra
       m.l1 = {
         connect: vi.fn(),
@@ -363,7 +344,7 @@ describe("withdrawing an old version's funds", () => {
   )
 
   it("prices shares the old version holds in a vault the profile no longer lists", async () => {
-    m.zk = { fee: vi.fn(async () => BOTH), run: vi.fn() }
+    m.zk = { quote: vi.fn(async () => BOTH), run: vi.fn() }
     m.extra = [{ ...SAVINGS, source: { portal: "0xsavings", underlying: "0xdelisted" } }]
     await render()
     await press("Continue")
@@ -375,7 +356,7 @@ describe("withdrawing an old version's funds", () => {
   })
 
   it("names the token in the banner when the gas is more than the balance", async () => {
-    m.zk = { fee: vi.fn(async () => TIPS), run: vi.fn() }
+    m.zk = { quote: vi.fn(async () => QUOTE), run: vi.fn() }
     m.refundable = 10n ** 18n
     m.l1 = { connect: vi.fn(), account: ADDRESS, walletName: "Rainbow", wrongChain: false } as never
     await render()
@@ -387,7 +368,7 @@ describe("withdrawing an old version's funds", () => {
   })
 
   it("offers the own wallet route with its gas estimate, and connects a wallet", async () => {
-    m.zk = { fee: vi.fn(async () => TIPS), run: vi.fn() }
+    m.zk = { quote: vi.fn(async () => QUOTE), run: vi.fn() }
     m.l1 = { connect: vi.fn() }
     await render()
     expect(radio("Publicly").textContent).toContain("~$1.65")

@@ -162,7 +162,7 @@ const ROOT_METADATA = credentialIdToMetadata("root-credential-id-000001")
 const ready = {
   status: "ready",
   read: {},
-  state: { kind: "available", available: 10 },
+  state: { kind: "available", available: 10n, allowance: 10n, renews: true },
   refreshing: false,
 }
 /** The session's sponsored allowance, as each test sets it. */
@@ -177,7 +177,7 @@ const FACTS = {
   chunk: { kind: "fits" },
   fits: () => true,
   plan: true,
-  moves: 2,
+  charge: 5n,
   savingsMoving: false,
   withdrawalInFlight: false,
   links: 0,
@@ -674,22 +674,24 @@ describe("the Passkeys modal's add entry", () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it("opens on an account with no subscription yet, whose first allowance covers the flow", async () => {
-    // The publish, the funding and two moves.
-    setAllowance({ ...ready, state: { kind: "not-subscribed", maxTx: 4, renews: true } })
+  it("opens on an account with no subscription yet, and holds one with too little allowance left", async () => {
+    setAllowance({ ...ready, state: { kind: "not-subscribed", allowance: 10n, renews: true } })
     await mount()
     await walkTo("intro")
     expect(proceed()?.disabled).toBe(false)
     await act(async () => root.unmount())
     container.remove()
-    setAllowance({ ...ready, state: { kind: "not-subscribed", maxTx: 3, renews: true } })
+    setAllowance({
+      ...ready,
+      state: { kind: "available", available: 4n, allowance: 10n, renews: true },
+    })
     await mount()
     await walkTo("intro")
     expect(proceed()).toBeNull()
   })
 
   it("waits while the sign-up registration is still reaching the rollup", async () => {
-    setAllowance({ ...ready, state: { kind: "not-subscribed", maxTx: 10, renews: true } })
+    setAllowance({ ...ready, state: { kind: "not-subscribed", allowance: 10n, renews: true } })
     rail.set(answer({ pending: "message" }))
     await mount()
     await walkTo("intro")
@@ -708,18 +710,11 @@ describe("the Passkeys modal's add entry", () => {
     expect(proceed()).toBeNull()
   })
 
-  it("says the add cancels the open paylinks, and counts their refunds against the allowance", async () => {
+  it("says the add cancels the open paylinks", async () => {
     h.facts = { ...FACTS, links: 2 }
     await mount()
     await walkTo("intro")
     expect(text()).toContain(introCopy.links.many)
-    await act(async () => root.unmount())
-    container.remove()
-    // The publish, the funding, two refunds and two moves: one more than five uses.
-    setAllowance({ ...ready, state: { kind: "available", available: 5 } })
-    await mount()
-    await walkTo("intro")
-    expect(proceed()).toBeNull()
   })
 
   it("keeps A1's button idle while a read is pending, and opens a tap's add once it lands", async () => {

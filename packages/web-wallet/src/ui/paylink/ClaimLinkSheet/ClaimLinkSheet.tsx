@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { parseUnits } from "viem"
-import { bestEffort, commitRegistrationProverTip, ticketSignupFunding } from "@obsidion/front-core"
+import { bestEffort, commitRegistrationProverTip } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { fmt } from "../../../lib/fmt"
@@ -16,7 +16,6 @@ import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
 import { ClaimReviewStep } from "../../onboarding/steps/ClaimReviewStep/ClaimReviewStep"
-import { useRegistrationPricing } from "@obsidion/wallet-features/flows/registration/useRegistrationPricing"
 import { useRegistrationTerms } from "@obsidion/wallet-features/flows/registration/useRegistrationTerms"
 import { useActiveWithdrawalFee } from "@obsidion/wallet-features/flows/withdraw/useActiveWithdrawalFee"
 import { SpeedRow } from "../../withdraw/speedChoice"
@@ -26,7 +25,6 @@ import { ClaimToL1Modal } from "../ClaimToL1Modal"
 import { useClaimCountdown } from "@obsidion/wallet-features/flows/paylink/useClaimCountdown"
 import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
-import { paylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
 import { useRegistrationSpeed } from "@obsidion/wallet-features/flows/paylink/useRegistrationSpeed"
 import {
   bindLinkDeposit,
@@ -43,6 +41,7 @@ import {
 import copy from "@obsidion/wallet-features/paylink/ClaimLinkSheet/ClaimLinkSheet.copy"
 import {
   DETECT_BUDGET_MS,
+  linkDepositQuote,
   openClaimFlow,
   reviewQuote,
   type ClaimInputs,
@@ -126,7 +125,6 @@ export function ClaimLinkSheet({
     accountAddress && burns && continuation === null && !ticketSignupCommitted(session, fragment)
       ? unfundedRegistration(session, accountAddress, burns)
       : null
-  const { sweepFee } = useRegistrationPricing(session, continuation !== null || !!unfunded)
 
   const countdown = useClaimCountdown(session, claimWait, chainNow)
   const autoDue =
@@ -178,31 +176,27 @@ export function ClaimLinkSheet({
   // The sheet's decision budget bounds the voucher read: a slow phone answers after the visitor
   // page's deadline.
   const voucher = useLinkVoucher(session, unfunded ? link : null, { deadlineMs: DETECT_BUDGET_MS })
-  const fundSchedule = unfunded?.schedule
   const fundFee = useActiveWithdrawalFee(session, !!unfunded)
   const fundSpeed = useRegistrationSpeed(session, {
     active: !!unfunded && voucher.uses !== 0,
     noteAmount: paylinkAmount,
-    schedule: fundSchedule,
+    schedule: unfunded?.schedule,
     withdrawalFee: fundFee,
   })
-  // The review is chosen, and priced, only once the voucher and the sweep fee answered.
-  const fundFigures =
+  // The review is chosen, and priced, only once the voucher answered.
+  const fundQuote =
     voucher.uses !== undefined &&
-    sweepFee !== undefined &&
-    fundSchedule &&
+    unfunded &&
     fundFee !== undefined &&
     fundSpeed.proverTip !== undefined
-      ? {
-          ...(paylinkAmount !== undefined ? { paylink: paylinkAmount } : {}),
-          schedule: fundSchedule,
-          withdrawalFee: fundFee,
-          sweepFee,
+      ? linkDepositQuote({
+          terms: unfunded.record.terms,
+          schedule: unfunded.schedule,
+          paylink: paylinkAmount,
           proverTip: fundSpeed.proverTip,
-        }
+          withdrawalFee: fundFee,
+        })
       : undefined
-  const fundQuote =
-    fundFigures && paylinkSignupQuote({ ...fundFigures, funding: ticketSignupFunding(fundFigures) })
   // Which modal applies is decided before any shows: the plain prompt never flashes ahead of the
   // review. A read that fails, or a decision past its time, falls back to the plain prompt.
   const fundRefused =
@@ -308,7 +302,6 @@ export function ClaimLinkSheet({
           terms: reviewTerms,
           schedule: reviewSchedule,
           paylink: paylinkAmount,
-          sweepFee,
         })}
         tokenSymbol={WALLET_TOKEN_SYMBOL}
         tokenDecimals={decimals}

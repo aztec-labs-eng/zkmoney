@@ -283,7 +283,12 @@ export const Settings: Story = {
           <GradientToggle isOn ariaLabel="Allow requests from people not in your contacts" />
         }
       />
-      <MenuListRow icon="gift" title="Sponsored transactions" value="84 left" onClick={open} />
+      <MenuListRow
+        icon="gift"
+        title="Sponsored transactions"
+        value="487.65 AZTEC left"
+        onClick={open}
+      />
       <MenuListRow icon="question-circle" title="FAQs" external onClick={open} />
     </MenuList>
   ),

@@ -58,6 +58,7 @@ describe("useSpeedChoice + useSpeedOutcome", () => {
   function Harness({ initial, covers, amount = AMOUNT }: Props) {
     const choice = useSpeedChoice(useSession(), {
       active: true,
+      charge: () => undefined,
       amount,
       initialSpeed: initial,
     })

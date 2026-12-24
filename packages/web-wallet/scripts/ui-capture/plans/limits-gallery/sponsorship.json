@@ -16,7 +16,7 @@
     },
     {
       "action": "waitFor",
-      "selector": "button:has-text(\"Sponsored payments\"):has-text(\"42 left\")"
+      "selector": "button:has-text(\"Sponsored payments\"):has-text(\"487.65 AZTEC left\")"
     },
     {
       "action": "reachable",
@@ -27,7 +27,7 @@
     {
       "action": "screenshot",
       "file": "06-settings-available.png",
-      "state": "Settings scrolled to the Sponsored payments row: 42 left"
+      "state": "Settings scrolled to the Sponsored payments row: 487.65 AZTEC left"
     },
     {
       "action": "click",
@@ -56,7 +56,7 @@
     },
     {
       "action": "goto",
-      "path": "/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=renewal-unknown"
+      "path": "/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=not-subscribed"
     },
     {
       "action": "waitFor",
@@ -66,7 +66,7 @@
     },
     {
       "action": "waitFor",
-      "selector": "button:has-text(\"Sponsored payments\"):has-text(\"Unknown\")"
+      "selector": "button:has-text(\"Sponsored payments\"):has-text(\"Not started\")"
     },
     {
       "action": "reachable",
@@ -76,8 +76,8 @@
     },
     {
       "action": "screenshot",
-      "file": "07-settings-renewal-unknown.png",
-      "state": "Settings row: Unknown (renewal status unknown)"
+      "file": "07-settings-not-subscribed.png",
+      "state": "Settings row before the first sponsored payment: Not started"
     },
     {
       "action": "click",
@@ -87,12 +87,12 @@
     },
     {
       "action": "waitFor",
-      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-sponsorship\"][data-state=\"renewal-unknown\"][data-expanded=\"true\"]"
+      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-sponsorship\"][data-state=\"not-subscribed\"][data-expanded=\"true\"]"
     },
     {
       "action": "screenshot",
-      "file": "02-renewal-unknown.png",
-      "state": "The shared sheet on sponsorship: renewal status unknown"
+      "file": "02-not-subscribed.png",
+      "state": "The shared sheet on sponsorship: no allowance opened yet"
     },
     {
       "action": "press",
@@ -116,7 +116,7 @@
     },
     {
       "action": "waitFor",
-      "selector": "button:has-text(\"Sponsored payments\"):has-text(\"0 left\")"
+      "selector": "button:has-text(\"Sponsored payments\"):has-text(\"0 AZTEC left\")"
     },
     {
       "action": "reachable",
@@ -127,7 +127,7 @@
     {
       "action": "screenshot",
       "file": "08-settings-spent.png",
-      "state": "Settings row for a rail that never renews, with no uses left: 0 left"
+      "state": "Settings row for a rail that never renews, with nothing left: 0 AZTEC left"
     },
     {
       "action": "click",
@@ -142,7 +142,7 @@
     {
       "action": "screenshot",
       "file": "03-spent.png",
-      "state": "The shared sheet on sponsorship: a rail that never renews, with no uses left"
+      "state": "The shared sheet on sponsorship: a rail that never renews, with nothing left"
     },
     {
       "action": "press",

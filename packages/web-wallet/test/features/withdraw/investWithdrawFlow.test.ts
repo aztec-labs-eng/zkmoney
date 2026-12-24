@@ -1,8 +1,10 @@
+// @vitest-environment node
+// The release request hashes its selectors in one realm, which jsdom splits.
 /**
  * A withdrawal of ETH from Invest: what its review quotes, what its burn pays and to whom, and
  * what refuses it before anything is sent. The session, its withdrawals and the burn sequence are
- * real, as are the rail and the route the sdk builds. The chain reads, the L1 client and the token
- * service are fakes.
+ * real, as are the rail and the route the sdk builds. The chain reads, the L1 client, the token
+ * service and the allowance read are fakes.
  */
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { WITHDRAWAL_FEES } from "@obsidion/core/constants"
@@ -20,7 +22,6 @@ import {
   assertRouteOnExecutor,
   decodeExecutorUnwrap,
   mappingSlot,
-  withTipMargin,
   type WithdrawalOptions,
 } from "@obsidion/sdk"
 import type {
@@ -37,7 +38,6 @@ import { tipsOf } from "@obsidion/wallet-features/fees/refusedTips"
 import {
   getAddress,
   parseEther,
-  parseGwei,
   parseUnits,
   type Address,
   type Hex,
@@ -49,8 +49,10 @@ import { activeNamespace, switchSession } from "../../../src/session/session"
 import { fakeReads } from "../../support/fakeReads"
 import { closeTestSession, testCore, testPage } from "../../support/page"
 import { testQuery } from "../../support/query"
+import { allowanceReads, relayL1, relaySponsor } from "../../support/relayBatches"
 import { openTestSession } from "../../support/session"
 import { sendLikeTheWallet, type WalletSendOptions } from "../../support/submitBoundary"
+import { OXIDE_WITHDRAWER, portalDomain, releaseNode } from "../../support/releaseReads"
 
 const BURN_BLOCK = 42
 
@@ -90,7 +92,12 @@ const TUPLE = {
   token: WETH,
   l2Token: L2_TOKEN,
   feeJar: FEE_JAR,
+  oxideWithdrawer: OXIDE_WITHDRAWER,
 } as OxideEnvTuple
+/** The rail that pays the burn's batch and its release request. */
+const SPONSOR = relaySponsor()
+/** What the rail has left to pay a batch. */
+const allowance = { spendable: SPONSOR.allowance }
 const assetOn = (tuple: Partial<OxideEnvTuple> = {}): SpotAsset => ({
   id: "eth",
   kind: "spot",
@@ -108,38 +115,27 @@ const assetOn = (tuple: Partial<OxideEnvTuple> = {}): SpotAsset => ({
 })
 
 const REQUEST: InvestWithdrawRequest = { asset: "eth", amount: CAP, recipient: RECIPIENT }
-/** A quote reviewed before the deployment changed under it. */
-const REVIEWED: InvestWithdrawQuote = {
-  amount: CAP,
-  networkFee: 33n,
-  relayerFloor: 30n,
-  protocolFee: FEE,
-  receives: CAP - 33n - FEE,
-}
+/** The quote of {@link REQUEST}, as its review showed it. */
+const REVIEWED: InvestWithdrawQuote = { amount: CAP, protocolFee: FEE, receives: CAP - FEE }
 const CLEARS: AddressScreener = { screen: async () => ({ compliant: true }) }
 const BLOCKS: AddressScreener = { screen: async () => ({ compliant: false }) }
 
 /**
- * An Ethereum whose ETH/USD feed answers, whose executor's simulated release runs, and whose
- * account factory predicts {@link ACCOUNT}.
+ * An Ethereum whose executor's simulated release runs, whose account factory predicts
+ * {@link ACCOUNT}, and whose fees a release request's quote reads.
  */
 function fakeL1() {
-  const now = 1_800_000_000n
   const balanceSlot = 3n
+  const relay = relayL1(ACCOUNT).client
   const readContract = async (read: {
     functionName: string
     args?: readonly unknown[]
     stateOverride?: StateOverride
   }) => {
     switch (read.functionName) {
-      case "latestRoundData":
-        return [0n, 2_000n * 10n ** 8n, 0n, now, 0n]
-      case "decimals":
-        return 8
-      case "getCurrentBlockTimestamp":
-        return now
       case "predictAccountAddress":
-        return ACCOUNT
+      case "getEthPerFeeAsset":
+        return relay.readContract(read as never)
       case "balanceOf": {
         const slot = mappingSlot(read.args![0] as Address, balanceSlot)
         const held = read.stateOverride?.[0]?.stateDiff?.find((entry) => entry.slot === slot)
@@ -150,13 +146,11 @@ function fakeL1() {
     }
   }
   return {
-    getChainId: async () => 1,
+    ...relay,
     readContract,
     multicall: ({ contracts }: { contracts: Parameters<typeof readContract>[0][] }) =>
       Promise.all(contracts.map(readContract)),
     simulateBlocks: async () => [{ calls: [{ status: "success", gasUsed: 150_000n }] }],
-    getBlock: async () => ({ number: 7n, baseFeePerGas: parseGwei("10"), timestamp: now }),
-    estimateMaxPriorityFeePerGas: async () => parseGwei("1"),
   }
 }
 
@@ -184,7 +178,7 @@ function chainOf({ assets = [assetOn()], executor = EXECUTOR }: Over = {}) {
       txAmountCap: () => CAP,
       tokenMetadata: () => ({ symbol: "WETH", decimals: 18 }),
       tokenImmutablesOf: () => ({ portal: PORTAL }),
-      portalDomain: () => ({ l1Portal: PORTAL }),
+      portalDomain: () => portalDomain(PORTAL),
       teeSignerOfToken: async () => ({}),
       withdrawalRails: () => null,
       l1Client: () => l1,
@@ -206,6 +200,7 @@ interface Burn {
 
 /** A signed-in session on a page whose deployment holds the investing asset. */
 function open(over: Over = {}) {
+  allowance.spendable = SPONSOR.allowance
   const sent: Burn[] = []
   const token = {
     setTeeSigner: () => {},
@@ -235,11 +230,17 @@ function open(over: Over = {}) {
       if (l2Token !== L2_TOKEN) throw new Error("no token service for " + l2Token)
       return fixed("investToken", token)
     },
-    sponsors: { ...page.sponsors, context: async () => ({ fpcAddress: {}, policy: {} }) },
+    sponsors: { ...page.sponsors, context: async () => SPONSOR },
   })
   void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
-  const node = { getTxReceipt: async () => ({ blockNumber: BURN_BLOCK }) }
-  const wallet = { networkId: "0xnet", node, pxe: {} }
+  const node = releaseNode({ getTxReceipt: async () => ({ blockNumber: BURN_BLOCK }) })
+  const wallet = {
+    networkId: "0xnet",
+    node,
+    pxe: {},
+    advance: async () => {},
+    ...allowanceReads(() => allowance.spendable),
+  }
   const account = { getAddress: () => USER }
   const values = { wallet, account, contractService: {}, token: {} }
   const session = openTestSession(values) as unknown as InvestWithdrawSession &
@@ -253,7 +254,7 @@ function open(over: Over = {}) {
     quote: (amount = REQUEST.amount) => session.investWithdrawQuote({ ...REQUEST, amount }).read(),
     withdraw: (reviewed: InvestWithdrawQuote) =>
       submitInvestWithdrawal(
-        { session, screener, quotes: session.investWithdrawQuote },
+        { session, screener },
         { ...REQUEST, amount: reviewed.amount },
         reviewed,
         "ETH",
@@ -283,34 +284,26 @@ afterEach(() => {
 })
 
 describe("investWithdrawQuotes", () => {
-  const quotes = () =>
-    investWithdrawQuotes(testQuery(), { chain: chainOf(), config: { l1ChainId: 1 } })
+  const quotes = () => investWithdrawQuotes(testQuery(), { chain: chainOf() })
 
-  it("quotes the relayer's floor, a network fee with a margin over it, the protocol fee, and what both leave", async () => {
-    const quote = await quotes()(REQUEST).read()
-
-    expect(quote.relayerFloor).toBeGreaterThan(0n)
-    expect(quote).toEqual({
+  it("quotes the protocol fee and what it leaves the recipient, with no fee for the network", async () => {
+    expect(await quotes()(REQUEST).read()).toEqual({
       amount: REQUEST.amount,
-      networkFee: withTipMargin(quote.relayerFloor),
-      relayerFloor: quote.relayerFloor,
       protocolFee: FEE,
-      receives: REQUEST.amount - withTipMargin(quote.relayerFloor) - FEE,
+      receives: REQUEST.amount - FEE,
     })
   })
 
-  it("refuses an amount its fees leave nothing of, naming the fees", async () => {
+  it("refuses an amount its fee leaves nothing of, naming the fee", async () => {
     const quote = quotes()
-    const { networkFee, protocolFee } = await quote(REQUEST).read()
-    const fees = networkFee + protocolFee
 
-    const refused: unknown = await quote({ ...REQUEST, amount: fees })
+    const refused: unknown = await quote({ ...REQUEST, amount: FEE })
       .read()
       .catch((error: unknown) => error)
 
     expect(refused).toMatchObject({ code: "move.tipsExceedAmount" })
-    expect(tipsOf(refused)).toBe(fees)
-    expect((await quote({ ...REQUEST, amount: fees + 1n }).read()).receives).toBe(1n)
+    expect(tipsOf(refused)).toBe(FEE)
+    expect((await quote({ ...REQUEST, amount: FEE + 1n }).read()).receives).toBe(1n)
   })
 })
 
@@ -332,31 +325,32 @@ describe("the rail an unwrap runs on", () => {
 })
 
 describe("submitInvestWithdrawal", () => {
-  it("burns the amount to the executor: the reviewed fees to the relayer and the fee jar, the rest unwrapped to the recipient", async () => {
+  it("burns the amount to the executor: the fee to the fee jar, the rest unwrapped to the recipient, and no tip to a relayer", async () => {
     const { session, sent, quote, withdraw } = open()
-    const fresh = await quote()
-    // Reviewed at a network fee a little over what a quote asks now.
-    const reviewed = { ...fresh, networkFee: fresh.networkFee + 5n }
 
-    const record = await withdraw(reviewed)
+    const record = await withdraw(await quote())
 
     const { burn, tuple, operation, executor, payload } = routeOf(sent)
     expect(burn).toMatchObject({ pays: EXECUTOR.address, amount: REQUEST.amount })
     expect(operation.amount).toBe(REQUEST.amount)
-    expect(payload.relayerTip).toBe(reviewed.networkFee)
+    expect(operation.proverTip).toBe(0n)
+    expect(payload.relayerTip).toBe(0n)
     expect(payload.transfers).toEqual([{ amount: FEE, recipient: FEE_JAR }])
     expect(decodeExecutorUnwrap(payload, FEE_JAR)).toEqual({ recipient: RECIPIENT, fee: FEE })
     // The sdk's bound on a multi-step burn, on the deployment the burn names.
     expect(tuple.l2Token).toBe(L2_TOKEN)
     const route = { executor: getAddress(operation.executor.toString()), payload }
     expect(() => assertRouteOnExecutor(route, executor, tuple.feeJar as Address)).not.toThrow()
+    // Its batch asks for the release on the asset's own portal, at no latency tip.
+    expect(burn.withdrawal.release.domain).toEqual(portalDomain(PORTAL))
+    expect(burn.withdrawal.release.latency).toBeUndefined()
 
-    expect(await session.withdrawals.get(record.localId)).toMatchObject({
+    const stored = (await session.withdrawals.get(record.localId))!
+    expect(stored).toMatchObject({
       phase: "l2_mined",
       l2TxHash: L2_TX,
       recipient: RECIPIENT,
       rawAmount: REQUEST.amount.toString(),
-      relayerTip: reviewed.networkFee.toString(),
       withdrawalFee: FEE.toString(),
       deployment: { portal: PORTAL, l2Token: L2_TOKEN, executor: EXECUTOR.address },
       executorUnwrap: {
@@ -364,6 +358,7 @@ describe("submitInvestWithdrawal", () => {
         nonce: expect.stringMatching(/^0x[0-9a-f]{64}$/),
       },
     })
+    expect(stored.relayerTip).toBeUndefined()
   })
 
   it("opens the burn's recovery to the wallet's Oxide account, under a salt its record's nonce rebuilds", async () => {
@@ -377,33 +372,15 @@ describe("submitInvestWithdrawal", () => {
     )
   })
 
-  // Each reviewed quote sits at the relayer's floor now, less `underFloor`, with its protocol fee
-  // `feeOff` what the deployment takes now.
-  it.each([
-    { name: "a relayer that now takes more than the reviewed fee", underFloor: 1n, feeOff: 0n },
-    { name: "a protocol fee that rose since the review", underFloor: 0n, feeOff: -1n },
-    { name: "a protocol fee that fell since the review", underFloor: 0n, feeOff: 1n },
-  ])("sends $name back to the review, before anything is sent", async ({ underFloor, feeOff }) => {
+  it("refuses a burn whose release request the allowance cannot pay, before anything is sent", async () => {
     const { quote, withdraw, expectNothingSent } = open()
-    const fresh = await quote()
-    const reviewed = {
-      ...fresh,
-      networkFee: fresh.relayerFloor - underFloor,
-      protocolFee: fresh.protocolFee + feeOff,
-    }
+    const reviewed = await quote()
+    allowance.spendable = 1n
 
-    await expect(withdraw(reviewed)).rejects.toMatchObject({ code: "move.quoteChanged" })
+    await expect(withdraw(reviewed)).rejects.toMatchObject({
+      code: "sponsorship.allowanceExhausted",
+    })
     await expectNothingSent()
-  })
-
-  it("burns at the reviewed network fee while the relayer's floor is within it, though a quote now asks more", async () => {
-    const { sent, quote, withdraw } = open()
-    const fresh = await quote()
-
-    const record = await withdraw({ ...fresh, networkFee: fresh.relayerFloor })
-
-    expect(routeOf(sent).payload.relayerTip).toBe(fresh.relayerFloor)
-    expect(record.relayerTip).toBe(fresh.relayerFloor.toString())
   })
 
   it.each<[string, Over, bigint, string]>([
@@ -428,30 +405,28 @@ describe("openInvestWithdrawFlow", () => {
   /** The sheet's flow at its review, and what it told the sheet. */
   function sheet() {
     const opened = open()
-    const requote = vi.fn()
     const failed = vi.fn()
     const flow = openInvestWithdrawFlow(opened.session, () => ({
       screener: opened.screener,
       symbol: "ETH",
-      requote,
       cancelled: () => false,
       failed,
     }))
-    return { ...opened, flow, requote, failed }
+    return { ...opened, flow, failed }
   }
 
-  it("prices the withdrawal again and returns to the review, saying so, when the reviewed quote no longer covers the fees", async () => {
-    const { flow, quote, requote, failed, expectNothingSent } = sheet()
+  it("returns to the review and reports a burn that did not go out", async () => {
+    const { flow, quote, failed, expectNothingSent } = sheet()
     const fresh = await quote()
+    allowance.spendable = 1n
     flow.review()
 
-    expect(await flow.confirm(REQUEST, { ...fresh, networkFee: fresh.relayerFloor - 1n })).toBe(
-      false,
-    )
+    expect(await flow.confirm(REQUEST, fresh)).toBe(false)
 
-    expect(requote).toHaveBeenCalledTimes(1)
-    expect(failed).not.toHaveBeenCalled()
-    expect(flow.state.get()).toEqual({ phase: "review", requoted: true })
+    expect(failed).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "sponsorship.allowanceExhausted" }),
+    )
+    expect(flow.state.get()).toEqual({ phase: "review" })
     await expectNothingSent()
   })
 

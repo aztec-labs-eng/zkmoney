@@ -2,7 +2,8 @@
 /**
  * A fresh-browser sign-in into an account whose registration broadcast landed but never settled: the
  * account record that broadcast wrote names the tag, the fee and the salt, so the sign-in picks the
- * registration up at the address that broadcast published, with either passkey, and owes nothing.
+ * registration up at the address that broadcast published, with either passkey, and files that
+ * broadcast as landed.
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex, PublicClient } from "viem"
@@ -32,7 +33,9 @@ import {
 } from "../../support/freshBrowserSignIn"
 import { recoveryLogsHolding } from "../../support/recoveryLogs"
 import { EXECUTOR } from "../../support/executor"
-import { fakeReads } from "../../support/fakeReads"
+import { assignReads, fakeReads } from "../../support/fakeReads"
+import { relaySponsor } from "../../support/relayBatches"
+import { OXIDE_WITHDRAWER, portalDomain, releaseL1, releaseNode } from "../../support/releaseReads"
 import { setIdentity } from "../../support/identity"
 import { leaveTestPage, seedDeviceKeys, testCore } from "../../support/page"
 import { openTestSession } from "../../support/session"
@@ -58,6 +61,7 @@ const {
   createRegistrationSipaDeriver,
   credentialIdToMetadata,
   deriveRegistrationAddress,
+  fixed,
   isTicketSignup,
   loadRecords,
   recoverySecret,
@@ -310,19 +314,25 @@ describe("a sign-in into an unfinished registration restores it from the account
         r1Key: keyOf(up.root.pubkey),
         credentialId: up.root.credentialId,
         backup: { pubkey: keyOf(up.backup.pubkey) },
-        // The broadcast that wrote the record published this address: nothing broadcasts again.
+        // The broadcast that wrote the record published this address: it is not published again.
         broadcast: true,
         tagConfirmed: true,
       })
       expect(result.restored).toEqual(restored)
-      // The deposit sync watches the address, and no broadcast is owed on it.
+      // The deposit sync watches the address. Its broadcast is filed as landed and unfunded, so
+      // the funding owes it again and this browser requests the sweep.
       const deposit = await sipaDeposits.get(up.original.derivation.sipaAddress)
       expect(deposit).toMatchObject({
         phase: "broadcast",
         registrationFee: SIGNED_FEE.toString(),
         messageSecret: up.original.derivation.sharedSecretSalt,
+        broadcast: {
+          kind: "registration",
+          source: { type: "registration", account: up.owner },
+          state: "landed",
+        },
       })
-      expect(deposit?.broadcast).toBeUndefined()
+      expect(deposit?.broadcast?.fundedAt).toBeUndefined()
     },
   )
 
@@ -435,10 +445,11 @@ describe("a sign-in into an unfinished registration restores it from the account
     if (result.entered || result.reason !== "unclaimed") throw new Error("not unclaimed")
     // The identity the sign-in saves as it enters the wallet.
     await setIdentity({ handle: "alice", address: ADDR, pending: true })
+    assignReads(result.session.page.chain, { oxideTuple: async () => TUPLE })
     const target = registrationDepositTarget(result.session)
     const stop = target.subscribe(() => undefined)
     await flush()
-    // The broadcast that wrote the record published the address, so nothing withholds it.
+    // Published by the broadcast that wrote the record, and minted here, so nothing withholds it.
     expect(target.get()).toMatchObject({
       kind: "registration",
       address: {
@@ -536,18 +547,26 @@ describe("a restored registration keeps the terms it was signed on", () => {
         account,
         session: {
           registrations: result.session.registrations,
+          sipaDeposits: result.session.sipaDeposits,
+          wallet: fixed("wallet", { node: releaseNode({}) }),
           page: {
             now: () => now,
             chain: fakeReads({
-              oxideTuple: async () => ({ ...TUPLE, bridgeKey: "dai", feeJar: FEE_JAR }),
+              oxideTuple: async () => ({
+                ...TUPLE,
+                bridgeKey: "dai",
+                feeJar: FEE_JAR,
+                oxideWithdrawer: OXIDE_WITHDRAWER,
+              }),
               multiStepExecutor: async () => EXECUTOR,
-              l1Client: () => publicClient,
+              l1Client: () => releaseL1(sipa as Address),
+              portalDomain: async () => portalDomain(TUPLE.portal),
             }),
           },
         },
       } as never,
       20n * 10n ** 18n,
-      true,
+      relaySponsor({ railId: 2 }),
       now,
     )
     // The burn pays the address through the deployment's executor.

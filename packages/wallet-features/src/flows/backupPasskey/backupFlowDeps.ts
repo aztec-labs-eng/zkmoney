@@ -49,6 +49,8 @@ import {
   type PageChainCore,
   type SponsorParts,
   INTENTS_PER_SIGNATURE,
+  assertReleaseCovered,
+  releaseCharge,
 } from "@obsidion/front-core/headless"
 import {
   RAIL_REGISTERED,
@@ -74,7 +76,6 @@ import {
   type BackupPasskeyAdd,
   type CommitSecretInput,
   type FundingAmount,
-  type BackupRotationTuple,
   type ObsidionAccount,
   type ObsidionWallet,
   type PersistedRotation,
@@ -108,6 +109,7 @@ import {
   burnSettlement,
   noteSponsoredMine,
   runBurn,
+  settlementRecord,
   type BurnSession,
 } from "../withdraw/withdrawGateway"
 import { readBackupAddTakesMs, type SpeedupPage } from "./backupAddTime"
@@ -146,7 +148,7 @@ const WALLET_LIFE = crypto.randomUUID()
 /** What the deposit address holds once a withdrawal of `withdrawn` is released, after its charges. */
 export function depositedAmount(live: FundingAmount, withdrawn: bigint): bigint {
   const b = live.breakdown
-  return withdrawn - b.withdrawalFee - b.proverTip - b.relayerTip
+  return withdrawn - b.withdrawalFee - b.proverTip
 }
 
 /**
@@ -445,9 +447,11 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
     const { fee: withdrawalFee } = await directPayout(chain, envTuple)
     return reads.fundingAmount(client, { tuple, withdrawalFee, proverTip })
   }
-  /** The block the flow counts on: the settled depth behind the tip, read fresh each time. */
+  /** The L1 head, read fresh each time: viem keeps an answer for its polling interval. */
+  const l1Head = () => client.getBlockNumber({ cacheTime: 0 })
+  /** The block the flow counts on: the settled depth behind the tip. */
   const settledBlock = async () => {
-    const head = await client.getBlockNumber()
+    const head = await l1Head()
     const block = await client.getBlock({ blockNumber: settledBlockNumber(head) })
     return { number: Number(block.number), hash: block.hash }
   }
@@ -501,7 +505,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
         "no signed rotation to read the deposit address for",
       )
     }
-    const head = await client.getBlockNumber()
+    const head = await l1Head()
     const { observed } = await reads.observeSipas(client, {
       portals: [tuple.portal],
       tokens: [tuple.token],
@@ -672,24 +676,27 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
         sipaFactory: sipaFactoryOf(tuple.generation, OxideSipaIntent.AddPasskey),
         metadataRegistry: tuple.metadataRegistry,
       }),
-    // The sweep runs over what the deposit address holds once the saved funding is released, less
-    // the route's charges read live, with the tip the funding carried.
+    // The sweep runs as the deployment's RelayExecutor calls it, over what the deposit address
+    // holds once the saved funding is released, less the route's charges read live, with the tip
+    // the funding carried.
     route: async (rotation) => {
       try {
         const plan = (await store.get(owner))?.plan
         const live = await liveFunding(BigInt(plan?.proverTip ?? 0))
         const funding = sweepFunding(live, plan?.fundingAmount)
         if (funding === undefined) return "route"
-        const operation = await reads.buildBackupSweep(
+        const call = await reads.buildBackupSweep(
           client,
           await rotationIntent(rotation),
           rotation.signature,
           tuple,
+          requireTupleField(envTuple, "feeJar") as Address,
         )
-        await simulateSweep(reads, client, tuple, {
-          operation,
-          owner,
+        await reads.simulateBackupSweep(client, {
+          call,
+          relayExecutor: requireTupleField(envTuple, "relayExecutor") as Address,
           sipa: rotation.sipa,
+          token: tuple.token,
           funding,
         })
         return "ok"
@@ -704,7 +711,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
       isSettled: async ({ blockNumber, blockHash }) => {
         const [at, head] = await Promise.all([
           client.getBlock({ blockNumber: BigInt(blockNumber) }),
-          client.getBlockNumber(),
+          l1Head(),
         ])
         return at.hash === blockHash && settledBlockNumber(head) >= BigInt(blockNumber)
       },
@@ -798,7 +805,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
             reads.readSpendShape,
           ),
         ),
-        client.getBlockNumber(),
+        l1Head(),
         linksOf(keys.account.getAddress().toString()).then(({ open }) => open),
       ])
       const { rotation } = prepared
@@ -901,9 +908,17 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
         tokenService.fetchTokenInformation(),
         tokenMetadata({ chain }, bridgeUnderlying(envTuple) as Address),
         sponsorDeps.session.page.sponsors.context(sponsorDeps, RAIL_REGISTERED),
-        burnSettlement(chain, envTuple, sipa as Address),
+        burnSettlement(session, envTuple, sipa as Address, { proverTip }),
       ])
-      const { withdrawal, withdrawalFee, relayerTip, deployment } = settlement
+      const { withdrawal } = settlement
+      const recipient = EthAddress.fromString(sipa)
+      const burn = { from: keys.account.getAddress(), recipient, amount }
+      // Before the passkey: a funding the allowance cannot release leaves nothing behind.
+      await assertReleaseCovered(
+        sponsorDeps,
+        sponsor,
+        releaseCharge(wallet, sponsor, envTuple, burn, withdrawal),
+      )
       // A move that cannot be planned or built now is left to ask for its own approval later.
       const planned = await bestEffort("balance.unread", plannedMoves(amount))
       const moves =
@@ -969,33 +984,24 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
               recipientProvenance: "saved-recipient",
               amount: formatUnits(amount, token.decimals),
               rawAmount: amount.toString(),
-              relayerTip: relayerTip.toString(),
-              // What the add's cost is checked against: the release is the gross less these.
-              withdrawalFee: withdrawalFee.toString(),
-              ...(proverTip ? { proverTip: proverTip.toString() } : {}),
+              // Its fees are what the add's cost is checked against: the release is the gross less them.
+              ...settlementRecord(settlement),
               tokenSymbol: unit.symbol,
               tokenDecimals: token.decimals,
               phase: "submitting",
               startTime: session.page.now(),
-              deployment,
             },
             burn: () =>
-              tokenService.exitToL1PrivateSponsored(
-                EthAddress.fromString(sipa),
-                amount.toString(),
-                sponsor,
-                {
-                  userAccount: keys.account,
-                  useRawAmount: true,
-                  withdrawal,
-                  proverTip,
-                  operationId: op.operationId,
-                  onTxHash: (hash, meta) =>
-                    onTxHash(hash, meta, preauth?.sends.length ? preauth : undefined),
-                  alsoAuthorize: moves.slice(0, INTENTS_PER_SIGNATURE - 1).map((m) => m.intent),
-                  onAuthorized,
-                },
-              ),
+              tokenService.exitToL1PrivateSponsored(recipient, amount.toString(), sponsor, {
+                userAccount: keys.account,
+                useRawAmount: true,
+                withdrawal,
+                operationId: op.operationId,
+                onTxHash: (hash, meta) =>
+                  onTxHash(hash, meta, preauth?.sends.length ? preauth : undefined),
+                alsoAuthorize: moves.slice(0, INTENTS_PER_SIGNATURE - 1).map((m) => m.intent),
+                onAuthorized,
+              }),
           }),
       )
       if (!result) return
@@ -1110,25 +1116,4 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
       declined: front.declined,
     },
   }
-}
-
-function simulateSweep(
-  reads: Pick<BackupFlowReads, "simulateBackupSweep">,
-  client: PublicClient,
-  tuple: BackupRotationTuple,
-  args: {
-    operation: Awaited<ReturnType<typeof buildBackupSweep>>
-    owner: Address
-    sipa: Address
-    funding: bigint
-  },
-) {
-  return reads.simulateBackupSweep(client, {
-    operation: args.operation,
-    executor: tuple.operationExecutor,
-    sender: args.owner,
-    sipa: args.sipa,
-    token: tuple.token,
-    funding: args.funding,
-  })
 }

@@ -52,7 +52,7 @@ export interface SessionValues {
   accountRecord?: unknown
   contacts?: unknown
   backupRotations?: unknown
-  sweepFee?: unknown
+  registrationRowFee?: unknown
   registrationSchedule?: unknown
   receiveCodes?: unknown
   railPending?: unknown

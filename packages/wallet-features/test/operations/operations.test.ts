@@ -152,10 +152,7 @@ describe("runOperation", () => {
     expect(operationRecord("op-r")).toBeUndefined()
   })
 
-  it.each([
-    "Assertion failed: Gas settings exceed whitelist max_fee",
-    "Assertion failed: allowance exhausted",
-  ])(
+  it.each(["Assertion failed: cost above the allowance", "Assertion failed: allowance exhausted"])(
     "fails, not drops, a send whose screen handed off before proving began: %s",
     async (refusal) => {
       const failed = runOperation(

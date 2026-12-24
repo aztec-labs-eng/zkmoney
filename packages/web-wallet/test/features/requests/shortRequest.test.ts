@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
   TxInFlightError,
@@ -16,13 +15,11 @@ import {
   RAIL_REGISTERED,
   bundledLinkLocator,
   bytesToBase64Url,
-  claimFpcSponsoredFee,
-  getHardcodedArtifact,
+  claimFpcBatchTerms,
   LinkKind,
-  linkAnnounceInteraction,
-  loadClaimFpcPolicy,
   MAX_LINK_PAYLOAD_BYTES,
   randomLinkKey,
+  type ClaimFpcGateWitness,
 } from "@obsidion/sdk"
 import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import {
@@ -31,6 +28,7 @@ import {
   publishCode,
 } from "@obsidion/wallet-features/flows/requests/shortRequest"
 import { requestAmountLabel } from "../../../src/ui/parts/format"
+import { claimFpcConfig, fpcArtifact } from "../../support/claimFpcConfig"
 import { operationEntry, operationRecord } from "../../support/operations"
 import { openTestSession } from "../../support/session"
 import { checksHolding } from "../../support/sponsors"
@@ -44,33 +42,13 @@ const USER = AztecAddress.fromStringUnsafe(`0x${"0b".repeat(32)}`)
 const PAYER = AztecAddress.fromStringUnsafe(`0x${"0d".repeat(32)}`)
 const TX = `0x${"0c".repeat(32)}`
 const REQUEST = "0x0a1b"
-const BY_ANY_ROOT = "0x132c3179e1b98a786a84be2824a607a50271804d108870905f64b3e80fb5e141"
-const ZERO = `0x${"00".repeat(32)}`
 
-/** The deployment's ClaimFPC with one open rail, gated by a NameClaim, and the bundled locator. */
+/** The deployment's ClaimFPC, and the bundled locator. */
 const contractService = {
   ...bundledLinkLocator,
   getConfiguredClassId: () => undefined,
-  getContractRecord: async () => ({
-    address: FPC,
-    meta: {
-      policyManifest: {
-        version: 2,
-        depth: 6,
-        rails: [
-          {
-            name: RAIL_REGISTERED,
-            gate: "nameClaim",
-            policy: {
-              root: BY_ANY_ROOT,
-              entries: [{ kind: 4, target: ZERO, selector: ZERO, maxFee: "20160000000000000000" }],
-            },
-          },
-        ],
-      },
-    },
-  }),
-  getArtifactForContract: () => getHardcodedArtifact(DEFAULT_CONTRACTS.claimFpc),
+  getContractRecord: async () => ({ address: FPC, meta: { config: claimFpcConfig } }),
+  getArtifactForContract: async () => fpcArtifact,
 }
 
 const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
@@ -93,6 +71,8 @@ function fakeWallet(send: (options: WalletSendOptions) => Promise<void> = async 
     },
     node: { getTxReceipt: async () => Promise.reject(new Error("no receipt")) },
     registerSender: async () => {},
+    // The FPC's `store_config`, which returns nothing.
+    executeUtility: async () => ({ result: [], offchainEffects: [] }),
     sendTx: async (payload: never, options: WalletSendOptions & Record<string, unknown>) => {
       sent.push({ payload, options })
       await send(options)
@@ -107,7 +87,15 @@ const landing =
   (options: WalletSendOptions) =>
     sendLikeTheWallet(options, TX, land)
 
-const subscriptionKey = `${USER.toString()}|${FPC.toString()}|0`
+/** A NameClaim gate's witness, whose values no test here checks. */
+const GATE: ClaimFpcGateWitness = {
+  kind: "nameClaim",
+  nameHash: new Uint8Array(32).fill(0x0d),
+  account: new Uint8Array(20).fill(0x0c),
+  r: new Fr(5n),
+  deadline: new Uint8Array(32).fill(1),
+  claimSig: new Uint8Array(64).fill(0x0e),
+}
 const bytes = Uint8Array.from([1, 2, 3])
 
 let session: Session
@@ -160,21 +148,12 @@ describe("announceLink", () => {
     const key = randomLinkKey()
     await announceLink(depsOver(wallet), LinkKind.Request, key, [bytes], op)
 
-    const { rail } = await loadClaimFpcPolicy(contractService as never, RAIL_REGISTERED)
-    const announce = await linkAnnounceInteraction(
-      wallet as never,
-      contractService as never,
-      LinkKind.Request,
-      key,
-      bytes,
-    )
     const [{ payload, options }] = sent
     expect(payload.calls.map((call) => call.name)).toEqual(["sponsor"])
     expect(options).toEqual({
       from: NO_FROM,
       sendMessagesAs: USER,
       additionalScopes: [USER],
-      fee: claimFpcSponsoredFee(rail.policy, (await announce.request()).calls),
       operationId: "op-1",
       onTxHash: op.sent,
     })
@@ -196,27 +175,31 @@ describe("announceLink", () => {
     )
 
     const [{ payload, options }] = sent
-    // The FPC's `user` is `sponsor`'s last argument.
-    expect(payload.calls[0]!.args.at(-1)).toEqual(PAYER.toField())
+    expect(claimFpcBatchTerms(payload.calls[0] as never).user).toEqual(PAYER)
     expect(options).toMatchObject({ sendMessagesAs: USER, additionalScopes: [PAYER, USER] })
   })
 
   it("folds the subscribe into the tx when the account holds none, then reads it as held", async () => {
     session.subscriptionChecks = checksHolding(false)
-    await session.nameClaims.put({
-      address: USER.toString(),
-      handle: "bo",
-      nameHash: `0x${"0d".repeat(32)}`,
-      signature: `0x${"0e".repeat(65)}`,
-      nonce: "1",
-      deadline: "2",
-    })
     const { wallet, sent } = fakeWallet()
-    await announceLink(depsOver(wallet), LinkKind.Request, randomLinkKey(), [bytes], handle())
+    const deps = depsOver(wallet)
+    // Building the gate's witness is the context's job: the rail's sponsor opens with a stand-in.
+    const { sponsor } = await session.page.sponsors.rail(deps, RAIL_REGISTERED)
+    const context = async () => ({ ...sponsor, subscribe: { gate: GATE } })
+    const page = { ...session.page, sponsors: { ...session.page.sponsors, context } }
+    const opening = Object.assign(Object.create(session), { page })
+    await announceLink(
+      { ...deps, session: opening },
+      LinkKind.Request,
+      randomLinkKey(),
+      [bytes],
+      handle(),
+    )
     expect(sent.map(({ payload }) => payload.calls[0]!.name)).toEqual(["subscribe"])
+    const opened = `${USER.toString()}|${FPC.toString()}|${sponsor.railId}`
     expect(
       await session.subscriptionChecks
-        .held({ toString: () => subscriptionKey, read: async () => false })
+        .held({ toString: () => opened, read: async () => false })
         .read(),
     ).toBe(true)
   })

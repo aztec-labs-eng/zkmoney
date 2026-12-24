@@ -572,7 +572,7 @@ export function MigrationDetectionMount({
             ),
             historic: source,
             current: destination,
-            // An old version's run moves only funds, and waits for the registration run.
+            // An old version's run moves only funds: the registration run updates the account.
             ...(isCurrent(source) ? {} : { recoveryOnly: true }),
           },
           observing.signal,
@@ -1876,8 +1876,8 @@ export function MigrationDetectionMount({
             // As in a queue, a stop while preparing is the user's: nothing was sent.
             stopped(prepared)
             if (!prepared) return prepared
-            // The send pass can wait for the subsidy or for the registration run's
-            // sponsorship. Thus it is not a user flow, and each send is a background step.
+            // The send pass can wait until the rail pays again. Thus it is not a user flow, and
+            // each send is a background step.
             const record = await runMetadataMigration(migration.controller, {
               ...progress,
               beforeApproval: undefined,

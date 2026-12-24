@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { WITHDRAWAL_FEES } from "@obsidion/core/constants"
 import { CLAIM_STASH_KEY, fixed, peekTicketSignup, stashTicketSignup } from "@obsidion/front-core"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
 import type { WebWalletConfig } from "../../../../src/config/env"
@@ -25,10 +26,10 @@ const keys = {
 
 const config = { accountServiceUrl: "http://127.0.0.1:5060" } as WebWalletConfig
 const wallet = { wallet: true } as never
-// The active executor's withdrawal fee: 0.1 DAI.
+// The active executor's withdrawal fee: 0.2 DAI.
 const device = {
   page: {
-    chain: { activeWithdrawalExecutor: answered({ fee: 10n ** 17n }) },
+    chain: { activeWithdrawalExecutor: answered({ fee: WITHDRAWAL_FEES.dai }) },
     platform: { storage: { tabStash } },
   },
   contractService: fixed("contractService", {}),
@@ -70,8 +71,8 @@ describe("redeemLinkedGoldenTicket", () => {
         covers: (amount: bigint, advertised?: { fee: bigint; min: bigint }) => Promise<boolean>
       }) => {
         const advertised = { fee: DAI / 2n, min: 0n }
-        // 0.5 fee + 0.01 remainder + 0.1 executor fee + 0.1 relayer = 0.71 DAI. No prover tip: gas
-        // never fails a link here.
+        // 0.5 fee + 0.01 remainder + 0.2 withdrawal fee = 0.71 DAI. No prover tip: gas never fails
+        // a link here.
         expect(await args.covers((71n * DAI) / 100n, advertised)).toBe(false)
         expect(await args.covers((71n * DAI) / 100n + 1n, advertised)).toBe(true)
         // An unadvertised schedule prices nothing, so nothing is spent on it.

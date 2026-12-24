@@ -36,8 +36,8 @@ export const backgroundSend =
 /**
  * Runs a queue as one listed operation: the bell shows it and it keeps the tab until it ends. Only
  * the prepare pass, which asks for the approvals, is a user flow. The send pass can wait for a long
- * time, for example until another run registers the account, so it is not a user flow, and it sends
- * each transaction through {@link backgroundSend}.
+ * time, for example until the rail pays again, so it is not a user flow, and it sends each
+ * transaction through {@link backgroundSend}.
  */
 export function runGatedMigrationQueue<T extends MigrationQueueJob>(
   session: GatedSession,

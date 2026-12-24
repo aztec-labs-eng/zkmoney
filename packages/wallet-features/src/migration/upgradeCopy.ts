@@ -23,7 +23,7 @@ export const upgradePhaseLabel: Record<MetadataMigrationPhase, string> = {
   needsApproval: "Your upgrade needs your approval",
 }
 
-/** Why a waiting run waits, in the subsidy's words; undefined while it waits for registration. */
+/** Why a waiting run waits; undefined while it waits for registration. */
 export function upgradeWaitText(record: MetadataMigrationRecord | null): string | undefined {
   if (record?.phase !== "waiting" || !record.waitReason?.length) return undefined
   return record.waitReason

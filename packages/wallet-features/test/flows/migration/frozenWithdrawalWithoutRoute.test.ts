@@ -25,7 +25,7 @@ const SOURCE = addr("51")
 const DESTINATION = addr("de")
 const DAI = addr("da")
 const RECIPIENT = addr("12")
-/** The user's own L1 wallet, which sends each refund and takes its tip. */
+/** The user's own L1 wallet, which sends each refund. */
 const OWN_WALLET = addr("7a")
 const TX_HASH = `0x${"aa".repeat(32)}` as `0x${string}`
 const REFUND_CALLDATA = "0xabcd"
@@ -43,8 +43,8 @@ const migrationFeature = {
   id: "fea-migration-dai",
   project: "migration",
   bridges: { destination: "brg-dai" },
-  contracts: { migrationExecutor: addr("e1"), migrationExecutorSubsidy: addr("5b") },
-  variables: { sourcePortal: SOURCE, payoutToken: DAI },
+  contracts: { migrationExecutor: addr("e1") },
+  variables: { sourcePortal: SOURCE },
 }
 
 const client = {
@@ -111,6 +111,7 @@ function fixture(features: unknown[]) {
       l1Client: () => client,
       l1MulticallClient: () => client,
       oxideDeployment: { read: async () => ({ deployment }) },
+      oxideEnv: { read: async () => ({ env: { namePortalRecipient: `0x${"0e".repeat(32)}` } }) },
       feeTokenBridgeTuple: { read: async () => current },
       retiredRollupSources: { read: async () => [historic] },
     },
@@ -133,11 +134,10 @@ function fixture(features: unknown[]) {
   const context = {
     destination: {
       portal: DESTINATION,
-      operationExecutor: addr("0e"),
       generation: { depositSIPAFactory: addr("f0") },
       rollupVersion: 6n,
     },
-    registered: { user: "0xuser" },
+    migration: { user: "0xuser" },
     owner: addr("0a"),
   }
   // The composer hands the host's source factory its context, as the front-core one does.
@@ -179,12 +179,22 @@ function fixture(features: unknown[]) {
 describe("a frozen v5 source with no migration feature on its destination", () => {
   it("opens for a withdrawal with the generation's refund runtime, symbol and decimals", async () => {
     const f = fixture([])
-    const exit = await openOldVersionExit(f.page as never, f.ws)
+    const exit = await openOldVersionExit(f.page as never, f.ws, OWN_WALLET)
 
     expect(exit).toMatchObject({ symbol: "DAI", decimals: 18 })
     expect((await exit.runtime.candidates({ fresh: true })).candidates).toEqual([NOTE, DEPOSIT])
     const next = await nextFrozenSelfRefund(exit.runtime, RECIPIENT)
     expect(next.refund).toMatchObject({ to: SOURCE, data: REFUND_CALLDATA })
+  })
+
+  it("only reads a source that was opened with nobody to submit its refunds", async () => {
+    const f = fixture([])
+    const exit = await openOldVersionExit(f.page as never, f.ws)
+
+    expect((await exit.runtime.candidates({ fresh: true })).candidates).toEqual([NOTE, DEPOSIT])
+    await expect(nextFrozenSelfRefund(exit.runtime, RECIPIENT)).rejects.toMatchObject({
+      code: "invariant",
+    })
   })
 
   it("refuses an upgrade before it builds the source's runtime", async () => {

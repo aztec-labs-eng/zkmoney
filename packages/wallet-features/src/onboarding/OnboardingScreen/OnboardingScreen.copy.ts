@@ -68,9 +68,6 @@ export default {
     uncovered: "This payment cannot cover the account deposit.",
     nameUncovered:
       "This payment cannot cover the name, so you deposit for it. The payment goes to your balance.",
-    feeChecking: "Still checking the network fee…",
-    feeUnread: "Couldn't check the network fee.",
-    tryAgain: "Try again",
   },
   /** Over Activate's spinner: the passkey exists, and the account is what is being made. */
   createAccount: "Create your account",

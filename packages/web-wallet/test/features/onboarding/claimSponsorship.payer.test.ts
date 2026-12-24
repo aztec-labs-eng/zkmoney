@@ -1,155 +1,213 @@
 // @vitest-environment node
 /**
- * Which account a sponsored batch names as its payer: the one the resolver returns when it holds
- * the rail's note, else the acting account on its own note, else the acting account subscribing.
+ * Which account pays for a sponsored batch when an account of the wallet holds the rail's allowance
+ * note, and what the batch does while the note cannot be read.
  */
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
-const { loadClaimFpcPolicy, registerSponsorFpc, hasClaimFpcSubscription } = vi.hoisted(() => ({
-  loadClaimFpcPolicy: vi.fn(),
-  registerSponsorFpc: vi.fn(),
-  hasClaimFpcSubscription: vi.fn(),
-}))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  claimFpcPolicySponsorsAnyCall: () => true,
-  loadClaimFpcPolicy,
-  registerSponsorFpc,
-  hasClaimFpcSubscription,
+  // The PXE seam: both ask the fake PXE the wallet carries.
+  registerSponsorFpc: async ({ pxe }: FakeWallet, sponsor: ClaimSponsorContext) => {
+    pxe.register(sponsor.fpcAddress)
+    return sponsor.fpcArtifact
+  },
+  hasClaimFpcAllowance: async (
+    { pxe }: FakeWallet,
+    fpc: AztecAddress,
+    _artifact: unknown,
+    user: AztecAddress,
+  ) => pxe.hasAllowance(fpc, user),
 }))
+
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
-  buildClaimSubscribeWitness,
-  type SponsorAccounts,
   claimSponsorContext,
+  claimSponsorRail,
+  createSubscriptionChecks,
   noteSubscribed,
+  pageSponsors,
+  type ClaimSponsorDeps,
 } from "@obsidion/front-core"
-import { openTestSession } from "../../support/session"
-import { seedDeviceKeys, closeTestSession } from "../../support/page"
-import { answered } from "../../support/query"
-import { RAIL_REGISTERED } from "@obsidion/sdk"
+import { RAIL_REGISTERED, type ClaimSponsorContext, type ObsidionAccount } from "@obsidion/sdk"
+import { claimFpcConfig } from "../../support/claimFpcConfig"
+import { testQuery } from "../../support/query"
 
-const RAIL = { railId: 1, name: RAIL_REGISTERED, gate: "nameClaim", policy: { root: "0xp" } }
-const REGISTERED = { name: "ClaimFPC:registered" }
+const FPC = AztecAddress.fromNumberUnsafe(0xf9c)
 
-/** The session's unlocked keys: its accounts sign with their provider, so the keys are theirs. */
-const SECRET = new Fr(0x5eedn)
-const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
-const sessionKeys = vi.fn(async () => ({ secretKey: SECRET, authProvider }))
-const TUPLE = { ensDomain: "zk.money" }
-const CLAIM = { signature: `0x${"11".repeat(65)}`, nonce: "1", deadline: "2" }
-
-const address = (s: string) => ({ toString: () => s })
-const account = (at: string) =>
-  ({ getAddress: () => address(at), getAuthProvider: () => authProvider } as never)
-let fpcSerial = 0
-
-/** One instance per case: a subscribed answer is memoized per (account, instance, rail). */
-async function setup(subscribed: string[], accounts: SponsorAccounts) {
-  vi.clearAllMocks()
-  const fpc = `0x${(0x1000 + ++fpcSerial).toString(16).padStart(64, "0")}`
-  loadClaimFpcPolicy.mockResolvedValue({ rail: RAIL, fpcAddress: address(fpc) })
-  registerSponsorFpc.mockResolvedValue(REGISTERED)
-  hasClaimFpcSubscription.mockImplementation(async (_w, _f, _a, user: { toString(): string }) =>
-    subscribed.includes(user.toString()),
-  )
-  await seedDeviceKeys({ storageId: "a1" })
-  const session = openTestSession()
-  const { nameClaims } = session
-  for (const { getAddress } of [accounts.payer, accounts.acting] as never as {
-    getAddress: () => { toString(): string }
-  }[])
-    await nameClaims.put({
-      address: getAddress().toString(),
-      handle: "tag",
-      ...CLAIM,
-    })
-  const sponsors = { ...session.page.sponsors, accounts: async () => accounts }
-  const chain = { ...session.page.chain, oxideTuple: answered(TUPLE) }
-  return {
-    session: Object.assign(Object.create(session), {
-      auth: { sessionKeys },
-      page: { ...session.page, sponsors, chain },
-    }),
-    wallet: {
-      pxe: {},
-      node: {},
-      atAnchor: async (read: () => Promise<unknown>) => ({ value: await read(), anchorBlock: 0 }),
-    },
-    account: accounts.acting,
-    contractService: { getArtifactForContract: vi.fn().mockResolvedValue({}) },
-  } as never
+/** The deployment's ClaimFPC. */
+const contractService = {
+  getContractRecord: async () => ({ address: FPC, meta: { config: claimFpcConfig } }),
+  getArtifactForContract: async () => ({ name: "ClaimFPC" }),
 }
 
-const askedFor = () => hasClaimFpcSubscription.mock.calls.map(([, , , user]) => user.toString())
+/** The session's unlocked keys: its own account signs with their provider. */
+const SECRET = new Fr(0x5eedn)
+const SESSION_PROVIDER = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
+
+function account(address: number, provider: object) {
+  const at = AztecAddress.fromNumberUnsafe(address)
+  return { getAddress: () => at, getAuthProvider: () => provider } as unknown as ObsidionAccount
+}
+
+/** The session's own account. */
+const OWN = account(0xacc1, SESSION_PROVIDER)
+/** An account of the wallet that another session's passkey signs for: the one a rotation left. */
+const PREVIOUS = account(0xacc2, {})
+
+/**
+ * The PXE as the allowance read uses it. It answers for a ClaimFPC only once that FPC is
+ * registered, and it sees a note once the wallet has advanced to the block that holds it.
+ */
+function fakePxe() {
+  const registered = new Set<string>()
+  const onChain = new Set<string>()
+  const synced = new Set<string>()
+  let interruption: (() => void) | undefined
+  const noteOf = (fpc: AztecAddress, user: AztecAddress) => `${fpc.toString()}|${user.toString()}`
+  return {
+    register: (fpc: AztecAddress) => void registered.add(fpc.toString()),
+    /** Lands `holder`'s allowance note in the chain's last block. */
+    mint: (holder: ObsidionAccount) => void onChain.add(noteOf(FPC, holder.getAddress())),
+    advance: () => onChain.forEach((note) => synced.add(note)),
+    /** Runs `during` inside the next allowance read. */
+    interruptRead: (during: () => void) => void (interruption = during),
+    async hasAllowance(fpc: AztecAddress, user: AztecAddress) {
+      if (!registered.has(fpc.toString())) throw new Error("the PXE holds no instance of the FPC")
+      const during = interruption
+      interruption = undefined
+      // The read is in flight by the time it is interrupted.
+      await Promise.resolve()
+      during?.()
+      return synced.has(noteOf(fpc, user))
+    },
+  }
+}
+
+function fakeWallet() {
+  const pxe = fakePxe()
+  return {
+    pxe,
+    node: {},
+    /** A fresh anchor advances the PXE to the chain head before the read. */
+    atAnchor: async <T>(read: () => Promise<T>, opts: { fresh?: boolean } = {}) => {
+      if (opts.fresh) pxe.advance()
+      return { value: await read(), anchorBlock: 0 }
+    },
+    /** The session's keys build its own account. */
+    createObsidionAccount: async () => OWN,
+  }
+}
+type FakeWallet = ReturnType<typeof fakeWallet>
+
+interface Batch {
+  acting: ObsidionAccount
+  /** The account the wallet names as the payer: the acting account unless a rotation left one. */
+  named?: ObsidionAccount
+  holders?: ObsidionAccount[]
+  locked?: boolean
+}
+
+function setup({ acting, named = acting, holders = [], locked = false }: Batch) {
+  const wallet = fakeWallet()
+  holders.forEach(wallet.pxe.mint)
+  const session = {
+    auth: {
+      sessionKeys: async () =>
+        locked ? undefined : { secretKey: SECRET, authProvider: SESSION_PROVIDER },
+    },
+    // The page has no chain: a batch that rides a held note reads nothing of L1.
+    page: { sponsors: { ...pageSponsors(), accounts: async () => ({ payer: named, acting }) } },
+    subscriptionChecks: createSubscriptionChecks(testQuery()),
+  }
+  const deps = { session, wallet, account: acting, contractService }
+  return { deps: deps as unknown as ClaimSponsorDeps, pxe: wallet.pxe }
+}
+
+/** Who pays a context's batch, and whether the batch opens the allowance. */
+const legs = ({ payer, subscribe }: ClaimSponsorContext) => ({
+  payer: payer?.toString(),
+  opens: subscribe !== undefined,
+})
+const paidBy = (payer?: ObsidionAccount) => ({
+  payer: payer?.getAddress().toString(),
+  opens: false,
+})
 
 describe("the payer of a sponsored batch", () => {
-  afterEach(closeTestSession)
+  it.each<[string, Batch, ObsidionAccount | undefined]>([
+    ["the acting account, on its own note", { acting: OWN, holders: [OWN] }, undefined],
+    [
+      "the account the wallet names, while it holds the note",
+      { acting: OWN, named: PREVIOUS, holders: [PREVIOUS, OWN] },
+      PREVIOUS,
+    ],
+    [
+      "the acting account on its own note, once the named account's is gone",
+      { acting: OWN, named: PREVIOUS, holders: [OWN] },
+      undefined,
+    ],
+    [
+      "another session's account on its own note, while this session is locked",
+      { acting: PREVIOUS, holders: [PREVIOUS], locked: true },
+      undefined,
+    ],
+    [
+      "the session's own account on its note, for an acting account it does not sign for",
+      { acting: PREVIOUS, holders: [OWN] },
+      OWN,
+    ],
+  ])("is %s", async (_, batch, pays) => {
+    const { deps } = setup(batch)
 
-  it("is the acting account on its own note when the payer's is gone", async () => {
-    const payer = account("0xpayer2")
-    const acting = account("0xacting2")
-    const sponsor = await claimSponsorContext(
-      await setup(["0xacting2"], { payer, acting }),
-      RAIL_REGISTERED,
-    )
-    expect(sponsor.payer).toBeUndefined()
-    expect(sponsor.subscribe).toBeUndefined()
-    expect(askedFor()).toEqual(["0xpayer2", "0xacting2"])
+    expect(legs(await claimSponsorContext(deps, RAIL_REGISTERED))).toEqual(paidBy(pays))
   })
 
-  it("is the acting account subscribing itself when neither holds a note", async () => {
-    const payer = account(`0x${"b3".repeat(32)}`)
-    const acting = account(`0x${"a3".repeat(32)}`)
-    const deps = await setup([], { payer, acting })
-    const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
-    expect(sponsor.payer).toBeUndefined()
-    // The leg carries the acting account's own NameClaim, bound to its address.
-    const witness = await buildClaimSubscribeWitness(
-      "tag",
-      { account: acting, secretKey: SECRET },
-      CLAIM as never,
-      { chain: { oxideTuple: answered(TUPLE) } } as never,
-    )
-    expect(sponsor.subscribe?.gate).toEqual({ kind: "nameClaim", ...witness })
+  it("fails as locked when no account holds the note and the session has no keys to open it", async () => {
+    const { deps } = setup({ acting: PREVIOUS, locked: true })
+
+    await expect(claimSponsorContext(deps, RAIL_REGISTERED)).rejects.toMatchObject({
+      code: "account.locked",
+    })
   })
 })
 
-/**
- * After a rotation, a subscribe by the one-key account fails its identity check: the L1 record names
- * the two-key account.
- */
-describe("a failed subscription read", () => {
-  afterEach(closeTestSession)
+describe("a note that cannot be read", () => {
+  const timeout = () => {
+    throw new Error("node timeout")
+  }
 
-  it("fails the batch instead of subscribing, and is read again next time", async () => {
-    const payer = account("0xpayer7")
-    const acting = account("0xacting7")
-    const deps = await setup(["0xpayer7"], { payer, acting })
-    hasClaimFpcSubscription.mockRejectedValueOnce(new Error("node timeout"))
-    await expect(claimSponsorContext(deps, RAIL_REGISTERED)).rejects.toMatchObject({
-      code: "sponsorship.unconfirmed",
-    })
-    expect(sessionKeys).not.toHaveBeenCalled()
-    expect((await claimSponsorContext(deps, RAIL_REGISTERED)).payer?.toString()).toBe("0xpayer7")
+  it("is still ridden by a session that has read it", async () => {
+    const { deps, pxe } = setup({ acting: OWN, holders: [OWN] })
+    await claimSponsorContext(deps, RAIL_REGISTERED)
+    pxe.interruptRead(timeout)
+
+    expect(legs(await claimSponsorContext(deps, RAIL_REGISTERED))).toEqual(paidBy())
   })
 
-  it("keeps a subscribe noted while it was being read", async () => {
-    const payer = account("0xpayer8")
-    const acting = account("0xacting8")
-    const deps = await setup([], { payer, acting })
-    const { session } = deps as { session: never }
-    hasClaimFpcSubscription.mockImplementationOnce(async (_wallet, fpcAddress) => {
-      await Promise.resolve() // the read is in flight
-      noteSubscribed({ session, account: payer }, fpcAddress, RAIL.railId)
-      throw new Error("node timeout")
+  it("fails the batch instead of opening the allowance, and is read again by the next one", async () => {
+    const { deps, pxe } = setup({ acting: OWN, named: PREVIOUS, holders: [PREVIOUS] })
+    pxe.interruptRead(timeout)
+
+    await expect(claimSponsorContext(deps, RAIL_REGISTERED)).rejects.toMatchObject({
+      code: "sponsorship.unconfirmed",
+    })
+    expect(legs(await claimSponsorContext(deps, RAIL_REGISTERED))).toEqual(paidBy(PREVIOUS))
+  })
+
+  it("keeps a subscribe that is noted while the read is in flight", async () => {
+    const { deps, pxe } = setup({ acting: OWN, named: PREVIOUS })
+    const { sponsor } = await claimSponsorRail(deps, RAIL_REGISTERED)
+    pxe.interruptRead(() => {
+      noteSubscribed(deps, { ...sponsor, payer: PREVIOUS.getAddress() })
+      timeout()
     })
     await expect(claimSponsorContext(deps, RAIL_REGISTERED)).rejects.toMatchObject({
       code: "sponsorship.unconfirmed",
     })
 
-    hasClaimFpcSubscription.mockClear()
-    expect((await claimSponsorContext(deps, RAIL_REGISTERED)).payer?.toString()).toBe("0xpayer8")
-    expect(askedFor()).toEqual([])
+    // The chain holds no note of the payer's, so only the noted subscribe can answer.
+    expect(legs(await claimSponsorContext(deps, RAIL_REGISTERED))).toEqual(paidBy(PREVIOUS))
   })
 })

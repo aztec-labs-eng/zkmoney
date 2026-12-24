@@ -1,7 +1,6 @@
 /** What a withdrawal pays and lands on each route, and when it may continue. */
 import { describe, expect, it } from "vitest"
 import { getAddress, parseUnits } from "viem"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { BalanceView, WithdrawalQuoteState } from "@obsidion/front-core/headless"
 import { withdrawInitial } from "../../../src/flows/withdraw/withdrawScreenFlow"
 import { donationWithdraw } from "../../../src/flows/donate/donateFlow"
@@ -15,8 +14,10 @@ import {
   bridgeKey,
   feeRoute,
   selectWithdrawQuote,
+  withdrawBurn,
   type WithdrawQuotes,
 } from "../../../src/flows/withdraw/withdrawQuoteView"
+import { FAST_RELEASE } from "../../fixtures/fastRelease"
 
 const RECIPIENT = getAddress(`0x${"11".repeat(20)}`)
 const L1 = 1
@@ -43,16 +44,10 @@ const ROUTE: BridgeOutChain = {
   tokens: [{ symbol: "USDC", address: getAddress(`0x${"22".repeat(20)}`) }],
 }
 
-/** A route's quote: the executor's fee, the tips, and a swap's output when it has one. */
+/** A route's quote: the executor's fee, and a swap's output when it has one. */
 const quoted = (floor: string, amountOut?: bigint, decimals = 18): WithdrawalQuoteState => ({
   status: "ready",
-  fee: {
-    withdrawalFee: dai(floor) - WITHDRAW_RELAYER_TIP,
-    withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
-    swapRelayerTip: 0n,
-    proverTip: 0n,
-    floorAtomic: dai(floor),
-  },
+  fee: { withdrawalFee: dai(floor), proverTip: 0n, floorAtomic: dai(floor) },
   ...(amountOut !== undefined && { estimate: { amountOut, decimals } }),
 })
 
@@ -68,7 +63,6 @@ const quotes = (over: Partial<WithdrawQuotes> = {}): WithdrawQuotes => ({
   cleared: true,
   speedLoading: false,
   swap: quoted("0.1"),
-  gasless: quoted("0.1"),
   bridge: { status: "idle" },
   ...over,
 })
@@ -83,18 +77,27 @@ const typed = (text: string, over: Partial<WithdrawState> = {}) =>
 const bridgeQuote = (landedUsdc: string, proverTip = 0n): BridgeOutPriced => ({
   acrossFee: parseUnits("0.05", 6),
   minReceived: parseUnits(landedUsdc, USDC_DECIMALS),
-  tip: {
-    relayerTip: dai("0.05"),
-    minPayout: dai("0.04"),
-    gasUsed: 180_000n,
-    maxFeePerGas: 2_000_000_000n,
-    tokenWeiPerEth: dai("3000"),
-    baseFee: 1_500_000_000n,
-    priorityFee: 500_000_000n,
-  },
   withdrawalFee: dai("0.05"),
-  withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
   proverTip,
+})
+
+describe("withdrawBurn", () => {
+  it.each([
+    ["DAI", { coin: "DAI" }, "0", { coin: "DAI", withGas: false, bridged: false }],
+    ["DAI and gas", { coin: "DAI" }, "5", { coin: "DAI", withGas: true, bridged: false }],
+    ["USDC and gas", { coin: "USDC" }, "5", { coin: "USDC", withGas: true, bridged: false }],
+    ["ETH", { coin: "ETH" }, "0", { coin: "ETH", withGas: false, bridged: false }],
+    [
+      "USDC on another chain",
+      { chainId: BASE, coin: "USDC" },
+      "0",
+      { coin: "USDC", withGas: false, bridged: true },
+    ],
+  ] as const)("pays out %s", (_, route, gas, payout) => {
+    const s = typed("50", { route: { chainId: L1, ...route }, gasAtomic: dai(gas) })
+    const picked = { ...s, history: [...s.history, "gas" as const] }
+    expect(withdrawBurn(picked, quotes(), { wallet: wallet() }).payout).toEqual(payout)
+  })
 })
 
 describe("selectWithdrawQuote", () => {
@@ -140,34 +143,26 @@ describe("selectWithdrawQuote", () => {
     })
   })
 
-  it("lands a swap's no-gas output, and adds the gas share and what it costs to the burn", () => {
+  it("lands a swap's output, and adds the gas share to the burn at the same fee", () => {
     const received = parseUnits("19.5", 6)
     const s = typed("20", { route: { chainId: L1, coin: "USDC" } })
-    const plain = selectWithdrawQuote(s, quotes({ swap: quoted("0.3", received, 6) }), {
-      wallet: wallet(),
-    })
+    const priced = quotes({ swap: quoted("0.3", received, 6) })
+    const plain = selectWithdrawQuote(s, priced, { wallet: wallet() })
     expect(plain.feeAtomic).toBe(dai("0.3"))
     expect(plain.receivedAtomic).toBe(received)
     expect(plain.plan()?.route.kind).toBe("swap")
 
     const withGas = { ...s, history: [...s.history, "gas" as const], gasAtomic: dai("5") }
-    // The main quote prices From and the gas share without the top-up, so its output falls short.
-    const short = received - parseUnits("0.12", 6)
-    const v = selectWithdrawQuote(
-      withGas,
-      quotes({ swap: quoted("0.42", short, 6), gasless: quoted("0.3", received, 6) }),
-      { wallet: wallet() },
-    )
+    const v = selectWithdrawQuote(withGas, priced, { wallet: wallet() })
     expect(v.gasAtomic).toBe(dai("5"))
-    expect(v.topUp).toBe(dai("0.12"))
-    expect(v.burnAtomic).toBe(dai("25.12"))
-    expect(v.wholeAtomic).toBe(dai("0.42"))
+    expect(v.burnAtomic).toBe(dai("25"))
+    expect(v.feeAtomic).toBe(dai("0.3"))
     expect(v.receivedAtomic).toBe(received)
     expect(v.plan()).toMatchObject({
       gasAtomic: dai("5"),
-      burnAtomic: dai("25.12"),
+      burnAtomic: dai("25"),
       receivedAtomic: received,
-      route: { kind: "swap", quote: { amountOut: received, relayerTip: expect.anything() } },
+      route: { kind: "swap", quote: { amountOut: received, floorAtomic: dai("0.3") } },
       fresh: true,
     })
   })
@@ -283,16 +278,16 @@ describe("selectWithdrawQuote", () => {
     expect(bridged.plan()?.etaMinutes).toBe(bridged.etaMinutes)
   })
 
-  it("lets Faster through a bridge-out on the executor, which pays no withdrawal relayer", () => {
-    // From covers the fee and the prover tip, but not the relayer tip an escrow pays too.
+  it("lets Faster through a bridge-out that covers its fee and the speed's price", () => {
     const amount = dai("0.55")
-    const quote = { ...bridgeQuote("0.3"), withdrawalFee: dai("0.1"), withdrawalRelayerTip: 0n }
+    const quote = { ...bridgeQuote("0.3"), withdrawalFee: dai("0.1") }
     const offer = {
       proverTip: dai("0.4"),
       standardEtaSeconds: 1800,
       tippedEtaSeconds: 480,
       worstSpeedupSeconds: 1320,
       measured: true,
+      ...FAST_RELEASE,
     }
     const s = typed("0.55", {
       speed: "faster",
@@ -315,6 +310,7 @@ describe("selectWithdrawQuote", () => {
       tippedEtaSeconds: 480,
       worstSpeedupSeconds: 1320,
       measured: true,
+      ...FAST_RELEASE,
     }
     const s = typed("100", {
       route: { chainId: BASE, coin: "USDC" },

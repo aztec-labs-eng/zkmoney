@@ -173,9 +173,7 @@ async function pxeSipaEvents(o: SourceSipaScan & { chain: Extract<SourceChain, {
   // Registers the senders the deployment's `SIPA` events are tagged with: the resolver, and the
   // deployment's ClaimFPC for the broadcasts it sponsored.
   await setupSipaDiscovery({
-    artifactFor: (address) => o.page.chain.broadcasterArtifact(chain.wallet, address),
     pxe: chain.wallet.pxe as never,
-    node: chain.wallet.node as never,
     scans: o.page.chain.scans,
     publicClient,
     tuple,

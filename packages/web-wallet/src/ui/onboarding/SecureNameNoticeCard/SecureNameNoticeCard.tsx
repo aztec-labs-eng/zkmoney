@@ -196,7 +196,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const terms = useRegistrationTerms(session, record?.account, record?.tag)
   const { owner: pastUserOwner } = usePastUserCheck(session)
   const unsignedFallback = signedWithoutSchedule(terms)
-  const { sweepFee, schedule: chainAmounts } = useRegistrationPricing(
+  const { rowFee, schedule: chainAmounts } = useRegistrationPricing(
     session,
     record !== null,
     unsignedFallback,
@@ -306,7 +306,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
     record,
     terms,
     { depositAdmitted, refunded, seen },
-    sweepFee || undefined,
+    rowFee,
   )
   // A past refund holds this hero only while the restart it calls for is still owed: a registration
   // resumed under the corrected quote wants its deposit again. A funded one is the sweep's to finish

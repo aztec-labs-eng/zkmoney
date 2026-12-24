@@ -1,5 +1,6 @@
 import { bestEffortSync, WalletError } from "@obsidion/core/errors"
 import {
+  backupAddCharge,
   backupAddFees,
   backupLinks,
   FUNDING_STATUS,
@@ -34,10 +35,12 @@ import {
 import {
   fundingAmount,
   readBridgeDestination,
+  readRelayQuote,
   RotationRouteNotLiveError,
   type FundingAmount,
   type SpendShape,
 } from "@obsidion/sdk"
+import type { Address } from "viem"
 import { readMoveBalances, spendShapes, type MoveBalance, type MoveReads } from "./backupMoveTokens"
 
 /** What the entry reads off the chain before it can be pressed. */
@@ -52,8 +55,8 @@ export interface ChainFacts {
   fits: (amount: bigint) => boolean
   /** A move plan exists over every balance the add moves. */
   plan: boolean
-  /** How many sponsored transfers the move takes, at most, Savings' shares included. */
-  moves: number
+  /** About what the add charges the account's allowance, in AZTEC base units. */
+  charge: bigint
   /** What the add costs, before it starts; none while the route is not live. */
   quote?: BackupAddQuote
 }
@@ -66,6 +69,7 @@ export interface ChainReads {
   cap: bigint
   /** The other balances the add moves: Savings' shares. */
   others?: readonly Pick<MoveBalance, "shape" | "cap">[]
+  charge: bigint
 }
 
 // The deposit set is read by the move itself; here a balance held in deposits makes the plan an
@@ -76,13 +80,13 @@ export function chainFacts(
     refunds?: readonly bigint[]
   },
 ): ChainFacts {
-  const { funding, shape, cap, others = [], refunds = [] } = input
+  const { funding, shape, cap, others = [], refunds = [], charge } = input
   const amount = funding?.amount ?? 0n
   const deposits = unreadDeposits(shape)
-  // Counted as signing plans them, over what the funding leaves Main Account with the refunds
+  // Planned as signing plans them, over what the funding leaves Main Account with the refunds
   // landed; the labels only tell Main Account from the shares. A throw means no plan over this
   // balance and cap; the entry says so.
-  const moves = bestEffortSync<number | undefined>(
+  const moves = bestEffortSync(
     "unknown",
     () =>
       preauthorizedTransfers({
@@ -92,7 +96,7 @@ export function chainFacts(
           ...others.map((o) => ({ token: "shares", ...o })),
         ],
         refunds: refunds.map((refund) => ({ token: "main", amount: refund })),
-      }).length,
+      }),
     undefined,
   )
   const fit = (at: bigint) => fundingFits(at, cap, shape, deposits)
@@ -104,7 +108,7 @@ export function chainFacts(
     chunk: fit(amount),
     fits: (at) => fit(at).kind === "fits",
     plan: moves !== undefined,
-    moves: moves ?? 0,
+    charge,
     ...(funding && { quote: backupAddFees(funding) }),
   }
 }
@@ -128,7 +132,7 @@ export async function readChainReads(
   const { config, chain } = session.page
   const client = l1PublicClient(config)
   const envTuple = await chain.feeTokenBridgeTuple.read()
-  const [funding, [main, ...others]] = await Promise.all([
+  const [funding, [main, ...others], quote] = await Promise.all([
     Promise.all([readBridgeDestination(client, envTuple), directPayout(chain, envTuple)]).then(
       ([tuple, { fee: withdrawalFee }]) =>
         fundingAmount(client, { tuple, withdrawalFee, proverTip: 0n }).catch((err: unknown) => {
@@ -142,8 +146,13 @@ export async function readChainReads(
         getOxideToken(wallet, contractService, token),
       ),
     ),
+    readRelayQuote(wallet.node, client),
   ])
-  return { funding, ...main!, others }
+  const charge = backupAddCharge(quote, {
+    chainId: BigInt(config.l1Chain.id),
+    token: envTuple.token as Address,
+  })
+  return { funding, ...main!, others, charge }
 }
 
 /**

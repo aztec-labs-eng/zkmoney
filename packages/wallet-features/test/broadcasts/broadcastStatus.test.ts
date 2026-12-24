@@ -22,6 +22,12 @@ it("names what a deferred broadcast waits for", () => {
   expect(broadcastStatus(job({ wait: "unlock" }), 0)).toBe("unlock")
   expect(broadcastStatus(job({ wait: "registration" }), 0)).toBe("registration")
   expect(broadcastStatus(job({ wait: "balanceMove" }), 0)).toBe("moving")
+  expect(broadcastStatus(job({ wait: "allowance" }), 0)).toBe("allowance")
+  expect(broadcastStatus(job({ wait: "fees" }), 0)).toBe("fees")
+})
+
+it("reads a wait for an earlier relay request as waiting, not as a failure", () => {
+  expect(broadcastStatus(job({ wait: "relay", retryAt: 100 }), 50)).toBe("waiting")
 })
 
 it("reads a failed or backed-off broadcast as retrying until its retry time passes", () => {

@@ -170,23 +170,6 @@ describe("InvestAssetSteps", () => {
     expect(feeNote()).toEqual({ text: FEE, loading: true })
   })
 
-  it("lists the fees behind the review's info button", async () => {
-    const rows = [
-      { label: sheetCopy.feeBreakdown.network, value: "0.0004 ETH ($1.37)" },
-      { label: sheetCopy.feeBreakdown.protocol, value: "0.0001 ETH ($0.34)" },
-    ]
-    await render(
-      typed("answered", {
-        phase: "review",
-        fee: { label: sheetCopy.fee, value: FEE, rows },
-        flow: { back: () => {} },
-        priced: () => FEE,
-      }),
-    )
-
-    expect(container.querySelector('[data-testid="withdraw-fee-info"]')).not.toBeNull()
-  })
-
   it("names Standard and its ETA as the review's speed", async () => {
     const review = {
       phase: "review",
