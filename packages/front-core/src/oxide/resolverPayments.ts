@@ -413,6 +413,32 @@ export function createResolverWindow<D extends SipaDeployment>(
 }
 
 /**
+ * How many chain days {@link createResolverWindow} looks back for an account: by default
+ * {@link RESOLVER_LOOKBACK_DAYS}. The resolver hands out no address before the account's first
+ * deployment, so after reads that found none, the days start the day before the last of them. A
+ * read counts only with `chainTime`, L1's clock in ms: the device's may be ahead.
+ */
+export function createResolverLookback(): (
+  account: string,
+  deployed: boolean,
+  chainTime: number | undefined,
+) => number {
+  const served = new Set<string>()
+  /** The chain day of each account's last read before its first deployment. */
+  const unserved = new Map<string, number>()
+  return (account, deployed, chainTime) => {
+    if (deployed) served.add(account)
+    if (chainTime === undefined) return RESOLVER_LOOKBACK_DAYS
+    const today = epochDay(Math.floor(chainTime / 1000))
+    if (!served.has(account)) unserved.set(account, today)
+    const last = unserved.get(account)
+    if (last === undefined) return RESOLVER_LOOKBACK_DAYS
+    // One day of slack: the L1 node that read no deployment may trail the resolver's.
+    return Math.min(RESOLVER_LOOKBACK_DAYS, Math.max(0, today - last) + 2)
+  }
+}
+
+/**
  * Picks the window addresses each scan pass reads, at most `budget`: those never read first, then
  * those read longest ago, each group in window order. A window over budget is read in turns, so each
  * address is read within `ceil(size / budget)` passes.

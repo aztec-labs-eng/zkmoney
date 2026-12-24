@@ -1,8 +1,23 @@
-import { describe, expect, it } from "vitest"
-import type { Address, PublicClient } from "viem"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import {
+  decodeFunctionData,
+  encodeFunctionResult,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { createPace } from "@obsidion/core/cadence"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { AccountMetadataRegistryAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { IntentSIPAFactoryAbi } from "@obsidion/l1-contracts/intent_sipa.js"
+import { memoryStore, queries } from "../../src/engine"
+import {
+  resolverDeployments,
+  type SipaKeys,
+  type SipaRailPage,
+} from "../../src/engine/deposits/sipaRail"
 import {
   readResolverDeployments,
   type ResolverDeployment,
@@ -75,19 +90,21 @@ const upgraded = (earlier: { depositSIPAImplementation?: string } = {}): OxideEn
 
 /**
  * An L1 client whose account record in `REGISTRY` names an operator on `table`; `OTHER_REGISTRY`
- * holds no record. The implementation read of `failing` fails, or never answers, and `pointers`
- * re-points a factory.
+ * holds no record, and `REGISTRY` none until `registered`. The implementation read of `failing`
+ * fails, or never answers, and `pointers` re-points a factory.
  */
 function l1({
   table = DAI_TABLE,
   failing,
   read = "fails",
   pointers = {},
+  registered = () => true,
 }: {
   table?: string
   failing?: string
   read?: "fails" | "hangs"
   pointers?: Record<string, string>
+  registered?: () => boolean
 } = {}): PublicClient {
   const implementations: Record<string, string> = {
     [DAI_FACTORY]: DAI_IMPLEMENTATION,
@@ -97,14 +114,19 @@ function l1({
     ...pointers,
   }
   const answers: Record<string, (address: string) => unknown> = {
-    hasUserRecord: (registry) => registry.toLowerCase() !== OTHER_REGISTRY,
+    hasUserRecord: (registry) => registered() && registry.toLowerCase() !== OTHER_REGISTRY,
     getUserRecord: () => ({
       l2Address: RECIPIENT.toString(),
       rollupVersion: ROLLUP_VERSION,
       publicKey: STEALTH_PUBLIC,
       resolverOperator: OPERATOR,
     }),
-    resolverOperators: () => [RESOLVER_PUBLIC, "0x01", "https://resolver.test", table],
+    resolverOperators: () => [
+      RESOLVER_PUBLIC,
+      RECIPIENT.toString(),
+      "https://resolver.test",
+      table,
+    ],
     implementationFor: (address) => {
       if (address.toLowerCase() === failing && read === "hangs") return new Promise(() => {})
       if (address.toLowerCase() === failing) throw RPC_DOWN
@@ -209,5 +231,61 @@ describe("readResolverDeployments", () => {
       [DAI_FACTORY, DAI_TABLE, REPOINTED],
       [DAI_FACTORY, DAI_TABLE, DAI_IMPLEMENTATION],
     ])
+  })
+})
+
+describe("resolverDeployments", () => {
+  const abi = [...AccountMetadataRegistryAbi, ...IntentSIPAFactoryAbi]
+
+  /** Answers the page's L1 endpoint with `client`'s contract reads. */
+  function serveL1(client: PublicClient) {
+    const answer = async ({ id, params }: { id: number; params: [{ to: Address; data: Hex }] }) => {
+      const [{ to, data }] = params
+      const { functionName } = decodeFunctionData({ abi, data })
+      const result = await client.readContract({ address: to, functionName } as never)
+      const encoded = encodeFunctionResult({ abi, functionName, result } as never)
+      return { jsonrpc: "2.0", id, result: encoded }
+    }
+    const requests = vi.fn(async (_: string, { body }: { body: string }) =>
+      Response.json(await Promise.all(JSON.parse(body).map(answer))),
+    )
+    vi.stubGlobal("fetch", requests)
+    return requests
+  }
+
+  const page = {
+    config: { l1ChainId: 31337, l1RpcUrl: "http://l1.test" },
+    chain: {
+      oxideTuple: { read: async () => ({ ...daiTuple, token: DAI_PORTAL }) },
+      deploymentTable: { read: async () => ({ rows: [] }) },
+      tokenMetadata: () => ({ read: async () => ({ symbol: "DAI", decimals: 18 }) }),
+    },
+  } as unknown as SipaRailPage
+  const keys = {
+    recipient: RECIPIENT,
+    recoveryAccount: RECOVERY_ACCOUNT,
+    stealthKey: { publicKey: STEALTH_PUBLIC },
+    toString: () => RECIPIENT.toString(),
+  } as unknown as SipaKeys
+
+  afterEach(() => void vi.unstubAllGlobals())
+
+  it("finds the deployment at the first read after the registration lands, then serves it again", async () => {
+    let registered = false
+    const requests = serveL1(l1({ registered: () => registered }))
+    const query = queries({
+      pace: createPace(),
+      visible: memoryStore(true).readonly,
+      now: () => Date.now(),
+    })
+    const deployments = resolverDeployments(query, page)(keys)
+
+    expect(await deployments.read()).toEqual([])
+    registered = true
+    const [found] = await deployments.read()
+    expect(found).toMatchObject({ portal: DAI_PORTAL, resolverPublicKey: RESOLVER_PUBLIC })
+    requests.mockClear()
+    expect(await deployments.read()).toEqual([found])
+    expect(requests).not.toHaveBeenCalled()
   })
 })
