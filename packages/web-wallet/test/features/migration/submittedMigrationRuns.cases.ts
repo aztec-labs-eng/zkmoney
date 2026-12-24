@@ -42,8 +42,7 @@ export function submittedMigrationRunCases(
   it("checks a halted setup submission on reopen and keeps Upgrading until the wallet is ready", async () => {
     const snapshot = registration({
       phase: "needsAttention",
-      halt: "account",
-      allowance: "unknown",
+      stale: true,
     })
     saved(snapshot)
     await acquireUpgradeLock(lockPage(), "0xabc")
@@ -51,7 +50,7 @@ export function submittedMigrationRunCases(
     h.runMetadata.mockImplementationOnce(async (_c, opts: RunOptions) => {
       expect(opts.promptless).toBe(true)
       await new Promise<void>((resolve) => (landed = resolve))
-      Object.assign(snapshot, { phase: "done", halt: undefined })
+      Object.assign(snapshot, { phase: "done", stale: undefined })
       publish()
       return snapshot
     })
@@ -73,8 +72,7 @@ export function submittedMigrationRunCases(
   it("keeps an ambiguous submission locked and reportable after checking it on reopen", async () => {
     const snapshot = registration({
       phase: "needsAttention",
-      halt: "account",
-      allowance: "unknown",
+      stale: true,
     })
     saved(snapshot)
     h.runMetadata.mockImplementationOnce(async () => {

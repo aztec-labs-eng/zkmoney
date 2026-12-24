@@ -107,10 +107,8 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
   await page.getByRole("button", { name: "Review" }).click()
   await expect(page.getByText("Recipient", { exact: true })).toBeVisible()
   // The CTA reads "Connecting…" until the background TEE signer connect lands; bound that wait.
-  await expect(page.getByRole("button", { name: "Create paylink" })).toBeEnabled({
-    timeout: 180_000,
-  })
-  await page.getByRole("button", { name: "Create paylink" }).click()
+  await expect(page.getByTestId("paylink-create")).toBeEnabled({ timeout: 180_000 })
+  await page.getByTestId("paylink-create").click()
   await openCreatedPaylink(page, 600_000)
 
   // The share screen hands off before the create mines, and the redeemed deposit can already
@@ -121,12 +119,12 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
     .poll(
       async () => {
         await mineCreate()
-        const rows = await readAccountRecords<{ kind?: string; status: string }>(page, "transfers")
-        return rows.find((row) => row.kind === "paylink-create")?.status
+        const rows = await readAccountRecords<{ flow: string; state: string }>(page, "operations")
+        return rows.find((row) => row.flow === "paylink-create")?.state
       },
       { timeout: 600_000, intervals: CHAIN_READ_POLL.intervals },
     )
-    .toBe("success")
+    .toBe("settled")
 
   // Balance lands as real notes: $100 deposit − $5 escrowed, plus the registration deposit's
   // remainder whenever its sweep credits — so assert the redemption landed (≥ $95), not a
@@ -176,7 +174,7 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
   // are done: the live wallet cannot claim on A what nothing swept.
   const { manifestB, manifestC } = await withRelayerPaused(async () => {
     // Above the deposit-fee floor, in token units, as a real deposit would be.
-    await fundSipaAddress(sipa, 300_000_000_000n * 10n ** 18n)
+    await fundSipaAddress(sipa, 300n * 10n ** 18n)
     // The wallet publishes the address, and requests its sweep, once it sees the funds.
     await waitForDepositBroadcast(page, sipa)
     // Drop the wallet's own record so the probe's rediscovery runs from the `SIPA` event + L1

@@ -4,7 +4,6 @@ import {
   advanceMetadataMigration,
   newMetadataMigration,
 } from "../../src/core/migration/metadataMigrationFlow"
-import { hardHalt } from "../../src/core/migration/runMetadataMigration"
 import { fixture, RELAY, RELAY_AGAIN } from "./metadataMigrationFlowFixture"
 
 describe("the user's own steps", () => {
@@ -93,12 +92,19 @@ describe("the user's own steps", () => {
     expect(stored().summary).toEqual(summary)
   })
 
-  it("runs the approve step on every start, published or not", async () => {
-    const { drive, steps, observed } = fixture()
+  it("checks the signed update again on a start until it was sent, and not after", async () => {
+    const { drive, steps, observed, stored } = fixture()
+    await drive({ start: true, prepareOnly: true })
+    vi.mocked(steps.ready).mockImplementation(async (_plan, _signal, published) => {
+      if (!published) throw new StalePlanError("changed")
+    })
+    await drive({ start: true })
+    expect(stored()).toMatchObject({ phase: "needsAttention", stale: true })
+    // The stale plan is prepared again and sent.
     await drive({ start: true })
     observed.bootstrapStatus = "included"
     await drive({ start: true })
-    expect(steps.ready).toHaveBeenCalledWith("signed-plan", undefined, true, expect.any(Function))
+    expect(stored().phase).toBe("awaitingMessages")
   })
 
   it.each([
@@ -215,16 +221,14 @@ describe("a run whose deployments changed", () => {
   it("waits for the user's start, sending nothing", async () => {
     const { steps, persist, asked, stored } = fixture()
     steps.binding = vi.fn(async () => "redeployed")
-    // An older build halted such a run.
-    const halted = {
+    const stopped = {
       ...newMetadataMigration("migration", "bound-deployments"),
       phase: "needsAttention" as const,
-      halt: "account" as const,
+      stale: true,
       error: { code: "migration.stepUnfinished" as const, detail: "changed" },
     }
-    await advanceMetadataMigration(halted, steps, persist)
+    await advanceMetadataMigration(stopped, steps, persist)
     expect(stored()).toMatchObject({ phase: "needsApproval", binding: "bound-deployments" })
-    expect(stored().halt).toBeUndefined()
     expect(asked).toEqual([])
   })
 
@@ -272,7 +276,7 @@ describe("a run whose deployments changed", () => {
     vi.mocked(steps.observeSubmitted).mockResolvedValue({ kind })
     await drive({ start: true })
     expect(stored()).toMatchObject({ ...outcome, binding: "bound-deployments" })
-    expect(hardHalt(stored())).toBe(kind === "unknown")
+    expect(stored().halt).toBe(kind === "unknown" ? "submission" : undefined)
     expect(asked).toEqual(["update:signed-plan", ...more])
     expect(steps.prepare).toHaveBeenCalledTimes(1)
   })
@@ -299,17 +303,14 @@ describe("a run whose deployments changed", () => {
     const { drive, steps, observed, persist, asked, stored } = fixture()
     observed.fundsOnly = true
     steps.binding = vi.fn(async () => "redeployed")
-    // An older build halted such a run.
     await persist({
       ...newMetadataMigration("migration", "bound-deployments"),
       phase: "needsAttention",
       plan: "signed-plan",
       fundsSent: true,
-      halt: "account",
-      haltedIn: "needsAttention",
+      stale: true,
       error: { code: "migration.stepUnfinished", detail: "changed" },
     })
-    expect(hardHalt(stored())).toBe(false)
     await drive()
     expect(stored()).toMatchObject({ phase: "needsApproval", binding: "bound-deployments" })
     expect(asked).toEqual([])
@@ -321,7 +322,6 @@ describe("a run whose deployments changed", () => {
       phase: "recovering",
       fundsSent: true,
     })
-    expect(stored().halt).toBeUndefined()
     expect(asked).toEqual(["funds:redeployed-plan"])
   })
 })

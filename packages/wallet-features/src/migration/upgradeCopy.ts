@@ -14,7 +14,6 @@ export const upgradePhaseLabel: Record<MetadataMigrationPhase, string> = {
   preparing: "Preparing your upgrade",
   broadcasting: "Sending your upgrade",
   awaitingMessages: "Updating your account",
-  subscribing: "Setting up your account on the new version",
   recovering: "Sending your remaining money",
   arriving: "Your money is on its way",
   waiting: "Setting up your account on the new version",
@@ -23,11 +22,21 @@ export const upgradePhaseLabel: Record<MetadataMigrationPhase, string> = {
   needsApproval: "Your upgrade needs your approval",
 }
 
+/**
+ * A waiting run's words for an allowance that is used up. The catalog's point to Settings, which
+ * shows only the account's daily allowance, and an upgrade has its own.
+ * Proposed copy, pending review.
+ */
+export const upgradeAllowanceWait =
+  "The sponsored allowance for your upgrade is used up for now. Your upgrade continues when it renews."
+
 /** Why a waiting run waits; undefined while it waits for registration. */
 export function upgradeWaitText(record: MetadataMigrationRecord | null): string | undefined {
   if (record?.phase !== "waiting" || !record.waitReason?.length) return undefined
   return record.waitReason
-    .map((code) => codeCopy({ code }))
+    .map((code) =>
+      code === "sponsorship.allowanceExhausted" ? upgradeAllowanceWait : codeCopy({ code }),
+    )
     .filter(Boolean)
     .join(" ")
 }
@@ -47,33 +56,27 @@ export const upgradeRunTitle: Record<SavingsAccount, string> = {
 const haltStopText: Record<NonNullable<MetadataMigrationRecord["halt"]>, string> = {
   submission:
     "We couldn't confirm whether your transaction went through. Report this issue so we can check it.",
-  account:
-    "Your wallet setup changed after this upgrade started sending transactions, so it stopped. Report this issue so the team can look into it.",
   reverted:
     "A step in your upgrade failed, so it stopped. Report this issue so the team can look into it.",
   recipient:
     "The address prepared for one of your payments no longer matches, so that payment wasn't sent. Report this issue so the team can look into it.",
 }
 
-/**
- * What stopped a run and what the user can do, in their terms; the cause itself goes to the console.
- * `hard` is front-core's `hardHalt` of the record.
- */
-export function upgradeStopText(record: MetadataMigrationRecord, hard: boolean): string {
+/** What stopped a run and what the user can do, in their terms; the cause goes to the console. */
+export function upgradeStopText(record: MetadataMigrationRecord): string {
   if (record.phase === "needsApproval") return "Your upgrade needs another approval to continue."
-  if (record.halt && hard) return haltStopText[record.halt]
-  // An earlier version's halt for changed deployments: a start now prepares the upgrade again.
-  if (record.halt === "account" || (record.stale && !published(record)))
-    return "Your upgrade plan is out of date. Continue to prepare it again; you may be asked to approve again."
+  if (record.halt) return haltStopText[record.halt]
   if (record.stale)
-    return "Your upgrade no longer matches what was prepared. Try again to check whether it can continue."
+    return record.bootstrapTx
+      ? "Your upgrade no longer matches what was prepared. Try again to check whether it can continue."
+      : "Your upgrade plan is out of date. Continue to prepare it again; you may be asked to approve again."
   if (record.refused) return "The passkey request was closed or timed out. Continue to try again."
   return "Your upgrade couldn't finish a step. Continue to try again."
 }
 
 /** A stopped run replans before it asks for any remaining approvals. */
 export function continueLabel(record: MetadataMigrationRecord): string {
-  if (record.phase === "needsAttention" && record.stale && published(record)) return "Try again"
+  if (record.phase === "needsAttention" && record.stale && record.bootstrapTx) return "Try again"
   return finishCopy.resume
 }
 
@@ -86,18 +89,16 @@ const REOPEN_PHASES: ReadonlySet<string> = new Set([
 ])
 
 /**
- * The reopen screen for a stopped run (Figma S1 to S3): S3 for a hard halt, S2 once funds may have
+ * The reopen screen for a stopped run (Figma S1 to S3): S3 for a halt, S2 once funds may have
  * moved, S3 for another stop the user may not clear by starting again, S1 otherwise.
  */
 export function reopenScreen(
   record: MetadataMigrationRecord,
-  hard: boolean,
 ): "left" | "finish" | "error" | undefined {
   if (!REOPEN_PHASES.has(record.phase)) return undefined
-  if (hard) return "error"
+  if (record.halt) return "error"
   if (record.fundsSent) return "finish"
-  if (record.phase === "needsAttention" && !record.halt && !record.refused && !record.stale)
-    return "error"
+  if (record.phase === "needsAttention" && !record.refused && !record.stale) return "error"
   return "left"
 }
 
@@ -105,15 +106,10 @@ export function reopenScreen(
 export function upgradeStopReason(record: MetadataMigrationRecord): string {
   if (record.halt === "submission")
     return "We couldn't confirm whether your transaction went through"
-  if (record.halt === "account") return "Your wallet setup changed"
   if (record.halt === "reverted") return "A step failed"
   if (record.halt === "recipient") return "A prepared address changed"
   return "A step could not finish"
 }
-
-/** Something was sent: a stale plan is kept, not prepared again. */
-const published = (record: MetadataMigrationRecord) =>
-  !!record.bootstrapTx || !!record.subscriptionTx
 
 /** A recipient still on an old version, who can't be paid or asked until they upgrade. */
 export const recipientNotUpgradedCopy = {
