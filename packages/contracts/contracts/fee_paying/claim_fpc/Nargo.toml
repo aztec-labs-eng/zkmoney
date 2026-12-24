@@ -6,7 +6,6 @@ type = "contract"
 
 [dependencies]
 aztec = { git = 'https://github.com/aztec-labs-eng/aztec-node', tag = "v6.0.0", directory = 'noir-projects/aztec-nr/aztec' }
-compressed_string = { git = 'https://github.com/aztec-labs-eng/aztec-node', tag = "v6.0.0", directory = 'noir-projects/aztec-nr/compressed-string' }
 fee_juice_interface = { git = 'https://github.com/aztec-labs-eng/aztec-node', tag = "v6.0.0", directory = 'noir-projects/aztec-nr/fee-juice-interface' }
 fpc_lib = { path = "../../libs/fpc" }
 relay_ledger_contract = { path = "../../../../../vendor/aztec-relay/noir-projects/relay_ledger_contract" }

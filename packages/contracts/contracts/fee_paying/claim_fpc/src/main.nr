@@ -1,4 +1,5 @@
 mod allowance;
+mod batch;
 mod bootstrap_key;
 mod config;
 mod eligibility;
@@ -12,12 +13,11 @@ use aztec::macros::aztec;
 /// Fee-paying contract with parallel sponsorship rails. It pays its users' Aztec fees from its fee juice, and their
 /// L1 relays from its balance on a `RelayLedger`.
 ///
-/// The FPC is the transaction entrypoint (`from: NO_FROM`) and controls the whole callstack: only whitelisted calls
-/// are dispatchable, which is the griefing defense.
+/// The FPC is the transaction entrypoint (`from: NO_FROM`) and dispatches the batch's calls as their `msg_sender`. A
+/// batch may call any contract, within the rules of batch.nr. The user's allowance bounds what it wastes.
 ///
-/// A RAIL is one sponsorship offer: a gate that admits users, a policy that bounds what their batches carry, an
-/// allowance of AZTEC per refill period, and caps on the relays they request (config.nr). Rails are independent:
-/// neither spends another's allowance or dispatches through another's policy.
+/// A RAIL is one sponsorship offer: a gate that admits users, an allowance of AZTEC per refill period, and rules for
+/// the relays they request (config.nr). Rails are independent: neither spends another's allowance.
 ///
 /// There are two entrypoints, and both take the `rail_id` they ride. `subscribe` is a user's first batch on a rail:
 /// it runs the rail's gate and opens the user's allowance. `sponsor` is every later one. A batch takes its cost from
@@ -29,14 +29,9 @@ use aztec::macros::aztec;
 ///   relay does not use goes to this contract's remainder in the L1 vault, not back to the allowance.
 /// - `gift_voucher` hands another address a note that pays for one batch.
 ///
-/// ALL configuration is fixed at `configure` time (one PublicImmutable read per entrypoint). No admin, no setters:
-/// the FPC self-limits by its funding, and constants change by deploying a new FPC.
-///
-/// Config lives OUTSIDE the constructor so the address is deterministic (fixed salt + universal deploy + password
-/// hash as the only initializer arg) and computable before the L1 side exists: the L1 funders need this address,
-/// and the config needs L1 addresses. `configure` is a one-shot enable gated by a password: the constructor commits
-/// its hash, a private proof of the preimage authorizes the single `PublicImmutable` config write, and until it
-/// lands every entrypoint fails its config read.
+/// The address commits to the whole config: the instance's `immutables_hash` is its hash (config.nr). So there is no
+/// initializer, no admin and no setter: the FPC self-limits by its funding, and constants change by deploying a new
+/// FPC. The config is public, and a PXE gets it through `store_config`.
 ///
 /// Funding: an L1 funder deposits AZTEC through the canonical FeeJuicePortal to this address, with a public claim
 /// secret. `refuel` is the permissionless L2 leg: anyone may consume such a message, and the claimed juice pays for
@@ -45,11 +40,9 @@ use aztec::macros::aztec;
 #[aztec]
 pub contract ClaimFPC {
     use crate::allowance::{AllowanceNote, spend, spendable_at};
+    use crate::batch::assert_dispatchable;
     use crate::bootstrap_key::bootstrap_key_identity;
-    use crate::config::{
-        assert_call_whitelisted, bound_selector, ClassWitness, Config, GATE_NONE,
-        MAX_PUBLIC_CALLDATA_FIELDS, PolicyMerkleProof, Rail, rail_at,
-    };
+    use crate::config::{Config, config_of, GATE_NONE, Rail, rail_at};
     use crate::eligibility::{
         bytes32_at_most, derive_oxide_account, eth_address_from_pubkey, eth_address_to_field,
         field_to_eth_address, fields_to_bytes32, name_claim_digest, name_claim_nonce,
@@ -61,10 +54,7 @@ pub contract ClaimFPC {
 
     use aztec::{
         authwit::entrypoint::FunctionCall,
-        macros::{
-            functions::{allow_phase_change, external, initializer, internal, only_self},
-            storage::storage,
-        },
+        macros::{functions::{allow_phase_change, external, internal, only_self}, storage::storage},
         messages::delivery::MessageDelivery,
         note::{
             note_getter_options::NoteGetterOptions, note_interface::NoteProperties,
@@ -74,13 +64,12 @@ pub contract ClaimFPC {
             abis::function_selector::FunctionSelector,
             address::{AztecAddress, EthAddress},
             constants::FEE_JUICE_ADDRESS,
-            hash::{poseidon2_hash, poseidon2_hash_with_separator},
-            traits::{FromField, Serialize, ToField},
+            hash::poseidon2_hash_with_separator,
+            traits::FromField,
         },
-        state_vars::{Owned, PrivateSet, PublicImmutable},
+        state_vars::{Owned, PrivateSet},
         utils::comparison::Comparator,
     };
-    use compressed_string::FieldCompressedString;
     use fee_juice_interface::FeeJuice;
     use fpc_lib::bounded_anchor_timestamp;
     use relay_ledger_contract::{relay::RelayParams, RelayLedger};
@@ -98,34 +87,7 @@ pub contract ClaimFPC {
 
     #[storage]
     struct Storage<Context> {
-        password_hash: PublicImmutable<Field, Context>,
-        config: PublicImmutable<Config, Context>,
         allowances: Owned<PrivateSet<AllowanceNote, Context>, Context>,
-    }
-
-    /// The only initializer arg, so the address commits to (class, salt, password hash) and nothing
-    /// else. The hash is public; the preimage is the operator secret that authorizes `configure`.
-    #[external("public")]
-    #[initializer]
-    fn constructor(password_hash: Field) {
-        self.storage.password_hash.initialize(password_hash);
-    }
-
-    /// One-shot enable. Private so the password preimage never appears in calldata: a public check
-    /// would let a mempool observer front-run the reveal with a hostile config and brick this
-    /// (deterministic, one-config-ever) address. The enqueued self-call is the only writer of
-    /// `config`, and `PublicImmutable`'s initialization nullifier makes a second configure revert.
-    #[external("private")]
-    fn configure(password: str<31>, config: Config) {
-        let committed = self.storage.password_hash.read();
-        assert(password_hash_of(password) == committed, "invalid configure password");
-        self.enqueue(ClaimFPC::at(self.address)._configure(config));
-    }
-
-    #[external("public")]
-    #[only_self]
-    fn _configure(config: Config) {
-        self.storage.config.initialize(config);
     }
 
     /// A user's first batch on a rail: runs the rail's gate, opens the user's allowance, pays for the batch from it
@@ -135,29 +97,18 @@ pub contract ClaimFPC {
     /// hash. The caller supplies the preimage through the tx's hashed args, so each gate takes whatever witnesses it
     /// needs without `subscribe` naming any of them. A gate only attests. Every state change is here.
     ///
-    /// The FPC knows nothing about accounts: onboarding rides the batch as a whitelisted call to the account class's
-    /// intent authorization, so a fresh user needs no funds and no prior tx.
+    /// The FPC knows nothing about accounts: onboarding rides the batch as a call to the account class's intent
+    /// authorization, so a fresh user needs no funds and no prior tx.
     #[external("private")]
     #[allow_phase_change]
     fn subscribe(
         rail_id: u8,
         calls: [FunctionCall; MAX_SPONSORED_CALLS],
-        class_witnesses: [ClassWitness; MAX_SPONSORED_CALLS],
-        policy_witnesses: [PolicyMerkleProof; MAX_SPONSORED_CALLS],
-        public_calldata: [[Field; MAX_PUBLIC_CALLDATA_FIELDS]; MAX_SPONSORED_CALLS],
-        public_calldata_lens: [u32; MAX_SPONSORED_CALLS],
         user: AztecAddress,
         charge: u128,
         gate_args_hash: Field,
     ) {
-        let (rail, charged) = self.internal._match_batch(
-            rail_id,
-            calls,
-            class_witnesses,
-            policy_witnesses,
-            public_calldata,
-            public_calldata_lens,
-        );
+        let (rail, relay_ledger) = self.internal._open_batch(rail_id);
         // A rail entered by gift alone names no gate. Its notes come from `gift_voucher`.
         assert(rail.gate_selector != GATE_NONE, "rail admits no subscriptions");
 
@@ -183,12 +134,13 @@ pub contract ClaimFPC {
         // is inserted during setup, together with the nullifier above. If a dispatched call reverts in public, the
         // nullifier must not outlive the note, or the identity's one subscription is spent for nothing.
         let anchor_ts = bounded_anchor_timestamp(self.context);
-        let full = AllowanceNote { rail: rail_id, available: rail.allowance, refilled_at: anchor_ts };
+        let full =
+            AllowanceNote { rail: rail_id, available: rail.allowance, refilled_at: anchor_ts };
         self.internal._pay(user, full, rail, charge, anchor_ts);
         self.context.set_as_fee_payer();
         self.context.end_setup();
 
-        self.internal._dispatch_calls(calls, charged, rail_id, charge);
+        self.internal._dispatch_calls(calls, relay_ledger, rail_id, charge);
     }
 
     /// The NameClaim gate: the domain owner's L1 claim over an OxideAccount, with a nonce that names `user`
@@ -204,7 +156,7 @@ pub contract ClaimFPC {
         deadline: [u8; 32],
         claim_sig: [u8; 64],
     ) -> GateReceipt {
-        let config = self.storage.config.read();
+        let config = config_of(self.address);
         // `deadline` is signed data only, NEVER enforced: after a rollup migration every deadline is long expired
         // and the witnesses must still pass. The rail's nullifier bounds replay.
         assert_name_claim(
@@ -236,7 +188,7 @@ pub contract ClaimFPC {
         key_witness: [u8; 32],
         message_leaf_index: Field,
     ) -> GateReceipt {
-        let config = self.storage.config.read();
+        let config = config_of(self.address);
         let identity =
             bootstrap_key_identity(bootstrap_pub_key_x, bootstrap_pub_key_y, key_witness);
         assert_name_portal_message(
@@ -268,7 +220,7 @@ pub contract ClaimFPC {
         bootstrap_pub_key_y: [u8; 32],
         key_witness: [u8; 32],
     ) -> GateReceipt {
-        let config = self.storage.config.read();
+        let config = config_of(self.address);
         let identity =
             bootstrap_key_identity(bootstrap_pub_key_x, bootstrap_pub_key_y, key_witness);
         // Deriving the account from the key is what stops the prover from naming another holder's claim.
@@ -293,21 +245,10 @@ pub contract ClaimFPC {
     fn sponsor(
         rail_id: u8,
         calls: [FunctionCall; MAX_SPONSORED_CALLS],
-        class_witnesses: [ClassWitness; MAX_SPONSORED_CALLS],
-        policy_witnesses: [PolicyMerkleProof; MAX_SPONSORED_CALLS],
-        public_calldata: [[Field; MAX_PUBLIC_CALLDATA_FIELDS]; MAX_SPONSORED_CALLS],
-        public_calldata_lens: [u32; MAX_SPONSORED_CALLS],
         user: AztecAddress,
         charge: u128,
     ) {
-        let (rail, charged) = self.internal._match_batch(
-            rail_id,
-            calls,
-            class_witnesses,
-            policy_witnesses,
-            public_calldata,
-            public_calldata_lens,
-        );
+        let (rail, relay_ledger) = self.internal._open_batch(rail_id);
 
         // The rail select keeps the rails' allowances apart: a user who holds several notes spends only one of the
         // rail the batch rides.
@@ -324,114 +265,73 @@ pub contract ClaimFPC {
         self.context.set_as_fee_payer();
         self.context.end_setup();
 
-        self.internal._dispatch_calls(calls, charged, rail_id, charge);
+        self.internal._dispatch_calls(calls, relay_ledger, rail_id, charge);
     }
 
     // Each function below asks the ledger to relay an L1 call, and returns the most the ledger debits for it. There
     // is one function per size of `args` of the ledger, and a request uses the smallest that holds its arguments.
-    // `params` and `args` are the ledger's, and `args` passes through unread. `leaf` is the `RELAY` entry of the L1
-    // function in the policy of `rail_id`, which must be the rail of the batch.
+    // `params` and `args` are the ledger's, and `args` passes through unread. `rail_id` must be the rail of the batch.
 
     #[external("private")]
     #[only_self]
-    fn relay_16_fields(
-        rail_id: u8,
-        leaf: PolicyMerkleProof,
-        params: RelayParams,
-        args: [Field; 16],
-    ) -> Charge {
-        let (ledger, charge) = self.internal._price_relay(rail_id, leaf, params);
+    fn relay_16_fields(rail_id: u8, params: RelayParams, args: [Field; 16]) -> Charge {
+        let (ledger, charge) = self.internal._price_relay(rail_id, params);
         let _ = self.call(RelayLedger::at(ledger).request_relay_16_fields(params, args));
         charge
     }
 
     #[external("private")]
     #[only_self]
-    fn relay_32_fields(
-        rail_id: u8,
-        leaf: PolicyMerkleProof,
-        params: RelayParams,
-        args: [Field; 32],
-    ) -> Charge {
-        let (ledger, charge) = self.internal._price_relay(rail_id, leaf, params);
+    fn relay_32_fields(rail_id: u8, params: RelayParams, args: [Field; 32]) -> Charge {
+        let (ledger, charge) = self.internal._price_relay(rail_id, params);
         let _ = self.call(RelayLedger::at(ledger).request_relay_32_fields(params, args));
         charge
     }
 
     #[external("private")]
     #[only_self]
-    fn relay_64_fields(
-        rail_id: u8,
-        leaf: PolicyMerkleProof,
-        params: RelayParams,
-        args: [Field; 64],
-    ) -> Charge {
-        let (ledger, charge) = self.internal._price_relay(rail_id, leaf, params);
+    fn relay_64_fields(rail_id: u8, params: RelayParams, args: [Field; 64]) -> Charge {
+        let (ledger, charge) = self.internal._price_relay(rail_id, params);
         let _ = self.call(RelayLedger::at(ledger).request_relay_64_fields(params, args));
         charge
     }
 
     #[external("private")]
     #[only_self]
-    fn relay_128_fields(
-        rail_id: u8,
-        leaf: PolicyMerkleProof,
-        params: RelayParams,
-        args: [Field; 128],
-    ) -> Charge {
-        let (ledger, charge) = self.internal._price_relay(rail_id, leaf, params);
+    fn relay_128_fields(rail_id: u8, params: RelayParams, args: [Field; 128]) -> Charge {
+        let (ledger, charge) = self.internal._price_relay(rail_id, params);
         let _ = self.call(RelayLedger::at(ledger).request_relay_128_fields(params, args));
         charge
     }
 
     #[external("private")]
     #[only_self]
-    fn relay_256_fields(
-        rail_id: u8,
-        leaf: PolicyMerkleProof,
-        params: RelayParams,
-        args: [Field; 256],
-    ) -> Charge {
-        let (ledger, charge) = self.internal._price_relay(rail_id, leaf, params);
+    fn relay_256_fields(rail_id: u8, params: RelayParams, args: [Field; 256]) -> Charge {
+        let (ledger, charge) = self.internal._price_relay(rail_id, params);
         let _ = self.call(RelayLedger::at(ledger).request_relay_256_fields(params, args));
         charge
     }
 
     #[external("private")]
     #[only_self]
-    fn relay_512_fields(
-        rail_id: u8,
-        leaf: PolicyMerkleProof,
-        params: RelayParams,
-        args: [Field; 512],
-    ) -> Charge {
-        let (ledger, charge) = self.internal._price_relay(rail_id, leaf, params);
+    fn relay_512_fields(rail_id: u8, params: RelayParams, args: [Field; 512]) -> Charge {
+        let (ledger, charge) = self.internal._price_relay(rail_id, params);
         let _ = self.call(RelayLedger::at(ledger).request_relay_512_fields(params, args));
         charge
     }
 
     #[external("private")]
     #[only_self]
-    fn relay_1024_fields(
-        rail_id: u8,
-        leaf: PolicyMerkleProof,
-        params: RelayParams,
-        args: [Field; 1024],
-    ) -> Charge {
-        let (ledger, charge) = self.internal._price_relay(rail_id, leaf, params);
+    fn relay_1024_fields(rail_id: u8, params: RelayParams, args: [Field; 1024]) -> Charge {
+        let (ledger, charge) = self.internal._price_relay(rail_id, params);
         let _ = self.call(RelayLedger::at(ledger).request_relay_1024_fields(params, args));
         charge
     }
 
     #[external("private")]
     #[only_self]
-    fn relay_2048_fields(
-        rail_id: u8,
-        leaf: PolicyMerkleProof,
-        params: RelayParams,
-        args: [Field; 2048],
-    ) -> Charge {
-        let (ledger, charge) = self.internal._price_relay(rail_id, leaf, params);
+    fn relay_2048_fields(rail_id: u8, params: RelayParams, args: [Field; 2048]) -> Charge {
+        let (ledger, charge) = self.internal._price_relay(rail_id, params);
         let _ = self.call(RelayLedger::at(ledger).request_relay_2048_fields(params, args));
         charge
     }
@@ -442,12 +342,14 @@ pub contract ClaimFPC {
     /// The note is delivered under the recipient's own tag, so whoever holds the recipient's keys finds it without
     /// knowing the gifter. The gifting PXE must hold those keys too, in scope.
     ///
-    /// `to_rail` must never refill: with a refill the note would grow into that rail's whole allowance in a
-    /// stranger's hands. Several gifts to one recipient are several notes.
+    /// `from_rail` must relay any call: a voucher does, so a gift would lift the limit of a rail that names its one
+    /// L1 function. `to_rail` must never refill: with a refill the note would grow into that rail's whole allowance
+    /// in a stranger's hands. Several gifts to one recipient are several notes.
     #[external("private")]
     #[only_self]
     fn gift_voucher(from_rail: u8, recipient: AztecAddress, to_rail: u8) -> Charge {
-        let config = self.storage.config.read();
+        let config = config_of(self.address);
+        assert(rail_at(config, from_rail).relays_any_call(), "rail gives no vouchers");
         let target = rail_at(config, to_rail);
         assert(target.refill_period == 0, "gifted rail must not refill");
 
@@ -476,7 +378,7 @@ pub contract ClaimFPC {
             self.context.maybe_msg_sender() == Option::none(),
             "msg_sender must be none for refuel",
         );
-        let config = self.storage.config.read();
+        let config = config_of(self.address);
 
         let settings = self.context.gas_settings();
         assert(gas_within(settings, REFUEL_GAS), "gas limits above a refuel's gas");
@@ -496,49 +398,15 @@ pub contract ClaimFPC {
             .call(self.context);
     }
 
-    /// Shared entrypoint gate: top-of-stack, and every non-empty call matched against the RAIL'S policy by the
-    /// selector it actually runs (`bound_selector`). Returns the rail, asserted configured, and which calls return a
-    /// `Charge`.
+    /// The rail a batch rides and the relay ledger. A batch is the entrypoint of its tx.
     #[internal("private")]
-    fn _match_batch(
-        rail_id: u8,
-        calls: [FunctionCall; MAX_SPONSORED_CALLS],
-        class_witnesses: [ClassWitness; MAX_SPONSORED_CALLS],
-        policy_witnesses: [PolicyMerkleProof; MAX_SPONSORED_CALLS],
-        public_calldata: [[Field; MAX_PUBLIC_CALLDATA_FIELDS]; MAX_SPONSORED_CALLS],
-        public_calldata_lens: [u32; MAX_SPONSORED_CALLS],
-    ) -> (Rail, [bool; MAX_SPONSORED_CALLS]) {
+    fn _open_batch(rail_id: u8) -> (Rail, AztecAddress) {
         assert(
             self.context.maybe_msg_sender() == Option::none(),
             "msg_sender must be none for sponsored calls",
         );
-        let config = self.storage.config.read();
-        let rail = rail_at(config, rail_id);
-        assert(!calls[0].target_address.is_zero(), "primary call must be set");
-
-        let mut charged = [false; MAX_SPONSORED_CALLS];
-        for i in 0..MAX_SPONSORED_CALLS {
-            let call = calls[i];
-            if !call.target_address.is_zero() {
-                charged[i] = assert_call_whitelisted(
-                    call.target_address,
-                    bound_selector(
-                        call.function_selector.to_field(),
-                        call.is_public,
-                        public_calldata[i],
-                        public_calldata_lens[i],
-                        call.args_hash,
-                    ),
-                    call.is_public,
-                    class_witnesses[i],
-                    policy_witnesses[i],
-                    self.context.this_address(),
-                    config.relay_ledger,
-                    rail.policy_root,
-                );
-            }
-        }
-        (rail, charged)
+        let config = config_of(self.address);
+        (rail_at(config, rail_id), config.relay_ledger)
     }
 
     /// Takes the batch's cost from `note` and keeps what is left for `user`. The cost is the most the tx can cost in
@@ -554,26 +422,22 @@ pub contract ClaimFPC {
         }
     }
 
-    /// Dispatches the matched batch, in order, and checks that its `Charge`s are what the batch paid.
-    ///
-    /// Private legs are called with their args hash; public ones are ENQUEUED with their calldata hash
-    /// (`FunctionCall.args_hash` IS the calldata hash when `is_public`), the same hash `bound_selector` bound the
-    /// matched selector to, so what the policy matched is what runs. Either way the preimage rides the tx's hashed
-    /// args, so the PXE resolves it.
+    /// Dispatches the batch, in order, and checks that its `Charge`s are what the batch paid. The hash that a call
+    /// runs with is `args_hash`: of the arguments of a private call, of the calldata of a public one. The preimage
+    /// rides the tx's hashed args.
     #[internal("private")]
     fn _dispatch_calls(
         calls: [FunctionCall; MAX_SPONSORED_CALLS],
-        charged: [bool; MAX_SPONSORED_CALLS],
+        relay_ledger: AztecAddress,
         rail_id: u8,
         charge: u128,
     ) {
+        assert(!calls[0].target_address.is_zero(), "primary call must be set");
         let mut total: u128 = 0;
         for i in 0..MAX_SPONSORED_CALLS {
             let call = calls[i];
             if !call.target_address.is_zero() {
-                // msg_sender stays the FPC so a dispatched call's consumers can verify the authwits
-                // the user signed against it.
-                assert(!call.hide_msg_sender, "sponsored calls must not hide msg_sender");
+                assert_dispatchable(call, self.address, relay_ledger);
                 if call.is_public {
                     self.context.call_public_function_with_calldata_hash(
                         call.target_address,
@@ -588,9 +452,9 @@ pub contract ClaimFPC {
                         call.args_hash,
                         call.is_static,
                     );
-                    if charged[i] {
+                    if call.target_address == self.address {
                         let cost: Charge = returns.get_preimage();
-                        // The call checked itself against this rail's policy and caps.
+                        // The call checked itself against this rail's rules.
                         assert(cost.rail == rail_id, "charge for another rail");
                         total += cost.amount;
                     }
@@ -600,16 +464,12 @@ pub contract ClaimFPC {
         assert(total == charge, "batch charges differ from the charge paid");
     }
 
-    /// Checks the request of `params` against the policy and caps of `rail_id`. Returns the ledger to send it to,
-    /// and its charge.
+    /// Checks the request of `params` against the rules of `rail_id`. Returns the ledger to send it to, and its
+    /// charge.
     #[internal("private")]
-    fn _price_relay(
-        rail_id: u8,
-        leaf: PolicyMerkleProof,
-        params: RelayParams,
-    ) -> (AztecAddress, Charge) {
-        let config = self.storage.config.read();
-        let amount = relay_max_cost(self.address, rail_at(config, rail_id), leaf, params);
+    fn _price_relay(rail_id: u8, params: RelayParams) -> (AztecAddress, Charge) {
+        let config = config_of(self.address);
+        let amount = relay_max_cost(self.address, rail_at(config, rail_id), params);
         (config.relay_ledger, Charge { rail: rail_id, amount })
     }
 
@@ -651,11 +511,6 @@ pub contract ClaimFPC {
         );
     }
 
-    #[contract_library_method]
-    fn password_hash_of(password: str<31>) -> Field {
-        poseidon2_hash(FieldCompressedString::from_string(password).serialize())
-    }
-
     /// Whether `user` holds an allowance note for `rail_id` in THIS instance. A caller picks between `subscribe` and
     /// `sponsor` by this: `get_allowance` is zero both for a user without a note and for one who spent everything,
     /// and subscribing over a live note re-nullifies a spent nullifier and reverts.
@@ -671,7 +526,7 @@ pub contract ClaimFPC {
     /// pay. Zero when it holds none.
     #[external("utility")]
     unconstrained fn get_allowance(user: AztecAddress, rail_id: u8) -> pub u128 {
-        let rail = rail_at(self.storage.config.read(), rail_id);
+        let rail = rail_at(config_of(self.address), rail_id);
         let options = NoteViewerOptions::new().select(
             AllowanceNote::properties().rail,
             Comparator.EQ,
@@ -681,8 +536,12 @@ pub contract ClaimFPC {
         let now = self.context.timestamp();
         let mut most: u128 = 0;
         for i in 0..notes.len() {
-            let spendable =
-                spendable_at(notes.get_unchecked(i), now, rail.allowance, rail.refill_period);
+            let spendable = spendable_at(
+                notes.get_unchecked(i),
+                now,
+                rail.allowance,
+                rail.refill_period,
+            );
             if spendable > most {
                 most = spendable;
             }
@@ -690,15 +549,16 @@ pub contract ClaimFPC {
         most
     }
 
+    /// Keeps the config in this PXE, where every other function reads it. Refuses any config but the one the address
+    /// commits to.
     #[external("utility")]
-    unconstrained fn get_config() -> pub Config {
-        self.storage.config.read()
+    unconstrained fn store_config(config: Config) {
+        crate::config::store_config(self.address, config);
     }
 
-    /// Deploy-tooling idempotency: deployed-but-unconfigured instances answer false and every
-    /// entrypoint fails its config read until `configure` lands.
+    /// The config, as this PXE holds it.
     #[external("utility")]
-    unconstrained fn is_configured() -> pub bool {
-        self.storage.config.is_initialized()
+    unconstrained fn get_config() -> pub Config {
+        config_of(self.address)
     }
 }
