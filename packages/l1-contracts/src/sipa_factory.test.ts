@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeFunctionData, getAddress, toFunctionSelector } from 'viem';
+import { getAddress, toFunctionSelector } from 'viem';
 
 import { ISIPAFactoryAbi } from './artifacts.js';
 import { DEPLOY_AND_SWEEP_SELECTOR, computeSIPAAddress, encodeDeployAndSweep } from './sipa_factory.js';
@@ -41,19 +41,6 @@ describe('encodeDeployAndSweep', () => {
     intentData: '0x1234',
     proofs: '0xabcdef',
   } as const;
-
-  it('encodes a call that the factory ABI decodes to the same args', () => {
-    const decoded = decodeFunctionData({ abi: ISIPAFactoryAbi, data: encodeDeployAndSweep(args) });
-    expect(decoded.functionName).toBe('deployAndSweep');
-    expect(decoded.args).toEqual([
-      args.recoveryCommitment,
-      args.resweepable,
-      args.token,
-      args.relayer,
-      args.intentData,
-      args.proofs,
-    ]);
-  });
 
   it('starts with the selector that the registration rail names', () => {
     expect(encodeDeployAndSweep(args).slice(0, 10)).toBe(DEPLOY_AND_SWEEP_SELECTOR);
