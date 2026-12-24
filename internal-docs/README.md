@@ -13,6 +13,7 @@ The copy of a document in this repository is authoritative. Some documents also 
 - [`architecture/README.md`](architecture/README.md): the system overview. Start here.
 - [`architecture/edge-and-network.md`](architecture/edge-and-network.md): public hostnames, the CloudFront, WAF and ALB request path, the svc proxy and the VPC.
 - [`architecture/runtime-flows.md`](architecture/runtime-flows.md): sequence diagrams of the main runtime flows.
+- [`packages/flow-docs`](../packages/flow-docs/README.md): a site of the main user flows, with their edge cases and the tests that cover them.
 - [`architecture/delivery.md`](architecture/delivery.md): CI checks, deploys, backend rolls, releases and PR previews.
 
 ## Accounts

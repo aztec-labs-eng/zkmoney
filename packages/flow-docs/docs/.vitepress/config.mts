@@ -1,0 +1,15 @@
+import { defineConfig } from "vitepress"
+import { sidebar } from "./generated.json"
+
+export default defineConfig({
+  title: "zk.money flows",
+  description: "How the main zk.money flows work, end to end, and the tests that cover them.",
+  head: [["link", { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" }]],
+  themeConfig: {
+    logo: { light: "/logo.svg", dark: "/logo-dark.svg" },
+    sidebar,
+    search: { provider: "local" },
+    // The diagrams need the width that the outline would take.
+    aside: false,
+  },
+})
