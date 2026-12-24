@@ -212,31 +212,18 @@ describe("run_contract_deployer.sh", () => {
   })
 
   it.each([
-    ["no recipient", { claimFpcMigrationClaimDeadline: MAINNET_DEADLINE }],
-    [
-      "an L1 address as its recipient",
-      {
-        claimFpcNamePortalRecipient: `0x${"ab".repeat(20)}`,
-        claimFpcMigrationClaimDeadline: MAINNET_DEADLINE,
-      },
-    ],
-  ])("stops a target with %s before the deploy starts", (_what, knobs) => {
-    const result = preflight(knobs)
+    ["no recipient", "claimFpcNamePortalRecipient", undefined],
+    ["an L1 address as its recipient", "claimFpcNamePortalRecipient", `0x${"ab".repeat(20)}`],
+    ["no deadline", "claimFpcMigrationClaimDeadline", undefined],
+    ["a zero deadline", "claimFpcMigrationClaimDeadline", "0"],
+  ])("stops a target with %s before the deploy starts", (_what, knob, value) => {
+    const result = preflight({
+      claimFpcNamePortalRecipient: MAINNET_RECIPIENT,
+      claimFpcMigrationClaimDeadline: MAINNET_DEADLINE,
+      [knob]: value,
+    })
     expect(result.status).toBe(1)
-    expect(result.stderr).toContain("target dev needs claimFpcNamePortalRecipient")
-    expect(result.stderr).not.toContain("deploy inherits")
-  })
-
-  it.each([
-    ["no deadline", { claimFpcNamePortalRecipient: MAINNET_RECIPIENT }],
-    [
-      "a zero deadline",
-      { claimFpcNamePortalRecipient: MAINNET_RECIPIENT, claimFpcMigrationClaimDeadline: "0" },
-    ],
-  ])("stops a target with %s before the deploy starts", (_what, knobs) => {
-    const result = preflight(knobs)
-    expect(result.status).toBe(1)
-    expect(result.stderr).toContain("target dev needs claimFpcMigrationClaimDeadline")
+    expect(result.stderr).toContain(`target dev needs ${knob}`)
     expect(result.stderr).not.toContain("deploy inherits")
   })
 })

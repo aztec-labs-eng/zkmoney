@@ -10,6 +10,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../.."
 const SCRIPT = join(REPO_ROOT, "packages/tooling/deployctl/bash/contracts/check_manifest_factory.sh")
 const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
 const FACTORY = "0x1111111111111111111111111111111111111111"
+const LEDGER = "0x" + "7".repeat(64)
 
 function run(doc, env) {
   const dir = mkdtempSync(join(tmpdir(), "factory-gate-"))
@@ -27,9 +28,9 @@ function run(doc, env) {
   })
 }
 
-const v4 = (factory = FACTORY) => ({
+const v4 = (factory = FACTORY, relayLedger = LEDGER) => ({
   schemaVersion: "4",
-  deployments: [{ schemaVersion: "1", portal: PORTAL, accountFactory: factory }],
+  deployments: [{ schemaVersion: "1", portal: PORTAL, accountFactory: factory, relayLedger }],
 })
 const OTHER_PORTAL = "0x" + "5".repeat(40)
 const v5 = (factory = FACTORY) => ({
@@ -38,6 +39,7 @@ const v5 = (factory = FACTORY) => ({
     {
       label: "dep-1",
       accountFactory: factory,
+      relayLedger: LEDGER,
       bridges: [
         { key: "dai", portal: PORTAL },
         { key: "susds", portal: OTHER_PORTAL },
@@ -68,6 +70,14 @@ test("portal pin: refuses a zero factory and a v3 document", () => {
   const r = run(v3(), { OXIDE_PORTAL: PORTAL })
   assert.equal(r.status, 1)
   assert.match(r.stderr, /expected "4" or "5"/)
+})
+
+test("portal pin: refuses an entry whose relay ledger is missing, zero or no L2 address, naming the field", () => {
+  for (const ledger of [null, "0x" + "0".repeat(64), FACTORY, `${LEDGER}\n`]) {
+    const r = run(v4(FACTORY, ledger), { OXIDE_PORTAL: PORTAL })
+    assert.equal(r.status, 1, String(ledger))
+    assert.match(r.stderr, /carries no usable relayLedger/)
+  }
 })
 
 test("schema 5: passes on either bridge's portal with the deployment's factory", () => {

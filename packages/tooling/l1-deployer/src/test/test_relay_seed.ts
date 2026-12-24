@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
+import { publishRootL2 } from '../deployment/prepare_root_bindings.js';
 import { feesInputs } from '../fees/fees.js';
 import {
   type RelayLedgerNode,
@@ -12,6 +13,7 @@ import {
   readRelaySeed,
   requireRelayLedger,
 } from '../fees/relay_seed.js';
+import { root } from '../lib/commands.js';
 import { feesSeed, hex, l2, memoryStore, relaySeed as seed } from './fixtures.js';
 
 type Json = Record<string, unknown>;
@@ -89,6 +91,43 @@ test('fees stop without every term of both funders or a relay seed, and the erro
     if (previous === undefined) delete process.env.ZKMONEY_ENVIRONMENTS_DIR;
     else process.env.ZKMONEY_ENVIRONMENTS_DIR = previous;
     rmSync(environments, { recursive: true, force: true });
+  }
+});
+
+test('a run that lacks its relay seed stops before it publishes the Broadcaster', async () => {
+  const environments = mkdtempSync(path.join(os.tmpdir(), 'zkmoney-relay-seed-'));
+  // The command writes only to a gitignored directory of the repository.
+  mkdirSync(path.join(root, 'dist'), { recursive: true });
+  const out = mkdtempSync(path.join(root, 'dist/publish-root-l2-'));
+  const seeds = path.join(environments, 'deployments/seeds/v6-prod');
+  mkdirSync(path.join(seeds, 'fees'), { recursive: true });
+  writeFileSync(path.join(seeds, 'fees/fee-test.json'), JSON.stringify(feesSeed));
+  const selection = path.join(environments, 'selection.json');
+  writeFileSync(
+    selection,
+    JSON.stringify({
+      environment: 'v6-prod',
+      oxideDeployment: 'dep-test',
+      bridges: { dai: 'brg-dai-test' },
+      channel: 'chn-test',
+      accounts: 'acc-test',
+      forwardingTables: { main: 'ftb-test' },
+      nameCore: { id: 'nc-test', forwardingTable: 'main' },
+      features: {},
+      fees: 'fee-test',
+    }),
+  );
+  const previous = process.env.ZKMONEY_ENVIRONMENTS_DIR;
+  process.env.ZKMONEY_ENVIRONMENTS_DIR = environments;
+  try {
+    await assert.rejects(publishRootL2([selection, out]), {
+      message: `missing checked-in relay seed: ${path.join(seeds, 'relays/fee-test.json')}`,
+    });
+  } finally {
+    if (previous === undefined) delete process.env.ZKMONEY_ENVIRONMENTS_DIR;
+    else process.env.ZKMONEY_ENVIRONMENTS_DIR = previous;
+    rmSync(environments, { recursive: true, force: true });
+    rmSync(out, { recursive: true, force: true });
   }
 });
 

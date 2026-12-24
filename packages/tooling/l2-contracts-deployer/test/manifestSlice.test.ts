@@ -312,6 +312,7 @@ describe("readSeedEnvelope", () => {
     expect(seed({ address: "0x0aa" })).toThrow(/32-byte/)
     expect(seed({ address: A, meta: "config" })).toThrow(/meta is not an object/)
     expect(seed({ address: A, meta: {} })).toThrow(/no config and no policyManifest/)
+    expect(seed({ address: A, meta: { config: false } })).toThrow(/no config and no policyManifest/)
     expect(seed({ address: A, meta: { config: {}, retired: {} } })).toThrow(/not an array/)
     expect(seed({ address: A, meta: { config: {}, retired: [{ config: {} }] } })).toThrow(
       /retired\[0\]/,
@@ -319,9 +320,11 @@ describe("readSeedEnvelope", () => {
     expect(
       seed({ address: A, meta: { config: {}, retired: [{ address: "0x0bb", config: {} }] } }),
     ).toThrow(/32-byte/)
-    expect(seed({ address: A, meta: { config: {}, retired: [{ address: B }] } })).toThrow(
-      /retired\[0\]/,
-    )
+    for (const unusable of [{ address: B }, { address: B, config: false }]) {
+      expect(seed({ address: A, meta: { config: {}, retired: [unusable] } })).toThrow(
+        /retired\[0\]/,
+      )
+    }
     expect(
       seed({
         address: A,

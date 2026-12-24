@@ -1,9 +1,11 @@
 import assert from "node:assert/strict"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import { test } from "node:test"
 import { resolveTarget } from "../src/target/resolve_target.ts"
+
+const REPO_ROOT = resolve(import.meta.dirname, "../../../..")
 
 const STAGING = {
   target: "staging",
@@ -44,19 +46,11 @@ test("a target file missing a required field fails to resolve, naming the field"
   }
 })
 
-test("a playground target carries the ClaimFPC inputs its contracts deploy requires", () => {
-  const root = mkdtempSync(join(tmpdir(), "deployctl-target-"))
-  try {
-    mkdirSync(join(root, "packages/contracts"), { recursive: true })
-    writeFileSync(
-      join(root, "packages/contracts/package.json"),
-      JSON.stringify({ dependencies: { "@aztec-labs/aztec.js": "6.0.0" } }),
-    )
-    const target = resolveTarget(root, "playground/demo", undefined, {})
-    assert.match(target.claimFpcNamePortalRecipient, /^0x(?!0{64}$)[0-9a-f]{64}$/)
-    assert.match(target.claimFpcMigrationClaimDeadline, /^[1-9][0-9]*$/)
-    assert.ok(BigInt(target.claimFpcMigrationClaimDeadline) < 1n << 32n)
-  } finally {
-    rmSync(root, { recursive: true, force: true })
+test("a playground deploys the ClaimFPC of dev, which the funders of its deployment pay", () => {
+  const inputs = (selection: string) => {
+    const target = resolveTarget(REPO_ROOT, selection, undefined, {})
+    return [target.claimFpcNamePortalRecipient, target.claimFpcMigrationClaimDeadline]
   }
+  assert.ok(inputs("dev").every(Boolean))
+  assert.deepEqual(inputs("playground/demo"), inputs("dev"))
 })

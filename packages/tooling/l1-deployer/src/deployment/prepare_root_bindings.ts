@@ -14,6 +14,8 @@ import { type Hex, createPublicClient, getContractAddress, http } from 'viem';
 import type { ClaimFpcContracts } from '../bridge/derive_claim_fpc_address.js';
 import { publishL2Broadcaster } from '../channel/deploy_l2_broadcaster.js';
 import { type FeaturePins, readFeaturePin, withPinFork } from '../feature/feature_pins.js';
+import { readFundedFeesSeed } from '../fees/fees.js';
+import { readRelaySeed } from '../fees/relay_seed.js';
 import {
   bytes32,
   cleanCommit,
@@ -217,7 +219,10 @@ export async function publishRootL2(args: string[]): Promise<void> {
   requireValue(selectionFile && directory && extra.length === 0, 'usage: publish_root_l2 SELECTION_JSON OUTPUT_DIR');
   const out = requireIgnoredOutput(directory, 'root binding directory');
   mkdirSync(out, { recursive: true });
-  const { selection } = rootSelection(parseJson(readFileSync(selectionFile), 'root selection'));
+  const { selection, environment, feesId } = rootSelection(parseJson(readFileSync(selectionFile), 'root selection'));
+  // A person writes these seeds, so a run that lacks one stops before it sends anything.
+  readFundedFeesSeed(environment, feesId);
+  readRelaySeed(environment, feesId);
   const channel = selection.channel;
   if (channel != null) {
     writeJson(path.join(out, 'broadcaster.json'), await publishL2Broadcaster(stringField(channel, 'channel ID')));
