@@ -24,7 +24,7 @@ import { keyedService, service, type KeyedService, type Service } from "../runti
 import { readResolverDeployments, type ResolverDeployment } from "../../oxide/resolverPayments"
 import { setupSipaDiscovery } from "../../oxide/sipaDiscovery"
 import { sipaRowFundingTokens, sipaRows, type SipaRow } from "../../oxide/sipaRows"
-import type { QueryFactory } from "../runtime/query"
+import type { QueryEntry, QueryFactory } from "../runtime/query"
 import { tokenMetadata } from "./depositTokens"
 import { WalletError } from "../errors"
 import { l1PublicClient, type PageChainConfig, type PageChainCore } from "../page/pageChain"
@@ -136,10 +136,13 @@ export function openSipaDiscovery(
 /** How long one read of the resolver deployments serves the window. */
 const RESOLVER_DEPLOYMENTS_TTL_MS = 15 * 60_000
 
-/** The resolver's deployments for the account's keys, read again once stale or after a failure. */
+/**
+ * The resolver's deployments for the account's keys, read again once stale or after a failure. An
+ * account has none until its registration lands, so an empty answer serves one read.
+ */
 export function resolverDeployments(query: QueryFactory, page: SipaRailPage) {
   const { config, chain } = page
-  return query<[SipaKeys], ResolverDeployment[]>("resolverDeployments", {
+  const deployments = query<[SipaKeys], ResolverDeployment[]>("resolverDeployments", {
     load: async (keys) => {
       const tuple = await chain.oxideTuple.read()
       const [meta, rows] = await Promise.all([pinnedToken(page, tuple), railRows(page)])
@@ -163,6 +166,16 @@ export function resolverDeployments(query: QueryFactory, page: SipaRailPage) {
     },
     stale: RESOLVER_DEPLOYMENTS_TTL_MS,
   })
+  return (keys: SipaKeys): Pick<QueryEntry<ResolverDeployment[]>, "read"> => {
+    const entry = deployments(keys)
+    return {
+      read(signal) {
+        const held = entry.get()
+        if (held.status === "ready" && held.value.length === 0) entry.refresh()
+        return entry.read(signal)
+      },
+    }
+  }
 }
 
 export type ResolverDeployments = ReturnType<typeof resolverDeployments>
