@@ -24,8 +24,6 @@ auto_detect_solc = false
 bytecode_hash = "none"
 remappings = [
   "@core/=../../../vendor/oxide/l1-contracts/src/core/",
-  # Oxide keeps ProverSubsidy and the Errors library it reads.
-  "@periphery/ProverSubsidy.sol=../../../vendor/oxide/l1-contracts/src/periphery/ProverSubsidy.sol",
   "@periphery/=src/periphery/",
   "../../../vendor/oxide/l1-contracts/:@periphery/=../../../vendor/oxide/l1-contracts/src/periphery/",
   "@generated/=../../../vendor/oxide/l1-contracts/src/generated/",
@@ -39,7 +37,6 @@ remappings = [
   "@uniswap/universal-router/=../node_modules/@uniswap/universal-router/",
   "@uniswap/v4-core/=../node_modules/@uniswap/v4-core/",
   "@uniswap/v4-periphery/=../node_modules/@uniswap/v4-periphery/",
-  "@uniswap/v2-core/=../node_modules/@uniswap/v2-core/",
   "@account-abstraction/contracts/=../node_modules/@account-abstraction/contracts/",
   "@nitro-validator/=../../../vendor/oxide/l1-contracts/.deps/nitro-validator/src/",
   "@solarity/libs/=../../../vendor/oxide/l1-contracts/.deps/solidity-lib/contracts/libs/",
@@ -59,9 +56,7 @@ remappings = [
 fs_permissions = [
   { access = "read", path = "./test/fixtures" },
   { access = "read", path = "../../../vendor/oxide/l1-contracts/test/fixtures" },
-  { access = "read", path = "./subsidy-check" },
-  { access = "read", path = "../../../vendor/oxide/environments" },
-  { access = "read", path = "../../tooling/l1-deployer/environments" }
+  { access = "read", path = "../../../vendor/oxide/environments" }
 ]
 
 [fmt]
@@ -70,5 +65,5 @@ tab_width = 2
 wrap_comments = true
 number_underscore = "thousands"
 override_spacing = false
-# ZkMoneyConstants keeps the format of Oxide's generated constants mirror, which subsidy-check/flows.py reads.
+# ZkMoneyConstants keeps the format of Oxide's generated constants mirror.
 ignore = ["**/generated/**/*.sol", "**/pinned/**/*.sol", "src/periphery/ZkMoneyConstants.sol"]

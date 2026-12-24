@@ -73,7 +73,7 @@ import {
   type PlatformTelemetry,
   type WalletPlatform,
   withdrawalAmounts,
-  withdrawalRecipients,
+  releaseRecipient,
   type WithdrawalRecord,
   within,
   type Write,
@@ -129,12 +129,11 @@ import {
   burnSettlement,
   type BurnSettlement,
   planPayoutLeg,
-  legRecordFields,
   sessionSwapRecoverer,
   runBurn,
   withdrawalFailure,
   type SwapCommit,
-  type PlannedLeg,
+  type ExecutorLeg,
   type WithdrawAuth,
   type WithdrawSession,
   type WithdrawStage,
@@ -1514,7 +1513,7 @@ async function planLinkClaimSwap(
   receiveAsset: WithdrawalReceiveAsset,
   quote?: SwapCommit,
   proverTip = 0n,
-): Promise<PlannedLeg | undefined> {
+): Promise<ExecutorLeg | undefined> {
   const chain = await chainOf(session)
   const { note, tuple } = await readPaylinkSource(chain, fragment, session.page)
   if (note.amount !== amount) throw new WalletError("paylink.balanceChanged")
@@ -1630,14 +1629,14 @@ async function claimLinkToL1Flow(
       phase: "submitting",
       startTime: deps.session.page.now(),
       deployment,
-      ...legRecordFields(leg),
+      ...leg?.record,
     },
     burn: (seeded, onTxHash) => {
       onStage("proving")
       // Off the persisted record, so what the burn pays can never drift from what was written.
       return svc.claimSponsoredPaylinkToL1(
         params,
-        EthAddress.fromString(withdrawalRecipients(seeded).release),
+        EthAddress.fromString(releaseRecipient(seeded)),
         { proverTip, withdrawal },
         sponsor,
         { operationId: op.operationId, onTxHash },

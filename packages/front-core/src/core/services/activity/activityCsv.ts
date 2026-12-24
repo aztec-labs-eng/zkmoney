@@ -130,7 +130,7 @@ const TRANSACTION_SETTLED: Record<TransactionStatus, boolean> = {
   failed: false,
 }
 
-/** A withdrawal counts once funds left the escrow on Ethereum: paid out, or recovered after a failed swap. */
+/** A withdrawal counts once its funds were released on Ethereum: paid out, or recovered. */
 const WITHDRAWAL_SETTLED: Record<WithdrawalPhase, boolean> = {
   done: true,
   recovered: true,
@@ -138,9 +138,7 @@ const WITHDRAWAL_SETTLED: Record<WithdrawalPhase, boolean> = {
   l2_mined: false,
   awaiting_proven: false,
   finalizing_l1: false,
-  swapping: false,
   bridging: false,
-  recoverable: false,
   failed: false,
 }
 
@@ -217,7 +215,7 @@ const TRANSACTION_ACTION: Record<Transaction["action"], TxRow | null> = {
 type WithdrawalKind =
   | NonNullable<WithdrawalRecord["intent"]>
   | NonNullable<WithdrawalRecord["source"]>
-  | `savings-${NonNullable<WithdrawalRecord["skyMove"]>["direction"]}`
+  | `savings-${MoveDirection}`
   | "balance"
 
 const WITHDRAWAL_TYPE: Record<WithdrawalKind, ActivityCsvType> = {
@@ -232,7 +230,6 @@ const WITHDRAWAL_TYPE: Record<WithdrawalKind, ActivityCsvType> = {
 
 function withdrawalKind(record: WithdrawalRecord, move?: MoveDirection): WithdrawalKind {
   if (record.intent) return record.intent
-  if (record.skyMove) return `savings-${record.skyMove.direction}`
   if (move) return `savings-${move}`
   return record.source ?? "balance"
 }
@@ -460,7 +457,7 @@ function withdrawalRow(record: WithdrawalRecord, move?: MoveDirection): Activity
   // An unwrap counts in ETH, recovered or not: the wallet never names wrapped ether.
   const currency = record.executorUnwrap ? "ETH" : displayTokenSymbol(record.tokenSymbol)
   const decimals = record.tokenDecimals
-  // A recovery pays out of the escrow on Ethereum; a bridge-out lands on its own chain.
+  // A recovery pays out on Ethereum; a bridge-out lands on its own chain.
   const recovered = record.phase === "recovered" && record.recoveryTarget
   const paidTo = recovered || record.recipient
   const network = !recovered && record.bridgeOut ? record.bridgeOut.chainName : "Ethereum"
@@ -479,7 +476,7 @@ function withdrawalRow(record: WithdrawalRecord, move?: MoveDirection): Activity
     fee: received === undefined ? undefined : money(gross - received, decimals, currency),
     counterparty: { name: record.recipientAlias, address: paidTo, network },
     aztecTxHash: record.l2TxHash,
-    ethereumTxHash: record.swapExecuteTxHash ?? record.recoveryTxHash ?? record.l1TxHash,
+    ethereumTxHash: record.recoveryTxHash ?? record.l1TxHash,
   }
 }
 

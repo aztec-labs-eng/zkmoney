@@ -3,7 +3,7 @@ import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { bestEffort } from "@obsidion/core/errors"
 import {
   deploymentSpotHoldings,
-  pinnedHoldings,
+  deploymentHoldings,
   type DeploymentHoldings,
   type Holding,
   type InvestPortal,
@@ -176,7 +176,8 @@ export function createChainReads(
   const { oxideDeployment: deployment } = core
   const { query, client, now } = deps
   const holdings = query<[], DeploymentHoldings>("holdings", {
-    load: async (signal) => pinnedHoldings(await deployment.read(signal), config.portals?.savings),
+    load: async (signal) =>
+      deploymentHoldings((await deployment.read(signal)).deployment, config.portals?.savings),
   })()
   const spotHoldings = query<[], readonly SpotHolding[]>("spotHoldings", {
     load: async (signal) => {

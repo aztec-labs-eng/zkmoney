@@ -1324,7 +1324,7 @@ export function WithdrawFlow({
     } else if (!onL1 && v.bridgeQuote && whole !== undefined) {
       const acrossFee =
         v.bridgeQuote.acrossFee * 10n ** BigInt(DEFAULT_DECIMALS - ACROSS_INPUT_DECIMALS)
-      // Only Across's cut is the bridge's own; the escrow tip and swap floor stay in the rest.
+      // Only Across's cut is the bridge's own; the release tip and swap floor stay in the rest.
       feeRows = breakdown(
         fb.withdrawal,
         whole,
@@ -1504,7 +1504,7 @@ export function WithdrawFlow({
     const view: WithdrawView =
       phase === "done"
         ? "done"
-        : phase === "failed" || phase === "recoverable"
+        : phase === "failed"
         ? "failed"
         : prompted || !record?.l2TxHash || phase === "submitting"
         ? "burning"

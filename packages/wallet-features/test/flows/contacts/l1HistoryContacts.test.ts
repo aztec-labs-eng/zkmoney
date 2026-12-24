@@ -66,23 +66,23 @@ describe("selectL1HistoryContacts", () => {
       [],
     ],
     [
-      "skips bridge-outs, Savings moves, intents and verified donations",
+      "skips bridge-outs, Savings moves, intents, escrows and verified donations",
       {
         withdrawals: burns(
           { recipient: ACROSS, bridgeOut: { chainId: 8453 } as WithdrawalRecord["bridgeOut"] },
-          { skyMove: {} as WithdrawalRecord["skyMove"] },
           { vaultMove: {} as WithdrawalRecord["vaultMove"] },
           { recipient: EXEC },
           { recipient: OTHER },
           { recipient: SIPA, intent: "registration" },
+          { toEscrow: true },
           { recipient: getAddress(Object.keys(VERIFIED_DONATION_RECIPIENTS)[0]) },
         ),
         moves: set([
-          { id: "m-1", phase: "claimed", withdrawalLocalId: "w-3" } as MoveRecord,
+          { id: "m-1", phase: "claimed", withdrawalLocalId: "w-2" } as MoveRecord,
           {
             id: "m-2",
             phase: "dropped",
-            replayedFrom: hash("04").toUpperCase() as Hash,
+            replayedFrom: hash("03").toUpperCase() as Hash,
           } as MoveRecord,
         ]),
       },

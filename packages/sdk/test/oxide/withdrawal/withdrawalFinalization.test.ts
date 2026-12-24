@@ -3,7 +3,7 @@
  * is encoded to topics and the portal's `WithdrawalOrRefund` logs are decoded exactly as on L1.
  */
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
-import { StablecoinWithdrawalExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { MultiStepExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
 import {
   type Hex,
   type PublicClient,
@@ -14,11 +14,10 @@ import {
   erc20Abi,
   numberToHex,
   parseAbi,
-  TransactionReceiptNotFoundError,
 } from "viem"
 import { describe, expect, it, vi } from "vitest"
 
-import { MAINNET_WETH } from "@obsidion/app-client/executors/stablecoin_withdrawal_quote.js"
+import { MAINNET_WETH } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { STABLECOIN_TOKENS } from "../../../src/oxide/withdrawal/stableConversion.js"
 import { L1WithdrawalFinalizationReader } from "../../../src/oxide/withdrawal/withdrawalFinalization.js"
 import { getLogs, type HeldLog, type LogFilter } from "../../utils/memoryLogs.js"
@@ -189,7 +188,7 @@ describe("recoveryIn", () => {
   const recovered = (executor: Hex, withdrawalId: Hex) => ({
     address: executor,
     topics: encodeEventTopics({
-      abi: StablecoinWithdrawalExecutorAbi,
+      abi: MultiStepExecutorAbi,
       eventName: "Recovered",
       args: { withdrawalId, recipient: TO },
     }),
@@ -220,50 +219,6 @@ describe("recoveryIn", () => {
       getTransactionReceipt: vi.fn(async () => Promise.reject(new Error("rpc down"))),
     } as unknown as PublicClient
     await expect(reader(down).recoveryIn!(TX1, EXECUTOR, WID_A)).rejects.toThrow("rpc down")
-  })
-})
-
-describe("releaseIn", () => {
-  const released = (portal: Hex, flow: number, nullifier: Hex, logIndex: number) => ({
-    address: portal,
-    topics: encodeEventTopics({
-      abi: OxidePortalAbi,
-      eventName: "WithdrawalOrRefund",
-      args: { flow, nullifier, executor: EXECUTOR },
-    }),
-    data: encodeAbiParameters([{ type: "uint256" }], [1_000n]),
-    blockNumber: 7n,
-    transactionHash: TX1,
-    logIndex,
-  })
-  const receipt = (logs: ReturnType<typeof released>[]) =>
-    ({ getTransactionReceipt: vi.fn(async () => ({ logs })) } as unknown as PublicClient)
-
-  it("places the portal's release of the withdrawal in the tx, past another portal's and another flow's", async () => {
-    const client = receipt([
-      released(OTHER_PORTAL, Flow.Withdrawal, WID_A, 1),
-      released(PORTAL, Flow.FrozenNotesRefund, WID_A, 2),
-      released(PORTAL, Flow.Withdrawal, WID_B, 3),
-      released(PORTAL, Flow.Withdrawal, WID_A, 4),
-    ])
-    expect(await reader(client).releaseIn!(TX1, WID_A)).toEqual({ blockNumber: 7n, logIndex: 4 })
-    expect(await reader(receipt([])).releaseIn!(TX1, WID_A)).toBeUndefined()
-  })
-
-  it("propagates RPC errors", async () => {
-    const down = {
-      getTransactionReceipt: vi.fn(async () => Promise.reject(new Error("rpc down"))),
-    } as unknown as PublicClient
-    await expect(reader(down).releaseIn!(TX1, WID_A)).rejects.toThrow("rpc down")
-  })
-
-  it("places nothing for a release tx with no receipt, such as one a reorg dropped", async () => {
-    const dropped = {
-      getTransactionReceipt: vi.fn(async () =>
-        Promise.reject(new TransactionReceiptNotFoundError({ hash: TX1 })),
-      ),
-    } as unknown as PublicClient
-    expect(await reader(dropped).releaseIn!(TX1, WID_A)).toBeUndefined()
   })
 })
 

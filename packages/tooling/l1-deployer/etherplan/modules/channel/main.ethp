@@ -17,9 +17,3 @@ resource "contract" "operationExecutor" {
   salt = derive
   args = []
 }
-
-# Outputs
-
-output "operationExecutor" {
-  value = contracts.operationExecutor.address
-}

@@ -22,7 +22,7 @@ import type {
   WithdrawalRecord,
 } from "@obsidion/front-core"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import type { OxideEnvTuple, OxideFeature } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import { deploymentOfTuples, type PinnedOxideDeployment } from "@obsidion/core/oxide"
 import { getAddress, parseUnits, type Address, type Hash, type Hex } from "viem"
 import { DEMO_PENDING_BRIDGE_IN } from "./fakeBridgeIn"
@@ -55,17 +55,6 @@ export const DEMO_L1_FUNDER = "0xf0de1000000000000000000000000000000fd0e1" as Ad
 /** 1,284.50 DAI, at the flat 18 decimals every network uses. */
 export const DEMO_BALANCE_RAW = 1_284_500_000_000_000_000_000n
 
-const DEMO_ACROSS_ESCROW_FACTORY = "0xac40550000000000000000000000000000000fac"
-
-/** The demo deployment's Across feature: the demo bridge's withdrawals leave through its escrow. */
-export const DEMO_ACROSS_EXIT: OxideFeature = {
-  id: "fea-across-demo",
-  project: "across",
-  bridges: { dai: "brg-dai-demo" },
-  contracts: { acrossBridgeEscrowFactory: DEMO_ACROSS_ESCROW_FACTORY },
-  variables: {},
-}
-
 /** Stands in for the oxide manifest so nothing dials the env registry. */
 export const DEMO_OXIDE_TUPLE: OxideEnvTuple = {
   version: "demo",
@@ -84,12 +73,9 @@ export const DEMO_OXIDE_TUPLE: OxideEnvTuple = {
   forwardingTable: "0xf0a2000000000000000000000000000000000fb1",
   sipaResolver: "0x8e50100000000000000000000000000000005e12",
   registry: "0x1e61000000000000000000000000000000015ada",
-  // Every burn settles into it; the withdrawal rails resolve only when it is present.
+  // The executor a demo burn that names none of its own paid.
   plainWithdrawalExecutor: "0xe8ec000000000000000000000000000000000e8c",
-  acrossBridgeEscrowFactory: DEMO_ACROSS_ESCROW_FACTORY,
-  bridgeId: DEMO_ACROSS_EXIT.bridges.dai,
-  // Shows the bridge-out banner over the demo features' bridge.
-  features: [DEMO_ACROSS_EXIT],
+  bridgeId: "brg-dai-demo",
 }
 
 /** The demo's deployment: one bridge, {@link DEMO_OXIDE_TUPLE}'s. */
@@ -671,8 +657,7 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
       withdrawalId: hash("e2") as Hex,
       l1TxHash: hash("e3") as Hex,
       swapOutput: "USDC",
-      swapEscrow: address("5e"),
-      swapExecuteTxHash: hash("e4") as Hex,
+      finalizeTxHash: hash("e4") as Hex,
       bridgeOut: {
         provider: "across",
         chainId: 8453,
@@ -680,8 +665,9 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
         minReceived: "59400000",
         acrossFee: "120000",
         nonce: hash("e5") as Hex,
-        recoveryCommitment: hash("e6") as Hex,
         relayerTip: "0",
+        executor: address("5e"),
+        refundTo: l1Recipient("9a"),
         fillTxHash: hash("e7") as Hex,
         filledAmount: "59610000",
       },

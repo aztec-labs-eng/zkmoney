@@ -213,10 +213,8 @@ function runTrackedOperationCheck(args: {
 
 function trackedOperationConfig(env: NodeJS.ProcessEnv): TrackedOperationCheckConfig {
   return {
-    stuckAfterSeconds: integerEnv(env, 'OXIDE_L1_OBSERVER_SWAP_ESCROW_STUCK_AFTER_SECONDS', 1_800),
     refundResimulateAfterSeconds: integerEnv(env, 'OXIDE_L1_OBSERVER_REFUND_RESIMULATE_AFTER_SECONDS', 3_600),
     rowTtlSeconds: integerEnv(env, 'OXIDE_L1_OBSERVER_TRACKED_OPERATION_ROW_TTL_SECONDS', 1_209_600),
-    unfundedRowTtlSeconds: integerEnv(env, 'OXIDE_L1_OBSERVER_TRACKED_OPERATION_UNFUNDED_ROW_TTL_SECONDS', 14_400),
     lookbackBlocks: integerEnv(env, 'OXIDE_L1_OBSERVER_TRACKED_OPERATION_LOOKBACK_BLOCKS', 300),
   };
 }
@@ -466,10 +464,6 @@ function recordSipaSweepMetrics(meter: Meter, l2: L2Checks): void {
 }
 
 const TRACKED_OPERATION_METRICS = {
-  unexecuted: Metrics.L1_OBSERVER_SWAP_ESCROW_UNEXECUTED,
-  oldestUnexecutedAgeSeconds: Metrics.L1_OBSERVER_SWAP_ESCROW_UNEXECUTED_OLDEST_AGE,
-  capped: Metrics.L1_OBSERVER_SWAP_ESCROW_CAPPED,
-  factories: Metrics.L1_OBSERVER_SWAP_ESCROW_FACTORIES,
   refundPending: Metrics.L1_OBSERVER_MIGRATION_REFUND_PENDING,
   refundPendingOldestAgeSeconds: Metrics.L1_OBSERVER_MIGRATION_REFUND_PENDING_OLDEST_AGE,
 };

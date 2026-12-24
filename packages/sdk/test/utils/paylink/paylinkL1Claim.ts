@@ -3,7 +3,7 @@
  * balance helpers for the escrow and the creator.
  */
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import type { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { TxHash } from "@aztec-labs/stdlib/tx"
 import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
@@ -16,16 +16,18 @@ import {
 import { buildWithdrawalOperationDigest } from "@oxide/tee-enclave/digest.js"
 import { k1NoteSignatureToRS } from "@oxide/tee-enclave/signer.js"
 import { verifyEcdsa } from "@oxide/tee-enclave/libsecp256k1_signer.js"
+import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
 
 import type { VerifiedWithdrawalInTx } from "@oxide/oxide-client/withdrawal_in_tx.js"
 
 import { recoverBurnWithdrawals } from "../../../src/oxide/withdrawal/burnWithdrawals.js"
-import { decodeWalletWithdrawalPayload } from "../../../src/oxide/withdrawal/plainWithdrawal.js"
+import { decodeExecutorPayout } from "../../../src/oxide/withdrawal/executorPayout.js"
 import type { ObsidionWallet } from "../../../src/obsidion/ObsidionWallet.js"
 import type { PaylinkService, PaylinkParams } from "../../../src/services/paylink/PaylinkService.js"
 import { registerEscrow } from "../../../src/services/paylink/claim/paylinkVoucher.js"
 import type { TokenService } from "../../../src/services/token/TokenService.js"
 import type { OxideTokenSandbox } from "../oxide/oxideTokenSandbox.js"
+import { HARNESS_FEE_BENEFICIARY } from "../tee/oxidePortalHarness.js"
 
 export type L1ClaimTips = { proverTip: bigint }
 export const ZERO_TIPS: L1ClaimTips = { proverTip: 0n }
@@ -128,13 +130,15 @@ async function describeWithdrawals(
       const nonZero = !(r.toBuffer().every((b) => b === 0) && s.toBuffer().every((b) => b === 0))
       const signedByEnclave =
         nonZero && verifyEcdsa(Buffer.concat([r.toBuffer(), s.toBuffer()]), digest.toBuffer(), pub)
-      const { recipient, relayerTip } = decodeWalletWithdrawalPayload(data.userPayload)
+      const payload = decodeMultiStepPayload(data.userPayload)
+      const payout = decodeExecutorPayout(payload, HARNESS_FEE_BENEFICIARY)
+      if (!payout) throw new Error(`a withdrawal of ${txHash} runs a route, not a payout`)
       return {
         executor: data.executor,
-        recipient,
+        recipient: EthAddress.fromString(payout.recipient),
         amount: data.amount,
         proverTip: data.proverTip,
-        relayerTip,
+        relayerTip: payload.relayerTip,
         messageHash,
         signedByEnclave,
       }

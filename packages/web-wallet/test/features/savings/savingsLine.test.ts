@@ -1,15 +1,7 @@
 // @vitest-environment node
-// Savings prices each line at its own holding, on any rail, so every line's shares count.
+// Savings prices each line at its own holding, so every line's shares count.
 import { describe, expect, it } from "vitest"
-import {
-  pinnedHoldings,
-  pinnedOxideDeployment,
-  type DeploymentHoldings,
-  type ExecutorHolding,
-  type Holding,
-  type OxideBridge,
-  type SkyEscrowHolding,
-} from "@obsidion/core/oxide"
+import { type DeploymentHoldings, type Holding, type OxideBridge } from "@obsidion/core/oxide"
 import { RATE_SCALE } from "@obsidion/core/savingsRate"
 import {
   arrivingFunds,
@@ -37,7 +29,6 @@ import {
   selectVaultSwappable,
   selectHoldingRows,
 } from "@obsidion/front-core"
-import prodReleases from "../../../../front-core/test/fixtures/oxideReleases.v6-prod.json"
 import { moveRecord } from "../../support/moves"
 import type { SavingsPrice, SavingsPriceRead } from "@obsidion/front-core"
 
@@ -49,24 +40,16 @@ const bridge = (byte: string) =>
     portal: `0x${byte.repeat(20)}`,
     underlying: `0x${byte.toUpperCase().repeat(20)}`,
   } as OxideBridge)
-const sky = (id: string, byte: string): SkyEscrowHolding => {
-  const common = {
-    id,
-    kind: "yield",
-    l2Token: `0x${byte.repeat(32)}`,
-    base: bridge("d1"),
-    held: bridge(byte),
-    terms: "erc4626",
-    conversion: "DaiUsds",
-  } as const
-  const executor = { id: "fea-multistep", address: `0x${"e0".repeat(20)}`, adapters: {} }
-  return {
-    ...common,
-    rail: "skyEscrow",
-    escrow: { factory: `0x${"fa".repeat(20)}`, withdrawalExecutor: `0x${"e5".repeat(20)}` },
-    executorView: { ...common, rail: "executor", executor },
-  }
-}
+const sky = (id: string, byte: string): Holding => ({
+  id,
+  kind: "yield",
+  l2Token: `0x${byte.repeat(32)}`,
+  base: bridge("d1"),
+  held: bridge(byte),
+  terms: "erc4626",
+  conversion: "DaiUsds",
+  executor: { id: "fea-multistep", address: `0x${"e0".repeat(20)}`, adapters: {} },
+})
 const LISTED = sky("fea-sky-new", "b1")
 const HELD = sky("fea-sky-old", "b2")
 const deployment: DeploymentHoldings = { holdings: [LISTED, HELD], rejected: [] }
@@ -237,10 +220,9 @@ describe("selectSavingsLine", () => {
 
 describe("a vault's line beside Sky's", () => {
   const USDC = 10n ** 6n
-  const VAULT: ExecutorHolding = {
+  const VAULT: Holding = {
     id: "fea-vault-usdc",
     kind: "yield",
-    rail: "executor",
     l2Token: `0x${"c1".repeat(32)}`,
     base: bridge("d1"),
     held: bridge("c1"),
@@ -276,7 +258,7 @@ describe("a vault's line beside Sky's", () => {
   it("counts the vault's shares in the total, in dollars whatever its asset's decimals", () => {
     // 5 Sky shares at 2 and 100 vault shares at 1.05 USDC.
     const savings = select(held(5n * WAD, 100n * WAD))
-    expect(savings.lines.map((l) => l.line.rail)).toEqual(["skyEscrow", "executor"])
+    expect(savings.lines.map((l) => l.line.id)).toEqual([LISTED.id, VAULT.id])
     expect(savings.lines[1]?.position).toMatchObject({ value: 105n * USDC, assetDecimals: 6 })
     expect(savingsTotal(savings)).toBe(115n * WAD)
     expect(savings.hydrated).toBe(true)
@@ -323,28 +305,6 @@ describe("a vault's line beside Sky's", () => {
     const delisted = select(held(5n * WAD, 100n * WAD), undefined, [LISTED.id])
     expect(ids(moveLines(delisted, "in"))).toEqual([LISTED.id])
     expect(ids(moveLines(delisted, "out"))).toEqual([LISTED.id, VAULT.id])
-  })
-
-  it("starts no move from a holding the executor cannot move, and keeps its value in Savings", () => {
-    const { executorView: _, ...stuck } = LISTED
-    const beside = (all: Holding[]) =>
-      selectSavingsLine(
-        all.map((h) => h.id),
-        ready({ holdings: all, rejected: [] }),
-        ready([skyPrice, vaultPrice()]),
-        held(5n * WAD, 100n * WAD),
-        SCOPE,
-        [],
-        [],
-      )
-    const alone = beside([stuck])
-    expect(savingsTotal(alone)).toBe(10n * WAD)
-    for (const direction of ["in", "out"] as const) {
-      expect(moveLine(alone, direction)).toBeUndefined()
-      expect(moveLine(alone, direction, LISTED.id)).toBeUndefined()
-      expect(moveLines(alone, direction)).toEqual([])
-      expect(moveLine(beside([stuck, VAULT]), direction)?.line.id).toBe(VAULT.id)
-    }
   })
 
   it("names a move out a swap only from a line with shares the engine can swap", () => {
@@ -485,10 +445,9 @@ describe("a vault's line beside Sky's", () => {
 
 /** What the feed counts in each holding, on profiles where no one holding can stand for Savings. */
 describe("what the feed counts in each holding", () => {
-  const vault = (id: string, byte: string): ExecutorHolding => ({
+  const vault = (id: string, byte: string): Holding => ({
     id,
     kind: "yield",
-    rail: "executor",
     l2Token: `0x${byte.repeat(32)}`,
     base: bridge("d1"),
     held: bridge(byte),
@@ -716,54 +675,41 @@ describe("selectHoldingPrices", () => {
   })
 })
 
-describe("on production's deployment", () => {
-  const DAI_PORTAL = "0xCB99C58Fe81Ae6b2cB4835e46F7b703745879042"
-  const [release] = prodReleases.deployments
-  const adapters = ["portalDepositAdapter", "erc4626Adapter", "skyConverterAdapter"]
-  const multistep = {
-    project: "multistep",
-    bridges: {},
-    contracts: Object.fromEntries(
-      ["multiStepExecutor", ...adapters].map((name, i) => [name, `0x${`e${i}`.repeat(20)}`]),
-    ),
-    variables: {},
-  }
-  const releases = {
-    ...prodReleases,
-    deployments: [
-      { ...release, features: { ...release!.features, "fea-multistep-v6": multistep } },
-    ],
-  }
-  const PROD = pinnedHoldings(pinnedOxideDeployment(releases, { portal: DAI_PORTAL }))
-  const SKY = PROD.holdings[0] as SkyEscrowHolding
-  const shares = (atomic: bigint): RecordSet<BalanceEntry> => ({
-    ...balances,
-    records: atomic > 0n ? [{ scope: SCOPE, token: SKY.l2Token, atomic, readAt: 1 }] : [],
-  })
+describe("what the profile lists", () => {
   const line = (listed: readonly string[] | undefined, atomic: bigint) =>
-    selectSavingsLine(listed, ready(PROD), ready([price(SKY, WAD)]), shares(atomic), SCOPE, [], [])
+    selectSavingsLine(
+      listed,
+      ready(deployment),
+      ready([price(LISTED, WAD)]),
+      { ...balances, records: [{ scope: SCOPE, token: LISTED.l2Token, atomic, readAt: 1 }] },
+      SCOPE,
+      [],
+      [],
+    )
 
-  it("offers Savings under a profile that names no holdings: a move in, and a move out", () => {
-    expect(moveInLine(line(undefined, 0n))?.line.id).toBe("fea-sky-v6")
-    const funded = line(undefined, 10n * WAD)
-    expect(moveInLine(funded)?.line.id).toBe("fea-sky-v6")
+  it("offers a move in and a move out of a holding it names", () => {
+    const funded = line([LISTED.id], 10n * WAD)
+    expect(moveInLine(funded)?.line.id).toBe(LISTED.id)
     expect(moveOutSource(funded)).toMatchObject({
-      line: { id: "fea-sky-v6" },
+      line: { id: LISTED.id },
       position: { shares: 10n * WAD },
     })
   })
 
-  it("shows no Savings under an empty list, and only a move out of shares already held", () => {
-    expect(line([], 0n).lines).toEqual([])
-    const held = line([], 10n * WAD)
-    expect(held.lines).toMatchObject([{ line: { id: "fea-sky-v6", exitOnly: true } }])
-    expect(moveInLine(held)).toBeUndefined()
-  })
+  it.each([[[]], [undefined]])(
+    "shows no Savings under a list of %j, and only a move out of shares already held",
+    (listed) => {
+      expect(line(listed, 0n).lines).toEqual([])
+      const held = line(listed, 10n * WAD)
+      expect(held.lines).toMatchObject([{ line: { id: LISTED.id, exitOnly: true } }])
+      expect(moveInLine(held)).toBeUndefined()
+    },
+  )
 
-  it("lists Savings for the nav under a profile that names no holdings, and not under an empty list", () => {
-    expect(selectSavingsListed(ready(PROD), undefined)).toBe(true)
-    expect(selectSavingsListed(ready(PROD), ["fea-sky-v6"])).toBe(true)
-    expect(selectSavingsListed(ready(PROD), [])).toBe(false)
-    expect(selectSavingsListed({ status: "pending", refreshing: false }, undefined)).toBe(false)
+  it("lists Savings for the nav only once the deployment has a holding it names", () => {
+    expect(selectSavingsListed(ready(deployment), [LISTED.id])).toBe(true)
+    expect(selectSavingsListed(ready(deployment), undefined)).toBe(false)
+    expect(selectSavingsListed(ready(deployment), [])).toBe(false)
+    expect(selectSavingsListed({ status: "pending", refreshing: false }, [LISTED.id])).toBe(false)
   })
 })

@@ -125,7 +125,7 @@ describe("live rate math", () => {
 describe("readSavingsRate", () => {
   const MANIFEST_URL = "http://profile-oxide.test/sandbox.json"
   const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
-  const SKY_ID = "fea-sky-sandbox"
+  const SKY_ID = "fea-vault-sky"
   const STEAK_ID = "fea-vault-steak"
   const SUSDS = `0x${"d2".repeat(20)}`
   const STEAK = `0x${"d4".repeat(20)}`
@@ -179,12 +179,10 @@ describe("readSavingsRate", () => {
         enclaveUrl: "http://localhost:5071/rpc",
         features: {
           [SKY_ID]: {
-            project: "sky",
-            bridges: { sUsds: "brg-susds-sandbox", dai: "brg-dai-sandbox" },
-            contracts: {
-              skyWithdrawalExecutor: `0x${"e5".repeat(20)}`,
-              skyEscrowFactory: `0x${"fa".repeat(20)}`,
-            },
+            project: "position",
+            bridges: { main: "brg-dai-sandbox", position: "brg-susds-sandbox" },
+            contracts: {},
+            variables: { conversion: "None" },
           },
           "fea-multistep-sandbox": {
             project: "multistep",

@@ -27,16 +27,14 @@ describe('S3TrackedOperationStore', () => {
       rows: [
         {
           label: 'v1',
-          kind: 'bridge',
+          kind: 'refund',
           target: '0x3' as Address,
           calldata: '0x04',
-          recipient: '0x1' as Address,
-          token: '0x2' as Address,
-          threshold: '7',
+          nullifiers: ['0x05'],
           l2TxHash: '0x01',
           broadcastAt: 4,
           firstSeen: 5,
-          fundedAt: 6,
+          failingSince: 6,
         },
       ],
     };
@@ -45,6 +43,30 @@ describe('S3TrackedOperationStore', () => {
 
     expect(s3.writes).toEqual([{ Bucket: LOCATION.bucket, Key: LOCATION.key, ContentType: 'application/json' }]);
     await expect(store.load()).resolves.toEqual(state);
+  });
+
+  it('drops the rows of an operation kind that the check does not track, and keeps the refunds', () => {
+    const refund = {
+      label: 'v1',
+      kind: 'refund',
+      target: '0x3',
+      calldata: '0x04',
+      recipient: '0x3',
+      token: '0x2',
+      threshold: '0',
+      nullifiers: ['0x05'],
+      l2TxHash: '0x01',
+      broadcastAt: 4,
+      firstSeen: 5,
+    };
+    const escrow = { ...refund, nullifiers: undefined, threshold: '7' };
+    const state = {
+      ...emptyTrackedOperationState(),
+      cursorByBroadcaster: { '0xabc': 12 },
+      rows: [{ ...escrow, kind: 'swap' }, refund, { ...escrow, kind: 'bridge' }],
+    };
+
+    expect(parseTrackedOperationState(JSON.stringify(state), 'test')).toEqual({ ...state, rows: [refund] });
   });
 
   it('rejects a state of another schema version', () => {

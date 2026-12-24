@@ -2,7 +2,7 @@
   "name": "@obsidion/app-client",
   "version": "0.0.0",
   "private": true,
-  "description": "The zk.money app modules that Oxide's client held: Broadcaster calls, withdrawal executors, quotes, withdraw escrows, record updates and the Sky savings client",
+  "description": "The zk.money app modules that Oxide's client held: Broadcaster calls, the MultiStepExecutor withdrawal, quotes, bridge-outs and record updates",
   "type": "module",
   "exports": {
     "./*.js": {

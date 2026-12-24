@@ -10,10 +10,8 @@ import {
   type WithdrawalRecord,
   type WithdrawalReleaseEta,
 } from "@obsidion/front-core/headless"
-import { predictSwapEscrow } from "@obsidion/sdk"
 import chainsCopy from "../../src/chains.copy"
 import { fmt } from "../../src/fmt"
-import { unswappableCopy } from "../../src/withdraw/unswappableCopy"
 import { releaseNote, waitingNote } from "../../src/withdraw/waitingNote"
 import copy from "../../src/withdraw/waitingNote.copy"
 import failureCopy from "../../src/errorCatalog.copy"
@@ -23,20 +21,7 @@ const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const FINALIZE_TX = `0x${"0b".repeat(32)}` as Hex
 
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
-const FACTORY = `0x${"fa".repeat(20)}` as Address
 const NONCE = `0x${"77".repeat(32)}` as Hex
-const COMMITMENT = `0x${"5a".repeat(32)}` as Hex
-/** The legacy escrow the swap record below commits to. */
-const ESCROW = predictSwapEscrow(FACTORY, {
-  layout: "legacy",
-  args: {
-    route: 0,
-    recipient: RECIPIENT,
-    recoveryCommitment: COMMITMENT,
-    relayerTip: 5n * 10n ** 18n,
-    nonce: NONCE,
-  },
-})
 
 const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
   localId: "wdraw_1",
@@ -124,38 +109,6 @@ describe("waitingNote", () => {
     )
     expect(note(record({ phase: "failed" }))).toBeUndefined()
   })
-
-  describe("the swap leg", () => {
-    const swap = (patch: Partial<WithdrawalRecord>): WithdrawalRecord =>
-      record({
-        l2TxHash: L2_TX,
-        swapOutput: "USDC",
-        swapEscrow: ESCROW,
-        swapEscrowFactory: FACTORY,
-        swapNonce: NONCE,
-        swapRecoveryCommitment: COMMITMENT,
-        swapRelayerTip: "5000000000000000000",
-        ...patch,
-      })
-
-    it("swapping waits on a relayer, and offers the self-run once it has waited long enough", () => {
-      expect(note(swap({ phase: "swapping", phaseEnteredAt: Date.now() }))).toBe(copy.awaitingSwap)
-      const stale = note(swap({ phase: "swapping", phaseEnteredAt: Date.now() - HOUR }))
-      expect(stale).toContain(copy.awaitingSwap)
-      expect(stale).toContain(copy.runItYourself)
-    })
-
-    it("a swap of the user's own in flight waits on that transaction", () => {
-      expect(note(swap({ phase: "swapping", swapExecuteTxHash: FINALIZE_TX }))).toBe(
-        copy.awaitingOwnSwap,
-      )
-    })
-
-    it("recoverable names the swap's own escrow, with the leg its recovery needs", () => {
-      const stuck = swap({ phase: "recoverable" })
-      expect(note(stuck)).toBe(unswappableCopy(stuck, { bridgeRefund: false, recoverable: true }))
-    })
-  })
 })
 
 describe("releaseNote", () => {
@@ -182,7 +135,7 @@ describe("releaseNote", () => {
     )
   })
 
-  it("says the release pays the swap escrow, not the recipient, on a swap cash-out", () => {
+  it("says the release is swapped before it reaches the recipient, on a swap cash-out", () => {
     const swap = { l2TxHash: L2_TX, swapOutput: "USDC" as const }
     const leg = fmt(copy.swapLeg, { output: "USDC" })
     const fresh = release(record({ phase: "awaiting_proven", phaseEnteredAt: Date.now(), ...swap }))

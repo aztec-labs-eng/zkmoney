@@ -12,10 +12,10 @@ import { TxHash } from "@aztec-labs/stdlib/tx"
 import { DA_GAS_PER_FIELD } from "@aztec-labs/constants"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import {
+  deploymentHoldings,
   oxideManifestEntries,
-  pinnedHoldings,
   pinnedOxideDeployment,
-  type ExecutorHolding,
+  type Holding,
 } from "@obsidion/core/oxide"
 import { OxidePortalAbi } from "@oxide/l1-contracts/abis/OxidePortal.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
@@ -57,7 +57,7 @@ const l1 = createPublicClient({
 })
 
 /** The sandbox's vault holdings, as core reads them from the manifest it serves. */
-async function sandboxVaults(): Promise<ExecutorHolding[]> {
+async function sandboxVaults(): Promise<readonly Holding[]> {
   const url = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
   const response = await fetch(url)
   if (!response.ok) throw new Error(`Sandbox manifest ${url}: HTTP ${response.status}`)
@@ -66,9 +66,7 @@ async function sandboxVaults(): Promise<ExecutorHolding[]> {
   const pinned = pinnedOxideDeployment(manifest, {
     portal: process.env.OXIDE_PORTAL ?? entries.at(-1)!.portal,
   })
-  const vaults = pinnedHoldings(pinned).holdings.filter(
-    (h): h is ExecutorHolding => h.rail === "executor",
-  )
+  const vaults = deploymentHoldings(pinned.deployment).holdings
   if (!vaults.length) throw new Error("The sandbox serves no vault holding")
   return vaults
 }
@@ -200,7 +198,6 @@ it.each(vaults.map((h) => [h.id, h] as const))(
             proverTip: 0n,
             withdrawal: {
               tuple: sourceTuple,
-              l1,
               multiStep: { operation, executor: holding.executor },
             },
           },

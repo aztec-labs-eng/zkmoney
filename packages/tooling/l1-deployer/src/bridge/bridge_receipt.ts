@@ -14,15 +14,7 @@ import {
   readRecord,
   unchangedRevision,
 } from '../lib/unit_record.js';
-import {
-  type DeploymentProof,
-  type OwnerCalls,
-  type UnitResult,
-  deploymentProof,
-  parseOwnerCalls,
-  settledOwnerCalls,
-  unitResource,
-} from '../lib/unit_result.js';
+import { type DeploymentProof, type UnitResult, deploymentProof, unitResource } from '../lib/unit_result.js';
 import type { OxideBridge, OxideDeployment } from './bridges_file.js';
 
 const bytes32 = /^0x[a-fA-F0-9]{64}$/;
@@ -33,7 +25,6 @@ const decimal = /^(0|[1-9][0-9]*)$/;
 // forwarding tables, features and deployments that name a bridge keep their shape. Oxide deploys and verifies its own
 // half; this record pins the bridges file it read by SHA-256, and proves the creation of each gadget.
 export type BridgeBody = {
-  ownerCalls?: OwnerCalls;
   workspace: string;
   sourceCommit: string;
   bridgesFile: { url: string; sha256: string; deploymentId: string };
@@ -64,21 +55,11 @@ export type BridgeBody = {
   frozenNotesRefundVkSha256: string;
   frozenDepositsRefundVkSha256: string;
   unprocessedDepositRefundVkSha256: string;
-  // The withdrawal executor's SUBSIDY(), which its constructor created.
-  withdrawalSubsidy: string;
   withdrawalPriceFeed: string;
-  plainWithdrawalExecutor: string;
-  stablecoinWithdrawalExecutor: string;
-  stablecoinWithdrawalSubsidy: string;
   // The FPC funder and the ClaimFPC that it pays. A bridge without a ClaimFPC seed has neither.
   fpcFunder?: string;
   claimFpc?: { beneficiary: string; classId: string; salt: string; passwordHash: string };
   gadgetDeployment: {
-    plainWithdrawalExecutor: DeploymentProof;
-    // The executor's creation transaction, with the runtime hash of the subsidy that it created.
-    withdrawalSubsidy: DeploymentProof;
-    stablecoinWithdrawalExecutor: DeploymentProof;
-    stablecoinWithdrawalSubsidy: DeploymentProof;
     fpcFunder?: DeploymentProof;
   };
 };
@@ -112,17 +93,12 @@ const fixedFields = [
 
 // The gadgets and their configuration evidence, and the contracts of Oxide that a later bridges file can change.
 const gadgetFields = [
-  'ownerCalls',
   'bridgesFile',
   'deployedAtBlock',
   'l2TokenImmutables',
   'portalOwner',
   'proverSubsidy',
   'firstProverProofSubmitter',
-  'plainWithdrawalExecutor',
-  'stablecoinWithdrawalExecutor',
-  'stablecoinWithdrawalSubsidy',
-  'withdrawalSubsidy',
   'withdrawalPriceFeed',
   'fpcFunder',
   'claimFpc',
@@ -157,7 +133,6 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
   return {
     workspace,
     sourceCommit: stringField(r.sourceCommit, 'sourceCommit', hex40),
-    ...(r.ownerCalls === undefined ? {} : { ownerCalls: parseOwnerCalls(r.ownerCalls) }),
     bridgesFile: {
       url: stringField(file.url, 'bridgesFile.url', /^https:\/\/[^@]+$/),
       sha256: stringField(file.sha256, 'bridgesFile.sha256', hex64),
@@ -187,11 +162,7 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
     frozenNotesRefundVkSha256: field('frozenNotesRefundVkSha256', hex64),
     frozenDepositsRefundVkSha256: field('frozenDepositsRefundVkSha256', hex64),
     unprocessedDepositRefundVkSha256: field('unprocessedDepositRefundVkSha256', hex64),
-    withdrawalSubsidy: field('withdrawalSubsidy', address),
     withdrawalPriceFeed: field('withdrawalPriceFeed', address),
-    plainWithdrawalExecutor: field('plainWithdrawalExecutor', address),
-    stablecoinWithdrawalExecutor: field('stablecoinWithdrawalExecutor', address),
-    stablecoinWithdrawalSubsidy: field('stablecoinWithdrawalSubsidy', address),
     ...(funded
       ? {
           fpcFunder: field('fpcFunder', address),
@@ -203,13 +174,7 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
           },
         }
       : {}),
-    gadgetDeployment: {
-      plainWithdrawalExecutor: proof('plainWithdrawalExecutor'),
-      withdrawalSubsidy: proof('withdrawalSubsidy'),
-      stablecoinWithdrawalExecutor: proof('stablecoinWithdrawalExecutor'),
-      stablecoinWithdrawalSubsidy: proof('stablecoinWithdrawalSubsidy'),
-      ...(funded ? { fpcFunder: proof('fpcFunder') } : {}),
-    },
+    gadgetDeployment: funded ? { fpcFunder: proof('fpcFunder') } : {},
   };
 }
 
@@ -231,9 +196,7 @@ export function readBridge(store: Store, ref: unknown): BridgeReceipt {
 
 // The facts of a bridge that the completed root deployed gadgets for. `common` has the facts of the root, `oxide` the
 // deployment and the bridge that the bridges file lists, `evidence` the bridge evidence of prepare_root_inputs, and
-// `unit` the result of its bridge module. The constructor of the plain withdrawal executor creates its subsidy, so the
-// subsidy has the creation transaction of the executor and the runtime that Etherplan pinned for the child. `proofOf`
-// gives the creation proof of a contract.
+// `unit` the result of its bridge module. `proofOf` gives the creation proof of a contract.
 export function bridgeFacts(input: {
   common: {
     environment: string;
@@ -242,27 +205,17 @@ export function bridgeFacts(input: {
     l1GenesisHash: string;
     rollupVersion: string;
     rollup: string;
-    owner: string;
   };
   bridgesFile: { url: string; sha256: string };
   oxide: { deployment: OxideDeployment; bridge: OxideBridge };
   evidence: Record<string, unknown>;
   unit: UnitResult;
-  rpc: string;
   proofOf: (contract: StateResource, name: string) => DeploymentProof;
 }): BridgeBody {
   const { common, oxide, evidence, unit } = input;
   const { bridge, deployment } = oxide;
   const contract = (name: string) => unitResource(unit, 'contract', name);
   const proof = (name: string) => input.proofOf(contract(name), name);
-  const executor = contract('plainWithdrawalExecutor');
-  const executorProof = proof('plainWithdrawalExecutor');
-  const created = executor.creationProof!;
-  const subsidy = 'createdCode' in created ? created.createdCode : [];
-  requireValue(
-    subsidy.length === 1 && subsidy[0]!.getter === 'SUBSIDY' && subsidy[0]!.createNonce === 1,
-    'the plain withdrawal executor has no single pinned SUBSIDY child of its constructor',
-  );
   requireValue(
     unitResource(unit, 'external', 'portal').address.toLowerCase() === bridge.portal.toLowerCase(),
     `the root result has another Portal for ${bridge.key} than the bridges file`,
@@ -271,7 +224,6 @@ export function bridgeFacts(input: {
   return {
     workspace: common.environment,
     sourceCommit: common.sourceCommit,
-    ownerCalls: settledOwnerCalls(unit, input.rpc, common.owner),
     bridgesFile: { ...input.bridgesFile, deploymentId: deployment.deploymentId },
     l1ChainId: common.l1ChainId,
     l1GenesisHash: common.l1GenesisHash,
@@ -296,11 +248,7 @@ export function bridgeFacts(input: {
     frozenNotesRefundVkSha256: bridge.frozenNotesRefundVkSha256,
     frozenDepositsRefundVkSha256: bridge.frozenDepositsRefundVkSha256,
     unprocessedDepositRefundVkSha256: bridge.unprocessedDepositRefundVkSha256,
-    withdrawalSubsidy: subsidy[0]!.address,
     withdrawalPriceFeed: unitResource(unit, 'external', 'withdrawalPriceFeed').address,
-    plainWithdrawalExecutor: executor.address,
-    stablecoinWithdrawalExecutor: contract('stablecoinWithdrawalExecutor').address,
-    stablecoinWithdrawalSubsidy: contract('stablecoinWithdrawalSubsidy').address,
     ...(claimFpc
       ? {
           fpcFunder: contract('fpcFunder').address,
@@ -312,30 +260,18 @@ export function bridgeFacts(input: {
           },
         }
       : {}),
-    gadgetDeployment: {
-      plainWithdrawalExecutor: executorProof,
-      withdrawalSubsidy: { ...executorProof, codeHash: subsidy[0]!.codeHash },
-      stablecoinWithdrawalExecutor: proof('stablecoinWithdrawalExecutor'),
-      stablecoinWithdrawalSubsidy: proof('stablecoinWithdrawalSubsidy'),
-      ...(claimFpc ? { fpcFunder: proof('fpcFunder') } : {}),
-    },
+    gadgetDeployment: claimFpc ? { fpcFunder: proof('fpcFunder') } : {},
   };
 }
 
 // The revision that these facts give: the candidate and what a later revision keeps from the current one. A later
-// revision keeps the fixed values, and takes the gadgets and the bridges file of the new run. The facts of a run never
-// have a seed, so the candidate takes the seed of the current revision, if it has one, before its anchor is checked.
+// revision keeps only the fixed values, and takes everything else from the new run. The facts of a run never have a
+// seed, so the candidate takes the seed of the current revision, if it has one, before its anchor is checked.
 function bridgeRevision(store: Store, bridgeId: string, body: BridgeBody) {
   const seed = readCurrent(store, bridgeUnit, bridgeId)?.record.seed;
   const candidate: BridgeCandidate = { ...body, ...(seed ? { seed } : {}), stage: 'verified', requires: {} };
   const options: RevisionOptions<BridgeBody> = {
-    carry: (current, next) => ({
-      ...current.record,
-      ...pick(next, gadgetFields),
-      sourceCommit: body.sourceCommit,
-      stage: 'verified',
-      requires: next.requires,
-    }),
+    carry: (current, next) => ({ ...next, ...pick(current.record, fixedFields) }),
   };
   return { candidate, options };
 }

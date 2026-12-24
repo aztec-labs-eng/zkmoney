@@ -8,7 +8,7 @@
 import { featuresUrlOf } from "@obsidion/config-client/features-url"
 import { MAINNET_CHAIN_ID } from "@obsidion/l1-contracts/deposit_tokens.js"
 import type { ResolveBootConfigInput } from "../config/env"
-import { DEMO_ACROSS_EXIT, DEMO_OXIDE_TUPLE } from "./demoFixtures"
+import { DEMO_OXIDE_TUPLE } from "./demoFixtures"
 
 export const DEMO_PROFILE_ID = "demo"
 /** The L1 chain the demo profile names. */
@@ -54,7 +54,7 @@ export function demoProfile(): Record<string, unknown> {
   }
 }
 
-/** The features document demo mode boots with: an Across bridge out through the demo's escrow. */
+/** The features document demo mode boots with: an Across bridge. */
 export function demoFeatures(): Record<string, unknown> {
   return {
     schemaVersion: "1",
@@ -63,7 +63,6 @@ export function demoFeatures(): Record<string, unknown> {
     features: {
       across: {
         apiUrl: "http://demo.invalid/across",
-        oxide: { exit: DEMO_ACROSS_EXIT.id },
         chains: [
           { chainId: 8453, name: "Base", etaMinutes: 7, rpcUrl: "http://demo.invalid/base" },
           { chainId: 42161, name: "Arbitrum", etaMinutes: 7, rpcUrl: "http://demo.invalid/arb" },

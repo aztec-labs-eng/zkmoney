@@ -1,46 +1,37 @@
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { openDatabase } from "../../../src/engine/store/database"
 import { describe, expect, it, vi } from "vitest"
-import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getAddress, type Hash, type Hex } from "viem"
-import { SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
-import {
-  acrossBridgeEscrowArgs,
-  predictAcrossBridgeEscrowAddressLocally,
-  predictSwapEscrow,
-  swapRouteForOutput,
-  type ScannedWithdrawEvent,
-} from "@obsidion/sdk"
+import type { ScannedWithdrawEvent } from "@obsidion/sdk"
 import { createWithdrawals, type Withdrawals } from "../../../src/engine/withdrawals/withdrawals"
-import { isMoveBurn, rebuildWithdrawals } from "../../../src/core/services/bridge/withdrawalRescan"
-import { escrowLeg } from "../../../src/core/services/bridge/escrowLeg"
+import { rebuildWithdrawals } from "../../../src/core/services/bridge/withdrawalRescan"
 import { executorRecoveryNonce } from "../../../src/core/services/bridge/withdrawalPhases"
-import { withdrawalRecipients } from "../../../src/core/services/bridge/withdrawalRecipients"
+import { releaseRecipient } from "../../../src/engine/withdrawals/releaseRecipient"
 import { syncCatchUp } from "../../../src/engine/store/catchUp"
 
 const RECIPIENT = getAddress(`0x${"b0".repeat(20)}`)
-const ESCROW = getAddress(`0x${"e5".repeat(20)}`)
+const OTHER_RECIPIENT = getAddress(`0x${"b5".repeat(20)}`)
 const TIP = 10n ** 17n
 const DIRECT_TX = `0x${"11".repeat(32)}` as Hash
-const ESCROW_TX = `0x${"22".repeat(32)}` as Hash
+const OTHER_TX = `0x${"22".repeat(32)}` as Hash
 const KNOWN_TX = `0x${"33".repeat(32)}` as Hash
-const FACTORY = getAddress(`0x${"fa".repeat(20)}`)
-const RECOVERY = { account: getAddress(`0x${"5a".repeat(20)}`), salt: new Fr(9n) }
+const REFUND_TO = getAddress(`0x${"5a".repeat(20)}`)
 const NONCE = `0x${"77".repeat(32)}` as Hex
 const DEPLOYMENT = {
   portal: `0x${"70".repeat(20)}` as Hex,
   l2Token: "0xl2",
 }
 const EXECUTOR = getAddress(`0x${"ec".repeat(20)}`)
-const SWAPPED_EXECUTOR = getAddress(`0x${"ed".repeat(20)}`)
+const OTHER_EXECUTOR = getAddress(`0x${"ed".repeat(20)}`)
 
 const EVENTS: ScannedWithdrawEvent[] = [
   {
-    txHash: ESCROW_TX,
+    txHash: OTHER_TX,
     blockNumber: 20,
     executor: EXECUTOR,
     withdrawalFee: 0n,
-    l1Recipient: ESCROW,
+    l1Recipient: OTHER_RECIPIENT,
+    toEscrow: true,
     amount: 100n * 10n ** 18n,
     relayerTip: TIP,
   },
@@ -143,7 +134,7 @@ describe("rebuildWithdrawals", () => {
     })
 
     expect(source.listWithdrawals).toHaveBeenCalledWith(1, 41)
-    expect(rebuilt.map((r) => r.l2TxHash)).toEqual([DIRECT_TX, ESCROW_TX])
+    expect(rebuilt.map((r) => r.l2TxHash)).toEqual([DIRECT_TX, OTHER_TX])
     expect([...(await store.all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(3)
     expect((await store.get("known"))?.phase).toBe("done")
 
@@ -165,15 +156,17 @@ describe("rebuildWithdrawals", () => {
     expect(direct.swapOutput).toBeUndefined()
     // A burn through an executor that takes no fee records none.
     expect(direct.withdrawalFee).toBeUndefined()
-    expect(withdrawalRecipients(direct).viaEscrow).toBe(false)
+    expect(releaseRecipient(direct)).toBe(RECIPIENT)
+    const flags = await Promise.all([DIRECT_TX, OTHER_TX].map((tx) => store.byHash(tx)))
+    expect(flags.map((record) => record!.toEscrow)).toEqual([undefined, true])
   })
 
   it("stamps each rebuilt record with its own burn's executor and fee, over two executors on one portal", async () => {
     const store = await newStore()
-    const [escrow, direct] = EVENTS
+    const [other, direct] = EVENTS
     const source = makeSource([
       { ...direct!, executor: EXECUTOR, withdrawalFee: TIP },
-      { ...escrow!, executor: SWAPPED_EXECUTOR, withdrawalFee: 3n * TIP },
+      { ...other!, executor: OTHER_EXECUTOR, withdrawalFee: 3n * TIP },
     ])
 
     await rebuildWithdrawals({
@@ -190,8 +183,8 @@ describe("rebuildWithdrawals", () => {
       deployment: { ...DEPLOYMENT, executor: EXECUTOR },
       withdrawalFee: TIP.toString(),
     })
-    expect(await store.byHash(ESCROW_TX)).toMatchObject({
-      deployment: { ...DEPLOYMENT, executor: SWAPPED_EXECUTOR },
+    expect(await store.byHash(OTHER_TX)).toMatchObject({
+      deployment: { ...DEPLOYMENT, executor: OTHER_EXECUTOR },
       withdrawalFee: (3n * TIP).toString(),
     })
   })
@@ -212,7 +205,7 @@ describe("rebuildWithdrawals", () => {
       deployment: DEPLOYMENT,
     })
     const known = EVENTS.find((event) => event.txHash === KNOWN_TX)!
-    const source = makeSource([{ ...known, executor: SWAPPED_EXECUTOR, withdrawalFee: TIP }])
+    const source = makeSource([{ ...known, executor: OTHER_EXECUTOR, withdrawalFee: TIP }])
 
     expect(
       await rebuildWithdrawals({
@@ -228,122 +221,9 @@ describe("rebuildWithdrawals", () => {
     expect(await store.get("known")).toMatchObject({
       version: 2,
       phase: "awaiting_proven",
-      deployment: { ...DEPLOYMENT, executor: SWAPPED_EXECUTOR },
+      deployment: { ...DEPLOYMENT, executor: OTHER_EXECUTOR },
       withdrawalFee: TIP.toString(),
     })
-  })
-
-  it("rebuilds a swap record from the escrow args of the burn's memo", async () => {
-    const store = await newStore()
-    const SWAP_TX = `0x${"44".repeat(32)}` as Hash
-    const committed = {
-      recipient: RECIPIENT,
-      recoveryCommitment: `0x${"5c".repeat(32)}` as Hex,
-      relayerTip: 5n * TIP,
-      nonce: NONCE,
-      daiForGas: 0n,
-      minEthForGas: 0n,
-    }
-    const args = { route: swapRouteForOutput("USDC"), ...committed }
-    const escrow = predictSwapEscrow(FACTORY, { layout: "v2", args })
-    const swap = { output: "USDC" as const, factory: FACTORY, ...committed }
-    const source = makeSource([
-      { ...EVENTS[0]!, txHash: SWAP_TX, l1Recipient: escrow, proverTip: 0n, swap },
-    ])
-
-    await rebuildWithdrawals({
-      now: () => Date.now(),
-      networkId: "0xnet",
-      source,
-      store,
-      tokenSymbol: "DAI",
-      tokenDecimals: 18,
-    })
-
-    const record = (await store.byHash(SWAP_TX))!
-    expect(record).toMatchObject({
-      phase: "l2_mined",
-      recipient: RECIPIENT,
-      swapOutput: "USDC",
-      swapEscrow: escrow,
-      swapEscrowFactory: FACTORY,
-      swapEscrowLayout: "v2",
-      swapNonce: NONCE,
-      swapRecoveryCommitment: committed.recoveryCommitment,
-      swapRelayerTip: (5n * TIP).toString(),
-      rebuilt: true,
-    })
-    expect(withdrawalRecipients(record)).toEqual({
-      release: escrow,
-      final: RECIPIENT,
-      viaEscrow: true,
-    })
-    expect(escrowLeg(record)).toMatchObject({
-      kind: "swap",
-      factory: FACTORY,
-      escrow,
-      args: { layout: "v2", args },
-    })
-  })
-
-  it("rebuilds a bridge-out the send would have written, whose leg recovers", async () => {
-    const store = await newStore()
-    const BRIDGE_TX = `0x${"66".repeat(32)}` as Hash
-    const bridge = {
-      provider: "across" as const,
-      chainId: 56,
-      token: "USDT" as const,
-      recipient: RECIPIENT,
-      factory: FACTORY,
-      fee: 300_000n,
-      minReceived: 97n * 10n ** 18n,
-      recoveryCommitment: `0x${"4d".repeat(32)}` as Hex,
-      relayerTip: 2n * TIP,
-      nonce: NONCE,
-    }
-    const escrow = predictAcrossBridgeEscrowAddressLocally(
-      FACTORY,
-      acrossBridgeEscrowArgs("USDT", 56, { ...bridge, acrossFee: bridge.fee })!,
-    )
-    const source = makeSource([
-      { ...EVENTS[0]!, txHash: BRIDGE_TX, l1Recipient: escrow, proverTip: 0n, bridge },
-    ])
-
-    await rebuildWithdrawals({
-      now: () => Date.now(),
-      networkId: "0xnet",
-      source,
-      store,
-      tokenSymbol: "DAI",
-      tokenDecimals: 18,
-      chainName: (chainId) => (chainId === 56 ? "BNB Chain" : undefined),
-    })
-
-    const record = (await store.byHash(BRIDGE_TX))!
-    expect(record).toMatchObject({
-      recipient: RECIPIENT,
-      swapOutput: "USDT",
-      swapOutputDecimals: 18,
-      swapEscrow: escrow,
-      swapEscrowFactory: FACTORY,
-      bridgeOut: {
-        provider: "across",
-        chainId: 56,
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1984
-        chainName: "BNB Chain",
-        minReceived: bridge.minReceived.toString(),
-        acrossFee: "300000",
-        nonce: NONCE,
-        recoveryCommitment: bridge.recoveryCommitment,
-        relayerTip: (2n * TIP).toString(),
-      },
-    })
-    expect(withdrawalRecipients(record)).toEqual({
-      release: escrow,
-      final: RECIPIENT,
-      viaEscrow: true,
-    })
-    expect(escrowLeg(record)).toMatchObject({ kind: "bridge", escrow })
   })
 
   const WETH_ADAPTER = getAddress(`0x${"a5".repeat(20)}`)
@@ -363,7 +243,7 @@ describe("rebuildWithdrawals", () => {
           recipient: RECIPIENT,
           acrossFee: 300_000n,
           minReceived: 97_000_000n,
-          refundTo: RECOVERY.account,
+          refundTo: REFUND_TO,
           fee: 10n ** 17n,
           nonce: NONCE,
         },
@@ -377,8 +257,30 @@ describe("rebuildWithdrawals", () => {
           acrossFee: "300000",
           relayerTip: TIP.toString(),
           executor: EXECUTOR,
-          refundTo: RECOVERY.account,
+          refundTo: REFUND_TO,
         },
+      },
+    },
+    {
+      route: "bridge-out to a chain the profile names",
+      event: {
+        l1Recipient: EXECUTOR,
+        executorBridge: {
+          token: "USDT",
+          chainId: 56,
+          recipient: RECIPIENT,
+          acrossFee: 300_000n,
+          minReceived: 97n * 10n ** 18n,
+          refundTo: REFUND_TO,
+          fee: 10n ** 17n,
+          nonce: NONCE,
+        },
+      },
+      expected: {
+        swapOutput: "USDT",
+        // USDT has 18 decimals on BNB Chain.
+        swapOutputDecimals: 18,
+        bridgeOut: { chainId: 56, chainName: "Chain 56", minReceived: "97000000000000000000" },
       },
     },
     {
@@ -433,7 +335,7 @@ describe("rebuildWithdrawals", () => {
     },
   ]
   it.each(executorRoutes)(
-    "rebuilds an executor's $route released to the executor, with no escrow leg",
+    "rebuilds an executor's $route released to the executor",
     async ({ event, expected, recoveryNonce }) => {
       const store = await newStore()
       const txHash = `0x${"67".repeat(32)}` as Hash
@@ -445,6 +347,7 @@ describe("rebuildWithdrawals", () => {
         tokenSymbol: "DAI",
         tokenDecimals: 18,
         deployment: DEPLOYMENT,
+        chainName: (chainId) => (chainId === 56 ? "Chain 56" : undefined),
       })
 
       const record = (await store.byHash(txHash))!
@@ -454,77 +357,38 @@ describe("rebuildWithdrawals", () => {
         deployment: { executor: EXECUTOR },
         ...expected,
       })
-      expect(withdrawalRecipients(record)).toEqual({
-        release: EXECUTOR,
-        final: RECIPIENT,
-        viaEscrow: false,
-      })
-      expect(escrowLeg(record)).toBeUndefined()
+      expect(releaseRecipient(record)).toBe(EXECUTOR)
       if (recoveryNonce) expect(executorRecoveryNonce(record)).toBe(recoveryNonce)
     },
   )
 
-  it("rebuilds a Sky move's args, and the move from them", async () => {
-    const store = await newStore()
-    const SKY_TX = `0x${"55".repeat(32)}` as Hash
-    const sky = {
-      route: SkyRoute.Unstake,
-      factory: FACTORY,
-      recipientCommitment: `0x${"2c".repeat(32)}` as Hex,
-      recoveryCommitment: `0x${"4d".repeat(32)}` as Hex,
-      relayerTip: TIP,
-      nonce: NONCE,
-    }
-    const source = makeSource([
-      { ...EVENTS[0]!, txHash: SKY_TX, amount: 6n * 10n ** 18n, proverTip: 0n, sky },
-    ])
-    const report = vi.fn()
+  it.each([
+    {
+      name: "with a gas share",
+      daiForGas: 5n,
+      payout: { output: "USDC", minOut: "90", daiForGas: "5" },
+    },
+    { name: "with none", daiForGas: 0n, payout: { output: "USDC", minOut: "90" } },
+  ])(
+    "rebuilds a payout a retired executor swapped, $name, with no recovery",
+    async ({ daiForGas, payout }) => {
+      const store = await newStore()
+      const retiredPayout = { output: "USDC" as const, minOut: 90n, daiForGas }
+      await rebuildWithdrawals({
+        now: () => Date.now(),
+        networkId: "0xnet",
+        source: makeSource([{ ...EVENTS[1]!, retiredPayout }]),
+        store,
+        tokenSymbol: "DAI",
+        tokenDecimals: 18,
+      })
 
-    await rebuildWithdrawals({
-      now: () => Date.now(),
-      networkId: "0xnet",
-      source,
-      store,
-      tokenSymbol: "sUSDS",
-      tokenDecimals: 18,
-      report,
-    })
-
-    const record = (await store.byHash(SKY_TX))!
-    expect(record.skyMove).toEqual({
-      direction: "out",
-      factory: FACTORY,
-      recipientCommitment: sky.recipientCommitment,
-      recoveryCommitment: sky.recoveryCommitment,
-      relayerTip: TIP.toString(),
-      nonce: NONCE,
-    })
-    expect(record).toMatchObject({ recipient: ESCROW, rawAmount: (6n * 10n ** 18n).toString() })
-    expect(report).toHaveBeenCalledWith(expect.objectContaining({ savingsMoves: 1 }))
-  })
-
-  it("rebuilds an escrow burn without escrow args as a direct record naming the escrow", async () => {
-    const store = await newStore()
-    await rebuildWithdrawals({
-      now: () => Date.now(),
-      networkId: "0xnet",
-      source: makeSource(),
-      store,
-      tokenSymbol: "DAI",
-      tokenDecimals: 18,
-    })
-
-    const record = (await store.byHash(ESCROW_TX))!
-    expect(record).toMatchObject({ phase: "l2_mined", recipient: ESCROW, startTime: 2_000 })
-    expect(record.deployment).toBeUndefined()
-    expect(record.swapOutput).toBeUndefined()
-    expect(record.skyMove).toBeUndefined()
-    expect(withdrawalRecipients(record)).toEqual({
-      release: ESCROW,
-      final: ESCROW,
-      viaEscrow: false,
-    })
-  })
+      const record = (await store.byHash(DIRECT_TX))!
+      expect(record.stablecoinPayout).toEqual(payout)
+      expect(record).toMatchObject({ recipient: RECIPIENT, relayerTip: TIP.toString() })
+      expect(executorRecoveryNonce(record)).toBeUndefined()
+    },
+  )
 
   it("rebuilds an unwrap as a withdrawal to the address its route pays, with its fee", async () => {
     const store = await newStore()
@@ -545,33 +409,14 @@ describe("rebuildWithdrawals", () => {
       tokenDecimals: 18,
     })
 
-    const record = (await store.byHash(ESCROW_TX))!
+    const record = (await store.byHash(OTHER_TX))!
     expect(record).toMatchObject({
       recipient: RECIPIENT,
       relayerTip: TIP.toString(),
       withdrawalFee: "7",
       executorUnwrap: { executor: EXECUTOR, nonce: NONCE },
     })
-    expect(withdrawalRecipients(record)).toEqual({
-      release: EXECUTOR,
-      final: RECIPIENT,
-      viaEscrow: false,
-    })
-  })
-
-  it("rebuilds only the burns it keeps", async () => {
-    const store = await newStore()
-    const created = await rebuildWithdrawals({
-      now: () => Date.now(),
-      networkId: "0xnet",
-      source: makeSource(),
-      store,
-      tokenSymbol: "DAI",
-      tokenDecimals: 18,
-      keep: (event) => event.txHash !== ESCROW_TX,
-    })
-    expect(created.map((r) => r.l2TxHash)).toEqual([DIRECT_TX, KNOWN_TX])
-    expect(await store.byHash(ESCROW_TX)).toBeUndefined()
+    expect(releaseRecipient(record)).toBe(EXECUTOR)
   })
 
   it("stamps the fallback time on a burn whose block cannot be read, and creates nothing twice", async () => {
@@ -602,12 +447,5 @@ describe("rebuildWithdrawals", () => {
     })
     expect(again).toEqual([])
     expect([...(await store.all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(3)
-  })
-})
-
-describe("isMoveBurn", () => {
-  it("names a Sky burn by its memo", () => {
-    expect(isMoveBurn({})).toBe(false)
-    expect(isMoveBurn({ sky: {} as never })).toBe(true)
   })
 })

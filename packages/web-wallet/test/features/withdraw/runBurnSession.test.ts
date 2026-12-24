@@ -109,38 +109,21 @@ const REFUSED = new TxRejectedError(L2_TX, new Error("Invalid tx: Insufficient f
 const dropped = { status: TxStatus.DROPPED }
 const reverted = { status: TxStatus.CHECKPOINTED, executionResult: TxExecutionResult.REVERTED }
 const NONCE = L2_TX as `0x${string}`
-const SKY_MOVE = {
-  skyMove: {
-    direction: "in",
-    factory: `0x${"fa".repeat(20)}`,
-    recipientCommitment: NONCE,
-    recoveryCommitment: NONCE,
-    relayerTip: "0",
-    nonce: NONCE,
-  },
-} as const
-const VAULT_MOVE = { vaultMove: { holdingId: "vault", nonce: NONCE } } as const
+const VAULT_MOVE = { vaultMove: { nonce: NONCE } } as const
 
 it.each([
   [
-    "leaves a Sky move's burn a node answers dropped to the chain",
-    SKY_MOVE,
-    dropped,
-    DROPPED,
-    "submitting",
-  ],
-  [
-    "leaves a vault move's burn a node answers dropped to the chain",
+    "leaves a move's burn a node answers dropped to the chain",
     VAULT_MOVE,
     dropped,
     DROPPED,
     "submitting",
   ],
   ["fails a withdrawal's burn a node answers dropped", {}, dropped, DROPPED, "failed"],
-  ["fails a move's burn whose inclusion reverted", SKY_MOVE, reverted, REVERTED, "failed"],
+  ["fails a move's burn whose inclusion reverted", VAULT_MOVE, reverted, REVERTED, "failed"],
   [
     "fails a move's burn the node refused, which never went out",
-    SKY_MOVE,
+    VAULT_MOVE,
     dropped,
     REFUSED,
     "failed",

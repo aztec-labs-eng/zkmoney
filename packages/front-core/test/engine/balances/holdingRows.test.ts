@@ -1,13 +1,7 @@
 // @vitest-environment node
 // "You're earning on" lists every line, named by the profile, valued in dollars.
 import { describe, expect, it } from "vitest"
-import type {
-  DeploymentHoldings,
-  ExecutorHolding,
-  Holding,
-  OxideBridge,
-  SkyEscrowHolding,
-} from "@obsidion/core/oxide"
+import type { DeploymentHoldings, Holding, OxideBridge } from "@obsidion/core/oxide"
 import { RATE_SCALE } from "@obsidion/core/savingsRate"
 import type { BalanceEntry } from "../../../src/engine/balances/balances"
 import type { QueryState } from "../../../src/engine/runtime/query"
@@ -20,28 +14,17 @@ const SCOPE = "sandbox:0xacc"
 const WAD = 10n ** 18n
 const bridge = (byte: string) =>
   ({ portal: `0x${byte.repeat(20)}`, underlying: `0x${byte.repeat(20)}` } as OxideBridge)
-const SKY: SkyEscrowHolding = {
-  id: "fea-sky-v6",
-  kind: "yield",
-  rail: "skyEscrow",
-  l2Token: `0x${"b1".repeat(32)}`,
-  base: bridge("d1"),
-  held: bridge("b1"),
-  terms: "erc4626",
-  conversion: "DaiUsds",
-  escrow: { factory: `0x${"fa".repeat(20)}`, withdrawalExecutor: `0x${"e5".repeat(20)}` },
-}
-const vault = (id: string, byte: string): ExecutorHolding => ({
+const vault = (id: string, byte: string, conversion: Holding["conversion"] = "Psm"): Holding => ({
   id,
   kind: "yield",
-  rail: "executor",
   l2Token: `0x${byte.repeat(32)}`,
   base: bridge("d1"),
   held: bridge(byte),
   terms: "erc4626",
-  conversion: "Psm",
+  conversion,
   executor: { id: "fea-multistep", address: `0x${"e0".repeat(20)}`, adapters: {} },
 })
+const SKY = vault("fea-vault-sky-v6", "b1", "DaiUsds")
 const NEW_VAULT = vault("fea-vault-new-v6", "c1")
 const OLD_VAULT = vault("fea-vault-old-v6", "c2")
 const deployment: DeploymentHoldings = { holdings: [SKY, NEW_VAULT, OLD_VAULT], rejected: [] }

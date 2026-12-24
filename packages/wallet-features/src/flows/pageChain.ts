@@ -20,8 +20,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   type BridgeOutProviderId,
   type RegisteredTeeSigner,
-  type WithdrawalExecutor,
-  type WithdrawalExecutorKind,
+  type RetiredExecutor,
   donationSource,
   donationTally,
   type DonationTally,
@@ -146,19 +145,14 @@ export type PageReadsConfig = Pick<
 export interface PageChain extends PageChainCore, ChainReads {
   /** The capacity bucket new deposits of `rowToken`'s row fund, the pinned bridge's when unset. */
   capacityKey(rowToken?: string): QueryEntry<PortalCapacityKey>
-  /** The terms of the withdrawal executor at `address`. */
-  withdrawalExecutorAt(
-    address: Address,
-    kind?: WithdrawalExecutorKind,
-  ): QueryEntry<WithdrawalExecutor>
+  /** The terms of the retired executor at `address`, which older burns name. */
+  retiredExecutorAt(address: Address): QueryEntry<RetiredExecutor>
   /** The executor a direct burn from the pinned deployment pays, and its terms. */
   activeWithdrawalExecutor: QueryEntry<DirectPayout>
   /** The executor a direct burn from the deployment a paylink in `token` was made on pays, and its terms. */
   paylinkExecutor(token: string): QueryEntry<DirectPayout>
   /** The deployment a paylink in `token` was made on, which its claim burns on. */
   paylinkTuple(token: string): QueryEntry<OxideEnvTuple>
-  /** The portal the withdrawal executor at `address` serves. */
-  executorPortalAt(address: Address): QueryEntry<Address>
   /** The bridge-out `provider`, one per page; null where the profile does not configure it. */
   bridgeOut(provider: BridgeOutProviderId): BridgeOutTracking | null
   /**

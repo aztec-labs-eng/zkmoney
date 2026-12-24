@@ -12,6 +12,8 @@
     "cctpTokenMessengerAddress": "0x8fe6b999dc680ccfdd5bf7eb0974218be2542daa",
     "cctpTokenMessengerCodeHash": "0xd2c8d48075d832fb7d07f6db5545a1bee37fdf886325c441a8dd1cef4c9dae99",
     "usdcAddress": "0x1c7d4b196cb0c7b01d743fbc6116a902379c7238",
-    "usdcCodeHash": "0xcd3f29e2ea9c61dadd48bfeaf8b2884b6de9dfee7bf45329452c4c33d0868ceb"
+    "usdcCodeHash": "0xcd3f29e2ea9c61dadd48bfeaf8b2884b6de9dfee7bf45329452c4c33d0868ceb",
+    "skyDaiUsdsAddress": "0x1a6f46741d29e725ad0131e11372682aaebb55ed",
+    "skyDaiUsdsCodeHash": "0x9069574fc096715b1a33823165f1af69188432a2e0266c17599e4adeadaff204"
   }
 }

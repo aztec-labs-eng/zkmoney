@@ -32,7 +32,7 @@ import {
   type Page,
   reportPaylinkClaims,
   type Session,
-  withdrawalRecipients,
+  releaseRecipient,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
 import type { OperationHandle } from "../../operations/operations"
@@ -46,11 +46,10 @@ import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import {
   burnSettlement,
   planPayoutLeg,
-  legRecordFields,
   runBurn,
   type BurnSession,
   type SwapCommit,
-  type PlannedLeg,
+  type ExecutorLeg,
   type WithdrawChain,
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
@@ -147,7 +146,7 @@ export function cashOutLink(
 async function planCashOutSwap(
   session: ChainSession & {
     page: PaylinkSourcePage & {
-      chain: Pick<WithdrawChain, "oxideTuple" | "withdrawalExecutorAt" | "multiStepExecutor">
+      chain: Pick<WithdrawChain, "oxideTuple" | "multiStepExecutor">
     }
   },
   fragment: string,
@@ -155,7 +154,7 @@ async function planCashOutSwap(
   recipient: Address,
   receiveAsset: WithdrawalReceiveAsset,
   quote?: SwapCommit,
-): Promise<PlannedLeg | undefined> {
+): Promise<ExecutorLeg | undefined> {
   const chain = await chainOf(session)
   const reads = session.page.chain
   const { params, note, tuple } = await readPaylinkSource(chain, fragment, session.page)
@@ -254,7 +253,7 @@ async function cashOutLinkFlow(
       phase: "submitting",
       startTime: deps.session.page.now(),
       deployment,
-      ...legRecordFields(leg),
+      ...leg?.record,
     },
     burn: (seeded, onTxHash) => {
       onStage?.("proving")
@@ -264,7 +263,7 @@ async function cashOutLinkFlow(
         tokenAddress,
         signer,
         // Off the persisted record, so what the burn pays can never drift from what was written.
-        l1Recipient: EthAddress.fromString(withdrawalRecipients(seeded).release),
+        l1Recipient: EthAddress.fromString(releaseRecipient(seeded)),
         withdrawal,
         operationId: op.operationId,
         onTxHash,

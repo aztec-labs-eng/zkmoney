@@ -41,12 +41,12 @@ Recover them from **Activity**.
 ## Swaps and bridges
 
 Your balance leaves the Aztec Network as DAI. If a withdrawal swaps to another token, adds ETH or
-goes to another network, a [swap escrow](/docs/glossary#swap-escrow) on Ethereum does that step. A
-relayer runs the escrow and earns a tip for it.
+goes to another network, the Ethereum transaction that releases it does that step. A relayer sends
+that transaction and earns a tip for it.
 
-If no relayer runs the escrow after the usual wait, **Activity** offers **Run swap manually**. Run
-it from your own Ethereum wallet, pay the gas and keep the tip. This links that wallet to the
-withdrawal, so use it only when you need to.
+If no relayer sends it after the usual wait, **Activity** offers **Finalize manually**. Send it from
+your own Ethereum wallet, pay the gas and keep the tip, or recover the DAI to an Ethereum address.
+Sending it yourself links that wallet to the withdrawal, so do it only when you need to.
 
 ## <span id="faster-withdrawals"></span>Faster withdrawals
 

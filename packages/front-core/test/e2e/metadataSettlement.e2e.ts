@@ -478,7 +478,6 @@ describe.each(MODES)("metadata migration through the real relayer", (mode) => {
         nameRegistry: d.nameRegistry,
         accountMetadataRegistry: d.accountMetadataRegistry,
         l2Broadcaster: broadcasterAddress,
-        plainWithdrawalExecutor: d.plainWithdrawalExecutor,
         ...sweep,
         ...(feature ? { features: feature.features } : {}),
       },

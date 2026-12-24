@@ -962,7 +962,7 @@ describe("reorgPass withdrawal burns", () => {
     ["pending", { status: "pending" }],
   ] as const)("a released withdrawal whose burn reads %s raises nothing", async (_, receipt) => {
     const { chain, alerts, reorg, withdrawals, clock, record } = await setupWithdrawal()
-    await withdrawals.apply("wdraw_1", { type: "patch", fields: { phase: "swapping" } })
+    await withdrawals.apply("wdraw_1", { type: "patch", fields: { phase: "bridging" } })
     const released = await record()
     chain.script(BURN, receipt)
 

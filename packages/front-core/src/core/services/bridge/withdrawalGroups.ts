@@ -22,12 +22,10 @@ const LEGS: readonly WithdrawalGroupLeg[] = ["gas", "funds"]
 /** What the group needs from the user first, then the least advanced leg still in flight. */
 const PHASE_PRECEDENCE: readonly WithdrawalPhase[] = [
   "failed",
-  "recoverable",
   "submitting",
   "l2_mined",
   "awaiting_proven",
   "finalizing_l1",
-  "swapping",
   "bridging",
   "recovered",
   "done",
@@ -77,7 +75,6 @@ export const GAS_LEG_UNDERWAY: ReadonlySet<WithdrawalPhase> = new Set<Withdrawal
   "l2_mined",
   "awaiting_proven",
   "finalizing_l1",
-  "swapping",
   "done",
 ])
 
@@ -88,8 +85,8 @@ export function isFundsLegUnsent(group: WithdrawalGroup): boolean {
 }
 
 /**
- * The phase the group shows: failed, then recoverable, then the earliest in-flight phase in machine
- * order, then recovered, then done.
+ * The phase the group shows: failed, then the earliest in-flight phase in machine order, then
+ * recovered, then done.
  */
 export function worstWithdrawalPhase(group: WithdrawalGroup): WithdrawalPhase {
   const phases = new Set(legRecords(group).map((r) => r.phase))

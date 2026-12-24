@@ -3,7 +3,7 @@ import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { WithdrawalRecord, Session } from "@obsidion/front-core"
 import { formatUnits, parseUnits, type Address } from "viem"
 import { fixtureState, inOperation, operation } from "./control"
-import { ROLLUP, TX_HASH, SIPA } from "./data"
+import { ROLLUP, TX_HASH } from "./data"
 export * from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 let sequence = 0
 /** `extra.rawAmount` carries the burn's gross where it is not the typed amount — a paylink cash-out
@@ -71,7 +71,6 @@ export const submitSponsoredWithdrawal: typeof actual.submitSponsoredWithdrawal 
     ...(receiveAsset && receiveAsset !== "DAI"
       ? {
           swapOutput: receiveAsset,
-          swapEscrow: SIPA,
           swapEstimatedOut: quote?.amountOut.toString(),
           swapOutputDecimals: quote?.decimals,
         }

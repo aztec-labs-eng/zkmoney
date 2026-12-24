@@ -1,35 +1,16 @@
 export {
-  DepositSubsidyAbi,
-  DepositSubsidyBytecode,
   IFPCFunderAbi,
-  PlainWithdrawalSubsidyAbi,
-  PlainWithdrawalSubsidyBytecode,
-  StablecoinWithdrawalSubsidyAbi,
-  StablecoinWithdrawalSubsidyBytecode,
-  PlainWithdrawalExecutorAbi,
-  PlainWithdrawalExecutorBytecode,
-  StablecoinWithdrawalExecutorAbi,
-  StablecoinWithdrawalExecutorBytecode,
   MigrationExecutorAbi,
   MigrationExecutorBytecode,
   MigrationSubsidyAbi,
   MigrationSubsidyBytecode,
 } from './artifacts.js';
-export {
-  deployDepositSubsidy,
-  deployPlainWithdrawalExecutor,
-  deployStablecoinWithdrawalExecutor,
-  deployStablecoinWithdrawalSubsidy,
-  type DeployMigrationExecutorArgs,
-  deployMigrationExecutor,
-} from './deploy/index.js';
+export { type DeployMigrationExecutorArgs, deployMigrationExecutor } from './deploy/index.js';
 
 // Periphery: name registry + stealth-deposit resolver.
 export {
   EntryPointAbi,
   EntryPointBytecode,
-  OxidePaymasterAbi,
-  OxidePaymasterBytecode,
   MockPortalAbi,
   MockPortalBytecode,
   MockVerifierAbi,
@@ -87,7 +68,6 @@ export {
 export {
   deployContract,
   deployEntryPoint,
-  deployOxidePaymaster,
   deployMockPortal,
   deployMockLegacyDepositPool,
   deployOxideAccountFactory,
@@ -98,17 +78,13 @@ export {
   addForwardingTableFactories,
   addForwardingTableRow,
   defaultForwardingTableFees,
-  defaultSweepGasCeilings,
   DEPOSIT_SWEEP_FEE,
-  DEPOSIT_SWEEP_GAS_CEILING,
   REGISTRATION_SWEEP_FEE,
-  REGISTRATION_SWEEP_GAS_CEILING,
   deployForwardingTable,
   deployDepositSIPAFactory,
   deployRegistrationSIPAFactory,
   deployAddPasskeySIPAFactory,
   readSIPAImplementations,
-  setSweepGasCeiling,
   sipaFactoryList,
   deployNamePortal,
   deploySIPAResolver,
@@ -124,7 +100,6 @@ export type {
   LinkReferences,
   SIPAFactories,
   SIPAImplementations,
-  SweepGasCeilingArg,
 } from './deploy/index.js';
 export {
   readMetadataStateHash,
@@ -214,14 +189,6 @@ export {
   packedUserOperationSchema,
   userOpToJson,
 } from './entrypoint.js';
-// Paymaster: signature-gated sponsorship.
-export {
-  encodeOxidePaymasterData,
-  fundPaymaster,
-  getPaymasterDeposit,
-  getPaymasterHash,
-  packPaymasterAndData,
-} from './paymaster.js';
 export { encodeSweep, getSipaSweeps } from './sipa.js';
 export type { SweepArgs, SweepEvent } from './sipa.js';
 export { readForwardingTableRow } from './forwarding_table.js';
@@ -243,19 +210,8 @@ export type {
 } from './sipa_sweep_operation.js';
 export { classifyL1Operation } from './l1_operation_kind.js';
 export type { L1OperationKind } from './l1_operation_kind.js';
-export {
-  encodeEscrowRecoverERC20,
-  encodeEscrowRecoverETH,
-  escrowERC20RecoveryDigest,
-  escrowETHRecoveryDigest,
-  findEscrowExecutionTx,
-} from './escrow.js';
 export * from './migration.js';
 export * from './multi_step/index.js';
-export * from './stablecoin_withdrawal/recovery.js';
-export * from './swap_on_withdraw.js';
-export * from './cctp_bridge_on_withdraw.js';
-export * from './across_bridge_on_withdraw.js';
 export * from './add_passkey_intent.js';
 export { AccountMetadataControllerAbi } from './artifacts.js';
 export { AddPasskeySIPAAbi, AddPasskeySIPABytecode } from './artifacts.js';

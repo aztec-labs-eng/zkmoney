@@ -10,7 +10,6 @@ const move = (over: Partial<MoveRecord> = {}): MoveRecord =>
   ({
     id: "m1",
     holdingId: "fea-sky",
-    rail: "executor",
     direction: "in",
     amount: 100n,
     withdrawalLocalId: "w-move",
@@ -88,7 +87,7 @@ describe("selectFeed: holding moves", () => {
       startTime: NOW - 2 * HOUR,
       endTime: undefined,
       l2TxHash: `0x${"0a".repeat(32)}` as Hash,
-      swapExecuteTxHash: `0x${"0e".repeat(32)}` as Hash,
+      l1TxHash: `0x${"0e".repeat(32)}` as Hash,
       bridgeOut: {
         provider: "across",
         chainId: 8453,
@@ -96,8 +95,9 @@ describe("selectFeed: holding moves", () => {
         minReceived: "98",
         acrossFee: "1",
         nonce: `0x${"02".repeat(32)}` as Hex,
-        recoveryCommitment: `0x${"0d".repeat(32)}` as Hex,
         relayerTip: "1",
+        executor: `0x${"e0".repeat(20)}`,
+        refundTo: `0x${"aa".repeat(20)}`,
       },
     })
     const feed = feedOf({ withdrawals: [own, bridged], moves: [move()] })
@@ -123,32 +123,19 @@ describe("selectFeed: holding moves", () => {
   })
 
   it("lists Savings' moves as Savings sees them, and hides a move's burn no move carries yet", () => {
-    const sky = move({ rail: "skyEscrow", escrow: { factory: "0xf", address: "0xe", tip: 1n } })
-    const orphan = burn({
-      localId: "w-orphan",
-      skyMove: {
-        direction: "in",
-        factory: "0xf",
-        recipientCommitment: "0x0c",
-        recoveryCommitment: "0x0d",
-        relayerTip: "1",
-        nonce: "0x01",
-      },
-    })
-    const vaultOrphan = burn({
-      localId: "w-vault-orphan",
-      vaultMove: { holdingId: "fea-vault", nonce: "0x02" },
-    })
+    const orphan = burn({ localId: "w-orphan", vaultMove: { nonce: "0x02" } })
     const feed = feedOf({
-      withdrawals: [orphan, vaultOrphan],
-      moves: [sky, move({ id: "m-exec" })],
+      withdrawals: [orphan],
+      moves: [move(), move({ id: "m2", direction: "out" })],
     })
-    expect(kinds(feed.items)).toEqual(["move:move:m1", "move:move:m-exec"])
+    expect(kinds(feed.items)).toEqual(["move:move:m1", "move:move:m2"])
+    // No replay rebuilds an escrow's move, so its burn stands for it.
+    const toEscrow = feedOf({ withdrawals: [{ ...orphan, toEscrow: true }] })
+    expect(kinds(toEscrow.items)).toEqual(["withdrawal:w-orphan"])
     expect(feed.savings.hydrated).toBe(true)
-    // Every rail's moves, each with its direction.
     expect(feed.savings.items.map((item) => [item.id, item.direction])).toEqual([
       ["move:m1", "in"],
-      ["move:m-exec", "in"],
+      ["move:m2", "out"],
     ])
   })
 
@@ -167,7 +154,7 @@ describe("selectFeed: holding moves", () => {
   })
 
   it("opens a move from the notification of its burn", () => {
-    const own = burn({ localId: "w-move", skyMove: { direction: "in" } as never })
+    const own = burn({ localId: "w-move", vaultMove: { nonce: "0x01" } })
     const feed = feedOf({ withdrawals: [own], moves: [move()] })
     const hit = findBridgeItem(feed.bridge, { openWithdrawalId: "w-move" })
     const target = hit && bridgeDetailTarget(hit)

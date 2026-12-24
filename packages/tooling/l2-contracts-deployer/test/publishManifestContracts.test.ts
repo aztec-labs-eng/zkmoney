@@ -52,12 +52,7 @@ const bridge = (key: string, portal: string, token: string) => ({
   portal,
   l2Token: "0x" + key.length.toString(16).padStart(2, "0").repeat(32),
 })
-const SKY_FEATURE = {
-  project: "sky",
-  bridges: { dai: "brg-dai-v6", sUsds: "brg-susds-v6" },
-  contracts: { skyEscrowFactory: address("fa"), skyWithdrawalExecutor: address("e5") },
-}
-// The executor a vault holding moves through.
+// The executor a holding moves through.
 const MULTISTEP_FEATURE = {
   project: "multistep",
   bridges: {},
@@ -166,18 +161,9 @@ beforeEach(() => {
 /**
  * Serves the staging target's manifest, which the publish reads to check the target's holdings:
  * the DAI entry as the deploy read it, the savings Portals the target names, and under `features`
- * Sky's savings, by default keyed by the Sky feature the target words, and the vault's executor.
+ * the executor their moves run through.
  */
-const serveStaging = (
-  features: Record<string, unknown> = {
-    ...Object.fromEntries(
-      Object.keys(STAGING.holdingCopy)
-        .filter((id) => id.startsWith("fea-sky-"))
-        .map((id) => [id, SKY_FEATURE]),
-    ),
-    "fea-multistep": MULTISTEP_FEATURE,
-  },
-) => {
+const serveStaging = () => {
   const manifest = join(dir, "staging.json")
   writeManifest(
     manifest,
@@ -193,7 +179,7 @@ const serveStaging = (
       bridge("steakusdc", VAULT_PORTAL, STEAKUSDC),
       bridge("weth", WETH_PORTAL, WETH),
     ],
-    features,
+    { "fea-multistep": MULTISTEP_FEATURE },
   )
   stub(
     join(dir, "bin", "curl"),
@@ -412,10 +398,7 @@ describe("contracts publish: the target's portals and holdings", () => {
     weth: { portal: "0x1343b7E36E0B1aA3d6682BCB772196e24363e416", token: WETH },
   }
   const BRIDGES = Object.entries(LIVE).map(([key, { portal, token }]) => bridge(key, portal, token))
-  const FEATURES = {
-    [SKY]: SKY_FEATURE,
-    "fea-multistep-v6": MULTISTEP_FEATURE,
-  }
+  const FEATURES = { "fea-multistep-v6": MULTISTEP_FEATURE }
   const serve = ({
     bridges = BRIDGES,
     features = FEATURES as Record<string, unknown>,
@@ -512,11 +495,14 @@ describe("contracts publish: the target's portals and holdings", () => {
     )
   })
 
-  it("refuses a savings portal named for a manifest feature that is no holding", () => {
-    serve({ features: { ...FEATURES, [SKY]: { ...FEATURES[SKY], project: "swap" } } })
+  it("refuses a savings portal whose conversion the deployment's executor has no adapter for", () => {
+    const { skyConverterAdapter: _, ...contracts } = MULTISTEP_FEATURE.contracts
+    serve({ features: { "fea-multistep-v6": { ...MULTISTEP_FEATURE, contracts } } })
     const { status, stderr } = composeProd()
     expect(status).toBe(1)
-    expect(stderr).toContain(`holding ${SKY} is refused: holding.unsupported`)
+    expect(stderr).toContain(
+      `holding ${SKY} is refused: holding.unusableAddress fea-multistep-v6 skyConverterAdapter`,
+    )
   })
 
   it("refuses a manifest republished since the contracts deploy read it", () => {

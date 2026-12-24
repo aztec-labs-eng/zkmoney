@@ -42,9 +42,8 @@ import {
 import {
   assertWalletWithdrawals,
   declaredWithdrawals,
-  type PlainWithdrawalContext,
   type WithdrawOperation,
-} from "../../oxide/withdrawal/plainWithdrawal.js"
+} from "../../oxide/withdrawal/walletWithdrawals.js"
 import { computePublishDaLogEmittedLengths } from "../../oxide/token/publishDaLogs.js"
 import {
   type SpendMetadataResolver,
@@ -255,10 +254,10 @@ export async function buildTeeBatchCalls(args: {
 /** Throws unless the batch's withdrawals are wallet withdrawals whose recovery data fits in one tx. */
 export function assertTeeBatchWithdrawals(
   operations: Operation[],
-  plainWithdrawal: PlainWithdrawalContext | undefined,
+  executor: EthAddress | undefined,
 ): WithdrawOperation[] {
   const declared = declaredWithdrawals(operations)
-  assertWalletWithdrawals(declared, plainWithdrawal)
+  assertWalletWithdrawals(declared, executor)
   assertRecoveryChunksFitInTx(declared)
   return declared
 }
@@ -409,8 +408,7 @@ export function encodeFinalizationRequests(data: WithdrawalFinalizationData[]): 
  *      from the seed, not the tx nonce, so the finalized batch reproduces the notes
  *      that simulation produced and the TEE attested, unless the PXE's notes or
  *      deposits changed in between. `verifyProven` refuses such a proof before submit.
- *   6. Every withdrawal must broadcast its finalization request, and a plain one is
- *      checked to leave the executor its relayer tip.
+ *   6. Every withdrawal must pay the batch's executor and broadcast its finalization request.
  *
  * INVARIANTS:
  *   - `sendOpts.fee` carries `paymentMethod` only — no `gasSettings`. The
@@ -440,14 +438,14 @@ export async function buildTeeOperation(
     additionalScopes?: AztecAddress[]
     teeUnsignedInteractions?: ContractFunctionInteraction[]
     /** The executor the batch's withdrawals pay. Required when the batch withdraws. */
-    plainWithdrawal?: PlainWithdrawalContext
+    withdrawalExecutor?: EthAddress
   },
 ): Promise<BuildTeeOperationResult> {
   const { tokenContract, signer, operations, buildOperationCall } = args
   if (operations.length === 0) {
     throw new Error("buildTeeOperation called with no operations")
   }
-  const declared = assertTeeBatchWithdrawals(operations, args.plainWithdrawal)
+  const declared = assertTeeBatchWithdrawals(operations, args.withdrawalExecutor)
   const teeUnsignedInteractions = args.teeUnsignedInteractions ?? []
 
   const { wallet, node, paymentMethod } = ctx

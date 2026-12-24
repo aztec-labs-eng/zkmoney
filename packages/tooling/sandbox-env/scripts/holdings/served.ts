@@ -11,8 +11,8 @@ import {
 import { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
+  deploymentHoldings,
   loadOxideDeployment,
-  pinnedHoldings,
   type DeploymentHoldings,
   type OxideBridge,
   type OxideDeployment,
@@ -60,7 +60,7 @@ export async function readServed(profileUrl: string): Promise<Served> {
     oxide: version.oxide,
     deployment,
     main: pinned,
-    holdings: pinnedHoldings({ deployment, pinned }),
+    holdings: deploymentHoldings(deployment, version.portals?.savings),
     listed: version.holdings,
   }
 }

@@ -1,7 +1,6 @@
 import type { ModuleInstance, Plan } from 'etherplan';
 import { readFileSync } from 'node:fs';
 
-import { parseWithdrawalExecutorPins, requireBridgePlanMatchesPins } from '../bridge/withdrawal_executor_pins.js';
 import { parseJson, record, requireValue } from '../lib/commands.js';
 import { requirePermanentContracts } from '../names/common.js';
 import {
@@ -29,17 +28,13 @@ function unitResources(plan: Plan, instance: ModuleInstance): Json[] {
 // only where, and as, its computed pins expect. Permanent name contracts stay fixed within their unit IDs. The
 // preparation checks feature pins; Etherplan refuses pipeline plans with conflicts or unverified resources.
 export function requireRootPlan(plan: Plan, inputs: Json): void {
-  const bridges = record(inputs.bridges, 'evidence of the bridges');
   for (const instance of plan.modules?.instances ?? []) {
     const [module, index, ...nested] = instance.path;
     if (nested.length > 0) continue;
     const key = typeof index === 'object' ? index.key : '';
     const resources = unitResources(plan, instance);
     try {
-      if (module === 'bridge') {
-        const pins = record(bridges[key], `evidence of bridge ${key}`).pins;
-        requireBridgePlanMatchesPins({ resources }, parseWithdrawalExecutorPins(pins));
-      } else if (module === 'accounts') {
+      if (module === 'accounts') {
         const accounts = record(inputs.accounts, 'evidence of the accounts');
         const pins = record(accounts.pins, 'account factory pins');
         requirePlanMatchesPins({ resources }, pins as AccountFactoryPins | AdoptedAccountFactory);

@@ -78,7 +78,6 @@ test("account holder withdraws a direct paylink as ETH through the relayer", asy
         recipient: string
         phase: string
         swapOutput?: string
-        swapEscrow?: string
         executorSwap?: { executor: string }
         swapEstimatedOut?: string
         swapRelayerTip?: string
@@ -88,7 +87,6 @@ test("account holder withdraws a direct paylink as ETH through the relayer", asy
     }
     await expect.poll(readSwap, { timeout: 180_000 }).toMatchObject({ swapOutput: "ETH" })
     const swap = (await readSwap())!
-    expect(swap.swapEscrow).toBeUndefined()
     const executor = swap.executorSwap?.executor as Address
     expect(executor).toMatch(/^0x[0-9a-fA-F]{40}$/)
     expect(swap.swapEstimatedOut).toMatch(/^[1-9][0-9]*$/)

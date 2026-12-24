@@ -16,7 +16,6 @@ import {
   type BackupAddQuote,
   type BackupLinkHold,
   type Chain,
-  type ExecutorReads,
   type MultiStepExecutorReads,
   type ChunkFit,
   type OperationRecord,
@@ -115,7 +114,7 @@ type ChainReadsSession = KeyedSession &
   Pick<Session, "wallet" | "contractService"> & {
     page: {
       config: Pick<PageChainConfig, "l1Chain" | "l1RpcUrl">
-      chain: MoveReads & ExecutorReads & MultiStepExecutorReads
+      chain: MoveReads & MultiStepExecutorReads
     }
   }
 
@@ -200,7 +199,8 @@ export function unadoptedBurns(
   const replayed = new Set(moves.map((move) => move.replayedFrom?.toLowerCase()))
   return burns.filter(
     (burn) =>
-      (!!burn.skyMove || !!burn.vaultMove) &&
+      !!burn.vaultMove &&
+      !burn.toEscrow &&
       burn.phase !== "failed" &&
       !local.has(burn.localId) &&
       !replayed.has(burn.l2TxHash?.toLowerCase()),
@@ -209,8 +209,8 @@ export function unadoptedBurns(
 
 /**
  * Whether a Savings move has yet to land. A settled move never blocks the add: a failed burn funded
- * nothing, and a stranded one can't finish here. A Sky burn the replay has not rebuilt yet counts
- * as moving.
+ * nothing, and a stranded one can't finish here. A burn the replay has not rebuilt yet counts as
+ * moving.
  */
 export function savingsMoving(
   moves: readonly MoveRecord[],

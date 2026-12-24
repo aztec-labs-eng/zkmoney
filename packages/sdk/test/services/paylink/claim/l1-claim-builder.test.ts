@@ -8,11 +8,10 @@ import {
   paylinkL1ClaimArgs,
   type PaylinkL1Payout,
 } from "../../../../src/services/paylink/claim/paylinkL1Claim.js"
-import { plainUserPayload } from "../../../../src/services/withdrawal/plainWithdrawal.js"
 
 const recipient = EthAddress.fromString("0x2222222222222222222222222222222222222222")
 const executor = EthAddress.fromString("0x3333333333333333333333333333333333333333")
-const payout: PaylinkL1Payout = { executor, userPayload: plainUserPayload(recipient) }
+const payout: PaylinkL1Payout = { executor, userPayload: Buffer.from("payout") }
 const userPayloadHash = getUserPayloadHash(payout.userPayload)
 const publicInputs = [1, 2, 3, 4, 5, 6].map((n) => new Fr(n))
 const proof = async (caller: Fr | Promise<Fr> = paylinkL1Caller(payout)) => ({
@@ -43,7 +42,7 @@ describe("paylink L1 claim arguments", () => {
     for (const caller of [
       recipient.toField(),
       paylinkL1Caller({ ...payout, executor: other }),
-      paylinkL1Caller({ executor, userPayload: plainUserPayload(other) }),
+      paylinkL1Caller({ executor, userPayload: Buffer.from("other") }),
     ]) {
       await expect(
         paylinkL1ClaimArgs(DEFAULT_CONTRACTS.paylinkEmail, payout, 0n, await proof(caller)),

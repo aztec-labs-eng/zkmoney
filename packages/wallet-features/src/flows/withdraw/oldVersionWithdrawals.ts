@@ -6,7 +6,6 @@
 import type { Address, Hex, PublicClient } from "viem"
 import {
   OldVersionWithdrawalStorage,
-  SWAP_STUCK_THRESHOLD_MS,
   type BroadcastTxState,
   type OldVersionWithdrawal,
   type PageChainCore,
@@ -14,6 +13,9 @@ import {
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
 import { OxidePortalAbi } from "@obsidion/sdk"
+
+/** How long a refund may stay unseen on L1 before the user can send it themselves. */
+const REFUND_STUCK_MS = 5 * 60 * 1000
 
 type AccountStorage = WalletPlatform["storage"]["account"]
 
@@ -54,15 +56,14 @@ export function setProducingOldVersionWithdrawal(id: string | undefined) {
 }
 
 /**
- * The refund the user may send themselves: the first one no relayer ran within the wait a swap gets
- * before Run swap manually. A refund needs no L2 network proof, so its relayer runs it once its
+ * The refund the user may send themselves: the first one no relayer ran within
+ * `REFUND_STUCK_MS`. A refund needs no L2 network proof, so its relayer runs it once its
  * broadcast lands.
  */
 export function oldVersionRefundOffer(record: OldVersionWithdrawal, now: number) {
   if (record.phase !== "sending" || record.id === producing) return undefined
   return record.refunds.find(
-    (r) =>
-      !r.l1TxHash && !r.dropped && now - (r.sentAt ?? record.startTime) >= SWAP_STUCK_THRESHOLD_MS,
+    (r) => !r.l1TxHash && !r.dropped && now - (r.sentAt ?? record.startTime) >= REFUND_STUCK_MS,
   )
 }
 

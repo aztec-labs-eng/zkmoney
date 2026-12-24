@@ -27,7 +27,7 @@ const uint = (value: bigint | number) => encodeAbiParameters([{ type: "uint256" 
 const STEAK = `0x${"d4".repeat(20)}`
 const STEAK_THEN = 1_045_000_000_000_000_000n
 const BROKEN = `0x${"d5".repeat(20)}`
-const SKY_ID = "fea-sky-sandbox"
+const SKY_ID = "fea-vault-sky"
 const STEAK_ID = "fea-vault-steak"
 const BROKEN_ID = "fea-vault-broken"
 
@@ -40,14 +40,14 @@ const bridge = (key: string, token: string, portal: string, byte: string) => ({
   plainWithdrawalExecutor: `0x${byte.repeat(20)}`,
 })
 
-/** Each vault's feature, on the deployment's executor. */
-const vault = (key: string) => ({
+/** A vault's feature, on the deployment's executor. */
+const vault = (key: string, conversion = "None") => ({
   project: "position",
   bridges: { main: "brg-dai-sandbox", position: `brg-${key}-sandbox` },
   contracts: {},
-  variables: { conversion: "None" },
+  variables: { conversion },
 })
-const VAULT_FEATURES = {
+const FEATURES = {
   "fea-multistep-sandbox": {
     project: "multistep",
     bridges: {},
@@ -55,13 +55,15 @@ const VAULT_FEATURES = {
       multiStepExecutor: `0x${"e8".repeat(20)}`,
       portalDepositAdapter: `0x${"e9".repeat(20)}`,
       erc4626Adapter: `0x${"ea".repeat(20)}`,
+      skyConverterAdapter: `0x${"eb".repeat(20)}`,
     },
   },
+  [SKY_ID]: vault("susds", "DaiUsds"),
   [STEAK_ID]: vault("steak"),
   [BROKEN_ID]: vault("broken"),
 }
 
-const manifest = (sky: boolean, vaults: boolean) => ({
+const MANIFEST = {
   schemaVersion: "5",
   deployments: [
     {
@@ -71,45 +73,21 @@ const manifest = (sky: boolean, vaults: boolean) => ({
       chainId: "31337",
       rollupVersion: "1821665230",
       enclaveUrl: "http://localhost:5071/rpc",
-      ...(sky || vaults
-        ? {
-            features: {
-              ...(sky
-                ? {
-                    [SKY_ID]: {
-                      project: "sky",
-                      bridges: { sUsds: "brg-susds-sandbox", dai: "brg-dai-sandbox" },
-                      contracts: {
-                        skyWithdrawalExecutor: `0x${"e5".repeat(20)}`,
-                        skyEscrowFactory: `0x${"fa".repeat(20)}`,
-                      },
-                    },
-                  }
-                : {}),
-              ...(vaults ? VAULT_FEATURES : {}),
-            },
-          }
-        : {}),
+      features: FEATURES,
       bridges: [
         bridge("susds", `0x${"d2".repeat(20)}`, SKY_PORTAL, "b2"),
         bridge("dai", `0x${"d1".repeat(20)}`, PORTAL, "a1"),
-        ...(vaults
-          ? [
-              bridge("steak", STEAK, `0x${"c4".repeat(20)}`, "b4"),
-              bridge("broken", BROKEN, `0x${"c5".repeat(20)}`, "b5"),
-            ]
-          : []),
+        bridge("steak", STEAK, `0x${"c4".repeat(20)}`, "b4"),
+        bridge("broken", BROKEN, `0x${"c5".repeat(20)}`, "b5"),
       ],
     },
   ],
-})
+}
 
 type Call = { id: number; method: string; params: [{ to: string; data: string }, string?] }
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } })
 
-let sky: boolean
-let vaults: boolean
 let calls: string[]
 let config: Awaited<ReturnType<typeof sandboxConfig>>
 /** Whether the L1 node refuses every read, and how many it was asked. */
@@ -138,13 +116,11 @@ function answer({ id, method, params }: Call) {
 }
 
 beforeEach(async () => {
-  sky = true
-  vaults = false
   calls = []
   l1Down = false
   l1Asked = 0
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
-    if (url === MANIFEST_URL) return json(manifest(sky, vaults))
+    if (url === MANIFEST_URL) return json(MANIFEST)
     if (String(url).replace(/\/$/, "") !== L1_URL) throw new Error(`unexpected fetch: ${url}`)
     l1Asked++
     if (l1Down) throw new Error("offline")
@@ -158,9 +134,9 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-/** A page over the sandbox config, or one that lists `holdings`, with chain reads of its own. */
-const page = (holdings?: string[]) => {
-  const listing = holdings ? { ...config, holdings } : config
+/** A page over the sandbox config that lists `holdings`, with chain reads of its own. */
+const page = (holdings = [SKY_ID]) => {
+  const listing = { ...config, holdings }
   return { config: listing, chain: testPageChain(listing) }
 }
 
@@ -185,14 +161,12 @@ describe("landingRate", () => {
   })
 
   it("headlines the highest rate the listed holdings read, past one whose read fails", async () => {
-    vaults = true
     await expect(
       landingRate(testQuery(), page([SKY_ID, BROKEN_ID, STEAK_ID])).read(),
     ).resolves.toEqual({ rate: yearlyRate(PRICE_NOW, STEAK_THEN) })
   })
 
   it("settles at 2 s with the rates read by then, past one still out", async () => {
-    vaults = true
     vi.useFakeTimers()
     const listed = page([SKY_ID, STEAK_ID])
     const stalled = testQuery()<[], never>("stalledPrice", { load: () => new Promise(() => {}) })()
@@ -210,9 +184,10 @@ describe("landingRate", () => {
     await expect(read).resolves.toEqual({ rate: yearlyRate(PRICE_NOW, PRICE_THEN) })
   })
 
-  it("is nothing, with no L1 read, where the deployment names no Sky savings", async () => {
-    sky = false
-    await expect(landingRate(testQuery(), page()).read()).resolves.toEqual({ rate: undefined })
+  it("is nothing, with no L1 read, where the deployment has no holding the profile lists", async () => {
+    await expect(landingRate(testQuery(), page(["fea-vault-gone"])).read()).resolves.toEqual({
+      rate: undefined,
+    })
     expect(calls).toEqual([])
   })
 })

@@ -72,6 +72,7 @@
       }
     ]
   },
+  "holdings": ["fea-sky-0468b991"],
   "holdingCopy": {
     "fea-sky-0468b991": {
       "rateName": "Sky Savings Rate",
@@ -137,7 +138,7 @@
     "allowUnprofitableRelayer": true,
     "sharedSeeds": true,
     "nightly": {
-      "features": ["sky", "multistep"]
+      "features": ["multistep"]
     },
     "l1ObserverTokenSymbols": ["TST", "sUSDS"],
     "globalMetricsEnabled": true,
