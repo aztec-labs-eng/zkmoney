@@ -11,7 +11,7 @@ import {
   withdrawalMaxAtomic,
 } from "@obsidion/wallet-features/limits/withdrawalLimit"
 import { LIMIT, LIMIT_USD } from "../../support/publicLimit"
-import { DEMO_TX_AMOUNT_CAP as CAP } from "../../../src/dev/fakeL1Rpc"
+import { TX_AMOUNT_CAP as CAP } from "../../../../sdk/test/utils/constants"
 import { errorMessage } from "../../../src/errors/catalog"
 
 const LIMIT_ATOMIC = parseUnits(String(LIMIT), 18)

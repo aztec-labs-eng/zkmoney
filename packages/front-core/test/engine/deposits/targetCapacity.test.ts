@@ -14,7 +14,7 @@ import type {
 import { createPortalCapacityStore } from "../../../src/oxide/portalCapacityStore"
 import { queries } from "../../../src/engine/runtime/query"
 import { memoryStore } from "../../../src/engine/store/store"
-import { TX_AMOUNT_CAP } from "../../__test-helpers__/limits"
+import { TX_AMOUNT_CAP } from "../../../../sdk/test/utils/constants"
 
 const PORTAL = `0x${"a0".repeat(20)}`
 const DAI = `0x${"da".repeat(20)}`

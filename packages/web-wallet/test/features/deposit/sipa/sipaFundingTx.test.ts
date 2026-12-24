@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { formatUnits, parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { depositWindowError } from "@obsidion/wallet-features/flows/deposit/fundDeposit"
-import { DEMO_TX_AMOUNT_CAP as TX_AMOUNT_CAP } from "../../../../src/dev/fakeL1Rpc"
+import { TX_AMOUNT_CAP } from "../../../../../sdk/test/utils/constants"
 
 /**
  * The gate every funding path runs through, including the desktop bridge. The bridge has no form of

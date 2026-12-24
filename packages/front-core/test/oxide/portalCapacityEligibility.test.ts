@@ -6,7 +6,7 @@ import {
   type RequiredCredit,
 } from "../../src/oxide/portalCapacityEligibility"
 import type { PortalCapacityKey, PortalCapacityState } from "../../src/oxide/portalCapacityStore"
-import { TX_AMOUNT_CAP as CAP } from "../__test-helpers__/limits"
+import { TX_AMOUNT_CAP as CAP } from "../../../sdk/test/utils/constants"
 
 const E18 = 10n ** 18n
 const NOW = Date.UTC(2026, 8, 25, 12)

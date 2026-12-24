@@ -17,7 +17,7 @@ import {
 } from "@obsidion/front-core"
 import { LIMIT_USD } from "../../../support/publicLimit"
 import { closeTestSession } from "../../../support/page"
-import { DEMO_TX_AMOUNT_CAP as TX_AMOUNT_CAP } from "../../../../src/dev/fakeL1Rpc"
+import { TX_AMOUNT_CAP } from "../../../../../sdk/test/utils/constants"
 const pace = createPace()
 
 const SIPA = `0x${"11".repeat(20)}` as Address

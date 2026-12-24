@@ -28,7 +28,7 @@ import {
 import { sandboxConfig } from "../../support/seedBootConfig"
 import { testQuery } from "../../support/query"
 import { testPlatform } from "../../support/page"
-import { DEMO_TX_AMOUNT_CAP as TX_AMOUNT_CAP } from "../../../src/dev/fakeL1Rpc"
+import { TX_AMOUNT_CAP } from "../../../../sdk/test/utils/constants"
 const pace = createPace()
 
 const TOKEN = `0x${"ee".repeat(20)}` as Address

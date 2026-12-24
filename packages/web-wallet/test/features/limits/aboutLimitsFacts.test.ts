@@ -12,7 +12,7 @@ import {
   sponsorshipFacts,
 } from "@obsidion/wallet-features/limits/aboutLimitsFacts"
 import { CAPACITY_LOW } from "@obsidion/wallet-features/limits/limitsCopy"
-import { DEMO_TX_AMOUNT_CAP } from "../../../src/dev/fakeL1Rpc"
+import { TX_AMOUNT_CAP } from "../../../../sdk/test/utils/constants"
 
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 const allowance = (overrides: Partial<ClaimFpcAllowance> = {}): ClaimFpcAllowance => ({
@@ -73,7 +73,7 @@ describe("capacityFacts", () => {
     rateAtomicPerSecond: 5n,
     globalLimitAtomic: 50_000n * 10n ** 18n,
     availableAtomic: 1_234_567n * 10n ** 15n,
-    txAmountCapAtomic: DEMO_TX_AMOUNT_CAP,
+    txAmountCapAtomic: TX_AMOUNT_CAP,
   } as Extract<PortalCapacityState, { status: "fresh" }>["snapshot"]
 
   it("maps a read with its values and the funding panel's figure", () => {

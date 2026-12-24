@@ -19,7 +19,7 @@ import {
   NOMINAL_USD_VALUATION,
   type UsdValuation,
 } from "../../../src/core/services/limits/amountLimits"
-import { TX_AMOUNT_CAP } from "../../__test-helpers__/limits"
+import { TX_AMOUNT_CAP } from "../../../../sdk/test/utils/constants"
 
 const dai = (v: string) => parseUnits(v, 18)
 const usdc = (v: string) => parseUnits(v, 6)

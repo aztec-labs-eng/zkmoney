@@ -10,7 +10,7 @@ import {
   creditsExactly,
   type DepositLanding,
 } from "../../../src/core/services/limits/depositAdmission"
-import { TX_AMOUNT_CAP } from "../../__test-helpers__/limits"
+import { TX_AMOUNT_CAP } from "../../../../sdk/test/utils/constants"
 
 const price = (numerator: bigint, denominator = 1n): UsdValuation => ({
   source: "test",

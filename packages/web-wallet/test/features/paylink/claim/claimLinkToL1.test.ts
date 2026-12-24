@@ -19,7 +19,7 @@ import { DEFAULT_CONTRACTS, WITHDRAWAL_FEES, WITHDRAW_RELAYER_TIP } from "@obsid
 import { WalletError } from "@obsidion/core/errors"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
-import { DEMO_TX_AMOUNT_CAP as TX_AMOUNT_CAP } from "../../../../src/dev/fakeL1Rpc"
+import { TX_AMOUNT_CAP } from "../../../../../sdk/test/utils/constants"
 import {
   sendLikeTheWallet,
   watchWalletDb,

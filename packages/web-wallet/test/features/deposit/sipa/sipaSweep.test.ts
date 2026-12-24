@@ -25,7 +25,7 @@ import {
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { testQuery } from "../../../support/query"
-import { DEMO_TX_AMOUNT_CAP as TX_AMOUNT_CAP } from "../../../../src/dev/fakeL1Rpc"
+import { TX_AMOUNT_CAP } from "../../../../../sdk/test/utils/constants"
 
 const SIPA = `0x${"11".repeat(20)}` as Address
 const OTHER_SIPA = `0x${"99".repeat(20)}` as Address

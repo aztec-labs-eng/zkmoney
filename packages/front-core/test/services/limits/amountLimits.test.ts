@@ -13,7 +13,7 @@ import {
   withdrawalMaxNet,
   type UsdValuation,
 } from "../../../src/core/services/limits/amountLimits"
-import { TX_AMOUNT_CAP } from "../../__test-helpers__/limits"
+import { TX_AMOUNT_CAP } from "../../../../sdk/test/utils/constants"
 
 /** Test prices only: no production valuation source is implied. */
 const price = (numerator: bigint, denominator = 1n): UsdValuation => ({

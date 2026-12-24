@@ -23,7 +23,7 @@ import {
   tokenOption,
   twoRowTokens,
 } from "../../support/depositTokens"
-import { DEMO_TX_AMOUNT_CAP as TX_AMOUNT_CAP } from "../../../src/dev/fakeL1Rpc"
+import { TX_AMOUNT_CAP } from "../../../../sdk/test/utils/constants"
 import { fmt } from "../../../src/lib/fmt"
 import { tokenFigure } from "../../../src/ui/parts/format"
 import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"

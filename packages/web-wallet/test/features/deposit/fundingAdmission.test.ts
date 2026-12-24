@@ -29,7 +29,7 @@ import { answered, testQuery } from "../../support/query"
 import { createWalletPrompt } from "@obsidion/front-core"
 import type { L1WalletView } from "@obsidion/front-core"
 import { testPlatform } from "../../support/page"
-import { DEMO_TX_AMOUNT_CAP as CAP } from "../../../src/dev/fakeL1Rpc"
+import { TX_AMOUNT_CAP as CAP } from "../../../../sdk/test/utils/constants"
 
 const ACCOUNT = `0x${"a1".repeat(20)}` as Address
 const ADDRESS = `0x${"5e".repeat(20)}` as Address
