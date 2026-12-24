@@ -6,7 +6,6 @@ import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import {
   investFigures,
-  investWithdrawFee,
   investWithdrawMax,
   selectInvestBurn,
   type InvestWithdrawSide,
@@ -114,7 +113,7 @@ export function useInvestWithdraw({
   )
   const quote = useLookup(request, session.investWithdrawQuote, { delayMs: QUOTE_DEBOUNCE_MS })
   const answered = quote.status === "answered" ? quote.value : undefined
-  const answeredFee = answered && investWithdrawFee(answered)
+  const answeredFee = answered?.protocolFee
   if (answeredFee !== undefined && answeredFee !== lastFee) setLastFee(answeredFee)
   // A To under the fee is refused, but the refusal names the fee, which the burn adds on top.
   const refusedFee = quote.status === "failed" ? tipsOf(quote.error) : undefined
@@ -131,7 +130,6 @@ export function useInvestWithdraw({
     {
       screener: screened.screener,
       symbol,
-      requote: quote.retry,
       cancelled: isPasskeyCancelled,
       failed: (error: unknown) => {
         actionFailed(analytics.fireEvent, "invest:withdraw", error)
@@ -140,7 +138,7 @@ export function useInvestWithdraw({
     },
     (latest) => openInvestWithdrawFlow(session, latest),
   )
-  const { phase, requoted } = useStore(flow.state)
+  const { phase } = useStore(flow.state)
   const busy = useUserFlowActive(session)
   const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const unsponsored = useSponsoredActionBlock(!!line && phase === "review")
@@ -208,7 +206,6 @@ export function useInvestWithdraw({
     quoted,
     flow,
     phase,
-    requoted,
     busy,
     busyLabel,
     unsponsored,

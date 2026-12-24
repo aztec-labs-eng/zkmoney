@@ -77,7 +77,7 @@ async function entry(over: Partial<PendingRegistrationRecord> = PAID_TAG) {
   await open(over)
   const h = sessions(startRuntime)
   ends.push(h.end)
-  const fee = later<bigint>("sweepFee")
+  const fee = later<bigint>("registrationRowFee")
   const schedule = later<RegistrationSchedule | null>("registrationSchedule")
   const linkFunds = vi.fn<(record: PendingRegistrationRecord) => boolean>(() => false)
   const confirmTag = vi.fn((record: PendingRegistrationRecord) =>
@@ -89,7 +89,7 @@ async function entry(over: Partial<PendingRegistrationRecord> = PAID_TAG) {
       sipaDeposits,
       withdrawals: { list: memoryStore({ records: [], hydrated: true }).readonly } as never,
       registrationRecovery: { refunded: () => false },
-      sweepFee: fee.entry,
+      registrationRowFee: fee.entry,
       registrationSchedule: schedule.entry,
       linkFunds,
       confirmTag,
@@ -171,7 +171,7 @@ describe("registrationEntry", () => {
     expect(await e.owed()).toBeUndefined()
   })
 
-  it("waits for the sweep fee an earned tag's refund reads, and confirms once it lands", async () => {
+  it("waits for the row's fee an earned tag's refund reads, and confirms once it lands", async () => {
     const e = await entry({ route: "random", terms: signed(RANDOM, true) })
     e.h.start()
     await vi.advanceTimersByTimeAsync(20_000)

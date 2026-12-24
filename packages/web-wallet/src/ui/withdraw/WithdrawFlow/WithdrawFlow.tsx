@@ -10,6 +10,7 @@ import {
   ACROSS_INPUT_DECIMALS,
   NO_SERVICE,
   UNREAD,
+  fasterBurnCharge,
   serviceStatus,
   isEtherfiCash,
   type EtherfiAddressVerdict,
@@ -86,6 +87,7 @@ import {
   GAS_CHIPS,
   selectWithdrawQuote,
   withdrawAsks,
+  withdrawBurn,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
 import type {
   WithdrawContext,
@@ -424,15 +426,13 @@ export function WithdrawFlow({
   }
 
   const connected = l1.account
-  const faster = useFasterWithdrawal(session, { active: !choosingAddress })
-
   // Cash credits only its own assets, from its top-up chains.
   const ethCoins: readonly WithdrawalReceiveAsset[] = etherfiCash
     ? ETHERFI_RECEIVE_ASSETS
     : WITHDRAWAL_RECEIVE_ASSETS.map((a) => a.id).filter((id) =>
         id === "DAI" ? true : id === "ETH" ? swapReady : stablecoinSwaps,
       )
-  const ctx: WithdrawContext = {
+  const destinations = {
     l1ChainId,
     l1Name: chainsCopy.ethereum,
     routes: etherfiCash ? etherfiRoutes(routes) : routes,
@@ -443,16 +443,22 @@ export function WithdrawFlow({
     hasEth: (privacy?.balance ?? 0n) > 0n,
     fresh: freshRead === "fresh",
     cleared: screened.cleared,
+  }
+  const balance = { wallet, txAmountCap }
+  const { payout } = withdrawBurn(s, destinations, balance)
+  const faster = useFasterWithdrawal(session, {
+    active: !choosingAddress,
+    charge: (offer) => fasterBurnCharge(offer, payout),
+  })
+  const ctx: WithdrawContext = {
+    ...destinations,
     offer: faster.offer,
     eta: faster.eta,
     speedLoading: faster.loading,
   }
-  const balance = { wallet, txAmountCap }
   const asks = withdrawAsks(s, ctx, balance)
   const quoteArgs = { recipient: recipient ?? undefined, network: config.network }
   const quote = useSwapSimulation({ ...asks.swapAsk, ...quoteArgs, quotes: flow.swapQuote })
-  const gaslessSimulated = useSwapSimulation({ ...asks.gaslessAsk, ...quoteArgs })
-  const gaslessQuote = asks.gaslessLive ? gaslessSimulated : quote
   const ask = bridgeAsk(asks, asks.onL1 ? undefined : quote.fee?.floorAtomic)
   const { provider, l2Token, chainId: askChain, token: askToken } = ask ?? {}
   const { amount: askAmount, proverTip: askTip } = ask ?? {}
@@ -475,7 +481,7 @@ export function WithdrawFlow({
   const bridgeLookup = useLookup(heldAsk, flow.bridgeQuote, { delayMs: 400 })
   // The review keeps its bridge quote current.
   useStore(step === "review" && heldAsk ? flow.bridgeReview(heldAsk) : UNREAD)
-  const quotes = { ...ctx, swap: quote, gasless: gaslessSimulated, bridge: bridgeLookup }
+  const quotes = { ...ctx, swap: quote, bridge: bridgeLookup }
   const v = selectWithdrawQuote(s, quotes, balance)
   const { onL1, coin, fundsAtomic, receivedAtomic, toDecimals } = v
   const coinLogo = { icon: receiveAssetIcon(coin) }
@@ -539,7 +545,6 @@ export function WithdrawFlow({
   const typedError = amountError(typedText, v.typedDecimals)
   const hasAmount = s.amount.maxed ? v.canMax : !!v.typedAtomic
   const feeFigure = v.feeAtomic !== undefined ? dollars(v.feeAtomic) : undefined
-  const wholeFigure = v.wholeAtomic !== undefined ? dollars(v.wholeAtomic) : undefined
   const receivedShown =
     receivedAtomic !== undefined ? shownAmount(receivedAtomic, toDecimals, coin) : undefined
   const maxAmount = v.canMax ? formatUnits(v.maxAtomic!, DEFAULT_DECIMALS) : undefined
@@ -632,9 +637,7 @@ export function WithdrawFlow({
       setTypedName(connectedWallet.walletName ?? "")
     })
 
-  // On the gas and review steps the no-gas quote is read apart, and either can fail.
-  const quoteFailed =
-    onL1 && (quote.status === "unavailable" || gaslessQuote.status === "unavailable")
+  const quoteFailed = onL1 && quote.status === "unavailable"
   const blockers = (
     <>
       {v.problem && !v.overspent ? (
@@ -1227,17 +1230,6 @@ export function WithdrawFlow({
     const noEth = privacy?.balance === 0n
     const { hasEth } = ctx
     const body = hasEth ? copy.gas.hasEthBody : noEth ? copy.gas.noEthBody : copy.gas.other
-    // A gas share the stablecoin withdrawal executor swaps adds no fee; one on the MultiStepExecutor raises the release tip.
-    const extraFee =
-      v.gasTopUp === undefined ? (
-        quoteFailed ? undefined : (
-          copy.gas.quoting
-        )
-      ) : v.gasTopUp === 0n ? undefined : v.topUpPending ? (
-        <span className={styles.stale}>{fmt(copy.gas.extraFee, { fee: dollars(v.gasTopUp) })}</span>
-      ) : (
-        fmt(copy.gas.extraFee, { fee: dollars(v.gasTopUp) })
-      )
     const chip = v.chipAtomic
     const gasFigure = usdFigure(formatUnits(chip, DEFAULT_DECIMALS))
     const lands = { received: receivedShown ?? copy.pending, coin: coinLabel }
@@ -1262,7 +1254,7 @@ export function WithdrawFlow({
             aria-label={copy.gas.label}
           >
             {GAS_CHIPS.map((value) => {
-              const off = value > 0n && !v.chipFits(value)
+              const off = value > 0n && !v.fits(value)
               return (
                 <button
                   key={value}
@@ -1292,7 +1284,6 @@ export function WithdrawFlow({
                   ...lands,
                 })}
           </small>
-          {extraFee && <small className={styles.gasNote}>{extraFee}</small>}
         </div>
         {blockers}
         <PrimaryGradientButton
@@ -1309,22 +1300,14 @@ export function WithdrawFlow({
   const reviewStep = () => {
     const amountFigure = shownAmount(fundsAtomic ?? 0n, DEFAULT_DECIMALS, "DAI")
     const fb = copy.review.feeBreakdown
-    const whole = v.wholeAtomic
+    const whole = v.feeAtomic
     let feeRows: FeeRow[] | undefined
-    if (onL1 && whole !== undefined && (v.gasAtomic === 0n || v.gasTopUp !== undefined)) {
-      feeRows = breakdown(
-        fb.withdrawal,
-        whole,
-        [
-          [fb.fast, v.tipInFee],
-          [fb.gas, v.topUp],
-        ],
-        DEFAULT_DECIMALS,
-      )
+    if (onL1 && whole !== undefined) {
+      feeRows = breakdown(fb.withdrawal, whole, [[fb.fast, v.tipInFee]], DEFAULT_DECIMALS)
     } else if (!onL1 && v.bridgeQuote && whole !== undefined) {
       const acrossFee =
         v.bridgeQuote.acrossFee * 10n ** BigInt(DEFAULT_DECIMALS - ACROSS_INPUT_DECIMALS)
-      // Only Across's cut is the bridge's own; the release tip and swap floor stay in the rest.
+      // Only Across's cut is the bridge's own; the swap floor stays in the rest.
       feeRows = breakdown(
         fb.withdrawal,
         whole,
@@ -1391,13 +1374,13 @@ export function WithdrawFlow({
             </DepositFact>
           }
           feeLabel={onL1 ? copy.review.fee : copy.review.bridgeFee}
-          fee={wholeFigure ?? copy.unpriced}
+          fee={feeFigure ?? copy.unpriced}
           feeInfo={
             // One row would only repeat the fee line.
             feeRows &&
             feeRows.length > 1 &&
-            wholeFigure !== undefined && (
-              <FeeInfoButton rows={feeRows} total={wholeFigure} testId="withdraw-fee-info" />
+            feeFigure !== undefined && (
+              <FeeInfoButton rows={feeRows} total={feeFigure} testId="withdraw-fee-info" />
             )
           }
           total={dollars(v.burnAtomic)}

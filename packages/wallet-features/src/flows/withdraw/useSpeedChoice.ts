@@ -32,12 +32,15 @@ export function useSpeedChoice(
   session: Parameters<typeof useFasterWithdrawal>[0],
   {
     active,
+    charge,
     amount,
     initialSpeed,
     answerWithinMs,
     held,
   }: {
     active: boolean
+    /** What the flow charges the session's allowance on Faster, which is offered only while covered. */
+    charge: Parameters<typeof useFasterWithdrawal>[1]["charge"]
     /** What the burn moves, in the tip's token; the opening choice weighs the tip against it. */
     amount?: bigint
     /** Overrides the opening choice, which is otherwise decided once by {@link opensOnFaster}. */
@@ -47,7 +50,7 @@ export function useSpeedChoice(
   },
 ): SpeedChoice {
   const [chosen, setSpeed] = useState<WithdrawalSpeed | undefined>(initialSpeed)
-  const live = useFasterWithdrawal(session, { active, answerWithinMs })
+  const live = useFasterWithdrawal(session, { active, charge, answerWithinMs })
   const offer = held ?? live.offer
   // Fixed by the first settled offer, so re-quotes around the limit never flip it; reopened with
   // the flow.

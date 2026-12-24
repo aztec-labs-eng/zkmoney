@@ -5,6 +5,8 @@ import { StrictMode, act, useState, useSyncExternalStore } from "react"
 import type { Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import {
+  type AllowanceSnapshot,
+  backupAddCharge,
   type BackupAddRelease,
   type BackupRotations,
   fundingLocalId,
@@ -77,6 +79,7 @@ import {
   recoveryCopy,
 } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import trackerCopy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
+import delayedCopy from "@obsidion/wallet-features/backupPasskey/screens/DelayedSheet/DelayedSheet.copy"
 import moveCopy from "@obsidion/wallet-features/backupPasskey/screens/MoveFundsScreen/MoveFundsScreen.copy"
 import { BackupStandIn } from "../../../src/ui/backupPasskey/BackupPasskeyPanel"
 import type { BackupActions } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
@@ -88,6 +91,7 @@ import type { BackupFlowDeps } from "@obsidion/wallet-features/flows/backupPassk
 import { openTestSession } from "../../support/session"
 import { balancesOf } from "../../support/balances"
 import { rotationWork } from "../../../../wallet-features/test/flows/backupPasskey/rotationWork"
+import { FAST_RELEASE } from "../../../../wallet-features/test/fixtures/fastRelease"
 import {
   OWNER,
   PLAN,
@@ -104,6 +108,8 @@ import {
   word,
   type World,
 } from "../../support/backupAdd"
+import { assignReads } from "../../support/fakeReads"
+import { forceSipaDeposit, seedSipaDeposit } from "../../support/sipaDeposits"
 import { closeTestSession, pageRoot } from "../../support/page"
 
 /** The store's first record as an external store, as the modal reads the view. */
@@ -229,6 +235,8 @@ const SHOWN_BALANCE = balancesOf({
 const mainBalance = memoryStore(SHOWN_BALANCE)
 /** The pace the faster option re-quotes on: a wake quotes again at once. */
 const offerPace = createPace()
+/** The account's allowance as the session reads it; unread unless a test sets one. */
+const allowance = memoryStore<AllowanceSnapshot>({ status: "loading" })
 /** The funding's release read: a minute to land, 30 minutes to release, 10 with a tip. */
 const RELEASE: BackupAddRelease = {
   landingSeconds: 60,
@@ -237,8 +245,8 @@ const RELEASE: BackupAddRelease = {
   l1SlotSeconds: 12,
 }
 const released = memoryStore({ status: "ready", value: RELEASE, refreshing: false } as const)
-const openSession = (made: Made, work: ReturnType<typeof rotations>) =>
-  openTestSession({
+const openSession = (made: Made, work: ReturnType<typeof rotations>) => {
+  const session = openTestSession({
     backupRotation: work.work,
     operations: made.operations,
     config: { l1ChainId: 31337, features: {} } as never,
@@ -252,7 +260,12 @@ const openSession = (made: Made, work: ReturnType<typeof rotations>) =>
       () => Date.now(),
     ),
     backupAddRelease: () => released.readonly,
+    sponsoredAllowance: { snapshot: allowance.readonly, refresh: () => {} },
   })
+  assignReads(session.page.chain, {
+    feeTokenBridgeTuple: () => ({ token: `0x${"da".repeat(20)}` }),
+  })
+}
 
 async function render(made: Made, strict: boolean, pollMs = 0, approver?: string) {
   // The deposit address's broadcast row reads the session's deposit records, its links the L1.
@@ -315,6 +328,7 @@ afterEach(async () => {
   vi.clearAllMocks()
   vi.useRealTimers()
   mainBalance.set(SHOWN_BALANCE)
+  allowance.set({ status: "loading" })
 })
 
 describe("BackupPasskeyScreens", () => {
@@ -404,6 +418,42 @@ describe("BackupPasskeyScreens", () => {
     sweep.mockResolvedValue(undefined)
     await backoff()
     expect(current()).not.toContain(panelCopy.unverifiable)
+    expect(current()).toContain(trackerCopy.waiting)
+  })
+
+  it("says a paid add whose sweep waits for the allowance finishes once it renews", async () => {
+    const made = makeFlowDeps({
+      world: { receipts: new Map([[FIRST_HASH, receipt(TxStatus.PENDING)]]) },
+    })
+    await paid(made.operations, Date.now())
+    await made.store.put(signedRecord({ phase: "funded", ...sent() }))
+    await render(made, false, NO_POLL)
+    const sweep = (wait?: "allowance") =>
+      act(async () => {
+        await seedSipaDeposit({
+          sipaAddress: SIPA,
+          phase: "broadcast",
+          networkId: "0xnet",
+          amountAtomic: "0",
+          startTime: 1,
+        } as never)
+        await forceSipaDeposit(SIPA, {
+          broadcast: {
+            kind: "deposit",
+            source: { type: "rotation", owner: OWNER },
+            state: "queued",
+            createdAt: 1,
+            failures: 0,
+            ...(wait && { wait }),
+          },
+        })
+      })
+    await sweep("allowance")
+    await flush()
+    expect(text()).toContain(delayedCopy.leadUses)
+    await sweep()
+    await flush()
+    expect(text()).not.toContain(delayedCopy.leadUses)
     expect(current()).toContain(trackerCopy.waiting)
   })
 
@@ -639,6 +689,7 @@ describe("the pay step's speed", () => {
     tippedEtaSeconds: 600,
     worstSpeedupSeconds: 900,
     measured: true,
+    ...FAST_RELEASE,
   }
   const TIPPED = { fundingAmount: (2n * DAI + TIP).toString(), proverTip: TIP.toString() }
   const UNTIPPED = { fundingAmount: (2n * DAI).toString() }
@@ -827,6 +878,42 @@ describe("the pay step's speed", () => {
     const stored = await pay(made)
     expect(sentPlan(made)).toMatchObject(UNTIPPED)
     expect(stored.proverTip).toBeUndefined()
+  })
+
+  it("offers no Faster that the day's allowance does not cover, and pays at Standard", async () => {
+    const AZTEC = 10n ** 18n
+    const leave = (available: bigint) =>
+      allowance.set({
+        status: "ready",
+        read: {
+          fpcAddress: "0x1",
+          railId: 1,
+          payer: "0x2",
+          allowance: {
+            subscribed: true,
+            spendable: available,
+            allowance: 500n * AZTEC,
+            refillPeriod: 86_400,
+          },
+        },
+        state: { kind: "available", available, allowance: 500n * AZTEC, renews: true },
+        refreshing: false,
+      })
+    // The release and the sweep that adds the passkey, with the offer's tip.
+    const charge = backupAddCharge(
+      OFFER.relay,
+      { chainId: 31337n, token: `0x${"da".repeat(20)}` },
+      OFFER.latencyTip,
+    )
+    leave(charge)
+    const made = await payStep({ faster: OFFER })
+    expect(speed()?.textContent).toBe(speedCopy.faster)
+    await act(async () => leave(charge - 1n))
+    expect(speed()).toBeNull()
+    expect(fact(moveCopy.fee)).toBe(figures.standard.fee)
+    expect(lead()).toContain(time.standard)
+    await pay(made)
+    expect(sentPlan(made)).toMatchObject(UNTIPPED)
   })
 
   it("lets the tip through when the fit cannot be read", async () => {

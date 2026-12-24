@@ -11,6 +11,7 @@ import type { Address } from "viem"
 import {
   type WithdrawalRecord,
   NO_SERVICE,
+  offersReleaseTip,
   serviceStatus,
   withdrawKind,
 } from "@obsidion/front-core"
@@ -82,7 +83,11 @@ export function WithdrawalExitModal({
       explainer={
         <>
           {record.source === "paylink" ? copy.paylinkLead : copy.walletLead}
-          {bridgeMode ? copy.desktopExplainer : copy.explainer}
+          {!offersReleaseTip(record)
+            ? copy.untippedExplainer
+            : bridgeMode
+            ? copy.desktopExplainer
+            : copy.explainer}
         </>
       }
       facts={

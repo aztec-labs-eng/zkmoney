@@ -4,16 +4,10 @@ import { DEMO_L2_ADDRESS } from "../../../src/dev/demoFixtures"
 import { fixtureState } from "./control"
 import { field } from "./data"
 
-const STATES = [
-  "available",
-  "not-subscribed",
-  "renewal-unknown",
-  "spent",
-  "unavailable",
-  "retry",
-] as const
+const STATES = ["available", "not-subscribed", "empty", "spent", "unavailable", "retry"] as const
 type AllowanceState = (typeof STATES)[number]
 const DAY = 86_400
+const AZTEC = 10n ** 18n
 const RETRY_CONTROLS = '[data-testid="about-limits-sponsorship-retry"]'
 // `retry` fails until the user activates a retry control: dev StrictMode remounts start extra reads,
 // so a read count cannot tell a retry from a remount.
@@ -26,7 +20,7 @@ document.addEventListener(
   true,
 )
 
-/** `?allowanceFixture=<state>`; without it the read stays pending, as it did before this fixture. */
+/** `?allowanceFixture=<state>`; without it the read stays pending. */
 function allowanceState(): AllowanceState | null {
   const value = new URLSearchParams(location.search).get("allowanceFixture")
   if (value === null) return null
@@ -35,23 +29,27 @@ function allowanceState(): AllowanceState | null {
   return value as AllowanceState
 }
 
-/** The rail's existing reads: `has_subscription`, `get_subscription_uses` and `get_config`. */
+/** The rail's reads: `has_allowance`, `get_allowance` and `get_config`. */
 function allowanceFor(state: Exclude<AllowanceState, "unavailable" | "retry">): ClaimFpcAllowance {
-  const read = (subscribed: boolean, uses: number, refillPeriod: number): ClaimFpcAllowance => ({
+  const read = (
+    subscribed: boolean,
+    spendable: bigint,
+    refillPeriod: number,
+  ): ClaimFpcAllowance => ({
     subscribed,
-    uses,
-    maxTx: 100,
+    spendable,
+    allowance: 500n * AZTEC,
     refillPeriod,
   })
   switch (state) {
     case "available":
-      return read(true, 42, DAY)
+      return read(true, (48_765n * AZTEC) / 100n, DAY)
     case "not-subscribed":
-      return read(false, 0, DAY)
-    case "renewal-unknown":
-      return read(true, 0, DAY)
+      return read(false, 0n, DAY)
+    case "empty":
+      return read(true, 0n, DAY)
     case "spent":
-      return read(true, 0, 0)
+      return read(true, 0n, 0)
   }
 }
 

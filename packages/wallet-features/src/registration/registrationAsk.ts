@@ -130,7 +130,7 @@ export function quotedRegistrationKind(
 export interface RegistrationQuote {
   /** The deposit to ask for. Always known. */
   total: bigint
-  /** The tag price the deposit covers, or for a waived tag the relayer's cut. Needs a schedule. */
+  /** What the deposit pays the fee jar, any tag price included. Needs a schedule. */
   fee?: bigint
   /** The least the chain accepts. Needs a schedule. */
   floor?: bigint
@@ -231,17 +231,4 @@ export function wireTermsFundTicket(
     | undefined,
 ): boolean {
   return terms?.ticket === true && wireTermsFundLink(terms)
-}
-
-/**
- * What a ticket's signed fee charges for the tag itself: the part above the live sweep fee.
- * Waived means exactly the sweep fee. Undefined until that fee is read, so an unread figure is
- * never shown as free.
- */
-export function ticketTagCharge(
-  schedule: RegistrationSchedule,
-  sweepFee: bigint | undefined,
-): bigint | undefined {
-  if (sweepFee === undefined) return undefined
-  return schedule.fee > sweepFee ? schedule.fee - sweepFee : 0n
 }

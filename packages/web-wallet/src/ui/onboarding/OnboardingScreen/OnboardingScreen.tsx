@@ -377,9 +377,7 @@ export function OnboardingScreen({
   // The chain read is only worth making where the controller's immutables would price this
   // registration; elsewhere the prompt quotes the ask alone.
   const readChainSchedule = readChain && signedWithoutSchedule(terms)
-  // A ticket's tag step prices the split, so its fee is read before the terms.
-  const pricing = useRegistrationPricing(rendered, readChain || paylinkStashed, readChainSchedule)
-  const relayerFee = mock ? mock.fee : pricing.sweepFee
+  const pricing = useRegistrationPricing(rendered, readChain, readChainSchedule)
   // The Check status pill also reads a failed price again.
   const checkStatus = () => {
     pricing.retry()
@@ -450,7 +448,6 @@ export function OnboardingScreen({
       ? {
           ...(ticketStash.amount !== undefined ? { paylink: BigInt(ticketStash.amount) } : {}),
           schedule: ticketSchedule,
-          sweepFee: relayerFee,
           proverTip: ticketProverTip,
           withdrawalFee: ticketFee,
           ticket: ticketWaived,
@@ -492,7 +489,7 @@ export function OnboardingScreen({
     refunded,
     depositSeen,
     shown,
-    sweepFee: relayerFee,
+    rowFee: pricing.rowFee,
     expectedEarned,
     feeWaived,
     signedQuote: claimQuote ?? signedSchedule(terms),
@@ -734,16 +731,11 @@ export function OnboardingScreen({
   // What the payment link's signup keeps and what the account costs, before the passkey is made:
   // the claim on Home commits to this split with no review of its own, so the signup waits for
   // the split to be priced and refuses a payment that cannot cover the account.
-  const ticketUnpriced =
-    fromPaylink &&
-    !!ticketStash &&
-    (paylinkQuote === undefined || paylinkQuote.tagWaived === undefined)
+  const ticketUnpriced = fromPaylink && !!ticketStash && paylinkQuote === undefined
   // A paid link too small for the name goes on to an ordinary deposit, and Home claims it as any
   // other payment: only a ticket signup is held for it.
   const linkShort = fromPaylink && !!ticketStash && paylinkQuote?.covers === false
   const ticketUncovered = linkShort && !ticketStash?.paid
-  // The sweep fee prices the split; while it is unread the hold says so.
-  const ticketFeeUnread = fromPaylink && !!ticketStash && relayerFee === undefined
   // A new passkey spends the ticket next, so it needs the note at or above the threshold. A bound
   // account resumes what it committed; its redeem checks the live threshold before spending.
   const ticketThreshold =
@@ -794,17 +786,6 @@ export function OnboardingScreen({
         )}
         {linkShort && !ticketUncovered && (
           <p className="ww-reg-sheet__note">{copy.ticket.nameUncovered}</p>
-        )}
-        {ticketFeeUnread && !pricing.failed && (
-          <p className="ww-invite__checking">{copy.ticket.feeChecking}</p>
-        )}
-        {ticketFeeUnread && pricing.failed && (
-          <p className="ww-invite-modal-error" role="alert">
-            {copy.ticket.feeUnread}{" "}
-            <TextLink onClick={pricing.retry} inline>
-              {copy.ticket.tryAgain}
-            </TextLink>
-          </p>
         )}
       </>
     ) : undefined
@@ -989,7 +970,6 @@ export function OnboardingScreen({
                     chainLabel,
                     total: termsQuote.total,
                     fee: termsQuote.fee,
-                    sweepFee: relayerFee,
                     scheduleUnavailable,
                     kind: termsKind,
                     tokenSymbol: mock?.tokenSymbol ?? WALLET_TOKEN_SYMBOL,

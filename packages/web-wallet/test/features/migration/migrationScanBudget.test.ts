@@ -219,7 +219,7 @@ const steps: ProbeSteps = {
   derivation: {
     deriveStealthKey: (() => ({ publicKey: "pk" })) as never,
     deriveRefundableSipaSources: h.sources,
-    setupSipaDiscovery: async () => ({ broadcaster: "0x" + "bb".repeat(20) } as never),
+    setupSipaDiscovery: async () => {},
   },
   pendingPaylinks: () => ({
     reconcile: async () => [],
@@ -231,7 +231,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   detectHistoricDeployments: h.detect,
   fetchHistoricalResolverKeys: async () => [],
-  getBroadcasterArtifact: async () => ({}),
   fetchSipaEvents: async () => [],
   readSipaDepositsConsumed: async (_node: unknown, _scope: unknown, keys: unknown[]) =>
     keys.map(() => false),

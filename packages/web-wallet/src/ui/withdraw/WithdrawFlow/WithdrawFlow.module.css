@@ -120,8 +120,3 @@
 .amountStep.amountStep > :global(.ww-deposit-sheet__head) {
   margin-bottom: 8px;
 }
-
-/* A fee from the last answer, shown while the new one is priced. */
-.stale {
-  opacity: 0.5;
-}

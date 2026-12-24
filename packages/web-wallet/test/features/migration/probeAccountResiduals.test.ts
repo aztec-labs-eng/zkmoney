@@ -59,7 +59,6 @@ const steps: ProbeSteps = {
 vi.mock("@obsidion/sdk", async (original) => ({
   ...(await original<typeof import("@obsidion/sdk")>()),
   detectHistoricDeployments: h.detect,
-  getBroadcasterArtifact: async () => ({}),
   fetchSipaEvents: h.fetchSipaEvents,
   fetchHistoricalSipaResolverOperators: async () => [{ l2Address: h.resolverSender }],
   frozenSourceSummary: h.frozenSourceSummary,
@@ -185,7 +184,7 @@ beforeEach(() => {
   session.milestones.mark("historyAtHead")
   h.reconcile.mockResolvedValue([])
   h.recordPending.mockResolvedValue(undefined)
-  h.setupSipaDiscovery.mockResolvedValue({ broadcaster: "0xbroadcaster" })
+  h.setupSipaDiscovery.mockResolvedValue(undefined)
   h.fetchSipaEvents.mockResolvedValue([])
   h.derive.mockResolvedValue([])
   h.sourceChain.mockImplementation(async (_config, active) => ({ kind: "pxe", ...active }))
@@ -828,7 +827,7 @@ describe("probeAccountResiduals — historic SIPA derivation", () => {
 
 describe("migrationFeatureListed", () => {
   const source = { ...tuple, portal: "0xv5portal" } as never
-  const destination = { ...current, operationExecutor: "0xexec" } as never
+  const destination = current as never
   const listed = () => migrationFeatureListed(session.page.chain, [{ source, destination }])
 
   it("reads the manifest again, and only it, for a route of a waiting source", async () => {
@@ -837,7 +836,7 @@ describe("migrationFeatureListed", () => {
     h.route.mockReturnValue(undefined)
     expect(await listed()).toBe(false)
     expect(h.invalidate).toHaveBeenCalledTimes(1)
-    expect(h.route).toHaveBeenCalledWith(deployment, "0xv5portal", "0xcurrent", "0xexec")
+    expect(h.route).toHaveBeenCalledWith(deployment, "0xv5portal", "0xcurrent")
     h.route.mockReturnValue({ executor: "0xexec" })
     expect(await listed()).toBe(true)
     expect(h.probe).not.toHaveBeenCalled()

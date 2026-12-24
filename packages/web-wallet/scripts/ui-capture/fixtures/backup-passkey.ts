@@ -88,15 +88,17 @@ const ELSEWHERE: readonly FixtureKey[] = [{ ...SIGN_UP, session: false }]
 export const keyPubkey = (key: FixtureKey, session: string) =>
   key.session ? session : key.role === "backup" ? BACKUP_PUBKEY : OTHER_PUBKEY
 
+/** What is left of the account's allowance, in AZTEC base units. */
+const LEFT = 10n * 10n ** 18n
 const ALLOWANCE: AllowanceSnapshot = {
   status: "ready",
   read: {
     fpcAddress: "0x1",
     railId: 0,
     payer: "0x2",
-    allowance: { subscribed: true, uses: 10, maxTx: 10, refillPeriod: 0 },
+    allowance: { subscribed: true, spendable: LEFT, allowance: LEFT, refillPeriod: 0 },
   },
-  state: { kind: "available", available: 10, renews: false },
+  state: { kind: "available", available: LEFT, allowance: LEFT, renews: false },
   refreshing: false,
 }
 /** A funding with fractions of a cent, so figures rounded apart would disagree, over a one-unit credit. */
@@ -110,7 +112,7 @@ const FACTS: EntryFacts = {
   chunk: { kind: "fits" },
   fits: () => true,
   plan: true,
-  moves: 2,
+  charge: LEFT / 4n,
   savingsMoving: false,
   withdrawalInFlight: false,
   links: 0,

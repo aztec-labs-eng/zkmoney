@@ -1,3 +1,5 @@
+// @vitest-environment node
+// The release request hashes its selectors in one realm, which jsdom splits.
 /**
  * The bearer cash-out's bookkeeping. The burn itself is the sdk's and is covered on a sandbox; what
  * is web-specific is what the browser persists about it — a withdrawal record nobody signed in
@@ -9,7 +11,7 @@ import { EXECUTOR, EXECUTOR_TUPLE } from "../../../support/executor"
 import { assignReads } from "../../../support/fakeReads"
 import { testPage, testCore, closeTestSession } from "../../../support/page"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
-import { WITHDRAWAL_FEES, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { WITHDRAWAL_FEES } from "@obsidion/core/constants"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
@@ -22,6 +24,13 @@ import {
   type WalletSendOptions,
 } from "../../../support/submitBoundary"
 import { operationRecord, testOperations } from "../../../support/operations"
+import { relaySponsor } from "../../../support/relayBatches"
+import {
+  OXIDE_WITHDRAWER,
+  portalDomain,
+  releaseL1,
+  releaseNode,
+} from "../../../support/releaseReads"
 import {
   createOwedClaims,
   deriveExecutorRecoverySalt,
@@ -34,13 +43,20 @@ import {
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
-/** The escrow's whole balance; the burn takes all of it and the portal's fee comes out of it. */
+/** The escrow's whole balance; the burn takes all of it and the withdrawal fee comes out of it. */
 const ESCROW = parseUnits("25", 18)
 const FEE = WITHDRAWAL_FEES.dai!
 const PORTAL = `0x${"70".repeat(20)}`
-const SOURCE = { portal: PORTAL, l2Token: `0x${"11".repeat(32)}`, ...EXECUTOR_TUPLE }
-/** The L1 client every burn's sdk options carry. */
-const L1 = { l1: true }
+const SOURCE = {
+  portal: PORTAL,
+  l2Token: `0x${"11".repeat(32)}`,
+  ...EXECUTOR_TUPLE,
+  oxideWithdrawer: OXIDE_WITHDRAWER,
+}
+/** The L1 the release request's quote reads. */
+const L1 = releaseL1(RECIPIENT)
+/** The voucher rail, whose allowance pays for far more than a release at the fake L1's fees. */
+const VOUCHER = relaySponsor({ railId: 2 })
 
 vi.mock("../../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/env")>()),
@@ -52,7 +68,7 @@ vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/oxideTuple")>()),
   l1PublicClient: () => L1,
 }))
-const claimSponsorRail = vi.fn(async () => ({ sponsor: { railId: 2 }, rail: { railId: 2 } }))
+const claimSponsorRail = vi.fn(async () => ({ sponsor: VOUCHER, rail: { railId: 2 } }))
 
 vi.mock("../../../../../wallet-features/src/flows/migration/historicTokenContext", () => ({
   findHistoricTuple: vi.fn(async () => null),
@@ -120,6 +136,7 @@ beforeEach(() => {
     txAmountCap: async () => 5166n * 10n ** 18n,
     tokenImmutablesOf: async () => ({ symbol: "DAI", decimals: 18 }),
     multiStepExecutor: async () => EXECUTOR,
+    portalDomain: async () => portalDomain(PORTAL),
   })
   Object.assign(page.sponsors, { rail: claimSponsorRail })
   switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
@@ -139,7 +156,7 @@ const clearWithdrawals = () =>
 
 const fakeWallet = () => ({
   networkId: "0xnet",
-  node: { getTxReceipt: vi.fn(async () => ({ status: TxStatus.PENDING })) },
+  node: releaseNode({ getTxReceipt: vi.fn(async () => ({ status: TxStatus.PENDING })) }),
   pxe: {},
 })
 const deps = (compliant = true, wallet = fakeWallet()) =>
@@ -164,17 +181,15 @@ describe("cashOutLink", () => {
     vi.clearAllMocks()
   })
 
-  it("pays a converted cash-out through the executor, its tip off the net, recovered with the link's secret", async () => {
-    const quote = { relayerTip: 2n * 10n ** 18n, amountOut: 22_500_000n, decimals: 6 as const }
+  it("pays a converted cash-out through the executor, recovered with the link's secret", async () => {
+    const quote = { amountOut: 22_500_000n, decimals: 6 as const }
     const record = await cashOutLink(deps(), "fragment", RECIPIENT, undefined, "USDC", quote)
 
     const minOut = stablecoinPayoutMinOut(quote.amountOut)
     expect(record).toMatchObject({
       recipient: RECIPIENT,
-      amount: formatUnits(ESCROW - FEE - quote.relayerTip, 18),
-      relayerTip: "0",
+      amount: formatUnits(ESCROW - FEE, 18),
       withdrawalFee: FEE.toString(),
-      swapRelayerTip: quote.relayerTip.toString(),
       deployment: { executor: EXECUTOR.address },
       stablecoinPayout: { executor: EXECUTOR.address, output: "USDC", minOut: minOut.toString() },
     })
@@ -196,7 +211,7 @@ describe("cashOutLink", () => {
     )
   })
 
-  it("pays a DAI cash-out through the deployment's MultiStepExecutor", async () => {
+  it("pays a DAI cash-out through the deployment's MultiStepExecutor, with the offer its release rides", async () => {
     const record = await cashOutLink(deps(), "fragment", RECIPIENT)
 
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
@@ -206,10 +221,10 @@ describe("cashOutLink", () => {
     expect(args.l1Recipient.toString().toLowerCase()).toBe(RECIPIENT.toLowerCase())
     expect(args.withdrawal).toMatchObject({
       executorPayout: { deployment: { executor: EXECUTOR }, fee: FEE },
+      release: { domain: portalDomain(PORTAL), latency: undefined },
     })
     expect(record).toMatchObject({
       recipient: RECIPIENT,
-      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
       withdrawalFee: FEE.toString(),
       deployment: { executor: EXECUTOR.address },
     })
@@ -227,12 +242,12 @@ describe("cashOutLink", () => {
     // The escrow the burn spent — how the link page finds this record again.
     expect(record.paylinkId).toMatch(/^0x[0-9a-f]{64}$/)
     expect(record.l2TxHash).toBe(L2_TX)
-    // Gross is the escrow; the display amount is what lands once the executor's fee and the relayer
-    // tip come out.
+    // Gross is the escrow; the display amount is what lands once the withdrawal fee comes out. The
+    // burn tips no relayer: its own batch requests the release.
     expect(record.rawAmount).toBe(ESCROW.toString())
-    expect(record.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
+    expect(record.relayerTip).toBeUndefined()
     expect(record.withdrawalFee).toBe(FEE.toString())
-    expect(record.amount).toBe(formatUnits(ESCROW - FEE - WITHDRAW_RELAYER_TIP, 18))
+    expect(record.amount).toBe(formatUnits(ESCROW - FEE, 18))
   })
 
   it("names the cash-out by the paylink until it reads what the link holds", async () => {
@@ -250,9 +265,9 @@ describe("cashOutLink", () => {
   it("burns through the voucher rail with the link's escrow as the only identity", async () => {
     await cashOutLink(deps(), "fragment", RECIPIENT)
 
-    expect(claimSponsorRail).toHaveBeenCalledWith(expect.anything(), "voucher", { tuple: SOURCE })
+    expect(claimSponsorRail).toHaveBeenCalledWith(expect.anything(), "voucher")
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as unknown as Record<string, unknown>
-    expect(args.sponsor).toEqual({ railId: 2 })
+    expect(args.sponsor).toBe(VOUCHER)
     expect(args.signer).toEqual({ _id: "enclave" })
     expect((args.l1Recipient as { toString(): string }).toString()).toBe(RECIPIENT)
   })
@@ -266,6 +281,19 @@ describe("cashOutLink", () => {
     expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
       0,
     )
+  })
+
+  it("refuses a release the voucher cannot pay, before anything is burned or written", async () => {
+    claimSponsorRail.mockResolvedValueOnce({
+      sponsor: { ...VOUCHER, allowance: 1n },
+      rail: { railId: 2 },
+    })
+    await expect(cashOutLink(deps(), "fragment", RECIPIENT)).rejects.toMatchObject({
+      code: "sponsorship.feesTooHigh",
+    })
+
+    expect(exitPaylinkWithVoucher).not.toHaveBeenCalled()
+    expect(await withdrawals().all()).toHaveLength(0)
   })
 
   // The burn spends the whole escrow, so a link over the limit has no smaller amount to send.

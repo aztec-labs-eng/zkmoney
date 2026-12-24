@@ -19,13 +19,7 @@ import {
 
 const E18 = 10n ** 18n
 const CAP = 3n * E18
-const QUOTE: InvestWithdrawQuote = {
-  amount: E18,
-  networkFee: 30n,
-  relayerFloor: 27n,
-  protocolFee: 70n,
-  receives: E18 - 100n,
-}
+const QUOTE: InvestWithdrawQuote = { amount: E18, protocolFee: 100n, receives: E18 - 100n }
 
 describe("investWithdrawMax", () => {
   it.each([
@@ -211,20 +205,13 @@ describe("selectInvestWithdrawLines", () => {
     expect(lines(over).problemLine).toBe(line)
   })
 
-  it("prices every fee and what arrives, listing the protocol fee", () => {
+  it("prices the protocol fee, the one fee there is, and what arrives", () => {
     const read = lines({ quoted: QUOTE })
-    expect(read.fee).toEqual({
-      label: copy.fee,
-      value: figures.priced(100n),
-      rows: [
-        { label: copy.feeBreakdown.network, value: figures.priced(30n) },
-        { label: copy.feeBreakdown.protocol, value: figures.priced(70n) },
-      ],
-    })
+    expect(read.fee).toEqual({ label: copy.fee, value: figures.priced(100n) })
     expect(read.receives).toEqual({ label: copy.receives, value: figures.priced(QUOTE.receives) })
   })
 
-  it("writes no figure and no fee rows before a quote", () => {
+  it("writes no figure before a quote", () => {
     const read = lines()
     expect(read.fee).toEqual({ label: copy.fee, value: figures.priced(undefined) })
     expect(read.receives.value).toBe(figures.priced(undefined))
@@ -242,16 +229,8 @@ describe("investWithdrawTransition", () => {
     expect(investWithdrawTransition(review, { type: "confirm" })).toEqual(working)
   })
 
-  it("returns a burn that did not go out to the review, saying when the fees rose", () => {
+  it("returns a burn that did not go out to the review", () => {
     expect(investWithdrawTransition(working, { type: "stopped" })).toEqual(review)
-    expect(investWithdrawTransition(working, { type: "stopped", requoted: true })).toEqual({
-      phase: "review",
-      requoted: true,
-    })
-    // A fresh review of the new quote drops the notice.
-    expect(
-      investWithdrawTransition({ phase: "review", requoted: true }, { type: "confirm" }),
-    ).toEqual(working)
   })
 
   it.each([

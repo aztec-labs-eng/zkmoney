@@ -31,11 +31,6 @@ export default {
   feeOverAmount: "Enter more than the fee.",
   unquoted: "We couldn't price this withdrawal. Check that the address can receive ETH.",
   fee: "Fee",
-  /** The rows the review's fee info lists. Proposed copy, pending review. */
-  feeBreakdown: {
-    network: "Network fee",
-    protocol: "Protocol fee",
-  },
   /** An amount of the asset beside what it is worth in dollars. */
   priced: "{amount} ({usd})",
   receives: "You receive",
@@ -45,7 +40,6 @@ export default {
   invest: "Investments",
   to: "To",
   amount: "Amount",
-  requoted: "Fees went up since your review. Nothing was sent.",
   confirm: "Withdraw {symbol}",
   working: "Withdrawing {symbol}…",
 } as const

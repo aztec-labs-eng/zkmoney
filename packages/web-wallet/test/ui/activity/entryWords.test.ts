@@ -96,6 +96,27 @@ describe("entryWords", () => {
     expect(row(plain)[0]).toBe("Ethereum")
   })
 
+  it("titles an old version's withdrawal by where it went, and says when it failed", () => {
+    const run = (phase: "sending" | "done" | "failed") =>
+      item({
+        kind: "oldVersionWithdrawal",
+        ts: at(9, 12),
+        pending: phase === "sending",
+        record: {
+          phase,
+          to: WALLET,
+          refunds: [{ portal: "0xold", ids: ["a"], usd: String(80n * DOLLAR) }],
+        },
+      })
+    const line = (phase: "sending" | "done" | "failed") => row(run(phase))[1]
+    const { status, badge } = rowCopy
+    expect(line("sending")).toContain(badge.oldVersion)
+    expect(line("sending")).toContain(status.releasing)
+    expect(line("failed")).toContain(status.failed)
+    expect(line("failed")).not.toContain(status.releasing)
+    expect(line("done")).not.toContain(status.releasing)
+  })
+
   it("shows every figure with cents and a thousands separator", () => {
     const withdrawal = item({
       kind: "withdrawal",

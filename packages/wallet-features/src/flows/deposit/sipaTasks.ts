@@ -47,7 +47,6 @@ import {
   railRows,
   windowKeys,
   type ResolverDeployments,
-  type SipaDiscovery,
   type SipaKeys,
   type openSipaDiscovery,
   type openSipaKeys,
@@ -133,7 +132,7 @@ export interface SipaPipelineDeps {
   db: Pick<Database, "get" | "write">
   wallet: Service<ObsidionWallet>
   keys: Service<SipaKeys>
-  discovery: () => Service<SipaDiscovery>
+  discovery: () => Service<void>
   deployments: ResolverDeployments
   account: Service<ObsidionAccount>
   token: Service<TokenService>

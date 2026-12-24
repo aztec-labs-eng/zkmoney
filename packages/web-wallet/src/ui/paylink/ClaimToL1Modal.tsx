@@ -6,6 +6,7 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
 import {
   ACROSS_INPUT_DECIMALS,
+  fasterBurnCharge,
   type SavedL1Wallet,
   swapFloorAtomic,
   withdrawalFeeDisplay,
@@ -163,8 +164,11 @@ export function ClaimToL1Modal({
     amountAtomic !== undefined ? withdrawalLimitProblem(amountAtomic, txAmountCap) : undefined
   const overLimit = limitProblem !== undefined
   const receiveOption = withdrawalReceiveAsset(receiveAsset)
+  const payout =
+    route.kind === "bridge" ? { coin: route.token, bridged: true } : { coin: route.asset }
   const speedChoice = useSpeedChoice(useSession(), {
     active: offersSpeed && phase !== "recipient",
+    charge: (offer) => fasterBurnCharge(offer, payout),
     amount: amountAtomic,
   })
   const bridgeTip = speedChoice.pricedTip
@@ -224,9 +228,7 @@ export function ClaimToL1Modal({
     amountAtomic !== undefined &&
     amountAtomic <= swapMinimumAtomic
   const swapCommit =
-    !receiveOption.direct && quote.status === "ready" && quote.fee && quote.estimate
-      ? { relayerTip: quote.fee.swapRelayerTip, ...quote.estimate }
-      : undefined
+    !receiveOption.direct && quote.status === "ready" && quote.fee ? quote.estimate : undefined
   const bridgeChoice = bridge && claimBridgeChoice(bridge, proverTip)
   const confirmable = bridge
     ? !!bridgeChoice

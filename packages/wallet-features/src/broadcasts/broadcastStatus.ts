@@ -8,9 +8,18 @@ export type BroadcastStatus =
   | "unlock"
   | "registration"
   | "moving"
+  | "allowance"
+  | "fees"
   | "retrying"
 
-const WAITS = { unlock: "unlock", registration: "registration", balanceMove: "moving" } as const
+const WAITS = {
+  unlock: "unlock",
+  registration: "registration",
+  balanceMove: "moving",
+  relay: "waiting",
+  allowance: "allowance",
+  fees: "fees",
+} as const
 
 /** `job`'s status at `now`, ms epoch. */
 export function broadcastStatus(job: SipaBroadcast, now: number): BroadcastStatus {

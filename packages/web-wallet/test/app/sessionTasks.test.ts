@@ -124,6 +124,7 @@ describe("an account session's tasks", () => {
       "xmtpCatchUp",
       "transferScan",
       "withdrawalRescan",
+      "releaseRequests",
       "savingsLookup",
       "settleMoves",
       "replayMoves",

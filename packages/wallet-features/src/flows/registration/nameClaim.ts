@@ -6,8 +6,11 @@
  */
 
 import type { Hex } from "viem"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import {
   claimRefusalReason,
+  nameClaimR,
+  signNameClaim,
   withClaimRetry,
   type AccountServiceClient,
   type NameClaimRecord,
@@ -68,11 +71,21 @@ export async function requireNameClaim(
 ): Promise<NameClaimRecord> {
   const store = own.nameClaims
   const cached = await store.get(record.l2Address)
-  const usable =
+  const live =
     cached &&
     cached.nameHash?.toLowerCase() === record.nameHash.toLowerCase() &&
     Number(cached.deadline) * 1000 > own.page.now()
       ? cached
+      : undefined
+  // The ClaimFPC's gate admits only a claim whose nonce this wallet picked, so any other is asked
+  // again: the claim server reissues a live claim under the nonce the wallet names.
+  const usable =
+    live &&
+    (await nameClaimR(keys.secretKey, AztecAddress.fromStringUnsafe(record.l2Address), {
+      nameHash: record.nameHash,
+      nonce: BigInt(live.nonce),
+    }))
+      ? live
       : undefined
   // The account service is asked only when no cached claim can sweep the committed fee: a claim
   // signing that fee prices it, and so does a terms-less one where the controller's own fee is it.
@@ -90,7 +103,7 @@ export async function requireNameClaim(
     const accountService = own.accountService(keys, own.signup?.grantToken(record.tag))
     fresh = await withClaimRetry(
       () =>
-        accountService.signDomain({
+        signNameClaim(accountService, keys.secretKey, record.l2Address, {
           nameHash: record.nameHash,
           userAddress: record.account as Hex,
         }),

@@ -9,6 +9,7 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { holdingCatalog, type Holding, type OxideBridge } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  assertReleaseCovered,
   balanceScope,
   bindRail,
   derived,
@@ -17,6 +18,8 @@ import {
   executorRoutes,
   heldShares,
   isMoveSettled,
+  readReleaseOffer,
+  releaseCharge,
   service,
   TxInFlightError,
   WalletError,
@@ -43,6 +46,7 @@ import {
   blockTimestampMs,
   buildBurnReleaseArgs,
   nextOperationId,
+  readClaimFpcAllowance,
   recoverVaultMoveBurns,
   type ContractService,
   type ObsidionAccount,
@@ -77,7 +81,10 @@ export type MovesSession = BurnSession &
     }
   }
 
-/** The account's moves ports, once its wallet is up. A locked key fails the build, which retries. */
+/**
+ * The account's moves ports, once its wallet is up. A locked key fails the build, which retries.
+ * `readAllowance` is the chain read of the rail's allowance, which tests replace.
+ */
 export function movesPorts(
   session: MovesSession & {
     account: Service<ObsidionAccount>
@@ -87,6 +94,7 @@ export function movesPorts(
     /** Whether the account's withdrawal rescan sighted a burn the moves engine may own. */
     sighted: ReadonlyStore<boolean>
   },
+  readAllowance = readClaimFpcAllowance,
 ): Service<MovePorts<MoveSendWatch>> {
   const { wallet, account, token, contractService, page } = session
   return service(
@@ -102,7 +110,7 @@ export function movesPorts(
       const { holdings } = deployment
       const { holdings: listed } = holdingCatalog(deployment, page.config.holdings)
       const l1 = l1PublicClient(page.config)
-      const routes = () => executorRoutes({ l1, eth: { chainId: BigInt(page.config.l1ChainId) } })
+      const routes = () => executorRoutes({ l1 })
       const rails = liveMoveRails(holdings, listed, routes, {
         moves: session.moves.view,
         balances: session.balances,
@@ -113,7 +121,16 @@ export function movesPorts(
       return {
         rails,
         account: browserAccount(
-          { session, wallet, account, main, contractService, holdings, recoveryAccount },
+          {
+            session,
+            wallet,
+            account,
+            main,
+            contractService,
+            holdings,
+            recoveryAccount,
+            readAllowance,
+          },
           secret,
           pinned.portal,
         ),
@@ -191,6 +208,8 @@ interface AccountParts {
   contractService: ContractService
   holdings: readonly Holding[]
   recoveryAccount: Address
+  /** The chain read of the allowance that pays a move's release. */
+  readAllowance: typeof readClaimFpcAllowance
 }
 
 function browserAccount(
@@ -227,6 +246,16 @@ function browserAccount(
       if ((await sourceToken.getBalance()) < amount) throw new WalletError("move.overspent")
       const kit = { ...parts, tokenService: main }
       const sponsor = await kit.session.page.sponsors.context(kit, RAIL_REGISTERED)
+      const release = await readReleaseOffer(
+        { wallet, chain: page.chain },
+        source.portal as Address,
+      )
+      const withdrawal = { tuple: source.tuple, ...request.withdrawal, release }
+      const recipient = EthAddress.fromString(request.target)
+      const charged = { from: account.getAddress(), recipient, amount }
+      // Before the seed and the passkey: a move the allowance cannot release leaves nothing behind.
+      const charge = releaseCharge(wallet, sponsor, source.tuple, charged, withdrawal)
+      await assertReleaseCovered(kit, sponsor, charge, parts.readAllowance)
       const tokenInfo = await sourceToken.fetchTokenInformation()
       const { multiStep } = request.withdrawal
       const { record, result } = await runBurn({
@@ -239,7 +268,8 @@ function browserAccount(
           recipientAlias: direction === "in" || vaultSwapping ? "Savings" : "Main Account",
           amount: formatUnits(amount, tokenInfo.decimals),
           rawAmount: amount.toString(),
-          relayerTip: request.releaseTip.toString(),
+          withdrawalFee: request.fee.toString(),
+          measuredRelease: multiStep.measured,
           tokenSymbol: tokenInfo.symbol,
           tokenDecimals: tokenInfo.decimals,
           phase: "submitting",
@@ -255,18 +285,13 @@ function browserAccount(
           // Only here: past the proof the burn is away, and a cancel would erase a real move.
           // The burn sequence reads the detail as a cancel, and drops the seed.
           if (signal?.aborted) throw new WalletError("aborted", "Cancelled")
-          return sourceToken.exitToL1PrivateSponsored(
-            EthAddress.fromString(request.target),
-            amount.toString(),
-            sponsor,
-            {
-              operationId: request.operationId,
-              userAccount: account,
-              useRawAmount: true,
-              withdrawal: { tuple: source.tuple, ...request.withdrawal },
-              onTxHash: stamp,
-            },
-          )
+          return sourceToken.exitToL1PrivateSponsored(recipient, amount.toString(), sponsor, {
+            operationId: request.operationId,
+            userAccount: account,
+            useRawAmount: true,
+            withdrawal,
+            onTxHash: stamp,
+          })
         },
       })
       // Sent, not yet mined: the chain settles it, and the move follows its record.

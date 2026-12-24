@@ -3,7 +3,7 @@
  * stays its own and one someone else holds closes the record. The renewal resolves only once a
  * re-issued claim's fresh terms are saved, so Home never opens the deposit sheet on a lapsed quote.
  */
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { Address, PublicClient } from "viem"
 import { WalletError } from "@obsidion/core/errors"
 import {
@@ -27,6 +27,15 @@ import {
 import { renewRegistrationQuote } from "../../../src/flows/onboarding/renewQuote"
 import type { SignupFront, SignupSession } from "../../../src/flows/onboarding/signupFlow"
 import type { DetectionDeps } from "../../../src/flows/registration/registrationDetection"
+import {
+  AMR,
+  CLAIM,
+  CREDENTIAL_ID,
+  ENV,
+  R1KEY,
+  SIPA,
+  signDeps,
+} from "../../../../front-core/test/oxide/oxideRegistrationFakes"
 
 const DEADLINE = 1_800_000_000
 const RENEWED = DEADLINE + 3_600
@@ -37,7 +46,7 @@ const record = {
   account: "0x00000000000000000000000000000000000000aa",
   sipaAddress: "0x00000000000000000000000000000000000000c3",
   nameHash: `0x${"77".repeat(32)}`,
-  l2Address: `0x${"cd".repeat(32)}`,
+  l2Address: `0x${"0d".repeat(32)}`,
   tag: "alice",
   l1ChainId: 11155111,
   depositToken: `0x${"bb".repeat(20)}`,
@@ -117,11 +126,13 @@ async function world(owner: string, rec = record, signDeps: () => Promise<OxideS
     detectionDeps: async (_, extras) =>
       ({
         ...extras,
-        env: { registry: `0x${"10".repeat(20)}`, feeToken: rec.depositToken },
+        env: ENV,
         l1: {
           readUserAddress: async () => owner as Address,
           readNameOf: async () => `0x${"00".repeat(32)}`,
           predictAccountAddress: async () => rec.account as Address,
+          readAccountMetadataRegistry: async () => AMR,
+          getCode: async () => "0x",
         },
         deposits: {
           readBalance: async () => 0n,
@@ -129,6 +140,7 @@ async function world(owner: string, rec = record, signDeps: () => Promise<OxideS
           readFunding: async () => [],
           floor: async () => 6n,
           scheduleFee: async () => 1n,
+          mintedHere: async () => true,
         },
         registrations,
         turn: createTurn(),
@@ -144,7 +156,8 @@ async function world(owner: string, rec = record, signDeps: () => Promise<OxideS
         front: { rememberTag: async () => {}, tagClaimed: () => {} },
       } as unknown as DetectionDeps),
   } as Pick<SignupFront, "askRules" | "detectionDeps">
-  const stored = () => registrationAt(loadedRegistrations(registrations), rec.sipaAddress)
+  const stored = (sipa: string = rec.sipaAddress) =>
+    registrationAt(loadedRegistrations(registrations), sipa)
   return {
     renew: () => renewRegistrationQuote(session, front, rec, signDeps),
     stored,
@@ -179,5 +192,21 @@ describe("renewRegistrationQuote", () => {
     const w = await world(ZERO, spent, reissuing)
     expect(await w.renew()).toEqual({ taken: false })
     expect(w.stored()).toMatchObject({ phase: "awaiting_deposit", terms: { deadline: RENEWED } })
+  })
+
+  it("renews the quote of a retired address at the one the deployment derives", async () => {
+    const retired = { ...record, r1Key: R1KEY, credentialId: CREDENTIAL_ID, retiredAt: 1 }
+    const reissued = async (): Promise<unknown> => ({
+      ...CLAIM,
+      hold: { deadline: String(RENEWED) },
+    })
+    const w = await world(ZERO, retired, async () => signDeps(vi.fn(reissued)))
+
+    expect(await w.renew()).toEqual({ taken: false })
+    expect(w.stored()).toMatchObject({ phase: "replaced", terms: { deadline: DEADLINE } })
+    expect(w.stored(SIPA)).toMatchObject({
+      phase: "awaiting_deposit",
+      terms: { deadline: RENEWED },
+    })
   })
 })

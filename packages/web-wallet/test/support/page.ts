@@ -406,12 +406,10 @@ export function testPage(
     userAgent: userAgentClaims(query),
     phoneReach: phoneReach(query, pageAuth),
     networkReady: networkReadiness(query, wallet.wallet),
-    highFees: highFees(
-      query,
-      { network: config.network, publicClient: () => l1PublicClient(config) },
-      wallet.wallet,
-      contractService,
-    ),
+    highFees: highFees(query, {
+      network: config.network,
+      publicClient: () => l1PublicClient(config),
+    }),
     // A suite's page reads no L1 balance.
     l1Balance: l1Balances(query, () => new Promise<never>(() => {})),
     screening,

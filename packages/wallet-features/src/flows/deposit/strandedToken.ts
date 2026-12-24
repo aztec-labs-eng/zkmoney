@@ -20,6 +20,7 @@ import {
   isNameReserved,
   isNativeEth,
   NATIVE_ETH,
+  signNameClaim,
   registrationCandidates,
   seedRegistrationCandidates,
   type CandidatePage,
@@ -225,13 +226,14 @@ async function rederiveRegistrationDeposit(
   )
   const seeded = await seedRegistrationCandidates(c)
   if (seeded.some((a) => a.toLowerCase() === sipa.toLowerCase())) return
-  const claim = await c.deps.accountService
-    .signDomain({ nameHash: c.nameHash, userAddress: c.owner })
-    .catch((err: unknown) => {
-      if (isNameReserved(err) || isNameBlocked(err)) return undefined
-      if (claimRefusalReason(err) === "name_registered") return undefined
-      throw err
-    })
+  const claim = await signNameClaim(c.deps.accountService, secret, l2Address, {
+    nameHash: c.nameHash,
+    userAddress: c.owner,
+  }).catch((err: unknown) => {
+    if (isNameReserved(err) || isNameBlocked(err)) return undefined
+    if (claimRefusalReason(err) === "name_registered") return undefined
+    throw err
+  })
   const fee = claim?.terms ? BigInt(claim.terms.fee) : undefined
   if (fee !== undefined && !c.fees.includes(fee)) await seedRegistrationCandidates(c, [fee])
 }

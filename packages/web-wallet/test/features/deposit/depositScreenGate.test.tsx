@@ -244,7 +244,7 @@ describe("DepositScreen — claiming gate", () => {
     expect(depositAddress).not.toHaveBeenCalled()
   })
 
-  it("shows the registration's own address on Home's sheet while the name is owed its deposit", async () => {
+  it("shows the registration's own address on Home's sheet once its first broadcast landed", async () => {
     await seedPendingClaim({ l1ChainId: defaultConfig.l1ChainId, broadcast: false })
     await patch({ tagConfirmed: true })
     await renderSheet()
@@ -262,7 +262,14 @@ describe("DepositScreen — claiming gate", () => {
     expect(byId("deposit-registration-ask")?.textContent).toBe(
       `Deposit at least ${usd(PAID_ASK)} to activate your account.`,
     )
-    expect(document.body.innerHTML).toContain(`0x${"5a".repeat(20)}`)
+    // The broadcast that posts the recovery entries has not landed: its status stands in.
+    expect(byId("broadcast-status")).not.toBeNull()
+    expect(document.body.innerHTML).not.toContain(seeded.sipaAddress)
+    await act(async () => {
+      await patch({ broadcast: true })
+    })
+    expect(byId("broadcast-status")).toBeNull()
+    expect(document.body.innerHTML).toContain(seeded.sipaAddress)
     // The registration's address reports from its record's creation, never as a plain deposit's.
     expect(fireEvent.mock.calls.map(([e]) => e)).not.toContain("deposit_address_shown")
     expect(depositAddress).not.toHaveBeenCalled()

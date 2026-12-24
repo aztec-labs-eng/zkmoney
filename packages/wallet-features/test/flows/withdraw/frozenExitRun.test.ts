@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import type { Address, Hex } from "viem"
-import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { toHex, type Address, type Hex } from "viem"
 
 import {
   createMoveStore,
@@ -35,7 +34,7 @@ const moveRecord = (over: Partial<MoveRecord> = {}): MoveRecord =>
 const NOW = 9_000
 const marks = (moves: MoveStore) => refundedMoves({ moves, page: { now: () => NOW } })
 const moves = marks(createMoveStore(openDatabase(memoryBackend())))
-const PORTAL = `0x${"cc".repeat(20)}`
+const PORTAL = `0x${"cc".repeat(20)}` as Address
 
 /** A frozen portal holding `notes`, which refunds whatever a confirmed transaction named. */
 function frozenPortal(
@@ -57,12 +56,12 @@ function frozenPortal(
         ...(kind === "frozen-deposit" ? { leafIndex: leaf ?? `${id}-leaf` } : {}),
       })) as Array<{ id: string; amount: string; kind: typeof kind; leafIndex?: string }>,
     })),
-    build: vi.fn(async ({ ids }: { ids: string[] }, recipient: Address, tip: bigint) => {
-      expect([recipient, tip]).toEqual([USER, 0n])
+    build: vi.fn(async ({ ids }: { ids: string[] }, recipient: Address) => {
+      expect(recipient).toBe(USER)
       pending = ids
       return {
         amount: ids.reduce((sum, id) => sum + left.get(id)!, 0n),
-        operation: { target: EthAddress.fromString(PORTAL), calldata: Buffer.from(ids.join(",")) },
+        call: { to: PORTAL, data: toHex(ids.join(",")) },
       }
     }),
   }

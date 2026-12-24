@@ -105,7 +105,6 @@ function testPageChain(
     openPageChain(
       pageConfig,
       { ...deps, client, liveProfilePortal: async () => pageConfig.oxideProfile.portal },
-      undefined,
       primed,
     ),
   )
@@ -283,7 +282,6 @@ describe("createPageChain", () => {
         | "l1Client"
         | "l1MulticallClient"
         | "nodeGenerations"
-        | "broadcasterArtifact"
         | "ensClient"
         | "ensName"
         | "scans"

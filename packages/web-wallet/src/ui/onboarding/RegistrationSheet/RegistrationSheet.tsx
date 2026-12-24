@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react"
+import { REGISTRATION_SWEEP_FEE } from "@obsidion/core/constants"
 import type { RegistrationKind } from "@obsidion/core/types"
 import { Icon } from "@obsidion/web-ds"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/wallet-features/dateLabels"
@@ -39,7 +40,6 @@ export interface RegistrationSheetProps {
     /** The deposit to ask for. Unknown while the schedule it is quoted on is still being settled. */
     total?: bigint
     fee?: bigint
-    sweepFee?: bigint
     /** No schedule is being read: the sheet asks the total alone, with no fee or balance rows. */
     scheduleUnavailable?: boolean
     /** The schedule this registration is quoted on. */
@@ -129,7 +129,7 @@ function RegistrationSheetPayment({
   chainLabel,
   ...terms
 }: NonNullable<RegistrationSheetProps["payment"]>) {
-  const { total, sweepFee, tokenSymbol, tokenDecimals, kind, scheduleUnavailable } = terms
+  const { total, tokenSymbol, tokenDecimals, kind, scheduleUnavailable } = terms
   const session = useSession()
   const fundingTokens = useDepositTokens(session, "registration")
   const free = kind === "earned_tag"
@@ -158,11 +158,10 @@ function RegistrationSheetPayment({
               fmt(copy.summary.claim, { amount: due(total) })
             )
           ) : free ? (
-            sweepFee !== undefined && sweepFee > 0n ? (
-              fmt(copy.summary.freeFunding, { amount: due(total), funding: figure(sweepFee) })
-            ) : (
-              fmt(copy.summary.free, { amount: due(total) })
-            )
+            fmt(copy.summary.freeFunding, {
+              amount: due(total),
+              funding: figure(REGISTRATION_SWEEP_FEE),
+            })
           ) : (
             fmt(copy.summary.claim, { amount: due(total) })
           )}

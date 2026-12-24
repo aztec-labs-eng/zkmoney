@@ -192,6 +192,8 @@ export function unfundedRegistration(
 ): { record: PendingRegistrationRecord; schedule: RegistrationSchedule } | null {
   const record = currentRegistration(loadedRegistrations(session.registrations), l2Address)
   if (!record || record.phase !== "awaiting_deposit" || record.fundedAt !== undefined) return null
+  // The claim refuses to burn to an address the deployment no longer sweeps.
+  if (record.retiredAt !== undefined) return null
   if (readRegistrationStage(session, record, withdrawals) !== "reserved" || unpublishable(record))
     return null
   const terms = record.terms ?? null

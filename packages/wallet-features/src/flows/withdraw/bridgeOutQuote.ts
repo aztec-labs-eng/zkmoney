@@ -140,20 +140,18 @@ export function bridgeOutChains(
 
 const acrossApiUrl = (config: Pick<BridgeOutConfig, "features">) => config.features.across?.apiUrl
 
-/** A bridge-out refused as too small: `floor` is the least burn whose release pays its relayer. */
+/** A bridge-out refused as too small: `floor` is the least burn that clears its fee and the bridge's. */
 export const isBridgeBelowFloor = (e: unknown): e is WalletError & { data: { floor: string } } =>
   e instanceof WalletError && e.code === "withdraw.bridgeBelowFloor" && !!e.data?.floor
 
 /**
- * What a refusal of too small an amount names, in DAI units: the release's tip, or, before that tip
- * is priced, Across's own fee or minimum in its USDC/USDT input, which leaves the tip out of the
- * floor. `@obsidion/app-client` throws these as plain `Error`s, so their text is parsed;
- * `bridgeFloor.test.ts` fails when that text drifts. Remove once it throws typed floor errors.
+ * What a refusal of too small an amount names above the burn's fee, in DAI units: Across's own fee
+ * or minimum in its USDC/USDT input. `@obsidion/app-client` throws these as plain `Error`s, so
+ * their text is parsed; `bridgeFloor.test.ts` fails when that text drifts. Remove once it throws
+ * typed floor errors.
  */
 export function belowFloorCost(e: unknown): bigint | undefined {
   const message = e instanceof Error ? diagnosticText(e) : ""
-  const tip = /^relayerTip \((\d+)\) must be below the funding/.exec(message)?.[1]
-  if (tip !== undefined) return BigInt(tip)
   const across =
     /below the Across minDeposit \((\d+)\)/.exec(message)?.[1] ??
     /must be above acrossFee \((\d+)\)/.exec(message)?.[1] ??
@@ -168,15 +166,15 @@ export const ACROSS_INPUT_TO_DAI = 10n ** BigInt(18 - ACROSS_INPUT_DECIMALS)
 export const bridgeOutDecimals = (token: BridgeOutToken, chainId: number): number =>
   acrossBridgeRoute(token, chainId)?.acrossOutputTokenDecimals ?? ACROSS_INPUT_DECIMALS
 
-/** The least burn a bridge-out clears: the withdrawal's fee and tips, then what the bridge costs. */
+/** The least burn a bridge-out clears: the withdrawal's fee and a faster one's price, then what the bridge costs. */
 export const bridgeFloor = (
-  quote: { withdrawalFee: bigint; withdrawalRelayerTip: bigint; proverTip: bigint },
+  quote: { withdrawalFee: bigint; proverTip: bigint },
   bridgeCost: bigint,
-): bigint => quote.withdrawalFee + quote.withdrawalRelayerTip + quote.proverTip + bridgeCost
+): bigint => quote.withdrawalFee + quote.proverTip + bridgeCost
 
 /**
  * A bridge-out to price: `amount` DAI of L2 `l2Token`'s deployment to `token` on `chainId` over
- * `provider`, `proverTip` paid out of the burn.
+ * `provider`, with `proverTip` paid out of the burn for a faster withdrawal.
  */
 export interface BridgeOutAsk {
   provider: BridgeOutProviderId
@@ -187,13 +185,9 @@ export interface BridgeOutAsk {
   proverTip: bigint
 }
 
-/**
- * A bridge-out's quote, with the withdrawal fee and tips it was priced on. The burn pays no
- * withdrawal relayer: `tip` is what the release pays.
- */
+/** A bridge-out's quote, with the withdrawal fee and the faster withdrawal's price it was priced on. */
 export type BridgeOutPriced = BridgeOutQuote & {
   withdrawalFee: bigint
-  withdrawalRelayerTip: bigint
   proverTip: bigint
 }
 
@@ -217,37 +211,33 @@ export async function quoteBridgeOut(
     throw new WalletError("invariant", "Across has no route there")
   const rail = await requireBridgeOutRail(chain, tuple)
   const withdrawalFee = rail.fee
-  const withdrawalRelayerTip = 0n
-  const quoted: Promise<BridgeOutQuote> = price(
-    l1PublicClient(config),
-    { chainId: BigInt(config.l1ChainId) },
-    rail.deployment,
-    { ...args, fee: withdrawalFee, acrossApiUrl: acrossApiUrl(config) },
-  )
+  // The release pays the fee jar the faster withdrawal's price with the fee; the portal takes no tip.
+  const quoted: Promise<BridgeOutQuote> = price(l1PublicClient(config), rail.deployment, {
+    token: args.token,
+    chainId: args.chainId,
+    amount: args.amount,
+    proverTip: 0n,
+    fee: withdrawalFee + proverTip,
+    acrossApiUrl: acrossApiUrl(config),
+  })
   const quote = await quoted.catch((e: unknown) => {
     const cost = belowFloorCost(e)
     if (cost === undefined)
       throw new WalletError("bridge.quoteFailed", "bridge-out quote", { cause: e })
-    const floor = bridgeFloor({ withdrawalFee, withdrawalRelayerTip, proverTip }, cost).toString()
+    const floor = bridgeFloor({ withdrawalFee, proverTip }, cost).toString()
     throw new WalletError("withdraw.bridgeBelowFloor", `below ${floor}`, {
       cause: e,
       data: { floor },
     })
   })
-  return { ...quote, withdrawalFee, withdrawalRelayerTip, proverTip }
+  return { ...quote, withdrawalFee, proverTip }
 }
 
-/**
- * The least burn an answer names: a refusal's floor, else the quote's own release tip and Across
- * fee, near the floor's as both are mostly gas.
- */
+/** The least burn an answer names: a refusal's floor, else the quote's own fees and Across's. */
 export const answerFloor = (answer: BridgeOutAnswer): bigint =>
   answer.below
     ? answer.floor
-    : bridgeFloor(
-        answer.quote,
-        answer.quote.tip.relayerTip + answer.quote.acrossFee * ACROSS_INPUT_TO_DAI,
-      )
+    : bridgeFloor(answer.quote, answer.quote.acrossFee * ACROSS_INPUT_TO_DAI)
 
 /** How far a send's fresh quote may land below the review's before the review shows it. */
 export const BRIDGE_OUT_REPRICE_PERCENT = 1n

@@ -23,6 +23,7 @@ import { openTestSession } from "../../support/session"
 import { defaultConfig, closeTestSession, pageRoot, testScreenings } from "../../support/page"
 import exitCopy from "@obsidion/wallet-features/withdraw/SwapExitModal/SwapExitModal.copy"
 import sheetCopy from "@obsidion/wallet-features/withdraw/ManualExitSheet.copy"
+import modalCopy from "@obsidion/wallet-features/withdraw/WithdrawalExitModal.copy"
 
 const h = vi.hoisted(() => ({ selfFinalize: vi.fn() }))
 const CONNECTED = `0x${"cc".repeat(20)}`
@@ -265,6 +266,14 @@ describe("WithdrawalExitModal", () => {
     await act(async () => root.unmount())
     container.remove()
     vi.clearAllMocks()
+  })
+
+  it("says a tip comes back to the wallet only for a withdrawal that set one aside", async () => {
+    expect(container.textContent).toContain(modalCopy.untippedExplainer)
+
+    const tipped = { ...record, relayerTip: "5" }
+    await act(async () => root.render(<WithdrawalExitModal record={tipped} onClose={vi.fn()} />))
+    expect(container.textContent).toContain(modalCopy.explainer)
   })
 
   it("asks for a wallet before it can finalize", async () => {

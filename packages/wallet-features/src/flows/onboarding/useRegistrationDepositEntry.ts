@@ -52,9 +52,9 @@ export interface RegistrationDepositDetail {
   /** Undefined while the funding read is out; null when nothing reached the address. The gross row
    *  waits for a value. */
   funding?: RegistrationFunding | null
-  /** The relayer's cut on a sweep. Undefined until it is known; the refund verdict waits on it
-   *  rather than guessing. */
-  sweepFee?: bigint
+  /** What the forwarding table's row demands of a committed fee. Undefined until it is known; the
+   *  refund verdict waits on it rather than guessing. */
+  rowFee?: bigint
   /** Headline figure, as the feed row shows it: the credit the sweep produces. */
   amount?: string
   /** What the sender actually put at the address (gross), when known. */
@@ -100,7 +100,7 @@ export function useRegistrationDepositEntry(
   const terms = useRegistrationTerms(session, record?.account, record?.tag)
   const unsignedFallback = signedWithoutSchedule(terms)
   // The detail this row opens is priced off the same reads, so they are held here and handed down.
-  const { sweepFee, schedule: chainAmounts } = useRegistrationPricing(
+  const { rowFee, schedule: chainAmounts } = useRegistrationPricing(
     session,
     record !== null,
     unsignedFallback,
@@ -155,7 +155,7 @@ export function useRegistrationDepositEntry(
           record,
           terms,
           funding,
-          sweepFee,
+          rowFee,
           amount: entry.label,
           deposited: words(entry.deposited),
           fee: words(entry.fee),

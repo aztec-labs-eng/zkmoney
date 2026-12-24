@@ -18,23 +18,19 @@ const halted: MetadataMigrationRecord = {
   id: "run",
   binding: "b",
   phase: "needsAttention",
-  allowance: "registered",
   halt: "reverted",
-  haltedIn: "subscribing",
+  haltedIn: "awaitingMessages",
   bootstrapTx: HASH,
   bootstrapStatus: "included",
-  subscriptionTx: HASH,
-  subscriptionStatus: "reverted",
-  error: { code: "migration.stepUnfinished", detail: `subscription ${HASH} reverted` },
+  fundsSent: true,
+  error: { code: "migration.stepUnfinished", detail: `account update ${HASH} failed` },
 }
 
 afterEach(() => vi.unstubAllGlobals())
 
 describe("a halted upgrade's bug report", () => {
   it("names the halt, its phase and each transaction's state", () => {
-    expect(haltId(halted)).toBe(
-      "reverted/subscribing/bootstrap:included/subscription:reverted/allowance:registered/funds:none",
-    )
+    expect(haltId(halted)).toBe("reverted/awaitingMessages/bootstrap:included/funds:sent")
   })
 
   it("sends the halt's id and none of its hashes", async () => {
