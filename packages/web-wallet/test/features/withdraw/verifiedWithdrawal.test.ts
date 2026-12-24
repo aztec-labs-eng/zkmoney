@@ -394,6 +394,24 @@ describe("a withdrawal in parts", () => {
       }),
       "withdraw.bridgeBelowFloor",
     ],
+    [
+      "in more parts than the network's maximum gives",
+      {},
+      planOf("20000", { parts: withdrawalParts(dai("20000"), dai("4900")) }),
+      "withdraw.overNetworkMax",
+    ],
+    [
+      "in fewer parts than the network's maximum gives",
+      {},
+      planOf("20000", { parts: withdrawalParts(dai("20000"), dai("7000")) }),
+      "withdraw.overNetworkMax",
+    ],
+    [
+      "on a used-up allowance that never renews",
+      { allowance: { ...RAIL, refillPeriod: 0, uses: 0 } },
+      inParts("20000"),
+      "sponsorship.allowanceExhausted",
+    ],
   ] as const)("is refused %s, before any signature", async (_case, given, plan, code) => {
     const { send, asked, operations } = wallet(given)
     await expect(send(plan)).rejects.toMatchObject({ code })
@@ -402,27 +420,10 @@ describe("a withdrawal in parts", () => {
   })
 
   it.each([
-    ["more", "4900"],
-    ["fewer", "7000"],
-  ])(
-    "is refused with %s parts than the network's maximum gives, before any signature",
-    async (_case, max) => {
-      const { send, asked } = wallet()
-      const run = send(planOf("20000", { parts: withdrawalParts(dai("20000"), dai(max)) }))
-      await expect(run).rejects.toMatchObject({ code: "withdraw.overNetworkMax" })
-      expect(asked).toEqual([])
-    },
-  )
-
-  it("is refused when the sponsored allowance is short of its parts", async () => {
-    const { send, asked } = wallet({ allowance: { ...RAIL, uses: 3 } })
-    const run = send(inParts("20000"))
-    await expect(run).rejects.toMatchObject({ code: "sponsorship.allowanceExhausted" })
-    expect(asked).toEqual([])
-  })
-
-  it("goes ahead on an allowance of zero that may renew", async () => {
-    const { send, withdrawals } = wallet({ allowance: { ...RAIL, uses: 0 } })
+    ["none left that may renew", 0],
+    ["fewer uses left than it has parts", 3],
+  ])("goes ahead on an allowance with %s", async (_case, uses) => {
+    const { send, withdrawals } = wallet({ allowance: { ...RAIL, uses } })
     await send(inParts("20000"))
     expect(await withdrawals()).toHaveLength(4)
   })
