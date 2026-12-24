@@ -35,7 +35,7 @@ The upgrade is free. The account update has no fee, and the [fee-paying contract
 
 To take your v5 money out instead of upgrading, select **Withdraw funds instead** on the upgrade screen and enter an Ethereum address. You choose how each refund is sent:
 
-- **Privately, pay with zk.money.** A relayer sends it for a fixed fee, which zk.money deducts from the amount.
+- **Privately, pay with zk.money.** A relayer sends it, and the fee-paying contract pays the relayer. The whole amount arrives.
 - **Publicly, pay with your wallet.** Your Ethereum wallet sends it and pays the network fee in ETH, so it shows in that wallet's history.
 
 If you do nothing, your money stays in the frozen v5 portals. No contract sets a deadline to move it. The wallet offers the upgrade each time it opens, and v6 stays closed to your account until you upgrade. For every route out of zk.money, see [Exiting zk.money](/docs/exit).

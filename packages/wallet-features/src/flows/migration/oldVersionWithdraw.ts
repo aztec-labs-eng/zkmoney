@@ -30,8 +30,11 @@ export interface WithdrawableSource {
 const withdrawable = memoryStore<readonly WithdrawableSource[]>([])
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 let published: readonly WithdrawableSource[] = []
-// Portals whose funds no refund batch can take, such as a note above the portal's cap. A page serves
-// one account.
+// Set while a started withdrawal shows its screen.
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
+let held = false
+// Portals none of whose funds a relayed refund takes: too little to be worth a relay, or a note above
+// the portal's cap. A page serves one account.
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const unrefundable = new Set<string>()
 const skipKey = (portal: string) => portal.toLowerCase()
@@ -39,6 +42,7 @@ const skipKey = (portal: string) => portal.toLowerCase()
 /** Published by the migration check: frozen old versions with funds and no upgrade run. */
 export function setWithdrawableSources(next: readonly WithdrawableSource[]): void {
   published = next
+  if (held) return
   const now = withdrawable.get()
   const shown = next.filter((s) => !unrefundable.has(skipKey(s.source.portal)))
   const key = (list: readonly WithdrawableSource[]) =>
@@ -46,18 +50,34 @@ export function setWithdrawableSources(next: readonly WithdrawableSource[]): voi
   if (key(now) !== key(shown)) withdrawable.set(shown)
 }
 
-/** No batch refunds `source` now, so Withdraw stops offering it until the page reloads. */
-export function skipUnrefundableSource(source: OxideEnvTuple): void {
-  unrefundable.add(skipKey(source.portal))
+/**
+ * Whether a relayed refund takes any of the funds on `portal`. Withdraw offers only a source where one
+ * does, because an offered source stands in for this version's own Withdraw.
+ */
+export function setSourceRefundable(portal: string, refundable: boolean): void {
+  if (refundable) unrefundable.delete(skipKey(portal))
+  else unrefundable.add(skipKey(portal))
   setWithdrawableSources(published)
 }
 
-/** The published source for `portal`, including one Withdraw stopped offering. */
+/**
+ * Keeps the offer as it is until the returned function runs, so a started withdrawal keeps its screen
+ * whatever it leaves behind.
+ */
+export function holdWithdrawableSources(): () => void {
+  held = true
+  return () => {
+    held = false
+    setWithdrawableSources(published)
+  }
+}
+
+/** The published source for `portal`, including one Withdraw does not offer. */
 export function withdrawableSourceFor(portal: string): WithdrawableSource | undefined {
   return published.find((s) => s.source.portal.toLowerCase() === portal.toLowerCase())
 }
 
-/** What Withdraw offers: the published sources, less those no batch refunds. */
+/** What Withdraw offers: the published sources, less those no relayed refund takes funds from. */
 export const withdrawableSources = withdrawable.readonly
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625

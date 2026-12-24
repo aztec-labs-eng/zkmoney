@@ -23,6 +23,7 @@ export const ROUTE = {
   destinationPortal: addr("de"),
 }
 export const OWNER = addr("0a")
+export const DAI = 10n ** 18n
 /** The amount of every batch a test plants. */
 export const AMOUNT = 100n
 const DAY = 20_000

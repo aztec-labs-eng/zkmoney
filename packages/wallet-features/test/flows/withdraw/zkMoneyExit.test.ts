@@ -11,15 +11,22 @@ import {
   type OldVersionRefund,
   type OldVersionWithdrawal,
 } from "@obsidion/front-core/headless"
-import { MIGRATION_RELAY_EXPIRY_MARGIN_MS, MIGRATION_RESEND_AFTER_MS } from "@obsidion/sdk"
-import type { WithdrawableSource } from "../../../src/flows/migration/oldVersionWithdraw"
+import {
+  MIGRATION_RELAY_EXPIRY_MARGIN_MS,
+  MIGRATION_RESEND_AFTER_MS,
+  MINIMUM_RELAYED_REFUND,
+} from "@obsidion/sdk"
+import {
+  oldVersionWithdrawals,
+  type WithdrawableSource,
+} from "../../../src/flows/migration/oldVersionWithdraw"
 import {
   getOldVersionWithdrawalStore,
   oldVersionRefundOffer,
   settleOldVersionWithdrawal,
 } from "../../../src/flows/withdraw/oldVersionWithdrawals"
 import { zkMoneyExit, type ZkMoneyExitPage } from "../../../src/flows/withdraw/zkMoneyExit"
-import { addr } from "../../../../sdk/test/services/migration/frozenSourceFixture"
+import { addr, DAI } from "../../../../sdk/test/services/migration/frozenSourceFixture"
 import {
   deposit,
   frozenWithdrawalFixture,
@@ -52,7 +59,7 @@ type Held = ReturnType<typeof deposit>[]
 
 /** An account whose old Main holds `main` and whose old Savings holds `savings`. */
 async function fixture(held: { main?: Held; savings?: Held } = {}) {
-  const main = await frozenWithdrawalFixture(held.main ?? [deposit("m0", 30n)])
+  const main = await frozenWithdrawalFixture(held.main ?? [deposit("m0", 30n * DAI)])
   // Both sources are the account's: Savings spends the allowance note Main's refund left.
   const savings = await frozenWithdrawalFixture(held.savings ?? [], { shared: main })
   const { chain } = main
@@ -151,7 +158,9 @@ async function fixture(held: { main?: Held; savings?: Held } = {}) {
         fromBlock: "100",
         allSent: true,
         phase: "sending",
-        refunds: [{ portal: MAIN, ids: ["m0"], usd: "30", l2TxHash: "0xearlier", ...refund }],
+        refunds: [
+          { portal: MAIN, ids: ["m0"], usd: String(30n * DAI), l2TxHash: "0xearlier", ...refund },
+        ],
       }),
     /** The wallet runtime's check of `id`, with every refund's transaction mined on L2. */
     check: (id: string) => settleOldVersionWithdrawal(page, moves, id, async () => "included"),
@@ -172,8 +181,8 @@ afterEach(() => void vi.useRealTimers())
 
 describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
   it("claims the name, asks a relayer for each refund, and each one arrives whole", async () => {
-    const f = await fixture({ savings: [deposit("s0", 5n)] })
-    f.held.waiting = 4n
+    const f = await fixture({ savings: [deposit("s0", 5n * DAI)] })
+    f.held.waiting = 4n * DAI
 
     const result = await f.run([f.savings, f.main])
 
@@ -183,7 +192,7 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
       ["claim", 0],
       ["sending", 2],
     ])
-    expect(result).toEqual({ sent: 30n + 2n * 5n, left: 4n, hash: "0xran-s0" })
+    expect(result).toEqual({ sent: 40n * DAI, left: 4n * DAI, hash: "0xran-s0" })
     // Process manually stays off Main's refund while the run still sends Savings'.
     expect(f.offered).toEqual([undefined, undefined, ["m0"]])
     // Main first, each refund in a transaction of its own, and no fee taken from either.
@@ -199,8 +208,8 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
           {
             portal: MAIN,
             ids: ["m0"],
-            deposits: [{ leafIndex: "m0-leaf", amount: "30" }],
-            usd: "30",
+            deposits: [{ leafIndex: "m0-leaf", amount: String(30n * DAI) }],
+            usd: String(30n * DAI),
             l2TxHash: txHash(1),
             sentAt: NOW_MS,
             relay: { requestId: REQUEST_ID, deadline: DEADLINE, attempt: 0 },
@@ -209,8 +218,8 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
           {
             portal: SAVINGS,
             ids: ["s0"],
-            deposits: [{ leafIndex: "s0-leaf", amount: "5" }],
-            usd: "10",
+            deposits: [{ leafIndex: "s0-leaf", amount: String(5n * DAI) }],
+            usd: String(10n * DAI),
             l2TxHash: txHash(2),
             sentAt: NOW_MS,
             relay: { requestId: REQUEST_ID, deadline: DEADLINE, attempt: 0 },
@@ -234,13 +243,32 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
     expect(f.records.list()).toEqual([])
   })
 
-  it("quotes every refund whole, down to the smallest", async () => {
+  it("has the old versions read again however it ends, but not when its name claim stops", async () => {
+    const f = await fixture()
+    const reads = oldVersionWithdrawals.get()
+    f.claim.phase = "needsAttention"
+    await expect(f.run()).rejects.toMatchObject({ code: "withdraw.oldVersionSetupFailed" })
+    expect(oldVersionWithdrawals.get()).toBe(reads)
+
+    f.claim.phase = "done"
+    const offline = async () => Promise.reject(new Error("offline"))
+    await expect(f.run([f.main, { ...f.savings, open: offline }])).rejects.toThrow("offline")
+    expect(f.chain.sent).toHaveLength(1)
+    expect(oldVersionWithdrawals.get()).toBe(reads + 1)
+
+    await (await fixture()).run()
+    expect(oldVersionWithdrawals.get()).toBe(reads + 2)
+  })
+
+  it("quotes what a run then moves: every refund whole, but none that is not worth a relay", async () => {
+    const dust = MINIMUM_RELAYED_REFUND - 1n
     const f = await fixture({
-      main: [deposit("m0", 30n), deposit("m1", 1n)],
-      savings: [deposit("s0", 5n)],
+      main: [deposit("m0", 30n * DAI), deposit("m1", dust)],
+      savings: [deposit("s0", 5n * DAI)],
     })
 
-    expect(await f.quote()).toEqual({ moving: { main: 31n, savings: 5n } })
+    expect(await f.quote()).toEqual({ moving: { main: 30n * DAI, savings: 5n * DAI } })
+    await expect(f.run([f.main, f.savings])).resolves.toMatchObject({ sent: 40n * DAI, left: dust })
   })
 
   it.each<[string, Partial<OldVersionRefund>, number, number]>([
@@ -284,8 +312,8 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
     await f.earlier(refund)
     f.advance(after)
 
-    expect(await f.quote()).toEqual({ moving: { main: 30n, savings: 0n } })
-    await expect(f.run()).resolves.toMatchObject({ sent: 30n })
+    expect(await f.quote()).toEqual({ moving: { main: 30n * DAI, savings: 0n } })
+    await expect(f.run()).resolves.toMatchObject({ sent: 30n * DAI })
 
     expect(f.chain.sent).toHaveLength(1)
     // The earlier ask is over, and the one that replaced it ran.
@@ -309,8 +337,8 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
       refunds: [{ ids: ["m0"], dropped: true }],
     })
 
-    expect(await f.quote()).toEqual({ moving: { main: 30n, savings: 0n } })
-    await expect(f.run()).resolves.toMatchObject({ sent: 30n })
+    expect(await f.quote()).toEqual({ moving: { main: 30n * DAI, savings: 0n } })
+    await expect(f.run()).resolves.toMatchObject({ sent: 30n * DAI })
     expect(f.records.list().filter((record) => record.id !== "earlier")).toMatchObject([
       { phase: "done", refunds: [{ ids: ["m0"], l1TxHash: "0xran-m0", relay: { attempt: 1 } }] },
     ])

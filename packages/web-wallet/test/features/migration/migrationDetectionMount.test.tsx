@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { HistoricResidualSummary } from "@obsidion/wallet-features/flows/migration/historicResiduals"
-import type { MigrationSourceQuote } from "@obsidion/sdk"
+import { MINIMUM_RELAYED_REFUND, type MigrationSourceQuote } from "@obsidion/sdk"
 import type { BalanceStore, IdentityView, Store, WalletIdentity } from "@obsidion/front-core"
 import { operationRecord, startTabBoundOperation, testOperations } from "../../support/operations"
 import upgradeCopy from "@obsidion/wallet-features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
@@ -388,7 +388,7 @@ const { acquireUpgradeLock, upgradeLock } = await import(
   "@obsidion/wallet-features/flows/migration/upgradeLock"
 )
 const { resetApprovals } = await import("@obsidion/wallet-features/flows/migration/approvalGate")
-const { withdrawableSourceFor } = await import(
+const { noteOldVersionWithdrawn, withdrawableSourceFor, withdrawableSources } = await import(
   "@obsidion/wallet-features/flows/migration/oldVersionWithdraw"
 )
 
@@ -595,6 +595,30 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
     expect(button(chooseCopy.withdraw)).toBeUndefined()
     expect(upgradeButton()).toBeDefined()
     expect(upgradeStatus()).toMatchObject({ state: "offered", registration: true })
+  })
+
+  it.each([
+    [MINIMUM_RELAYED_REFUND - 1n, false],
+    [MINIMUM_RELAYED_REFUND, true],
+  ])("offers Withdraw for %i base units no upgrade moves: %s", async (balance, offered) => {
+    withTokenService()
+    h.metadataSession.mockResolvedValue({
+      controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
+      service: {
+        ...registrationService(),
+        quote: async () => ({ movable: 0n, stranded: balance, waiting: 0n }),
+      },
+    })
+    const tuple = { ...incomplete.tuple, portal: "0x" + "0a".repeat(20) } as never
+    h.probe.mockResolvedValue({
+      current: { ...incomplete.tuple, accountMetadataRegistry: "0x" + "56".repeat(20) },
+      historic: [tuple],
+      residuals: [{ ...incomplete, tuple, balance, frozen: true, incomplete: false }],
+      pendingWithdrawals: 0,
+    })
+    await render()
+    expect(figuresCard("cutover-move-funds")).toBe(false)
+    expect(button(chooseCopy.withdraw) !== undefined).toBe(offered)
   })
 
   it("ends on Upgrade complete without a balance, as nothing moved", async () => {
@@ -1101,6 +1125,57 @@ describe("MigrationDetectionMount — frozen sources", () => {
     probe(frozen({ balance: 1n }))
     await render()
     expect(residualsRow()).toMatchObject({ description: "<$0.01 too small to move" })
+  })
+
+  it.each([
+    [MINIMUM_RELAYED_REFUND - 1n, 0],
+    [MINIMUM_RELAYED_REFUND, 1],
+  ])("offers an unquoted balance of %i base units to %i withdrawals", async (balance, offers) => {
+    withTokenService()
+    session({})
+    // A portal no other test quoted: what a quote ruled out stays so while the page lives.
+    const tuple = { ...incomplete.tuple, portal: "0x" + "0e".repeat(20) } as never
+    probe(frozen({ tuple, balance, awaitingFeature: true }))
+    await render()
+    expect(withdrawableSources.get()).toHaveLength(offers)
+  })
+
+  it("leaves Withdraw to this version while the old one's deposits are only dust", async () => {
+    withTokenService()
+    const old = frozen({ sweptDeposits: 1 })
+    const offered = () => withdrawableSources.get().map(({ source }) => source)
+    // Another old version still waits for its freeze, whose watch checks both again.
+    const live = {
+      ...incomplete,
+      tuple: { ...incomplete.tuple, portal: "0x" + "0c".repeat(20) } as never,
+      incomplete: false,
+      awaitingFreeze: true,
+    }
+    const check = (quote: Partial<MigrationSourceQuote>) => {
+      session(quote)
+      h.probe.mockResolvedValue({
+        current,
+        historic: [old.tuple, live.tuple],
+        residuals: [{ ...old }, live],
+        pendingWithdrawals: 0,
+      })
+    }
+    const checkAgain = async (quote: Partial<MigrationSourceQuote>) => {
+      check(quote)
+      await act(async () => freeze.onFrozen())
+    }
+    check({ stranded: MINIMUM_RELAYED_REFUND - 1n })
+    await render()
+    expect(offered()).toEqual([])
+
+    // A deposit above this version's cap, which only a withdrawal can refund.
+    await checkAgain({ stranded: MINIMUM_RELAYED_REFUND })
+    expect(offered()).toEqual([old.tuple])
+
+    await checkAgain({ stranded: 1n })
+    expect(offered()).toEqual([])
+    await checkAgain({ movable: MINIMUM_RELAYED_REFUND, stranded: 1n })
+    expect(offered()).toEqual([old.tuple])
   })
 
   it("names a frozen balance a destination without the metadata flow cannot take", async () => {
@@ -3486,5 +3561,25 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
     await render({ request: false })
 
     expect(lock()).toEqual({ state: "held", main: undefined })
+  })
+})
+
+// Last in the file: the page counts ended withdrawals, so each later mount would check twice.
+describe("MigrationDetectionMount — a withdrawal from an old version", () => {
+  it("has the old versions read again once it ends", async () => {
+    withTokenService()
+    frozenSession({})
+    const current = { ...incomplete.tuple, accountMetadataRegistry: "0x" + "56".repeat(20) }
+    const tuple = { ...incomplete.tuple, portal: "0x" + "0f".repeat(20) } as never
+    const funded = { ...incomplete, tuple, balance: 10n ** 18n, frozen: true, incomplete: false }
+    const probe = (...residuals: HistoricResidualSummary[]) =>
+      h.probe.mockResolvedValue({ current, historic: [tuple], residuals, pendingWithdrawals: 0 })
+    probe({ ...funded, awaitingFeature: true })
+    await render()
+    expect(withdrawableSources.get()).toHaveLength(1)
+
+    probe()
+    await act(async () => noteOldVersionWithdrawn())
+    expect(withdrawableSources.get()).toEqual([])
   })
 })
