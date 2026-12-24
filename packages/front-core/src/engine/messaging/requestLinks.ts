@@ -5,6 +5,7 @@
  */
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { findLinksPayloads, LinkKind, type ContractClasses, type LinkKey } from "@obsidion/sdk"
+import type { Database, Write } from "../store/database"
 
 /** A request link's place in the account's count, and the key it is published under. */
 export interface IndexedLinkKey {
@@ -57,4 +58,20 @@ export async function scanRequestLinks(
     start = published.at(-1)!.index + 1
   }
   return { found, free: [] }
+}
+
+const CURSOR = "acct/requestLinkCursor"
+
+export interface RequestLinkCursor {
+  /** The first index past every link this device has read back and saved. */
+  next: number
+  /** The request it saved open, which the next link found replaces. */
+  open?: string
+}
+
+export const requestLinkCursor = {
+  read: async (db: Pick<Database, "get">): Promise<RequestLinkCursor> =>
+    JSON.parse((await db.get(CURSOR)) ?? '{"next":0}') as RequestLinkCursor,
+  /** Commits with the rows it covers. */
+  put: (w: Write, cursor: RequestLinkCursor): void => w.put(CURSOR, JSON.stringify(cursor)),
 }
