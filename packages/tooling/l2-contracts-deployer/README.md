@@ -11,7 +11,6 @@ cd packages/tooling/l2-contracts-deployer
 export ADMIN_SECRET_KEY="0x..."
 export L1_PRIVATE_KEY="your-l1-private-key"
 export FPC_PASSWORD="..."
-export CLAIM_FPC_PASSWORD="..."
 export CLAIM_FPC_NAME_PORTAL_RECIPIENT="0x..."
 export CLAIM_FPC_MIGRATION_CLAIM_DEADLINE="..."
 export OXIDE_MANIFEST_URL="https://..."
@@ -40,8 +39,8 @@ The deployer (`scripts/deploy.ts`, on the declarative framework at `@aztec-labs/
 | `sponsorFPC`                 | Deploy our Sponsored FPC                                                                |
 | `oidcKeyRegistry`            | Deploy the OIDC key registry                                                            |
 | `oidc:aud:*` / `oidc:jwks:*` | Seed the allowed `aud`s + current Google/Apple JWK sets (add-only; never rotated)       |
-| `claimFpc`                   | Deploy ClaimFPC (universal deploy at a fixed salt; checked against the address pin)     |
-| `claimFpc:configure`         | One-shot configure; a live instance with drifted config fails loud                      |
+| `claimFpc:class`             | Publish ClaimFPC's class                                                                |
+| `claimFpc:instance`          | Publish ClaimFPC's instance, whose address commits to its config and is pinned          |
 | `fund:*`                     | Bridge a fee-juice float into each FPC below threshold (`sponsorFPC` never on mainnet)  |
 
 ## Options
@@ -76,7 +75,6 @@ The deployer (`scripts/deploy.ts`, on the declarative framework at `@aztec-labs/
 | `OXIDE_PORTAL`                           | Portal of the manifest entry to pin                            | Always                                               |
 | `L1_PRIVATE_KEY`                         | L1 private key for fee bridging                                | For testnet/mainnet                                  |
 | `FPC_PASSWORD`                           | PasswordFPC secret (≤31 printable ASCII; baked immutably)      | For testnet/mainnet                                  |
-| `CLAIM_FPC_PASSWORD`                     | ClaimFPC configure password                                    | For testnet/mainnet (sandbox has a built-in default) |
 | `CLAIM_FPC_NAME_PORTAL_RECIPIENT`        | L2 address the NamePortal's attestations name                  | Always: no default (CI passes the target's knob)     |
 | `CLAIM_FPC_MIGRATION_CLAIM_DEADLINE`     | Latest NameClaim deadline the migration rail admits (seconds)  | Always: no default (CI passes the target's knob)     |
 | `CLAIM_FPC_DOMAIN_OWNER_PUBKEY`          | Domain-owner pubkey bound into the ClaimFPC config             | One of the domain-owner sources                      |

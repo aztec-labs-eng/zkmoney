@@ -1,9 +1,11 @@
 import { type ParsedSpec, type PreparedResource, loadArtifacts, loadProject, prepareResources } from 'etherplan';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { type Hex, createPublicClient, http, keccak256 } from 'viem';
 
 import { type BridgesFile, bridgesFileUrl, oxideDeployment, readBridgesFile } from '../bridge/bridges_file.js';
+import { type ClaimFpcContracts, claimFpcDeriver, parseClaimFpcContracts } from '../bridge/derive_claim_fpc_address.js';
 import { type RootCommon, bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
 import { channelUnit } from '../channel/channel_record.js';
 import type { FeaturePins } from '../feature/feature_pins.js';
@@ -30,8 +32,9 @@ import { bucketPattern } from '../lib/release_schema.js';
 import { type UnitKind, etherplanMixer, parseUnitId } from '../lib/unit_id.js';
 import { readCurrent, s3Store } from '../lib/unit_record.js';
 import { accountsInputs } from '../names/accounts.js';
-import { ethpvars, liveCodeHash, writeJson } from '../names/common.js';
+import { ethpvars, liveCall, liveCodeHash, writeJson } from '../names/common.js';
 import { nameCoreInputs } from '../names/name_core.js';
+import type { AccountFactoryPins, AdoptedAccountFactory } from '../resolver/account_factory_pins.js';
 import { prepareOwnerCallInputs } from './owner_call_inputs.js';
 import { readRootUnfinishedPlan } from './root_result.js';
 
@@ -71,10 +74,11 @@ export function rootSelection(selectionValue: unknown) {
   const tableIds = selectedIds(selection.forwardingTables, 'forwardingTable');
   const featureIds = selectedIds(selection.features, 'feature');
   const channelId = selection.channel == null ? null : parseUnitId('channel', selection.channel);
-  const accountsId = selection.accounts == null ? null : parseUnitId('accounts', selection.accounts);
   const feesId = parseUnitId('fees', selection.fees);
-  const core = selection.nameCore == null ? null : record(selection.nameCore, 'name-core selection');
-  const coreId = core ? parseUnitId('nameCore', core.id) : null;
+  // The config of the ClaimFPC that the fees fund names contracts of the accounts and of the name core.
+  const accountsId = parseUnitId('accounts', selection.accounts);
+  const core = record(selection.nameCore, 'name-core selection');
+  const coreId = parseUnitId('nameCore', core.id);
   const ids = [
     ...Object.values(bridgeIds),
     ...Object.values(tableIds),
@@ -196,7 +200,8 @@ export async function rootResources(varFile: string) {
 }
 
 // Selection contains IDs and keys. Bindings contain the bridges file that the run read, the feature and name-core pin
-// results, the address of each forwarding table, and the addresses of the fee-jar setter and the FeePool.
+// results, the address of each forwarding table, the addresses of the fee-jar setter and the FeePool, and the contracts
+// that the config of a ClaimFPC names.
 export async function rootInputs(selectionValue: unknown, bindingsValue: unknown, bucket: string) {
   const parsed = rootSelection(selectionValue);
   const {
@@ -223,9 +228,15 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
   const root = rootCommonInputs(parsed, file);
   const { common } = root;
   const { jar } = feesJar(environment, feesId, common);
+  const accounts = await accountsInputs(bucket, environment, accountsId);
+  const deriveClaimFpc = claimFpcDeriver({
+    chainId: common.chainId,
+    domainOwner: accounts.variables.accounts.main.domainOwner,
+    contracts: bindings.claimFpc == null ? undefined : parseClaimFpcContracts(bindings.claimFpc),
+  });
   const bridges: Record<string, Awaited<ReturnType<typeof bridgeInputs>>> = {};
   for (const [key, id] of Object.entries(bridgeIds)) {
-    bridges[key] = await bridgeInputs(environment, id, common, root.bridges[key]!, store);
+    bridges[key] = await bridgeInputs(environment, id, common, root.bridges[key]!, store, deriveClaimFpc);
   }
   const operationExecutorCodeHash = operationExecutorRuntimeHash();
   const previousChannel = channelId ? readCurrent(store, channelUnit, channelId) : undefined;
@@ -236,14 +247,13 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
         previousChannel.record.executor.codeHash === operationExecutorCodeHash,
       `L2 and executor code are fixed for channel ${channelId}`,
     );
-  const accounts = accountsId ? await accountsInputs(bucket, environment, accountsId) : null;
-  requireValue(Object.keys(tableIds).length === 0 || accounts, 'forwarding tables need selected accounts');
   const measuredFees = bindings.fees == null ? undefined : record(bindings.fees, 'fees addresses');
   const fees = await feesInputs(
     environment,
     feesId,
     common,
     store,
+    deriveClaimFpc,
     measuredFees && {
       thresholdSetter: stringField(measuredFees.thresholdSetter, 'fee-jar setter address', address),
       feePool: stringField(measuredFees.feePool, 'FeePool address', address),
@@ -261,7 +271,7 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
       forwardingTableInputs(
         environment,
         id,
-        accounts!.variables.accounts.main.owner,
+        accounts.variables.accounts.main.owner,
         common.rollupVersion,
         bridges,
         store,
@@ -269,38 +279,36 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
       ),
     ]),
   );
-  let names: Awaited<ReturnType<typeof nameCoreInputs>> | null = null;
-  if (core) {
-    const tableKey = stringField(core.forwardingTable, 'name-core forwarding-table key');
-    requireValue(accounts && tables[tableKey], 'name-core needs selected accounts and forwarding table');
-    const nameCorePins = record(bindings.nameCores ?? {}, 'name-core pins');
-    const tableAddresses = record(bindings.forwardingTables ?? {}, 'forwarding-table addresses');
-    names = await nameCoreInputs(
-      environment,
-      coreId!,
-      tableKey,
-      accounts,
-      tables[tableKey],
-      bridges,
-      store,
-      tableAddresses[tableKey] === undefined
-        ? undefined
-        : {
-            pins: record(nameCorePins.main ?? {}, 'name-core pins') as FeaturePins,
-            forwardingTable: stringField(tableAddresses[tableKey], 'forwarding-table address', address),
-          },
-    );
-    bridges[names.variables.feeTokenBridge]!.variables.fpcInputToken = names.variables.feeTokenAddress;
-  }
+  const tableKey = stringField(core.forwardingTable, 'name-core forwarding-table key');
+  const table = tables[tableKey];
+  requireValue(table, `name-core needs the selected forwarding table ${tableKey}`);
+  const nameCorePins = record(bindings.nameCores ?? {}, 'name-core pins');
+  const tableAddresses = record(bindings.forwardingTables ?? {}, 'forwarding-table addresses');
+  const names = await nameCoreInputs(
+    environment,
+    coreId,
+    tableKey,
+    accounts,
+    table,
+    bridges,
+    store,
+    tableAddresses[tableKey] === undefined
+      ? undefined
+      : {
+          pins: record(nameCorePins.main ?? {}, 'name-core pins') as FeaturePins,
+          forwardingTable: stringField(tableAddresses[tableKey], 'forwarding-table address', address),
+        },
+  );
+  bridges[names.variables.feeTokenBridge]!.variables.fpcInputToken = names.variables.feeTokenAddress;
   const variables: Record<string, unknown> = {
     ...commonVariables(common),
     operationExecutorCodeHash,
     bridges: Object.fromEntries(Object.entries(bridges).map(([key, bridge]) => [key, bridge.variables])),
     channels: channelId ? { main: { mixer: etherplanMixer(environment, 'channel', channelId) } } : {},
-    accounts: accounts?.variables.accounts ?? {},
+    accounts: accounts.variables.accounts,
     forwardingTables: Object.fromEntries(Object.entries(tables).map(([key, table]) => [key, table.variables])),
-    forwardingRows: names?.forwardingRows ?? {},
-    nameCores: names ? { main: names.variables } : {},
+    forwardingRows: names.forwardingRows,
+    nameCores: { main: names.variables },
     migrationFeatures: {},
     multistepFeatures: {},
     fees: { main: fees.variables },
@@ -336,10 +344,10 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
       bridgesFile: { url: file.url, sha256: file.sha256, deploymentId: root.deployment.deploymentId },
       bridges: Object.fromEntries(Object.entries(bridges).map(([key, bridge]) => [key, bridge.evidence])),
       channel: channelId ? { id: channelId, previous: previousChannel?.ref ?? null } : null,
-      accounts: accounts ? { selection: accounts.selection, pins: accounts.pins, calls: accounts.calls } : null,
+      accounts: { selection: accounts.selection, pins: accounts.pins, calls: accounts.calls },
       forwardingTables: Object.fromEntries(Object.entries(tables).map(([key, table]) => [key, table.evidence])),
-      forwardingRows: variables.forwardingRows,
-      nameCore: names?.evidence ?? null,
+      forwardingRows: names.forwardingRows,
+      nameCore: names.evidence,
       fees: fees.evidence,
       features: Object.fromEntries(Object.entries(features).map(([key, feature]) => [key, feature.evidence])),
     },
@@ -347,12 +355,12 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
 }
 
 // The address of one contract in each instance of a root module, by module key: the forwarding table, at which
-// name-core reads the rows that its factories need, and the fee-jar setter and the FeePool of the fees, which give the
-// jar's releaser.
+// name-core reads the rows that its factories need, the fee-jar setter and the FeePool of the fees, which give the
+// jar's releaser, and the contracts of the accounts and the name core that the config of a ClaimFPC names.
 export function moduleContractAddresses(
   spec: ParsedSpec,
   resources: PreparedResource[],
-  module: 'forwardingTable' | 'fees',
+  module: 'forwardingTable' | 'fees' | 'accounts' | 'nameCore',
   contract: string,
 ): Record<string, string> {
   const addresses: Record<string, string> = {};
@@ -364,6 +372,28 @@ export function moduleContractAddresses(
     addresses[(instance.path[1] as { key: string }).key] = resource.address.toLowerCase();
   }
   return addresses;
+}
+
+// The contracts that the config of the root's ClaimFPCs names, at the addresses that `resources` gives them. An account
+// factory that the accounts adopt has no pin for its implementation, so that address is read on the chain.
+export function rootClaimFpcContracts(
+  spec: ParsedSpec,
+  resources: PreparedResource[],
+  accounts: { pins: AccountFactoryPins | AdoptedAccountFactory },
+  relayLedger: string,
+): ClaimFpcContracts {
+  const { pins } = accounts;
+  const at = (module: 'accounts' | 'nameCore', contract: string) =>
+    moduleContractAddresses(spec, resources, module, contract).main;
+  return parseClaimFpcContracts({
+    nameRegistry: at('accounts', 'nameRegistry'),
+    accountFactory: at('accounts', 'accountFactory'),
+    accountImplementation:
+      'adopted' in pins ? liveCall(l1Rpc(), pins.factory, 'implementation()(address)') : pins.implementation,
+    namePortal: at('nameCore', 'namePortal'),
+    registrationSIPAFactory: at('nameCore', 'registrationSIPAFactory'),
+    relayLedger,
+  });
 }
 
 // Requires a runtime pin for each pinned contract of one module instance, which the spec deploys exactly as the pin
@@ -461,6 +491,14 @@ export async function prepareRootInputs(args: string[]): Promise<void> {
         measured.feePool.toLowerCase() === moduleContractAddresses(spec, resources, 'fees', 'feePool').main,
       "the fee jar's releaser was found for other addresses than the root deploys",
     );
+    // So was the ClaimFPC that the FPC funders pay.
+    requireValue(
+      isDeepStrictEqual(
+        prepared.evidence.externalBindings.claimFpc,
+        rootClaimFpcContracts(spec, resources, prepared.evidence.accounts, prepared.fees.relay.ledger),
+      ),
+      'the FPC funders pay a ClaimFPC whose config names other contracts than the root deploys',
+    );
     // The root leaves a funder that the FeePool lists as it is, so a seed with other terms for it stops here.
     requireFunderTerms(
       prepared.fees,
@@ -471,15 +509,17 @@ export async function prepareRootInputs(args: string[]): Promise<void> {
       },
       l1Rpc(),
     );
-    if (prepared.evidence.nameCore)
-      requireModulePins(
-        spec,
-        resources,
-        'nameCore',
-        'main',
-        record(record(prepared.evidence.externalBindings.nameCores ?? {}, 'name-core pins').main ?? {}, 'name-core pins') as FeaturePins,
-        'name-core',
-      );
+    requireModulePins(
+      spec,
+      resources,
+      'nameCore',
+      'main',
+      record(
+        record(prepared.evidence.externalBindings.nameCores ?? {}, 'name-core pins').main ?? {},
+        'name-core pins',
+      ) as FeaturePins,
+      'name-core',
+    );
     writeFileSync(path.join(out, 'root.ethpvars'), contents, { mode: 0o600 });
     writeJson(path.join(out, 'inputs.json'), {
       ...prepared.evidence,

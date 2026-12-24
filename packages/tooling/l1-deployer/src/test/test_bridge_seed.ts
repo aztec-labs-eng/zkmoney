@@ -12,12 +12,11 @@ import {
   unchangedBridge,
 } from '../bridge/bridge_receipt.js';
 import type { OxideBridge } from '../bridge/bridges_file.js';
-import { findClaimFpcSeed, readClaimFpcSeed } from '../bridge/claim_fpc_seed.js';
+import { type ClaimFpcSeed, findClaimFpcSeed } from '../bridge/claim_fpc_seed.js';
 import { bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
-import { forwardingTableBeneficiary } from '../forwarding_table/forwarding_table.js';
 import { environmentsDirectory } from '../lib/commands.js';
 import { anchorSha256, unitDirectory } from '../lib/unit_record.js';
-import { addBridge, bridgeCandidate, hex, memoryStore } from './fixtures.js';
+import { addBridge, bridgeCandidate, claimFpcSeed, hex, memoryStore } from './fixtures.js';
 
 type Json = Record<string, unknown>;
 
@@ -68,23 +67,29 @@ test('a bridge without a ClaimFPC has no FPC funder', async () => {
     portalCodeHash: hex('7', 64),
     l2Token: hex('8', 64),
   } as unknown as OxideBridge;
-  const inputs = (claimFpc: ReturnType<typeof findClaimFpcSeed>) =>
-    bridgeInputs('v6-prod', 'brg-dai-v6', common, oxide, memoryStore('v6-prod'), gadgets, claimFpc);
-  const funded = await inputs(readClaimFpcSeed('v6-prod', 'brg-dai-v6'));
+  const derived = { address: hex('9', 64), configHash: hex('a', 64) };
+  const inputs = (claimFpc: ClaimFpcSeed | null) =>
+    bridgeInputs(
+      'v6-prod',
+      'brg-dai-v6',
+      common,
+      oxide,
+      memoryStore('v6-prod'),
+      async () => derived,
+      gadgets,
+      claimFpc,
+    );
+  const funded = await inputs(claimFpcSeed);
   const unfunded = await inputs(null);
-  assert.match(funded.fpcFunder!, /^0x[0-9a-fA-F]{40}$/);
-  assert.equal(unfunded.fpcFunder, null);
+  assert.equal(funded.variables.fpcBeneficiary, derived.address);
+  assert.deepEqual(funded.evidence.claimFpc, { ...claimFpcSeed, ...derived });
   assert.equal(unfunded.variables.fpcBeneficiary, null);
   assert.equal(unfunded.evidence.claimFpc, null);
-  assert.equal(unfunded.evidence.fpcFunder, null);
   // The bridge's token and its code hash are the ones that the bridges file lists, in its case.
   assert.equal(funded.variables.underlyingAddress, oxide.underlying);
   assert.equal(funded.variables.underlyingCodeHash, oxide.underlyingCodeHash);
   // Only the ClaimFPC address differs between the two bridges' module inputs.
   assert.deepEqual({ ...unfunded.variables, fpcBeneficiary: funded.variables.fpcBeneficiary }, funded.variables);
-  // A new forwarding table's first beneficiary is the funder of its beneficiary row's bridge.
-  assert.equal(forwardingTableBeneficiary(funded), funded.fpcFunder!.toLowerCase());
-  assert.throws(() => forwardingTableBeneficiary(unfunded), /bridge brg-dai-v6 has no FPC funder/);
 });
 
 test('a bridge record has an FPC funder, its ClaimFPC and its creation proof, or none of them', () => {
@@ -111,7 +116,8 @@ test('a bridge record has an FPC funder, its ClaimFPC and its creation proof, or
 });
 
 // Revisions of two bridges, as dev and prod hold them: their fixed values and anchors include the seed of Oxide that
-// their first revision republished. They also hold `legacyFields`, which `BridgeBody` does not have.
+// their first revision republished. They also hold `legacyFields`, which `BridgeBody` does not have, and a ClaimFPC that
+// a password configured, whose address commits to no config.
 const receipts = [
   ['v6-dev', 'brg-dai-globals', 'efee1c08b1205e078c9ad71f9a5efb72f9e825195f3dd21801a9a504ada6eb6d'],
   ['v6-prod', 'brg-dai-v6', 'a971934751dd7b025277e35f01e1830a8cfd722307761615ba3d8537fe8d4760'],
@@ -134,6 +140,7 @@ test('a bridge whose receipt holds a republished seed and legacy fields keeps on
     store.setCurrent(unitDirectory('bridge', id), ref);
     const current = readBridge(store, ref);
     assert.ok(current.seed, `${id} has a seed`);
+    assert.deepEqual(Object.keys(current.claimFpc!), ['beneficiary', 'classId', 'salt']);
     const { anchorSha256: anchor, seed } = current;
     // A run's facts: the same bridge and gadgets, with no seed and none of the legacy fields.
     const body = Object.fromEntries(
@@ -159,10 +166,12 @@ test('a bridge whose receipt holds a republished seed and legacy fields keeps on
       legacyFields.every(name => name in current),
       `${id} has the legacy fields`,
     );
-    // A run that deploys another FPC funder publishes a revision with the same seed and anchor, and without the
-    // legacy fields.
-    const moved = { ...body, fpcFunder: hex('d', 40) };
+    // A run that deploys another ClaimFPC and its FPC funder publishes a revision with the same seed and anchor, and
+    // without the legacy fields.
+    const claimFpc = { beneficiary: hex('4', 64), classId: hex('5', 64), salt: hex('6', 64), configHash: hex('7', 64) };
+    const moved = { ...body, fpcFunder: hex('d', 40), claimFpc };
     const next = readBridge(store, publishBridgeFacts(store, id, moved));
+    assert.deepEqual(next.claimFpc, claimFpc);
     assert.deepEqual(next.previous, ref);
     assert.deepEqual(next.seed, seed);
     assert.equal(next.anchorSha256, anchor);

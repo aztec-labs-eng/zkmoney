@@ -99,10 +99,10 @@ Inputs: `TIER`, `AWS_REGION`, `RDS_MASTER_SECRET_ARN`, `RDS_ENDPOINT`, `RDS_PORT
 ## kms-eoa-address.mjs
 
 ```sh
-node iac/scripts/kms-eoa-address.mjs "$(iac/scripts/tf.sh staging zkmoney-app output -raw domain_owner_alias)"
+node iac/scripts/kms-eoa-address.mjs "$(iac/scripts/tf.sh staging zkmoney-app output -raw domain_owner_alias)" [--public-key]
 ```
 
-Prints the `0x` address of a secp256k1 KMS key: `keccak256(public key)[-20:]`. Use it to authorize account-service's domain owner on the `Registry`. Region comes from the ARN, else `AWS_REGION`, else `eu-west-2`.
+Prints the `0x` address of a secp256k1 KMS key: `keccak256(public key)[-20:]`. Use it to authorize account-service's domain owner on the `Registry`. With `--public-key` it prints the uncompressed public key instead, which the ClaimFPC seeds of the periphery deploy hold as `domainOwnerPubKey`. Region comes from the ARN, else `AWS_REGION`, else `eu-west-2`.
 
 ## kms-eoa-send.mjs
 

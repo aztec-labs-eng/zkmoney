@@ -103,34 +103,6 @@ describe("loadOxideTupleForDeploy on a multi-bridge deployment", () => {
       new RegExp(`not the fee-token bridge.*${PORTAL}`),
     )
   })
-
-  it("returns the FeePool's FPC funder of the pinned deployment, not a bridge's own", async () => {
-    const [deployment] = v5.deployments
-    const [sky, dai] = deployment!.bridges
-    const feePoolFunder = "0x" + "a".repeat(40)
-    const bridgeFunder = "0x" + "c".repeat(40)
-    const earlier = {
-      ...deployment,
-      label: "v0",
-      fees: { fpcFunderFeePool: "0x" + "d".repeat(40) },
-      bridges: [{ ...dai, portal: "0x" + "e".repeat(40) }],
-    }
-    const funded = {
-      ...deployment,
-      fees: { jar: "0x" + "b".repeat(40), fpcFunderFeePool: feePoolFunder },
-      bridges: [sky, { ...dai, fpcFunder: bridgeFunder }],
-    }
-    const read = await load(PORTAL, { ...v5, deployments: [earlier, funded] })
-    expect(read.fpcFunderFeePool).toBe(feePoolFunder)
-    expect(read.tuple.fpcFunder).toBe(bridgeFunder)
-  })
-
-  it("returns no FeePool funder for a deployment whose fees name none", async () => {
-    const [deployment] = v5.deployments
-    const jarOnly = { ...deployment, fees: { jar: "0x" + "b".repeat(40) } }
-    expect((await load(PORTAL)).fpcFunderFeePool).toBeUndefined()
-    expect((await load(PORTAL, { ...v5, deployments: [jarOnly] })).fpcFunderFeePool).toBeUndefined()
-  })
 })
 
 describe("manifestOxideProvenance", () => {

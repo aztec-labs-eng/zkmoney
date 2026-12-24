@@ -5,11 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import type { BridgeReceipt } from '../bridge/bridge_receipt.js';
 import { channelUnit } from '../channel/channel_record.js';
 import { feesUnit } from '../fees/fees.js';
 import {
-  forwardingTableBeneficiary,
+  forwardingTableInputs,
   forwardingTableUnit,
   parseForwardingTableSeedDocument,
   resolveForwardingTable,
@@ -39,6 +38,7 @@ import {
   dependsOn,
   feesCandidate,
   hex,
+  l2,
   memoryStore,
   portal,
   sipaFactories,
@@ -305,10 +305,24 @@ test('name-core stays on its accounts and owner, and binds the bridge of each ro
   );
 });
 
-test("the forwarding-table seed names the beneficiary row, whose bridge's FPC funder is the beneficiary", () => {
+test('a new forwarding table starts with its owner as the beneficiary, and a deployed table keeps its first one', () => {
+  const f = units();
+  const jar = hex('e', 40);
+  const bridges = { dai: {} } as unknown as Parameters<typeof forwardingTableInputs>[4];
+  const inputs = (id: string, selected = bridges) =>
+    forwardingTableInputs('v6-staging', id, owner, l2.rollupVersion, selected, f.store, jar);
+  const created = inputs('ftb-v2');
+  assert.equal(created.variables.initialBeneficiary, owner.toLowerCase());
+  assert.equal(created.variables.previousBeneficiary, owner.toLowerCase());
+  assert.equal(created.evidence.beneficiary, jar);
+  const deployed = f.tableCandidate();
+  assert.notEqual(deployed.initialBeneficiary, owner.toLowerCase());
+  assert.equal(inputs('ftb-v1').variables.initialBeneficiary, deployed.initialBeneficiary);
+  assert.throws(() => inputs('ftb-v2', {}), /beneficiary row dai has no selected bridge/);
+});
+
+test("the forwarding-table seed names the beneficiary row, whose bridge the table's record requires", () => {
   assert.deepEqual(parseForwardingTableSeedDocument({ beneficiaryRow: 'dai' }), { beneficiaryRow: 'dai' });
-  const funder = hex('f', 40);
-  assert.equal(forwardingTableBeneficiary({ fpcFunder: funder } as BridgeReceipt), funder.toLowerCase());
   // Name-core holds the rows and their fees; the seed names a row, not an address.
   assert.throws(
     () => parseForwardingTableSeedDocument({ beneficiaryRow: 'dai', rows: { dai: { factories: {} } } }),

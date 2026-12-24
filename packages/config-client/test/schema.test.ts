@@ -468,14 +468,14 @@ describe("contracts map", () => {
 
   it("carries opaque per-contract meta through validation unchanged", () => {
     const doc = stagingDoc()
-    const shipped = doc.versions["0.0.2"].contracts.claimFpc.meta.policyManifest
-    expect(Array.isArray(shipped.entries)).toBe(true)
+    const shipped = doc.versions["0.0.2"].contracts.claimFpc.meta.config
+    expect(Array.isArray(shipped.rails)).toBe(true)
 
     const parsed = parseConfigProfile(doc)
     const live = parsed.versions["0.0.2"]!
     if (!isSupportedVersion(live)) throw new Error("expected a supported entry")
     const claimFpc = live.contracts.claimFpc!
-    expect(isL2ContractEntry(claimFpc) && claimFpc.meta!.policyManifest).toEqual(shipped)
+    expect(isL2ContractEntry(claimFpc) && claimFpc.meta!.config).toEqual(shipped)
   })
 })
 
