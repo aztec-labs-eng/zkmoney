@@ -13,9 +13,10 @@ import {
 import { messageAmounts } from "../../src/limits/withdrawalMessages"
 import { CENT, limitsIn, NETWORK_MAX, PUBLISHED_LIMIT, TIER_LIMIT } from "../fixtures/limits"
 
-/** A capacity that carries the tier's limit with room to spare, and one a message short of it. */
-const AMPLE = Number(TIER_LIMIT / NETWORK_MAX) + 1
-const SHORT = AMPLE - 2
+/** Capacities that carry exactly the tier's limit, a message more, and a message less. */
+const EXACT = Number(TIER_LIMIT / NETWORK_MAX)
+const AMPLE = EXACT + 1
+const SHORT = EXACT - 1
 /** A network's maximum that binds before the published limit does. */
 const LOW_MAX = PUBLISHED_LIMIT / 2n
 
@@ -57,25 +58,19 @@ describe("withdrawalLimitProblem", () => {
       expect(problem(debit, TIER_LIMIT, AMPLE)).toBe(verified)
     },
   )
-
-  it.each([
-    ["the messages a transaction carries", SHORT, NETWORK_MAX * BigInt(SHORT)],
-    ["one message without a capacity", undefined, NETWORK_MAX],
-  ])("holds a debit under the ceiling to %s", (_, capacity, carried) => {
-    expect(problem(carried, TIER_LIMIT, capacity)).toBeUndefined()
-    expect(problem(carried + 1n, TIER_LIMIT, capacity)).toBe("protocol")
-    expect(problem(TIER_LIMIT, TIER_LIMIT, capacity)).toBe("protocol")
-    expect(problem(TIER_LIMIT + 1n, TIER_LIMIT, capacity)).toBe("public")
-  })
 })
 
 describe("assertWithinWithdrawalLimit", () => {
-  it.each([DEFAULT_DECIMALS, 6])(
-    "names the ceiling when a debit is over it, for a token of %d decimals",
-    (decimals) => {
+  it.each([
+    ["more than it", DEFAULT_DECIMALS, AMPLE],
+    ["more than it in six decimals", 6, AMPLE],
+    ["exactly it", DEFAULT_DECIMALS, EXACT],
+  ])(
+    "names the ceiling when a debit is over it and the messages carry %s",
+    (_, decimals, capacity) => {
       const { networkMax, tier } = limitsIn(decimals)
       const assert = (debit: bigint) => () =>
-        assertWithinWithdrawalLimit(debit, networkMax, "withdrawal", decimals, tier, AMPLE)
+        assertWithinWithdrawalLimit(debit, networkMax, "withdrawal", decimals, tier, capacity)
       expect(assert(tier)).not.toThrow()
       expect(assert(tier + 1n)).toThrow(
         expect.objectContaining({
@@ -85,6 +80,35 @@ describe("assertWithinWithdrawalLimit", () => {
       )
     },
   )
+
+  describe.each([
+    ["a transaction's messages carry", SHORT, NETWORK_MAX * BigInt(SHORT)],
+    ["one message carries", undefined, NETWORK_MAX],
+  ])("with a ceiling above what %s", (_, capacity, carried) => {
+    const assert = (debit: bigint) => () =>
+      assertWithinWithdrawalLimit(
+        debit,
+        NETWORK_MAX,
+        "withdrawal",
+        DEFAULT_DECIMALS,
+        TIER_LIMIT,
+        capacity,
+      )
+
+    it("admits all of it", () => {
+      expect(assert(carried)).not.toThrow()
+    })
+
+    it.each([
+      ["one unit over it", carried + 1n],
+      ["the ceiling", TIER_LIMIT],
+      ["one unit over the ceiling", TIER_LIMIT + 1n],
+    ])("refuses %s as over the network's maximum, with no figure", (_, debit) => {
+      expect(assert(debit)).toThrow(
+        expect.objectContaining({ code: "withdraw.overNetworkMax", data: undefined }),
+      )
+    })
+  })
 })
 
 describe("a ceiling that does not lift the published limit", () => {

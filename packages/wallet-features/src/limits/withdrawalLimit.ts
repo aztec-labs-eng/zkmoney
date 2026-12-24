@@ -49,8 +49,8 @@ export function withdrawalLimit(
 }
 
 /**
- * Why a withdrawal of `debitAtomic` is over its limit; undefined when it fits. The account's limit
- * comes first, since it is the one with a figure to show.
+ * Which bound a withdrawal of `debitAtomic` is over: the one that sets its limit, `protocol` when
+ * the messages carry less than the account's limit. Undefined when it fits.
  */
 export function withdrawalLimitProblem(
   debitAtomic: bigint,
@@ -59,9 +59,9 @@ export function withdrawalLimitProblem(
   verifiedCeiling?: bigint,
   capacity?: number,
 ): LimitProblem | undefined {
-  if (debitAtomic <= withdrawalLimit(txAmountCap, decimals, verifiedCeiling, capacity))
-    return undefined
-  return debitAtomic > accountLimit(verifiedCeiling, decimals) ? "public" : "protocol"
+  const limit = withdrawalLimit(txAmountCap, decimals, verifiedCeiling, capacity)
+  if (debitAtomic <= limit) return undefined
+  return limit < accountLimit(verifiedCeiling, decimals) ? "protocol" : "public"
 }
 
 /** Each limit's refusal: a withdrawal from the balance, or a link's whole escrow sent to Ethereum. */
@@ -78,15 +78,20 @@ const LIMIT_REFUSALS = {
   },
 } as const satisfies Record<"withdrawal" | "link", Record<LimitProblem, ErrorCode>>
 
-/** Why a withdrawal is refused, with the limit its words name: the account's own. */
+/**
+ * Why a withdrawal is refused, with the account's limit for its words. `protocol` carries no figure:
+ * the account's limit is then more than the withdrawal can debit.
+ */
 export function withdrawalLimitRefusal(
   problem: LimitProblem,
   subject: "withdrawal" | "link" = "withdrawal",
   decimals = DEFAULT_DECIMALS,
   verifiedCeiling?: bigint,
 ): WalletError {
+  const code = LIMIT_REFUSALS[subject][problem]
+  if (problem === "protocol") return new WalletError(code)
   const limit = plainDecimal({ atomic: accountLimit(verifiedCeiling, decimals), decimals })
-  return new WalletError(LIMIT_REFUSALS[subject][problem], undefined, {
+  return new WalletError(code, undefined, {
     data: { limit: formatPublicLimit(limit) },
   })
 }
