@@ -23,6 +23,7 @@ import { logger } from "../../../utils/logger"
 import { task, within, type Task } from "../../../engine/runtime/runtime"
 import type { Service } from "../../../engine/runtime/service"
 import type { WithdrawalRecord } from "../bridge/types"
+import { withdrawalMessage } from "../bridge/withdrawalMessage"
 import { boundRails } from "./openMoves"
 import { chainEvents, onRail, withInto, type HoldingRoute, type MovesDeps } from "./settleMoves"
 import {
@@ -180,8 +181,9 @@ async function rebindRail<H extends RouteHolding, R extends MoveRoute, Q extends
     if (!move.rebind || !onRail(move, routes.rail)) continue
     const from = served.find(({ holding }) => holding.id === move.holdingId)
     const localId = move.withdrawalLocalId
-    const withdrawalId =
-      move.withdrawalId ?? (localId && (await deps.withdrawals.get(localId))?.withdrawalId)
+    const burn =
+      move.withdrawalId === undefined && localId ? await deps.withdrawals.get(localId) : undefined
+    const withdrawalId = move.withdrawalId ?? (burn && withdrawalMessage(burn).withdrawalId)
     if (!from || !withdrawalId) continue
     try {
       const at = await withInto({ ...from, routes }, move, holdings, routes.read)

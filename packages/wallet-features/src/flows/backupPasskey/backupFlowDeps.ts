@@ -43,6 +43,7 @@ import {
   unlockedSessionKeys,
   getOxideToken,
   withdrawalExecutorFee,
+  withdrawalMessage,
   accountRotations,
   l1PublicClient,
   oxideAccountPasskey,
@@ -751,7 +752,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
           ? {
               phase: row.phase,
               l2TxHash: row.l2TxHash,
-              withdrawalId: row.withdrawalId,
+              withdrawalId: withdrawalMessage(row).withdrawalId,
               startTime: row.startTime,
               recipient: row.recipient,
             }

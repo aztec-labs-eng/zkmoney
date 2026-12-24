@@ -1,6 +1,7 @@
 import { escrowLeg, isBridgeRefund } from "../../core/services/bridge/escrowLeg"
 import { WITHDRAWAL_TERMINAL_PHASES, type WithdrawalRecord } from "../../core/services/bridge/types"
 import { withdrawalOutput } from "../../core/services/bridge/withdrawalAmounts"
+import { withdrawalMessage } from "../../core/services/bridge/withdrawalMessage"
 import {
   canRecoverStablecoinPayout,
   canSelfExecuteSwap,
@@ -29,6 +30,8 @@ export interface WithdrawalWait {
   bridgeRefund: boolean
   /** The record holds the leg a recovery needs. */
   recoverable: boolean
+  /** The user sent the release themselves. */
+  releaseSent: boolean
 }
 
 /** `now` is the page clock's time, ms epoch, which each read's deadline is measured against. */
@@ -42,5 +45,6 @@ export function withdrawalWait(record: WithdrawalRecord, now: number): Withdrawa
     output: withdrawalOutput(record),
     bridgeRefund: isBridgeRefund(record),
     recoverable: !!escrowLeg(record),
+    releaseSent: !!withdrawalMessage(record).finalizeTxHash,
   }
 }

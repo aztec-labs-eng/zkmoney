@@ -11,6 +11,10 @@
 import { bestEffortSync, WalletError } from "@obsidion/core/errors"
 import type { Address, Hex } from "viem"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
+import {
+  withdrawalMessage,
+  type WithdrawalMessageFields,
+} from "../core/services/bridge/withdrawalMessage"
 import type { Database } from "../engine/store/database"
 import type { MovePhase, MoveQuote, MoveRecord } from "../engine/moves/moveTransition"
 import { decodeRecord } from "../engine/store/persistentStore"
@@ -54,15 +58,9 @@ export interface SkyHoldingRef {
 /** The burn fields a conversion reads. */
 export type SavedBurn = Pick<
   WithdrawalRecord,
-  | "phase"
-  | "skyMove"
-  | "withdrawalId"
-  | "failure"
-  | "l1TxHash"
-  | "rawAmount"
-  | "relayerTip"
-  | "withdrawalFee"
->
+  "phase" | "skyMove" | "failure" | "rawAmount" | "relayerTip" | "withdrawalFee"
+> &
+  WithdrawalMessageFields
 
 /**
  * Why a saved move was not converted. Each is logged. `damaged` does not read as a move;
@@ -209,8 +207,9 @@ function placedMoveRecord(
   const phase = phaseOf(move, burn)
   const quote = quoteOf(move, burn)
   const scanFrom = move.depositScanFloor ?? meta.depositScanFrom ?? move.depositScanFrom ?? "0"
+  const message = burn && withdrawalMessage(burn)
   const l1 = {
-    ...(burn?.l1TxHash ? { releaseTx: burn.l1TxHash } : {}),
+    ...(message?.l1TxHash ? { releaseTx: message.l1TxHash } : {}),
     ...(deposit?.txHash ? { depositTx: deposit.txHash } : {}),
     ...(move.recovered?.txHashes[0] ? { recoveryTx: move.recovered.txHashes[0] } : {}),
   }
@@ -224,7 +223,7 @@ function placedMoveRecord(
     amount: BigInt(move.amount),
     ...(quote ? { quote } : {}),
     withdrawalLocalId: move.withdrawalLocalId,
-    ...(burn?.withdrawalId ? { withdrawalId: burn.withdrawalId } : {}),
+    ...(message?.withdrawalId ? { withdrawalId: message.withdrawalId } : {}),
     nonce: move.nonce,
     recipientCommitment: move.recipientCommitment,
     scanFrom: BigInt(scanFrom),

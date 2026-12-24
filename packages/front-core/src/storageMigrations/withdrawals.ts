@@ -4,6 +4,10 @@
  * reads no withdrawal blob.
  */
 import type { WithdrawalPhase, WithdrawalRecord } from "../core/services/bridge/types"
+import {
+  withdrawalMessage,
+  withdrawalMessageFields,
+} from "../core/services/bridge/withdrawalMessage"
 import type { Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
 import { encodeRecord } from "../engine/store/persistentStore"
@@ -32,6 +36,8 @@ const PHASE_RANK: Record<WithdrawalPhase, number> = {
 function merge(existing: WithdrawalRecord, incoming: WithdrawalRecord): WithdrawalRecord {
   const phase =
     PHASE_RANK[incoming.phase] >= PHASE_RANK[existing.phase] ? incoming.phase : existing.phase
+  const held = withdrawalMessage(existing)
+  const learned = withdrawalMessage(incoming)
   return {
     ...existing,
     ...incoming,
@@ -42,10 +48,12 @@ function merge(existing: WithdrawalRecord, incoming: WithdrawalRecord): Withdraw
     rawAmount: incoming.rawAmount ?? existing.rawAmount,
     relayerTip: incoming.relayerTip ?? existing.relayerTip,
     withdrawalFee: incoming.withdrawalFee ?? existing.withdrawalFee,
-    withdrawalId: incoming.withdrawalId ?? existing.withdrawalId,
-    l1TxHash: incoming.l1TxHash ?? existing.l1TxHash,
-    receivedAmount: incoming.receivedAmount ?? existing.receivedAmount,
-    finalizeTxHash: incoming.finalizeTxHash ?? existing.finalizeTxHash,
+    ...withdrawalMessageFields({
+      withdrawalId: learned.withdrawalId ?? held.withdrawalId,
+      l1TxHash: learned.l1TxHash ?? held.l1TxHash,
+      receivedAmount: learned.receivedAmount ?? held.receivedAmount,
+      finalizeTxHash: learned.finalizeTxHash ?? held.finalizeTxHash,
+    }),
     failure: incoming.failure ?? existing.failure,
     endTime:
       existing.endTime != null && incoming.endTime != null

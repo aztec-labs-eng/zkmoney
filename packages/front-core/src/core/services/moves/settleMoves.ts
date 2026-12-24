@@ -16,6 +16,7 @@ import {
   WITHDRAWAL_SUBMIT_TIMEOUT_MS,
   type Withdrawals,
 } from "../../../engine/withdrawals/withdrawals"
+import { withdrawalMessage } from "../bridge/withdrawalMessage"
 import {
   railHoldings,
   type MovePorts,
@@ -172,7 +173,7 @@ async function burnEvents(
     return { events: [{ type: "failed", failure, at }] }
   }
   if (burn.blockNumber === undefined) return { events: [] }
-  return { events: [{ type: "burnMined" }], withdrawalId: burn.withdrawalId }
+  return { events: [{ type: "burnMined" }], withdrawalId: withdrawalMessage(burn).withdrawalId }
 }
 
 /**

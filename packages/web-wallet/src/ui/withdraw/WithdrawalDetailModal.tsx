@@ -12,8 +12,10 @@ import {
   swapWithdrawalAmounts,
   withdrawalOutput,
   withdrawalAmounts,
+  withdrawalMessage,
   type BackupFee,
   type FundingRecovery,
+  type WithdrawalMessageFields,
   type WithdrawalRecord,
   withdrawalWait,
 } from "@obsidion/front-core"
@@ -79,8 +81,9 @@ const RELEASING_PHASES: ReadonlySet<WithdrawalRecord["phase"]> = new Set([
 export function withdrawalStatus(
   record: Pick<
     WithdrawalRecord,
-    "phase" | "l2TxHash" | "finalizeTxHash" | "swapExecuteTxHash" | "recoveryTxHash" | "bridgeOut"
-  >,
+    "phase" | "l2TxHash" | "swapExecuteTxHash" | "recoveryTxHash" | "bridgeOut"
+  > &
+    WithdrawalMessageFields,
 ): {
   label: string
   badge: StatusBadgeStyle
@@ -92,7 +95,7 @@ export function withdrawalStatus(
   if (record.phase === "submitting" && !record.l2TxHash) {
     return { ...status, label: WITHDRAWAL_PHASE_COPY.submitting.proving ?? status.label }
   }
-  if (record.phase === "finalizing_l1" && record.finalizeTxHash) {
+  if (record.phase === "finalizing_l1" && withdrawalMessage(record).finalizeTxHash) {
     return { ...status, label: copy.waiting.finalization }
   }
   // The shared table names Ethereum; a bridge-out is released toward its destination.
@@ -176,6 +179,7 @@ export function WithdrawalDetailModal({
   const held = fee && backupHold(fee, record.tokenDecimals)
   const deposited = recovery?.deposited
   const recoveryTx = recovery?.recoveryTxHash
+  const { l1TxHash, finalizeTxHash } = withdrawalMessage(record)
   const amounts = withdrawalAmounts(record)
   const swap = swapWithdrawalAmounts(record)
   const output = withdrawalOutput(record)
@@ -292,12 +296,8 @@ export function WithdrawalDetailModal({
   )
   const hashFacts = (
     <>
-      {record.l1TxHash && (
-        <DepositHashFact
-          label={copy.facts.l1Tx}
-          hash={record.l1TxHash}
-          url={l1TxUrl(record.l1TxHash)}
-        />
+      {l1TxHash && (
+        <DepositHashFact label={copy.facts.l1Tx} hash={l1TxHash} url={l1TxUrl(l1TxHash)} />
       )}
       {recoveryTx && (
         <DepositHashFact
@@ -306,11 +306,11 @@ export function WithdrawalDetailModal({
           url={l1TxUrl(recoveryTx)}
         />
       )}
-      {record.finalizeTxHash && (
+      {finalizeTxHash && (
         <DepositHashFact
           label={copy.facts.finalizationTx}
-          hash={record.finalizeTxHash}
-          url={l1TxUrl(record.finalizeTxHash)}
+          hash={finalizeTxHash}
+          url={l1TxUrl(finalizeTxHash)}
         />
       )}
       {record.swapExecuteTxHash && (

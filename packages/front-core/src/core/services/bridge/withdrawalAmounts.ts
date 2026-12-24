@@ -1,6 +1,7 @@
 import { stablecoinPayoutDecimals } from "@obsidion/sdk"
 import { formatUnits, parseUnits } from "viem"
 import type { WithdrawalRecord } from "./types"
+import { withdrawalMessage, type WithdrawalMessageFields } from "./withdrawalMessage"
 
 /**
  * Gross / fee / net for an L2→L1 withdrawal, in exact base units plus display strings.
@@ -92,10 +93,10 @@ export interface SwapWithdrawalAmounts {
 }
 
 type SwapWithdrawalAmountFields = WithdrawalAmountFields &
+  WithdrawalMessageFields &
   Pick<
     WithdrawalRecord,
     | "stablecoinPayout"
-    | "receivedAmount"
     | "swapOutput"
     | "swapRelayerTip"
     | "swapEstimatedOut"
@@ -153,7 +154,7 @@ export function swapWithdrawalAmounts(
   let estimate: SwapWithdrawalAmounts["estimate"]
   // A filled bridge-out's paid amount, else the quote: the swap's estimate or the bridge's floor.
   const estimatedOut = payout
-    ? record.receivedAmount ?? payout.estimatedOut
+    ? withdrawalMessage(record).receivedAmount ?? payout.estimatedOut
     : bridgeOut?.filledAmount ?? record.swapEstimatedOut ?? bridgeOut?.minReceived
   const outDecimals = payout ? stablecoinPayoutDecimals(payout.output) : record.swapOutputDecimals
   if (feeKnown && swapInputAtomic > 0n && estimatedOut != null && outDecimals != null) {

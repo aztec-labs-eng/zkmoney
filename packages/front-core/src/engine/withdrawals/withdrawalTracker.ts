@@ -79,6 +79,10 @@ import type {
   WithdrawalRecord,
 } from "../../core/services/bridge/types"
 import {
+  withdrawalMessage,
+  withdrawalMessageFields,
+} from "../../core/services/bridge/withdrawalMessage"
+import {
   droppedMayLand,
   isAtLeastProven,
   isPostMineNonTerminal,
@@ -138,7 +142,9 @@ async function stampRecord(
       fields: {
         phase: "submitting",
         l2TxHash: txHash as Hex,
-        finalizationRequest: requests?.length === 1 ? requests[0] : undefined,
+        ...withdrawalMessageFields({
+          finalizationRequest: requests?.length === 1 ? requests[0] : undefined,
+        }),
         expiresAtMs: tx?.expiresAtMs,
       },
     },
@@ -215,7 +221,7 @@ export async function revivePendingWithdrawal(
       droppedBurn: undefined,
       burnDroppedAt: undefined,
       // The tracker derives these again from the burn's receipt, which moves it on to mined.
-      withdrawalId: undefined,
+      ...withdrawalMessageFields({ withdrawalId: undefined }),
       blockNumber: undefined,
       reorgEpoch: record.reorgEpoch,
     },
@@ -382,7 +388,7 @@ export function withdrawalStepper(
       }
     }
 
-    if (!record.withdrawalId) {
+    if (!withdrawalMessage(record).withdrawalId) {
       // Burn effect not yet indexed (or transient RPC): the throw defers the rest of the step to
       // the next pass.
       const [withdrawal] = await withdrawalIds(node, txHash, AztecAddress.fromStringUnsafe(l2Token))
@@ -402,7 +408,7 @@ export function withdrawalStepper(
       if (!derivedId) return // no withdrawal log yet — defer
       record = await patch(l2TxHash, {
         phase: record.phase,
-        withdrawalId: derivedId,
+        ...withdrawalMessageFields({ withdrawalId: derivedId }),
         reorgEpoch: record.reorgEpoch,
       })
     }
@@ -418,7 +424,7 @@ export function withdrawalStepper(
     }
 
     if (record.phase === "finalizing_l1") {
-      const withdrawalId = record.withdrawalId!
+      const withdrawalId = withdrawalMessage(record).withdrawalId!
       const spent = await reader.isSpent(withdrawalId)
       if (!spent) {
         await store.apply(l2TxHash, { type: "unspent", reorgEpoch: record.reorgEpoch })
@@ -464,10 +470,12 @@ export function withdrawalStepper(
       const released = await patch(l2TxHash, {
         phase,
         phaseEnteredAt: now(),
-        l1TxHash,
+        ...withdrawalMessageFields({
+          l1TxHash,
+          ...(received === undefined ? {} : { receivedAmount: received.toString() }),
+        }),
         ...(recovery ? { recoveryTxHash: l1TxHash, recoveryTarget: recovery.recipient } : {}),
         ...(endTime === undefined ? {} : { endTime }),
-        ...(received === undefined ? {} : { receivedAmount: received.toString() }),
         ...(gas === undefined
           ? {}
           : { stablecoinPayout: { ...payout!, gasDelivered: gas.toString() } }),
@@ -507,7 +515,7 @@ export function withdrawalStepper(
     const run = found ?? (kept && loggedBefore(at, kept) ? kept : undefined)
     return patch(record.l2TxHash!, {
       ...(run ? { phase: record.phase } : { phase: "swapping", phaseEnteredAt: now() }),
-      releasedIn: keptRelease(at),
+      ...withdrawalMessageFields({ releasedIn: keptRelease(at) }),
       swapExecuteTxHash: run?.txHash,
       reorgEpoch: record.reorgEpoch,
     })
@@ -543,8 +551,9 @@ export function withdrawalStepper(
 
   /** Where the record's release logged, read from its tx. */
   const readRelease = async (record: WithdrawalRecord): Promise<L1LogPosition | undefined> => {
-    if (!record.l1TxHash || !record.withdrawalId) return undefined
-    return bindingsFor(record).reader.releaseIn?.(record.l1TxHash, record.withdrawalId)
+    const { l1TxHash, withdrawalId } = withdrawalMessage(record)
+    if (!l1TxHash || !withdrawalId) return undefined
+    return bindingsFor(record).reader.releaseIn?.(l1TxHash, withdrawalId)
   }
 
   /** Where the record's release logged: read once from its tx, then kept on the record. */
@@ -555,7 +564,7 @@ export function withdrawalStepper(
     if (!at) return undefined
     await patch(record.l2TxHash!, {
       phase: record.phase,
-      releasedIn: keptRelease(at),
+      ...withdrawalMessageFields({ releasedIn: keptRelease(at) }),
       reorgEpoch: record.reorgEpoch,
     })
     return at

@@ -4,6 +4,7 @@ import { CLOCK_SKEW_MARGIN_MS, MAX_TX_LIFETIME_MS } from "@obsidion/core/constan
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { escrowLeg } from "./escrowLeg"
 import type { WithdrawalPhase, WithdrawalRecord } from "./types"
+import { withdrawalMessage, type WithdrawalMessageFields } from "./withdrawalMessage"
 
 /**
  * When a post-mine record has sat in its current phase longer than this, the UI
@@ -96,9 +97,9 @@ export function isEscrowBurn(record: Pick<WithdrawalRecord, "source" | "intent">
 
 /** Whether this wallet can build the burn's release: a link's burn only from its stored request. */
 export function canBuildRelease(
-  record: Pick<WithdrawalRecord, "source" | "intent" | "finalizationRequest">,
+  record: Pick<WithdrawalRecord, "source" | "intent"> & WithdrawalMessageFields,
 ): boolean {
-  return !isEscrowBurn(record) || record.finalizationRequest !== undefined
+  return !isEscrowBurn(record) || withdrawalMessage(record).finalizationRequest !== undefined
 }
 
 /**
@@ -116,7 +117,7 @@ export function canSelfFinalizeWithdrawal(record: WithdrawalRecord, now: number)
     // `l2TxHash` exists means the burn is done on the L2 side.
     !!record.l2TxHash &&
     // `finalizeTxHash` exists means one is already in flight.
-    !record.finalizeTxHash
+    !withdrawalMessage(record).finalizeTxHash
   )
 }
 

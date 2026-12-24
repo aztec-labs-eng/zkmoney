@@ -6,6 +6,7 @@ import {
   type WithdrawalPhase,
   type WithdrawalRecord,
 } from "../../core/services/bridge/types"
+import { withdrawalMessageFields } from "../../core/services/bridge/withdrawalMessage"
 
 /** What a burn's recovery data says it paid: the executor, and that executor's fee. */
 export interface BurnExecutor {
@@ -122,7 +123,7 @@ export function withdrawalTransition(
             droppedBurn: true,
             burnDroppedAt: undefined,
             failure: { code: "withdrawal.reorged" },
-            finalizeTxHash: undefined,
+            ...withdrawalMessageFields({ finalizeTxHash: undefined }),
             unspentAt: undefined,
           }
         : {
@@ -132,7 +133,7 @@ export function withdrawalTransition(
             endTime: undefined,
             burnDroppedAt: undefined,
             phaseEnteredAt: now,
-            finalizeTxHash: undefined,
+            ...withdrawalMessageFields({ finalizeTxHash: undefined }),
             unspentAt: undefined,
           }
     case "revived":
