@@ -35,7 +35,8 @@ flowchart LR
   subgraph ext["Third parties"]
     node["Aztec node"]
     l1["Ethereum L1 RPC"]
-    oxide["Oxide<br/>manifest, enclave,<br/>resolver, relayer"]
+    oxide["Oxide<br/>manifest, enclave,<br/>resolver"]
+    relay["aztec-relay<br/>ledger, vault,<br/>relayers"]
     predicate["Predicate"]
     posthog["PostHog"]
     xmtp["XMTP"]
@@ -48,6 +49,8 @@ flowchart LR
   wallet -->|"L2 txs and sync"| node
   wallet -->|"L1 reads"| l1
   wallet -->|"deposits, withdrawals"| oxide
+  node -->|"relay requests"| relay
+  relay -->|"L1 calls"| l1
   wallet -->|"messages"| xmtp
   proxy --> api
   proxy --> predicate
@@ -82,7 +85,8 @@ flowchart LR
 | --- | --- | --- |
 | Aztec node | wallet, account-service, contract deploys | L2 state, sending L2 transactions |
 | Ethereum L1 RPC | wallet, account-service | L1 reads; services use a paid endpoint from SSM, the profile carries a public one |
-| Oxide | wallet, account-service | Bridge contracts and the deployment manifest; the enclave co-signs withdrawals; the resolver and relayer run deposits and releases |
+| Oxide | wallet, account-service | Bridge contracts and the deployment manifest; the enclave co-signs withdrawals; the resolver turns a tag's ENS name into a deposit address |
+| aztec-relay | wallet, through the ClaimFPC | Its relayers run the L1 calls the wallet asks for: sweeps, releases, record updates and migrations. We run [one of them and a prover node](../../iac/modules/oxide-periphery/relayer/README.md) |
 | Predicate | wallet via `/svc/predicate` | Screening L1 addresses before a withdrawal |
 | DefiLlama | wallet via `/svc/prices` | An investing asset's dollar price, its 24-hour change and its chart |
 | PostHog | zkmoney-api | Product analytics |
