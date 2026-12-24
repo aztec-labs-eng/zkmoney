@@ -21,14 +21,12 @@ import { buildTransferMetaForSend } from "../../src/services/token/transferMeta.
 import {
   type ClaimSponsorContext,
   chainInfoFields,
-  claimSponsorOf,
   signIntents,
 } from "../../src/services/claimFpc/claimSponsor.js"
 import { TIMEOUT } from "../utils/index.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import {
-  classWitnessFor,
-  fixtureRail,
+  fixtureSponsor,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
   nameClaimGate,
@@ -110,11 +108,7 @@ describe("sponsored sends an earlier signature covers", () => {
       sandbox.sponsoredFeePaymentMethod,
       await makeTestClaimFpcConfig([openRailSpec()]),
     )
-    sponsor = claimSponsorOf(
-      fixtureRail(fpc, TEST_RAIL_REGISTERED),
-      fpc.fpcAddress,
-      fpc.fpcArtifact,
-    )
+    sponsor = fixtureSponsor(fpc, TEST_RAIL_REGISTERED)
 
     const from = acting.getAddress()
     const own = Fr.random()
@@ -147,11 +141,7 @@ describe("sponsored sends an earlier signature covers", () => {
           buildTokenOperationCall(tokenContract as unknown as Contract, o, capsules),
         resolveSpendMetadata: await acting.makeSpendMetadataResolver(),
         resolveDepositSpendMetadata: await acting.makeDepositSpendMetadataResolver(),
-        operationClassWitnesses: [undefined],
-        accountCall: {
-          call: accountCall,
-          classWitness: await classWitnessFor(await acting.getContractInstance()),
-        },
+        accountCall,
         intentHashes: firstBatch,
         combinedAuthWitness: await signIntents(
           prompts,

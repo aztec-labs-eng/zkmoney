@@ -21,7 +21,7 @@ import {
 import { emptyTransferMeta } from "@obsidion/core/constants"
 import {
   buildClaimSponsorPayload,
-  type ClaimFpcRailPolicy,
+  type ClaimFpcRail,
   computeIntentsOnlyAuthWitHash,
   padIntentHashes,
 } from "../../src/feePaymentMethod/index.js"
@@ -35,7 +35,6 @@ import { buildSponsoredTeeOperation } from "../../src/services/tee/sponsoredTeeO
 import { readClaimFpcAllowance } from "../../src/services/claimFpc/claimFpcAllowance.js"
 import {
   type ClaimSponsorContext,
-  claimSponsorOf,
   hasClaimFpcAllowance,
 } from "../../src/services/claimFpc/claimSponsor.js"
 import { sponsoredAccounts } from "../../src/services/claimFpc/sponsoredAccounts.js"
@@ -50,8 +49,8 @@ import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { sandboxTokenImmutables } from "../utils/oxide/sandboxTokenImmutables.js"
 import {
   type ClaimFPCFixture,
-  classWitnessFor,
   fixtureRail,
+  fixtureSponsor,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
   nameClaimGate,
@@ -68,7 +67,7 @@ const AMOUNT = 10n ** 18n
 describe("sponsored send paid by another account's note", () => {
   let sandbox: Awaited<ReturnType<typeof setupOxideTokenSandbox>>
   let fpc: ClaimFPCFixture
-  let rail: ClaimFpcRailPolicy
+  let rail: ClaimFpcRail
   let payer: ObsidionAccount
   let payerSecret: Fr
   let payerSigns: EcdsaK256AlphaAuthProvider
@@ -154,7 +153,7 @@ describe("sponsored send paid by another account's note", () => {
       config,
     )
     rail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
-    sponsor = claimSponsorOf(rail, fpc.fpcAddress, fpc.fpcArtifact)
+    sponsor = fixtureSponsor(fpc, TEST_RAIL_REGISTERED)
 
     // The payer subscribes with a send of its own: the first-send shape, subscribe folded in.
     const { wallet: w, node, tokenContract, teeSigner } = sandbox
@@ -204,11 +203,7 @@ describe("sponsored send paid by another account's note", () => {
         },
         resolveSpendMetadata: await payer.makeSpendMetadataResolver(),
         resolveDepositSpendMetadata: await payer.makeDepositSpendMetadataResolver(),
-        operationClassWitnesses: [undefined],
-        accountCall: {
-          call: accountCall,
-          classWitness: await classWitnessFor(await payer.getContractInstance()),
-        },
+        accountCall,
         intentHashes: [intent],
         combinedAuthWitness: await payerSigns.createAuthWit(
           await computeIntentsOnlyAuthWitHash(
@@ -376,10 +371,8 @@ describe("sponsored send paid by another account's note", () => {
             fpcAddress: fpc.fpcAddress,
             fpcArtifact: fpc.fpcArtifact,
             railId: rail.railId,
-            policy: rail.policy,
             ...paying.args,
             innerCalls,
-            classWitnesses: [],
           }),
           { from: NO_FROM, sendMessagesAs: acting.getAddress(), additionalScopes: paying.scopes },
         )

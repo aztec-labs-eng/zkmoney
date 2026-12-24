@@ -13,12 +13,13 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
 import { FunctionCall, type ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { GasFees } from "@aztec-labs/stdlib/gas"
+import { ProtocolContractAddress } from "@aztec-labs/protocol-contracts"
+import { ContractInstanceRegistryArtifact } from "@aztec-labs/protocol-contracts/instance-registry"
 import { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import type { Hex } from "viem"
 import type { TestTokenContract, ClaimFPCContract } from "@obsidion/contracts"
 import {
-  type ClaimFpcRailPolicy,
-  type ClassWitnessInput,
+  type ClaimFpcRail,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   padIntentHashes,
@@ -29,7 +30,6 @@ import { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/Ecd
 import { TIMEOUT, mintTokensToPrivate } from "../../utils/index.js"
 import {
   type ClaimFPCFixture,
-  classWitnessFor,
   makeNameClaimWitness,
   nameClaimGate,
 } from "../../utils/claimFpc/claimFpcFixture.js"
@@ -61,9 +61,8 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   let fpc: ClaimFPCFixture
   let fpcContract: ClaimFPCContract
   let accountArtifact: ContractArtifact
-  let accountWitness: ClassWitnessInput
-  let sponsoredRail: ClaimFpcRailPolicy
-  let singleShotRail: ClaimFpcRailPolicy
+  let sponsoredRail: ClaimFpcRail
+  let singleShotRail: ClaimFpcRail
 
   /** What every batch of `user` is sent with. */
   const sendOpts = () => ({
@@ -73,8 +72,9 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   })
 
   const noopCall = async () => (await token.methods.noop().request()).calls[0]!
+  const publicCall = async () => (await token.methods.decimals().request()).calls[0]!
 
-  const hasAllowance = async (rail: ClaimFpcRailPolicy) =>
+  const hasAllowance = async (rail: ClaimFpcRail) =>
     Boolean(
       (
         await fpcContract.methods
@@ -83,16 +83,18 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       ).result,
     )
 
-  /** A sponsored batch of `user` on `rail` that carries one no-op call. */
-  const noopSponsor = async (rail: ClaimFpcRailPolicy) =>
+  /** A sponsored batch of `user` that carries `innerCalls`, on the refilling rail by default. */
+  const sponsorOf = (innerCalls: FunctionCall[], rail = sponsoredRail) =>
     buildClaimSponsorPayload({
       fpcAddress: fpc.fpcAddress,
       fpcArtifact: fpc.fpcArtifact,
       railId: rail.railId,
-      policy: rail.policy,
       user: user.getAddress(),
-      innerCalls: [await noopCall()],
+      innerCalls,
     })
+
+  /** A sponsored batch of `user` on `rail` that carries one no-op call. */
+  const noopSponsor = async (rail: ClaimFpcRail) => sponsorOf([await noopCall()], rail)
 
   beforeAll(async () => {
     await setupClaimFpcSuite({ fourRailFpc: true })
@@ -106,7 +108,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       fpc,
       fpcContract,
       accountArtifact,
-      accountWitness,
       sponsoredRail,
       singleShotRail,
     } = s)
@@ -126,10 +127,8 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
         railId: sponsoredRail.railId,
-        policy: sponsoredRail.policy,
         user: user.getAddress(),
         innerCalls: [await buildAuthorizeIntentsCall(intentHash), call],
-        classWitnesses: [accountWitness, undefined],
         intentHashes: [intentHash],
         combinedAuthWitness: combinedWitness,
         gate: nameClaimGate(witness),
@@ -158,10 +157,8 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
         railId: sponsoredRail.railId,
-        policy: sponsoredRail.policy,
         user: user.getAddress(),
         innerCalls: [await buildAuthorizeIntentsCall(intentHash), call],
-        classWitnesses: [accountWitness, undefined],
         intentHashes: [intentHash],
         combinedAuthWitness: combinedWitness,
       })
@@ -205,10 +202,8 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
         railId: sponsoredRail.railId,
-        policy: sponsoredRail.policy,
         user: account.getAddress(),
         innerCalls: [authorizeCall, call],
-        classWitnesses: [await classWitnessFor(await account.getContractInstance()), undefined],
         intentHashes: [intentHash],
         combinedAuthWitness: combinedWitness,
         gate: nameClaimGate(witness),
@@ -245,7 +240,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
           railId: singleShotRail.railId,
-          policy: singleShotRail.policy,
           user: user.getAddress(),
           innerCalls: [await noopCall()],
           gate: nameClaimGate(witness),
@@ -287,7 +281,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
         railId: singleShotRail.railId,
-        policy: singleShotRail.policy,
         user: other.getAddress(),
         innerCalls: [await noopCall()],
         gate: nameClaimGate(witness),
@@ -337,7 +330,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
         railId: sponsoredRail.railId,
-        policy: sponsoredRail.policy,
         user: stranger.getAddress(),
         innerCalls: [await noopCall()],
         gate: nameClaimGate(witness),
@@ -390,16 +382,14 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       // Open sponsorship covers public calls: the FPC enqueues them with the calldata hash the
       // batch carries (`FunctionCall.args_hash` is the calldata hash when `is_public`), and the
       // preimage rides the payload's hashed args so the PXE resolves it.
-      const publicCall = (await token.methods.decimals().request()).calls[0]!
-      expect(publicCall.type).toBe("public")
-      const payload = await buildClaimSponsorPayload({
-        fpcAddress: fpc.fpcAddress,
-        fpcArtifact: fpc.fpcArtifact,
-        railId: sponsoredRail.railId,
-        policy: sponsoredRail.policy,
-        user: user.getAddress(),
-        innerCalls: [await noopCall(), publicCall],
+      const decimals = await publicCall()
+      expect(decimals.type).toBe("public")
+      // The FPC reads no calldata, so its length has no limit there. The callee ignores the rest.
+      const long = FunctionCall.from({
+        ...decimals,
+        args: Array.from({ length: 40 }, (_, i) => new Fr(i)),
       })
+      const payload = await sponsorOf([await noopCall(), long])
       const before = await spendable(user.getAddress(), sponsoredRail)
       const sent = await wallet.sendTx(payload, sendOpts())
 
@@ -435,27 +425,29 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     TIMEOUT,
   )
 
-  it(
-    "rejects a forged policy witness on-chain",
-    async () => {
-      // Give the committed `ByAny` entry a gas cap: the client-side matcher accepts it (kind and
-      // shape are right), but its leaf does not reproduce the on-chain root.
-      const byAnyWitness = sponsoredRail.policy.witnesses[0]!
-      const forgedPolicy = {
-        ...sponsoredRail.policy,
-        witnesses: [{ ...byAnyWitness, entry: { ...byAnyWitness.entry, max_gas_limit: 1n } }],
-      }
-      const payload = await buildClaimSponsorPayload({
-        fpcAddress: fpc.fpcAddress,
-        fpcArtifact: fpc.fpcArtifact,
-        railId: sponsoredRail.railId,
-        policy: forgedPolicy,
-        user: user.getAddress(),
-        innerCalls: [await noopCall()],
-      })
+  /** The registry's `update`, which replaces the class of the contract that calls it. */
+  const classUpdate = async () => {
+    const registry = Contract.at(
+      ProtocolContractAddress.ContractInstanceRegistry,
+      ContractInstanceRegistryArtifact,
+      wallet,
+    )
+    const other = (await wallet.node.getContract(token.address))!.originalContractClassId
+    return (await registry.methods.update!(other).request()).calls[0]!
+  }
 
-      await expect(wallet.sendTx(payload, sendOpts())).rejects.toThrow(
-        /invalid policy merkle proof/i,
+  it.each<[string, () => Promise<FunctionCall>, RegExp]>([
+    ["an update of the FPC's own class", classUpdate, /public call to the instance registry/],
+    [
+      "a public call into the FPC",
+      async () => FunctionCall.from({ ...(await publicCall()), to: fpc.fpcAddress }),
+      /public call into the FPC/,
+    ],
+  ])(
+    "refuses %s, which the batch would make as the FPC",
+    async (_, call, refusal) => {
+      await expect(wallet.sendTx(await sponsorOf([await call()]), sendOpts())).rejects.toThrow(
+        refusal,
       )
     },
     TIMEOUT,
@@ -486,7 +478,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
         railId: sponsoredRail.railId,
-        policy: sponsoredRail.policy,
         user: user2.getAddress(),
         innerCalls: [call],
         intentHashes: [intentHash],

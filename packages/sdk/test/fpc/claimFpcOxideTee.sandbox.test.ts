@@ -29,10 +29,9 @@ import {
   buildClaimSubscribePayload,
   computeIntentsOnlyAuthWitHash,
   padIntentHashes,
-  type ClaimFpcRailPolicy,
-  type ClassWitnessInput,
+  type ClaimFpcRail,
 } from "../../src/feePaymentMethod/index.js"
-import { claimFpcSpendable, claimSponsorOf } from "../../src/services/claimFpc/claimSponsor.js"
+import { claimFpcSpendable } from "../../src/services/claimFpc/claimSponsor.js"
 import {
   buildSponsoredTeeOperation,
   type SponsoredTeeOperationArgs,
@@ -74,11 +73,12 @@ import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import {
   AZTEC,
   type ClaimFPCFixture,
-  classWitnessFor,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
   fixtureRail,
+  fixtureSponsor,
   nameClaimGate,
+  openRailSpec,
   TEST_RAIL_REGISTERED,
   setupClaimFPC,
   txFeeLimit,
@@ -89,7 +89,6 @@ import {
   setupRelease,
 } from "../utils/claimFpc/releaseFixture.js"
 import { relayBalanceOf, type RelayFixture } from "../utils/relay/relayFixture.js"
-import { exitRailEntries } from "../utils/relay/sponsoredExit.js"
 import { emptyTransferMeta } from "@obsidion/core/constants"
 import { buildTokenOperationCall } from "../../src/services/tee/tokenOperationCall.js"
 import { planWithdrawal } from "../../src/services/withdrawal/planWithdrawal.js"
@@ -123,14 +122,10 @@ type Escrow = {
   keys: Awaited<ReturnType<typeof derivePaylinkKeys>>
   instance: ContractInstanceWithAddress
   contract: Contract
-  classWitness: ClassWitnessInput
 }
 
 /** What differs between the suite's batches. A batch with no resolver spends the user's own notes. */
-type Batch = Pick<
-  SponsoredTeeOperationArgs,
-  "operations" | "buildOperationCall" | "operationClassWitnesses"
-> &
+type Batch = Pick<SponsoredTeeOperationArgs, "operations" | "buildOperationCall"> &
   Partial<
     Pick<
       SponsoredTeeOperationArgs,
@@ -142,13 +137,12 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
   let sandbox: Awaited<ReturnType<typeof setupOxideTokenSandbox>>
   let relay: RelayFixture
   let fpc: ClaimFPCFixture
-  let rail: ClaimFpcRailPolicy
+  let rail: ClaimFpcRail
   let user: ObsidionAccount
   let userAuthProvider: EcdsaK256AlphaAuthProvider
   let accountContract: Contract
   let paylinkArtifact: ContractArtifact
   let emailArtifact: ContractArtifact
-  let accountWitness: ClassWitnessInput
   let userSpendResolver: SpendMetadataResolver
 
   const PAYLINK_AMOUNT = 10n ** 18n
@@ -180,7 +174,6 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
         railId: rail.railId,
-        policy: rail.policy,
         user: userAddr,
         tokenContract: tokenContract as unknown as Contract,
         signer: teeSigner,
@@ -190,7 +183,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
               resolveSpendMetadata: userSpendResolver,
               resolveDepositSpendMetadata: await user.makeDepositSpendMetadataResolver(),
             }),
-        accountCall: { call: authCall, classWitness: accountWitness },
+        accountCall: authCall,
         intentHashes: intents,
         combinedAuthWitness: await userAuthProvider.createAuthWit(
           await intentsAuthWitHash(user, intents),
@@ -223,7 +216,6 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       keys,
       instance,
       contract: Contract.at(instance.address, artifact, wallet),
-      classWitness: await classWitnessFor(instance),
     }
   }
 
@@ -249,7 +241,6 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         { kind: "outerCall", interaction: deposit, additionalScopes: [escrow.instance.address] },
       ],
       buildOperationCall,
-      operationClassWitnesses: [escrow.classWitness],
       teeUnsignedInteractions: [await linkAnnounce(wallet, contractService)],
     })
   }
@@ -274,7 +265,6 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         depositTxHash,
         escrow.keys,
       ),
-      operationClassWitnesses: [escrow.classWitness],
     })
   }
 
@@ -295,23 +285,14 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
 
     const accountArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest)
     accountContract = Contract.at(user.getAddress(), accountArtifact, wallet)
-    accountWitness = await classWitnessFor(await user.getContractInstance())
 
     paylinkArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkDirect)
     emailArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkEmail)
 
-    // The rail of a registered user: any call, and the release a burn's batch requests.
     relay = await setupRelease(sandbox)
-    const config = await makeTestClaimFpcConfig(
-      [
-        {
-          name: TEST_RAIL_REGISTERED,
-          gate: "nameClaim",
-          entries: await exitRailEntries([relay.oxideWithdrawer]),
-        },
-      ],
-      { relayLedger: relay.ledger.address },
-    )
+    const config = await makeTestClaimFpcConfig([openRailSpec()], {
+      relayLedger: relay.ledger.address,
+    })
     fpc = await setupClaimFPC(
       wallet,
       sandbox.accounts[0]!,
@@ -337,10 +318,8 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
         railId: rail.railId,
-        policy: rail.policy,
         user: userAddr,
         innerCalls: [authorizeCall],
-        classWitnesses: [accountWitness],
         combinedAuthWitness: await userAuthProvider.createAuthWit(
           await intentsAuthWitHash(user, []),
         ),
@@ -475,7 +454,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         contractService,
         teeSigner,
       )
-      const sponsor = claimSponsorOf(rail, fpc.fpcAddress, fpc.fpcArtifact)
+      const sponsor = fixtureSponsor(fpc, TEST_RAIL_REGISTERED)
       const balBeforeShort = await userBalance()
       const shortUntil = BigInt((await getChainTimestamp(node)) + 30)
       const shortParams = await paylinkService.createSponsoredPaylink(
@@ -537,7 +516,6 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         return sendSponsored([intentHash], {
           operations: [op],
           buildOperationCall: buildTokenOpCall,
-          operationClassWitnesses: [undefined],
           withdrawalExecutor: EthAddress.fromString(
             sandbox.oxideStack.l1Deployment.multiStepExecutor,
           ),
@@ -570,7 +548,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
           authwitNonce: Fr.random(),
         },
         await releasedWithdrawal(sandbox, relay),
-        claimSponsorOf(rail, fpc.fpcAddress, fpc.fpcArtifact),
+        fixtureSponsor(fpc, TEST_RAIL_REGISTERED),
       )
       const burnTx = await sponsoredTokenOp(withdrawal)
       expect(afterTransfer - (await userBalance())).toBe(PAYLINK_AMOUNT)

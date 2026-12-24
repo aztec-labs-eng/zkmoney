@@ -26,7 +26,7 @@ import {
 } from "@obsidion/l1-contracts/multi_step/index.js"
 import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { AcrossAdapterAbi } from "@obsidion/l1-contracts/artifacts.js"
-import type { MeasuredRelease } from "@obsidion/l1-contracts/relay_gas.js"
+import { daiPayoutRelease, type MeasuredRelease } from "@obsidion/l1-contracts/relay_gas.js"
 import type { WithdrawOperation } from "@oxide/oxide-client/l2_operations.js"
 import { decodeFunctionData, getAddress, isAddressEqual, type Address, type Hex } from "viem"
 import { encodeWithdrawalMemo } from "../../services/withdrawal/withdrawalMemo.js"
@@ -68,7 +68,7 @@ export interface ExecutorBridgeOutArgs extends Omit<ExecutorBridgeOutTerms, "ref
 export interface ExecutorBridgeOut {
   operation: WithdrawOperation
   payload: MultiStepPayload
-  /** The release the route was measured as: a USDT bridge-out of mainnet DAI alone. */
+  /** The release the route was measured as: mainnet DAI's, by the token it bridges. */
   measured: MeasuredRelease | undefined
 }
 
@@ -106,8 +106,11 @@ export function buildExecutorBridgeOut(
   return {
     operation,
     payload: decodeMultiStepPayload(operation.userPayload),
-    measured:
-      args.token === "USDT" ? measuredRoute(deployment, MAINNET_DAI, "BRIDGE_OUT_USDT") : undefined,
+    measured: measuredRoute(
+      deployment,
+      MAINNET_DAI,
+      daiPayoutRelease({ coin: args.token, bridged: true }),
+    ),
   }
 }
 

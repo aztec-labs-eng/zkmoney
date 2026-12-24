@@ -9,23 +9,18 @@
 import { randomBytes } from "node:crypto"
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
+import { Contract } from "@aztec-labs/aztec.js/contracts"
 import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import { MockSweeperAbi } from "@aztec-relay/l1-contracts"
 import { ClaimFPCContract } from "@obsidion/contracts"
-import { maxGasPayment, splitCalldata } from "@aztec-relay/relay-lib"
-import { encodeFunctionData, toHex, type Hex } from "viem"
+import { maxGasPayment, toRequestRelayCall, type RelayRequestParams } from "@aztec-relay/relay-lib"
+import { encodeFunctionData, toFunctionSelector, toHex, type Address, type Hex } from "viem"
 import {
-  RELAY_LEDGER_CREDIT_FUNCTION,
-  type ClaimFpcRailPolicy,
+  type ClaimFpcRail,
   type ClaimFpcRelayCall,
-  buildClaimFpcPolicy,
   buildClaimFpcRelayCall,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
-  byAddressEntry,
-  byAnyEntry,
-  relayEntry,
-  relayForwarderEntries,
 } from "../../../src/feePaymentMethod/index.js"
 import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import type { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
@@ -42,10 +37,10 @@ import {
   TEST_RAIL_REGISTERED,
   type ClaimFPCFixture,
   fixtureRail,
-  getClaimFPCArtifact,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
   nameClaimGate,
+  openRailSpec,
   setupClaimFPC,
 } from "../../utils/claimFpc/claimFpcFixture.js"
 import {
@@ -61,11 +56,12 @@ import {
 } from "../../utils/relay/relayFixture.js"
 import { BOOTSTRAP_PK, NAME_HASH, feeLimitOf, s, setupClaimFpcSuite, txHashOf } from "./suite.js"
 
-/** The gas limit the tests ask for a sweep, and the most the rail's policy lets one ask. */
+/** The gas limit the tests ask for a sweep. */
 const SWEEP_GAS_LIMIT = 100_000n
-const SWEEP_GAS_CAP = 120_000n
 /** What the FPC's relay balance starts with: a few sweeps' worth. */
 const RELAY_BALANCE = 400n * AZTEC
+/** The rail that relays the sweeper's `sweep` and no other L1 call. */
+const SWEEP_RAIL = "sweep-only"
 
 describe("ClaimFPC: relays through aztec-relay (e2e)", () => {
   let wallet: ObsidionWalletTest
@@ -73,7 +69,8 @@ describe("ClaimFPC: relays through aztec-relay (e2e)", () => {
   let relay: RelayFixture
   let fpc: ClaimFPCFixture
   let fpcContract: ClaimFPCContract
-  let rail: ClaimFpcRailPolicy
+  let rail: ClaimFpcRail
+  let sweepRail: ClaimFpcRail
   /** The request the tests follow from its batch to its remainder. */
   let requested: { id: Hex; relay: ClaimFpcRelayCall }
 
@@ -90,10 +87,11 @@ describe("ClaimFPC: relays through aztec-relay (e2e)", () => {
     return BigInt(result as bigint)
   }
 
-  /** A request to sweep a fresh id, priced from L1 now. */
+  /** A request to sweep a fresh id at `sweeper`, priced from L1 now. */
   const sweepRequest = async (
-    on: ClaimFpcRailPolicy = rail,
-  ): Promise<{ id: Hex; relay: ClaimFpcRelayCall }> => {
+    on: ClaimFpcRail = rail,
+    sweeper: Address = relay.sweeper,
+  ): Promise<{ id: Hex; params: RelayRequestParams; relay: ClaimFpcRelayCall }> => {
     const id = toHex(randomBytes(32))
     const price = priceRelay(await readRelayQuoteInputs(relay.l1, relay.rollup), {
       waitsForProof: false,
@@ -101,7 +99,7 @@ describe("ClaimFPC: relays through aztec-relay (e2e)", () => {
     })
     const params = buildRelayParams(
       {
-        to: relay.sweeper,
+        to: sweeper,
         data: encodeFunctionData({ abi: MockSweeperAbi, functionName: "sweep", args: [id] }),
       },
       {
@@ -112,6 +110,7 @@ describe("ClaimFPC: relays through aztec-relay (e2e)", () => {
     )
     return {
       id,
+      params,
       relay: await buildClaimFpcRelayCall({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
@@ -121,25 +120,23 @@ describe("ClaimFPC: relays through aztec-relay (e2e)", () => {
     }
   }
 
-  const sponsor = (innerCalls: FunctionCall[], charge = 0n) =>
+  const sponsor = (innerCalls: FunctionCall[], charge = 0n, on = rail) =>
     buildClaimSponsorPayload({
       fpcAddress: fpc.fpcAddress,
       fpcArtifact: fpc.fpcArtifact,
-      railId: rail.railId,
-      policy: rail.policy,
+      railId: on.railId,
       user: user.getAddress(),
       innerCalls,
       charge,
     })
 
-  /** The user's first batch on the rail: it opens the allowance and carries `innerCalls`. */
-  const subscribe = async (innerCalls: FunctionCall[], charge: bigint) => {
+  /** The user's first batch on a rail: it opens the allowance and carries `innerCalls`. */
+  const subscribe = async (innerCalls: FunctionCall[], charge: bigint, on = rail) => {
     const { witness } = await makeNameClaimWitness(user.getAddress(), NAME_HASH, BOOTSTRAP_PK)
     return buildClaimSubscribePayload({
       fpcAddress: fpc.fpcAddress,
       fpcArtifact: fpc.fpcArtifact,
-      railId: rail.railId,
-      policy: rail.policy,
+      railId: on.railId,
       user: user.getAddress(),
       innerCalls,
       charge,
@@ -152,41 +149,24 @@ describe("ClaimFPC: relays through aztec-relay (e2e)", () => {
     ;({ wallet, user } = s)
     relay = await setupRelay(wallet, s.admin, s.sponsoredFeePaymentMethod)
 
-    // The rail of a deployment that relays: any call, the FPC's relay forwarders, the one L1
-    // function they may request, and the ledger's `credit`, which returns a remainder.
-    const fpcArtifact = await getClaimFPCArtifact()
-    const sweep = splitCalldata(
-      encodeFunctionData({
-        abi: MockSweeperAbi,
-        functionName: "sweep",
-        args: [toHex(0, { size: 32 })],
-      }),
-    )
+    const sweep = MockSweeperAbi.find((item) => item.type === "function" && item.name === "sweep")!
     fpc = await setupClaimFPC(
       wallet,
       s.admin,
       s.sponsoredFeePaymentMethod,
       await makeTestClaimFpcConfig(
         [
-          {
-            name: TEST_RAIL_REGISTERED,
-            gate: "nameClaim",
-            entries: [
-              byAnyEntry(),
-              ...(await relayForwarderEntries(fpcArtifact)),
-              relayEntry(relay.sweeper, sweep.selector, SWEEP_GAS_CAP),
-              await byAddressEntry(
-                relay.ledger.address,
-                relay.ledgerArtifact,
-                RELAY_LEDGER_CREDIT_FUNCTION,
-              ),
-            ],
-          },
+          openRailSpec(),
+          openRailSpec({
+            name: SWEEP_RAIL,
+            relay: { target: relay.sweeper, selector: toFunctionSelector(sweep) },
+          }),
         ],
         { relayLedger: relay.ledger.address },
       ),
     )
     rail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
+    sweepRail = fixtureRail(fpc, SWEEP_RAIL)
     fpcContract = ClaimFPCContract.at(fpc.fpcAddress, fpc.fpcArtifact, wallet)
     // The relayer skips the requests mined before its first poll.
     await relay.pollRelayer()
@@ -303,22 +283,40 @@ describe("ClaimFPC: relays through aztec-relay (e2e)", () => {
   )
 
   it(
-    "refuses a relay whose leaf is not in the rail's policy",
+    "refuses a call of the ledger's own request function",
     async () => {
-      // A leaf of a policy the rail never committed: the same entries, with a higher gas cap.
-      const sweep = rail.policy.witnesses.find(({ entry }) => entry.max_gas_limit > 0n)!.entry
-      const forged = await buildClaimFpcPolicy(
-        rail.policy.witnesses.map(({ entry }) =>
-          entry === sweep ? { ...entry, max_gas_limit: entry.max_gas_limit * 100n } : entry,
-        ),
-        relay.ledger.address,
-      )
-      const { relay: call } = await sweepRequest({ ...rail, policy: forged })
+      // The ledger debits its caller. A batch calls it as the FPC, so a request that skips the
+      // FPC's own relay function would be charged to nobody's allowance.
+      const { method, args } = toRequestRelayCall((await sweepRequest()).params)
+      const direct = Contract.at(relay.ledger.address, relay.ledgerArtifact, wallet).methods
+      const call = (await direct[method]!(...args).request()).calls[0]!
 
-      await expect(
-        wallet.sendTx(await sponsor([call.call], call.charge), sendOpts()),
-      ).rejects.toThrow(/invalid policy merkle proof/i)
+      await expect(wallet.sendTx(await sponsor([call]), sendOpts())).rejects.toThrow(
+        /relay ledger call other than credit/,
+      )
     },
     TIMEOUT,
+  )
+
+  it(
+    "refuses every other L1 call on a rail that relays one",
+    async () => {
+      const named = await sweepRequest(sweepRail)
+      await wallet.sendTx(
+        await subscribe([named.relay.call], named.relay.charge, sweepRail),
+        sendOpts(),
+      )
+
+      // The same function of another contract. The wallet refuses to build it, so the request is
+      // priced for the open rail and carried to the limited one.
+      const other = await sweepRequest(
+        { ...rail, railId: sweepRail.railId },
+        "0x00000000000000000000000000000000deadbeef",
+      )
+      await expect(
+        wallet.sendTx(await sponsor([other.relay.call], other.relay.charge, sweepRail), sendOpts()),
+      ).rejects.toThrow(/rail does not relay this call/)
+    },
+    TIMEOUT * 2,
   )
 })

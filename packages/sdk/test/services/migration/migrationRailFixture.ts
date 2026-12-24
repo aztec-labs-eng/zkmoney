@@ -7,17 +7,9 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import { TxExecutionResult, TxStatus, type TxHash } from "@aztec-labs/stdlib/tx"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
-import type { Address } from "viem"
 import { vi } from "vitest"
-import {
-  buildClaimFpcPolicy,
-  claimFpcBatchTerms,
-} from "../../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
-import {
-  byAnyEntry,
-  relayEntry,
-  relayForwarderEntries,
-} from "../../../src/feePaymentMethod/claimFpc/policyEntries.js"
+import type { L1Function } from "../../../src/feePaymentMethod/claimFpc/claimFpcConfig.js"
+import { claimFpcBatchTerms } from "../../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
 import { priceRelay, type RelayQuoteInputs } from "../../../src/relay/relayQuote.js"
 import { relayDeadline } from "../../../src/relay/relayRequest.js"
 import {
@@ -29,6 +21,7 @@ import type {
   MigrationGateWitness,
   UpgradeRailContext,
 } from "../../../src/services/migration/metadataMigration.js"
+import { makeTestClaimFpcConfig, openRailSpec } from "../../utils/claimFpc/testClaimFpcConfig.js"
 
 export type Receipt = { status: TxStatus; executionResult?: TxExecutionResult }
 export const DROPPED: Receipt = { status: TxStatus.DROPPED }
@@ -55,7 +48,6 @@ export const DEADLINE = Number(relayDeadline(CHAIN_NOW))
 export const USER = AztecAddress.fromNumberUnsafe(2)
 
 const FPC = AztecAddress.fromNumberUnsafe(0xf9c)
-const LEDGER = AztecAddress.fromNumberUnsafe(0x1ed9e7)
 const ROLLUP = `0x${"aa".repeat(20)}`
 
 const INPUTS: RelayQuoteInputs = {
@@ -90,38 +82,28 @@ export const GATE: MigrationGateWitness = {
   claimSig: new Uint8Array(64).fill(7),
 }
 
-/** An L1 function a rail relays, up to a gas cap. */
-export interface RelayedFunction {
-  to: Address
-  selector: number
-  cap: bigint
-}
-
 /**
- * Rail `railId`, whose policy relays only `relayed`: a request for any other L1 function is refused
- * before anything is sent. Each send takes the next hash, starting at `firstHash`, and leaves the
- * account an allowance note on its rail. A hash has no receipt until the test gives it one.
+ * Rail `railId`. Naming the one L1 function it relays makes a test fail on a request for any other.
+ * Each send takes the next hash, starting at `firstHash`, and leaves the account an allowance note
+ * on its rail. A hash has no receipt until the test gives it one.
  */
-export async function migrationRailFixture(
-  relayed: RelayedFunction[],
-  { railId = 3, firstHash = 1 }: { railId?: number; firstHash?: number } = {},
-) {
+export async function migrationRailFixture({
+  relay,
+  railId = 3,
+  firstHash = 1,
+}: { relay?: L1Function; railId?: number; firstHash?: number } = {}) {
   const fpcArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.claimFpc)
+  const { config } = await makeTestClaimFpcConfig([openRailSpec()])
   const price = priceRelay(INPUTS, { waitsForProof: false, withLatencyTip: false })
-  /** Rail `id` of the same FPC, which relays only `functions`. */
-  const railOf = async (id: number, functions: RelayedFunction[]): Promise<UpgradeRailContext> => ({
+  /** Rail `id` of the same FPC, which relays the same calls. */
+  const railOf = (id: number): UpgradeRailContext => ({
     fpcAddress: FPC,
     fpcArtifact,
+    config,
     railId: id,
+    name: `rail-${id}`,
     gate: "migration",
-    policy: await buildClaimFpcPolicy(
-      [
-        byAnyEntry(),
-        ...(await relayForwarderEntries(fpcArtifact)),
-        ...functions.map(({ to, selector, cap }) => relayEntry(to, selector, cap)),
-      ],
-      LEDGER,
-    ),
+    ...(relay ? { relay } : {}),
     allowance: 10n ** 24n,
     refillPeriod: 604_800n,
     maxAztecPerGas: price.maxAztecPerGas * 4n,
@@ -130,7 +112,7 @@ export async function migrationRailFixture(
     maxLatencyTip: 0n,
     user: USER,
   })
-  const rail = await railOf(railId, relayed)
+  const rail = railOf(railId)
   const chain = {
     /** The rails on which the account holds an allowance note. */
     held: new Set<number>(),

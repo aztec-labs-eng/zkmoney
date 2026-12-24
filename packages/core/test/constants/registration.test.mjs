@@ -1,12 +1,22 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { goldenTicketQuote, registrationFloor } from "../../dist/constants/index.js"
+import {
+  goldenTicketQuote,
+  registrationFloor,
+  registrationTagPrice,
+} from "../../dist/constants/index.js"
 
 const dai = (n) => BigInt(Math.round(n * 100)) * 10n ** 16n
 
 test("the floor is the fee plus the minimum", () => {
   assert.equal(registrationFloor({ min: dai(9.5), fee: dai(4.9) }), dai(14.4))
   assert.equal(registrationFloor({ min: dai(4.4), fee: dai(0.5) }), dai(4.9))
+})
+
+test("a tag's price is what its signed fee carries above the 0.5 every registration pays", () => {
+  assert.equal(registrationTagPrice(dai(4.25)), dai(3.75))
+  assert.equal(registrationTagPrice(dai(0.5)), 0n)
+  assert.equal(registrationTagPrice(0n), 0n)
 })
 
 const DEDUCTIONS = {

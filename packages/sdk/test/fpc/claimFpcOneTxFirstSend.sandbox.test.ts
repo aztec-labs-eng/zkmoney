@@ -18,8 +18,7 @@ import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/c
 import { keccak256, toBytes, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import {
-  type ClaimFpcRailPolicy,
-  type ClassWitnessInput,
+  type ClaimFpcRail,
   computeIntentsOnlyAuthWitHash,
   padIntentHashes,
 } from "../../src/feePaymentMethod/index.js"
@@ -36,7 +35,6 @@ import { TIMEOUT, getChainTimestamp } from "../utils/index.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import {
   type ClaimFPCFixture,
-  classWitnessFor,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
   fixtureRail,
@@ -53,13 +51,12 @@ const NAME_HASH = toBytes(keccak256(toBytes("grego-onetx")))
 describe("ClaimFPC one-tx first send (subscribe + TEE op folded)", () => {
   let sandbox: Awaited<ReturnType<typeof setupOxideTokenSandbox>>
   let fpc: ClaimFPCFixture
-  let rail: ClaimFpcRailPolicy
+  let rail: ClaimFpcRail
   let user: ObsidionAccount
   let userAuthProvider: EcdsaK256AlphaAuthProvider
   let accountArtifact: ContractArtifact
   let accountContract: Contract
   let paylinkArtifact: ContractArtifact
-  let accountWitness: ClassWitnessInput
   let userSpendResolver: SpendMetadataResolver
 
   const PAYLINK_AMOUNT = 10n ** 18n
@@ -91,7 +88,6 @@ describe("ClaimFPC one-tx first send (subscribe + TEE op folded)", () => {
 
     accountArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest)
     accountContract = Contract.at(user.getAddress(), accountArtifact, wallet)
-    accountWitness = await classWitnessFor(await user.getContractInstance())
 
     paylinkArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkDirect)
 
@@ -139,7 +135,6 @@ describe("ClaimFPC one-tx first send (subscribe + TEE op folded)", () => {
       })
       await wallet.registerSender(instance.address)
       const escrow = Contract.at(instance.address, paylinkArtifact, wallet)
-      const paylinkWitness = await classWitnessFor(instance)
 
       const pull = tokenContract.methods.transfer!(
         userAddr,
@@ -170,7 +165,6 @@ describe("ClaimFPC one-tx first send (subscribe + TEE op folded)", () => {
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
           railId: rail.railId,
-          policy: rail.policy,
           user: userAddr,
           tokenContract: tokenContract as unknown as Contract,
           signer: teeSigner,
@@ -184,8 +178,7 @@ describe("ClaimFPC one-tx first send (subscribe + TEE op folded)", () => {
           buildOperationCall,
           resolveSpendMetadata: userSpendResolver,
           resolveDepositSpendMetadata: await user.makeDepositSpendMetadataResolver(),
-          operationClassWitnesses: [paylinkWitness],
-          accountCall: { call: authorizeCall, classWitness: accountWitness },
+          accountCall: authorizeCall,
           intentHashes: [pullIntent],
           combinedAuthWitness: combinedWitness,
           gate: nameClaimGate(witness),

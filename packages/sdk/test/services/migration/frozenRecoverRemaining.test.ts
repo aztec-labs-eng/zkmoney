@@ -25,8 +25,7 @@ afterEach(() => {
 })
 
 describe("the gas limit of a refund of notes", () => {
-  const { MIGRATION_FROZEN_NOTES_ONE_NOTE, MIGRATION_FROZEN_NOTES_TEN_NOTES, MIGRATION_CAP } =
-    RELAY_GAS_LIMITS
+  const { MIGRATION_FROZEN_NOTES_ONE_NOTE, MIGRATION_FROZEN_NOTES_TEN_NOTES } = RELAY_GAS_LIMITS
 
   it.each([
     [1, MIGRATION_FROZEN_NOTES_ONE_NOTE],
@@ -44,11 +43,6 @@ describe("the gas limit of a refund of notes", () => {
 
     expect(eleven - MIGRATION_FROZEN_NOTES_TEN_NOTES).toBeGreaterThanOrEqual(slope)
     expect(twenty - eleven).toBe(9n * (eleven - MIGRATION_FROZEN_NOTES_TEN_NOTES))
-    expect(twenty).toBeLessThan(MIGRATION_CAP)
-  })
-
-  it("never passes the most the rail lets a refund set", () => {
-    expect(migrationRefundGasLimit("note", 10_000)).toBe(MIGRATION_CAP)
   })
 })
 

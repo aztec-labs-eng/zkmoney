@@ -44,7 +44,7 @@ export interface MigrationSavedOperation {
   payoutToken: `0x${string}`
   /** The refund calldata, proof included. */
   calldata: `0x${string}`
-  /** `L1OperationCondition`: its kind and, for a balance condition, its token and recipient. */
+  /** When a relayer could run it: the condition's kind and, for a balance condition, its token and recipient. */
   condition: { kind: number; token: `0x${string}`; recipient: `0x${string}` }
 }
 

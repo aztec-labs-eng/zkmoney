@@ -8,7 +8,6 @@ import { EntryPointAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { CANONICAL_ENTRY_POINT_V08 } from "@obsidion/l1-contracts/entrypoint.js"
 import type { UserRecordArg } from "@obsidion/l1-contracts/account_metadata_registry.js"
 import type { WebAuthnAuthArg } from "@obsidion/l1-contracts/account.js"
-import { RELAY_GAS_LIMITS } from "@obsidion/l1-contracts/relay_gas_limits.js"
 import {
   encodeAbiParameters,
   encodeEventTopics,
@@ -18,6 +17,7 @@ import {
   type Address,
   type Hex,
 } from "viem"
+import type { L1Function } from "../../../src/feePaymentMethod/claimFpc/claimFpcConfig.js"
 import {
   checkRecordUpdate,
   MIGRATION_RELAY_EXPIRY_MARGIN_MS,
@@ -30,14 +30,7 @@ import {
   type MetadataMigrationSource,
   type SaveAccountUpdate,
 } from "../../../src/services/migration/MetadataMigrationService.js"
-import {
-  CHECKPOINTED,
-  DEADLINE,
-  GATE,
-  migrationRailFixture,
-  USER,
-  type RelayedFunction,
-} from "./migrationRailFixture.js"
+import { CHECKPOINTED, DEADLINE, GATE, migrationRailFixture, USER } from "./migrationRailFixture.js"
 
 const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as Address
 const field = (n: number) => `0x${n.toString(16).padStart(64, "0")}` as Hex
@@ -52,13 +45,12 @@ export const REGISTERED_RAIL = 2
 export const LIVE_UNTIL = DEADLINE * 1000 + MIGRATION_RELAY_EXPIRY_MARGIN_MS
 /** The first L1 second at which that request counts as ended. */
 export const ENDED_AT = LIVE_UNTIL + 1000
-/** The EntryPoint call that runs an account's record update, as both rails relay it. */
-export const HANDLE_OPS: RelayedFunction = {
-  to: CANONICAL_ENTRY_POINT_V08,
-  selector: Number(
-    toFunctionSelector(EntryPointAbi.find((f) => f.type === "function" && f.name === "handleOps")!),
+/** The EntryPoint call that runs an account's record update. */
+const HANDLE_OPS: L1Function = {
+  target: CANONICAL_ENTRY_POINT_V08,
+  selector: toFunctionSelector(
+    EntryPointAbi.find((f) => f.type === "function" && f.name === "handleOps")!,
   ),
-  cap: RELAY_GAS_LIMITS.RECORD_UPDATE_CAP,
 }
 
 const passkey = { qx: field(31), qy: field(32) }
@@ -81,8 +73,8 @@ const NO_SOURCE = {
 export async function accountUpdateFixture({
   rail,
 }: { rail?: Awaited<ReturnType<typeof migrationRailFixture>> } = {}) {
-  const shared = rail ?? (await migrationRailFixture([HANDLE_OPS], { railId: MIGRATION_RAIL }))
-  const registered = await shared.railOf(REGISTERED_RAIL, [HANDLE_OPS])
+  const shared = rail ?? (await migrationRailFixture({ relay: HANDLE_OPS, railId: MIGRATION_RAIL }))
+  const registered = shared.railOf(REGISTERED_RAIL)
   const destination: MetadataDestination = {
     chainId: 31337n,
     rollupVersion: 5n,

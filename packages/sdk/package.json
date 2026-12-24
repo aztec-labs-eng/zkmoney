@@ -11,6 +11,12 @@
       "import": "./dist/index.js",
       "require": "./dist/index.js"
     },
+    "./claim-fpc": {
+      "source": "./src/claimFpc.ts",
+      "types": "./dist/claimFpc.d.ts",
+      "import": "./dist/claimFpc.js",
+      "require": "./dist/claimFpc.js"
+    },
     "./donation": {
       "source": "./src/donation.ts",
       "types": "./dist/donation.d.ts",

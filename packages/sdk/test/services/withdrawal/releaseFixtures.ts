@@ -2,26 +2,22 @@
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { OXIDE_WITHDRAW_SELECTOR } from "@aztec-relay/oxide/withdraw_args.js"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
-import { RELAY_GAS_LIMITS } from "@obsidion/l1-contracts/relay_gas_limits.js"
 import type { PortalDomain } from "@oxide/oxide-lib/types.js"
 import type { WithdrawalFinalizationData } from "@oxide/oxide-lib/withdrawal_finalization_data.js"
 import { getAddress } from "viem"
 
-import { buildClaimFpcPolicy } from "../../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
-import {
-  byAnyEntry,
-  relayEntry,
-  relayForwarderEntries,
-} from "../../../src/feePaymentMethod/claimFpc/policyEntries.js"
 import type { ObsidionWallet } from "../../../src/obsidion/ObsidionWallet.js"
 import { priceRelay, type RelayQuoteInputs } from "../../../src/relay/relayQuote.js"
 import type { RelayQuote, RelaySponsor } from "../../../src/relay/sponsoredRelays.js"
 import type { ReleaseDeployment } from "../../../src/services/withdrawal/withdrawalRelease.js"
+import {
+  TEST_RAIL_REGISTERED,
+  makeTestClaimFpcConfig,
+  openRailSpec,
+} from "../../utils/claimFpc/testClaimFpcConfig.js"
 
 export const FPC = AztecAddress.fromNumberUnsafe(0xf9c)
-export const LEDGER = AztecAddress.fromNumberUnsafe(0x1ed9e7)
 export const L2_TOKEN = AztecAddress.fromBigIntUnsafe(10n)
 export const PORTAL = getAddress(`0x${"11".repeat(20)}`)
 export const WITHDRAWER = getAddress(`0x${"0d".repeat(20)}`)
@@ -51,22 +47,16 @@ export const deployment: ReleaseDeployment = {
   feeJar: JAR,
 }
 
-const fpcArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.claimFpc)
 const price = priceRelay(inputs, { waitsForProof: true, withLatencyTip: true })
 
-/** A rail that relays a release up to the cap, with room above the fixture's quote. */
+/** A rail that relays any L1 call, with room above the fixture's quote. */
 export const sponsor: RelaySponsor = {
   fpcAddress: FPC,
-  fpcArtifact,
+  fpcArtifact: await getHardcodedArtifact(DEFAULT_CONTRACTS.claimFpc),
+  config: (await makeTestClaimFpcConfig([openRailSpec()])).config,
   railId: 1,
-  policy: await buildClaimFpcPolicy(
-    [
-      byAnyEntry(),
-      ...(await relayForwarderEntries(fpcArtifact)),
-      relayEntry(WITHDRAWER, OXIDE_WITHDRAW_SELECTOR, RELAY_GAS_LIMITS.WITHDRAWAL_CAP),
-    ],
-    LEDGER,
-  ),
+  name: TEST_RAIL_REGISTERED,
+  gate: "registration",
   allowance: 10n ** 24n,
   refillPeriod: 86_400n,
   maxAztecPerGas: price.maxAztecPerGas * 4n,

@@ -3,6 +3,7 @@
 import { WalletError } from "@obsidion/core/errors"
 import { adapters, withdrawalRoute } from "@obsidion/l1-contracts/multi_step/index.js"
 import type { LaneBuilder, Step } from "@obsidion/l1-contracts/multi_step/index.js"
+import { MAINNET_CHAIN_ID } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { MAINNET_STEAKUSDC, MAINNET_SUSDS } from "@obsidion/l1-contracts/relay_gas.js"
 import type { MeasuredRelease } from "@obsidion/l1-contracts/relay_gas.js"
 import { isAddressEqual } from "viem"
@@ -105,7 +106,10 @@ const MEASURED_SWAPS: readonly (MeasuredRoute & { from: Address; to: Address })[
   },
 ]
 
-/** The measured release `calls` run as, when they swap a measured vault's shares for another's. */
+/**
+ * The measured release `calls` run as, when they swap a measured vault's shares for another's. On
+ * any other chain the vaults are stand-ins, and their swaps take the larger of the two limits.
+ */
 function measuredSwap(
   from: HoldingRoute,
   to: HoldingRoute,
@@ -115,7 +119,10 @@ function measuredSwap(
   const pair = MEASURED_SWAPS.find(
     (swap) => isAddressEqual(swap.from, a.held.token) && isAddressEqual(swap.to, b.held.token),
   )
-  return holdsMainnetDai(a.base) && holdsMainnetDai(b.base) ? releaseOf(pair, calls) : undefined
+  const measured =
+    holdsMainnetDai(a.base) && holdsMainnetDai(b.base) ? releaseOf(pair, calls) : undefined
+  if (measured !== undefined || a.chainId === MAINNET_CHAIN_ID) return measured
+  return "SWAP_STEAKUSDC_TO_SUSDS"
 }
 
 /**

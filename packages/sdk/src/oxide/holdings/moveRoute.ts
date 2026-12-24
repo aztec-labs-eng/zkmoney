@@ -2,7 +2,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { WalletError } from "@obsidion/core/errors"
-import { MAINNET_DAI } from "@obsidion/l1-contracts/deposit_tokens.js"
+import { MAINNET_CHAIN_ID, MAINNET_DAI } from "@obsidion/l1-contracts/deposit_tokens.js"
 import {
   adapters,
   decodeMultiStepPayload,
@@ -167,14 +167,19 @@ export const releaseOf = (
     ? measured.release
     : undefined
 
-/** The measured release `calls` run as, when they move mainnet DAI into a measured vault or out. */
+/**
+ * The measured release `calls` run as, when they move mainnet DAI into a measured vault or out. On
+ * any other chain the vaults are stand-ins, and their moves take the limits of Sky's.
+ */
 function measuredMove(
-  { base, held }: Pick<HoldingDeployment, "base" | "held">,
+  { chainId, base, held }: Pick<HoldingDeployment, "chainId" | "base" | "held">,
   direction: MoveDirection,
   calls: MoveStep[],
 ): MeasuredRelease | undefined {
   const vault = MEASURED_MOVES.find(([shares]) => isAddressEqual(shares, held.token))?.[1]
-  return holdsMainnetDai(base) ? releaseOf(vault?.[direction], calls) : undefined
+  const measured = holdsMainnetDai(base) ? releaseOf(vault?.[direction], calls) : undefined
+  if (measured !== undefined || chainId === MAINNET_CHAIN_ID) return measured
+  return direction === "in" ? "SAVINGS_ENTRY" : "SAVINGS_EXIT"
 }
 
 /**

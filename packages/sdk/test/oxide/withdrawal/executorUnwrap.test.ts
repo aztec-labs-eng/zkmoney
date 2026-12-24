@@ -67,22 +67,6 @@ describe("buildExecutorUnwrap", () => {
     ).not.toThrow()
   })
 
-  it("names no measured release for a token its gas was not measured with", () => {
-    const built = buildExecutorUnwrap(
-      { ...DEPLOYMENT, token: address("c0") },
-      {
-        from: AztecAddress.fromNumberUnsafe(2),
-        amount: ONE,
-        proverTip: 0n,
-        fee: FEE,
-        recipient: RECIPIENT,
-        recovery: { salt: new Fr(3n), account: address("0a") },
-        nonce: NONCE,
-      },
-    )
-    expect(built.measured).toBe(undefined)
-  })
-
   it("pays the fee jar nothing when the unwrap takes no fee", () => {
     const { payload } = unwrap({ fee: 0n })
 

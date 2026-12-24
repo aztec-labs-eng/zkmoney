@@ -342,7 +342,6 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
           railId: registeredRail.railId,
-          policy: registeredRail.policy,
           user,
           innerCalls: publishCalls,
           gate: nameClaimGate(witness),

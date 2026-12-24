@@ -4,20 +4,19 @@
  */
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import type { ContractArtifact, FunctionCall } from "@aztec-labs/stdlib/abi"
-import { splitCalldata } from "@aztec-relay/relay-lib"
+import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import { ensureContractRegisteredInPXE, getRelayLedgerArtifact } from "@obsidion/contracts"
 import { zeroAddress, zeroHash, type Address, type Hex } from "viem"
 
 import { WalletError } from "@obsidion/core/errors"
+import type { ClaimFpcRail } from "../feePaymentMethod/claimFpc/claimFpcConfig.js"
 import {
   buildClaimFpcRelayCall,
-  claimFpcRelayLeaf,
   ClaimFpcRelayRefusedError,
-  type ClaimFpcRelayRail,
   type ClaimFpcRelayRefusal,
 } from "../feePaymentMethod/claimFpc/relayCall.js"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+import type { DeployedClaimFpc } from "../services/claimFpc/claimSponsor.js"
 import {
   priceRelay,
   readRelayQuoteInputs,
@@ -102,14 +101,11 @@ const fitted = (offer: bigint, least: bigint, cap: bigint): bigint =>
   least <= cap ? min(offer, cap) : offer
 
 /** The rail a request rides, on the FPC that carries it. */
-export type RelaySponsor = ClaimFpcRelayRail & {
-  fpcAddress: AztecAddress
-  fpcArtifact: ContractArtifact
-}
+export type RelaySponsor = ClaimFpcRail & DeployedClaimFpc
 
 /**
  * What a request for `relay` on `sponsor`'s rail offers at `quote`: the latest deadline, the L1
- * fees read now with room to rise, and more gas and tip with each attempt, up to the rail's caps.
+ * fees read now with room to rise up to the rail's caps, and more gas and tip with each attempt.
  */
 export function relayRequestOptions(
   sponsor: RelaySponsor,
@@ -121,12 +117,8 @@ export function relayRequestOptions(
   const waitsForProof = relay.precondition !== undefined
   const price = priceRelay(quote.inputs, { waitsForProof, withLatencyTip })
   const least = relayerPrice(quote.inputs, { withLatencyTip })
-  const { selector } = splitCalldata(relay.call.data)
-  const leaf = claimFpcRelayLeaf(sponsor.policy, relay.call.to, selector)
   return {
-    gasLimit: leaf
-      ? min(raised(relay.gasLimit, attempt, RETRY_GAS_STEP), leaf.entry.max_gas_limit)
-      : relay.gasLimit,
+    gasLimit: raised(relay.gasLimit, attempt, RETRY_GAS_STEP),
     price: {
       maxAztecPerGas: fitted(price.maxAztecPerGas, least.maxAztecPerGas, sponsor.maxAztecPerGas),
       maxPriorityAztecPerGas: fitted(
@@ -174,23 +166,34 @@ export async function planSponsoredRelays(
   }
 }
 
+/** Room for a sponsored batch's own L2 fee, in AZTEC base units: mainnet's is 2 to 4 AZTEC. */
+const BATCH_FEE_ROOM = 5n * 10n ** 18n
+
 /**
- * About what a request will charge the allowance at `quote`, for a flow that checks the allowance
- * before it can build the call. It leaves out the call's args, a few percent of the charge.
+ * The most a batch with one request will charge the allowance at `quote`, for a flow that checks
+ * the allowance before it can build the call: a twentieth covers the call's args.
  */
 export function estimateRelayCharge(
   quote: RelayQuote,
-  { gasLimit, waitsForProof }: { gasLimit: bigint; waitsForProof: boolean },
+  {
+    gasLimit,
+    waitsForProof,
+    latencyTip,
+  }: { gasLimit: bigint; waitsForProof: boolean; latencyTip?: bigint },
 ): bigint {
   const call = { to: zeroAddress, data: "0x00000000" } as const
+  const deadline = relayDeadline(quote.chainNow)
+  const withLatencyTip = latencyTip !== undefined
   const params = buildRelayParams(call, {
     gasLimit,
-    price: priceRelay(quote.inputs, { waitsForProof, withLatencyTip: false }),
-    deadline: relayDeadline(quote.chainNow),
+    price: priceRelay(quote.inputs, { waitsForProof, withLatencyTip }),
+    deadline,
     precondition: waitsForProof ? { message: zeroHash } : undefined,
+    latency: withLatencyTip ? { tip: latencyTip, deadline } : undefined,
     salt: zeroHash,
   })
-  return identifyRelayRequest(AztecAddress.ZERO, params).maxCost
+  const { maxCost } = identifyRelayRequest(AztecAddress.ZERO, params)
+  return maxCost + maxCost / 20n + BATCH_FEE_ROOM
 }
 
 /** The refusals that pass once L1 gas is cheaper. */
@@ -207,20 +210,24 @@ export function relayRefusal(error: unknown): unknown {
     : error
 }
 
-/** The quote read now, with the rail's RelayLedger registered in the PXE: the FPC's relay calls call into it. */
+/** Registers the FPC's RelayLedger in the PXE: the FPC's relay calls call into it. */
+export async function registerRelayLedger(
+  wallet: Pick<ObsidionWallet, "pxe" | "node">,
+  sponsor: Pick<RelaySponsor, "config">,
+): Promise<void> {
+  const { relay_ledger } = sponsor.config
+  await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, relay_ledger, getRelayLedgerArtifact)
+}
+
+/** The quote read now, with the FPC's RelayLedger registered in the PXE. */
 export async function readSponsoredRelayQuote(
   wallet: Pick<ObsidionWallet, "pxe" | "node">,
   l1: Parameters<typeof readRelayQuote>[1],
-  sponsor: Pick<RelaySponsor, "policy">,
+  sponsor: Pick<RelaySponsor, "config">,
 ): Promise<RelayQuote> {
   const [quote] = await Promise.all([
     readRelayQuote(wallet.node, l1),
-    ensureContractRegisteredInPXE(
-      wallet.pxe,
-      wallet.node,
-      sponsor.policy.relayLedger,
-      getRelayLedgerArtifact,
-    ),
+    registerRelayLedger(wallet, sponsor),
   ])
   return quote
 }

@@ -13,11 +13,7 @@ import type { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import type { WithdrawOperation } from "@oxide/oxide-client/l2_operations.js"
 
-import {
-  buildClaimFpcPolicy,
-  buildClaimSponsorPayload,
-} from "../../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
-import { byAnyEntry } from "../../../src/feePaymentMethod/claimFpc/policyEntries.js"
+import { buildClaimSponsorPayload } from "../../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
 import { buildIntentCapsule } from "../../../src/feePaymentMethod/claimFpc/sponsoredCall.js"
 import { buildSponsoredTeeOperation } from "../../../src/services/tee/sponsoredTeeOperation.js"
 import {
@@ -26,7 +22,6 @@ import {
 } from "../../../src/services/withdrawal/withdrawalRelease.js"
 import {
   FPC,
-  LEDGER,
   deployment,
   quote,
   sponsor,
@@ -37,7 +32,7 @@ const interaction = (name: string) => ({ request: async () => ({ calls: [{ name 
 
 const addr = (n: number) => AztecAddress.fromNumberUnsafe(n)
 const EXECUTOR = EthAddress.fromNumber(0xe0)
-const ACCOUNT_CALL = { call: { name: "authorize_intents" }, classWitness: { leaf: 0 } }
+const ACCOUNT_CALL = { name: "authorize_intents" }
 
 const burn: WithdrawOperation = {
   kind: "withdraw",
@@ -56,7 +51,6 @@ function released(gasLimit = 300_000n): ReleasedWithdrawal {
 
 interface Assembled {
   innerCalls: { name: string; to?: AztecAddress }[]
-  classWitnesses: unknown[]
   charge: bigint
 }
 
@@ -74,13 +68,11 @@ async function assemble(over: Record<string, unknown> = {}): Promise<Assembled> 
       fpcAddress: FPC,
       fpcArtifact: sponsor.fpcArtifact,
       railId: sponsor.railId,
-      policy: sponsor.policy,
       user: addr(2),
       tokenContract: { address: addr(3) },
       signer: {},
       operations: [released()],
       buildOperationCall: () => interaction("withdraw"),
-      operationClassWitnesses: [undefined],
       accountCall: ACCOUNT_CALL,
       withdrawalExecutor: EXECUTOR,
       ...over,
@@ -92,7 +84,7 @@ async function assemble(over: Record<string, unknown> = {}): Promise<Assembled> 
 
 describe("buildSponsoredTeeOperation batch layout", () => {
   it("puts the riders and then the release request after the ops", async () => {
-    const { innerCalls, classWitnesses } = await assemble({
+    const { innerCalls } = await assemble({
       teeUnsignedInteractions: [interaction("relay_64_fields")],
     })
 
@@ -103,9 +95,7 @@ describe("buildSponsoredTeeOperation batch layout", () => {
       "relay_64_fields",
       expect.stringMatching(/^relay_\d+_fields$/),
     ])
-    // The release request is the FPC's own call, which the policy matches without a class witness.
     expect(innerCalls[3]!.to).toEqual(FPC)
-    expect(classWitnesses).toEqual([{ leaf: 0 }, undefined, undefined, undefined])
   })
 
   it("counts the riders and the release request against the five calls the FPC dispatches", async () => {
@@ -212,7 +202,6 @@ describe("sponsored payload intents", () => {
     fpcAddress: addr(1),
     fpcArtifact: await getHardcodedArtifact(DEFAULT_CONTRACTS.claimFpc),
     railId: 0,
-    policy: await buildClaimFpcPolicy([byAnyEntry()], LEDGER),
     user: addr(2),
     innerCalls,
     intentHashes,

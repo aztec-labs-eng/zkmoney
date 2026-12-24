@@ -1,7 +1,6 @@
 // Old funds to L1: each refund is one relay request on the migration rail, and arrives whole.
 import { describe, expect, it } from "vitest"
 import { RELAY_GAS_LIMITS } from "@obsidion/l1-contracts/relay_gas_limits.js"
-import { ClaimFpcRelayRefusedError } from "../../../src/feePaymentMethod/claimFpc/relayCall.js"
 import type { FrozenAddressRefund } from "../../../src/services/migration/FrozenWithdrawalSource.js"
 import { addr, refundCall } from "./frozenSourceFixture.js"
 import { deposit, frozenWithdrawalFixture } from "./frozenWithdrawalFixture.js"
@@ -10,8 +9,8 @@ import { DEADLINE, txHash, USER } from "./migrationRailFixture.js"
 const TO = addr("12")
 
 /** A source, and the refunds it saved as sent. */
-async function fixture(candidates: ReturnType<typeof deposit>[], target?: `0x${string}`) {
-  const f = await frozenWithdrawalFixture(candidates, { target })
+async function fixture(candidates: ReturnType<typeof deposit>[]) {
+  const f = await frozenWithdrawalFixture(candidates)
   const saved: FrozenAddressRefund[] = []
   const onSent = (refund: FrozenAddressRefund) => void saved.push(refund)
   return { ...f, saved, onSent }
@@ -59,15 +58,6 @@ describe("refunding a frozen source to an L1 address", () => {
     ])
     expect(f.saved[0]!.relay.requestId).not.toBe(f.saved[1]!.relay.requestId)
     expect(result).toEqual({ sent: f.saved, stranded: 0n, waiting: 7n })
-  })
-
-  it("asks only for the old portal's refund: the rail refuses a call to any other contract", async () => {
-    const f = await fixture([deposit("a", 20n)], addr("99"))
-
-    await expect(f.source.refundTo(TO, { onSent: f.onSent })).rejects.toSatisfy(
-      (error) => error instanceof ClaimFpcRelayRefusedError && error.reason === "notWhitelisted",
-    )
-    expect(f.chain.sent).toEqual([])
   })
 
   it("spends no sponsored send on a refund that would revert on L1", async () => {

@@ -1,11 +1,7 @@
 /**
- * The ClaimFPC rails this wallet declares, by name.
- *
- * A rail is one sponsorship offer of the deployed FPC: a gate that admits users, a policy bounding
- * what their batches may carry, an allowance in AZTEC and caps on the relays they request. The
- * deployment publishes its rails in the ClaimFPC record's manifest; a flow names the one it rides
- * and `railByName` resolves the id. A name this deployment does not offer fails loudly rather than
- * sending a batch the FPC refuses.
+ * The ClaimFPC rails this wallet asks for, by name. A flow names the rail it rides, and `railByName` finds it in the
+ * config the deployment publishes. A name that the deployment does not offer fails loudly, rather than sending a
+ * batch the FPC refuses.
  */
 
 /** What a NameClaim buys: the sign-up's batches, which post the recovery entries, announce the
