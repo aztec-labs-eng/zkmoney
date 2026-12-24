@@ -1,8 +1,9 @@
 import { erc20Abi, type Address, type PublicClient } from "viem"
 import { bestEffort } from "@obsidion/core/errors"
-import type { Network } from "@obsidion/core/constants"
+import { Network } from "@obsidion/core/constants"
 import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
 import {
+  assertRelayContracts,
   bridgeOfTuple,
   feeTokenBridge,
   fetchOxideManifest,
@@ -168,10 +169,12 @@ export function createChainFacts(
   const pinnedManifest = () => manifest(config.oxideProfile.manifestUrl)
   const pin = { ...config.oxideProfile, network }
   const deployment = query<[], PinnedOxideDeployment>("oxideDeployment", {
-    load: async (signal) =>
-      !revalidate && primed?.deployment
-        ? primed.deployment
-        : manifestDeployment(await pinnedManifest().read(signal), pin),
+    load: async (signal) => {
+      if (!revalidate && primed?.deployment) return primed.deployment
+      const pinned = manifestDeployment(await pinnedManifest().read(signal), pin)
+      if (network === Network.MAINNET) assertRelayContracts(pinned.deployment)
+      return pinned
+    },
   })()
   const tuple = query<[], OxideEnvTuple>("oxideTuple", {
     load: async (signal) => primed?.tuple ?? (await deployment.read(signal)).pinned.tuple,

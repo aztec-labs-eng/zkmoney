@@ -86,12 +86,12 @@ test("loadOxideManifestTuple gates and overlays the pinned mainnet entry", async
   }
 })
 
-test("loadOxideManifestTuple reads the relay contracts, and mainnet needs the ones the wallet calls", async () => {
-  const load = (overrides, network = Network.MAINNET) =>
+test("loadOxideManifestTuple reads the relay contracts, which an earlier mainnet entry does not name", async () => {
+  const load = (overrides) =>
     loadOxideManifestTuple({
       manifestUrl: MANIFEST_URL,
       portal: PORTAL,
-      network,
+      network: Network.MAINNET,
       fetchImpl: jsonFetch(manifest(overrides)),
     })
 
@@ -104,14 +104,15 @@ test("loadOxideManifestTuple reads the relay contracts, and mainnet needs the on
   // No Broadcaster: the wallet sends nothing through one.
   assert.equal(tuple.l2Broadcaster, undefined)
 
-  for (const field of ["relayLedger", "relayExecutor", "oxideWithdrawer"]) {
-    await assert.rejects(load({ [field]: undefined }), new RegExp(field))
-    const zero = `0x${"0".repeat(field === "relayLedger" ? 64 : 40)}`
-    await assert.rejects(load({ [field]: zero }), new RegExp(`${field} is the zero address`))
-    assert.equal((await load({ [field]: undefined }, Network.TESTNET))[field], undefined)
-  }
-  // The wallet calls neither the vault nor the funder directly.
-  assert.equal((await load({ relayVault: undefined, relayFunder: undefined })).portal, PORTAL)
+  const earlier = await load({
+    relayLedger: undefined,
+    relayVault: undefined,
+    relayExecutor: undefined,
+    oxideWithdrawer: undefined,
+    relayFunder: undefined,
+  })
+  assert.equal(earlier.portal, PORTAL)
+  assert.equal(earlier.relayLedger, undefined)
 })
 
 test("loadOxideManifestTuple accepts mainnet git SHA drift or an absent SHA", async () => {
