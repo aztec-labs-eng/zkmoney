@@ -19,6 +19,7 @@ import {
 import {
   bridgeKey,
   feeRoute,
+  GAS_CHIPS,
   selectWithdrawQuote,
   type WithdrawBalance,
   type WithdrawQuotes,
@@ -534,6 +535,25 @@ describe("selectWithdrawQuote: a verified ceiling", () => {
     const all = selectWithdrawQuote(maxed(atGas("5")), standard, holding("12000"))
     expect(all.gasAtomic).toBe(0n)
     expect(all.fundsAtomic).toBe(dai("12000"))
+  })
+
+  it.each([
+    ["a typed 20,000", typed("20000"), "0", "direct", []],
+    ["a verified MAX", maxed(), "0", "direct", []],
+    [
+      "an amount well under the published limit",
+      typed("4000"),
+      "5",
+      "swap",
+      ["1", "5", "10", "15"],
+    ],
+    ["an amount $3 under it", typed("4997"), "1", "swap", ["1"]],
+  ])("starts %s at a gas share its limit allows", (_, s, gas, kind, chips) => {
+    expect(selectWithdrawQuote(s, standard, verified).defaultGasAtomic).toBe(dai(gas))
+    const v = selectWithdrawQuote({ ...s, ...atGas(gas) }, standard, verified)
+    expect(v.valid).toBe(true)
+    expect(v.plan()).toMatchObject({ gasAtomic: dai(gas), route: { kind } })
+    expect(GAS_CHIPS.filter((chip) => chip > 0n && v.chipFits(chip))).toEqual(chips.map(dai))
   })
 
   it("solves a typed To at a fee for each part before the view has the fee", async () => {

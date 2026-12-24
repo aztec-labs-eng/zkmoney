@@ -3,9 +3,8 @@ import { useVerifiedReads, type VerifiedReadsSession } from "./verified/useVerif
 import { useOxideTuple } from "./withdraw/useOxideTuple"
 
 /**
- * The most a verified account's withdrawal may debit, base units of Main's token, for the quote
- * view, which applies it to the direct route alone. Undefined where the published limit applies,
- * and until the reads land.
+ * The held credential's tier limit for a direct withdrawal, in base units of Main's token. Undefined
+ * until the reads land or when no held route matches Main's portal.
  */
 export function useVerifiedWithdrawalLimit(
   session: VerifiedReadsSession & Parameters<typeof useOxideTuple>[0],
