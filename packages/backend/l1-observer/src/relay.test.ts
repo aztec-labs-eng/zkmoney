@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Address, Hex, PublicClient } from 'viem';
 
 import type { NodesByLabel } from './aztec_node.js';
+import type { Deadline } from './checks.js';
 import { parseManifest } from './deployment_manifest.js';
 import {
   type RelayState,
@@ -76,7 +77,7 @@ async function fixture(entries = [relayEntry()]): Promise<Fixture> {
   return { node, l1, manifest, nodes, store: memoryStore(emptyRelayState) };
 }
 
-function run(test: Fixture, store: RelayStore = test.store) {
+function run(test: Fixture, store: RelayStore = test.store, deadline: Deadline = OPEN) {
   return updateRelay({
     client: test.l1.asClient<PublicClient>(),
     manifest: test.manifest,
@@ -84,7 +85,7 @@ function run(test: Fixture, store: RelayStore = test.store) {
     nodes: test.nodes,
     store,
     nowSeconds: NOW,
-    deadline: OPEN,
+    deadline,
   });
 }
 
@@ -261,6 +262,16 @@ describe('updateRelay', () => {
       ledgers: { [relayEntry().relayLedger as string]: { cursor: 10, requests: [] } },
       inflows: { [FEE_JAR.toLowerCase()]: { cursor: '100' }, [FEE_POOL.toLowerCase()]: { cursor: '100' } },
     });
+  });
+
+  it('does not save the state after the check deadline passes, so a late check cannot undo a newer run', async () => {
+    const test = await fixture();
+
+    await expect(run(test, test.store, { expired: true, stopScan: false })).rejects.toThrow(
+      'check deadline passed before save',
+    );
+
+    expect(test.store.saved).toBeUndefined();
   });
 
   it.each([
