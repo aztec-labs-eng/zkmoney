@@ -71,7 +71,7 @@ describe("the registration ask against the schedule the manifest defaults", () =
     expect(schedules).toEqual(REGISTRATION_SCHEDULE_DEFAULTS)
   })
 
-  it("signs fees the relayer's sweep can be paid from", () => {
+  it("signs no fee below the sweep fee", () => {
     expect(schedules.standard.fee).toBeGreaterThanOrEqual(REGISTRATION_SWEEP_FEE)
     expect(schedules.earned_tag.fee).toBeGreaterThanOrEqual(REGISTRATION_SWEEP_FEE)
   })

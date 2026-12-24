@@ -4,7 +4,7 @@ import type { ContractFunctionParameters, PublicClient } from 'viem';
 
 const MULTICALL_CHUNK_CALLS = 500;
 
-export type ReadResult<T> = { status: 'success'; result: T } | { status: 'failure'; error: Error };
+type ReadResult<T> = { status: 'success'; result: T } | { status: 'failure'; error: Error };
 
 /** Reads at `blockNumber`, or at the latest block without one. */
 export async function multicallInChunks<T>(
