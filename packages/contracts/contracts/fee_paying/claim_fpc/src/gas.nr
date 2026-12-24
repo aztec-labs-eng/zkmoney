@@ -38,32 +38,55 @@ mod test {
 
     #[test]
     fn the_max_fee_prices_each_dimension() {
-        let fee = max_fee(settings(Gas::new(100, 1000), Gas::new(0, 0), GasFees::new(0, 0)));
+        let fee = max_fee(
+            settings(Gas::new(100, 1000), Gas::new(0, 0), GasFees::new(0, 0)),
+        );
         assert_eq(fee, 100 * 3 + 1000 * 5);
     }
 
     #[test]
     fn the_teardown_limits_are_part_of_the_gas_limits() {
-        let fee = max_fee(settings(Gas::new(100, 1000), Gas::new(10, 20), GasFees::new(0, 0)));
+        let fee = max_fee(
+            settings(Gas::new(100, 1000), Gas::new(10, 20), GasFees::new(0, 0)),
+        );
         assert_eq(fee, 100 * 3 + 1000 * 5);
     }
 
     #[test(should_fail_with = "sponsored txs carry no priority fee")]
     fn a_da_priority_fee_is_refused() {
-        let _ = max_fee(settings(Gas::new(100, 1000), Gas::new(0, 0), GasFees::new(1, 0)));
+        let _ = max_fee(
+            settings(Gas::new(100, 1000), Gas::new(0, 0), GasFees::new(1, 0)),
+        );
     }
 
     #[test(should_fail_with = "sponsored txs carry no priority fee")]
     fn an_l2_priority_fee_is_refused() {
-        let _ = max_fee(settings(Gas::new(100, 1000), Gas::new(0, 0), GasFees::new(0, 1)));
+        let _ = max_fee(
+            settings(Gas::new(100, 1000), Gas::new(0, 0), GasFees::new(0, 1)),
+        );
     }
 
     #[test]
     fn gas_at_the_bound_is_within_it() {
         let bound = TxGas { da_gas: 100, l2_gas: 1000 };
         let no_tip = GasFees::new(0, 0);
-        assert(gas_within(settings(Gas::new(100, 1000), Gas::new(10, 20), no_tip), bound));
-        assert(!gas_within(settings(Gas::new(101, 1000), Gas::new(10, 20), no_tip), bound));
-        assert(!gas_within(settings(Gas::new(100, 1001), Gas::new(10, 20), no_tip), bound));
+        assert(
+            gas_within(
+                settings(Gas::new(100, 1000), Gas::new(10, 20), no_tip),
+                bound,
+            ),
+        );
+        assert(
+            !gas_within(
+                settings(Gas::new(101, 1000), Gas::new(10, 20), no_tip),
+                bound,
+            ),
+        );
+        assert(
+            !gas_within(
+                settings(Gas::new(100, 1001), Gas::new(10, 20), no_tip),
+                bound,
+            ),
+        );
     }
 }

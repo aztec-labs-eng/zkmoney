@@ -336,7 +336,7 @@ export class ContractService {
   }
 
   /**
-   * Public, versioned metadata on a contract record (e.g. ClaimFPC's policy manifest), served
+   * Public, versioned metadata on a contract record (e.g. ClaimFPC's config), served
    * from the config snapshot (a local ledger states none). A narrow escape hatch: higher layers
    * parse contract-specific immutable data without contracts depending on sdk types.
    */
