@@ -166,7 +166,7 @@ export interface WithdrawBalance {
 export const GAS_CHIPS: readonly bigint[] = [0n, 1n, 5n, 10n, 15n].map(
   (d) => d * 10n ** BigInt(DEFAULT_DECIMALS),
 )
-/** Where an address without ETH starts, when the balance covers it; then $1, then None. */
+/** Where an address without ETH starts, when balance and limit allow; then $1, then None. */
 const DEFAULT_GAS = [GAS_CHIPS[2]!, GAS_CHIPS[1]!]
 
 /** USDC and USDT on Ethereum. */
@@ -255,7 +255,10 @@ export function withdrawAsks(
   // The gas share that fits depends on From, so From is read as the direct route's first.
   const beforeGas = amountsWithin(directCoin ? ceiling : undefined)
   const fits = (gas: bigint) => (beforeGas.fundsAtomic ?? 0n) + gas <= balanceAtomic
-  const defaultGasAtomic = ctx.hasEth ? 0n : DEFAULT_GAS.find(fits) ?? 0n
+  // A share brings the published limit back, so an amount that needs the ceiling starts at none.
+  const startsAt = (gas: bigint) =>
+    fits(gas) && !withdrawalLimitProblem((beforeGas.fundsAtomic ?? 0n) + gas, txAmountCap)
+  const defaultGasAtomic = ctx.hasEth ? 0n : DEFAULT_GAS.find(startsAt) ?? 0n
   // A chip that no longer fits falls back to the default.
   const chipAtomic =
     step === "gas" && state.gasAtomic > 0n && !fits(state.gasAtomic)
@@ -506,8 +509,14 @@ export function selectWithdrawQuote(
   // Only a known shortfall blocks: a balance still loading reads 0.
   const overspent = exceedsBalance(wallet, burnAtomic)
   const tipInFee = onL1 ? overBurns(quote.fee?.proverTip) ?? 0n : 0n
-  /** A gas chip fits when From, its gas and what the gas adds to the fee fit in the balance. */
-  const chipFits = (gas: bigint) => (fundsAtomic ?? 0n) + gas + topUp <= asks.balanceAtomic
+  /**
+   * A gas share fits when From, the share and what it adds to the fee are within the balance and
+   * the published limit, which no ceiling lifts for a share.
+   */
+  const chipFits = (gas: bigint) => {
+    const burn = (fundsAtomic ?? 0n) + gas + topUp
+    return burn <= asks.balanceAtomic && !withdrawalLimitProblem(burn, txAmountCap)
+  }
 
   // The tip is inside the fee, so Ethereum never refuses Fast; a bridge needs it under the amount.
   const covers =
