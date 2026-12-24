@@ -1,6 +1,6 @@
 # Relayer unit
 
-One [aztec-relay](../../../../vendor/aztec-relay/SPEC.md) relayer per relayer ID, named `zkmoney-relayer-<target>-<relayer_id>`, with an optional prover node that earns latency tips. The relayer is `@aztec-relay/relayer` of the pinned `vendor/aztec-relay`, and [its README](../../../../vendor/aztec-relay/yarn-project/relayer/README.md) defines every setting below.
+One [aztec-relay](https://github.com/aztec-labs-eng/aztec-relay/blob/main/SPEC.md) relayer per relayer ID, named `zkmoney-relayer-<target>-<relayer_id>`, with an optional prover node that earns latency tips. The relayer is `@aztec-relay/relayer` of the pinned `vendor/aztec-relay`, and [its README](https://github.com/aztec-labs-eng/aztec-relay/blob/main/yarn-project/relayer/README.md) defines every setting below.
 
 ## What a unit holds
 
