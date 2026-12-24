@@ -102,9 +102,13 @@ export async function publishRootRecords(args: string[]): Promise<void> {
         readJson(path.join(out, 'broadcaster.json'), 'Broadcaster deployment'),
       )
     : undefined;
-  const accountsRef = selection.accountsId
-    ? publishAccounts(bucket, environment, selection.accountsId, evidence('accounts'), unit('accounts', 'main'))
-    : undefined;
+  const accountsRef = publishAccounts(
+    bucket,
+    environment,
+    selection.accountsId,
+    evidence('accounts'),
+    unit('accounts', 'main'),
+  );
 
   const feesRef = publishFees({
     bucket,
@@ -129,20 +133,18 @@ export async function publishRootRecords(args: string[]): Promise<void> {
     });
   }
 
-  // The preparation gives a name-core only with accounts and its forwarding table.
-  const coreTable = selection.core ? tableRefs[stringField(selection.core.forwardingTable, 'table key')] : undefined;
-  const coreRef = selection.core
-    ? await publishNameCore({
-        bucket,
-        environment,
-        sourceCommit,
-        evidence: evidence('nameCore'),
-        accounts: accountsRef!,
-        forwardingTable: coreTable!,
-        bridges: bridgeRefs,
-        unit: unit('nameCore', 'main'),
-      })
-    : undefined;
+  // The preparation gives a name-core only with its forwarding table.
+  const coreTable = tableRefs[stringField(selection.core.forwardingTable, 'table key')]!;
+  const coreRef = await publishNameCore({
+    bucket,
+    environment,
+    sourceCommit,
+    evidence: evidence('nameCore'),
+    accounts: accountsRef,
+    forwardingTable: coreTable,
+    bridges: bridgeRefs,
+    unit: unit('nameCore', 'main'),
+  });
 
   const featureRefs: Record<string, CatalogRef> = {};
   for (const [key, id] of Object.entries(selection.featureIds)) {

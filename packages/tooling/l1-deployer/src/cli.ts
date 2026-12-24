@@ -63,10 +63,6 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   publish_deployment_manifest: publishDeploymentManifest,
   write_resolver_db_url: writeResolverDbUrl,
   deploy_l2_broadcaster: async args => (await import('./channel/deploy_l2_broadcaster.js')).deployL2Broadcaster(args),
-  derive_claim_fpc_address: async args =>
-    (await import('./bridge/derive_claim_fpc_address.js')).deriveClaimFpcAddressCommand(args),
-  claim_fpc_password_hash: async args =>
-    (await import('./bridge/derive_claim_fpc_address.js')).claimFpcPasswordHashCommand(args),
   names_smoke: namesSmoke,
   read_resolver_operator_account: readResolverOperatorAccount,
   publish_names_plan: publishNamesPlan,

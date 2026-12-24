@@ -1,8 +1,8 @@
 /**
- * The two ClaimFPC inputs a deploy takes from its target: the recipient of the NamePortal's
- * attestations and the migration rail's deadline. `configure` binds both for good and neither has
- * a default, so a target without one stops at the deploy script's gate, and a value the contract
- * would misread stops in the deployer.
+ * What a deploy's ClaimFPC binds, which its address commits to: the manifest's contracts, and two
+ * inputs the target sets, the recipient of the NamePortal's attestations and the migration rail's
+ * deadline. Neither input has a default, so a target without one stops at the deploy script's gate,
+ * and a value the contract would misread stops in the deployer.
  */
 import { spawnSync } from "node:child_process"
 import { readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
@@ -10,8 +10,10 @@ import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import {
+  claimFpcDeployment,
   claimFpcMigrationClaimDeadline,
   claimFpcNamePortalRecipient,
+  type ClaimFpcManifestFields,
 } from "../src/claimFpcConfig.js"
 import { REPO_ROOT, scratchDir, stub } from "./composeHarness.js"
 
@@ -95,6 +97,45 @@ describe("claimFpcMigrationClaimDeadline", () => {
       /CLAIM_FPC_MIGRATION_CLAIM_DEADLINE must be an L1 timestamp in seconds/,
     )
   })
+})
+
+describe("claimFpcDeployment", () => {
+  const MANIFEST = {
+    registry: "0x00000000000000000000000000000000000eeee1",
+    namePortal: "0x00000000000000000000000000000000000eeee2",
+    registrationSIPAFactory: "0x00000000000000000000000000000000000eeee3",
+    relayLedger: `0x${"00".repeat(29)}1ed9e7`,
+  } satisfies ClaimFpcManifestFields
+  const bind = async (manifest: ClaimFpcManifestFields) =>
+    claimFpcDeployment({
+      chainId: 31337,
+      manifest,
+      accountFactory: "0x00000000000000000000000000000000000eeee4",
+      accountImplementation: "0x00000000000000000000000000000000000eeee5",
+      domainOwnerPubKey: "0x04",
+      namePortalRecipient: await claimFpcNamePortalRecipient(MAINNET_RECIPIENT),
+      migrationClaimDeadline: claimFpcMigrationClaimDeadline(MAINNET_DEADLINE),
+    })
+
+  it("binds the manifest's contracts and the target's inputs", async () => {
+    expect(await bind(MANIFEST)).toMatchObject({
+      nameRegistry: MANIFEST.registry,
+      namePortal: MANIFEST.namePortal,
+      registrationSIPAFactory: MANIFEST.registrationSIPAFactory,
+      relayLedger: MANIFEST.relayLedger,
+      namePortalRecipient: MAINNET_RECIPIENT,
+      migrationClaimDeadline: 1_794_082_763n,
+    })
+  })
+
+  it.each(["registry", "namePortal", "registrationSIPAFactory", "relayLedger"] as const)(
+    "refuses a manifest whose %s is missing or zero",
+    async (field) => {
+      const zero = `0x${"0".repeat(MANIFEST[field].length - 2)}`
+      await expect(bind({ ...MANIFEST, [field]: undefined })).rejects.toThrow(field)
+      await expect(bind({ ...MANIFEST, [field]: zero })).rejects.toThrow(field)
+    },
+  )
 })
 
 describe("a deploy target", () => {

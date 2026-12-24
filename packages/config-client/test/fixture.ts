@@ -64,7 +64,7 @@ export function stagingDoc(): any {
           claimFpc: {
             address: F32(5),
             classId: F32(105),
-            meta: { policyManifest: { root: F32(9), entries: [] } },
+            meta: { config: { relayLedger: F32(9), rails: [] } },
           },
           paylinkDirect: { classId: F32(106) },
           paylinkEmail: { classId: F32(107) },

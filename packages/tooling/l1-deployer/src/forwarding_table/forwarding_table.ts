@@ -34,9 +34,8 @@ export { bridgeRole, rowKeyPattern };
 
 type Json = Record<string, unknown>;
 
-// `beneficiaryRow` names the row whose bridge's FPC funder is the first beneficiary of a new table. That beneficiary is a
-// constructor argument, so it fixes the table's address, and the row stays the same for the table ID. Name-core writes
-// the rows and their fees. The table then pays the jar of the run's fees.
+// `beneficiaryRow` names the row whose bridge the table's record requires, which must serve the L2 of the table. It is
+// fixed for the table ID. Name-core writes the rows and their fees, and the table pays the jar of the run's fees.
 export type ForwardingTableSeed = { beneficiaryRow: string };
 
 export function parseForwardingTableSeedDocument(value: unknown): ForwardingTableSeed {
@@ -46,16 +45,6 @@ export function parseForwardingTableSeedDocument(value: unknown): ForwardingTabl
     'forwarding-table seed must contain only beneficiaryRow; name-core holds the rows and their fees',
   );
   return { beneficiaryRow: stringField(document.beneficiaryRow, 'forwarding-table beneficiaryRow', rowKeyPattern) };
-}
-
-// The first beneficiary of a new table: the FPC funder of the beneficiary row's bridge, which must have one. Lowercase,
-// as the record gives it: Etherplan hashes the text of an input.
-export function forwardingTableBeneficiary(bridge: { id: string; fpcFunder?: string | null }): string {
-  requireValue(
-    bridge.fpcFunder,
-    `the beneficiary row's bridge ${bridge.id} has no FPC funder, so it cannot be a new table's first beneficiary`,
-  );
-  return bridge.fpcFunder.toLowerCase();
 }
 
 export function forwardingTableSeedFile(environment: string, id: string): string {
@@ -88,7 +77,7 @@ export type ForwardingTableBody = Json & {
   // The constructor's beneficiary, so it is fixed for the ID; `beneficiary` is the current one.
   initialBeneficiary: string;
   beneficiary: string;
-  // The row whose FPC funder is the constructor's beneficiary, so it is fixed for the ID.
+  // The row of the bridge that the record requires, fixed for the ID.
   beneficiaryRow: string;
   calls: Json;
 };
@@ -172,7 +161,7 @@ export function requireLive(actual: unknown, expected: unknown, name: string): v
   requireValue(String(actual).toLowerCase() === String(expected).toLowerCase(), `${name} differs: ${String(actual)}`);
 }
 
-// A table uses the selected bridge of its beneficiary row directly. Its Portal is verified by the bridge module. It
+// The run must select the bridge of the table's beneficiary row, whose record the table's record requires. The table
 // pays `jar`, the jar of the run's fees.
 export function forwardingTableInputs(
   environment: string,
@@ -185,10 +174,15 @@ export function forwardingTableInputs(
 ) {
   parseUnitId('forwardingTable', id);
   const { seed, sha256: seedSha256 } = readForwardingTableSeed(environment, id);
-  const bridge = bridges[seed.beneficiaryRow];
-  requireValue(bridge, `forwarding-table beneficiary row ${seed.beneficiaryRow} has no selected bridge`);
+  requireValue(
+    bridges[seed.beneficiaryRow],
+    `forwarding-table beneficiary row ${seed.beneficiaryRow} has no selected bridge`,
+  );
   const current = readCurrent(store, forwardingTableUnit, id);
-  const initialBeneficiary = current?.record.initialBeneficiary ?? forwardingTableBeneficiary(bridge);
+  // A new table starts with its owner as the beneficiary, and pays the jar before it has a row. It cannot start with an
+  // FPC funder: the funder's address depends on the ClaimFPC's, whose config names a factory that pins this table.
+  // Lowercase, as the record gives it: Etherplan hashes the text of an input.
+  const initialBeneficiary = current?.record.initialBeneficiary ?? owner.toLowerCase();
   requireAnchor(
     forwardingTableUnit,
     current,

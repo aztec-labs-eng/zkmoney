@@ -86,7 +86,7 @@ test('a fees seed gives each funder spender terms that the pool accepts, for a f
     () => parseFeesSeed({ ...seed, converter: { ...seed.converter, targetUsd: '0' } }),
     /targetUsd must be nonzero/,
   );
-  assert.throws(() => parseFeesSeed({ ...seed, claimFpc: { ...seed.claimFpc, salt: '0x1' } }), /claimFpc salt/);
+  assert.throws(() => parseFeesSeed({ ...seed, claimFpc: { ...seed.claimFpc, salt: '0x1' } }), /claimFpc\.salt/);
   assert.throws(() => parseFeesSeed({ ...seed, claimFpc: { ...seed.claimFpc, beneficiary: hex('d', 64) } }), /exactly/);
   assert.throws(() => parseFeesSeed({ ...seed, fundedBridge: 'tst' }), /exactly/);
 });
@@ -278,11 +278,10 @@ test('a run on fees that list one funder funds another ClaimFPC and its relay ba
   const environments = path.join(work, 'environments');
   const rpc = 'http://127.0.0.1:1';
   Object.assign(process.env, catalog.env, { ZKMONEY_ENVIRONMENTS_DIR: environments, ETH_RPC_URL: rpc });
-  // The fees fund one ClaimFPC with one funder. The seeds of the run name another ClaimFPC and a relay deployment.
+  // The fees fund one ClaimFPC with one funder. The run derives another ClaimFPC and names a relay deployment.
   const directory = unitDirectory('fees', 'fee-v1');
   const current = catalog.add(directory, recordWithoutFunders());
   catalog.setCurrent(directory, current);
-  const claimFpc = { classId: hex('0', 63) + '1', salt: hex('0', 63) + '2', passwordHash: hex('0', 63) + '3' };
   const writeSeed = (kind: string, value: unknown) => {
     mkdirSync(path.join(environments, 'deployments/seeds/v6-staging', kind), { recursive: true });
     writeFileSync(path.join(environments, 'deployments/seeds/v6-staging', kind, 'fee.json'), JSON.stringify(value));
@@ -312,17 +311,29 @@ test('a run on fees that list one funder funds another ClaimFPC and its relay ba
     ...l2,
     portalOwner: owner,
   };
-  const prepare = () => feesInputs('v6-staging', 'fee-v1', common, catalog, { thresholdSetter: setter, feePool });
+  const fpcBeneficiary = hex('b', 64);
+  assert.notEqual(fpcBeneficiary, listed.fpcBeneficiary);
+  const prepare = () =>
+    feesInputs(
+      'v6-staging',
+      'fee-v1',
+      common,
+      catalog,
+      async claimFpc => {
+        assert.deepEqual(claimFpc, seed.claimFpc);
+        return { address: fpcBeneficiary, configHash: hex('c', 64) };
+      },
+      { thresholdSetter: setter, feePool },
+    );
   // The converter stays that of the ID. The ClaimFPC does not.
-  writeSeed('fees', { ...seed, claimFpc, converter: { ...seed.converter, targetUsd: '1' } });
+  writeSeed('fees', { ...seed, converter: { ...seed.converter, targetUsd: '1' } });
   await assert.rejects(prepare, /converter is fixed for fee-v1; a new value needs a new fees ID/);
-  writeSeed('fees', { ...seed, claimFpc });
+  writeSeed('fees', seed);
   const prepared = await prepare();
   assert.deepEqual(prepared.listed, [listed]);
   assert.deepEqual(prepared.evidence.previous, current);
-  const { fpcBeneficiary } = prepared;
+  assert.equal(prepared.fpcBeneficiary, fpcBeneficiary);
   assert.equal(prepared.variables.fundedFpcBeneficiary, fpcBeneficiary);
-  assert.notEqual(fpcBeneficiary, listed.fpcBeneficiary);
   const fpcFunder: FeesFunder = { ...listed, address: at('f'), fpcBeneficiary };
   const [, relayFunder] = feesFunders(fpcBeneficiary);
   requireFunderTerms(

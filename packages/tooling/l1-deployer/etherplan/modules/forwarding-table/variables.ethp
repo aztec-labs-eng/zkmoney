@@ -9,7 +9,7 @@ variable "rollupVersion" {
 }
 variable "initialBeneficiary" {
   type = address
-  description = "Fixed at the first deployment: the first beneficiary of the seed."
+  description = "Fixed at the first deployment: the owner for a new table, and the recorded one for a deployed table."
 }
 variable "beneficiary" {
   type = address
