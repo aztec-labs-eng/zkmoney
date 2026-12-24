@@ -25,6 +25,7 @@ import {
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { testQuery } from "../../../support/query"
+import { TX_AMOUNT_CAP } from "../../../../../sdk/test/utils/constants"
 
 const SIPA = `0x${"11".repeat(20)}` as Address
 const OTHER_SIPA = `0x${"99".repeat(20)}` as Address
@@ -41,7 +42,6 @@ const RECOVERY_ADDRESS = `0x${"bb".repeat(20)}` as Address
 const IMPL = `0x${"ee".repeat(20)}` as Address
 const HASH = `0x${"ab".repeat(32)}` as Hex
 const FEE = 10n
-const TX_AMOUNT_CAP = 5166n * 10n ** 18n
 
 const { SELF_BROADCAST_RESWEEPABLE, buildDepositIntent, encodeSweep, MULTICALL3_ADDRESS } =
   await import("@obsidion/sdk")

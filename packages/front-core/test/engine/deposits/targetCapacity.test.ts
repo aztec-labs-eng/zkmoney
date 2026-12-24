@@ -14,10 +14,10 @@ import type {
 import { createPortalCapacityStore } from "../../../src/oxide/portalCapacityStore"
 import { queries } from "../../../src/engine/runtime/query"
 import { memoryStore } from "../../../src/engine/store/store"
+import { TX_AMOUNT_CAP } from "../../../../sdk/test/utils/constants"
 
 const PORTAL = `0x${"a0".repeat(20)}`
 const DAI = `0x${"da".repeat(20)}`
-const CAP = 5166n * 10n ** 18n
 const testQuery = () =>
   queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() })
 
@@ -36,7 +36,7 @@ const snapshot = (availableAtomic: bigint): PortalCapacitySnapshot => ({
   rateAtomicPerSecond: 10n ** 18n,
   globalLimitAtomic: 50_000n * 10n ** 18n,
   availableAtomic,
-  txAmountCapAtomic: CAP,
+  txAmountCapAtomic: TX_AMOUNT_CAP,
 })
 const capacity = (patch: Partial<TargetCapacity>): TargetCapacity => ({
   resolution: "resolved",

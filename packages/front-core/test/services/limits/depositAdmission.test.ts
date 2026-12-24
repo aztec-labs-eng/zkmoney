@@ -10,6 +10,7 @@ import {
   creditsExactly,
   type DepositLanding,
 } from "../../../src/core/services/limits/depositAdmission"
+import { TX_AMOUNT_CAP } from "../../../../sdk/test/utils/constants"
 
 const price = (numerator: bigint, denominator = 1n): UsdValuation => ({
   source: "test",
@@ -19,7 +20,6 @@ const PAR = price(1n)
 const dai = (display: string) => parseUnits(display, 18)
 const usdc = (display: string) => parseUnits(display, 6)
 const DAI = "0x00000000000000000000000000000000000000da"
-const TX_AMOUNT_CAP = dai("5166")
 const LIMIT = String(PUBLIC_TX_LIMIT_USD)
 const FEE = dai("0.35")
 
@@ -61,9 +61,10 @@ describe("admitDeposit on the settlement token", () => {
   })
 
   it("leaves the ceiling undecided and MAX at the published limit before the cap is read", () => {
-    const cheap = price(95n, 100n)
+    // The published limit at this price is over the cap, so a cap once read would refuse this send.
+    const cheap = price(9n, 10n)
     const unread = { ...settlement, txAmountCap: undefined }
-    const limits = sent(unread, dai("5200"), cheap)
+    const limits = sent(unread, TX_AMOUNT_CAP + FEE + 1n, cheap)
     expect(limits.problem).toBeUndefined()
     expect(limits.maxLandedAtomic).toBe(publicLimitAtomic(18, cheap))
   })

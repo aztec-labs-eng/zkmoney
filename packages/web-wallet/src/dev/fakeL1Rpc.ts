@@ -29,7 +29,10 @@ export const DEMO_WITHDRAWAL_FEE_BENEFICIARY =
 /** The portal every forwarding-table row names, and the one the withdrawal executor serves. */
 export const DEMO_PORTAL = "0xde1100000000000000000000000000000000da01" as Address
 
-/** The portal's `TX_AMOUNT_CAP()`: the most one sweep may deposit. */
+/**
+ * The portal's `TX_AMOUNT_CAP()`: the most one sweep may deposit. It is the real DAI bridge's cap, so
+ * the demo shows real figures, and a drift test holds it to oxide's pin.
+ */
 export const DEMO_TX_AMOUNT_CAP = 5166n * 10n ** 18n
 
 /** What `SIPAFactory.implementationFor` answers for every intent; only its shape matters here. */

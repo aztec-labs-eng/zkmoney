@@ -36,9 +36,9 @@ import {
   fundingCapacityView,
   type FundingMode,
 } from "@obsidion/wallet-features/limits/fundingCapacity"
+import { TX_AMOUNT_CAP } from "../../../../../sdk/test/utils/constants"
 
 const DAI = 10n ** 18n
-const TX_AMOUNT_CAP = 5166n * DAI
 const NOW = 1_800_000_000_000
 const key = {
   chainId: 1,
