@@ -11,7 +11,8 @@ use keccak256::keccak256;
 
 pub global DOM_SEP__NAME_CLAIM_NONCE: u32 = 1242;
 
-global NAME_CLAIM_TYPE: str<78> = "NameClaim(bytes32 nameHash,address userAddress,uint256 nonce,uint256 deadline)";
+global NAME_CLAIM_TYPE: str<78> =
+    "NameClaim(bytes32 nameHash,address userAddress,uint256 nonce,uint256 deadline)";
 
 /// Ethereum address of an uncompressed secp256k1 pubkey: keccak(x || y)[12..32].
 pub fn eth_address_from_pubkey(pub_key_x: [u8; 32], pub_key_y: [u8; 32]) -> [u8; 20] {
@@ -199,7 +200,7 @@ fn a_value_past_64_bits_is_above_every_bound() {
 
 #[test]
 fn the_nonce_matches_the_typescript_builder() {
-    // packages/sdk/test/feePaymentMethod/claimFpc/claimFpcPolicy.test.ts derives the same nonce.
+    // packages/sdk/test/feePaymentMethod/claimFpc/nameClaimNonce.test.ts derives the same nonce.
     let expected: Field = 0x0d15188575bcba3f3b8de88f2f875c3905443aedc92065d437224114cca377af;
     assert_eq(name_claim_nonce(AztecAddress::from_field(0x1234), 7), expected.to_be_bytes());
 }

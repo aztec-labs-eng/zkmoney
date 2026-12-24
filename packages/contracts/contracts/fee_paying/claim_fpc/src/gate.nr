@@ -16,8 +16,8 @@ pub struct GateReceipt {
     pub identity: Field,
 }
 
-/// What a dispatched call into this contract costs its batch on top of the L2 fee, in AZTEC. Every function a
-/// `BY_SELF` policy entry names returns one. The batch paid for it during setup, on `rail`.
+/// What a batch's call into this contract costs on top of the L2 fee, in AZTEC. Every function a batch may call here
+/// returns one. The batch paid for it during setup, on `rail`.
 #[derive(Deserialize, Eq, Serialize)]
 pub struct Charge {
     pub rail: u8,

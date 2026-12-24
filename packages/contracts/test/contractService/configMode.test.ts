@@ -23,7 +23,7 @@ const l1 = (n: number) => hex(n, 20)
 
 const SPONSOR = l2(0x51)
 const CLAIM = l2(0x52)
-const POLICY = { maxFeeBps: 30 }
+const CONFIG = { maxFeeBps: 30 }
 
 const manifestFetch: FetchFunction = async (url) => {
   if (String(url) !== MANIFEST_URL) throw new Error(`unexpected fetch: ${url}`)
@@ -47,7 +47,7 @@ function makeConfig(overrides: Partial<ContractServiceConfig> = {}): ContractSer
         // Fresh per call: a test that mutates its snapshot must not reach into another's.
         address: CLAIM,
         classId: l2(2),
-        meta: { policyManifest: { ...POLICY } },
+        meta: { config: { ...CONFIG } },
       },
       [DEFAULT_CONTRACTS.paylinkDirect]: { classId: l2(3) },
     },
@@ -98,7 +98,7 @@ describe("ContractService profile mode — reads", () => {
   it("serves per-contract metadata from the snapshot, paired with its address", async () => {
     const { service } = makeService(makeConfig())
     const record = await service.getContractRecord(DEFAULT_CONTRACTS.claimFpc)
-    expect(record.meta?.policyManifest).toEqual(POLICY)
+    expect(record.meta?.config).toEqual(CONFIG)
     expect(record.address?.toString()).toBe(CLAIM)
     expect((await service.getContractRecord(DEFAULT_CONTRACTS.sponsorFPC)).meta).toBeUndefined()
   })
