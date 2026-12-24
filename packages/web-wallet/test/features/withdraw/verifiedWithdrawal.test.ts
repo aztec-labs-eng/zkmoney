@@ -60,13 +60,13 @@ const SWAP = {
 
 describe("one withdrawal over the published limit", () => {
   it.each([
-    ["one unit over the published limit", PUBLISHED + 1n, false],
-    ["one unit over the published limit", PUBLISHED + 1n, true],
-    ["the network's maximum", NETWORK_MAX, false],
-    ["the network's maximum", NETWORK_MAX, true],
+    ["one unit over the published limit", false, PUBLISHED + 1n],
+    ["one unit over the published limit", true, PUBLISHED + 1n],
+    ["the network's maximum", false, NETWORK_MAX],
+    ["the network's maximum", true, NETWORK_MAX],
   ])(
     "goes out whole for a verified account's DAI: %s (fresh address: %s)",
-    async (_case, debit, fresh) => {
+    async (_case, fresh, debit) => {
       const { send, outcome } = wallet()
       const plan = planOf(debit, { fresh })
       await send(plan)
@@ -90,13 +90,13 @@ describe("one withdrawal over the published limit", () => {
   })
 
   it.each([
-    ["one unit over it", NETWORK_MAX + 1n, false],
-    ["one unit over it", NETWORK_MAX + 1n, true],
-    ["the whole tier", TIER, false],
-    ["the whole tier", TIER, true],
+    ["one unit over it", false, NETWORK_MAX + 1n],
+    ["one unit over it", true, NETWORK_MAX + 1n],
+    ["the whole tier", false, TIER],
+    ["the whole tier", true, TIER],
   ])(
     "is refused as a single message over the network's maximum, whatever the credential allows: %s (fresh address: %s)",
-    async (_case, debit, fresh) => {
+    async (_case, fresh, debit) => {
       const { send, asked, outcome } = wallet()
       await expect(send(planOf(debit, { fresh }))).rejects.toMatchObject({
         code: "withdraw.overNetworkMax",
