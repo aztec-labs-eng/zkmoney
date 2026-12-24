@@ -153,7 +153,8 @@ function proverEnv(service, release, read, bootstrap) {
     L1_CHAIN_ID: count(prover.l1_chain_id, "L1 chain ID"),
     REGISTRY_CONTRACT_ADDRESS: field(prover.registry_address, ADDRESS, "registry address"),
     ROLLUP_VERSION: field(prover.rollup_version, DECIMAL, "rollup version"),
-    ETHEREUM_HOSTS: read.secret("l1-rpc-url"),
+    // The image logs this URL when a request fails, so its key is the prover's own.
+    ETHEREUM_HOSTS: read.secret("prover-l1-rpc-url"),
   }
   if (service === "aztec-prover-broker") {
     return { ...shared, AZTEC_PORT: "8081", DATA_DIRECTORY: "/data/broker" }

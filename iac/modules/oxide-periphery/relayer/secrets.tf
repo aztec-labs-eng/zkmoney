@@ -28,6 +28,8 @@ resource "aws_secretsmanager_secret" "relayer" {
 locals {
   secret_arns = merge(
     { for name, secret in aws_secretsmanager_secret.relayer : name => secret.arn },
-    { for slot, ref in local.shared_secret_slots : slot => var.shared_secret_arns[ref] }
+    { for slot, ref in local.shared_secret_slots : slot => var.shared_secret_arns[ref] },
+    # Not in env.json, which lists the secrets that the deployer seeds or reads.
+    { "prover-l1-rpc-url" = var.shared_secret_arns["PROVER_L1_RPC_URL"] }
   )
 }

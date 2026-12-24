@@ -44,7 +44,7 @@ resource "aws_instance" "prover" {
       namespace                 = local.metrics_namespace
       release_parameter         = local.release_parameter
       relayer_address_parameter = local.relayer_address_parameter
-      secret_arns               = { for name in ["l1-rpc-url", "prover-publisher-key", "prover-node-api-key"] : name => local.secret_arns[name] }
+      secret_arns               = { for name in ["prover-l1-rpc-url", "prover-publisher-key", "prover-node-api-key"] : name => local.secret_arns[name] }
       probe = {
         mount      = local.prover_mount
         units      = [for service in local.prover_services : "${service.name}.service"]
