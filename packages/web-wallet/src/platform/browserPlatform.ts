@@ -43,6 +43,7 @@ import { wallNow } from "./wallClock"
 import { BrowserContractServiceStorage } from "./contracts/BrowserContractServiceStorage"
 import { pageTheme, type PageTheme } from "./storage/theme"
 import { opfsBackend } from "./storage/walletStorage"
+import { browserZkPassport } from "./zkPassport"
 import type { WebXmtpEnv } from "./xmtp/WebXmtpClient"
 
 const shown = () => document.visibilityState === "visible"
@@ -170,6 +171,7 @@ export function browserPlatform(
     generations: sourceGenerations,
     sourceChainOpener: browserSourceChainOpener,
     startProver: startBrowserProver,
+    zkPassport: browserZkPassport(network),
     throwawayMessenger: browserThrowawayMessenger(xmtpEnv),
     databaseBackend: opfsBackend,
     contractStorage: new BrowserContractServiceStorage(network),

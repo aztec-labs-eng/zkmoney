@@ -1,0 +1,71 @@
+diff --git a/dist/default-registry.js b/dist/default-registry.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..dc4d4f825dd7ae669f2f620eae4e8f8a125ae469
+--- /dev/null
++++ b/dist/default-registry.js
+@@ -0,0 +1,3 @@
++import{AztecAddress}from'@aztec-labs/aztec.js/addresses';import{registerZKPassportRegistry as c,ZKPassportRegistryArtifact as a}from'./index.js';export*from'./index.js';
++var C="0x1127d640c6cab8a620b0a99f4823d04a19df04b6231bd6560823cb0bcbd9f0f1",N=[{chainId:1,rollupVersion:1,address:C},{chainId:31337,address:C},{chainId:11155111,rollupVersion:679261766,address:"0x019de2b2c83e178733dce20707949a17ec3465caba6ccd24b3d861f151bf0f30"},{chainId:1,rollupVersion:2070860440,address:"0x1478d06759c62f151751aa08e2ce8950dd49e9891c40b9a93774a4686000e8fc"}];function d(A,e){let i=N.filter(t=>t.chainId===A&&(t.rollupVersion===void 0||t.rollupVersion===e)).at(-1);if(!i)throw new Error(`no default ZKPassport registry on this network (L1 chain id ${A}, rollup version ${e})`);if(i.address===C)throw new Error(`a local network has no default ZKPassport registry (L1 chain id ${A}): pass the address of the registry the app deployed to registerZKPassportRegistry`);return AztecAddress.fromStringUnsafe(i.address)}async function eA(A,e,i=a){let[t,s]=await Promise.all([e.getChainId(),e.getVersion()]),n=d(t,s);return c(A,e,n,i)}
++export{d as defaultZKPassportRegistryAddress,eA as registerDefaultZKPassportRegistry};
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+index 432d6572780d59b704264e74f5fc58b2c532a107..35b51d17815a2e65f64e6cbf2f44821192b294db 100644
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -137,6 +137,31 @@ interface RegistryWallet {
+  */
+ declare function registerZKPassportRegistry(wallet: RegistryWallet, node: RegistryNode, registryAddress: AztecAddress | string, artifact?: ContractArtifact): Promise<ContractInstanceWithAddress>;
+ 
++/**
++ * ZKPassport's registry on the network with L1 chain id `chainId` and rollup version
++ * `rollupVersion`: the registry that `verify_zkpassport_proof` and `registry_or` use on the Aztec
++ * testnet and mainnet.
++ *
++ * Throws on TXE and a local network, where an app verifies against a registry it deploys itself and
++ * passes that registry's address, and on any network without a ZKPassport registry.
++ */
++declare function defaultZKPassportRegistryAddress(chainId: number, rollupVersion: number): AztecAddress;
++/** A `RegistryNode` that also says which network it is on, as an aztec.js `AztecNode` does. */
++interface NetworkRegistryNode extends RegistryNode {
++    /** The L1 chain id the network settles on. */
++    getChainId(): Promise<number>;
++    /** The network's rollup version. */
++    getVersion(): Promise<number>;
++}
++/**
++ * `registerZKPassportRegistry` for ZKPassport's registry on the node's network, found by its L1
++ * chain id and rollup version as `defaultZKPassportRegistryAddress` finds it.
++ *
++ * On the Aztec testnet and mainnet the app needs no address. On TXE and a local network it throws:
++ * the app deploys its own registry there and passes its address to `registerZKPassportRegistry`.
++ */
++declare function registerDefaultZKPassportRegistry(wallet: RegistryWallet, node: NetworkRegistryNode, artifact?: ContractArtifact): Promise<ContractInstanceWithAddress>;
++
+ /**
+  * Fetch the 115-field outer vk for a proof from zkPassport's live circuit host:
+  * `circuits2.zkpassport.id/<net>/by-hash/<0xhash>.json` (open CORS; the same
+@@ -152,4 +177,4 @@ declare function registerZKPassportRegistry(wallet: RegistryWallet, node: Regist
+  */
+ declare function fetchOuterVk(vkeyHash: string): Promise<string[]>;
+ 
+-export { DISCLOSE_CAPSULE_SLOT, MRZ_LENGTH, type OuterProofParts, PROOF_CAPSULE_SLOT, PROOF_FIELDS, type RegistryNode, type RegistryWallet, SANCTIONS_CAPSULE_SLOT, SUPPORTED_CIRCUIT_VERSION, TD1_NATIONALITY_INDEX, TD3_NATIONALITY_INDEX, VK_FIELDS, ZKPassportRegistryArtifact, assembleDiscloseCapsule, assembleProofCapsule, assembleSanctionsCapsule, fetchOuterVk, isIdCard, nationalityBytes, outerCapsuleLength, outerPublicInputCount, packNationality, registerZKPassportRegistry, toAztecCapsules };
++export { DISCLOSE_CAPSULE_SLOT, MRZ_LENGTH, type OuterProofParts, PROOF_CAPSULE_SLOT, PROOF_FIELDS, type RegistryNode, type RegistryWallet, SANCTIONS_CAPSULE_SLOT, SUPPORTED_CIRCUIT_VERSION, TD1_NATIONALITY_INDEX, TD3_NATIONALITY_INDEX, VK_FIELDS, ZKPassportRegistryArtifact, assembleDiscloseCapsule, assembleProofCapsule, assembleSanctionsCapsule, fetchOuterVk, isIdCard, nationalityBytes, outerCapsuleLength, outerPublicInputCount, packNationality, registerZKPassportRegistry, toAztecCapsules, defaultZKPassportRegistryAddress, registerDefaultZKPassportRegistry };
+diff --git a/package.json b/package.json
+index 33c1c856bc5fbe3a54829cc51746e3ef202799cb..a31e5bc8ff08f4deee36e32300e8e3ce1d006799 100644
+--- a/package.json
++++ b/package.json
+@@ -10,13 +10,13 @@
+     "directory": "packages/aztec/ts"
+   },
+   "type": "module",
+-  "main": "./dist/index.js",
++  "main": "./dist/default-registry.js",
+   "types": "./dist/index.d.ts",
+   "sideEffects": false,
+   "exports": {
+     ".": {
+       "types": "./dist/index.d.ts",
+-      "import": "./dist/index.js"
++      "import": "./dist/default-registry.js"
+     }
+   },
+   "scripts": {

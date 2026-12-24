@@ -178,6 +178,13 @@ export const errorCatalog = {
   "split.invalid": failure,
   "receive.addressUnread": failure,
   "receive.cardUnsaved": { ...failure, words: copy["receive.cardUnsaved"] },
+  "verified.scanDeclined": { ...notice, words: copy["verified.scanDeclined"], report: null },
+  "verified.scanFailed": {
+    ...failure,
+    words: copy["verified.scanFailed"],
+    report: "verified_scan_failed",
+  },
+  "verified.paused": { ...notice, words: copy["verified.paused"] },
   "share.linkUncopied": { ...failure, words: copy["share.linkUncopied"] },
   "amount.belowUnit": failure,
   "receive.cardUnrendered": failure,

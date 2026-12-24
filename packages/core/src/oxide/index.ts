@@ -19,6 +19,8 @@ import type {
   OxideEnvTuple,
   OxideFeature,
   OxideTokenImmutablesData,
+  OxideVerification,
+  OxideVerificationTier,
 } from "../types/index.js"
 import {
   bridgeByToken,
@@ -26,7 +28,7 @@ import {
   type OxideBridge,
   type OxideDeployment,
 } from "./deployment.js"
-import { parsePriorSipaGenerations } from "./sipaGenerations.js"
+import { parsePriorFeatureSipaGenerations, parsePriorSipaGenerations } from "./sipaGenerations.js"
 import {
   L1_ADDRESS,
   L2_ADDRESS,
@@ -349,7 +351,7 @@ export function parseDeployment(entry: Record<string, unknown>): {
     cctpBridgeEscrowFactory:
       optionalString(entry.cctpBridgeEscrowFactory) ??
       featureFactory(entry.features, entry.bridgeId, "cctp", "cctpBridgeEscrowFactory"),
-    features: parseFeatures(entry.features),
+    features: entryFeatures(entry, timestampMs),
     operationExecutor: optionalString(entry.operationExecutor),
     fpcFunder: optionalString(entry.fpcFunder),
     fpcBeneficiary: optionalString(entry.fpcBeneficiary),
@@ -357,7 +359,65 @@ export function parseDeployment(entry: Record<string, unknown>): {
   }
   const prior = parsePriorSipaGenerations(entry, timestampMs)
   if (prior.length) tuple.priorSipaGenerations = prior
+  const verification = parseVerification(entry.verification)
+  if (verification) tuple.verification = verification
   return { tuple: Object.freeze(tuple), timestampMs }
+}
+
+/**
+ * A bridge's `verification`, as Oxide's deployer writes it, with every tier it lists. A malformed
+ * one, one with no tier, or one with a malformed tier fails the bridge.
+ */
+function parseVerification(value: unknown): Readonly<OxideVerification> | undefined {
+  if (value === undefined) return undefined
+  const field = "verification"
+  if (!isRecord(value)) {
+    throw new OxideManifestValidationError(`oxide env registry: ${field} is not an object`)
+  }
+  const { tiers } = value
+  if (!Array.isArray(tiers) || tiers.length === 0) {
+    throw new OxideManifestValidationError(
+      `oxide env registry: ${field}.tiers must be a non-empty array`,
+    )
+  }
+  return Object.freeze({
+    depositAuth: requireNonZeroL2Address(value.depositAuth, `${field}.depositAuth`),
+    tiers: Object.freeze(
+      tiers.map((tier: unknown, i) => parseVerificationTier(tier, `${field}.tiers[${i}]`)),
+    ),
+  })
+}
+
+function parseVerificationTier(value: unknown, field: string): Readonly<OxideVerificationTier> {
+  if (!isRecord(value)) {
+    throw new OxideManifestValidationError(`oxide env registry: ${field} is not an object`)
+  }
+  const { tier } = value
+  if (!isIndex(tier)) {
+    throw new OxideManifestValidationError(
+      `oxide env registry: ${field}.tier must be a non-negative integer`,
+    )
+  }
+  return Object.freeze({
+    tier,
+    credentials: requireNonZeroL2Address(value.credentials, `${field}.credentials`),
+    policyId: parsePolicyId(value.policyId, `${field}.policyId`),
+    depositLimit: requirePattern(value.depositLimit, /^[1-9]\d*$/, `${field}.depositLimit`),
+  })
+}
+
+const isIndex = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+
+/** A policy's 128-bit ID as a decimal string. A manifest entry can also list a small one as a number. */
+function parsePolicyId(value: unknown, field: string): string {
+  const id = isIndex(value) ? String(value) : value
+  if (typeof id !== "string" || !/^(0|[1-9]\d{0,38})$/.test(id) || BigInt(id) >= 1n << 128n) {
+    throw new OxideManifestValidationError(
+      `oxide env registry: ${field} must be a decimal integer below 2^128`,
+    )
+  }
+  return id
 }
 
 function parseTokenImmutables(
@@ -458,6 +518,23 @@ function parseFeatures(value: unknown): readonly OxideFeature[] | undefined {
           ]
         : [],
     ),
+  )
+}
+
+/** The features of `entry`, each with the SIPA sets its earlier publishes served. */
+function entryFeatures(
+  entry: Record<string, unknown>,
+  updatedMs: number,
+): readonly OxideFeature[] | undefined {
+  const features = parseFeatures(entry.features)
+  return (
+    features &&
+    Object.freeze(
+      features.map((feature) => {
+        const prior = parsePriorFeatureSipaGenerations(entry, updatedMs, feature.id)
+        return prior.length ? Object.freeze({ ...feature, priorSipaGenerations: prior }) : feature
+      }),
+    )
   )
 }
 

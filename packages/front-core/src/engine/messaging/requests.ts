@@ -3,7 +3,7 @@ import { bestEffort, WalletError } from "../errors"
 import type { SipaLinkPreimage } from "../../core/paymentRequest/requestInlineCodec"
 import { sipaDepositFulfillsRequest } from "../../core/paymentRequest/sipaRequestFulfillment"
 import { sipaPaymentIndex } from "../../core/services/deposits/sipaCredits"
-import type { SipaDeposit } from "../deposits/sipaDeposits"
+import { sipaSweepParts, sipaSweeps, type SipaDeposit } from "../deposits/sipaDeposits"
 import type { TokenTransaction, Transaction } from "../../types/transactions"
 import { fulfillmentSatisfiesRequest } from "../../xmtp/RequestReceiver"
 import type { Database, Reads, Write } from "../store/database"
@@ -144,6 +144,7 @@ type SipaEvidence = Pick<
   | "fee"
   | "sweepTxHash"
   | "sweeps"
+  | "pendingSweeps"
   | "inboxIndex"
   | "claimedInboxIndexes"
 > &
@@ -154,23 +155,27 @@ type SipaEvidence = Pick<
   }
 
 /**
- * Each claimed sweep at a deposit address is one payment, split from its record as Activity splits
- * it (`sipaCredits`); an address funded again keeps its past ones.
+ * Each claimed sweep at a deposit address is one payment, whatever parts it was credited in, split
+ * from its record as Activity splits it (`sipaCredits`); an address funded again keeps its past ones.
  */
 function sipaPayments(record: SipaEvidence): SipaEvidence[] {
-  const current = sipaPaymentIndex(record)
-  const past = (record.sweeps ?? [])
-    .filter((sweep) => sweep.inboxIndex !== current)
-    .map((sweep) => ({
-      phase: "claimed" as const,
-      sipaAddress: record.sipaAddress,
-      amountAtomic: sweep.netAmount,
-      netAmount: sweep.netAmount,
-      sweepTxHash: sweep.sweepTxHash,
-      inboxIndex: sweep.inboxIndex,
-      startTime: sweep.settledAt,
-      l2Token: sweep.l2Token,
-    }))
+  const parts = sipaSweepParts(record, sipaPaymentIndex(record))
+  const past = sipaSweeps(record.sweeps ?? [])
+    .filter((sweep) => !sweep.some((part) => parts.has(part.inboxIndex)))
+    .map((sweep) => {
+      const latest = sweep.at(-1)!
+      const net = sweep.reduce((sum, part) => sum + BigInt(part.netAmount), 0n).toString()
+      return {
+        phase: "claimed" as const,
+        sipaAddress: record.sipaAddress,
+        amountAtomic: net,
+        netAmount: net,
+        sweepTxHash: latest.sweepTxHash,
+        inboxIndex: latest.inboxIndex,
+        startTime: latest.settledAt,
+        l2Token: latest.l2Token,
+      }
+    })
   return record.phase === "claimed" ? [...past, record] : past
 }
 

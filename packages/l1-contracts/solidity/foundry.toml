@@ -48,6 +48,7 @@ remappings = [
   "@test/fixtures/MockProofVerifier.sol=../../../vendor/oxide/l1-contracts/test/fixtures/MockProofVerifier.sol",
   "@test/fixtures/MockRegistry.sol=../../../vendor/oxide/l1-contracts/test/fixtures/MockRegistry.sol",
   "@test/fixtures/MockRollup.sol=../../../vendor/oxide/l1-contracts/test/fixtures/MockRollup.sol",
+  "@test/helpers/OutTree.sol=../../../vendor/oxide/l1-contracts/test/helpers/OutTree.sol",
   "@test/mocks/MintableToken.sol=../../../vendor/oxide/l1-contracts/test/mocks/MintableToken.sol",
   "@test/=test/",
   "forge-std/=../node_modules/@aztec-foundation/l1-artifacts/l1-contracts/lib/forge-std/src/"

@@ -13,8 +13,9 @@ import {
 import { failureCode } from "../../failureCode"
 import { addressesPublishing } from "../../deposit/addressesPublishing"
 import { unpublishedSlots } from "./sipaAddresses"
-import type { SipaAddresses } from "./sipaAddresses"
-import type { ShownAddress } from "../../sipa/depositTarget"
+import type { MainRailAddresses, VerifiedRailAddresses } from "./sipaAddresses"
+import { railWaits, type DepositRail } from "./depositRail"
+import type { DepositAddress, ShownAddress } from "../../sipa/depositTarget"
 import type { DepositStage } from "../../deposit/depositStart"
 
 /** Shown, unfunded addresses still publishing above which the screen waits instead of deriving. */
@@ -22,11 +23,19 @@ export const PUBLISHING_LIMIT = 2
 
 interface HandOut {
   address?: ShownAddress
-  /** The hand-out in flight, and the most it may derive: limit 0 reads the pool only. */
+  /**
+   * The hand-out in flight, and the most it may derive: limit 0 reads the pool only. Unset while a
+   * hand-out waits on the rail.
+   */
   running?: { limit: number; run: Promise<boolean> }
   /** Refused while too many shown addresses still publish. */
   capped: boolean
   failed: boolean
+  /**
+   * The most a hand-out asked for while the rail waited may derive: it runs once the rail can hand
+   * out. Unset while nothing waits.
+   */
+  waiting?: number
 }
 
 export interface HandOutInputs {
@@ -38,18 +47,27 @@ export interface HandOutSource {
   handle?: string
   account?: string
   /** Unset while no hand-out may run. */
-  addresses?: Pick<SipaAddresses, "depositAddress">
+  addresses?: MainRailAddresses
+  /** The verified rail's; unset while no verified hand-out may run. */
+  verified?: VerifiedRailAddresses
+  /** Prepares another verified address: `VerifiedFillRequests`. Unset with `verified`. */
+  request?: () => void
 }
 
 /**
- * One deposit screen's address. A derivation waits for the account's keys until the screen goes. A
- * refused one waits for a counted address in `records` to land or be funded.
+ * One deposit screen's address, on the rail `rail` names when it is handed out. A derivation waits
+ * for the account's keys until the screen goes. A refused one waits for a counted address in
+ * `records` to land or be funded. While the rail is unread, or its verified address is not ready,
+ * a hand-out waits, runs once the rail can hand out, and only then settles, so a tap that asked for
+ * an address gets it. Past limit 0, a hand-out that waits also asks the rail to prepare another
+ * verified address when none is left. A shown address stays until the screen drops it.
  */
 export function openDepositHandOutFlow(
   latest: () => HandOutInputs,
   source: () => HandOutSource,
   records: ReadonlyStore<{ records: readonly SipaDeposit[] }>,
   { telemetry, errors, now }: Pick<WalletPlatform, "telemetry" | "errors" | "now">,
+  rail: ReadonlyStore<DepositRail> = memoryStore<DepositRail>({ kind: "plain" }).readonly,
 ) {
   const state = memoryStore<HandOut>({ capped: false, failed: false })
   const set = (patch: Partial<HandOut>) => state.set({ ...state.get(), ...patch })
@@ -67,7 +85,41 @@ export function openDepositHandOutFlow(
     })
   }
 
-  const run = async (derive: () => ReturnType<SipaAddresses["depositAddress"]>, limit: number) => {
+  /** The rail a verified hand-out came back empty on: the wait ends only on another. */
+  let refused: DepositRail | undefined
+  /** Settles every hand-out that waited on the rail, with the run they waited for. */
+  let waited: ((run: boolean | Promise<boolean>) => void) | undefined
+  let waitedRun: Promise<boolean> | undefined
+  const awaitRail = () =>
+    (waitedRun ??= new Promise<boolean>((resolve) => {
+      waited = resolve
+    }))
+  const settleWaited = (run: boolean | Promise<boolean>) => {
+    const resolve = waited
+    waited = waitedRun = undefined
+    resolve?.(run)
+  }
+  const railAt = () => {
+    const on = rail.get()
+    return on.kind === "verified" ? on.ready.kind : undefined
+  }
+  /**
+   * Runs the hand-out that waited, once the rail can hand out. One the user asked for requests an
+   * address when none is left.
+   */
+  const wake = () => {
+    const { waiting, address, running } = state.get()
+    const on = rail.get()
+    if (waiting === undefined || address || running) return
+    if (waiting > 0 && railAt() === "unrequested") return source().request?.()
+    if (railWaits(on) || on === refused) return
+    batch(() => {
+      set({ waiting: undefined })
+      settleWaited(handOut(waiting))
+    })
+  }
+
+  const run = async (derive: () => Promise<DepositAddress | null>, limit: number) => {
     // The open's pool read fails quietly and stays out of the derive funnel; the coin row reports.
     const quiet = limit === 0
     const elapsed = lapTimer(now)
@@ -75,6 +127,10 @@ export function openDepositHandOutFlow(
     if (!quiet) telemetry.event("address_resolve_started", { fresh: false })
     try {
       const next = await derive()
+      if (!next) {
+        set({ waiting: limit })
+        return false
+      }
       if (!quiet)
         telemetry.event("address_resolve_succeeded", {
           duration_ms: elapsed(),
@@ -119,14 +175,38 @@ export function openDepositHandOutFlow(
     set({ ...patch, running })
     void run.then(() => {
       if (state.get().running === running) set({ running: undefined })
-      // The limit may have freed since a refusal: check once the run has settled.
+      // The limit may have freed since a refusal, or the rail moved on: check once the run settled.
       release()
+      wake()
     })
     return run
   }
 
   const begin = (limit: number): Promise<boolean> => {
-    const { handle, addresses } = source()
+    const { handle, addresses, verified } = source()
+    const on = rail.get()
+    if (railWaits(on)) {
+      // A hand-out chained on a settled run lets it go, so the rail's change can wake it.
+      const waiting = Math.max(state.get().waiting ?? limit, limit)
+      const failed = waiting === 0 && state.get().failed
+      set({ running: undefined, waiting, failed })
+      if (screen?.aborted) return Promise.resolve(false)
+      const run = awaitRail()
+      // Read after the write above, whose subscribers may have joined and requested already.
+      if (waiting > 0 && railAt() === "unrequested") source().request?.()
+      return run
+    }
+    if (on.kind === "verified") {
+      if (!handle || !verified || screen?.aborted) return Promise.resolve(false)
+      // The address the rail named was taken first: the hand-out waits for the rail's next change.
+      const offered = async () => {
+        const address = await verified.depositAddress(handle, { rail: "verified" })
+        if (!address) refused = on
+        return address
+      }
+      const next = run(offered, limit)
+      return hold(limit, next, { capped: false, failed: false, waiting: undefined })
+    }
     if (!handle || !addresses || screen?.aborted) return Promise.resolve(false)
     const stageLap = lapTimer(now)
     const onStage = (stage: DepositStage) =>
@@ -136,12 +216,13 @@ export function openDepositHandOutFlow(
       () => addresses.depositAddress(handle, { onStage, publishingLimit: limit, signal }),
       limit,
     )
-    return hold(limit, next, { capped: false, failed: false })
+    return hold(limit, next, { capped: false, failed: false, waiting: undefined })
   }
 
   /**
    * The held address, else one from the pool, else, past limit 0, a fresh one. A call that may derive
-   * more than the run in flight holds the hand-out from then until its own run starts.
+   * more than the run in flight holds the hand-out from then until its own run starts or it waits
+   * on the rail.
    */
   const handOut = (limit = PUBLISHING_LIMIT): Promise<boolean> => {
     const { address, running } = state.get()
@@ -162,6 +243,8 @@ export function openDepositHandOutFlow(
     start(signal: AbortSignal) {
       screen = signal
       signal.addEventListener("abort", records.subscribe(release))
+      signal.addEventListener("abort", rail.subscribe(wake))
+      signal.addEventListener("abort", () => settleWaited(false))
     },
   }
 }

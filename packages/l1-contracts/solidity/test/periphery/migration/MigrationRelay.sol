@@ -134,7 +134,8 @@ abstract contract MigrationRelay is OxidePortalBase {
       }),
       TX_AMOUNT_CAP,
       RATE,
-      GLOBAL_LIMIT
+      GLOBAL_LIMIT,
+      NO_DEPOSIT_AUTH
     );
   }
 

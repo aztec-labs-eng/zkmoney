@@ -23,7 +23,7 @@
     "@aztec-labs/noir-contracts.js": "v6.0.0",
     "@aztec-labs/stdlib": "v6.0.0",
     "@aztec-labs/wallets": "v6.0.0",
-    "etherplan": "github:aztec-labs-eng/etherplan#v0.4.0-beta.1",
+    "etherplan": "github:aztec-labs-eng/etherplan#v0.4.0-beta.3",
     "viem": "2.57.1"
   },
   "devDependencies": {

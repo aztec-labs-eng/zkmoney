@@ -10,6 +10,7 @@ import type { SipaGeneration } from "@obsidion/core/types"
 import { sipaRowKey, type TypedIntent } from "../../services/sipa/sipaGeneration.js"
 import {
   SIPA_INTENT_NAMES,
+  sipaFactoryFor,
   type OxideBridge,
   type OxideDeployment,
   type OxideDeploymentTable,
@@ -69,14 +70,17 @@ async function readTokenRow(
   candidates: readonly OxideBridge[],
 ): Promise<{ row: OxideTableRow; beneficiary: Address } | undefined> {
   const token = candidates[0]!.underlying
+  // A set with no factory for an intent, such as the verified set, has no row for it.
   const reads = await Promise.all(
     SIPA_INTENT_NAMES.map((intent) =>
-      readForwardingTableRow(
-        client as never,
-        forwardingTable,
-        token as Address,
-        sipaRowKey(generation, SIPA_INTENTS[intent]),
-      ),
+      sipaFactoryFor(generation, intent)
+        ? readForwardingTableRow(
+            client as never,
+            forwardingTable,
+            token as Address,
+            sipaRowKey(generation, SIPA_INTENTS[intent]),
+          )
+        : undefined,
     ),
   )
   const routed = reads.flatMap((row) => (row ? [row] : []))

@@ -1,4 +1,4 @@
-import { getContractAddress } from 'viem';
+import { ContractFunctionRevertedError, type PublicClient, getContractAddress, parseAbi } from 'viem';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -475,4 +475,27 @@ export function feesCandidate(overrides: Json = {}): TestCandidate {
     releaser: hex('9', 40),
     ...overrides,
   };
+}
+
+// An L1 client of one forwarding table: its code, the Portal of the row of every token (zero for no row), and the
+// fees `[beneficiaryFee, sweepTip]` of every factory that the row lists, or none. `reads` collects the getters read.
+export function tableClient(
+  code: string | undefined,
+  row: { portal: string; fees?: [bigint, bigint] },
+  reads: string[] = [],
+): PublicClient {
+  return {
+    getCode: async () => code,
+    readContract: async ({ functionName }: { functionName: string }) => {
+      reads.push(functionName);
+      if (functionName === '$rows') return row.portal;
+      if (!row.fees)
+        throw new ContractFunctionRevertedError({
+          abi: parseAbi(['function rowFor(address, address)']),
+          functionName: 'rowFor',
+          message: 'ForwardingTable__FactoryNotListed',
+        });
+      return [row.portal, row.portal, ...row.fees];
+    },
+  } as unknown as PublicClient;
 }

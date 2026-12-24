@@ -1,0 +1,23 @@
+{
+  "adopt": {
+    "source": "zkpassport acc-zkp1; Sepolia 11155111; periphery run 46941678746 at 50619c32, retired from the root by run 48232660372",
+    "domainOwner": "0x8fbe5fb4cf5a0ef1eeea7928b0866d553af2701a",
+    "nameRegistry": {
+      "address": "0x3de00bf9265a02b1c6e6965ed78fa7e734d9e437",
+      "codeHash": "0x5682985d38f0b0374903ff3c2ddf2fe7c5fdbc275744414883b96296864cff6d"
+    },
+    "accountMetadataRegistry": {
+      "address": "0x285c0fd944a83b8ce212006ac312ff3955347dd0",
+      "codeHash": "0xc2401854604364df6f67a0bcab5c35640b94896fd2203ba50574b235e256adfd"
+    },
+    "accountFactory": {
+      "address": "0x7b5f350170c4db9e2538c052b0ed8eb563b24fcc",
+      "codeHash": "0xb1b8e7326e0bd07efb56ab68901d6940be38ae4a612a6d3fd7373efd47c91c2e"
+    },
+    "accountImplementationCodeHash": "0xd9cfb2afb56f4d85a218ef18075fde1990aebf9270ffc1f3d99a03b6bffd7c22",
+    "legacyNameCore": {
+      "registrationController": "0x3e52888f4a65764e0b97a5fb2e9f46b28df3dc74",
+      "resolver": "0xa7644bd4c73ea8c2f2e6037fe51150af63b0fc75"
+    }
+  }
+}

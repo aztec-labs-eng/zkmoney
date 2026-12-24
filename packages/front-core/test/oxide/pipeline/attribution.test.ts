@@ -5,7 +5,19 @@ import { getAddress, type Address } from "viem"
 import type { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { isStuckSweep, STUCK_SWEEP_MS } from "../../../src/core/services/deposits/sipaStuck"
-import { DAI, FEE, FUNDER, pipelineWorld, PORTAL, salt, TABLE, TUPLE, USDC } from "./world"
+import {
+  DAI,
+  FEE,
+  FUNDER,
+  pipelineWorld,
+  PORTAL,
+  salt,
+  TABLE,
+  TUPLE,
+  USDC,
+  VERIFIED,
+  VERIFIED_SIPA,
+} from "./world"
 
 const ONE = 10n ** 18n
 const SESSION_WALLET = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
@@ -313,5 +325,45 @@ describe("SIPAs of one commitment swept in one transaction", () => {
     expect((await w.pass()).claimed).toMatchObject({ claimed: 2, failed: 0 })
     expect(await w.get(b.address)).toMatchObject({ claimedInboxIndexes: ["8"], sweepTxHash: tx })
     expect(await w.get(c.address)).toMatchObject({ claimedInboxIndexes: ["7"], sweepTxHash: tx })
+  })
+
+  it("records each part on the SIPA that swept it, and finds an untracked one beside them", async () => {
+    const w = await pipelineWorld(undefined, VERIFIED)
+    const verified = await w.announced(1, VERIFIED_SIPA)
+    const plain = await w.derive(salt(1))
+    const untracked = await w.derive(salt(1), { resweepable: false })
+    w.l1.intentOf.set(untracked.address, 1)
+    const tx = w.l1.tx()
+    for (const [sipa, index, parts] of [
+      [plain, 7n, [ONE]],
+      [verified, 8n, [ONE, ONE, ONE]],
+      [untracked, 11n, [ONE]],
+    ] as const) {
+      const credit = BigInt(parts.length) * ONE
+      w.pay(sipa.address, credit + FEE)
+      w.l1.sweep({
+        sipa: sipa.address,
+        token: DAI,
+        gross: credit + FEE,
+        credit,
+        index,
+        commitment: sipa.commitment,
+        portal: PORTAL,
+        block: w.l1.head - 40n,
+        alsoEmitted: [FORGER],
+        clone: sipa.clone,
+        parts: [...parts],
+        tx,
+      })
+    }
+
+    await w.pass()
+    await w.pass()
+
+    const swept = async (address: Address) =>
+      (await w.get(address))?.sweeps?.map((sweep) => sweep.inboxIndex)
+    expect(await swept(plain.address)).toEqual(["7"])
+    expect(await swept(verified.address)).toEqual(["8", "9", "10"])
+    expect(await swept(untracked.address)).toEqual(["11"])
   })
 })

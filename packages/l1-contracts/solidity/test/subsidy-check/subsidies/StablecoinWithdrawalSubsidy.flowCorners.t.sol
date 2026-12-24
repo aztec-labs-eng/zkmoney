@@ -203,7 +203,7 @@ contract StablecoinWithdrawalSubsidyFlowCornersTest is StablecoinWithdrawalSubsi
   }
 
   function _v6prod_susdsWithdrawalSusdsSkippedGasShare() internal pure returns (Flow memory) {
-    return _flow(1e17, 13e7, 25e16, 323_000, 2400, 3.1 gwei, 3900e8);
+    return _flow(1e17, 13e7, 25e16, 324_000, 2400, 3.1 gwei, 3900e8);
   }
 
   function test_Gap_OX2495_v6prod_susdsWithdrawalSusdsSkippedGasShareDonated_IsShortAtItsTarget() external {
@@ -211,6 +211,6 @@ contract StablecoinWithdrawalSubsidyFlowCornersTest is StablecoinWithdrawalSubsi
   }
 
   function _v6prod_susdsWithdrawalSusdsSkippedGasShareDonated() internal pure returns (Flow memory) {
-    return _flow(1e17, 13e7, 25e16, 323_000, 2400, 3.1 gwei, 3900e8);
+    return _flow(1e17, 13e7, 25e16, 324_000, 2400, 3.1 gwei, 3900e8);
   }
 }

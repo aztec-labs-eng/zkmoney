@@ -16,6 +16,7 @@ import {
   type FundingMode,
 } from "../../limits/fundingCapacity"
 import {
+  authorizedEligibility,
   depositCapacityStore,
   fundingEligibility,
   UNREAD,
@@ -57,6 +58,11 @@ export function useFundingCapacity(
     sentSymbol: string
     minimumAtomic?: bigint
     unknownCapacity?: UnknownCapacityPolicy
+    /**
+     * A verified address's ceiling, base units: its only limit, as the portal leaves an authorized
+     * deposit out of shared capacity.
+     */
+    ceiling?: bigint
   },
 ): FundingCapacity {
   // Each row is its own bucket, its key read once per page.
@@ -79,7 +85,9 @@ export function useFundingCapacity(
   )
 
   const eligibility: CapacityEligibility =
-    store && state
+    input.ceiling !== undefined
+      ? authorizedEligibility(exactCredit ? amountAtomic : undefined, input.ceiling)
+      : store && state
       ? fundingEligibility({
           state,
           required,

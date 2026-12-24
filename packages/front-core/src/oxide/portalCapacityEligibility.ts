@@ -63,6 +63,11 @@ export type CapacityEligibility =
       estimate: CapacityEstimate
     } & Observed)
   | ({ kind: "fits"; requiredAtomic: bigint; low: boolean } & Observed)
+  /**
+   * A deposit to a verified address within its ceiling: the portal checks it against the address's
+   * authorization and leaves it out of shared capacity, so no bucket is read.
+   */
+  | { kind: "authorized" }
 
 export interface CapacityEligibilityInput {
   state: PortalCapacityState
@@ -73,6 +78,19 @@ export interface CapacityEligibilityInput {
   now: number
   /** Defaults to the store policy default. Pass the store's `policy.staleAfterMs` when it differs. */
   staleAfterMs?: number
+}
+
+/**
+ * Eligibility for a deposit of `requiredAtomic` to a verified address: only its `ceiling`, base
+ * units, holds one, since the portal skips shared capacity for an authorized deposit.
+ */
+export function authorizedEligibility(
+  requiredAtomic: bigint | undefined,
+  ceiling: bigint,
+): CapacityEligibility {
+  return requiredAtomic !== undefined && requiredAtomic > ceiling
+    ? { kind: "exceeds-operation-cap", requiredAtomic, txAmountCap: ceiling }
+    : { kind: "authorized" }
 }
 
 export function evaluateCapacityEligibility(input: CapacityEligibilityInput): CapacityEligibility {

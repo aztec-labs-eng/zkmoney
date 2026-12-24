@@ -42,7 +42,8 @@ abstract contract SkyHelpers is OxidePortalBase {
       }),
       TX_AMOUNT_CAP,
       RATE,
-      GLOBAL_LIMIT
+      GLOBAL_LIMIT,
+      NO_DEPOSIT_AUTH
     );
     pendingL2Token = L2_TOKEN;
   }

@@ -1,0 +1,6 @@
+{
+  "project": "verified",
+  "rollupVersion": "679261766",
+  "bridges": { "dai": "dai" },
+  "variables": { "sweepTip": "250000000000000000", "beneficiaryFee": "0" }
+}

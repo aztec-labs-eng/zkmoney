@@ -8,9 +8,10 @@ import type { Address, Hex, PublicClient } from "viem"
 import {
   readPortalDeposits,
   readSipaHoldingsAtHead,
-  readSweepEmitters,
+  readSweepLogs,
   readTokenTransfers,
   type PortalDeposit,
+  type SweepLog,
   type TokenTransfer,
 } from "@obsidion/sdk"
 import { logger } from "../utils/logger"
@@ -167,25 +168,39 @@ export async function observeSipas(
     byCommitment.set(key, [...(byCommitment.get(key) ?? []), s])
   }
   const strays: PortalDeposit[] = []
+  const receipts = new Map<Hex, Promise<SweepLog[]>>()
+  const sweepLogs = (tx: Hex) => {
+    const read = receipts.get(tx) ?? readSweepLogs(publicClient, tx)
+    receipts.set(tx, read)
+    return read
+  }
   // One sender swept the deposit. Several in one transaction are told apart by the Sweep log each
-  // emits: the deposit is the sender that emitted one (any contract can emit the log, so an emitter
-  // that is no sender proves nothing), a stray when no sender did, and left for the next pass, with
-  // its senders unobserved, when the receipt cannot be read.
+  // emits after the parts of its deposit, with the first part's index: a part is the sender's whose
+  // log closes over it (any contract can emit the log, so an emitter that is no sender proves
+  // nothing), a stray when no sender's does, and left for the next pass, with its senders
+  // unobserved, when the receipt cannot be read.
   for (const deposit of [...deposits.values()].sort(byPosition)) {
     const senders = sendersOf(deposit, byCommitment.get(deposit.recipientCommitment) ?? [], out)
     let owner: string | undefined = senders[0]
     if (senders.length > 1) {
-      const emitters = await bestEffort(
+      const logs = await bestEffort(
         "tx.receiptUnread",
-        readSweepEmitters(publicClient, deposit.txHash, deposit.index).catch((err: unknown) => {
+        sweepLogs(deposit.txHash).catch((err: unknown) => {
           throw new WalletError("tx.receiptUnread", `deposit ${deposit.index}`, { cause: err })
         }),
       )
-      if (!emitters) {
+      if (!logs) {
         for (const key of senders) unread.add(key)
         continue
       }
-      owner = senders.find((key) => emitters.some((emitter) => emitter.toLowerCase() === key))
+      owner = logs
+        .find(
+          (log) =>
+            senders.includes(log.emitter.toLowerCase()) &&
+            log.index <= deposit.index &&
+            log.logIndex > deposit.logIndex,
+        )
+        ?.emitter.toLowerCase()
     }
     if (!owner) {
       strays.push(deposit)

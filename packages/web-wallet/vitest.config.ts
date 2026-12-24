@@ -7,6 +7,8 @@ export default defineConfig({
     environment: "jsdom",
     include: ["test/**/*.test.{ts,tsx}"],
     setupFiles: ["./test/setup.ts"],
+    // Its bundle imports a directory, which only Vite resolves.
+    server: { deps: { inline: [/@zkpassport\/sdk/] } },
   },
   resolve: {
     conditions: ["source"],

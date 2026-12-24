@@ -82,7 +82,7 @@
       "input": "usdc",
       "idleDai": false,
       "passkeys": 1,
-      "coverGas": 953000,
+      "coverGas": 954000,
       "unpricedGas": 2600
     },
     "daiRegistrationSweepUsdc": {
@@ -123,7 +123,7 @@
       "idleDai": false,
       "passkeys": 2,
       "coverGas": 1050000,
-      "unpricedGas": 94000
+      "unpricedGas": 94500
     },
     "daiRegistrationSweepTwoPasskeys": {
       "row": "dai",
@@ -133,7 +133,7 @@
       "idleDai": false,
       "passkeys": 2,
       "coverGas": 965000,
-      "unpricedGas": 88500
+      "unpricedGas": 89100
     },
     "daiRegistrationFirstSweepUsdcTwoPasskeys": {
       "row": "dai",
@@ -142,8 +142,8 @@
       "input": "usdc",
       "idleDai": false,
       "passkeys": 2,
-      "coverGas": 1078000,
-      "unpricedGas": 77400
+      "coverGas": 1079000,
+      "unpricedGas": 78000
     },
     "daiRegistrationSweepUsdcTwoPasskeys": {
       "row": "dai",
@@ -152,8 +152,8 @@
       "input": "usdc",
       "idleDai": false,
       "passkeys": 2,
-      "coverGas": 1012000,
-      "unpricedGas": 71900
+      "coverGas": 1013000,
+      "unpricedGas": 72600
     },
     "daiRegistrationFirstSweepUsdtTwoPasskeys": {
       "row": "dai",
@@ -163,7 +163,7 @@
       "idleDai": false,
       "passkeys": 2,
       "coverGas": 1157000,
-      "unpricedGas": 65700
+      "unpricedGas": 66200
     },
     "daiRegistrationSweepUsdtTwoPasskeys": {
       "row": "dai",
@@ -173,7 +173,7 @@
       "idleDai": false,
       "passkeys": 2,
       "coverGas": 1072000,
-      "unpricedGas": 60200
+      "unpricedGas": 60800
     },
     "susdsDepositFirstSweep": {
       "row": "susds",
@@ -397,7 +397,7 @@
       "output": "susds",
       "gasShare": "skipped",
       "donated": "none",
-      "coverGas": 323000,
+      "coverGas": 324000,
       "unpricedGas": 2400
     },
     "susdsWithdrawalSusdsSkippedGasShareDonated": {
@@ -406,7 +406,7 @@
       "output": "susds",
       "gasShare": "skipped",
       "donated": "all",
-      "coverGas": 323000,
+      "coverGas": 324000,
       "unpricedGas": 2400
     },
     "steakusdcWithdrawalSteakusdc": {

@@ -7,6 +7,7 @@ import { WalletError } from "@obsidion/core/errors"
 import type { Holding } from "@obsidion/core/oxide"
 import {
   broadcastDeferral,
+  verifiedFillRunStore,
   transferEvents,
   bridgeInRebuild,
   oneKeyBalances,
@@ -77,7 +78,7 @@ import {
   type SavingsLine,
   type UpgradePricing,
   valueOf,
-  loadDepositDisplayFacts,
+  loadRailDisplayFacts,
   tokenMetadata,
   refundedMoves,
   readL1DepositTokenBalance,
@@ -95,6 +96,10 @@ import {
   l1PublicClient,
   NO_SAVINGS,
   savingsLine,
+  selectVerifiedRoutes,
+  verifiedCredential,
+  verifiedSipaSet,
+  verifiedWitness,
   type Page,
   type QueryEntry,
   type Session,
@@ -110,6 +115,7 @@ import {
   PaylinkService,
   createTransferEventSource,
   encodePaylinkInline,
+  type HeldCredential,
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
@@ -126,6 +132,8 @@ import { backupChainReads } from "./backupPasskey/backupPasskeyFacts"
 import { PreviousAccountWatcher } from "./backupPasskey/previousAccountWatcher"
 import { webAccountRecordState, type MigrationAuth } from "./migration/createWebMetadataMigration"
 import { metadataRecordStates, oldVersionsByRecord } from "./migration/metadataRecord"
+import { issuedSince, readCredentialOnIssue } from "./verified/verifyFlow"
+import { credentialDeadline, REAUTHORIZE_SECONDS } from "../verified/credential"
 import {
   registrationRebuildFront,
   type RegistrationBroadcastStores,
@@ -141,7 +149,15 @@ import { movedAccountCatchUp } from "./identity/movedAccountCatchUp"
 import { fundDeposit, type FundDepositParams } from "./deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "./deposit/bridgeChains"
 import { bridgeFillDetectors, type FillDetectorConfig } from "./bridgeFillDetectors"
-import { createSipaAddresses } from "./deposit/sipaAddresses"
+import { createSipaAddresses, selectPaidAddresses } from "./deposit/sipaAddresses"
+import {
+  findSentAuthorization,
+  verifiedAddresses,
+  verifiedFill,
+  verifiedFillRequests,
+  type VerifiedAddressesDeps,
+} from "./deposit/verifiedAddresses"
+import { verifiedSends } from "./deposit/verifiedSends"
 import { payDetailsPublish, payDetailsRebuild } from "./payDetails/payDetails"
 import { splitTasks } from "./splits/splits"
 import { sipaPipeline } from "./deposit/sipaTasks"
@@ -414,6 +430,7 @@ interface ReadParts extends RegistrationParts {
   fasterOffer: FasterOffer
   moveCommands: ReturnType<typeof openMoves> | null
   savingsLine: ReadonlyStore<SavingsLine>
+  credential: QueryEntry<HeldCredential | null> | null
 }
 
 /** The Tasks, named Tasks and parts `sessionFront` builds; the front adds its page's parts. */
@@ -676,6 +693,8 @@ export function sessionFront(
     const moves = openMoves(movesDeps)
     const settle = settleMoves({ ...movesDeps, refreshBalance: () => scan.refreshBalance() })
     const holding = savingsLine(session, account, balanceStore)
+    const credential = verifiedCredential(page, { wallet, account })
+    stops.push(readCredentialOnIssue(credential, session.operations.view))
     const bound = boundRails(ports)
     const rails = {
       recoverable: derived([bound], recoverableRails),
@@ -863,7 +882,7 @@ export function sessionFront(
         ]),
       )
     }
-    return { scan, ports, rails, moves, settle, holding, claim, savingsReplayed, tasks }
+    return { scan, ports, rails, moves, settle, holding, credential, claim, savingsReplayed, tasks }
   }
   const work =
     signIn && account && token && contacts && balanceStore
@@ -913,6 +932,12 @@ export function sessionFront(
   const railPending: RailQuery = account
     ? sponsoredRail({ wallet, account, contractService }, session)
     : UNREAD
+  const verifiedRoutes = async (signal?: AbortSignal) => {
+    const { deployment } = await page.chain.oxideDeployment.read(signal)
+    return selectVerifiedRoutes(deployment, page.config.features.verifiedDeposits) ?? undefined
+  }
+  const credential = work?.credential
+  const authorizedUntil = credential && credentialDeadline(credential)
   const sipaAddresses =
     sipaKeys &&
     createSipaAddresses({
@@ -926,6 +951,58 @@ export function sessionFront(
       railPending,
       wakeBroadcasts,
       wake,
+      ...(authorizedUntil && {
+        verified: {
+          set: async () => {
+            const routes = await verifiedRoutes()
+            return routes && verifiedSipaSet(routes.bridge.tuple, routes)
+          },
+          paid: () =>
+            selectPaidAddresses(session.unresolvedSends.view.get(), session.bridgeIns.list.get()),
+        },
+      }),
+    })
+  const verifiedDeps: Omit<VerifiedAddressesDeps, "witness"> | null =
+    authorizedUntil && sipaKeys
+      ? {
+          session,
+          db,
+          store: sipaDeposits,
+          wallet,
+          keys: sipaKeys,
+          authorizedUntil,
+          renewWithin: REAUTHORIZE_SECONDS,
+          routes: verifiedRoutes,
+          sends: verifiedSends({ ...session, sipaDiscovery }),
+          l1ChainId: page.config.l1ChainId,
+        }
+      : null
+  /** Keeps verified addresses authorized; none without an account's credential Query. */
+  const verifiedTask =
+    verifiedDeps &&
+    verifiedAddresses({
+      ...verifiedDeps,
+      witness: verifiedWitness(page, {
+        wallet,
+        sentOf: (authorization, signal) =>
+          findSentAuthorization(verifiedDeps, authorization, signal),
+      }),
+    })
+  /** The verified fill's newest run, which lives as long as the Session. */
+  const verifiedRun = verifiedFillRunStore()
+  const verifiedRequests = verifiedFillRequests({
+    issued: issuedSince(session.operations.view, page.now()),
+    now: page.now,
+  })
+  /** Fills the verified pool and first authorizes what it derives. */
+  const verifiedPoolFill =
+    verifiedDeps &&
+    sipaAddresses &&
+    verifiedFill({
+      ...verifiedDeps,
+      fill: sipaAddresses.fillVerified,
+      since: verifiedRequests.since,
+      run: verifiedRun,
     })
   const { receiveVisits, receiveCodes } = core
   /** Whom Receive's code is for. The registrations load after the Session's tasks start. */
@@ -1062,6 +1139,8 @@ export function sessionFront(
     ...tagged("sipa", [
       ...(pipeline ? [pipeline.check, pipeline.scan, pipeline.claim] : []),
       ...(sipaAddresses ? [sipaAddresses.pool] : []),
+      ...(verifiedTask ? [verifiedTask] : []),
+      ...(verifiedPoolFill ? [verifiedPoolFill] : []),
     ]),
     ...tagged("receive", receive ? [receive.task] : []),
     ...tagged("requests", [
@@ -1197,10 +1276,12 @@ export function sessionFront(
           publicClient: l1PublicClient(config),
           pace: page.pace,
           tokenMetadata: (token) => tokenMetadata(page, token),
-          displayFacts: (token) => loadDepositDisplayFacts(page, token),
+          displayFacts: (token, rail = "plain") =>
+            loadRailDisplayFacts(page, token, "deposit", rail, verifiedRoutes),
           balance: (account, token) => readL1DepositTokenBalance(account, token, page),
           l1Clients: (chainId, from) => page.platform.l1Wallet.clients(chainId, from),
           desktop: page.platform.l1,
+          now: page.now,
         })
       },
       /** The faster withdrawal's tip. */
@@ -1246,6 +1327,10 @@ export function sessionFront(
       savingsReplayed: work?.savingsReplayed ?? NOT_REPLAYED,
       /** The Savings line and its figures; a visitor holds none. */
       savingsLine: work?.holding ?? NO_SAVINGS,
+      /** The account's zkPassport credential; null for a visitor. */
+      credential: work?.credential ?? null,
+      /** The verified pool's fill: its requests and its newest run. */
+      verifiedFill: verifiedPoolFill && { ...verifiedRequests, run: verifiedRun.readonly },
       /** What values an upgrade run: the tokens it credits and the Savings share price. */
       upgradePricing: runPricing,
       /** The account's sponsored-transaction allowance; null for a visitor. */

@@ -1,6 +1,6 @@
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import type { SipaDeposit } from "../../../engine/deposits/sipaDeposits"
+import { sipaSweepParts, type SipaDeposit } from "../../../engine/deposits/sipaDeposits"
 import { rescale } from "../../../utils/rescale"
 
 /**
@@ -12,6 +12,8 @@ import { rescale } from "../../../utils/rescale"
  * `amountAtomic` is gross until a sweep is seen and net after, so gross comes
  * from the authoritative `netAmount + fee` once the sweep is known and from
  * `amountAtomic` only before it, rescaled from the funding token's decimals.
+ * A sweep credited in several parts nets their sum; the record reads as its
+ * latest part, which carries the sweep's fee.
  */
 export interface DepositAmounts {
   grossAtomic: bigint
@@ -24,7 +26,11 @@ export interface DepositAmounts {
   feeDisplay: string
 }
 
-type DepositAmountFields = Pick<SipaDeposit, "amountAtomic" | "tokenDecimals" | "netAmount" | "fee">
+type DepositAmountFields = Pick<
+  SipaDeposit,
+  "amountAtomic" | "tokenDecimals" | "netAmount" | "fee"
+> &
+  Partial<Pick<SipaDeposit, "inboxIndex" | "sweeps" | "pendingSweeps">>
 
 /** `decimals`: the row token's, which `netAmount` and `fee` are in; 18 where the caller cannot name the row. */
 export function depositAmounts(
@@ -34,13 +40,19 @@ export function depositAmounts(
   const feeKnown = record.fee != null
   const feeAtomic = feeKnown ? BigInt(record.fee as string) : 0n
 
+  let swept: bigint | undefined
+  if (record.netAmount != null) {
+    swept = BigInt(record.netAmount)
+    for (const [index, credit] of sipaSweepParts(record, record.inboxIndex))
+      if (index !== record.inboxIndex) swept += credit
+  }
   const grossAtomic =
-    record.netAmount != null
-      ? BigInt(record.netAmount) + feeAtomic
+    swept !== undefined
+      ? swept + feeAtomic
       : rescale(BigInt(record.amountAtomic), record.tokenDecimals ?? decimals, decimals)
 
   const diff = grossAtomic - feeAtomic
-  const netAtomic = record.netAmount != null ? BigInt(record.netAmount) : diff > 0n ? diff : 0n
+  const netAtomic = swept ?? (diff > 0n ? diff : 0n)
 
   return {
     grossAtomic,

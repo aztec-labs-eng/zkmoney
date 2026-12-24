@@ -30,7 +30,7 @@ import {
 import { getSchnorrAccountContractAddress } from "@aztec-labs/accounts/schnorr"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
-import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { ContractInitializationStatus } from "@aztec-labs/aztec.js/wallet"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
@@ -1546,6 +1546,7 @@ export async function deploySandboxOnRoots(params: {
           txAmountCap: SANDBOX_TX_AMOUNT_CAP,
           rate: CAPS_RATE,
           globalLimit: CAPS_GLOBAL_LIMIT,
+          depositAuth: AztecAddress.ZERO,
         },
         wallet,
         from: from.getAddress(),
@@ -1803,6 +1804,7 @@ export async function deployLocalOxideSandbox(params: {
           txAmountCap: SANDBOX_TX_AMOUNT_CAP,
           rate: CAPS_RATE,
           globalLimit: CAPS_GLOBAL_LIMIT,
+          depositAuth: AztecAddress.ZERO,
         },
         wallet,
         from: from.getAddress(),

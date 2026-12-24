@@ -35,7 +35,12 @@ import {
   encodeAccountInitCode,
   getAuthKeys,
 } from "@obsidion/l1-contracts/account.js"
-import { MintableTokenAbi, MintableTokenBytecode } from "@obsidion/l1-contracts/artifacts.js"
+import {
+  MintableTokenAbi,
+  MintableTokenBytecode,
+  VerifiedDepositSIPAFactoryAbi,
+  VerifiedDepositSIPAFactoryBytecode,
+} from "@obsidion/l1-contracts/artifacts.js"
 import { predictSIPA, readSIPAImplementation } from "@obsidion/l1-contracts/sipa_factory.js"
 import { predictLegacySIPA } from "@obsidion/l1-contracts/legacy_sipa.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
@@ -99,7 +104,6 @@ let wallet: WalletClient
 let token: Address
 let accountFactory: Address
 let factory: Address
-let implementation: Address
 let forwardingTable: Address
 
 beforeAll(async () => {
@@ -133,7 +137,6 @@ beforeAll(async () => {
     rows: [],
   })
   factory = await deployDepositSIPAFactory(wallet, client, forwardingTable)
-  implementation = await readSIPAImplementation(client, factory)
 }, 120_000)
 afterAll(async () => {
   await stop?.()
@@ -171,21 +174,21 @@ const predict = (candidate: SipaRecoverCandidate | EncodedSipaDeploy) => {
 }
 
 /** A per-type deposit factory's SIPA whose recovery `account` commits to. */
-async function accountDeposit(label: string, account: Address) {
+async function accountDeposit(label: string, account: Address, sipaFactory = factory) {
   const intentHash = keccak256(toBytes(label))
   const recoveryCommitment = deriveRecoveryCommitment(
     salt,
     EthAddress.fromString(account),
   ).toString() as Hex
-  const sipa = await predictSIPA(client, factory, {
+  const sipa = await predictSIPA(client, sipaFactory, {
     intentHash,
     recoveryCommitment,
     resweepable: true,
   })
   const origin: SipaOrigin = {
     protocol: "factory",
-    sipaFactory: factory,
-    implementation,
+    sipaFactory,
+    implementation: await readSIPAImplementation(client, sipaFactory),
     intentHash,
     resweepable: true,
     recoveryCommitment,
@@ -308,6 +311,78 @@ it("recovers ETH and a token sent to an undeployed account deposit in one transa
   expect(await client.getBalance({ address: target })).toBe(before + parseEther("0.5"))
   expect(await balance(sipa)).toBe(0n)
   expect(await balance(target)).toBe(tokensBefore + amount)
+})
+
+it("recovers a verified deposit above its authorization through the verified factory", async () => {
+  const verifiedFactory = await deployContract(
+    wallet,
+    client,
+    VerifiedDepositSIPAFactoryAbi,
+    VerifiedDepositSIPAFactoryBytecode,
+    [forwardingTable],
+  )
+  const account = await predictAccountAddress(client, accountFactory, bootstrap.address)
+  const { sipa, origin } = await accountDeposit("verified-recovery", account, verifiedFactory)
+  const authorization = {
+    operationId: "authorize",
+    deadline: 2_000_000_000,
+    maxAmount: (amount - 1n).toString(),
+    authorized: true,
+  }
+  const record = JSON.parse(
+    JSON.stringify({
+      sipaAddress: sipa,
+      phase: "recoverable",
+      messageSecret: salt.toString(),
+      recoveryAddress: "",
+      recipientHash: new Fr(1n).toString(),
+      tokenAddress: token,
+      origin,
+      verified: { authorizations: [authorization] },
+    }),
+  )
+  await mint(sipa)
+  expect(await readDeployed(sipa)).toBe(false)
+  const before = await balance(target)
+  const store = await savedDeposit(record)
+
+  await runSipaRecovery({
+    record,
+    stealthKey: stealth,
+    target,
+    tokens: [token],
+    chainId: foundry.id,
+    accountInitCode: (await readDeployed(account))
+      ? undefined
+      : encodeAccountInitCode(accountFactory, bootstrap.address),
+    signAccount: (account, hash) =>
+      signAccountDigest({
+        account,
+        hash,
+        chainId: foundry.id,
+        bootstrap,
+        reader: {
+          getCode: (address) => client.getCode({ address }),
+          readAuthKeys: (address) => getAuthKeys(client, address),
+        },
+      }),
+    deployment: { readDeployed, candidates: sipaDeployArgCandidates(record, []), predict },
+    sendTransaction,
+    waitForReceipt,
+    store,
+  })
+
+  expect(await balance(target)).toBe(before + amount)
+  expect(await balance(sipa)).toBe(0n)
+  expect(
+    await client.readContract({
+      address: verifiedFactory,
+      abi: VerifiedDepositSIPAFactoryAbi,
+      functionName: "isSIPA",
+      args: [sipa],
+    }),
+  ).toBe(true)
+  expect(await store.get(sipa)).toMatchObject({ phase: "recovered" })
 })
 
 describe.each([false, true])("historical persisted deposit (resweepable=%s)", (resweepable) => {

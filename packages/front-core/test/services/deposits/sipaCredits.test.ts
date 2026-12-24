@@ -5,6 +5,7 @@ import {
   sipaCredits,
   sipaPaymentIndex,
 } from "../../../src/core/services/deposits/sipaCredits"
+import { depositAmounts } from "../../../src/core/services/deposits/depositAmounts"
 import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
 
 const DAI = "0x6b175474e89094c44da98b954eedeac495271d0f" as Address
@@ -19,6 +20,13 @@ const daiSweep = (inboxIndex: string, netAmount: string, settledAt?: number) => 
   tokenSymbol: "DAI",
   tokenDecimals: 18,
   ...(settledAt === undefined ? {} : { settledAt }),
+})
+
+/** A part of one sweep the portal credited in several, its fee on the latest part. */
+const daiPart = (inboxIndex: string, netAmount: string, fee = "0") => ({
+  ...daiSweep(inboxIndex, netAmount),
+  sweepTxHash: "0xsplit" as Hash,
+  fee,
 })
 
 function record(over: Partial<SipaDeposit>): SipaDeposit {
@@ -96,6 +104,27 @@ describe("sipaCredits", () => {
     })
   })
 
+  it("reads a past sweep credited in parts as one payment of their total", () => {
+    const [past, own, ...rest] = sipaCredits(
+      record({
+        phase: "claimed",
+        inboxIndex: "10",
+        claimedInboxIndexes: ["7", "8", "9", "10"],
+        sweeps: [
+          daiPart("7", "1000000000000000000"),
+          daiPart("8", "2000000000000000000"),
+          daiPart("9", "3000000000000000000", "500000000000000000"),
+          daiSweep("10", "990000000000000000"),
+        ],
+      }),
+    )
+    expect(rest).toEqual([])
+    expect(past!.payment).toBe("9")
+    expect(depositAmounts(past!.record)).toMatchObject({ netDisplay: "6", grossDisplay: "6.5" })
+    expect(isFirstSipaPayment(past!.record)).toBe(true)
+    expect(isFirstSipaPayment(own!.record)).toBe(false)
+  })
+
   it("leaves what the address's latest payment did off a past one", () => {
     const recovered = record({
       phase: "recovered",
@@ -118,6 +147,28 @@ describe("sipaPaymentIndex", () => {
     expect(
       sipaPaymentIndex(record({ phase: "broadcast", sweeps: [], claimedInboxIndexes: [] })),
     ).toBe(undefined)
+  })
+
+  it("names a sweep's latest part while another of its parts waits on its claim", () => {
+    expect(
+      sipaPaymentIndex(
+        record({
+          phase: "pendingClaim",
+          inboxIndex: "8",
+          claimedInboxIndexes: ["8"],
+          sweeps: [daiPart("8", "2000000000000000000", "500000000000000000")],
+          pendingSweeps: [
+            {
+              inboxIndex: "7",
+              amount: "1000000000000000000",
+              messageKey: "0x07",
+              blockNumber: "1",
+              sweepTxHash: "0xsplit",
+            },
+          ],
+        }),
+      ),
+    ).toBe("8")
   })
 
   it("finds an address's first payment in a past sweep once the address is paid again", () => {

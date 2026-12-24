@@ -18,7 +18,7 @@ import { loadAwsParams } from './load_aws_params.js';
 import { publishNamesPlan } from './names/common.js';
 import { namesSmoke } from './names/names_smoke.js';
 import { planNightlyIdsCommand } from './nightly/plan_nightly_ids.js';
-import { ensCutover } from './operations/ens_cutover.js';
+import { ensCutover, ensMetadata } from './operations/ens_cutover.js';
 import { freezePortals } from './operations/freeze_portals.js';
 import { fundMigrationSubsidies } from './operations/fund_migration_subsidies.js';
 import { verifyEtherscan } from './operations/verify_etherscan.js';
@@ -48,6 +48,7 @@ import { seedAwsParams } from './seed_aws_params.js';
 const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> = {
   freeze_portals: freezePortals,
   ens_cutover: ensCutover,
+  ens_metadata: ensMetadata,
   fund_migration_subsidies: fundMigrationSubsidies,
   verify_etherscan: verifyEtherscan,
   load_aws_params: loadAwsParams,

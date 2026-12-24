@@ -428,6 +428,7 @@ export async function runLocalRoot(args: string[]): Promise<void> {
     migrationFeatures: {},
     multistepFeatures: {},
     skyFeatures: {},
+    verifiedFeatures: {},
     fees: { main: fees.variables },
   });
   const vars = path.join(out, 'root.ethpvars');

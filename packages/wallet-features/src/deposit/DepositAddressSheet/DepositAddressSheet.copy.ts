@@ -46,4 +46,16 @@ export default {
   copyAgain: "Copy address again",
   limits: "Limits and fees",
   limitNow: "Up to {limit} right now",
+  limitPending: "Checking…",
+  // Proposed: what the sheet says of a verified address.
+  /** A verified address's ceiling, which no shared capacity meters. */
+  limitPerDeposit: "Up to {limit} per deposit",
+  verified: {
+    limitUntil: "Up to {limit} per deposit. This address takes deposits until {date}.",
+    /** Once it stops taking deposits it is not funded, and the sheet offers the next one. */
+    lapsed: "This address has stopped taking deposits. Don't send funds to it.",
+    next: "Get a new address",
+    /** While the address is prepared, which takes longer than a plain one. */
+    waiting: "This takes about 1-2 minutes. You'll copy it into your exchange or wallet next.",
+  },
 } as const

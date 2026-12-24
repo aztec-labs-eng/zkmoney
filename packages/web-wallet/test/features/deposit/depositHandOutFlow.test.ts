@@ -22,7 +22,7 @@ import { onReported } from "../../support/errors"
 import { openDepositHandOutFlow } from "@obsidion/wallet-features/flows/deposit/depositHandOutFlow"
 import {
   createSipaAddresses,
-  type SipaAddresses,
+  type MainRailAddresses,
 } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { defaultConfig, testPlatform } from "../../support/page"
 import { answered } from "../../support/query"
@@ -36,7 +36,7 @@ const TUPLE = {
   forwardingTable: "0x00000000000000000000000000000000000000fb",
 } as OxideEnvTuple
 
-type Source = Pick<SipaAddresses, "depositAddress">
+type Source = MainRailAddresses
 
 /** An empty pool, and derivations the case answers in order. */
 function fakeSource() {

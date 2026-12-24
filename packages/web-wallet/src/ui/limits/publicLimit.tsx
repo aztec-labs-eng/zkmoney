@@ -36,6 +36,7 @@ export function LimitNotice({
   maximum,
   onUseMaximum,
   onAboutLimits,
+  extra,
 }: {
   operation: Operation
   problem: LimitProblem
@@ -43,6 +44,8 @@ export function LimitNotice({
   maximum?: string
   onUseMaximum?: () => void
   onAboutLimits?: () => void
+  /** Another action, under "Use maximum". */
+  extra?: ReactNode
 }) {
   if (problem === "valuation")
     return (
@@ -61,6 +64,7 @@ export function LimitNotice({
       reason={reason}
       onAboutLimits={onAboutLimits}
       action={onUseMaximum && { label: "Use maximum", onSelect: onUseMaximum }}
+      extra={extra}
     />
   )
 }
@@ -77,12 +81,15 @@ export function LimitReason({
   reason,
   onAboutLimits,
   action,
+  extra,
 }: {
   title?: string
   reason: string
   /** Opens the About limits sheet from an info icon after the title. */
   onAboutLimits?: () => void
   action?: { label: string; onSelect: () => void }
+  /** Another action, under `action`. */
+  extra?: ReactNode
 }) {
   return (
     <div className="ww-limit-notice" role="alert" data-testid="limit-notice">
@@ -103,16 +110,19 @@ export function LimitReason({
         )}
         <p className="ww-limit-notice__body">{reason}</p>
       </div>
-      {action && (
-        <button
-          type="button"
-          className="zkm-btn-reset ww-deposit-sheet__check ww-limit-notice__action"
-          data-testid="limit-notice-use-maximum"
-          onClick={action.onSelect}
-        >
-          {action.label}
-        </button>
-      )}
+      <div className="ww-limit-notice__actions">
+        {action && (
+          <button
+            type="button"
+            className="zkm-btn-reset ww-deposit-sheet__check"
+            data-testid="limit-notice-use-maximum"
+            onClick={action.onSelect}
+          >
+            {action.label}
+          </button>
+        )}
+        {extra}
+      </div>
     </div>
   )
 }

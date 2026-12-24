@@ -88,7 +88,8 @@ const bucket = (available: bigint) =>
 async function sendFromEthereum(ask: Ask) {
   const walletCalls: unknown[] = []
   const deps = {
-    deposits: { apply: async () => undefined },
+    deposits: { apply: async () => undefined, get: async () => undefined },
+    now: () => 0,
     wakeBroadcasts: () => {},
     tuple: async () => ({ token: DAI }),
     publicClient: { waitForTransactionReceipt: async () => ({ status: "success" }) },

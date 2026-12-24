@@ -18,7 +18,13 @@ describe("a past payment split out of its record", () => {
       inboxIndex: "8",
       registrationFee: (3n * E18).toString(),
       sweeps: [
-        { tokenAddress: addr("b2"), netAmount: "4000000", tokenDecimals: 6, inboxIndex: "7" },
+        {
+          tokenAddress: addr("b2"),
+          netAmount: "4000000",
+          tokenDecimals: 6,
+          inboxIndex: "7",
+          sweepTxHash: "0x07",
+        },
       ],
     } as never)
     const feed = feedOf(

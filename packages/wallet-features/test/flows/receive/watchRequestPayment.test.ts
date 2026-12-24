@@ -133,4 +133,26 @@ describe("ethereumPayment", () => {
       amount: { atomic: 12_500_000n, decimals: 6 },
     })
   })
+
+  it("pays a code by all a sweep credited in parts", () => {
+    const code = { requestId: REQ, address: `0x${"5a".repeat(20)}` } as ReceiveCode
+    const part = (inboxIndex: string, netAmount: string) => ({
+      inboxIndex,
+      sweepTxHash: TX as `0x${string}`,
+      netAmount,
+    })
+    const swept = {
+      sipaAddress: code.address,
+      phase: "claimed",
+      amountAtomic: "2500000",
+      netAmount: "2500000",
+      tokenDecimals: 6,
+      inboxIndex: "8",
+      sweeps: [part("7", "10000000"), part("8", "2500000")],
+    } as SipaDeposit
+    expect(ethereumPayment(code, swept)).toEqual({
+      via: "ethereum",
+      amount: { atomic: 12_500_000n, decimals: 6 },
+    })
+  })
 })

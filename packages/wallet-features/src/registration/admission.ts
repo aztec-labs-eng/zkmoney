@@ -36,15 +36,18 @@ export function admissionFloor(
   return floor < ask ? floor : ask
 }
 
-/** What a sweep took, in the units of the row it settled on, which `heldBalance` and the floor use. */
-function sweptInRowUnits(rules: AdmissionRules, sweep: SIPASweep): bigint {
-  const { grossAmount, fundingTokenDecimals, tokenDecimals } = sweep
+/**
+ * What a sweep took, in the units of the row it settled on, which `heldBalance` and the floor use.
+ * Its latest part carries its gross and fee; each part holds its own credit.
+ */
+function sweptInRowUnits(rules: AdmissionRules, parts: readonly SIPASweep[]): bigint {
+  const { grossAmount, fundingTokenDecimals, tokenDecimals } = parts.at(-1)!
   if (
     grossAmount === undefined ||
     fundingTokenDecimals === undefined ||
     tokenDecimals === undefined
   )
-    return BigInt(sweep.netAmount) + BigInt(sweep.fee ?? 0)
+    return parts.reduce((sum, part) => sum + BigInt(part.netAmount) + BigInt(part.fee ?? 0), 0n)
   return rules.parseUnits(
     rules.formatUnits(BigInt(grossAmount), fundingTokenDecimals),
     tokenDecimals,
@@ -54,11 +57,23 @@ function sweptInRowUnits(rules: AdmissionRules, sweep: SIPASweep): bigint {
 /** The most the address showed: its held balance, or what one of its sweeps took. */
 export function depositShown(rules: AdmissionRules, deposit: SipaDeposit | undefined): bigint {
   if (!deposit) return 0n
+  const claimed = new Set(deposit.sweeps?.map((sweep) => sweep.inboxIndex))
+  // A sweep seen and not yet claimed holds its credit and fee in the row's units already.
+  const pending = (deposit.pendingSweeps ?? [])
+    .filter((sweep) => !claimed.has(sweep.inboxIndex))
+    .map((sweep) => ({ ...sweep, netAmount: sweep.amount }))
+  const parts = [...(deposit.sweeps ?? []), ...pending].sort((a, b) =>
+    BigInt(a.inboxIndex) < BigInt(b.inboxIndex) ? -1 : 1,
+  )
+  // Front-core's `sipaSweeps` does not run in Hermes: a sweep's parts share its tx and portal.
+  const sweeps = new Map<string, SIPASweep[]>()
+  for (const part of parts) {
+    const sweep = `${part.sweepTxHash}:${part.portal ?? ""}`.toLowerCase()
+    sweeps.set(sweep, [...(sweeps.get(sweep) ?? []), part])
+  }
   const amounts = [
     BigInt(deposit.heldBalance ?? 0),
-    ...(deposit.sweeps ?? []).map((sweep) => sweptInRowUnits(rules, sweep)),
-    // A sweep seen and not yet claimed holds its credit and fee in the row's units already.
-    ...(deposit.pendingSweeps ?? []).map((sweep) => BigInt(sweep.amount) + BigInt(sweep.fee ?? 0)),
+    ...[...sweeps.values()].map((parts) => sweptInRowUnits(rules, parts)),
   ]
   return amounts.reduce((max, amount) => (amount > max ? amount : max), 0n)
 }

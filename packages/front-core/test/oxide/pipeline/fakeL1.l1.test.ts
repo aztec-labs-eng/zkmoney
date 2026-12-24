@@ -2,16 +2,19 @@
 /**
  * The fake L1 the pipeline suites run on, held to a real EVM: each read the pipeline makes, sent
  * through the sdk to an L1 sim (@obsidion/l1-sim) with the real per-type SIPA contracts and to the
- * fake built from the same inputs, answers the same. The intent factory has no bytecode to deploy,
- * so the fake's intent-factory shape has no contract test here. The portal's `Deposit` log and
- * `TX_AMOUNT_CAP` need the rollup stack, which the sim does not run; the SIPA rows e2e reads them
- * on the light node.
+ * fake built from the same inputs, answers the same, and the world derives a verified address where
+ * the real verified factory puts it. The intent factory has no bytecode to deploy, so the fake's
+ * intent-factory shape has no contract test here. The portal's `Deposit` log and `TX_AMOUNT_CAP`
+ * need the rollup stack, which the sim does not run; the SIPA rows e2e reads them on the light node.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { deployMulticall3 } from "@aztec-labs/ethereum/contracts"
 import { startL1Sim } from "@obsidion/l1-sim"
 import { createLogger } from "@aztec-labs/foundation/log"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
+import { OxidePortalEventsAbi } from "@oxide/l1-contracts/events.js"
 import {
   BaseError,
   ContractFunctionZeroDataError,
@@ -19,12 +22,15 @@ import {
   createWalletClient,
   erc20Abi,
   erc4626Abi,
+  getAbiItem,
   http,
   keccak256,
   pad,
   parseEther,
   toBytes,
   zeroAddress,
+  type Abi,
+  type AbiEvent,
   type Address,
   type PublicClient,
   type WalletClient,
@@ -32,6 +38,7 @@ import {
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import {
+  addForwardingTableFactories,
   addForwardingTableRow,
   defaultForwardingTableFees,
   deployAddPasskeySIPAFactory,
@@ -47,6 +54,8 @@ import {
   ISIPAFactoryAbi,
   MintableTokenAbi,
   MintableTokenBytecode,
+  VerifiedDepositSIPAFactoryAbi,
+  VerifiedDepositSIPAFactoryBytecode,
 } from "@obsidion/l1-contracts/artifacts.js"
 import { readForwardingTableRow } from "@obsidion/l1-contracts/forwarding_table.js"
 import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
@@ -63,11 +72,13 @@ import {
   readSipaHoldingsAtHead,
   readSipaIntent,
   readSipaPortalTerms,
-  readSweepEmitters,
+  readSweepLogs,
+  prepareVerifiedSipa,
   readTokenTransfers,
   sipaRowKey,
 } from "@obsidion/sdk"
 import { FakeL1 } from "./fakeL1"
+import { deriveSipa, RECIPIENT, RECOVERY_ACCOUNT, salt } from "./world"
 
 const deployer = privateKeyToAccount(
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
@@ -84,9 +95,12 @@ let token: Address
 let factories: SIPAFactories
 let generation: SipaGeneration
 let table: Address
+/** The verified factory's set: its row sits on the deployment's table beside the others. */
+let verified: SipaGeneration & { depositSIPAFactory: Address }
 let portal: Address
-/** A deposit SIPA with code. */
+/** A deposit SIPA with code, and the verified factory's clone of the same arguments. */
 let clone: Address
+let verifiedClone: Address
 let vault: Address
 /** The vault's blocks before and after its share price rose. */
 let priced: [bigint, bigint]
@@ -136,22 +150,38 @@ beforeAll(async () => {
   generation = { ...factories, forwardingTable: table }
   const fees = defaultForwardingTableFees(factories)
   await addForwardingTableRow(wallet, chain, table, { token, portal, factories: fees })
+  verified = {
+    depositSIPAFactory: await deployContract(
+      wallet,
+      chain,
+      VerifiedDepositSIPAFactoryAbi,
+      VerifiedDepositSIPAFactoryBytecode,
+      [table],
+    ),
+    forwardingTable: table,
+  }
+  const verifiedFees = defaultForwardingTableFees(verified)
+  await addForwardingTableFactories(wallet, chain, table, token, verifiedFees)
   const cloneArgs = {
     intentHash: keccak256(toBytes("fake-l1-clone")),
     recoveryCommitment: pad("0x1234", { size: 32 }),
     resweepable: true,
   }
-  clone = await predictSIPA(chain, factories.depositSIPAFactory, cloneArgs)
-  await send(
-    await wallet.writeContract({
-      account: deployer,
-      chain: foundry,
-      address: factories.depositSIPAFactory,
-      abi: ISIPAFactoryAbi,
-      functionName: "deploySIPA",
-      args: [cloneArgs.intentHash, cloneArgs.recoveryCommitment, cloneArgs.resweepable],
-    }),
-  )
+  const deployClone = async (factory: Address) => {
+    await send(
+      await wallet.writeContract({
+        account: deployer,
+        chain: foundry,
+        address: factory,
+        abi: ISIPAFactoryAbi,
+        functionName: "deploySIPA",
+        args: [cloneArgs.intentHash, cloneArgs.recoveryCommitment, cloneArgs.resweepable],
+      }),
+    )
+    return predictSIPA(chain, factory, cloneArgs)
+  }
+  clone = await deployClone(factories.depositSIPAFactory)
+  verifiedClone = await deployClone(verified.depositSIPAFactory)
   // The funder's money moves: into the SIPA twice, and once elsewhere; ETH reaches the SIPA.
   const write = async (functionName: "mint" | "transfer", to: Address, amount: bigint) =>
     send(
@@ -201,19 +231,23 @@ beforeAll(async () => {
   fake = new FakeL1({ portals: [portal] })
   fake.head = await chain.getBlockNumber()
   fake.token(token, "DAI", 18)
-  for (const factory of Object.values(factories)) {
+  for (const factory of [...Object.values(factories), verified.depositSIPAFactory]) {
     const state = fake.contract(factory, "typed-factory")
     state.implementation = await readSIPAImplementation(chain, factory)
     state.table = table
   }
   const fakeTable = fake.contract(table, "typed-table")
-  for (const { sipaFactory, ...rest } of fees)
+  for (const { sipaFactory, ...rest } of [...fees, ...verifiedFees])
     fakeTable.row(token, sipaFactory, { portal, beneficiary: deployer.address, ...rest })
-  fake.clone(clone, {
-    ...cloneArgs,
-    implementation: await readSIPAImplementation(chain, factories.depositSIPAFactory),
-    forwardingTable: table,
-  })
+  for (const [deployed, factory] of [
+    [clone, factories.depositSIPAFactory],
+    [verifiedClone, verified.depositSIPAFactory],
+  ] as const)
+    fake.clone(deployed, {
+      ...cloneArgs,
+      implementation: await readSIPAImplementation(chain, factory),
+      forwardingTable: table,
+    })
   fake.setBalance(deployer.address, token, parseEther("10"))
   fake.transfer(token, deployer.address, SIPA, parseEther("3"))
   fake.transfer(token, deployer.address, OTHER, parseEther("1"))
@@ -249,6 +283,7 @@ describe("the fake L1 against the L1 sim", () => {
       (client) => readRegistrationSIPAImplementation(client, generation),
       (client) => readAddPasskeySIPAImplementation(client, generation),
       (client) => readBlessedImplementations(client, generation, SipaIntent.AddPasskey, 0n),
+      (client) => readDepositSIPAImplementation(client, verified),
     ]
     for (const read of reads) {
       const [real, faked] = await both(read)
@@ -259,16 +294,24 @@ describe("the fake L1 against the L1 sim", () => {
   it("tells a factory's clone from an address without one, and reads the clone's arguments", async () => {
     expect(await readSipaIntent(chain, generation, clone)).toBe(SipaIntent.Deposit)
     expect(await readSipaIntent(chain, generation, SIPA)).toBe(SipaIntent.None)
-    for (const address of [clone, SIPA]) {
-      const [realIntent, fakedIntent] = await both((c) => readSipaIntent(c, generation, address))
-      expect(fakedIntent).toBe(realIntent)
-      const [realImpl, fakedImpl] = await both((c) =>
-        readSipaCloneImplementation(c, generation, address),
-      )
-      expect(fakedImpl).toBe(realImpl)
+    expect(await readSipaIntent(chain, generation, verifiedClone)).toBe(SipaIntent.None)
+    expect(await readSipaIntent(chain, verified, verifiedClone)).toBe(SipaIntent.Deposit)
+    for (const set of [generation, verified])
+      for (const address of [clone, verifiedClone, SIPA]) {
+        const [realIntent, fakedIntent] = await both((c) => readSipaIntent(c, set, address))
+        expect(fakedIntent).toBe(realIntent)
+        const [realImpl, fakedImpl] = await both((c) =>
+          readSipaCloneImplementation(c, set, address),
+        )
+        expect(fakedImpl).toBe(realImpl)
+      }
+    for (const [set, address] of [
+      [generation, clone],
+      [verified, verifiedClone],
+    ] as const) {
+      const [real, faked] = await both((c) => readSipaCloneArgs(c, set, address))
+      expect(faked).toEqual(real)
     }
-    const [real, faked] = await both((c) => readSipaCloneArgs(c, generation, clone))
-    expect(faked).toEqual(real)
   })
 
   it("answers the table's row of each factory, and refuses a token or factory it does not list", async () => {
@@ -281,6 +324,10 @@ describe("the fake L1 against the L1 sim", () => {
       const [real, faked] = await both((c) => readForwardingTableRow(c, table, token, key))
       expect(faked).toEqual(real)
     }
+    const key = sipaRowKey(verified, SipaIntent.Deposit)
+    const [real, faked] = await both((c) => readForwardingTableRow(c, table, token, key))
+    expect(real?.portal.toLowerCase()).toBe(portal.toLowerCase())
+    expect(faked).toEqual(real)
     for (const [rowToken, key] of [
       [UNLISTED, factories.depositSIPAFactory],
       [token, UNLISTED],
@@ -289,6 +336,32 @@ describe("the fake L1 against the L1 sim", () => {
       expect(real).toBeUndefined()
       expect(faked).toBeUndefined()
     }
+  })
+
+  it("derives a verified address where the verified factory predicts it", async () => {
+    const s = salt(1)
+    const predicted = await prepareVerifiedSipa(chain, {
+      factory: verified.depositSIPAFactory,
+      user: RECIPIENT,
+      salt: s,
+      recoveryAccount: EthAddress.fromString(RECOVERY_ACCOUNT),
+    })
+    const derived = await deriveSipa(s, {
+      perTypeFactory: verified.depositSIPAFactory,
+      implementation: await readSIPAImplementation(chain, verified.depositSIPAFactory),
+    })
+
+    expect(derived.address).toBe(predicted.sipa.toLowerCase())
+  })
+
+  it("logs the portal's deposit in the shape the fake emits it", () => {
+    const shape = (abi: Abi) =>
+      (getAbiItem({ abi, name: "Deposit" }) as AbiEvent).inputs.map(({ name, type, indexed }) => ({
+        name,
+        type,
+        indexed,
+      }))
+    expect(shape(OxidePortalEventsAbi as Abi)).toEqual(shape(OxidePortalAbi as Abi))
   })
 
   it("fails the portal terms where the portal has no cap", async () => {
@@ -360,7 +433,7 @@ describe("the fake L1 against the L1 sim", () => {
     const [tx] = transfers
     const fakeTx = (await readTokenTransfers(fake.client, [token], "to", [SIPA], 0n, fake.head))[0]!
       .txHash
-    expect(await readSweepEmitters(chain, tx!, 0n)).toEqual([])
-    expect(await readSweepEmitters(fake.client, fakeTx, 0n)).toEqual([])
+    expect(await readSweepLogs(chain, tx!)).toEqual([])
+    expect(await readSweepLogs(fake.client, fakeTx)).toEqual([])
   })
 })

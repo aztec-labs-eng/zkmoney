@@ -32,7 +32,7 @@ import {
   type DepositScreenFlow,
   type DepositScreenInputs,
 } from "@obsidion/wallet-features/flows/deposit/depositScreenFlow"
-import type { SipaAddresses } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
+import type { MainRailAddresses } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import {
   depositScreenStart,
   type DepositScreenState,
@@ -110,7 +110,7 @@ type WorldOptions = Partial<DepositScreenInputs> & {
   target?: DepositTarget
   /** A demo page's fixture address for the name: SHOWN unless the case unsets it. */
   demo?: ShownAddress
-  addresses?: Pick<SipaAddresses, "depositAddress">
+  addresses?: MainRailAddresses
   /** Over a settled name, no user flow and no saved send unless the case says. */
   account?: Partial<Pick<DepositScreenDeps, "registrations" | "prover" | "holds">>
 }

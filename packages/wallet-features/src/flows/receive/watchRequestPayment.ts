@@ -1,6 +1,7 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
 import {
+  depositAmounts,
   isUnfundedSipaDeposit,
   requestMoney,
   loadRecords,
@@ -39,9 +40,12 @@ export function shownPayment(
   return { ...shown, added: payerAddedToContacts(contacts.find((c) => c.id === payerId)) }
 }
 
-/** What a deposit record holds, at its token's decimals. */
+/** What a deposit paid, at its token's decimals: a swept one its whole sweep's credit, else what it holds. */
 const depositMoney = (record: SipaDeposit): Money => ({
-  atomic: BigInt(record.amountAtomic),
+  atomic:
+    record.netAmount != null && record.tokenDecimals !== undefined
+      ? depositAmounts(record, record.tokenDecimals).netAtomic
+      : BigInt(record.amountAtomic),
   decimals: record.tokenDecimals ?? DEFAULT_DECIMALS,
 })
 

@@ -96,6 +96,11 @@ variable "skyFeatures" {
   description = "Zero or one field, with the variables of the sky module, sUsdsBridge and daiBridge. daiBridge is the key of the DAI bridge. When it is null, daiPortal and daiPortalCodeHash give the DAI Portal of another deployment."
 }
 
+variable "verifiedFeatures" {
+  type = any
+  description = "Zero or one field, with the variables of the verified module, written among them, and the keys of its connections: forwardingTable and lastForwardingRow, those of the name-core, and daiBridge."
+}
+
 variable "forwardingRows" {
   type = any
   default = {}

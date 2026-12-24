@@ -9,7 +9,10 @@ const SWEEP_FEE = REGISTRATION_SCHEDULE_DEFAULTS.earned_tag.fee
 const TAG_PRICE = 375n * E16
 
 /** A registration's address, paid twice: its first payment (index 7) bought the tag. */
-const sweeps = [{ inboxIndex: "7" }, { inboxIndex: "8" }]
+const sweeps = [
+  { inboxIndex: "7", sweepTxHash: "0x07", netAmount: "1" },
+  { inboxIndex: "8", sweepTxHash: "0x08", netAmount: "1" },
+]
 const first = {
   sipaAddress: "0xd1",
   phase: "claimed",

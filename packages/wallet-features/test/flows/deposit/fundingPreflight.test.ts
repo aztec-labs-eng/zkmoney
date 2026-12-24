@@ -228,3 +228,17 @@ describe("runFundingPreflight under hold", () => {
     }
   })
 })
+
+describe("runFundingPreflight to a verified address", () => {
+  it("reads no bucket and lets through what its ceiling takes, above the cap and past capacity", async () => {
+    const read = vi.fn(async () => snapshot(0n))
+    const ceiling = 50_000n * DAI
+    const verified = (required: RequiredCredit) =>
+      runFundingPreflight({ store: storeWith(read), required, ceiling, now })
+
+    await expect(verified(known(6_000n))).resolves.toBeUndefined()
+    const error = await refusal(verified(known(50_001n)))
+    expect(error).toMatchObject({ code: "deposit.capacityChanged" })
+    expect(read).not.toHaveBeenCalled()
+  })
+})

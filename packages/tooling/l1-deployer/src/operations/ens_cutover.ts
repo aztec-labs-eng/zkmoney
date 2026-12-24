@@ -1,15 +1,17 @@
+import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { type Address, type PublicClient, encodeFunctionData, parseAbi } from 'viem';
 import { labelhash, namehash, normalize } from 'viem/ens';
 
-import { type AppEntry, entryUnit, isApp, publishEntry } from '../composer/compose_deployment.js';
+import { type AppEntry, type EntryPlan, entryUnit, isApp, publishEntry } from '../composer/compose_deployment.js';
 import { publicEnvironmentPrefix, readPublic, writePublic } from '../composer/publish_deployment_manifest.js';
 import { checkAccount, manifestBucket, resolve } from '../lib/aws_param_helpers.js';
 import { record, requireValue, stringField } from '../lib/commands.js';
+import { deployEnvironment } from '../lib/environment.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import { readCurrent, s3Store } from '../lib/unit_record.js';
-import { type Json, operatorAddress, operatorContext, report, sameAddress } from './common.js';
+import { type Json, operatorAddress, operatorContext, parseArguments, report, sameAddress } from './common.js';
 
 const ensV1 = parseAbi([
   'function owner(bytes32) view returns (address)',
@@ -116,100 +118,77 @@ export function ensPublicDocuments(
   });
 }
 
-export async function ensCutover(args: string[]): Promise<void> {
-  const context = await operatorContext(args, 'ens_cutover');
-  try {
-    const { input, environment, client, signer, journal } = context;
-    checkAccount(environment.name);
-    const records =
-      process.env.RELEASE_BUCKET ??
-      stringField(
-        resolve(environment.name, undefined, ['RELEASE_BUCKET']).get('RELEASE_BUCKET')?.value,
-        'RELEASE_BUCKET',
-      );
-    const bucket = manifestBucket(environment.name);
-    const id = parseUnitId('entry', input.deploymentId);
-    const major = stringField(input.majorVersion, 'majorVersion', /^[1-9][0-9]*$/);
-    const expectedLabel = stringField(
-      input.expectedLabel,
-      'expectedLabel',
-      new RegExp(`^v${major}\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$`),
+type EntryCurrent = NonNullable<EntryPlan['current']> & { entry: AppEntry };
+
+// One deployment's ENS metadata and where it is published: its catalog entry and the three public manifest objects.
+// `bind` sees every read of the entry, so an operator journal can pin it.
+function ensPublication(
+  input: Json,
+  environment: ReturnType<typeof deployEnvironment>,
+  directory: string,
+  bind: (current: EntryCurrent) => void,
+) {
+  checkAccount(environment.name);
+  const records =
+    process.env.RELEASE_BUCKET ??
+    stringField(
+      resolve(environment.name, undefined, ['RELEASE_BUCKET']).get('RELEASE_BUCKET')?.value,
+      'RELEASE_BUCKET',
     );
-    const domain = stringField(input.domain, 'ENS domain');
-    const registry = operatorAddress(input.registry, 'ENS registry');
-    const version = input.registryVersion;
-    requireValue(version === 1 || version === 2, 'registryVersion must be 1 or 2');
-    const previous = operatorAddress(input.expectedResolver, 'expected ENS resolver');
-    const metadata = { ensDomain: domain, ensNode: namehash(domain) };
-    const store = s3Store(records, environment.name);
-    const currentEntry = () => {
-      const current = readCurrent(store, entryUnit, id);
-      requireValue(current && isApp(current.record.entry), `${id} has no app deployment entry`);
-      const entry = current.record.entry;
-      requireValue(entry.chainId === String(environment.chain.chainId), 'deployment entry is on another L1');
-      requireValue(!entry.ensDomain || entry.ensDomain === domain, 'deployment already names another ENS domain');
-      requireValue(!entry.ensNode || entry.ensNode === metadata.ensNode, 'deployment already names another ENS node');
-      journal.bind(
-        'deployment',
-        {
-          anchor: current.record.anchorSha256,
-          requires: current.record.requires,
-          smoke: current.record.smoke ?? null,
-          entry: deploymentFacts(entry as unknown as Json),
-        },
-        context.write,
-      );
-      return { ...current, entry };
-    };
-    const before = currentEntry();
-    const target = operatorAddress(before.entry.sipaResolver, 'deployment Resolver');
-    const code = await client.getCode({ address: target });
-    requireValue(code && code !== '0x', 'target Resolver has no code');
-    const liveResolver = await client.readContract({
-      address: operatorAddress(before.entry.nameRegistry, 'NameRegistry'),
-      abi: namesAbi,
-      functionName: 'resolver',
+  const bucket = manifestBucket(environment.name);
+  const id = parseUnitId('entry', input.deploymentId);
+  const major = stringField(input.majorVersion, 'majorVersion', /^[1-9][0-9]*$/);
+  const expectedLabel = stringField(
+    input.expectedLabel,
+    'expectedLabel',
+    new RegExp(`^v${major}\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$`),
+  );
+  const domain = stringField(input.domain, 'ENS domain');
+  requireValue(domain === normalize(domain) && domain.includes('.'), 'domain must be a normalized full ENS name');
+  const metadata = { ensDomain: domain, ensNode: namehash(domain) };
+  const store = s3Store(records, environment.name);
+  const currentEntry = (): EntryCurrent => {
+    const current = readCurrent(store, entryUnit, id);
+    requireValue(current && isApp(current.record.entry), `${id} has no app deployment entry`);
+    const entry = current.record.entry;
+    requireValue(entry.chainId === String(environment.chain.chainId), 'deployment entry is on another L1');
+    requireValue(!entry.ensDomain || entry.ensDomain === domain, 'deployment already names another ENS domain');
+    requireValue(!entry.ensNode || entry.ensNode === metadata.ensNode, 'deployment already names another ENS node');
+    const result = { ...current, entry };
+    bind(result);
+    return result;
+  };
+  const prefix = publicEnvironmentPrefix(major, environment.name);
+  const keys = [`${prefix}/apps/releases.json`, `${prefix}/apps/current.json`, `${prefix}/releases.json`];
+  const readPublicFiles = () =>
+    keys.map((key, index) => {
+      const item = readPublic(bucket, key, environment.region, path.join(directory, `public-${index}.json`));
+      requireValue(item, `public manifest is missing: ${key}`);
+      return item;
     });
-    requireValue(sameAddress(liveResolver, target), 'NameRegistry has not handed over to the target Resolver');
-    const prefix = publicEnvironmentPrefix(major, environment.name);
-    const keys = [`${prefix}/apps/releases.json`, `${prefix}/apps/current.json`, `${prefix}/releases.json`];
-    const readPublicFiles = () =>
-      keys.map((key, index) => {
-        const item = readPublic(bucket, key, environment.region, path.join(context.directory, `public-${index}.json`));
-        requireValue(item, `public manifest is missing: ${key}`);
-        return item;
-      });
-    const publicBefore = readPublicFiles();
-    ensPublicDocuments(
-      before.entry,
-      domain,
-      expectedLabel,
-      publicBefore.map(item => item.value),
-    );
-    const state = await ensState(client, registry, version, domain);
-    requireValue(sameAddress(state.owner, signer), 'configured signer does not own the ENS name');
-    requireValue(
-      sameAddress(state.resolver, previous) || sameAddress(state.resolver, target),
-      'ENS resolver differs from both expected and target',
-    );
-    const data = state.data(target);
-    if (!sameAddress(state.resolver, target)) {
-      await client.call({ account: signer, to: registry, data });
-    }
-    if (context.write) {
-      if (!sameAddress(state.resolver, target)) {
-        await context.send('ens', registry, data);
-      }
-      const after = await ensState(client, registry, version, domain);
-      requireValue(
-        sameAddress(after.owner, signer) && sameAddress(after.resolver, target),
-        'ENS owner or resolver did not match after cutover',
+  return {
+    id,
+    domain,
+    expectedLabel,
+    metadata,
+    keys,
+    currentEntry,
+    // Checks that the public objects show the catalog's revision of the entry under the reviewed label.
+    check(entry: AppEntry) {
+      ensPublicDocuments(
+        entry,
+        domain,
+        expectedLabel,
+        readPublicFiles().map(item => item.value),
       );
+    },
+    // Writes the metadata into the public objects, then into the catalog entry, and reads each back.
+    write(entry: AppEntry) {
       currentEntry();
-      // Read fresh ETags after the transaction. These public keys are mutable; catalog revisions are not.
+      // Read fresh ETags right before writing. These public keys are mutable; catalog revisions are not.
       const files = readPublicFiles();
       const next = ensPublicDocuments(
-        before.entry,
+        entry,
         domain,
         expectedLabel,
         files.map(item => item.value),
@@ -223,14 +202,14 @@ export async function ensCutover(args: string[]): Promise<void> {
             environment.region,
             next[index],
             item,
-            path.join(context.directory, `public-next-${index}.json`),
+            path.join(directory, `public-next-${index}.json`),
           );
         }
         const readback = readPublic(
           bucket,
           keys[index]!,
           environment.region,
-          path.join(context.directory, `public-check-${index}.json`),
+          path.join(directory, `public-check-${index}.json`),
         );
         requireValue(
           isDeepStrictEqual(readback?.value, next[index]),
@@ -255,21 +234,100 @@ export async function ensCutover(args: string[]): Promise<void> {
         amended.entry.ensDomain === domain && amended.entry.ensNode === metadata.ensNode,
         'catalog ENS metadata readback differs',
       );
+    },
+  };
+}
+
+export async function ensCutover(args: string[]): Promise<void> {
+  const context = await operatorContext(args, 'ens_cutover');
+  try {
+    const { input, environment, client, signer, journal } = context;
+    const registry = operatorAddress(input.registry, 'ENS registry');
+    const version = input.registryVersion;
+    requireValue(version === 1 || version === 2, 'registryVersion must be 1 or 2');
+    const previous = operatorAddress(input.expectedResolver, 'expected ENS resolver');
+    const publication = ensPublication(input, environment, context.directory, current =>
+      journal.bind(
+        'deployment',
+        {
+          anchor: current.record.anchorSha256,
+          requires: current.record.requires,
+          smoke: current.record.smoke ?? null,
+          entry: deploymentFacts(current.entry as unknown as Json),
+        },
+        context.write,
+      ),
+    );
+    const { domain } = publication;
+    const before = publication.currentEntry();
+    const target = operatorAddress(before.entry.sipaResolver, 'deployment Resolver');
+    const code = await client.getCode({ address: target });
+    requireValue(code && code !== '0x', 'target Resolver has no code');
+    const liveResolver = await client.readContract({
+      address: operatorAddress(before.entry.nameRegistry, 'NameRegistry'),
+      abi: namesAbi,
+      functionName: 'resolver',
+    });
+    requireValue(sameAddress(liveResolver, target), 'NameRegistry has not handed over to the target Resolver');
+    publication.check(before.entry);
+    const state = await ensState(client, registry, version, domain);
+    requireValue(sameAddress(state.owner, signer), 'configured signer does not own the ENS name');
+    requireValue(
+      sameAddress(state.resolver, previous) || sameAddress(state.resolver, target),
+      'ENS resolver differs from both expected and target',
+    );
+    const data = state.data(target);
+    if (!sameAddress(state.resolver, target)) {
+      await client.call({ account: signer, to: registry, data });
+    }
+    if (context.write) {
+      if (!sameAddress(state.resolver, target)) {
+        await context.send('ens', registry, data);
+      }
+      const after = await ensState(client, registry, version, domain);
+      requireValue(
+        sameAddress(after.owner, signer) && sameAddress(after.resolver, target),
+        'ENS owner or resolver did not match after cutover',
+      );
+      publication.write(before.entry);
     }
     report(context.directory, {
       environment: environment.name,
       write: context.write,
-      deploymentId: id,
+      deploymentId: publication.id,
       registry,
       registryVersion: version,
       owner: state.owner,
       previousResolver: state.resolver,
       targetResolver: target,
-      ...metadata,
-      publicKeys: keys,
-      label: expectedLabel,
+      ...publication.metadata,
+      publicKeys: publication.keys,
+      label: publication.expectedLabel,
     });
   } finally {
     context.close();
   }
+}
+
+// ens_metadata CONFIG_JSON OUTPUT_DIRECTORY [--write]: names a deployment's ENS domain in its catalog entry and public
+// manifests without touching ENS, for an environment that registers no ENS name, such as a testnet prototype. The
+// wallet needs ensDomain to hash names; ENS lookups of those names stay unresolved. It runs ens_cutover's manifest
+// checks and writes, and signs nothing.
+export function ensMetadata(args: string[]): void {
+  const options = parseArguments(args, 'ens_metadata');
+  requireValue(!options.secret && !options.keystore, 'ens_metadata signs nothing; drop --key-secret and --keystore');
+  mkdirSync(options.directory, { recursive: true });
+  const environment = deployEnvironment();
+  const publication = ensPublication(options.input, environment, options.directory, () => {});
+  const before = publication.currentEntry();
+  publication.check(before.entry);
+  if (options.write) publication.write(before.entry);
+  report(options.directory, {
+    environment: environment.name,
+    write: options.write,
+    deploymentId: publication.id,
+    ...publication.metadata,
+    publicKeys: publication.keys,
+    label: publication.expectedLabel,
+  });
 }

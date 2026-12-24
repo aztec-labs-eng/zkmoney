@@ -9,12 +9,18 @@ export function usdFigureGrouped(display: string): string {
   return grouped.startsWith("<") ? `<$${grouped.slice(1)}` : `$${grouped}`
 }
 
-/** `$5,000`: the published per-operation limit. */
-export function formatPublicLimit(): string {
-  return usdFigureGrouped(String(PUBLIC_TX_LIMIT_USD))
+/**
+ * `$5,000`: the published per-operation limit, or `ceiling` where one takes its place: a verified
+ * address's, a decimal display of a coin counted as $1.
+ */
+export function formatPublicLimit(ceiling?: string): string {
+  return usdFigureGrouped(ceiling ?? String(PUBLIC_TX_LIMIT_USD))
 }
 
 export const DEPOSIT_LIMIT_BASIS = "sent, including fees"
+
+/** A verified address's ceiling counts what it credits, so the fee comes on top of it. */
+export const VERIFIED_LIMIT_BASIS = "credited, after fees"
 
 /** Names the valuation the limit is checked with, so no `$` figure reads as a market price. */
 export function nominalValuationNote(symbol: string): string {

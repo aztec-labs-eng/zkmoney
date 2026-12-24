@@ -69,6 +69,8 @@ interface WalletSheetProps {
   capacity?: CapacitySource | false
   /** The token the bucket is metered in; defaults to the deployment's settlement token. */
   settlementSymbol?: string
+  /** A verified address's deposit ceiling, a decimal of its token counted as $1. */
+  depositLimit?: string
 }
 
 /** The product policy and the bucket `capacity` names. */
@@ -78,6 +80,7 @@ function PolicyAndCapacitySheet({
   details,
   capacity = { kind: "active" },
   settlementSymbol,
+  depositLimit,
   sponsorship,
   onRetrySponsorship,
 }: WalletSheetProps & { sponsorship: SponsorshipFacts; onRetrySponsorship?: () => void }) {
@@ -87,7 +90,7 @@ function PolicyAndCapacitySheet({
   // An unresolved source reads no store.
   const shared = useAboutLimitsCapacity(useSession(), capacity || { kind: "unresolved" }, symbol)
   const facts: AboutLimitsFacts = {
-    product: productLimitFacts(),
+    product: productLimitFacts(depositLimit),
     capacity: capacity ? shared.facts : undefined,
     sponsorship,
   }
