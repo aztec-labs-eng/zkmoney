@@ -8,7 +8,7 @@ import {
   type FrozenRefundCandidate,
 } from "../../../src/services/migration/FrozenMetadataMigrationSource.js"
 import { ApprovalNeededError } from "../../../src/services/migration/metadataMigration.js"
-import { frozenSourceFixture, refundCall } from "./frozenSourceFixture.js"
+import { DAI, frozenSourceFixture, refundCall } from "./frozenSourceFixture.js"
 import { DEADLINE, NOW_MS, txHash, USER } from "./migrationRailFixture.js"
 
 const candidate = (
@@ -48,7 +48,7 @@ describe("the gas limit of a refund of notes", () => {
 
 describe("sending the planned batches", () => {
   it("asks for each batch's refund in a transaction of its own, before any refund ran on L1", async () => {
-    const f = await frozenSourceFixture([candidate("a", 30n), candidate("b", 20n)])
+    const f = await frozenSourceFixture([candidate("a", 30n * DAI), candidate("b", 20n * DAI)])
     const cost = await f.charge({
       call: refundCall(["a"]),
       gasLimit: RELAY_GAS_LIMITS.MIGRATION_FROZEN_DEPOSIT,
@@ -81,16 +81,20 @@ describe("sending the planned batches", () => {
   })
 
   it.each([
-    ["one note", [candidate("n", 5n, "note")], RELAY_GAS_LIMITS.MIGRATION_FROZEN_NOTES_ONE_NOTE],
+    [
+      "one note",
+      [candidate("n", 5n * DAI, "note")],
+      RELAY_GAS_LIMITS.MIGRATION_FROZEN_NOTES_ONE_NOTE,
+    ],
     [
       "several notes",
-      [candidate("n", 5n, "note"), candidate("m", 6n, "note")],
+      [candidate("n", 5n * DAI, "note"), candidate("m", 6n * DAI, "note")],
       RELAY_GAS_LIMITS.MIGRATION_FROZEN_NOTES_TEN_NOTES,
     ],
-    ["a deposit", [candidate("d", 5n)], RELAY_GAS_LIMITS.MIGRATION_FROZEN_DEPOSIT],
+    ["a deposit", [candidate("d", 5n * DAI)], RELAY_GAS_LIMITS.MIGRATION_FROZEN_DEPOSIT],
     [
       "a deposit that never reached the old rollup",
-      [candidate("u", 5n, "unprocessed-deposit")],
+      [candidate("u", 5n * DAI, "unprocessed-deposit")],
       RELAY_GAS_LIMITS.MIGRATION_UNPROCESSED_DEPOSIT,
     ],
   ])("offers the measured gas of a refund of %s", async (_, candidates, gasLimit) => {
@@ -106,7 +110,7 @@ describe("sending the planned batches", () => {
   })
 
   it("sends nothing while the rail refuses today's L1 fees, and names why", async () => {
-    const f = await frozenSourceFixture([candidate("a", 30n)])
+    const f = await frozenSourceFixture([candidate("a", 30n * DAI)])
     await f.source.prepareRemaining()
     f.chain.baseFee *= 100n
 
@@ -119,7 +123,7 @@ describe("sending the planned batches", () => {
   })
 
   it("never plans a batch itself: uncovered funds wait for the user's approval", async () => {
-    const f = await frozenSourceFixture([candidate("late", 20n)])
+    const f = await frozenSourceFixture([candidate("late", 20n * DAI)])
 
     await expect(f.source.recoverRemaining()).rejects.toBeInstanceOf(ApprovalNeededError)
 
@@ -131,9 +135,9 @@ describe("sending the planned batches", () => {
 
 describe("counting what the source holds", () => {
   it("counts every refundable fund and waiting deposit", async () => {
-    const f = await frozenSourceFixture([candidate("a", 20n), candidate("dust", 1n)])
-    f.held.waiting = 7n
+    const f = await frozenSourceFixture([candidate("a", 20n * DAI), candidate("dust", 1n)])
+    f.held.waiting = 7n * DAI
 
-    expect(await f.source.holdings()).toBe(28n)
+    expect(await f.source.holdings()).toBe(27n * DAI + 1n)
   })
 })

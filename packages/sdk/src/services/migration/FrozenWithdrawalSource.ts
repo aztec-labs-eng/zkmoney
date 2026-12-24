@@ -2,7 +2,7 @@ import type { MigrationRelay } from "@obsidion/core/types"
 import type { Address } from "viem"
 import {
   migrationRefundGasLimit,
-  MINIMUM_REFUND_AMOUNT,
+  MINIMUM_RELAYED_REFUND,
   refundedDeposits,
   selectFrozenBatch,
   type FrozenMigrationRuntime,
@@ -96,7 +96,7 @@ export class FrozenWithdrawalSource implements MetadataMigrationSource {
       const batch = selectFrozenBatch({
         ...limits,
         candidates: left,
-        minimumAmount: MINIMUM_REFUND_AMOUNT,
+        minimumAmount: MINIMUM_RELAYED_REFUND,
       })
       if (!batch)
         return { sent, stranded: left.reduce((sum, c) => sum + BigInt(c.amount), 0n), waiting }

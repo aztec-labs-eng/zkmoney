@@ -44,6 +44,7 @@ import {
 import { useStore, useResource } from "@obsidion/front-core/react"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  MINIMUM_RELAYED_REFUND,
   PaylinkService,
   TokenService,
   type MigrationSourceQuote,
@@ -162,7 +163,9 @@ import { setUpgradeStatus } from "@obsidion/wallet-features/flows/migration/upgr
 import type { UpgradeState } from "@obsidion/wallet-features/migration/upgradeState"
 import {
   oldVersionWithdrawals,
+  setSourceRefundable,
   setWithdrawableSources,
+  withdrawableSources,
 } from "@obsidion/wallet-features/flows/migration/oldVersionWithdraw"
 import {
   useSponsoredRailPending,
@@ -851,6 +854,10 @@ export function MigrationDetectionMount({
       }
       if (cancelled) return
       setChecked({ residuals, quotes: next, prices, failed })
+      // Withdraw can refund what an upgrade can't, such as a note above this version's cap, so only a
+      // source too small for either is ruled out here.
+      for (const [portal, { movable, stranded }] of next)
+        setSourceRefundable(portal, movable + stranded >= MINIMUM_RELAYED_REFUND)
       setHoldingsUnread(unread)
       if (!unread) markOldHoldingsRead(session.page, obsidionAccount.getAddress().toString())
     })()
@@ -932,7 +939,7 @@ export function MigrationDetectionMount({
       !resumeSource &&
       !migrating
         ? residuals
-            .filter((r) => r.frozen && !r.incomplete && holdsFunds(r) && !followed(r))
+            .filter((r) => r.frozen && !r.incomplete && mayRelay(r) && !followed(r))
             .map((r) => ({
               source: r.tuple,
               savings: destinationOf(r.tuple) !== current,
@@ -997,6 +1004,7 @@ export function MigrationDetectionMount({
   useEffect(() => setWithdrawableSources(withdrawable), [withdrawable])
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => () => setWithdrawableSources([]), [])
+  const withdrawOffered = useStore(withdrawableSources).length > 0
   const withdrawn = useStore(oldVersionWithdrawals)
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
@@ -2217,7 +2225,7 @@ export function MigrationDetectionMount({
         }}
         // A held lock sends every action, withdraw too, to the upgrade.
         onWithdraw={
-          registerForFollower || held || (updateOnly && withdrawable.length === 0)
+          registerForFollower || held || (updateOnly && !withdrawOffered)
             ? undefined
             : () => {
                 if (account)
@@ -2459,6 +2467,11 @@ function liveSource(r: HistoricResidualSummary): boolean {
 /** Funds a source's first batch could move: a balance, or a frozen source's unclaimed deposits. */
 function holdsFunds(r: HistoricResidualSummary): boolean {
   return r.balance > 0n || (r.frozen && r.sweptDeposits > 0)
+}
+
+/** Whether a relay could be worth a frozen source's funds. Only its quote knows what its deposits hold. */
+function mayRelay(r: HistoricResidualSummary): boolean {
+  return r.balance >= MINIMUM_RELAYED_REFUND || r.sweptDeposits > 0
 }
 
 /** Funds Home counts on a source: what a batch could move, and deposits still waiting to. */

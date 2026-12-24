@@ -10,6 +10,7 @@ import {
   MIGRATION_RAIL,
 } from "../../../sdk/test/services/migration/accountUpdateFixture.js"
 import {
+  DAI,
   frozenSourceFixture,
   refundCall,
 } from "../../../sdk/test/services/migration/frozenSourceFixture.js"
@@ -179,7 +180,11 @@ describe("the run that updates the account", () => {
 describe("the run that moves a frozen source's funds", () => {
   it("sends each refund in a transaction of its own, before a relayer ran the account update", async () => {
     const rail = await migrationRailFixture({ railId: MIGRATION_RAIL })
-    const frozen = await frozenSourceFixture([candidate("a", 30n), candidate("b", 20n)], 1, rail)
+    const frozen = await frozenSourceFixture(
+      [candidate("a", 30n * DAI), candidate("b", 20n * DAI)],
+      1,
+      rail,
+    )
     const f = await accountUpdateFixture({ rail })
     const d = device()
     const registration = d.open("registration", f.service)
@@ -216,7 +221,10 @@ describe("the run that moves a frozen source's funds", () => {
   it.each([0, 1])(
     "resumes a tab that closed before it saved the next refund's hash, with %i already sent",
     async (sent) => {
-      const frozen = await frozenSourceFixture([candidate("a", 30n), candidate("b", 20n)])
+      const frozen = await frozenSourceFixture([
+        candidate("a", 30n * DAI),
+        candidate("b", 20n * DAI),
+      ])
       const f = await accountUpdateFixture({ rail: frozen })
       const d = device()
       const open = () => d.open(KEY, f.make({ source: frozen.make(), recoveryOnly: true }))

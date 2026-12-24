@@ -38,7 +38,6 @@ import {
   type FrozenRefundRecipient,
   type FrozenRefundSelection,
   type MetadataMigrationSourceOptions,
-  MINIMUM_REFUND_AMOUNT,
   refundedDeposits,
   selectFrozenBatch,
   type MigrationExecutorRoute,
@@ -734,7 +733,7 @@ export async function nextFrozenSelfRefund(
   const candidates = await runtime.candidates(opts)
   const waiting = candidates.waiting ?? 0n
   const remaining = candidates.candidates.reduce((sum, c) => sum + BigInt(c.amount), 0n)
-  const batch = selectFrozenBatch({ ...candidates, minimumAmount: MINIMUM_REFUND_AMOUNT })
+  const batch = selectFrozenBatch({ ...candidates, minimumAmount: 1n })
   if (!batch) return { remaining, waiting }
   const { amount, call } = await runtime.build(batch, recipient)
   return {
@@ -750,16 +749,19 @@ export async function nextFrozenSelfRefund(
   }
 }
 
-/** Every refund a self refund of `o.candidates` sends, in {@link nextFrozenSelfRefund}'s order. */
+/**
+ * Every refund of `o.candidates`, in {@link nextFrozenSelfRefund}'s order. `minimumAmount` (default
+ * 1) is the least one moves, which a refund that a relayer runs needs.
+ */
 export function planFrozenSelfRefunds(
-  o: Omit<Parameters<typeof selectFrozenBatch>[0], "minimumAmount">,
+  o: Omit<Parameters<typeof selectFrozenBatch>[0], "minimumAmount"> & { minimumAmount?: bigint },
 ) {
   const batches: NonNullable<ReturnType<typeof selectFrozenBatch>>[] = []
   for (let left = o.candidates; ; ) {
     const batch = selectFrozenBatch({
       ...o,
       candidates: left,
-      minimumAmount: MINIMUM_REFUND_AMOUNT,
+      minimumAmount: o.minimumAmount ?? 1n,
     })
     if (!batch) return batches
     batches.push(batch)

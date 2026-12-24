@@ -3,6 +3,7 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
 import {
   FrozenMetadataMigrationSource,
+  MINIMUM_RELAYED_REFUND,
   selectFrozenBatch,
   type FrozenMigrationRuntime as Runtime,
   type FrozenRefundCandidate as Candidate,
@@ -207,7 +208,8 @@ describe("a frozen source on the migration route", () => {
   })
 
   it.each([
-    ["any amount a batch can take", UNIT, true],
+    ["what is worth a relay", MINIMUM_RELAYED_REFUND, true],
+    ["nothing worth less than one", MINIMUM_RELAYED_REFUND - 1n, false],
     ["nothing above the portal's amount cap", 1001n * UNIT, false],
   ])("moves %s", async (_, amount, movable) => {
     expect(
@@ -315,15 +317,15 @@ describe("frozen migration quote", () => {
     expect(await f.make().quote()).toMatchObject({ batches: 2, approvals: 1 })
   })
 
-  it("quotes every batch a run takes: no amount is too small to move", async () => {
-    // Two notes per batch.
+  it("quotes every batch a run takes, and strands what is not worth a relay", async () => {
+    // Two notes per batch: dust rides along with the large note, and the rest of it stays.
     const f = fixture([note("large"), note("d1", 1n), note("d2", 1n), note("d3", 1n)])
     expect(await f.make().quote()).toEqual({
-      movable: AMOUNTS.large! + 3n,
-      stranded: 0n,
+      movable: AMOUNTS.large! + 1n,
+      stranded: 2n,
       waiting: 0n,
-      batches: 2,
-      approvals: 2,
+      batches: 1,
+      approvals: 1,
     })
   })
 

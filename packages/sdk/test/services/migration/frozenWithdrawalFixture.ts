@@ -4,7 +4,7 @@
  */
 import type { FrozenRefundCandidate } from "../../../src/services/migration/FrozenMetadataMigrationSource.js"
 import { FrozenWithdrawalSource } from "../../../src/services/migration/FrozenWithdrawalSource.js"
-import { addr, OWNER, REFUND, refundCall } from "./frozenSourceFixture.js"
+import { addr, DAI, OWNER, REFUND, refundCall } from "./frozenSourceFixture.js"
 import { GATE, migrationRailFixture } from "./migrationRailFixture.js"
 
 /** A swept deposit the old portal holds. */
@@ -33,7 +33,7 @@ export async function frozenWithdrawalFixture(
       validate: async () => {},
       candidates: async () => ({
         maxNotesPerBatch: 2,
-        maxBatchAmount: 1000n,
+        maxBatchAmount: 1000n * DAI,
         candidates: held.candidates.filter((c) => !held.refunded.has(c.id)),
         waiting: held.waiting,
       }),
