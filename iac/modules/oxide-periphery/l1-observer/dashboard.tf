@@ -5,9 +5,6 @@ locals {
   l1_observer_balance_dimensions = "\"deployment.environment.name\", \"oxide.l1_observer.token_symbol\", \"service.name\""
   l1_observer_label_dimensions   = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"service.name\""
   l1_observer_escrow_dimensions  = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"oxide.l1_observer.portal_address\", \"oxide.l1_observer.token_symbol\", \"service.name\""
-  l1_observer_funder_dimensions  = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"oxide.l1_observer.fee_pool_funder\", \"service.name\""
-  l1_observer_state_dimensions   = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"oxide.l1_observer.relay_request_state\", \"service.name\""
-  l1_observer_jar_dimensions     = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"oxide.l1_observer.token_symbol\", \"service.name\""
   l1_observer_filter             = "\"service.name\"=\"oxide-l1-observer\" \"deployment.environment.name\"=\"${var.deployment_env_name}\""
 
   l1_observer_search = {
@@ -42,21 +39,21 @@ locals {
     l1_base_fee        = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.l1.base_fee_gwei\" ${local.l1_observer_filter}', 'Maximum', 300)"
     l1_priority_fee    = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.l1.priority_fee_gwei\" ${local.l1_observer_filter}', 'Maximum', 300)"
     fee_headroom       = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.claim_fpc.fee_headroom\" ${local.l1_observer_filter}', 'Minimum', 300)"
-    relay_balance      = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.relay.ledger_balance\" ${local.l1_observer_filter}', 'Minimum', 300)"
-    relay_remainder    = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.relay.vault_remainder\" ${local.l1_observer_filter}', 'Maximum', 300)"
-    fee_juice          = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.claim_fpc.fee_juice_balance\" ${local.l1_observer_filter}', 'Minimum', 300)"
-    fee_pool           = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.fee_pool.balance\" ${local.l1_observer_filter}', 'Minimum', 300)"
-    funder_available   = "SEARCH('{Oxide,${local.l1_observer_funder_dimensions}} MetricName=\"oxide.l1_observer.fee_pool.funder_available\" ${local.l1_observer_filter}', 'Minimum', 300)"
-    funder_time_left   = "SEARCH('{Oxide,${local.l1_observer_funder_dimensions}} MetricName=\"oxide.l1_observer.fee_pool.funder_time_left\" ${local.l1_observer_filter}', 'Minimum', 300)"
-    relay_requests     = "SEARCH('{Oxide,${local.l1_observer_state_dimensions}} MetricName=\"oxide.l1_observer.relay.request.count\" ${local.l1_observer_filter}', 'Maximum', 300)"
-    relay_pending      = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.relay.request.pending\" ${local.l1_observer_filter}', 'Maximum', 300)"
-    relay_pending_age  = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.relay.request.pending_oldest_age\" ${local.l1_observer_filter}', 'Maximum', 300)"
-    relay_expired      = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.relay.request.expired\" ${local.l1_observer_filter}', 'Maximum', 300)"
-    relay_locked       = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.relay.request.locked\" ${local.l1_observer_filter}', 'Maximum', 300)"
-    relay_cost         = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.relay.cost\" ${local.l1_observer_filter}', 'Maximum', 300)"
-    fee_pool_inflow    = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.fee_pool.inflow\" ${local.l1_observer_filter}', 'Maximum', 300)"
-    fee_jar_inflow     = "SEARCH('{Oxide,${local.l1_observer_jar_dimensions}} MetricName=\"oxide.l1_observer.fee_jar.inflow\" ${local.l1_observer_filter}', 'Maximum', 300)"
-    fee_asset_per_usd  = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.fee_jar.fee_asset_per_usd\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    relay_balance      = format(local.relay_searches.relay_balance, "Minimum")
+    relay_remainder    = format(local.relay_searches.vault_remainder, "Maximum")
+    fee_juice          = format(local.relay_searches.fee_juice, "Minimum")
+    fee_pool           = format(local.relay_searches.fee_pool, "Minimum")
+    funder_available   = format(local.relay_searches.funder_available, "Minimum")
+    funder_time_left   = format(local.relay_searches.funder_time_left, "Minimum")
+    relay_requests     = format(local.relay_searches.requests, "Maximum")
+    relay_pending      = format(local.relay_searches.requests_pending, "Maximum")
+    relay_pending_age  = format(local.relay_searches.requests_pending_oldest_age, "Maximum")
+    relay_expired      = format(local.relay_searches.requests_unrefunded, "Maximum")
+    relay_locked       = format(local.relay_searches.requests_locked, "Maximum")
+    relay_cost         = format(local.relay_searches.relay_cost, "Maximum")
+    fee_pool_inflow    = format(local.relay_searches.fee_pool_inflow, "Maximum")
+    fee_jar_inflow     = format(local.relay_searches.fee_jar_inflow, "Maximum")
+    fee_asset_per_usd  = format(local.relay_searches.fee_asset_per_usd, "Maximum")
   }
 }
 
@@ -310,10 +307,10 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
           view      = "singleValue"
           sparkline = true
           metrics = [
-            [{ expression = local.l1_observer_search.relay_pending, id = "relay_pending", label = "Pending ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
-            [{ expression = local.l1_observer_search.relay_pending_age, id = "relay_pending_age", label = "Oldest pending, s ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
-            [{ expression = local.l1_observer_search.relay_expired, id = "relay_expired", label = "Expired, not refunded ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
-            [{ expression = local.l1_observer_search.relay_locked, id = "relay_locked", label = "Locked, AZTEC ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
+            [{ expression = local.l1_observer_search.relay_pending, id = "relay_pending", label = "Pending ($${PROP('Dim.label')})" }],
+            [{ expression = local.l1_observer_search.relay_pending_age, id = "relay_pending_age", label = "Oldest pending, s ($${PROP('Dim.label')})" }],
+            [{ expression = local.l1_observer_search.relay_expired, id = "relay_expired", label = "Expired, not refunded ($${PROP('Dim.label')})" }],
+            [{ expression = local.l1_observer_search.relay_locked, id = "relay_locked", label = "Locked, AZTEC ($${PROP('Dim.label')})" }],
           ]
           yAxis = { left = { min = 0, showUnits = false } }
         }
@@ -352,9 +349,9 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
           view      = "singleValue"
           sparkline = true
           metrics = [
-            [{ expression = local.l1_observer_search.relay_balance, id = "relay_balance", label = "Relay balance, AZTEC ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
-            [{ expression = local.l1_observer_search.relay_remainder, id = "relay_remainder", label = "Remainder in the vault, AZTEC ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
-            [{ expression = local.l1_observer_search.fee_juice, id = "fee_juice", label = "Fee juice, AZTEC ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
+            [{ expression = local.l1_observer_search.relay_balance, id = "relay_balance", label = "Relay balance, AZTEC ($${PROP('Dim.label')})" }],
+            [{ expression = local.l1_observer_search.relay_remainder, id = "relay_remainder", label = "Remainder in the vault, AZTEC ($${PROP('Dim.label')})" }],
+            [{ expression = local.l1_observer_search.fee_juice, id = "fee_juice", label = "Fee juice, AZTEC ($${PROP('Dim.label')})" }],
           ]
           yAxis = { left = { min = 0, showUnits = false } }
         }
@@ -372,9 +369,9 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
           view      = "singleValue"
           sparkline = true
           metrics = [
-            [{ expression = local.l1_observer_search.fee_pool, id = "fee_pool", label = "FeePool balance, AZTEC ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
-            [{ expression = local.l1_observer_search.funder_available, id = "funder_available", label = "Funder can pull, AZTEC ($${PROP('Dim.oxide.l1_observer.fee_pool_funder')}, $${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
-            [{ expression = local.l1_observer_search.funder_time_left, id = "funder_time_left", label = "Funder served for, s ($${PROP('Dim.oxide.l1_observer.fee_pool_funder')}, $${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
+            [{ expression = local.l1_observer_search.fee_pool, id = "fee_pool", label = "FeePool balance, AZTEC ($${PROP('Dim.label')})" }],
+            [{ expression = local.l1_observer_search.funder_available, id = "funder_available", label = "Funder can pull, AZTEC ($${PROP('Dim.funder')}, $${PROP('Dim.label')})" }],
+            [{ expression = local.l1_observer_search.funder_time_left, id = "funder_time_left", label = "Funder served for, s ($${PROP('Dim.funder')}, $${PROP('Dim.label')})" }],
           ]
           yAxis = { left = { min = 0, showUnits = false } }
         }
@@ -392,7 +389,7 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
           view      = "singleValue"
           sparkline = true
           metrics = [
-            [{ expression = local.l1_observer_search.relay_requests, id = "relay_requests", label = "$${PROP('Dim.oxide.l1_observer.relay_request_state')} ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
+            [{ expression = local.l1_observer_search.relay_requests, id = "relay_requests", label = "$${PROP('Dim.state')} ($${PROP('Dim.label')})" }],
           ]
           yAxis = { left = { min = 0, showUnits = false } }
         }
@@ -409,8 +406,8 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
           period = 300
           view   = "timeSeries"
           metrics = [
-            [{ expression = local.l1_observer_search.relay_cost, id = "relay_cost", label = "Relay cost ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
-            [{ expression = local.l1_observer_search.fee_pool_inflow, id = "fee_pool_inflow", label = "Into the FeePool ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
+            [{ expression = local.l1_observer_search.relay_cost, id = "relay_cost", label = "Relay cost ($${PROP('Dim.label')})" }],
+            [{ expression = local.l1_observer_search.fee_pool_inflow, id = "fee_pool_inflow", label = "Into the FeePool ($${PROP('Dim.label')})" }],
             [{ expression = local.l1_observer_search.fee_jar_inflow, id = "fee_jar_inflow_raw", visible = false }],
             [{ expression = local.l1_observer_search.fee_asset_per_usd, id = "fee_asset_per_usd_raw", visible = false }],
             [{ expression = "SUM(fee_jar_inflow_raw) * MAX(fee_asset_per_usd_raw)", id = "fee_jar_inflow", label = "Into the fee jar, at 1 USD per token" }],

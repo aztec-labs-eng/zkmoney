@@ -1,0 +1,17 @@
+{
+  "relay_balance": ["label"],
+  "fee_juice": ["label"],
+  "vault_remainder": ["label"],
+  "fee_pool": ["label"],
+  "funder_available": ["funder", "label"],
+  "funder_time_left": ["funder", "label"],
+  "requests": ["label", "state"],
+  "requests_pending": ["label"],
+  "requests_pending_oldest_age": ["label"],
+  "requests_unrefunded": ["label"],
+  "requests_locked": ["label"],
+  "relay_cost": ["label"],
+  "fee_pool_inflow": ["label"],
+  "fee_jar_inflow": ["label", "symbol"],
+  "fee_asset_per_usd": ["label"]
+}

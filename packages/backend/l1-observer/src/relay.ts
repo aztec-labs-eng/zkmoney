@@ -136,6 +136,9 @@ export async function updateRelay(args: {
   for (const target of targets) {
     statsOf(target).fees = inflows.value.get(target.label);
   }
+  if (deadline.expired) {
+    throw new Error('check deadline passed before save');
+  }
   await args.store.save(state);
   await Promise.all(
     targets.map(async target => {

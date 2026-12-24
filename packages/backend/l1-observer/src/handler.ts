@@ -21,6 +21,7 @@ import { type ClaimFpcFeeCap, type L2FeesByLabel, readL2Fees } from './l2_fees.j
 import { type L2TipAgesByLabel, readL2Tips } from './l2_tips.js';
 import { type MigrationFlow, type MigrationStatsByLabel, S3MigrationStore, updateMigrations } from './migrations.js';
 import { type RelayStatsByLabel, S3RelayStore, updateRelay } from './relay.js';
+import { logRelayReadings } from './relay_readings.js';
 import {
   type UnclaimedWithdrawalsByLabel,
   type WithdrawalCheckConfig,
@@ -47,6 +48,7 @@ export async function handler(): Promise<void> {
     updateEventStats({ client, manifest, portalTokens, store }),
     runL2Checks({ client, manifest, portalTokens, env: process.env }),
   ]);
+  logRelayReadings(l2.relay.value ?? new Map());
   await publishAndSaveEvents({ manifest, events, l2, store }, unmatched =>
     publishMetrics({
       stats,
