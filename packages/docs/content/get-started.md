@@ -35,7 +35,7 @@ You need a passkey manager and a first deposit in USDC, USDT or DAI on Ethereum.
    phone through a QR code, or on a security key. See
    [Reaching your passkey](/docs/passkeys#reaching-your-passkey).
 3. Add a [backup passkey](/docs/passkeys#backup-passkeys). It is optional, and free at this step.
-4. Keep zk.money open until your deposit address is published.
+4. Wait a minute or two for your deposit address. Keep zk.money open until your tag is active.
 5. Send your first deposit and pay the Ethereum network fee. The deposit is $1 if you keep a random
    tag, or $5 if you choose your own. Part of the deposit pays the registration fee, and the rest
    becomes your opening balance. The deposit screen shows the breakdown before you send. See
@@ -48,9 +48,9 @@ wallet at sign-up to choose your own tag for free.
 
 ## Troubleshooting sign-up
 
-- **You closed zk.money before your deposit address was published.** This is the most common reason
-  a deposit looks stuck. Open zk.money and sign in with the same passkey. It tries to publish the
-  address again.
+- **You closed zk.money before your deposit arrived.** This is the most common reason a deposit
+  looks stuck. Open zk.money and sign in with the same passkey. It finds the deposit and asks a
+  relayer to move it.
 - **About an hour passed.** zk.money holds your tag for about an hour. After that, someone else can
   claim it. Start again.
 - **The tag is taken or reserved.** Choose another.
