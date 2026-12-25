@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import { formatUnits, getAddress, parseUnits } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { BalanceView, WithdrawalQuoteState } from "@obsidion/front-core/headless"
+import type { WithdrawalExecutor } from "@obsidion/sdk"
 import { withdrawInitial } from "../../../src/flows/withdraw/withdrawScreenFlow"
 import { donationWithdraw } from "../../../src/flows/donate/donateFlow"
 import {
@@ -59,6 +60,13 @@ const quoted = (floor: string, amountOut?: bigint, decimals = 18): WithdrawalQuo
   ...(amountOut !== undefined && { estimate: { amountOut, decimals } }),
 })
 
+const EXECUTOR = {
+  kind: "plain" as const,
+  address: getAddress(`0x${"e7".repeat(20)}`),
+  portal: getAddress(`0x${"70".repeat(20)}`),
+  fee: dai("0.1") - WITHDRAW_RELAYER_TIP,
+} satisfies WithdrawalExecutor
+
 const quotes = (over: Partial<WithdrawQuotes> = {}): WithdrawQuotes => ({
   l1ChainId: L1,
   l1Name: "Ethereum",
@@ -73,6 +81,7 @@ const quotes = (over: Partial<WithdrawQuotes> = {}): WithdrawQuotes => ({
   swap: quoted("0.1"),
   gasless: quoted("0.1"),
   bridge: { status: "idle" },
+  executor: EXECUTOR,
   ...over,
 })
 
@@ -145,6 +154,22 @@ describe("selectWithdrawQuote", () => {
       gasAtomic: 0n,
       route: { kind: "direct" },
     })
+  })
+
+  it("plans a direct withdrawal as one message on the terms it was priced with", () => {
+    const priced = quotes({ swap: quoted("0.1", dai("20")) })
+    const over = (more: Partial<WithdrawQuotes> = {}) =>
+      selectWithdrawQuote(typed("20"), { ...priced, ...more }, { wallet: wallet() }).plan()
+    const { route } = over()!
+    if (route.kind !== "direct") throw new Error("not direct")
+    expect(route.reviewed.terms).toMatchObject({
+      portal: EXECUTOR.portal,
+      executor: EXECUTOR.address,
+      withdrawalFee: EXECUTOR.fee,
+      withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
+    })
+    expect(route.reviewed.messages.map((m) => m.amountAtomic)).toEqual([dai("20")])
+    expect(over({ executor: undefined })).toBeUndefined()
   })
 
   it("lands a swap's no-gas output, and adds the gas share and what it costs to the burn", () => {

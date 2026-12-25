@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import { stablecoinPayoutDecimals } from "@obsidion/sdk"
-import { CENT, type WithdrawPlan } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
+import { CENT } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
 import { DEMO_PORTAL } from "../../../src/dev/fakeL1Rpc"
 import { assignReads } from "../../support/fakeReads"
 import { testSession } from "../../support/operations"
@@ -11,35 +11,32 @@ import { closeTestSession } from "../../support/page"
 import { LIMIT, LIMIT_USD } from "../../support/publicLimit"
 import { tierAt } from "../../support/verifiedDeployment"
 import {
+  CAPACITY,
   HELD,
   MESSAGE_FEE,
   NETWORK_MAX,
   NOTHING,
+  PER_CALL_POLICY,
   PUBLISHED,
+  expectAsReviewed,
   openVerifiedPage,
   planOf,
   wallet,
-  type Outcome,
 } from "../../support/verifiedWithdrawal"
 
 beforeEach(openVerifiedPage)
 afterEach(closeTestSession)
-
-/** The whole of `plan` went to its recipient as one message of one withdrawal. */
-function expectAsReviewed(outcome: Outcome, plan: WithdrawPlan) {
-  const { recipient, proverTip, burnAtomic, receivedAtomic } = plan
-  expect(outcome).toEqual({
-    messages: [{ recipient, debit: burnAtomic, proverTip }],
-    stored: [{ gross: burnAtomic, net: receivedAtomic, mined: true }],
-    unsettled: false,
-  })
-}
 
 const unread = async () => {
   throw new Error("node down")
 }
 /** A credential that ends this second, by the page's clock. */
 const ended = async () => ({ validUntil: Math.floor(testSession().page.now() / 1000) })
+
+/** The most one transaction carries, which is under the tier's limit. */
+const CARRIED = BigInt(CAPACITY) * NETWORK_MAX
+const FRESH = { fresh: true }
+const PER_CALL = { policies: [PER_CALL_POLICY] }
 
 const USDC_DECIMALS = stablecoinPayoutDecimals("USDC")
 const SWAP = {
@@ -54,19 +51,19 @@ const SWAP = {
 
 describe("one withdrawal over the published limit", () => {
   it.each([
-    ["one unit over the published limit", false, PUBLISHED + 1n],
-    ["one unit over the published limit", true, PUBLISHED + 1n],
-    ["the network's maximum", false, NETWORK_MAX],
-    ["the network's maximum", true, NETWORK_MAX],
-  ])(
-    "goes out whole for a verified account's DAI: %s (fresh address: %s)",
-    async (_case, fresh, debit) => {
-      const { send, outcome } = wallet()
-      const plan = planOf(debit, { fresh })
-      await send(plan)
-      expectAsReviewed(await outcome(), plan)
-    },
-  )
+    ["one unit over the published limit", planOf(PUBLISHED + 1n)],
+    ["one unit over it, to a fresh address", planOf(PUBLISHED + 1n, FRESH)],
+    ["the network's maximum", planOf(NETWORK_MAX)],
+    ["one unit over that", planOf(NETWORK_MAX + 1n)],
+    ["an amount its messages do not share evenly", planOf(3n * NETWORK_MAX - 2n * CENT)],
+    ["all that one transaction carries", planOf(CARRIED)],
+    ["all that one carries, to a fresh address", planOf(CARRIED, FRESH)],
+    ["all that one carries, at Standard", planOf(CARRIED, {}, 0n)],
+  ])("goes out whole for a verified account's DAI: %s", async (_case, plan) => {
+    const { send, outcome } = wallet()
+    await send(plan)
+    expectAsReviewed(await outcome(), plan)
+  })
 
   it("reads no credential for a withdrawal the published limit allows", async () => {
     const { session, send, outcome } = wallet({ credential: unread })
@@ -115,17 +112,35 @@ describe("one withdrawal over the published limit", () => {
     },
   )
 
-  it.each([false, true])(
-    "is refused as a single message over the network's maximum, whatever the credential allows (fresh address: %s)",
-    async (fresh) => {
-      const { send, asked, outcome } = wallet()
-      await expect(send(planOf(NETWORK_MAX + 1n, { fresh }))).rejects.toMatchObject({
-        code: "withdraw.overNetworkMax",
-      })
-      expect(asked).toEqual([])
-      expect(await outcome()).toEqual(NOTHING)
-    },
-  )
+  it.each([
+    ["over all that one transaction carries", {}, planOf(CARRIED + 1n)],
+    ["over that, to a fresh address", {}, planOf(CARRIED + 1n, FRESH)],
+    ["over one message on a policy that budgets each call", PER_CALL, planOf(NETWORK_MAX + 1n)],
+  ])("is refused %s, whatever the credential allows", async (_case, given, plan) => {
+    const { send, asked, outcome } = wallet(given)
+    await expect(send(plan)).rejects.toMatchObject({ code: "withdraw.overNetworkMax" })
+    expect(asked).toEqual([])
+    expect(await outcome()).toEqual(NOTHING)
+  })
+
+  it("goes out as one message on a policy that budgets each call", async () => {
+    const { send, outcome } = wallet(PER_CALL)
+    const plan = planOf(NETWORK_MAX)
+    await send(plan)
+    expectAsReviewed(await outcome(), plan)
+  })
+
+  it("stops at its tier's limit when one transaction carries more", async () => {
+    const tier = 2n * NETWORK_MAX + CENT
+    const { session, send, outcome } = wallet()
+    assignReads(session.page.chain, { oxideDeployment: () => tierAt(tier) })
+    const plan = planOf(tier)
+    await expect(send(planOf(tier + 1n))).rejects.toMatchObject({
+      code: "withdraw.overPublicLimit",
+    })
+    await send(plan)
+    expectAsReviewed(await outcome(), plan)
+  })
 
   it("keeps the published limit, no lower and no higher, for a tier under it", async () => {
     const { session, send, outcome } = wallet()

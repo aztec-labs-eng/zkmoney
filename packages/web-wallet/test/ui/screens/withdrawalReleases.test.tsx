@@ -182,10 +182,7 @@ describe("the withdraw status screen", () => {
       proverTip: 0n,
       speed: "standard",
       fresh: true,
-      route: {
-        kind: "direct",
-        quote: { relayerTip: FEE, amountOut: 0n, decimals: 18, floorAtomic: 0n, proverTip: 0n },
-      },
+      route: { kind: "direct" } as WithdrawSent["plan"]["route"],
     }
     await show(
       <WithdrawFlow

@@ -26,10 +26,7 @@ const PLAN: WithdrawPlan = {
   receivedDecimals: 18,
   speed: "standard",
   proverTip: 0n,
-  route: {
-    kind: "direct",
-    quote: { relayerTip: 0n, amountOut: dai("20"), decimals: 18, floorAtomic: dai("0.1") },
-  },
+  route: { kind: "direct" } as WithdrawPlan["route"],
   fresh: false,
 }
 
