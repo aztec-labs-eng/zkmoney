@@ -256,6 +256,31 @@ describe("a withdrawal of several messages, after a rollback", () => {
       expect(record).not.toHaveProperty(field)
   })
 
+  // The older build clears a sent release as it demotes, but only beside the list it cannot read.
+  // Nor does the row say whether it took back the burn that this build saw proved again.
+  const again = { withdrawalId: ID, reorgEpoch: 1 }
+  const states = ["succeeded", "pending", "failed"]
+  it.each<[string, object, string[]]>([
+    ["took the burn back", { phase: "awaiting_proven", reorgEpoch: 1 }, []],
+    ["proved it again, or followed one proved again", again, ["pending", "failed"]],
+    ["settled such a one off its first", { ...RELEASED, ...again }, ["pending", "failed"]],
+    ["only followed it", { withdrawalId: ID }, states],
+    ["never saw one proved again", { reorgEpoch: 1 }, states],
+  ])(
+    "keeps each release the user sent that may still be of its burn: the build %s",
+    async (_, wrote, kept) => {
+      for (const state of states) {
+        const manualRelease = { hash: SENT, state }
+        const backend = await saved({ released: true, manualRelease }, { ...second, manualRelease })
+        olderWrites(backend, wrote)
+        expect((await read(backend)).messages.map((m) => m.manualRelease)).toEqual([
+          manualRelease,
+          kept.includes(state) ? manualRelease : undefined,
+        ])
+      }
+    },
+  )
+
   it("stays done where every message is released", async () => {
     const backend = await saved({ released: true }, { ...second, released: true })
     olderWrites(backend, RELEASED)

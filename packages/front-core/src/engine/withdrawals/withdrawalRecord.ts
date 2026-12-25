@@ -9,6 +9,7 @@ import {
   type WithdrawalMessageFacts,
   type WithdrawalMessageFields,
 } from "./withdrawalMessage"
+import type { MessageIdentity } from "./withdrawalMessageEvents"
 
 /**
  * What a record holds beside its messages: the burn, its phase and its legs. Neither a whole record
@@ -34,3 +35,12 @@ export function withdrawalRecord(
 ): WithdrawalRecord {
   return withMessageFacts({ ...burn, messages: [{ released: false }] }, message)
 }
+
+/** The record of a burn read back from the chain, which names every message it made. */
+export const boundWithdrawalRecord = (
+  burn: OnNetwork<WithdrawalBurnFields>,
+  identities: readonly MessageIdentity[],
+): OnNetwork<WithdrawalRecord> => ({
+  ...burn,
+  messages: identities.map((identity) => ({ ...identity, released: false })),
+})

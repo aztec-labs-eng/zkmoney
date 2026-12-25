@@ -38,10 +38,10 @@ export type WithdrawalPatch = Partial<Omit<WithdrawalBurnFields, "l2TxHash" | "r
 /**
  * What changes a withdrawal record. A flow writes `stamped` as it sends the burn; it and the
  * tracker write `patch`, `mined`, `submissionFailed` and the messages' events, and the tracker
- * writes `unspent` and `settled`. A later burn the node refuses writes `stillPending`; the reorg pass writes
- * `demoted`, `revived` and `burnDropped`; boot writes `interrupted`; the rescan writes
- * `executorMigrated`. A `patch`, `mined` or `unspent` carries the record's `reorgEpoch` as its
- * writer read it.
+ * writes `unspent` and `settled`. A later burn the node refuses writes `stillPending`; the reorg
+ * pass writes `demoted`, `revived` and `burnDropped`; boot writes `interrupted`; the rescan writes
+ * `executorMigrated` and `reconciled`. A `patch`, `mined` or `unspent` carries the record's
+ * `reorgEpoch` as its writer read it.
  */
 export type WithdrawalEvent =
   | WithdrawalMessageEvent
@@ -119,6 +119,7 @@ function patched(record: WithdrawalRecord, fields: WithdrawalPatch, now: number)
  *   not read as the record ended.
  * - `stamped`, `mined` and `submissionFailed` take only a `submitting` record, and the last two only
  *   while its burn is the one their writer read: neither rewinds nor fails a burn that moved on.
+ * - `reconciled` is refused once the record ended: its messages are then what it ended with.
  * - Neither `submissionFailed` nor a `patch` fails a burn L1 released any of.
  * - A second transaction, a demotion, a revival or a `stillPending` starts another epoch, and drops
  *   what was read of each message's release and what the user sent for it. Only a second
@@ -137,8 +138,11 @@ export function withdrawalTransition(
   const epoch = record.reorgEpoch ?? 0
   switch (event.type) {
     case "bound":
+    case "reconciled":
     case "messageReleased":
     case "manualRelease": {
+      if (event.type === "reconciled" && WITHDRAWAL_TERMINAL_PHASES.has(record.phase))
+        return undefined
       const messages = messagesAfter(record, event)
       return messages && { ...record, messages }
     }

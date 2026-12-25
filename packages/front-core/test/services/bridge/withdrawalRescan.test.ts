@@ -8,12 +8,16 @@ import {
   acrossBridgeEscrowArgs,
   planSwapOnWithdraw,
   predictAcrossBridgeEscrowAddressLocally,
-  type ScannedWithdrawEvent,
+  type ScannedWithdrawal,
 } from "@obsidion/sdk"
 import type { Holding } from "@obsidion/core/oxide"
 import { createWithdrawals, type Withdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
-import { isMoveBurn, rebuildWithdrawals } from "../../../src/core/services/bridge/withdrawalRescan"
+import {
+  isMoveBurn,
+  rebuildWithdrawals,
+  type OwedBurn,
+} from "../../../src/core/services/bridge/withdrawalRescan"
 import { escrowLeg } from "../../../src/core/services/bridge/escrowLeg"
 import { withdrawalRecipients } from "../../../src/core/services/bridge/withdrawalRecipients"
 import { syncCatchUp } from "../../../src/engine/store/catchUp"
@@ -34,9 +38,18 @@ const DEPLOYMENT = {
 const EXECUTOR = getAddress(`0x${"ec".repeat(20)}`)
 const SWAPPED_EXECUTOR = getAddress(`0x${"ed".repeat(20)}`)
 
-const EVENTS: ScannedWithdrawEvent[] = [
+/** A burn of one withdrawal, which the burn's own hash stands in for the names of. */
+const named = (txHash: Hash) => ({
+  txHash,
+  withdrawalId: txHash,
+  messageHash: txHash,
+  finalizationRequest: "0xfeed" as Hex,
+  proverTip: 0n,
+})
+
+const EVENTS: ScannedWithdrawal[] = [
   {
-    txHash: ESCROW_TX,
+    ...named(ESCROW_TX),
     blockNumber: 20,
     executor: EXECUTOR,
     withdrawalFee: 0n,
@@ -45,7 +58,7 @@ const EVENTS: ScannedWithdrawEvent[] = [
     relayerTip: TIP,
   },
   {
-    txHash: DIRECT_TX,
+    ...named(DIRECT_TX),
     blockNumber: 10,
     executor: EXECUTOR,
     withdrawalFee: 0n,
@@ -54,7 +67,7 @@ const EVENTS: ScannedWithdrawEvent[] = [
     relayerTip: TIP,
   },
   {
-    txHash: KNOWN_TX,
+    ...named(KNOWN_TX),
     blockNumber: 30,
     executor: EXECUTOR,
     withdrawalFee: 0n,
@@ -68,11 +81,29 @@ function makeSource(
   events = EVENTS,
   times: Record<number, number | undefined> = { 10: 1_000, 20: 2_000 },
 ) {
+  const scanOf = (withdrawals: ScannedWithdrawal[]) => ({
+    withdrawals,
+    unread: [],
+    unverified: [],
+    unreadable: [],
+    attested: new Map(withdrawals.map((event) => [event.txHash, [event.withdrawalId]])),
+  })
   return {
     headBlock: vi.fn(async () => 40),
-    listWithdrawals: vi.fn(async () => events),
+    scanWithdrawals: vi.fn(async () => scanOf(events)),
+    scanBurns: async (txHashes: readonly string[]) =>
+      scanOf(events.filter((event) => txHashes.includes(event.txHash))),
     blockTimestampMs: vi.fn(async (block: number) => times[block]),
   }
+}
+
+/** The rescan's own dependencies, beside the source and the store. */
+const TOKEN = {
+  networkId: "0xnet",
+  tokenSymbol: "DAI",
+  tokenDecimals: 18,
+  attestedIds: async () => [],
+  now: () => Date.now(),
 }
 
 async function newStore(): Promise<Withdrawals> {
@@ -90,12 +121,9 @@ describe("rebuildWithdrawals", () => {
     source.blockTimestampMs.mockImplementation(() => gate)
     const endScan = syncCatchUp.begin()
     const rebuild = rebuildWithdrawals({
-      now: () => Date.now(),
-      networkId: "0xnet",
+      ...TOKEN,
       source,
       store,
-      tokenSymbol: "DAI",
-      tokenDecimals: 18,
     })
     await vi.waitFor(() => expect(source.blockTimestampMs).toHaveBeenCalled())
     endScan()
@@ -106,14 +134,52 @@ describe("rebuildWithdrawals", () => {
 
     // Without a catch-up in progress the rescan never starts one.
     await rebuildWithdrawals({
-      now: () => Date.now(),
-      networkId: "0xnet",
+      ...TOKEN,
       source: makeSource(),
       store: await newStore(),
-      tokenSymbol: "DAI",
-      tokenDecimals: 18,
     })
     expect(syncCatchUp.status.get()).toBe(false)
+  })
+
+  it("reads a few of the burns it owes a pass, none twice before the rest, until it owes none", async () => {
+    const store = await newStore()
+    const burns = Array.from({ length: 20 }, (_, i) => `0x${`${i + 10}`.repeat(32)}` as Hash)
+    for (const [i, l2TxHash] of burns.entries())
+      await store.create(
+        withdrawalRecord({
+          networkId: "0xnet",
+          localId: `w${i}`,
+          l2TxHash,
+          recipient: RECIPIENT,
+          recipientProvenance: "saved-recipient",
+          amount: "1",
+          tokenSymbol: "DAI",
+          tokenDecimals: 18,
+          phase: "l2_mined",
+          startTime: 5,
+          deployment: { ...DEPLOYMENT, executor: EXECUTOR },
+        }),
+      )
+    const passes: string[][] = []
+    let owed: readonly OwedBurn[] | undefined
+    do {
+      const read: string[] = []
+      const attestedIds = async (l2TxHash: string) => {
+        read.push(l2TxHash)
+        if (!passes.length) throw new Error("rpc down")
+        return [named(l2TxHash as Hash).withdrawalId]
+      }
+      const deps = { ...TOKEN, attestedIds, source: makeSource([]), store, deployment: DEPLOYMENT }
+      ;({ owed } = await rebuildWithdrawals({ ...deps, owed }))
+      passes.push(read)
+    } while (owed.length && passes.length < burns.length)
+
+    expect(owed).toEqual([])
+    const [first, ...later] = passes
+    expect(first.length).toBeLessThan(burns.length)
+    for (const pass of later) expect(pass.length).toBeLessThanOrEqual(first.length)
+    const firstReads = passes.flat().slice(0, burns.length)
+    expect(new Set(firstReads)).toEqual(new Set(burns))
   })
 
   it("creates a mined record per unknown burn, oldest first, and leaves stored ones alone", async () => {
@@ -133,17 +199,15 @@ describe("rebuildWithdrawals", () => {
     await store.create(seed)
     const source = makeSource()
 
-    const rebuilt = await rebuildWithdrawals({
-      networkId: "0xnet",
+    const { created: rebuilt } = await rebuildWithdrawals({
+      ...TOKEN,
       source,
       store,
-      tokenSymbol: "DAI",
-      tokenDecimals: 18,
       deployment: DEPLOYMENT,
       now: () => 9_999,
     })
 
-    expect(source.listWithdrawals).toHaveBeenCalledWith(1, 41)
+    expect(source.scanWithdrawals).toHaveBeenCalledWith(1, 41)
     expect(rebuilt.map((r) => r.l2TxHash)).toEqual([DIRECT_TX, ESCROW_TX])
     expect([...(await store.all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(3)
     expect((await store.get("known"))?.phase).toBe("done")
@@ -163,6 +227,17 @@ describe("rebuildWithdrawals", () => {
       rebuilt: true,
       recipientProvenance: "saved-recipient",
     })
+    // The scan names its message, so neither the tracker nor a release has to look for it.
+    const { withdrawalId, messageHash, finalizationRequest } = named(DIRECT_TX)
+    expect(direct.messages).toEqual([
+      {
+        withdrawalId,
+        messageHash,
+        finalizationRequest,
+        amount: direct.rawAmount,
+        released: false,
+      },
+    ])
     expect(direct.swapOutput).toBeUndefined()
     // A burn through an executor that takes no fee records none.
     expect(direct.withdrawalFee).toBeUndefined()
@@ -178,12 +253,9 @@ describe("rebuildWithdrawals", () => {
     ])
 
     await rebuildWithdrawals({
-      now: () => Date.now(),
-      networkId: "0xnet",
+      ...TOKEN,
       source,
       store,
-      tokenSymbol: "DAI",
-      tokenDecimals: 18,
       deployment: DEPLOYMENT,
     })
 
@@ -218,14 +290,11 @@ describe("rebuildWithdrawals", () => {
 
     expect(
       await rebuildWithdrawals({
-        now: () => Date.now(),
-        networkId: "0xnet",
+        ...TOKEN,
         source,
         store,
-        tokenSymbol: "DAI",
-        tokenDecimals: 18,
       }),
-    ).toEqual([])
+    ).toMatchObject({ created: [] })
 
     expect(await store.get("known")).toMatchObject({
       version: 2,
@@ -261,16 +330,13 @@ describe("rebuildWithdrawals", () => {
       minEthForGas: 0n,
     }
     const source = makeSource([
-      { ...EVENTS[0]!, txHash: SWAP_TX, l1Recipient: plan.escrow, proverTip: 0n, swap },
+      { ...EVENTS[0]!, ...named(SWAP_TX), l1Recipient: plan.escrow, swap },
     ])
 
     await rebuildWithdrawals({
-      now: () => Date.now(),
-      networkId: "0xnet",
+      ...TOKEN,
       source,
       store,
-      tokenSymbol: "DAI",
-      tokenDecimals: 18,
     })
 
     const record = (await store.byHash(SWAP_TX))!
@@ -318,17 +384,12 @@ describe("rebuildWithdrawals", () => {
       FACTORY,
       acrossBridgeEscrowArgs("USDT", 56, { ...bridge, acrossFee: bridge.fee })!,
     )
-    const source = makeSource([
-      { ...EVENTS[0]!, txHash: BRIDGE_TX, l1Recipient: escrow, proverTip: 0n, bridge },
-    ])
+    const source = makeSource([{ ...EVENTS[0]!, ...named(BRIDGE_TX), l1Recipient: escrow, bridge }])
 
     await rebuildWithdrawals({
-      now: () => Date.now(),
-      networkId: "0xnet",
+      ...TOKEN,
       source,
       store,
-      tokenSymbol: "DAI",
-      tokenDecimals: 18,
       chainName: (chainId) => (chainId === 56 ? "BNB Chain" : undefined),
     })
 
@@ -370,18 +431,14 @@ describe("rebuildWithdrawals", () => {
       relayerTip: TIP,
       nonce: NONCE,
     }
-    const source = makeSource([
-      { ...EVENTS[0]!, txHash: SKY_TX, amount: 6n * 10n ** 18n, proverTip: 0n, sky },
-    ])
+    const source = makeSource([{ ...EVENTS[0]!, ...named(SKY_TX), amount: 6n * 10n ** 18n, sky }])
     const report = vi.fn()
 
     await rebuildWithdrawals({
-      now: () => Date.now(),
-      networkId: "0xnet",
+      ...TOKEN,
       source,
       store,
       tokenSymbol: "sUSDS",
-      tokenDecimals: 18,
       report,
     })
 
@@ -401,12 +458,9 @@ describe("rebuildWithdrawals", () => {
   it("rebuilds an escrow burn without escrow args as a direct record naming the escrow", async () => {
     const store = await newStore()
     await rebuildWithdrawals({
-      now: () => Date.now(),
-      networkId: "0xnet",
+      ...TOKEN,
       source: makeSource(),
       store,
-      tokenSymbol: "DAI",
-      tokenDecimals: 18,
     })
 
     const record = (await store.byHash(ESCROW_TX))!
@@ -423,13 +477,10 @@ describe("rebuildWithdrawals", () => {
 
   it("rebuilds only the burns it keeps", async () => {
     const store = await newStore()
-    const created = await rebuildWithdrawals({
-      now: () => Date.now(),
-      networkId: "0xnet",
+    const { created } = await rebuildWithdrawals({
+      ...TOKEN,
       source: makeSource(),
       store,
-      tokenSymbol: "DAI",
-      tokenDecimals: 18,
       keep: (event) => event.txHash !== ESCROW_TX,
     })
     expect(created.map((r) => r.l2TxHash)).toEqual([DIRECT_TX, KNOWN_TX])
@@ -440,12 +491,10 @@ describe("rebuildWithdrawals", () => {
     const store = await newStore()
     const source = makeSource(EVENTS, {})
     const report = vi.fn()
-    const first = await rebuildWithdrawals({
-      networkId: "0xnet",
+    const { created: first } = await rebuildWithdrawals({
+      ...TOKEN,
       source,
       store,
-      tokenSymbol: "DAI",
-      tokenDecimals: 18,
       now: () => 4_242,
       report,
     })
@@ -454,12 +503,10 @@ describe("rebuildWithdrawals", () => {
       expect.objectContaining({ tokenSymbol: "DAI", unknown: first.length, created: first }),
     )
 
-    const again = await rebuildWithdrawals({
-      networkId: "0xnet",
+    const { created: again } = await rebuildWithdrawals({
+      ...TOKEN,
       source,
       store,
-      tokenSymbol: "DAI",
-      tokenDecimals: 18,
       now: () => 4_242,
     })
     expect(again).toEqual([])
