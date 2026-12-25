@@ -30,9 +30,9 @@
  *     the burn's tx effect, which lags mining by a moment — a missing effect is retryable, never
  *     a failure),
  *   - poll `node.getTxReceipt` until the burn is proven-or-later (`isAtLeastProven`),
- *   - poll the injected `WithdrawalFinalizationReader.isSpent(withdrawalId)` of every message — the
- *     authoritative L1 release signal — until all are released, then best-effort resolve each L1
- *     tx hash for the explorer link,
+ *   - poll the injected `WithdrawalFinalizationReader` for whether each message is spent, all in one
+ *     read (`readSpent`) — the authoritative L1 release signal — until all are released, then
+ *     best-effort resolve each L1 tx hash for the explorer link,
  *   - on a swap record, poll the escrow's DAI balance and code, and simulate `deployAndExecute`
  *     while it stays funded.
  *
@@ -49,7 +49,7 @@
  * in front-core); the L1 CONTRACT read comes only through the injected
  * `WithdrawalFinalizationReader` (sdk layer), so front-core originates no contract
  * call. RPC reads fail loud (logged) and retry next pass; the authoritative
- * `isSpent` path never silently stalls.
+ * spent read never silently stalls.
  */
 
 import { TxHash, TxStatus } from "@aztec-labs/stdlib/tx"
@@ -60,6 +60,7 @@ import {
   loggedBefore,
   type L1LogPosition,
   type ObsidionWallet,
+  type SpentRead,
   type SwapEscrowReader,
   type WithdrawalFinalizationReader,
   type WithdrawalIdentity,
@@ -84,6 +85,7 @@ import {
   withdrawalMessageFacts,
   withdrawalMessages,
   type MessageOutcome,
+  type WithdrawalMessage,
 } from "./withdrawalMessage"
 import { burnSeen, type BurnSeen, type MessageIdentity } from "./withdrawalMessageEvents"
 import {
@@ -285,6 +287,40 @@ const keptRelease = (at: L1LogPosition) => ({
 })
 
 /**
+ * Asks L1 which of the record's messages are spent, all at one block, and saves the release of every
+ * one newly read so before any other read, which can fail: no reorg may take back what L1 released.
+ * The record as it then stands, and whether L1 shows all of them now. Undefined once the burn moved
+ * meanwhile. A message L1 did not answer for fails the read, once what the others said is saved.
+ */
+async function readSpent(
+  { db, store, reader }: { db: Database; store: Withdrawals; reader: WithdrawalFinalizationReader },
+  record: WithdrawalRecord,
+): Promise<{ record: WithdrawalRecord; allSpent: boolean } | undefined> {
+  const messages = withdrawalMessages(record)
+  const ids = messages.flatMap((m) => m.withdrawalId ?? [])
+  const reads: readonly SpentRead[] =
+    ids.length > 1
+      ? await reader.spentMany(ids)
+      : await Promise.all(
+          ids.map(async (id) => ({ status: "success", result: await reader.isSpent(id) } as const)),
+        )
+  const spent = new Set(ids.filter((_, i) => reads[i].status === "success" && reads[i].result))
+  const isSpent = (m: WithdrawalMessage) => !!m.withdrawalId && spent.has(m.withdrawalId)
+  const fresh = messages.filter((m) => isSpent(m) && !m.released)
+  let saved: WithdrawalRecord | undefined = record
+  if (fresh.length)
+    await db.write(async (w) => {
+      for (const { withdrawalId } of fresh) {
+        const event = { type: "messageReleased", withdrawalId, ...burnSeen(record) } as const
+        saved = await store.apply(record.localId, event, w)
+      }
+    })
+  const unread = reads.find((read) => read.status === "failure")
+  if (unread) throw unread.error
+  return saved && { record: saved, allSpent: messages.every(isSpent) }
+}
+
+/**
  * `endTime` for a record rebuilt from chain that settles on this device. Its settlement was never
  * observed, so the burn time dates it; the wall clock would date it at discovery. Undefined for a
  * live record, whose settlement the store stamps as it happens.
@@ -360,33 +396,6 @@ export function withdrawalStepper(
       return settled
     })
 
-  /**
-   * Asks L1 whether each message is spent, and saves the release of every one newly read so before
-   * any other read, which can fail: no reorg may take back what L1 released. The record as it then
-   * stands, and whether L1 shows all of them now. Undefined once the burn moved meanwhile.
-   */
-  const readSpent = async (
-    record: WithdrawalRecord,
-    reader: WithdrawalFinalizationReader,
-  ): Promise<{ record: WithdrawalRecord; allSpent: boolean } | undefined> => {
-    const messages = withdrawalMessages(record)
-    // Asked together, so the page's L1 client sends them as one request. A burn holds a few at most.
-    const spent = await Promise.all(
-      messages.map((m) => (m.withdrawalId ? reader.isSpent(m.withdrawalId) : false)),
-    )
-    const allSpent = spent.every(Boolean)
-    const fresh = messages.filter((m, i) => spent[i] && !m.released)
-    if (!fresh.length) return { record, allSpent }
-    return db.write(async (w) => {
-      let saved: WithdrawalRecord | undefined
-      for (const { withdrawalId } of fresh) {
-        const event = { type: "messageReleased", withdrawalId, ...burnSeen(record) } as const
-        saved = await store.apply(record.localId, event, w)
-      }
-      return saved && { record: saved, allSpent }
-    })
-  }
-
   const advancePhase = (record: WithdrawalRecord, phase: WithdrawalPhase) =>
     patch(record.l2TxHash!, { phase, phaseEnteredAt: now(), reorgEpoch: record.reorgEpoch })
 
@@ -441,7 +450,7 @@ export function withdrawalStepper(
         if (droppedMayLand(record, receipt, now())) return
         // L1 releases only a burn that landed, so one it shows waits for a node that knows it.
         if (receipt.status === TxStatus.DROPPED) {
-          const read = await readSpent(record, reader)
+          const read = await readSpent({ db, store, reader }, record)
           if (!read || withdrawalMessages(read.record).some((m) => m.released)) return
         }
         await store.apply(record.localId, {
@@ -493,7 +502,7 @@ export function withdrawalStepper(
     if (record.phase === "finalizing_l1") {
       // Every message is read on every attempt: a release an L1 reorg took away stays on its
       // message, and settles nothing until L1 shows one again.
-      const read = await readSpent(record, reader)
+      const read = await readSpent({ db, store, reader }, record)
       if (!read) return
       record = read.record
       if (!read.allSpent) {

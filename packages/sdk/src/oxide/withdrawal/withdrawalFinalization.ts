@@ -6,7 +6,8 @@
 // Two reads:
 //   - `isSpent`         — the authoritative per-withdrawal "finalized" signal
 //                         (`OxidePortal.$isWithdrawalSpent`). Propagates RPC errors
-//                         so the watcher can fail loudly / retry.
+//                         so the watcher can fail loudly / retry. `spentMany` reads it
+//                         for a burn's several withdrawals at one block.
 //   - `resolveL1TxHash` — the release tx, once `isSpent` is true: the Etherscan link,
 //                         and where the tracker reads what the release paid. A
 //                         missing tx is fine, a wrong one is not.
@@ -23,7 +24,7 @@ import {
   type Hex,
   type PublicClient,
 } from "viem"
-import { readBlockTimeMs } from "../../services/sipa/sipaClaim.js"
+import { MULTICALL3_ADDRESS, readBlockTimeMs } from "../../services/sipa/sipaClaim.js"
 import type { L1LogPosition } from "../escrow/l1LogPosition.js"
 
 export interface ResolveL1TxHashOptions {
@@ -32,6 +33,9 @@ export interface ResolveL1TxHashOptions {
   toBlock?: bigint
 }
 
+/** What L1 answered of one withdrawal of several: whether it is spent, or why it did not say. */
+export type SpentRead = { status: "success"; result: boolean } | { status: "failure"; error: Error }
+
 /**
  * Read-only view of L1 withdrawal finalization. front-core depends on this type;
  * the concrete `L1WithdrawalFinalizationReader` is injected at boot.
@@ -39,6 +43,12 @@ export interface ResolveL1TxHashOptions {
 export interface WithdrawalFinalizationReader {
   /** Authoritative done-signal: `OxidePortal.$isWithdrawalSpent(withdrawalId)`. */
   isSpent(withdrawalId: Hex): Promise<boolean>
+  /**
+   * {@link isSpent} of each of `withdrawalIds`, in their order and all at one L1 block, so no reorg
+   * between two reads can show as spent a set that no block holds. A failed answer leaves the
+   * others theirs.
+   */
+  spentMany(withdrawalIds: readonly Hex[]): Promise<readonly SpentRead[]>
   /**
    * The L1 release tx: the portal's `WithdrawalOrRefund` log for `withdrawalId`. Undefined when the
    * window holds none. Propagates RPC errors: the release tells a recovered payout from a paid one.
@@ -146,6 +156,24 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
 
   isSpent(withdrawalId: Hex): Promise<boolean> {
     return isWithdrawalSpent(this.client, this.portal, withdrawalId)
+  }
+
+  spentMany(withdrawalIds: readonly Hex[]): Promise<readonly SpentRead[]> {
+    return this.client.multicall({
+      contracts: withdrawalIds.map(
+        (withdrawalId) =>
+          ({
+            address: this.portal,
+            abi: OxidePortalAbi,
+            functionName: "$isWithdrawalSpent",
+            args: [withdrawalId],
+          } as const),
+      ),
+      multicallAddress: MULTICALL3_ADDRESS,
+      allowFailure: true,
+      // Never split: two calls can answer from two blocks.
+      batchSize: 0,
+    })
   }
 
   async resolveL1TxHash(

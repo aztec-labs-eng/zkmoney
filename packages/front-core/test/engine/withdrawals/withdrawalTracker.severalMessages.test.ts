@@ -3,21 +3,14 @@
  * A burn that sends L1 several messages, from its send to its last release. Each message takes the
  * same amount, so only its ID tells it from the others, and the burn is done once L1 released all.
  */
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { CLOCK_SKEW_MARGIN_MS, MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
-import {
-  L1WithdrawalFinalizationReader,
-  type WithdrawalFinalizationReader,
-  type WithdrawalIdentity,
-} from "@obsidion/sdk"
-import { encodeAbiParameters, type Hex } from "viem"
-import { foundry } from "viem/chains"
+import type { WithdrawalFinalizationReader, WithdrawalIdentity } from "@obsidion/sdk"
+import type { Hex } from "viem"
 import type { WithdrawalPhase } from "../../../src/core/services/bridge/types"
 import { createOperations } from "../../../src/engine/operations/operations"
-import { l1PublicClient } from "../../../src/engine/page/pageChain"
 import { createProver } from "../../../src/engine/runtime/prover"
-import { reorgPass } from "../../../src/engine/runtime/reorgPass"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { memoryStore } from "../../../src/engine/store/store"
@@ -40,6 +33,8 @@ const AMOUNT = "4"
 /** What a burn pays when that is not what its record was seeded with. */
 const OTHER_AMOUNT = BigInt(AMOUNT) + 1n
 const SENT_AT = 1_000
+/** Past the longest a tx lives, so a dropped answer is final. */
+const DEAD_AT = SENT_AT + MAX_TX_LIFETIME_MS + CLOCK_SKEW_MARGIN_MS + 1
 const NETWORK = "0xnet"
 const DEPLOYMENT = { portal: `0x${"aa".repeat(20)}`, l2Token: hash("0b") } as const
 const MINED = { status: TxStatus.CHECKPOINTED, blockNumber: 7 }
@@ -56,14 +51,21 @@ const PAIR = [signed(ID_1), signed(ID_2)]
 
 type Receipt = { status: TxStatus; blockNumber?: number }
 
+const rpcDown = new Error("rpc down")
+
 /** A burn of `ids` at `phase`, sent already unless it is `submitting`, over a chain a test moves. */
 async function burnOf(ids: readonly Hex[], phase: WithdrawalPhase) {
   const backend = memoryBackend()
   const chain = {
     now: SENT_AT * 2,
     receipt: { status: TxStatus.PROVEN } as Receipt,
-    /** The messages L1 reads spent. */
+    /** The messages L1 released, and the ones it fails to answer for. */
     spent: new Set<Hex>(),
+    unread: new Set<Hex>(),
+    /** The releases the L1 block one read sees holds. */
+    block: (): ReadonlySet<Hex> => chain.spent,
+    /** Runs while a read of it is under way. */
+    onRead: async () => {},
     reader: {} as Partial<WithdrawalFinalizationReader>,
   }
   const node = { getTxReceipt: async () => chain.receipt }
@@ -84,19 +86,31 @@ async function burnOf(ids: readonly Hex[], phase: WithdrawalPhase) {
           throw new Error("the burn's effect is not indexed yet")
         },
         finalizationReader: {
-          isSpent: async (id: Hex) => chain.spent.has(id),
+          isSpent: async (id: Hex) => {
+            const block = chain.block()
+            await chain.onRead()
+            if (chain.unread.has(id)) throw rpcDown
+            return block.has(id)
+          },
+          spentMany: async (ids: readonly Hex[]) => {
+            const block = chain.block()
+            await chain.onRead()
+            return ids.map((id) =>
+              chain.unread.has(id)
+                ? { status: "failure" as const, error: rpcDown }
+                : { status: "success" as const, result: block.has(id) },
+            )
+          },
           resolveL1TxHash: async (id: Hex) => RELEASES.get(id),
           ...chain.reader,
         },
       }
       return withdrawalStepper(store, wiring, now)()
     }
-    const reorged = reorgPass({ withdrawalStorage: store, now })
     return {
       store,
       operations,
       pass,
-      reorged: () => reorged({ node, networkId: NETWORK }),
       submission: () =>
         trackWithdrawalSubmission(createProver({ now }).progress, store, "w1", "op", {
           db,
@@ -142,8 +156,6 @@ async function sentBurn(ids: readonly Hex[]) {
   submission.stop()
   return burn
 }
-
-afterEach(() => vi.unstubAllGlobals())
 
 describe("the send of a burn", () => {
   // The amount of a burn's one message is its record's, until the burn is mined.
@@ -203,8 +215,7 @@ describe.each([
 
   it("does not fail past its expiry while L1 shows a release, and ends once its receipt is in", async () => {
     const { chain, pass, record } = await sentBurn(ids)
-    chain.now = SENT_AT + MAX_TX_LIFETIME_MS + CLOCK_SKEW_MARGIN_MS + 1
-    chain.receipt = DROPPED
+    Object.assign(chain, { now: DEAD_AT, receipt: DROPPED })
     chain.spent.add(last)
     await pass()
     const waiting = await record()
@@ -217,17 +228,28 @@ describe.each([
     expect(await record()).toMatchObject({ phase: "done" })
   })
 
-  it("fails past its expiry once L1 answers that it released nothing", async () => {
-    const { chain, pass, record } = await sentBurn(ids)
-    chain.now = SENT_AT + MAX_TX_LIFETIME_MS + CLOCK_SKEW_MARGIN_MS + 1
-    chain.receipt = DROPPED
-    chain.reader.isSpent = async () => {
-      throw new Error("rpc down")
+  it("does not fail on an older read of L1 once another saved its release", async () => {
+    const { chain, store, pass, record } = await sentBurn(ids)
+    Object.assign(chain, { now: DEAD_AT, receipt: DROPPED })
+    const seen = burnSeen(await record())
+    chain.onRead = async () => {
+      await store.apply("w1", { type: "messageReleased", withdrawalId: last, ...seen })
     }
+    await pass()
+    const waiting = await record()
+    expect(waiting).toMatchObject({ phase: "submitting" })
+    expect(waiting.messages.at(-1)).toMatchObject({ withdrawalId: last, released: true })
+    expect(waiting.failure ?? waiting.endTime).toBeUndefined()
+  })
+
+  it("fails past its expiry once L1 answers that it released none of it", async () => {
+    const { chain, pass, record } = await sentBurn(ids)
+    Object.assign(chain, { now: DEAD_AT, receipt: DROPPED })
+    chain.unread.add(last)
     await pass()
     expect(await record()).toMatchObject({ phase: "submitting" })
 
-    chain.reader = {}
+    chain.unread.clear()
     await pass()
     expect(await record()).toMatchObject({
       phase: "failed",
@@ -266,71 +288,58 @@ describe("a burn of several messages waiting on L1", () => {
     })
   })
 
-  it("is asked about in one request to L1", async () => {
+  it("ends only once one block of L1 shows all of it released", async () => {
     const { chain, pass, record } = await burnOf([ID_1, ID_2], "finalizing_l1")
-    const requests: number[] = []
-    const unspent = encodeAbiParameters([{ type: "bool" }], [false])
-    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
-      const calls = JSON.parse(init.body as string) as { id: number }[]
-      requests.push(calls.length)
-      return Response.json(calls.map(({ id }) => ({ jsonrpc: "2.0", id, result: unspent })))
-    })
-    const l1 = l1PublicClient({ l1Chain: foundry, l1RpcUrl: "http://l1.test" })
-    const { portal } = DEPLOYMENT
-    const reader = new L1WithdrawalFinalizationReader(l1, { portal })
-    chain.reader = { isSpent: (id) => reader.isSpent(id) }
+    // An L1 reorg before each read: the two blocks hold one release each.
+    const blocks = [ID_1, ID_2].map((id) => new Set([id]))
+    chain.block = () => {
+      blocks.reverse()
+      return blocks[0]
+    }
     await pass()
-    expect(requests).toEqual([2])
-    expect(await record()).toMatchObject({ phase: "finalizing_l1", unspentAt: chain.now })
-  })
-
-  it("is not demoted by a reorg after one release, and ends with the other", async () => {
-    const { chain, pass, reorged, record } = await burnOf([ID_1, ID_2], "finalizing_l1")
-    chain.spent.add(ID_1)
-    await pass()
-    const half = await record()
-
-    chain.receipt = DROPPED
-    await reorged()
-    chain.now += MAX_TX_LIFETIME_MS
-    await reorged()
-    expect(await record()).toEqual(half)
-
-    chain.spent.add(ID_2)
-    await pass()
-    expect(await record()).toMatchObject({ phase: "done" })
-  })
-
-  it("does not end while L1 shows no release for one it had read as released", async () => {
-    const { chain, pass, record } = await burnOf([ID_1, ID_2], "finalizing_l1")
-    chain.spent.add(ID_1)
-    await pass()
-    // An L1 reorg took the first release away as the second landed.
-    chain.spent = new Set([ID_2])
     await pass()
     expect(await record()).toMatchObject({
       phase: "finalizing_l1",
       messages: [{ released: true }, { released: true }],
     })
 
-    chain.spent.add(ID_1)
+    chain.block = () => new Set([ID_1, ID_2])
     await pass()
     expect(await record()).toMatchObject({ phase: "done" })
   })
 
-  it("keeps the release another writer saved while an older read answers", async () => {
-    const { chain, store, pass, record } = await burnOf([ID_1, ID_2], "finalizing_l1")
-    const seen = burnSeen(await record())
-    chain.reader.isSpent = async () => {
-      await store.apply("w1", { type: "messageReleased", withdrawalId: ID_1, ...seen })
-      return false
-    }
-    await pass()
-    expect(await record()).toMatchObject({
-      phase: "finalizing_l1",
-      messages: [{ released: true }, { released: false }],
-    })
-  })
+  it.each([
+    ["dropped past its expiry", "submitting"],
+    ["proven", "finalizing_l1"],
+  ] as const)(
+    "keeps the release it read of one while L1 fails to answer for the other, %s",
+    async (_, phase) => {
+      const ids = [ID_1, ID_2]
+      const { chain, pass, open } = await (phase === "submitting"
+        ? sentBurn(ids)
+        : burnOf(ids, phase))
+      Object.assign(chain, { now: DEAD_AT, receipt: DROPPED })
+      chain.spent.add(ID_1)
+      chain.unread.add(ID_2)
+      await pass()
+
+      const later = await open()
+      const half = await later.record()
+      expect(half).toMatchObject({ phase, messages: [{ released: true }, { released: false }] })
+      expect(half.unspentAt).toBeUndefined()
+
+      chain.receipt = { ...MINED, status: TxStatus.PROVEN }
+      await later.pass()
+      expect(await later.record()).toMatchObject({ phase: "finalizing_l1" })
+      const dropped = { type: "demoted", droppedBurn: true } as const
+      expect(await later.store.apply("w1", dropped)).toBeUndefined()
+
+      chain.unread.clear()
+      chain.spent.add(ID_2)
+      await later.pass()
+      expect(await later.record()).toMatchObject({ phase: "done" })
+    },
+  )
 
   it("keeps nothing of its releases where another writer settled it first", async () => {
     const { chain, store, pass, record } = await burnOf([ID_1, ID_2], "finalizing_l1")
