@@ -124,44 +124,85 @@ it("takes a second message's fee while it knows the sponsor carries one", async 
   await vi.waitFor(() => expect(received()).toBeCloseTo(dai(OVER_ONE - MESSAGE_FEE), 2))
 })
 
+/**
+ * The amount step of an account that may verify, with `amount` typed in `side`: the scan that gives
+ * it the credential, and the sponsor that comes to carry another number of messages.
+ */
+async function openVerifiable(
+  amount: bigint,
+  side: "from" | "to",
+  networkMax = DEMO_TX_AMOUNT_CAP,
+) {
+  let held: HeldCredential | null = null
+  let carried = CAPACITY
+  const query = testQuery()
+  const credential = query<[], HeldCredential | null>("credential", { load: async () => held })()
+  const withdrawalCapacity = query<[], number>("capacity", { load: async () => carried })()
+  await Promise.all([credential.read(), withdrawalCapacity.read()])
+  const { portal, l2Token } = VERIFIED_ROUTES.bridge
+  await open(
+    amount,
+    {
+      config: {
+        ...defaultConfig,
+        features: { ...defaultConfig.features, verifiedDeposits: VERIFIED_PROFILE },
+      },
+      accountRecord: {},
+      railPending: answered(false),
+      credential,
+      withdrawalCapacity,
+    },
+    {
+      currentTxAmountCap: () => networkMax,
+      oxideDeployment: () => VERIFIED_DEPLOYMENT,
+      oxideTuple: () => ({ portal, l2Token, token: VERIFIED_TOKEN }),
+    },
+    side,
+  )
+  await vi.waitFor(() => expect(field("increase-limit")).not.toBeNull())
+  return {
+    verified: () => {
+      held = { validUntil: Math.floor(Date.now() / 1000) + 86_400 }
+      return act(async () => credential.refresh())
+    },
+    carries: (messages: number) => {
+      carried = messages
+      return act(async () => withdrawalCapacity.refresh())
+    },
+  }
+}
+
 it.each([
   ["From over one message", "from", OVER_ONE],
   ["To whose fee is over the published limit", "to", PUBLISHED],
 ] as const)(
   "offers to raise the limit, and lets %s through once the credential arrives",
   async (_typed, side, amount) => {
-    let held: HeldCredential | null = null
-    const credential = testQuery()<[], HeldCredential | null>("credential", {
-      load: async () => held,
-    })()
-    const withdrawalCapacity = answered(CAPACITY)
-    await Promise.all([credential.read(), withdrawalCapacity.read()])
-    const { portal, l2Token } = VERIFIED_ROUTES.bridge
-    await open(
-      amount,
-      {
-        config: {
-          ...defaultConfig,
-          features: { ...defaultConfig.features, verifiedDeposits: VERIFIED_PROFILE },
-        },
-        accountRecord: {},
-        railPending: answered(false),
-        credential,
-        withdrawalCapacity,
-      },
-      {
-        oxideDeployment: () => VERIFIED_DEPLOYMENT,
-        oxideTuple: () => ({ portal, l2Token, token: VERIFIED_TOKEN }),
-      },
-      side,
-    )
-    await vi.waitFor(() => expect(field("increase-limit")).not.toBeNull())
+    const { verified } = await openVerifiable(amount, side)
     expect(field("limit-notice")).not.toBeNull()
     expect(field("withdraw-amount-continue").disabled).toBe(true)
 
-    held = { validUntil: Math.floor(Date.now() / 1000) + 86_400 }
-    await act(async () => credential.refresh())
+    await verified()
     await vi.waitFor(() => expect(field("withdraw-amount-continue").disabled).toBe(false))
     expect(field("increase-limit")).toBeNull()
   },
 )
+
+it("keeps an open verify sheet when what it was offered on changes", async () => {
+  // One message then carries no more than the published limit.
+  const { verified, carries } = await openVerifiable(PUBLISHED + CENT, "from", PUBLISHED)
+  await act(async () => field("increase-limit").click())
+  const sheet = field("verify-sheet")
+  expect(sheet).not.toBeNull()
+
+  await carries(1)
+  await vi.waitFor(() => expect(field("increase-limit")).toBeNull())
+  expect(field("verify-sheet")).toBe(sheet)
+  await carries(CAPACITY)
+  await vi.waitFor(() => expect(field("increase-limit")).not.toBeNull())
+
+  await verified()
+  await vi.waitFor(() => expect(field("withdraw-amount-continue").disabled).toBe(false))
+  expect(field("increase-limit")).toBeNull()
+  expect(field("verify-sheet")).toBe(sheet)
+})

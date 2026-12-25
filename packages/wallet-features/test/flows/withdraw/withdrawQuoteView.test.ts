@@ -403,6 +403,8 @@ describe("selectWithdrawQuote: a direct withdrawal of several messages", () => {
       (_bound, _case, verifiedCeiling, problem, noticeMaxAtomic) => {
         const s = amount("to", landsAll + CENT)
         const balance = { ...several, verifiedCeiling }
+        const last = selectWithdrawQuote(amount("to", landsAll), priced, balance)
+        expect(last).toMatchObject({ burnAtomic: CARRIED, problem: undefined, valid: true })
         const v = selectWithdrawQuote(s, priced, balance)
         expect(v).toMatchObject({ receivedAtomic: landsAll + CENT, priced: false, valid: false })
         expect(v).toMatchObject({ problem, noticeMaxAtomic, overspent: false, canMax: true })
@@ -411,6 +413,15 @@ describe("selectWithdrawQuote: a direct withdrawal of several messages", () => {
         expect(most).toMatchObject({ fundsAtomic: CARRIED, problem: undefined, valid: true })
       },
     )
+  })
+
+  it("names no more than MAX shows, for a balance with dust under the limit", () => {
+    const main = CARRIED - CENT / 2n
+    const balance = { ...several, wallet: wallet(true, main), verifiedCeiling: CARRIED }
+    const over = amount("to", CARRIED - BigInt(CAPACITY) * FEE + CENT)
+    const v = selectWithdrawQuote(over, direct, balance)
+    expect(v).toMatchObject({ problem: "public", overspent: false, maxAtomic: main })
+    expect(v.noticeMaxAtomic).toBe(CARRIED - CENT)
   })
 
   it("lands a typed To exactly when its solve started on what was read before", () => {

@@ -36,9 +36,9 @@ export default {
   /** What the user's phone shows of a credential request. */
   request: {
     name: "zk.money",
+    withdrawalPurpose: "Verify your ID for a higher withdrawal limit",
     // Proposed copy, pending review.
     purpose: "Verify your ID to make verified deposits",
-    withdrawalPurpose: "Verify your ID for a higher withdrawal limit",
   },
   /** The `issue` Operation's line, after its verb ("Verifying"). */
   summary: "your ID",

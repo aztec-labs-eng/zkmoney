@@ -24,8 +24,8 @@ import type { DirectReads } from "./withdraw/directQuote"
 /** What a view takes to offer the verify sheet. */
 export interface VerifyEntry extends CredentialRead {
   ports: VerifyPorts<CredentialProof>
-  /** What the sheet says of the raised limit once the ID is verified. */
-  doneNote: string
+  /** What the sheet says of the raised limit once the ID is verified; undefined when it raises none. */
+  doneNote: string | undefined
   /**
    * For a withdrawal's: whether a credential raises its limit, by what is read of it. The entry
    * stands either way, so a sheet stays open while the reads change.
@@ -88,13 +88,13 @@ export function useVerifyEntry(
   const tierLimit = BigInt(verification.depositLimit)
   if (withdrawal) {
     const limit = verifiedWithdrawalLimit({ ...withdrawal, verifiedCeiling: tierLimit })
-    const raised =
-      limit !== "unread" && limit.raised ? formatUnits(limit.atomic, DEFAULT_DECIMALS) : undefined
+    const raisesWithdrawal = limit === "unread" || limit.raised
+    const figure = limit === "unread" ? undefined : formatUnits(limit.atomic, DEFAULT_DECIMALS)
     return {
       ports,
       ...credential,
-      doneNote: verifiedNote("withdrawal", raised),
-      raisesWithdrawal: limit === "unread" || limit.raised,
+      doneNote: raisesWithdrawal ? verifiedNote("withdrawal", figure) : undefined,
+      raisesWithdrawal,
     }
   }
   const decimals = settlementDecimals(tokens, underlying)

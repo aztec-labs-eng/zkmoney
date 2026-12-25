@@ -60,7 +60,7 @@ export const withdrawalDisplayLimit = (
 
 /**
  * What a verified ceiling makes of a direct withdrawal's limit: the display limit, and whether it is
- * over the published one. A ceiling that lifts the published limit is `unread` until both the
+ * over the published one. A ceiling that lifts it by a cent or more is `unread` until both the
  * network's maximum and the capacity are read.
  */
 export type VerifiedLimit = { atomic: bigint; raised: boolean } | "unread"
@@ -76,7 +76,7 @@ export function verifiedWithdrawalLimit({
   verifiedCeiling?: bigint
 }): VerifiedLimit {
   const published = publishedAtomic(DEFAULT_DECIMALS)
-  if (liftedCeiling(verifiedCeiling, DEFAULT_DECIMALS) === undefined)
+  if (withdrawalDisplayLimit(undefined, DEFAULT_DECIMALS, verifiedCeiling) <= published)
     return { atomic: published, raised: false }
   if (txAmountCap === undefined || capacity === undefined) return "unread"
   const atomic = withdrawalDisplayLimit(txAmountCap, DEFAULT_DECIMALS, verifiedCeiling, capacity)

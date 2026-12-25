@@ -81,6 +81,12 @@ describe("verifiedWithdrawalLimit", () => {
       false,
     ],
     ["the published limit with no ceiling, whatever is unread", {}, PUBLISHED_LIMIT, false],
+    [
+      "the published limit, for a ceiling less than a cent over it, whatever is unread",
+      { verifiedCeiling: PUBLISHED_LIMIT + DUST },
+      PUBLISHED_LIMIT,
+      false,
+    ],
   ])("is %s", (_case, reads, atomic, raised) => {
     expect(verifiedWithdrawalLimit(reads)).toEqual({ atomic, raised })
   })

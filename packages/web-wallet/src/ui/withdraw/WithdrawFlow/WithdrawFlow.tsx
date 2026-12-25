@@ -266,7 +266,7 @@ export function WithdrawFlow({
   const gasReady = useFreshAddressAvailable(session) === true
   const tuple = useOxideTuple(session)
   const stablecoinSwaps = !!tuple && stablecoinSwapsOffered(tuple)
-  const { reads: bounds } = useVerifiedWithdrawalLimit(session)
+  const { reads: bounds } = useVerifiedWithdrawalLimit(session, { quotes: true })
   const [verifying, setVerifying] = useState(false)
   // No entry until the tuple names Main's token.
   const verifyEntry = useVerifyEntry(session, tuple ? bridgeUnderlying(tuple) : "", bounds)

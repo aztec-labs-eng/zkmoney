@@ -7,6 +7,7 @@ import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants
 import {
   decimalPlaces,
   exceedsBalance,
+  floorToTypeable,
   isDecimalAmount,
   routeFee,
   type BalanceView,
@@ -472,8 +473,11 @@ export function selectWithdrawQuote(
     countedAtomic !== undefined ? withdrawalLimitProblem(countedAtomic, ...limits) : undefined
   /** The limit on this route, for a notice with no maximum to name. */
   const accountLimitAtomic = withdrawalDisplayLimit(...limits)
-  /** The maximum the limit notice names: MAX, but no figure for the network's own maximum. */
-  const noticeMaxAtomic = asks.canMax && problem === "public" ? asks.maxAtomic : undefined
+  /** The maximum the limit notice names: MAX to the cent, but no figure for the network's own. */
+  const noticeMaxAtomic =
+    asks.canMax && problem === "public" && asks.maxAtomic !== undefined
+      ? floorToTypeable(asks.maxAtomic, DEFAULT_DECIMALS)
+      : undefined
   // Only a known shortfall blocks: a balance still loading reads 0.
   const overspent = exceedsBalance(wallet, burnAtomic)
   const tipInFee = onL1 ? directQuote?.proverTip ?? quote.fee?.proverTip ?? 0n : 0n
