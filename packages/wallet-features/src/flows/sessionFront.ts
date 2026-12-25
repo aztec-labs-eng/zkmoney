@@ -88,6 +88,7 @@ import {
   createSubscriptionChecks,
   sponsoredRail,
   type RailQuery,
+  withdrawalCapacity,
   broadcastState,
   fasterOffers,
   loadFasterWithdrawal,
@@ -426,6 +427,7 @@ type PageParts =
  */
 interface ReadParts extends RegistrationParts {
   railPending: RailQuery
+  withdrawalCapacity: QueryEntry<number> | null
   subscriptionChecks: ReturnType<typeof createSubscriptionChecks>
   sponsoredAllowance: SponsoredAllowance | null
   fasterOffer: FasterOffer
@@ -933,6 +935,9 @@ export function sessionFront(
   const railPending: RailQuery = account
     ? sponsoredRail({ wallet, account, contractService }, session)
     : UNREAD
+  const capacity = account
+    ? withdrawalCapacity({ wallet, account, contractService }, session, railPending)
+    : null
   const verifiedRoutes = async (signal?: AbortSignal) => {
     const { deployment } = await page.chain.oxideDeployment.read(signal)
     return selectVerifiedRoutes(deployment, page.config.features.verifiedDeposits) ?? undefined
@@ -1253,6 +1258,8 @@ export function sessionFront(
       ...registration.parts,
       /** Why the account cannot ride the sponsored rail yet; undefined until the first read. */
       railPending,
+      /** How many messages one sponsored withdrawal carries; null for a visitor. */
+      withdrawalCapacity: capacity,
       /** The passkeys installed on the account, read while the Passkeys sheet shows. */
       accountKeys: keys,
       /** A backup add's one-key account balances, read while Home counts them. */

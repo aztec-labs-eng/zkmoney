@@ -172,7 +172,6 @@ describe("an amount typed on the withdraw screen", () => {
     { session }: ReturnType<typeof wallet>,
     side: "from" | "to",
     atomic: bigint,
-    capacity = CAPACITY,
   ) {
     const { chain } = session.page
     const executor = await chain.withdrawalExecutorAt(EXECUTOR).read()
@@ -206,7 +205,7 @@ describe("an amount typed on the withdraw screen", () => {
       {
         wallet: balancesOf({ main: CARRIED, readThisSession: true, known: true }).view.get(),
         txAmountCap: await chain.currentTxAmountCap.read(),
-        capacity,
+        capacity: CAPACITY,
       },
     ).plan()
   }
@@ -235,12 +234,4 @@ describe("an amount typed on the withdraw screen", () => {
       expect(outcome.stored).toEqual([{ gross: debit, net, mined: true }])
     },
   )
-
-  it("has no plan over one message on a sponsor that carries one", async () => {
-    const account = wallet(PER_CALL)
-    expect(await review(account, "from", NETWORK_MAX + CENT, 1)).toBeUndefined()
-    const plan = await review(account, "from", NETWORK_MAX, 1)
-    await account.send(plan!)
-    expectAsReviewed(await account.outcome(), plan!)
-  })
 })

@@ -196,6 +196,7 @@ function harness(
       },
     }),
     executorTerms: answered(EXECUTOR),
+    capacity: null,
     ...over,
   }
   const balance = { wallet: WALLET }
@@ -383,6 +384,19 @@ describe("openWithdrawFlow: a review on an executor fee L1 no longer takes", () 
       expect(burned.map(feeOf)).toEqual(sent)
     },
   )
+
+  it("reads again how many messages a withdrawal carries when L1 would refuse one", async () => {
+    const carries = [2, 1]
+    const capacity = testQuery()<[], number>("withdrawalCapacity", {
+      load: async () => carries.shift()!,
+    })()
+    expect(await capacity.read()).toBe(2)
+    const send = async () => {
+      throw new WalletError("withdraw.overNetworkMax")
+    }
+    await harness(atReview(), { capacity, send }).flow.submit()
+    await expect.poll(() => capacity.get()).toMatchObject({ status: "ready", value: 1 })
+  })
 })
 
 /** At the review of 20 DAI to RECIPIENT on Base in USDC, its bridge quote read. */
@@ -476,24 +490,16 @@ describe("openWithdrawFlow: solve", () => {
     const { flow } = harness(
       withdrawInitial({ recipient: RECIPIENT, atAmount: true }, 1),
       {},
-      () => ({ ...QUOTES, swap: { status: "loading" }, gasless: { status: "loading" } }),
+      () => ({
+        ...QUOTES,
+        swap: { status: "loading" },
+        gasless: { status: "loading" },
+        executor: undefined,
+      }),
     )
     flow.typed("20", "to")
     await expect
       .poll(() => flow.state.get().solve)
       .toMatchObject({ from: dai("20.1"), fee: dai("0.1") })
-  })
-
-  it("solves a direct To whose first guess falls under the new speed's fee", async () => {
-    const { flow } = atStandard()
-    flow.typed("0.2", "to")
-    await expect
-      .poll(() => flow.state.get().solve)
-      .toMatchObject({ from: dai("0.3"), fee: dai("0.1") })
-    // The guess at Standard's fee is 0.3, under Fast's 0.5.
-    flow.speed("faster")
-    await expect
-      .poll(() => flow.state.get().solve)
-      .toMatchObject({ from: dai("0.7"), fee: dai("0.5") })
   })
 })

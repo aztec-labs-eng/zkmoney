@@ -8,6 +8,7 @@ import {
   decimalPlaces,
   exceedsBalance,
   isDecimalAmount,
+  routeFee,
   type BalanceView,
   fasterIsWorthIt,
   type FasterWithdrawal,
@@ -26,9 +27,9 @@ import {
   type BridgeOutChain,
   type BridgeOutPriced,
 } from "./bridgeOutQuote"
-import { directBounds, directDebit, quoteDirect, type DirectReads } from "./directQuote"
+import { quoteDirect, type DirectReads } from "./directQuote"
 import { freshDaiForGas, type FreshQuote } from "./freshAddressGateway"
-import { planDirectWithdrawal, type ReviewedWithdrawal } from "./reviewedWithdrawal"
+import type { ReviewedWithdrawal } from "./reviewedWithdrawal"
 import type { WithdrawalSpeed } from "../../withdraw/withdrawalSpeed"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import type { LimitProblem } from "../../limits/publicLimitWords"
@@ -130,6 +131,8 @@ export interface WithdrawContext {
   eta?: WithdrawalEta
   /** The first speed quote is out. */
   speedLoading: boolean
+  /** The active executor, which a direct burn pays; undefined until it is read. */
+  executor: WithdrawalExecutor | undefined
 }
 
 /** The live quotes for the current asks. */
@@ -140,8 +143,6 @@ export interface WithdrawQuotes extends WithdrawContext {
   gasless: WithdrawalQuoteState
   /** The bridge read of the current ask. */
   bridge: { status: "idle" | "waiting" | "answered" | "failed" }
-  /** The active executor, which a direct burn pays; undefined until it is read. */
-  executor: WithdrawalExecutor | undefined
 }
 
 /** The balance, and what bounds a withdrawal of it. */
@@ -221,15 +222,27 @@ export function withdrawAsks(
   const maxAtomic = wallet.main ? withdrawalMaxAtomic(balanceAtomic, txAmountCap) : undefined
   // MAX waits for this session's balance read: a cached figure can be high.
   const canMax = wallet.readThisSession && maxAtomic !== undefined && maxAtomic > 0n
-  // From: the burn before any gas. Typed in To, it is the guess the solve has reached.
+  // Speed: Faster whenever an offer stands, unless picked otherwise.
+  const { offer, executor } = ctx
+  const speed = state.speed ?? (offer ? "faster" : "standard")
+  const faster = speed === "faster"
+  const settled = !!offer && !fasterIsWorthIt(offer)
+  const offeredTip = offer && !settled ? offer.proverTip : 0n
+  const pricedTip = faster ? offeredTip : 0n
+  const { side, maxed } = state.amount
+  const entered = side === "from" && maxed && canMax ? maxAtomic : typedAtomic || undefined
+  const asset = withdrawalReceiveAsset(coin)
+  /** The amount as a direct withdrawal, once the executor's fee is read; a gas share adds to it. */
+  const solved =
+    onL1 && asset.direct && executor && entered
+      ? quoteDirect({ side, atomic: entered }, balance, routeFee(0n, executor), {
+          offeredTip,
+          faster,
+        })
+      : undefined
+  // From: the burn before any gas. Typed in To on another route, it is the guess the solve reached.
   const fundsAtomic =
-    state.amount.side === "to"
-      ? typedAtomic
-        ? state.solve?.from
-        : undefined
-      : state.amount.maxed && canMax
-      ? maxAtomic
-      : typedAtomic || undefined
+    solved?.debitAtomic ?? (side === "to" ? entered && state.solve?.from : entered)
   const fits = (gas: bigint) => (fundsAtomic ?? 0n) + gas <= balanceAtomic
   const defaultGasAtomic = ctx.hasEth ? 0n : DEFAULT_GAS.find(fits) ?? 0n
   // A chip that no longer fits falls back to the default.
@@ -239,11 +252,6 @@ export function withdrawAsks(
       : state.gasAtomic
   const gasAtomic = gasApplied ? chipAtomic : 0n
   const daiForGas = onL1 ? freshDaiForGas(coin, gasAtomic) : 0n
-  // Speed: Faster whenever an offer stands, unless picked otherwise.
-  const { offer } = ctx
-  const speed = state.speed ?? (offer ? "faster" : "standard")
-  const settled = !!offer && !fasterIsWorthIt(offer)
-  const pricedTip = speed === "faster" && offer && !settled ? offer.proverTip : 0n
   const gaslessLive = onL1 && gasAtomic > 0n && (step === "gas" || step === "review")
   return {
     bridgeRoutes,
@@ -261,8 +269,9 @@ export function withdrawAsks(
     typedAtomic,
     maxAtomic,
     canMax,
+    asset,
+    solved,
     fundsAtomic,
-    fits,
     defaultGasAtomic,
     chipAtomic,
     gasAtomic,
@@ -296,7 +305,7 @@ export type WithdrawAsks = ReturnType<typeof withdrawAsks>
  * the escrow tip instead.
  */
 export function bridgeAsk(
-  asks: WithdrawAsks,
+  asks: Omit<WithdrawAsks, "solved">,
   fixedFee: bigint | undefined,
 ): (BridgeOutAsk & { probe: boolean }) | undefined {
   const { onL1, route, fundsAtomic, coin, pricedTip } = asks
@@ -320,25 +329,15 @@ export function selectWithdrawQuote(
   quotes: WithdrawQuotes,
   balance: WithdrawBalance,
 ) {
-  const asks = withdrawAsks(state, quotes, balance)
+  const { solved, ...asks } = withdrawAsks(state, quotes, balance)
   const { wallet, txAmountCap } = balance
-  const { onL1, route, coin, gasAtomic, toDecimals, pricedTip, settled } = asks
+  const { onL1, route, coin, asset, gasAtomic, fundsAtomic } = asks
+  const { toDecimals, pricedTip, settled } = asks
   const { offer } = quotes
   const quote = quotes.swap
   const gaslessQuote = asks.gaslessLive ? quotes.gasless : quote
-  const asset = withdrawalReceiveAsset(coin)
   const direct = onL1 && asset.direct && asks.daiForGas === 0n
-  // What the executor takes is the same at each speed, so the tip is the one priced now.
-  const directFee = direct && quote.fee ? { ...quote.fee, proverTip: pricedTip } : undefined
-  // The fee gives a direct withdrawal's From for a typed To outright, so To holds on every read.
-  const fundsAtomic =
-    directFee && state.amount.side === "to" && asks.typedAtomic
-      ? directDebit(asks.typedAtomic, balance, directFee)
-      : asks.fundsAtomic
-  const directQuote =
-    directFee && fundsAtomic !== undefined
-      ? quoteDirect(fundsAtomic, balance, directFee)
-      : undefined
+  const directQuote = direct ? solved : undefined
 
   // What the gas share adds to the fee; undefined until both quotes answer.
   const gasTopUp =
@@ -396,8 +395,8 @@ export function selectWithdrawQuote(
   const floorFeeAtomic = onL1 ? feeAtomic : bridgeFloorAtomic
   // The review's whole fee: the amount step's, and on Ethereum what the gas adds.
   const wholeAtomic = feeAtomic === undefined ? undefined : feeAtomic + (onL1 ? topUp : 0n)
-  // The fee a moved quote is checked against on the review: a leg's own quote's on Ethereum.
-  const reviewFeeAtomic = onL1 && !direct ? quote.fee?.floorAtomic : feeAtomic
+  // The fee a moved quote is checked against on the review: the burn's own quote's on Ethereum.
+  const reviewFeeAtomic = onL1 ? quote.fee?.floorAtomic : feeAtomic
   // To, in the coin's units: DAI is From less the fee exactly; a swap's is the no-gas quote's
   // output, since the main quote's lands the gas share too; a bridge's is a quote's at this speed.
   const receivedAtomic = belowFee
@@ -428,7 +427,7 @@ export function selectWithdrawQuote(
 
   /** The From a typed To starts at: its value in DAI plus the fee last quoted at this speed. */
   const guessFrom = (toAtomic: bigint): bigint => {
-    if (directFee) return directDebit(toAtomic, balance, directFee)
+    if (solved) return solved.debitAtomic
     const fee = feeAtomic ?? lastFeeAtomic ?? fixedBridgeFee ?? 0n
     if (coin !== "ETH") return toAtomic * 10n ** BigInt(DEFAULT_DECIMALS - toDecimals) + fee
     // With no rate yet, the balance prices one and the solve scales from there.
@@ -473,6 +472,7 @@ export function selectWithdrawQuote(
   // The fee on screen was priced with the tip the burn will carry.
   const priced = onL1
     ? committed !== undefined &&
+      (!direct || !!directQuote?.plan) &&
       tipInFee === proverTip &&
       (gasAtomic === 0n || gasTopUp !== undefined)
     : !!bridgeQuote && !bridgeQuoting && bridgeQuote.proverTip === proverTip
@@ -499,22 +499,20 @@ export function selectWithdrawQuote(
       : undefined
 
   /** The direct burn as the messages it was quoted in. */
-  const reviewed = (debitAtomic: bigint): ReviewedWithdrawal | undefined => {
-    const { fee } = quote
+  const reviewed = (): ReviewedWithdrawal | undefined => {
     const { executor } = quotes
-    if (!fee || !executor) return undefined
-    const { withdrawalFee, withdrawalRelayerTip } = fee
-    return planDirectWithdrawal(
-      debitAtomic,
-      {
+    if (!directQuote?.plan || !executor) return undefined
+    const { withdrawalFee, withdrawalRelayerTip } = routeFee(proverTip, executor)
+    return {
+      ...directQuote.plan,
+      terms: {
         portal: executor.portal,
         executor: executor.address,
         withdrawalFee,
         withdrawalRelayerTip,
         proverTip,
       },
-      directBounds(balance),
-    )
+    }
   }
 
   const plan = (): WithdrawPlan | undefined => {
@@ -538,7 +536,7 @@ export function selectWithdrawQuote(
     }
     const fresh = gasAtomic > 0n || quotes.fresh
     if (direct) {
-      const messages = committed && reviewed(burnAtomic)
+      const messages = committed && reviewed()
       return messages && { ...base, route: { kind: "direct", reviewed: messages }, fresh }
     }
     if (onL1 && committed) return { ...base, route: { kind: "swap", quote: committed }, fresh }
@@ -560,8 +558,6 @@ export function selectWithdrawQuote(
 
   return {
     ...asks,
-    fundsAtomic,
-    asset,
     direct,
     gasTopUp,
     topUp,

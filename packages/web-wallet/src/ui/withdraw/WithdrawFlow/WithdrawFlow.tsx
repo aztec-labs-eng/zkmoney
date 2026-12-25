@@ -81,7 +81,7 @@ import { OperationHandOff } from "../../operations/OperationHandOff/OperationHan
 import type { OperationHandOffHandle } from "../../operations/OperationHandOff/OperationHandOff"
 import { readValue } from "@obsidion/wallet-features/deposit/coinBalance"
 import { useTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
-import { useWithdrawalCapacity } from "@obsidion/wallet-features/flows/registration/useSponsoredRailPending"
+import { useWithdrawalCapacity } from "@obsidion/wallet-features/flows/withdraw/useWithdrawalCapacity"
 import {
   bridgeAsk,
   GAS_CHIPS,
@@ -395,6 +395,7 @@ export function WithdrawFlow({
     offer: faster.offer,
     eta: faster.eta,
     speedLoading: faster.loading,
+    executor: useStore(page.activeExecutorTerms, readValue),
   }
   const balance = { wallet, txAmountCap, capacity }
   const asks = withdrawAsks(s, ctx, balance)
@@ -429,7 +430,6 @@ export function WithdrawFlow({
     swap: quote,
     gasless: gaslessSimulated,
     bridge: bridgeLookup,
-    executor: useStore(page.activeExecutorTerms, readValue),
   }
   const v = selectWithdrawQuote(s, quotes, balance)
   const { onL1, coin, fundsAtomic, receivedAtomic, toDecimals } = v
