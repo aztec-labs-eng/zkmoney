@@ -65,7 +65,11 @@ import { createReceiveVisits } from "../transfers/receiveVisit"
 import { createTransfers } from "../transfers/transfers"
 import { createBurnDurations } from "../withdrawals/burnDurations"
 import { createWithdrawFunnel } from "../withdrawals/withdrawFunnel"
-import { withdrawalTracker, type TrackerRails } from "../withdrawals/withdrawalTracker"
+import {
+  withdrawalMayLand,
+  withdrawalTracker,
+  type TrackerRails,
+} from "../withdrawals/withdrawalTracker"
 import { createWithdrawals, type Withdrawals } from "../withdrawals/withdrawals"
 
 /** `id` is null for the namespace a page with no account writes under. */
@@ -213,6 +217,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     now,
     legacy: { db: deps.database.scoped(deps.storagePrefixes.root), scope: namespace.id },
     transfers,
+    mayLand: (op, receipt, askedAt) => withdrawalMayLand(withdrawals, op, receipt, askedAt),
   })
   const opened = deps.openedAddress
   const identity = createIdentity({ db, legacy: deps.database, opened })

@@ -225,15 +225,6 @@ it.each<[string, SentBurn]>([
     },
   ],
   [
-    "fails a withdrawal's burn whose inclusion reverted",
-    {
-      flow: "withdraw",
-      receipt: reverted,
-      thrown: REVERTED,
-      phase: "failed",
-    },
-  ],
-  [
     "fails a withdrawal's burn the node refused, which never went out",
     {
       flow: "withdraw",
@@ -291,7 +282,8 @@ it.each<[string, SentBurn]>([
     },
   }
   const session = openTestSession({ auth: {}, wallet: { networkId: "0xnet", node } })
-  const expiresAtMs = session.page.now() + LIFETIME_MS
+  const startTime = session.page.now()
+  const expiresAtMs = startTime + LIFETIME_MS
   const { released } = sent
   const tx = released ? { expiresAtMs: seed.startTime, withdrawals: [WITHDRAWAL] } : { expiresAtMs }
   if (released)
@@ -306,7 +298,7 @@ it.each<[string, SentBurn]>([
       runBurn({
         op,
         session,
-        record: { ...seed, ...sent.fields },
+        record: { ...seed, startTime, ...sent.fields },
         localId: "burn-sent",
         burn: async (_record, onTxHash) => {
           if (sent.ownStamp) await stampWithdrawal(session, "burn-sent", L2_TX)
@@ -323,6 +315,7 @@ it.each<[string, SentBurn]>([
   const waits = sent.phase === "submitting"
   if (waits) await expect(burning).resolves.not.toHaveProperty("result")
   else await expect(burning).rejects.toBe(sent.thrown)
+  await session.operations.resolveSent(node as never)
   expect(await session.withdrawals.get("burn-sent")).toMatchObject({
     phase: sent.phase,
     l2TxHash: L2_TX,

@@ -100,6 +100,7 @@ import {
 import { makeLimiter } from "../../utils/makeLimiter"
 import type { Database, Write } from "../store/database"
 import type { Operations } from "../operations/operations"
+import type { OperationRecord } from "../operations/operationTransition"
 import type { ProvingProgress } from "../runtime/prover"
 import type { ReadonlyStore } from "../store/store"
 import { bestEffort, WalletError } from "../errors"
@@ -241,6 +242,21 @@ export async function revivePendingWithdrawal(
   if (!record || record.phase !== "failed") return record ?? null
   const revived = await store.apply(record.localId, { type: "stillPending", ...burnSeen(record) })
   return revived ?? record
+}
+
+/**
+ * Whether the withdrawal `op` sent still waits for its burn after `receipt`, asked for at `askedAt`:
+ * its operation then waits with it. False when no withdrawal of `op` holds its hash.
+ */
+export async function withdrawalMayLand(
+  store: Pick<Withdrawals, "byHash">,
+  op: Pick<OperationRecord, "operationId" | "txHash">,
+  receipt: { status: TxStatus },
+  askedAt: number,
+): Promise<boolean> {
+  const record = op.txHash ? await store.byHash(op.txHash) : undefined
+  if (record?.operationId !== op.operationId || record.phase === "failed") return false
+  return droppedMayLand(record, receipt, askedAt)
 }
 
 /** A record the tracker steps. A pre-mine record without a hash is the flow's. */
@@ -447,10 +463,12 @@ export function withdrawalStepper(
     if (record.phase === "submitting") {
       // Mining publishes the hash before sendTx; don't race the flow that sends it.
       if (record.operationId && live.get().has(record.operationId)) return
+      // The answer is as old as the request: a suspended tab can read it long after.
+      const askedAt = now()
       const receipt = await node.getTxReceipt(txHash)
       if (isFailedSubmission(receipt)) {
         const read = () => readSpent({ save, store, reader }, record)
-        if (await waitsOnChain(record, receipt, now(), read)) return
+        if (await waitsOnChain(record, receipt, askedAt, read)) return
         await apply(record.localId, {
           type: "submissionFailed",
           failure: {
