@@ -2,7 +2,7 @@
  * Why an in-flight withdrawal is still waiting. Each post-mine phase waits on a different thing —
  * the Aztec tx, Ethereum accepting the withdrawal, a relayer's release, or the user's own release
  * tx — and only the first of those leaves the balance untouched, so the note says which one it is
- * and whether the amount is already gone. `finalizing_l1` splits on `finalizeTxHash`, and
+ * and whether the amount is already gone. `finalizing_l1` splits on `releaseSent`, and
  * `swapping` on `swapExecuteTxHash`: a transaction already in flight waits on itself, not on a
  * relayer. Which exit the wait has opened is front-core's `withdrawalWait`.
  */
@@ -31,7 +31,7 @@ export function waitingNote(record: WithdrawalRecord, wait: WithdrawalWait): str
         wait,
       )
     case "finalizing_l1":
-      if (record.finalizeTxHash) return withSwapLeg(copy.awaitingOwnFinalization, wait)
+      if (wait.releaseSent) return withSwapLeg(copy.awaitingOwnFinalization, wait)
       return withSwapLeg(
         wait.selfFinalize
           ? `${copy.awaitingRelayer} ${copy.sendItYourself}`

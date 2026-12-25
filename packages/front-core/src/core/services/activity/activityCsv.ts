@@ -20,6 +20,7 @@ import { depositFunder } from "../../../engine/deposits/depositFunding"
 import type { BridgeInRecord } from "../crossChain/types"
 import type { WithdrawalRecord } from "../bridge/types"
 import { withdrawalAmounts, withdrawalOutput } from "../bridge/withdrawalAmounts"
+import { withdrawalMessage } from "../../../engine/withdrawals/withdrawalMessage"
 import type { HoldingPrice } from "../holdings/holdingFigures"
 import {
   sipaSweepParts,
@@ -454,11 +455,10 @@ function withdrawalRow(record: WithdrawalRecord): ActivityCsvRow {
   const recovered = record.phase === "recovered" && record.recoveryTarget
   const paidTo = recovered || record.recipient
   const network = !recovered && record.bridgeOut ? record.bridgeOut.chainName : "Ethereum"
+  const { receivedAmount, l1TxHash } = withdrawalMessage(record)
   // Only a direct withdrawal arrives in the burned token, so only its difference is a fee.
   const received =
-    record.receivedAmount != null && !withdrawalOutput(record)
-      ? BigInt(record.receivedAmount)
-      : undefined
+    receivedAmount != null && !withdrawalOutput(record) ? BigInt(receivedAmount) : undefined
   return {
     timestampMs: record.endTime ?? record.startTime,
     type: WITHDRAWAL_TYPE[withdrawalKind(record)],
@@ -466,7 +466,7 @@ function withdrawalRow(record: WithdrawalRecord): ActivityCsvRow {
     fee: received === undefined ? undefined : money(gross - received, decimals, currency),
     counterparty: { name: record.recipientAlias, address: paidTo, network },
     aztecTxHash: record.l2TxHash,
-    ethereumTxHash: record.swapExecuteTxHash ?? record.recoveryTxHash ?? record.l1TxHash,
+    ethereumTxHash: record.swapExecuteTxHash ?? record.recoveryTxHash ?? l1TxHash,
   }
 }
 

@@ -12,6 +12,7 @@ import {
   UNREAD,
   serviceStatus,
   isEtherfiCash,
+  withdrawalMessage,
   type EtherfiAddressVerdict,
 } from "@obsidion/front-core"
 import { useEnsAddress, useLookup, useStore } from "@obsidion/front-core/react"
@@ -1361,10 +1362,11 @@ export function WithdrawFlow({
     const gasFigure =
       p.gasAtomic > 0n ? usdFigure(formatUnits(p.gasAtomic, DEFAULT_DECIMALS)) : undefined
     const delivered = record?.stablecoinPayout?.gasDelivered
+    const received = record && withdrawalMessage(record).receivedAmount
     // A skipped gas share arrived on the route, so the quote undercounts it.
     const arrived =
-      delivered === "0" && record?.receivedAmount !== undefined
-        ? landed(BigInt(record.receivedAmount), p.receivedDecimals)
+      delivered === "0" && received !== undefined
+        ? landed(BigInt(received), p.receivedDecimals)
         : undefined
     const doneLine = (amount: string) =>
       !gasFigure
