@@ -2,7 +2,7 @@
 
 import { CLOCK_SKEW_MARGIN_MS, MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
-import { formatUnits, type Hex } from "viem"
+import type { Hex } from "viem"
 import { escrowLeg } from "./escrowLeg"
 import type { WithdrawalPhase, WithdrawalRecord } from "./types"
 import {
@@ -118,8 +118,7 @@ export function canBuildRelease(
 
 /**
  * The one message a self-finalize releases, as its record held it when the exit opened: what the
- * user is shown, what the call they sign must release, and the burn that what they sent is saved
- * against.
+ * call the user signs must release, and the burn that what they sent is saved against.
  */
 export interface ReleaseTarget extends BurnSeen {
   readonly localId: string
@@ -127,8 +126,11 @@ export interface ReleaseTarget extends BurnSeen {
   /** Undefined only for a burn's one message that nothing has named yet. */
   readonly withdrawalId: Hex | undefined
   readonly finalizationRequest: Hex | undefined
-  /** What it takes from the balance, a decimal string as the record's own `amount`. */
-  readonly amount: string
+  /**
+   * Base units it takes from the balance, its fee and tips included. Undefined only for a burn's one
+   * message whose record kept no raw figure.
+   */
+  readonly amount: bigint | undefined
 }
 
 /** What became of a message's last manual release, in the order its message is picked. */
@@ -145,7 +147,7 @@ const RELEASE_ORDER = [undefined, "failed", "pending"] as const
  * again: the tracker reads it on L1.
  */
 export function releaseTarget(record: WithdrawalRecord): ReleaseTarget | undefined {
-  const { localId, l2TxHash, reorgEpoch, tokenDecimals } = record
+  const { localId, l2TxHash, reorgEpoch } = record
   const messages = withdrawalMessages(record)
   // Only an ID and an amount of its own tell one message of several from the others.
   const several = messages.length > 1
@@ -154,14 +156,15 @@ export function releaseTarget(record: WithdrawalRecord): ReleaseTarget | undefin
   )
   const next = RELEASE_ORDER.flatMap((sent) => open.filter((m) => m.manualRelease?.state === sent))
   if (!next.length) return undefined
-  const { withdrawalId, finalizationRequest, amount } = next[0]
+  const { withdrawalId, finalizationRequest } = next[0]
+  const amount = next[0].amount ?? (several ? undefined : record.rawAmount)
   return {
     localId,
     l2TxHash,
     reorgEpoch,
     withdrawalId,
     finalizationRequest,
-    amount: several && amount ? formatUnits(BigInt(amount), tokenDecimals) : record.amount,
+    amount: amount === undefined ? undefined : BigInt(amount),
   }
 }
 

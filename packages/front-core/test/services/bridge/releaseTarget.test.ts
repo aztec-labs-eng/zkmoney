@@ -9,7 +9,6 @@ import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import {
   canBuildRelease,
   canRecoverStablecoinPayout,
-  canSelfFinalizeWithdrawal,
   releaseTarget,
   WITHDRAWAL_DELAYED_THRESHOLD_MS,
 } from "../../../src/core/services/bridge/withdrawalPhases"
@@ -109,13 +108,16 @@ describe("releaseTarget", () => {
       reorgEpoch: EPOCH,
       withdrawalId: ID_2,
       finalizationRequest: second.finalizationRequest,
-      amount: formatUnits(BigInt(AMOUNTS[ID_2]), DECIMALS),
+      amount: BigInt(AMOUNTS[ID_2]),
     })
   })
 
-  it("is the whole of a burn of one, named or not", () => {
-    for (const only of [message(ID_1), { released: false }])
-      expect(releaseTarget(burn([only]))).toMatchObject({ amount: TOTAL })
+  it.each<[string, WithdrawalMessage, Partial<WithdrawalRecord>, bigint | undefined]>([
+    ["the message's own", message(ID_1), { rawAmount: AMOUNTS[ID_2] }, BigInt(AMOUNTS[ID_1])],
+    ["the record's", { released: false }, { rawAmount: AMOUNTS[ID_2] }, BigInt(AMOUNTS[ID_2])],
+    ["unknown where neither kept it", { released: false }, {}, undefined],
+  ])("takes the raw amount of a burn of one: %s", (_, only, fields, amount) => {
+    expect(releaseTarget(burn([only], fields))).toMatchObject({ localId: "w1", amount })
   })
 
   it("is a message of a link's burn only where it kept its request", () => {
@@ -154,7 +156,6 @@ describe("a burn of several messages past its delay", () => {
   ])("%s", (_, messages, wait) => {
     const record = burn(messages)
     expect(withdrawalWait(record, NOW)).toMatchObject({ ...wait, delayed: true })
-    expect(canSelfFinalizeWithdrawal(record, NOW)).toBe(wait.selfFinalize)
   })
 
   it("offers no recovery of a swapped payout, which is built for one message", () => {

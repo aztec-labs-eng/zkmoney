@@ -6,7 +6,6 @@
  * an argument.
  */
 import { useState } from "react"
-import { displayTokenSymbol } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { RegisteredTeeSigner } from "@obsidion/sdk"
 import type { Address } from "viem"
@@ -30,6 +29,7 @@ import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { ManualExitSheet } from "./ManualExitSheet"
 import {
   finalizeWalletFor,
+  releaseAmount,
   selfFinalize,
   type FinalizationBuilder,
 } from "@obsidion/wallet-features/flows/withdraw/selfFinalize"
@@ -64,7 +64,7 @@ export function WithdrawalExitModal({
   const analytics = useAnalytics()
   // Fixed while the sheet is open: what the user reads here is what they sign for.
   const [target] = useState(() => releaseTarget(record))
-  const amount = `${target?.amount ?? record.amount} ${displayTokenSymbol(record.tokenSymbol)}`
+  const amount = releaseAmount(record, target)
   const recipient = record.recipientAlias ?? truncateMiddle(record.recipient, 12)
   const { release, viaEscrow } = withdrawalRecipients(record)
   const swap = viaEscrow ? record.swapOutput : undefined
