@@ -7,6 +7,8 @@ import {
 } from "../../../src/engine/withdrawals/withdrawalRecord"
 import { withdrawTransitions } from "../../../src/engine/withdrawals/withdrawFunnelEvents"
 
+const ESCROW = "0x2222222222222222222222222222222222222222"
+
 function record(over: Partial<WithdrawalBurnFields>): WithdrawalRecord {
   return withdrawalRecord({
     localId: "wdraw_a",
@@ -32,12 +34,32 @@ describe("withdrawTransitions", () => {
 
   it("reports finalized with the L1 wait and total, once", () => {
     const reported: ReportedPhases = { wdraw_a: "finalizing_l1" }
-    const done = record({ phase: "done", endTime: 3_661_000 })
+    const done = record({ phase: "done", unspentAt: 62_000, endTime: 3_661_000 })
     const { events, next } = withdrawTransitions([done], reported)
     expect(events).toEqual([
       { event: "withdraw_finalized", props: { l1_wait_ms: 3_600_000, total_ms: 3_660_000 } },
     ])
     expect(withdrawTransitions([done], next).events).toEqual([])
+    // Its release read later, as a recovery.
+    expect(withdrawTransitions([{ ...done, phase: "recovered" }], next).events).toEqual([])
+  })
+
+  it.each<[string, Partial<WithdrawalBurnFields>]>([
+    ["came before the wait by L1's clock", { unspentAt: 62_000, endTime: 60_000 }],
+    ["came before the wallet saw the wait", { endTime: 3_661_000 }],
+    [
+      "only funded the escrow whose leg ended the withdrawal",
+      { unspentAt: 62_000, endTime: 3_661_000, swapEscrow: ESCROW, swapOutput: "USDC" },
+    ],
+  ])("reports no L1 wait where the release %s", (_, fields) => {
+    const done = record({ phase: "done", ...fields })
+    const { events } = withdrawTransitions([done], { wdraw_a: "finalizing_l1" })
+    expect(events).toEqual([
+      {
+        event: "withdraw_finalized",
+        props: { l1_wait_ms: undefined, total_ms: done.endTime! - done.startTime },
+      },
+    ])
   })
 
   it("a swap record counts as finalized at its release, and not again when the swap lands", () => {

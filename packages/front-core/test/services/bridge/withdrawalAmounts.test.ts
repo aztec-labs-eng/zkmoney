@@ -9,9 +9,40 @@ import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   swapWithdrawalAmounts,
   withdrawalAmounts,
+  withdrawalReceived,
 } from "../../../src/core/services/bridge/withdrawalAmounts"
+import type { MessageOutcome } from "../../../src/engine/withdrawals/withdrawalMessage"
 
 const TIP = WITHDRAW_RELAYER_TIP.toString()
+
+describe("withdrawalReceived", () => {
+  const [FIRST, SECOND, DECIMALS] = [4n, 3n, 18]
+  const paid = (payout: bigint): MessageOutcome => ({
+    kind: "paid",
+    beneficiary: "0x00000000000000000000000000000000000000a1",
+    payout: payout.toString(),
+    l1TxHash: `0x${"4e".repeat(32)}`,
+  })
+  /** What a burn paid by its messages' outcomes; one without an outcome is not released. */
+  const of = (...outcomes: (MessageOutcome | undefined)[]) =>
+    withdrawalReceived({
+      tokenDecimals: DECIMALS,
+      messages: outcomes.map((outcome) => ({ amount: "5", released: !!outcome, outcome })),
+    })
+
+  it("adds up what every message paid the recipient", () => {
+    expect(of(paid(FIRST), paid(SECOND))).toEqual({ atomic: FIRST + SECOND, decimals: DECIMALS })
+  })
+
+  it.each<[string, MessageOutcome | undefined]>([
+    ["is not released", undefined],
+    ["has a release nobody read", { kind: "unknown" }],
+    ["has only the sum an older build made of its release", { kind: "unknown", payout: "4" }],
+    ["was recovered", { ...paid(SECOND), kind: "recovered" } as MessageOutcome],
+  ])("is absent while a message %s", (_, outcome) => {
+    expect(of(paid(FIRST), outcome)).toBeUndefined()
+  })
+})
 
 describe("withdrawalAmounts", () => {
   it("reads a 6-decimal token's record in its own decimals", () => {

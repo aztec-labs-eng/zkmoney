@@ -10,10 +10,10 @@ import { WalletError } from "../errors"
 type ReleasePlace = { readonly blockNumber: string; readonly logIndex: number }
 
 /**
- * Where a released message's funds went: `paid` to the recipient, or `recovered` to another
- * beneficiary. `unknown` where the writer did not say which. A `payout` beside it is the sum of the
- * recipient's transfers in the release's receipt, other messages' included, or the DAI that the
- * stablecoin executor's recovery for this withdrawal ID sent to the record's `recoveryTarget`.
+ * Where a released message's funds went, as its release's receipt says: `paid` to the recipient, or
+ * `recovered` to another beneficiary. `unknown` while no receipt was read, and where one does not
+ * say: only the second holds the release's place, unless the release funds an escrow. A `payout`
+ * beside `unknown` is what an older build summed, other transfers to the recipient included.
  */
 export type MessageOutcome = { readonly releasedIn?: ReleasePlace } & (
   | {
@@ -70,7 +70,7 @@ export interface WithdrawalMessageFacts {
   l1TxHash?: Hex
   /** Anyone can run an escrow, so a run or recovery is the message's only when logged after this. */
   releasedIn?: ReleasePlace
-  /** The `payout` of the message's outcome, raw token units: the recipient's, or a recovery's. */
+  /** The `payout` of the message's outcome, raw units of its token: the recipient's, or a recovery's. */
   receivedAmount?: string
   /** The L1 tx of a manual release that succeeded, so it is not offered again. */
   finalizeTxHash?: Hex

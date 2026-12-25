@@ -1053,7 +1053,7 @@ describe("reorgPass withdrawal burns", () => {
         finalizationReader: {
           isSpent: async () => false,
           spentMany: async () => [],
-          resolveL1TxHash: async () => undefined,
+          releasesOf: async () => [],
         },
         deployment: { portal: `0x${"aa".repeat(20)}`, l2Token: `0x${"bb".repeat(32)}` },
         live: memoryStore<ReadonlySet<string>>(new Set()).readonly,

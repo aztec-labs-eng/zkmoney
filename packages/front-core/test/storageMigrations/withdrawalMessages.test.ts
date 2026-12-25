@@ -190,6 +190,20 @@ describe("a withdrawal of one message, after a rollback", () => {
     expect((await read(backend)).messages).toMatchObject([{ released: true, outcome }])
   })
 
+  it("is recovered to the older build too, where that was read after it ended", async () => {
+    const backend = await saved({ released: true, outcome: { kind: "unknown" } })
+    olderWrites(backend, { phase: "done", endTime: 2_000 })
+    await store(backend).apply("w1", {
+      type: "messageOutcome",
+      withdrawalId: ID,
+      l2TxHash: BURN,
+      reorgEpoch: undefined,
+      outcome: { kind: "recovered", beneficiary: BOB, payout: "9", l1TxHash: RELEASE },
+    })
+    const recovery = { recoveryTxHash: RELEASE, recoveryTarget: BOB }
+    expect(older(backend)).toMatchObject({ phase: "recovered", endTime: 2_000, ...recovery })
+  })
+
   it("takes the release the older build saw, and keeps what that build cannot say", async () => {
     const backend = await saved({ messageHash: ATTESTED })
     olderWrites(backend, RELEASED)

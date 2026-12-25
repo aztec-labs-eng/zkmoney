@@ -5,7 +5,10 @@
  */
 import { describe, expect, it } from "vitest"
 import type { WithdrawalPhase, WithdrawalRecord } from "../../../src/core/services/bridge/types"
-import type { WithdrawalMessage } from "../../../src/engine/withdrawals/withdrawalMessage"
+import type {
+  MessageOutcome,
+  WithdrawalMessage,
+} from "../../../src/engine/withdrawals/withdrawalMessage"
 import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
 import {
   withdrawalTransition,
@@ -16,6 +19,8 @@ const hash = (byte: string) => `0x${byte.repeat(32)}` as const
 const [BURN, OTHER_BURN, ID_1, ID_2, ATTESTED] = ["b1", "b2", "1d", "2d", "a7"].map(hash)
 const [SENT, RETRY, RELEASE] = ["5e", "5f", "4e"].map(hash)
 const ALICE = "0x0000000000000000000000000000000000000001"
+const BOB = "0x0000000000000000000000000000000000000002"
+const ENDED = 5_000
 const NOW = 9_000
 
 const FIRST: WithdrawalMessage = { amount: "5", withdrawalId: ID_1, released: false }
@@ -154,6 +159,47 @@ describe("what is known of each message", () => {
     )
     expect(known.messages[0].outcome).toEqual({ ...paid, releasedIn })
   })
+})
+
+describe("a withdrawal that ended before a release was read", () => {
+  const RECOVERED = { kind: "recovered", beneficiary: BOB, payout: "4", l1TxHash: RELEASE } as const
+  const PAID = { ...RECOVERED, kind: "paid", beneficiary: ALICE } as const
+  /** `messages` as they ended, once L1 said `found` of each in turn. */
+  const ended = (messages: WithdrawalMessage[], ...found: MessageOutcome[]) => {
+    const unread = { released: true, outcome: { kind: "unknown" } } as const
+    const record = burn(
+      "done",
+      messages.map((m) => ({ ...m, ...unread })),
+      { endTime: ENDED },
+    )
+    return after(
+      record,
+      ...found.map((late, i) => ({ ...outcome(late), withdrawalId: [ID_1, ID_2][i] })),
+    )
+  }
+
+  it.each([
+    ["its one release, and names where to", [FIRST], BOB],
+    ["every release", [FIRST, SECOND], undefined],
+  ])("is recovered since then, once its recovery account took %s", (_, messages, to) => {
+    const found = messages.map(() => RECOVERED)
+    const { phase, endTime, recoveryTarget, recoveryTxHash } = ended(messages, ...found)
+    expect({ phase, endTime, recoveryTarget, recoveryTxHash }).toEqual({
+      phase: "recovered",
+      endTime: ENDED,
+      recoveryTarget: to,
+      recoveryTxHash: to && RELEASE,
+    })
+  })
+
+  it.each([PAID, { kind: "unknown", l1TxHash: RELEASE } as const])(
+    "stays done with one release recovered and one $kind",
+    (other) => {
+      const record = ended([FIRST, SECOND], RECOVERED, other)
+      expect(record).toMatchObject({ phase: "done", endTime: ENDED })
+      expect(record.recoveryTarget).toBeUndefined()
+    },
+  )
 })
 
 it("no patch reaches a message, not even a whole record read before its release", () => {

@@ -4,7 +4,6 @@
  */
 import { MAX_L2_TO_L1_MSGS_PER_TX } from "@aztec-labs/constants"
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
-import { StablecoinWithdrawalExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
 import {
   type Hex,
   type PublicClient,
@@ -23,7 +22,10 @@ import {
 import { describe, expect, it, vi } from "vitest"
 
 import { MAINNET_WETH } from "@obsidion/app-client/executors/stablecoin_withdrawal_quote.js"
-import { L1WithdrawalFinalizationReader } from "../../../src/oxide/withdrawal/withdrawalFinalization.js"
+import {
+  gasShareIn,
+  L1WithdrawalFinalizationReader,
+} from "../../../src/oxide/withdrawal/withdrawalFinalization.js"
 import { MULTICALL3_ADDRESS } from "../../../src/services/sipa/sipaClaim.js"
 import { getLogs, type HeldLog, type LogFilter } from "../../utils/memoryLogs.js"
 
@@ -33,6 +35,7 @@ const EXECUTOR = ("0x" + "e0".repeat(20)) as Hex
 
 const WID_A = ("0x" + "a1".repeat(32)) as Hex
 const WID_B = ("0x" + "b2".repeat(32)) as Hex
+const UNRELEASED = ("0x" + "c3".repeat(32)) as Hex
 
 const TX1 = ("0x" + "01".repeat(32)) as Hex
 const TX2 = ("0x" + "02".repeat(32)) as Hex
@@ -113,7 +116,7 @@ describe("spentMany", () => {
       const [{ to, data }] = params as [{ to: Hex; data: Hex }]
       if (!isAddressEqual(to, MULTICALL3_ADDRESS)) return "0x"
       const { args } = decodeFunctionData({ abi: multicall3Abi, data })
-      const calls = args![0] as { target: Hex; callData: Hex }[]
+      const calls = args![0] as readonly { target: Hex; callData: Hex }[]
       const result = calls.map(({ target, callData }) => {
         const { args } = decodeFunctionData({ abi: OxidePortalAbi, data: callData })
         const [id] = args as [Hex]
@@ -132,11 +135,11 @@ describe("spentMany", () => {
       numberToHex(i + 1, { size: 32 }),
     )
     // The two blocks spend between them every withdrawal, and share none.
-    const blocks = [0, 1].map((odd) => new Set(ids.filter((_, i) => i % 2 === odd)))
-    const l1 = { block: blocks[0] }
+    const spentIn = (odd: number) => new Set(ids.filter((_, i) => i % 2 === odd))
+    const l1 = { block: spentIn(0), next: spentIn(1) }
     let dropped = false
     const l1Reader = node(l1, () => {
-      l1.block = blocks[blocks.indexOf(l1.block) ^ 1]
+      ;[l1.block, l1.next] = [l1.next, l1.block]
       if (dropped) return
       dropped = true
       throw new Error("rpc down")
@@ -163,44 +166,48 @@ describe("spentMany", () => {
   })
 })
 
-describe("resolveL1TxHash", () => {
-  it("returns the tx of the withdrawal release that nullifies the id", async () => {
-    const { client } = chain([
+describe("releasesOf", () => {
+  const at = (txHash: Hex, blockNumber: bigint, logIndex = 0) => ({ txHash, blockNumber, logIndex })
+
+  it("places the release of each withdrawal, in the order asked, by one search", async () => {
+    const { client, ranges } = chain([
       { flow: Flow.Withdrawal, nullifier: WID_B, block: 900n, tx: TX2 },
+      { flow: Flow.FrozenNotesRefund, nullifier: WID_A, block: 950n, tx: TX3 },
       { flow: Flow.Withdrawal, nullifier: WID_A, block: 950n, tx: TX1 },
     ])
-    expect(await reader(client).resolveL1TxHash(WID_A)).toBe(TX1)
-    expect(await reader(client).resolveL1TxHash(WID_B)).toBe(TX2)
-  })
-
-  it("filters on the withdrawal flow, so a refund with the same nullifier is not the release", async () => {
-    const { client } = chain([
-      { flow: Flow.FrozenNotesRefund, nullifier: WID_A, block: 900n, tx: TX3 },
+    expect(await reader(client).releasesOf([WID_A, UNRELEASED, WID_B])).toEqual([
+      at(TX1, 950n, 1),
+      undefined,
+      at(TX2, 900n),
     ])
-    expect(await reader(client).resolveL1TxHash(WID_A)).toBeUndefined()
+    expect(ranges).toHaveLength(1)
   })
 
-  it("reads only our portal's logs", async () => {
-    const { client } = chain([
-      { portal: OTHER_PORTAL, flow: Flow.Withdrawal, nullifier: WID_A, block: 900n, tx: TX3 },
-    ])
-    expect(await reader(client).resolveL1TxHash(WID_A)).toBeUndefined()
+  it.each([
+    { names: "a refund with the same nullifier", flow: Flow.FrozenNotesRefund },
+    { names: "another portal's release", flow: Flow.Withdrawal, portal: OTHER_PORTAL },
+  ])("does not take $names for the release", async ({ flow, portal }) => {
+    const { client } = chain([{ portal, flow, nullifier: WID_A, block: 900n, tx: TX3 }])
+    expect(await reader(client).releasesOf([WID_A])).toEqual([undefined])
   })
 
-  it("scans the lookback window up to head in bounded chunks, stopping at the release", async () => {
+  it("scans the lookback window up to head in bounded chunks, stopping once all are found", async () => {
     const { client, ranges } = chain(
-      [{ flow: Flow.Withdrawal, nullifier: WID_A, block: 18n, tx: TX1 }],
+      [
+        { flow: Flow.Withdrawal, nullifier: WID_B, block: 6n, tx: TX2 },
+        { flow: Flow.Withdrawal, nullifier: WID_A, block: 18n, tx: TX1 },
+      ],
       25n,
     )
     const r = reader(client, { maxLookbackBlocks: 20n, logRangeBlocks: 10n })
-    expect(await r.resolveL1TxHash(WID_A)).toBe(TX1)
+    expect(await r.releasesOf([WID_A, WID_B])).toEqual([at(TX1, 18n), at(TX2, 6n)])
     expect(ranges).toEqual([
       [5n, 14n],
       [15n, 24n],
     ])
 
     ranges.length = 0
-    expect(await r.resolveL1TxHash(WID_B)).toBeUndefined()
+    expect(await r.releasesOf([WID_B, UNRELEASED])).toEqual([at(TX2, 6n), undefined])
     expect(ranges).toEqual([
       [5n, 14n],
       [15n, 24n],
@@ -210,12 +217,12 @@ describe("resolveL1TxHash", () => {
 
   it("starts at genesis when head is inside the lookback, and honours explicit bounds", async () => {
     const { client, request, ranges } = chain([], 30n)
-    await reader(client).resolveL1TxHash(WID_A)
+    await reader(client).releasesOf([WID_A])
     expect(ranges).toEqual([[0n, 30n]])
 
     ranges.length = 0
     request.mockClear()
-    await reader(client).resolveL1TxHash(WID_A, { fromBlock: 100n, toBlock: 120n })
+    await reader(client).releasesOf([WID_A], { fromBlock: 100n, toBlock: 120n })
     expect(ranges).toEqual([[100n, 120n]])
     expect(request.mock.calls.map(([{ method }]) => method)).toEqual(["eth_getLogs"])
   })
@@ -224,68 +231,26 @@ describe("resolveL1TxHash", () => {
     const headDown = {
       getBlockNumber: vi.fn(async () => Promise.reject(new Error("rpc down"))),
     } as unknown as PublicClient
-    await expect(reader(headDown).resolveL1TxHash(WID_A)).rejects.toThrow("rpc down")
+    await expect(reader(headDown).releasesOf([WID_A])).rejects.toThrow("rpc down")
 
     const logsDown = {
       getBlockNumber: vi.fn(async () => 10n),
       getContractEvents: vi.fn(async () => Promise.reject(new Error("rpc down"))),
     } as unknown as PublicClient
-    await expect(reader(logsDown).resolveL1TxHash(WID_A)).rejects.toThrow("rpc down")
+    await expect(reader(logsDown).releasesOf([WID_A])).rejects.toThrow("rpc down")
   })
 })
 
-describe("l1TxTimestampMs", () => {
-  it("reads the release block's time, and undefined when unreadable", async () => {
+describe("blockTimeMs", () => {
+  it("reads a block's time, and undefined when unreadable", async () => {
     const client = {
-      getTransactionReceipt: vi.fn(async () => ({ blockNumber: 7n })),
-      getBlock: vi.fn(async () => ({ timestamp: 1_700_000_000n })),
+      getBlock: async ({ blockNumber }: { blockNumber: bigint }) => {
+        if (blockNumber !== 7n) throw new Error("not found")
+        return { timestamp: 1_700_000_000n }
+      },
     } as unknown as PublicClient
-    expect(await reader(client).l1TxTimestampMs!(TX1)).toBe(1_700_000_000_000)
-    expect(client.getBlock).toHaveBeenCalledWith({ blockNumber: 7n })
-
-    const missing = {
-      getTransactionReceipt: vi.fn(async () => Promise.reject(new Error("not found"))),
-    } as unknown as PublicClient
-    expect(await reader(missing).l1TxTimestampMs!(TX1)).toBeUndefined()
-  })
-})
-
-describe("recoveryIn", () => {
-  const TO = ("0x" + "c3".repeat(20)) as Hex
-  const recovered = (executor: Hex, withdrawalId: Hex) => ({
-    address: executor,
-    topics: encodeEventTopics({
-      abi: StablecoinWithdrawalExecutorAbi,
-      eventName: "Recovered",
-      args: { withdrawalId, recipient: TO },
-    }),
-    data: encodeAbiParameters([{ type: "uint256" }], [99n]),
-    blockNumber: 7n,
-    transactionHash: TX1,
-    logIndex: 0,
-  })
-  const receipt = (logs: ReturnType<typeof recovered>[]) =>
-    ({ getTransactionReceipt: vi.fn(async () => ({ logs })) } as unknown as PublicClient)
-
-  it("reads who the executor's recover paid for the withdrawal, and how much", async () => {
-    const client = receipt([recovered(EXECUTOR, WID_B), recovered(EXECUTOR, WID_A)])
-    expect(await reader(client).recoveryIn!(TX1, EXECUTOR, WID_A)).toEqual({
-      recipient: expect.stringMatching(new RegExp(TO, "i")),
-      amount: 99n,
-    })
-  })
-
-  it("is undefined for a usual release, or another contract's log", async () => {
-    expect(await reader(receipt([])).recoveryIn!(TX1, EXECUTOR, WID_A)).toBeUndefined()
-    const other = receipt([recovered(OTHER_PORTAL, WID_A)])
-    expect(await reader(other).recoveryIn!(TX1, EXECUTOR, WID_A)).toBeUndefined()
-  })
-
-  it("propagates RPC errors: the answer decides the record's phase", async () => {
-    const down = {
-      getTransactionReceipt: vi.fn(async () => Promise.reject(new Error("rpc down"))),
-    } as unknown as PublicClient
-    await expect(reader(down).recoveryIn!(TX1, EXECUTOR, WID_A)).rejects.toThrow("rpc down")
+    expect(await reader(client).blockTimeMs(7n)).toBe(1_700_000_000_000)
+    expect(await reader(client).blockTimeMs(8n)).toBeUndefined()
   })
 })
 
@@ -323,12 +288,13 @@ describe("releaseIn", () => {
     await expect(reader(down).releaseIn!(TX1, WID_A)).rejects.toThrow("rpc down")
   })
 
-  it("places nothing for a release tx with no receipt, such as one a reorg dropped", async () => {
+  it("places nothing, and reads no receipt, for a release tx a reorg dropped", async () => {
     const dropped = {
       getTransactionReceipt: vi.fn(async () =>
         Promise.reject(new TransactionReceiptNotFoundError({ hash: TX1 })),
       ),
     } as unknown as PublicClient
+    expect(await reader(dropped).receiptOf(TX1)).toBeUndefined()
     expect(await reader(dropped).releaseIn!(TX1, WID_A)).toBeUndefined()
   })
 })
@@ -344,21 +310,13 @@ describe("gasShareIn", () => {
     transactionHash: TX1,
     logIndex: 0,
   })
-  const receipt = (logs: ReturnType<typeof unwrapped>[]) =>
-    ({ getTransactionReceipt: vi.fn(async () => ({ logs })) } as unknown as PublicClient)
+  const receipt = (...logs: ReturnType<typeof unwrapped>[]) =>
+    ({ logs } as unknown as Parameters<typeof gasShareIn>[0])
 
-  it("reads the ETH the executor unwrapped from WETH, and none when it skipped the share", async () => {
-    const paid = receipt([unwrapped(WETH, OTHER_PORTAL, 5n), unwrapped(WETH, EXECUTOR, 7n)])
-    expect(await reader(paid).gasShareIn!(TX1, EXECUTOR)).toBe(7n)
-    expect(await reader(receipt([])).gasShareIn!(TX1, EXECUTOR)).toBe(0n)
-    const forged = receipt([unwrapped(OTHER_PORTAL, EXECUTOR, 7n)])
-    expect(await reader(forged).gasShareIn!(TX1, EXECUTOR)).toBe(0n)
-  })
-
-  it("propagates RPC errors: the answer decides what the screens say arrived", async () => {
-    const down = {
-      getTransactionReceipt: vi.fn(async () => Promise.reject(new Error("rpc down"))),
-    } as unknown as PublicClient
-    await expect(reader(down).gasShareIn!(TX1, EXECUTOR)).rejects.toThrow("rpc down")
+  it("reads the ETH the executor unwrapped from WETH, and none when it skipped the share", () => {
+    const paid = receipt(unwrapped(WETH, OTHER_PORTAL, 5n), unwrapped(WETH, EXECUTOR, 7n))
+    expect(gasShareIn(paid, EXECUTOR)).toBe(7n)
+    expect(gasShareIn(receipt(), EXECUTOR)).toBe(0n)
+    expect(gasShareIn(receipt(unwrapped(OTHER_PORTAL, EXECUTOR, 7n)), EXECUTOR)).toBe(0n)
   })
 })
