@@ -35,11 +35,13 @@ import { startRuntime } from "../../../src/engine/runtime/runtime"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { memoryStore } from "../../../src/engine/store/store"
+import { withdrawTransitions } from "../../../src/engine/withdrawals/withdrawFunnelEvents"
 import { withdrawalOutcomes } from "../../../src/engine/withdrawals/withdrawalOutcomes"
 import {
   withdrawalRecord,
   type WithdrawalBurnFields,
 } from "../../../src/engine/withdrawals/withdrawalRecord"
+import { burnSeen } from "../../../src/engine/withdrawals/withdrawalMessageEvents"
 import { createWithdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import {
   withdrawalStepper,
@@ -209,16 +211,22 @@ describe("a withdrawal L1 released", () => {
     expect(received(ended)).toBeUndefined()
   })
 
-  it("ends recovered where every release was", async () => {
-    const { pass, record } = await burnOf([ID_1], [release(TX_1, BLOCK, recovery(ID_1))])
+  it.each([
+    ["its one release was, and names where to", [ID_1], TARGET],
+    ["every release was, each naming its own", [ID_1, ID_2], undefined],
+  ])("ends recovered where %s", async (_, ids, recoveryTarget) => {
+    const { pass, record } = await burnOf(ids, [
+      release(
+        TX_1,
+        BLOCK,
+        ids.flatMap((id) => recovery(id)),
+      ),
+    ])
     await pass()
     const ended = await record()
-    expect(ended).toMatchObject({
-      phase: "recovered",
-      recoveryTxHash: TX_1,
-      recoveryTarget: TARGET,
-    })
-    expect(outcomes(ended)).toEqual([recoveredIn(TX_1)])
+    expect(ended.phase).toBe("recovered")
+    expect(ended.recoveryTarget).toBe(recoveryTarget)
+    expect(outcomes(ended)).toEqual(ids.map(() => recoveredIn(TX_1)))
     expect(received(ended)).toBeUndefined()
   })
 
@@ -387,6 +395,38 @@ describe("when a withdrawal ended", () => {
     await pass()
     expect(await record()).toMatchObject({ phase: "done", endTime: expected(clock.now) })
   })
+
+  it("is when the wallet saw it end where L1 shows only some of its releases", async () => {
+    const { l1, clock, pass, record } = await burnOf(
+      [ID_1, ID_2],
+      [release(TX_1, BLOCK, releaseOf(ID_1, usual)), release(TX_2, LATER, releaseOf(ID_2, usual))],
+    )
+    const placed = { txHash: TX_1, blockNumber: BLOCK, logIndex: 4 }
+    vi.spyOn(l1.reader, "releasesOf").mockResolvedValueOnce([placed, undefined])
+    await pass()
+    expect(await record()).toMatchObject({ phase: "done", endTime: clock.now })
+  })
+})
+
+describe("the L1 wait a withdrawal reports", () => {
+  it.each([
+    ["the time from the wait to the release", true],
+    ["none, where the release came before the wallet saw the wait", false],
+  ])("is %s", async (_, sawTheWait) => {
+    const { l1, clock, pass, record } = await burnOf([ID_1], [], { phase: "awaiting_proven" })
+    const waitedFrom = (clock.now = blockSeconds(BLOCK) * 1_000)
+    if (sawTheWait) await pass()
+    l1.txs.push(release(TX_1, LATER, releaseOf(ID_1, usual)))
+    clock.now += DAY_MS
+    await pass()
+    const { events } = withdrawTransitions([await record()], { w1: "finalizing_l1" })
+    expect(events).toMatchObject([
+      {
+        event: "withdraw_finalized",
+        props: { l1_wait_ms: sawTheWait ? blockSeconds(LATER) * 1_000 - waitedFrom : undefined },
+      },
+    ])
+  })
 })
 
 describe("an outcome a withdrawal ended without", () => {
@@ -437,6 +477,18 @@ describe("an outcome a withdrawal ended without", () => {
     expect(records.flatMap(outcomes).map((outcome) => outcome?.kind)).toEqual(
       [ID_1, ...others].map(() => "paid"),
     )
+  })
+
+  it("is read from the release tx an older build kept, wherever the search looks", async () => {
+    const { l1, store, record, session } = await endedUnread()
+    const outcome = { kind: "unknown", l1TxHash: TX_1, payout: "1" } as const
+    const seen = burnSeen(await record())
+    await store.apply("w1", { type: "messageOutcome", withdrawalId: ID_1, outcome, ...seen })
+    l1.down.add("eth_getLogs")
+    const running = session()
+    await letRun()
+    running.stop()
+    expect(outcomes(await record())).toEqual([paidIn(TX_1)])
   })
 
   it("is given up in a session once its tries are spent, and tried again in the next", async () => {

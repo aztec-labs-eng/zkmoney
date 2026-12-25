@@ -6,9 +6,9 @@ import { withdrawalRecipients } from "../../core/services/bridge/withdrawalRecip
  * L1-leg funnel reporting for withdrawals. The tracker's phases and timestamps live in the
  * persisted record (`phaseEnteredAt` = when finalizing_l1 began, kept as the record ends;
  * `endTime` = when its last release ran), so durations survive reloads — an L1 wait typically
- * outlives the tab. What must NOT survive twice is the report itself, so each record's reported phase is saved,
- * keyed by its random localId, in the write that decides what to emit. Only phase names and
- * durations are emitted — never the recipient, amount, or any hash.
+ * outlives the tab. What must NOT survive twice is the report itself, so each record's reported
+ * phase is saved, keyed by its random localId, in the write that decides what to emit. Only phase
+ * names and durations are emitted — never the recipient, amount, or any hash.
  */
 
 /** Phases past the L1 release: the finalization the funnel measures has happened. */
