@@ -83,7 +83,7 @@ export type WithdrawalEvent =
 const SETTLED_PHASES: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>(["done", "recovered"])
 
 /** Whether L1 released any of the burn, which then landed whatever a node says of it. */
-const anyReleased = (record: Pick<WithdrawalRecord, "messages">): boolean =>
+export const anyReleased = (record: Pick<WithdrawalRecord, "messages">): boolean =>
   withdrawalMessages(record).some((m) => m.released)
 
 /** What a reorg can still undo: a mined burn L1 released no part of. */

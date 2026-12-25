@@ -107,7 +107,7 @@ import { bestEffort, WalletError } from "../errors"
 import type { Service } from "../runtime/service"
 import { task, within, type Task } from "../runtime/runtime"
 import type { Withdrawals } from "./withdrawals"
-import type { WithdrawalEvent, WithdrawalPatch } from "./withdrawalTransition"
+import { anyReleased, type WithdrawalEvent, type WithdrawalPatch } from "./withdrawalTransition"
 
 /** What the sdk reports of a burn's tx before the node takes it. */
 export interface BurnTx {
@@ -211,7 +211,7 @@ export function trackWithdrawalSubmission(
      * The record while its burn waits on the chain, as {@link waitsOnChain} says, else null. The
      * tracker reads it again, so one L1 cannot be asked about waits too.
      */
-    async recover({ node, db, rails }: BurnChain, now: number) {
+    async recover({ node, db, rails }: BurnChain, askedAt: number) {
       const record = await store.get(localId)
       if (!record) return null
       const read = async () => {
@@ -220,8 +220,10 @@ export function trackWithdrawalSubmission(
         return reader ? readSpent({ save: (fn) => db.write(fn), store, reader }, record) : undefined
       }
       const mayLand = async (receipt: { status: TxStatus }) =>
-        (await bestEffort("withdraw.releaseUnread", waitsOnChain(record, receipt, now, read))) !==
-        false
+        (await bestEffort(
+          "withdraw.releaseUnread",
+          waitsOnChain(record, receipt, askedAt, read),
+        )) !== false
       return (await submission.survived(node, mayLand)) ? record : null
     },
     stop: () => submission.stop(),
@@ -246,7 +248,8 @@ export async function revivePendingWithdrawal(
 
 /**
  * Whether the withdrawal `op` sent still waits for its burn after `receipt`, asked for at `askedAt`:
- * its operation then waits with it. False when no withdrawal of `op` holds its hash.
+ * its operation then waits with it, and one only L1 can settle waits for the tracker to ask. False
+ * when no withdrawal of `op` holds its hash.
  */
 export async function withdrawalMayLand(
   store: Pick<Withdrawals, "byHash">,
@@ -256,7 +259,7 @@ export async function withdrawalMayLand(
 ): Promise<boolean> {
   const record = op.txHash ? await store.byHash(op.txHash) : undefined
   if (record?.operationId !== op.operationId || record.phase === "failed") return false
-  return droppedMayLand(record, receipt, askedAt)
+  return mayLandYet(record, receipt, askedAt) !== false
 }
 
 /** A record the tracker steps. A pre-mine record without a hash is the flow's. */
@@ -368,22 +371,35 @@ async function readSpent(
 }
 
 /**
- * Whether a sent burn a receipt failed still waits on the chain. One a node answered dropped does
- * while it can land ({@link droppedMayLand}), and after that while `read`, a {@link readSpent}, finds
- * a release: L1 releases only a burn that landed, so a node that knows it will say so. No release
- * can be asked for where the burn never named its messages. Throws while L1 cannot be asked.
+ * What `record` alone says of its sent burn after a receipt failed it, asked for at `askedAt`. True
+ * while it waits: it can still land ({@link droppedMayLand}), or L1 released any of it, which L1 does
+ * only for a burn that landed. "askL1" of one a node answered dropped whose messages have IDs L1 can
+ * be asked for. False once it is gone.
+ */
+function mayLandYet(
+  record: WithdrawalRecord,
+  receipt: { status: TxStatus },
+  askedAt: number,
+): boolean | "askL1" {
+  if (anyReleased(record) || droppedMayLand(record, receipt, askedAt)) return true
+  const bound = withdrawalMessages(record).some((m) => m.withdrawalId)
+  return receipt.status === TxStatus.DROPPED && bound && "askL1"
+}
+
+/**
+ * Whether that burn waits on the chain once `read`, a {@link readSpent}, has asked L1 where only L1
+ * can tell. It waits too where it moved during the read. Throws while L1 cannot be asked.
  */
 async function waitsOnChain(
   record: WithdrawalRecord,
   receipt: { status: TxStatus },
-  now: number,
+  askedAt: number,
   read: () => ReturnType<typeof readSpent>,
 ): Promise<boolean> {
-  if (droppedMayLand(record, receipt, now)) return true
-  const bound = withdrawalMessages(record).some((m) => m.withdrawalId)
-  if (receipt.status !== TxStatus.DROPPED || !bound) return false
+  const lands = mayLandYet(record, receipt, askedAt)
+  if (lands !== "askL1") return lands
   const seen = await read()
-  return !seen || withdrawalMessages(seen.record).some((m) => m.released)
+  return !seen || anyReleased(seen.record)
 }
 
 /**
