@@ -93,7 +93,15 @@ function bind(
         : !m.amount || !identity.amount || m.amount === identity.amount,
     )
     if (at < 0) return undefined
-    next[at] = { ...next[at], ...identity }
+    const held = next[at]
+    // Field by field: an identity read off a whole message brings nothing of its release.
+    next[at] = {
+      ...held,
+      withdrawalId: identity.withdrawalId,
+      amount: identity.amount ?? held.amount,
+      finalizationRequest: identity.finalizationRequest ?? held.finalizationRequest,
+      messageHash: identity.messageHash ?? held.messageHash,
+    }
   }
   return next
 }

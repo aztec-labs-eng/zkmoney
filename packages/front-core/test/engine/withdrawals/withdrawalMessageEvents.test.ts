@@ -88,7 +88,8 @@ describe("what is known of each message", () => {
     const unbound = { amount: "4", released: false }
     const record = after(burn("finalizing_l1", [FIRST, unbound]), released(ID_1))
     const second = { withdrawalId: ID_2, amount: "4", messageHash: ATTESTED }
-    const next = apply(record, bound(second, { withdrawalId: ID_1, amount: "5" }))
+    // The first is named by the message as it read before its release.
+    const next = apply(record, bound(second, { ...FIRST, withdrawalId: ID_1 }))
     expect(next?.messages).toEqual([record.messages[0], { ...unbound, ...second }])
 
     expect(apply(record, bound(second))).toBeUndefined()
@@ -110,6 +111,15 @@ describe("what is known of each message", () => {
     )
     expect(known.messages[0].outcome).toEqual({ ...paid, releasedIn })
   })
+})
+
+it("no patch reaches a message, not even a whole record read before its release", () => {
+  const stale = burn("finalizing_l1")
+  const half = after(stale, released(ID_1))
+  const patch = (fields: object) =>
+    apply(half, { type: "patch", fields: { phase: half.phase, ...fields } })
+  expect(patch({ ...stale, amount: "8" })).toEqual({ ...half, amount: "8" })
+  expect(patch({ messages: undefined })).toEqual(half)
 })
 
 describe("a late writer", () => {

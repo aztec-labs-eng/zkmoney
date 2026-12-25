@@ -127,7 +127,9 @@ export function withdrawalTransition(
       if (SETTLED_PHASES.has(record.phase) && fields.phase !== record.phase) return undefined
       if (RELEASED_PHASES.has(fields.phase) && withdrawalMessages(record).some((m) => !m.released))
         return undefined
-      const patched = { ...record, ...fields, localId: record.localId }
+      // `fields` may be a whole record its writer read earlier, whose list is no longer this one's.
+      const { localId, messages } = record
+      const patched = { ...record, ...fields, localId, messages }
       return stampTerminal(withMessageFacts(patched), now)
     }
     case "stamped": {

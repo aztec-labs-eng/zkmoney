@@ -210,3 +210,35 @@ it.each([
   await expect(burning).rejects.toBe(REVERTED)
   expect(await session.withdrawals.get("burn-sent")).toMatchObject({ phase, l2TxHash: L2_TX })
 })
+
+it("a burn the tracker moved on before its flow marks it mined stands, and still reads as mined", async () => {
+  const session = openTestSession({ auth: {}, wallet: { networkId: "0xnet", node: {} } })
+  const { withdrawals } = session
+  const { result } = await runOperation(
+    session,
+    flowCancelled(session.page.platform),
+    { operationId: "op-burn", flow: "withdraw", summary: "25 DAI" },
+    (op) =>
+      runBurn({
+        op,
+        session,
+        record: seed,
+        localId: "burn-sent",
+        burn: async (_record, onTxHash) => {
+          await onTxHash(L2_TX)
+          return { txHash: L2_TX, blockNumber: 42 }
+        },
+        minedFigures: async () => {
+          await withdrawals.apply("burn-sent", { type: "mined", l2TxHash: L2_TX, blockNumber: 42 })
+          await withdrawals.apply("burn-sent", {
+            type: "patch",
+            fields: { phase: "awaiting_proven" },
+          })
+          return undefined
+        },
+      }),
+  )
+
+  expect(result).toMatchObject({ blockNumber: 42 })
+  expect(await withdrawals.get("burn-sent")).toMatchObject({ phase: "awaiting_proven" })
+})
