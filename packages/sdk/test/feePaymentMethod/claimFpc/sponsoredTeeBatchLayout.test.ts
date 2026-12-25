@@ -13,6 +13,7 @@ import { FunctionCall, FunctionSelector, FunctionType } from "@aztec-labs/stdlib
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import { finalizationRequestCallFor } from "@obsidion/app-client/withdrawal_finalization_request.js"
+import { buildPlainWithdrawal } from "@obsidion/app-client/executors/plain_withdrawal_executor.js"
 import { encodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
 
 import { buildSponsoredTeeOperation } from "../../../src/services/tee/sponsoredTeeOperation.js"
@@ -273,6 +274,35 @@ describe("buildSponsoredTeeOperation plain withdrawals", () => {
     await expect(build({ operations: [silent] })).rejects.toThrow(
       /must broadcast its finalization request/,
     )
+  })
+
+  it("refuses a withdrawBatch operation whose withdrawals each broadcast their request", async () => {
+    sponsorSpy.mockClear()
+    const plain = (amount: bigint) =>
+      buildPlainWithdrawal({
+        from: addr(2),
+        executor: { address: EXECUTOR, fee: 0n },
+        recipient: EthAddress.fromNumber(0xa1),
+        relayerTip: 10n,
+        amount,
+        proverTip: 0n,
+        finalizationRequestBroadcastParams: finalizationRequest,
+      })
+    const first = plain(400n)
+    const { from, executor, userPayload } = first
+    const batch = {
+      kind: "withdrawBatch",
+      from,
+      executor,
+      userPayload,
+      withdrawals: [first, plain(600n)],
+      buildFinalizationRequestCalls: () => [interaction("broadcast_finalization_request")],
+    }
+
+    await expect(build({ operations: [batch] })).rejects.toThrow(
+      /do not send a withdrawBatch operation/,
+    )
+    expect(sponsorSpy).not.toHaveBeenCalled()
   })
 
   it("checks the withdrawals an outer call declares", async () => {

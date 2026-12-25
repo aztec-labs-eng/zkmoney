@@ -63,95 +63,76 @@ function expectArgsInArtifactOrder(
 }
 
 describe("buildTokenOperationCall", () => {
-  it("passes withdraw's arguments in the artifact's order", async () => {
-    const artifact = await oxideTokenArtifact()
-    const { contract, calls } = recordingContract(artifact)
-    const from = AztecAddress.fromNumberUnsafe(11)
-    const executor = EthAddress.fromNumber(22)
-    const userPayload = encodePlainWithdrawalPayload({
-      recipient: EthAddress.fromNumber(33),
-      relayerTip: 40n,
-    })
-    const authwitNonce = new Fr(77)
-    const op: Operation = {
-      kind: "withdraw",
-      from,
-      executor,
-      userPayload,
-      amount: 300n,
-      proverTip: 5n,
-      authwitNonce,
-    }
-
-    buildTokenOperationCall(contract, op, [])
-
-    expectArgsInArtifactOrder(artifact, calls[0]!, {
-      from,
-      executor,
-      user_payload_hash: getUserPayloadHash(userPayload),
-      amount: 300n,
-      prover_tip: 5n,
-      authwit_nonce: authwitNonce,
-    })
+  const from = AztecAddress.fromNumberUnsafe(11)
+  const to = AztecAddress.fromNumberUnsafe(22)
+  const executor = EthAddress.fromNumber(22)
+  const userPayload = encodePlainWithdrawalPayload({
+    recipient: EthAddress.fromNumber(33),
+    relayerTip: 40n,
   })
+  const authwitNonce = new Fr(77)
 
-  it("passes withdraw_batch's arguments in the artifact's order", async () => {
+  it.each<[string, Operation, (artifact: ContractArtifact) => Record<string, unknown>]>([
+    [
+      "transfer",
+      { kind: "transfer", from, to, amount: 300n, authwitNonce },
+      (artifact) => ({
+        from,
+        to,
+        amount: 300n,
+        meta: Array(arrayLength(artifact, "transfer", "meta")).fill(Fr.ZERO),
+        authwit_nonce: authwitNonce,
+      }),
+    ],
+    [
+      "withdraw",
+      { kind: "withdraw", from, executor, userPayload, amount: 300n, proverTip: 5n, authwitNonce },
+      () => ({
+        from,
+        executor,
+        user_payload_hash: getUserPayloadHash(userPayload),
+        amount: 300n,
+        prover_tip: 5n,
+        authwit_nonce: authwitNonce,
+      }),
+    ],
+    [
+      "withdraw_batch",
+      {
+        kind: "withdrawBatch",
+        from,
+        executor,
+        userPayload,
+        withdrawals: [
+          { amount: 300n, proverTip: 5n },
+          { amount: 200n, proverTip: 6n },
+        ],
+        authwitNonce,
+      },
+      (artifact) => {
+        // Unused slots of the fixed-length arrays are zero.
+        const slots = (...used: bigint[]) => [
+          ...used,
+          ...Array(arrayLength(artifact, "withdraw_batch", "amounts") - used.length).fill(0n),
+        ]
+        return {
+          from,
+          executor,
+          user_payload_hash: getUserPayloadHash(userPayload),
+          amounts: slots(300n, 200n),
+          prover_tips: slots(5n, 6n),
+          authwit_nonce: authwitNonce,
+        }
+      },
+    ],
+  ])("passes %s's arguments in the artifact's order", async (method, op, expected) => {
     const artifact = await oxideTokenArtifact()
     const { contract, calls } = recordingContract(artifact)
-    const from = AztecAddress.fromNumberUnsafe(11)
-    const executor = EthAddress.fromNumber(22)
-    const userPayload = encodePlainWithdrawalPayload({
-      recipient: EthAddress.fromNumber(33),
-      relayerTip: 40n,
-    })
-    const authwitNonce = new Fr(77)
-    const op: Operation = {
-      kind: "withdrawBatch",
-      from,
-      executor,
-      userPayload,
-      withdrawals: [
-        { amount: 300n, proverTip: 5n },
-        { amount: 200n, proverTip: 6n },
-      ],
-      authwitNonce,
-    }
 
     buildTokenOperationCall(contract, op, [])
 
-    // Unused slots of the fixed-length arrays are zero.
-    const slots = (...used: bigint[]) => [
-      ...used,
-      ...Array(arrayLength(artifact, "withdraw_batch", "amounts") - used.length).fill(0n),
-    ]
-    expect(calls[0]!.name).toBe("withdraw_batch")
-    expectArgsInArtifactOrder(artifact, calls[0]!, {
-      from,
-      executor,
-      user_payload_hash: getUserPayloadHash(userPayload),
-      amounts: slots(300n, 200n),
-      prover_tips: slots(5n, 6n),
-      authwit_nonce: authwitNonce,
-    })
-  })
-
-  it("passes transfer's arguments in the artifact's order", async () => {
-    const artifact = await oxideTokenArtifact()
-    const { contract, calls } = recordingContract(artifact)
-    const from = AztecAddress.fromNumberUnsafe(11)
-    const to = AztecAddress.fromNumberUnsafe(22)
-    const authwitNonce = new Fr(77)
-    const op: Operation = { kind: "transfer", from, to, amount: 300n, authwitNonce }
-
-    buildTokenOperationCall(contract, op, [])
-
-    expectArgsInArtifactOrder(artifact, calls[0]!, {
-      from,
-      to,
-      amount: 300n,
-      meta: Array(arrayLength(artifact, "transfer", "meta")).fill(Fr.ZERO),
-      authwit_nonce: authwitNonce,
-    })
+    expect(calls[0]!.name).toBe(method)
+    expectArgsInArtifactOrder(artifact, calls[0]!, expected(artifact))
   })
 
   it("keeps a caller-supplied transfer meta", async () => {

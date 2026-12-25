@@ -256,11 +256,15 @@ export async function buildTeeBatchCalls(args: {
   return { operationCalls, tail: [...args.teeUnsignedInteractions, ...finalizationRequests] }
 }
 
-/** Throws unless the batch's withdrawals are wallet withdrawals whose recovery data fits in one tx. */
+/** Throws on a `withdrawBatch` operation, and unless the batch's withdrawals are wallet withdrawals
+ *  whose recovery data fits in one tx. */
 export function assertTeeBatchWithdrawals(
   operations: Operation[],
   plainWithdrawal: PlainWithdrawalContext | undefined,
 ): WithdrawOperation[] {
+  if (operations.some((op) => op.kind === "withdrawBatch")) {
+    throw new Error("Wallet TEE batches do not send a withdrawBatch operation")
+  }
   const declared = declaredWithdrawals(operations)
   assertWalletWithdrawals(operations, plainWithdrawal)
   assertRecoveryChunksFitInTx(declared)
