@@ -11,9 +11,11 @@ import {
   burnMoved,
   messagesAfter,
   sameHash,
+  settledMessages,
   unbound,
   unobserved,
   type BurnSeen,
+  type SpentMessage,
   type WithdrawalMessageEvent,
 } from "./withdrawalMessageEvents"
 import type { WithdrawalBurnFields } from "./withdrawalRecord"
@@ -35,7 +37,7 @@ export type WithdrawalPatch = Partial<Omit<WithdrawalBurnFields, "l2TxHash" | "r
 /**
  * What changes a withdrawal record. A flow writes `stamped` as it sends the burn; it and the
  * tracker write `patch`, `mined`, `submissionFailed` and the messages' events, and the tracker
- * writes `unspent`. A later burn the node refuses writes `stillPending`; the reorg pass writes
+ * writes `unspent` and `settled`. A later burn the node refuses writes `stillPending`; the reorg pass writes
  * `demoted`, `revived` and `burnDropped`; boot writes `interrupted`; the rescan writes
  * `executorMigrated`. A `patch`, `mined` or `unspent` carries the record's `reorgEpoch` as its
  * writer read it.
@@ -60,6 +62,12 @@ export type WithdrawalEvent =
   | ({ type: "stillPending" } & BurnSeen)
   /** L1 read the burn unspent in `finalizing_l1`, so its release came after. */
   | { type: "unspent"; reorgEpoch?: number }
+  /** One read of L1 showed every message spent, so the withdrawal moves past its release. */
+  | ({
+      type: "settled"
+      spent: readonly SpentMessage[]
+      fields: WithdrawalPatch & { phase: "done" | "recovered" | "swapping" }
+    } & BurnSeen)
   /** A reorg: back one phase, or `failed` when the burn dropped. */
   | { type: "demoted"; droppedBurn?: boolean }
   /** A dropped-burn failure whose burn is on chain after all. */
@@ -92,12 +100,20 @@ function stampTerminal(record: WithdrawalRecord, now: number): WithdrawalRecord 
     : record
 }
 
+/** `fields` may be a whole record its writer read earlier, whose burn is no longer this one's. */
+function patched(record: WithdrawalRecord, fields: WithdrawalPatch, now: number): WithdrawalRecord {
+  const { localId, l2TxHash, rawAmount, messages } = record
+  return stampTerminal({ ...record, ...fields, localId, l2TxHash, rawAmount, messages }, now)
+}
+
 /**
  * The one place a withdrawal record changes; `undefined` leaves it as it is.
  * - Past the record's first epoch (`reorgEpoch > 0`), a `patch` or `unspent` from another epoch is
  *   ignored.
- * - A `patch` never moves a `done` or `recovered` record to another phase, nor any record past its
- *   release while L1 has not released every message.
+ * - `settled` alone moves a record past its release: from `finalizing_l1`, while its burn is the one
+ *   its writer read, and with every message in what L1 showed spent. A `patch` does so only to
+ *   `recovered`, for a release the user's own recovery made, once every message is released.
+ * - A `patch` never moves a `done` or `recovered` record to another phase.
  * - `stamped`, `mined` and `submissionFailed` take only a `submitting` record, and the last two only
  *   while its burn is the one their writer read: neither rewinds nor fails a burn that moved on.
  * - Neither `submissionFailed` nor a `patch` fails a burn L1 released any of.
@@ -129,11 +145,16 @@ export function withdrawalTransition(
       if (epoch > 0 && (fields.reorgEpoch ?? 0) !== epoch) return undefined
       if (SETTLED_PHASES.has(record.phase) && fields.phase !== record.phase) return undefined
       if (fields.phase === "failed" && anyReleased(record)) return undefined
-      if (RELEASED_PHASES.has(fields.phase) && withdrawalMessages(record).some((m) => !m.released))
-        return undefined
-      // `fields` may be a whole record its writer read earlier, whose burn is no longer this one's.
-      const { localId, l2TxHash, rawAmount, messages } = record
-      return stampTerminal({ ...record, ...fields, localId, l2TxHash, rawAmount, messages }, now)
+      if (RELEASED_PHASES.has(fields.phase)) {
+        if (withdrawalMessages(record).some((m) => !m.released)) return undefined
+        if (!RELEASED_PHASES.has(record.phase) && fields.phase !== "recovered") return undefined
+      }
+      return patched(record, fields, now)
+    }
+    case "settled": {
+      if (record.phase !== "finalizing_l1" || burnMoved(record, event)) return undefined
+      const messages = settledMessages(record, event.spent)
+      return messages && patched({ ...record, messages }, event.fields, now)
     }
     case "stamped": {
       if (record.phase !== "submitting") return undefined

@@ -113,11 +113,11 @@ describe("a withdrawal of one message, after a rollback", () => {
     const backend = row(WAITING)
     const { l1TxHash, receivedAmount: payout, ...fields } = RELEASED
     const seen = { withdrawalId: ID, l2TxHash: BURN, reorgEpoch: undefined }
-    const outcome = { kind: "unknown", l1TxHash, payout } as const
+    const spent = [{ withdrawalId: ID, outcome: { kind: "unknown", l1TxHash, payout } }] as const
+    const done = { ...fields, phase: "done" } as const
     const here = store(backend)
     await here.apply("w1", { type: "messageReleased", ...seen })
-    await here.apply("w1", { type: "messageOutcome", outcome, ...seen })
-    await here.apply("w1", { type: "patch", fields: { ...fields, phase: "done" } })
+    await here.apply("w1", { type: "settled", spent, fields: done, ...seen })
     expect(older(backend)).toEqual({ ...WAITING, ...RELEASED })
   })
 

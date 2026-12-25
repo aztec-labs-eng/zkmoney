@@ -51,6 +51,8 @@ const release: WithdrawArgs = {
   teeSignature: "0x",
 }
 
+const { withdrawalId } = release
+
 async function seeded() {
   const db = openDatabase(memoryBackend())
   const store = createWithdrawals({ db, now: () => Date.now() })
@@ -129,8 +131,15 @@ describe("runStablecoinPayoutRecovery", () => {
     [
       "the tracker settled it",
       (seen) => [
-        { type: "messageReleased", withdrawalId: undefined, ...seen },
-        { type: "patch", fields: { phase: "done" } },
+        { type: "bound", identities: [{ withdrawalId }], ...seen },
+        { type: "patch", fields: { phase: "finalizing_l1" } },
+        { type: "messageReleased", withdrawalId, ...seen },
+        {
+          type: "settled",
+          spent: [{ withdrawalId, outcome: { kind: "unknown" } }],
+          fields: { phase: "done" },
+          ...seen,
+        },
       ],
     ],
   ])("leaves a record alone once %s while its receipt was awaited", async (_, events) => {

@@ -59,7 +59,16 @@ const failed = {
   failure: { code: "withdrawal.failed" },
   ...seen,
 } as const
-const done = { type: "patch", fields: { phase: "done" } } as const
+/** One read of L1 that showed the messages of `ids` spent. */
+const settled = (...ids: (typeof ID_1)[]): WithdrawalEvent => ({
+  type: "settled",
+  spent: ids.map((withdrawalId) => ({
+    withdrawalId,
+    outcome: { kind: "unknown", l1TxHash: RELEASE },
+  })),
+  fields: { phase: "done" },
+  ...seen,
+})
 
 const apply = (record: WithdrawalRecord, event: WithdrawalEvent) =>
   withdrawalTransition(record, event, NOW)
@@ -165,6 +174,7 @@ describe("a late writer", () => {
       burn("finalizing_l1", [{ ...FIRST, released: true }]),
       outcome({ kind: "unknown", l1TxHash: RELEASE }),
     ],
+    ["settled", burn("finalizing_l1", [{ ...FIRST, released: true }]), settled(ID_1)],
     ["manualRelease", burn("finalizing_l1"), sent(SENT, "pending")],
     ["mined", burn("submitting"), mined],
     ["submissionFailed", burn("submitting"), failed],
@@ -219,14 +229,27 @@ describe.each([
 })
 
 describe("a burn of several messages", () => {
-  it("keeps each one's amount as it is mined, and is past its release once all are released", () => {
+  it("keeps each one's amount as it is mined", () => {
     const sending = burn("submitting", [FIRST, SECOND], { l2TxHash: undefined })
     const waiting = after(sending, { type: "stamped", l2TxHash: BURN }, mined)
     expect(waiting).toMatchObject({ phase: "l2_mined", messages: [FIRST, SECOND] })
+  })
 
-    const half = after(waiting, released(ID_1))
-    expect(apply(half, done)).toBeUndefined()
-    expect(apply(after(half, released(ID_2)), done)?.phase).toBe("done")
+  it("is past its release only on one read that shows all of it spent", () => {
+    const half = after(burn("finalizing_l1"), released(ID_1))
+    expect(apply(half, settled(ID_1, ID_2))).toBeUndefined()
+
+    const all = after(half, released(ID_2))
+    expect(apply(all, settled(ID_2))).toBeUndefined()
+    expect(apply(all, { type: "patch", fields: { phase: "done" } })).toBeUndefined()
+    const outcome = { kind: "unknown", l1TxHash: RELEASE }
+    expect(apply(all, settled(ID_2, ID_1))).toMatchObject({
+      phase: "done",
+      messages: [
+        { ...FIRST, released: true, outcome },
+        { ...SECOND, released: true, outcome },
+      ],
+    })
   })
 
   it("is not demoted once L1 released one of them", () => {

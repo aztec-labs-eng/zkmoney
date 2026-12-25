@@ -10,7 +10,10 @@ import type { WithdrawalFinalizationReader, WithdrawalIdentity } from "@obsidion
 import type { Hex } from "viem"
 import type { WithdrawalPhase } from "../../../src/core/services/bridge/types"
 import { createOperations } from "../../../src/engine/operations/operations"
+import { createPace } from "@obsidion/core/cadence"
 import { createProver } from "../../../src/engine/runtime/prover"
+import { startRuntime } from "../../../src/engine/runtime/runtime"
+import { fixed } from "../../../src/engine/runtime/service"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { memoryStore } from "../../../src/engine/store/store"
@@ -20,11 +23,14 @@ import { createWithdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import {
   trackWithdrawalSubmission,
   withdrawalStepper,
+  withdrawalTracker,
+  type TrackerRails,
   type WithdrawalTrackerNode,
 } from "../../../src/engine/withdrawals/withdrawalTracker"
 
 const hash = (byte: string) => `0x${byte.repeat(32)}` as Hex
-const [BURN, ID_1, ID_2, RELEASE_1, RELEASE_2] = ["11", "1d", "2d", "4e", "5e"].map(hash)
+const [BURN, ID_1, ID_2] = ["11", "1d", "2d"].map(hash)
+const [RELEASE_1, RELEASE_2, LATER_RELEASE] = ["4e", "5e", "6e"].map(hash)
 const RELEASES = new Map([
   [ID_1, RELEASE_1],
   [ID_2, RELEASE_2],
@@ -68,7 +74,7 @@ async function burnOf(ids: readonly Hex[], phase: WithdrawalPhase) {
     onRead: async () => {},
     reader: {} as Partial<WithdrawalFinalizationReader>,
   }
-  const node = { getTxReceipt: async () => chain.receipt }
+  const node = { getTxReceipt: async () => chain.receipt } as unknown as WithdrawalTrackerNode
   /** The wallet as it opens on what the backend holds. */
   const open = async () => {
     const now = () => chain.now
@@ -76,41 +82,55 @@ async function burnOf(ids: readonly Hex[], phase: WithdrawalPhase) {
     const store = createWithdrawals({ db, now })
     const operations = createOperations({ db, now })
     await store.all()
-    const pass = () => {
-      const wiring = {
-        db,
-        node: node as unknown as WithdrawalTrackerNode,
-        live: memoryStore<ReadonlySet<string>>(new Set()).readonly,
+    const rails = (): TrackerRails => {
+      const { block, onRead, reader } = chain
+      return {
         deployment: DEPLOYMENT,
-        withdrawalIds: async () => {
-          throw new Error("the burn's effect is not indexed yet")
-        },
         finalizationReader: {
-          isSpent: async (id: Hex) => {
-            const block = chain.block()
-            await chain.onRead()
+          isSpent: async (id) => {
+            const spent = block()
+            await onRead()
             if (chain.unread.has(id)) throw rpcDown
-            return block.has(id)
+            return spent.has(id)
           },
-          spentMany: async (ids: readonly Hex[]) => {
-            const block = chain.block()
-            await chain.onRead()
+          spentMany: async (ids) => {
+            const spent = block()
+            await onRead()
             return ids.map((id) =>
               chain.unread.has(id)
-                ? { status: "failure" as const, error: rpcDown }
-                : { status: "success" as const, result: block.has(id) },
+                ? { status: "failure", error: rpcDown }
+                : { status: "success", result: spent.has(id) },
             )
           },
-          resolveL1TxHash: async (id: Hex) => RELEASES.get(id),
-          ...chain.reader,
+          resolveL1TxHash: async (id) => RELEASES.get(id),
+          ...reader,
         },
       }
-      return withdrawalStepper(store, wiring, now)()
+    }
+    const live = memoryStore<ReadonlySet<string>>(new Set()).readonly
+    const withdrawalIds = async () => {
+      throw new Error("the burn's effect is not indexed yet")
+    }
+    const pass = () =>
+      withdrawalStepper(store, { ...rails(), db, node, live, withdrawalIds }, now)()
+    /** Runs the tracker's own task, until the runtime it answers with stops. */
+    const run = () => {
+      const wallet = fixed("wallet", { node })
+      const deps = { wallet, db, store, operations, rails: async () => rails(), now }
+      return startRuntime([withdrawalTracker(deps)], {
+        db,
+        milestones: { after: async () => true, reached: () => true },
+        visible: memoryStore(true).readonly,
+        pace: createPace(),
+        now,
+        sinceLoad: now,
+      })
     }
     return {
       store,
       operations,
       pass,
+      run,
       submission: () =>
         trackWithdrawalSubmission(createProver({ now }).progress, store, "w1", "op", {
           db,
@@ -255,6 +275,47 @@ describe.each([
       phase: "failed",
       failure: { code: "withdrawal.dropped" },
     })
+  })
+})
+
+describe.each([
+  ["one message", [ID_1]],
+  ["several messages", [ID_1, ID_2]],
+])("a tracker's run over a burn of %s, stopped while it looks a release up", (_, ids) => {
+  type Chain = Awaited<ReturnType<typeof burnOf>>["chain"]
+
+  it.each<[string, WithdrawalPhase, (chain: Chain) => void]>([
+    ["reads one of them unspent again", "finalizing_l1", (chain) => chain.spent.delete(ID_1)],
+    [
+      "settles it on another release",
+      "done",
+      (chain) => (chain.reader = { resolveL1TxHash: async () => LATER_RELEASE }),
+    ],
+  ])("changes nothing once the next pass %s", async (_, phase, next) => {
+    const { chain, run, pass, record } = await burnOf(ids, "finalizing_l1")
+    ids.forEach((id) => chain.spent.add(id))
+    let found!: () => void
+    const lookup = new Promise<void>((resolve) => (found = resolve))
+    const stopped = await new Promise<{ stop(): void }>((resolve) => {
+      chain.reader.resolveL1TxHash = async (id) => {
+        resolve(runtime)
+        await lookup
+        return RELEASES.get(id)
+      }
+      const runtime = run()
+    })
+    stopped.stop()
+
+    chain.reader = {}
+    next(chain)
+    await pass()
+    const kept = await record()
+    expect(kept).toMatchObject({ phase })
+
+    chain.now += 60_000
+    found()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(await record()).toEqual(kept)
   })
 })
 
