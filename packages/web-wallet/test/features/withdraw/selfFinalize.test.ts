@@ -18,7 +18,7 @@ import {
   withdrawalMessage,
   withdrawalRecord,
   type WithdrawalBurnFields,
-  type WithdrawalMessage,
+  type WithdrawalMessageFacts,
   type WithdrawalRecord,
   type Withdrawals,
 } from "@obsidion/front-core"
@@ -73,7 +73,7 @@ const burnFields: WithdrawalBurnFields = {
   startTime: 1_700_000_000_000,
   l2TxHash: BURN_TX,
 }
-const record = (patch: Partial<WithdrawalRecord> = {}, message: WithdrawalMessage = {}) =>
+const record = (patch: Partial<WithdrawalRecord> = {}, message: WithdrawalMessageFacts = {}) =>
   withdrawalRecord({ ...burnFields, ...patch }, { withdrawalId: WITHDRAWAL_ID, ...message })
 
 const { activeNamespace, switchSession } = await import("../../../src/session/session")
@@ -292,7 +292,7 @@ describe("finalizeWalletFor", () => {
     },
     ready: { wallet: true, signer: true, ...ready },
   })
-  const burnedOn = (message?: WithdrawalMessage) =>
+  const burnedOn = (message?: WithdrawalMessageFacts) =>
     record({ deployment: { portal: PORTAL, l2Token: BURN_TOKEN, executor: "0x01" } }, message)
 
   it("co-signs with the deployment the burn named, and needs no account for a kept request", async () => {

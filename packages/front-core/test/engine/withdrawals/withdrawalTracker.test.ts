@@ -30,6 +30,7 @@ import { createWithdrawals, type Withdrawals } from "../../../src/engine/withdra
 import {
   withdrawalMessage,
   withdrawalMessageFields,
+  withMessageFacts,
 } from "../../../src/engine/withdrawals/withdrawalMessage"
 import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
 import {
@@ -579,11 +580,10 @@ describe("withdrawal tracker (chain-watching)", () => {
       expect(withdrawalExit({ ...payout, source: "paylink" }, now)).toBeUndefined()
       expect(
         withdrawalExit(
-          {
-            ...payout,
-            source: "paylink",
-            ...withdrawalMessageFields({ finalizationRequest: `0x${"ab".repeat(80)}` }),
-          },
+          withMessageFacts(
+            { ...payout, source: "paylink" },
+            { finalizationRequest: `0x${"ab".repeat(80)}` },
+          ),
           now,
         ),
       ).toEqual({ kind: "swap", reason: "unswappable" })
@@ -627,7 +627,7 @@ describe("withdrawal tracker (chain-watching)", () => {
         phase: "finalizing_l1",
         phaseEnteredAt: now - WITHDRAWAL_DELAYED_THRESHOLD_MS - 1,
         l2TxHash: L2TX_1,
-        ...withdrawalMessageFields({ withdrawalId: WID_1 }),
+        messages: [{ withdrawalId: WID_1, released: false }],
       }
       expect(canSelfFinalizeWithdrawal(stuck, now)).toBe(true)
 
@@ -639,20 +639,14 @@ describe("withdrawal tracker (chain-watching)", () => {
       expect(canSelfFinalizeWithdrawal({ ...stuck, l2TxHash: undefined }, now)).toBe(false)
       // One is already in flight.
       expect(
-        canSelfFinalizeWithdrawal(
-          { ...stuck, ...withdrawalMessageFields({ finalizeTxHash: L1TX }) },
-          now,
-        ),
+        canSelfFinalizeWithdrawal(withMessageFacts(stuck, { finalizeTxHash: L1TX }), now),
       ).toBe(false)
       // A link escrow's recovery events are not this wallet's to read; only its kept request is.
       const link = { ...stuck, source: "paylink" as const }
       expect(canSelfFinalizeWithdrawal(link, now)).toBe(false)
       expect(
         canSelfFinalizeWithdrawal(
-          {
-            ...link,
-            ...withdrawalMessageFields({ finalizationRequest: `0x${"ab".repeat(80)}` }),
-          },
+          withMessageFacts(link, { finalizationRequest: `0x${"ab".repeat(80)}` }),
           now,
         ),
       ).toBe(true)

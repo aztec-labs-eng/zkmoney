@@ -83,7 +83,7 @@ export function withdrawalStatus(
     WithdrawalRecord,
     "phase" | "l2TxHash" | "swapExecuteTxHash" | "recoveryTxHash" | "bridgeOut"
   > &
-    WithdrawalMessageFields,
+    Partial<WithdrawalMessageFields>,
 ): {
   label: string
   badge: StatusBadgeStyle
@@ -95,7 +95,8 @@ export function withdrawalStatus(
   if (record.phase === "submitting" && !record.l2TxHash) {
     return { ...status, label: WITHDRAWAL_PHASE_COPY.submitting.proving ?? status.label }
   }
-  if (record.phase === "finalizing_l1" && withdrawalMessage(record).finalizeTxHash) {
+  const { phase, messages } = record
+  if (phase === "finalizing_l1" && messages && withdrawalMessage({ messages }).finalizeTxHash) {
     return { ...status, label: copy.waiting.finalization }
   }
   // The shared table names Ethereum; a bridge-out is released toward its destination.

@@ -8,7 +8,7 @@ import type { Address, Hex } from "viem"
 import {
   withdrawalRecord,
   withdrawalWait,
-  type WithdrawalMessage,
+  type WithdrawalMessageFacts,
   type WithdrawalRecord,
   type WithdrawalReleaseEta,
 } from "@obsidion/front-core/headless"
@@ -49,11 +49,11 @@ const burnFields = {
   tokenDecimals: 18,
   phase: "submitting",
 } as const
-const record = (patch: Partial<WithdrawalRecord> = {}, message?: WithdrawalMessage) =>
+const record = (patch: Partial<WithdrawalRecord> = {}, message?: WithdrawalMessageFacts) =>
   withdrawalRecord({ ...burnFields, startTime: Date.now() - 60_000, ...patch }, message)
 
 /** Past the delay threshold, so the manual finalize is on offer. */
-const delayed = (patch: Partial<WithdrawalRecord>, message?: WithdrawalMessage) => {
+const delayed = (patch: Partial<WithdrawalRecord>, message?: WithdrawalMessageFacts) => {
   const now = Date.now()
   return record({ startTime: now - 5 * HOUR, phaseEnteredAt: now - 4 * HOUR, ...patch }, message)
 }

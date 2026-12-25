@@ -10,10 +10,10 @@ import { testPage, testCore, closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { pad, toHex, type Address, type Hex } from "viem"
 import {
-  withdrawalMessageFields,
+  withMessageFacts,
   withdrawalRecord,
   type WithdrawalBurnFields,
-  type WithdrawalMessage,
+  type WithdrawalMessageFacts,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { WalletError } from "@obsidion/core/errors"
@@ -186,7 +186,7 @@ const burnFields: WithdrawalBurnFields = {
   swapRecoveryCommitment: PLAN.escrowArgs.recoveryCommitment,
   swapRelayerTip: RELAYER_TIP.toString(),
 }
-const record = (patch: Partial<WithdrawalRecord> = {}, message?: WithdrawalMessage) =>
+const record = (patch: Partial<WithdrawalRecord> = {}, message?: WithdrawalMessageFacts) =>
   withdrawalRecord({ ...burnFields, ...patch }, message)
 
 beforeEach(async () => {
@@ -424,11 +424,8 @@ describe("recoverStablecoinPayout", () => {
 
   describe("a link's payout", () => {
     const REQUEST = `0x${"ab".repeat(80)}` as Hex
-    const link = (message: WithdrawalMessage = {}): WithdrawalRecord => ({
-      ...payout(),
-      source: "paylink",
-      ...withdrawalMessageFields(message),
-    })
+    const link = (message: WithdrawalMessageFacts = {}): WithdrawalRecord =>
+      withMessageFacts({ ...payout(), source: "paylink" }, message)
     const visitorSession = () => {
       const s = openTestSession({
         auth: fakeAuth() as never,

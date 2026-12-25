@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import { withMessageFacts } from "../../../src/engine/withdrawals/withdrawalMessage"
 import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
 import {
   isDemotable,
@@ -25,7 +26,7 @@ const states: Record<string, Partial<WithdrawalRecord>> = {
   "submitting+hash": { phase: "submitting", l2TxHash: HASH },
   "l2_mined": { phase: "l2_mined", l2TxHash: HASH },
   "awaiting_proven": { phase: "awaiting_proven", l2TxHash: HASH, endTime: 5 },
-  "finalizing_l1": { phase: "finalizing_l1", l2TxHash: HASH, finalizeTxHash: "0xf" },
+  "finalizing_l1": { phase: "finalizing_l1", l2TxHash: HASH },
   "swapping": { phase: "swapping", l2TxHash: HASH },
   "done": { phase: "done", l2TxHash: HASH, endTime: 7 },
   "recovered": { phase: "recovered", l2TxHash: HASH, endTime: 7 },
@@ -239,9 +240,10 @@ describe("withdrawalTransition: what each event writes", () => {
   })
 
   it("a demote drops the finalization hash and the unspent read, and re-dates the phase", () => {
-    const read = { ...record("finalizing_l1"), unspentAt: 8 }
+    const sent = withMessageFacts(record("finalizing_l1"), { finalizeTxHash: "0xf" })
+    const read = { ...sent, unspentAt: 8 }
     expect(withdrawalTransition(read, { type: "demoted" }, NOW)).toMatchObject({
-      finalizeTxHash: undefined,
+      messages: [{ manualRelease: undefined }],
       unspentAt: undefined,
       phaseEnteredAt: NOW,
     })

@@ -91,7 +91,7 @@ describe("decodeWithdrawals: the KEY_WITHDRAWALS blob", () => {
       localId: "wdraw_a",
       phase: "finalizing_l1",
       l2TxHash: HASH,
-      finalizeTxHash: "0xf1",
+      messages: [{ manualRelease: { hash: "0xf1", state: "succeeded" } }],
       rawAmount: "12500000000000000000",
       tokenDecimals: 18,
     })

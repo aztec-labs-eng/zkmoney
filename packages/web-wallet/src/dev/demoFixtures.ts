@@ -25,7 +25,7 @@ import type {
   SipaDeposit,
   Transaction,
   WithdrawalBurnFields,
-  WithdrawalMessage,
+  WithdrawalMessageFacts,
   WithdrawalRecord,
 } from "@obsidion/front-core"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -560,7 +560,7 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
     relayerTip: WITHDRAW_RELAYER_TIP.toString(),
     withdrawalFee: DEMO_WITHDRAWAL_FEE.toString(),
   }
-  const burns: (WithdrawalBurnFields & { message?: WithdrawalMessage })[] = [
+  const burns: (WithdrawalBurnFields & { message?: WithdrawalMessageFacts })[] = [
     {
       ...base,
       localId: "wdraw_demo_1",

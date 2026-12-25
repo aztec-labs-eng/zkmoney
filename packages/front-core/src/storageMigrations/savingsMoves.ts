@@ -18,6 +18,7 @@ import {
 import type { Database } from "../engine/store/database"
 import type { MovePhase, MoveQuote, MoveRecord } from "../engine/moves/moveTransition"
 import { decodeRecord } from "../engine/store/persistentStore"
+import { decodeWithdrawal } from "./withdrawalMessages"
 import { logger } from "../utils/logger"
 
 const SAVINGS_MOVES = "acct/savingsMoves"
@@ -286,7 +287,7 @@ export async function convertRetiredMoves(
     )
     for (const [i, move] of moves.entries()) {
       const raw = burns[i]
-      const burn = raw === undefined ? undefined : (parsed(raw, decodeRecord) as SavedBurn)
+      const burn = raw === undefined ? undefined : (parsed(raw, decodeWithdrawal) as SavedBurn)
       const record = savedMoveRecord(move, burn, holding)
       if (typeof record === "string") skipped[record]++
       else records.push(record)

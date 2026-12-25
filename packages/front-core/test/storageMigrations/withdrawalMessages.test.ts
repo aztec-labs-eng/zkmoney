@@ -1,0 +1,170 @@
+/**
+ * A withdrawal's messages on disk. The rows of older builds are written out by hand: they hold one
+ * message's facts on the record itself, and such a build rewrites only those after a rollback.
+ */
+import { describe, expect, it } from "vitest"
+import { canSelfFinalizeWithdrawal } from "../../src/core/services/bridge/withdrawalPhases"
+import { openDatabase } from "../../src/engine/store/database"
+import { memoryBackend, type MemoryBackend } from "../../src/engine/store/memoryBackend"
+import { withdrawalMessage } from "../../src/engine/withdrawals/withdrawalMessage"
+import { createWithdrawals, storedWithdrawals } from "../../src/engine/withdrawals/withdrawals"
+import { convertRetiredMoves } from "../../src/storageMigrations/savingsMoves"
+import { KEY_WITHDRAWALS } from "../../src/storageMigrations/withdrawals"
+
+const hash = (byte: string) => `0x${byte.repeat(32)}` as const
+const [BURN, ID, RELEASE, SENT, ATTESTED] = ["b1", "1d", "4e", "5e", "a7"].map(hash)
+const ALICE = "0x0000000000000000000000000000000000000001"
+const BOB = "0x0000000000000000000000000000000000000002"
+const ROW = "acct/withdrawals/w1"
+
+/** A burn waiting on its release, as a build without `messages` stored it. */
+const WAITING = {
+  localId: "w1",
+  version: 2,
+  networkId: "0xnet",
+  phase: "finalizing_l1",
+  phaseEnteredAt: 1_000,
+  recipient: ALICE,
+  recipientProvenance: "saved-recipient",
+  amount: "9",
+  rawAmount: "9000000",
+  tokenSymbol: "DAI",
+  tokenDecimals: 6,
+  startTime: 1_000,
+  l2TxHash: BURN,
+  withdrawalId: ID,
+  finalizationRequest: "0xfeed",
+}
+const RELEASED = { phase: "done", endTime: 2_000, l1TxHash: RELEASE, receivedAmount: "8800000" }
+const UNRELEASED = { withdrawalId: ID, finalizationRequest: "0xfeed", amount: "9000000" }
+
+const row = (record: object) => memoryBackend(new Map([[ROW, JSON.stringify(record)]]))
+const blob = (...copies: object[]) =>
+  memoryBackend(new Map([[KEY_WITHDRAWALS, JSON.stringify({ ...copies })]]))
+const store = (backend: MemoryBackend) =>
+  createWithdrawals({ db: openDatabase(backend), now: () => 3_000 })
+const read = async (backend: MemoryBackend) => (await store(backend).get("w1"))!
+const retired = ({ entries }: MemoryBackend) =>
+  storedWithdrawals({
+    get: (key) => entries.get(key),
+    keys: (prefix) => [...entries.keys()].filter((key) => key.startsWith(prefix)),
+  })[0]
+const imported = async (backend: MemoryBackend) => {
+  const here = memoryBackend()
+  await store(here).adopt({ ...retired(backend), networkId: "0xnet" })
+  return read(here)
+}
+/** The record as a build without `messages` reads it. */
+const older = (backend: MemoryBackend) => {
+  const { messages: _, ...record } = JSON.parse(backend.entries.get(ROW)!)
+  return record
+}
+/** That build's write: `fields` over the stored record, whose list it keeps unread. */
+const olderWrites = (backend: MemoryBackend, fields: object) =>
+  backend.entries.set(ROW, JSON.stringify({ ...JSON.parse(backend.entries.get(ROW)!), ...fields }))
+/** `WAITING` as this build stores it, its message holding `facts` too. */
+const saved = async (...messages: object[]) => {
+  const backend = memoryBackend()
+  const list = messages.map((facts) => ({ ...UNRELEASED, released: false, ...facts }))
+  await store(backend).create({ ...WAITING, messages: list } as never)
+  return backend
+}
+
+describe("a withdrawal an older build stored", () => {
+  it.each([
+    ["the store", row, read],
+    ["the blob's import", blob, read],
+    ["a retired database's rows", row, retired],
+    ["a retired database's blob", blob, retired],
+    ["the historic import", row, imported],
+  ])("reads as one of one message through %s", async (_, stored, reader) => {
+    expect((await reader(stored(WAITING))).messages).toEqual([{ ...UNRELEASED, released: false }])
+    expect((await reader(stored({ ...WAITING, ...RELEASED }))).messages).toEqual([
+      {
+        ...UNRELEASED,
+        released: true,
+        outcome: { kind: "unknown", l1TxHash: RELEASE, payout: "8800000" },
+      },
+    ])
+  })
+
+  it("gives its release to the Savings move it paid for", async () => {
+    const burn = { ...WAITING, ...RELEASED, skyMove: { relayerTip: "1", factory: BOB } }
+    const move = { withdrawalLocalId: "w1", direction: "in", amount: "9", startTime: 1 }
+    const keys = { escrow: ALICE, nonce: ID, recipientCommitment: ID, retired: true }
+    const backend = row(burn)
+    backend.entries.set("acct/savingsMoves/w1", JSON.stringify({ ...move, ...keys }))
+
+    const sky = async () => ({ id: "sky", factory: BOB } as const)
+    const converted = await convertRetiredMoves(openDatabase(backend), sky)
+    expect(converted?.records).toMatchObject([{ withdrawalId: ID, l1: { releaseTx: RELEASE } }])
+  })
+
+  it("keeps the release either copy in the blob saw", async () => {
+    const seen = { ...WAITING, localId: "W1", phase: "swapping", l1TxHash: RELEASE }
+    const { phase, messages } = await read(blob(seen, { ...WAITING, phase: "failed" }))
+    expect(phase).toBe("failed")
+    expect(messages).toMatchObject([{ released: true, outcome: { l1TxHash: RELEASE } }])
+  })
+})
+
+describe("a withdrawal of one message, after a rollback", () => {
+  it("is to the older build what that build would have stored", async () => {
+    const backend = row(WAITING)
+    const { l1TxHash, receivedAmount, ...fields } = RELEASED
+    const message = { l1TxHash, receivedAmount }
+    await store(backend).apply("w1", { type: "patch", fields: { ...fields, message } as never })
+    expect(older(backend)).toEqual({ ...WAITING, ...RELEASED })
+  })
+
+  it("names a recovery's tx and beneficiary to the older build", async () => {
+    const outcome = { kind: "recovered", beneficiary: BOB, payout: "9", l1TxHash: RELEASE }
+    const backend = await saved({ released: true, outcome })
+    const recovery = { recoveryTxHash: RELEASE, recoveryTarget: BOB }
+    expect(older(backend)).toMatchObject({ ...recovery, l1TxHash: RELEASE, receivedAmount: "9" })
+    expect((await read(backend)).messages).toMatchObject([{ released: true, outcome }])
+  })
+
+  it("takes the release the older build saw, and keeps what that build cannot say", async () => {
+    const backend = await saved({ messageHash: ATTESTED })
+    olderWrites(backend, RELEASED)
+    expect((await read(backend)).messages).toMatchObject([
+      { messageHash: ATTESTED, released: true, outcome: { l1TxHash: RELEASE, payout: "8800000" } },
+    ])
+  })
+
+  it("takes the older build's demotion and the message it bound instead", async () => {
+    const manualRelease = { hash: SENT, state: "succeeded" }
+    const backend = await saved({ messageHash: ATTESTED, manualRelease })
+    const rebound = { phase: "awaiting_proven", withdrawalId: hash("2d"), reorgEpoch: 1 }
+    olderWrites(backend, { ...rebound, finalizeTxHash: undefined })
+    const { phase, messages } = await read(backend)
+    expect(phase).toBe("awaiting_proven")
+    expect(messages).toEqual([{ ...UNRELEASED, withdrawalId: hash("2d"), released: false }])
+  })
+
+  it("offers the retry in the older build while a manual release is pending", async () => {
+    const manualRelease = { hash: SENT, state: "pending" }
+    const backend = await saved({ manualRelease })
+    expect(older(backend)).toEqual(WAITING)
+    expect((await read(backend)).messages).toMatchObject([{ manualRelease }])
+    expect(canSelfFinalizeWithdrawal(await read(backend), Number.MAX_SAFE_INTEGER)).toBe(true)
+
+    // The pending one reverted, and the older build's retry succeeded.
+    olderWrites(backend, { finalizeTxHash: RELEASE })
+    expect(withdrawalMessage(await read(backend)).finalizeTxHash).toBe(RELEASE)
+  })
+})
+
+it("keeps each of several messages, and refuses to read them as one", async () => {
+  const outcome = { kind: "paid", beneficiary: ALICE, payout: "4", l1TxHash: RELEASE }
+  const several = [
+    { amount: "5000000", withdrawalId: ID, messageHash: ATTESTED, released: true, outcome },
+    { amount: "4000000", withdrawalId: hash("2d"), released: false },
+  ]
+  const backend = await saved(...several)
+  await store(backend).apply("w1", { type: "unspent" })
+  const record = await read(backend)
+  expect(record.messages).toEqual(several.map((m) => ({ finalizationRequest: "0xfeed", ...m })))
+  expect(() => withdrawalMessage(record)).toThrow(expect.objectContaining({ code: "invariant" }))
+})
