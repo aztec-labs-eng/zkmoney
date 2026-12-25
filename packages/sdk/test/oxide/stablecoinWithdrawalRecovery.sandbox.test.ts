@@ -21,6 +21,7 @@ import {
 } from "../../src/oxide/withdrawal/withdrawFinalizationCall.js"
 import { buildStablecoinWithdrawalRecoverCall } from "../../src/oxide/withdrawal/stablecoinWithdrawalRecovery.js"
 import { L1WithdrawalFinalizationReader } from "../../src/oxide/withdrawal/withdrawalFinalization.js"
+import type { WithdrawalIdentity } from "../../src/oxide/withdrawal/withdrawalIdentity.js"
 import { sendEmptyTx } from "../../src/utils/helper.js"
 import { TIMEOUT } from "../utils/index.js"
 import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
@@ -140,7 +141,7 @@ it(
     const salt = Fr.random()
     const target = privateKeyToAccount(generatePrivateKey()).address
     const owner = sandbox.accounts[0]!
-    let requests: readonly Hex[] | undefined
+    let burned: readonly WithdrawalIdentity[] | undefined
     const exit = await sandbox.tokenService.exitToL1Private(
       EthAddress.fromString(recipient),
       AMOUNT.toString(),
@@ -160,14 +161,15 @@ it(
         resolveDepositSpendMetadata: sandbox.resolveDepositSpendMetadata,
         sendOptions: {
           ...(await sandbox.wallet.getDefaultSendOptions(owner.getAddress())),
-          onTxHash: async (_hash: string, tx: { finalizationRequests?: readonly Hex[] }) => {
-            requests = tx.finalizationRequests
+          onTxHash: async (_hash: string, tx: { withdrawals?: readonly WithdrawalIdentity[] }) => {
+            burned = tx.withdrawals
           },
         } as never,
       },
     )
     const burnTxHash = (await exit.txPromise).txHash as Hex
-    expect(requests).toHaveLength(1)
+    expect(burned).toHaveLength(1)
+    const { finalizationRequest, withdrawalId } = burned![0]!
     const { publicClient } = sandbox.oxideStack
     const deps = {
       node: sandbox.node,
@@ -176,7 +178,7 @@ it(
       executor,
       l1: publicClient,
     }
-    const args = { burnTxHash, finalizationRequest: requests![0]!, tipRecipient: target }
+    const args = { burnTxHash, finalizationRequest, tipRecipient: target }
     // The portal's `withdraw` builds from the request alone, as a self-finalize does.
     const withdraw = await onceReleasable(() => buildWithdrawFinalizationCall(deps, args))
     expect(withdraw.to.toLowerCase()).toBe(
@@ -184,6 +186,7 @@ it(
     )
     const release = await buildBurnReleaseArgs(deps, args)
     expect(release.withdrawalId).toBe(withdraw.withdrawalId)
+    expect(release.withdrawalId).toBe(withdrawalId)
 
     await sendRecover(
       await buildStablecoinWithdrawalRecoverCall({
