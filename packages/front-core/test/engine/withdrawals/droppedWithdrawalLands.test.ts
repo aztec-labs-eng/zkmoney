@@ -1,9 +1,10 @@
 // @vitest-environment node
 /**
- * A withdrawal whose burn a node answers dropped, as one does for any tx it does not hold. It waits
- * as long as a move's burn does, and ends as any other withdrawal once the burn lands.
+ * A sent burn a node answers dropped, as one does for any tx it does not hold. It waits while it can
+ * still land, and its withdrawal ends as any other once it does.
  */
 import { describe, expect, it } from "vitest"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { CLOCK_SKEW_MARGIN_MS, MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
 import type { Hex } from "viem"
@@ -26,15 +27,38 @@ const [BURN, ID, RELEASE] = ["11", "ab", "4e"].map(hash) as [Hex, Hex, Hex]
 const DEPLOYMENT = { portal: hash("aa"), l2Token: hash("0b") }
 const SENT_AT = 1_700_000_000_000
 const MINED = { status: TxStatus.CHECKPOINTED, blockNumber: 7 }
-const MOVE = { vaultMove: { holdingId: "vault", nonce: hash("22") } }
+const DROPPED = { status: TxStatus.DROPPED }
+const REVERTED = { status: TxStatus.CHECKPOINTED, executionResult: TxExecutionResult.REVERTED }
+
+const NONCE = hash("22")
+const SKY_MOVE = {
+  skyMove: {
+    direction: "in",
+    factory: `0x${"fa".repeat(20)}`,
+    recipientCommitment: NONCE,
+    recoveryCommitment: NONCE,
+    relayerTip: "0",
+    nonce: NONCE,
+  },
+} as const
+const VAULT_MOVE = { vaultMove: { holdingId: "vault", nonce: NONCE } }
+
+/** The expiry a send saves with its hash. */
+const SAVED = { expiresAtMs: SENT_AT + 3_600_000 }
+/** The last moment a dropped answer leaves a burn in flight, with a saved expiry and without. */
+const EXPIRY_ENDS = SAVED.expiresAtMs + CLOCK_SKEW_MARGIN_MS
+const LIFE_ENDS = SENT_AT + MAX_TX_LIFETIME_MS + CLOCK_SKEW_MARGIN_MS
+
+const WAITS = { phase: "submitting" }
+const FAILS = { phase: "failed", failure: { code: "withdrawal.dropped" } }
 
 type Receipt = { status: TxStatus; blockNumber?: number; executionResult?: TxExecutionResult }
 
 /** A device over what the chain says of its burn, `kind` being what the burn pays for. */
-async function sentBurn(kind: Partial<WithdrawalBurnFields> = {}, answer: Receipt["status"]) {
+async function sentBurn(kind: Partial<WithdrawalBurnFields>, answer: Receipt) {
   const backend = memoryBackend()
   const chain = {
-    receipt: async (): Promise<Receipt> => ({ status: answer }),
+    receipt: async (): Promise<Receipt> => answer,
     released: false,
     now: SENT_AT,
   }
@@ -52,10 +76,11 @@ async function sentBurn(kind: Partial<WithdrawalBurnFields> = {}, answer: Receip
         live: memoryStore<ReadonlySet<string>>(new Set()).readonly,
         deployment: DEPLOYMENT,
         withdrawalIds: (async () => [
-          { withdrawalId: { toString: () => ID } },
+          { withdrawalId: { toString: () => ID }, messageHash: Fr.ONE },
         ]) as unknown as TrackerWiring["withdrawalIds"],
         finalizationReader: {
           isSpent: async () => chain.released,
+          spentMany: async () => [],
           resolveL1TxHash: async () => RELEASE,
         },
       },
@@ -85,13 +110,13 @@ async function sentBurn(kind: Partial<WithdrawalBurnFields> = {}, answer: Receip
 
 /** The record of a burn a node answers `answer` for a while, that then mines and is released. */
 async function landedAfter(answer: TxStatus, restarts: boolean) {
-  const { chain, device, open } = await sentBurn({}, answer)
+  const { chain, device, open } = await sentBurn({}, { status: answer })
   const tick = async (on: typeof device) => {
     chain.now += 60_000
     await on.pass()
     return on.record()
   }
-  for (let i = 0; i < 3; i++) expect(await tick(device)).toMatchObject({ phase: "submitting" })
+  for (let i = 0; i < 3; i++) expect(await tick(device)).toMatchObject(WAITS)
 
   const later = restarts ? await open() : device
   chain.receipt = async () => MINED
@@ -118,34 +143,26 @@ describe("a withdrawal whose burn a node answered dropped", () => {
     expect(landed).toEqual(await landedAfter(TxStatus.PENDING, restarts))
   })
 
-  it.each([
-    ["past the expiry its send saved", 3_600_000],
-    ["past the longest a tx lives, when its send saved none", undefined],
-  ])("ends failed when a move's burn does, %s", async (_case, life) => {
-    const expiresAtMs = life && SENT_AT + life
-    const burns = await Promise.all(
-      [{}, MOVE].map((kind) => sentBurn({ ...kind, expiresAtMs }, TxStatus.DROPPED)),
-    )
-    for (const { chain, device } of burns) {
-      chain.now += (life ?? MAX_TX_LIFETIME_MS) + CLOCK_SKEW_MARGIN_MS
-      await device.pass()
-      expect(await device.record()).toMatchObject({ phase: "submitting" })
-
-      chain.now += 1
-      await device.pass()
-      expect(await device.record()).toMatchObject({
-        phase: "failed",
-        failure: { code: "withdrawal.dropped" },
-      })
+  it("lands when the answer was asked for before its expiry and read after it", async () => {
+    const { chain, device } = await sentBurn(SAVED, DROPPED)
+    chain.receipt = async () => {
+      chain.now = EXPIRY_ENDS + 1
+      return DROPPED
     }
+    await device.pass()
+    expect(await device.record()).toMatchObject(WAITS)
+
+    chain.receipt = async () => MINED
+    await device.pass()
+    expect(await device.record()).toMatchObject({ phase: "awaiting_proven" })
   })
 
   it("stays mined when the answer that would end it comes after it mined", async () => {
-    const { chain, device } = await sentBurn({}, TxStatus.DROPPED)
-    chain.now += MAX_TX_LIFETIME_MS * 2
+    const { chain, device } = await sentBurn({}, DROPPED)
+    chain.now = LIFE_ENDS + 1
     chain.receipt = async () => {
       await device.store.apply("w1", { type: "mined", l2TxHash: BURN, blockNumber: 7 })
-      return { status: TxStatus.DROPPED }
+      return DROPPED
     }
     await device.pass()
     const record = await device.record()
@@ -155,19 +172,56 @@ describe("a withdrawal whose burn a node answered dropped", () => {
 })
 
 it.each([
+  ["a withdrawal's, dropped at its saved expiry, waits", SAVED, DROPPED, EXPIRY_ENDS, WAITS],
+  ["a withdrawal's, dropped past its saved expiry, fails", SAVED, DROPPED, EXPIRY_ENDS + 1, FAILS],
   [
-    "a withdrawal's whose inclusion reverted",
+    "a withdrawal's saved with no expiry, dropped at a tx's longest life, waits",
     {},
-    { status: TxStatus.CHECKPOINTED, executionResult: TxExecutionResult.REVERTED },
+    DROPPED,
+    LIFE_ENDS,
+    WAITS,
   ],
-  ["a link's that a node answered dropped", { source: "paylink" }, { status: TxStatus.DROPPED }],
-  ["a backup's that a node answered dropped", { intent: "backup" }, { status: TxStatus.DROPPED }],
-] as const)("a sent burn ends failed at once: %s", async (_case, kind, receipt) => {
-  const { chain, device } = await sentBurn(kind, receipt.status)
-  chain.receipt = async () => receipt
+  [
+    "a withdrawal's saved with no expiry, dropped past a tx's longest life, fails",
+    {},
+    DROPPED,
+    LIFE_ENDS + 1,
+    FAILS,
+  ],
+  [
+    "a Sky move's, dropped at its saved expiry, waits",
+    { ...SKY_MOVE, ...SAVED },
+    DROPPED,
+    EXPIRY_ENDS,
+    WAITS,
+  ],
+  [
+    "a vault move's, dropped at its saved expiry, waits",
+    { ...VAULT_MOVE, ...SAVED },
+    DROPPED,
+    EXPIRY_ENDS,
+    WAITS,
+  ],
+  [
+    "a move's, dropped past its saved expiry, fails",
+    { ...SKY_MOVE, ...SAVED },
+    DROPPED,
+    EXPIRY_ENDS + 1,
+    FAILS,
+  ],
+  ["a withdrawal's whose inclusion reverted fails at once", SAVED, REVERTED, SENT_AT, FAILS],
+  [
+    "a move's whose inclusion reverted fails at once",
+    { ...SKY_MOVE, ...SAVED },
+    REVERTED,
+    SENT_AT,
+    FAILS,
+  ],
+  ["a link's, dropped, fails at once", { source: "paylink", ...SAVED }, DROPPED, SENT_AT, FAILS],
+  ["a backup's, dropped, fails at once", { intent: "backup", ...SAVED }, DROPPED, SENT_AT, FAILS],
+] as const)("a sent burn, %s", async (_case, kind, receipt, at, ends) => {
+  const { chain, device } = await sentBurn(kind, receipt)
+  chain.now = at
   await device.pass()
-  expect(await device.record()).toMatchObject({
-    phase: "failed",
-    failure: { code: "withdrawal.dropped" },
-  })
+  expect(await device.record()).toMatchObject(ends)
 })

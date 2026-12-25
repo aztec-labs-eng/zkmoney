@@ -285,8 +285,7 @@ describe("claimLinkToL1", () => {
     claimToL1.mockImplementationOnce((async (...args: unknown[]) => {
       const { onTxHash } = args[4] as { onTxHash: TxHashCallback }
       const expiresAtMs = Date.now() + 60_000
-      const tx = { expiresAtMs, finalizationRequests: [request], withdrawals: [withdrawal] }
-      await onTxHash(L2_TX, tx)
+      await onTxHash(L2_TX, { expiresAtMs, withdrawals: [withdrawal] })
       kept = withdrawalMessageFacts((await withdrawals().byHash(L2_TX))!)
       return { txHash: L2_TX, blockNumber: 42 }
     }) as never)

@@ -2,6 +2,7 @@
  * The reader runs against a real viem client over an in-memory `eth_getLogs`, so the event filter
  * is encoded to topics and the portal's `WithdrawalOrRefund` logs are decoded exactly as on L1.
  */
+import { MAX_L2_TO_L1_MSGS_PER_TX } from "@aztec-labs/constants"
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 import { StablecoinWithdrawalExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
 import {
@@ -9,8 +10,12 @@ import {
   type PublicClient,
   createPublicClient,
   custom,
+  decodeFunctionData,
   encodeAbiParameters,
   encodeEventTopics,
+  encodeFunctionResult,
+  isAddressEqual,
+  multicall3Abi,
   numberToHex,
   parseAbi,
   TransactionReceiptNotFoundError,
@@ -19,6 +24,7 @@ import { describe, expect, it, vi } from "vitest"
 
 import { MAINNET_WETH } from "@obsidion/app-client/executors/stablecoin_withdrawal_quote.js"
 import { L1WithdrawalFinalizationReader } from "../../../src/oxide/withdrawal/withdrawalFinalization.js"
+import { MULTICALL3_ADDRESS } from "../../../src/services/sipa/sipaClaim.js"
 import { getLogs, type HeldLog, type LogFilter } from "../../utils/memoryLogs.js"
 
 const PORTAL = ("0x" + "1A".repeat(20)) as Hex
@@ -92,6 +98,68 @@ describe("isSpent", () => {
       readContract: vi.fn(async () => Promise.reject(new Error("rpc down"))),
     } as unknown as PublicClient
     await expect(reader(client).isSpent(WID_A)).rejects.toThrow(/rpc down/)
+  })
+})
+
+describe("spentMany", () => {
+  /**
+   * A reader over a node that answers a Multicall3 call from `block`, the withdrawals it holds as
+   * spent. The portal reverts for `unreadable`, and `onCall` runs before each answer.
+   */
+  function node(l1: { block: ReadonlySet<Hex>; unreadable?: Hex }, onCall = () => {}) {
+    const request = async ({ method, params }: { method: string; params?: unknown }) => {
+      if (method !== "eth_call") throw new Error(`unexpected ${method}`)
+      onCall()
+      const [{ to, data }] = params as [{ to: Hex; data: Hex }]
+      if (!isAddressEqual(to, MULTICALL3_ADDRESS)) return "0x"
+      const { args } = decodeFunctionData({ abi: multicall3Abi, data })
+      const calls = args![0] as { target: Hex; callData: Hex }[]
+      const result = calls.map(({ target, callData }) => {
+        const { args } = decodeFunctionData({ abi: OxidePortalAbi, data: callData })
+        const [id] = args as [Hex]
+        const success = target.toLowerCase() === PORTAL.toLowerCase() && id !== l1.unreadable
+        const returnData = encodeAbiParameters([{ type: "bool" }], [l1.block.has(id)])
+        return { success, returnData: success ? returnData : ("0x" as const) }
+      })
+      return encodeFunctionResult({ abi: multicall3Abi, functionName: "aggregate3", result })
+    }
+    const transport = custom({ request }, { retryDelay: 0 })
+    return reader(createPublicClient({ transport }) as PublicClient)
+  }
+
+  it("answers all a burn can make, in order, from one block through a retry and a reorg", async () => {
+    const ids = Array.from({ length: MAX_L2_TO_L1_MSGS_PER_TX }, (_, i) =>
+      numberToHex(i + 1, { size: 32 }),
+    )
+    // The two blocks spend between them every withdrawal, and share none.
+    const blocks = [0, 1].map((odd) => new Set(ids.filter((_, i) => i % 2 === odd)))
+    const l1 = { block: blocks[0] }
+    let dropped = false
+    const l1Reader = node(l1, () => {
+      l1.block = blocks[blocks.indexOf(l1.block) ^ 1]
+      if (dropped) return
+      dropped = true
+      throw new Error("rpc down")
+    })
+    expect(await l1Reader.spentMany(ids)).toEqual(
+      ids.map((id) => ({ status: "success", result: l1.block.has(id) })),
+    )
+  })
+
+  it("keeps what it read beside an answer that failed", async () => {
+    const l1Reader = node({ block: new Set([WID_A, WID_B]), unreadable: WID_B })
+    expect(await l1Reader.spentMany([WID_A, WID_B])).toMatchObject([
+      { status: "success", result: true },
+      { status: "failure", error: expect.any(Error) },
+    ])
+  })
+
+  it("answers nothing of any when the call fails", async () => {
+    const l1Reader = node({ block: new Set([WID_A, WID_B]) }, () => {
+      throw new Error("rpc down")
+    })
+    const reads = await l1Reader.spentMany([WID_A, WID_B])
+    expect(reads.map((read) => read.status)).toEqual(["failure", "failure"])
   })
 })
 

@@ -76,6 +76,46 @@ describe("bridge entries", () => {
     ])
   })
 
+  const l2TxHash = `0x${"2a".repeat(32)}` as const
+  const NONCE = `0x${"5a".repeat(32)}` as const
+  const skyMove = {
+    direction: "in",
+    factory: addr("fa"),
+    recipientCommitment: NONCE,
+    recoveryCommitment: NONCE,
+    relayerTip: "0",
+    nonce: NONCE,
+  } as const
+  it.each<[string, Partial<WithdrawalBurnFields>, string[]]>([
+    ["a withdrawal's burn before it is sent", {}, []],
+    ["a withdrawal's burn once it is sent", { l2TxHash }, ["inflight"]],
+    ["a Savings move's burn once it is sent", { l2TxHash, skyMove }, ["inflight"]],
+    ["a link's burn once it is sent", { l2TxHash, source: "paylink" }, []],
+    ["a migration's burn once it is sent", { l2TxHash, intent: "migration" }, []],
+  ])("the live rows of %s, not yet mined", (_, over, live) => {
+    const unmined = burn({ phase: "submitting", endTime: undefined, ...over })
+    const expected = live.map((suffix) => `bridge:withdrawal:w1:${suffix}`)
+    expect(ids(sources({ withdrawals: hydrated([unmined]) }))).toEqual(expected)
+  })
+
+  it.each<[string, Partial<WithdrawalBurnFields>, Partial<WithdrawalBurnFields>, string[]]>([
+    [
+      "its gas sent and its funds not",
+      { phase: "submitting", l2TxHash },
+      { phase: "submitting" },
+      ["inflight"],
+    ],
+    ["neither leg sent", { phase: "submitting" }, { phase: "submitting" }, []],
+    ["its funds sent and stuck", { phase: "done" }, { phase: "recoverable", l2TxHash }, []],
+  ])("the live rows of a fresh-address group with %s", (_, gas, funds, live) => {
+    const leg = (groupLeg: "gas" | "funds", over: Partial<WithdrawalBurnFields>) =>
+      burn({ localId: groupLeg, groupId: "0xG1", groupLeg, endTime: undefined, ...over })
+    const expected = live.map((suffix) => `bridge:withdrawal-group:0xg1:${suffix}`)
+    expect(ids(sources({ withdrawals: hydrated([leg("gas", gas), leg("funds", funds)]) }))).toEqual(
+      expected,
+    )
+  })
+
   // Another device's withdrawal is rebuilt from the chain at `l2_mined`, and the tracker walks it.
   it.each<[string, Partial<WithdrawalBurnFields>, string[]]>([
     ["before the tracker's first pass", { phase: "l2_mined" }, []],

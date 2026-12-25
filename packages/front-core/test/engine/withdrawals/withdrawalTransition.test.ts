@@ -11,6 +11,7 @@ import {
 } from "../../../src/engine/withdrawals/withdrawalTransition"
 
 const HASH = `0x${"ab".repeat(32)}` as const
+const ID = `0x${"1d".repeat(32)}` as const
 const NOW = 9_000
 
 const base = {
@@ -38,23 +39,32 @@ const states: Record<string, Partial<WithdrawalBurnFields>> = {
   "demoted@1": { phase: "l2_mined", l2TxHash: HASH, reorgEpoch: 1 },
 }
 
-/** What a state's record knows of its message, where it knows anything. */
+/** What a state's record knows of its message beside its ID. */
 const messages: Record<string, WithdrawalMessageFacts> = {
   finalizing_l1: { finalizeTxHash: "0xf" },
 }
 
 const record = (state: string): WithdrawalRecord => {
-  const built = withdrawalRecord(
-    { ...base, ...states[state] } as WithdrawalBurnFields,
-    messages[state],
-  )
-  return state === "released" ? { ...built, messages: [{ released: true }] } : built
+  const built = withdrawalRecord({ ...base, ...states[state] } as WithdrawalBurnFields, {
+    withdrawalId: ID,
+    ...messages[state],
+  })
+  return state === "released"
+    ? { ...built, messages: built.messages.map((m) => ({ ...m, released: true })) }
+    : built
 }
 
 const events: Record<string, WithdrawalEvent> = {
   "patch done": { type: "patch", fields: { phase: "done" } },
   "patch done@1": { type: "patch", fields: { phase: "done", reorgEpoch: 1 } },
   "patch recovered": { type: "patch", fields: { phase: "recovered" } },
+  "settled": {
+    type: "settled",
+    spent: [{ withdrawalId: ID, outcome: { kind: "unknown" } }],
+    fields: { phase: "done" },
+    l2TxHash: HASH,
+    reorgEpoch: undefined,
+  },
   "unspent": { type: "unspent" },
   "demoted": { type: "demoted" },
   "demoted dropped": { type: "demoted", droppedBurn: true },
@@ -75,6 +85,7 @@ const table: Record<string, Record<string, string>> = {
     "burnDropped": "-",
     "interrupted": `failed 0 ${NOW}`,
     "patch recovered": "-",
+    "settled": "-",
   },
   "submitting+hash": {
     "patch done": "-",
@@ -86,6 +97,7 @@ const table: Record<string, Record<string, string>> = {
     "burnDropped": "-",
     "interrupted": "-",
     "patch recovered": "-",
+    "settled": "-",
   },
   "l2_mined": {
     "patch done": "-",
@@ -97,6 +109,7 @@ const table: Record<string, Record<string, string>> = {
     "burnDropped": "l2_mined 0 -",
     "interrupted": "-",
     "patch recovered": "-",
+    "settled": "-",
   },
   "awaiting_proven": {
     "patch done": "-",
@@ -108,6 +121,7 @@ const table: Record<string, Record<string, string>> = {
     "burnDropped": "awaiting_proven 0 5",
     "interrupted": "-",
     "patch recovered": "-",
+    "settled": "-",
   },
   "finalizing_l1": {
     "patch done": "-",
@@ -119,10 +133,11 @@ const table: Record<string, Record<string, string>> = {
     "burnDropped": "finalizing_l1 0 -",
     "interrupted": "-",
     "patch recovered": "-",
+    "settled": "-",
   },
   "released": {
-    "patch done": `done 0 ${NOW}`,
-    "patch done@1": `done 1 ${NOW}`,
+    "patch done": "-",
+    "patch done@1": "-",
     "unspent": "finalizing_l1 0 -",
     "demoted": "-",
     "demoted dropped": "-",
@@ -130,6 +145,7 @@ const table: Record<string, Record<string, string>> = {
     "burnDropped": "-",
     "interrupted": "-",
     "patch recovered": `recovered 0 ${NOW}`,
+    "settled": `done 0 ${NOW}`,
   },
   "swapping": {
     "patch done": `done 0 ${NOW}`,
@@ -141,6 +157,7 @@ const table: Record<string, Record<string, string>> = {
     "burnDropped": "-",
     "interrupted": "-",
     "patch recovered": `recovered 0 ${NOW}`,
+    "settled": "-",
   },
   "done": {
     "patch done": "done 0 7",
@@ -152,6 +169,7 @@ const table: Record<string, Record<string, string>> = {
     "burnDropped": "-",
     "interrupted": "-",
     "patch recovered": "-",
+    "settled": "-",
   },
   "recovered": {
     "patch done": "-",
@@ -163,6 +181,7 @@ const table: Record<string, Record<string, string>> = {
     "burnDropped": "-",
     "interrupted": "-",
     "patch recovered": "recovered 0 7",
+    "settled": "-",
   },
   "failed": {
     "patch done": "-",
@@ -174,6 +193,7 @@ const table: Record<string, Record<string, string>> = {
     "burnDropped": "-",
     "interrupted": "-",
     "patch recovered": "-",
+    "settled": "-",
   },
   "dropped": {
     "patch done": "-",
@@ -185,6 +205,7 @@ const table: Record<string, Record<string, string>> = {
     "burnDropped": "-",
     "interrupted": "-",
     "patch recovered": "-",
+    "settled": "-",
   },
   "demoted@1": {
     "patch done": "-",
@@ -196,6 +217,7 @@ const table: Record<string, Record<string, string>> = {
     "burnDropped": "l2_mined 1 -",
     "interrupted": "-",
     "patch recovered": "-",
+    "settled": "-",
   },
 }
 

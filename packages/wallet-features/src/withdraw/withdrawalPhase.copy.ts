@@ -16,6 +16,7 @@ export default {
     submitting: {
       pill: "Pending",
       status: "Waiting for Aztec confirmation",
+      live: "Waiting for Aztec confirmation",
       proving: "Proving privately",
     },
     l2_mined: releasing,

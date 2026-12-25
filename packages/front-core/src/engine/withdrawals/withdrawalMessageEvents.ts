@@ -125,15 +125,8 @@ function messageAfter(
   switch (event.type) {
     case "messageReleased":
       return { ...message, released: true, outcome: message.outcome ?? { kind: "unknown" } }
-    case "messageOutcome": {
-      if (!message.released) return undefined
-      const { outcome: held } = message
-      const outcome =
-        held && held.kind !== "unknown" && event.outcome.kind === "unknown"
-          ? { ...held, releasedIn: held.releasedIn ?? event.outcome.releasedIn }
-          : { ...held, ...event.outcome }
-      return { ...message, outcome }
-    }
+    case "messageOutcome":
+      return withOutcome(message, event.outcome)
     case "manualRelease": {
       const held = message.manualRelease
       const { release, prior } = event
@@ -145,10 +138,47 @@ function messageAfter(
   }
 }
 
+function withOutcome(
+  message: WithdrawalMessage,
+  found: MessageOutcome,
+): WithdrawalMessage | undefined {
+  if (!message.released) return undefined
+  const { outcome: held } = message
+  const outcome =
+    held && held.kind !== "unknown" && found.kind === "unknown"
+      ? { ...held, releasedIn: held.releasedIn ?? found.releasedIn }
+      : { ...held, ...found }
+  return { ...message, outcome }
+}
+
+/** A message one read of L1 showed spent, and what was found of its release. */
+export interface SpentMessage {
+  readonly withdrawalId: Hex
+  readonly outcome: MessageOutcome
+}
+
+/** The record's messages with what `spent` found of each; undefined unless it names every one. */
+export function settledMessages(
+  record: WithdrawalRecord,
+  spent: readonly SpentMessage[],
+): readonly WithdrawalMessage[] | undefined {
+  const held = withdrawalMessages(record)
+  const next = held.flatMap((m) => {
+    const read = spent.find(({ withdrawalId }) => sameHash(withdrawalId, m.withdrawalId))
+    return (read && withOutcome(m, read.outcome)) ?? []
+  })
+  return next.length === held.length ? next : undefined
+}
+
 /** Each message with nothing known of its release: a reorg took back what was read and sent. */
 export const unobserved = (messages: readonly WithdrawalMessage[]): readonly WithdrawalMessage[] =>
   messages.map((m) => ({ ...m, released: false, outcome: undefined, manualRelease: undefined }))
 
-/** {@link unobserved}, and unbound: its ID derives from the hash of the burn's transaction. */
+/** {@link unobserved}, and unbound: what named each message was of the burn's old transaction. */
 export const unbound = (messages: readonly WithdrawalMessage[]): readonly WithdrawalMessage[] =>
-  unobserved(messages).map((m) => ({ ...m, withdrawalId: undefined, messageHash: undefined }))
+  unobserved(messages).map((m) => ({
+    ...m,
+    withdrawalId: undefined,
+    finalizationRequest: undefined,
+    messageHash: undefined,
+  }))
