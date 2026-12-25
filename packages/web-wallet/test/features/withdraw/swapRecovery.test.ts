@@ -186,7 +186,7 @@ const burnFields: WithdrawalBurnFields = {
   swapRecoveryCommitment: PLAN.escrowArgs.recoveryCommitment,
   swapRelayerTip: RELAYER_TIP.toString(),
 }
-const record = (patch: Partial<WithdrawalRecord> = {}, message?: WithdrawalMessage) =>
+const record = (patch: Partial<WithdrawalBurnFields> = {}, message?: WithdrawalMessage) =>
   withdrawalRecord({ ...burnFields, ...patch }, message)
 
 beforeEach(async () => {

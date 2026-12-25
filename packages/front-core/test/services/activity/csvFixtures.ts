@@ -1,8 +1,10 @@
 /** Fixtures shared by the accounting CSV tests. */
 import { expect } from "vitest"
 import { parseUnits } from "viem"
-import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
-import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
 import type { WithdrawalMessage } from "../../../src/engine/withdrawals/withdrawalMessage"
 import type { SipaDeposit, SIPASweep } from "../../../src/engine/deposits/sipaDeposits"
 import type { ActivityItem } from "../../../src/engine/feed/feedRules"
@@ -46,7 +48,7 @@ export function tx(action: string, extra: Record<string, unknown> = {}): Transac
 }
 
 export function withdrawal(
-  extra: Partial<WithdrawalRecord> = {},
+  extra: Partial<WithdrawalBurnFields> = {},
   message: WithdrawalMessage = {},
 ): ActivityItem {
   return {
@@ -66,7 +68,7 @@ export function withdrawal(
         endTime: T0 + 1000,
         l2TxHash: "0xl2",
         ...extra,
-      } as WithdrawalRecord,
+      } as WithdrawalBurnFields,
       { l1TxHash: "0xl1", receivedAmount: parseUnits("9.5", 18).toString(), ...message },
     ),
   }

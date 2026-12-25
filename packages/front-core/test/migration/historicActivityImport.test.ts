@@ -9,9 +9,11 @@ import {
   retiredSipaDeposit,
   TRANSACTIONS_STORAGE_KEY,
   type RetiredDatabase,
-  type WithdrawalRecord,
 } from "../../src/core"
-import { withdrawalRecord } from "../../src/engine/withdrawals/withdrawalRecord"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../src/engine/withdrawals/withdrawalRecord"
 import { createTransfers } from "../../src/engine/transfers/transfers"
 import { createMoveStore } from "../../src/engine/moves/moves"
 import type { SavedSavingsMove } from "../../src/storageMigrations/savingsMoves"
@@ -70,14 +72,14 @@ const deposit = (overrides: Partial<SipaDeposit>): SipaDeposit =>
     ...overrides,
   } as SipaDeposit)
 
-const withdrawal = (overrides: Partial<WithdrawalRecord>): WithdrawalRecord =>
+const withdrawal = (overrides: Partial<WithdrawalBurnFields>): WithdrawalBurnFields =>
   ({
     localId: "w1",
     phase: "done",
     startTime: 1_000,
     amount: "5",
     ...overrides,
-  } as WithdrawalRecord)
+  } as WithdrawalBurnFields)
 
 const cursorKey = (networkId: string) => `@obsidion/transfer-scan/cursor/v1/${networkId}/${ACCOUNT}`
 
@@ -88,7 +90,7 @@ function database(
   o: {
     rows?: Transaction[]
     deposits?: SipaDeposit[]
-    withdrawals?: WithdrawalRecord[]
+    withdrawals?: WithdrawalBurnFields[]
     savingsMoves?: Partial<SavedSavingsMove>[]
     scanned?: string[]
     extra?: Record<string, string>

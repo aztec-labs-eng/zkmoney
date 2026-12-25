@@ -11,7 +11,7 @@ import {
   type SipaDeposits,
   type Transaction,
   type Transfers,
-  type WithdrawalRecord,
+  type WithdrawalBurnFields,
   type Withdrawals,
 } from "@obsidion/front-core"
 import { contactActivity } from "../../src/flows/feedSources"
@@ -24,7 +24,7 @@ describe("contactActivity", () => {
     const where = vi.fn(() => memoryStore(set([row("a"), row("b")])))
     const requests = [{ id: "r1" }] as PaymentRequest[]
     const deposits = [{ sipaAddress: "0xd" }] as unknown as SipaDeposit[]
-    const burns = [withdrawalRecord({ localId: "w1" } as WithdrawalRecord)]
+    const burns = [withdrawalRecord({ localId: "w1" } as WithdrawalBurnFields)]
     const sources = contactActivity(
       { where } as unknown as Transfers,
       { transfers: memoryStore(set([row("b"), row("c")])) },

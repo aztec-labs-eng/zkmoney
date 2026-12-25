@@ -6,7 +6,10 @@ import { describe, expect, it } from "vitest"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
 import type { WithdrawalPhase, WithdrawalRecord } from "../../../src/core/services/bridge/types"
-import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
 import type { MoveQuote, MoveRecord } from "../../../src/engine/moves/moveTransition"
 import type { Transaction } from "../../../src/types/transactions"
 import { arrivingFunds } from "../../../src/engine/feed/activityFeed"
@@ -33,7 +36,7 @@ const migration = (phase: WithdrawalPhase): WithdrawalRecord =>
     tokenSymbol: "DAI",
     phase,
     startTime: 1_000,
-  } as WithdrawalRecord)
+  } as WithdrawalBurnFields)
 
 const quote = (out: bigint): MoveQuote => ({
   routed: out,
@@ -81,7 +84,7 @@ const moveBurn = (phase: WithdrawalPhase = "l2_mined"): WithdrawalRecord =>
     tokenSymbol: "DAI",
     phase,
     startTime: 1_000,
-  } as WithdrawalRecord)
+  } as WithdrawalBurnFields)
 const mined = [moveBurn()]
 
 const claim = (status: Transaction["status"], action: string = PaylinkActionEnum.CLAIM) =>

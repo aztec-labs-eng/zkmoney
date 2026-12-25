@@ -30,7 +30,7 @@ const burnFields: OnNetwork<WithdrawalBurnFields> = {
   phase: "submitting",
   startTime: 1_000,
 }
-const withdrawal = (over: Partial<WithdrawalRecord> = {}): OnNetwork<WithdrawalRecord> =>
+const withdrawal = (over: Partial<WithdrawalBurnFields> = {}): OnNetwork<WithdrawalRecord> =>
   withdrawalRecord({ ...burnFields, ...over })
 
 /** A blob as older builds wrote it: one object, keyed by lowercase localId. */

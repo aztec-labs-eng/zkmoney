@@ -1,4 +1,4 @@
-import { withdrawalRecord, type WithdrawalRecord } from "@obsidion/front-core"
+import { withdrawalRecord, type WithdrawalBurnFields } from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import {
@@ -13,7 +13,7 @@ const DEPS = {} as RescanDeps
 const MAIN: RescanToken = { tokenService: {} as RescanToken["tokenService"] }
 const SAVINGS: RescanToken = { ...MAIN, tuple: { l2Token: "0xsavings" } as RescanToken["tuple"] }
 type TokenRescan = NonNullable<Parameters<typeof rescanWithdrawals>[1]>
-const record = (id: string) => withdrawalRecord({ localId: id } as WithdrawalRecord)
+const record = (id: string) => withdrawalRecord({ localId: id } as WithdrawalBurnFields)
 
 /** A scan that answers from `outcomes` in turn, per token, and counts its calls. */
 function scanner(outcomes: Record<string, Array<"ok" | "fail" | "skip">>) {

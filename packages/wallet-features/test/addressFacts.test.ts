@@ -16,6 +16,7 @@ import {
   type Lookup,
   type QueryState,
   type SipaDeposit,
+  type WithdrawalBurnFields,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
 import {
@@ -43,8 +44,8 @@ const cl = (nonce = 0, balance = 0n, code = "0x") => ({
 const down = () => vi.fn().mockRejectedValue(new Error("rpc down"))
 const allDown = () => ({ getTransactionCount: down(), getBalance: down(), getCode: down() })
 
-const rec = (extra: Partial<WithdrawalRecord> = {}) =>
-  withdrawalRecord({ recipient: TARGET, phase: "done", ...extra } as WithdrawalRecord)
+const rec = (extra: Partial<WithdrawalBurnFields> = {}) =>
+  withdrawalRecord({ recipient: TARGET, phase: "done", ...extra } as WithdrawalBurnFields)
 
 type ContactExtra = Partial<Pick<Contact, "address" | "addressKind">> & {
   deletedAt?: number

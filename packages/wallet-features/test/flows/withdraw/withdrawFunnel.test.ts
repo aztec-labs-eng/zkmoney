@@ -4,11 +4,12 @@ import {
   memoryBackend,
   openDatabase,
   withdrawalRecord,
+  type WithdrawalBurnFields,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
 import { reportWithdrawFunnel } from "../../../src/flows/withdraw/withdrawReports"
 
-function record(over: Partial<WithdrawalRecord>): WithdrawalRecord {
+function record(over: Partial<WithdrawalBurnFields>): WithdrawalRecord {
   return withdrawalRecord({
     localId: "wdraw_a",
     recipient: "0x1111111111111111111111111111111111111111",
@@ -19,7 +20,7 @@ function record(over: Partial<WithdrawalRecord>): WithdrawalRecord {
     startTime: 1_000,
     phaseEnteredAt: 61_000,
     ...over,
-  } as WithdrawalRecord)
+  } as WithdrawalBurnFields)
 }
 describe("reportWithdrawFunnel", () => {
   it("reports each phase once, across a reload and two reports at once", async () => {

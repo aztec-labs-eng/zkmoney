@@ -225,7 +225,7 @@ describe("recentContacts", () => {
       phase: "done",
       startTime: 10,
     }
-    const withdrawal = (overrides: Partial<WithdrawalRecord> = {}): WithdrawalRecord =>
+    const withdrawal = (overrides: Partial<WithdrawalBurnFields> = {}): WithdrawalRecord =>
       withdrawalRecord({ ...burnFields, ...overrides })
     const earlier = row("earlier", { address: "0xabc", addressKind: "ethereum-l1" })
     const completed = row("completed", { address: "0xdef", addressKind: "ethereum-l1" })

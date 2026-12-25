@@ -3,7 +3,10 @@ import type { MoveRecord } from "../../src/engine/moves/moveTransition"
 import type { UpgradeBatchItem } from "../../src/core/migration/upgradeActivity"
 import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWithdrawalStorage"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
-import { withdrawalRecord } from "../../src/engine/withdrawals/withdrawalRecord"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../src/engine/withdrawals/withdrawalRecord"
 import type { BridgeInRecord } from "../../src/core/services/crossChain/types"
 import type { SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
 import type { BackupRotationRecord } from "../../src/engine/backup/backupRotations"
@@ -76,7 +79,7 @@ export const deposit = (over: Partial<SipaDeposit> = {}): SipaDeposit =>
     ...over,
   } as SipaDeposit)
 
-export const burn = (over: Partial<WithdrawalRecord> = {}): WithdrawalRecord =>
+export const burn = (over: Partial<WithdrawalBurnFields> = {}): WithdrawalRecord =>
   withdrawalRecord({
     localId: "w1",
     recipient: addr("e1"),
@@ -86,7 +89,7 @@ export const burn = (over: Partial<WithdrawalRecord> = {}): WithdrawalRecord =>
     startTime: NOW - 4 * HOUR,
     endTime: NOW - 4 * HOUR,
     ...over,
-  } as WithdrawalRecord)
+  } as WithdrawalBurnFields)
 
 export const ada: ContactRow = {
   id: "ada",
