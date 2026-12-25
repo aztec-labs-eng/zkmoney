@@ -141,6 +141,20 @@ describe("a withdrawal whose burn a node answered dropped", () => {
     expect(landed).toEqual(await landedAfter(TxStatus.PENDING, restarts))
   })
 
+  it("lands when the answer was asked for before its expiry and read after it", async () => {
+    const { chain, device } = await sentBurn(SAVED, DROPPED)
+    chain.receipt = async () => {
+      chain.now = EXPIRY_ENDS + 1
+      return DROPPED
+    }
+    await device.pass()
+    expect(await device.record()).toMatchObject(WAITS)
+
+    chain.receipt = async () => MINED
+    await device.pass()
+    expect(await device.record()).toMatchObject({ phase: "awaiting_proven" })
+  })
+
   it("stays mined when the answer that would end it comes after it mined", async () => {
     const { chain, device } = await sentBurn({}, DROPPED)
     chain.now = LIFE_ENDS + 1

@@ -391,9 +391,11 @@ export function withdrawalStepper(
     if (record.phase === "submitting") {
       // Mining publishes the hash before sendTx; don't race the flow that sends it.
       if (record.operationId && live.get().has(record.operationId)) return
+      // The answer is as old as the request: a suspended tab can read it long after.
+      const askedAt = now()
       const receipt = await node.getTxReceipt(txHash)
       if (isFailedSubmission(receipt)) {
-        if (droppedMayLand(record, receipt, now())) return
+        if (droppedMayLand(record, receipt, askedAt)) return
         await store.apply(record.localId, {
           type: "submissionFailed",
           failure: {
