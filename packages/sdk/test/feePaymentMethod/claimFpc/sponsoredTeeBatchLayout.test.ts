@@ -17,6 +17,10 @@ import { buildPlainWithdrawal } from "@obsidion/app-client/executors/plain_withd
 import { encodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
 
 import { buildSponsoredTeeOperation } from "../../../src/services/tee/sponsoredTeeOperation.js"
+import {
+  buildTeeBatchCalls,
+  simulationFinalizationData,
+} from "../../../src/services/tee/teeOperation.js"
 import { withdrawalRecoveryChunks } from "../../../src/oxide/withdrawal/plainWithdrawal.js"
 import {
   KIND_BY_ADDRESS,
@@ -277,8 +281,9 @@ describe("buildSponsoredTeeOperation plain withdrawals", () => {
   })
 
   describe("in one call, whose items each carry a request builder too", () => {
+    const itemBroadcast = finalizationRequestCallFor(finalizationRequest)
     const batchOf = (over: object) => {
-      const itemRequest = vi.fn(finalizationRequestCallFor(finalizationRequest))
+      const itemRequest = vi.fn(itemBroadcast)
       const items = [400n, 600n].map((amount) => ({
         ...buildPlainWithdrawal({
           from: addr(2),
@@ -298,17 +303,15 @@ describe("buildSponsoredTeeOperation plain withdrawals", () => {
         executor,
         userPayload,
         withdrawals: items,
+        finalizationRequest,
         ...over,
       }
-      return { batch, items, itemRequest }
+      return { batch, itemRequest }
     }
 
     it("broadcasts every request in the batch's one call, and none by itself", async () => {
       sponsorSpy.mockClear()
-      const batchRequest = vi.fn((data: { amount: bigint }[]) => [
-        interaction(`broadcast_batch_of_${data.length}`),
-      ])
-      const { batch, items, itemRequest } = batchOf({ buildFinalizationRequestCalls: batchRequest })
+      const { batch, itemRequest } = batchOf({})
       await build({
         operations: [batch],
         buildOperationCall: () => interaction("withdraw_batch"),
@@ -318,41 +321,53 @@ describe("buildSponsoredTeeOperation plain withdrawals", () => {
       expect(innerCalls.map(({ name }) => name)).toEqual([
         "authorize_intents",
         "withdraw_batch",
-        `broadcast_batch_of_${items.length}`,
+        "broadcast_finalization_request",
       ])
-      expect(batchRequest.mock.calls[0]![0].map(({ amount }) => amount)).toEqual(
-        items.map(({ amount }) => amount),
-      )
       expect(itemRequest).not.toHaveBeenCalled()
     })
 
     it.each([
-      ["has no builder for the batch", {}, /must broadcast its finalization request$/],
+      ["does not say where to broadcast", { finalizationRequest: undefined }],
       [
-        "answers with a call for each",
-        { buildFinalizationRequestCalls: (data: unknown[]) => data.map(() => interaction("one")) },
-        /finalization requests in one call/,
+        "answers with a request for its first withdrawal alone",
+        {
+          buildFinalizationRequestCalls: (data: Parameters<typeof itemBroadcast>) => [
+            itemBroadcast(data[0]),
+          ],
+        },
       ],
-      [
-        "answers with no call",
-        { buildFinalizationRequestCalls: () => [] },
-        /finalization requests in one call/,
-      ],
-    ])("refuses one that %s, with nothing built", async (_, over, reason) => {
+    ])("refuses one that %s, with nothing built", async (_, over) => {
       sponsorSpy.mockClear()
       const { batch, itemRequest } = batchOf(over)
-      await expect(build({ operations: [batch] })).rejects.toThrow(reason)
+      await expect(build({ operations: [batch] })).rejects.toThrow(
+        /must broadcast its finalization request$/,
+      )
       expect(sponsorSpy).not.toHaveBeenCalled()
       expect(itemRequest).not.toHaveBeenCalled()
     })
+  })
 
-    it("refuses one that answers with no call, beside one that answers with two", async () => {
-      const calls = (count: number) =>
-        batchOf({ buildFinalizationRequestCalls: () => Array(count).fill(interaction("one")) })
-      await expect(build({ operations: [calls(2).batch, calls(0).batch] })).rejects.toThrow(
-        /finalization requests in one call/,
-      )
-    })
+  const burn = withdrawOp()
+  it.each([
+    ["more than they burn", [burn], [burn, burn], /1 withdrawal\(s\) got 2 finalization data/],
+    ["less than they burn", [burn, burn], [burn], /2 withdrawal\(s\) got 1 finalization data/],
+    [
+      "another amount than they burn",
+      [burn],
+      [{ ...burn, amount: burn.amount + 1n }],
+      /data 0 does not match its withdrawal/,
+    ],
+  ])("refuses operations whose declaration is of %s", async (_, operations, declared, reason) => {
+    const batch = buildTeeBatchCalls({
+      tokenContract: { address: addr(3) },
+      operations,
+      buildOperationCall: () => interaction("withdraw"),
+      capsules: [],
+      teeUnsignedInteractions: [],
+      declared,
+      finalizationData: simulationFinalizationData(declared as never),
+    } as never)
+    await expect(batch).rejects.toThrow(reason)
   })
 
   it("checks the withdrawals an outer call declares", async () => {

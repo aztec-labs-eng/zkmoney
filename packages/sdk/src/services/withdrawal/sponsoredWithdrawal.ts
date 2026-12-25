@@ -5,17 +5,14 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { MAX_L1_OPERATIONS_PER_BATCH } from "@obsidion/app-client/broadcaster_calls.js"
-import { buildFinalizationRequestBatchCall } from "@obsidion/app-client/withdrawal_finalization_request.js"
 import type { ContractService } from "@obsidion/contracts"
-import {
-  type WithdrawBatchOperation,
-  getMaxBatchWithdrawals,
-} from "@oxide/oxide-client/l2_operations.js"
+import { getMaxBatchWithdrawals } from "@oxide/oxide-client/l2_operations.js"
 import {
   type ClaimFpcPolicy,
   claimFpcPolicySponsorsAnyCall,
 } from "../../feePaymentMethod/claimFpc/claimSponsoredCall.js"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import type { WithdrawBatchOperation } from "../../oxide/token/l2_operations.js"
 import type {
   PlainWithdrawalContext,
   WithdrawOperation,
@@ -120,9 +117,7 @@ export function planSettledWithdrawal(
         proverTip,
         recoveryMemo,
       })),
-      buildFinalizationRequestCalls: (finalizationData) => [
-        buildFinalizationRequestBatchCall(settlement.finalizationRequest, finalizationData),
-      ],
+      finalizationRequest: settlement.finalizationRequest,
     },
     plainWithdrawal,
   }

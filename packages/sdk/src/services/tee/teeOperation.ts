@@ -21,10 +21,7 @@ import {
 } from "@oxide/oxide-client/capsules.js"
 import type { Timeouts } from "@oxide/oxide-client/enclave_transport.js"
 import { FleetSigner } from "@oxide/oxide-client/fleet_signer.js"
-import {
-  buildFinalizationRequestCalls,
-  withdrawalsOfOperation,
-} from "@oxide/oxide-client/l2_operations.js"
+import { buildFinalizationRequestCalls } from "@oxide/oxide-client/l2_operations.js"
 import { assertProvenTxCarriesSignOutput } from "@oxide/oxide-client/signed_effects.js"
 import {
   assertFinalizationDataMatches,
@@ -227,9 +224,9 @@ export type OperationCallBuilder = (
 /**
  * The calls of one pass, one per operation. `tail` holds the unsigned interactions and then the
  * finalization requests, one call for each token call that withdraws: a `withdraw_batch` broadcasts
- * all of its requests in that one. Throws unless they cover every withdrawal. `finalizationData[k]`
- * belongs to declared withdrawal `k`; the token reads its recovery chunks from capsules, which
- * every operation call carries.
+ * all of its requests in that one. Throws unless they cover every withdrawal of `operations`.
+ * `finalizationData[k]` belongs to declared withdrawal `k`; the token reads its recovery chunks
+ * from capsules, which every operation call carries.
  */
 export async function buildTeeBatchCalls(args: {
   tokenContract: Contract
@@ -253,15 +250,12 @@ export async function buildTeeBatchCalls(args: {
   ]
   const operationCalls = args.operations.map((op) => buildOperationCall(op, capsules))
   assertFinalizationDataMatches(declared, finalizationData)
-  const unread = [...finalizationData]
-  const finalizationRequests = tokenOperationsOf(args.operations).flatMap((op) => {
-    const data = unread.splice(0, withdrawalsOfOperation(op).length)
-    const calls = buildFinalizationRequestCalls([op], data)
-    if (data.length > 0 && calls.length !== 1) {
-      throw new Error("A withdrawal must broadcast its finalization requests in one call")
-    }
-    return calls
-  })
+  const tokenOperations = tokenOperationsOf(args.operations)
+  const finalizationRequests = buildFinalizationRequestCalls(tokenOperations, finalizationData)
+  const withdrawing = tokenOperations.filter(({ kind }) => kind !== "transfer")
+  if (finalizationRequests.length !== withdrawing.length) {
+    throw new Error("Every withdrawal must broadcast its finalization request")
+  }
   return { operationCalls, tail: [...args.teeUnsignedInteractions, ...finalizationRequests] }
 }
 
@@ -401,7 +395,7 @@ export async function signTeeBatch(args: {
  * gas pricing of the finalize delta (see `obsidion/stagedExecution.ts`).
  *
  * For the `Operation` variants this helper batches (`transfer` / `withdraw` /
- * `outerCall`), see the canonical type definition at
+ * `withdrawBatch` / `outerCall`), see the canonical type definition at
  * `src/oxide/token/l2_operations.ts` — in particular the `outerCall` JSDoc, which
  * documents the cross-contract dispatch contract (no `from` field,
  * `additionalScopes` for outer-contract-owned notes, etc.).
