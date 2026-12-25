@@ -331,6 +331,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     page: deps.page,
     withdrawalTracker: withdrawalTracker({
       wallet,
+      db,
       store: withdrawals,
       operations,
       rails: () => deps.page.chain.withdrawalRails().ready(),

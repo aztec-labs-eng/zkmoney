@@ -23,7 +23,7 @@ import { reorgEvents, reorgFailedId } from "../../../src/engine/notifications/no
 import type { NotificationEvent } from "../../../src/engine/notifications/notifications"
 import { loadRecords } from "../../../src/engine/store/persistentStore"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
-import { withdrawalMessageFields } from "../../../src/engine/withdrawals/withdrawalMessage"
+import { burnSeen } from "../../../src/engine/withdrawals/withdrawalMessageEvents"
 import type { ReorgTxReceiptLike } from "../../../src/core/services/chain/receiptTypes"
 import type { TokenInTxService } from "../../../src/types"
 import type { OnNetwork } from "../../../src/types/networkStamp"
@@ -732,10 +732,8 @@ describe("reorgPass withdrawal burns", () => {
   /** One mined withdrawal and a pass over it on a hand-driven clock. */
   async function setupWithdrawal(opts: { networkId?: string } = {}) {
     const base = setup()
-    const withdrawals = createWithdrawals({
-      db: openDatabase(memoryBackend()),
-      now: () => Date.now(),
-    })
+    const db = openDatabase(memoryBackend())
+    const withdrawals = createWithdrawals({ db, now: () => Date.now() })
     const seed = withdrawalRecord({
       localId: "wdraw_1",
       recipient: "0x" + "11".repeat(20),
@@ -761,7 +759,7 @@ describe("reorgPass withdrawal burns", () => {
     }
     const record = async () => (await withdrawals.get("wdraw_1"))!
     const alerts = async () => bell(Date.now(), [], await withdrawals.all())
-    return { ...base, deps, withdrawals, clock, record, alerts, reorg: passOver(deps) }
+    return { ...base, deps, db, withdrawals, clock, record, alerts, reorg: passOver(deps) }
   }
 
   it("a first dropped answer leaves the withdrawal tracking", async () => {
@@ -969,6 +967,8 @@ describe("reorgPass withdrawal burns", () => {
     ["pending", { status: "pending" }],
   ] as const)("a released withdrawal whose burn reads %s raises nothing", async (_, receipt) => {
     const { chain, alerts, reorg, withdrawals, clock, record } = await setupWithdrawal()
+    const read = { withdrawalId: undefined, ...burnSeen(await record()) }
+    await withdrawals.apply("wdraw_1", { type: "messageReleased", ...read })
     await withdrawals.apply("wdraw_1", { type: "patch", fields: { phase: "swapping" } })
     const released = await record()
     chain.script(BURN, receipt)
@@ -1037,19 +1037,18 @@ describe("reorgPass withdrawal burns", () => {
   })
 
   it("a revived withdrawal advances on the tracker's next tick", async () => {
-    const { chain, reorg, withdrawals, record } = await setupWithdrawal()
+    const { chain, reorg, db, withdrawals, record } = await setupWithdrawal()
     await withdrawals.apply("wdraw_1", {
-      type: "patch",
-      fields: {
-        phase: "l2_mined",
-        ...withdrawalMessageFields({ withdrawalId: `0x${"77".repeat(32)}` }),
-      },
+      type: "bound",
+      identities: [{ withdrawalId: `0x${"77".repeat(32)}` }],
+      ...burnSeen(await record()),
     })
     await withdrawals.apply("wdraw_1", { type: "demoted", droppedBurn: true })
     chain.script(BURN, INCLUDED)
     const pass = withdrawalStepper(
       withdrawals,
       {
+        db,
         node: { getTxReceipt: async () => INCLUDED } as unknown as WithdrawalTrackerNode,
         finalizationReader: { isSpent: async () => false, resolveL1TxHash: async () => undefined },
         deployment: { portal: `0x${"aa".repeat(20)}`, l2Token: `0x${"bb".repeat(32)}` },

@@ -78,7 +78,12 @@ import type {
   WithdrawalPhase,
   WithdrawalRecord,
 } from "../../core/services/bridge/types"
-import { withdrawalMessageFacts, withdrawalMessageFields } from "./withdrawalMessage"
+import {
+  withdrawalMessageFacts,
+  withdrawalMessages,
+  type MessageOutcome,
+} from "./withdrawalMessage"
+import { burnSeen, type BurnSeen } from "./withdrawalMessageEvents"
 import {
   droppedMayLand,
   isAtLeastProven,
@@ -116,9 +121,8 @@ export interface BurnTx {
 }
 
 /**
- * Saves a burn's hash on its withdrawal and, when `operations` is given, on its operation too. A
- * burn that makes one withdrawal saves its finalization request, and every burn its expiry; a new
- * hash drops an older one's.
+ * Saves a burn's hash on its withdrawal and, when `operations` is given, on its operation too. It
+ * throws where either refuses it, so neither is ever stamped alone and nothing is sent.
  */
 async function stampRecord(
   store: Withdrawals,
@@ -129,24 +133,11 @@ async function stampRecord(
   w?: Write,
   tx?: BurnTx,
 ): Promise<void> {
-  if (!(await store.get(localId, w)))
-    throw new WalletError("invariant", `withdrawal: no record ${localId} to stamp`)
-  const requests = tx?.finalizationRequests
-  await store.apply(
-    localId,
-    {
-      type: "patch",
-      fields: {
-        phase: "submitting",
-        l2TxHash: txHash as Hex,
-        ...withdrawalMessageFields({
-          finalizationRequest: requests?.length === 1 ? requests[0] : undefined,
-        }),
-        expiresAtMs: tx?.expiresAtMs,
-      },
-    },
-    w,
-  )
+  const { finalizationRequests, expiresAtMs } = tx ?? {}
+  const l2TxHash = txHash as Hex
+  const event = { type: "stamped", l2TxHash, finalizationRequests, expiresAtMs } as const
+  if (!(await store.apply(localId, event, w)))
+    throw new WalletError("invariant", `withdrawal: no submitting record ${localId} to stamp`)
   if (!operations) return
   if (!operationId || !(await operations.apply(operationId, { type: "sent", txHash }, w)))
     throw new WalletError("invariant", `withdrawal: no operation ${operationId} to stamp`)
@@ -175,6 +166,14 @@ export function trackWithdrawalSubmission(
   const stampIn = (txHash: string, w?: Write, tx?: BurnTx): Promise<void> =>
     stampRecord(store, localId, operationId, own?.operations, txHash, w, tx)
   return {
+    /**
+     * The burn as its record holds it, whoever saved its hash. A flow reads it as the send ends,
+     * before what else it reads of the burn, and its result names it.
+     */
+    async seen(): Promise<BurnSeen> {
+      const { l2TxHash, reorgEpoch } = (await store.get(localId)) ?? {}
+      return { l2TxHash, reorgEpoch }
+    },
     /** The hash emitted at the submit boundary; undefined until then. */
     get txHash() {
       return submission.txHash
@@ -209,20 +208,7 @@ export async function revivePendingWithdrawal(
   await store.ready
   const record = await store.byHash(txHash)
   if (!record || record.phase !== "failed") return record ?? null
-  const revived = await store.apply(record.localId, {
-    type: "patch",
-    fields: {
-      phase: "submitting",
-      failure: undefined,
-      endTime: undefined,
-      droppedBurn: undefined,
-      burnDroppedAt: undefined,
-      // The tracker derives these again from the burn's receipt, which moves it on to mined.
-      ...withdrawalMessageFields({ withdrawalId: undefined }),
-      blockNumber: undefined,
-      reorgEpoch: record.reorgEpoch,
-    },
-  })
+  const revived = await store.apply(record.localId, { type: "stillPending", ...burnSeen(record) })
   return revived ?? record
 }
 
@@ -266,6 +252,8 @@ export interface TrackerRails {
 }
 
 export interface TrackerWiring extends TrackerRails {
+  /** The database the withdrawals are in. */
+  db: Database
   node: WithdrawalTrackerNode
   /** The operations a flow in this page runs: their `submitting` records are the flow's. */
   live: ReadonlyStore<ReadonlySet<string>>
@@ -299,6 +287,7 @@ export function withdrawalStepper(
   now: () => number,
 ): () => Promise<void> {
   const {
+    db,
     node,
     live,
     finalizationReader,
@@ -320,6 +309,37 @@ export function withdrawalStepper(
     if (!record) throw new WalletError("invariant", `withdrawal: no record for ${keyOrHash}`)
     return record
   }
+
+  /** Keeps what a read found of the release of the record's one message. */
+  const keepOutcome = (
+    record: WithdrawalRecord,
+    found: Omit<MessageOutcome, "kind">,
+    w?: Write,
+  ) => {
+    const { withdrawalId } = withdrawalMessageFacts(record)
+    const outcome = { kind: "unknown", ...found } as const
+    const event = { type: "messageOutcome", withdrawalId, outcome, ...burnSeen(record) } as const
+    return store.apply(record.localId, event, w)
+  }
+
+  /**
+   * `fields` and what was read of the release they rest on, in one commit: no crash leaves one
+   * without the other. Undefined, with nothing saved, once the record moved past what was read.
+   */
+  const settle = (
+    record: WithdrawalRecord,
+    fields: WithdrawalPatch,
+    found?: Omit<MessageOutcome, "kind">,
+  ): Promise<WithdrawalRecord | undefined> =>
+    db.write(async (w) => {
+      const { localId, reorgEpoch } = record
+      const event = { type: "patch", fields: { ...fields, reorgEpoch } } as const
+      const patched = await store.apply(localId, event, w)
+      if (!patched || !found) return patched
+      const kept = await keepOutcome(record, found, w)
+      if (!kept) throw new WalletError("invariant", `withdrawal: ${localId} refused its release`)
+      return kept
+    })
 
   const advancePhase = (record: WithdrawalRecord, phase: WithdrawalPhase) =>
     patch(record.l2TxHash!, { phase, phaseEnteredAt: now(), reorgEpoch: record.reorgEpoch })
@@ -374,12 +394,13 @@ export function withdrawalStepper(
       const receipt = await node.getTxReceipt(txHash)
       if (isFailedSubmission(receipt)) {
         if (droppedMayLand(record, receipt, now())) return
-        await patch(record.localId, {
-          phase: "failed",
+        await store.apply(record.localId, {
+          type: "submissionFailed",
           failure: {
             code: "withdrawal.dropped",
             ...(receipt.error ? { detail: receipt.error } : {}),
           },
+          ...burnSeen(record),
         })
         return
       }
@@ -399,15 +420,19 @@ export function withdrawalStepper(
           type: "mined",
           l2TxHash,
           blockNumber: receipt.blockNumber,
+          reorgEpoch: record.reorgEpoch,
         })
-        record = mined ?? record
+        if (!mined) return // the burn moved meanwhile: the next pass reads it as it stands
+        record = mined
       }
       if (!derivedId) return // no withdrawal log yet — defer
-      record = await patch(l2TxHash, {
-        phase: record.phase,
-        ...withdrawalMessageFields({ withdrawalId: derivedId }),
-        reorgEpoch: record.reorgEpoch,
+      const bound = await store.apply(l2TxHash, {
+        type: "bound",
+        identities: [{ withdrawalId: derivedId }],
+        ...burnSeen(record),
       })
+      if (!bound) return
+      record = bound
     }
 
     if (record.phase === "l2_mined" || record.phase === "awaiting_proven") {
@@ -422,10 +447,22 @@ export function withdrawalStepper(
 
     if (record.phase === "finalizing_l1") {
       const withdrawalId = withdrawalMessageFacts(record).withdrawalId!
-      const spent = await reader.isSpent(withdrawalId)
-      if (!spent) {
-        await store.apply(l2TxHash, { type: "unspent", reorgEpoch: record.reorgEpoch })
+      const known = withdrawalMessages(record)[0].released
+      // Read on every attempt: a release an L1 reorg took away stays on its message, and settles
+      // nothing until L1 shows one again.
+      if (!(await reader.isSpent(withdrawalId))) {
+        if (!known) await store.apply(l2TxHash, { type: "unspent", reorgEpoch: record.reorgEpoch })
         return
+      }
+      // Saved before the reads below, which can fail: no reorg may take back what L1 released.
+      if (!known) {
+        const released = await store.apply(l2TxHash, {
+          type: "messageReleased",
+          withdrawalId,
+          ...burnSeen(record),
+        })
+        if (!released) return
+        record = released
       }
       // The release tx. The search starts at the burn's time, unless a rebuild stamped its own
       // clock there: a release before that would be missed, so the reader's own look-back stands.
@@ -464,22 +501,22 @@ export function withdrawalStepper(
         phase === "swapping"
           ? undefined
           : (l1TxHash && (await reader.l1TxTimestampMs?.(l1TxHash))) || rebuiltSettledAt(record)
-      const released = await patch(l2TxHash, {
-        phase,
-        phaseEnteredAt: now(),
-        ...withdrawalMessageFields({
-          l1TxHash,
-          ...(received === undefined ? {} : { receivedAmount: received.toString() }),
-        }),
-        ...(recovery ? { recoveryTxHash: l1TxHash, recoveryTarget: recovery.recipient } : {}),
-        ...(endTime === undefined ? {} : { endTime }),
-        ...(gas === undefined
-          ? {}
-          : { stablecoinPayout: { ...payout!, gasDelivered: gas.toString() } }),
-        failure: undefined,
-        reorgEpoch: record.reorgEpoch,
-      })
-      if (released.phase === "swapping") await stepSwap(released)
+      const payment = received === undefined ? {} : { payout: received.toString() }
+      const settled = await settle(
+        record,
+        {
+          phase,
+          phaseEnteredAt: now(),
+          ...(recovery ? { recoveryTxHash: l1TxHash, recoveryTarget: recovery.recipient } : {}),
+          ...(endTime === undefined ? {} : { endTime }),
+          ...(gas === undefined
+            ? {}
+            : { stablecoinPayout: { ...payout!, gasDelivered: gas.toString() } }),
+          failure: undefined,
+        },
+        l1TxHash && { l1TxHash, ...payment },
+      )
+      if (settled?.phase === "swapping") await stepSwap(settled)
       return
     }
 
@@ -487,6 +524,7 @@ export function withdrawalStepper(
       await stepSwap(record)
     } else if (record.phase === "bridging") {
       const anchored = await anchoredBridge(record)
+      if (!anchored) return // the burn moved meanwhile: the next pass reads it as it stands
       await (anchored.phase === "swapping" ? stepSwap(anchored) : stepBridge(anchored))
     }
   }
@@ -496,9 +534,11 @@ export function withdrawalStepper(
    * the window left it: that run may be a stranger's, so the run after the release replaces it.
    * The reader's windows can miss a run long after an old release, so the kept run's own tx is read
    * too. With no run after the release in either, the record drops the run it kept and watches its
-   * escrow again.
+   * escrow again. Undefined when the record moved while L1 was read.
    */
-  const anchoredBridge = async (record: WithdrawalRecord): Promise<WithdrawalRecord> => {
+  const anchoredBridge = async (
+    record: WithdrawalRecord,
+  ): Promise<WithdrawalRecord | undefined> => {
     const factory = escrowLeg(record)?.factory ?? record.swapEscrowFactory
     if (escrowRelease(record) || !swapEscrowReader || !record.swapEscrow || !factory) return record
     const at = await readRelease(record)
@@ -510,12 +550,12 @@ export function withdrawalStepper(
         : (await swapEscrowReader.logsIn(record.swapExecuteTxHash, factory, record.swapEscrow))
             .executed
     const run = found ?? (kept && loggedBefore(at, kept) ? kept : undefined)
-    return patch(record.l2TxHash!, {
-      ...(run ? { phase: record.phase } : { phase: "swapping", phaseEnteredAt: now() }),
-      ...withdrawalMessageFields({ releasedIn: keptRelease(at) }),
+    const fields = {
+      ...(run ? { phase: record.phase } : { phase: "swapping" as const, phaseEnteredAt: now() }),
       swapExecuteTxHash: run?.txHash,
-      reorgEpoch: record.reorgEpoch,
-    })
+    }
+    // Saved with its run: a record that holds its release's place never checks its run again.
+    return settle(record, fields, { releasedIn: keptRelease(at) })
   }
 
   /** A bridge-out's deposit, once its escrow ran: filled on the other chain, or refunded to the escrow. */
@@ -559,11 +599,7 @@ export function withdrawalStepper(
     if (kept) return kept
     const at = await readRelease(record)
     if (!at) return undefined
-    await patch(record.l2TxHash!, {
-      phase: record.phase,
-      ...withdrawalMessageFields({ releasedIn: keptRelease(at) }),
-      reorgEpoch: record.reorgEpoch,
-    })
+    await keepOutcome(record, { releasedIn: keptRelease(at) })
     return at
   }
 
@@ -694,6 +730,8 @@ export function withdrawalStepper(
 
 export interface WithdrawalTrackerDeps {
   wallet: Service<Pick<ObsidionWallet, "node">>
+  /** The database `store` is in. */
+  db: Database
   store: Withdrawals
   operations: Pick<Operations, "live">
   /** The manifest's withdrawal rails; null where it has none. */
@@ -706,7 +744,7 @@ export interface WithdrawalTrackerDeps {
  * keeps advancing with nobody watching.
  */
 export function withdrawalTracker(deps: WithdrawalTrackerDeps): Task {
-  const { wallet, store, rails, now } = deps
+  const { wallet, db, store, rails, now } = deps
   let built:
     | { rails: TrackerRails; node: WithdrawalTrackerNode; pass: () => Promise<void> }
     | undefined
@@ -722,7 +760,7 @@ export function withdrawalTracker(deps: WithdrawalTrackerDeps): Task {
       const wired = await within(rails(), "withdrawal rails", { signal })
       if (!wired) return
       if (built?.rails !== wired || built.node !== wallet.node) {
-        const wiring = { ...wired, node: wallet.node, live: deps.operations.live }
+        const wiring = { ...wired, db, node: wallet.node, live: deps.operations.live }
         const pass = withdrawalStepper(store, wiring, now)
         built = { rails: wired, node: wallet.node, pass }
       }

@@ -128,8 +128,7 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
         from: account.getAddress(),
         fee: { paymentMethod: opened.paymentMethod },
         onTxHash: async (hash) => {
-          const fields = { phase: "submitting" as const, l2TxHash: hash as Hex }
-          await withdrawals.apply(localId, { type: "patch", fields })
+          await withdrawals.apply(localId, { type: "stamped", l2TxHash: hash as Hex })
           stamped = hash
         },
       }
@@ -163,8 +162,12 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
         wallet.node.getTxReceipt(TxHash.fromString(stamped)),
       )
       if (!receipt || !isFailedSubmission(receipt)) throw new TxInFlightError(stamped, error)
-      const fields = { phase: "failed" as const, failure: toFailure(error, "withdrawal.failed") }
-      await bestEffort("unknown", withdrawals.apply(localId, { type: "patch", fields }))
+      const failure = toFailure(error, "withdrawal.failed")
+      const seen = { l2TxHash: stamped, reorgEpoch: undefined }
+      await bestEffort(
+        "unknown",
+        withdrawals.apply(localId, { type: "submissionFailed", failure, ...seen }),
+      )
       throw error
     } finally {
       own(operationId, false)

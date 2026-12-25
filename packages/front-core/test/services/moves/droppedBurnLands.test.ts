@@ -69,6 +69,7 @@ async function sentMove(kind: keyof typeof MOVES = "in") {
   const step = withdrawalStepper(
     world.withdrawals,
     {
+      db: world.db,
       node,
       live: memoryStore<ReadonlySet<string>>(new Set()).readonly,
       // The fake L2 token is no field element; only the fake ids read it.

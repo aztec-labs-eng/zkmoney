@@ -4,7 +4,11 @@ import { WalletError } from "@obsidion/core/errors"
 import { ProvingStage } from "@obsidion/core/types"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { TxRejectedError } from "@obsidion/sdk"
-import type { WithdrawalBurnFields } from "@obsidion/front-core"
+import {
+  stampWithdrawal,
+  type WithdrawalBurnFields,
+  type WithdrawalPhase,
+} from "@obsidion/front-core"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { runBurn } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
@@ -14,6 +18,9 @@ import { testPage, closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
 
 const L2_TX = `0x${"2a".repeat(32)}`
+/** The burn as the tracker reads it once a block holds it. */
+const MINED = { type: "mined", l2TxHash: L2_TX, blockNumber: 42 } as const
+const LIFETIME_MS = 3_600_000
 const seed: Omit<WithdrawalBurnFields, "localId" | "operationId"> = {
   recipient: "0x00000000000000000000000000000000000000ee",
   recipientProvenance: "saved-recipient",
@@ -45,7 +52,7 @@ it("keeps a visitor's burn in the visitor's session after a sign-in makes anothe
         burn: async (_record, onTxHash) => {
           await onTxHash(L2_TX)
           await new Promise<void>((resolve) => (mine = resolve))
-          return { txHash: L2_TX, blockNumber: 42 }
+          return { txHash: L2_TX, blockNumber: MINED.blockNumber }
         },
       }),
   )
@@ -56,7 +63,7 @@ it("keeps a visitor's burn in the visitor's session after a sign-in makes anothe
   expect(account.namespace.id).toBe("account-a")
   expect(await visitor.withdrawals.get(record.localId)).toMatchObject({
     l2TxHash: L2_TX,
-    blockNumber: 42,
+    blockNumber: MINED.blockNumber,
   })
   expect(await account.withdrawals.get(record.localId)).toBeUndefined()
 })
@@ -121,55 +128,157 @@ const SKY_MOVE = {
 } as const
 const VAULT_MOVE = { vaultMove: { holdingId: "vault", nonce: NONCE } } as const
 
-it.each([
+/** What the node still answers of a burn, and what the wallet makes of the failure. */
+interface SentBurn {
+  flow: "withdraw" | "savings"
+  /** What the record holds beside a plain withdrawal's fields. */
+  fields?: Partial<WithdrawalBurnFields>
+  /** The backup funding saves its burn's hash itself, not through the stamp `burn` is handed. */
+  ownStamp?: true
+  receipt: { status: TxStatus; executionResult?: TxExecutionResult }
+  /** The tracker sees the burn mined while its receipt is read. */
+  minesMeanwhile?: true
+  thrown: Error
+  phase: WithdrawalPhase
+}
+
+const MOVE = { flow: "savings", fields: SKY_MOVE } as const
+
+it.each<[string, SentBurn]>([
   [
     "leaves a Sky move's burn a node answers dropped to the chain",
-    SKY_MOVE,
-    dropped,
-    DROPPED,
-    "submitting",
+    {
+      ...MOVE,
+      receipt: dropped,
+      thrown: DROPPED,
+      phase: "submitting",
+    },
   ],
   [
     "leaves a vault move's burn a node answers dropped to the chain",
-    VAULT_MOVE,
-    dropped,
-    DROPPED,
-    "submitting",
+    {
+      flow: "savings",
+      fields: VAULT_MOVE,
+      receipt: dropped,
+      thrown: DROPPED,
+      phase: "submitting",
+    },
   ],
-  ["fails a withdrawal's burn a node answers dropped", {}, dropped, DROPPED, "failed"],
-  ["fails a move's burn whose inclusion reverted", SKY_MOVE, reverted, REVERTED, "failed"],
+  [
+    "fails a withdrawal's burn a node answers dropped",
+    {
+      flow: "withdraw",
+      receipt: dropped,
+      thrown: DROPPED,
+      phase: "failed",
+    },
+  ],
+  [
+    "fails a move's burn whose inclusion reverted",
+    {
+      ...MOVE,
+      receipt: reverted,
+      thrown: REVERTED,
+      phase: "failed",
+    },
+  ],
   [
     "fails a move's burn the node refused, which never went out",
-    SKY_MOVE,
-    dropped,
-    REFUSED,
-    "failed",
+    {
+      ...MOVE,
+      receipt: dropped,
+      thrown: REFUSED,
+      phase: "failed",
+    },
   ],
-] as const)("a burn sent past its hash %s", async (_case, kind, receipt, thrown, phase) => {
-  const node = { getTxReceipt: async () => receipt }
+  [
+    "fails a burn its flow stamped whose inclusion reverted",
+    {
+      flow: "withdraw",
+      ownStamp: true,
+      receipt: reverted,
+      thrown: REVERTED,
+      phase: "failed",
+    },
+  ],
+  [
+    "leaves a burn that mined while its receipt was read",
+    {
+      flow: "withdraw",
+      ownStamp: true,
+      receipt: reverted,
+      minesMeanwhile: true,
+      thrown: REVERTED,
+      phase: "l2_mined",
+    },
+  ],
+])("a burn sent past its hash %s", async (_case, sent) => {
+  const node = {
+    getTxReceipt: async () => {
+      if (sent.minesMeanwhile) await session.withdrawals.apply("burn-sent", MINED)
+      return sent.receipt
+    },
+  }
   const session = openTestSession({ auth: {}, wallet: { networkId: "0xnet", node } })
-  const expiresAtMs = Date.now() + 3_600_000
+  const expiresAtMs = session.page.now() + LIFETIME_MS
   const burning = runOperation(
     session,
     flowCancelled(session.page.platform),
-    { operationId: "op-burn", flow: "savings", summary: "25 DAI" },
+    { operationId: "op-burn", flow: sent.flow, summary: "25 DAI" },
     (op) =>
       runBurn({
         op,
         session,
-        record: { ...seed, ...kind },
+        record: { ...seed, ...sent.fields },
         localId: "burn-sent",
         burn: async (_record, onTxHash) => {
-          await onTxHash(L2_TX, { expiresAtMs })
+          if (sent.ownStamp) await stampWithdrawal(session, "burn-sent", L2_TX)
+          else await onTxHash(L2_TX, { expiresAtMs })
           await session.page.prover.turn(async ({ stage }) => {
             stage(ProvingStage.Mining, op.operationId, L2_TX)
           })
-          throw thrown
+          throw sent.thrown
         },
       }),
   )
 
-  if (phase === "submitting") await expect(burning).resolves.not.toHaveProperty("result")
-  else await expect(burning).rejects.toBe(thrown)
-  expect(await session.withdrawals.get("burn-sent")).toMatchObject({ phase, l2TxHash: L2_TX })
+  // One that may still land resolves with no result, and any other failure is the caller's to show.
+  if (sent.phase === "submitting") await expect(burning).resolves.not.toHaveProperty("result")
+  else await expect(burning).rejects.toBe(sent.thrown)
+  expect(await session.withdrawals.get("burn-sent")).toMatchObject({
+    phase: sent.phase,
+    l2TxHash: L2_TX,
+  })
+})
+
+it("a burn the tracker moved on before its flow marks it mined stands, and still reads as mined", async () => {
+  const session = openTestSession({ auth: {}, wallet: { networkId: "0xnet", node: {} } })
+  const { withdrawals } = session
+  const { result } = await runOperation(
+    session,
+    flowCancelled(session.page.platform),
+    { operationId: "op-burn", flow: "withdraw", summary: "25 DAI" },
+    (op) =>
+      runBurn({
+        op,
+        session,
+        record: seed,
+        localId: "burn-sent",
+        burn: async (_record, onTxHash) => {
+          await onTxHash(L2_TX)
+          return { txHash: L2_TX, blockNumber: MINED.blockNumber }
+        },
+        minedFigures: async () => {
+          await withdrawals.apply("burn-sent", MINED)
+          await withdrawals.apply("burn-sent", {
+            type: "patch",
+            fields: { phase: "awaiting_proven" },
+          })
+          return undefined
+        },
+      }),
+  )
+
+  expect(result).toMatchObject({ blockNumber: MINED.blockNumber })
+  expect(await withdrawals.get("burn-sent")).toMatchObject({ phase: "awaiting_proven" })
 })

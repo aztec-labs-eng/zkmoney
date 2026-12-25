@@ -1,6 +1,6 @@
 /**
  * A withdrawal's messages: what its burn sent to L1, and what became of each there. A record keeps
- * one entry for each: read and write them through this file.
+ * one entry for each: read them through this file, and change them by the record's events.
  */
 import type { Address, Hex } from "viem"
 import type { WithdrawalPhase, WithdrawalRecord } from "../../core/services/bridge/types"
@@ -112,17 +112,6 @@ const factsOf = (message: WithdrawalMessage): WithdrawalMessageFacts => ({
 export const withdrawalMessageFacts = (
   record: WithdrawalMessageFields,
 ): Readonly<WithdrawalMessageFacts> => factsOf(onlyMessage(record))
-
-/**
- * What a patch spreads to change the record's one message. A fact `changes` leaves out keeps its
- * stored value, and one it sets to `undefined` is cleared. One write makes one call, with all its
- * changes.
- */
-export function withdrawalMessageFields(changes: Readonly<WithdrawalMessageFacts>): {
-  message: Readonly<WithdrawalMessageFacts>
-} {
-  return { message: changes }
-}
 
 /**
  * `record` with `changes` made to its one message, whose amount and release follow the record's own

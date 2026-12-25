@@ -20,7 +20,7 @@ import {
 } from "@obsidion/sdk"
 
 import { predictSkyEscrowAddressLocally, SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
-import { openDatabase } from "../../../src/engine/store/database"
+import { openDatabase, type Database } from "../../../src/engine/store/database"
 import { createOperations } from "../../../src/engine/operations/operations"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import type { ServiceState } from "../../../src/engine/runtime/service"
@@ -29,9 +29,9 @@ import { memoryStore } from "../../../src/engine/store/store"
 import { createWithdrawals, type Withdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import {
   withdrawalMessageFacts,
-  withdrawalMessageFields,
   withMessageFacts,
 } from "../../../src/engine/withdrawals/withdrawalMessage"
+import { burnSeen } from "../../../src/engine/withdrawals/withdrawalMessageEvents"
 import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
 import {
   revivePendingWithdrawal,
@@ -53,6 +53,7 @@ import {
 import { escrowLeg } from "../../../src/core/services/bridge/escrowLeg"
 import type {
   WithdrawalDeployment,
+  WithdrawalPhase,
   WithdrawalRecord,
 } from "../../../src/core/services/bridge/types"
 import { withdrawalExit } from "../../../src/engine/feed/feedRules"
@@ -73,20 +74,31 @@ const DEPLOYMENT: WithdrawalDeployment = {
   l2Token: "0x" + "0b".repeat(32),
 }
 
+/** Binds a mined record's message and moves its burn on to `phase`. */
+async function boundAt(store: Withdrawals, id: string, phase: WithdrawalPhase, withdrawalId: Hex) {
+  const seen = burnSeen((await store.get(id))!)
+  await store.apply(id, { type: "bound", identities: [{ withdrawalId }], ...seen })
+  await store.apply(id, { type: "patch", fields: { phase } })
+}
+
 const messageOf = async (store: Withdrawals, id: string) =>
   withdrawalMessageFacts((await store.get(id))!)
 
 /** No flow in the page runs an operation. */
 const NO_FLOWS = memoryStore<ReadonlySet<string>>(new Set()).readonly
 
+/** A store and the database it is in. */
+type Seeded = Withdrawals & { db: Database }
+
 /** The tracker's pass over `store`, on the live deployment unless given; each `syncOnce` runs one. */
 function stepper({
   store,
   now = () => Date.now(),
   ...wiring
-}: Omit<TrackerWiring, "deployment" | "live"> &
-  Partial<TrackerWiring> & { store: Withdrawals; now?: () => number }) {
-  const full = { deployment: DEPLOYMENT, withdrawalIds: mockFetch, live: NO_FLOWS, ...wiring }
+}: Omit<TrackerWiring, "db" | "deployment" | "live"> &
+  Partial<TrackerWiring> & { store: Seeded; now?: () => number }) {
+  const defaults = { deployment: DEPLOYMENT, withdrawalIds: mockFetch, live: NO_FLOWS }
+  const full = { ...defaults, db: store.db, ...wiring }
   return { syncOnce: withdrawalStepper(store, full, now) }
 }
 
@@ -158,10 +170,11 @@ function makeNode(status: TxStatus = TxStatus.PENDING): WithdrawalTrackerNode {
   return { getTxReceipt: vi.fn(async () => ({ status })) } as unknown as WithdrawalTrackerNode
 }
 
-async function seedStore(now: () => number = () => Date.now()): Promise<Withdrawals> {
-  const store = createWithdrawals({ db: openDatabase(memoryBackend()), now })
+async function seedStore(now: () => number = () => Date.now()): Promise<Seeded> {
+  const db = openDatabase(memoryBackend())
+  const store = createWithdrawals({ db, now })
   await store.ready
-  return store
+  return { ...store, db }
 }
 
 function submittingRecord(localId: string): OnNetwork<WithdrawalRecord> {
@@ -516,10 +529,7 @@ describe("withdrawal tracker (chain-watching)", () => {
         blockNumber: 100,
         rawAmount: "1000000",
       })
-      await store.apply("w1", {
-        type: "patch",
-        fields: { phase: "awaiting_proven", ...withdrawalMessageFields({ withdrawalId: WID_1 }) },
-      })
+      await boundAt(store, "w1", "awaiting_proven", WID_1)
 
       const node = makeNode(TxStatus.FINALIZED)
       const tracker = stepper({ store, node, finalizationReader: makeReader() })
@@ -539,10 +549,7 @@ describe("withdrawal tracker (chain-watching)", () => {
         blockNumber: 100,
         rawAmount: "1000000",
       })
-      await store.apply("w1", {
-        type: "patch",
-        fields: { phase: "awaiting_proven", ...withdrawalMessageFields({ withdrawalId: WID_1 }) },
-      })
+      await boundAt(store, "w1", "awaiting_proven", WID_1)
       await store.apply("w1", { type: "demoted" }) // → l2_mined, epoch 1
 
       const node = makeNode(TxStatus.FINALIZED)
@@ -662,10 +669,7 @@ describe("withdrawal tracker (chain-watching)", () => {
         blockNumber: 100,
         rawAmount: "1000000",
       })
-      await store.apply("w1", {
-        type: "patch",
-        fields: { phase: "finalizing_l1", ...withdrawalMessageFields({ withdrawalId: WID_1 }) },
-      })
+      await boundAt(store, "w1", "finalizing_l1", WID_1)
 
       const reader = makeReader({ isSpent: vi.fn(async () => false) })
       const tracker = stepper({
@@ -695,7 +699,7 @@ describe("withdrawal tracker (chain-watching)", () => {
     it("fails a submitted wallet withdrawal whose receipt says dropped", async () => {
       const store = await seedStore()
       await store.create(submittingRecord("w1"))
-      await store.apply("w1", { type: "patch", fields: { phase: "submitting", l2TxHash: L2TX_1 } })
+      await store.apply("w1", { type: "stamped", l2TxHash: L2TX_1 })
       const tracker = stepper({
         store,
         node: makeNode(TxStatus.DROPPED),
@@ -790,7 +794,7 @@ describe("withdrawal tracker (chain-watching)", () => {
     it("keeps a submitted wallet withdrawal pending while the node has no verdict", async () => {
       const store = await seedStore()
       await store.create(submittingRecord("w1"))
-      await store.apply("w1", { type: "patch", fields: { phase: "submitting", l2TxHash: L2TX_1 } })
+      await store.apply("w1", { type: "stamped", l2TxHash: L2TX_1 })
       const tracker = stepper({
         store,
         node: makeNode(TxStatus.PENDING),
@@ -862,20 +866,9 @@ describe("withdrawal tracker (chain-watching)", () => {
     it("drives non-terminal records forward, and never regresses a done record", async () => {
       const store = await seedStore()
       // A terminal done, a non-terminal finalizing_l1, and a pre-mine submitting.
-      await store.create(submittingRecord("done1"))
-      await store.apply("done1", {
-        type: "mined",
-        l2TxHash: L2TX_2,
-        blockNumber: 50,
-        rawAmount: "500000",
-      })
-      await store.apply("done1", {
-        type: "patch",
-        fields: {
-          phase: "done",
-          ...withdrawalMessageFields({ withdrawalId: WID_2, l1TxHash: L1TX }),
-        },
-      })
+      const done1 = { ...submittingRecord("done1"), phase: "done", l2TxHash: L2TX_2 } as const
+      const facts = { withdrawalId: WID_2, l1TxHash: L1TX }
+      await store.create({ ...withMessageFacts(done1, facts), networkId: done1.networkId })
 
       await store.create(submittingRecord("w1"))
       await store.apply("w1", {
@@ -884,10 +877,7 @@ describe("withdrawal tracker (chain-watching)", () => {
         blockNumber: 100,
         rawAmount: "1000000",
       })
-      await store.apply("w1", {
-        type: "patch",
-        fields: { phase: "finalizing_l1", ...withdrawalMessageFields({ withdrawalId: WID_1 }) },
-      })
+      await boundAt(store, "w1", "finalizing_l1", WID_1)
 
       await store.create(submittingRecord("pre1"))
 
@@ -922,10 +912,7 @@ describe("withdrawal tracker (chain-watching)", () => {
           blockNumber: 100 + i,
           rawAmount: "1000000",
         })
-        await store.apply(`w${i}`, {
-          type: "patch",
-          fields: { phase: "finalizing_l1", ...withdrawalMessageFields({ withdrawalId }) },
-        })
+        await boundAt(store, `w${i}`, "finalizing_l1", withdrawalId)
         ids.push(withdrawalId)
       }
 
@@ -960,20 +947,9 @@ describe("withdrawal tracker (chain-watching)", () => {
   describe("a wake (post-mine re-poll)", () => {
     it("steps no terminal record", async () => {
       const store = await seedStore()
-      await store.create(submittingRecord("w1"))
-      await store.apply("w1", {
-        type: "mined",
-        l2TxHash: L2TX_1,
-        blockNumber: 100,
-        rawAmount: "1000000",
-      })
-      await store.apply("w1", {
-        type: "patch",
-        fields: {
-          phase: "done",
-          ...withdrawalMessageFields({ withdrawalId: WID_1, l1TxHash: L1TX }),
-        },
-      })
+      const w1 = { ...submittingRecord("w1"), phase: "done", l2TxHash: L2TX_1 } as const
+      const facts = { withdrawalId: WID_1, l1TxHash: L1TX }
+      await store.create({ ...withMessageFacts(w1, facts), networkId: w1.networkId })
 
       const isSpent = vi.fn(async () => true)
       const tracker = stepper({
@@ -998,10 +974,7 @@ describe("withdrawal tracker (chain-watching)", () => {
         blockNumber: 100,
         rawAmount: "1000000",
       })
-      await store.apply("w1", {
-        type: "patch",
-        fields: { phase: "finalizing_l1", ...withdrawalMessageFields({ withdrawalId: WID_1 }) },
-      })
+      await boundAt(store, "w1", "finalizing_l1", WID_1)
 
       const isSpent = vi
         .fn<[Hex], Promise<boolean>>()
@@ -1030,10 +1003,7 @@ describe("withdrawal tracker (chain-watching)", () => {
         blockNumber: 100,
         rawAmount: "1000000",
       })
-      await store.apply("w1", {
-        type: "patch",
-        fields: { phase: "finalizing_l1", ...withdrawalMessageFields({ withdrawalId: WID_1 }) },
-      })
+      await boundAt(store, "w1", "finalizing_l1", WID_1)
       const down = new Error("RPC down")
       const tracker = stepper({
         store,
@@ -1059,10 +1029,7 @@ describe("withdrawal tracker (chain-watching)", () => {
         blockNumber: 100,
         rawAmount: "1000000",
       })
-      await store.apply("w1", {
-        type: "patch",
-        fields: { phase: "awaiting_proven", ...withdrawalMessageFields({ withdrawalId: WID_1 }) },
-      })
+      await boundAt(store, "w1", "awaiting_proven", WID_1)
 
       const getTxReceipt = vi
         .fn()
@@ -1081,7 +1048,7 @@ describe("withdrawal tracker (chain-watching)", () => {
   describe("swap leg", () => {
     /** A swap record released to its escrow, tracked with `reader`; returns the tracker. */
     async function releasedSwap(
-      store: Withdrawals,
+      store: Seeded,
       reader: SwapEscrowReader,
       fields: Partial<WithdrawalRecord> = swapFields(),
     ) {
@@ -1447,14 +1414,8 @@ describe("revivePendingWithdrawal", () => {
       blockNumber: 100,
       rawAmount: "1000000",
     })
-    await store.apply("w1", {
-      type: "patch",
-      fields: {
-        phase: "failed",
-        droppedBurn: true,
-        ...withdrawalMessageFields({ withdrawalId: WID_1 }),
-      },
-    })
+    await boundAt(store, "w1", "l2_mined", WID_1)
+    await store.apply("w1", { type: "demoted", droppedBurn: true })
     await revivePendingWithdrawal(store, L2TX_1)
     const node = makeNode(TxStatus.PENDING)
     vi.mocked(node.getTxReceipt).mockResolvedValue({
@@ -1482,14 +1443,15 @@ describe("withdrawalTracker task", () => {
     vi.useRealTimers()
   })
 
-  function harness(rails: () => Promise<TrackerRails | null>, store?: Withdrawals) {
+  function harness(rails: () => Promise<TrackerRails | null>, store?: Seeded) {
     const wallet = memoryStore<ServiceState<{ node: WithdrawalTrackerNode }>>({
       status: "pending",
     })
     const visible = memoryStore(true)
-    const db = openDatabase(memoryBackend())
+    const db = store?.db ?? openDatabase(memoryBackend())
     const tracker = withdrawalTracker({
       wallet: { ...wallet.readonly, name: "wallet", start() {}, retry() {}, close() {} },
+      db,
       store: store ?? createWithdrawals({ db, now: () => Date.now() }),
       operations: { live: NO_FLOWS },
       rails,

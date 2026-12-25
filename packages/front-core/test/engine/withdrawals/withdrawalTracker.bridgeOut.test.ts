@@ -20,7 +20,7 @@ import type { BridgeInStatus } from "../../../src/core/services/crossChain/types
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { memoryStore } from "../../../src/engine/store/store"
-import { createWithdrawals, type Withdrawals } from "../../../src/engine/withdrawals/withdrawals"
+import { createWithdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import {
   withdrawalStepper,
   type TrackerWiring,
@@ -61,8 +61,12 @@ const DEPLOYMENT: WithdrawalDeployment = {
 }
 
 /** The tracker's pass over `store` on the live deployment; each `syncOnce` runs one. */
-function stepper({ store, ...wiring }: Partial<TrackerWiring> & { store: Withdrawals }) {
+function stepper({
+  store,
+  ...wiring
+}: Partial<TrackerWiring> & { store: Awaited<ReturnType<typeof seedStore>> }) {
   const full = {
+    db: store.db,
     deployment: DEPLOYMENT,
     withdrawalIds: (async () => [
       { withdrawalId: { toString: () => WID_1 } },
@@ -100,10 +104,11 @@ function makeNode(status: TxStatus): WithdrawalTrackerNode {
   return { getTxReceipt: vi.fn(async () => ({ status })) } as unknown as WithdrawalTrackerNode
 }
 
-async function seedStore(): Promise<Withdrawals> {
-  const store = createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() })
+async function seedStore() {
+  const db = openDatabase(memoryBackend())
+  const store = createWithdrawals({ db, now: () => Date.now() })
   await store.ready
-  return store
+  return { ...store, db }
 }
 
 function submittingRecord(localId: string): OnNetwork<WithdrawalRecord> {

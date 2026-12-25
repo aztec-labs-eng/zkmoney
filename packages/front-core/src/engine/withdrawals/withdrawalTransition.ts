@@ -6,12 +6,16 @@ import {
   type WithdrawalPhase,
   type WithdrawalRecord,
 } from "../../core/services/bridge/types"
+import { RELEASED_PHASES, withdrawalMessages, withMessageFacts } from "./withdrawalMessage"
 import {
-  RELEASED_PHASES,
-  withdrawalMessages,
-  withMessageFacts,
-  type WithdrawalMessageFacts,
-} from "./withdrawalMessage"
+  burnMoved,
+  messagesAfter,
+  sameHash,
+  unbound,
+  unobserved,
+  type BurnSeen,
+  type WithdrawalMessageEvent,
+} from "./withdrawalMessageEvents"
 import type { WithdrawalBurnFields } from "./withdrawalRecord"
 
 /** What a burn's recovery data says it paid: the executor, and that executor's fee. */
@@ -21,28 +25,44 @@ export interface BurnExecutor {
 }
 
 /**
- * The fields a `patch` sets; it names the phase the writer means the record to hold. `message` is
- * what it changes on the record's one message, as `withdrawalMessageFields` builds it.
+ * The fields a `patch` sets; it names the phase the writer means the record to hold. None is a
+ * message's, nor one a message rests on: the burn's transaction and amount change by `stamped` and
+ * `mined`, which carry the messages along.
  */
-export type WithdrawalPatch = Partial<WithdrawalBurnFields> &
-  Pick<WithdrawalRecord, "phase"> & { message?: Readonly<WithdrawalMessageFacts> }
+export type WithdrawalPatch = Partial<Omit<WithdrawalBurnFields, "l2TxHash" | "rawAmount">> &
+  Pick<WithdrawalRecord, "phase"> & { l2TxHash?: never; rawAmount?: never }
 
 /**
- * What changes a withdrawal record. The flows and the tracker write `patch` and `mined`, and the
- * tracker writes `unspent`; the reorg pass writes `demoted`, `revived` and `burnDropped`; boot
- * writes `interrupted`; the rescan writes `executorMigrated`. A `patch` or `unspent` carries the
- * record's `reorgEpoch` as its writer read it.
+ * What changes a withdrawal record. A flow writes `stamped` as it sends the burn; it and the
+ * tracker write `patch`, `mined`, `submissionFailed` and the messages' events, and the tracker
+ * writes `unspent`. A later burn the node refuses writes `stillPending`; the reorg pass writes
+ * `demoted`, `revived` and `burnDropped`; boot writes `interrupted`; the rescan writes
+ * `executorMigrated`. A `patch`, `mined` or `unspent` carries the record's `reorgEpoch` as its
+ * writer read it.
  */
 export type WithdrawalEvent =
+  | WithdrawalMessageEvent
   | { type: "patch"; fields: WithdrawalPatch }
+  /** The burn's tx, saved before the node takes it, with the request of each withdrawal it makes. */
+  | {
+      type: "stamped"
+      l2TxHash: Hex
+      finalizationRequests?: readonly Hex[]
+      expiresAtMs?: number
+    }
   /** `rawAmount` and `relayerTip` keep the record's own values when absent. */
   | {
       type: "mined"
       l2TxHash: string
       blockNumber: number
+      reorgEpoch?: number
       rawAmount?: string
       relayerTip?: string
     }
+  /** The burn never went out, or its receipt says it is dropped or reverted. */
+  | ({ type: "submissionFailed"; failure: Failure } & BurnSeen)
+  /** A node still holds the burn of a `failed` record. */
+  | ({ type: "stillPending" } & BurnSeen)
   /** L1 read the burn unspent in `finalizing_l1`, so its release came after. */
   | { type: "unspent"; reorgEpoch?: number }
   /** A reorg: back one phase, or `failed` when the burn dropped. */
@@ -59,9 +79,11 @@ export type WithdrawalEvent =
 /** Phases a release settled for good. A dropped burn's `failed` can still come back. */
 const SETTLED_PHASES: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>(["done", "recovered"])
 
-/** What a reorg can still undo: a mined burn not yet released. */
-export function isDemotable(phase: WithdrawalPhase): boolean {
-  return !RELEASED_PHASES.has(phase) && phase !== "failed" && phase !== "submitting"
+/** What a reorg can still undo: a mined burn L1 released no part of. */
+function isDemotable(record: Pick<WithdrawalRecord, "phase" | "messages">): boolean {
+  const { phase } = record
+  if (RELEASED_PHASES.has(phase) || phase === "failed" || phase === "submitting") return false
+  return !withdrawalMessages(record).some((m) => m.released)
 }
 
 /** The first terminal entry's time sticks. */
@@ -73,12 +95,18 @@ function stampTerminal(record: WithdrawalRecord, now: number): WithdrawalRecord 
 
 /**
  * The one place a withdrawal record changes; `undefined` leaves it as it is.
- * - Once a reorg demoted the record (`reorgEpoch > 0`), a `patch` or `unspent` from another epoch
- *   is ignored.
- * - A `patch` never moves a `done` or `recovered` record to another phase.
+ * - Past the record's first epoch (`reorgEpoch > 0`), a `patch` or `unspent` from another epoch is
+ *   ignored.
+ * - A `patch` never moves a `done` or `recovered` record to another phase, nor any record past its
+ *   release while L1 has not released every message.
+ * - `stamped`, `mined` and `submissionFailed` take only a `submitting` record, and the last two only
+ *   while its burn is the one their writer read: neither rewinds nor fails a burn that moved on.
+ * - A second transaction, a demotion, a revival or a `stillPending` starts another epoch, and drops
+ *   what was read of each message's release and what the user sent for it.
  * - `unspent` stamps `unspentAt` once, in `finalizing_l1`; a reorg clears it.
- * - `demoted` refuses a released, failed or pre-mine record; `revived` takes only a dropped-burn
- *   failure; `burnDropped` sets only on a demotable record and never moves a recorded time.
+ * - `demoted` refuses a failed or pre-mine record and one with a released message; `revived` takes
+ *   only a dropped-burn failure, and `stillPending` any failure; `burnDropped` sets only on a
+ *   demotable record and never moves a recorded time.
  * - Entering a terminal phase stamps `endTime` once.
  */
 export function withdrawalTransition(
@@ -88,14 +116,62 @@ export function withdrawalTransition(
 ): WithdrawalRecord | undefined {
   const epoch = record.reorgEpoch ?? 0
   switch (event.type) {
+    case "bound":
+    case "messageReleased":
+    case "messageOutcome":
+    case "manualRelease": {
+      const messages = messagesAfter(record, event)
+      return messages && { ...record, messages }
+    }
     case "patch": {
-      const { message, ...fields } = event.fields
+      const { fields } = event
       if (epoch > 0 && (fields.reorgEpoch ?? 0) !== epoch) return undefined
       if (SETTLED_PHASES.has(record.phase) && fields.phase !== record.phase) return undefined
-      // A record passed as `fields` carries the messages its writer read, not the stored ones.
-      const patched = { ...record, ...fields, localId: record.localId, messages: record.messages }
-      return stampTerminal(withMessageFacts(patched, message), now)
+      if (RELEASED_PHASES.has(fields.phase) && withdrawalMessages(record).some((m) => !m.released))
+        return undefined
+      // `fields` may be a whole record its writer read earlier, whose burn is no longer this one's.
+      const { localId, l2TxHash, rawAmount, messages } = record
+      return stampTerminal({ ...record, ...fields, localId, l2TxHash, rawAmount, messages }, now)
     }
+    case "stamped": {
+      if (record.phase !== "submitting") return undefined
+      // The same transaction again keeps what this stamp leaves out.
+      const repeats = sameHash(record.l2TxHash, event.l2TxHash)
+      const replaces = record.l2TxHash !== undefined && !repeats
+      const messages = replaces ? unbound(record.messages) : withdrawalMessages(record)
+      // A request does not say which message it is for, so only a burn of one can place it.
+      const [request, ...others] = event.finalizationRequests ?? []
+      const placed = messages.length === 1 && !others.length ? request : undefined
+      return {
+        ...record,
+        l2TxHash: event.l2TxHash,
+        expiresAtMs: event.expiresAtMs ?? (repeats ? record.expiresAtMs : undefined),
+        reorgEpoch: replaces ? epoch + 1 : record.reorgEpoch,
+        messages: messages.map((m) => ({
+          ...m,
+          finalizationRequest: placed ?? (repeats ? m.finalizationRequest : undefined),
+        })),
+      }
+    }
+    case "submissionFailed":
+      if (record.phase !== "submitting" || burnMoved(record, event)) return undefined
+      return stampTerminal({ ...record, phase: "failed", failure: event.failure }, now)
+    case "stillPending":
+      if (record.phase !== "failed" || burnMoved(record, event)) return undefined
+      return {
+        ...record,
+        phase: "submitting",
+        reorgEpoch: epoch + 1,
+        failure: undefined,
+        endTime: undefined,
+        droppedBurn: undefined,
+        burnDroppedAt: undefined,
+        unspentAt: undefined,
+        // The tracker reads these again from the burn's receipt, which moves it on to mined.
+        blockNumber: undefined,
+        phaseEnteredAt: undefined,
+        messages: unbound(record.messages),
+      }
     case "mined":
       // A malformed hash would read as "burn not found" in every later lookup.
       if (!isHash(event.l2TxHash))
@@ -103,6 +179,8 @@ export function withdrawalTransition(
           "invariant",
           `withdrawal: l2TxHash is not a 32-byte hex hash (${event.l2TxHash})`,
         )
+      if (record.phase !== "submitting" || burnMoved(record, { reorgEpoch: undefined, ...event }))
+        return undefined
       return withMessageFacts({
         ...record,
         l2TxHash: event.l2TxHash,
@@ -111,15 +189,16 @@ export function withdrawalTransition(
         relayerTip: event.relayerTip ?? record.relayerTip,
         phase: "l2_mined",
         minedAt: record.minedAt ?? now,
+        // Past the first epoch the release's wait counts from here, not from `minedAt`.
+        phaseEnteredAt: epoch > 0 ? now : record.phaseEnteredAt,
       })
     case "unspent":
       if (epoch > 0 && (event.reorgEpoch ?? 0) !== epoch) return undefined
       if (record.phase !== "finalizing_l1" || record.unspentAt !== undefined) return undefined
       return { ...record, unspentAt: now }
     case "demoted": {
-      if (!isDemotable(record.phase)) return undefined
-      // A manual release and `unspentAt` are a send and a read the reorg invalidated.
-      const messages = withdrawalMessages(record).map((m) => ({ ...m, manualRelease: undefined }))
+      if (!isDemotable(record)) return undefined
+      const messages = unobserved(record.messages)
       return event.droppedBurn
         ? {
             ...record,
@@ -156,13 +235,14 @@ export function withdrawalTransition(
         failure: undefined,
         droppedBurn: undefined,
         burnDroppedAt: undefined,
+        messages: unobserved(record.messages),
         unspentAt: undefined,
       }
     case "burnDropped": {
       const recorded = record.burnDroppedAt !== undefined
       if (event.at === undefined)
         return recorded ? { ...record, burnDroppedAt: undefined } : undefined
-      if (recorded || !isDemotable(record.phase)) return undefined
+      if (recorded || !isDemotable(record)) return undefined
       return { ...record, burnDroppedAt: event.at }
     }
     case "interrupted":

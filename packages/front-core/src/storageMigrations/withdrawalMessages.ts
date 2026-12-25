@@ -7,6 +7,7 @@
 import type { WithdrawalRecord } from "../core/services/bridge/types"
 import { decodeRecord, encodeRecord } from "../engine/store/persistentStore"
 import {
+  RELEASED_PHASES,
   withdrawalMessageFacts,
   withdrawalMessages,
   withMessageFacts,
@@ -38,13 +39,18 @@ function splitFacts(stored: StoredWithdrawal) {
 /**
  * The one read of a stored withdrawal. An older build changes only the older fields of a one-message
  * record and keeps the list it does not know, so those fields win. What it cannot say stays on the
- * message while its withdrawal ID does: a manual release still pending, or one that failed.
+ * message while its withdrawal ID does: a manual release still pending, or one that failed. It
+ * follows only the first of several messages and settles the record on that one's release, so such a
+ * record waits on L1 again.
  */
 export function liftWithdrawal(stored: StoredWithdrawal): WithdrawalRecord {
   const { rest, facts } = splitFacts(stored)
   const { messages = [{ released: false }] } = rest
   const record = { ...rest, messages }
-  return messages.length === 1 ? withMessageFacts(record, facts) : record
+  if (messages.length === 1) return withMessageFacts(record, facts)
+  if (!RELEASED_PHASES.has(record.phase) || messages.every((m) => m.released)) return record
+  const { endTime: _end, recoveryTxHash: _tx, recoveryTarget: _target, ...waiting } = record
+  return { ...waiting, phase: "finalizing_l1" }
 }
 
 /** The store's `decode`. */
