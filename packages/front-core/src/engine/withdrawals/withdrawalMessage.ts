@@ -11,8 +11,9 @@ type ReleasePlace = { readonly blockNumber: string; readonly logIndex: number }
 
 /**
  * Where a released message's funds went: `paid` to the recipient, or `recovered` to another
- * beneficiary. `unknown` until the release's receipt says which; a `payout` beside it is the sum of
- * the recipient's transfers in that receipt, which can count more than this message.
+ * beneficiary. `unknown` where the writer did not say which. A `payout` beside it is the sum of the
+ * recipient's transfers in the release's receipt, other messages' included, or the DAI that the
+ * stablecoin executor's recovery for this withdrawal ID sent to the record's `recoveryTarget`.
  */
 export type MessageOutcome = { readonly releasedIn?: ReleasePlace } & (
   | {
@@ -69,7 +70,7 @@ export interface WithdrawalMessageFacts {
   l1TxHash?: Hex
   /** Anyone can run an escrow, so a run or recovery is the message's only when logged after this. */
   releasedIn?: ReleasePlace
-  /** What `l1TxHash` transferred to the recipient, raw token units: the amount that arrived. */
+  /** The `payout` of the message's outcome, raw token units: the recipient's, or a recovery's. */
   receivedAmount?: string
   /** The L1 tx of a manual release that succeeded, so it is not offered again. */
   finalizeTxHash?: Hex
