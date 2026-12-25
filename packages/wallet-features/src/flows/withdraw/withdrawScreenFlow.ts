@@ -156,7 +156,7 @@ export function withdrawInitial(
   }
 }
 
-/** The gateway a plan's route takes. Without `verifiedCeiling` the published limit applies. */
+/** The gateway a plan's route takes. */
 export function sendPlan(session: WithdrawScreenSession, verifiedCeiling?: ReadVerifiedCeiling) {
   return (
     plan: WithdrawPlan,
