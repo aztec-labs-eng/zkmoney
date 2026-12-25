@@ -288,7 +288,10 @@ export function ActivityDetailHost({
   const location = useLocation()
   const routerState = location.state as RouterState | null
   const openPasskeys = routerState?.openPasskeys
-  const [sheet, setSheet] = useState<Sheet>(null)
+  // A new object each time it is set, so one closed again is told from one that never opened.
+  const [shown, show] = useState<{ sheet: Sheet }>({ sheet: null })
+  const { sheet } = shown
+  const setSheet = useCallback((next: Sheet) => show({ sheet: next }), [])
   const detail = sheet && "detail" in sheet ? sheet.detail : undefined
   // A row outside the listed rows stays watched by its hash while its sheet is open.
   const shownHash = detail?.kind === "tx" ? rowHash(detail.item) : undefined
@@ -306,7 +309,7 @@ export function ActivityDetailHost({
   const backRun = sheet && "detail" in sheet ? sheet.backRun : undefined
   const back = backRun ? () => setSheet({ detail: { kind: "upgradeRun", id: backRun } }) : undefined
   const exit = sheet && "exit" in sheet ? sheet.exit : undefined
-  const close = useCallback(() => setSheet(null), [])
+  const close = useCallback(() => setSheet(null), [setSheet])
   const addMoneyFor = useAddMoneyFor<Sheet>(setSheet)
   const sweep = session.paylinkSweep
   const open = useCallback(
@@ -321,7 +324,7 @@ export function ActivityDetailHost({
         feed.items.some((i) => i.kind === "withdrawal" && i.id === target.id && i.running)
       setSheet(running ? { passkeys: {} } : { detail: target })
     },
-    [sweep, feed.items, navigate],
+    [sweep, feed.items, navigate, setSheet],
   )
   const regs = { records: registrations, handle }
 
@@ -367,7 +370,7 @@ export function ActivityDetailHost({
       const target = await openRelease(record, attempted, session)
       const exit = { kind: "withdrawal", record, target, savings } as const
       // Unless the user moved on while L1 answered.
-      setSheet((shown) => (shown === sheet ? { exit } : shown))
+      show((now) => (now === shown ? { sheet: { exit } } : now))
     } catch (e) {
       releaseFailed(e)
     }
@@ -791,9 +794,7 @@ export function ActivityDetailHost({
             }
             onFailed={(target) => setAttempted((past) => [...past, target])}
             // Only itself: it can end after its user has moved on.
-            onClose={() =>
-              setSheet((shown) => (shown && "exit" in shown && shown.exit === sheet ? null : shown))
-            }
+            onClose={() => show((now) => (now === shown ? { sheet: null } : now))}
           />
         )
       case "skyEscrow":
