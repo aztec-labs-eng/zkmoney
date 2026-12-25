@@ -40,6 +40,8 @@ describe("withdrawTransitions", () => {
       { event: "withdraw_finalized", props: { l1_wait_ms: 3_600_000, total_ms: 3_660_000 } },
     ])
     expect(withdrawTransitions([done], next).events).toEqual([])
+    // Its release read later, as a recovery.
+    expect(withdrawTransitions([{ ...done, phase: "recovered" }], next).events).toEqual([])
   })
 
   it.each<[string, Partial<WithdrawalBurnFields>]>([

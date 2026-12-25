@@ -153,6 +153,21 @@ function withOutcome(
   return { ...message, outcome }
 }
 
+/**
+ * How a record ends once its recovery account took back every message of its burn; undefined unless
+ * each outcome says so. One release alone names where a record's funds went.
+ */
+export function recoveredEnding(
+  outcomes: readonly (MessageOutcome | undefined)[],
+):
+  | (Pick<WithdrawalRecord, "recoveryTxHash" | "recoveryTarget"> & { phase: "recovered" })
+  | undefined {
+  const recovered = outcomes.flatMap((o) => (o?.kind === "recovered" ? [o] : []))
+  if (!recovered.length || recovered.length < outcomes.length) return undefined
+  const [{ l1TxHash: recoveryTxHash, beneficiary: recoveryTarget }, ...others] = recovered
+  return { phase: "recovered", ...(others.length ? {} : { recoveryTxHash, recoveryTarget }) }
+}
+
 /** A message one read of L1 showed spent, and what was found of its release. */
 export interface SpentMessage {
   readonly withdrawalId: Hex
