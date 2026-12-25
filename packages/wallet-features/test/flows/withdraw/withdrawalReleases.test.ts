@@ -83,6 +83,8 @@ describe("releaseRows", () => {
 
   it.each<[WithdrawalRecord["phase"], WithdrawalMessage[], string[]]>([
     ["finalizing_l1", [unread, waiting], ["released", "releasing"]],
+    ["submitting", [unread, waiting], ["released", "releasing"]],
+    ["submitting", [unread, unread], ["released", "released"]],
   ])("lists the releases L1 shows of a burn still %s", (phase, messages, states) => {
     expect(releaseRows(burn(messages, phase)).map((row) => row.state)).toEqual(states)
   })
@@ -109,7 +111,16 @@ describe("releaseTxs", () => {
     ["the user's once it landed", sent(waiting, "succeeded"), { userTxHash: SENT }],
     ["none for one that reverted", sent(waiting, "failed"), {}],
     ["a relayer's, over the user's that reverted", sent(paid, "failed"), { l1TxHash: RELEASE }],
-    ["a relayer's, over the user's left pending", sent(paid, "pending"), { l1TxHash: RELEASE }],
+    [
+      "a relayer's, beside the user's left pending",
+      sent(paid, "pending"),
+      { l1TxHash: RELEASE, userTxHash: SENT },
+    ],
+    [
+      "one tx once where the user's left pending is the release",
+      { ...paid, manualRelease: { hash: hash("4E"), state: "pending" } },
+      { l1TxHash: RELEASE },
+    ],
     ["the user's where no release tx was read", sent(released(), "pending"), { userTxHash: SENT }],
   ])("shows %s", (_, message, txs) => {
     expect(releaseTxs(message)).toEqual(txs)

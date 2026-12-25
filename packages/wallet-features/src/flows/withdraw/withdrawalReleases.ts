@@ -4,7 +4,9 @@
  * said to have paid.
  */
 import {
+  anyReleased,
   receivedFigure,
+  sameHash,
   tokenAmount,
   userReleaseSucceeded,
   withdrawalAmounts,
@@ -45,13 +47,13 @@ export interface ReleaseRow extends ReleaseTxs {
 
 /**
  * A manual release still `pending` may have been replaced or dropped, and its hash is then the only
- * way to look it up, so the hash is shown until L1 names the tx that released the message. One that
+ * way to look it up, so the hash is shown beside any other tx that released the message. One that
  * reverted released nothing.
  */
 export function releaseTxs(message: WithdrawalMessage): ReleaseTxs {
   const { outcome, manualRelease } = message
   const l1TxHash = outcome?.l1TxHash
-  const open = manualRelease?.state === "pending" && !l1TxHash
+  const open = manualRelease?.state === "pending" && !sameHash(manualRelease.hash, l1TxHash)
   return {
     l1TxHash,
     userTxHash: open || userReleaseSucceeded(message) ? manualRelease?.hash : undefined,
@@ -78,12 +80,13 @@ const statusOf = (state: ReleaseState, message: WithdrawalMessage): string => {
 
 /**
  * Each release of a burn that sent L1 several messages, in the burn's order. Empty for a burn of
- * one, whose sheet is about its one release, and while there is none to wait for: before the burn
- * mined, and after it failed.
+ * one, whose sheet is about its one release, and while there is none to wait for: after the burn
+ * failed, and before it mined, unless L1 already shows a release.
  */
 export function releaseRows(record: WithdrawalRecord): ReleaseRow[] {
   const messages = withdrawalMessages(record)
-  if (messages.length < 2 || record.phase === "submitting" || record.phase === "failed") return []
+  const unmined = record.phase === "submitting" && !anyReleased(record)
+  if (messages.length < 2 || unmined || record.phase === "failed") return []
   const symbol = displayTokenSymbol(record.tokenSymbol)
   const figure = (atomic: string) =>
     `${tokenAmount(formatUnits(BigInt(atomic), record.tokenDecimals))} ${symbol}`
