@@ -214,6 +214,7 @@ export async function recoverStablecoinPayout(
     chainId: config.l1ChainId,
     chainNow: async () => (await l1.getBlock()).timestamp,
     channel,
+    db: opts.session.db,
     store: opts.session.withdrawals,
   })
 }
