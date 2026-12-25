@@ -71,7 +71,8 @@ export type WithdrawEvent =
       fee?: bigint
       lastFee?: { route: string; fee: bigint }
     }
-  | { type: "enterReview"; feeAtomic?: bigint }
+  /** The whole fee and the gas share the step before showed. */
+  | { type: "enterReview"; feeAtomic?: bigint; gasAtomic?: bigint }
   | { type: "submitted"; plan: WithdrawPlan; chain: string }
   | { type: "staged"; stage?: WithdrawStage; localId?: string }
   | { type: "signing"; signing: boolean }
@@ -162,6 +163,7 @@ export function withdrawTransition(s: WithdrawState, e: WithdrawEvent): Withdraw
       return {
         ...s,
         history: [...s.history, "review"],
+        ...(e.gasAtomic !== undefined ? { gasAtomic: e.gasAtomic } : {}),
         review: { feeAtomic: e.feeAtomic, changed: false },
         failure: undefined,
       }

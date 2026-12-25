@@ -233,7 +233,10 @@ export function withdrawAsks(
   const asset = withdrawalReceiveAsset(coin)
   /** The direct route pays this coin, while no gas share is taken. */
   const directCoin = onL1 && asset.direct
-  /** What bounds From, MAX and From itself: on the direct route, or on one that pays through a leg. */
+  /**
+   * What bounds From, MAX and From itself: on the direct route, or on one that pays through a leg,
+   * which is one message.
+   */
   const amountsOn = (direct: boolean) => {
     const limits: WithdrawalBounds = direct ? directLimits(balance) : [txAmountCap]
     // The exact balance, dust included, or a limit below it: every fee comes out of MAX.
@@ -241,10 +244,11 @@ export function withdrawAsks(
     // MAX waits for this session's balance read: a cached figure can be high.
     const canMax = wallet.readThisSession && maxAtomic !== undefined && maxAtomic > 0n
     const entered = side === "from" && maxed && canMax ? maxAtomic : typedAtomic || undefined
-    /** The amount as a direct withdrawal, once the executor's fee is read; a gas share adds to it. */
+    /** The amount in Main's own coin, once the executor's fee is read; a gas share adds to it. */
+    const reads = direct ? balance : { txAmountCap, capacity: 1 }
     const solved =
       directCoin && executor && entered
-        ? quoteDirect({ side, atomic: entered }, balance, routeFee(0n, executor), {
+        ? quoteDirect({ side, atomic: entered }, reads, routeFee(0n, executor), {
             offeredTip,
             faster,
           })
@@ -254,13 +258,13 @@ export function withdrawAsks(
       solved?.debitAtomic ?? (side === "to" ? entered && state.solve?.from : entered)
     return { limits, maxAtomic, canMax, solved, fundsAtomic }
   }
-  const unshared = amountsOn(directCoin)
+  const shared = amountsOn(false)
   /**
    * Whether a gas share fits beside From: in the balance, and for a coin of the direct route in the
    * limit of the route the share takes it to.
    */
   const takesShare = (gas: bigint) => {
-    const burn = (unshared.fundsAtomic ?? 0n) + gas
+    const burn = (shared.fundsAtomic ?? 0n) + gas
     return burn <= balanceAtomic && !(directCoin && withdrawalLimitProblem(burn, txAmountCap))
   }
   const defaultGasAtomic = ctx.hasEth ? 0n : DEFAULT_GAS.find(takesShare) ?? 0n
@@ -272,7 +276,7 @@ export function withdrawAsks(
   const gasAtomic = gasApplied ? chipAtomic : 0n
   const daiForGas = onL1 ? freshDaiForGas(coin, gasAtomic) : 0n
   const direct = directCoin && daiForGas === 0n
-  const { limits, maxAtomic, canMax, solved, fundsAtomic } = direct ? unshared : amountsOn(false)
+  const { limits, maxAtomic, canMax, solved, fundsAtomic } = direct ? amountsOn(true) : shared
   const gaslessLive = onL1 && gasAtomic > 0n && (step === "gas" || step === "review")
   return {
     bridgeRoutes,
@@ -419,8 +423,8 @@ export function selectWithdrawQuote(
   const floorFeeAtomic = onL1 ? feeAtomic : bridgeFloorAtomic
   // The review's whole fee: the amount step's, and on Ethereum what the gas adds.
   const wholeAtomic = feeAtomic === undefined ? undefined : feeAtomic + (onL1 ? topUp : 0n)
-  // The fee a moved quote is checked against on the review: the burn's own quote's on Ethereum.
-  const reviewFeeAtomic = onL1 ? quote.fee?.floorAtomic : feeAtomic
+  // The fee the review keeps: the direct plan's or the bridge's whole fee, and a swap's own quote's.
+  const reviewFeeAtomic = onL1 && !direct ? quote.fee?.floorAtomic : feeAtomic
   // To, in the coin's units: DAI is From less the fee exactly; a swap's is the no-gas quote's
   // output, since the main quote's lands the gas share too; a bridge's is a quote's at this speed.
   const receivedAtomic = belowFee

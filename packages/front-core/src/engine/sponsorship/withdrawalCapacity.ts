@@ -27,11 +27,13 @@ async function readCapacity(deps: ClaimSponsorDeps, signal: AbortSignal): Promis
 }
 
 const READ_MS = 12_000
-const RETRY: Backoff = { baseMs: 5_000, maxMs: 60_000 }
+const RECHECK_MS = 60_000
+const RETRY: Backoff = { baseMs: 5_000, maxMs: RECHECK_MS }
 
 /**
  * How many messages one sponsored withdrawal of the account carries, for a screen to quote. It is
- * read once the account can ride the rail, then kept: only a new sponsor or token changes it. A
+ * read once the account can ride the rail, and again while a screen shows it: an account whose note
+ * is on an older sponsor moves to the current one when its registration message lands there. A
  * withdrawal reads its own before it is signed, and a refused one refreshes this.
  */
 export function withdrawalCapacity(
@@ -46,11 +48,15 @@ export function withdrawalCapacity(
   return session.page.query<[], number, typeof needs>("withdrawalCapacity", {
     needs,
     when: derived([railPending], (rail) => railPendingOf(rail) === false),
-    load: (signal, services) =>
-      within(readCapacity({ session, ...services }, signal), "withdrawalCapacity", {
+    load: (signal, services) => {
+      // Ends with the wait, so a slow sponsor read that answers late starts no token read.
+      const attempt = new AbortController()
+      return within(readCapacity({ session, ...services }, attempt.signal), "withdrawalCapacity", {
         signal,
         ms: READ_MS,
-      }),
+      }).finally(() => attempt.abort())
+    },
+    poll: RECHECK_MS,
     retry: RETRY,
   })()
 }
