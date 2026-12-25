@@ -374,6 +374,20 @@ describe("the escrow run a withdrawal follows", () => {
   )
 })
 
+describe("where the release that anchors a run logged", () => {
+  it("is known from the search that found it, though no node has its receipt", async () => {
+    const [, early] = EARLY_RUNS[0]
+    const { get } = await released(
+      SWAP,
+      { dai: 0n, deployed: true, runs: [early, RUN], recoveries: [] },
+      undefined,
+      false,
+      { ...finalizationReader, releaseIn: async () => undefined },
+    )
+    expect(await get()).toMatchObject({ phase: "done", swapExecuteTxHash: RUN.txHash })
+  })
+})
+
 describe("DAI that reaches an escrow after its run", () => {
   it.each(ON_BOTH_DEVICES)(
     "a swap on %s settles done on the relayer's run and offers no exit",

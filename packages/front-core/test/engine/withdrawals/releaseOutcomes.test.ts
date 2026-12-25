@@ -121,7 +121,10 @@ async function burnOf(
       deployment: { portal: PORTAL, l2Token: hash("0b") },
       finalizationReader: l1.reader,
       dai: DAI,
-      executorSubsidy: async () => SUBSIDY,
+      executorSubsidy: async () => {
+        if (l1.down.has("subsidy")) throw new Error("rpc down")
+        return SUBSIDY
+      },
     }
     const node = {
       getTxReceipt: async () => ({ status: TxStatus.PROVEN }),
@@ -447,8 +450,9 @@ describe("an outcome a withdrawal ended without", () => {
   /** Lets a session run through every retry its bound allows. */
   const letRun = () => vi.advanceTimersByTimeAsync(DAY_MS)
 
-  it("is read in the next session, and leaves the rest of the withdrawal as it ended", async () => {
-    const { record, open } = await endedUnread()
+  it("is read in the next session once L1 shows it, and changes nothing else", async () => {
+    const { l1, record, open } = await endedUnread()
+    vi.spyOn(l1.reader, "releasesOf").mockResolvedValueOnce([undefined])
     const ended = await record()
     const later = await open()
     const running = later.session()
@@ -485,6 +489,35 @@ describe("an outcome a withdrawal ended without", () => {
     const seen = burnSeen(await record())
     await store.apply("w1", { type: "messageOutcome", withdrawalId: ID_1, outcome, ...seen })
     l1.down.add("eth_getLogs")
+    const running = session()
+    await letRun()
+    running.stop()
+    expect(outcomes(await record())).toEqual([paidIn(TX_1)])
+  })
+
+  it.each<[string, string, Partial<WithdrawalBurnFields>]>([
+    ["the subsidy that also paid the recipient is known", "subsidy", {}],
+    [
+      "its receipt can be read, of a burn whose executor the wallet does not know",
+      "eth_getTransactionReceipt",
+      { deployment: { portal: PORTAL, l2Token: hash("0b") } },
+    ],
+  ])("is read once %s", async (_, down, fields) => {
+    const run = fields.deployment
+      ? usual
+      : [paid, tipTo(RECIPIENT), transfer(SUBSIDY, RECIPIENT, TIP / 2n)]
+    const { l1, clock, pass, record, session } = await burnOf(
+      [ID_1],
+      [release(TX_1, BLOCK, releaseOf(ID_1, run))],
+      fields,
+    )
+    vi.setSystemTime(clock.now)
+    l1.down.add(down)
+    await pass()
+    expect((await record()).phase).toBe("done")
+    expect(outcomes(await record())).toEqual([{ kind: "unknown", l1TxHash: TX_1 }])
+
+    l1.down.clear()
     const running = session()
     await letRun()
     running.stop()
