@@ -13,6 +13,7 @@ export {
   swapWithdrawalAmounts,
   withdrawalOutput,
   withdrawalAmounts,
+  withdrawalReceived,
 } from "./withdrawalAmounts"
 export type { SwapWithdrawalAmounts, WithdrawalAmounts } from "./withdrawalAmounts"
 
@@ -55,6 +56,7 @@ export {
   canSelfFinalizeWithdrawal,
   isEscrowBurn,
   isWithdrawalDelayed,
+  releaseSent,
   releaseTarget,
   waitingSince,
 } from "./withdrawalPhases"

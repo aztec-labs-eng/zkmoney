@@ -5,7 +5,7 @@ import {
   withdrawalRecord,
   type WithdrawalBurnFields,
 } from "../../../src/engine/withdrawals/withdrawalRecord"
-import type { WithdrawalMessageFacts } from "../../../src/engine/withdrawals/withdrawalMessage"
+import type { MessageOutcome } from "../../../src/engine/withdrawals/withdrawalMessage"
 import type { SipaDeposit, SIPASweep } from "../../../src/engine/deposits/sipaDeposits"
 import type { ActivityItem } from "../../../src/engine/feed/feedRules"
 import type { Transaction } from "../../../src/types/transactions"
@@ -47,16 +47,29 @@ export function tx(action: string, extra: Record<string, unknown> = {}): Transac
   } as unknown as Transaction
 }
 
+/** Who {@link withdrawal} is to. */
+export const RECIPIENT = "0x00000000000000000000000000000000000000aa"
+
+/** A release that paid the recipient `payout` DAI. */
+export const paid = (payout: string, decimals = 18, l1TxHash = "0xl1") =>
+  ({
+    kind: "paid",
+    beneficiary: RECIPIENT,
+    payout: parseUnits(payout, decimals).toString(),
+    l1TxHash,
+  } as MessageOutcome & { kind: "paid" })
+
+/** A withdrawal of 10 DAI in one message for each of `outcomes`, all released. */
 export function withdrawal(
   extra: Partial<WithdrawalBurnFields> = {},
-  message: WithdrawalMessageFacts = {},
+  outcomes: (MessageOutcome | undefined)[] = [paid("9.5")],
 ): ActivityItem {
   return {
     kind: "bridge.withdrawal",
-    record: withdrawalRecord(
-      {
+    record: {
+      ...withdrawalRecord({
         localId: "wdraw_1",
-        recipient: "0x00000000000000000000000000000000000000aa",
+        recipient: RECIPIENT,
         recipientProvenance: "saved-recipient",
         amount: "10",
         rawAmount: parseUnits("10", 18).toString(),
@@ -68,9 +81,9 @@ export function withdrawal(
         endTime: T0 + 1000,
         l2TxHash: "0xl2",
         ...extra,
-      } as WithdrawalBurnFields,
-      { l1TxHash: "0xl1", receivedAmount: parseUnits("9.5", 18).toString(), ...message },
-    ),
+      } as WithdrawalBurnFields),
+      messages: outcomes.map((outcome) => ({ released: true, outcome })),
+    },
   }
 }
 
