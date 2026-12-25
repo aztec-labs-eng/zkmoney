@@ -23,7 +23,7 @@
  *                                  → recovered (the user's recoverERC20 emptied it)
  *                       → swapping             (a run an earlier build kept, with no run after the release)
  *
- * The flow (`runBurn`) writes the pre-mine `submitting` row, submits the burn, marks it mined and
+ * The flow (`sendBurn`) writes the pre-mine `submitting` row, submits the burn, marks it mined and
  * wakes the tracker. The stamp of the burn's hash binds each message to its `withdrawalId`. Each
  * pass reads chain for every record past submit:
  *   - derive + stamp the `withdrawalId` of a burn's one message that its send left unbound (needs
