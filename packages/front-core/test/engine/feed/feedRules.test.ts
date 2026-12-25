@@ -652,13 +652,13 @@ describe("moveExitOffer", () => {
   const recoverOnly = { recoverable: true, runnable: false }
   const neither = { recoverable: false, runnable: false }
   const dropped = { kind: "delayed", reason: "relayerDropped", dropped: true } as const
-  const proven = {
+  const proven = withdrawalRecord({
     localId: "w1",
     l2TxHash: "0xburn",
     startTime: 0,
     phaseEnteredAt: 0,
     phase: "finalizing_l1",
-  } as WithdrawalRecord
+  } as WithdrawalRecord)
 
   it("offers a stalled burn's finalize, then the recovery once the relayer dropped its release", () => {
     const later = Date.now() + 365 * 24 * 3_600_000
