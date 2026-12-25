@@ -1,20 +1,27 @@
-import { EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import type { ContractFunctionInteraction } from '@aztec-labs/aztec.js/contracts';
 import { Fr } from '@aztec-labs/aztec.js/fields';
+import type { Wallet } from '@aztec-labs/aztec.js/wallet';
+import { decodeEachFromAbi } from '@aztec-labs/stdlib/abi';
 
+import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
+import { L1_OPERATION_CALLDATA_FIELDS_2K } from '@obsidion/core/constants';
 import {
   type BroadcastL1Operation,
   L1OperationCondition,
   L1_OPERATION_BROADCAST_TIERS,
   MAX_L1_OPERATION_CALLDATA_BYTES,
 } from '@obsidion/l1-contracts/l1_operation_calldata.js';
+import { BYTES_PER_FIELD, packBytesToFields } from '@oxide/oxide-lib/field_bytes.js';
 
 import { describe, expect, it, type Mock, vi } from 'vitest';
 
 import {
   type L1OperationBroadcaster,
   type L1OperationPairBroadcaster,
+  MAX_L1_OPERATIONS_PER_BATCH,
   broadcastL1Operation,
+  broadcastL1OperationBatch,
   broadcastL1OperationPair,
 } from './broadcaster_calls.js';
 
@@ -141,5 +148,65 @@ describe('broadcastL1OperationPair', () => {
 
     expect(() => broadcastL1OperationPair(broadcaster, single)).toThrow('exactly two operations');
     expect(build).not.toHaveBeenCalled();
+  });
+});
+
+describe('broadcastL1OperationBatch', () => {
+  const TIER_2K_BYTES = L1_OPERATION_CALLDATA_FIELDS_2K * BYTES_PER_FIELD;
+
+  /** The bindings of the pinned Broadcaster. A call that does not fit its ABI does not encode. */
+  const pinnedBroadcaster = async () =>
+    BroadcasterContract.at(AztecAddress.fromNumberUnsafe(1), await getBroadcasterArtifact(), {} as Wallet);
+
+  /** `count` operations that differ in every part. The last fills the 2k tier. */
+  const operationsOf = (count: number) =>
+    Array.from({ length: count }, (_, i) =>
+      operation(
+        Buffer.alloc(i === count - 1 ? TIER_2K_BYTES : i + 1, i + 1),
+        L1OperationCondition.balance(EthAddress.random(), EthAddress.random()),
+      ),
+    );
+
+  it.each([1, 3, MAX_L1_OPERATIONS_PER_BATCH])('puts %i operations and their count in one call', async count => {
+    const broadcaster = await pinnedBroadcaster();
+    const operations = operationsOf(count);
+
+    const { calls } = await broadcastL1OperationBatch(broadcaster, operations).request();
+
+    expect(calls).toHaveLength(1);
+    const { parameters } = broadcaster.artifact.functions.find(({ name }) => name === calls[0].name)!;
+    const values = decodeEachFromAbi(
+      parameters.map(({ type }) => type),
+      calls[0].args,
+    );
+    const args = Object.fromEntries(parameters.map(({ name }, i) => [name, values[i]]));
+    const used = (name: string) => (args[name] as unknown[]).slice(0, count);
+    expect(args.count).toBe(BigInt(count));
+    expect(used('targets')).toEqual(operations.map(({ target }) => target));
+    expect(used('payout_tokens')).toEqual(operations.map(({ payoutToken }) => payoutToken));
+    expect(used('l1_calldata_bytes_lens')).toEqual(operations.map(({ calldata }) => BigInt(calldata.length)));
+    expect(used('l1_calldatas')).toEqual(
+      operations.map(({ calldata }) =>
+        packBytesToFields(calldata, L1_OPERATION_CALLDATA_FIELDS_2K).map(field => field.toBigInt()),
+      ),
+    );
+    expect(used('conditions')).toEqual(
+      operations.map(({ condition: { kind, token, recipient } }) => ({ kind: BigInt(kind), token, recipient })),
+    );
+  });
+
+  it.each([0, MAX_L1_OPERATIONS_PER_BATCH + 1])('refuses %i operations', async count => {
+    const broadcaster = await pinnedBroadcaster();
+
+    expect(() => broadcastL1OperationBatch(broadcaster, operationsOf(count))).toThrow(`not ${count}`);
+  });
+
+  it('refuses an operation over the 2k tier', async () => {
+    const broadcaster = await pinnedBroadcaster();
+    const oversized = operation(Buffer.alloc(TIER_2K_BYTES + 1));
+
+    expect(() => broadcastL1OperationBatch(broadcaster, [...operationsOf(1), oversized])).toThrow(
+      `over the ${L1_OPERATION_CALLDATA_FIELDS_2K}-field capacity`,
+    );
   });
 });
