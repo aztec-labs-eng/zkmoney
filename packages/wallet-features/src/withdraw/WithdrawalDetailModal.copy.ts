@@ -4,6 +4,8 @@ export default {
   recipientReceives: "Recipient receives",
   minimumReceived: "Minimum received",
   releasingTo: "Releasing to {chain}",
+  // Proposed: one release of several that L1 shows, with nothing to say what it paid.
+  released: "Released",
   waiting: {
     finalization: "Waiting for your finalization",
     swap: "Waiting for your swap",

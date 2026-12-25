@@ -77,23 +77,39 @@ export interface WithdrawalReceived {
   decimals: number
 }
 
+type PaidWithdrawal = WithdrawalMessageFields &
+  Pick<WithdrawalRecord, "stablecoinPayout" | "tokenDecimals">
+
 /**
  * What L1 paid the record's recipient: the payouts of all its messages. Undefined unless a release's
  * receipt shows each one paid, so a planned amount, a recovered one, or one an older build summed
  * never counts as received. An escrow's withdrawal reaches its recipient in its leg, not here.
  */
-export function withdrawalReceived(
-  record: WithdrawalMessageFields & Pick<WithdrawalRecord, "stablecoinPayout" | "tokenDecimals">,
-): WithdrawalReceived | undefined {
+export function withdrawalReceived(record: PaidWithdrawal): WithdrawalReceived | undefined {
   const paid = withdrawalMessages(record).flatMap(({ outcome }) =>
     outcome?.kind === "paid" ? BigInt(outcome.payout) : [],
   )
   if (paid.length !== withdrawalMessages(record).length) return undefined
-  const { stablecoinPayout, tokenDecimals } = record
-  return {
-    atomic: paid.reduce((sum, amount) => sum + amount, 0n),
-    decimals: stablecoinPayout ? stablecoinPayoutDecimals(stablecoinPayout.output) : tokenDecimals,
-  }
+  return { atomic: paid.reduce((sum, amount) => sum + amount, 0n), decimals: paidDecimals(record) }
+}
+
+const paidDecimals = ({ stablecoinPayout, tokenDecimals }: PaidWithdrawal) =>
+  stablecoinPayout ? stablecoinPayoutDecimals(stablecoinPayout.output) : tokenDecimals
+
+/**
+ * The amount received that a finished withdrawal's screens and its CSV row name:
+ * {@link withdrawalReceived}'s, else, for a burn of one, the sum an older build stored with no proof
+ * of whom it paid. Undefined in every other phase, so a recovery's payout is never one.
+ */
+export function receivedFigure(
+  record: PaidWithdrawal & Pick<WithdrawalRecord, "phase">,
+): WithdrawalReceived | undefined {
+  if (record.phase !== "done") return undefined
+  const [message, ...others] = withdrawalMessages(record)
+  const outcome = message?.outcome
+  if (!others.length && outcome?.kind === "unknown" && outcome.payout !== undefined)
+    return { atomic: BigInt(outcome.payout), decimals: paidDecimals(record) }
+  return withdrawalReceived(record)
 }
 
 /** Swap-on-withdraw view of a record: the DAI deductions ahead of the swap, the escrow's swap

@@ -637,7 +637,7 @@ describe("activity scenario", () => {
 
   it("seeds a withdrawal for every phase the feed can show", async () => {
     await seed("activity")
-    const { withdrawalMessageFacts } = await import("@obsidion/front-core")
+    const { releaseSent, withdrawalMessages } = await import("@obsidion/front-core")
     const records = (await withdrawalStore()).list.get().records
 
     expect(new Set(records.map((r) => r.phase))).toEqual(
@@ -646,8 +646,22 @@ describe("activity scenario", () => {
     // A release the user has already submitted is a wait of its own, so the phase carries records
     // both with and without a finalization in flight.
     const finalizing = records.filter((r) => r.phase === "finalizing_l1")
-    expect(finalizing.filter((r) => withdrawalMessageFacts(r).finalizeTxHash)).toHaveLength(1)
-    expect(finalizing.filter((r) => !withdrawalMessageFacts(r).finalizeTxHash)).toHaveLength(2)
+    expect(finalizing.filter(releaseSent)).toHaveLength(1)
+    expect(finalizing.filter((r) => !releaseSent(r))).toHaveLength(3)
+    // A burn of several messages is there with a release still to come, with every one paid, and with
+    // one that paid another address.
+    const outcomes = records
+      .map(withdrawalMessages)
+      .filter((messages) => messages.length > 1)
+      .map((messages) => new Set(messages.map((m) => m.released && m.outcome?.kind)))
+    expect(outcomes).toHaveLength(3)
+    expect(outcomes).toEqual(
+      expect.arrayContaining([
+        new Set(["unknown", false]),
+        new Set(["paid"]),
+        new Set(["paid", "recovered"]),
+      ]),
+    )
     expect(records.filter((r) => r.phase === "failed" && r.failure)).toHaveLength(1)
     // Two pre-mine rows: one still proving, one a closed tab left behind two hours ago.
     expect(records.filter((r) => r.phase === "submitting")).toHaveLength(2)
@@ -655,7 +669,7 @@ describe("activity scenario", () => {
     // absent by design: the web withdraw flow never writes it.
     expect(records.some((r) => r.endTime)).toBe(true)
     expect(records.some((r) => r.l2TxHash)).toBe(true)
-    expect(records.some((r) => withdrawalMessageFacts(r).l1TxHash)).toBe(true)
+    expect(records.some((r) => withdrawalMessages(r).some((m) => m.outcome?.l1TxHash))).toBe(true)
     // `cancelReason` and `walletProvider` are never set on web: no cancel affordance and no
     // wallet-provider attribution on the destination.
     expect(records.some((r) => r.cancelReason || r.walletProvider)).toBe(false)
@@ -665,14 +679,15 @@ describe("activity scenario", () => {
     await seed("activity")
     const { getAddress, parseUnits } = await import("viem")
     const { WITHDRAW_RELAYER_TIP } = await import("@obsidion/core/constants")
-    const { withdrawalMessageFacts } = await import("@obsidion/front-core")
+    const { withdrawalMessages } = await import("@obsidion/front-core")
     const records = (await withdrawalStore()).list.get().records
 
     // The burn's gross and its relayer tip are fixed when it is built, so a pre-mine row carries
     // them too — and the detail sheet's breakdown renders on every phase.
     for (const record of records) {
       expect(record.rawAmount).toBe(parseUnits(record.amount, 18).toString())
-      expect(record.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
+      const releases = BigInt(withdrawalMessages(record).length)
+      expect(record.relayerTip).toBe((WITHDRAW_RELAYER_TIP * releases).toString())
     }
     const postMine = records.filter((r) => r.phase !== "submitting" && r.phase !== "failed")
     expect(postMine.length).toBeGreaterThan(0)
@@ -683,7 +698,8 @@ describe("activity scenario", () => {
       expect(typeof record.blockNumber).toBe("number")
       // The tracker cannot advance past `l2_mined` without deriving the finalization key.
       if (record.phase !== "l2_mined")
-        expect(withdrawalMessageFacts(record).withdrawalId).toMatch(/^0x[0-9a-f]{64}$/)
+        for (const { withdrawalId } of withdrawalMessages(record))
+          expect(withdrawalId).toMatch(/^0x[0-9a-f]{64}$/)
     }
     // Recipients are stored as the withdraw screen checksums them.
     expect(records.every((r) => r.recipient === getAddress(r.recipient))).toBe(true)

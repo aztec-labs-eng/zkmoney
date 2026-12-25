@@ -24,7 +24,7 @@ import {
   type ActivityCsvRow,
   type ActivityCsvSources,
 } from "../../../src/core/services/activity/activityCsv"
-import { EMPTY, T0, TOKEN, deposit, only, sweep, tx, withdrawal } from "./csvFixtures"
+import { EMPTY, T0, TOKEN, deposit, only, paid, sweep, tx, withdrawal } from "./csvFixtures"
 
 type Expected = Pick<ActivityCsvRow, "type"> & { side: "sent" | "received" }
 
@@ -493,12 +493,6 @@ describe("fees come from chain amounts only", () => {
     expect(row?.fee).toBeUndefined()
   })
 
-  it("a withdrawal with no read payout sends the gross, with no fee", () => {
-    const row = only({ items: [withdrawal({}, { receivedAmount: undefined })] })
-    expect(row?.sent).toEqual({ amount: "10", currency: "DAI" })
-    expect(row?.fee).toBeUndefined()
-  })
-
   it("a swap withdrawal arrives in another token, so it has no fee", () => {
     expect(only({ items: [withdrawal({ swapOutput: "USDC" as never })] })?.fee).toBeUndefined()
   })
@@ -594,7 +588,7 @@ describe("a 6-decimal token", () => {
             rawAmount: parseUnits("10", 6).toString(),
             relayerTip: parseUnits("0.5", 6).toString(),
           },
-          { receivedAmount: parseUnits("9.5", 6).toString() },
+          [paid("9.5", 6)],
         ),
       ],
     })
