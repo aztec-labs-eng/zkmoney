@@ -20,6 +20,7 @@ import type { BridgeOutToken, WithdrawalExecutor } from "@obsidion/sdk"
 import { parseUnits } from "viem"
 import {
   withdrawalDisplayLimit,
+  withdrawalLimit,
   withdrawalLimitProblem,
   withdrawalMaxAtomic,
 } from "../../limits/withdrawalLimit"
@@ -478,6 +479,12 @@ export function selectWithdrawQuote(
   const tipInFee = onL1 ? directQuote?.proverTip ?? quote.fee?.proverTip ?? 0n : 0n
   /** A gas chip fits when From, its gas and what the gas adds to the fee do. */
   const chipFits = (gas: bigint) => asks.takesShare(gas + topUp)
+  /** Over the published limit no gas share fits: only the direct route takes the amount. */
+  const directOnly =
+    direct &&
+    fundsAtomic !== undefined &&
+    fundsAtomic > withdrawalLimit(undefined) &&
+    !GAS_CHIPS.some((gas) => gas > 0n && chipFits(gas))
 
   // The tip is inside the fee, so Ethereum refuses Fast only to several messages none of which has
   // room for it; a bridge needs it under the amount.
@@ -616,6 +623,7 @@ export function selectWithdrawQuote(
     overspent,
     tipInFee,
     chipFits,
+    directOnly,
     covers,
     blocked,
     proverTip,

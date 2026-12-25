@@ -161,7 +161,11 @@ import brandCopy from "../../parts/brand/brand.copy"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import balanceCopy from "../../parts/balance.copy"
 import styles from "./WithdrawFlow.module.css"
-import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
+import { higherWithdrawalLimitNote } from "@obsidion/wallet-features/limits/limitsCopy"
+import {
+  formatPublicLimit,
+  usdFigureGrouped,
+} from "@obsidion/wallet-features/limits/publicLimitWords"
 import { isEtherfiContact, type SavedL1Wallet } from "@obsidion/front-core"
 
 /** A token amount floored to its coin's display decimals, grouped. */
@@ -1112,7 +1116,11 @@ export function WithdrawFlow({
               <span className="ww-withdraw__tag ww-withdraw__tag--private">{copy.gas.hasEth}</span>
             )}
           </div>
-          <p>{fmt(body, { name: label })}</p>
+          <p>
+            {v.directOnly
+              ? higherWithdrawalLimitNote(formatPublicLimit())
+              : fmt(body, { name: label })}
+          </p>
           <div
             className={`zkm-amount-chips ${styles.chips}`}
             role="group"

@@ -121,6 +121,21 @@ describe("the gas step of an address with no ETH", () => {
     expect(SHARES.filter((share) => v.chipFits(share))).toEqual(offered)
   })
 
+  it.each([
+    ["a cent over the published limit", typed("from", PUBLISHED_LIMIT + CENT), true],
+    ["a verified MAX", maxed(), true],
+    ["a typed To of several messages", staleTo, true],
+    [
+      "the published limit, which no share fits beside either",
+      typed("from", PUBLISHED_LIMIT),
+      false,
+    ],
+    ["an amount with room for a share", typed("from", PUBLISHED_LIMIT - ONE), false],
+  ])("says whether the limit is what keeps a share out: %s", (_case, s, directOnly) => {
+    const v = selectWithdrawQuote({ ...s, ...onGas() }, priced, verified)
+    expect(v.directOnly).toBe(directOnly)
+  })
+
   it("drops a share that MAX leaves no room for, and takes the verified limit", () => {
     const shared = { ...priced, gasless: priced.swap }
     const some = selectWithdrawQuote(typed("from", ONE, onGas(FIVE)), shared, verified)
