@@ -6,9 +6,12 @@ import { sleep } from '@aztec-labs/foundation/sleep';
 
 import { getL1RpcUrl } from '@oxide/end-to-end/dest/src/test_utils/l1/l1.js';
 import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
+import { packBytesToFields } from '@oxide/oxide-lib/field_bytes.js';
 
-import { broadcastL1Operation } from '@obsidion/app-client/broadcaster.js';
+import { broadcastL1Operation, broadcastL1OperationBatch } from '@obsidion/app-client/broadcaster.js';
+import { MAX_L1_OPERATIONS_PER_BATCH } from '@obsidion/app-client/broadcaster_calls.js';
 import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
+import { L1_OPERATION_CALLDATA_FIELDS_2K } from '@obsidion/core/constants';
 import {
   MockCatchingOperationAbi,
   MockCatchingOperationBytecode,
@@ -16,7 +19,12 @@ import {
 import { MockOperationAbi, MockOperationBytecode } from '@obsidion/l1-contracts/abis/MockOperation.js';
 import { MockPortalAbi, MockPortalBytecode } from '@obsidion/l1-contracts/abis/MockPortal.js';
 import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
-import { L1OperationCondition, computeL1OperationId } from '@obsidion/l1-contracts/l1_operation_calldata.js';
+import {
+  L1OperationCondition,
+  computeL1OperationId,
+  extractL1Operations,
+  l1OperationEventSelector,
+} from '@obsidion/l1-contracts/l1_operation_calldata.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@obsidion/oxide-relayer/index.js';
 import { type Address, type Hex, encodeFunctionData, getContract } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -350,4 +358,79 @@ describe('e2e_l1_operation_relayer_submission', () => {
     },
     TIMEOUT,
   );
+
+  describe('a batch call', () => {
+    /** The Broadcaster's own batch call with every slot filled, and any `count`. */
+    const filledBatch = (count: number) => {
+      // No relayer accepts a random payout token, so none executes these.
+      const operations = Array.from({ length: MAX_L1_OPERATIONS_PER_BATCH }, (_, i) => ({
+        target: EthAddress.random(),
+        payoutToken: EthAddress.random(),
+        calldata: Buffer.alloc(i + 1, i + 1),
+        condition: L1OperationCondition.immediate(),
+      }));
+      const call = broadcaster.methods.broadcast_l1_operation_batch_2k(
+        operations.map(({ target }) => target),
+        operations.map(({ payoutToken }) => payoutToken),
+        operations.map(({ calldata }) => calldata.length),
+        operations.map(({ calldata }) => packBytesToFields(calldata, L1_OPERATION_CALLDATA_FIELDS_2K)),
+        operations.map(({ condition }) => condition),
+        count,
+      );
+      return { operations, call };
+    };
+
+    it.each([
+      { count: 0, reason: 'batch is empty' },
+      { count: MAX_L1_OPERATIONS_PER_BATCH + 1, reason: 'batch is over its capacity' },
+    ])('is rejected with a count of $count', async ({ count, reason }) => {
+      const [from] = rollupSetup.context.accounts;
+      await expect(filledBatch(count).call.simulate({ from })).rejects.toThrow(reason);
+    });
+
+    it('enqueues the first operations of a filled batch, as many as its count', async () => {
+      const { accounts, aztecNode } = rollupSetup.context;
+      const count = 3;
+      const { operations, call } = filledBatch(count);
+
+      const { receipt } = await call.send({ from: accounts[0] });
+
+      const tx = await aztecNode.getTxByHash(receipt.txHash);
+      expect(extractL1Operations(tx!, await l1OperationEventSelector(), broadcaster.address)).toEqual(
+        operations.slice(0, count),
+      );
+    });
+
+    it(
+      'has each of its operations executed once',
+      async () => {
+        const { accounts, deployL1ContractsValues } = rollupSetup.context;
+        const { l1Client } = deployL1ContractsValues;
+        const calldata = Buffer.from(
+          encodeFunctionData({ abi: MockOperationAbi, functionName: 'run' }).slice(2),
+          'hex',
+        );
+        const targets: Address[] = [];
+        while (targets.length < MAX_L1_OPERATIONS_PER_BATCH) {
+          targets.push(await deployOperation());
+        }
+        const operations = targets.map(target => ({
+          target: EthAddress.fromString(target),
+          payoutToken: EthAddress.fromString(token),
+          calldata,
+          condition: L1OperationCondition.immediate(),
+        }));
+        const nonceBefore = await l1Client.getTransactionCount({ address: relayerAddress });
+
+        await broadcastL1OperationBatch(broadcaster, operations).send({ from: accounts[0] });
+
+        for (const operation of operations) {
+          await relayer.waitForOperation(computeL1OperationId(operation), row => row.status === 'executed');
+        }
+        expect(await Promise.all(targets.map(readExecuted))).toEqual(targets.map(() => true));
+        expect(await l1Client.getTransactionCount({ address: relayerAddress })).toBe(nonceBefore + targets.length);
+      },
+      TIMEOUT,
+    );
+  });
 });
