@@ -59,8 +59,8 @@ export type MessageEvent = BurnSeen &
  * - `bound` names each message, and all at once, whatever the order: the one that holds an ID
  *   already, else an unbound one of the same amount. Only a burn of one takes an ID with no amount.
  *   What is known of its release stays.
- * - `messageOutcome` needs the release first, and an `unknown` one never replaces what a receipt
- *   settled.
+ * - `messageOutcome` needs the release first, and an `unknown` one adds only the release's place to
+ *   what a receipt settled.
  * - A `manualRelease` result needs the message to hold that submission or none. A new submission
  *   takes the place of one that did not succeed.
  */
@@ -126,7 +126,7 @@ function messageAfter(
       const { outcome: held } = message
       const outcome =
         held && held.kind !== "unknown" && event.outcome.kind === "unknown"
-          ? { ...event.outcome, ...held }
+          ? { ...held, releasedIn: held.releasedIn ?? event.outcome.releasedIn }
           : { ...held, ...event.outcome }
       return { ...message, outcome }
     }

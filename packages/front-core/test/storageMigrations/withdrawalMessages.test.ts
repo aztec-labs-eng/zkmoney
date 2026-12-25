@@ -188,6 +188,21 @@ describe("a withdrawal of several messages, after a rollback", () => {
   })
 })
 
+it("fills in where a settled release is once, and keeps who it paid", async () => {
+  const outcome = { kind: "paid", beneficiary: ALICE, payout: "9", l1TxHash: RELEASE }
+  const releasedIn = { blockNumber: "200", logIndex: 4 }
+  const backend = await saved({ released: true, outcome })
+  for (const place of [releasedIn, { ...releasedIn, logIndex: 5 }])
+    await store(backend).apply("w1", {
+      type: "messageOutcome",
+      withdrawalId: ID,
+      l2TxHash: BURN,
+      reorgEpoch: undefined,
+      outcome: { kind: "unknown", releasedIn: place },
+    })
+  expect((await read(backend)).messages).toMatchObject([{ outcome: { ...outcome, releasedIn } }])
+})
+
 it("keeps each of several messages, and refuses to read them as one", async () => {
   const outcome = { kind: "paid", beneficiary: ALICE, payout: "4", l1TxHash: RELEASE }
   const several = [
