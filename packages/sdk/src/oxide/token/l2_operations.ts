@@ -1,6 +1,7 @@
 // Local extensions to `@oxide/oxide-client/l2_operations.ts`. `Operation` gains an `outerCall`
 // variant for cross-contract flows (paylink deposit / claim / refund) that ride the same TEE
-// choreography as a direct token call. `L2SubmitContext` takes a whole `AztecNode` where upstream
+// choreography as a direct token call, and a `withdrawBatch` carries the parameters of its release
+// requests in place of a builder. `L2SubmitContext` takes a whole `AztecNode` where upstream
 // takes the narrower `ChainDataSource`, and carries the wallet's benchmark correlation fields.
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { AuthWitness } from "@aztec-labs/aztec.js/authorization"
@@ -9,8 +10,10 @@ import type { FeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { Wallet } from "@aztec-labs/aztec.js/wallet"
 
+import type { FinalizationRequestBatchParams } from "@obsidion/app-client/withdrawal_finalization_request.js"
 import {
   type Operation as TokenOperationCall,
+  type WithdrawBatchOperation as TokenWithdrawBatch,
   type WithdrawOperation,
   snapshotOperation,
 } from "@oxide/oxide-client/l2_operations.js"
@@ -37,13 +40,23 @@ export interface L2SubmitContext {
 }
 
 /**
+ * Several withdrawals in one token call. The batch names where it broadcasts its finalization
+ * requests and the sdk builds the one call that carries them all, so none can be left out.
+ */
+export interface WithdrawBatchOperation
+  extends Omit<TokenWithdrawBatch, "buildFinalizationRequestCalls"> {
+  finalizationRequest: FinalizationRequestBatchParams
+}
+
+/**
  * One contract call within a submission's operation list. Upstream's `transfer` / `withdraw` /
  * `withdrawBatch` variants map to `OxideTokenContract` methods directly; the `outerCall` variant
  * carries an arbitrary outer-contract interaction whose nested call into the token contract emits
  * the offchain effects the TEE signs over.
  */
 export type Operation =
-  | TokenOperationCall
+  | Exclude<TokenOperationCall, TokenWithdrawBatch>
+  | WithdrawBatchOperation
   | {
       /**
        * Arbitrary outer-contract call that internally invokes one or more of the token's spending
@@ -86,14 +99,24 @@ export type Operation =
  * requests.
  */
 export function snapshotOperations(operations: Operation[]): Operation[] {
-  return operations.map((op) =>
-    op.kind === "outerCall"
-      ? {
+  return operations.map((op) => {
+    switch (op.kind) {
+      case "outerCall":
+        return {
           ...op,
           authwits: op.authwits && [...op.authwits],
           additionalScopes: op.additionalScopes && [...op.additionalScopes],
           withdrawals: op.withdrawals?.map((w) => snapshotOperation(w) as WithdrawOperation),
         }
-      : snapshotOperation(op),
-  )
+      case "withdrawBatch": {
+        const { finalizationRequest } = op
+        return {
+          ...(snapshotOperation(op) as TokenWithdrawBatch),
+          finalizationRequest: finalizationRequest && { ...finalizationRequest },
+        }
+      }
+      default:
+        return snapshotOperation(op) as typeof op
+    }
+  })
 }

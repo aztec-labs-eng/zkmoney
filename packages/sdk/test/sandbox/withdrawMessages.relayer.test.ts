@@ -8,6 +8,7 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { StablecoinWithdrawalExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
+import { decodeFinalizationData } from "@oxide/oxide-lib/withdrawal_finalization_data.js"
 import { keccak256, toBytes, type Address } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { EcdsaK256AlphaAuthProvider, TokenService, loadTeeSigner } from "../../src/index.js"
@@ -123,6 +124,11 @@ it("releases every message of a withdrawal, equal and untipped ones included", a
         onTxHash: async (_hash, tx) => void (reported = tx.withdrawals ?? []),
       },
     )
+    // In the order they were planned: the equal amounts differ in their prover tips.
+    const requested = reported.map(({ finalizationRequest }) =>
+      decodeFinalizationData(Buffer.from(finalizationRequest.slice(2), "hex")),
+    )
+    expect(requested.map(({ amount, proverTip }) => ({ amount, proverTip }))).toEqual(messages)
     expect(reported.map(({ amount }) => amount)).toEqual(messages.map(({ amount }) => amount))
     expect(await service.getBalance()).toBe(0n)
 
