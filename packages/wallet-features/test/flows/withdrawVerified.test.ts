@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** When the withdraw screen offers a scan beside its limit notice. */
 import { expect, it } from "vitest"
-import { selectWithdrawalOffer } from "../../src/verified/withdrawalOffer"
+import { selectWithdrawalOffer } from "../../src/flows/withdrawVerified"
 
 const offered = {
   direct: true,

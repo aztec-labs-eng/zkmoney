@@ -77,7 +77,6 @@ import { IncreaseLimitPill } from "../../parts/IncreaseLimitPill/IncreaseLimitPi
 import { VerifySheet } from "../../parts/VerifySheet/VerifySheet"
 import { useVerifiedWithdrawalLimit } from "@obsidion/wallet-features/flows/useVerifiedWithdrawalLimit"
 import { useVerifyEntry } from "@obsidion/wallet-features/flows/useVerifyEntry"
-import { selectWithdrawalOffer } from "@obsidion/wallet-features/verified/withdrawalOffer"
 import {
   useCurrentOperation,
   useUserFlowActive,
@@ -152,7 +151,10 @@ import {
   withdrawInitial,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow"
 import type { WithdrawInputs } from "@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow"
-import { withdrawVerifiedCeiling } from "@obsidion/wallet-features/flows/withdrawVerified"
+import {
+  selectWithdrawalOffer,
+  withdrawVerifiedCeiling,
+} from "@obsidion/wallet-features/flows/withdrawVerified"
 import { RecipientCoinBalance } from "../RecipientCoinBalance/RecipientCoinBalance"
 import { SpeedCards } from "./SpeedCards/SpeedCards"
 import { selectWithdrawalCompletion } from "@obsidion/wallet-features/flows/withdraw/withdrawalReleases"
