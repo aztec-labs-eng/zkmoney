@@ -284,23 +284,31 @@ describe("a withdrawal's messages", () => {
       "another token's settlement",
       () => ({
         sent: messages(1),
-        token: AztecAddress.fromNumberUnsafe(4),
+        terms: { token: AztecAddress.fromNumberUnsafe(4) },
         refusal: /differs from its source deployment/,
+      }),
+    ],
+    [
+      "several messages through a Broadcaster with no batch call",
+      () => ({
+        sent: messages(2),
+        terms: { finalizationRequest: { broadcaster: { methods: {} } } },
+        refusal: /broadcast_l1_operation_batch_2k/,
       }),
     ],
   ])("are refused before the prompt: %s", async (_, caseOf) => {
     const { service, sponsor, resolvers, prompt, sendTx } = await exitService()
     const capacity = sponsoredWithdrawalCapacity(openPolicy, artifact)
-    const { sent, refusal, policy, token } = caseOf(capacity) as {
+    const { sent, refusal, policy, terms } = caseOf(capacity) as {
       sent: WithdrawalMessage[]
       refusal: Error | RegExp
       policy?: ClaimFpcPolicy
-      token?: AztecAddress
+      terms?: Partial<WithdrawalSettlement>
     }
     const settlement = await service.withdrawalSettlement(DAI)
     await expect(
       service.exitMessagesToL1Sponsored(RECIPIENT, sent, sponsor(policy ?? openPolicy), {
-        settlement: { ...settlement, ...(token && { token }) },
+        settlement: { ...settlement, ...terms },
         ...resolvers,
       }),
     ).rejects.toThrow(refusal)

@@ -327,7 +327,7 @@ describe("buildSponsoredTeeOperation plain withdrawals", () => {
     })
 
     it.each([
-      ["has no builder for the batch", {}, /must broadcast its finalization request/],
+      ["has no builder for the batch", {}, /must broadcast its finalization request$/],
       [
         "answers with a call for each",
         { buildFinalizationRequestCalls: (data: unknown[]) => data.map(() => interaction("one")) },
