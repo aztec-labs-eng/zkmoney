@@ -12,6 +12,7 @@ import {
   fasterIsWorthIt,
   type FasterWithdrawal,
   type WithdrawalEta,
+  type WithdrawalFee,
   type WithdrawalProvenance,
   type WithdrawalQuoteState,
 } from "@obsidion/front-core/headless"
@@ -26,8 +27,9 @@ import {
   type BridgeOutChain,
   type BridgeOutPriced,
 } from "./bridgeOutQuote"
+import { quoteDirectWithdrawal, type WithdrawalBounds } from "./directQuote"
 import { freshDaiForGas, type FreshQuote } from "./freshAddressGateway"
-import { planDirectWithdrawal, type ReviewedWithdrawal } from "./reviewedWithdrawal"
+import type { ReviewedWithdrawal } from "./reviewedWithdrawal"
 import type { WithdrawalSpeed } from "../../withdraw/withdrawalSpeed"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import type { LimitProblem } from "../../limits/publicLimitWords"
@@ -143,9 +145,9 @@ export interface WithdrawQuotes extends WithdrawContext {
   executor: WithdrawalExecutor | undefined
 }
 
-export interface WithdrawBalance {
+/** The balance, and what bounds a direct withdrawal of it. */
+export interface WithdrawBalance extends WithdrawalBounds {
   wallet: BalanceView
-  txAmountCap?: bigint
 }
 
 /** Dollars of DAI that land as ETH, on top of the funds; within the executor's gas share cap. */
@@ -191,13 +193,35 @@ function decimalsOf(onL1: boolean, coin: WithdrawalReceiveAsset, chainId: number
 const parsed = (text: string, decimals: number): bigint | undefined =>
   isDecimalAmount(text) && decimalPlaces(text) <= decimals ? parseUnits(text, decimals) : undefined
 
+/**
+ * What a route's burn is bounded by. Only a direct one takes several messages, or the account's own
+ * limit, and only once both the network's maximum and what its sponsor carries are read.
+ */
+const boundsOf = (
+  { txAmountCap, capacity, verifiedCeiling }: WithdrawBalance,
+  direct: boolean,
+): WithdrawalBounds =>
+  direct && txAmountCap !== undefined && capacity !== undefined
+    ? { txAmountCap, capacity, verifiedCeiling }
+    : { txAmountCap }
+
+/** Which limit a burn is over, on what bounds it. */
+const limitProblem = (burnAtomic: bigint, bounds: WithdrawalBounds): LimitProblem | undefined =>
+  withdrawalLimitProblem(
+    burnAtomic,
+    bounds.txAmountCap,
+    DEFAULT_DECIMALS,
+    bounds.verifiedCeiling,
+    bounds.capacity,
+  )
+
 /** What the burn asks of the quotes: the route, its units, From and the gas share. */
 export function withdrawAsks(
   state: WithdrawQuoteState,
   ctx: WithdrawContext,
   balance: WithdrawBalance,
 ) {
-  const { wallet, txAmountCap } = balance
+  const { wallet } = balance
   const bridgeRoutes = ctx.routes
   const offered = (id: number): readonly WithdrawalReceiveAsset[] =>
     id === ctx.l1ChainId
@@ -216,20 +240,38 @@ export function withdrawAsks(
   const toDecimals = decimalsOf(onL1, coin, chainId)
   const typedDecimals = state.amount.side === "to" ? toDecimals : DEFAULT_DECIMALS
   const typedAtomic = parsed(state.amount.text, typedDecimals)
-  // The exact balance, dust included, or a limit below it: every fee comes out of MAX.
-  const maxAtomic = wallet.main ? withdrawalMaxAtomic(balanceAtomic, txAmountCap) : undefined
-  // MAX waits for this session's balance read: a cached figure can be high.
-  const canMax = wallet.readThisSession && maxAtomic !== undefined && maxAtomic > 0n
-  // From: the burn before any gas. Typed in To, it is the guess the solve has reached.
-  const fundsAtomic =
-    state.amount.side === "to"
-      ? typedAtomic
-        ? state.solve?.from
-        : undefined
-      : state.amount.maxed && canMax
-      ? maxAtomic
-      : typedAtomic || undefined
-  const fits = (gas: bigint) => (fundsAtomic ?? 0n) + gas <= balanceAtomic
+  const asset = withdrawalReceiveAsset(coin)
+  /** MAX and From, on what bounds a route's burn. */
+  const amountsWithin = (bounds: WithdrawalBounds) => {
+    // The exact balance, dust included, or a limit below it: every fee comes out of MAX.
+    const maxAtomic = wallet.main
+      ? withdrawalMaxAtomic(
+          balanceAtomic,
+          bounds.txAmountCap,
+          DEFAULT_DECIMALS,
+          bounds.verifiedCeiling,
+          bounds.capacity,
+        )
+      : undefined
+    // MAX waits for this session's balance read: a cached figure can be high.
+    const canMax = wallet.readThisSession && maxAtomic !== undefined && maxAtomic > 0n
+    // From: the burn before any gas. Typed in To, it is the guess the solve has reached.
+    const fundsAtomic =
+      state.amount.side === "to"
+        ? typedAtomic
+          ? state.solve?.from
+          : undefined
+        : state.amount.maxed && canMax
+        ? maxAtomic
+        : typedAtomic || undefined
+    return { bounds, maxAtomic, canMax, fundsAtomic }
+  }
+  const landsDirect = onL1 && asset.direct
+  // The gas share that fits depends on From, so From is read as if there were none first.
+  const beforeGas = amountsWithin(boundsOf(balance, landsDirect))
+  /** A gas share takes one message, so From alone has to fit one. */
+  const sharesGas = !limitProblem(beforeGas.fundsAtomic ?? 0n, boundsOf(balance, false))
+  const fits = (gas: bigint) => sharesGas && (beforeGas.fundsAtomic ?? 0n) + gas <= balanceAtomic
   const defaultGasAtomic = ctx.hasEth ? 0n : DEFAULT_GAS.find(fits) ?? 0n
   // A chip that no longer fits falls back to the default.
   const chipAtomic =
@@ -238,6 +280,10 @@ export function withdrawAsks(
       : state.gasAtomic
   const gasAtomic = gasApplied ? chipAtomic : 0n
   const daiForGas = onL1 ? freshDaiForGas(coin, gasAtomic) : 0n
+  const direct = landsDirect && daiForGas === 0n
+  const { bounds, maxAtomic, canMax, fundsAtomic } = direct
+    ? beforeGas
+    : amountsWithin(boundsOf(balance, false))
   // Speed: Faster whenever an offer stands, unless picked otherwise.
   const { offer } = ctx
   const speed = state.speed ?? (offer ? "faster" : "standard")
@@ -255,6 +301,11 @@ export function withdrawAsks(
     gasStep,
     gasApplied,
     balanceAtomic,
+    asset,
+    /** Lands as Main's own coin on Ethereum, with no gas share. */
+    direct,
+    bounds,
+    sharesGas,
     toDecimals,
     typedDecimals,
     typedAtomic,
@@ -320,13 +371,24 @@ export function selectWithdrawQuote(
   balance: WithdrawBalance,
 ) {
   const asks = withdrawAsks(state, quotes, balance)
-  const { wallet, txAmountCap } = balance
-  const { onL1, route, coin, fundsAtomic, gasAtomic, toDecimals, pricedTip, settled } = asks
+  const { wallet } = balance
+  const { onL1, route, coin, direct, bounds, typedAtomic } = asks
+  const { gasAtomic, toDecimals, pricedTip, settled } = asks
   const { offer } = quotes
   const quote = quotes.swap
   const gaslessQuote = asks.gaslessLive ? quotes.gasless : quote
-  const asset = withdrawalReceiveAsset(coin)
-  const direct = onL1 && asset.direct && asks.daiForGas === 0n
+
+  /** The direct route on an executor's fee: a typed To gives its From outright. */
+  const directOn = (fee: Pick<WithdrawalFee, "withdrawalFee" | "withdrawalRelayerTip">) =>
+    quoteDirectWithdrawal(
+      state.amount.side === "to" && typedAtomic
+        ? { receivedAtomic: typedAtomic }
+        : { debitAtomic: asks.fundsAtomic },
+      bounds,
+      { ...fee, proverTip: pricedTip },
+    )
+  const directQuote = direct && quote.fee ? directOn(quote.fee) : undefined
+  const fundsAtomic = directQuote ? directQuote.debitAtomic : asks.fundsAtomic
 
   // What the gas share adds to the fee; undefined until both quotes answer.
   const gasTopUp =
@@ -365,7 +427,7 @@ export function selectWithdrawQuote(
 
   // The whole fee the amount step quotes, which comes out of From on every route.
   const feeAtomic = onL1
-    ? gaslessQuote.fee?.floorAtomic
+    ? directQuote?.feeAtomic ?? gaslessQuote.fee?.floorAtomic
     : fundsAtomic !== undefined && bridgeQuote
     ? bridgeFee(fundsAtomic, bridgeQuote, toDecimals)
     : undefined
@@ -375,16 +437,20 @@ export function selectWithdrawQuote(
     : bridgeQuoting
   const lastFeeAtomic = state.lastFee?.route === routeKey ? state.lastFee.fee : undefined
   const staleFeeAtomic = pricing && feeAtomic === undefined ? lastFeeAtomic : undefined
-  // From at or below the fee: nothing reaches the recipient.
+  // From at or below the fee, or a message of it at or below its own: nothing reaches the recipient.
   const belowFee =
     fundsAtomic !== undefined &&
-    (onL1 ? feeAtomic !== undefined && fundsAtomic <= feeAtomic : underFixed || bridgeBelow)
+    (directQuote
+      ? directQuote.belowFee
+      : onL1
+      ? feeAtomic !== undefined && fundsAtomic <= feeAtomic
+      : underFixed || bridgeBelow)
   // The fee the floor message names: on a bridge, the floor its last quote or refusal named.
   const floorFeeAtomic = onL1 ? feeAtomic : bridgeFloorAtomic
   // The review's whole fee: the amount step's, and on Ethereum what the gas adds.
   const wholeAtomic = feeAtomic === undefined ? undefined : feeAtomic + (onL1 ? topUp : 0n)
   // The fee a moved quote is checked against on the review: the burn's own quote's on Ethereum.
-  const reviewFeeAtomic = onL1 ? quote.fee?.floorAtomic : feeAtomic
+  const reviewFeeAtomic = onL1 && !directQuote ? quote.fee?.floorAtomic : feeAtomic
   // To, in the coin's units: DAI is From less the fee exactly; a swap's is the no-gas quote's
   // output, since the main quote's lands the gas share too; a bridge's is a quote's at this speed.
   const receivedAtomic = belowFee
@@ -425,20 +491,28 @@ export function selectWithdrawQuote(
 
   // A floor not yet priced counts nothing, so only a known excess shows.
   const problem: LimitProblem | undefined =
-    burnAtomic !== undefined ? withdrawalLimitProblem(burnAtomic, txAmountCap) : undefined
+    burnAtomic !== undefined ? limitProblem(burnAtomic, bounds) : undefined
   /** The maximum the limit notice names: MAX, but no figure for the network's own maximum. */
   const noticeMaxAtomic = asks.canMax && problem === "public" ? asks.maxAtomic : undefined
   // Only a known shortfall blocks: a balance still loading reads 0.
   const overspent = exceedsBalance(wallet, burnAtomic)
-  const tipInFee = onL1 ? quote.fee?.proverTip ?? 0n : 0n
-  /** A gas chip fits when From, its gas and what the gas adds to the fee fit in the balance. */
-  const chipFits = (gas: bigint) => (fundsAtomic ?? 0n) + gas + topUp <= asks.balanceAtomic
+  const tipInFee = onL1 ? directQuote?.proverTip ?? quote.fee?.proverTip ?? 0n : 0n
+  /**
+   * A gas chip fits when From fits one message, and From, its gas and what the gas adds to the fee
+   * fit in the balance.
+   */
+  const chipFits = (gas: bigint) =>
+    asks.sharesGas && (fundsAtomic ?? 0n) + gas + topUp <= asks.balanceAtomic
 
-  // The tip is inside the fee, so Ethereum never refuses Fast; a bridge needs it under the amount.
-  const covers =
-    !onL1 && offer && fundsAtomic !== undefined && bridgeQuote
-      ? fundsAtomic > bridgeQuote.withdrawalFee + WITHDRAW_RELAYER_TIP + offer.proverTip
+  // The tip is inside one message's fee, so Ethereum refuses Fast only to several with no room for
+  // it; a bridge needs it under the amount.
+  const covers = onL1
+    ? directQuote?.tipRefused
+      ? false
       : undefined
+    : offer && fundsAtomic !== undefined && bridgeQuote
+    ? fundsAtomic > bridgeQuote.withdrawalFee + WITHDRAW_RELAYER_TIP + offer.proverTip
+    : undefined
   // A blocked Faster falls back to Standard.
   const blocked = !!offer && !settled && covers === false
   const proverTip = asks.speed === "faster" && offer && !settled && !blocked ? offer.proverTip : 0n
@@ -454,10 +528,11 @@ export function selectWithdrawQuote(
       : Math.max(1, Math.round(etaSeconds / 60)) + (onL1 ? 0 : route?.chain.etaMinutes ?? 0)
   const arrivesIn = onL1 ? etaMinutes : undefined
 
-  // The fee on screen was priced with the tip the burn will carry.
+  // The fee on screen was priced with the tip the burn will carry, or a direct one's own quote
+  // dropped the tip.
   const priced = onL1
     ? committed !== undefined &&
-      quote.fee?.proverTip === proverTip &&
+      quote.fee?.proverTip === pricedTip &&
       (gasAtomic === 0n || gasTopUp !== undefined)
     : !!bridgeQuote && !bridgeQuoting && bridgeQuote.proverTip === proverTip
   const ethOnContract = quotes.contract && coin === "ETH"
@@ -482,23 +557,22 @@ export function selectWithdrawQuote(
       ? { chain: route.chain, token: coin as BridgeOutToken, quote: bridgeQuote, proverTip }
       : undefined
 
-  /** The direct burn as one message. The send checks the network's maximum, so an unread one counts nothing. */
-  const reviewed = (debitAtomic: bigint): ReviewedWithdrawal | undefined => {
+  /** The direct withdrawal as quoted, on the executor its terms name. */
+  const reviewed = (): ReviewedWithdrawal | undefined => {
     const { fee } = quote
     const { executor } = quotes
-    if (!fee || !executor) return undefined
+    if (!fee || !executor || !directQuote?.plan) return undefined
     const { withdrawalFee, withdrawalRelayerTip } = fee
-    return planDirectWithdrawal(
-      debitAtomic,
-      {
+    return {
+      ...directQuote.plan,
+      terms: {
         portal: executor.portal,
         executor: executor.address,
         withdrawalFee,
         withdrawalRelayerTip,
         proverTip,
       },
-      { txAmountCap: txAmountCap ?? debitAtomic, capacity: 1 },
-    )
+    }
   }
 
   const plan = (): WithdrawPlan | undefined => {
@@ -522,7 +596,7 @@ export function selectWithdrawQuote(
     }
     const fresh = gasAtomic > 0n || quotes.fresh
     if (direct) {
-      const messages = committed && reviewed(burnAtomic)
+      const messages = committed && reviewed()
       return messages && { ...base, route: { kind: "direct", reviewed: messages }, fresh }
     }
     if (onL1 && committed) return { ...base, route: { kind: "swap", quote: committed }, fresh }
@@ -544,8 +618,8 @@ export function selectWithdrawQuote(
 
   return {
     ...asks,
-    asset,
-    direct,
+    fundsAtomic,
+    directOn,
     gasTopUp,
     topUp,
     topUpPending,
