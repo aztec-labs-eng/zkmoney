@@ -46,18 +46,26 @@ export function isAtLeastProven(status: TxStatus): boolean {
 }
 
 /**
+ * Whether a sent burn waits on a node that answers dropped: the user's own withdrawal and a move's
+ * burn do. A link's burn ends on that answer, so the link can be tried again, and so does a
+ * backup's funding, which its rotation follows by its hash.
+ */
+export function waitsOnDropped(record: Pick<WithdrawalRecord, "source" | "intent">): boolean {
+  return record.source !== "paylink" && !record.intent
+}
+
+/**
  * Whether a sent burn whose receipt failed it may still land, so it stays in flight. A node says
  * dropped of any tx it does not hold, even one another node includes later, while a reverted
- * inclusion is final. Only a move's burn waits on a dropped answer: its deposit lands for this
- * device to claim, and a burn it took for failed would strand it. It waits until its expiry passes,
- * or the sdk's cap on any tx's life where an older build saved none. Any other burn ends on it.
+ * inclusion is final. A burn that waits on that answer ({@link waitsOnDropped}) does so until its
+ * expiry passes, or the sdk's cap on any tx's life where no expiry was saved.
  */
 export function droppedMayLand(
-  record: Pick<WithdrawalRecord, "skyMove" | "vaultMove" | "expiresAtMs" | "startTime">,
+  record: Pick<WithdrawalRecord, "source" | "intent" | "expiresAtMs" | "startTime">,
   receipt: { status: TxStatus },
   now: number,
 ): boolean {
-  if (receipt.status !== TxStatus.DROPPED || (!record.skyMove && !record.vaultMove)) return false
+  if (receipt.status !== TxStatus.DROPPED || !waitsOnDropped(record)) return false
   const expiresAtMs = record.expiresAtMs ?? record.startTime + MAX_TX_LIFETIME_MS
   return now <= expiresAtMs + CLOCK_SKEW_MARGIN_MS
 }

@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
+import { CLOCK_SKEW_MARGIN_MS, MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
 import type { Hex } from "viem"
 import type { WithdrawalFinalizationReader } from "@obsidion/sdk"
 import type { WithdrawalPhase } from "../../../src/core/services/bridge/types"
@@ -30,6 +31,8 @@ const RECIPIENT = "0x1234567890abcdef1234567890abcdef12345678"
 /** Where the release's `Recovered` log says the payout's recovery account sent it. */
 const RECOVERY = { recipient: "0x00000000000000000000000000000000000000ee", amount: 5n } as const
 const SENT_AT = 1_000
+/** Past the longest a tx lives, so a dropped answer is final. */
+const DEAD_AT = SENT_AT + MAX_TX_LIFETIME_MS + CLOCK_SKEW_MARGIN_MS + 1
 const DROPPED = { code: "withdrawal.dropped" } as const
 
 type Reader = Partial<WithdrawalFinalizationReader>
@@ -204,7 +207,8 @@ describe("a tracker's pass", () => {
   })
 
   it("fails a burn a node took back once its receipt still says dropped", async () => {
-    const { store, pass, record } = await tracked("submitting", {}, TxStatus.DROPPED)
+    const { store, pass, record, clock } = await tracked("submitting", {}, TxStatus.DROPPED)
+    clock.now = DEAD_AT
     await pass()
     expect(await record()).toMatchObject({ phase: "failed" })
     await revivePendingWithdrawal(store, BURN)

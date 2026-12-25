@@ -11,6 +11,7 @@ import {
   type BridgeActivityItem,
 } from "../feed/feedRules"
 import type { WithdrawalPhase, WithdrawalRecord } from "../../core/services/bridge/types"
+import { waitsOnDropped } from "../../core/services/bridge/withdrawalPhases"
 import type { MoveRecord } from "../moves/moveTransition"
 import {
   isWithdrawalGroupTerminal,
@@ -45,8 +46,9 @@ import type { Loaded } from "../store/recordSource"
 import type { RecordSet } from "../store/persistentStore"
 import { NOTIFICATION_WINDOW_MS } from "./notifications"
 
-/** Withdrawal phases a live row reports. */
+/** Withdrawal phases a live row reports, `submitting` only once the burn is sent ({@link isLive}). */
 export const LIVE_WITHDRAWAL_PHASES: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>([
+  "submitting",
   "l2_mined",
   "awaiting_proven",
   "finalizing_l1",
@@ -190,9 +192,16 @@ function rebuiltLive(record: WithdrawalRecord, now: number): boolean {
 }
 
 /**
- * Whether the record has a live row: a withdrawal's burn before it mines is the front's own
- * operation, and a rebuilt one is live only as `rebuiltLive` says until the tracker sees its
- * release.
+ * Whether a withdrawal is in flight. Its operation shows until the burn is sent, then its record. A
+ * burn that ends on a dropped answer shows once it mined.
+ */
+const isLive = (record: WithdrawalRecord): boolean =>
+  LIVE_WITHDRAWAL_PHASES.has(record.phase) &&
+  (record.phase !== "submitting" || (!!record.l2TxHash && waitsOnDropped(record)))
+
+/**
+ * Whether the record has a live row. A withdrawal rebuilt from the chain is live only as
+ * `rebuiltLive` says until the tracker sees its release.
  */
 function liveOf(item: BridgeActivityItem, now: number): { reason?: SipaProcessingKind } | null {
   if (item.kind === "bridge.sipaDeposit") {
@@ -203,7 +212,8 @@ function liveOf(item: BridgeActivityItem, now: number): { reason?: SipaProcessin
   }
   const { record } = item
   if (record.rebuilt && UNRELEASED.has(record.phase) && !rebuiltLive(record, now)) return null
-  return LIVE_WITHDRAWAL_PHASES.has(record.phase) ? {} : null
+  // A group's phase is already that of its legs in flight, which its lead need not be.
+  return (record.groupId ? LIVE_WITHDRAWAL_PHASES.has(record.phase) : isLive(record)) ? {} : null
 }
 
 /** A group as one withdrawal on its lead leg (the failed one, else funds, else gas). */
@@ -213,9 +223,10 @@ function groupAsItem(group: WithdrawalGroup): BridgeActivityItem {
   const terminal = isWithdrawalGroupTerminal(group)
   const failed = terminal ? legs.find((r) => r.phase === "failed") : undefined
   const lead = failed ?? group.legs.funds ?? group.legs.gas ?? group.records[0]
-  const live = legs.filter((r) => LIVE_WITHDRAWAL_PHASES.has(r.phase))
+  const live = legs.filter(isLive)
   const shown = terminal ? group : over(live)
-  const phase = terminal || live.length ? worstWithdrawalPhase(shown) : "submitting"
+  // `recoverable` gives no row, live or ended.
+  const phase = terminal || live.length ? worstWithdrawalPhase(shown) : "recoverable"
   // Only what was recovered came back; a leg that paid out is not returned.
   const amount = withdrawalGroupAmount(
     phase === "recovered" ? over(legs.filter((r) => r.phase === "recovered")) : group,
