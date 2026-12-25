@@ -545,15 +545,21 @@ export function demoTransactions(now: number): Transaction[] {
   return rows.map(keyed)
 }
 
-/** One message of a demo burn. `release` is its L1 tx and who it paid, once L1 released it. */
+/**
+ * One message of a demo burn. Once L1 released it, `release` is its L1 tx and who it paid, or
+ * `unread` while another of the burn's releases is still to come.
+ */
 function demoRelease(
   id: string,
   amount: string,
-  release?: { tx: string; to: Address; recovered?: true },
+  release?: "unread" | { tx: string; to: Address; recovered?: true },
 ): WithdrawalMessage {
   const message = { withdrawalId: hash(id), amount: atomic(amount), released: !!release }
   if (!release) return message
-  const payout = BigInt(message.amount) - WITHDRAW_RELAYER_TIP - DEMO_WITHDRAWAL_FEE
+  if (release === "unread") return { ...message, outcome: { kind: "unknown" } }
+  // A recovery pays no relayer tip.
+  const tip = release.recovered ? 0n : WITHDRAW_RELAYER_TIP
+  const payout = BigInt(message.amount) - tip - DEMO_WITHDRAWAL_FEE
   return {
     ...message,
     outcome: {
@@ -706,7 +712,7 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
       l2TxHash: hash("a5"),
       blockNumber: 4178,
       releases: [
-        demoRelease("a6", "1000", { tx: "a9", to: l1Recipient("ab") }),
+        demoRelease("a6", "1000", "unread"),
         demoRelease("a7", "1000"),
         demoRelease("a8", "500"),
       ],

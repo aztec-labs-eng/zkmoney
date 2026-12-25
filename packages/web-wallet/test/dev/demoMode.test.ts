@@ -653,11 +653,11 @@ describe("activity scenario", () => {
     const outcomes = records
       .map(withdrawalMessages)
       .filter((messages) => messages.length > 1)
-      .map((messages) => new Set(messages.map((m) => m.outcome?.kind)))
+      .map((messages) => new Set(messages.map((m) => m.released && m.outcome?.kind)))
     expect(outcomes).toHaveLength(3)
     expect(outcomes).toEqual(
       expect.arrayContaining([
-        new Set(["paid", undefined]),
+        new Set(["unknown", false]),
         new Set(["paid"]),
         new Set(["paid", "recovered"]),
       ]),

@@ -271,8 +271,11 @@ function sentPlan(kind: Kind, routes: BridgeOutChain[], l1ChainId: number): With
   }
 }
 
-/** What became of one release: it paid the recipient, was recovered elsewhere, or is awaited. */
-type MockRelease = "paid" | "recovered" | "awaited"
+/**
+ * What became of one release: it paid the recipient, was recovered elsewhere, is awaited, or is
+ * `unread` while another of the burn's releases is.
+ */
+type MockRelease = "paid" | "recovered" | "awaited" | "unread"
 
 /** The burn of `plan` as equal messages, one for each release. */
 const messagesOf = ({ plan }: WithdrawSent, releases: MockRelease[]): WithdrawalMessage[] =>
@@ -284,7 +287,10 @@ const messagesOf = ({ plan }: WithdrawSent, releases: MockRelease[]): Withdrawal
       released: kind !== "awaited",
     }
     if (kind === "awaited") return message
-    const payout = (plan.receivedAtomic / count).toString()
+    if (kind === "unread") return { ...message, outcome: { kind: "unknown" } }
+    // A recovery pays no relayer tip, so the plan's stays in what it pays.
+    const tip = kind === "recovered" ? WITHDRAW_RELAYER_TIP : 0n
+    const payout = ((plan.receivedAtomic + tip) / count).toString()
     const beneficiary = kind === "paid" ? plan.recipient : LEDGER
     return { ...message, outcome: { kind, beneficiary, payout, l1TxHash: TX } }
   })
@@ -558,7 +564,7 @@ export const WITHDRAW_MOCKS: Record<WithdrawMockName, MockDef> = {
     start: status("swap", { phase: "finalizing_l1" }),
   },
   "status-several": {
-    start: status("direct", { phase: "finalizing_l1", releases: ["paid", "awaited"] }),
+    start: status("direct", { phase: "finalizing_l1", releases: ["unread", "awaited"] }),
   },
   "status-swapping": {
     start: status("swap", { phase: "swapping" }),
