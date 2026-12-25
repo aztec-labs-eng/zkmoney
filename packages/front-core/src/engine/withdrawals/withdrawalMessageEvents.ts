@@ -46,6 +46,8 @@ type OfMessage = { withdrawalId: Hex | undefined }
 export type WithdrawalMessageEvent = BurnSeen &
   (
     | { type: "bound"; identities: readonly MessageIdentity[] }
+    /** Every message of the burn, as the chain holds them. */
+    | { type: "reconciled"; identities: readonly MessageIdentity[] }
     /** L1 reads it spent. */
     | ({ type: "messageReleased" } & OfMessage)
     /** What its release's receipt or logs say. */
@@ -60,6 +62,9 @@ export type WithdrawalMessageEvent = BurnSeen &
  * - `bound` names each message, and all at once, whatever the order: the one that holds an ID
  *   already, else an unbound one of the same amount. Only a burn of one takes an ID with no amount.
  *   What is known of its release stays.
+ * - `reconciled` needs a message without an ID. It binds as `bound` does where that takes the
+ *   identities. Else they take the place of the list, which was never the burn's, and one whose ID
+ *   the list held keeps what is known of its release.
  * - `messageOutcome` needs the release first, and an `unknown` one adds only the release's place to
  *   what a receipt settled.
  * - A `manualRelease` result needs the message to hold that submission or none. A new submission
@@ -72,6 +77,7 @@ export function messagesAfter(
   if (burnMoved(record, event)) return undefined
   const held = withdrawalMessages(record)
   if (event.type === "bound") return bind(held, event.identities)
+  if (event.type === "reconciled") return reconcile(held, event.identities)
   const { withdrawalId } = event
   const at = withdrawalId
     ? held.findIndex((m) => sameHash(m.withdrawalId, withdrawalId))
@@ -115,9 +121,25 @@ function bind(
   return next.length === held.length ? next : undefined
 }
 
+function reconcile(
+  held: readonly WithdrawalMessage[],
+  identities: readonly MessageIdentity[],
+): readonly WithdrawalMessage[] | undefined {
+  if (held.every((m) => m.withdrawalId)) return undefined
+  const holder = (id: Hex) => held.find((m) => sameHash(m.withdrawalId, id))
+  return (
+    bind(held, identities) ??
+    identities.map((identity) => ({
+      released: false,
+      ...holder(identity.withdrawalId),
+      ...identity,
+    }))
+  )
+}
+
 function messageAfter(
   message: WithdrawalMessage,
-  event: Exclude<WithdrawalMessageEvent, { type: "bound" }>,
+  event: Exclude<WithdrawalMessageEvent, { type: "bound" | "reconciled" }>,
 ): WithdrawalMessage | undefined {
   switch (event.type) {
     case "messageReleased":

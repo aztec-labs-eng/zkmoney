@@ -27,6 +27,8 @@ const WALLET = { node: "node" } as unknown as ObsidionWallet
 const ADDRESS = `0x${"0a".repeat(32)}`
 const ACCOUNT = { getAddress: () => ({ toString: () => ADDRESS }) } as unknown as ObsidionAccount
 const TOKEN = { symbol: "DAI" } as unknown as TokenService
+/** What a rescan that read every burn answers. */
+const READ = { records: [], complete: true }
 const ends: (() => void)[] = []
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => {
@@ -45,7 +47,7 @@ describe("the account's one-shot rescans and imports", () => {
   it("rescans Main's withdrawals once per session, once the token is ready", async () => {
     const h = harness()
     const token = later<TokenService>("token")
-    const rescan = vi.fn(async () => [])
+    const rescan = vi.fn(async () => READ)
     const { task } = withdrawalRescan(
       {
         wallet: fixed("wallet", WALLET),
@@ -68,7 +70,7 @@ describe("the account's one-shot rescans and imports", () => {
     const rescan = vi
       .fn<ReturnType<typeof rescanWithdrawals>>()
       .mockRejectedValueOnce(new Error("node down"))
-      .mockResolvedValue([])
+      .mockResolvedValue(READ)
     const { task, rescanned } = withdrawalRescan(
       {
         wallet: fixed("wallet", WALLET),
@@ -89,6 +91,31 @@ describe("the account's one-shot rescans and imports", () => {
     expect(rescanned.get()).toBe(true)
   })
 
+  it("runs again for a burn a pass left unread, which holds nothing else back", async () => {
+    const h = harness()
+    const rescan = vi
+      .fn<ReturnType<typeof rescanWithdrawals>>()
+      .mockResolvedValueOnce({ ...READ, complete: false })
+      .mockResolvedValue(READ)
+    const { task, rescanned } = withdrawalRescan(
+      {
+        wallet: fixed("wallet", WALLET),
+        account: fixed("account", ACCOUNT),
+        token: fixed("token", TOKEN),
+      },
+      rescan,
+      async () => [],
+    )
+    h.tasks.push(task)
+    h.start()
+    await flush()
+    expect(rescan).toHaveBeenCalledOnce()
+    expect(rescanned.get()).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(60 * 60_000)
+    expect(rescan).toHaveBeenCalledTimes(2)
+  })
+
   it("rebuilds a move out's burn on a fresh device, so its release that never came offers the finalize", async () => {
     const h = harness()
     const withdrawals = createWithdrawals({ db: openDatabase(memoryBackend()), now: Date.now })
@@ -104,8 +131,9 @@ describe("the account's one-shot rescans and imports", () => {
       endTime: undefined,
     })
     const scan: Parameters<typeof rescanWithdrawals>[1] = async (_deps, _wallet, _owner, token) => {
-      if (token.tuple !== shares) return []
-      return [(await withdrawals.adopt({ ...burned, networkId: "0xnet" })).record]
+      if (token.tuple !== shares) return READ
+      const { record } = await withdrawals.adopt({ ...burned, networkId: "0xnet" })
+      return { ...READ, records: [record] }
     }
     h.tasks.push(
       withdrawalRescan(

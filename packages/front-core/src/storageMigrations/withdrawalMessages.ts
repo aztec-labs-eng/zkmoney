@@ -11,6 +11,7 @@ import {
   withdrawalMessageFacts,
   withdrawalMessages,
   withMessageFacts,
+  type WithdrawalMessage,
   type WithdrawalMessageFacts,
   type WithdrawalMessageFields,
 } from "../engine/withdrawals/withdrawalMessage"
@@ -41,7 +42,8 @@ function splitFacts(stored: StoredWithdrawal) {
  * record and keeps the list it does not know, so those fields win. What it cannot say stays on the
  * message while its withdrawal ID does: a manual release still pending, or one that failed. It
  * follows only the first of several messages and settles the record on that one's release, so such a
- * record waits on L1 again. A `submitting` record's ID is on its message alone, as
+ * record waits on L1 again. Where it may have taken the burn back too, the releases the user sent
+ * are of a burn that is no longer there. A `submitting` record's ID is on its message alone, as
  * {@link encodeWithdrawal} stores it.
  */
 export function liftWithdrawal(stored: StoredWithdrawal): WithdrawalRecord {
@@ -52,10 +54,27 @@ export function liftWithdrawal(stored: StoredWithdrawal): WithdrawalRecord {
     const held = record.phase === "submitting" ? messages[0].withdrawalId : undefined
     return withMessageFacts(record, { ...facts, withdrawalId: facts.withdrawalId ?? held })
   }
-  if (!RELEASED_PHASES.has(record.phase) || messages.every((m) => m.released)) return record
-  const { endTime: _end, recoveryTxHash: _tx, recoveryTarget: _target, ...waiting } = record
+  const known = mayBeTakenBack(record, facts) ? { ...record, messages: unsent(messages) } : record
+  if (!RELEASED_PHASES.has(known.phase) || messages.every((m) => m.released)) return known
+  const { endTime: _end, recoveryTxHash: _tx, recoveryTarget: _target, ...waiting } = known
   return { ...waiting, phase: "finalizing_l1" }
 }
+
+/**
+ * Whether an older build may have demoted a burn of several, and left its list as it was. The user
+ * sends a release only in `finalizing_l1`, and this build drops it as it demotes. Back there after
+ * a reorg, only the withdrawal ID that build stores beside the list says it has been here.
+ */
+const mayBeTakenBack = (
+  { phase, reorgEpoch }: Pick<WithdrawalRecord, "phase" | "reorgEpoch">,
+  { withdrawalId }: WithdrawalMessageFacts,
+): boolean =>
+  (phase !== "finalizing_l1" && !RELEASED_PHASES.has(phase)) ||
+  (withdrawalId !== undefined && !!reorgEpoch)
+
+/** The messages, without the releases the user sent for those L1 has not released. */
+const unsent = (messages: readonly WithdrawalMessage[]): readonly WithdrawalMessage[] =>
+  messages.map((m) => (m.released || !m.manualRelease ? m : { ...m, manualRelease: undefined }))
 
 /** The store's `decode`. */
 export const decodeWithdrawal = (raw: string): WithdrawalRecord =>

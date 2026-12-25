@@ -16,7 +16,7 @@ type TokenRescan = NonNullable<Parameters<typeof rescanWithdrawals>[1]>
 const record = (id: string) => withdrawalRecord({ localId: id } as WithdrawalBurnFields)
 
 /** A scan that answers from `outcomes` in turn, per token, and counts its calls. */
-function scanner(outcomes: Record<string, Array<"ok" | "fail" | "skip">>) {
+function scanner(outcomes: Record<string, Array<"ok" | "fail" | "skip" | "short">>) {
   const calls: string[] = []
   const scan = vi.fn<TokenRescan>(async (_deps, _wallet, _owner, token, skip) => {
     const key = token.tuple?.l2Token ?? "main"
@@ -25,7 +25,8 @@ function scanner(outcomes: Record<string, Array<"ok" | "fail" | "skip">>) {
     const outcome = outcomes[key]?.shift() ?? "ok"
     if (outcome === "fail") throw new Error("rpc down")
     if (outcome === "skip") skip()
-    return [record(`${key}-${calls.length}`)]
+    const records = [record(`${key}-${calls.length}`)]
+    return { records, complete: outcome !== "skip" && outcome !== "short" }
   })
   return { scan, calls }
 }
@@ -39,7 +40,10 @@ describe("rescanWithdrawals", () => {
     const again = await rescan(WALLET, OWNER, [MAIN, SAVINGS])
 
     expect(calls).toEqual(["main", "0xsavings"])
-    expect(again).toEqual([...first, record("0xsavings-2")])
+    expect(again).toEqual({
+      records: [...first.records, record("0xsavings-2")],
+      complete: true,
+    })
   })
 
   it.each([
@@ -60,12 +64,25 @@ describe("rescanWithdrawals", () => {
   it("resolves a pass that skipped a burn, and rejects it when strict; either scans again", async () => {
     const { scan, calls } = scanner({ main: ["skip", "skip"] })
 
-    await expect(rescanWithdrawals(DEPS, scan)(WALLET, OWNER, [MAIN])).resolves.toHaveLength(1)
+    await expect(rescanWithdrawals(DEPS, scan)(WALLET, OWNER, [MAIN])).resolves.toMatchObject({
+      records: [record("main-1")],
+      complete: false,
+    })
     const strict = rescanWithdrawals({ ...DEPS, strict: true }, scan)
     await expect(strict(WALLET, OWNER, [MAIN])).rejects.toMatchObject({ code: "scan.incomplete" })
     await strict(WALLET, OWNER, [MAIN])
 
     expect(calls).toEqual(["main", "main", "main"])
+  })
+
+  it("scans every token past one that left a burn unread, and only that one again", async () => {
+    const { scan, calls } = scanner({ main: ["short"] })
+    const rescan = rescanWithdrawals(DEPS, scan)
+
+    expect(await rescan(WALLET, OWNER, [MAIN, SAVINGS])).toMatchObject({ complete: false })
+    expect(await rescan(WALLET, OWNER, [MAIN, SAVINGS])).toMatchObject({ complete: true })
+
+    expect(calls).toEqual(["main", "0xsavings", "main"])
   })
 
   it("keeps each session's passes to itself", async () => {

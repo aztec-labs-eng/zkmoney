@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest"
 import type { WithdrawalPhase, WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import type { WithdrawalMessage } from "../../../src/engine/withdrawals/withdrawalMessage"
+import type { MessageIdentity } from "../../../src/engine/withdrawals/withdrawalMessageEvents"
 import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
 import {
   withdrawalTransition,
@@ -53,6 +54,9 @@ const sent = (hash: typeof SENT, state: "pending" | "succeeded" | "failed", with
   ({ type: "manualRelease", withdrawalId, release: { hash, state }, ...seen } as const)
 const bound = (...ids: { withdrawalId: typeof ID_1; amount?: string }[]) =>
   ({ type: "bound", identities: ids, ...seen } as const)
+/** The burn's messages, as the chain holds them. */
+const reconciled = (...identities: MessageIdentity[]) =>
+  ({ type: "reconciled", identities, ...seen } as const)
 const mined = { type: "mined", l2TxHash: BURN, blockNumber: 7 } as const
 const failed = {
   type: "submissionFailed",
@@ -139,6 +143,22 @@ describe("what is known of each message", () => {
     expect(apply(one, bound({ withdrawalId: ID_1, amount: "3" }))).toBeUndefined()
   })
 
+  it("comes whole from the chain where a message has no ID, and keeps the release of one that has", () => {
+    const chain = [
+      { withdrawalId: ID_2, amount: "3", messageHash: ATTESTED },
+      { withdrawalId: ID_1, amount: "6", messageHash: ATTESTED },
+    ]
+    // The list is of another split of the same burn.
+    const lost = burn("finalizing_l1", [FIRST, { amount: "4", released: false }])
+    const record = after(lost, released(ID_1))
+    const { released: read, outcome: known } = record.messages[0]
+    expect(apply(record, reconciled(...chain))?.messages).toEqual([
+      { ...chain[0], released: false },
+      { ...chain[1], released: read, outcome: known },
+    ])
+    expect(apply(burn("finalizing_l1"), reconciled(...chain))).toBeUndefined()
+  })
+
   it("takes an outcome only once released, and an unknown one never over a settled one", () => {
     const paid = { kind: "paid", beneficiary: ALICE, payout: "4", l1TxHash: RELEASE } as const
     const releasedIn = { blockNumber: "200", logIndex: 4 }
@@ -168,6 +188,11 @@ it("no patch reaches a message, not even a whole record read before its release"
 describe("a late writer", () => {
   const cases: [string, WithdrawalRecord, WithdrawalEvent][] = [
     ["bound", burn("l2_mined"), bound({ withdrawalId: ID_1 }, { withdrawalId: ID_2 })],
+    [
+      "reconciled",
+      burn("l2_mined", [{ released: false }]),
+      reconciled({ withdrawalId: ID_1 }, { withdrawalId: ID_2 }),
+    ],
     ["messageReleased", burn("finalizing_l1"), released()],
     [
       "messageOutcome",

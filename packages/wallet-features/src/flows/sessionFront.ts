@@ -876,7 +876,7 @@ export function sessionFront(
             },
             burns: async ({ wallet, token }, address) => {
               deployed = (await page.chain.holdings.read()).holdings
-              return previousRescan(wallet, address, [{ tokenService: token }])
+              return (await previousRescan(wallet, address, [{ tokenService: token }])).complete
             },
           }),
         ]),

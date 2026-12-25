@@ -37,10 +37,10 @@ export type WithdrawalPatch = Partial<Omit<WithdrawalBurnFields, "l2TxHash" | "r
 /**
  * What changes a withdrawal record. A flow writes `stamped` as it sends the burn; it and the
  * tracker write `patch`, `mined`, `submissionFailed` and the messages' events, and the tracker
- * writes `unspent` and `settled`. A later burn the node refuses writes `stillPending`; the reorg pass writes
- * `demoted`, `revived` and `burnDropped`; boot writes `interrupted`; the rescan writes
- * `executorMigrated`. A `patch`, `mined` or `unspent` carries the record's `reorgEpoch` as its
- * writer read it.
+ * writes `unspent` and `settled`. A later burn the node refuses writes `stillPending`; the reorg
+ * pass writes `demoted`, `revived` and `burnDropped`; boot writes `interrupted`; the rescan writes
+ * `executorMigrated` and `reconciled`. A `patch`, `mined` or `unspent` carries the record's
+ * `reorgEpoch` as its writer read it.
  */
 export type WithdrawalEvent =
   | WithdrawalMessageEvent
@@ -134,6 +134,7 @@ export function withdrawalTransition(
   const epoch = record.reorgEpoch ?? 0
   switch (event.type) {
     case "bound":
+    case "reconciled":
     case "messageReleased":
     case "messageOutcome":
     case "manualRelease": {

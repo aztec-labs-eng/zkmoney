@@ -242,6 +242,38 @@ describe("a withdrawal of several messages, after a rollback", () => {
       expect(record).not.toHaveProperty(field)
   })
 
+  // The older build clears a sent release as it demotes, but only beside the list it cannot read.
+  it.each<[string, object, boolean]>([
+    ["took the burn back", { phase: "awaiting_proven", reorgEpoch: 1 }, false],
+    ["took it back and proved it again", { withdrawalId: ID, reorgEpoch: 1 }, false],
+    [
+      "settled it off its first after that",
+      { ...RELEASED, withdrawalId: ID, reorgEpoch: 1 },
+      false,
+    ],
+    ["only followed it", { withdrawalId: ID }, true],
+  ])(
+    "keeps a release the user sent only while its burn stands: the build %s",
+    async (_, wrote, kept) => {
+      const manualRelease = { hash: SENT, state: "succeeded" }
+      const backend = await saved({ released: true, manualRelease }, { ...second, manualRelease })
+      olderWrites(backend, wrote)
+      const { messages } = await read(backend)
+      expect(messages.map((m) => m.manualRelease)).toEqual([
+        manualRelease,
+        kept ? manualRelease : undefined,
+      ])
+    },
+  )
+
+  it("keeps a release the user sent for a burn this build saw mined again", async () => {
+    const manualRelease = { hash: SENT, state: "pending" }
+    const backend = memoryBackend()
+    const messages = [UNRELEASED, second].map((m) => ({ ...m, released: false, manualRelease }))
+    await store(backend).create({ ...WAITING, reorgEpoch: 1, messages } as never)
+    expect((await read(backend)).messages).toMatchObject([{ manualRelease }, { manualRelease }])
+  })
+
   it("stays done where every message is released", async () => {
     const backend = await saved({ released: true }, { ...second, released: true })
     olderWrites(backend, RELEASED)
