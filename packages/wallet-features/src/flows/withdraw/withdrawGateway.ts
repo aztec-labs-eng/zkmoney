@@ -51,6 +51,7 @@ import {
   trackWithdrawalSubmission,
   type BurnTx,
   withdrawalRecipients,
+  withdrawalRecord,
   bestEffort,
   memoryStore,
   task,
@@ -66,8 +67,6 @@ import {
   tokenMetadata,
   noteSubscribed,
   withdrawalExecutorFee,
-  withdrawalRecord,
-  type WithdrawalBurnFields,
   type WithdrawalPayout,
 } from "@obsidion/front-core/headless"
 import type {
@@ -75,6 +74,7 @@ import type {
   Task,
   WithdrawalDeployment,
   WithdrawalRescanDeps,
+  WithdrawalBurnFields,
   AddressScreener,
   FieldLike,
   WithdrawalProvenance,
