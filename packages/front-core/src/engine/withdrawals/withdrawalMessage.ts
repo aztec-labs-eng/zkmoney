@@ -126,7 +126,8 @@ export function withdrawalMessageFields(changes: Readonly<WithdrawalMessageFacts
 /**
  * `record` with `changes` made to its one message, whose amount and release follow the record's own
  * fields. What a fact cannot say (the attested hash, an outcome's kind, a manual release that did
- * not succeed) stays while the facts it came with do. A record of several takes no `changes`.
+ * not succeed) stays while the facts it came with do. A changed withdrawal ID drops the attested
+ * hash and the manual release. A record of several takes no `changes`.
  */
 export function withMessageFacts(
   record: WithdrawalRecord,
@@ -137,6 +138,7 @@ export function withMessageFacts(
   const before = factsOf(held)
   const facts = { ...before, ...changes }
   const { withdrawalId, l1TxHash, releasedIn, receivedAmount: payout, finalizeTxHash } = facts
+  const sameId = withdrawalId === held.withdrawalId
   const released = held.released || RELEASED_PHASES.has(record.phase)
   const read = released || l1TxHash || releasedIn || payout
   const outcome: MessageOutcome | undefined =
@@ -149,13 +151,13 @@ export function withMessageFacts(
     amount: record.rawAmount ?? held.amount,
     finalizationRequest: facts.finalizationRequest,
     withdrawalId,
-    messageHash: withdrawalId === held.withdrawalId ? held.messageHash : undefined,
+    messageHash: sameId ? held.messageHash : undefined,
     released,
     outcome,
     manualRelease:
-      finalizeTxHash === before.finalizeTxHash
+      sameId && finalizeTxHash === before.finalizeTxHash
         ? held.manualRelease
-        : finalizeTxHash && { hash: finalizeTxHash, state: "succeeded" },
+        : changes?.finalizeTxHash && { hash: changes.finalizeTxHash, state: "succeeded" },
   }
   return { ...record, messages: [message] }
 }

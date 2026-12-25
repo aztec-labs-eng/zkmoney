@@ -22,7 +22,7 @@ export type StoredWithdrawal = Omit<WithdrawalRecord, keyof WithdrawalMessageFie
 /**
  * The one read of a stored withdrawal. An older build changes only the older fields of a one-message
  * record and keeps the list it does not know, so those fields win. What it cannot say stays on the
- * message: a manual release still pending, or one that failed.
+ * message while its withdrawal ID does: a manual release still pending, or one that failed.
  */
 export function liftWithdrawal(stored: StoredWithdrawal): WithdrawalRecord {
   const {

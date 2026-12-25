@@ -133,15 +133,19 @@ describe("a withdrawal of one message, after a rollback", () => {
     ])
   })
 
-  it("takes the older build's demotion and the message it bound instead", async () => {
-    const manualRelease = { hash: SENT, state: "succeeded" }
-    const backend = await saved({ messageHash: ATTESTED, manualRelease })
-    const rebound = { phase: "awaiting_proven", withdrawalId: hash("2d"), reorgEpoch: 1 }
-    olderWrites(backend, { ...rebound, finalizeTxHash: undefined })
-    const { phase, messages } = await read(backend)
-    expect(phase).toBe("awaiting_proven")
-    expect(messages).toEqual([{ ...UNRELEASED, withdrawalId: hash("2d"), released: false }])
-  })
+  it.each(["succeeded", "pending", "failed"])(
+    "takes the older build's demotion and the message it bound instead of one with a %s release",
+    async (state) => {
+      const manualRelease = { hash: SENT, state }
+      const backend = await saved({ messageHash: ATTESTED, manualRelease })
+      const rebound = { phase: "awaiting_proven", withdrawalId: hash("2d"), reorgEpoch: 1 }
+      olderWrites(backend, { ...rebound, finalizeTxHash: undefined })
+      const { phase, messages } = await read(backend)
+      const { withdrawalId } = rebound
+      expect(phase).toBe(rebound.phase)
+      expect(messages).toEqual([{ ...UNRELEASED, withdrawalId, released: false }])
+    },
+  )
 
   it("offers the retry in the older build while a manual release is pending", async () => {
     const manualRelease = { hash: SENT, state: "pending" }
