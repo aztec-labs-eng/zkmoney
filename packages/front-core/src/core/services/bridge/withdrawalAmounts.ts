@@ -3,6 +3,7 @@ import { formatUnits, parseUnits } from "viem"
 import type { WithdrawalRecord } from "./types"
 import {
   withdrawalMessageFacts,
+  withdrawalMessages,
   type WithdrawalMessageFields,
 } from "../../../engine/withdrawals/withdrawalMessage"
 
@@ -67,6 +68,31 @@ export function withdrawalAmounts(record: WithdrawalAmountFields): WithdrawalAmo
     grossDisplay: formatUnits(grossAtomic, record.tokenDecimals),
     feeDisplay: formatUnits(feeAtomic, record.tokenDecimals),
     netDisplay: formatUnits(netAtomic, record.tokenDecimals),
+  }
+}
+
+/** What reached the recipient, in base units of the token paid out. */
+export interface WithdrawalReceived {
+  atomic: bigint
+  decimals: number
+}
+
+/**
+ * What L1 paid the record's recipient: the payouts of all its messages. Undefined unless a release's
+ * receipt shows each one paid, so a planned amount, a recovered one, or one an older build summed
+ * never counts as received. An escrow's withdrawal reaches its recipient in its leg, not here.
+ */
+export function withdrawalReceived(
+  record: WithdrawalMessageFields & Pick<WithdrawalRecord, "stablecoinPayout" | "tokenDecimals">,
+): WithdrawalReceived | undefined {
+  const paid = withdrawalMessages(record).flatMap(({ outcome }) =>
+    outcome?.kind === "paid" ? BigInt(outcome.payout) : [],
+  )
+  if (paid.length !== withdrawalMessages(record).length) return undefined
+  const { stablecoinPayout, tokenDecimals } = record
+  return {
+    atomic: paid.reduce((sum, amount) => sum + amount, 0n),
+    decimals: stablecoinPayout ? stablecoinPayoutDecimals(stablecoinPayout.output) : tokenDecimals,
   }
 }
 

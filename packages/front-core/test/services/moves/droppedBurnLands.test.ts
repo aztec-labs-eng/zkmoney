@@ -81,7 +81,7 @@ async function sentMove(kind: keyof typeof MOVES = "in") {
       finalizationReader: {
         isSpent: async () => false,
         spentMany: async () => [],
-        resolveL1TxHash: async () => undefined,
+        releasesOf: async () => [],
       },
     },
     () => world.clock.now,

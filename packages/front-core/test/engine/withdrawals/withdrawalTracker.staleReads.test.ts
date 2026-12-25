@@ -8,7 +8,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { CLOCK_SKEW_MARGIN_MS, MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
 import type { Hex } from "viem"
-import type { WithdrawalFinalizationReader } from "@obsidion/sdk"
+import type { WithdrawalFinalizationReader, WithdrawalRelease } from "@obsidion/sdk"
 import type { WithdrawalPhase } from "../../../src/core/services/bridge/types"
 import { withdrawalReleaseEta } from "../../../src/core/services/bridge/withdrawalReleaseEta"
 import { SWEEP_PICKUP_SECONDS } from "../../../src/core/services/deposits/depositArrival"
@@ -29,8 +29,7 @@ import type { WithdrawalEvent } from "../../../src/engine/withdrawals/withdrawal
 const hash = (byte: string) => `0x${byte.repeat(32)}` as Hex
 const [BURN, ID, RELEASE] = ["11", "ab", "4e"].map(hash)
 const RECIPIENT = "0x1234567890abcdef1234567890abcdef12345678"
-/** Where the release's `Recovered` log says the payout's recovery account sent it. */
-const RECOVERY = { recipient: "0x00000000000000000000000000000000000000ee", amount: 5n } as const
+const PLACED: WithdrawalRelease = { txHash: RELEASE, blockNumber: 1n, logIndex: 0 }
 const SENT_AT = 1_000
 /** Past the longest a tx lives, so a dropped answer is final. */
 const DEAD_AT = SENT_AT + MAX_TX_LIFETIME_MS + CLOCK_SKEW_MARGIN_MS + 1
@@ -63,7 +62,7 @@ async function tracked(phase: WithdrawalPhase, reader: Reader = {}, status = TxS
         finalizationReader: {
           isSpent: async () => true,
           spentMany: async () => [],
-          resolveL1TxHash: async () => RELEASE,
+          releasesOf: async () => [PLACED],
           ...reader,
         },
       },
@@ -111,9 +110,9 @@ describe("a tracker's pass", () => {
   it("keeps a release it read when the rest of its reads fail, and no reorg takes it back", async () => {
     let down = true
     const { store, pass, record } = await tracked("finalizing_l1", {
-      resolveL1TxHash: async () => {
+      releasesOf: async () => {
         if (down) throw new Error("rpc down")
-        return RELEASE
+        return [PLACED]
       },
     })
     await pass()
@@ -128,12 +127,12 @@ describe("a tracker's pass", () => {
   })
 
   it("settles nothing on a release L1 took back before it was looked up, until L1 shows one", async () => {
-    const l1 = { spent: true, release: undefined as Hex | undefined, down: true }
+    const l1 = { spent: true, release: undefined as WithdrawalRelease | undefined, down: true }
     const { store, pass, record } = await tracked("finalizing_l1", {
       isSpent: async () => l1.spent,
-      resolveL1TxHash: async () => {
+      releasesOf: async () => {
         if (l1.down) throw new Error("rpc down")
-        return l1.release
+        return [l1.release]
       },
     })
     await pass()
@@ -146,33 +145,11 @@ describe("a tracker's pass", () => {
     expect(waiting.unspentAt).toBeUndefined()
     expect(await store.apply("w1", { type: "demoted" })).toBeUndefined()
 
-    Object.assign(l1, { spent: true, release: RELEASE })
+    Object.assign(l1, { spent: true, release: PLACED })
     await pass()
     expect(await record()).toMatchObject({
       phase: "done",
       messages: [{ released: true, outcome: { l1TxHash: RELEASE } }],
-    })
-  })
-
-  it("a recovery payout and its recovered phase survive the same commit", async () => {
-    const { store, backend, pass, open } = await tracked("finalizing_l1", {
-      recoveryIn: async () => RECOVERY,
-    })
-    // The wallet closes as soon as it shows the release's hash.
-    store.list.subscribe(() => {
-      const [shown] = store.list.get().records
-      if (shown?.messages[0].outcome?.l1TxHash) backend.failing = { commits: true }
-    })
-    await pass()
-
-    backend.failing = {}
-    const reopened = await open({ resolveL1TxHash: async () => undefined })
-    await reopened.pass()
-    expect(await reopened.record()).toMatchObject({
-      phase: "recovered",
-      recoveryTxHash: RELEASE,
-      recoveryTarget: RECOVERY.recipient,
-      messages: [{ outcome: { l1TxHash: RELEASE, payout: RECOVERY.amount.toString() } }],
     })
   })
 

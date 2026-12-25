@@ -55,23 +55,40 @@ export type ReleaseOutcome =
 const WITHDRAWAL_FLOW = 0
 
 /**
+ * The terms of a payout from a portal of `asset`: through the stablecoin executor where it names an `output`, else
+ * through the plain one.
+ */
+export function directPayout(
+  payout: Pick<PayoutTerms, "recipient" | "relayerTip"> & {
+    output?: keyof typeof StablecoinWithdrawalRoute
+  },
+  asset: Address,
+): PayoutTerms {
+  const { recipient, relayerTip, output } = payout
+  const tokens = {
+    DAI: asset,
+    USDC: getAddress(MAINNET_USDC.toString()),
+    USDT: getAddress(MAINNET_USDT.toString()),
+  }
+  return {
+    recipient,
+    token: tokens[output ?? "DAI"],
+    relayerTip,
+    executor: output ? "stablecoin" : "plain",
+  }
+}
+
+/**
  * The terms in the signed request of a withdrawal through the plain or the stablecoin executor, from a portal of
  * `asset`. Throws on another executor's payload, so a caller states a multi-step withdrawal's terms itself.
  */
 export function requestedPayout(finalizationRequest: Hex, asset: Address): PayoutTerms {
   const { userPayload } = decodeFinalizationData(Buffer.from(finalizationRequest.slice(2), "hex"))
   const { recipient, relayerTip, stablecoin } = decodeWalletWithdrawalPayload(userPayload)
-  const tokens: Record<StablecoinWithdrawalRoute, Address> = {
-    [StablecoinWithdrawalRoute.DAI]: asset,
-    [StablecoinWithdrawalRoute.USDC]: getAddress(MAINNET_USDC.toString()),
-    [StablecoinWithdrawalRoute.USDT]: getAddress(MAINNET_USDT.toString()),
-  }
-  return {
-    recipient: getAddress(recipient.toString()),
-    token: tokens[stablecoin?.route ?? StablecoinWithdrawalRoute.DAI],
-    relayerTip,
-    executor: stablecoin ? "stablecoin" : "plain",
-  }
+  const output =
+    stablecoin &&
+    (StablecoinWithdrawalRoute[stablecoin.route] as keyof typeof StablecoinWithdrawalRoute)
+  return directPayout({ recipient: getAddress(recipient.toString()), relayerTip, output }, asset)
 }
 
 /**

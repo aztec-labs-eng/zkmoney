@@ -13,13 +13,14 @@ import { MintableTokenAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { getAddress, type Address, type Hex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { L1_RPC_URL } from "@obsidion/core/constants"
+import { L1_RPC_URL, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   buildBurnReleaseArgs,
   buildWithdrawFinalizationCall,
   WithdrawFinalizationError,
 } from "../../src/oxide/withdrawal/withdrawFinalizationCall.js"
 import { buildStablecoinWithdrawalRecoverCall } from "../../src/oxide/withdrawal/stablecoinWithdrawalRecovery.js"
+import { directPayout, readReleaseOutcome } from "../../src/oxide/withdrawal/releaseOutcome.js"
 import { L1WithdrawalFinalizationReader } from "../../src/oxide/withdrawal/withdrawalFinalization.js"
 import type { WithdrawalIdentity } from "../../src/oxide/withdrawal/withdrawalIdentity.js"
 import { sendEmptyTx } from "../../src/utils/helper.js"
@@ -121,11 +122,17 @@ it(
     const recovered = release.content.amount - release.content.proverTip - HARNESS_WITHDRAWAL_FEE
     expect(await balance(target)).toBe(recovered)
     expect(await balance(recipient.address)).toBe(0n)
-    const reader = new L1WithdrawalFinalizationReader(publicClient, {
-      portal: sandbox.oxideStack.l1Deployment.tokenPortal as Hex,
-    })
-    expect(await reader.recoveryIn(hash, executor, release.withdrawalId)).toEqual({
-      recipient: target,
+    const portal = sandbox.oxideStack.l1Deployment.tokenPortal as Hex
+    const reader = new L1WithdrawalFinalizationReader(publicClient, { portal })
+    const asset = await reader.asset()
+    const terms = directPayout(
+      { recipient: recipient.address, relayerTip: WITHDRAW_RELAYER_TIP, output: "DAI" },
+      asset,
+    )
+    const key = { withdrawalId: release.withdrawalId, portal, asset }
+    expect(readReleaseOutcome(await reader.receiptOf(hash), key, terms)).toEqual({
+      kind: "recovered",
+      beneficiary: target,
       amount: recovered,
     })
   },

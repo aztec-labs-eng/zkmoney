@@ -1,43 +1,37 @@
 // What one release paid, on receipts built from the contracts' own events, in the order the portal and the executors
 // log them.
-import { Fr } from "@aztec-labs/foundation/curves/bn254"
-import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { StablecoinWithdrawalExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
-import { MAINNET_DAI, MAINNET_USDC } from "@obsidion/l1-contracts/deposit_tokens.js"
-import { encodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
-import {
-  StablecoinWithdrawalRoute,
-  encodeStablecoinWithdrawalPayload,
-} from "@obsidion/l1-contracts/stablecoin_withdrawal_executor.js"
-import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
-import { ZERO_K1_NOTE_SIGNATURE } from "@oxide/oxide-lib/types.js"
-import { encodeFinalizationData } from "@oxide/oxide-lib/withdrawal_finalization_data.js"
-import {
-  encodeAbiParameters,
-  encodeEventTopics,
-  erc20Abi,
-  getAddress,
-  type Address,
-  type Hex,
-  type TransactionReceipt,
-} from "viem"
+import { MAINNET_USDC } from "@obsidion/l1-contracts/deposit_tokens.js"
+import { StablecoinWithdrawalRoute } from "@obsidion/l1-contracts/stablecoin_withdrawal_executor.js"
+import { getAddress, type Hex } from "viem"
 import { describe, expect, it } from "vitest"
 import {
   readReleaseOutcome,
   requestedPayout,
   type PayoutTerms,
 } from "../../../src/oxide/withdrawal/releaseOutcome.js"
+import {
+  addressOf,
+  DAI,
+  EXECUTED,
+  EXECUTOR,
+  FEE,
+  paid,
+  PAYOUT,
+  PORTAL,
+  receiptOf,
+  RECIPIENT,
+  recovered,
+  RELAYER,
+  releaseOf,
+  requestFor,
+  TIP,
+  tipTo,
+  transfer,
+} from "../../utils/releaseReceipts.js"
 
-const addressOf = (byte: string) => getAddress(`0x${byte.repeat(20)}`)
 const idOf = (byte: string): Hex => `0x${byte.repeat(32)}`
 
-const DAI = getAddress(MAINNET_DAI.toString())
 const USDC = getAddress(MAINNET_USDC.toString())
-const PORTAL = addressOf("1a")
-const EXECUTOR = addressOf("e0")
-const RECIPIENT = addressOf("a1")
-const RELAYER = addressOf("b2")
-const FEE_JAR = addressOf("fe")
 const SUBSIDY = addressOf("5b")
 const ADAPTER = addressOf("ad")
 const PAIR = addressOf("9a")
@@ -45,37 +39,11 @@ const PAIR = addressOf("9a")
 const ID = idOf("a1")
 const OTHER_ID = idOf("b2")
 
-const FEE = 1n
-const TIP = 20n
-const PROVER_TIP = 3n
-/** What the executor gets, and what it leaves a payout in the portal's asset. The multi-step one charges no fee. */
-const EXECUTED = 500n
-const PAYOUT = EXECUTED - FEE - TIP
+/** The multi-step executor charges no fee. */
 const MULTI_STEP_PAYOUT = EXECUTED - TIP
 
 /** The terms in the request of a withdrawal that pays `route`'s token and offers `TIP`. */
-function termsOf(route?: StablecoinWithdrawalRoute) {
-  const recipient = EthAddress.fromString(RECIPIENT)
-  const request = encodeFinalizationData({
-    executor: EthAddress.fromString(EXECUTOR),
-    amount: EXECUTED + PROVER_TIP,
-    proverTip: PROVER_TIP,
-    randomness: new Fr(1n),
-    withdrawalSignature: ZERO_K1_NOTE_SIGNATURE,
-    userPayload:
-      route === undefined
-        ? encodePlainWithdrawalPayload({ recipient, relayerTip: TIP })
-        : encodeStablecoinWithdrawalPayload({
-            route,
-            recipient,
-            relayerTip: TIP,
-            daiForGas: 0n,
-            minOut: 1n,
-            recoveryCommitment: `0x${"1".padStart(64, "0")}`,
-          }),
-  })
-  return requestedPayout(`0x${request.toString("hex")}`, DAI)
-}
+const termsOf = (route?: StablecoinWithdrawalRoute) => requestedPayout(requestFor(route), DAI)
 
 const SUBSIDIZED: PayoutTerms = { ...termsOf(), executor: "plain", subsidy: SUBSIDY }
 const MULTI_STEP: PayoutTerms = {
@@ -85,59 +53,8 @@ const MULTI_STEP: PayoutTerms = {
   relayerTip: TIP,
 }
 
-type Logged = Pick<TransactionReceipt["logs"][number], "address" | "topics" | "data">
-
-const uint = (value: bigint) => encodeAbiParameters([{ type: "uint256" }], [value])
-
-const transfer = (from: Address, to: Address, value: bigint, token = DAI): Logged => ({
-  address: token,
-  topics: encodeEventTopics({
-    abi: erc20Abi,
-    eventName: "Transfer",
-    args: { from, to },
-  }) as Logged["topics"],
-  data: uint(value),
-})
-
-/** The logs of a release of `executed`: the portal funds the executor, which pays `fee`, then logs `run`. */
-const releaseOf = (
-  id: Hex,
-  run: Logged[],
-  { portal = PORTAL, executed = EXECUTED, fee = [transfer(EXECUTOR, FEE_JAR, FEE)] } = {},
-) => [
-  transfer(portal, EXECUTOR, executed),
-  ...fee,
-  ...run,
-  {
-    address: portal,
-    topics: encodeEventTopics({
-      abi: OxidePortalAbi,
-      eventName: "WithdrawalOrRefund",
-      args: { flow: 0, nullifier: id, executor: EXECUTOR },
-    }) as Logged["topics"],
-    data: uint(executed),
-  },
-]
-
-const recovered = (id: Hex, to: Address, amount: bigint): Logged => ({
-  address: EXECUTOR,
-  topics: encodeEventTopics({
-    abi: StablecoinWithdrawalExecutorAbi,
-    eventName: "Recovered",
-    args: { withdrawalId: id, recipient: to },
-  }) as Logged["topics"],
-  data: uint(amount),
-})
-
-const receiptOf = (...logs: Logged[]) => ({
-  logs: logs.map((log, logIndex) => ({ ...log, logIndex } as TransactionReceipt["logs"][number])),
-})
-
 const read = (receipt: ReturnType<typeof receiptOf> | undefined, terms = termsOf(), id = ID) =>
   readReleaseOutcome(receipt, { withdrawalId: id, portal: PORTAL, asset: DAI }, terms)
-
-const paid = transfer(EXECUTOR, RECIPIENT, PAYOUT)
-const tipTo = (to: Address) => transfer(EXECUTOR, to, TIP)
 
 describe("readReleaseOutcome", () => {
   it.each([

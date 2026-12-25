@@ -9,9 +9,42 @@ import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   swapWithdrawalAmounts,
   withdrawalAmounts,
+  withdrawalReceived,
 } from "../../../src/core/services/bridge/withdrawalAmounts"
+import type { MessageOutcome } from "../../../src/engine/withdrawals/withdrawalMessage"
 
 const TIP = WITHDRAW_RELAYER_TIP.toString()
+
+describe("withdrawalReceived", () => {
+  const paid = (payout: string): MessageOutcome => ({
+    kind: "paid",
+    beneficiary: "0x00000000000000000000000000000000000000a1",
+    payout,
+    l1TxHash: `0x${"4e".repeat(32)}`,
+  })
+  const of = (...outcomes: (MessageOutcome | undefined)[]) =>
+    withdrawalReceived({
+      tokenDecimals: 18,
+      messages: outcomes.map((outcome) => ({
+        amount: "5",
+        released: true,
+        ...(outcome ? { outcome } : {}),
+      })),
+    })
+
+  it("adds up what every message paid the recipient", () => {
+    expect(of(paid("4"), paid("3"))).toEqual({ atomic: 7n, decimals: 18 })
+  })
+
+  it.each<[string, MessageOutcome | undefined]>([
+    ["is not released", undefined],
+    ["has a release nobody read", { kind: "unknown" }],
+    ["has only the sum an older build made of its release", { kind: "unknown", payout: "4" }],
+    ["was recovered", { ...paid("4"), kind: "recovered" } as MessageOutcome],
+  ])("is absent while a message %s", (_, outcome) => {
+    expect(of(paid("4"), outcome)).toBeUndefined()
+  })
+})
 
 describe("withdrawalAmounts", () => {
   it("reads a 6-decimal token's record in its own decimals", () => {

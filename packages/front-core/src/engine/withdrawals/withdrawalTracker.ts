@@ -4,8 +4,8 @@
  * endpoint), so the client only observes:
  *
  *   submitting → l2_mined → awaiting_proven → finalizing_l1 → done
- *                                                           → recovered (the stablecoin executor's `Recovered` in the
- *                                                             release: its recovery account took the withdrawal)
+ *                                                           → recovered (its release paid the recovery account's
+ *                                                             address, not the recipient: `readReleases`)
  *
  * A swap-on-withdraw has one more leg: the release funds a counterfactual escrow and a relayer
  * runs the swap. The relayer is headless here too (it drops an operation whose `deployAndExecute` keeps
@@ -32,7 +32,7 @@
  *   - poll `node.getTxReceipt` until the burn is proven-or-later (`isAtLeastProven`),
  *   - poll the injected `WithdrawalFinalizationReader` for whether each message is spent, all in one
  *     read (`readSpent`) — the authoritative L1 release signal — until all are released, then
- *     best-effort resolve each L1 tx hash for the explorer link,
+ *     read what each release paid and when the last one ran (`readReleases`),
  *   - on a swap record, poll the escrow's DAI balance and code, and simulate `deployAndExecute`
  *     while it stays funded.
  *
@@ -87,6 +87,7 @@ import {
   type WithdrawalMessage,
 } from "./withdrawalMessage"
 import { burnSeen, type BurnSeen, type MessageIdentity } from "./withdrawalMessageEvents"
+import { bindingsFor, keptRelease, readReleases } from "./releaseReads"
 import {
   droppedMayLand,
   isAtLeastProven,
@@ -296,6 +297,8 @@ export interface TrackerRails {
   dai?: Address
   /** The bridge a bridge-out record names, for its deposit's report; null where the page has none. */
   bridgeOut?: (provider: BridgeOutProviderId) => BridgeOutTracking | null
+  /** The gas subsidy a release through the plain withdrawal `executor` claims. */
+  executorSubsidy?: (executor: Address) => Promise<Address>
   /** The first L1 block at or after a time (ms). The release search starts at the burn's, not the
    *  reader's default look-back, which misses an older release. */
   l1BlockAt?: (ms: number) => Promise<bigint | undefined>
@@ -315,26 +318,6 @@ export interface TrackerWiring extends TrackerRails {
 
 /** Runs one write alone, as `Database.write` does. */
 type Save = <T>(fn: (w: Write) => Promise<T>) => Promise<T>
-
-/** The reader and L2 token of the deployment `record` burned on; the live pair when unstamped. */
-function bindingsFor(
-  { finalizationReader, deployment, readerForDeployment }: TrackerRails,
-  { deployment: stamped }: WithdrawalRecord,
-) {
-  if (
-    !stamped ||
-    !readerForDeployment ||
-    stamped.portal.toLowerCase() === deployment.portal.toLowerCase()
-  )
-    return { reader: finalizationReader, l2Token: deployment.l2Token }
-  return { reader: readerForDeployment(stamped), l2Token: stamped.l2Token }
-}
-
-/** A release log's place as the record keeps it. */
-const keptRelease = (at: L1LogPosition) => ({
-  blockNumber: at.blockNumber.toString(),
-  logIndex: at.logIndex,
-})
 
 /**
  * Asks L1 which of the record's messages are spent, all at one block, and saves the release of every
@@ -388,7 +371,8 @@ function mayLandYet(
 
 /**
  * Whether that burn waits on the chain once `read`, a {@link readSpent}, has asked L1 where only L1
- * can tell. It waits too where it moved during the read. Throws while L1 cannot be asked.
+ * can tell, or for the other releases of a burn L1 released part of. It waits too where it moved
+ * during the read. Throws while L1 cannot be asked.
  */
 async function waitsOnChain(
   record: WithdrawalRecord,
@@ -397,7 +381,8 @@ async function waitsOnChain(
   read: () => ReturnType<typeof readSpent>,
 ): Promise<boolean> {
   const lands = mayLandYet(record, receipt, askedAt)
-  if (lands !== "askL1") return lands
+  const partly = anyReleased(record) && withdrawalMessages(record).some((m) => !m.released)
+  if (lands !== "askL1" && !partly) return lands
   const seen = await read()
   return !seen || anyReleased(seen.record)
 }
@@ -428,7 +413,6 @@ export function withdrawalStepper(
     swapEscrowReader,
     dai,
     bridgeOut,
-    l1BlockAt,
     withdrawalIds = fetchWithdrawalIds,
     signal,
   } = wiring
@@ -543,68 +527,39 @@ export function withdrawalStepper(
           await apply(l2TxHash, { type: "unspent", reorgEpoch: record.reorgEpoch })
         return
       }
-      // Each release tx. The search starts at the burn's time, unless a rebuild stamped its own
-      // clock there: a release before that would be missed, so the reader's own look-back stands.
-      // A release outside the window never blocks `done`. Through an executor a failed read
-      // retries next pass, since the release tells a recovered payout from a paid one.
-      const fromBlock =
-        record.startTimeEstimated || !l1BlockAt
-          ? undefined
-          : await bestEffort("unknown", l1BlockAt(record.startTime))
-      const executor = record.deployment?.executor
-      const releases = await Promise.all(
-        withdrawalMessages(record).map(async ({ withdrawalId }) => {
-          const release =
-            fromBlock === undefined
-              ? reader.resolveL1TxHash(withdrawalId!)
-              : reader.resolveL1TxHash(withdrawalId!, { fromBlock })
-          const l1TxHash = executor ? await release : await bestEffort("unknown", release)
-          return { withdrawalId, l1TxHash }
-        }),
-      )
-      // What a release paid is read for a burn of one alone: one tx can release several messages,
-      // and the sums below are of the whole tx.
-      const only = releases.length === 1 ? releases[0] : undefined
-      const l1TxHash = only?.l1TxHash
-      const recovery =
-        l1TxHash && executor
-          ? await reader.recoveryIn?.(l1TxHash, executor as Address, only!.withdrawalId!)
-          : undefined
-      const phase = recovery
+      const { spent, last, gasDelivered } = await readReleases(wiring, record)
+      const outcomes = spent.map((message) => message.outcome)
+      const phase = outcomes.every((outcome) => outcome.kind === "recovered")
         ? "recovered"
         : withdrawalRecipients(record).viaEscrow && swapEscrowReader
         ? "swapping"
         : "done"
-      const received = recovery
-        ? recovery.amount
-        : phase === "done" && l1TxHash
-        ? await reader.receivedIn?.(l1TxHash, record.recipient)
-        : undefined
-      const payout = record.stablecoinPayout
-      const gas =
-        phase === "done" && l1TxHash && executor && payout?.daiForGas
-          ? await reader.gasShareIn?.(l1TxHash, executor as Address)
-          : undefined
+      // One release alone names where a record's funds were recovered to.
+      const [recovery] = phase === "recovered" && outcomes.length === 1 ? outcomes : []
       const endTime =
         phase === "swapping"
           ? undefined
-          : (l1TxHash && (await reader.l1TxTimestampMs?.(l1TxHash))) || rebuiltSettledAt(record)
-      const payment = received === undefined ? {} : { payout: received.toString() }
+          : (last && (await reader.blockTimeMs?.(last.blockNumber))) || rebuiltSettledAt(record)
       // One event, so no crash keeps a release's figures without the phase they settle.
       const settled = await apply(l2TxHash, {
         type: "settled",
-        spent: releases.map(({ withdrawalId, l1TxHash }) => ({
-          withdrawalId: withdrawalId!,
-          outcome: { kind: "unknown", ...(l1TxHash ? { l1TxHash, ...payment } : {}) },
-        })),
+        spent,
         fields: {
           phase,
-          phaseEnteredAt: now(),
-          ...(recovery ? { recoveryTxHash: l1TxHash, recoveryTarget: recovery.recipient } : {}),
+          // A withdrawal that ends keeps when its wait on L1 began, for the funnel to measure.
+          ...(phase === "swapping" ? { phaseEnteredAt: now() } : {}),
+          ...(recovery?.kind === "recovered"
+            ? { recoveryTxHash: recovery.l1TxHash, recoveryTarget: recovery.beneficiary }
+            : {}),
           ...(endTime === undefined ? {} : { endTime }),
-          ...(gas === undefined
+          ...(gasDelivered === undefined
             ? {}
-            : { stablecoinPayout: { ...payout!, gasDelivered: gas.toString() } }),
+            : {
+                stablecoinPayout: {
+                  ...record.stablecoinPayout!,
+                  gasDelivered: gasDelivered.toString(),
+                },
+              }),
           failure: undefined,
         },
         ...burnSeen(record),
