@@ -200,10 +200,10 @@ describe("withdrawalTransition: what each event writes", () => {
   it("a patch keeps the localId and merges its fields", () => {
     const next = withdrawalTransition(
       record("l2_mined"),
-      { type: "patch", fields: { phase: "l2_mined", localId: "other", withdrawalId: "0x1" } },
+      { type: "patch", fields: { phase: "l2_mined", localId: "other", rawAmount: "9" } },
       NOW,
     )
-    expect(next).toMatchObject({ localId: "w1", withdrawalId: "0x1" })
+    expect(next).toMatchObject({ localId: "w1", rawAmount: "9" })
   })
 
   it("mined stamps the burn data, keeps known figures and the first mined time", () => {
