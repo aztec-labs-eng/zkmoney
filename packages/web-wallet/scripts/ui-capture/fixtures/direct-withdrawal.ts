@@ -1,3 +1,4 @@
+import { WalletError } from "@obsidion/core/errors"
 import * as actual from "@obsidion/wallet-features/flows/withdraw/directWithdrawal"
 import { formatUnits } from "viem"
 import { fixtureState } from "./control"
@@ -7,7 +8,7 @@ export const submitDirectWithdrawal: typeof actual.submitDirectWithdrawal = asyn
   if (!fixtureState()) return actual.submitDirectWithdrawal(...args)
   const [{ screener, session }, { recipient, recipientAlias, amountAtomic }, onStage] = args
   const verdict = await screener.screen(recipient)
-  if (!verdict.compliant) throw new Error("This address cannot receive withdrawals")
+  if (!verdict.compliant) throw new WalletError("withdraw.addressRefused")
   const amount = formatUnits(amountAtomic, 18)
   return captureWithdrawal(session, recipient, amount, onStage, { recipientAlias })
 }

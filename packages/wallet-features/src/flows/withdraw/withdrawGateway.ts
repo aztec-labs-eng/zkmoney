@@ -933,7 +933,7 @@ export function sponsoredRecord(
 export interface SponsoredBurnInput extends WithdrawRecipient {
   /** Atomic units of the wallet asset the burn removes. */
   amount: bigint
-  /** The planned swap leg and the quote it was confirmed on; both absent for a direct DAI burn. */
+  /** The planned swap leg and the quote it was confirmed on; both absent on any other leg. */
   swap?: SwapLeg
   swapCommit?: SwapCommit
   /** A USDC or USDT payout through the stablecoin withdrawal executor, in place of a swap leg. */
