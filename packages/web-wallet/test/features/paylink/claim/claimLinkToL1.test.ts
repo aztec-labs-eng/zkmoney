@@ -10,6 +10,7 @@ import { testPage, testCore, closeTestSession } from "../../../support/page"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
+import { withdrawalMessage, withdrawalRecord } from "@obsidion/front-core"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
 import {
@@ -285,12 +286,12 @@ describe("claimLinkToL1", () => {
         ) => Promise<void>
       }
       await onTxHash(L2_TX, { expiresAtMs: Date.now() + 60_000, finalizationRequests: [request] })
-      kept = (await withdrawals().byHash(L2_TX))?.finalizationRequest
+      kept = withdrawalMessage((await withdrawals().byHash(L2_TX))!).finalizationRequest
       return { txHash: L2_TX, blockNumber: 42 }
     }) as never)
     const record = await claimLinkToL1(deps(), "frag-request", RECIPIENT, screener, vi.fn())
     expect(kept).toBe(request)
-    expect(record.finalizationRequest).toBe(request)
+    expect(withdrawalMessage(record).finalizationRequest).toBe(request)
   })
 
   it("burns the chosen prover tip, records it, and nets it off the amount", async () => {
@@ -377,7 +378,7 @@ describe("claimLinkToL1", () => {
 
   it("puts back to pending an earlier withdrawal the node still holds, and keeps no refused burn", async () => {
     const EARLIER = `0x${"0e".repeat(32)}` as Hex
-    await withdrawals().create({
+    const held = withdrawalRecord({
       networkId: "0xnet",
       localId: "earlier",
       l2TxHash: EARLIER,
@@ -391,6 +392,7 @@ describe("claimLinkToL1", () => {
       startTime: 1,
       endTime: 2,
     })
+    await withdrawals().create(held)
     claimToL1.mockImplementationOnce(async (...args: unknown[]) => {
       await sendLikeTheWallet(args[4] as WalletSendOptions, L2_TX, () => {})
       throw new Error(

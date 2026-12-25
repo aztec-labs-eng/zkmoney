@@ -51,6 +51,7 @@ import {
   trackWithdrawalSubmission,
   type BurnTx,
   withdrawalRecipients,
+  withdrawalRecord,
   bestEffort,
   memoryStore,
   task,
@@ -73,6 +74,7 @@ import type {
   Task,
   WithdrawalDeployment,
   WithdrawalRescanDeps,
+  WithdrawalBurnFields,
   AddressScreener,
   FieldLike,
   WithdrawalProvenance,
@@ -369,7 +371,7 @@ export interface BurnInput<R extends BurnResult> {
   op: OperationHandle
   session: BurnSession
   /** The record seeded before the burn is sent, so a reload mid-prove finds it. */
-  record: Omit<WithdrawalRecord, "localId" | "operationId">
+  record: Omit<WithdrawalBurnFields, "localId" | "operationId">
   /** The row key a caller chose ahead of the seed, one no row holds yet; a fresh one otherwise. */
   localId?: string
   /** Runs once the record is seeded, before the burn: records of the caller's own ride the seed. */
@@ -413,12 +415,13 @@ export async function runBurn<R extends BurnResult>(
   const { withdrawals: store, operations, db } = session
   await store.ready
   const localId = input.localId ?? newWithdrawalLocalId(session.page.now())
-  const record = await store.create({
+  const seed = withdrawalRecord({
     ...input.record,
     localId,
     operationId: op.operationId,
     networkId: wallet.networkId,
   })
+  const record = await store.create(seed)
   const submission = trackWithdrawalSubmission(
     session.page.prover.progress,
     store,
@@ -661,7 +664,9 @@ export function splitLeg(leg: PlannedLeg | undefined): {
 }
 
 /** What a stablecoin leg writes on the record before its burn is sent. */
-export function stablecoinRecordFields(leg: StablecoinLeg | undefined): Partial<WithdrawalRecord> {
+export function stablecoinRecordFields(
+  leg: StablecoinLeg | undefined,
+): Partial<WithdrawalBurnFields> {
   if (!leg) return {}
   const { route, minOut, daiForGas, nonce } = leg.payout
   return {
@@ -682,7 +687,7 @@ export function stablecoinRecordFields(leg: StablecoinLeg | undefined): Partial<
 export function swapRecordFields(
   swap: SwapLeg | undefined,
   quote?: SwapCommit,
-): Partial<WithdrawalRecord> {
+): Partial<WithdrawalBurnFields> {
   if (!swap) return {}
   return {
     swapOutput: swap.output,
@@ -784,7 +789,7 @@ export interface SponsoredBurnInput {
   /** A USDC or USDT payout through the stablecoin withdrawal executor, in place of a swap leg. */
   stablecoin?: StablecoinLeg
   /** Laid over the record and the sdk options every sponsored burn shares. */
-  record?: Partial<WithdrawalRecord>
+  record?: Partial<WithdrawalBurnFields>
   options?: Partial<WithdrawalOptions>
   /** Paid to the first prover of the burn's checkpoint, out of the burn. */
   proverTip?: bigint

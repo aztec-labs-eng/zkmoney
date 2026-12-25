@@ -1,7 +1,11 @@
 /** Fixtures shared by the accounting CSV tests. */
 import { expect } from "vitest"
 import { parseUnits } from "viem"
-import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
+import type { WithdrawalMessage } from "../../../src/engine/withdrawals/withdrawalMessage"
 import type { SipaDeposit, SIPASweep } from "../../../src/engine/deposits/sipaDeposits"
 import type { ActivityItem } from "../../../src/engine/feed/feedRules"
 import type { Transaction } from "../../../src/types/transactions"
@@ -43,26 +47,30 @@ export function tx(action: string, extra: Record<string, unknown> = {}): Transac
   } as unknown as Transaction
 }
 
-export function withdrawal(extra: Partial<WithdrawalRecord> = {}): ActivityItem {
+export function withdrawal(
+  extra: Partial<WithdrawalBurnFields> = {},
+  message: WithdrawalMessage = {},
+): ActivityItem {
   return {
     kind: "bridge.withdrawal",
-    record: {
-      localId: "wdraw_1",
-      recipient: "0x00000000000000000000000000000000000000aa",
-      recipientProvenance: "saved-recipient",
-      amount: "10",
-      rawAmount: parseUnits("10", 18).toString(),
-      relayerTip: parseUnits("0.5", 18).toString(),
-      tokenSymbol: "DAI",
-      tokenDecimals: 18,
-      phase: "done",
-      startTime: T0,
-      endTime: T0 + 1000,
-      l2TxHash: "0xl2",
-      l1TxHash: "0xl1",
-      receivedAmount: parseUnits("9.5", 18).toString(),
-      ...extra,
-    } as WithdrawalRecord,
+    record: withdrawalRecord(
+      {
+        localId: "wdraw_1",
+        recipient: "0x00000000000000000000000000000000000000aa",
+        recipientProvenance: "saved-recipient",
+        amount: "10",
+        rawAmount: parseUnits("10", 18).toString(),
+        relayerTip: parseUnits("0.5", 18).toString(),
+        tokenSymbol: "DAI",
+        tokenDecimals: 18,
+        phase: "done",
+        startTime: T0,
+        endTime: T0 + 1000,
+        l2TxHash: "0xl2",
+        ...extra,
+      } as WithdrawalBurnFields,
+      { l1TxHash: "0xl1", receivedAmount: parseUnits("9.5", 18).toString(), ...message },
+    ),
   }
 }
 

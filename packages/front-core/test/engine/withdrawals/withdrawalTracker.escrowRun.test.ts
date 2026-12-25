@@ -24,7 +24,11 @@ import {
   canSelfExecuteSwap,
   SWAP_STUCK_THRESHOLD_MS,
 } from "../../../src/core/services/bridge/withdrawalPhases"
-import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import { withdrawalMessage } from "../../../src/engine/withdrawals/withdrawalMessage"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
 import type { BridgeInStatus } from "../../../src/core/services/crossChain/types"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
@@ -35,7 +39,6 @@ import {
   type TrackerWiring,
   type WithdrawalTrackerNode,
 } from "../../../src/engine/withdrawals/withdrawalTracker"
-import type { OnNetwork } from "../../../src/types/networkStamp"
 
 const L2TX = `0x${"11".repeat(32)}` as Hex
 const WID = `0x${"ab".repeat(32)}` as Hex
@@ -45,7 +48,7 @@ const DAI = "0x6b175474e89094c44da98b954eedeac495271d0f" as Address
 const NONCE = `0x${"0a".repeat(32)}` as Hex
 const COMMITMENT = `0x${"0c".repeat(32)}` as Hex
 
-const SWAP: Partial<WithdrawalRecord> = {
+const SWAP: Partial<WithdrawalBurnFields> = {
   swapOutput: "USDC",
   swapEscrow: predictSwapEscrow(FACTORY, {
     layout: "legacy",
@@ -70,7 +73,7 @@ const ACROSS_ARGS = acrossBridgeEscrowArgs("USDC", 8453, {
   relayerTip: 5n,
   nonce: NONCE,
 })!
-const BRIDGE: Partial<WithdrawalRecord> = {
+const BRIDGE: Partial<WithdrawalBurnFields> = {
   swapOutput: "USDC",
   swapEscrow: predictAcrossBridgeEscrowAddressLocally(FACTORY, ACROSS_ARGS),
   swapEscrowFactory: FACTORY,
@@ -88,6 +91,7 @@ const BRIDGE: Partial<WithdrawalRecord> = {
 
 const RELEASE_TX = `0x${"7e".repeat(32)}` as Hex
 const RELEASE: L1LogPosition = { blockNumber: 200n, logIndex: 4 }
+const RELEASED_IN = { blockNumber: "200", logIndex: 4 }
 const logged = (byte: string, blockNumber: bigint, logIndex: number): EscrowLog => ({
   txHash: `0x${byte.repeat(32)}` as Hex,
   blockNumber,
@@ -155,7 +159,7 @@ const finalizationReader: WithdrawalFinalizationReader = {
  * deposit by its run's tx; `rebuilt` as a fresh device restores it.
  */
 async function released(
-  fields: Partial<WithdrawalRecord>,
+  fields: Partial<WithdrawalBurnFields>,
   chain: EscrowChain,
   status: (runTx: Hex) => BridgeInStatus | undefined = () => ({ status: "pending" }),
   rebuilt = false,
@@ -163,7 +167,7 @@ async function released(
 ) {
   const store = createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() })
   await store.ready
-  const record: OnNetwork<WithdrawalRecord> = {
+  const record = withdrawalRecord({
     localId: "w1",
     networkId: "0xnet",
     recipient: RECIPIENT,
@@ -175,7 +179,7 @@ async function released(
     startTime: 1_700_000_000_000,
     ...(rebuilt ? { rebuilt: true } : {}),
     ...fields,
-  }
+  })
   await store.create(record)
   await store.apply("w1", { type: "mined", l2TxHash: L2TX, blockNumber: 100 })
   const bridge = {
@@ -225,8 +229,8 @@ describe("the escrow run a withdrawal follows", () => {
       expect(await get()).toMatchObject({
         phase: "bridging",
         swapExecuteTxHash: RUN.txHash,
-        releasedIn: { blockNumber: "200", logIndex: 4 },
       })
+      expect(withdrawalMessage(await get()).releasedIn).toEqual(RELEASED_IN)
 
       const fill = `0x${"f2".repeat(32)}` as Hex
       reports.set(RUN.txHash, { status: "filled", fillTxHash: fill })
@@ -280,8 +284,8 @@ describe("the escrow run a withdrawal follows", () => {
     expect(upgraded).toMatchObject({
       phase: "recoverable",
       swapExecuteTxHash: RUN.txHash,
-      releasedIn: { blockNumber: "200", logIndex: 4 },
     })
+    expect(withdrawalMessage(upgraded).releasedIn).toEqual(RELEASED_IN)
     expect(canRecoverSwap(upgraded)).toBe(true)
   })
 
@@ -307,7 +311,7 @@ describe("the escrow run a withdrawal follows", () => {
     const upgraded = await get()
     expect(upgraded.phase).toBe("swapping")
     expect(upgraded.swapExecuteTxHash).toBeUndefined()
-    expect(upgraded.releasedIn).toEqual({ blockNumber: "200", logIndex: 4 })
+    expect(withdrawalMessage(upgraded).releasedIn).toEqual(RELEASED_IN)
     expect(canSelfExecuteSwap(upgraded, Date.now() + SWAP_STUCK_THRESHOLD_MS + 1)).toBe(true)
   })
 
@@ -332,8 +336,8 @@ describe("the escrow run a withdrawal follows", () => {
     expect(await get()).toMatchObject({
       phase: "done",
       swapExecuteTxHash: RUN.txHash,
-      releasedIn: { blockNumber: "200", logIndex: 4 },
     })
+    expect(withdrawalMessage(await get()).releasedIn).toEqual(RELEASED_IN)
   })
 
   it.each(ON_BOTH_DEVICES)(

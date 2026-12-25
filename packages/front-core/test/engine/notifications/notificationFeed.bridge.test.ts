@@ -2,6 +2,10 @@
 /** A bridge-out stays live while the bridge delivers; a bridge-in rings only for its own ending. */
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
 import type { BridgeInRecord } from "../../../src/core/services/crossChain/types"
 import { createBridgeIns } from "../../../src/engine/deposits/bridgeIns"
 import { openDatabase } from "../../../src/engine/store/database"
@@ -19,8 +23,8 @@ const HOUR = 3_600_000
 const E18 = 10n ** 18n
 const addr = (byte: string) => `0x${byte.repeat(20)}` as const
 
-const burn = (over: Partial<WithdrawalRecord> = {}): WithdrawalRecord =>
-  ({
+const burn = (over: Partial<WithdrawalBurnFields> = {}): WithdrawalRecord =>
+  withdrawalRecord({
     localId: "w1",
     recipient: addr("e1"),
     amount: "7",
@@ -29,7 +33,7 @@ const burn = (over: Partial<WithdrawalRecord> = {}): WithdrawalRecord =>
     startTime: NOW - 2 * HOUR,
     endTime: NOW - HOUR,
     ...over,
-  } as WithdrawalRecord)
+  } as WithdrawalBurnFields)
 
 const loaded = <T>(records: T[]) => ({ records, loaded: true, failed: false })
 const hydrated = <T>(records: T[]) => ({ records, hydrated: true })
@@ -73,7 +77,7 @@ describe("bridge entries", () => {
   })
 
   // Another device's withdrawal is rebuilt from the chain at `l2_mined`, and the tracker walks it.
-  it.each<[string, Partial<WithdrawalRecord>, string[]]>([
+  it.each<[string, Partial<WithdrawalBurnFields>, string[]]>([
     ["before the tracker's first pass", { phase: "l2_mined" }, []],
     ["awaiting its proof, burned an hour ago", { phase: "awaiting_proven" }, ["inflight"]],
     [

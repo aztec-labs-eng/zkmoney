@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest"
 import { zeroAddress } from "viem"
 import type { OldVersionWithdrawal } from "../../../src/core/migration/OldVersionWithdrawalStorage"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
 import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
 import type { PaylinkRecord } from "../../../src/engine/paylinks/paylinkTransition"
 import type { OperationRecord } from "../../../src/engine/operations/operationTransition"
@@ -36,8 +40,8 @@ const token = {
   logo: "",
 }
 
-const burn = (over: Partial<WithdrawalRecord> = {}): WithdrawalRecord =>
-  ({
+const burn = (over: Partial<WithdrawalBurnFields> = {}): WithdrawalRecord =>
+  withdrawalRecord({
     localId: "w1",
     recipient: addr("e1"),
     amount: "7",
@@ -46,7 +50,7 @@ const burn = (over: Partial<WithdrawalRecord> = {}): WithdrawalRecord =>
     startTime: NOW - 2 * HOUR,
     endTime: NOW - HOUR,
     ...over,
-  } as WithdrawalRecord)
+  } as WithdrawalBurnFields)
 
 const deposit = (over: Partial<SipaDeposit> = {}): SipaDeposit =>
   ({
@@ -168,7 +172,7 @@ describe("bridge entries", () => {
   it("leaves a backup passkey rotation's deposit and funding burn to the settings panel", () => {
     const s = sources({
       deposits: loaded([deposit({ intent: "add-passkey" } as Partial<SipaDeposit>)]),
-      withdrawals: loaded([burn({ intent: "backup" } as Partial<WithdrawalRecord>)]),
+      withdrawals: loaded([burn({ intent: "backup" } as Partial<WithdrawalBurnFields>)]),
     })
     expect(ids(s)).toEqual([])
   })
@@ -291,13 +295,16 @@ describe("bridge entries", () => {
   it("leaves a registration's deposit and burn to the registration", () => {
     const s = sources({
       deposits: loaded([deposit({ intent: "registration" } as Partial<SipaDeposit>)]),
-      withdrawals: loaded([burn({ intent: "registration" } as Partial<WithdrawalRecord>)]),
+      withdrawals: loaded([burn({ intent: "registration" } as Partial<WithdrawalBurnFields>)]),
     })
     expect(ids(s)).toEqual([])
   })
 
   it("reports a migration once, at its arrival", () => {
-    const exit = burn({ intent: "migration", recipient: addr("d1") } as Partial<WithdrawalRecord>)
+    const exit = burn({
+      intent: "migration",
+      recipient: addr("d1"),
+    } as Partial<WithdrawalBurnFields>)
     const s = sources({ withdrawals: loaded([exit]), deposits: loaded([deposit()]) })
     const [entry] = select(s)
     expect(ids(s)).toEqual([`bridge:sipaDeposit:${addr("d1")}:3:done`])
@@ -614,7 +621,7 @@ describe("reorg notices", () => {
   })
 
   it("reports a withdrawal's revival for a day, whatever phase the withdrawal has reached", () => {
-    const at = (over: Partial<WithdrawalRecord>) =>
+    const at = (over: Partial<WithdrawalBurnFields>) =>
       reorgEvents(
         [],
         [
@@ -668,7 +675,7 @@ describe("the writer's inputs", () => {
   it("gives each ending its settle time, and a dropped burn none", () => {
     const [ended] = deriveNotifications(sources({ withdrawals: loaded([burn()]) }), new Map(), NOW)
     expect(ended.settledAt).toBe(NOW - HOUR)
-    const dropped = burn({ phase: "failed", droppedBurn: true } as Partial<WithdrawalRecord>)
+    const dropped = burn({ phase: "failed", droppedBurn: true } as Partial<WithdrawalBurnFields>)
     const [entry] = deriveNotifications(sources({ withdrawals: loaded([dropped]) }), new Map(), NOW)
     expect(entry.settledAt).toBeUndefined()
   })

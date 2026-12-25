@@ -15,6 +15,7 @@ import type {
   WithdrawalDeployment,
   WithdrawalRecord,
 } from "../../../src/core/services/bridge/types"
+import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
 import type { BridgeInStatus } from "../../../src/core/services/crossChain/types"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
@@ -106,7 +107,7 @@ async function seedStore(): Promise<Withdrawals> {
 }
 
 function submittingRecord(localId: string): OnNetwork<WithdrawalRecord> {
-  return {
+  return withdrawalRecord({
     localId,
     networkId: "0xnet",
     recipient: RECIPIENT,
@@ -116,7 +117,7 @@ function submittingRecord(localId: string): OnNetwork<WithdrawalRecord> {
     tokenDecimals: 18,
     phase: "submitting",
     startTime: 1_700_000_000_000,
-  }
+  })
 }
 
 describe("withdrawal tracker bridge-out", () => {

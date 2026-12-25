@@ -28,6 +28,11 @@ import { startRuntime, type Runtime } from "../../../src/engine/runtime/runtime"
 import { memoryStore } from "../../../src/engine/store/store"
 import { createWithdrawals, type Withdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import {
+  withdrawalMessage,
+  withdrawalMessageFields,
+} from "../../../src/engine/withdrawals/withdrawalMessage"
+import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
+import {
   revivePendingWithdrawal,
   trackWithdrawalSubmission,
   withdrawalStepper,
@@ -66,6 +71,9 @@ const DEPLOYMENT: WithdrawalDeployment = {
   // Parsed as an AztecAddress, so it must sit below the field modulus.
   l2Token: "0x" + "0b".repeat(32),
 }
+
+const messageOf = async (store: Withdrawals, id: string) =>
+  withdrawalMessage((await store.get(id))!)
 
 /** No flow in the page runs an operation. */
 const NO_FLOWS = memoryStore<ReadonlySet<string>>(new Set()).readonly
@@ -156,7 +164,7 @@ async function seedStore(now: () => number = () => Date.now()): Promise<Withdraw
 }
 
 function submittingRecord(localId: string): OnNetwork<WithdrawalRecord> {
-  return {
+  return withdrawalRecord({
     localId,
     networkId: "0xnet",
     recipient: RECIPIENT,
@@ -165,7 +173,7 @@ function submittingRecord(localId: string): OnNetwork<WithdrawalRecord> {
     tokenSymbol: "DAI",
     phase: "submitting",
     startTime: 1_700_000_000_000,
-  }
+  })
 }
 
 describe("withdrawal tracker (chain-watching)", () => {
@@ -228,8 +236,8 @@ describe("withdrawal tracker (chain-watching)", () => {
         blockNumber: 100,
         rawAmount: "1000000",
         relayerTip: "100",
-        withdrawalId: WID_1,
       })
+      expect((await messageOf(store, "w1")).withdrawalId).toBe(WID_1)
     })
 
     it("one pass derives, sees the burn proven and released, and reaches done with the L1 link", async () => {
@@ -253,9 +261,9 @@ describe("withdrawal tracker (chain-watching)", () => {
 
       await tracker.syncOnce()
       const done = (await store.get("w1"))!
-      expect(done.withdrawalId).toBe(WID_1)
+      expect(withdrawalMessage(done).withdrawalId).toBe(WID_1)
       expect(done.phase).toBe("done")
-      expect(done.l1TxHash).toBe(L1TX)
+      expect(withdrawalMessage(done).l1TxHash).toBe(L1TX)
       expect(done.endTime).toBeGreaterThan(0)
       expect(reader.resolveL1TxHash).toHaveBeenCalledWith(WID_1)
     })
@@ -288,7 +296,7 @@ describe("withdrawal tracker (chain-watching)", () => {
       expect(l1BlockAt).toHaveBeenCalledWith((await store.get("w1"))!.startTime)
       expect(reader.resolveL1TxHash).toHaveBeenCalledWith(WID_1, { fromBlock: 12_345n })
       expect(reader.receivedIn).toHaveBeenCalledWith(L1TX, RECIPIENT)
-      expect((await store.get("w1"))?.receivedAmount).toBe("925000")
+      expect((await messageOf(store, "w1")).receivedAmount).toBe("925000")
     })
 
     it("settles a stablecoin withdrawal its recovery account took as recovered, after a failed release lookup", async () => {
@@ -327,8 +335,8 @@ describe("withdrawal tracker (chain-watching)", () => {
         phase: "recovered",
         recoveryTxHash: L1TX,
         recoveryTarget: target,
-        receivedAmount: "900",
       })
+      expect((await messageOf(store, "w1")).receivedAmount).toBe("900")
     })
 
     it.each([
@@ -398,7 +406,8 @@ describe("withdrawal tracker (chain-watching)", () => {
       await tracker.syncOnce()
       expect(l1BlockAt).not.toHaveBeenCalled()
       expect(reader.resolveL1TxHash).toHaveBeenCalledWith(WID_1)
-      expect(await store.get("w1")).toMatchObject({ phase: "done", l1TxHash: L1TX })
+      expect((await store.get("w1"))?.phase).toBe("done")
+      expect((await messageOf(store, "w1")).l1TxHash).toBe(L1TX)
     })
   })
 
@@ -486,12 +495,12 @@ describe("withdrawal tracker (chain-watching)", () => {
       mockFetch.mockRejectedValueOnce(new Error("Tx effect not found for hash 0x…"))
       await tracker.syncOnce()
       expect((await store.get("w1"))?.phase).toBe("l2_mined")
-      expect((await store.get("w1"))?.withdrawalId).toBeUndefined()
+      expect((await messageOf(store, "w1")).withdrawalId).toBeUndefined()
       expect(node.getTxReceipt as ReturnType<typeof vi.fn>).not.toHaveBeenCalled()
 
       // Tick 2: derivation succeeds, and the proven, spent burn reaches done.
       await tracker.syncOnce()
-      expect((await store.get("w1"))?.withdrawalId).toBe(WID_1)
+      expect((await messageOf(store, "w1")).withdrawalId).toBe(WID_1)
       expect((await store.get("w1"))?.phase).toBe("done")
     })
   })
@@ -508,7 +517,7 @@ describe("withdrawal tracker (chain-watching)", () => {
       })
       await store.apply("w1", {
         type: "patch",
-        fields: { phase: "awaiting_proven", withdrawalId: WID_1 },
+        fields: { phase: "awaiting_proven", ...withdrawalMessageFields({ withdrawalId: WID_1 }) },
       })
 
       const node = makeNode(TxStatus.FINALIZED)
@@ -531,7 +540,7 @@ describe("withdrawal tracker (chain-watching)", () => {
       })
       await store.apply("w1", {
         type: "patch",
-        fields: { phase: "awaiting_proven", withdrawalId: WID_1 },
+        fields: { phase: "awaiting_proven", ...withdrawalMessageFields({ withdrawalId: WID_1 }) },
       })
       await store.apply("w1", { type: "demoted" }) // → l2_mined, epoch 1
 
@@ -570,7 +579,11 @@ describe("withdrawal tracker (chain-watching)", () => {
       expect(withdrawalExit({ ...payout, source: "paylink" }, now)).toBeUndefined()
       expect(
         withdrawalExit(
-          { ...payout, source: "paylink", finalizationRequest: `0x${"ab".repeat(80)}` },
+          {
+            ...payout,
+            source: "paylink",
+            ...withdrawalMessageFields({ finalizationRequest: `0x${"ab".repeat(80)}` }),
+          },
           now,
         ),
       ).toEqual({ kind: "swap", reason: "unswappable" })
@@ -614,7 +627,7 @@ describe("withdrawal tracker (chain-watching)", () => {
         phase: "finalizing_l1",
         phaseEnteredAt: now - WITHDRAWAL_DELAYED_THRESHOLD_MS - 1,
         l2TxHash: L2TX_1,
-        withdrawalId: WID_1,
+        ...withdrawalMessageFields({ withdrawalId: WID_1 }),
       }
       expect(canSelfFinalizeWithdrawal(stuck, now)).toBe(true)
 
@@ -625,12 +638,23 @@ describe("withdrawal tracker (chain-watching)", () => {
       // Everything the call re-derives comes from the burn tx hash.
       expect(canSelfFinalizeWithdrawal({ ...stuck, l2TxHash: undefined }, now)).toBe(false)
       // One is already in flight.
-      expect(canSelfFinalizeWithdrawal({ ...stuck, finalizeTxHash: L1TX }, now)).toBe(false)
+      expect(
+        canSelfFinalizeWithdrawal(
+          { ...stuck, ...withdrawalMessageFields({ finalizeTxHash: L1TX }) },
+          now,
+        ),
+      ).toBe(false)
       // A link escrow's recovery events are not this wallet's to read; only its kept request is.
       const link = { ...stuck, source: "paylink" as const }
       expect(canSelfFinalizeWithdrawal(link, now)).toBe(false)
       expect(
-        canSelfFinalizeWithdrawal({ ...link, finalizationRequest: `0x${"ab".repeat(80)}` }, now),
+        canSelfFinalizeWithdrawal(
+          {
+            ...link,
+            ...withdrawalMessageFields({ finalizationRequest: `0x${"ab".repeat(80)}` }),
+          },
+          now,
+        ),
       ).toBe(true)
     })
 
@@ -646,7 +670,7 @@ describe("withdrawal tracker (chain-watching)", () => {
       })
       await store.apply("w1", {
         type: "patch",
-        fields: { phase: "finalizing_l1", withdrawalId: WID_1 },
+        fields: { phase: "finalizing_l1", ...withdrawalMessageFields({ withdrawalId: WID_1 }) },
       })
 
       const reader = makeReader({ isSpent: vi.fn(async () => false) })
@@ -831,12 +855,12 @@ describe("withdrawal tracker (chain-watching)", () => {
       await tracker.syncOnce()
       await tracker.syncOnce()
 
-      expect((await store.get("w1"))?.withdrawalId).toBe(WID_1)
-      expect((await store.get("w2"))?.withdrawalId).toBe(WID_2)
+      expect((await messageOf(store, "w1")).withdrawalId).toBe(WID_1)
+      expect((await messageOf(store, "w2")).withdrawalId).toBe(WID_2)
       expect((await store.get("w1"))?.phase).toBe("done")
-      expect((await store.get("w1"))?.l1TxHash).toBe(L1TX)
+      expect((await messageOf(store, "w1")).l1TxHash).toBe(L1TX)
       expect((await store.get("w2"))?.phase).toBe("finalizing_l1")
-      expect((await store.get("w2"))?.l1TxHash).toBeUndefined()
+      expect((await messageOf(store, "w2")).l1TxHash).toBeUndefined()
     })
   })
 
@@ -853,7 +877,10 @@ describe("withdrawal tracker (chain-watching)", () => {
       })
       await store.apply("done1", {
         type: "patch",
-        fields: { phase: "done", withdrawalId: WID_2, l1TxHash: L1TX },
+        fields: {
+          phase: "done",
+          ...withdrawalMessageFields({ withdrawalId: WID_2, l1TxHash: L1TX }),
+        },
       })
 
       await store.create(submittingRecord("w1"))
@@ -865,7 +892,7 @@ describe("withdrawal tracker (chain-watching)", () => {
       })
       await store.apply("w1", {
         type: "patch",
-        fields: { phase: "finalizing_l1", withdrawalId: WID_1 },
+        fields: { phase: "finalizing_l1", ...withdrawalMessageFields({ withdrawalId: WID_1 }) },
       })
 
       await store.create(submittingRecord("pre1"))
@@ -884,7 +911,7 @@ describe("withdrawal tracker (chain-watching)", () => {
 
       expect((await store.get("w1"))?.phase).toBe("done")
       expect((await store.get("done1"))?.phase).toBe("done")
-      expect((await store.get("done1"))?.l1TxHash).toBe(L1TX)
+      expect((await messageOf(store, "done1")).l1TxHash).toBe(L1TX)
       expect((await store.get("pre1"))?.phase).toBe("submitting")
     })
 
@@ -903,7 +930,7 @@ describe("withdrawal tracker (chain-watching)", () => {
         })
         await store.apply(`w${i}`, {
           type: "patch",
-          fields: { phase: "finalizing_l1", withdrawalId },
+          fields: { phase: "finalizing_l1", ...withdrawalMessageFields({ withdrawalId }) },
         })
         ids.push(withdrawalId)
       }
@@ -948,7 +975,10 @@ describe("withdrawal tracker (chain-watching)", () => {
       })
       await store.apply("w1", {
         type: "patch",
-        fields: { phase: "done", withdrawalId: WID_1, l1TxHash: L1TX },
+        fields: {
+          phase: "done",
+          ...withdrawalMessageFields({ withdrawalId: WID_1, l1TxHash: L1TX }),
+        },
       })
 
       const isSpent = vi.fn(async () => true)
@@ -976,7 +1006,7 @@ describe("withdrawal tracker (chain-watching)", () => {
       })
       await store.apply("w1", {
         type: "patch",
-        fields: { phase: "finalizing_l1", withdrawalId: WID_1 },
+        fields: { phase: "finalizing_l1", ...withdrawalMessageFields({ withdrawalId: WID_1 }) },
       })
 
       const isSpent = vi
@@ -1008,7 +1038,7 @@ describe("withdrawal tracker (chain-watching)", () => {
       })
       await store.apply("w1", {
         type: "patch",
-        fields: { phase: "finalizing_l1", withdrawalId: WID_1 },
+        fields: { phase: "finalizing_l1", ...withdrawalMessageFields({ withdrawalId: WID_1 }) },
       })
       const down = new Error("RPC down")
       const tracker = stepper({
@@ -1037,7 +1067,7 @@ describe("withdrawal tracker (chain-watching)", () => {
       })
       await store.apply("w1", {
         type: "patch",
-        fields: { phase: "awaiting_proven", withdrawalId: WID_1 },
+        fields: { phase: "awaiting_proven", ...withdrawalMessageFields({ withdrawalId: WID_1 }) },
       })
 
       const getTxReceipt = vi
@@ -1425,7 +1455,11 @@ describe("revivePendingWithdrawal", () => {
     })
     await store.apply("w1", {
       type: "patch",
-      fields: { phase: "failed", withdrawalId: WID_1, droppedBurn: true },
+      fields: {
+        phase: "failed",
+        droppedBurn: true,
+        ...withdrawalMessageFields({ withdrawalId: WID_1 }),
+      },
     })
     await revivePendingWithdrawal(store, L2TX_1)
     const node = makeNode(TxStatus.PENDING)
@@ -1438,8 +1472,8 @@ describe("revivePendingWithdrawal", () => {
     expect(await store.get("w1")).toMatchObject({
       phase: "awaiting_proven",
       blockNumber: 120,
-      withdrawalId: WID_1,
     })
+    expect((await messageOf(store, "w1")).withdrawalId).toBe(WID_1)
   })
 
   it("answers null for a transaction no withdrawal sent", async () => {

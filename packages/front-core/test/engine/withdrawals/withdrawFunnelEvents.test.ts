@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest"
 import type { ReportedPhases } from "../../../src/engine/withdrawals/withdrawFunnel"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
 import { withdrawTransitions } from "../../../src/engine/withdrawals/withdrawFunnelEvents"
 
-function record(over: Partial<WithdrawalRecord>): WithdrawalRecord {
-  return {
+function record(over: Partial<WithdrawalBurnFields>): WithdrawalRecord {
+  return withdrawalRecord({
     localId: "wdraw_a",
     recipient: "0x1111111111111111111111111111111111111111",
     recipientProvenance: "saved-recipient",
@@ -14,7 +18,7 @@ function record(over: Partial<WithdrawalRecord>): WithdrawalRecord {
     startTime: 1_000,
     phaseEnteredAt: 61_000,
     ...over,
-  } as WithdrawalRecord
+  } as WithdrawalBurnFields)
 }
 describe("withdrawTransitions", () => {
   it("reports finalization-ready once, with the confirm→ready duration", () => {

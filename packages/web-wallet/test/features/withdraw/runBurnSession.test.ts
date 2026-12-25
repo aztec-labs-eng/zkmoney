@@ -4,7 +4,7 @@ import { WalletError } from "@obsidion/core/errors"
 import { ProvingStage } from "@obsidion/core/types"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { TxRejectedError } from "@obsidion/sdk"
-import type { WithdrawalRecord } from "@obsidion/front-core"
+import type { WithdrawalBurnFields } from "@obsidion/front-core"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { runBurn } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
@@ -14,7 +14,7 @@ import { testPage, closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
 
 const L2_TX = `0x${"2a".repeat(32)}`
-const seed: Omit<WithdrawalRecord, "localId" | "operationId"> = {
+const seed: Omit<WithdrawalBurnFields, "localId" | "operationId"> = {
   recipient: "0x00000000000000000000000000000000000000ee",
   recipientProvenance: "saved-recipient",
   amount: "25",

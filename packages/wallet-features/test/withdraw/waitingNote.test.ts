@@ -6,7 +6,10 @@
 import { describe, expect, it } from "vitest"
 import type { Address, Hex } from "viem"
 import {
+  withdrawalRecord,
   withdrawalWait,
+  type WithdrawalMessage,
+  type WithdrawalBurnFields,
   type WithdrawalRecord,
   type WithdrawalReleaseEta,
 } from "@obsidion/front-core/headless"
@@ -38,7 +41,7 @@ const ESCROW = predictSwapEscrow(FACTORY, {
   },
 })
 
-const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
+const burnFields = {
   localId: "wdraw_1",
   recipient: RECIPIENT,
   recipientProvenance: "saved-recipient",
@@ -46,13 +49,15 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
   tokenSymbol: "DAI",
   tokenDecimals: 18,
   phase: "submitting",
-  startTime: Date.now() - 60_000,
-  ...patch,
-})
+} as const
+const record = (patch: Partial<WithdrawalBurnFields> = {}, message?: WithdrawalMessage) =>
+  withdrawalRecord({ ...burnFields, startTime: Date.now() - 60_000, ...patch }, message)
 
 /** Past the delay threshold, so the manual finalize is on offer. */
-const delayed = (patch: Partial<WithdrawalRecord>): WithdrawalRecord =>
-  record({ startTime: Date.now() - 5 * HOUR, phaseEnteredAt: Date.now() - 4 * HOUR, ...patch })
+const delayed = (patch: Partial<WithdrawalBurnFields>, message?: WithdrawalMessage) => {
+  const now = Date.now()
+  return record({ startTime: now - 5 * HOUR, phaseEnteredAt: now - 4 * HOUR, ...patch }, message)
+}
 
 const note = (withdrawal: WithdrawalRecord) =>
   waitingNote(withdrawal, withdrawalWait(withdrawal, Date.now()))
@@ -85,9 +90,10 @@ describe("waitingNote", () => {
 
   it("names the user's own finalization once one is in flight, delayed or not", () => {
     // A submitted release is what is waited on; no relayer, and no second send to offer.
-    const sent = { phase: "finalizing_l1", l2TxHash: L2_TX, finalizeTxHash: FINALIZE_TX } as const
-    expect(note(delayed(sent))).toBe(copy.awaitingOwnFinalization)
-    expect(note(record(sent))).toBe(copy.awaitingOwnFinalization)
+    const burn = { phase: "finalizing_l1", l2TxHash: L2_TX } as const
+    const sent = { finalizeTxHash: FINALIZE_TX }
+    expect(note(delayed(burn, sent))).toBe(copy.awaitingOwnFinalization)
+    expect(note(record(burn, sent))).toBe(copy.awaitingOwnFinalization)
   })
 
   it("names the swap leg on a swap withdrawal's waiting notes", () => {
@@ -112,7 +118,7 @@ describe("waitingNote", () => {
   })
 
   describe("the swap leg", () => {
-    const swap = (patch: Partial<WithdrawalRecord>): WithdrawalRecord =>
+    const swap = (patch: Partial<WithdrawalBurnFields>): WithdrawalRecord =>
       record({
         l2TxHash: L2_TX,
         swapOutput: "USDC",

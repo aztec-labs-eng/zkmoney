@@ -10,7 +10,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Root } from "react-dom/client"
 import type { Hex } from "viem"
 import { sepolia } from "viem/chains"
-import type { WithdrawalRecord } from "@obsidion/front-core"
+import {
+  withdrawalMessageFields,
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+  type WithdrawalRecord,
+} from "@obsidion/front-core"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import { openTestSession } from "../../support/session"
 import { defaultConfig, closeTestSession, pageRoot } from "../../support/page"
@@ -100,7 +105,7 @@ declare global {
 
 const L1_TX = `0x${"ab".repeat(32)}` as Hex
 
-const record = {
+const record = withdrawalRecord({
   localId: "wdraw_1",
   recipient: `0x${"dd".repeat(20)}`,
   recipientProvenance: "saved-recipient",
@@ -109,7 +114,7 @@ const record = {
   phase: "finalizing_l1",
   startTime: Date.now() - 60_000,
   l2TxHash: `0x${"0a".repeat(32)}`,
-} as WithdrawalRecord
+} as WithdrawalBurnFields)
 
 /** The page-wide wallet slot, read as the sheets read it. */
 function SlotProbe() {
@@ -384,7 +389,7 @@ describe("WithdrawalExitModal", () => {
     const link = {
       ...record,
       source: "paylink",
-      finalizationRequest: `0x${"ab".repeat(80)}`,
+      ...withdrawalMessageFields({ finalizationRequest: `0x${"ab".repeat(80)}` }),
     } as WithdrawalRecord
     await act(async () => root.unmount())
     root = pageRoot(container)

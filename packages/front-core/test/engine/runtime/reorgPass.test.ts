@@ -6,6 +6,10 @@ import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { scannedRow } from "../../../src/engine/transfers/transferEvents"
 import { createWithdrawals } from "../../../src/engine/withdrawals/withdrawals"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
 import { memoryStore, withdrawalStepper, type WithdrawalTrackerNode } from "../../../src/engine"
 import {
   REORG_BACKLOG,
@@ -19,8 +23,10 @@ import { reorgEvents, reorgFailedId } from "../../../src/engine/notifications/no
 import type { NotificationEvent } from "../../../src/engine/notifications/notifications"
 import { loadRecords } from "../../../src/engine/store/persistentStore"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import { withdrawalMessageFields } from "../../../src/engine/withdrawals/withdrawalMessage"
 import type { ReorgTxReceiptLike } from "../../../src/core/services/chain/receiptTypes"
 import type { TokenInTxService } from "../../../src/types"
+import type { OnNetwork } from "../../../src/types/networkStamp"
 import type { TokenTransaction } from "../../../src/types/transactions"
 
 const TX = "0x" + "ab".repeat(32)
@@ -730,7 +736,7 @@ describe("reorgPass withdrawal burns", () => {
       db: openDatabase(memoryBackend()),
       now: () => Date.now(),
     })
-    await withdrawals.create({
+    const seed = withdrawalRecord({
       localId: "wdraw_1",
       recipient: "0x" + "11".repeat(20),
       recipientProvenance: "saved-recipient",
@@ -739,7 +745,8 @@ describe("reorgPass withdrawal burns", () => {
       phase: "submitting",
       startTime: 1,
       networkId: opts.networkId ?? NET,
-    } as Parameters<typeof withdrawals.create>[0])
+    } as OnNetwork<WithdrawalBurnFields>)
+    await withdrawals.create(seed)
     await withdrawals.apply("wdraw_1", {
       type: "mined",
       l2TxHash: BURN,
@@ -1035,7 +1042,7 @@ describe("reorgPass withdrawal burns", () => {
       type: "patch",
       fields: {
         phase: "l2_mined",
-        withdrawalId: `0x${"77".repeat(32)}`,
+        ...withdrawalMessageFields({ withdrawalId: `0x${"77".repeat(32)}` }),
       },
     })
     await withdrawals.apply("wdraw_1", { type: "demoted", droppedBurn: true })

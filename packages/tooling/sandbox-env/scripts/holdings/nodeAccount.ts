@@ -21,6 +21,7 @@ import {
   skyEscrowExecutors,
   skyEscrowMoveBurns,
   TxInFlightError,
+  withdrawalRecord,
   type BurnRequest,
   type BurnResult,
   type L1Call,
@@ -85,7 +86,7 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
     if ((await token.getBalance()) < amount) throw new WalletError("move.overspent")
     token.setTeeSigner(await connectSigner(source))
     const info = await token.fetchTokenInformation()
-    await withdrawals.create({
+    const seed = withdrawalRecord({
       localId,
       operationId,
       networkId: wallet.networkId,
@@ -115,6 +116,7 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
         },
       }),
     })
+    await withdrawals.create(seed)
     let stamped: string | undefined
     own(operationId, true)
     try {

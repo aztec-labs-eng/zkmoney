@@ -16,8 +16,11 @@ import {
 import { decodeFunctionData, multicall3Abi, type Address, type Hex } from "viem"
 import { runSwapEscrowExecute, runSwapEscrowRecovery } from "../../src/oxide/swapEscrowRecovery"
 import { createWithdrawals } from "../../src/engine/withdrawals/withdrawals"
-import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
-import type { OnNetwork } from "../../src/types/networkStamp"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../src/engine/withdrawals/withdrawalRecord"
+import type { WithdrawalMessage } from "../../src/engine/withdrawals/withdrawalMessage"
 
 const FACTORY = "0xfafafafafafafafafafafafafafafafafafafafa"
 const RECOVERY = {
@@ -49,6 +52,29 @@ const ARGS = {
 const COMMITTED = { layout: "legacy", args: ARGS } as const
 const ESCROW = predictSwapEscrow(FACTORY, COMMITTED)
 
+/** A burn that funds an escrow, whichever one it is. */
+const BURN = {
+  localId: "w1",
+  l2TxHash: L2TX as Hex,
+  phase: "recoverable",
+  reorgEpoch: 2,
+  recipient: RECIPIENT,
+  recipientProvenance: "saved-recipient",
+  amount: "95",
+  tokenSymbol: "DAI",
+  tokenDecimals: 18,
+  startTime: 1,
+} as const
+const SWAP = {
+  ...BURN,
+  swapOutput: "USDC",
+  swapEscrow: ESCROW,
+  swapEscrowFactory: FACTORY,
+  swapNonce: NONCE as Hex,
+  swapRecoveryCommitment: COMMITMENT as Hex,
+  swapRelayerTip: "5000000000000000000",
+} as const
+
 /** A bridge-out to USDC on Base, refunded by Across after its escrow ran. */
 const ACROSS_ARGS = acrossBridgeEscrowArgs("USDC", 8453, {
   recipient: RECIPIENT,
@@ -59,26 +85,22 @@ const ACROSS_ARGS = acrossBridgeEscrowArgs("USDC", 8453, {
 })!
 const BRIDGE_ESCROW = predictAcrossBridgeEscrowAddressLocally(FACTORY, ACROSS_ARGS)
 const REFUNDED_BRIDGE = {
-  localId: "w1",
-  l2TxHash: L2TX,
-  phase: "recoverable",
-  reorgEpoch: 2,
-  recipient: RECIPIENT,
+  ...BURN,
   swapOutput: "USDC",
   swapEscrow: BRIDGE_ESCROW,
   swapEscrowFactory: FACTORY,
-  swapExecuteTxHash: HASH,
+  swapExecuteTxHash: HASH as Hex,
   bridgeOut: {
-    provider: "across" as const,
+    provider: "across",
     chainId: 8453,
     chainName: "Base",
     minReceived: "98000000",
     acrossFee: "250000",
-    nonce: NONCE,
-    recoveryCommitment: COMMITMENT,
+    nonce: NONCE as Hex,
+    recoveryCommitment: COMMITMENT as Hex,
     relayerTip: "2000000000000000000",
   },
-}
+} as const
 
 const MULTICALL3 = "0xcA11bde05977b3631167028862bE2a173976CA11"
 
@@ -127,7 +149,17 @@ function recoveryOf(to: string, data: Hex) {
   }
 }
 
-async function makeDeps(overrides: Record<string, unknown> = {}) {
+interface Overrides extends Record<string, unknown> {
+  burn?: WithdrawalBurnFields
+  message?: WithdrawalMessage
+}
+
+/** The deps over a stored withdrawal, whose record keeps where its release logged. */
+async function makeDeps({
+  burn = SWAP,
+  message = { releasedIn: RELEASED_IN },
+  ...overrides
+}: Overrides = {}) {
   const store = createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() })
   const reader = {
     tokenBalance: vi.fn(async () => 95n * 10n ** 18n),
@@ -145,21 +177,9 @@ async function makeDeps(overrides: Record<string, unknown> = {}) {
     waitForReceipt: vi.fn(async () => true),
   }
   const signAccount = vi.fn(async () => SIGNATURE)
+  const record = withdrawalRecord(burn, message)
   const deps = {
-    record: {
-      localId: "w1",
-      l2TxHash: L2TX,
-      phase: "recoverable",
-      reorgEpoch: 2,
-      recipient: RECIPIENT,
-      swapOutput: "USDC",
-      swapEscrow: ESCROW,
-      swapEscrowFactory: FACTORY,
-      swapNonce: NONCE,
-      swapRecoveryCommitment: COMMITMENT,
-      swapRelayerTip: "5000000000000000000",
-      releasedIn: RELEASED_IN,
-    },
+    record,
     channel,
     reader,
     store,
@@ -172,12 +192,7 @@ async function makeDeps(overrides: Record<string, unknown> = {}) {
     chainNow: async () => CHAIN_NOW,
     ...overrides,
   }
-  const seeded = { amount: "95", tokenSymbol: "DAI", tokenDecimals: 18, startTime: 1 }
-  await store.create({
-    ...seeded,
-    ...deps.record,
-    networkId: "0xnet",
-  } as OnNetwork<WithdrawalRecord>)
+  await store.create({ ...record, networkId: "0xnet" })
   return { deps: deps as never, store, reader, channel, signAccount }
 }
 
@@ -197,8 +212,8 @@ describe("runSwapEscrowExecute", () => {
   })
 
   it("runs a bridge-out's escrow and leaves it bridging until its fill", async () => {
-    const { swapExecuteTxHash: _, ...record } = { ...REFUNDED_BRIDGE, phase: "swapping" }
-    const { deps, store, channel } = await makeDeps({ record })
+    const burn = { ...REFUNDED_BRIDGE, phase: "swapping", swapExecuteTxHash: undefined } as const
+    const { deps, store, channel } = await makeDeps({ burn, message: {} })
     await runSwapEscrowExecute(deps)
     expect(channel.sendTransaction).toHaveBeenCalledWith(
       FACTORY,
@@ -234,9 +249,7 @@ describe("runSwapEscrowExecute", () => {
   })
 
   it("leaves the record to a run after the release that beat its own", async () => {
-    const { deps: base } = await makeDeps()
-    const record = { ...(base as { record: object }).record, phase: "swapping" }
-    const { deps, store, reader } = await makeDeps({ record })
+    const { deps, store, reader } = await makeDeps({ burn: { ...SWAP, phase: "swapping" } })
     reader.executedLog.mockResolvedValueOnce(undefined).mockResolvedValue(RELAYER_RUN)
     await expect(runSwapEscrowExecute(deps)).rejects.toMatchObject({ code: "withdraw.escrowRan" })
     const kept = await store.get(L2TX)
@@ -245,9 +258,7 @@ describe("runSwapEscrowExecute", () => {
   })
 
   it("without the release's place, refuses after any run in the window", async () => {
-    const { deps: base } = await makeDeps()
-    const { releasedIn: _, ...record } = (base as { record: Record<string, unknown> }).record
-    const { deps, channel, reader } = await makeDeps({ record })
+    const { deps, channel, reader } = await makeDeps({ message: {} })
     reader.executedLog.mockResolvedValue(RELAYER_RUN)
     await expect(runSwapEscrowExecute(deps)).rejects.toMatchObject({ code: "withdraw.escrowRan" })
     expect(reader.executedLog).toHaveBeenCalledWith(FACTORY, ESCROW, undefined)
@@ -255,9 +266,7 @@ describe("runSwapEscrowExecute", () => {
   })
 
   it("writes nothing when its transaction logged no run", async () => {
-    const { deps: base } = await makeDeps()
-    const record = { ...(base as { record: object }).record, phase: "swapping" }
-    const { deps, store, reader } = await makeDeps({ record })
+    const { deps, store, reader } = await makeDeps({ burn: { ...SWAP, phase: "swapping" } })
     reader.logsIn.mockResolvedValue({})
     await expect(runSwapEscrowExecute(deps)).rejects.toMatchObject({ code: "withdraw.escrowRan" })
     expect(reader.logsIn).toHaveBeenCalledWith(HASH, FACTORY, ESCROW)
@@ -267,9 +276,8 @@ describe("runSwapEscrowExecute", () => {
   })
 
   it("refuses a record that cannot rebuild its args", async () => {
-    const { deps: base } = await makeDeps()
-    const record = { ...(base as { record: object }).record, swapRecoveryCommitment: undefined }
-    const { deps, channel } = await makeDeps({ record })
+    const burn = { ...SWAP, swapRecoveryCommitment: undefined }
+    const { deps, channel } = await makeDeps({ burn })
     await expect(runSwapEscrowExecute(deps)).rejects.toMatchObject({
       code: "withdraw.escrowUnstored",
     })
@@ -307,7 +315,8 @@ describe("runSwapEscrowRecovery", () => {
 
   it("recovers a refunded bridge-out's input token from its deployed escrow, after its run", async () => {
     const { deps, store, channel, reader, signAccount } = await makeDeps({
-      record: REFUNDED_BRIDGE,
+      burn: REFUNDED_BRIDGE,
+      message: {},
     })
     reader.isDeployed.mockResolvedValue(true)
     reader.executedLog.mockResolvedValue(RELAYER_RUN)
@@ -387,11 +396,9 @@ describe("runSwapEscrowRecovery", () => {
 
   it("reads where the release logged from its tx when the record does not keep it yet", async () => {
     // The relayer ran the escrow moments ago and the tracker has not passed since.
-    const { deps: base } = await makeDeps()
-    const { releasedIn: _, ...record } = (base as { record: Record<string, unknown> }).record
     const releaseIn = vi.fn(async () => ({ blockNumber: 200n, logIndex: 4 }))
     const { deps, channel, reader, signAccount } = await makeDeps({
-      record: { ...record, l1TxHash: RELEASE_TX, withdrawalId: WID },
+      message: { l1TxHash: RELEASE_TX, withdrawalId: WID },
       finalization: { releaseIn },
     })
     reader.executedLog.mockResolvedValue(RELAYER_RUN)
