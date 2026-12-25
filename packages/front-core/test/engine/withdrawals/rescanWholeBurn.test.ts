@@ -409,11 +409,14 @@ describe("a sent withdrawal whose messages the device lost", () => {
 
   /** A burn of one, which the tracker names from its tx alone. */
   const one = { messages: [{ released: false }] }
+  const elsewhere = { deployment: { ...DEPLOYMENT, l2Token: BURN, executor: EXECUTOR } }
   it.each<[string, Sent, Partial<WithdrawalRecord>, string[]]>([
     ["several its tx attests", SENT, {}, [BURN]],
     ["several, where the record names one", SENT, one, [BURN]],
     ["one its tx attests", [FIRST], one, []],
     ["none", [], {}, []],
+    ["several a link sent, whose events are the link's", SENT, { source: "paylink" }, []],
+    ["several on another deployment, which its own scan reads", SENT, elsewhere, []],
   ])(
     "is owed a pass while the PXE has no event of its burn: of %s",
     async (_, sent, held, owed) => {
