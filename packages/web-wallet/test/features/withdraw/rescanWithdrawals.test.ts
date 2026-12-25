@@ -43,18 +43,24 @@ const SAVINGS: RescanToken = { ...MAIN, tuple: { l2Token: "0xsavings" } as Resca
 type TokenRescan = NonNullable<Parameters<typeof rescanWithdrawals>[1]>
 const record = (id: string) => withdrawalRecord({ localId: id } as WithdrawalBurnFields)
 
-/** A scan that answers from `outcomes` in turn, per token, and counts its calls. */
+const OWED = [{ l2TxHash: BURN, unsaved: true }]
+const nodeDown = new Error("node unreachable")
+
+/**
+ * A scan that answers from `outcomes` in turn, per token. `calls` names each token it ran for, and
+ * the burns it was asked for where it was not the whole history.
+ */
 function scanner(outcomes: Record<string, Array<"ok" | "fail" | "skip" | "short">>) {
-  const calls: string[] = []
-  const scan = vi.fn<TokenRescan>(async (_deps, _wallet, _owner, token, skip) => {
+  const calls: string[][] = []
+  const scan = vi.fn<TokenRescan>(async (_deps, _wallet, _owner, token, skip, owed) => {
     const key = token.tuple?.l2Token ?? "main"
-    calls.push(key)
+    calls.push([key, ...(owed ?? []).map((burn) => burn.l2TxHash)])
     await Promise.resolve()
     const outcome = outcomes[key]?.shift() ?? "ok"
-    if (outcome === "fail") throw new Error("rpc down")
+    if (outcome === "fail") throw nodeDown
     if (outcome === "skip") skip()
     const records = [record(`${key}-${calls.length}`)]
-    return { records, complete: outcome !== "skip" && outcome !== "short" }
+    return { records, owed: outcome === "ok" ? [] : OWED }
   })
   return { scan, calls }
 }
@@ -67,10 +73,11 @@ describe("rescanWithdrawals", () => {
     const first = await rescan(WALLET, OWNER, [MAIN])
     const again = await rescan(WALLET, OWNER, [MAIN, SAVINGS])
 
-    expect(calls).toEqual(["main", "0xsavings"])
+    expect(calls).toEqual([["main"], ["0xsavings"]])
     expect(again).toEqual({
       records: [...first.records, record("0xsavings-2")],
       complete: true,
+      unsaved: false,
     })
   })
 
@@ -86,67 +93,93 @@ describe("rescanWithdrawals", () => {
     await rescan(WALLET, OWNER, [MAIN])
     await rescan(WALLET, OWNER, [MAIN])
 
-    expect(calls).toEqual(["main", "main"])
+    expect(calls).toEqual([["main"], ["main"]])
   })
 
-  it("resolves a pass that skipped a burn, and rejects it when strict; either scans again", async () => {
+  it("resolves a pass that skipped a burn, and rejects it when strict; either reads the burn again", async () => {
     const { scan, calls } = scanner({ main: ["skip", "skip"] })
 
     await expect(rescanWithdrawals(DEPS, scan)(WALLET, OWNER, [MAIN])).resolves.toMatchObject({
       records: [record("main-1")],
       complete: false,
+      unsaved: true,
     })
     const strict = rescanWithdrawals({ ...DEPS, strict: true }, scan)
     await expect(strict(WALLET, OWNER, [MAIN])).rejects.toMatchObject({ code: "scan.incomplete" })
     await strict(WALLET, OWNER, [MAIN])
 
-    expect(calls).toEqual(["main", "main", "main"])
+    expect(calls).toEqual([["main"], ["main"], ["main", BURN]])
   })
 
-  it("scans every token past one that left a burn unread, and only that one again", async () => {
-    const { scan, calls } = scanner({ main: ["short"] })
-    const rescan = rescanWithdrawals(DEPS, scan)
+  it.each<[string, Parameters<typeof scanner>[0], ("rejects" | "resolves")[], string[][]]>([
+    [
+      "left a burn unread",
+      { main: ["short"] },
+      ["resolves", "resolves"],
+      [["main"], ["0xsavings"], ["main", BURN]],
+    ],
+    ["failed", { main: ["fail"] }, ["rejects", "resolves"], [["main"], ["0xsavings"], ["main"]]],
+    [
+      "left one unread and then failed, beside one that failed at first",
+      { "main": ["short", "fail"], "0xsavings": ["fail"] },
+      ["rejects", "rejects", "resolves"],
+      [["main"], ["0xsavings"], ["main", BURN], ["0xsavings"], ["main", BURN]],
+    ],
+  ])(
+    "scans every token past one that %s, and again only what is left",
+    async (_, outcomes, ends, ran) => {
+      const { scan, calls } = scanner(outcomes)
+      const rescan = rescanWithdrawals(DEPS, scan)
 
-    expect(await rescan(WALLET, OWNER, [MAIN, SAVINGS])).toMatchObject({ complete: false })
-    expect(await rescan(WALLET, OWNER, [MAIN, SAVINGS])).toMatchObject({ complete: true })
+      for (const [i, end] of ends.entries()) {
+        const pass = expect(rescan(WALLET, OWNER, [MAIN, SAVINGS]))
+        if (end === "rejects") await pass.rejects.toBe(nodeDown)
+        else await pass.resolves.toMatchObject({ complete: i === ends.length - 1 })
+      }
 
-    expect(calls).toEqual(["main", "0xsavings", "main"])
-  })
+      expect(calls).toEqual(ran)
+    },
+  )
 
   it("keeps each session's passes to itself", async () => {
-    const { scan, calls } = scanner({})
+    const { scan, calls } = scanner({ main: ["short"] })
 
     await rescanWithdrawals(DEPS, scan)(WALLET, OWNER, [MAIN])
     await rescanWithdrawals(DEPS, scan)(WALLET, OWNER, [MAIN])
 
-    expect(calls).toEqual(["main", "main"])
+    expect(calls).toEqual([["main"], ["main"]])
   })
 })
 
 const L1_PORTAL = getAddress(PORTAL.l1Portal.toString())
 const DAI = `0x${"da".repeat(20)}`
 const SUSDS = `0x${"5d".repeat(20)}`
+const BURNED_AT_S = 1_234n
+const [SENT] = withdrawalsOf([60n * 10n ** 18n])
+type Sent = typeof SENT
 const TUPLE = {
   ...fakeExecutors(L1_PORTAL).tuple,
   portal: L1_PORTAL,
   token: DAI,
   l2Token: PORTAL.l2Token.toString(),
+  plainWithdrawalExecutor: getAddress(SENT.executor.toString()),
 }
-const BURNED_AT_S = 1_234n
 const EXECUTOR_FEE = 7n
 const RELEASE_TX = `0x${"4e".repeat(32)}` as const
 /** A second burn beside `TX`. */
 const OTHER = TxHash.fromBigInt(8n)
-const [SENT] = withdrawalsOf([60n * 10n ** 18n])
-type Sent = typeof SENT
 
 /** An account whose PXE holds the events of `burns`, and the rescan its session runs. */
 async function account(burns: readonly { tx: TxHash; sent: Sent | Sent[]; memo?: Buffer }[]) {
   const effects = new Map<string, unknown>()
   for (const { tx, sent } of burns) effects.set(tx.toString(), await effectOf([sent].flat()))
+  const events = burns.flatMap(({ tx, sent, memo }) => eventsOf([sent].flat(), memo, tx))
+  /** The burns the node was asked for. */
+  const asked: string[] = []
   const wallet = walletOn({
-    events: burns.flatMap(({ tx, sent, memo }) => eventsOf([sent].flat(), memo, tx)),
+    events,
     effect: async (txHash) => {
+      asked.push(txHash.toString())
       const effect = effects.get(txHash.toString())
       if (effect instanceof Error) throw effect
       return effect
@@ -189,6 +222,8 @@ async function account(burns: readonly { tx: TxHash; sent: Sent | Sent[]; memo?:
     sighted,
     readExecutor,
     effects,
+    events,
+    asked,
     pass: (tuple?: object) =>
       rescan(wallet, TUPLE.l2Token, [{ tokenService, tuple: tuple as RescanToken["tuple"] }]),
   }
@@ -216,7 +251,7 @@ const storedBurn = (tx: TxHash, fields: Partial<WithdrawalBurnFields>) =>
 
 describe("a token's rescan", () => {
   it("rebuilds the burns no record holds, on the executor each paid", async () => {
-    // Neither executor the bridge lists today.
+    // One the bridge no longer lists.
     const retired = EthAddress.fromNumber(0xe9)
     const { store, pass, wake } = await account([
       { tx: TX, sent: SENT },
@@ -287,34 +322,62 @@ describe("a token's rescan", () => {
   it("tells its caller of a burn for the moves engine, and keeps no record of it", async () => {
     const memo = encodeWithdrawalMemo({ vaultMove: { nonce: `0x${"aa".repeat(32)}` } })
     const { pass, sighted } = await account([{ tx: TX, sent: SENT, memo }])
-    expect(await pass()).toEqual({ records: [], complete: true })
+    expect(await pass()).toEqual({ records: [], complete: true, unsaved: false })
     expect(sighted).toEqual([BURN])
   })
 
-  it("scans again after a pass that could not read a burn's executor", async () => {
+  it("reads a burn again after a pass that could not read its executor, and until then holds it unsaved", async () => {
     const { pass, readExecutor } = await account([{ tx: TX, sent: SENT }])
     readExecutor.mockRejectedValueOnce(new Error("L1 read timed out"))
-    expect(await pass()).toEqual({ records: [], complete: false })
+    expect(await pass()).toEqual({ records: [], complete: false, unsaved: true })
     expect(await pass()).toMatchObject({ records: [{ l2TxHash: BURN }], complete: true })
   })
 
-  it("wakes the tracker for a record that got its message back, and fails on what the node did not read", async () => {
-    const { store, pass, wake, effects } = await account([
+  it("saves what it read past a burn the node did not answer for, and then reads that one alone", async () => {
+    const { store, pass, wake, effects, asked } = await account([
       { tx: TX, sent: SENT },
       { tx: OTHER, sent: SENT },
     ])
     await store.create(storedBurn(TX, {}))
     const other = effects.get(OTHER.toString())
-    const nodeDown = new Error("node unreachable")
     effects.set(OTHER.toString(), nodeDown)
 
-    await expect(pass()).rejects.toBe(nodeDown)
+    expect(await pass()).toEqual({
+      records: [],
+      complete: false,
+      unsaved: false,
+      nodeError: nodeDown,
+    })
     expect((await store.get("stored"))?.messages).toMatchObject([
       { withdrawalId: expect.any(String), amount: SENT.amount.toString(), released: false },
     ])
     expect(wake).toHaveBeenCalledOnce()
 
+    asked.length = 0
     effects.set(OTHER.toString(), other)
-    expect(await pass()).toMatchObject({ records: [{ l2TxHash: OTHER.toString() }] })
+    expect(await pass()).toMatchObject({
+      records: [{ l2TxHash: OTHER.toString() }],
+      complete: true,
+    })
+    expect(new Set(asked)).toEqual(new Set([OTHER.toString()]))
+  })
+
+  it("is not failed by the node's error for a burn already saved, beside one short of an event", async () => {
+    const sent = withdrawalsOf([60n, 40n].map((dai) => dai * 10n ** 18n))
+    const { store, pass, effects, events } = await account([
+      { tx: TX, sent: SENT },
+      { tx: OTHER, sent },
+    ])
+    await store.create(storedBurn(TX, { phase: "done" }))
+    effects.set(BURN, nodeDown)
+    const last = events.pop()!
+
+    expect(await pass()).toMatchObject({ records: [], complete: false, unsaved: true })
+    events.push(last)
+    expect(await pass()).toMatchObject({
+      records: [{ l2TxHash: OTHER.toString(), messages: [{}, {}] }],
+      complete: true,
+      unsaved: false,
+    })
   })
 })

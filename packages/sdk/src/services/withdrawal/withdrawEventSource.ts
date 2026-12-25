@@ -6,7 +6,7 @@
  */
 
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import type { TxHash } from "@aztec-labs/stdlib/tx"
+import { TxHash } from "@aztec-labs/stdlib/tx"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { createLogger } from "@aztec-labs/foundation/log"
 import type { WithdrawalRecoveryResult } from "@oxide/oxide-client/withdrawal_recovery.js"
@@ -78,7 +78,11 @@ export interface WithdrawScan {
 }
 
 /** A scanned withdrawal, named as its send reported it. */
-export type ScannedWithdrawal = ScannedWithdrawEvent & WithdrawalIdentity
+export type ScannedWithdrawal = ScannedWithdrawEvent &
+  WithdrawalIdentity & {
+    /** The executor its payload is for, where it pays `l1Recipient` the burned token and no gas share. */
+    direct?: "plain" | "stablecoin"
+  }
 
 /** A scan that says what each burn holds. `isWholeBurn` tells whether it found all of one. */
 export interface BurnScan extends WithdrawScan {
@@ -106,6 +110,8 @@ export interface WithdrawEventSource {
 /** The source {@link createWithdrawEventSource} makes. */
 export interface BurnEventSource extends WithdrawEventSource {
   scanWithdrawals(fromBlock: number, toBlockExclusive: number): Promise<BurnScan>
+  /** The same scan of the burns of `txHashes` alone. One the PXE has no event of is in no list of it. */
+  scanBurns(txHashes: readonly string[]): Promise<BurnScan>
 }
 
 /** `memo` when its escrow's args derive `escrow` from its factory, else no escrow. */
@@ -145,6 +151,17 @@ const PAYOUT_OUTPUTS: Record<StablecoinWithdrawalRoute, "DAI" | "USDC" | "USDT">
   [StablecoinWithdrawalRoute.DAI]: "DAI",
   [StablecoinWithdrawalRoute.USDC]: "USDC",
   [StablecoinWithdrawalRoute.USDT]: "USDT",
+}
+
+/** The one reading of a signed payload as a direct payout. A Sky executor redeems what it takes. */
+const directPayout = (
+  { kind }: WithdrawalExecutor,
+  { stablecoin }: ReturnType<typeof decodeWalletWithdrawalPayload>,
+): ScannedWithdrawal["direct"] => {
+  if (kind === "sky") return undefined
+  if (!stablecoin) return "plain"
+  const { route, daiForGas } = stablecoin
+  return route === StablecoinWithdrawalRoute.DAI && daiForGas === 0n ? "stablecoin" : undefined
 }
 
 /**
@@ -206,9 +223,8 @@ export async function readRecoveredWithdrawals(
       unread.push(txHash.toString())
       continue
     }
-    const { recipient, relayerTip, stablecoin } = decodeWalletWithdrawalPayload(
-      finalizationData.userPayload,
-    )
+    const payload = decodeWalletWithdrawalPayload(finalizationData.userPayload)
+    const { recipient, relayerTip, stablecoin } = payload
     const l1Recipient = getAddress(recipient.toString())
     // Only a payout with a swap carries a nonce: a DAI one without a gas share needs no recovery.
     const nonce = decoded.stablecoin?.nonce
@@ -221,6 +237,7 @@ export async function readRecoveredWithdrawals(
       l1Recipient,
       proverTip: finalizationData.proverTip,
       relayerTip,
+      direct: directPayout(executor, payload),
       ...memoForEscrow(decoded, l1Recipient),
       ...(stablecoin && nonce
         ? {
@@ -250,19 +267,13 @@ export function createWithdrawEventSource(deps: {
   const owner = AztecAddress.fromStringUnsafe(deps.accountAddress)
   const node = deps.wallet.node
   const portal = getAddress(deps.portal.l1Portal.toString())
-  const recover = (fromBlock: number, toBlockExclusive: number) =>
-    recoverBurns({
-      wallet: deps.wallet,
-      node,
-      portal: deps.portal,
-      owner,
-      filter: { fromBlock: BlockNumber(fromBlock), toBlock: BlockNumber(toBlockExclusive) },
-    })
-  const scanWithdrawals = async (
-    fromBlock: number,
-    toBlockExclusive: number,
-  ): Promise<BurnScan> => {
-    const recovered = await recover(fromBlock, toBlockExclusive)
+  const recover = (filter: Parameters<typeof recoverBurns>[0]["filter"]) =>
+    recoverBurns({ wallet: deps.wallet, node, portal: deps.portal, owner, filter })
+  const range = (fromBlock: number, toBlockExclusive: number) => ({
+    fromBlock: BlockNumber(fromBlock),
+    toBlock: BlockNumber(toBlockExclusive),
+  })
+  const scanOf = async (recovered: RecoveredBurns): Promise<BurnScan> => {
     let nodeError = nodeErrorIn(recovered)
     const onReceiptError = (error: unknown) => void (nodeError ??= error)
     const scan = await readRecoveredWithdrawals(recovered, {
@@ -278,9 +289,19 @@ export function createWithdrawEventSource(deps: {
   }
   return {
     headBlock: async () => Number(await node.getBlockNumber()),
-    scanWithdrawals,
+    scanWithdrawals: async (fromBlock, toBlockExclusive) =>
+      scanOf(await recover(range(fromBlock, toBlockExclusive))),
+    async scanBurns(txHashes) {
+      const read = txHashes.map((txHash) => recover({ txHash: TxHash.fromString(txHash) }))
+      const burns = await Promise.all(read)
+      return scanOf({
+        withdrawals: burns.flatMap(({ withdrawals }) => withdrawals),
+        failures: burns.flatMap(({ failures }) => failures),
+        attested: new Map(burns.flatMap(({ attested }) => [...attested])),
+      })
+    },
     async listWithdrawals(fromBlock, toBlockExclusive) {
-      const recovered = await recover(fromBlock, toBlockExclusive)
+      const recovered = await recover(range(fromBlock, toBlockExclusive))
       const nodeError = nodeErrorIn(recovered)
       if (nodeError !== undefined) throw nodeError
       return (await readRecoveredWithdrawals(recovered, { ...deps, node, portal })).withdrawals

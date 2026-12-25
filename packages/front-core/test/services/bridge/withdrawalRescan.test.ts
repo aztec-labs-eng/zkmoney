@@ -13,7 +13,11 @@ import {
 import type { Holding } from "@obsidion/core/oxide"
 import { createWithdrawals, type Withdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
-import { isMoveBurn, rebuildWithdrawals } from "../../../src/core/services/bridge/withdrawalRescan"
+import {
+  isMoveBurn,
+  rebuildWithdrawals,
+  type OwedBurn,
+} from "../../../src/core/services/bridge/withdrawalRescan"
 import { escrowLeg } from "../../../src/core/services/bridge/escrowLeg"
 import { withdrawalRecipients } from "../../../src/core/services/bridge/withdrawalRecipients"
 import { syncCatchUp } from "../../../src/engine/store/catchUp"
@@ -77,15 +81,18 @@ function makeSource(
   events = EVENTS,
   times: Record<number, number | undefined> = { 10: 1_000, 20: 2_000 },
 ) {
+  const scanOf = (withdrawals: ScannedWithdrawal[]) => ({
+    withdrawals,
+    unread: [],
+    unverified: [],
+    unreadable: [],
+    attested: new Map(withdrawals.map((event) => [event.txHash, [event.withdrawalId]])),
+  })
   return {
     headBlock: vi.fn(async () => 40),
-    scanWithdrawals: vi.fn(async () => ({
-      withdrawals: events,
-      unread: [],
-      unverified: [],
-      unreadable: [],
-      attested: new Map(events.map((event) => [event.txHash, [event.withdrawalId]])),
-    })),
+    scanWithdrawals: vi.fn(async () => scanOf(events)),
+    scanBurns: async (txHashes: readonly string[]) =>
+      scanOf(events.filter((event) => txHashes.includes(event.txHash))),
     blockTimestampMs: vi.fn(async (block: number) => times[block]),
   }
 }
@@ -93,7 +100,6 @@ function makeSource(
 /** The rescan's own dependencies, beside the source and the store. */
 const TOKEN = {
   networkId: "0xnet",
-  asset: getAddress(`0x${"da".repeat(20)}`),
   tokenSymbol: "DAI",
   tokenDecimals: 18,
   attestedIds: async () => [],
@@ -133,6 +139,47 @@ describe("rebuildWithdrawals", () => {
       store: await newStore(),
     })
     expect(syncCatchUp.status.get()).toBe(false)
+  })
+
+  it("reads a few of the burns it owes a pass, none twice before the rest, until it owes none", async () => {
+    const store = await newStore()
+    const burns = Array.from({ length: 20 }, (_, i) => `0x${`${i + 10}`.repeat(32)}` as Hash)
+    for (const [i, l2TxHash] of burns.entries())
+      await store.create(
+        withdrawalRecord({
+          networkId: "0xnet",
+          localId: `w${i}`,
+          l2TxHash,
+          recipient: RECIPIENT,
+          recipientProvenance: "saved-recipient",
+          amount: "1",
+          tokenSymbol: "DAI",
+          tokenDecimals: 18,
+          phase: "l2_mined",
+          startTime: 5,
+          deployment: { ...DEPLOYMENT, executor: EXECUTOR },
+        }),
+      )
+    const passes: string[][] = []
+    let owed: readonly OwedBurn[] | undefined
+    do {
+      const read: string[] = []
+      const attestedIds = async (l2TxHash: string) => {
+        read.push(l2TxHash)
+        if (!passes.length) throw new Error("rpc down")
+        return [named(l2TxHash as Hash).withdrawalId]
+      }
+      const deps = { ...TOKEN, attestedIds, source: makeSource([]), store, deployment: DEPLOYMENT }
+      ;({ owed } = await rebuildWithdrawals({ ...deps, owed }))
+      passes.push(read)
+    } while (owed.length && passes.length < burns.length)
+
+    expect(owed).toEqual([])
+    const [first, ...later] = passes
+    expect(first.length).toBeLessThan(burns.length)
+    for (const pass of later) expect(pass.length).toBeLessThanOrEqual(first.length)
+    const firstReads = passes.flat().slice(0, burns.length)
+    expect(new Set(firstReads)).toEqual(new Set(burns))
   })
 
   it("creates a mined record per unknown burn, oldest first, and leaves stored ones alone", async () => {

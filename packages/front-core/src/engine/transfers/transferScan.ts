@@ -308,7 +308,7 @@ export type PreviousAccountScanDeps = { [K in keyof Ready]: Service<Ready[K]> } 
   /**
    * Rebuilds the burns the account made, once a session: a device signed in later lacks them, and
    * a backup passkey's funding is one, which the add's row is priced from. Answers whether it left
-   * none for a later pass, and rejects when a read failed.
+   * none for a later pass, and rejects when the pass itself failed.
    */
   burns(ready: Ready, previousAccount: string): Promise<boolean>
 }
@@ -318,8 +318,8 @@ export type PreviousAccountScanDeps = { [K in keyof Ready]: Service<Ready[K]> } 
  * history like its own: a transfer sent there after the rotation keeps its sender, and a device
  * signed in later gets the history from before it. The moves between the two accounts stay out.
  * Links are rebuilt before the transfers are filed, so a link's funding and refund never show as
- * plain transfers first. A step that fails or reads short ends the pass, except that a burn whose
- * events are still to come holds nothing back and only has the pass run again. Showing the page
+ * plain transfers first. A step that fails or reads short ends the pass, except that a burn
+ * still to be read holds nothing back and only has the pass run again. Showing the page
  * wakes every task, so a show sooner than the cadence after the last pass skips it.
  */
 export function previousAccountScan(deps: PreviousAccountScanDeps): Task {

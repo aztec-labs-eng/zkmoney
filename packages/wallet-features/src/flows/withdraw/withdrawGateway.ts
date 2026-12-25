@@ -85,6 +85,7 @@ import type {
   WithdrawalRecord,
   Withdrawals,
   Service,
+  OwedBurn,
 } from "@obsidion/front-core/headless"
 import { portalDomainOfToken } from "@obsidion/front-core/headless"
 import { usdBalance } from "../../format"
@@ -155,70 +156,89 @@ export interface RescanDeps
 export interface RescanResult {
   /** The records created. */
   records: WithdrawalRecord[]
-  /** Every burn is on a record. False where a later call may find one more, or more of one. */
+  /** No burn is left for a later call to read. */
   complete: boolean
+  /** One of those burns has its events in hand and no record yet. */
+  unsaved: boolean
+  /** What the node threw as those burns were read. */
+  nodeError?: unknown
 }
+
+/** What one token's pass left. */
+type TokenPass = Pick<RescanResult, "records" | "nodeError"> & { owed: readonly OwedBurn[] }
 
 /**
  * Once per session and token: rebuild the records this browser lost from an account's own
  * recovery events on every token it holds, Savings' included, and wake the tracker for them.
  * Reading the events syncs PXE first, so a fresh device gets its whole history. Tokens run one at a
- * time; a token missing from an earlier call is scanned when a later call names it. A pass that
- * failed, left a burn unread or skipped one whose executor it could not read is dropped, so a later
- * call tries again.
+ * time; a token missing from an earlier call is scanned when a later call names it. A pass that left
+ * burns owed is dropped, and a later call reads a few of those alone; one that failed before it knew
+ * them runs again whole. A token that fails holds no other back: the call rejects once all ran.
  */
 export function rescanWithdrawals(deps: RescanDeps, scan = rescanToken) {
-  const passes = new Map<string, Promise<RescanResult>>()
+  const passes = new Map<string, Promise<TokenPass>>()
+  const owedBy = new Map<string, readonly OwedBurn[]>()
+  const run = async (wallet: ObsidionWallet, owner: string, token: RescanToken, key: string) => {
+    let skipped = false
+    const skip = () => void (skipped = true)
+    const pass = await scan(deps, wallet, owner, token, skip, owedBy.get(key))
+    owedBy.set(key, pass.owed)
+    if (token.partial || (deps.strict && skipped))
+      throw new WalletError(
+        "scan.incomplete",
+        `rescan ${token.label ?? key} ran without every executor`,
+      )
+    return pass
+  }
   return async (
     wallet: ObsidionWallet,
     /** The account whose burns are read. */
     owner: string,
     tokens: RescanToken[],
   ): Promise<RescanResult> => {
-    const rescanned: RescanResult = { records: [], complete: true }
+    const rescanned: RescanResult = { records: [], complete: true, unsaved: false }
+    const failures: unknown[] = []
     for (const token of tokens) {
       const key = token.tuple?.l2Token ?? "main"
       let pass = passes.get(key)
       if (!pass) {
-        let skipped = false
+        const made = run(wallet, owner, token, key)
         const forget = () => {
           if (passes.get(key) === made) passes.delete(key)
         }
-        const skip = () => {
-          skipped = true
-          forget()
-        }
-        const made = scan(deps, wallet, owner, token, skip).then((result) => {
-          if (token.partial || (deps.strict && skipped))
-            throw new WalletError(
-              "scan.incomplete",
-              `rescan ${token.label ?? key} ran without every executor`,
-            )
-          if (!result.complete) forget()
-          return result
-        })
         passes.set(key, made)
-        made.catch(forget)
+        made.then(({ owed }) => owed.length && forget(), forget)
         pass = made
       }
-      const { records, complete } = await pass
-      rescanned.records.push(...records)
-      rescanned.complete &&= complete
+      try {
+        const { records, owed, nodeError } = await pass
+        rescanned.records.push(...records)
+        rescanned.unsaved ||= owed.some((burn) => burn.unsaved)
+        if (!owed.length) continue
+        rescanned.complete = false
+        rescanned.nodeError ??= nodeError
+      } catch (error) {
+        failures.push(error)
+      }
     }
+    if (failures.length) throw failures[0]
     return rescanned
   }
 }
 
 export interface WithdrawalRescan {
   task: Task
-  /** A pass ran over Main and each token `shares` named. A burn it left unread does not count. */
+  /**
+   * A pass ran over Main and each token `shares` named, and no burn whose events verified is without
+   * a record. One still to be verified does not count.
+   */
   rescanned: ReadonlyStore<boolean>
 }
 
 /**
  * Rebuilds the withdrawals of Main and of each token `shares` names, once per session. A fresh
  * device gets a move out's burn from its share token, which the move's finalize by hand needs. A
- * pass that failed or left a burn unread retries, scanning only the tokens it fell short on.
+ * pass that failed or left a burn owed retries, over only the tokens and burns it fell short on.
  */
 export function withdrawalRescan(
   needs: {
@@ -239,9 +259,10 @@ export function withdrawalRescan(
       const owner = account.getAddress().toString()
       const tokens = [{ tokenService: token }, ...(await shares(account))]
       const scanned = rescan(wallet, owner, tokens)
-      const { complete } = await within(scanned, "withdrawalRescan", { signal })
-      if (!signal.aborted) rescanned.set(true)
-      if (!complete) throw new WalletError("scan.incomplete", "a burn is still to be read")
+      const { complete, unsaved, nodeError } = await within(scanned, "withdrawalRescan", { signal })
+      if (!signal.aborted && !unsaved) rescanned.set(true)
+      if (!complete)
+        throw new WalletError("scan.incomplete", "a burn is still to be read", { cause: nodeError })
     },
   })
   return { task: rebuild, rescanned: rescanned.readonly }
@@ -258,17 +279,19 @@ async function rescanToken(
     readExecutor = (address) => deps.readExecutor(address, "plain").read(),
   }: RescanToken,
   skip: () => void,
-): Promise<RescanResult> {
+  owed?: readonly OwedBurn[],
+): Promise<TokenPass> {
   const token = await tokenService.fetchTokenInformation()
   const deployment = tuple ?? (await deps.deployment())
   const wiring = resolveWithdrawalWiring(deployment)
-  if (!wiring) return { records: [], complete: true }
+  if (!wiring) return { records: [], owed: [] }
   const asset = bridgeUnderlying(deployment) as Address
   // The L1 token the burned amounts count, not the L2 token's own symbol.
   const tokenSymbol = await deps.l1Symbol(asset)
   // Reading the token's events runs its sync, which needs its immutables stored in this PXE.
   await tokenService.getTokenContract()
-  const { created, reconciled, unread, nodeError } = await rebuildWithdrawals({
+  const l2Token = AztecAddress.fromStringUnsafe(wiring.l2Token)
+  const pass = await rebuildWithdrawals({
     source: createWithdrawEventSource({
       wallet,
       portal: await portalDomainOfToken(deps.chain, deployment.l2Token),
@@ -281,13 +304,19 @@ async function rescanToken(
         }),
       onSighted: deps.onSighted,
     }),
+    owed,
     attestedIds: async (l2TxHash) => {
-      const l2Token = AztecAddress.fromStringUnsafe(wiring.l2Token)
-      const ids = await fetchWithdrawalIds(wallet.node, TxHash.fromString(l2TxHash), l2Token)
+      const txHash = TxHash.fromString(l2TxHash)
+      const effect = await wallet.node.getTxEffect(txHash)
+      if (!effect) return undefined
+      const ids = await fetchWithdrawalIds({ getTxEffect: async () => effect }, txHash, l2Token)
       return ids.map(({ withdrawalId }) => withdrawalId.toString())
     },
     store: deps.store,
-    asset,
+    executors: {
+      plain: wiring.plainWithdrawalExecutor,
+      stablecoin: deployment.stablecoinWithdrawalExecutor,
+    },
     keep: deps.keep,
     chainName: deps.chainName,
     now: deps.now,
@@ -305,10 +334,8 @@ async function rescanToken(
       ),
   })
   // Most rebuilt burns settled long ago; until a pass reads that, their rows show in progress.
-  if (created.length + reconciled.length > 0) deps.wake()
-  const complete = unread.length === 0
-  if (!complete && nodeError !== undefined) throw nodeError
-  return { records: created, complete }
+  if (pass.created.length + pass.reconciled.length > 0) deps.wake()
+  return { records: pass.created, owed: pass.owed, nodeError: pass.nodeError }
 }
 
 /** The chain reads a withdrawal takes: the page's chain core, and its executor and co-signer reads. */

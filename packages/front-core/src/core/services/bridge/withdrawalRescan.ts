@@ -11,18 +11,17 @@
  * collaborators.
  */
 
-import { formatUnits, isAddressEqual, type Address, type Hash, type Hex } from "viem"
+import { formatUnits, isAddressEqual, type Hash, type Hex } from "viem"
 import type { Holding } from "@obsidion/core/oxide"
 import { SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
 import {
   acrossBridgeRoute,
   isWholeBurn,
-  requestedPayout,
   type BurnEventSource,
   type ScannedWithdrawal,
   type ScannedWithdrawEvent,
 } from "@obsidion/sdk"
-import { bestEffort, bestEffortSync } from "../../../engine/errors"
+import { bestEffort } from "../../../engine/errors"
 import { syncCatchUp } from "../../../engine/store/catchUp"
 import { newWithdrawalLocalId, type Withdrawals } from "../../../engine/withdrawals/withdrawals"
 import { withdrawalMessages } from "../../../engine/withdrawals/withdrawalMessage"
@@ -31,6 +30,7 @@ import {
   sameHash,
   type MessageIdentity,
 } from "../../../engine/withdrawals/withdrawalMessageEvents"
+import type { WithdrawalPayout } from "../../../engine/withdrawals/withdrawalFee"
 import { boundWithdrawalRecord } from "../../../engine/withdrawals/withdrawalRecord"
 import type { OnNetwork } from "../../../types/networkStamp"
 import { logger } from "../../../utils/logger"
@@ -54,16 +54,31 @@ export const isMoveBurn = (
       holding.executor.address.toLowerCase() === burn.executor.toLowerCase(),
   )
 
+/**
+ * How many burns a pass reads by their hash. A later pass reads the rest, so what a pass costs does
+ * not grow with what is owed.
+ */
+const READ_BY_HASH = 8
+
+/** A burn a later pass must read. */
+export interface OwedBurn {
+  l2TxHash: string
+  /** Its events verified, and no record holds it. */
+  unsaved: boolean
+}
+
 export interface WithdrawalRescanDeps {
-  source: Pick<BurnEventSource, "headBlock" | "scanWithdrawals" | "blockTimestampMs">
+  source: Pick<BurnEventSource, "headBlock" | "scanWithdrawals" | "scanBurns" | "blockTimestampMs">
+  /** What an earlier pass owed: this one reads no other burn. Absent, it reads the whole history. */
+  owed?: readonly OwedBurn[]
   /**
-   * The ID of every withdrawal the burn attests, from its tx alone. It rejects while the node has
-   * not indexed the burn.
+   * The ID of every withdrawal the burn attests, from its tx alone; undefined while the node has not
+   * indexed the burn.
    */
-  attestedIds: (l2TxHash: string) => Promise<readonly Hex[]>
+  attestedIds: (l2TxHash: string) => Promise<readonly Hex[] | undefined>
   store: Pick<Withdrawals, "ready" | "all" | "byHash" | "adopt" | "apply" | "migrateExecutors">
-  /** The L1 token the burns take, which a direct withdrawal pays out. */
-  asset: Address
+  /** The executors the deployment lists, by what a burn pays through each. */
+  executors?: Partial<Record<WithdrawalPayout, string>>
   tokenSymbol: string
   tokenDecimals: number
   /** The network the events were read on. */
@@ -98,9 +113,9 @@ export interface WithdrawalRescanResult {
   created: WithdrawalRecord[]
   /** The stored records that took their burn's messages. */
   reconciled: WithdrawalRecord[]
-  /** The burns a later pass must read, by L2 tx hash. */
-  unread: string[]
-  /** What the node threw for one of `unread`. */
+  /** The burns a later pass must read, those this one did not reach first. */
+  owed: OwedBurn[]
+  /** What the node threw for a burn's effect or its receipt. */
   nodeError?: unknown
 }
 
@@ -112,8 +127,10 @@ export async function rebuildWithdrawals(
 ): Promise<WithdrawalRescanResult> {
   const { source, store } = deps
   await store.ready
-  const head = await source.headBlock()
-  const scan = await source.scanWithdrawals(deps.fromBlock ?? 1, head + 1)
+  const asked = deps.owed?.slice(0, READ_BY_HASH).map(({ l2TxHash }) => l2TxHash)
+  const scan = asked
+    ? await source.scanBurns(asked)
+    : await source.scanWithdrawals(deps.fromBlock ?? 1, (await source.headBlock()) + 1)
   const burns = burnsOf(scan.withdrawals)
   await store.migrateExecutors((record) => {
     const [event] = (record.l2TxHash && burns.get(record.l2TxHash.toLowerCase())) || []
@@ -129,7 +146,7 @@ export async function rebuildWithdrawals(
       continue
     const whole = wholeBurn(burn, scan.attested.get(burn[0].txHash))
     if (!whole) short.push(l2TxHash)
-    else if (!isOneWithdrawal(whole, deps.asset) || (record && !isBurnOf(record, whole)))
+    else if (!isOneWithdrawal(whole, deps.executors) || (record && !isBurnOf(record, whole)))
       // Another read says the same, so no later pass is owed one.
       logger.warn(`[withdrawalRescan] burn ${l2TxHash} is no withdrawal the wallet made`)
     else if (!record) missing.push(whole)
@@ -138,17 +155,25 @@ export async function rebuildWithdrawals(
       const event = { type: "reconciled", identities, ...burnSeen(record) } as const
       const taken = await store.apply(record.localId, event)
       if (taken) reconciled.push(taken)
+      // The record moved since it was read.
+      else short.push(l2TxHash)
     }
   }
   missing.sort(([a], [b]) => a.blockNumber - b.blockNumber)
 
-  const unread: string[] = []
+  const reported = new Set([...scan.attested.keys(), ...scan.unread, ...scan.unreadable])
+  const silent = (asked ?? (await unnamedBurns(deps))).filter((hash) => !reported.has(hash))
+  const read = await Promise.all(silent.slice(0, READ_BY_HASH).map((hash) => stillOwed(deps, hash)))
+  const owed: OwedBurn[] = [
+    ...(deps.owed?.slice(READ_BY_HASH) ?? []),
+    ...silent.slice(READ_BY_HASH).map(withoutEvents),
+    ...read.flat(),
+  ]
   for (const l2TxHash of new Set([...scan.unread, ...short])) {
     const record = await store.byHash(l2TxHash)
-    if (!record || lacksMessages(record)) unread.push(l2TxHash)
+    if (!record || lacksMessages(record))
+      owed.push({ l2TxHash, unsaved: !record && scan.attested.has(l2TxHash) })
   }
-  const reported = new Set([...burns.keys(), ...scan.unread, ...scan.unreadable])
-  unread.push(...(await unreported(deps, reported)))
 
   // Rebuilt rows join an in-progress chain catch-up so they land behind the activity skeleton.
   const end = missing.length && syncCatchUp.status.get() ? syncCatchUp.begin() : undefined
@@ -172,7 +197,7 @@ export async function rebuildWithdrawals(
     created,
     savingsMoves: created.filter((record) => record.skyMove).length,
   })
-  return { created, reconciled, unread, nodeError: scan.nodeError }
+  return { created, reconciled, owed, nodeError: scan.nodeError }
 }
 
 /** The scan's withdrawals by their burn's hash. One scan reads one deployment's. */
@@ -197,25 +222,22 @@ function wholeBurn(burn: Burn, attested: readonly Hex[] = []): Burn | undefined 
 
 /**
  * Whether the user made the burn as one withdrawal. One of several pays the burned token straight
- * to one recipient, each message through the same executor for the same tip: a record says these
- * once.
+ * to one recipient, each message for the same tip through the executor the deployment lists for it:
+ * a record says these once.
  */
-function isOneWithdrawal(burn: Burn, asset: Address): boolean {
+function isOneWithdrawal(burn: Burn, executors: WithdrawalRescanDeps["executors"] = {}): boolean {
   const [first] = burn
-  const isDirect = ({ finalizationRequest }: ScannedWithdrawal) => {
-    const read = () => isAddressEqual(requestedPayout(finalizationRequest, asset).token, asset)
-    return bestEffortSync("unknown", read, false)
-  }
   return (
     burn.length === 1 ||
     burn.every(
       (event) =>
-        // An escrow, and a payout with a gas share, is paid the burned token too.
-        !(event.swap || event.sky || event.bridge || event.stablecoin) &&
-        isAddressEqual(event.executor, first.executor) &&
+        event.direct === first.direct &&
+        event.direct !== undefined &&
+        sameHash(event.executor, executors[event.direct]) &&
+        // An escrow is paid the burned token too.
+        !(event.swap || event.sky || event.bridge) &&
         isAddressEqual(event.l1Recipient, first.l1Recipient) &&
-        event.relayerTip === first.relayerTip &&
-        isDirect(event),
+        event.relayerTip === first.relayerTip,
     )
   )
 }
@@ -231,25 +253,38 @@ const isBurnOf = (record: WithdrawalRecord, burn: Burn): boolean =>
   sameHash(record.deployment?.executor, burn[0].executor)
 
 /**
- * The stored burns of this deployment that lack messages and that the scan did not report, but
- * whose own tx, read by its hash, still has messages for a later pass. The tracker names the
- * message of a burn of one itself. A link's burn has its events on the link's account.
+ * The stored burns of this deployment that lack messages. A link's burn is not one: its events are on
+ * the link's account.
  */
-async function unreported(
-  { store, deployment, attestedIds }: WithdrawalRescanDeps,
-  reported: ReadonlySet<string>,
-): Promise<string[]> {
-  const unread: string[] = []
-  for (const record of await store.all()) {
-    const l2TxHash = record.l2TxHash?.toLowerCase()
-    const ours = sameHash(record.deployment?.l2Token, deployment?.l2Token)
-    if (!l2TxHash || !ours || reported.has(l2TxHash)) continue
-    if (!lacksMessages(record) || isEscrowBurn(record)) continue
-    const ids = await bestEffort("unknown", attestedIds(l2TxHash))
-    const several = withdrawalMessages(record).length > 1 || (ids?.length ?? 0) > 1
-    if (several && ids?.length !== 0) unread.push(l2TxHash)
-  }
-  return unread
+async function unnamedBurns({ store, deployment }: WithdrawalRescanDeps): Promise<string[]> {
+  return (await store.all()).flatMap((record) =>
+    record.l2TxHash &&
+    sameHash(record.deployment?.l2Token, deployment?.l2Token) &&
+    lacksMessages(record) &&
+    !isEscrowBurn(record)
+      ? [record.l2TxHash.toLowerCase()]
+      : [],
+  )
+}
+
+const withoutEvents = (l2TxHash: string): OwedBurn => ({ l2TxHash, unsaved: false })
+
+/**
+ * The burn of `l2TxHash`, which the PXE has no event of, where its own tx may still have messages for
+ * a later pass. The tracker names the message of a burn of one itself, once it is mined.
+ */
+async function stillOwed(
+  { store, attestedIds }: WithdrawalRescanDeps,
+  l2TxHash: string,
+): Promise<OwedBurn[]> {
+  const record = await store.byHash(l2TxHash)
+  if (record && !lacksMessages(record)) return []
+  const read = await bestEffort(
+    "unknown",
+    attestedIds(l2TxHash).then((ids) => ({ ids })),
+  )
+  const isOne = record && withdrawalMessages(record).length === 1 && (read?.ids?.length ?? 1) === 1
+  return read && (isOne || read.ids?.length === 0) ? [] : [withoutEvents(l2TxHash)]
 }
 
 const sumOf = (burn: Burn, field: "amount" | "relayerTip" | "withdrawalFee" | "proverTip") =>

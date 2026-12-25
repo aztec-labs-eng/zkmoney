@@ -100,6 +100,32 @@ describe("a scanned burn", () => {
   })
 })
 
+it("is read by its hash as the scan of its range reads it, and no other burn is", async () => {
+  const sent = withdrawalsOf([5n, 5n])
+  const effect = await effectOf(sent)
+  const other = TxHash.fromField(new Fr(8n))
+  const source = sourceOn({
+    events: [...eventsOf(sent), ...eventsOf(sent, undefined, other)],
+    effect: async (txHash) => {
+      if (txHash.equals(other)) throw new Error("node unreachable")
+      return effect
+    },
+  })
+  const { withdrawals, attested } = await source.scanWithdrawals(
+    RANGE.fromBlock,
+    RANGE.toBlockExclusive,
+  )
+  const nothing = { withdrawals: [], unread: [], unverified: [], unreadable: [] }
+
+  expect(await source.scanBurns([BURN])).toEqual({ ...nothing, withdrawals, attested })
+  expect(await source.scanBurns([BURN, other.toString()])).toMatchObject({
+    withdrawals,
+    unread: [other.toString()],
+  })
+  const unknown = TxHash.fromField(new Fr(9n)).toString()
+  expect(await source.scanBurns([unknown])).toMatchObject({ ...nothing, attested: new Map() })
+})
+
 describe("a burn the scan could not read", () => {
   const sent = withdrawalsOf([5n])
 

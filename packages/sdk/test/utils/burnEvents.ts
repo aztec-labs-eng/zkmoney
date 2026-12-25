@@ -80,7 +80,8 @@ export type Chain = {
 /** A wallet whose PXE holds `chain.events`, over a node that answers `chain.effect` and `chain.receipt`. */
 export const walletOn = (chain: Chain) =>
   ({
-    getPrivateEvents: async () => chain.events,
+    getPrivateEvents: async (_event: unknown, { txHash }: { txHash?: TxHash }) =>
+      chain.events.filter(({ metadata }) => !txHash || metadata.txHash.equals(txHash)),
     node: {
       getTxEffect: chain.effect,
       getTxReceipt: chain.receipt ?? (async () => ({ blockNumber: 3 })),

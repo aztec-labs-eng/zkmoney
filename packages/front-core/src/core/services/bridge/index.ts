@@ -33,7 +33,7 @@ export { skyRoute } from "./skyEscrowLeg"
 export type { BridgeOutProvider, BridgeOutTracking } from "./bridgeOutProvider"
 
 export { isMoveBurn, rebuildWithdrawals } from "./withdrawalRescan"
-export type { WithdrawalRescanDeps } from "./withdrawalRescan"
+export type { OwedBurn, WithdrawalRescanDeps } from "./withdrawalRescan"
 
 export {
   GAS_LEG_UNDERWAY,

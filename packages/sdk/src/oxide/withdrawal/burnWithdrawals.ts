@@ -104,7 +104,7 @@ export async function recoverBurns(args: {
   node: Pick<AztecNode, "getTxEffect">
   portal: PortalDomain
   owner: AztecAddress
-  filter: Pick<PrivateEventFilter, "fromBlock" | "toBlock">
+  filter: Pick<PrivateEventFilter, "fromBlock" | "toBlock" | "txHash">
 }): Promise<RecoveredBurns> {
   const node = heldEffects(args.node)
   const attestedBy = async (txHash: TxHash) =>
