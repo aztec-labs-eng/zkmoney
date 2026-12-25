@@ -41,13 +41,17 @@ function splitFacts(stored: StoredWithdrawal) {
  * record and keeps the list it does not know, so those fields win. What it cannot say stays on the
  * message while its withdrawal ID does: a manual release still pending, or one that failed. It
  * follows only the first of several messages and settles the record on that one's release, so such a
- * record waits on L1 again.
+ * record waits on L1 again. A `submitting` record's ID is on its message alone, as
+ * {@link encodeWithdrawal} stores it.
  */
 export function liftWithdrawal(stored: StoredWithdrawal): WithdrawalRecord {
   const { rest, facts } = splitFacts(stored)
   const { messages = [{ released: false }] } = rest
   const record = { ...rest, messages }
-  if (messages.length === 1) return withMessageFacts(record, facts)
+  if (messages.length === 1) {
+    const held = record.phase === "submitting" ? messages[0].withdrawalId : undefined
+    return withMessageFacts(record, { ...facts, withdrawalId: facts.withdrawalId ?? held })
+  }
   if (!RELEASED_PHASES.has(record.phase) || messages.every((m) => m.released)) return record
   const { endTime: _end, recoveryTxHash: _tx, recoveryTarget: _target, ...waiting } = record
   return { ...waiting, phase: "finalizing_l1" }
@@ -59,16 +63,19 @@ export const decodeWithdrawal = (raw: string): WithdrawalRecord =>
 
 /**
  * The store's `encode`. An older build cannot read a record of several messages, so that one is
- * stored without the older fields.
+ * stored without the older fields. It moves a `submitting` record on only while that one names no
+ * ID, which it then reads from the burn, so there the older fields leave the ID out.
  */
 export function encodeWithdrawal(record: WithdrawalRecord): string {
   const { rest } = splitFacts(record)
   const messages = withdrawalMessages(record)
   if (messages.length !== 1) return encodeRecord(rest)
+  const facts = withdrawalMessageFacts(record)
+  const withdrawalId = record.phase === "submitting" ? undefined : facts.withdrawalId
   const { outcome } = messages[0]
   const recovery = outcome?.kind === "recovered" && {
     recoveryTxHash: outcome.l1TxHash,
     recoveryTarget: outcome.beneficiary,
   }
-  return encodeRecord({ ...rest, ...withdrawalMessageFacts(record), ...recovery })
+  return encodeRecord({ ...rest, ...facts, withdrawalId, ...recovery })
 }

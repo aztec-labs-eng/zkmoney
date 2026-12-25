@@ -121,6 +121,21 @@ describe("a withdrawal of one message, after a rollback", () => {
     expect(older(backend)).toEqual({ ...WAITING, ...RELEASED })
   })
 
+  it("is a burn the older build can still see mined, and keeps the ID its send gave it", async () => {
+    const { withdrawalId, ...sent } = { ...WAITING, phase: "submitting" }
+    const backend = row(sent)
+    const identities = [{ withdrawalId, messageHash: ATTESTED }]
+    const seen = { l2TxHash: BURN, reorgEpoch: undefined }
+    await store(backend).apply("w1", { type: "bound", identities, ...seen })
+    // The older build marks a sent burn mined only as it reads the burn's ID.
+    expect(older(backend)).toEqual(sent)
+    const bound = [{ withdrawalId, messageHash: ATTESTED, released: false }]
+    expect((await read(backend)).messages).toMatchObject(bound)
+
+    olderWrites(backend, { phase: "l2_mined", withdrawalId })
+    expect(await read(backend)).toMatchObject({ phase: "l2_mined", messages: bound })
+  })
+
   it("names a recovery's tx and beneficiary to the older build", async () => {
     const outcome = { kind: "recovered", beneficiary: BOB, payout: "9", l1TxHash: RELEASE }
     const backend = await saved({ released: true, outcome })

@@ -243,7 +243,7 @@ describe("withdrawal tracker (chain-watching)", () => {
       const tracker = stepper({ store, node, finalizationReader: makeReader() })
       mockFetch.mockResolvedValueOnce([])
       await tracker.syncOnce()
-      expect((await store.get("w1"))?.phase).toBe("submitting")
+      expect((await store.get("w1"))?.phase).toBe("l2_mined")
       await tracker.syncOnce()
       expect(await store.get("w1")).toMatchObject({
         phase: "finalizing_l1",

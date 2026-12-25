@@ -11,6 +11,7 @@ import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import { withdrawalMessageFacts, withdrawalRecord } from "@obsidion/front-core"
+import type { TxHashCallback } from "@obsidion/sdk"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
 import {
@@ -275,23 +276,23 @@ describe("claimLinkToL1", () => {
     })
   })
 
-  it("keeps the finalization request the sdk reports before the node takes the burn", async () => {
+  it("keeps the request and the ID the sdk reports before the node takes the burn", async () => {
     const request = `0x${"ab".repeat(80)}` as Hex
-    let kept: string | undefined
+    const withdrawalId = `0x${"1d".repeat(32)}` as Hex
+    const reported = { withdrawalId, finalizationRequest: request }
+    const withdrawal = { ...reported, amount: 1n, messageHash: `0x${"a7".repeat(32)}` as Hex }
+    let kept: ReturnType<typeof withdrawalMessageFacts> | undefined
     claimToL1.mockImplementationOnce((async (...args: unknown[]) => {
-      const { onTxHash } = args[4] as {
-        onTxHash: (
-          hash: string,
-          tx: { expiresAtMs: number; finalizationRequests: Hex[] },
-        ) => Promise<void>
-      }
-      await onTxHash(L2_TX, { expiresAtMs: Date.now() + 60_000, finalizationRequests: [request] })
-      kept = withdrawalMessageFacts((await withdrawals().byHash(L2_TX))!).finalizationRequest
+      const { onTxHash } = args[4] as { onTxHash: TxHashCallback }
+      const expiresAtMs = Date.now() + 60_000
+      const tx = { expiresAtMs, finalizationRequests: [request], withdrawals: [withdrawal] }
+      await onTxHash(L2_TX, tx)
+      kept = withdrawalMessageFacts((await withdrawals().byHash(L2_TX))!)
       return { txHash: L2_TX, blockNumber: 42 }
     }) as never)
     const record = await claimLinkToL1(deps(), "frag-request", RECIPIENT, screener, vi.fn())
-    expect(kept).toBe(request)
-    expect(withdrawalMessageFacts(record).finalizationRequest).toBe(request)
+    expect(kept).toMatchObject(reported)
+    expect(withdrawalMessageFacts(record)).toMatchObject(reported)
   })
 
   it("burns the chosen prover tip, records it, and nets it off the amount", async () => {

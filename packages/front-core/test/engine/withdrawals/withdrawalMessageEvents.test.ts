@@ -236,7 +236,7 @@ describe("a new epoch", () => {
     ["a demotion", burn("finalizing_l1", manual), { type: "demoted" }, kept],
     ["a drop", burn("l2_mined", manual), { type: "demoted", droppedBurn: true }, kept],
     ["a revival", dropped, { type: "revived" }, kept],
-    ["a burn still pending", dropped, { type: "stillPending", ...seen }, cleared],
+    ["a burn still pending", dropped, { type: "stillPending", ...seen }, kept],
     [
       "a second transaction",
       burn("submitting", manual),

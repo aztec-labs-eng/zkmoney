@@ -102,7 +102,8 @@ function stampTerminal(record: WithdrawalRecord, now: number): WithdrawalRecord 
  * - `stamped`, `mined` and `submissionFailed` take only a `submitting` record, and the last two only
  *   while its burn is the one their writer read: neither rewinds nor fails a burn that moved on.
  * - A second transaction, a demotion, a revival or a `stillPending` starts another epoch, and drops
- *   what was read of each message's release and what the user sent for it.
+ *   what was read of each message's release and what the user sent for it. Only a second
+ *   transaction drops the messages' IDs, which derive from its hash.
  * - `unspent` stamps `unspentAt` once, in `finalizing_l1`; a reorg clears it.
  * - `demoted` refuses a failed or pre-mine record and one with a released message; `revived` takes
  *   only a dropped-burn failure, and `stillPending` any failure; `burnDropped` sets only on a
@@ -170,7 +171,7 @@ export function withdrawalTransition(
         // The tracker reads these again from the burn's receipt, which moves it on to mined.
         blockNumber: undefined,
         phaseEnteredAt: undefined,
-        messages: unbound(record.messages),
+        messages: unobserved(record.messages),
       }
     case "mined":
       // A malformed hash would read as "burn not found" in every later lookup.
