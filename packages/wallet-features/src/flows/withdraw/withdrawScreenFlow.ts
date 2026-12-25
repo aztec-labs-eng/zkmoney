@@ -269,8 +269,6 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
   let cancel: AbortController | undefined
   /** Stops waiting on a wallet the picker connects. */
   let following: (() => void) | undefined
-  /** The running burn's last passkey prompt was answered. */
-  let answeredPrompt = false
 
   /**
    * Closes the sheet once the passkey is done and the burn proves: the burn runs on, the top notice
@@ -278,7 +276,8 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
    * has its sheet to say so.
    */
   const leaveProving = () => {
-    if (!answeredPrompt || s().stage !== "proving" || s().closed) return
+    const { signing, stage, closed } = s()
+    if (signing || stage !== "proving" || closed) return
     latest().handOff.current?.leave()
     dispatch({ type: "closed" })
     latest().onClose()
@@ -589,8 +588,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
     },
     /** The passkey beat of a live burn's hand-off. */
     beat(beat: SendHandOff["beat"]) {
-      answeredPrompt = beat === "proving"
-      dispatch({ type: "signing", signing: !answeredPrompt })
+      dispatch({ type: "signing", signing: beat !== "proving" })
       leaveProving()
     },
     solve,
@@ -643,7 +641,6 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       outcome.start("building")
       telemetry.event("withdraw_confirmed")
       const elapsed = lapTimer(deps.now)
-      answeredPrompt = false
       const onStage = (stage: WithdrawStage) => {
         // Past `proving` the burn may be away, and a cancel would drop its record.
         if (stage !== "submitting" && cancelled.signal.aborted) throw cancelled.signal.reason
@@ -698,13 +695,17 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       }
     },
 
-    /** Closing while the burn builds cancels it; once it proves, the bell carries it. */
+    /**
+     * Closing while the burn is built, or at its prompt, cancels it. Once the user has signed, the
+     * burn runs on and the bell carries it.
+     */
     close() {
       const { handOff, outcome, onClose } = latest()
-      // Only the prompt this burn holds open; it rejects as a passkey cancel.
-      if (handOff.current?.beat === "signing") ceremony?.abort()
-      const { stage } = s()
-      if (stage === "building") cancel?.abort()
+      const { stage, signing } = s()
+      const building = stage === "building" && signing
+      // The prompt this burn holds open, or is about to; it rejects as a passkey cancel.
+      if (building || (signing && handOff.current?.beat === "signing")) ceremony?.abort()
+      if (building) cancel?.abort()
       else if (stage) {
         handOff.current?.leave()
         outcome.finish()

@@ -5,7 +5,7 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { ProvingStage } from "@obsidion/core/types"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { withdrawalAmounts } from "@obsidion/front-core"
+import { passThroughScreener, withdrawalAmounts, type AddressScreener } from "@obsidion/front-core"
 import {
   DEFAULT_CONTRACTS,
   KIND_BY_ADDRESS,
@@ -204,17 +204,30 @@ export function expectAsReviewed({ messages, ...kept }: Outcome, plan: WithdrawP
 /** An allowance with uses left, on a rail that renews daily. */
 export const ALLOWANCE = { subscribed: true, uses: 100, maxTx: 100, refillPeriod: 86_400 }
 
+/** What the chain names one message by, once its burn is sent. */
+interface Identity {
+  withdrawalId: Hex
+  messageHash: Hex
+  finalizationRequest: Hex
+}
+
 interface Given {
   /** What the account holds, or the read that says so. */
   credential?: HeldCredential | null | (() => Promise<HeldCredential | null>)
   /** The policy of each sponsor the page answers with, in turn; the last one stays. */
   policies?: ClaimSponsorContext["policy"][]
   /** What the chain reads of the account's sponsored allowance; a throw fails the read. */
-  allowance?: () => ClaimFpcAllowance
+  allowance?: () => ClaimFpcAllowance | Promise<ClaimFpcAllowance>
+  /** The verdict on the recipient; every address passes unless it says otherwise. */
+  screen?: AddressScreener["screen"]
   /** What a direct withdrawal settles on by now. */
   settles?: (settlement: WithdrawalSettlement) => WithdrawalSettlement
-  /** Runs as the sponsor is read, at the passkey prompt, and once the user has answered it. */
+  /** What the burn's messages are named, in order; one word of its own each otherwise. */
+  identities?: readonly Identity[]
+  /** Runs as the sponsor is read, and as the sdk prepares the prompt, past the last check. */
   onSponsor?: () => void
+  onBeforePrompt?: () => void
+  /** Runs at the passkey prompt, and once the user has answered it. */
   onPrompt?: () => void
   onSigned?: () => void
   /** Runs as the burn is proven, and once the node has taken it. */
@@ -227,8 +240,11 @@ export function wallet({
   credential = HELD,
   policies = [OPEN_POLICY],
   allowance = () => ALLOWANCE,
+  screen = passThroughScreener.screen,
   settles = (settlement) => settlement,
+  identities,
   onSponsor,
+  onBeforePrompt,
   onPrompt,
   onSigned,
   onProof,
@@ -238,13 +254,22 @@ export function wallet({
   /** The passkey prompts and the burns the wallet asked for, in order, sent or not. */
   const asked: ("prompt" | "burn")[] = []
   const submitted: ExitMessage[] = []
-  // Reports each prompt to the page, as the passkey signer does.
+  /** The signing window a sheet holds open, whose abort ends the prompt. */
+  let signingWindow: AbortController | undefined
+  const auth = {
+    beginSigning: () => (signingWindow = new AbortController()),
+    endSigning: () => void (signingWindow = undefined),
+  }
+  // Reports each prompt to the page and honors the signing window, as the passkey signer does.
   const createAuthWit = async () => {
+    const signal = signingWindow?.signal
+    signal?.throwIfAborted()
     const { signing } = session.page.prover
     asked.push("prompt")
     signing.start()
     try {
       onPrompt?.()
+      signal?.throwIfAborted()
     } catch (e) {
       signing.end(true)
       throw e
@@ -261,7 +286,8 @@ export function wallet({
     const hash = txHash(asked.filter((step) => step === "burn").length)
     const withdrawals = messages.map(({ debit }, i) => {
       const id = word(submitted.length + i + 1)
-      return { amount: debit, messageHash: id, withdrawalId: id, finalizationRequest: id }
+      const own = { withdrawalId: id, messageHash: id, finalizationRequest: id }
+      return { amount: debit, ...(identities?.[i] ?? own) }
     })
     const onTxHash: WalletSendOptions["onTxHash"] = async (sent, tx) =>
       options.onTxHash?.(sent, { ...tx, withdrawals })
@@ -311,6 +337,7 @@ export function wallet({
       if (options.settlement !== settled) throw new Error("sent on terms it was not planned on")
       const capacity = sponsoredWithdrawalCapacity(policy, TOKEN_ARTIFACT)
       if (messages.length > capacity) throw new WithdrawalCapacityError(messages.length, capacity)
+      onBeforePrompt?.()
       await createAuthWit()
       await options.onAuthorized?.()
       const recipient = to.toString()
@@ -363,16 +390,16 @@ export function wallet({
       },
     },
   })
-  const screener = { screen: async () => ({ compliant: true }) } as never
   const operations = () => session.operations.view.get().records
   return {
     session,
+    auth,
     asked,
     operations,
     send: (plan: WithdrawPlan, onStage: (stage: WithdrawStage) => void = () => {}) =>
       sendPlan(session as WithdrawScreenSession, withdrawVerifiedCeiling(session), async () =>
         allowance(),
-      )(plan, screener, onStage),
+      )(plan, { screen }, onStage),
     /** The stored withdrawals, each with its Operation's state. */
     withdrawals: async () =>
       [...(await session.withdrawals.all())].map((record) => ({
@@ -420,14 +447,18 @@ export async function submitOnSheet(
     view: { plan: () => plan },
     network: "Ethereum",
     outcome: { start() {}, updateStage() {}, finish() {}, cancel() {} },
-    handOff: { current: { beat: "preparing", leave: handOff.leave } },
+    handOff: {
+      get current() {
+        return { beat: handOff.state.get().beat, leave: handOff.leave }
+      },
+    },
     onClose: () => void closes.push([...account.asked]),
   } as unknown as WithdrawInputs
   const deps = {
     ...withdrawFlowDeps(session, withdrawInitial({}, 1)),
     send: (burning: WithdrawPlan, _screener: unknown, onStage: (stage: WithdrawStage) => void) =>
       account.send(burning, onStage),
-    auth: { beginSigning: () => new AbortController(), endSigning() {} },
+    auth: account.auth,
   }
   const flow = openWithdrawFlow(deps, () => inputs)
   const shown = new AbortController()

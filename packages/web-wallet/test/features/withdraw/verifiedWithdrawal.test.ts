@@ -51,16 +51,17 @@ const SWAP = {
 
 describe("one withdrawal over the published limit", () => {
   it.each([
-    ["one unit over the published limit", planOf(PUBLISHED + 1n)],
-    ["one unit over it, to a fresh address", planOf(PUBLISHED + 1n, FRESH)],
-    ["the network's maximum", planOf(NETWORK_MAX)],
-    ["one unit over that", planOf(NETWORK_MAX + 1n)],
-    ["an amount its messages do not share evenly", planOf(3n * NETWORK_MAX - 2n * CENT)],
-    ["all that one transaction carries", planOf(CARRIED)],
-    ["all that one carries, to a fresh address", planOf(CARRIED, FRESH)],
-    ["all that one carries, at Standard", planOf(CARRIED, {}, 0n)],
-  ])("goes out whole for a verified account's DAI: %s", async (_case, plan) => {
-    const { send, outcome } = wallet()
+    ["one unit over the published limit", {}, planOf(PUBLISHED + 1n)],
+    ["one unit over it, to a fresh address", {}, planOf(PUBLISHED + 1n, FRESH)],
+    ["the network's maximum", {}, planOf(NETWORK_MAX)],
+    ["the network's maximum on a policy that budgets each call", PER_CALL, planOf(NETWORK_MAX)],
+    ["one unit over that", {}, planOf(NETWORK_MAX + 1n)],
+    ["an amount its messages do not share evenly", {}, planOf(3n * NETWORK_MAX - 2n * CENT)],
+    ["all that one transaction carries", {}, planOf(CARRIED)],
+    ["all that one carries, to a fresh address", {}, planOf(CARRIED, FRESH)],
+    ["all that one carries, at Standard", {}, planOf(CARRIED, {}, 0n)],
+  ])("goes out whole for a verified account's DAI: %s", async (_case, given, plan) => {
+    const { send, outcome } = wallet(given)
     await send(plan)
     expectAsReviewed(await outcome(), plan)
   })
@@ -121,13 +122,6 @@ describe("one withdrawal over the published limit", () => {
     await expect(send(plan)).rejects.toMatchObject({ code: "withdraw.overNetworkMax" })
     expect(asked).toEqual([])
     expect(await outcome()).toEqual(NOTHING)
-  })
-
-  it("goes out as one message on a policy that budgets each call", async () => {
-    const { send, outcome } = wallet(PER_CALL)
-    const plan = planOf(NETWORK_MAX)
-    await send(plan)
-    expectAsReviewed(await outcome(), plan)
   })
 
   it("stops at its tier's limit when one transaction carries more", async () => {

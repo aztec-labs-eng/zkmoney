@@ -10,6 +10,7 @@ import {
   accountKitOf,
   allowanceBlocksSponsoredAction,
   deriveAllowanceState,
+  within,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
 import {
@@ -64,10 +65,13 @@ async function directContext(kit: WithdrawKit) {
 
 type DirectContext = Awaited<ReturnType<typeof directContext>>
 
+/** How long a withdrawal waits on the read of its sponsored allowance before it goes on without. */
+const ALLOWANCE_CHECK_TIMEOUT_MS = 8_000
+
 /**
  * Refuses a withdrawal on an allowance the read proves used up: none left, on a rail that never
- * renews. Any other answer, or a failed read, leaves it to the chain. The withdrawal is one use,
- * whatever its messages.
+ * renews. Any other answer, a failed read or a late one leaves it to the chain. The withdrawal is
+ * one use, whatever its messages.
  */
 async function assertAllowanceLeft(
   { wallet, account }: WithdrawKit,
@@ -76,7 +80,10 @@ async function assertAllowanceLeft(
 ): Promise<void> {
   const user = payer ?? account.getAddress()
   const read = readAllowance(wallet, fpcAddress, fpcArtifact, user, railId)
-  const allowance = await bestEffort("unknown", read)
+  const allowance = await bestEffort(
+    "unknown",
+    within(read, "withdrawal allowance", { ms: ALLOWANCE_CHECK_TIMEOUT_MS }),
+  )
   if (allowance && allowanceBlocksSponsoredAction(deriveAllowanceState(allowance)))
     throw new WalletError("sponsorship.allowanceExhausted")
 }
