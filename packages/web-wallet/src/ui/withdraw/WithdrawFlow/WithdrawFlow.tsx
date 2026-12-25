@@ -79,6 +79,7 @@ import {
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
 import type { OperationHandOffHandle } from "../../operations/OperationHandOff/OperationHandOff"
+import { readValue } from "@obsidion/wallet-features/deposit/coinBalance"
 import { useTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
 import {
   bridgeAsk,
@@ -421,7 +422,13 @@ export function WithdrawFlow({
   const bridgeLookup = useLookup(heldAsk, flow.bridgeQuote, { delayMs: 400 })
   // The review keeps its bridge quote current.
   useStore(step === "review" && heldAsk ? flow.bridgeReview(heldAsk) : UNREAD)
-  const quotes = { ...ctx, swap: quote, gasless: gaslessSimulated, bridge: bridgeLookup }
+  const quotes = {
+    ...ctx,
+    swap: quote,
+    gasless: gaslessSimulated,
+    bridge: bridgeLookup,
+    executor: useStore(page.activeExecutorTerms, readValue),
+  }
   const v = selectWithdrawQuote(s, quotes, balance)
   const { onL1, coin, fundsAtomic, receivedAtomic, toDecimals } = v
   const coinLogo = { icon: receiveAssetIcon(coin) }

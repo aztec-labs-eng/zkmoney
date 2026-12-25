@@ -1,10 +1,11 @@
 import { ProvingStage } from "@obsidion/core/types"
+import type { BurnTx } from "@obsidion/front-core"
 import { testWalletDbs } from "./fakeWalletDb"
 import { testSession } from "./operations"
 
 export interface WalletSendOptions {
   operationId?: string
-  onTxHash?: (txHash: string, tx: { expiresAtMs: number }) => Promise<void>
+  onTxHash?: (txHash: string, tx: BurnTx & { expiresAtMs: number }) => Promise<void>
 }
 
 /**

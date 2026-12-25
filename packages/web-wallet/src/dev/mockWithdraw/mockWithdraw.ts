@@ -21,7 +21,7 @@ import {
   type SwapQuote,
   type Page,
 } from "@obsidion/front-core"
-import type { BridgeOutToken } from "@obsidion/sdk"
+import type { BridgeOutToken, FeeChargingExecutor } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
 import type { PageLoaders } from "@obsidion/wallet-features/flows/pageChain"
 import { delay } from "../delay"
@@ -38,12 +38,14 @@ import {
   type L1AddressActivity,
 } from "@obsidion/front-core"
 import type { FreshQuote } from "@obsidion/wallet-features/flows/withdraw/freshAddressGateway"
+import { planDirectWithdrawal } from "@obsidion/wallet-features/flows/withdraw/reviewedWithdrawal"
 import type { WithdrawStep } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
 import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/withdrawStart"
 import type { WithdrawSent } from "@obsidion/wallet-features/flows/withdraw/withdrawTransition"
 import type { WithdrawStage } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import { DEMO_NETWORK_ID, DEMO_OXIDE_TUPLE } from "../demoFixtures"
+import { DEMO_PORTAL } from "../fakeL1Rpc"
 import { playJourney, savedWallet, seedSavedWallets, type DemoMock } from "../demoMock"
 import type { WithdrawMockName } from "../../app/devRoutes"
 
@@ -213,6 +215,27 @@ function bridgeQuote(amountAtomic: bigint, proverTip: bigint, decimals: number):
   }
 }
 
+const EXECUTOR: FeeChargingExecutor = {
+  kind: "plain",
+  address: "0xe7ec000000000000000000000000000000000e7c",
+  portal: DEMO_PORTAL,
+  fee: BASE_FEE - WITHDRAW_RELAYER_TIP,
+}
+
+/** The review of a direct withdrawal of `amountAtomic` as one message. */
+const reviewedFor = (amountAtomic: bigint, proverTip: bigint) =>
+  planDirectWithdrawal(
+    amountAtomic,
+    {
+      portal: EXECUTOR.portal,
+      executor: EXECUTOR.address,
+      withdrawalFee: EXECUTOR.fee,
+      withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
+      proverTip,
+    },
+    { txAmountCap: amountAtomic, capacity: 1 },
+  )!
+
 /** The withdrawal a status view shows: DAI direct, USDC with $5 of gas, or USDC on Base. */
 function sentPlan(kind: Kind, routes: BridgeOutChain[], l1ChainId: number): WithdrawSent {
   const base = { recipient: RECIPIENT, name: "Rainbow", proverTip: TIP, speed: "faster" as const }
@@ -228,7 +251,7 @@ function sentPlan(kind: Kind, routes: BridgeOutChain[], l1ChainId: number): With
         burnAtomic: dai("500"),
         receivedAtomic: dai("499.5"),
         receivedDecimals: DEFAULT_DECIMALS,
-        route: { kind: "direct", quote: quoteFor(dai("500"), DEFAULT_DECIMALS, TIP) },
+        route: { kind: "direct", reviewed: reviewedFor(dai("500"), TIP) },
         fresh: true,
       },
     }
@@ -738,7 +761,7 @@ export function withdrawMock(
     swapQuote: {
       simulate: async ({ output, amountAtomic, proverTip, daiForGas }) =>
         mockSwapQuote({ receiveAsset: output, amountAtomic, proverTip, daiForGas }),
-      executor: async () => ({ fee: BASE_FEE - WITHDRAW_RELAYER_TIP }),
+      executor: async () => EXECUTOR,
     },
     fasterOffer: speedLoader(def.speed ?? "ready", clock),
   }

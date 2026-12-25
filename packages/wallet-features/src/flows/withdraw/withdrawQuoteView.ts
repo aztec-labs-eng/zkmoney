@@ -15,7 +15,7 @@ import {
   type WithdrawalProvenance,
   type WithdrawalQuoteState,
 } from "@obsidion/front-core/headless"
-import type { BridgeOutToken } from "@obsidion/sdk"
+import type { BridgeOutToken, WithdrawalExecutor } from "@obsidion/sdk"
 import { parseUnits } from "viem"
 import { withdrawalLimitProblem, withdrawalMaxAtomic } from "../../limits/withdrawalLimit"
 import type { BridgeOutChoice } from "./bridgeOut"
@@ -27,20 +27,22 @@ import {
   type BridgeOutPriced,
 } from "./bridgeOutQuote"
 import { freshDaiForGas, type FreshQuote } from "./freshAddressGateway"
+import { planDirectWithdrawal, type ReviewedWithdrawal } from "./reviewedWithdrawal"
 import type { WithdrawalSpeed } from "../../withdraw/withdrawalSpeed"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import type { LimitProblem } from "../../limits/publicLimitWords"
 
-/** How the burn leaves: straight to the recipient, through a swap escrow, or across a bridge. */
+/** How the burn leaves: straight to the recipient as reviewed, through a swap, or across a bridge. */
 export type WithdrawRoute =
-  | { kind: "direct"; quote: FreshQuote }
+  | { kind: "direct"; reviewed: ReviewedWithdrawal }
   | { kind: "swap"; quote: FreshQuote }
   | { kind: "bridge"; choice: BridgeOutChoice }
 
 /**
- * Everything a withdrawal needs to submit. `fresh` sends it through the fresh-address gateway
- * (funds, gas, `route.quote`); otherwise an Ethereum route goes through the sponsored one and a
- * bridge through `submitBridgeOut`. Amounts are DAI base units, `receivedAtomic` the coin's.
+ * Everything a withdrawal needs to submit. A direct route goes through `submitDirectWithdrawal` and
+ * a bridge through `submitBridgeOut`; `fresh` sends a swap through the fresh-address gateway (funds,
+ * gas, `route.quote`), and any other goes through the sponsored one. Amounts are DAI base units,
+ * `receivedAtomic` the coin's.
  */
 export interface WithdrawPlan {
   recipient: Address
@@ -137,6 +139,8 @@ export interface WithdrawQuotes extends WithdrawContext {
   gasless: WithdrawalQuoteState
   /** The bridge read of the current ask. */
   bridge: { status: "idle" | "waiting" | "answered" | "failed" }
+  /** The active executor, which a direct burn pays; undefined until it is read. */
+  executor: WithdrawalExecutor | undefined
 }
 
 export interface WithdrawBalance {
@@ -478,6 +482,25 @@ export function selectWithdrawQuote(
       ? { chain: route.chain, token: coin as BridgeOutToken, quote: bridgeQuote, proverTip }
       : undefined
 
+  /** The direct burn as one message. The send checks the network's maximum, so an unread one counts nothing. */
+  const reviewed = (debitAtomic: bigint): ReviewedWithdrawal | undefined => {
+    const { fee } = quote
+    const { executor } = quotes
+    if (!fee || !executor) return undefined
+    const { withdrawalFee, withdrawalRelayerTip } = fee
+    return planDirectWithdrawal(
+      debitAtomic,
+      {
+        portal: executor.portal,
+        executor: executor.address,
+        withdrawalFee,
+        withdrawalRelayerTip,
+        proverTip,
+      },
+      { txAmountCap: txAmountCap ?? debitAtomic, capacity: 1 },
+    )
+  }
+
   const plan = (): WithdrawPlan | undefined => {
     const { chosen } = state
     if (!chosen || fundsAtomic === undefined || burnAtomic === undefined) return undefined
@@ -497,12 +520,12 @@ export function selectWithdrawQuote(
       proverTip,
       etaMinutes,
     }
-    if (onL1 && committed)
-      return {
-        ...base,
-        route: { kind: direct ? "direct" : "swap", quote: committed },
-        fresh: gasAtomic > 0n || quotes.fresh,
-      }
+    const fresh = gasAtomic > 0n || quotes.fresh
+    if (direct) {
+      const messages = committed && reviewed(burnAtomic)
+      return messages && { ...base, route: { kind: "direct", reviewed: messages }, fresh }
+    }
+    if (onL1 && committed) return { ...base, route: { kind: "swap", quote: committed }, fresh }
     if (bridgeChoice)
       return {
         ...base,

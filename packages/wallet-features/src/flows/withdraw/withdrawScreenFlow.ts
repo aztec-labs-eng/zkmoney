@@ -18,15 +18,15 @@ import {
   type SwapKey,
   amountBucket,
   routeFee,
-  type ExecutorTerms,
   ETHERFI_PROVIDER,
   lapTimer,
 } from "@obsidion/front-core/headless"
 import { actionFailed } from "../../failureCode"
-import type { BridgeOutToken } from "@obsidion/sdk"
+import type { BridgeOutToken, readClaimFpcAllowance, WithdrawalExecutor } from "@obsidion/sdk"
 import { failureCodeOf } from "../../operations/operations"
 import type { ProvingOutcome } from "../../operations/provingOutcome"
 import { submitBridgeOut } from "./bridgeOut"
+import { submitDirectWithdrawal } from "./directWithdrawal"
 import {
   answerFloor,
   bridgeOutDecimals,
@@ -92,8 +92,8 @@ export interface WithdrawFlowDeps {
   l1Wallet: Pick<L1Wallet, "connectAnother" | "view">
   bridgeOutQuote: (ask: BridgeOutAsk) => QueryEntry<BridgeOutAnswer>
   swapQuote: (key: SwapKey) => QueryEntry<SwapQuote>
-  /** The active executor's fee, which prices the direct route. */
-  executorTerms: QueryEntry<ExecutorTerms>
+  /** The active executor, whose fee prices the direct route. */
+  executorTerms: QueryEntry<WithdrawalExecutor>
 }
 
 /** The session a withdrawal screen runs in: a withdrawal's, with its page's bridge-out reads, L1 wallet and quotes. */
@@ -156,15 +156,19 @@ export function withdrawInitial(
   }
 }
 
-/** The gateway a plan's route takes. */
-export function sendPlan(session: WithdrawScreenSession, verifiedCeiling?: ReadVerifiedCeiling) {
+/** The gateway a plan's route takes. `readAllowance` reads a direct one's sponsored allowance. */
+export function sendPlan(
+  session: WithdrawScreenSession,
+  verifiedCeiling?: ReadVerifiedCeiling,
+  readAllowance?: typeof readClaimFpcAllowance,
+) {
   return (
     plan: WithdrawPlan,
     screener: AddressScreener,
     onStage: (stage: WithdrawStage) => void,
   ): Promise<WithdrawalRecord> => {
     const deps = { screener, session, verifiedCeiling }
-    const { route } = plan
+    const { route, coin } = plan
     const recipient = {
       recipient: plan.recipient,
       recipientAlias: plan.name,
@@ -176,7 +180,15 @@ export function sendPlan(session: WithdrawScreenSession, verifiedCeiling?: ReadV
         { ...route.choice, ...recipient, amountAtomic: plan.burnAtomic, proverTip: plan.proverTip },
         onStage,
       )
-    if (plan.fresh)
+    if (route.kind === "direct")
+      return submitDirectWithdrawal(
+        deps,
+        { ...recipient, amountAtomic: plan.burnAtomic, reviewed: route.reviewed },
+        onStage,
+        readAllowance,
+      )
+    // DAI is swapped only for a gas share, which the fresh-address gateway takes.
+    if (plan.fresh || coin === "DAI")
       return submitFreshAddressWithdrawal(
         deps,
         {
@@ -184,7 +196,7 @@ export function sendPlan(session: WithdrawScreenSession, verifiedCeiling?: ReadV
           amountAtomic: plan.amountAtomic,
           burnAtomic: plan.burnAtomic,
           gasAtomic: plan.gasAtomic,
-          fundsAsset: plan.coin,
+          fundsAsset: coin,
           quote: route.quote,
         },
         onStage,
@@ -195,8 +207,8 @@ export function sendPlan(session: WithdrawScreenSession, verifiedCeiling?: ReadV
       plan.burnAtomic,
       onStage,
       plan.name,
-      plan.coin,
-      route.kind === "swap" ? route.quote : undefined,
+      coin,
+      route.quote,
       plan.proverTip,
       plan.provenance,
     )
@@ -257,6 +269,19 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
   let cancel: AbortController | undefined
   /** Stops waiting on a wallet the picker connects. */
   let following: (() => void) | undefined
+
+  /**
+   * Closes the sheet once the passkey is done and the burn proves: the burn runs on, the top notice
+   * says to keep the tab open, and the bell carries the rest. A burn that fails between the two still
+   * has its sheet to say so.
+   */
+  const leaveProving = () => {
+    const { signing, stage, closed } = s()
+    if (signing || stage !== "proving" || closed) return
+    latest().handOff.current?.leave()
+    dispatch({ type: "closed" })
+    latest().onClose()
+  }
 
   /** A To the fee moved under is solved again. */
   const resolveIfMoved = (fee: bigint) => {
@@ -561,16 +586,10 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       // A typed To stays; From solves again at the new tip.
       if (moved && s().amount.side === "to") solve()
     },
-    /**
-     * The passkey beat of a live burn's hand-off. Once the passkey is done the sheet closes: the
-     * burn runs on, the top notice says to keep the tab open, and the bell carries the rest.
-     */
+    /** The passkey beat of a live burn's hand-off. */
     beat(beat: SendHandOff["beat"]) {
       dispatch({ type: "signing", signing: beat !== "proving" })
-      if (beat !== "proving" || !s().stage || s().closed) return
-      latest().handOff.current?.leave()
-      dispatch({ type: "closed" })
-      latest().onClose()
+      leaveProving()
     },
     solve,
 
@@ -623,10 +642,11 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       telemetry.event("withdraw_confirmed")
       const elapsed = lapTimer(deps.now)
       const onStage = (stage: WithdrawStage) => {
-        // Only here: past `proving` the burn may be away, and a cancel would drop its record.
-        if (stage === "proving" && cancelled.signal.aborted) throw cancelled.signal.reason
+        // Past `proving` the burn may be away, and a cancel would drop its record.
+        if (stage !== "submitting" && cancelled.signal.aborted) throw cancelled.signal.reason
         outcome.updateStage(stage)
         dispatch({ type: "staged", stage })
+        leaveProving()
       }
       try {
         const burning = await sendable(plan, view, cancelled.signal)
@@ -657,9 +677,16 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
         }
         outcome.finish()
         actionFailed(telemetry.event, context, e)
+        const code = failureCodeOf(e)
+        // The review may have cached an outdated executor fee.
+        if (
+          plan.route.kind === "direct" &&
+          (code === "deposit.feeChanged" || code === "withdraw.bridgeBelowFloor")
+        )
+          deps.executorTerms.refresh()
         if (s().closed) return
         errors.report(e, context)
-        dispatch({ type: "failed", code: failureCodeOf(e) })
+        dispatch({ type: "failed", code })
       } finally {
         deps.auth.endSigning(signingWindow)
         ceremony = undefined
@@ -668,13 +695,17 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       }
     },
 
-    /** Closing while the burn builds cancels it; once it proves, the bell carries it. */
+    /**
+     * Closing while the burn is built, or at its prompt, cancels it. Once the user has signed, the
+     * burn runs on and the bell carries it.
+     */
     close() {
       const { handOff, outcome, onClose } = latest()
-      // Only the prompt this burn holds open; it rejects as a passkey cancel.
-      if (handOff.current?.beat === "signing") ceremony?.abort()
-      const { stage } = s()
-      if (stage === "building") cancel?.abort()
+      const { stage, signing } = s()
+      const building = stage === "building" && signing
+      // The prompt this burn holds open, or is about to; it rejects as a passkey cancel.
+      if (building || (signing && handOff.current?.beat === "signing")) ceremony?.abort()
+      if (building) cancel?.abort()
       else if (stage) {
         handOff.current?.leave()
         outcome.finish()

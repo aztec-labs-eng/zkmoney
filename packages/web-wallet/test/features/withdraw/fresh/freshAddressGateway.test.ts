@@ -11,10 +11,10 @@ import type { AccountKit } from "@obsidion/front-core"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
 import { SwapRoute } from "@obsidion/l1-contracts/swap_on_withdraw.js"
 import { stablecoinPayoutMinOut } from "@obsidion/sdk"
+import { DEMO_TX_AMOUNT_CAP } from "../../../../src/dev/fakeL1Rpc"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
 
 const BURN_TX = `0x${"0b".repeat(32)}` as Hex
-const TX_AMOUNT_CAP = 5166n * 10n ** 18n
 const RECIPIENT = getAddress(`0x${"dd".repeat(20)}`) as Address
 const ACCOUNT = getAddress(`0x${"ac".repeat(20)}`)
 const PORTAL = `0x${"70".repeat(20)}`
@@ -75,7 +75,7 @@ beforeEach(() => {
   const page = testPage(fakeAuth())
   assignReads(page.chain, {
     oxideTuple: async () => ({ ...SWAP_TUPLE }),
-    currentTxAmountCap: async () => TX_AMOUNT_CAP,
+    currentTxAmountCap: async () => DEMO_TX_AMOUNT_CAP,
     withdrawalExecutorAt: EXECUTORS.withdrawalExecutorAt,
   })
   void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
@@ -199,32 +199,6 @@ describe("submitFreshAddressWithdrawal", () => {
       route: SwapRoute.ETH,
       daiForGas: 0n,
     })
-  })
-
-  it("burns DAI with no gas share straight to the address", async () => {
-    const d = deps()
-    const quote = {
-      relayerTip: 0n,
-      amountOut: 0n,
-      decimals: 18,
-      floorAtomic: parseUnits("0.35", 18),
-    }
-    const record = await submitFreshAddressWithdrawal(
-      d,
-      {
-        ...INPUT,
-        fundsAsset: "DAI",
-        gasAtomic: 0n,
-        burnAtomic: parseUnits("120", 18) + quote.floorAtomic,
-        quote,
-      },
-      vi.fn(),
-    )
-    expect(record.swapOutput).toBeUndefined()
-    const [[to, amount, , opts]] = exitCalls(d)
-    expect(to.toString().toLowerCase()).toBe(RECIPIENT.toLowerCase())
-    expect(amount).toBe((parseUnits("120", 18) + quote.floorAtomic).toString())
-    expect(opts.withdrawal.swap).toBeUndefined()
   })
 
   it("refuses a gas share to an address with code, which the subsidy will not pay, before signing", async () => {

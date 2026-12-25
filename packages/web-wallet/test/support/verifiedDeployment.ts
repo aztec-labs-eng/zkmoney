@@ -28,7 +28,7 @@ export const VERIFIED_DEPLOYMENT = pinnedOxideDeployment(
             bridgeId: "brg-dai",
             token: VERIFIED_TOKEN,
             portal: PORTAL,
-            l2Token: `0x${"d0".repeat(32)}`,
+            l2Token: `0x${"1d".repeat(32)}`,
             verification: {
               depositAuth: `0x${"d1".repeat(32)}`,
               tiers: [

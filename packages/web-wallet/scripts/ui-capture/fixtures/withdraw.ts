@@ -69,13 +69,9 @@ export const submitSponsoredWithdrawal: typeof actual.submitSponsoredWithdrawal 
   if (!verdict.compliant) throw new Error("This address cannot receive withdrawals")
   return captureWithdrawal(deps.session, recipient, formatUnits(amount, 18), onStage, {
     recipientAlias,
-    ...(receiveAsset && receiveAsset !== "DAI"
-      ? {
-          swapOutput: receiveAsset,
-          swapEscrow: SIPA,
-          swapEstimatedOut: quote?.amountOut.toString(),
-          swapOutputDecimals: quote?.decimals,
-        }
-      : {}),
+    swapOutput: receiveAsset,
+    swapEscrow: SIPA,
+    swapEstimatedOut: quote?.amountOut.toString(),
+    swapOutputDecimals: quote?.decimals,
   })
 }

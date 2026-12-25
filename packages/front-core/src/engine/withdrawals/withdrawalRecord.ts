@@ -44,3 +44,12 @@ export const boundWithdrawalRecord = (
   ...burn,
   messages: identities.map((identity) => ({ ...identity, released: false })),
 })
+
+/** The record of a burn about to be sent as one message for each of `amounts`, base units. */
+export const plannedWithdrawalRecord = (
+  burn: OnNetwork<WithdrawalBurnFields>,
+  amounts: readonly bigint[],
+): OnNetwork<WithdrawalRecord> => ({
+  ...burn,
+  messages: amounts.map((amount) => ({ amount: amount.toString(), released: false })),
+})

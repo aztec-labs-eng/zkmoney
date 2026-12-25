@@ -164,7 +164,7 @@ describe("selectWithdrawalCompletion", () => {
   const BRIDGE = { token: "USDC" as const, chainId: 8453 }
   const quote = { relayerTip: 0n, amountOut: 0n, decimals: 0, floorAtomic: 0n, proverTip: 0n }
   const ROUTES: Record<WithdrawRoute["kind"], WithdrawRoute> = {
-    direct: { kind: "direct", quote },
+    direct: { kind: "direct" } as WithdrawRoute,
     swap: { kind: "swap", quote },
     bridge: {
       kind: "bridge",
