@@ -12,6 +12,8 @@ export interface SplitEntry {
   note: string
   /** What its unpaid shares add up to. */
   amount: Money
+  /** A request link's split, which lists as a request link does. */
+  request?: true
   /** Its shares, and how many of them are paid, once the split itself is read. */
   count?: number
   paidCount?: number
@@ -23,6 +25,10 @@ export type ListedItem = FeedItem | SplitEntry
 
 const splitOf = (item: FeedItem) =>
   item.kind === "request" && item.request.direction === "outgoing" ? item.request.split : undefined
+
+/** A request link's split: one open share, and no part of the requester's own. */
+const isRequest = ({ shares, mineAtomic }: SplitRecord) =>
+  shares.length === 1 && "open" in shares[0]!.payer && mineAtomic === 0n
 
 /** `items` with each split's share requests folded into one entry where its first one lists. */
 export function withSplitEntries(
@@ -53,6 +59,7 @@ export function withSplitEntries(
       index: split.index,
       note: item.request.note ?? "",
       amount: item.amount,
+      ...(record && isRequest(record) && { request: true }),
       ...(record && { count: record.shares.length, paidCount: record.shares.length - 1 }),
     }
     entries.set(split.index, entry)

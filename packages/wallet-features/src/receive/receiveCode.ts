@@ -2,16 +2,13 @@
  * Receive's live code: one minted request per address, kept until it is paid. The address comes
  * ready from the deposit pool; with none ready the code carries no address until one is.
  */
-import { WalletError } from "@obsidion/core/errors"
 import type { MintedRequestLink, ReceiveCode, ReceiveCodes } from "@obsidion/front-core/headless"
 import { plainDecimal } from "../money"
+import { CODE_ADDRESS_MAX_AGE_MS } from "../sipa/depositTarget"
 
 type Address = `0x${string}`
 
 const DAY_MS = 86_400_000
-
-/** Oldest published address the code shows: the relayer stops waiting on an unfunded one soon after. */
-export const CODE_ADDRESS_MAX_AGE_MS = 2 * DAY_MS
 
 /** A request expires; the code is minted anew before the payer could find it expired. */
 export const CODE_LIFETIME_MS = 7 * DAY_MS
@@ -39,8 +36,6 @@ export interface CodeDeps {
     args: CodeForm & { sipaAddress?: Address; durationMs: number; now: number },
   ): Promise<MintedRequestLink>
   cancel(requestId: string): Promise<unknown>
-  /** Lists the request in Requests. */
-  list(requestId: string): Promise<unknown>
   /** The code's request is fulfilled or its address took a deposit. */
   paid(code: ReceiveCode): Promise<boolean>
 }
@@ -104,17 +99,6 @@ export async function replaceCode(
     await deps.cancel(previous.listed)
   }
   return code
-}
-
-/** The code was handed out: Requests lists it in place of the one handed out before. */
-export async function listCode(deps: CodeDeps, requestId: string): Promise<ReceiveCode> {
-  const code = await deps.codes.get(deps.id)
-  if (!code) throw new WalletError("wallet.notReady", "no receive code")
-  if (code.requestId !== requestId || code.listed === requestId) return code
-  await deps.list(requestId)
-  await deps.codes.put(deps.id, { ...code, listed: requestId })
-  if (code.listed) await deps.cancel(code.listed)
-  return { ...code, listed: requestId }
 }
 
 const BLANK_FORM: CodeForm = { amountInput: "", noteInput: "" }

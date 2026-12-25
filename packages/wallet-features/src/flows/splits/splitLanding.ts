@@ -1,5 +1,7 @@
 /** What a payer sees on a split's link: the shares still owed, who has paid, and each step's top. */
 import {
+  isAnyAmountRequest,
+  isSplitRequest,
   splitShareRequestId,
   type FoundSplit,
   type PayDetailsRef,
@@ -10,8 +12,10 @@ import {
   type SplitRecord,
 } from "@obsidion/front-core/headless"
 import { fmt } from "../../fmt"
+import requestCopy from "../../requests/RequestLandingScreen/RequestLandingScreen.copy"
 import copy from "../../splits/SplitLandingScreen/SplitLandingScreen.copy"
 import { shareSentIn, type SentRows } from "../../splits/sharePay"
+import type { ContactPayRouteState } from "../contacts/contactPayTransition"
 import { payAmount, type PayAsk } from "../requests/payMethods"
 import type { Claim } from "../requests/requestLandingTransition"
 import type { PayableShare, ShareLink } from "./sharePayFlow"
@@ -186,11 +190,27 @@ export function splitPicker(split: Split, payer?: string, picked?: number): Spli
   }
 }
 
-/** The top of a share's pages: who pays whom, how much, and what for. */
-export function shareHeading(split: Split, share: number) {
+/** The bill's title over the list: its note, or what the link is. */
+export const billTitle = (split: Split): string =>
+  split.note || (isSplitRequest(split) ? requestCopy.title : copy.title)
+
+/**
+ * The top of a share's pages: who pays whom, how much, and what for. A request link's split reads
+ * as its long link does: the requester, the amount when it sets one, and the note.
+ */
+export function shareHeading(
+  split: Split,
+  share: number,
+): { title: string; amount?: string; caption?: string } {
   const s = split.shares[share]!
   const name = payerName(s.payer)
   const tag = split.requester.tag
+  if (isSplitRequest(split))
+    return {
+      title: fmt(requestCopy.payTag, { tag }),
+      ...(!isAnyAmountRequest(split) && { amount: shareAmount(split, s.amountAtomic) }),
+      ...(split.note && { caption: split.note }),
+    }
   return {
     title: name ? fmt(copy.payNamed, { name, tag }) : fmt(copy.payTag, { tag }),
     amount: shareAmount(split, s.amountAtomic),
@@ -198,17 +218,47 @@ export function shareHeading(split: Split, share: number) {
   }
 }
 
-/** What paying share `share` of `split` asks for, as a way's page shows it. */
+/** What paying share `share` of `split` asks for, as a way's page shows it; no amount for any amount. */
 export const shareAsk = (split: Split, share: number): PayAsk => ({
   tag: split.requester.tag,
   decimals: split.token.decimals,
-  amountAtomic: split.shares[share]!.amountAtomic,
+  ...(!isAnyAmountRequest(split) && { amountAtomic: split.shares[share]!.amountAtomic }),
   ...(split.note && { note: split.note }),
 })
 
-/** The paid page's line: the share's amount. */
-export const paidTitle = (split: Split, share: number): string =>
-  fmt(copy.youPaid, { amount: shareAmount(split, split.shares[share]!.amountAtomic) })
+/** The paid page's line: the share's amount, or for a request link, whom the payer paid. */
+export function paidTitle(split: Split, share: number): string {
+  const amount = shareAmount(split, split.shares[share]!.amountAtomic)
+  if (!isSplitRequest(split)) return fmt(copy.youPaid, { amount })
+  if (isAnyAmountRequest(split)) return copy.paidRow
+  return fmt(requestCopy.youPaidTag, { tag: split.requester.tag, amount })
+}
+
+/**
+ * Where a signed-in payer pays a request link's split for any amount: the send screen, which asks
+ * for the amount and fulfills the share's request, as a long link for any amount does.
+ */
+export function anyAmountSend(
+  split: Split,
+  seed: Uint8Array,
+  link: string,
+): { to: string; state: ContactPayRouteState } {
+  const tag = split.requester.tag
+  return {
+    to: `/contacts/${encodeURIComponent(tag)}/send`,
+    state: {
+      request: {
+        id: splitShareRequestId(seed, 0),
+        tag,
+        amount: "",
+        source: "link",
+        ...(split.requester.address && { requesterPin: split.requester.address }),
+        ...(split.note && { note: split.note }),
+        link,
+      },
+    },
+  }
+}
 
 /**
  * What everyone paid into a fully paid split, as its page shows it: the dollars, then the cents set
@@ -234,6 +284,8 @@ export interface LinkShare {
   share: PayableShare
   link: ShareLink
   claim?: Claim
+  /** A request's long link: the payer can't remind the requester of a payment from it. */
+  longLink?: true
   /** The requester's ways the link names, which name the way a claim says. */
   payDetails?: PayDetailsRef
 }
@@ -269,7 +321,8 @@ export function linkShare(split: Split, seed: Uint8Array, share: number, claim?:
       contactTag: requester.tag,
       amountAtomic: split.shares[share]!.amountAtomic.toString(),
       tokenDecimals: token.decimals,
-      splitShare: true,
+      // A request link's split reads as a request in the pay sheet, not as a share of a bill.
+      ...(!isSplitRequest(split) && { splitShare: true }),
       ...(note && { note }),
     },
     link: { ...(requester.address && { requesterPin: requester.address }) },

@@ -13,6 +13,7 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { WalletError } from "@obsidion/core/errors"
+import { isAnyAmountRequest, isSplitRequest } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
@@ -26,7 +27,9 @@ import {
 import { useSplitPage } from "@obsidion/wallet-features/flows/splits/useSplitPage"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { isSavedPayerTag, taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
+import linkCopy from "@obsidion/wallet-features/splits/RequestLinkScreen/RequestLinkScreen.copy"
 import copy from "@obsidion/wallet-features/splits/SplitScreen/SplitScreen.copy"
+import coinLogo from "../../../assets/receive/coin.webp"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { useContactDirectory } from "../../../session/contacts"
 import type { SplitLocationState } from "../../../session/routeStates"
@@ -37,7 +40,6 @@ import { useBack, useLinkSharing } from "../../parts/hooks"
 import { StyledQr } from "../../parts/StyledQr"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { useScreenFlow } from "../../parts/useScreenFlow"
-import { CODE_LOGO } from "../../receive/ReceiveCodeFace"
 import { CancelRequestSheet } from "../../parts/CancelRequestSheet/CancelRequestSheet"
 import { ConfirmShareModal } from "../ConfirmShareModal/ConfirmShareModal"
 import styles from "./SplitScreen.module.css"
@@ -69,7 +71,13 @@ export function SplitScreen() {
         line
       : undefined
   const resendFailed = failedLine("resend", copy.notSent)
-  const { copied, copy: copyLink, share } = useLinkSharing(session.page, s.url, copy.shareTitle)
+  const request = !!record && isSplitRequest(record)
+  const anyAmount = !!record && isAnyAmountRequest(record)
+  const {
+    copied,
+    copy: copyLink,
+    share,
+  } = useLinkSharing(session.page, s.url, request ? linkCopy.shareTitle : copy.shareTitle)
   const phone = usePhoneLayout()
   const [full, setFull] = useState(false)
 
@@ -126,7 +134,9 @@ export function SplitScreen() {
         labelSize={14}
         description={how}
         trailing={
-          <span className={styles.paid}>{fmt(copy.plus, { amount: usd(row.amount) })}</span>
+          !anyAmount && (
+            <span className={styles.paid}>{fmt(copy.plus, { amount: usd(row.amount) })}</span>
+          )
         }
       />
     )
@@ -177,8 +187,17 @@ export function SplitScreen() {
 
   const hasWays = (record.payDetails?.methods.length ?? 0) > 0
   const each = record.shares[0]?.amountAtomic ?? 0n
-  const eyebrow = view.even ? copy.scanToPayShare : copy.scanToPayYours
-  const howToPay = view.even
+  // A request link's split reads as the request link it is: one open place, and no bill.
+  const eyebrow = request
+    ? linkCopy.scanToPay
+    : view.even
+    ? copy.scanToPayShare
+    : copy.scanToPayYours
+  const howToPay = request
+    ? hasWays
+      ? linkCopy.howToPay
+      : linkCopy.howToPayNoWays
+    : view.even
     ? fmt(hasWays ? copy.eachPays : copy.eachPaysNoWays, { each: usd(each) })
     : hasWays
     ? copy.ownAmount
@@ -191,27 +210,29 @@ export function SplitScreen() {
   return (
     <>
       {panel(
-        record.note || copy.untitled,
+        record.note || (request ? linkCopy.untitled : copy.untitled),
         <>
           <section className={styles.card}>
-            <div className={styles.summary}>
-              <div className={styles.progressHead}>
-                <b>
-                  {view.everyonePaid
-                    ? copy.everyonePaid
-                    : fmt(copy.paidCount, { paid: view.paidCount, count: view.count })}
-                </b>
-                <span>
-                  {fmtNodes(copy.paidOfOwed, {
-                    paid: <b className={styles.paid}>{usd(view.paid)}</b>,
-                    owed: usd(view.owed),
-                  })}
-                </span>
+            {!request && (
+              <div className={styles.summary}>
+                <div className={styles.progressHead}>
+                  <b>
+                    {view.everyonePaid
+                      ? copy.everyonePaid
+                      : fmt(copy.paidCount, { paid: view.paidCount, count: view.count })}
+                  </b>
+                  <span>
+                    {fmtNodes(copy.paidOfOwed, {
+                      paid: <b className={styles.paid}>{usd(view.paid)}</b>,
+                      owed: usd(view.owed),
+                    })}
+                  </span>
+                </div>
+                <div className={styles.bar}>
+                  <span style={{ width: `${percent}%` }} />
+                </div>
               </div>
-              <div className={styles.bar}>
-                <span style={{ width: `${percent}%` }} />
-              </div>
-            </div>
+            )}
             <div className={styles.rows}>
               {view.paidRows.map(paidRow)}
               {view.paidRows.length > 0 &&
@@ -219,7 +240,17 @@ export function SplitScreen() {
                   <hr className={styles.rule} />
                 )}
               {view.owing.map(owingRow)}
-              {view.even
+              {request
+                ? view.openAmounts.map((amount, i) => (
+                    <SettingsRow
+                      key={i}
+                      leading={<IconCircle name="link" size={32} glyphSize={16} />}
+                      label={linkCopy.anyoneCanPay}
+                      labelSize={14}
+                      trailing={!anyAmount && <span className={styles.owed}>{usd(amount)}</span>}
+                    />
+                  ))
+                : view.even
                 ? view.openAmounts.length > 0 && (
                     <SettingsRow
                       leading={<IconCircle name="link" size={32} glyphSize={16} />}
@@ -249,7 +280,7 @@ export function SplitScreen() {
             <>
               <span className={`ww-receive__hint ${styles.fullyPaid}`}>
                 <Icon name="check-circle" size={16} />
-                {copy.fullyPaid}
+                {request ? linkCopy.paid : copy.fullyPaid}
               </span>
               <PrimaryGradientButton title={copy.done} onClick={back} />
             </>
@@ -257,7 +288,7 @@ export function SplitScreen() {
             <>
               <QrShareCard
                 code={
-                  s.url && <StyledQr value={s.url} icon={CODE_LOGO} label={eyebrow} size={144} />
+                  s.url && <StyledQr value={s.url} icon={coinLogo} label={eyebrow} size={144} />
                 }
                 title={eyebrow}
                 body={howToPay}
@@ -329,7 +360,7 @@ export function SplitScreen() {
             <div className="ww-receive__card">
               <span className="ww-receive__eyebrow">{eyebrow}</span>
               <span className="ww-receive__qr">
-                <StyledQr value={s.url} icon={CODE_LOGO} label={eyebrow} size={236} />
+                <StyledQr value={s.url} icon={coinLogo} label={eyebrow} size={236} />
               </span>
             </div>
           </div>,

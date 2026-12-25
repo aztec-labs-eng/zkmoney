@@ -9,7 +9,8 @@ import {
   type Session,
 } from "@obsidion/front-core/headless"
 import { createAndStoreRequestLink } from "../requests/requestLinkCreation"
-import { CODE_ADDRESS_MAX_AGE_MS, receiveCodeId, type CodeDeps } from "../../receive/receiveCode"
+import { receiveCodeId, type CodeDeps } from "../../receive/receiveCode"
+import { CODE_ADDRESS_MAX_AGE_MS } from "../../sipa/depositTarget"
 import type { SipaAddresses } from "../deposit/sipaAddresses"
 import { payDetailsRef, type PayDetailsSession } from "../payDetails/payDetails"
 import { registrationOwed, type OpenRegistrationReads } from "../registration/openRegistration"
@@ -86,7 +87,6 @@ export function walletCodeDeps(
       )
     },
     cancel: (requestId) => requests.cancel(requestId, session.page.now()),
-    list: (requestId) => requests.list(requestId),
     paid: async (code) => {
       const saved = (await requests.all()).find((r) => r.id === code.requestId)
       if (saved?.status === "fulfilled") return true
