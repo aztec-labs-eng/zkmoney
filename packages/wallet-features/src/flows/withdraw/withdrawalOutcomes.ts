@@ -78,11 +78,12 @@ export function withdrawalOutcomes({ db, store, rails, now }: WithdrawalOutcomes
         const { spent } = await readReleases(rails, record, messages)
         const found = spent.filter(({ outcome }) => outcome.l1TxHash)
         await db.write(async (w) => {
-          signal.throwIfAborted()
           for (const { withdrawalId, outcome } of found) {
             const event = { type: "messageOutcome", withdrawalId, outcome } as const
             await store.apply(record.localId, { ...event, ...burnSeen(record) }, w)
           }
+          // After every wait of the write: a run its session abandoned saves nothing.
+          signal.throwIfAborted()
         })
         if (spent.some(({ outcome }) => !outcome.releasedIn))
           throw new WalletError("withdrawal.stepUnfinished", record.l2TxHash)

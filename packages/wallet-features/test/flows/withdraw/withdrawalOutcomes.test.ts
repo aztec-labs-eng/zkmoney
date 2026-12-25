@@ -249,6 +249,24 @@ describe("an outcome a withdrawal ended without", () => {
     expect(outcomes(await record())).toEqual([paidIn(TX_1)])
   })
 
+  it("is not saved by a session that closed as it was being saved", async () => {
+    const burn = await endedUnread()
+    const ended = await burn.record()
+    const saved = burn.backend.get
+    let letGo!: () => void
+    const held = new Promise<void>((resolve) => (letGo = resolve))
+    vi.spyOn(burn.backend, "get").mockImplementation(async (key) => {
+      if (key.endsWith("/w1")) await held
+      return saved(key)
+    })
+    const running = start(burn, burn)
+    await vi.advanceTimersByTimeAsync(0)
+    running.stop()
+    letGo()
+    await letRun()
+    expect(await (await burn.open()).record()).toEqual(ended)
+  })
+
   it("is not looked for a week after the withdrawal ended", async () => {
     const burn = await endedUnread()
     const { clock, l1, record } = burn
