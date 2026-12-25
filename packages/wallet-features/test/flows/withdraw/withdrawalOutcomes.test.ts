@@ -121,13 +121,12 @@ describe("an outcome a withdrawal ended without", () => {
   })
 
   /** Five more such withdrawals, each newer than the last; the IDs of their messages. */
-  async function fiveMore({ store, record }: Burn, fields: Partial<WithdrawalBurnFields> = {}) {
+  async function fiveMore({ store, record }: Burn) {
     const ended = await record()
     const ids = ["31", "32", "33", "34", "35"].map(hash)
     for (const [i, withdrawalId] of ids.entries())
       await store.create({
         ...ended,
-        ...fields,
         networkId: ended.networkId!,
         localId: `other${i}`,
         l2TxHash: hash(`2${i}`),
@@ -154,13 +153,6 @@ describe("an outcome a withdrawal ended without", () => {
       burn.l1.txs.push(release(id, LATER + BigInt(i), releaseOf(id, usual)))
       burn.l1.down.add(id)
     }
-    await runSession(burn)
-    expect(outcomes(await burn.record())).toEqual([paidIn(TX_1)])
-  })
-
-  it("is read behind newer ones that no later read can find", async () => {
-    const burn = await endedUnread()
-    await fiveMore(burn, { rebuilt: true, startTimeEstimated: true })
     await runSession(burn)
     expect(outcomes(await burn.record())).toEqual([paidIn(TX_1)])
   })
@@ -354,6 +346,18 @@ describe("an outcome a withdrawal ended without", () => {
   it("is still looked for just before its limit", async () => {
     const burn = await endedUnread()
     burn.clock.now = (await burn.record()).endTime! + OUTCOMES_READ_FOR_MS - 1
+    await runSession(burn)
+    expect(outcomes(await burn.record())).toEqual([paidIn(TX_1)])
+  })
+
+  it("is still looked for on a rebuild that the wallet saw waiting for its release", async () => {
+    const burn = await burnOf([ID_1], [], { rebuilt: true, startTimeEstimated: true })
+    await burn.pass()
+    burn.l1.txs.push(release(TX_1, BLOCK, releaseOf(ID_1, usual)))
+    vi.spyOn(burn.l1.reader, "releasesOf").mockResolvedValueOnce([undefined])
+    await burn.pass()
+    expect(outcomes(await burn.record())).toEqual([{ kind: "unknown" }])
+    vi.setSystemTime(burn.clock.now)
     await runSession(burn)
     expect(outcomes(await burn.record())).toEqual([paidIn(TX_1)])
   })

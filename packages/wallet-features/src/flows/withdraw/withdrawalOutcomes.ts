@@ -31,18 +31,20 @@ const READ_PER_RUN = 4
 
 /**
  * The messages whose release's receipt was never read. A burn dated only by the rebuild that found
- * it settled on the same search a later read makes, so without a tx to look at it has none. Nor
- * has one an escrow took: its release holds no outcome.
+ * it settled on the same search a later read makes, so without a tx to look at it has none. One the
+ * wallet saw unspent does: its release came after, where the search reaches. A burn an escrow took
+ * has none, since its release holds no outcome.
  */
 function unread(record: WithdrawalRecord): WithdrawalMessage[] {
   const ended = record.phase === "done" || record.phase === "recovered"
   if (!ended || withdrawalRecipients(record).viaEscrow) return []
+  const inReach = !record.startTimeEstimated || record.unspentAt !== undefined
   return withdrawalMessages(record).filter(
     ({ released, outcome }) =>
       released &&
       outcome?.kind === "unknown" &&
       !outcome.releasedIn &&
-      (outcome.l1TxHash || !record.startTimeEstimated),
+      (outcome.l1TxHash || inReach),
   )
 }
 
