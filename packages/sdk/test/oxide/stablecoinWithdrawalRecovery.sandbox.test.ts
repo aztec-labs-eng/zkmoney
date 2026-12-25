@@ -10,7 +10,7 @@ import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { MintableTokenAbi } from "@obsidion/l1-contracts/artifacts.js"
-import { getAddress, type Address, type Hex } from "viem"
+import { getAddress, type Address, type Hex, type PublicClient } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { L1_RPC_URL, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -25,6 +25,7 @@ import { L1WithdrawalFinalizationReader } from "../../src/oxide/withdrawal/withd
 import type { WithdrawalIdentity } from "../../src/oxide/withdrawal/withdrawalIdentity.js"
 import { sendEmptyTx } from "../../src/utils/helper.js"
 import { TIMEOUT } from "../utils/index.js"
+import { l1Releases, type ReleaseTx } from "../utils/l1Releases.js"
 import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { HARNESS_WITHDRAWAL_FEE } from "../utils/tee/oxidePortalHarness.js"
 
@@ -67,6 +68,40 @@ const balance = (holder: Address) =>
     functionName: "balanceOf",
     args: [holder],
   })
+
+/** The txs of the L1 block `hash` is in, with what each logged. */
+async function txsOf(l1: PublicClient, hash: Hex): Promise<ReleaseTx[]> {
+  const { blockNumber: block } = await l1.getTransactionReceipt({ hash })
+  const logs = await l1.getLogs({ fromBlock: block, toBlock: block })
+  const hashes = [...new Set(logs.map((log) => log.transactionHash))]
+  return hashes.map((txHash) => ({
+    txHash,
+    block,
+    logs: logs.filter((log) => log.transactionHash === txHash),
+  }))
+}
+
+/** What `reader` says of `id`, which `txHash` released, and of a withdrawal and a tx L1 never had. */
+async function answersOf(reader: L1WithdrawalFinalizationReader, txHash: Hex, id: Hex) {
+  const none = `0x${"07".repeat(32)}` as Hex
+  const receipt = await reader.receiptOf(txHash)
+  return {
+    asset: await reader.asset(),
+    isSpent: [await reader.isSpent(id), await reader.isSpent(none)],
+    spentMany: await reader.spentMany([none, id]),
+    releasesOf: await reader.releasesOf([none, id]),
+    releaseIn: [await reader.releaseIn(txHash, id), await reader.releaseIn(txHash, none)],
+    receiptOf: receipt?.logs.map(({ address, topics, data, blockNumber, logIndex }) => ({
+      address: getAddress(address),
+      topics,
+      data,
+      blockNumber,
+      logIndex,
+    })),
+    noReceipt: await reader.receiptOf(none),
+    blockTimeOfNone: await reader.blockTimeMs(2n ** 40n),
+  }
+}
 
 beforeAll(async () => {
   sandbox = await setupOxideTokenSandbox()
@@ -135,6 +170,10 @@ it(
       beneficiary: target,
       amount: recovered,
     })
+    const l1 = l1Releases(await txsOf(publicClient, hash), { portal, asset })
+    expect(await answersOf(l1.reader, hash, release.withdrawalId)).toEqual(
+      await answersOf(reader, hash, release.withdrawalId),
+    )
   },
   TIMEOUT,
 )

@@ -189,6 +189,11 @@ export default {
     bodyGasDelivered: "{amount} reaches {name} on {chain}, with {gas} ETH for network fees.",
     bodyGasSkipped:
       "{amount} reaches {name} on {chain}. The swap into ETH for network fees didn't go through, so that share arrived as {coin}.",
+    // Proposed: a recovery sent a release of the withdrawal to another address than the recipient.
+    recovered: {
+      all: "It was recovered to another address.",
+      part: "Part of it was recovered to another address.",
+    },
     note: "You can find it in {activity}.",
     activity: "Activity",
     done: "Done",

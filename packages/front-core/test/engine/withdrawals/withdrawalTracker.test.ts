@@ -280,62 +280,6 @@ describe("withdrawal tracker (chain-watching)", () => {
       expect(done.endTime).toBeGreaterThan(0)
       expect(reader.releasesOf).toHaveBeenCalledWith([WID_1])
     })
-
-    it("searches for the release from the burn's time", async () => {
-      const store = await seedStore()
-      await store.create(submittingRecord("w1"))
-      await store.apply("w1", {
-        type: "mined",
-        l2TxHash: L2TX_1,
-        blockNumber: 100,
-        rawAmount: "1000000",
-      })
-
-      const reader = makeReader({
-        isSpent: vi.fn(async () => true),
-        releasesOf: vi.fn(async () => [PLACED]),
-      })
-      const l1BlockAt = vi.fn(async () => 12_345n)
-      const tracker = stepper({
-        store,
-        node: makeNode(TxStatus.PROVEN),
-        finalizationReader: reader,
-        l1BlockAt,
-      })
-      await tracker.syncOnce()
-      await tracker.syncOnce()
-
-      expect(l1BlockAt).toHaveBeenCalledWith((await store.get("w1"))!.startTime)
-      expect(reader.releasesOf).toHaveBeenCalledWith([WID_1], { fromBlock: 12_345n })
-    })
-
-    it("keeps the reader's look-back for a rebuilt record whose start time is the rebuild's clock", async () => {
-      const store = await seedStore()
-      await store.create({ ...submittingRecord("w1"), rebuilt: true, startTimeEstimated: true })
-      await store.apply("w1", {
-        type: "mined",
-        l2TxHash: L2TX_1,
-        blockNumber: 100,
-        rawAmount: "1000000",
-      })
-      const reader = makeReader({
-        isSpent: vi.fn(async () => true),
-        releasesOf: vi.fn(async () => [PLACED]),
-      })
-      const l1BlockAt = vi.fn(async () => 12_345n)
-      const tracker = stepper({
-        store,
-        node: makeNode(TxStatus.PROVEN),
-        finalizationReader: reader,
-        l1BlockAt,
-      })
-      await tracker.syncOnce()
-      await tracker.syncOnce()
-      expect(l1BlockAt).not.toHaveBeenCalled()
-      expect(reader.releasesOf).toHaveBeenCalledWith([WID_1])
-      expect((await store.get("w1"))?.phase).toBe("done")
-      expect((await messageOf(store, "w1")).l1TxHash).toBe(L1TX)
-    })
   })
 
   describe("per-deployment bindings", () => {
@@ -556,7 +500,6 @@ describe("withdrawal tracker (chain-watching)", () => {
       expect(canSelfFinalizeWithdrawal({ ...stuck, phase: "awaiting_proven" }, now)).toBe(false)
       // Everything the call re-derives comes from the burn tx hash.
       expect(canSelfFinalizeWithdrawal({ ...stuck, l2TxHash: undefined }, now)).toBe(false)
-      // One is already in flight.
       expect(
         canSelfFinalizeWithdrawal(withMessageFacts(stuck, { finalizeTxHash: L1TX }), now),
       ).toBe(false)

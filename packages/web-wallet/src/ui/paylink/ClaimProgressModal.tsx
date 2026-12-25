@@ -2,9 +2,10 @@ import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   swapWithdrawalAmounts,
+  userReleaseSucceeded,
   withdrawalOutput,
   withdrawalAmounts,
-  withdrawalMessageFacts,
+  withdrawalMessages,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { GradientText, Icon, TopNavIconButton } from "@obsidion/web-ds"
@@ -67,7 +68,7 @@ export function ClaimProgressModal({
       ? `${tokenAmount(swap.estimate.outDisplay)} ${asset.symbol}`
       : heldInEscrow ?? usdFigure(withdrawalAmounts(record).netDisplay)
   const destination = recovered && record.recoveryTarget ? record.recoveryTarget : record.recipient
-  const { finalizeTxHash } = withdrawalMessageFacts(record)
+  const finalizeTxHash = withdrawalMessages(record).find(userReleaseSucceeded)?.manualRelease?.hash
   const l1Hash = delivered
     ? record.swapExecuteTxHash ?? finalizeTxHash
     : recovered

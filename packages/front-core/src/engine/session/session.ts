@@ -65,7 +65,6 @@ import { createReceiveVisits } from "../transfers/receiveVisit"
 import { createTransfers } from "../transfers/transfers"
 import { createBurnDurations } from "../withdrawals/burnDurations"
 import { createWithdrawFunnel } from "../withdrawals/withdrawFunnel"
-import { withdrawalOutcomes } from "../withdrawals/withdrawalOutcomes"
 import {
   withdrawalMayLand,
   withdrawalTracker,
@@ -388,13 +387,7 @@ export function openSession(deps: SessionDeps): Session {
   let balances: Balances | undefined
   const features = deps.features(core)
   const tasks = { withdrawalTracker: tracker, ...features.named }
-  const outcomes = withdrawalOutcomes({
-    db,
-    store: withdrawals,
-    rails: () => deps.page.chain.withdrawalRails().ready(),
-    now: deps.page.now,
-  })
-  const runtime = startRuntime([tracker, outcomes, ...features.tasks], {
+  const runtime = startRuntime([tracker, ...features.tasks], {
     db,
     milestones,
     visible: deps.visible,

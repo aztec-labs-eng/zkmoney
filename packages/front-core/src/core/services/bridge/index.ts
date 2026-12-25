@@ -10,6 +10,7 @@ export type {
 
 export {
   ACROSS_INPUT_DECIMALS,
+  receivedFigure,
   swapWithdrawalAmounts,
   withdrawalOutput,
   withdrawalAmounts,
@@ -55,8 +56,11 @@ export {
   canSelfFinalizeWithdrawal,
   isEscrowBurn,
   isWithdrawalDelayed,
+  releaseSent,
+  releaseTarget,
   waitingSince,
 } from "./withdrawalPhases"
+export type { ReleaseTarget } from "./withdrawalPhases"
 
 export { resolveWithdrawalWiring } from "./withdrawalWiring"
 export type { WithdrawalWiring } from "./withdrawalWiring"
