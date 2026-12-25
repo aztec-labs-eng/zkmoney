@@ -211,7 +211,7 @@ describe("a withdrawal of several equal messages (light node)", () => {
       },
     } as const
     try {
-      await sandbox.tokenService.exitMessagesToL1Sponsored(
+      const result = await sandbox.tokenService.exitMessagesToL1Sponsored(
         EthAddress.fromString(recipient),
         messages,
         sponsor,
@@ -223,9 +223,23 @@ describe("a withdrawal of several equal messages (light node)", () => {
             const amounts = messages.map(({ amount }) => amount)
             await store.create(plannedWithdrawalRecord(burn, amounts))
           },
-          onTxHash: submission.stamp,
+          onTxHash: async (hash, tx) => {
+            await submission.stamp(hash, tx)
+            const stamped = (await store.get(localId))!
+            expect(stamped.l2TxHash).toBe(hash)
+            expect(idsOf(stamped)).toEqual(tx.withdrawals!.map((m) => m.withdrawalId))
+            expect(await sandbox.node.getTxByHash(TxHash.fromString(hash))).toBeUndefined()
+          },
         },
       )
+      await store.apply(localId, {
+        type: "mined",
+        l2TxHash: result.txHash,
+        blockNumber: result.blockNumber,
+        reorgEpoch: (await submission.seen()).reorgEpoch,
+        rawAmount: burn.rawAmount,
+        relayerTip: burn.relayerTip,
+      })
     } finally {
       submission.stop()
       operations.release(operationId)
@@ -324,6 +338,8 @@ describe("a withdrawal of several equal messages (light node)", () => {
     // The send bound every message to its own withdrawal in the burn, whose amounts are all equal.
     const sent = await sender.only()
     const burnHash = TxHash.fromString(sent.l2TxHash!)
+    expect(sent.phase).toBe("l2_mined")
+    expect(sent.blockNumber).toBe((await sandbox.node.getTxReceipt(burnHash)).blockNumber)
     const attested = await fetchWithdrawalIds(sandbox.node, burnHash, l2Token)
     expect(new Set(idsOf(sent)).size).toBe(COUNT)
     expect(Object.fromEntries(withdrawalMessages(sent).map((m) => [m.withdrawalId, m]))).toEqual(
@@ -392,17 +408,23 @@ describe("a withdrawal of several equal messages (light node)", () => {
         release: manual,
         ...burnSeen(target),
       })
-    const own = await release(kept, { owner: account.getAddress(), withdrawalId }, async (hash) => {
-      await keep({ hash, state: "pending" })
-    })
+    const own = await release(
+      kept,
+      { finalizationRequest: target.finalizationRequest! },
+      async (hash) => {
+        await keep({ hash, state: "pending" })
+      },
+    )
     expect(own.withdrawalId).toBe(withdrawalId)
     const manual = { hash: own.hash, state: "succeeded" } as const
     await keep(manual)
-    expect(withdrawalMessages(await reloaded.only()).map((m) => m.manualRelease)).toEqual(
-      ids.map((id) => (id === withdrawalId ? manual : undefined)),
-    )
+    // Only what L1 has spent counts as released.
+    expect(releasedIdsOf(await reloaded.only())).toEqual(early.map((tx) => tx.withdrawalId))
 
     const almost = await reloaded.tracked()
+    expect(withdrawalMessages(almost).map((m) => m.manualRelease)).toEqual(
+      ids.map((id) => (id === withdrawalId ? manual : undefined)),
+    )
     expect(new Set(releasedIdsOf(almost))).toEqual(
       new Set([...early, own].map((tx) => tx.withdrawalId)),
     )
@@ -412,7 +434,10 @@ describe("a withdrawal of several equal messages (light node)", () => {
     // The last release ends it.
     const [left, ...others] = withdrawalMessages(almost).filter(({ released }) => !released)
     expect(others).toEqual([])
-    const last = await release(almost, { finalizationRequest: left!.finalizationRequest! })
+    const last = await release(almost, {
+      owner: account.getAddress(),
+      withdrawalId: left!.withdrawalId!,
+    })
     const ended = await reloaded.tracked()
     expect(ended.phase).toBe("done")
     const releases = [...early, own, last]
@@ -427,7 +452,7 @@ describe("a withdrawal of several equal messages (light node)", () => {
     const fresh = await additionalWallet(sandbox, `pxe-fresh-${Date.now()}`)
     try {
       const restored = await rebuiltOn(fresh)
-      expect(new Set(idsOf(await restored.only()))).toEqual(new Set(ids))
+      expect(idsOf(await restored.only())).toEqual(ids)
       expect(factsOf(await restored.tracked())).toEqual(factsOf(ended))
     } finally {
       await fresh.stop()
