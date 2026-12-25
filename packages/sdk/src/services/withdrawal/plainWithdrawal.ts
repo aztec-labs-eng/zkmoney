@@ -14,6 +14,7 @@ import {
   buildSwapOnWithdraw,
 } from "@obsidion/app-client/withdraw_escrows/swap.js"
 import {
+  type FinalizationRequestBatchParams,
   type FinalizationRequestBroadcastParams,
   finalizationRequestCallFor,
 } from "@obsidion/app-client/withdrawal_finalization_request.js"
@@ -203,7 +204,10 @@ export async function planPayout(
 ): Promise<PlannedPayout> {
   const tuple = await sourceDeployment(service, token, options)
   if (options.stablecoin) {
-    const settlement = await readStablecoinSettlement(wallet, service, tuple, options)
+    if (options.escrow || options.swap || options.multiStep) {
+      throw new WalletError("invariant", "a stablecoin payout pays its recipient, not an escrow")
+    }
+    const settlement = await readStablecoinSettlement(wallet, service, tuple, options.l1)
     return stablecoinPayout(settlement, burn, options.stablecoin)
   }
   if (!tuple.plainWithdrawalExecutor || !tuple.l2Broadcaster) {
@@ -316,21 +320,27 @@ export async function planPayout(
   }
 }
 
-/** What every stablecoin payout of a deployment shares: its executor's terms, and where the release is requested. */
-interface StablecoinSettlement {
+/**
+ * The terms every burn through a deployment's stablecoin withdrawal executor settles on. A caller
+ * that plans with them and sends on the same ones shows the fee L1 takes.
+ */
+export interface WithdrawalSettlement {
+  /** The L2 token whose burns settle here. */
+  token: AztecAddress
+  /** The executor every message pays, and the fee it takes from each. */
   executor: StablecoinWithdrawalExecutor
-  finalizationRequest: FinalizationRequestBroadcastParams
+  /** What each message offers the relayer that releases it. */
+  relayerTip: bigint
+  /** Where the burn tx broadcasts the finalization requests. */
+  finalizationRequest: FinalizationRequestBatchParams
 }
 
-async function readStablecoinSettlement(
+export async function readStablecoinSettlement(
   wallet: ObsidionWallet,
   service: ContractService,
   tuple: WithdrawalDeployment,
-  options: WithdrawalOptions,
-): Promise<StablecoinSettlement> {
-  if (options.escrow || options.swap || options.multiStep) {
-    throw new WalletError("invariant", "a stablecoin payout pays its recipient, not an escrow")
-  }
+  l1: WithdrawalOptions["l1"],
+): Promise<WithdrawalSettlement> {
   const { stablecoinWithdrawalExecutor, stablecoinWithdrawalSubsidy, l2Broadcaster } = tuple
   if (!stablecoinWithdrawalExecutor || !stablecoinWithdrawalSubsidy || !l2Broadcaster) {
     throw new Error(
@@ -340,7 +350,7 @@ async function readStablecoinSettlement(
   const [broadcaster, executor] = await Promise.all([
     registerBroadcaster(wallet, service, l2Broadcaster),
     readStablecoinWithdrawalExecutor(
-      options.l1,
+      l1,
       EthAddress.fromString(stablecoinWithdrawalExecutor),
       EthAddress.fromString(stablecoinWithdrawalSubsidy),
     ),
@@ -352,12 +362,13 @@ async function readStablecoinSettlement(
     target: executor.subsidy,
     payoutToken: EthAddress.fromString(tuple.token),
   }
-  return { executor, finalizationRequest }
+  const token = AztecAddress.fromStringUnsafe(tuple.l2Token)
+  return { token, executor, relayerTip: WITHDRAW_RELAYER_TIP, finalizationRequest }
 }
 
 /** A burn to its recipient through the deployment's stablecoin withdrawal executor. */
-function stablecoinPayout(
-  { executor, finalizationRequest }: StablecoinSettlement,
+export function stablecoinPayout(
+  { executor, relayerTip, finalizationRequest }: WithdrawalSettlement,
   burn: PlannedBurn,
   payout: StablecoinPayout,
 ): PlannedPayout {
@@ -375,7 +386,7 @@ function stablecoinPayout(
     from: burn.from,
     executor,
     recipient: burn.recipient,
-    relayerTip: WITHDRAW_RELAYER_TIP,
+    relayerTip,
     amount: burn.amount,
     proverTip: burn.proverTip ?? 0n,
     ...swapped,
@@ -421,27 +432,8 @@ export async function planWithdrawal(
   return directWithdrawal(burn, await planPayout(wallet, service, token, burn, options))
 }
 
-/** How the burns of one run settle: all in DAI, since a swapped payout commits to one burn's quote. */
-export type RunWithdrawalOptions = Pick<WithdrawalOptions, "tuple" | "l1"> & {
-  stablecoin: { route: "DAI" }
-}
-
-/** {@link planWithdrawal} for the burns of one run, which all settle on one read of the executor's terms. */
-export async function planWithdrawalRun(
-  wallet: ObsidionWallet,
-  service: ContractService,
-  token: AztecAddress,
-  burns: readonly DirectBurn[],
-  options: RunWithdrawalOptions,
-): Promise<PlannedWithdrawal[]> {
-  const tuple = await sourceDeployment(service, token, options)
-  const settlement = await readStablecoinSettlement(wallet, service, tuple, options)
-  return burns.map((burn) =>
-    directWithdrawal(burn, stablecoinPayout(settlement, burn, options.stablecoin)),
-  )
-}
-
-function directWithdrawal(
+/** `payout` as a direct `withdraw` of `burn`. */
+export function directWithdrawal(
   burn: DirectBurn,
   { executor, plainWithdrawal, userPayload, finalizationRequest, memo, broadcasts }: PlannedPayout,
 ): PlannedWithdrawal {
@@ -490,10 +482,10 @@ function assertVaultMove(
 }
 
 /** The deployment a burn of `token` settles through. */
-async function sourceDeployment(
+export async function sourceDeployment(
   service: ContractService,
   token: AztecAddress,
-  options: WithdrawalOptions,
+  options: Pick<WithdrawalOptions, "tuple">,
 ): Promise<WithdrawalDeployment> {
   const tuple = options.tuple ?? (await service.oxideTuple())
   if (!tuple) throw new Error("The withdrawal deployment is unavailable")

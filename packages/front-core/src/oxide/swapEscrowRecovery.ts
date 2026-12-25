@@ -38,6 +38,7 @@ import {
   type EscrowLeg,
 } from "../core/services/bridge/escrowLeg"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
+import { withdrawalMessageFacts } from "../engine/withdrawals/withdrawalMessage"
 import type { Withdrawals } from "../engine/withdrawals/withdrawals"
 
 /** How long a recovery signature stays valid after signing, in chain seconds. */
@@ -108,7 +109,7 @@ async function releasedRun(
   leg: EscrowLeg,
   record: WithdrawalRecord,
 ) {
-  const { l1TxHash, withdrawalId } = record
+  const { l1TxHash, withdrawalId } = withdrawalMessageFacts(record)
   const release =
     escrowRelease(record) ??
     (l1TxHash && withdrawalId

@@ -14,6 +14,10 @@ import {
   escrowRecoverCall,
 } from "../../../src/core/services/bridge/escrowLeg"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
 
 const FACTORY = `0x${"fa".repeat(20)}` as Address
 const RECIPIENT = `0x${"b0".repeat(20)}` as Address
@@ -21,7 +25,7 @@ const NONCE = `0x${"77".repeat(32)}` as Hex
 const COMMITMENT = `0x${"5a".repeat(32)}` as Hex
 const DAI = `0x${"da".repeat(20)}` as Address
 
-const record = (fields: Partial<WithdrawalRecord>): WithdrawalRecord => ({
+const burnFields: WithdrawalBurnFields = {
   localId: "w1",
   recipient: RECIPIENT,
   recipientProvenance: "saved-recipient",
@@ -30,8 +34,9 @@ const record = (fields: Partial<WithdrawalRecord>): WithdrawalRecord => ({
   tokenDecimals: 18,
   phase: "recoverable",
   startTime: 0,
-  ...fields,
-})
+}
+const record = (fields: Partial<WithdrawalBurnFields>): WithdrawalRecord =>
+  withdrawalRecord({ ...burnFields, ...fields })
 
 const LEGACY_ARGS = {
   route: 2,
@@ -49,14 +54,14 @@ const SWAP = record({
   swapRelayerTip: "5000000000000000000",
 })
 const V2_ARGS = { ...LEGACY_ARGS, route: 0, daiForGas: 5n * 10n ** 18n, minEthForGas: 7n }
-const SWAP_V2 = record({
+const SWAP_V2: WithdrawalRecord = {
   ...SWAP,
   swapOutput: "USDC",
   swapEscrowLayout: "v2",
   swapDaiForGas: "5000000000000000000",
   swapMinEthForGas: "7",
   swapEscrow: predictSwapEscrow(FACTORY, { layout: "v2", args: V2_ARGS }),
-})
+}
 
 const BRIDGE_OUT = {
   provider: "across" as const,
@@ -113,7 +118,7 @@ describe("escrowLeg", () => {
     ],
     [
       "an Across bridge-out",
-      record({ ...BRIDGE, bridgeOut: BRIDGE_OUT }),
+      BRIDGE,
       {
         kind: "bridge",
         provider: "across",
@@ -136,20 +141,20 @@ describe("escrowLeg", () => {
     })
   })
 
-  it.each([
+  it.each<[string, WithdrawalRecord]>([
     ["a direct withdrawal", record({})],
-    ["a swap missing its nonce", record({ ...SWAP, swapNonce: undefined })],
-    ["a swap missing its tip", record({ ...SWAP, swapRelayerTip: undefined })],
-    ["a swap whose layout derives another escrow", record({ ...SWAP, swapEscrowLayout: "v2" })],
+    ["a swap missing its nonce", { ...SWAP, swapNonce: undefined }],
+    ["a swap missing its tip", { ...SWAP, swapRelayerTip: undefined }],
+    ["a swap whose layout derives another escrow", { ...SWAP, swapEscrowLayout: "v2" }],
     [
       "a bridge-out whose fee derives another escrow",
-      record({ ...BRIDGE, bridgeOut: { ...BRIDGE_OUT, acrossFee: "1" } }),
+      { ...BRIDGE, bridgeOut: { ...BRIDGE_OUT, acrossFee: "1" } },
     ],
     [
       "a bridge-out to a chain Across has no route to",
-      record({ ...BRIDGE, bridgeOut: { ...BRIDGE_OUT, chainId: 1 } }),
+      { ...BRIDGE, bridgeOut: { ...BRIDGE_OUT, chainId: 1 } },
     ],
-    ["a Sky move paid to another escrow", record({ ...SKY, recipient: RECIPIENT })],
+    ["a Sky move paid to another escrow", { ...SKY, recipient: RECIPIENT }],
   ])("is undefined for %s", (_, withdrawal) => {
     expect(escrowLeg(withdrawal)).toBeUndefined()
   })

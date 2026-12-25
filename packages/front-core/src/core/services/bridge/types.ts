@@ -17,6 +17,7 @@ import type {
 } from "@obsidion/sdk"
 import type { Address, Hash, Hex } from "viem"
 import type { Failure } from "../../../engine/errors"
+import type { WithdrawalMessage } from "../../../engine/withdrawals/withdrawalMessage"
 
 /**
  * Why a withdrawal terminalized in `failed` phase, on records written by an
@@ -99,7 +100,11 @@ export interface WithdrawalRecord {
   /** Network the record was created on: see `OnNetwork`. */
   networkId?: string
 
-  /** Incremented on each reorg demote; stale forward writes carry an older epoch. */
+  /**
+   * The epoch the burn is tracked in, 0 while absent. A demotion, a revival, a replacement
+   * transaction or a failure that goes back to pending starts the next, and a write that names what
+   * it read must match it.
+   */
   reorgEpoch?: number
 
   /**
@@ -299,13 +304,6 @@ export interface WithdrawalRecord {
   /** Hash of the link's secret, used to match a reopened link without storing it. */
   paylinkId?: string
 
-  /**
-   * The burn's finalization request, as its tx broadcast it (oxide-lib `encodeFinalizationData`). A
-   * release or a recovery builds from it, with no recovery events, which for a link's burn only the
-   * link's keys read.
-   */
-  finalizationRequest?: Hex
-
   /** Decimal token-unit amount string (e.g. "12.5"). */
   amount: string
 
@@ -342,31 +340,10 @@ export interface WithdrawalRecord {
   tokenDecimals: number
 
   /**
-   * Finalization key: `sha256(burnTxHash ‖ withdrawMessageHash)` (a 0x-hex
-   * bytes32). Binds the authoritative `$isWithdrawalSpent(withdrawalId)` poll
-   * to this exact record. Derived lazily by the tracker once the burn's tx
-   * effect is indexed on L2 — absent on a freshly-mined record.
+   * What the burn sends to L1, one entry for each withdrawal message: at least one, and exactly one
+   * for a burn that funds a leg (a swap, a bridge-out, a Savings or vault move, a paylink claim).
    */
-  withdrawalId?: Hex
-
-  /** L1 tx hash of the release (set best-effort at `done`; omitted when ambiguous). */
-  l1TxHash?: Hex
-
-  /**
-   * Where `l1TxHash` logs the release, its block as a decimal string. Anyone can fund and run an
-   * escrow, so a run or recovery is this withdrawal's only when logged after it.
-   */
-  releasedIn?: { blockNumber: string; logIndex: number }
-
-  /** What `l1TxHash` transferred to `recipient`, raw token units: the amount that arrived. */
-  receivedAmount?: string
-
-  /**
-   * L1 tx hash of a self-finalize the user submitted themselves. The "already submitted" marker
-   * that withdraws the manual-finalize affordance; the tracker's own `isSpent` pass is still what
-   * moves the record to `done`.
-   */
-  finalizeTxHash?: Hex
+  messages: readonly WithdrawalMessage[]
 
   /** Stamped at create. Unset only on records written before deployments could roll. */
   deployment?: WithdrawalDeployment

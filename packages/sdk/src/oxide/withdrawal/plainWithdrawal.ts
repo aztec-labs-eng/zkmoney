@@ -1,7 +1,11 @@
 // Every wallet withdrawal settles into its deployment's PlainWithdrawalExecutor: the executor takes its fee, pays the
 // relayer tip named in the user payload and forwards the rest to the payload's recipient.
 import type { EthAddress } from "@aztec-labs/foundation/eth-address"
-import type { WithdrawOperation } from "@oxide/oxide-client/l2_operations.js"
+import {
+  type Operation as TokenOperationCall,
+  type WithdrawOperation,
+  withdrawalsOfOperation,
+} from "@oxide/oxide-client/l2_operations.js"
 import {
   buildRecoveryData,
   buildSimulationFinalizationData,
@@ -53,32 +57,48 @@ export function withdrawalRecoveryChunks(op: WithdrawOperation): number {
   return chunkRecoveryData(data!).length
 }
 
-/** The withdrawals a batch declares, in the order the token emits them: its withdraw operations and
- *  the withdrawals nested in its outer calls. */
+/**
+ * The token calls a batch makes, in the order the token runs them: its own and those its outer
+ * calls nest.
+ */
+export function tokenOperationsOf(operations: Operation[]): TokenOperationCall[] {
+  return operations.flatMap((op) => (op.kind === "outerCall" ? op.withdrawals ?? [] : [op]))
+}
+
+/** The withdrawals a batch declares, in the order the token emits them. */
 export function declaredWithdrawals(operations: Operation[]): WithdrawOperation[] {
-  return operations.flatMap((op) => {
-    if (op.kind === "withdraw") return [op]
-    if (op.kind === "outerCall") return op.withdrawals ?? []
-    return []
-  })
+  return tokenOperationsOf(operations).flatMap(withdrawalsOfOperation)
+}
+
+/** Whether a token call broadcasts the finalization request of every withdrawal it makes. */
+function broadcastsItsRequests(op: TokenOperationCall): boolean {
+  switch (op.kind) {
+    case "transfer":
+      return true
+    case "withdraw":
+      return op.buildFinalizationRequestCall !== undefined
+    case "withdrawBatch":
+      return op.buildFinalizationRequestCalls !== undefined
+  }
 }
 
 /**
  * Throw unless every withdrawal broadcasts its finalization request, so a relayer can finalize it, and a
  * plain withdrawal leaves the executor its relayer tip after the fee. The executor call reverts on L1 otherwise, and
- * nobody can release the burn.
+ * nobody can release the burn. A `withdraw_batch` broadcasts through the batch's own builder alone.
  */
 export function assertWalletWithdrawals(
-  withdrawals: WithdrawOperation[],
+  operations: Operation[],
   plainWithdrawal: PlainWithdrawalContext | undefined,
 ): void {
+  const withdrawals = declaredWithdrawals(operations)
   if (withdrawals.length > 0 && !plainWithdrawal) {
     throw new Error("A withdrawal needs the deployment's plain withdrawal executor")
   }
+  if (!tokenOperationsOf(operations).every(broadcastsItsRequests)) {
+    throw new Error("A wallet withdrawal must broadcast its finalization request")
+  }
   for (const withdrawal of withdrawals) {
-    if (!withdrawal.buildFinalizationRequestCall) {
-      throw new Error("A wallet withdrawal must broadcast its finalization request")
-    }
     if (withdrawal.executor.equals(plainWithdrawal!.executor)) {
       const { relayerTip } = decodeWalletWithdrawalPayload(withdrawal.userPayload)
       const assertTip =

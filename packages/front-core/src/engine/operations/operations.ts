@@ -1,4 +1,4 @@
-import { TxHash } from "@aztec-labs/stdlib/tx"
+import { TxHash, type TxStatus } from "@aztec-labs/stdlib/tx"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
 import { isFailedSubmission } from "../../core/services/transactions/trackSubmission"
 import { PaylinkActionEnum, TokenActionEnum } from "@obsidion/core/constants"
@@ -67,7 +67,8 @@ export interface Operations {
   sweep(activeSince: number, at?: number, held?: (operationId: string) => boolean): Promise<void>
   /**
    * Settles `sent` records no running flow owns and no owner resumes, from their receipts: included
-   * settles, dropped or reverted fails, anything else waits. An unreachable node changes nothing.
+   * settles, dropped or reverted fails unless it may still land, anything else waits. An unreachable
+   * node changes nothing. `at` is when the pass began, before any receipt was asked for.
    */
   resolveSent(node: Pick<AztecNode, "getTxReceipt">, at?: number): Promise<void>
   /** Clears every ending from the notifications panel; running operations stay. */
@@ -183,6 +184,7 @@ export function createOperations({
   db,
   legacy,
   transfers,
+  mayLand = async () => false,
   now,
 }: {
   db: Database
@@ -190,6 +192,12 @@ export function createOperations({
   legacy?: { db: Pick<Database, "get">; scope: string | null }
   /** The transfers open imports the rows the legacy carry reads hashes from: this one waits for it. */
   transfers?: { ready: Promise<void> }
+  /** Whether what `op` sent may still land after a receipt that failed it, asked for at `askedAt`. */
+  mayLand?: (
+    op: OperationRecord,
+    receipt: { status: TxStatus },
+    askedAt: number,
+  ) => Promise<boolean>
 }): Operations {
   const store = persistentStore<OperationRecord>(db, {
     prefix: PREFIX,
@@ -290,9 +298,11 @@ export function createOperations({
         // No receipt is not evidence either way.
         const receipt = await bestEffort("unknown", node.getTxReceipt(TxHash.fromString(r.txHash)))
         if (!receipt) continue
-        if (isFailedSubmission(receipt))
-          await apply(r.operationId, { type: "failed", cause: "dropped", at })
-        else if (receipt.blockNumber !== undefined)
+        if (isFailedSubmission(receipt)) {
+          // Undefined when it cannot be read, which is not evidence either.
+          const lands = await bestEffort("storage.unavailable", mayLand(r, receipt, at))
+          if (lands === false) await apply(r.operationId, { type: "failed", cause: "dropped", at })
+        } else if (receipt.blockNumber !== undefined)
           await apply(r.operationId, { type: "settled", txHash: r.txHash, at })
       }
     },

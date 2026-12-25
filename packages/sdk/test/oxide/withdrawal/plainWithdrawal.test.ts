@@ -25,16 +25,25 @@ const withdraw = (amount: bigint) => ({
 })
 
 describe("declaredWithdrawals", () => {
-  it("collects direct withdrawals and the ones outer calls declare, in batch order", () => {
-    const [a, b, c] = [withdraw(1n), withdraw(2n), withdraw(3n)]
+  it("collects the withdrawals of token operations and the ones outer calls declare, in batch order", () => {
+    const [a, b, c, d] = [withdraw(1n), withdraw(2n), withdraw(3n), withdraw(4n)]
+    // A `withdrawBatch` operation's withdrawals share its owner, executor and payload.
+    const e = { ...d, amount: 5n }
     const operations = [
       { kind: "transfer", from: a.from, to: a.from, amount: 1n },
       a,
+      {
+        kind: "withdrawBatch",
+        from: d.from,
+        executor: d.executor,
+        userPayload: d.userPayload,
+        withdrawals: [d, e].map(({ amount, proverTip }) => ({ amount, proverTip })),
+      },
       { kind: "outerCall", interaction: {} as never, withdrawals: [b, c] },
       { kind: "outerCall", interaction: {} as never },
     ] as Operation[]
 
-    expect(declaredWithdrawals(operations)).toEqual([a, b, c])
+    expect(declaredWithdrawals(operations)).toEqual([a, d, e, b, c])
   })
 })
 

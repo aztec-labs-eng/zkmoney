@@ -23,6 +23,10 @@ export const CLAIM_FPC_GAS_TABLE: Record<string, ClaimFpcMeasuredTx> = /* TABLE_
     daGas: 4224,
     l2Gas: 595300,
   },
+  "sponsor[authorize_intents,oxide_token.withdraw_batch,broadcaster.broadcast_l1_operation_batch_2k,oxide_token.publish_da]": {
+    daGas: 9024,
+    l2Gas: 1557133,
+  },
   "sponsor[authorize_intents,oxide_token.withdraw,broadcaster.broadcast_l1_operation_2k,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]": {
     daGas: 3328,
     l2Gas: 850738,

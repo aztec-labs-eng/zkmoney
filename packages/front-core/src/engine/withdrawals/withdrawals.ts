@@ -14,6 +14,12 @@ import {
   migrateWithdrawals,
 } from "../../storageMigrations/withdrawals"
 import {
+  decodeWithdrawal,
+  encodeWithdrawal,
+  liftWithdrawal,
+  type StoredWithdrawal,
+} from "../../storageMigrations/withdrawalMessages"
+import {
   withdrawalTransition,
   type BurnExecutor,
   type WithdrawalEvent,
@@ -86,8 +92,8 @@ export function storedWithdrawals(db: {
   for (const k of db.keys(`${PREFIX}/`)) {
     const raw = db.get(k)
     if (raw === null || raw === undefined) continue
-    const record = decodeRecord(raw) as WithdrawalRecord
-    if (typeof record?.localId === "string") out.set(key(record.localId), record)
+    const record = decodeRecord(raw) as StoredWithdrawal
+    if (typeof record?.localId === "string") out.set(key(record.localId), liftWithdrawal(record))
   }
   for (const [id, record] of decodeWithdrawals(db.get(KEY_WITHDRAWALS), key)) {
     if (!out.has(id)) out.set(id, record)
@@ -101,6 +107,8 @@ export function createWithdrawals(deps: WithdrawalsDeps): Withdrawals {
     prefix: PREFIX,
     version: 1,
     id: (record) => key(record.localId),
+    encode: encodeWithdrawal,
+    decode: decodeWithdrawal,
     migrate: (from, w) => migrateWithdrawals(from, w, { prefix: PREFIX, key }),
     indexes: { hash: (record) => (record.l2TxHash ? [key(record.l2TxHash)] : []) },
     load: "all",

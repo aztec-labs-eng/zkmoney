@@ -2,6 +2,10 @@
 /** A bridge-out stays live while the bridge delivers; a bridge-in rings only for its own ending. */
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
 import type { BridgeInRecord } from "../../../src/core/services/crossChain/types"
 import { createBridgeIns } from "../../../src/engine/deposits/bridgeIns"
 import { openDatabase } from "../../../src/engine/store/database"
@@ -19,8 +23,8 @@ const HOUR = 3_600_000
 const E18 = 10n ** 18n
 const addr = (byte: string) => `0x${byte.repeat(20)}` as const
 
-const burn = (over: Partial<WithdrawalRecord> = {}): WithdrawalRecord =>
-  ({
+const burn = (over: Partial<WithdrawalBurnFields> = {}): WithdrawalRecord =>
+  withdrawalRecord({
     localId: "w1",
     recipient: addr("e1"),
     amount: "7",
@@ -29,7 +33,7 @@ const burn = (over: Partial<WithdrawalRecord> = {}): WithdrawalRecord =>
     startTime: NOW - 2 * HOUR,
     endTime: NOW - HOUR,
     ...over,
-  } as WithdrawalRecord)
+  } as WithdrawalBurnFields)
 
 const loaded = <T>(records: T[]) => ({ records, loaded: true, failed: false })
 const hydrated = <T>(records: T[]) => ({ records, hydrated: true })
@@ -72,8 +76,48 @@ describe("bridge entries", () => {
     ])
   })
 
+  const l2TxHash = `0x${"2a".repeat(32)}` as const
+  const NONCE = `0x${"5a".repeat(32)}` as const
+  const skyMove = {
+    direction: "in",
+    factory: addr("fa"),
+    recipientCommitment: NONCE,
+    recoveryCommitment: NONCE,
+    relayerTip: "0",
+    nonce: NONCE,
+  } as const
+  it.each<[string, Partial<WithdrawalBurnFields>, string[]]>([
+    ["a withdrawal's burn before it is sent", {}, []],
+    ["a withdrawal's burn once it is sent", { l2TxHash }, ["inflight"]],
+    ["a Savings move's burn once it is sent", { l2TxHash, skyMove }, ["inflight"]],
+    ["a link's burn once it is sent", { l2TxHash, source: "paylink" }, []],
+    ["a migration's burn once it is sent", { l2TxHash, intent: "migration" }, []],
+  ])("the live rows of %s, not yet mined", (_, over, live) => {
+    const unmined = burn({ phase: "submitting", endTime: undefined, ...over })
+    const expected = live.map((suffix) => `bridge:withdrawal:w1:${suffix}`)
+    expect(ids(sources({ withdrawals: hydrated([unmined]) }))).toEqual(expected)
+  })
+
+  it.each<[string, Partial<WithdrawalBurnFields>, Partial<WithdrawalBurnFields>, string[]]>([
+    [
+      "its gas sent and its funds not",
+      { phase: "submitting", l2TxHash },
+      { phase: "submitting" },
+      ["inflight"],
+    ],
+    ["neither leg sent", { phase: "submitting" }, { phase: "submitting" }, []],
+    ["its funds sent and stuck", { phase: "done" }, { phase: "recoverable", l2TxHash }, []],
+  ])("the live rows of a fresh-address group with %s", (_, gas, funds, live) => {
+    const leg = (groupLeg: "gas" | "funds", over: Partial<WithdrawalBurnFields>) =>
+      burn({ localId: groupLeg, groupId: "0xG1", groupLeg, endTime: undefined, ...over })
+    const expected = live.map((suffix) => `bridge:withdrawal-group:0xg1:${suffix}`)
+    expect(ids(sources({ withdrawals: hydrated([leg("gas", gas), leg("funds", funds)]) }))).toEqual(
+      expected,
+    )
+  })
+
   // Another device's withdrawal is rebuilt from the chain at `l2_mined`, and the tracker walks it.
-  it.each<[string, Partial<WithdrawalRecord>, string[]]>([
+  it.each<[string, Partial<WithdrawalBurnFields>, string[]]>([
     ["before the tracker's first pass", { phase: "l2_mined" }, []],
     ["awaiting its proof, burned an hour ago", { phase: "awaiting_proven" }, ["inflight"]],
     [

@@ -27,6 +27,10 @@ const WALLET = { node: "node" } as unknown as ObsidionWallet
 const ADDRESS = `0x${"0a".repeat(32)}`
 const ACCOUNT = { getAddress: () => ({ toString: () => ADDRESS }) } as unknown as ObsidionAccount
 const TOKEN = { symbol: "DAI" } as unknown as TokenService
+/** What a rescan that read every burn answers. */
+const READ = { records: [], owed: [], complete: true, unsaved: false }
+/** What one that left a burn to a later pass answers. */
+const short = (unsaved: boolean) => ({ ...READ, complete: false, unsaved })
 const ends: (() => void)[] = []
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => {
@@ -45,7 +49,7 @@ describe("the account's one-shot rescans and imports", () => {
   it("rescans Main's withdrawals once per session, once the token is ready", async () => {
     const h = harness()
     const token = later<TokenService>("token")
-    const rescan = vi.fn(async () => [])
+    const rescan = vi.fn(async () => READ)
     const { task } = withdrawalRescan(
       {
         wallet: fixed("wallet", WALLET),
@@ -63,13 +67,9 @@ describe("the account's one-shot rescans and imports", () => {
     expect(rescan).toHaveBeenLastCalledWith(WALLET, ADDRESS, [{ tokenService: TOKEN }])
   })
 
-  it("says the burns are read only once a pass reads every token's, after a failed one", async () => {
-    const h = harness()
-    const rescan = vi
-      .fn<ReturnType<typeof rescanWithdrawals>>()
-      .mockRejectedValueOnce(new Error("node down"))
-      .mockResolvedValue([])
-    const { task, rescanned } = withdrawalRescan(
+  /** A session's rescan over `rescan`, and what it says of the burns read. */
+  const rescanTask = (rescan: ReturnType<typeof rescanWithdrawals>) =>
+    withdrawalRescan(
       {
         wallet: fixed("wallet", WALLET),
         account: fixed("account", ACCOUNT),
@@ -78,14 +78,71 @@ describe("the account's one-shot rescans and imports", () => {
       rescan,
       async () => [],
     )
+  const answers = () => vi.fn<ReturnType<typeof rescanWithdrawals>>()
+  /** The longest that internal-docs/bridge/withdrawals.md has the first retry wait. */
+  const RETRIED_BY_MS = 30_000
+  /** The longest it has any retry wait. */
+  const RETRIED_AT_MOST_MS = 10 * 60_000
+
+  it.each([
+    ["failed", answers().mockRejectedValueOnce(new Error("node down")), false],
+    ["left a burn its record names unread", answers().mockResolvedValueOnce(short(false)), true],
+    ["left a burn it verified with no record", answers().mockResolvedValueOnce(short(true)), false],
+  ])(
+    "runs again after a pass that %s, and says the withdrawals are read once each verified one is saved",
+    async (_, rescan, read) => {
+      const h = harness()
+      const { task, rescanned } = rescanTask(rescan.mockResolvedValue(READ))
+      h.tasks.push(task)
+      h.start()
+      await flush()
+      expect(rescan).toHaveBeenCalledOnce()
+      expect(rescanned.get()).toBe(read)
+
+      await vi.advanceTimersByTimeAsync(RETRIED_BY_MS)
+      expect(rescan).toHaveBeenCalledTimes(2)
+      expect(rescanned.get()).toBe(true)
+    },
+  )
+
+  it("says the withdrawals are unread again once a retry verifies one it cannot save", async () => {
+    const h = harness()
+    const rescan = answers()
+      .mockResolvedValue(READ)
+      .mockResolvedValueOnce(short(false))
+      .mockResolvedValueOnce(short(true))
+    const { task, rescanned } = rescanTask(rescan)
     h.tasks.push(task)
     h.start()
     await flush()
-    expect(rescan).toHaveBeenCalledOnce()
+    expect(rescanned.get()).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(RETRIED_BY_MS)
+    expect(rescan).toHaveBeenCalledTimes(2)
     expect(rescanned.get()).toBe(false)
 
-    await vi.advanceTimersByTimeAsync(10 * 60_000)
-    expect(rescan).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(RETRIED_AT_MOST_MS)
+    expect(rescan).toHaveBeenCalledTimes(3)
+    expect(rescanned.get()).toBe(true)
+  })
+
+  it("waits out in the next page load what a pass left to wait, with the withdrawals unread till then", async () => {
+    const h = harness()
+    h.tasks.push(rescanTask(answers().mockResolvedValue(short(false))).task)
+    h.start()
+    await flush()
+    h.stop()
+
+    const rescan = answers().mockResolvedValue(READ)
+    const { task, rescanned } = rescanTask(rescan)
+    h.tasks.splice(0, h.tasks.length, task)
+    h.start()
+    await flush()
+    expect(rescan).not.toHaveBeenCalled()
+    expect(rescanned.get()).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(RETRIED_BY_MS)
+    expect(rescan).toHaveBeenCalledOnce()
     expect(rescanned.get()).toBe(true)
   })
 
@@ -104,8 +161,9 @@ describe("the account's one-shot rescans and imports", () => {
       endTime: undefined,
     })
     const scan: Parameters<typeof rescanWithdrawals>[1] = async (_deps, _wallet, _owner, token) => {
-      if (token.tuple !== shares) return []
-      return [(await withdrawals.adopt({ ...burned, networkId: "0xnet" })).record]
+      if (token.tuple !== shares) return READ
+      const { record } = await withdrawals.adopt({ ...burned, networkId: "0xnet" })
+      return { ...READ, records: [record] }
     }
     h.tasks.push(
       withdrawalRescan(

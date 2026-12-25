@@ -1,7 +1,11 @@
 // @vitest-environment node
 // A name of the user's own claimed over the registration still owed its deposit.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { PendingRegistrationRecord, Session } from "@obsidion/front-core"
+import {
+  withdrawalRecord,
+  type PendingRegistrationRecord,
+  type Session,
+} from "@obsidion/front-core"
 import { claimWith } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import {
   chooseOwnName,
@@ -110,7 +114,7 @@ describe("chooseOwnName", () => {
 
   it("reads the burns before it decides: a ticket's burn to the address keeps the name", async () => {
     await seed()
-    await session.withdrawals.create({
+    const burn = withdrawalRecord({
       networkId: "0xnet",
       localId: "w1",
       recipient: OLD,
@@ -121,6 +125,7 @@ describe("chooseOwnName", () => {
       phase: "submitting",
       startTime: 1,
     })
+    await session.withdrawals.create(burn)
     // A reload: the page's withdrawals have yet to load when the tap lands.
     closeTestSession()
     session = openTestSession()

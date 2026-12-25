@@ -10,19 +10,22 @@ import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { MintableTokenAbi } from "@obsidion/l1-contracts/artifacts.js"
-import { getAddress, type Address, type Hex } from "viem"
+import { getAddress, type Address, type Hex, type PublicClient } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { L1_RPC_URL } from "@obsidion/core/constants"
+import { L1_RPC_URL, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   buildBurnReleaseArgs,
   buildWithdrawFinalizationCall,
   WithdrawFinalizationError,
 } from "../../src/oxide/withdrawal/withdrawFinalizationCall.js"
 import { buildStablecoinWithdrawalRecoverCall } from "../../src/oxide/withdrawal/stablecoinWithdrawalRecovery.js"
+import { directPayout, readReleaseOutcome } from "../../src/oxide/withdrawal/releaseOutcome.js"
 import { L1WithdrawalFinalizationReader } from "../../src/oxide/withdrawal/withdrawalFinalization.js"
+import type { WithdrawalIdentity } from "../../src/oxide/withdrawal/withdrawalIdentity.js"
 import { sendEmptyTx } from "../../src/utils/helper.js"
 import { TIMEOUT } from "../utils/index.js"
+import { l1Releases, type ReleaseTx } from "../utils/l1Releases.js"
 import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { HARNESS_WITHDRAWAL_FEE } from "../utils/tee/oxidePortalHarness.js"
 
@@ -65,6 +68,40 @@ const balance = (holder: Address) =>
     functionName: "balanceOf",
     args: [holder],
   })
+
+/** The txs of the L1 block `hash` is in, with what each logged. */
+async function txsOf(l1: PublicClient, hash: Hex): Promise<ReleaseTx[]> {
+  const { blockNumber: block } = await l1.getTransactionReceipt({ hash })
+  const logs = await l1.getLogs({ fromBlock: block, toBlock: block })
+  const hashes = [...new Set(logs.map((log) => log.transactionHash))]
+  return hashes.map((txHash) => ({
+    txHash,
+    block,
+    logs: logs.filter((log) => log.transactionHash === txHash),
+  }))
+}
+
+/** What `reader` says of `id`, which `txHash` released, and of a withdrawal and a tx L1 never had. */
+async function answersOf(reader: L1WithdrawalFinalizationReader, txHash: Hex, id: Hex) {
+  const none = `0x${"07".repeat(32)}` as Hex
+  const receipt = await reader.receiptOf(txHash)
+  return {
+    asset: await reader.asset(),
+    isSpent: [await reader.isSpent(id), await reader.isSpent(none)],
+    spentMany: await reader.spentMany([none, id]),
+    releasesOf: await reader.releasesOf([none, id]),
+    releaseIn: [await reader.releaseIn(txHash, id), await reader.releaseIn(txHash, none)],
+    receiptOf: receipt?.logs.map(({ address, topics, data, blockNumber, logIndex }) => ({
+      address: getAddress(address),
+      topics,
+      data,
+      blockNumber,
+      logIndex,
+    })),
+    noReceipt: await reader.receiptOf(none),
+    blockTimeOfNone: await reader.blockTimeMs(2n ** 40n),
+  }
+}
 
 beforeAll(async () => {
   sandbox = await setupOxideTokenSandbox()
@@ -120,13 +157,23 @@ it(
     const recovered = release.content.amount - release.content.proverTip - HARNESS_WITHDRAWAL_FEE
     expect(await balance(target)).toBe(recovered)
     expect(await balance(recipient.address)).toBe(0n)
-    const reader = new L1WithdrawalFinalizationReader(publicClient, {
-      portal: sandbox.oxideStack.l1Deployment.tokenPortal as Hex,
-    })
-    expect(await reader.recoveryIn(hash, executor, release.withdrawalId)).toEqual({
-      recipient: target,
+    const portal = sandbox.oxideStack.l1Deployment.tokenPortal as Hex
+    const reader = new L1WithdrawalFinalizationReader(publicClient, { portal })
+    const asset = await reader.asset()
+    const terms = directPayout(
+      { recipient: recipient.address, relayerTip: WITHDRAW_RELAYER_TIP, output: "DAI" },
+      asset,
+    )
+    const key = { withdrawalId: release.withdrawalId, portal, asset }
+    expect(readReleaseOutcome(await reader.receiptOf(hash), key, terms)).toEqual({
+      kind: "recovered",
+      beneficiary: target,
       amount: recovered,
     })
+    const l1 = l1Releases(await txsOf(publicClient, hash), { portal, asset })
+    expect(await answersOf(l1.reader, hash, release.withdrawalId)).toEqual(
+      await answersOf(reader, hash, release.withdrawalId),
+    )
   },
   TIMEOUT,
 )
@@ -140,7 +187,7 @@ it(
     const salt = Fr.random()
     const target = privateKeyToAccount(generatePrivateKey()).address
     const owner = sandbox.accounts[0]!
-    let requests: readonly Hex[] | undefined
+    let burned: readonly WithdrawalIdentity[] | undefined
     const exit = await sandbox.tokenService.exitToL1Private(
       EthAddress.fromString(recipient),
       AMOUNT.toString(),
@@ -160,14 +207,15 @@ it(
         resolveDepositSpendMetadata: sandbox.resolveDepositSpendMetadata,
         sendOptions: {
           ...(await sandbox.wallet.getDefaultSendOptions(owner.getAddress())),
-          onTxHash: async (_hash: string, tx: { finalizationRequests?: readonly Hex[] }) => {
-            requests = tx.finalizationRequests
+          onTxHash: async (_hash: string, tx: { withdrawals?: readonly WithdrawalIdentity[] }) => {
+            burned = tx.withdrawals
           },
         } as never,
       },
     )
     const burnTxHash = (await exit.txPromise).txHash as Hex
-    expect(requests).toHaveLength(1)
+    expect(burned).toHaveLength(1)
+    const { finalizationRequest, withdrawalId } = burned![0]!
     const { publicClient } = sandbox.oxideStack
     const deps = {
       node: sandbox.node,
@@ -176,7 +224,7 @@ it(
       executor,
       l1: publicClient,
     }
-    const args = { burnTxHash, finalizationRequest: requests![0]!, tipRecipient: target }
+    const args = { burnTxHash, finalizationRequest, tipRecipient: target }
     // The portal's `withdraw` builds from the request alone, as a self-finalize does.
     const withdraw = await onceReleasable(() => buildWithdrawFinalizationCall(deps, args))
     expect(withdraw.to.toLowerCase()).toBe(
@@ -184,6 +232,7 @@ it(
     )
     const release = await buildBurnReleaseArgs(deps, args)
     expect(release.withdrawalId).toBe(withdraw.withdrawalId)
+    expect(release.withdrawalId).toBe(withdrawalId)
 
     await sendRecover(
       await buildStablecoinWithdrawalRecoverCall({

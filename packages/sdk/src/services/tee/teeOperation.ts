@@ -21,8 +21,13 @@ import {
 } from "@oxide/oxide-client/capsules.js"
 import type { Timeouts } from "@oxide/oxide-client/enclave_transport.js"
 import { FleetSigner } from "@oxide/oxide-client/fleet_signer.js"
+import {
+  buildFinalizationRequestCalls,
+  withdrawalsOfOperation,
+} from "@oxide/oxide-client/l2_operations.js"
 import { assertProvenTxCarriesSignOutput } from "@oxide/oxide-client/signed_effects.js"
 import {
+  assertFinalizationDataMatches,
   assertRecoveryChunksFitInTx,
   buildRecoveryData,
   buildSignedFinalizationData,
@@ -35,16 +40,16 @@ import {
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { TEEMetadata } from "@oxide/oxide-lib/types.js"
-import {
-  encodeFinalizationData,
-  type WithdrawalFinalizationData,
-} from "@oxide/oxide-lib/withdrawal_finalization_data.js"
+import type { WithdrawalFinalizationData } from "@oxide/oxide-lib/withdrawal_finalization_data.js"
 import {
   assertWalletWithdrawals,
   declaredWithdrawals,
+  tokenOperationsOf,
   type PlainWithdrawalContext,
   type WithdrawOperation,
 } from "../../oxide/withdrawal/plainWithdrawal.js"
+import { signedWithdrawal } from "../../oxide/withdrawal/withdrawalIdentity.js"
+import { snapshotOperations } from "../../oxide/token/l2_operations.js"
 import { computePublishDaLogEmittedLengths } from "../../oxide/token/publishDaLogs.js"
 import {
   type SpendMetadataResolver,
@@ -57,6 +62,7 @@ import {
   priceDeclaredEffectDeltas,
   type FinalizedPayload,
   type PayloadFinalizer,
+  type SignedWithdrawal,
 } from "../../obsidion/stagedExecution.js"
 import { benchmarkRegistry } from "../../obsidion/benchmark/benchmarkRegistry.js"
 import { benchNow } from "../../obsidion/benchmark/proveTimingExtract.js"
@@ -219,9 +225,11 @@ export type OperationCallBuilder = (
 ) => ContractFunctionInteraction
 
 /**
- * The calls of one pass, one per operation. `tail` holds the unsigned interactions and then each withdrawal's
- * finalization request. `finalizationData[k]` belongs to declared withdrawal `k`; the token reads its recovery chunks
- * from capsules, which every operation call carries.
+ * The calls of one pass, one per operation. `tail` holds the unsigned interactions and then the
+ * finalization requests, one call for each token call that withdraws: a `withdraw_batch` broadcasts
+ * all of its requests in that one. Throws unless they cover every withdrawal. `finalizationData[k]`
+ * belongs to declared withdrawal `k`; the token reads its recovery chunks from capsules, which
+ * every operation call carries.
  */
 export async function buildTeeBatchCalls(args: {
   tokenContract: Contract
@@ -244,21 +252,26 @@ export async function buildTeeBatchCalls(args: {
     )),
   ]
   const operationCalls = args.operations.map((op) => buildOperationCall(op, capsules))
-  const finalizationRequests = declared.flatMap((withdrawal, k) =>
-    withdrawal.buildFinalizationRequestCall
-      ? [withdrawal.buildFinalizationRequestCall(finalizationData[k]!)]
-      : [],
-  )
+  assertFinalizationDataMatches(declared, finalizationData)
+  const unread = [...finalizationData]
+  const finalizationRequests = tokenOperationsOf(args.operations).flatMap((op) => {
+    const data = unread.splice(0, withdrawalsOfOperation(op).length)
+    const calls = buildFinalizationRequestCalls([op], data)
+    if (data.length > 0 && calls.length !== 1) {
+      throw new Error("A withdrawal must broadcast its finalization requests in one call")
+    }
+    return calls
+  })
   return { operationCalls, tail: [...args.teeUnsignedInteractions, ...finalizationRequests] }
 }
 
-/** Throws unless the batch's withdrawals are wallet withdrawals whose recovery data fits in one tx. */
+/** Throws unless the batch's withdrawals are wallet withdrawals whose recovery fits in one tx. */
 export function assertTeeBatchWithdrawals(
   operations: Operation[],
   plainWithdrawal: PlainWithdrawalContext | undefined,
 ): WithdrawOperation[] {
   const declared = declaredWithdrawals(operations)
-  assertWalletWithdrawals(declared, plainWithdrawal)
+  assertWalletWithdrawals(operations, plainWithdrawal)
   assertRecoveryChunksFitInTx(declared)
   return declared
 }
@@ -277,6 +290,8 @@ export interface SignedTeeBatch {
   capsules: Capsule[]
   /** The signed finalization data of each declared withdrawal. */
   finalizationData: WithdrawalFinalizationData[]
+  /** The same withdrawals as the sent tx names them, each with the message hash the TEE attested. */
+  withdrawals: SignedWithdrawal[]
   /** The closing `publish_da` call. */
   publishDa: ContractFunctionInteraction
   /** Gas of `publish_da`'s emissions, the only emission difference from the simulation pass. */
@@ -359,20 +374,20 @@ export async function signTeeBatch(args: {
       metadataFields: teeMetadata.toFields().length,
     }),
   })
+  // Entry `k` of the finalization data and of the attested hashes are both declared withdrawal `k`.
+  const finalizationData = buildSignedFinalizationData(declared, tokenOperation, signOutput)
   return {
     collected,
     capsules,
-    finalizationData: buildSignedFinalizationData(declared, tokenOperation, signOutput),
+    finalizationData,
+    withdrawals: finalizationData.map((data, k) =>
+      signedWithdrawal(signOutput.withdrawalMessageHashes[k]!, data),
+    ),
     publishDa,
     gasDelta,
     verifyProven: (provenTx) => assertProvenTxCarriesSignOutput(provenTx.publicInputs, signOutput),
     enclaveMs,
   }
-}
-
-/** The signed withdrawals' finalization requests, as their broadcasts carry them. */
-export function encodeFinalizationRequests(data: WithdrawalFinalizationData[]): Hex[] {
-  return data.map((withdrawal) => `0x${encodeFinalizationData(withdrawal).toString("hex")}` as Hex)
 }
 
 /**
@@ -443,7 +458,8 @@ export async function buildTeeOperation(
     plainWithdrawal?: PlainWithdrawalContext
   },
 ): Promise<BuildTeeOperationResult> {
-  const { tokenContract, signer, operations, buildOperationCall } = args
+  const { tokenContract, signer, buildOperationCall } = args
+  const operations = snapshotOperations(args.operations)
   if (operations.length === 0) {
     throw new Error("buildTeeOperation called with no operations")
   }
@@ -543,7 +559,7 @@ export async function buildTeeOperation(
     return {
       payload,
       gasDelta: signed.gasDelta,
-      finalizationRequests: encodeFinalizationRequests(signed.finalizationData),
+      withdrawals: signed.withdrawals,
       verifyProven: signed.verifyProven,
     }
   }

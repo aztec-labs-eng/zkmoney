@@ -5,11 +5,9 @@
 import type { Address } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
-  NOMINAL_USD_VALUATION,
   decimalPlaces,
   exceedsBalance,
   isDecimalAmount,
-  withdrawalMaxNet,
   type BalanceView,
   fasterIsWorthIt,
   type FasterWithdrawal,
@@ -19,8 +17,7 @@ import {
 } from "@obsidion/front-core/headless"
 import type { BridgeOutToken } from "@obsidion/sdk"
 import { parseUnits } from "viem"
-import { withdrawalLimitProblem } from "../../limits/withdrawalLimit"
-import type { WithdrawalParts } from "../../limits/withdrawalParts"
+import { withdrawalLimitProblem, withdrawalMaxAtomic } from "../../limits/withdrawalLimit"
 import type { BridgeOutChoice } from "./bridgeOut"
 import {
   bridgeOutDecimals,
@@ -67,11 +64,6 @@ export interface WithdrawPlan {
   fresh: boolean
   /** Minutes until it lands, as the review estimated: the release, plus the bridge's on a bridge-out. */
   etaMinutes?: number
-  /**
-   * The burns it goes out as when one burn cannot hold it. The amounts above are then totals, and
-   * the tips and the fee in `route` are each burn's own.
-   */
-  parts?: WithdrawalParts
 }
 
 export type WithdrawStep = "etherfi" | "address" | "amount" | "gas" | "review" | "status"
@@ -220,19 +212,8 @@ export function withdrawAsks(
   const toDecimals = decimalsOf(onL1, coin, chainId)
   const typedDecimals = state.amount.side === "to" ? toDecimals : DEFAULT_DECIMALS
   const typedAtomic = parsed(state.amount.text, typedDecimals)
-  // MAX is the balance: every fee comes out of it.
-  const max = wallet.main
-    ? withdrawalMaxNet({
-        spendableAtomic: balanceAtomic,
-        feeAtomic: 0n,
-        decimals: DEFAULT_DECIMALS,
-        valuation: NOMINAL_USD_VALUATION,
-        txAmountCap,
-      })
-    : undefined
-  // The exact balance, dust included; a limit below it is the limit.
-  const maxAtomic =
-    max?.status === "available" ? (max.bound === "balance" ? balanceAtomic : max.atomic) : undefined
+  // The exact balance, dust included, or a limit below it: every fee comes out of MAX.
+  const maxAtomic = wallet.main ? withdrawalMaxAtomic(balanceAtomic, txAmountCap) : undefined
   // MAX waits for this session's balance read: a cached figure can be high.
   const canMax = wallet.readThisSession && maxAtomic !== undefined && maxAtomic > 0n
   // From: the burn before any gas. Typed in To, it is the guess the solve has reached.
@@ -273,7 +254,6 @@ export function withdrawAsks(
     toDecimals,
     typedDecimals,
     typedAtomic,
-    max,
     maxAtomic,
     canMax,
     fundsAtomic,
@@ -442,6 +422,8 @@ export function selectWithdrawQuote(
   // A floor not yet priced counts nothing, so only a known excess shows.
   const problem: LimitProblem | undefined =
     burnAtomic !== undefined ? withdrawalLimitProblem(burnAtomic, txAmountCap) : undefined
+  /** The maximum the limit notice names: MAX, but no figure for the network's own maximum. */
+  const noticeMaxAtomic = asks.canMax && problem === "public" ? asks.maxAtomic : undefined
   // Only a known shortfall blocks: a balance still loading reads 0.
   const overspent = exceedsBalance(wallet, burnAtomic)
   const tipInFee = onL1 ? quote.fee?.proverTip ?? 0n : 0n
@@ -562,6 +544,7 @@ export function selectWithdrawQuote(
     receivedAtomic,
     guessFrom,
     problem,
+    noticeMaxAtomic,
     overspent,
     tipInFee,
     chipFits,

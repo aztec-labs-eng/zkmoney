@@ -542,6 +542,7 @@ describe("PaylinkVisitorScreen", () => {
       operationId: "op-mine",
       recipient: `0x${"dd".repeat(20)}`,
       phase: "finalizing_l1",
+      messages: [{ released: false }],
     }
     await render({ link: link({ status: "claimed" }) })
     const withdrawalEntry = (sourceId: string) => ({

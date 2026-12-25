@@ -4,16 +4,20 @@ import type { Wallet } from '@aztec-labs/aztec.js/wallet';
 
 import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
 
-import type { L1OperationBroadcaster, L1OperationPairBroadcaster } from './broadcaster_calls.js';
+import type {
+  L1OperationBatchBroadcaster,
+  L1OperationBroadcaster,
+  L1OperationPairBroadcaster,
+} from './broadcaster_calls.js';
 
-export { broadcastL1Operation, broadcastL1OperationPair } from './broadcaster_calls.js';
+export { broadcastL1Operation, broadcastL1OperationBatch, broadcastL1OperationPair } from './broadcaster_calls.js';
 
 // Compile-time check: the generated bindings satisfy the structural types of `broadcaster_calls.ts`.
 // A contract or codegen change that breaks them fails this build.
 type Satisfies<T extends U, U> = T;
 export type _BindingsSatisfyStructuralTypes = Satisfies<
   BroadcasterContract,
-  L1OperationBroadcaster & L1OperationPairBroadcaster
+  L1OperationBroadcaster & L1OperationPairBroadcaster & L1OperationBatchBroadcaster
 >;
 
 /**

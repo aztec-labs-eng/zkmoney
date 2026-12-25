@@ -65,8 +65,8 @@ export function ManualExitSheet({
   preparing?: string
   /** Under the button, such as another way out. */
   secondary?: ReactNode
-  /** Sends the transactions; resolves to their L1 hashes. */
-  run: (opts: ManualExitRunOptions) => Promise<Hex | Hex[]>
+  /** Sends the transactions; resolves to their L1 hashes, or to undefined to close the sheet. */
+  run: (opts: ManualExitRunOptions) => Promise<Hex | Hex[] | undefined>
   onSent?: (elapsedMs: number) => void
   /** The words for a failure the user can act on. Any other failure goes to `onError`. */
   refusal?: (e: unknown) => string | undefined
@@ -127,6 +127,7 @@ export function ManualExitSheet({
           setPhase("working")
         },
       })
+      if (!sent) return onClose()
       setHashes([sent].flat())
       setPhase("done")
       onSent?.(elapsed())

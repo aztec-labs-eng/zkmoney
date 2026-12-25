@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest"
 import { QueueStatus } from "@obsidion/core/constants"
 import type { Hex } from "viem"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
 import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
 import { selectFeed, type FeedSources } from "../../../src/engine/feed/activityFeed"
 import { sameChat, selectContactChat } from "../../../src/engine/feed/contactChat"
@@ -176,15 +180,15 @@ describe("selectContactChat", () => {
 
   it("shows an Ethereum wallet's deposits and its fresh-address withdrawal as one bubble", () => {
     const groupId = `0x${"9a".repeat(32)}` as Hex
-    const burn = (over: Partial<WithdrawalRecord>) =>
-      ({
+    const burn = (over: Partial<WithdrawalBurnFields>) =>
+      withdrawalRecord({
         recipient: WALLET,
         amount: "3.5",
         tokenSymbol: "DAI",
         startTime: 4,
         groupId,
         ...over,
-      } as WithdrawalRecord)
+      } as WithdrawalBurnFields)
     const deposits = [
       {
         sipaAddress: "0x1",

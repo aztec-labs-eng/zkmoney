@@ -240,30 +240,6 @@ describe("openWithdrawFlow: a wallet the picker connects", () => {
   })
 })
 
-/** At the review, over a gateway that sends `parts` withdrawals and then throws what `fail` names. */
-function reviewInParts(parts: number, fail?: unknown) {
-  const events: string[] = []
-  const durations: number[] = []
-  const platform = testPlatform()
-  const telemetry = { ...platform.telemetry, event: (name: string) => void events.push(name) }
-  const h = harness(atReview(), {
-    send: async (plan, _screener, _onStage, onPart) => {
-      const sent = Array.from({ length: parts }, (_, i) => ({
-        localId: `part-${i + 1}`,
-        phase: "l2_mined" as const,
-        rawAmount: plan.burnAtomic.toString(),
-        tokenDecimals: 18,
-      }))
-      for (const record of sent) onPart?.(record)
-      if (fail) throw fail
-      return sent[0]!
-    },
-    platform: { ...platform, telemetry },
-    recordBurn: async (ms) => void durations.push(ms),
-  })
-  return { ...h, events, durations }
-}
-
 describe("openWithdrawFlow: submit", () => {
   it("burns the review's plan, lands on the status with its record, and saves the recipient", async () => {
     const gateway = fakeGateway()
@@ -297,26 +273,6 @@ describe("openWithdrawFlow: submit", () => {
     const s = flow.state.get()
     expect(s.history.at(-1)).toBe("review")
     expect(s.failure).toBeUndefined()
-  })
-
-  it("confirms a withdrawal in parts once, reports each part sent, and times none", async () => {
-    const { flow, events, durations } = reviewInParts(3)
-    await flow.submit()
-    const submitted = Array(3).fill("withdraw_submitted")
-    expect(events).toEqual(["withdraw_confirmed", ...submitted])
-    expect(durations).toEqual([])
-    expect(flow.state.get().sent?.localId).toBe("part-1")
-  })
-
-  it("stays on the status of the part that went out when a later one fails", async () => {
-    const failed = new WalletError("withdrawal.failed", "test")
-    const { flow, events } = reviewInParts(1, failed)
-    await flow.submit()
-    const s = flow.state.get()
-    expect(s.history.at(-1)).toBe("status")
-    expect(s.sent?.localId).toBe("part-1")
-    expect(s.failure).toBeUndefined()
-    expect(events).toEqual(["withdraw_confirmed", "withdraw_submitted", "action_failed"])
   })
 
   it("cancels a burn closed while it builds, before anything is burned", async () => {

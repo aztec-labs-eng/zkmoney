@@ -1,31 +1,21 @@
 // @vitest-environment node
 /** What a verified account's withdrawal over the published limit does, from its plan to its end. */
 import { beforeEach, describe, expect, it } from "vitest"
-import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { stablecoinPayoutDecimals } from "@obsidion/sdk"
 import { CENT, type WithdrawPlan } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
-import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"
-import { withdrawalParts } from "@obsidion/wallet-features/limits/withdrawalParts"
 import { assignReads } from "../../support/fakeReads"
 import { closeTestSession } from "../../support/page"
-import { LIMIT } from "../../support/publicLimit"
+import { LIMIT, LIMIT_USD } from "../../support/publicLimit"
 import { tierAt } from "../../support/verifiedDeployment"
 import {
-  ALLOWANCE,
-  DISMISSED,
-  EXECUTOR_FEE,
   HELD,
   MESSAGE_FEE,
   NETWORK_MAX,
   NOTHING,
   PUBLISHED,
   TIER,
-  UNSIGNED,
   openVerifiedPage,
-  planInMessages,
   planOf,
-  submitOnSheet,
-  throwAt,
   wallet,
   type Outcome,
 } from "../../support/verifiedWithdrawal"
@@ -33,25 +23,14 @@ import {
 beforeEach(openVerifiedPage)
 afterEach(closeTestSession)
 
-/** The whole of `plan` went to its recipient, each message within the maximum, for its fees. */
-function expectAsReviewed(
-  { messages, total, largest, stored, unsettled }: Outcome,
-  plan: WithdrawPlan,
-) {
-  const { recipient, proverTip } = plan
-  const sent = BigInt(messages.length)
-  for (const message of messages) expect(message).toMatchObject({ recipient, proverTip })
-  expect(new Set(messages).size).toBe(messages.length)
-  expect(total).toBe(plan.burnAtomic)
-  expect(largest).toBeLessThanOrEqual(NETWORK_MAX)
-  expect(stored).toEqual({
-    gross: plan.burnAtomic,
-    fee: sent * EXECUTOR_FEE,
-    tips: sent * (WITHDRAW_RELAYER_TIP + proverTip),
-    net: plan.receivedAtomic,
-    mined: true,
+/** The whole of `plan` went to its recipient as one message of one withdrawal. */
+function expectAsReviewed(outcome: Outcome, plan: WithdrawPlan) {
+  const { recipient, proverTip, burnAtomic, receivedAtomic } = plan
+  expect(outcome).toEqual({
+    messages: [{ recipient, debit: burnAtomic, proverTip }],
+    stored: [{ gross: burnAtomic, net: receivedAtomic, mined: true }],
+    unsettled: false,
   })
-  expect(unsettled).toBe(false)
 }
 
 const USDC_DECIMALS = stablecoinPayoutDecimals("USDC")
@@ -120,88 +99,8 @@ describe("one withdrawal over the published limit", () => {
     await send(plan)
     await expect(send(planOf(PUBLISHED + 1n))).rejects.toMatchObject({
       code: "withdraw.overPublicLimit",
-      data: { limit: formatPublicLimit() },
+      data: { limit: LIMIT_USD },
     })
     expectAsReviewed(await outcome(), plan)
-  })
-})
-
-describe("a withdrawal over the network's maximum", () => {
-  it.each([
-    ["one unit over it", planInMessages(2, NETWORK_MAX + 1n)],
-    [
-      "a total that divides evenly, to a fresh address",
-      planInMessages(4, undefined, { fresh: true }),
-    ],
-    ["a total that does not divide evenly", planInMessages(3, 3n * NETWORK_MAX - 2n * CENT)],
-    ["five messages", planInMessages(5)],
-  ])("goes out whole, in messages that each fit: %s", async (_case, plan) => {
-    const { send, outcome } = wallet()
-    await send(plan)
-    expectAsReviewed(await outcome(), plan)
-  })
-
-  it.each([
-    ["may have renewed since its last use", 0],
-    ["has a use left", 1],
-  ])("goes out whole on a sponsored allowance that %s", async (_case, uses) => {
-    const { send, outcome } = wallet({ allowance: { ...ALLOWANCE, uses } })
-    const plan = planInMessages(4)
-    await send(plan)
-    expectAsReviewed(await outcome(), plan)
-  })
-
-  /** The plan of `debit`, split into messages of at most `most`. */
-  const splitAt = (most: bigint, debit = 4n * NETWORK_MAX) =>
-    planOf(debit, { parts: withdrawalParts(debit, most) })
-  const ALL_FEE = {
-    kind: "direct",
-    quote: { relayerTip: 0n, amountOut: 0n, decimals: DEFAULT_DECIMALS, floorAtomic: NETWORK_MAX },
-  } as const
-  const USED_UP = { ...ALLOWANCE, uses: 0, refillPeriod: 0 }
-  it.each([
-    ["without a credential", { credential: null }, planInMessages(2), "withdraw.overPublicLimit"],
-    ["over the tier's limit", {}, splitAt(NETWORK_MAX, TIER + 1n), "withdraw.overPublicLimit"],
-    [
-      "when its messages do not cover their own fee",
-      {},
-      { ...splitAt(NETWORK_MAX), route: ALL_FEE },
-      "withdraw.bridgeBelowFloor",
-    ],
-    ["in too many messages", {}, splitAt(NETWORK_MAX - CENT), "withdraw.overNetworkMax"],
-    ["in too few messages", {}, splitAt(2n * NETWORK_MAX), "withdraw.overNetworkMax"],
-    [
-      "on a used-up allowance that never renews",
-      { allowance: USED_UP },
-      planInMessages(4),
-      "sponsorship.allowanceExhausted",
-    ],
-  ] as const)("is refused %s, before any signature", async (_case, given, plan, code) => {
-    const { send, asked, outcome } = wallet(given)
-    await expect(send(plan)).rejects.toMatchObject({ code })
-    expect(asked).toEqual([])
-    expect(await outcome()).toEqual(NOTHING)
-  })
-
-  it.each([
-    ["the user closes the first prompt", { onPrompt: throwAt(1, DISMISSED) }, DISMISSED],
-    ["the first signature is rejected", { onSigned: throwAt(1, UNSIGNED) }, UNSIGNED],
-  ])("sends nothing and leaves nothing behind when %s", async (_case, given, error) => {
-    const { send, outcome } = wallet(given)
-    await expect(send(planInMessages(4))).rejects.toBe(error)
-    expect(await outcome()).toEqual(NOTHING)
-  })
-
-  it("keeps its sheet up to say why its first signature was rejected", async () => {
-    const sheet = await submitOnSheet(planInMessages(4), () => ({ onSigned: throwAt(1, UNSIGNED) }))
-    expect(sheet.state).toMatchObject({ closed: false, failure: "unknown" })
-    expect(await sheet.outcome()).toEqual(NOTHING)
-  })
-
-  it("sends nothing once the user closes its sheet while it is built", async () => {
-    const sheet = await submitOnSheet(planInMessages(4), (onSponsor) => ({ onSponsor }))
-    expect(sheet.closes).toHaveLength(1)
-    expect(sheet.asked).toEqual([])
-    expect(await sheet.outcome()).toEqual(NOTHING)
   })
 })

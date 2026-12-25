@@ -6,7 +6,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { Portal as BridgePortal } from '@oxide/end-to-end/dest/src/test_utils/portal/portal.js';
 import type { ExecutorCall } from '@oxide/l1-contracts';
-import type * as l2Ops from '@oxide/oxide-client/l2_operations.js';
+import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 
 import {
   type WithdrawalExecutor,
@@ -139,7 +139,7 @@ export function withPeriphery(bridge: BridgePortal, rollupSetup: AppRollupRoot, 
   // The broadcast parameters of each withdrawal staged since the last submit, in order.
   let staged: (FinalizationRequestBroadcastParams | undefined)[] = [];
   const stage = (operations: l2Ops.Operation[], params?: FinalizationRequestBroadcastParams): Portal => {
-    staged.push(...operations.filter(op => op.kind === 'withdraw').map(() => params));
+    staged.push(...operations.flatMap(l2Ops.withdrawalsOfOperation).map(() => params));
     BridgePortal.prototype.prebuiltOps.call(bridge, ...operations);
     return portal;
   };
