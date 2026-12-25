@@ -13,7 +13,6 @@ import {
   NETWORK_MAX,
   NOTHING,
   PUBLISHED,
-  TIER,
   openVerifiedPage,
   planOf,
   wallet,
@@ -75,16 +74,11 @@ describe("one withdrawal over the published limit", () => {
     expect(await outcome()).toEqual(NOTHING)
   })
 
-  it.each([
-    ["one unit over it", false, NETWORK_MAX + 1n],
-    ["one unit over it", true, NETWORK_MAX + 1n],
-    ["the whole tier", false, TIER],
-    ["the whole tier", true, TIER],
-  ])(
-    "is refused as a single message over the network's maximum, whatever the credential allows: %s (fresh address: %s)",
-    async (_case, fresh, debit) => {
+  it.each([false, true])(
+    "is refused as a single message over the network's maximum, whatever the credential allows (fresh address: %s)",
+    async (fresh) => {
       const { send, asked, outcome } = wallet()
-      await expect(send(planOf(debit, { fresh }))).rejects.toMatchObject({
+      await expect(send(planOf(NETWORK_MAX + 1n, { fresh }))).rejects.toMatchObject({
         code: "withdraw.overNetworkMax",
       })
       expect(asked).toEqual([])

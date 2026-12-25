@@ -30,15 +30,13 @@ import {
 export const PUBLISHED = BigInt(LIMIT) * 10n ** BigInt(DEFAULT_DECIMALS)
 /** The most one message to Ethereum may carry. */
 export const NETWORK_MAX = DEMO_TX_AMOUNT_CAP
-/** The most the credential's tier lets out. */
-export const TIER = BigInt(VERIFIED_ROUTES.bridge.verification.depositLimit)
 
 /** What the review's speed tips the prover, a test input. */
-export const PROVER_TIP = 40n * CENT
+const PROVER_TIP = 40n * CENT
 /** All that one message pays out of its debit. */
 export const MESSAGE_FEE = DEMO_WITHDRAWAL_FEE + WITHDRAW_RELAYER_TIP + PROVER_TIP
 
-export const RECIPIENT = `0x${"dd".repeat(20)}` as Address
+const RECIPIENT = `0x${"dd".repeat(20)}` as Address
 export const HELD: HeldCredential = { validUntil: Math.floor(Date.now() / 1000) + 365 * 86_400 }
 
 const PORTAL = VERIFIED_ROUTES.bridge.portal
@@ -54,7 +52,7 @@ const TUPLE = {
 const SECRET = { toString: () => `0x${"11".repeat(32)}` }
 const OXIDE_ACCOUNT = `0x${"ac".repeat(20)}`
 
-export const txHash = (n: number) => `0x${n.toString(16).padStart(64, "0")}` as Hex
+const txHash = (n: number) => `0x${n.toString(16).padStart(64, "0")}` as Hex
 
 /** Opens the page of the verified deployment; each test runs it before {@link wallet}. */
 export function openVerifiedPage(): void {
@@ -130,7 +128,7 @@ export interface Outcome {
 /** The outcome of a withdrawal that sent nothing and left nothing behind. */
 export const NOTHING: Outcome = { messages: [], stored: [], unsettled: false }
 
-export interface Given {
+interface Given {
   credential?: HeldCredential | null
 }
 
@@ -139,7 +137,6 @@ export function wallet({ credential = HELD }: Given = {}) {
   const user = AztecAddress.fromStringUnsafe(`0x${"0a".repeat(32)}`)
   /** The passkey prompts and the burns the wallet asked for, in order, sent or not. */
   const asked: ("prompt" | "burn")[] = []
-  const count = (step: "prompt" | "burn") => asked.filter((other) => other === step).length
   const submitted: ExitMessage[] = []
   const token = {
     fetchTokenInformation: async () => ({ symbol: "oxDAI", decimals: DEFAULT_DECIMALS }),
@@ -151,7 +148,7 @@ export function wallet({ credential = HELD }: Given = {}) {
     ) => {
       const message = exitMessage(to, BigInt(amount), options.proverTip)
       asked.push("burn")
-      const hash = txHash(count("burn"))
+      const hash = txHash(asked.filter((step) => step === "burn").length)
       await createAuthWit()
       await sendLikeTheWallet(options, hash, () => void submitted.push(message))
       return { txHash: hash, blockNumber: 42, amount: message.debit }
