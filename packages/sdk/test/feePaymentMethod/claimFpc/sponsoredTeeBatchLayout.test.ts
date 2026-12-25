@@ -348,16 +348,18 @@ describe("buildSponsoredTeeOperation plain withdrawals", () => {
   })
 
   const burn = withdrawOp()
+  const silent = { ...burn, buildFinalizationRequestCall: undefined }
   it.each([
-    ["more than they burn", [burn], [burn, burn], /1 withdrawal\(s\) got 2 finalization data/],
-    ["less than they burn", [burn, burn], [burn], /2 withdrawal\(s\) got 1 finalization data/],
+    ["more than it burns", [burn], [burn, burn], /1 withdrawal\(s\) got 2 finalization data/],
+    ["less than it burns", [burn, burn], [burn], /2 withdrawal\(s\) got 1 finalization data/],
     [
-      "another amount than they burn",
+      "another amount than it burns",
       [burn],
       [{ ...burn, amount: burn.amount + 1n }],
       /data 0 does not match its withdrawal/,
     ],
-  ])("refuses operations whose declaration is of %s", async (_, operations, declared, reason) => {
+    ["a burn it has no request for", [burn, silent], [burn, silent], /must broadcast its/],
+  ])("builds no pass that declares %s", async (_, operations, declared, reason) => {
     const batch = buildTeeBatchCalls({
       tokenContract: { address: addr(3) },
       operations,
