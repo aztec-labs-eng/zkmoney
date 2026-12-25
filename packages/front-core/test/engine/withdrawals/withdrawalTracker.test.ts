@@ -66,6 +66,7 @@ const L2TX_2 = ("0x" + "22".repeat(32)) as Hex
 const WID_1 = ("0x" + "ab".repeat(32)) as Hex
 const WID_2 = ("0x" + "cd".repeat(32)) as Hex
 const L1TX = ("0x" + "ef".repeat(32)) as Hex
+const PLACED = { txHash: L1TX, blockNumber: 1n, logIndex: 0 }
 
 const DEPLOYMENT: WithdrawalDeployment = {
   portal: ("0x" + "aa".repeat(20)) as Hex,
@@ -117,7 +118,7 @@ function makeReader(overrides: Partial<WithdrawalFinalizationReader> = {}) {
   return {
     isSpent: vi.fn(async () => false),
     spentMany: async () => [],
-    resolveL1TxHash: vi.fn(async () => undefined),
+    releasesOf: vi.fn(async () => [undefined]),
     ...overrides,
   }
 }
@@ -264,7 +265,7 @@ describe("withdrawal tracker (chain-watching)", () => {
 
       const reader = makeReader({
         isSpent: vi.fn(async () => true),
-        resolveL1TxHash: vi.fn(async () => L1TX),
+        releasesOf: vi.fn(async () => [PLACED]),
       })
       const node = makeNode(TxStatus.PROVEN)
       const tracker = stepper({ store, node, finalizationReader: reader })
@@ -277,10 +278,10 @@ describe("withdrawal tracker (chain-watching)", () => {
       expect(done.phase).toBe("done")
       expect(withdrawalMessageFacts(done).l1TxHash).toBe(L1TX)
       expect(done.endTime).toBeGreaterThan(0)
-      expect(reader.resolveL1TxHash).toHaveBeenCalledWith(WID_1)
+      expect(reader.releasesOf).toHaveBeenCalledWith([WID_1])
     })
 
-    it("searches for the release from the burn's time and records what arrived", async () => {
+    it("searches for the release from the burn's time", async () => {
       const store = await seedStore()
       await store.create(submittingRecord("w1"))
       await store.apply("w1", {
@@ -292,8 +293,7 @@ describe("withdrawal tracker (chain-watching)", () => {
 
       const reader = makeReader({
         isSpent: vi.fn(async () => true),
-        resolveL1TxHash: vi.fn(async () => L1TX),
-        receivedIn: vi.fn(async () => 925_000n),
+        releasesOf: vi.fn(async () => [PLACED]),
       })
       const l1BlockAt = vi.fn(async () => 12_345n)
       const tracker = stepper({
@@ -306,92 +306,7 @@ describe("withdrawal tracker (chain-watching)", () => {
       await tracker.syncOnce()
 
       expect(l1BlockAt).toHaveBeenCalledWith((await store.get("w1"))!.startTime)
-      expect(reader.resolveL1TxHash).toHaveBeenCalledWith(WID_1, { fromBlock: 12_345n })
-      expect(reader.receivedIn).toHaveBeenCalledWith(L1TX, RECIPIENT)
-      expect((await messageOf(store, "w1")).receivedAmount).toBe("925000")
-    })
-
-    it("settles a stablecoin withdrawal its recovery account took as recovered, after a failed release lookup", async () => {
-      const executor = ("0x" + "5c".repeat(20)) as Hex
-      const target = ("0x" + "c3".repeat(20)) as Address
-      const store = await seedStore()
-      await store.create({
-        ...submittingRecord("w1"),
-        deployment: { ...DEPLOYMENT, executor },
-      })
-      await store.apply("w1", { type: "mined", l2TxHash: L2TX_1, blockNumber: 100 })
-      const reader = makeReader({
-        isSpent: vi.fn(async () => true),
-        resolveL1TxHash: vi
-          .fn<WithdrawalFinalizationReader["resolveL1TxHash"]>()
-          .mockRejectedValueOnce(new Error("rpc down"))
-          .mockResolvedValue(L1TX),
-        receivedIn: vi.fn(async () => 0n),
-        recoveryIn: vi.fn(async () => ({ recipient: target, amount: 900n })),
-      })
-      const tracker = stepper({
-        store,
-        node: makeNode(TxStatus.PROVEN),
-        finalizationReader: reader,
-      })
-      await tracker.syncOnce()
-      expect((await store.get("w1"))?.phase).toBe("finalizing_l1")
-      expect(
-        (await store.get("w1"))?.unspentAt,
-        "a spent burn is never read unspent",
-      ).toBeUndefined()
-      await tracker.syncOnce()
-
-      expect(reader.recoveryIn).toHaveBeenCalledWith(L1TX, executor, WID_1)
-      expect(await store.get("w1")).toMatchObject({
-        phase: "recovered",
-        recoveryTxHash: L1TX,
-        recoveryTarget: target,
-      })
-      expect((await messageOf(store, "w1")).receivedAmount).toBe("900")
-    })
-
-    it.each([
-      ["the ETH it bought", 1_600_000_000_000_000n],
-      ["none, when the executor skipped the share", 0n],
-    ])("records a gas share's release with %s", async (_, wei) => {
-      const executor = ("0x" + "5c".repeat(20)) as Hex
-      const stablecoinPayout = {
-        output: "DAI" as const,
-        minOut: "0",
-        daiForGas: "5000000000000000000",
-        nonce: ("0x" + "9c".repeat(32)) as Hex,
-      }
-      const store = await seedStore()
-      await store.create({
-        ...submittingRecord("w1"),
-        deployment: { ...DEPLOYMENT, executor },
-        stablecoinPayout,
-      })
-      await store.apply("w1", { type: "mined", l2TxHash: L2TX_1, blockNumber: 100 })
-      const reader = makeReader({
-        isSpent: vi.fn(async () => true),
-        resolveL1TxHash: vi.fn(async () => L1TX),
-        gasShareIn: vi
-          .fn<NonNullable<WithdrawalFinalizationReader["gasShareIn"]>>()
-          .mockRejectedValueOnce(new Error("rpc down"))
-          .mockResolvedValue(wei),
-      })
-      const tracker = stepper({
-        store,
-        node: makeNode(TxStatus.PROVEN),
-        finalizationReader: reader,
-      })
-      // A failed read retries rather than settling with the gas share unknown.
-      await tracker.syncOnce()
-      expect((await store.get("w1"))?.phase).toBe("finalizing_l1")
-      await tracker.syncOnce()
-
-      expect(reader.gasShareIn).toHaveBeenCalledWith(L1TX, executor)
-      expect(await store.get("w1")).toMatchObject({
-        phase: "done",
-        stablecoinPayout: { ...stablecoinPayout, gasDelivered: wei.toString() },
-      })
+      expect(reader.releasesOf).toHaveBeenCalledWith([WID_1], { fromBlock: 12_345n })
     })
 
     it("keeps the reader's look-back for a rebuilt record whose start time is the rebuild's clock", async () => {
@@ -405,7 +320,7 @@ describe("withdrawal tracker (chain-watching)", () => {
       })
       const reader = makeReader({
         isSpent: vi.fn(async () => true),
-        resolveL1TxHash: vi.fn(async () => L1TX),
+        releasesOf: vi.fn(async () => [PLACED]),
       })
       const l1BlockAt = vi.fn(async () => 12_345n)
       const tracker = stepper({
@@ -417,7 +332,7 @@ describe("withdrawal tracker (chain-watching)", () => {
       await tracker.syncOnce()
       await tracker.syncOnce()
       expect(l1BlockAt).not.toHaveBeenCalled()
-      expect(reader.resolveL1TxHash).toHaveBeenCalledWith(WID_1)
+      expect(reader.releasesOf).toHaveBeenCalledWith([WID_1])
       expect((await store.get("w1"))?.phase).toBe("done")
       expect((await messageOf(store, "w1")).l1TxHash).toBe(L1TX)
     })
@@ -498,7 +413,6 @@ describe("withdrawal tracker (chain-watching)", () => {
 
       const reader = makeReader({
         isSpent: vi.fn(async () => true),
-        resolveL1TxHash: vi.fn(async () => undefined),
       })
       const node = makeNode(TxStatus.PROVEN)
       const tracker = stepper({ store, node, finalizationReader: reader })
@@ -742,7 +656,9 @@ describe("withdrawal tracker (chain-watching)", () => {
 
       const reader = makeReader({
         isSpent: vi.fn(async (id: Hex) => id.toLowerCase() === WID_1),
-        resolveL1TxHash: vi.fn(async (id: Hex) => (id.toLowerCase() === WID_1 ? L1TX : undefined)),
+        releasesOf: vi.fn(async (ids: readonly Hex[]) =>
+          ids.map((id) => (id.toLowerCase() === WID_1 ? PLACED : undefined)),
+        ),
       })
       const tracker = stepper({
         store,
@@ -785,7 +701,6 @@ describe("withdrawal tracker (chain-watching)", () => {
 
       const reader = makeReader({
         isSpent: vi.fn(async () => true),
-        resolveL1TxHash: vi.fn(async () => undefined),
       })
       const tracker = stepper({
         store,

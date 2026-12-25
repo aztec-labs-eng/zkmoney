@@ -81,7 +81,7 @@ async function sentBurn(kind: Partial<WithdrawalBurnFields>, answer: Receipt) {
         finalizationReader: {
           isSpent: async () => chain.released,
           spentMany: async () => [],
-          resolveL1TxHash: async () => RELEASE,
+          releasesOf: async () => [{ txHash: RELEASE, blockNumber: 1n, logIndex: 0 }],
         },
       },
       now,

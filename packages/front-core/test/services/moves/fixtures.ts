@@ -924,7 +924,10 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
         return vaultLogs("Withdraw")
       case "WithdrawalOrRefund":
         return chain.spent
-          .filter((s) => listed(s.portal) && s.withdrawalId === args.nullifier && within(s))
+          .filter(
+            (s) =>
+              listed(s.portal) && [args.nullifier].flat().includes(s.withdrawalId) && within(s),
+          )
           .map((s) =>
             log(
               s,

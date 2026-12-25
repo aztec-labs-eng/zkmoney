@@ -84,7 +84,7 @@ function makeReader(
   return {
     isSpent: vi.fn(async () => false),
     spentMany: async () => [],
-    resolveL1TxHash: vi.fn(async () => undefined),
+    releasesOf: async () => [],
     ...overrides,
   }
 }

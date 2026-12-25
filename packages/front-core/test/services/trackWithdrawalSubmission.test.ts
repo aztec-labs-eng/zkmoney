@@ -101,7 +101,7 @@ describe("a burn whose send failed, and which a node answers dropped", () => {
   const reader = (isSpent: () => Promise<boolean>): WithdrawalFinalizationReader => ({
     isSpent,
     spentMany: async () => [],
-    resolveL1TxHash: async () => undefined,
+    releasesOf: async () => [],
   })
 
   describe.each<[string, Partial<WithdrawalBurnFields>]>([

@@ -35,6 +35,9 @@ const RELEASES = new Map([
   [ID_1, RELEASE_1],
   [ID_2, RELEASE_2],
 ])
+/** Where L1 logged the releases of `ids`, unless `txHash` made them all. */
+const releasesOf = (ids: readonly Hex[], txHash?: Hex) =>
+  ids.map((id) => ({ txHash: txHash ?? RELEASES.get(id)!, blockNumber: 1n, logIndex: 0 }))
 const AMOUNT = "4"
 /** What a burn pays when that is not what its record was seeded with. */
 const OTHER_AMOUNT = BigInt(AMOUNT) + 1n
@@ -102,7 +105,7 @@ async function burnOf(ids: readonly Hex[], phase: WithdrawalPhase) {
                 : { status: "success", result: spent.has(id) },
             )
           },
-          resolveL1TxHash: async (id) => RELEASES.get(id),
+          releasesOf: async (ids) => releasesOf(ids),
           ...reader,
         },
       }
@@ -289,7 +292,7 @@ describe.each([
     [
       "settles it on another release",
       "done",
-      (chain) => (chain.reader = { resolveL1TxHash: async () => LATER_RELEASE }),
+      (chain) => (chain.reader = { releasesOf: async (ids) => releasesOf(ids, LATER_RELEASE) }),
     ],
   ])("changes nothing once the next pass %s", async (_, phase, next) => {
     const { chain, run, pass, record } = await burnOf(ids, "finalizing_l1")
@@ -297,10 +300,10 @@ describe.each([
     let found!: () => void
     const lookup = new Promise<void>((resolve) => (found = resolve))
     const stopped = await new Promise<{ stop(): void }>((resolve) => {
-      chain.reader.resolveL1TxHash = async (id) => {
+      chain.reader.releasesOf = async (ids) => {
         resolve(runtime)
         await lookup
-        return RELEASES.get(id)
+        return releasesOf(ids)
       }
       const runtime = run()
     })
@@ -346,6 +349,19 @@ describe("a burn of several messages waiting on L1", () => {
         { withdrawalId: ID_1, released: true, outcome: { l1TxHash: RELEASE_1 } },
         { withdrawalId: ID_2, released: true, outcome: { l1TxHash: RELEASE_2 } },
       ],
+    })
+  })
+
+  it("keeps each release as L1 shows it while no node has the burn's receipt", async () => {
+    const { chain, pass, record } = await sentBurn([ID_1, ID_2])
+    Object.assign(chain, { now: DEAD_AT, receipt: DROPPED })
+    chain.spent.add(ID_1)
+    await pass()
+    chain.spent.add(ID_2)
+    await pass()
+    expect(await record()).toMatchObject({
+      phase: "submitting",
+      messages: [{ released: true }, { released: true }],
     })
   })
 
@@ -405,9 +421,9 @@ describe("a burn of several messages waiting on L1", () => {
   it("keeps nothing of its releases where another writer settled it first", async () => {
     const { chain, store, pass, record } = await burnOf([ID_1, ID_2], "finalizing_l1")
     ;[ID_1, ID_2].forEach((id) => chain.spent.add(id))
-    chain.reader.resolveL1TxHash = async (id) => {
+    chain.reader.releasesOf = async (ids) => {
       await store.apply("w1", { type: "patch", fields: { phase: "recovered" } })
-      return RELEASES.get(id)
+      return releasesOf(ids)
     }
     await pass()
     const settled = await record()
