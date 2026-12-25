@@ -30,6 +30,7 @@ import {
 } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import type { WithdrawStage } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import {
+  GAS_CHIPS,
   selectWithdrawQuote,
   type WithdrawPlan,
   type WithdrawQuotes,
@@ -97,6 +98,14 @@ const QUOTES: WithdrawQuotes = {
   gasless: DIRECT,
   bridge: { status: "idle" },
   executor: EXECUTOR,
+}
+
+const OFFER = {
+  proverTip: dai("0.4"),
+  standardEtaSeconds: 1800,
+  tippedEtaSeconds: 480,
+  worstSpeedupSeconds: 1320,
+  measured: true,
 }
 
 /** The bridge quote: what lands is the amount less {@link BRIDGE_COST}, in USDC. */
@@ -174,6 +183,7 @@ function harness(
   initial: WithdrawState,
   over: Partial<WithdrawFlowDeps> = {},
   quotes: () => WithdrawQuotes = () => QUOTES,
+  wallet = WALLET,
 ) {
   const saved: WithdrawPlan[] = []
   const auth = fakeAuth()
@@ -196,9 +206,10 @@ function harness(
       },
     }),
     executorTerms: answered(EXECUTOR),
+    capacity: null,
     ...over,
   }
-  const balance = { wallet: WALLET }
+  const balance = { wallet }
   const inputs = (): WithdrawInputs => ({
     view: selectWithdrawQuote(flow.state.get(), quotes(), balance),
     quotes: quotes(),
@@ -214,7 +225,7 @@ function harness(
   const flow = openWithdrawFlow(deps, inputs)
   const shown = new AbortController()
   flow.start(shown.signal)
-  return { flow, saved, auth, bridge, closed: () => closed }
+  return { flow, saved, auth, bridge, view: () => inputs().view, closed: () => closed }
 }
 
 /** At the review with 20 DAI typed to RECIPIENT on the direct route. */
@@ -383,6 +394,19 @@ describe("openWithdrawFlow: a review on an executor fee L1 no longer takes", () 
       expect(burned.map(feeOf)).toEqual(sent)
     },
   )
+
+  it("reads again how many messages a withdrawal carries when L1 would refuse one", async () => {
+    const carries = [2, 1]
+    const capacity = testQuery()<[], number>("withdrawalCapacity", {
+      load: async () => carries.shift()!,
+    })()
+    expect(await capacity.read()).toBe(2)
+    const send = async () => {
+      throw new WalletError("withdraw.overNetworkMax")
+    }
+    await harness(atReview(), { capacity, send }).flow.submit()
+    await expect.poll(() => capacity.get()).toMatchObject({ status: "ready", value: 1 })
+  })
 })
 
 /** At the review of 20 DAI to RECIPIENT on Base in USDC, its bridge quote read. */
@@ -428,6 +452,36 @@ describe("openWithdrawFlow: bridge-out send", () => {
   })
 })
 
+describe("openWithdrawFlow: the gas share the review keeps", () => {
+  const TO = "10"
+  const [NONE, ONE_DOLLAR, SHARE] = GAS_CHIPS as [bigint, bigint, bigint]
+  /** Covers To, its fee at Standard and the share. */
+  const COVERED = { ...WALLET, main: { atomic: dai(TO) + DIRECT.fee!.floorAtomic + SHARE } }
+
+  it.each([
+    ["has ETH", true, NONE],
+    ["has none", false, ONE_DOLLAR],
+  ])("is the one the gas step fell back to, for a recipient who %s", (_case, hasEth, kept) => {
+    let priced: WithdrawQuotes = { ...QUOTES, gasOffered: true, hasEth }
+    const { flow, view } = harness(
+      {
+        ...withdrawInitial({ recipient: RECIPIENT, atAmount: true }, 1),
+        history: ["address", "amount", "gas"],
+        amount: { text: TO, side: "to", maxed: false },
+        gasAtomic: SHARE,
+      },
+      {},
+      () => priced,
+      COVERED,
+    )
+    expect(view()).toMatchObject({ chipAtomic: SHARE, overspent: false })
+    priced = { ...priced, offer: OFFER }
+    expect(view()).toMatchObject({ chipAtomic: kept, overspent: false })
+    flow.enterReview()
+    expect(view()).toMatchObject({ step: "review", gasAtomic: kept, overspent: false })
+  })
+})
+
 describe("openWithdrawFlow: solve", () => {
   it("solves From for a typed To by pricing each guess on the bridge", async () => {
     const initial: WithdrawState = {
@@ -447,16 +501,7 @@ describe("openWithdrawFlow: solve", () => {
     harness(
       { ...withdrawInitial({ recipient: RECIPIENT, atAmount: true }, 1), speed: "standard" },
       {},
-      () => ({
-        ...QUOTES,
-        offer: {
-          proverTip: dai("0.4"),
-          standardEtaSeconds: 1800,
-          tippedEtaSeconds: 480,
-          worstSpeedupSeconds: 1320,
-          measured: true,
-        },
-      }),
+      () => ({ ...QUOTES, offer: OFFER }),
     )
 
   it("solves a typed To again at the speed picked, pricing the direct fee at its tip", async () => {
@@ -472,16 +517,20 @@ describe("openWithdrawFlow: solve", () => {
       .toMatchObject({ from: dai("20.5"), fee: dai("0.5") })
   })
 
-  it("solves a direct To whose first guess falls under the new speed's fee", async () => {
-    const { flow } = atStandard()
-    flow.typed("0.2", "to")
+  it("solves a direct To typed before the screen has its fee", async () => {
+    const { flow } = harness(
+      withdrawInitial({ recipient: RECIPIENT, atAmount: true }, 1),
+      {},
+      () => ({
+        ...QUOTES,
+        swap: { status: "loading" },
+        gasless: { status: "loading" },
+        executor: undefined,
+      }),
+    )
+    flow.typed("20", "to")
     await expect
       .poll(() => flow.state.get().solve)
-      .toMatchObject({ from: dai("0.3"), fee: dai("0.1") })
-    // The guess at Standard's fee is 0.3, under Fast's 0.5.
-    flow.speed("faster")
-    await expect
-      .poll(() => flow.state.get().solve)
-      .toMatchObject({ from: dai("0.7"), fee: dai("0.5") })
+      .toMatchObject({ from: dai("20.1"), fee: dai("0.1") })
   })
 })

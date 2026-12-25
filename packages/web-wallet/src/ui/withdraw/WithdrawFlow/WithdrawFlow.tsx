@@ -81,6 +81,7 @@ import { OperationHandOff } from "../../operations/OperationHandOff/OperationHan
 import type { OperationHandOffHandle } from "../../operations/OperationHandOff/OperationHandOff"
 import { readValue } from "@obsidion/wallet-features/deposit/coinBalance"
 import { useTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
+import { useWithdrawalCapacity } from "@obsidion/wallet-features/flows/withdraw/useWithdrawalCapacity"
 import {
   bridgeAsk,
   GAS_CHIPS,
@@ -250,6 +251,7 @@ export function WithdrawFlow({
   ]
   const wallet = useStore(session.balances.view)
   const txAmountCap = useTxAmountCap(session)
+  const capacity = useWithdrawalCapacity(session)
   const saved = useSavedL1Wallets(Infinity)
   const swapReady = useSwapEscrowAvailable(session) === true
   const gasReady = useFreshAddressAvailable(session) === true
@@ -393,8 +395,9 @@ export function WithdrawFlow({
     offer: faster.offer,
     eta: faster.eta,
     speedLoading: faster.loading,
+    executor: useStore(page.activeExecutorTerms, readValue),
   }
-  const balance = { wallet, txAmountCap }
+  const balance = { wallet, txAmountCap, capacity }
   const asks = withdrawAsks(s, ctx, balance)
   const quoteArgs = { recipient: recipient ?? undefined, network: config.network }
   const quote = useSwapSimulation({ ...asks.swapAsk, ...quoteArgs, quotes: flow.swapQuote })
@@ -427,7 +430,6 @@ export function WithdrawFlow({
     swap: quote,
     gasless: gaslessSimulated,
     bridge: bridgeLookup,
-    executor: useStore(page.activeExecutorTerms, readValue),
   }
   const v = selectWithdrawQuote(s, quotes, balance)
   const { onL1, coin, fundsAtomic, receivedAtomic, toDecimals } = v

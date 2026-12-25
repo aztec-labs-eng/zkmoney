@@ -17,7 +17,6 @@ import {
   ACTIVE_SOURCE,
   type SwapKey,
   amountBucket,
-  routeFee,
   ETHERFI_PROVIDER,
   lapTimer,
 } from "@obsidion/front-core/headless"
@@ -49,6 +48,7 @@ import {
   bridgeKey,
   feeRoute,
   selectWithdrawQuote,
+  withdrawAsks,
   type Chosen,
   type WithdrawBalance,
   type WithdrawPlan,
@@ -94,11 +94,14 @@ export interface WithdrawFlowDeps {
   swapQuote: (key: SwapKey) => QueryEntry<SwapQuote>
   /** The active executor, whose fee prices the direct route. */
   executorTerms: QueryEntry<WithdrawalExecutor>
+  /** How many messages one withdrawal carries; null for a visitor. */
+  capacity: Pick<QueryEntry<number>, "refresh"> | null
 }
 
 /** The session a withdrawal screen runs in: a withdrawal's, with its page's bridge-out reads, L1 wallet and quotes. */
 export type WithdrawScreenSession = WithdrawSession & {
   auth: WithdrawFlowDeps["auth"]
+  withdrawalCapacity: WithdrawFlowDeps["capacity"]
   page: { chain: BridgeOutReads } & Pick<
     WithdrawFlowDeps,
     "l1Wallet" | "bridgeOutQuote" | "swapQuote"
@@ -247,6 +250,7 @@ export function withdrawFlowDeps(
     bridgeOutQuote: page.bridgeOutQuote,
     swapQuote: page.swapQuote,
     executorTerms: page.activeExecutorTerms,
+    capacity: session.withdrawalCapacity,
   }
 }
 
@@ -312,12 +316,6 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       if (!answer.quote) return undefined
       return { received: answer.quote.minReceived, fee: bridgeFee(from, answer.quote, toDecimals) }
     }
-    if (view.direct) {
-      // The last render priced the fee at the speed and route it showed, which may have moved since.
-      // Direct DAI lands From less the fee exactly, so a guess under the fee still solves.
-      const { floorAtomic: fee } = routeFee(pricedTip, await deps.executorTerms.read(signal))
-      return { received: from - fee, fee }
-    }
     const quote = await deps
       .swapQuote({
         source: ACTIVE_SOURCE,
@@ -331,7 +329,10 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
     return quote.estimate && { received: quote.estimate.amountOut, fee: quote.fee.floorAtomic }
   }
 
-  /** Re-prices From until what lands is within a cent of the typed To, at most twice. */
+  /**
+   * Solves From exactly for direct DAI. Swaps and bridge-outs try up to two prices to get within a
+   * cent of To.
+   */
   async function solveTo() {
     solving?.abort()
     const run = (solving = new AbortController())
@@ -342,6 +343,23 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
     }
   }
 
+  /** A direct withdrawal's From once the executor's fee is read: the view may not have it. */
+  async function solveDirect(signal: AbortSignal) {
+    let executor: WithdrawalExecutor
+    try {
+      executor = await deps.executorTerms.read(signal)
+    } catch (e) {
+      if (signal.aborted) return
+      throw e
+    }
+    if (signal.aborted) return
+    const { quotes, balance } = latest()
+    const { solved } = withdrawAsks(s(), { ...quotes, executor }, balance)
+    if (!solved) return
+    const { debitAtomic: from, feeAtomic: fee } = solved
+    dispatch({ type: "priced", solve: { from, tries: 0, fee } })
+  }
+
   async function solveGuesses(signal: AbortSignal) {
     const { quotes, balance } = latest()
     const view = selectWithdrawQuote(s(), quotes, balance)
@@ -349,6 +367,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
     if (s().amount.side !== "to" || !to) return
     let from = view.guessFrom(to)
     dispatch({ type: "priced", solve: { from, tries: 0, fee: view.feeAtomic } })
+    if (view.direct) return solveDirect(signal)
     for (let tries = 0; tries < 2; tries++) {
       let priced: Awaited<ReturnType<typeof price>>
       try {
@@ -357,7 +376,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
         if (signal.aborted) return
         throw e
       }
-      if (signal.aborted || !priced || (!view.direct && priced.received === 0n)) return
+      if (signal.aborted || !priced || priced.received === 0n) return
       const miss = to - priced.received
       // Stablecoins convert one to one; ETH at the rate the quote just gave.
       const missDai =
@@ -543,7 +562,8 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       dispatch({ type: "back" })
     },
     enterReview() {
-      dispatch({ type: "enterReview", feeAtomic: latest().view.reviewFeeAtomic })
+      const { reviewFeeAtomic: feeAtomic, chipAtomic: gasAtomic } = latest().view
+      dispatch({ type: "enterReview", feeAtomic, gasAtomic })
     },
     choose(chosen: Chosen, then?: WithdrawStep) {
       dispatch({ type: "choose", chosen, then })
@@ -678,12 +698,12 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
         outcome.finish()
         actionFailed(telemetry.event, context, e)
         const code = failureCodeOf(e)
-        // The review may have cached an outdated executor fee.
-        if (
-          plan.route.kind === "direct" &&
-          (code === "deposit.feeChanged" || code === "withdraw.bridgeBelowFloor")
-        )
-          deps.executorTerms.refresh()
+        // The review may have cached an outdated executor fee or capacity.
+        if (plan.route.kind === "direct") {
+          if (code === "deposit.feeChanged" || code === "withdraw.bridgeBelowFloor")
+            deps.executorTerms.refresh()
+          if (code === "withdraw.overNetworkMax") deps.capacity?.refresh()
+        }
         if (s().closed) return
         errors.report(e, context)
         dispatch({ type: "failed", code })
