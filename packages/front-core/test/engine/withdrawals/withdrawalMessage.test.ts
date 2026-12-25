@@ -12,7 +12,10 @@ import {
   withdrawalRecord,
   type WithdrawalBurnFields,
 } from "../../../src/engine/withdrawals/withdrawalRecord"
-import { withdrawalTransition } from "../../../src/engine/withdrawals/withdrawalTransition"
+import {
+  withdrawalTransition,
+  type WithdrawalPatch,
+} from "../../../src/engine/withdrawals/withdrawalTransition"
 
 const ID = `0x${"1d".repeat(32)}` as const
 const REQUEST = "0xfeed"
@@ -56,6 +59,16 @@ describe("withdrawalMessage", () => {
     const cleared = write(write(seeded, { finalizeTxHash: SENT }), { finalizeTxHash: undefined })
 
     expect(withdrawalMessage(cleared)).toEqual(withdrawalMessage(seeded))
+  })
+
+  it.each<[string, WithdrawalPatch]>([
+    ["an undefined list", { phase: seeded.phase, messages: undefined }],
+    ["a stale record", seeded as Pick<WithdrawalRecord, "phase">],
+  ])("keeps a newer manual release when a patch spreads %s", (_, fields) => {
+    const sent = write(seeded, { finalizeTxHash: SENT })
+    const patched = withdrawalTransition(sent, { type: "patch", fields }, 3_000)!
+
+    expect(withdrawalMessage(patched)).toEqual(withdrawalMessage(sent))
   })
 })
 

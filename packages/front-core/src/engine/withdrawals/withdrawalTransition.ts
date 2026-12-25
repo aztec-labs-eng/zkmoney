@@ -92,7 +92,8 @@ export function withdrawalTransition(
       const { message, ...fields } = event.fields
       if (epoch > 0 && (fields.reorgEpoch ?? 0) !== epoch) return undefined
       if (SETTLED_PHASES.has(record.phase) && fields.phase !== record.phase) return undefined
-      const patched = { ...record, ...fields, localId: record.localId }
+      // A record passed as `fields` carries the messages its writer read, not the stored ones.
+      const patched = { ...record, ...fields, localId: record.localId, messages: record.messages }
       return stampTerminal(withMessageFacts(patched, message), now)
     }
     case "mined":
