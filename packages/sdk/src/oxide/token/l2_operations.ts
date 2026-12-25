@@ -81,8 +81,9 @@ export type Operation =
     }
 
 /**
- * A copy of `operations` for a builder that reads them in its simulation and again in its final pass, so a change the
- * caller makes in between reaches neither the calls nor the finalization requests.
+ * A copy of `operations` for a builder that reads them in its simulation and again in its final
+ * pass, so a change the caller makes in between reaches neither the calls nor the finalization
+ * requests.
  */
 export function snapshotOperations(operations: Operation[]): Operation[] {
   return operations.map((op) =>

@@ -321,8 +321,8 @@ export async function planPayout(
 }
 
 /**
- * The terms every burn through a deployment's stablecoin withdrawal executor settles on. A caller that plans with them
- * and sends on the same ones shows the fee L1 takes.
+ * The terms every burn through a deployment's stablecoin withdrawal executor settles on. A caller
+ * that plans with them and sends on the same ones shows the fee L1 takes.
  */
 export interface WithdrawalSettlement {
   /** The L2 token whose burns settle here. */

@@ -57,7 +57,10 @@ export function withdrawalRecoveryChunks(op: WithdrawOperation): number {
   return chunkRecoveryData(data!).length
 }
 
-/** The token calls a batch makes, in the order the token runs them: its own and those its outer calls nest. */
+/**
+ * The token calls a batch makes, in the order the token runs them: its own and those its outer
+ * calls nest.
+ */
 export function tokenOperationsOf(operations: Operation[]): TokenOperationCall[] {
   return operations.flatMap((op) => (op.kind === "outerCall" ? op.withdrawals ?? [] : [op]))
 }

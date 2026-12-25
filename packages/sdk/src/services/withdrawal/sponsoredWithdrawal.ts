@@ -1,5 +1,5 @@
-// A direct DAI withdrawal as the messages it was planned in: how many one sponsored transaction carries, the terms they
-// settle on, and the one token call that burns them all.
+// A direct DAI withdrawal as the messages it was planned in: how many one sponsored transaction
+// carries, the terms they settle on, and the one token call that burns them all.
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
@@ -41,7 +41,9 @@ export interface WithdrawalMessage {
 /** A withdrawal has more messages than one sponsored transaction carries. */
 export class WithdrawalCapacityError extends Error {
   constructor(readonly messages: number, readonly capacity: number) {
-    super(`a withdrawal of ${messages} messages passes the ${capacity} one transaction carries`)
+    super(
+      `a withdrawal of ${messages} messages is over the ${capacity} that one sponsored transaction carries`,
+    )
     this.name = "WithdrawalCapacityError"
   }
 }
@@ -58,8 +60,8 @@ export class WithdrawalPayoutError extends Error {
 }
 
 /**
- * How many messages one sponsored withdrawal carries. Only a policy that sponsors any call takes the calls that hold
- * several, and a token from before `withdraw_batch` has none.
+ * How many messages one sponsored withdrawal carries. Only a policy that sponsors any call takes
+ * the calls that hold several, and a token from before `withdraw_batch` has none.
  */
 export function sponsoredWithdrawalCapacity(
   policy: ClaimFpcPolicy,
@@ -85,7 +87,7 @@ export async function readWithdrawalSettlement(
   return readStablecoinSettlement(wallet, service, tuple, options.l1)
 }
 
-/** The one token call that burns every message: `withdraw` for one, `withdraw_batch` for several. */
+/** The one token call that burns every message: `withdraw` for one, else `withdraw_batch`. */
 export function planSettledWithdrawal(
   settlement: WithdrawalSettlement,
   burn: {

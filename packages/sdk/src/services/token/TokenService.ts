@@ -1048,9 +1048,10 @@ export class TokenService extends ServiceContractBase {
   }
 
   /**
-   * The terms a direct DAI withdrawal settles on, read from the chain once: plan its messages with them and hand the same
-   * ones to {@link exitMessagesToL1Sponsored}. `withdrawal` is what the withdrawal would settle through on its own; any
-   * payout but DAI to its recipient throws `WithdrawalPayoutError`.
+   * The terms a direct DAI withdrawal settles on, read from the chain once: plan its messages with
+   * them and hand the same ones to {@link exitMessagesToL1Sponsored}. `withdrawal` is what the
+   * withdrawal would settle through on its own; any payout but DAI to its recipient throws
+   * `WithdrawalPayoutError`.
    */
   public withdrawalSettlement(withdrawal: WithdrawalOptions): Promise<WithdrawalSettlement> {
     return readWithdrawalSettlement(
@@ -1062,10 +1063,11 @@ export class TokenService extends ServiceContractBase {
   }
 
   /**
-   * One direct DAI withdrawal as the messages it was planned in, in one sponsored transaction under one signature:
-   * `[authorize_intents, withdraw | withdraw_batch, finalization requests, publish_da]`. L1 releases each message on its
-   * own. More messages than {@link sponsoredWithdrawalCapacity} throw `WithdrawalCapacityError` before the prompt.
-   * `amount` is what the withdrawal takes from the balance, every fee and tip included.
+   * One direct DAI withdrawal as the messages it was planned in, in one sponsored transaction under
+   * one signature: `[authorize_intents, withdraw | withdraw_batch, finalization requests,
+   * publish_da]`. L1 releases each message on its own. More messages than
+   * {@link sponsoredWithdrawalCapacity} throw `WithdrawalCapacityError` before the prompt. `amount`
+   * is what the withdrawal takes from the balance, every fee and tip included.
    */
   public async exitMessagesToL1Sponsored(
     l1Recipient: EthAddress,
@@ -1077,7 +1079,7 @@ export class TokenService extends ServiceContractBase {
       userAccount?: ObsidionAccount
       resolveSpendMetadata?: SpendMetadataResolver
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
-      /** Hears that the account signed, before anything is proven. A rejected prompt never gets here. */
+      /** Hears that the account signed, before anything is proven. Not called if it did not. */
       onAuthorized?: () => Promise<void>
       /** Hears the hash and every message's identity, in the order of `messages`. */
       onTxHash?: TxHashCallback
@@ -1141,7 +1143,10 @@ export class TokenService extends ServiceContractBase {
     return { ...sent, amount }
   }
 
-  /** Sends a sponsored batch its account has authorized: the enclave signs what the wallet simulates, then it is proven. */
+  /**
+   * Sends a sponsored batch its account has authorized: the enclave signs what the wallet
+   * simulates, then it is proven.
+   */
   private async sendAuthorizedBurn(
     sponsor: ClaimSponsorContext,
     user: AztecAddress,
@@ -1201,8 +1206,9 @@ export class TokenService extends ServiceContractBase {
   }
 
   /**
-   * The intent of a sponsored exit. The FPC dispatches the token's call, so the user authorizes {caller: FPC, action:
-   * that call}; its nonce salts the authwit hash, so exits with identical parameters never collide on the nullifier.
+   * The intent of a sponsored exit. The FPC dispatches the token's call, so the user authorizes
+   * {caller: FPC, action: that call}; its nonce salts the authwit hash, so exits with identical
+   * parameters never collide on the nullifier.
    */
   private sponsoredExitIntent(
     sponsor: Pick<ClaimSponsorContext, "fpcAddress">,

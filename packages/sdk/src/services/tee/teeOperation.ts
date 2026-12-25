@@ -225,10 +225,11 @@ export type OperationCallBuilder = (
 ) => ContractFunctionInteraction
 
 /**
- * The calls of one pass, one per operation. `tail` holds the unsigned interactions and then the finalization requests, one
- * call for each token call that withdraws: a `withdraw_batch` broadcasts all of its requests in that one. Throws unless
- * they cover every withdrawal. `finalizationData[k]` belongs to declared withdrawal `k`; the token reads its recovery
- * chunks from capsules, which every operation call carries.
+ * The calls of one pass, one per operation. `tail` holds the unsigned interactions and then the
+ * finalization requests, one call for each token call that withdraws: a `withdraw_batch` broadcasts
+ * all of its requests in that one. Throws unless they cover every withdrawal. `finalizationData[k]`
+ * belongs to declared withdrawal `k`; the token reads its recovery chunks from capsules, which
+ * every operation call carries.
  */
 export async function buildTeeBatchCalls(args: {
   tokenContract: Contract
@@ -264,7 +265,7 @@ export async function buildTeeBatchCalls(args: {
   return { operationCalls, tail: [...args.teeUnsignedInteractions, ...finalizationRequests] }
 }
 
-/** Throws unless the batch's withdrawals are wallet withdrawals whose recovery data fits in one tx. */
+/** Throws unless the batch's withdrawals are wallet withdrawals whose recovery fits in one tx. */
 export function assertTeeBatchWithdrawals(
   operations: Operation[],
   plainWithdrawal: PlainWithdrawalContext | undefined,

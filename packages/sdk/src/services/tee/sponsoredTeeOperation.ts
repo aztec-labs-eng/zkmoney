@@ -125,7 +125,7 @@ export interface SponsoredTeeOperationResult {
   }
 }
 
-/** Throws if a TEE batch of `calls` calls, `publish_da` included, is more than the FPC dispatches. */
+/** Throws if a TEE batch of `calls`, `publish_da` included, is more than the FPC dispatches. */
 function assertSponsoredCallBudget(calls: number): void {
   if (calls > MAX_SPONSORED_CALLS) {
     throw new Error(
@@ -135,8 +135,9 @@ function assertSponsoredCallBudget(calls: number): void {
 }
 
 /**
- * Throws unless a batch that authorizes and runs `operations` can be sent: its withdrawals leave their executor its
- * tips, one call broadcasts their requests, and the calls fit the FPC's budget. For a check before the account signs.
+ * Throws unless a batch that authorizes and runs `operations` can be sent: its withdrawals leave
+ * their executor its tips, one call broadcasts their requests, and the calls fit the FPC's budget.
+ * For a check before the account signs.
  */
 export async function assertSponsorable(
   args: Pick<
