@@ -8,7 +8,7 @@
  * `verifiedCeiling`, in base units, takes the published limit's place for a verified account when it
  * is above it (`liftedCeiling`). `capacity` is how many messages, each within the cap, the
  * withdrawal's transaction can carry; without it the withdrawal is one message. `withdrawalLimit`
- * puts them together, and every check here reads it.
+ * puts them together, and every withdrawal check here reads it.
  */
 import type { ErrorCode } from "@obsidion/core/errors"
 import { WalletError } from "@obsidion/core/errors"
@@ -79,8 +79,8 @@ const LIMIT_REFUSALS = {
 } as const satisfies Record<"withdrawal" | "link", Record<LimitProblem, ErrorCode>>
 
 /**
- * Why a withdrawal is refused, with the account's limit for its words. `protocol` carries no figure:
- * the account's limit is then more than the withdrawal can debit.
+ * Why a withdrawal is refused, with the account's limit for its words, to the cent as MAX takes it.
+ * `protocol` carries no figure: the account's limit is then more than the withdrawal can debit.
  */
 export function withdrawalLimitRefusal(
   problem: LimitProblem,
@@ -90,9 +90,9 @@ export function withdrawalLimitRefusal(
 ): WalletError {
   const code = LIMIT_REFUSALS[subject][problem]
   if (problem === "protocol") return new WalletError(code)
-  const limit = plainDecimal({ atomic: accountLimit(verifiedCeiling, decimals), decimals })
+  const atomic = floorToTypeable(accountLimit(verifiedCeiling, decimals), decimals)
   return new WalletError(code, undefined, {
-    data: { limit: formatPublicLimit(limit) },
+    data: { limit: formatPublicLimit(plainDecimal({ atomic, decimals })) },
   })
 }
 
