@@ -11,12 +11,12 @@
  */
 import { Fragment } from "react"
 import {
+  receivedFigure,
   releaseSent,
   swapWithdrawalAmounts,
   withdrawalOutput,
   withdrawalAmounts,
   withdrawalMessages,
-  withdrawalReceived,
   type BackupFee,
   type FundingRecovery,
   type WithdrawalMessageFields,
@@ -203,7 +203,7 @@ export function WithdrawalDetailModal({
   const txs = message && !others.length ? releaseTxs(message) : undefined
   const releases = releaseRows(record)
   const amounts = withdrawalAmounts(record)
-  const received = withdrawalReceived(record)
+  const received = record.phase === "done" ? receivedFigure(record) : undefined
   const swap = swapWithdrawalAmounts(record)
   const output = withdrawalOutput(record)
   const swapOption = output ? withdrawalReceiveAsset(output) : undefined
@@ -471,7 +471,7 @@ export function WithdrawalDetailModal({
             {showNet && (
               <>
                 <hr className="ww-divider" />
-                {/* What the releases paid, else the net the burn was planned to pay. */}
+                {/* What arrived, else the net the burn was planned to pay. */}
                 <DepositFact label={received ? copy.recipientReceived : copy.recipientReceives}>
                   <b>
                     {tokenAmount(

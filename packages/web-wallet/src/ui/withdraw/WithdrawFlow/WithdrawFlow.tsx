@@ -12,7 +12,7 @@ import {
   UNREAD,
   serviceStatus,
   isEtherfiCash,
-  withdrawalReceived,
+  receivedFigure,
   type EtherfiAddressVerdict,
 } from "@obsidion/front-core"
 import { useEnsAddress, useLookup, useStore } from "@obsidion/front-core/react"
@@ -1348,8 +1348,8 @@ export function WithdrawFlow({
     )
     const landed = (atomic: bigint, decimals: number) =>
       fmt(copy.done.coin, { received: shownAmount(atomic, decimals, p.coin), coin: sentLabel })
-    // Exact once the releases or the bridge's fill say what arrived; else the quote's estimate.
-    const received = record && withdrawalReceived(record)
+    // Exact once the record or the bridge's fill says what arrived; else the quote's estimate.
+    const received = record && receivedFigure(record)
     const paid = received && landed(received.atomic, received.decimals)
     const filled = record?.bridgeOut?.filledAmount
     const quoted = landed(p.receivedAtomic, p.receivedDecimals)

@@ -10,10 +10,10 @@ export type {
 
 export {
   ACROSS_INPUT_DECIMALS,
+  receivedFigure,
   swapWithdrawalAmounts,
   withdrawalOutput,
   withdrawalAmounts,
-  withdrawalReceived,
 } from "./withdrawalAmounts"
 export type { SwapWithdrawalAmounts, WithdrawalAmounts } from "./withdrawalAmounts"
 

@@ -4,7 +4,9 @@
  */
 import { describe, expect, it } from "vitest"
 import { formatUnits } from "viem"
+import type { ActivityItem } from "../../../src/engine/feed/feedRules"
 import type { MessageOutcome } from "../../../src/engine/withdrawals/withdrawalMessage"
+import { liftWithdrawal } from "../../../src/storageMigrations/withdrawalMessages"
 import { withdrawalAmounts } from "../../../src/core/services/bridge/withdrawalAmounts"
 import { only, paid, withdrawal, RECIPIENT } from "./csvFixtures"
 
@@ -19,9 +21,9 @@ const recovered = (outcome: typeof FIRST): MessageOutcome => ({
 const row = (outcomes: (MessageOutcome | undefined)[], extra = {}) =>
   only({ items: [withdrawal(extra, outcomes)] })!
 
+const { record: STORED } = withdrawal() as Extract<ActivityItem, { kind: "bridge.withdrawal" }>
 /** The whole burn, as a row with no payout to go by sends it. */
-const item = withdrawal()
-const BURNED = item.kind === "bridge.withdrawal" ? withdrawalAmounts(item.record).grossDisplay : ""
+const BURNED = withdrawalAmounts(STORED).grossDisplay
 const paidIn = (...outcomes: (typeof FIRST)[]) =>
   outcomes.reduce((sum, { payout }) => sum + BigInt(payout), 0n)
 
@@ -58,23 +60,27 @@ describe("a withdrawal of several releases", () => {
 })
 
 describe("a withdrawal of one release", () => {
-  it.each<[string, MessageOutcome | undefined]>([
-    ["nobody read", undefined],
-    ["only an older build summed", { kind: "unknown", payout: "4" }],
-  ])("sends the whole burn with no fee where its release is one %s", (_, outcome) => {
-    const { sent, fee } = row([outcome])
+  it("sends the payout an older build stored, with the rest of the burn as the fee", () => {
+    const { messages: _, ...burn } = STORED
+    const record = liftWithdrawal({ ...burn, receivedAmount: FIRST.payout, l1TxHash: "0x4e" })
+    const { sent, fee } = only({ items: [{ kind: "bridge.withdrawal", record }] })!
+    expect(sent?.amount).toBe(formatUnits(paidIn(FIRST), 18))
+    expect(Number(sent?.amount) + Number(fee?.amount)).toBe(Number(BURNED))
+  })
+
+  it("sends the whole burn with no fee where its record stores no payout", () => {
+    const { sent, fee } = row([undefined])
     expect(sent?.amount).toBe(BURNED)
     expect(fee).toBeUndefined()
   })
 
-  it("names the address its funds were recovered to, and sends the whole burn", () => {
-    const { sent, fee, counterparty, ethereumTxHash } = row([recovered(FIRST)], {
+  it("names the address its funds were recovered to, and what arrived there", () => {
+    const { sent, counterparty, ethereumTxHash } = row([recovered(FIRST)], {
       phase: "recovered",
       recoveryTarget: RECOVERY,
       recoveryTxHash: FIRST_TX,
     })
-    expect(sent?.amount).toBe(BURNED)
-    expect(fee).toBeUndefined()
+    expect(sent?.amount).toBe(formatUnits(paidIn(FIRST), 18))
     expect(counterparty?.address).toBe(RECOVERY)
     expect(ethereumTxHash).toBe(FIRST_TX)
   })

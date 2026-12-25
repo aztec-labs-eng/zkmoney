@@ -77,23 +77,37 @@ export interface WithdrawalReceived {
   decimals: number
 }
 
+type PaidWithdrawal = WithdrawalMessageFields &
+  Pick<WithdrawalRecord, "stablecoinPayout" | "tokenDecimals">
+
 /**
  * What L1 paid the record's recipient: the payouts of all its messages. Undefined unless a release's
  * receipt shows each one paid, so a planned amount, a recovered one, or one an older build summed
  * never counts as received. An escrow's withdrawal reaches its recipient in its leg, not here.
  */
-export function withdrawalReceived(
-  record: WithdrawalMessageFields & Pick<WithdrawalRecord, "stablecoinPayout" | "tokenDecimals">,
-): WithdrawalReceived | undefined {
+export function withdrawalReceived(record: PaidWithdrawal): WithdrawalReceived | undefined {
   const paid = withdrawalMessages(record).flatMap(({ outcome }) =>
     outcome?.kind === "paid" ? BigInt(outcome.payout) : [],
   )
   if (paid.length !== withdrawalMessages(record).length) return undefined
-  const { stablecoinPayout, tokenDecimals } = record
-  return {
-    atomic: paid.reduce((sum, amount) => sum + amount, 0n),
-    decimals: stablecoinPayout ? stablecoinPayoutDecimals(stablecoinPayout.output) : tokenDecimals,
-  }
+  return { atomic: paid.reduce((sum, amount) => sum + amount, 0n), decimals: paidDecimals(record) }
+}
+
+const paidDecimals = ({ stablecoinPayout, tokenDecimals }: PaidWithdrawal) =>
+  stablecoinPayout ? stablecoinPayoutDecimals(stablecoinPayout.output) : tokenDecimals
+
+/**
+ * The amount received that a withdrawal's screens and its CSV row name. A burn of one names the
+ * payout its record stores, even with no proof of whom it paid: an older build kept only the figure.
+ * A burn of several names one only where {@link withdrawalReceived} does.
+ */
+export function receivedFigure(record: PaidWithdrawal): WithdrawalReceived | undefined {
+  const [message, ...others] = withdrawalMessages(record)
+  if (others.length) return withdrawalReceived(record)
+  const payout = message?.outcome?.payout
+  return payout === undefined
+    ? undefined
+    : { atomic: BigInt(payout), decimals: paidDecimals(record) }
 }
 
 /** Swap-on-withdraw view of a record: the DAI deductions ahead of the swap, the escrow's swap

@@ -1,6 +1,6 @@
 /**
  * What a withdrawal's detail sheet and the withdraw status screen tell of its releases: a figure is
- * the recipient's only where the releases say they were paid it.
+ * the recipient's only where the record says they were paid it.
  */
 import { act, type ReactNode } from "react"
 import type { Root } from "react-dom/client"
@@ -70,6 +70,8 @@ const unread = (outcome?: MessageOutcome): WithdrawalMessage => ({
   released: true,
   outcome,
 })
+/** A release an older build stored: what it summed the payout to, with no outcome. */
+const summed = unread({ kind: "unknown", payout: String(PAYOUT * E18) })
 
 const burn = (
   messages: WithdrawalMessage[],
@@ -141,6 +143,7 @@ describe("the detail sheet", () => {
 
   it.each([
     ["one", [paid]],
+    ["one, stored by an older build,", [summed]],
     ["several", [paid, paidToo]],
   ])("names what the recipient received where the releases of %s say so", async (_, messages) => {
     await open(burn(messages))
@@ -150,8 +153,8 @@ describe("the detail sheet", () => {
 
   it.each<[string, WithdrawalMessage[]]>([
     ["nobody read its release", [unread()]],
-    ["an older build summed its release", [unread({ kind: "unknown", payout: String(E18) })]],
     ["one of several was not read", [paid, unread()]],
+    ["one of several has a payout with no outcome", [paid, summed]],
   ])("names only the planned net, not as received, where %s", async (_, messages) => {
     await open(burn(messages))
     expect(fact(sheetCopy.recipientReceived)).toBeUndefined()
@@ -240,6 +243,7 @@ describe("the withdraw status screen", () => {
 
   it.each([
     ["one", [paid]],
+    ["one, stored by an older build,", [summed]],
     ["several", [paid, paidToo]],
   ])("names what the releases of %s paid", async (_, messages) => {
     await open(burn(messages))
@@ -249,6 +253,7 @@ describe("the withdraw status screen", () => {
   it.each<[string, WithdrawalMessage[]]>([
     ["nobody read its release", [unread()]],
     ["one of several was not read", [paid, unread()]],
+    ["one of several has a payout with no outcome", [paid, summed]],
   ])("names the quote as an estimate where %s", async (_, messages) => {
     await open(burn(messages))
     const quote = planned(BigInt(messages.length))

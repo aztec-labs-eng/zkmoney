@@ -19,11 +19,7 @@ import { bridgeInPaying } from "../../../engine/deposits/bridgeIns"
 import { depositFunder } from "../../../engine/deposits/depositFunding"
 import type { BridgeInRecord } from "../crossChain/types"
 import type { WithdrawalRecord } from "../bridge/types"
-import {
-  withdrawalAmounts,
-  withdrawalOutput,
-  withdrawalReceived,
-} from "../bridge/withdrawalAmounts"
+import { receivedFigure, withdrawalAmounts, withdrawalOutput } from "../bridge/withdrawalAmounts"
 import { withdrawalMessages } from "../../../engine/withdrawals/withdrawalMessage"
 import type { HoldingPrice } from "../holdings/holdingFigures"
 import {
@@ -453,8 +449,8 @@ function money(atomic: bigint, decimals: number, currency: string): Money | unde
 
 /**
  * One row for the withdrawal, however many releases it took. It names an amount received, an address
- * or an L1 tx only where that is true of all of them, so the total sent stands without a fee where a
- * release has no payout to show, or paid another address.
+ * or an L1 tx only where that is true of all of them, so the total sent stands without a fee where
+ * one of several has no payout to show, or paid another address.
  */
 function withdrawalRow(record: WithdrawalRecord): ActivityCsvRow {
   const gross = withdrawalAmounts(record).grossAtomic
@@ -468,7 +464,7 @@ function withdrawalRow(record: WithdrawalRecord): ActivityCsvRow {
   const split = !recovered && outcomes.some((outcome) => outcome?.kind === "recovered")
   const [releaseTx, ...otherTxs] = new Set(outcomes.map((outcome) => outcome?.l1TxHash))
   // Only a direct withdrawal arrives in the burned token, so only its difference is a fee.
-  const received = withdrawalOutput(record) ? undefined : withdrawalReceived(record)?.atomic
+  const received = withdrawalOutput(record) ? undefined : receivedFigure(record)?.atomic
   return {
     timestampMs: record.endTime ?? record.startTime,
     type: WITHDRAWAL_TYPE[withdrawalKind(record)],
