@@ -1,9 +1,9 @@
 /**
  * The self-finalize exit in the browser: when no relayer has released a proven withdrawal, the user
  * submits its `OxidePortal.withdraw` call themselves, for one of its messages at a time: the
- * `ReleaseTarget` that {@link openRelease} chose as its exit opened. Nobody chooses the payee: the burn named the recipient before
- * it was ever signed. The call names who takes the relayer tip the burn offered, plus the
- * deployment's withdrawal subsidy: the channel's `target`.
+ * `ReleaseTarget` that {@link openRelease} chose as its exit opened. Nobody chooses the payee: the
+ * burn named the recipient before it was ever signed. The call names who takes the relayer tip the
+ * burn offered, plus the deployment's withdrawal subsidy: the channel's `target`.
  *
  * The sdk owns the calldata (`buildWithdrawFinalizationCall`), from the finalization request the
  * message kept or the burn's recovery events; this file supplies the browser collaborators — the

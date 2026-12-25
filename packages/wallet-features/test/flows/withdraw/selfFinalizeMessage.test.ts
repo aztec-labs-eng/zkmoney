@@ -42,7 +42,7 @@ const inTokens = (raw: bigint | string) => formatUnits(BigInt(raw), DECIMALS)
 type OnReplaced = NonNullable<Parameters<L1ExitChannel["waitForReceipt"]>[1]>
 
 /** A burn of `ids` past its delay, over a chain and an L1 wallet a test moves. */
-async function burnOf(ids: readonly Hex[]) {
+async function burnOf(ids: readonly Hex[], fields: Partial<WithdrawalRecord> = {}) {
   const backend = memoryBackend()
   const l1 = {
     /** The messages the portal reads released. */
@@ -154,6 +154,7 @@ async function burnOf(ids: readonly Hex[]) {
       amount: AMOUNTS[withdrawalId],
       released: false,
     })),
+    ...fields,
   }
   await wallet.store.create({ ...record, networkId: "0xnet" })
   return { ...wallet, backend, l1, open, total }
@@ -240,6 +241,11 @@ describe("opening the exit of a withdrawal of several messages", () => {
     wallet.l1.down = true
     await expect(wallet.exit()).rejects.toMatchObject({ code: "withdraw.releaseUnread" })
     expect(wallet.l1.woken).toBe(0)
+  })
+
+  it("leaves to a relayer those of a link's burn that kept no request", async () => {
+    const wallet = await burnOf([ID_1, ID_2], { source: "paylink" })
+    await expect(wallet.exit()).rejects.toMatchObject({ code: "withdraw.linkRelayerOnly" })
   })
 
   it("ends once L1 released them all, and has the tracker read that", async () => {
