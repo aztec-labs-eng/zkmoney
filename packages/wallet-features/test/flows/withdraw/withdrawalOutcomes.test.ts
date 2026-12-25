@@ -148,6 +148,16 @@ describe("an outcome a withdrawal ended without", () => {
     )
   })
 
+  it("is read behind newer ones that keep failing", async () => {
+    const burn = await endedUnread()
+    for (const [i, id] of (await fiveMore(burn)).entries()) {
+      burn.l1.txs.push(release(id, LATER + BigInt(i), releaseOf(id, usual)))
+      burn.l1.down.add(id)
+    }
+    await runSession(burn)
+    expect(outcomes(await burn.record())).toEqual([paidIn(TX_1)])
+  })
+
   it("is read behind newer ones that no later read can find", async () => {
     const burn = await endedUnread()
     await fiveMore(burn, { rebuilt: true, startTimeEstimated: true })

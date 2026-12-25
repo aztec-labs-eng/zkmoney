@@ -67,6 +67,8 @@ export function withdrawalOutcomes({ db, store, rails, now }: WithdrawalOutcomes
       .map((record) => record.localId)
       .join(),
   )
+  /** Tried this session, the longest ago first: they wait for those not tried, so none starves. */
+  const tried = new Set<string>()
   return task("withdrawalOutcomes", {
     needs: { rails },
     after: { historyAtHead: true },
@@ -77,10 +79,16 @@ export function withdrawalOutcomes({ db, store, rails, now }: WithdrawalOutcomes
       if (!rails) return
       await within(store.ready, "withdrawals", { signal })
       const since = now() - OUTCOMES_READ_FOR_MS
+      const order = [...tried]
       const due = store.list
         .get()
         .records.filter((record) => (record.endTime ?? 0) > since && unread(record).length)
+        .sort((a, b) => order.indexOf(a.localId) - order.indexOf(b.localId))
         .slice(0, READ_PER_RUN)
+      for (const { localId } of due) {
+        tried.delete(localId)
+        tried.add(localId)
+      }
 
       const read = async (record: WithdrawalRecord) => {
         const { spent, gasDelivered } = await readReleases(rails, record, unread(record))
