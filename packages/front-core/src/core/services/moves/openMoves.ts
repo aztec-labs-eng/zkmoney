@@ -12,7 +12,7 @@ import type {
 import { service, type Service } from "../../../engine/runtime/service"
 import type { ReadonlyStore } from "../../../engine/store/store"
 import { newWithdrawalLocalId } from "../../../engine/withdrawals/withdrawals"
-import { withdrawalMessage } from "../../../engine/withdrawals/withdrawalMessage"
+import { withdrawalMessageFacts } from "../../../engine/withdrawals/withdrawalMessage"
 import { moveAtHead, onRail, withInto, type MovesDeps } from "./settleMoves"
 import {
   railHoldings,
@@ -359,7 +359,8 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
           record.withdrawalLocalId === undefined
             ? undefined
             : await deps.withdrawals.get(record.withdrawalLocalId)
-        const withdrawalId = record.withdrawalId ?? (burn && withdrawalMessage(burn).withdrawalId)
+        const withdrawalId =
+          record.withdrawalId ?? (burn && withdrawalMessageFacts(burn).withdrawalId)
         const spent = async () =>
           withdrawalId !== undefined &&
           (await routes.withdrawalSpent(at.route, record.direction, withdrawalId))

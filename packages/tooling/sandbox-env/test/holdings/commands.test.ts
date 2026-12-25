@@ -4,7 +4,7 @@ import type { SkyEscrowHolding } from "@obsidion/core/oxide"
 import {
   bindRail,
   createWithdrawals,
-  withdrawalMessage,
+  withdrawalMessageFacts,
   memoryBackend,
   memoryStore,
   openDatabase,
@@ -82,7 +82,7 @@ async function world(listed: readonly string[] = [SKY], wrap = (a: MovesAccount)
   onTestFinished(() => session.close())
   const withdrawalId = async (move: MoveRecord) => {
     const burn = await withdrawals.get(move.withdrawalLocalId ?? "")
-    return move.withdrawalId ?? (burn && withdrawalMessage(burn).withdrawalId)
+    return move.withdrawalId ?? (burn && withdrawalMessageFacts(burn).withdrawalId)
   }
   /** Runs the move's route as a relayer would, then lets the session's tasks see it. */
   const relay = async (move: MoveRecord, assets: bigint, deposit: bigint) => {

@@ -97,17 +97,6 @@ export function readReleaseOutcome(
   if (!released) return { kind: "unknown" }
   const { executor, executionAmount } = released.args
 
-  const recovered = parseEventLogs({
-    abi: StablecoinWithdrawalExecutorAbi,
-    eventName: "Recovered",
-    logs,
-    args: { withdrawalId },
-  }).find((log) => isAddressEqual(log.address, executor))
-  if (recovered) {
-    const { recipient: beneficiary, amount } = recovered.args
-    return { kind: "recovered", beneficiary, amount }
-  }
-
   const previous = releases[at - 1]?.logIndex ?? -1
   const transfers = parseEventLogs({ abi: erc20Abi, eventName: "Transfer", logs })
     .filter(({ logIndex }) => logIndex > previous && logIndex < released.logIndex)
@@ -122,6 +111,31 @@ export function readReleaseOutcome(
     ),
   )
   if (!funding) return { kind: "unknown" }
+
+  // A recovery's payment is the last log before the release's own, and `Recovered` is the next one after it. That log
+  // proves nothing alone: anyone can call the multi-step executor's `recover` with a portal of their own and log one for
+  // any withdrawal. That executor charges no fee, so its recovery pays on the whole release.
+  const last = transfers.find(
+    ({ token, from, logIndex }) =>
+      logIndex === released.logIndex - 1 &&
+      isAddressEqual(token, asset) &&
+      isAddressEqual(from, executor),
+  )
+  const recovered =
+    last &&
+    (terms.executor !== "multiStep" || last.value === executionAmount) &&
+    parseEventLogs({
+      abi: StablecoinWithdrawalExecutorAbi,
+      eventName: "Recovered",
+      logs,
+      args: { withdrawalId, recipient: last.to },
+    }).some(
+      ({ address, logIndex, args }) =>
+        isAddressEqual(address, executor) &&
+        logIndex === released.logIndex + 1 &&
+        args.amount === last.value,
+    )
+  if (recovered) return { kind: "recovered", beneficiary: last.to, amount: last.value }
 
   const paid = transfers.filter(
     ({ token, logIndex }) => logIndex > funding.logIndex && isAddressEqual(token, terms.token),

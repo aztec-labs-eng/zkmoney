@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest"
 import { canSelfFinalizeWithdrawal } from "../../src/core/services/bridge/withdrawalPhases"
 import { openDatabase } from "../../src/engine/store/database"
 import { memoryBackend, type MemoryBackend } from "../../src/engine/store/memoryBackend"
-import { withdrawalMessage } from "../../src/engine/withdrawals/withdrawalMessage"
+import { withdrawalMessageFacts } from "../../src/engine/withdrawals/withdrawalMessage"
 import { createWithdrawals, storedWithdrawals } from "../../src/engine/withdrawals/withdrawals"
 import { convertRetiredMoves } from "../../src/storageMigrations/savingsMoves"
 import { KEY_WITHDRAWALS } from "../../src/storageMigrations/withdrawals"
@@ -137,15 +137,19 @@ describe("a withdrawal of one message, after a rollback", () => {
     ])
   })
 
-  it("takes the older build's demotion and the message it bound instead", async () => {
-    const manualRelease = { hash: SENT, state: "succeeded" }
-    const backend = await saved({ messageHash: ATTESTED, manualRelease })
-    const rebound = { phase: "awaiting_proven", withdrawalId: hash("2d"), reorgEpoch: 1 }
-    olderWrites(backend, { ...rebound, finalizeTxHash: undefined })
-    const { phase, messages } = await read(backend)
-    expect(phase).toBe("awaiting_proven")
-    expect(messages).toEqual([{ ...UNRELEASED, withdrawalId: hash("2d"), released: false }])
-  })
+  it.each(["succeeded", "pending", "failed"])(
+    "takes the older build's demotion and the message it bound instead of one with a %s release",
+    async (state) => {
+      const manualRelease = { hash: SENT, state }
+      const backend = await saved({ messageHash: ATTESTED, manualRelease })
+      const rebound = { phase: "awaiting_proven", withdrawalId: hash("2d"), reorgEpoch: 1 }
+      olderWrites(backend, { ...rebound, finalizeTxHash: undefined })
+      const { phase, messages } = await read(backend)
+      const { withdrawalId } = rebound
+      expect(phase).toBe(rebound.phase)
+      expect(messages).toEqual([{ ...UNRELEASED, withdrawalId, released: false }])
+    },
+  )
 
   it("offers the retry in the older build while a manual release is pending", async () => {
     const manualRelease = { hash: SENT, state: "pending" }
@@ -156,7 +160,7 @@ describe("a withdrawal of one message, after a rollback", () => {
 
     // The pending one reverted, and the older build's retry succeeded.
     olderWrites(backend, { finalizeTxHash: RELEASE })
-    expect(withdrawalMessage(await read(backend)).finalizeTxHash).toBe(RELEASE)
+    expect(withdrawalMessageFacts(await read(backend)).finalizeTxHash).toBe(RELEASE)
   })
 })
 
@@ -191,8 +195,12 @@ it("keeps each of several messages, and refuses to read them as one", async () =
     { amount: "4000000", withdrawalId: hash("2d"), released: false },
   ]
   const backend = await saved(...several)
+  const listed = { ...WAITING, withdrawalId: undefined, finalizationRequest: undefined }
+  expect(older(backend)).toEqual(listed)
   await store(backend).apply("w1", { type: "unspent" })
   const record = await read(backend)
   expect(record.messages).toEqual(several.map((m) => ({ finalizationRequest: "0xfeed", ...m })))
-  expect(() => withdrawalMessage(record)).toThrow(expect.objectContaining({ code: "invariant" }))
+  expect(() => withdrawalMessageFacts(record)).toThrow(
+    expect.objectContaining({ code: "invariant" }),
+  )
 })

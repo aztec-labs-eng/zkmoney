@@ -8,7 +8,7 @@ import type { WithdrawalRecord } from "../core/services/bridge/types"
 import { decodeRecord, encodeRecord } from "../engine/store/persistentStore"
 import {
   RELEASED_PHASES,
-  withdrawalMessage,
+  withdrawalMessageFacts,
   withdrawalMessages,
   withMessageFacts,
   type WithdrawalMessageFacts,
@@ -20,13 +20,8 @@ export type StoredWithdrawal = Omit<WithdrawalRecord, keyof WithdrawalMessageFie
   WithdrawalMessageFacts &
   Partial<WithdrawalMessageFields>
 
-/**
- * The one read of a stored withdrawal. An older build changes only the older fields of a one-message
- * record and keeps the list it does not know, so those fields win. What it cannot say stays on the
- * message: a manual release still pending, or one that failed. It follows only the first of several
- * messages and settles the record on that one's release, so such a record waits on L1 again.
- */
-export function liftWithdrawal(stored: StoredWithdrawal): WithdrawalRecord {
+/** A record without the older fields, and the facts of one message they hold. */
+function splitFacts(stored: StoredWithdrawal) {
   const {
     withdrawalId,
     finalizationRequest,
@@ -34,31 +29,46 @@ export function liftWithdrawal(stored: StoredWithdrawal): WithdrawalRecord {
     releasedIn,
     receivedAmount,
     finalizeTxHash,
-    messages = [{ released: false }],
-    ...burn
+    ...rest
   } = stored
-  const record = { ...burn, messages }
-  if (messages.length !== 1) {
-    if (!RELEASED_PHASES.has(record.phase) || messages.every((m) => m.released)) return record
-    const { endTime: _end, recoveryTxHash: _tx, recoveryTarget: _target, ...waiting } = record
-    return { ...waiting, phase: "finalizing_l1" }
-  }
-  const release = { l1TxHash, releasedIn, receivedAmount }
-  return withMessageFacts(record, { withdrawalId, finalizationRequest, ...release, finalizeTxHash })
+  const release = { l1TxHash, releasedIn, receivedAmount, finalizeTxHash }
+  const facts: WithdrawalMessageFacts = { withdrawalId, finalizationRequest, ...release }
+  return { rest, facts }
+}
+
+/**
+ * The one read of a stored withdrawal. An older build changes only the older fields of a one-message
+ * record and keeps the list it does not know, so those fields win. What it cannot say stays on the
+ * message while its withdrawal ID does: a manual release still pending, or one that failed. It
+ * follows only the first of several messages and settles the record on that one's release, so such a
+ * record waits on L1 again.
+ */
+export function liftWithdrawal(stored: StoredWithdrawal): WithdrawalRecord {
+  const { rest, facts } = splitFacts(stored)
+  const { messages = [{ released: false }] } = rest
+  const record = { ...rest, messages }
+  if (messages.length === 1) return withMessageFacts(record, facts)
+  if (!RELEASED_PHASES.has(record.phase) || messages.every((m) => m.released)) return record
+  const { endTime: _end, recoveryTxHash: _tx, recoveryTarget: _target, ...waiting } = record
+  return { ...waiting, phase: "finalizing_l1" }
 }
 
 /** The store's `decode`. */
 export const decodeWithdrawal = (raw: string): WithdrawalRecord =>
   liftWithdrawal(decodeRecord(raw) as StoredWithdrawal)
 
-/** The store's `encode`. An older build cannot read a record of several messages. */
+/**
+ * The store's `encode`. An older build cannot read a record of several messages, so that one is
+ * stored without the older fields.
+ */
 export function encodeWithdrawal(record: WithdrawalRecord): string {
-  const { messages, ...burn } = record
-  if (withdrawalMessages(record).length !== 1) return encodeRecord(record)
+  const { rest } = splitFacts(record)
+  const messages = withdrawalMessages(record)
+  if (messages.length !== 1) return encodeRecord(rest)
   const { outcome } = messages[0]
   const recovery = outcome?.kind === "recovered" && {
     recoveryTxHash: outcome.l1TxHash,
     recoveryTarget: outcome.beneficiary,
   }
-  return encodeRecord({ ...burn, ...withdrawalMessage(record), ...recovery, messages })
+  return encodeRecord({ ...rest, ...withdrawalMessageFacts(record), ...recovery })
 }

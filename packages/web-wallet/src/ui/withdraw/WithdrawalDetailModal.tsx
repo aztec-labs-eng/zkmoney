@@ -12,7 +12,7 @@ import {
   swapWithdrawalAmounts,
   withdrawalOutput,
   withdrawalAmounts,
-  withdrawalMessage,
+  withdrawalMessageFacts,
   type BackupFee,
   type FundingRecovery,
   type WithdrawalMessageFields,
@@ -96,7 +96,11 @@ export function withdrawalStatus(
     return { ...status, label: WITHDRAWAL_PHASE_COPY.submitting.proving ?? status.label }
   }
   const { phase, messages } = record
-  if (phase === "finalizing_l1" && messages && withdrawalMessage({ messages }).finalizeTxHash) {
+  if (
+    phase === "finalizing_l1" &&
+    messages &&
+    withdrawalMessageFacts({ messages }).finalizeTxHash
+  ) {
     return { ...status, label: copy.waiting.finalization }
   }
   // The shared table names Ethereum; a bridge-out is released toward its destination.
@@ -180,7 +184,7 @@ export function WithdrawalDetailModal({
   const held = fee && backupHold(fee, record.tokenDecimals)
   const deposited = recovery?.deposited
   const recoveryTx = recovery?.recoveryTxHash
-  const { l1TxHash, finalizeTxHash } = withdrawalMessage(record)
+  const { l1TxHash, finalizeTxHash } = withdrawalMessageFacts(record)
   const amounts = withdrawalAmounts(record)
   const swap = swapWithdrawalAmounts(record)
   const output = withdrawalOutput(record)

@@ -20,7 +20,7 @@ import { createMoveStore } from "../../../src/engine/moves/moves"
 import type { MoveRecord } from "../../../src/engine/moves/moveTransition"
 import { fixed } from "../../../src/engine/runtime/service"
 import { memoryStore } from "../../../src/engine/store/store"
-import { withdrawalMessage } from "../../../src/engine/withdrawals/withdrawalMessage"
+import { withdrawalMessageFacts } from "../../../src/engine/withdrawals/withdrawalMessage"
 import { createWithdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import {
   DAI_PORTAL,
@@ -143,7 +143,7 @@ export async function moveWorld(opts: WorldOptions = {}) {
     /** The move's withdrawal id, as its burn's record holds it. */
     withdrawalId: async (move: MoveRecord) => {
       const burn = await withdrawals.get(move.withdrawalLocalId ?? "")
-      return move.withdrawalId ?? (burn && withdrawalMessage(burn).withdrawalId)
+      return move.withdrawalId ?? (burn && withdrawalMessageFacts(burn).withdrawalId)
     },
   }
 }

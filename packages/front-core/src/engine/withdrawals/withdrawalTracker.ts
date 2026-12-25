@@ -78,7 +78,11 @@ import type {
   WithdrawalPhase,
   WithdrawalRecord,
 } from "../../core/services/bridge/types"
-import { withdrawalMessage, withdrawalMessages, type MessageOutcome } from "./withdrawalMessage"
+import {
+  withdrawalMessageFacts,
+  withdrawalMessages,
+  type MessageOutcome,
+} from "./withdrawalMessage"
 import { burnSeen, type BurnSeen } from "./withdrawalMessageEvents"
 import {
   droppedMayLand,
@@ -307,7 +311,7 @@ export function withdrawalStepper(
   const keepOutcome = (record: WithdrawalRecord, found: Omit<MessageOutcome, "kind">) =>
     store.apply(record.l2TxHash!, {
       type: "messageOutcome",
-      withdrawalId: withdrawalMessage(record).withdrawalId,
+      withdrawalId: withdrawalMessageFacts(record).withdrawalId,
       outcome: { kind: "unknown", ...found },
       ...burnSeen(record),
     })
@@ -377,7 +381,7 @@ export function withdrawalStepper(
       }
     }
 
-    if (!withdrawalMessage(record).withdrawalId) {
+    if (!withdrawalMessageFacts(record).withdrawalId) {
       // Burn effect not yet indexed (or transient RPC): the throw defers the rest of the step to
       // the next pass.
       const [withdrawal] = await withdrawalIds(node, txHash, AztecAddress.fromStringUnsafe(l2Token))
@@ -417,7 +421,7 @@ export function withdrawalStepper(
     }
 
     if (record.phase === "finalizing_l1") {
-      const withdrawalId = withdrawalMessage(record).withdrawalId!
+      const withdrawalId = withdrawalMessageFacts(record).withdrawalId!
       // Saved before the reads below, which can fail: no reorg may take back what L1 released.
       if (!withdrawalMessages(record)[0].released) {
         if (!(await reader.isSpent(withdrawalId))) {
@@ -552,7 +556,7 @@ export function withdrawalStepper(
 
   /** Where the record's release logged, read from its tx. */
   const readRelease = async (record: WithdrawalRecord): Promise<L1LogPosition | undefined> => {
-    const { l1TxHash, withdrawalId } = withdrawalMessage(record)
+    const { l1TxHash, withdrawalId } = withdrawalMessageFacts(record)
     if (!l1TxHash || !withdrawalId) return undefined
     return bindingsFor(record).reader.releaseIn?.(l1TxHash, withdrawalId)
   }

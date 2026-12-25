@@ -20,7 +20,7 @@ import { skyEscrow } from "./skyEscrowLeg"
 import { swapEscrow } from "./swapEscrowLeg"
 import type { WithdrawalRecord } from "./types"
 import {
-  withdrawalMessage,
+  withdrawalMessageFacts,
   type WithdrawalMessageFields,
 } from "../../../engine/withdrawals/withdrawalMessage"
 
@@ -103,7 +103,7 @@ export function escrowRunPayee(leg: EscrowLeg): Address {
 
 /** Where the record's release logged, when the tracker has read it. */
 export function escrowRelease(record: WithdrawalMessageFields): L1LogPosition | undefined {
-  const at = withdrawalMessage(record).releasedIn
+  const at = withdrawalMessageFacts(record).releasedIn
   return at && { blockNumber: BigInt(at.blockNumber), logIndex: at.logIndex }
 }
 

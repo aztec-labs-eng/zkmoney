@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { SWAP_STUCK_THRESHOLD_MS } from "../../../src/core/services/bridge/withdrawalPhases"
-import { withdrawalMessage } from "../../../src/engine/withdrawals/withdrawalMessage"
+import { withdrawalMessageFacts } from "../../../src/engine/withdrawals/withdrawalMessage"
 import { WITHDRAWAL_SUBMIT_TIMEOUT_MS } from "../../../src/engine/withdrawals/withdrawals"
 import { moveExitOffer } from "../../../src/engine/feed/feedRules"
 import type { MovesAccount } from "../../../src/core/services/moves/types"
@@ -68,7 +68,7 @@ describe("replayPass", () => {
       direction: "in",
       amount: 100n,
       nonce: made.nonce,
-      withdrawalId: withdrawalMessage(burn!).withdrawalId,
+      withdrawalId: withdrawalMessageFacts(burn!).withdrawalId,
       replayedFrom: burn?.l2TxHash,
       startTime: fresh.clock.now,
       escrow: made.rail === "skyEscrow" ? made.escrow : undefined,

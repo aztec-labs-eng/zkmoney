@@ -24,7 +24,7 @@ import {
   canSelfExecuteSwap,
   SWAP_STUCK_THRESHOLD_MS,
 } from "../../../src/core/services/bridge/withdrawalPhases"
-import { withdrawalMessage } from "../../../src/engine/withdrawals/withdrawalMessage"
+import { withdrawalMessageFacts } from "../../../src/engine/withdrawals/withdrawalMessage"
 import {
   withdrawalRecord,
   type WithdrawalBurnFields,
@@ -230,7 +230,7 @@ describe("the escrow run a withdrawal follows", () => {
         phase: "bridging",
         swapExecuteTxHash: RUN.txHash,
       })
-      expect(withdrawalMessage(await get()).releasedIn).toEqual(RELEASED_IN)
+      expect(withdrawalMessageFacts(await get()).releasedIn).toEqual(RELEASED_IN)
 
       const fill = `0x${"f2".repeat(32)}` as Hex
       reports.set(RUN.txHash, { status: "filled", fillTxHash: fill })
@@ -285,7 +285,7 @@ describe("the escrow run a withdrawal follows", () => {
       phase: "recoverable",
       swapExecuteTxHash: RUN.txHash,
     })
-    expect(withdrawalMessage(upgraded).releasedIn).toEqual(RELEASED_IN)
+    expect(withdrawalMessageFacts(upgraded).releasedIn).toEqual(RELEASED_IN)
     expect(canRecoverSwap(upgraded)).toBe(true)
   })
 
@@ -311,7 +311,7 @@ describe("the escrow run a withdrawal follows", () => {
     const upgraded = await get()
     expect(upgraded.phase).toBe("swapping")
     expect(upgraded.swapExecuteTxHash).toBeUndefined()
-    expect(withdrawalMessage(upgraded).releasedIn).toEqual(RELEASED_IN)
+    expect(withdrawalMessageFacts(upgraded).releasedIn).toEqual(RELEASED_IN)
     expect(canSelfExecuteSwap(upgraded, Date.now() + SWAP_STUCK_THRESHOLD_MS + 1)).toBe(true)
   })
 
@@ -337,7 +337,7 @@ describe("the escrow run a withdrawal follows", () => {
       phase: "done",
       swapExecuteTxHash: RUN.txHash,
     })
-    expect(withdrawalMessage(await get()).releasedIn).toEqual(RELEASED_IN)
+    expect(withdrawalMessageFacts(await get()).releasedIn).toEqual(RELEASED_IN)
   })
 
   it.each(ON_BOTH_DEVICES)(

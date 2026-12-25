@@ -234,7 +234,34 @@ describe("readReleaseOutcome", () => {
     expect(read(receipt, termsOf(), OTHER_ID)).toEqual({ kind: "paid", amount: PAYOUT })
   })
 
-  const direct = MULTI_STEP_PAYOUT / 2n
+  it("names who a recovered multi-step release paid, whatever else is logged as its recovery", () => {
+    const beneficiary = addressOf("c3")
+    const receipt = receiptOf(
+      recovered(ID, addressOf("d4"), EXECUTED),
+      ...releaseOf(ID, [transfer(EXECUTOR, beneficiary, EXECUTED)], { fee: [] }),
+      recovered(ID, beneficiary, EXECUTED),
+      recovered(ID, addressOf("d4"), EXECUTED),
+    )
+    expect(read(receipt, MULTI_STEP)).toEqual({ kind: "recovered", beneficiary, amount: EXECUTED })
+  })
+
+  const throughAdapter = [
+    transfer(EXECUTOR, ADAPTER, EXECUTED),
+    transfer(ADAPTER, RECIPIENT, EXECUTED),
+  ]
+  const direct = [tipTo(RELAYER), transfer(EXECUTOR, RECIPIENT, MULTI_STEP_PAYOUT)]
+  it.each([
+    { names: "an address it never paid", to: addressOf("d4"), run: direct },
+    { names: "its recipient, for all but the tip", to: RECIPIENT, run: direct },
+    { names: "the adapter it paid first", to: ADAPTER, run: throughAdapter, untipped: true },
+  ])("reads a multi-step payout beside a forged recovery to $names", ({ to, run, untipped }) => {
+    const amount = untipped ? EXECUTED : MULTI_STEP_PAYOUT
+    const receipt = receiptOf(...releaseOf(ID, run, { fee: [] }), recovered(ID, to, amount))
+    const terms = untipped ? { ...MULTI_STEP, relayerTip: 0n } : MULTI_STEP
+    expect(read(receipt, terms)).toEqual({ kind: "paid", amount })
+  })
+
+  const half = MULTI_STEP_PAYOUT / 2n
   it.each([
     { why: "there is no receipt", receipt: undefined },
     {
@@ -274,9 +301,9 @@ describe("readReleaseOutcome", () => {
           ID,
           [
             tipTo(RELAYER),
-            transfer(EXECUTOR, RECIPIENT, direct),
-            transfer(EXECUTOR, ADAPTER, MULTI_STEP_PAYOUT - direct),
-            transfer(ADAPTER, RECIPIENT, MULTI_STEP_PAYOUT - direct),
+            transfer(EXECUTOR, RECIPIENT, half),
+            transfer(EXECUTOR, ADAPTER, MULTI_STEP_PAYOUT - half),
+            transfer(ADAPTER, RECIPIENT, MULTI_STEP_PAYOUT - half),
           ],
           { fee: [] },
         ),
