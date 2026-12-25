@@ -13,8 +13,8 @@ export interface WithdrawalCeilingReads {
 }
 
 /**
- * The most a verified account's withdrawal may debit, base units of Main's token: its tier's limit,
- * the same for a withdrawal as for a deposit. Undefined where the published limit applies.
+ * The account limit of a verified account's withdrawal, base units of Main's token: its tier's, the
+ * same as for a deposit. Undefined where the published limit applies.
  */
 export function selectWithdrawalCeiling({
   standing,
