@@ -3,16 +3,20 @@
  * card whose Status row names the leg the tracker is on and flips to Paid when the L1 release
  * lands, or, for a backup passkey funding whose attempt stopped, names its recovery instead. A
  * backup passkey fee leads with the fee and any hold, and folds the chain facts away. The sheet
- * stays open on the live store row, so the status updates as phases advance.
+ * stays open on the live store row, so the status updates as phases advance. A burn that sent L1
+ * several messages lists what became of each release in a card of its own.
  *
  * The re-check and the exit it offers are the row's own, handed back so one owner drives the chain
  * watcher and the exit handoff.
  */
+import { Fragment } from "react"
 import {
+  releaseSent,
   swapWithdrawalAmounts,
   withdrawalOutput,
   withdrawalAmounts,
-  withdrawalMessageFacts,
+  withdrawalMessages,
+  withdrawalReceived,
   type BackupFee,
   type FundingRecovery,
   type WithdrawalMessageFields,
@@ -20,8 +24,14 @@ import {
   withdrawalWait,
 } from "@obsidion/front-core"
 import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
+import {
+  recoveredShare,
+  releaseRows,
+  releaseTxs,
+  type ReleaseState,
+} from "@obsidion/wallet-features/flows/withdraw/withdrawalReleases"
 import { displayTokenSymbol } from "@obsidion/core/constants"
-import { formatUnits } from "viem"
+import { formatUnits, type Hex } from "viem"
 import {
   GradientText,
   Icon,
@@ -71,6 +81,14 @@ const PHASE_BADGE: Record<WithdrawalRecord["phase"], StatusBadgeStyle> = {
   failed: "failed",
 }
 
+/** `released` draws no check: nothing says the recipient was paid. */
+const RELEASE_BADGE: Record<ReleaseState, StatusBadgeStyle> = {
+  releasing: PHASE_BADGE.finalizing_l1,
+  released: "cancelled",
+  paid: PHASE_BADGE.done,
+  recovered: PHASE_BADGE.recovered,
+}
+
 /** The phases a withdrawal spends releasing its burn on Ethereum. */
 const RELEASING_PHASES: ReadonlySet<WithdrawalRecord["phase"]> = new Set([
   "l2_mined",
@@ -96,11 +114,7 @@ export function withdrawalStatus(
     return { ...status, label: WITHDRAWAL_PHASE_COPY.submitting.proving ?? status.label }
   }
   const { phase, messages } = record
-  if (
-    phase === "finalizing_l1" &&
-    messages &&
-    withdrawalMessageFacts({ messages }).finalizeTxHash
-  ) {
+  if (phase === "finalizing_l1" && messages && releaseSent({ messages })) {
     return { ...status, label: copy.waiting.finalization }
   }
   // The shared table names Ethereum; a bridge-out is released toward its destination.
@@ -184,8 +198,12 @@ export function WithdrawalDetailModal({
   const held = fee && backupHold(fee, record.tokenDecimals)
   const deposited = recovery?.deposited
   const recoveryTx = recovery?.recoveryTxHash
-  const { l1TxHash, finalizeTxHash } = withdrawalMessageFacts(record)
+  const [message, ...others] = withdrawalMessages(record)
+  // The txs of a burn's one release are facts of the withdrawal; several are listed on their own.
+  const txs = message && !others.length ? releaseTxs(message) : undefined
+  const releases = releaseRows(record)
   const amounts = withdrawalAmounts(record)
+  const received = withdrawalReceived(record)
   const swap = swapWithdrawalAmounts(record)
   const output = withdrawalOutput(record)
   const swapOption = output ? withdrawalReceiveAsset(output) : undefined
@@ -215,11 +233,13 @@ export function WithdrawalDetailModal({
     amounts.feeKnown &&
     amounts.netAtomic > 0n &&
     !unpaid
+  // A net part of which a recovery took is not the recipient's.
+  const showNet = showBreakdown && !recoveredShare(record)
   const showMigration = migration && migration.netAtomic > 0n && !unpaid
   const showSwapFee = swap && swap.feeKnown && swap.swapInputAtomic > 0n && !unpaid
   const estimate = !unpaid ? swap?.estimate : undefined
   const { bridgeOut } = record
-  const recipientLabel = record.phase === "done" ? copy.recipientReceived : copy.recipientReceives
+  const swapLabel = record.phase === "done" ? copy.recipientReceived : copy.recipientReceives
   // A bridge-out's recipient is on the destination chain, so its own explorer shows it.
   const recipientUrl = bridgeOut
     ? originAddressUrl(bridgeOut.chainId, record.recipient)
@@ -299,11 +319,11 @@ export function WithdrawalDetailModal({
       </DepositFact>
     </>
   )
+  const l1TxFact = (label: string, hash?: Hex) =>
+    hash && <DepositHashFact label={label} hash={hash} url={l1TxUrl(hash)} />
   const hashFacts = (
     <>
-      {l1TxHash && (
-        <DepositHashFact label={copy.facts.l1Tx} hash={l1TxHash} url={l1TxUrl(l1TxHash)} />
-      )}
+      {l1TxFact(copy.facts.l1Tx, txs?.l1TxHash)}
       {recoveryTx && (
         <DepositHashFact
           label={backupFunding.recovery.recoveryTx}
@@ -311,13 +331,7 @@ export function WithdrawalDetailModal({
           url={l1TxUrl(recoveryTx)}
         />
       )}
-      {finalizeTxHash && (
-        <DepositHashFact
-          label={copy.facts.finalizationTx}
-          hash={finalizeTxHash}
-          url={l1TxUrl(finalizeTxHash)}
-        />
-      )}
+      {l1TxFact(copy.facts.finalizationTx, txs?.userTxHash)}
       {record.swapExecuteTxHash && (
         <DepositHashFact
           label={copy.facts.swapTx}
@@ -454,12 +468,18 @@ export function WithdrawalDetailModal({
               </DepositFact>
             )}
             {hashFacts}
-            {showBreakdown && (
+            {showNet && (
               <>
                 <hr className="ww-divider" />
-                <DepositFact label={recipientLabel}>
+                {/* What the releases paid, else the net the burn was planned to pay. */}
+                <DepositFact label={received ? copy.recipientReceived : copy.recipientReceives}>
                   <b>
-                    {tokenAmount(amounts.netDisplay)} {burnedSymbol}
+                    {tokenAmount(
+                      received
+                        ? formatUnits(received.atomic, received.decimals)
+                        : amounts.netDisplay,
+                    )}{" "}
+                    {burnedSymbol}
                   </b>
                 </DepositFact>
               </>
@@ -479,7 +499,7 @@ export function WithdrawalDetailModal({
                 <DepositFact
                   label={
                     !bridgeOut
-                      ? recipientLabel
+                      ? swapLabel
                       : bridgeOut.filledAmount
                       ? copy.recipientReceived
                       : copy.minimumReceived
@@ -494,6 +514,32 @@ export function WithdrawalDetailModal({
           </>
         )}
       </div>
+
+      {releases.length > 0 && (
+        <div className="ww-sheet__facts" data-testid="withdrawal-releases">
+          {releases.map((release, i) => (
+            <Fragment key={i}>
+              {i > 0 && <hr className="ww-divider" />}
+              <DepositFact label={release.amount}>
+                <DepositStatusValue
+                  label={release.status}
+                  badge={RELEASE_BADGE[release.state]}
+                  reason={release.payout}
+                />
+              </DepositFact>
+              {release.recoveredTo && (
+                <DepositFact label={copy.facts.recoveredTo}>
+                  <b>
+                    <L1AddressLabel address={release.recoveredTo} />
+                  </b>
+                </DepositFact>
+              )}
+              {l1TxFact(copy.facts.l1Tx, release.l1TxHash)}
+              {l1TxFact(copy.facts.finalizationTx, release.userTxHash)}
+            </Fragment>
+          ))}
+        </div>
+      )}
 
       {note && <p className="ww-sheet__note">{note}</p>}
       {onCheckAgain && (

@@ -12,7 +12,7 @@ import {
   UNREAD,
   serviceStatus,
   isEtherfiCash,
-  withdrawalMessageFacts,
+  withdrawalReceived,
   type EtherfiAddressVerdict,
 } from "@obsidion/front-core"
 import { useEnsAddress, useLookup, useStore } from "@obsidion/front-core/react"
@@ -149,6 +149,7 @@ import {
 import type { WithdrawInputs } from "@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow"
 import { RecipientCoinBalance } from "../RecipientCoinBalance/RecipientCoinBalance"
 import { SpeedCards } from "./SpeedCards/SpeedCards"
+import { recoveredShare } from "@obsidion/wallet-features/flows/withdraw/withdrawalReleases"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
 import brandCopy from "../../parts/brand/brand.copy"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
@@ -1319,8 +1320,10 @@ export function WithdrawFlow({
     const phase = record?.phase
     // From the burn's start until the prompt is answered: the build is brief and the prompt follows.
     const prompted = (stage === "building" || stage === "proving") && s.signing
+    // Told of a direct withdrawal alone: any other names its recovery on its detail sheet.
+    const elsewhere = record && p.route.kind === "direct" ? recoveredShare(record) : undefined
     const view: WithdrawView =
-      phase === "done"
+      phase === "done" || (phase === "recovered" && elsewhere)
         ? "done"
         : phase === "failed" || phase === "recoverable"
         ? "failed"
@@ -1345,29 +1348,27 @@ export function WithdrawFlow({
     )
     const landed = (atomic: bigint, decimals: number) =>
       fmt(copy.done.coin, { received: shownAmount(atomic, decimals, p.coin), coin: sentLabel })
-    // Exact on a plain withdrawal or a filled bridge; else the quote's estimate.
+    // Exact once the releases or the bridge's fill say what arrived; else the quote's estimate.
+    const received = record && withdrawalReceived(record)
+    const paid = received && landed(received.atomic, received.decimals)
     const filled = record?.bridgeOut?.filledAmount
     const quoted = landed(p.receivedAtomic, p.receivedDecimals)
+    const approx = fmt(sendCopy.arrived.approx, { amount: quoted })
     const exact =
       p.route.kind === "direct"
-        ? quoted
+        ? paid
         : filled !== undefined && p.route.kind === "bridge"
         ? landed(
             BigInt(filled),
             bridgeOutDecimals(p.route.choice.token, p.route.choice.chain.chainId),
           )
         : undefined
-    const estimate =
-      p.route.kind === "direct" ? quoted : fmt(sendCopy.arrived.approx, { amount: quoted })
+    const estimate = p.route.kind === "direct" ? quoted : approx
     const gasFigure =
       p.gasAtomic > 0n ? usdFigure(formatUnits(p.gasAtomic, DEFAULT_DECIMALS)) : undefined
     const delivered = record?.stablecoinPayout?.gasDelivered
-    const received = record && withdrawalMessageFacts(record).receivedAmount
     // A skipped gas share arrived on the route, so the quote undercounts it.
-    const arrived =
-      delivered === "0" && received !== undefined
-        ? landed(BigInt(received), p.receivedDecimals)
-        : undefined
+    const arrived = delivered === "0" ? paid : undefined
     const doneLine = (amount: string) =>
       !gasFigure
         ? fmt(copy.done.body, { amount, name: to, chain })
@@ -1412,7 +1413,9 @@ export function WithdrawFlow({
         title: donation
           ? fmt(copy.done.donated, { amount: dollars(p.receivedAtomic), title: payee })
           : fmt(sendCopy.arrived.sentTitle, { amount: sentDai }),
-        line: donationLine ?? doneLine(arrived ?? exact ?? estimate),
+        line:
+          donationLine ??
+          (elsewhere ? copy.done.recovered[elsewhere] : doneLine(arrived ?? exact ?? approx)),
         // Linked only while shown; a hidden block only reserves space.
         note: fmtNodes(copy.done.note, {
           activity:
