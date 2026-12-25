@@ -137,7 +137,7 @@ describe("productLimitFacts", () => {
   it("raises only the operation a verified ceiling is for", () => {
     const tier = BigInt(VERIFIED_ROUTES.bridge.verification.depositLimit)
     const verified = { maximumUsd: formatUnits(tier, DEFAULT_DECIMALS) }
-    expect(productLimitFacts(undefined, tier)).toEqual({
+    expect(productLimitFacts(undefined, { atomic: tier, raised: true })).toEqual({
       send: maximum,
       deposit: maximum,
       withdrawal: { ...verified, raised: true },
@@ -149,10 +149,12 @@ describe("productLimitFacts", () => {
     })
   })
 
-  it.each([
-    ["at", published],
-    ["under", published / 2n],
-  ])("keeps the published withdrawal limit for a tier %s it", (_, tier) => {
-    expect(productLimitFacts(undefined, tier)).toEqual(productLimitFacts())
+  it("raises nothing for a withdrawal limit that is not over the published one", () => {
+    const { withdrawal } = productLimitFacts(undefined, { atomic: published, raised: false })
+    expect(withdrawal).toEqual({ ...maximum, raised: false })
+  })
+
+  it("has no withdrawal figure while its limit is unread", () => {
+    expect(productLimitFacts(undefined, "unread")).toEqual({ send: maximum, deposit: maximum })
   })
 })

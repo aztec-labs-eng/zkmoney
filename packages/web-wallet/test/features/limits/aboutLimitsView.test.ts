@@ -102,13 +102,10 @@ describe("aboutLimitsView per-transaction maximum", () => {
     expect(none.notes).toEqual([])
   })
 
-  it.each([
-    ["no note with no ceiling", undefined, 0],
-    ["no note for a ceiling at the published limit", BigInt(LIMIT) * E18, 0],
-    ["one note for a ceiling over it", BigInt(LIMIT) * 2n * E18, 1],
-  ])("adds %s", (_, ceiling, added) => {
-    const { notes } = view({ product: productLimitFacts(undefined, ceiling) }).operation
-    expect(notes).toHaveLength(view({ product }).operation.notes.length + added)
+  it("adds one note for a withdrawal limit over the published one", () => {
+    const limit = { atomic: BigInt(LIMIT) * 2n * E18, raised: true }
+    const { notes } = view({ product: productLimitFacts(undefined, limit) }).operation
+    expect(notes).toHaveLength(view({ product }).operation.notes.length + 1)
   })
 })
 

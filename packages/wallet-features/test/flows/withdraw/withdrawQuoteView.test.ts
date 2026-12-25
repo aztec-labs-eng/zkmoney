@@ -395,11 +395,22 @@ describe("selectWithdrawQuote: a direct withdrawal of several messages", () => {
       )
     })
 
-    it("plans nothing for a To over the most it lands", () => {
-      const v = selectWithdrawQuote(amount("to", landsAll + CENT), priced, several)
-      expect(v).toMatchObject({ receivedAtomic: landsAll + CENT, priced: false, valid: false })
-      expect(v.plan()).toBeUndefined()
-    })
+    it.each([
+      ["the network's maximum", "over all that is carried", TIER_LIMIT, "protocol", undefined],
+      ["the account's limit", "at all that is carried", CARRIED, "public", CARRIED],
+    ])(
+      "plans nothing for a To over the most it lands, and holds it to %s under a ceiling %s",
+      (_bound, _case, verifiedCeiling, problem, noticeMaxAtomic) => {
+        const s = amount("to", landsAll + CENT)
+        const balance = { ...several, verifiedCeiling }
+        const v = selectWithdrawQuote(s, priced, balance)
+        expect(v).toMatchObject({ receivedAtomic: landsAll + CENT, priced: false, valid: false })
+        expect(v).toMatchObject({ problem, noticeMaxAtomic, overspent: false, canMax: true })
+        expect(v.plan()).toBeUndefined()
+        const most = selectWithdrawQuote(withdrawTransition(s, { type: "max" }), priced, balance)
+        expect(most).toMatchObject({ fundsAtomic: CARRIED, problem: undefined, valid: true })
+      },
+    )
   })
 
   it("lands a typed To exactly when its solve started on what was read before", () => {

@@ -38,7 +38,6 @@ export default {
     name: "zk.money",
     // Proposed copy, pending review.
     purpose: "Verify your ID to make verified deposits",
-    /** The purpose of a request opened from a withdrawal. */
     withdrawalPurpose: "Verify your ID for a higher withdrawal limit",
   },
   /** The `issue` Operation's line, after its verb ("Verifying"). */

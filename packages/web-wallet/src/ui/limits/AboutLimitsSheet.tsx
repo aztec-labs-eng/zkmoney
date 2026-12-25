@@ -22,6 +22,7 @@ import { InfoButton } from "../parts/InfoButton/InfoButton"
 import { ABOUT_THIS_WAIT, SHEET_TITLE } from "@obsidion/wallet-features/limits/limitsCopy"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import { useVerifiedWithdrawalLimit } from "@obsidion/wallet-features/flows/useVerifiedWithdrawalLimit"
+import type { VerifiedLimit } from "@obsidion/wallet-features/limits/withdrawalLimit"
 
 /** The About limits sheet, drawn from the facts it is given. */
 export function AboutLimitsSheet({
@@ -76,8 +77,7 @@ interface WalletSheetProps {
 
 /** What the signed-in account sets of the sheet; a visitor has neither limit nor allowance. */
 interface AccountFacts {
-  /** A verified account's withdrawal ceiling, base units of Main's token. */
-  withdrawalLimit?: bigint
+  withdrawalLimit?: VerifiedLimit
   sponsorship: SponsorshipFacts
   onRetrySponsorship?: () => void
 }
@@ -121,11 +121,11 @@ function PolicyAndCapacitySheet({
 function AccountAboutLimitsSheet(props: WalletSheetProps) {
   const session = useSession()
   const { snapshot, refresh } = useSponsoredAllowance(session)
-  const withdrawalLimit = useVerifiedWithdrawalLimit(session)
+  const { limit } = useVerifiedWithdrawalLimit(session)
   return (
     <PolicyAndCapacitySheet
       {...props}
-      withdrawalLimit={withdrawalLimit}
+      withdrawalLimit={limit}
       sponsorship={sponsorshipFacts(snapshot)}
       onRetrySponsorship={refresh}
     />

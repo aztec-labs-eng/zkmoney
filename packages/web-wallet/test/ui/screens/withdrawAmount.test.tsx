@@ -2,7 +2,7 @@
 import { act } from "react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import { formatUnits, type Address } from "viem"
+import { formatUnits, parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { ScreeningProvider } from "@obsidion/front-core/react"
 import type { HeldCredential } from "@obsidion/sdk"
@@ -13,6 +13,7 @@ import { balancesOf } from "../../support/balances"
 import { singleToken } from "../../support/depositTokens"
 import { assignReads, fakeExecutors, type fakeReads } from "../../support/fakeReads"
 import { closeTestSession, defaultConfig, pageRoot, testScreenings } from "../../support/page"
+import { LIMIT } from "../../support/publicLimit"
 import { answered, testQuery } from "../../support/query"
 import { openTestSession } from "../../support/session"
 import {
@@ -35,6 +36,7 @@ const RECIPIENT = `0x${"dd".repeat(20)}` as Address
 /** One cent over what one message to Ethereum may carry. */
 const OVER_ONE = DEMO_TX_AMOUNT_CAP + CENT
 const MESSAGE_FEE = DEMO_WITHDRAWAL_FEE + WITHDRAW_RELAYER_TIP
+const PUBLISHED = parseUnits(String(LIMIT), DEFAULT_DECIMALS)
 /** How many messages the sponsor carries, a test input. */
 const CAPACITY = 4
 
@@ -56,11 +58,12 @@ const field = (testId: string) =>
 const received = () => Number(field("withdraw-receive").value.replaceAll(",", ""))
 const dai = (atomic: bigint) => Number(formatUnits(atomic, DEFAULT_DECIMALS))
 
-/** The amount step with `amount` typed in From, for an account of `values` on a page of `reads`. */
+/** The amount step with `amount` typed in `side`, for an account of `values` on a page of `reads`. */
 async function open(
   amount: bigint,
   values: Parameters<typeof openTestSession>[0],
   reads: Parameters<typeof fakeReads>[0] = {},
+  side: "from" | "to" = "from",
 ) {
   const session = openTestSession({
     balances: balancesOf({ main: 2n * amount, readThisSession: true, known: true }),
@@ -87,6 +90,7 @@ async function open(
               history: ["address", "amount"],
               chosen: { recipient: RECIPIENT },
               amount: formatUnits(amount, DEFAULT_DECIMALS),
+              side,
               speed: "standard",
             }}
           />
@@ -120,36 +124,44 @@ it("takes a second message's fee while it knows the sponsor carries one", async 
   await vi.waitFor(() => expect(received()).toBeCloseTo(dai(OVER_ONE - MESSAGE_FEE), 2))
 })
 
-it("offers to raise the limit, and lets the amount through once the credential arrives", async () => {
-  let held: HeldCredential | null = null
-  const credential = testQuery()<[], HeldCredential | null>("credential", {
-    load: async () => held,
-  })()
-  const withdrawalCapacity = answered(CAPACITY)
-  await Promise.all([credential.read(), withdrawalCapacity.read()])
-  const { portal, l2Token } = VERIFIED_ROUTES.bridge
-  await open(
-    OVER_ONE,
-    {
-      config: {
-        ...defaultConfig,
-        features: { ...defaultConfig.features, verifiedDeposits: VERIFIED_PROFILE },
+it.each([
+  ["From over one message", "from", OVER_ONE],
+  ["To whose fee is over the published limit", "to", PUBLISHED],
+] as const)(
+  "offers to raise the limit, and lets %s through once the credential arrives",
+  async (_typed, side, amount) => {
+    let held: HeldCredential | null = null
+    const credential = testQuery()<[], HeldCredential | null>("credential", {
+      load: async () => held,
+    })()
+    const withdrawalCapacity = answered(CAPACITY)
+    await Promise.all([credential.read(), withdrawalCapacity.read()])
+    const { portal, l2Token } = VERIFIED_ROUTES.bridge
+    await open(
+      amount,
+      {
+        config: {
+          ...defaultConfig,
+          features: { ...defaultConfig.features, verifiedDeposits: VERIFIED_PROFILE },
+        },
+        accountRecord: {},
+        railPending: answered(false),
+        credential,
+        withdrawalCapacity,
       },
-      accountRecord: {},
-      railPending: answered(false),
-      credential,
-      withdrawalCapacity,
-    },
-    {
-      oxideDeployment: () => VERIFIED_DEPLOYMENT,
-      oxideTuple: () => ({ portal, l2Token, token: VERIFIED_TOKEN }),
-    },
-  )
-  await vi.waitFor(() => expect(field("increase-limit")).not.toBeNull())
-  expect(field("withdraw-amount-continue").disabled).toBe(true)
+      {
+        oxideDeployment: () => VERIFIED_DEPLOYMENT,
+        oxideTuple: () => ({ portal, l2Token, token: VERIFIED_TOKEN }),
+      },
+      side,
+    )
+    await vi.waitFor(() => expect(field("increase-limit")).not.toBeNull())
+    expect(field("limit-notice")).not.toBeNull()
+    expect(field("withdraw-amount-continue").disabled).toBe(true)
 
-  held = { validUntil: Math.floor(Date.now() / 1000) + 86_400 }
-  await act(async () => credential.refresh())
-  await vi.waitFor(() => expect(field("withdraw-amount-continue").disabled).toBe(false))
-  expect(field("increase-limit")).toBeNull()
-})
+    held = { validUntil: Math.floor(Date.now() / 1000) + 86_400 }
+    await act(async () => credential.refresh())
+    await vi.waitFor(() => expect(field("withdraw-amount-continue").disabled).toBe(false))
+    expect(field("increase-limit")).toBeNull()
+  },
+)

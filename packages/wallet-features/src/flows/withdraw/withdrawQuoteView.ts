@@ -19,7 +19,7 @@ import {
 import type { BridgeOutToken, WithdrawalExecutor } from "@obsidion/sdk"
 import { parseUnits } from "viem"
 import {
-  withdrawalLimit,
+  withdrawalDisplayLimit,
   withdrawalLimitProblem,
   withdrawalMaxAtomic,
 } from "../../limits/withdrawalLimit"
@@ -464,12 +464,13 @@ export function selectWithdrawQuote(
     return (toAtomic * (fundsAtomic - feeAtomic)) / receivedAtomic + fee
   }
 
-  // A floor not yet priced counts nothing, so only a known excess shows.
+  // A floor not yet priced counts nothing, so only a known excess shows. A typed To counts what
+  // would land it, past what the messages carry too.
+  const countedAtomic = directQuote?.neededAtomic ?? burnAtomic
   const problem: LimitProblem | undefined =
-    burnAtomic !== undefined ? withdrawalLimitProblem(burnAtomic, ...limits) : undefined
-  const [, decimals, verifiedCeiling] = limits
-  /** The account's own limit on this route, for a notice with no maximum to name. */
-  const accountLimitAtomic = withdrawalLimit(undefined, decimals, verifiedCeiling)
+    countedAtomic !== undefined ? withdrawalLimitProblem(countedAtomic, ...limits) : undefined
+  /** The limit on this route, for a notice with no maximum to name. */
+  const accountLimitAtomic = withdrawalDisplayLimit(...limits)
   /** The maximum the limit notice names: MAX, but no figure for the network's own maximum. */
   const noticeMaxAtomic = asks.canMax && problem === "public" ? asks.maxAtomic : undefined
   // Only a known shortfall blocks: a balance still loading reads 0.

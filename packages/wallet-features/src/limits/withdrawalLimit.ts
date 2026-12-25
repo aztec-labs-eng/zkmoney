@@ -8,7 +8,8 @@
  * `verifiedCeiling`, in base units, takes the published limit's place for a verified account when it
  * is above it (`liftedCeiling`). `capacity` is how many messages, each within the cap, the
  * withdrawal's transaction can carry; without it the withdrawal is one message. `withdrawalLimit`
- * puts them together, and every withdrawal check here reads it.
+ * puts them together, and every withdrawal check here reads it. A view names that limit through
+ * `withdrawalDisplayLimit`.
  */
 import type { ErrorCode } from "@obsidion/core/errors"
 import { WalletError } from "@obsidion/core/errors"
@@ -46,6 +47,40 @@ export function withdrawalLimit(
   if (txAmountCap === undefined) return account
   const carried = capacity === undefined ? txAmountCap : txAmountCap * BigInt(capacity)
   return carried < account ? carried : account
+}
+
+/** `withdrawalLimit` as MAX takes it and a view names it: to the cent, never over the limit. */
+export const withdrawalDisplayLimit = (
+  txAmountCap: bigint | undefined,
+  decimals = DEFAULT_DECIMALS,
+  verifiedCeiling?: bigint,
+  capacity?: number,
+): bigint =>
+  floorToTypeable(withdrawalLimit(txAmountCap, decimals, verifiedCeiling, capacity), decimals)
+
+/**
+ * What a verified ceiling makes of a direct withdrawal's limit: the display limit, and whether it is
+ * over the published one. A ceiling that lifts the published limit is `unread` until both the
+ * network's maximum and the capacity are read.
+ */
+export type VerifiedLimit = { atomic: bigint; raised: boolean } | "unread"
+
+/** The {@link VerifiedLimit} of a held tier, or of one a scan would give. */
+export function verifiedWithdrawalLimit({
+  txAmountCap,
+  capacity,
+  verifiedCeiling,
+}: {
+  txAmountCap?: bigint
+  capacity?: number
+  verifiedCeiling?: bigint
+}): VerifiedLimit {
+  const published = publishedAtomic(DEFAULT_DECIMALS)
+  if (liftedCeiling(verifiedCeiling, DEFAULT_DECIMALS) === undefined)
+    return { atomic: published, raised: false }
+  if (txAmountCap === undefined || capacity === undefined) return "unread"
+  const atomic = withdrawalDisplayLimit(txAmountCap, DEFAULT_DECIMALS, verifiedCeiling, capacity)
+  return { atomic, raised: atomic > published }
 }
 
 /**
@@ -90,7 +125,7 @@ export function withdrawalLimitRefusal(
 ): WalletError {
   const code = LIMIT_REFUSALS[subject][problem]
   if (problem === "protocol") return new WalletError(code)
-  const atomic = floorToTypeable(accountLimit(verifiedCeiling, decimals), decimals)
+  const atomic = withdrawalDisplayLimit(undefined, decimals, verifiedCeiling)
   return new WalletError(code, undefined, {
     data: { limit: formatPublicLimit(plainDecimal({ atomic, decimals })) },
   })
@@ -150,6 +185,8 @@ export function withdrawalMaxAtomic(
   verifiedCeiling?: bigint,
   capacity?: number,
 ): bigint {
-  const limit = withdrawalLimit(txAmountCap, decimals, verifiedCeiling, capacity)
-  return spendableAtomic <= limit ? spendableAtomic : floorToTypeable(limit, decimals)
+  const bounds = [txAmountCap, decimals, verifiedCeiling, capacity] as const
+  return spendableAtomic <= withdrawalLimit(...bounds)
+    ? spendableAtomic
+    : withdrawalDisplayLimit(...bounds)
 }

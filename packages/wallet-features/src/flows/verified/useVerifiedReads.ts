@@ -25,7 +25,7 @@ export function useVerifiedReads(session: VerifiedReadsSession): {
 } {
   const { page } = session
   const now = useStore(page.wallClock)
-  const standing = useCredential(session, Math.floor(now / 1000))
+  const standing = useCredential(session, Math.floor(now / 1000))?.standing
   const read = useStore(verifyFlowPorts(session) ? page.chain.oxideDeployment : UNREAD)
   const routes =
     read.status === "ready"

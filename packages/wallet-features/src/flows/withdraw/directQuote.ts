@@ -58,6 +58,8 @@ interface DirectSpeed {
 export interface DirectQuote {
   /** What leaves the wallet: for an amount typed in To, what lands it. */
   debitAtomic: bigint
+  /** What lands it in as many messages as it needs, even more than it may take: the limit counts it. */
+  neededAtomic: bigint
   /** The messages it goes out as, unless one of them would land nothing or it takes too many. */
   plan: MessagePlan | undefined
   /** The plan's whole fee; one message's for an amount that has no plan. */
@@ -104,6 +106,7 @@ export function quoteDirect(
     const plan = plans?.faster
     return {
       debitAtomic,
+      neededAtomic: exact > 0n ? exact : debitAtomic,
       plan,
       feeAtomic: plan?.feeAtomic ?? oneFee,
       proverTip,

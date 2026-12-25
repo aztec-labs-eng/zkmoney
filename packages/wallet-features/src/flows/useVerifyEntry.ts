@@ -1,4 +1,5 @@
 import { formatUnits } from "viem"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   selectVerifiedRoutes,
   settlementDecimals,
@@ -11,26 +12,26 @@ import { useStore } from "@obsidion/front-core/react"
 import type { CredentialProof } from "@obsidion/sdk"
 import { fmt } from "../fmt"
 import { formatPublicLimit } from "../limits/publicLimitWords"
-import { withdrawalLimit } from "../limits/withdrawalLimit"
-import type { CredentialStanding } from "../verified/credential"
+import { verifiedWithdrawalLimit } from "../limits/withdrawalLimit"
 import copy from "../verified/verified.copy"
 import { useSponsoredRailPending } from "./registration/useSponsoredRailPending"
 import { useDepositTokens } from "./sipa/useDepositTokens"
-import { useCredential } from "./verified/useCredential"
+import { useCredential, type CredentialRead } from "./verified/useCredential"
 import { verifyFlowPorts, type VerifySession } from "./verified/verifyFlowPorts"
 import type { VerifyPorts } from "./verified/verifyTypes"
+import type { DirectReads } from "./withdraw/directQuote"
 
 /** What a view takes to offer the verify sheet. */
-export interface VerifyEntry {
+export interface VerifyEntry extends CredentialRead {
   ports: VerifyPorts<CredentialProof>
-  /** Where the credential stands. */
-  standing: CredentialStanding
   /** What the sheet says of the raised limit once the ID is verified. */
   doneNote: string
+  /**
+   * For a withdrawal's: whether a credential raises its limit, by what is read of it. The entry
+   * stands either way, so a sheet stays open while the reads change.
+   */
+  raisesWithdrawal?: boolean
 }
-
-/** The limit the user opens the sheet to raise: the tier's one limit bounds both. */
-type RaisedLimit = "deposit" | "withdrawal"
 
 const NOTES = {
   deposit: { plain: copy.verify.doneNote, figures: copy.verify.doneNoteLimit },
@@ -41,10 +42,10 @@ const NOTES = {
 } as const
 
 /**
- * The note for a tier's `limit`, a decimal display of a coin counted as $1. It has no figures while
- * `limit` is unread.
+ * The note for the `limit` a credential gives, a decimal display of a coin counted as $1. It has no
+ * figures while `limit` is unread.
  */
-const verifiedNote = (raises: RaisedLimit, limit: string | undefined): string =>
+const verifiedNote = (raises: keyof typeof NOTES, limit: string | undefined): string =>
   limit === undefined
     ? NOTES[raises].plain
     : fmt(NOTES[raises].figures, { from: formatPublicLimit(), to: formatPublicLimit(limit) })
@@ -54,8 +55,11 @@ const verifiedNote = (raises: RaisedLimit, limit: string | undefined): string =>
  * Null for a visitor, where `verifiedDeposits` is off, while the deployment lists no route or the
  * credential is unread, and, when `token` is given, for any token but the route's own. It is also
  * null until the sponsored rail is open, since the `issue` goes out on it and a scan taken before
- * the registration lands would be lost. `raises` is the limit its done note and the phone's
- * request name, and it is null for a withdrawal whose limit the tier does not raise.
+ * the registration lands would be lost.
+ *
+ * `withdrawal` is what bounds a withdrawal, for a sheet opened from one: its done note and the
+ * phone's request then name the withdrawal limit, and the deposit limit without it. The withdraw
+ * screen decides by `selectWithdrawalOffer` when to offer it.
  */
 export function useVerifyEntry(
   session: VerifySession &
@@ -65,18 +69,15 @@ export function useVerifyEntry(
       railPending: RailQuery
     },
   token?: string,
-  raises: RaisedLimit = "deposit",
+  withdrawal?: Pick<DirectReads, "txAmountCap" | "capacity">,
 ): VerifyEntry | null {
-  const ports = verifyFlowPorts(
-    session,
-    raises === "withdrawal" ? copy.request.withdrawalPurpose : undefined,
-  )
+  const ports = verifyFlowPorts(session, withdrawal && copy.request.withdrawalPurpose)
   const now = useStore(session.page.wallClock)
-  const standing = useCredential(session, Math.floor(now / 1000))
+  const credential = useCredential(session, Math.floor(now / 1000))
   const read = useStore(ports ? session.page.chain.oxideDeployment : UNREAD)
   const railPending = useSponsoredRailPending(session)
   const tokens = useDepositTokens(session)
-  if (!ports || !standing || read.status !== "ready" || railPending !== false) return null
+  if (!ports || !credential || read.status !== "ready" || railPending !== false) return null
   const route = selectVerifiedRoutes(
     read.value.deployment,
     session.page.config.features.verifiedDeposits,
@@ -84,11 +85,19 @@ export function useVerifyEntry(
   if (!route) return null
   const { underlying, verification } = route.bridge
   if (token !== undefined && token.toLowerCase() !== underlying.toLowerCase()) return null
-  const decimals = settlementDecimals(tokens, underlying)
   const tierLimit = BigInt(verification.depositLimit)
-  const published = withdrawalLimit(undefined, decimals)
-  if (raises === "withdrawal" && withdrawalLimit(undefined, decimals, tierLimit) === published)
-    return null
+  if (withdrawal) {
+    const limit = verifiedWithdrawalLimit({ ...withdrawal, verifiedCeiling: tierLimit })
+    const raised =
+      limit !== "unread" && limit.raised ? formatUnits(limit.atomic, DEFAULT_DECIMALS) : undefined
+    return {
+      ports,
+      ...credential,
+      doneNote: verifiedNote("withdrawal", raised),
+      raisesWithdrawal: limit === "unread" || limit.raised,
+    }
+  }
+  const decimals = settlementDecimals(tokens, underlying)
   const limit = decimals === undefined ? undefined : formatUnits(tierLimit, decimals)
-  return { ports, standing, doneNote: verifiedNote(raises, limit) }
+  return { ports, ...credential, doneNote: verifiedNote("deposit", limit) }
 }

@@ -1,14 +1,18 @@
-/** Where the verify sheet is offered, by what the tier's limit would raise. */
+/** The verify sheet's entries, and what an account's reads make of its withdrawal limit. */
 import { act, createElement } from "react"
-import { afterEach, expect, it, vi } from "vitest"
-import { parseUnits } from "viem"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { formatUnits, parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { HeldCredential } from "@obsidion/sdk"
+import { useVerifiedWithdrawalLimit } from "@obsidion/wallet-features/flows/useVerifiedWithdrawalLimit"
 import { useVerifyEntry } from "@obsidion/wallet-features/flows/useVerifyEntry"
+import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"
+import { DEMO_TX_AMOUNT_CAP } from "../../../src/dev/fakeL1Rpc"
 import { singleToken } from "../../support/depositTokens"
+import { assignReads } from "../../support/fakeReads"
 import { closeTestSession, defaultConfig, pageRoot } from "../../support/page"
 import { LIMIT } from "../../support/publicLimit"
-import { answered } from "../../support/query"
+import { answered, testQuery } from "../../support/query"
 import { openTestSession } from "../../support/session"
 import {
   tierAt,
@@ -18,42 +22,136 @@ import {
 } from "../../support/verifiedDeployment"
 
 const PUBLISHED = parseUnits(String(LIMIT), DEFAULT_DECIMALS)
-const TIER = BigInt(VERIFIED_ROUTES.bridge.verification.depositLimit)
+const { portal, l2Token, verification } = VERIFIED_ROUTES.bridge
+const TIER = BigInt(verification.depositLimit)
+/** A sponsor that carries more messages than the tier's limit takes. */
+const AMPLE = Number(TIER / DEMO_TX_AMOUNT_CAP) + 1
 
-/** Which entries an unverified account is offered under a tier of `limit`, in base units. */
-async function offersUnder(limit: bigint) {
+const failed = async () => {
+  throw new Error("node down")
+}
+
+/** An account's entries and withdrawal limit, live, under a tier of `tier` and what its reads answer. */
+async function shown({
+  tier = TIER,
+  credential = async () => null,
+  capacity = async () => AMPLE,
+}: {
+  tier?: bigint
+  credential?: () => Promise<HeldCredential | null>
+  capacity?: () => Promise<number>
+}) {
+  const reads = { credential, capacity }
+  const query = testQuery()
+  const held = query<[], HeldCredential | null>("credential", { load: () => reads.credential() })()
   const session = openTestSession({
     config: {
       ...defaultConfig,
       features: { ...defaultConfig.features, verifiedDeposits: VERIFIED_PROFILE },
     },
     accountRecord: {},
-    credential: answered<HeldCredential | null>(null),
+    credential: held,
+    withdrawalCapacity: query<[], number>("capacity", { load: () => reads.capacity() })(),
     railPending: answered(false),
   })
   const tokens = answered(singleToken(VERIFIED_TOKEN))
   Object.assign(session.page, { depositTokens: () => tokens })
-  Object.assign(session.page.chain, { oxideDeployment: answered(tierAt(limit)) })
-  const offers = { deposit: false, withdrawal: false }
+  assignReads(session.page.chain, {
+    currentTxAmountCap: () => DEMO_TX_AMOUNT_CAP,
+    oxideDeployment: () => tierAt(tier),
+    oxideTuple: () => ({ portal, l2Token, token: VERIFIED_TOKEN }),
+  })
+  const now = {} as {
+    deposit: ReturnType<typeof useVerifyEntry>
+    withdrawal: ReturnType<typeof useVerifyEntry>
+    limit: ReturnType<typeof useVerifiedWithdrawalLimit>["limit"]
+  }
   const Probe = () => {
-    offers.deposit = !!useVerifyEntry(session, VERIFIED_TOKEN)
-    offers.withdrawal = !!useVerifyEntry(session, VERIFIED_TOKEN, "withdrawal")
+    const { reads, limit } = useVerifiedWithdrawalLimit(session)
+    now.limit = limit
+    now.deposit = useVerifyEntry(session, VERIFIED_TOKEN)
+    now.withdrawal = useVerifyEntry(session, VERIFIED_TOKEN, reads)
     return null
   }
   const root = pageRoot(document.createElement("div"))
   await act(async () => root.render(createElement(Probe)))
-  // Neither entry shows until every read lands, and the deposit one always does then.
-  await vi.waitFor(() => expect(offers.deposit).toBe(true))
-  await act(async () => root.unmount())
-  return offers
+  await vi.waitFor(() => expect(now.deposit).not.toBeNull())
+  unmount = () => act(async () => root.unmount())
+  return { now, reads, held }
 }
 
-afterEach(closeTestSession)
+let unmount = async () => {}
+afterEach(async () => {
+  await unmount()
+  closeTestSession()
+})
 
-it.each([
-  ["not under it", PUBLISHED / 2n, false],
-  ["not at it", PUBLISHED, false],
-  ["over it", TIER, true],
-])("offers a withdrawal a tier over the published limit: %s", async (_, limit, withdrawal) => {
-  expect(await offersUnder(limit)).toEqual({ deposit: true, withdrawal })
+describe("whether a credential raises a withdrawal's limit", () => {
+  it.each([
+    ["not under the published limit", PUBLISHED / 2n, false],
+    ["not at it", PUBLISHED, false],
+    ["over it", TIER, true],
+  ])("follows the tier: %s", async (_case, tier, raises) => {
+    const { now } = await shown({ tier })
+    await vi.waitFor(() => expect(now.withdrawal?.raisesWithdrawal).toBe(raises))
+  })
+
+  it("holds while the capacity cannot be read", async () => {
+    const { now } = await shown({ capacity: failed })
+    expect(now.withdrawal?.raisesWithdrawal).toBe(true)
+  })
+})
+
+describe("the withdrawal limit the verify sheet names once it is done", () => {
+  const figure = (atomic: bigint) => formatPublicLimit(formatUnits(atomic, DEFAULT_DECIMALS))
+
+  it.each([
+    ["the tier's, where the messages carry it", AMPLE, TIER],
+    ["one message's maximum on a sponsor that carries one", 1, DEMO_TX_AMOUNT_CAP],
+  ])("is %s", async (_case, capacity, limit) => {
+    const { now } = await shown({ capacity: async () => capacity })
+    await vi.waitFor(() => expect(now.withdrawal?.doneNote).toContain(figure(limit)))
+  })
+
+  it("is no figure while the capacity cannot be read", async () => {
+    const { now } = await shown({ capacity: failed })
+    expect(now.withdrawal?.doneNote).not.toContain(figure(TIER))
+    expect(now.deposit?.doneNote).toContain(figure(TIER))
+  })
+})
+
+describe("an account's withdrawal limit", () => {
+  const holds = async () => ({ validUntil: Math.floor(Date.now() / 1000) + 86_400 })
+
+  it.each([
+    ["the published one with no credential", async () => null, AMPLE, PUBLISHED, false],
+    ["its tier's, where the messages carry it", holds, AMPLE, TIER, true],
+    ["one message's maximum on a sponsor that carries one", holds, 1, DEMO_TX_AMOUNT_CAP, true],
+  ])("is %s", async (_case, credential, capacity, atomic, raised) => {
+    const { now } = await shown({ credential, capacity: async () => capacity })
+    await vi.waitFor(() => expect(now.limit).toEqual({ atomic, raised }))
+  })
+
+  it("is unread for a held tier while the capacity cannot be read", async () => {
+    const { now } = await shown({ credential: holds, capacity: failed })
+    await vi.waitFor(() => expect(now.limit).toBe("unread"))
+  })
+})
+
+it("keeps the entry while the credential is read again, and confirms only a good read", async () => {
+  const { now, reads, held } = await shown({})
+  const standing = { kind: "none" }
+  await vi.waitFor(() => expect(now.withdrawal).toMatchObject({ standing, confirmed: true }))
+
+  let fail = () => {}
+  reads.credential = () => new Promise((_resolve, reject) => (fail = () => reject(new Error("x"))))
+  await act(async () => held.refresh())
+  expect(now.withdrawal).toMatchObject({ standing, confirmed: false })
+  await act(async () => fail())
+  expect(held.get()).toMatchObject({ refreshing: false })
+  expect(now.withdrawal).toMatchObject({ standing, confirmed: false })
+
+  reads.credential = async () => null
+  await act(async () => held.refresh())
+  await vi.waitFor(() => expect(now.withdrawal).toMatchObject({ standing, confirmed: true }))
 })

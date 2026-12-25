@@ -77,6 +77,7 @@ import { IncreaseLimitPill } from "../../parts/IncreaseLimitPill/IncreaseLimitPi
 import { VerifySheet } from "../../parts/VerifySheet/VerifySheet"
 import { useVerifiedWithdrawalLimit } from "@obsidion/wallet-features/flows/useVerifiedWithdrawalLimit"
 import { useVerifyEntry } from "@obsidion/wallet-features/flows/useVerifyEntry"
+import { selectWithdrawalOffer } from "@obsidion/wallet-features/verified/withdrawalOffer"
 import {
   useCurrentOperation,
   useUserFlowActive,
@@ -86,8 +87,6 @@ import { OperationHandOff } from "../../operations/OperationHandOff/OperationHan
 import type { OperationHandOffHandle } from "../../operations/OperationHandOff/OperationHandOff"
 import { TabLine } from "../../operations/TabLine"
 import { readValue } from "@obsidion/wallet-features/deposit/coinBalance"
-import { useTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
-import { useWithdrawalCapacity } from "@obsidion/wallet-features/flows/withdraw/useWithdrawalCapacity"
 import {
   bridgeAsk,
   GAS_CHIPS,
@@ -256,17 +255,15 @@ export function WithdrawFlow({
     useStore(session.contractService, serviceStatus),
   ]
   const wallet = useStore(session.balances.view)
-  const txAmountCap = useTxAmountCap(session)
-  const capacity = useWithdrawalCapacity(session)
   const saved = useSavedL1Wallets(Infinity)
   const swapReady = useSwapEscrowAvailable(session) === true
   const gasReady = useFreshAddressAvailable(session) === true
   const tuple = useOxideTuple(session)
   const stablecoinSwaps = !!tuple && stablecoinSwapsOffered(tuple)
-  const verifiedCeiling = useVerifiedWithdrawalLimit(session)
+  const { reads: bounds } = useVerifiedWithdrawalLimit(session)
   const [verifying, setVerifying] = useState(false)
   // No entry until the tuple names Main's token.
-  const verifyEntry = useVerifyEntry(session, tuple ? bridgeUnderlying(tuple) : "", "withdrawal")
+  const verifyEntry = useVerifyEntry(session, tuple ? bridgeUnderlying(tuple) : "", bounds)
   const identity = useStore(session.identity).value
   const handle = identity?.handle
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
@@ -407,7 +404,7 @@ export function WithdrawFlow({
     speedLoading: faster.loading,
     executor: useStore(page.activeExecutorTerms, readValue),
   }
-  const balance = { wallet, txAmountCap, capacity, verifiedCeiling }
+  const balance = { wallet, ...bounds }
   const asks = withdrawAsks(s, ctx, balance)
   const quoteArgs = { recipient: recipient ?? undefined, network: config.network }
   const quote = useSwapSimulation({ ...asks.swapAsk, ...quoteArgs, quotes: flow.swapQuote })
@@ -507,10 +504,10 @@ export function WithdrawFlow({
   const receivedShown =
     receivedAtomic !== undefined ? shownAmount(receivedAtomic, toDecimals, coin) : undefined
   const maxAmount = v.canMax ? formatUnits(v.maxAtomic!, DEFAULT_DECIMALS) : undefined
-  // Only the direct route takes a verified limit.
-  const increaseLimit = v.direct && (
-    <IncreaseLimitPill standing={verifyEntry?.standing} onClick={() => setVerifying(true)} />
-  )
+  const increaseLimit = verifyEntry &&
+    selectWithdrawalOffer({ direct: v.direct, ...verifyEntry }) && (
+      <IncreaseLimitPill standing={verifyEntry.standing} onClick={() => setVerifying(true)} />
+    )
 
   const name = chosen?.name
   const short4 = recipient ? shortL1Addr(recipient) : ""

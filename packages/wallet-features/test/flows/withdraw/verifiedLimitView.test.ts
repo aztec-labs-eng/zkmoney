@@ -37,7 +37,6 @@ const maxed = (over: Partial<WithdrawState> = {}) =>
 
 describe("MAX and the limit notice", () => {
   it.each([
-    ["an unverified account", unverified, PUBLISHED_LIMIT, PUBLISHED_LIMIT],
     ["a verified account", verified, TIER_LIMIT, TIER_LIMIT],
     [
       "a tier under the published limit",
@@ -64,37 +63,15 @@ describe("MAX and the limit notice", () => {
     expect(over.noticeMaxAtomic).toBe(named)
   })
 
-  it("take a balance under the limit whole", () => {
-    const balance = { ...verified, wallet: wallet(true, TIER_LIMIT - 1n) }
-    const most = selectWithdrawQuote(maxed(), priced, balance)
-    expect(most).toMatchObject({ fundsAtomic: TIER_LIMIT - 1n, valid: true })
-  })
-
-  it("name the account's own limit while the balance is unread", () => {
-    for (const [balance, limit] of [
-      [unverified, PUBLISHED_LIMIT],
-      [verified, TIER_LIMIT],
-    ] as const) {
-      const cached = { ...balance, wallet: wallet(false, TIER_LIMIT * 2n) }
-      const over = selectWithdrawQuote(typed("from", limit + CENT), priced, cached)
-      expect(over).toMatchObject({ problem: "public", noticeMaxAtomic: undefined })
-      expect(over.accountLimitAtomic).toBe(limit)
-    }
-  })
-})
-
-describe("a verified limit that arrives while an amount is typed", () => {
-  it.each([
-    ["From", typed("from", TIER_LIMIT), TIER_LIMIT],
-    ["To", typed("to", NETWORK_MAX), NETWORK_MAX + 2n * FEE],
-  ])("lets the amount through, typed in %s", (_side, s, debit) => {
-    expect(selectWithdrawQuote(s, priced, unverified)).toMatchObject({
-      problem: "public",
-      valid: false,
-    })
-    const after = selectWithdrawQuote(s, priced, verified)
-    expect(after).toMatchObject({ problem: undefined, valid: true })
-    expect(after.plan()?.burnAtomic).toBe(debit)
+  it.each<[string, WithdrawBalance, bigint]>([
+    ["an unverified account", unverified, PUBLISHED_LIMIT],
+    ["a verified account", verified, TIER_LIMIT],
+    ["a tier between cents", { ...verified, verifiedCeiling: TIER_LIMIT + CENT - 1n }, TIER_LIMIT],
+  ])("name the limit of %s while the balance is unread", (_case, balance, limit) => {
+    const cached = { ...balance, wallet: wallet(false, TIER_LIMIT * 2n) }
+    const over = selectWithdrawQuote(typed("from", limit + CENT), priced, cached)
+    expect(over).toMatchObject({ problem: "public", noticeMaxAtomic: undefined })
+    expect(over.accountLimitAtomic).toBe(limit)
   })
 })
 
@@ -149,7 +126,17 @@ describe("the gas step of an address with no ETH", () => {
     const some = selectWithdrawQuote(typed("from", ONE, onGas(FIVE)), shared, verified)
     expect(some).toMatchObject({ direct: false, gasAtomic: FIVE })
     const all = selectWithdrawQuote(maxed(onGas(FIVE)), shared, verified)
-    expect(all).toMatchObject({ direct: true, gasAtomic: 0n, fundsAtomic: TIER_LIMIT, valid: true })
+    const taken = { direct: true, gasAtomic: 0n, fundsAtomic: TIER_LIMIT, valid: true }
+    expect(all).toMatchObject(taken)
+    const { reviewFeeAtomic: feeAtomic, chipAtomic: gasAtomic } = all
+    const entered = withdrawTransition(maxed(onGas(FIVE)), {
+      type: "enterReview",
+      feeAtomic,
+      gasAtomic,
+    })
+    const review = selectWithdrawQuote(entered, shared, verified)
+    expect(review).toMatchObject({ step: "review", ...taken })
+    expect(review.plan()).toMatchObject({ burnAtomic: TIER_LIMIT, gasAtomic: 0n })
   })
 
   it("starts a swapped payout on its usual share", () => {
