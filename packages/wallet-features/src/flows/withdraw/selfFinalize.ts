@@ -20,7 +20,14 @@ import type { Wallet } from "@aztec-labs/aztec.js/wallet"
 import { displayTokenSymbol } from "@obsidion/core/constants"
 import { diagnosticText, type ErrorCode } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { BaseError, ExecutionRevertedError, type Address, type Hex, type PublicClient } from "viem"
+import {
+  BaseError,
+  ExecutionRevertedError,
+  formatUnits,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem"
 import {
   buildWithdrawFinalizationCall,
   isWithdrawalSpent,
@@ -155,7 +162,7 @@ export async function selfFinalizeWithdrawal(
   target: ReleaseTarget,
   deps: SelfFinalizeDeps,
 ): Promise<Hex> {
-  const { localId, l2TxHash, withdrawalId } = target
+  const { localId, l2TxHash, withdrawalId, prior } = target
   if (!l2TxHash) throw new WalletError("withdraw.notSubmitted", localId)
   const isSpent = deps.isSpent ?? isWithdrawalSpent
   if (withdrawalId && (await isSpent(deps.l1, deps.portal, withdrawalId))) {
@@ -194,13 +201,18 @@ export async function selfFinalizeWithdrawal(
     throw await reverted(diagnosticText(revert, "details"))
   }
   // Only the submission: the tracker alone says the message is released, once it sees that on chain.
+  // It is on L1 whether or not this is saved, so a failed save is not a failed release.
   const keep = (state: ManualRelease["state"]) =>
-    deps.store.apply(localId, {
-      type: "manualRelease",
-      withdrawalId,
-      release: { hash, state },
-      ...burnSeen(target),
-    })
+    bestEffort(
+      "storage.unavailable",
+      deps.store.apply(localId, {
+        type: "manualRelease",
+        withdrawalId,
+        release: { hash, state },
+        prior,
+        ...burnSeen(target),
+      }),
+    )
   // Before the receipt, which a closed tab never reads.
   await keep("pending")
   let replaced = false
@@ -233,6 +245,22 @@ export interface SelfFinalizeOptions {
 }
 
 /**
+ * The amount an exit shows for `target`, in its summary, its confirmation and what the user signs
+ * under. A burn's one message shows its record's own `amount`, which on a link is what the recipient
+ * is paid. One of several shows what it takes from the balance.
+ */
+export function releaseAmount(
+  record: Pick<WithdrawalRecord, "amount" | "messages" | "tokenDecimals" | "tokenSymbol">,
+  target: Pick<ReleaseTarget, "amount"> | undefined,
+): string {
+  const shown =
+    record.messages.length > 1 && target?.amount !== undefined
+      ? formatUnits(target.amount, record.tokenDecimals)
+      : record.amount
+  return `${shown} ${displayTokenSymbol(record.tokenSymbol)}`
+}
+
+/**
  * Where the finalization is signed, and who takes the relayer tip. No destination is ever asked
  * for: the payee is fixed by the burn. An injected wallet submits and is tipped. The desktop
  * launcher's helper page picks its account only after the calldata is built — the bridge carries a
@@ -242,7 +270,8 @@ export interface SelfFinalizeOptions {
  */
 export async function finalizeChannel(params: {
   config: Pick<PageChainConfig, "l1ChainId">
-  record: Pick<WithdrawalRecord, "recipient" | "tokenSymbol" | "swapOutput" | "swapEscrow">
+  record: Parameters<typeof releaseAmount>[0] &
+    Pick<WithdrawalRecord, "recipient" | "swapOutput" | "swapEscrow">
   target: Pick<ReleaseTarget, "amount">
   /** App-owned client: the helper page's wallet is not ours to poll. */
   publicClient: PublicClient
@@ -259,7 +288,7 @@ export async function finalizeChannel(params: {
     display: {
       title: "Finalize your zk.money withdrawal",
       lines: [
-        ["Amount", `${target.amount} ${displayTokenSymbol(record.tokenSymbol)}`],
+        ["Amount", releaseAmount(record, target)],
         viaEscrow ? ["Released to", `Swap escrow for ${final}`] : ["Recipient", final],
       ],
     },

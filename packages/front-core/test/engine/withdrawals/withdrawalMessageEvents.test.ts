@@ -14,7 +14,7 @@ import {
 
 const hash = (byte: string) => `0x${byte.repeat(32)}` as const
 const [BURN, OTHER_BURN, ID_1, ID_2, ATTESTED] = ["b1", "b2", "1d", "2d", "a7"].map(hash)
-const [SENT, RETRY, RELEASE] = ["5e", "5f", "4e"].map(hash)
+const [SENT, RETRY, NEWER, RELEASE] = ["5e", "5f", "6a", "4e"].map(hash)
 const ALICE = "0x0000000000000000000000000000000000000001"
 const NOW = 9_000
 
@@ -186,6 +186,14 @@ describe("a late writer", () => {
     expect(settled.messages[0].manualRelease).toEqual({ hash: RETRY, state: "succeeded" })
     expect(apply(settled, sent(RETRY, "failed"))).toBeUndefined()
     expect(apply(settled, sent(SENT, "pending"))).toBeUndefined()
+  })
+
+  it("of a manual release whose sending was not saved answers over the one before it alone", () => {
+    const before = after(burn("finalizing_l1"), sent(SENT, "pending"), sent(SENT, "failed"))
+    const result = { ...sent(RETRY, "succeeded"), prior: SENT }
+    expect(apply(before, sent(RETRY, "succeeded"))).toBeUndefined()
+    expect(apply(before, result)?.messages[0].manualRelease).toEqual(result.release)
+    expect(apply(after(before, sent(NEWER, "pending")), result)).toBeUndefined()
   })
 
   it.each([

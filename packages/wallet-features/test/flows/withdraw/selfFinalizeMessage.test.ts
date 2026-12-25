@@ -24,7 +24,8 @@ import { selfFinalize, type SelfFinalizeOptions } from "../../../src/flows/withd
 
 const hash = (byte: string) => `0x${byte.repeat(32)}` as Hex
 const address = (byte: string) => `0x${byte.repeat(20)}` as Address
-const [BURN, ID_1, ID_2, SENT, RETRY] = ["0a", "1d", "2d", "5e", "5f"].map(hash)
+const [BURN, ID_1, ID_2] = ["0a", "1d", "2d"].map(hash)
+const [BEFORE, SENT, RETRY, NEWER] = ["5d", "5e", "5f", "6a"].map(hash)
 const [PORTAL, EXECUTOR, RECIPIENT] = ["cc", "e1", "dd"].map(address)
 const NOW = 10_000_000_000
 const DECIMALS = 2
@@ -127,7 +128,7 @@ async function burnOf(ids: readonly Hex[]) {
     })),
   }
   await wallet.store.create({ ...record, networkId: "0xnet" })
-  return { ...wallet, l1, open, total }
+  return { ...wallet, backend, l1, open, total }
 }
 
 const offered = async ({ record }: { record: () => Promise<WithdrawalRecord> }) =>
@@ -225,6 +226,47 @@ describe.each([
       state: "succeeded",
     })
     expect(await offered(reopened)).toBe(false)
+  })
+
+  it.each<[string, Partial<Record<"sent" | "answered", boolean>>, ManualRelease | undefined]>([
+    ["as it is sent", { sent: true }, { hash: SENT, state: "succeeded" }],
+    ["as its receipt comes", { answered: true }, { hash: SENT, state: "pending" }],
+    ["at all", { sent: true, answered: true }, undefined],
+  ])("that the store could not save %s still ends as its receipt says", async (_, fails, kept) => {
+    const { l1, backend, record, exit } = await lastOf()
+    backend.failing.commits = fails.sent
+    l1.receipt = async () => {
+      backend.failing.commits = fails.answered
+      return true
+    }
+    expect(await (await exit()).confirm()).toBe(SENT)
+    expect((await record()).messages[0].manualRelease).toEqual(kept)
+  })
+
+  it("that could not be saved as it was sent settles a retry, not a newer one", async () => {
+    const wallet = await lastOf()
+    const { l1, backend, store, record, exit } = wallet
+    const seen = burnSeen(await record())
+    const save = (release: ManualRelease) =>
+      store.apply("w1", { type: "manualRelease", withdrawalId: ID_1, release, ...seen })
+    await save({ hash: BEFORE, state: "pending" })
+    await save({ hash: BEFORE, state: "failed" })
+
+    const retry = async (meanwhile: () => Promise<unknown>) => {
+      const { confirm } = await exit()
+      backend.failing.commits = true
+      l1.receipt = async () => {
+        backend.failing.commits = false
+        await meanwhile()
+        return false
+      }
+      await expect(confirm()).rejects.toMatchObject({ code: "withdraw.finalizeReverted" })
+      return (await record()).messages[0].manualRelease
+    }
+    expect(await retry(async () => {})).toEqual({ hash: SENT, state: "failed" })
+    const newer = { hash: NEWER, state: "pending" } as const
+    expect(await retry(() => save(newer))).toEqual(newer)
+    expect(await offered(wallet)).toBe(true)
   })
 
   it.each([

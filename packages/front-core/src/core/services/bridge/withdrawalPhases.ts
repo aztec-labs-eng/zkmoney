@@ -131,6 +131,8 @@ export interface ReleaseTarget extends BurnSeen {
    * message whose record kept no raw figure.
    */
   readonly amount: bigint | undefined
+  /** The release the user last sent for it, if any. */
+  readonly prior: Hex | undefined
 }
 
 /** What became of a message's last manual release, in the order its message is picked. */
@@ -156,7 +158,7 @@ export function releaseTarget(record: WithdrawalRecord): ReleaseTarget | undefin
   )
   const next = RELEASE_ORDER.flatMap((sent) => open.filter((m) => m.manualRelease?.state === sent))
   if (!next.length) return undefined
-  const { withdrawalId, finalizationRequest } = next[0]
+  const { withdrawalId, finalizationRequest, manualRelease } = next[0]
   const amount = next[0].amount ?? (several ? undefined : record.rawAmount)
   return {
     localId,
@@ -165,6 +167,7 @@ export function releaseTarget(record: WithdrawalRecord): ReleaseTarget | undefin
     withdrawalId,
     finalizationRequest,
     amount: amount === undefined ? undefined : BigInt(amount),
+    prior: manualRelease?.hash,
   }
 }
 
