@@ -32,6 +32,10 @@ function expectAsReviewed(outcome: Outcome, plan: WithdrawPlan) {
   })
 }
 
+const unread = async () => {
+  throw new Error("node down")
+}
+
 const USDC_DECIMALS = stablecoinPayoutDecimals("USDC")
 const SWAP = {
   kind: "swap",
@@ -59,6 +63,14 @@ describe("one withdrawal over the published limit", () => {
     },
   )
 
+  it("reads no credential for a withdrawal the published limit allows", async () => {
+    const { session, send, outcome } = wallet({ credential: unread })
+    const plan = planOf(PUBLISHED)
+    await send(plan)
+    expect(session.credential?.get().status).toBe("pending")
+    expectAsReviewed(await outcome(), plan)
+  })
+
   it.each([
     ["DAI without a credential", null, {}],
     ["DAI to a fresh address without a credential", null, { fresh: true }],
@@ -73,6 +85,23 @@ describe("one withdrawal over the published limit", () => {
     expect(asked).toEqual([])
     expect(await outcome()).toEqual(NOTHING)
   })
+
+  it.each([
+    ["credential", { credential: unread }, {}],
+    ["deployment", {}, { oxideDeployment: unread }],
+  ])(
+    "is refused over the published limit while the %s cannot be read",
+    async (_case, given, reads) => {
+      const { session, send, asked, outcome } = wallet(given)
+      assignReads(session.page.chain, reads)
+      await expect(send(planOf(PUBLISHED + 1n))).rejects.toMatchObject({
+        code: "withdraw.overPublicLimit",
+        data: { limit: LIMIT_USD },
+      })
+      expect(asked).toEqual([])
+      expect(await outcome()).toEqual(NOTHING)
+    },
+  )
 
   it.each([false, true])(
     "is refused as a single message over the network's maximum, whatever the credential allows (fresh address: %s)",

@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import {
   selectVerifiedRoutes,
   type ChainFacts,
@@ -18,7 +19,7 @@ export type WithdrawVerifiedSession = VerifySession &
 /**
  * Reads the account's verified withdrawal limit, wherever it may verify (`verifyFlowPorts`).
  * Undefined for a visitor, where `verifiedDeposits` is off, and without the Session's credential
- * Query: the published limit applies there.
+ * Query. The published limit applies there, and wherever one of its reads fails.
  */
 export function withdrawVerifiedCeiling(
   session: WithdrawVerifiedSession,
@@ -28,11 +29,12 @@ export function withdrawVerifiedCeiling(
   const { chain, config } = page
   return async (direct) => {
     if (!direct) return undefined
-    const [held, { deployment }, { portal }] = await Promise.all([
-      credential.read(),
-      chain.oxideDeployment.read(),
-      chain.oxideTuple.read(),
-    ])
+    const facts = await bestEffort(
+      "unknown",
+      Promise.all([credential.read(), chain.oxideDeployment.read(), chain.oxideTuple.read()]),
+    )
+    if (!facts) return undefined
+    const [held, { deployment }, { portal }] = facts
     return selectWithdrawalCeiling({
       standing: selectCredential(held, Math.floor(page.now() / 1000)),
       routes: selectVerifiedRoutes(deployment, config.features.verifiedDeposits),

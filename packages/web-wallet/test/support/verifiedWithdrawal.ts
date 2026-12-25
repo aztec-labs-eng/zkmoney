@@ -16,7 +16,7 @@ import { activeNamespace, switchSession } from "../../src/session/session"
 import { fakeExecutors, fakeReads } from "./fakeReads"
 import { defaultConfig, testCore, testPage } from "./page"
 import { LIMIT } from "./publicLimit"
-import { answered } from "./query"
+import { answered, testQuery } from "./query"
 import { openTestSession } from "./session"
 import { sendLikeTheWallet, type WalletSendOptions } from "./submitBoundary"
 import {
@@ -129,7 +129,8 @@ export interface Outcome {
 export const NOTHING: Outcome = { messages: [], stored: [], unsettled: false }
 
 interface Given {
-  credential?: HeldCredential | null
+  /** What the account holds, or the read that says so. */
+  credential?: HeldCredential | null | (() => Promise<HeldCredential | null>)
 }
 
 /** The open session of an account holding `credential`, whose burns each mine as they are asked. */
@@ -164,7 +165,10 @@ export function wallet({ credential = HELD }: Given = {}) {
   }
   const session = openTestSession({
     accountRecord: {},
-    credential: answered(credential),
+    credential:
+      typeof credential === "function"
+        ? testQuery()<[], HeldCredential | null>("credential", { load: credential })()
+        : answered(credential),
     wallet: { networkId: "0xnet", node: {} },
     account: { getAddress: () => user },
     contractService: {},
