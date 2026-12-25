@@ -15,6 +15,7 @@ import {
   BLOCK,
   burnOf,
   DAY_MS,
+  gasShare,
   hash,
   ID_1,
   ID_2,
@@ -28,6 +29,7 @@ import {
   SUBSIDY,
   TX_1,
   TX_2,
+  unwrapped,
   usual,
 } from "../../../../front-core/test/engine/withdrawals/releasedBurn"
 import { later } from "../../../../front-core/test/engine/taskTable"
@@ -77,11 +79,11 @@ describe("an outcome a withdrawal ended without", () => {
   afterEach(() => vi.useRealTimers())
 
   /** A withdrawal that ended while L1 showed it spent and no node held its releases' logs. */
-  async function endedUnread(...[ids, txs, fields]: Partial<Parameters<typeof burnOf>>) {
+  async function endedUnread(...[ids, txs, ...rest]: Partial<Parameters<typeof burnOf>>) {
     const burn = await burnOf(
       ids ?? [ID_1],
       txs ?? [release(TX_1, BLOCK, releaseOf(ID_1, usual))],
-      fields,
+      ...rest,
     )
     vi.setSystemTime(burn.clock.now)
     vi.spyOn(burn.l1.reader, "releasesOf").mockResolvedValueOnce([])
@@ -247,6 +249,31 @@ describe("an outcome a withdrawal ended without", () => {
     await letRun()
     running.stop()
     expect(outcomes(await record())).toEqual([paidIn(TX_1)])
+  })
+
+  it.each([
+    ["the ETH it bought", 1_600_000_000_000_000n],
+    ["none, when the executor skipped the share", 0n],
+  ])("comes with %s for a gas share, in one commit", async (_, wei) => {
+    const run = [...(wei ? [unwrapped(wei)] : []), ...usual]
+    const burn = await endedUnread(
+      [ID_1],
+      [release(TX_1, BLOCK, releaseOf(ID_1, run))],
+      { stablecoinPayout: gasShare.payout },
+      gasShare.request,
+    )
+    // The wallet closes as soon as it shows the release's tx.
+    const { list } = burn.store
+    list.subscribe(() => {
+      if (list.get().records[0].messages[0].outcome?.l1TxHash)
+        burn.backend.failing = { commits: true }
+    })
+    await runSession(burn)
+    burn.backend.failing = {}
+    expect(await (await burn.open()).record()).toMatchObject({
+      messages: [{ outcome: paidIn(TX_1) }],
+      stablecoinPayout: { ...gasShare.payout, gasDelivered: wei.toString() },
+    })
   })
 
   it("is not saved by a session that closed as it was being saved", async () => {

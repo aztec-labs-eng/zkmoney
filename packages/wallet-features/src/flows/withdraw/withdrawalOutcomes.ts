@@ -75,12 +75,20 @@ export function withdrawalOutcomes({ db, store, rails, now }: WithdrawalOutcomes
 
       const read = async (record: WithdrawalRecord) => {
         const messages = withdrawalMessages(record).filter(unread)
-        const { spent } = await readReleases(rails, record, messages)
+        const { spent, gasDelivered } = await readReleases(rails, record, messages)
         const found = spent.filter(({ outcome }) => outcome.l1TxHash)
         await db.write(async (w) => {
+          let saved: WithdrawalRecord | undefined
           for (const { withdrawalId, outcome } of found) {
             const event = { type: "messageOutcome", withdrawalId, outcome } as const
-            await store.apply(record.localId, { ...event, ...burnSeen(record) }, w)
+            saved = await store.apply(record.localId, { ...event, ...burnSeen(record) }, w)
+          }
+          // The tracker saves it with the outcome too, where it reads the release first.
+          if (saved?.stablecoinPayout && gasDelivered !== undefined) {
+            const { phase, reorgEpoch, stablecoinPayout: payout } = saved
+            const stablecoinPayout = { ...payout, gasDelivered: gasDelivered.toString() }
+            const fields = { phase, reorgEpoch, stablecoinPayout }
+            await store.apply(record.localId, { type: "patch", fields }, w)
           }
           // After every wait of the write: a run its session abandoned saves nothing.
           signal.throwIfAborted()

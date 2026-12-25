@@ -30,6 +30,7 @@ import {
   BLOCK,
   burnOf,
   DAY_MS,
+  gasShare,
   hash,
   ID_1,
   ID_2,
@@ -208,17 +209,11 @@ describe("a withdrawal L1 released", () => {
     ["the ETH it bought", 1_600_000_000_000_000n],
     ["none, when the executor skipped the share", 0n],
   ])("ends with %s for its gas share, once its receipt can be read", async (_, wei) => {
-    const stablecoinPayout = {
-      output: "DAI",
-      minOut: "0",
-      daiForGas: "5",
-      nonce: hash("0c"),
-    } as const
     const { l1, pass, record } = await burnOf(
       [ID_1],
       [release(TX_1, BLOCK, releaseOf(ID_1, [...(wei ? [unwrapped(wei)] : []), ...usual]))],
-      { stablecoinPayout },
-      requestFor(StablecoinWithdrawalRoute.DAI),
+      { stablecoinPayout: gasShare.payout },
+      gasShare.request,
     )
     l1.down.add("eth_getTransactionReceipt")
     await pass()
@@ -230,7 +225,7 @@ describe("a withdrawal L1 released", () => {
     await pass()
     expect(await record()).toMatchObject({
       phase: "done",
-      stablecoinPayout: { ...stablecoinPayout, gasDelivered: wei.toString() },
+      stablecoinPayout: { ...gasShare.payout, gasDelivered: wei.toString() },
     })
   })
 

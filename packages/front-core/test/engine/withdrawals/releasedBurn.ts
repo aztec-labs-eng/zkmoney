@@ -4,6 +4,7 @@
  */
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { MAINNET_WETH } from "@obsidion/app-client/executors/stablecoin_withdrawal_quote.js"
+import { StablecoinWithdrawalRoute } from "@obsidion/l1-contracts/stablecoin_withdrawal_executor.js"
 import { encodeEventTopics, getAddress, numberToHex, parseAbi, type Address, type Hex } from "viem"
 import { expect } from "vitest"
 import {
@@ -77,6 +78,11 @@ export const unwrapped = (wei: bigint) => ({
   }) as ReleaseTx["logs"][number]["topics"],
   data: numberToHex(wei, { size: 32 }),
 })
+/** A DAI payout that asks for gas too, as its record holds it and as its burn signed it. */
+export const gasShare = {
+  payout: { output: "DAI", minOut: "0", daiForGas: "5", nonce: hash("0c") },
+  request: requestFor(StablecoinWithdrawalRoute.DAI),
+} as const
 export const recovery = (id: Hex, amount = RECOVERED, fee?: ReleaseTx["logs"]) => [
   ...releaseOf(id, [transfer(EXECUTOR, TARGET, amount)], { fee }),
   recovered(id, TARGET, amount),
