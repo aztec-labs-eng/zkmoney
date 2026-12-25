@@ -1,11 +1,12 @@
 import type { ReportedPhases } from "./withdrawFunnel"
 import type { WithdrawalRecord } from "../../core/services/bridge/types"
+import { withdrawalRecipients } from "../../core/services/bridge/withdrawalRecipients"
 
 /**
  * L1-leg funnel reporting for withdrawals. The tracker's phases and timestamps live in the
- * persisted record (`phaseEnteredAt` = when finalizing_l1 began, untouched by the `done` patch;
- * `endTime` = terminal stamp), so durations survive reloads — an L1 wait typically outlives the
- * tab. What must NOT survive twice is the report itself, so each record's reported phase is saved,
+ * persisted record (`phaseEnteredAt` = when finalizing_l1 began, kept as the record ends;
+ * `endTime` = when its last release ran), so durations survive reloads — an L1 wait typically
+ * outlives the tab. What must NOT survive twice is the report itself, so each record's reported phase is saved,
  * keyed by its random localId, in the write that decides what to emit. Only phase names and
  * durations are emitted — never the recipient, amount, or any hash.
  */
@@ -42,12 +43,21 @@ function readyProps(r: WithdrawalRecord): FunnelProps {
   }
 }
 
+/**
+ * From when the wallet saw a withdrawal wait on L1 to its last release. Undefined where the release
+ * came first, since `unspentAt` is set only once L1 was read before it, and for an escrow's
+ * withdrawal, which ends with its leg.
+ */
+function l1Wait(r: WithdrawalRecord): number | undefined {
+  if (r.unspentAt === undefined || r.phaseEnteredAt === undefined || r.endTime === undefined)
+    return undefined
+  const wait = r.endTime - r.phaseEnteredAt
+  return wait < 0 || withdrawalRecipients(r).viaEscrow ? undefined : wait
+}
+
 function finalizedProps(r: WithdrawalRecord): FunnelProps {
   return {
-    l1_wait_ms:
-      r.endTime !== undefined && r.phaseEnteredAt !== undefined
-        ? r.endTime - r.phaseEnteredAt
-        : undefined,
+    l1_wait_ms: l1Wait(r),
     total_ms: r.endTime !== undefined ? r.endTime - r.startTime : undefined,
   }
 }
