@@ -4,6 +4,7 @@ export * from "@obsidion/contracts"
 // SDK-specific exports
 export * from "./oxide/token/publishDaLogs.js"
 export * from "./oxide/withdrawal/burnWithdrawals.js"
+export * from "./oxide/withdrawal/releaseOutcome.js"
 export * from "./oxide/withdrawal/withdrawalIdentity.js"
 export * from "./oxide/withdrawal/withdrawalFinalization.js"
 export * from "./oxide/portal/portalIdentity.js"
