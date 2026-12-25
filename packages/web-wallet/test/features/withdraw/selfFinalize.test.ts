@@ -78,7 +78,7 @@ const record = (patch: Partial<WithdrawalBurnFields> = {}, message: WithdrawalMe
   withdrawalRecord({ ...burnFields, ...patch }, { withdrawalId: WITHDRAWAL_ID, ...message })
 /** What the exit freezes of `record(patch)` as it opens. */
 const target = (patch?: Partial<WithdrawalBurnFields>) => releaseTarget(record(patch))!
-/** The exit opened on `record` and confirmed. */
+/** The exit opened on `burn` and confirmed. */
 const finalize = (
   burn: WithdrawalRecord,
   wallet: Parameters<typeof selfFinalize>[2],

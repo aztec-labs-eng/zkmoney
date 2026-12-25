@@ -34,7 +34,9 @@ export interface WithdrawalWait {
   releaseSent: boolean
 }
 
-const sentByUser = (message: WithdrawalMessage) => message.manualRelease?.state === "succeeded"
+/** The user sent its release, and the receipt says it succeeded. */
+export const userReleaseSucceeded = (message: WithdrawalMessage): boolean =>
+  message.manualRelease?.state === "succeeded"
 
 /** `now` is the page clock's time, ms epoch, which each read's deadline is measured against. */
 export function withdrawalWait(record: WithdrawalRecord, now: number): WithdrawalWait {
@@ -48,6 +50,8 @@ export function withdrawalWait(record: WithdrawalRecord, now: number): Withdrawa
     output: withdrawalOutput(record),
     bridgeRefund: isBridgeRefund(record),
     recoverable: !!escrowLeg(record),
-    releaseSent: messages.some(sentByUser) && messages.every((m) => m.released || sentByUser(m)),
+    releaseSent:
+      messages.some(userReleaseSucceeded) &&
+      messages.every((m) => m.released || userReleaseSucceeded(m)),
   }
 }
