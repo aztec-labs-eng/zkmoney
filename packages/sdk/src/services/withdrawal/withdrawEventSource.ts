@@ -72,6 +72,8 @@ export interface WithdrawScan {
   unread: string[]
   /** Those of `unread` that failed though the node has indexed them. A move replay waits for none. */
   unverified?: string[]
+  /** What the node threw when asked for a failed burn's effect. A move replay fails with it. */
+  nodeError?: unknown
 }
 
 /** A scanned withdrawal, named as its send reported it. */
@@ -89,7 +91,10 @@ export interface BurnScan extends WithdrawScan {
 
 export interface WithdrawEventSource {
   headBlock(): Promise<number>
-  /** Withdrawals in `[fromBlock, toBlockExclusive)` scoped to the account. */
+  /**
+   * Withdrawals in `[fromBlock, toBlockExclusive)` scoped to the account. A list cannot name a burn it
+   * leaves out, so it rejects when the node fails to answer for one.
+   */
   listWithdrawals(fromBlock: number, toBlockExclusive: number): Promise<ScannedWithdrawEvent[]>
   /** `listWithdrawals`, with the burns a later scan reads once the node indexes their tx. */
   scanWithdrawals(fromBlock: number, toBlockExclusive: number): Promise<WithdrawScan>
@@ -131,6 +136,9 @@ const failedBurns = (
   { failures }: Pick<RecoveredBurns, "failures">,
   kind: (failure: BurnRecoveryFailure) => boolean,
 ): string[] => failures.filter(kind).map(({ txHash }) => txHash.toString())
+
+const nodeErrorIn = ({ failures }: Pick<RecoveredBurns, "failures">): unknown =>
+  failures.find(({ nodeError }) => nodeError !== undefined)?.nodeError
 
 const PAYOUT_OUTPUTS: Record<StablecoinWithdrawalRoute, "DAI" | "USDC" | "USDT"> = {
   [StablecoinWithdrawalRoute.DAI]: "DAI",
@@ -230,28 +238,35 @@ export function createWithdrawEventSource(deps: {
   const owner = AztecAddress.fromStringUnsafe(deps.accountAddress)
   const node = deps.wallet.node
   const portal = getAddress(deps.portal.l1Portal.toString())
-  const scanWithdrawals = async (
-    fromBlock: number,
-    toBlockExclusive: number,
-  ): Promise<BurnScan> => {
-    const recovered = await recoverBurns({
+  const recover = (fromBlock: number, toBlockExclusive: number) =>
+    recoverBurns({
       wallet: deps.wallet,
       node,
       portal: deps.portal,
       owner,
       filter: { fromBlock: BlockNumber(fromBlock), toBlock: BlockNumber(toBlockExclusive) },
     })
+  const scanWithdrawals = async (
+    fromBlock: number,
+    toBlockExclusive: number,
+  ): Promise<BurnScan> => {
+    const recovered = await recover(fromBlock, toBlockExclusive)
     const scan = await readRecoveredWithdrawals(recovered, { ...deps, node, portal })
+    const nodeError = nodeErrorIn(recovered)
     const unverified = failedBurns(recovered, (f) => f.indexed && !f.permanent)
     const unreadable = failedBurns(recovered, (f) => f.permanent)
     const unread = [...scan.unread, ...unverified]
-    return { ...scan, unread, unverified, unreadable, attested: recovered.attested }
+    return { ...scan, unread, unverified, unreadable, nodeError, attested: recovered.attested }
   }
   return {
     headBlock: async () => Number(await node.getBlockNumber()),
     scanWithdrawals,
-    listWithdrawals: async (fromBlock, toBlockExclusive) =>
-      (await scanWithdrawals(fromBlock, toBlockExclusive)).withdrawals,
+    async listWithdrawals(fromBlock, toBlockExclusive) {
+      const recovered = await recover(fromBlock, toBlockExclusive)
+      const nodeError = nodeErrorIn(recovered)
+      if (nodeError !== undefined) throw nodeError
+      return (await readRecoveredWithdrawals(recovered, { ...deps, node, portal })).withdrawals
+    },
     async blockTimestampMs(blockNumber) {
       try {
         const block = await node.getBlockData(BlockNumber(blockNumber))
