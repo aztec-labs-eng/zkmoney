@@ -17,7 +17,7 @@ const demoNeeds: Needs = {
 export const sponsoredRail: typeof actual.sponsoredRail = (needs, session, rail) =>
   credentialFixture()
     ? actual.sponsoredRail(demoNeeds, session, {
-        read: async () => false,
+        read: async () => ({ pending: false, withdrawalCapacity: 1 }),
         imported: waitForRegistrationMessage,
       })
     : actual.sponsoredRail(needs, session, rail)
