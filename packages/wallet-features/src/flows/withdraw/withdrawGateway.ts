@@ -91,8 +91,8 @@ import { portalDomainOfToken } from "@obsidion/front-core/headless"
 import { usdBalance } from "../../format"
 import { runOperation, type OperationHandle } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
-import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
+import { assertWithdrawalAllowed, ONE_MESSAGE, type ReadVerifiedCeiling } from "./withdrawalGate"
 
 const RESCAN_BACKOFF = { baseMs: 30_000, maxMs: 10 * 60_000 }
 
@@ -361,11 +361,13 @@ export type WithdrawSession = Session &
 export interface WithdrawDeps {
   screener: AddressScreener
   session: WithdrawSession
+  /** The account's verified limit; without it the published one applies. */
+  verifiedCeiling?: ReadVerifiedCeiling
 }
 type WithdrawKit = WithdrawDeps & AccountKit
 
 /**
- * Run a sponsored withdrawal end to end: refuse an amount over the per-withdrawal limit, screen the
+ * Run a sponsored withdrawal end to end: refuse an amount over the account's limit, screen the
  * recipient, then {@link runBurn} through the ClaimFPC batch. The record is the source of truth
  * from there: oxide's relayer finalizes on L1 and the tracker walks the phases to `done`.
  */
@@ -784,7 +786,7 @@ async function submitSponsoredWithdrawalFlow(
 ): Promise<WithdrawalRecord> {
   onStage("building")
   const kit = { ...deps, ...(await accountKitOf(deps.session)) }
-  assertWithinWithdrawalLimit(amount, await deps.session.page.chain.currentTxAmountCap.read())
+  await assertWithdrawalAllowed(deps, amount, receiveAsset === "DAI", ONE_MESSAGE)
   const ctx = await burnContext(kit, recipient)
   const leg = await planPayoutLeg(
     deps.session.page.chain,

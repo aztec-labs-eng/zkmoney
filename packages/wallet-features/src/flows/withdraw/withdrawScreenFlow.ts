@@ -42,6 +42,7 @@ import {
   type WithdrawSession,
   type WithdrawStage,
 } from "./withdrawGateway"
+import type { ReadVerifiedCeiling } from "./withdrawalGate"
 import {
   CENT,
   bridgeFee,
@@ -156,13 +157,13 @@ export function withdrawInitial(
 }
 
 /** The gateway a plan's route takes. */
-export function sendPlan(session: WithdrawScreenSession) {
+export function sendPlan(session: WithdrawScreenSession, verifiedCeiling?: ReadVerifiedCeiling) {
   return (
     plan: WithdrawPlan,
     screener: AddressScreener,
     onStage: (stage: WithdrawStage) => void,
   ): Promise<WithdrawalRecord> => {
-    const deps = { screener, session }
+    const deps = { screener, session, verifiedCeiling }
     const { route } = plan
     const recipient = {
       recipient: plan.recipient,
@@ -207,12 +208,13 @@ export function withdrawFlowDeps(
   session: WithdrawScreenSession,
   initial: WithdrawState,
   signing?: ReadonlyStore<boolean>,
+  verifiedCeiling?: ReadVerifiedCeiling,
 ): WithdrawFlowDeps {
   const { contacts, page } = session
   return {
     initial,
     signing,
-    send: sendPlan(session),
+    send: sendPlan(session, verifiedCeiling),
     auth: session.auth,
     passkey: page.platform.passkey,
     platform: page.platform,
