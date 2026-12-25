@@ -25,6 +25,7 @@ import type {
   SipaDeposit,
   Transaction,
   WithdrawalBurnFields,
+  WithdrawalMessage,
   WithdrawalMessageFacts,
   WithdrawalRecord,
 } from "@obsidion/front-core"
@@ -544,8 +545,25 @@ export function demoTransactions(now: number): Transaction[] {
   return rows.map(keyed)
 }
 
+/** One message of a demo burn, and the address its release paid, if L1 released it. */
+function demoRelease(id: string, amount: string, paid?: Address, own = true): WithdrawalMessage {
+  const message = { withdrawalId: hash(id), amount: atomic(amount), released: !!paid }
+  if (!paid) return message
+  const payout = BigInt(message.amount) - WITHDRAW_RELAYER_TIP - DEMO_WITHDRAWAL_FEE
+  return {
+    ...message,
+    outcome: {
+      kind: own ? "paid" : "recovered",
+      beneficiary: paid,
+      payout: payout.toString(),
+      l1TxHash: hash(`${id}4e`),
+    },
+  }
+}
+
 /**
- * One record per phase. Every record carries `rawAmount` and `relayerTip`, written at the seed
+ * One record per phase, and a burn of several messages for each way its releases can end. Every
+ * record carries `rawAmount` and `relayerTip`, written at the seed
  * because both are fixed when the burn is built; post-mine records add
  * `l2TxHash` and `blockNumber`, which `markMined` writes with them. `withdrawalId` joins them from
  * `awaiting_proven` on, since the tracker cannot advance a record past `l2_mined` without one.
@@ -559,7 +577,16 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
     relayerTip: WITHDRAW_RELAYER_TIP.toString(),
     withdrawalFee: DEMO_WITHDRAWAL_FEE.toString(),
   }
-  const burns: (WithdrawalBurnFields & { message?: WithdrawalMessageFacts })[] = [
+  /** The tip and the fee of a burn of `count` messages, which each pays. */
+  const feesOf = (count: number) => ({
+    relayerTip: (WITHDRAW_RELAYER_TIP * BigInt(count)).toString(),
+    withdrawalFee: (DEMO_WITHDRAWAL_FEE * BigInt(count)).toString(),
+  })
+  const burns: (WithdrawalBurnFields & {
+    message?: WithdrawalMessageFacts
+    /** Its messages, where L1's answer is known for each. */
+    releases?: WithdrawalMessage[]
+  })[] = [
     {
       ...base,
       localId: "wdraw_demo_1",
@@ -660,7 +687,60 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
       endTime: now - 3 * DAY + 40 * MINUTE,
       l2TxHash: hash("d5"),
       blockNumber: 3120,
-      message: { withdrawalId: hash("d7") as Hex, l1TxHash: hash("d6") as Hex },
+      releases: [demoRelease("d7", "900", l1Recipient("ee"))],
+    },
+    {
+      ...base,
+      ...feesOf(3),
+      localId: "wdraw_demo_11",
+      recipient: l1Recipient("ab"),
+      amount: "2500",
+      rawAmount: atomic("2500"),
+      phase: "finalizing_l1",
+      startTime: now - 32 * MINUTE,
+      phaseEnteredAt: now - 9 * MINUTE,
+      l2TxHash: hash("a5"),
+      blockNumber: 4178,
+      releases: [
+        demoRelease("a6", "1000", l1Recipient("ab")),
+        demoRelease("a7", "1000"),
+        demoRelease("a8", "500"),
+      ],
+    },
+    {
+      ...base,
+      ...feesOf(2),
+      localId: "wdraw_demo_12",
+      recipient: l1Recipient("ac"),
+      amount: "1800",
+      rawAmount: atomic("1800"),
+      phase: "done",
+      startTime: now - 3 * DAY - HOUR,
+      endTime: now - 3 * DAY - 20 * MINUTE,
+      l2TxHash: hash("b5"),
+      blockNumber: 3105,
+      releases: [
+        demoRelease("b6", "1000", l1Recipient("ac")),
+        demoRelease("b7", "800", l1Recipient("ac")),
+      ],
+    },
+    // The recipient took its second release at another address.
+    {
+      ...base,
+      ...feesOf(2),
+      localId: "wdraw_demo_13",
+      recipient: l1Recipient("ad"),
+      amount: "1400",
+      rawAmount: atomic("1400"),
+      phase: "done",
+      startTime: now - 3 * DAY - 3 * HOUR,
+      endTime: now - 3 * DAY - 2 * HOUR,
+      l2TxHash: hash("c5"),
+      blockNumber: 3098,
+      releases: [
+        demoRelease("c6", "1000", l1Recipient("ad")),
+        demoRelease("c8", "400", l1Recipient("ae"), false),
+      ],
     },
     // A bridge-out to Base, paid out by the Across fill.
     {
@@ -704,7 +784,10 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
       failure: { code: "withdrawal.failed", detail: "Passkey assertion returned no credential" },
     },
   ]
-  return burns.map(({ message, ...burn }) => withdrawalRecord(burn, message))
+  return burns.map(({ message, releases, ...burn }) => {
+    const record = withdrawalRecord(burn, message)
+    return releases ? { ...record, messages: releases } : record
+  })
 }
 
 /** The demo account's other ways to get paid, which a link its payer paid another way names. */

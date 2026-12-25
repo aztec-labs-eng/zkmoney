@@ -11,6 +11,7 @@ import {
   WalletError,
   memoryStore,
   withdrawalRecord,
+  type WithdrawalMessage,
   type WithdrawalPhase,
   type WithdrawalRecord,
   type WithdrawalSpeedupEstimate,
@@ -270,12 +271,36 @@ function sentPlan(kind: Kind, routes: BridgeOutChain[], l1ChainId: number): With
   }
 }
 
+/** What became of one release: it paid the recipient, was recovered elsewhere, or is awaited. */
+type MockRelease = "paid" | "recovered" | "awaited"
+
+/** The burn of `plan` as equal messages, one for each release. */
+const messagesOf = ({ plan }: WithdrawSent, releases: MockRelease[]): WithdrawalMessage[] =>
+  releases.map((kind, i) => {
+    const count = BigInt(releases.length)
+    const message = {
+      withdrawalId: `0x${`${i + 1}d`.repeat(32)}` as Hex,
+      amount: (plan.burnAtomic / count).toString(),
+      released: kind !== "awaited",
+    }
+    if (kind === "awaited") return message
+    const payout = (plan.receivedAtomic / count).toString()
+    const beneficiary = kind === "paid" ? plan.recipient : LEDGER
+    return { ...message, outcome: { kind, beneficiary, payout, l1TxHash: TX } }
+  })
+
 /** The store's record for `sent` at `phase`, as the tracker would have written it. */
-function sentRecord({ plan }: WithdrawSent, phase: WithdrawalPhase, now: number): WithdrawalRecord {
+function sentRecord(
+  sent: WithdrawSent,
+  phase: WithdrawalPhase,
+  now: number,
+  releases: MockRelease[] = sent.plan.route.kind === "direct" && phase === "done" ? ["paid"] : [],
+): WithdrawalRecord {
+  const { plan } = sent
   const start = now - 4 * 60_000
   const { route } = plan
   const terminal = phase === "done" || phase === "failed" || phase === "recovered"
-  return withdrawalRecord({
+  const record = withdrawalRecord({
     localId: LOCAL_ID,
     recipient: plan.recipient,
     recipientAlias: plan.name,
@@ -308,10 +333,19 @@ function sentRecord({ plan }: WithdrawSent, phase: WithdrawalPhase, now: number)
     }),
     ...(terminal && { endTime: start + 3 * 60_000 }),
   })
+  return releases.length ? { ...record, messages: messagesOf(sent, releases) } : record
+}
+
+interface StatusAt {
+  stage?: WithdrawStage
+  signing?: boolean
+  phase?: WithdrawalPhase
+  /** What became of each release, where the burn sent several. */
+  releases?: MockRelease[]
 }
 
 const status =
-  (kind: Kind, at: { stage?: WithdrawStage; signing?: boolean; phase?: WithdrawalPhase }) =>
+  (kind: Kind, at: StatusAt) =>
   (routes: BridgeOutChain[], l1ChainId: number, now: number): Start => {
     const sent = sentPlan(kind, routes, l1ChainId)
     return {
@@ -327,7 +361,10 @@ const status =
       stage: at.stage,
       signing: at.signing,
       ...(at.phase
-        ? { sent: { ...sent, localId: LOCAL_ID }, record: sentRecord(sent, at.phase, now) }
+        ? {
+            sent: { ...sent, localId: LOCAL_ID },
+            record: sentRecord(sent, at.phase, now, at.releases),
+          }
         : { sent }),
     }
   }
@@ -520,6 +557,9 @@ export const WITHDRAW_MOCKS: Record<WithdrawMockName, MockDef> = {
   "status-finalizing": {
     start: status("swap", { phase: "finalizing_l1" }),
   },
+  "status-several": {
+    start: status("direct", { phase: "finalizing_l1", releases: ["paid", "awaited"] }),
+  },
   "status-swapping": {
     start: status("swap", { phase: "swapping" }),
   },
@@ -537,6 +577,12 @@ export const WITHDRAW_MOCKS: Record<WithdrawMockName, MockDef> = {
   },
   "done-dai": {
     start: status("direct", { phase: "done" }),
+  },
+  "done-several": {
+    start: status("direct", { phase: "done", releases: ["paid", "paid"] }),
+  },
+  "done-several-recovered": {
+    start: status("direct", { phase: "done", releases: ["paid", "recovered"] }),
   },
   "failed": {
     start: status("direct", { phase: "failed" }),
