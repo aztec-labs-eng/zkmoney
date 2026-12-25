@@ -476,11 +476,12 @@ export function withdrawalStepper(
       // Burn effect not yet indexed (or transient RPC): the throw defers the rest of the step to
       // the next pass.
       const [withdrawal] = await withdrawalIds(node, txHash, AztecAddress.fromStringUnsafe(l2Token))
-      const derivedId = withdrawal?.withdrawalId.toString() as Hex | undefined
-      if (!derivedId) return // no withdrawal log yet — defer
+      if (!withdrawal) return // no withdrawal log yet — defer
+      const withdrawalId = withdrawal.withdrawalId.toString()
+      const messageHash = withdrawal.messageHash.toString()
       const bound = await apply(l2TxHash, {
         type: "bound",
-        identities: [{ withdrawalId: derivedId }],
+        identities: [{ withdrawalId, messageHash }],
         ...burnSeen(record),
       })
       if (!bound) return

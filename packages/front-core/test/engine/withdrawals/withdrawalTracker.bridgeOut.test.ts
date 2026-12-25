@@ -1,6 +1,7 @@
 // @vitest-environment node
 /** A bridge-out's run deposits to the bridge: the record bridges until the fill or refund lands. */
 import { describe, expect, it, vi } from "vitest"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import type { Address, Hex } from "viem"
 import {
@@ -69,7 +70,7 @@ function stepper({
     db: store.db,
     deployment: DEPLOYMENT,
     withdrawalIds: (async () => [
-      { withdrawalId: { toString: () => WID_1 } },
+      { withdrawalId: { toString: () => WID_1 }, messageHash: Fr.ONE },
     ]) as unknown as TrackerWiring["withdrawalIds"],
     live: memoryStore<ReadonlySet<string>>(new Set()).readonly,
     ...wiring,

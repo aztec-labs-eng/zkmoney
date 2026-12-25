@@ -5,6 +5,7 @@
  * that reaches the escrow after that run is someone else's and never reopens it.
  */
 import { describe, expect, it } from "vitest"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { isAddressEqual, type Address, type Hex } from "viem"
 import {
@@ -201,7 +202,7 @@ async function released(
     dai: DAI,
     bridgeOut: () => bridge,
     withdrawalIds: (async () => [
-      { withdrawalId: { toString: () => WID } },
+      { withdrawalId: { toString: () => WID }, messageHash: Fr.ONE },
     ]) as unknown as TrackerWiring["withdrawalIds"],
     live: memoryStore<ReadonlySet<string>>(new Set()).readonly,
   } as TrackerWiring

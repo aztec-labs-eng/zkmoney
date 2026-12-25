@@ -110,7 +110,7 @@ function widForTx(l2TxHash: string): Hex {
 /** fetchWithdrawalIds stub: derives the mapped id from the passed TxHash. */
 function stubDerivation() {
   mockFetch.mockImplementation(async (_node: unknown, txHash: { toString(): string }) => [
-    { withdrawalId: { toString: () => widForTx(txHash.toString()) } },
+    { withdrawalId: { toString: () => widForTx(txHash.toString()) }, messageHash: L2TX_1 },
   ])
 }
 

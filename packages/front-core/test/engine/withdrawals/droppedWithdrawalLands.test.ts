@@ -4,6 +4,7 @@
  * as long as a move's burn does, and ends as any other withdrawal once the burn lands.
  */
 import { describe, expect, it } from "vitest"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { CLOCK_SKEW_MARGIN_MS, MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
 import type { Hex } from "viem"
@@ -52,7 +53,7 @@ async function sentBurn(kind: Partial<WithdrawalBurnFields> = {}, answer: Receip
         live: memoryStore<ReadonlySet<string>>(new Set()).readonly,
         deployment: DEPLOYMENT,
         withdrawalIds: (async () => [
-          { withdrawalId: { toString: () => ID } },
+          { withdrawalId: { toString: () => ID }, messageHash: Fr.ONE },
         ]) as unknown as TrackerWiring["withdrawalIds"],
         finalizationReader: {
           isSpent: async () => chain.released,
