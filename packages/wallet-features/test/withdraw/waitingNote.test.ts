@@ -88,8 +88,8 @@ describe("waitingNote", () => {
     expect(late).toContain(copy.sendItYourself)
   })
 
-  it("names the user's own finalization once one is in flight, delayed or not", () => {
-    // A submitted release is what is waited on; no relayer, and no second send to offer.
+  it("names the user's own release once it succeeded, delayed or not", () => {
+    // That release is what is waited on; no relayer, and no second send to offer.
     const burn = { phase: "finalizing_l1", l2TxHash: L2_TX } as const
     const sent = { finalizeTxHash: FINALIZE_TX }
     expect(note(delayed(burn, sent))).toBe(copy.awaitingOwnFinalization)

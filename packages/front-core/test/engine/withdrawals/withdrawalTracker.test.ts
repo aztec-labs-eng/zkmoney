@@ -500,7 +500,6 @@ describe("withdrawal tracker (chain-watching)", () => {
       expect(canSelfFinalizeWithdrawal({ ...stuck, phase: "awaiting_proven" }, now)).toBe(false)
       // Everything the call re-derives comes from the burn tx hash.
       expect(canSelfFinalizeWithdrawal({ ...stuck, l2TxHash: undefined }, now)).toBe(false)
-      // One is already in flight.
       expect(
         canSelfFinalizeWithdrawal(withMessageFacts(stuck, { finalizeTxHash: L1TX }), now),
       ).toBe(false)

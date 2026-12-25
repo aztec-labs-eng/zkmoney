@@ -50,8 +50,13 @@ export type WithdrawalMessageEvent = BurnSeen &
     | ({ type: "messageReleased" } & OfMessage)
     /** What its release's receipt or logs say. */
     | ({ type: "messageOutcome"; outcome: MessageOutcome } & OfMessage)
-    /** The user sent a release for it, or that release's receipt is in. */
-    | ({ type: "manualRelease"; release: ManualRelease } & OfMessage)
+    /**
+     * The user sent a release for it, or that release's receipt is in. `sent` is the hash it was
+     * sent under, where its wallet sped it up and it mined under another. `prior` is the submission
+     * the message held when this one was sent, and still holds where this one's `pending` was not
+     * saved.
+     */
+    | ({ type: "manualRelease"; release: ManualRelease; sent?: Hex; prior?: Hex } & OfMessage)
   )
 
 /**
@@ -62,8 +67,8 @@ export type WithdrawalMessageEvent = BurnSeen &
  *   What is known of its release stays.
  * - `messageOutcome` needs the release first, and an `unknown` one adds only the release's place to
  *   what a receipt settled.
- * - A `manualRelease` result needs the message to hold that submission or none. A new submission
- *   takes the place of one that did not succeed.
+ * - A `manualRelease` result needs the message to hold that submission, its `prior` one or none. A
+ *   new submission takes the place of one that did not succeed.
  */
 export function messagesAfter(
   record: WithdrawalRecord,
@@ -126,11 +131,11 @@ function messageAfter(
       return withOutcome(message, event.outcome)
     case "manualRelease": {
       const held = message.manualRelease
-      const { release } = event
+      const { release, sent = release.hash, prior } = event
       if (held?.state === "succeeded") return undefined
-      const starts = release.state === "pending"
-      if (held && starts === sameHash(held.hash, release.hash)) return undefined
-      return { ...message, manualRelease: release }
+      const holds = sameHash(held?.hash, sent)
+      const stale = release.state === "pending" ? holds : !holds && !sameHash(held?.hash, prior)
+      return held && stale ? undefined : { ...message, manualRelease: release }
     }
   }
 }
