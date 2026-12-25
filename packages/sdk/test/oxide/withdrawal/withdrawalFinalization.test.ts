@@ -116,7 +116,7 @@ describe("spentMany", () => {
       const [{ to, data }] = params as [{ to: Hex; data: Hex }]
       if (!isAddressEqual(to, MULTICALL3_ADDRESS)) return "0x"
       const { args } = decodeFunctionData({ abi: multicall3Abi, data })
-      const calls = args![0] as { target: Hex; callData: Hex }[]
+      const calls = args![0] as readonly { target: Hex; callData: Hex }[]
       const result = calls.map(({ target, callData }) => {
         const { args } = decodeFunctionData({ abi: OxidePortalAbi, data: callData })
         const [id] = args as [Hex]
@@ -135,11 +135,11 @@ describe("spentMany", () => {
       numberToHex(i + 1, { size: 32 }),
     )
     // The two blocks spend between them every withdrawal, and share none.
-    const blocks = [0, 1].map((odd) => new Set(ids.filter((_, i) => i % 2 === odd)))
-    const l1 = { block: blocks[0] }
+    const spentIn = (odd: number) => new Set(ids.filter((_, i) => i % 2 === odd))
+    const l1 = { block: spentIn(0), next: spentIn(1) }
     let dropped = false
     const l1Reader = node(l1, () => {
-      l1.block = blocks[blocks.indexOf(l1.block) ^ 1]
+      ;[l1.block, l1.next] = [l1.next, l1.block]
       if (dropped) return
       dropped = true
       throw new Error("rpc down")
