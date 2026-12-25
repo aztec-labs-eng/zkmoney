@@ -16,14 +16,24 @@ import {
 } from "viem"
 import { decodeWalletWithdrawalPayload } from "./plainWithdrawal.js"
 
-/** What a withdrawal's request names of its payout, whichever executor runs it. */
-export interface PayoutTerms {
+/** What a withdrawal's request names of its payout, and the executor that runs it, which sets the order it pays in. */
+export type PayoutTerms = {
   recipient: Address
   /** The token paid out: the portal's asset, unless the route converts it. */
   token: Address
   /** In the portal's asset. The finalizer picks who gets it, which can be `recipient`. */
   relayerTip: bigint
-}
+} & (
+  | {
+      executor: "plain"
+      /**
+       * The executor's `readExecutorSubsidy`, which pays whoever gets the tip. No request names it. Without it, a
+       * release that also paid the recipient a subsidy reads as unknown.
+       */
+      subsidy?: Address
+    }
+  | { executor: "stablecoin" | "multiStep" }
+)
 
 /** Which release to read. */
 export interface ReleaseKey {
@@ -46,7 +56,7 @@ const WITHDRAWAL_FLOW = 0
 
 /**
  * The terms in the signed request of a withdrawal through the plain or the stablecoin executor, from a portal of
- * `asset`. Throws on another executor's payload.
+ * `asset`. Throws on another executor's payload, so a caller states a multi-step withdrawal's terms itself.
  */
 export function requestedPayout(finalizationRequest: Hex, asset: Address): PayoutTerms {
   const { userPayload } = decodeFinalizationData(Buffer.from(finalizationRequest.slice(2), "hex"))
@@ -60,6 +70,7 @@ export function requestedPayout(finalizationRequest: Hex, asset: Address): Payou
     recipient: getAddress(recipient.toString()),
     token: tokens[stablecoin?.route ?? StablecoinWithdrawalRoute.DAI],
     relayerTip,
+    executor: stablecoin ? "stablecoin" : "plain",
   }
 }
 
@@ -112,31 +123,44 @@ export function readReleaseOutcome(
   )
   if (!funding) return { kind: "unknown" }
 
-  const received = transfers.filter(
-    ({ token, to, logIndex }) =>
-      logIndex > funding.logIndex &&
-      isAddressEqual(token, terms.token) &&
-      isAddressEqual(to, terms.recipient),
+  const paid = transfers.filter(
+    ({ token, logIndex }) => logIndex > funding.logIndex && isAddressEqual(token, terms.token),
   )
   const payout = isAddressEqual(terms.token, asset)
-    ? withoutTip(received, terms.relayerTip, executor)
-    : only(received)
+    ? payoutInAsset(paid, terms, executor)
+    : only(paid.filter(({ to }) => isAddressEqual(to, terms.recipient)))
   return payout ? { kind: "paid", amount: payout.value } : { kind: "unknown" }
 }
 
 /**
- * The payout among what the recipient received in the tip's own token. One transfer of the tip's amount is taken for
- * the tip, so a lone one, which can be either, leaves none. Who gets the tip also gets the plain executor's gas
- * subsidy, whose amount no request names, but it comes from the subsidy contract and the payout from the executor.
+ * The payout among a release's transfers of the portal's asset, which also pay the tip, the protocol fee and the gas
+ * subsidy, each perhaps to the recipient. The executor's order tells them apart: the multi-step one pays the tip first
+ * and charges no fee, and the others pay the fee first, if they charge one, then the payout, then the tip.
  */
-function withoutTip<T extends { from: Address; value: bigint }>(
-  received: readonly T[],
-  relayerTip: bigint,
+function payoutInAsset<T extends { from: Address; to: Address; value: bigint }>(
+  transfers: readonly T[],
+  terms: PayoutTerms,
   executor: Address,
 ): T | undefined {
-  const tip = relayerTip > 0n ? received.findIndex(({ value }) => value === relayerTip) : -1
-  const rest = received.filter((_, i) => i !== tip)
-  return only(rest) ?? only(rest.filter(({ from }) => isAddressEqual(from, executor)))
+  const { recipient, relayerTip } = terms
+  const multiStep = terms.executor === "multiStep"
+  const sent = transfers.filter(({ from }) => isAddressEqual(from, executor))
+  const tip = relayerTip > 0n ? sent.at(multiStep ? 0 : -1) : undefined
+  if (relayerTip > 0n && tip?.value !== relayerTip) return undefined
+  const untipped = sent.filter((transfer) => transfer !== tip)
+  const fee = !multiStep && untipped.length > 1 ? untipped[0] : undefined
+  const subsidy = terms.executor === "plain" ? terms.subsidy : undefined
+  const isSubsidy = ({ from, to }: T) =>
+    subsidy !== undefined && isAddressEqual(from, subsidy) && (!tip || isAddressEqual(to, tip.to))
+  return only(
+    transfers.filter(
+      (transfer) =>
+        isAddressEqual(transfer.to, recipient) &&
+        transfer !== tip &&
+        transfer !== fee &&
+        !isSubsidy(transfer),
+    ),
+  )
 }
 
 const only = <T>(found: readonly T[]): T | undefined => (found.length === 1 ? found[0] : undefined)
