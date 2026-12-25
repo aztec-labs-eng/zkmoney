@@ -9,6 +9,7 @@
  * accepts any transaction, and nothing reads it back.
  */
 import { encodeFunctionData, keccak256, type Address, type Hex } from "viem"
+import type { ReleaseTarget } from "@obsidion/front-core"
 import type { FinalizationBuilder } from "@obsidion/wallet-features/flows/withdraw/selfFinalize"
 
 const WITHDRAW_ABI = [
@@ -21,11 +22,14 @@ const WITHDRAW_ABI = [
   },
 ] as const
 
-/** A finalization call for the burn that touches neither a node nor the enclave. */
-export function demoFinalizationBuilder(portal: Address): FinalizationBuilder {
+/** A finalization call for `target` that touches neither a node nor the enclave. */
+export function demoFinalizationBuilder(
+  portal: Address,
+  target: Pick<ReleaseTarget, "withdrawalId">,
+): FinalizationBuilder {
   return async (burnTxHash: Hex) => {
-    // Derived from the burn, as the real id is, so a burn always finalizes to the same id.
-    const withdrawalId = keccak256(burnTxHash)
+    // One nothing has named yet takes an id from its burn, as a real one does.
+    const withdrawalId = target.withdrawalId ?? keccak256(burnTxHash)
     return {
       to: portal,
       data: encodeFunctionData({ abi: WITHDRAW_ABI, args: [withdrawalId] }),

@@ -4,10 +4,14 @@
  */
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
-import type { WithdrawalRecord } from "@obsidion/front-core/headless"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+  type WithdrawalRecord,
+} from "@obsidion/front-core/headless"
 import { escrowHeldFigure } from "../../src/withdraw/unswappableCopy"
 
-const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
+const burnFields: WithdrawalBurnFields = {
   localId: "wdraw_1",
   recipient: `0x${"dd".repeat(20)}` as Address,
   recipientProvenance: "saved-recipient",
@@ -17,8 +21,9 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
   phase: "recoverable",
   startTime: 0,
   swapOutput: "USDC",
-  ...patch,
-})
+}
+const record = (patch: Partial<WithdrawalBurnFields> = {}): WithdrawalRecord =>
+  withdrawalRecord({ ...burnFields, ...patch })
 
 describe("escrowHeldFigure", () => {
   it.each([

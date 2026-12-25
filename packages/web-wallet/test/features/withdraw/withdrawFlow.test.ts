@@ -5,6 +5,7 @@ import { getAddress, parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
+import type { WithdrawalExecutor } from "@obsidion/sdk"
 import {
   passThroughScreener,
   type BalanceView,
@@ -71,6 +72,12 @@ const DIRECT: WithdrawalQuoteState = {
   },
   estimate: { amountOut: dai("20"), decimals: 18 },
 }
+const EXECUTOR = {
+  kind: "plain" as const,
+  address: getAddress(`0x${"e7".repeat(20)}`),
+  portal: getAddress(`0x${"70".repeat(20)}`),
+  fee: dai("0.1") - WITHDRAW_RELAYER_TIP,
+} satisfies WithdrawalExecutor
 const QUOTES: WithdrawQuotes = {
   l1ChainId: 1,
   l1Name: "Ethereum",
@@ -85,6 +92,7 @@ const QUOTES: WithdrawQuotes = {
   swap: DIRECT,
   gasless: DIRECT,
   bridge: { status: "idle" },
+  executor: EXECUTOR,
 }
 
 /** The bridge quote: what lands is the amount less {@link BRIDGE_COST}, in USDC. */
@@ -183,7 +191,7 @@ function harness(
         throw new WalletError("unknown", "no swap here")
       },
     }),
-    executorTerms: answered({ fee: dai("0.1") - WITHDRAW_RELAYER_TIP }),
+    executorTerms: answered(EXECUTOR),
     ...over,
   }
   const balance = { wallet: WALLET }
@@ -240,30 +248,6 @@ describe("openWithdrawFlow: a wallet the picker connects", () => {
   })
 })
 
-/** At the review, over a gateway that sends `parts` withdrawals and then throws what `fail` names. */
-function reviewInParts(parts: number, fail?: unknown) {
-  const events: string[] = []
-  const durations: number[] = []
-  const platform = testPlatform()
-  const telemetry = { ...platform.telemetry, event: (name: string) => void events.push(name) }
-  const h = harness(atReview(), {
-    send: async (plan, _screener, _onStage, onPart) => {
-      const sent = Array.from({ length: parts }, (_, i) => ({
-        localId: `part-${i + 1}`,
-        phase: "l2_mined" as const,
-        rawAmount: plan.burnAtomic.toString(),
-        tokenDecimals: 18,
-      }))
-      for (const record of sent) onPart?.(record)
-      if (fail) throw fail
-      return sent[0]!
-    },
-    platform: { ...platform, telemetry },
-    recordBurn: async (ms) => void durations.push(ms),
-  })
-  return { ...h, events, durations }
-}
-
 describe("openWithdrawFlow: submit", () => {
   it("burns the review's plan, lands on the status with its record, and saves the recipient", async () => {
     const gateway = fakeGateway()
@@ -299,26 +283,6 @@ describe("openWithdrawFlow: submit", () => {
     expect(s.failure).toBeUndefined()
   })
 
-  it("confirms a withdrawal in parts once, reports each part sent, and times none", async () => {
-    const { flow, events, durations } = reviewInParts(3)
-    await flow.submit()
-    const submitted = Array(3).fill("withdraw_submitted")
-    expect(events).toEqual(["withdraw_confirmed", ...submitted])
-    expect(durations).toEqual([])
-    expect(flow.state.get().sent?.localId).toBe("part-1")
-  })
-
-  it("stays on the status of the part that went out when a later one fails", async () => {
-    const failed = new WalletError("withdrawal.failed", "test")
-    const { flow, events } = reviewInParts(1, failed)
-    await flow.submit()
-    const s = flow.state.get()
-    expect(s.history.at(-1)).toBe("status")
-    expect(s.sent?.localId).toBe("part-1")
-    expect(s.failure).toBeUndefined()
-    expect(events).toEqual(["withdraw_confirmed", "withdraw_submitted", "action_failed"])
-  })
-
   it("cancels a burn closed while it builds, before anything is burned", async () => {
     let release = () => {}
     const hold = new Promise<void>((resolve) => (release = resolve))
@@ -335,22 +299,52 @@ describe("openWithdrawFlow: submit", () => {
     expect(auth.open.size).toBe(0)
   })
 
-  it("closes once the passkey is done, and the burn runs on", async () => {
+  /** A burn whose passkey prompt was answered, held before it proves. */
+  function signed(fail?: unknown) {
     let release = () => {}
     const hold = new Promise<void>((resolve) => (release = resolve))
-    const gateway = fakeGateway({ hold })
-    const { flow, closed } = harness(atReview(), { send: gateway.send })
-    const submitting = flow.submit()
-    flow.beat("signing")
+    const gateway = fakeGateway({ hold, fail })
+    const h = harness(atReview(), { send: gateway.send })
+    const submitting = h.flow.submit()
+    h.flow.beat("signing")
+    h.flow.beat("proving")
+    const proven = () => {
+      release()
+      return submitting
+    }
+    return { ...h, gateway, proven }
+  }
+
+  it("closes once the passkey is done and the burn proves, and the burn runs on", async () => {
+    const { flow, closed, gateway, proven } = signed()
     expect(closed()).toBe(0)
-    flow.beat("proving")
+    await proven()
     expect(closed()).toBe(1)
     expect(flow.state.get().closed).toBe(true)
-    release()
-    await submitting
     expect(gateway.burned).toHaveLength(1)
     flow.beat("proving")
     expect(closed()).toBe(1)
+  })
+
+  it("stays to show what failed between the passkey and the proof", async () => {
+    const { flow, closed, proven } = signed(new WalletError("withdrawal.failed"))
+    await proven()
+    expect(closed()).toBe(0)
+    expect(flow.state.get()).toMatchObject({ closed: false, failure: "withdrawal.failed" })
+  })
+
+  it("reads the executor again when the withdrawal changed since its review", async () => {
+    let { fee } = EXECUTOR
+    const executorTerms = testQuery()<[], WithdrawalExecutor>("executor", {
+      load: async () => ({ ...EXECUTOR, fee }),
+    })()
+    await executorTerms.read()
+    fee += 1n
+    const { send } = fakeGateway({ fail: new WalletError("deposit.feeChanged") })
+    const { flow } = harness(atReview(), { send, executorTerms })
+    await flow.submit()
+    expect(flow.state.get().history.at(-1)).toBe("review")
+    expect((await executorTerms.read()).fee).toBe(fee)
   })
 })
 

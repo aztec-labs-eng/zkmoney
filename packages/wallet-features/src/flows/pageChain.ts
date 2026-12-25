@@ -67,7 +67,6 @@ import {
   etherfiVerdicts,
   type EtherfiAddressVerdict,
   simulateSwapForTuple,
-  type ExecutorTerms,
   type SwapArgs,
   type SwapQuote,
   swapQuotes,
@@ -329,7 +328,10 @@ export function createPageChain<E>(
     withdrawalRails: keyedService(
       "withdrawalRails",
       { retry: "manual" },
-      async (_args, _inputs, signal) => trackerRails(client(), await tuple.read(signal), bridgeOut),
+      async (_args, _inputs, signal) =>
+        trackerRails(client(), await tuple.read(signal), bridgeOut, (executor) =>
+          reads.executorSubsidyAt(executor).read(),
+        ),
     ),
     ...withdrawalReads(client, query),
     activeWithdrawalExecutor: query<[], WithdrawalExecutor>("activeWithdrawalExecutor", {
@@ -373,10 +375,10 @@ export interface PageLoaders {
   etherfiVerdict: (address: Address) => Promise<EtherfiAddressVerdict>
   screening: (address: string, chainId?: number) => Promise<ScreeningVerdict>
   ensAddress: (name: string) => Promise<Address | null>
-  /** A swap route's price, and the active executor's terms the direct route prices. */
+  /** A swap route's price, and the active executor the direct route prices and pays. */
   swapQuote: {
     simulate: (args: SwapArgs) => Promise<SwapQuote>
-    executor: () => Promise<ExecutorTerms>
+    executor: () => Promise<WithdrawalExecutor>
   }
   /** One quote of the faster withdrawal's reads. */
   fasterOffer: (signal: AbortSignal) => Promise<FasterWithdrawalQuote>
@@ -438,8 +440,8 @@ export function createPageReads(
   const bridgeInProvider = fixed("bridgeInProvider", source.provider)
   const bridgeInDeposits = fixed("bridgeInDeposits", source.deposits)
   const swapStub = loaders.swapQuote
-  const activeExecutorTerms: QueryEntry<ExecutorTerms> = swapStub
-    ? query<[], ExecutorTerms>("activeExecutorTerms", { load: () => swapStub.executor() })()
+  const activeExecutorTerms: QueryEntry<WithdrawalExecutor> = swapStub
+    ? query<[], WithdrawalExecutor>("activeExecutorTerms", { load: () => swapStub.executor() })()
     : chain.activeWithdrawalExecutor
   return {
     /** The profile's bridge-in provider; null where it names none. */
@@ -490,7 +492,7 @@ export function createPageReads(
         ? (args) => swapStub.simulate(args)
         : (args, tuple) => simulateSwapForTuple(args, tuple, facts),
     }),
-    /** The active executor's fee and beneficiary, which the direct route prices. */
+    /** The active executor, which the direct route prices and pays. */
     activeExecutorTerms,
     /** ETH's price in USD from the L1's pinned Chainlink feed, at its decimals; a stale feed fails. */
     ethUsd: query<[], bigint>("ethUsd", {

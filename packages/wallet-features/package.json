@@ -27,7 +27,9 @@
   },
   "devDependencies": {
     "@aztec-labs/foundation": "v6.0.0",
+    "@aztec-labs/stdlib": "v6.0.0",
     "@obsidion/lint-config": "workspace:*",
+    "@oxide/oxide-lib": "workspace:*",
     "@react-native/metro-babel-transformer": "0.88.1",
     "@types/node": "^22.19.6",
     "@types/react": "^19.1.0",

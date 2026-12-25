@@ -2,8 +2,7 @@
  * Broadcaster class-id drift sentinel.
  *
  * `EXPECTED_CLASS_ID` is the class id of the pinned broadcaster_contract
- * (packages/contracts/pinned), compiled with the same
- * `--inliner-aggressiveness 0` flag oxide's deploy pipeline uses.
+ * (packages/contracts/pinned), compiled with `--inliner-aggressiveness 0`.
  *
  * `VERIFY_ONCHAIN_CLASS_ID=1` is the check that matters: it resolves the live instance from the
  * entry `OXIDE_PORTAL` pins in `OXIDE_MANIFEST_URL` and compares the class the wallet's PXE would
@@ -24,9 +23,8 @@ import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
 import { getBroadcasterArtifact } from "../../src/services/utils.js"
 import { liveInstanceClassId } from "./liveClassId.js"
 
-// Oxide's pin of the Broadcaster source at oxide a68f12206 (aztec 6.0.0), which moved here with the same
-// bytes. Every deployment from that source runs this class.
-const EXPECTED_CLASS_ID = "0x24f2762acb13987a767a20c311d980936ed4379147c8bf6db04c193aa93778ae"
+// zk.money's own class.
+const EXPECTED_CLASS_ID = "0x11fa4d4988615d700474977a183ec1408cf9db31c4f2d7202ecfbfc4b0d503c4"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
 

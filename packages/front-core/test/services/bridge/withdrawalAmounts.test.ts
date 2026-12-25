@@ -7,11 +7,77 @@ import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
+  receivedFigure,
   swapWithdrawalAmounts,
   withdrawalAmounts,
+  withdrawalReceived,
 } from "../../../src/core/services/bridge/withdrawalAmounts"
+import type { MessageOutcome } from "../../../src/engine/withdrawals/withdrawalMessage"
+import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 
 const TIP = WITHDRAW_RELAYER_TIP.toString()
+
+describe("what reached the recipient", () => {
+  const [FIRST, SECOND, DECIMALS] = [4n, 3n, 18]
+  const paid = (payout: bigint): MessageOutcome => ({
+    kind: "paid",
+    beneficiary: "0x00000000000000000000000000000000000000a1",
+    payout: payout.toString(),
+    l1TxHash: `0x${"4e".repeat(32)}`,
+  })
+  const recovered = { ...paid(FIRST), kind: "recovered" } as MessageOutcome
+  /** What an older build made of a release: a sum, with no proof of whom it paid. */
+  const summed: MessageOutcome = { kind: "unknown", payout: FIRST.toString() }
+  /** A burn by its messages' outcomes; one without an outcome is not released. */
+  const burn = (
+    outcomes: (MessageOutcome | undefined)[],
+    phase: WithdrawalRecord["phase"] = "done",
+  ) => ({
+    phase,
+    tokenDecimals: DECIMALS,
+    messages: outcomes.map((outcome) => ({ amount: "5", released: !!outcome, outcome })),
+  })
+
+  it("adds up what every message paid the recipient", () => {
+    const record = burn([paid(FIRST), paid(SECOND)])
+    expect(withdrawalReceived(record)).toEqual({ atomic: FIRST + SECOND, decimals: DECIMALS })
+    expect(receivedFigure(record)).toEqual(withdrawalReceived(record))
+  })
+
+  it.each<[string, MessageOutcome | undefined]>([
+    ["is not released", undefined],
+    ["has a release nobody read", { kind: "unknown" }],
+    ["has only the sum an older build made of its release", summed],
+    ["was recovered", recovered],
+  ])("is absent while one of several messages %s", (_, outcome) => {
+    const record = burn([outcome, paid(SECOND)])
+    expect(withdrawalReceived(record)).toBeUndefined()
+    expect(receivedFigure(record)).toBeUndefined()
+  })
+
+  it.each<[string, MessageOutcome, bigint | undefined]>([
+    ["its release paid", paid(FIRST), FIRST],
+    ["an older build summed", summed, FIRST],
+    ["nobody read", { kind: "unknown" }, undefined],
+    ["a recovery took", recovered, undefined],
+  ])("names of a finished burn of one what %s: %s", (_, outcome, atomic) => {
+    expect(receivedFigure(burn([outcome]))?.atomic).toBe(atomic)
+  })
+
+  it.each(["USDC", "USDT"] as const)("reads a %s payout in its own decimals", (output) => {
+    const stablecoinPayout = { output, minOut: "0", nonce: `0x${"9c".repeat(32)}` as const }
+    const figure = receivedFigure({ ...burn([summed]), stablecoinPayout })
+    expect(figure).toEqual({ atomic: FIRST, decimals: 6 })
+  })
+
+  it.each<[WithdrawalRecord["phase"], MessageOutcome]>([
+    ["recovered", recovered],
+    ["recovered", summed],
+    ["finalizing_l1", paid(FIRST)],
+  ])("names nothing on a %s withdrawal", (phase, outcome) => {
+    expect(receivedFigure(burn([outcome], phase))).toBeUndefined()
+  })
+})
 
 describe("withdrawalAmounts", () => {
   it("reads a 6-decimal token's record in its own decimals", () => {
@@ -168,6 +234,7 @@ describe("swapWithdrawalAmounts", () => {
       amount: "100.1",
       rawAmount: parseUnits("100.1", 18).toString(),
       relayerTip: TIP,
+      messages: [{ released: false }],
       stablecoinPayout: {
         output: "USDC" as const,
         minOut: "99000000",
@@ -178,9 +245,8 @@ describe("swapWithdrawalAmounts", () => {
     const quoted = swapWithdrawalAmounts(payout)!
     expect(quoted.swapInputAtomic).toBe(parseUnits("100", 18))
     expect(quoted.estimate?.outDisplay).toBe("99.8")
-    expect(
-      swapWithdrawalAmounts({ ...payout, receivedAmount: "99750000" })?.estimate?.outDisplay,
-    ).toBe("99.75")
+    const messages = [{ released: true, outcome: { kind: "unknown" as const, payout: "99750000" } }]
+    expect(swapWithdrawalAmounts({ ...payout, messages })?.estimate?.outDisplay).toBe("99.75")
   })
 
   it("sums every pre-swap deduction into the fee and swaps the rest", () => {
@@ -222,6 +288,7 @@ describe("swapWithdrawalAmounts", () => {
       amount: "100.1",
       rawAmount: parseUnits("100.1", 18).toString(),
       relayerTip: TIP,
+      messages: [{ released: false }],
       stablecoinPayout: {
         output: "DAI" as const,
         minOut: "0",

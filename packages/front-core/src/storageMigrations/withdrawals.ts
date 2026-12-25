@@ -6,8 +6,9 @@
 import type { WithdrawalPhase, WithdrawalRecord } from "../core/services/bridge/types"
 import type { Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
-import { encodeRecord } from "../engine/store/persistentStore"
+import { RELEASED_PHASES } from "../engine/withdrawals/withdrawalMessage"
 import { withdrawalFailure } from "../engine/withdrawals/withdrawalTransition"
+import { encodeWithdrawal, liftWithdrawal, type StoredWithdrawal } from "./withdrawalMessages"
 
 /** The blob older builds kept every withdrawal in, one JSON object keyed by lowercase `localId`. */
 export const KEY_WITHDRAWALS = "@obsidion/withdrawals/records"
@@ -28,8 +29,12 @@ const PHASE_RANK: Record<WithdrawalPhase, number> = {
   done: 9,
 }
 
+/** The blob is older than `messages`, so only a merged copy holds one: a release either copy saw. */
+const isReleased = ({ messages, phase }: StoredWithdrawal) =>
+  messages?.[0].released ?? RELEASED_PHASES.has(phase)
+
 /** Two saved copies of one record: the furthest phase, and every field either one learned. */
-function merge(existing: WithdrawalRecord, incoming: WithdrawalRecord): WithdrawalRecord {
+function merge(existing: StoredWithdrawal, incoming: StoredWithdrawal): StoredWithdrawal {
   const phase =
     PHASE_RANK[incoming.phase] >= PHASE_RANK[existing.phase] ? incoming.phase : existing.phase
   return {
@@ -46,6 +51,7 @@ function merge(existing: WithdrawalRecord, incoming: WithdrawalRecord): Withdraw
     l1TxHash: incoming.l1TxHash ?? existing.l1TxHash,
     receivedAmount: incoming.receivedAmount ?? existing.receivedAmount,
     finalizeTxHash: incoming.finalizeTxHash ?? existing.finalizeTxHash,
+    messages: [{ released: isReleased(existing) || isReleased(incoming) }],
     failure: incoming.failure ?? existing.failure,
     endTime:
       existing.endTime != null && incoming.endTime != null
@@ -56,8 +62,8 @@ function merge(existing: WithdrawalRecord, incoming: WithdrawalRecord): Withdraw
 }
 
 /** A record as this version keeps it: a stored `error` text becomes its `failure`. */
-function withFailure(record: WithdrawalRecord): WithdrawalRecord {
-  const { error, ...rest } = record as WithdrawalRecord & { error?: unknown }
+function withFailure(record: StoredWithdrawal): StoredWithdrawal {
+  const { error, ...rest } = record as StoredWithdrawal & { error?: unknown }
   if (typeof error !== "string" || rest.failure) return rest
   return { ...rest, failure: withdrawalFailure(error) }
 }
@@ -67,7 +73,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 /**
  * The records a `KEY_WITHDRAWALS` blob holds, keyed by `key`, the store's id; copies of one record
- * merge. A malformed blob holds none.
+ * merge, then read as every stored one does. A malformed blob holds none.
  */
 export function decodeWithdrawals(
   raw: string | null | undefined,
@@ -80,11 +86,11 @@ export function decodeWithdrawals(
     return []
   }
   if (!isRecord(parsed)) return []
-  const out = new Map<string, WithdrawalRecord>()
+  const out = new Map<string, StoredWithdrawal>()
   for (const value of Object.values(parsed)) {
     if (!isRecord(value) || typeof value.localId !== "string" || typeof value.phase !== "string")
       continue
-    const stored = withFailure(value as unknown as WithdrawalRecord)
+    const stored = withFailure(value as unknown as StoredWithdrawal)
     const record =
       stored.tokenDecimals === undefined
         ? { ...stored, tokenDecimals: UNSTAMPED_TOKEN_DECIMALS }
@@ -93,7 +99,7 @@ export function decodeWithdrawals(
     const held = out.get(id)
     out.set(id, held ? merge(held, record) : record)
   }
-  return [...out]
+  return [...out].map(([id, record]) => [id, liftWithdrawal(record)])
 }
 
 /**
@@ -110,6 +116,6 @@ export async function migrateWithdrawals(
   const records = decodeWithdrawals(await w.get(KEY_WITHDRAWALS), key)
   const saved = await w.getMany(records.map(([id]) => `${prefix}/${id}`))
   records.forEach(([id, record], i) => {
-    if (saved[i] === undefined) w.put(`${prefix}/${id}`, encodeRecord(record))
+    if (saved[i] === undefined) w.put(`${prefix}/${id}`, encodeWithdrawal(record))
   })
 }

@@ -307,10 +307,10 @@ export type PreviousAccountScanDeps = { [K in keyof Ready]: Service<Ready[K]> } 
   links(ready: Ready, previousAccount: string, signal: AbortSignal): Promise<boolean>
   /**
    * Rebuilds the burns the account made, once a session: a device signed in later lacks them, and
-   * a backup passkey's funding is one, which the add's row is priced from. Rejects when it could
-   * not read them all.
+   * a backup passkey's funding is one, which the add's row is priced from. Answers whether it left
+   * none for a later pass, and rejects when the pass itself failed.
    */
-  burns(ready: Ready, previousAccount: string): Promise<unknown>
+  burns(ready: Ready, previousAccount: string): Promise<boolean>
 }
 
 /**
@@ -318,8 +318,9 @@ export type PreviousAccountScanDeps = { [K in keyof Ready]: Service<Ready[K]> } 
  * history like its own: a transfer sent there after the rotation keeps its sender, and a device
  * signed in later gets the history from before it. The moves between the two accounts stay out.
  * Links are rebuilt before the transfers are filed, so a link's funding and refund never show as
- * plain transfers first. A step that fails or reads short ends the pass. Showing the page wakes
- * every task, so a show sooner than the cadence after the last pass skips it.
+ * plain transfers first. A step that fails or reads short ends the pass, except that a burn
+ * still to be read holds nothing back and only has the pass run again. Showing the page
+ * wakes every task, so a show sooner than the cadence after the last pass skips it.
  */
 export function previousAccountScan(deps: PreviousAccountScanDeps): Task {
   let built: { previous: string; token: TokenService; scanner: Scanner } | undefined
@@ -350,12 +351,12 @@ export function previousAccountScan(deps: PreviousAccountScanDeps): Task {
         endpointScope: deps.endpointScope?.(),
         ownAccount: address,
       }
-      await within(deps.burns(ctx, previous), "previousAccountBurns", { signal })
+      const burns = await within(deps.burns(ctx, previous), "previousAccountBurns", { signal })
       if (!(await within(deps.links(ctx, previous, signal), "previousAccountLinks", { signal })))
         throw new WalletError("scan.incomplete")
       const result = await built.scanner.pass(context, { signal })
       if (result.error !== undefined) throw result.error
-      if (!result.complete) throw new WalletError("scan.incomplete")
+      if (!burns || !result.complete) throw new WalletError("scan.incomplete")
       passedAt = deps.now()
     },
   })

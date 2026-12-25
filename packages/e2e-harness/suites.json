@@ -194,6 +194,12 @@
     "phase": "ordinary"
   },
   {
+    "id": "sdk-withdraw-messages",
+    "runner": "vitest",
+    "path": "test/sandbox/withdrawMessages.relayer.test.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "payments-paylink",
     "runner": "playwright",
     "path": "payments/paylink.spec.ts",

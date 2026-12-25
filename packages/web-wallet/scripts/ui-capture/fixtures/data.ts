@@ -1,7 +1,12 @@
 import { parseUnits } from "viem"
 import { encodeRequestInline, type RequestInlinePacket } from "@obsidion/front-core"
-import { decodePaylinkInline, encodePaylinkInline } from "@obsidion/sdk"
+import { decodePaylinkInline, encodePaylinkInline, type FeeChargingExecutor } from "@obsidion/sdk"
 import { demoClaimFragments, DEMO_L2_ADDRESS } from "../../../src/dev/demoFixtures"
+import {
+  DEMO_PORTAL,
+  DEMO_WITHDRAWAL_FEE,
+  DEMO_WITHDRAWAL_FEE_BENEFICIARY,
+} from "../../../src/dev/fakeL1Rpc"
 
 export const field = (byte: string) => `0x${byte.repeat(32)}`
 export const TOKEN = field("1b")
@@ -10,6 +15,14 @@ export const SIPA = "0x1111111111111111111111111111111111111111" as const
 /** The pool's next address, once `SIPA` may still receive an unresolved send. */
 export const SIPA_NEXT = "0x2222222222222222222222222222222222222222" as const
 export const TX_HASH = field("0a")
+/** The active executor, which the demo's deployment does not name. */
+export const EXECUTOR: FeeChargingExecutor = {
+  kind: "plain",
+  address: "0xe7ec000000000000000000000000000000000e7c",
+  portal: DEMO_PORTAL,
+  fee: DEMO_WITHDRAWAL_FEE,
+  beneficiary: DEMO_WITHDRAWAL_FEE_BENEFICIARY,
+}
 export const TOKEN_INFO = { address: TOKEN, name: "DAI", symbol: "DAI", decimals: 18 }
 
 export function requestPacket(kind = "request"): RequestInlinePacket {

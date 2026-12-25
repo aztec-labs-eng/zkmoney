@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
 import type { MoveRecord } from "../../../src/engine/moves/moveTransition"
 import {
   savingsMoveEta,
@@ -21,8 +25,8 @@ const arrival = (at: number) => {
 const move = (extra: Partial<MoveRecord> = {}) =>
   ({ phase: "burned", startTime: NOW - 20 * 60_000, ...extra } as const)
 const deposit = { inboxIndex: 1n, amount: 2n, at: NOW - 60_000 }
-const burn = (phase: WithdrawalRecord["phase"], extra: Partial<WithdrawalRecord> = {}) =>
-  ({ phase, startTime: NOW - 20 * 60_000, ...extra } as WithdrawalRecord)
+const burn = (phase: WithdrawalRecord["phase"], extra: Partial<WithdrawalBurnFields> = {}) =>
+  withdrawalRecord({ phase, startTime: NOW - 20 * 60_000, ...extra } as WithdrawalBurnFields)
 
 describe("savingsMoveEta", () => {
   it("gives the whole typical journey while the burn still proves on the device", () => {

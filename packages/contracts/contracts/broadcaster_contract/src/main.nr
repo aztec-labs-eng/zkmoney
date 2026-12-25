@@ -2,9 +2,12 @@ use aztec::macros::aztec;
 
 pub mod condition;
 
+/// The most operations one batch call carries: as many L2-to-L1 messages as an Aztec transaction can emit.
+pub global MAX_L1_OPERATIONS_PER_BATCH: u32 = 8;
+
 #[aztec]
 pub contract Broadcaster {
-    use crate::condition::Condition;
+    use crate::{condition::Condition, MAX_L1_OPERATIONS_PER_BATCH};
     use aztec::{
         context::PrivateContext,
         macros::{events::event, functions::external},
@@ -60,6 +63,26 @@ pub contract Broadcaster {
                 conditions[i],
             );
         }
+    }
+
+    #[external("private")]
+    fn broadcast_l1_operation_batch_2k(
+        targets: [EthAddress; MAX_L1_OPERATIONS_PER_BATCH],
+        payout_tokens: [EthAddress; MAX_L1_OPERATIONS_PER_BATCH],
+        l1_calldata_bytes_lens: [u32; MAX_L1_OPERATIONS_PER_BATCH],
+        l1_calldatas: [[Field; L1_OPERATION_CALLDATA_FIELDS_2K]; MAX_L1_OPERATIONS_PER_BATCH],
+        conditions: [Condition; MAX_L1_OPERATIONS_PER_BATCH],
+        count: u32,
+    ) {
+        enqueue_l1_operations(
+            self.context,
+            targets,
+            payout_tokens,
+            l1_calldata_bytes_lens,
+            l1_calldatas,
+            conditions,
+            count,
+        );
     }
 
     #[external("private")]
@@ -150,6 +173,33 @@ pub contract Broadcaster {
             l1_calldata,
             condition,
         );
+    }
+
+    // Enqueues the first `count` operations. A slot after them enqueues nothing, whatever it holds.
+    #[contract_library_method]
+    fn enqueue_l1_operations<let N: u32>(
+        context: &mut PrivateContext,
+        targets: [EthAddress; MAX_L1_OPERATIONS_PER_BATCH],
+        payout_tokens: [EthAddress; MAX_L1_OPERATIONS_PER_BATCH],
+        l1_calldata_bytes_lens: [u32; MAX_L1_OPERATIONS_PER_BATCH],
+        l1_calldatas: [[Field; N]; MAX_L1_OPERATIONS_PER_BATCH],
+        conditions: [Condition; MAX_L1_OPERATIONS_PER_BATCH],
+        count: u32,
+    ) {
+        assert(count > 0, "An L1 operation batch is empty");
+        assert(count <= MAX_L1_OPERATIONS_PER_BATCH, "An L1 operation batch is over its capacity");
+        for i in 0..MAX_L1_OPERATIONS_PER_BATCH {
+            if i < count {
+                enqueue_l1_operation(
+                    context,
+                    targets[i],
+                    payout_tokens[i],
+                    l1_calldata_bytes_lens[i],
+                    l1_calldatas[i],
+                    conditions[i],
+                );
+            }
+        }
     }
 
     #[contract_library_method]
