@@ -123,6 +123,8 @@ A record stored without `messages` reads as one of one message, released when it
 
 `delayed` is a UI state calculated from the record, not a persisted phase. It applies when a record has spent longer than the configured threshold in `l2_mined`, `awaiting_proven`, `finalizing_l1`, or `swapping`; the stored phase and watcher remain active. “Check again” performs another chain poll. It must never submit a second burn for a canonical post-mine record.
 
+The burn's operation waits with its record: on a dropped answer the settle pass (`resolveSent`) leaves it `sent` while the record's burn may still land (`withdrawalMayLand`), and changes nothing when the record cannot be read.
+
 After the burn is canonical, the user's L2 funds are committed to an L1 exit and anyone can finish it. A hosted-relayer outage changes completion time, not validity. Submitting another burn does not help and could create a second attempt against the same spend.
 
 ## Relayed release and self-finalization

@@ -97,6 +97,7 @@ import {
 import { makeLimiter } from "../../utils/makeLimiter"
 import type { Database, Write } from "../store/database"
 import type { Operations } from "../operations/operations"
+import type { OperationRecord } from "../operations/operationTransition"
 import type { ProvingProgress } from "../runtime/prover"
 import type { ReadonlyStore } from "../store/store"
 import { bestEffort, WalletError } from "../errors"
@@ -210,6 +211,21 @@ export async function revivePendingWithdrawal(
   if (!record || record.phase !== "failed") return record ?? null
   const revived = await store.apply(record.localId, { type: "stillPending", ...burnSeen(record) })
   return revived ?? record
+}
+
+/**
+ * Whether the withdrawal `op` sent still waits for its burn after `receipt`, asked for at `askedAt`:
+ * its operation then waits with it. False when no withdrawal of `op` holds its hash.
+ */
+export async function withdrawalMayLand(
+  store: Pick<Withdrawals, "byHash">,
+  op: Pick<OperationRecord, "operationId" | "txHash">,
+  receipt: { status: TxStatus },
+  askedAt: number,
+): Promise<boolean> {
+  const record = op.txHash ? await store.byHash(op.txHash) : undefined
+  if (record?.operationId !== op.operationId || record.phase === "failed") return false
+  return droppedMayLand(record, receipt, askedAt)
 }
 
 /** A record the tracker steps. A pre-mine record without a hash is the flow's. */

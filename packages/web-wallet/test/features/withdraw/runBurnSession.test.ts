@@ -274,12 +274,17 @@ it.each<[string, SentBurn]>([
   )
 
   // One that may still land resolves with no result, and any other failure is the caller's to show.
-  if (sent.phase === "submitting") await expect(burning).resolves.not.toHaveProperty("result")
+  const waits = sent.phase === "submitting"
+  if (waits) await expect(burning).resolves.not.toHaveProperty("result")
   else await expect(burning).rejects.toBe(sent.thrown)
+  await session.operations.resolveSent(node as never)
   expect(await session.withdrawals.get("burn-sent")).toMatchObject({
     phase: sent.phase,
     l2TxHash: L2_TX,
   })
+  // The operation waits with its record.
+  const operation = await session.operations.get("op-burn")
+  if (waits) expect(operation).toMatchObject({ state: "sent", txHash: L2_TX })
 })
 
 it("a burn the tracker moved on before its flow marks it mined stands, and still reads as mined", async () => {
