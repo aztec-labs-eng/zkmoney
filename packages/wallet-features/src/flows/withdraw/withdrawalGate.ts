@@ -9,7 +9,6 @@ import { assertWithinWithdrawalLimit, withdrawalLimitProblem } from "../../limit
  */
 export type ReadVerifiedCeiling = (direct: boolean) => Promise<bigint | undefined>
 
-/** What the gate reads. Without `verifiedCeiling` the published limit applies. */
 interface WithdrawalGateDeps {
   session: { page: { chain: Pick<ChainFacts, "currentTxAmountCap"> } }
   verifiedCeiling?: ReadVerifiedCeiling

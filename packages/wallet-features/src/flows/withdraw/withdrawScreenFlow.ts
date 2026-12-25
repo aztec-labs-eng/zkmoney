@@ -156,10 +156,7 @@ export function withdrawInitial(
   }
 }
 
-/**
- * The gateway a plan's route takes. Without `verifiedCeiling` the published limit applies;
- * `readAllowance` is the chain read of the account's allowance, which tests replace.
- */
+/** The gateway a plan's route takes. `readAllowance` reads a direct one's sponsored allowance. */
 export function sendPlan(
   session: WithdrawScreenSession,
   verifiedCeiling?: ReadVerifiedCeiling,

@@ -1,9 +1,12 @@
 // @vitest-environment node
 /** What a verified account's withdrawal over the published limit does, from its plan to its end. */
 import { beforeEach, describe, expect, it } from "vitest"
+import type { Address } from "viem"
 import { stablecoinPayoutDecimals } from "@obsidion/sdk"
 import { CENT, type WithdrawPlan } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
+import { DEMO_PORTAL } from "../../../src/dev/fakeL1Rpc"
 import { assignReads } from "../../support/fakeReads"
+import { testSession } from "../../support/operations"
 import { closeTestSession } from "../../support/page"
 import { LIMIT, LIMIT_USD } from "../../support/publicLimit"
 import { tierAt } from "../../support/verifiedDeployment"
@@ -13,7 +16,6 @@ import {
   NETWORK_MAX,
   NOTHING,
   PUBLISHED,
-  TIER,
   openVerifiedPage,
   planOf,
   wallet,
@@ -32,6 +34,12 @@ function expectAsReviewed(outcome: Outcome, plan: WithdrawPlan) {
     unsettled: false,
   })
 }
+
+const unread = async () => {
+  throw new Error("node down")
+}
+/** A credential that ends this second, by the page's clock. */
+const ended = async () => ({ validUntil: Math.floor(testSession().page.now() / 1000) })
 
 const USDC_DECIMALS = stablecoinPayoutDecimals("USDC")
 const SWAP = {
@@ -60,14 +68,29 @@ describe("one withdrawal over the published limit", () => {
     },
   )
 
+  it("reads no credential for a withdrawal the published limit allows", async () => {
+    const { session, send, outcome } = wallet({ credential: unread })
+    const plan = planOf(PUBLISHED)
+    await send(plan)
+    expect(session.credential?.get().status).toBe("pending")
+    expectAsReviewed(await outcome(), plan)
+  })
+
   it.each([
     ["DAI without a credential", null, {}],
+    ["DAI with a credential that has ended", ended, {}],
     ["DAI to a fresh address without a credential", null, { fresh: true }],
     ["a USDC payout", HELD, { coin: "USDC", route: SWAP }],
     ["a USDC payout to a fresh address", HELD, { coin: "USDC", route: SWAP, fresh: true }],
     ["DAI with a gas share", HELD, { gasAtomic: CENT, route: SWAP, fresh: true }],
-  ] as const)("is refused for %s", async (_case, credential, over) => {
-    const { send, asked, outcome } = wallet({ credential })
+    ["DAI while Main burns from another portal", HELD, {}, DEMO_PORTAL],
+  ] as const)("is refused for %s", async (_case, credential, over, portal?: Address) => {
+    const { session, send, asked, outcome } = wallet({ credential })
+    const { chain } = session.page
+    if (portal) {
+      const tuple = await chain.oxideTuple.read()
+      assignReads(chain, { oxideTuple: () => ({ ...tuple, portal }) })
+    }
     await expect(send(planOf(PUBLISHED + 1n, over))).rejects.toMatchObject({
       code: "withdraw.overPublicLimit",
     })
@@ -76,15 +99,27 @@ describe("one withdrawal over the published limit", () => {
   })
 
   it.each([
-    ["one unit over it", false, NETWORK_MAX + 1n],
-    ["one unit over it", true, NETWORK_MAX + 1n],
-    ["the whole tier", false, TIER],
-    ["the whole tier", true, TIER],
+    ["credential", { credential: unread }, {}],
+    ["deployment", {}, { oxideDeployment: unread }],
   ])(
-    "is refused as a single message over the network's maximum, whatever the credential allows: %s (fresh address: %s)",
-    async (_case, fresh, debit) => {
+    "is refused over the published limit while the %s cannot be read",
+    async (_case, given, reads) => {
+      const { session, send, asked, outcome } = wallet(given)
+      assignReads(session.page.chain, reads)
+      await expect(send(planOf(PUBLISHED + 1n))).rejects.toMatchObject({
+        code: "withdraw.overPublicLimit",
+        data: { limit: LIMIT_USD },
+      })
+      expect(asked).toEqual([])
+      expect(await outcome()).toEqual(NOTHING)
+    },
+  )
+
+  it.each([false, true])(
+    "is refused as a single message over the network's maximum, whatever the credential allows (fresh address: %s)",
+    async (fresh) => {
       const { send, asked, outcome } = wallet()
-      await expect(send(planOf(debit, { fresh }))).rejects.toMatchObject({
+      await expect(send(planOf(NETWORK_MAX + 1n, { fresh }))).rejects.toMatchObject({
         code: "withdraw.overNetworkMax",
       })
       expect(asked).toEqual([])
