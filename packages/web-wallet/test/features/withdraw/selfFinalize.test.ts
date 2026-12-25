@@ -15,7 +15,7 @@ import {
   memoryBackend,
   openDatabase,
   createWithdrawals,
-  withdrawalMessage,
+  withdrawalMessageFacts,
   withdrawalRecord,
   type WithdrawalBurnFields,
   type WithdrawalMessageFacts,
@@ -181,7 +181,7 @@ describe("selfFinalizeWithdrawal", () => {
     await expect(selfFinalizeWithdrawal(record(), d)).rejects.toMatchObject({
       code: "withdraw.alreadyReleased",
     })
-    expect(withdrawalMessage((await store.get(BURN_TX))!).finalizeTxHash).toBeUndefined()
+    expect(withdrawalMessageFacts((await store.get(BURN_TX))!).finalizeTxHash).toBeUndefined()
   })
 
   /** A channel that estimates the release as the injected wallet's does, against `node`. */
@@ -209,7 +209,7 @@ describe("selfFinalizeWithdrawal", () => {
     let reads = 0
     const d = { ...deps({ isSpent: async () => released && reads++ > 0 }), channel: refusing }
     await expect(selfFinalizeWithdrawal(record(), d)).rejects.toMatchObject({ code })
-    expect(withdrawalMessage((await store.get(BURN_TX))!).finalizeTxHash).toBeUndefined()
+    expect(withdrawalMessageFacts((await store.get(BURN_TX))!).finalizeTxHash).toBeUndefined()
   })
 
   it("keeps the estimate's revert reason as detail, without the calldata around it", async () => {

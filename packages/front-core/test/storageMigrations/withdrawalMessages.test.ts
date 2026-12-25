@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest"
 import { canSelfFinalizeWithdrawal } from "../../src/core/services/bridge/withdrawalPhases"
 import { openDatabase } from "../../src/engine/store/database"
 import { memoryBackend, type MemoryBackend } from "../../src/engine/store/memoryBackend"
-import { withdrawalMessage } from "../../src/engine/withdrawals/withdrawalMessage"
+import { withdrawalMessageFacts } from "../../src/engine/withdrawals/withdrawalMessage"
 import { createWithdrawals, storedWithdrawals } from "../../src/engine/withdrawals/withdrawals"
 import { convertRetiredMoves } from "../../src/storageMigrations/savingsMoves"
 import { KEY_WITHDRAWALS } from "../../src/storageMigrations/withdrawals"
@@ -156,7 +156,7 @@ describe("a withdrawal of one message, after a rollback", () => {
 
     // The pending one reverted, and the older build's retry succeeded.
     olderWrites(backend, { finalizeTxHash: RELEASE })
-    expect(withdrawalMessage(await read(backend)).finalizeTxHash).toBe(RELEASE)
+    expect(withdrawalMessageFacts(await read(backend)).finalizeTxHash).toBe(RELEASE)
   })
 })
 
@@ -172,5 +172,7 @@ it("keeps each of several messages, and refuses to read them as one", async () =
   await store(backend).apply("w1", { type: "unspent" })
   const record = await read(backend)
   expect(record.messages).toEqual(several.map((m) => ({ finalizationRequest: "0xfeed", ...m })))
-  expect(() => withdrawalMessage(record)).toThrow(expect.objectContaining({ code: "invariant" }))
+  expect(() => withdrawalMessageFacts(record)).toThrow(
+    expect.objectContaining({ code: "invariant" }),
+  )
 })

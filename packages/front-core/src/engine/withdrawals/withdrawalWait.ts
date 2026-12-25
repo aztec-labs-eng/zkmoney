@@ -1,7 +1,7 @@
 import { escrowLeg, isBridgeRefund } from "../../core/services/bridge/escrowLeg"
 import { WITHDRAWAL_TERMINAL_PHASES, type WithdrawalRecord } from "../../core/services/bridge/types"
 import { withdrawalOutput } from "../../core/services/bridge/withdrawalAmounts"
-import { withdrawalMessage } from "./withdrawalMessage"
+import { withdrawalMessageFacts } from "./withdrawalMessage"
 import {
   canRecoverStablecoinPayout,
   canSelfExecuteSwap,
@@ -45,6 +45,6 @@ export function withdrawalWait(record: WithdrawalRecord, now: number): Withdrawa
     output: withdrawalOutput(record),
     bridgeRefund: isBridgeRefund(record),
     recoverable: !!escrowLeg(record),
-    releaseSent: !!withdrawalMessage(record).finalizeTxHash,
+    releaseSent: !!withdrawalMessageFacts(record).finalizeTxHash,
   }
 }

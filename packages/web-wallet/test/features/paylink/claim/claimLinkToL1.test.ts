@@ -10,7 +10,7 @@ import { testPage, testCore, closeTestSession } from "../../../support/page"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
-import { withdrawalMessage, withdrawalRecord } from "@obsidion/front-core"
+import { withdrawalMessageFacts, withdrawalRecord } from "@obsidion/front-core"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
 import {
@@ -286,12 +286,12 @@ describe("claimLinkToL1", () => {
         ) => Promise<void>
       }
       await onTxHash(L2_TX, { expiresAtMs: Date.now() + 60_000, finalizationRequests: [request] })
-      kept = withdrawalMessage((await withdrawals().byHash(L2_TX))!).finalizationRequest
+      kept = withdrawalMessageFacts((await withdrawals().byHash(L2_TX))!).finalizationRequest
       return { txHash: L2_TX, blockNumber: 42 }
     }) as never)
     const record = await claimLinkToL1(deps(), "frag-request", RECIPIENT, screener, vi.fn())
     expect(kept).toBe(request)
-    expect(withdrawalMessage(record).finalizationRequest).toBe(request)
+    expect(withdrawalMessageFacts(record).finalizationRequest).toBe(request)
   })
 
   it("burns the chosen prover tip, records it, and nets it off the amount", async () => {

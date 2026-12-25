@@ -7,7 +7,7 @@
 import type { WithdrawalRecord } from "../core/services/bridge/types"
 import { decodeRecord, encodeRecord } from "../engine/store/persistentStore"
 import {
-  withdrawalMessage,
+  withdrawalMessageFacts,
   withdrawalMessages,
   withMessageFacts,
   type WithdrawalMessageFacts,
@@ -64,5 +64,5 @@ export function encodeWithdrawal(record: WithdrawalRecord): string {
     recoveryTxHash: outcome.l1TxHash,
     recoveryTarget: outcome.beneficiary,
   }
-  return encodeRecord({ ...rest, ...withdrawalMessage(record), ...recovery })
+  return encodeRecord({ ...rest, ...withdrawalMessageFacts(record), ...recovery })
 }

@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import {
-  withdrawalMessage,
+  withdrawalMessageFacts,
   withdrawalMessageFields,
 } from "../../../src/engine/withdrawals/withdrawalMessage"
 import {
@@ -41,12 +41,12 @@ const write = (record: WithdrawalRecord, changes: Parameters<typeof withdrawalMe
     2_000,
   )!
 
-describe("withdrawalMessage", () => {
+describe("withdrawalMessageFacts", () => {
   it("reads back every fact written, whichever write brought it", () => {
     const sent = write(seeded, { finalizeTxHash: SENT })
     const released = write(sent, { l1TxHash: RELEASE, receivedAmount: "9" })
 
-    expect(withdrawalMessage(released)).toEqual({
+    expect(withdrawalMessageFacts(released)).toEqual({
       withdrawalId: ID,
       finalizationRequest: REQUEST,
       finalizeTxHash: SENT,
@@ -58,7 +58,7 @@ describe("withdrawalMessage", () => {
   it("clears only the fact a write sets to undefined", () => {
     const cleared = write(write(seeded, { finalizeTxHash: SENT }), { finalizeTxHash: undefined })
 
-    expect(withdrawalMessage(cleared)).toEqual(withdrawalMessage(seeded))
+    expect(withdrawalMessageFacts(cleared)).toEqual(withdrawalMessageFacts(seeded))
   })
 
   it.each<[string, WithdrawalPatch]>([
@@ -68,7 +68,7 @@ describe("withdrawalMessage", () => {
     const sent = write(seeded, { finalizeTxHash: SENT })
     const patched = withdrawalTransition(sent, { type: "patch", fields }, 3_000)!
 
-    expect(withdrawalMessage(patched)).toEqual(withdrawalMessage(sent))
+    expect(withdrawalMessageFacts(patched)).toEqual(withdrawalMessageFacts(sent))
   })
 })
 

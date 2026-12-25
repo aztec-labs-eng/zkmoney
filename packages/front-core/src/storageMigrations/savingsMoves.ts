@@ -12,7 +12,7 @@ import { bestEffortSync, WalletError } from "@obsidion/core/errors"
 import type { Address, Hex } from "viem"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
 import {
-  withdrawalMessage,
+  withdrawalMessageFacts,
   type WithdrawalMessageFields,
 } from "../engine/withdrawals/withdrawalMessage"
 import type { Database } from "../engine/store/database"
@@ -208,7 +208,7 @@ function placedMoveRecord(
   const phase = phaseOf(move, burn)
   const quote = quoteOf(move, burn)
   const scanFrom = move.depositScanFloor ?? meta.depositScanFrom ?? move.depositScanFrom ?? "0"
-  const message = burn && withdrawalMessage(burn)
+  const message = burn && withdrawalMessageFacts(burn)
   const l1 = {
     ...(message?.l1TxHash ? { releaseTx: message.l1TxHash } : {}),
     ...(deposit?.txHash ? { depositTx: deposit.txHash } : {}),

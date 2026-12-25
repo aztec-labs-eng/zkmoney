@@ -29,7 +29,7 @@ import {
   savingsMoveFigure,
   savingsMoveStatus,
   vaultSwapFigures,
-  withdrawalMessage,
+  withdrawalMessageFacts,
 } from "@obsidion/front-core"
 import { savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
 import { useSession } from "../../../session/session"
@@ -126,7 +126,7 @@ export function SavingsMoveDetailModal({
   const { config, demo, wallClock } = useSession().page
   const today = useStore(wallClock, localDay)
   const { l1TxUrl, l1AddressUrl } = l1Links({ config, demo })
-  const releaseTx = burn && withdrawalMessage(burn).finalizeTxHash
+  const releaseTx = burn && withdrawalMessageFacts(burn).finalizeTxHash
   const vaultSwapped = move.intoHoldingId !== undefined
   const into = move.direction === "in"
   const vault = (held?: HoldingPrice) =>

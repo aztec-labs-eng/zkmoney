@@ -108,8 +108,8 @@ const factsOf = (message: WithdrawalMessage): WithdrawalMessageFacts => ({
     message.manualRelease?.state === "succeeded" ? message.manualRelease.hash : undefined,
 })
 
-/** The record's one message. Throws on a record of several. */
-export const withdrawalMessage = (
+/** The flat facts of the record's one message. Throws on a record of several. */
+export const withdrawalMessageFacts = (
   record: WithdrawalMessageFields,
 ): Readonly<WithdrawalMessageFacts> => factsOf(onlyMessage(record))
 

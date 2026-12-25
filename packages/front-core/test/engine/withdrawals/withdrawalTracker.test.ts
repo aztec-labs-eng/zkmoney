@@ -28,7 +28,7 @@ import { startRuntime, type Runtime } from "../../../src/engine/runtime/runtime"
 import { memoryStore } from "../../../src/engine/store/store"
 import { createWithdrawals, type Withdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import {
-  withdrawalMessage,
+  withdrawalMessageFacts,
   withdrawalMessageFields,
   withMessageFacts,
 } from "../../../src/engine/withdrawals/withdrawalMessage"
@@ -74,7 +74,7 @@ const DEPLOYMENT: WithdrawalDeployment = {
 }
 
 const messageOf = async (store: Withdrawals, id: string) =>
-  withdrawalMessage((await store.get(id))!)
+  withdrawalMessageFacts((await store.get(id))!)
 
 /** No flow in the page runs an operation. */
 const NO_FLOWS = memoryStore<ReadonlySet<string>>(new Set()).readonly
@@ -262,9 +262,9 @@ describe("withdrawal tracker (chain-watching)", () => {
 
       await tracker.syncOnce()
       const done = (await store.get("w1"))!
-      expect(withdrawalMessage(done).withdrawalId).toBe(WID_1)
+      expect(withdrawalMessageFacts(done).withdrawalId).toBe(WID_1)
       expect(done.phase).toBe("done")
-      expect(withdrawalMessage(done).l1TxHash).toBe(L1TX)
+      expect(withdrawalMessageFacts(done).l1TxHash).toBe(L1TX)
       expect(done.endTime).toBeGreaterThan(0)
       expect(reader.resolveL1TxHash).toHaveBeenCalledWith(WID_1)
     })

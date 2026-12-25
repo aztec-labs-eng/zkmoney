@@ -12,7 +12,7 @@ import {
 } from "../../../engine/moves/moveTransition"
 import { task, type Task } from "../../../engine/runtime/runtime"
 import type { Service } from "../../../engine/runtime/service"
-import { withdrawalMessage } from "../../../engine/withdrawals/withdrawalMessage"
+import { withdrawalMessageFacts } from "../../../engine/withdrawals/withdrawalMessage"
 import {
   WITHDRAWAL_SUBMIT_TIMEOUT_MS,
   type Withdrawals,
@@ -173,7 +173,10 @@ async function burnEvents(
     return { events: [{ type: "failed", failure, at }] }
   }
   if (burn.blockNumber === undefined) return { events: [] }
-  return { events: [{ type: "burnMined" }], withdrawalId: withdrawalMessage(burn).withdrawalId }
+  return {
+    events: [{ type: "burnMined" }],
+    withdrawalId: withdrawalMessageFacts(burn).withdrawalId,
+  }
 }
 
 /**

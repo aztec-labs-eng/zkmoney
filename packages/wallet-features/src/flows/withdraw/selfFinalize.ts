@@ -34,7 +34,7 @@ import {
   canBuildRelease,
   resolveWithdrawalWiring,
   WalletError,
-  withdrawalMessage,
+  withdrawalMessageFacts,
   withdrawalMessageFields,
   withdrawalRecipients,
   type WithdrawalRecord,
@@ -77,7 +77,7 @@ export async function finalizeWalletFor(
 ): Promise<FinalizeWallet | null> {
   const account = ready.account ? session.account : undefined
   const l2Token = record.deployment?.l2Token
-  if (!ready.wallet || !(account || withdrawalMessage(record).finalizationRequest)) return null
+  if (!ready.wallet || !(account || withdrawalMessageFacts(record).finalizationRequest)) return null
   if (!own?.signer && !l2Token && !ready.signer) return null
   const [built, unlocked, signer] = await Promise.all([
     session.wallet.ready(),
@@ -152,7 +152,7 @@ export async function selfFinalizeWithdrawal(
 ): Promise<Hex> {
   if (!record.l2TxHash) throw new WalletError("withdraw.notSubmitted", record.localId)
   const isSpent = deps.isSpent ?? isWithdrawalSpent
-  const { withdrawalId } = withdrawalMessage(record)
+  const { withdrawalId } = withdrawalMessageFacts(record)
   if (withdrawalId && (await isSpent(deps.l1, deps.portal, withdrawalId))) {
     throw new WalletError("withdraw.alreadyReleased", withdrawalId)
   }
@@ -281,7 +281,7 @@ export async function selfFinalize(
       portal: await chain.portalDomain(wiring.portal).read(),
       executor: wiring.plainWithdrawalExecutor,
       l1: publicClient,
-      finalizationRequest: withdrawalMessage(record).finalizationRequest,
+      finalizationRequest: withdrawalMessageFacts(record).finalizationRequest,
     })
   const channel = await finalizeChannel({ config, record, publicClient, opts })
 
