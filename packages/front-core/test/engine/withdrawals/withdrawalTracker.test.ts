@@ -20,7 +20,7 @@ import {
 } from "@obsidion/sdk"
 
 import { predictSkyEscrowAddressLocally, SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
-import { openDatabase } from "../../../src/engine/store/database"
+import { openDatabase, type Database } from "../../../src/engine/store/database"
 import { createOperations } from "../../../src/engine/operations/operations"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import type { ServiceState } from "../../../src/engine/runtime/service"
@@ -87,14 +87,18 @@ const messageOf = async (store: Withdrawals, id: string) =>
 /** No flow in the page runs an operation. */
 const NO_FLOWS = memoryStore<ReadonlySet<string>>(new Set()).readonly
 
+/** A store and the database it is in. */
+type Seeded = Withdrawals & { db: Database }
+
 /** The tracker's pass over `store`, on the live deployment unless given; each `syncOnce` runs one. */
 function stepper({
   store,
   now = () => Date.now(),
   ...wiring
-}: Omit<TrackerWiring, "deployment" | "live"> &
-  Partial<TrackerWiring> & { store: Withdrawals; now?: () => number }) {
-  const full = { deployment: DEPLOYMENT, withdrawalIds: mockFetch, live: NO_FLOWS, ...wiring }
+}: Omit<TrackerWiring, "db" | "deployment" | "live"> &
+  Partial<TrackerWiring> & { store: Seeded; now?: () => number }) {
+  const defaults = { deployment: DEPLOYMENT, withdrawalIds: mockFetch, live: NO_FLOWS }
+  const full = { ...defaults, db: store.db, ...wiring }
   return { syncOnce: withdrawalStepper(store, full, now) }
 }
 
@@ -166,10 +170,11 @@ function makeNode(status: TxStatus = TxStatus.PENDING): WithdrawalTrackerNode {
   return { getTxReceipt: vi.fn(async () => ({ status })) } as unknown as WithdrawalTrackerNode
 }
 
-async function seedStore(now: () => number = () => Date.now()): Promise<Withdrawals> {
-  const store = createWithdrawals({ db: openDatabase(memoryBackend()), now })
+async function seedStore(now: () => number = () => Date.now()): Promise<Seeded> {
+  const db = openDatabase(memoryBackend())
+  const store = createWithdrawals({ db, now })
   await store.ready
-  return store
+  return { ...store, db }
 }
 
 function submittingRecord(localId: string): OnNetwork<WithdrawalRecord> {
@@ -1043,7 +1048,7 @@ describe("withdrawal tracker (chain-watching)", () => {
   describe("swap leg", () => {
     /** A swap record released to its escrow, tracked with `reader`; returns the tracker. */
     async function releasedSwap(
-      store: Withdrawals,
+      store: Seeded,
       reader: SwapEscrowReader,
       fields: Partial<WithdrawalRecord> = swapFields(),
     ) {
@@ -1438,14 +1443,15 @@ describe("withdrawalTracker task", () => {
     vi.useRealTimers()
   })
 
-  function harness(rails: () => Promise<TrackerRails | null>, store?: Withdrawals) {
+  function harness(rails: () => Promise<TrackerRails | null>, store?: Seeded) {
     const wallet = memoryStore<ServiceState<{ node: WithdrawalTrackerNode }>>({
       status: "pending",
     })
     const visible = memoryStore(true)
-    const db = openDatabase(memoryBackend())
+    const db = store?.db ?? openDatabase(memoryBackend())
     const tracker = withdrawalTracker({
       wallet: { ...wallet.readonly, name: "wallet", start() {}, retry() {}, close() {} },
+      db,
       store: store ?? createWithdrawals({ db, now: () => Date.now() }),
       operations: { live: NO_FLOWS },
       rails,
