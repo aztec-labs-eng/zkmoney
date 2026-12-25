@@ -10,7 +10,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Root } from "react-dom/client"
 import type { Hex } from "viem"
 import { sepolia } from "viem/chains"
-import { withMessageFacts, withdrawalRecord, type WithdrawalRecord } from "@obsidion/front-core"
+import {
+  withMessageFacts,
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+  type WithdrawalRecord,
+} from "@obsidion/front-core"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import { openTestSession } from "../../support/session"
 import { defaultConfig, closeTestSession, pageRoot } from "../../support/page"
@@ -109,7 +114,7 @@ const record = withdrawalRecord({
   phase: "finalizing_l1",
   startTime: Date.now() - 60_000,
   l2TxHash: `0x${"0a".repeat(32)}`,
-} as WithdrawalRecord)
+} as WithdrawalBurnFields)
 
 /** The page-wide wallet slot, read as the sheets read it. */
 function SlotProbe() {

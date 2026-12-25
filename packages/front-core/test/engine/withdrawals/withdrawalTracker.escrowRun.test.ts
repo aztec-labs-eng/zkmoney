@@ -24,9 +24,11 @@ import {
   canSelfExecuteSwap,
   SWAP_STUCK_THRESHOLD_MS,
 } from "../../../src/core/services/bridge/withdrawalPhases"
-import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import { withdrawalMessage } from "../../../src/engine/withdrawals/withdrawalMessage"
-import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
 import type { BridgeInStatus } from "../../../src/core/services/crossChain/types"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
@@ -46,7 +48,7 @@ const DAI = "0x6b175474e89094c44da98b954eedeac495271d0f" as Address
 const NONCE = `0x${"0a".repeat(32)}` as Hex
 const COMMITMENT = `0x${"0c".repeat(32)}` as Hex
 
-const SWAP: Partial<WithdrawalRecord> = {
+const SWAP: Partial<WithdrawalBurnFields> = {
   swapOutput: "USDC",
   swapEscrow: predictSwapEscrow(FACTORY, {
     layout: "legacy",
@@ -71,7 +73,7 @@ const ACROSS_ARGS = acrossBridgeEscrowArgs("USDC", 8453, {
   relayerTip: 5n,
   nonce: NONCE,
 })!
-const BRIDGE: Partial<WithdrawalRecord> = {
+const BRIDGE: Partial<WithdrawalBurnFields> = {
   swapOutput: "USDC",
   swapEscrow: predictAcrossBridgeEscrowAddressLocally(FACTORY, ACROSS_ARGS),
   swapEscrowFactory: FACTORY,
@@ -157,7 +159,7 @@ const finalizationReader: WithdrawalFinalizationReader = {
  * deposit by its run's tx; `rebuilt` as a fresh device restores it.
  */
 async function released(
-  fields: Partial<WithdrawalRecord>,
+  fields: Partial<WithdrawalBurnFields>,
   chain: EscrowChain,
   status: (runTx: Hex) => BridgeInStatus | undefined = () => ({ status: "pending" }),
   rebuilt = false,

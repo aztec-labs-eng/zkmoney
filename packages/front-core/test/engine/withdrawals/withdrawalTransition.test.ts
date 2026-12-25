@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
-import { withMessageFacts } from "../../../src/engine/withdrawals/withdrawalMessage"
-import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
+import type { WithdrawalMessageFacts } from "../../../src/engine/withdrawals/withdrawalMessage"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
 import {
   isDemotable,
   withdrawalTransition,
@@ -21,7 +24,7 @@ const base = {
   startTime: 1_000,
 } as const
 
-const states: Record<string, Partial<WithdrawalRecord>> = {
+const states: Record<string, Partial<WithdrawalBurnFields>> = {
   "submitting": { phase: "submitting" },
   "submitting+hash": { phase: "submitting", l2TxHash: HASH },
   "l2_mined": { phase: "l2_mined", l2TxHash: HASH },
@@ -35,8 +38,13 @@ const states: Record<string, Partial<WithdrawalRecord>> = {
   "demoted@1": { phase: "l2_mined", l2TxHash: HASH, reorgEpoch: 1 },
 }
 
+/** What a state's record knows of its message, where it knows anything. */
+const messages: Record<string, WithdrawalMessageFacts> = {
+  finalizing_l1: { finalizeTxHash: "0xf" },
+}
+
 const record = (state: string) =>
-  withdrawalRecord({ ...base, ...states[state] } as WithdrawalRecord)
+  withdrawalRecord({ ...base, ...states[state] } as WithdrawalBurnFields, messages[state])
 
 const events: Record<string, WithdrawalEvent> = {
   "patch done": { type: "patch", fields: { phase: "done" } },
@@ -240,8 +248,7 @@ describe("withdrawalTransition: what each event writes", () => {
   })
 
   it("a demote drops the finalization hash and the unspent read, and re-dates the phase", () => {
-    const sent = withMessageFacts(record("finalizing_l1"), { finalizeTxHash: "0xf" })
-    const read = { ...sent, unspentAt: 8 }
+    const read = { ...record("finalizing_l1"), unspentAt: 8 }
     expect(withdrawalTransition(read, { type: "demoted" }, NOW)).toMatchObject({
       messages: [{ manualRelease: undefined }],
       unspentAt: undefined,

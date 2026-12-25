@@ -9,6 +9,7 @@ import {
   withdrawalRecord,
   withdrawalWait,
   type WithdrawalMessageFacts,
+  type WithdrawalBurnFields,
   type WithdrawalRecord,
   type WithdrawalReleaseEta,
 } from "@obsidion/front-core/headless"
@@ -49,11 +50,11 @@ const burnFields = {
   tokenDecimals: 18,
   phase: "submitting",
 } as const
-const record = (patch: Partial<WithdrawalRecord> = {}, message?: WithdrawalMessageFacts) =>
+const record = (patch: Partial<WithdrawalBurnFields> = {}, message?: WithdrawalMessageFacts) =>
   withdrawalRecord({ ...burnFields, startTime: Date.now() - 60_000, ...patch }, message)
 
 /** Past the delay threshold, so the manual finalize is on offer. */
-const delayed = (patch: Partial<WithdrawalRecord>, message?: WithdrawalMessageFacts) => {
+const delayed = (patch: Partial<WithdrawalBurnFields>, message?: WithdrawalMessageFacts) => {
   const now = Date.now()
   return record({ startTime: now - 5 * HOUR, phaseEnteredAt: now - 4 * HOUR, ...patch }, message)
 }
@@ -117,7 +118,7 @@ describe("waitingNote", () => {
   })
 
   describe("the swap leg", () => {
-    const swap = (patch: Partial<WithdrawalRecord>): WithdrawalRecord =>
+    const swap = (patch: Partial<WithdrawalBurnFields>): WithdrawalRecord =>
       record({
         l2TxHash: L2_TX,
         swapOutput: "USDC",

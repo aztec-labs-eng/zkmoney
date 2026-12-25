@@ -52,13 +52,6 @@ describe("withdrawalMessage", () => {
     })
   })
 
-  it("keeps a fact through a patch that spreads the record as it was before it", () => {
-    const sent = write(seeded, { finalizeTxHash: SENT })
-    const patched = withdrawalTransition(sent, { type: "patch", fields: { ...seeded } }, 2_000)!
-
-    expect(withdrawalMessage(patched)).toEqual(withdrawalMessage(sent))
-  })
-
   it("clears only the fact a write sets to undefined", () => {
     const cleared = write(write(seeded, { finalizeTxHash: SENT }), { finalizeTxHash: undefined })
 

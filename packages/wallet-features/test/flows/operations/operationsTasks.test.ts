@@ -15,7 +15,9 @@ import {
   openDatabase,
   startRuntime,
   withdrawalRecord,
+  type OnNetwork,
   type ProvingProgress,
+  type WithdrawalBurnFields,
 } from "@obsidion/front-core/headless"
 import {
   interruptedSweep,
@@ -156,7 +158,7 @@ describe("recoverInterrupted", () => {
       phase: "submitting",
       startTime: activeSince - 5_000,
       ...(l2TxHash ? { l2TxHash } : {}),
-    } as Parameters<typeof stores.withdrawals.create>[0])
+    } as OnNetwork<WithdrawalBurnFields>)
     return stores.withdrawals.create(seed)
   }
 

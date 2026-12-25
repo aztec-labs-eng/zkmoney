@@ -3,7 +3,10 @@ import type { Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
-import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
 import { SWAP_STUCK_THRESHOLD_MS } from "../../../src/core/services/bridge/withdrawalPhases"
 import type { MoveState } from "../../../src/engine/moves/moveState"
 import type { BackupRotationRecord } from "../../../src/engine/backup/backupRotations"
@@ -247,7 +250,7 @@ describe("fundingRecovery", () => {
     localId: "wdraw_backup_a1",
     intent: "backup",
     phase: "done",
-  } as WithdrawalRecord)
+  } as WithdrawalBurnFields)
   const stopped = (over: Partial<BackupRotationRecord> = {}) =>
     ({
       attemptId: "a1",
@@ -333,7 +336,7 @@ describe("backupAdded", () => {
     localId: "wdraw_backup_a1",
     intent: "backup",
     phase: "done",
-  } as WithdrawalRecord)
+  } as WithdrawalBurnFields)
   const attempt = (over: Partial<BackupRotationRecord>) =>
     ({
       attemptId: "a1",
@@ -418,7 +421,7 @@ describe("backupFee", () => {
     relayerTip: cents(5n),
     withdrawalFee: cents(15n),
     tokenDecimals: 18,
-  } as WithdrawalRecord)
+  } as WithdrawalBurnFields)
   // 1.10 reached the address: 0.50 ran the change and 0.60 came back.
   const sweep = { inboxIndex: "1", sweepTxHash: "0x01", netAmount: cents(60n), fee: cents(50n) }
   const credit = {
@@ -520,7 +523,7 @@ describe("backupAddRunning", () => {
     localId: "wdraw_backup_a1",
     intent: "backup",
     phase: "done",
-  } as WithdrawalRecord)
+  } as WithdrawalBurnFields)
   const attempt = (over: Partial<BackupRotationRecord>) =>
     ({
       attemptId: "a1",
@@ -658,7 +661,7 @@ describe("moveExitOffer", () => {
     startTime: 0,
     phaseEnteredAt: 0,
     phase: "finalizing_l1",
-  } as WithdrawalRecord)
+  } as WithdrawalBurnFields)
 
   it("offers a stalled burn's finalize, then the recovery once the relayer dropped its release", () => {
     const later = Date.now() + 365 * 24 * 3_600_000

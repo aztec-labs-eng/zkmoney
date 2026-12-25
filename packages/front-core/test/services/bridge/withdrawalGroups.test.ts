@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
 import type { WithdrawalPhase, WithdrawalRecord } from "../../../src/core/services/bridge/types"
-import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
 import {
   isFundsLegUnsent,
   isWithdrawalGroupTerminal,
@@ -16,7 +19,7 @@ const GROUP_B = `0x${"b2".repeat(16)}` as Hex
 
 let seq = 0
 
-function record(overrides: Partial<WithdrawalRecord> = {}): WithdrawalRecord {
+function record(overrides: Partial<WithdrawalBurnFields> = {}): WithdrawalRecord {
   seq += 1
   return withdrawalRecord({
     localId: `wdraw_${seq}`,
@@ -27,12 +30,12 @@ function record(overrides: Partial<WithdrawalRecord> = {}): WithdrawalRecord {
     phase: "done",
     startTime: 1_000 + seq,
     ...overrides,
-  } as WithdrawalRecord)
+  } as WithdrawalBurnFields)
 }
 
-const gas = (overrides: Partial<WithdrawalRecord> = {}) =>
+const gas = (overrides: Partial<WithdrawalBurnFields> = {}) =>
   record({ groupId: GROUP_A, groupLeg: "gas", ...overrides })
-const funds = (overrides: Partial<WithdrawalRecord> = {}) =>
+const funds = (overrides: Partial<WithdrawalBurnFields> = {}) =>
   record({ groupId: GROUP_A, groupLeg: "funds", ...overrides })
 
 const groupOf = (...records: WithdrawalRecord[]) => withdrawalGroupsOf(records)[0]
@@ -106,7 +109,7 @@ describe("worstWithdrawalPhase", () => {
 })
 
 describe("withdrawalGroupTime", () => {
-  it.each<[string, Partial<WithdrawalRecord>, number]>([
+  it.each<[string, Partial<WithdrawalBurnFields>, number]>([
     ["latest endTime once every leg has settled", { endTime: 300 }, 500],
     ["latest startTime while a leg is still in flight", { phase: "l2_mined" }, 20],
   ])("is the %s", (_rule, fundsLeg, time) => {

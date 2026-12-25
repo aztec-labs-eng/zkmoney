@@ -22,7 +22,7 @@ const burnFields: WithdrawalBurnFields = {
   startTime: 0,
   swapOutput: "USDC",
 }
-const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord =>
+const record = (patch: Partial<WithdrawalBurnFields> = {}): WithdrawalRecord =>
   withdrawalRecord({ ...burnFields, ...patch })
 
 describe("escrowHeldFigure", () => {

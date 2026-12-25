@@ -8,14 +8,14 @@ import {
   startRuntime,
   withdrawalRecord,
   type OnNetwork,
-  type WithdrawalRecord,
+  type WithdrawalBurnFields,
 } from "@obsidion/front-core/headless"
 import { withdrawReports } from "../../../src/flows/withdraw/withdrawReports"
 import { sessions } from "../../../../front-core/test/engine/taskTable"
 
 const LINK = `0x${"11".repeat(32)}`
 
-const burn = (localId: string, over: Partial<WithdrawalRecord> = {}) =>
+const burn = (localId: string, over: Partial<WithdrawalBurnFields> = {}) =>
   withdrawalRecord({
     localId,
     networkId: "0xnet",
@@ -27,7 +27,7 @@ const burn = (localId: string, over: Partial<WithdrawalRecord> = {}) =>
     startTime: 1_000,
     phaseEnteredAt: 2_000,
     ...over,
-  } as OnNetwork<WithdrawalRecord>)
+  } as OnNetwork<WithdrawalBurnFields>)
 
 describe("withdrawReports", () => {
   it("reports the session's withdrawals once read, and again as they change", async () => {

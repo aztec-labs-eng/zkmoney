@@ -6,8 +6,10 @@
  */
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
-import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
-import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
 import { reorg } from "../../../src/engine/runtime/reorg"
 import { startRuntime, task } from "../../../src/engine/runtime/runtime"
 import { seededActivity } from "../../utils/transferFixture"
@@ -20,7 +22,7 @@ const FOREIGN = `0x${"22".repeat(32)}` as const
  * A runtime per session over the reorg task and a tracker; `order` logs passes, tracker runs and syncs.
  * A `hanging` tracker's run ends only on abort.
  */
-function harness(records: Partial<WithdrawalRecord>[] = [], { hanging = false } = {}) {
+function harness(records: Partial<WithdrawalBurnFields>[] = [], { hanging = false } = {}) {
   const order: string[] = []
   const reached = new Set<string>()
   const h = sessions(startRuntime, {
@@ -58,7 +60,7 @@ function harness(records: Partial<WithdrawalRecord>[] = [], { hanging = false } 
       withdrawals: {
         all: async () => {
           order.push("pass")
-          return records.map((record) => withdrawalRecord(record as WithdrawalRecord))
+          return records.map((record) => withdrawalRecord(record as WithdrawalBurnFields))
         },
         apply: vi.fn(),
       },

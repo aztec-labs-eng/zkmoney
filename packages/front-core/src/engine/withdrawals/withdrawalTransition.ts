@@ -75,8 +75,7 @@ function stampTerminal(record: WithdrawalRecord, now: number): WithdrawalRecord 
  * The one place a withdrawal record changes; `undefined` leaves it as it is.
  * - Once a reorg demoted the record (`reorgEpoch > 0`), a `patch` or `unspent` from another epoch
  *   is ignored.
- * - A `patch` never moves a `done` or `recovered` record to another phase, and changes the record's
- *   one message by its `message` alone: a list its writer read earlier is dropped.
+ * - A `patch` never moves a `done` or `recovered` record to another phase.
  * - `unspent` stamps `unspentAt` once, in `finalizing_l1`; a reorg clears it.
  * - `demoted` refuses a released, failed or pre-mine record; `revived` takes only a dropped-burn
  *   failure; `burnDropped` sets only on a demotable record and never moves a recorded time.
@@ -93,8 +92,7 @@ export function withdrawalTransition(
       const { message, ...fields } = event.fields
       if (epoch > 0 && (fields.reorgEpoch ?? 0) !== epoch) return undefined
       if (SETTLED_PHASES.has(record.phase) && fields.phase !== record.phase) return undefined
-      const { localId, messages } = record
-      const patched = { ...record, ...fields, localId, messages }
+      const patched = { ...record, ...fields, localId: record.localId }
       return stampTerminal(withMessageFacts(patched, message), now)
     }
     case "mined":

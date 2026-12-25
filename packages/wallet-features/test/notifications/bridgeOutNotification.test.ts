@@ -3,6 +3,7 @@ import { tokenFigure } from "../../src/format"
 import {
   withdrawalRecord,
   type NotificationEntry,
+  type WithdrawalBurnFields,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
 import { notificationText, type BridgeChains } from "../../src/flows/notifications/notificationText"
@@ -25,7 +26,7 @@ const record = (phase: WithdrawalRecord["phase"], filledAmount?: string) =>
       nonce: "0x01",
       filledAmount,
     },
-  } as unknown as WithdrawalRecord)
+  } as unknown as WithdrawalBurnFields)
 
 const arrived = (r: WithdrawalRecord) =>
   text({

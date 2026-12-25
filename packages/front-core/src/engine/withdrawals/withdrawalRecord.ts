@@ -10,8 +10,14 @@ import {
   type WithdrawalMessageFields,
 } from "./withdrawalMessage"
 
-/** What a record holds beside its messages: the burn, its phase and its legs. */
-export type WithdrawalBurnFields = Omit<WithdrawalRecord, keyof WithdrawalMessageFields>
+/**
+ * What a record holds beside its messages: the burn, its phase and its legs. Neither a whole record
+ * nor one an older build stored is one, so a message fact reaches a new record only as the
+ * builder's `message`.
+ */
+export type WithdrawalBurnFields = Omit<WithdrawalRecord, keyof WithdrawalMessageFields> & {
+  [K in keyof WithdrawalMessageFields | keyof WithdrawalMessageFacts]?: never
+}
 
 /** `message` is left out until something is known of it, as when the burn is about to be sent. */
 export function withdrawalRecord(

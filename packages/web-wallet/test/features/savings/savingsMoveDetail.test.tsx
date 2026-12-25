@@ -8,6 +8,7 @@ import {
   type MoveDeposit,
   type MoveQuote,
   type MoveRecord,
+  type WithdrawalBurnFields,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 
@@ -66,7 +67,7 @@ const burn = (phase: WithdrawalRecord["phase"]) =>
     phase,
     l2TxHash: `0x${"5a".repeat(32)}`,
     startTime: T0,
-  } as WithdrawalRecord)
+  } as WithdrawalBurnFields)
 const deposited: MoveDeposit = { inboxIndex: 1n, amount: ONE, at: T0 }
 /** The modal's props for `record` and its burn, in the state they put the move in. */
 const shown = (record: MoveRecord, withdrawal: WithdrawalRecord) => ({

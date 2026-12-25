@@ -1,7 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
-import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
 import {
   holdingEarned,
   holdingEarnedPending,
@@ -59,7 +62,7 @@ function burnsOf(steps: readonly Step[]): Map<string, WithdrawalRecord> {
                 startTime: step.startTime,
                 ...(step.at === undefined ? {} : { minedAt: step.at }),
                 ...(step.state === "sent" ? { l2TxHash: "0x5e" } : {}),
-              } as WithdrawalRecord),
+              } as WithdrawalBurnFields),
             ] as const,
           ]
         : [],

@@ -13,10 +13,9 @@ import {
   type WithdrawalMessageFacts,
   type WithdrawalMessageFields,
 } from "../engine/withdrawals/withdrawalMessage"
-import type { WithdrawalBurnFields } from "../engine/withdrawals/withdrawalRecord"
 
 /** A withdrawal as any build stored it. */
-export type StoredWithdrawal = WithdrawalBurnFields &
+export type StoredWithdrawal = Omit<WithdrawalRecord, keyof WithdrawalMessageFields> &
   WithdrawalMessageFacts &
   Partial<WithdrawalMessageFields>
 

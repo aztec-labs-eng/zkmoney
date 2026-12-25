@@ -1,6 +1,6 @@
 import * as actual from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { withdrawalRecord, type WithdrawalRecord, type Session } from "@obsidion/front-core"
+import { withdrawalRecord, type WithdrawalBurnFields, type Session } from "@obsidion/front-core"
 import { formatUnits, parseUnits, type Address } from "viem"
 import { fixtureState, inOperation, operation } from "./control"
 import { ROLLUP, TX_HASH, SIPA } from "./data"
@@ -13,7 +13,7 @@ export async function captureWithdrawal(
   recipient: Address,
   amount: string,
   onStage?: (stage: "building" | "proving" | "submitting") => void,
-  extra: Partial<WithdrawalRecord> = {},
+  extra: Partial<WithdrawalBurnFields> = {},
   signing = true,
   flow: "withdraw" | "paylink-claim-l1" = "withdraw",
 ) {

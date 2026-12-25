@@ -1,7 +1,10 @@
 import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
-import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
 import {
   BACKUP_ADD_DELAYED_AFTER_MS,
   BACKUP_ADD_TAKES_MS,
@@ -160,8 +163,8 @@ describe("backupAddEta", () => {
   /** The relayer's release and sweep, then the sweep settled. */
   const tail = 2 * pickup + settle
   const paid = signedRecord("funded")
-  const row = (phase: WithdrawalRecord["phase"], extra: Partial<WithdrawalRecord> = {}) =>
-    withdrawalRecord({ phase, startTime: NOW - 20 * MIN, ...extra } as WithdrawalRecord)
+  const row = (phase: WithdrawalRecord["phase"], extra: Partial<WithdrawalBurnFields> = {}) =>
+    withdrawalRecord({ phase, startTime: NOW - 20 * MIN, ...extra } as WithdrawalBurnFields)
   const standard = { tipped: false }
   const faster = { tipped: true }
 

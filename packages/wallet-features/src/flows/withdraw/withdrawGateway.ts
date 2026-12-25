@@ -664,7 +664,9 @@ export function splitLeg(leg: PlannedLeg | undefined): {
 }
 
 /** What a stablecoin leg writes on the record before its burn is sent. */
-export function stablecoinRecordFields(leg: StablecoinLeg | undefined): Partial<WithdrawalRecord> {
+export function stablecoinRecordFields(
+  leg: StablecoinLeg | undefined,
+): Partial<WithdrawalBurnFields> {
   if (!leg) return {}
   const { route, minOut, daiForGas, nonce } = leg.payout
   return {
@@ -685,7 +687,7 @@ export function stablecoinRecordFields(leg: StablecoinLeg | undefined): Partial<
 export function swapRecordFields(
   swap: SwapLeg | undefined,
   quote?: SwapCommit,
-): Partial<WithdrawalRecord> {
+): Partial<WithdrawalBurnFields> {
   if (!swap) return {}
   return {
     swapOutput: swap.output,
@@ -787,7 +789,7 @@ export interface SponsoredBurnInput {
   /** A USDC or USDT payout through the stablecoin withdrawal executor, in place of a swap leg. */
   stablecoin?: StablecoinLeg
   /** Laid over the record and the sdk options every sponsored burn shares. */
-  record?: Partial<WithdrawalRecord>
+  record?: Partial<WithdrawalBurnFields>
   options?: Partial<WithdrawalOptions>
   /** Paid to the first prover of the burn's checkpoint, out of the burn. */
   proverTip?: bigint

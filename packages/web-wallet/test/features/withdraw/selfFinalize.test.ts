@@ -73,7 +73,7 @@ const burnFields: WithdrawalBurnFields = {
   startTime: 1_700_000_000_000,
   l2TxHash: BURN_TX,
 }
-const record = (patch: Partial<WithdrawalRecord> = {}, message: WithdrawalMessageFacts = {}) =>
+const record = (patch: Partial<WithdrawalBurnFields> = {}, message: WithdrawalMessageFacts = {}) =>
   withdrawalRecord({ ...burnFields, ...patch }, { withdrawalId: WITHDRAWAL_ID, ...message })
 
 const { activeNamespace, switchSession } = await import("../../../src/session/session")
@@ -345,7 +345,7 @@ describe("selfFinalize", () => {
       sdk.buildWithdrawFinalizationCall.mockRejectedValue(STOP)
     })
 
-    const executorOf = async (patch: Partial<WithdrawalRecord>) => {
+    const executorOf = async (patch: Partial<WithdrawalBurnFields>) => {
       await expect(
         selfFinalize(record(patch, { withdrawalId: undefined }), wallet, {
           session,
