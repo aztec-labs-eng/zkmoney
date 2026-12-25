@@ -1,9 +1,12 @@
 // @vitest-environment node
 /** What a verified account's withdrawal over the published limit does, from its plan to its end. */
 import { beforeEach, describe, expect, it } from "vitest"
+import type { Address } from "viem"
 import { stablecoinPayoutDecimals } from "@obsidion/sdk"
 import { CENT, type WithdrawPlan } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
+import { DEMO_PORTAL } from "../../../src/dev/fakeL1Rpc"
 import { assignReads } from "../../support/fakeReads"
+import { testSession } from "../../support/operations"
 import { closeTestSession } from "../../support/page"
 import { LIMIT, LIMIT_USD } from "../../support/publicLimit"
 import { tierAt } from "../../support/verifiedDeployment"
@@ -35,6 +38,8 @@ function expectAsReviewed(outcome: Outcome, plan: WithdrawPlan) {
 const unread = async () => {
   throw new Error("node down")
 }
+/** A credential that ends this second, by the page's clock. */
+const ended = async () => ({ validUntil: Math.floor(testSession().page.now() / 1000) })
 
 const USDC_DECIMALS = stablecoinPayoutDecimals("USDC")
 const SWAP = {
@@ -73,12 +78,19 @@ describe("one withdrawal over the published limit", () => {
 
   it.each([
     ["DAI without a credential", null, {}],
+    ["DAI with a credential that has ended", ended, {}],
     ["DAI to a fresh address without a credential", null, { fresh: true }],
     ["a USDC payout", HELD, { coin: "USDC", route: SWAP }],
     ["a USDC payout to a fresh address", HELD, { coin: "USDC", route: SWAP, fresh: true }],
     ["DAI with a gas share", HELD, { gasAtomic: CENT, route: SWAP, fresh: true }],
-  ] as const)("is refused for %s", async (_case, credential, over) => {
-    const { send, asked, outcome } = wallet({ credential })
+    ["DAI while Main burns from another portal", HELD, {}, DEMO_PORTAL],
+  ] as const)("is refused for %s", async (_case, credential, over, portal?: Address) => {
+    const { session, send, asked, outcome } = wallet({ credential })
+    const { chain } = session.page
+    if (portal) {
+      const tuple = await chain.oxideTuple.read()
+      assignReads(chain, { oxideTuple: () => ({ ...tuple, portal }) })
+    }
     await expect(send(planOf(PUBLISHED + 1n, over))).rejects.toMatchObject({
       code: "withdraw.overPublicLimit",
     })
