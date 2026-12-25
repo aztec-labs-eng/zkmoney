@@ -9,6 +9,7 @@ import {
   RELAYER_MAX_PENDING_AGE_MS,
   type MoveDirection,
   type MoveRecord,
+  withdrawalMessage,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
 import { isWithdrawalSpent } from "@obsidion/sdk"
@@ -192,7 +193,11 @@ async function heldBy(starting: Promise<MoveRecord>, block: () => Promise<void>)
   const held = await current().moves.get(move.id)
   expect(held?.phase).toBe("burned")
   expect(held?.failure).toBeUndefined()
-  return { move, withdrawalId: burn!.withdrawalId as Hex, burnTx: burn!.l2TxHash! }
+  return {
+    move,
+    withdrawalId: withdrawalMessage(burn!).withdrawalId as Hex,
+    burnTx: burn!.l2TxHash!,
+  }
 }
 
 /** Starts a move, pauses the vault once it is saved, and resolves once its burn waits on L1. */
