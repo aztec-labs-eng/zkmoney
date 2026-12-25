@@ -277,10 +277,11 @@ const withoutEvents = (l2TxHash: string): OwedBurn => ({ l2TxHash, unsaved: fals
 
 /**
  * The burn of `l2TxHash`, which the PXE has no event of, where its own tx may still have messages for
- * a later pass. The tracker names the message of a burn of one itself, once it is mined.
+ * a later pass. The tracker names the message of a burn of one itself, once it is mined. A burn with
+ * no record stays `unsaved` until the node answers that it does not hold the tx.
  */
 async function stillOwed(
-  { store, attestedIds }: WithdrawalRescanDeps,
+  { store, attestedIds, owed }: WithdrawalRescanDeps,
   l2TxHash: string,
 ): Promise<OwedBurn[]> {
   const record = await store.byHash(l2TxHash)
@@ -290,7 +291,9 @@ async function stillOwed(
     attestedIds(l2TxHash).then((ids) => ({ ids })),
   )
   const isOne = record && withdrawalMessages(record).length === 1 && (read?.ids?.length ?? 1) === 1
-  return read && (isOne || read.ids?.length === 0) ? [] : [withoutEvents(l2TxHash)]
+  if (read && (isOne || read.ids?.length === 0)) return []
+  const wasUnsaved = !!owed?.some((burn) => burn.unsaved && burn.l2TxHash === l2TxHash)
+  return [{ l2TxHash, unsaved: !record && (!read || (wasUnsaved && !!read.ids)) }]
 }
 
 const sumOf = (burn: Burn, field: "amount" | "relayerTip" | "withdrawalFee" | "proverTip") =>
