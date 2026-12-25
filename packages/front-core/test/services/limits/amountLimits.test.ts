@@ -8,8 +8,6 @@ import {
   floorToTypeable,
   NOMINAL_USD_VALUATION,
   publicLimitAtomic,
-  withdrawalLimits,
-  withdrawalMax,
   withdrawalMaxNet,
   type UsdValuation,
 } from "../../../src/core/services/limits/amountLimits"
@@ -92,79 +90,6 @@ describe("protocol ceiling", () => {
   })
 })
 
-describe("withdrawal limits", () => {
-  const capped = { txAmountCap: TX_AMOUNT_CAP }
-
-  it("a balance twice the limit gives a MAX of the published limit, not the balance", () => {
-    expect(
-      withdrawalMax({ ...capped, spendableAtomic: dai(LIMIT) * 2n, decimals: 18, valuation: PAR }),
-    ).toEqual({
-      status: "available",
-      atomic: dai(LIMIT),
-      bound: "public-limit",
-    })
-  })
-
-  it("never exceeds the protocol ceiling, whatever the valuation allows", () => {
-    expect(
-      withdrawalMax({
-        ...capped,
-        spendableAtomic: dai("10000"),
-        decimals: 18,
-        valuation: price(4n, 10n),
-      }),
-    ).toEqual({ status: "available", atomic: TX_AMOUNT_CAP, bound: "protocol-ceiling" })
-  })
-
-  it("is bound by the balance and the published limit alone before the cap is read", () => {
-    expect(
-      withdrawalMax({
-        spendableAtomic: dai(LIMIT) * 2n,
-        decimals: 18,
-        valuation: price(9n, 10n),
-        txAmountCap: undefined,
-      }),
-    ).toEqual({
-      status: "available",
-      atomic: floorToTypeable((dai(LIMIT) * 10n) / 9n, 18),
-      bound: "public-limit",
-    })
-  })
-
-  it("rounds a smaller balance down to what can be typed", () => {
-    expect(
-      withdrawalMax({ ...capped, spendableAtomic: dai("1234.5678"), decimals: 18, valuation: PAR }),
-    ).toEqual({ status: "available", atomic: dai("1234.56"), bound: "balance" })
-  })
-
-  it("has no MAX without a valuation", () => {
-    expect(
-      withdrawalMax({ ...capped, spendableAtomic: dai("10"), decimals: 18, valuation: undefined }),
-    ).toEqual({ status: "valuation-unavailable" })
-  })
-
-  it("checks the gross debit against both limits separately", () => {
-    const check = (display: string, valuation?: UsdValuation) =>
-      withdrawalLimits({ ...capped, debitAtomic: dai(display), decimals: 18, valuation })
-    expect(check(LIMIT, PAR)).toEqual({ publicLimit: "within", protocolCeiling: "within" })
-    expect(check(`${LIMIT}.01`, PAR)).toEqual({ publicLimit: "over", protocolCeiling: "within" })
-    expect(check("5166.01", PAR)).toEqual({ publicLimit: "over", protocolCeiling: "over" })
-    expect(check("5166.01", price(4n, 10n))).toEqual({
-      publicLimit: "within",
-      protocolCeiling: "over",
-    })
-    expect(check("5")).toEqual({ publicLimit: "valuation-unavailable", protocolCeiling: "within" })
-    expect(
-      withdrawalLimits({
-        debitAtomic: dai("5"),
-        decimals: 18,
-        valuation: PAR,
-        txAmountCap: undefined,
-      }),
-    ).toEqual({ publicLimit: "within", protocolCeiling: "credit-unknown" })
-  })
-})
-
 describe("withdrawalMaxNet", () => {
   const max = (spendable: string, fee: string, valuation: UsdValuation | null = PAR) =>
     withdrawalMaxNet({
@@ -190,6 +115,18 @@ describe("withdrawalMaxNet", () => {
       bound: "balance",
     })
     expect(max("100", "0.355")).toMatchObject({ atomic: dai("99.64") })
+    expect(max("1234.5678", "0")).toMatchObject({ atomic: dai("1234.56"), bound: "balance" })
+  })
+
+  it("is bound by the balance and the published limit alone before the cap is read", () => {
+    // A valuation that puts the published limit over the cap.
+    const unread = { decimals: 18, valuation: price(9n, 10n), txAmountCap: undefined }
+    const spendableAtomic = dai(LIMIT) * 2n
+    expect(withdrawalMaxNet({ ...unread, spendableAtomic, feeAtomic: 0n })).toEqual({
+      status: "available",
+      atomic: floorToTypeable((dai(LIMIT) * 10n) / 9n, 18),
+      bound: "public-limit",
+    })
   })
 
   it("never exceeds the protocol ceiling, whatever the valuation allows", () => {
@@ -200,17 +137,9 @@ describe("withdrawalMaxNet", () => {
     })
   })
 
-  it("is zero when the fee fills the bound, and matches withdrawalMax with no fee", () => {
+  it("is zero when the fee fills the bound", () => {
     expect(max("0.3", "0.35")).toMatchObject({ atomic: 0n, bound: "balance" })
     expect(max("-5", "0.35")).toMatchObject({ atomic: 0n, bound: "balance" })
-    expect(max("1234.5678", "0")).toEqual(
-      withdrawalMax({
-        spendableAtomic: dai("1234.5678"),
-        decimals: 18,
-        valuation: PAR,
-        txAmountCap: TX_AMOUNT_CAP,
-      }),
-    )
   })
 
   it("has no MAX without a valuation", () => {
