@@ -1,7 +1,7 @@
 /**
- * A direct DAI withdrawal of several messages in one transaction, through the running relayer: it
- * releases each, and the recipient holds what the settlement the sender was given leaves. Needs
- * `pnpm sandbox:up`.
+ * A direct DAI withdrawal over the network's maximum, in one transaction of several messages, through
+ * the running relayer: it releases each, and the recipient holds what the settlement the sender was
+ * given leaves. Needs `pnpm sandbox:up`.
  */
 import { expect, it } from "vitest"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
@@ -67,21 +67,29 @@ it("releases every message of a withdrawal, equal and untipped ones included", a
       }),
     )
     const fees = settlement.executor.fee + settlement.relayerTip
+    const l1Portal = new OxidePortalContract(
+      client as unknown as ConstructorParameters<typeof OxidePortalContract>[0],
+      portal,
+    )
+    // A total over the most one message may carry.
+    const cap = await l1Portal.getTxAmountCap()
     const messages = [
-      { amount: 10n * fees, proverTip: fees },
-      { amount: 10n * fees, proverTip: 0n },
-      { amount: 7n * fees, proverTip: 1n },
+      { amount: cap, proverTip: fees },
+      { amount: cap, proverTip: 0n },
+      { amount: cap / 3n, proverTip: 1n },
     ]
     const total = messages.reduce((sum, { amount }) => sum + amount, 0n)
     const proverTips = messages.reduce((sum, { proverTip }) => sum + proverTip, 0n)
 
-    const deposit = await fundOxideDeposit(account.getAddress().toString(), total)
-    await service.claimSweptDeposit({
-      inboxIndex: BigInt(deposit.leafIndex),
-      amount: BigInt(deposit.amount),
-      recipient: account.getAddress(),
-      sharedSecretSalt: Fr.fromString(deposit.messageSecret),
-    })
+    for (const { amount } of messages) {
+      const deposit = await fundOxideDeposit(account.getAddress().toString(), amount)
+      await service.claimSweptDeposit({
+        inboxIndex: BigInt(deposit.leafIndex),
+        amount: BigInt(deposit.amount),
+        recipient: account.getAddress(),
+        sharedSecretSalt: Fr.fromString(deposit.messageSecret),
+      })
+    }
     const fixture = await setupClaimFPC(
       wallet,
       accounts[0]!,
@@ -139,10 +147,7 @@ it("releases every message of a withdrawal, equal and untipped ones included", a
     await (await TokenService.create(fresh, restored, l2Token, signer)).getTokenContract()
     const source = createWithdrawEventSource({
       wallet: fresh,
-      portal: await new OxidePortalContract(
-        client as unknown as ConstructorParameters<typeof OxidePortalContract>[0],
-        portal,
-      ).getPortalDomain(),
+      portal: await l1Portal.getPortalDomain(),
       accountAddress: restored.getAddress().toString(),
       readExecutor: (address) => readWithdrawalExecutor(client, address, "plain"),
     })
