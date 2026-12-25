@@ -118,7 +118,7 @@ export interface SelfFinalizeDeps {
   /** The L1 portal that releases the withdrawal. */
   portal: Address
   l1: PublicClient
-  store: Pick<Withdrawals, "apply">
+  store: Pick<Withdrawals, "apply" | "get">
   /** Injectable for tests. */
   isSpent?: typeof isWithdrawalSpent
 }
@@ -165,7 +165,7 @@ export async function selfFinalizeWithdrawal(
   target: ReleaseTarget,
   deps: SelfFinalizeDeps,
 ): Promise<Hex> {
-  const { localId, l2TxHash, withdrawalId, prior } = target
+  const { localId, l2TxHash, withdrawalId } = target
   if (!l2TxHash) throw new WalletError("withdraw.notSubmitted", localId)
   const isSpent = deps.isSpent ?? isWithdrawalSpent
   if (withdrawalId && (await isSpent(deps.l1, deps.portal, withdrawalId))) {
@@ -203,6 +203,12 @@ export async function selfFinalizeWithdrawal(
     if (!(revert instanceof ExecutionRevertedError)) throw err
     throw await reverted(diagnosticText(revert, "details"))
   }
+  // Read now, not as the exit opened: an earlier try from the same sheet may have changed it.
+  const record = await bestEffort("storage.unavailable", deps.store.get(localId))
+  const prior =
+    record &&
+    withdrawalMessages(record).find((m) => !withdrawalId || sameHash(m.withdrawalId, withdrawalId))
+      ?.manualRelease?.hash
   // Only the submission: the tracker alone says the message is released, once it sees that on chain.
   // It is on L1 whether or not this is saved, so a failed save is not a failed release.
   const keep = (release: ManualRelease) =>

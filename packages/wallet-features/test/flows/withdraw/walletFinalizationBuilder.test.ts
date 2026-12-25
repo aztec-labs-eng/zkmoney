@@ -130,7 +130,7 @@ async function chainOf(made: readonly WithdrawalFinalizationData[]) {
 async function confirmed(record: WithdrawalRecord, wallet: object) {
   const signed = {} as { display: HelperPageChannelParams["display"]; data: Hex }
   const session = {
-    withdrawals: { apply: async () => undefined },
+    withdrawals: { get: async () => record, apply: async () => undefined },
     page: {
       config: { l1ChainId: Number(PORTAL.l1ChainId) },
       platform: {
