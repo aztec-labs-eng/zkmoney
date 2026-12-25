@@ -384,6 +384,21 @@ describe.each([
     expect(await offered(wallet)).toBe(true)
   })
 
+  it("that a retry from the same sheet makes is kept where it could not be saved as it was sent", async () => {
+    const { l1, backend, record, exit } = await lastOf()
+    const { confirm } = await exit()
+    l1.receipt = async () => false
+    await expect(confirm()).rejects.toMatchObject({ code: "withdraw.finalizeReverted" })
+
+    backend.failing.commits = true
+    l1.receipt = async () => {
+      backend.failing.commits = false
+      return true
+    }
+    expect(await confirm()).toBe(RETRY)
+    expect((await record()).messages[0].manualRelease).toEqual({ hash: RETRY, state: "succeeded" })
+  })
+
   it.each<[string, ManualRelease["state"], boolean]>([
     ["succeeds", "succeeded", true],
     ["reverts", "failed", false],

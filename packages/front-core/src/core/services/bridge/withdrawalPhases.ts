@@ -152,8 +152,6 @@ export interface ReleaseTarget extends BurnSeen {
    * message whose record kept no raw figure.
    */
   readonly amount: bigint | undefined
-  /** The release the user last sent for it, if any. */
-  readonly prior: Hex | undefined
 }
 
 /** What became of a message's last manual release, in the order its message is picked. */
@@ -188,7 +186,7 @@ export function releaseTarget(
     .filter((m) => !several || unspent.some((id) => sameHash(id, m.withdrawalId)))
     .sort((a, b) => lastAttempt(a) - lastAttempt(b) || lastSent(a) - lastSent(b))
   if (!next) return undefined
-  const { withdrawalId, finalizationRequest, manualRelease } = next
+  const { withdrawalId, finalizationRequest } = next
   const amount = next.amount ?? record.rawAmount
   return {
     localId,
@@ -197,7 +195,6 @@ export function releaseTarget(
     withdrawalId,
     finalizationRequest,
     amount: amount === undefined ? undefined : BigInt(amount),
-    prior: manualRelease?.hash,
   }
 }
 
