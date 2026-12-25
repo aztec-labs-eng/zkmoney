@@ -58,3 +58,15 @@ describe("withdrawalMessage", () => {
     expect(withdrawalMessage(cleared)).toEqual(withdrawalMessage(seeded))
   })
 })
+
+describe("withdrawalRecord", () => {
+  it("compiles a message's facts only as its `message`", () => {
+    withdrawalRecord(burn, { withdrawalId: ID })
+    // @ts-expect-error a whole record holds its message's facts
+    withdrawalRecord(seeded)
+    // @ts-expect-error so does a spread of one
+    withdrawalRecord({ ...seeded })
+    // @ts-expect-error a cast does not carry a fact past the burn's fields
+    withdrawalRecord({ ...burn, withdrawalId: ID } as WithdrawalBurnFields)
+  })
+})
