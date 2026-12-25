@@ -168,7 +168,7 @@ describe("selfFinalizeWithdrawal", () => {
     await selfFinalizeWithdrawal(record({ reorgEpoch: 1 }), deps())
     expect(await store.get(BURN_TX)).toMatchObject({
       phase: "done",
-      finalizeTxHash: L1_TX,
+      messages: [{ manualRelease: { hash: L1_TX } }],
       reorgEpoch: 2,
     })
   })

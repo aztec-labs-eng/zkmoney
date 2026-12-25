@@ -10,11 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Root } from "react-dom/client"
 import type { Hex } from "viem"
 import { sepolia } from "viem/chains"
-import {
-  withdrawalMessageFields,
-  withdrawalRecord,
-  type WithdrawalRecord,
-} from "@obsidion/front-core"
+import { withMessageFacts, withdrawalRecord, type WithdrawalRecord } from "@obsidion/front-core"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import { openTestSession } from "../../support/session"
 import { defaultConfig, closeTestSession, pageRoot } from "../../support/page"
@@ -385,11 +381,10 @@ describe("WithdrawalExitModal", () => {
       wallet: { node: {} },
       teeSigner: {},
     })
-    const link = {
-      ...record,
-      source: "paylink",
-      ...withdrawalMessageFields({ finalizationRequest: `0x${"ab".repeat(80)}` }),
-    } as WithdrawalRecord
+    const link = withMessageFacts(
+      { ...record, source: "paylink" },
+      { finalizationRequest: `0x${"ab".repeat(80)}` },
+    )
     await act(async () => root.unmount())
     root = pageRoot(container)
     await act(async () => {
