@@ -200,7 +200,9 @@ describe("ClaimFPC per-call inventory", () => {
     )
     expect(budgets.mPaylinkEmailClaim.l2Gas).toBeGreaterThan(budgets.mPaylinkClaim.l2Gas)
     expect(claimFpcCallGas({ name: "publish_da" })).toEqual(budgets.mPublishDa)
-    expect(() => claimFpcCallGas({ name: "mint_to_private" })).toThrow(/no per-call gas budget/)
+    for (const name of ["mint_to_private", "withdraw_batch"]) {
+      expect(() => claimFpcCallGas({ name }), name).toThrow(/no per-call gas budget/)
+    }
   })
 
   it("charges the entrypoint overhead once per batch", () => {
@@ -301,7 +303,6 @@ describe("ClaimFPC flat batch caps", () => {
     for (const [tableKey, measured] of batchFlavors) {
       expect(CLAIM_FPC_BATCH_CAPS.daGas, `${tableKey} daGas`).toBeGreaterThanOrEqual(measured.daGas)
       expect(CLAIM_FPC_BATCH_CAPS.l2Gas, `${tableKey} l2Gas`).toBeGreaterThanOrEqual(measured.l2Gas)
-      // A per-call policy is never asked for these.
       if (OPEN_POLICY_ONLY.has(tableKey)) continue
       // The worst-case per-call budgets sit above their measured shapes, so covering them is the
       // stronger statement: a per-call policy could be swapped in without moving the caps.
@@ -313,13 +314,6 @@ describe("ClaimFPC flat batch caps", () => {
         inventory.l2Gas,
       )
     }
-  })
-
-  it("refuses to price a withdrawal of several messages on a per-call policy", async () => {
-    const policy = await perCallPolicy()
-    expect(() => claimFpcSponsoredFee(policy, callsOf(WITHDRAW_BATCH))).toThrow(
-      /no per-call gas budget/,
-    )
   })
 
   it("covers a registration broadcast that carries a full noticeboard post", () => {

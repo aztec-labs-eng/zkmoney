@@ -1079,15 +1079,23 @@ export class TokenService extends ServiceContractBase {
       userAccount?: ObsidionAccount
       resolveSpendMetadata?: SpendMetadataResolver
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
-      /** Hears that the account signed, before anything is proven. Not called if it did not. */
+      /**
+       * Hears that the account signed and its call is built, before anything is proven. Not called
+       * if either fails.
+       */
       onAuthorized?: () => Promise<void>
       /** Hears the hash and every message's identity, in the order of `messages`. */
       onTxHash?: TxHashCallback
     }>,
   ): Promise<{ txHash: string; blockNumber: number; amount: bigint }> {
+    // Copied before the first await: every pass broadcasts to the target that was checked.
+    const settlement: WithdrawalSettlement = {
+      ...options.settlement,
+      executor: { ...options.settlement.executor },
+      finalizationRequest: { ...options.settlement.finalizationRequest },
+    }
     const { userAccount, user, tokenContract, fpcArtifact, chainInfo } =
       await this.sponsoredExitContext("exitMessagesToL1Sponsored", sponsor, options.userAccount)
-    const { settlement } = options
     if (!settlement.token.equals(tokenContract.address)) {
       throw new Error("The withdrawal token differs from its source deployment")
     }
@@ -1116,6 +1124,7 @@ export class TokenService extends ServiceContractBase {
       userAccount,
       options,
     )
+    await options.confirmGate
     const authorized = await authorizeSponsoredBatch(
       this.wallet,
       this.contractService,

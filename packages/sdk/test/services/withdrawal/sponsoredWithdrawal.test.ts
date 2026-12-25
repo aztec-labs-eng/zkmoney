@@ -6,10 +6,10 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Contract, NO_WAIT } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
+import { type ContractArtifact, FunctionSelector } from "@aztec-labs/stdlib/abi"
 import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/contract"
 import { GasFees } from "@aztec-labs/stdlib/gas"
-import { ExecutionPayload } from "@aztec-labs/stdlib/tx"
+import { type Capsule, ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import { MAX_L1_OPERATIONS_PER_BATCH } from "@obsidion/app-client/broadcaster_calls.js"
 import {
   BroadcasterContract,
@@ -19,7 +19,7 @@ import {
 } from "@obsidion/contracts"
 import { L1_OPERATION_CALLDATA_FIELDS_2K, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { type Operation, withdrawalsOfOperation } from "@oxide/oxide-client/l2_operations.js"
+import { withdrawalsOfOperation } from "@oxide/oxide-client/l2_operations.js"
 import { packBytesToFields } from "@oxide/oxide-lib/field_bytes.js"
 import { ZERO_K1_NOTE_SIGNATURE } from "@oxide/oxide-lib/types.js"
 import { getAddress, type Hex } from "viem"
@@ -39,9 +39,11 @@ import {
 import { CLAIM_FPC_GAS_TABLE } from "../../../src/feePaymentMethod/claimFpc/gas/claimFpcGasTable.js"
 import { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
 import type { ObsidionWallet, TxHashCallback } from "../../../src/obsidion/ObsidionWallet.js"
+import type { Operation, WithdrawBatchOperation } from "../../../src/oxide/token/l2_operations.js"
 import { withdrawalRecoveryChunks } from "../../../src/oxide/withdrawal/plainWithdrawal.js"
 import type { ClaimSponsorContext } from "../../../src/services/claimFpc/claimSponsor.js"
 import { buildSponsoredTeeOperation } from "../../../src/services/tee/sponsoredTeeOperation.js"
+import { buildTokenOperationCall } from "../../../src/services/tee/tokenOperationCall.js"
 import { TokenService } from "../../../src/services/token/TokenService.js"
 import type {
   WithdrawalOptions,
@@ -54,7 +56,7 @@ import {
   sponsoredWithdrawalCapacity,
   type WithdrawalMessage,
 } from "../../../src/services/withdrawal/sponsoredWithdrawal.js"
-import { PORTAL } from "../../utils/burnEvents.js"
+import { PORTAL, TX } from "../../utils/burnEvents.js"
 import { attestingSigner, burningWallet, callOf } from "../../utils/burningWallet.js"
 
 const FEE = 7n
@@ -116,24 +118,26 @@ const tokenTaking = (slots: number): ContractArtifact => ({
 })
 
 describe("the capacity of one sponsored withdrawal", () => {
-  it("is one under a policy that budgets each call", () => {
-    expect(sponsoredWithdrawalCapacity(perCallPolicy, artifact)).toBe(1)
+  const most = MAX_L1_OPERATIONS_PER_BATCH
+  const withoutBatch = (): ContractArtifact => ({
+    ...artifact,
+    functions: artifact.functions.filter(({ name }) => name !== "withdraw_batch"),
+  })
+  it.each<[string, () => [ClaimFpcPolicy, ContractArtifact], number]>([
+    ["one under a policy that budgets each call", () => [perCallPolicy, artifact], 1],
+    ["one for a token that has no withdraw_batch", () => [openPolicy, withoutBatch()], 1],
+    ["what the token takes, when less", () => [openPolicy, tokenTaking(most - 1)], most - 1],
+    ["what the Broadcaster takes, when less", () => [openPolicy, tokenTaking(most + 1)], most],
+  ])("is %s", (_, of, capacity) => {
+    expect(sponsoredWithdrawalCapacity(...of())).toBe(capacity)
   })
 
-  it("is one for a token that has no withdraw_batch", () => {
-    const functions = artifact.functions.filter(({ name }) => name !== "withdraw_batch")
-    expect(sponsoredWithdrawalCapacity(openPolicy, { ...artifact, functions })).toBe(1)
-  })
-
-  it("is what both the token and the Broadcaster take, under an open policy", () => {
-    const fewer = MAX_L1_OPERATIONS_PER_BATCH - 1
-    expect(sponsoredWithdrawalCapacity(openPolicy, tokenTaking(fewer))).toBe(fewer)
-    expect(
-      sponsoredWithdrawalCapacity(openPolicy, tokenTaking(MAX_L1_OPERATIONS_PER_BATCH + 1)),
-    ).toBe(MAX_L1_OPERATIONS_PER_BATCH)
+  it("is several for the token that is deployed, under an open policy", () => {
     expect(sponsoredWithdrawalCapacity(openPolicy, artifact)).toBeGreaterThan(1)
   })
 })
+
+type SendOptions = Parameters<ObsidionWallet["sendTx"]>[1]
 
 /** A token service over a PXE that holds every contract, whose account counts its prompts. */
 async function exitService() {
@@ -141,7 +145,11 @@ async function exitService() {
   const instance = await getContractInstanceFromInstantiationParams(accountArtifact, {
     salt: Fr.ONE,
   })
-  const sendTx = vi.fn()
+  const sendTx = vi.fn(
+    async (_payload: ExecutionPayload, _opts: SendOptions): Promise<unknown> => ({
+      receipt: { txHash: TX, blockNumber: 1 },
+    }),
+  )
   const wallet = {
     pxe: {
       getContractInstance: async () => instance,
@@ -150,6 +158,7 @@ async function exitService() {
     node: {},
     registerSender: async () => {},
     ensureTokenImmutablesStored: async () => {},
+    tokenImmutables: async () => ({ name: "DAI", symbol: "DAI", decimals: 18 }),
     getChainInfo: async () => ({ chainId: new Fr(1n), version: new Fr(1n) }),
     simulateTx: sendTx,
     sendTx,
@@ -163,6 +172,7 @@ async function exitService() {
     wallet,
     account,
     contractAddress: PORTAL.l2Token,
+    _teeSigner: attestingSigner,
     registration: Promise.resolve(),
     bridgeContract: Promise.resolve(Contract.at(PORTAL.l2Token, artifact, wallet)),
     contractService: {
@@ -171,9 +181,10 @@ async function exitService() {
     },
     emit: () => true,
   }) as TokenService
+  const fpcArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.claimFpc)
   const sponsor = (policy: ClaimFpcPolicy): ClaimSponsorContext => ({
     fpcAddress: AztecAddress.fromNumberUnsafe(12),
-    fpcArtifact: {} as never,
+    fpcArtifact,
     railId: 0,
     gate: "none",
     policy,
@@ -182,7 +193,7 @@ async function exitService() {
     resolveSpendMetadata: async () => ({} as never),
     resolveDepositSpendMetadata: async () => ({} as never),
   }
-  return { service, sponsor, resolvers, prompt, sendTx }
+  return { service, account, sponsor, resolvers, prompt, sendTx }
 }
 
 describe("the settlement of a direct DAI withdrawal", () => {
@@ -207,6 +218,7 @@ describe("the settlement of a direct DAI withdrawal", () => {
   it.each<[string, Partial<WithdrawalOptions>]>([
     ["a swap to USDC", { stablecoin: { route: "USDC", ...swapped } }],
     ["a gas share", { stablecoin: { route: "DAI", daiForGas: 1n, ...swapped } }],
+    ["a gas share with no recovery", { stablecoin: { route: "DAI", daiForGas: 1n } }],
     ["the plain executor", { stablecoin: undefined }],
     ["a swap through an escrow", { swap: {} as never }],
     ["an escrow's own operations", { escrow: {} as never }],
@@ -316,9 +328,9 @@ describe("a withdrawal's messages", () => {
     expect(sendTx).not.toHaveBeenCalled()
   })
 
+  const dismissed = new Error("dismissed")
   it("leave nothing behind when the account does not sign", async () => {
     const { service, sponsor, resolvers, prompt, sendTx } = await exitService()
-    const dismissed = new Error("dismissed")
     prompt.mockRejectedValue(dismissed)
     const onAuthorized = vi.fn(async () => {})
     await expect(
@@ -330,6 +342,32 @@ describe("a withdrawal's messages", () => {
     ).rejects.toBe(dismissed)
     expect(onAuthorized).not.toHaveBeenCalled()
     expect(sendTx).not.toHaveBeenCalled()
+  })
+
+  it.each<[string, { gate: () => Promise<unknown>; count: number; refusal?: string }]>([
+    ["stop at", { gate: () => Promise.reject(dismissed), count: 2, refusal: "dismissed" }],
+    ["go on past", { gate: () => Promise.resolve(), count: 2 }],
+    [
+      "are refused without waiting for",
+      { gate: () => new Promise(() => {}), count: 0, refusal: "at least one message" },
+    ],
+  ])("%s the user's confirmation", async (_, { gate, count, refusal }) => {
+    const { service, sponsor, resolvers, prompt, sendTx } = await exitService()
+    const settlement = await service.withdrawalSettlement(DAI)
+    const confirmGate = gate()
+    // It can reject before the withdrawal waits for it.
+    void Promise.allSettled([confirmGate])
+    const onAuthorized = vi.fn(async () => {})
+    const sent = service.exitMessagesToL1Sponsored(
+      RECIPIENT,
+      messages(count),
+      sponsor(openPolicy),
+      { settlement, confirmGate, onAuthorized, ...resolvers },
+    )
+    await (refusal ? expect(sent).rejects.toThrow(refusal) : sent)
+    for (const step of [prompt, onAuthorized, sendTx]) {
+      expect(step).toHaveBeenCalledTimes(refusal ? 0 : 1)
+    }
   })
 
   it("are neither simulated nor sent when the caller cannot record the signature", async () => {
@@ -349,64 +387,128 @@ describe("a withdrawal's messages", () => {
   })
 })
 
+it("one message under a policy that budgets each call is sent as a direct withdrawal is", async () => {
+  // Both draw the nonce that sets a burn apart from an equal one.
+  const random = vi.spyOn(Fr, "random").mockReturnValue(Fr.ONE)
+  const { service, account, sponsor, resolvers, sendTx } = await exitService()
+  const entry = async (target: AztecAddress, { functions }: ContractArtifact, method: string) => {
+    const { name, parameters } = functions.find((fn) => fn.name === method)!
+    const selector = (await FunctionSelector.fromNameAndParameters(name, parameters)).toField()
+    return { kind: KIND_BY_ADDRESS, target: target.toField(), selector, max_fee: 1n }
+  }
+  const accountArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlpha)
+  const policy = await buildClaimFpcPolicy([
+    await entry(account.getAddress(), accountArtifact, "authorize_intents"),
+    await entry(PORTAL.l2Token, artifact, "withdraw"),
+    await entry(BROADCASTER, await getBroadcasterArtifact(), "broadcast_l1_operation_2k"),
+  ])
+  const [message] = messages(1)
+  const { amount, proverTip } = message!
+  await service.exitToL1PrivateSponsored(RECIPIENT, `${amount}`, sponsor(policy), {
+    useRawAmount: true,
+    withdrawal: DAI,
+    proverTip,
+    ...resolvers,
+  })
+  const settlement = await service.withdrawalSettlement(DAI)
+  await service.exitMessagesToL1Sponsored(RECIPIENT, [message!], sponsor(policy), {
+    settlement,
+    ...resolvers,
+  })
+  random.mockRestore()
+  const [direct, planned] = sendTx.mock.calls.map(([payload, { fee, additionalScopes, kind }]) => ({
+    payload,
+    fee,
+    additionalScopes,
+    kind,
+  }))
+  expect(planned).toEqual(direct)
+})
+
 describe("the release requests of a withdrawal's messages", () => {
   afterEach(() => {
     vi.restoreAllMocks()
   })
 
-  /** Sends `sent` through a recording Broadcaster: the calls of each pass, and what the send reports. */
-  async function send(sent: WithdrawalMessage[]) {
-    const { service } = await exitService()
-    const broadcasts: { method: string; fields: Fr[][] }[] = []
-    const recording = {
-      broadcast_l1_operation_2k: (...args: [unknown, unknown, unknown, Fr[]]) => {
-        broadcasts.push({ method: "single", fields: [args[3]] })
-        return callOf("broadcast_single")
+  /** `terms` through a Broadcaster that notes what each pass asks it to broadcast, and to where. */
+  function recorded(terms: WithdrawalSettlement) {
+    const broadcasts: { method: string; targets: EthAddress[]; fields: Fr[][] }[] = []
+    const { finalizationRequest } = terms
+    const { methods } = finalizationRequest.broadcaster
+    const recording: typeof methods = {
+      ...methods,
+      broadcast_l1_operation_2k: (...args) => {
+        broadcasts.push({ method: "single", targets: [args[0]], fields: [args[3]] })
+        return methods.broadcast_l1_operation_2k(...args)
       },
-      broadcast_l1_operation_batch_2k: (
-        ...args: [unknown, unknown, unknown, Fr[][], unknown, number]
-      ) => {
-        broadcasts.push({ method: "batch", fields: args[3].slice(0, args[5]) })
-        return callOf("broadcast_batch")
+      broadcast_l1_operation_batch_2k: (...args) => {
+        const [targets, fields] = [args[0].slice(0, args[5]), args[3].slice(0, args[5])]
+        broadcasts.push({ method: "batch", targets, fields })
+        return methods.broadcast_l1_operation_batch_2k(...args)
       },
     }
-    const settlement = await service.withdrawalSettlement(DAI)
-    const { operation, plainWithdrawal } = planSettledWithdrawal(
-      {
-        ...settlement,
-        finalizationRequest: {
-          ...settlement.finalizationRequest,
-          broadcaster: { methods: recording } as never,
-        },
-      } satisfies WithdrawalSettlement,
-      {
-        from: AztecAddress.fromNumberUnsafe(2),
-        recipient: RECIPIENT,
-        messages: sent,
-        authwitNonce: Fr.ONE,
-      },
+    const broadcaster = { methods: recording }
+    const settlement: WithdrawalSettlement = {
+      ...terms,
+      finalizationRequest: { ...finalizationRequest, broadcaster },
+    }
+    return { settlement, broadcasts }
+  }
+
+  const planOf = (settlement: WithdrawalSettlement, sent: WithdrawalMessage[]) =>
+    planSettledWithdrawal(settlement, {
+      from: AztecAddress.fromNumberUnsafe(2),
+      recipient: RECIPIENT,
+      messages: sent,
+      authwitNonce: Fr.ONE,
+    })
+  type Planned = ReturnType<typeof planOf>["operation"]
+
+  /** A wallet whose simulation burns what `operation` withdraws. */
+  const walletBurning = (operation: Planned) =>
+    burningWallet(
+      withdrawalsOfOperation(operation).map((w, i) => ({
+        ...w,
+        randomness: new Fr(i + 1),
+        withdrawalSignature: ZERO_K1_NOTE_SIGNATURE,
+      })),
     )
-    const withdrawals = withdrawalsOfOperation(operation as Operation).map((w, i) => ({
-      executor: w.executor,
-      amount: w.amount,
-      proverTip: w.proverTip,
-      randomness: new Fr(i + 1),
-      withdrawalSignature: ZERO_K1_NOTE_SIGNATURE,
-      userPayload: w.userPayload,
-    }))
-    const wallet = burningWallet(withdrawals)
+
+  /**
+   * Sends `sent`, which the caller may `edit` once its batch is built: the calls of each pass, their
+   * token arguments and broadcasts, and what the send reports.
+   */
+  async function send(sent: WithdrawalMessage[], edit?: (operation: Planned) => void) {
+    const { service } = await exitService()
+    const { settlement, broadcasts } = recorded(await service.withdrawalSettlement(DAI))
+    const { operation, plainWithdrawal } = planOf(settlement, sent)
+    const wallet = walletBurning(operation)
+    const burns: unknown[][] = []
+    const burn =
+      (name: string) =>
+      (...args: unknown[]) => {
+        burns.push(args)
+        return callOf(name)
+      }
+    const tokenContract = {
+      address: PORTAL.l2Token,
+      artifact,
+      methods: {
+        withdraw: burn("withdraw"),
+        withdraw_batch: burn("withdraw_batch"),
+        publish_da: () => callOf("publish_da"),
+      },
+    } as unknown as Contract
     const passes: string[][] = []
     const { sendOpts } = await buildSponsoredTeeOperation(
       { wallet, node: wallet.node },
       {
-        tokenContract: {
-          address: PORTAL.l2Token,
-          methods: { publish_da: () => callOf("publish_da") },
-        },
+        tokenContract,
         signer: attestingSigner,
         operations: [operation],
         operationClassWitnesses: [undefined],
-        buildOperationCall: () => callOf(operation.kind),
+        buildOperationCall: (op: Operation, capsules: Capsule[]) =>
+          buildTokenOperationCall(tokenContract, op, capsules),
         plainWithdrawal,
         expectedWithdrawalAmount: totalOf(sent),
       } as never,
@@ -418,6 +520,7 @@ describe("the release requests of a withdrawal's messages", () => {
         claimFpcSponsoredFee: () => ({}),
       } as never,
     )
+    edit?.(operation)
     let reported: Parameters<TxHashCallback>[1] | undefined
     await wallet.sendTx(new ExecutionPayload([{} as never], [], [], []), {
       from: NO_FROM,
@@ -426,7 +529,7 @@ describe("the release requests of a withdrawal's messages", () => {
       finalize: sendOpts.finalize,
       onTxHash: async (_hash, tx) => void (reported = tx),
     })
-    return { passes, broadcasts, withdrawals: reported!.withdrawals! }
+    return { passes, burns, broadcasts, withdrawals: reported!.withdrawals! }
   }
 
   it("ride one batch call in both passes, which carries what the send reports of each", async () => {
@@ -434,7 +537,7 @@ describe("the release requests of a withdrawal's messages", () => {
     const sent = [equal!, { ...equal!, proverTip: 0n }, equal!]
     const { passes, broadcasts, withdrawals } = await send(sent)
 
-    const burn = ["withdrawBatch", "broadcast_batch"]
+    const burn = ["withdraw_batch", "broadcast_l1_operation_batch_2k"]
     expect(passes).toEqual([burn, [...burn, "publish_da"]])
     expect(broadcasts.map(({ method, fields }) => [method, fields.length])).toEqual(
       passes.map(() => ["batch", sent.length]),
@@ -453,9 +556,40 @@ describe("the release requests of a withdrawal's messages", () => {
 
   it("is the plain withdraw's single call when there is one message", async () => {
     const { passes, broadcasts, withdrawals } = await send(messages(1))
-    const burn = ["withdraw", "broadcast_single"]
+    const burn = ["withdraw", "broadcast_l1_operation_2k"]
     expect(passes).toEqual([burn, [...burn, "publish_da"]])
     expect(broadcasts.map(({ method }) => method)).toEqual(["single", "single"])
     expect(withdrawals).toHaveLength(1)
+  })
+
+  it("follow the batch as it was built, whatever the caller does to it since", async () => {
+    const edited = await send(messages(2), (operation) => {
+      const batch = operation as WithdrawBatchOperation
+      batch.withdrawals.pop()
+      batch.withdrawals[0]!.amount += 1n
+      batch.finalizationRequest.target = RECIPIENT
+    })
+    expect(edited).toEqual(await send(messages(2)))
+  })
+
+  it.each([1, 2])("go where the settlement said when %i was sent", async (count) => {
+    const { service, sponsor, resolvers, sendTx } = await exitService()
+    const { settlement, broadcasts } = recorded(await service.withdrawalSettlement(DAI))
+    const { target } = settlement.finalizationRequest
+    const sent = messages(count)
+    const wallet = walletBurning(planOf(settlement, sent).operation)
+    sendTx.mockImplementation(async (payload, opts) => {
+      await wallet.sendTx(payload, { ...opts, wait: NO_WAIT })
+      return { receipt: { txHash: TX, blockNumber: 1 } }
+    })
+    await service.exitMessagesToL1Sponsored(RECIPIENT, sent, sponsor(openPolicy), {
+      settlement,
+      onAuthorized: async () => {
+        settlement.finalizationRequest.target = RECIPIENT
+      },
+      ...resolvers,
+    })
+    // The check before the prompt, the simulation, and the pass that is proven.
+    expect(broadcasts.map(({ targets }) => targets)).toEqual(Array(3).fill(sent.map(() => target)))
   })
 })
