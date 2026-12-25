@@ -14,7 +14,7 @@ import type { WithdrawalRecord } from "../core/services/bridge/types"
 import {
   withdrawalMessage,
   type WithdrawalMessageFields,
-} from "../core/services/bridge/withdrawalMessage"
+} from "../engine/withdrawals/withdrawalMessage"
 import type { Database } from "../engine/store/database"
 import type { MovePhase, MoveQuote, MoveRecord } from "../engine/moves/moveTransition"
 import { decodeRecord } from "../engine/store/persistentStore"

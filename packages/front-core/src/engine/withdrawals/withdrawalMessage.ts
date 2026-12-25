@@ -2,7 +2,7 @@
  * A withdrawal's message: what its burn sent to L1, and what became of it there. A record keeps the
  * facts of its one message among its own fields: read and write them through this file.
  */
-import type { WithdrawalRecord } from "./types"
+import type { WithdrawalRecord } from "../../core/services/bridge/types"
 
 /** The record fields that hold its message. */
 export type WithdrawalMessageFields = Pick<

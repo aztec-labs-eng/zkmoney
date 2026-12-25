@@ -7,7 +7,7 @@ import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import {
   withdrawalMessage,
   withdrawalMessageFields,
-} from "../../../src/core/services/bridge/withdrawalMessage"
+} from "../../../src/engine/withdrawals/withdrawalMessage"
 import { withdrawalTransition } from "../../../src/engine/withdrawals/withdrawalTransition"
 
 const ID = `0x${"1d".repeat(32)}` as const

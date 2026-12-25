@@ -12,7 +12,7 @@ import type {
 import { service, type Service } from "../../../engine/runtime/service"
 import type { ReadonlyStore } from "../../../engine/store/store"
 import { newWithdrawalLocalId } from "../../../engine/withdrawals/withdrawals"
-import { withdrawalMessage } from "../bridge/withdrawalMessage"
+import { withdrawalMessage } from "../../../engine/withdrawals/withdrawalMessage"
 import { moveAtHead, onRail, withInto, type MovesDeps } from "./settleMoves"
 import {
   railHoldings,

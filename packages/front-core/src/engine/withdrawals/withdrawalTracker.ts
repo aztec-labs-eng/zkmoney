@@ -78,10 +78,7 @@ import type {
   WithdrawalPhase,
   WithdrawalRecord,
 } from "../../core/services/bridge/types"
-import {
-  withdrawalMessage,
-  withdrawalMessageFields,
-} from "../../core/services/bridge/withdrawalMessage"
+import { withdrawalMessage, withdrawalMessageFields } from "./withdrawalMessage"
 import {
   droppedMayLand,
   isAtLeastProven,

@@ -4,7 +4,10 @@ import { CLOCK_SKEW_MARGIN_MS, MAX_TX_LIFETIME_MS } from "@obsidion/core/constan
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { escrowLeg } from "./escrowLeg"
 import type { WithdrawalPhase, WithdrawalRecord } from "./types"
-import { withdrawalMessage, type WithdrawalMessageFields } from "./withdrawalMessage"
+import {
+  withdrawalMessage,
+  type WithdrawalMessageFields,
+} from "../../../engine/withdrawals/withdrawalMessage"
 
 /**
  * When a post-mine record has sat in its current phase longer than this, the UI

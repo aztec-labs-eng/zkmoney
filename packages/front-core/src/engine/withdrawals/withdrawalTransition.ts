@@ -6,7 +6,7 @@ import {
   type WithdrawalPhase,
   type WithdrawalRecord,
 } from "../../core/services/bridge/types"
-import { withdrawalMessageFields } from "../../core/services/bridge/withdrawalMessage"
+import { withdrawalMessageFields } from "./withdrawalMessage"
 
 /** What a burn's recovery data says it paid: the executor, and that executor's fee. */
 export interface BurnExecutor {

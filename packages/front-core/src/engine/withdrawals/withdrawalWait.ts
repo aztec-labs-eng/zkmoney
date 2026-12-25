@@ -1,7 +1,7 @@
 import { escrowLeg, isBridgeRefund } from "../../core/services/bridge/escrowLeg"
 import { WITHDRAWAL_TERMINAL_PHASES, type WithdrawalRecord } from "../../core/services/bridge/types"
 import { withdrawalOutput } from "../../core/services/bridge/withdrawalAmounts"
-import { withdrawalMessage } from "../../core/services/bridge/withdrawalMessage"
+import { withdrawalMessage } from "./withdrawalMessage"
 import {
   canRecoverStablecoinPayout,
   canSelfExecuteSwap,

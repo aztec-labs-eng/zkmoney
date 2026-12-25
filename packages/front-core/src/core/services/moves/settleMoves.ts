@@ -16,7 +16,7 @@ import {
   WITHDRAWAL_SUBMIT_TIMEOUT_MS,
   type Withdrawals,
 } from "../../../engine/withdrawals/withdrawals"
-import { withdrawalMessage } from "../bridge/withdrawalMessage"
+import { withdrawalMessage } from "../../../engine/withdrawals/withdrawalMessage"
 import {
   railHoldings,
   type MovePorts,

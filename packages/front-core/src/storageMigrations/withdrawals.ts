@@ -4,10 +4,7 @@
  * reads no withdrawal blob.
  */
 import type { WithdrawalPhase, WithdrawalRecord } from "../core/services/bridge/types"
-import {
-  withdrawalMessage,
-  withdrawalMessageFields,
-} from "../core/services/bridge/withdrawalMessage"
+import { withdrawalMessage, withdrawalMessageFields } from "../engine/withdrawals/withdrawalMessage"
 import type { Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
 import { encodeRecord } from "../engine/store/persistentStore"

@@ -20,7 +20,7 @@ import { depositFunder } from "../../../engine/deposits/depositFunding"
 import type { BridgeInRecord } from "../crossChain/types"
 import type { WithdrawalRecord } from "../bridge/types"
 import { withdrawalAmounts, withdrawalOutput } from "../bridge/withdrawalAmounts"
-import { withdrawalMessage } from "../bridge/withdrawalMessage"
+import { withdrawalMessage } from "../../../engine/withdrawals/withdrawalMessage"
 import type { HoldingPrice } from "../holdings/holdingFigures"
 import {
   sipaSweepParts,

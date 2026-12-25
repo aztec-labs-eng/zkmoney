@@ -1,7 +1,10 @@
 import { stablecoinPayoutDecimals } from "@obsidion/sdk"
 import { formatUnits, parseUnits } from "viem"
 import type { WithdrawalRecord } from "./types"
-import { withdrawalMessage, type WithdrawalMessageFields } from "./withdrawalMessage"
+import {
+  withdrawalMessage,
+  type WithdrawalMessageFields,
+} from "../../../engine/withdrawals/withdrawalMessage"
 
 /**
  * Gross / fee / net for an L2→L1 withdrawal, in exact base units plus display strings.

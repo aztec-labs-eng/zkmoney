@@ -38,7 +38,7 @@ import {
   type EscrowLeg,
 } from "../core/services/bridge/escrowLeg"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
-import { withdrawalMessage } from "../core/services/bridge/withdrawalMessage"
+import { withdrawalMessage } from "../engine/withdrawals/withdrawalMessage"
 import type { Withdrawals } from "../engine/withdrawals/withdrawals"
 
 /** How long a recovery signature stays valid after signing, in chain seconds. */

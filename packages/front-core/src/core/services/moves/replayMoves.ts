@@ -23,7 +23,7 @@ import { logger } from "../../../utils/logger"
 import { task, within, type Task } from "../../../engine/runtime/runtime"
 import type { Service } from "../../../engine/runtime/service"
 import type { WithdrawalRecord } from "../bridge/types"
-import { withdrawalMessage } from "../bridge/withdrawalMessage"
+import { withdrawalMessage } from "../../../engine/withdrawals/withdrawalMessage"
 import { boundRails } from "./openMoves"
 import { chainEvents, onRail, withInto, type HoldingRoute, type MovesDeps } from "./settleMoves"
 import {

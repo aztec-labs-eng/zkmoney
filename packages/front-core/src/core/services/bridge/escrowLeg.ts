@@ -19,7 +19,10 @@ import { acrossEscrow } from "./acrossEscrowLeg"
 import { skyEscrow } from "./skyEscrowLeg"
 import { swapEscrow } from "./swapEscrowLeg"
 import type { WithdrawalRecord } from "./types"
-import { withdrawalMessage, type WithdrawalMessageFields } from "./withdrawalMessage"
+import {
+  withdrawalMessage,
+  type WithdrawalMessageFields,
+} from "../../../engine/withdrawals/withdrawalMessage"
 
 interface EscrowLegBase {
   factory: Address

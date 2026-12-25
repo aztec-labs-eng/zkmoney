@@ -16,9 +16,6 @@ export {
 } from "./withdrawalAmounts"
 export type { SwapWithdrawalAmounts, WithdrawalAmounts } from "./withdrawalAmounts"
 
-export { withdrawalMessage, withdrawalMessageFields } from "./withdrawalMessage"
-export type { WithdrawalMessageFields } from "./withdrawalMessage"
-
 export { withdrawalRecipients } from "./withdrawalRecipients"
 export type { WithdrawalRecipients } from "./withdrawalRecipients"
 export {
