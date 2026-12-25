@@ -6,9 +6,11 @@ import { describe, expect, it } from "vitest"
 import { formatUnits } from "viem"
 import type { ActivityItem } from "../../../src/engine/feed/feedRules"
 import type { MessageOutcome } from "../../../src/engine/withdrawals/withdrawalMessage"
+import { burnSeen } from "../../../src/engine/withdrawals/withdrawalMessageEvents"
+import { withdrawalTransition } from "../../../src/engine/withdrawals/withdrawalTransition"
 import { liftWithdrawal } from "../../../src/storageMigrations/withdrawalMessages"
 import { withdrawalAmounts } from "../../../src/core/services/bridge/withdrawalAmounts"
-import { only, paid, withdrawal, RECIPIENT } from "./csvFixtures"
+import { only, paid, withdrawal, RECIPIENT, T0 } from "./csvFixtures"
 
 const RECOVERY = "0x00000000000000000000000000000000000000e5"
 const [FIRST_TX, SECOND_TX] = ["0xl1a", "0xl1b"]
@@ -21,7 +23,8 @@ const recovered = (outcome: typeof FIRST): MessageOutcome => ({
 const row = (outcomes: (MessageOutcome | undefined)[], extra = {}) =>
   only({ items: [withdrawal(extra, outcomes)] })!
 
-const { record: STORED } = withdrawal() as Extract<ActivityItem, { kind: "bridge.withdrawal" }>
+type Withdrawal = Extract<ActivityItem, { kind: "bridge.withdrawal" }>
+const { record: STORED } = withdrawal() as Withdrawal
 /** The whole burn, as a row with no payout to go by sends it. */
 const { grossAtomic: BURNED, grossDisplay: BURNED_DISPLAY } = withdrawalAmounts(STORED)
 const dai = (atomic: bigint) => formatUnits(atomic, STORED.tokenDecimals)
@@ -70,12 +73,19 @@ describe("a withdrawal of one release", () => {
     expect(only({ items: [{ kind: "bridge.withdrawal", record }] })).toMatchObject(paying(FIRST))
   })
 
-  it.each<[string, MessageOutcome]>([
-    ["its release's receipt shows", recovered(FIRST)],
-    ["an older build summed", { kind: "unknown", payout: FIRST.payout }],
-  ])("names the address its funds were recovered to, and sends what %s", (_, outcome) => {
+  it("names the address of a recovery read after it ended, and sends what that paid", () => {
+    const { record: ended } = withdrawal({}, [{ kind: "unknown" }]) as Withdrawal
+    const found = { withdrawalId: undefined, outcome: recovered(FIRST), ...burnSeen(ended) }
+    const record = withdrawalTransition(ended, { type: "messageOutcome", ...found }, T0)!
+    const sent = only({ items: [{ kind: "bridge.withdrawal", record }] })
+    expect(sent).toMatchObject({ ...paying(FIRST), ethereumTxHash: FIRST_TX })
+    expect(sent?.counterparty?.address).toBe(RECOVERY)
+  })
+
+  it("names the address of a recovery an older build stored, and sends its sum", () => {
     const recovery = { recoveryTarget: RECOVERY, recoveryTxHash: FIRST_TX }
-    const sent = row([outcome], { phase: "recovered", ...recovery })
+    const summed: MessageOutcome = { kind: "unknown", payout: FIRST.payout }
+    const sent = row([summed], { phase: "recovered", ...recovery })
     expect(sent).toMatchObject({ ...paying(FIRST), ethereumTxHash: FIRST_TX })
     expect(sent.counterparty?.address).toBe(RECOVERY)
   })

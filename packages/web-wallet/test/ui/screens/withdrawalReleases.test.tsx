@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
 import { mainnet } from "viem/chains"
 import {
+  burnSeen,
   withdrawalRecord,
   type Session,
   type WithdrawalMessage,
@@ -32,6 +33,13 @@ vi.stubGlobal(
     disconnect() {}
   },
 )
+// Without motion the status screen switches views at once; jsdom never ends the ring's animation.
+vi.stubGlobal("matchMedia", (media: string) => ({
+  media,
+  matches: media === "(prefers-reduced-motion: reduce)",
+  addEventListener: () => {},
+  removeEventListener: () => {},
+}))
 
 const NETWORK = "0xnet"
 const NOW = 1_700_000_000_000
@@ -155,8 +163,12 @@ describe("the detail sheet", () => {
 })
 
 describe("the withdraw status screen", () => {
-  it("ends on a withdrawal a recovery took", async () => {
-    const record = burn([recovered], "recovered")
+  it.each([
+    ["as its release is read", "finalizing_l1"],
+    ["after it ended", "done"],
+  ] as const)("ends on a recovery found while it is open, %s", async (_, phase) => {
+    const withdrawalId = hash("1d")
+    const record = burn([{ ...unread, withdrawalId }], phase)
     await session.withdrawals.create({ ...record, networkId: NETWORK })
     const plan: WithdrawSent["plan"] = {
       recipient: RECIPIENT,
@@ -188,6 +200,16 @@ describe("the withdraw status screen", () => {
         }}
       />,
     )
+    const outcome = recovered.outcome!
+    const found = { withdrawalId, outcome }
+    await act(async () => {
+      await session.withdrawals.apply(record.localId, {
+        ...(phase === "done"
+          ? { type: "messageOutcome", ...found }
+          : { type: "settled", spent: [found], fields: { phase: "recovered" } }),
+        ...burnSeen(record),
+      })
+    })
     const shown = document.querySelector("[data-active]")!
     expect(shown.querySelector('a[href="/activity"]')).not.toBeNull()
     expect(shown.textContent).not.toContain(String(AMOUNT - FEE))
