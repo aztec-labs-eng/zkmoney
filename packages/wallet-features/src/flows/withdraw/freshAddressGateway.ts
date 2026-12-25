@@ -25,7 +25,7 @@ import {
   type WithdrawDeps,
   type WithdrawStage,
 } from "./withdrawGateway"
-import { assertWithdrawalAllowed } from "./withdrawalGate"
+import { assertWithdrawalAllowed, ONE_MESSAGE } from "./withdrawalGate"
 import { accountKitOf } from "@obsidion/front-core/headless"
 
 /** What the confirmed quote commits to: the escrow tip, the estimate the record keeps, and the route's floor. */
@@ -75,7 +75,8 @@ export async function submitFreshAddressWithdrawal(
     operation,
     async (op) => {
       onStage("building")
-      await assertWithdrawalAllowed(deps, amount, fundsAsset === "DAI" && daiForGas === 0n)
+      const direct = fundsAsset === "DAI" && daiForGas === 0n
+      await assertWithdrawalAllowed(deps, amount, direct, ONE_MESSAGE)
       // The subsidy pays no release whose gas share goes to an address with code.
       if (daiForGas > 0n) {
         const code = await deps.session.page.chain.l1Client().getCode({ address: recipient })

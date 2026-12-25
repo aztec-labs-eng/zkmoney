@@ -92,7 +92,7 @@ import { usdBalance } from "../../format"
 import { runOperation, type OperationHandle } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
-import { assertWithdrawalAllowed, type ReadVerifiedCeiling } from "./withdrawalGate"
+import { assertWithdrawalAllowed, ONE_MESSAGE, type ReadVerifiedCeiling } from "./withdrawalGate"
 
 const RESCAN_BACKOFF = { baseMs: 30_000, maxMs: 10 * 60_000 }
 
@@ -786,7 +786,7 @@ async function submitSponsoredWithdrawalFlow(
 ): Promise<WithdrawalRecord> {
   onStage("building")
   const kit = { ...deps, ...(await accountKitOf(deps.session)) }
-  await assertWithdrawalAllowed(deps, amount, receiveAsset === "DAI")
+  await assertWithdrawalAllowed(deps, amount, receiveAsset === "DAI", ONE_MESSAGE)
   const ctx = await burnContext(kit, recipient)
   const leg = await planPayoutLeg(
     deps.session.page.chain,
