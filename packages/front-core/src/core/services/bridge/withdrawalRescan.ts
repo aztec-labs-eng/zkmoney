@@ -239,8 +239,9 @@ function isOneWithdrawal(burn: Burn, ownToken = false): boolean {
         event.direct === first.direct &&
         event.direct !== undefined &&
         sameHash(event.executor, first.executor) &&
-        // An escrow is paid the burned token too.
-        !(event.swap || event.sky || event.bridge) &&
+        // A record keeps a leg of one message only: an escrow, which is paid the burned token too,
+        // or a payout that its memo's nonce recovers.
+        !(event.swap || event.sky || event.bridge || event.stablecoin) &&
         isAddressEqual(event.l1Recipient, first.l1Recipient) &&
         event.relayerTip === first.relayerTip,
     )

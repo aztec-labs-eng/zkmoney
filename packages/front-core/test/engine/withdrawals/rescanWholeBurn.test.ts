@@ -367,6 +367,7 @@ it.each<[string, Sent, BurnMemo?]>([
   ["a second kind of payload", lastSentWith({ userPayload: stablecoinPayload(DIRECT) })],
   ["a payout in another token", paidOut({ ...DIRECT, route: StablecoinWithdrawalRoute.USDC })],
   ["a gas share", paidOut({ ...DIRECT, daiForGas: 1n })],
+  ["a payout nonce in its memo", paidOut(DIRECT), { stablecoin: { nonce: SWAP.nonce } }],
   ["a swap", toEscrow(PLAN.escrow), { swap: SWAP }],
   ["a Sky move", toEscrow(SKY_ESCROW), { sky: SKY }],
   ["a bridge-out", toEscrow(BRIDGE_ESCROW), { bridge: BRIDGE }],
