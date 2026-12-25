@@ -681,8 +681,12 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
         outcome.finish()
         actionFailed(telemetry.event, context, e)
         const code = failureCodeOf(e)
-        // The next plan is made on the executor the refused one was not.
-        if (code === "deposit.feeChanged") deps.executorTerms.refresh()
+        // The review may have cached an outdated executor fee.
+        if (
+          plan.route.kind === "direct" &&
+          (code === "deposit.feeChanged" || code === "withdraw.bridgeBelowFloor")
+        )
+          deps.executorTerms.refresh()
         if (s().closed) return
         errors.report(e, context)
         dispatch({ type: "failed", code })
