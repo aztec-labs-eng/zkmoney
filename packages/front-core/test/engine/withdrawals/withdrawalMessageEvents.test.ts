@@ -204,6 +204,20 @@ describe("a late writer", () => {
   })
 })
 
+describe.each([
+  ["one message", [FIRST]],
+  ["several messages", [FIRST, SECOND]],
+])("a sent burn of %s", (_, messages) => {
+  it("does not fail once L1 released any of it, whatever its writer had read", () => {
+    const sent = burn("submitting", messages)
+    const patched = { type: "patch", fields: { phase: "failed" } } as const
+    for (const event of [failed, patched]) {
+      expect(apply(sent, event)).toMatchObject({ phase: "failed" })
+      expect(apply(after(sent, released(ID_1)), event)).toBeUndefined()
+    }
+  })
+})
+
 describe("a burn of several messages", () => {
   it("keeps each one's amount as it is mined, and is past its release once all are released", () => {
     const sending = burn("submitting", [FIRST, SECOND], { l2TxHash: undefined })

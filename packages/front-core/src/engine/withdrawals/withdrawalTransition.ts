@@ -74,11 +74,15 @@ export type WithdrawalEvent =
 /** Phases a release settled for good. A dropped burn's `failed` can still come back. */
 const SETTLED_PHASES: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>(["done", "recovered"])
 
+/** Whether L1 released any of the burn, which then landed whatever a node says of it. */
+const anyReleased = (record: Pick<WithdrawalRecord, "messages">): boolean =>
+  withdrawalMessages(record).some((m) => m.released)
+
 /** What a reorg can still undo: a mined burn L1 released no part of. */
 function isDemotable(record: Pick<WithdrawalRecord, "phase" | "messages">): boolean {
   const { phase } = record
   if (RELEASED_PHASES.has(phase) || phase === "failed" || phase === "submitting") return false
-  return !withdrawalMessages(record).some((m) => m.released)
+  return !anyReleased(record)
 }
 
 /** The first terminal entry's time sticks. */
@@ -96,6 +100,7 @@ function stampTerminal(record: WithdrawalRecord, now: number): WithdrawalRecord 
  *   release while L1 has not released every message.
  * - `stamped`, `mined` and `submissionFailed` take only a `submitting` record, and the last two only
  *   while its burn is the one their writer read: neither rewinds nor fails a burn that moved on.
+ * - Neither `submissionFailed` nor a `patch` fails a burn L1 released any of.
  * - A second transaction, a demotion, a revival or a `stillPending` starts another epoch, and drops
  *   what was read of each message's release and what the user sent for it. Only a second
  *   transaction unbinds the messages: their IDs and requests are of the first.
@@ -123,6 +128,7 @@ export function withdrawalTransition(
       const { fields } = event
       if (epoch > 0 && (fields.reorgEpoch ?? 0) !== epoch) return undefined
       if (SETTLED_PHASES.has(record.phase) && fields.phase !== record.phase) return undefined
+      if (fields.phase === "failed" && anyReleased(record)) return undefined
       if (RELEASED_PHASES.has(fields.phase) && withdrawalMessages(record).some((m) => !m.released))
         return undefined
       // `fields` may be a whole record its writer read earlier, whose burn is no longer this one's.
@@ -143,7 +149,8 @@ export function withdrawalTransition(
       }
     }
     case "submissionFailed":
-      if (record.phase !== "submitting" || burnMoved(record, event)) return undefined
+      if (record.phase !== "submitting" || burnMoved(record, event) || anyReleased(record))
+        return undefined
       return stampTerminal({ ...record, phase: "failed", failure: event.failure }, now)
     case "stillPending":
       if (record.phase !== "failed" || burnMoved(record, event)) return undefined
