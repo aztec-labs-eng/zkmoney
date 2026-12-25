@@ -11,6 +11,8 @@ import type { RegisteredTeeSigner } from "@obsidion/sdk"
 import type { Address } from "viem"
 import {
   releaseTarget,
+  userReleaseSucceeded,
+  withdrawalMessages,
   withdrawalRecipients,
   type ReleaseTarget,
   type WithdrawalRecord,
@@ -64,6 +66,8 @@ export function WithdrawalExitModal({
   const analytics = useAnalytics()
   // Fixed while the sheet is open: what the user reads here is what they sign for.
   const [target] = useState(() => releaseTarget(record))
+  // One event per withdrawal, at the first of its messages the user releases.
+  const [counts] = useState(() => !withdrawalMessages(record).some(userReleaseSucceeded))
   const amount = releaseAmount(record, target)
   const recipient = record.recipientAlias ?? truncateMiddle(record.recipient, 12)
   const { release, viaEscrow } = withdrawalRecipients(record)
@@ -128,13 +132,14 @@ export function WithdrawalExitModal({
             demoFinalizationStub(session.page.demo, portal, message),
         })
       }}
-      // Timing only — the recipient is as identifying as the withdrawal itself.
-      onSent={(duration_ms) =>
+      onSent={(duration_ms) => {
+        if (!counts) return
+        // Timing only — the recipient is as identifying as the withdrawal itself.
         analytics.fireEvent("withdrawal_self_finalized", {
           duration_ms,
           kind: withdrawKind(record),
         })
-      }
+      }}
       onError={(e) => {
         actionFailed(analytics.fireEvent, "withdrawal:self-finalize", e)
         session.page.platform.errors.report(e, "withdrawal:finalize", { title: copy.failed })

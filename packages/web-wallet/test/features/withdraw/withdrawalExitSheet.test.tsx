@@ -13,11 +13,13 @@ import { sepolia } from "viem/chains"
 import {
   releaseTarget,
   withMessageFacts,
+  withdrawKind,
   withdrawalRecord,
   type WithdrawalBurnFields,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
+import { testAnalytics } from "../../support/analytics"
 import { openTestSession } from "../../support/session"
 import { defaultConfig, closeTestSession, pageRoot } from "../../support/page"
 import { displayTokenSymbol } from "@obsidion/core/constants"
@@ -119,6 +121,12 @@ const record = withdrawalRecord({
   startTime: Date.now() - 60_000,
   l2TxHash: `0x${"0a".repeat(32)}`,
 } as WithdrawalBurnFields)
+
+/** The record's amount as two messages, in a token of no decimals. */
+const PARTS = [
+  { withdrawalId: `0x${"1d".repeat(32)}`, amount: "125", released: false },
+  { withdrawalId: `0x${"2d".repeat(32)}`, amount: "85", released: false },
+] as const
 
 /** The page-wide wallet slot, read as the sheets read it. */
 function SlotProbe() {
@@ -367,10 +375,7 @@ describe("WithdrawalExitModal", () => {
   })
 
   it("shows and releases the message it opened on, whatever becomes of the record", async () => {
-    const [first, second] = [
-      { withdrawalId: `0x${"1d".repeat(32)}` as Hex, amount: "125", released: false },
-      { withdrawalId: `0x${"2d".repeat(32)}` as Hex, amount: "85", released: false },
-    ]
+    const [first, second] = PARTS
     const burn = { ...record, tokenDecimals: 0, recipientAlias: "Ana", messages: [first, second] }
     const show = (shown: WithdrawalRecord) =>
       act(async () => root.render(<WithdrawalExitModal record={shown} onClose={vi.fn()} />))
@@ -390,6 +395,36 @@ describe("WithdrawalExitModal", () => {
     expect(container.textContent).toContain(
       fmt(recoveryCopy.released, { amount, recipient: burn.recipientAlias }),
     )
+  })
+
+  it.each([
+    ["one message", record.messages],
+    ["several messages", PARTS],
+  ])("counts a withdrawal of %s as self-finalized once", async (_, messages) => {
+    const fireEvent = vi.spyOn(testAnalytics(), "fireEvent")
+    fireEvent.mockClear()
+    for (const at of messages.keys()) {
+      await act(async () => root.unmount())
+      root = pageRoot(container)
+      const sent = messages.map((message, i) => ({
+        ...message,
+        manualRelease: i < at ? ({ hash: L1_TX, state: "succeeded" } as const) : undefined,
+      }))
+      await act(async () =>
+        root.render(
+          <WithdrawalExitModal record={{ ...record, messages: sent }} onClose={vi.fn()} />,
+        ),
+      )
+      await act(async () => button("Finalize this withdrawal")!.click())
+    }
+    expect(h.selfFinalize).toHaveBeenCalledTimes(messages.length)
+    const counted = fireEvent.mock.calls.filter(([event]) => event === "withdrawal_self_finalized")
+    expect(counted).toEqual([
+      [
+        "withdrawal_self_finalized",
+        { duration_ms: expect.any(Number), kind: withdrawKind(record) },
+      ],
+    ])
   })
 
   it("finalizes a Savings move out's burn on the Savings deployment, with its co-signer", async () => {
