@@ -162,9 +162,10 @@ const TUPLE = {
   portal: L1_PORTAL,
   token: DAI,
   l2Token: PORTAL.l2Token.toString(),
-  plainWithdrawalExecutor: getAddress(SENT.executor.toString()),
 }
 const EXECUTOR_FEE = 7n
+/** An executor `TUPLE` does not list. */
+const RETIRED = EthAddress.fromNumber(0xe9)
 const RELEASE_TX = `0x${"4e".repeat(32)}` as const
 /** A second burn beside `TX`. */
 const OTHER = TxHash.fromBigInt(8n)
@@ -251,11 +252,9 @@ const storedBurn = (tx: TxHash, fields: Partial<WithdrawalBurnFields>) =>
 
 describe("a token's rescan", () => {
   it("rebuilds the burns no record holds, on the executor each paid", async () => {
-    // One the bridge no longer lists.
-    const retired = EthAddress.fromNumber(0xe9)
     const { store, pass, wake } = await account([
       { tx: TX, sent: SENT },
-      { tx: OTHER, sent: { ...SENT, executor: retired } },
+      { tx: OTHER, sent: { ...SENT, executor: RETIRED } },
     ])
     await store.create(storedBurn(TX, { phase: "done" }))
 
@@ -270,7 +269,7 @@ describe("a token's rescan", () => {
         deployment: {
           portal: L1_PORTAL,
           l2Token: TUPLE.l2Token,
-          executor: getAddress(retired.toString()),
+          executor: getAddress(RETIRED.toString()),
         },
         withdrawalFee: EXECUTOR_FEE.toString(),
         rebuilt: true,
@@ -278,6 +277,19 @@ describe("a token's rescan", () => {
     ])
     expect(await store.all()).toHaveLength(2)
     expect(wake).toHaveBeenCalledOnce()
+  })
+
+  it.each<[string, object | undefined, object[]]>([
+    [
+      "rebuilds a burn of several through an executor the bridge no longer lists",
+      undefined,
+      [{ l2TxHash: BURN, messages: [{}, {}] }],
+    ],
+    ["leaves out the same burn of a share token", { ...TUPLE, underlying: SUSDS }, []],
+  ])("%s", async (_, tuple, records) => {
+    const sent = withdrawalsOf([60n, 40n]).map((one) => ({ ...one, executor: RETIRED }))
+    const { pass } = await account([{ tx: TX, sent }])
+    expect(await pass(tuple)).toMatchObject({ records, complete: true, unsaved: false })
   })
 
   it("rebuilds a burn of several with the figures its releases then bear out", async () => {

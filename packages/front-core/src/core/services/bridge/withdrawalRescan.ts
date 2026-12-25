@@ -30,7 +30,6 @@ import {
   sameHash,
   type MessageIdentity,
 } from "../../../engine/withdrawals/withdrawalMessageEvents"
-import type { WithdrawalPayout } from "../../../engine/withdrawals/withdrawalFee"
 import { boundWithdrawalRecord } from "../../../engine/withdrawals/withdrawalRecord"
 import type { OnNetwork } from "../../../types/networkStamp"
 import { logger } from "../../../utils/logger"
@@ -77,8 +76,8 @@ export interface WithdrawalRescanDeps {
    */
   attestedIds: (l2TxHash: string) => Promise<readonly Hex[] | undefined>
   store: Pick<Withdrawals, "ready" | "all" | "byHash" | "adopt" | "apply" | "migrateExecutors">
-  /** The executors the deployment lists, by what a burn pays through each. */
-  executors?: Partial<Record<WithdrawalPayout, string>>
+  /** The token is the deployment's own, the only one whose burn of several is a withdrawal. */
+  ownToken?: boolean
   tokenSymbol: string
   tokenDecimals: number
   /** The network the events were read on. */
@@ -146,7 +145,7 @@ export async function rebuildWithdrawals(
       continue
     const whole = wholeBurn(burn, scan.attested.get(burn[0].txHash))
     if (!whole) short.push(l2TxHash)
-    else if (!isOneWithdrawal(whole, deps.executors) || (record && !isBurnOf(record, whole)))
+    else if (!isOneWithdrawal(whole, deps.ownToken) || (record && !isBurnOf(record, whole)))
       // Another read says the same, so no later pass is owed one.
       logger.warn(`[withdrawalRescan] burn ${l2TxHash} is no withdrawal the wallet made`)
     else if (!record) missing.push(whole)
@@ -169,7 +168,8 @@ export async function rebuildWithdrawals(
     ...silent.slice(READ_BY_HASH).map(withoutEvents),
     ...read.flat(),
   ]
-  // A node's error names no burn, so it counts for each that is not known to be indexed.
+  // A node that fails to answer cannot rule out a withdrawal in flight. Its error names no burn, so
+  // it counts for each that is not known to be indexed.
   const mayBeMade = (l2TxHash: string) =>
     scan.attested.has(l2TxHash) ||
     (scan.nodeError !== undefined && !scan.unverified.includes(l2TxHash))
@@ -225,19 +225,20 @@ function wholeBurn(burn: Burn, attested: readonly Hex[] = []): Burn | undefined 
 }
 
 /**
- * Whether the user made the burn as one withdrawal. One of several pays the burned token straight
- * to one recipient, each message for the same tip through the executor the deployment lists for it:
- * a record says these once.
+ * Whether the user made the burn as one withdrawal. One of several burns the deployment's own token
+ * and pays it straight to one recipient, each message for the same tip through the same executor,
+ * which the deployment may no longer list: a record says these once.
  */
-function isOneWithdrawal(burn: Burn, executors: WithdrawalRescanDeps["executors"] = {}): boolean {
+function isOneWithdrawal(burn: Burn, ownToken = false): boolean {
   const [first] = burn
+  if (burn.length === 1) return true
   return (
-    burn.length === 1 ||
+    ownToken &&
     burn.every(
       (event) =>
         event.direct === first.direct &&
         event.direct !== undefined &&
-        sameHash(event.executor, executors[event.direct]) &&
+        sameHash(event.executor, first.executor) &&
         // An escrow is paid the burned token too.
         !(event.swap || event.sky || event.bridge) &&
         isAddressEqual(event.l1Recipient, first.l1Recipient) &&

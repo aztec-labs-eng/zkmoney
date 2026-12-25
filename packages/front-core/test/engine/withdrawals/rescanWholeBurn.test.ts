@@ -67,7 +67,7 @@ const addressOf = (bytes: { toString(): string }) => getAddress(bytes.toString()
 const EXECUTOR_FEE = 1n
 const DECIMALS = 18
 const DEPLOYMENT = { portal: addressOf(PORTAL.l1Portal), l2Token: PORTAL.l2Token.toString() }
-/** What the deployment lists for each payload; the plain one's is what `withdrawalsOf` burns through. */
+/** The executor of a stablecoin payload; `withdrawalsOf` burns through the plain one's. */
 const STABLECOIN_EXECUTOR = EthAddress.fromNumber(0xe5)
 const RELEASE_TX: Hex = `0x${"4e".repeat(32)}`
 const rpcDown = new Error("rpc down")
@@ -167,7 +167,7 @@ async function deviceOn(chain: Chain, backend = memoryBackend()) {
           return ids.map(({ withdrawalId }) => withdrawalId.toString())
         },
         store: saved,
-        executors: { plain: EXECUTOR, stablecoin: addressOf(STABLECOIN_EXECUTOR) },
+        ownToken: true,
         tokenSymbol: "DAI",
         tokenDecimals: DECIMALS,
         networkId: "0xnet",
@@ -283,6 +283,19 @@ describe("a burn the scan did not find whole", () => {
     expect((await fresh.only()).messages).toEqual(boundTo(SENT))
   })
 
+  it("holds nothing back once a reorg takes its events, and is still read in case it lands again", async () => {
+    const chain = await chainWith(SENT)
+    const landed = { ...chain }
+    const fresh = await deviceOn(chain)
+    chain.receipt = () => Promise.reject(rpcDown)
+    expect(await fresh.rescan()).toMatchObject({ created: [], owed: owes(true) })
+    Object.assign(chain, { events: [], effect: async () => undefined })
+    expect(await fresh.rescan()).toMatchObject({ created: [], owed: owes(false) })
+
+    Object.assign(chain, landed)
+    expect(await fresh.rescan()).toMatchObject({ created: [{ l2TxHash: BURN }], owed: [] })
+  })
+
   it("is owed none where its tx attests no withdrawal", async () => {
     const chain = await chainWith(SENT)
     const empty = await effectOf([])
@@ -317,8 +330,12 @@ const stablecoinPayload = (terms: { route: StablecoinWithdrawalRoute; daiForGas:
     ...terms,
   })
 /** `SENT` through the stablecoin executor, each with `terms`. */
-const paidOut = (terms: Parameters<typeof stablecoinPayload>[0], executor = STABLECOIN_EXECUTOR) =>
-  SENT.map((sent) => ({ ...sent, executor, userPayload: stablecoinPayload(terms) }))
+const paidOut = (terms: Parameters<typeof stablecoinPayload>[0]) =>
+  SENT.map((sent) => ({
+    ...sent,
+    executor: STABLECOIN_EXECUTOR,
+    userPayload: stablecoinPayload(terms),
+  }))
 const DIRECT = { route: StablecoinWithdrawalRoute.DAI, daiForGas: 0n }
 /** `SENT` with the burned token paid to `escrow`, which only the burn's memo names as one. */
 const toEscrow = (escrow: Address) =>
@@ -346,8 +363,8 @@ it.each<[string, Sent, BurnMemo?]>([
       userPayload: encodePlainWithdrawalPayload({ recipient, relayerTip: relayerTip + 1n }),
     }),
   ],
-  ["a second executor", [...SENT.slice(0, -1), paidOut(DIRECT).at(-1)!]],
-  ["an executor the deployment does not list for it", paidOut(DIRECT, FIRST.executor)],
+  ["a second executor", lastSentWith({ executor: STABLECOIN_EXECUTOR })],
+  ["a second kind of payload", lastSentWith({ userPayload: stablecoinPayload(DIRECT) })],
   ["a payout in another token", paidOut({ ...DIRECT, route: StablecoinWithdrawalRoute.USDC })],
   ["a gas share", paidOut({ ...DIRECT, daiForGas: 1n })],
   ["a swap", toEscrow(PLAN.escrow), { swap: SWAP }],

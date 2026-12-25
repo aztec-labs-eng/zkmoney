@@ -313,10 +313,7 @@ async function rescanToken(
       return ids.map(({ withdrawalId }) => withdrawalId.toString())
     },
     store: deps.store,
-    executors: {
-      plain: wiring.plainWithdrawalExecutor,
-      stablecoin: deployment.stablecoinWithdrawalExecutor,
-    },
+    ownToken: !tuple,
     keep: deps.keep,
     chainName: deps.chainName,
     now: deps.now,
