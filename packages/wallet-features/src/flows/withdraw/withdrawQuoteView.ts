@@ -422,6 +422,8 @@ export function selectWithdrawQuote(
   // A floor not yet priced counts nothing, so only a known excess shows.
   const problem: LimitProblem | undefined =
     burnAtomic !== undefined ? withdrawalLimitProblem(burnAtomic, txAmountCap) : undefined
+  /** The maximum the limit notice names: MAX, but no figure for the network's own maximum. */
+  const noticeMaxAtomic = asks.canMax && problem === "public" ? asks.maxAtomic : undefined
   // Only a known shortfall blocks: a balance still loading reads 0.
   const overspent = exceedsBalance(wallet, burnAtomic)
   const tipInFee = onL1 ? quote.fee?.proverTip ?? 0n : 0n
@@ -542,6 +544,7 @@ export function selectWithdrawQuote(
     receivedAtomic,
     guessFrom,
     problem,
+    noticeMaxAtomic,
     overspent,
     tipInFee,
     chipFits,
