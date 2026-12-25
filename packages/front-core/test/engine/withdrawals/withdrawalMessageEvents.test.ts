@@ -164,6 +164,15 @@ describe("what is known of each message", () => {
     expect(apply(burn("finalizing_l1"), reconciled(...chain))).toBeUndefined()
   })
 
+  it.each<[string, WithdrawalRecord]>([
+    ["failed", burn("failed", [{ released: false }])],
+    ["failed since the chain was read", after(burn("submitting", [{ released: false }]), failed)],
+    ["done", burn("done", [{ released: true }])],
+    ["recovered", burn("recovered", [{ released: true }])],
+  ])("takes nothing from the chain once its record is %s", (_, ended) => {
+    expect(apply(ended, reconciled({ withdrawalId: ID_1, amount: "9" }))).toBeUndefined()
+  })
+
   it("takes an outcome only once released, and an unknown one never over a settled one", () => {
     const paid = { kind: "paid", beneficiary: ALICE, payout: "4", l1TxHash: RELEASE } as const
     const releasedIn = { blockNumber: "200", logIndex: 4 }
