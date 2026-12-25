@@ -6,6 +6,7 @@ import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { MAINNET_WETH } from "@obsidion/app-client/executors/stablecoin_withdrawal_quote.js"
 import { encodeEventTopics, getAddress, numberToHex, parseAbi, type Address, type Hex } from "viem"
 import { expect } from "vitest"
+import { blockSeconds, l1Releases, type ReleaseTx } from "../../../../sdk/test/utils/l1Releases.js"
 import {
   addressOf,
   DAI,
@@ -38,7 +39,6 @@ import {
   type TrackerRails,
   type WithdrawalTrackerNode,
 } from "../../../src/engine/withdrawals/withdrawalTracker"
-import { blockSeconds, l1Releases, type ReleaseTx } from "./l1Releases"
 
 export const hash = (byte: string) => `0x${byte.repeat(32)}` as Hex
 export const [BURN, ID_1, ID_2] = ["11", "1d", "2d"].map(hash)
@@ -98,7 +98,7 @@ export async function burnOf(
   request: Hex | null = requestFor(),
 ) {
   const backend = memoryBackend()
-  const l1 = l1Releases(txs, asset)
+  const l1 = l1Releases(txs, { asset })
   const clock = { now: SENT_AT + DAY_MS }
   const now = () => clock.now
   const rails: TrackerRails = {

@@ -5,6 +5,7 @@ import { StablecoinWithdrawalRoute } from "@obsidion/l1-contracts/stablecoin_wit
 import { stablecoinPayoutDecimals } from "@obsidion/sdk"
 import { getAddress } from "viem"
 import { describe, expect, it, vi } from "vitest"
+import { blockSeconds, type ReleaseTx } from "../../../../sdk/test/utils/l1Releases.js"
 import {
   addressOf,
   EXECUTED,
@@ -25,7 +26,6 @@ import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import { withdrawalReceived } from "../../../src/core/services/bridge/withdrawalAmounts"
 import { withdrawTransitions } from "../../../src/engine/withdrawals/withdrawFunnelEvents"
 import type { WithdrawalBurnFields } from "../../../src/engine/withdrawals/withdrawalRecord"
-import { blockSeconds, type ReleaseTx } from "./l1Releases"
 import {
   BLOCK,
   burnOf,
@@ -271,7 +271,7 @@ describe("when a withdrawal ended", () => {
       [release(TX_1, BLOCK, releaseOf(ID_1, usual))],
       fields,
     )
-    l1.down.add("eth_getBlockByNumber")
+    l1.down.add("blockTimeMs")
     await pass()
     expect(await record()).toMatchObject({ phase: "done", endTime: expected(clock.now) })
   })
