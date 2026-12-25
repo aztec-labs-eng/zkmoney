@@ -108,6 +108,7 @@ describe("buildTokenOperationCall", () => {
           { amount: 200n, proverTip: 6n },
         ],
         authwitNonce,
+        finalizationRequest: {} as never,
       },
       (artifact) => {
         // Unused slots of the fixed-length arrays are zero.

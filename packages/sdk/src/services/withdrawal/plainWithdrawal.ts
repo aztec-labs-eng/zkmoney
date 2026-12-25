@@ -5,6 +5,7 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { broadcastL1Operation } from "@obsidion/app-client/broadcaster_calls.js"
 import { readPlainWithdrawalFee } from "@obsidion/app-client/executors/plain_withdrawal_executor.js"
 import {
+  type StablecoinWithdrawalExecutor,
   buildStablecoinWithdrawal,
   readStablecoinWithdrawalExecutor,
 } from "@obsidion/app-client/executors/stablecoin_withdrawal_executor.js"
@@ -13,6 +14,7 @@ import {
   buildSwapOnWithdraw,
 } from "@obsidion/app-client/withdraw_escrows/swap.js"
 import {
+  type FinalizationRequestBatchParams,
   type FinalizationRequestBroadcastParams,
   finalizationRequestCallFor,
 } from "@obsidion/app-client/withdrawal_finalization_request.js"
@@ -200,12 +202,13 @@ export async function planPayout(
   burn: PlannedBurn,
   options: WithdrawalOptions,
 ): Promise<PlannedPayout> {
-  const tuple = options.tuple ?? (await currentDeployment(service))
-  if (tuple.l2Token.toLowerCase() !== token.toString().toLowerCase()) {
-    throw new Error("The withdrawal token differs from its source deployment")
-  }
+  const tuple = await sourceDeployment(service, token, options)
   if (options.stablecoin) {
-    return planStablecoinPayout(wallet, service, tuple, burn, options, options.stablecoin)
+    if (options.escrow || options.swap || options.multiStep) {
+      throw new WalletError("invariant", "a stablecoin payout pays its recipient, not an escrow")
+    }
+    const settlement = await readStablecoinSettlement(wallet, service, tuple, options.l1)
+    return stablecoinPayout(settlement, burn, options.stablecoin)
   }
   if (!tuple.plainWithdrawalExecutor || !tuple.l2Broadcaster) {
     throw new Error("The withdrawal deployment has no plain withdrawal executor or broadcaster")
@@ -317,18 +320,27 @@ export async function planPayout(
   }
 }
 
-/** A burn to its recipient through the deployment's stablecoin withdrawal executor. */
-async function planStablecoinPayout(
+/**
+ * The terms every burn through a deployment's stablecoin withdrawal executor settles on. A caller
+ * that plans with them and sends on the same ones shows the fee L1 takes.
+ */
+export interface WithdrawalSettlement {
+  /** The L2 token whose burns settle here. */
+  token: AztecAddress
+  /** The executor every message pays, and the fee it takes from each. */
+  executor: StablecoinWithdrawalExecutor
+  /** What each message offers the relayer that releases it. */
+  relayerTip: bigint
+  /** Where the burn tx broadcasts the finalization requests. */
+  finalizationRequest: FinalizationRequestBatchParams
+}
+
+export async function readStablecoinSettlement(
   wallet: ObsidionWallet,
   service: ContractService,
   tuple: WithdrawalDeployment,
-  burn: PlannedBurn,
-  options: WithdrawalOptions,
-  payout: StablecoinPayout,
-): Promise<PlannedPayout> {
-  if (options.escrow || options.swap || options.multiStep) {
-    throw new WalletError("invariant", "a stablecoin payout pays its recipient, not an escrow")
-  }
+  l1: WithdrawalOptions["l1"],
+): Promise<WithdrawalSettlement> {
   const { stablecoinWithdrawalExecutor, stablecoinWithdrawalSubsidy, l2Broadcaster } = tuple
   if (!stablecoinWithdrawalExecutor || !stablecoinWithdrawalSubsidy || !l2Broadcaster) {
     throw new Error(
@@ -338,7 +350,7 @@ async function planStablecoinPayout(
   const [broadcaster, executor] = await Promise.all([
     registerBroadcaster(wallet, service, l2Broadcaster),
     readStablecoinWithdrawalExecutor(
-      options.l1,
+      l1,
       EthAddress.fromString(stablecoinWithdrawalExecutor),
       EthAddress.fromString(stablecoinWithdrawalSubsidy),
     ),
@@ -350,6 +362,16 @@ async function planStablecoinPayout(
     target: executor.subsidy,
     payoutToken: EthAddress.fromString(tuple.token),
   }
+  const token = AztecAddress.fromStringUnsafe(tuple.l2Token)
+  return { token, executor, relayerTip: WITHDRAW_RELAYER_TIP, finalizationRequest }
+}
+
+/** A burn to its recipient through the deployment's stablecoin withdrawal executor. */
+export function stablecoinPayout(
+  { executor, relayerTip, finalizationRequest }: WithdrawalSettlement,
+  burn: PlannedBurn,
+  payout: StablecoinPayout,
+): PlannedPayout {
   const swapped = isSwappedPayout(payout)
     ? {
         ...(payout.route === "DAI" ? {} : { outputToken: OUTPUT_TOKENS[payout.route] }),
@@ -364,7 +386,7 @@ async function planStablecoinPayout(
     from: burn.from,
     executor,
     recipient: burn.recipient,
-    relayerTip: WITHDRAW_RELAYER_TIP,
+    relayerTip,
     amount: burn.amount,
     proverTip: burn.proverTip ?? 0n,
     ...swapped,
@@ -397,16 +419,24 @@ export function nestedWithdrawal(
   }
 }
 
+type DirectBurn = PlannedBurn & { authwitNonce?: Fr }
+
 /** {@link planPayout} as a direct `withdraw` from `from`. */
 export async function planWithdrawal(
   wallet: ObsidionWallet,
   service: ContractService,
   token: AztecAddress,
-  burn: PlannedBurn & { authwitNonce?: Fr },
+  burn: DirectBurn,
   options: WithdrawalOptions,
 ): Promise<PlannedWithdrawal> {
-  const { executor, plainWithdrawal, userPayload, finalizationRequest, memo, broadcasts } =
-    await planPayout(wallet, service, token, burn, options)
+  return directWithdrawal(burn, await planPayout(wallet, service, token, burn, options))
+}
+
+/** `payout` as a direct `withdraw` of `burn`. */
+export function directWithdrawal(
+  burn: DirectBurn,
+  { executor, plainWithdrawal, userPayload, finalizationRequest, memo, broadcasts }: PlannedPayout,
+): PlannedWithdrawal {
   return {
     operation: {
       kind: "withdraw",
@@ -451,9 +481,17 @@ function assertVaultMove(
   )
 }
 
-async function currentDeployment(service: ContractService): Promise<WithdrawalDeployment> {
-  const tuple = await service.oxideTuple()
+/** The deployment a burn of `token` settles through. */
+export async function sourceDeployment(
+  service: ContractService,
+  token: AztecAddress,
+  options: Pick<WithdrawalOptions, "tuple">,
+): Promise<WithdrawalDeployment> {
+  const tuple = options.tuple ?? (await service.oxideTuple())
   if (!tuple) throw new Error("The withdrawal deployment is unavailable")
+  if (tuple.l2Token.toLowerCase() !== token.toString().toLowerCase()) {
+    throw new Error("The withdrawal token differs from its source deployment")
+  }
   return tuple
 }
 

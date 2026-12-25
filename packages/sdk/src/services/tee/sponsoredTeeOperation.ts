@@ -29,6 +29,7 @@ import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import type { WithdrawalFinalizationData } from "@oxide/oxide-lib/withdrawal_finalization_data.js"
 import { withdrawalRecoveryChunks } from "../../oxide/withdrawal/plainWithdrawal.js"
 import type { PlainWithdrawalContext } from "../../oxide/withdrawal/plainWithdrawal.js"
+import { snapshotOperations } from "../../oxide/token/l2_operations.js"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type {
   Operation,
@@ -124,6 +125,38 @@ export interface SponsoredTeeOperationResult {
   }
 }
 
+/** Throws if a TEE batch of `calls`, `publish_da` included, is more than the FPC dispatches. */
+function assertSponsoredCallBudget(calls: number): void {
+  if (calls > MAX_SPONSORED_CALLS) {
+    throw new Error(
+      `sponsored TEE batch would need ${calls} calls; the FPC dispatches at most ${MAX_SPONSORED_CALLS}`,
+    )
+  }
+}
+
+/**
+ * Throws unless a batch that authorizes and runs `operations` can be sent: its withdrawals leave
+ * their executor its tips, one call broadcasts their requests, and the calls fit the FPC's budget.
+ * For a check before the account signs.
+ */
+export async function assertSponsorable(
+  args: Pick<
+    SponsoredTeeOperationArgs,
+    "tokenContract" | "operations" | "buildOperationCall" | "plainWithdrawal"
+  >,
+): Promise<void> {
+  const declared = assertTeeBatchWithdrawals(args.operations, args.plainWithdrawal)
+  const { operationCalls, tail } = await buildTeeBatchCalls({
+    ...args,
+    capsules: [],
+    teeUnsignedInteractions: [],
+    declared,
+    finalizationData: simulationFinalizationData(declared),
+  })
+  // The account's call before them, and `publish_da` after.
+  assertSponsoredCallBudget(1 + operationCalls.length + tail.length + 1)
+}
+
 /** The FPC payload builders and fee rule the batch is handed to. Tests read the assembled batch here. */
 const SPONSOR_DEPS = { buildClaimSponsorPayload, buildClaimSubscribePayload, claimFpcSponsoredFee }
 
@@ -141,7 +174,8 @@ export async function buildSponsoredTeeOperation(
   const { node } = ctx
   // Same gate as `buildTeeOperation`: flag on AND a caller-threaded operationId.
   const timingBench = readTimingBenchFlag() && ctx.operationId !== undefined
-  const { fpcAddress, fpcArtifact, user, tokenContract, operations, operationClassWitnesses } = args
+  const { fpcAddress, fpcArtifact, user, tokenContract, operationClassWitnesses } = args
+  const operations = snapshotOperations(args.operations)
   if (operations.length === 0) {
     throw new Error("buildSponsoredTeeOperation called with no operations")
   }
@@ -195,13 +229,7 @@ export async function buildSponsoredTeeOperation(
       await push(operationCalls[i]!, operationClassWitnesses[i])
     }
     for (const interaction of [...tail, ...(publishDa ? [publishDa] : [])]) await push(interaction)
-    if (innerCalls.length + (publishDa ? 0 : 1) > MAX_SPONSORED_CALLS) {
-      throw new Error(
-        `sponsored TEE batch would need ${
-          innerCalls.length + (publishDa ? 0 : 1)
-        } calls; the FPC dispatches at most ${MAX_SPONSORED_CALLS}`,
-      )
-    }
+    assertSponsoredCallBudget(innerCalls.length + (publishDa ? 0 : 1))
     const common = {
       fpcAddress,
       fpcArtifact,

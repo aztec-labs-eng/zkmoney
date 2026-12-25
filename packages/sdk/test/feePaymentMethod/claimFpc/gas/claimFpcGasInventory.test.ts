@@ -87,6 +87,10 @@ const perCallPolicy = () =>
 /** Bracketed keys are sponsored-batch shapes; `refuel` is the FPC's own entrypoint tx. */
 const batchFlavors = Object.entries(CLAIM_FPC_GAS_TABLE).filter(([key]) => key.includes("["))
 
+/** The largest withdrawal: as many messages as one Broadcaster batch carries. */
+const WITHDRAW_BATCH =
+  "sponsor[authorize_intents,oxide_token.withdraw_batch,broadcaster.broadcast_l1_operation_batch_2k,oxide_token.publish_da]"
+
 describe("ClaimFPC gas derivation", () => {
   it("charges a name-claim subscribe the overhead plus that gate's own reported gas", () => {
     // A gate is its own circuit, and gas is metered on side effects: the NameClaim gate emits
@@ -196,7 +200,9 @@ describe("ClaimFPC per-call inventory", () => {
     )
     expect(budgets.mPaylinkEmailClaim.l2Gas).toBeGreaterThan(budgets.mPaylinkClaim.l2Gas)
     expect(claimFpcCallGas({ name: "publish_da" })).toEqual(budgets.mPublishDa)
-    expect(() => claimFpcCallGas({ name: "mint_to_private" })).toThrow(/no per-call gas budget/)
+    for (const name of ["mint_to_private", "withdraw_batch"]) {
+      expect(() => claimFpcCallGas({ name }), name).toThrow(/no per-call gas budget/)
+    }
   })
 
   it("charges the entrypoint overhead once per batch", () => {
@@ -213,6 +219,7 @@ describe("ClaimFPC per-call inventory", () => {
     const policy = await perCallPolicy()
     expect(batchFlavors.length).toBe(Object.keys(CLAIM_FPC_GAS_TABLE).length - 1)
     for (const [tableKey, measured] of batchFlavors) {
+      if (tableKey === WITHDRAW_BATCH) continue
       const { gasSettings } = claimFpcSponsoredFee(policy, callsOf(tableKey))
       // The assert sums both limits, and no sponsorable call registers a public teardown function.
       expect(gasSettings.teardownGasLimits.l2Gas, tableKey).toBe(0)
@@ -237,12 +244,14 @@ describe("ClaimFPC per-call inventory", () => {
 })
 
 /**
- * Shapes the sdk sends only on a rail whose policy sponsors any call. Their worst-case per-call
- * inventory sums above the caps, so `claimSponsoredPaylink` refuses them on a per-call policy
- * (`ClaimBatchFullError`) and the wallet sends the broadcast and the claim apart.
+ * Shapes the sdk sends only on a rail whose policy sponsors any call. A per-call policy's worst-case
+ * inventory for the first sums above the caps, so `claimSponsoredPaylink` refuses it there
+ * (`ClaimBatchFullError`) and the wallet sends the broadcast and the claim apart. The second has no
+ * per-call budget at all.
  */
 const OPEN_POLICY_ONLY = new Set([
   "sponsor[paylink_direct.claim_with_withdrawal,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_2k,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
+  WITHDRAW_BATCH,
 ])
 
 describe("ClaimFPC withdraw declarations", () => {
@@ -294,7 +303,6 @@ describe("ClaimFPC flat batch caps", () => {
     for (const [tableKey, measured] of batchFlavors) {
       expect(CLAIM_FPC_BATCH_CAPS.daGas, `${tableKey} daGas`).toBeGreaterThanOrEqual(measured.daGas)
       expect(CLAIM_FPC_BATCH_CAPS.l2Gas, `${tableKey} l2Gas`).toBeGreaterThanOrEqual(measured.l2Gas)
-      // A per-call policy is never asked for these: the sdk splits them into shapes covered here.
       if (OPEN_POLICY_ONLY.has(tableKey)) continue
       // The worst-case per-call budgets sit above their measured shapes, so covering them is the
       // stronger statement: a per-call policy could be swapped in without moving the caps.

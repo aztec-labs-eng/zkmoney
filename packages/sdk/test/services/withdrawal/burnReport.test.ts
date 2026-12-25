@@ -3,28 +3,19 @@
 // a fake PXE and node.
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { NO_WAIT } from "@aztec-labs/aztec.js/contracts"
-import { TxSimulationResultWithAppOffset } from "@aztec-labs/aztec.js/wallet"
-import { Buffer32 } from "@aztec-labs/foundation/buffer"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { Gas, GasFees } from "@aztec-labs/stdlib/gas"
-import { BlockHeader, ExecutionPayload, TxHash } from "@aztec-labs/stdlib/tx"
-import { BaseWallet } from "@aztec-labs/wallet-sdk/base-wallet"
-import { computeWithdrawMessageHash, computeWithdrawalId } from "@oxide/oxide-lib/hash.js"
-import {
-  ACCOUNTING_EFFECT_IDENTIFIER,
-  WITHDRAWAL_EFFECT_TYPE,
-} from "@oxide/oxide-lib/oxide_constants.gen.js"
-import { ZERO_K1_NOTE_SIGNATURE, type TokenOperation } from "@oxide/oxide-lib/types.js"
+import { GasFees } from "@aztec-labs/stdlib/gas"
+import { ExecutionPayload, TxHash } from "@aztec-labs/stdlib/tx"
+import { computeWithdrawalId } from "@oxide/oxide-lib/hash.js"
 import {
   decodeFinalizationData,
-  toOutboxWithdrawal,
   type WithdrawalFinalizationData,
 } from "@oxide/oxide-lib/withdrawal_finalization_data.js"
 import { RECOVERY_CHUNK_BYTES } from "@oxide/oxide-lib/withdrawal_recovery_data.js"
 import { getAddress, type Hex } from "viem"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { ObsidionWallet, type TxHashCallback } from "../../../src/obsidion/ObsidionWallet.js"
+import type { ObsidionWallet, TxHashCallback } from "../../../src/obsidion/ObsidionWallet.js"
 import { recoverSkyEscrowBurns } from "../../../src/oxide/escrow/skyEscrowBurns.js"
 import { recoverVaultMoveBurns } from "../../../src/oxide/holdings/moveBurns.js"
 import { isWholeBurn } from "../../../src/oxide/withdrawal/withdrawalIdentity.js"
@@ -42,6 +33,7 @@ import {
   withdrawalsOf,
   type Chain,
 } from "../../utils/burnEvents.js"
+import { attestingSigner, burningWallet, callOf } from "../../utils/burningWallet.js"
 
 const OWNER = AztecAddress.fromNumberUnsafe(2)
 const requestOf = (request: Hex) => decodeFinalizationData(Buffer.from(request.slice(2), "hex"))
@@ -254,35 +246,17 @@ describe("a move replay", () => {
   })
 })
 
-const call = (name: string) => {
-  const made = { request: async () => new ExecutionPayload([{ name } as never], [], [], []) }
-  return { ...made, with: () => made }
-}
-
-/** A batch that makes `withdrawals`, signed by an enclave that attests whatever it is given. */
+/** A batch that makes `withdrawals`. */
 const batchOf = (withdrawals: WithdrawalFinalizationData[]) => ({
-  tokenContract: { address: PORTAL.l2Token, methods: { publish_da: () => call("publish_da") } },
-  signer: {
-    teeRegistry: PORTAL.teeRegistry,
-    signTokenOperation: async (operation: TokenOperation) => ({
-      signatures: [],
-      withdrawalSignatures: operation.withdrawals.map(() => ZERO_K1_NOTE_SIGNATURE),
-      requiredNullifiers: [],
-      teeNotes: [],
-      withdrawalMessageHashes: operation.withdrawals.map((w) =>
-        computeWithdrawMessageHash(PORTAL, w),
-      ),
-      publicKey: { x: Buffer32.random(), y: Buffer32.random() },
-      registrationLeafIndex: 0n,
-    }),
-  },
+  tokenContract: { address: PORTAL.l2Token, methods: { publish_da: () => callOf("publish_da") } },
+  signer: attestingSigner,
   operations: withdrawals.map((w) => ({
     ...w,
     kind: "withdraw",
-    buildFinalizationRequestCall: () => call("request"),
+    buildFinalizationRequestCall: () => callOf("request"),
   })),
   operationClassWitnesses: [],
-  buildOperationCall: () => call("withdraw"),
+  buildOperationCall: () => callOf("withdraw"),
   plainWithdrawal: { executor: withdrawals[0]!.executor, fee: 0n },
 })
 
@@ -298,59 +272,6 @@ const paths = {
     ),
   "account's own": (wallet: ObsidionWallet, batch: ReturnType<typeof batchOf>) =>
     buildTeeOperation({ wallet, node: wallet.node } as never, {} as never, batch as never),
-}
-
-/** What `BaseWallet` keeps protected of a send: its simulation and its request. */
-type SendSteps = {
-  simulateViaEntrypoint: BaseWallet["simulateViaEntrypoint"]
-  createTxExecutionRequestFromPayloadAndFee: BaseWallet["createTxExecutionRequestFromPayloadAndFee"]
-}
-
-/** A wallet whose simulation emits the effects of `withdrawals`, and whose proven tx is `TX`. */
-function burningWallet(withdrawals: WithdrawalFinalizationData[]) {
-  const publicInputs = {
-    gasUsed: Gas.empty(),
-    constants: { anchorBlockHeader: BlockHeader.empty() },
-    getNonEmptyNullifiers: () => [],
-    getNonEmptyNoteHashes: () => [],
-  }
-  const entrypoint = {
-    publicInputs: { callContext: { contractAddress: PORTAL.l2Token } },
-    offchainEffects: withdrawals.map(toOutboxWithdrawal).map((w) => ({
-      data: [
-        new Fr(ACCOUNTING_EFFECT_IDENTIFIER),
-        new Fr(WITHDRAWAL_EFFECT_TYPE),
-        w.executor.toField(),
-        w.userPayloadHash,
-        new Fr(w.amount),
-        new Fr(w.proverTip),
-        w.randomness,
-      ],
-    })),
-    nestedExecutionResults: [],
-  }
-  const simulated = { privateExecutionResult: { entrypoint }, publicInputs } as never
-  const steps = BaseWallet.prototype as unknown as SendSteps
-  vi.spyOn(steps, "simulateViaEntrypoint").mockResolvedValue(
-    TxSimulationResultWithAppOffset.fromResultAndOffset(simulated, 0),
-  )
-  vi.spyOn(steps, "createTxExecutionRequestFromPayloadAndFee").mockResolvedValue({} as never)
-  const pxe = {
-    sync: async () => {},
-    getSyncedBlockHeader: async () => BlockHeader.empty(),
-    proveTx: async () => ({
-      publicInputs,
-      getOffchainEffects: () => [],
-      toTx: async () => ({ getTxHash: () => TX }),
-    }),
-  }
-  const txsLimits = { gas: { daGas: 1e9, l2Gas: 1e9 } }
-  const node = {
-    getNodeInfo: async () => ({ l1ChainId: 1, rollupVersion: 1, txsLimits }),
-    getTxEffect: async () => undefined,
-    sendTx: async () => {},
-  }
-  return new ObsidionWallet(pxe as never, node as never, "0xrollup")
 }
 
 describe("a sent burn", () => {

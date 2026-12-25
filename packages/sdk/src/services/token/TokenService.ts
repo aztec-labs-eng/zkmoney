@@ -1,4 +1,15 @@
-import { planWithdrawal, type WithdrawalOptions } from "../withdrawal/plainWithdrawal.js"
+import {
+  planWithdrawal,
+  type WithdrawalOptions,
+  type WithdrawalSettlement,
+} from "../withdrawal/plainWithdrawal.js"
+import {
+  WithdrawalCapacityError,
+  type WithdrawalMessage,
+  planSettledWithdrawal,
+  readWithdrawalSettlement,
+  sponsoredWithdrawalCapacity,
+} from "../withdrawal/sponsoredWithdrawal.js"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { BlockNumber, Fr } from "@aztec-labs/aztec.js/fields"
@@ -11,7 +22,11 @@ import { formatUnits, parseUnits } from "viem"
 import { type MethodOptions, ServiceContractBase } from "../ServiceBase.js"
 import { isAlreadyClaimedDepositError } from "./depositReceipt.js"
 import { buildTeeOperation, requireSpendMetadataResolver } from "../tee/teeOperation.js"
-import { buildSponsoredTeeOperation } from "../tee/sponsoredTeeOperation.js"
+import {
+  type SponsoredTeeOperationArgs,
+  assertSponsorable,
+  buildSponsoredTeeOperation,
+} from "../tee/sponsoredTeeOperation.js"
 import { sponsoredAccounts } from "../claimFpc/sponsoredAccounts.js"
 import {
   type ClaimSponsorContext,
@@ -982,7 +997,6 @@ export class TokenService extends ServiceContractBase {
       planned,
       intentHash,
     } = await this.planSponsoredExit(l1Recipient, amount, sponsor, options, Fr.random())
-    const paying = sponsoredAccounts(sponsor, user)
 
     this.emitInit()
     const humanReadableAmount = await this.formatAmount(rawAmount)
@@ -1009,30 +1023,175 @@ export class TokenService extends ServiceContractBase {
       witness: authorized.combinedAuthWitness,
     })
 
+    const sent = await this.sendAuthorizedBurn(
+      sponsor,
+      user,
+      {
+        ...authorized,
+        fpcArtifact,
+        tokenContract,
+        operations: [withdrawOp],
+        resolveSpendMetadata,
+        resolveDepositSpendMetadata,
+        teeUnsignedInteractions: planned.broadcasts,
+        plainWithdrawal: planned.plainWithdrawal,
+      },
+      options,
+    )
+
+    return {
+      ...sent,
+      amount: rawAmount,
+      humanReadableAmount,
+      l1Recipient: l1Recipient.toString(),
+    }
+  }
+
+  /**
+   * The terms a direct DAI withdrawal settles on, read from the chain once: plan its messages with
+   * them and hand the same ones to {@link exitMessagesToL1Sponsored}. `withdrawal` is what the
+   * withdrawal would settle through on its own; any payout but DAI to its recipient throws
+   * `WithdrawalPayoutError`.
+   */
+  public withdrawalSettlement(withdrawal: WithdrawalOptions): Promise<WithdrawalSettlement> {
+    return readWithdrawalSettlement(
+      this.wallet,
+      this.contractService,
+      this.requireTokenAddress(),
+      withdrawal,
+    )
+  }
+
+  /**
+   * One direct DAI withdrawal as the messages it was planned in, in one sponsored transaction under
+   * one signature: `[authorize_intents, withdraw | withdraw_batch, finalization requests,
+   * publish_da]`. L1 releases each message on its own. More messages than
+   * {@link sponsoredWithdrawalCapacity} throw `WithdrawalCapacityError` before the prompt. `amount`
+   * is what the withdrawal takes from the balance, every fee and tip included.
+   */
+  public async exitMessagesToL1Sponsored(
+    l1Recipient: EthAddress,
+    messages: readonly WithdrawalMessage[],
+    sponsor: ClaimSponsorContext,
+    options: MethodOptions<{
+      /** From {@link withdrawalSettlement}. */
+      settlement: WithdrawalSettlement
+      userAccount?: ObsidionAccount
+      resolveSpendMetadata?: SpendMetadataResolver
+      resolveDepositSpendMetadata?: DepositSpendMetadataResolver
+      /**
+       * Hears that the account signed and its call is built, before anything is proven. Not called
+       * if either fails.
+       */
+      onAuthorized?: () => Promise<void>
+      /** Hears the hash and every message's identity, in the order of `messages`. */
+      onTxHash?: TxHashCallback
+    }>,
+  ): Promise<{ txHash: string; blockNumber: number; amount: bigint }> {
+    // Copied before the first await: every pass broadcasts to the target that was checked.
+    const settlement: WithdrawalSettlement = {
+      ...options.settlement,
+      executor: { ...options.settlement.executor },
+      finalizationRequest: { ...options.settlement.finalizationRequest },
+    }
+    const { userAccount, user, tokenContract, fpcArtifact, chainInfo } =
+      await this.sponsoredExitContext("exitMessagesToL1Sponsored", sponsor, options.userAccount)
+    if (!settlement.token.equals(tokenContract.address)) {
+      throw new Error("The withdrawal token differs from its source deployment")
+    }
+    const capacity = sponsoredWithdrawalCapacity(sponsor.policy, tokenContract.artifact)
+    if (messages.length > capacity) {
+      throw new WithdrawalCapacityError(messages.length, capacity)
+    }
+    const { operation, plainWithdrawal } = planSettledWithdrawal(settlement, {
+      from: user,
+      recipient: l1Recipient,
+      messages,
+      authwitNonce: Fr.random(),
+    })
+    const amount = messages.reduce((total, message) => total + message.amount, 0n)
+    const batch = { tokenContract, operations: [operation], plainWithdrawal }
+    await assertSponsorable({
+      ...batch,
+      buildOperationCall: (op, capsules) => buildTokenOperationCall(tokenContract, op, capsules),
+    })
+    const intent = await this.sponsoredExitIntent(sponsor, tokenContract, operation, chainInfo)
+
+    this.emitInit()
+    const resolveSpendMetadata =
+      options.resolveSpendMetadata ?? (await userAccount.makeSpendMetadataResolver())
+    const resolveDepositSpendMetadata = await this.resolveDepositSpendMetadataFor(
+      userAccount,
+      options,
+    )
+    await options.confirmGate
+    const authorized = await authorizeSponsoredBatch(
+      this.wallet,
+      this.contractService,
+      sponsor,
+      user,
+      userAccount.getAuthProvider(),
+      [intent],
+      chainInfo,
+    )
+    await options.onAuthorized?.()
+
+    const sent = await this.sendAuthorizedBurn(
+      sponsor,
+      user,
+      {
+        ...authorized,
+        ...batch,
+        fpcArtifact,
+        resolveSpendMetadata,
+        resolveDepositSpendMetadata,
+        expectedWithdrawalAmount: amount,
+      },
+      options,
+    )
+    return { ...sent, amount }
+  }
+
+  /**
+   * Sends a sponsored batch its account has authorized: the enclave signs what the wallet
+   * simulates, then it is proven.
+   */
+  private async sendAuthorizedBurn(
+    sponsor: ClaimSponsorContext,
+    user: AztecAddress,
+    batch: Omit<
+      SponsoredTeeOperationArgs,
+      | "fpcAddress"
+      | "railId"
+      | "policy"
+      | "user"
+      | "intentsAccount"
+      | "signer"
+      | "buildOperationCall"
+      | "operationClassWitnesses"
+      | "gate"
+    >,
+    options: { operationId?: string; onTxHash?: TxHashCallback },
+  ): Promise<{ txHash: string; blockNumber: number }> {
+    const paying = sponsoredAccounts(sponsor, user)
     const op = await buildSponsoredTeeOperation(
       {
         wallet: this.wallet,
         node: this.wallet.node as never,
-        operationId: options?.operationId,
+        operationId: options.operationId,
         benchmarkFlow: "withdraw",
       },
       {
+        ...batch,
         fpcAddress: sponsor.fpcAddress,
-        fpcArtifact,
         railId: sponsor.railId,
         policy: sponsor.policy,
         ...paying.args,
-        tokenContract,
         signer: this.getTeeSigner(),
-        operations: [withdrawOp],
-        buildOperationCall: (op, capsules) => buildTokenOperationCall(tokenContract, op, capsules),
-        resolveSpendMetadata,
-        resolveDepositSpendMetadata,
-        // The withdraw call matches by address or the `ByAny` entry — no class witness needed.
-        operationClassWitnesses: [undefined],
-        ...authorized,
-        teeUnsignedInteractions: planned.broadcasts,
-        plainWithdrawal: planned.plainWithdrawal,
+        buildOperationCall: (op, capsules) =>
+          buildTokenOperationCall(batch.tokenContract, op, capsules),
+        // The token's calls match by address or the `ByAny` entry — no class witness needed.
+        operationClassWitnesses: batch.operations.map(() => undefined),
         gate: sponsor.subscribe?.gate,
       },
     )
@@ -1043,30 +1202,53 @@ export class TokenService extends ServiceContractBase {
       additionalScopes: [...paying.scopes, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
       fee: op.sendOpts.fee,
-      operationId: options?.operationId,
+      operationId: options.operationId,
       kind: "withdraw",
-      onTxHash: options?.onTxHash,
+      onTxHash: options.onTxHash,
     })
     const receipt = (
       sent as { receipt?: { txHash?: { toString(): string }; blockNumber?: number } }
     ).receipt
     const txHash = receipt?.txHash?.toString()
     if (!txHash) throw new Error("sponsored exit returned no tx hash")
-
-    return {
-      txHash,
-      blockNumber: Number(receipt?.blockNumber ?? NaN),
-      amount: rawAmount,
-      humanReadableAmount,
-      l1Recipient: l1Recipient.toString(),
-    }
+    return { txHash, blockNumber: Number(receipt?.blockNumber ?? NaN) }
   }
 
   /**
-   * A sponsored exit as its batch carries it. The FPC dispatches `withdraw(from=user, ...)`, so the
-   * user authorizes {caller: FPC, action: withdraw} as an intent; the nonce salts the authwit hash
-   * so exits with identical parameters never collide on the authwit nullifier.
+   * The intent of a sponsored exit. The FPC dispatches the token's call, so the user authorizes
+   * {caller: FPC, action: that call}; its nonce salts the authwit hash, so exits with identical
+   * parameters never collide on the nullifier.
    */
+  private sponsoredExitIntent(
+    sponsor: Pick<ClaimSponsorContext, "fpcAddress">,
+    tokenContract: Contract,
+    operation: Operation,
+    chainInfo: Awaited<ReturnType<typeof chainInfoFields>>,
+  ): Promise<Fr> {
+    const action = buildTokenOperationCall(tokenContract, operation, [])
+    return computeAuthWitMessageHash({ caller: sponsor.fpcAddress, action }, chainInfo)
+  }
+
+  /** What every sponsored exit reads before it is planned. */
+  private async sponsoredExitContext(
+    callerLabel: "exitToL1PrivateSponsored" | "exitMessagesToL1Sponsored",
+    sponsor: ClaimSponsorContext,
+    userAccount: Account = this.account,
+  ) {
+    await this.ensureContractsRegistered()
+    if (!(userAccount instanceof ObsidionAccount)) {
+      throw new Error(`${callerLabel} requires an ObsidionAccount user`)
+    }
+    return {
+      userAccount,
+      user: userAccount.getAddress(),
+      tokenContract: await this.getTokenContract(),
+      fpcArtifact: await registerSponsorFpc(this.wallet, sponsor),
+      chainInfo: await chainInfoFields(this.wallet),
+    }
+  }
+
+  /** A sponsored exit as its batch carries it. */
   private async planSponsoredExit(
     l1Recipient: EthAddress,
     amount: string,
@@ -1074,17 +1256,13 @@ export class TokenService extends ServiceContractBase {
     options: SponsoredExitPlanOptions,
     authwitNonce: Fr,
   ) {
-    await this.ensureContractsRegistered()
-
-    const userAccount = options.userAccount ?? this.account
-    if (!(userAccount instanceof ObsidionAccount)) {
-      throw new Error("exitToL1PrivateSponsored requires an ObsidionAccount user")
-    }
-    const user = userAccount.getAddress()
+    const exit = await this.sponsoredExitContext(
+      "exitToL1PrivateSponsored",
+      sponsor,
+      options.userAccount,
+    )
+    const { user, tokenContract } = exit
     const rawAmount = options.useRawAmount ? BigInt(amount) : await this.parseAmount(amount)
-    const tokenContract = await this.getTokenContract()
-    const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
-    const chainInfo = await chainInfoFields(this.wallet)
     const planned = await planWithdrawal(
       this.wallet,
       this.contractService,
@@ -1098,23 +1276,13 @@ export class TokenService extends ServiceContractBase {
       },
       options.withdrawal,
     )
-    const intentHash = await computeAuthWitMessageHash(
-      {
-        caller: sponsor.fpcAddress,
-        action: buildTokenOperationCall(tokenContract, planned.operation, []),
-      },
-      chainInfo,
-    )
-    return {
-      userAccount,
-      user,
-      rawAmount,
+    const intentHash = await this.sponsoredExitIntent(
+      sponsor,
       tokenContract,
-      fpcArtifact,
-      chainInfo,
-      planned,
-      intentHash,
-    }
+      planned.operation,
+      exit.chainInfo,
+    )
+    return { ...exit, rawAmount, planned, intentHash }
   }
 
   // ============================================================

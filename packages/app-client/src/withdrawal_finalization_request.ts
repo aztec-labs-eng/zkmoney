@@ -12,7 +12,12 @@ import {
   encodeFinalizationData,
 } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
-import { type L1OperationBroadcaster, broadcastL1Operation } from './broadcaster_calls.js';
+import {
+  type L1OperationBatchBroadcaster,
+  type L1OperationBroadcaster,
+  broadcastL1Operation,
+  broadcastL1OperationBatch,
+} from './broadcaster_calls.js';
 
 /**
  * The parameters of the call that broadcasts the finalization request of a withdrawal. The builders below set the other
@@ -31,6 +36,11 @@ export interface FinalizationRequestBroadcastParams {
   target?: EthAddress;
   /** The token that the withdrawal's executor pays the relayer tip in. */
   payoutToken: EthAddress;
+}
+
+/** The parameters of the one call that broadcasts the finalization requests of several withdrawals. */
+export interface FinalizationRequestBatchParams extends FinalizationRequestBroadcastParams {
+  broadcaster: L1OperationBroadcaster & L1OperationBatchBroadcaster;
 }
 
 /**
@@ -58,6 +68,17 @@ export function buildFinalizationRequestCall(
   finalizationData: WithdrawalFinalizationData,
 ): ContractFunctionInteraction {
   return broadcastL1Operation(params.broadcaster, buildFinalizationRequestOperation(params, finalizationData));
+}
+
+/** The one Broadcaster call that broadcasts a request for each entry of `finalizationData`, in order. */
+export function buildFinalizationRequestBatchCall(
+  params: FinalizationRequestBatchParams,
+  finalizationData: WithdrawalFinalizationData[],
+): ContractFunctionInteraction {
+  return broadcastL1OperationBatch(
+    params.broadcaster,
+    finalizationData.map(data => buildFinalizationRequestOperation(params, data)),
+  );
 }
 
 /**
