@@ -8,6 +8,7 @@ import {
   type Session,
 } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
+import { selectHeldRoute } from "../verified/credential"
 import { useDepositTokens } from "./sipa/useDepositTokens"
 import { useCredential } from "./verified/useCredential"
 import { verifyFlowPorts, type VerifySession } from "./verified/verifyFlowPorts"
@@ -34,10 +35,7 @@ export function useVerifiedDepositLimit(
     read.status === "ready"
       ? selectVerifiedRoutes(read.value.deployment, page.config.features.verifiedDeposits)
       : null
-  const token =
-    routes && standing && standing.kind !== "none"
-      ? (routes.bridge.underlying as Address)
-      : undefined
+  const token = selectHeldRoute(standing, routes)?.bridge.underlying as Address | undefined
   const quote = useStore(token ? page.depositQuote(token, "deposit", "verified") : UNREAD)
   const decimals = settlementDecimals(tokens, token)
   const ceiling = quote.status === "ready" ? quote.value.verifiedCeiling : undefined
