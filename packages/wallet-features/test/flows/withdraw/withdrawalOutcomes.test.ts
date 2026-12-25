@@ -23,6 +23,7 @@ import {
   LOOKBACK,
   outcomes,
   paidIn,
+  placedIn,
   recoveredIn,
   recovery,
   release,
@@ -44,7 +45,10 @@ import {
   tipTo,
   transfer,
 } from "../../../../sdk/test/utils/releaseReceipts.js"
-import { withdrawalOutcomes } from "../../../src/flows/withdraw/withdrawalOutcomes"
+import {
+  OUTCOMES_READ_FOR_MS,
+  withdrawalOutcomes,
+} from "../../../src/flows/withdraw/withdrawalOutcomes"
 
 type Burn = Awaited<ReturnType<typeof burnOf>>
 
@@ -96,12 +100,11 @@ describe("an outcome a withdrawal ended without", () => {
     )
     return burn
   }
-  /** Saves the release tx an older build kept of each of the messages `ids`. */
-  async function keepTx({ store, record }: Burn, txHash: Hex, ...ids: Hex[]) {
+  /** Saves the release tx an older build kept of the first message. */
+  async function keepTx({ store, record }: Burn, txHash: Hex) {
     const outcome = { kind: "unknown", l1TxHash: txHash, payout: "1" } as const
     const seen = burnSeen(await record())
-    for (const withdrawalId of ids)
-      await store.apply("w1", { type: "messageOutcome", withdrawalId, outcome, ...seen })
+    await store.apply("w1", { type: "messageOutcome", withdrawalId: ID_1, outcome, ...seen })
   }
 
   it("is read in the next session once L1 shows it, and changes nothing else", async () => {
@@ -117,31 +120,47 @@ describe("an outcome a withdrawal ended without", () => {
     })
   })
 
+  /** Five more such withdrawals, each newer than the last; the IDs of their messages. */
+  async function fiveMore({ store, record }: Burn, fields: Partial<WithdrawalBurnFields> = {}) {
+    const ended = await record()
+    const ids = ["31", "32", "33", "34", "35"].map(hash)
+    for (const [i, withdrawalId] of ids.entries())
+      await store.create({
+        ...ended,
+        ...fields,
+        networkId: ended.networkId!,
+        localId: `other${i}`,
+        l2TxHash: hash(`2${i}`),
+        startTime: ended.startTime + i + 1,
+        messages: [{ ...ended.messages[0], withdrawalId }],
+      })
+    return ids
+  }
+
   it("is read of every withdrawal that ended without one", async () => {
     const burn = await endedUnread()
-    const { l1, store, record } = burn
-    const ended = await record()
-    const others = ["3d", "4d", "5e", "6d", "7d"].map(hash)
-    for (const [i, withdrawalId] of others.entries()) {
-      const [localId, l2TxHash] = [`other${i}`, hash(`2${i}`)]
-      const messages = [{ ...ended.messages[0], withdrawalId }]
-      await store.create({ ...ended, networkId: ended.networkId!, localId, l2TxHash, messages })
-      l1.txs.push(release(withdrawalId, LATER + BigInt(i), releaseOf(withdrawalId, usual)))
-    }
+    for (const [i, id] of (await fiveMore(burn)).entries())
+      burn.l1.txs.push(release(id, LATER + BigInt(i), releaseOf(id, usual)))
     await runSession(burn)
-    const { records } = store.list.get()
+    const { records } = burn.store.list.get()
     expect(records.flatMap(outcomes).map((outcome) => outcome?.kind)).toEqual(
-      [ID_1, ...others].map(() => "paid"),
+      records.map(() => "paid"),
     )
   })
 
-  it("is read from the release tx an older build kept, once for every release in it", async () => {
+  it("is read behind newer ones that no later read can find", async () => {
+    const burn = await endedUnread()
+    await fiveMore(burn, { rebuilt: true, startTimeEstimated: true })
+    await runSession(burn)
+    expect(outcomes(await burn.record())).toEqual([paidIn(TX_1)])
+  })
+
+  it("is read from one receipt with every other release of the burn in its tx", async () => {
     const burn = await endedUnread(
       [ID_1, ID_2],
       [release(TX_1, BLOCK, releaseOf(ID_1, usual), releaseOf(ID_2, usual))],
     )
-    await keepTx(burn, TX_1, ID_1, ID_2)
-    burn.l1.down.add("eth_getLogs")
+    await keepTx(burn, TX_1)
     burn.l1.calls.length = 0
     await runSession(burn)
     expect(outcomes(await burn.record())).toEqual([paidIn(TX_1), paidIn(TX_1)])
@@ -160,7 +179,7 @@ describe("an outcome a withdrawal ended without", () => {
     expect(outcomes(await burn.record())).toEqual([{ kind: "unknown" }, paidIn(TX_2)])
 
     // A tx it knows needs no search.
-    await keepTx(burn, TX_1, ID_1)
+    await keepTx(burn, TX_1)
     await runSession(burn)
     expect(outcomes(await burn.record())).toEqual([paidIn(TX_1), paidIn(TX_2)])
   })
@@ -182,7 +201,7 @@ describe("an outcome a withdrawal ended without", () => {
 
   it("is not taken from a tx that a reorg ran again without the release", async () => {
     const burn = await endedUnread()
-    await keepTx(burn, TX_1, ID_1)
+    await keepTx(burn, TX_1)
     burn.l1.txs.splice(0, 1, release(TX_1, BLOCK, [paid]), release(TX_2, LATER, recovery(ID_1)))
     await runSession(burn)
     expect(outcomes(await burn.record())).toEqual([recoveredIn(TX_2)])
@@ -190,6 +209,11 @@ describe("an outcome a withdrawal ended without", () => {
 
   it.each<[string, string, Partial<WithdrawalBurnFields>]>([
     ["the subsidy that also paid the recipient is known", "subsidy", {}],
+    [
+      "that subsidy is known, of a burn dated only by its rebuild",
+      "subsidy",
+      { rebuilt: true, startTimeEstimated: true },
+    ],
     [
       "its receipt can be read, of a burn whose executor the wallet does not know",
       "eth_getTransactionReceipt",
@@ -317,13 +341,43 @@ describe("an outcome a withdrawal ended without", () => {
     expect(await (await burn.open()).record()).toEqual(ended)
   })
 
-  it("is not looked for a week after the withdrawal ended", async () => {
+  it("is still looked for just before its limit", async () => {
     const burn = await endedUnread()
-    const { clock, l1, record } = burn
-    clock.now += 7 * DAY_MS
-    l1.calls.length = 0
+    burn.clock.now = (await burn.record()).endTime! + OUTCOMES_READ_FOR_MS - 1
     await runSession(burn)
-    expect(l1.calls).toEqual([])
-    expect(outcomes(await record())).toEqual([{ kind: "unknown" }])
+    expect(outcomes(await burn.record())).toEqual([paidIn(TX_1)])
+  })
+
+  it.each<[string, () => Promise<Burn>]>([
+    [
+      "at its limit",
+      async () => {
+        const burn = await endedUnread()
+        burn.clock.now = (await burn.record()).endTime! + OUTCOMES_READ_FOR_MS
+        return burn
+      },
+    ],
+    [
+      "where its release was read, and does not say what it paid",
+      async () => {
+        const unreadable = release(TX_1, BLOCK, releaseOf(ID_1, [...usual].reverse()))
+        const burn = await burnOf([ID_1], [unreadable])
+        await burn.pass()
+        expect(outcomes(await burn.record())).toEqual([{ kind: "unknown", ...placedIn(TX_1) }])
+        burn.l1.txs.splice(0, 1, release(TX_1, BLOCK, releaseOf(ID_1, usual)))
+        return burn
+      },
+    ],
+    [
+      "where the search it ended on had no better bound than a later one",
+      () => endedUnread(undefined, undefined, { rebuilt: true, startTimeEstimated: true }),
+    ],
+  ])("is not looked for %s", async (_, end) => {
+    const burn = await end()
+    const ended = await burn.record()
+    burn.l1.calls.length = 0
+    await runSession(burn, await burn.open())
+    expect(burn.l1.calls).toEqual([])
+    expect(await (await burn.open()).record()).toEqual(ended)
   })
 })

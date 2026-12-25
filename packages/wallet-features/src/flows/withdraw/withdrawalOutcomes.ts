@@ -21,22 +21,30 @@ import {
 } from "@obsidion/front-core/headless"
 
 /**
- * How long after its end a withdrawal's outcomes are still read: the 50,000 blocks the release
- * search looks back over where it has no start of its own, so its release is always in reach.
+ * How long after its end a withdrawal's outcomes are still read: about as far as the release search
+ * looks back. A release past that look-back is read only from a tx its message names.
  */
-const OUTCOMES_READ_FOR_MS = 7 * 24 * 60 * 60 * 1000
+export const OUTCOMES_READ_FOR_MS = 7 * 24 * 60 * 60 * 1000
 
 /** Withdrawals read in one run, so a long history costs a run no more than a short one. */
 const READ_PER_RUN = 4
 
-/** Its release's receipt was never read. One an escrow took holds no outcome to read. */
-const unread = ({ released, outcome }: WithdrawalMessage) =>
-  released && outcome?.kind === "unknown" && !outcome.releasedIn
-
-const awaitsOutcome = (record: WithdrawalRecord) =>
-  (record.phase === "done" || record.phase === "recovered") &&
-  !withdrawalRecipients(record).viaEscrow &&
-  withdrawalMessages(record).some(unread)
+/**
+ * The messages whose release's receipt was never read. A burn dated only by the rebuild that found
+ * it settled on the same search a later read makes, so without a tx to look at it has none. Nor
+ * has one an escrow took: its release holds no outcome.
+ */
+function unread(record: WithdrawalRecord): WithdrawalMessage[] {
+  const ended = record.phase === "done" || record.phase === "recovered"
+  if (!ended || withdrawalRecipients(record).viaEscrow) return []
+  return withdrawalMessages(record).filter(
+    ({ released, outcome }) =>
+      released &&
+      outcome?.kind === "unknown" &&
+      !outcome.releasedIn &&
+      (outcome.l1TxHash || !record.startTimeEstimated),
+  )
+}
 
 export interface WithdrawalOutcomesDeps {
   /** The database `store` is in. */
@@ -54,7 +62,7 @@ export interface WithdrawalOutcomesDeps {
 export function withdrawalOutcomes({ db, store, rails, now }: WithdrawalOutcomesDeps): Task {
   const waiting = derived([store.list], ({ records }) =>
     records
-      .filter(awaitsOutcome)
+      .filter((record) => unread(record).length)
       .map((record) => record.localId)
       .join(),
   )
@@ -70,12 +78,11 @@ export function withdrawalOutcomes({ db, store, rails, now }: WithdrawalOutcomes
       const since = now() - OUTCOMES_READ_FOR_MS
       const due = store.list
         .get()
-        .records.filter((record) => awaitsOutcome(record) && (record.endTime ?? 0) > since)
+        .records.filter((record) => (record.endTime ?? 0) > since && unread(record).length)
         .slice(0, READ_PER_RUN)
 
       const read = async (record: WithdrawalRecord) => {
-        const messages = withdrawalMessages(record).filter(unread)
-        const { spent, gasDelivered } = await readReleases(rails, record, messages)
+        const { spent, gasDelivered } = await readReleases(rails, record, unread(record))
         const found = spent.filter(({ outcome }) => outcome.l1TxHash)
         await db.write(async (w) => {
           let saved: WithdrawalRecord | undefined
