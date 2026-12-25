@@ -6,7 +6,6 @@ import {
   type WithdrawalBurnFields,
 } from "../../../src/engine/withdrawals/withdrawalRecord"
 import {
-  isDemotable,
   withdrawalTransition,
   type WithdrawalEvent,
 } from "../../../src/engine/withdrawals/withdrawalTransition"
@@ -328,10 +327,5 @@ describe("withdrawalTransition: what each event writes", () => {
     ).toBe("3")
     const undeployed = { ...record("done") }
     expect(withdrawalTransition(undeployed, { type: "executorMigrated" }, NOW)?.version).toBe(2)
-  })
-
-  it("only a mined, unreleased, unfailed record is demotable", () => {
-    const demotable = Object.keys(states).filter((state) => isDemotable(record(state)))
-    expect(demotable).toEqual(["l2_mined", "awaiting_proven", "finalizing_l1", "demoted@1"])
   })
 })

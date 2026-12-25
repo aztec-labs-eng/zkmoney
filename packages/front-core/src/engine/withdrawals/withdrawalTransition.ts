@@ -80,7 +80,7 @@ export type WithdrawalEvent =
 const SETTLED_PHASES: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>(["done", "recovered"])
 
 /** What a reorg can still undo: a mined burn L1 released no part of. */
-export function isDemotable(record: Pick<WithdrawalRecord, "phase" | "messages">): boolean {
+function isDemotable(record: Pick<WithdrawalRecord, "phase" | "messages">): boolean {
   const { phase } = record
   if (RELEASED_PHASES.has(phase) || phase === "failed" || phase === "submitting") return false
   return !withdrawalMessages(record).some((m) => m.released)
