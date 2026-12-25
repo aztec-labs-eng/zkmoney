@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest"
 import { formatUnits, type Hex } from "viem"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import {
+  canBuildRelease,
   canRecoverStablecoinPayout,
   canSelfFinalizeWithdrawal,
   releaseTarget,
@@ -118,10 +119,13 @@ describe("releaseTarget", () => {
   })
 
   it("is a message of a link's burn only where it kept its request", () => {
-    const link = { source: "paylink" } as const
     const kept = message(ID_2, { finalizationRequest: "0xfeed" })
-    expect(releaseTarget(burn([message(ID_1), kept], link))?.withdrawalId).toBe(ID_2)
-    expect(releaseTarget(burn([message(ID_1), message(ID_2)], link))).toBeUndefined()
+    const some = burn([message(ID_1), kept], { source: "paylink" })
+    expect(canBuildRelease(some)).toBe(true)
+    expect(releaseTarget(some)?.withdrawalId).toBe(ID_2)
+    const none = burn([message(ID_1), message(ID_2)], { source: "paylink" })
+    expect(canBuildRelease(none)).toBe(false)
+    expect(releaseTarget(none)).toBeUndefined()
   })
 })
 
