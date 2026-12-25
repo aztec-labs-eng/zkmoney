@@ -2,6 +2,7 @@
 // A move whose burn a node answers dropped, as one does for any tx it does not hold: the device
 // that made it keeps the move moving, and claims its deposit once the burn lands.
 import { describe, expect, it } from "vitest"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxInFlightError } from "@obsidion/core/errors"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import type { Hex } from "viem"
@@ -69,16 +70,18 @@ async function sentMove(kind: keyof typeof MOVES = "in") {
   const step = withdrawalStepper(
     world.withdrawals,
     {
+      db: world.db,
       node,
       live: memoryStore<ReadonlySet<string>>(new Set()).readonly,
       // The fake L2 token is no field element; only the fake ids read it.
       deployment: { portal: SKY_HOLDING.base.portal as Hex, l2Token: `0x${"0b".repeat(32)}` },
       withdrawalIds: (async () => [
-        { withdrawalId: { toString: () => burn?.withdrawalId } },
+        { withdrawalId: { toString: () => burn?.withdrawalId }, messageHash: Fr.ONE },
       ]) as never,
       finalizationReader: {
         isSpent: async () => false,
-        resolveL1TxHash: async () => undefined,
+        spentMany: async () => [],
+        releasesOf: async () => [],
       },
     },
     () => world.clock.now,
@@ -133,7 +136,7 @@ describe("a move whose burn a node answered dropped", () => {
     land()
     await step()
     const [burn] = (await world.account.moveBurns(SKY_HOLDING.base, "skyEscrow")).burns
-    const mined = { blockNumber: 7, withdrawalId: burn?.withdrawalId }
+    const mined = { blockNumber: 7, messages: [{ withdrawalId: burn?.withdrawalId }] }
     expect(await world.withdrawals.get(localId)).toMatchObject(mined)
     expect(await world.replay()).toMatchObject({ written: 1 })
     await runRoute(world, move, { assets: 97n, deposit: 90n })

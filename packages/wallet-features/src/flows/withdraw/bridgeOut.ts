@@ -5,6 +5,7 @@ import {
   WalletError,
   deriveSwapEscrowRecoverySalt,
   type WithdrawalProvenance,
+  type WithdrawalBurnFields,
   type WithdrawalRecord,
   accountKitOf,
   type Chain,
@@ -57,7 +58,7 @@ type BridgeLegArgs = BridgeOutChoice & {
 }
 
 interface BridgeLeg {
-  record: Partial<WithdrawalRecord>
+  record: Partial<WithdrawalBurnFields>
   escrow: NonNullable<WithdrawalOptions["escrow"]>
 }
 

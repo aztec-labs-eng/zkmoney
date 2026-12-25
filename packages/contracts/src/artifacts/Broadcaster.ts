@@ -96,6 +96,9 @@ export class BroadcasterContract extends ContractBase {
     /** broadcast_l1_operation_64k(target: struct, payout_token: struct, l1_calldata_bytes_len: integer, l1_calldata: array, condition: struct) */
     broadcast_l1_operation_64k: ((target: EthAddressLike, payout_token: EthAddressLike, l1_calldata_bytes_len: (bigint | number), l1_calldata: FieldLike[], condition: { kind: (bigint | number), token: EthAddressLike, recipient: EthAddressLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
+    /** broadcast_l1_operation_batch_2k(targets: array, payout_tokens: array, l1_calldata_bytes_lens: array, l1_calldatas: array, conditions: array, count: integer) */
+    broadcast_l1_operation_batch_2k: ((targets: EthAddressLike[], payout_tokens: EthAddressLike[], l1_calldata_bytes_lens: (bigint | number)[], l1_calldatas: FieldLike[][], conditions: { kind: (bigint | number), token: EthAddressLike, recipient: EthAddressLike }[], count: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
     /** broadcast_l1_operation_pair_2k(targets: array, payout_tokens: array, l1_calldata_bytes_lens: array, l1_calldatas: array, conditions: array) */
     broadcast_l1_operation_pair_2k: ((targets: EthAddressLike[], payout_tokens: EthAddressLike[], l1_calldata_bytes_lens: (bigint | number)[], l1_calldatas: FieldLike[][], conditions: { kind: (bigint | number), token: EthAddressLike, recipient: EthAddressLike }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 

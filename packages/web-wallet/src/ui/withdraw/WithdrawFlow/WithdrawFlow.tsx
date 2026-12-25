@@ -90,7 +90,6 @@ import type {
   WithdrawContext,
   WithdrawStep,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
-import { bridgeOutDecimals } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import { verdictFromFacts } from "@obsidion/wallet-features/addressFacts"
 import { useAddressFacts } from "@obsidion/wallet-features/flows/useAddressFacts"
@@ -149,6 +148,7 @@ import type { WithdrawInputs } from "@obsidion/wallet-features/flows/withdraw/wi
 import { withdrawVerifiedCeiling } from "@obsidion/wallet-features/flows/withdrawVerified"
 import { RecipientCoinBalance } from "../RecipientCoinBalance/RecipientCoinBalance"
 import { SpeedCards } from "./SpeedCards/SpeedCards"
+import { selectWithdrawalCompletion } from "@obsidion/wallet-features/flows/withdraw/withdrawalReleases"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
 import brandCopy from "../../parts/brand/brand.copy"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
@@ -574,8 +574,8 @@ export function WithdrawFlow({
           operation="withdrawal"
           problem={v.problem}
           maximum={
-            maxAmount && v.max?.status === "available" && v.max.bound !== "protocol-ceiling"
-              ? usdFigureGrouped(maxAmount)
+            v.noticeMaxAtomic !== undefined
+              ? usdFigureGrouped(formatUnits(v.noticeMaxAtomic, DEFAULT_DECIMALS))
               : undefined
           }
           onUseMaximum={maxAmount ? flow.max : undefined}
@@ -1320,14 +1320,14 @@ export function WithdrawFlow({
     const phase = record?.phase
     // From the burn's start until the prompt is answered: the build is brief and the prompt follows.
     const prompted = (stage === "building" || stage === "proving") && s.signing
-    const view: WithdrawView =
-      phase === "done"
-        ? "done"
-        : phase === "failed" || phase === "recoverable"
-        ? "failed"
-        : prompted || !record?.l2TxHash || phase === "submitting"
-        ? "burning"
-        : "releasing"
+    const completion = selectWithdrawalCompletion(record, p)
+    const view: WithdrawView = completion.ended
+      ? "done"
+      : phase === "failed" || phase === "recoverable"
+      ? "failed"
+      : prompted || !record?.l2TxHash || phase === "submitting"
+      ? "burning"
+      : "releasing"
     const failed = phase === "failed"
     // Released, a bridge-out's leg is what is left; its pill counts that leg alone.
     const bridging = phase === "bridging"
@@ -1346,41 +1346,20 @@ export function WithdrawFlow({
     )
     const landed = (atomic: bigint, decimals: number) =>
       fmt(copy.done.coin, { received: shownAmount(atomic, decimals, p.coin), coin: sentLabel })
-    // Exact on a plain withdrawal or a filled bridge; else the quote's estimate.
-    const filled = record?.bridgeOut?.filledAmount
+    const about = (amount: string) => fmt(sendCopy.arrived.approx, { amount })
     const quoted = landed(p.receivedAtomic, p.receivedDecimals)
-    const exact =
-      p.route.kind === "direct"
-        ? quoted
-        : filled !== undefined && p.route.kind === "bridge"
-        ? landed(
-            BigInt(filled),
-            bridgeOutDecimals(p.route.choice.token, p.route.choice.chain.chainId),
-          )
-        : undefined
-    const estimate =
-      p.route.kind === "direct" ? quoted : fmt(sendCopy.arrived.approx, { amount: quoted })
-    const gasFigure =
-      p.gasAtomic > 0n ? usdFigure(formatUnits(p.gasAtomic, DEFAULT_DECIMALS)) : undefined
-    const delivered = record?.stablecoinPayout?.gasDelivered
-    // A skipped gas share arrived on the route, so the quote undercounts it.
-    const arrived =
-      delivered === "0" && record?.receivedAmount !== undefined
-        ? landed(BigInt(record.receivedAmount), p.receivedDecimals)
-        : undefined
-    const doneLine = (amount: string) =>
-      !gasFigure
-        ? fmt(copy.done.body, { amount, name: to, chain })
-        : delivered === undefined
-        ? fmt(copy.done.bodyGas, { amount, name: to, chain, gas: gasFigure })
-        : delivered === "0"
-        ? fmt(copy.done.bodyGasSkipped, { amount, name: to, chain, coin: sentLabel })
-        : fmt(copy.done.bodyGasDelivered, {
-            amount,
-            name: to,
-            chain,
-            gas: shownAmount(BigInt(delivered), 18, "ETH"),
-          })
+    const estimate = p.route.kind === "direct" ? quoted : about(quoted)
+    const gasFigure = usdFigure(formatUnits(p.gasAtomic, DEFAULT_DECIMALS))
+    const doneLine = () => {
+      const { recovered, estimated, gas } = completion
+      if (recovered) return copy.done.recovered[recovered]
+      const figure = landed(completion.atomic, completion.decimals)
+      const arrival = { amount: estimated ? about(figure) : figure, name: to, chain }
+      if (gas === undefined) return fmt(copy.done.body, arrival)
+      if (gas === "quoted") return fmt(copy.done.bodyGas, { ...arrival, gas: gasFigure })
+      if (gas === "skipped") return fmt(copy.done.bodyGasSkipped, { ...arrival, coin: sentLabel })
+      return fmt(copy.done.bodyGasDelivered, { ...arrival, gas: shownAmount(gas, 18, "ETH") })
+    }
     const blocks: RingStageBlock[] = [
       {
         key: "burning",
@@ -1401,9 +1380,10 @@ export function WithdrawFlow({
         title: donation
           ? fmt(copy.status.donating, { title: payee })
           : fmt(bridging ? copy.status.bridging : copy.status.releasing, { chain }),
-        line: gasFigure
-          ? fmt(copy.status.onItsWayGas, { amount: estimate, name: to, gas: gasFigure })
-          : fmt(copy.status.onItsWay, { amount: estimate, name: to }),
+        line:
+          p.gasAtomic > 0n
+            ? fmt(copy.status.onItsWayGas, { amount: estimate, name: to, gas: gasFigure })
+            : fmt(copy.status.onItsWay, { amount: estimate, name: to }),
         note: donationLine ?? copy.status.note,
         button: { label: sendCopy.arrived.close, onClick: flow.close },
       },
@@ -1412,7 +1392,7 @@ export function WithdrawFlow({
         title: donation
           ? fmt(copy.done.donated, { amount: dollars(p.receivedAtomic), title: payee })
           : fmt(sendCopy.arrived.sentTitle, { amount: sentDai }),
-        line: donationLine ?? doneLine(arrived ?? exact ?? estimate),
+        line: donationLine ?? doneLine(),
         // Linked only while shown; a hidden block only reserves space.
         note: fmtNodes(copy.done.note, {
           activity:

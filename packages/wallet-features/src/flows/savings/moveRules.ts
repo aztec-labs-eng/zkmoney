@@ -89,7 +89,7 @@ function figuresOf(input: SavingsMoveInput) {
   // MAX moving in stops at Main's withdrawal limit; moving out, at the per-burn share maximum.
   const maxValue =
     direction === "in"
-      ? withdrawalMaxAtomic(available ?? 0n, input.mainCap) ?? 0n
+      ? withdrawalMaxAtomic(available ?? 0n, input.mainCap)
       : position && worth !== undefined && maxShares !== undefined && position.shares > 0n
       ? (worth * maxShares) / position.shares
       : available ?? 0n

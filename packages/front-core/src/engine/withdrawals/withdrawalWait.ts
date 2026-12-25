@@ -6,6 +6,7 @@ import {
   canSelfExecuteSwap,
   canSelfFinalizeWithdrawal,
   isWithdrawalDelayed,
+  releaseSent,
 } from "../../core/services/bridge/withdrawalPhases"
 
 /**
@@ -29,6 +30,8 @@ export interface WithdrawalWait {
   bridgeRefund: boolean
   /** The record holds the leg a recovery needs. */
   recoverable: boolean
+  /** All it waits for is a release the user sent, whose receipt says it succeeded. */
+  releaseSent: boolean
 }
 
 /** `now` is the page clock's time, ms epoch, which each read's deadline is measured against. */
@@ -42,5 +45,6 @@ export function withdrawalWait(record: WithdrawalRecord, now: number): Withdrawa
     output: withdrawalOutput(record),
     bridgeRefund: isBridgeRefund(record),
     recoverable: !!escrowLeg(record),
+    releaseSent: releaseSent(record),
   }
 }

@@ -17,6 +17,7 @@
  * missing row or a failed check throws wherever the numbers are used; the fix is to re-measure
  * (CLAIMFPC_GAS_REPORT=1, the sdk fpc suites) and correct the model, never to guess.
  */
+import { MAX_L1_OPERATIONS_PER_BATCH } from "@obsidion/app-client/broadcaster_calls.js"
 import {
   authorizeIntentsEffects,
   firstDepositTxGas,
@@ -25,6 +26,7 @@ import {
   noticeboardPostEffects,
   mergeEffects,
   operationAvmExecutionGas,
+  operationBatchMarginal,
   operationBroadcastMarginal,
   paylinkClaimTxGas,
   privateSideEffectGas,
@@ -40,6 +42,7 @@ import {
   worstGiftVoucherMarginal,
   worstPublishDaMarginal,
   worstTransferMarginal,
+  worstWithdrawBatchMarginal,
   worstWithdrawMarginal,
   MAX_WITHDRAWAL_RECOVERY_CHUNKS,
 } from "./claimFpcGasModel.js"
@@ -221,6 +224,14 @@ export function deriveClaimFpcGasBudgets(
     mAuth,
     mWithdraw,
     mL1Operation,
+    mPublishDa,
+  )
+  // The largest withdrawal, which only an open policy sponsors: no entry of its own is returned.
+  covers(
+    "sponsor[authorize_intents,oxide_token.withdraw_batch,broadcaster.broadcast_l1_operation_batch_2k,oxide_token.publish_da]",
+    mAuth,
+    worstWithdrawBatchMarginal(MAX_L1_OPERATIONS_PER_BATCH),
+    operationBatchMarginal(bareOperation, MAX_L1_OPERATIONS_PER_BATCH, base, operationDa),
     mPublishDa,
   )
   covers(

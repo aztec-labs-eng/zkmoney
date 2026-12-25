@@ -329,7 +329,10 @@ export function createPageChain<E>(
     withdrawalRails: keyedService(
       "withdrawalRails",
       { retry: "manual" },
-      async (_args, _inputs, signal) => trackerRails(client(), await tuple.read(signal), bridgeOut),
+      async (_args, _inputs, signal) =>
+        trackerRails(client(), await tuple.read(signal), bridgeOut, (executor) =>
+          reads.executorSubsidyAt(executor).read(),
+        ),
     ),
     ...withdrawalReads(client, query),
     activeWithdrawalExecutor: query<[], WithdrawalExecutor>("activeWithdrawalExecutor", {

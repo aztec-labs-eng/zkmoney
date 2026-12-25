@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
+import { CLOCK_SKEW_MARGIN_MS, MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { createOperations } from "../../../src/engine/operations/operations"
@@ -10,6 +11,12 @@ import {
   type OperationEvent,
   type OperationRecord,
 } from "../../../src/engine/operations/operationTransition"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
+import { createWithdrawals } from "../../../src/engine/withdrawals/withdrawals"
+import { withdrawalMayLand } from "../../../src/engine/withdrawals/withdrawalTracker"
 
 const hash = `0x${"11".repeat(32)}`
 const DAY = 24 * 60 * 60 * 1000
@@ -311,6 +318,103 @@ describe("the operations store", () => {
       pending: "sent",
       unreachable: "sent",
       owned: "sent",
+    })
+  })
+
+  describe("a withdrawal's sent operation", () => {
+    const SENT_AT = 1_000
+    const withdrawalId = `0x${"1d".repeat(32)}` as const
+    const EXPIRY = SENT_AT + MAX_TX_LIFETIME_MS + CLOCK_SKEW_MARGIN_MS
+    const dropped = { status: TxStatus.DROPPED }
+    const included = { status: TxStatus.CHECKPOINTED, blockNumber: 7 }
+    const reverted = { ...included, executionResult: TxExecutionResult.REVERTED }
+
+    /** An operation its flow let go of once its burn was sent, and a pass that reads `receipt`. */
+    async function sentBurn(over: Partial<WithdrawalBurnFields> = {}) {
+      const backend = memoryBackend()
+      const db = openDatabase(backend)
+      const now = () => SENT_AT
+      const withdrawals = createWithdrawals({ db, now })
+      const operations = createOperations({
+        db,
+        now,
+        mayLand: (op, receipt, askedAt) => withdrawalMayLand(withdrawals, op, receipt, askedAt),
+      })
+      await operations.begin(record({ flow: "withdraw" }), SENT_AT)
+      await operations.apply("op", { type: "sent", txHash: hash })
+      operations.release("op")
+      const burn = withdrawalRecord({
+        localId: "w1",
+        operationId: "op",
+        networkId: "0xnet",
+        phase: "submitting",
+        l2TxHash: hash as `0x${string}`,
+        recipient: "0x1234567890abcdef1234567890abcdef12345678",
+        recipientProvenance: "saved-recipient",
+        amount: "25",
+        tokenSymbol: "DAI",
+        startTime: SENT_AT,
+        ...over,
+      })
+      await withdrawals.create(burn)
+      const pass = async (receipt: object, at: number) => {
+        await operations.resolveSent({ getTxReceipt: async () => receipt as never }, at)
+        return operations.view.get().records[0]
+      }
+      const seen = { l2TxHash: burn.l2TxHash, reorgEpoch: undefined }
+      /** The burn's flow named its one message as it sent it. */
+      const bind = () =>
+        withdrawals.apply("w1", { type: "bound", identities: [{ withdrawalId }], ...seen })
+      return { backend, withdrawals, seen, bind, pass }
+    }
+
+    it("waits on a dropped answer, then settles once its burn is included", async () => {
+      const { pass } = await sentBurn()
+      expect(await pass(dropped, EXPIRY)).toMatchObject({ state: "sent", txHash: hash })
+      expect(await pass(included, EXPIRY + 1)).toMatchObject({ state: "settled", txHash: hash })
+    })
+
+    it.each<[string, Partial<WithdrawalBurnFields>, object, number]>([
+      ["its burn can no longer land", {}, dropped, EXPIRY + 1],
+      ["its burn's inclusion reverted", {}, reverted, SENT_AT],
+      ["the record failed", { phase: "failed" }, dropped, SENT_AT],
+      ["it paid for a link", { source: "paylink" }, dropped, SENT_AT],
+      ["it funded a backup", { intent: "backup" }, dropped, SENT_AT],
+      ["another operation sent the burn", { operationId: "other" }, dropped, SENT_AT],
+    ])("fails once %s", async (_case, over, receipt, at) => {
+      const { pass } = await sentBurn(over)
+      expect(await pass(receipt, at)).toMatchObject({ state: "failed", cause: "dropped" })
+    })
+
+    it.each<[string, Partial<WithdrawalBurnFields>]>([
+      ["to its recipient", {}],
+      ["for a link", { source: "paylink" }],
+    ])("waits for L1 to settle an expired burn %s, and fails with its record", async (_, over) => {
+      const { bind, pass, withdrawals, seen } = await sentBurn(over)
+      await bind()
+      expect(await pass(dropped, EXPIRY + 1)).toMatchObject({ state: "sent", txHash: hash })
+      const failure = { code: "withdrawal.dropped" } as const
+      await withdrawals.apply("w1", { type: "submissionFailed", failure, ...seen })
+      expect(await pass(dropped, EXPIRY + 1)).toMatchObject({ state: "failed", cause: "dropped" })
+    })
+
+    it.each([
+      ["dropped", dropped],
+      ["reverted", reverted],
+    ])("never fails a burn L1 released, though a node answers it %s", async (_, receipt) => {
+      const { bind, pass, withdrawals, seen } = await sentBurn()
+      await bind()
+      await withdrawals.apply("w1", { type: "messageReleased", withdrawalId, ...seen })
+      expect(await pass(receipt, EXPIRY + 1)).toMatchObject({ state: "sent", txHash: hash })
+      expect(await pass(included, EXPIRY + 1)).toMatchObject({ state: "settled", txHash: hash })
+    })
+
+    it("is left as it is while its withdrawal cannot be read", async () => {
+      const { backend, pass } = await sentBurn()
+      backend.failing.reads = true
+      expect(await pass(dropped, EXPIRY + 1)).toMatchObject({ state: "sent", txHash: hash })
+      backend.failing.reads = false
+      expect(await pass(dropped, EXPIRY + 1)).toMatchObject({ state: "failed" })
     })
   })
 

@@ -15,7 +15,7 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
 import { TxHash } from "@aztec-labs/aztec.js/tx"
-import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
+import { formatUnits, getAddress, parseUnits, type Address } from "viem"
 import type { Network } from "@obsidion/sdk"
 import {
   type AddressScreener,
@@ -57,6 +57,7 @@ import {
   readPaylinkNote,
   recordBurnDuration,
   refundRuns,
+  refusedOnSend,
   registrationBroadcastCalls,
   reportPaylinkClaims,
   type CheckpointedTip,
@@ -75,6 +76,7 @@ import {
   withdrawalAmounts,
   withdrawalExecutorFee,
   withdrawalRecipients,
+  withdrawalRecord,
   type WithdrawalRecord,
   within,
   type Write,
@@ -128,6 +130,7 @@ import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
 import { runLinkBurn } from "./linkBurn"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import {
+  burnChain,
   burnPayout,
   currentDeployment,
   payoutOptions,
@@ -1375,7 +1378,7 @@ async function seedRegistrationBurn(
   const tuple = await deps.session.page.chain.oxideTuple.read()
   const localId = newWithdrawalLocalId(deps.session.page.now())
   const startTime = deps.session.page.now()
-  await store.create({
+  const seed = withdrawalRecord({
     localId,
     operationId,
     networkId: deps.wallet.networkId,
@@ -1397,6 +1400,7 @@ async function seedRegistrationBurn(
     startTime,
     deployment: await currentDeployment(tuple, "stablecoin"),
   })
+  await store.create(seed)
   // The claim's own write sends the operation.
   const submission = trackWithdrawalSubmission(
     deps.session.page.prover.progress,
@@ -1405,7 +1409,7 @@ async function seedRegistrationBurn(
     operationId,
   )
   return {
-    /** Saves the burn's hash and its finalization request on its record; rejects when they did not persist. */
+    /** Saves the burn's hash and what names its withdrawal on its record; rejects when they did not persist. */
     stamp: (hash: string, w?: Write, tx?: BurnTx) => submission.stampIn(hash, w, tx),
     /**
      * After a failed send: the burn's hash when the batch was broadcast and not seen failing, so
@@ -1413,7 +1417,11 @@ async function seedRegistrationBurn(
      */
     async recover(err: unknown): Promise<string | null> {
       try {
-        const pending = await submission.recover(deps.wallet.node, deps.session.page.now())
+        const seen = await submission.seen()
+        const chain = burnChain(deps.session, deps.wallet.node)
+        const pending = refusedOnSend(err)
+          ? null
+          : await submission.recover(chain, deps.session.page.now())
         const broadcast = pending && (pending.l2TxHash ?? submission.txHash)
         if (pending && broadcast) {
           void deps.session.wake(deps.session.withdrawalTracker)
@@ -1422,8 +1430,9 @@ async function seedRegistrationBurn(
         if (flowCancelled(deps.session.page.platform)(err)) {
           await bestEffort("unknown", store.remove(localId))
         } else {
-          const failed = { phase: "failed", failure: withdrawalFailure(err) } as const
-          await bestEffort("unknown", store.apply(localId, { type: "patch", fields: failed }))
+          const failure = withdrawalFailure(err)
+          const failed = { type: "submissionFailed", failure, ...seen } as const
+          await bestEffort("unknown", store.apply(localId, failed))
         }
         return null
       } finally {
@@ -1437,6 +1446,7 @@ async function seedRegistrationBurn(
       await bestEffort(
         "storage.unavailable",
         (async () => {
+          const { reorgEpoch } = await submission.seen()
           const receipt = await bestEffort(
             "unknown",
             deps.wallet.node.getTxReceipt(TxHash.fromString(txHash)),
@@ -1446,15 +1456,11 @@ async function seedRegistrationBurn(
               type: "mined",
               l2TxHash: txHash,
               blockNumber: receipt.blockNumber,
+              reorgEpoch,
               rawAmount: slice.amount.toString(),
               relayerTip: slice.relayerTip.toString(),
             })
             void recordBurnDuration(deps.session.burnDurations, durationMs)
-          } else {
-            await store.apply(localId, {
-              type: "patch",
-              fields: { phase: "submitting", l2TxHash: txHash as Hex },
-            })
           }
           void deps.session.wake(deps.session.withdrawalTracker)
         })(),

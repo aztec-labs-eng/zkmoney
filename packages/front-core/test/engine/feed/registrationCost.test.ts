@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest"
 import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
 import { registrationCost } from "../../../src/engine/feed/feedRules"
 
 const cents = (n: bigint) => (n * 10n ** 16n).toString()
 
 // A ticket signup: 0.85 burned, 0.65 reached the address, its 0.50 fee swept and 0.15 came back.
-const burn = {
+const burn = withdrawalRecord({
   localId: "wdraw_registration_a1",
   intent: "registration",
   phase: "finalizing_l1",
@@ -16,7 +20,7 @@ const burn = {
   relayerTip: cents(10n),
   withdrawalFee: cents(10n),
   tokenDecimals: 18,
-} as WithdrawalRecord
+} as WithdrawalBurnFields)
 const sweep = { inboxIndex: "1", sweepTxHash: "0x01", netAmount: cents(15n), fee: cents(50n) }
 const swept = {
   sipaAddress: "0x000000000000000000000000000000000000d0d0",

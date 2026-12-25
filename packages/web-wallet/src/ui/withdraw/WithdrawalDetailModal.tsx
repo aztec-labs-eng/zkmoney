@@ -3,23 +3,34 @@
  * card whose Status row names the leg the tracker is on and flips to Paid when the L1 release
  * lands, or, for a backup passkey funding whose attempt stopped, names its recovery instead. A
  * backup passkey fee leads with the fee and any hold, and folds the chain facts away. The sheet
- * stays open on the live store row, so the status updates as phases advance.
+ * stays open on the live store row, so the status updates as phases advance. A burn that sent L1
+ * several messages lists what became of each release in a card of its own.
  *
  * The re-check and the exit it offers are the row's own, handed back so one owner drives the chain
  * watcher and the exit handoff.
  */
+import { Fragment } from "react"
 import {
+  releaseSent,
   swapWithdrawalAmounts,
   withdrawalOutput,
   withdrawalAmounts,
+  withdrawalMessages,
   type BackupFee,
   type FundingRecovery,
+  type WithdrawalMessageFields,
   type WithdrawalRecord,
   withdrawalWait,
 } from "@obsidion/front-core"
 import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
+import {
+  releaseRows,
+  releaseTxs,
+  selectWithdrawalBreakdown,
+  type ReleaseState,
+} from "@obsidion/wallet-features/flows/withdraw/withdrawalReleases"
 import { displayTokenSymbol } from "@obsidion/core/constants"
-import { formatUnits } from "viem"
+import { formatUnits, type Hex } from "viem"
 import {
   GradientText,
   Icon,
@@ -69,6 +80,14 @@ const PHASE_BADGE: Record<WithdrawalRecord["phase"], StatusBadgeStyle> = {
   failed: "failed",
 }
 
+/** `released` draws no check: nothing says the recipient was paid. */
+const RELEASE_BADGE: Record<ReleaseState, StatusBadgeStyle> = {
+  releasing: PHASE_BADGE.finalizing_l1,
+  released: "cancelled",
+  paid: PHASE_BADGE.done,
+  recovered: PHASE_BADGE.recovered,
+}
+
 /** The phases a withdrawal spends releasing its burn on Ethereum. */
 const RELEASING_PHASES: ReadonlySet<WithdrawalRecord["phase"]> = new Set([
   "l2_mined",
@@ -79,8 +98,9 @@ const RELEASING_PHASES: ReadonlySet<WithdrawalRecord["phase"]> = new Set([
 export function withdrawalStatus(
   record: Pick<
     WithdrawalRecord,
-    "phase" | "l2TxHash" | "finalizeTxHash" | "swapExecuteTxHash" | "recoveryTxHash" | "bridgeOut"
-  >,
+    "phase" | "l2TxHash" | "swapExecuteTxHash" | "recoveryTxHash" | "bridgeOut"
+  > &
+    Partial<WithdrawalMessageFields>,
 ): {
   label: string
   badge: StatusBadgeStyle
@@ -92,7 +112,8 @@ export function withdrawalStatus(
   if (record.phase === "submitting" && !record.l2TxHash) {
     return { ...status, label: WITHDRAWAL_PHASE_COPY.submitting.proving ?? status.label }
   }
-  if (record.phase === "finalizing_l1" && record.finalizeTxHash) {
+  const { phase, messages } = record
+  if (phase === "finalizing_l1" && messages && releaseSent({ messages })) {
     return { ...status, label: copy.waiting.finalization }
   }
   // The shared table names Ethereum; a bridge-out is released toward its destination.
@@ -176,7 +197,12 @@ export function WithdrawalDetailModal({
   const held = fee && backupHold(fee, record.tokenDecimals)
   const deposited = recovery?.deposited
   const recoveryTx = recovery?.recoveryTxHash
+  const [message, ...others] = withdrawalMessages(record)
+  // The txs of a burn's one release are facts of the withdrawal; several are listed on their own.
+  const txs = message && !others.length ? releaseTxs(message) : undefined
+  const releases = releaseRows(record)
   const amounts = withdrawalAmounts(record)
+  const breakdown = selectWithdrawalBreakdown(record, intent)
   const swap = swapWithdrawalAmounts(record)
   const output = withdrawalOutput(record)
   const swapOption = output ? withdrawalReceiveAsset(output) : undefined
@@ -197,20 +223,11 @@ export function WithdrawalDetailModal({
   const unpaid = record.phase === "failed" || record.phase === "recovered"
   // A migration's recipient is the new balance, which also pays the arrival's fee.
   const migration = intent === "migration" ? migrationAmounts(record) : undefined
-  // A registration's burn has no recipient to receive a net: the address it pays is swept for the
-  // name, so the sheet states what was sent and leaves the withdrawal arithmetic out.
-  const showBreakdown =
-    !swap &&
-    intent !== "migration" &&
-    intent !== "registration" &&
-    amounts.feeKnown &&
-    amounts.netAtomic > 0n &&
-    !unpaid
   const showMigration = migration && migration.netAtomic > 0n && !unpaid
   const showSwapFee = swap && swap.feeKnown && swap.swapInputAtomic > 0n && !unpaid
   const estimate = !unpaid ? swap?.estimate : undefined
   const { bridgeOut } = record
-  const recipientLabel = record.phase === "done" ? copy.recipientReceived : copy.recipientReceives
+  const swapLabel = record.phase === "done" ? copy.recipientReceived : copy.recipientReceives
   // A bridge-out's recipient is on the destination chain, so its own explorer shows it.
   const recipientUrl = bridgeOut
     ? originAddressUrl(bridgeOut.chainId, record.recipient)
@@ -290,15 +307,11 @@ export function WithdrawalDetailModal({
       </DepositFact>
     </>
   )
+  const l1TxFact = (label: string, hash?: Hex) =>
+    hash && <DepositHashFact label={label} hash={hash} url={l1TxUrl(hash)} />
   const hashFacts = (
     <>
-      {record.l1TxHash && (
-        <DepositHashFact
-          label={copy.facts.l1Tx}
-          hash={record.l1TxHash}
-          url={l1TxUrl(record.l1TxHash)}
-        />
-      )}
+      {l1TxFact(copy.facts.l1Tx, txs?.l1TxHash)}
       {recoveryTx && (
         <DepositHashFact
           label={backupFunding.recovery.recoveryTx}
@@ -306,13 +319,7 @@ export function WithdrawalDetailModal({
           url={l1TxUrl(recoveryTx)}
         />
       )}
-      {record.finalizeTxHash && (
-        <DepositHashFact
-          label={copy.facts.finalizationTx}
-          hash={record.finalizeTxHash}
-          url={l1TxUrl(record.finalizeTxHash)}
-        />
-      )}
+      {l1TxFact(copy.facts.finalizationTx, txs?.userTxHash)}
       {record.swapExecuteTxHash && (
         <DepositHashFact
           label={copy.facts.swapTx}
@@ -428,9 +435,9 @@ export function WithdrawalDetailModal({
                 </b>
               </DepositFact>
             )}
-            {showBreakdown && (
+            {breakdown && (
               <DepositFact label={copy.facts.fee}>
-                <b>-{usdFigure(amounts.feeDisplay)}</b>
+                <b>-{usdFigure(breakdown.fee)}</b>
               </DepositFact>
             )}
             {showMigration && (
@@ -449,12 +456,14 @@ export function WithdrawalDetailModal({
               </DepositFact>
             )}
             {hashFacts}
-            {showBreakdown && (
+            {breakdown && (
               <>
                 <hr className="ww-divider" />
-                <DepositFact label={recipientLabel}>
+                <DepositFact
+                  label={breakdown.received ? copy.recipientReceived : copy.recipientReceives}
+                >
                   <b>
-                    {tokenAmount(amounts.netDisplay)} {burnedSymbol}
+                    {tokenAmount(breakdown.net)} {burnedSymbol}
                   </b>
                 </DepositFact>
               </>
@@ -474,7 +483,7 @@ export function WithdrawalDetailModal({
                 <DepositFact
                   label={
                     !bridgeOut
-                      ? recipientLabel
+                      ? swapLabel
                       : bridgeOut.filledAmount
                       ? copy.recipientReceived
                       : copy.minimumReceived
@@ -489,6 +498,32 @@ export function WithdrawalDetailModal({
           </>
         )}
       </div>
+
+      {releases.length > 0 && (
+        <div className="ww-sheet__facts" data-testid="withdrawal-releases">
+          {releases.map((release, i) => (
+            <Fragment key={i}>
+              {i > 0 && <hr className="ww-divider" />}
+              <DepositFact label={release.amount}>
+                <DepositStatusValue
+                  label={release.status}
+                  badge={RELEASE_BADGE[release.state]}
+                  reason={release.payout}
+                />
+              </DepositFact>
+              {release.recoveredTo && (
+                <DepositFact label={copy.facts.recoveredTo}>
+                  <b>
+                    <L1AddressLabel address={release.recoveredTo} />
+                  </b>
+                </DepositFact>
+              )}
+              {l1TxFact(copy.facts.l1Tx, release.l1TxHash)}
+              {l1TxFact(copy.facts.finalizationTx, release.userTxHash)}
+            </Fragment>
+          ))}
+        </div>
+      )}
 
       {note && <p className="ww-sheet__note">{note}</p>}
       {onCheckAgain && (

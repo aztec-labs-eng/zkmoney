@@ -4,6 +4,10 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
 import { paylinkPh } from "../../../src/engine/paylinks/paylinkAnalytics"
 import {
   owePaylinkClaim,
@@ -26,8 +30,8 @@ const ROLLUP = "0x" + "ab".repeat(20)
 const SECRET = { toBuffer: () => new Uint8Array(32).fill(9) }
 const LINK = "0x" + "11".repeat(32)
 
-const record = (phase: WithdrawalRecord["phase"], patch: Partial<WithdrawalRecord> = {}) =>
-  ({
+const record = (phase: WithdrawalRecord["phase"], patch: Partial<WithdrawalBurnFields> = {}) =>
+  withdrawalRecord({
     localId: `wdraw_${phase}`,
     paylinkId: LINK,
     source: "paylink",
@@ -37,7 +41,7 @@ const record = (phase: WithdrawalRecord["phase"], patch: Partial<WithdrawalRecor
     rawAmount: "25000000000000000000",
     l2TxHash: "0x" + "0a".repeat(32),
     ...patch,
-  } as unknown as WithdrawalRecord)
+  } as unknown as WithdrawalBurnFields)
 
 const owe = (claims: OwedClaims, amount = 25n * 10n ** 18n) =>
   owePaylinkClaim(page, claims, LINK, {

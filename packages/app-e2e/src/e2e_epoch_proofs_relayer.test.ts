@@ -19,7 +19,7 @@ import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 900_000;
 
-// Under the test portal's transaction amount cap (`TX_AMOUNT_CAP` in `portal_factory.ts`).
+// Under the test portal's transaction amount cap (`TX_AMOUNT_CAP` in `portal_factory.ts`), and two withdrawals a case.
 const DEPOSIT_AMOUNT = 2_000n * 10n ** 18n;
 const WITHDRAW_AMOUNT = 500n * 10n ** 18n;
 // Clears the proof-submission gas of the epoch prefix at the stubbed feed by about 10x, so proving it is profitable.
@@ -93,17 +93,22 @@ describe('e2e_epoch_proofs_relayer', () => {
     await rollupSetup?.teardown();
   });
 
-  it(
-    'proves a tipped withdrawal early, and claims only the prover tip that pays for its gas',
-    async () => {
+  it.each([
+    { other: 'a tip below its gas', otherTip: TINY_PROVER_TIP },
+    { other: 'no tip', otherTip: 0n },
+  ])(
+    'proves a tipped withdrawal early beside one with $other, and claims only the prover tip that pays for its gas',
+    async ({ otherTip }) => {
+      const relayerBefore = await portal.getPublicTokenBalance(relayerAddress);
+      const portalBefore = await portal.getPortalBalance();
       const provenBefore = await rollupSetup.rollup.getProvenCheckpointNumber();
       // The prover node refuses a call without its API key, so the early proof below shows that the relayer sends it.
       await expect(createProverNodeAdminClient(relayer.proverNodeUrl!).getJobs()).rejects.toThrow(/Error 401/);
 
-      // One tx holds both withdrawals, so the prefix that the large tip makes profitable to prove holds the tiny one.
-      logger.info(`Alice withdraws with proverTip=${TINY_PROVER_TIP} and proverTip=${PROVER_TIP} in one tx`);
+      // One tx holds both withdrawals, so the prefix that the large tip makes profitable to prove holds the other.
+      logger.info(`Alice withdraws with proverTip=${otherTip} and proverTip=${PROVER_TIP} in one tx`);
       const { receipt } = await portal
-        .withdrawOps(alice, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT, 0n, TINY_PROVER_TIP, broadcaster)
+        .withdrawOps(alice, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT, 0n, otherTip, broadcaster)
         .withdrawOps(alice, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT, 0n, PROVER_TIP, broadcaster)
         .submit(alice);
 
@@ -131,16 +136,16 @@ describe('e2e_epoch_proofs_relayer', () => {
       await retryUntil(
         async () => {
           relayer.assertHealthy();
-          return (await portal.getPublicTokenBalance(relayerAddress)) > 0n ? true : undefined;
+          return (await portal.getPublicTokenBalance(relayerAddress)) > relayerBefore ? true : undefined;
         },
         'the relayer collecting its prover tip',
         600,
         2,
       );
-      // The collector backlogs all claims of a captured range at once, so the batch it paid was priced with the tiny
-      // claim in the backlog. It left that claim out, because the claim adds more gas than it pays.
-      expect(await portal.getPublicTokenBalance(relayerAddress)).toBe(PROVER_TIP);
-      expect(await portal.getPortalBalance()).toBe(DEPOSIT_AMOUNT - PROVER_TIP);
+      // The collector backlogs all claims of a captured range at once, so the batch it paid was priced with the
+      // other claim in the backlog. It left that claim out, because the claim adds more gas than it pays.
+      expect(await portal.getPublicTokenBalance(relayerAddress)).toBe(relayerBefore + PROVER_TIP);
+      expect(await portal.getPortalBalance()).toBe(portalBefore - PROVER_TIP);
     },
     TIMEOUT,
   );

@@ -330,12 +330,36 @@ export function operationBroadcastMarginal(
   budgetedBase: ClaimFpcMeasuredTx,
   operationDa: number,
 ): ClaimFpcMeasuredTx {
-  const surcharge = publicCallSurcharge(
-    operationAvmExecutionGas(measured, publicCalls),
-    publicCalls,
-    budgetedBase,
-  )
-  return { ...surcharge, daGas: Math.max(surcharge.daGas, publicCalls * operationDa) }
+  const execution = operationAvmExecutionGas(measured, publicCalls)
+  return operationsMarginal(execution, publicCalls, budgetedBase, operationDa)
+}
+
+/**
+ * A batch broadcast of `operations`, from the measured lone one: every operation runs the same
+ * public call.
+ */
+export function operationBatchMarginal(
+  measuredLone: ClaimFpcMeasuredTx,
+  operations: number,
+  budgetedBase: ClaimFpcMeasuredTx,
+  operationDa: number,
+): ClaimFpcMeasuredTx {
+  const lone = operationAvmExecutionGas(measuredLone, OPERATION_PUBLIC_CALLS)
+  const execution = {
+    daGas: lone.daGas + (operations - 1) * operationDa,
+    l2Gas: lone.l2Gas * operations,
+  }
+  return operationsMarginal(execution, operations, budgetedBase, operationDa)
+}
+
+function operationsMarginal(
+  execution: ClaimFpcMeasuredTx,
+  operations: number,
+  budgetedBase: ClaimFpcMeasuredTx,
+  operationDa: number,
+): ClaimFpcMeasuredTx {
+  const surcharge = publicCallSurcharge(execution, operations, budgetedBase)
+  return { ...surcharge, daGas: Math.max(surcharge.daGas, operations * operationDa) }
 }
 
 /**
@@ -427,6 +451,22 @@ export function worstWithdrawMarginal(recoveryChunks: number): ClaimFpcMeasuredT
   }
   return publicSideEffectGas(
     mergeEffects(spendEffects({ recipientNote: false }), withdrawEffects(recoveryChunks)),
+  )
+}
+
+/**
+ * Worst-case oxide_token.withdraw_batch marginal of `withdrawals` burns of `recoveryChunks` recovery
+ * chunks each: one ladder spend with one change note, whatever the count.
+ */
+export function worstWithdrawBatchMarginal(
+  withdrawals: number,
+  recoveryChunks = WITHDRAWAL_RECOVERY_CHUNKS,
+): ClaimFpcMeasuredTx {
+  return publicSideEffectGas(
+    mergeEffects(
+      spendEffects({ recipientNote: false }),
+      ...Array.from({ length: withdrawals }, () => withdrawEffects(recoveryChunks)),
+    ),
   )
 }
 

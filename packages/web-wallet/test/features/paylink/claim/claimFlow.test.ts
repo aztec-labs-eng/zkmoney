@@ -15,6 +15,7 @@ import {
   stashClaimLink,
   TxInFlightError,
   WalletError,
+  withdrawalRecord,
 } from "@obsidion/front-core"
 import {
   CLAIM_IO,
@@ -126,8 +127,8 @@ afterEach(() => {
 })
 
 /** The claim's burn to the signup's address, in `phase`. */
-const burn = (phase: "submitting" | "done" | "failed") =>
-  openTestSession().withdrawals.create({
+const burn = (phase: "submitting" | "done" | "failed") => {
+  const seed = withdrawalRecord({
     networkId: "0xnet",
     localId: `w-${phase}`,
     recipient: SIPA,
@@ -138,6 +139,8 @@ const burn = (phase: "submitting" | "done" | "failed") =>
     phase,
     startTime: 1,
   })
+  return openTestSession().withdrawals.create(seed)
+}
 
 const noTick = () => {}
 

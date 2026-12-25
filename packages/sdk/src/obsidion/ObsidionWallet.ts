@@ -94,6 +94,7 @@ import {
   assertProvenGasWithinLimits,
   type FinalizedPayload,
   type PayloadFinalizer,
+  type SignedWithdrawal,
 } from "./stagedExecution.js"
 import { FeeUnavailableError } from "./FeeUnavailableError.js"
 import { ProvingStage, type OriginalFlowKind, type TxKind } from "@obsidion/core/types"
@@ -132,6 +133,10 @@ import {
 } from "./pending/index.js"
 import { registerOxideTokenWithArtifact } from "@oxide/oxide-client/token_registration.js"
 import type { OxideTokenImmutablesSource } from "../oxide/token/tokenRegistration.js"
+import {
+  withdrawalIdentity,
+  type WithdrawalIdentity,
+} from "../oxide/withdrawal/withdrawalIdentity.js"
 
 export type CreateObsidionAccountWalletOptions = {
   timeout?: number
@@ -231,11 +236,12 @@ export type AlphaAccountType = "alpha" | "schnorr" | "ecdsasecp256k1" | "ecdsase
 /**
  * Awaited with the proven tx's hash and its expiry before the node takes it; a rejection sends
  * nothing. `expiresAtMs` is the kernel expiry as {@link txExpiresAtMs} caps it.
- * `finalizationRequests` are the staged finalizer's, one per withdrawal the tx makes.
+ * `withdrawals` are all the withdrawals the tx makes, which the staged finalizer signed, and
+ * `finalizationRequests` their requests alone.
  */
 export type TxHashCallback = (
   txHash: string,
-  tx: { expiresAtMs: number; finalizationRequests?: Hex[] },
+  tx: { expiresAtMs: number; finalizationRequests?: Hex[]; withdrawals?: WithdrawalIdentity[] },
 ) => Promise<void>
 
 /**
@@ -992,7 +998,7 @@ export class ObsidionWallet extends BaseWallet {
       // A throw here is a plain rejection: nothing was proven.
       let effectivePayload = executionPayload
       let declaredDeltaGas = Gas.empty()
-      let finalizationRequests: Hex[] | undefined
+      let signedWithdrawals: SignedWithdrawal[] | undefined
       let verifyProven: FinalizedPayload["verifyProven"]
       if (opts.finalize) {
         const finalized = await opts.finalize(simResult)
@@ -1011,7 +1017,7 @@ export class ObsidionWallet extends BaseWallet {
           )
         }
         effectivePayload = finalized.payload
-        finalizationRequests = finalized.finalizationRequests
+        signedWithdrawals = finalized.withdrawals
         verifyProven = finalized.verifyProven
         if (finalized.gasDelta) {
           const { daGas, l2Gas } = finalized.gasDelta
@@ -1174,7 +1180,9 @@ export class ObsidionWallet extends BaseWallet {
           throw new Error(`A settled tx with equal hash ${txHash.toString()} exists.`)
         }
         const expiresAtMs = txExpiresAtMs(provenTx.publicInputs.expirationTimestamp)
-        await opts.onTxHash?.(txHash.toString(), { expiresAtMs, finalizationRequests })
+        const withdrawals = signedWithdrawals?.map((signed) => withdrawalIdentity(txHash, signed))
+        const finalizationRequests = withdrawals?.map((w) => w.finalizationRequest)
+        await opts.onTxHash?.(txHash.toString(), { expiresAtMs, finalizationRequests, withdrawals })
 
         // The op id and the client-side txHash let the caller stamp the real hash on its row
         // before submit (`trackSubmission`), without waiting for the post-mining patch.

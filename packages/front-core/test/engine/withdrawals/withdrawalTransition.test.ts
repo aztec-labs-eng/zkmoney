@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import type { WithdrawalMessageFacts } from "../../../src/engine/withdrawals/withdrawalMessage"
 import {
-  isDemotable,
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
+import {
   withdrawalTransition,
   type WithdrawalEvent,
 } from "../../../src/engine/withdrawals/withdrawalTransition"
 
 const HASH = `0x${"ab".repeat(32)}` as const
+const ID = `0x${"1d".repeat(32)}` as const
 const NOW = 9_000
 
 const base = {
@@ -19,12 +24,13 @@ const base = {
   startTime: 1_000,
 } as const
 
-const states: Record<string, Partial<WithdrawalRecord>> = {
+const states: Record<string, Partial<WithdrawalBurnFields>> = {
   "submitting": { phase: "submitting" },
   "submitting+hash": { phase: "submitting", l2TxHash: HASH },
   "l2_mined": { phase: "l2_mined", l2TxHash: HASH },
   "awaiting_proven": { phase: "awaiting_proven", l2TxHash: HASH, endTime: 5 },
-  "finalizing_l1": { phase: "finalizing_l1", l2TxHash: HASH, finalizeTxHash: "0xf" },
+  "finalizing_l1": { phase: "finalizing_l1", l2TxHash: HASH },
+  "released": { phase: "finalizing_l1", l2TxHash: HASH },
   "swapping": { phase: "swapping", l2TxHash: HASH },
   "done": { phase: "done", l2TxHash: HASH, endTime: 7 },
   "recovered": { phase: "recovered", l2TxHash: HASH, endTime: 7 },
@@ -33,12 +39,32 @@ const states: Record<string, Partial<WithdrawalRecord>> = {
   "demoted@1": { phase: "l2_mined", l2TxHash: HASH, reorgEpoch: 1 },
 }
 
-const record = (state: string) => ({ ...base, ...states[state] } as WithdrawalRecord)
+/** What a state's record knows of its message beside its ID. */
+const messages: Record<string, WithdrawalMessageFacts> = {
+  finalizing_l1: { finalizeTxHash: "0xf" },
+}
+
+const record = (state: string): WithdrawalRecord => {
+  const built = withdrawalRecord({ ...base, ...states[state] } as WithdrawalBurnFields, {
+    withdrawalId: ID,
+    ...messages[state],
+  })
+  return state === "released"
+    ? { ...built, messages: built.messages.map((m) => ({ ...m, released: true })) }
+    : built
+}
 
 const events: Record<string, WithdrawalEvent> = {
   "patch done": { type: "patch", fields: { phase: "done" } },
   "patch done@1": { type: "patch", fields: { phase: "done", reorgEpoch: 1 } },
   "patch recovered": { type: "patch", fields: { phase: "recovered" } },
+  "settled": {
+    type: "settled",
+    spent: [{ withdrawalId: ID, outcome: { kind: "unknown" } }],
+    fields: { phase: "done" },
+    l2TxHash: HASH,
+    reorgEpoch: undefined,
+  },
   "unspent": { type: "unspent" },
   "demoted": { type: "demoted" },
   "demoted dropped": { type: "demoted", droppedBurn: true },
@@ -50,59 +76,76 @@ const events: Record<string, WithdrawalEvent> = {
 // `phase epoch endTime`, or "-" when the record is left as it is.
 const table: Record<string, Record<string, string>> = {
   "submitting": {
-    "patch done": `done 0 ${NOW}`,
-    "patch done@1": `done 1 ${NOW}`,
+    "patch done": "-",
+    "patch done@1": "-",
     "unspent": "-",
     "demoted": "-",
     "demoted dropped": "-",
     "revived": "-",
     "burnDropped": "-",
     "interrupted": `failed 0 ${NOW}`,
-    "patch recovered": `recovered 0 ${NOW}`,
+    "patch recovered": "-",
+    "settled": "-",
   },
   "submitting+hash": {
-    "patch done": `done 0 ${NOW}`,
-    "patch done@1": `done 1 ${NOW}`,
+    "patch done": "-",
+    "patch done@1": "-",
     "unspent": "-",
     "demoted": "-",
     "demoted dropped": "-",
     "revived": "-",
     "burnDropped": "-",
     "interrupted": "-",
-    "patch recovered": `recovered 0 ${NOW}`,
+    "patch recovered": "-",
+    "settled": "-",
   },
   "l2_mined": {
-    "patch done": `done 0 ${NOW}`,
-    "patch done@1": `done 1 ${NOW}`,
+    "patch done": "-",
+    "patch done@1": "-",
     "unspent": "-",
     "demoted": "l2_mined 1 -",
     "demoted dropped": `failed 1 ${NOW}`,
     "revived": "-",
     "burnDropped": "l2_mined 0 -",
     "interrupted": "-",
-    "patch recovered": `recovered 0 ${NOW}`,
+    "patch recovered": "-",
+    "settled": "-",
   },
   "awaiting_proven": {
-    "patch done": "done 0 5",
-    "patch done@1": "done 1 5",
+    "patch done": "-",
+    "patch done@1": "-",
     "unspent": "-",
     "demoted": "l2_mined 1 -",
     "demoted dropped": `failed 1 ${NOW}`,
     "revived": "-",
     "burnDropped": "awaiting_proven 0 5",
     "interrupted": "-",
-    "patch recovered": "recovered 0 5",
+    "patch recovered": "-",
+    "settled": "-",
   },
   "finalizing_l1": {
-    "patch done": `done 0 ${NOW}`,
-    "patch done@1": `done 1 ${NOW}`,
+    "patch done": "-",
+    "patch done@1": "-",
     "unspent": "finalizing_l1 0 -",
     "demoted": "awaiting_proven 1 -",
     "demoted dropped": `failed 1 ${NOW}`,
     "revived": "-",
     "burnDropped": "finalizing_l1 0 -",
     "interrupted": "-",
+    "patch recovered": "-",
+    "settled": "-",
+  },
+  "released": {
+    "patch done": "-",
+    "patch done@1": "-",
+    "unspent": "finalizing_l1 0 -",
+    "demoted": "-",
+    "demoted dropped": "-",
+    "revived": "-",
+    "burnDropped": "-",
+    "interrupted": "-",
     "patch recovered": `recovered 0 ${NOW}`,
+    "settled": `done 0 ${NOW}`,
   },
   "swapping": {
     "patch done": `done 0 ${NOW}`,
@@ -114,6 +157,7 @@ const table: Record<string, Record<string, string>> = {
     "burnDropped": "-",
     "interrupted": "-",
     "patch recovered": `recovered 0 ${NOW}`,
+    "settled": "-",
   },
   "done": {
     "patch done": "done 0 7",
@@ -125,6 +169,7 @@ const table: Record<string, Record<string, string>> = {
     "burnDropped": "-",
     "interrupted": "-",
     "patch recovered": "-",
+    "settled": "-",
   },
   "recovered": {
     "patch done": "-",
@@ -136,21 +181,23 @@ const table: Record<string, Record<string, string>> = {
     "burnDropped": "-",
     "interrupted": "-",
     "patch recovered": "recovered 0 7",
+    "settled": "-",
   },
   "failed": {
-    "patch done": "done 0 7",
-    "patch done@1": "done 1 7",
+    "patch done": "-",
+    "patch done@1": "-",
     "unspent": "-",
     "demoted": "-",
     "demoted dropped": "-",
     "revived": "-",
     "burnDropped": "-",
     "interrupted": "-",
-    "patch recovered": "recovered 0 7",
+    "patch recovered": "-",
+    "settled": "-",
   },
   "dropped": {
     "patch done": "-",
-    "patch done@1": "done 1 7",
+    "patch done@1": "-",
     "unspent": "-",
     "demoted": "-",
     "demoted dropped": "-",
@@ -158,10 +205,11 @@ const table: Record<string, Record<string, string>> = {
     "burnDropped": "-",
     "interrupted": "-",
     "patch recovered": "-",
+    "settled": "-",
   },
   "demoted@1": {
     "patch done": "-",
-    "patch done@1": `done 1 ${NOW}`,
+    "patch done@1": "-",
     "unspent": "-",
     "demoted": "l2_mined 2 -",
     "demoted dropped": `failed 2 ${NOW}`,
@@ -169,6 +217,7 @@ const table: Record<string, Record<string, string>> = {
     "burnDropped": "l2_mined 1 -",
     "interrupted": "-",
     "patch recovered": "-",
+    "settled": "-",
   },
 }
 
@@ -189,10 +238,10 @@ describe("withdrawalTransition: what each event writes", () => {
   it("a patch keeps the localId and merges its fields", () => {
     const next = withdrawalTransition(
       record("l2_mined"),
-      { type: "patch", fields: { phase: "l2_mined", localId: "other", withdrawalId: "0x1" } },
+      { type: "patch", fields: { phase: "l2_mined", localId: "other", relayerTip: "9" } },
       NOW,
     )
-    expect(next).toMatchObject({ localId: "w1", withdrawalId: "0x1" })
+    expect(next).toMatchObject({ localId: "w1", relayerTip: "9" })
   })
 
   it("mined stamps the burn data, keeps known figures and the first mined time", () => {
@@ -239,7 +288,7 @@ describe("withdrawalTransition: what each event writes", () => {
   it("a demote drops the finalization hash and the unspent read, and re-dates the phase", () => {
     const read = { ...record("finalizing_l1"), unspentAt: 8 }
     expect(withdrawalTransition(read, { type: "demoted" }, NOW)).toMatchObject({
-      finalizeTxHash: undefined,
+      messages: [{ manualRelease: undefined }],
       unspentAt: undefined,
       phaseEnteredAt: NOW,
     })
@@ -300,16 +349,5 @@ describe("withdrawalTransition: what each event writes", () => {
     ).toBe("3")
     const undeployed = { ...record("done") }
     expect(withdrawalTransition(undeployed, { type: "executorMigrated" }, NOW)?.version).toBe(2)
-  })
-
-  it("only a mined, unreleased, unfailed record is demotable", () => {
-    expect(
-      ["l2_mined", "awaiting_proven", "finalizing_l1"].every((p) => isDemotable(p as never)),
-    ).toBe(true)
-    expect(
-      ["submitting", "swapping", "recoverable", "recovered", "done", "failed"].some((p) =>
-        isDemotable(p as never),
-      ),
-    ).toBe(false)
   })
 })
