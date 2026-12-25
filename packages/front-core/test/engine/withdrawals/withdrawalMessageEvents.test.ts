@@ -96,6 +96,40 @@ describe("what is known of each message", () => {
     expect(apply(record, bound({ ...second, amount: "3" }, { withdrawalId: ID_1 }))).toBeUndefined()
   })
 
+  describe("of a burn whose messages take the same amount", () => {
+    const unbound = { amount: "4", released: false }
+    const record = burn("finalizing_l1", [unbound, SECOND])
+    const other = { withdrawalId: ID_1, amount: "4" }
+    const second = { withdrawalId: ID_2, amount: "4" }
+    const shouted = { ...second, withdrawalId: `0x${ID_2.slice(2).toUpperCase()}` as const }
+
+    it.each([
+      ["first", [second, other]],
+      ["last", [other, second]],
+    ])("binds an ID to the one that holds it, named %s", (_, identities) => {
+      expect(apply(record, bound(...identities))?.messages).toEqual([
+        { ...unbound, ...other },
+        SECOND,
+      ])
+    })
+
+    it.each([
+      ["one ID twice", second, second],
+      ["one ID twice, in another case", second, shouted],
+      ["an ID nobody holds with no amount", second, { withdrawalId: ID_1 }],
+    ])("refuses %s", (_, first, last) => {
+      expect(apply(record, bound(first, last))).toBeUndefined()
+    })
+  })
+
+  it("binds a burn's one message by an ID alone, and not to another amount", () => {
+    const one = burn("l2_mined", [{ amount: "4", released: false }])
+    expect(apply(one, bound({ withdrawalId: ID_1 }))?.messages).toEqual([
+      { amount: "4", withdrawalId: ID_1, released: false },
+    ])
+    expect(apply(one, bound({ withdrawalId: ID_1, amount: "3" }))).toBeUndefined()
+  })
+
   it("takes an outcome only once released, and an unknown one never over a settled one", () => {
     const paid = { kind: "paid", beneficiary: ALICE, payout: "4", l1TxHash: RELEASE } as const
     const releasedIn = { blockNumber: "200", logIndex: 4 }
