@@ -20,7 +20,10 @@ import {
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import { openTestSession } from "../../support/session"
 import { defaultConfig, closeTestSession, pageRoot } from "../../support/page"
+import { displayTokenSymbol } from "@obsidion/core/constants"
 import sheetCopy from "@obsidion/wallet-features/withdraw/ManualExitSheet.copy"
+import recoveryCopy from "@obsidion/wallet-features/withdraw/withdrawalRecovery.copy"
+import { fmt } from "../../../src/lib/fmt"
 
 const h = vi.hoisted(() => ({ selfFinalize: vi.fn() }))
 const CONNECTED = `0x${"cc".repeat(20)}`
@@ -363,30 +366,30 @@ describe("WithdrawalExitModal", () => {
     })
   })
 
-  it("shows and releases the message it opened on, whatever becomes of the record meanwhile", async () => {
+  it("shows and releases the message it opened on, whatever becomes of the record", async () => {
     const [first, second] = [
       { withdrawalId: `0x${"1d".repeat(32)}` as Hex, amount: "125", released: false },
       { withdrawalId: `0x${"2d".repeat(32)}` as Hex, amount: "85", released: false },
     ]
-    const burn = { ...record, tokenDecimals: 0, messages: [first, second] }
+    const burn = { ...record, tokenDecimals: 0, recipientAlias: "Ana", messages: [first, second] }
     const show = (shown: WithdrawalRecord) =>
       act(async () => root.render(<WithdrawalExitModal record={shown} onClose={vi.fn()} />))
     await act(async () => root.unmount())
     root = pageRoot(container)
     await show(burn)
     const opened = releaseTarget(burn)
-    const moved = { ...burn, messages: [{ ...first, released: true }, second] }
-    await show(moved)
+    await show({ ...burn, messages: [{ ...first, released: true }, second] })
 
-    const showsOpened = () => {
-      expect(container.textContent).toContain(`${first.amount} DAI`)
-      for (const other of [burn.amount, second.amount])
-        expect(container.textContent).not.toContain(`${other} DAI`)
-    }
-    showsOpened()
+    const amount = `${first.amount} ${displayTokenSymbol(burn.tokenSymbol)}`
+    const amountShown = Array.from(container.querySelectorAll("span")).find(
+      (value) => value.previousSibling?.textContent === recoveryCopy.amount,
+    )!
+    expect(amountShown.textContent).toBe(amount)
     await act(async () => button("Finalize this withdrawal")!.click())
     expect(h.selfFinalize.mock.calls[0]![1]).toEqual(opened)
-    showsOpened()
+    expect(container.textContent).toContain(
+      fmt(recoveryCopy.released, { amount, recipient: burn.recipientAlias }),
+    )
   })
 
   it("finalizes a Savings move out's burn on the Savings deployment, with its co-signer", async () => {
