@@ -115,8 +115,8 @@ describe("what is known of each message", () => {
 
     it.each([
       ["one ID twice", second, second],
-      ["one ID twice, in another case", second, shouted],
-      ["an ID nobody holds with no amount", second, { withdrawalId: ID_1 }],
+      ["one ID twice, in another case", shouted, second],
+      ["an ID nobody holds with no amount", { withdrawalId: ID_1 }, second],
     ])("refuses %s", (_, first, last) => {
       expect(apply(record, bound(first, last))).toBeUndefined()
     })

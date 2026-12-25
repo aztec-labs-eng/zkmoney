@@ -13,6 +13,7 @@ import {
   storedWithdrawals,
   WITHDRAWAL_SUBMIT_TIMEOUT_MS,
 } from "../../../src/engine/withdrawals/withdrawals"
+import { burnSeen } from "../../../src/engine/withdrawals/withdrawalMessageEvents"
 import { withdrawalFailure } from "../../../src/engine/withdrawals/withdrawalTransition"
 import { decodeWithdrawals, KEY_WITHDRAWALS } from "../../../src/storageMigrations/withdrawals"
 
@@ -258,6 +259,32 @@ describe("withdrawals: reads and writes", () => {
     ).toMatchObject({
       failure,
     })
+  })
+
+  it("keeps a burn, its amount and its messages from a patch of a record read before them", async () => {
+    const backend = memoryBackend()
+    const store = open(backend)
+    const stale = await store.create(
+      withdrawal({ rawAmount: "9", l2TxHash: `0x${"cd".repeat(32)}` }),
+    )
+    await store.apply("wdraw_a", { type: "stamped", l2TxHash: HASH })
+    const mined = (await store.apply("wdraw_a", {
+      type: "mined",
+      l2TxHash: HASH,
+      blockNumber: 3,
+      reorgEpoch: 1,
+      rawAmount: "8",
+    }))!
+    const bound = (await store.apply("wdraw_a", {
+      type: "bound",
+      identities: [{ withdrawalId: `0x${"1d".repeat(32)}`, amount: "8" }],
+      ...burnSeen(mined),
+    }))!
+
+    const { phase, reorgEpoch } = bound
+    const fields = { ...stale, phase, reorgEpoch, recipientAlias: "alice.eth" } as object
+    await store.apply("wdraw_a", { type: "patch", fields: { phase, ...fields } })
+    expect(await open(backend).get("wdraw_a")).toEqual({ ...bound, recipientAlias: "alice.eth" })
   })
 
   it("settles when its first read fails, though it never hydrated", async () => {

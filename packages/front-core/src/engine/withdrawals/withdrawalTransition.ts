@@ -25,10 +25,12 @@ export interface BurnExecutor {
 }
 
 /**
- * The fields a `patch` sets, none of them a message's; it names the phase the writer means the
- * record to hold.
+ * The fields a `patch` sets; it names the phase the writer means the record to hold. None is a
+ * message's, nor one a message rests on: the burn's transaction and amount change by `stamped` and
+ * `mined`, which carry the messages along.
  */
-export type WithdrawalPatch = Partial<WithdrawalBurnFields> & Pick<WithdrawalRecord, "phase">
+export type WithdrawalPatch = Partial<Omit<WithdrawalBurnFields, "l2TxHash" | "rawAmount">> &
+  Pick<WithdrawalRecord, "phase"> & { l2TxHash?: never; rawAmount?: never }
 
 /**
  * What changes a withdrawal record. A flow writes `stamped` as it sends the burn; it and the
@@ -127,10 +129,9 @@ export function withdrawalTransition(
       if (SETTLED_PHASES.has(record.phase) && fields.phase !== record.phase) return undefined
       if (RELEASED_PHASES.has(fields.phase) && withdrawalMessages(record).some((m) => !m.released))
         return undefined
-      // `fields` may be a whole record its writer read earlier, whose list is no longer this one's.
-      const { localId, messages } = record
-      const patched = { ...record, ...fields, localId, messages }
-      return stampTerminal(withMessageFacts(patched), now)
+      // `fields` may be a whole record its writer read earlier, whose burn is no longer this one's.
+      const { localId, l2TxHash, rawAmount, messages } = record
+      return stampTerminal({ ...record, ...fields, localId, l2TxHash, rawAmount, messages }, now)
     }
     case "stamped": {
       if (record.phase !== "submitting") return undefined

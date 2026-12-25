@@ -699,7 +699,7 @@ describe("withdrawal tracker (chain-watching)", () => {
     it("fails a submitted wallet withdrawal whose receipt says dropped", async () => {
       const store = await seedStore()
       await store.create(submittingRecord("w1"))
-      await store.apply("w1", { type: "patch", fields: { phase: "submitting", l2TxHash: L2TX_1 } })
+      await store.apply("w1", { type: "stamped", l2TxHash: L2TX_1 })
       const tracker = stepper({
         store,
         node: makeNode(TxStatus.DROPPED),
@@ -794,7 +794,7 @@ describe("withdrawal tracker (chain-watching)", () => {
     it("keeps a submitted wallet withdrawal pending while the node has no verdict", async () => {
       const store = await seedStore()
       await store.create(submittingRecord("w1"))
-      await store.apply("w1", { type: "patch", fields: { phase: "submitting", l2TxHash: L2TX_1 } })
+      await store.apply("w1", { type: "stamped", l2TxHash: L2TX_1 })
       const tracker = stepper({
         store,
         node: makeNode(TxStatus.PENDING),
