@@ -155,7 +155,8 @@ export function walletFinalizationBuilder(
 }
 
 /**
- * Guard the release of `target`, submit it, and keep what became of it on the message. The
+ * Guard the release of `target`, submit it, and keep what became of it on the message. Resolves to
+ * the hash it mined under, which is another than was sent where the wallet sped it up. The
  * already-released read is the cheap honest refusal: the signature behind the calldata replays the
  * burn checkpoint's blocks, which is too expensive to spend on a withdrawal that is already done. A
  * relayer can still win the race after it, and then the portal reverts this transaction.
@@ -204,26 +205,31 @@ export async function selfFinalizeWithdrawal(
   }
   // Only the submission: the tracker alone says the message is released, once it sees that on chain.
   // It is on L1 whether or not this is saved, so a failed save is not a failed release.
-  const keep = (state: ManualRelease["state"]) =>
+  const keep = (release: ManualRelease) =>
     bestEffort(
       "storage.unavailable",
       deps.store.apply(localId, {
         type: "manualRelease",
         withdrawalId,
-        release: { hash, state },
+        release,
+        sent: hash,
         prior,
         ...burnSeen(target),
       }),
     )
   // Before the receipt, which a closed tab never reads.
-  await keep("pending")
+  await keep({ hash, state: "pending" })
+  let mined = hash
   let replaced = false
-  const succeeded = await deps.channel.waitForReceipt(hash, () => (replaced = true))
+  const succeeded = await deps.channel.waitForReceipt(hash, (by) => {
+    if (by.reason === "repriced") mined = by.hash
+    else replaced = true
+  })
   // The receipt is another call's then, so what was sent has none and stays `pending`.
   if (replaced) throw await reverted(`finalization ${hash} was replaced`)
-  await keep(succeeded ? "succeeded" : "failed")
-  if (!succeeded) throw await reverted(`finalization ${hash} reverted`)
-  return hash
+  await keep({ hash: mined, state: succeeded ? "succeeded" : "failed" })
+  if (!succeeded) throw await reverted(`finalization ${mined} reverted`)
+  return mined
 }
 
 /** The code of each classified builder failure. */

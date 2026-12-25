@@ -39,6 +39,8 @@ const raise = (error: Error): never => {
 }
 const inTokens = (raw: bigint | string) => formatUnits(BigInt(raw), DECIMALS)
 
+type OnReplaced = NonNullable<Parameters<L1ExitChannel["waitForReceipt"]>[1]>
+
 /** A burn of `ids` past its delay, over a chain and an L1 wallet a test moves. */
 async function burnOf(ids: readonly Hex[]) {
   const backend = memoryBackend()
@@ -259,7 +261,7 @@ describe.each([
   }
 
   /** How a wait for the receipt goes; `closeTab` where no answer ever comes. */
-  type Receipt = (closeTab: () => void, onReplaced: () => void) => Promise<boolean>
+  type Receipt = (closeTab: () => void, onReplaced: OnReplaced) => Promise<boolean>
   it.each<[string, ManualRelease["state"], Receipt]>([
     [
       "has no receipt when the tab closes",
@@ -270,14 +272,14 @@ describe.each([
       },
     ],
     ["reverts", "failed", async () => false],
-    [
-      "the wallet replaces with another call",
+    ...(["replaced", "cancelled"] as const).map((reason): [string, "pending", Receipt] => [
+      `the user's wallet ${reason}`,
       "pending",
       async (_closeTab, onReplaced) => {
-        onReplaced()
+        onReplaced({ reason, hash: NEWER })
         return true
       },
-    ],
+    ]),
     ["times out", "pending", () => Promise.reject(new Error("timed out"))],
   ])("that %s is offered again after a restart, unless L1 shows it", async (_, state, receipt) => {
     const { l1, open, exit } = await lastOf()
@@ -347,6 +349,35 @@ describe.each([
     const newer = { hash: NEWER, state: "pending" } as const
     expect(await retry(() => save(newer))).toEqual(newer)
     expect(await offered(wallet)).toBe(true)
+  })
+
+  it.each<[string, ManualRelease["state"], boolean]>([
+    ["succeeds", "succeeded", true],
+    ["reverts", "failed", false],
+  ])("that the user's wallet sped up %s under the hash that mined", async (_, state, success) => {
+    const { l1, record, exit } = await lastOf()
+    l1.receipt = async (_hash, onReplaced) => {
+      onReplaced!({ reason: "repriced", hash: NEWER })
+      return success
+    }
+    const ended = (await exit()).confirm()
+    if (success) expect(await ended).toBe(NEWER)
+    else await expect(ended).rejects.toMatchObject({ code: "withdraw.finalizeReverted" })
+    expect((await record()).messages[0].manualRelease).toEqual({ hash: NEWER, state })
+  })
+
+  it("that another call replaced, and a relayer made, ends with the relayer's", async () => {
+    const wallet = await lastOf()
+    const { l1, record } = wallet
+    l1.receipt = async (_hash, onReplaced) => {
+      onReplaced!({ reason: "replaced", hash: NEWER })
+      l1.spent.add(ID_1)
+      return true
+    }
+    await expect((await wallet.exit()).confirm()).rejects.toMatchObject({
+      code: "withdraw.alreadyReleased",
+    })
+    expect((await record()).messages[0].manualRelease).toEqual({ hash: SENT, state: "pending" })
   })
 
   it.each([

@@ -206,6 +206,13 @@ describe("a late writer", () => {
     expect(apply(after(before, sent(NEWER, "pending")), result)).toBeUndefined()
   })
 
+  it("of a manual release its wallet sped up names the hash that mined, unless one was sent since", () => {
+    const pending = after(burn("finalizing_l1"), sent(SENT, "pending"))
+    const result = { ...sent(NEWER, "succeeded"), sent: SENT }
+    expect(apply(pending, result)?.messages[0].manualRelease).toEqual(result.release)
+    expect(apply(after(pending, sent(RETRY, "pending")), result)).toBeUndefined()
+  })
+
   it.each([
     "l2_mined",
     "awaiting_proven",

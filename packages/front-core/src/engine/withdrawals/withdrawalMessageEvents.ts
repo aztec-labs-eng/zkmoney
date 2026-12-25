@@ -51,10 +51,12 @@ export type WithdrawalMessageEvent = BurnSeen &
     /** What its release's receipt or logs say. */
     | ({ type: "messageOutcome"; outcome: MessageOutcome } & OfMessage)
     /**
-     * The user sent a release for it, or that release's receipt is in. `prior` is the submission the
-     * message held when this one was sent, and still holds where this one's `pending` was not saved.
+     * The user sent a release for it, or that release's receipt is in. `sent` is the hash it was
+     * sent under, where its wallet sped it up and it mined under another. `prior` is the submission
+     * the message held when this one was sent, and still holds where this one's `pending` was not
+     * saved.
      */
-    | ({ type: "manualRelease"; release: ManualRelease; prior?: Hex } & OfMessage)
+    | ({ type: "manualRelease"; release: ManualRelease; sent?: Hex; prior?: Hex } & OfMessage)
   )
 
 /**
@@ -129,9 +131,9 @@ function messageAfter(
       return withOutcome(message, event.outcome)
     case "manualRelease": {
       const held = message.manualRelease
-      const { release, prior } = event
+      const { release, sent = release.hash, prior } = event
       if (held?.state === "succeeded") return undefined
-      const holds = sameHash(held?.hash, release.hash)
+      const holds = sameHash(held?.hash, sent)
       const stale = release.state === "pending" ? holds : !holds && !sameHash(held?.hash, prior)
       return held && stale ? undefined : { ...message, manualRelease: release }
     }

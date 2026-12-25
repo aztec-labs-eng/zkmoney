@@ -39,12 +39,12 @@ function nodeWith(mined: ReturnType<typeof call>) {
   return createPublicClient({ transport: custom({ request }, { retryCount: 0 }) })
 }
 
-describe("an exit whose transaction another call replaced", () => {
+describe("an exit whose transaction another took the nonce of", () => {
   it.each([
-    ["is not told when it is the same call sped up", call(MINED, PORTAL, RELEASE), false],
-    ["is told when the user cancelled it", call(MINED, USER, "0x"), true],
-    ["is told when another call took its nonce", call(MINED, OTHER, RELEASE), true],
-  ])("%s", async (_, mined, told) => {
+    ["is the same call sped up", call(MINED, PORTAL, RELEASE), "repriced"],
+    ["is the user's cancel", call(MINED, USER, "0x"), "cancelled"],
+    ["is some other call", call(MINED, OTHER, RELEASE), "replaced"],
+  ])("learns that it %s, and which mined", async (_, mined, reason) => {
     const onReplaced = vi.fn()
     const channel = desktopBridgeChannel({
       destination: USER,
@@ -55,6 +55,6 @@ describe("an exit whose transaction another call replaced", () => {
       clock: {} as never,
     })
     expect(await channel.waitForReceipt(SENT, onReplaced)).toBe(true)
-    expect(onReplaced.mock.calls.length > 0).toBe(told)
+    expect(onReplaced.mock.calls).toEqual([[{ reason, hash: MINED }]])
   })
 })

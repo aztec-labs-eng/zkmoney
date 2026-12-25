@@ -28,7 +28,7 @@ import type {
   RecoverPasskeyResult,
   RecoveryMetadata,
 } from "@obsidion/sdk"
-import type { Address, Chain, Hex, PublicClient, WalletClient } from "viem"
+import type { Address, Chain, Hex, PublicClient, ReplacementReason, WalletClient } from "viem"
 import type { AccountRecord } from "../account/account"
 import type { IdentityView, WalletIdentity } from "../account/identity"
 import { createFpcRefuelCursors, type FpcRefuelCursors } from "../fees/fpcRefuelCursors"
@@ -763,10 +763,19 @@ export interface L1ExitChannel {
   target: Address
   sendTransaction: (to: Address, data: Hex) => Promise<Hex>
   /**
-   * False on a reverted transaction. Where the wallet sent another call in its place, the answer is
-   * that call's, and `onReplaced` runs before it. The same call at another gas price is no other.
+   * False on a reverted transaction. Where another took its nonce, the answer is that one's, and
+   * `onReplaced` runs before it.
    */
-  waitForReceipt: (hash: Hex, onReplaced?: () => void) => Promise<boolean>
+  waitForReceipt: (hash: Hex, onReplaced?: (by: L1Replacement) => void) => Promise<boolean>
+}
+
+/**
+ * The transaction the user's wallet sent in place of another: the same call at another gas price
+ * (`repriced`), nothing (`cancelled`), or some other call.
+ */
+export interface L1Replacement {
+  readonly reason: ReplacementReason
+  readonly hash: Hex
 }
 
 /** What a helper page shows and pays: the front's other way to put a transaction on L1. */

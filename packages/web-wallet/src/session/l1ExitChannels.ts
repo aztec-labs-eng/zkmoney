@@ -33,10 +33,7 @@ function receiptWait(
       hash,
       pollingInterval: opts.pace.foreignMs(L1_RECEIPT_POLL_MS),
       onReplaced:
-        onReplaced &&
-        (({ reason }) => {
-          if (reason !== "repriced") onReplaced()
-        }),
+        onReplaced && (({ reason, transaction: { hash } }) => onReplaced({ reason, hash })),
     })
     return receipt.status === "success"
   }
