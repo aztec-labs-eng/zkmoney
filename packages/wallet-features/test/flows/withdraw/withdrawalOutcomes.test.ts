@@ -9,6 +9,7 @@ import {
   type WithdrawalBurnFields,
 } from "@obsidion/front-core/headless"
 import { createPace } from "@obsidion/core/cadence"
+import type { Hex } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   BLOCK,
@@ -16,12 +17,17 @@ import {
   DAY_MS,
   hash,
   ID_1,
+  ID_2,
   LATER,
+  LOOKBACK,
   outcomes,
   paidIn,
+  recoveredIn,
+  recovery,
   release,
   SUBSIDY,
   TX_1,
+  TX_2,
   usual,
 } from "../../../../front-core/test/engine/withdrawals/releasedBurn"
 import { later } from "../../../../front-core/test/engine/taskTable"
@@ -70,17 +76,31 @@ describe("an outcome a withdrawal ended without", () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
 
-  /** A withdrawal that ended while L1 showed it spent and no node held its release's log. */
-  async function endedUnread() {
-    const burn = await burnOf([ID_1], [release(TX_1, BLOCK, releaseOf(ID_1, usual))])
+  /** A withdrawal that ended while L1 showed it spent and no node held its releases' logs. */
+  async function endedUnread(...[ids, txs, fields]: Partial<Parameters<typeof burnOf>>) {
+    const burn = await burnOf(
+      ids ?? [ID_1],
+      txs ?? [release(TX_1, BLOCK, releaseOf(ID_1, usual))],
+      fields,
+    )
     vi.setSystemTime(burn.clock.now)
-    vi.spyOn(burn.l1.reader, "releasesOf").mockResolvedValueOnce([undefined])
+    vi.spyOn(burn.l1.reader, "releasesOf").mockResolvedValueOnce([])
     await burn.pass()
     const ended = await burn.record()
     expect(ended.phase).toBe("done")
-    expect(outcomes(ended)).toEqual([{ kind: "unknown" }])
+    expect(outcomes(ended).map((outcome) => outcome?.kind)).toEqual(
+      ended.messages.map(() => "unknown"),
+    )
     return burn
   }
+  /** Saves the release tx an older build kept of each of the messages `ids`. */
+  async function keepTx({ store, record }: Burn, txHash: Hex, ...ids: Hex[]) {
+    const outcome = { kind: "unknown", l1TxHash: txHash, payout: "1" } as const
+    const seen = burnSeen(await record())
+    for (const withdrawalId of ids)
+      await store.apply("w1", { type: "messageOutcome", withdrawalId, outcome, ...seen })
+  }
+
   it("is read in the next session once L1 shows it, and changes nothing else", async () => {
     const burn = await endedUnread()
     const { l1, record, open } = burn
@@ -112,15 +132,57 @@ describe("an outcome a withdrawal ended without", () => {
     )
   })
 
-  it("is read from the release tx an older build kept, wherever the search looks", async () => {
-    const burn = await endedUnread()
-    const { l1, store, record } = burn
-    const outcome = { kind: "unknown", l1TxHash: TX_1, payout: "1" } as const
-    const seen = burnSeen(await record())
-    await store.apply("w1", { type: "messageOutcome", withdrawalId: ID_1, outcome, ...seen })
-    l1.down.add("eth_getLogs")
+  it("is read from the release tx an older build kept, once for every release in it", async () => {
+    const burn = await endedUnread(
+      [ID_1, ID_2],
+      [release(TX_1, BLOCK, releaseOf(ID_1, usual), releaseOf(ID_2, usual))],
+    )
+    await keepTx(burn, TX_1, ID_1, ID_2)
+    burn.l1.down.add("eth_getLogs")
+    burn.l1.calls.length = 0
     await runSession(burn)
-    expect(outcomes(await record())).toEqual([paidIn(TX_1)])
+    expect(outcomes(await burn.record())).toEqual([paidIn(TX_1), paidIn(TX_1)])
+    const receipts = burn.l1.calls.filter((read) => read === "eth_getTransactionReceipt")
+    expect(receipts).toHaveLength(1)
+  })
+
+  it("is searched for no further back than the reader looks, however old the burn", async () => {
+    const recent = BLOCK + 2n * LOOKBACK
+    const burn = await endedUnread(
+      [ID_1, ID_2],
+      [release(TX_1, BLOCK, releaseOf(ID_1, usual)), release(TX_2, recent, releaseOf(ID_2, usual))],
+      { maxLookbackBlocks: LOOKBACK },
+    )
+    await runSession(burn)
+    expect(outcomes(await burn.record())).toEqual([{ kind: "unknown" }, paidIn(TX_2)])
+
+    // A tx it knows needs no search.
+    await keepTx(burn, TX_1, ID_1)
+    await runSession(burn)
+    expect(outcomes(await burn.record())).toEqual([paidIn(TX_1), paidIn(TX_2)])
+  })
+
+  it("is kept beside one whose receipt cannot be read, which is read later", async () => {
+    const burn = await endedUnread(
+      [ID_1, ID_2],
+      [release(TX_1, BLOCK, releaseOf(ID_1, usual)), release(TX_2, LATER, recovery(ID_2))],
+    )
+    burn.l1.down.add(TX_2)
+    await runSession(burn)
+    const reopened = await burn.open()
+    expect(outcomes(await reopened.record())).toMatchObject([paidIn(TX_1), { kind: "unknown" }])
+
+    burn.l1.down = new Set<string>([TX_1])
+    await runSession(burn, reopened)
+    expect(outcomes(await reopened.record())).toEqual([paidIn(TX_1), recoveredIn(TX_2)])
+  })
+
+  it("is not taken from a tx that a reorg ran again without the release", async () => {
+    const burn = await endedUnread()
+    await keepTx(burn, TX_1, ID_1)
+    burn.l1.txs.splice(0, 1, release(TX_1, BLOCK, [paid]), release(TX_2, LATER, recovery(ID_1)))
+    await runSession(burn)
+    expect(outcomes(await burn.record())).toEqual([recoveredIn(TX_2)])
   })
 
   it.each<[string, string, Partial<WithdrawalBurnFields>]>([

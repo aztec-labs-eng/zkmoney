@@ -6,7 +6,12 @@ import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { MAINNET_WETH } from "@obsidion/app-client/executors/stablecoin_withdrawal_quote.js"
 import { encodeEventTopics, getAddress, numberToHex, parseAbi, type Address, type Hex } from "viem"
 import { expect } from "vitest"
-import { blockSeconds, l1Releases, type ReleaseTx } from "../../../../sdk/test/utils/l1Releases.js"
+import {
+  blockAt,
+  blockSeconds,
+  l1Releases,
+  type ReleaseTx,
+} from "../../../../sdk/test/utils/l1Releases.js"
 import {
   addressOf,
   DAI,
@@ -45,6 +50,8 @@ export const [BURN, ID_1, ID_2] = ["11", "1d", "2d"].map(hash)
 export const [TX_1, TX_2] = ["4e", "5e"].map(hash)
 export const BLOCK = 100n
 export const LATER = BLOCK + 7n
+/** A look-back that reaches a burn's releases while no later block is far past them. */
+export const LOOKBACK = 20n
 export const SENT_AT = blockSeconds(BLOCK - 10n) * 1_000
 export const DAY_MS = 24 * 60 * 60 * 1_000
 export const SUBSIDY = addressOf("5b")
@@ -94,11 +101,15 @@ export const outcomes = (record: WithdrawalRecord) => record.messages.map((m) =>
 export async function burnOf(
   ids: readonly Hex[],
   txs: ReleaseTx[],
-  { asset, ...fields }: Partial<WithdrawalBurnFields> & { asset?: Address } = {},
+  {
+    asset,
+    maxLookbackBlocks,
+    ...fields
+  }: Partial<WithdrawalBurnFields> & { asset?: Address; maxLookbackBlocks?: bigint } = {},
   request: Hex | null = requestFor(),
 ) {
   const backend = memoryBackend()
-  const l1 = l1Releases(txs, { asset })
+  const l1 = l1Releases(txs, { asset, maxLookbackBlocks })
   const clock = { now: SENT_AT + DAY_MS }
   const now = () => clock.now
   const rails: TrackerRails = {
@@ -109,6 +120,7 @@ export async function burnOf(
       if (l1.down.has("subsidy")) throw new Error("rpc down")
       return SUBSIDY
     },
+    l1BlockAt: async (ms) => blockAt(ms),
   }
   /** The wallet as it opens on what the backend holds. */
   const open = async () => {

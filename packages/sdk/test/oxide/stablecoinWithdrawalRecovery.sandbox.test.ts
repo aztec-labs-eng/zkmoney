@@ -98,6 +98,7 @@ async function answersOf(reader: L1WithdrawalFinalizationReader, txHash: Hex, id
       blockNumber,
       logIndex,
     })),
+    noReceipt: await reader.receiptOf(none),
     blockTimeOfNone: await reader.blockTimeMs(2n ** 40n),
   }
 }

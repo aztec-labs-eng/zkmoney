@@ -34,6 +34,7 @@ import {
   ID_1,
   ID_2,
   LATER,
+  LOOKBACK,
   outcomes,
   paidIn,
   placedIn,
@@ -246,6 +247,66 @@ describe("a withdrawal L1 released", () => {
     const later = await open()
     await later.pass()
     expect(outcomes(await later.record())).toEqual([paidIn(TX_1), paidIn(TX_2)])
+  })
+})
+
+describe("the release a withdrawal settles on", () => {
+  it.each<[string, Partial<WithdrawalBurnFields>, bigint]>([
+    ["from its burn's time, however far L1 is past it", {}, BLOCK + 2n * LOOKBACK],
+    [
+      "as far back as the reader looks, where a rebuild dated the burn after it",
+      { rebuilt: true, startTime: blockSeconds(LATER) * 1_000, startTimeEstimated: true },
+      LATER,
+    ],
+  ])("is searched for %s", async (_, fields, head) => {
+    const { pass, record } = await burnOf(
+      [ID_1],
+      [release(TX_1, BLOCK, releaseOf(ID_1, usual)), release(TX_2, head, [paid])],
+      { ...fields, maxLookbackBlocks: LOOKBACK },
+    )
+    await pass()
+    const ended = await record()
+    expect(outcomes(ended)).toEqual([paidIn(TX_1)])
+    expect(ended.endTime).toBe(blockSeconds(BLOCK) * 1_000)
+  })
+
+  it.each([
+    ["has no receipt", []],
+    ["ran again without it", [release(TX_1, BLOCK, [paid])]],
+  ])("is none that a reorg took from its tx as it was read: the tx %s", async (_, left) => {
+    const { l1, pass, record } = await burnOf(
+      [ID_1],
+      [release(TX_1, BLOCK, releaseOf(ID_1, usual))],
+    )
+    const search = l1.reader.releasesOf.bind(l1.reader)
+    vi.spyOn(l1.reader, "releasesOf").mockImplementationOnce(async (...asked) => {
+      const found = await search(...asked)
+      l1.txs.splice(0, 1, ...left, release(TX_2, LATER, recovery(ID_1)))
+      return found
+    })
+    await pass()
+    expect((await record()).phase).toBe("finalizing_l1")
+
+    await pass()
+    const ended = await record()
+    expect(ended).toMatchObject({ phase: "recovered", endTime: blockSeconds(LATER) * 1_000 })
+    expect(outcomes(ended)).toEqual([recoveredIn(TX_2)])
+  })
+
+  it("waits for the receipt of every other release of its burn", async () => {
+    const { l1, pass, record } = await burnOf(
+      [ID_1, ID_2],
+      [release(TX_1, BLOCK, releaseOf(ID_1, usual)), release(TX_2, LATER, releaseOf(ID_2, usual))],
+    )
+    l1.down.add(TX_2)
+    await pass()
+    expect((await record()).phase).toBe("finalizing_l1")
+
+    l1.down.clear()
+    await pass()
+    const ended = await record()
+    expect(ended.phase).toBe("done")
+    expect(outcomes(ended)).toEqual([paidIn(TX_1), paidIn(TX_2)])
   })
 })
 

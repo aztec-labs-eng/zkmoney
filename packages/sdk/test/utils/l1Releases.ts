@@ -25,6 +25,9 @@ export interface ReleaseTx {
 /** The time (s) of a block, so a later one is later. */
 export const blockSeconds = (block: bigint) => 1_700_000_000 + Number(block) * 12
 
+/** The first block at or after a time (ms). */
+export const blockAt = (ms: number) => BigInt(Math.ceil((ms / 1_000 - blockSeconds(0n)) / 12))
+
 /** `txs`, in chain order, on an L1 whose portal holds `asset`. */
 export function l1Releases(
   txs: ReleaseTx[],
@@ -33,7 +36,7 @@ export function l1Releases(
   const { portal = PORTAL, asset = DAI, maxLookbackBlocks } = config
   const l1 = {
     txs,
-    /** The reads that fail. */
+    /** The reads that fail, and the txs whose receipt does. */
     down: new Set<string>(),
     /** The reads it was asked, in order. */
     calls: [] as string[],
@@ -50,12 +53,15 @@ export function l1Releases(
   const request = async ({ method, params }: { method: string; params?: unknown }) => {
     asked(method)
     const [first] = (params ?? []) as [never]
+    if (l1.down.has(first)) throw new Error("rpc down")
     if (method === "eth_blockNumber") return numberToHex(head())
     if (method === "eth_getLogs") return getLogs(held(), first as LogFilter)
     if (method === "eth_getTransactionReceipt") return getReceipt(held(), first)
     throw new Error(`unexpected ${method}`)
   }
-  const client = createPublicClient({ transport: custom({ request }, { retryCount: 0 }) })
+  // Its head is never cached: a test moves it between two reads.
+  const transport = custom({ request }, { retryCount: 0 })
+  const client = createPublicClient({ transport, cacheTime: 0 })
 
   const isSpent = async (id: Hex) => {
     asked("isSpent")

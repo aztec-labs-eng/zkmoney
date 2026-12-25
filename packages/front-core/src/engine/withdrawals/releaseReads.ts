@@ -1,23 +1,25 @@
 /**
  * What L1 says of the releases of a burn: the tx that ran each, what it paid, and which ran last.
- * The tracker settles a record on it, and `withdrawalOutcomes` reads it again for a record that
- * settled without an answer.
+ * The tracker settles a record on it, and a feature's Task reads it again for a record that settled
+ * without an answer.
  */
 import {
   directPayout,
   gasShareIn,
   loggedBefore,
   readReleaseOutcome,
+  releaseLoggedIn,
   requestedPayout,
   type L1LogPosition,
   type PayoutTerms,
   type WithdrawalFinalizationReader,
   type WithdrawalRelease,
 } from "@obsidion/sdk"
-import type { Address } from "viem"
+import type { Address, Hex } from "viem"
 import type { WithdrawalRecord } from "../../core/services/bridge/types"
+import { isTerminalPhase } from "../../core/services/bridge/withdrawalPhases"
 import { withdrawalRecipients } from "../../core/services/bridge/withdrawalRecipients"
-import { bestEffort, bestEffortSync } from "../errors"
+import { bestEffort, bestEffortSync, WalletError } from "../errors"
 import {
   withdrawalMessages,
   type MessageOutcome,
@@ -75,36 +77,12 @@ function payoutTerms(
     : undefined
 }
 
-/**
- * Where L1 logged the release of each of `messages`: in the tx an earlier read named, while L1 still
- * holds it there, else by one search for all the others. The search starts at the burn's time,
- * unless a rebuild stamped its own clock there: a release before that would be missed, so the
- * reader's own look-back stands.
- */
-async function findReleases(
-  { l1BlockAt }: TrackerRails,
-  reader: WithdrawalFinalizationReader,
-  record: WithdrawalRecord,
-  messages: readonly WithdrawalMessage[],
-): Promise<readonly (WithdrawalRelease | undefined)[]> {
-  const named = await Promise.all(
-    messages.map(async ({ withdrawalId, outcome }) => {
-      const txHash = outcome?.l1TxHash
-      const at = txHash && (await reader.releaseIn?.(txHash, withdrawalId!))
-      return at && { txHash, ...at }
-    }),
-  )
-  const left = messages.flatMap((m, i) => (named[i] ? [] : m.withdrawalId!))
-  if (!left.length) return named
-  const fromBlock =
-    record.startTimeEstimated || !l1BlockAt
-      ? undefined
-      : await bestEffort("unknown", l1BlockAt(record.startTime))
-  const found =
-    fromBlock === undefined
-      ? await reader.releasesOf(left)
-      : await reader.releasesOf(left, { fromBlock })
-  return messages.map((m, i) => named[i] ?? found[left.indexOf(m.withdrawalId!)])
+type Receipt = Awaited<ReturnType<NonNullable<WithdrawalFinalizationReader["receiptOf"]>>>
+
+/** A release and, where one says what it paid, the receipt that holds it. */
+interface FoundRelease {
+  readonly release: WithdrawalRelease
+  readonly receipt?: Receipt
 }
 
 export interface ReleasesRead {
@@ -122,8 +100,14 @@ export interface ReleasesRead {
  * an `unknown` one with a place has no more to say, and one without can be read again. An escrow's
  * release only funds its leg, so its place is all that is read of it.
  *
- * Through an executor a failed read rejects, to be tried again: what a release paid tells a
- * recovered payout from a paid one. Without one it leaves the outcome `unknown`.
+ * A tx an earlier read named is looked at first, then one search finds the releases no such tx still
+ * holds. It starts at the time of a burn that has yet to settle, unless a rebuild stamped its own
+ * clock there: a release before that would be missed. For one that settled the reader's own look-back
+ * stands, however old the burn.
+ *
+ * What a release paid tells a recovered payout from a paid one, so a burn through an executor settles
+ * on nothing less: a failed read rejects, and so does a receipt that does not hold the release the
+ * search found. Any other read keeps what it learned and leaves the rest `unknown`.
  */
 export async function readReleases(
   rails: TrackerRails,
@@ -132,30 +116,68 @@ export async function readReleases(
 ): Promise<ReleasesRead> {
   const { reader, portal } = bindingsFor(rails, record)
   const executor = record.deployment?.executor
-  const read = <T>(work: () => Promise<T>): Promise<T | undefined> =>
-    executor ? work() : bestEffort("unknown", work())
-
-  const releases =
-    (await read(() => findReleases(rails, reader, record, messages))) ??
-    messages.map(() => undefined)
+  const settled = isTerminalPhase(record.phase)
+  const strict = !!executor && !settled
   const { viaEscrow } = withdrawalRecipients(record)
-  const txs = viaEscrow ? [] : [...new Set(releases.flatMap((release) => release?.txHash ?? []))]
-  const [asset, ...receipts] = await Promise.all([
-    txs.length ? read(async () => reader.asset?.()) : undefined,
-    ...txs.map((tx) => read(async () => reader.receiptOf?.(tx))),
-  ])
-  const receiptOf = (release: WithdrawalRelease | undefined) =>
-    release && receipts[txs.indexOf(release.txHash)]
+  const read = <T>(work: () => Promise<T>): Promise<T | undefined> =>
+    strict ? work() : bestEffort("unknown", work())
+
+  const receipts = new Map<string, Promise<Receipt>>()
+  const receiptOf = (txHash: Hex): Promise<Receipt> => {
+    const key = txHash.toLowerCase()
+    const receipt = receipts.get(key) ?? read(async () => reader.receiptOf?.(txHash))
+    receipts.set(key, receipt)
+    return receipt
+  }
+  /** The release of `withdrawalId` as the receipt of `txHash` has it. */
+  const releaseIn = async (txHash: Hex, withdrawalId: Hex): Promise<FoundRelease | undefined> => {
+    const receipt = await receiptOf(txHash)
+    const at = receipt && releaseLoggedIn(receipt, portal, withdrawalId)
+    return at && { release: { txHash, ...at }, receipt }
+  }
+  const search = async (withdrawalIds: readonly Hex[]) => {
+    const fromBlock =
+      settled || record.startTimeEstimated || !rails.l1BlockAt
+        ? undefined
+        : await bestEffort("unknown", rails.l1BlockAt(record.startTime))
+    return fromBlock === undefined
+      ? reader.releasesOf(withdrawalIds)
+      : reader.releasesOf(withdrawalIds, { fromBlock })
+  }
+
+  const named = await Promise.all(
+    messages.map(async ({ withdrawalId, outcome }) =>
+      outcome?.l1TxHash ? releaseIn(outcome.l1TxHash, withdrawalId!) : undefined,
+    ),
+  )
+  const left = messages.flatMap((m, i) => (named[i] ? [] : m.withdrawalId!))
+  const searched = left.length ? await read(() => search(left)) : undefined
+  const found = await Promise.all(
+    messages.map(async (m, i): Promise<FoundRelease | undefined> => {
+      const release = searched?.[left.indexOf(m.withdrawalId!)]
+      if (named[i] || !release) return named[i]
+      if (viaEscrow || !reader.receiptOf) return { release }
+      const held = await releaseIn(release.txHash, m.withdrawalId!)
+      if (held) return held
+      if (strict) throw new WalletError("withdraw.releaseUnread", release.txHash)
+      // An unread receipt says nothing against the release; one that lacks it does.
+      return (await receiptOf(release.txHash)) ? undefined : { release }
+    }),
+  )
+  const asset =
+    !viaEscrow && found.some((f) => f?.receipt)
+      ? await read(async () => reader.asset?.())
+      : undefined
 
   const outcomeOf = async (
     message: WithdrawalMessage,
-    release: WithdrawalRelease | undefined,
+    held: FoundRelease | undefined,
   ): Promise<MessageOutcome> => {
-    if (!release) return { kind: "unknown" }
+    if (!held) return { kind: "unknown" }
+    const { release, receipt } = held
     const { txHash: l1TxHash } = release
     const placed = { l1TxHash, releasedIn: keptRelease(release) }
     if (viaEscrow) return { kind: "unknown", ...placed }
-    const receipt = receiptOf(release)
     if (!receipt || !asset) return { kind: "unknown", l1TxHash }
     const terms = bestEffortSync(
       "unknown",
@@ -184,18 +206,19 @@ export async function readReleases(
   const spent = await Promise.all(
     messages.map(async (message, i) => ({
       withdrawalId: message.withdrawalId!,
-      outcome: await outcomeOf(message, releases[i]),
+      outcome: await outcomeOf(message, found[i]),
     })),
   )
 
-  const receipt = spent.length === 1 ? receiptOf(releases[0]) : undefined
+  // The share is one release's: a record of several does not say whose.
+  const [receipt] = withdrawalMessages(record).length === 1 ? found.map((f) => f?.receipt) : []
   const bought =
     executor && record.stablecoinPayout?.daiForGas && spent[0].outcome.kind !== "recovered"
-  const found = releases.flatMap((release) => release ?? [])
+  const releases = found.flatMap((f) => f?.release ?? [])
   return {
     spent,
-    ...(found.length === releases.length
-      ? { last: found.reduce((a, b) => (loggedBefore(a, b) ? b : a)) }
+    ...(releases.length === found.length
+      ? { last: releases.reduce((a, b) => (loggedBefore(a, b) ? b : a)) }
       : {}),
     ...(receipt && bought ? { gasDelivered: gasShareIn(receipt, executor) } : {}),
   }

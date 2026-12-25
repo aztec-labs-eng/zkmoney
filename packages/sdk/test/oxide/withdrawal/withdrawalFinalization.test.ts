@@ -254,17 +254,6 @@ describe("blockTimeMs", () => {
   })
 })
 
-describe("receiptOf", () => {
-  it("rejects where there is no receipt: it says nothing of a payout", async () => {
-    const dropped = {
-      getTransactionReceipt: vi.fn(async () =>
-        Promise.reject(new TransactionReceiptNotFoundError({ hash: TX1 })),
-      ),
-    } as unknown as PublicClient
-    await expect(reader(dropped).receiptOf(TX1)).rejects.toThrow(TransactionReceiptNotFoundError)
-  })
-})
-
 describe("releaseIn", () => {
   const released = (portal: Hex, flow: number, nullifier: Hex, logIndex: number) => ({
     address: portal,
@@ -299,12 +288,13 @@ describe("releaseIn", () => {
     await expect(reader(down).releaseIn!(TX1, WID_A)).rejects.toThrow("rpc down")
   })
 
-  it("places nothing for a release tx with no receipt, such as one a reorg dropped", async () => {
+  it("places nothing, and reads no receipt, for a release tx a reorg dropped", async () => {
     const dropped = {
       getTransactionReceipt: vi.fn(async () =>
         Promise.reject(new TransactionReceiptNotFoundError({ hash: TX1 })),
       ),
     } as unknown as PublicClient
+    expect(await reader(dropped).receiptOf(TX1)).toBeUndefined()
     expect(await reader(dropped).releaseIn!(TX1, WID_A)).toBeUndefined()
   })
 })
