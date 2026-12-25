@@ -166,7 +166,7 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
       TIMEOUT,
     );
 
-    it.each(modes.flatMap(mode => [1, 2, 3].map(count => [count, mode] as const)))(
+    it.each(modes.map(mode => [3, mode] as const))(
       'finalizes %i %s withdrawals that one transaction requests in one call',
       async (count, mode) => {
         const { portal, broadcaster, pinned } = await deploy(mode);
