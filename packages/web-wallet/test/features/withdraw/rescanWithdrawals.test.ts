@@ -1,6 +1,27 @@
-import { withdrawalRecord, type WithdrawalBurnFields } from "@obsidion/front-core"
-import type { ObsidionWallet } from "@obsidion/sdk"
+// @vitest-environment node
+/** A session's rescans: which tokens each call scans, and what one token's scan saves. */
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { TxHash } from "@aztec-labs/stdlib/tx"
+import {
+  createWithdrawals,
+  memoryBackend,
+  openDatabase,
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "@obsidion/front-core"
+import { encodeWithdrawalMemo, type ObsidionWallet } from "@obsidion/sdk"
+import { formatUnits, getAddress } from "viem"
 import { describe, expect, it, vi } from "vitest"
+import {
+  BURN,
+  PORTAL,
+  TX,
+  effectOf,
+  eventsOf,
+  walletOn,
+  withdrawalsOf,
+} from "../../../../sdk/test/utils/burnEvents.js"
+import { fakeExecutors, fakeReads } from "../../support/fakeReads"
 import {
   rescanWithdrawals,
   type RescanDeps,
@@ -92,5 +113,163 @@ describe("rescanWithdrawals", () => {
     await rescanWithdrawals(DEPS, scan)(WALLET, OWNER, [MAIN])
 
     expect(calls).toEqual(["main", "main"])
+  })
+})
+
+const L1_PORTAL = getAddress(PORTAL.l1Portal.toString())
+const DAI = `0x${"da".repeat(20)}`
+const SUSDS = `0x${"5d".repeat(20)}`
+const TUPLE = {
+  ...fakeExecutors(L1_PORTAL).tuple,
+  portal: L1_PORTAL,
+  token: DAI,
+  l2Token: PORTAL.l2Token.toString(),
+}
+const BURNED_AT_S = 1_234n
+/** A second burn beside `TX`. */
+const OTHER = TxHash.fromBigInt(8n)
+const [SENT] = withdrawalsOf([60n * 10n ** 18n])
+type Sent = typeof SENT
+
+/** An account whose PXE holds the events of `burns`, and the rescan its session runs. */
+async function account(burns: readonly { tx: TxHash; sent: Sent; memo?: Buffer }[]) {
+  const effects = new Map<string, unknown>()
+  for (const { tx, sent } of burns) effects.set(tx.toString(), await effectOf([sent]))
+  const wallet = walletOn({
+    events: burns.flatMap(({ tx, sent, memo }) => eventsOf([sent], memo, tx)),
+    effect: async (txHash) => {
+      const effect = effects.get(txHash.toString())
+      if (effect instanceof Error) throw effect
+      return effect
+    },
+  })
+  Object.assign(wallet, { networkId: "0xnet" })
+  Object.assign(wallet.node, {
+    getBlockNumber: async () => 4,
+    getBlockData: async () => ({ header: { globalVariables: { timestamp: BURNED_AT_S } } }),
+  })
+  const store = createWithdrawals({ db: openDatabase(memoryBackend()), now: Date.now })
+  const wake = vi.fn()
+  const sighted: string[] = []
+  const readExecutor = vi.fn(async (address: string) => ({ address, portal: L1_PORTAL, fee: 7n }))
+  const rescan = rescanWithdrawals({
+    now: Date.now,
+    store,
+    deployment: async () => TUPLE as never,
+    l1Symbol: async (token) => (token === SUSDS ? "sUSDS" : "DAI"),
+    wake,
+    onSighted: (txHash) => void sighted.push(txHash),
+    readExecutor: fakeReads({ withdrawalExecutorAt: readExecutor }).withdrawalExecutorAt,
+    chain: fakeReads({
+      tokenImmutablesOf: () => ({ portal: L1_PORTAL }),
+      portalDomain: () => PORTAL,
+    }),
+  })
+  const tokenService = {
+    // The L2 token's own symbol, which no record shows.
+    fetchTokenInformation: async () => ({ symbol: "oxDAI", decimals: 18 }),
+    getTokenContract: async () => ({}),
+  } as unknown as RescanToken["tokenService"]
+  return {
+    store,
+    wake,
+    sighted,
+    readExecutor,
+    effects,
+    pass: (tuple?: object) =>
+      rescan(wallet, TUPLE.l2Token, [{ tokenService, tuple: tuple as RescanToken["tuple"] }]),
+  }
+}
+
+const storedBurn = (tx: TxHash, fields: Partial<WithdrawalBurnFields>) =>
+  withdrawalRecord({
+    localId: "stored",
+    networkId: "0xnet",
+    l2TxHash: tx.toString(),
+    phase: "submitting",
+    recipient: getAddress(EthAddress.fromNumber(0xa1).toString()),
+    recipientProvenance: "saved-recipient",
+    amount: formatUnits(SENT.amount, 18),
+    tokenSymbol: "DAI",
+    tokenDecimals: 18,
+    startTime: Date.now(),
+    deployment: {
+      portal: L1_PORTAL,
+      l2Token: TUPLE.l2Token,
+      executor: getAddress(SENT.executor.toString()),
+    },
+    ...fields,
+  })
+
+describe("a token's rescan", () => {
+  it("rebuilds the burns no record holds, on the executor each paid", async () => {
+    // Neither executor the bridge lists today.
+    const retired = EthAddress.fromNumber(0xe9)
+    const { store, pass, wake } = await account([
+      { tx: TX, sent: SENT },
+      { tx: OTHER, sent: { ...SENT, executor: retired } },
+    ])
+    await store.create(storedBurn(TX, { phase: "done" }))
+
+    const { records } = await pass()
+    expect(records).toMatchObject([
+      {
+        tokenSymbol: "DAI",
+        l2TxHash: OTHER.toString(),
+        phase: "l2_mined",
+        amount: "60",
+        startTime: Number(BURNED_AT_S) * 1000,
+        deployment: {
+          portal: L1_PORTAL,
+          l2Token: TUPLE.l2Token,
+          executor: getAddress(retired.toString()),
+        },
+        withdrawalFee: "7",
+        rebuilt: true,
+      },
+    ])
+    expect(await store.all()).toHaveLength(2)
+    expect(wake).toHaveBeenCalledOnce()
+  })
+
+  it("names a Savings burn in its bridge's underlying shares, not the token it pays out", async () => {
+    const { pass } = await account([{ tx: TX, sent: SENT }])
+    expect((await pass({ ...TUPLE, underlying: SUSDS })).records).toMatchObject([
+      { tokenSymbol: "sUSDS" },
+    ])
+  })
+
+  it("tells its caller of a burn for the moves engine, and keeps no record of it", async () => {
+    const memo = encodeWithdrawalMemo({ vaultMove: { nonce: `0x${"aa".repeat(32)}` } })
+    const { pass, sighted } = await account([{ tx: TX, sent: SENT, memo }])
+    expect(await pass()).toEqual({ records: [], complete: true })
+    expect(sighted).toEqual([BURN])
+  })
+
+  it("scans again after a pass that could not read a burn's executor", async () => {
+    const { pass, readExecutor } = await account([{ tx: TX, sent: SENT }])
+    readExecutor.mockRejectedValueOnce(new Error("L1 read timed out"))
+    expect(await pass()).toEqual({ records: [], complete: false })
+    expect(await pass()).toMatchObject({ records: [{ l2TxHash: BURN }], complete: true })
+  })
+
+  it("wakes the tracker for a record that got its message back, and fails on what the node did not read", async () => {
+    const { store, pass, wake, effects } = await account([
+      { tx: TX, sent: SENT },
+      { tx: OTHER, sent: SENT },
+    ])
+    await store.create(storedBurn(TX, {}))
+    const other = effects.get(OTHER.toString())
+    const nodeDown = new Error("node unreachable")
+    effects.set(OTHER.toString(), nodeDown)
+
+    await expect(pass()).rejects.toBe(nodeDown)
+    expect((await store.get("stored"))?.messages).toMatchObject([
+      { withdrawalId: expect.any(String), amount: SENT.amount.toString(), released: false },
+    ])
+    expect(wake).toHaveBeenCalledOnce()
+
+    effects.set(OTHER.toString(), other)
+    expect(await pass()).toMatchObject({ records: [{ l2TxHash: OTHER.toString() }] })
   })
 })

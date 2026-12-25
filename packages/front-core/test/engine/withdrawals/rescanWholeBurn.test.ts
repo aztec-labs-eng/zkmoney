@@ -9,9 +9,11 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { TxHash, TxStatus } from "@aztec-labs/stdlib/tx"
 import {
   createWithdrawEventSource,
+  encodeWithdrawalMemo,
   fetchWithdrawalIds,
   signedWithdrawal,
   withdrawalIdentity,
+  type BurnMemo,
 } from "@obsidion/sdk"
 import { MAINNET_DAI } from "@obsidion/l1-contracts/deposit_tokens.js"
 import {
@@ -23,7 +25,7 @@ import {
   StablecoinWithdrawalRoute,
 } from "@obsidion/l1-contracts/stablecoin_withdrawal_executor.js"
 import type { WithdrawalFinalizationData } from "@oxide/oxide-lib/withdrawal_finalization_data.js"
-import { formatUnits, getAddress, type Hex } from "viem"
+import { formatUnits, getAddress, type Address, type Hex } from "viem"
 import {
   BURN,
   PORTAL,
@@ -34,6 +36,14 @@ import {
   walletOn,
   withdrawalsOf,
 } from "../../../../sdk/test/utils/burnEvents.js"
+import {
+  BRIDGE,
+  BRIDGE_ESCROW,
+  PLAN,
+  SKY,
+  SKY_ESCROW,
+  SWAP,
+} from "../../../../sdk/test/utils/escrowMemos.js"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import { rebuildWithdrawals } from "../../../src/core/services/bridge/withdrawalRescan"
 import { createProver } from "../../../src/engine/runtime/prover"
@@ -280,11 +290,14 @@ describe("a burn the scan did not find whole", () => {
     expect(await (await deviceOn(chain)).rescan()).toMatchObject({ created: [], unread: [] })
   })
 
-  it("is owed none once its record has every message", async () => {
+  it.each<[string, (chain: Chain) => void]>([
+    ["misses one's events", (chain) => (chain.events = eventsOf(SENT.slice(1)))],
+    ["does not read the burn", (chain) => (chain.effect = () => Promise.reject(rpcDown))],
+  ])("is owed none once its record has every message, though a scan %s", async (_, breaks) => {
     const chain = await chainWith(SENT)
     const fresh = await deviceOn(chain)
     await fresh.rescan()
-    chain.events = eventsOf(SENT.slice(1))
+    breaks(chain)
     expect(await fresh.rescan()).toMatchObject({ created: [], unread: [] })
     expect((await fresh.only()).messages).toEqual(boundTo(SENT))
   })
@@ -295,14 +308,15 @@ const lastSentWith = (terms: Partial<WithdrawalFinalizationData>): Sent => [
   ...SENT.slice(0, -1),
   { ...SENT.at(-1)!, ...terms },
 ]
-const swappedPayout = encodeStablecoinWithdrawalPayload({
-  route: StablecoinWithdrawalRoute.USDC,
-  recipient,
-  relayerTip,
-  daiForGas: 0n,
-  minOut: 1n,
-  recoveryCommitment: `0x${"1".padStart(64, "0")}`,
-})
+const stablecoinPayload = (terms: { route: StablecoinWithdrawalRoute; daiForGas: bigint }) =>
+  encodeStablecoinWithdrawalPayload({
+    recipient,
+    relayerTip,
+    minOut: 1n,
+    recoveryCommitment: SWAP.recoveryCommitment,
+    ...terms,
+  })
+const swappedPayout = stablecoinPayload({ route: StablecoinWithdrawalRoute.USDC, daiForGas: 0n })
 
 it.each<[string, Sent]>([
   [
@@ -327,6 +341,31 @@ it.each<[string, Sent]>([
   expect(await fresh.rescan()).toMatchObject({ created: [], unread: [] })
   expect(await fresh.store.all()).toEqual([])
 })
+
+/** The burned token, paid to an escrow its memo names. */
+const toEscrow = (escrow: Address) =>
+  encodePlainWithdrawalPayload({ recipient: EthAddress.fromString(escrow), relayerTip })
+// Each pays the burned token itself, so only its memo tells it from a direct withdrawal.
+it.each<[string, BurnMemo, Buffer]>([
+  ["a swap", { swap: SWAP }, toEscrow(PLAN.escrow)],
+  ["a Sky move", { sky: SKY }, toEscrow(SKY_ESCROW)],
+  ["a bridge-out", { bridge: BRIDGE }, toEscrow(BRIDGE_ESCROW)],
+  [
+    "a payout with a gas share",
+    { stablecoin: { nonce: SWAP.nonce } },
+    stablecoinPayload({ route: StablecoinWithdrawalRoute.DAI, daiForGas: 1n }),
+  ],
+])(
+  "leaves out a whole burn whose messages each fund %s, and owes it no pass",
+  async (_, memo, userPayload) => {
+    const sent = SENT.map((withdrawal) => ({ ...withdrawal, userPayload }))
+    const chain = await chainWith(sent)
+    chain.events = eventsOf(sent, encodeWithdrawalMemo(memo))
+    const fresh = await deviceOn(chain)
+    expect(await fresh.rescan()).toMatchObject({ created: [], unread: [] })
+    expect(await fresh.store.all()).toEqual([])
+  },
+)
 
 describe("a sent withdrawal whose messages the device lost", () => {
   const lost = { l2TxHash: BURN } as const

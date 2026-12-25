@@ -210,6 +210,7 @@ function isOneWithdrawal(burn: Burn, asset: Address): boolean {
     burn.length === 1 ||
     burn.every(
       (event) =>
+        // An escrow, and a payout with a gas share, is paid the burned token too.
         !(event.swap || event.sky || event.bridge || event.stablecoin) &&
         isAddressEqual(event.executor, first.executor) &&
         isAddressEqual(event.l1Recipient, first.l1Recipient) &&
