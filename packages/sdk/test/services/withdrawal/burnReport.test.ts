@@ -294,6 +294,12 @@ const paths = {
     buildTeeOperation({ wallet, node: wallet.node } as never, {} as never, batch as never),
 }
 
+/** What `BaseWallet` keeps protected of a send: its simulation and its request. */
+type SendSteps = {
+  simulateViaEntrypoint: BaseWallet["simulateViaEntrypoint"]
+  createTxExecutionRequestFromPayloadAndFee: BaseWallet["createTxExecutionRequestFromPayloadAndFee"]
+}
+
 /** A wallet whose simulation emits the effects of `withdrawals`, and whose proven tx is `TX`. */
 function burningWallet(withdrawals: WithdrawalFinalizationData[]) {
   const publicInputs = {
@@ -318,12 +324,11 @@ function burningWallet(withdrawals: WithdrawalFinalizationData[]) {
     nestedExecutionResults: [],
   }
   const simulated = { privateExecutionResult: { entrypoint }, publicInputs } as never
-  vi.spyOn(BaseWallet.prototype, "simulateViaEntrypoint").mockResolvedValue(
+  const steps = BaseWallet.prototype as unknown as SendSteps
+  vi.spyOn(steps, "simulateViaEntrypoint").mockResolvedValue(
     TxSimulationResultWithAppOffset.fromResultAndOffset(simulated, 0),
   )
-  vi.spyOn(BaseWallet.prototype, "createTxExecutionRequestFromPayloadAndFee").mockResolvedValue(
-    {} as never,
-  )
+  vi.spyOn(steps, "createTxExecutionRequestFromPayloadAndFee").mockResolvedValue({} as never)
   const pxe = {
     sync: async () => {},
     getSyncedBlockHeader: async () => BlockHeader.empty(),
