@@ -184,7 +184,7 @@ import {
   type RescanDeps,
   type WithdrawAuth,
 } from "./withdraw/withdrawGateway"
-import { withdrawalOutcomes } from "./withdraw/withdrawalOutcomes"
+import { sessionRails, withdrawalOutcomes } from "./withdraw/withdrawalOutcomes"
 import { withdrawReports } from "./withdraw/withdrawReports"
 import { backupReports } from "./backupPasskey/backupReports"
 import { walletOpenedReport } from "./identity/walletOpenedReport"
@@ -1131,6 +1131,10 @@ export function sessionFront(
     sipaAddresses,
     xmtpClient: messaging?.client ?? null,
   }
+  const outcomeRails = runs("withdrawals")
+    ? sessionRails(() => page.chain.withdrawalRails())
+    : undefined
+  if (outcomeRails) stops.push(outcomeRails.close)
   const tasks: Listed[] = [
     ...tagged("bridgeIn", [bridgeIns.tracker, bridgeIns.rebuild]),
     // They need the page's wallet: demo mode has none, so they never run.
@@ -1169,15 +1173,9 @@ export function sessionFront(
       }),
     ]),
     ...tagged("operations", [operationTasks.settle, operationTasks.interruptedSweep]),
-    // Asking for the rails builds them.
-    ...(runs("withdrawals")
+    ...(outcomeRails
       ? tagged("withdrawals", [
-          withdrawalOutcomes({
-            db,
-            store: withdrawals,
-            rails: page.chain.withdrawalRails(),
-            now: page.now,
-          }),
+          withdrawalOutcomes({ db, store: withdrawals, rails: outcomeRails, now: page.now }),
         ])
       : []),
     ...tagged("contacts", messaging ? messaging.tasks : []),

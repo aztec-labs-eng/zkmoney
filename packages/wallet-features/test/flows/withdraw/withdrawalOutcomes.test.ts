@@ -2,6 +2,7 @@
 import {
   burnSeen,
   fixed,
+  keyedService,
   memoryStore,
   startRuntime,
   type Service,
@@ -45,7 +46,7 @@ import {
   tipTo,
   transfer,
 } from "../../../../sdk/test/utils/releaseReceipts.js"
-import { withdrawalOutcomes } from "../../../src/flows/withdraw/withdrawalOutcomes"
+import { sessionRails, withdrawalOutcomes } from "../../../src/flows/withdraw/withdrawalOutcomes"
 
 type Burn = Awaited<ReturnType<typeof burnOf>>
 
@@ -273,6 +274,22 @@ describe("an outcome a withdrawal ended without", () => {
     await letRun()
     running.stop()
     expect(outcomes(await record())).toEqual([paidIn(TX_1)])
+  })
+
+  it("is read though the rails could not be built at first, with nobody asking for them again", async () => {
+    const burn = await endedUnread()
+    let offline = true
+    const page = keyedService("withdrawalRails", { retry: "manual" }, async () => {
+      if (!offline) return burn.rails
+      offline = false
+      throw new Error("offline")
+    })
+    const rails = sessionRails(page)
+    const running = start(burn, burn, rails)
+    await letRun()
+    running.stop()
+    rails.close()
+    expect(outcomes(await burn.record())).toEqual([paidIn(TX_1)])
   })
 
   it.each(["USDC", "USDT"] as const)(

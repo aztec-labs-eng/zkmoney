@@ -6,6 +6,7 @@ import {
   burnSeen,
   derived,
   readReleases,
+  service,
   task,
   WalletError,
   within,
@@ -47,6 +48,15 @@ function unread(record: WithdrawalRecord): WithdrawalMessage[] {
       (outcome.l1TxHash || inReach),
   )
 }
+
+/**
+ * The page's withdrawal rails for as long as a session is open. The page builds a failed one again
+ * only when asked, so this asks until it is built.
+ */
+export const sessionRails = (rails: () => Service<TrackerRails | null>) =>
+  service("sessionRails", { from: [], retry: { baseMs: 4_000, maxMs: 60_000 } }, (_, signal) =>
+    rails().ready(signal),
+  )
 
 export interface WithdrawalOutcomesDeps {
   /** The database `store` is in. */
