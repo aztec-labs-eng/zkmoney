@@ -44,7 +44,7 @@ export interface WithdrawalMessage {
   readonly finalizationRequest?: Hex
   /**
    * What the portal keys its release on: `sha256(burnTxHash ‖ messageHash)`. Absent while the
-   * message is unbound: the burn's effect on L2 is not read yet.
+   * message is unbound: neither the burn's send nor its effect on L2 has named it.
    */
   readonly withdrawalId?: Hex
   /** The hash the burn's DA attests, which `withdrawalId` derives from. Absent while it is not read. */

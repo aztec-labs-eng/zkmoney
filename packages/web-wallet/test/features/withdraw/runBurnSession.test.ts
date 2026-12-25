@@ -3,7 +3,7 @@ import { afterEach, expect, it } from "vitest"
 import { WalletError } from "@obsidion/core/errors"
 import { ProvingStage } from "@obsidion/core/types"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
-import { TxRejectedError } from "@obsidion/sdk"
+import { TxRejectedError, type WithdrawalIdentity } from "@obsidion/sdk"
 import {
   stampWithdrawal,
   type WithdrawalBurnFields,
@@ -14,6 +14,7 @@ import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelle
 import { runBurn } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { handOffAccount } from "../../../src/session/session"
+import { assignReads } from "../../support/fakeReads"
 import { testPage, closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
 
@@ -138,11 +139,40 @@ interface SentBurn {
   receipt: { status: TxStatus; executionResult?: TxExecutionResult }
   /** The tracker sees the burn mined while its receipt is read. */
   minesMeanwhile?: true
+  /** Whether L1 released the withdrawal the burn named as it was sent, past its expiry. */
+  released?: () => Promise<boolean>
   thrown: Error
   phase: WithdrawalPhase
 }
 
 const MOVE = { flow: "savings", fields: SKY_MOVE } as const
+
+const WITHDRAWAL: WithdrawalIdentity = {
+  withdrawalId: `0x${"1d".repeat(32)}`,
+  amount: 25n * 10n ** 18n,
+  messageHash: `0x${"a7".repeat(32)}`,
+  finalizationRequest: "0xfeed",
+}
+
+/** `name`, which only L1 can still say landed: a node answers it dropped, and it can no longer wait. */
+function asksL1(name: string, fields?: Partial<WithdrawalBurnFields>): [string, SentBurn][] {
+  const sent = { flow: "withdraw", fields, receipt: dropped, thrown: DROPPED } as const
+  const down = () => Promise.reject(new Error("rpc down"))
+  return [
+    [
+      `leaves ${name} to the chain while L1 shows its release`,
+      { ...sent, released: async () => true, phase: "submitting" },
+    ],
+    [
+      `leaves ${name} to the chain while L1 cannot be asked`,
+      { ...sent, released: down, phase: "submitting" },
+    ],
+    [
+      `fails ${name} once L1 shows no release`,
+      { ...sent, released: async () => false, phase: "failed" },
+    ],
+  ]
+}
 
 it.each<[string, SentBurn]>([
   [
@@ -242,6 +272,8 @@ it.each<[string, SentBurn]>([
       phase: "l2_mined",
     },
   ],
+  ...asksL1("a withdrawal's expired burn"),
+  ...asksL1("a link's burn", { source: "paylink" }),
 ])("a burn sent past its hash %s", async (_case, sent) => {
   const node = {
     getTxReceipt: async () => {
@@ -252,6 +284,12 @@ it.each<[string, SentBurn]>([
   const session = openTestSession({ auth: {}, wallet: { networkId: "0xnet", node } })
   const startTime = session.page.now()
   const expiresAtMs = startTime + LIFETIME_MS
+  const { released } = sent
+  const tx = released ? { expiresAtMs: seed.startTime, withdrawals: [WITHDRAWAL] } : { expiresAtMs }
+  if (released)
+    assignReads(session.page.chain, {
+      withdrawalRails: () => ({ deployment: {}, finalizationReader: { isSpent: released } }),
+    })
   const burning = runOperation(
     session,
     flowCancelled(session.page.platform),
@@ -264,7 +302,7 @@ it.each<[string, SentBurn]>([
         localId: "burn-sent",
         burn: async (_record, onTxHash) => {
           if (sent.ownStamp) await stampWithdrawal(session, "burn-sent", L2_TX)
-          else await onTxHash(L2_TX, { expiresAtMs })
+          else await onTxHash(L2_TX, tx)
           await session.page.prover.turn(async ({ stage }) => {
             stage(ProvingStage.Mining, op.operationId, L2_TX)
           })
@@ -284,7 +322,7 @@ it.each<[string, SentBurn]>([
   })
   // The operation waits with its record.
   const operation = await session.operations.get("op-burn")
-  if (waits) expect(operation).toMatchObject({ state: "sent", txHash: L2_TX })
+  expect(operation).toMatchObject(waits ? { state: "sent", txHash: L2_TX } : { state: "failed" })
 })
 
 it("a burn the tracker moved on before its flow marks it mined stands, and still reads as mined", async () => {

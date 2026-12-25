@@ -1050,7 +1050,11 @@ describe("reorgPass withdrawal burns", () => {
       {
         db,
         node: { getTxReceipt: async () => INCLUDED } as unknown as WithdrawalTrackerNode,
-        finalizationReader: { isSpent: async () => false, resolveL1TxHash: async () => undefined },
+        finalizationReader: {
+          isSpent: async () => false,
+          spentMany: async () => [],
+          resolveL1TxHash: async () => undefined,
+        },
         deployment: { portal: `0x${"aa".repeat(20)}`, l2Token: `0x${"bb".repeat(32)}` },
         live: memoryStore<ReadonlySet<string>>(new Set()).readonly,
       },

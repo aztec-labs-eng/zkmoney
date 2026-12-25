@@ -3,16 +3,27 @@
  * message's facts on the record itself, and such a build rewrites only those after a rollback.
  */
 import { describe, expect, it } from "vitest"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { Buffer32 } from "@aztec-labs/foundation/buffer"
+import { TxStatus } from "@aztec-labs/stdlib/tx"
+import type { WithdrawalFinalizationReader } from "@obsidion/sdk"
 import { canSelfFinalizeWithdrawal } from "../../src/core/services/bridge/withdrawalPhases"
 import { openDatabase } from "../../src/engine/store/database"
 import { memoryBackend, type MemoryBackend } from "../../src/engine/store/memoryBackend"
+import { memoryStore } from "../../src/engine/store/store"
 import { withdrawalMessageFacts } from "../../src/engine/withdrawals/withdrawalMessage"
 import { createWithdrawals, storedWithdrawals } from "../../src/engine/withdrawals/withdrawals"
+import {
+  revivePendingWithdrawal,
+  withdrawalStepper,
+  type TrackerWiring,
+  type WithdrawalTrackerNode,
+} from "../../src/engine/withdrawals/withdrawalTracker"
 import { convertRetiredMoves } from "../../src/storageMigrations/savingsMoves"
 import { KEY_WITHDRAWALS } from "../../src/storageMigrations/withdrawals"
 
 const hash = (byte: string) => `0x${byte.repeat(32)}` as const
-const [BURN, ID, RELEASE, SENT, ATTESTED] = ["b1", "1d", "4e", "5e", "a7"].map(hash)
+const [BURN, ID, RELEASE, SENT, ATTESTED] = ["1b", "1d", "4e", "5e", "07"].map(hash)
 const ALICE = "0x0000000000000000000000000000000000000001"
 const BOB = "0x0000000000000000000000000000000000000002"
 const ROW = "acct/withdrawals/w1"
@@ -113,12 +124,62 @@ describe("a withdrawal of one message, after a rollback", () => {
     const backend = row(WAITING)
     const { l1TxHash, receivedAmount: payout, ...fields } = RELEASED
     const seen = { withdrawalId: ID, l2TxHash: BURN, reorgEpoch: undefined }
-    const outcome = { kind: "unknown", l1TxHash, payout } as const
+    const spent = [{ withdrawalId: ID, outcome: { kind: "unknown", l1TxHash, payout } }] as const
+    const done = { ...fields, phase: "done" } as const
     const here = store(backend)
     await here.apply("w1", { type: "messageReleased", ...seen })
-    await here.apply("w1", { type: "messageOutcome", outcome, ...seen })
-    await here.apply("w1", { type: "patch", fields: { ...fields, phase: "done" } })
+    await here.apply("w1", { type: "settled", spent, fields: done, ...seen })
     expect(older(backend)).toEqual({ ...WAITING, ...RELEASED })
+  })
+
+  const { withdrawalId, ...sent } = { ...WAITING, phase: "submitting" }
+  const finalizationRequest = "0xfeed" as const
+  /** `sent` as this build stores it, its message named by the send. */
+  const boundBurn = async () => {
+    const backend = row(sent)
+    const identities = [{ withdrawalId, messageHash: ATTESTED, finalizationRequest }]
+    const seen = { l2TxHash: BURN, reorgEpoch: undefined }
+    await store(backend).apply("w1", { type: "bound", identities, ...seen })
+    return backend
+  }
+
+  it("is a burn the older build can still see mined, and keeps the ID its send gave it", async () => {
+    const backend = await boundBurn()
+    // The older build marks a sent burn mined only as it reads the burn's ID.
+    expect(older(backend)).toEqual(sent)
+    const bound = [{ withdrawalId, messageHash: ATTESTED, released: false }]
+    expect((await read(backend)).messages).toMatchObject(bound)
+
+    olderWrites(backend, { phase: "l2_mined", withdrawalId })
+    expect(await read(backend)).toMatchObject({ phase: "l2_mined", messages: bound })
+  })
+
+  // The older build saves what became of a sent burn first, and the ID of a mined one after.
+  it.each([
+    ["saw mined and had not named", { phase: "l2_mined" }],
+    ["gave up", { phase: "failed", failure: { code: "withdrawal.dropped" }, endTime: 2_000 }],
+  ])("is named again from the chain where the older build %s it", async (_, outcome) => {
+    const backend = await boundBurn()
+    olderWrites(backend, outcome)
+    const db = openDatabase(backend)
+    const here = createWithdrawals({ db, now: () => 3_000 })
+    await here.all()
+    // A node that refuses a later burn for this one says it still holds it.
+    await revivePendingWithdrawal(here, BURN)
+    const receipt = { status: TxStatus.CHECKPOINTED, blockNumber: 7 }
+    const wiring: TrackerWiring = {
+      db,
+      node: { getTxReceipt: async () => receipt } as unknown as WithdrawalTrackerNode,
+      live: memoryStore<ReadonlySet<string>>(new Set()).readonly,
+      deployment: { portal: ALICE, l2Token: ID },
+      finalizationReader: {} as WithdrawalFinalizationReader,
+      withdrawalIds: async () => [
+        { withdrawalId: Buffer32.fromString(withdrawalId), messageHash: Fr.fromString(ATTESTED) },
+      ],
+    }
+    await withdrawalStepper(here, wiring, () => 3_000)()
+    const messages = [{ ...UNRELEASED, messageHash: ATTESTED, released: false }]
+    expect(await read(backend)).toMatchObject({ phase: "awaiting_proven", messages })
   })
 
   it("names a recovery's tx and beneficiary to the older build", async () => {

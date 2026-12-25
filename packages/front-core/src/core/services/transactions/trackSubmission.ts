@@ -43,7 +43,7 @@ export interface SubmissionTracker {
    */
   survived(
     node: Pick<AztecNode, "getTxReceipt">,
-    mayLand?: (receipt: { status: TxStatus }) => boolean,
+    mayLand?: (receipt: { status: TxStatus }) => boolean | Promise<boolean>,
   ): Promise<Hex | null>
   /** Detach the listener. */
   stop(): void
@@ -77,7 +77,8 @@ export function trackSubmission(
       if (!txHash) return null
       // No receipt is not evidence of failure.
       const receipt = await bestEffort("unknown", node.getTxReceipt(TxHash.fromString(txHash)))
-      return receipt && isFailedSubmission(receipt) && !mayLand?.(receipt) ? null : txHash
+      const failed = receipt && isFailedSubmission(receipt) && !(await mayLand?.(receipt))
+      return failed ? null : txHash
     },
     stop: off,
   }

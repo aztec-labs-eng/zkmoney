@@ -4,6 +4,7 @@
  * moved meanwhile changes nothing, and what it read of a release is never lost.
  */
 import { describe, expect, it } from "vitest"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { CLOCK_SKEW_MARGIN_MS, MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
 import type { Hex } from "viem"
@@ -57,10 +58,11 @@ async function tracked(phase: WithdrawalPhase, reader: Reader = {}, status = TxS
         live: memoryStore<ReadonlySet<string>>(new Set()).readonly,
         deployment: { portal: hash("aa"), l2Token: hash("0b") },
         withdrawalIds: (async () => [
-          { withdrawalId: { toString: () => ID } },
+          { withdrawalId: { toString: () => ID }, messageHash: Fr.ONE },
         ]) as unknown as TrackerWiring["withdrawalIds"],
         finalizationReader: {
           isSpent: async () => true,
+          spentMany: async () => [],
           resolveL1TxHash: async () => RELEASE,
           ...reader,
         },

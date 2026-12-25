@@ -109,15 +109,14 @@ function widForTx(l2TxHash: string): Hex {
 /** fetchWithdrawalIds stub: derives the mapped id from the passed TxHash. */
 function stubDerivation() {
   mockFetch.mockImplementation(async (_node: unknown, txHash: { toString(): string }) => [
-    { withdrawalId: { toString: () => widForTx(txHash.toString()) } },
+    { withdrawalId: { toString: () => widForTx(txHash.toString()) }, messageHash: L2TX_1 },
   ])
 }
 
-function makeReader(
-  overrides: Partial<WithdrawalFinalizationReader> = {},
-): WithdrawalFinalizationReader {
+function makeReader(overrides: Partial<WithdrawalFinalizationReader> = {}) {
   return {
     isSpent: vi.fn(async () => false),
+    spentMany: async () => [],
     resolveL1TxHash: vi.fn(async () => undefined),
     ...overrides,
   }
@@ -242,7 +241,7 @@ describe("withdrawal tracker (chain-watching)", () => {
       const tracker = stepper({ store, node, finalizationReader: makeReader() })
       mockFetch.mockResolvedValueOnce([])
       await tracker.syncOnce()
-      expect((await store.get("w1"))?.phase).toBe("submitting")
+      expect((await store.get("w1"))?.phase).toBe("l2_mined")
       await tracker.syncOnce()
       expect(await store.get("w1")).toMatchObject({
         phase: "finalizing_l1",
