@@ -36,10 +36,10 @@ export interface L2SubmitContext {
 }
 
 /**
- * One contract call within a submission's operation list. Upstream's `transfer` / `withdraw`
- * variants map to `OxideTokenContract` methods directly; the `outerCall` variant carries an
- * arbitrary outer-contract interaction whose nested call into the token contract emits the
- * offchain effects the TEE signs over.
+ * One contract call within a submission's operation list. Upstream's `transfer` / `withdraw` /
+ * `withdrawBatch` variants map to `OxideTokenContract` methods directly; the `outerCall` variant
+ * carries an arbitrary outer-contract interaction whose nested call into the token contract emits
+ * the offchain effects the TEE signs over.
  */
 export type Operation =
   | TokenOperationCall
