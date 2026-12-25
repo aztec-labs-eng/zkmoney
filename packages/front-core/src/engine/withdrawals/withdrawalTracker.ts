@@ -108,13 +108,6 @@ import { task, within, type Task } from "../runtime/runtime"
 import type { Withdrawals } from "./withdrawals"
 import type { WithdrawalEvent, WithdrawalPatch } from "./withdrawalTransition"
 
-/**
- * {@link trackSubmission} over a withdrawal record. `stamp` is the burn's `onTxHash`: it saves the
- * hash onto the record and, given `own`, onto its operation, strictly and in one write, so
- * a stamp that did not persist sends nothing. A rejection is answered with the record whenever the
- * burn may still land, so a lost connection never fails a withdrawal that is already on chain. A
- * record riding another's tx takes no `own`: that tx's write sends its operation.
- */
 /** What the sdk reports of a burn's tx before the node takes it. */
 export interface BurnTx {
   /** Each withdrawal the tx makes. */
@@ -170,6 +163,22 @@ export function stampWithdrawal(
   })
 }
 
+/** Where a flow whose send failed asks whether its burn went out, and saves a release L1 shows. */
+export interface BurnChain {
+  node: Pick<AztecNode, "getTxReceipt">
+  /** The database the withdrawals are in. */
+  db: Database
+  /** The tracker's L1 readers, asked for only once a node answered the burn dropped. */
+  rails(): Promise<TrackerRails | null>
+}
+
+/**
+ * {@link trackSubmission} over a withdrawal record. `stamp` is the burn's `onTxHash`: it saves the
+ * hash onto the record and, given `own`, onto its operation, strictly and in one write, so
+ * a stamp that did not persist sends nothing. A rejection is answered with the record whenever the
+ * burn may still land, so a lost connection never fails a withdrawal that is already on chain. A
+ * record riding another's tx takes no `own`: that tx's write sends its operation.
+ */
 export function trackWithdrawalSubmission(
   progress: ReadonlyStore<ProvingProgress>,
   store: Withdrawals,
@@ -198,14 +207,21 @@ export function trackWithdrawalSubmission(
     /** The stamp inside the caller's transaction. */
     stampIn,
     /**
-     * The record while the burn may still land, else null. One a node answered dropped can, as
-     * {@link droppedMayLand} says: the tracker reads it again.
+     * The record while its burn waits on the chain, as {@link waitsOnChain} says, else null. The
+     * tracker reads it again, so one L1 cannot be asked about waits too.
      */
-    async recover(node: Pick<AztecNode, "getTxReceipt">, now: number) {
+    async recover({ node, db, rails }: BurnChain, now: number) {
       const record = await store.get(localId)
-      const mayLand = (receipt: { status: TxStatus }) =>
-        !!record && droppedMayLand(record, receipt, now)
-      return record && (await submission.survived(node, mayLand)) ? record : null
+      if (!record) return null
+      const read = async () => {
+        const wired = await rails()
+        const reader = wired && bindingsFor(wired, record).reader
+        return reader ? readSpent({ save: (fn) => db.write(fn), store, reader }, record) : undefined
+      }
+      const mayLand = async (receipt: { status: TxStatus }) =>
+        (await bestEffort("withdraw.releaseUnread", waitsOnChain(record, receipt, now, read))) !==
+        false
+      return (await submission.survived(node, mayLand)) ? record : null
     },
     stop: () => submission.stop(),
   }
@@ -336,6 +352,25 @@ async function readSpent(
 }
 
 /**
+ * Whether a sent burn a receipt failed still waits on the chain. One a node answered dropped does
+ * while it can land ({@link droppedMayLand}), and after that while `read`, a {@link readSpent}, finds
+ * a release: L1 releases only a burn that landed, so a node that knows it will say so. No release
+ * can be asked for where the burn never named its messages. Throws while L1 cannot be asked.
+ */
+async function waitsOnChain(
+  record: WithdrawalRecord,
+  receipt: { status: TxStatus },
+  now: number,
+  read: () => ReturnType<typeof readSpent>,
+): Promise<boolean> {
+  if (droppedMayLand(record, receipt, now)) return true
+  const bound = withdrawalMessages(record).some((m) => m.withdrawalId)
+  if (receipt.status !== TxStatus.DROPPED || !bound) return false
+  const seen = await read()
+  return !seen || withdrawalMessages(seen.record).some((m) => m.released)
+}
+
+/**
  * `endTime` for a record rebuilt from chain that settles on this device. Its settlement was never
  * observed, so the burn time dates it; the wall clock would date it at discovery. Undefined for a
  * live record, whose settlement the store stamps as it happens.
@@ -414,12 +449,8 @@ export function withdrawalStepper(
       if (record.operationId && live.get().has(record.operationId)) return
       const receipt = await node.getTxReceipt(txHash)
       if (isFailedSubmission(receipt)) {
-        if (droppedMayLand(record, receipt, now())) return
-        // L1 releases only a burn that landed, so one it shows waits for a node that knows it.
-        if (receipt.status === TxStatus.DROPPED) {
-          const read = await readSpent({ save, store, reader }, record)
-          if (!read || withdrawalMessages(read.record).some((m) => m.released)) return
-        }
+        const read = () => readSpent({ save, store, reader }, record)
+        if (await waitsOnChain(record, receipt, now(), read)) return
         await apply(record.localId, {
           type: "submissionFailed",
           failure: {

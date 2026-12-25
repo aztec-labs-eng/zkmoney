@@ -49,6 +49,7 @@ import {
   resolveWithdrawalWiring,
   revivePendingWithdrawal,
   trackWithdrawalSubmission,
+  type BurnChain,
   type BurnTx,
   withdrawalRecipients,
   withdrawalRecord,
@@ -356,6 +357,12 @@ export function submitSponsoredWithdrawal(
   )
 }
 
+/** Where a flow of `session` whose send failed asks whether its burn went out. */
+export const burnChain = (
+  { db, page }: Pick<BurnSession, "db" | "page">,
+  node: BurnChain["node"],
+): BurnChain => ({ node, db, rails: () => page.chain.withdrawalRails().ready() })
+
 /** A mined burn: what `markMined` stores. */
 export interface BurnResult {
   txHash: string
@@ -453,7 +460,7 @@ export async function runBurn<R extends BurnResult>(
     const seen = (await bestEffort("unknown", submission.seen())) ?? burnSeen(record)
     const pending = refusedOnSend(err)
       ? null
-      : await submission.recover(wallet.node, session.page.now())
+      : await submission.recover(burnChain(session, wallet.node), session.page.now())
     if (pending) {
       op.leaveToChain(pending.l2TxHash ?? submission.txHash)
       void session.wake(session.withdrawalTracker)

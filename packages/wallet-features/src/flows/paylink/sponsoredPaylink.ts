@@ -57,6 +57,7 @@ import {
   readPaylinkNote,
   recordBurnDuration,
   refundRuns,
+  refusedOnSend,
   registrationBroadcastCalls,
   reportPaylinkClaims,
   type CheckpointedTip,
@@ -129,6 +130,7 @@ import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
 import { runLinkBurn } from "./linkBurn"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import {
+  burnChain,
   burnPayout,
   currentDeployment,
   payoutOptions,
@@ -1416,7 +1418,10 @@ async function seedRegistrationBurn(
     async recover(err: unknown): Promise<string | null> {
       try {
         const seen = await submission.seen()
-        const pending = await submission.recover(deps.wallet.node, deps.session.page.now())
+        const chain = burnChain(deps.session, deps.wallet.node)
+        const pending = refusedOnSend(err)
+          ? null
+          : await submission.recover(chain, deps.session.page.now())
         const broadcast = pending && (pending.l2TxHash ?? submission.txHash)
         if (pending && broadcast) {
           void deps.session.wake(deps.session.withdrawalTracker)
