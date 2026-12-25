@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
-import type { WithdrawalMessage } from "../../../src/engine/withdrawals/withdrawalMessage"
+import type { WithdrawalMessageFacts } from "../../../src/engine/withdrawals/withdrawalMessage"
 import {
   withdrawalRecord,
   type WithdrawalBurnFields,
@@ -39,7 +39,7 @@ const states: Record<string, Partial<WithdrawalBurnFields>> = {
 }
 
 /** What a state's record knows of its message, where it knows anything. */
-const messages: Record<string, WithdrawalMessage> = {
+const messages: Record<string, WithdrawalMessageFacts> = {
   finalizing_l1: { finalizeTxHash: "0xf" },
 }
 
@@ -250,7 +250,7 @@ describe("withdrawalTransition: what each event writes", () => {
   it("a demote drops the finalization hash and the unspent read, and re-dates the phase", () => {
     const read = { ...record("finalizing_l1"), unspentAt: 8 }
     expect(withdrawalTransition(read, { type: "demoted" }, NOW)).toMatchObject({
-      finalizeTxHash: undefined,
+      messages: [{ manualRelease: undefined }],
       unspentAt: undefined,
       phaseEnteredAt: NOW,
     })

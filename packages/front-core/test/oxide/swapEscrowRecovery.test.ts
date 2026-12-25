@@ -20,7 +20,7 @@ import {
   withdrawalRecord,
   type WithdrawalBurnFields,
 } from "../../src/engine/withdrawals/withdrawalRecord"
-import type { WithdrawalMessage } from "../../src/engine/withdrawals/withdrawalMessage"
+import type { WithdrawalMessageFacts } from "../../src/engine/withdrawals/withdrawalMessage"
 
 const FACTORY = "0xfafafafafafafafafafafafafafafafafafafafa"
 const RECOVERY = {
@@ -151,7 +151,7 @@ function recoveryOf(to: string, data: Hex) {
 
 interface Overrides extends Record<string, unknown> {
   burn?: WithdrawalBurnFields
-  message?: WithdrawalMessage
+  message?: WithdrawalMessageFacts
 }
 
 /** The deps over a stored withdrawal, whose record keeps where its release logged. */

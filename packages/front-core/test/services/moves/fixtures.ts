@@ -1347,7 +1347,8 @@ export function frontAccount(
       const read = (await account.moveBurns(source, rail)).burns.find(
         (b) => b.txHash === result.txHash,
       )
-      const fields = { phase: "finalizing_l1" as const, withdrawalId: read?.withdrawalId }
+      const message = { withdrawalId: read?.withdrawalId }
+      const fields = { phase: "finalizing_l1" as const, message }
       await withdrawals.apply(localId, { type: "patch", fields })
       return result
     },

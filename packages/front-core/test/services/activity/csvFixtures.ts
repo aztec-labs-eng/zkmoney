@@ -5,7 +5,7 @@ import {
   withdrawalRecord,
   type WithdrawalBurnFields,
 } from "../../../src/engine/withdrawals/withdrawalRecord"
-import type { WithdrawalMessage } from "../../../src/engine/withdrawals/withdrawalMessage"
+import type { WithdrawalMessageFacts } from "../../../src/engine/withdrawals/withdrawalMessage"
 import type { SipaDeposit, SIPASweep } from "../../../src/engine/deposits/sipaDeposits"
 import type { ActivityItem } from "../../../src/engine/feed/feedRules"
 import type { Transaction } from "../../../src/types/transactions"
@@ -49,7 +49,7 @@ export function tx(action: string, extra: Record<string, unknown> = {}): Transac
 
 export function withdrawal(
   extra: Partial<WithdrawalBurnFields> = {},
-  message: WithdrawalMessage = {},
+  message: WithdrawalMessageFacts = {},
 ): ActivityItem {
   return {
     kind: "bridge.withdrawal",

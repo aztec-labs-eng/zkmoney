@@ -712,8 +712,9 @@ export function withdrawMock(
         run: async () => {
           prompt.set(!!signing)
           if (!next) return
+          const { messages: _messages, ...fields } = next
           const saved = await session.withdrawals.get(next.localId)
-          if (saved) await session.withdrawals.apply(next.localId, { type: "patch", fields: next })
+          if (saved) await session.withdrawals.apply(next.localId, { type: "patch", fields })
           else await create(next)
         },
       }))

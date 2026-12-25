@@ -78,7 +78,7 @@ import type {
   WithdrawalPhase,
   WithdrawalRecord,
 } from "../../core/services/bridge/types"
-import { withdrawalMessage, withdrawalMessageFields } from "./withdrawalMessage"
+import { withdrawalMessageFacts, withdrawalMessageFields } from "./withdrawalMessage"
 import {
   droppedMayLand,
   isAtLeastProven,
@@ -385,7 +385,7 @@ export function withdrawalStepper(
       }
     }
 
-    if (!withdrawalMessage(record).withdrawalId) {
+    if (!withdrawalMessageFacts(record).withdrawalId) {
       // Burn effect not yet indexed (or transient RPC): the throw defers the rest of the step to
       // the next pass.
       const [withdrawal] = await withdrawalIds(node, txHash, AztecAddress.fromStringUnsafe(l2Token))
@@ -421,7 +421,7 @@ export function withdrawalStepper(
     }
 
     if (record.phase === "finalizing_l1") {
-      const withdrawalId = withdrawalMessage(record).withdrawalId!
+      const withdrawalId = withdrawalMessageFacts(record).withdrawalId!
       const spent = await reader.isSpent(withdrawalId)
       if (!spent) {
         await store.apply(l2TxHash, { type: "unspent", reorgEpoch: record.reorgEpoch })
@@ -548,7 +548,7 @@ export function withdrawalStepper(
 
   /** Where the record's release logged, read from its tx. */
   const readRelease = async (record: WithdrawalRecord): Promise<L1LogPosition | undefined> => {
-    const { l1TxHash, withdrawalId } = withdrawalMessage(record)
+    const { l1TxHash, withdrawalId } = withdrawalMessageFacts(record)
     if (!l1TxHash || !withdrawalId) return undefined
     return bindingsFor(record).reader.releaseIn?.(l1TxHash, withdrawalId)
   }

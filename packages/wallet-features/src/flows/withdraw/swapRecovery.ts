@@ -31,7 +31,7 @@ import {
   resolveWithdrawalWiring,
   signAccountDigestWithPasskey,
   WalletError,
-  withdrawalMessage,
+  withdrawalMessageFacts,
   type WithdrawalRecord,
   type L1ExitChannel,
   type L1ExitStage,
@@ -238,7 +238,7 @@ async function payoutRelease(
     session.page.chain.teeSignerOfToken(l2Token),
   ])
   const args = { burnTxHash: record.l2TxHash!, tipRecipient }
-  const { finalizationRequest } = withdrawalMessage(record)
+  const { finalizationRequest } = withdrawalMessageFacts(record)
   if (finalizationRequest) {
     const { node } = await session.wallet.ready()
     return buildBurnReleaseArgs(

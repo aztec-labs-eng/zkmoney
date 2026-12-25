@@ -4,7 +4,7 @@ import {
   swapWithdrawalAmounts,
   withdrawalOutput,
   withdrawalAmounts,
-  withdrawalMessage,
+  withdrawalMessageFacts,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { GradientText, Icon, TopNavIconButton } from "@obsidion/web-ds"
@@ -67,7 +67,7 @@ export function ClaimProgressModal({
       ? `${tokenAmount(swap.estimate.outDisplay)} ${asset.symbol}`
       : heldInEscrow ?? usdFigure(withdrawalAmounts(record).netDisplay)
   const destination = recovered && record.recoveryTarget ? record.recoveryTarget : record.recipient
-  const { finalizeTxHash } = withdrawalMessage(record)
+  const { finalizeTxHash } = withdrawalMessageFacts(record)
   const l1Hash = delivered
     ? record.swapExecuteTxHash ?? finalizeTxHash
     : recovered

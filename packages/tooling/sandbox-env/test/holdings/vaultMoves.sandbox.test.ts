@@ -9,7 +9,7 @@ import {
   RELAYER_MAX_PENDING_AGE_MS,
   type MoveDirection,
   type MoveRecord,
-  withdrawalMessage,
+  withdrawalMessageFacts,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
 import { isWithdrawalSpent } from "@obsidion/sdk"
@@ -195,7 +195,7 @@ async function heldBy(starting: Promise<MoveRecord>, block: () => Promise<void>)
   expect(held?.failure).toBeUndefined()
   return {
     move,
-    withdrawalId: withdrawalMessage(burn!).withdrawalId as Hex,
+    withdrawalId: withdrawalMessageFacts(burn!).withdrawalId as Hex,
     burnTx: burn!.l2TxHash!,
   }
 }

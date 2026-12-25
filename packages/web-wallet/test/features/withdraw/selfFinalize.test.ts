@@ -15,10 +15,10 @@ import {
   memoryBackend,
   openDatabase,
   createWithdrawals,
-  withdrawalMessage,
+  withdrawalMessageFacts,
   withdrawalRecord,
   type WithdrawalBurnFields,
-  type WithdrawalMessage,
+  type WithdrawalMessageFacts,
   type WithdrawalRecord,
   type Withdrawals,
 } from "@obsidion/front-core"
@@ -73,7 +73,7 @@ const burnFields: WithdrawalBurnFields = {
   startTime: 1_700_000_000_000,
   l2TxHash: BURN_TX,
 }
-const record = (patch: Partial<WithdrawalBurnFields> = {}, message: WithdrawalMessage = {}) =>
+const record = (patch: Partial<WithdrawalBurnFields> = {}, message: WithdrawalMessageFacts = {}) =>
   withdrawalRecord({ ...burnFields, ...patch }, { withdrawalId: WITHDRAWAL_ID, ...message })
 
 const { activeNamespace, switchSession } = await import("../../../src/session/session")
@@ -168,7 +168,7 @@ describe("selfFinalizeWithdrawal", () => {
     await selfFinalizeWithdrawal(record({ reorgEpoch: 1 }), deps())
     expect(await store.get(BURN_TX)).toMatchObject({
       phase: "done",
-      finalizeTxHash: L1_TX,
+      messages: [{ manualRelease: { hash: L1_TX } }],
       reorgEpoch: 2,
     })
   })
@@ -181,7 +181,7 @@ describe("selfFinalizeWithdrawal", () => {
     await expect(selfFinalizeWithdrawal(record(), d)).rejects.toMatchObject({
       code: "withdraw.alreadyReleased",
     })
-    expect(withdrawalMessage((await store.get(BURN_TX))!).finalizeTxHash).toBeUndefined()
+    expect(withdrawalMessageFacts((await store.get(BURN_TX))!).finalizeTxHash).toBeUndefined()
   })
 
   /** A channel that estimates the release as the injected wallet's does, against `node`. */
@@ -209,7 +209,7 @@ describe("selfFinalizeWithdrawal", () => {
     let reads = 0
     const d = { ...deps({ isSpent: async () => released && reads++ > 0 }), channel: refusing }
     await expect(selfFinalizeWithdrawal(record(), d)).rejects.toMatchObject({ code })
-    expect(withdrawalMessage((await store.get(BURN_TX))!).finalizeTxHash).toBeUndefined()
+    expect(withdrawalMessageFacts((await store.get(BURN_TX))!).finalizeTxHash).toBeUndefined()
   })
 
   it("keeps the estimate's revert reason as detail, without the calldata around it", async () => {
@@ -292,7 +292,7 @@ describe("finalizeWalletFor", () => {
     },
     ready: { wallet: true, signer: true, ...ready },
   })
-  const burnedOn = (message?: WithdrawalMessage) =>
+  const burnedOn = (message?: WithdrawalMessageFacts) =>
     record({ deployment: { portal: PORTAL, l2Token: BURN_TOKEN, executor: "0x01" } }, message)
 
   it("co-signs with the deployment the burn named, and needs no account for a kept request", async () => {

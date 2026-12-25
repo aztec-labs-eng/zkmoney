@@ -5,31 +5,32 @@
 import type { WithdrawalRecord } from "../../core/services/bridge/types"
 import type { OnNetwork } from "../../types/networkStamp"
 import {
-  withdrawalMessageFields,
-  type WithdrawalMessage,
+  withMessageFacts,
+  type WithdrawalMessageFacts,
   type WithdrawalMessageFields,
 } from "./withdrawalMessage"
 
 /**
- * What a record holds beside its message: the burn, its phase and its legs. A whole record is not
- * one, so a message fact reaches a new record only as the builder's `message`.
+ * What a record holds beside its messages: the burn, its phase and its legs. Neither a whole record
+ * nor one an older build stored is one, so a message fact reaches a new record only as the
+ * builder's `message`.
  */
 export type WithdrawalBurnFields = Omit<WithdrawalRecord, keyof WithdrawalMessageFields> & {
-  [K in keyof WithdrawalMessageFields]?: never
+  [K in keyof WithdrawalMessageFields | keyof WithdrawalMessageFacts]?: never
 }
 
 /** `message` is left out until something is known of it, as when the burn is about to be sent. */
 export function withdrawalRecord(
   burn: OnNetwork<WithdrawalBurnFields>,
-  message?: WithdrawalMessage,
+  message?: WithdrawalMessageFacts,
 ): OnNetwork<WithdrawalRecord>
 export function withdrawalRecord(
   burn: WithdrawalBurnFields,
-  message?: WithdrawalMessage,
+  message?: WithdrawalMessageFacts,
 ): WithdrawalRecord
 export function withdrawalRecord(
   burn: WithdrawalBurnFields,
-  message: WithdrawalMessage = {},
+  message?: WithdrawalMessageFacts,
 ): WithdrawalRecord {
-  return { ...burn, ...withdrawalMessageFields(message) }
+  return withMessageFacts({ ...burn, messages: [{ released: false }] }, message)
 }

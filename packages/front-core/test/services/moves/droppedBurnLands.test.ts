@@ -133,7 +133,7 @@ describe("a move whose burn a node answered dropped", () => {
     land()
     await step()
     const [burn] = (await world.account.moveBurns(SKY_HOLDING.base, "skyEscrow")).burns
-    const mined = { blockNumber: 7, withdrawalId: burn?.withdrawalId }
+    const mined = { blockNumber: 7, messages: [{ withdrawalId: burn?.withdrawalId }] }
     expect(await world.withdrawals.get(localId)).toMatchObject(mined)
     expect(await world.replay()).toMatchObject({ written: 1 })
     await runRoute(world, move, { assets: 97n, deposit: 90n })

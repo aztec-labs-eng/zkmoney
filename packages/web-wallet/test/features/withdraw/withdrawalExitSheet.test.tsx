@@ -11,7 +11,7 @@ import type { Root } from "react-dom/client"
 import type { Hex } from "viem"
 import { sepolia } from "viem/chains"
 import {
-  withdrawalMessageFields,
+  withMessageFacts,
   withdrawalRecord,
   type WithdrawalBurnFields,
   type WithdrawalRecord,
@@ -386,11 +386,10 @@ describe("WithdrawalExitModal", () => {
       wallet: { node: {} },
       teeSigner: {},
     })
-    const link = {
-      ...record,
-      source: "paylink",
-      ...withdrawalMessageFields({ finalizationRequest: `0x${"ab".repeat(80)}` }),
-    } as WithdrawalRecord
+    const link = withMessageFacts(
+      { ...record, source: "paylink" },
+      { finalizationRequest: `0x${"ab".repeat(80)}` },
+    )
     await act(async () => root.unmount())
     root = pageRoot(container)
     await act(async () => {
