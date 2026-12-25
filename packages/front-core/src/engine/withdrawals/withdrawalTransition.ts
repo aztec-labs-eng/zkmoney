@@ -10,6 +10,7 @@ import { RELEASED_PHASES, withdrawalMessages, withMessageFacts } from "./withdra
 import {
   burnMoved,
   messagesAfter,
+  recoveredEnding,
   sameHash,
   settledMessages,
   unbound,
@@ -113,7 +114,9 @@ function patched(record: WithdrawalRecord, fields: WithdrawalPatch, now: number)
  * - `settled` alone moves a record past its release: from `finalizing_l1`, while its burn is the one
  *   its writer read, and with every message in what L1 showed spent. A `patch` does so only to
  *   `recovered`, for a release the user's own recovery made, once every message is released.
- * - A `patch` never moves a `done` or `recovered` record to another phase.
+ * - A `patch` never moves a `done` or `recovered` record to another phase. A `messageOutcome` makes a
+ *   `done` one `recovered`, at the time it ended, once it says so of every message: the release was
+ *   not read as the record ended.
  * - `stamped`, `mined` and `submissionFailed` take only a `submitting` record, and the last two only
  *   while its burn is the one their writer read: neither rewinds nor fails a burn that moved on.
  * - Neither `submissionFailed` nor a `patch` fails a burn L1 released any of.
@@ -135,10 +138,15 @@ export function withdrawalTransition(
   switch (event.type) {
     case "bound":
     case "messageReleased":
-    case "messageOutcome":
     case "manualRelease": {
       const messages = messagesAfter(record, event)
       return messages && { ...record, messages }
+    }
+    case "messageOutcome": {
+      const messages = messagesAfter(record, event)
+      const ending =
+        record.phase === "done" && recoveredEnding(messages?.map((m) => m.outcome) ?? [])
+      return messages && { ...record, messages, ...ending }
     }
     case "patch": {
       const { fields } = event

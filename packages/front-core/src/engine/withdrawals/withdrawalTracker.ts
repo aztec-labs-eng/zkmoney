@@ -86,7 +86,12 @@ import {
   withdrawalMessages,
   type WithdrawalMessage,
 } from "./withdrawalMessage"
-import { burnSeen, type BurnSeen, type MessageIdentity } from "./withdrawalMessageEvents"
+import {
+  burnSeen,
+  recoveredEnding,
+  type BurnSeen,
+  type MessageIdentity,
+} from "./withdrawalMessageEvents"
 import { bindingsFor, keptRelease, readReleases } from "./releaseReads"
 import {
   droppedMayLand,
@@ -529,13 +534,9 @@ export function withdrawalStepper(
       }
       const { spent, last, gasDelivered } = await readReleases(wiring, record)
       const outcomes = spent.map((message) => message.outcome)
-      const phase = outcomes.every((outcome) => outcome.kind === "recovered")
-        ? "recovered"
-        : withdrawalRecipients(record).viaEscrow && swapEscrowReader
-        ? "swapping"
-        : "done"
-      // One release alone names where a record's funds were recovered to.
-      const [recovery] = phase === "recovered" && outcomes.length === 1 ? outcomes : []
+      const recovered = recoveredEnding(outcomes)
+      const swaps = withdrawalRecipients(record).viaEscrow && swapEscrowReader
+      const phase = recovered?.phase ?? (swaps ? "swapping" : "done")
       const endTime =
         phase === "swapping"
           ? undefined
@@ -548,9 +549,7 @@ export function withdrawalStepper(
           phase,
           // A withdrawal that ends keeps when its wait on L1 began, for the funnel to measure.
           ...(phase === "swapping" ? { phaseEnteredAt: now() } : {}),
-          ...(recovery?.kind === "recovered"
-            ? { recoveryTxHash: recovery.l1TxHash, recoveryTarget: recovery.beneficiary }
-            : {}),
+          ...recovered,
           ...(endTime === undefined ? {} : { endTime }),
           ...(gasDelivered === undefined
             ? {}

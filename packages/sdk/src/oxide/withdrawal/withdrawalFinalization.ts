@@ -64,10 +64,10 @@ export interface WithdrawalFinalizationReader {
     search?: ReleaseSearch,
   ): Promise<readonly (WithdrawalRelease | undefined)[]>
   /**
-   * The receipt of release tx `txHash`, which says what each release in it paid. Propagates RPC
-   * errors, and rejects where there is none: a missing receipt says nothing of a payout.
+   * The receipt of release tx `txHash`, which says what each release in it paid; undefined where L1
+   * has none, such as after a reorg dropped it. Propagates RPC errors.
    */
-  receiptOf?(txHash: Hex): Promise<Pick<TransactionReceipt, "logs">>
+  receiptOf?(txHash: Hex): Promise<Pick<TransactionReceipt, "logs"> | undefined>
   /** The token the portal holds: its `UNDERLYING`. Propagates RPC errors. */
   asset?(): Promise<Address>
   /** Time (ms) of the L1 block a release logged in, so a withdrawal ends at its release rather than
@@ -154,6 +154,24 @@ export async function readWithdrawalRelease(
 }
 
 /**
+ * Where `receipt` logs `portal`'s `WithdrawalOrRefund` for `withdrawalId`; undefined when it logs
+ * none, as the receipt of a tx a reorg ran again can.
+ */
+export function releaseLoggedIn(
+  receipt: Pick<TransactionReceipt, "logs">,
+  portal: Hex,
+  withdrawalId: Hex,
+): L1LogPosition | undefined {
+  const release = parseEventLogs({
+    abi: OxidePortalAbi,
+    eventName: "WithdrawalOrRefund",
+    logs: receipt.logs,
+    args: { flow: WITHDRAWAL_FLOW, nullifier: withdrawalId },
+  }).find((log) => isAddressEqual(log.address, portal))
+  return release && { blockNumber: release.blockNumber, logIndex: release.logIndex }
+}
+
+/**
  * ETH the stablecoin withdrawal `executor` bought for a gas share in the release tx `receipt` is of,
  * wei: 0 when it skipped the share.
  */
@@ -225,8 +243,13 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
     return withdrawalIds.map((id) => found.get(id))
   }
 
-  receiptOf(txHash: Hex): Promise<TransactionReceipt> {
-    return this.client.getTransactionReceipt({ hash: txHash })
+  async receiptOf(txHash: Hex): Promise<TransactionReceipt | undefined> {
+    try {
+      return await this.client.getTransactionReceipt({ hash: txHash })
+    } catch (e) {
+      if (e instanceof TransactionReceiptNotFoundError) return undefined
+      throw e
+    }
   }
 
   async asset(): Promise<Address> {
@@ -247,20 +270,7 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
   }
 
   async releaseIn(txHash: Hex, withdrawalId: Hex): Promise<L1LogPosition | undefined> {
-    const receipt = await this.client
-      .getTransactionReceipt({ hash: txHash })
-      .catch((e: unknown) => {
-        if (e instanceof TransactionReceiptNotFoundError) return undefined
-        throw e
-      })
-    if (!receipt) return undefined
-    const { logs } = receipt
-    const release = parseEventLogs({
-      abi: OxidePortalAbi,
-      eventName: "WithdrawalOrRefund",
-      logs,
-      args: { flow: WITHDRAWAL_FLOW, nullifier: withdrawalId },
-    }).find((log) => isAddressEqual(log.address, this.portal))
-    return release && { blockNumber: release.blockNumber, logIndex: release.logIndex }
+    const receipt = await this.receiptOf(txHash)
+    return receipt && releaseLoggedIn(receipt, this.portal, withdrawalId)
   }
 }
