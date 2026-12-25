@@ -184,6 +184,7 @@ import {
   type RescanDeps,
   type WithdrawAuth,
 } from "./withdraw/withdrawGateway"
+import { withdrawalOutcomes } from "./withdraw/withdrawalOutcomes"
 import { withdrawReports } from "./withdraw/withdrawReports"
 import { backupReports } from "./backupPasskey/backupReports"
 import { walletOpenedReport } from "./identity/walletOpenedReport"
@@ -1168,6 +1169,17 @@ export function sessionFront(
       }),
     ]),
     ...tagged("operations", [operationTasks.settle, operationTasks.interruptedSweep]),
+    // Asking for the rails builds them.
+    ...(runs("withdrawals")
+      ? tagged("withdrawals", [
+          withdrawalOutcomes({
+            db,
+            store: withdrawals,
+            rails: page.chain.withdrawalRails(),
+            now: page.now,
+          }),
+        ])
+      : []),
     ...tagged("contacts", messaging ? messaging.tasks : []),
     ...(work?.tasks ?? []),
   ]

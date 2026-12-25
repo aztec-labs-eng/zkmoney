@@ -1,22 +1,14 @@
 // @vitest-environment node
-/**
- * What L1 paid a withdrawal, and when: read off the release itself as the withdrawal ends, and off
- * the same release later where that read was cut short.
- */
-import { TxStatus } from "@aztec-labs/stdlib/tx"
-import { createPace } from "@obsidion/core/cadence"
-import { MAINNET_WETH } from "@obsidion/app-client/executors/stablecoin_withdrawal_quote.js"
+/** What L1 paid a withdrawal, and when, as the tracker reads it off the releases it settles on. */
 import { MAINNET_USDC } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { StablecoinWithdrawalRoute } from "@obsidion/l1-contracts/stablecoin_withdrawal_executor.js"
 import { stablecoinPayoutDecimals } from "@obsidion/sdk"
-import { encodeEventTopics, getAddress, numberToHex, parseAbi, type Address, type Hex } from "viem"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { getAddress } from "viem"
+import { describe, expect, it, vi } from "vitest"
 import {
   addressOf,
-  DAI,
   EXECUTED,
   EXECUTOR,
-  FEE,
   paid,
   PAYOUT,
   PORTAL,
@@ -31,151 +23,36 @@ import {
 } from "../../../../sdk/test/utils/releaseReceipts.js"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import { withdrawalReceived } from "../../../src/core/services/bridge/withdrawalAmounts"
-import { startRuntime } from "../../../src/engine/runtime/runtime"
-import { openDatabase } from "../../../src/engine/store/database"
-import { memoryBackend } from "../../../src/engine/store/memoryBackend"
-import { memoryStore } from "../../../src/engine/store/store"
 import { withdrawTransitions } from "../../../src/engine/withdrawals/withdrawFunnelEvents"
-import { withdrawalOutcomes } from "../../../src/engine/withdrawals/withdrawalOutcomes"
+import type { WithdrawalBurnFields } from "../../../src/engine/withdrawals/withdrawalRecord"
+import { blockSeconds, type ReleaseTx } from "./l1Releases"
 import {
-  withdrawalRecord,
-  type WithdrawalBurnFields,
-} from "../../../src/engine/withdrawals/withdrawalRecord"
-import { burnSeen } from "../../../src/engine/withdrawals/withdrawalMessageEvents"
-import { createWithdrawals } from "../../../src/engine/withdrawals/withdrawals"
-import {
-  withdrawalStepper,
-  type TrackerRails,
-  type WithdrawalTrackerNode,
-} from "../../../src/engine/withdrawals/withdrawalTracker"
-import { blockSeconds, l1Releases, type ReleaseTx } from "./l1Releases"
+  BLOCK,
+  burnOf,
+  DAY_MS,
+  hash,
+  ID_1,
+  ID_2,
+  LATER,
+  outcomes,
+  paidIn,
+  placedIn,
+  recoveredIn,
+  recovery,
+  release,
+  SENT_AT,
+  SUBSIDY,
+  TARGET,
+  TX_1,
+  TX_2,
+  unwrapped,
+  usual,
+} from "./releasedBurn"
 
-const hash = (byte: string) => `0x${byte.repeat(32)}` as Hex
-const [BURN, ID_1, ID_2] = ["11", "1d", "2d"].map(hash)
-const [TX_1, TX_2] = ["4e", "5e"].map(hash)
-const BLOCK = 100n
-const LATER = BLOCK + 7n
-const SENT_AT = blockSeconds(BLOCK - 10n) * 1_000
-const DAY_MS = 24 * 60 * 60 * 1_000
-const SUBSIDY = addressOf("5b")
-const TARGET = addressOf("c3")
 const ADAPTER = addressOf("ad")
 const SAVINGS = addressOf("5d")
 const USDC = getAddress(MAINNET_USDC.toString())
-const WETH = parseAbi(["event Withdrawal(address indexed src, uint256 wad)"])
 
-/** What a recovery gets: it pays no tip. */
-const RECOVERED = EXECUTED - FEE
-
-const usual = [paid, tipTo(RELAYER)]
-const release = (txHash: Hex, block: bigint, ...logs: ReleaseTx["logs"][]): ReleaseTx => ({
-  txHash,
-  block,
-  logs: logs.flat(),
-})
-/** WETH the executor turned into ETH. */
-const unwrapped = (wei: bigint) => ({
-  address: getAddress(MAINNET_WETH.toString()),
-  topics: encodeEventTopics({
-    abi: WETH,
-    eventName: "Withdrawal",
-    args: { src: EXECUTOR },
-  }) as ReleaseTx["logs"][number]["topics"],
-  data: numberToHex(wei, { size: 32 }),
-})
-const recovery = (id: Hex, amount = RECOVERED, fee?: ReleaseTx["logs"]) => [
-  ...releaseOf(id, [transfer(EXECUTOR, TARGET, amount)], { fee }),
-  recovered(id, TARGET, amount),
-]
-const placedIn = (txHash: Hex) => ({ l1TxHash: txHash, releasedIn: expect.anything() })
-const paidIn = (txHash: Hex) => ({
-  kind: "paid",
-  beneficiary: RECIPIENT,
-  payout: PAYOUT.toString(),
-  ...placedIn(txHash),
-})
-const recoveredIn = (txHash: Hex, amount = RECOVERED) => ({
-  kind: "recovered",
-  beneficiary: TARGET,
-  payout: amount.toString(),
-  ...placedIn(txHash),
-})
-
-/** A burn of `ids` that L1 released in `txs`, waiting for the wallet to see it. */
-async function burnOf(
-  ids: readonly Hex[],
-  txs: ReleaseTx[],
-  { asset, ...fields }: Partial<WithdrawalBurnFields> & { asset?: Address } = {},
-  request: Hex | null = requestFor(),
-) {
-  const backend = memoryBackend()
-  const l1 = l1Releases(txs, asset)
-  const clock = { now: SENT_AT + DAY_MS }
-  /** The wallet as it opens on what the backend holds. */
-  const open = async () => {
-    const now = () => clock.now
-    const db = openDatabase(backend)
-    const store = createWithdrawals({ db, now })
-    await store.all()
-    const rails: TrackerRails = {
-      deployment: { portal: PORTAL, l2Token: hash("0b") },
-      finalizationReader: l1.reader,
-      dai: DAI,
-      executorSubsidy: async () => {
-        if (l1.down.has("subsidy")) throw new Error("rpc down")
-        return SUBSIDY
-      },
-    }
-    const node = {
-      getTxReceipt: async () => ({ status: TxStatus.PROVEN }),
-    } as unknown as WithdrawalTrackerNode
-    const live = memoryStore<ReadonlySet<string>>(new Set()).readonly
-    /** A session's reads of the outcomes its withdrawals ended without. */
-    const session = () =>
-      startRuntime([withdrawalOutcomes({ db, store, rails: async () => rails, now })], {
-        db,
-        milestones: { after: async () => true, reached: () => true },
-        visible: memoryStore(true).readonly,
-        pace: createPace(),
-        now,
-        sinceLoad: now,
-      })
-    return {
-      store,
-      session,
-      pass: withdrawalStepper(store, { ...rails, db, node, live }, now),
-      record: async () => (await store.get("w1"))!,
-    }
-  }
-  const wallet = await open()
-  const record = withdrawalRecord({
-    localId: "w1",
-    networkId: "0xnet",
-    phase: "finalizing_l1",
-    l2TxHash: BURN,
-    recipient: RECIPIENT,
-    recipientProvenance: "saved-recipient",
-    amount: "1",
-    tokenSymbol: "DAI",
-    tokenDecimals: 18,
-    relayerTip: TIP.toString(),
-    startTime: SENT_AT,
-    deployment: { portal: PORTAL, l2Token: hash("0b"), executor: EXECUTOR },
-    ...fields,
-  })
-  await wallet.store.create({
-    ...record,
-    messages: ids.map((withdrawalId) => ({
-      amount: "1",
-      withdrawalId,
-      ...(request ? { finalizationRequest: request } : {}),
-      released: false,
-    })),
-  })
-  return { ...wallet, l1, clock, backend, open }
-}
-
-const outcomes = (record: WithdrawalRecord) => record.messages.map((m) => m.outcome)
 const received = (record: WithdrawalRecord) => withdrawalReceived(record)?.atomic
 
 describe("a withdrawal L1 released", () => {
@@ -254,7 +131,7 @@ describe("a withdrawal L1 released", () => {
   it("reads no recovery in a log that no release of the withdrawal made", async () => {
     const { pass, record } = await burnOf(
       [ID_1],
-      [release(TX_1, BLOCK, releaseOf(ID_1, usual), [recovered(ID_1, TARGET, RECOVERED)])],
+      [release(TX_1, BLOCK, releaseOf(ID_1, usual), [recovered(ID_1, TARGET, PAYOUT)])],
     )
     await pass()
     const ended = await record()
@@ -429,125 +306,5 @@ describe("the L1 wait a withdrawal reports", () => {
         props: { l1_wait_ms: sawTheWait ? blockSeconds(LATER) * 1_000 - waitedFrom : undefined },
       },
     ])
-  })
-})
-
-describe("an outcome a withdrawal ended without", () => {
-  beforeEach(() => vi.useFakeTimers())
-  afterEach(() => vi.useRealTimers())
-
-  /** A withdrawal that ended while L1 showed it spent and no node held its release's log. */
-  async function endedUnread() {
-    const burn = await burnOf([ID_1], [release(TX_1, BLOCK, releaseOf(ID_1, usual))])
-    vi.setSystemTime(burn.clock.now)
-    vi.spyOn(burn.l1.reader, "releasesOf").mockResolvedValueOnce([undefined])
-    await burn.pass()
-    const ended = await burn.record()
-    expect(ended.phase).toBe("done")
-    expect(outcomes(ended)).toEqual([{ kind: "unknown" }])
-    return burn
-  }
-  /** Lets a session run through every retry its bound allows. */
-  const letRun = () => vi.advanceTimersByTimeAsync(DAY_MS)
-
-  it("is read in the next session once L1 shows it, and changes nothing else", async () => {
-    const { l1, record, open } = await endedUnread()
-    vi.spyOn(l1.reader, "releasesOf").mockResolvedValueOnce([undefined])
-    const ended = await record()
-    const later = await open()
-    const running = later.session()
-    await letRun()
-    running.stop()
-    expect(await later.record()).toEqual({
-      ...ended,
-      messages: [{ ...ended.messages[0], outcome: paidIn(TX_1) }],
-    })
-  })
-
-  it("is read of every withdrawal that ended without one", async () => {
-    const { l1, store, record, session } = await endedUnread()
-    const ended = await record()
-    const others = ["3d", "4d", "5e", "6d", "7d"].map(hash)
-    for (const [i, withdrawalId] of others.entries()) {
-      const [localId, l2TxHash] = [`other${i}`, hash(`2${i}`)]
-      const messages = [{ ...ended.messages[0], withdrawalId }]
-      await store.create({ ...ended, networkId: ended.networkId!, localId, l2TxHash, messages })
-      l1.txs.push(release(withdrawalId, LATER + BigInt(i), releaseOf(withdrawalId, usual)))
-    }
-    const running = session()
-    await letRun()
-    running.stop()
-    const { records } = store.list.get()
-    expect(records.flatMap(outcomes).map((outcome) => outcome?.kind)).toEqual(
-      [ID_1, ...others].map(() => "paid"),
-    )
-  })
-
-  it("is read from the release tx an older build kept, wherever the search looks", async () => {
-    const { l1, store, record, session } = await endedUnread()
-    const outcome = { kind: "unknown", l1TxHash: TX_1, payout: "1" } as const
-    const seen = burnSeen(await record())
-    await store.apply("w1", { type: "messageOutcome", withdrawalId: ID_1, outcome, ...seen })
-    l1.down.add("eth_getLogs")
-    const running = session()
-    await letRun()
-    running.stop()
-    expect(outcomes(await record())).toEqual([paidIn(TX_1)])
-  })
-
-  it.each<[string, string, Partial<WithdrawalBurnFields>]>([
-    ["the subsidy that also paid the recipient is known", "subsidy", {}],
-    [
-      "its receipt can be read, of a burn whose executor the wallet does not know",
-      "eth_getTransactionReceipt",
-      { deployment: { portal: PORTAL, l2Token: hash("0b") } },
-    ],
-  ])("is read once %s", async (_, down, fields) => {
-    const run = fields.deployment
-      ? usual
-      : [paid, tipTo(RECIPIENT), transfer(SUBSIDY, RECIPIENT, TIP / 2n)]
-    const { l1, clock, pass, record, session } = await burnOf(
-      [ID_1],
-      [release(TX_1, BLOCK, releaseOf(ID_1, run))],
-      fields,
-    )
-    vi.setSystemTime(clock.now)
-    l1.down.add(down)
-    await pass()
-    expect((await record()).phase).toBe("done")
-    expect(outcomes(await record())).toEqual([{ kind: "unknown", l1TxHash: TX_1 }])
-
-    l1.down.clear()
-    const running = session()
-    await letRun()
-    running.stop()
-    expect(outcomes(await record())).toEqual([paidIn(TX_1)])
-  })
-
-  it("is given up in a session once its tries are spent, and tried again in the next", async () => {
-    const { l1, record, session } = await endedUnread()
-    l1.down.add("eth_getTransactionReceipt")
-    const running = session()
-    await letRun()
-    l1.down.clear()
-    await letRun()
-    running.stop()
-    expect(outcomes(await record())).toMatchObject([{ kind: "unknown" }])
-
-    const next = session()
-    await letRun()
-    next.stop()
-    expect(outcomes(await record())).toEqual([paidIn(TX_1)])
-  })
-
-  it("is not looked for a week after the withdrawal ended", async () => {
-    const { clock, l1, record, session } = await endedUnread()
-    clock.now += 7 * DAY_MS
-    l1.calls.length = 0
-    const running = session()
-    await letRun()
-    running.stop()
-    expect(l1.calls).toEqual([])
-    expect(outcomes(await record())).toEqual([{ kind: "unknown" }])
   })
 })

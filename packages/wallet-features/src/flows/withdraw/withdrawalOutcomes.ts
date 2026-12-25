@@ -2,17 +2,23 @@
  * The outcomes a withdrawal ended without. It ends once L1 shows its messages spent, whether or not
  * the release logs were there to read, and a build before `MessageOutcome` kept no kind of one.
  */
-import { withdrawalRecipients } from "../../core/services/bridge/withdrawalRecipients"
-import type { WithdrawalRecord } from "../../core/services/bridge/types"
-import { WalletError } from "../errors"
-import { task, within, type Task } from "../runtime/runtime"
-import type { Database } from "../store/database"
-import { derived } from "../store/store"
-import { readReleases } from "./releaseReads"
-import { withdrawalMessages, type WithdrawalMessage } from "./withdrawalMessage"
-import { burnSeen } from "./withdrawalMessageEvents"
-import type { TrackerRails } from "./withdrawalTracker"
-import type { Withdrawals } from "./withdrawals"
+import {
+  burnSeen,
+  derived,
+  readReleases,
+  task,
+  WalletError,
+  within,
+  withdrawalMessages,
+  withdrawalRecipients,
+  type Database,
+  type Service,
+  type Task,
+  type TrackerRails,
+  type WithdrawalMessage,
+  type WithdrawalRecord,
+  type Withdrawals,
+} from "@obsidion/front-core/headless"
 
 /**
  * How long after its end a withdrawal's outcomes are still read: the 50,000 blocks the release
@@ -37,7 +43,7 @@ export interface WithdrawalOutcomesDeps {
   db: Database
   store: Withdrawals
   /** The manifest's withdrawal rails; null where it has none. */
-  rails(): Promise<TrackerRails | null>
+  rails: Service<TrackerRails | null>
   now: () => number
 }
 
@@ -53,25 +59,23 @@ export function withdrawalOutcomes({ db, store, rails, now }: WithdrawalOutcomes
       .join(),
   )
   return task("withdrawalOutcomes", {
-    needs: {},
+    needs: { rails },
     after: { historyAtHead: true },
     every: "once",
     on: { waiting },
     backoff: { baseMs: 60_000, maxMs: 3_600_000, tries: 5 },
-    async run({ signal }) {
+    async run({ rails, signal }) {
+      if (!rails) return
       await within(store.ready, "withdrawals", { signal })
       const since = now() - OUTCOMES_READ_FOR_MS
       const due = store.list
         .get()
         .records.filter((record) => awaitsOutcome(record) && (record.endTime ?? 0) > since)
         .slice(0, READ_PER_RUN)
-      if (!due.length) return
-      const wired = await within(rails(), "withdrawal rails", { signal })
-      if (!wired) return
 
       const read = async (record: WithdrawalRecord) => {
         const messages = withdrawalMessages(record).filter(unread)
-        const { spent } = await readReleases(wired, record, messages)
+        const { spent } = await readReleases(rails, record, messages)
         const found = spent.filter(({ outcome }) => outcome.l1TxHash)
         await db.write(async (w) => {
           signal.throwIfAborted()

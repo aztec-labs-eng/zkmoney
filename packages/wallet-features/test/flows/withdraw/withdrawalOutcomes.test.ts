@@ -1,0 +1,199 @@
+/** What the Task reads, after a withdrawal ended, of releases nobody could read as it did. */
+import {
+  burnSeen,
+  fixed,
+  memoryStore,
+  startRuntime,
+  type Service,
+  type TrackerRails,
+  type WithdrawalBurnFields,
+} from "@obsidion/front-core/headless"
+import { createPace } from "@obsidion/core/cadence"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  BLOCK,
+  burnOf,
+  DAY_MS,
+  hash,
+  ID_1,
+  LATER,
+  outcomes,
+  paidIn,
+  release,
+  SUBSIDY,
+  TX_1,
+  usual,
+} from "../../../../front-core/test/engine/withdrawals/releasedBurn"
+import { later } from "../../../../front-core/test/engine/taskTable"
+import {
+  DAI,
+  paid,
+  PORTAL,
+  RECIPIENT,
+  releaseOf,
+  TIP,
+  tipTo,
+  transfer,
+} from "../../../../sdk/test/utils/releaseReceipts.js"
+import { withdrawalOutcomes } from "../../../src/flows/withdraw/withdrawalOutcomes"
+
+type Burn = Awaited<ReturnType<typeof burnOf>>
+
+/** A session of `burn`'s wallet, as it was opened, with the Task alone. */
+function start(
+  { rails, clock }: Burn,
+  { db, store }: Pick<Burn, "db" | "store">,
+  service: Service<TrackerRails | null> = fixed("withdrawalRails", rails),
+) {
+  const now = () => clock.now
+  return startRuntime([withdrawalOutcomes({ db, store, rails: service, now })], {
+    db,
+    milestones: { after: async () => true, reached: () => true },
+    visible: memoryStore(true).readonly,
+    pace: createPace(),
+    now,
+    sinceLoad: now,
+  })
+}
+
+/** Lets a session run through every retry its bound allows. */
+const letRun = () => vi.advanceTimersByTimeAsync(DAY_MS)
+
+/** Runs one such session to its end. */
+async function runSession(burn: Burn, opened: Pick<Burn, "db" | "store"> = burn) {
+  const running = start(burn, opened)
+  await letRun()
+  running.stop()
+}
+
+describe("an outcome a withdrawal ended without", () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  /** A withdrawal that ended while L1 showed it spent and no node held its release's log. */
+  async function endedUnread() {
+    const burn = await burnOf([ID_1], [release(TX_1, BLOCK, releaseOf(ID_1, usual))])
+    vi.setSystemTime(burn.clock.now)
+    vi.spyOn(burn.l1.reader, "releasesOf").mockResolvedValueOnce([undefined])
+    await burn.pass()
+    const ended = await burn.record()
+    expect(ended.phase).toBe("done")
+    expect(outcomes(ended)).toEqual([{ kind: "unknown" }])
+    return burn
+  }
+  it("is read in the next session once L1 shows it, and changes nothing else", async () => {
+    const burn = await endedUnread()
+    const { l1, record, open } = burn
+    vi.spyOn(l1.reader, "releasesOf").mockResolvedValueOnce([undefined])
+    const ended = await record()
+    const reopened = await open()
+    await runSession(burn, reopened)
+    expect(await reopened.record()).toEqual({
+      ...ended,
+      messages: [{ ...ended.messages[0], outcome: paidIn(TX_1) }],
+    })
+  })
+
+  it("is read of every withdrawal that ended without one", async () => {
+    const burn = await endedUnread()
+    const { l1, store, record } = burn
+    const ended = await record()
+    const others = ["3d", "4d", "5e", "6d", "7d"].map(hash)
+    for (const [i, withdrawalId] of others.entries()) {
+      const [localId, l2TxHash] = [`other${i}`, hash(`2${i}`)]
+      const messages = [{ ...ended.messages[0], withdrawalId }]
+      await store.create({ ...ended, networkId: ended.networkId!, localId, l2TxHash, messages })
+      l1.txs.push(release(withdrawalId, LATER + BigInt(i), releaseOf(withdrawalId, usual)))
+    }
+    await runSession(burn)
+    const { records } = store.list.get()
+    expect(records.flatMap(outcomes).map((outcome) => outcome?.kind)).toEqual(
+      [ID_1, ...others].map(() => "paid"),
+    )
+  })
+
+  it("is read from the release tx an older build kept, wherever the search looks", async () => {
+    const burn = await endedUnread()
+    const { l1, store, record } = burn
+    const outcome = { kind: "unknown", l1TxHash: TX_1, payout: "1" } as const
+    const seen = burnSeen(await record())
+    await store.apply("w1", { type: "messageOutcome", withdrawalId: ID_1, outcome, ...seen })
+    l1.down.add("eth_getLogs")
+    await runSession(burn)
+    expect(outcomes(await record())).toEqual([paidIn(TX_1)])
+  })
+
+  it.each<[string, string, Partial<WithdrawalBurnFields>]>([
+    ["the subsidy that also paid the recipient is known", "subsidy", {}],
+    [
+      "its receipt can be read, of a burn whose executor the wallet does not know",
+      "eth_getTransactionReceipt",
+      { deployment: { portal: PORTAL, l2Token: hash("0b") } },
+    ],
+  ])("is read once %s", async (_, down, fields) => {
+    const run = fields.deployment
+      ? usual
+      : [paid, tipTo(RECIPIENT), transfer(SUBSIDY, RECIPIENT, TIP / 2n)]
+    const burn = await burnOf([ID_1], [release(TX_1, BLOCK, releaseOf(ID_1, run))], fields)
+    const { l1, clock, pass, record } = burn
+    vi.setSystemTime(clock.now)
+    l1.down.add(down)
+    await pass()
+    expect((await record()).phase).toBe("done")
+    expect(outcomes(await record())).toEqual([{ kind: "unknown", l1TxHash: TX_1 }])
+
+    l1.down.clear()
+    await runSession(burn)
+    expect(outcomes(await record())).toEqual([paidIn(TX_1)])
+  })
+
+  it("is given up in a session once its tries are spent, and tried again in the next", async () => {
+    const burn = await endedUnread()
+    const { l1, record } = burn
+    l1.down.add("eth_getTransactionReceipt")
+    const running = start(burn, burn)
+    await letRun()
+    l1.down.clear()
+    await letRun()
+    running.stop()
+    expect(outcomes(await record())).toMatchObject([{ kind: "unknown" }])
+
+    await runSession(burn)
+    expect(outcomes(await record())).toEqual([paidIn(TX_1)])
+  })
+
+  it("waits for the rails, and is not saved by a read that lost them", async () => {
+    const burn = await endedUnread()
+    const { l1, record } = burn
+    const rails = later<TrackerRails | null>("withdrawalRails")
+    const running = start(burn, burn, rails.service)
+    await letRun()
+    expect(outcomes(await record())).toEqual([{ kind: "unknown" }])
+
+    let answer!: () => void
+    vi.spyOn(l1.reader, "asset").mockReturnValueOnce(
+      new Promise((resolve) => (answer = () => resolve(DAI))),
+    )
+    rails.ready(burn.rails)
+    await letRun()
+    rails.lose()
+    answer()
+    await letRun()
+    expect(outcomes(await record())).toEqual([{ kind: "unknown" }])
+
+    rails.ready(burn.rails)
+    await letRun()
+    running.stop()
+    expect(outcomes(await record())).toEqual([paidIn(TX_1)])
+  })
+
+  it("is not looked for a week after the withdrawal ended", async () => {
+    const burn = await endedUnread()
+    const { clock, l1, record } = burn
+    clock.now += 7 * DAY_MS
+    l1.calls.length = 0
+    await runSession(burn)
+    expect(l1.calls).toEqual([])
+    expect(outcomes(await record())).toEqual([{ kind: "unknown" }])
+  })
+})
