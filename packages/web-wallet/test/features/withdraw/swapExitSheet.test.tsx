@@ -10,8 +10,10 @@ import type { Root } from "react-dom/client"
 import type { Address, Hex } from "viem"
 import {
   passThroughScreener,
+  withdrawalRecord,
   type MoveQuote,
   type MoveRecord,
+  type WithdrawalBurnFields,
   type WithdrawalRecord,
   type Session,
 } from "@obsidion/front-core"
@@ -124,7 +126,7 @@ declare global {
 const L1_TX = `0x${"ab".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
 
-const record = {
+const record = withdrawalRecord({
   localId: "wdraw_1",
   recipient: RECIPIENT,
   recipientProvenance: "saved-recipient",
@@ -141,7 +143,7 @@ const record = {
   swapNonce: `0x${"77".repeat(32)}`,
   swapRecoveryCommitment: `0x${"5a".repeat(32)}`,
   swapRelayerTip: "5000000000000000000",
-} as WithdrawalRecord
+} as WithdrawalBurnFields)
 
 /** The escrow's log of the recovery that moved what it held. */
 const RECOVERED = {

@@ -113,7 +113,7 @@ import {
   type QueryState,
   type ReadonlyStore,
   type Store,
-  type RegistrationPending,
+  type RailAnswer,
 } from "@obsidion/front-core"
 import { RotationRouteNotLiveError } from "@obsidion/sdk"
 import unreadableCopy from "@obsidion/wallet-features/backupPasskey/screens/UnreadableScreen/UnreadableScreen.copy"
@@ -288,7 +288,7 @@ const readOut = () => !start() && !keysRetry() && rows().length === 0
 
 let backend: MemoryBackend
 let rotations: SeededRotations
-let rail: Store<QueryState<RegistrationPending | false>>
+let rail: Store<QueryState<RailAnswer>>
 /** The release read for the add's funding; read at once unless a test holds it. */
 let release: Store<QueryState<BackupAddRelease>>
 /** How often the host opened the release read. */
@@ -331,8 +331,7 @@ const RELEASE: BackupAddRelease = {
   l1SlotSeconds: 12,
 }
 /** The sponsored-rail query's answer. */
-const answer = (value: RegistrationPending | false) =>
-  ({ status: "ready", value, refreshing: false } as const)
+const answer = (value: RailAnswer) => ({ status: "ready", value, refreshing: false } as const)
 const chain = () => ({
   wallet: h.obsidionWallet,
   contractService: {},
@@ -353,7 +352,7 @@ const chain = () => ({
 beforeEach(async () => {
   backend = memoryBackend()
   rotations = testRotations(backend)
-  rail = memoryStore<QueryState<RegistrationPending | false>>(answer(false))
+  rail = memoryStore<QueryState<RailAnswer>>(answer({ pending: false, withdrawalCapacity: 1 }))
   releaseReads = 0
   release = memoryStore<QueryState<BackupAddRelease>>({
     status: "ready",

@@ -35,7 +35,11 @@ import { decodeFinalizationData } from "@oxide/oxide-lib/withdrawal_finalization
 
 import { decodeFunctionData, type Address, type Hex, type PublicClient } from "viem"
 
-import { computeWithdrawalId, recoverBurnWithdrawals } from "./burnWithdrawals.js"
+import {
+  computeWithdrawalId,
+  fetchWithdrawalIds,
+  recoverBurnWithdrawals,
+} from "./burnWithdrawals.js"
 import { isWithdrawalSpent } from "./withdrawalFinalization.js"
 
 /**
@@ -79,8 +83,8 @@ export type BurnFinalizationSource =
   | {
       /** The account the burn spent from, whose recovery events hold it. */
       owner: AztecAddress
-      /** Which of the owner's withdrawals in the burn. A wallet burn makes one. */
-      withdrawalIndex?: number
+      /** Which of the owner's withdrawals in the burn. Left out only for a burn that makes one. */
+      withdrawalId?: Hex
     }
   | {
       /** The burn's finalization request, as oxide-lib's `encodeFinalizationData` encodes it. */
@@ -202,7 +206,6 @@ async function burnWithdrawal(
     return { ...withdrawal, ...(await verifyWithdrawalInTx(node, portal, withdrawal)) }
   }
   if (!deps.wallet) throw new Error("Reading a burn's recovery events needs its owner's wallet.")
-  const index = source.withdrawalIndex ?? 0
   const withdrawals = await recoverBurnWithdrawals({
     wallet: deps.wallet,
     node,
@@ -210,13 +213,33 @@ async function burnWithdrawal(
     owner: source.owner,
     txHash,
   })
-  const withdrawal = withdrawals[index]
+  const id = source.withdrawalId?.toLowerCase() ?? (await onlyWithdrawalId(node, portal, txHash))
+  const withdrawal = withdrawals.find(
+    ({ messageHash }) => computeWithdrawalId(txHash, messageHash).toString() === id,
+  )
   if (!withdrawal) {
     throw new Error(
-      `Burn tx ${source.burnTxHash} recovered ${withdrawals.length} withdrawals; no index ${index}.`,
+      `Burn tx ${source.burnTxHash} recovered ${withdrawals.length} withdrawals; none is ${id}.`,
     )
   }
   return withdrawal
+}
+
+/**
+ * The ID of the one withdrawal a burn attests. What its owner recovers does not prove it made no
+ * other: another's withdrawal, or one whose event is not synced yet, is missing there.
+ */
+async function onlyWithdrawalId(
+  node: AztecNode,
+  portal: PortalDomain,
+  txHash: TxHash,
+): Promise<string> {
+  const attested = await fetchWithdrawalIds(node, txHash, portal.l2Token)
+  const [only] = attested
+  if (!only || attested.length > 1) {
+    throw new Error(`Burn tx ${txHash} makes ${attested.length} withdrawals; name one by its ID.`)
+  }
+  return only.withdrawalId.toString()
 }
 
 /**

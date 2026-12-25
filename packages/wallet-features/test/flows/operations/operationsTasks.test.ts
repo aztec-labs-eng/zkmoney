@@ -14,7 +14,10 @@ import {
   memoryStore,
   openDatabase,
   startRuntime,
+  withdrawalRecord,
+  type OnNetwork,
   type ProvingProgress,
+  type WithdrawalBurnFields,
 } from "@obsidion/front-core/headless"
 import {
   interruptedSweep,
@@ -144,8 +147,8 @@ describe("recoverInterrupted", () => {
   })
 
   /** A withdrawal that started before this tab became active, sent when it holds `l2TxHash`. */
-  const seedWithdrawal = (localId: string, l2TxHash?: string) =>
-    stores.withdrawals.create({
+  const seedWithdrawal = (localId: string, l2TxHash?: string) => {
+    const seed = withdrawalRecord({
       localId,
       networkId: "0xnet",
       recipient: `0x${"22".repeat(20)}`,
@@ -155,7 +158,9 @@ describe("recoverInterrupted", () => {
       phase: "submitting",
       startTime: activeSince - 5_000,
       ...(l2TxHash ? { l2TxHash } : {}),
-    } as Parameters<typeof stores.withdrawals.create>[0])
+    } as OnNetwork<WithdrawalBurnFields>)
+    return stores.withdrawals.create(seed)
+  }
 
   it("fails a withdrawal a reload cut off before submit, and keeps one that was sent", async () => {
     await seedWithdrawal("cut-off")

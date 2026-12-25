@@ -15,6 +15,7 @@ import {
   stashClaimLink,
   TxInFlightError,
   WalletError,
+  withdrawalRecord,
   type Withdrawals,
 } from "@obsidion/front-core"
 import { decodePaylinkInline, nextOperationId } from "@obsidion/sdk"
@@ -411,7 +412,7 @@ it("starts no claim of a link another surface sent while the pass waited", async
   vi.useFakeTimers()
   const h = await harness({
     open: async () => {
-      await openTestSession().withdrawals.create({
+      const burn = withdrawalRecord({
         networkId: "0xnet",
         localId: "w1",
         recipient: SIPA,
@@ -422,6 +423,7 @@ it("starts no claim of a link another surface sent while the pass waited", async
         phase: "submitting",
         startTime: 1,
       })
+      await openTestSession().withdrawals.create(burn)
       return true
     },
   })

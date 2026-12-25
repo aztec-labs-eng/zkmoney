@@ -1,8 +1,8 @@
 /**
  * The web side of the self-finalize exit: who it refuses, how each classified builder failure is
- * worded, who takes the relayer tip, the phase-preserving record patch, and the two submission
- * channels — including that the desktop one asks for no address, because the burn already named
- * the recipient.
+ * worded, who takes the relayer tip, the manual release transaction it records on the message, and
+ * the two submission channels — including that the desktop one asks for no address, because the burn
+ * already named the recipient.
  */
 import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -15,6 +15,11 @@ import {
   memoryBackend,
   openDatabase,
   createWithdrawals,
+  releaseTarget,
+  withdrawalMessageFacts,
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+  type WithdrawalMessageFacts,
   type WithdrawalRecord,
   type Withdrawals,
 } from "@obsidion/front-core"
@@ -58,7 +63,7 @@ const { finalizeChannel, finalizeWalletFor, selfFinalize, selfFinalizeWithdrawal
   "@obsidion/wallet-features/flows/withdraw/selfFinalize"
 )
 
-const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
+const burnFields: WithdrawalBurnFields = {
   localId: "wdraw_1",
   recipient: RECIPIENT,
   recipientProvenance: "saved-recipient",
@@ -68,9 +73,17 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
   phase: "finalizing_l1",
   startTime: 1_700_000_000_000,
   l2TxHash: BURN_TX,
-  withdrawalId: WITHDRAWAL_ID,
-  ...patch,
-})
+}
+const record = (patch: Partial<WithdrawalBurnFields> = {}, message: WithdrawalMessageFacts = {}) =>
+  withdrawalRecord({ ...burnFields, ...patch }, { withdrawalId: WITHDRAWAL_ID, ...message })
+/** What the exit freezes of `record(patch)` as it opens. */
+const target = (patch?: Partial<WithdrawalBurnFields>) => releaseTarget(record(patch))!
+/** The exit opened on `burn` and confirmed. */
+const finalize = (
+  burn: WithdrawalRecord,
+  wallet: Parameters<typeof selfFinalize>[2],
+  opts: Parameters<typeof selfFinalize>[3],
+) => selfFinalize(burn, releaseTarget(burn), wallet, opts)
 
 const { activeNamespace, switchSession } = await import("../../../src/session/session")
 
@@ -118,7 +131,7 @@ describe("selfFinalizeWithdrawal", () => {
 
   it("refuses a withdrawal with no burn transaction to re-derive from", async () => {
     const d = deps()
-    await expect(selfFinalizeWithdrawal(record({ l2TxHash: undefined }), d)).rejects.toMatchObject({
+    await expect(selfFinalizeWithdrawal(target({ l2TxHash: undefined }), d)).rejects.toMatchObject({
       code: "withdraw.notSubmitted",
     })
     expect(d.isSpent).not.toHaveBeenCalled()
@@ -126,7 +139,7 @@ describe("selfFinalizeWithdrawal", () => {
 
   it("aborts before the expensive build when the withdrawal is already released", async () => {
     const d = deps({ spent: true })
-    await expect(selfFinalizeWithdrawal(record(), d)).rejects.toMatchObject({
+    await expect(selfFinalizeWithdrawal(target(), d)).rejects.toMatchObject({
       code: "withdraw.alreadyReleased",
     })
     expect(d.build).not.toHaveBeenCalled()
@@ -139,13 +152,13 @@ describe("selfFinalizeWithdrawal", () => {
     ["enclave-unavailable", "withdraw.enclaveUnreachable"],
   ] as const)("words a %s build failure honestly", async (reason, code) => {
     const d = deps({ build: throwing(new WithdrawFinalizationError(reason, "raw")) })
-    await expect(selfFinalizeWithdrawal(record(), d)).rejects.toMatchObject({ code })
+    await expect(selfFinalizeWithdrawal(target(), d)).rejects.toMatchObject({ code })
     expect(channel.sendTransaction).not.toHaveBeenCalled()
   })
 
   it("passes on a build failure the sdk doesn't classify as it was thrown", async () => {
     const failure = new Error("node down")
-    await expect(selfFinalizeWithdrawal(record(), deps({ build: throwing(failure) }))).rejects.toBe(
+    await expect(selfFinalizeWithdrawal(target(), deps({ build: throwing(failure) }))).rejects.toBe(
       failure,
     )
     expect(channel.sendTransaction).not.toHaveBeenCalled()
@@ -153,20 +166,24 @@ describe("selfFinalizeWithdrawal", () => {
 
   it("names the submitting channel's account as the relayer tip's recipient", async () => {
     const d = deps()
-    await selfFinalizeWithdrawal(record(), d)
+    await selfFinalizeWithdrawal(target(), d)
     expect(d.build).toHaveBeenCalledWith(BURN_TX, WALLET)
   })
 
-  it("takes the phase and the epoch the store holds when the receipt returns, not the snapshot", async () => {
-    // The tracker owns both, and it runs while the receipt is awaited: a release it confirmed must
-    // not rewind to `finalizing_l1`, and a demote it wrote must keep fencing.
-    await seed(record({ phase: "done", reorgEpoch: 2 }))
-    await selfFinalizeWithdrawal(record({ reorgEpoch: 1 }), deps())
+  it("saves its transaction beside a release the tracker confirmed while the receipt was awaited", async () => {
+    await seed(record({ phase: "done" }))
+    await selfFinalizeWithdrawal(target(), deps())
     expect(await store.get(BURN_TX)).toMatchObject({
       phase: "done",
-      finalizeTxHash: L1_TX,
-      reorgEpoch: 2,
+      messages: [{ released: true, manualRelease: { hash: L1_TX } }],
     })
+  })
+
+  it("saves nothing on a burn a reorg took back while the receipt was awaited", async () => {
+    await seed(record({ phase: "awaiting_proven", reorgEpoch: 2 }))
+    const demoted = await store.get(BURN_TX)
+    await selfFinalizeWithdrawal(target({ reorgEpoch: 1 }), deps())
+    expect(await store.get(BURN_TX)).toEqual(demoted)
   })
 
   it("words a revert as a lost race when the withdrawal has since been released", async () => {
@@ -174,10 +191,10 @@ describe("selfFinalizeWithdrawal", () => {
     channel.waitForReceipt.mockResolvedValue(false)
     let reads = 0
     const d = deps({ isSpent: async () => reads++ > 0 })
-    await expect(selfFinalizeWithdrawal(record(), d)).rejects.toMatchObject({
+    await expect(selfFinalizeWithdrawal(target(), d)).rejects.toMatchObject({
       code: "withdraw.alreadyReleased",
     })
-    expect((await store.get(BURN_TX))?.finalizeTxHash).toBeUndefined()
+    expect(withdrawalMessageFacts((await store.get(BURN_TX))!).finalizeTxHash).toBeUndefined()
   })
 
   /** A channel that estimates the release as the injected wallet's does, against `node`. */
@@ -204,12 +221,12 @@ describe("selfFinalizeWithdrawal", () => {
   ] as const)("words a release whose gas estimate reverts as %s", async (code, released) => {
     let reads = 0
     const d = { ...deps({ isSpent: async () => released && reads++ > 0 }), channel: refusing }
-    await expect(selfFinalizeWithdrawal(record(), d)).rejects.toMatchObject({ code })
-    expect((await store.get(BURN_TX))?.finalizeTxHash).toBeUndefined()
+    await expect(selfFinalizeWithdrawal(target(), d)).rejects.toMatchObject({ code })
+    expect(withdrawalMessageFacts((await store.get(BURN_TX))!).finalizeTxHash).toBeUndefined()
   })
 
   it("keeps the estimate's revert reason as detail, without the calldata around it", async () => {
-    const err = await selfFinalizeWithdrawal(record(), { ...deps(), channel: refusing }).catch(
+    const err = await selfFinalizeWithdrawal(target(), { ...deps(), channel: refusing }).catch(
       (e: unknown) => e,
     )
     expect(err).toMatchObject({ code: "withdraw.finalizeReverted" })
@@ -222,7 +239,7 @@ describe("selfFinalizeWithdrawal", () => {
   it("passes on a send failure that is not a revert as it was thrown", async () => {
     const failure = new UserRejectedRequestError(new Error("rejected"))
     channel.sendTransaction.mockRejectedValue(failure)
-    await expect(selfFinalizeWithdrawal(record(), deps())).rejects.toBe(failure)
+    await expect(selfFinalizeWithdrawal(target(), deps())).rejects.toBe(failure)
   })
 
   it("keeps the revert wording when the post-revert read fails", async () => {
@@ -234,7 +251,7 @@ describe("selfFinalizeWithdrawal", () => {
         return false
       },
     })
-    await expect(selfFinalizeWithdrawal(record(), d)).rejects.toMatchObject({
+    await expect(selfFinalizeWithdrawal(target(), d)).rejects.toMatchObject({
       code: "withdraw.finalizeReverted",
     })
   })
@@ -244,6 +261,8 @@ const L1_CONFIG = { l1ChainId: 11155111, l1RpcUrl: "http://l1.test" }
 /** The session whose burns these are. */
 const session = {
   withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() }),
+  wake: async () => {},
+  withdrawalTracker: {} as never,
   page: {
     pace,
     config: L1_CONFIG,
@@ -288,14 +307,17 @@ describe("finalizeWalletFor", () => {
     },
     ready: { wallet: true, signer: true, ...ready },
   })
-  const burnedOn = (patch: Partial<WithdrawalRecord> = {}) =>
-    record({ deployment: { portal: PORTAL, l2Token: BURN_TOKEN, executor: "0x01" }, ...patch })
+  const DEPLOYMENT = { portal: PORTAL, l2Token: BURN_TOKEN, executor: "0x01" } as const
+  const burnedOn = (message?: WithdrawalMessageFacts) => {
+    const burn = record({ deployment: DEPLOYMENT }, message)
+    return [burn, releaseTarget(burn)] as const
+  }
 
   it("co-signs with the deployment the burn named, and needs no account for a kept request", async () => {
     const { ready, ...session } = page({ account: false })
     const wallet = await finalizeWalletFor(
       session as never,
-      burnedOn({ finalizationRequest: `0x${"ab".repeat(80)}` }),
+      ...burnedOn({ finalizationRequest: `0x${"ab".repeat(80)}` }),
       ready,
     )
     expect(wallet).toEqual({ node, signer: burned })
@@ -303,12 +325,14 @@ describe("finalizeWalletFor", () => {
 
   it("waits for the unlocked account when the record kept no request", async () => {
     const locked = page({ account: false })
-    expect(await finalizeWalletFor(locked as never, burnedOn(), locked.ready)).toBeNull()
+    expect(await finalizeWalletFor(locked as never, ...burnedOn(), locked.ready)).toBeNull()
     const unlocked = page({ account: true })
-    expect(await finalizeWalletFor(unlocked as never, burnedOn(), unlocked.ready)).toMatchObject({
-      signer: burned,
-      owner,
-    })
+    expect(await finalizeWalletFor(unlocked as never, ...burnedOn(), unlocked.ready)).toMatchObject(
+      {
+        signer: burned,
+        owner,
+      },
+    )
   })
 })
 
@@ -316,10 +340,10 @@ describe("selfFinalize", () => {
   // A link's burn has no recovery events to build the calldata from.
   it("leaves a paylink claim's burn to the relayer, before asking for the wallet", async () => {
     const opts = { session }
-    await expect(selfFinalize(record({ source: "paylink" }), null, opts)).rejects.toMatchObject({
+    await expect(finalize(record({ source: "paylink" }), null, opts)).rejects.toMatchObject({
       code: "withdraw.linkRelayerOnly",
     })
-    await expect(selfFinalize(record(), null, opts)).rejects.toMatchObject({
+    await expect(finalize(record(), null, opts)).rejects.toMatchObject({
       code: "account.unlockWithPasskey",
     })
   })
@@ -341,9 +365,9 @@ describe("selfFinalize", () => {
       sdk.buildWithdrawFinalizationCall.mockRejectedValue(STOP)
     })
 
-    const executorOf = async (patch: Partial<WithdrawalRecord>) => {
+    const executorOf = async (patch: Partial<WithdrawalBurnFields>) => {
       await expect(
-        selfFinalize(record({ withdrawalId: undefined, ...patch }), wallet, {
+        finalize(record(patch, { withdrawalId: undefined }), wallet, {
           session,
           from: WALLET,
         }),
@@ -354,8 +378,8 @@ describe("selfFinalize", () => {
     it("builds a link's burn from the request its record kept, with no account", async () => {
       const request = `0x${"ab".repeat(80)}` as Hex
       await expect(
-        selfFinalize(
-          record({ withdrawalId: undefined, source: "paylink", finalizationRequest: request }),
+        finalize(
+          record({ source: "paylink" }, { withdrawalId: undefined, finalizationRequest: request }),
           { node: {}, signer: {} } as never,
           { session, from: WALLET },
         ),
@@ -394,8 +418,8 @@ describe("selfFinalize", () => {
     it("refuses a record from before executor stamps made on another deployment", async () => {
       const retired = `0x${"0d".repeat(20)}` as Address
       await expect(
-        selfFinalize(
-          record({ withdrawalId: undefined, deployment: { portal: retired, l2Token: "0x2a" } }),
+        finalize(
+          record({ deployment: { portal: retired, l2Token: "0x2a" } }, { withdrawalId: undefined }),
           wallet,
           { session, from: WALLET },
         ),
@@ -421,6 +445,7 @@ describe("finalizeChannel", () => {
     const channel = await finalizeChannel({
       config,
       record: record(),
+      target: target(),
       publicClient: { waitForTransactionReceipt } as never,
       opts: { session },
     })
@@ -444,6 +469,7 @@ describe("finalizeChannel", () => {
     const channel = await finalizeChannel({
       config,
       record: record({ swapOutput: "USDC", swapEscrow: escrow }),
+      target: target(),
       publicClient: {} as never,
       opts: { session },
     })

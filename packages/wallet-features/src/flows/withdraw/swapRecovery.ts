@@ -31,6 +31,7 @@ import {
   resolveWithdrawalWiring,
   signAccountDigestWithPasskey,
   WalletError,
+  withdrawalMessageFacts,
   type WithdrawalRecord,
   type L1ExitChannel,
   type L1ExitStage,
@@ -213,6 +214,7 @@ export async function recoverStablecoinPayout(
     chainId: config.l1ChainId,
     chainNow: async () => (await l1.getBlock()).timestamp,
     channel,
+    db: opts.session.db,
     store: opts.session.withdrawals,
   })
 }
@@ -237,11 +239,12 @@ async function payoutRelease(
     session.page.chain.teeSignerOfToken(l2Token),
   ])
   const args = { burnTxHash: record.l2TxHash!, tipRecipient }
-  if (record.finalizationRequest) {
+  const { finalizationRequest } = withdrawalMessageFacts(record)
+  if (finalizationRequest) {
     const { node } = await session.wallet.ready()
     return buildBurnReleaseArgs(
       { node, signer, portal, executor, l1 },
-      { ...args, finalizationRequest: record.finalizationRequest },
+      { ...args, finalizationRequest },
     )
   }
   const [wallet, account] = await Promise.all([session.wallet.ready(), session.account!.ready()])

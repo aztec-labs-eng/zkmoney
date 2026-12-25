@@ -1,5 +1,5 @@
 /** The sponsored rail's readiness as the session's `sponsoredRail` query answers it, for views. */
-import { railPendingOf, type RailQuery } from "@obsidion/front-core/headless"
+import { railCapacityOf, railPendingOf, type RailQuery } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
 
 /**
@@ -23,4 +23,16 @@ export function useSponsoredRailReadFailed({ railPending }: { railPending: RailQ
     const waiting = railPendingOf(s)
     return !!waiting && waiting.pending === "read-error"
   })
+}
+
+/**
+ * How many messages one sponsored withdrawal carries. Undefined while the account waits to ride the
+ * rail, and while its last read failed.
+ */
+export function useWithdrawalCapacity({
+  railPending,
+}: {
+  railPending: RailQuery
+}): number | undefined {
+  return useStore(railPending, railCapacityOf)
 }

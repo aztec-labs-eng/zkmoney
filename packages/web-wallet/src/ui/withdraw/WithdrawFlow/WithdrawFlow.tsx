@@ -5,7 +5,6 @@ import { formatUnits, getAddress, isAddress } from "viem"
 import type { Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
-import { bridgeUnderlying } from "@obsidion/core/oxide"
 import { stablecoinSwapsOffered } from "@obsidion/sdk"
 import {
   ACROSS_INPUT_DECIMALS,
@@ -73,10 +72,6 @@ import { AmountStep } from "../../parts/flow/AmountStep/AmountStep"
 import amountCopy from "../../parts/flow/AmountStep/AmountStep.copy"
 import loopRightIcon from "../../../assets/deposit/loop-right-line.svg"
 import { LimitNotice } from "../../limits/publicLimit"
-import { IncreaseLimitPill } from "../../parts/IncreaseLimitPill/IncreaseLimitPill"
-import { VerifySheet } from "../../parts/VerifySheet/VerifySheet"
-import { useVerifiedWithdrawalLimit } from "@obsidion/wallet-features/flows/useVerifiedWithdrawalLimit"
-import { useVerifyEntry } from "@obsidion/wallet-features/flows/useVerifyEntry"
 import {
   useCurrentOperation,
   useUserFlowActive,
@@ -84,8 +79,9 @@ import {
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
 import type { OperationHandOffHandle } from "../../operations/OperationHandOff/OperationHandOff"
-import { TabLine } from "../../operations/TabLine"
+import { readValue } from "@obsidion/wallet-features/deposit/coinBalance"
 import { useTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
+import { useWithdrawalCapacity } from "@obsidion/wallet-features/flows/registration/useSponsoredRailPending"
 import {
   bridgeAsk,
   GAS_CHIPS,
@@ -96,7 +92,6 @@ import type {
   WithdrawContext,
   WithdrawStep,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
-import { bridgeOutDecimals } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import { verdictFromFacts } from "@obsidion/wallet-features/addressFacts"
 import { useAddressFacts } from "@obsidion/wallet-features/flows/useAddressFacts"
@@ -155,6 +150,7 @@ import type { WithdrawInputs } from "@obsidion/wallet-features/flows/withdraw/wi
 import { withdrawVerifiedCeiling } from "@obsidion/wallet-features/flows/withdrawVerified"
 import { RecipientCoinBalance } from "../RecipientCoinBalance/RecipientCoinBalance"
 import { SpeedCards } from "./SpeedCards/SpeedCards"
+import { selectWithdrawalCompletion } from "@obsidion/wallet-features/flows/withdraw/withdrawalReleases"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
 import brandCopy from "../../parts/brand/brand.copy"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
@@ -255,15 +251,12 @@ export function WithdrawFlow({
   ]
   const wallet = useStore(session.balances.view)
   const txAmountCap = useTxAmountCap(session)
+  const capacity = useWithdrawalCapacity(session)
   const saved = useSavedL1Wallets(Infinity)
   const swapReady = useSwapEscrowAvailable(session) === true
   const gasReady = useFreshAddressAvailable(session) === true
   const tuple = useOxideTuple(session)
   const stablecoinSwaps = !!tuple && stablecoinSwapsOffered(tuple)
-  const verifiedCeiling = useVerifiedWithdrawalLimit(session)
-  const [verifying, setVerifying] = useState(false)
-  // No entry until the tuple names Main's token.
-  const verifyEntry = useVerifyEntry(session, tuple ? bridgeUnderlying(tuple) : "", "withdrawal")
   const identity = useStore(session.identity).value
   const handle = identity?.handle
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
@@ -403,7 +396,7 @@ export function WithdrawFlow({
     eta: faster.eta,
     speedLoading: faster.loading,
   }
-  const balance = { wallet, txAmountCap, verifiedCeiling }
+  const balance = { wallet, txAmountCap, capacity }
   const asks = withdrawAsks(s, ctx, balance)
   const quoteArgs = { recipient: recipient ?? undefined, network: config.network }
   const quote = useSwapSimulation({ ...asks.swapAsk, ...quoteArgs, quotes: flow.swapQuote })
@@ -431,7 +424,13 @@ export function WithdrawFlow({
   const bridgeLookup = useLookup(heldAsk, flow.bridgeQuote, { delayMs: 400 })
   // The review keeps its bridge quote current.
   useStore(step === "review" && heldAsk ? flow.bridgeReview(heldAsk) : UNREAD)
-  const quotes = { ...ctx, swap: quote, gasless: gaslessSimulated, bridge: bridgeLookup }
+  const quotes = {
+    ...ctx,
+    swap: quote,
+    gasless: gaslessSimulated,
+    bridge: bridgeLookup,
+    executor: useStore(page.activeExecutorTerms, readValue),
+  }
   const v = selectWithdrawQuote(s, quotes, balance)
   const { onL1, coin, fundsAtomic, receivedAtomic, toDecimals } = v
   const coinLogo = { icon: receiveAssetIcon(coin) }
@@ -498,14 +497,6 @@ export function WithdrawFlow({
   const receivedShown =
     receivedAtomic !== undefined ? shownAmount(receivedAtomic, toDecimals, coin) : undefined
   const maxAmount = v.canMax ? formatUnits(v.maxAtomic!, DEFAULT_DECIMALS) : undefined
-  const ceiling =
-    v.verifiedCeiling === undefined ? undefined : formatUnits(v.verifiedCeiling, DEFAULT_DECIMALS)
-  // A balance that falls short says so in the limit's place.
-  const overLimit = v.overspent ? undefined : v.problem
-  // Only the direct route takes a verified limit.
-  const increaseLimit = v.direct && (
-    <IncreaseLimitPill standing={verifyEntry?.standing} onClick={() => setVerifying(true)} />
-  )
 
   const name = chosen?.name
   const short4 = recipient ? shortL1Addr(recipient) : ""
@@ -587,18 +578,16 @@ export function WithdrawFlow({
     onL1 && (quote.status === "unavailable" || gaslessQuote.status === "unavailable")
   const blockers = (
     <>
-      {overLimit ? (
+      {v.problem && !v.overspent ? (
         <LimitNotice
           operation="withdrawal"
-          problem={overLimit}
-          ceiling={ceiling}
+          problem={v.problem}
           maximum={
-            maxAmount && v.max?.status === "available" && v.max.bound !== "protocol-ceiling"
-              ? usdFigureGrouped(maxAmount)
+            v.noticeMaxAtomic !== undefined
+              ? usdFigureGrouped(formatUnits(v.noticeMaxAtomic, DEFAULT_DECIMALS))
               : undefined
           }
           onUseMaximum={maxAmount ? flow.max : undefined}
-          extra={increaseLimit}
         />
       ) : (
         v.overspent && <span className="ww-pay__error">{copy.amount.overspent}</span>
@@ -1062,7 +1051,7 @@ export function WithdrawFlow({
         }
         notices={
           <>
-            <SpeedCards choice={speedChoice} outcome={speedOutcome} burns={v.fastBurns} />
+            <SpeedCards choice={speedChoice} outcome={speedOutcome} />
             {blockers}
           </>
         }
@@ -1260,7 +1249,6 @@ export function WithdrawFlow({
             hops: [brandCopy.name, network.name],
             arrivesInMinutes: v.arrivesIn,
           }}
-          note={v.parts && fmt(copy.review.parts, { count: String(v.parts.count) })}
         />
         {s.donation && !s.donation.verified && (
           <Warning title={copy.review.donateUnverified} testId="withdraw-donation-unverified" />
@@ -1341,14 +1329,14 @@ export function WithdrawFlow({
     const phase = record?.phase
     // From the burn's start until the prompt is answered: the build is brief and the prompt follows.
     const prompted = (stage === "building" || stage === "proving") && s.signing
-    const view: WithdrawView =
-      phase === "done"
-        ? "done"
-        : phase === "failed" || phase === "recoverable"
-        ? "failed"
-        : prompted || !record?.l2TxHash || phase === "submitting"
-        ? "burning"
-        : "releasing"
+    const completion = selectWithdrawalCompletion(record, p)
+    const view: WithdrawView = completion.ended
+      ? "done"
+      : phase === "failed" || phase === "recoverable"
+      ? "failed"
+      : prompted || !record?.l2TxHash || phase === "submitting"
+      ? "burning"
+      : "releasing"
     const failed = phase === "failed"
     // Released, a bridge-out's leg is what is left; its pill counts that leg alone.
     const bridging = phase === "bridging"
@@ -1367,41 +1355,20 @@ export function WithdrawFlow({
     )
     const landed = (atomic: bigint, decimals: number) =>
       fmt(copy.done.coin, { received: shownAmount(atomic, decimals, p.coin), coin: sentLabel })
-    // Exact on a plain withdrawal or a filled bridge; else the quote's estimate.
-    const filled = record?.bridgeOut?.filledAmount
+    const about = (amount: string) => fmt(sendCopy.arrived.approx, { amount })
     const quoted = landed(p.receivedAtomic, p.receivedDecimals)
-    const exact =
-      p.route.kind === "direct"
-        ? quoted
-        : filled !== undefined && p.route.kind === "bridge"
-        ? landed(
-            BigInt(filled),
-            bridgeOutDecimals(p.route.choice.token, p.route.choice.chain.chainId),
-          )
-        : undefined
-    const estimate =
-      p.route.kind === "direct" ? quoted : fmt(sendCopy.arrived.approx, { amount: quoted })
-    const gasFigure =
-      p.gasAtomic > 0n ? usdFigure(formatUnits(p.gasAtomic, DEFAULT_DECIMALS)) : undefined
-    const delivered = record?.stablecoinPayout?.gasDelivered
-    // A skipped gas share arrived on the route, so the quote undercounts it.
-    const arrived =
-      delivered === "0" && record?.receivedAmount !== undefined
-        ? landed(BigInt(record.receivedAmount), p.receivedDecimals)
-        : undefined
-    const doneLine = (amount: string) =>
-      !gasFigure
-        ? fmt(copy.done.body, { amount, name: to, chain })
-        : delivered === undefined
-        ? fmt(copy.done.bodyGas, { amount, name: to, chain, gas: gasFigure })
-        : delivered === "0"
-        ? fmt(copy.done.bodyGasSkipped, { amount, name: to, chain, coin: sentLabel })
-        : fmt(copy.done.bodyGasDelivered, {
-            amount,
-            name: to,
-            chain,
-            gas: shownAmount(BigInt(delivered), 18, "ETH"),
-          })
+    const estimate = p.route.kind === "direct" ? quoted : about(quoted)
+    const gasFigure = usdFigure(formatUnits(p.gasAtomic, DEFAULT_DECIMALS))
+    const doneLine = () => {
+      const { recovered, estimated, gas } = completion
+      if (recovered) return copy.done.recovered[recovered]
+      const figure = landed(completion.atomic, completion.decimals)
+      const arrival = { amount: estimated ? about(figure) : figure, name: to, chain }
+      if (gas === undefined) return fmt(copy.done.body, arrival)
+      if (gas === "quoted") return fmt(copy.done.bodyGas, { ...arrival, gas: gasFigure })
+      if (gas === "skipped") return fmt(copy.done.bodyGasSkipped, { ...arrival, coin: sentLabel })
+      return fmt(copy.done.bodyGasDelivered, { ...arrival, gas: shownAmount(gas, 18, "ETH") })
+    }
     const blocks: RingStageBlock[] = [
       {
         key: "burning",
@@ -1422,9 +1389,10 @@ export function WithdrawFlow({
         title: donation
           ? fmt(copy.status.donating, { title: payee })
           : fmt(bridging ? copy.status.bridging : copy.status.releasing, { chain }),
-        line: gasFigure
-          ? fmt(copy.status.onItsWayGas, { amount: estimate, name: to, gas: gasFigure })
-          : fmt(copy.status.onItsWay, { amount: estimate, name: to }),
+        line:
+          p.gasAtomic > 0n
+            ? fmt(copy.status.onItsWayGas, { amount: estimate, name: to, gas: gasFigure })
+            : fmt(copy.status.onItsWay, { amount: estimate, name: to }),
         note: donationLine ?? copy.status.note,
         button: { label: sendCopy.arrived.close, onClick: flow.close },
       },
@@ -1433,7 +1401,7 @@ export function WithdrawFlow({
         title: donation
           ? fmt(copy.done.donated, { amount: dollars(p.receivedAtomic), title: payee })
           : fmt(sendCopy.arrived.sentTitle, { amount: sentDai }),
-        line: donationLine ?? doneLine(arrived ?? exact ?? estimate),
+        line: donationLine ?? doneLine(),
         // Linked only while shown; a hidden block only reserves space.
         note: fmtNodes(copy.done.note, {
           activity:
@@ -1507,26 +1475,16 @@ export function WithdrawFlow({
   }
 
   return (
-    <>
-      <ModalSteps
-        label={copy.label}
-        animateHeight
-        className={flowStyles.card}
-        dir={dir}
-        onAnimationEnd={settleStep}
-      >
-        <Fragment key={key}>
-          {showPicker ? (overlay === "wallet" ? walletPicker() : picker()) : own()}
-        </Fragment>
-      </ModalSteps>
-      {verifying && verifyEntry && (
-        <VerifySheet
-          ports={verifyEntry.ports}
-          doneNote={verifyEntry.doneNote}
-          issuingLine={(id) => <TabLine operationId={id} keepOnly />}
-          onClose={() => setVerifying(false)}
-        />
-      )}
-    </>
+    <ModalSteps
+      label={copy.label}
+      animateHeight
+      className={flowStyles.card}
+      dir={dir}
+      onAnimationEnd={settleStep}
+    >
+      <Fragment key={key}>
+        {showPicker ? (overlay === "wallet" ? walletPicker() : picker()) : own()}
+      </Fragment>
+    </ModalSteps>
   )
 }

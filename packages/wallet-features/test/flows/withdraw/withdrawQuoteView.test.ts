@@ -3,14 +3,13 @@ import { describe, expect, it } from "vitest"
 import { formatUnits, getAddress, parseUnits } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { BalanceView, WithdrawalQuoteState } from "@obsidion/front-core/headless"
-import {
-  openWithdrawFlow,
-  withdrawInitial,
-  type WithdrawFlowDeps,
-  type WithdrawInputs,
-} from "../../../src/flows/withdraw/withdrawScreenFlow"
+import type { WithdrawalExecutor } from "@obsidion/sdk"
+import { withdrawInitial } from "../../../src/flows/withdraw/withdrawScreenFlow"
 import { donationWithdraw } from "../../../src/flows/donate/donateFlow"
-import type { WithdrawState } from "../../../src/flows/withdraw/withdrawTransition"
+import {
+  withdrawTransition,
+  type WithdrawState,
+} from "../../../src/flows/withdraw/withdrawTransition"
 import {
   bridgeOutDecimals,
   type BridgeOutChain,
@@ -19,9 +18,9 @@ import {
 import {
   bridgeKey,
   feeRoute,
-  GAS_CHIPS,
   selectWithdrawQuote,
   type WithdrawBalance,
+  type WithdrawPlan,
   type WithdrawQuotes,
 } from "../../../src/flows/withdraw/withdrawQuoteView"
 import { CENT, NETWORK_MAX, PUBLISHED_LIMIT, TIER_LIMIT } from "../../fixtures/limits"
@@ -63,6 +62,13 @@ const quoted = (floor: string, amountOut?: bigint, decimals = 18): WithdrawalQuo
   ...(amountOut !== undefined && { estimate: { amountOut, decimals } }),
 })
 
+const EXECUTOR = {
+  kind: "plain" as const,
+  address: getAddress(`0x${"e7".repeat(20)}`),
+  portal: getAddress(`0x${"70".repeat(20)}`),
+  fee: dai("0.1") - WITHDRAW_RELAYER_TIP,
+} satisfies WithdrawalExecutor
+
 const quotes = (over: Partial<WithdrawQuotes> = {}): WithdrawQuotes => ({
   l1ChainId: L1,
   l1Name: "Ethereum",
@@ -77,8 +83,17 @@ const quotes = (over: Partial<WithdrawQuotes> = {}): WithdrawQuotes => ({
   swap: quoted("0.1"),
   gasless: quoted("0.1"),
   bridge: { status: "idle" },
+  executor: EXECUTOR,
   ...over,
 })
+
+const OFFER = {
+  proverTip: dai("0.4"),
+  standardEtaSeconds: 1800,
+  tippedEtaSeconds: 480,
+  worstSpeedupSeconds: 1320,
+  measured: true,
+}
 
 const state = (over: Partial<WithdrawState> = {}): WithdrawState => ({
   ...withdrawInitial({ recipient: RECIPIENT, atAmount: true }, L1),
@@ -103,15 +118,6 @@ const bridgeQuote = (landedUsdc: string, proverTip = 0n): BridgeOutPriced => ({
   proverTip,
 })
 
-/** Faster's offer, its tip a test input. */
-const OFFER = {
-  proverTip: CENT * 40n,
-  standardEtaSeconds: 1800,
-  tippedEtaSeconds: 480,
-  worstSpeedupSeconds: 1320,
-  measured: true,
-}
-
 describe("selectWithdrawQuote", () => {
   it("holds MAX and Continue until this session's balance read lands", () => {
     const priced = quotes({ swap: quoted("0.1", dai("20")) })
@@ -122,6 +128,26 @@ describe("selectWithdrawQuote", () => {
     expect(live.canMax).toBe(true)
     expect(live.valid).toBe(true)
   })
+
+  /** A network's maximum that binds before the published limit does. */
+  const LOW_MAX = PUBLISHED_LIMIT / 2n
+
+  it.each([
+    ["names the published limit", PUBLISHED_LIMIT, NETWORK_MAX, "public", PUBLISHED_LIMIT],
+    ["names no figure for the network's lower maximum", LOW_MAX, LOW_MAX, "protocol", undefined],
+  ])(
+    "%s in the notice of an amount over it, and MAX takes it",
+    (_, limit, txAmountCap, problem, named) => {
+      const balance = { wallet: wallet(true, limit * 2n), txAmountCap }
+      const s = typed(formatUnits(limit + CENT, DEFAULT_DECIMALS))
+      const over = selectWithdrawQuote(s, quotes(), balance)
+      expect(over).toMatchObject({ problem, overspent: false, canMax: true })
+      expect(over.noticeMaxAtomic).toBe(named)
+      const maxed = selectWithdrawQuote(withdrawTransition(s, { type: "max" }), quotes(), balance)
+      expect(maxed.burnAtomic).toBe(limit)
+      expect(maxed.problem).toBeUndefined()
+    },
+  )
 
   it("takes the direct route's fee out of From, exactly", () => {
     const v = selectWithdrawQuote(typed("20"), quotes({ swap: quoted("0.1", dai("20")) }), {
@@ -138,6 +164,22 @@ describe("selectWithdrawQuote", () => {
       gasAtomic: 0n,
       route: { kind: "direct" },
     })
+  })
+
+  it("plans a direct withdrawal as one message on the terms it was priced with", () => {
+    const priced = quotes({ swap: quoted("0.1", dai("20")) })
+    const over = (more: Partial<WithdrawQuotes> = {}) =>
+      selectWithdrawQuote(typed("20"), { ...priced, ...more }, { wallet: wallet() }).plan()
+    const { route } = over()!
+    if (route.kind !== "direct") throw new Error("not direct")
+    expect(route.reviewed.terms).toMatchObject({
+      portal: EXECUTOR.portal,
+      executor: EXECUTOR.address,
+      withdrawalFee: EXECUTOR.fee,
+      withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
+    })
+    expect(route.reviewed.messages.map((m) => m.amountAtomic)).toEqual([dai("20")])
+    expect(over({ executor: undefined })).toBeUndefined()
   })
 
   it("lands a swap's no-gas output, and adds the gas share and what it costs to the burn", () => {
@@ -284,7 +326,7 @@ describe("selectWithdrawQuote", () => {
     const v = selectWithdrawQuote(s, quotes({ offer: OFFER, bridge: { status: "waiting" } }), {
       wallet: wallet(),
     })
-    expect(v.pricedTip).toBe(dai("0.4"))
+    expect(v.pricedTip).toBe(OFFER.proverTip)
     expect(v.bridgeChoice).toBeUndefined()
     expect(v.receivedAtomic).toBeUndefined()
     expect(v.valid).toBe(false)
@@ -360,231 +402,154 @@ describe("selectWithdrawQuote", () => {
   })
 })
 
-describe("selectWithdrawQuote: a verified ceiling", () => {
-  /** What one burn pays at each speed, from a test input for the executor's fee. */
-  const EXECUTOR_FEE = CENT * 115n
-  const FEE = EXECUTOR_FEE + WITHDRAW_RELAYER_TIP
-  const FASTER_FEE = FEE + OFFER.proverTip
-  /** Under the cent that MAX rounds a limit down to. */
-  const DUST = CENT / 2n
-  /** A network's maximum under the published limit. */
-  const HALF_MAX = NETWORK_MAX / 2n
-  /** A typed To that takes two parts at the network's maximum, and three at half of it. */
-  const RECEIVED = NETWORK_MAX + CENT
-  /** A typed To that lands in one part at Standard's fee, and takes two at Faster's. */
-  const BETWEEN = NETWORK_MAX - FEE - OFFER.proverTip / 2n
-  const SHARES = GAS_CHIPS.filter((chip) => chip > 0n)
-  const LEAST_SHARE = SHARES[0]!
-  /** Where an address without ETH starts. */
-  const USUAL_SHARE = SHARES[1]!
-  const MOST_SHARE = SHARES.at(-1)!
+describe("selectWithdrawQuote: a direct withdrawal of several messages", () => {
+  /** What each message pays at either speed. */
+  const FEE = EXECUTOR.fee + WITHDRAW_RELAYER_TIP
+  /** How many messages the sponsor carries, a test input. */
+  const CAPACITY = 4
+  const CARRIED = BigInt(CAPACITY) * NETWORK_MAX
+  const TIP = OFFER.proverTip
 
-  const plain: WithdrawBalance = { wallet: wallet(true, TIER_LIMIT * 2n), txAmountCap: NETWORK_MAX }
-  const under = (verifiedCeiling: bigint): WithdrawBalance => ({ ...plain, verifiedCeiling })
-  const verified = under(TIER_LIMIT)
-  const holding = (main: bigint): WithdrawBalance => ({ ...verified, wallet: wallet(true, main) })
+  const one: WithdrawBalance = { wallet: wallet(true, TIER_LIMIT), txAmountCap: NETWORK_MAX }
+  const several: WithdrawBalance = { ...one, capacity: CAPACITY }
 
-  const text = (atomic: bigint) => formatUnits(atomic, DEFAULT_DECIMALS)
-  /** The direct route's quote when one burn pays `fee`. */
-  const burnAt = (fee: bigint, proverTip = 0n): WithdrawalQuoteState => {
-    const quote = quoted(text(fee), 1n)
-    return { ...quote, fee: { ...quote.fee!, proverTip } }
-  }
-  const standard = quotes({ swap: burnAt(FEE) })
-  const faster = quotes({ offer: OFFER, swap: burnAt(FASTER_FEE, OFFER.proverTip) })
-
-  const typedFrom = (atomic: bigint, over: Partial<WithdrawState> = {}) => typed(text(atomic), over)
-  const typedTo = (atomic: bigint, over: Partial<WithdrawState> = {}) =>
-    state({ amount: { text: text(atomic), side: "to", maxed: false }, ...over })
-  const maxed = (over: Partial<WithdrawState> = {}) =>
-    state({ amount: { text: "", side: "from", maxed: true }, ...over })
-  const atGas = (gasAtomic: bigint) => ({
-    history: ["address" as const, "amount" as const, "gas" as const],
-    gasAtomic,
-  })
-
-  it.each<[string, WithdrawBalance, bigint]>([
-    ["the published limit with no ceiling", plain, PUBLISHED_LIMIT],
-    ["the ceiling", verified, TIER_LIMIT],
-    ["a ceiling with dust, to the cent", under(TIER_LIMIT + DUST), TIER_LIMIT],
-    ["a whole balance with dust", holding(TIER_LIMIT - DUST), TIER_LIMIT - DUST],
-  ])("takes %s at MAX", (_, balance, max) => {
-    const v = selectWithdrawQuote(maxed(), standard, balance)
-    expect(v.maxAtomic).toBe(max)
-    expect(v.fundsAtomic).toBe(max)
-    expect(v.valid).toBe(true)
-  })
-
-  it.each<[string, WithdrawBalance, bigint, string | undefined]>([
-    ["over the published limit with no ceiling", plain, PUBLISHED_LIMIT + CENT, "public"],
-    ["over the network's maximum under a ceiling", verified, NETWORK_MAX + CENT, undefined],
-    ["at the ceiling", verified, TIER_LIMIT, undefined],
-    ["over the ceiling", verified, TIER_LIMIT + CENT, "public"],
-  ])("checks an amount %s", (_, balance, amount, problem) => {
-    const v = selectWithdrawQuote(typedFrom(amount), standard, balance)
-    expect(v.problem).toBe(problem)
-    expect(v.valid).toBe(problem === undefined)
-  })
-
-  /** Standard's quote for a user who passes on Faster's offer. */
-  const passed = { ...standard, offer: OFFER }
+  const direct = quotes({ swap: quoted(formatUnits(FEE, DEFAULT_DECIMALS), 1n) })
+  const faster = { ...direct, offer: OFFER }
+  const amount = (side: "from" | "to", atomic: bigint, over: Partial<WithdrawState> = {}) =>
+    state({
+      amount: { text: formatUnits(atomic, DEFAULT_DECIMALS), side, maxed: false },
+      ...over,
+    })
+  const messagesOf = (plan: WithdrawPlan | undefined) =>
+    plan?.route.kind === "direct" ? plan.route.reviewed.messages : undefined
 
   describe.each([
-    { speed: "Standard", pick: "standard" as const, priced: passed, fee: FEE, between: 1n },
-    { speed: "Faster", pick: undefined, priced: faster, fee: FASTER_FEE, between: 2n },
-  ])("at $speed", ({ pick, priced, fee, between }) => {
-    const proverTip = fee - FEE
-    /** The most one part lands, and how many parts Faster lands it in. */
-    const lands = NETWORK_MAX - fee
-    const landsFaster = fee < FASTER_FEE ? 2n : 1n
-
-    it("totals the fee, the tips and what lands over four parts", () => {
-      const count = 4n
-      // Each a cent under the maximum, so three could not carry the total.
-      const part = NETWORK_MAX - CENT
-      const total = part * count
-      const received = total - fee * count
-      const v = selectWithdrawQuote(typedFrom(total, { speed: pick }), priced, verified)
-      expect(v.feeAtomic).toBe(fee * count)
-      expect(v.wholeAtomic).toBe(fee * count)
-      expect(v.reviewFeeAtomic).toBe(fee * count)
-      expect(v.tipInFee).toBe(proverTip * count)
-      expect(v.receivedAtomic).toBe(received)
-      // The plan's totals, and one burn's own fee and tip.
-      expect(v.plan()).toMatchObject({
-        amountAtomic: total,
-        burnAtomic: total,
-        receivedAtomic: received,
-        proverTip,
-        route: { kind: "direct", quote: { amountOut: received, floorAtomic: fee, proverTip } },
-        parts: { count, larger: part, largerCount: 0n, smaller: part },
-      })
-    })
+    { speed: "Standard", priced: direct, tip: 0n, between: 1n },
+    { speed: "Faster", priced: faster, tip: TIP, between: 2n },
+  ])("at $speed", ({ priced, tip, between }) => {
+    /** The most one message lands. */
+    const lands = NETWORK_MAX - FEE - tip
+    /** Lands in one message at Standard, and takes two at Faster. */
+    const threshold = NETWORK_MAX - FEE - TIP / 2n
 
     it.each([
-      ["From at the maximum", typedFrom(NETWORK_MAX), NETWORK_MAX, 1n, 1n],
-      ["From a cent over the maximum", typedFrom(NETWORK_MAX + CENT), NETWORK_MAX + CENT, 2n, 2n],
-      ["To at the most one part lands", typedTo(lands), NETWORK_MAX, 1n, landsFaster],
-      ["To a cent over that", typedTo(lands + CENT), lands + CENT + fee * 2n, 2n, 2n],
-      ["To between the speeds' thresholds", typedTo(BETWEEN), BETWEEN + fee * between, between, 2n],
-    ])("prices %s exactly", (_, s, from, count, fast) => {
-      const v = selectWithdrawQuote({ ...s, speed: pick }, priced, verified)
-      expect(v.valid).toBe(true)
+      ["From at the network's maximum", amount("from", NETWORK_MAX), NETWORK_MAX, 1n],
+      ["From a cent over it", amount("from", NETWORK_MAX + CENT), NETWORK_MAX + CENT, 2n],
+      ["From at all that is carried", amount("from", CARRIED), CARRIED, 4n],
+      ["To at the most one message lands", amount("to", lands), NETWORK_MAX, 1n],
+      ["To a cent over it", amount("to", lands + CENT), lands + CENT + 2n * FEE + tip, 2n],
+      ["To between the speeds", amount("to", threshold), threshold + between * FEE + tip, between],
+      ["To in three", amount("to", 2n * NETWORK_MAX), 2n * NETWORK_MAX + 3n * FEE + tip, 3n],
+    ])("takes one fee line and one tip out of %s", (_case, s, debit, count) => {
+      const v = selectWithdrawQuote(s, priced, several)
+      const fee = count * FEE + tip
+      expect(v).toMatchObject({ feeAtomic: fee, wholeAtomic: fee, reviewFeeAtomic: fee })
+      expect(v).toMatchObject({ fundsAtomic: debit, receivedAtomic: debit - fee, tipInFee: tip })
+
       const plan = v.plan()
-      expect(plan).toMatchObject({ amountAtomic: from, receivedAtomic: from - fee * count })
-      expect(plan?.parts?.count).toBe(count > 1n ? count : undefined)
-      expect(v.fastBurns).toBe(fast)
+      expect(plan).toMatchObject({ burnAtomic: debit, receivedAtomic: debit - fee, proverTip: tip })
+      const messages = messagesOf(plan)!
+      expect(messages).toHaveLength(Number(count))
+      expect(messages.reduce((sum, m) => sum + m.amountAtomic, 0n)).toBe(debit)
+      expect(messages.every((m) => m.amountAtomic <= NETWORK_MAX)).toBe(true)
+      expect(messages.map((m) => m.proverTipAtomic)).toEqual(
+        messages.map((_m, i) => (i === 0 ? tip : 0n)),
+      )
     })
   })
 
-  it.each<[string, WithdrawQuotes, WithdrawBalance, bigint]>([
-    ["the ceiling", standard, verified, FEE * 2n],
-    ["a lower network maximum", standard, { ...verified, txAmountCap: HALF_MAX }, FEE * 3n],
-    ["a higher fee", quotes({ swap: burnAt(FEE * 2n) }), verified, FEE * 2n * 2n],
-  ])("follows %s that arrives under a typed To", (_, priced, balance, fee) => {
-    // Solved as one burn, before any ceiling.
-    const s = typedTo(RECEIVED, { solve: { from: RECEIVED + FEE, tries: 0, fee: FEE } })
-    expect(selectWithdrawQuote(s, standard, plain).problem).toBe("public")
-    const v = selectWithdrawQuote(s, priced, balance)
-    expect(v.valid).toBe(true)
-    expect(v.receivedAtomic).toBe(RECEIVED)
-    expect(v.fundsAtomic).toBe(RECEIVED + fee)
-  })
-
-  it("has no plan over the published limit while the network's maximum is unread", () => {
-    const unread = { ...verified, txAmountCap: undefined }
-    const solve = { from: RECEIVED + FEE, tries: 0 }
-    for (const s of [typedFrom(PUBLISHED_LIMIT + CENT), maxed(), typedTo(RECEIVED, { solve })]) {
-      const v = selectWithdrawQuote(s, standard, unread)
-      expect(v.valid).toBe(false)
-      expect(v.plan()).toBeUndefined()
+  it("lands a typed To exactly when its solve started on what was read before", () => {
+    const received = NETWORK_MAX + CENT
+    const s = amount("to", received, { solve: { from: received + FEE, tries: 0, fee: FEE } })
+    const before = selectWithdrawQuote(s, direct, one)
+    expect(before.receivedAtomic).toBe(received)
+    expect(before.plan()).toBeUndefined()
+    const half = { ...several, txAmountCap: NETWORK_MAX / 2n }
+    const dearer = quotes({ swap: quoted(formatUnits(2n * FEE, DEFAULT_DECIMALS), 1n) })
+    for (const [priced, balance, fee] of [
+      [direct, several, 2n * FEE],
+      [direct, half, 3n * FEE],
+      [dearer, several, 2n * (2n * FEE)],
+      [faster, several, 2n * FEE + TIP],
+    ] as const) {
+      const v = selectWithdrawQuote(s, priced, balance)
+      expect(v).toMatchObject({ receivedAtomic: received, fundsAtomic: received + fee })
+      expect(v.plan()?.receivedAtomic).toBe(received)
     }
-    const within = selectWithdrawQuote(typedFrom(PUBLISHED_LIMIT), standard, unread)
-    expect(within.valid).toBe(true)
-    expect(within.plan()?.receivedAtomic).toBe(PUBLISHED_LIMIT - FEE)
-  })
-
-  it("refuses parts that do not all clear their own fee", () => {
-    // Two parts: one lands a single unit, the other nothing.
-    const low = { ...verified, txAmountCap: FEE + CENT }
-    const v = selectWithdrawQuote(typedFrom(FEE * 2n + 1n), standard, low)
-    expect(v.belowFee).toBe(true)
-    expect(v.valid).toBe(false)
-  })
-
-  it.each<[string, Partial<WithdrawState>]>([
-    ["a USDC payout", { route: { chainId: L1, coin: "USDC" } }],
-    ["DAI with a gas share", atGas(USUAL_SHARE)],
-  ])("keeps the published limit for %s", (_, over) => {
-    const past = selectWithdrawQuote(typedFrom(PUBLISHED_LIMIT + CENT, over), standard, verified)
-    expect(past.problem).toBe("public")
-    expect(past.parts).toBeUndefined()
-    expect(selectWithdrawQuote(maxed(over), standard, verified).maxAtomic).toBe(PUBLISHED_LIMIT)
   })
 
   it.each([
-    ["the published limit", NETWORK_MAX, PUBLISHED_LIMIT, "public-limit", "public"],
-    ["a lower network maximum", HALF_MAX, HALF_MAX, "protocol-ceiling", "protocol"],
-  ])("leaves %s in place under a ceiling below it", (_, txAmountCap, limit, bound, problem) => {
-    const balance = { ...under(limit / 2n), txAmountCap }
-    const unlifted = { verifiedCeiling: undefined, parts: undefined }
-    expect(selectWithdrawQuote(maxed(), standard, balance)).toMatchObject({
-      ...unlifted,
-      max: { atomic: limit, bound },
-      maxAtomic: limit,
-      fundsAtomic: limit,
-      valid: true,
+    ["on a sponsor that carries one", { ...one, capacity: 1 }, NETWORK_MAX],
+    ["while the sponsored rail has not said", one, NETWORK_MAX],
+    [
+      "while the network's maximum is unread",
+      { ...several, txAmountCap: undefined },
+      PUBLISHED_LIMIT,
+    ],
+  ])("plans one message and no more %s", (_case, balance, most) => {
+    const at = selectWithdrawQuote(amount("from", most), direct, balance)
+    expect(messagesOf(at.plan())?.map((m) => m.amountAtomic)).toEqual([most])
+    for (const s of [amount("from", most + CENT), amount("to", most)]) {
+      const over = selectWithdrawQuote(s, direct, balance)
+      expect(over.plan()).toBeUndefined()
+      expect(over).toMatchObject({ feeAtomic: FEE, belowFee: false })
+    }
+  })
+
+  it.each([
+    ["one message no larger than its fee", FEE, NETWORK_MAX, direct, FEE],
+    ["one message its tip leaves nothing of", FEE + TIP, NETWORK_MAX, faster, FEE + TIP],
+    ["two messages, one of them no larger than its fee", 2n * FEE + 1n, FEE + CENT, direct, FEE],
+  ])("lands nothing, and names the fee it is under, of %s", (_case, debit, max, priced, fee) => {
+    const v = selectWithdrawQuote(amount("from", debit), priced, { ...several, txAmountCap: max })
+    expect(v).toMatchObject({
+      belowFee: true,
+      floorFeeAtomic: fee,
+      receivedAtomic: 0n,
+      valid: false,
     })
-    const at = selectWithdrawQuote(typedFrom(limit), standard, balance)
-    expect(at).toMatchObject({ ...unlifted, problem: undefined, valid: true })
-    const past = selectWithdrawQuote(typedFrom(limit + CENT), standard, balance)
-    expect(past).toMatchObject({ ...unlifted, problem, valid: false })
+    expect(v.plan()).toBeUndefined()
   })
 
-  it("keeps the ceiling through the gas step while no gas share is taken", () => {
-    const none = selectWithdrawQuote(typedFrom(TIER_LIMIT, atGas(0n)), standard, verified)
-    expect(none.valid).toBe(true)
-    // A MAX that empties the balance leaves nothing for the share.
-    const main = NETWORK_MAX * 2n
-    const all = selectWithdrawQuote(maxed(atGas(USUAL_SHARE)), standard, holding(main))
-    expect(all.gasAtomic).toBe(0n)
-    expect(all.fundsAtomic).toBe(main)
+  it("goes out at Standard when none of its messages has room for the tip", () => {
+    const max = FEE + TIP
+    const small = { ...several, txAmountCap: max }
+    for (const [s, received] of [
+      [amount("from", 2n * max), 2n * TIP],
+      [amount("to", 2n * TIP - CENT), 2n * TIP - CENT],
+    ] as const) {
+      const v = selectWithdrawQuote(s, faster, small)
+      expect(v).toMatchObject({ blocked: true, priced: true, receivedAtomic: received })
+      const plan = v.plan()
+      expect(plan).toMatchObject({ speed: "standard", proverTip: 0n, receivedAtomic: received })
+      expect(messagesOf(plan)?.map((m) => m.proverTipAtomic)).toEqual([0n, 0n])
+    }
   })
 
-  /** What a gas share adds to the fee, a test input. */
-  const TOP_UP = CENT * 12n
-  const withShare = quotes({ swap: burnAt(FEE + TOP_UP), gasless: burnAt(FEE) })
-  /** The most a withdrawal takes beside a gas share. */
-  const beside = (share: bigint) => typedFrom(PUBLISHED_LIMIT - TOP_UP - share)
-
-  it.each([
-    ["an amount at the ceiling", typedFrom(TIER_LIMIT), 0n, "direct", []],
-    ["a verified MAX", maxed(), 0n, "direct", []],
-    ["the most beside the largest share", beside(MOST_SHARE), USUAL_SHARE, "swap", SHARES],
-    ["a cent more than that", beside(MOST_SHARE - CENT), USUAL_SHARE, "swap", SHARES.slice(0, -1)],
-    ["the most beside the least share", beside(LEAST_SHARE), LEAST_SHARE, "swap", [LEAST_SHARE]],
-  ])("starts %s at a gas share its limit allows", (_, s, gas, kind, chips) => {
-    expect(selectWithdrawQuote(s, withShare, verified).defaultGasAtomic).toBe(gas)
-    const v = selectWithdrawQuote({ ...s, ...atGas(gas) }, withShare, verified)
-    expect(v.valid).toBe(true)
-    expect(v.plan()).toMatchObject({ gasAtomic: gas, route: { kind } })
-    expect(SHARES.filter((share) => v.chipFits(share))).toEqual(chips)
+  it("holds MAX and the limit to what one message takes", () => {
+    const s = amount("from", PUBLISHED_LIMIT + CENT)
+    for (const balance of [one, several]) {
+      const over = selectWithdrawQuote(s, direct, balance)
+      expect(over).toMatchObject({ problem: "public", valid: false })
+      expect(over.noticeMaxAtomic).toBe(PUBLISHED_LIMIT)
+      const maxed = selectWithdrawQuote(withdrawTransition(s, { type: "max" }), direct, balance)
+      expect(maxed).toMatchObject({ fundsAtomic: PUBLISHED_LIMIT, problem: undefined, valid: true })
+    }
   })
 
   it.each([
-    ["two parts carry from the first guess", RECEIVED],
-    ["one part's fee pushes into two", NETWORK_MAX],
-  ])("solves a To that %s before the view has the fee", async (_, to) => {
-    const deps = {
-      initial: state(),
-      executorTerms: { read: async () => ({ fee: EXECUTOR_FEE }) },
-    } as unknown as WithdrawFlowDeps
-    const unpriced = quotes({ swap: { status: "loading" } })
-    const inputs = { quotes: unpriced, balance: verified } as WithdrawInputs
-    const flow = openWithdrawFlow(deps, () => inputs)
-    flow.typed(text(to), "to")
-    await expect
-      .poll(() => flow.state.get().solve)
-      .toMatchObject({ from: to + FEE * 2n, fee: FEE * 2n })
+    ["a swap", { route: { chainId: L1, coin: "USDC" as const } }],
+    ["a gas share", { history: ["address", "amount", "gas"] as const, gasAtomic: dai("5") }],
+    ["a bridge-out", { route: { chainId: BASE, coin: "USDC" as const } }],
+  ])("prices %s the same whatever the sponsor carries", (_case, over) => {
+    const s = amount("from", NETWORK_MAX + CENT, over as Partial<WithdrawState>)
+    const priced = { ...direct, gasless: direct.swap }
+    const figures = (balance: WithdrawBalance) => {
+      const v = selectWithdrawQuote(s, priced, balance)
+      const read = Object.entries(v).filter(([, value]) => typeof value !== "function")
+      return { ...Object.fromEntries(read), plan: v.plan() }
+    }
+    expect(figures(one)).toMatchObject({ direct: false, fundsAtomic: NETWORK_MAX + CENT })
+    expect(figures(several)).toEqual(figures(one))
   })
 })

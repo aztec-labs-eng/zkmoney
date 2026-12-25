@@ -190,6 +190,7 @@ async function accountSession(
   }
   const tracker = withdrawalTracker({
     wallet: fixed("wallet", wallet),
+    db,
     store: withdrawals,
     operations: { live: live.readonly },
     rails: async () => rails,

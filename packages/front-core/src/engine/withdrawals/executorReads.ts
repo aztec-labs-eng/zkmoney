@@ -18,13 +18,14 @@ import type { TrackerRails } from "./withdrawalTracker"
 import type { Address, Hex, PublicClient } from "viem"
 
 /**
- * The tracker's L1 readers over `tuple`, and the page's bridge-out providers; null when the tuple
- * lacks the oxide-rails coordinates, where withdrawals are unavailable.
+ * The tracker's L1 readers over `tuple`, and the page's bridge-out providers and subsidy read; null
+ * when the tuple lacks the oxide-rails coordinates, where withdrawals are unavailable.
  */
 export function trackerRails(
   client: PublicClient,
   tuple: OxideEnvTuple,
   bridgeOut: TrackerRails["bridgeOut"],
+  executorSubsidy: TrackerRails["executorSubsidy"],
 ): TrackerRails | null {
   const wiring = resolveWithdrawalWiring(tuple)
   const publicClient = client as unknown as ConstructorParameters<
@@ -44,6 +45,7 @@ export function trackerRails(
       }),
       dai: requireTupleField(tuple, "token") as Address,
       bridgeOut,
+      executorSubsidy,
       l1BlockAt: async (ms) =>
         findBlockAtTime(publicClient, Math.floor(ms / 1000), await publicClient.getBlockNumber()),
     }

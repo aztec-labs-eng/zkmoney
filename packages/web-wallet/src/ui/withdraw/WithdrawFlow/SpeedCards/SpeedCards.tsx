@@ -24,18 +24,9 @@ interface Card {
 /**
  * Fast and Standard as two radio cards, Fast first, rendered in every state so the step keeps its
  * height. Both are off while the first offer loads; without an offer Fast is off and Standard is
- * chosen; a tip that cannot be paid leaves Fast off, saying why under its tip. Each of the
- * `burns` the amount takes at Fast carries the offer's tip, so Fast shows their total.
+ * chosen; a tip that cannot be paid leaves Fast off, saying why under its tip.
  */
-export function SpeedCards({
-  choice,
-  outcome,
-  burns = 1n,
-}: {
-  choice: SpeedChoice
-  outcome: SpeedOutcome
-  burns?: bigint
-}) {
+export function SpeedCards({ choice, outcome }: { choice: SpeedChoice; outcome: SpeedOutcome }) {
   const { offer, loading, settled } = choice
   const standard = (seconds: number) => [etaLabel(seconds), copy.onceConfirmed]
   const standardLines = choice.eta && standard(choice.eta.standardSeconds)
@@ -67,7 +58,7 @@ export function SpeedCards({
           : [
               etaLabel(offer.tippedEtaSeconds),
               fmt(copy.tip, {
-                tip: usdFigure(formatUnits(offer.proverTip * burns, DEFAULT_DECIMALS)),
+                tip: usdFigure(formatUnits(offer.proverTip, DEFAULT_DECIMALS)),
               }),
             ],
         note: outcome.blocked,

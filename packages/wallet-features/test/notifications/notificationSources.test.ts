@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest"
 import {
   deriveNotifications,
   memoryStore,
+  withdrawalRecord,
   type ContactDirectory,
   type ContactRow,
   type FeedBase,
@@ -19,6 +20,8 @@ import {
   type RecordSet,
   type Transaction,
   type Transfers,
+  type WithdrawalBurnFields,
+  type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
 import { bellRows, notificationSources, type BellRows } from "../../src/notifications/notifications"
 import {
@@ -34,18 +37,19 @@ const NOW = 1_800_000_000_000
 
 async function sourcesOf(
   rotations: FeedBase["rotations"],
-  previousMove: PreviousMove | "unread",
+  previousMove: PreviousMove | undefined | "unread",
   rotationsFailed = false,
   ops: OperationRecord[] = [],
   requestsLoaded = true,
   contacts: ContactDirectory = { contacts: [], hydrated: true, failed: false },
+  withdrawals: WithdrawalRecord[] = [],
 ) {
   const feed = {
     oldVersionWithdrawals: [],
     rotations,
     rotationsFailed,
     deposits: read([]),
-    withdrawals: { records: [], hydrated: true },
+    withdrawals: { records: withdrawals, hydrated: true },
     bridgeIns: { records: [], hydrated: true },
     upgrades: { items: [], recipients: new Set<string>(), loaded: true },
     moves: read([]),
@@ -142,6 +146,51 @@ describe("the bell's sources", () => {
       (entry) => entry.about.kind === "backupAdd",
     )
     expect(adds.map((entry) => entry.about)).toEqual([{ kind: "backupAdd", step: 3 }])
+  })
+})
+
+describe("a withdrawal in flight", () => {
+  const txHash = `0x${"2a".repeat(32)}` as const
+  const op: OperationRecord = {
+    operationId: "op-burn",
+    flow: "withdraw",
+    summary: "$25",
+    state: "local",
+    startedAt: NOW,
+  }
+  const burn = (over: Partial<WithdrawalBurnFields>) =>
+    withdrawalRecord({
+      localId: "w1",
+      operationId: op.operationId,
+      recipient: "0x1234567890abcdef1234567890abcdef12345678",
+      amount: "25",
+      tokenSymbol: "DAI",
+      phase: "submitting",
+      startTime: NOW,
+      ...over,
+    } as WithdrawalBurnFields)
+
+  it.each<[string, OperationRecord, WithdrawalRecord, string]>([
+    ["its operation before its burn is sent", op, burn({}), "operation"],
+    [
+      "its record once its burn is sent",
+      { ...op, state: "sent", txHash },
+      burn({ l2TxHash: txHash }),
+      "record",
+    ],
+    [
+      "its record once its burn mined",
+      { ...op, state: "sent", txHash },
+      burn({ l2TxHash: txHash, phase: "l2_mined" }),
+      "record",
+    ],
+  ])("has one row, %s", async (_, operation, record, row) => {
+    const sources = await sourcesOf([], undefined, false, [operation], true, undefined, [record])
+    const entries = deriveNotifications(sources, new Map(), NOW)
+    expect([
+      ...sources.operations.running.map(() => "operation"),
+      ...entries.map(({ about }) => (about.kind === "bridgeLive" ? "record" : about.kind)),
+    ]).toEqual([row])
   })
 })
 

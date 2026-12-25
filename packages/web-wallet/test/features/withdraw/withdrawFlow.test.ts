@@ -1,11 +1,13 @@
 /** The withdraw flow's commands: the burn and its cancel, and the To→From solve. */
 import { testErrors } from "../../support/errors"
-import { describe, expect, it } from "vitest"
-import { getAddress, parseUnits } from "viem"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { getAddress, parseUnits, toFunctionSelector, toHex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError, type ErrorCode } from "@obsidion/core/errors"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
+import type { WithdrawalExecutor } from "@obsidion/sdk"
 import {
+  directQuote,
   passThroughScreener,
   type BalanceView,
   type SwapQuote,
@@ -32,9 +34,12 @@ import {
   type WithdrawPlan,
   type WithdrawQuotes,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
+import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
+import { createL1RpcHandler, installL1RpcStub } from "../../../src/dev/fakeL1Rpc"
 import { openL1Wallet } from "../../../src/session/l1Wallet"
-import { testPlatform, testWagmi } from "../../support/page"
-import { answered, testQuery } from "../../support/query"
+import { defaultConfig, testPlatform, testWagmi } from "../../support/page"
+import { testPageChain } from "../../support/pageChain"
+import { answered, testChain, testQuery } from "../../support/query"
 import { DISCONNECTED, fakeL1Wallet } from "../../support/fakeL1Wallet"
 
 const RECIPIENT = getAddress(`0x${"11".repeat(20)}`)
@@ -71,6 +76,12 @@ const DIRECT: WithdrawalQuoteState = {
   },
   estimate: { amountOut: dai("20"), decimals: 18 },
 }
+const EXECUTOR = {
+  kind: "plain" as const,
+  address: getAddress(`0x${"e7".repeat(20)}`),
+  portal: getAddress(`0x${"70".repeat(20)}`),
+  fee: dai("0.1") - WITHDRAW_RELAYER_TIP,
+} satisfies WithdrawalExecutor
 const QUOTES: WithdrawQuotes = {
   l1ChainId: 1,
   l1Name: "Ethereum",
@@ -85,6 +96,7 @@ const QUOTES: WithdrawQuotes = {
   swap: DIRECT,
   gasless: DIRECT,
   bridge: { status: "idle" },
+  executor: EXECUTOR,
 }
 
 /** The bridge quote: what lands is the amount less {@link BRIDGE_COST}, in USDC. */
@@ -161,7 +173,7 @@ function fakeAuth() {
 function harness(
   initial: WithdrawState,
   over: Partial<WithdrawFlowDeps> = {},
-  quotes: WithdrawQuotes = QUOTES,
+  quotes: () => WithdrawQuotes = () => QUOTES,
 ) {
   const saved: WithdrawPlan[] = []
   const auth = fakeAuth()
@@ -183,13 +195,13 @@ function harness(
         throw new WalletError("unknown", "no swap here")
       },
     }),
-    executorTerms: answered({ fee: dai("0.1") - WITHDRAW_RELAYER_TIP }),
+    executorTerms: answered(EXECUTOR),
     ...over,
   }
   const balance = { wallet: WALLET }
   const inputs = (): WithdrawInputs => ({
-    view: selectWithdrawQuote(flow.state.get(), quotes, balance),
-    quotes,
+    view: selectWithdrawQuote(flow.state.get(), quotes(), balance),
+    quotes: quotes(),
     balance,
     screener: passThroughScreener,
     network: "Ethereum",
@@ -240,30 +252,6 @@ describe("openWithdrawFlow: a wallet the picker connects", () => {
   })
 })
 
-/** At the review, over a gateway that sends `parts` withdrawals and then throws what `fail` names. */
-function reviewInParts(parts: number, fail?: unknown) {
-  const events: string[] = []
-  const durations: number[] = []
-  const platform = testPlatform()
-  const telemetry = { ...platform.telemetry, event: (name: string) => void events.push(name) }
-  const h = harness(atReview(), {
-    send: async (plan, _screener, _onStage, onPart) => {
-      const sent = Array.from({ length: parts }, (_, i) => ({
-        localId: `part-${i + 1}`,
-        phase: "l2_mined" as const,
-        rawAmount: plan.burnAtomic.toString(),
-        tokenDecimals: 18,
-      }))
-      for (const record of sent) onPart?.(record)
-      if (fail) throw fail
-      return sent[0]!
-    },
-    platform: { ...platform, telemetry },
-    recordBurn: async (ms) => void durations.push(ms),
-  })
-  return { ...h, events, durations }
-}
-
 describe("openWithdrawFlow: submit", () => {
   it("burns the review's plan, lands on the status with its record, and saves the recipient", async () => {
     const gateway = fakeGateway()
@@ -299,26 +287,6 @@ describe("openWithdrawFlow: submit", () => {
     expect(s.failure).toBeUndefined()
   })
 
-  it("confirms a withdrawal in parts once, reports each part sent, and times none", async () => {
-    const { flow, events, durations } = reviewInParts(3)
-    await flow.submit()
-    const submitted = Array(3).fill("withdraw_submitted")
-    expect(events).toEqual(["withdraw_confirmed", ...submitted])
-    expect(durations).toEqual([])
-    expect(flow.state.get().sent?.localId).toBe("part-1")
-  })
-
-  it("stays on the status of the part that went out when a later one fails", async () => {
-    const failed = new WalletError("withdrawal.failed", "test")
-    const { flow, events } = reviewInParts(1, failed)
-    await flow.submit()
-    const s = flow.state.get()
-    expect(s.history.at(-1)).toBe("status")
-    expect(s.sent?.localId).toBe("part-1")
-    expect(s.failure).toBeUndefined()
-    expect(events).toEqual(["withdraw_confirmed", "withdraw_submitted", "action_failed"])
-  })
-
   it("cancels a burn closed while it builds, before anything is burned", async () => {
     let release = () => {}
     const hold = new Promise<void>((resolve) => (release = resolve))
@@ -335,23 +303,86 @@ describe("openWithdrawFlow: submit", () => {
     expect(auth.open.size).toBe(0)
   })
 
-  it("closes once the passkey is done, and the burn runs on", async () => {
+  /** A burn whose passkey prompt was answered, held before it proves. */
+  function signed() {
     let release = () => {}
     const hold = new Promise<void>((resolve) => (release = resolve))
     const gateway = fakeGateway({ hold })
-    const { flow, closed } = harness(atReview(), { send: gateway.send })
-    const submitting = flow.submit()
-    flow.beat("signing")
+    const h = harness(atReview(), { send: gateway.send })
+    const submitting = h.flow.submit()
+    h.flow.beat("signing")
+    h.flow.beat("proving")
+    const proven = () => {
+      release()
+      return submitting
+    }
+    return { ...h, gateway, proven }
+  }
+
+  it("closes once the passkey is done and the burn proves, and the burn runs on", async () => {
+    const { flow, closed, gateway, proven } = signed()
     expect(closed()).toBe(0)
-    flow.beat("proving")
+    await proven()
     expect(closed()).toBe(1)
     expect(flow.state.get().closed).toBe(true)
-    release()
-    await submitting
     expect(gateway.burned).toHaveLength(1)
     flow.beat("proving")
     expect(closed()).toBe(1)
   })
+})
+
+describe("openWithdrawFlow: a review on an executor fee L1 no longer takes", () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const feeOf = ({ route }: WithdrawPlan) =>
+    route.kind === "direct" ? route.reviewed.terms.withdrawalFee : undefined
+
+  /** The review of a direct 20 DAI over the page's own chain; a send on another fee than L1's is refused. */
+  async function reviewed(l1: { fee: bigint }, refusal: ErrorCode) {
+    const answer = createL1RpcHandler(defaultConfig.l1ChainId, Date.now)
+    // The stub below replaces fetch: this has it put back after the test.
+    vi.stubGlobal("fetch", globalThis.fetch)
+    installL1RpcStub(defaultConfig.l1RpcUrl, async (method, params) => {
+      const { data } = (params?.[0] ?? {}) as { data?: string }
+      return data === toFunctionSelector("FEE()")
+        ? toHex(l1.fee, { size: 32 })
+        : answer(method, params)
+    })
+    const { activeWithdrawalExecutor: executorTerms } = testPageChain(defaultConfig, testChain(), {
+      tuple: { ...DEMO_OXIDE_TUPLE, stablecoinWithdrawalExecutor: EXECUTOR.address },
+      deployment: DEMO_OXIDE_DEPLOYMENT,
+    })
+    await executorTerms.read()
+    const gateway = fakeGateway()
+    const send: WithdrawFlowDeps["send"] = async (plan, ...rest) => {
+      if (feeOf(plan) !== l1.fee) throw new WalletError(refusal)
+      return gateway.send(plan, ...rest)
+    }
+    const quotes = (): WithdrawQuotes => {
+      const read = executorTerms.get()
+      const direct = directQuote(read, 0n, dai("20"))
+      const executor = read.status === "ready" ? read.value : undefined
+      return { ...QUOTES, executor, swap: direct, gasless: direct }
+    }
+    return { ...harness(atReview(), { executorTerms, send }, quotes), ...gateway, executorTerms }
+  }
+
+  it.each([
+    ["the withdrawal changed", "deposit.feeChanged", EXECUTOR.fee + 1n, [EXECUTOR.fee + 1n]],
+    ["the fee outgrew its amount", "withdraw.bridgeBelowFloor", dai("20"), []],
+  ] as const)(
+    "reads the fee again when %s, and the next try is made on it",
+    async (_case, code, fee, sent) => {
+      const l1 = { fee: EXECUTOR.fee }
+      const { flow, burned, executorTerms } = await reviewed(l1, code)
+      l1.fee = fee
+      await flow.submit()
+      expect(flow.state.get()).toMatchObject({ failure: code, closed: false })
+      expect((await executorTerms.read()).fee).toBe(fee)
+      await flow.submit()
+      expect(burned.map(feeOf)).toEqual(sent)
+    },
+  )
 })
 
 /** At the review of 20 DAI to RECIPIENT on Base in USDC, its bridge quote read. */
@@ -416,7 +447,7 @@ describe("openWithdrawFlow: solve", () => {
     harness(
       { ...withdrawInitial({ recipient: RECIPIENT, atAmount: true }, 1), speed: "standard" },
       {},
-      {
+      () => ({
         ...QUOTES,
         offer: {
           proverTip: dai("0.4"),
@@ -425,7 +456,7 @@ describe("openWithdrawFlow: solve", () => {
           worstSpeedupSeconds: 1320,
           measured: true,
         },
-      },
+      }),
     )
 
   it("solves a typed To again at the speed picked, pricing the direct fee at its tip", async () => {
@@ -439,6 +470,18 @@ describe("openWithdrawFlow: solve", () => {
     await expect
       .poll(() => flow.state.get().solve)
       .toMatchObject({ from: dai("20.5"), fee: dai("0.5") })
+  })
+
+  it("solves a direct To typed before the screen has its fee", async () => {
+    const { flow } = harness(
+      withdrawInitial({ recipient: RECIPIENT, atAmount: true }, 1),
+      {},
+      () => ({ ...QUOTES, swap: { status: "loading" }, gasless: { status: "loading" } }),
+    )
+    flow.typed("20", "to")
+    await expect
+      .poll(() => flow.state.get().solve)
+      .toMatchObject({ from: dai("20.1"), fee: dai("0.1") })
   })
 
   it("solves a direct To whose first guess falls under the new speed's fee", async () => {

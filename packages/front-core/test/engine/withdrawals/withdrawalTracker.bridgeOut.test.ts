@@ -1,6 +1,7 @@
 // @vitest-environment node
 /** A bridge-out's run deposits to the bridge: the record bridges until the fill or refund lands. */
 import { describe, expect, it, vi } from "vitest"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import type { Address, Hex } from "viem"
 import {
@@ -15,11 +16,12 @@ import type {
   WithdrawalDeployment,
   WithdrawalRecord,
 } from "../../../src/core/services/bridge/types"
+import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
 import type { BridgeInStatus } from "../../../src/core/services/crossChain/types"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { memoryStore } from "../../../src/engine/store/store"
-import { createWithdrawals, type Withdrawals } from "../../../src/engine/withdrawals/withdrawals"
+import { createWithdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import {
   withdrawalStepper,
   type TrackerWiring,
@@ -60,11 +62,15 @@ const DEPLOYMENT: WithdrawalDeployment = {
 }
 
 /** The tracker's pass over `store` on the live deployment; each `syncOnce` runs one. */
-function stepper({ store, ...wiring }: Partial<TrackerWiring> & { store: Withdrawals }) {
+function stepper({
+  store,
+  ...wiring
+}: Partial<TrackerWiring> & { store: Awaited<ReturnType<typeof seedStore>> }) {
   const full = {
+    db: store.db,
     deployment: DEPLOYMENT,
     withdrawalIds: (async () => [
-      { withdrawalId: { toString: () => WID_1 } },
+      { withdrawalId: { toString: () => WID_1 }, messageHash: Fr.ONE },
     ]) as unknown as TrackerWiring["withdrawalIds"],
     live: memoryStore<ReadonlySet<string>>(new Set()).readonly,
     ...wiring,
@@ -77,7 +83,8 @@ function makeReader(
 ): WithdrawalFinalizationReader {
   return {
     isSpent: vi.fn(async () => false),
-    resolveL1TxHash: vi.fn(async () => undefined),
+    spentMany: async () => [],
+    releasesOf: async () => [],
     ...overrides,
   }
 }
@@ -99,14 +106,15 @@ function makeNode(status: TxStatus): WithdrawalTrackerNode {
   return { getTxReceipt: vi.fn(async () => ({ status })) } as unknown as WithdrawalTrackerNode
 }
 
-async function seedStore(): Promise<Withdrawals> {
-  const store = createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() })
+async function seedStore() {
+  const db = openDatabase(memoryBackend())
+  const store = createWithdrawals({ db, now: () => Date.now() })
   await store.ready
-  return store
+  return { ...store, db }
 }
 
 function submittingRecord(localId: string): OnNetwork<WithdrawalRecord> {
-  return {
+  return withdrawalRecord({
     localId,
     networkId: "0xnet",
     recipient: RECIPIENT,
@@ -116,7 +124,7 @@ function submittingRecord(localId: string): OnNetwork<WithdrawalRecord> {
     tokenDecimals: 18,
     phase: "submitting",
     startTime: 1_700_000_000_000,
-  }
+  })
 }
 
 describe("withdrawal tracker bridge-out", () => {
