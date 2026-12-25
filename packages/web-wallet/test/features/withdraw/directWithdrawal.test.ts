@@ -368,4 +368,19 @@ describe("a withdrawal that pays through a leg", () => {
       expect(asked).toEqual(["prompt", "burn"])
     },
   )
+
+  const LEG = planOf(PUBLISHED, { coin: "USDC", route: USDC }, 0n)
+
+  it("keeps its sheet open until its prompt is answered", async () => {
+    const sheet = await submitOnSheet(LEG)
+    expect(sheet.closes).toEqual([["prompt"]])
+    expect((await sheet.outcome()).stored).toMatchObject([{ gross: PUBLISHED, mined: true }])
+  })
+
+  it("sends nothing once the user closes its sheet at the prompt", async () => {
+    const sheet = await submitOnSheet(LEG, (close) => ({ onPrompt: close }))
+    expect(sheet.closes).toEqual([["prompt"]])
+    expect(sheet.asked).toEqual(["prompt"])
+    expect(await sheet.outcome()).toEqual(NOTHING)
+  })
 })
