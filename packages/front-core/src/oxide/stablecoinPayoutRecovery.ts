@@ -12,6 +12,8 @@ import { hexToBytes, type Address, type Hex } from "viem"
 import { logger } from "../utils/logger"
 import { WalletError } from "../engine/errors"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
+import { withdrawalMessage } from "../engine/withdrawals/withdrawalMessage"
+import { burnSeen } from "../engine/withdrawals/withdrawalMessageEvents"
 import type { Withdrawals } from "../engine/withdrawals/withdrawals"
 import { SWAP_ESCROW_RECOVERY_DEADLINE_S, type SwapEscrowExitChannel } from "./swapEscrowRecovery"
 
@@ -64,7 +66,10 @@ export async function runStablecoinPayoutRecovery(
   if (!(await deps.channel.waitForReceipt(hash))) {
     throw new WalletError("tx.failed", `recovery transaction ${hash} reverted`)
   }
-  await deps.store.apply(record.l2TxHash ?? record.localId, {
+  const key = record.l2TxHash ?? record.localId
+  const { withdrawalId } = withdrawalMessage(record)
+  await deps.store.apply(key, { type: "messageReleased", withdrawalId, ...burnSeen(record) })
+  await deps.store.apply(key, {
     type: "patch",
     fields: {
       phase: "recovered",

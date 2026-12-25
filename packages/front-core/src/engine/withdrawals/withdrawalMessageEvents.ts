@@ -1,0 +1,134 @@
+/**
+ * What changes a withdrawal's messages, one event for each thing that can become known of one. The
+ * record's Transition applies them, and nothing else writes a message.
+ */
+import type { Hex } from "viem"
+import type { WithdrawalRecord } from "../../core/services/bridge/types"
+import {
+  withdrawalMessages,
+  type ManualRelease,
+  type MessageOutcome,
+  type WithdrawalMessage,
+} from "./withdrawalMessage"
+
+/**
+ * A burn as a writer read it. A reorg, a replaced transaction or a revival moves it on, and what
+ * the writer learned meanwhile is of a burn that is no longer there.
+ */
+export interface BurnSeen {
+  readonly l2TxHash: string | undefined
+  readonly reorgEpoch: number | undefined
+}
+
+export const burnSeen = ({
+  l2TxHash,
+  reorgEpoch,
+}: Pick<WithdrawalRecord, "l2TxHash" | "reorgEpoch">): BurnSeen => ({ l2TxHash, reorgEpoch })
+
+export const sameHash = (a: string | undefined, b: string | undefined): boolean =>
+  a?.toLowerCase() === b?.toLowerCase()
+
+/** Whether the record's burn is no longer the one `seen` names. One not sent yet takes any hash. */
+export const burnMoved = (record: WithdrawalRecord, seen: BurnSeen): boolean =>
+  (record.l2TxHash !== undefined && !sameHash(record.l2TxHash, seen.l2TxHash)) ||
+  (record.reorgEpoch ?? 0) !== (seen.reorgEpoch ?? 0)
+
+/** What names a message, once its burn says so. */
+export type MessageIdentity = Pick<
+  WithdrawalMessage,
+  "amount" | "finalizationRequest" | "messageHash"
+> & { readonly withdrawalId: Hex }
+
+/** Undefined from a writer that read a record's one message before its ID was known. */
+type OfMessage = { withdrawalId: Hex | undefined }
+
+export type MessageEvent = BurnSeen &
+  (
+    | { type: "bound"; identities: readonly MessageIdentity[] }
+    /** L1 reads it spent. */
+    | ({ type: "messageReleased" } & OfMessage)
+    /** What its release's receipt or logs say. */
+    | ({ type: "messageOutcome"; outcome: MessageOutcome } & OfMessage)
+    /** The user sent a release for it, or that release's receipt is in. */
+    | ({ type: "manualRelease"; release: ManualRelease } & OfMessage)
+  )
+
+/**
+ * The record's messages after `event`, or undefined when it is refused:
+ * - Every event is, once the burn moved past what its writer read.
+ * - `bound` names each message, and all at once: the one that holds an ID already, else an unbound
+ *   one of the same amount. What is known of its release stays.
+ * - `messageOutcome` needs the release first, and an `unknown` one never replaces what a receipt
+ *   settled.
+ * - A `manualRelease` result needs the message to hold that submission or none. A new submission
+ *   takes the place of one that did not succeed.
+ */
+export function messagesAfter(
+  record: WithdrawalRecord,
+  event: MessageEvent,
+): readonly WithdrawalMessage[] | undefined {
+  if (burnMoved(record, event)) return undefined
+  const held = withdrawalMessages(record)
+  if (event.type === "bound") return bind(held, event.identities)
+  const { withdrawalId } = event
+  const at = withdrawalId
+    ? held.findIndex((m) => m.withdrawalId === withdrawalId)
+    : held.length === 1
+    ? 0
+    : -1
+  const next = at < 0 ? undefined : messageAfter(held[at], event)
+  return next && held.map((m, i) => (i === at ? next : m))
+}
+
+function bind(
+  held: readonly WithdrawalMessage[],
+  identities: readonly MessageIdentity[],
+): readonly WithdrawalMessage[] | undefined {
+  if (identities.length !== held.length) return undefined
+  const next = [...held]
+  for (const identity of identities) {
+    const at = next.findIndex((m) =>
+      m.withdrawalId
+        ? m.withdrawalId === identity.withdrawalId
+        : !m.amount || !identity.amount || m.amount === identity.amount,
+    )
+    if (at < 0) return undefined
+    next[at] = { ...next[at], ...identity }
+  }
+  return next
+}
+
+function messageAfter(
+  message: WithdrawalMessage,
+  event: Exclude<MessageEvent, { type: "bound" }>,
+): WithdrawalMessage | undefined {
+  switch (event.type) {
+    case "messageReleased":
+      return { ...message, released: true, outcome: message.outcome ?? { kind: "unknown" } }
+    case "messageOutcome": {
+      if (!message.released) return undefined
+      const { outcome: held } = message
+      const outcome =
+        held && held.kind !== "unknown" && event.outcome.kind === "unknown"
+          ? { ...event.outcome, ...held }
+          : { ...held, ...event.outcome }
+      return { ...message, outcome }
+    }
+    case "manualRelease": {
+      const held = message.manualRelease
+      const { release } = event
+      if (held?.state === "succeeded") return undefined
+      const starts = release.state === "pending"
+      if (held && starts === sameHash(held.hash, release.hash)) return undefined
+      return { ...message, manualRelease: release }
+    }
+  }
+}
+
+/** Each message with nothing known of its release: a reorg took back what was read and sent. */
+export const unobserved = (messages: readonly WithdrawalMessage[]): readonly WithdrawalMessage[] =>
+  messages.map((m) => ({ ...m, released: false, outcome: undefined, manualRelease: undefined }))
+
+/** {@link unobserved}, and unbound: its ID and attested hash are read again from the burn. */
+export const unbound = (messages: readonly WithdrawalMessage[]): readonly WithdrawalMessage[] =>
+  unobserved(messages).map((m) => ({ ...m, withdrawalId: undefined, messageHash: undefined }))

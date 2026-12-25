@@ -277,7 +277,7 @@ describe("withdrawals: reads and writes", () => {
     await store.create(withdrawal())
     backend.failing.commits = true
     await expect(
-      store.apply("wdraw_a", { type: "patch", fields: { phase: "done" } }),
+      store.apply("wdraw_a", { type: "patch", fields: { phase: "l2_mined" } }),
     ).rejects.toThrow()
     backend.failing.commits = false
     expect((await store.get("wdraw_a"))?.phase).toBe("submitting")

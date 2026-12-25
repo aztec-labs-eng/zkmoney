@@ -53,6 +53,7 @@ import {
   withdrawalRecipients,
   withdrawalRecord,
   bestEffort,
+  burnSeen,
   memoryStore,
   task,
   within,
@@ -449,6 +450,7 @@ export async function runBurn<R extends BurnResult>(
         data: { txHash: conflict },
       })
     }
+    const seen = (await bestEffort("unknown", submission.seen())) ?? burnSeen(record)
     const pending = refusedOnSend(err)
       ? null
       : await submission.recover(wallet.node, session.page.now())
@@ -461,13 +463,15 @@ export async function runBurn<R extends BurnResult>(
     if (flowCancelled(session.page.platform)(err)) {
       await bestEffort("unknown", store.remove(localId))
     } else {
-      const failed = { phase: "failed", failure: withdrawalFailure(err) } as const
-      await bestEffort("unknown", store.apply(localId, { type: "patch", fields: failed }))
+      const failure = withdrawalFailure(err)
+      const failed = { type: "submissionFailed", failure, ...seen } as const
+      await bestEffort("unknown", store.apply(localId, failed))
     }
     throw err
   } finally {
     submission.stop()
   }
+  const seen = await bestEffort("unknown", submission.seen())
   const figures = input.minedFigures && (await bestEffort("unknown", input.minedFigures(result)))
   const mined = await bestEffort(
     "storage.unavailable",
@@ -476,11 +480,14 @@ export async function runBurn<R extends BurnResult>(
         type: "mined",
         l2TxHash: result.txHash,
         blockNumber: result.blockNumber,
+        reorgEpoch: seen?.reorgEpoch,
         rawAmount: figures?.amount ?? record.rawAmount ?? "0",
         relayerTip: figures?.relayerTip ?? record.relayerTip,
       })
-      if (!marked) throw new WalletError("withdraw.recordMissing", localId)
-      return marked
+      // A record that moved past this burn's mining already stands as it is.
+      const stands = marked ?? (await store.get(localId))
+      if (!stands) throw new WalletError("withdraw.recordMissing", localId)
+      return stands
     })(),
   )
   if (!mined) {

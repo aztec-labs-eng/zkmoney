@@ -1,0 +1,219 @@
+/**
+ * A withdrawal's messages through its record's events. Several writers follow one burn: the flow
+ * that sends it, the tracker, a release the user sends and the reorg pass. What each learned
+ * reaches its own message whatever the order, and one the burn has moved past changes nothing.
+ */
+import { describe, expect, it } from "vitest"
+import type { WithdrawalPhase, WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import type { WithdrawalMessage } from "../../../src/engine/withdrawals/withdrawalMessage"
+import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
+import {
+  withdrawalTransition,
+  type WithdrawalEvent,
+} from "../../../src/engine/withdrawals/withdrawalTransition"
+
+const hash = (byte: string) => `0x${byte.repeat(32)}` as const
+const [BURN, OTHER_BURN, ID_1, ID_2, ATTESTED] = ["b1", "b2", "1d", "2d", "a7"].map(hash)
+const [SENT, RETRY, RELEASE] = ["5e", "5f", "4e"].map(hash)
+const ALICE = "0x0000000000000000000000000000000000000001"
+const NOW = 9_000
+
+const FIRST: WithdrawalMessage = { amount: "5", withdrawalId: ID_1, released: false }
+const SECOND: WithdrawalMessage = { amount: "4", withdrawalId: ID_2, released: false }
+const PENDING = { hash: SENT, state: "pending" } as const
+
+/** A burn of `messages`, at `phase`. */
+const burn = (
+  phase: WithdrawalPhase,
+  messages: readonly WithdrawalMessage[] = [FIRST, SECOND],
+  fields: Partial<WithdrawalRecord> = {},
+): WithdrawalRecord => ({
+  ...withdrawalRecord({
+    localId: "w1",
+    phase,
+    l2TxHash: BURN,
+    recipient: ALICE,
+    recipientProvenance: "saved-recipient",
+    amount: "9",
+    rawAmount: "9",
+    tokenSymbol: "DAI",
+    tokenDecimals: 18,
+    startTime: 1_000,
+  }),
+  ...fields,
+  messages,
+})
+
+const seen = { l2TxHash: BURN, reorgEpoch: undefined }
+const released = (withdrawalId = ID_1) =>
+  ({ type: "messageReleased", withdrawalId, ...seen } as const)
+const outcome = (outcome: WithdrawalMessage["outcome"] & object) =>
+  ({ type: "messageOutcome", withdrawalId: ID_1, outcome, ...seen } as const)
+const sent = (hash: typeof SENT, state: "pending" | "succeeded" | "failed", withdrawalId = ID_1) =>
+  ({ type: "manualRelease", withdrawalId, release: { hash, state }, ...seen } as const)
+const bound = (...ids: { withdrawalId: typeof ID_1; amount?: string }[]) =>
+  ({ type: "bound", identities: ids, ...seen } as const)
+const mined = { type: "mined", l2TxHash: BURN, blockNumber: 7 } as const
+const failed = {
+  type: "submissionFailed",
+  failure: { code: "withdrawal.failed" },
+  ...seen,
+} as const
+const done = { type: "patch", fields: { phase: "done" } } as const
+
+const apply = (record: WithdrawalRecord, event: WithdrawalEvent) =>
+  withdrawalTransition(record, event, NOW)
+/** `record` after `events`, a refused one leaving it as it is. */
+const after = (record: WithdrawalRecord, ...events: WithdrawalEvent[]) =>
+  events.reduce((held, event) => apply(held, event) ?? held, record)
+
+describe("what is known of each message", () => {
+  it("is the same whichever order it arrives in", () => {
+    const events = [
+      released(ID_1),
+      sent(SENT, "pending", ID_2),
+      bound({ withdrawalId: ID_1 }, { withdrawalId: ID_2 }),
+      released(ID_2),
+      sent(SENT, "succeeded", ID_2),
+    ]
+    const known = after(burn("finalizing_l1"), ...events)
+    expect(known.messages).toMatchObject([
+      { withdrawalId: ID_1, released: true },
+      { withdrawalId: ID_2, released: true, manualRelease: { hash: SENT, state: "succeeded" } },
+    ])
+    expect(after(burn("finalizing_l1"), ...[...events].reverse())).toEqual(known)
+  })
+
+  it("binds every message at once, by the ID one holds or its amount, and keeps its release", () => {
+    const unbound = { amount: "4", released: false }
+    const record = after(burn("finalizing_l1", [FIRST, unbound]), released(ID_1))
+    const second = { withdrawalId: ID_2, amount: "4", messageHash: ATTESTED }
+    const next = apply(record, bound(second, { withdrawalId: ID_1, amount: "5" }))
+    expect(next?.messages).toEqual([record.messages[0], { ...unbound, ...second }])
+
+    expect(apply(record, bound(second))).toBeUndefined()
+    expect(apply(record, bound({ ...second, amount: "3" }, { withdrawalId: ID_1 }))).toBeUndefined()
+  })
+
+  it("takes an outcome only once released, and an unknown one never over a settled one", () => {
+    const paid = { kind: "paid", beneficiary: ALICE, payout: "4", l1TxHash: RELEASE } as const
+    const releasedIn = { blockNumber: "200", logIndex: 4 }
+    const waiting = burn("finalizing_l1")
+    expect(apply(waiting, outcome(paid))).toBeUndefined()
+
+    const known = after(
+      waiting,
+      released(),
+      outcome({ kind: "unknown", l1TxHash: RELEASE }),
+      outcome(paid),
+      outcome({ kind: "unknown", l1TxHash: OTHER_BURN, releasedIn }),
+    )
+    expect(known.messages[0].outcome).toEqual({ ...paid, releasedIn })
+  })
+})
+
+describe("a late writer", () => {
+  const cases: [string, WithdrawalRecord, WithdrawalEvent][] = [
+    ["bound", burn("l2_mined"), bound({ withdrawalId: ID_1 }, { withdrawalId: ID_2 })],
+    ["messageReleased", burn("finalizing_l1"), released()],
+    [
+      "messageOutcome",
+      burn("finalizing_l1", [{ ...FIRST, released: true }]),
+      outcome({ kind: "unknown", l1TxHash: RELEASE }),
+    ],
+    ["manualRelease", burn("finalizing_l1"), sent(SENT, "pending")],
+    ["mined", burn("submitting"), mined],
+    ["submissionFailed", burn("submitting"), failed],
+    ["stillPending", burn("failed"), { type: "stillPending", ...seen }],
+  ]
+  it.each(cases)("%s is refused once the burn's hash or epoch moved", (_, record, event) => {
+    expect(apply(record, event)).toBeDefined()
+    expect(apply({ ...record, reorgEpoch: 1 }, event)).toBeUndefined()
+    expect(apply({ ...record, l2TxHash: OTHER_BURN }, event)).toBeUndefined()
+    expect(apply({ ...record, reorgEpoch: 1 }, { ...event, reorgEpoch: 1 } as never)).toBeDefined()
+  })
+
+  it("of a manual release answers only for the submission the message holds", () => {
+    const retried = after(burn("finalizing_l1"), sent(SENT, "pending"), sent(RETRY, "pending"))
+    expect(apply(retried, sent(SENT, "failed"))).toBeUndefined()
+    expect(apply(retried, sent(SENT, "succeeded"))).toBeUndefined()
+
+    const settled = apply(retried, sent(RETRY, "succeeded"))!
+    expect(settled.messages[0].manualRelease).toEqual({ hash: RETRY, state: "succeeded" })
+    expect(apply(settled, sent(RETRY, "failed"))).toBeUndefined()
+    expect(apply(settled, sent(SENT, "pending"))).toBeUndefined()
+  })
+
+  it.each([
+    "l2_mined",
+    "awaiting_proven",
+    "finalizing_l1",
+    "swapping",
+    "bridging",
+    "recoverable",
+    "recovered",
+    "done",
+    "failed",
+  ] as const)("neither rewinds nor fails a burn at %s", (phase) => {
+    expect(apply(burn(phase), mined)).toBeUndefined()
+    expect(apply(burn(phase), failed)).toBeUndefined()
+  })
+})
+
+describe("a burn of several messages", () => {
+  it("keeps each one's amount as it is mined, and is past its release once all are released", () => {
+    const sending = burn("submitting", [FIRST, SECOND], { l2TxHash: undefined })
+    const waiting = after(sending, { type: "stamped", l2TxHash: BURN }, mined)
+    expect(waiting).toMatchObject({ phase: "l2_mined", messages: [FIRST, SECOND] })
+
+    const half = after(waiting, released(ID_1))
+    expect(apply(half, done)).toBeUndefined()
+    expect(apply(after(half, released(ID_2)), done)?.phase).toBe("done")
+  })
+
+  it("is not demoted once L1 released one of them", () => {
+    const half = after(burn("finalizing_l1"), released(ID_2))
+    for (const event of [
+      { type: "demoted" },
+      { type: "demoted", droppedBurn: true },
+      { type: "burnDropped", at: 50 },
+    ] as const)
+      expect(apply(half, event)).toBeUndefined()
+  })
+})
+
+describe("a new epoch", () => {
+  const manual = [{ ...FIRST, messageHash: ATTESTED, manualRelease: PENDING }, SECOND]
+  const dropped = burn("failed", manual, { droppedBurn: true })
+  const kept = [{ withdrawalId: ID_1, messageHash: ATTESTED }, { withdrawalId: ID_2 }]
+  const cleared = [{ withdrawalId: undefined, messageHash: undefined }, { withdrawalId: undefined }]
+
+  it.each<[string, WithdrawalRecord, WithdrawalEvent, object[]]>([
+    ["a demotion", burn("finalizing_l1", manual), { type: "demoted" }, kept],
+    ["a drop", burn("l2_mined", manual), { type: "demoted", droppedBurn: true }, kept],
+    ["a revival", dropped, { type: "revived" }, kept],
+    ["a burn still pending", dropped, { type: "stillPending", ...seen }, cleared],
+    [
+      "a second transaction",
+      burn("submitting", manual),
+      { type: "stamped", l2TxHash: OTHER_BURN },
+      cleared,
+    ],
+  ])("starts with %s, which drops what was sent and read of each message", (_, was, event, ids) => {
+    const next = apply(was, event)!
+    expect(next.reorgEpoch).toBe(1)
+    expect(next.messages).toMatchObject(
+      ids.map((id) => ({ ...id, released: false, outcome: undefined, manualRelease: undefined })),
+    )
+    expect(next.messages.map((m) => m.amount)).toEqual(["5", "4"])
+  })
+
+  it("does not start with the burn's first transaction, or the same one again", () => {
+    const first = after(burn("submitting", [FIRST], { l2TxHash: undefined }), {
+      type: "stamped",
+      l2TxHash: BURN,
+    })
+    expect(after(first, { type: "stamped", l2TxHash: BURN })).toEqual(first)
+    expect(first.reorgEpoch).toBeUndefined()
+  })
+})

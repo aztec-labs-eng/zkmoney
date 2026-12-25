@@ -31,11 +31,11 @@ import {
 } from "@obsidion/sdk"
 import {
   bestEffort,
+  burnSeen,
   canBuildRelease,
   resolveWithdrawalWiring,
   WalletError,
   withdrawalMessage,
-  withdrawalMessageFields,
   withdrawalRecipients,
   type WithdrawalRecord,
   type Withdrawals,
@@ -104,7 +104,7 @@ export interface SelfFinalizeDeps {
   /** The L1 portal that releases the withdrawal. */
   portal: Address
   l1: PublicClient
-  store: Pick<Withdrawals, "apply" | "get">
+  store: Pick<Withdrawals, "apply">
   /** Injectable for tests. */
   isSpent?: typeof isWithdrawalSpent
 }
@@ -184,18 +184,12 @@ export async function selfFinalizeWithdrawal(
   }
   if (!(await deps.channel.waitForReceipt(hash)))
     throw await reverted(`finalization ${hash} reverted`)
-  // Deliberately phase-preserving: only the tracker's `isSpent` pass may write `done`, and it needs
-  // to see the release on chain. Read the phase and the epoch back rather than echoing the
-  // snapshot: the tracker can write `done` or demote the record while the receipt is awaited, and
-  // the snapshot would rewind the one and un-fence the other.
-  const current = (await deps.store.get(record.l2TxHash)) ?? record
+  // Only the submission: the tracker alone says the message is released, once it sees that on chain.
   await deps.store.apply(record.l2TxHash, {
-    type: "patch",
-    fields: {
-      phase: current.phase,
-      ...withdrawalMessageFields({ finalizeTxHash: hash }),
-      reorgEpoch: current.reorgEpoch,
-    },
+    type: "manualRelease",
+    withdrawalId,
+    release: { hash, state: "succeeded" },
+    ...burnSeen(record),
   })
   return hash
 }

@@ -161,16 +161,20 @@ describe("selfFinalizeWithdrawal", () => {
     expect(d.build).toHaveBeenCalledWith(BURN_TX, WALLET)
   })
 
-  it("takes the phase and the epoch the store holds when the receipt returns, not the snapshot", async () => {
-    // The tracker owns both, and it runs while the receipt is awaited: a release it confirmed must
-    // not rewind to `finalizing_l1`, and a demote it wrote must keep fencing.
-    await seed(record({ phase: "done", reorgEpoch: 2 }))
-    await selfFinalizeWithdrawal(record({ reorgEpoch: 1 }), deps())
+  it("saves its transaction beside a release the tracker confirmed while the receipt was awaited", async () => {
+    await seed(record({ phase: "done" }))
+    await selfFinalizeWithdrawal(record(), deps())
     expect(await store.get(BURN_TX)).toMatchObject({
       phase: "done",
-      messages: [{ manualRelease: { hash: L1_TX } }],
-      reorgEpoch: 2,
+      messages: [{ released: true, manualRelease: { hash: L1_TX } }],
     })
+  })
+
+  it("saves nothing on a burn a reorg took back while the receipt was awaited", async () => {
+    await seed(record({ phase: "awaiting_proven", reorgEpoch: 2 }))
+    const demoted = await store.get(BURN_TX)
+    await selfFinalizeWithdrawal(record({ reorgEpoch: 1 }), deps())
+    expect(await store.get(BURN_TX)).toEqual(demoted)
   })
 
   it("words a revert as a lost race when the withdrawal has since been released", async () => {

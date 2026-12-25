@@ -4,7 +4,7 @@ import { WalletError } from "@obsidion/core/errors"
 import { ProvingStage } from "@obsidion/core/types"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { TxRejectedError } from "@obsidion/sdk"
-import type { WithdrawalBurnFields } from "@obsidion/front-core"
+import { stampWithdrawal, type WithdrawalBurnFields } from "@obsidion/front-core"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { runBurn } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
@@ -171,5 +171,42 @@ it.each([
 
   if (phase === "submitting") await expect(burning).resolves.not.toHaveProperty("result")
   else await expect(burning).rejects.toBe(thrown)
+  expect(await session.withdrawals.get("burn-sent")).toMatchObject({ phase, l2TxHash: L2_TX })
+})
+
+// The backup funding saves its burn's hash itself, not through the stamp `burn` is handed.
+it.each([
+  ["fails the burn", false, "failed"],
+  ["leaves a burn that mined while its receipt was read", true, "l2_mined"],
+] as const)("a failure of a burn its flow stamped %s", async (_case, mines, phase) => {
+  const node = {
+    getTxReceipt: async () => {
+      const mined = { type: "mined", l2TxHash: L2_TX, blockNumber: 42 } as const
+      if (mines) await session.withdrawals.apply("burn-sent", mined)
+      return reverted
+    },
+  }
+  const session = openTestSession({ auth: {}, wallet: { networkId: "0xnet", node } })
+  const burning = runOperation(
+    session,
+    flowCancelled(session.page.platform),
+    { operationId: "op-burn", flow: "withdraw", summary: "25 DAI" },
+    (op) =>
+      runBurn({
+        op,
+        session,
+        record: seed,
+        localId: "burn-sent",
+        burn: async () => {
+          await stampWithdrawal(session, "burn-sent", L2_TX)
+          await session.page.prover.turn(async ({ stage }) => {
+            stage(ProvingStage.Mining, op.operationId, L2_TX)
+          })
+          throw REVERTED
+        },
+      }),
+  )
+
+  await expect(burning).rejects.toBe(REVERTED)
   expect(await session.withdrawals.get("burn-sent")).toMatchObject({ phase, l2TxHash: L2_TX })
 })

@@ -8,6 +8,7 @@ import { createWithdrawals, type Withdrawals } from "../../src/engine/withdrawal
 import { withdrawalMessage } from "../../src/engine/withdrawals/withdrawalMessage"
 import { withdrawalRecord } from "../../src/engine/withdrawals/withdrawalRecord"
 import {
+  revivePendingWithdrawal,
   stampWithdrawal,
   trackWithdrawalSubmission,
 } from "../../src/engine/withdrawals/withdrawalTracker"
@@ -92,6 +93,30 @@ it("saves no hash when the withdrawal names no operation", async () => {
     stampWithdrawal({ db, withdrawals: store, operations }, "test", hash),
   ).rejects.toThrow()
   expect((await store.get("test"))?.l2TxHash).toBeUndefined()
+})
+
+it("stamps neither the withdrawal nor its operation once the burn moved past submitting", async () => {
+  const operations = createOperations({ db, now: () => Date.now() })
+  await operations.begin({ operationId: "op", flow: "withdraw", summary: "Backup" })
+  await store.apply("test", { type: "patch", fields: { phase: "failed", operationId: "op" } })
+  const failed = await store.get("test")
+  await expect(
+    stampWithdrawal({ db, withdrawals: store, operations }, "test", hash),
+  ).rejects.toMatchObject({ code: "invariant" })
+  expect(await store.get("test")).toEqual(failed)
+  expect(operations.view.get().records).toMatchObject([{ state: "local" }])
+})
+
+it("fails its own burn, and not one a node took back since", async () => {
+  const failure = { code: "withdrawal.failed" } as const
+  const monitor = trackWithdrawalSubmission(prover.progress, store, "test", "op")
+  await monitor.stamp(hash)
+  const late = { type: "submissionFailed", failure, ...(await monitor.seen()) } as const
+  monitor.stop()
+  expect(await store.apply("test", late)).toMatchObject({ phase: "failed", failure })
+
+  expect(await revivePendingWithdrawal(store, hash)).toMatchObject({ phase: "submitting" })
+  expect(await store.apply("test", late)).toBeUndefined()
 })
 
 it("saves the request of a burn that makes one withdrawal, never several, and a new hash drops it", async () => {

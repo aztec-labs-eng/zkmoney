@@ -48,6 +48,7 @@ import type {
 import { sides, type L1Tx, type MoveL1 } from "./moveRoutesContract"
 import { WalletError } from "../../../src/engine/errors"
 import type { Withdrawals } from "../../../src/engine/withdrawals/withdrawals"
+import { burnSeen } from "../../../src/engine/withdrawals/withdrawalMessageEvents"
 import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
 
 export const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F" as Address
@@ -1342,14 +1343,14 @@ export function frontAccount(
         throw new TxInFlightError(l2TxHash, "burn sent, not yet mined")
       }
       const mined = { l2TxHash: result.txHash, blockNumber: result.blockNumber }
-      await withdrawals.apply(localId, { type: "mined", ...mined })
+      const burned = (await withdrawals.apply(localId, { type: "mined", ...mined }))!
       const rail = request.withdrawal.multiStep ? "executor" : "skyEscrow"
       const read = (await account.moveBurns(source, rail)).burns.find(
         (b) => b.txHash === result.txHash,
       )
-      const message = { withdrawalId: read?.withdrawalId }
-      const fields = { phase: "finalizing_l1" as const, message }
-      await withdrawals.apply(localId, { type: "patch", fields })
+      const identities = read ? [{ withdrawalId: read.withdrawalId as Hex }] : []
+      await withdrawals.apply(localId, { type: "bound", identities, ...burnSeen(burned) })
+      await withdrawals.apply(localId, { type: "patch", fields: { phase: "finalizing_l1" } })
       return result
     },
   }

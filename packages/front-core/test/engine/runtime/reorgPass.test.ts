@@ -23,7 +23,7 @@ import { reorgEvents, reorgFailedId } from "../../../src/engine/notifications/no
 import type { NotificationEvent } from "../../../src/engine/notifications/notifications"
 import { loadRecords } from "../../../src/engine/store/persistentStore"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
-import { withdrawalMessageFields } from "../../../src/engine/withdrawals/withdrawalMessage"
+import { burnSeen } from "../../../src/engine/withdrawals/withdrawalMessageEvents"
 import type { ReorgTxReceiptLike } from "../../../src/core/services/chain/receiptTypes"
 import type { TokenInTxService } from "../../../src/types"
 import type { OnNetwork } from "../../../src/types/networkStamp"
@@ -969,6 +969,8 @@ describe("reorgPass withdrawal burns", () => {
     ["pending", { status: "pending" }],
   ] as const)("a released withdrawal whose burn reads %s raises nothing", async (_, receipt) => {
     const { chain, alerts, reorg, withdrawals, clock, record } = await setupWithdrawal()
+    const read = { withdrawalId: undefined, ...burnSeen(await record()) }
+    await withdrawals.apply("wdraw_1", { type: "messageReleased", ...read })
     await withdrawals.apply("wdraw_1", { type: "patch", fields: { phase: "swapping" } })
     const released = await record()
     chain.script(BURN, receipt)
@@ -1039,11 +1041,9 @@ describe("reorgPass withdrawal burns", () => {
   it("a revived withdrawal advances on the tracker's next tick", async () => {
     const { chain, reorg, withdrawals, record } = await setupWithdrawal()
     await withdrawals.apply("wdraw_1", {
-      type: "patch",
-      fields: {
-        phase: "l2_mined",
-        ...withdrawalMessageFields({ withdrawalId: `0x${"77".repeat(32)}` }),
-      },
+      type: "bound",
+      identities: [{ withdrawalId: `0x${"77".repeat(32)}` }],
+      ...burnSeen(await record()),
     })
     await withdrawals.apply("wdraw_1", { type: "demoted", droppedBurn: true })
     chain.script(BURN, INCLUDED)

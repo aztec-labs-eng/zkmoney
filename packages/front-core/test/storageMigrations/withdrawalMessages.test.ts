@@ -111,9 +111,13 @@ describe("a withdrawal an older build stored", () => {
 describe("a withdrawal of one message, after a rollback", () => {
   it("is to the older build what that build would have stored", async () => {
     const backend = row(WAITING)
-    const { l1TxHash, receivedAmount, ...fields } = RELEASED
-    const message = { l1TxHash, receivedAmount }
-    await store(backend).apply("w1", { type: "patch", fields: { ...fields, message } as never })
+    const { l1TxHash, receivedAmount: payout, ...fields } = RELEASED
+    const seen = { withdrawalId: ID, l2TxHash: BURN, reorgEpoch: undefined }
+    const outcome = { kind: "unknown", l1TxHash, payout } as const
+    const here = store(backend)
+    await here.apply("w1", { type: "messageReleased", ...seen })
+    await here.apply("w1", { type: "messageOutcome", outcome, ...seen })
+    await here.apply("w1", { type: "patch", fields: { ...fields, phase: "done" } })
     expect(older(backend)).toEqual({ ...WAITING, ...RELEASED })
   })
 
@@ -153,6 +157,30 @@ describe("a withdrawal of one message, after a rollback", () => {
     // The pending one reverted, and the older build's retry succeeded.
     olderWrites(backend, { finalizeTxHash: RELEASE })
     expect(withdrawalMessage(await read(backend)).finalizeTxHash).toBe(RELEASE)
+  })
+})
+
+describe("a withdrawal of several messages, after a rollback", () => {
+  const second = { withdrawalId: hash("2d") }
+  const recovery = { phase: "recovered", recoveryTxHash: RELEASE, recoveryTarget: BOB }
+
+  it.each([
+    ["done", RELEASED],
+    ["recovered", { ...RELEASED, ...recovery }],
+  ])("waits on L1 again where the older build read it %s off its first", async (_, settled) => {
+    const backend = await saved({}, second)
+    olderWrites(backend, settled)
+    const record = await read(backend)
+    expect(record).toMatchObject({ phase: "finalizing_l1", l2TxHash: BURN })
+    expect(record.messages.map((m) => m.released)).toEqual([false, false])
+    for (const field of ["endTime", "recoveryTxHash", "recoveryTarget"])
+      expect(record).not.toHaveProperty(field)
+  })
+
+  it("stays done where every message is released", async () => {
+    const backend = await saved({ released: true }, { ...second, released: true })
+    olderWrites(backend, RELEASED)
+    expect(await read(backend)).toMatchObject({ phase: "done", endTime: RELEASED.endTime })
   })
 })
 
