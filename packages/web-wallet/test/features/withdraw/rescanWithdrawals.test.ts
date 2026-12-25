@@ -345,7 +345,7 @@ describe("a token's rescan", () => {
     expect(await pass()).toEqual({
       records: [],
       complete: false,
-      unsaved: false,
+      unsaved: true,
       nodeError: nodeDown,
     })
     expect((await store.get("stored"))?.messages).toMatchObject([

@@ -158,7 +158,7 @@ export interface RescanResult {
   records: WithdrawalRecord[]
   /** No burn is left for a later call to read. */
   complete: boolean
-  /** One of those burns has its events in hand and no record yet. */
+  /** One of those burns has no record, though its events verified or a node did not answer for it. */
   unsaved: boolean
   /** What the node threw as those burns were read. */
   nodeError?: unknown
@@ -229,8 +229,8 @@ export function rescanWithdrawals(deps: RescanDeps, scan = rescanToken) {
 export interface WithdrawalRescan {
   task: Task
   /**
-   * A pass ran over Main and each token `shares` named, and no burn whose events verified is without
-   * a record. One still to be verified does not count.
+   * A pass ran over Main and each token `shares` named, and left no burn `unsaved`. One the node has
+   * not indexed, or short of a piece of an event, does not count.
    */
   rescanned: ReadonlyStore<boolean>
 }

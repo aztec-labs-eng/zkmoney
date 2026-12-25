@@ -63,7 +63,7 @@ const READ_BY_HASH = 8
 /** A burn a later pass must read. */
 export interface OwedBurn {
   l2TxHash: string
-  /** Its events verified, and no record holds it. */
+  /** No record holds it, though its events verified or a node did not answer for its tx. */
   unsaved: boolean
 }
 
@@ -169,10 +169,14 @@ export async function rebuildWithdrawals(
     ...silent.slice(READ_BY_HASH).map(withoutEvents),
     ...read.flat(),
   ]
+  // A node's error names no burn, so it counts for each that is not known to be indexed.
+  const mayBeMade = (l2TxHash: string) =>
+    scan.attested.has(l2TxHash) ||
+    (scan.nodeError !== undefined && !scan.unverified.includes(l2TxHash))
   for (const l2TxHash of new Set([...scan.unread, ...short])) {
     const record = await store.byHash(l2TxHash)
     if (!record || lacksMessages(record))
-      owed.push({ l2TxHash, unsaved: !record && scan.attested.has(l2TxHash) })
+      owed.push({ l2TxHash, unsaved: !record && mayBeMade(l2TxHash) })
   }
 
   // Rebuilt rows join an in-progress chain catch-up so they land behind the activity skeleton.

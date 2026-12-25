@@ -263,19 +263,19 @@ describe("a burn a fresh device finds whole", () => {
 })
 
 describe("a burn the scan did not find whole", () => {
-  // Its events are verified against its effect, so without one they prove no withdrawal.
+  // One not indexed yet proves no withdrawal, but one the node failed to answer for may be one.
   it.each<[string, (chain: Chain) => void, boolean]>([
     ["misses the events of one", (chain) => (chain.events = eventsOf(SENT.slice(1))), true],
     ["has no receipt", (chain) => (chain.receipt = () => Promise.reject(rpcDown)), true],
     ["has an executor unread", (chain) => (chain.executor = () => Promise.reject(rpcDown)), true],
     ["is not indexed yet", (chain) => (chain.effect = async () => undefined), false],
-    ["does not read", (chain) => (chain.effect = () => Promise.reject(rpcDown)), false],
-  ])("is owed a later pass, which then takes all of it: it %s", async (_, breaks, verified) => {
+    ["does not read", (chain) => (chain.effect = () => Promise.reject(rpcDown)), true],
+  ])("is owed a later pass, which then takes all of it: it %s", async (_, breaks, unsaved) => {
     const chain = await chainWith(SENT)
     const whole = { ...chain }
     const fresh = await deviceOn(chain)
     breaks(chain)
-    expect(await fresh.rescan()).toMatchObject({ created: [], owed: owes(verified) })
+    expect(await fresh.rescan()).toMatchObject({ created: [], owed: owes(unsaved) })
     expect(await fresh.store.all()).toEqual([])
 
     Object.assign(chain, whole)
