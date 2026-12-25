@@ -276,33 +276,83 @@ describe("buildSponsoredTeeOperation plain withdrawals", () => {
     )
   })
 
-  it("refuses a withdrawBatch operation whose withdrawals each broadcast their request", async () => {
-    sponsorSpy.mockClear()
-    const plain = (amount: bigint) =>
-      buildPlainWithdrawal({
-        from: addr(2),
-        executor: { address: EXECUTOR, fee: 0n },
-        recipient: EthAddress.fromNumber(0xa1),
-        relayerTip: 10n,
-        amount,
-        proverTip: 0n,
-        finalizationRequestBroadcastParams: finalizationRequest,
-      })
-    const first = plain(400n)
-    const { from, executor, userPayload } = first
-    const batch = {
-      kind: "withdrawBatch",
-      from,
-      executor,
-      userPayload,
-      withdrawals: [first, plain(600n)],
-      buildFinalizationRequestCalls: () => [interaction("broadcast_finalization_request")],
+  describe("in one call, whose items each carry a request builder too", () => {
+    const batchOf = (over: object) => {
+      const itemRequest = vi.fn(finalizationRequestCallFor(finalizationRequest))
+      const items = [400n, 600n].map((amount) => ({
+        ...buildPlainWithdrawal({
+          from: addr(2),
+          executor: { address: EXECUTOR, fee: 0n },
+          recipient: EthAddress.fromNumber(0xa1),
+          relayerTip: 10n,
+          amount,
+          proverTip: 0n,
+          finalizationRequestBroadcastParams: finalizationRequest,
+        }),
+        buildFinalizationRequestCall: itemRequest,
+      }))
+      const { from, executor, userPayload } = items[0]!
+      const batch = {
+        kind: "withdrawBatch",
+        from,
+        executor,
+        userPayload,
+        withdrawals: items,
+        ...over,
+      }
+      return { batch, items, itemRequest }
     }
 
-    await expect(build({ operations: [batch] })).rejects.toThrow(
-      /do not send a withdrawBatch operation/,
-    )
-    expect(sponsorSpy).not.toHaveBeenCalled()
+    it("broadcasts every request in the batch's one call, and none by itself", async () => {
+      sponsorSpy.mockClear()
+      const batchRequest = vi.fn((data: { amount: bigint }[]) => [
+        interaction(`broadcast_batch_of_${data.length}`),
+      ])
+      const { batch, items, itemRequest } = batchOf({ buildFinalizationRequestCalls: batchRequest })
+      await build({
+        operations: [batch],
+        buildOperationCall: () => interaction("withdraw_batch"),
+      })
+
+      const { innerCalls } = sponsorSpy.mock.calls[0]![0] as { innerCalls: { name: string }[] }
+      expect(innerCalls.map(({ name }) => name)).toEqual([
+        "authorize_intents",
+        "withdraw_batch",
+        `broadcast_batch_of_${items.length}`,
+      ])
+      expect(batchRequest.mock.calls[0]![0].map(({ amount }) => amount)).toEqual(
+        items.map(({ amount }) => amount),
+      )
+      expect(itemRequest).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ["has no builder for the batch", {}, /must broadcast its finalization request/],
+      [
+        "answers with a call for each",
+        { buildFinalizationRequestCalls: (data: unknown[]) => data.map(() => interaction("one")) },
+        /finalization requests in one call/,
+      ],
+      [
+        "answers with no call",
+        { buildFinalizationRequestCalls: () => [] },
+        /finalization requests in one call/,
+      ],
+    ])("refuses one that %s, with nothing built", async (_, over, reason) => {
+      sponsorSpy.mockClear()
+      const { batch, itemRequest } = batchOf(over)
+      await expect(build({ operations: [batch] })).rejects.toThrow(reason)
+      expect(sponsorSpy).not.toHaveBeenCalled()
+      expect(itemRequest).not.toHaveBeenCalled()
+    })
+
+    it("refuses one that answers with no call, beside one that answers with two", async () => {
+      const calls = (count: number) =>
+        batchOf({ buildFinalizationRequestCalls: () => Array(count).fill(interaction("one")) })
+      await expect(build({ operations: [calls(2).batch, calls(0).batch] })).rejects.toThrow(
+        /finalization requests in one call/,
+      )
+    })
   })
 
   it("checks the withdrawals an outer call declares", async () => {

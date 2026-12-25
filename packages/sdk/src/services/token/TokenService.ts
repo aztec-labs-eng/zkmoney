@@ -1083,14 +1083,14 @@ export class TokenService extends ServiceContractBase {
       onTxHash?: TxHashCallback
     }>,
   ): Promise<{ txHash: string; blockNumber: number; amount: bigint }> {
-    const exit = await this.sponsoredExitContext(sponsor, options.userAccount)
-    const { userAccount, user, tokenContract, fpcArtifact, chainInfo } = exit
+    const { userAccount, user, tokenContract, fpcArtifact, chainInfo } =
+      await this.sponsoredExitContext("exitMessagesToL1Sponsored", sponsor, options.userAccount)
     const { settlement } = options
     if (!settlement.token.equals(tokenContract.address)) {
       throw new Error("The withdrawal token differs from its source deployment")
     }
     const capacity = sponsoredWithdrawalCapacity(sponsor.policy, tokenContract.artifact)
-    if (messages.length < 1 || messages.length > capacity) {
+    if (messages.length > capacity) {
       throw new WithdrawalCapacityError(messages.length, capacity)
     }
     const { operation, plainWithdrawal } = planSettledWithdrawal(settlement, {
@@ -1216,12 +1216,13 @@ export class TokenService extends ServiceContractBase {
 
   /** What every sponsored exit reads before it is planned. */
   private async sponsoredExitContext(
+    callerLabel: "exitToL1PrivateSponsored" | "exitMessagesToL1Sponsored",
     sponsor: ClaimSponsorContext,
     userAccount: Account = this.account,
   ) {
     await this.ensureContractsRegistered()
     if (!(userAccount instanceof ObsidionAccount)) {
-      throw new Error("exitToL1PrivateSponsored requires an ObsidionAccount user")
+      throw new Error(`${callerLabel} requires an ObsidionAccount user`)
     }
     return {
       userAccount,
@@ -1240,7 +1241,11 @@ export class TokenService extends ServiceContractBase {
     options: SponsoredExitPlanOptions,
     authwitNonce: Fr,
   ) {
-    const exit = await this.sponsoredExitContext(sponsor, options.userAccount)
+    const exit = await this.sponsoredExitContext(
+      "exitToL1PrivateSponsored",
+      sponsor,
+      options.userAccount,
+    )
     const { user, tokenContract } = exit
     const rawAmount = options.useRawAmount ? BigInt(amount) : await this.parseAmount(amount)
     const planned = await planWithdrawal(

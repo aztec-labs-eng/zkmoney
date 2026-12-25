@@ -38,12 +38,10 @@ export interface WithdrawalMessage {
   proverTip: bigint
 }
 
-/** A withdrawal has more messages than one sponsored transaction carries, or none. */
+/** A withdrawal has more messages than one sponsored transaction carries. */
 export class WithdrawalCapacityError extends Error {
   constructor(readonly messages: number, readonly capacity: number) {
-    super(
-      `one sponsored transaction carries 1 to ${capacity} messages of a withdrawal, not ${messages}`,
-    )
+    super(`a withdrawal of ${messages} messages passes the ${capacity} one transaction carries`)
     this.name = "WithdrawalCapacityError"
   }
 }

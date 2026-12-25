@@ -21,9 +21,13 @@ import {
 } from "@oxide/oxide-client/capsules.js"
 import type { Timeouts } from "@oxide/oxide-client/enclave_transport.js"
 import { FleetSigner } from "@oxide/oxide-client/fleet_signer.js"
-import { buildFinalizationRequestCalls } from "@oxide/oxide-client/l2_operations.js"
+import {
+  buildFinalizationRequestCalls,
+  withdrawalsOfOperation,
+} from "@oxide/oxide-client/l2_operations.js"
 import { assertProvenTxCarriesSignOutput } from "@oxide/oxide-client/signed_effects.js"
 import {
+  assertFinalizationDataMatches,
   assertRecoveryChunksFitInTx,
   buildRecoveryData,
   buildSignedFinalizationData,
@@ -247,24 +251,24 @@ export async function buildTeeBatchCalls(args: {
     )),
   ]
   const operationCalls = args.operations.map((op) => buildOperationCall(op, capsules))
-  const tokenOperations = tokenOperationsOf(args.operations)
-  const finalizationRequests = buildFinalizationRequestCalls(tokenOperations, finalizationData)
-  const withdrawing = tokenOperations.filter(({ kind }) => kind !== "transfer")
-  if (finalizationRequests.length !== withdrawing.length) {
-    throw new Error("A withdrawal must broadcast its finalization requests in one call")
-  }
+  assertFinalizationDataMatches(declared, finalizationData)
+  const unread = [...finalizationData]
+  const finalizationRequests = tokenOperationsOf(args.operations).flatMap((op) => {
+    const data = unread.splice(0, withdrawalsOfOperation(op).length)
+    const calls = buildFinalizationRequestCalls([op], data)
+    if (data.length > 0 && calls.length !== 1) {
+      throw new Error("A withdrawal must broadcast its finalization requests in one call")
+    }
+    return calls
+  })
   return { operationCalls, tail: [...args.teeUnsignedInteractions, ...finalizationRequests] }
 }
 
-/** Throws on a `withdrawBatch` operation, and unless the batch's withdrawals are wallet withdrawals
- *  whose recovery data fits in one tx. */
+/** Throws unless the batch's withdrawals are wallet withdrawals whose recovery data fits in one tx. */
 export function assertTeeBatchWithdrawals(
   operations: Operation[],
   plainWithdrawal: PlainWithdrawalContext | undefined,
 ): WithdrawOperation[] {
-  if (operations.some((op) => op.kind === "withdrawBatch")) {
-    throw new Error("Wallet TEE batches do not send a withdrawBatch operation")
-  }
   const declared = declaredWithdrawals(operations)
   assertWalletWithdrawals(operations, plainWithdrawal)
   assertRecoveryChunksFitInTx(declared)
