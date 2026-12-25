@@ -545,18 +545,22 @@ export function demoTransactions(now: number): Transaction[] {
   return rows.map(keyed)
 }
 
-/** One message of a demo burn, and the address its release paid, if L1 released it. */
-function demoRelease(id: string, amount: string, paid?: Address, own = true): WithdrawalMessage {
-  const message = { withdrawalId: hash(id), amount: atomic(amount), released: !!paid }
-  if (!paid) return message
+/** One message of a demo burn. `release` is its L1 tx and who it paid, once L1 released it. */
+function demoRelease(
+  id: string,
+  amount: string,
+  release?: { tx: string; to: Address; recovered?: true },
+): WithdrawalMessage {
+  const message = { withdrawalId: hash(id), amount: atomic(amount), released: !!release }
+  if (!release) return message
   const payout = BigInt(message.amount) - WITHDRAW_RELAYER_TIP - DEMO_WITHDRAWAL_FEE
   return {
     ...message,
     outcome: {
-      kind: own ? "paid" : "recovered",
-      beneficiary: paid,
+      kind: release.recovered ? "recovered" : "paid",
+      beneficiary: release.to,
       payout: payout.toString(),
-      l1TxHash: hash(`${id}4e`),
+      l1TxHash: hash(release.tx),
     },
   }
 }
@@ -687,7 +691,7 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
       endTime: now - 3 * DAY + 40 * MINUTE,
       l2TxHash: hash("d5"),
       blockNumber: 3120,
-      releases: [demoRelease("d7", "900", l1Recipient("ee"))],
+      releases: [demoRelease("d7", "900", { tx: "d6", to: l1Recipient("ee") })],
     },
     {
       ...base,
@@ -702,7 +706,7 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
       l2TxHash: hash("a5"),
       blockNumber: 4178,
       releases: [
-        demoRelease("a6", "1000", l1Recipient("ab")),
+        demoRelease("a6", "1000", { tx: "a9", to: l1Recipient("ab") }),
         demoRelease("a7", "1000"),
         demoRelease("a8", "500"),
       ],
@@ -720,8 +724,8 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
       l2TxHash: hash("b5"),
       blockNumber: 3105,
       releases: [
-        demoRelease("b6", "1000", l1Recipient("ac")),
-        demoRelease("b7", "800", l1Recipient("ac")),
+        demoRelease("b6", "1000", { tx: "b8", to: l1Recipient("ac") }),
+        demoRelease("b7", "800", { tx: "b9", to: l1Recipient("ac") }),
       ],
     },
     // The recipient took its second release at another address.
@@ -738,8 +742,8 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
       l2TxHash: hash("c5"),
       blockNumber: 3098,
       releases: [
-        demoRelease("c6", "1000", l1Recipient("ad")),
-        demoRelease("c8", "400", l1Recipient("ae"), false),
+        demoRelease("c6", "1000", { tx: "cc", to: l1Recipient("ad") }),
+        demoRelease("cd", "400", { tx: "ce", to: l1Recipient("ae"), recovered: true }),
       ],
     },
     // A bridge-out to Base, paid out by the Across fill.
