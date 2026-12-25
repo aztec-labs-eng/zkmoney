@@ -101,6 +101,7 @@ async function burnOf(ids: readonly Hex[], phase: WithdrawalPhase) {
   }
   const wallet = await open()
   const sent = phase !== "submitting"
+  const total = `${Number(AMOUNT) * ids.length}`
   await wallet.store.create({
     ...withdrawalRecord({
       localId: "w1",
@@ -110,10 +111,10 @@ async function burnOf(ids: readonly Hex[], phase: WithdrawalPhase) {
       ...(sent ? { l2TxHash: BURN, phaseEnteredAt: SENT_AT } : {}),
       recipient: "0x1234567890abcdef1234567890abcdef12345678",
       recipientProvenance: "saved-recipient",
-      amount: "8",
-      rawAmount: `${Number(AMOUNT) * ids.length}`,
+      amount: total,
+      rawAmount: total,
       tokenSymbol: "DAI",
-      tokenDecimals: 18,
+      tokenDecimals: 0,
       startTime: SENT_AT,
       deployment: DEPLOYMENT,
     }),

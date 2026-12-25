@@ -548,8 +548,7 @@ export function demoTransactions(now: number): Transaction[] {
  * One record per phase. Every record carries `rawAmount` and `relayerTip`, written at the seed
  * because both are fixed when the burn is built; post-mine records add
  * `l2TxHash` and `blockNumber`, which `markMined` writes with them. `withdrawalId` joins them from
- * `awaiting_proven` on: the tracker derives it at the top of a tick and cannot advance a record
- * past `l2_mined` without one.
+ * `awaiting_proven` on, since the tracker cannot advance a record past `l2_mined` without one.
  */
 export function demoWithdrawals(now: number): WithdrawalRecord[] {
   const base = {
