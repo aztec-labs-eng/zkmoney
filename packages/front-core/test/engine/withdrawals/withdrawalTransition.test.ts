@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
-import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
+import type { WithdrawalMessage } from "../../../src/engine/withdrawals/withdrawalMessage"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
 import {
   isDemotable,
   withdrawalTransition,
@@ -20,12 +24,12 @@ const base = {
   startTime: 1_000,
 } as const
 
-const states: Record<string, Partial<WithdrawalRecord>> = {
+const states: Record<string, Partial<WithdrawalBurnFields>> = {
   "submitting": { phase: "submitting" },
   "submitting+hash": { phase: "submitting", l2TxHash: HASH },
   "l2_mined": { phase: "l2_mined", l2TxHash: HASH },
   "awaiting_proven": { phase: "awaiting_proven", l2TxHash: HASH, endTime: 5 },
-  "finalizing_l1": { phase: "finalizing_l1", l2TxHash: HASH, finalizeTxHash: "0xf" },
+  "finalizing_l1": { phase: "finalizing_l1", l2TxHash: HASH },
   "swapping": { phase: "swapping", l2TxHash: HASH },
   "done": { phase: "done", l2TxHash: HASH, endTime: 7 },
   "recovered": { phase: "recovered", l2TxHash: HASH, endTime: 7 },
@@ -34,8 +38,13 @@ const states: Record<string, Partial<WithdrawalRecord>> = {
   "demoted@1": { phase: "l2_mined", l2TxHash: HASH, reorgEpoch: 1 },
 }
 
+/** What a state's record knows of its message, where it knows anything. */
+const messages: Record<string, WithdrawalMessage> = {
+  finalizing_l1: { finalizeTxHash: "0xf" },
+}
+
 const record = (state: string) =>
-  withdrawalRecord({ ...base, ...states[state] } as WithdrawalRecord)
+  withdrawalRecord({ ...base, ...states[state] } as WithdrawalBurnFields, messages[state])
 
 const events: Record<string, WithdrawalEvent> = {
   "patch done": { type: "patch", fields: { phase: "done" } },
