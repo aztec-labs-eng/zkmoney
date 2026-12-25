@@ -80,7 +80,7 @@ export interface OperationHandle {
   sent(txHash: string): Promise<void>
   /**
    * The flow returns with its transaction sent but not yet included: the chain settles the record
-   * instead of the flow. Only `runBurn` returns this way; other flows throw `TxInFlightError`.
+   * instead of the flow. Only `sendBurn` returns this way; other flows throw `TxInFlightError`.
    */
   leaveToChain(txHash: string | undefined): void
 }

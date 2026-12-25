@@ -2,18 +2,15 @@
  * The fresh-address withdrawal: one sponsored burn to one pasted L1 address, which lands the funds
  * as the picked asset and a share of ETH for gas, so the address can spend without anyone funding
  * it. On the DAI, USDC and USDT routes the stablecoin withdrawal executor swaps the gas share to ETH
- * (`daiForGas`) before its route; the ETH route has no gas share. DAI with no gas share is a direct
- * withdrawal. The burn is one withdrawal under the per-withdrawal limit, gas share included.
+ * (`daiForGas`) before its route; the ETH route has no gas share. DAI with no gas share needs no
+ * leg, so `submitDirectWithdrawal` sends it. The burn is one withdrawal under the published limit,
+ * gas share included.
  */
 import { WalletError } from "@obsidion/core/errors"
 import { nextOperationId } from "@obsidion/sdk"
-import type { WithdrawalProvenance, WithdrawalRecord } from "@obsidion/front-core/headless"
-import type { Address } from "viem"
-import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import type { WithdrawalRecord } from "@obsidion/front-core/headless"
 import { runOperation } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
-import { usdBalance } from "../../format"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import {
   burnContext,
@@ -21,11 +18,13 @@ import {
   planPayoutLeg,
   splitLeg,
   runSponsoredBurn,
+  withdrawalSummary,
   type SwapCommit,
   type WithdrawDeps,
+  type WithdrawRecipient,
   type WithdrawStage,
 } from "./withdrawGateway"
-import { assertWithdrawalAllowed, ONE_MESSAGE } from "./withdrawalGate"
+import { assertWithdrawalAllowed } from "./withdrawalGate"
 import { accountKitOf } from "@obsidion/front-core/headless"
 
 /** What the confirmed quote commits to: the escrow tip, the estimate the record keeps, and the route's floor. */
@@ -35,11 +34,7 @@ export interface FreshQuote extends SwapCommit {
   proverTip?: bigint
 }
 
-export interface FreshWithdrawalInput {
-  recipient: Address
-  recipientAlias?: string
-  /** Where the recipient came from; an address the user entered when unset. */
-  recipientProvenance?: WithdrawalProvenance
+export interface FreshWithdrawalInput extends WithdrawRecipient {
   /** From, in DAI base units: what leaves before the gas share, fees inside it. */
   amountAtomic: bigint
   /** The whole burn: From, the gas share and what the gas adds to the fee. */
@@ -66,8 +61,7 @@ export async function submitFreshAddressWithdrawal(
   const kit = { ...deps, ...(await accountKitOf(deps.session)) }
   const amount = input.burnAtomic
   const daiForGas = freshDaiForGas(fundsAsset, input.gasAtomic)
-  const funds = usdBalance(formatUnits(input.amountAtomic, DEFAULT_DECIMALS))
-  const summary = `${funds} to ${recipientAlias?.trim() || "Ethereum"}`
+  const summary = withdrawalSummary(input.amountAtomic, recipientAlias)
   const operation = { operationId: nextOperationId("withdraw"), flow: "withdraw" as const, summary }
   const { record } = await runOperation(
     deps.session,
@@ -75,8 +69,7 @@ export async function submitFreshAddressWithdrawal(
     operation,
     async (op) => {
       onStage("building")
-      const direct = fundsAsset === "DAI" && daiForGas === 0n
-      await assertWithdrawalAllowed(deps, amount, direct, ONE_MESSAGE)
+      await assertWithdrawalAllowed(deps, amount, false)
       // The subsidy pays no release whose gas share goes to an address with code.
       if (daiForGas > 0n) {
         const code = await deps.session.page.chain.l1Client().getCode({ address: recipient })
@@ -96,6 +89,7 @@ export async function submitFreshAddressWithdrawal(
         proverTip,
         daiForGas,
       )
+      if (!leg) throw new WalletError("invariant", "withdraw: a direct withdrawal has no leg")
       const { swap, stablecoin } = splitLeg(leg)
       const burn = {
         recipient,
