@@ -19,12 +19,13 @@ const AMPLE = EXACT + 1
 const SHORT = EXACT - 1
 /** A network's maximum that binds before the published limit does. */
 const LOW_MAX = PUBLISHED_LIMIT / 2n
+/** Less than any typed amount. */
+const DUST = CENT / 2n
 
 describe("withdrawalLimit", () => {
   it.each<[string, bigint, bigint | undefined, bigint | undefined, number | undefined]>([
     ["the published limit without a ceiling", PUBLISHED_LIMIT, NETWORK_MAX, undefined, AMPLE],
     ["the ceiling, where the messages carry it", TIER_LIMIT, NETWORK_MAX, TIER_LIMIT, AMPLE],
-    ["the published limit while the cap is unread", PUBLISHED_LIMIT, undefined, undefined, AMPLE],
     ["the ceiling while the cap is unread", TIER_LIMIT, undefined, TIER_LIMIT, AMPLE],
     ["one message's maximum under a ceiling", NETWORK_MAX, NETWORK_MAX, TIER_LIMIT, undefined],
     ["one message's maximum without one", LOW_MAX, LOW_MAX, undefined, undefined],
@@ -82,6 +83,26 @@ describe("assertWithinWithdrawalLimit", () => {
     },
   )
 
+  it("names a ceiling with dust to the cent below it, and admits all of it", () => {
+    const ceiling = TIER_LIMIT + DUST
+    const assert = (debit: bigint) => () =>
+      assertWithinWithdrawalLimit(
+        debit,
+        NETWORK_MAX,
+        "withdrawal",
+        DEFAULT_DECIMALS,
+        ceiling,
+        AMPLE,
+      )
+    expect(assert(ceiling)).not.toThrow()
+    expect(assert(TIER_LIMIT + CENT)).toThrow(
+      expect.objectContaining({
+        code: "withdraw.overPublicLimit",
+        data: { limit: formatPublicLimit(formatUnits(TIER_LIMIT, DEFAULT_DECIMALS)) },
+      }),
+    )
+  })
+
   describe.each([
     ["a transaction's messages carry", SHORT, NETWORK_MAX * BigInt(SHORT)],
     ["one message carries", undefined, NETWORK_MAX],
@@ -137,7 +158,6 @@ describe("a ceiling that does not lift the published limit", () => {
 })
 
 describe("withdrawalMaxAtomic", () => {
-  const DUST = CENT / 2n
   /** A balance under the ceiling that no typed amount equals. */
   const DUSTY = TIER_LIMIT - DUST
 

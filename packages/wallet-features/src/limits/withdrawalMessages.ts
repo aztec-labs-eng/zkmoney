@@ -10,8 +10,7 @@ export interface MessageTerms
   capacity: number
 }
 
-/** One withdrawal message. */
-export interface WithdrawalMessage {
+export interface PlannedMessage {
   /** What it debits, its fees and its tip included. */
   amountAtomic: bigint
   /** Its prover tip: zero on every message but the one that holds it. */
@@ -20,7 +19,7 @@ export interface WithdrawalMessage {
 
 /** A withdrawal at one speed. */
 export interface MessagePlan {
-  messages: readonly WithdrawalMessage[]
+  messages: readonly PlannedMessage[]
   /** The whole fee, which comes out of the messages. */
   feeAtomic: bigint
 }

@@ -25,6 +25,7 @@ import { describe, expect, it } from "vitest"
 import {
   readReleaseOutcome,
   requestedPayout,
+  type PayoutTerms,
 } from "../../../src/oxide/withdrawal/releaseOutcome.js"
 
 const addressOf = (byte: string) => getAddress(`0x${byte.repeat(20)}`)
@@ -39,6 +40,7 @@ const RELAYER = addressOf("b2")
 const FEE_JAR = addressOf("fe")
 const SUBSIDY = addressOf("5b")
 const ADAPTER = addressOf("ad")
+const PAIR = addressOf("9a")
 
 const ID = idOf("a1")
 const OTHER_ID = idOf("b2")
@@ -46,9 +48,10 @@ const OTHER_ID = idOf("b2")
 const FEE = 1n
 const TIP = 20n
 const PROVER_TIP = 3n
-/** What the executor gets, and what it leaves a payout in the portal's asset. */
+/** What the executor gets, and what it leaves a payout in the portal's asset. The multi-step one charges no fee. */
 const EXECUTED = 500n
 const PAYOUT = EXECUTED - FEE - TIP
+const MULTI_STEP_PAYOUT = EXECUTED - TIP
 
 /** The terms in the request of a withdrawal that pays `route`'s token and offers `TIP`. */
 function termsOf(route?: StablecoinWithdrawalRoute) {
@@ -74,6 +77,14 @@ function termsOf(route?: StablecoinWithdrawalRoute) {
   return requestedPayout(`0x${request.toString("hex")}`, DAI)
 }
 
+const SUBSIDIZED: PayoutTerms = { ...termsOf(), executor: "plain", subsidy: SUBSIDY }
+const MULTI_STEP: PayoutTerms = {
+  executor: "multiStep",
+  recipient: RECIPIENT,
+  token: DAI,
+  relayerTip: TIP,
+}
+
 type Logged = Pick<TransactionReceipt["logs"][number], "address" | "topics" | "data">
 
 const uint = (value: bigint) => encodeAbiParameters([{ type: "uint256" }], [value])
@@ -88,10 +99,14 @@ const transfer = (from: Address, to: Address, value: bigint, token = DAI): Logge
   data: uint(value),
 })
 
-/** The logs of a release of `EXECUTED`: the portal funds the executor, which logs `run`. */
-const releaseOf = (id: Hex, run: Logged[], { portal = PORTAL, executed = EXECUTED } = {}) => [
+/** The logs of a release of `executed`: the portal funds the executor, which pays `fee`, then logs `run`. */
+const releaseOf = (
+  id: Hex,
+  run: Logged[],
+  { portal = PORTAL, executed = EXECUTED, fee = [transfer(EXECUTOR, FEE_JAR, FEE)] } = {},
+) => [
   transfer(portal, EXECUTOR, executed),
-  transfer(EXECUTOR, FEE_JAR, FEE),
+  ...fee,
   ...run,
   {
     address: portal,
@@ -121,16 +136,18 @@ const receiptOf = (...logs: Logged[]) => ({
 const read = (receipt: ReturnType<typeof receiptOf> | undefined, terms = termsOf(), id = ID) =>
   readReleaseOutcome(receipt, { withdrawalId: id, portal: PORTAL, asset: DAI }, terms)
 
+const paid = transfer(EXECUTOR, RECIPIENT, PAYOUT)
+const tipTo = (to: Address) => transfer(EXECUTOR, to, TIP)
+
 describe("readReleaseOutcome", () => {
   it.each([
     { amounts: "equal", executed: EXECUTED },
     { amounts: "different", executed: EXECUTED * 2n },
   ])("gives two releases of $amounts amounts to one recipient in one tx their own", (other) => {
     const otherPayout = other.executed - FEE - TIP
-    const tip = transfer(EXECUTOR, RELAYER, TIP)
     const receipt = receiptOf(
-      ...releaseOf(ID, [transfer(EXECUTOR, RECIPIENT, PAYOUT), tip]),
-      ...releaseOf(OTHER_ID, [transfer(EXECUTOR, RECIPIENT, otherPayout), tip], other),
+      ...releaseOf(ID, [paid, tipTo(RELAYER)]),
+      ...releaseOf(OTHER_ID, [transfer(EXECUTOR, RECIPIENT, otherPayout), tipTo(RELAYER)], other),
     )
 
     expect(read(receipt)).toEqual({ kind: "paid", amount: PAYOUT })
@@ -138,32 +155,58 @@ describe("readReleaseOutcome", () => {
   })
 
   it.each([
-    {
-      executor: "plain",
-      run: [transfer(EXECUTOR, RECIPIENT, PAYOUT), transfer(EXECUTOR, RECIPIENT, TIP)],
-    },
+    { executor: "plain", terms: termsOf(), run: [paid, tipTo(RECIPIENT)] },
     {
       executor: "plain, with a gas subsidy",
+      terms: SUBSIDIZED,
+      run: [paid, tipTo(RECIPIENT), transfer(SUBSIDY, RECIPIENT, TIP / 2n)],
+    },
+    {
+      executor: "stablecoin, with a gas share",
+      terms: termsOf(StablecoinWithdrawalRoute.DAI),
       run: [
-        transfer(EXECUTOR, RECIPIENT, PAYOUT),
-        transfer(EXECUTOR, RECIPIENT, TIP),
-        transfer(SUBSIDY, RECIPIENT, TIP / 2n),
+        transfer(EXECUTOR, PAIR, TIP),
+        transfer(EXECUTOR, RECIPIENT, PAYOUT - TIP),
+        tipTo(RECIPIENT),
       ],
+      payout: PAYOUT - TIP,
     },
     {
       executor: "multi-step, which pays the tip first",
-      run: [transfer(EXECUTOR, RECIPIENT, TIP), transfer(EXECUTOR, RECIPIENT, PAYOUT)],
+      terms: MULTI_STEP,
+      run: [tipTo(RECIPIENT), transfer(EXECUTOR, RECIPIENT, MULTI_STEP_PAYOUT)],
+      payout: MULTI_STEP_PAYOUT,
     },
     {
       executor: "multi-step, through an adapter",
+      terms: MULTI_STEP,
       run: [
-        transfer(EXECUTOR, RECIPIENT, TIP),
-        transfer(EXECUTOR, ADAPTER, PAYOUT),
-        transfer(ADAPTER, RECIPIENT, PAYOUT),
+        tipTo(RECIPIENT),
+        transfer(EXECUTOR, ADAPTER, MULTI_STEP_PAYOUT),
+        transfer(ADAPTER, RECIPIENT, MULTI_STEP_PAYOUT),
       ],
+      payout: MULTI_STEP_PAYOUT,
     },
-  ])("leaves out a tip the recipient took: $executor", ({ run }) => {
-    expect(read(receiptOf(...releaseOf(ID, run)))).toEqual({ kind: "paid", amount: PAYOUT })
+  ])("leaves out a tip the recipient took: $executor", ({ terms, run, payout = PAYOUT }) => {
+    const fee = terms.executor === "multiStep" ? [] : undefined
+    const receipt = receiptOf(...releaseOf(ID, run, { fee }))
+    expect(read(receipt, terms)).toEqual({ kind: "paid", amount: payout })
+  })
+
+  it("leaves out a subsidy the recipient took with no tip", () => {
+    const amount = EXECUTED - FEE
+    const run = [transfer(EXECUTOR, RECIPIENT, amount), transfer(SUBSIDY, RECIPIENT, TIP)]
+    const terms = { ...SUBSIDIZED, relayerTip: 0n }
+    expect(read(receiptOf(...releaseOf(ID, run)), terms)).toEqual({ kind: "paid", amount })
+  })
+
+  it("tells a payout from an equal tip to the relayer when the recipient also gets the fee", () => {
+    const executed = FEE + TIP * 2n
+    const amount = executed - FEE - TIP
+    const run = [transfer(EXECUTOR, RECIPIENT, amount), tipTo(RELAYER)]
+    const fee = [transfer(EXECUTOR, RECIPIENT, FEE)]
+    const receipt = receiptOf(...releaseOf(ID, run, { executed, fee }))
+    expect(read(receipt)).toEqual({ kind: "paid", amount })
   })
 
   it("reads a converted payout in its own token, whoever sends it", () => {
@@ -171,7 +214,7 @@ describe("readReleaseOutcome", () => {
     const run = [
       transfer(EXECUTOR, ADAPTER, PAYOUT),
       transfer(ADAPTER, RECIPIENT, bought, USDC),
-      transfer(EXECUTOR, RECIPIENT, TIP),
+      tipTo(RECIPIENT),
     ]
     expect(read(receiptOf(...releaseOf(ID, run)), termsOf(StablecoinWithdrawalRoute.USDC))).toEqual(
       { kind: "paid", amount: bought },
@@ -184,37 +227,62 @@ describe("readReleaseOutcome", () => {
     const receipt = receiptOf(
       ...releaseOf(ID, [transfer(EXECUTOR, beneficiary, amount)]),
       recovered(ID, beneficiary, amount),
-      ...releaseOf(OTHER_ID, [transfer(EXECUTOR, RECIPIENT, PAYOUT)]),
+      ...releaseOf(OTHER_ID, [paid, tipTo(RELAYER)]),
     )
 
     expect(read(receipt)).toEqual({ kind: "recovered", beneficiary, amount })
     expect(read(receipt, termsOf(), OTHER_ID)).toEqual({ kind: "paid", amount: PAYOUT })
   })
 
-  const paid = transfer(EXECUTOR, RECIPIENT, PAYOUT)
+  const direct = MULTI_STEP_PAYOUT / 2n
   it.each([
     { why: "there is no receipt", receipt: undefined },
-    { why: "it is of another withdrawal", receipt: receiptOf(...releaseOf(OTHER_ID, [paid])) },
+    {
+      why: "it is of another withdrawal",
+      receipt: receiptOf(...releaseOf(OTHER_ID, [paid, tipTo(RELAYER)])),
+    },
     {
       why: "a contract that is not the portal logs it, a recovery included",
       receipt: receiptOf(
-        ...releaseOf(ID, [paid], { portal: addressOf("2b") }),
+        ...releaseOf(ID, [paid, tipTo(RELAYER)], { portal: addressOf("2b") }),
         recovered(ID, addressOf("c3"), PAYOUT),
       ),
     },
     {
       why: "the recipient was paid only outside the release",
-      receipt: receiptOf(paid, ...releaseOf(ID, []), paid),
+      receipt: receiptOf(paid, ...releaseOf(ID, [tipTo(RELAYER)]), paid),
     },
     {
       why: "the one transfer can be the tip or the payout",
-      receipt: receiptOf(...releaseOf(ID, [transfer(EXECUTOR, RECIPIENT, TIP)])),
+      receipt: receiptOf(...releaseOf(ID, [tipTo(RECIPIENT)])),
     },
     {
-      why: "two transfers can be the payout",
-      receipt: receiptOf(...releaseOf(ID, [paid, transfer(EXECUTOR, RECIPIENT, PAYOUT / 2n)])),
+      why: "no transfer is where the executor pays the tip",
+      receipt: receiptOf(...releaseOf(ID, [tipTo(RELAYER), paid])),
     },
-  ])("is unknown when $why", ({ receipt }) => {
-    expect(read(receipt)).toEqual({ kind: "unknown" })
+    {
+      why: "a contract that no term names paid the recipient too",
+      receipt: receiptOf(
+        ...releaseOf(ID, [paid, tipTo(RECIPIENT), transfer(SUBSIDY, RECIPIENT, TIP / 2n)]),
+      ),
+    },
+    {
+      why: "a multi-step release pays the recipient directly and through an adapter",
+      terms: MULTI_STEP,
+      receipt: receiptOf(
+        ...releaseOf(
+          ID,
+          [
+            tipTo(RELAYER),
+            transfer(EXECUTOR, RECIPIENT, direct),
+            transfer(EXECUTOR, ADAPTER, MULTI_STEP_PAYOUT - direct),
+            transfer(ADAPTER, RECIPIENT, MULTI_STEP_PAYOUT - direct),
+          ],
+          { fee: [] },
+        ),
+      ),
+    },
+  ])("is unknown when $why", ({ receipt, terms }) => {
+    expect(read(receipt, terms)).toEqual({ kind: "unknown" })
   })
 })
