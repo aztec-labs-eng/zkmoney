@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { getAddress, type Address, type Hex } from "viem"
+import type { Address, Hex } from "viem"
 import { SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
 import {
   WITHDRAWAL_MEMO_TAGS,
