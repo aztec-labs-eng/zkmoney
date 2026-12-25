@@ -1,16 +1,13 @@
 // @vitest-environment node
 /** What a verified account's withdrawal over the published limit does, from its plan to its end. */
 import { beforeEach, describe, expect, it } from "vitest"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { stablecoinPayoutDecimals } from "@obsidion/sdk"
 import { CENT, type WithdrawPlan } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
-import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"
 import { assignReads } from "../../support/fakeReads"
 import { closeTestSession } from "../../support/page"
-import { LIMIT } from "../../support/publicLimit"
+import { LIMIT, LIMIT_USD } from "../../support/publicLimit"
 import { tierAt } from "../../support/verifiedDeployment"
 import {
-  EXECUTOR_FEE,
   HELD,
   MESSAGE_FEE,
   NETWORK_MAX,
@@ -26,25 +23,14 @@ import {
 beforeEach(openVerifiedPage)
 afterEach(closeTestSession)
 
-/** The whole of `plan` went to its recipient, each message within the maximum, for its fees. */
-function expectAsReviewed(
-  { messages, total, largest, stored, unsettled }: Outcome,
-  plan: WithdrawPlan,
-) {
-  const { recipient, proverTip } = plan
-  const sent = BigInt(messages.length)
-  for (const message of messages) expect(message).toMatchObject({ recipient, proverTip })
-  expect(new Set(messages).size).toBe(messages.length)
-  expect(total).toBe(plan.burnAtomic)
-  expect(largest).toBeLessThanOrEqual(NETWORK_MAX)
-  expect(stored).toEqual({
-    gross: plan.burnAtomic,
-    fee: sent * EXECUTOR_FEE,
-    tips: sent * (WITHDRAW_RELAYER_TIP + proverTip),
-    net: plan.receivedAtomic,
-    mined: true,
+/** The whole of `plan` went to its recipient as one message of one withdrawal. */
+function expectAsReviewed(outcome: Outcome, plan: WithdrawPlan) {
+  const { recipient, proverTip, burnAtomic, receivedAtomic } = plan
+  expect(outcome).toEqual({
+    messages: [{ recipient, debit: burnAtomic, proverTip }],
+    stored: [{ gross: burnAtomic, net: receivedAtomic, mined: true }],
+    unsettled: false,
   })
-  expect(unsettled).toBe(false)
 }
 
 const USDC_DECIMALS = stablecoinPayoutDecimals("USDC")
@@ -113,7 +99,7 @@ describe("one withdrawal over the published limit", () => {
     await send(plan)
     await expect(send(planOf(PUBLISHED + 1n))).rejects.toMatchObject({
       code: "withdraw.overPublicLimit",
-      data: { limit: formatPublicLimit() },
+      data: { limit: LIMIT_USD },
     })
     expectAsReviewed(await outcome(), plan)
   })

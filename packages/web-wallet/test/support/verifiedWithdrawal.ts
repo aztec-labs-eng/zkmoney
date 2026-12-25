@@ -2,6 +2,7 @@
 import type { Address, Hex } from "viem"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { withdrawalAmounts } from "@obsidion/front-core"
 import type { HeldCredential } from "@obsidion/sdk"
 import { CENT, type WithdrawPlan } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
 import {
@@ -10,7 +11,7 @@ import {
 } from "@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow"
 import { withdrawVerifiedCeiling } from "@obsidion/wallet-features/flows/withdrawVerified"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
-import { DEMO_TX_AMOUNT_CAP } from "../../src/dev/fakeL1Rpc"
+import { DEMO_TX_AMOUNT_CAP, DEMO_WITHDRAWAL_FEE } from "../../src/dev/fakeL1Rpc"
 import { activeNamespace, switchSession } from "../../src/session/session"
 import { fakeExecutors, fakeReads } from "./fakeReads"
 import { defaultConfig, testCore, testPage } from "./page"
@@ -32,17 +33,16 @@ export const NETWORK_MAX = DEMO_TX_AMOUNT_CAP
 /** The most the credential's tier lets out. */
 export const TIER = BigInt(VERIFIED_ROUTES.bridge.verification.depositLimit)
 
-/** What the executor keeps of each message, and what the review's speed tips its prover. */
-export const EXECUTOR_FEE = 115n * CENT
+/** What the review's speed tips the prover, a test input. */
 export const PROVER_TIP = 40n * CENT
 /** All that one message pays out of its debit. */
-export const MESSAGE_FEE = EXECUTOR_FEE + WITHDRAW_RELAYER_TIP + PROVER_TIP
+export const MESSAGE_FEE = DEMO_WITHDRAWAL_FEE + WITHDRAW_RELAYER_TIP + PROVER_TIP
 
 export const RECIPIENT = `0x${"dd".repeat(20)}` as Address
 export const HELD: HeldCredential = { validUntil: Math.floor(Date.now() / 1000) + 365 * 86_400 }
 
 const PORTAL = VERIFIED_ROUTES.bridge.portal
-const EXECUTORS = fakeExecutors(PORTAL, EXECUTOR_FEE)
+const EXECUTORS = fakeExecutors(PORTAL, DEMO_WITHDRAWAL_FEE)
 const TUPLE = {
   ...EXECUTORS.tuple,
   accountFactory: `0x${"af".repeat(20)}`,
@@ -105,7 +105,7 @@ export const planOf = (debit: bigint, over: Partial<WithdrawPlan> = {}): Withdra
   ...over,
 })
 
-/** One message to Ethereum. Each exit has its own object, so one sent again is seen twice. */
+/** One message to Ethereum. */
 interface ExitMessage {
   recipient: string
   debit: bigint
@@ -117,30 +117,18 @@ const exitMessage = (to: { toString(): string }, debit: bigint, proverTip = 0n):
   proverTip,
 })
 
-/** What an account's withdrawals did, however many messages and records carried them. */
+/** What an account's withdrawals did. */
 export interface Outcome {
   /** What the node took, in order. */
   messages: ExitMessage[]
-  /** The sum and the largest of the messages' debits. */
-  total: bigint
-  largest: bigint
-  /** The stored figures, summed; undefined while no withdrawal is stored. */
-  stored: { gross: bigint; fee: bigint; tips: bigint; net: bigint; mined: boolean } | undefined
+  /** Each stored withdrawal: what it burned, what its recipient is left with, and whether it mined. */
+  stored: { gross: bigint; net: bigint; mined: boolean }[]
   /** An Operation is live, or ended without settling. */
   unsettled: boolean
 }
 
 /** The outcome of a withdrawal that sent nothing and left nothing behind. */
-export const NOTHING: Outcome = {
-  messages: [],
-  total: 0n,
-  largest: 0n,
-  stored: undefined,
-  unsettled: false,
-}
-
-const sum = (figures: readonly (bigint | string | undefined)[]) =>
-  figures.reduce<bigint>((total, figure) => total + BigInt(figure ?? 0), 0n)
+export const NOTHING: Outcome = { messages: [], stored: [], unsettled: false }
 
 export interface Given {
   credential?: HeldCredential | null
@@ -198,16 +186,13 @@ export function wallet({ credential = HELD }: Given = {}) {
       ),
     outcome: async (): Promise<Outcome> => {
       const records = await session.withdrawals.all()
-      const gross = sum(records.map((r) => r.rawAmount))
-      const fee = sum(records.map((r) => r.withdrawalFee))
-      const tips = sum(records.flatMap((r) => [r.relayerTip, r.proverTip]))
-      const mined = records.every((r) => r.phase === "l2_mined")
       const { live, view } = session.operations
       return {
         messages: [...submitted],
-        total: sum(submitted.map(({ debit }) => debit)),
-        largest: submitted.reduce((most, { debit }) => (debit > most ? debit : most), 0n),
-        stored: records.length ? { gross, fee, tips, net: gross - fee - tips, mined } : undefined,
+        stored: records.map((record) => {
+          const { grossAtomic: gross, netAtomic: net } = withdrawalAmounts(record)
+          return { gross, net, mined: record.phase === "l2_mined" }
+        }),
         unsettled: live.get().size > 0 || view.get().records.some((op) => op.state !== "settled"),
       }
     },
