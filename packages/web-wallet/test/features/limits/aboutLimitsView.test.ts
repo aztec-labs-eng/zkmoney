@@ -8,6 +8,7 @@ import {
   type ProductLimitFacts,
   type SponsorshipFacts,
 } from "@obsidion/wallet-features/limits/aboutLimitsView"
+import { productLimitFacts } from "@obsidion/wallet-features/limits/aboutLimitsFacts"
 import { CAPACITY_LOW, CAPACITY_NONE } from "@obsidion/wallet-features/limits/limitsCopy"
 import * as copy from "@obsidion/wallet-features/limits/limitsCopy"
 import { LIMIT, grouped } from "../../support/publicLimit"
@@ -99,6 +100,12 @@ describe("aboutLimitsView per-transaction maximum", () => {
     const none = view({ product: {} }).operation
     expect(none.state).toBe("unknown")
     expect(none.notes).toEqual([])
+  })
+
+  it("adds one note for a withdrawal limit over the published one", () => {
+    const limit = { atomic: BigInt(LIMIT) * 2n * E18, raised: true }
+    const { notes } = view({ product: productLimitFacts(undefined, limit) }).operation
+    expect(notes).toHaveLength(view({ product }).operation.notes.length + 1)
   })
 })
 

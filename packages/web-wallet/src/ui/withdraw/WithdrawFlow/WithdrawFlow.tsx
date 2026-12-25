@@ -5,6 +5,7 @@ import { formatUnits, getAddress, isAddress } from "viem"
 import type { Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
+import { bridgeUnderlying } from "@obsidion/core/oxide"
 import { stablecoinSwapsOffered } from "@obsidion/sdk"
 import {
   ACROSS_INPUT_DECIMALS,
@@ -72,6 +73,10 @@ import { AmountStep } from "../../parts/flow/AmountStep/AmountStep"
 import amountCopy from "../../parts/flow/AmountStep/AmountStep.copy"
 import loopRightIcon from "../../../assets/deposit/loop-right-line.svg"
 import { LimitNotice } from "../../limits/publicLimit"
+import { IncreaseLimitPill } from "../../parts/IncreaseLimitPill/IncreaseLimitPill"
+import { VerifySheet } from "../../parts/VerifySheet/VerifySheet"
+import { useVerifiedWithdrawalLimit } from "@obsidion/wallet-features/flows/useVerifiedWithdrawalLimit"
+import { useVerifyEntry } from "@obsidion/wallet-features/flows/useVerifyEntry"
 import {
   useCurrentOperation,
   useUserFlowActive,
@@ -79,9 +84,8 @@ import {
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
 import type { OperationHandOffHandle } from "../../operations/OperationHandOff/OperationHandOff"
+import { TabLine } from "../../operations/TabLine"
 import { readValue } from "@obsidion/wallet-features/deposit/coinBalance"
-import { useTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
-import { useWithdrawalCapacity } from "@obsidion/wallet-features/flows/withdraw/useWithdrawalCapacity"
 import {
   bridgeAsk,
   GAS_CHIPS,
@@ -147,7 +151,10 @@ import {
   withdrawInitial,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow"
 import type { WithdrawInputs } from "@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow"
-import { withdrawVerifiedCeiling } from "@obsidion/wallet-features/flows/withdrawVerified"
+import {
+  selectWithdrawalOffer,
+  withdrawVerifiedCeiling,
+} from "@obsidion/wallet-features/flows/withdrawVerified"
 import { RecipientCoinBalance } from "../RecipientCoinBalance/RecipientCoinBalance"
 import { SpeedCards } from "./SpeedCards/SpeedCards"
 import { selectWithdrawalCompletion } from "@obsidion/wallet-features/flows/withdraw/withdrawalReleases"
@@ -156,7 +163,11 @@ import brandCopy from "../../parts/brand/brand.copy"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import balanceCopy from "../../parts/balance.copy"
 import styles from "./WithdrawFlow.module.css"
-import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
+import { higherWithdrawalLimitNote } from "@obsidion/wallet-features/limits/limitsCopy"
+import {
+  formatPublicLimit,
+  usdFigureGrouped,
+} from "@obsidion/wallet-features/limits/publicLimitWords"
 import { isEtherfiContact, type SavedL1Wallet } from "@obsidion/front-core"
 
 /** A token amount floored to its coin's display decimals, grouped. */
@@ -250,13 +261,15 @@ export function WithdrawFlow({
     useStore(session.contractService, serviceStatus),
   ]
   const wallet = useStore(session.balances.view)
-  const txAmountCap = useTxAmountCap(session)
-  const capacity = useWithdrawalCapacity(session)
   const saved = useSavedL1Wallets(Infinity)
   const swapReady = useSwapEscrowAvailable(session) === true
   const gasReady = useFreshAddressAvailable(session) === true
   const tuple = useOxideTuple(session)
   const stablecoinSwaps = !!tuple && stablecoinSwapsOffered(tuple)
+  const { reads: bounds } = useVerifiedWithdrawalLimit(session, { quotes: true })
+  const [verifying, setVerifying] = useState(false)
+  // No entry until the tuple names Main's token.
+  const verifyEntry = useVerifyEntry(session, tuple ? bridgeUnderlying(tuple) : "", bounds)
   const identity = useStore(session.identity).value
   const handle = identity?.handle
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
@@ -397,7 +410,7 @@ export function WithdrawFlow({
     speedLoading: faster.loading,
     executor: useStore(page.activeExecutorTerms, readValue),
   }
-  const balance = { wallet, txAmountCap, capacity }
+  const balance = { wallet, ...bounds }
   const asks = withdrawAsks(s, ctx, balance)
   const quoteArgs = { recipient: recipient ?? undefined, network: config.network }
   const quote = useSwapSimulation({ ...asks.swapAsk, ...quoteArgs, quotes: flow.swapQuote })
@@ -497,6 +510,10 @@ export function WithdrawFlow({
   const receivedShown =
     receivedAtomic !== undefined ? shownAmount(receivedAtomic, toDecimals, coin) : undefined
   const maxAmount = v.canMax ? formatUnits(v.maxAtomic!, DEFAULT_DECIMALS) : undefined
+  const increaseLimit = verifyEntry &&
+    selectWithdrawalOffer({ direct: v.direct, ...verifyEntry }) && (
+      <IncreaseLimitPill standing={verifyEntry.standing} onClick={() => setVerifying(true)} />
+    )
 
   const name = chosen?.name
   const short4 = recipient ? shortL1Addr(recipient) : ""
@@ -582,12 +599,14 @@ export function WithdrawFlow({
         <LimitNotice
           operation="withdrawal"
           problem={v.problem}
+          ceiling={formatUnits(v.accountLimitAtomic, DEFAULT_DECIMALS)}
           maximum={
             v.noticeMaxAtomic !== undefined
               ? usdFigureGrouped(formatUnits(v.noticeMaxAtomic, DEFAULT_DECIMALS))
               : undefined
           }
           onUseMaximum={maxAmount ? flow.max : undefined}
+          extra={increaseLimit}
         />
       ) : (
         v.overspent && <span className="ww-pay__error">{copy.amount.overspent}</span>
@@ -1099,7 +1118,11 @@ export function WithdrawFlow({
               <span className="ww-withdraw__tag ww-withdraw__tag--private">{copy.gas.hasEth}</span>
             )}
           </div>
-          <p>{fmt(body, { name: label })}</p>
+          <p>
+            {v.directOnly
+              ? higherWithdrawalLimitNote(formatPublicLimit())
+              : fmt(body, { name: label })}
+          </p>
           <div
             className={`zkm-amount-chips ${styles.chips}`}
             role="group"
@@ -1475,16 +1498,26 @@ export function WithdrawFlow({
   }
 
   return (
-    <ModalSteps
-      label={copy.label}
-      animateHeight
-      className={flowStyles.card}
-      dir={dir}
-      onAnimationEnd={settleStep}
-    >
-      <Fragment key={key}>
-        {showPicker ? (overlay === "wallet" ? walletPicker() : picker()) : own()}
-      </Fragment>
-    </ModalSteps>
+    <>
+      <ModalSteps
+        label={copy.label}
+        animateHeight
+        className={flowStyles.card}
+        dir={dir}
+        onAnimationEnd={settleStep}
+      >
+        <Fragment key={key}>
+          {showPicker ? (overlay === "wallet" ? walletPicker() : picker()) : own()}
+        </Fragment>
+      </ModalSteps>
+      {verifying && verifyEntry && (
+        <VerifySheet
+          ports={verifyEntry.ports}
+          doneNote={verifyEntry.doneNote}
+          issuingLine={(id) => <TabLine operationId={id} keepOnly />}
+          onClose={() => setVerifying(false)}
+        />
+      )}
+    </>
   )
 }

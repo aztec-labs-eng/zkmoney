@@ -69,12 +69,13 @@ describe("selectWithdrawQuote", () => {
     expect(live.valid).toBe(true)
   })
 
-  /** A network's maximum that binds before the published limit does. */
+  /** What one transaction carries, where that binds before the published limit does. */
   const LOW_MAX = PUBLISHED_LIMIT / 2n
+  const LOW_CAP = LOW_MAX / BigInt(CAPACITY)
 
   it.each([
     ["names the published limit", PUBLISHED_LIMIT, NETWORK_MAX, "public", PUBLISHED_LIMIT],
-    ["names no figure for the network's lower maximum", LOW_MAX, LOW_MAX, "protocol", undefined],
+    ["names no figure for the network's lower maximum", LOW_MAX, LOW_CAP, "protocol", undefined],
   ])(
     "%s in the notice of an amount over it, and MAX takes it",
     (_, limit, txAmountCap, problem, named) => {
@@ -394,11 +395,33 @@ describe("selectWithdrawQuote: a direct withdrawal of several messages", () => {
       )
     })
 
-    it("plans nothing for a To over the most it lands", () => {
-      const v = selectWithdrawQuote(amount("to", landsAll + CENT), priced, several)
-      expect(v).toMatchObject({ receivedAtomic: landsAll + CENT, priced: false, valid: false })
-      expect(v.plan()).toBeUndefined()
-    })
+    it.each([
+      ["the network's maximum", "over all that is carried", TIER_LIMIT, "protocol", undefined],
+      ["the account's limit", "at all that is carried", CARRIED, "public", CARRIED],
+    ])(
+      "plans nothing for a To over the most it lands, and holds it to %s under a ceiling %s",
+      (_bound, _case, verifiedCeiling, problem, noticeMaxAtomic) => {
+        const s = amount("to", landsAll + CENT)
+        const balance = { ...several, verifiedCeiling }
+        const last = selectWithdrawQuote(amount("to", landsAll), priced, balance)
+        expect(last).toMatchObject({ burnAtomic: CARRIED, problem: undefined, valid: true })
+        const v = selectWithdrawQuote(s, priced, balance)
+        expect(v).toMatchObject({ receivedAtomic: landsAll + CENT, priced: false, valid: false })
+        expect(v).toMatchObject({ problem, noticeMaxAtomic, overspent: false, canMax: true })
+        expect(v.plan()).toBeUndefined()
+        const most = selectWithdrawQuote(withdrawTransition(s, { type: "max" }), priced, balance)
+        expect(most).toMatchObject({ fundsAtomic: CARRIED, problem: undefined, valid: true })
+      },
+    )
+  })
+
+  it("names no more than MAX shows, for a balance with dust under the limit", () => {
+    const main = CARRIED - CENT / 2n
+    const balance = { ...several, wallet: wallet(true, main), verifiedCeiling: CARRIED }
+    const over = amount("to", CARRIED - BigInt(CAPACITY) * FEE + CENT)
+    const v = selectWithdrawQuote(over, direct, balance)
+    expect(v).toMatchObject({ problem: "public", overspent: false, maxAtomic: main })
+    expect(v.noticeMaxAtomic).toBe(CARRIED - CENT)
   })
 
   it("lands a typed To exactly when its solve started on what was read before", () => {
@@ -488,7 +511,7 @@ describe("selectWithdrawQuote: a direct withdrawal of several messages", () => {
   /** One message's debit, a cent over what it may be. */
   const OVER = NETWORK_MAX + CENT
   const withGas: Partial<WithdrawState> = {
-    history: ["address", "amount", "gas"],
+    history: ["amount", "gas", "review"],
     gasAtomic: dai("5"),
   }
 

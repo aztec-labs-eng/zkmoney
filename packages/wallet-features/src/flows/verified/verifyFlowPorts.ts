@@ -29,9 +29,13 @@ function refused(err: unknown): never {
 
 /**
  * The verify flow's ports for the session's account. Null for a visitor, and where the features
- * document has no `verifiedDeposits`, so a view opens the flow only where it is on.
+ * document has no `verifiedDeposits`, so a view opens the flow only where it is on. The phone shows
+ * `purpose` as why the request asks.
  */
-export function verifyFlowPorts(session: VerifySession): VerifyPorts<CredentialProof> | null {
+export function verifyFlowPorts(
+  session: VerifySession,
+  purpose: string = copy.request.purpose,
+): VerifyPorts<CredentialProof> | null {
   const feature = session.page.config.features.verifiedDeposits
   if (!feature || !session.accountRecord) return null
   const verification = async (signal?: AbortSignal) => {
@@ -59,7 +63,8 @@ export function verifyFlowPorts(session: VerifySession): VerifyPorts<CredentialP
           policy,
           domain: feature.domain,
           devMode: feature.devMode ?? false,
-          ...copy.request,
+          name: copy.request.name,
+          purpose,
           ...(resume !== undefined && { resume }),
         },
         signal,

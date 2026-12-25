@@ -9,6 +9,9 @@ export default {
   },
   /** The verify sheet. */
   verify: {
+    /** `doneNote` and `doneNoteLimit` for a sheet opened from a withdrawal. */
+    withdrawalDoneNote: "Your withdrawal limit is now higher.",
+    withdrawalDoneNoteLimit: "Your withdrawal limit is now {to}, up from {from}.",
     // Proposed copy, pending review.
     title: "Verify your ID",
     close: "Close",
@@ -33,6 +36,7 @@ export default {
   /** What the user's phone shows of a credential request. */
   request: {
     name: "zk.money",
+    withdrawalPurpose: "Verify your ID for a higher withdrawal limit",
     // Proposed copy, pending review.
     purpose: "Verify your ID to make verified deposits",
   },

@@ -3,23 +3,34 @@
  * Maps the product-limit policy and the sponsored-transaction allowance onto the About limits facts.
  * Nothing here reads the chain; the callers pass what their owners already read.
  */
-import { PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
 import type { AllowanceSnapshot, PortalCapacityState } from "@obsidion/front-core/headless"
+import { plainDecimal } from "../money"
 import { capacityStateLabel } from "./fundingCapacity"
+import type { VerifiedLimit } from "./withdrawalLimit"
 import type { CapacityFacts, ProductLimitFacts, SponsorshipFacts } from "./aboutLimitsView"
 
 /**
- * The published limit of each operation, and a verified address's `deposit` ceiling in its place:
- * a decimal display of a coin counted as $1.
+ * The published limit of each operation, and in its place a verified address's `deposit` ceiling, a
+ * decimal display of a coin counted as $1, and an account's `withdrawal` limit. An unread one has no
+ * figure.
  */
-export function productLimitFacts(deposit?: string): ProductLimitFacts {
+export function productLimitFacts(deposit?: string, withdrawal?: VerifiedLimit): ProductLimitFacts {
   const maximum = { maximumUsd: String(PUBLIC_TX_LIMIT_USD) }
   return {
     send: maximum,
     deposit: deposit ? { maximumUsd: deposit } : maximum,
-    withdrawal: maximum,
+    withdrawal: withdrawal === undefined ? maximum : withdrawalFact(withdrawal),
   }
 }
+
+const withdrawalFact = (limit: VerifiedLimit): ProductLimitFacts["withdrawal"] =>
+  limit === "unread"
+    ? undefined
+    : {
+        maximumUsd: plainDecimal({ atomic: limit.atomic, decimals: DEFAULT_DECIMALS }),
+        raised: limit.raised,
+      }
 
 export function sponsorshipFacts(snapshot: AllowanceSnapshot): SponsorshipFacts {
   switch (snapshot.status) {

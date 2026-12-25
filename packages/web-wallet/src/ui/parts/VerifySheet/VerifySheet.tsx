@@ -20,7 +20,7 @@ import styles from "./VerifySheet.module.css"
 /**
  * The zkPassport scan that gives the account its credential, from the request to its `issue`.
  * `issuingLine` is what the caller shows under the issuing step for the operation's `operationId`.
- * `doneNote` is what the sheet says once the ID is verified.
+ * `doneNote` is what the sheet adds once the ID is verified.
  */
 export function VerifySheet<Proof>({
   ports,
@@ -29,7 +29,7 @@ export function VerifySheet<Proof>({
   onClose,
 }: {
   ports: VerifyPorts<Proof>
-  doneNote: string
+  doneNote: string | undefined
   issuingLine: (operationId: string) => ReactNode
   onClose: () => void
 }) {
@@ -69,7 +69,7 @@ export function VerifySheet<Proof>({
           <>
             <Icon name="check" size={32} />
             <span className={styles.line}>{copy.verify.done}</span>
-            <p className={styles.intro}>{doneNote}</p>
+            {doneNote && <p className={styles.intro}>{doneNote}</p>}
             <PrimaryGradientButton title={copy.verify.finish} onClick={onClose} />
           </>
         )}

@@ -12,6 +12,9 @@ export const LIMIT_TITLE = "Maximum per payment"
 export const LIMIT_ROW = { send: "Per send", deposit: "Per deposit", withdrawal: "Per withdrawal" }
 
 export const LIMIT_NOTE = "No daily limit or total balance limit."
+/** Under a verified account's withdrawal limit; `limit` is the published one. */
+export const higherWithdrawalLimitNote = (limit: string) =>
+  `The higher withdrawal limit is for DAI on Ethereum, without added ETH for network fees. Other withdrawals stop at ${limit}.`
 
 export const MAX_SEND_ROW = { send: "Maximum send amount", received: "Maximum received" }
 export const CHECKING = "Checking…"
@@ -119,3 +122,6 @@ export const RENEWAL_UNKNOWN_NOTE =
 export const OVER_LIMIT = "Over the limit"
 export const maximumNow = (operation: string, maximum: string) =>
   `The most you can ${operation} right now is ${maximum}.`
+export const overPublicLimit = (limit: string) => `Over the ${limit} limit`
+export const overNetworkMaximum = (operation: string) =>
+  `Over the network's maximum per ${operation}`

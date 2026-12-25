@@ -1,17 +1,20 @@
 import { describe, expect, it } from "vitest"
+import { formatUnits, parseUnits } from "viem"
 import {
   deriveAllowanceState,
   type AllowanceSnapshot,
   type PortalCapacityState,
 } from "@obsidion/front-core"
 import type { ClaimFpcAllowance } from "@obsidion/sdk"
-import { PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
 import {
   capacityFacts,
   productLimitFacts,
   sponsorshipFacts,
 } from "@obsidion/wallet-features/limits/aboutLimitsFacts"
 import { CAPACITY_LOW } from "@obsidion/wallet-features/limits/limitsCopy"
+import { DEMO_TX_AMOUNT_CAP } from "../../../src/dev/fakeL1Rpc"
+import { VERIFIED_ROUTES } from "../../support/verifiedDeployment"
 
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 const allowance = (overrides: Partial<ClaimFpcAllowance> = {}): ClaimFpcAllowance => ({
@@ -72,7 +75,7 @@ describe("capacityFacts", () => {
     rateAtomicPerSecond: 5n,
     globalLimitAtomic: 50_000n * 10n ** 18n,
     availableAtomic: 1_234_567n * 10n ** 15n,
-    txAmountCapAtomic: 5166n * 10n ** 18n,
+    txAmountCapAtomic: DEMO_TX_AMOUNT_CAP,
   } as Extract<PortalCapacityState, { status: "fresh" }>["snapshot"]
 
   it("maps a read with its values and the funding panel's figure", () => {
@@ -124,8 +127,34 @@ describe("capacityFacts", () => {
 })
 
 describe("productLimitFacts", () => {
+  const maximum = { maximumUsd: String(PUBLIC_TX_LIMIT_USD) }
+  const published = parseUnits(maximum.maximumUsd, DEFAULT_DECIMALS)
+
   it("caps a send, a deposit and a withdrawal at the public per-transaction limit", () => {
-    const maximum = { maximumUsd: String(PUBLIC_TX_LIMIT_USD) }
     expect(productLimitFacts()).toEqual({ send: maximum, deposit: maximum, withdrawal: maximum })
+  })
+
+  it("raises only the operation a verified ceiling is for", () => {
+    const tier = BigInt(VERIFIED_ROUTES.bridge.verification.depositLimit)
+    const verified = { maximumUsd: formatUnits(tier, DEFAULT_DECIMALS) }
+    expect(productLimitFacts(undefined, { atomic: tier, raised: true })).toEqual({
+      send: maximum,
+      deposit: maximum,
+      withdrawal: { ...verified, raised: true },
+    })
+    expect(productLimitFacts(verified.maximumUsd)).toEqual({
+      send: maximum,
+      deposit: verified,
+      withdrawal: maximum,
+    })
+  })
+
+  it("raises nothing for a withdrawal limit that is not over the published one", () => {
+    const { withdrawal } = productLimitFacts(undefined, { atomic: published, raised: false })
+    expect(withdrawal).toEqual({ ...maximum, raised: false })
+  })
+
+  it("has no withdrawal figure while its limit is unread", () => {
+    expect(productLimitFacts(undefined, "unread")).toEqual({ send: maximum, deposit: maximum })
   })
 })

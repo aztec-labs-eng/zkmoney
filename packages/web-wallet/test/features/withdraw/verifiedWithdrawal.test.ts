@@ -10,6 +10,8 @@ import {
   selectWithdrawQuote,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
 import { withdrawInitial } from "@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow"
+import type { WithdrawState } from "@obsidion/wallet-features/flows/withdraw/withdrawTransition"
+import { withdrawVerifiedCeiling } from "@obsidion/wallet-features/flows/withdrawVerified"
 import { DEMO_PORTAL } from "../../../src/dev/fakeL1Rpc"
 import { balancesOf } from "../../support/balances"
 import { assignReads } from "../../support/fakeReads"
@@ -158,7 +160,9 @@ describe("one withdrawal over the published limit", () => {
   })
 })
 
-describe("an amount typed on the withdraw screen", () => {
+describe("an amount entered on the withdraw screen", () => {
+  /** What bounds an account's withdrawal, beside what the harness opens it with. */
+  type Bounds = Parameters<typeof wallet>[0] & { tier?: bigint; capacity?: number }
   const OFFER = {
     proverTip: 40n * CENT,
     standardEtaSeconds: 1800,
@@ -167,23 +171,30 @@ describe("an amount typed on the withdraw screen", () => {
     measured: true,
   }
 
-  /** The review of `atomic` typed on `side`, as the screen reads the account's page. */
+  const typedOn = (side: "from" | "to", atomic: bigint) => ({
+    text: formatUnits(atomic, DEFAULT_DECIMALS),
+    side,
+    maxed: false,
+  })
+  const MAX = { text: "", side: "from", maxed: true } as const
+
+  /** The review of `amount`, as the screen reads the account's page. */
   async function review(
     { session }: ReturnType<typeof wallet>,
-    side: "from" | "to",
-    atomic: bigint,
+    amount: WithdrawState["amount"],
+    capacity = CAPACITY,
   ) {
     const { chain } = session.page
     const executor = await chain.withdrawalExecutorAt(EXECUTOR).read()
     const swap = directQuote(
       { status: "ready", value: executor, refreshing: false },
       OFFER.proverTip,
-      atomic,
+      CARRIED,
     )
     return selectWithdrawQuote(
       {
         ...withdrawInitial({ recipient: RECIPIENT, atAmount: true }, 1),
-        amount: { text: formatUnits(atomic, DEFAULT_DECIMALS), side, maxed: false },
+        amount,
       },
       {
         l1ChainId: 1,
@@ -203,9 +214,10 @@ describe("an amount typed on the withdraw screen", () => {
         executor,
       },
       {
-        wallet: balancesOf({ main: CARRIED, readThisSession: true, known: true }).view.get(),
+        wallet: balancesOf({ main: 2n * CARRIED, readThisSession: true, known: true }).view.get(),
         txAmountCap: await chain.currentTxAmountCap.read(),
-        capacity: CAPACITY,
+        capacity,
+        verifiedCeiling: await withdrawVerifiedCeiling(session)!(true),
       },
     ).plan()
   }
@@ -227,11 +239,25 @@ describe("an amount typed on the withdraw screen", () => {
     "goes out and lands as its review showed: %s",
     async (_case, side, typed, debit, net) => {
       const account = wallet()
-      const plan = await review(account, side, typed)
+      const plan = await review(account, typedOn(side, typed))
       await account.send(plan!)
       const outcome = await account.outcome()
       expectAsReviewed(outcome, plan!)
       expect(outcome.stored).toEqual([{ gross: debit, net, mined: true }])
     },
   )
+
+  it.each([
+    ["the tier's limit", { tier: 3n * PUBLISHED }, 3n * PUBLISHED],
+    ["all that one transaction carries, under the tier's limit", {}, CARRIED],
+    ["one message, on a sponsor that carries one", { ...PER_CALL, capacity: 1 }, NETWORK_MAX],
+    ["the published limit, with no credential", { credential: null }, PUBLISHED],
+  ])("sends what MAX takes: %s", async (_case, { tier, capacity, ...given }: Bounds, most) => {
+    const account = wallet(given)
+    if (tier) assignReads(account.session.page.chain, { oxideDeployment: () => tierAt(tier) })
+    const plan = await review(account, MAX, capacity)
+    expect(plan?.burnAtomic).toBe(most)
+    await account.send(plan!)
+    expectAsReviewed(await account.outcome(), plan!)
+  })
 })

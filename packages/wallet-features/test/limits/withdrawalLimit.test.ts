@@ -6,6 +6,7 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { formatPublicLimit } from "../../src/limits/publicLimitWords"
 import {
   assertWithinWithdrawalLimit,
+  verifiedWithdrawalLimit,
   withdrawalLimit,
   withdrawalLimitProblem,
   withdrawalMaxAtomic,
@@ -39,6 +40,62 @@ describe("withdrawalLimit", () => {
     expect(limit).toBeLessThan(TIER_LIMIT)
     expect(messageAmounts(limit, NETWORK_MAX, SHORT)).toHaveLength(SHORT)
     expect(messageAmounts(limit + 1n, NETWORK_MAX, SHORT)).toBeUndefined()
+  })
+})
+
+describe("verifiedWithdrawalLimit", () => {
+  const read = { txAmountCap: NETWORK_MAX, capacity: AMPLE, verifiedCeiling: TIER_LIMIT }
+  const one = { ...read, capacity: 1 }
+
+  it.each([
+    ["the ceiling, where the messages carry it", read, TIER_LIMIT, true],
+    ["one message's maximum", one, NETWORK_MAX, true],
+    [
+      "a low maximum that carries less than the published limit",
+      { ...one, txAmountCap: LOW_MAX },
+      LOW_MAX,
+      false,
+    ],
+    [
+      "a ceiling between cents, to the cent under it",
+      { ...read, verifiedCeiling: TIER_LIMIT + CENT - 1n },
+      TIER_LIMIT,
+      true,
+    ],
+    [
+      "a maximum between cents, to the cent under it",
+      { ...one, txAmountCap: NETWORK_MAX + DUST },
+      NETWORK_MAX,
+      true,
+    ],
+    [
+      "the published limit, for a ceiling less than a cent over it",
+      { ...read, verifiedCeiling: PUBLISHED_LIMIT + DUST },
+      PUBLISHED_LIMIT,
+      false,
+    ],
+    [
+      "the published limit, for a ceiling at it",
+      { ...read, verifiedCeiling: PUBLISHED_LIMIT },
+      PUBLISHED_LIMIT,
+      false,
+    ],
+    ["the published limit with no ceiling, whatever is unread", {}, PUBLISHED_LIMIT, false],
+    [
+      "the published limit, for a ceiling less than a cent over it, whatever is unread",
+      { verifiedCeiling: PUBLISHED_LIMIT + DUST },
+      PUBLISHED_LIMIT,
+      false,
+    ],
+  ])("is %s", (_case, reads, atomic, raised) => {
+    expect(verifiedWithdrawalLimit(reads)).toEqual({ atomic, raised })
+  })
+
+  it.each([
+    ["the network's maximum", { ...read, txAmountCap: undefined }],
+    ["the capacity", { ...read, capacity: undefined }],
+  ])("is unread under a higher ceiling until %s is read", (_case, reads) => {
+    expect(verifiedWithdrawalLimit(reads)).toBe("unread")
   })
 })
 

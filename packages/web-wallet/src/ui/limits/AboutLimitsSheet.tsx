@@ -21,6 +21,8 @@ import type {
 import { InfoButton } from "../parts/InfoButton/InfoButton"
 import { ABOUT_THIS_WAIT, SHEET_TITLE } from "@obsidion/wallet-features/limits/limitsCopy"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
+import { useVerifiedWithdrawalLimit } from "@obsidion/wallet-features/flows/useVerifiedWithdrawalLimit"
+import type { VerifiedLimit } from "@obsidion/wallet-features/limits/withdrawalLimit"
 
 /** The About limits sheet, drawn from the facts it is given. */
 export function AboutLimitsSheet({
@@ -73,6 +75,13 @@ interface WalletSheetProps {
   depositLimit?: string
 }
 
+/** What the signed-in account sets of the sheet; a visitor has neither limit nor allowance. */
+interface AccountFacts {
+  withdrawalLimit?: VerifiedLimit
+  sponsorship: SponsorshipFacts
+  onRetrySponsorship?: () => void
+}
+
 /** The product policy and the bucket `capacity` names. */
 function PolicyAndCapacitySheet({
   onClose,
@@ -81,16 +90,17 @@ function PolicyAndCapacitySheet({
   capacity = { kind: "active" },
   settlementSymbol,
   depositLimit,
+  withdrawalLimit,
   sponsorship,
   onRetrySponsorship,
-}: WalletSheetProps & { sponsorship: SponsorshipFacts; onRetrySponsorship?: () => void }) {
+}: WalletSheetProps & AccountFacts) {
   const session = useSession()
   const depositTokens = useDepositTokens(session)
   const symbol = settlementSymbol ?? depositTokens?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
   // An unresolved source reads no store.
   const shared = useAboutLimitsCapacity(useSession(), capacity || { kind: "unresolved" }, symbol)
   const facts: AboutLimitsFacts = {
-    product: productLimitFacts(depositLimit),
+    product: productLimitFacts(depositLimit, withdrawalLimit),
     capacity: capacity ? shared.facts : undefined,
     sponsorship,
   }
@@ -107,12 +117,15 @@ function PolicyAndCapacitySheet({
   )
 }
 
-/** Adds the signed-in account's allowance, which needs the account context. */
+/** Adds the signed-in account's allowance and withdrawal limit, which need the account context. */
 function AccountAboutLimitsSheet(props: WalletSheetProps) {
-  const { snapshot, refresh } = useSponsoredAllowance(useSession())
+  const session = useSession()
+  const { snapshot, refresh } = useSponsoredAllowance(session)
+  const { limit } = useVerifiedWithdrawalLimit(session)
   return (
     <PolicyAndCapacitySheet
       {...props}
+      withdrawalLimit={limit}
       sponsorship={sponsorshipFacts(snapshot)}
       onRetrySponsorship={refresh}
     />
