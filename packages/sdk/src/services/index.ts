@@ -56,7 +56,14 @@ export type {
   SwappedStablecoinPayout,
   WithdrawalDeployment,
   WithdrawalOptions,
+  WithdrawalSettlement,
 } from "./withdrawal/plainWithdrawal.js"
+export {
+  WithdrawalCapacityError,
+  WithdrawalPayoutError,
+  sponsoredWithdrawalCapacity,
+  type WithdrawalMessage,
+} from "./withdrawal/sponsoredWithdrawal.js"
 export * from "./migration/metadataMigrationContext.js"
 export * from "./token/depositReceipt.js"
 export * from "./migration/migrationDeposit.js"
