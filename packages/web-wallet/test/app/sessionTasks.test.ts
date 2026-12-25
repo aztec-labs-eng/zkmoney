@@ -120,6 +120,7 @@ describe("an account session's tasks", () => {
       "reorg",
       "operationsSettle",
       "interruptedSweep",
+      "withdrawalOutcomes",
       "xmtpStream",
       "xmtpProbe",
       "xmtpSweep",
@@ -151,6 +152,11 @@ describe("an account session's tasks", () => {
       "incomingRequestTrim",
       "ensContactNames",
     ])
+  })
+
+  it("read a visitor's withdrawals again too, whose links pay out to Ethereum", () => {
+    const visitor = { account: null, token: null }
+    expect(open([], visitor).listed).toContain("withdrawalOutcomes")
   })
 
   it("build the SIPA parts with no request but the page's manifest while no SIPA Task is listed", async () => {

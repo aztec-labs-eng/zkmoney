@@ -1,7 +1,10 @@
 // Every wallet withdrawal settles into its deployment's PlainWithdrawalExecutor: the executor takes its fee, pays the
 // relayer tip named in the user payload and forwards the rest to the payload's recipient.
 import type { EthAddress } from "@aztec-labs/foundation/eth-address"
-import type { WithdrawOperation } from "@oxide/oxide-client/l2_operations.js"
+import {
+  type WithdrawOperation,
+  withdrawalsOfOperation,
+} from "@oxide/oxide-client/l2_operations.js"
 import {
   buildRecoveryData,
   buildSimulationFinalizationData,
@@ -53,14 +56,12 @@ export function withdrawalRecoveryChunks(op: WithdrawOperation): number {
   return chunkRecoveryData(data!).length
 }
 
-/** The withdrawals a batch declares, in the order the token emits them: its withdraw operations and
- *  the withdrawals nested in its outer calls. */
+/** The withdrawals a batch declares, in the order the token emits them: those of its token operations
+ *  and those nested in its outer calls. */
 export function declaredWithdrawals(operations: Operation[]): WithdrawOperation[] {
-  return operations.flatMap((op) => {
-    if (op.kind === "withdraw") return [op]
-    if (op.kind === "outerCall") return op.withdrawals ?? []
-    return []
-  })
+  return operations.flatMap((op) =>
+    op.kind === "outerCall" ? op.withdrawals ?? [] : withdrawalsOfOperation(op),
+  )
 }
 
 /**

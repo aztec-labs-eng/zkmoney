@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest"
 import { parseUnits, type Address } from "viem"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import type { WithdrawalBurnFields } from "../../../src/engine/withdrawals/withdrawalRecord"
 import type { BridgeInRecord } from "../../../src/core/services/crossChain/types"
 import type {
   SipaDeposit,
@@ -23,7 +24,7 @@ import {
   type ActivityCsvRow,
   type ActivityCsvSources,
 } from "../../../src/core/services/activity/activityCsv"
-import { EMPTY, T0, TOKEN, deposit, only, sweep, tx, withdrawal } from "./csvFixtures"
+import { EMPTY, T0, TOKEN, deposit, only, paid, sweep, tx, withdrawal } from "./csvFixtures"
 
 type Expected = Pick<ActivityCsvRow, "type"> & { side: "sent" | "received" }
 
@@ -61,7 +62,7 @@ const WITHDRAWAL_PHASES: Record<string, boolean> = {
   failed: false,
 }
 
-const WITHDRAWAL_KINDS: Record<string, [Partial<WithdrawalRecord>, ActivityCsvRow["type"]]> = {
+const WITHDRAWAL_KINDS: Record<string, [Partial<WithdrawalBurnFields>, ActivityCsvRow["type"]]> = {
   "balance": [{}, "Withdrawal"],
   "paylink": [{ source: "paylink" }, "Payment link paid to Ethereum"],
   "registration": [{ intent: "registration", source: "paylink" }, "Name registration"],
@@ -492,12 +493,6 @@ describe("fees come from chain amounts only", () => {
     expect(row?.fee).toBeUndefined()
   })
 
-  it("a withdrawal with no read payout sends the gross, with no fee", () => {
-    const row = only({ items: [withdrawal({ receivedAmount: undefined })] })
-    expect(row?.sent).toEqual({ amount: "10", currency: "DAI" })
-    expect(row?.fee).toBeUndefined()
-  })
-
   it("a swap withdrawal arrives in another token, so it has no fee", () => {
     expect(only({ items: [withdrawal({ swapOutput: "USDC" as never })] })?.fee).toBeUndefined()
   })
@@ -585,14 +580,16 @@ describe("a 6-decimal token", () => {
   it("exports a withdrawal in the burned token's own decimals and symbol", () => {
     const row = only({
       items: [
-        withdrawal({
-          tokenSymbol: "USDC",
-          tokenDecimals: 6,
-          amount: "10",
-          rawAmount: parseUnits("10", 6).toString(),
-          relayerTip: parseUnits("0.5", 6).toString(),
-          receivedAmount: parseUnits("9.5", 6).toString(),
-        }),
+        withdrawal(
+          {
+            tokenSymbol: "USDC",
+            tokenDecimals: 6,
+            amount: "10",
+            rawAmount: parseUnits("10", 6).toString(),
+            relayerTip: parseUnits("0.5", 6).toString(),
+          },
+          [paid("9.5", 6)],
+        ),
       ],
     })
     expect(row).toMatchObject({

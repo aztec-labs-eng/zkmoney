@@ -317,7 +317,7 @@ describe("previousAccountScan task", () => {
     const built: string[] = []
     const links: string[] = []
     const steps: string[] = []
-    const complete = { next: true, links: true, burns: true }
+    const complete = { next: true, links: true, burns: true, burnsLeft: false }
     const token = later<TokenService>("token")
     const h = sessions(startRuntime, milestones)
     h.tasks.push(
@@ -346,6 +346,7 @@ describe("previousAccountScan task", () => {
         burns: async (_ready, address) => {
           steps.push(`burns:${address}`)
           if (!complete.burns) throw new WalletError("scan.incomplete")
+          return !complete.burnsLeft
         },
         now: () => Date.now(),
       }),
@@ -444,6 +445,18 @@ describe("previousAccountScan task", () => {
       expect(steps.filter((s) => s.startsWith(short))).toHaveLength(3)
     },
   )
+
+  it("files the transfers past a burn still to come, and runs again after a minute for it", async () => {
+    const { passes, complete } = start(() => "0xprev")
+    complete.burnsLeft = true
+    await flush()
+    expect(passes).toHaveLength(1)
+    complete.burnsLeft = false
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(passes).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(passes).toHaveLength(2)
+  })
 
   it("scans again at once over a replaced token, with a scanner built on it", async () => {
     const { passes, built, token } = start(() => "0xprev")

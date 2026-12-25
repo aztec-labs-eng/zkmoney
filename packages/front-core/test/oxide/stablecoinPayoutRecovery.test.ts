@@ -8,9 +8,15 @@ import { stablecoinUserPayload } from "@obsidion/sdk"
 import { bytesToHex, getAddress, type Address, type Hex } from "viem"
 import { openDatabase } from "../../src/engine/store/database"
 import { memoryBackend } from "../../src/engine/store/memoryBackend"
+import { burnSeen, type BurnSeen } from "../../src/engine/withdrawals/withdrawalMessageEvents"
 import { createWithdrawals } from "../../src/engine/withdrawals/withdrawals"
-import { runStablecoinPayoutRecovery } from "../../src/oxide/stablecoinPayoutRecovery"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../src/engine/withdrawals/withdrawalRecord"
+import type { WithdrawalEvent } from "../../src/engine/withdrawals/withdrawalTransition"
+import { runStablecoinPayoutRecovery } from "../../src/oxide/stablecoinPayoutRecovery"
 
 const EXECUTOR = getAddress(`0x${"5c".repeat(20)}`)
 const ACCOUNT = getAddress(`0x${"ac".repeat(20)}`)
@@ -45,10 +51,13 @@ const release: WithdrawArgs = {
   teeSignature: "0x",
 }
 
+const { withdrawalId } = release
+
 async function seeded() {
-  const store = createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() })
+  const db = openDatabase(memoryBackend())
+  const store = createWithdrawals({ db, now: () => Date.now() })
   await store.ready
-  await store.create({
+  const seed = withdrawalRecord({
     localId: "w1",
     networkId: "0xnet",
     recipient: RECIPIENT,
@@ -63,15 +72,16 @@ async function seeded() {
       executor: EXECUTOR,
     },
     stablecoinPayout: { output: "USDC", minOut: "9", nonce: payout.nonce },
-  } as WithdrawalRecord)
+  } as WithdrawalBurnFields)
+  await store.create(seed)
   await store.apply("w1", { type: "mined", l2TxHash: L2TX, blockNumber: 5 })
-  return store
+  return { ...store, db }
 }
 
 function deps(
   store: Awaited<ReturnType<typeof seeded>>,
   account: Address,
-  { signAccount = async () => "0x01" as Hex, lands = true } = {},
+  { signAccount = async () => "0x01" as Hex, waitForReceipt = async () => true } = {},
 ) {
   const sent: Hex[] = []
   return {
@@ -90,8 +100,9 @@ function deps(
             sent.push(data)
             return RECOVERY_TX
           },
-          waitForReceipt: async () => lands,
+          waitForReceipt,
         },
+        db: store.db,
         store,
       }),
   }
@@ -101,12 +112,47 @@ describe("runStablecoinPayoutRecovery", () => {
   it("sends the account's recovery and records the payout recovered to the target", async () => {
     const store = await seeded()
     const { run } = deps(store, ACCOUNT)
+    const seen: WithdrawalRecord[] = []
+    store.list.subscribe(() => void seen.push(...store.list.get().records))
     expect(await run()).toBe(RECOVERY_TX)
-    expect(await store.get(L2TX)).toMatchObject({
+    const recovered = {
       phase: "recovered",
       recoveryTxHash: RECOVERY_TX,
       recoveryTarget: TARGET,
-    })
+      messages: [{ released: true }],
+    }
+    expect(await store.get(L2TX)).toMatchObject(recovered)
+    // A crash between the release and the recovery would leave the first alone.
+    expect(seen.find((r) => r.messages[0].released)).toMatchObject(recovered)
+  })
+
+  it.each<[string, (seen: BurnSeen) => WithdrawalEvent[]]>([
+    ["a reorg took its burn back", () => [{ type: "demoted" }]],
+    [
+      "the tracker settled it",
+      (seen) => [
+        { type: "bound", identities: [{ withdrawalId }], ...seen },
+        { type: "patch", fields: { phase: "finalizing_l1" } },
+        { type: "messageReleased", withdrawalId, ...seen },
+        {
+          type: "settled",
+          spent: [{ withdrawalId, outcome: { kind: "unknown" } }],
+          fields: { phase: "done" },
+          ...seen,
+        },
+      ],
+    ],
+  ])("leaves a record alone once %s while its receipt was awaited", async (_, events) => {
+    const store = await seeded()
+    let moved: WithdrawalRecord | undefined
+    const waitForReceipt = async () => {
+      for (const event of events(burnSeen((await store.get(L2TX))!)))
+        moved = await store.apply(L2TX, event)
+      return true
+    }
+    expect(await deps(store, ACCOUNT, { waitForReceipt }).run()).toBe(RECOVERY_TX)
+    expect(moved).toBeDefined()
+    expect(await store.get(L2TX)).toEqual(moved)
   })
 
   it("refuses an account the payout's commitment does not open, before anything is sent", async () => {
@@ -133,7 +179,7 @@ describe("runStablecoinPayoutRecovery", () => {
   it("leaves the record alone when the transaction reverts", async () => {
     const store = await seeded()
     const before = await store.get(L2TX)
-    const { run, sent } = deps(store, ACCOUNT, { lands: false })
+    const { run, sent } = deps(store, ACCOUNT, { waitForReceipt: async () => false })
     await expect(run()).rejects.toMatchObject({ code: "tx.failed" })
     expect(sent).toHaveLength(1)
     expect(await store.get(L2TX)).toEqual(before)

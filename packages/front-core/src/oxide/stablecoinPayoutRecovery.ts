@@ -11,7 +11,10 @@ import { buildStablecoinWithdrawalRecoverCall, type SwapRecovery } from "@obsidi
 import { hexToBytes, type Address, type Hex } from "viem"
 import { logger } from "../utils/logger"
 import { WalletError } from "../engine/errors"
+import type { Database } from "../engine/store/database"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
+import { withdrawalMessageFacts } from "../engine/withdrawals/withdrawalMessage"
+import { burnSeen } from "../engine/withdrawals/withdrawalMessageEvents"
 import type { Withdrawals } from "../engine/withdrawals/withdrawals"
 import { SWAP_ESCROW_RECOVERY_DEADLINE_S, type SwapEscrowExitChannel } from "./swapEscrowRecovery"
 
@@ -29,6 +32,8 @@ export interface StablecoinPayoutRecoveryDeps {
   /** Latest L1 block timestamp in seconds: the executor checks the deadline against `block.timestamp`. */
   chainNow: () => Promise<bigint>
   channel: SwapEscrowExitChannel
+  /** The database `store` is in. */
+  db: Database
   store: Pick<Withdrawals, "apply">
 }
 
@@ -64,14 +69,20 @@ export async function runStablecoinPayoutRecovery(
   if (!(await deps.channel.waitForReceipt(hash))) {
     throw new WalletError("tx.failed", `recovery transaction ${hash} reverted`)
   }
-  await deps.store.apply(record.l2TxHash ?? record.localId, {
-    type: "patch",
-    fields: {
-      phase: "recovered",
-      recoveryTxHash: hash,
-      recoveryTarget: deps.target,
-      reorgEpoch: record.reorgEpoch,
-    },
+  const key = record.l2TxHash ?? record.localId
+  const { withdrawalId } = withdrawalMessageFacts(record)
+  const released = { type: "messageReleased", withdrawalId, ...burnSeen(record) } as const
+  const fields = {
+    phase: "recovered",
+    recoveryTxHash: hash,
+    recoveryTarget: deps.target,
+    reorgEpoch: record.reorgEpoch,
+  } as const
+  // The receipt says both, so they commit together. Only a record settled meanwhile refuses the
+  // second, and its message is released already.
+  await deps.db.write(async (w) => {
+    if (await deps.store.apply(key, released, w))
+      await deps.store.apply(key, { type: "patch", fields }, w)
   })
   return hash
 }

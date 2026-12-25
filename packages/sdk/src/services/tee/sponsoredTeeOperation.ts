@@ -46,7 +46,6 @@ import {
   type ClassWitnessInput,
 } from "../../feePaymentMethod/index.js"
 import {
-  encodeFinalizationRequests,
   assertTeeBatchWithdrawals,
   buildTeeBatchCalls,
   dedupeByAddressString,
@@ -267,7 +266,7 @@ export async function buildSponsoredTeeOperation(
     return {
       payload: finalizedPayload,
       gasDelta: signed.gasDelta,
-      finalizationRequests: encodeFinalizationRequests(signed.finalizationData),
+      withdrawals: signed.withdrawals,
       verifyProven: signed.verifyProven,
     }
   }

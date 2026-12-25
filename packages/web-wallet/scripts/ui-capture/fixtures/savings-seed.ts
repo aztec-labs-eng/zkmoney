@@ -25,6 +25,7 @@ import {
   skyEscrowRoutes,
   vaultSwapTargets,
   WalletError,
+  withdrawalRecord,
   type BuiltMove,
   type MoveDirection,
   type MoveQuote,
@@ -576,8 +577,8 @@ export async function seedSavings(session: Session, fixture: SavingsFixture): Pr
     line: FixtureLine,
     startTime: number,
     phase: "finalizing_l1" | "done" = "finalizing_l1",
-  ) =>
-    withdrawals.create({
+  ) => {
+    const burn = withdrawalRecord({
       localId: built.withdrawalLocalId!,
       networkId: ROLLUP,
       recipient: line === SKY ? FACTORY : line.portal,
@@ -593,6 +594,8 @@ export async function seedSavings(session: Session, fixture: SavingsFixture): Pr
       l2TxHash: TX_HASH as Hex,
       blockNumber: 4212,
     })
+    return withdrawals.create(burn)
+  }
   const fees = DEMO_WITHDRAWAL_FEE + TIPS
   for (const [index, line] of held.entries()) {
     const cost = (line.cost * UNIT) / 10n ** BigInt(line.assetDecimals ?? 18)

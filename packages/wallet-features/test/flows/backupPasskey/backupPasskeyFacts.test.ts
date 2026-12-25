@@ -1,7 +1,9 @@
 // @vitest-environment node
 import {
   planPreauthorizedMoves,
+  withdrawalRecord,
   type MoveRecord,
+  type WithdrawalBurnFields,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
 import type { FundingAmount, SpendShape } from "@obsidion/sdk"
@@ -150,7 +152,7 @@ describe("savingsMoving", () => {
   // The burn's hash in another case than the move's copy of it.
   const l2TxHash = "0xAB" as WithdrawalRecord["l2TxHash"]
   const burn = (phase: WithdrawalRecord["phase"]) =>
-    ({ localId: "w1", l2TxHash, phase } as WithdrawalRecord)
+    withdrawalRecord({ localId: "w1", l2TxHash, phase } as WithdrawalBurnFields)
 
   it.each([
     ["Sky", { skyMove: { direction: "in" } }],

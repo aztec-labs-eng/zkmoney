@@ -19,6 +19,10 @@ import { acrossEscrow } from "./acrossEscrowLeg"
 import { skyEscrow } from "./skyEscrowLeg"
 import { swapEscrow } from "./swapEscrowLeg"
 import type { WithdrawalRecord } from "./types"
+import {
+  withdrawalMessageFacts,
+  type WithdrawalMessageFields,
+} from "../../../engine/withdrawals/withdrawalMessage"
 
 interface EscrowLegBase {
   factory: Address
@@ -98,10 +102,8 @@ export function escrowRunPayee(leg: EscrowLeg): Address {
 }
 
 /** Where the record's release logged, when the tracker has read it. */
-export function escrowRelease(
-  record: Pick<WithdrawalRecord, "releasedIn">,
-): L1LogPosition | undefined {
-  const at = record.releasedIn
+export function escrowRelease(record: WithdrawalMessageFields): L1LogPosition | undefined {
+  const at = withdrawalMessageFacts(record).releasedIn
   return at && { blockNumber: BigInt(at.blockNumber), logIndex: at.logIndex }
 }
 

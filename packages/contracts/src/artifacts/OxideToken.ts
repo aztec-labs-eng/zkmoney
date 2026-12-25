@@ -139,6 +139,9 @@ export class OxideTokenContract extends ContractBase {
 
     /** withdraw(from: struct, executor: struct, user_payload_hash: field, amount: integer, prover_tip: integer, authwit_nonce: field) */
     withdraw: ((from: AztecAddressLike, executor: EthAddressLike, user_payload_hash: FieldLike, amount: (bigint | number), prover_tip: (bigint | number), authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** withdraw_batch(from: struct, executor: struct, user_payload_hash: field, amounts: array, prover_tips: array, authwit_nonce: field) */
+    withdraw_batch: ((from: AztecAddressLike, executor: EthAddressLike, user_payload_hash: FieldLike, amounts: (bigint | number)[], prover_tips: (bigint | number)[], authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
   };
 
   
