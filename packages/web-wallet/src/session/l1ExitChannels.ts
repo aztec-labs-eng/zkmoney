@@ -32,9 +32,11 @@ function receiptWait(
     const receipt = await client.waitForTransactionReceipt({
       hash,
       pollingInterval: opts.pace.foreignMs(L1_RECEIPT_POLL_MS),
-      onReplaced: ({ reason }) => {
-        if (reason !== "repriced") onReplaced?.()
-      },
+      onReplaced:
+        onReplaced &&
+        (({ reason }) => {
+          if (reason !== "repriced") onReplaced()
+        }),
     })
     return receipt.status === "success"
   }
