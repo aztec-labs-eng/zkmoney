@@ -77,9 +77,12 @@ export async function readWithdrawalSettlement(
   options: WithdrawalOptions,
 ): Promise<WithdrawalSettlement> {
   const { stablecoin, swap, escrow, multiStep } = options
-  if (!stablecoin || isSwappedPayout(stablecoin) || swap || escrow || multiStep) {
-    throw new WithdrawalPayoutError()
-  }
+  const paysOnlyDai =
+    stablecoin?.route === "DAI" &&
+    !isSwappedPayout(stablecoin) &&
+    // The type admits a gas share with no recovery.
+    !("daiForGas" in stablecoin && stablecoin.daiForGas)
+  if (!paysOnlyDai || swap || escrow || multiStep) throw new WithdrawalPayoutError()
   const tuple = await sourceDeployment(service, token, options)
   return readStablecoinSettlement(wallet, service, tuple, options.l1)
 }
