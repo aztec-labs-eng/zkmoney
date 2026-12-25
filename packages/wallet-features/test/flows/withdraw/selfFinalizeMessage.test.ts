@@ -1,0 +1,251 @@
+/**
+ * The user releases one message of a withdrawal from their own L1 wallet: the exit freezes it as it
+ * opens, and what became of the submission is kept on it, so a wallet that opens again knows
+ * whether to offer the release again.
+ */
+import { formatUnits, type Address, type Hex } from "viem"
+import { describe, expect, it } from "vitest"
+import {
+  burnSeen,
+  canSelfFinalizeWithdrawal,
+  createWithdrawals,
+  memoryBackend,
+  openDatabase,
+  releaseTarget,
+  withdrawalRecord,
+  WITHDRAWAL_DELAYED_THRESHOLD_MS,
+  type HelperPageChannelParams,
+  type L1ExitChannel,
+  type ManualRelease,
+  type ReleaseTarget,
+  type WithdrawalRecord,
+} from "@obsidion/front-core/headless"
+import { selfFinalize, type SelfFinalizeOptions } from "../../../src/flows/withdraw/selfFinalize"
+
+const hash = (byte: string) => `0x${byte.repeat(32)}` as Hex
+const address = (byte: string) => `0x${byte.repeat(20)}` as Address
+const [BURN, ID_1, ID_2, SENT, RETRY] = ["0a", "1d", "2d", "5e", "5f"].map(hash)
+const [PORTAL, EXECUTOR, RECIPIENT] = ["cc", "e1", "dd"].map(address)
+const NOW = 10_000_000_000
+const DECIMALS = 2
+/** What each message takes, raw. */
+const AMOUNTS: Record<Hex, string> = { [ID_1]: "300", [ID_2]: "450" }
+const inTokens = (raw: bigint | string) => formatUnits(BigInt(raw), DECIMALS)
+
+/** A burn of `ids` past its delay, over a chain and an L1 wallet a test moves. */
+async function burnOf(ids: readonly Hex[]) {
+  const backend = memoryBackend()
+  const l1 = {
+    /** The messages the portal reads released. */
+    spent: new Set<Hex>(),
+    /** What the wallet was asked to send. */
+    sent: [] as Hex[],
+    hashes: [SENT, RETRY],
+    /** The wait for what the wallet sent. */
+    receipt: (async () => true) as L1ExitChannel["waitForReceipt"],
+    /** The summary the user signs under. */
+    summary: undefined as HelperPageChannelParams["display"] | undefined,
+    /** The message the call that comes back releases. */
+    built: (target: ReleaseTarget) => target.withdrawalId!,
+  }
+  const open = async () => {
+    const store = createWithdrawals({ db: openDatabase(backend), now: () => NOW })
+    await store.all()
+    const page = {
+      config: { l1ChainId: 1 },
+      platform: {
+        l1: {
+          viaHelperPage: () => true,
+          helperPageChannel: ({ destination, display }: HelperPageChannelParams) => {
+            l1.summary = display
+            return {
+              target: destination,
+              sendTransaction: async (_to: Address, data: Hex) => {
+                l1.sent.push(data)
+                return l1.hashes[l1.sent.length - 1]
+              },
+              waitForReceipt: (...args: Parameters<L1ExitChannel["waitForReceipt"]>) =>
+                l1.receipt(...args),
+            }
+          },
+        },
+      },
+      chain: {
+        l1Client: () => ({
+          readContract: async ({ args: [id] }: { args: [Hex] }) => l1.spent.has(id),
+        }),
+      },
+    }
+    const session = { withdrawals: store, page } as unknown as SelfFinalizeOptions["session"]
+    const record = async () => (await store.get("w1"))!
+    return {
+      store,
+      record,
+      /** The exit as it opens: confirming it releases the message it froze. */
+      exit: async () => {
+        const burn = await record()
+        const target = releaseTarget(burn)
+        const confirm = () =>
+          selfFinalize(burn, target, null, {
+            session,
+            stubBuilder: async (to, frozen) => async () => {
+              const withdrawalId = l1.built(frozen)
+              return { to, data: withdrawalId, withdrawalId }
+            },
+          })
+        return { target, confirm }
+      },
+      /** L1's release of `withdrawalId`, as the tracker saves it. */
+      released: async (withdrawalId: Hex) => {
+        l1.spent.add(withdrawalId)
+        const seen = burnSeen(await record())
+        await store.apply("w1", { type: "messageReleased", withdrawalId, ...seen })
+      },
+    }
+  }
+  const wallet = await open()
+  const total = inTokens(ids.reduce((sum, id) => sum + BigInt(AMOUNTS[id]), 0n))
+  const record: WithdrawalRecord = {
+    ...withdrawalRecord({
+      localId: "w1",
+      networkId: "0xnet",
+      phase: "finalizing_l1",
+      phaseEnteredAt: NOW - WITHDRAWAL_DELAYED_THRESHOLD_MS,
+      l2TxHash: BURN,
+      recipient: RECIPIENT,
+      recipientProvenance: "saved-recipient",
+      amount: total,
+      tokenSymbol: "DAI",
+      tokenDecimals: DECIMALS,
+      startTime: 1_000,
+      deployment: { portal: PORTAL, l2Token: hash("0b"), executor: EXECUTOR },
+    }),
+    messages: ids.map((withdrawalId) => ({
+      withdrawalId,
+      amount: AMOUNTS[withdrawalId],
+      released: false,
+    })),
+  }
+  await wallet.store.create({ ...record, networkId: "0xnet" })
+  return { ...wallet, l1, open, total }
+}
+
+const offered = async ({ record }: { record: () => Promise<WithdrawalRecord> }) =>
+  canSelfFinalizeWithdrawal(await record(), NOW)
+
+describe("releasing one message of a withdrawal by hand", () => {
+  it("names that message's amount to the user who signs, and offers the next after it", async () => {
+    const wallet = await burnOf([ID_1, ID_2])
+    const { l1, total } = wallet
+    for (const id of [ID_1, ID_2]) {
+      await (await wallet.exit()).confirm()
+      const { Amount } = Object.fromEntries(l1.summary!.lines)
+      expect(Amount).toContain(inTokens(AMOUNTS[id]))
+      expect(Amount).not.toContain(total)
+      expect(l1.sent.at(-1)).toBe(id)
+    }
+    expect(await offered(wallet)).toBe(false)
+  })
+
+  it("stays on the message it opened on once a relayer releases that one", async () => {
+    const wallet = await burnOf([ID_1, ID_2])
+    const { confirm } = await wallet.exit()
+    await wallet.released(ID_1)
+    await expect(confirm()).rejects.toMatchObject({ code: "withdraw.alreadyReleased" })
+    expect(wallet.l1.sent).toEqual([])
+    expect((await wallet.exit()).target?.withdrawalId).toBe(ID_2)
+  })
+
+  it("refuses a call built for another message before the wallet is asked to sign it", async () => {
+    const wallet = await burnOf([ID_1, ID_2])
+    const before = await wallet.record()
+    wallet.l1.built = () => ID_2
+    await expect((await wallet.exit()).confirm()).rejects.toMatchObject({ code: "invariant" })
+    expect(wallet.l1.sent).toEqual([])
+    expect(await wallet.record()).toEqual(before)
+  })
+})
+
+describe.each([
+  ["one message", [ID_1]],
+  ["several messages, the others released", [ID_1, ID_2]],
+])("a release of a burn of %s", (_, ids) => {
+  /** The wallet with only the first message left to release. */
+  const lastOf = async () => {
+    const wallet = await burnOf(ids)
+    for (const id of ids.slice(1)) await wallet.released(id)
+    return wallet
+  }
+
+  /** How a wait for the receipt goes; `closeTab` where no answer ever comes. */
+  type Receipt = (closeTab: () => void, onReplaced: () => void) => Promise<boolean>
+  it.each<[string, ManualRelease["state"], Receipt]>([
+    [
+      "has no receipt when the tab closes",
+      "pending",
+      (closeTab) => {
+        closeTab()
+        return new Promise(() => {})
+      },
+    ],
+    ["reverts", "failed", async () => false],
+    [
+      "the wallet replaces with another call",
+      "pending",
+      async (_closeTab, onReplaced) => {
+        onReplaced()
+        return true
+      },
+    ],
+    ["times out", "pending", () => Promise.reject(new Error("timed out"))],
+  ])("that %s is offered again after a restart, unless L1 shows it", async (_, state, receipt) => {
+    const { l1, open, exit } = await lastOf()
+    const { confirm } = await exit()
+    const closed = new Promise<void>((closeTab) => {
+      l1.receipt = (_hash, onReplaced) => receipt(closeTab, onReplaced!)
+    })
+    // Not `rejects`: vitest would wait for the run a closed tab never ends.
+    const ended = confirm().catch((error: unknown) => error)
+    expect(await Promise.race([closed, ended])).not.toBe(SENT)
+
+    const reopened = await open()
+    expect((await reopened.record()).messages[0].manualRelease).toEqual({ hash: SENT, state })
+    expect(await offered(reopened)).toBe(true)
+
+    l1.spent.add(ID_1)
+    const again = await reopened.exit()
+    await expect(again.confirm()).rejects.toMatchObject({ code: "withdraw.alreadyReleased" })
+    expect(l1.sent).toEqual([ID_1])
+
+    l1.spent.delete(ID_1)
+    l1.receipt = async () => true
+    await again.confirm()
+    expect((await reopened.record()).messages[0].manualRelease).toEqual({
+      hash: RETRY,
+      state: "succeeded",
+    })
+    expect(await offered(reopened)).toBe(false)
+  })
+
+  it.each([
+    ["before its receipt", true],
+    ["after its receipt", false],
+  ])("that a relayer beats ends with the relayer's, read %s", async (_, before) => {
+    const wallet = await lastOf()
+    const { l1, released, record } = wallet
+    l1.receipt = async () => {
+      l1.spent.add(ID_1)
+      if (before) await released(ID_1)
+      return false
+    }
+    await expect((await wallet.exit()).confirm()).rejects.toMatchObject({
+      code: "withdraw.alreadyReleased",
+    })
+    if (!before) await released(ID_1)
+    expect((await record()).messages[0]).toMatchObject({
+      released: true,
+      manualRelease: { hash: SENT, state: "failed" },
+    })
+    expect(await offered(wallet)).toBe(false)
+  })
+})

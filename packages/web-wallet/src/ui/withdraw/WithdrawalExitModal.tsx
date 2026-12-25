@@ -1,15 +1,19 @@
 /**
- * The one exit from a withdrawal the relayer has not released: submit its release yourself.
+ * The one exit from a withdrawal the relayer has not released: submit its release yourself, for the
+ * message the sheet opened on.
  *
  * The node and the TEE signer come from React context, which is why `selfFinalize` takes them as
  * an argument.
  */
+import { useState } from "react"
 import { displayTokenSymbol } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { RegisteredTeeSigner } from "@obsidion/sdk"
 import type { Address } from "viem"
 import {
+  releaseTarget,
   withdrawalRecipients,
+  type ReleaseTarget,
   type WithdrawalRecord,
   NO_SERVICE,
   serviceStatus,
@@ -41,9 +45,10 @@ import copy from "@obsidion/wallet-features/withdraw/WithdrawalExitModal.copy"
 async function demoFinalizationStub(
   demo: Pick<DemoMode, "active">,
   portal: Address,
+  target: ReleaseTarget,
 ): Promise<FinalizationBuilder | undefined> {
   if (!import.meta.env.DEV || !demo.active()) return undefined
-  return (await import("../../dev/demoFinalization")).demoFinalizationBuilder(portal)
+  return (await import("../../dev/demoFinalization")).demoFinalizationBuilder(portal, target)
 }
 
 export function WithdrawalExitModal({
@@ -57,7 +62,9 @@ export function WithdrawalExitModal({
   onClose: () => void
 }) {
   const analytics = useAnalytics()
-  const amount = `${record.amount} ${displayTokenSymbol(record.tokenSymbol)}`
+  // Fixed while the sheet is open: what the user reads here is what they sign for.
+  const [target] = useState(() => releaseTarget(record))
+  const amount = `${target?.amount ?? record.amount} ${displayTokenSymbol(record.tokenSymbol)}`
   const recipient = record.recipientAlias ?? truncateMiddle(record.recipient, 12)
   const { release, viaEscrow } = withdrawalRecipients(record)
   const swap = viaEscrow ? record.swapOutput : undefined
@@ -107,16 +114,18 @@ export function WithdrawalExitModal({
         const wallet = await finalizeWalletFor(
           session,
           record,
+          target,
           { wallet: walletBuilt, account: unlocked, signer: signerBuilt },
           own,
         )
-        return await selfFinalize(record, wallet, {
+        return await selfFinalize(record, target, wallet, {
           tuple: own?.tuple,
           session,
           from,
           onHelperOpened,
           onStage,
-          stubBuilder: (portal) => demoFinalizationStub(session.page.demo, portal),
+          stubBuilder: (portal, message) =>
+            demoFinalizationStub(session.page.demo, portal, message),
         })
       }}
       // Timing only — the recipient is as identifying as the withdrawal itself.

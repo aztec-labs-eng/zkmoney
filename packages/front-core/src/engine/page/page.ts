@@ -762,8 +762,11 @@ export interface L1ExitChannel {
   /** Receives the recovered funds, the deposit fee on a self-sweep, or a finalize's relayer tip. */
   target: Address
   sendTransaction: (to: Address, data: Hex) => Promise<Hex>
-  /** False on a reverted transaction. */
-  waitForReceipt: (hash: Hex) => Promise<boolean>
+  /**
+   * False on a reverted transaction. Where the wallet sent another call in its place, the answer is
+   * that call's, and `onReplaced` runs before it. The same call at another gas price is no other.
+   */
+  waitForReceipt: (hash: Hex, onReplaced?: () => void) => Promise<boolean>
 }
 
 /** What a helper page shows and pays: the front's other way to put a transaction on L1. */

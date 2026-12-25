@@ -1,7 +1,7 @@
 import { escrowLeg, isBridgeRefund } from "../../core/services/bridge/escrowLeg"
 import { WITHDRAWAL_TERMINAL_PHASES, type WithdrawalRecord } from "../../core/services/bridge/types"
 import { withdrawalOutput } from "../../core/services/bridge/withdrawalAmounts"
-import { withdrawalMessageFacts } from "./withdrawalMessage"
+import { withdrawalMessages, type WithdrawalMessage } from "./withdrawalMessage"
 import {
   canRecoverStablecoinPayout,
   canSelfExecuteSwap,
@@ -30,12 +30,15 @@ export interface WithdrawalWait {
   bridgeRefund: boolean
   /** The record holds the leg a recovery needs. */
   recoverable: boolean
-  /** The user sent the release themselves. */
+  /** All it waits for is a release the user sent, whose receipt says it succeeded. */
   releaseSent: boolean
 }
 
+const sentByUser = (message: WithdrawalMessage) => message.manualRelease?.state === "succeeded"
+
 /** `now` is the page clock's time, ms epoch, which each read's deadline is measured against. */
 export function withdrawalWait(record: WithdrawalRecord, now: number): WithdrawalWait {
+  const messages = withdrawalMessages(record)
   return {
     selfFinalize: canSelfFinalizeWithdrawal(record, now),
     recoverStablecoin: canRecoverStablecoinPayout(record, now),
@@ -45,6 +48,6 @@ export function withdrawalWait(record: WithdrawalRecord, now: number): Withdrawa
     output: withdrawalOutput(record),
     bridgeRefund: isBridgeRefund(record),
     recoverable: !!escrowLeg(record),
-    releaseSent: !!withdrawalMessageFacts(record).finalizeTxHash,
+    releaseSent: messages.some(sentByUser) && messages.every((m) => m.released || sentByUser(m)),
   }
 }

@@ -22,6 +22,24 @@ import { submitViaDesktopBridge } from "../platform/desktopBridge"
 import { getL1Clients } from "./l1Wallet"
 import copy from "./l1ExitChannels.copy"
 
+/** How an exit channel waits for a receipt, polling `client`. */
+function receiptWait(
+  client: PublicClient,
+  opts: { pace: Pick<Pace, "foreignMs">; onStage?: (stage: L1ExitStage) => void },
+): L1ExitChannel["waitForReceipt"] {
+  return async (hash, onReplaced) => {
+    opts.onStage?.("confirming")
+    const receipt = await client.waitForTransactionReceipt({
+      hash,
+      pollingInterval: opts.pace.foreignMs(L1_RECEIPT_POLL_MS),
+      onReplaced: ({ reason }) => {
+        if (reason !== "repriced") onReplaced?.()
+      },
+    })
+    return receipt.status === "success"
+  }
+}
+
 /**
  * The injected wallet pays the gas and is itself the destination. Receipts are polled over the
  * app's own RPC, not the wallet's: connected over a scanned QR the wallet is a phone behind a
@@ -67,14 +85,7 @@ export async function injectedWalletChannel(
       opts.onStage?.("signing")
       return walletClient.sendTransaction({ to, data, account, chain, gas })
     },
-    waitForReceipt: async (hash) => {
-      opts.onStage?.("confirming")
-      const receipt = await publicClient.waitForTransactionReceipt({
-        hash,
-        pollingInterval: opts.pace.foreignMs(L1_RECEIPT_POLL_MS),
-      })
-      return receipt.status === "success"
-    },
+    waitForReceipt: receiptWait(publicClient, opts),
   }
 }
 
@@ -108,13 +119,6 @@ export function desktopBridgeChannel(params: DesktopBridgeChannelParams): L1Exit
         params.clock,
       )
     },
-    waitForReceipt: async (hash) => {
-      params.onStage?.("confirming")
-      const receipt = await params.publicClient.waitForTransactionReceipt({
-        hash,
-        pollingInterval: params.pace.foreignMs(L1_RECEIPT_POLL_MS),
-      })
-      return receipt.status === "success"
-    },
+    waitForReceipt: receiptWait(params.publicClient, params),
   }
 }

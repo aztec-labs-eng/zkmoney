@@ -11,6 +11,7 @@ import type { Root } from "react-dom/client"
 import type { Hex } from "viem"
 import { sepolia } from "viem/chains"
 import {
+  releaseTarget,
   withMessageFacts,
   withdrawalRecord,
   type WithdrawalBurnFields,
@@ -288,7 +289,12 @@ describe("WithdrawalExitModal", () => {
         reject: (e: unknown) => void
       }
       h.selfFinalize.mockImplementationOnce(
-        (_record: unknown, _wallet: unknown, opts: { onStage: (stage: string) => void }) => {
+        (
+          _record: unknown,
+          _target: unknown,
+          _wallet: unknown,
+          opts: { onStage: (stage: string) => void },
+        ) => {
           opts.onStage("signing")
           return new Promise<Hex>((resolve, reject) => Object.assign(held, { resolve, reject }))
         },
@@ -357,6 +363,32 @@ describe("WithdrawalExitModal", () => {
     })
   })
 
+  it("shows and releases the message it opened on, whatever becomes of the record meanwhile", async () => {
+    const [first, second] = [
+      { withdrawalId: `0x${"1d".repeat(32)}` as Hex, amount: "125", released: false },
+      { withdrawalId: `0x${"2d".repeat(32)}` as Hex, amount: "85", released: false },
+    ]
+    const burn = { ...record, tokenDecimals: 0, messages: [first, second] }
+    const show = (shown: WithdrawalRecord) =>
+      act(async () => root.render(<WithdrawalExitModal record={shown} onClose={vi.fn()} />))
+    await act(async () => root.unmount())
+    root = pageRoot(container)
+    await show(burn)
+    const opened = releaseTarget(burn)
+    const moved = { ...burn, messages: [{ ...first, released: true }, second] }
+    await show(moved)
+
+    const showsOpened = () => {
+      expect(container.textContent).toContain(`${first.amount} DAI`)
+      for (const other of [burn.amount, second.amount])
+        expect(container.textContent).not.toContain(`${other} DAI`)
+    }
+    showsOpened()
+    await act(async () => button("Finalize this withdrawal")!.click())
+    expect(h.selfFinalize.mock.calls[0]![1]).toEqual(opened)
+    showsOpened()
+  })
+
   it("finalizes a Savings move out's burn on the Savings deployment, with its co-signer", async () => {
     const tuple = { portal: `0x${"71".repeat(20)}` }
     const signer = { id: "sky" }
@@ -374,6 +406,7 @@ describe("WithdrawalExitModal", () => {
     await act(async () => button("Finalize this withdrawal")!.click())
     expect(h.selfFinalize).toHaveBeenCalledWith(
       record,
+      releaseTarget(record),
       expect.objectContaining({ node: {}, signer }),
       expect.objectContaining({ tuple }),
     )
@@ -396,6 +429,11 @@ describe("WithdrawalExitModal", () => {
       root.render(<WithdrawalExitModal record={link} onClose={vi.fn()} />)
     })
     await act(async () => button("Finalize this withdrawal")!.click())
-    expect(h.selfFinalize).toHaveBeenCalledWith(link, { node: {}, signer: {} }, expect.anything())
+    expect(h.selfFinalize).toHaveBeenCalledWith(
+      link,
+      releaseTarget(link),
+      { node: {}, signer: {} },
+      expect.anything(),
+    )
   })
 })

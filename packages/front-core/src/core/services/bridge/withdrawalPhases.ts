@@ -2,12 +2,15 @@
 
 import { CLOCK_SKEW_MARGIN_MS, MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
+import { formatUnits, type Hex } from "viem"
 import { escrowLeg } from "./escrowLeg"
 import type { WithdrawalPhase, WithdrawalRecord } from "./types"
 import {
-  withdrawalMessageFacts,
+  withdrawalMessages,
+  type WithdrawalMessage,
   type WithdrawalMessageFields,
 } from "../../../engine/withdrawals/withdrawalMessage"
+import type { BurnSeen } from "../../../engine/withdrawals/withdrawalMessageEvents"
 
 /**
  * When a post-mine record has sat in its current phase longer than this, the UI
@@ -100,15 +103,70 @@ export function isEscrowBurn(record: Pick<WithdrawalRecord, "source" | "intent">
   return record.source === "paylink" && record.intent !== "registration"
 }
 
-/** Whether this wallet can build the burn's release: a link's burn only from its stored request. */
+/** A link's burn is released only from the request its message kept. */
+const releasable = (
+  record: Pick<WithdrawalRecord, "source" | "intent">,
+  message: WithdrawalMessage,
+): boolean => !isEscrowBurn(record) || message.finalizationRequest !== undefined
+
+/** Whether this wallet can build any release of the burn: a link's only from a stored request. */
 export function canBuildRelease(
   record: Pick<WithdrawalRecord, "source" | "intent"> & WithdrawalMessageFields,
 ): boolean {
-  return !isEscrowBurn(record) || withdrawalMessageFacts(record).finalizationRequest !== undefined
+  return withdrawalMessages(record).some((message) => releasable(record, message))
 }
 
 /**
- * Whether `record` may be finalized by the user themselves. The portal's `withdraw` is
+ * The one message a self-finalize releases, as its record held it when the exit opened: what the
+ * user is shown, what the call they sign must release, and the burn that what they sent is saved
+ * against.
+ */
+export interface ReleaseTarget extends BurnSeen {
+  readonly localId: string
+  readonly l2TxHash: Hex | undefined
+  /** Undefined only for a burn's one message that nothing has named yet. */
+  readonly withdrawalId: Hex | undefined
+  readonly finalizationRequest: Hex | undefined
+  /** What it takes from the balance, a decimal string as the record's own `amount`. */
+  readonly amount: string
+}
+
+/** What became of a message's last manual release, in the order its message is picked. */
+const RELEASE_ORDER = [undefined, "failed", "pending"] as const
+
+/**
+ * The message a self-finalize releases next: the first of the burn's that L1 has not released and
+ * the user sent nothing for. Undefined when none is left to release.
+ *
+ * A release that did not succeed can be sent again, once every other message was sent for. One that
+ * reverted comes first. One still `pending` may yet land, but nothing says it will: the wallet can
+ * have replaced or dropped it, and a closed tab or a timeout leaves its receipt unread. L1 releases
+ * a message once, so a second release costs gas and moves nothing. One that succeeded is not sent
+ * again: the tracker reads it on L1.
+ */
+export function releaseTarget(record: WithdrawalRecord): ReleaseTarget | undefined {
+  const { localId, l2TxHash, reorgEpoch, tokenDecimals } = record
+  const messages = withdrawalMessages(record)
+  // Only an ID and an amount of its own tell one message of several from the others.
+  const several = messages.length > 1
+  const open = messages.filter(
+    (m) => !m.released && releasable(record, m) && (!several || (m.withdrawalId && m.amount)),
+  )
+  const next = RELEASE_ORDER.flatMap((sent) => open.filter((m) => m.manualRelease?.state === sent))
+  if (!next.length) return undefined
+  const { withdrawalId, finalizationRequest, amount } = next[0]
+  return {
+    localId,
+    l2TxHash,
+    reorgEpoch,
+    withdrawalId,
+    finalizationRequest,
+    amount: several && amount ? formatUnits(BigInt(amount), tokenDecimals) : record.amount,
+  }
+}
+
+/**
+ * Whether the user may finalize a message of `record` themselves. The portal's `withdraw` is
  * permissionless whatever the prover tip, so the user can release a proven burn — but only once the
  * L2 side is done (`finalizing_l1`) and only once the wait has been delayed for a while, since a
  * relayer that lands first will make the call revert. A swapped payout is recovered instead.
@@ -116,13 +174,11 @@ export function canBuildRelease(
 export function canSelfFinalizeWithdrawal(record: WithdrawalRecord, now: number): boolean {
   return (
     !record.stablecoinPayout &&
-    canBuildRelease(record) &&
     record.phase === "finalizing_l1" &&
     isWithdrawalDelayed(record, now) &&
     // `l2TxHash` exists means the burn is done on the L2 side.
     !!record.l2TxHash &&
-    // `finalizeTxHash` exists means one is already in flight.
-    !withdrawalMessageFacts(record).finalizeTxHash
+    releaseTarget(record) !== undefined
   )
 }
 
@@ -153,11 +209,13 @@ export function canRecoverSwap(record: WithdrawalRecord): boolean {
 
 /**
  * Whether a swapped payout can be recovered as DAI: proven, unreleased past the delay, with the nonce its recovery
- * salt derives from. `recover` releases the withdrawal itself, so a relayer that lands first makes it revert.
+ * salt derives from. `recover` releases the withdrawal itself, so a relayer that lands first makes it revert. It is
+ * built for a burn's one message.
  */
 export function canRecoverStablecoinPayout(record: WithdrawalRecord, now: number): boolean {
   return (
     record.stablecoinPayout !== undefined &&
+    withdrawalMessages(record).length === 1 &&
     canBuildRelease(record) &&
     record.phase === "finalizing_l1" &&
     !!record.l2TxHash &&

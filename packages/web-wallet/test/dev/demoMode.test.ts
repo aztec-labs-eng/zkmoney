@@ -1054,7 +1054,10 @@ describe("withdrawal self-finalize", () => {
     const { demoFinalizationBuilder } = await import("../../src/dev/demoFinalization")
     const { DEMO_L1_FUNDER, DEMO_OXIDE_TUPLE } = await import("../../src/dev/demoFixtures")
     const portal = DEMO_OXIDE_TUPLE.portal as `0x${string}`
-    const call = await demoFinalizationBuilder(portal)(BURN_TX, DEMO_L1_FUNDER)
+    const call = await demoFinalizationBuilder(portal, { withdrawalId: undefined })(
+      BURN_TX,
+      DEMO_L1_FUNDER,
+    )
 
     // The portal, where a real self-finalize submits its `withdraw` call.
     expect(call.to).toBe(portal)
@@ -1100,9 +1103,13 @@ describe("withdrawal self-finalize", () => {
       },
     }
 
-    const hash = await selfFinalizeWithdrawal(record, {
+    const { canSelfFinalizeWithdrawal, releaseTarget, withdrawalMessageFacts } = await import(
+      "@obsidion/front-core"
+    )
+    const target = releaseTarget(record)!
+    const hash = await selfFinalizeWithdrawal(target, {
       channel,
-      build: demoFinalizationBuilder(DEMO_OXIDE_TUPLE.portal as `0x${string}`),
+      build: demoFinalizationBuilder(DEMO_OXIDE_TUPLE.portal as `0x${string}`, target),
       portal: (await wiring())!.portal,
       l1: createPublicClient({ transport: custom(window.ethereum!) }),
       store,
@@ -1110,13 +1117,9 @@ describe("withdrawal self-finalize", () => {
 
     expect(stages).toEqual(["signing", "confirming"])
     const patched = (await store.get("wdraw_demo_7"))!
-    const { canSelfFinalizeWithdrawal, withdrawalMessageFacts } = await import(
-      "@obsidion/front-core"
-    )
     expect(withdrawalMessageFacts(patched).finalizeTxHash).toBe(hash)
     // Only the tracker's own release read may write `done`.
     expect(patched.phase).toBe("finalizing_l1")
-    // The affordance withdraws the moment the finalization is in flight.
     expect(canSelfFinalizeWithdrawal(patched, Date.now())).toBe(false)
   })
 })
