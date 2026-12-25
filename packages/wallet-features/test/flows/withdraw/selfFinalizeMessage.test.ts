@@ -3,7 +3,7 @@
  * opens, and what became of the submission is kept on it, so a wallet that opens again knows
  * whether to offer the release again.
  */
-import { formatUnits, type Address, type Hex } from "viem"
+import { BaseError, ExecutionRevertedError, formatUnits, type Address, type Hex } from "viem"
 import { describe, expect, it } from "vitest"
 import {
   burnSeen,
@@ -11,7 +11,6 @@ import {
   createWithdrawals,
   memoryBackend,
   openDatabase,
-  releaseTarget,
   withdrawalRecord,
   WITHDRAWAL_DELAYED_THRESHOLD_MS,
   type HelperPageChannelParams,
@@ -20,7 +19,11 @@ import {
   type ReleaseTarget,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
-import { selfFinalize, type SelfFinalizeOptions } from "../../../src/flows/withdraw/selfFinalize"
+import {
+  openRelease,
+  selfFinalize,
+  type SelfFinalizeOptions,
+} from "../../../src/flows/withdraw/selfFinalize"
 
 const hash = (byte: string) => `0x${byte.repeat(32)}` as Hex
 const address = (byte: string) => `0x${byte.repeat(20)}` as Address
@@ -31,6 +34,9 @@ const NOW = 10_000_000_000
 const DECIMALS = 2
 /** What each message takes, raw. */
 const AMOUNTS: Record<Hex, string> = { [ID_1]: "300", [ID_2]: "450" }
+const raise = (error: Error): never => {
+  throw error
+}
 const inTokens = (raw: bigint | string) => formatUnits(BigInt(raw), DECIMALS)
 
 /** A burn of `ids` past its delay, over a chain and an L1 wallet a test moves. */
@@ -39,9 +45,16 @@ async function burnOf(ids: readonly Hex[]) {
   const l1 = {
     /** The messages the portal reads released. */
     spent: new Set<Hex>(),
+    /** The messages it does not answer for, where several are asked at once. */
+    unread: new Set<Hex>(),
+    /** Whether that read fails whole. */
+    down: false,
+    /** Times the tracker was woken. */
+    woken: 0,
     /** What the wallet was asked to send. */
     sent: [] as Hex[],
-    hashes: [SENT, RETRY],
+    /** What sending answers. */
+    send: () => [SENT, RETRY][l1.sent.length - 1] ?? NEWER,
     /** The wait for what the wallet sent. */
     receipt: (async () => true) as L1ExitChannel["waitForReceipt"],
     /** The summary the user signs under. */
@@ -63,7 +76,7 @@ async function burnOf(ids: readonly Hex[]) {
               target: destination,
               sendTransaction: async (_to: Address, data: Hex) => {
                 l1.sent.push(data)
-                return l1.hashes[l1.sent.length - 1]
+                return l1.send()
               },
               waitForReceipt: (...args: Parameters<L1ExitChannel["waitForReceipt"]>) =>
                 l1.receipt(...args),
@@ -74,18 +87,28 @@ async function burnOf(ids: readonly Hex[]) {
       chain: {
         l1Client: () => ({
           readContract: async ({ args: [id] }: { args: [Hex] }) => l1.spent.has(id),
+          multicall: async ({ contracts }: { contracts: { args: [Hex] }[] }) =>
+            contracts.map(({ args: [id] }) => {
+              const error = new Error("no answer")
+              if (l1.down) throw error
+              return l1.unread.has(id)
+                ? { status: "failure", error }
+                : { status: "success", result: l1.spent.has(id) }
+            }),
         }),
       },
     }
-    const session = { withdrawals: store, page } as unknown as SelfFinalizeOptions["session"]
+    const wake = async () => void l1.woken++
+    const session = { withdrawals: store, page, wake } as unknown as SelfFinalizeOptions["session"]
+    const attempted: ReleaseTarget[] = []
     const record = async () => (await store.get("w1"))!
     return {
       store,
       record,
-      /** The exit as it opens: confirming it releases the message it froze. */
+      /** The exit as it opens: confirming it releases the message it froze, or notes that it failed. */
       exit: async () => {
         const burn = await record()
-        const target = releaseTarget(burn)
+        const target = await openRelease(burn, attempted, session)
         const confirm = () =>
           selfFinalize(burn, target, null, {
             session,
@@ -93,6 +116,9 @@ async function burnOf(ids: readonly Hex[]) {
               const withdrawalId = l1.built(frozen)
               return { to, data: "0x", withdrawalId }
             },
+          }).catch((error: unknown) => {
+            attempted.push(target)
+            throw error
           })
         return { target, confirm }
       },
@@ -153,7 +179,7 @@ describe("releasing one message of a withdrawal by hand", () => {
     await wallet.released(ID_1)
     await expect(confirm()).rejects.toMatchObject({ code: "withdraw.alreadyReleased" })
     expect(wallet.l1.sent).toEqual([])
-    expect((await wallet.exit()).target?.withdrawalId).toBe(ID_2)
+    expect((await wallet.exit()).target.withdrawalId).toBe(ID_2)
   })
 
   it("refuses a call built for another message before the wallet is asked to sign it", async () => {
@@ -164,6 +190,61 @@ describe("releasing one message of a withdrawal by hand", () => {
     expect(wallet.l1.sent).toEqual([])
     expect(await wallet.record()).toEqual(before)
   })
+})
+
+describe("opening the exit of a withdrawal of several messages", () => {
+  it("offers one the record holds as released once L1 took that back", async () => {
+    const wallet = await burnOf([ID_1, ID_2])
+    for (const id of [ID_1, ID_2]) await wallet.released(id)
+    wallet.l1.spent.delete(ID_2)
+    expect((await wallet.exit()).target.withdrawalId).toBe(ID_2)
+  })
+
+  it("offers none that L1 did not answer for", async () => {
+    const wallet = await burnOf([ID_1, ID_2])
+    const { unread, spent } = wallet.l1
+    unread.add(ID_1)
+    expect((await wallet.exit()).target.withdrawalId).toBe(ID_2)
+    spent.add(ID_2)
+    await expect(wallet.exit()).rejects.toMatchObject({ code: "withdraw.releaseUnread" })
+    spent.clear()
+    wallet.l1.down = true
+    await expect(wallet.exit()).rejects.toMatchObject({ code: "withdraw.releaseUnread" })
+    expect(wallet.l1.woken).toBe(0)
+  })
+
+  it("ends once L1 released them all, and has the tracker read that", async () => {
+    const wallet = await burnOf([ID_1, ID_2])
+    for (const id of [ID_1, ID_2]) wallet.l1.spent.add(id)
+    await expect(wallet.exit()).rejects.toMatchObject({ code: "withdraw.alreadyReleased" })
+    expect(wallet.l1.woken).toBe(1)
+  })
+
+  const reverted = new BaseError("estimate", {
+    cause: new ExecutionRevertedError({ message: "refused" }),
+  })
+  it.each<[string, (l1: Awaited<ReturnType<typeof burnOf>>["l1"]) => void]>([
+    ["has no recovery data", (l1) => (l1.built = () => raise(new Error("no recovery event")))],
+    ["reverts as its gas is estimated", (l1) => (l1.send = () => raise(reverted))],
+    ["reverts", (l1) => (l1.receipt = async () => false)],
+    ["stays unconfirmed", (l1) => (l1.receipt = async () => raise(new Error("timed out")))],
+  ])("takes its messages in turn while each release %s", async (_, failing) => {
+    const wallet = await burnOf([ID_1, ID_2])
+    failing(wallet.l1)
+    const opened: Hex[] = []
+    for (let i = 0; i < 4; i++) {
+      const { target, confirm } = await wallet.exit()
+      opened.push(target.withdrawalId!)
+      await expect(confirm()).rejects.toThrow()
+    }
+    expect(opened).toEqual([ID_1, ID_2, ID_1, ID_2])
+  })
+})
+
+it("opens the exit of a withdrawal of one message without asking L1", async () => {
+  const wallet = await burnOf([ID_1])
+  wallet.l1.down = true
+  expect((await wallet.exit()).target.withdrawalId).toBe(ID_1)
 })
 
 describe.each([
@@ -212,8 +293,8 @@ describe.each([
     expect((await reopened.record()).messages[0].manualRelease).toEqual({ hash: SENT, state })
     expect(await offered(reopened)).toBe(true)
 
-    l1.spent.add(ID_1)
     const again = await reopened.exit()
+    l1.spent.add(ID_1)
     await expect(again.confirm()).rejects.toMatchObject({ code: "withdraw.alreadyReleased" })
     expect(l1.sent).toHaveLength(1)
 
@@ -287,6 +368,5 @@ describe.each([
       released: true,
       manualRelease: { hash: SENT, state: "failed" },
     })
-    expect(await offered(wallet)).toBe(false)
   })
 })

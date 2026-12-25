@@ -90,6 +90,10 @@ export function withdrawalMessages(record: WithdrawalMessageFields): readonly Wi
   return record.messages
 }
 
+/** The user sent its release, and the receipt says it succeeded. */
+export const userReleaseSucceeded = (message: WithdrawalMessage): boolean =>
+  message.manualRelease?.state === "succeeded"
+
 /** A burn of several has no one ID, release or payout to answer with. */
 function onlyMessage(record: WithdrawalMessageFields): WithdrawalMessage {
   const [message, ...others] = withdrawalMessages(record)
@@ -104,8 +108,7 @@ const factsOf = (message: WithdrawalMessage): WithdrawalMessageFacts => ({
   l1TxHash: message.outcome?.l1TxHash,
   releasedIn: message.outcome?.releasedIn,
   receivedAmount: message.outcome?.payout,
-  finalizeTxHash:
-    message.manualRelease?.state === "succeeded" ? message.manualRelease.hash : undefined,
+  finalizeTxHash: userReleaseSucceeded(message) ? message.manualRelease?.hash : undefined,
 })
 
 /** The flat facts of the record's one message. Throws on a record of several. */

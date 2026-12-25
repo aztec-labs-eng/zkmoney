@@ -1,7 +1,7 @@
 /**
  * The self-finalize exit in the browser: when no relayer has released a proven withdrawal, the user
  * submits its `OxidePortal.withdraw` call themselves, for one of its messages at a time: the
- * `ReleaseTarget` its exit opened on. Nobody chooses the payee: the burn named the recipient before
+ * `ReleaseTarget` that {@link openRelease} chose as its exit opened. Nobody chooses the payee: the burn named the recipient before
  * it was ever signed. The call names who takes the relayer tip the burn offered, plus the
  * deployment's withdrawal subsidy: the channel's `target`.
  *
@@ -31,6 +31,7 @@ import {
 import {
   buildWithdrawFinalizationCall,
   isWithdrawalSpent,
+  L1WithdrawalFinalizationReader,
   WithdrawFinalizationError,
   type PortalDomain,
   type RegisteredTeeSigner,
@@ -40,10 +41,11 @@ import {
 import {
   bestEffort,
   burnSeen,
-  canBuildRelease,
+  releaseTarget,
   resolveWithdrawalWiring,
   sameHash,
   WalletError,
+  withdrawalMessages,
   withdrawalRecipients,
   type ManualRelease,
   type ReleaseTarget,
@@ -231,6 +233,53 @@ const FINALIZATION_FAILURES: Readonly<Record<WithdrawFinalizationFailure, ErrorC
   "enclave-unavailable": "withdraw.enclaveUnreachable",
 }
 
+/** What one read of L1 says of a burn's messages, all at one block. */
+async function readMessages(
+  record: WithdrawalRecord,
+  l1: PublicClient,
+  portal: Address,
+): Promise<{ unspent: Hex[]; allSpent: boolean }> {
+  const messages = withdrawalMessages(record)
+  const ids = messages.flatMap((m) => m.withdrawalId ?? [])
+  const reads = await new L1WithdrawalFinalizationReader(l1, { portal }).spentMany(ids)
+  const reading = (spent: boolean) =>
+    ids.filter((_, i) => {
+      const read = reads[i]
+      return read.status === "success" && read.result === spent
+    })
+  return { unspent: reading(false), allSpent: reading(true).length === messages.length }
+}
+
+/**
+ * The message the exit of `record` opens on. A burn of one opens on its own with no read. For one of
+ * several, L1 is asked which are left: refused when all are released, which wakes the tracker to
+ * save it, and when L1 did not answer for any that is left. `attempted`: the releases of this page
+ * that failed, oldest first.
+ */
+export async function openRelease(
+  record: WithdrawalRecord,
+  attempted: readonly ReleaseTarget[],
+  session: SelfFinalizeOptions["session"],
+): Promise<ReleaseTarget> {
+  const only = releaseTarget(record)
+  if (only) return only
+  const { l1Client } = session.page.chain
+  const { portal } = await releaseWiring(record, session)
+  const { unspent, allSpent } = await readMessages(record, l1Client(), portal).catch(
+    (cause: unknown) => {
+      throw new WalletError("withdraw.releaseUnread", record.localId, { cause })
+    },
+  )
+  const target = releaseTarget(record, unspent, attempted)
+  if (target) return target
+  if (!allSpent) {
+    const code = unspent.length ? "withdraw.linkRelayerOnly" : "withdraw.releaseUnread"
+    throw new WalletError(code, record.localId)
+  }
+  void session.wake(session.withdrawalTracker)
+  throw new WalletError("withdraw.alreadyReleased", record.localId)
+}
+
 export interface SelfFinalizeOptions {
   /** Injected-wallet mode: pins the submitting (and tipped) account to the app's selection. */
   from?: Hex
@@ -239,7 +288,7 @@ export interface SelfFinalizeOptions {
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
   /** The session whose burn this is. */
-  session: Pick<WithdrawSession, "withdrawals" | "page">
+  session: Pick<WithdrawSession, "withdrawals" | "page" | "wake" | "withdrawalTracker">
   /** Stands in for the calldata where the front has neither a node nor an enclave: the dev demo's. */
   stubBuilder?: (portal: Address, target: ReleaseTarget) => Promise<FinalizationBuilder | undefined>
 }
@@ -300,7 +349,7 @@ export async function finalizeChannel(params: {
 /**
  * Release `target`, the message of `record` its exit opened on, over whichever channel this build
  * has. Resolves to the L1 tx hash. A null wallet is refused here — it means the session is locked or
- * still connecting — and so is a record with no message left to release.
+ * still connecting — and so is a link's record that kept no message this wallet can release.
  */
 export async function selfFinalize(
   record: WithdrawalRecord,
@@ -310,12 +359,8 @@ export async function selfFinalize(
 ): Promise<Hex> {
   const { config, chain } = opts.session.page
   const publicClient = chain.l1Client()
-  const wiring =
-    recordWiring(record) ??
-    legacyWiring(record, resolveWithdrawalWiring(opts.tuple ?? (await chain.oxideTuple.read())))
-  if (!wiring) throw new WalletError("withdraw.finalizeUnavailable", record.localId)
-  if (!canBuildRelease(record)) throw new WalletError("withdraw.linkRelayerOnly", record.localId)
-  if (!target) throw new WalletError("withdraw.alreadyReleased", record.localId)
+  const wiring = await releaseWiring(record, opts.session, opts.tuple)
+  if (!target) throw new WalletError("withdraw.linkRelayerOnly", record.localId)
   const ctx = { portal: wiring.portal, l1: publicClient }
   const build =
     (await opts.stubBuilder?.(wiring.portal, target)) ??
@@ -333,6 +378,22 @@ export async function selfFinalize(
     ...ctx,
     store: opts.session.withdrawals,
   })
+}
+
+/** What releases `record`'s burn: its own deployment, else the one `tuple` or the page lists. */
+async function releaseWiring(
+  record: WithdrawalRecord,
+  session: Pick<SelfFinalizeOptions["session"], "page">,
+  tuple?: OxideEnvTuple,
+): Promise<WithdrawalWiring> {
+  const wiring =
+    recordWiring(record) ??
+    legacyWiring(
+      record,
+      resolveWithdrawalWiring(tuple ?? (await session.page.chain.oxideTuple.read())),
+    )
+  if (!wiring) throw new WalletError("withdraw.finalizeUnavailable", record.localId)
+  return wiring
 }
 
 /** The deployment and executor the record's burn paid, which release it whatever the bridge lists now. */

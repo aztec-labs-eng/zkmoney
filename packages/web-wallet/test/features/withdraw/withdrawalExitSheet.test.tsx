@@ -377,13 +377,15 @@ describe("WithdrawalExitModal", () => {
   it("shows and releases the message it opened on, whatever becomes of the record", async () => {
     const [first, second] = PARTS
     const burn = { ...record, tokenDecimals: 0, recipientAlias: "Ana", messages: [first, second] }
-    const show = (shown: WithdrawalRecord) =>
-      act(async () => root.render(<WithdrawalExitModal record={shown} onClose={vi.fn()} />))
+    const [opened, next] = PARTS.map((part) => releaseTarget(burn, [part.withdrawalId]))
+    const show = (shown: WithdrawalRecord, target = opened) =>
+      act(async () =>
+        root.render(<WithdrawalExitModal record={shown} target={target} onClose={vi.fn()} />),
+      )
     await act(async () => root.unmount())
     root = pageRoot(container)
     await show(burn)
-    const opened = releaseTarget(burn)
-    await show({ ...burn, messages: [{ ...first, released: true }, second] })
+    await show({ ...burn, messages: [{ ...first, released: true }, second] }, next)
 
     const amount = `${first.amount} ${displayTokenSymbol(burn.tokenSymbol)}`
     const amountShown = Array.from(container.querySelectorAll("span")).find(
@@ -395,6 +397,25 @@ describe("WithdrawalExitModal", () => {
     expect(container.textContent).toContain(
       fmt(recoveryCopy.released, { amount, recipient: burn.recipientAlias }),
     )
+  })
+
+  it.each<[string, unknown, boolean]>([
+    ["that failed", new Error("timed out"), true],
+    ["the user cancelled in their wallet", { code: 4001 }, false],
+  ])("tells its host of a release %s only where it was tried", async (_, failure, tried) => {
+    const burn = { ...record, tokenDecimals: 0, messages: PARTS }
+    const target = releaseTarget(burn, [PARTS[1].withdrawalId])!
+    const onFailed = vi.fn()
+    h.selfFinalize.mockRejectedValue(failure)
+    await act(async () => root.unmount())
+    root = pageRoot(container)
+    await act(async () =>
+      root.render(
+        <WithdrawalExitModal record={burn} target={target} onFailed={onFailed} onClose={vi.fn()} />,
+      ),
+    )
+    await act(async () => button("Finalize this withdrawal")!.click())
+    expect(onFailed.mock.calls).toEqual(tried ? [[target]] : [])
   })
 
   it.each([

@@ -11,6 +11,7 @@ import {
   canRecoverStablecoinPayout,
   releaseTarget,
   WITHDRAWAL_DELAYED_THRESHOLD_MS,
+  type ReleaseTarget,
 } from "../../../src/core/services/bridge/withdrawalPhases"
 import type {
   ManualRelease,
@@ -65,27 +66,22 @@ const burn = (
   messages,
 })
 
+const target = (record: WithdrawalRecord, unspent = Object.keys(AMOUNTS) as Hex[]) =>
+  releaseTarget(record, unspent)
+
 describe("releaseTarget", () => {
   it.each<[string, WithdrawalMessage[], Hex | undefined]>([
     ["the first of the burn's", [message(ID_1), message(ID_2)], ID_1],
-    ["one L1 has not released", [message(ID_1, RELEASED), message(ID_2)], ID_2],
-    ["one the user sent nothing for", [message(ID_1, sent("pending")), message(ID_2)], ID_2],
-    ["not one that is sent", [message(ID_1, sent("succeeded")), message(ID_2)], ID_2],
+    ["one the user sent nothing for", [message(ID_1, sent("failed")), message(ID_2)], ID_2],
     [
-      "one that reverted once the rest are sent for",
+      "one that reverted before one that can still land",
       [message(ID_1, sent("pending")), message(ID_2, sent("failed"))],
       ID_2,
     ],
     [
-      "one still pending when nothing else is left",
-      [message(ID_1, sent("succeeded")), message(ID_2, sent("pending")), message(ID_3, RELEASED)],
+      "one that can still land before one that succeeded and L1 took back",
+      [message(ID_1, sent("succeeded")), message(ID_2, sent("pending"))],
       ID_2,
-    ],
-    ["none once L1 released all", [message(ID_1, RELEASED), message(ID_2, RELEASED)], undefined],
-    [
-      "none a release was sent for and L1 made",
-      [message(ID_1, { ...RELEASED, ...sent("pending") }), message(ID_2, RELEASED)],
-      undefined,
     ],
     [
       "one with an ID and an amount to tell it by",
@@ -97,12 +93,61 @@ describe("releaseTarget", () => {
       ID_3,
     ],
   ])("is %s", (_, messages, withdrawalId) => {
-    expect(releaseTarget(burn(messages))?.withdrawalId).toBe(withdrawalId)
+    expect(target(burn(messages))?.withdrawalId).toBe(withdrawalId)
+  })
+
+  it.each<[string, WithdrawalMessage[], Hex[], Hex | undefined]>([
+    ["one it reads unspent", [message(ID_1), message(ID_2)], [ID_2], ID_2],
+    [
+      "one a reorg took back after the record kept its release",
+      [message(ID_1, { ...RELEASED, ...sent("succeeded") }), message(ID_2, RELEASED)],
+      [ID_1],
+      ID_1,
+    ],
+    ["none where it reads none unspent", [message(ID_1), message(ID_2)], [], undefined],
+  ])("of several is what L1 says as the exit opens: %s", (_, messages, unspent, withdrawalId) => {
+    expect(target(burn(messages), unspent)?.withdrawalId).toBe(withdrawalId)
+  })
+
+  it("of a burn of one is its own, before the record settles", () => {
+    expect(releaseTarget(burn([message(ID_1, RELEASED)]))?.withdrawalId).toBe(ID_1)
+  })
+
+  describe("after releases of the burn failed", () => {
+    const failed = (id: Hex, fields?: Partial<WithdrawalRecord>) =>
+      releaseTarget(burn([message(id)], fields))!
+    const next = (messages: WithdrawalMessage[], attempted: ReleaseTarget[]) =>
+      releaseTarget(burn(messages), [ID_1, ID_2, ID_3], attempted)?.withdrawalId
+
+    it.each<[string, WithdrawalMessage[], Hex[], Hex]>([
+      [
+        "one not tried, though it can still land",
+        [message(ID_1, sent("failed")), message(ID_2, sent("pending"))],
+        [ID_1],
+        ID_2,
+      ],
+      ["the one tried longest ago", [message(ID_1), message(ID_2)], [ID_1, ID_2, ID_1], ID_2],
+      [
+        "the one tried longest ago, though it can still land",
+        [message(ID_1), message(ID_2, sent("pending"))],
+        [ID_2, ID_1],
+        ID_2,
+      ],
+    ])("is %s", (_, messages, attempted, withdrawalId) => {
+      const past = attempted.map((id) => failed(id))
+      expect(next(messages, past)).toBe(withdrawalId)
+    })
+
+    it("counts only those of this burn", () => {
+      const others = [{ localId: "w2" }, { l2TxHash: SENT }, { reorgEpoch: EPOCH - 1 }]
+      const past = others.map((fields) => failed(ID_1, fields))
+      expect(next([message(ID_1), message(ID_2)], past)).toBe(ID_1)
+    })
   })
 
   it("is what the message takes and the burn it is of", () => {
     const second = message(ID_2, { finalizationRequest: "0xfeed" })
-    expect(releaseTarget(burn([message(ID_1, RELEASED), second]))).toEqual({
+    expect(target(burn([message(ID_1), second]), [ID_2])).toEqual({
       localId: "w1",
       l2TxHash: BURN,
       reorgEpoch: EPOCH,
@@ -124,14 +169,14 @@ describe("releaseTarget", () => {
     const kept = message(ID_2, { finalizationRequest: "0xfeed" })
     const some = burn([message(ID_1), kept], { source: "paylink" })
     expect(canBuildRelease(some)).toBe(true)
-    expect(releaseTarget(some)?.withdrawalId).toBe(ID_2)
+    expect(target(some)?.withdrawalId).toBe(ID_2)
     const none = burn([message(ID_1), message(ID_2)], { source: "paylink" })
     expect(canBuildRelease(none)).toBe(false)
-    expect(releaseTarget(none)).toBeUndefined()
+    expect(target(none)).toBeUndefined()
   })
 })
 
-describe("a burn of several messages past its delay", () => {
+describe("a burn past its delay", () => {
   it.each<[string, WithdrawalMessage[], { selfFinalize: boolean; releaseSent: boolean }]>([
     [
       "offers a release while one message is left",
@@ -149,9 +194,24 @@ describe("a burn of several messages past its delay", () => {
       { selfFinalize: false, releaseSent: true },
     ],
     [
-      "offers none once a relayer released them all",
+      "waits on the user's own releases of them all",
+      [message(ID_1, sent("succeeded")), message(ID_2, sent("succeeded"))],
+      { selfFinalize: false, releaseSent: true },
+    ],
+    [
+      "offers a release until it settles, though a relayer released them all",
       [message(ID_1, RELEASED), message(ID_2, RELEASED)],
-      { selfFinalize: false, releaseSent: false },
+      { selfFinalize: true, releaseSent: false },
+    ],
+    [
+      "of one offers a release until it settles, though a relayer released it",
+      [message(ID_1, RELEASED)],
+      { selfFinalize: true, releaseSent: false },
+    ],
+    [
+      "of one waits on the user's own release",
+      [message(ID_1, sent("succeeded"))],
+      { selfFinalize: false, releaseSent: true },
     ],
   ])("%s", (_, messages, wait) => {
     const record = burn(messages)

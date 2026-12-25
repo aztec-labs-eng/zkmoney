@@ -27,7 +27,6 @@ import { OxidePortalAbi } from "@obsidion/sdk"
 import { decodeFunctionData, formatUnits, type Address, type Hex } from "viem"
 import { describe, expect, it } from "vitest"
 import {
-  releaseTarget,
   withdrawalRecord,
   type HelperPageChannelParams,
   type WithdrawalBurnFields,
@@ -35,6 +34,7 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
 import {
+  openRelease,
   selfFinalize,
   type FinalizeWallet,
   type SelfFinalizeOptions,
@@ -147,12 +147,17 @@ async function confirmed(record: WithdrawalRecord, wallet: object) {
         },
       },
       chain: {
-        l1Client: () => ({ readContract: async () => false }),
+        l1Client: () => ({
+          readContract: async () => false,
+          multicall: async () =>
+            record.messages.map(({ released }) => ({ status: "success", result: released })),
+        }),
         portalDomain: () => ({ read: async () => PORTAL }),
       },
     },
   } as unknown as SelfFinalizeOptions["session"]
-  await selfFinalize(record, releaseTarget(record), wallet as FinalizeWallet, { session })
+  const target = await openRelease(record, [], session)
+  await selfFinalize(record, target, wallet as FinalizeWallet, { session })
   const call = decodeFunctionData({ abi: OxidePortalAbi, data: signed.data })
   if (call.functionName !== "withdraw") throw new Error(call.functionName)
   const [shown] = Object.fromEntries(signed.display.lines).Amount.split(" ")

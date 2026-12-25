@@ -261,6 +261,8 @@ const L1_CONFIG = { l1ChainId: 11155111, l1RpcUrl: "http://l1.test" }
 /** The session whose burns these are. */
 const session = {
   withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() }),
+  wake: async () => {},
+  withdrawalTracker: {} as never,
   page: {
     pace,
     config: L1_CONFIG,
