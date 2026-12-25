@@ -1,10 +1,17 @@
 // @vitest-environment node
 /** What a verified account's withdrawal over the published limit does, from its plan to its end. */
 import { beforeEach, describe, expect, it } from "vitest"
-import type { Address } from "viem"
+import { formatUnits, type Address } from "viem"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { directQuote } from "@obsidion/front-core"
 import { stablecoinPayoutDecimals } from "@obsidion/sdk"
-import { CENT } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
+import {
+  CENT,
+  selectWithdrawQuote,
+} from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
+import { withdrawInitial } from "@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow"
 import { DEMO_PORTAL } from "../../../src/dev/fakeL1Rpc"
+import { balancesOf } from "../../support/balances"
 import { assignReads } from "../../support/fakeReads"
 import { testSession } from "../../support/operations"
 import { closeTestSession } from "../../support/page"
@@ -12,12 +19,14 @@ import { LIMIT, LIMIT_USD } from "../../support/publicLimit"
 import { tierAt } from "../../support/verifiedDeployment"
 import {
   CAPACITY,
+  EXECUTOR,
   HELD,
   MESSAGE_FEE,
   NETWORK_MAX,
   NOTHING,
   PER_CALL_POLICY,
   PUBLISHED,
+  RECIPIENT,
   expectAsReviewed,
   openVerifiedPage,
   planOf,
@@ -146,5 +155,92 @@ describe("one withdrawal over the published limit", () => {
       data: { limit: LIMIT_USD },
     })
     expectAsReviewed(await outcome(), plan)
+  })
+})
+
+describe("an amount typed on the withdraw screen", () => {
+  const OFFER = {
+    proverTip: 40n * CENT,
+    standardEtaSeconds: 1800,
+    tippedEtaSeconds: 480,
+    worstSpeedupSeconds: 1320,
+    measured: true,
+  }
+
+  /** The review of `atomic` typed on `side`, as the screen reads the account's page. */
+  async function review(
+    { session }: ReturnType<typeof wallet>,
+    side: "from" | "to",
+    atomic: bigint,
+    capacity = CAPACITY,
+  ) {
+    const { chain } = session.page
+    const executor = await chain.withdrawalExecutorAt(EXECUTOR).read()
+    const swap = directQuote(
+      { status: "ready", value: executor, refreshing: false },
+      OFFER.proverTip,
+      atomic,
+    )
+    return selectWithdrawQuote(
+      {
+        ...withdrawInitial({ recipient: RECIPIENT, atAmount: true }, 1),
+        amount: { text: formatUnits(atomic, DEFAULT_DECIMALS), side, maxed: false },
+      },
+      {
+        l1ChainId: 1,
+        l1Name: "Ethereum",
+        routes: [],
+        ethCoins: ["DAI"],
+        gasOffered: false,
+        contract: false,
+        hasEth: false,
+        fresh: false,
+        cleared: true,
+        offer: OFFER,
+        speedLoading: false,
+        swap,
+        gasless: swap,
+        bridge: { status: "idle" },
+        executor,
+      },
+      {
+        wallet: balancesOf({ main: CARRIED, readThisSession: true, known: true }).view.get(),
+        txAmountCap: await chain.currentTxAmountCap.read(),
+        capacity,
+      },
+    ).plan()
+  }
+
+  const paid = (count: bigint) => count * MESSAGE_FEE + OFFER.proverTip
+  const UNEVEN = 3n * NETWORK_MAX - 2n * CENT
+  it.each([
+    ["From in one message", "from", PUBLISHED, PUBLISHED, PUBLISHED - paid(1n)],
+    [
+      "From in all that one transaction carries",
+      "from",
+      CARRIED,
+      CARRIED,
+      CARRIED - paid(BigInt(CAPACITY)),
+    ],
+    ["From in three that cannot be equal", "from", UNEVEN, UNEVEN, UNEVEN - paid(3n)],
+    ["To in the two its fee takes", "to", NETWORK_MAX, NETWORK_MAX + paid(2n), NETWORK_MAX],
+  ] as const)(
+    "goes out and lands as its review showed: %s",
+    async (_case, side, typed, debit, net) => {
+      const account = wallet()
+      const plan = await review(account, side, typed)
+      await account.send(plan!)
+      const outcome = await account.outcome()
+      expectAsReviewed(outcome, plan!)
+      expect(outcome.stored).toEqual([{ gross: debit, net, mined: true }])
+    },
+  )
+
+  it("has no plan over one message on a sponsor that carries one", async () => {
+    const account = wallet(PER_CALL)
+    expect(await review(account, "from", NETWORK_MAX + CENT, 1)).toBeUndefined()
+    const plan = await review(account, "from", NETWORK_MAX, 1)
+    await account.send(plan!)
+    expectAsReviewed(await account.outcome(), plan!)
   })
 })

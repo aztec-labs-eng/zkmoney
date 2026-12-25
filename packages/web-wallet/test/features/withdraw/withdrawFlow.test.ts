@@ -472,6 +472,18 @@ describe("openWithdrawFlow: solve", () => {
       .toMatchObject({ from: dai("20.5"), fee: dai("0.5") })
   })
 
+  it("solves a direct To typed before the screen has its fee", async () => {
+    const { flow } = harness(
+      withdrawInitial({ recipient: RECIPIENT, atAmount: true }, 1),
+      {},
+      () => ({ ...QUOTES, swap: { status: "loading" }, gasless: { status: "loading" } }),
+    )
+    flow.typed("20", "to")
+    await expect
+      .poll(() => flow.state.get().solve)
+      .toMatchObject({ from: dai("20.1"), fee: dai("0.1") })
+  })
+
   it("solves a direct To whose first guess falls under the new speed's fee", async () => {
     const { flow } = atStandard()
     flow.typed("0.2", "to")

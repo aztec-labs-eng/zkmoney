@@ -72,7 +72,7 @@ const PROVER_TIP = 40n * CENT
 /** What each message pays out of its debit, whatever the speed. */
 export const MESSAGE_FEE = DEMO_WITHDRAWAL_FEE + WITHDRAW_RELAYER_TIP
 
-const RECIPIENT = `0x${"dd".repeat(20)}` as Address
+export const RECIPIENT = `0x${"dd".repeat(20)}` as Address
 export const HELD: HeldCredential = { validUntil: Math.floor(Date.now() / 1000) + 365 * 86_400 }
 
 const PORTAL = getAddress(VERIFIED_ROUTES.bridge.portal)

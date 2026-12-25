@@ -26,6 +26,7 @@ import type { BridgeOutToken, readClaimFpcAllowance, WithdrawalExecutor } from "
 import { failureCodeOf } from "../../operations/operations"
 import type { ProvingOutcome } from "../../operations/provingOutcome"
 import { submitBridgeOut } from "./bridgeOut"
+import { directDebit } from "./directQuote"
 import { submitDirectWithdrawal } from "./directWithdrawal"
 import {
   answerFloor,
@@ -312,12 +313,6 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       if (!answer.quote) return undefined
       return { received: answer.quote.minReceived, fee: bridgeFee(from, answer.quote, toDecimals) }
     }
-    if (view.direct) {
-      // The last render priced the fee at the speed and route it showed, which may have moved since.
-      // Direct DAI lands From less the fee exactly, so a guess under the fee still solves.
-      const { floorAtomic: fee } = routeFee(pricedTip, await deps.executorTerms.read(signal))
-      return { received: from - fee, fee }
-    }
     const quote = await deps
       .swapQuote({
         source: ACTIVE_SOURCE,
@@ -342,6 +337,20 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
     }
   }
 
+  /** A direct withdrawal's From, exact once the executor's fee is read: the view may not have it. */
+  async function solveDirect(to: bigint, proverTip: bigint, signal: AbortSignal) {
+    let executor: WithdrawalExecutor
+    try {
+      executor = await deps.executorTerms.read(signal)
+    } catch (e) {
+      if (signal.aborted) return
+      throw e
+    }
+    if (signal.aborted) return
+    const from = directDebit(to, latest().balance, routeFee(proverTip, executor))
+    dispatch({ type: "priced", solve: { from, tries: 0, fee: from - to } })
+  }
+
   async function solveGuesses(signal: AbortSignal) {
     const { quotes, balance } = latest()
     const view = selectWithdrawQuote(s(), quotes, balance)
@@ -349,6 +358,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
     if (s().amount.side !== "to" || !to) return
     let from = view.guessFrom(to)
     dispatch({ type: "priced", solve: { from, tries: 0, fee: view.feeAtomic } })
+    if (view.direct) return solveDirect(to, view.pricedTip, signal)
     for (let tries = 0; tries < 2; tries++) {
       let priced: Awaited<ReturnType<typeof price>>
       try {
@@ -357,7 +367,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
         if (signal.aborted) return
         throw e
       }
-      if (signal.aborted || !priced || (!view.direct && priced.received === 0n)) return
+      if (signal.aborted || !priced || priced.received === 0n) return
       const miss = to - priced.received
       // Stablecoins convert one to one; ETH at the rate the quote just gave.
       const missDai =
