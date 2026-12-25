@@ -150,6 +150,7 @@ function escrowReader(chain: EscrowChain): SwapEscrowReader {
 /** The release, in `RELEASE_TX` at `RELEASE`. */
 const finalizationReader: WithdrawalFinalizationReader = {
   isSpent: async () => true,
+  spentMany: async () => [],
   resolveL1TxHash: async () => RELEASE_TX,
   releaseIn: async (txHash, withdrawalId) =>
     txHash === RELEASE_TX && withdrawalId === WID ? RELEASE : undefined,

@@ -82,6 +82,7 @@ function makeReader(
 ): WithdrawalFinalizationReader {
   return {
     isSpent: vi.fn(async () => false),
+    spentMany: async () => [],
     resolveL1TxHash: vi.fn(async () => undefined),
     ...overrides,
   }

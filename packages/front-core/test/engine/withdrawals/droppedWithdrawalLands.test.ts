@@ -56,6 +56,7 @@ async function sentBurn(kind: Partial<WithdrawalBurnFields> = {}, answer: Receip
         ]) as unknown as TrackerWiring["withdrawalIds"],
         finalizationReader: {
           isSpent: async () => chain.released,
+          spentMany: async () => [],
           resolveL1TxHash: async () => RELEASE,
         },
       },

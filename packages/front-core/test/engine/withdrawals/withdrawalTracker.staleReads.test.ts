@@ -61,6 +61,7 @@ async function tracked(phase: WithdrawalPhase, reader: Reader = {}, status = TxS
         ]) as unknown as TrackerWiring["withdrawalIds"],
         finalizationReader: {
           isSpent: async () => true,
+          spentMany: async () => [],
           resolveL1TxHash: async () => RELEASE,
           ...reader,
         },

@@ -79,6 +79,7 @@ async function sentMove(kind: keyof typeof MOVES = "in") {
       ]) as never,
       finalizationReader: {
         isSpent: async () => false,
+        spentMany: async () => [],
         resolveL1TxHash: async () => undefined,
       },
     },
