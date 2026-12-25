@@ -45,10 +45,7 @@ import {
   tipTo,
   transfer,
 } from "../../../../sdk/test/utils/releaseReceipts.js"
-import {
-  OUTCOMES_READ_FOR_MS,
-  withdrawalOutcomes,
-} from "../../../src/flows/withdraw/withdrawalOutcomes"
+import { withdrawalOutcomes } from "../../../src/flows/withdraw/withdrawalOutcomes"
 
 type Burn = Awaited<ReturnType<typeof burnOf>>
 
@@ -343,9 +340,9 @@ describe("an outcome a withdrawal ended without", () => {
     expect(await (await burn.open()).record()).toEqual(ended)
   })
 
-  it("is still looked for just before its limit", async () => {
+  it("is still looked for minutes after the withdrawal ended", async () => {
     const burn = await endedUnread()
-    burn.clock.now = (await burn.record()).endTime! + OUTCOMES_READ_FOR_MS - 1
+    burn.clock.now = (await burn.record()).endTime! + 10 * 60_000
     await runSession(burn)
     expect(outcomes(await burn.record())).toEqual([paidIn(TX_1)])
   })
@@ -364,10 +361,10 @@ describe("an outcome a withdrawal ended without", () => {
 
   it.each<[string, () => Promise<Burn>]>([
     [
-      "at its limit",
+      "years after the withdrawal ended",
       async () => {
         const burn = await endedUnread()
-        burn.clock.now = (await burn.record()).endTime! + OUTCOMES_READ_FOR_MS
+        burn.clock.now = (await burn.record()).endTime! + 2 * 365 * DAY_MS
         return burn
       },
     ],

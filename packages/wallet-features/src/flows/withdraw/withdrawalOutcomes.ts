@@ -24,7 +24,7 @@ import {
  * How long after its end a withdrawal's outcomes are still read: about as far as the release search
  * looks back. A release past that look-back is read only from a tx its message names.
  */
-export const OUTCOMES_READ_FOR_MS = 7 * 24 * 60 * 60 * 1000
+const OUTCOMES_READ_FOR_MS = 7 * 24 * 60 * 60 * 1000
 
 /** Withdrawals read in one run, so a long history costs a run no more than a short one. */
 const READ_PER_RUN = 4
