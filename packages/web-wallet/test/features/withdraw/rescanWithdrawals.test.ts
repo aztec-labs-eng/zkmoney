@@ -134,6 +134,7 @@ const TUPLE = {
 }
 const BURNED_AT_S = 1_234n
 const EXECUTOR_FEE = 7n
+const RELEASE_TX = `0x${"4e".repeat(32)}` as const
 /** A second burn beside `TX`. */
 const OTHER = TxHash.fromBigInt(8n)
 const [SENT] = withdrawalsOf([60n * 10n ** 18n])
@@ -258,10 +259,8 @@ describe("a token's rescan", () => {
       const { relayerTip } = decodePlainWithdrawalPayload(sent[i].userPayload)
       const payout = (sent[i].amount - EXECUTOR_FEE - relayerTip).toString()
       const beneficiary = rebuilt.recipient as Address
-      return {
-        withdrawalId: withdrawalId!,
-        outcome: { kind: "paid", beneficiary, payout },
-      } as const
+      const paid = { kind: "paid", beneficiary, payout, l1TxHash: RELEASE_TX } as const
+      return { withdrawalId: withdrawalId!, outcome: paid }
     })
     const { localId } = rebuilt
     const seen = burnSeen(rebuilt)
