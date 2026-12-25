@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { selectFeed, selectNotifications } from "@obsidion/front-core"
 import { stablecoinPayoutDecimals, type WithdrawalSettlement } from "@obsidion/sdk"
 import { donationWithdraw } from "@obsidion/wallet-features/flows/donate/donateFlow"
 import type {
@@ -77,6 +78,19 @@ describe("a direct withdrawal", () => {
       },
     ])
     expect(new Set(stored[0]!.messages!.map((m) => m.withdrawalId)).size).toBe(count)
+  })
+
+  it("is one row of the activity and of the bell, however many messages it takes", async () => {
+    const { session, send } = wallet()
+    const stops = [session.feed.subscribe(() => {}), session.bell.subscribe(() => {})]
+    const { localId } = await send(PLAN)
+    const contacts = { rows: [], hydrated: true, failed: false }
+    const { items } = selectFeed(session.feed.get(), { contacts, registrations: { records: [] } })
+    expect(items).toMatchObject([{ kind: "withdrawal", record: { localId } }])
+    const { sources, state, events, now } = session.bell.get()
+    const entries = selectNotifications(sources, state, events, now)
+    expect(entries).toMatchObject([{ about: { item: { record: { localId } } } }])
+    stops.forEach((stop) => stop())
   })
 
   it("keeps the name its recipient was picked by, and a donation link's address as the link's", async () => {
