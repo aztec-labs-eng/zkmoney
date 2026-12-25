@@ -7,42 +7,77 @@ import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
+  receivedFigure,
   swapWithdrawalAmounts,
   withdrawalAmounts,
   withdrawalReceived,
 } from "../../../src/core/services/bridge/withdrawalAmounts"
 import type { MessageOutcome } from "../../../src/engine/withdrawals/withdrawalMessage"
+import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 
 const TIP = WITHDRAW_RELAYER_TIP.toString()
 
-describe("withdrawalReceived", () => {
+describe("what reached the recipient", () => {
   const paid = (payout: string): MessageOutcome => ({
     kind: "paid",
     beneficiary: "0x00000000000000000000000000000000000000a1",
     payout,
     l1TxHash: `0x${"4e".repeat(32)}`,
   })
-  const of = (...outcomes: (MessageOutcome | undefined)[]) =>
-    withdrawalReceived({
-      tokenDecimals: 18,
-      messages: outcomes.map((outcome) => ({
-        amount: "5",
-        released: true,
-        ...(outcome ? { outcome } : {}),
-      })),
-    })
+  const recovered = { ...paid("4"), kind: "recovered" } as MessageOutcome
+  /** What an older build made of a release: a sum, with no proof of whom it paid. */
+  const summed: MessageOutcome = { kind: "unknown", payout: "4" }
+  const burn = (
+    outcomes: (MessageOutcome | undefined)[],
+    phase: WithdrawalRecord["phase"] = "done",
+  ) => ({
+    phase,
+    tokenDecimals: 18,
+    messages: outcomes.map((outcome) => ({
+      amount: "5",
+      released: true,
+      ...(outcome ? { outcome } : {}),
+    })),
+  })
 
   it("adds up what every message paid the recipient", () => {
-    expect(of(paid("4"), paid("3"))).toEqual({ atomic: 7n, decimals: 18 })
+    const record = burn([paid("4"), paid("3")])
+    expect(withdrawalReceived(record)).toEqual({ atomic: 7n, decimals: 18 })
+    expect(receivedFigure(record)).toEqual(withdrawalReceived(record))
   })
 
   it.each<[string, MessageOutcome | undefined]>([
     ["is not released", undefined],
     ["has a release nobody read", { kind: "unknown" }],
-    ["has only the sum an older build made of its release", { kind: "unknown", payout: "4" }],
-    ["was recovered", { ...paid("4"), kind: "recovered" } as MessageOutcome],
-  ])("is absent while a message %s", (_, outcome) => {
-    expect(of(paid("4"), outcome)).toBeUndefined()
+    ["has only the sum an older build made of its release", summed],
+    ["was recovered", recovered],
+  ])("is absent while one of several messages %s", (_, outcome) => {
+    const record = burn([outcome, paid("4")])
+    expect(withdrawalReceived(record)).toBeUndefined()
+    expect(receivedFigure(record)).toBeUndefined()
+  })
+
+  it.each<[string, MessageOutcome | undefined, bigint | undefined]>([
+    ["its release paid", paid("4"), 4n],
+    ["an older build summed", summed, 4n],
+    ["nobody read", { kind: "unknown" }, undefined],
+    ["a recovery took", recovered, undefined],
+  ])("names of a finished burn of one what %s: %s", (_, outcome, atomic) => {
+    expect(receivedFigure(burn([outcome]))?.atomic).toBe(atomic)
+  })
+
+  it.each(["USDC", "USDT"] as const)("reads a %s payout in its own decimals", (output) => {
+    const stablecoinPayout = { output, minOut: "0", nonce: `0x${"9c".repeat(32)}` as const }
+    const figure = receivedFigure({ ...burn([summed]), stablecoinPayout })
+    expect(figure).toEqual({ atomic: 4n, decimals: 6 })
+  })
+
+  it.each<[WithdrawalRecord["phase"], MessageOutcome]>([
+    ["recovered", recovered],
+    ["recovered", summed],
+    ["finalizing_l1", paid("4")],
+  ])("names nothing on a %s withdrawal", (phase, outcome) => {
+    expect(receivedFigure(burn([outcome], phase))).toBeUndefined()
   })
 })
 

@@ -23,33 +23,37 @@ const row = (outcomes: (MessageOutcome | undefined)[], extra = {}) =>
 
 const { record: STORED } = withdrawal() as Extract<ActivityItem, { kind: "bridge.withdrawal" }>
 /** The whole burn, as a row with no payout to go by sends it. */
-const BURNED = withdrawalAmounts(STORED).grossDisplay
-const paidIn = (...outcomes: (typeof FIRST)[]) =>
-  outcomes.reduce((sum, { payout }) => sum + BigInt(payout), 0n)
+const { grossAtomic: BURNED, grossDisplay: BURNED_DISPLAY } = withdrawalAmounts(STORED)
+const dai = (atomic: bigint) => formatUnits(atomic, STORED.tokenDecimals)
+/** The figures of a row that sends what `outcomes` paid, with the rest of the burn as the fee. */
+const paying = (...outcomes: (typeof FIRST)[]) => {
+  const payout = outcomes.reduce((sum, outcome) => sum + BigInt(outcome.payout), 0n)
+  return { sent: { amount: dai(payout) }, fee: { amount: dai(BURNED - payout) } }
+}
+
+it.each<[string, (MessageOutcome | undefined)[]]>([
+  ["one release", [undefined]],
+  ["several, one of them unread,", [FIRST, undefined]],
+])("sends the whole burn with no fee where a withdrawal of %s has no payout to go by", (_, all) => {
+  const { sent, fee } = row(all)
+  expect(sent?.amount).toBe(BURNED_DISPLAY)
+  expect(fee).toBeUndefined()
+})
 
 describe("a withdrawal of several releases", () => {
   it("sends what they all paid, with the rest of the burn as the fee", () => {
-    const { sent, fee, counterparty } = row([FIRST, SECOND])
-    expect(sent?.amount).toBe(formatUnits(paidIn(FIRST, SECOND), 18))
-    expect(Number(sent?.amount) + Number(fee?.amount)).toBe(Number(BURNED))
-    expect(counterparty?.address).toBe(RECIPIENT)
-  })
-
-  it.each<[string, MessageOutcome | undefined]>([
-    ["has a release nobody read", undefined],
-    ["has only the sum an older build made of a release", { kind: "unknown", payout: "4" }],
-    ["had a release recovered", recovered(SECOND)],
-  ])("sends the whole burn with no fee where it %s", (_, second) => {
-    const { sent, fee } = row([FIRST, second])
-    expect(sent?.amount).toBe(BURNED)
-    expect(fee).toBeUndefined()
+    const sent = row([FIRST, SECOND])
+    expect(sent).toMatchObject(paying(FIRST, SECOND))
+    expect(sent.counterparty?.address).toBe(RECIPIENT)
   })
 
   it.each([
     ["one", [FIRST, recovered(SECOND)], "done"],
     ["every one", [recovered(FIRST), recovered(SECOND)], "recovered"],
-  ])("names nobody where %s was recovered to another address", (_, outcomes, phase) => {
-    expect(row(outcomes, { phase }).counterparty).toBeUndefined()
+  ])("names nobody, nor what arrived, where %s was recovered elsewhere", (_, outcomes, phase) => {
+    const sent = row(outcomes, { phase })
+    expect(sent.counterparty).toBeUndefined()
+    expect(sent.sent?.amount).toBe(BURNED_DISPLAY)
   })
 
   it("names the L1 tx only where one made every release", () => {
@@ -63,25 +67,16 @@ describe("a withdrawal of one release", () => {
   it("sends the payout an older build stored, with the rest of the burn as the fee", () => {
     const { messages: _, ...burn } = STORED
     const record = liftWithdrawal({ ...burn, receivedAmount: FIRST.payout, l1TxHash: "0x4e" })
-    const { sent, fee } = only({ items: [{ kind: "bridge.withdrawal", record }] })!
-    expect(sent?.amount).toBe(formatUnits(paidIn(FIRST), 18))
-    expect(Number(sent?.amount) + Number(fee?.amount)).toBe(Number(BURNED))
+    expect(only({ items: [{ kind: "bridge.withdrawal", record }] })).toMatchObject(paying(FIRST))
   })
 
-  it("sends the whole burn with no fee where its record stores no payout", () => {
-    const { sent, fee } = row([undefined])
-    expect(sent?.amount).toBe(BURNED)
-    expect(fee).toBeUndefined()
-  })
-
-  it("names the address its funds were recovered to, and what arrived there", () => {
-    const { sent, counterparty, ethereumTxHash } = row([recovered(FIRST)], {
-      phase: "recovered",
-      recoveryTarget: RECOVERY,
-      recoveryTxHash: FIRST_TX,
-    })
-    expect(sent?.amount).toBe(formatUnits(paidIn(FIRST), 18))
-    expect(counterparty?.address).toBe(RECOVERY)
-    expect(ethereumTxHash).toBe(FIRST_TX)
+  it.each<[string, MessageOutcome]>([
+    ["its release's receipt shows", recovered(FIRST)],
+    ["an older build summed", { kind: "unknown", payout: FIRST.payout }],
+  ])("names the address its funds were recovered to, and sends what %s", (_, outcome) => {
+    const recovery = { recoveryTarget: RECOVERY, recoveryTxHash: FIRST_TX }
+    const sent = row([outcome], { phase: "recovered", ...recovery })
+    expect(sent).toMatchObject({ ...paying(FIRST), ethereumTxHash: FIRST_TX })
+    expect(sent.counterparty?.address).toBe(RECOVERY)
   })
 })

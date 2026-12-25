@@ -461,10 +461,14 @@ function withdrawalRow(record: WithdrawalRecord): ActivityCsvRow {
   const paidTo = recovered || record.recipient
   const network = !recovered && record.bridgeOut ? record.bridgeOut.chainName : "Ethereum"
   const outcomes = withdrawalMessages(record).map((message) => message.outcome)
+  // A recovery pays out the burned token, so its one release's payout is what the row sends.
+  const recovery =
+    record.phase === "recovered" && outcomes.length === 1 ? outcomes[0]?.payout : undefined
+  const arrived = recovery === undefined ? receivedFigure(record)?.atomic : BigInt(recovery)
   const split = !recovered && outcomes.some((outcome) => outcome?.kind === "recovered")
   const [releaseTx, ...otherTxs] = new Set(outcomes.map((outcome) => outcome?.l1TxHash))
   // Only a direct withdrawal arrives in the burned token, so only its difference is a fee.
-  const received = withdrawalOutput(record) ? undefined : receivedFigure(record)?.atomic
+  const received = withdrawalOutput(record) ? undefined : arrived
   return {
     timestampMs: record.endTime ?? record.startTime,
     type: WITHDRAWAL_TYPE[withdrawalKind(record)],

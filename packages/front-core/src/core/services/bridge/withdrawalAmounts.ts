@@ -97,17 +97,19 @@ const paidDecimals = ({ stablecoinPayout, tokenDecimals }: PaidWithdrawal) =>
   stablecoinPayout ? stablecoinPayoutDecimals(stablecoinPayout.output) : tokenDecimals
 
 /**
- * The amount received that a withdrawal's screens and its CSV row name. A burn of one names the
- * payout its record stores, even with no proof of whom it paid: an older build kept only the figure.
- * A burn of several names one only where {@link withdrawalReceived} does.
+ * The amount received that a finished withdrawal's screens and its CSV row name:
+ * {@link withdrawalReceived}'s, else, for a burn of one, the sum an older build stored with no proof
+ * of whom it paid. Undefined in every other phase, so a recovery's payout is never one.
  */
-export function receivedFigure(record: PaidWithdrawal): WithdrawalReceived | undefined {
+export function receivedFigure(
+  record: PaidWithdrawal & Pick<WithdrawalRecord, "phase">,
+): WithdrawalReceived | undefined {
+  if (record.phase !== "done") return undefined
   const [message, ...others] = withdrawalMessages(record)
-  if (others.length) return withdrawalReceived(record)
-  const payout = message?.outcome?.payout
-  return payout === undefined
-    ? undefined
-    : { atomic: BigInt(payout), decimals: paidDecimals(record) }
+  const outcome = message?.outcome
+  if (!others.length && outcome?.kind === "unknown" && outcome.payout !== undefined)
+    return { atomic: BigInt(outcome.payout), decimals: paidDecimals(record) }
+  return withdrawalReceived(record)
 }
 
 /** Swap-on-withdraw view of a record: the DAI deductions ahead of the swap, the escrow's swap
