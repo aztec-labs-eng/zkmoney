@@ -1132,7 +1132,7 @@ export function sessionFront(
     xmtpClient: messaging?.client ?? null,
   }
   const outcomeRails = runs("withdrawals")
-    ? sessionRails(() => page.chain.withdrawalRails())
+    ? sessionRails({ store: withdrawals, now: page.now }, () => page.chain.withdrawalRails())
     : undefined
   if (outcomeRails) stops.push(outcomeRails.close)
   const tasks: Listed[] = [

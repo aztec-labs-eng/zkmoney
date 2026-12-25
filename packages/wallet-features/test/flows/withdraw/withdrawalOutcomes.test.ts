@@ -1,7 +1,6 @@
 /** What the Task reads, after a withdrawal ended, of releases nobody could read as it did. */
 import {
   burnSeen,
-  fixed,
   keyedService,
   memoryStore,
   startRuntime,
@@ -52,12 +51,18 @@ type Burn = Awaited<ReturnType<typeof burnOf>>
 
 /** A session of `burn`'s wallet, as it was opened, with the Task alone. */
 function start(
-  { rails, clock }: Burn,
+  { rails, clock, l1 }: Burn,
   { db, store }: Pick<Burn, "db" | "store">,
-  service: Service<TrackerRails | null> = fixed("withdrawalRails", rails),
+  build = async (): Promise<TrackerRails | null> => rails,
+  given?: Service<TrackerRails | null>,
 ) {
   const now = () => clock.now
-  return startRuntime([withdrawalOutcomes({ db, store, rails: service, now })], {
+  const page = keyedService("withdrawalRails", { retry: "manual" }, () => {
+    l1.calls.push("rails")
+    return build()
+  })
+  const service = given ?? sessionRails({ store, now }, page)
+  const runtime = startRuntime([withdrawalOutcomes({ db, store, rails: service, now })], {
     db,
     milestones: { after: async () => true, reached: () => true },
     visible: memoryStore(true).readonly,
@@ -65,6 +70,7 @@ function start(
     now,
     sinceLoad: now,
   })
+  return { stop: () => (runtime.stop(), service.close()) }
 }
 
 /** Lets a session run through every retry its bound allows. */
@@ -251,11 +257,32 @@ describe("an outcome a withdrawal ended without", () => {
     expect(outcomes(await record())).toEqual([paidIn(TX_1)])
   })
 
+  it("is read at once, however many tries an earlier one took", async () => {
+    const burn = await endedUnread()
+    const { l1, record, store } = burn
+    const ended = await record()
+    l1.down.add("eth_getTransactionReceipt")
+    const running = start(burn, burn)
+    // The waits between five tries: 1, 2, 4 and 8 minutes. The last try finds it.
+    await vi.advanceTimersByTimeAsync(7 * 60_000)
+    l1.down.clear()
+    await vi.advanceTimersByTimeAsync(8 * 60_000)
+    expect(outcomes(await record())).toEqual([paidIn(TX_1)])
+
+    const messages = [{ ...ended.messages[0], withdrawalId: ID_2 }]
+    const other = { localId: "w2", l2TxHash: hash("22"), networkId: ended.networkId!, messages }
+    l1.txs.push(release(TX_2, LATER, releaseOf(ID_2, usual)))
+    await store.create({ ...ended, ...other })
+    await vi.advanceTimersByTimeAsync(1_000)
+    running.stop()
+    expect(outcomes((await store.get("w2"))!)).toEqual([paidIn(TX_2)])
+  })
+
   it("waits for the rails, and is not saved by a read that lost them", async () => {
     const burn = await endedUnread()
     const { l1, record } = burn
     const rails = later<TrackerRails | null>("withdrawalRails")
-    const running = start(burn, burn, rails.service)
+    const running = start(burn, burn, undefined, rails.service)
     await letRun()
     expect(outcomes(await record())).toEqual([{ kind: "unknown" }])
 
@@ -279,16 +306,13 @@ describe("an outcome a withdrawal ended without", () => {
   it("is read though the rails could not be built at first, with nobody asking for them again", async () => {
     const burn = await endedUnread()
     let offline = true
-    const page = keyedService("withdrawalRails", { retry: "manual" }, async () => {
+    const running = start(burn, burn, async () => {
       if (!offline) return burn.rails
       offline = false
       throw new Error("offline")
     })
-    const rails = sessionRails(page)
-    const running = start(burn, burn, rails)
     await letRun()
     running.stop()
-    rails.close()
     expect(outcomes(await burn.record())).toEqual([paidIn(TX_1)])
   })
 

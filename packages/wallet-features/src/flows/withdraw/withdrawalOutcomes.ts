@@ -49,14 +49,9 @@ function unread(record: WithdrawalRecord): WithdrawalMessage[] {
   )
 }
 
-/**
- * The page's withdrawal rails for as long as a session is open. The page builds a failed one again
- * only when asked, so this asks until it is built.
- */
-export const sessionRails = (rails: () => Service<TrackerRails | null>) =>
-  service("sessionRails", { from: [], retry: { baseMs: 4_000, maxMs: 60_000 } }, (_, signal) =>
-    rails().ready(signal),
-  )
+/** The withdrawals whose outcomes are still to be read at `at`. */
+const dueAt = (records: readonly WithdrawalRecord[], at: number) =>
+  records.filter((r) => (r.endTime ?? 0) > at - OUTCOMES_READ_FOR_MS && unread(r).length)
 
 export interface WithdrawalOutcomesDeps {
   /** The database `store` is in. */
@@ -65,6 +60,23 @@ export interface WithdrawalOutcomesDeps {
   /** The manifest's withdrawal rails; null where it has none. */
   rails: Service<TrackerRails | null>
   now: () => number
+}
+
+/**
+ * The page's withdrawal rails, from the first withdrawal that is due until the session closes: a
+ * build reads the manifest. The page builds failed ones again only when asked, so this asks until
+ * they are built.
+ */
+export function sessionRails(
+  { store, now }: Pick<WithdrawalOutcomesDeps, "store" | "now">,
+  rails: () => Service<TrackerRails | null>,
+): Service<TrackerRails | null> {
+  // Kept once set: the save of the last due outcome would otherwise abort the run that made it, and
+  // the next withdrawal would wait out that run's backoff.
+  let wanted = false
+  const when = derived([store.list], ({ records }) => (wanted ||= dueAt(records, now()).length > 0))
+  const retry = { baseMs: 4_000, maxMs: 60_000 }
+  return service("sessionRails", { from: [], when, retry }, (_, signal) => rails().ready(signal))
 }
 
 /**
@@ -90,11 +102,8 @@ export function withdrawalOutcomes({ db, store, rails, now }: WithdrawalOutcomes
     async run({ rails, signal }) {
       if (!rails) return
       await within(store.ready, "withdrawals", { signal })
-      const since = now() - OUTCOMES_READ_FOR_MS
       const order = [...tried]
-      const due = store.list
-        .get()
-        .records.filter((record) => (record.endTime ?? 0) > since && unread(record).length)
+      const due = dueAt(store.list.get().records, now())
         .sort((a, b) => order.indexOf(a.localId) - order.indexOf(b.localId))
         .slice(0, READ_PER_RUN)
       for (const { localId } of due) {
