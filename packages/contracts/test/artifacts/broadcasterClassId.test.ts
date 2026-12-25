@@ -23,7 +23,7 @@ import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
 import { getBroadcasterArtifact } from "../../src/services/utils.js"
 import { liveInstanceClassId } from "./liveClassId.js"
 
-// zk.money's own class. The class Oxide deployed has no batch call.
+// zk.money's own class.
 const EXPECTED_CLASS_ID = "0x11fa4d4988615d700474977a183ec1408cf9db31c4f2d7202ecfbfc4b0d503c4"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
