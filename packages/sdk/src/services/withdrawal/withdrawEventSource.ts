@@ -6,6 +6,7 @@
  */
 
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { TxHash } from "@aztec-labs/stdlib/tx"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { createLogger } from "@aztec-labs/foundation/log"
 import type { WithdrawalRecoveryResult } from "@oxide/oxide-client/withdrawal_recovery.js"
@@ -64,15 +65,15 @@ export interface ScannedWithdrawEvent {
 
 /**
  * A scan's withdrawals, and the L2 txs of those it could not read: the node has not indexed the tx,
- * its recovery events did not yet verify, or the executor's terms did not read. A later scan reads
- * them.
+ * its recovery events did not yet verify, or its receipt or the executor's terms did not read. A
+ * later scan reads them.
  */
 export interface WithdrawScan {
   withdrawals: ScannedWithdrawEvent[]
   unread: string[]
   /** Those of `unread` that failed though the node has indexed them. A move replay waits for none. */
   unverified?: string[]
-  /** What the node threw when asked for a failed burn's effect. A move replay fails with it. */
+  /** What the node threw for a burn's effect or its receipt. A move replay fails with it. */
   nodeError?: unknown
 }
 
@@ -96,7 +97,7 @@ export interface WithdrawEventSource {
    * leaves out, so it rejects when the node fails to answer for one.
    */
   listWithdrawals(fromBlock: number, toBlockExclusive: number): Promise<ScannedWithdrawEvent[]>
-  /** `listWithdrawals`, with the burns a later scan reads once the node indexes their tx. */
+  /** The withdrawals of the same range, with the burns the scan could not read. */
   scanWithdrawals(fromBlock: number, toBlockExclusive: number): Promise<WithdrawScan>
   /** Block timestamp (ms); `undefined` when the block cannot be read. */
   blockTimestampMs(blockNumber: number): Promise<number | undefined>
@@ -161,9 +162,20 @@ export async function readRecoveredWithdrawals(
      * leaves out, and one the scan could not read. It changes nothing the scan returns.
      */
     onSighted?: (txHash: string) => void
+    /** Told what a receipt read threw, whose burn is then unread. Absent, the read rejects with it. */
+    onReceiptError?: (error: unknown) => void
   },
 ): Promise<Pick<BurnScan, "withdrawals" | "unread">> {
   const { node, portal } = deps
+  const blockOf = async (txHash: TxHash) => {
+    try {
+      return (await node.getTxReceipt(txHash)).blockNumber
+    } catch (error) {
+      if (!deps.onReceiptError) throw error
+      deps.onReceiptError(error)
+      return undefined
+    }
+  }
   const unread = failedBurns(recovered, (f) => !f.indexed)
   const executors = new Map<Address, Promise<WithdrawalExecutor | "unread">>()
   const scanned: ScannedWithdrawal[] = []
@@ -189,7 +201,7 @@ export async function readRecoveredWithdrawals(
       continue
     }
     if (!isAddressEqual(executor.portal, portal)) continue
-    const { blockNumber } = await node.getTxReceipt(txHash)
+    const blockNumber = await blockOf(txHash)
     if (blockNumber === undefined) {
       unread.push(txHash.toString())
       continue
@@ -251,8 +263,14 @@ export function createWithdrawEventSource(deps: {
     toBlockExclusive: number,
   ): Promise<BurnScan> => {
     const recovered = await recover(fromBlock, toBlockExclusive)
-    const scan = await readRecoveredWithdrawals(recovered, { ...deps, node, portal })
-    const nodeError = nodeErrorIn(recovered)
+    let nodeError = nodeErrorIn(recovered)
+    const onReceiptError = (error: unknown) => void (nodeError ??= error)
+    const scan = await readRecoveredWithdrawals(recovered, {
+      ...deps,
+      node,
+      portal,
+      onReceiptError,
+    })
     const unverified = failedBurns(recovered, (f) => f.indexed && !f.permanent)
     const unreadable = failedBurns(recovered, (f) => f.permanent)
     const unread = [...scan.unread, ...unverified]
