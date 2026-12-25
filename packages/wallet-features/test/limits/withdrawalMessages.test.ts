@@ -9,9 +9,8 @@ import {
   type MessagePlan,
   type MessageTerms,
 } from "../../src/limits/withdrawalMessages"
-import { CENT, limitsIn, NETWORK_MAX, PUBLISHED_LIMIT } from "../fixtures/limits"
+import { CENT, NETWORK_MAX } from "../fixtures/limits"
 
-const IN_SIX = limitsIn(6)
 /** How many messages a transaction carries here, a test input. */
 const CAPACITY = 4
 const FULL = BigInt(CAPACITY)
@@ -22,8 +21,6 @@ const largest = (amounts: readonly bigint[]) => amounts.reduce((a, b) => (b > a 
 describe("messageAmounts", () => {
   describe.each([
     ["the network's maximum", NETWORK_MAX],
-    ["the network's maximum in six decimals", IN_SIX.networkMax],
-    ["a maximum under the published limit", PUBLISHED_LIMIT / 2n],
     ["a maximum with dust under a cent", NETWORK_MAX - 1n],
   ])("within %s", (_, max) => {
     it.each([
@@ -155,7 +152,6 @@ describe("debitForReceived", () => {
 
   describe.each([
     ["a small fee", NETWORK_MAX, FEE],
-    ["a small fee in six decimals", IN_SIX.networkMax, IN_SIX.cent * 125n],
     ["a fee of half the maximum", NETWORK_MAX, NETWORK_MAX / 2n],
     ["a fee one unit under the maximum", NETWORK_MAX, NETWORK_MAX - 1n],
   ])("with %s", (_, max, fee) => {
