@@ -14,12 +14,14 @@ import { fmt } from "../fmt"
 import { formatPublicLimit } from "../limits/publicLimitWords"
 import { verifiedWithdrawalLimit } from "../limits/withdrawalLimit"
 import copy from "../verified/verified.copy"
+import { routeCeiling } from "../verified/withdrawalCeiling"
 import { useSponsoredRailPending } from "./registration/useSponsoredRailPending"
 import { useDepositTokens } from "./sipa/useDepositTokens"
 import { useCredential, type CredentialRead } from "./verified/useCredential"
 import { verifyFlowPorts, type VerifySession } from "./verified/verifyFlowPorts"
 import type { VerifyPorts } from "./verified/verifyTypes"
 import type { DirectReads } from "./withdraw/directQuote"
+import { useOxideTuple } from "./withdraw/useOxideTuple"
 
 /** What a view takes to offer the verify sheet. */
 export interface VerifyEntry extends CredentialRead {
@@ -64,7 +66,8 @@ const verifiedNote = (raises: keyof typeof NOTES, limit: string | undefined): st
 export function useVerifyEntry(
   session: VerifySession &
     Pick<Session, "credential"> &
-    Parameters<typeof useDepositTokens>[0] & {
+    Parameters<typeof useDepositTokens>[0] &
+    Parameters<typeof useOxideTuple>[0] & {
       page: Pick<Page, "wallClock">
       railPending: RailQuery
     },
@@ -77,6 +80,7 @@ export function useVerifyEntry(
   const read = useStore(ports ? session.page.chain.oxideDeployment : UNREAD)
   const railPending = useSponsoredRailPending(session)
   const tokens = useDepositTokens(session)
+  const mainPortal = useOxideTuple(session, !!withdrawal)?.portal
   if (!ports || !credential || read.status !== "ready" || railPending !== false) return null
   const route = selectVerifiedRoutes(
     read.value.deployment,
@@ -85,9 +89,9 @@ export function useVerifyEntry(
   if (!route) return null
   const { underlying, verification } = route.bridge
   if (token !== undefined && token.toLowerCase() !== underlying.toLowerCase()) return null
-  const tierLimit = BigInt(verification.depositLimit)
   if (withdrawal) {
-    const limit = verifiedWithdrawalLimit({ ...withdrawal, verifiedCeiling: tierLimit })
+    const verifiedCeiling = routeCeiling(route, mainPortal)
+    const limit = verifiedWithdrawalLimit({ ...withdrawal, verifiedCeiling })
     const raisesWithdrawal = limit === "unread" || limit.raised
     const figure = limit === "unread" ? undefined : formatUnits(limit.atomic, DEFAULT_DECIMALS)
     return {
@@ -98,6 +102,7 @@ export function useVerifyEntry(
     }
   }
   const decimals = settlementDecimals(tokens, underlying)
-  const limit = decimals === undefined ? undefined : formatUnits(tierLimit, decimals)
+  const limit =
+    decimals === undefined ? undefined : formatUnits(BigInt(verification.depositLimit), decimals)
   return { ports, ...credential, doneNote: verifiedNote("deposit", limit) }
 }

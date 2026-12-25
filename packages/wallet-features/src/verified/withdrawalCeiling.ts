@@ -13,6 +13,18 @@ export interface WithdrawalCeilingReads {
 }
 
 /**
+ * What a credential for `route` makes the limit of Main's direct withdrawals, base units: its tier's.
+ * Undefined for the route of another portal than Main's, and until Main's is read.
+ */
+export const routeCeiling = (
+  { bridge }: VerifiedRoutes,
+  mainPortal: string | undefined,
+): bigint | undefined =>
+  bridge.portal.toLowerCase() === mainPortal?.toLowerCase()
+    ? BigInt(bridge.verification.depositLimit)
+    : undefined
+
+/**
  * The account limit of a verified account's withdrawal, base units of Main's token: its tier's, the
  * same as for a deposit. Undefined where the published limit applies.
  */
@@ -22,8 +34,6 @@ export function selectWithdrawalCeiling({
   mainPortal,
   direct,
 }: WithdrawalCeilingReads): bigint | undefined {
-  const bridge = selectHeldRoute(standing, routes)?.bridge
-  if (!direct || !bridge || bridge.portal.toLowerCase() !== mainPortal?.toLowerCase())
-    return undefined
-  return BigInt(bridge.verification.depositLimit)
+  const route = selectHeldRoute(standing, routes)
+  return direct && route ? routeCeiling(route, mainPortal) : undefined
 }

@@ -43,12 +43,14 @@ async function shown({
   credential = async () => null,
   capacity = async () => AMPLE,
   networkMax = async () => DEMO_TX_AMOUNT_CAP,
+  mainPortal = portal,
   quotes = true,
 }: {
   tier?: bigint
   credential?: () => Promise<HeldCredential | null>
   capacity?: () => Promise<number>
   networkMax?: () => Promise<bigint>
+  mainPortal?: string
   quotes?: boolean
 }) {
   const reads = { credential, capacity }
@@ -70,7 +72,7 @@ async function shown({
   assignReads(session.page.chain, {
     currentTxAmountCap: networkMax,
     oxideDeployment: () => tierAt(tier),
-    oxideTuple: () => ({ portal, l2Token, token: VERIFIED_TOKEN }),
+    oxideTuple: () => ({ portal: mainPortal, l2Token, token: VERIFIED_TOKEN }),
   })
   const now = {} as {
     deposit: ReturnType<typeof useVerifyEntry>
@@ -113,6 +115,12 @@ describe("whether a credential raises a withdrawal's limit", () => {
   ])("follows a tier %s while the capacity cannot be read", async (_case, tier, raises) => {
     const { now } = await shown({ tier, capacity: failed })
     expect(now.withdrawal?.raisesWithdrawal).toBe(raises)
+  })
+
+  it("does not, for Main on another portal than the route's", async () => {
+    const { now } = await shown({ mainPortal: VERIFIED_ROUTES.sipaFactory })
+    await vi.waitFor(() => expect(now.limit).toEqual({ atomic: PUBLISHED, raised: false }))
+    expect(now.withdrawal).toMatchObject({ raisesWithdrawal: false, doneNote: undefined })
   })
 })
 
