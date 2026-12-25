@@ -79,6 +79,8 @@ export async function recoverBurnWithdrawals(args: {
 export interface BurnRecoveryFailure extends WithdrawalRecoveryFailure {
   /** The node returned the burn's effect once recovery had failed. */
   indexed: boolean
+  /** What the node threw when asked for that effect. */
+  nodeError?: unknown
   /**
    * The burn's indexed effect attests no withdrawal of the token, so no later read can recover one.
    * Any other failure can clear: the node had not indexed the burn or did not answer, or the PXE has
@@ -122,10 +124,14 @@ export async function recoverBurns(args: {
     if (!attested.has(txHash.toString())) attested.set(txHash.toString(), await attestedBy(txHash))
   const failures: BurnRecoveryFailure[] = []
   for (const failure of recovered.failures) {
-    const ids = await attestedBy(failure.txHash).catch(() => undefined)
+    const asked = await node.getTxEffect(failure.txHash).then(
+      (effect) => ({ indexed: !!effect }),
+      (nodeError: unknown) => ({ indexed: false, nodeError }),
+    )
+    const ids = asked.indexed ? await attestedBy(failure.txHash).catch(() => undefined) : undefined
     const permanent = ids?.length === 0
     log.warn(`burn ${failure.txHash} ${permanent ? "never reads" : "is unread"}: ${failure.reason}`)
-    failures.push({ ...failure, indexed: ids !== undefined, permanent })
+    failures.push({ ...failure, ...asked, permanent })
   }
   return { withdrawals: recovered.withdrawals, failures, attested }
 }

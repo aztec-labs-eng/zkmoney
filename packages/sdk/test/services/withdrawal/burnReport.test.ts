@@ -222,6 +222,30 @@ describe("a move replay", () => {
     // The withdrawal scan reports it either way.
     expect((await scan(chain)).unread).toEqual([BURN])
   })
+
+  it("fails on either rail when the node does not answer for a burn, which the scan reports", async () => {
+    const nodeDown = new Error("node unreachable")
+    const chain = {
+      events: eventsOf(withdrawalsOf([5n])),
+      effect: async () => {
+        throw nodeDown
+      },
+    }
+    const sighted: string[] = []
+    const source = sourceOn(chain, (txHash) => void sighted.push(txHash))
+    const vault = { wallet: walletOn(chain), portal: PORTAL, owner: OWNER, executors: [] }
+
+    await expect(recoverVaultMoveBurns({ ...vault, ...RANGE })).rejects.toBe(nodeDown)
+    await expect(recoverSkyEscrowBurns(source, { factories: [], ...RANGE })).rejects.toBe(nodeDown)
+    expect(await scan(chain)).toMatchObject({ withdrawals: [], unread: [BURN], unreadable: [] })
+
+    // A list has nowhere to report the burn, so the rescan that reads one runs again.
+    sighted.length = 0
+    await expect(source.listWithdrawals(RANGE.fromBlock, RANGE.toBlockExclusive)).rejects.toBe(
+      nodeDown,
+    )
+    expect(sighted).toEqual([])
+  })
 })
 
 const call = (name: string) => {

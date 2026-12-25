@@ -26,15 +26,17 @@ export function readSkyEscrowBurn(
  * The burns `source` reads in L2 blocks `[fromBlock, toBlockExclusive)` that paid an escrow of one
  * of `factories`: the account's burns through that source's portal only. `unread`: a burn of the
  * range this read could not read, which a later read finds. It leaves out one the node has indexed.
+ * Rejects when the node failed to answer for one.
  */
 export async function recoverSkyEscrowBurns(
   source: Pick<WithdrawEventSource, "scanWithdrawals">,
   args: { factories: readonly Address[]; fromBlock: number; toBlockExclusive: number },
 ): Promise<{ burns: SkyEscrowBurn[]; unread: boolean }> {
-  const { withdrawals, unread, unverified } = await source.scanWithdrawals(
+  const { withdrawals, unread, unverified, nodeError } = await source.scanWithdrawals(
     args.fromBlock,
     args.toBlockExclusive,
   )
+  if (nodeError !== undefined) throw nodeError
   const burns = withdrawals.flatMap((burn) => {
     const factory = args.factories.find((f) => burn.sky && isAddressEqual(burn.sky.factory, f))
     return (factory && readSkyEscrowBurn(burn, factory)) ?? []
