@@ -388,9 +388,8 @@ describe('e2e_l1_operation_relayer_submission', () => {
       await expect(filledBatch(count).call.simulate({ from })).rejects.toThrow(reason);
     });
 
-    it('enqueues the first operations of a filled batch, as many as its count', async () => {
+    it.each([1, 3])('enqueues the operations of a filled batch up to its count of %i', async count => {
       const { accounts, aztecNode } = rollupSetup.context;
-      const count = 3;
       const { operations, call } = filledBatch(count);
 
       const { receipt } = await call.send({ from: accounts[0] });

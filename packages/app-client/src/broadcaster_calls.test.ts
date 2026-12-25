@@ -201,6 +201,12 @@ describe('broadcastL1OperationBatch', () => {
     expect(() => broadcastL1OperationBatch(broadcaster, operationsOf(count))).toThrow(`not ${count}`);
   });
 
+  it('refuses a missing operation inside its count', async () => {
+    const broadcaster = await pinnedBroadcaster();
+
+    expect(() => broadcastL1OperationBatch(broadcaster, new Array<BroadcastL1Operation>(1))).toThrow('batch index 0');
+  });
+
   it('refuses an operation over the 2k tier', async () => {
     const broadcaster = await pinnedBroadcaster();
     const oversized = operation(Buffer.alloc(TIER_2K_BYTES + 1));

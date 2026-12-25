@@ -229,7 +229,7 @@ export function rescanWithdrawals(deps: RescanDeps, scan = rescanToken) {
 export interface WithdrawalRescan {
   task: Task
   /**
-   * A pass ran over Main and each token `shares` named, and left no burn `unsaved`. One the node has
+   * The last pass to read Main and each token `shares` named left no burn `unsaved`. One the node has
    * not indexed, or short of a piece of an event, does not count.
    */
   rescanned: ReadonlyStore<boolean>
@@ -260,7 +260,7 @@ export function withdrawalRescan(
       const tokens = [{ tokenService: token }, ...(await shares(account))]
       const scanned = rescan(wallet, owner, tokens)
       const { complete, unsaved, nodeError } = await within(scanned, "withdrawalRescan", { signal })
-      if (!signal.aborted && !unsaved) rescanned.set(true)
+      if (!signal.aborted) rescanned.set(!unsaved)
       if (!complete)
         throw new WalletError("scan.incomplete", "a burn is still to be read", { cause: nodeError })
     },

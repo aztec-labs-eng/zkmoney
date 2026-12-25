@@ -81,6 +81,8 @@ describe("the account's one-shot rescans and imports", () => {
   const answers = () => vi.fn<ReturnType<typeof rescanWithdrawals>>()
   /** The longest that internal-docs/bridge/withdrawals.md has the first retry wait. */
   const RETRIED_BY_MS = 30_000
+  /** The longest it has any retry wait. */
+  const RETRIED_AT_MOST_MS = 10 * 60_000
 
   it.each([
     ["failed", answers().mockRejectedValueOnce(new Error("node down")), false],
@@ -102,6 +104,27 @@ describe("the account's one-shot rescans and imports", () => {
       expect(rescanned.get()).toBe(true)
     },
   )
+
+  it("says the withdrawals are unread again once a retry verifies one it cannot save", async () => {
+    const h = harness()
+    const rescan = answers()
+      .mockResolvedValue(READ)
+      .mockResolvedValueOnce(short(false))
+      .mockResolvedValueOnce(short(true))
+    const { task, rescanned } = rescanTask(rescan)
+    h.tasks.push(task)
+    h.start()
+    await flush()
+    expect(rescanned.get()).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(RETRIED_BY_MS)
+    expect(rescan).toHaveBeenCalledTimes(2)
+    expect(rescanned.get()).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(RETRIED_AT_MOST_MS)
+    expect(rescan).toHaveBeenCalledTimes(3)
+    expect(rescanned.get()).toBe(true)
+  })
 
   it("waits out in the next page load what a pass left to wait, with the withdrawals unread till then", async () => {
     const h = harness()
