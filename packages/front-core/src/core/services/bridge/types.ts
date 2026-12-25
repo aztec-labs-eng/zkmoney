@@ -100,7 +100,11 @@ export interface WithdrawalRecord {
   /** Network the record was created on: see `OnNetwork`. */
   networkId?: string
 
-  /** Incremented on each reorg demote; stale forward writes carry an older epoch. */
+  /**
+   * The epoch the burn is tracked in, 0 while absent. A demotion, a revival, a replacement
+   * transaction or a failure that goes back to pending starts the next, and a write that names what
+   * it read must match it.
+   */
   reorgEpoch?: number
 
   /**

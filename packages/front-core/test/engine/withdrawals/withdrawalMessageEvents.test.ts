@@ -96,6 +96,40 @@ describe("what is known of each message", () => {
     expect(apply(record, bound({ ...second, amount: "3" }, { withdrawalId: ID_1 }))).toBeUndefined()
   })
 
+  describe("of a burn whose messages take the same amount", () => {
+    const unbound = { amount: "4", released: false }
+    const record = burn("finalizing_l1", [unbound, SECOND])
+    const other = { withdrawalId: ID_1, amount: "4" }
+    const second = { withdrawalId: ID_2, amount: "4" }
+    const shouted = { ...second, withdrawalId: `0x${ID_2.slice(2).toUpperCase()}` as const }
+
+    it.each([
+      ["first", [second, other]],
+      ["last", [other, second]],
+    ])("binds an ID to the one that holds it, named %s", (_, identities) => {
+      expect(apply(record, bound(...identities))?.messages).toEqual([
+        { ...unbound, ...other },
+        SECOND,
+      ])
+    })
+
+    it.each([
+      ["one ID twice", second, second],
+      ["one ID twice, in another case", shouted, second],
+      ["an ID nobody holds with no amount", { withdrawalId: ID_1 }, second],
+    ])("refuses %s", (_, first, last) => {
+      expect(apply(record, bound(first, last))).toBeUndefined()
+    })
+  })
+
+  it("binds a burn's one message by an ID alone, and not to another amount", () => {
+    const one = burn("l2_mined", [{ amount: "4", released: false }])
+    expect(apply(one, bound({ withdrawalId: ID_1 }))?.messages).toEqual([
+      { amount: "4", withdrawalId: ID_1, released: false },
+    ])
+    expect(apply(one, bound({ withdrawalId: ID_1, amount: "3" }))).toBeUndefined()
+  })
+
   it("takes an outcome only once released, and an unknown one never over a settled one", () => {
     const paid = { kind: "paid", beneficiary: ALICE, payout: "4", l1TxHash: RELEASE } as const
     const releasedIn = { blockNumber: "200", logIndex: 4 }
@@ -225,5 +259,32 @@ describe("a new epoch", () => {
     })
     expect(after(first, { type: "stamped", l2TxHash: BURN })).toEqual(first)
     expect(first.reorgEpoch).toBeUndefined()
+  })
+
+  it("alone drops a burn's requests and its expiry", () => {
+    const expiresAtMs = 5_000
+    const requests = ["0xfeed01", "0xfeed02"] as const
+    const identities = [FIRST, SECOND].map((m, i) => ({
+      withdrawalId: m.withdrawalId!,
+      finalizationRequest: requests[i],
+    }))
+    const sent = { type: "stamped", l2TxHash: BURN, expiresAtMs } as const
+    const known = after(burn("submitting"), sent, { type: "bound", identities, ...seen })
+    const holds = (record: WithdrawalRecord) => [
+      record.expiresAtMs,
+      ...record.messages.map((m) => m.finalizationRequest),
+    ]
+    expect(holds(known)).toEqual([expiresAtMs, ...requests])
+
+    const { expiresAtMs: _, ...again } = sent
+    // Nothing says which message each request of a list is for.
+    for (const finalizationRequests of [undefined, [], ["0xfeed03", "0xfeed04"] as const])
+      expect(after(known, { ...again, finalizationRequests })).toEqual(known)
+    expect(after(known, { ...again, expiresAtMs: 6_000 }).expiresAtMs).toBe(6_000)
+    expect(holds(after(known, { ...again, l2TxHash: OTHER_BURN }))).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ])
   })
 })

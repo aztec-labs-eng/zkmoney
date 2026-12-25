@@ -1,6 +1,6 @@
 /**
  * What compiles as a message's facts: the builder takes them only as its `message`, and a patch
- * takes none.
+ * takes none, nor the burn's transaction or amount, which they follow.
  */
 import { describe, it } from "vitest"
 import {
@@ -36,7 +36,7 @@ describe("withdrawalRecord", () => {
 })
 
 describe("WithdrawalPatch", () => {
-  it("compiles with none of a message's facts", () => {
+  it("compiles with none of a message's facts, nor what they follow", () => {
     const { phase, messages } = seeded
     const patches: WithdrawalPatch[] = [
       { phase, amount: "2" },
@@ -44,6 +44,10 @@ describe("WithdrawalPatch", () => {
       { phase, withdrawalId: ID },
       // @ts-expect-error a message list
       { phase, messages },
+      // @ts-expect-error the burn's amount, which its message takes
+      { phase, rawAmount: "2" },
+      // @ts-expect-error the burn's transaction, which its message's ID derives from
+      { phase, l2TxHash: ID },
     ]
     void patches
   })

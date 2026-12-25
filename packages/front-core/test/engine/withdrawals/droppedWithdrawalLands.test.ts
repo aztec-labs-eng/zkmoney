@@ -41,11 +41,13 @@ async function sentBurn(kind: Partial<WithdrawalBurnFields> = {}, answer: Receip
   /** The records the device holds and a pass over them, as each start of the wallet opens them. */
   const open = async () => {
     const now = () => chain.now
-    const store = createWithdrawals({ db: openDatabase(backend), now })
+    const db = openDatabase(backend)
+    const store = createWithdrawals({ db, now })
     await store.all()
     const pass = withdrawalStepper(
       store,
       {
+        db,
         node: { getTxReceipt: () => chain.receipt() } as unknown as WithdrawalTrackerNode,
         live: memoryStore<ReadonlySet<string>>(new Set()).readonly,
         deployment: DEPLOYMENT,

@@ -29,6 +29,7 @@ import {
   withdrawalRecord,
   type WithdrawalBurnFields,
 } from "../../../src/engine/withdrawals/withdrawalRecord"
+import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import type { BridgeInStatus } from "../../../src/core/services/crossChain/types"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
@@ -165,7 +166,8 @@ async function released(
   rebuilt = false,
   finalization = finalizationReader,
 ) {
-  const store = createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() })
+  const db = openDatabase(memoryBackend())
+  const store = createWithdrawals({ db, now: () => Date.now() })
   await store.ready
   const record = withdrawalRecord({
     localId: "w1",
@@ -188,6 +190,7 @@ async function released(
     fill: async () => 1n,
   }
   const wiring = {
+    db,
     node: {
       getTxReceipt: async () => ({ status: TxStatus.PROVEN }),
     } as unknown as WithdrawalTrackerNode,
@@ -279,7 +282,12 @@ describe("the escrow run a withdrawal follows", () => {
     )
     expect(await get()).toMatchObject({ phase: "bridging", swapExecuteTxHash: early.txHash })
 
+    // The release's place stops the run from being checked again: the two show together.
+    const seen: WithdrawalRecord[] = []
+    store.list.subscribe(() => void seen.push(...store.list.get().records))
     await withdrawalStepper(store, { ...wiring, finalizationReader }, () => Date.now())()
+    const corrected = seen.find((r) => r.swapExecuteTxHash === RUN.txHash)!
+    expect(withdrawalMessageFacts(corrected).releasedIn).toEqual(RELEASED_IN)
     const upgraded = await get()
     expect(upgraded).toMatchObject({
       phase: "recoverable",

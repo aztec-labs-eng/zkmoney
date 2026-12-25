@@ -11,6 +11,7 @@ import { buildStablecoinWithdrawalRecoverCall, type SwapRecovery } from "@obsidi
 import { hexToBytes, type Address, type Hex } from "viem"
 import { logger } from "../utils/logger"
 import { WalletError } from "../engine/errors"
+import type { Database } from "../engine/store/database"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
 import { withdrawalMessageFacts } from "../engine/withdrawals/withdrawalMessage"
 import { burnSeen } from "../engine/withdrawals/withdrawalMessageEvents"
@@ -31,6 +32,8 @@ export interface StablecoinPayoutRecoveryDeps {
   /** Latest L1 block timestamp in seconds: the executor checks the deadline against `block.timestamp`. */
   chainNow: () => Promise<bigint>
   channel: SwapEscrowExitChannel
+  /** The database `store` is in. */
+  db: Database
   store: Pick<Withdrawals, "apply">
 }
 
@@ -68,15 +71,18 @@ export async function runStablecoinPayoutRecovery(
   }
   const key = record.l2TxHash ?? record.localId
   const { withdrawalId } = withdrawalMessageFacts(record)
-  await deps.store.apply(key, { type: "messageReleased", withdrawalId, ...burnSeen(record) })
-  await deps.store.apply(key, {
-    type: "patch",
-    fields: {
-      phase: "recovered",
-      recoveryTxHash: hash,
-      recoveryTarget: deps.target,
-      reorgEpoch: record.reorgEpoch,
-    },
+  const released = { type: "messageReleased", withdrawalId, ...burnSeen(record) } as const
+  const fields = {
+    phase: "recovered",
+    recoveryTxHash: hash,
+    recoveryTarget: deps.target,
+    reorgEpoch: record.reorgEpoch,
+  } as const
+  // The receipt says both, so they commit together. Only a record settled meanwhile refuses the
+  // second, and its message is released already.
+  await deps.db.write(async (w) => {
+    if (await deps.store.apply(key, released, w))
+      await deps.store.apply(key, { type: "patch", fields }, w)
   })
   return hash
 }

@@ -42,7 +42,8 @@ export type MessageIdentity = Pick<
 /** Undefined from a writer that read a record's one message before its ID was known. */
 type OfMessage = { withdrawalId: Hex | undefined }
 
-export type MessageEvent = BurnSeen &
+/** What a writer learned of a record's messages. */
+export type WithdrawalMessageEvent = BurnSeen &
   (
     | { type: "bound"; identities: readonly MessageIdentity[] }
     /** L1 reads it spent. */
@@ -56,23 +57,24 @@ export type MessageEvent = BurnSeen &
 /**
  * The record's messages after `event`, or undefined when it is refused:
  * - Every event is, once the burn moved past what its writer read.
- * - `bound` names each message, and all at once: the one that holds an ID already, else an unbound
- *   one of the same amount. What is known of its release stays.
- * - `messageOutcome` needs the release first, and an `unknown` one never replaces what a receipt
- *   settled.
+ * - `bound` names each message, and all at once, whatever the order: the one that holds an ID
+ *   already, else an unbound one of the same amount. Only a burn of one takes an ID with no amount.
+ *   What is known of its release stays.
+ * - `messageOutcome` needs the release first, and an `unknown` one adds only the release's place to
+ *   what a receipt settled.
  * - A `manualRelease` result needs the message to hold that submission or none. A new submission
  *   takes the place of one that did not succeed.
  */
 export function messagesAfter(
   record: WithdrawalRecord,
-  event: MessageEvent,
+  event: WithdrawalMessageEvent,
 ): readonly WithdrawalMessage[] | undefined {
   if (burnMoved(record, event)) return undefined
   const held = withdrawalMessages(record)
   if (event.type === "bound") return bind(held, event.identities)
   const { withdrawalId } = event
   const at = withdrawalId
-    ? held.findIndex((m) => m.withdrawalId === withdrawalId)
+    ? held.findIndex((m) => sameHash(m.withdrawalId, withdrawalId))
     : held.length === 1
     ? 0
     : -1
@@ -84,31 +86,38 @@ function bind(
   held: readonly WithdrawalMessage[],
   identities: readonly MessageIdentity[],
 ): readonly WithdrawalMessage[] | undefined {
-  if (identities.length !== held.length) return undefined
-  const next = [...held]
-  for (const identity of identities) {
-    const at = next.findIndex((m) =>
-      m.withdrawalId
-        ? m.withdrawalId === identity.withdrawalId
-        : !m.amount || !identity.amount || m.amount === identity.amount,
-    )
-    if (at < 0) return undefined
-    const held = next[at]
-    // Field by field: an identity read off a whole message brings nothing of its release.
-    next[at] = {
-      ...held,
-      withdrawalId: identity.withdrawalId,
-      amount: identity.amount ?? held.amount,
-      finalizationRequest: identity.finalizationRequest ?? held.finalizationRequest,
-      messageHash: identity.messageHash ?? held.messageHash,
-    }
+  const ids = new Set(identities.map((identity) => identity.withdrawalId.toLowerCase()))
+  if (identities.length !== held.length || ids.size !== held.length) return undefined
+  const left = [...identities]
+  const take = (names: (identity: MessageIdentity) => boolean) => {
+    const at = left.findIndex(names)
+    return at < 0 ? undefined : left.splice(at, 1)[0]
   }
-  return next
+  const sameAmount = (m: WithdrawalMessage, identity: MessageIdentity) =>
+    m.amount && identity.amount ? m.amount === identity.amount : held.length === 1
+  // An ID goes to the message that holds it before an unbound one can take it by its amount.
+  const holders = held.map(
+    (m) => m.withdrawalId && take((identity) => sameHash(m.withdrawalId, identity.withdrawalId)),
+  )
+  const next = held.flatMap((m, i) => {
+    const identity =
+      holders[i] || (m.withdrawalId ? undefined : take((identity) => sameAmount(m, identity)))
+    if (!identity) return []
+    // Field by field: an identity read off a whole message brings nothing of its release.
+    return {
+      ...m,
+      withdrawalId: identity.withdrawalId,
+      amount: identity.amount ?? m.amount,
+      finalizationRequest: identity.finalizationRequest ?? m.finalizationRequest,
+      messageHash: identity.messageHash ?? m.messageHash,
+    }
+  })
+  return next.length === held.length ? next : undefined
 }
 
 function messageAfter(
   message: WithdrawalMessage,
-  event: Exclude<MessageEvent, { type: "bound" }>,
+  event: Exclude<WithdrawalMessageEvent, { type: "bound" }>,
 ): WithdrawalMessage | undefined {
   switch (event.type) {
     case "messageReleased":
@@ -118,7 +127,7 @@ function messageAfter(
       const { outcome: held } = message
       const outcome =
         held && held.kind !== "unknown" && event.outcome.kind === "unknown"
-          ? { ...event.outcome, ...held }
+          ? { ...held, releasedIn: held.releasedIn ?? event.outcome.releasedIn }
           : { ...held, ...event.outcome }
       return { ...message, outcome }
     }

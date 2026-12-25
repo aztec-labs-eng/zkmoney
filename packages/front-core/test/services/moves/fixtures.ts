@@ -1338,8 +1338,7 @@ export function frontAccount(
         // hash is cut to a field element, as a real burn's is.
         const l2TxHash = `0x00${result.txHash.slice(4)}` as const
         const expiresAtMs = now() + IN_FLIGHT_LIFE_MS
-        const fields = { phase: "submitting" as const, l2TxHash, expiresAtMs }
-        await withdrawals.apply(localId, { type: "patch", fields })
+        await withdrawals.apply(localId, { type: "stamped", l2TxHash, expiresAtMs })
         throw new TxInFlightError(l2TxHash, "burn sent, not yet mined")
       }
       const mined = { l2TxHash: result.txHash, blockNumber: result.blockNumber }
