@@ -24,6 +24,7 @@ export {
   type DeclaredEffectDeltas,
   type FinalizedPayload,
   type PayloadFinalizer,
+  type SignedWithdrawal,
 } from "./stagedExecution.js"
 export { FeeUnavailableError } from "./FeeUnavailableError.js"
 export { TxRejectedError } from "./TxRejectedError.js"

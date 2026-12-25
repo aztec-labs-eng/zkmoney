@@ -1,11 +1,14 @@
 /** What a withdrawal pays and lands on each route, and when it may continue. */
 import { describe, expect, it } from "vitest"
-import { getAddress, parseUnits } from "viem"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { formatUnits, getAddress, parseUnits } from "viem"
+import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { BalanceView, WithdrawalQuoteState } from "@obsidion/front-core/headless"
 import { withdrawInitial } from "../../../src/flows/withdraw/withdrawScreenFlow"
 import { donationWithdraw } from "../../../src/flows/donate/donateFlow"
-import type { WithdrawState } from "../../../src/flows/withdraw/withdrawTransition"
+import {
+  withdrawTransition,
+  type WithdrawState,
+} from "../../../src/flows/withdraw/withdrawTransition"
 import {
   bridgeOutDecimals,
   type BridgeOutChain,
@@ -17,6 +20,7 @@ import {
   selectWithdrawQuote,
   type WithdrawQuotes,
 } from "../../../src/flows/withdraw/withdrawQuoteView"
+import { CENT, NETWORK_MAX, PUBLISHED_LIMIT } from "../../fixtures/limits"
 
 const RECIPIENT = getAddress(`0x${"11".repeat(20)}`)
 const L1 = 1
@@ -105,6 +109,26 @@ describe("selectWithdrawQuote", () => {
     expect(live.canMax).toBe(true)
     expect(live.valid).toBe(true)
   })
+
+  /** A network's maximum that binds before the published limit does. */
+  const LOW_MAX = PUBLISHED_LIMIT / 2n
+
+  it.each([
+    ["names the published limit", PUBLISHED_LIMIT, NETWORK_MAX, "public", PUBLISHED_LIMIT],
+    ["names no figure for the network's lower maximum", LOW_MAX, LOW_MAX, "protocol", undefined],
+  ])(
+    "%s in the notice of an amount over it, and MAX takes it",
+    (_, limit, txAmountCap, problem, named) => {
+      const balance = { wallet: wallet(true, limit * 2n), txAmountCap }
+      const s = typed(formatUnits(limit + CENT, DEFAULT_DECIMALS))
+      const over = selectWithdrawQuote(s, quotes(), balance)
+      expect(over).toMatchObject({ problem, overspent: false, canMax: true })
+      expect(over.noticeMaxAtomic).toBe(named)
+      const maxed = selectWithdrawQuote(withdrawTransition(s, { type: "max" }), quotes(), balance)
+      expect(maxed.burnAtomic).toBe(limit)
+      expect(maxed.problem).toBeUndefined()
+    },
+  )
 
   it("takes the direct route's fee out of From, exactly", () => {
     const v = selectWithdrawQuote(typed("20"), quotes({ swap: quoted("0.1", dai("20")) }), {

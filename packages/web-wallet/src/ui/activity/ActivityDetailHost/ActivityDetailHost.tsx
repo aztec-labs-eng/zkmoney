@@ -29,6 +29,7 @@ import {
   type HoldingPrice,
   type PaymentRequest,
   type DepositOffer,
+  type ReleaseTarget,
   type OldVersionRefund,
   type OldVersionWithdrawal,
   type SipaProcessingState,
@@ -83,8 +84,9 @@ import { useSavingsMoveTiming } from "@obsidion/wallet-features/flows/savings/us
 import { OldVersionRefundExitModal } from "../../withdraw/OldVersionRefundExitModal"
 import { useHoldingPrices } from "@obsidion/wallet-features/flows/savings/useSavings"
 import { SwapExitModal } from "../../withdraw/SwapExitModal"
+import { openRelease } from "@obsidion/wallet-features/flows/withdraw/selfFinalize"
 import { useWithdrawals } from "@obsidion/wallet-features/flows/withdraw/useWithdrawals"
-import { WithdrawalExitModal } from "../../withdraw/WithdrawalExitModal"
+import { useReleaseFailure, WithdrawalExitModal } from "../../withdraw/WithdrawalExitModal"
 import { writeClipboard } from "../../parts/hooks"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { usdFigure } from "../../parts/format"
@@ -140,7 +142,7 @@ export function detailNoticeFor(
 type Exit =
   | ({ kind: "deposit"; record: SipaDeposit } & DepositOffer)
   /** `savings`: a move out's burn, finalized on the Savings deployment and its co-signer. */
-  | { kind: "withdrawal"; record: WithdrawalRecord; savings?: boolean }
+  | { kind: "withdrawal"; record: WithdrawalRecord; target: ReleaseTarget; savings?: boolean }
   | { kind: "swap"; record: WithdrawalRecord; reason: SwapExitReason }
   | { kind: "skyEscrow"; move: MoveRecord; burn?: WithdrawalRecord; run: boolean }
   | { kind: "oldVersion"; record: OldVersionWithdrawal; refund: OldVersionRefund }
@@ -286,7 +288,10 @@ export function ActivityDetailHost({
   const location = useLocation()
   const routerState = location.state as RouterState | null
   const openPasskeys = routerState?.openPasskeys
-  const [sheet, setSheet] = useState<Sheet>(null)
+  // A new object each time it is set, so one closed again is told from one that never opened.
+  const [shown, show] = useState<{ sheet: Sheet }>({ sheet: null })
+  const { sheet } = shown
+  const setSheet = useCallback((next: Sheet) => show({ sheet: next }), [])
   const detail = sheet && "detail" in sheet ? sheet.detail : undefined
   // A row outside the listed rows stays watched by its hash while its sheet is open.
   const shownHash = detail?.kind === "tx" ? rowHash(detail.item) : undefined
@@ -304,7 +309,7 @@ export function ActivityDetailHost({
   const backRun = sheet && "detail" in sheet ? sheet.backRun : undefined
   const back = backRun ? () => setSheet({ detail: { kind: "upgradeRun", id: backRun } }) : undefined
   const exit = sheet && "exit" in sheet ? sheet.exit : undefined
-  const close = useCallback(() => setSheet(null), [])
+  const close = useCallback(() => setSheet(null), [setSheet])
   const addMoneyFor = useAddMoneyFor<Sheet>(setSheet)
   const sweep = session.paylinkSweep
   const open = useCallback(
@@ -319,7 +324,7 @@ export function ActivityDetailHost({
         feed.items.some((i) => i.kind === "withdrawal" && i.id === target.id && i.running)
       setSheet(running ? { passkeys: {} } : { detail: target })
     },
-    [sweep, feed.items, navigate],
+    [sweep, feed.items, navigate, setSheet],
   )
   const regs = { records: registrations, handle }
 
@@ -357,10 +362,23 @@ export function ActivityDetailHost({
   const savingsEta = (move: MoveRecord, burn?: WithdrawalRecord) =>
     timing ? savingsMoveEta(move, burn, timing, now) : undefined
 
-  const exitFor = (record: WithdrawalRecord, offer: WithdrawalExit): Exit =>
+  // The releases that failed from this page, oldest first: a withdrawal's exit offers them last.
+  const [attempted, setAttempted] = useState<readonly ReleaseTarget[]>([])
+  const releaseFailed = useReleaseFailure()
+  const openFinalize = async (record: WithdrawalRecord, savings?: boolean) => {
+    try {
+      const target = await openRelease(record, attempted, session)
+      const exit = { kind: "withdrawal", record, target, savings } as const
+      // Unless the user moved on while L1 answered.
+      show((now) => (now === shown ? { sheet: { exit } } : now))
+    } catch (e) {
+      releaseFailed(e)
+    }
+  }
+  const openWithdrawalExit = (record: WithdrawalRecord, offer: WithdrawalExit) =>
     offer.kind === "finalize"
-      ? { kind: "withdrawal", record }
-      : { kind: "swap", record, reason: offer.reason }
+      ? void openFinalize(record)
+      : setSheet({ exit: { kind: "swap", record, reason: offer.reason } })
   const depositExit = (record: SipaDeposit, processing?: SipaProcessingState) => {
     const offer = depositDetailOffer(record, {
       processing,
@@ -381,7 +399,7 @@ export function ActivityDetailHost({
     feed,
     open,
     depositExit: (item) => depositExit(item.record, item.processing),
-    withdrawalExit: (record, offer) => setSheet({ exit: exitFor(record, offer) }),
+    withdrawalExit: openWithdrawalExit,
     oldVersionExit: (record, refund) => setSheet({ exit: { kind: "oldVersion", record, refund } }),
     // Straight to the confirm sheet: the row's own status put the button there. A claim that beat
     // it spends the same nullifier, and that revert has its own copy.
@@ -544,7 +562,7 @@ export function ActivityDetailHost({
               offer
                 ? {
                     title: exitTitle(offer),
-                    onStart: () => setSheet({ exit: exitFor(record, offer) }),
+                    onStart: () => openWithdrawalExit(record, offer),
                   }
                 : undefined
             }
@@ -666,16 +684,11 @@ export function ActivityDetailHost({
                       recover: copy.action.recover,
                     }[offer],
                     onStart: () =>
-                      setSheet({
-                        exit:
-                          offer === "finalize" && burn
-                            ? {
-                                kind: "withdrawal",
-                                record: burn,
-                                savings: move.direction === "out",
-                              }
-                            : { kind: "skyEscrow", move, burn, run: offer === "run" },
-                      }),
+                      offer === "finalize" && burn
+                        ? void openFinalize(burn, move.direction === "out")
+                        : setSheet({
+                            exit: { kind: "skyEscrow", move, burn, run: offer === "run" },
+                          }),
                   }
             }
             onWithdraw={() => navigate("/withdraw")}
@@ -770,13 +783,18 @@ export function ActivityDetailHost({
       case "withdrawal":
         return (
           <WithdrawalExitModal
+            // It keeps what it opened on, so another withdrawal's is another sheet.
+            key={sheet.record.localId}
             record={sheet.record}
+            target={sheet.target}
             deployment={
               sheet.savings && walletBuilt
                 ? () => moveFinalizeDeployment(session, sheet.record)
                 : undefined
             }
-            onClose={close}
+            onFailed={(target) => setAttempted((past) => [...past, target])}
+            // Only itself: it can end after its user has moved on.
+            onClose={() => show((now) => (now === shown ? { sheet: null } : now))}
           />
         )
       case "skyEscrow":

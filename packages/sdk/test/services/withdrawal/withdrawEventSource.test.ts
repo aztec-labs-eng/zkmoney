@@ -2,6 +2,7 @@
 // unread, so a replay retries it.
 import { describe, expect, it } from "vitest"
 import { getAddress, type Address } from "viem"
+import { ZERO_K1_NOTE_SIGNATURE } from "@oxide/oxide-lib/types.js"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { TxHash } from "@aztec-labs/stdlib/tx"
@@ -23,18 +24,23 @@ const recovered = {
     {
       txHash: TX,
       messageHash: new Fr(1n),
-      finalizationData: { executor: EthAddress.fromString(EXECUTOR), amount: 5n, proverTip: 0n },
+      finalizationData: {
+        executor: EthAddress.fromString(EXECUTOR),
+        amount: 5n,
+        proverTip: 0n,
+        randomness: new Fr(2n),
+        withdrawalSignature: ZERO_K1_NOTE_SIGNATURE,
+      },
       memo: [],
     },
   ],
   failures: [
     { txHash: UNINDEXED, reason: "no effect" },
-    { txHash: BROKEN, reason: "bad chunk" },
+    { txHash: BROKEN, reason: "bad chunk", indexed: true },
   ],
 } as unknown as Parameters<typeof readRecoveredWithdrawals>[0]
 
 const node = {
-  getTxEffect: async (tx: TxHash) => (tx.equals(BROKEN) ? {} : undefined),
   getTxReceipt: async () => ({ blockNumber: 3 }),
 } as unknown as Parameters<typeof readRecoveredWithdrawals>[1]["node"]
 
@@ -65,7 +71,6 @@ describe("readRecoveredWithdrawals", () => {
     } as unknown as typeof recovered
     let mined = false
     const pending = {
-      getTxEffect: async () => undefined,
       getTxReceipt: async () => (mined ? { blockNumber: 3 } : {}),
     } as unknown as typeof node
     const plain = { address: EXECUTOR, kind: "plain", portal: PORTAL, fee: 1n } as const

@@ -184,6 +184,7 @@ import {
   type RescanDeps,
   type WithdrawAuth,
 } from "./withdraw/withdrawGateway"
+import { sessionRails, withdrawalOutcomes } from "./withdraw/withdrawalOutcomes"
 import { withdrawReports } from "./withdraw/withdrawReports"
 import { backupReports } from "./backupPasskey/backupReports"
 import { walletOpenedReport } from "./identity/walletOpenedReport"
@@ -876,7 +877,7 @@ export function sessionFront(
             },
             burns: async ({ wallet, token }, address) => {
               deployed = (await page.chain.holdings.read()).holdings
-              return previousRescan(wallet, address, [{ tokenService: token }])
+              return (await previousRescan(wallet, address, [{ tokenService: token }])).complete
             },
           }),
         ]),
@@ -1130,6 +1131,10 @@ export function sessionFront(
     sipaAddresses,
     xmtpClient: messaging?.client ?? null,
   }
+  const outcomeRails = runs("withdrawals")
+    ? sessionRails({ store: withdrawals, now: page.now }, () => page.chain.withdrawalRails())
+    : undefined
+  if (outcomeRails) stops.push(outcomeRails.close)
   const tasks: Listed[] = [
     ...tagged("bridgeIn", [bridgeIns.tracker, bridgeIns.rebuild]),
     // They need the page's wallet: demo mode has none, so they never run.
@@ -1168,6 +1173,11 @@ export function sessionFront(
       }),
     ]),
     ...tagged("operations", [operationTasks.settle, operationTasks.interruptedSweep]),
+    ...(outcomeRails
+      ? tagged("withdrawals", [
+          withdrawalOutcomes({ db, store: withdrawals, rails: outcomeRails, now: page.now }),
+        ])
+      : []),
     ...tagged("contacts", messaging ? messaging.tasks : []),
     ...(work?.tasks ?? []),
   ]

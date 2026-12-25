@@ -5,6 +5,7 @@
  * that reaches the escrow after that run is someone else's and never reopens it.
  */
 import { describe, expect, it } from "vitest"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { isAddressEqual, type Address, type Hex } from "viem"
 import {
@@ -24,6 +25,12 @@ import {
   canSelfExecuteSwap,
   SWAP_STUCK_THRESHOLD_MS,
 } from "../../../src/core/services/bridge/withdrawalPhases"
+import { withdrawalMessageFacts } from "../../../src/engine/withdrawals/withdrawalMessage"
+import { burnSeen } from "../../../src/engine/withdrawals/withdrawalMessageEvents"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import type { BridgeInStatus } from "../../../src/core/services/crossChain/types"
 import { openDatabase } from "../../../src/engine/store/database"
@@ -35,7 +42,6 @@ import {
   type TrackerWiring,
   type WithdrawalTrackerNode,
 } from "../../../src/engine/withdrawals/withdrawalTracker"
-import type { OnNetwork } from "../../../src/types/networkStamp"
 
 const L2TX = `0x${"11".repeat(32)}` as Hex
 const WID = `0x${"ab".repeat(32)}` as Hex
@@ -45,7 +51,7 @@ const DAI = "0x6b175474e89094c44da98b954eedeac495271d0f" as Address
 const NONCE = `0x${"0a".repeat(32)}` as Hex
 const COMMITMENT = `0x${"0c".repeat(32)}` as Hex
 
-const SWAP: Partial<WithdrawalRecord> = {
+const SWAP: Partial<WithdrawalBurnFields> = {
   swapOutput: "USDC",
   swapEscrow: predictSwapEscrow(FACTORY, {
     layout: "legacy",
@@ -70,7 +76,7 @@ const ACROSS_ARGS = acrossBridgeEscrowArgs("USDC", 8453, {
   relayerTip: 5n,
   nonce: NONCE,
 })!
-const BRIDGE: Partial<WithdrawalRecord> = {
+const BRIDGE: Partial<WithdrawalBurnFields> = {
   swapOutput: "USDC",
   swapEscrow: predictAcrossBridgeEscrowAddressLocally(FACTORY, ACROSS_ARGS),
   swapEscrowFactory: FACTORY,
@@ -88,6 +94,7 @@ const BRIDGE: Partial<WithdrawalRecord> = {
 
 const RELEASE_TX = `0x${"7e".repeat(32)}` as Hex
 const RELEASE: L1LogPosition = { blockNumber: 200n, logIndex: 4 }
+const RELEASED_IN = { blockNumber: "200", logIndex: 4 }
 const logged = (byte: string, blockNumber: bigint, logIndex: number): EscrowLog => ({
   txHash: `0x${byte.repeat(32)}` as Hex,
   blockNumber,
@@ -145,9 +152,16 @@ function escrowReader(chain: EscrowChain): SwapEscrowReader {
 /** The release, in `RELEASE_TX` at `RELEASE`. */
 const finalizationReader: WithdrawalFinalizationReader = {
   isSpent: async () => true,
-  resolveL1TxHash: async () => RELEASE_TX,
+  spentMany: async () => [],
+  releasesOf: async () => [{ txHash: RELEASE_TX, ...RELEASE }],
   releaseIn: async (txHash, withdrawalId) =>
     txHash === RELEASE_TX && withdrawalId === WID ? RELEASE : undefined,
+}
+
+/** The release, while L1 shows no log of it. */
+const unplaced: WithdrawalFinalizationReader = {
+  ...finalizationReader,
+  releasesOf: async () => [undefined],
 }
 
 /**
@@ -155,15 +169,16 @@ const finalizationReader: WithdrawalFinalizationReader = {
  * deposit by its run's tx; `rebuilt` as a fresh device restores it.
  */
 async function released(
-  fields: Partial<WithdrawalRecord>,
+  fields: Partial<WithdrawalBurnFields>,
   chain: EscrowChain,
   status: (runTx: Hex) => BridgeInStatus | undefined = () => ({ status: "pending" }),
   rebuilt = false,
   finalization = finalizationReader,
 ) {
-  const store = createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() })
+  const db = openDatabase(memoryBackend())
+  const store = createWithdrawals({ db, now: () => Date.now() })
   await store.ready
-  const record: OnNetwork<WithdrawalRecord> = {
+  const record = withdrawalRecord({
     localId: "w1",
     networkId: "0xnet",
     recipient: RECIPIENT,
@@ -175,7 +190,7 @@ async function released(
     startTime: 1_700_000_000_000,
     ...(rebuilt ? { rebuilt: true } : {}),
     ...fields,
-  }
+  })
   await store.create(record)
   await store.apply("w1", { type: "mined", l2TxHash: L2TX, blockNumber: 100 })
   const bridge = {
@@ -184,6 +199,7 @@ async function released(
     fill: async () => 1n,
   }
   const wiring = {
+    db,
     node: {
       getTxReceipt: async () => ({ status: TxStatus.PROVEN }),
     } as unknown as WithdrawalTrackerNode,
@@ -193,7 +209,7 @@ async function released(
     dai: DAI,
     bridgeOut: () => bridge,
     withdrawalIds: (async () => [
-      { withdrawalId: { toString: () => WID } },
+      { withdrawalId: { toString: () => WID }, messageHash: Fr.ONE },
     ]) as unknown as TrackerWiring["withdrawalIds"],
     live: memoryStore<ReadonlySet<string>>(new Set()).readonly,
   } as TrackerWiring
@@ -202,6 +218,24 @@ async function released(
   await pass()
   await pass()
   return { pass, get: async () => (await store.get("w1"))!, store, wiring }
+}
+
+/**
+ * A bridge-out as an earlier build left it: the release's tx kept but not its place in the tx, so
+ * the run it follows is the first in the window.
+ */
+async function leftByAnEarlierBuild(
+  chain: EscrowChain,
+  status: (runTx: Hex) => BridgeInStatus | undefined,
+) {
+  const left = await released(BRIDGE, chain, status, false, unplaced)
+  await left.store.apply("w1", {
+    type: "messageOutcome",
+    withdrawalId: WID,
+    outcome: { kind: "unknown", l1TxHash: RELEASE_TX },
+    ...burnSeen(await left.get()),
+  })
+  return left
 }
 
 describe("the escrow run a withdrawal follows", () => {
@@ -225,8 +259,8 @@ describe("the escrow run a withdrawal follows", () => {
       expect(await get()).toMatchObject({
         phase: "bridging",
         swapExecuteTxHash: RUN.txHash,
-        releasedIn: { blockNumber: "200", logIndex: 4 },
       })
+      expect(withdrawalMessageFacts(await get()).releasedIn).toEqual(RELEASED_IN)
 
       const fill = `0x${"f2".repeat(32)}` as Hex
       reports.set(RUN.txHash, { status: "filled", fillTxHash: fill })
@@ -264,24 +298,24 @@ describe("the escrow run a withdrawal follows", () => {
       [early.txHash, { status: "pending" }],
       [RUN.txHash, { status: "refunded" }],
     ])
-    // The earlier build never read where its release logged, so it took the first run in the window.
-    const { releaseIn: _, ...unplaced } = finalizationReader
-    const { store, wiring, get } = await released(
-      BRIDGE,
+    const { store, wiring, get } = await leftByAnEarlierBuild(
       { dai: 0n, deployed: true, runs: [early, RUN], recoveries: [] },
       (runTx) => reports.get(runTx),
-      false,
-      unplaced,
     )
     expect(await get()).toMatchObject({ phase: "bridging", swapExecuteTxHash: early.txHash })
 
+    // The release's place stops the run from being checked again: the two show together.
+    const seen: WithdrawalRecord[] = []
+    store.list.subscribe(() => void seen.push(...store.list.get().records))
     await withdrawalStepper(store, { ...wiring, finalizationReader }, () => Date.now())()
+    const corrected = seen.find((r) => r.swapExecuteTxHash === RUN.txHash)!
+    expect(withdrawalMessageFacts(corrected).releasedIn).toEqual(RELEASED_IN)
     const upgraded = await get()
     expect(upgraded).toMatchObject({
       phase: "recoverable",
       swapExecuteTxHash: RUN.txHash,
-      releasedIn: { blockNumber: "200", logIndex: 4 },
     })
+    expect(withdrawalMessageFacts(upgraded).releasedIn).toEqual(RELEASED_IN)
     expect(canRecoverSwap(upgraded)).toBe(true)
   })
 
@@ -290,14 +324,7 @@ describe("the escrow run a withdrawal follows", () => {
     const reports = new Map<Hex, BridgeInStatus>([[early.txHash, { status: "pending" }]])
     // The earlier build read an empty escrow and took the stranger's run, the only one in the window.
     const chain: EscrowChain = { dai: 0n, deployed: true, runs: [early], recoveries: [] }
-    const { releaseIn: _, ...unplaced } = finalizationReader
-    const { store, wiring, get } = await released(
-      BRIDGE,
-      chain,
-      (runTx) => reports.get(runTx),
-      false,
-      unplaced,
-    )
+    const { store, wiring, get } = await leftByAnEarlierBuild(chain, (runTx) => reports.get(runTx))
     expect(await get()).toMatchObject({ phase: "bridging", swapExecuteTxHash: early.txHash })
 
     // The release's DAI waits in the escrow, and the stranger's deposit fills.
@@ -307,19 +334,15 @@ describe("the escrow run a withdrawal follows", () => {
     const upgraded = await get()
     expect(upgraded.phase).toBe("swapping")
     expect(upgraded.swapExecuteTxHash).toBeUndefined()
-    expect(upgraded.releasedIn).toEqual({ blockNumber: "200", logIndex: 4 })
+    expect(withdrawalMessageFacts(upgraded).releasedIn).toEqual(RELEASED_IN)
     expect(canSelfExecuteSwap(upgraded, Date.now() + SWAP_STUCK_THRESHOLD_MS + 1)).toBe(true)
   })
 
   it("a bridge-out an earlier build left bridging on its own run, beyond the reader's windows, keeps that run", async () => {
     const reports = new Map<Hex, BridgeInStatus>([[RUN.txHash, { status: "pending" }]])
-    const { releaseIn: _, ...unplaced } = finalizationReader
-    const { store, wiring, get } = await released(
-      BRIDGE,
+    const { store, wiring, get } = await leftByAnEarlierBuild(
       { dai: 0n, deployed: true, runs: [RUN], recoveries: [] },
       (runTx) => reports.get(runTx),
-      false,
-      unplaced,
     )
     expect(await get()).toMatchObject({ phase: "bridging", swapExecuteTxHash: RUN.txHash })
 
@@ -332,8 +355,8 @@ describe("the escrow run a withdrawal follows", () => {
     expect(await get()).toMatchObject({
       phase: "done",
       swapExecuteTxHash: RUN.txHash,
-      releasedIn: { blockNumber: "200", logIndex: 4 },
     })
+    expect(withdrawalMessageFacts(await get()).releasedIn).toEqual(RELEASED_IN)
   })
 
   it.each(ON_BOTH_DEVICES)(
@@ -349,6 +372,20 @@ describe("the escrow run a withdrawal follows", () => {
       expect(await get()).toMatchObject({ phase: "done", swapExecuteTxHash: RUN.txHash })
     },
   )
+})
+
+describe("where the release that anchors a run logged", () => {
+  it("is known from the search that found it, though no node has its receipt", async () => {
+    const [, early] = EARLY_RUNS[0]
+    const { get } = await released(
+      SWAP,
+      { dai: 0n, deployed: true, runs: [early, RUN], recoveries: [] },
+      undefined,
+      false,
+      { ...finalizationReader, releaseIn: async () => undefined },
+    )
+    expect(await get()).toMatchObject({ phase: "done", swapExecuteTxHash: RUN.txHash })
+  })
 })
 
 describe("DAI that reaches an escrow after its run", () => {
@@ -423,7 +460,6 @@ describe("DAI that reaches an escrow after its run", () => {
 
   it("a stranger's run before a release whose place is unknown leaves the release's DAI waiting", async () => {
     const [, early] = EARLY_RUNS[0]
-    const unplaced = { ...finalizationReader, releaseIn: async () => undefined }
     const { get } = await released(
       SWAP,
       { dai: 20n * 10n ** 18n, deployed: true, runs: [early], recoveries: [] },

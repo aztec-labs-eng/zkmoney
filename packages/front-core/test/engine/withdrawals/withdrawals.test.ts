@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
 import type { OnNetwork } from "../../../src/types/networkStamp"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/memoryBackend"
@@ -9,13 +13,14 @@ import {
   storedWithdrawals,
   WITHDRAWAL_SUBMIT_TIMEOUT_MS,
 } from "../../../src/engine/withdrawals/withdrawals"
+import { burnSeen } from "../../../src/engine/withdrawals/withdrawalMessageEvents"
 import { withdrawalFailure } from "../../../src/engine/withdrawals/withdrawalTransition"
 import { decodeWithdrawals, KEY_WITHDRAWALS } from "../../../src/storageMigrations/withdrawals"
 
 const HASH = `0x${"ab".repeat(32)}` as const
 const NO_CREDENTIAL = "Passkey assertion returned no credential"
 
-const withdrawal = (over: Partial<WithdrawalRecord> = {}): OnNetwork<WithdrawalRecord> => ({
+const burnFields: OnNetwork<WithdrawalBurnFields> = {
   localId: "wdraw_a",
   networkId: "0xnet",
   recipient: "0x0000000000000000000000000000000000000001",
@@ -25,8 +30,9 @@ const withdrawal = (over: Partial<WithdrawalRecord> = {}): OnNetwork<WithdrawalR
   tokenDecimals: 18,
   phase: "submitting",
   startTime: 1_000,
-  ...over,
-})
+}
+const withdrawal = (over: Partial<WithdrawalBurnFields> = {}): OnNetwork<WithdrawalRecord> =>
+  withdrawalRecord({ ...burnFields, ...over })
 
 /** A blob as older builds wrote it: one object, keyed by lowercase localId. */
 const FIXTURE_BLOB = JSON.stringify({
@@ -86,7 +92,7 @@ describe("decodeWithdrawals: the KEY_WITHDRAWALS blob", () => {
       localId: "wdraw_a",
       phase: "finalizing_l1",
       l2TxHash: HASH,
-      finalizeTxHash: "0xf1",
+      messages: [{ manualRelease: { hash: "0xf1", state: "succeeded" } }],
       rawAmount: "12500000000000000000",
       tokenDecimals: 18,
     })
@@ -255,6 +261,32 @@ describe("withdrawals: reads and writes", () => {
     })
   })
 
+  it("keeps a burn, its amount and its messages from a patch of a record read before them", async () => {
+    const backend = memoryBackend()
+    const store = open(backend)
+    const stale = await store.create(
+      withdrawal({ rawAmount: "9", l2TxHash: `0x${"cd".repeat(32)}` }),
+    )
+    await store.apply("wdraw_a", { type: "stamped", l2TxHash: HASH })
+    const mined = (await store.apply("wdraw_a", {
+      type: "mined",
+      l2TxHash: HASH,
+      blockNumber: 3,
+      reorgEpoch: 1,
+      rawAmount: "8",
+    }))!
+    const bound = (await store.apply("wdraw_a", {
+      type: "bound",
+      identities: [{ withdrawalId: `0x${"1d".repeat(32)}`, amount: "8" }],
+      ...burnSeen(mined),
+    }))!
+
+    const { phase, reorgEpoch } = bound
+    const fields = { ...stale, phase, reorgEpoch, recipientAlias: "alice.eth" } as object
+    await store.apply("wdraw_a", { type: "patch", fields: { phase, ...fields } })
+    expect(await open(backend).get("wdraw_a")).toEqual({ ...bound, recipientAlias: "alice.eth" })
+  })
+
   it("settles when its first read fails, though it never hydrated", async () => {
     const backend = memoryBackend()
     backend.failing.reads = true
@@ -272,7 +304,7 @@ describe("withdrawals: reads and writes", () => {
     await store.create(withdrawal())
     backend.failing.commits = true
     await expect(
-      store.apply("wdraw_a", { type: "patch", fields: { phase: "done" } }),
+      store.apply("wdraw_a", { type: "patch", fields: { phase: "l2_mined" } }),
     ).rejects.toThrow()
     backend.failing.commits = false
     expect((await store.get("wdraw_a"))?.phase).toBe("submitting")
