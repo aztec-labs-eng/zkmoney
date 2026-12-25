@@ -1,5 +1,5 @@
 // @vitest-environment node
-/** How many messages one withdrawal carries: read behind the rail's readiness, and again on a failure. */
+/** How many messages one withdrawal carries: read behind the rail's readiness, and again while shown. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { createPace } from "@obsidion/core/cadence"
@@ -31,8 +31,10 @@ const PER_CALL = await buildClaimFpcPolicy([
 const SEVERAL = sponsoredWithdrawalCapacity(OPEN, TOKEN)
 const ONE = sponsoredWithdrawalCapacity(PER_CALL, TOKEN)
 
+/** The longest an open screen may show what another sponsor would change. */
+const A_MINUTE = 60_000
 /** Longer than a read may take, and than the longest wait before the next one. */
-const A_WHILE = 5 * 60_000
+const A_WHILE = 5 * A_MINUTE
 
 const down = async () => {
   throw new Error("node down")
@@ -45,15 +47,19 @@ function account(answers: {
 }) {
   const reads = { policy: async () => OPEN, artifact: async () => TOKEN, ...answers }
   const artifact = vi.fn(() => reads.artifact())
+  const query = queries({
+    pace: createPace(),
+    visible: memoryStore(true).readonly,
+    now: () => Date.now(),
+  })
+  const oxideTuple = query<[], { l2Token: string }>("oxideTuple", {
+    load: async () => ({ l2Token: `0x${"1b".repeat(32)}` }),
+  })()
   const session = {
     page: {
-      query: queries({
-        pace: createPace({ signalled: true }),
-        visible: memoryStore(true).readonly,
-        now: () => Date.now(),
-      }),
+      query,
       sponsors: { context: async () => ({ policy: await reads.policy() }) },
-      chain: { oxideTuple: { read: async () => ({ l2Token: `0x${"1b".repeat(32)}` }) } },
+      chain: { oxideTuple },
     },
     milestones: { passed: () => memoryStore(true).readonly },
   } as unknown as Parameters<typeof sponsoredRail>[1]
@@ -75,17 +81,35 @@ beforeEach(() => void vi.useFakeTimers())
 afterEach(() => void vi.useRealTimers())
 
 describe("withdrawalCapacity", () => {
-  it("is what the sponsor's policy and the token let one transaction hold, read once", async () => {
+  it("follows an account to a sponsor that carries more, by one read a minute while shown", async () => {
     expect(SEVERAL).toBeGreaterThan(ONE)
-    const { artifact, capacity } = account({})
+    const { reads, artifact, capacity } = account({ policy: async () => PER_CALL })
     const off = capacity.subscribe(() => {})
     await landed()
+    expect(capacity.get()).toMatchObject({ status: "ready", value: ONE })
+    reads.policy = async () => OPEN
+    await vi.advanceTimersByTimeAsync(A_MINUTE)
     expect(capacity.get()).toMatchObject({ status: "ready", value: SEVERAL })
+    expect(artifact).toHaveBeenCalledTimes(2)
     off()
     await vi.advanceTimersByTimeAsync(A_WHILE)
-    capacity.subscribe(() => {})
+    expect(artifact).toHaveBeenCalledTimes(2)
+  })
+
+  it("reads no token for a sponsor that answers after its attempt ended", async () => {
+    const late: (() => void)[] = []
+    const { reads, artifact, rail, capacity } = account({})
+    await rail.read()
+    reads.policy = () => new Promise((resolve) => late.push(() => resolve(OPEN)))
+    const off = capacity.subscribe(() => {})
+    await vi.advanceTimersByTimeAsync(A_WHILE)
+    off()
+    await vi.advanceTimersByTimeAsync(A_WHILE)
+    expect(capacity.get()).toMatchObject({ status: "failed" })
+    expect(late.length).toBeGreaterThan(1)
+    for (const answer of late) answer()
     await landed()
-    expect(artifact).toHaveBeenCalledTimes(1)
+    expect(artifact).not.toHaveBeenCalled()
   })
 
   it("follows a new sponsor on a refresh, and the rail stays ready", async () => {

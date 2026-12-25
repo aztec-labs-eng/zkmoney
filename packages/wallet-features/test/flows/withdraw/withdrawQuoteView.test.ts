@@ -380,7 +380,7 @@ describe("selectWithdrawQuote: a direct withdrawal of several messages", () => {
     ])("takes one fee line and one tip out of %s", (_case, s, debit, count) => {
       const v = selectWithdrawQuote(s, priced, several)
       const fee = count * FEE + tip
-      expect(v).toMatchObject({ feeAtomic: fee, wholeAtomic: fee })
+      expect(v).toMatchObject({ feeAtomic: fee, wholeAtomic: fee, reviewFeeAtomic: fee })
       expect(v).toMatchObject({ fundsAtomic: debit, receivedAtomic: debit - fee, tipInFee: tip })
 
       const plan = v.plan()
@@ -468,7 +468,8 @@ describe("selectWithdrawQuote: a direct withdrawal of several messages", () => {
       for (const picked of [s, standard]) {
         const v = selectWithdrawQuote(picked, faster, { ...several, txAmountCap: SMALL })
         const fee = count * FEE
-        expect(v).toMatchObject({ blocked: true, belowFee: false, priced: true, feeAtomic: fee })
+        expect(v).toMatchObject({ blocked: true, belowFee: false, priced: true })
+        expect(v).toMatchObject({ feeAtomic: fee, reviewFeeAtomic: fee })
         const plan = v.plan()
         expect(plan).toMatchObject({ burnAtomic: received + fee, receivedAtomic: received })
         expect(plan).toMatchObject({ speed: "standard", proverTip: 0n })
@@ -484,19 +485,26 @@ describe("selectWithdrawQuote: a direct withdrawal of several messages", () => {
     expect(selectWithdrawQuote(s, faster, several)).toMatchObject({ blocked: false, proverTip: 0n })
   })
 
+  /** One message's debit, a cent over what it may be. */
+  const OVER = NETWORK_MAX + CENT
+  const withGas: Partial<WithdrawState> = {
+    history: ["address", "amount", "gas"],
+    gasAtomic: dai("5"),
+  }
+
   it.each([
-    ["a swap", { route: { chainId: L1, coin: "USDC" as const } }],
-    ["a gas share", { history: ["address", "amount", "gas"] as const, gasAtomic: dai("5") }],
-    ["a bridge-out", { route: { chainId: BASE, coin: "USDC" as const } }],
-  ])("prices %s the same whatever the sponsor carries", (_case, over) => {
-    const s = amount("from", NETWORK_MAX + CENT, over as Partial<WithdrawState>)
+    ["a swap", amount("from", OVER, { route: { chainId: L1, coin: "USDC" } })],
+    ["a gas share", amount("from", OVER, withGas)],
+    ["a gas share beside a typed To", amount("to", OVER - FEE, withGas)],
+    ["a bridge-out", amount("from", OVER, { route: { chainId: BASE, coin: "USDC" } })],
+  ])("prices %s the same whatever the sponsor carries", (_case, s) => {
     const priced = { ...direct, gasless: direct.swap }
     const figures = (balance: WithdrawBalance) => {
       const v = selectWithdrawQuote(s, priced, balance)
       const read = Object.entries(v).filter(([, value]) => typeof value !== "function")
       return { ...Object.fromEntries(read), plan: v.plan() }
     }
-    expect(figures(one)).toMatchObject({ direct: false, fundsAtomic: NETWORK_MAX + CENT })
+    expect(figures(one)).toMatchObject({ direct: false, fundsAtomic: OVER })
     expect(figures(several)).toEqual(figures(one))
   })
 })

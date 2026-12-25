@@ -562,7 +562,8 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       dispatch({ type: "back" })
     },
     enterReview() {
-      dispatch({ type: "enterReview", feeAtomic: latest().view.reviewFeeAtomic })
+      const { reviewFeeAtomic: feeAtomic, chipAtomic: gasAtomic } = latest().view
+      dispatch({ type: "enterReview", feeAtomic, gasAtomic })
     },
     choose(chosen: Chosen, then?: WithdrawStep) {
       dispatch({ type: "choose", chosen, then })
