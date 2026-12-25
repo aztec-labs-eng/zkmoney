@@ -303,6 +303,10 @@ export function createPageChain<E>(
     load: async (address) => (await core.nodeGenerations.retiredMajor(address)) ?? null,
   })
 
+  const activeExecutor = query<[], WithdrawalExecutor>("activeWithdrawalExecutor", {
+    load: async (signal) => withdrawalExecutor(reads, await tuple.read(signal), "stablecoin"),
+  })()
+
   let across: WebBridgeOut | undefined
   const bridgeOut: BridgeOutBuilder = (provider) => {
     if (provider !== "across" || !acrossBridge(config)) return null
@@ -334,9 +338,16 @@ export function createPageChain<E>(
         ),
     ),
     ...withdrawalReads(client, query),
-    activeWithdrawalExecutor: query<[], WithdrawalExecutor>("activeWithdrawalExecutor", {
-      load: async (signal) => withdrawalExecutor(reads, await tuple.read(signal), "stablecoin"),
-    })(),
+    activeWithdrawalExecutor: {
+      ...activeExecutor,
+      /** Its load reads the executor by address, so that read is made again too. */
+      refresh() {
+        const held = activeExecutor.get()
+        if (held.status === "ready")
+          reads.withdrawalExecutorAt(held.value.address, "plain").refresh()
+        activeExecutor.refresh()
+      },
+    },
     paylinkExecutor: paylinkExecutors,
     paylinkTuple: paylinkTuples,
     /** Its deployment's fleet, sealing to the domain of the portal its immutables name. */

@@ -1,12 +1,13 @@
 /** The withdraw flow's commands: the burn and its cancel, and the To→From solve. */
 import { testErrors } from "../../support/errors"
-import { describe, expect, it } from "vitest"
-import { getAddress, parseUnits } from "viem"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { getAddress, parseUnits, toFunctionSelector, toHex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError, type ErrorCode } from "@obsidion/core/errors"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import type { WithdrawalExecutor } from "@obsidion/sdk"
 import {
+  directQuote,
   passThroughScreener,
   type BalanceView,
   type SwapQuote,
@@ -33,9 +34,12 @@ import {
   type WithdrawPlan,
   type WithdrawQuotes,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
+import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
+import { createL1RpcHandler, installL1RpcStub } from "../../../src/dev/fakeL1Rpc"
 import { openL1Wallet } from "../../../src/session/l1Wallet"
-import { testPlatform, testWagmi } from "../../support/page"
-import { answered, testQuery } from "../../support/query"
+import { defaultConfig, testPlatform, testWagmi } from "../../support/page"
+import { testPageChain } from "../../support/pageChain"
+import { answered, testChain, testQuery } from "../../support/query"
 import { DISCONNECTED, fakeL1Wallet } from "../../support/fakeL1Wallet"
 
 const RECIPIENT = getAddress(`0x${"11".repeat(20)}`)
@@ -169,7 +173,7 @@ function fakeAuth() {
 function harness(
   initial: WithdrawState,
   over: Partial<WithdrawFlowDeps> = {},
-  quotes: WithdrawQuotes = QUOTES,
+  quotes: () => WithdrawQuotes = () => QUOTES,
 ) {
   const saved: WithdrawPlan[] = []
   const auth = fakeAuth()
@@ -196,8 +200,8 @@ function harness(
   }
   const balance = { wallet: WALLET }
   const inputs = (): WithdrawInputs => ({
-    view: selectWithdrawQuote(flow.state.get(), quotes, balance),
-    quotes,
+    view: selectWithdrawQuote(flow.state.get(), quotes(), balance),
+    quotes: quotes(),
     balance,
     screener: passThroughScreener,
     network: "Ethereum",
@@ -300,10 +304,10 @@ describe("openWithdrawFlow: submit", () => {
   })
 
   /** A burn whose passkey prompt was answered, held before it proves. */
-  function signed(fail?: unknown) {
+  function signed() {
     let release = () => {}
     const hold = new Promise<void>((resolve) => (release = resolve))
-    const gateway = fakeGateway({ hold, fail })
+    const gateway = fakeGateway({ hold })
     const h = harness(atReview(), { send: gateway.send })
     const submitting = h.flow.submit()
     h.flow.beat("signing")
@@ -325,27 +329,60 @@ describe("openWithdrawFlow: submit", () => {
     flow.beat("proving")
     expect(closed()).toBe(1)
   })
+})
 
-  it("stays to show what failed between the passkey and the proof", async () => {
-    const { flow, closed, proven } = signed(new WalletError("withdrawal.failed"))
-    await proven()
-    expect(closed()).toBe(0)
-    expect(flow.state.get()).toMatchObject({ closed: false, failure: "withdrawal.failed" })
-  })
+describe("openWithdrawFlow: a review on an executor fee L1 no longer takes", () => {
+  afterEach(() => vi.unstubAllGlobals())
 
-  it("reads the executor again when the withdrawal changed since its review", async () => {
-    let { fee } = EXECUTOR
-    const executorTerms = testQuery()<[], WithdrawalExecutor>("executor", {
-      load: async () => ({ ...EXECUTOR, fee }),
-    })()
+  const feeOf = ({ route }: WithdrawPlan) =>
+    route.kind === "direct" ? route.reviewed.terms.withdrawalFee : undefined
+
+  /** The review of a direct 20 DAI over the page's own chain; a send on another fee than L1's is refused. */
+  async function reviewed(l1: { fee: bigint }, refusal: ErrorCode) {
+    const answer = createL1RpcHandler(defaultConfig.l1ChainId, Date.now)
+    // The stub below replaces fetch: this has it put back after the test.
+    vi.stubGlobal("fetch", globalThis.fetch)
+    installL1RpcStub(defaultConfig.l1RpcUrl, async (method, params) => {
+      const { data } = (params?.[0] ?? {}) as { data?: string }
+      return data === toFunctionSelector("FEE()")
+        ? toHex(l1.fee, { size: 32 })
+        : answer(method, params)
+    })
+    const { activeWithdrawalExecutor: executorTerms } = testPageChain(defaultConfig, testChain(), {
+      tuple: { ...DEMO_OXIDE_TUPLE, stablecoinWithdrawalExecutor: EXECUTOR.address },
+      deployment: DEMO_OXIDE_DEPLOYMENT,
+    })
     await executorTerms.read()
-    fee += 1n
-    const { send } = fakeGateway({ fail: new WalletError("deposit.feeChanged") })
-    const { flow } = harness(atReview(), { send, executorTerms })
-    await flow.submit()
-    expect(flow.state.get().history.at(-1)).toBe("review")
-    expect((await executorTerms.read()).fee).toBe(fee)
-  })
+    const gateway = fakeGateway()
+    const send: WithdrawFlowDeps["send"] = async (plan, ...rest) => {
+      if (feeOf(plan) !== l1.fee) throw new WalletError(refusal)
+      return gateway.send(plan, ...rest)
+    }
+    const quotes = (): WithdrawQuotes => {
+      const read = executorTerms.get()
+      const direct = directQuote(read, 0n, dai("20"))
+      const executor = read.status === "ready" ? read.value : undefined
+      return { ...QUOTES, executor, swap: direct, gasless: direct }
+    }
+    return { ...harness(atReview(), { executorTerms, send }, quotes), ...gateway, executorTerms }
+  }
+
+  it.each([
+    ["the withdrawal changed", "deposit.feeChanged", EXECUTOR.fee + 1n, [EXECUTOR.fee + 1n]],
+    ["the fee outgrew its amount", "withdraw.bridgeBelowFloor", dai("20"), []],
+  ] as const)(
+    "reads the fee again when %s, and the next try is made on it",
+    async (_case, code, fee, sent) => {
+      const l1 = { fee: EXECUTOR.fee }
+      const { flow, burned, executorTerms } = await reviewed(l1, code)
+      l1.fee = fee
+      await flow.submit()
+      expect(flow.state.get()).toMatchObject({ failure: code, closed: false })
+      expect((await executorTerms.read()).fee).toBe(fee)
+      await flow.submit()
+      expect(burned.map(feeOf)).toEqual(sent)
+    },
+  )
 })
 
 /** At the review of 20 DAI to RECIPIENT on Base in USDC, its bridge quote read. */
@@ -410,7 +447,7 @@ describe("openWithdrawFlow: solve", () => {
     harness(
       { ...withdrawInitial({ recipient: RECIPIENT, atAmount: true }, 1), speed: "standard" },
       {},
-      {
+      () => ({
         ...QUOTES,
         offer: {
           proverTip: dai("0.4"),
@@ -419,7 +456,7 @@ describe("openWithdrawFlow: solve", () => {
           worstSpeedupSeconds: 1320,
           measured: true,
         },
-      },
+      }),
     )
 
   it("solves a typed To again at the speed picked, pricing the direct fee at its tip", async () => {

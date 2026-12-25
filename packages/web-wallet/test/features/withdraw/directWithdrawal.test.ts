@@ -1,9 +1,9 @@
 // @vitest-environment node
 /** A withdrawal of DAI to Ethereum, from its review to its record: one transaction, or none. */
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { selectFeed, selectNotifications } from "@obsidion/front-core"
+import { selectFeed, selectNotifications, userFlowActive } from "@obsidion/front-core"
 import { stablecoinPayoutDecimals, type WithdrawalSettlement } from "@obsidion/sdk"
 import { donationWithdraw } from "@obsidion/wallet-features/flows/donate/donateFlow"
 import type {
@@ -80,6 +80,31 @@ describe("a direct withdrawal", () => {
     expect(new Set(stored[0]!.messages!.map((m) => m.withdrawalId)).size).toBe(count)
   })
 
+  it("sends its larger message first with the one tip, and keeps each under its own names", async () => {
+    const names = (byte: string) => ({
+      withdrawalId: `0x${`${byte}1`.repeat(32)}` as const,
+      messageHash: `0x${`${byte}2`.repeat(32)}` as const,
+      finalizationRequest: `0x${`${byte}3`.repeat(32)}` as const,
+    })
+    const [first, second] = [names("a"), names("b")]
+    const { send, withdrawals, outcome } = wallet({ identities: [first, second] })
+    const plan = planOf(2n * NETWORK_MAX - 1n)
+    const { recipient, proverTip } = plan
+    expect(proverTip).toBeGreaterThan(0n)
+    await send(plan)
+    expect((await outcome()).messages).toEqual([
+      { recipient, debit: NETWORK_MAX, proverTip },
+      { recipient, debit: NETWORK_MAX - 1n, proverTip: 0n },
+    ])
+    const [stored, ...more] = await withdrawals()
+    expect(more).toEqual([])
+    expect(stored).toMatchObject({ phase: "l2_mined", l2TxHash: txHash(1) })
+    expect(stored!.messages).toEqual([
+      { amount: `${NETWORK_MAX}`, ...first, released: false },
+      { amount: `${NETWORK_MAX - 1n}`, ...second, released: false },
+    ])
+  })
+
   it("is one row of the activity and of the bell, however many messages it takes", async () => {
     const { session, send } = wallet()
     const stops = [session.feed.subscribe(() => {}), session.bell.subscribe(() => {})]
@@ -107,6 +132,23 @@ describe("a direct withdrawal", () => {
   })
 })
 
+describe("the recipient of a direct withdrawal", () => {
+  const DOWN = new Error("screening down")
+  const blocks = async (address: string) => ({ compliant: address !== PLAN.recipient })
+  it.each([
+    ["blocked", blocks, false, { code: "withdraw.addressBlocked" }],
+    ["blocked, a fresh address", blocks, true, { code: "withdraw.addressBlocked" }],
+    ["unread", throws(DOWN), false, DOWN],
+    ["unread, a fresh address", throws(DOWN), true, DOWN],
+  ])("stops it before the prompt when its screening is %s", async (_case, screen, fresh, error) => {
+    const { send, asked, operations, outcome } = wallet({ screen })
+    await expect(send(planOf(PUBLISHED, { fresh }))).rejects.toMatchObject(error)
+    expect(asked).toEqual([])
+    expect(await outcome()).toEqual(NOTHING)
+    expect(operations()).toEqual([])
+  })
+})
+
 describe("a direct withdrawal that changed since its review", () => {
   const other = EthAddress.fromString(`0x${"e6".repeat(20)}`)
   const executorOf =
@@ -122,6 +164,7 @@ describe("a direct withdrawal that changed since its review", () => {
   })
 
   it.each([
+    ["it now takes more messages", undefined, "deposit.feeChanged", NETWORK_MAX - 1n],
     ["another executor takes it", executorOf(() => ({ address: other })), "deposit.feeChanged"],
     ["another portal releases it", released, "deposit.feeChanged"],
     ["its fee rose", executorOf((fee) => ({ fee: fee + 1n })), "deposit.feeChanged"],
@@ -136,20 +179,16 @@ describe("a direct withdrawal that changed since its review", () => {
       executorOf(() => ({ fee: NETWORK_MAX - PLAN.proverTip - WITHDRAW_RELAYER_TIP })),
       "withdraw.bridgeBelowFloor",
     ],
-  ] as const)("is refused before the prompt when %s", async (_case, settles, code) => {
-    const { send, asked, outcome } = wallet({ settles })
-    await expect(send(PLAN)).rejects.toMatchObject({ code })
-    expect(asked).toEqual([])
-    expect(await outcome()).toEqual(NOTHING)
-  })
-
-  it("is refused before the prompt when it now takes more messages", async () => {
-    const { session, send, asked, outcome } = wallet()
-    assignReads(session.page.chain, { currentTxAmountCap: () => NETWORK_MAX - 1n })
-    await expect(send(PLAN)).rejects.toMatchObject({ code: "deposit.feeChanged" })
-    expect(asked).toEqual([])
-    expect(await outcome()).toEqual(NOTHING)
-  })
+  ] as const)(
+    "is refused before the prompt when %s",
+    async (_case, settles, code, cap?: bigint) => {
+      const { session, send, asked, outcome } = wallet({ settles })
+      if (cap !== undefined) assignReads(session.page.chain, { currentTxAmountCap: () => cap })
+      await expect(send(PLAN)).rejects.toMatchObject({ code })
+      expect(asked).toEqual([])
+      expect(await outcome()).toEqual(NOTHING)
+    },
+  )
 
   it("is checked and sent on one read of its sponsor", async () => {
     const { send, outcome } = wallet({ policies: [OPEN_POLICY, PER_CALL_POLICY] })
@@ -176,6 +215,36 @@ describe("the sponsored allowance of a direct withdrawal", () => {
     await expect(send(PLAN)).rejects.toMatchObject({ code: "sponsorship.allowanceExhausted" })
     expect(asked).toEqual([])
     expect(await outcome()).toEqual(NOTHING)
+  })
+
+  describe("when its read never answers", () => {
+    beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }))
+    afterEach(() => vi.useRealTimers())
+    /** Longer than a send waits on a read it can go without. */
+    const A_WHILE = 60_000
+    const never = () => new Promise<never>(() => {})
+
+    it("holds the withdrawal for a while, then lets it go out once", async () => {
+      const sheet = submitOnSheet(PLAN, () => ({ allowance: never }))
+      await vi.advanceTimersByTimeAsync(A_WHILE)
+      const { asked, outcome } = await sheet
+      expect(asked).toEqual(["prompt", "burn"])
+      expectAsReviewed(await outcome(), PLAN)
+    })
+
+    it("sends nothing once the sheet is closed, and frees the wallet for the next send", async () => {
+      const sheet = submitOnSheet(PLAN, (close) => ({
+        allowance: () => {
+          close()
+          return never()
+        },
+      }))
+      await vi.advanceTimersByTimeAsync(A_WHILE)
+      const { session, asked, outcome } = await sheet
+      expect(asked).toEqual([])
+      expect(await outcome()).toEqual(NOTHING)
+      expect(userFlowActive(session.page.prover.state.get())).toBe(false)
+    })
   })
 })
 
@@ -216,10 +285,17 @@ describe("a direct withdrawal that does not go through", () => {
 })
 
 describe("the sheet of a direct withdrawal", () => {
-  it("closes once the withdrawal is signed, and the burn runs on", async () => {
-    const sheet = await submitOnSheet(PLAN)
+  it.each([
+    ["it is left alone", undefined],
+    ["the user closes it as the prompt is answered", "onSigned"],
+    ["the user closes it as the burn is proven", "onProof"],
+    ["the user closes it once the burn is sent", "onSent"],
+  ])("closes once the withdrawal is signed, and the burn runs on, when %s", async (_, moment) => {
+    const sheet = await submitOnSheet(PLAN, (close) => (moment ? { [moment]: close } : {}))
     expect(sheet.closes).toEqual([["prompt"]])
+    expect(sheet.asked).toEqual(["prompt", "burn"])
     expectAsReviewed(await sheet.outcome(), PLAN)
+    expect(sheet.operations()).toMatchObject([{ state: "settled" }])
   })
 
   it.each([
@@ -234,8 +310,8 @@ describe("the sheet of a direct withdrawal", () => {
 
   it.each([
     ["while it is built", "onSponsor", []],
+    ["as its prompt is prepared", "onBeforePrompt", []],
     ["at its prompt", "onPrompt", ["prompt"]],
-    ["once its prompt is answered", "onSigned", ["prompt"]],
   ])("sends nothing once the user closes it %s", async (_case, moment, asked) => {
     const sheet = await submitOnSheet(PLAN, (close) => ({ [moment]: close }))
     expect(sheet.closes).toEqual([asked])
@@ -292,4 +368,19 @@ describe("a withdrawal that pays through a leg", () => {
       expect(asked).toEqual(["prompt", "burn"])
     },
   )
+
+  const LEG = planOf(PUBLISHED, { coin: "USDC", route: USDC }, 0n)
+
+  it("keeps its sheet open until its prompt is answered", async () => {
+    const sheet = await submitOnSheet(LEG)
+    expect(sheet.closes).toEqual([["prompt"]])
+    expect((await sheet.outcome()).stored).toMatchObject([{ gross: PUBLISHED, mined: true }])
+  })
+
+  it("sends nothing once the user closes its sheet at the prompt", async () => {
+    const sheet = await submitOnSheet(LEG, (close) => ({ onPrompt: close }))
+    expect(sheet.closes).toEqual([["prompt"]])
+    expect(sheet.asked).toEqual(["prompt"])
+    expect(await sheet.outcome()).toEqual(NOTHING)
+  })
 })

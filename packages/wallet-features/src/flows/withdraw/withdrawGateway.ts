@@ -450,10 +450,7 @@ type StampBurn = (txHash: string, tx?: BurnTx) => Promise<void>
 export interface BurnInput<R extends BurnResult> extends BurnSeed {
   /** Runs once the record is seeded, before the burn: records of the caller's own ride the seed. */
   onSeeded?: (record: WithdrawalRecord) => Promise<void>
-  /**
-   * Signs, proves and sends the burn off the persisted record; resolves on the L2 receipt. Hands
-   * `onTxHash` to the sdk, which awaits it before the node takes the burn.
-   */
+  /** Signs, proves and sends the burn from the persisted record. Resolves on the L2 receipt. */
   burn: (record: WithdrawalRecord, onTxHash: StampBurn) => Promise<R>
   /** The mined amount and tip; the seeded record's figures stand in when absent or rejected. */
   minedFigures?: (result: R) => Promise<{ amount: string; relayerTip: string } | undefined>
