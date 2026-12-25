@@ -35,16 +35,14 @@ import {
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { TEEMetadata } from "@oxide/oxide-lib/types.js"
-import {
-  encodeFinalizationData,
-  type WithdrawalFinalizationData,
-} from "@oxide/oxide-lib/withdrawal_finalization_data.js"
+import type { WithdrawalFinalizationData } from "@oxide/oxide-lib/withdrawal_finalization_data.js"
 import {
   assertWalletWithdrawals,
   declaredWithdrawals,
   type PlainWithdrawalContext,
   type WithdrawOperation,
 } from "../../oxide/withdrawal/plainWithdrawal.js"
+import { signedWithdrawal } from "../../oxide/withdrawal/withdrawalIdentity.js"
 import { computePublishDaLogEmittedLengths } from "../../oxide/token/publishDaLogs.js"
 import {
   type SpendMetadataResolver,
@@ -57,6 +55,7 @@ import {
   priceDeclaredEffectDeltas,
   type FinalizedPayload,
   type PayloadFinalizer,
+  type SignedWithdrawal,
 } from "../../obsidion/stagedExecution.js"
 import { benchmarkRegistry } from "../../obsidion/benchmark/benchmarkRegistry.js"
 import { benchNow } from "../../obsidion/benchmark/proveTimingExtract.js"
@@ -277,6 +276,8 @@ export interface SignedTeeBatch {
   capsules: Capsule[]
   /** The signed finalization data of each declared withdrawal. */
   finalizationData: WithdrawalFinalizationData[]
+  /** The same withdrawals as the sent tx names them, each with the message hash the TEE attested. */
+  withdrawals: SignedWithdrawal[]
   /** The closing `publish_da` call. */
   publishDa: ContractFunctionInteraction
   /** Gas of `publish_da`'s emissions, the only emission difference from the simulation pass. */
@@ -359,20 +360,20 @@ export async function signTeeBatch(args: {
       metadataFields: teeMetadata.toFields().length,
     }),
   })
+  // Entry `k` of the finalization data and of the attested hashes are both declared withdrawal `k`.
+  const finalizationData = buildSignedFinalizationData(declared, tokenOperation, signOutput)
   return {
     collected,
     capsules,
-    finalizationData: buildSignedFinalizationData(declared, tokenOperation, signOutput),
+    finalizationData,
+    withdrawals: finalizationData.map((data, k) =>
+      signedWithdrawal(signOutput.withdrawalMessageHashes[k]!, data),
+    ),
     publishDa,
     gasDelta,
     verifyProven: (provenTx) => assertProvenTxCarriesSignOutput(provenTx.publicInputs, signOutput),
     enclaveMs,
   }
-}
-
-/** The signed withdrawals' finalization requests, as their broadcasts carry them. */
-export function encodeFinalizationRequests(data: WithdrawalFinalizationData[]): Hex[] {
-  return data.map((withdrawal) => `0x${encodeFinalizationData(withdrawal).toString("hex")}` as Hex)
 }
 
 /**
@@ -543,7 +544,7 @@ export async function buildTeeOperation(
     return {
       payload,
       gasDelta: signed.gasDelta,
-      finalizationRequests: encodeFinalizationRequests(signed.finalizationData),
+      withdrawals: signed.withdrawals,
       verifyProven: signed.verifyProven,
     }
   }
