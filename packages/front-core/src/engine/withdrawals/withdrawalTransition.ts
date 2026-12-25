@@ -169,6 +169,7 @@ export function withdrawalTransition(
         unspentAt: undefined,
         // The tracker reads these again from the burn's receipt, which moves it on to mined.
         blockNumber: undefined,
+        phaseEnteredAt: undefined,
         messages: unbound(record.messages),
       }
     case "mined":
@@ -188,6 +189,8 @@ export function withdrawalTransition(
         relayerTip: event.relayerTip ?? record.relayerTip,
         phase: "l2_mined",
         minedAt: record.minedAt ?? now,
+        // Past the first epoch the release's wait counts from here, not from `minedAt`.
+        phaseEnteredAt: epoch > 0 ? now : record.phaseEnteredAt,
       })
     case "unspent":
       if (epoch > 0 && (event.reorgEpoch ?? 0) !== epoch) return undefined

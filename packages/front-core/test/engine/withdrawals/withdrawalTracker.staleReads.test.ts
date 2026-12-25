@@ -8,9 +8,12 @@ import { TxStatus } from "@aztec-labs/stdlib/tx"
 import type { Hex } from "viem"
 import type { WithdrawalFinalizationReader } from "@obsidion/sdk"
 import type { WithdrawalPhase } from "../../../src/core/services/bridge/types"
+import { withdrawalReleaseEta } from "../../../src/core/services/bridge/withdrawalReleaseEta"
+import { SWEEP_PICKUP_SECONDS } from "../../../src/core/services/deposits/depositArrival"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { memoryStore } from "../../../src/engine/store/store"
+import { burnSeen, type BurnSeen } from "../../../src/engine/withdrawals/withdrawalMessageEvents"
 import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
 import { createWithdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import {
@@ -19,6 +22,7 @@ import {
   type TrackerWiring,
   type WithdrawalTrackerNode,
 } from "../../../src/engine/withdrawals/withdrawalTracker"
+import type { WithdrawalEvent } from "../../../src/engine/withdrawals/withdrawalTransition"
 
 const hash = (byte: string) => `0x${byte.repeat(32)}` as Hex
 const [BURN, ID, RELEASE] = ["11", "ab", "4e"].map(hash)
@@ -26,6 +30,7 @@ const RECIPIENT = "0x1234567890abcdef1234567890abcdef12345678"
 /** Where the release's `Recovered` log says the payout's recovery account sent it. */
 const RECOVERY = { recipient: "0x00000000000000000000000000000000000000ee", amount: 5n } as const
 const SENT_AT = 1_000
+const DROPPED = { code: "withdrawal.dropped" } as const
 
 type Reader = Partial<WithdrawalFinalizationReader>
 type Receipt = { status: TxStatus; blockNumber?: number }
@@ -163,6 +168,38 @@ describe("a tracker's pass", () => {
       recoveryTxHash: RELEASE,
       recoveryTarget: RECOVERY.recipient,
       messages: [{ outcome: { l1TxHash: RELEASE, payout: RECOVERY.amount.toString() } }],
+    })
+  })
+
+  it.each<[string, (seen: BurnSeen) => WithdrawalEvent[]]>([
+    ["never saw mined", (seen) => [{ type: "submissionFailed", failure: DROPPED, ...seen }]],
+    [
+      "saw dropped after it was mined",
+      () => [
+        { type: "mined", l2TxHash: BURN, blockNumber: 1 },
+        { type: "demoted" },
+        { type: "demoted", droppedBurn: true },
+      ],
+    ],
+  ])("times the release of a burn it %s from when it is mined again", async (_, failing) => {
+    const releaseSeconds = 1_800
+    const { store, pass, record, clock, node } = await tracked("submitting")
+    for (const event of failing(burnSeen(await record()))) await store.apply("w1", event)
+    expect((await record()).phase).toBe("failed")
+
+    clock.now += 2 * (releaseSeconds + SWEEP_PICKUP_SECONDS) * 1_000
+    await revivePendingWithdrawal(store, BURN)
+    node.getTxReceipt = async () => {
+      // The read of its proof, once it is mined.
+      if ((await record()).phase === "l2_mined") throw new Error("rpc down")
+      return { status: TxStatus.PROPOSED, blockNumber: 2 }
+    }
+    await pass()
+    const mined = await record()
+    expect(mined).toMatchObject({ phase: "l2_mined", phaseEnteredAt: clock.now })
+    expect(withdrawalReleaseEta(mined, () => releaseSeconds, clock.now)).toEqual({
+      seconds: releaseSeconds + SWEEP_PICKUP_SECONDS,
+      remaining: true,
     })
   })
 
