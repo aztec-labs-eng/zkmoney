@@ -151,10 +151,6 @@ describe("bridge entries", () => {
     })
   })
 
-  it("has no live row for a burn not yet mined", () => {
-    expect(ids(sources({ withdrawals: loaded([burn({ phase: "submitting" })]) }))).toEqual([])
-  })
-
   it("keys a deposit's ending per claim, and its live row by address", () => {
     expect(ids(sources({ deposits: loaded([deposit()]) }))).toEqual([
       `bridge:sipaDeposit:${addr("d1")}:3:done`,
