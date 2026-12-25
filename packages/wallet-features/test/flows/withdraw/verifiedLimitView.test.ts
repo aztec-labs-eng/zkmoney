@@ -97,7 +97,7 @@ describe("a withdrawal that pays through a leg", () => {
   })
 })
 
-describe("the gas step of an address with no ETH", () => {
+describe("the gas step", () => {
   const [, ONE, FIVE] = GAS_CHIPS as [bigint, bigint, bigint]
   const SHARES = GAS_CHIPS.filter((chip) => chip > 0n)
   const onGas = (gasAtomic = 0n) => ({
@@ -121,19 +121,31 @@ describe("the gas step of an address with no ETH", () => {
     expect(SHARES.filter((share) => v.chipFits(share))).toEqual(offered)
   })
 
-  it.each([
-    ["a cent over the published limit", typed("from", PUBLISHED_LIMIT + CENT), true],
-    ["a verified MAX", maxed(), true],
-    ["a typed To of several messages", staleTo, true],
-    [
-      "the published limit, which no share fits beside either",
-      typed("from", PUBLISHED_LIMIT),
-      false,
-    ],
-    ["an amount with room for a share", typed("from", PUBLISHED_LIMIT - ONE), false],
-  ])("says whether the limit is what keeps a share out: %s", (_case, s, directOnly) => {
-    const v = selectWithdrawQuote({ ...s, ...onGas() }, priced, verified)
-    expect(v.directOnly).toBe(directOnly)
+  describe.each([
+    ["no ETH", { ...priced, hasEth: false }],
+    ["ETH", { ...priced, hasEth: true }],
+  ])("for an address with %s", (_eth, held) => {
+    it.each([
+      ["a cent over the published limit", typed("from", PUBLISHED_LIMIT + CENT), true],
+      ["a verified MAX", maxed(), true],
+      ["a typed To of several messages", staleTo, true],
+      [
+        "the published limit, beside which no share fits either",
+        typed("from", PUBLISHED_LIMIT),
+        false,
+      ],
+      ["an amount with room for a share", typed("from", PUBLISHED_LIMIT - ONE), false],
+    ])("says whether the limit is what keeps a share out: %s", (_case, s, directOnly) => {
+      const v = selectWithdrawQuote({ ...s, ...onGas() }, held, verified)
+      expect(v.directOnly).toBe(directOnly)
+    })
+
+    it("does not say it where only the balance keeps a share out", () => {
+      const spent = { ...verified, wallet: wallet(true, ONE + CENT) }
+      const v = selectWithdrawQuote({ ...typed("from", ONE), ...onGas() }, held, spent)
+      expect(SHARES.some((share) => v.chipFits(share))).toBe(false)
+      expect(v.directOnly).toBe(false)
+    })
   })
 
   it("drops a share that MAX leaves no room for, and takes the verified limit", () => {
