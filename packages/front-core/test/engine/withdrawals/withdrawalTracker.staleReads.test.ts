@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
+import { CLOCK_SKEW_MARGIN_MS, MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
 import type { Hex } from "viem"
 import type { WithdrawalFinalizationReader } from "@obsidion/sdk"
 import type { WithdrawalPhase } from "../../../src/core/services/bridge/types"
@@ -21,14 +22,18 @@ import {
 
 const hash = (byte: string) => `0x${byte.repeat(32)}` as Hex
 const [BURN, ID, RELEASE] = ["11", "ab", "4e"].map(hash)
+const SENT_AT = 1_000
+/** Past the longest a tx lives, so a dropped answer is final. */
+const DEAD_AT = SENT_AT + MAX_TX_LIFETIME_MS + CLOCK_SKEW_MARGIN_MS + 1
 
 /** One burn at `phase`, and a tracker's pass over it with `reader` and what the node says of it. */
 async function tracked(
   phase: WithdrawalPhase,
   reader: Partial<WithdrawalFinalizationReader> = {},
   status = TxStatus.PROVEN,
+  now = SENT_AT * 2,
 ) {
-  const store = createWithdrawals({ db: openDatabase(memoryBackend()), now: () => 2_000 })
+  const store = createWithdrawals({ db: openDatabase(memoryBackend()), now: () => now })
   const seed = withdrawalRecord(
     {
       localId: "w1",
@@ -40,7 +45,7 @@ async function tracked(
       amount: "1",
       tokenSymbol: "DAI",
       tokenDecimals: 18,
-      startTime: 1_000,
+      startTime: SENT_AT,
       deployment: { portal: hash("aa"), l2Token: hash("0b"), executor: hash("5c") },
     },
     phase === "submitting" ? undefined : { withdrawalId: ID },
@@ -58,7 +63,7 @@ async function tracked(
         ...reader,
       },
     },
-    () => 2_000,
+    () => now,
   )
   return { store, pass, record: async () => (await store.get("w1"))! }
 }
@@ -99,7 +104,7 @@ describe("a tracker's pass", () => {
   })
 
   it("fails a burn a node took back once its receipt still says dropped", async () => {
-    const { store, pass, record } = await tracked("submitting", {}, TxStatus.DROPPED)
+    const { store, pass, record } = await tracked("submitting", {}, TxStatus.DROPPED, DEAD_AT)
     await pass()
     expect(await record()).toMatchObject({ phase: "failed" })
     await revivePendingWithdrawal(store, BURN)

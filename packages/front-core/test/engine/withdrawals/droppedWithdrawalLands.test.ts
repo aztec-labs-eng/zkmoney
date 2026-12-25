@@ -1,0 +1,171 @@
+// @vitest-environment node
+/**
+ * A withdrawal whose burn a node answers dropped, as one does for any tx it does not hold. It waits
+ * as long as a move's burn does, and ends as any other withdrawal once the burn lands.
+ */
+import { describe, expect, it } from "vitest"
+import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
+import { CLOCK_SKEW_MARGIN_MS, MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
+import type { Hex } from "viem"
+import { openDatabase } from "../../../src/engine/store/database"
+import { memoryBackend } from "../../../src/engine/store/memoryBackend"
+import { memoryStore } from "../../../src/engine/store/store"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
+import { createWithdrawals } from "../../../src/engine/withdrawals/withdrawals"
+import {
+  withdrawalStepper,
+  type TrackerWiring,
+  type WithdrawalTrackerNode,
+} from "../../../src/engine/withdrawals/withdrawalTracker"
+
+const hash = (byte: string) => `0x${byte.repeat(32)}` as Hex
+const [BURN, ID, RELEASE] = ["11", "ab", "4e"].map(hash) as [Hex, Hex, Hex]
+const DEPLOYMENT = { portal: hash("aa"), l2Token: hash("0b") }
+const SENT_AT = 1_700_000_000_000
+const MINED = { status: TxStatus.CHECKPOINTED, blockNumber: 7 }
+const MOVE = { vaultMove: { holdingId: "vault", nonce: hash("22") } }
+
+type Receipt = { status: TxStatus; blockNumber?: number; executionResult?: TxExecutionResult }
+
+/** A device over what the chain says of its burn, `kind` being what the burn pays for. */
+async function sentBurn(kind: Partial<WithdrawalBurnFields> = {}, answer: Receipt["status"]) {
+  const backend = memoryBackend()
+  const chain = {
+    receipt: async (): Promise<Receipt> => ({ status: answer }),
+    released: false,
+    now: SENT_AT,
+  }
+  /** The records the device holds and a pass over them, as each start of the wallet opens them. */
+  const open = async () => {
+    const now = () => chain.now
+    const store = createWithdrawals({ db: openDatabase(backend), now })
+    await store.all()
+    const pass = withdrawalStepper(
+      store,
+      {
+        node: { getTxReceipt: () => chain.receipt() } as unknown as WithdrawalTrackerNode,
+        live: memoryStore<ReadonlySet<string>>(new Set()).readonly,
+        deployment: DEPLOYMENT,
+        withdrawalIds: (async () => [
+          { withdrawalId: { toString: () => ID } },
+        ]) as unknown as TrackerWiring["withdrawalIds"],
+        finalizationReader: {
+          isSpent: async () => chain.released,
+          resolveL1TxHash: async () => RELEASE,
+        },
+      },
+      now,
+    )
+    return { store, pass, record: async () => (await store.get("w1"))! }
+  }
+  const device = await open()
+  await device.store.create(
+    withdrawalRecord({
+      localId: "w1",
+      networkId: "0xnet",
+      phase: "submitting",
+      l2TxHash: BURN,
+      recipient: "0x1234567890abcdef1234567890abcdef12345678",
+      recipientProvenance: "saved-recipient",
+      amount: "1",
+      tokenSymbol: "DAI",
+      tokenDecimals: 18,
+      startTime: SENT_AT,
+      deployment: DEPLOYMENT,
+      ...kind,
+    }),
+  )
+  return { chain, device, open }
+}
+
+/** The record of a burn a node answers `answer` for a while, that then mines and is released. */
+async function landedAfter(answer: TxStatus, restarts: boolean) {
+  const { chain, device, open } = await sentBurn({}, answer)
+  const tick = async (on: typeof device) => {
+    chain.now += 60_000
+    await on.pass()
+    return on.record()
+  }
+  for (let i = 0; i < 3; i++) expect(await tick(device)).toMatchObject({ phase: "submitting" })
+
+  const later = restarts ? await open() : device
+  chain.receipt = async () => MINED
+  expect(await tick(later)).toMatchObject({
+    phase: "awaiting_proven",
+    blockNumber: MINED.blockNumber,
+  })
+  chain.receipt = async () => ({ ...MINED, status: TxStatus.PROVEN })
+  chain.released = true
+  for (let i = 0; i < 3; i++) await tick(later)
+  return later.record()
+}
+
+describe("a withdrawal whose burn a node answered dropped", () => {
+  it.each([
+    ["in the same session", false],
+    ["after a restart", true],
+  ])("ends as one whose burn stayed pending, once it mines %s", async (_case, restarts) => {
+    const landed = await landedAfter(TxStatus.DROPPED, restarts)
+    expect(landed).toMatchObject({
+      phase: "done",
+      messages: [{ withdrawalId: ID, released: true, outcome: { l1TxHash: RELEASE } }],
+    })
+    expect(landed).toEqual(await landedAfter(TxStatus.PENDING, restarts))
+  })
+
+  it.each([
+    ["past the expiry its send saved", 3_600_000],
+    ["past the longest a tx lives, when its send saved none", undefined],
+  ])("ends failed when a move's burn does, %s", async (_case, life) => {
+    const expiresAtMs = life && SENT_AT + life
+    const burns = await Promise.all(
+      [{}, MOVE].map((kind) => sentBurn({ ...kind, expiresAtMs }, TxStatus.DROPPED)),
+    )
+    for (const { chain, device } of burns) {
+      chain.now += (life ?? MAX_TX_LIFETIME_MS) + CLOCK_SKEW_MARGIN_MS
+      await device.pass()
+      expect(await device.record()).toMatchObject({ phase: "submitting" })
+
+      chain.now += 1
+      await device.pass()
+      expect(await device.record()).toMatchObject({
+        phase: "failed",
+        failure: { code: "withdrawal.dropped" },
+      })
+    }
+  })
+
+  it("stays mined when the answer that would end it comes after it mined", async () => {
+    const { chain, device } = await sentBurn({}, TxStatus.DROPPED)
+    chain.now += MAX_TX_LIFETIME_MS * 2
+    chain.receipt = async () => {
+      await device.store.apply("w1", { type: "mined", l2TxHash: BURN, blockNumber: 7 })
+      return { status: TxStatus.DROPPED }
+    }
+    await device.pass()
+    const record = await device.record()
+    expect(record).toMatchObject({ phase: "l2_mined", blockNumber: 7 })
+    expect(record.failure).toBeUndefined()
+  })
+})
+
+it.each([
+  [
+    "a withdrawal's whose inclusion reverted",
+    {},
+    { status: TxStatus.CHECKPOINTED, executionResult: TxExecutionResult.REVERTED },
+  ],
+  ["a link's that a node answered dropped", { source: "paylink" }, { status: TxStatus.DROPPED }],
+  ["a backup's that a node answered dropped", { intent: "backup" }, { status: TxStatus.DROPPED }],
+] as const)("a sent burn ends failed at once: %s", async (_case, kind, receipt) => {
+  const { chain, device } = await sentBurn(kind, receipt.status)
+  chain.receipt = async () => receipt
+  await device.pass()
+  expect(await device.record()).toMatchObject({
+    phase: "failed",
+    failure: { code: "withdrawal.dropped" },
+  })
+})

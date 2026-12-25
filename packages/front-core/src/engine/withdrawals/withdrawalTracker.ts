@@ -36,7 +36,7 @@
  *     while it stays funded.
  *
  * `failed` is reachable from a pre-mine local error (owned by the flow),
- * from a rejected/reverted paylink submission verified by its receipt,
+ * from a sent burn whose receipt says it failed and can no longer land (`droppedMayLand`),
  * or from a reorg-dropped burn (a `demoted` event
  * with `droppedBurn`, owned by the reorg layer). A post-mine stall (relayer not running, dry subsidy reserve,
  * gas spike) surfaces as the derived, non-terminal `delayed` presentation (see
@@ -183,8 +183,8 @@ export function trackWithdrawalSubmission(
     /** The stamp inside the caller's transaction. */
     stampIn,
     /**
-     * The record while the burn may still land, else null. A move's burn a node answered dropped
-     * may still land until its expiry: the tracker reads it again.
+     * The record while the burn may still land, else null. One a node answered dropped can, as
+     * {@link droppedMayLand} says: the tracker reads it again.
      */
     async recover(node: Pick<AztecNode, "getTxReceipt">, now: number) {
       const record = await store.get(localId)

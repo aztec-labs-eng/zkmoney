@@ -691,7 +691,7 @@ describe("withdrawal tracker (chain-watching)", () => {
 
   describe("pre-mine records", () => {
     // A burn whose tab closed after submit has only its stored hash; the tracker settles it.
-    it("fails a submitted wallet withdrawal whose receipt says dropped", async () => {
+    it("fails a submitted wallet withdrawal whose receipt says dropped once it can no longer land", async () => {
       const store = await seedStore()
       await store.create(submittingRecord("w1"))
       await store.apply("w1", { type: "patch", fields: { phase: "submitting", l2TxHash: L2TX_1 } })
