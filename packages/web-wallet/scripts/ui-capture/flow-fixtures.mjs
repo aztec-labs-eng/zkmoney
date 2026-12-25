@@ -23,6 +23,7 @@ export function flowFixturePlugin(walletDir) {
       ["app/depositProcessing.ts", "deposit-processing.ts"],
       ["../../front-core/src/engine/sponsorship/readAllowance.ts", "allowance.ts"],
       ["../../front-core/src/engine/sponsorship/sponsoredRail.ts", "sponsored-rail.ts"],
+      ["../../front-core/src/engine/sponsorship/withdrawalCapacity.ts", "withdrawal-capacity.ts"],
       ["ui/withdraw/withdrawQuote.tsx", "swap-simulation.ts"],
       ["../../wallet-features/src/flows/withdraw/useFasterWithdrawal.ts", "faster-withdrawal.ts"],
       ["../../wallet-features/src/flows/useEtherfiAddressVerdict.ts", "etherfi-check.ts"],

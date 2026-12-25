@@ -35,6 +35,13 @@ import {
 
 const USDC_DECIMALS = bridgeOutDecimals("USDC", BASE)
 
+/** What each message pays at either speed. */
+const FEE = EXECUTOR.fee + WITHDRAW_RELAYER_TIP
+/** How many messages the sponsor carries, a test input. */
+const CAPACITY = 4
+/** A direct withdrawal's quotes, answered. */
+const direct = quotes({ swap: quoted(formatUnits(FEE, DEFAULT_DECIMALS), 1n) })
+
 const bridgeQuote = (landedUsdc: string, proverTip = 0n): BridgeOutPriced => ({
   acrossFee: parseUnits("0.05", 6),
   minReceived: parseUnits(landedUsdc, USDC_DECIMALS),
@@ -62,23 +69,23 @@ describe("selectWithdrawQuote", () => {
     expect(live.valid).toBe(true)
   })
 
-  /** A network's maximum that binds before the published limit does. */
+  /** What one transaction carries, where that binds before the published limit does. */
   const LOW_MAX = PUBLISHED_LIMIT / 2n
+  const LOW_CAP = LOW_MAX / BigInt(CAPACITY)
 
   it.each([
     ["names the published limit", PUBLISHED_LIMIT, NETWORK_MAX, "public", PUBLISHED_LIMIT],
-    ["names no figure for the network's lower maximum", LOW_MAX, LOW_MAX, "protocol", undefined],
+    ["names no figure for the network's lower maximum", LOW_MAX, LOW_CAP, "protocol", undefined],
   ])(
     "%s in the notice of an amount over it, and MAX takes it",
     (_, limit, txAmountCap, problem, named) => {
-      const balance = { wallet: wallet(true, limit * 2n), txAmountCap }
+      const balance = { wallet: wallet(true, limit * 2n), txAmountCap, capacity: CAPACITY }
       const s = typed(formatUnits(limit + CENT, DEFAULT_DECIMALS))
-      const over = selectWithdrawQuote(s, quotes(), balance)
-      expect(over).toMatchObject({ problem, overspent: false, canMax: true })
+      const over = selectWithdrawQuote(s, direct, balance)
+      expect(over).toMatchObject({ problem, overspent: false, canMax: true, valid: false })
       expect(over.noticeMaxAtomic).toBe(named)
-      const maxed = selectWithdrawQuote(withdrawTransition(s, { type: "max" }), quotes(), balance)
-      expect(maxed.burnAtomic).toBe(limit)
-      expect(maxed.problem).toBeUndefined()
+      const maxed = selectWithdrawQuote(withdrawTransition(s, { type: "max" }), direct, balance)
+      expect(maxed).toMatchObject({ burnAtomic: limit, problem: undefined, valid: true })
     },
   )
 
@@ -336,17 +343,12 @@ describe("selectWithdrawQuote", () => {
 })
 
 describe("selectWithdrawQuote: a direct withdrawal of several messages", () => {
-  /** What each message pays at either speed. */
-  const FEE = EXECUTOR.fee + WITHDRAW_RELAYER_TIP
-  /** How many messages the sponsor carries, a test input. */
-  const CAPACITY = 4
   const CARRIED = BigInt(CAPACITY) * NETWORK_MAX
   const TIP = OFFER.proverTip
 
   const one: WithdrawBalance = { wallet: wallet(true, TIER_LIMIT), txAmountCap: NETWORK_MAX }
   const several: WithdrawBalance = { ...one, capacity: CAPACITY }
 
-  const direct = quotes({ swap: quoted(formatUnits(FEE, DEFAULT_DECIMALS), 1n) })
   const faster = { ...direct, offer: OFFER }
   const amount = (side: "from" | "to", atomic: bigint, over: Partial<WithdrawState> = {}) =>
     state({
@@ -364,19 +366,22 @@ describe("selectWithdrawQuote: a direct withdrawal of several messages", () => {
     const lands = NETWORK_MAX - FEE - tip
     /** Lands in one message at Standard, and takes two at Faster. */
     const threshold = NETWORK_MAX - FEE - TIP / 2n
+    /** The most all that is carried lands. */
+    const landsAll = CARRIED - BigInt(CAPACITY) * FEE - tip
 
     it.each([
       ["From at the network's maximum", amount("from", NETWORK_MAX), NETWORK_MAX, 1n],
       ["From a cent over it", amount("from", NETWORK_MAX + CENT), NETWORK_MAX + CENT, 2n],
-      ["From at all that is carried", amount("from", CARRIED), CARRIED, 4n],
+      ["From at all that is carried", amount("from", CARRIED), CARRIED, BigInt(CAPACITY)],
       ["To at the most one message lands", amount("to", lands), NETWORK_MAX, 1n],
       ["To a cent over it", amount("to", lands + CENT), lands + CENT + 2n * FEE + tip, 2n],
       ["To between the speeds", amount("to", threshold), threshold + between * FEE + tip, between],
       ["To in three", amount("to", 2n * NETWORK_MAX), 2n * NETWORK_MAX + 3n * FEE + tip, 3n],
+      ["To at the most it lands", amount("to", landsAll), CARRIED, BigInt(CAPACITY)],
     ])("takes one fee line and one tip out of %s", (_case, s, debit, count) => {
       const v = selectWithdrawQuote(s, priced, several)
       const fee = count * FEE + tip
-      expect(v).toMatchObject({ feeAtomic: fee, wholeAtomic: fee, reviewFeeAtomic: fee })
+      expect(v).toMatchObject({ feeAtomic: fee, wholeAtomic: fee })
       expect(v).toMatchObject({ fundsAtomic: debit, receivedAtomic: debit - fee, tipInFee: tip })
 
       const plan = v.plan()
@@ -389,6 +394,12 @@ describe("selectWithdrawQuote: a direct withdrawal of several messages", () => {
         messages.map((_m, i) => (i === 0 ? tip : 0n)),
       )
     })
+
+    it("plans nothing for a To over the most it lands", () => {
+      const v = selectWithdrawQuote(amount("to", landsAll + CENT), priced, several)
+      expect(v).toMatchObject({ receivedAtomic: landsAll + CENT, priced: false, valid: false })
+      expect(v.plan()).toBeUndefined()
+    })
   })
 
   it("lands a typed To exactly when its solve started on what was read before", () => {
@@ -398,10 +409,7 @@ describe("selectWithdrawQuote: a direct withdrawal of several messages", () => {
     expect(before.receivedAtomic).toBe(received)
     expect(before.plan()).toBeUndefined()
     const half = { ...several, txAmountCap: NETWORK_MAX / 2n }
-    const dearer = quotes({
-      swap: quoted(formatUnits(2n * FEE, DEFAULT_DECIMALS), 1n),
-      executor: { ...EXECUTOR, fee: EXECUTOR.fee + FEE },
-    })
+    const dearer = { ...direct, executor: { ...EXECUTOR, fee: EXECUTOR.fee + FEE } }
     for (const [priced, balance, fee] of [
       [direct, several, 2n * FEE],
       [direct, half, 3n * FEE],
@@ -447,30 +455,34 @@ describe("selectWithdrawQuote: a direct withdrawal of several messages", () => {
     expect(v.plan()).toBeUndefined()
   })
 
-  it("goes out at Standard when none of its messages has room for the tip", () => {
-    const max = FEE + TIP
-    const small = { ...several, txAmountCap: max }
-    for (const [s, received] of [
-      [amount("from", 2n * max), 2n * TIP],
-      [amount("to", 2n * TIP - CENT), 2n * TIP - CENT],
-    ] as const) {
-      const v = selectWithdrawQuote(s, faster, small)
-      expect(v).toMatchObject({ blocked: true, priced: true, receivedAtomic: received })
-      const plan = v.plan()
-      expect(plan).toMatchObject({ speed: "standard", proverTip: 0n, receivedAtomic: received })
-      expect(messagesOf(plan)?.map((m) => m.proverTipAtomic)).toEqual([0n, 0n])
-    }
-  })
+  /** A network's maximum whose message has no room for the tip beside its fee. */
+  const SMALL = FEE + TIP
 
-  it("holds MAX and the limit to the published one, whatever the sponsor carries", () => {
-    const s = amount("from", PUBLISHED_LIMIT + CENT)
-    for (const balance of [one, several]) {
-      const over = selectWithdrawQuote(s, direct, balance)
-      expect(over).toMatchObject({ problem: "public", valid: false })
-      expect(over.noticeMaxAtomic).toBe(PUBLISHED_LIMIT)
-      const maxed = selectWithdrawQuote(withdrawTransition(s, { type: "max" }), direct, balance)
-      expect(maxed).toMatchObject({ fundsAtomic: PUBLISHED_LIMIT, problem: undefined, valid: true })
-    }
+  it.each([
+    ["From in two messages", amount("from", 2n * SMALL), 2n, 2n * TIP],
+    ["To in two messages", amount("to", 2n * TIP - CENT), 2n, 2n * TIP - CENT],
+    ["To in the one Standard takes", amount("to", TIP), 1n, TIP],
+  ])(
+    "refuses Faster, whichever speed is picked, where no message has room for its tip: %s",
+    (_case, s, count, received) => {
+      const standard = withdrawTransition(s, { type: "speed", speed: "standard" })
+      for (const picked of [s, standard]) {
+        const v = selectWithdrawQuote(picked, faster, { ...several, txAmountCap: SMALL })
+        const fee = count * FEE
+        expect(v).toMatchObject({ blocked: true, belowFee: false, priced: true, feeAtomic: fee })
+        const plan = v.plan()
+        expect(plan).toMatchObject({ burnAtomic: received + fee, receivedAtomic: received })
+        expect(plan).toMatchObject({ speed: "standard", proverTip: 0n })
+        expect(messagesOf(plan)?.map((m) => m.proverTipAtomic)).toEqual(
+          Array(Number(count)).fill(0n),
+        )
+      }
+    },
+  )
+
+  it("keeps Faster on offer while Standard is picked, where a message has room for its tip", () => {
+    const s = amount("from", NETWORK_MAX, { speed: "standard" })
+    expect(selectWithdrawQuote(s, faster, several)).toMatchObject({ blocked: false, proverTip: 0n })
   })
 
   it.each([

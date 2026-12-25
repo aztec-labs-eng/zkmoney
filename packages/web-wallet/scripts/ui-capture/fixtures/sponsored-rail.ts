@@ -13,14 +13,11 @@ const demoNeeds: Needs = {
   contractService: fixed("contractService", {} as never),
 }
 
-/** Enough messages for one transaction to carry the demo tier's limit. */
-const WITHDRAWAL_CAPACITY = 8
-
 /** Under a credential fixture the account rides the sponsored rail, as a registered one does. */
 export const sponsoredRail: typeof actual.sponsoredRail = (needs, session, rail) =>
   credentialFixture()
     ? actual.sponsoredRail(demoNeeds, session, {
-        read: async () => ({ pending: false, withdrawalCapacity: WITHDRAWAL_CAPACITY }),
+        read: async () => false,
         imported: waitForRegistrationMessage,
       })
     : actual.sponsoredRail(needs, session, rail)

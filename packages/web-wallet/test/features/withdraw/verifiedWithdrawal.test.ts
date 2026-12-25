@@ -247,14 +247,6 @@ describe("an amount entered on the withdraw screen", () => {
     },
   )
 
-  it("has no plan over one message on a sponsor that carries one", async () => {
-    const account = wallet(PER_CALL)
-    expect(await review(account, typedOn("from", NETWORK_MAX + CENT), 1)).toBeUndefined()
-    const plan = await review(account, typedOn("from", NETWORK_MAX), 1)
-    await account.send(plan!)
-    expectAsReviewed(await account.outcome(), plan!)
-  })
-
   it.each([
     ["the tier's limit", { tier: 3n * PUBLISHED }, 3n * PUBLISHED],
     ["all that one transaction carries, under the tier's limit", {}, CARRIED],

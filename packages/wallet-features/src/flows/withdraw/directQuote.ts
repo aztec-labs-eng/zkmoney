@@ -6,6 +6,7 @@ import {
   debitForReceived,
   messageAmounts,
   messagePlans,
+  type MessagePlan,
   type MessageTerms,
 } from "../../limits/withdrawalMessages"
 
@@ -13,7 +14,7 @@ import {
 export interface DirectReads {
   /** The portal's `TX_AMOUNT_CAP()`. */
   txAmountCap?: bigint
-  /** How many messages one transaction carries, once the sponsored rail is ready. */
+  /** How many messages one transaction carries. */
   capacity?: number
   /** The account's verified limit, once its reads land; undefined where the published one applies. */
   verifiedCeiling?: bigint
@@ -42,16 +43,30 @@ export const directLimits = ({
   capacity,
 ]
 
-type DirectFee = Pick<WithdrawalFee, "withdrawalFee" | "withdrawalRelayerTip" | "proverTip">
+/** The amount typed: what leaves the wallet, or what lands. */
+interface DirectAmount {
+  side: "from" | "to"
+  atomic: bigint
+}
+
+/** The tip Faster pays, zero where it is not offered, and whether it is the speed picked. */
+interface DirectSpeed {
+  offeredTip: bigint
+  faster: boolean
+}
 
 export interface DirectQuote {
-  /** The whole fee; one message's for an amount that has no plan. */
+  /** What leaves the wallet: for an amount typed in To, what lands it. */
+  debitAtomic: bigint
+  /** The messages it goes out as, unless one of them would land nothing or it takes too many. */
+  plan: MessagePlan | undefined
+  /** The plan's whole fee; one message's for an amount that has no plan. */
   feeAtomic: bigint
-  /** The transaction's one tip. */
+  /** The transaction's one tip: none at Standard, or where Faster is refused. */
   proverTip: bigint
   /** A message would land nothing. */
   belowFee: boolean
-  /** None of the messages has room for the tip, so they go out without it. */
+  /** Faster is refused, whichever speed is picked: none of its messages has room for the tip. */
   tipRefused: boolean
 }
 
@@ -59,39 +74,44 @@ export interface DirectQuote {
  * What a direct withdrawal's messages are planned on. It is one message until its capacity is read,
  * and one of the published limit at most until the network's maximum is.
  */
-export const directBounds = ({ txAmountCap, capacity = 1 }: DirectReads) =>
+const directBounds = ({ txAmountCap, capacity = 1 }: DirectReads) =>
   txAmountCap === undefined
     ? { txAmountCap: withdrawalLimit(undefined), capacity: 1 }
     : { txAmountCap, capacity }
 
-/** Quotes a debit of `debitAtomic`. One message with no room for the tip is under its fee. */
-export function quoteDirect(debitAtomic: bigint, reads: DirectReads, fee: DirectFee): DirectQuote {
+/**
+ * Quotes the amount typed at the speed picked, or at Standard where Faster is refused. One message
+ * with no room for the tip is under its fee instead.
+ */
+export function quoteDirect(
+  { side, atomic }: DirectAmount,
+  reads: DirectReads,
+  fee: Pick<WithdrawalFee, "withdrawalFee" | "withdrawalRelayerTip">,
+  { offeredTip, faster }: DirectSpeed,
+): DirectQuote {
   const { withdrawalFee, withdrawalRelayerTip } = fee
-  const terms: MessageTerms = { ...directBounds(reads), withdrawalFee, withdrawalRelayerTip }
-  const count = messageAmounts(debitAtomic, terms.txAmountCap, terms.capacity)?.length ?? 0
-  const plans = messagePlans(debitAtomic, terms, fee.proverTip)
-  const tipRefused = count > 1 && !!plans && !plans.faster
-  const proverTip = tipRefused ? 0n : fee.proverTip
-  const plan = tipRefused ? plans?.standard : plans?.faster
-  return {
-    feeAtomic: plan?.feeAtomic ?? withdrawalFee + withdrawalRelayerTip + proverTip,
-    proverTip,
-    belowFee: count > 0 && !plan,
-    tipRefused,
-  }
-}
-
-/** The debit that lands exactly `receivedAtomic`: one message's when no plan can land it. */
-export function directDebit(receivedAtomic: bigint, reads: DirectReads, fee: DirectFee): bigint {
   const { txAmountCap, capacity } = directBounds(reads)
-  const perMessage = fee.withdrawalFee + fee.withdrawalRelayerTip
-  const at = (proverTip: bigint) => {
-    const landing = receivedAtomic + proverTip
-    const debit = debitForReceived(landing, txAmountCap, perMessage)
-    return debit !== undefined && messageAmounts(debit, txAmountCap, capacity)
-      ? debit
-      : landing + perMessage
+  const terms: MessageTerms = { txAmountCap, capacity, withdrawalFee, withdrawalRelayerTip }
+  const perMessage = withdrawalFee + withdrawalRelayerTip
+  const at = (proverTip: bigint): DirectQuote => {
+    const oneFee = perMessage + proverTip
+    const exact =
+      side === "from" ? atomic : debitForReceived(atomic + proverTip, txAmountCap, perMessage) ?? 0n
+    const count = messageAmounts(exact, txAmountCap, capacity)?.length ?? 0
+    // A To that no plan lands still shows what one message of it would debit.
+    const debitAtomic = count > 0 || side === "from" ? exact : atomic + oneFee
+    const plans = count > 0 ? messagePlans(debitAtomic, terms, proverTip) : undefined
+    const plan = plans?.faster
+    return {
+      debitAtomic,
+      plan,
+      feeAtomic: plan?.feeAtomic ?? oneFee,
+      proverTip,
+      belowFee: count > 0 && !plan,
+      tipRefused: count > 1 && !!plans && !plan,
+    }
   }
-  const debit = at(fee.proverTip)
-  return quoteDirect(debit, reads, fee).tipRefused ? at(0n) : debit
+  const tipped = at(offeredTip)
+  const { tipRefused } = tipped
+  return faster && !tipRefused ? tipped : { ...at(0n), tipRefused }
 }

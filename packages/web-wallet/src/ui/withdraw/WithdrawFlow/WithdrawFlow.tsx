@@ -87,7 +87,7 @@ import type { OperationHandOffHandle } from "../../operations/OperationHandOff/O
 import { TabLine } from "../../operations/TabLine"
 import { readValue } from "@obsidion/wallet-features/deposit/coinBalance"
 import { useTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
-import { useWithdrawalCapacity } from "@obsidion/wallet-features/flows/registration/useSponsoredRailPending"
+import { useWithdrawalCapacity } from "@obsidion/wallet-features/flows/withdraw/useWithdrawalCapacity"
 import {
   bridgeAsk,
   GAS_CHIPS,

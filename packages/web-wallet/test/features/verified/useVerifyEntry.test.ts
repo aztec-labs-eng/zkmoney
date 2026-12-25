@@ -29,7 +29,7 @@ async function offersUnder(limit: bigint) {
     },
     accountRecord: {},
     credential: answered<HeldCredential | null>(null),
-    railPending: answered({ pending: false as const, withdrawalCapacity: 1 }),
+    railPending: answered(false),
   })
   const tokens = answered(singleToken(VERIFIED_TOKEN))
   Object.assign(session.page, { depositTokens: () => tokens })
