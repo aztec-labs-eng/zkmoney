@@ -93,37 +93,9 @@ export function checkProtocolCeiling(
   return creditAtomic > txAmountCap ? "over" : "within"
 }
 
-export interface WithdrawalLimits {
-  publicLimit: PublicLimitCheck
-  protocolCeiling: ProtocolCeilingCheck
-}
-
-/** A withdrawal is typed as the amount taken from the balance: the burn, fees included. */
-export function withdrawalLimits(input: {
-  debitAtomic: bigint
-  decimals: number
-  valuation: UsdValuation | undefined
-  txAmountCap: bigint | undefined
-}): WithdrawalLimits {
-  return {
-    publicLimit: checkPublicLimit(input.debitAtomic, input.decimals, input.valuation),
-    protocolCeiling: checkProtocolCeiling(input.debitAtomic, input.txAmountCap),
-  }
-}
-
 export type WithdrawalMax =
   | { status: "available"; atomic: bigint; bound: "balance" | "public-limit" | "protocol-ceiling" }
   | { status: "valuation-unavailable" }
-
-/** MAX: the smallest of the spendable balance, the published limit and `txAmountCap`, rounded down. */
-export function withdrawalMax(input: {
-  spendableAtomic: bigint
-  decimals: number
-  valuation: UsdValuation | undefined
-  txAmountCap: bigint | undefined
-}): WithdrawalMax {
-  return withdrawalMaxNet({ ...input, feeAtomic: 0n })
-}
 
 /**
  * MAX for a withdrawal typed as the amount to receive, its fee burned on top: the largest typeable
