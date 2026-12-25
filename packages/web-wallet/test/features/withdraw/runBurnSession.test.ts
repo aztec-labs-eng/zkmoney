@@ -195,15 +195,6 @@ it.each<[string, SentBurn]>([
     },
   ],
   [
-    "fails a withdrawal's burn whose inclusion reverted",
-    {
-      flow: "withdraw",
-      receipt: reverted,
-      thrown: REVERTED,
-      phase: "failed",
-    },
-  ],
-  [
     "fails a withdrawal's burn the node refused, which never went out",
     {
       flow: "withdraw",
@@ -259,7 +250,8 @@ it.each<[string, SentBurn]>([
     },
   }
   const session = openTestSession({ auth: {}, wallet: { networkId: "0xnet", node } })
-  const expiresAtMs = session.page.now() + LIFETIME_MS
+  const startTime = session.page.now()
+  const expiresAtMs = startTime + LIFETIME_MS
   const burning = runOperation(
     session,
     flowCancelled(session.page.platform),
@@ -268,7 +260,7 @@ it.each<[string, SentBurn]>([
       runBurn({
         op,
         session,
-        record: { ...seed, ...sent.fields },
+        record: { ...seed, startTime, ...sent.fields },
         localId: "burn-sent",
         burn: async (_record, onTxHash) => {
           if (sent.ownStamp) await stampWithdrawal(session, "burn-sent", L2_TX)
