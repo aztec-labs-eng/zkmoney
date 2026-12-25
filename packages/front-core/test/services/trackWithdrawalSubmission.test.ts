@@ -119,16 +119,22 @@ it("fails its own burn, and not one a node took back since", async () => {
   expect(await store.apply("test", late)).toBeUndefined()
 })
 
-it("saves the request of a burn that makes one withdrawal, never several, and a new hash drops it", async () => {
+it("saves the request of a burn that makes one withdrawal, never several, until a new hash drops it", async () => {
   const request = `0x${"ab".repeat(80)}` as const
+  const expiresAtMs = Date.now()
+  const held = async () => {
+    const record = (await store.get("test"))!
+    return [withdrawalMessageFacts(record).finalizationRequest, record.expiresAtMs]
+  }
   const monitor = trackWithdrawalSubmission(prover.progress, store, "test", "op")
   try {
     await monitor.stamp(hash, { finalizationRequests: [request, `0x${"cd".repeat(80)}`] })
-    expect(withdrawalMessageFacts((await store.get("test"))!).finalizationRequest).toBeUndefined()
-    await monitor.stamp(hash, { finalizationRequests: [request] })
-    expect(withdrawalMessageFacts((await store.get("test"))!).finalizationRequest).toBe(request)
+    expect(await held()).toEqual([undefined, undefined])
+    await monitor.stamp(hash, { finalizationRequests: [request], expiresAtMs })
+    await monitor.stamp(hash)
+    expect(await held()).toEqual([request, expiresAtMs])
     await monitor.stamp(`0x${"33".repeat(32)}`, {})
-    expect(withdrawalMessageFacts((await store.get("test"))!).finalizationRequest).toBeUndefined()
+    expect(await held()).toEqual([undefined, undefined])
   } finally {
     monitor.stop()
   }

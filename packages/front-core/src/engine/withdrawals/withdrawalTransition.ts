@@ -135,17 +135,22 @@ export function withdrawalTransition(
     }
     case "stamped": {
       if (record.phase !== "submitting") return undefined
-      const replaces = record.l2TxHash !== undefined && !sameHash(record.l2TxHash, event.l2TxHash)
+      // The same transaction again keeps what this stamp leaves out.
+      const repeats = sameHash(record.l2TxHash, event.l2TxHash)
+      const replaces = record.l2TxHash !== undefined && !repeats
       const messages = replaces ? unbound(record.messages) : withdrawalMessages(record)
       // A request does not say which message it is for, so only a burn of one can place it.
       const [request, ...others] = event.finalizationRequests ?? []
-      const finalizationRequest = messages.length === 1 && !others.length ? request : undefined
+      const placed = messages.length === 1 && !others.length ? request : undefined
       return {
         ...record,
         l2TxHash: event.l2TxHash,
-        expiresAtMs: event.expiresAtMs,
+        expiresAtMs: event.expiresAtMs ?? (repeats ? record.expiresAtMs : undefined),
         reorgEpoch: replaces ? epoch + 1 : record.reorgEpoch,
-        messages: messages.map((m) => ({ ...m, finalizationRequest })),
+        messages: messages.map((m) => ({
+          ...m,
+          finalizationRequest: placed ?? (repeats ? m.finalizationRequest : undefined),
+        })),
       }
     }
     case "submissionFailed":

@@ -260,4 +260,31 @@ describe("a new epoch", () => {
     expect(after(first, { type: "stamped", l2TxHash: BURN })).toEqual(first)
     expect(first.reorgEpoch).toBeUndefined()
   })
+
+  it("alone drops a burn's requests and its expiry", () => {
+    const expiresAtMs = 5_000
+    const requests = ["0xfeed01", "0xfeed02"] as const
+    const identities = [FIRST, SECOND].map((m, i) => ({
+      withdrawalId: m.withdrawalId!,
+      finalizationRequest: requests[i],
+    }))
+    const sent = { type: "stamped", l2TxHash: BURN, expiresAtMs } as const
+    const known = after(burn("submitting"), sent, { type: "bound", identities, ...seen })
+    const holds = (record: WithdrawalRecord) => [
+      record.expiresAtMs,
+      ...record.messages.map((m) => m.finalizationRequest),
+    ]
+    expect(holds(known)).toEqual([expiresAtMs, ...requests])
+
+    const { expiresAtMs: _, ...again } = sent
+    // Nothing says which message each request of a list is for.
+    for (const finalizationRequests of [undefined, [], ["0xfeed03", "0xfeed04"] as const])
+      expect(after(known, { ...again, finalizationRequests })).toEqual(known)
+    expect(after(known, { ...again, expiresAtMs: 6_000 }).expiresAtMs).toBe(6_000)
+    expect(holds(after(known, { ...again, l2TxHash: OTHER_BURN }))).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ])
+  })
 })
