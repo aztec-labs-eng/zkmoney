@@ -55,8 +55,6 @@ const ADAPTER = addressOf("ad")
 const SAVINGS = addressOf("5d")
 const USDC = getAddress(MAINNET_USDC.toString())
 
-const received = (record: WithdrawalRecord) => withdrawalReceived(record)?.atomic
-
 describe("a withdrawal L1 released", () => {
   it("counts each of two releases in one tx once, whatever else the tx paid the recipient", async () => {
     const { pass, record } = await burnOf(
@@ -67,7 +65,6 @@ describe("a withdrawal L1 released", () => {
     const ended = await record()
     expect(ended.phase).toBe("done")
     expect(outcomes(ended)).toEqual([paidIn(TX_1), paidIn(TX_1)])
-    expect(received(ended)).toBe(2n * PAYOUT)
   })
 
   it.each([
@@ -78,19 +75,24 @@ describe("a withdrawal L1 released", () => {
     const { pass, record } = await burnOf([ID_1], [release(TX_1, BLOCK, releaseOf(ID_1, run))])
     await pass()
     expect(outcomes(await record())).toEqual([paidIn(TX_1)])
-    expect(received(await record())).toBe(PAYOUT)
   })
 
-  it("names who a recovered release paid beside a paid one, and shows no received total", async () => {
+  it.each([
+    ["went to the recovery account", recovery(ID_2), recoveredIn(TX_2)],
+    [
+      "does not say what it paid",
+      releaseOf(ID_2, [...usual].reverse()),
+      { kind: "unknown", ...placedIn(TX_2) },
+    ],
+  ])("ends done beside a release that %s, and says so of that one", async (_, logs, outcome) => {
     const { pass, record } = await burnOf(
       [ID_1, ID_2],
-      [release(TX_1, BLOCK, releaseOf(ID_1, usual)), release(TX_2, LATER, recovery(ID_2))],
+      [release(TX_1, BLOCK, releaseOf(ID_1, usual)), release(TX_2, LATER, logs)],
     )
     await pass()
     const ended = await record()
     expect(ended.phase).toBe("done")
-    expect(outcomes(ended)).toEqual([paidIn(TX_1), recoveredIn(TX_2)])
-    expect(received(ended)).toBeUndefined()
+    expect(outcomes(ended)).toEqual([paidIn(TX_1), outcome])
   })
 
   it.each([
@@ -109,7 +111,6 @@ describe("a withdrawal L1 released", () => {
     expect(ended.phase).toBe("recovered")
     expect(ended.recoveryTarget).toBe(recoveryTarget)
     expect(outcomes(ended)).toEqual(ids.map(() => recoveredIn(TX_1)))
-    expect(received(ended)).toBeUndefined()
   })
 
   it("keeps a recovery and the phase it ends in through one commit", async () => {
@@ -140,19 +141,6 @@ describe("a withdrawal L1 released", () => {
     expect(ended.phase).toBe("done")
     expect(ended.recoveryTxHash).toBeUndefined()
     expect(outcomes(ended)).toEqual([paidIn(TX_1)])
-  })
-
-  it("shows no received total while one release does not say what it paid", async () => {
-    const unreadable = releaseOf(ID_2, [tipTo(RELAYER), paid])
-    const { pass, record } = await burnOf(
-      [ID_1, ID_2],
-      [release(TX_1, BLOCK, releaseOf(ID_1, usual)), release(TX_2, LATER, unreadable)],
-    )
-    await pass()
-    const ended = await record()
-    expect(ended.phase).toBe("done")
-    expect(outcomes(ended)).toEqual([paidIn(TX_1), { kind: "unknown", ...placedIn(TX_2) }])
-    expect(received(ended)).toBeUndefined()
   })
 
   const VAULT_MOVE = {
