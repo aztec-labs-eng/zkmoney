@@ -89,7 +89,7 @@ function build(burn: {
       metadata: { txHash: BURN },
     })),
   )
-  const deps = {
+  const deps: WithdrawFinalizationDeps = {
     node: { getTxEffect: async () => ({ data: effectOf(made) }) } as unknown as AztecNode,
     wallet: { getPrivateEvents: async <T>() => events as unknown as PrivateEvent<T>[] },
     portal: PORTAL,
@@ -97,7 +97,9 @@ function build(burn: {
     l1: {
       readContract: async ({ args: [id] }: { args: [Hex] }) => id === idOf(released),
     } as unknown as PublicClient,
-  } as WithdrawFinalizationDeps
+    // Every case ends before the enclave is asked to sign.
+    signer: undefined as never,
+  }
   return buildWithdrawFinalizationCall(deps, {
     burnTxHash: BURN.toString() as Hex,
     owner: OWNER,

@@ -200,3 +200,14 @@ it("leaves what the user opened since alone, while it opens and once it ends", a
   await settle()
   expect(offered()).toEqual([other])
 })
+
+it("opens no exit once the user opened and closed another while L1 answered", async () => {
+  let answer = () => {}
+  l1.answers = () => new Promise<void>((resolve) => (answer = resolve))
+  await open()
+  await open(other)
+  await press(sheetCopy.close)
+  await act(async () => answer())
+  await settle()
+  expect(offered()).toEqual([])
+})
