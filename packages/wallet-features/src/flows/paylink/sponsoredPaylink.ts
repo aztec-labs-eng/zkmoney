@@ -1407,7 +1407,7 @@ async function seedRegistrationBurn(
     operationId,
   )
   return {
-    /** Saves the burn's hash and its finalization request on its record; rejects when they did not persist. */
+    /** Saves the burn's hash and what names its withdrawal on its record; rejects when they did not persist. */
     stamp: (hash: string, w?: Write, tx?: BurnTx) => submission.stampIn(hash, w, tx),
     /**
      * After a failed send: the burn's hash when the batch was broadcast and not seen failing, so

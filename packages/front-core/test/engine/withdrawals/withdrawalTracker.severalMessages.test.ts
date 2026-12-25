@@ -6,7 +6,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { CLOCK_SKEW_MARGIN_MS, MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
-import { L1WithdrawalFinalizationReader, type WithdrawalFinalizationReader } from "@obsidion/sdk"
+import {
+  L1WithdrawalFinalizationReader,
+  type WithdrawalFinalizationReader,
+  type WithdrawalIdentity,
+} from "@obsidion/sdk"
 import { encodeAbiParameters, type Hex } from "viem"
 import { foundry } from "viem/chains"
 import type { WithdrawalPhase } from "../../../src/core/services/bridge/types"
@@ -33,6 +37,8 @@ const RELEASES = new Map([
   [ID_2, RELEASE_2],
 ])
 const AMOUNT = "4"
+/** What a burn pays when that is not what its record was seeded with. */
+const OTHER_AMOUNT = BigInt(AMOUNT) + 1n
 const SENT_AT = 1_000
 const NETWORK = "0xnet"
 const DEPLOYMENT = { portal: `0x${"aa".repeat(20)}`, l2Token: hash("0b") } as const
@@ -101,7 +107,7 @@ async function burnOf(ids: readonly Hex[], phase: WithdrawalPhase) {
   }
   const wallet = await open()
   const sent = phase !== "submitting"
-  const total = `${Number(AMOUNT) * ids.length}`
+  const total = `${BigInt(AMOUNT) * BigInt(ids.length)}`
   await wallet.store.create({
     ...withdrawalRecord({
       localId: "w1",
@@ -140,35 +146,35 @@ async function sentBurn(ids: readonly Hex[]) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe("the send of a burn", () => {
-  it("names each of its messages before the node takes it", async () => {
-    const { record } = await sentBurn([ID_1, ID_2])
-    expect(await record()).toMatchObject({ phase: "submitting", l2TxHash: BURN })
-    expect((await record()).messages).toEqual(
-      PAIR.map((withdrawal) => ({ ...withdrawal, amount: AMOUNT, released: false })),
+  // The amount of a burn's one message is its record's, until the burn is mined.
+  it.each<[string, readonly Hex[], WithdrawalIdentity[]]>([
+    ["its one message, whatever amount it reports", [ID_1], [signed(ID_1, OTHER_AMOUNT)]],
+    ["each of its messages", [ID_1, ID_2], PAIR],
+  ])("names %s, before the node takes it", async (_, ids, withdrawals) => {
+    const { submission, record } = await burnOf(ids, "submitting")
+    const tracked = submission()
+    await tracked.stamp(BURN, { withdrawals })
+    tracked.stop()
+    const sent = await record()
+    expect(sent).toMatchObject({ phase: "submitting", l2TxHash: BURN })
+    expect(sent.messages).toEqual(
+      withdrawals.map((withdrawal) => ({ ...withdrawal, amount: AMOUNT, released: false })),
     )
   })
 
-  it.each([
-    ["one withdrawal fewer", [signed(ID_1)]],
-    ["another amount", [signed(ID_1), signed(ID_2, 5n)]],
-    ["withdrawals nobody named", undefined],
-  ])("is refused with %s, and nothing holds its hash", async (_, withdrawals) => {
-    const { submission, record, operations } = await burnOf([ID_1, ID_2], "submitting")
+  it.each<[string, readonly Hex[], WithdrawalIdentity[] | undefined]>([
+    ["one withdrawal fewer", [ID_1, ID_2], [signed(ID_1)]],
+    ["one withdrawal more", [ID_1], PAIR],
+    ["another amount", [ID_1, ID_2], [signed(ID_1), signed(ID_2, OTHER_AMOUNT)]],
+    ["withdrawals nobody named", [ID_1, ID_2], undefined],
+  ])("is refused with %s, and nothing holds its hash", async (_, ids, withdrawals) => {
+    const { submission, record, operations } = await burnOf(ids, "submitting")
     const before = await record()
     const tracked = submission()
     await expect(tracked.stamp(BURN, { withdrawals })).rejects.toMatchObject({ code: "invariant" })
     tracked.stop()
     expect(await record()).toEqual(before)
     expect(operations.view.get().records).toMatchObject([{ state: "local" }])
-  })
-
-  it("names a burn's one message, whose amount is the record's until the burn is mined", async () => {
-    const { submission, record } = await burnOf([ID_1], "submitting")
-    const { amount: _, ...identity } = signed(ID_1)
-    const tracked = submission()
-    await tracked.stamp(BURN, { withdrawals: [signed(ID_1, 5n)] })
-    tracked.stop()
-    expect((await record()).messages).toEqual([{ ...identity, amount: AMOUNT, released: false }])
   })
 })
 

@@ -43,13 +43,8 @@ export type WithdrawalPatch = Partial<Omit<WithdrawalBurnFields, "l2TxHash" | "r
 export type WithdrawalEvent =
   | WithdrawalMessageEvent
   | { type: "patch"; fields: WithdrawalPatch }
-  /** The burn's tx, saved before the node takes it, with the request of each withdrawal it makes. */
-  | {
-      type: "stamped"
-      l2TxHash: Hex
-      finalizationRequests?: readonly Hex[]
-      expiresAtMs?: number
-    }
+  /** The burn's tx, saved before the node takes it. */
+  | { type: "stamped"; l2TxHash: Hex; expiresAtMs?: number }
   /** `rawAmount` and `relayerTip` keep the record's own values when absent. */
   | {
       type: "mined"
@@ -103,7 +98,7 @@ function stampTerminal(record: WithdrawalRecord, now: number): WithdrawalRecord 
  *   while its burn is the one their writer read: neither rewinds nor fails a burn that moved on.
  * - A second transaction, a demotion, a revival or a `stillPending` starts another epoch, and drops
  *   what was read of each message's release and what the user sent for it. Only a second
- *   transaction drops the messages' IDs, which derive from its hash.
+ *   transaction unbinds the messages: their IDs and requests are of the first.
  * - `unspent` stamps `unspentAt` once, in `finalizing_l1`; a reorg clears it.
  * - `demoted` refuses a failed or pre-mine record and one with a released message; `revived` takes
  *   only a dropped-burn failure, and `stillPending` any failure; `burnDropped` sets only on a
@@ -139,19 +134,12 @@ export function withdrawalTransition(
       // The same transaction again keeps what this stamp leaves out.
       const repeats = sameHash(record.l2TxHash, event.l2TxHash)
       const replaces = record.l2TxHash !== undefined && !repeats
-      const messages = replaces ? unbound(record.messages) : withdrawalMessages(record)
-      // A request does not say which message it is for, so only a burn of one can place it.
-      const [request, ...others] = event.finalizationRequests ?? []
-      const placed = messages.length === 1 && !others.length ? request : undefined
       return {
         ...record,
         l2TxHash: event.l2TxHash,
         expiresAtMs: event.expiresAtMs ?? (repeats ? record.expiresAtMs : undefined),
         reorgEpoch: replaces ? epoch + 1 : record.reorgEpoch,
-        messages: messages.map((m) => ({
-          ...m,
-          finalizationRequest: placed ?? (repeats ? m.finalizationRequest : undefined),
-        })),
+        messages: replaces ? unbound(record.messages) : withdrawalMessages(record),
       }
     }
     case "submissionFailed":

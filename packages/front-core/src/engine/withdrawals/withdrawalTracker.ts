@@ -116,8 +116,6 @@ import type { WithdrawalPatch } from "./withdrawalTransition"
  */
 /** What the sdk reports of a burn's tx before the node takes it. */
 export interface BurnTx {
-  /** The finalization request of each withdrawal the tx makes. */
-  finalizationRequests?: readonly Hex[]
   /** Each withdrawal the tx makes. */
   withdrawals?: readonly WithdrawalIdentity[]
   /** When the tx can no longer be included, ms. */
@@ -144,16 +142,15 @@ async function stampRecord(
   w?: Write,
   tx?: BurnTx,
 ): Promise<void> {
-  const { finalizationRequests, withdrawals = [], expiresAtMs } = tx ?? {}
-  const l2TxHash = txHash as Hex
-  const event = { type: "stamped", l2TxHash, finalizationRequests, expiresAtMs } as const
+  const { withdrawals = [], expiresAtMs } = tx ?? {}
+  const event = { type: "stamped", l2TxHash: txHash as Hex, expiresAtMs } as const
   const stamped = await store.apply(localId, event, w)
   if (!stamped)
     throw new WalletError("invariant", `withdrawal: no submitting record ${localId} to stamp`)
   const identities = identitiesOf(withdrawals)
   const bound = await store.apply(localId, { type: "bound", identities, ...burnSeen(stamped) }, w)
   // The tracker can bind a burn's one message later, but not say which of several an ID is for.
-  if (!bound && withdrawalMessages(stamped).length > 1)
+  if (!bound && (withdrawalMessages(stamped).length > 1 || identities.length > 1))
     throw new WalletError("invariant", `withdrawal: ${localId} does not hold what its burn makes`)
   if (!operations) return
   if (!operationId || !(await operations.apply(operationId, { type: "sent", txHash }, w)))

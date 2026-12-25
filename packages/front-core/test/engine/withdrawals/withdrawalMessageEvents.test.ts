@@ -277,9 +277,7 @@ describe("a new epoch", () => {
     expect(holds(known)).toEqual([expiresAtMs, ...requests])
 
     const { expiresAtMs: _, ...again } = sent
-    // Nothing says which message each request of a list is for.
-    for (const finalizationRequests of [undefined, [], ["0xfeed03", "0xfeed04"] as const])
-      expect(after(known, { ...again, finalizationRequests })).toEqual(known)
+    expect(after(known, again)).toEqual(known)
     expect(after(known, { ...again, expiresAtMs: 6_000 }).expiresAtMs).toBe(6_000)
     expect(holds(after(known, { ...again, l2TxHash: OTHER_BURN }))).toEqual([
       undefined,

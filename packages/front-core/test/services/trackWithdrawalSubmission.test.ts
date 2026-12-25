@@ -119,8 +119,11 @@ it("fails its own burn, and not one a node took back since", async () => {
   expect(await store.apply("test", late)).toBeUndefined()
 })
 
-it("saves the request of a burn that makes one withdrawal, never several, until a new hash drops it", async () => {
+it("keeps the request of a burn's withdrawal and its expiry until a new hash drops them", async () => {
   const request = `0x${"ab".repeat(80)}` as const
+  const messageHash = `0x${"a7".repeat(32)}` as const
+  const withdrawalId = `0x${"1d".repeat(32)}` as const
+  const withdrawal = { withdrawalId, amount: 1n, messageHash, finalizationRequest: request }
   const expiresAtMs = Date.now()
   const held = async () => {
     const record = (await store.get("test"))!
@@ -128,9 +131,7 @@ it("saves the request of a burn that makes one withdrawal, never several, until 
   }
   const monitor = trackWithdrawalSubmission(prover.progress, store, "test", "op")
   try {
-    await monitor.stamp(hash, { finalizationRequests: [request, `0x${"cd".repeat(80)}`] })
-    expect(await held()).toEqual([undefined, undefined])
-    await monitor.stamp(hash, { finalizationRequests: [request], expiresAtMs })
+    await monitor.stamp(hash, { withdrawals: [withdrawal], expiresAtMs })
     await monitor.stamp(hash)
     expect(await held()).toEqual([request, expiresAtMs])
     await monitor.stamp(`0x${"33".repeat(32)}`, {})

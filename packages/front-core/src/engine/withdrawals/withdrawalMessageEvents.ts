@@ -146,6 +146,11 @@ function messageAfter(
 export const unobserved = (messages: readonly WithdrawalMessage[]): readonly WithdrawalMessage[] =>
   messages.map((m) => ({ ...m, released: false, outcome: undefined, manualRelease: undefined }))
 
-/** {@link unobserved}, and unbound: its ID derives from the hash of the burn's transaction. */
+/** {@link unobserved}, and unbound: what named each message was of the burn's old transaction. */
 export const unbound = (messages: readonly WithdrawalMessage[]): readonly WithdrawalMessage[] =>
-  unobserved(messages).map((m) => ({ ...m, withdrawalId: undefined, messageHash: undefined }))
+  unobserved(messages).map((m) => ({
+    ...m,
+    withdrawalId: undefined,
+    finalizationRequest: undefined,
+    messageHash: undefined,
+  }))
