@@ -10,7 +10,12 @@
 import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Fr, Point } from "@aztec-labs/aztec.js/fields"
 import { deriveRecoveryAddress, encodePaylinkInline } from "@obsidion/sdk"
-import { deriveStealthKey, isSettledSipaPhase, STUCK_SWEEP_MS } from "@obsidion/front-core"
+import {
+  deriveStealthKey,
+  isSettledSipaPhase,
+  STUCK_SWEEP_MS,
+  withdrawalRecord,
+} from "@obsidion/front-core"
 import type {
   BridgeInRecord,
   Contact,
@@ -19,6 +24,8 @@ import type {
   StoredRequest,
   SipaDeposit,
   Transaction,
+  WithdrawalBurnFields,
+  WithdrawalMessage,
   WithdrawalRecord,
 } from "@obsidion/front-core"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -553,7 +560,7 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
     relayerTip: WITHDRAW_RELAYER_TIP.toString(),
     withdrawalFee: DEMO_WITHDRAWAL_FEE.toString(),
   }
-  return [
+  const burns: (WithdrawalBurnFields & { message?: WithdrawalMessage })[] = [
     {
       ...base,
       localId: "wdraw_demo_1",
@@ -598,7 +605,7 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
       phaseEnteredAt: now - 3 * HOUR,
       l2TxHash: hash("b2"),
       blockNumber: 4100,
-      withdrawalId: hash("b3") as Hex,
+      message: { withdrawalId: hash("b3") as Hex },
     },
     {
       ...base,
@@ -611,7 +618,7 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
       phaseEnteredAt: now - 12 * MINUTE,
       l2TxHash: hash("c3"),
       blockNumber: 4180,
-      withdrawalId: hash("c4") as Hex,
+      message: { withdrawalId: hash("c4") as Hex },
     },
     {
       ...base,
@@ -626,7 +633,7 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
       phaseEnteredAt: now - 4 * HOUR,
       l2TxHash: hash("c7"),
       blockNumber: 4035,
-      withdrawalId: hash("c8") as Hex,
+      message: { withdrawalId: hash("c8") as Hex },
     },
     {
       ...base,
@@ -641,8 +648,7 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
       phaseEnteredAt: now - 5 * HOUR,
       l2TxHash: hash("c9"),
       blockNumber: 4020,
-      withdrawalId: hash("ca") as Hex,
-      finalizeTxHash: hash("cb") as Hex,
+      message: { withdrawalId: hash("ca") as Hex, finalizeTxHash: hash("cb") as Hex },
     },
     {
       ...base,
@@ -655,8 +661,7 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
       endTime: now - 3 * DAY + 40 * MINUTE,
       l2TxHash: hash("d5"),
       blockNumber: 3120,
-      withdrawalId: hash("d7") as Hex,
-      l1TxHash: hash("d6") as Hex,
+      message: { withdrawalId: hash("d7") as Hex, l1TxHash: hash("d6") as Hex },
     },
     // A bridge-out to Base, paid out by the Across fill.
     {
@@ -670,8 +675,7 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
       endTime: now - 2 * DAY + 25 * MINUTE,
       l2TxHash: hash("e1"),
       blockNumber: 3480,
-      withdrawalId: hash("e2") as Hex,
-      l1TxHash: hash("e3") as Hex,
+      message: { withdrawalId: hash("e2") as Hex, l1TxHash: hash("e3") as Hex },
       swapOutput: "USDC",
       swapEscrow: address("5e"),
       swapExecuteTxHash: hash("e4") as Hex,
@@ -701,6 +705,7 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
       failure: { code: "withdrawal.failed", detail: "Passkey assertion returned no credential" },
     },
   ]
+  return burns.map(({ message, ...burn }) => withdrawalRecord(burn, message))
 }
 
 /** The demo account's other ways to get paid, which a link its payer paid another way names. */

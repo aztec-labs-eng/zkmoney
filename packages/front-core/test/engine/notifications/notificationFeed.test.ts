@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { zeroAddress } from "viem"
 import type { OldVersionWithdrawal } from "../../../src/core/migration/OldVersionWithdrawalStorage"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
 import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
 import type { PaylinkRecord } from "../../../src/engine/paylinks/paylinkTransition"
 import type { OperationRecord } from "../../../src/engine/operations/operationTransition"
@@ -37,7 +38,7 @@ const token = {
 }
 
 const burn = (over: Partial<WithdrawalRecord> = {}): WithdrawalRecord =>
-  ({
+  withdrawalRecord({
     localId: "w1",
     recipient: addr("e1"),
     amount: "7",

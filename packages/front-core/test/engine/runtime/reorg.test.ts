@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
 import { reorg } from "../../../src/engine/runtime/reorg"
 import { startRuntime, task } from "../../../src/engine/runtime/runtime"
 import { seededActivity } from "../../utils/transferFixture"
@@ -57,7 +58,7 @@ function harness(records: Partial<WithdrawalRecord>[] = [], { hanging = false } 
       withdrawals: {
         all: async () => {
           order.push("pass")
-          return records as WithdrawalRecord[]
+          return records.map((record) => withdrawalRecord(record as WithdrawalRecord))
         },
         apply: vi.fn(),
       },

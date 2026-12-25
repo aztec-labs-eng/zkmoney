@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
 import type { MoveRecord } from "../../../src/engine/moves/moveTransition"
 import {
   activityCsvFileName,
@@ -11,7 +12,7 @@ import { DAI, T0 } from "./csvFixtures"
 
 describe("savings", () => {
   const BURN = "burn-1"
-  const burn = {
+  const burn = withdrawalRecord({
     localId: BURN,
     recipient: "0x00000000000000000000000000000000000000ee",
     recipientProvenance: "saved-recipient",
@@ -22,7 +23,7 @@ describe("savings", () => {
     startTime: T0,
     l2TxHash: "0xburn",
     minedAt: T0 + 500,
-  } as WithdrawalRecord
+  } as WithdrawalRecord)
   const burns = new Map([[BURN, burn]])
   const PRICES = new Map([
     ["fea-sky", { assetDecimals: 18 }],

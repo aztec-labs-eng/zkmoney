@@ -4,6 +4,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
 import { paylinkPh } from "../../../src/engine/paylinks/paylinkAnalytics"
 import {
   owePaylinkClaim,
@@ -27,7 +28,7 @@ const SECRET = { toBuffer: () => new Uint8Array(32).fill(9) }
 const LINK = "0x" + "11".repeat(32)
 
 const record = (phase: WithdrawalRecord["phase"], patch: Partial<WithdrawalRecord> = {}) =>
-  ({
+  withdrawalRecord({
     localId: `wdraw_${phase}`,
     paylinkId: LINK,
     source: "paylink",

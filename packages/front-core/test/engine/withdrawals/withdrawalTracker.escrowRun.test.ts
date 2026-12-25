@@ -25,6 +25,7 @@ import {
   SWAP_STUCK_THRESHOLD_MS,
 } from "../../../src/core/services/bridge/withdrawalPhases"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
 import type { BridgeInStatus } from "../../../src/core/services/crossChain/types"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
@@ -35,7 +36,6 @@ import {
   type TrackerWiring,
   type WithdrawalTrackerNode,
 } from "../../../src/engine/withdrawals/withdrawalTracker"
-import type { OnNetwork } from "../../../src/types/networkStamp"
 
 const L2TX = `0x${"11".repeat(32)}` as Hex
 const WID = `0x${"ab".repeat(32)}` as Hex
@@ -163,7 +163,7 @@ async function released(
 ) {
   const store = createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() })
   await store.ready
-  const record: OnNetwork<WithdrawalRecord> = {
+  const record = withdrawalRecord({
     localId: "w1",
     networkId: "0xnet",
     recipient: RECIPIENT,
@@ -175,7 +175,7 @@ async function released(
     startTime: 1_700_000_000_000,
     ...(rebuilt ? { rebuilt: true } : {}),
     ...fields,
-  }
+  })
   await store.create(record)
   await store.apply("w1", { type: "mined", l2TxHash: L2TX, blockNumber: 100 })
   const bridge = {

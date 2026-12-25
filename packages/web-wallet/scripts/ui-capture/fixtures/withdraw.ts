@@ -1,6 +1,6 @@
 import * as actual from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import type { WithdrawalRecord, Session } from "@obsidion/front-core"
+import { withdrawalRecord, type WithdrawalRecord, type Session } from "@obsidion/front-core"
 import { formatUnits, parseUnits, type Address } from "viem"
 import { fixtureState, inOperation, operation } from "./control"
 import { ROLLUP, TX_HASH, SIPA } from "./data"
@@ -20,7 +20,7 @@ export async function captureWithdrawal(
   const store = session.withdrawals
   const localId = `capture-withdraw-${++sequence}`
   const rawAmount = extra.rawAmount ?? parseUnits(amount, 18).toString()
-  await store.create({
+  const seed = withdrawalRecord({
     localId,
     networkId: ROLLUP,
     recipient,
@@ -34,6 +34,7 @@ export async function captureWithdrawal(
     ...extra,
     rawAmount,
   })
+  await store.create(seed)
   onStage?.("building")
   return inOperation(
     session,

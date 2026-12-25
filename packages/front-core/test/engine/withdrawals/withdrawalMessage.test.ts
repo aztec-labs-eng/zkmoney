@@ -8,6 +8,10 @@ import {
   withdrawalMessage,
   withdrawalMessageFields,
 } from "../../../src/engine/withdrawals/withdrawalMessage"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
 import { withdrawalTransition } from "../../../src/engine/withdrawals/withdrawalTransition"
 
 const ID = `0x${"1d".repeat(32)}` as const
@@ -15,7 +19,7 @@ const REQUEST = "0xfeed"
 const SENT = `0x${"5e".repeat(32)}` as const
 const RELEASE = `0x${"4e".repeat(32)}` as const
 
-const seeded: WithdrawalRecord = {
+const burn: WithdrawalBurnFields = {
   localId: "w1",
   phase: "finalizing_l1",
   recipient: "0x0000000000000000000000000000000000000001",
@@ -24,8 +28,8 @@ const seeded: WithdrawalRecord = {
   tokenSymbol: "DAI",
   tokenDecimals: 18,
   startTime: 1_000,
-  ...withdrawalMessageFields({ withdrawalId: ID, finalizationRequest: REQUEST }),
 }
+const seeded = withdrawalRecord(burn, { withdrawalId: ID, finalizationRequest: REQUEST })
 
 const write = (record: WithdrawalRecord, changes: Parameters<typeof withdrawalMessageFields>[0]) =>
   withdrawalTransition(

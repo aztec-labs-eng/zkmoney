@@ -493,7 +493,7 @@ describe("fees come from chain amounts only", () => {
   })
 
   it("a withdrawal with no read payout sends the gross, with no fee", () => {
-    const row = only({ items: [withdrawal({ receivedAmount: undefined })] })
+    const row = only({ items: [withdrawal({}, { receivedAmount: undefined })] })
     expect(row?.sent).toEqual({ amount: "10", currency: "DAI" })
     expect(row?.fee).toBeUndefined()
   })
@@ -585,14 +585,16 @@ describe("a 6-decimal token", () => {
   it("exports a withdrawal in the burned token's own decimals and symbol", () => {
     const row = only({
       items: [
-        withdrawal({
-          tokenSymbol: "USDC",
-          tokenDecimals: 6,
-          amount: "10",
-          rawAmount: parseUnits("10", 6).toString(),
-          relayerTip: parseUnits("0.5", 6).toString(),
-          receivedAmount: parseUnits("9.5", 6).toString(),
-        }),
+        withdrawal(
+          {
+            tokenSymbol: "USDC",
+            tokenDecimals: 6,
+            amount: "10",
+            rawAmount: parseUnits("10", 6).toString(),
+            relayerTip: parseUnits("0.5", 6).toString(),
+          },
+          { receivedAmount: parseUnits("9.5", 6).toString() },
+        ),
       ],
     })
     expect(row).toMatchObject({

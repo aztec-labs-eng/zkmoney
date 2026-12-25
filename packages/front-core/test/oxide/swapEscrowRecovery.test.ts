@@ -16,6 +16,7 @@ import {
 import { decodeFunctionData, multicall3Abi, type Address, type Hex } from "viem"
 import { runSwapEscrowExecute, runSwapEscrowRecovery } from "../../src/oxide/swapEscrowRecovery"
 import { createWithdrawals } from "../../src/engine/withdrawals/withdrawals"
+import { withdrawalRecord } from "../../src/engine/withdrawals/withdrawalRecord"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
 import type { OnNetwork } from "../../src/types/networkStamp"
 
@@ -173,11 +174,12 @@ async function makeDeps(overrides: Record<string, unknown> = {}) {
     ...overrides,
   }
   const seeded = { amount: "95", tokenSymbol: "DAI", tokenDecimals: 18, startTime: 1 }
-  await store.create({
+  const seed = withdrawalRecord({
     ...seeded,
     ...deps.record,
     networkId: "0xnet",
   } as OnNetwork<WithdrawalRecord>)
+  await store.create(seed)
   return { deps: deps as never, store, reader, channel, signAccount }
 }
 

@@ -9,6 +9,7 @@ import {
   l1AddressActivities,
   memoryStore,
   queries,
+  withdrawalRecord,
   type BridgeInRecord,
   type Contact,
   type L1AddressActivity,
@@ -43,7 +44,7 @@ const down = () => vi.fn().mockRejectedValue(new Error("rpc down"))
 const allDown = () => ({ getTransactionCount: down(), getBalance: down(), getCode: down() })
 
 const rec = (extra: Partial<WithdrawalRecord> = {}) =>
-  ({ recipient: TARGET, phase: "done", ...extra } as WithdrawalRecord)
+  withdrawalRecord({ recipient: TARGET, phase: "done", ...extra } as WithdrawalRecord)
 
 type ContactExtra = Partial<Pick<Contact, "address" | "addressKind">> & {
   deletedAt?: number

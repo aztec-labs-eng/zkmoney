@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
 import type { OnNetwork } from "../../../src/types/networkStamp"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/memoryBackend"
@@ -15,7 +19,7 @@ import { decodeWithdrawals, KEY_WITHDRAWALS } from "../../../src/storageMigratio
 const HASH = `0x${"ab".repeat(32)}` as const
 const NO_CREDENTIAL = "Passkey assertion returned no credential"
 
-const withdrawal = (over: Partial<WithdrawalRecord> = {}): OnNetwork<WithdrawalRecord> => ({
+const burnFields: OnNetwork<WithdrawalBurnFields> = {
   localId: "wdraw_a",
   networkId: "0xnet",
   recipient: "0x0000000000000000000000000000000000000001",
@@ -25,8 +29,9 @@ const withdrawal = (over: Partial<WithdrawalRecord> = {}): OnNetwork<WithdrawalR
   tokenDecimals: 18,
   phase: "submitting",
   startTime: 1_000,
-  ...over,
-})
+}
+const withdrawal = (over: Partial<WithdrawalRecord> = {}): OnNetwork<WithdrawalRecord> =>
+  withdrawalRecord({ ...burnFields, ...over })
 
 /** A blob as older builds wrote it: one object, keyed by lowercase localId. */
 const FIXTURE_BLOB = JSON.stringify({

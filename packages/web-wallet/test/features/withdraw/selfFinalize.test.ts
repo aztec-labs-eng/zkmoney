@@ -15,6 +15,9 @@ import {
   memoryBackend,
   openDatabase,
   createWithdrawals,
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+  type WithdrawalMessage,
   type WithdrawalRecord,
   type Withdrawals,
 } from "@obsidion/front-core"
@@ -58,7 +61,7 @@ const { finalizeChannel, finalizeWalletFor, selfFinalize, selfFinalizeWithdrawal
   "@obsidion/wallet-features/flows/withdraw/selfFinalize"
 )
 
-const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
+const burnFields: WithdrawalBurnFields = {
   localId: "wdraw_1",
   recipient: RECIPIENT,
   recipientProvenance: "saved-recipient",
@@ -68,9 +71,9 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
   phase: "finalizing_l1",
   startTime: 1_700_000_000_000,
   l2TxHash: BURN_TX,
-  withdrawalId: WITHDRAWAL_ID,
-  ...patch,
-})
+}
+const record = (patch: Partial<WithdrawalRecord> = {}, message: WithdrawalMessage = {}) =>
+  withdrawalRecord({ ...burnFields, ...patch }, { withdrawalId: WITHDRAWAL_ID, ...message })
 
 const { activeNamespace, switchSession } = await import("../../../src/session/session")
 
@@ -288,8 +291,8 @@ describe("finalizeWalletFor", () => {
     },
     ready: { wallet: true, signer: true, ...ready },
   })
-  const burnedOn = (patch: Partial<WithdrawalRecord> = {}) =>
-    record({ deployment: { portal: PORTAL, l2Token: BURN_TOKEN, executor: "0x01" }, ...patch })
+  const burnedOn = (message?: WithdrawalMessage) =>
+    record({ deployment: { portal: PORTAL, l2Token: BURN_TOKEN, executor: "0x01" } }, message)
 
   it("co-signs with the deployment the burn named, and needs no account for a kept request", async () => {
     const { ready, ...session } = page({ account: false })
@@ -343,7 +346,7 @@ describe("selfFinalize", () => {
 
     const executorOf = async (patch: Partial<WithdrawalRecord>) => {
       await expect(
-        selfFinalize(record({ withdrawalId: undefined, ...patch }), wallet, {
+        selfFinalize(record(patch, { withdrawalId: undefined }), wallet, {
           session,
           from: WALLET,
         }),
@@ -355,7 +358,7 @@ describe("selfFinalize", () => {
       const request = `0x${"ab".repeat(80)}` as Hex
       await expect(
         selfFinalize(
-          record({ withdrawalId: undefined, source: "paylink", finalizationRequest: request }),
+          record({ source: "paylink" }, { withdrawalId: undefined, finalizationRequest: request }),
           { node: {}, signer: {} } as never,
           { session, from: WALLET },
         ),
@@ -395,7 +398,7 @@ describe("selfFinalize", () => {
       const retired = `0x${"0d".repeat(20)}` as Address
       await expect(
         selfFinalize(
-          record({ withdrawalId: undefined, deployment: { portal: retired, l2Token: "0x2a" } }),
+          record({ deployment: { portal: retired, l2Token: "0x2a" } }, { withdrawalId: undefined }),
           wallet,
           { session, from: WALLET },
         ),

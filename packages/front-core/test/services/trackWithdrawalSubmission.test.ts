@@ -5,6 +5,7 @@ import { TxStatus, TxExecutionResult } from "@aztec-labs/stdlib/tx"
 import { ProvingStage } from "@obsidion/core/types"
 import { createProver } from "../../src/engine/runtime/prover"
 import { createWithdrawals, type Withdrawals } from "../../src/engine/withdrawals/withdrawals"
+import { withdrawalRecord } from "../../src/engine/withdrawals/withdrawalRecord"
 import {
   stampWithdrawal,
   trackWithdrawalSubmission,
@@ -22,7 +23,7 @@ let store: Withdrawals
 beforeEach(async () => {
   db = openDatabase(memoryBackend())
   store = createWithdrawals({ db, now: () => Date.now() })
-  await store.create({
+  const seed = withdrawalRecord({
     networkId: "0xnet",
     localId: "test",
     recipient: `0x${"22".repeat(20)}`,
@@ -33,6 +34,7 @@ beforeEach(async () => {
     phase: "submitting",
     startTime: Date.now(),
   })
+  await store.create(seed)
 })
 
 it.each([TxStatus.DROPPED, TxStatus.PROVEN])(

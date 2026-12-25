@@ -3,12 +3,13 @@ import {
   createWithdrawFunnel,
   memoryBackend,
   openDatabase,
+  withdrawalRecord,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
 import { reportWithdrawFunnel } from "../../../src/flows/withdraw/withdrawReports"
 
 function record(over: Partial<WithdrawalRecord>): WithdrawalRecord {
-  return {
+  return withdrawalRecord({
     localId: "wdraw_a",
     recipient: "0x1111111111111111111111111111111111111111",
     recipientProvenance: "saved-recipient",
@@ -18,7 +19,7 @@ function record(over: Partial<WithdrawalRecord>): WithdrawalRecord {
     startTime: 1_000,
     phaseEnteredAt: 61_000,
     ...over,
-  } as WithdrawalRecord
+  } as WithdrawalRecord)
 }
 describe("reportWithdrawFunnel", () => {
   it("reports each phase once, across a reload and two reports at once", async () => {

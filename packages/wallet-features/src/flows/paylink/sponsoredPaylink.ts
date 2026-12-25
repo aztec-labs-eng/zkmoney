@@ -75,6 +75,7 @@ import {
   withdrawalAmounts,
   withdrawalExecutorFee,
   withdrawalRecipients,
+  withdrawalRecord,
   type WithdrawalRecord,
   within,
   type Write,
@@ -1375,7 +1376,7 @@ async function seedRegistrationBurn(
   const tuple = await deps.session.page.chain.oxideTuple.read()
   const localId = newWithdrawalLocalId(deps.session.page.now())
   const startTime = deps.session.page.now()
-  await store.create({
+  const seed = withdrawalRecord({
     localId,
     operationId,
     networkId: deps.wallet.networkId,
@@ -1397,6 +1398,7 @@ async function seedRegistrationBurn(
     startTime,
     deployment: await currentDeployment(tuple, "stablecoin"),
   })
+  await store.create(seed)
   // The claim's own write sends the operation.
   const submission = trackWithdrawalSubmission(
     deps.session.page.prover.progress,

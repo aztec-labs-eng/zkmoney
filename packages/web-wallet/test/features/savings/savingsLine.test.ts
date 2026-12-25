@@ -13,6 +13,7 @@ import {
 import {
   arrivingFunds,
   RATE_SCALE,
+  withdrawalRecord,
   type BackupRotationRecord,
   type BalanceEntry,
   type MoveRecord,
@@ -488,7 +489,7 @@ describe("what the feed counts in each holding", () => {
     const total = savingsTotal(savings)
     const arriving = arrivingFunds({
       deposits: [],
-      burns: [{ localId: "w1", phase: "done" } as WithdrawalRecord],
+      burns: [withdrawalRecord({ localId: "w1", phase: "done" } as WithdrawalRecord)],
       moves,
       rows: [],
       holdingPrices: selectHoldingPrices(holdings, prices),
@@ -524,7 +525,7 @@ describe("what the feed counts in each holding", () => {
     expect(savings.lines.map(({ line }) => line.id)).toEqual([kept.id])
     const arriving = arrivingFunds({
       deposits: [],
-      burns: [{ localId: "w1", phase: "done" } as WithdrawalRecord],
+      burns: [withdrawalRecord({ localId: "w1", phase: "done" } as WithdrawalRecord)],
       moves: [claimed(left)],
       rows: [],
       holdingPrices: selectHoldingPrices(holdings, prices),
@@ -546,7 +547,7 @@ describe("what the feed counts in each holding", () => {
       deposit: { inboxIndex: 1n, amount: 5n * WAD, at: 400 },
       endTime: 500,
     })
-    const burns = [{ localId: "w1", phase: "done" } as WithdrawalRecord]
+    const burns = [withdrawalRecord({ localId: "w1", phase: "done" } as WithdrawalRecord)]
     const figures = (records: BalanceEntry[]) => {
       const stored = { ...balances, records }
       const savings = selectSavingsLine([a.id, b.id], holdings, prices, stored, SCOPE, [], burns)
@@ -583,7 +584,7 @@ describe("what the feed counts in each holding", () => {
       deposit: { inboxIndex: 1n, amount: 5n * WAD, at: 400 },
       endTime: 500,
     })
-    const burns = [{ localId: "w1", phase: "done" } as WithdrawalRecord]
+    const burns = [withdrawalRecord({ localId: "w1", phase: "done" } as WithdrawalRecord)]
     const stored = { ...balances, records: [entry(a, 0n, 900), entry(b, 5n * WAD, 900)] }
     const savings = selectSavingsLine(
       [a.id, b.id],

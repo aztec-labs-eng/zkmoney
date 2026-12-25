@@ -10,6 +10,7 @@ import {
   ACROSS_INPUT_DECIMALS,
   WalletError,
   memoryStore,
+  withdrawalRecord,
   type WithdrawalPhase,
   type WithdrawalRecord,
   type WithdrawalSpeedupEstimate,
@@ -274,7 +275,7 @@ function sentRecord({ plan }: WithdrawSent, phase: WithdrawalPhase, now: number)
   const start = now - 4 * 60_000
   const { route } = plan
   const terminal = phase === "done" || phase === "failed" || phase === "recovered"
-  return {
+  return withdrawalRecord({
     localId: LOCAL_ID,
     recipient: plan.recipient,
     recipientAlias: plan.name,
@@ -306,7 +307,7 @@ function sentRecord({ plan }: WithdrawSent, phase: WithdrawalPhase, now: number)
       },
     }),
     ...(terminal && { endTime: start + 3 * 60_000 }),
-  }
+  })
 }
 
 const status =

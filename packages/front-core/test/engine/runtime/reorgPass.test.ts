@@ -6,6 +6,7 @@ import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { scannedRow } from "../../../src/engine/transfers/transferEvents"
 import { createWithdrawals } from "../../../src/engine/withdrawals/withdrawals"
+import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
 import { memoryStore, withdrawalStepper, type WithdrawalTrackerNode } from "../../../src/engine"
 import {
   REORG_BACKLOG,
@@ -730,7 +731,7 @@ describe("reorgPass withdrawal burns", () => {
       db: openDatabase(memoryBackend()),
       now: () => Date.now(),
     })
-    await withdrawals.create({
+    const seed = withdrawalRecord({
       localId: "wdraw_1",
       recipient: "0x" + "11".repeat(20),
       recipientProvenance: "saved-recipient",
@@ -740,6 +741,7 @@ describe("reorgPass withdrawal burns", () => {
       startTime: 1,
       networkId: opts.networkId ?? NET,
     } as Parameters<typeof withdrawals.create>[0])
+    await withdrawals.create(seed)
     await withdrawals.apply("wdraw_1", {
       type: "mined",
       l2TxHash: BURN,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
 import {
   isDemotable,
   withdrawalTransition,
@@ -33,7 +34,8 @@ const states: Record<string, Partial<WithdrawalRecord>> = {
   "demoted@1": { phase: "l2_mined", l2TxHash: HASH, reorgEpoch: 1 },
 }
 
-const record = (state: string) => ({ ...base, ...states[state] } as WithdrawalRecord)
+const record = (state: string) =>
+  withdrawalRecord({ ...base, ...states[state] } as WithdrawalRecord)
 
 const events: Record<string, WithdrawalEvent> = {
   "patch done": { type: "patch", fields: { phase: "done" } },

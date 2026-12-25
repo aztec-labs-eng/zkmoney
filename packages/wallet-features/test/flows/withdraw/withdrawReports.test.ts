@@ -6,6 +6,7 @@ import {
   memoryBackend,
   openDatabase,
   startRuntime,
+  withdrawalRecord,
   type OnNetwork,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
@@ -15,7 +16,7 @@ import { sessions } from "../../../../front-core/test/engine/taskTable"
 const LINK = `0x${"11".repeat(32)}`
 
 const burn = (localId: string, over: Partial<WithdrawalRecord> = {}) =>
-  ({
+  withdrawalRecord({
     localId,
     networkId: "0xnet",
     recipient: `0x${"e1".repeat(20)}`,

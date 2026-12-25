@@ -19,6 +19,7 @@ import {
 } from "@obsidion/sdk"
 import { syncCatchUp } from "../../../engine/store/catchUp"
 import { newWithdrawalLocalId, type Withdrawals } from "../../../engine/withdrawals/withdrawals"
+import { withdrawalRecord } from "../../../engine/withdrawals/withdrawalRecord"
 import type { OnNetwork } from "../../../types/networkStamp"
 import type { WithdrawalDeployment, WithdrawalRecord } from "./types"
 
@@ -117,7 +118,7 @@ function rebuiltRecord(
   startTimeEstimated: boolean,
 ): OnNetwork<WithdrawalRecord> {
   const { swap, sky, bridge, stablecoin } = event
-  return {
+  return withdrawalRecord({
     localId: newWithdrawalLocalId(deps.now()),
     networkId: deps.networkId,
     l2TxHash: event.txHash as Hash,
@@ -192,5 +193,5 @@ function rebuiltRecord(
           },
         }
       : {}),
-  }
+  })
 }

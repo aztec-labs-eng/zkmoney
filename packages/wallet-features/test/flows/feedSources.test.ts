@@ -3,6 +3,7 @@
 import { describe, expect, it, vi } from "vitest"
 import {
   memoryStore,
+  withdrawalRecord,
   type PaymentRequest,
   type RecordSet,
   type Requests,
@@ -23,7 +24,7 @@ describe("contactActivity", () => {
     const where = vi.fn(() => memoryStore(set([row("a"), row("b")])))
     const requests = [{ id: "r1" }] as PaymentRequest[]
     const deposits = [{ sipaAddress: "0xd" }] as unknown as SipaDeposit[]
-    const burns = [{ localId: "w1" }] as WithdrawalRecord[]
+    const burns = [withdrawalRecord({ localId: "w1" } as WithdrawalRecord)]
     const sources = contactActivity(
       { where } as unknown as Transfers,
       { transfers: memoryStore(set([row("b"), row("c")])) },

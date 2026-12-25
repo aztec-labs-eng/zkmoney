@@ -14,6 +14,10 @@ import {
   escrowRecoverCall,
 } from "../../../src/core/services/bridge/escrowLeg"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../../../src/engine/withdrawals/withdrawalRecord"
 
 const FACTORY = `0x${"fa".repeat(20)}` as Address
 const RECIPIENT = `0x${"b0".repeat(20)}` as Address
@@ -21,7 +25,7 @@ const NONCE = `0x${"77".repeat(32)}` as Hex
 const COMMITMENT = `0x${"5a".repeat(32)}` as Hex
 const DAI = `0x${"da".repeat(20)}` as Address
 
-const record = (fields: Partial<WithdrawalRecord>): WithdrawalRecord => ({
+const burnFields: WithdrawalBurnFields = {
   localId: "w1",
   recipient: RECIPIENT,
   recipientProvenance: "saved-recipient",
@@ -30,8 +34,9 @@ const record = (fields: Partial<WithdrawalRecord>): WithdrawalRecord => ({
   tokenDecimals: 18,
   phase: "recoverable",
   startTime: 0,
-  ...fields,
-})
+}
+const record = (fields: Partial<WithdrawalRecord>): WithdrawalRecord =>
+  withdrawalRecord({ ...burnFields, ...fields })
 
 const LEGACY_ARGS = {
   route: 2,

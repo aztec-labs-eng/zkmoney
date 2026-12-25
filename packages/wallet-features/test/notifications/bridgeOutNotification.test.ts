@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest"
 import { tokenFigure } from "../../src/format"
-import type { NotificationEntry, WithdrawalRecord } from "@obsidion/front-core/headless"
+import {
+  withdrawalRecord,
+  type NotificationEntry,
+  type WithdrawalRecord,
+} from "@obsidion/front-core/headless"
 import { notificationText, type BridgeChains } from "../../src/flows/notifications/notificationText"
 
 const bridge: BridgeChains = { chains: [{ chainId: 8453, name: "Base" }] }
 
 const record = (phase: WithdrawalRecord["phase"], filledAmount?: string) =>
-  ({
+  withdrawalRecord({
     localId: "w1",
     phase,
     amount: "25",

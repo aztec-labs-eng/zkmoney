@@ -2,6 +2,7 @@
 /** A bell entry names its sender as the activity row does, and quotes its figure in dollars. */
 import {
   INTERRUPTED_ERRORS,
+  withdrawalRecord,
   type NotificationEntry,
   type OperationRecord,
   type PayMethod,
@@ -224,7 +225,13 @@ describe("a payer's word that they paid", () => {
 
 describe("a vault move's burn", () => {
   const burn = (record: Partial<WithdrawalRecord>) =>
-    ({ localId: "w1", phase: "done", amount: "25", startTime: 0, ...record } as WithdrawalRecord)
+    withdrawalRecord({
+      localId: "w1",
+      phase: "done",
+      amount: "25",
+      startTime: 0,
+      ...record,
+    } as WithdrawalRecord)
   const sky = (direction: "in" | "out") =>
     burn({ skyMove: { direction } as WithdrawalRecord["skyMove"] })
   const vault = burn({ vaultMove: { holdingId: "vault", nonce: "0x01" } })

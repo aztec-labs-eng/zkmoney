@@ -66,6 +66,8 @@ import {
   tokenMetadata,
   noteSubscribed,
   withdrawalExecutorFee,
+  withdrawalRecord,
+  type WithdrawalBurnFields,
   type WithdrawalPayout,
 } from "@obsidion/front-core/headless"
 import type {
@@ -369,7 +371,7 @@ export interface BurnInput<R extends BurnResult> {
   op: OperationHandle
   session: BurnSession
   /** The record seeded before the burn is sent, so a reload mid-prove finds it. */
-  record: Omit<WithdrawalRecord, "localId" | "operationId">
+  record: Omit<WithdrawalBurnFields, "localId" | "operationId">
   /** The row key a caller chose ahead of the seed, one no row holds yet; a fresh one otherwise. */
   localId?: string
   /** Runs once the record is seeded, before the burn: records of the caller's own ride the seed. */
@@ -413,12 +415,13 @@ export async function runBurn<R extends BurnResult>(
   const { withdrawals: store, operations, db } = session
   await store.ready
   const localId = input.localId ?? newWithdrawalLocalId(session.page.now())
-  const record = await store.create({
+  const seed = withdrawalRecord({
     ...input.record,
     localId,
     operationId: op.operationId,
     networkId: wallet.networkId,
   })
+  const record = await store.create(seed)
   const submission = trackWithdrawalSubmission(
     session.page.prover.progress,
     store,

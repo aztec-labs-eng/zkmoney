@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
 import type { WithdrawalPhase, WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
 import type { MoveQuote, MoveRecord } from "../../../src/engine/moves/moveTransition"
 import type { Transaction } from "../../../src/types/transactions"
 import { arrivingFunds } from "../../../src/engine/feed/activityFeed"
@@ -21,7 +22,7 @@ const deposit = (patch: Partial<SipaDeposit>): SipaDeposit =>
 
 /** 85 gross, 0.1 tip, 0.3 arrival fee: 84.6 reaches the new balance. */
 const migration = (phase: WithdrawalPhase): WithdrawalRecord =>
-  ({
+  withdrawalRecord({
     localId: "m1",
     intent: "migration",
     recipient: SIPA,
@@ -71,7 +72,7 @@ const deposited = (amount: bigint) => ({ inboxIndex: 1n, amount, at: 1_000 })
 
 /** A move's burn: 800 DAI, its release tip, and the escrow's tip. */
 const moveBurn = (phase: WithdrawalPhase = "l2_mined"): WithdrawalRecord =>
-  ({
+  withdrawalRecord({
     localId: "w1",
     amount: "800",
     rawAmount: (800n * E18).toString(),

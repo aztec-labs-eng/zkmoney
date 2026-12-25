@@ -11,6 +11,7 @@ import {
   type RetiredDatabase,
   type WithdrawalRecord,
 } from "../../src/core"
+import { withdrawalRecord } from "../../src/engine/withdrawals/withdrawalRecord"
 import { createTransfers } from "../../src/engine/transfers/transfers"
 import { createMoveStore } from "../../src/engine/moves/moves"
 import type { SavedSavingsMove } from "../../src/storageMigrations/savingsMoves"
@@ -521,10 +522,8 @@ describe("importHistoricActivity from a source generation", () => {
   it("files a database held as entries under its own marker, beside this browser's import", async () => {
     const { storage, transactions, withdrawals, deps } = setup()
     const burn = "0x" + "b1".repeat(32)
-    await withdrawals.create({
-      ...withdrawal({ localId: "here", l2TxHash: burn as never }),
-      networkId: OLD,
-    })
+    const here = withdrawal({ localId: "here", l2TxHash: burn as never })
+    await withdrawals.create(withdrawalRecord({ ...here, networkId: OLD }))
     const db = database("7", {
       scanned: [OLD],
       rows: [row({})],

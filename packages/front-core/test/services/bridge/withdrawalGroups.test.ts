@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
 import type { WithdrawalPhase, WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
 import {
   isFundsLegUnsent,
   isWithdrawalGroupTerminal,
@@ -17,7 +18,7 @@ let seq = 0
 
 function record(overrides: Partial<WithdrawalRecord> = {}): WithdrawalRecord {
   seq += 1
-  return {
+  return withdrawalRecord({
     localId: `wdraw_${seq}`,
     recipient: "0x0000000000000000000000000000000000000003",
     recipientProvenance: "saved-recipient",
@@ -26,7 +27,7 @@ function record(overrides: Partial<WithdrawalRecord> = {}): WithdrawalRecord {
     phase: "done",
     startTime: 1_000 + seq,
     ...overrides,
-  } as WithdrawalRecord
+  } as WithdrawalRecord)
 }
 
 const gas = (overrides: Partial<WithdrawalRecord> = {}) =>

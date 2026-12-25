@@ -48,6 +48,7 @@ import type {
 import { sides, type L1Tx, type MoveL1 } from "./moveRoutesContract"
 import { WalletError } from "../../../src/engine/errors"
 import type { Withdrawals } from "../../../src/engine/withdrawals/withdrawals"
+import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
 
 export const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F" as Address
 export const SUSDS = "0x00000000000000000000000000000000000000d2" as Address
@@ -1299,7 +1300,7 @@ export function frontAccount(
       // Marked as the move's burn, as the front seeds it.
       const { escrow, multiStep } = request.withdrawal
       const sky = escrow && "sky" in escrow.memo ? escrow.memo.sky : undefined
-      await withdrawals.create({
+      const seed = withdrawalRecord({
         localId,
         operationId: request.operationId,
         networkId: "sandbox",
@@ -1324,6 +1325,7 @@ export function frontAccount(
           : {}),
         ...(multiStep ? { vaultMove: { holdingId: request.holdingId, nonce: request.nonce } } : {}),
       })
+      await withdrawals.create(seed)
       if (burns === "failed") {
         const fields = { phase: "failed" as const, failure: { code: "withdrawal.failed" as const } }
         await withdrawals.apply(localId, { type: "patch", fields })

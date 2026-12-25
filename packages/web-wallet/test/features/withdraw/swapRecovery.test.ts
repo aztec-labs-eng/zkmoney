@@ -9,7 +9,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore, closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { pad, toHex, type Address, type Hex } from "viem"
-import type { WithdrawalRecord } from "@obsidion/front-core"
+import {
+  withdrawalMessageFields,
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+  type WithdrawalMessage,
+  type WithdrawalRecord,
+} from "@obsidion/front-core"
 import { WalletError } from "@obsidion/core/errors"
 
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
@@ -161,7 +167,7 @@ const PLAN = planFor(ACCOUNT)
 
 const NOW = 1_700_000_000_000
 
-const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
+const burnFields: WithdrawalBurnFields = {
   localId: "wdraw_1",
   recipient: RECIPIENT,
   recipientProvenance: "saved-recipient",
@@ -179,8 +185,9 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
   swapNonce: NONCE,
   swapRecoveryCommitment: PLAN.escrowArgs.recoveryCommitment,
   swapRelayerTip: RELAYER_TIP.toString(),
-  ...patch,
-})
+}
+const record = (patch: Partial<WithdrawalRecord> = {}, message?: WithdrawalMessage) =>
+  withdrawalRecord({ ...burnFields, ...patch }, message)
 
 beforeEach(async () => {
   h.runSwapEscrowExecute.mockReset().mockResolvedValue(HASH)
@@ -266,7 +273,7 @@ describe("recoverSwapWithdrawal", () => {
     h.runSwapEscrowRecovery.mockImplementation(runRecoveryForReal)
     h.releaseIn.mockResolvedValue(release)
     h.executedLog.mockImplementation(async (_f, _e, after) => (after ? LOGGED : undefined))
-    const ran = record({ l1TxHash, withdrawalId, deployment: { portal, l2Token: "0x01" } })
+    const ran = record({ deployment: { portal, l2Token: "0x01" } }, { l1TxHash, withdrawalId })
     await expect(
       recoverSwapWithdrawal(ran, { session, from: WALLET }, RAILS),
     ).rejects.toMatchObject({ code: "withdraw.escrowRan" })
@@ -417,8 +424,11 @@ describe("recoverStablecoinPayout", () => {
 
   describe("a link's payout", () => {
     const REQUEST = `0x${"ab".repeat(80)}` as Hex
-    const link = (fields: Partial<WithdrawalRecord> = {}) =>
-      ({ ...payout(), source: "paylink", ...fields } as WithdrawalRecord)
+    const link = (message: WithdrawalMessage = {}): WithdrawalRecord => ({
+      ...payout(),
+      source: "paylink",
+      ...withdrawalMessageFields(message),
+    })
     const visitorSession = () => {
       const s = openTestSession({
         auth: fakeAuth() as never,

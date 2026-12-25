@@ -12,6 +12,7 @@ import {
 } from "@obsidion/sdk"
 import type { Holding } from "@obsidion/core/oxide"
 import { createWithdrawals, type Withdrawals } from "../../../src/engine/withdrawals/withdrawals"
+import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
 import { isMoveBurn, rebuildWithdrawals } from "../../../src/core/services/bridge/withdrawalRescan"
 import { escrowLeg } from "../../../src/core/services/bridge/escrowLeg"
 import { withdrawalRecipients } from "../../../src/core/services/bridge/withdrawalRecipients"
@@ -117,7 +118,7 @@ describe("rebuildWithdrawals", () => {
 
   it("creates a mined record per unknown burn, oldest first, and leaves stored ones alone", async () => {
     const store = await newStore()
-    await store.create({
+    const seed = withdrawalRecord({
       networkId: "0xnet",
       localId: "known",
       l2TxHash: KNOWN_TX,
@@ -129,6 +130,7 @@ describe("rebuildWithdrawals", () => {
       phase: "done",
       startTime: 5,
     })
+    await store.create(seed)
     const source = makeSource()
 
     const rebuilt = await rebuildWithdrawals({
@@ -197,7 +199,7 @@ describe("rebuildWithdrawals", () => {
 
   it("stamps a stored record from before executor stamps with the executor its burn paid", async () => {
     const store = await newStore()
-    await store.create({
+    const seed = withdrawalRecord({
       networkId: "0xnet",
       localId: "known",
       version: 1,
@@ -210,6 +212,7 @@ describe("rebuildWithdrawals", () => {
       startTime: 5,
       deployment: DEPLOYMENT,
     })
+    await store.create(seed)
     const known = EVENTS.find((event) => event.txHash === KNOWN_TX)!
     const source = makeSource([{ ...known, executor: SWAPPED_EXECUTOR, withdrawalFee: TIP }])
 

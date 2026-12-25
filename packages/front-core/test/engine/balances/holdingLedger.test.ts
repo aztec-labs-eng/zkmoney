@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
 import {
   holdingEarned,
   holdingEarnedPending,
@@ -52,13 +53,13 @@ function burnsOf(steps: readonly Step[]): Map<string, WithdrawalRecord> {
         ? [
             [
               `w${i}`,
-              {
+              withdrawalRecord({
                 localId: `w${i}`,
                 phase: BURN_PHASE[step.state as keyof typeof BURN_PHASE],
                 startTime: step.startTime,
                 ...(step.at === undefined ? {} : { minedAt: step.at }),
                 ...(step.state === "sent" ? { l2TxHash: "0x5e" } : {}),
-              } as WithdrawalRecord,
+              } as WithdrawalRecord),
             ] as const,
           ]
         : [],

@@ -3,6 +3,7 @@ import type { MoveRecord } from "../../src/engine/moves/moveTransition"
 import type { UpgradeBatchItem } from "../../src/core/migration/upgradeActivity"
 import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWithdrawalStorage"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
+import { withdrawalRecord } from "../../src/engine/withdrawals/withdrawalRecord"
 import type { BridgeInRecord } from "../../src/core/services/crossChain/types"
 import type { SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
 import type { BackupRotationRecord } from "../../src/engine/backup/backupRotations"
@@ -76,7 +77,7 @@ export const deposit = (over: Partial<SipaDeposit> = {}): SipaDeposit =>
   } as SipaDeposit)
 
 export const burn = (over: Partial<WithdrawalRecord> = {}): WithdrawalRecord =>
-  ({
+  withdrawalRecord({
     localId: "w1",
     recipient: addr("e1"),
     amount: "7",

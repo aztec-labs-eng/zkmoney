@@ -27,6 +27,8 @@ import type { ServiceState } from "../../../src/engine/runtime/service"
 import { startRuntime, type Runtime } from "../../../src/engine/runtime/runtime"
 import { memoryStore } from "../../../src/engine/store/store"
 import { createWithdrawals, type Withdrawals } from "../../../src/engine/withdrawals/withdrawals"
+import { withdrawalMessageFields } from "../../../src/engine/withdrawals/withdrawalMessage"
+import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
 import {
   revivePendingWithdrawal,
   trackWithdrawalSubmission,
@@ -156,7 +158,7 @@ async function seedStore(now: () => number = () => Date.now()): Promise<Withdraw
 }
 
 function submittingRecord(localId: string): OnNetwork<WithdrawalRecord> {
-  return {
+  return withdrawalRecord({
     localId,
     networkId: "0xnet",
     recipient: RECIPIENT,
@@ -165,7 +167,7 @@ function submittingRecord(localId: string): OnNetwork<WithdrawalRecord> {
     tokenSymbol: "DAI",
     phase: "submitting",
     startTime: 1_700_000_000_000,
-  }
+  })
 }
 
 describe("withdrawal tracker (chain-watching)", () => {
@@ -570,7 +572,11 @@ describe("withdrawal tracker (chain-watching)", () => {
       expect(withdrawalExit({ ...payout, source: "paylink" }, now)).toBeUndefined()
       expect(
         withdrawalExit(
-          { ...payout, source: "paylink", finalizationRequest: `0x${"ab".repeat(80)}` },
+          {
+            ...payout,
+            source: "paylink",
+            ...withdrawalMessageFields({ finalizationRequest: `0x${"ab".repeat(80)}` }),
+          },
           now,
         ),
       ).toEqual({ kind: "swap", reason: "unswappable" })
@@ -614,7 +620,7 @@ describe("withdrawal tracker (chain-watching)", () => {
         phase: "finalizing_l1",
         phaseEnteredAt: now - WITHDRAWAL_DELAYED_THRESHOLD_MS - 1,
         l2TxHash: L2TX_1,
-        withdrawalId: WID_1,
+        ...withdrawalMessageFields({ withdrawalId: WID_1 }),
       }
       expect(canSelfFinalizeWithdrawal(stuck, now)).toBe(true)
 
@@ -625,12 +631,23 @@ describe("withdrawal tracker (chain-watching)", () => {
       // Everything the call re-derives comes from the burn tx hash.
       expect(canSelfFinalizeWithdrawal({ ...stuck, l2TxHash: undefined }, now)).toBe(false)
       // One is already in flight.
-      expect(canSelfFinalizeWithdrawal({ ...stuck, finalizeTxHash: L1TX }, now)).toBe(false)
+      expect(
+        canSelfFinalizeWithdrawal(
+          { ...stuck, ...withdrawalMessageFields({ finalizeTxHash: L1TX }) },
+          now,
+        ),
+      ).toBe(false)
       // A link escrow's recovery events are not this wallet's to read; only its kept request is.
       const link = { ...stuck, source: "paylink" as const }
       expect(canSelfFinalizeWithdrawal(link, now)).toBe(false)
       expect(
-        canSelfFinalizeWithdrawal({ ...link, finalizationRequest: `0x${"ab".repeat(80)}` }, now),
+        canSelfFinalizeWithdrawal(
+          {
+            ...link,
+            ...withdrawalMessageFields({ finalizationRequest: `0x${"ab".repeat(80)}` }),
+          },
+          now,
+        ),
       ).toBe(true)
     })
 

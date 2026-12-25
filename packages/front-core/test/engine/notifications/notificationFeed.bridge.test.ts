@@ -2,6 +2,7 @@
 /** A bridge-out stays live while the bridge delivers; a bridge-in rings only for its own ending. */
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import { withdrawalRecord } from "../../../src/engine/withdrawals/withdrawalRecord"
 import type { BridgeInRecord } from "../../../src/core/services/crossChain/types"
 import { createBridgeIns } from "../../../src/engine/deposits/bridgeIns"
 import { openDatabase } from "../../../src/engine/store/database"
@@ -20,7 +21,7 @@ const E18 = 10n ** 18n
 const addr = (byte: string) => `0x${byte.repeat(20)}` as const
 
 const burn = (over: Partial<WithdrawalRecord> = {}): WithdrawalRecord =>
-  ({
+  withdrawalRecord({
     localId: "w1",
     recipient: addr("e1"),
     amount: "7",

@@ -9,6 +9,7 @@ import { bytesToHex, getAddress, type Address, type Hex } from "viem"
 import { openDatabase } from "../../src/engine/store/database"
 import { memoryBackend } from "../../src/engine/store/memoryBackend"
 import { createWithdrawals } from "../../src/engine/withdrawals/withdrawals"
+import { withdrawalRecord } from "../../src/engine/withdrawals/withdrawalRecord"
 import { runStablecoinPayoutRecovery } from "../../src/oxide/stablecoinPayoutRecovery"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
 
@@ -48,7 +49,7 @@ const release: WithdrawArgs = {
 async function seeded() {
   const store = createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() })
   await store.ready
-  await store.create({
+  const seed = withdrawalRecord({
     localId: "w1",
     networkId: "0xnet",
     recipient: RECIPIENT,
@@ -64,6 +65,7 @@ async function seeded() {
     },
     stablecoinPayout: { output: "USDC", minOut: "9", nonce: payout.nonce },
   } as WithdrawalRecord)
+  await store.create(seed)
   await store.apply("w1", { type: "mined", l2TxHash: L2TX, blockNumber: 5 })
   return store
 }

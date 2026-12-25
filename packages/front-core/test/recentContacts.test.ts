@@ -5,6 +5,10 @@ import type { ContactRow } from "../src/engine/contacts/contacts"
 import type { PaylinkTransaction, TokenTransaction } from "../src/types/transactions"
 import type { PaymentRequest } from "../src/engine/messaging/requests"
 import type { WithdrawalRecord } from "../src/core/services/bridge/types"
+import {
+  withdrawalRecord,
+  type WithdrawalBurnFields,
+} from "../src/engine/withdrawals/withdrawalRecord"
 
 const row = (tag: string, overrides: Partial<ContactRow> = {}): ContactRow => ({
   id: tag,
@@ -212,7 +216,7 @@ describe("recentContacts", () => {
   })
 
   describe("withdrawal cancellation", () => {
-    const withdrawal = (overrides: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
+    const burnFields: WithdrawalBurnFields = {
       localId: "withdrawal",
       recipient: "0xabc",
       recipientProvenance: "saved-recipient",
@@ -220,8 +224,9 @@ describe("recentContacts", () => {
       tokenSymbol: "DAI",
       phase: "done",
       startTime: 10,
-      ...overrides,
-    })
+    }
+    const withdrawal = (overrides: Partial<WithdrawalRecord> = {}): WithdrawalRecord =>
+      withdrawalRecord({ ...burnFields, ...overrides })
     const earlier = row("earlier", { address: "0xabc", addressKind: "ethereum-l1" })
     const completed = row("completed", { address: "0xdef", addressKind: "ethereum-l1" })
     const aborted = row("aborted", { address: "0x123", addressKind: "ethereum-l1" })
