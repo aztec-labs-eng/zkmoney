@@ -780,6 +780,8 @@ export function ActivityDetailHost({
       case "withdrawal":
         return (
           <WithdrawalExitModal
+            // It keeps what it opened on, so another withdrawal's is another sheet.
+            key={sheet.record.localId}
             record={sheet.record}
             target={sheet.target}
             deployment={
@@ -788,7 +790,10 @@ export function ActivityDetailHost({
                 : undefined
             }
             onFailed={(target) => setAttempted((past) => [...past, target])}
-            onClose={close}
+            // Only itself: it can end after its user has moved on.
+            onClose={() =>
+              setSheet((shown) => (shown && "exit" in shown && shown.exit === sheet ? null : shown))
+            }
           />
         )
       case "skyEscrow":

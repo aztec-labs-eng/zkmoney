@@ -418,6 +418,18 @@ describe("WithdrawalExitModal", () => {
     expect(onFailed.mock.calls).toEqual(tried ? [[target]] : [])
   })
 
+  it("closes without a word when a relayer released its message and others are left", async () => {
+    const fireEvent = vi.spyOn(testAnalytics(), "fireEvent")
+    fireEvent.mockClear()
+    h.selfFinalize.mockResolvedValue(undefined)
+    const onClose = vi.fn()
+    await act(async () => root.render(<WithdrawalExitModal record={record} onClose={onClose} />))
+    await act(async () => button("Finalize this withdrawal")!.click())
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(testErrors().report).not.toHaveBeenCalled()
+    expect(fireEvent).not.toHaveBeenCalled()
+  })
+
   it.each([
     ["one message", record.messages],
     ["several messages", PARTS],

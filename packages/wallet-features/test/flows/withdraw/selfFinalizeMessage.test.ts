@@ -175,12 +175,39 @@ describe("releasing one message of a withdrawal by hand", () => {
     expect(await offered(wallet)).toBe(false)
   })
 
-  it("stays on the message it opened on once a relayer releases that one", async () => {
+  it("ends with no hash once a relayer releases that one, and offers the next after it", async () => {
     const wallet = await burnOf([ID_1, ID_2])
+    const { l1 } = wallet
     const { confirm } = await wallet.exit()
     await wallet.released(ID_1)
+    expect(await confirm()).toBeUndefined()
+    expect(l1.sent).toEqual([])
+    expect(l1.woken).toBe(1)
+    expect((await wallet.exit()).target.withdrawalId).toBe(ID_2)
+  })
+
+  it("ends so too where L1 does not say whether another is left", async () => {
+    const wallet = await burnOf([ID_1, ID_2])
+    const { l1 } = wallet
+    const { confirm } = await wallet.exit()
+    for (const id of [ID_1, ID_2]) l1.spent.add(id)
+    l1.unread.add(ID_2)
+    expect(await confirm()).toBeUndefined()
+    l1.down = true
+    expect(await confirm()).toBeUndefined()
+
+    l1.down = false
+    l1.unread.clear()
     await expect(confirm()).rejects.toMatchObject({ code: "withdraw.alreadyReleased" })
-    expect(wallet.l1.sent).toEqual([])
+  })
+
+  it("ends so too where the relayer won once the user's own was sent", async () => {
+    const wallet = await burnOf([ID_1, ID_2])
+    wallet.l1.receipt = async () => {
+      wallet.l1.spent.add(ID_1)
+      return false
+    }
+    expect(await (await wallet.exit()).confirm()).toBeUndefined()
     expect((await wallet.exit()).target.withdrawalId).toBe(ID_2)
   })
 

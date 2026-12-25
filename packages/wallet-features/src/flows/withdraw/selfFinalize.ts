@@ -354,15 +354,17 @@ export async function finalizeChannel(params: {
 
 /**
  * Release `target`, the message of `record` its exit opened on, over whichever channel this build
- * has. Resolves to the L1 tx hash. A null wallet is refused here — it means the session is locked or
- * still connecting — and so is a link's record that kept no message this wallet can release.
+ * has. Resolves to the L1 tx hash, or to undefined where a relayer released it first and L1 does not
+ * show the burn's others all released: the exit's next opening takes one of those. A null wallet is
+ * refused here — it means the session is locked or still connecting — and so is a link's record that
+ * kept no message this wallet can release.
  */
 export async function selfFinalize(
   record: WithdrawalRecord,
   target: ReleaseTarget | undefined,
   wallet: FinalizeWallet | null,
   opts: SelfFinalizeOptions,
-): Promise<Hex> {
+): Promise<Hex | undefined> {
   const { config, chain } = opts.session.page
   const publicClient = chain.l1Client()
   const wiring = await releaseWiring(record, opts.session, opts.tuple)
@@ -378,12 +380,25 @@ export async function selfFinalize(
     })
   const channel = await finalizeChannel({ config, record, target, publicClient, opts })
 
-  return await selfFinalizeWithdrawal(target, {
-    channel,
-    build,
-    ...ctx,
-    store: opts.session.withdrawals,
-  })
+  try {
+    return await selfFinalizeWithdrawal(target, {
+      channel,
+      build,
+      ...ctx,
+      store: opts.session.withdrawals,
+    })
+  } catch (error) {
+    const released = error instanceof WalletError && error.code === "withdraw.alreadyReleased"
+    if (!released || withdrawalMessages(record).length === 1) throw error
+    void opts.session.wake(opts.session.withdrawalTracker)
+    const read = await bestEffort(
+      "withdraw.releaseUnread",
+      readMessages(record, publicClient, wiring.portal),
+    )
+    // "Already released" is said of the whole withdrawal.
+    if (read?.allSpent) throw error
+    return undefined
+  }
 }
 
 /** What releases `record`'s burn: its own deployment, else the one `tuple` or the page lists. */
