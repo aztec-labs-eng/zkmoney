@@ -167,6 +167,8 @@ it("keeps each of several messages, and refuses to read them as one", async () =
     { amount: "4000000", withdrawalId: hash("2d"), released: false },
   ]
   const backend = await saved(...several)
+  const listed = { ...WAITING, withdrawalId: undefined, finalizationRequest: undefined }
+  expect(older(backend)).toEqual(listed)
   await store(backend).apply("w1", { type: "unspent" })
   const record = await read(backend)
   expect(record.messages).toEqual(several.map((m) => ({ finalizationRequest: "0xfeed", ...m })))
