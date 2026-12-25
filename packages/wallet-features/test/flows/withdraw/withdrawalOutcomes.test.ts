@@ -27,6 +27,7 @@ import {
   recovery,
   release,
   SUBSIDY,
+  TARGET,
   TX_1,
   TX_2,
   unwrapped,
@@ -250,6 +251,28 @@ describe("an outcome a withdrawal ended without", () => {
     running.stop()
     expect(outcomes(await record())).toEqual([paidIn(TX_1)])
   })
+
+  it.each(["USDC", "USDT"] as const)(
+    "ends a %s payout as the recovery it was, at the time it ended",
+    async (output) => {
+      const burn = await endedUnread(
+        [ID_1],
+        [release(TX_1, BLOCK, recovery(ID_1))],
+        { stablecoinPayout: { output, minOut: "1", nonce: hash("0c") } },
+        null,
+      )
+      const { endTime } = await burn.record()
+      await runSession(burn)
+      const reopened = await (await burn.open()).record()
+      expect(reopened).toMatchObject({
+        phase: "recovered",
+        endTime,
+        recoveryTxHash: TX_1,
+        recoveryTarget: TARGET,
+        messages: [{ outcome: recoveredIn(TX_1) }],
+      })
+    },
+  )
 
   it.each([
     ["the ETH it bought", 1_600_000_000_000_000n],
