@@ -137,7 +137,7 @@ async function stampRecord(
   const l2TxHash = txHash as Hex
   const event = { type: "stamped", l2TxHash, finalizationRequests, expiresAtMs } as const
   if (!(await store.apply(localId, event, w)))
-    throw new WalletError("invariant", `withdrawal: no record ${localId} to stamp`)
+    throw new WalletError("invariant", `withdrawal: no submitting record ${localId} to stamp`)
   if (!operations) return
   if (!operationId || !(await operations.apply(operationId, { type: "sent", txHash }, w)))
     throw new WalletError("invariant", `withdrawal: no operation ${operationId} to stamp`)

@@ -1,8 +1,8 @@
 /**
  * The web side of the self-finalize exit: who it refuses, how each classified builder failure is
- * worded, who takes the relayer tip, the phase-preserving record patch, and the two submission
- * channels — including that the desktop one asks for no address, because the burn already named
- * the recipient.
+ * worded, who takes the relayer tip, the manual release transaction it records on the message, and
+ * the two submission channels — including that the desktop one asks for no address, because the burn
+ * already named the recipient.
  */
 import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"

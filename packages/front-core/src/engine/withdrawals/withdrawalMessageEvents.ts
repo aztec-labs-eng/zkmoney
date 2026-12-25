@@ -42,7 +42,8 @@ export type MessageIdentity = Pick<
 /** Undefined from a writer that read a record's one message before its ID was known. */
 type OfMessage = { withdrawalId: Hex | undefined }
 
-export type MessageEvent = BurnSeen &
+/** What a writer learned of a record's messages. */
+export type WithdrawalMessageEvent = BurnSeen &
   (
     | { type: "bound"; identities: readonly MessageIdentity[] }
     /** L1 reads it spent. */
@@ -66,7 +67,7 @@ export type MessageEvent = BurnSeen &
  */
 export function messagesAfter(
   record: WithdrawalRecord,
-  event: MessageEvent,
+  event: WithdrawalMessageEvent,
 ): readonly WithdrawalMessage[] | undefined {
   if (burnMoved(record, event)) return undefined
   const held = withdrawalMessages(record)
@@ -116,7 +117,7 @@ function bind(
 
 function messageAfter(
   message: WithdrawalMessage,
-  event: Exclude<MessageEvent, { type: "bound" }>,
+  event: Exclude<WithdrawalMessageEvent, { type: "bound" }>,
 ): WithdrawalMessage | undefined {
   switch (event.type) {
     case "messageReleased":

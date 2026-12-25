@@ -14,7 +14,7 @@ import {
   unbound,
   unobserved,
   type BurnSeen,
-  type MessageEvent,
+  type WithdrawalMessageEvent,
 } from "./withdrawalMessageEvents"
 import type { WithdrawalBurnFields } from "./withdrawalRecord"
 
@@ -41,7 +41,7 @@ export type WithdrawalPatch = Partial<Omit<WithdrawalBurnFields, "l2TxHash" | "r
  * writer read it.
  */
 export type WithdrawalEvent =
-  | MessageEvent
+  | WithdrawalMessageEvent
   | { type: "patch"; fields: WithdrawalPatch }
   /** The burn's tx, saved before the node takes it, with the request of each withdrawal it makes. */
   | {
@@ -95,14 +95,14 @@ function stampTerminal(record: WithdrawalRecord, now: number): WithdrawalRecord 
 
 /**
  * The one place a withdrawal record changes; `undefined` leaves it as it is.
- * - Once a reorg demoted the record (`reorgEpoch > 0`), a `patch` or `unspent` from another epoch
- *   is ignored.
+ * - Past the record's first epoch (`reorgEpoch > 0`), a `patch` or `unspent` from another epoch is
+ *   ignored.
  * - A `patch` never moves a `done` or `recovered` record to another phase, nor any record past its
  *   release while L1 has not released every message.
  * - `stamped`, `mined` and `submissionFailed` take only a `submitting` record, and the last two only
  *   while its burn is the one their writer read: neither rewinds nor fails a burn that moved on.
- * - A second transaction, a demotion or a revival starts another epoch, and drops what was read of
- *   each message's release and what the user sent for it.
+ * - A second transaction, a demotion, a revival or a `stillPending` starts another epoch, and drops
+ *   what was read of each message's release and what the user sent for it.
  * - `unspent` stamps `unspentAt` once, in `finalizing_l1`; a reorg clears it.
  * - `demoted` refuses a failed or pre-mine record and one with a released message; `revived` takes
  *   only a dropped-burn failure, and `stillPending` any failure; `burnDropped` sets only on a
