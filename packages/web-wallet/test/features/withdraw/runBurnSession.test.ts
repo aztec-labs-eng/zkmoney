@@ -130,7 +130,6 @@ const VAULT_MOVE = { vaultMove: { holdingId: "vault", nonce: NONCE } } as const
 
 /** What the node still answers of a burn, and what the wallet makes of the failure. */
 interface SentBurn {
-  does: string
   flow: "withdraw" | "savings"
   /** What the record holds beside a plain withdrawal's fields. */
   fields?: Partial<WithdrawalBurnFields>
@@ -145,61 +144,75 @@ interface SentBurn {
 
 const MOVE = { flow: "savings", fields: SKY_MOVE } as const
 
-it.each<SentBurn>([
-  {
-    does: "leaves a Sky move's burn a node answers dropped to the chain",
-    ...MOVE,
-    receipt: dropped,
-    thrown: DROPPED,
-    phase: "submitting",
-  },
-  {
-    does: "leaves a vault move's burn a node answers dropped to the chain",
-    flow: "savings",
-    fields: VAULT_MOVE,
-    receipt: dropped,
-    thrown: DROPPED,
-    phase: "submitting",
-  },
-  {
-    does: "fails a withdrawal's burn a node answers dropped",
-    flow: "withdraw",
-    receipt: dropped,
-    thrown: DROPPED,
-    phase: "failed",
-  },
-  {
-    does: "fails a move's burn whose inclusion reverted",
-    ...MOVE,
-    receipt: reverted,
-    thrown: REVERTED,
-    phase: "failed",
-  },
-  {
-    does: "fails a move's burn the node refused, which never went out",
-    ...MOVE,
-    receipt: dropped,
-    thrown: REFUSED,
-    phase: "failed",
-  },
-  {
-    does: "fails a burn its flow stamped whose inclusion reverted",
-    flow: "withdraw",
-    ownStamp: true,
-    receipt: reverted,
-    thrown: REVERTED,
-    phase: "failed",
-  },
-  {
-    does: "leaves a burn that mined while its receipt was read",
-    flow: "withdraw",
-    ownStamp: true,
-    receipt: reverted,
-    minesMeanwhile: true,
-    thrown: REVERTED,
-    phase: "l2_mined",
-  },
-])("a burn sent past its hash: $does", async (sent) => {
+it.each<[string, SentBurn]>([
+  [
+    "leaves a Sky move's burn a node answers dropped to the chain",
+    {
+      ...MOVE,
+      receipt: dropped,
+      thrown: DROPPED,
+      phase: "submitting",
+    },
+  ],
+  [
+    "leaves a vault move's burn a node answers dropped to the chain",
+    {
+      flow: "savings",
+      fields: VAULT_MOVE,
+      receipt: dropped,
+      thrown: DROPPED,
+      phase: "submitting",
+    },
+  ],
+  [
+    "fails a withdrawal's burn a node answers dropped",
+    {
+      flow: "withdraw",
+      receipt: dropped,
+      thrown: DROPPED,
+      phase: "failed",
+    },
+  ],
+  [
+    "fails a move's burn whose inclusion reverted",
+    {
+      ...MOVE,
+      receipt: reverted,
+      thrown: REVERTED,
+      phase: "failed",
+    },
+  ],
+  [
+    "fails a move's burn the node refused, which never went out",
+    {
+      ...MOVE,
+      receipt: dropped,
+      thrown: REFUSED,
+      phase: "failed",
+    },
+  ],
+  [
+    "fails a burn its flow stamped whose inclusion reverted",
+    {
+      flow: "withdraw",
+      ownStamp: true,
+      receipt: reverted,
+      thrown: REVERTED,
+      phase: "failed",
+    },
+  ],
+  [
+    "leaves a burn that mined while its receipt was read",
+    {
+      flow: "withdraw",
+      ownStamp: true,
+      receipt: reverted,
+      minesMeanwhile: true,
+      thrown: REVERTED,
+      phase: "l2_mined",
+    },
+  ],
+])("a burn sent past its hash %s", async (_case, sent) => {
   const node = {
     getTxReceipt: async () => {
       if (sent.minesMeanwhile) await session.withdrawals.apply("burn-sent", MINED)
