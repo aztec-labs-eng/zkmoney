@@ -11,7 +11,7 @@ import { useStore } from "@obsidion/front-core/react"
 import type { CredentialProof } from "@obsidion/sdk"
 import { fmt } from "../fmt"
 import { formatPublicLimit } from "../limits/publicLimitWords"
-import { liftedCeiling } from "../limits/withdrawalLimit"
+import { withdrawalLimit } from "../limits/withdrawalLimit"
 import type { CredentialStanding } from "../verified/credential"
 import copy from "../verified/verified.copy"
 import { useSponsoredRailPending } from "./registration/useSponsoredRailPending"
@@ -86,7 +86,9 @@ export function useVerifyEntry(
   if (token !== undefined && token.toLowerCase() !== underlying.toLowerCase()) return null
   const decimals = settlementDecimals(tokens, underlying)
   const tierLimit = BigInt(verification.depositLimit)
-  if (raises === "withdrawal" && liftedCeiling(tierLimit, decimals) === undefined) return null
+  const published = withdrawalLimit(undefined, decimals)
+  if (raises === "withdrawal" && withdrawalLimit(undefined, decimals, tierLimit) === published)
+    return null
   const limit = decimals === undefined ? undefined : formatUnits(tierLimit, decimals)
   return { ports, standing, doneNote: verifiedNote(raises, limit) }
 }

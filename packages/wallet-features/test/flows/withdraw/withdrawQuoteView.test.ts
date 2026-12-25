@@ -1,20 +1,14 @@
 /** What a withdrawal pays and lands on each route, and when it may continue. */
 import { describe, expect, it } from "vitest"
-import { formatUnits, getAddress, parseUnits } from "viem"
+import { formatUnits, parseUnits } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import type { BalanceView, WithdrawalQuoteState } from "@obsidion/front-core/headless"
-import type { WithdrawalExecutor } from "@obsidion/sdk"
 import { withdrawInitial } from "../../../src/flows/withdraw/withdrawScreenFlow"
 import { donationWithdraw } from "../../../src/flows/donate/donateFlow"
 import {
   withdrawTransition,
   type WithdrawState,
 } from "../../../src/flows/withdraw/withdrawTransition"
-import {
-  bridgeOutDecimals,
-  type BridgeOutChain,
-  type BridgeOutPriced,
-} from "../../../src/flows/withdraw/bridgeOutQuote"
+import { bridgeOutDecimals, type BridgeOutPriced } from "../../../src/flows/withdraw/bridgeOutQuote"
 import {
   bridgeKey,
   feeRoute,
@@ -24,83 +18,22 @@ import {
   type WithdrawQuotes,
 } from "../../../src/flows/withdraw/withdrawQuoteView"
 import { CENT, NETWORK_MAX, PUBLISHED_LIMIT, TIER_LIMIT } from "../../fixtures/limits"
+import {
+  BASE,
+  dai,
+  EXECUTOR,
+  L1,
+  OFFER,
+  quoted,
+  quotes,
+  RECIPIENT,
+  ROUTE,
+  state,
+  typed,
+  wallet,
+} from "../../fixtures/withdrawQuotes"
 
-const RECIPIENT = getAddress(`0x${"11".repeat(20)}`)
-const L1 = 1
-const BASE = 8453
 const USDC_DECIMALS = bridgeOutDecimals("USDC", BASE)
-const dai = (amount: string) => parseUnits(amount, 18)
-
-const wallet = (readThisSession = true, main = dai("100")): BalanceView => ({
-  main: { atomic: main },
-  readThisSession,
-  known: true,
-  syncing: false,
-  progress: null,
-  readAt: undefined,
-  token: null,
-  anchor: undefined,
-})
-
-const ROUTE: BridgeOutChain = {
-  provider: "across",
-  l2Token: `0x${"0b".repeat(32)}`,
-  chain: { chainId: BASE, name: "Base", etaMinutes: 3 },
-  tokens: [{ symbol: "USDC", address: getAddress(`0x${"22".repeat(20)}`) }],
-}
-
-/** A route's quote: the executor's fee, the tips, and a swap's output when it has one. */
-const quoted = (floor: string, amountOut?: bigint, decimals = 18): WithdrawalQuoteState => ({
-  status: "ready",
-  fee: {
-    withdrawalFee: dai(floor) - WITHDRAW_RELAYER_TIP,
-    withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
-    swapRelayerTip: 0n,
-    proverTip: 0n,
-    floorAtomic: dai(floor),
-  },
-  ...(amountOut !== undefined && { estimate: { amountOut, decimals } }),
-})
-
-const EXECUTOR = {
-  kind: "plain" as const,
-  address: getAddress(`0x${"e7".repeat(20)}`),
-  portal: getAddress(`0x${"70".repeat(20)}`),
-  fee: dai("0.1") - WITHDRAW_RELAYER_TIP,
-} satisfies WithdrawalExecutor
-
-const quotes = (over: Partial<WithdrawQuotes> = {}): WithdrawQuotes => ({
-  l1ChainId: L1,
-  l1Name: "Ethereum",
-  routes: [ROUTE],
-  ethCoins: ["DAI", "USDC", "USDT", "ETH"],
-  gasOffered: true,
-  contract: false,
-  hasEth: false,
-  fresh: true,
-  cleared: true,
-  speedLoading: false,
-  swap: quoted("0.1"),
-  gasless: quoted("0.1"),
-  bridge: { status: "idle" },
-  executor: EXECUTOR,
-  ...over,
-})
-
-const OFFER = {
-  proverTip: dai("0.4"),
-  standardEtaSeconds: 1800,
-  tippedEtaSeconds: 480,
-  worstSpeedupSeconds: 1320,
-  measured: true,
-}
-
-const state = (over: Partial<WithdrawState> = {}): WithdrawState => ({
-  ...withdrawInitial({ recipient: RECIPIENT, atAmount: true }, L1),
-  ...over,
-})
-const typed = (text: string, over: Partial<WithdrawState> = {}) =>
-  state({ amount: { text, side: "from", maxed: false }, ...over })
 
 const bridgeQuote = (landedUsdc: string, proverTip = 0n): BridgeOutPriced => ({
   acrossFee: parseUnits("0.05", 6),
@@ -465,7 +398,10 @@ describe("selectWithdrawQuote: a direct withdrawal of several messages", () => {
     expect(before.receivedAtomic).toBe(received)
     expect(before.plan()).toBeUndefined()
     const half = { ...several, txAmountCap: NETWORK_MAX / 2n }
-    const dearer = quotes({ swap: quoted(formatUnits(2n * FEE, DEFAULT_DECIMALS), 1n) })
+    const dearer = quotes({
+      swap: quoted(formatUnits(2n * FEE, DEFAULT_DECIMALS), 1n),
+      executor: { ...EXECUTOR, fee: EXECUTOR.fee + FEE },
+    })
     for (const [priced, balance, fee] of [
       [direct, several, 2n * FEE],
       [direct, half, 3n * FEE],
@@ -526,7 +462,7 @@ describe("selectWithdrawQuote: a direct withdrawal of several messages", () => {
     }
   })
 
-  it("holds MAX and the limit to what one message takes", () => {
+  it("holds MAX and the limit to the published one, whatever the sponsor carries", () => {
     const s = amount("from", PUBLISHED_LIMIT + CENT)
     for (const balance of [one, several]) {
       const over = selectWithdrawQuote(s, direct, balance)
@@ -539,7 +475,7 @@ describe("selectWithdrawQuote: a direct withdrawal of several messages", () => {
 
   it.each([
     ["a swap", { route: { chainId: L1, coin: "USDC" as const } }],
-    ["a gas share", { history: ["address", "amount", "gas"] as const, gasAtomic: dai("5") }],
+    ["a gas share", { history: ["amount", "gas", "review"] as const, gasAtomic: dai("5") }],
     ["a bridge-out", { route: { chainId: BASE, coin: "USDC" as const } }],
   ])("prices %s the same whatever the sponsor carries", (_case, over) => {
     const s = amount("from", NETWORK_MAX + CENT, over as Partial<WithdrawState>)

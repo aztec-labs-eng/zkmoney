@@ -1,4 +1,5 @@
 /** What a direct withdrawal costs, for the one message or the several it goes out as. */
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { WithdrawalFee } from "@obsidion/front-core/headless"
 import { withdrawalLimit } from "../../limits/withdrawalLimit"
 import {
@@ -14,7 +15,32 @@ export interface DirectReads {
   txAmountCap?: bigint
   /** How many messages one transaction carries, once the sponsored rail is ready. */
   capacity?: number
+  /** The account's verified limit, once its reads land; undefined where the published one applies. */
+  verifiedCeiling?: bigint
 }
+
+/** What bounds a withdrawal, as the functions of `limits/withdrawalLimit` take it. */
+export type WithdrawalBounds = [
+  txAmountCap: bigint | undefined,
+  decimals?: number,
+  verifiedCeiling?: bigint,
+  capacity?: number,
+]
+
+/**
+ * What bounds a direct withdrawal's debit. The verified limit waits for the network's maximum: until
+ * then the withdrawal is one message of the published limit at most.
+ */
+export const directLimits = ({
+  txAmountCap,
+  capacity,
+  verifiedCeiling,
+}: DirectReads): WithdrawalBounds => [
+  txAmountCap,
+  DEFAULT_DECIMALS,
+  txAmountCap === undefined ? undefined : verifiedCeiling,
+  capacity,
+]
 
 type DirectFee = Pick<WithdrawalFee, "withdrawalFee" | "withdrawalRelayerTip" | "proverTip">
 

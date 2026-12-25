@@ -7,7 +7,7 @@ import { DEFAULT_DECIMALS, PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
 import type { AllowanceSnapshot, PortalCapacityState } from "@obsidion/front-core/headless"
 import { plainDecimal } from "../money"
 import { capacityStateLabel } from "./fundingCapacity"
-import { liftedCeiling } from "./withdrawalLimit"
+import { withdrawalLimit } from "./withdrawalLimit"
 import type { CapacityFacts, ProductLimitFacts, SponsorshipFacts } from "./aboutLimitsView"
 
 /**
@@ -17,17 +17,14 @@ import type { CapacityFacts, ProductLimitFacts, SponsorshipFacts } from "./about
  */
 export function productLimitFacts(deposit?: string, withdrawal?: bigint): ProductLimitFacts {
   const maximum = { maximumUsd: String(PUBLIC_TX_LIMIT_USD) }
-  const lifted = liftedCeiling(withdrawal)
+  const limit = withdrawalLimit(undefined, DEFAULT_DECIMALS, withdrawal)
   return {
     send: maximum,
     deposit: deposit ? { maximumUsd: deposit } : maximum,
     withdrawal:
-      lifted === undefined
+      limit === withdrawalLimit(undefined)
         ? maximum
-        : {
-            maximumUsd: plainDecimal({ atomic: lifted, decimals: DEFAULT_DECIMALS }),
-            raised: true,
-          },
+        : { maximumUsd: plainDecimal({ atomic: limit, decimals: DEFAULT_DECIMALS }), raised: true },
   }
 }
 
