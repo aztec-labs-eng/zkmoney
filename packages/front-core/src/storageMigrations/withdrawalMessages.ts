@@ -42,8 +42,8 @@ function splitFacts(stored: StoredWithdrawal) {
  * record and keeps the list it does not know, so those fields win. What it cannot say stays on the
  * message while its withdrawal ID does: a manual release still pending, or one that failed. It
  * follows only the first of several messages and settles the record on that one's release, so such a
- * record waits on L1 again. Where it may have taken the burn back too, the releases the user sent
- * are of a burn that is no longer there. A `submitting` record's ID is on its message alone, as
+ * record waits on L1 again. Where it took the burn back too, the releases the user sent are of a burn
+ * that is no longer there. A `submitting` record's ID is on its message alone, as
  * {@link encodeWithdrawal} stores it.
  */
 export function liftWithdrawal(stored: StoredWithdrawal): WithdrawalRecord {
@@ -54,27 +54,38 @@ export function liftWithdrawal(stored: StoredWithdrawal): WithdrawalRecord {
     const held = record.phase === "submitting" ? messages[0].withdrawalId : undefined
     return withMessageFacts(record, { ...facts, withdrawalId: facts.withdrawalId ?? held })
   }
-  const known = mayBeTakenBack(record, facts) ? { ...record, messages: unsent(messages) } : record
+  const stale = staleReleases(record, facts)
+  const known = stale ? { ...record, messages: unsent(messages, stale) } : record
   if (!RELEASED_PHASES.has(known.phase) || messages.every((m) => m.released)) return known
   const { endTime: _end, recoveryTxHash: _tx, recoveryTarget: _target, ...waiting } = known
   return { ...waiting, phase: "finalizing_l1" }
 }
 
 /**
- * Whether an older build may have demoted a burn of several, and left its list as it was. The user
- * sends a release only in `finalizing_l1`, and this build drops it as it demotes. Back there after
- * a reorg, only the withdrawal ID that build stores beside the list says it has been here.
+ * Which releases the user sent an older build may have made stale: it demotes a burn of several and
+ * leaves its list as it was. Before `finalizing_l1` it did, since the user sends a release only there,
+ * and this build drops it as it demotes. Back there after a reorg, the withdrawal ID that build stores
+ * beside the list says only that it has been here, and not whether the release was sent since. One
+ * that `succeeded` would then hide the exit, so it goes; any other keeps the exit open, and stays.
  */
-const mayBeTakenBack = (
+const staleReleases = (
   { phase, reorgEpoch }: Pick<WithdrawalRecord, "phase" | "reorgEpoch">,
   { withdrawalId }: WithdrawalMessageFacts,
-): boolean =>
-  (phase !== "finalizing_l1" && !RELEASED_PHASES.has(phase)) ||
-  (withdrawalId !== undefined && !!reorgEpoch)
+): "all" | "succeeded" | undefined => {
+  if (phase !== "finalizing_l1" && !RELEASED_PHASES.has(phase)) return "all"
+  return withdrawalId !== undefined && reorgEpoch ? "succeeded" : undefined
+}
 
-/** The messages, without the releases the user sent for those L1 has not released. */
-const unsent = (messages: readonly WithdrawalMessage[]): readonly WithdrawalMessage[] =>
-  messages.map((m) => (m.released || !m.manualRelease ? m : { ...m, manualRelease: undefined }))
+/** The messages, without the `stale` releases the user sent for those L1 has not released. */
+const unsent = (
+  messages: readonly WithdrawalMessage[],
+  stale: "all" | "succeeded",
+): readonly WithdrawalMessage[] =>
+  messages.map((m) =>
+    m.released || !m.manualRelease || (stale === "succeeded" && m.manualRelease.state !== stale)
+      ? m
+      : { ...m, manualRelease: undefined },
+  )
 
 /** The store's `decode`. */
 export const decodeWithdrawal = (raw: string): WithdrawalRecord =>
