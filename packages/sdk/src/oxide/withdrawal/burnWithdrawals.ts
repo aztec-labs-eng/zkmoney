@@ -9,16 +9,24 @@ import type { Fr } from "@aztec-labs/foundation/curves/bn254"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
 import type { TxHash } from "@aztec-labs/stdlib/tx"
-import type { Wallet } from "@aztec-labs/aztec.js/wallet"
+import type { PrivateEventFilter, Wallet } from "@aztec-labs/aztec.js/wallet"
+import { createLogger } from "@aztec-labs/foundation/log"
+import type { Hex } from "viem"
 
 import { extractWithdrawalMessageHashes } from "@oxide/oxide-lib/da_extractors.js"
 import { computeWithdrawalId } from "@oxide/oxide-lib/hash.js"
 import type { PortalDomain } from "@oxide/oxide-lib/types.js"
-import { recoverWithdrawals } from "@oxide/oxide-client/withdrawal_recovery.js"
+import {
+  recoverWithdrawals,
+  type RecoveredWithdrawal,
+  type WithdrawalRecoveryFailure,
+} from "@oxide/oxide-client/withdrawal_recovery.js"
 import type { VerifiedWithdrawalInTx } from "@oxide/oxide-client/withdrawal_in_tx.js"
 import { OxideTokenContract } from "@obsidion/contracts"
 
 export { computeWithdrawalId }
+
+const log = createLogger("wallet-sdk:burn-withdrawals")
 
 /** A withdrawal of a burn tx, in the order the tx attests them. */
 export interface BurnWithdrawalId {
@@ -65,4 +73,78 @@ export async function recoverBurnWithdrawals(args: {
   })
   if (failures.length > 0) throw new Error(`Burn ${args.txHash}: ${failures[0]!.reason}`)
   return withdrawals
+}
+
+/** A burn whose recovery failed. */
+export interface BurnRecoveryFailure extends WithdrawalRecoveryFailure {
+  /** The node returned the burn's effect once recovery had failed. */
+  indexed: boolean
+  /** What the node threw when asked for that effect. */
+  nodeError?: unknown
+  /**
+   * The burn's indexed effect attests no withdrawal of the token, so no later read can recover one.
+   * Any other failure can clear: the node had not indexed the burn or did not answer, or the PXE has
+   * yet to find one of its recovery events. A record short of an event can also fail as a mismatch,
+   * so a mismatch is not evidence.
+   */
+  permanent: boolean
+}
+
+export interface RecoveredBurns {
+  /** Each verified against its burn. That a burn's list is complete is for `attested` to say. */
+  withdrawals: RecoveredWithdrawal[]
+  failures: BurnRecoveryFailure[]
+  /** The ID of every withdrawal each recovered burn attests, by tx hash. */
+  attested: ReadonlyMap<string, readonly Hex[]>
+}
+
+/** `owner`'s withdrawals in the burns `filter` names, and each burn that did not read. */
+export async function recoverBurns(args: {
+  wallet: Pick<Wallet, "getPrivateEvents">
+  node: Pick<AztecNode, "getTxEffect">
+  portal: PortalDomain
+  owner: AztecAddress
+  filter: Pick<PrivateEventFilter, "fromBlock" | "toBlock">
+}): Promise<RecoveredBurns> {
+  const node = heldEffects(args.node)
+  const attestedBy = async (txHash: TxHash) =>
+    (await fetchWithdrawalIds(node, txHash, args.portal.l2Token)).map(
+      ({ withdrawalId }): Hex => withdrawalId.toString(),
+    )
+  const recovered = await recoverWithdrawals({
+    wallet: args.wallet,
+    chain: node,
+    portal: args.portal,
+    owner: args.owner,
+    recoveryEventMetadata: OxideTokenContract.events.WithdrawalRecoveryChunk,
+    filter: args.filter,
+  })
+  const attested = new Map<string, readonly Hex[]>()
+  for (const { txHash } of recovered.withdrawals)
+    if (!attested.has(txHash.toString())) attested.set(txHash.toString(), await attestedBy(txHash))
+  const failures: BurnRecoveryFailure[] = []
+  for (const failure of recovered.failures) {
+    const asked = await node.getTxEffect(failure.txHash).then(
+      (effect) => ({ indexed: !!effect }),
+      (nodeError: unknown) => ({ indexed: false, nodeError }),
+    )
+    const ids = asked.indexed ? await attestedBy(failure.txHash).catch(() => undefined) : undefined
+    const permanent = ids?.length === 0
+    log.warn(`burn ${failure.txHash} ${permanent ? "never reads" : "is unread"}: ${failure.reason}`)
+    failures.push({ ...failure, ...asked, permanent })
+  }
+  return { withdrawals: recovered.withdrawals, failures, attested }
+}
+
+/** `node`, keeping each effect it returns, so recovery and the attested IDs share one read. */
+function heldEffects(node: Pick<AztecNode, "getTxEffect">): Pick<AztecNode, "getTxEffect"> {
+  const held = new Map<string, Awaited<ReturnType<AztecNode["getTxEffect"]>>>()
+  return {
+    async getTxEffect(txHash) {
+      const key = txHash.toString()
+      const effect = held.get(key) ?? (await node.getTxEffect(txHash))
+      if (effect) held.set(key, effect)
+      return effect
+    },
+  }
 }

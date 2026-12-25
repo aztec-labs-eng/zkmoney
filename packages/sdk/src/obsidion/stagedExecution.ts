@@ -75,6 +75,16 @@ export interface DeclaredEffectDeltas {
   privateLogEmittedLengths: number[]
 }
 
+/** One withdrawal of a finalized payload, as the finalizer's signer signed it. */
+export interface SignedWithdrawal {
+  /** Raw base units the burn removes for it, its tips included. */
+  amount: bigint
+  /** The hash of its L2-to-L1 message, which the tx attests. */
+  messageHash: Hex
+  /** Its signed finalization request, as oxide-lib's `encodeFinalizationData` encodes it. */
+  finalizationRequest: Hex
+}
+
 /** What a {@link PayloadFinalizer} returns. */
 export interface FinalizedPayload {
   /**
@@ -99,11 +109,8 @@ export interface FinalizedPayload {
    * {@link priceDeclaredEffectDeltas}.
    */
   gasDelta?: Gas
-  /**
-   * The finalization request of each withdrawal `payload` makes, in declared order, as oxide-lib's
-   * `encodeFinalizationData` encodes it. `sendTx` hands them to `onTxHash`.
-   */
-  finalizationRequests?: Hex[]
+  /** Every withdrawal `payload` makes. `sendTx` hands them to `onTxHash` with their IDs. */
+  withdrawals?: SignedWithdrawal[]
   /**
    * Checks the proven tx before `sendTx` submits it; a throw stops the send with nothing submitted.
    * Proving executes again, so it can read PXE state that changed after the simulation the
