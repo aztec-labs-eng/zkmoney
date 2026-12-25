@@ -11,7 +11,6 @@
  */
 import { Fragment } from "react"
 import {
-  receivedFigure,
   releaseSent,
   swapWithdrawalAmounts,
   withdrawalOutput,
@@ -25,9 +24,9 @@ import {
 } from "@obsidion/front-core"
 import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
 import {
-  recoveredShare,
   releaseRows,
   releaseTxs,
+  selectWithdrawalBreakdown,
   type ReleaseState,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawalReleases"
 import { displayTokenSymbol } from "@obsidion/core/constants"
@@ -203,7 +202,7 @@ export function WithdrawalDetailModal({
   const txs = message && !others.length ? releaseTxs(message) : undefined
   const releases = releaseRows(record)
   const amounts = withdrawalAmounts(record)
-  const received = record.phase === "done" ? receivedFigure(record) : undefined
+  const breakdown = selectWithdrawalBreakdown(record, intent)
   const swap = swapWithdrawalAmounts(record)
   const output = withdrawalOutput(record)
   const swapOption = output ? withdrawalReceiveAsset(output) : undefined
@@ -224,17 +223,6 @@ export function WithdrawalDetailModal({
   const unpaid = record.phase === "failed" || record.phase === "recovered"
   // A migration's recipient is the new balance, which also pays the arrival's fee.
   const migration = intent === "migration" ? migrationAmounts(record) : undefined
-  // A registration's burn has no recipient to receive a net: the address it pays is swept for the
-  // name, so the sheet states what was sent and leaves the withdrawal arithmetic out.
-  const showBreakdown =
-    !swap &&
-    intent !== "migration" &&
-    intent !== "registration" &&
-    amounts.feeKnown &&
-    amounts.netAtomic > 0n &&
-    !unpaid
-  // A net part of which a recovery took is not the recipient's.
-  const showNet = showBreakdown && !recoveredShare(record)
   const showMigration = migration && migration.netAtomic > 0n && !unpaid
   const showSwapFee = swap && swap.feeKnown && swap.swapInputAtomic > 0n && !unpaid
   const estimate = !unpaid ? swap?.estimate : undefined
@@ -447,9 +435,9 @@ export function WithdrawalDetailModal({
                 </b>
               </DepositFact>
             )}
-            {showBreakdown && (
+            {breakdown && (
               <DepositFact label={copy.facts.fee}>
-                <b>-{usdFigure(amounts.feeDisplay)}</b>
+                <b>-{usdFigure(breakdown.fee)}</b>
               </DepositFact>
             )}
             {showMigration && (
@@ -468,18 +456,14 @@ export function WithdrawalDetailModal({
               </DepositFact>
             )}
             {hashFacts}
-            {showNet && (
+            {breakdown && (
               <>
                 <hr className="ww-divider" />
-                {/* What arrived, else the net the burn was planned to pay. */}
-                <DepositFact label={received ? copy.recipientReceived : copy.recipientReceives}>
+                <DepositFact
+                  label={breakdown.received ? copy.recipientReceived : copy.recipientReceives}
+                >
                   <b>
-                    {tokenAmount(
-                      received
-                        ? formatUnits(received.atomic, received.decimals)
-                        : amounts.netDisplay,
-                    )}{" "}
-                    {burnedSymbol}
+                    {tokenAmount(breakdown.net)} {burnedSymbol}
                   </b>
                 </DepositFact>
               </>

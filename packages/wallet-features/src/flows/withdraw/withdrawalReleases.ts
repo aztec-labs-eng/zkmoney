@@ -1,12 +1,15 @@
 /**
- * What became of each release of a withdrawal, as its detail sheet and the withdraw status screen
- * tell it. All of it is read off the record: a release that shows no payout is never said to have
- * paid.
+ * What became of a withdrawal and of each of its releases, as its detail sheet and the withdraw
+ * status screen tell it. All of it is read off the record: a release that shows no payout is never
+ * said to have paid.
  */
 import {
+  receivedFigure,
   tokenAmount,
   userReleaseSucceeded,
+  withdrawalAmounts,
   withdrawalMessages,
+  withdrawalOutput,
   type WithdrawalMessage,
   type WithdrawalMessageFields,
   type WithdrawalRecord,
@@ -15,6 +18,8 @@ import { displayTokenSymbol } from "@obsidion/core/constants"
 import { formatUnits, type Address, type Hex } from "viem"
 import { WITHDRAWAL_PHASE_COPY } from "../../withdraw/withdrawalPhase"
 import copy from "../../withdraw/WithdrawalDetailModal.copy"
+import { bridgeOutDecimals } from "./bridgeOutQuote"
+import type { WithdrawPlan } from "./withdrawQuoteView"
 
 /** `released` is a release L1 shows, with nothing to say whom it paid. */
 export type ReleaseState = "releasing" | "released" | "paid" | "recovered"
@@ -102,4 +107,86 @@ export function recoveredShare(record: WithdrawalMessageFields): "all" | "part" 
   const recovered = messages.filter(({ outcome }) => outcome?.kind === "recovered")
   if (!recovered.length) return undefined
   return recovered.length === messages.length ? "all" : "part"
+}
+
+/** The fee and the net a direct withdrawal's sheet names, in whole units of its token. */
+export interface WithdrawalBreakdown {
+  fee: string
+  net: string
+  /** The net arrived. Else it is what the burn was planned to pay. */
+  received: boolean
+}
+
+/**
+ * Undefined where the sheet names neither. A recovery pays no relayer tip and pays another address,
+ * so where it took any of the withdrawal the planned fee and net are both wrong. A registration's
+ * burn pays an address that is swept for the name, so there is no recipient to name a net for.
+ */
+export function selectWithdrawalBreakdown(
+  record: WithdrawalRecord,
+  intent: WithdrawalRecord["intent"],
+): WithdrawalBreakdown | undefined {
+  if (withdrawalOutput(record) || intent === "migration" || intent === "registration")
+    return undefined
+  if (record.phase === "failed" || record.phase === "recovered" || recoveredShare(record))
+    return undefined
+  const { feeKnown, netAtomic, feeDisplay, netDisplay } = withdrawalAmounts(record)
+  if (!feeKnown || netAtomic === 0n) return undefined
+  const received = receivedFigure(record)
+  return {
+    fee: feeDisplay,
+    net: received ? formatUnits(received.atomic, received.decimals) : netDisplay,
+    received: received !== undefined,
+  }
+}
+
+/** How a withdrawal ended, as its status screen tells it, and before that what the quote expects. */
+export interface WithdrawalCompletion {
+  ended: boolean
+  /** How much of it a recovery sent to another address, which leaves no figure to name. */
+  recovered?: "all" | "part"
+  /** What arrived, in base units of the coin. */
+  atomic: bigint
+  decimals: number
+  /** The figure is only the quote's. */
+  estimated: boolean
+  /** The gas share: as quoted, left in the coin, or the wei of ETH it bought. Unset without one. */
+  gas?: "quoted" | "skipped" | bigint
+}
+
+/** `plan` is what the user confirmed. */
+export function selectWithdrawalCompletion(
+  record: WithdrawalRecord | undefined,
+  plan: WithdrawPlan,
+): WithdrawalCompletion {
+  const { route } = plan
+  const direct = route.kind === "direct"
+  // Any other withdrawal names its recovery on its detail sheet.
+  const recovered = record && direct ? recoveredShare(record) : undefined
+  const delivered = record?.stablecoinPayout?.gasDelivered
+  // A skipped gas share arrived on the route, so the quote undercounts it.
+  const paid = record && (direct || delivered === "0") ? receivedFigure(record) : undefined
+  const filled = record?.bridgeOut?.filledAmount
+  const fill =
+    route.kind === "bridge" && filled !== undefined
+      ? {
+          atomic: BigInt(filled),
+          decimals: bridgeOutDecimals(route.choice.token, route.choice.chain.chainId),
+        }
+      : undefined
+  const arrived = paid ?? fill
+  return {
+    ended: record?.phase === "done" || (record?.phase === "recovered" && recovered !== undefined),
+    recovered,
+    ...(arrived ?? { atomic: plan.receivedAtomic, decimals: plan.receivedDecimals }),
+    estimated: arrived === undefined,
+    gas:
+      plan.gasAtomic === 0n
+        ? undefined
+        : delivered === undefined
+        ? "quoted"
+        : delivered === "0"
+        ? "skipped"
+        : BigInt(delivered),
+  }
 }
