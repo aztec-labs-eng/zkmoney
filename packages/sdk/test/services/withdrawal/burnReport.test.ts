@@ -81,21 +81,28 @@ async function effectOf(withdrawals: WithdrawalFinalizationData[]) {
 }
 
 /** The recovery events of `withdrawals`, in the order the token emits them. */
-const eventsOf = (withdrawals: WithdrawalFinalizationData[], memo = Buffer.alloc(0)) =>
+const eventsOf = (withdrawals: WithdrawalFinalizationData[], memo = Buffer.alloc(0), txHash = TX) =>
   withdrawals
     .flatMap((finalizationData) => chunkRecoveryData({ finalizationData, memo }))
     .map((chunk) => ({
       event: { fields: chunk.map((f) => f.toBigInt()) },
-      metadata: { txHash: TX },
+      metadata: { txHash },
     }))
 
-type Chain = { events: ReturnType<typeof eventsOf>; effect: () => Promise<unknown> }
+type Chain = {
+  events: ReturnType<typeof eventsOf>
+  effect: (txHash: TxHash) => Promise<unknown>
+  receipt?: (txHash: TxHash) => Promise<unknown>
+}
 
-/** A wallet whose PXE holds `chain.events`, over a node that answers `chain.effect`. */
+/** A wallet whose PXE holds `chain.events`, over a node that answers `chain.effect` and `chain.receipt`. */
 const walletOn = (chain: Chain) =>
   ({
     getPrivateEvents: async () => chain.events,
-    node: { getTxEffect: chain.effect, getTxReceipt: async () => ({ blockNumber: 3 }) },
+    node: {
+      getTxEffect: chain.effect,
+      getTxReceipt: chain.receipt ?? (async () => ({ blockNumber: 3 })),
+    },
   } as unknown as ObsidionWallet)
 
 const OWNER = AztecAddress.fromNumberUnsafe(2)
@@ -181,6 +188,40 @@ describe("a burn the scan could not read", () => {
     expect(await scan(chain)).toMatchObject({ withdrawals: [], unread: [BURN], unreadable: [] })
     chain.events = events
     expect(await scan(chain)).toMatchObject({ withdrawals: [{ txHash: BURN }], unread: [] })
+  })
+
+  it("stays unread alone when its receipt read fails, and fails a list and a move replay", async () => {
+    const other = TxHash.fromField(new Fr(8n))
+    const nodeDown = new Error("node unreachable")
+    const effect = await effectOf(sent)
+    const source = (onSighted?: (txHash: string) => void) =>
+      sourceOn(
+        {
+          events: [...eventsOf(sent), ...eventsOf(sent, undefined, other)],
+          effect: async () => effect,
+          receipt: async (txHash) => {
+            if (txHash.equals(TX)) throw nodeDown
+            return { blockNumber: 3 }
+          },
+        },
+        onSighted,
+      )
+    const { fromBlock, toBlockExclusive } = RANGE
+    const { withdrawals, unread, nodeError } = await source().scanWithdrawals(
+      fromBlock,
+      toBlockExclusive,
+    )
+
+    expect(withdrawals.map((w) => w.txHash)).toEqual([other.toString()])
+    expect(unread).toEqual([BURN])
+    expect(nodeError).toBe(nodeDown)
+
+    const sighted: string[] = []
+    const listed = source((txHash) => void sighted.push(txHash))
+    await expect(listed.listWithdrawals(fromBlock, toBlockExclusive)).rejects.toBe(nodeDown)
+    expect(sighted).toEqual([])
+    const replay = recoverSkyEscrowBurns(source(), { factories: [], ...RANGE })
+    await expect(replay).rejects.toBe(nodeDown)
   })
 
   it.each([
@@ -294,6 +335,12 @@ const paths = {
     buildTeeOperation({ wallet, node: wallet.node } as never, {} as never, batch as never),
 }
 
+/** What `BaseWallet` keeps protected of a send: its simulation and its request. */
+type SendSteps = {
+  simulateViaEntrypoint: BaseWallet["simulateViaEntrypoint"]
+  createTxExecutionRequestFromPayloadAndFee: BaseWallet["createTxExecutionRequestFromPayloadAndFee"]
+}
+
 /** A wallet whose simulation emits the effects of `withdrawals`, and whose proven tx is `TX`. */
 function burningWallet(withdrawals: WithdrawalFinalizationData[]) {
   const publicInputs = {
@@ -318,12 +365,11 @@ function burningWallet(withdrawals: WithdrawalFinalizationData[]) {
     nestedExecutionResults: [],
   }
   const simulated = { privateExecutionResult: { entrypoint }, publicInputs } as never
-  vi.spyOn(BaseWallet.prototype, "simulateViaEntrypoint").mockResolvedValue(
+  const steps = BaseWallet.prototype as unknown as SendSteps
+  vi.spyOn(steps, "simulateViaEntrypoint").mockResolvedValue(
     TxSimulationResultWithAppOffset.fromResultAndOffset(simulated, 0),
   )
-  vi.spyOn(BaseWallet.prototype, "createTxExecutionRequestFromPayloadAndFee").mockResolvedValue(
-    {} as never,
-  )
+  vi.spyOn(steps, "createTxExecutionRequestFromPayloadAndFee").mockResolvedValue({} as never)
   const pxe = {
     sync: async () => {},
     getSyncedBlockHeader: async () => BlockHeader.empty(),
