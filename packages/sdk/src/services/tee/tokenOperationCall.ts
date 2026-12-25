@@ -5,7 +5,7 @@ import { buildOperationCall, type TokenOperationHandle } from "@oxide/oxide-clie
 
 import type { Operation } from "../../oxide/index.js"
 
-/** `token` as Oxide's call builder takes it: a plain contract's methods are untyped. */
+/** The token's `Contract` as Oxide's call builder takes it: a `Contract`'s methods are untyped. */
 function tokenOperationHandle({ artifact, methods }: Contract): TokenOperationHandle {
   return {
     artifact,
