@@ -3,7 +3,15 @@
  * runs a real viem client and its filters are encoded and decoded as on L1.
  * `memoryLogs.sandbox.test.ts` runs the cases in `memoryLogsCases.ts` against it and a real node.
  */
-import { createPublicClient, custom, numberToHex, type Address, type Hex } from "viem"
+import {
+  createPublicClient,
+  custom,
+  numberToHex,
+  type Address,
+  type CustomTransport,
+  type Hex,
+  type PublicClient,
+} from "viem"
 
 export interface HeldLog {
   address: Address
@@ -64,7 +72,7 @@ export function memoryLogsClient(
   other: (method: string, params: unknown) => unknown = (method) => {
     throw new Error(`unexpected ${method}`)
   },
-) {
+): PublicClient<CustomTransport> {
   return createPublicClient({
     transport: custom(
       {
