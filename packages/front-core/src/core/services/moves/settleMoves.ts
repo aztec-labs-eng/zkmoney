@@ -12,11 +12,11 @@ import {
 } from "../../../engine/moves/moveTransition"
 import { task, type Task } from "../../../engine/runtime/runtime"
 import type { Service } from "../../../engine/runtime/service"
+import { withdrawalMessage } from "../../../engine/withdrawals/withdrawalMessage"
 import {
   WITHDRAWAL_SUBMIT_TIMEOUT_MS,
   type Withdrawals,
 } from "../../../engine/withdrawals/withdrawals"
-import { withdrawalMessage } from "../../../engine/withdrawals/withdrawalMessage"
 import {
   railHoldings,
   type MovePorts,
