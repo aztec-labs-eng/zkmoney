@@ -107,7 +107,16 @@ export function broadcastL1OperationBatch(
     calldata: Buffer.alloc(0),
     condition: L1OperationCondition.immediate(),
   };
-  const slots = Array.from({ length: MAX_L1_OPERATIONS_PER_BATCH }, (_, i) => operations[i] ?? unused);
+  const slots = Array.from({ length: MAX_L1_OPERATIONS_PER_BATCH }, (_, i) => {
+    if (i >= operations.length) {
+      return unused;
+    }
+    const operation = operations[i];
+    if (!operation) {
+      throw new Error(`Missing L1 operation at batch index ${i}.`);
+    }
+    return operation;
+  });
   return broadcaster.methods.broadcast_l1_operation_batch_2k(
     slots.map(slot => slot.target),
     slots.map(slot => slot.payoutToken),
