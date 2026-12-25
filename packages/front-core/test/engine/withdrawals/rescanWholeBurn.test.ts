@@ -296,6 +296,26 @@ describe("a burn the scan did not find whole", () => {
     expect(await fresh.rescan()).toMatchObject({ created: [{ l2TxHash: BURN }], owed: [] })
   })
 
+  it("is held as unsaved without its events too, until the node answers that it has no such burn", async () => {
+    const chain = await chainWith(SENT)
+    const { effect } = chain
+    const fresh = await deviceOn(chain)
+    chain.receipt = () => Promise.reject(rpcDown)
+    await fresh.rescan()
+
+    chain.events = []
+    const reads: [Chain["effect"], boolean][] = [
+      [() => Promise.reject(rpcDown), true],
+      [effect, true],
+      [async () => undefined, false],
+      [() => Promise.reject(rpcDown), true],
+    ]
+    for (const [answer, unsaved] of reads) {
+      chain.effect = answer
+      expect(await fresh.rescan()).toMatchObject({ created: [], owed: owes(unsaved) })
+    }
+  })
+
   it("is owed none where its tx attests no withdrawal", async () => {
     const chain = await chainWith(SENT)
     const empty = await effectOf([])
