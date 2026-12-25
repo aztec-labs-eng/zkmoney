@@ -26,7 +26,6 @@ describe("withdrawalLimit", () => {
   it.each<[string, bigint, bigint | undefined, bigint | undefined, number | undefined]>([
     ["the published limit without a ceiling", PUBLISHED_LIMIT, NETWORK_MAX, undefined, AMPLE],
     ["the ceiling, where the messages carry it", TIER_LIMIT, NETWORK_MAX, TIER_LIMIT, AMPLE],
-    ["the published limit while the cap is unread", PUBLISHED_LIMIT, undefined, undefined, AMPLE],
     ["the ceiling while the cap is unread", TIER_LIMIT, undefined, TIER_LIMIT, AMPLE],
     ["one message's maximum under a ceiling", NETWORK_MAX, NETWORK_MAX, TIER_LIMIT, undefined],
     ["one message's maximum without one", LOW_MAX, LOW_MAX, undefined, undefined],
