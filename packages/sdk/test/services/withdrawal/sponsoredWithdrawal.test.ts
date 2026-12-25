@@ -30,8 +30,16 @@ import {
   buildClaimFpcPolicy,
   type ClaimFpcPolicy,
 } from "../../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
+import { CLAIM_FPC_BATCH_CAPS } from "../../../src/feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js"
+import { deriveClaimFpcGasBudgets } from "../../../src/feePaymentMethod/claimFpc/gas/claimFpcGasBudgets.js"
+import {
+  operationBatchMarginal,
+  worstWithdrawBatchMarginal,
+} from "../../../src/feePaymentMethod/claimFpc/gas/claimFpcGasModel.js"
+import { CLAIM_FPC_GAS_TABLE } from "../../../src/feePaymentMethod/claimFpc/gas/claimFpcGasTable.js"
 import { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
 import type { ObsidionWallet, TxHashCallback } from "../../../src/obsidion/ObsidionWallet.js"
+import { withdrawalRecoveryChunks } from "../../../src/oxide/withdrawal/plainWithdrawal.js"
 import type { ClaimSponsorContext } from "../../../src/services/claimFpc/claimSponsor.js"
 import { buildSponsoredTeeOperation } from "../../../src/services/tee/sponsoredTeeOperation.js"
 import { TokenService } from "../../../src/services/token/TokenService.js"
@@ -208,6 +216,35 @@ describe("the settlement of a direct DAI withdrawal", () => {
     await expect(service.withdrawalSettlement({ ...DAI, ...over })).rejects.toBeInstanceOf(
       WithdrawalPayoutError,
     )
+  })
+})
+
+describe("the gas of a full withdrawal", () => {
+  it("fits what an open policy sponsors, from the most fragmented account it budgets", async () => {
+    const { service, sponsor } = await exitService()
+    const capacity = sponsoredWithdrawalCapacity(openPolicy, artifact)
+    const { operation } = planSettledWithdrawal(await service.withdrawalSettlement(DAI), {
+      from: sponsor(openPolicy).fpcAddress,
+      recipient: RECIPIENT,
+      messages: messages(1),
+      authwitNonce: Fr.ONE,
+    })
+    if (operation.kind !== "withdraw") throw new Error("one message goes through withdraw")
+
+    const { base, mAuth, mPublishDa } = deriveClaimFpcGasBudgets()
+    const lone = CLAIM_FPC_GAS_TABLE["sponsor[broadcaster.broadcast_l1_operation_2k]"]!
+    const pair = CLAIM_FPC_GAS_TABLE["sponsor[broadcaster.broadcast_l1_operation_pair_2k]"]!
+    const parts = [
+      base,
+      mAuth,
+      worstWithdrawBatchMarginal(capacity, withdrawalRecoveryChunks(operation)),
+      operationBatchMarginal(lone, capacity, base, pair.daGas - lone.daGas),
+      mPublishDa,
+    ]
+    const sum = (gas: (part: (typeof parts)[number]) => number) =>
+      parts.reduce((total, part) => total + gas(part), 0)
+    expect(sum(({ daGas }) => daGas)).toBeLessThanOrEqual(CLAIM_FPC_BATCH_CAPS.daGas)
+    expect(sum(({ l2Gas }) => l2Gas)).toBeLessThanOrEqual(CLAIM_FPC_BATCH_CAPS.l2Gas)
   })
 })
 

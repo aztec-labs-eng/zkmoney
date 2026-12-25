@@ -455,14 +455,17 @@ export function worstWithdrawMarginal(recoveryChunks: number): ClaimFpcMeasuredT
 }
 
 /**
- * Worst-case oxide_token.withdraw_batch marginal of `withdrawals` burns, each of an escrow burn's
- * recovery chunks: one ladder spend with one change note, whatever the count.
+ * Worst-case oxide_token.withdraw_batch marginal of `withdrawals` burns of `recoveryChunks` recovery
+ * chunks each: one ladder spend with one change note, whatever the count.
  */
-export function worstWithdrawBatchMarginal(withdrawals: number): ClaimFpcMeasuredTx {
+export function worstWithdrawBatchMarginal(
+  withdrawals: number,
+  recoveryChunks = WITHDRAWAL_RECOVERY_CHUNKS,
+): ClaimFpcMeasuredTx {
   return publicSideEffectGas(
     mergeEffects(
       spendEffects({ recipientNote: false }),
-      ...Array.from({ length: withdrawals }, () => withdrawEffects()),
+      ...Array.from({ length: withdrawals }, () => withdrawEffects(recoveryChunks)),
     ),
   )
 }
