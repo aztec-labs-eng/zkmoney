@@ -89,7 +89,6 @@ export async function submitFreshAddressWithdrawal(
         proverTip,
         daiForGas,
       )
-      if (!leg) throw new WalletError("invariant", "withdraw: a direct withdrawal has no leg")
       const { swap, stablecoin } = splitLeg(leg)
       const burn = {
         recipient,
