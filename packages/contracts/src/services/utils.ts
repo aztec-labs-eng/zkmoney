@@ -185,8 +185,8 @@ export const getSimulatedAlphaAccountArtifact = (): Promise<ContractArtifact> =>
  * Loads the pinned Broadcaster artifact. Cached once per process.
  *
  * Intentionally NOT routed through `DEFAULT_CONTRACTS` / `ContractService`:
- * the Broadcaster is oxide-deployed at the env-tuple's `l2Broadcaster`
- * address — never obsidion-deployed, never in the profile document. The PXE
+ * the Broadcaster is a contract of the deployment's channel, at the env-tuple's
+ * `l2Broadcaster` address, and never in the profile document. The PXE
  * registers it (instance from the node + this artifact) so the wallet can
  * broadcast L1 operations through it.
  */
@@ -200,8 +200,8 @@ export const getBroadcasterArtifact = (): Promise<ContractArtifact> => {
 }
 
 /**
- * Loads Oxide's pinned ZkPassportCredentials artifact. Cached once per process. Like the
- * Broadcaster, Oxide deploys it, at a bridge's `verification.credentials`.
+ * Loads Oxide's pinned ZkPassportCredentials artifact. Cached once per process. Oxide deploys it,
+ * at a bridge's `verification.credentials`.
  */
 let _cachedZkPassportCredentialsArtifact: Promise<ContractArtifact> | null = null
 
