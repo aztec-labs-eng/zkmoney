@@ -571,11 +571,7 @@ export function WithdrawFlow({
         <LimitNotice
           operation="withdrawal"
           problem={v.problem}
-          maximum={
-            maxAmount && v.max?.status === "available" && v.max.bound !== "protocol-ceiling"
-              ? usdFigureGrouped(maxAmount)
-              : undefined
-          }
+          maximum={maxAmount && v.problem === "public" ? usdFigureGrouped(maxAmount) : undefined}
           onUseMaximum={maxAmount ? flow.max : undefined}
         />
       ) : (
