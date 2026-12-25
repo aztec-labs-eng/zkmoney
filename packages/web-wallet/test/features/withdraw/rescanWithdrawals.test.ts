@@ -3,15 +3,18 @@
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import {
+  burnSeen,
   createWithdrawals,
   memoryBackend,
   openDatabase,
   withdrawalRecord,
   type WithdrawalBurnFields,
 } from "@obsidion/front-core"
+import { decodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
 import { encodeWithdrawalMemo, type ObsidionWallet } from "@obsidion/sdk"
-import { formatUnits, getAddress } from "viem"
+import { formatUnits, getAddress, type Address } from "viem"
 import { describe, expect, it, vi } from "vitest"
+import { only } from "../../../../front-core/test/services/activity/csvFixtures"
 import {
   BURN,
   PORTAL,
@@ -27,6 +30,10 @@ import {
   type RescanDeps,
   type RescanToken,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
+import {
+  releaseRows,
+  selectWithdrawalBreakdown,
+} from "@obsidion/wallet-features/flows/withdraw/withdrawalReleases"
 
 const WALLET = {} as ObsidionWallet
 const OWNER = "0xowner"
@@ -126,17 +133,18 @@ const TUPLE = {
   l2Token: PORTAL.l2Token.toString(),
 }
 const BURNED_AT_S = 1_234n
+const EXECUTOR_FEE = 7n
 /** A second burn beside `TX`. */
 const OTHER = TxHash.fromBigInt(8n)
 const [SENT] = withdrawalsOf([60n * 10n ** 18n])
 type Sent = typeof SENT
 
 /** An account whose PXE holds the events of `burns`, and the rescan its session runs. */
-async function account(burns: readonly { tx: TxHash; sent: Sent; memo?: Buffer }[]) {
+async function account(burns: readonly { tx: TxHash; sent: Sent | Sent[]; memo?: Buffer }[]) {
   const effects = new Map<string, unknown>()
-  for (const { tx, sent } of burns) effects.set(tx.toString(), await effectOf([sent]))
+  for (const { tx, sent } of burns) effects.set(tx.toString(), await effectOf([sent].flat()))
   const wallet = walletOn({
-    events: burns.flatMap(({ tx, sent, memo }) => eventsOf([sent], memo, tx)),
+    events: burns.flatMap(({ tx, sent, memo }) => eventsOf([sent].flat(), memo, tx)),
     effect: async (txHash) => {
       const effect = effects.get(txHash.toString())
       if (effect instanceof Error) throw effect
@@ -151,7 +159,11 @@ async function account(burns: readonly { tx: TxHash; sent: Sent; memo?: Buffer }
   const store = createWithdrawals({ db: openDatabase(memoryBackend()), now: Date.now })
   const wake = vi.fn()
   const sighted: string[] = []
-  const readExecutor = vi.fn(async (address: string) => ({ address, portal: L1_PORTAL, fee: 7n }))
+  const readExecutor = vi.fn(async (address: string) => ({
+    address,
+    portal: L1_PORTAL,
+    fee: EXECUTOR_FEE,
+  }))
   const rescan = rescanWithdrawals({
     now: Date.now,
     store,
@@ -224,12 +236,46 @@ describe("a token's rescan", () => {
           l2Token: TUPLE.l2Token,
           executor: getAddress(retired.toString()),
         },
-        withdrawalFee: "7",
+        withdrawalFee: EXECUTOR_FEE.toString(),
         rebuilt: true,
       },
     ])
     expect(await store.all()).toHaveLength(2)
     expect(wake).toHaveBeenCalledOnce()
+  })
+
+  it("rebuilds a burn of several with the figures its releases then bear out", async () => {
+    const sent = withdrawalsOf([60n, 40n].map((dai) => dai * 10n ** 18n))
+    const { store, pass } = await account([{ tx: TX, sent }])
+    const [rebuilt] = (await pass()).records
+    const planned = selectWithdrawalBreakdown(rebuilt, undefined)
+    const amounts = sent.map(({ amount }) => formatUnits(amount, 18))
+    const listed = releaseRows(rebuilt)
+    expect(listed.map((row) => row.state)).toEqual(["releasing", "releasing"])
+    expect(listed.map((row, i) => row.amount.startsWith(amounts[i]))).toEqual([true, true])
+
+    const spent = rebuilt.messages.map(({ withdrawalId }, i) => {
+      const { relayerTip } = decodePlainWithdrawalPayload(sent[i].userPayload)
+      const payout = (sent[i].amount - EXECUTOR_FEE - relayerTip).toString()
+      const beneficiary = rebuilt.recipient as Address
+      return {
+        withdrawalId: withdrawalId!,
+        outcome: { kind: "paid", beneficiary, payout },
+      } as const
+    })
+    const { localId } = rebuilt
+    const seen = burnSeen(rebuilt)
+    await store.apply(localId, { type: "patch", fields: { phase: "finalizing_l1" } })
+    for (const { withdrawalId } of spent)
+      await store.apply(localId, { type: "messageReleased", withdrawalId, ...seen })
+    const fields = { phase: "done" } as const
+    const settled = (await store.apply(localId, { type: "settled", spent, fields, ...seen }))!
+    expect(releaseRows(settled).map((row) => row.state)).toEqual(["paid", "paid"])
+    expect(selectWithdrawalBreakdown(settled, undefined)).toEqual({ ...planned, received: true })
+    expect(only({ items: [{ kind: "bridge.withdrawal", record: settled }] })).toMatchObject({
+      sent: { amount: planned?.net },
+      fee: { amount: planned?.fee },
+    })
   })
 
   it("names a Savings burn in its bridge's underlying shares, not the token it pays out", async () => {
