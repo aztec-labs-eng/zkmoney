@@ -5,11 +5,9 @@
 import type { Address } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
-  NOMINAL_USD_VALUATION,
   decimalPlaces,
   exceedsBalance,
   isDecimalAmount,
-  withdrawalMaxNet,
   type BalanceView,
   fasterIsWorthIt,
   type FasterWithdrawal,
@@ -19,7 +17,7 @@ import {
 } from "@obsidion/front-core/headless"
 import type { BridgeOutToken } from "@obsidion/sdk"
 import { parseUnits } from "viem"
-import { withdrawalLimitProblem } from "../../limits/withdrawalLimit"
+import { withdrawalLimitProblem, withdrawalMaxAtomic } from "../../limits/withdrawalLimit"
 import type { BridgeOutChoice } from "./bridgeOut"
 import {
   bridgeOutDecimals,
@@ -214,19 +212,8 @@ export function withdrawAsks(
   const toDecimals = decimalsOf(onL1, coin, chainId)
   const typedDecimals = state.amount.side === "to" ? toDecimals : DEFAULT_DECIMALS
   const typedAtomic = parsed(state.amount.text, typedDecimals)
-  // MAX is the balance: every fee comes out of it.
-  const max = wallet.main
-    ? withdrawalMaxNet({
-        spendableAtomic: balanceAtomic,
-        feeAtomic: 0n,
-        decimals: DEFAULT_DECIMALS,
-        valuation: NOMINAL_USD_VALUATION,
-        txAmountCap,
-      })
-    : undefined
-  // The exact balance, dust included; a limit below it is the limit.
-  const maxAtomic =
-    max?.status === "available" ? (max.bound === "balance" ? balanceAtomic : max.atomic) : undefined
+  // The exact balance, dust included, or a limit below it: every fee comes out of MAX.
+  const maxAtomic = wallet.main ? withdrawalMaxAtomic(balanceAtomic, txAmountCap) : undefined
   // MAX waits for this session's balance read: a cached figure can be high.
   const canMax = wallet.readThisSession && maxAtomic !== undefined && maxAtomic > 0n
   // From: the burn before any gas. Typed in To, it is the guess the solve has reached.
@@ -267,7 +254,6 @@ export function withdrawAsks(
     toDecimals,
     typedDecimals,
     typedAtomic,
-    max,
     maxAtomic,
     canMax,
     fundsAtomic,
