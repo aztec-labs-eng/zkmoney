@@ -57,7 +57,8 @@ export interface WithdrawalOutcomesDeps {
 
 /**
  * Reads what the releases of ended withdrawals paid, the newest first: once a session and whenever
- * one ends without it. A run that leaves any unread fails, and is tried five times in all.
+ * one ends without it. A run that leaves any unread fails and is tried again, up to five attempts
+ * for one sequence of failures. The count and the next attempt's time survive a reload.
  */
 export function withdrawalOutcomes({ db, store, rails, now }: WithdrawalOutcomesDeps): Task {
   const waiting = derived([store.list], ({ records }) =>
