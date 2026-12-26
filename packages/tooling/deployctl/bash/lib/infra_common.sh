@@ -18,19 +18,16 @@ init_terraform_root() {
     export TF_VAR_aws_account_id="$(jq -r .awsAccountId "${TARGET_FILE}")"
     export TF_VAR_aws_region="${AWS_REGION}"
     export TF_VAR_deployment_listener_priority="$(jq -r .listenerPriority "${TARGET_FILE}")"
-    # A deployment's first apply has no account-service image to track yet.
-    local task_error
-    task_error="$(mktemp)"
-    if aws ecs describe-task-definition --region "${AWS_REGION}" \
-      --task-definition "${TARGET_RESOURCE_PREFIX}-account-service" >/dev/null 2>"${task_error}"; then
-      :
-    elif grep -q 'Unable to describe task definition' "${task_error}"; then
-      export TF_VAR_account_service_track_deployed_image=false
-    else
-      rm -f "${task_error}"
-      die "cannot inspect the playground account-service task definition"
-    fi
-    rm -f "${task_error}"
+    # Until the account-service service exists, there is no running image to track.
+    local cluster status
+    cluster="$(aws ssm get-parameter --region "${AWS_REGION}" \
+      --name /obsidion/plyg/facts/foundation --query Parameter.Value --output text |
+      jq -er .core.ecs_cluster_arn)" || die "cannot read the playground cluster from its foundation facts"
+    status="$(aws ecs describe-services --region "${AWS_REGION}" --cluster "${cluster}" \
+      --services "${TARGET_RESOURCE_PREFIX}-account-service" \
+      --query 'services[0].status' --output text)" ||
+      die "cannot inspect the playground account-service service"
+    [ "${status}" = ACTIVE ] || export TF_VAR_account_service_track_deployed_image=false
   else
     unset TF_VAR_deployment
     TF_ENV_ARGS=(-var "environment=${TARGET_ENVIRONMENT}")
