@@ -2,6 +2,14 @@ const RESERVATION_UNREFRESHED =
   "Couldn't refresh the reservation for this name. No money moved. Try again in a moment."
 
 export default {
+  "card.requestFailed":
+    "The card service could not complete this request. Check your connection and try again.",
+  "card.invalidChallenge":
+    "Your wallet could not verify the card service. Do not approve this connection.",
+  "card.intentConflict":
+    "Your wallet could not match this response to the saved request. Keep the original request for recovery.",
+  "card.storageUnavailable":
+    "Your wallet could not save this request. Restore local storage before you continue.",
   "account.unlockFailed": "Your passkey didn't unlock your account. Try again.",
   "account.creationCancelled": "Wallet setup was cancelled.",
   "account.replaceUnconfirmed":

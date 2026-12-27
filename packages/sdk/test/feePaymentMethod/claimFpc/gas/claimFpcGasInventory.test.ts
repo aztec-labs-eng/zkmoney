@@ -53,7 +53,7 @@ import { flavorCalls } from "../../../utils/claimFpc/claimFpcShapes.js"
 
 const OXIDE_TOKEN_MAIN = join(
   dirname(fileURLToPath(import.meta.url)),
-  "../../../../../../vendor/oxide/noir-projects/oxide_token_contract/src/main.nr",
+  "../../../../../contracts/contracts/libs/oxide-legacy/oxide_token_contract/src/main.nr",
 )
 
 const CONFIG_FEE_PER_GAS = CLAIM_FPC_MAX_FEE_PER_GAS

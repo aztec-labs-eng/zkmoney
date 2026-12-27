@@ -623,7 +623,7 @@ export class ContractService {
   /** {@link artifactForClass}, for an instance this service holds nothing for, such as a paylink escrow. */
   public getArtifactForClass(
     classId: string,
-    contractName: ContractName,
+    contractName?: ContractName,
   ): Promise<ContractArtifact> {
     return this.artifactForClass(classId, contractName)
   }

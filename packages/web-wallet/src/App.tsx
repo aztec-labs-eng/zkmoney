@@ -110,6 +110,10 @@ const OnboardingMockList = import.meta.env.DEV
   : null
 import { ActivityScreen } from "./ui/activity/ActivityScreen/ActivityScreen"
 import { WalletScreen } from "./ui/wallet/WalletScreen/WalletScreen"
+const CardScreen = lazy(() =>
+  import("./ui/card/CardScreen/CardScreen").then((m) => ({ default: m.CardScreen })),
+)
+
 import { SavingsScreen } from "./ui/savingsAccount/SavingsScreen/SavingsScreen"
 import { EarningsCalculatorScreen } from "./ui/savingsAccount/EarningsCalculatorScreen/EarningsCalculatorScreen"
 import { NotFoundScreen } from "./ui/shell/NotFoundScreen"
@@ -620,6 +624,14 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         )}
                                         <Route path="wallet" element={<WalletScreen />} />
                                         <Route path="payments" element={<PaymentsScreen />} />
+                                        <Route
+                                          path="card"
+                                          element={
+                                            <Suspense fallback={null}>
+                                              <CardScreen />
+                                            </Suspense>
+                                          }
+                                        />
                                         <Route path="savings" element={<SavingsScreen />} />
                                         <Route
                                           path="savings/calculator"

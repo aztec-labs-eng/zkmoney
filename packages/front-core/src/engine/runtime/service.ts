@@ -57,6 +57,8 @@ export interface ServiceSpec<From, T> {
   when?: ReadonlyStore<boolean>
   /** Releases a value the service no longer holds. A failure is logged. */
   dispose?: (value: T) => void | Promise<void>
+  /** Rebuilds a ready value after this many milliseconds. Closing or replacing the value cancels it. */
+  refreshAfterMs?: (value: T) => number
   /** A failed build retries after `baseMs`, doubling to `maxMs`; "manual" waits for `retry()`. */
   retry: Backoff | "manual"
 }
@@ -111,6 +113,7 @@ export function service<const From extends readonly Service<unknown>[], T>(
       (value) => {
         if (signal.aborted) return dispose(value)
         failures = 0
+        if (spec.refreshAfterMs) timer = setTimeout(() => follow(true), spec.refreshAfterMs(value))
         state.set({ status: "ready", value })
       },
       (error: unknown) => {

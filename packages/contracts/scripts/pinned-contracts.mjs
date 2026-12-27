@@ -2,8 +2,9 @@
 // Committed compiled artifacts of every Noir package the wallet builds. Builds extract them instead
 // of compiling, so an Aztec bump (compiler, aztec-nr, PXE) never moves a deployed class id or a
 // circuit's verification key. A change to a pinned package's own source fails until someone re-pins
-// it. An `upstream` pin names a package in Oxide's pinned archive; Oxide checks that pin against
-// its source, and the wallet checks only the bytes and the class id.
+// it. A retained artifact keeps its historical bytes and class, with explicit source provenance.
+// Re-pinning cannot replace retained artifacts. Source checks cover every active local pin.
+// The upstream mode supports imports from Oxide's archive; no current entry uses it.
 // See internal-docs/conventions/pinned-contracts.md.
 //
 // Usage:
@@ -85,7 +86,7 @@ export function toolchainDrift(pins = readPins()) {
   const tree = treeAztecVersion()
   const notes = []
   for (const [name, pin] of Object.entries(pins)) {
-    if (pin.upstream) continue
+    if (pin.upstream || pin.retainedFrom) continue
     const changes = []
     if (pin.aztecVersion !== tree) changes.push(`Aztec ${pin.aztecVersion} -> ${tree}`)
     const tag = (g) => g.slice(g.lastIndexOf("@") + 1).split(":")[0]
@@ -128,10 +129,31 @@ const pinnedBytes = (name, pin, file) => {
   return readOxidePin(pin.upstream, file)
 }
 
+export function validatePinMode(name, pin) {
+  if (pin.retainedFrom === undefined) return
+  const provenance = pin.retainedFrom
+  if (
+    pin.upstream !== undefined ||
+    pin.source !== undefined ||
+    !provenance ||
+    typeof provenance !== "object" ||
+    Object.keys(provenance).sort().join(",") !== "commit,package,repo" ||
+    typeof provenance.repo !== "string" ||
+    typeof provenance.commit !== "string" ||
+    typeof provenance.package !== "string" ||
+    !/^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(provenance.repo ?? "") ||
+    !/^[0-9a-f]{40}$/.test(provenance.commit ?? "") ||
+    !/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(provenance.package ?? "")
+  ) {
+    throw new Error(`${name}: invalid retained artifact provenance or conflicting pin modes`)
+  }
+}
+
 // Every pinned artifact as bytes, after checking its source key and its sha256.
 function* checkedArtifacts(pins = readPins()) {
   for (const [name, pin] of Object.entries(pins)) {
-    if (!pin.upstream && sourceKey(pin.dir) !== pin.source) {
+    validatePinMode(name, pin)
+    if (!pin.upstream && !pin.retainedFrom && sourceKey(pin.dir) !== pin.source) {
       throw new Error(
         `${name}: ${pin.dir} differs from the source it was pinned from; ${repin(name, pin)}`,
       )
@@ -163,8 +185,8 @@ export function extract() {
   return [...written]
 }
 
-export function check() {
-  for (const _ of checkedArtifacts());
+export function check(pins = readPins()) {
+  for (const _ of checkedArtifacts(pins));
 }
 
 // @aztec-labs/stdlib loads lazily: extract runs before the workspace is installed in CI.
@@ -178,8 +200,7 @@ async function classIdOf(json) {
   return (await getContractClassFromArtifact(artifact)).id.toString()
 }
 
-export async function verify() {
-  const pins = readPins()
+export async function verify(pins = readPins()) {
   for (const { name, file, json } of checkedArtifacts(pins)) {
     // Circuits have no class id.
     if (packageType(path.join(repoRoot, pins[name].dir)) !== "contract") continue
@@ -227,6 +248,10 @@ async function pin(names) {
   )
   const selected = names.length ? names : Object.keys(pins)
   for (const name of selected) {
+    validatePinMode(name, pins[name] ?? {})
+    if (pins[name]?.retainedFrom) {
+      throw new Error(`${name}: retained artifacts cannot be re-pinned`)
+    }
     if (!dirs.has(name)) throw new Error(`${name}: no compilable Noir package has that name`)
   }
   for (const name of selected.filter((n) => pins[n]?.upstream)) {
