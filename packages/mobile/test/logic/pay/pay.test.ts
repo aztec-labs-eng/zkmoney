@@ -14,6 +14,7 @@ import {
   gasFits,
   payRequest,
   shownAmount,
+  withGas,
   type PayForm,
   type TagCheck,
 } from "../../../src/logic/pay/pay.ts"
@@ -302,6 +303,17 @@ test("ETH for gas rides on top of an Ethereum withdrawal, and is priced with wha
     method: "withdraw",
     params: { amount: "3.00", address },
   })
+})
+
+const DAI = 10n ** 18n
+
+test("the total is the amount with the ETH for gas on top", () => {
+  const cases: [string, bigint, string][] = [
+    ["25", 5n * DAI, "$30.00"],
+    ["1234,5", DAI, "$1,235.50"],
+    ["25", 0n, "$25.00"],
+  ]
+  for (const [amount, gas, total] of cases) assert.equal(shownAmount(withGas(amount, gas)), total)
 })
 
 test("a form that cannot be sent asks for nothing", () => {

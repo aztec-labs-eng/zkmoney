@@ -285,6 +285,8 @@ export const size = {
   radio: 18,
   /** The rim of a ChoiceCard and of its radio. */
   choiceRim: 1.5,
+  /** A segment of a SegmentedControl, inside its track. */
+  segment: 44,
   /** The search dock's grid button and field. */
   dock: 56,
   /** A tab in the search dock's menu. */

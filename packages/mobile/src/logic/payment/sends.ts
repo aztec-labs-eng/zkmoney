@@ -40,7 +40,7 @@ export interface Sends {
   sendAnyway(): void
   /** Stops the payment while it waits, and says whether it stopped it. */
   cancel(): boolean
-  /** A pay sheet opened, or a paylink's sheet went back to its form: an earlier payment is gone. */
+  /** A pay sheet opened, or a sheet went back to an earlier step: an earlier payment is gone. */
   clear(): void
 }
 

@@ -81,7 +81,7 @@ export type WithdrawQuote =
        */
       ownFee?: string
       /**
-       * On Ethereum, the address can take ETH for network fees with the withdrawal: the deployment
+       * On Ethereum, the address can take ETH for gas with the withdrawal: the deployment
        * swaps a gas share, and the address is neither a contract nor an ether.fi Cash account.
        * `hasEth` says the address already holds some. `limit` is the most one withdrawal burns, in DAI
        * base units, the ETH included. Absent when it can't, or a read failed.
