@@ -153,11 +153,14 @@ export type * from "./protocol/withdraw"
  * remembers each passkey of the account, not only the one that logged in.
  * Version 54 adds `phoneKeySignIn`, which opens a remembered account with its phone key, and a
  * sign-in's `phoneKeySlot`, which the app remembers with the account.
- * Version 55 adds ETH for gas to a withdrawal to Ethereum: `gas` on `quoteWithdrawal`'s reply, on
+ * Version 55 says why a failed send's, made paylink's or withdrawal's money never left, `unsent`:
+ * zk.money `closed` before it went out, or it `failed`. A paylink, a withdrawal and a move name
+ * the Operation that made them, `operationId`.
+ * Version 56 adds ETH for gas to a withdrawal to Ethereum: `gas` on `quoteWithdrawal`'s reply, on
  * `quoteWithdrawalArrival`, on `withdraw`, on `queueAction` and `dropped`, and on `paymentRun`.
  * `quoteWithdrawal`'s reply also says when an Ethereum address is `unused`.
  */
-export type ProtocolVersion = 55
+export type ProtocolVersion = 56
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

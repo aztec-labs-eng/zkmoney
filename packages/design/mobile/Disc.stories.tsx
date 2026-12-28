@@ -25,3 +25,7 @@ export const Warn: Story = { args: { icon: "alert", tone: "warn", size: size.row
 export const Bad: Story = { args: { icon: "alert", tone: "bad", size: size.rowMark } }
 
 export const Good: Story = { args: { icon: "check", tone: "good", size: size.rowMark } }
+
+export const Failed: Story = {
+  args: { icon: "arrow-up-right", tone: "control", size: size.outcomeMark, badge: "failed" },
+}

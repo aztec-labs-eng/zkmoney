@@ -1,0 +1,107 @@
+import { StyleSheet, View } from "react-native"
+import {
+  Button,
+  Callout,
+  type DetailItem,
+  DetailRows,
+  Disc,
+  Sheet,
+  SheetHead,
+  size,
+  space,
+  StatusPill,
+  Text,
+} from "@obsidion/mobile-ds"
+import { copy as activityCopy } from "../../logic/activity/activity.copy"
+import { sentences } from "../../logic/fill/fill"
+import { copy } from "../../logic/outcome/outcome.copy"
+import type { Retry, ShownOutcome } from "../../logic/outcome/outcome"
+import type { Reports } from "../../logic/report/report"
+import { tryAgain } from "../FailureMessage/FailureMessage.copy"
+import { copy as reportCopy } from "../ReportAction/ReportAction.copy"
+import { ReportNote, useReport } from "../ReportAction/ReportAction"
+
+interface Props {
+  shown: ShownOutcome
+  reports: Reports
+  /** Opens the pay sheet or the move sheet again, where `shown` offers Try again. */
+  onRetry(retry: Retry): void
+  /** VoiceOver reads the tile as it appears: the outcome took the place of a sheet on screen. */
+  announce?: boolean
+}
+
+/**
+ * A failed payment's outcome, Paper's M1.4, with Report while the page still holds the failure and
+ * Try again where the payment can run again. It is read-only, so its sheet has no close cross.
+ */
+export function PaymentOutcome({ shown, reports, onRetry, announce }: Props) {
+  const { outcome, failure, retry } = shown
+  const { title, subtitle, amount, facts, tile } = outcome
+  const report = useReport({ failure, title: sentences(tile.title, tile.body), reports })
+  const failed = activityCopy.status.failed
+  const rows: DetailItem[] = [
+    {
+      label: copy.facts.amount,
+      value: (
+        <Text variant="bodyMed" tone="secondary" style={styles.struck}>
+          {amount}
+        </Text>
+      ),
+      spoken: amount,
+    },
+    ...facts,
+    {
+      label: copy.facts.status,
+      value: <StatusPill label={failed} icon="x-bold" tone="failed" />,
+      spoken: failed,
+    },
+  ]
+  return (
+    <>
+      <SheetHead
+        title={title}
+        subtitle={subtitle}
+        mark={<Disc icon={outcome.icon} tone="control" size={size.outcomeMark} badge="failed" />}
+      />
+      <DetailRows rows={rows} />
+      <Callout tone="bad" title={tile.title} body={tile.body} announce={announce}>
+        {report?.note && <ReportNote {...report} />}
+      </Callout>
+      {(report || retry) && (
+        <View style={styles.buttons}>
+          {report && (
+            // Stays once tapped, so Try again keeps its place while the tile says what came of it.
+            <View style={styles.half}>
+              <Button
+                buttonStyle="secondary"
+                title={reportCopy.report}
+                isDisabled={!report.action}
+                onPress={() => report.action?.onPress()}
+              />
+            </View>
+          )}
+          {retry && (
+            <View style={styles.half}>
+              <Button title={tryAgain} onPress={() => onRetry(retry)} />
+            </View>
+          )}
+        </View>
+      )}
+    </>
+  )
+}
+
+/** The outcome in a sheet of its own: that of the failed send Wallet carries, from its row there. */
+export function OutcomeSheet({ onClose, ...props }: Props & { onClose(): void }) {
+  return (
+    <Sheet onClose={onClose}>
+      <PaymentOutcome {...props} />
+    </Sheet>
+  )
+}
+
+const styles = StyleSheet.create({
+  struck: { textDecorationLine: "line-through" },
+  buttons: { flexDirection: "row", gap: space[12] },
+  half: { flex: 1 },
+})
