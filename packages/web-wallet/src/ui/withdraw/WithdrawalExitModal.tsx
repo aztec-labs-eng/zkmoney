@@ -23,6 +23,8 @@ import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { useAnalytics } from "../../lib/analytics"
 import type { DemoMode } from "../../dev/demoFlag"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
+import { AddressLink } from "../parts/AddressLink/AddressLink"
+import { useL1Links } from "../parts/detailRows"
 import { ManualExitSheet } from "./ManualExitSheet"
 import {
   finalizeWalletFor,
@@ -30,7 +32,7 @@ import {
   type FinalizationBuilder,
 } from "@obsidion/wallet-features/flows/withdraw/selfFinalize"
 import { useSession } from "../../session/session"
-import { fmt } from "../../lib/fmt"
+import { fmt, fmtNodes } from "../../lib/fmt"
 import recovery from "@obsidion/wallet-features/withdraw/withdrawalRecovery.copy"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawalExitModal.copy"
 
@@ -58,10 +60,25 @@ export function WithdrawalExitModal({
 }) {
   const analytics = useAnalytics()
   const amount = `${record.amount} ${displayTokenSymbol(record.tokenSymbol)}`
-  const recipient = record.recipientAlias ?? truncateMiddle(record.recipient, 12)
+  const { l1AddressUrl, recipientUrl } = useL1Links()
+  const recipient = (
+    <AddressLink
+      address={record.recipient}
+      label={record.recipientAlias ?? truncateMiddle(record.recipient, 12)}
+      url={recipientUrl(record)}
+    />
+  )
   const { release, viaEscrow } = withdrawalRecipients(record)
   const swap = viaEscrow ? record.swapOutput : undefined
-  const releasedTo = viaEscrow ? truncateMiddle(release, 12) : recipient
+  const releasedTo = viaEscrow ? (
+    <AddressLink
+      address={release}
+      label={truncateMiddle(release, 12)}
+      url={l1AddressUrl(release)}
+    />
+  ) : (
+    recipient
+  )
   const session = useSession()
   const { config } = session.page
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
@@ -90,7 +107,7 @@ export function WithdrawalExitModal({
           {swap && (
             <ConfirmationSheetDetailRow
               label={copy.swappedTo}
-              value={fmt(copy.swappedFor, { swap, recipient })}
+              value={fmtNodes(copy.swappedFor, { swap, recipient })}
             />
           )}
           <ConfirmationSheetDetailRow
@@ -133,7 +150,7 @@ export function WithdrawalExitModal({
       done={
         swap
           ? fmt(copy.releasedToEscrow, { amount, swap })
-          : fmt(recovery.released, { amount, recipient })
+          : fmtNodes(recovery.released, { amount, recipient })
       }
       onClose={onClose}
     />

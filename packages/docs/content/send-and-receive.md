@@ -6,8 +6,7 @@ recipient or amount. [Privacy](/docs/privacy) explains what each party can see.
 
 ## Send to a tag
 
-Pay anyone on zk.money by their [tag](/docs/glossary#tag), like `alice` or `bob`. Its as easy as
-that.
+Pay anyone on zk.money by their [tag](/docs/glossary#tag), like `alice` or `bob`.
 
 1. Select **Send**.
 2. Enter the recipient's tag, the amount and an optional note.
@@ -17,7 +16,7 @@ Your device builds a private proof of the payment (speed depends on device perfo
 recipient sees your tag, the amount and your note. Nobody else does.
 
 Payments are final once settled, so check the recipient before you confirm. Each payment must stay
-below $5,000; see [Limits](/docs/limits).
+below $5,000. See [Limits](/docs/limits).
 
 ## Send with a link
 
@@ -30,7 +29,7 @@ to pay.
 3. Confirm with your passkey, then share the link.
 
 The recipient claims the funds into zk.money and creates an account if they need one. Some links
-also let them withdraw straight to an Ethereum address for a fee; see
+also let them withdraw straight to an Ethereum address for a fee. See
 [Faster withdrawals](/docs/withdraw#faster-withdrawals).
 
 If nobody claims the link, you can take the funds back after it expires.

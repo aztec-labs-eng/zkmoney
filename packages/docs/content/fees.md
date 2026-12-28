@@ -1,14 +1,16 @@
 # Fees
 
-This page lists what zk.money charges for a tag, a deposit and a withdrawal, and when users pay
+This page lists what zk.money charges for a tag, a deposit and a withdrawal, and when you pay
 Ethereum gas.
 
 ## Tag
 
-Claiming a tag you choose costs $3.75, and you'll pay $0.50 in fees to cover registration. The total
-of $4.25 comes out of your first deposit. You can waive the $3.75 tag fee in the sign-up flow if
-you're eligible; see [Get started](/docs/get-started). If your tag claim fee is waived, you'll pay
-$0.50 in fees in your first deposit.
+A random tag is free. Your first deposit pays only $0.50 in fees to cover registration.
+
+Claiming a tag you choose costs $3.75, plus the same $0.50 in fees. The total of $4.25 comes out of
+your first deposit. You can waive the $3.75 in the sign-up flow if you prove you own a wallet from
+the zk.money that closed in 2024, or if one person claims a tag through your invite link. See
+[Get started](/docs/get-started).
 
 ## Deposits
 
@@ -25,7 +27,7 @@ side, and $0.10 to top up the fee-paying contract.
 
 An ETH withdrawal from Investments costs a network fee in ETH, which pays the relayer's Ethereum
 transaction and follows gas prices, plus a 0.00007 ETH protocol fee that tops up the fee-paying
-contract. The withdrawal review shows both.
+contract. zk.money shows both before you confirm.
 
 ## Swaps
 
@@ -36,15 +38,15 @@ every 100 USDC or USDT, it does not go through, and the deposit stays at its add
 
 ## Network fees inside zk.money
 
-No network fees are paid in zk.money today. You get **100 free transactions per day**. A payment, a
-withdrawal, a payment link and a cancel each use one transaction. Setting up a deposit address uses
-the allowance too.
+The Aztec Network fees for your transactions inside zk.money are sponsored, up to 100 transactions
+per day, so you pay none. A payment, a withdrawal, a payment link and a cancel each use one
+transaction. Setting up a deposit address uses the allowance too.
 
 Sponsorship is not guaranteed. It stops while the fee-paying contract is empty, and while the Aztec
 Network's fee is higher than that contract will pay. You cannot pay a network fee out of your
 balance instead, so your transactions wait until sponsorship resumes.
 
-The free fee cover is subject to change in the future. There is no date for when it ends.
+zk.money can change or end sponsorship. There is no set end date.
 
 ## Ethereum gas
 

@@ -15,7 +15,6 @@ import { useLookup, useStore } from "@obsidion/front-core/react"
 import { useOptionalStore } from "@obsidion/wallet-features/flows/useOptionalStore"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import connectIcon from "../../assets/deposit/eth-fill.svg"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { useAnalytics } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
@@ -654,7 +653,7 @@ export function ClaimToL1Modal({
                 </div>
                 <button
                   type="button"
-                  className="zkm-btn-reset zkm-pressable ww-deposit__connect"
+                  className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-connect-wallet"
                   onClick={() => {
                     if (!l1.account) return void l1.connect()
                     setRecipient(l1.account)
@@ -662,7 +661,7 @@ export function ClaimToL1Modal({
                   }}
                 >
                   <span className="ww-deposit__connect-icon">
-                    <img src={connectIcon} alt="" width={24} height={24} />
+                    <Icon name="plugs-connected" size={20} color="var(--ink)" />
                   </span>
                   <span className="ww-deposit__connect-text">
                     <b>{l1.account ? claimCopy.useConnectedWallet : claimCopy.connectWallet}</b>

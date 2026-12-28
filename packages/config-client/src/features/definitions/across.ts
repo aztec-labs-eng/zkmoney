@@ -13,9 +13,10 @@ type NativeToken = { symbol: string; label?: string; native: true; comingSoon?: 
 /**
  * An ERC-20 by `address`, or the chain's gas token by `native`. One strict object, not a union of
  * two: a key a later build adds then fails as an unknown key, which a served document drops,
- * rather than as a union no branch matched, which turns the whole feature off.
+ * rather than as a union no branch matched, which turns the whole feature off. Any symbol reads, so
+ * a build that cannot route an asset skips it rather than turning the feature off.
  */
-const inToken = z
+const token = z
   .strictObject({
     symbol: assetSymbol,
     /** The label shown in place of `symbol`, which still picks the icon and the landing. */
@@ -28,16 +29,6 @@ const inToken = z
     message: "names exactly one of address and native",
   })
   .transform((t) => t as Erc20Token | NativeToken)
-
-/** A bridge-out's route swaps DAI to these on L1 before bridging; nothing else can leave. */
-export const ACROSS_OUT_SYMBOLS = ["USDC", "USDT"] as const
-
-const outToken = z.strictObject({
-  symbol: z.enum(ACROSS_OUT_SYMBOLS),
-  label: tokenLabel.optional(),
-  address: l1Address,
-  comingSoon: z.literal(true).optional(),
-})
 
 const acrossSchema = z.strictObject({
   apiUrl: httpUrl,
@@ -52,9 +43,9 @@ const acrossSchema = z.strictObject({
       etaMinutes: z.int().positive(),
       rpcUrl: httpUrl,
       /** Tokens a wallet on this chain can bridge in. */
-      in: z.array(inToken),
-      /** Tokens a withdrawal can land here. */
-      out: z.array(outToken).optional(),
+      in: z.array(token),
+      /** Tokens a withdrawal can land here. A build offers those it has a route to. */
+      out: z.array(token).optional(),
       /**
        * Across's SpokePool and periphery here: the only contracts a bridge-in call and its
        * approvals may name. Without them the chain quotes nothing.
