@@ -29,7 +29,7 @@ export type Blocked =
   | { kind: "notStarted"; failure?: EngineFailure; trying: boolean }
   /**
    * No page started: the native module refused to start it, or it posted no state in time. Nothing
-   * tries again until the person does. `trying` until the native module takes the new start.
+   * tries again until the person does. `trying` while a new start may still bring a state.
    */
   | { kind: "noPage"; trying: boolean }
   /** The boot can't reach the network. */
@@ -113,7 +113,10 @@ export function blockedFor(
   if (!state && miss) {
     if (miss.refused?.name === WEBVIEW_OUTDATED) return { kind: "webView" }
     if (miss.refused?.name === PAGE_MISSING) return { kind: "build", detail: miss.refused.detail }
-    return { kind: "noPage", trying: miss.at !== launch.tries && launch.took !== launch.tries }
+    // A start the native module took after a refusal loads the page, so it spins until a state or
+    // its own miss comes. After a timeout the page already runs, and a new start reloads nothing.
+    const loading = !!miss.refused || launch.took !== launch.tries
+    return { kind: "noPage", trying: miss.at !== launch.tries && loading }
   }
   const trying = way.boot === "running"
   if (trouble?.kind === "offline") return { kind: "offline", trying }

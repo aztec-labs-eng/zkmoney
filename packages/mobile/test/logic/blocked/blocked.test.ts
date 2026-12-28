@@ -97,6 +97,10 @@ test("a start the native module refused says why: an old WebView, a build fault,
     kind: "noPage",
     trying: false,
   })
+  // Try again after a refusal spins while the page it started loads, until a state or its miss.
+  const again = tookAt({ ...refused("WalletEngineNoWindow"), tries: 1 }, 1)
+  assert.deepEqual(blocked(undefined, again), { kind: "noPage", trying: true })
+  assert.deepEqual(blocked(undefined, missedAt(again, 1)), { kind: "noPage", trying: false })
 })
 
 test("a page that posts no state in time blocks the app, and Try again spins until the native module takes the start", () => {
