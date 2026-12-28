@@ -29,10 +29,10 @@ import {
   type SipaIntent,
 } from "@obsidion/sdk"
 import {
+  anyRelayAwaited,
   balanceMovingNow,
   BROADCAST_WAIT_MS,
   broadcastDeferral,
-  relayAwaited,
   relaysOwed,
   relaysRun,
   requestSipaSweeps,
@@ -270,10 +270,7 @@ async function broadcastSipa(
   const deployAndSweep = isCurrentFactory(sipaFactory, tuple)
   // Without `deployAndSweep`, the first request's batch deploys the address and sweeps one token:
   // the others are asked once it ran, since no second batch can deploy it.
-  const deploying =
-    !deployed &&
-    !deployAndSweep &&
-    (opts.relays ?? []).some((relay) => relayAwaited(relay, ran, now()))
+  const deploying = !deployed && !deployAndSweep && anyRelayAwaited(opts.relays, ran, now())
   if (owed.length === 0 || deploying) return broadcastDeferral(now() + BROADCAST_WAIT_MS, "relay")
   if (!deployed && !("recoveryAddress" in sipaArgs)) {
     await assertFactoryDeploysSipa(publicClient, {

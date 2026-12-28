@@ -13,9 +13,9 @@ import { hasCachedNameClaim, onboard } from "../support/onboarding"
 import { openCreatePaymentLink } from "../support/wallet"
 
 // The paylink rail on the REAL (oxide/asserted) token, end to end, between two onboarded
-// browsers: the creator onboards (on the `registration` rail alone) → funds via the bridge's
-// stored-unclaimed-deposit rail (L1 portal deposit; the browser PXE stores the hint and the first
-// spend claims it lazily IN the same tx) → creates a DIRECT link (ClaimFPC-sponsored, TEE-attested
+// browsers: the creator onboards → funds via the bridge's stored-unclaimed-deposit rail (L1 portal
+// deposit; the browser PXE stores the hint and the first spend claims it lazily IN the same tx) →
+// creates a DIRECT link (ClaimFPC-sponsored, TEE-attested
 // deposit on a counterfactual escrow, single sim, in-browser proof) and CANCELS it inside its
 // grace window (sponsored, sender-authorized refund) → creates a second direct link, which the
 // creator and a separately onboarded recipient both open into Home's claim modal; the recipient

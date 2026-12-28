@@ -48,6 +48,15 @@ export function relayAwaited(
   return !ran(relay.requestId) && !expired && !overdue
 }
 
+/** Whether the wallet still waits for any of `relays` at `now`, in ms. */
+export function anyRelayAwaited(
+  relays: readonly BroadcastRelay[] | undefined,
+  ran: (requestId: Hex) => boolean,
+  now: number,
+): boolean {
+  return (relays ?? []).some((relay) => relayAwaited(relay, ran, now))
+}
+
 /**
  * What a token that an address holds needs at `now`, in ms: a request, as the one after `attempt`
  * unrun ones, or nothing while its request is awaited. `ran` says whether a request has a receipt

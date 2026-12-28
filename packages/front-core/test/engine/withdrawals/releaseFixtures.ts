@@ -135,6 +135,7 @@ export async function releaseRail(
     maxPriorityAztecPerGas: price.maxPriorityAztecPerGas * 4n,
     maxRelayTip: price.relayTip * 2n,
     maxLatencyTip: 400n * 10n ** 18n,
+    maxRelayLifetime: 86_400n,
     ...over,
   }
 }

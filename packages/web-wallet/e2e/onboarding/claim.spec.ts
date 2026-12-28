@@ -18,8 +18,9 @@ import { homeScreen, shownTag } from "../support/wallet"
 // passkey (PRF) → MSK → L2 account → NameClaim through account-service → the revealed
 // registration SIPA is funded on L1 (min deposit + fee) → instant access on the covered
 // quote → the relayer's sweep registers the name and the detection tick settles the
-// identity. The address's first broadcast and its sweep request both ride the `registration`
-// rail, whose gate is the NameClaim. The `registered` rail's subscribe waits for the first
+// identity. The NameClaim opens the `registration` rail, which pays for the address's first
+// broadcast. account-service's receipt for the deposit opens the `registrationSweep` rail, which
+// pays for the request of the sweep. The `registered` rail's subscribe waits for the first
 // sponsored flow, which this spec never reaches. account-service runs in test mode (sandbox);
 // everything else is live. The stage-by-stage on-chain assertions live in `onboard`
 // (support/onboarding.ts).

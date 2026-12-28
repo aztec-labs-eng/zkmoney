@@ -7,7 +7,11 @@
 
 import { sha256 } from "@aztec-labs/foundation/crypto/sha256"
 import { BOOTSTRAP_SIGNATURE_HEADER } from "@obsidion/core/constants"
-import type { DrawnNameResponse, NameClaimResponse } from "@obsidion/core/types"
+import type {
+  DepositReceiptResponse,
+  DrawnNameResponse,
+  NameClaimResponse,
+} from "@obsidion/core/types"
 import type { Hex } from "viem"
 import { WalletError } from "../engine/errors"
 import { within } from "../engine/runtime/runtime"
@@ -513,6 +517,15 @@ export class AccountServiceClient {
    */
   async drawName(ensDomain: string): Promise<DrawnNameResponse> {
     return this.post("/domain/draw", { ensDomain })
+  }
+
+  /**
+   * POST /domain/deposit-receipt — open: the receipt that lets the ClaimFPC pay for `sweep`, the
+   * calldata of a sign-up's `deployAndSweep`. Refused while that call reverts on L1, while another
+   * claim of the name has a receipt, and while the service has no receipt left to give.
+   */
+  async depositReceipt(sweep: Hex): Promise<DepositReceiptResponse> {
+    return this.post("/domain/deposit-receipt", { sweep })
   }
 
   /**

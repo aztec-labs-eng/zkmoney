@@ -24,7 +24,15 @@ import {
   type L1Call,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { zeroAddress, type Address, type Hex, type PublicClient } from "viem"
+import { ISIPAFactoryAbi } from "@obsidion/l1-contracts/artifacts.js"
+import {
+  decodeFunctionData,
+  ExecutionRevertedError,
+  zeroAddress,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem"
 import { claimFpcConfig, fpcArtifact } from "./claimFpcConfig"
 
 export const FPC = AztecAddress.fromStringUnsafe(`0x${"0a".repeat(32)}`)
@@ -36,6 +44,8 @@ export const TX_HASH = `0x${"0c".repeat(32)}`
 const CHAIN_NOW = 2_000_000_000n
 /** The deadline of a request made at `CHAIN_NOW`: the longest the ledger takes. */
 export const RELAY_DEADLINE = 2_000_085_800
+/** The deadline of a sign-up's sweep request made at `CHAIN_NOW`: an hour less the margin. */
+export const SIGN_UP_RELAY_DEADLINE = 2_000_003_000
 /** What the fake L1 answers a quote's reads with: fees in wei, and one AZTEC per ETH. */
 const FEES = { baseFee: 4n, priorityFee: 1n, claimBaseFee: 1n, ethPerFeeAsset: 10n ** 12n }
 
@@ -74,18 +84,22 @@ export function relaySponsor(over: Partial<ClaimSponsorContext> = {}): ClaimSpon
     maxPriorityAztecPerGas: 10n ** 14n,
     maxRelayTip: 250n * 10n ** 18n,
     maxLatencyTip: 0n,
+    maxRelayLifetime: 86_400n,
     ...over,
   }
 }
 
 /**
  * The L1 a batch reads `sipa` on: the tokens it holds, whether it has code, the address its factory
- * predicts, the requests a relayer ran, and the fees a quote reads.
+ * predicts, whether a registration's sweep of it runs, the requests a relayer ran, and the fees a
+ * quote reads.
  */
 export function relayL1(sipa: Address) {
   const l1 = {
     /** The tokens `sipa` holds, lowercase. */
     held: new Set<string>(),
+    /** The held tokens, lowercase, of which it holds too little to register. */
+    short: new Set<string>(),
     /** The ids of the requests a relayer ran. */
     ran: new Set<string>(),
     /** Whether `sipa` has code. */
@@ -95,6 +109,13 @@ export function relayL1(sipa: Address) {
   }
   const client = {
     getCode: async () => (l1.deployed ? "0x6080" : undefined),
+    // The factory's `deployAndSweep`: it reverts unless the token it sweeps pays for the registration.
+    call: async ({ data }: { data: Hex }) => {
+      const token = String(decodeFunctionData({ abi: ISIPAFactoryAbi, data }).args![2])
+      if (!l1.held.has(token.toLowerCase()) || l1.short.has(token.toLowerCase()))
+        throw new ExecutionRevertedError()
+      return { data: "0x" }
+    },
     readContract: async ({ address, functionName }: { address: Address; functionName: string }) =>
       functionName === "balanceOf"
         ? l1.held.has(address.toLowerCase())
@@ -243,6 +264,8 @@ export interface SentRelay {
 export interface SentBatch {
   /** `subscribe` when the batch opens the allowance, else `sponsor`. */
   entrypoint: string
+  /** The rail's gate and what the batch shows it, when the batch subscribes. */
+  gate?: { name: string; args: Record<string, unknown> }
   /** The account whose allowance pays. */
   user: string
   /** What the relay requests take of the allowance, in AZTEC base units. */
@@ -253,6 +276,14 @@ export interface SentBatch {
 }
 
 const RELAY_FORWARDER = /^relay_\d+_fields$/
+
+/** What a `subscribe` on rail `railId` shows its gate: the arguments it carries last. */
+function gateOf(railId: number, { extraHashedArgs }: SentBatchInput["payload"]): SentBatch["gate"] {
+  const name = `_gate_${rails[railId]!.gate.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)}`
+  const abi = fpcArtifact.functions.find((fn) => fn.name === name)
+  if (!abi) throw new Error(`the FPC has no ${name}`)
+  return { name, args: named(abi, extraHashedArgs.at(-1)!.values) }
+}
 
 function relayOf(args: Record<string, unknown>): SentRelay {
   const params = args.params as Record<string, bigint | string>
@@ -289,6 +320,7 @@ export function sentBatch({ payload }: SentBatchInput): SentBatch {
   })
   return {
     entrypoint: entrypoint.name,
+    ...(entrypoint.name === "subscribe" && { gate: gateOf(Number(args.rail_id), payload) }),
     user: String(args.user),
     charge: BigInt(args.charge as bigint),
     calls,

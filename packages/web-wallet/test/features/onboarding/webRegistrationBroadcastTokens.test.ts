@@ -225,7 +225,7 @@ describe("the calls a ticket claim carries for a registration", () => {
   })
 })
 
-describe("the tokens a registration's broadcast sweeps", () => {
+describe("the tokens a registration requests a sweep of", () => {
   it("are the fee token alone on a chain with no swap, whatever else the address holds", async () => {
     const { session } = await signedUp({
       chainId: 31337,

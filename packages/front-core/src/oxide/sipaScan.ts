@@ -119,7 +119,7 @@ import {
   type SIPAPendingSweep,
   type SIPASweep,
 } from "../engine/deposits/sipaDeposits"
-import { relayNeed, SWEEP_OVERDUE_MS } from "../engine/deposits/broadcastRelays"
+import { anyRelayAwaited, relayNeed, SWEEP_OVERDUE_MS } from "../engine/deposits/broadcastRelays"
 import type { Database } from "../engine/store/database"
 
 /**
@@ -2112,10 +2112,11 @@ async function sweepOverdue(
   const job = record.broadcast
   if (job?.state === "landed" && job.relays) {
     const { relays } = job
-    const ran = await run.relaysRun()
-    return sweepableTokens.some(
-      (token) => relayNeed(relays, token, (id) => ran.has(id), run.now) !== undefined,
-    )
+    const receipts = await run.relaysRun()
+    const ran = (id: Hex) => receipts.has(id)
+    // One sweep of a registration's address can land, so one awaited request covers every token.
+    if (job.kind === "registration" && anyRelayAwaited(relays, ran, run.now)) return false
+    return sweepableTokens.some((token) => relayNeed(relays, token, ran, run.now) !== undefined)
   }
   const missing = sweepableTokens.some((token) => uncovered(record, token, deps.tuple))
   const overdue = missing || run.now - record.startTime >= SWEEP_OVERDUE_MS
