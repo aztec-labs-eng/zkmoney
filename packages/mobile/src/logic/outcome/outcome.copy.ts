@@ -44,7 +44,6 @@ export const copy = {
     title: "Paylink not cancelled",
     /** `{when}` is when the paylink was made: `today, 08:12`. */
     subtitle: "Created {when}",
-    standing: "Not claimed",
     tile: "Cancel didn't go through",
     failed: "The paylink still holds {amount}, and anyone with the link can claim it.",
   },

@@ -10,6 +10,7 @@ import {
   SheetHead,
   size,
   space,
+  StatusBadge,
   StatusPill,
   Text,
 } from "@obsidion/mobile-ds"
@@ -40,9 +41,13 @@ interface Props {
 export function PaymentOutcome({ outcome, failure, reports, onRetry, announce }: Props) {
   const { title, subtitle, amount, facts, tile, standing } = outcome
   const report = useReport({ failure, title: sentences(tile.title, tile.body), reports })
-  const pill = standing
-    ? ({ label: standing, icon: "clock", tone: "pending" } as const)
-    : ({ label: activityCopy.status.failed, icon: "x-bold", tone: "failed" } as const)
+  // A paylink a cancel left keeps the badge its row and detail sheet show.
+  const status = standing
+    ? { value: <StatusBadge {...standing} />, spoken: standing.label }
+    : {
+        value: <StatusPill label={activityCopy.status.failed} icon="x-bold" tone="failed" />,
+        spoken: activityCopy.status.failed,
+      }
   const rows: DetailItem[] = [
     standing
       ? [copy.facts.amount, amount]
@@ -56,7 +61,7 @@ export function PaymentOutcome({ outcome, failure, reports, onRetry, announce }:
           spoken: amount,
         },
     ...facts,
-    { label: copy.facts.status, value: <StatusPill {...pill} />, spoken: pill.label },
+    { label: copy.facts.status, ...status },
   ]
   return (
     <>

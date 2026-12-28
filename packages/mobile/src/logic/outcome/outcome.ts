@@ -6,7 +6,14 @@ import type {
   Unsent,
 } from "@obsidion/mobile-engine/protocol"
 import type { IconName } from "@obsidion/mobile-ds"
-import { figure, moveFigure, sheetHead, signedFigure } from "../activity/activity.ts"
+import {
+  figure,
+  moveFigure,
+  sheetHead,
+  sheetStatus,
+  signedFigure,
+  type Badge,
+} from "../activity/activity.ts"
 import { signed } from "../amount/amount.ts"
 import { fill } from "../fill/fill.ts"
 import { decimalAmount, shownAmount } from "../pay/pay.ts"
@@ -22,8 +29,11 @@ export interface Outcome {
   subtitle?: string
   /** Signed for the balance, and struck out unless `standing`: its money never moved. */
   amount: string
-  /** The status of a payment that still stands, in place of Failed: a paylink a cancel left. */
-  standing?: string
+  /**
+   * The status of a payment that still stands, in place of Failed: a paylink a cancel left, as its
+   * row and its detail sheet show it.
+   */
+  standing?: Badge
   /** Between the figure and the status: whom it was for, its message, or when it started. */
   facts: readonly (readonly [label: string, value: string])[]
   tile: { title: string; body: string }
@@ -223,7 +233,7 @@ export const cancelOutcome = (link: ActivityItem, now: number): Outcome => ({
   title: copy.cancel.title,
   subtitle: fill(copy.cancel.subtitle, { when: inLine(link.ts, now) }),
   amount: signedCents(link),
-  standing: copy.cancel.standing,
+  standing: sheetStatus(link),
   facts: [],
   tile: {
     title: copy.cancel.tile,
