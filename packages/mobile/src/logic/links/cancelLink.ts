@@ -1,4 +1,5 @@
-import type { EngineFailure, EngineReply } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, EngineFailure, EngineReply } from "@obsidion/mobile-engine/protocol"
+import { sheetStatus } from "../activity/activity.ts"
 import {
   atNode,
   holdsNext,
@@ -30,7 +31,7 @@ export interface CancelAsked {
 
 /**
  * The cancel sheet's step. Until the node has the cancel, the page's reply says how it ended: the
- * sheet does not follow the link's row, which changes as the page reads the link again. Once the
+ * step does not follow the link's row, which changes as the page reads the link again. Once the
  * node has it, a failed reply can't say the cancel moved nothing, so its Operation says how it ends,
  * as a claim's does. A closed passkey sheet cancels nothing, and Cancel link asks again.
  */
@@ -55,4 +56,18 @@ export function cancelStep(
   }
   if (reply) return { kind: "failed", failure: reply.failure }
   return { kind: "cancelling", beat: sheetBeat(mine) }
+}
+
+/**
+ * A failed cancel as the link's row shows it now: once a claim or another cancel moved the link's
+ * money, the cancel reads as one the link outran, "Already claimed", not as a link that still holds
+ * its money. Not a cancel the page lost, which may still land as this sheet's own refund.
+ */
+export function outrunCancel(step: CancelStep, link: ActivityItem): CancelStep {
+  if (step.kind !== "failed" || step.failure.linkCancel || step.failure.code === "wallet.lost")
+    return step
+  const { tone } = sheetStatus(link)
+  return tone === "paid" || tone === "cancelled"
+    ? { ...step, failure: { ...step.failure, linkCancel: "spent" } }
+    : step
 }
