@@ -1,7 +1,7 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useReducer, useState, useSyncExternalStore } from "react"
 import { Button, Notice, NoteLine, useHaptic } from "@obsidion/mobile-ds"
-import { exactDollars, signed } from "../../logic/amount/amount"
+import { exactDollars, grouped, signed } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { claimStep, type ClaimStep } from "../../logic/links/claimSheet"
@@ -57,7 +57,7 @@ export function ClaimSheet({
     const timer = setInterval(tick, 1000)
     return () => clearInterval(timer)
   }, [waiting])
-  const amount = view?.amount && exactDollars(view.amount.atomic, view.amount.decimals)
+  const amount = view?.amount && grouped(exactDollars(view.amount.atomic, view.amount.decimals))
 
   const claim = async () => {
     const { id } = link
