@@ -18,21 +18,27 @@ import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { usdCents } from "@obsidion/wallet-features/money"
 import { payWayInline, payWayName } from "@obsidion/wallet-features/flows/payDetails/payWays"
-import type { ShareWho, SplitShareRow } from "@obsidion/wallet-features/flows/splits/splitPage"
+import {
+  paidPercent,
+  shareWhoTitle,
+  type ShareWho,
+  type SplitShareRow,
+} from "@obsidion/wallet-features/flows/splits/splitPage"
 import {
   openSplitPageFlow,
   type SplitPageFailure,
 } from "@obsidion/wallet-features/flows/splits/splitPageFlow"
 import { useSplitPage } from "@obsidion/wallet-features/flows/splits/useSplitPage"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
-import { isSavedPayerTag, taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
+import { codeWords, shareLine } from "@obsidion/wallet-features/splits/shareWords"
+import { isSavedPayerTag } from "@obsidion/wallet-features/splits/splitPayer"
 import copy from "@obsidion/wallet-features/splits/SplitScreen/SplitScreen.copy"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { useContactDirectory } from "../../../session/contacts"
 import type { SplitLocationState } from "../../../session/routeStates"
 import { useSession } from "../../../session/session"
 import { BrandLockup } from "../../parts/BrandLockup"
-import { rowTimestamp, shortL1Addr } from "../../parts/format"
+import { rowTimestamp } from "../../parts/format"
 import { useBack, useLinkSharing } from "../../parts/hooks"
 import { StyledQr } from "../../parts/StyledQr"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
@@ -88,49 +94,40 @@ export function SplitScreen() {
     return loaded ? <Navigate to={REQUESTS_PATH} replace /> : panel(copy.untitled, null)
 
   const usd = (atomic: bigint) => usdCents({ atomic, decimals: record.token.decimals })
-  const named = (who: ShareWho) =>
-    "tag" in who
-      ? taggedPayerName(who.tag, contacts)
-      : "name" in who
-      ? who.name
-      : "address" in who
-      ? shortL1Addr(who.address)
-      : copy.someone
-  const line = (first: string | undefined, second: string | undefined) =>
-    first && second ? fmt(copy.line, { first, second }) : first ?? second
-  const tagLine = (who: ShareWho) => ("tag" in who ? fmt(copy.tag, { tag: who.tag }) : undefined)
+  const lineOf = (row: SplitShareRow) =>
+    shareLine({
+      status: row.status,
+      ...(row.via && { via: row.via }),
+      ...("tag" in row.who && { tag: row.who.tag }),
+      ...(row.at !== undefined && { at: rowTimestamp(row.at, today) }),
+      amount: usd(row.amount),
+      ...(row.method && {
+        method: { name: payWayName(row.method), inline: payWayInline(row.method) },
+      }),
+      unsent: s.unsent.includes(row.share),
+      even: view.even,
+    })
   const avatar = (who: ShareWho) =>
     "address" in who || "open" in who ? (
       <IconCircle name="wallet" size={32} glyphSize={16} />
     ) : (
       <GradientInitialAvatar
-        name={named(who)}
+        name={shareWhoTitle(who, contacts)}
         tone={"tag" in who && isSavedPayerTag(who.tag, contacts) ? "friend" : "other"}
         size={32}
       />
     )
 
-  const paidRow = (row: SplitShareRow) => {
-    const at = row.at === undefined ? undefined : rowTimestamp(row.at, today)
-    const how =
-      row.status === "paidOutside"
-        ? line(row.method && payWayName(row.method), copy.confirmedByYou)
-        : row.via === "wallet"
-        ? line(copy.cryptoWallet, at)
-        : line(tagLine(row.who), at)
-    return (
-      <SettingsRow
-        key={row.share}
-        leading={avatar(row.who)}
-        label={named(row.who)}
-        labelSize={14}
-        description={how}
-        trailing={
-          <span className={styles.paid}>{fmt(copy.plus, { amount: usd(row.amount) })}</span>
-        }
-      />
-    )
-  }
+  const paidRow = (row: SplitShareRow) => (
+    <SettingsRow
+      key={row.share}
+      leading={avatar(row.who)}
+      label={shareWhoTitle(row.who, contacts)}
+      labelSize={14}
+      description={lineOf(row)}
+      trailing={<span className={styles.paid}>{fmt(copy.plus, { amount: usd(row.amount) })}</span>}
+    />
+  )
 
   const chip = (title: string, onClick: () => void) => (
     <button
@@ -144,17 +141,6 @@ export function SplitScreen() {
   )
 
   const owingRow = (row: SplitShareRow) => {
-    const { method } = row
-    const description =
-      row.status === "claimed"
-        ? method
-          ? view.even
-            ? fmt(copy.saysPaid, { method: payWayInline(method) })
-            : fmt(copy.saysPaidAmount, { amount: usd(row.amount), method: payWayInline(method) })
-          : copy.saysPaidAnotherWay
-        : s.unsent.includes(row.share)
-        ? copy.notSent
-        : line(tagLine(row.who), copy.hasntPaid)
     const trailing =
       row.status === "claimed" ? (
         chip(copy.confirm, () => flow.openConfirm(row.share))
@@ -167,9 +153,9 @@ export function SplitScreen() {
       <SettingsRow
         key={row.share}
         leading={avatar(row.who)}
-        label={named(row.who)}
+        label={shareWhoTitle(row.who, contacts)}
         labelSize={14}
-        description={description}
+        description={lineOf(row)}
         trailing={trailing}
       />
     )
@@ -177,13 +163,8 @@ export function SplitScreen() {
 
   const hasWays = (record.payDetails?.methods.length ?? 0) > 0
   const each = record.shares[0]?.amountAtomic ?? 0n
-  const eyebrow = view.even ? copy.scanToPayShare : copy.scanToPayYours
-  const howToPay = view.even
-    ? fmt(hasWays ? copy.eachPays : copy.eachPaysNoWays, { each: usd(each) })
-    : hasWays
-    ? copy.ownAmount
-    : copy.ownAmountNoWays
-  const percent = view.owed > 0n ? Number((view.paid * 1000n) / view.owed) / 10 : 0
+  const code = codeWords(view.even ? usd(each) : undefined, hasWays)
+  const percent = paidPercent(view.paid, view.owed)
   const { sheet } = s
   const confirming =
     sheet?.kind === "confirm" ? view.owing.find((row) => row.share === sheet.share) : undefined
@@ -257,10 +238,10 @@ export function SplitScreen() {
             <>
               <QrShareCard
                 code={
-                  s.url && <StyledQr value={s.url} icon={CODE_LOGO} label={eyebrow} size={144} />
+                  s.url && <StyledQr value={s.url} icon={CODE_LOGO} label={code.title} size={144} />
                 }
-                title={eyebrow}
-                body={howToPay}
+                title={code.title}
+                body={code.body}
                 expandLabel={copy.fullScreen}
                 codeLabel={copy.fullScreen}
                 onExpand={() => setFull(true)}
@@ -296,7 +277,7 @@ export function SplitScreen() {
       )}
       {confirming && (
         <ConfirmShareModal
-          name={named(confirming.who)}
+          name={shareWhoTitle(confirming.who, contacts)}
           amount={usd(confirming.amount)}
           method={confirming.method}
           busy={s.busy}
@@ -316,7 +297,7 @@ export function SplitScreen() {
       {full &&
         s.url &&
         createPortal(
-          <div className="ww-receive-full" role="dialog" aria-label={eyebrow}>
+          <div className="ww-receive-full" role="dialog" aria-label={code.title}>
             <div className="ww-receive-full__bar">
               <BrandLockup />
               <TopNavIconButton
@@ -327,9 +308,9 @@ export function SplitScreen() {
               />
             </div>
             <div className="ww-receive__card">
-              <span className="ww-receive__eyebrow">{eyebrow}</span>
+              <span className="ww-receive__eyebrow">{code.title}</span>
               <span className="ww-receive__qr">
-                <StyledQr value={s.url} icon={CODE_LOGO} label={eyebrow} size={236} />
+                <StyledQr value={s.url} icon={CODE_LOGO} label={code.title} size={236} />
               </span>
             </div>
           </div>,

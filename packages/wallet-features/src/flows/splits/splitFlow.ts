@@ -77,6 +77,8 @@ export interface SplitFlow {
   custom(): void
   /** Sets every custom amount back to its even share. */
   even(): void
+  /** Leaves custom amounts for the even split, as the app's Split evenly does. */
+  leaveCustom(): void
   setAmount(place: number, value: string): void
   /** The name the requester goes by on the split's list; an empty one lists their tag. */
   setMyName(name: string): void
@@ -162,6 +164,7 @@ export function openSplitFlow(
     typing: () => dispatch({ type: "typing" }),
     custom: evenAmounts,
     even: evenAmounts,
+    leaveCustom: () => dispatch({ type: "even" }),
     setAmount: (place, value) => dispatch({ type: "amount", place, value }),
     setMine: (value) => dispatch({ type: "mine", value }),
     setMyName: (name) => dispatch({ type: "myName", name }),

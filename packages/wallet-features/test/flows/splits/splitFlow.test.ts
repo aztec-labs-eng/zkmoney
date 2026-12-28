@@ -2,6 +2,7 @@
 import { expect, it } from "vitest"
 import { WalletError } from "@obsidion/front-core/headless"
 import type { CreatedSplit, NewSplit } from "../../../src/flows/splits/splits"
+import { splitFormView } from "../../../src/flows/splits/splitForm"
 import { openSplitFlow, type SplitInputs } from "../../../src/flows/splits/splitFlow"
 
 const USD = 10n ** 6n
@@ -95,6 +96,36 @@ it("starts custom amounts at each one's even share", async () => {
   flow.custom()
   const s = flow.state.get()
   expect([s.mine, ...s.places.map((p) => p.amount)]).toEqual(["62.00", "62.00", "62.00"])
+})
+
+it("leaves custom amounts for the even split, with a place to pay even when all were removed", async () => {
+  const { flow } = flowWith(async () => ({ index: 0, url: "", unsent: [] }))
+  await settled()
+  flow.custom()
+  flow.setAmount(0, "100")
+  flow.remove(0)
+  flow.leaveCustom()
+  const s = flow.state.get()
+  expect(s).toMatchObject({ custom: false, places: [{ payer: { open: true } }] })
+  expect(splitFormView(s)).toMatchObject({ ready: true, each: 93n * USD })
+})
+
+it("lists open places last once it leaves custom amounts, so Fewer takes them away", async () => {
+  const { flow } = flowWith(async () => ({ index: 0, url: "", unsent: [] }))
+  await settled()
+  flow.more()
+  flow.custom()
+  flow.rename(0, "Ada")
+  flow.rename(1, "Ben")
+  flow.rename(0, "")
+  flow.setMyName("Al")
+  flow.leaveCustom()
+  expect(flow.state.get()).toMatchObject({
+    myName: "",
+    places: [{ payer: { name: "Ben" } }, { payer: { open: true } }],
+  })
+  flow.fewer()
+  expect(flow.state.get().places).toMatchObject([{ payer: { name: "Ben" } }])
 })
 
 it("splits custom amounts evenly again and keeps them custom", async () => {

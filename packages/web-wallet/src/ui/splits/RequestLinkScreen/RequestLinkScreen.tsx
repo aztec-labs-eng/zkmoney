@@ -20,17 +20,22 @@ import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { usdCents } from "@obsidion/wallet-features/money"
 import { payWayInline, payWayName } from "@obsidion/wallet-features/flows/payDetails/payWays"
 import { usePayWays } from "@obsidion/wallet-features/flows/payDetails/usePayWays"
-import { requestLinkRow, type ShareWho } from "@obsidion/wallet-features/flows/splits/splitPage"
+import {
+  requestLinkRow,
+  shareWhoTitle,
+  type ShareWho,
+} from "@obsidion/wallet-features/flows/splits/splitPage"
 import { openRequestLinkPageFlow } from "@obsidion/wallet-features/flows/splits/requestLinkPageFlow"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
-import { isSavedPayerTag, taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
+import { shareLine } from "@obsidion/wallet-features/splits/shareWords"
+import { isSavedPayerTag } from "@obsidion/wallet-features/splits/splitPayer"
 import splitCopy from "@obsidion/wallet-features/splits/SplitScreen/SplitScreen.copy"
 import copy from "@obsidion/wallet-features/splits/RequestLinkScreen/RequestLinkScreen.copy"
 import { fmt } from "../../../lib/fmt"
 import { useContactDirectory } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
 import { BrandLockup } from "../../parts/BrandLockup"
-import { rowTimestamp, shortL1Addr } from "../../parts/format"
+import { rowTimestamp } from "../../parts/format"
 import { useBack, useLinkSharing } from "../../parts/hooks"
 import { StyledQr } from "../../parts/StyledQr"
 import { useScreenFlow } from "../../parts/useScreenFlow"
@@ -94,22 +99,24 @@ function RequestLinkPage({ request, back }: { request: PaymentRequest; back: () 
   })
   const decimals = request.tokenDecimals ?? 6
   const usd = (atomic: bigint) => usdCents({ atomic, decimals })
-  const named = (who: ShareWho) =>
-    "tag" in who
-      ? taggedPayerName(who.tag, contacts)
-      : "name" in who
-      ? who.name
-      : "address" in who
-      ? shortL1Addr(who.address)
-      : splitCopy.someone
-  const line = (first: string | undefined, second: string | undefined) =>
-    first && second ? fmt(splitCopy.line, { first, second }) : first ?? second
+  const lineOf = () =>
+    shareLine({
+      status: row.status,
+      ...(row.via && { via: row.via }),
+      ...("tag" in row.who && { tag: row.who.tag }),
+      ...(row.at !== undefined && { at: rowTimestamp(row.at, today) }),
+      amount: usd(row.amount),
+      ...(row.method && {
+        method: { name: payWayName(row.method), inline: payWayInline(row.method) },
+      }),
+      even: anyAmount,
+    })
   const avatar = (who: ShareWho) =>
     "address" in who || "open" in who ? (
       <IconCircle name={"open" in who ? "link" : "wallet"} />
     ) : (
       <GradientInitialAvatar
-        name={named(who)}
+        name={shareWhoTitle(who, contacts)}
         tone={"tag" in who && isSavedPayerTag(who.tag, contacts) ? "friend" : "other"}
         size={40}
       />
@@ -126,20 +133,9 @@ function RequestLinkPage({ request, back }: { request: PaymentRequest; back: () 
   const payerRow = paid ? (
     <SettingsRow
       leading={avatar(row.who)}
-      label={named(row.who)}
+      label={shareWhoTitle(row.who, contacts)}
       labelSize={15}
-      description={
-        row.status === "paidOutside"
-          ? line(row.method && payWayName(row.method), splitCopy.confirmedByYou)
-          : line(
-              row.via === "wallet"
-                ? splitCopy.cryptoWallet
-                : "tag" in row.who
-                ? fmt(splitCopy.tag, { tag: row.who.tag })
-                : undefined,
-              row.at === undefined ? undefined : rowTimestamp(row.at, today),
-            )
-      }
+      description={lineOf()}
       trailing={
         !anyAmount && (
           <span className={styles.paid}>{fmt(splitCopy.plus, { amount: usd(row.amount) })}</span>
@@ -149,18 +145,9 @@ function RequestLinkPage({ request, back }: { request: PaymentRequest; back: () 
   ) : row.status === "claimed" ? (
     <SettingsRow
       leading={avatar(row.who)}
-      label={named(row.who)}
+      label={shareWhoTitle(row.who, contacts)}
       labelSize={15}
-      description={
-        row.method
-          ? anyAmount
-            ? fmt(splitCopy.saysPaid, { method: payWayInline(row.method) })
-            : fmt(splitCopy.saysPaidAmount, {
-                amount: usd(row.amount),
-                method: payWayInline(row.method),
-              })
-          : splitCopy.saysPaidAnotherWay
-      }
+      description={lineOf()}
       trailing={
         !cancelled && (
           <button
@@ -242,7 +229,7 @@ function RequestLinkPage({ request, back }: { request: PaymentRequest; back: () 
       </SecondaryPage>
       {s.confirming && row.status === "claimed" && (
         <ConfirmShareModal
-          name={named(row.who)}
+          name={shareWhoTitle(row.who, contacts)}
           amount={usd(row.amount)}
           method={row.method}
           busy={s.busy}

@@ -14,13 +14,13 @@ import {
   type BankEntry,
 } from "@obsidion/wallet-features/flows/payDetails/bankEntry"
 import {
+  countryOptions,
   draftInCountry,
   type PayWayDraft,
 } from "@obsidion/wallet-features/flows/payDetails/payWays"
 import copy from "@obsidion/wallet-features/payDetails/PayWaysEditor/PayWaysEditor.copy"
 import { AppField, type AppChoice } from "../AppField/AppField"
 import { useDomLayoutEffect } from "../../parts/useDomEffect"
-import { countryOptions } from "./countryOptions"
 import styles from "./PayWayForm.module.css"
 
 /** How a field asks the keyboard and the browser to help: by default, not at all. */
