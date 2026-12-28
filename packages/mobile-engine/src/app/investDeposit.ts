@@ -111,11 +111,11 @@ export function openInvestDeposits(
       page.chain.oxideTuple.read(),
     ])
     const routeTokens = await sipaPoolRouteTokens(page, tuple)
-    // The relayer sweeps only the tokens a broadcast named. One that landed before the table took
-    // another, such as ETH, would leave it at the address.
+    // The relayer sweeps only the tokens a broadcast named. One sent before the table took another,
+    // such as ETH, would leave it at the address. One not sent yet names the table's as it goes.
     const swept = records.filter(
       ({ broadcast }) =>
-        broadcast?.state !== "landed" ||
+        (broadcast?.state !== "landed" && broadcast?.state !== "sent") ||
         routeTokens.every((t) => broadcast.tokens?.includes(t as Address)),
     )
     const now = page.now()

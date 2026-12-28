@@ -183,9 +183,9 @@ function open({
     >[4],
     {},
   )
-  /** The address announced to the relayer, for the tokens `sent` names. */
-  const announce = async (sipaAddress: Address, sent = SENT) => {
-    for (const event of [PROVING, sent, LANDED]) await store.apply(sipaAddress, event)
+  /** The address announced to the relayer, for every token the table takes. */
+  const announce = async (sipaAddress: Address) => {
+    for (const event of [PROVING, SENT, LANDED]) await store.apply(sipaAddress, event)
   }
   /** The page's ask for ETH's address: what the request answered so far. */
   const ask = () => {
@@ -264,10 +264,14 @@ describe("an investing asset's deposit address", () => {
     deposits.close()
   })
 
-  it("announced before the relayer took the asset at it gives way to a new one", async () => {
-    const { deposits, hand, announce, ask } = open()
+  it.each([
+    { state: "landed", rest: [LANDED] },
+    { state: "sent", rest: [] },
+  ])("gives way to a new one when its $state broadcast leaves the asset out", async ({ rest }) => {
+    const { deposits, store, hand, announce, ask } = open()
     await hand(EARLIER)
-    await announce(EARLIER, { type: "broadcastSent", tokens: [WBTC] })
+    const sent: SipaDepositEvent = { type: "broadcastSent", tokens: [WBTC] }
+    for (const event of [PROVING, sent, ...rest]) await store.apply(EARLIER, event)
     ask()
     await settle()
     expect(deposits.view.get()).toBeUndefined()
@@ -320,7 +324,7 @@ describe("an investing asset's deposit address", () => {
       fields: { heldBalances: { [WETH]: String(10n ** 17n) } },
     })
     expect(deposits.view.get()).toMatchObject({ address: NEW, funded: true })
-    expect(deposits.view.get()?.arriving).toMatch(/^0\.0?9/)
+    expect(deposits.view.get()?.arriving).toMatch(/^0\.09/)
     deposits.close()
   })
 
