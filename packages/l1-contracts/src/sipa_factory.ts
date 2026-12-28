@@ -61,7 +61,7 @@ export function encodeDeployAndSweep(args: DeployAndSweepArgs): Hex {
   });
 }
 
-/** The selector of `ISIPAFactory.deployAndSweep`, which the ClaimFPC's registration rail names. */
+/** The selector of `ISIPAFactory.deployAndSweep`, which the ClaimFPC's sign-up rails name. */
 export const DEPLOY_AND_SWEEP_SELECTOR = toFunctionSelector(
   'deployAndSweep(bytes32,bool,address,address,bytes,bytes)',
 );

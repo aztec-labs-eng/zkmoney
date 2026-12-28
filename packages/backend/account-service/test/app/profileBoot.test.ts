@@ -250,37 +250,36 @@ describe("resolveProfileConfig — refusals", () => {
     ).rejects.toThrow(/registrationController/)
   })
 
-  it("carries the manifest's accountFactory, the factory the wallet predicts its OxideAccount against", async () => {
-    const config = await resolveProfileConfig(env(), {
-      fetchImpl: bothDocuments(),
-      readRegistrationController: noController,
-    })
-    expect(config.accountFactory).toBe(MANIFEST_ENTRY.accountFactory)
-  })
-
-  it.each([
-    ["absent", undefined],
-    ["oxide's zero placeholder", `0x${"0".repeat(40)}`],
-  ])("leaves accountFactory unset when the manifest's is %s", async (_label, value) => {
-    const config = await resolveProfileConfig(env(), {
-      fetchImpl: bothDocuments(
-        configProfile(),
-        oxideManifest({ entry: { accountFactory: value } }),
-      ),
-      readRegistrationController: noController,
-    })
-    expect(config.accountFactory).toBeUndefined()
-  })
-
-  it("refuses a malformed non-zero accountFactory rather than predicting against it", async () => {
-    await expect(
-      resolveProfileConfig(env(), {
-        fetchImpl: bothDocuments(
-          configProfile(),
-          oxideManifest({ entry: { accountFactory: "0xnot-an-address" } }),
-        ),
+  describe.each(["accountFactory", "registrationSIPAFactory"] as const)("%s", (factory) => {
+    it("is the manifest's", async () => {
+      const config = await resolveProfileConfig(env(), {
+        fetchImpl: bothDocuments(),
         readRegistrationController: noController,
-      }),
-    ).rejects.toThrow(/accountFactory/)
+      })
+      expect(config[factory]).toBe(MANIFEST_ENTRY[factory])
+    })
+
+    it.each([
+      ["absent", undefined],
+      ["oxide's zero placeholder", `0x${"0".repeat(40)}`],
+    ])("is unset when the manifest's is %s", async (_label, value) => {
+      const config = await resolveProfileConfig(env(), {
+        fetchImpl: bothDocuments(configProfile(), oxideManifest({ entry: { [factory]: value } })),
+        readRegistrationController: noController,
+      })
+      expect(config[factory]).toBeUndefined()
+    })
+
+    it("fails the boot when it is malformed", async () => {
+      await expect(
+        resolveProfileConfig(env(), {
+          fetchImpl: bothDocuments(
+            configProfile(),
+            oxideManifest({ entry: { [factory]: "0xnot-an-address" } }),
+          ),
+          readRegistrationController: noController,
+        }),
+      ).rejects.toThrow(new RegExp(factory))
+    })
   })
 })

@@ -32,6 +32,8 @@ that authorizes an L1 account to claim an oxide `Registry` name, plus the operat
 - ✅ **drawn names** (`src/services/domain/drawnNames.ts`) — `POST /domain/draw` hands a wallet
   with no passkey yet a random tag and the grant that prices it at the earned schedule outside the
   cap. See "Drawn names" below.
+- ✅ **deposit receipts** (`src/depositReceipts/`) — `POST /domain/deposit-receipt` signs what the
+  ClaimFPC needs before it pays for a sign-up's sweep. See "Deposit receipts" below.
 - ✅ **bootstrap-key credential gate** (`src/gating/bootstrapKeyCredential.ts`) — the sole
   `/domain/sign` gate. The wallet's own bootstrap key signs the request preimage directly (a raw
   ECDSA signature recovered with `viem`'s `recoverAddress`); no session mint, no stored key
@@ -98,9 +100,9 @@ the limiter store is down.
 
 ## Flow
 
-Every mutating route is credential-gated: the request carries a bootstrap-key signature over that
-route's service-namespaced preimage, so a signature minted for one operation cannot be spent on
-another. `IS_TEST_MODE=true` makes the gate a pass-through for local dev.
+Every mutating route except `/domain/draw` and `/domain/deposit-receipt` is credential-gated: the
+request carries a bootstrap-key signature over that route's service-namespaced preimage, so a
+signature minted for one operation cannot be spent on another. `IS_TEST_MODE=true` makes the gate a pass-through for local dev.
 
 ```mermaid
 sequenceDiagram
@@ -140,6 +142,27 @@ Load-bearing details:
   thrown before the ledger is touched so no attempt is consumed, bridged through RPC blips by a ~60s
   last-good staleness cache.
 
+## Deposit receipts
+
+A sign-up costs nothing until its deposit is swept, but the sweep's relay request locks AZTEC that all users share. So the ClaimFPC pays for the sweep only with a receipt from this service: an EIP-712 `DepositReceipt(claimNonce, validUntil)` under the NameRegistry's domain, signed by the domain owner and good for one transaction.
+
+`POST /domain/deposit-receipt` takes `{ sweep }`, the calldata of the registration factory's `deployAndSweep`, and answers `{ validUntil, signature }`. It signs only if that call runs on L1 now, which takes a deposit that covers the fee and the minimum, a free name, and an unspent NameClaim this service signed. The route is open: the receipt names the claim's nonce, which binds the wallet's L2 address, so no other wallet can use it.
+
+The depositor can take the deposit back afterwards, so `ACCOUNT_DEPOSIT_RECEIPT_LIMIT` (20) caps the open receipts, and with them what fake sign-ups can lock. `deposit_receipts` counts them:
+
+- A receipt is valid for an hour. The same claim gets the same receipt again while 15 minutes are left.
+- A name has one valid receipt at a time. Each further one waits longer, 0, 1, 3, 7… hours after the last ends, so that one deposit takes at most 6 places.
+- It is open until its name registers, or until `ACCOUNT_DEPOSIT_RECEIPT_HOLD_SECONDS` (two days) after it expires. The service looks for registered names only once the cap is reached.
+- A name that registers closes its newest receipt only: the sweep of an older one never ran, so what it locked stays locked until it is refunded.
+
+| Refusal | Reason | Meaning |
+| --- | --- | --- |
+| 400 | | Not the calldata of a registration sweep |
+| 409 | `sweep_reverts` | No deposit yet, or the name or its claim is spent |
+| 409 | `receipt_held` | The name gets its next receipt after `Retry-After` |
+| 503 | `receipts_full` | The cap is reached |
+| 503 | | L1 or the database did not answer |
+
 ## Reservation lookup
 
 `POST /domain/reservation` answers "which names has this key claimed?" A passkey yields two
@@ -173,7 +196,8 @@ scaling the service out does not multiply the budget by the replica count.
 
 Two ceilings on `/domain/sign`, both keyed on the viewer address (pre-gate — the device keyId is
 caller-supplied and untrusted until the gate verifies it): `onboarding-gated`, 3 names / 10min, and
-`onboarding-requests`, 100 requests / 10min. `/domain/reservation` counts against the second only.
+`onboarding-requests`, 100 requests / 10min. `/domain/reservation` and `/domain/deposit-receipt`
+count against the second only.
 
 The name budget buys distinct names, not requests. A viewer coming back for a name it was already
 charged for — a re-issued claim, a reload, a resumed ceremony — is waved through, so no client can
@@ -237,10 +261,11 @@ outside `IS_TEST_MODE` unless `ALLOW_RAW_KEYS=true` — staging/prod use
 ```
 app.ts                              createApp(config) factory + guarded main()
 src/config.ts                       loadConfig(profile): AccountServiceConfig
-src/profileBoot.ts                  the config-profile + oxide-manifest resolver (chain id, Registry, controller, paylink class ids)
-src/clients.ts                      viem L1 client for the domain signer's chain-time clock
+src/profileBoot.ts                  the config-profile + oxide-manifest resolver (chain id, Registry, controller, factories, paylink class ids)
+src/clients.ts                      viem L1 client and the L1 reads the service signs by
 src/signers/OperatorSigner          KMS-or-privkey domainOwner signer
 src/services/domain/                DomainService: NameClaim + SignedTerms signer
+src/depositReceipts/                the deposit receipt route, its signer and its ledger
 src/gating/bootstrapKeyCredential.ts the sole /domain/sign credential (bootstrap-key signature)
 src/gating/credential.ts            credential gate: preimage binding + subject resolution
 src/gating/rateLimiting.ts          onboarding-gated limiter

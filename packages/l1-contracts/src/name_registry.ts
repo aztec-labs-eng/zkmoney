@@ -54,6 +54,34 @@ export function buildNameClaimTypedData(args: NameClaimTypedDataArgs): NameClaim
   };
 }
 
+const DEPOSIT_RECEIPT_TYPES = {
+  DepositReceipt: [
+    { name: 'claimNonce', type: 'uint256' },
+    { name: 'validUntil', type: 'uint256' },
+  ],
+} as const;
+export type DepositReceiptTypedData = TypedDataDefinition<typeof DEPOSIT_RECEIPT_TYPES, 'DepositReceipt'>;
+
+export type DepositReceiptTypedDataArgs = {
+  chainId: bigint | number;
+  nameRegistry: Address;
+  /// The nonce of the sign-up's NameClaim.
+  claimNonce: bigint;
+  /// L1 time, in seconds.
+  validUntil: bigint;
+};
+
+/// The domain owner signs this once a sign-up's deposit is on L1, so that the ClaimFPC pays for its sweep. No L1
+/// contract reads it: it shares the registry's domain, which the ClaimFPC pins.
+export function buildDepositReceiptTypedData(args: DepositReceiptTypedDataArgs): DepositReceiptTypedData {
+  return {
+    domain: nameRegistryDomain(args.chainId, args.nameRegistry),
+    primaryType: 'DepositReceipt',
+    types: DEPOSIT_RECEIPT_TYPES,
+    message: { claimNonce: args.claimNonce, validUntil: args.validUntil },
+  };
+}
+
 /// The domain owner's authorization for `userAddress` to claim `nameHash`, in the form `claimName` takes.
 export async function signDomainAuth(
   domainOwner: Pick<LocalAccount, 'signTypedData'>,

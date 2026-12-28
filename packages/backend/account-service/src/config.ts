@@ -48,6 +48,11 @@ export interface AccountServiceConfig {
    * against it; unset, that route answers 503 and every other route is unaffected.
    */
   accountFactory?: Address
+  /**
+   * The factory that sweeps sign-up deposits. Unset leaves POST /domain/deposit-receipt unmounted,
+   * and with it no sign-up's sweep is paid for.
+   */
+  registrationSIPAFactory?: Address
   /** The wire domain the resolved manifest pins. Unset where the entry leaves it to the app. */
   ensDomain?: string
   /** The protocol fee a golden ticket's burn pays. Unset where the pinned bridge has none. */
@@ -100,6 +105,17 @@ export interface AccountServiceConfig {
    * deploy compatibility.
    */
   earnedTagMax: number
+
+  /**
+   * Deposit receipts that may be open at once (env ACCOUNT_DEPOSIT_RECEIPT_LIMIT). Each lets one
+   * sign-up's sweep lock up to its ClaimFPC rail's allowance in the relay balance all users share.
+   */
+  depositReceiptLimit: number
+  /**
+   * How long past its validity an unlanded receipt stays open (env
+   * ACCOUNT_DEPOSIT_RECEIPT_HOLD_SECONDS): until what its sweep locked has been refunded.
+   */
+  depositReceiptHoldSeconds: number
 
   /**
    * Keys limiter counters so client identifiers are never stored in the clear. Must be the SAME
@@ -305,6 +321,7 @@ export interface ProfileSuppliedConfig {
   registry: Address
   registrationController?: Address
   accountFactory?: Address
+  registrationSIPAFactory?: Address
   ensDomain?: string
   withdrawalFee?: bigint
   l2Token: string
@@ -438,6 +455,7 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
     registry: profile.registry,
     registrationController,
     accountFactory: profile.accountFactory,
+    registrationSIPAFactory: profile.registrationSIPAFactory,
     ensDomain: profile.ensDomain,
     withdrawalFee: profile.withdrawalFee,
     domainOwnerPrivateKey,
@@ -457,6 +475,8 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
     ticketFee,
     ticketMin,
     earnedTagMax: parseInt(process.env.ACCOUNT_FREE_WAIVER_MAX ?? "0", 10),
+    depositReceiptLimit: parseCountEnv("ACCOUNT_DEPOSIT_RECEIPT_LIMIT", 20),
+    depositReceiptHoldSeconds: parseCountEnv("ACCOUNT_DEPOSIT_RECEIPT_HOLD_SECONDS", 172_800),
     // No default: a shared constant would be no secret at all, and a per-process random value
     // would silently un-share the counters. Only needed outside test mode, where the limiters
     // are pass-throughs and the store is never constructed.
