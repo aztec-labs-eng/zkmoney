@@ -10,9 +10,10 @@ export interface StatusPillProps {
   icon?: IconName
   /**
    * The words' and the icon's color: `warn` for a wait, `bad` for a failure. `pending`, money on its
-   * way, takes an activity row's pending badge colors, its fill included.
+   * way, and `failed`, a payment that didn't go through, take an activity row's badge colors, its
+   * fill included.
    */
-  tone?: "control" | "warn" | "bad" | "pending"
+  tone?: "control" | "warn" | "bad" | "pending" | "failed"
   /** What it says still runs: a spinner leads, in the icon's place. */
   busy?: boolean
 }
@@ -24,12 +25,15 @@ export function StatusPill({ label, icon, tone = "control", busy }: StatusPillPr
   const ink =
     tone === "control"
       ? color.textSecondary
-      : tone === "pending"
-      ? tones.pending.glyph
+      : tone === "pending" || tone === "failed"
+      ? tones[tone].glyph
       : color[tone]
   return (
     <View
-      style={[styles.pill, tone === "pending" && { backgroundColor: tones.pending.fill }]}
+      style={[
+        styles.pill,
+        (tone === "pending" || tone === "failed") && { backgroundColor: tones[tone].fill },
+      ]}
       accessible
       accessibilityLabel={label}
       accessibilityState={{ busy }}

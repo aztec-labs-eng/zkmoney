@@ -6,7 +6,7 @@ import type { WalletState } from "../../../src/logic/engineClient/engineClient.t
 
 const NOW = 1_800_000_000_000
 const page = {
-  protocol: 54,
+  protocol: 55,
   build: "b",
   network: "staging",
   threads: true,

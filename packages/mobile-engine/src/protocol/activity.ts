@@ -13,6 +13,12 @@ export interface Counterparty {
 /** A transaction's own state. */
 export type TxState = "pending" | "success" | "failed"
 
+/**
+ * Set on a failed payment whose money never left the balance, and why: zk.money `closed` before it
+ * went out, or it `failed`. Absent on one whose money left, such as a withdrawal that needs recovery.
+ */
+export type Unsent = "closed" | "failed"
+
 /** One movement of the account's funds, as the activity lists it, in the web wallet's words. */
 export type ActivityItem = {
   id: string
@@ -31,6 +37,8 @@ export type ActivityItem = {
   tx?: { hash: string; url: string }
   /** What the sender wrote on it. */
   note?: string
+  /** The Operation that made a paylink, a withdrawal or a move, which the payment names it by. */
+  operationId?: string
 } & (
   | {
       kind: "transfer"
@@ -38,6 +46,7 @@ export type ActivityItem = {
       counterparty: Counterparty
       /** Why it failed. */
       error?: string
+      unsent?: Unsent
     }
   | {
       kind: "paylink"
@@ -46,6 +55,7 @@ export type ActivityItem = {
       created: boolean
       /** Why it failed. */
       error?: string
+      unsent?: Unsent
       /** The link to share, while whoever holds it can still claim it. */
       url?: string
       /** When its claim window ends, in seconds since 1970. */
@@ -78,6 +88,7 @@ export type ActivityItem = {
       kind: "withdrawal"
       /** `failed` too once a recovery paid the funds back. */
       state: TxState
+      unsent?: Unsent
       address: string
       /** The chain Across carried it to, when not Ethereum. */
       network?: string
