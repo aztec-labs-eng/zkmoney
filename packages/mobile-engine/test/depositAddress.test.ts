@@ -2,9 +2,11 @@
 import { deploymentOfTuples } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  broadcastJobs,
   createSipaDeposits,
   memoryBackend,
   memoryStore,
+  nextBroadcast,
   openDatabase,
   type PendingRegistrationRecord,
   type RegistrationPending,
@@ -29,6 +31,7 @@ const PORTAL: Address = `0x${"a0".repeat(20)}`
 const FACTORY: Address = `0x${"f0".repeat(20)}`
 const TABLE: Address = `0x${"fb".repeat(20)}`
 const NEW = getAddress(`0x${"c1".repeat(20)}`)
+const SECOND = getAddress(`0x${"c4".repeat(20)}`)
 const EARLIER = getAddress(`0x${"c2".repeat(20)}`)
 const SIGN_UP = getAddress(`0x${"c3".repeat(20)}`)
 
@@ -139,8 +142,9 @@ const keepAhead = (store: SipaDeposits, address: Address) =>
   ])
 
 /**
- * The account's deposits. Its next derived address is `NEW`, or with `pooled` it takes the ones the
- * shared pool kept.
+ * The account's deposits. It derives `NEW`, then `SECOND`, or with `pooled` takes the ones the shared
+ * pool kept. Waking the broadcasts starts the next one due. `move` gives its registration another
+ * address.
  */
 function account({
   registration,
@@ -165,8 +169,17 @@ function account({
     startTime: NOW,
     ...registration,
   }
-  const set = <T>(records: readonly T[]) =>
-    memoryStore({ records, loaded: true, failed: false, hydrated: true }).readonly
+  const set = <T>(records: readonly T[]) => ({
+    records,
+    loaded: true,
+    failed: false,
+    hydrated: true,
+  })
+  const asked = (known: typeof record) =>
+    known ? { record: known, terms: null, deposit: undefined, published: true } : null
+  const registrations = memoryStore(set(record ? [record] : []))
+  const registrationAsk = memoryStore(asked(record))
+  const derived = [NEW, SECOND]
   const table = {
     deployment,
     rows: [{ bridge, intents: { deposit: { sweepTip: 1n, beneficiaryFee: 0n } }, txAmountCap: 1n }],
@@ -176,26 +189,28 @@ function account({
     sipaPipeline: { observedAt: memoryStore(NOW).readonly },
     sipaAddresses: {
       async depositAddress() {
-        await hand(store, NEW)
-        return { address: NEW, name: "leo" }
+        const address = derived.shift()!
+        await hand(store, address)
+        return { address, name: "leo" }
       },
     },
     railPending: memoryStore<{ status: "ready"; value: RegistrationPending }>({
       status: "ready",
       value: { pending: "message" },
     }).readonly,
-    wakeBroadcasts: () => {},
+    wakeBroadcasts: () => {
+      const due = nextBroadcast(broadcastJobs(store.view.get().records), NOW)
+      if (due?.state === "queued") void store.apply(due.address, PROVING)
+    },
     wallet: { ready: async () => ({ node: { getL1Constants: async () => GRID } }) },
     identity: memoryStore({
       value: { handle: "leo", address: ME, claimedAt: 1 },
       loaded: true,
       failed: false,
     }).readonly,
-    registrations: { view: set(record ? [record] : []) },
-    withdrawals: { list: set([]) },
-    registrationAsk: memoryStore(
-      record ? { record, terms: null, deposit: undefined, published: true } : null,
-    ).readonly,
+    registrations: { view: registrations.readonly },
+    withdrawals: { list: memoryStore(set([])).readonly },
+    registrationAsk: registrationAsk.readonly,
     owedRegistration: memoryStore(record ? { record, needsCheck: false } : null).readonly,
     page: {
       now: () => NOW,
@@ -223,7 +238,13 @@ function account({
       identity: session.identity,
       wake: async () => {},
     } as unknown as Parameters<typeof createSipaAddresses>[0])
-  return { store, ask: () => openDeposits(session, "leo", ME).address(DAI) }
+  const deposits = openDeposits(session, "leo", ME)
+  const move = (sipaAddress: Address) => {
+    const moved = record && { ...record, sipaAddress }
+    registrations.set(set(moved ? [moved] : []))
+    registrationAsk.set(asked(moved))
+  }
+  return { store, move, ask: () => deposits.address(DAI) }
 }
 const GRID = { l1GenesisTime: 0n, slotDuration: 72 }
 
@@ -252,12 +273,11 @@ describe("a deposit address", () => {
     const { store, ask } = account()
     const seen = follow(ask())
     await settle()
-    expect((await store.get(NEW))?.broadcast?.state).toBe("queued")
-    for (const event of [PROVING, SENT]) {
-      await store.apply(NEW, event)
-      await settle()
-      expect(seen).toEqual({})
-    }
+    expect((await store.get(NEW))?.broadcast?.state).toBe("proving")
+    expect(seen).toEqual({})
+    await store.apply(NEW, SENT)
+    await settle()
+    expect(seen).toEqual({})
     await store.apply(NEW, LANDED)
     await settle()
     expect(seen).toEqual({ address: NEW })
@@ -294,7 +314,6 @@ describe("a deposit address", () => {
     const { store, ask } = account()
     const first = follow(ask())
     await settle()
-    await store.apply(NEW, PROVING)
     await store.apply(NEW, FAILED)
     await settle()
     expect(first).toEqual({ code: "deposit.broadcastDropped" })
@@ -302,8 +321,7 @@ describe("a deposit address", () => {
     const second = follow(ask())
     await settle()
     expect(second).toEqual({})
-    expect((await store.get(NEW))?.broadcast?.retryAt).toBeUndefined()
-    await store.apply(NEW, PROVING)
+    expect((await store.get(NEW))?.broadcast?.state).toBe("proving")
     await store.apply(NEW, SENT)
     await store.apply(NEW, LANDED)
     await settle()
@@ -321,6 +339,15 @@ describe("a deposit address", () => {
       expect(seen).toEqual({ code: "deposit.broadcastFailed" })
     },
   )
+
+  it("never shows once nothing will announce it", async () => {
+    const { store, ask } = account()
+    const seen = follow(ask())
+    await settle()
+    await store.apply(NEW, { type: "broadcastAbandoned" })
+    await settle()
+    expect(seen).toEqual({ code: "deposit.addressUnpublished" })
+  })
 
   it("waits its turn behind a payment, whose end is not known", async () => {
     const { store, ask } = account()
@@ -422,6 +449,35 @@ describe("a sign-up's deposit address", () => {
     await store.apply(SIGN_UP, FAILED)
     await settle()
     expect(seen).toEqual({ code: "deposit.broadcastDropped" })
+  })
+
+  it("shows one an earlier page announced, which owes no broadcast", async () => {
+    const { ask } = account({ registration: { broadcast: true } })
+    const seen = follow(ask())
+    await settle()
+    expect(seen).toEqual({ address: SIGN_UP })
+  })
+
+  it("fails when the registration moves to another address and drops its broadcast", async () => {
+    const { store, ask, move } = account({ registration: {} })
+    await owe(store)
+    const seen = follow(ask())
+    await settle()
+    move(EARLIER)
+    await store.apply(SIGN_UP, { type: "broadcastAbandoned" })
+    await settle()
+    expect(seen).toEqual({ code: "deposit.addressUnpublished" })
+  })
+
+  it("never answers with the address the registration moved to, which nobody announced", async () => {
+    const { store, ask, move } = account({ registration: {} })
+    await owe(store)
+    const seen = follow(ask())
+    await settle()
+    move(EARLIER)
+    await store.apply(SIGN_UP, LANDED)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(seen).toEqual({ code: "timeout" })
   })
 
   it("never shows when nothing will announce it", async () => {
