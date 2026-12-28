@@ -13,6 +13,10 @@ import {
   type SipaDepositFields,
   type SipaDeposits,
 } from "@obsidion/front-core/headless"
+import {
+  createSipaAddresses,
+  sipaPoolDeployment,
+} from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { encodeAbiParameters, getAddress, type Address, type Hex } from "viem"
 import { sepolia } from "viem/chains"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -110,8 +114,37 @@ const REGISTERING: SipaDepositEvent = {
   wait: "registration",
 }
 
-/** The account's deposits, whose next derived address is `NEW`. */
-function account({ registration }: { registration?: Partial<PendingRegistrationRecord> } = {}) {
+/** The address as the pool keeps it: nobody was shown it, and its broadcast is owed. */
+const keepAhead = (store: SipaDeposits, address: Address) =>
+  store.applyAll([
+    [
+      address,
+      {
+        type: "derived",
+        fields: {
+          ...fields(address),
+          slot: {
+            day: Math.floor(NOW / 86_400_000),
+            nonce: 1,
+            deployment: sipaPoolDeployment(TUPLE),
+          },
+        },
+      },
+    ],
+    [
+      address,
+      { type: "broadcastOwed", address, owed: { kind: "pool", source: { type: "slot" } }, at: NOW },
+    ],
+  ])
+
+/**
+ * The account's deposits. Its next derived address is `NEW`, or with `pooled` it takes the ones the
+ * shared pool kept.
+ */
+function account({
+  registration,
+  pooled,
+}: { registration?: Partial<PendingRegistrationRecord>; pooled?: true } = {}) {
   const store = createSipaDeposits({
     db: openDatabase(memoryBackend()),
     account: true,
@@ -133,6 +166,10 @@ function account({ registration }: { registration?: Partial<PendingRegistrationR
   }
   const set = <T>(records: readonly T[]) =>
     memoryStore({ records, loaded: true, failed: false, hydrated: true }).readonly
+  const table = {
+    deployment,
+    rows: [{ bridge, intents: { deposit: { sweepTip: 1n, beneficiaryFee: 0n } }, txAmountCap: 1n }],
+  }
   const session = {
     sipaDeposits: store,
     sipaPipeline: { observedAt: memoryStore(NOW).readonly },
@@ -172,16 +209,19 @@ function account({ registration }: { registration?: Partial<PendingRegistrationR
       chain: {
         oxideTuple: reads(TUPLE),
         oxideDeployment: reads({ deployment, pinned: bridge }),
-        deploymentTable: reads({
-          deployment,
-          rows: [
-            { bridge, intents: { deposit: { sweepTip: 1n, beneficiaryFee: 0n } }, txAmountCap: 1n },
-          ],
-        }),
+        deploymentTable: reads(table),
+        sipaDeploymentTable: () => reads(table),
         tokenMetadata: () => reads({ symbol: "DAI", decimals: 18 }),
       },
     },
   } as unknown as Session
+  if (pooled)
+    session.sipaAddresses = createSipaAddresses({
+      page: session.page,
+      store,
+      identity: session.identity,
+      wake: async () => {},
+    } as unknown as Parameters<typeof createSipaAddresses>[0])
   return { store, ask: () => openDeposits(session, "leo", ME).address(DAI) }
 }
 const GRID = { l1GenesisTime: 0n, slotDuration: 72 }
@@ -284,6 +324,30 @@ describe("a deposit address", () => {
     await store.apply(NEW, LANDED)
     await settle()
     expect(second).toEqual({ address: NEW })
+  })
+})
+
+describe("a deposit address announced ahead", () => {
+  it("shows at once", async () => {
+    const { store, ask } = account({ pooled: true })
+    await keepAhead(store, EARLIER)
+    for (const event of [PROVING, SENT, LANDED]) await store.apply(EARLIER, event)
+    const seen = follow(ask())
+    await settle()
+    expect(seen).toEqual({ address: EARLIER })
+  })
+
+  it("waits for its broadcast while that still runs", async () => {
+    const { store, ask } = account({ pooled: true })
+    await keepAhead(store, EARLIER)
+    await store.apply(EARLIER, PROVING)
+    const seen = follow(ask())
+    await settle()
+    expect(seen).toEqual({})
+    await store.apply(EARLIER, SENT)
+    await store.apply(EARLIER, LANDED)
+    await settle()
+    expect(seen).toEqual({ address: EARLIER })
   })
 })
 
