@@ -26,6 +26,8 @@ export interface BalancePage {
   spoken: string
   /** Absent until it is read: the figure draws as a skeleton. */
   figure?: Figure
+  /** What shows in the figure's place when there is none to load, such as "Not priced yet". */
+  noFigure?: string
   /** A line under the figure, such as the money on its way to Savings. */
   note?: ReactNode
 }
@@ -66,7 +68,7 @@ export function BalanceHead({ hidden, onHide, pager, children }: Props) {
 }
 
 function Head({
-  page: { label, spoken, figure, note },
+  page: { label, spoken, figure, noFigure, note },
   hidden,
   onHide,
 }: {
@@ -78,6 +80,7 @@ function Head({
   const text = figure && dollars(figure.atomic, figure.decimals)
   const parts = text && splitCents(text)
   const incomplete = !!figure && !figure.complete
+  const instead = figure ? undefined : noFigure
   return (
     <View style={styles.head}>
       <View style={styles.label}>
@@ -104,9 +107,9 @@ function Head({
         style={styles.figureBox}
         accessible
         accessibilityLabel={`${spoken}, ${
-          hidden ? copy.hiddenSpoken : text ?? copy.balanceLoading
+          hidden ? copy.hiddenSpoken : text ?? instead ?? copy.balanceLoading
         }`}
-        accessibilityState={{ busy: !figure?.complete }}
+        accessibilityState={{ busy: !figure?.complete && !instead }}
       >
         {hidden ? (
           <GlyphShimmer active={incomplete}>
@@ -115,7 +118,12 @@ function Head({
             </Text>
           </GlyphShimmer>
         ) : (
-          <CrossFade ready={!!parts} placeholder={<BalanceSkeleton />}>
+          <CrossFade ready={!!parts || !!instead} placeholder={<BalanceSkeleton />}>
+            {instead && (
+              <Text variant="title" align="center">
+                {instead}
+              </Text>
+            )}
             {parts && (
               <GlyphShimmer active={incomplete}>
                 <Text variant="heroFit" adjustsFontSizeToFit numberOfLines={1}>

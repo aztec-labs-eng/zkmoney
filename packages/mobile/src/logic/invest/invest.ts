@@ -12,6 +12,19 @@ import { sentences } from "../fill/fill.ts"
 export const investGone = (invest: EngineInvest | undefined, id: string | undefined): boolean =>
   !!invest && (invest.complete || invest.failed) && !invest.lines.some((line) => line.id === id)
 
+/** Why Invest shows no total, and none is loading. */
+export type InvestNoTotal = "unpriced" | "failed"
+
+/**
+ * Why Invest has no total: a held asset's price read failed, or the assets' own read did. Undefined
+ * while there is a total, and while one is still loading.
+ */
+export function investNoTotal(invest: EngineInvest | undefined): InvestNoTotal | undefined {
+  if (!invest || invest.total) return undefined
+  if (invest.lines.some((line) => line.unpriced)) return "unpriced"
+  return invest.failed ? "failed" : undefined
+}
+
 /**
  * What the Invest deposit page shows: the address to copy, then to send to, the deposit on its
  * way, the deposit in Invest, or funds over the most one deposit sends.

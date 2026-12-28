@@ -7,6 +7,7 @@ import { dollars, type Figure } from "../../logic/amount/amount"
 import type { WalletAccount } from "../../logic/engineClient/engineClient"
 import { BalanceHead, ReceiveSend } from "../BalanceHead/BalanceHead"
 import type { BalancePage, BalancePager } from "../BalanceHead/BalanceHead"
+import { copy as investCopy } from "../InvestScreen/InvestScreen.copy"
 import { RowFigure } from "../RowFigure/RowFigure"
 import { copy } from "./AccountsScreen.copy"
 
@@ -116,6 +117,7 @@ export function AccountsScreen({
                 name={copy.invest}
                 note={invest.note}
                 figure={invest.value}
+                noFigure={invest.noValue && investCopy.noTotal[invest.noValue]}
                 hidden={hidden}
                 onPress={onInvest}
               />
@@ -137,6 +139,7 @@ function AccountLine({
   note,
   noteTone = "secondary",
   figure,
+  noFigure,
   hidden,
   onPress,
 }: {
@@ -147,19 +150,21 @@ function AccountLine({
   noteTone?: TextTone
   /** Absent until it is read. */
   figure?: Figure
+  /** What shows in the figure's place when there is none to load, such as "Not priced yet". */
+  noFigure?: string
   hidden: boolean
   /** Without it, the row is not a button and has no chevron. */
   onPress?(): void
 }) {
   const { color } = usePalette()
-  const text = figure && dollars(figure.atomic, figure.decimals)
+  const text = figure ? dollars(figure.atomic, figure.decimals) : noFigure
   const spoken = hidden ? copy.hiddenSpoken : text ?? copy.loading
   const incomplete = !!figure && !figure.complete
   return (
     <Pressable
       accessibilityRole={onPress ? "button" : undefined}
       accessibilityLabel={[name, note, spoken].filter(Boolean).join(", ")}
-      accessibilityState={{ busy: !figure?.complete }}
+      accessibilityState={{ busy: figure ? !figure.complete : !noFigure }}
       disabled={!onPress}
       onPress={onPress}
       style={({ pressed }) => [styles.line, pressed && styles.pressed]}

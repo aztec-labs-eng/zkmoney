@@ -144,3 +144,22 @@ test("Total value adds Invest beside Savings, and keeps the rest while Invest ha
     complete: false,
   })
 })
+
+test("ETH with no price leaves Total value at the rest and settled, and its row says why", () => {
+  const unpriced = investAccount(
+    investing({ total: undefined, lines: [{ ...ETH_LINE, unpriced: true }] }),
+  )
+  assert.deepEqual(unpriced, { noValue: "unpriced", note: "Ether" })
+  const rest = { atomic: "124555", decimals: 2, complete: true }
+  assert.deepEqual(totalValue(WALLET, SAVINGS, unpriced), rest)
+  // The Wallet's own balance can still climb.
+  assert.equal(totalValue({ ...WALLET, complete: false }, SAVINGS, unpriced)?.complete, false)
+  const failed = investAccount(
+    investing({ total: undefined, complete: false, failed: true, lines: [] }),
+  )
+  assert.deepEqual(failed, { noValue: "failed" })
+  assert.deepEqual(totalValue(WALLET, SAVINGS, failed), rest)
+  // A price still being read keeps the total climbing.
+  const reading = investAccount(investing({ total: undefined }))
+  assert.equal(totalValue(WALLET, SAVINGS, reading)?.complete, false)
+})

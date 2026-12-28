@@ -15,6 +15,7 @@ import {
   Text,
   type StackMark,
 } from "@obsidion/mobile-ds"
+import { investNoTotal } from "../../logic/invest/invest"
 import { BalanceHead, type BalancePage, type BalancePager } from "../BalanceHead/BalanceHead"
 import { tryAgain } from "../FailureMessage/FailureMessage.copy"
 import { Holding, InvestButtons } from "../InvestAssetScreen/InvestAssetScreen"
@@ -44,10 +45,12 @@ interface Props {
 
 /** Investments' head: what the account's investing assets are worth together. */
 export function investHead(invest: EngineInvest | undefined): BalancePage {
+  const noTotal = investNoTotal(invest)
   return {
     label: investCopy.title,
     spoken: investCopy.title,
     figure: invest?.total,
+    noFigure: noTotal && copy.noTotal[noTotal],
     note: invest?.lines.length ? (
       <Text variant="caption" tone="secondary">
         {investCopy.caption}

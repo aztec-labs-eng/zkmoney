@@ -7,13 +7,20 @@ import type {
   SipaDeposit,
   SpotAsset,
 } from "@obsidion/front-core/headless"
-import { assetPrices, memoryStore, queries, spotPrices } from "@obsidion/front-core/headless"
+import {
+  assetPrices,
+  defillamaPrices,
+  memoryStore,
+  queries,
+  spotPrices,
+} from "@obsidion/front-core/headless"
 import { createPace } from "@obsidion/core/cadence"
 import type { AssetWords } from "@obsidion/config-client"
 import { describe, expect, it } from "vitest"
 import { getAddress } from "viem"
 import {
   dayChanges,
+  fetchWithin,
   investChart,
   readInvest,
   selectInvestView,
@@ -83,6 +90,34 @@ describe("investChart", () => {
       failed: true,
       move: { direction: "down", percent: "4.18", range: "1D" },
     })
+  })
+})
+
+describe("fetchWithin", () => {
+  /** A source that never answers, and ends only with its request's signal, as `fetch` does. */
+  const silent: typeof fetch = (_input, init) =>
+    new Promise((_, reject) => {
+      const signal = init?.signal
+      signal?.addEventListener("abort", () => reject(signal.reason))
+    })
+
+  it("fails a price the source never answers, so the asset shows as not priced", async () => {
+    const query = queries({
+      pace: createPace(),
+      visible: memoryStore(true).readonly,
+      now: () => Date.now(),
+    })
+    const spotAssets = query("assets", { load: async () => [ETH] })()
+    const source = defillamaPrices("https://prices.test", () => 0, fetchWithin(20, silent))
+    const read = await spotPrices(query, spotAssets, assetPrices(query, source)).read()
+    expect(read).toEqual([{ asset: ETH, failed: true }])
+  })
+
+  it("still ends a request its caller drops", async () => {
+    const caller = new AbortController()
+    const asked = fetchWithin(60_000, silent)("https://prices.test", { signal: caller.signal })
+    caller.abort(new Error("dropped"))
+    await expect(asked).rejects.toThrow("dropped")
   })
 })
 

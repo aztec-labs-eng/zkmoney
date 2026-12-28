@@ -223,7 +223,7 @@ import type { WebXmtpEnv } from "@obsidion/front-core/opfs"
 import type { AssetWords } from "@obsidion/config-client"
 import type { Hex } from "viem"
 import type { EngineBalance } from "../protocol"
-import { dayChanges } from "./invest"
+import { dayChanges, fetchWithin, PRICE_READ_WAIT_MS } from "./invest"
 import { pageMessaging } from "./messaging"
 import { savingsWork } from "./savings"
 import { scanDiscovery } from "./scanDiscovery"
@@ -383,7 +383,7 @@ export function mobilePage(
   const prices = assetPrices(
     query,
     profile.pricesUrl
-      ? defillamaPrices(profile.pricesUrl, now)
+      ? defillamaPrices(profile.pricesUrl, now, fetchWithin(PRICE_READ_WAIT_MS))
       : { price: unpriced, dayChange: unpriced, chart: unpriced },
   )
   const chain = {

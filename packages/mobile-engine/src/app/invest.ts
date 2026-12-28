@@ -52,6 +52,18 @@ import type {
   InvestTimeframe,
 } from "../protocol/invest"
 
+/** How long one price read may take. One with no answer by then fails, and its asset has no price. */
+export const PRICE_READ_WAIT_MS = 10_000
+
+/** `fetchImpl`, whose requests give up after `waitMs`, so a source that never answers has failed. */
+export const fetchWithin =
+  (waitMs: number, fetchImpl: typeof fetch = (...args) => fetch(...args)): typeof fetch =>
+  (input, init) => {
+    const late = AbortSignal.timeout(waitMs)
+    const signal = init?.signal ? AbortSignal.any([init.signal, late]) : late
+    return fetchImpl(input, { ...init, signal })
+  }
+
 /** How often the assets' day changes are read again while the app reads Invest. */
 const DAY_CHANGES_EVERY_MS = 60_000
 
