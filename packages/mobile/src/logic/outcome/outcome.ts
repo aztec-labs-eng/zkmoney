@@ -18,7 +18,7 @@ import {
 } from "../activity/activity.ts"
 import { signed } from "../amount/amount.ts"
 import { fill } from "../fill/fill.ts"
-import { decimalAmount, shownAmount } from "../pay/pay.ts"
+import { decimalAmount, shownAmount, withGas } from "../pay/pay.ts"
 import { listedItem, payeeOf, retryOf, type EnginePayment } from "../payment/payment.ts"
 import type { Send } from "../payment/sends.ts"
 import { rowTime } from "../time/time.ts"
@@ -239,8 +239,10 @@ export function confirmedOutcome(
   now: number,
 ): Outcome | undefined {
   const { params } = request
+  // A withdrawal's ETH for gas would have left the balance beside its amount.
+  const gas = request.method === "withdraw" ? BigInt(request.params.gas ?? "0") : 0n
   const unmoved = {
-    amount: shownAmount(params.amount),
+    amount: shownAmount(withGas(params.amount, gas)),
     unsent: unsentBy(failure),
     when: rowTime(confirmedAt, now),
     note: "note" in params ? params.note : undefined,
@@ -331,7 +333,7 @@ export function outcomeRetry(
     case "withdrawal":
       return item.network
         ? undefined
-        : { kind: "address", address: item.address, amount: dollarsOf(figure(item)) }
+        : { kind: "address", address: item.address, amount: dollarsOf(figure(item)), gas: "0" }
     case "savingsMove": {
       if (item.move === "switch") return undefined
       // A move in pays its fee on top and a move out pays it from what lands, so Savings' figure

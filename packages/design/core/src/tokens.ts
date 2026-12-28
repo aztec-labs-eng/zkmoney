@@ -719,7 +719,7 @@ export const textStyles = {
     size: 14,
     weight: 600,
     leading: 20,
-    note: "a menu's item, and the tab that is on",
+    note: "a menu's item, the tab that is on, and a segment's label",
     platforms: ["native"],
   },
   "app-chip": {

@@ -7,7 +7,7 @@ import type {
   WithdrawArrivalAsk,
   WithdrawCoin,
 } from "@obsidion/mobile-engine/protocol"
-import { decimalText, dollars } from "../amount/amount.ts"
+import { cents as centsOf, decimalText, dollars } from "../amount/amount.ts"
 
 /** Sending funds, or asking for them. */
 export type PayMode = "send" | "request"
@@ -41,6 +41,8 @@ export interface PayForm {
   /** Another chain a withdrawal lands on, and the least that lands there, as its quote names. */
   chainId?: number
   lands?: string
+  /** On Ethereum, DAI base units that land as ETH for gas, on top of the amount. */
+  gas?: string
 }
 
 export const EMPTY_FORM: PayForm = { amount: "", target: "tag", tag: "", note: "" }
@@ -144,19 +146,33 @@ export type PayRequest =
   | Asked<"moveSavings">
 
 /**
- * The price the pay sheet reads for `request`: a withdrawal that arrives as USDC or USDT, while the
- * form shows. That is before a confirm, and again once an attempt failed or its passkey closed.
+ * The price the pay sheet reads for `request`: a withdrawal on Ethereum that arrives as USDC or
+ * USDT, or carries ETH for gas, while the form shows. That is before a confirm, and again once an
+ * attempt failed or its passkey closed.
  */
 export function arrivalAsk(
   request: PayRequest | undefined,
   formShown: boolean,
 ): WithdrawArrivalAsk | undefined {
   if (!formShown || request?.method !== "withdraw") return undefined
-  const { address, amount, coin, chainId, proverTip } = request.params
-  return chainId === undefined && coin && coin !== "DAI"
-    ? { address, amount, coin, ...(proverTip && { proverTip }) }
+  const { address, amount, coin = "DAI", chainId, proverTip, gas } = request.params
+  return chainId === undefined && (coin !== "DAI" || gas)
+    ? { address, amount, coin, ...(proverTip && { proverTip }), ...(gas && { gas }) }
     : undefined
 }
+
+/**
+ * Whether `gas` base units fit beside the typed amount, in `balance` and in the most one withdrawal
+ * burns, `limit`.
+ */
+export function gasFits(text: string, gas: bigint, balance: Balance, limit?: string): boolean {
+  const burn = (atomicAmount(text, balance.decimals) ?? 0n) + gas
+  return burn <= BigInt(balance.atomic) && (limit === undefined || burn <= BigInt(limit))
+}
+
+/** `amount` with a share of ETH for gas added, in DAI base units; a negative one is taken off. */
+export const withGas = (amount: string, gas: bigint): string =>
+  gas === 0n ? amount : decimalText((cents(amount) ?? 0n) + centsOf(String(gas), 18))
 
 /** The request the form makes as it stands, or nothing while it cannot be sent. */
 export function payRequest(
@@ -179,10 +195,13 @@ export function payRequest(
   if (form.target === "address") {
     const { address, fee, coin, chainId, lands } = form
     const bridged = chainId !== undefined
+    // The gas share leaves the balance beside the amount.
+    const gas = form.gas && form.gas !== "0" ? form.gas : undefined
     return address &&
       fee &&
       (!bridged || lands) &&
-      checkAmount(form.amount, { ...balance, atomic: fee }) === "over"
+      checkAmount(form.amount, { ...balance, atomic: fee }) === "over" &&
+      (!gas || gasFits(form.amount, BigInt(gas), balance))
       ? {
           method: "withdraw",
           params: {
@@ -191,6 +210,7 @@ export function payRequest(
             ...(!bridged && coin && coin !== "DAI" && { coin }),
             ...(bridged && { chainId, lands, ...(coin && { coin }) }),
             ...(form.proverTip && form.proverTip !== "0" && { proverTip: form.proverTip }),
+            ...(gas && { gas }),
           },
         }
       : undefined
