@@ -3,18 +3,26 @@ import type * as Haptics from "expo-haptics"
 /**
  * The app's haptics, one meaning each. `success`: something the person asked for is done, or money
  * arrived. `failure`: it failed. `caught`: the scanner locked on a code. `held`: a press and hold
- * registered. `toggleOn` and `toggleOff`: a switch changed, on Android only, since iOS's switch
- * plays its own.
+ * registered. `crossed`: a finger dragging a pick passed onto another choice. `toggleOn` and
+ * `toggleOff`: a switch changed, on Android only, since iOS's switch plays its own.
  */
-export type Haptic = "success" | "failure" | "caught" | "held" | "toggleOn" | "toggleOff"
+export type Haptic =
+  | "success"
+  | "failure"
+  | "caught"
+  | "held"
+  | "crossed"
+  | "toggleOn"
+  | "toggleOff"
 
 /**
  * How a haptic plays: one of UIKit's feedback generators, or one of Android's
- * `HapticFeedbackConstants`, by its name in expo-haptics.
+ * `HapticFeedbackConstants`, by its name in expo-haptics. UIKit's selection generator has one tick.
  */
 export type HapticPlay =
   | { notification: keyof typeof Haptics.NotificationFeedbackType }
   | { impact: keyof typeof Haptics.ImpactFeedbackStyle }
+  | { selection: true }
   | { android: keyof typeof Haptics.AndroidHaptics }
 
 const IOS: Record<Haptic, HapticPlay | undefined> = {
@@ -22,6 +30,7 @@ const IOS: Record<Haptic, HapticPlay | undefined> = {
   failure: { notification: "Error" },
   caught: { impact: "Medium" },
   held: { impact: "Medium" },
+  crossed: { selection: true },
   toggleOn: undefined,
   toggleOff: undefined,
 }
@@ -32,6 +41,7 @@ const ANDROID: Record<Haptic, readonly [keyof typeof Haptics.AndroidHaptics, num
   failure: ["Reject", 30],
   caught: ["Confirm", 30],
   held: ["Long_Press", 3],
+  crossed: ["Segment_Tick", 34],
   toggleOn: ["Toggle_On", 34],
   toggleOff: ["Toggle_Off", 34],
 }

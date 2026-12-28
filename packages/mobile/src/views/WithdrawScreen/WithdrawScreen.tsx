@@ -62,6 +62,7 @@ export function WithdrawScreen({ engine, l1Wallets, onBack, onSend, onL1Wallet }
   // The warning shows unless the page confirms an earlier withdrawal there.
   const firstTime = !(quote?.valid && !quote.firstTime)
   const recipientLabel = l1WalletAt(l1Wallets, address)?.name || shortAddress(address)
+  const freshAddress = quote?.valid && quote.firstTime && quote.unused
 
   return (
     <>
@@ -121,7 +122,12 @@ export function WithdrawScreen({ engine, l1Wallets, onBack, onSend, onL1Wallet }
           <View style={styles.about}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={sentences(copy.send, recipientLabel, copy.field)}
+              accessibilityLabel={sentences(
+                copy.send,
+                recipientLabel,
+                copy.field,
+                freshAddress && copy.fresh,
+              )}
               disabled={!quote?.valid}
               onPress={() => onSend(address)}
               style={({ pressed }) => pressed && styles.pressed}
@@ -136,8 +142,9 @@ export function WithdrawScreen({ engine, l1Wallets, onBack, onSend, onL1Wallet }
                     </Text>
                   </View>
                 </View>
-                <View style={styles.badge}>
+                <View style={styles.badges}>
                   <StatusBadge label={copy.private} tone="paid" icon="shield-check" />
+                  {freshAddress && <StatusBadge label={copy.fresh} tone="cancelled" />}
                 </View>
               </Card>
             </Pressable>
@@ -172,7 +179,7 @@ const styles = StyleSheet.create({
   about: { gap: space[12] },
   card: { gap: space[16] },
   who: { flexDirection: "row", alignItems: "center", gap: space[12] },
-  badge: { alignSelf: "flex-start" },
+  badges: { flexDirection: "row", flexWrap: "wrap", gap: space[8] },
   pressed: { opacity: opacity.pressed },
   // The button sits at the foot of the page, as the redesign's do.
   foot: { flexGrow: 1, justifyContent: "flex-end" },

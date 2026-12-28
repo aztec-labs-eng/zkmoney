@@ -180,7 +180,7 @@ test("Try again repeats a row's payment, where the pay sheet or the move sheet c
     [item("transfer"), { kind: "tag", tag: "leo", amount: "25.00" }],
     [item("transfer", { counterparty: { address: "0x2e" } }), undefined],
     [item("paylink"), { kind: "link", amount: "40.00" }],
-    [item("withdrawal"), { kind: "address", address: ADDRESS, amount: "1200.00" }],
+    [item("withdrawal"), { kind: "address", address: ADDRESS, amount: "1200.00", gas: "0" }],
     [item("withdrawal", { network: "Base" }), undefined],
     [item("in"), { kind: "move", direction: "in", amount: "300.00", vault: "ssr" }],
     [item("out"), { kind: "move", direction: "out", amount: "310.00", vault: "ssr" }],
@@ -220,6 +220,12 @@ test("the pay sheet becomes the outcome of what it confirmed, as its row would o
     confirmedOutcome(send, "@leo", { code: "tx.interrupted" }, NOW)?.tile.body,
     "zk.money closed before this payment went out. Your $25.00 is still in your Wallet.",
   )
+  // A withdrawal's ETH for gas left beside its amount, so the outcome strikes the total, as the
+  // payment notice's outcome does.
+  const withGas = confirmed("withdraw", { address: "0x71C7", gas: "5000000000000000000" })
+  const total = confirmedOutcome(withGas, "0x71C7…976F", { code: "tx.failed" }, NOW)
+  assert.equal(total?.amount, "-$30.00")
+  assert.match(total?.tile.body ?? "", /\$30\.00/)
 })
 
 test("a failed claim's outcome says the money is still in the paylink, from whom when known", () => {
