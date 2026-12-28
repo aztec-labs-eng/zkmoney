@@ -421,14 +421,14 @@ describe('parseManifest', () => {
 
   it('reads the relay and fee contracts of a deployment, and neither where it names none', () => {
     const [ledger, claimFpc, vault] = [`0x${'CD'.repeat(32)}`, `0x${'AB'.repeat(32)}`, PORTAL_A.toLowerCase()];
-    const relay = { relayLedger: ledger, relayVault: vault, relayExecutor: EXECUTOR, relayFunder: OTHER };
-    const fees = { feeAsset: TOKEN, feePool: REGISTRY_B, jar: SIPA_FACTORY_B, thresholdSetter: ACCOUNT_FACTORY_B };
-    const named = entry({ ...relay, fees: { ...fees, fpcBeneficiary: claimFpc, fpcFunderFeePool: PAYOUT_TOKEN } });
+    const relay = { relayLedger: ledger, relayVault: vault, relayExecutor: EXECUTOR };
+    const fees = { feeAsset: TOKEN, jar: SIPA_FACTORY_B, thresholdSetter: ACCOUNT_FACTORY_B };
+    const named = entry({ ...relay, fees: { ...fees, fpcBeneficiary: claimFpc, feeSplitter: REGISTRY_B } });
 
     const [first, second] = manifestOf([named, entry({ portal: PORTAL_B, label: 'v2' })]).deployments;
 
-    expect(first.relay).toEqual({ ledger: ledger.toLowerCase(), vault: PORTAL_A, executor: EXECUTOR, funder: OTHER });
-    expect(first.fees).toEqual({ ...fees, claimFpc: claimFpc.toLowerCase(), fpcFunder: PAYOUT_TOKEN });
+    expect(first.relay).toEqual({ ledger: ledger.toLowerCase(), vault: PORTAL_A, executor: EXECUTOR });
+    expect(first.fees).toEqual({ ...fees, claimFpc: claimFpc.toLowerCase(), feeSplitter: REGISTRY_B });
     expect(second).toMatchObject({ relay: undefined, fees: undefined });
   });
 

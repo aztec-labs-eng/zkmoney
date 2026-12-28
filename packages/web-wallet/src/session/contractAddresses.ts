@@ -67,7 +67,6 @@ const OXIDE_CHAIN = {
   relayVault: "L1",
   relayExecutor: "L1",
   oxideWithdrawer: "L1",
-  relayFunder: "L1",
   certManager: "L1",
   nitroValidator: "L1",
   frozenNotesRefundVerifier: "L1",

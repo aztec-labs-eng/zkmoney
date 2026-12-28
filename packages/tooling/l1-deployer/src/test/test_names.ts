@@ -308,14 +308,12 @@ test('name-core stays on its accounts and owner, and binds the bridge of each ro
 
 test('a new forwarding table starts with its owner as the beneficiary, and a deployed table keeps its first one', () => {
   const f = units();
-  const jar = hex('e', 40);
   const bridges = { dai: {} } as unknown as Parameters<typeof forwardingTableInputs>[4];
   const inputs = (id: string, selected = bridges) =>
-    forwardingTableInputs('v6-staging', id, owner, l2.rollupVersion, selected, f.store, jar);
+    forwardingTableInputs('v6-staging', id, owner, l2.rollupVersion, selected, f.store);
   const created = inputs('ftb-v2');
   assert.equal(created.variables.initialBeneficiary, owner.toLowerCase());
   assert.equal(created.variables.previousBeneficiary, owner.toLowerCase());
-  assert.equal(created.evidence.beneficiary, jar);
   const deployed = f.tableCandidate();
   assert.notEqual(deployed.initialBeneficiary, owner.toLowerCase());
   assert.equal(inputs('ftb-v1').variables.initialBeneficiary, deployed.initialBeneficiary);

@@ -7,8 +7,6 @@ import { bridgesFileUrl, oxideDeployment, readBridgesFile } from '../bridge/brid
 import { entryUnit } from '../composer/compose_deployment.js';
 import { publicReleasePrefix, readPublic } from '../composer/publish_deployment_manifest.js';
 import { readFeatureSeedFile } from '../feature/feature_seed.js';
-import { type FundedFeesSeed, readFundedFeesSeed } from '../fees/fees.js';
-import { readRelaySeed } from '../fees/relay_seed.js';
 import { readForwardingTable, readForwardingTableSeed } from '../forwarding_table/forwarding_table.js';
 import { broadcasterArtifact, parseJson, record, requireValue, run, stringField } from '../lib/commands.js';
 import { deployEnvironment } from '../lib/environment.js';
@@ -46,9 +44,6 @@ export type NightlyInputs = {
   features: Record<string, { project: string; bridges: Record<string, string> }>;
   beneficiaryRow: string;
   sweepFees: SweepFees;
-  fees: FundedFeesSeed;
-  // The RelayVault of the relay seed, which the relay funder deposits in.
-  relayVault: string;
   // The initcode digests of the OperationExecutor and the ForwardingTable, and the Broadcaster's class ID.
   code: { operationExecutor: string; forwardingTable: string; broadcasterClassId: string };
 };
@@ -130,8 +125,7 @@ function appendsTo(
 // - acc: the L1, the name owner, the domain owner and the accounts seed when it adopts contracts.
 // - nc: its accounts and its initial beneficiary, the name owner.
 // - rop: its accounts and the operator.
-// - fee: the L1, the L2, the Portal owner, the ClaimFPC that it funds, the fee asset, the converter, the relay vault
-//   and the pool terms of each funder other than its minimum.
+// - fee: the L1, the L2 and the Portal owner.
 // Two units can stay:
 // - ftb: the current table stays while it has this night's owner, L2 and beneficiary row, this build's initcode gives
 //   its address, and the night only appends to it (appendsTo). Otherwise its digest covers the name owner, the L2, the
@@ -180,8 +174,6 @@ export function planNightlyIds(
     seed: inputs.accountsSeedSha256,
   });
   const nameCoreId = hashedId('nc', { accounts: accountsId, owner });
-  const { minFundableBalance: _minimum, ...terms } = inputs.fees.pool;
-  const { minFundableBalance: _relayMinimum, ...relayTerms } = inputs.fees.relayPool;
 
   const table = { owner, rollupVersion, beneficiaryRow: inputs.beneficiaryRow };
   const live = current?.forwardingTable;
@@ -212,17 +204,7 @@ export function planNightlyIds(
     accountsId,
     nameCoreId,
     operatorId: hashedId('rop', { accounts: accountsId, operator: inputs.operator.toLowerCase() }),
-    feesId: hashedId('fee', {
-      chain,
-      rollupVersion,
-      owner: oxide.portalOwner.toLowerCase(),
-      claimFpc: inputs.fees.claimFpc,
-      feeAsset: inputs.fees.feeAsset,
-      converter: inputs.fees.converter,
-      terms,
-      relayVault: inputs.relayVault.toLowerCase(),
-      relayTerms,
-    }),
+    feesId: hashedId('fee', { chain, rollupVersion, owner: oxide.portalOwner.toLowerCase() }),
     featureIds,
     forwardingTableId: keepsTable
       ? live!.id
@@ -372,8 +354,6 @@ export async function planNightlyIdsCommand(args: string[]): Promise<void> {
     ),
     beneficiaryRow: readForwardingTableSeed(environment, seed('ftb')).seed.beneficiaryRow,
     sweepFees: readNameCoreSeed(environment, seed('nc')).seed.sweepFees,
-    fees: readFundedFeesSeed(environment, seed('fee')).seed,
-    relayVault: readRelaySeed(environment, seed('fee')).seed.vault.address,
     code: {
       operationExecutor: keccak256(initcode(executorArtifact)),
       forwardingTable: keccak256(readArtifact(tableArtifact).bytecode),

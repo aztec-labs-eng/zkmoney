@@ -148,31 +148,9 @@ library Errors {
   error FPCFunder__AlreadyFundedThisBlock();
   error FPCFunder__NothingToDeposit();
   error FPCFunder__FeedWithoutCode();
-  error FPCFunder__ZeroMinimumBalance();
-  error FPCFunder__FeePoolTokenNotFeeAsset(address feePoolToken, address feeAsset);
-  error FPCFunder__RollupNotCanonical();
-  error FPCFunder__RollupStillCanonical();
 
-  error RelayFunder__ZeroApp();
-  error RelayFunder__ZeroMinimumBalance();
-  error RelayFunder__VaultOfAnotherRollup(address vaultRollup, address rollup);
-  error RelayFunder__FeePoolTokenNotFeeAsset(address feePoolToken, address feeAsset);
-  error RelayFunder__BalanceBelowMinimum(uint256 balance, uint256 minimum);
-  error RelayFunder__RollupNotCanonical();
-  error RelayFunder__RollupStillCanonical();
-
-  error FeePool__TokenWithoutCode();
-  error FeePool__ZeroSpender();
-  error FeePool__ActiveUntilNotInFuture(uint64 activeUntil);
-  error FeePool__ZeroPeriod();
-  error FeePool__RefillBelowOneWeiPerSecond(uint192 amountPerPeriod, uint64 period);
-  error FeePool__ZeroIdleTimeout();
-  error FeePool__IdleFromNotBeforeActiveUntil(uint64 idleFrom, uint64 activeUntil);
-  error FeePool__NotALiveSpender(address spender);
-  error FeePool__AmountAboveAvailable(uint256 amount, uint256 available);
-  error FeePool__SpenderNotListed(address spender);
-  error FeePool__SpenderAlreadyListed(address spender);
-  error FeePool__SpenderNotReleasable(address spender);
+  error FeeSplitter__ZeroFpc();
+  error FeeSplitter__RelayBpsTooHigh(uint256 relayBps);
 
   error TokenJarThresholdSetter__FeedWithoutCode();
   error TokenJarThresholdSetter__ZeroTargetUsd();

@@ -10,7 +10,7 @@ import { type RootCommon, bridgeInputs } from '../bridge/prepare_bridge_inputs.j
 import { channelUnit } from '../channel/channel_record.js';
 import type { FeaturePins } from '../feature/feature_pins.js';
 import { featureInputs } from '../feature/prepare_feature_inputs.js';
-import { feesInputs, feesJar, requireFunderTerms } from '../fees/fees.js';
+import { feesInputs } from '../fees/fees.js';
 import { pinnedRelayLedgerClassId, requireRelayLedger } from '../fees/relay_seed.js';
 import { forwardingTableInputs } from '../forwarding_table/forwarding_table.js';
 import { deploymentAztecNode } from '../lib/aztec_node.js';
@@ -200,8 +200,7 @@ export async function rootResources(varFile: string) {
 }
 
 // Selection contains IDs and keys. Bindings contain the bridges file that the run read, the feature and name-core pin
-// results, the address of each forwarding table, the addresses of the fee-jar setter and the FeePool, and the contracts
-// that the config of a ClaimFPC names.
+// results, the address of each forwarding table, and the contracts that the config of a ClaimFPC names.
 export async function rootInputs(selectionValue: unknown, bindingsValue: unknown, bucket: string) {
   const parsed = rootSelection(selectionValue);
   const {
@@ -227,7 +226,6 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
   const file = rootBridgesFile(environment, bindings);
   const root = rootCommonInputs(parsed, file);
   const { common } = root;
-  const { jar } = feesJar(environment, feesId, common);
   const accounts = await accountsInputs(bucket, environment, accountsId);
   const deriveClaimFpc = claimFpcDeriver({
     chainId: common.chainId,
@@ -247,18 +245,7 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
         previousChannel.record.executor.codeHash === operationExecutorCodeHash,
       `L2 and executor code are fixed for channel ${channelId}`,
     );
-  const measuredFees = bindings.fees == null ? undefined : record(bindings.fees, 'fees addresses');
-  const fees = await feesInputs(
-    environment,
-    feesId,
-    common,
-    store,
-    deriveClaimFpc,
-    measuredFees && {
-      thresholdSetter: stringField(measuredFees.thresholdSetter, 'fee-jar setter address', address),
-      feePool: stringField(measuredFees.feePool, 'FeePool address', address),
-    },
-  );
+  const fees = await feesInputs(environment, feesId, common, store, deriveClaimFpc);
   // The root verifies the relay contracts on the L1 only, so the ledger is read on the L2 here.
   await requireRelayLedger(
     deploymentAztecNode(stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL')),
@@ -275,7 +262,6 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
         common.rollupVersion,
         bridges,
         store,
-        jar,
       ),
     ]),
   );
@@ -355,8 +341,8 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
 }
 
 // The address of one contract in each instance of a root module, by module key: the forwarding table, at which
-// name-core reads the rows that its factories need, the fee-jar setter and the FeePool of the fees, which give the
-// jar's releaser, and the contracts of the accounts and the name core that the config of a ClaimFPC names.
+// name-core reads the rows that its factories need, the fee-jar setter, and the contracts of the accounts and the
+// name core that the config of a ClaimFPC names.
 export function moduleContractAddresses(
   spec: ParsedSpec,
   resources: PreparedResource[],
@@ -482,32 +468,18 @@ export async function prepareRootInputs(args: string[]): Promise<void> {
     ({ spec, resources } = await rootResources(vars));
     for (const [key, feature] of Object.entries(prepared.features))
       requireModulePins(spec, resources, feature.project, key, feature.evidence.pins, `feature ${key}`);
-    // The fee jar's releaser was found for the setter and the FeePool that the root deploys.
-    const measured = prepared.evidence.fees.measured;
+    // The setter pins the fee splitter, and the jar's salt comes from the setter.
     requireValue(
-      prepared.evidence.fees.releaser !== null &&
-        measured !== null &&
-        measured.thresholdSetter.toLowerCase() === moduleContractAddresses(spec, resources, 'fees', 'feeJarThresholdSetter').main &&
-        measured.feePool.toLowerCase() === moduleContractAddresses(spec, resources, 'fees', 'feePool').main,
-      "the fee jar's releaser was found for other addresses than the root deploys",
+      prepared.evidence.fees.thresholdSetter ===
+        moduleContractAddresses(spec, resources, 'fees', 'feeJarThresholdSetter').main,
+      'the fee jar was found for another setter than the root deploys',
     );
-    // So was the ClaimFPC that the FPC funders pay.
     requireValue(
       isDeepStrictEqual(
         prepared.evidence.externalBindings.claimFpc,
         rootClaimFpcContracts(spec, resources, prepared.evidence.accounts, prepared.fees.relay.ledger),
       ),
-      'the FPC funders pay a ClaimFPC whose config names other contracts than the root deploys',
-    );
-    // The root leaves a funder that the FeePool lists as it is, so a seed with other terms for it stops here.
-    requireFunderTerms(
-      prepared.fees,
-      {
-        feePool: measured.feePool,
-        fpcFunderFeePool: moduleContractAddresses(spec, resources, 'fees', 'fpcFunderFeePool').main!,
-        relayFunderFeePool: moduleContractAddresses(spec, resources, 'fees', 'relayFunderFeePool').main!,
-      },
-      l1Rpc(),
+      'the fees fund a ClaimFPC whose config names other contracts than the root deploys',
     );
     requireModulePins(
       spec,

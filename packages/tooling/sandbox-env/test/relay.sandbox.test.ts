@@ -5,7 +5,9 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
+import { FeeJuiceContract } from "@aztec-labs/aztec.js/protocol"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
 import {
@@ -21,22 +23,22 @@ import {
   getRelayLedgerArtifact,
 } from "@obsidion/contracts"
 import { oxideManifestEntries } from "@obsidion/core/oxide"
-import {
-  FPCFunderFeePoolAbi,
-  FeePoolAbi,
-  RelayFunderFeePoolAbi,
-} from "@obsidion/l1-contracts/artifacts.js"
+import { FeeSplitterAbi } from "@obsidion/l1-contracts/artifacts.js"
 import {
   buildRelayParams,
   identifyRelayRequest,
   priceRelay,
   readRelayQuote,
   relayDeadline,
+  waitForSandboxL1ToL2Message,
 } from "@obsidion/sdk"
+import { PORTAL_CONSTANT_SECRET } from "@oxide/oxide-lib/oxide_constants.gen.js"
 import {
   createPublicClient,
   encodeFunctionData,
   http,
+  parseAbi,
+  parseEventLogs,
   toHex,
   zeroAddress,
   type Address,
@@ -44,13 +46,21 @@ import {
 import { foundry } from "viem/chains"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { readServed, servedProfileUrl } from "../scripts/holdings/served"
-import { depositRelayBalance } from "../scripts/lib/sandboxRelay"
+import {
+  creditRelayBalance,
+  depositRelayBalance,
+  feeAssetTokens,
+  mined,
+} from "../scripts/lib/sandboxRelay"
 import { fundedDepositorKey } from "../scripts/lib/sandboxTokenDeposit"
 import { createAztecDeploymentWallet } from "../scripts/sandboxDeploymentWallet"
 
 /** The gas limit the suite asks for a sweep of the mock sweeper. */
 const SWEEP_GAS_LIMIT = 100_000n
 const RELAY_WAIT = { timeout: 120_000, interval: 1_000 }
+const FEE_JUICE_PORTAL_ABI = parseAbi([
+  "event DepositToAztecPublic(bytes32 indexed to, uint256 amount, bytes32 secretHash, bytes32 key, uint256 index)",
+])
 
 /** A field the stack must serve. */
 function named<T>(value: T | undefined, field: string): T {
@@ -66,13 +76,12 @@ const relayLedger = named(tuple.relayLedger, "relayLedger")
 const relayVault = named(tuple.relayVault, "relayVault") as Address
 const relayExecutor = named(tuple.relayExecutor, "relayExecutor") as Address
 const oxideWithdrawer = named(tuple.oxideWithdrawer, "oxideWithdrawer") as Address
-const relayFunder = named(tuple.relayFunder, "relayFunder") as Address
 // The deployment's fees, which the l1-observer and the L2 deployer read off the manifest.
 const manifest: unknown = await (await fetch(served.oxide.manifestUrl)).json()
 const fees = named(
   oxideManifestEntries(manifest).find(
     (entry) => lower(String(entry.portal)) === lower(served.main.portal),
-  )?.fees as Record<"fpcBeneficiary" | "feeAsset" | "feePool" | "fpcFunderFeePool", Address>,
+  )?.fees as Record<"fpcBeneficiary" | "feeAsset" | "feeSplitter", Address>,
   "fees",
 )
 const claimFpc = named(served.contracts.contracts.claimFpc?.address, "ClaimFPC")
@@ -93,6 +102,18 @@ async function relayBalanceOf(app: AztecAddress): Promise<bigint> {
     .simulate({ from: deployer().from.getAddress() })
   return BigInt(result as bigint)
 }
+
+/** The fee juice that `owner` holds. */
+async function feeJuiceOf(owner: AztecAddress): Promise<bigint> {
+  const { result } = await FeeJuiceContract.withWallet(deployer().wallet)
+    .methods.balance_of_public(owner)
+    .simulate({ from: deployer().from.getAddress() })
+  return BigInt(result as bigint)
+}
+
+/** An L1 account of its own, with ETH for gas. */
+const fundedL1Client = async () =>
+  createExtendedL1Client([served.l1RpcUrl], await fundedDepositorKey(served.l1RpcUrl), foundry)
 
 beforeAll(async () => {
   l2 = await createAztecDeploymentWallet(node, { dataDirectory: join(stateDir, "pxe") })
@@ -141,38 +162,61 @@ describe("aztec-relay on the sandbox", () => {
     })
   })
 
-  it("lists both funders on the FeePool, each paying the wallet's ClaimFPC", async () => {
-    const pool = { address: fees.feePool, abi: FeePoolAbi } as const
-    const fpcFunder = { address: fees.fpcFunderFeePool, abi: FPCFunderFeePoolAbi } as const
-    const funder = { address: relayFunder, abi: RelayFunderFeePoolAbi } as const
+  it("names a FeeSplitter that pays the wallet's ClaimFPC through the vault", async () => {
+    const feeSplitter = { address: fees.feeSplitter, abi: FeeSplitterAbi } as const
     expect({
-      token: lower(await l1.readContract({ ...pool, functionName: "TOKEN" })),
-      fpcFunderListed: await l1.readContract({
-        ...pool,
-        functionName: "isListed",
-        args: [fees.fpcFunderFeePool],
-      }),
-      relayFunderListed: await l1.readContract({
-        ...pool,
-        functionName: "isListed",
-        args: [relayFunder],
-      }),
-      fpcFunderPool: lower(await l1.readContract({ ...fpcFunder, functionName: "FEE_POOL" })),
-      fpcFunderPays: lower(await l1.readContract({ ...fpcFunder, functionName: "L2_BENEFICIARY" })),
-      relayFunderPool: lower(await l1.readContract({ ...funder, functionName: "FEE_POOL" })),
-      relayFunderVault: lower(await l1.readContract({ ...funder, functionName: "RELAY_VAULT" })),
-      relayFunderPays: lower(await l1.readContract({ ...funder, functionName: "APP" })),
+      feeAsset: lower(await l1.readContract({ ...feeSplitter, functionName: "FEE_ASSET" })),
+      vault: lower(await l1.readContract({ ...feeSplitter, functionName: "RELAY_VAULT" })),
+      fpc: lower(await l1.readContract({ ...feeSplitter, functionName: "FPC" })),
     }).toEqual({
-      token: lower(fees.feeAsset),
-      fpcFunderListed: true,
-      relayFunderListed: true,
-      fpcFunderPool: lower(fees.feePool),
-      fpcFunderPays: lower(claimFpc),
-      relayFunderPool: lower(fees.feePool),
-      relayFunderVault: lower(relayVault),
-      relayFunderPays: lower(claimFpc),
+      feeAsset: lower(fees.feeAsset),
+      vault: lower(relayVault),
+      fpc: lower(claimFpc),
     })
     expect(lower(fees.fpcBeneficiary)).toBe(lower(claimFpc))
+  })
+
+  it("splits the FeeSplitter's AZTEC into the ClaimFPC's relay balance and fee juice", async () => {
+    const { wallet, from, paymentMethod } = deployer()
+    const fpc = AztecAddress.fromStringUnsafe(claimFpc)
+    const client = await fundedL1Client()
+    const feeSplitter = { address: fees.feeSplitter, abi: FeeSplitterAbi } as const
+    const tokens = await feeAssetTokens(client, node)
+    await tokens.mint(fees.feeSplitter)
+    const held = await tokens.getL1TokenBalance(fees.feeSplitter)
+    const relayAmount =
+      (held * (await l1.readContract({ ...feeSplitter, functionName: "RELAY_BPS" }))) / 10_000n
+    const before = { relay: await relayBalanceOf(fpc), feeJuice: await feeJuiceOf(fpc) }
+
+    const receipt = await mined(
+      client,
+      await client.writeContract({ ...feeSplitter, functionName: "split" }),
+    )
+    expect(await tokens.getL1TokenBalance(fees.feeSplitter)).toBe(0n)
+
+    // Each deposit reaches the ClaimFPC only once its message is consumed on the L2.
+    const sender = { from: from.getAddress(), fee: { paymentMethod } }
+    await creditRelayBalance({
+      node,
+      nodeUrl: served.nodeUrl,
+      l2: { wallet, from, paymentMethod },
+      relay: { relayLedger },
+      receipt,
+    })
+    const [deposit] = parseEventLogs({ abi: FEE_JUICE_PORTAL_ABI, logs: receipt.logs })
+    const { amount, key, index } = named(deposit, "fee juice deposit").args
+    await waitForSandboxL1ToL2Message(node, Fr.fromHexString(key), {
+      timeoutSeconds: 5 * 60,
+      nodeUrl: served.nodeUrl,
+    })
+    await FeeJuiceContract.withWallet(wallet)
+      .methods.claim(fpc, amount, new Fr(PORTAL_CONSTANT_SECRET), index)
+      .send(sender)
+
+    expect({
+      relay: (await relayBalanceOf(fpc)) - before.relay,
+      feeJuice: (await feeJuiceOf(fpc)) - before.feeJuice,
+    }).toEqual({ relay: relayAmount, feeJuice: held - relayAmount })
   })
 
   it("holds a relay balance for the wallet's ClaimFPC", async () => {
@@ -182,11 +226,7 @@ describe("aztec-relay on the sandbox", () => {
   it("runs a relay request made on the ledger, and the RelayExecutor records its receipt", async () => {
     const { wallet, from, paymentMethod } = deployer()
     const app = from.getAddress()
-    const client = createExtendedL1Client(
-      [served.l1RpcUrl],
-      await fundedDepositorKey(served.l1RpcUrl),
-      foundry,
-    )
+    const client = await fundedL1Client()
     const deployed = await client.waitForTransactionReceipt({
       hash: await client.deployContract({ abi: MockSweeperAbi, bytecode: MockSweeperBytecode }),
     })

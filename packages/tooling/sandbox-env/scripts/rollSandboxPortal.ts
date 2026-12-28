@@ -6,7 +6,7 @@
  *
  * Adopts shared L1 (token / registry / accounts) from the pinned entry of the live sandbox
  * manifest, deploys a fresh per-generation stack (TeeRegistry, portal factory, portal, l2Token,
- * broadcaster, forwarding table, SIPA factories, FeePool and funders, resolver), appends B to
+ * broadcaster, forwarding table, SIPA factories, FeeSplitter, resolver), appends B to
  * `deployments[]`, which moves the sandbox pin to B, snapshots A alone as sandbox.historic.json,
  * registers the live mock enclave on B's TeeRegistry and deploys B's ClaimFPC. Does NOT restart
  * mock-oxide-tee (its keys stay registered on A's TeeRegistry).

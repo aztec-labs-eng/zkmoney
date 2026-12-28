@@ -37,8 +37,6 @@ module "l1_observer" {
   check_failure_count           = 2
   relay_balance_low_tokens      = 2800
   fee_juice_low_tokens          = 1200
-  fee_pool_low_tokens           = 25000
-  funder_ending_seconds         = 1209600
   relay_request_stuck_seconds   = 3600
   permissions_boundary_arn      = var.permissions_boundary_arn
 }

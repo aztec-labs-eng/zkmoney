@@ -17,21 +17,18 @@ import {
   AZTEC,
   FEE_ASSET,
   FEE_JAR,
-  FEE_POOL,
-  FPC_FUNDER_FEE_POOL,
+  FEE_SPLITTER,
   FakeRelayL1,
   FakeRelayNode,
   OPEN,
   OTHER_APP,
   RELAYER,
-  RELAY_FUNDER,
   VAULT,
   memoryStore,
   relayEntry,
   requestIdOf,
   requestParams,
   requestTx,
-  spender,
 } from './test_fixtures.js';
 import {
   MANIFEST_URL,
@@ -58,20 +55,14 @@ interface Fixture {
   store: ReturnType<typeof memoryStore<RelayState>>;
 }
 
-/** A deployment that relays, with a funded ClaimFPC, a FeePool that serves both funders, and a connected node. */
+/** A deployment that relays, with a funded ClaimFPC, a FeeSplitter that holds fees, and a connected node. */
 async function fixture(entries = [relayEntry()]): Promise<Fixture> {
   const node = new FakeRelayNode(10, 1_990);
   await node.setBalances(APP, { relay: 2_800n * AZTEC, feeJuice: 1_200n * AZTEC });
   const l1 = new FakeRelayL1();
   l1.tokens.set(USDC, { symbol: 'USDC', decimals: 6 });
   l1.remainders.set(APP, 40n * AZTEC);
-  l1.feePool.balance = 130_000n * AZTEC;
-  l1.feePool.spenders = [
-    spender(FPC_FUNDER_FEE_POOL, { activeUntil: BigInt(NOW) + 1_000n, lastPulledAt: BigInt(NOW) }),
-    spender(RELAY_FUNDER, { activeUntil: BigInt(NOW) + 2_000n, lastPulledAt: BigInt(NOW) }),
-  ];
-  l1.feePool.available.set(FPC_FUNDER_FEE_POOL, 600n * AZTEC);
-  l1.feePool.available.set(RELAY_FUNDER, 150n * AZTEC);
+  l1.feeSplitterBalance = 300n * AZTEC;
   const manifest = manifestOf(entries);
   const nodes: NodesByLabel = new Map(manifest.deployments.map(deployment => [deployment.label, node.asNode()]));
   return { node, l1, manifest, nodes, store: memoryStore(emptyRelayState) };
@@ -95,14 +86,10 @@ function request(app = APP) {
 
 const FUNDING = {
   vaultRemainder: 40,
-  feePoolBalance: 130_000,
-  funders: [
-    { funder: 'fee_juice', available: 600, timeLeftSeconds: 1_000 },
-    { funder: 'relay', available: 150, timeLeftSeconds: 2_000 },
-  ],
+  feeSplitterBalance: 300,
 };
 const BALANCES = { relay: 2_800, feeJuice: 1_200 };
-const NO_FEES = { jar: [{ symbol: 'DAI', amount: 0 }], feePool: 0, feeAssetPerUsd: 130 };
+const NO_FEES = { jar: [{ symbol: 'DAI', amount: 0 }], feeSplitter: 0, feeAssetPerUsd: 130 };
 const NO_REQUESTS = {
   requested: 0,
   run: 0,
@@ -147,7 +134,7 @@ describe('updateRelay', () => {
                 { symbol: 'DAI', amount: 0 },
                 { symbol: 'USDC', amount: 0 },
               ],
-              feePool: 0,
+              feeSplitter: 0,
               feeAssetPerUsd: 130,
             },
           },
@@ -168,7 +155,7 @@ describe('updateRelay', () => {
     test.l1.transfers.push(
       { token: TOKEN, to: FEE_JAR, value: 30n * AZTEC, blockNumber: 102n },
       { token: USDC, to: FEE_JAR, value: 2_500_000n, blockNumber: 102n },
-      { token: FEE_ASSET, to: FEE_POOL, value: 12n * AZTEC, blockNumber: 104n },
+      { token: FEE_ASSET, to: FEE_SPLITTER, value: 12n * AZTEC, blockNumber: 104n },
     );
     test.l1.finalized = { number: 105n, timestamp: 2_060n };
 
@@ -182,7 +169,7 @@ describe('updateRelay', () => {
           { symbol: 'DAI', amount: 30 },
           { symbol: 'USDC', amount: 2.5 },
         ],
-        feePool: 12,
+        feeSplitter: 12,
       },
     });
   });
@@ -260,7 +247,7 @@ describe('updateRelay', () => {
     expect(value.get('v1')?.requests).toMatchObject({ pending: 0, locked: 0 });
     expect(parseRelayState(test.store.saved!, 'saved')).toMatchObject({
       ledgers: { [relayEntry().relayLedger as string]: { cursor: 10, requests: [] } },
-      inflows: { [FEE_JAR.toLowerCase()]: { cursor: '100' }, [FEE_POOL.toLowerCase()]: { cursor: '100' } },
+      inflows: { [FEE_JAR.toLowerCase()]: { cursor: '100' }, [FEE_SPLITTER.toLowerCase()]: { cursor: '100' } },
     });
   });
 
@@ -276,14 +263,14 @@ describe('updateRelay', () => {
 
   it.each([
     [
-      'a relay deployment without its funder and its fee jar',
-      [relayEntry({ relayFunder: undefined, fees: { ...FEES, jar: undefined } })],
-      'label v1 names a relay deployment without relayFunder, fees.jar',
+      'a relay deployment without its executor and its fee jar',
+      [relayEntry({ relayExecutor: undefined, fees: { ...FEES, jar: undefined } })],
+      'label v1 names a relay deployment without relayExecutor, fees.jar',
     ],
     [
       'a relay deployment without fee contracts',
       [relayEntry({ fees: undefined })],
-      'label v1 names a relay deployment without fees.fpcBeneficiary, fees.feeAsset, fees.feePool, fees.fpcFunderFeePool, fees.jar, fees.thresholdSetter',
+      'label v1 names a relay deployment without fees.fpcBeneficiary, fees.feeAsset, fees.feeSplitter, fees.jar, fees.thresholdSetter',
     ],
   ])('fails a label that names %s, and reports the other label', async (_name, [broken], message) => {
     const test = await fixture([broken, relayEntry({ label: 'v2', portal: OTHER_PORTAL })]);

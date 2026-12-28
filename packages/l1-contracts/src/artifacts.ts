@@ -50,9 +50,7 @@ export { MockCatchingOperationAbi, MockCatchingOperationBytecode } from './abis/
 export { MockOncePerBlockOperationAbi, MockOncePerBlockOperationBytecode } from './abis/MockOncePerBlockOperation.js';
 export { FPCFunderTestnetAbi, FPCFunderTestnetBytecode } from './abis/FPCFunderTestnet.js';
 export { FPCFunderDAIAbi, FPCFunderDAIBytecode } from './abis/FPCFunderDAI.js';
-export { FPCFunderFeePoolAbi, FPCFunderFeePoolBytecode } from './abis/FPCFunderFeePool.js';
-export { RelayFunderFeePoolAbi, RelayFunderFeePoolBytecode } from './abis/RelayFunderFeePool.js';
-export { FeePoolAbi, FeePoolBytecode } from './abis/FeePool.js';
+export { FeeSplitterAbi, FeeSplitterBytecode } from './abis/FeeSplitter.js';
 export { MockSwapRouterAbi, MockSwapRouterBytecode } from './abis/MockSwapRouter.js';
 export { MockCurve3PoolAbi, MockCurve3PoolBytecode } from './abis/MockCurve3Pool.js';
 export { MockWETH9Abi, MockWETH9Bytecode } from './abis/MockWETH9.js';

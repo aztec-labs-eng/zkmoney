@@ -251,7 +251,7 @@ resource "aws_cloudwatch_metric_alarm" "withdrawals_unclaimed" {
 # The balance alarms take the MIN over the labels, and each stays active until someone funds the balance.
 resource "aws_cloudwatch_metric_alarm" "relay_balance_low" {
   alarm_name        = "zkmoney-l1-observer-relay-balance-low-${var.target}"
-  alarm_description = "The ClaimFPC of a label holds less than ${var.relay_balance_low_tokens} AZTEC in the relay ledger. The ledger debits the max cost of each relay request from this balance, so a sponsored transaction that asks for a relay fails once it runs out. First, call depositAsRelayBalance() on the relay funder (relayFunder in the manifest), then consume the credit message with credit on the L2 ledger. Then return the remainder in the vault, which the dashboard shows, with pushRemainder() on the vault and credit on the ledger. If the funder pulls nothing, check on the dashboard what it can pull and what the FeePool holds."
+  alarm_description = "The ClaimFPC of a label holds less than ${var.relay_balance_low_tokens} AZTEC in the relay ledger. The ledger debits the max cost of each relay request from this balance, so a sponsored transaction that asks for a relay fails once it runs out. First, call split() on the fee splitter (fees.feeSplitter in the manifest), then consume the credit message with credit on the L2 ledger. Then return the remainder in the vault, which the dashboard shows, with pushRemainder() on the vault and credit on the ledger. If the fee splitter holds too little, which the dashboard shows, convert the fee jar or deposit AZTEC for the ClaimFPC in the vault."
 
   comparison_operator = "LessThanThreshold"
   threshold           = var.relay_balance_low_tokens
@@ -272,7 +272,7 @@ resource "aws_cloudwatch_metric_alarm" "relay_balance_low" {
 
 resource "aws_cloudwatch_metric_alarm" "fee_juice_low" {
   alarm_name        = "zkmoney-l1-observer-fee-juice-low-${var.target}"
-  alarm_description = "The ClaimFPC of a label holds less than ${var.fee_juice_low_tokens} AZTEC of fee juice. It pays the L2 fee of every sponsored transaction from this balance, so they fail once it runs out. First, call depositAsFeeJuice() on the FPC funder (fees.fpcFunderFeePool in the manifest), then claim the deposit on L2 with refuel on the ClaimFPC. If the funder pulls nothing, check on the dashboard what it can pull and what the FeePool holds."
+  alarm_description = "The ClaimFPC of a label holds less than ${var.fee_juice_low_tokens} AZTEC of fee juice. It pays the L2 fee of every sponsored transaction from this balance, so they fail once it runs out. First, call split() on the fee splitter (fees.feeSplitter in the manifest), then claim the deposit on L2 with refuel on the ClaimFPC. If the fee splitter holds too little, which the dashboard shows, convert the fee jar or bridge fee juice to the ClaimFPC."
 
   comparison_operator = "LessThanThreshold"
   threshold           = var.fee_juice_low_tokens
@@ -282,50 +282,6 @@ resource "aws_cloudwatch_metric_alarm" "fee_juice_low" {
   metric_query {
     id          = "balance"
     expression  = format(local.relay_queries.fee_juice, "MIN")
-    period      = 300
-    return_data = true
-  }
-
-  alarm_actions = local.observer_alarm_actions
-  ok_actions    = local.observer_alarm_actions
-  tags          = var.tags
-}
-
-resource "aws_cloudwatch_metric_alarm" "fee_pool_low" {
-  alarm_name        = "zkmoney-l1-observer-fee-pool-low-${var.target}"
-  alarm_description = "The FeePool of a label holds less than ${var.fee_pool_low_tokens} AZTEC. Both funders of the ClaimFPC pull from it, so its fee juice and its relay balance stop being refilled once it is empty. Convert the fee jar's balance to AZTEC in the FeePool, or deposit AZTEC into the FeePool. The dashboard compares the relay cost with the fees that come in."
-
-  comparison_operator = "LessThanThreshold"
-  threshold           = var.fee_pool_low_tokens
-  evaluation_periods  = 1
-  treat_missing_data  = "ignore"
-
-  metric_query {
-    id          = "balance"
-    expression  = format(local.relay_queries.fee_pool, "MIN")
-    period      = 300
-    return_data = true
-  }
-
-  alarm_actions = local.observer_alarm_actions
-  ok_actions    = local.observer_alarm_actions
-  tags          = var.tags
-}
-
-# The query takes the MIN over the labels and the two funders. The reading is zero for a funder that the pool does not
-# list, so a funder that was never appended, or was released, also fires.
-resource "aws_cloudwatch_metric_alarm" "funder_ending" {
-  alarm_name        = "zkmoney-l1-observer-funder-ending-${var.target}"
-  alarm_description = "The FeePool stops serving a funder of a ClaimFPC in less than ${var.funder_ending_seconds} seconds: its activeUntil is near, it has not pulled for almost its idle timeout, or the pool does not list it. The dashboard names the funder: fee_juice pays the fee juice and relay pays the relay balance. A funder that the pool stops serving pulls nothing, and that balance of the ClaimFPC then only falls. If the term ends, the FeePool owner appends a new term for the funder after the current one ends. If the funder is idle, call its deposit function so that it pulls."
-
-  comparison_operator = "LessThanThreshold"
-  threshold           = var.funder_ending_seconds
-  evaluation_periods  = 1
-  treat_missing_data  = "ignore"
-
-  metric_query {
-    id          = "time_left"
-    expression  = format(local.relay_queries.funder_time_left, "MIN")
     period      = 300
     return_data = true
   }

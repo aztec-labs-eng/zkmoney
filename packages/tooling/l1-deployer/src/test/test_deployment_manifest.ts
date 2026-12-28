@@ -21,7 +21,6 @@ import {
   dependsOn,
   featureSeed,
   feesCandidate,
-  feesCandidateWithoutRelay,
   hex,
   memoryStore,
   portal,
@@ -166,7 +165,7 @@ function bridgesFile(bridge: BridgeReceipt): BridgesFile {
   return { url: bridge.bridgesFile.url, sha256: bridge.bridgesFile.sha256, bytes: Buffer.from('{}'), value };
 }
 
-test('an app entry names the relay deployment of its fees and their relay funder, beside the channel', () => {
+test('an app entry names the relay deployment of its fees, beside the channel', () => {
   const f = units();
   const bridge = readBridge(f.store, f.bridge.ref);
   const { requires } = resolveOperator(f.store, f.accountsRef, f.nameCoreRef, f.tableRef, f.channelRef);
@@ -197,13 +196,12 @@ test('an app entry names the relay deployment of its fees and their relay funder
   const at = '2026-12-01T00:00:00.000Z';
   const meta = { gitSha: 'a'.repeat(40), deployedAt: at, updatedAt: at };
   const published = buildEntry(records, { warnings: [] }, meta) as unknown as Json;
-  const relay = ['relayLedger', 'relayVault', 'relayExecutor', 'oxideWithdrawer', 'relayFunder'];
+  const relay = ['relayLedger', 'relayVault', 'relayExecutor', 'oxideWithdrawer'];
   assert.deepEqual(Object.fromEntries(relay.map(name => [name, published[name]])), {
     relayLedger: relaySeed.ledger,
     relayVault: relaySeed.vault.address,
     relayExecutor: relaySeed.executor.address,
     oxideWithdrawer: relaySeed.oxideWithdrawer.address,
-    relayFunder: records.fees!.contracts.relayFunderFeePool!.address,
   });
   // A wallet that sweeps through the OperationExecutor reads the channel's contracts.
   assert.equal(published.operationExecutor, records.channel!.executor.address);
@@ -223,12 +221,4 @@ test('an app entry names the relay deployment of its fees and their relay funder
     () => parseRequest('dep-v1', 'oxide-app', unfunded, 'v6-staging'),
     /oxide-app takes the row bridges, .* an operator and fees/,
   );
-  // Fees that have no relay funder name no relay deployment.
-  const withoutRelay = f.store.addRecord(feesUnit, 'fee-v2', feesCandidateWithoutRelay(bridge.claimFpc!.beneficiary));
-  const stale = resolveRecords(
-    parseRequest('dep-v1', 'oxide-app', { ...refs, fees: withoutRelay }, 'v6-staging'),
-    f.store,
-    { bridgesFile: () => bridgesFile(bridge) },
-  );
-  assert.throws(() => buildEntry(stale, { warnings: [] }, meta), /fees fee-v2 have no relay funder/);
 });

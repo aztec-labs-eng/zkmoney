@@ -33,7 +33,6 @@ function manifest(overrides = {}) {
         relayVault: "0x00000000000000000000000000000000000000a4",
         relayExecutor: RELAY_EXECUTOR,
         oxideWithdrawer: "0x00000000000000000000000000000000000000a6",
-        relayFunder: "0x00000000000000000000000000000000000000a7",
         enclaveUrl: "https://enclave.example/rpc",
         rollupVersion: "2934756905",
         chainId: "1",
@@ -100,7 +99,6 @@ test("loadOxideManifestTuple reads the relay contracts, which an earlier mainnet
   assert.equal(tuple.relayExecutor, RELAY_EXECUTOR)
   assert.equal(tuple.relayVault, "0x00000000000000000000000000000000000000a4")
   assert.equal(tuple.oxideWithdrawer, "0x00000000000000000000000000000000000000a6")
-  assert.equal(tuple.relayFunder, "0x00000000000000000000000000000000000000a7")
   // No Broadcaster: the wallet sends nothing through one.
   assert.equal(tuple.l2Broadcaster, undefined)
 
@@ -109,7 +107,6 @@ test("loadOxideManifestTuple reads the relay contracts, which an earlier mainnet
     relayVault: undefined,
     relayExecutor: undefined,
     oxideWithdrawer: undefined,
-    relayFunder: undefined,
   })
   assert.equal(earlier.portal, PORTAL)
   assert.equal(earlier.relayLedger, undefined)
@@ -205,7 +202,7 @@ test("loadOxideManifestTuple reads the deployment's fee jar, and refuses a zero 
     })
   }
   const JAR = "0x65b63f30380bccb1b9ba8594e71dcb32a2a0b8f8"
-  assert.equal((await load({ jar: JAR, feePool: FORWARDING_TABLE })).feeJar, JAR)
+  assert.equal((await load({ jar: JAR, feeSplitter: FORWARDING_TABLE })).feeJar, JAR)
   assert.equal((await load(undefined)).feeJar, undefined)
   await assert.rejects(load({ jar: `0x${"0".repeat(40)}` }), /fees\.jar/)
 })

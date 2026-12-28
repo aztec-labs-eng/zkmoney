@@ -39,12 +39,6 @@ library RelayGasLimits {
   uint64 internal constant RECORD_UPDATE_FIRST_WRITE = 690_000;
   uint64 internal constant RECORD_UPDATE_OVERWRITE = 690_000;
 
-  /// `FPCFunderFeePool.depositAsFeeJuice()`.
-  uint64 internal constant FPC_FUNDING = 175_000;
-
-  /// `RelayFunderFeePool.depositAsRelayBalance()`.
-  uint64 internal constant RELAY_FUNDING = 170_000;
-
   /// `OxideWithdrawer.withdraw()`, by the payout the user's payload builds. A move into or out of the steakUSDC
   /// vault walks the vault's market queues, so its gas moves when the vault's curator changes them.
   uint64 internal constant WITHDRAWAL_DAI = 255_000;

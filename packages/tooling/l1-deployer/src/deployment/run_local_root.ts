@@ -11,7 +11,7 @@ import { type ClaimFpcSeed, parseClaimFpcSeed } from '../bridge/claim_fpc_seed.j
 import { type ClaimFpcContracts, type DeriveClaimFpc, claimFpcDeriver } from '../bridge/derive_claim_fpc_address.js';
 import { type RootCommon, bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
 import { withPinFork } from '../feature/feature_pins.js';
-import { feesInputs, feesJar } from '../fees/fees.js';
+import { feesInputs } from '../fees/fees.js';
 import { type RelaySeed, parseRelaySeed, relaySeedFile } from '../fees/relay_seed.js';
 import { forwardingTableInputs } from '../forwarding_table/forwarding_table.js';
 import { deploymentAztecNode } from '../lib/aztec_node.js';
@@ -194,19 +194,8 @@ function writeLocalEnvironment(
   });
 }
 
-// The terms of each local funder: 100,000 AZTEC a day above a minimum of 1,000, a reserve of 100,000 and a year of
-// idle time, until 2100.
-const localPoolTerms = {
-  minFundableBalance: '1000000000000000000000',
-  amountPerPeriod: '100000000000000000000000',
-  period: '86400',
-  idleTimeout: '31536000',
-  activeUntil: '4102444800',
-  reserve: '100000000000000000000000',
-};
-
-// The local fees: they pool the rollup's fee asset and fund the local ClaimFPC and its relay balance. The stand-in jar
-// factory creates their jar, and the setter reads the local ETH/USD feed with the release value of v6-dev.
+// The local fees fund the local ClaimFPC, with the ratio and the release value of v6-dev. The stand-in jar factory
+// creates their jar, and the setter reads the local ETH/USD feed.
 function writeLocalFees(
   directory: string,
   id: string,
@@ -224,8 +213,7 @@ function writeLocalFees(
     rollupVersion,
     claimFpc,
     feeAsset,
-    pool: localPoolTerms,
-    relayPool: localPoolTerms,
+    relayBps: template.relayBps,
     converter: {
       factoryAddress: factory.address,
       factoryCodeHash: factory.codeHash,
@@ -242,7 +230,7 @@ function writeLocalFees(
 // every bridge, and a name core. LOCAL_RELAY_JSON is a relay seed: it names aztec-relay's contracts on that L1 and its
 // ledger on the L2. The root verifies the L1 contracts, and the run does not read the ledger, so the L2 can deploy it
 // later. LOCAL_CLAIM_FPC_JSON is a ClaimFPC seed. The holder of its domainOwnerPubKey is the NameRegistry's domain owner,
-// and the funders pay the ClaimFPC, which the L2 deploys later. The first Anvil account deploys the contracts and owns
+// and the fees fund the ClaimFPC, which the L2 deploys later. The first Anvil account deploys the contracts and owns
 // them, as in Oxide's local run. ETH_RPC_URL and AZTEC_NODE_URL default to the ports of `aztec start --local-network`.
 // It uses no AWS account, no catalog and no Etherplan backend. A run again with the same files on the same chain deploys
 // nothing new. It writes the local environment it derived and root.ethpvars to OUTPUT_DIR, and local-root.json with the
@@ -353,7 +341,6 @@ export async function runLocalRoot(args: string[]): Promise<void> {
     portalOwner: owner,
   };
   const store = emptyStore();
-  const { jar } = feesJar(environment, ids.fees, common);
   // The transaction cap of Oxide's local bridges: that of the v6-prod bridges, for a token with 18 decimals.
   const txAmountCap = '5166000000000000000000';
   const gadgets: BridgeGadgets = {
@@ -394,13 +381,12 @@ export async function runLocalRoot(args: string[]): Promise<void> {
   const head = run('git', ['rev-parse', 'HEAD']).stdout.trim();
   const domainOwner = publicKeyToAddress(claimFpc.domainOwnerPubKey as Hex);
   const accounts = await accountsInputsFor(store, environment, ids.accounts, owner, domainOwner, head);
-  // A first spec measures the addresses that inputs of the root depend on: the jar's releaser depends on the setter and
-  // the FeePool, and the ClaimFPC's address on the contracts that its config names.
+  // A first spec measures the contracts that the config of the ClaimFPC names, which its address depends on.
   const deriverWith = (contracts: ClaimFpcContracts | undefined) =>
     claimFpcDeriver({ chainId: common.chainId, domainOwner, contracts });
   const unmeasured = deriverWith(undefined);
   const unmeasuredBridges = await inputsOfBridges(unmeasured);
-  const unmeasuredFees = await feesInputs(environment, ids.fees, common, store, unmeasured, undefined);
+  const unmeasuredFees = await feesInputs(environment, ids.fees, common, store, unmeasured);
   const table = forwardingTableInputs(
     environment,
     ids.forwardingTable,
@@ -408,7 +394,6 @@ export async function runLocalRoot(args: string[]): Promise<void> {
     rollupVersion,
     unmeasuredBridges,
     store,
-    jar,
   );
   const rootVariables = (
     bridges: Awaited<ReturnType<typeof inputsOfBridges>>,
@@ -452,10 +437,7 @@ export async function runLocalRoot(args: string[]): Promise<void> {
   const claimFpcContracts = rootClaimFpcContracts(unpinned.spec, unpinned.resources, accounts, relay.ledger);
   const deriveClaimFpc = deriverWith(claimFpcContracts);
   const bridges = await inputsOfBridges(deriveClaimFpc);
-  const fees = await feesInputs(environment, ids.fees, common, store, deriveClaimFpc, {
-    thresholdSetter: moduleContractAddresses(unpinned.spec, unpinned.resources, 'fees', 'feeJarThresholdSetter').main!,
-    feePool: moduleContractAddresses(unpinned.spec, unpinned.resources, 'fees', 'feePool').main!,
-  });
+  const fees = await feesInputs(environment, ids.fees, common, store, deriveClaimFpc);
   const rootPins = await withPinFork(rpc, fork => measureRootPins(unpinned.spec, unpinned.resources, owner, fork));
   const names = await nameCoreInputs(environment, ids.nameCore, 'main', accounts, table, bridges, store, {
     pins: rootPins.nameCores.main ?? {},
@@ -466,7 +448,7 @@ export async function runLocalRoot(args: string[]): Promise<void> {
   const { spec, resources } = await rootResources(vars);
   requireValue(
     isDeepStrictEqual(rootClaimFpcContracts(spec, resources, accounts, relay.ledger), claimFpcContracts),
-    'the FPC funders pay a ClaimFPC whose config names other contracts than the root deploys',
+    'the fees fund a ClaimFPC whose config names other contracts than the root deploys',
   );
 
   // The local workspace has no backend; its state stays in etherplan/deployment/.etherplan/<workspace>.

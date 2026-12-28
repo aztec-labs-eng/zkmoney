@@ -1,12 +1,12 @@
-import { type Plan, createSchedule, graph, loadProject } from 'etherplan';
+import { loadProject } from 'etherplan';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { requireRootPlan } from '../deployment/check_root_plan.js';
 import { oxideRoot, root } from '../lib/commands.js';
+import { create2Salt } from '../lib/l1_artifact.js';
 
 type Json = Record<string, unknown>;
 type RootIds = { ids: string[]; contracts: Record<string, { salt?: unknown; saltDerivation?: unknown; args?: unknown }> };
@@ -138,16 +138,16 @@ test('the NameRegistry points at the controller only after the whitelist and the
   assert.ok(after.includes('call:module2_13_forwardingRow_k11_row2abcdef0_configure'));
 });
 
-test('the forwarding table pays the jar of the fees, which pays the FeePool', async () => {
+test('the forwarding table pays the jar of the fees, which pays the fee splitter', async () => {
   const main = path.join(root, 'etherplan/deployment/main.ethp');
   const id = (name: string) => resourceId('fees', 'main', name);
   const fees = (inputs.fees as Record<string, Json>).main!;
-  const feePool = { ref: `contracts.${id('feePool')}.address` };
+  const feeSplitter = { ref: `contracts.${id('feeSplitter')}.address` };
   const spec = await loadRoot(main);
   const call = spec.calls.find(item => item.id === id('deployFeeJar'));
   assert.deepEqual(call?.args, [
     { ref: `externals.${id('feeAsset')}.address` },
-    feePool,
+    feeSplitter,
     (2n ** 256n - 1n).toString(),
     '0x000000000000000000000000000000000000dEaD',
     { ref: `contracts.${id('feeJarThresholdSetter')}.address` },
@@ -157,7 +157,7 @@ test('the forwarding table pays the jar of the fees, which pays the FeePool', as
   assert.deepEqual(call?.before, { absent: true });
   assert.deepEqual(spec.contracts.find(item => item.id === id('feeJarThresholdSetter'))?.args?.slice(2), [
     { ref: `externals.${id('ethUsdFeed')}.address` },
-    feePool,
+    feeSplitter,
     fees.feeJarTargetUsd,
   ]);
   // The setter writes its quote to the jar's releaser, unless the quote leaves nothing to write.
@@ -165,10 +165,6 @@ test('the forwarding table pays the jar of the fees, which pays the FeePool', as
   assert.deepEqual(update?.args, [fees.feeJarReleaser]);
   assert.deepEqual(update?.after, [`call:${id('deployFeeJar')}`]);
   assert.deepEqual(update?.check, { function: 'canUpdate', args: [fees.feeJarReleaser], equals: false });
-  // While the deployer measures the root's addresses, the releaser is unknown and the update waits.
-  const measuring = await loadRoot(main, { fees: { main: { ...fees, feeJarReleaser: null } } });
-  assert.ok(!measuring.calls.some(item => item.id === id('updateFeeJar')));
-  assert.ok(measuring.calls.some(item => item.id === id('deployFeeJar')));
   // The table names the jar once the factory has created it, and each row's checks wait for the table to name it.
   const tableId = (name: string) => resourceId('forwardingTable', 'main', name);
   const setBeneficiary = spec.calls.find(item => item.id === tableId('setBeneficiary'));
@@ -182,7 +178,7 @@ test('the forwarding table pays the jar of the fees, which pays the FeePool', as
   assert.ok(row.after?.includes(`call:${tableId('setBeneficiary')}`));
 });
 
-test('the relay funder deposits for the funded FPC in the vault that the root verifies', async () => {
+test('the fee splitter funds the FPC in the vault that the root verifies', async () => {
   const id = (name: string) => resourceId('fees', 'main', name);
   const fees = (inputs.fees as Record<string, Json>).main!;
   const spec = await loadRoot(path.join(root, 'etherplan/deployment/main.ethp'));
@@ -201,100 +197,11 @@ test('the relay funder deposits for the funded FPC in the vault that the root ve
     ROLLUP: fees.rollup,
   });
   const vault = { ref: `externals.${id('relayVault')}.address` };
-  const funder = spec.contracts.find(item => item.id === id('relayFunderFeePool'));
-  assert.deepEqual(funder?.args, [
-    inputs.registryAddress,
-    inputs.rollupVersion,
-    vault,
-    fees.fundedFpcBeneficiary,
-    { ref: `contracts.${id('feePool')}.address` },
-    fees.relayMinFundableBalance,
-  ]);
-  assert.ok(funder?.after?.includes(`external:${id('relayVault')}`));
-  assert.deepEqual(funder?.checks?.RELAY_VAULT, vault);
-  assert.equal(funder?.checks?.APP, fees.fundedFpcBeneficiary);
-  // The owner appends the relay funder with its own terms.
-  const append = spec.calls.find(item => item.id === id('appendRelayFunder'));
-  assert.equal(append?.target, id('feePool'));
-  assert.deepEqual(append?.args, [
-    [
-      { ref: `contracts.${id('relayFunderFeePool')}.address` },
-      fees.relayIdleTimeout,
-      fees.relayReserve,
-      fees.relayActiveUntil,
-      fees.relayAmountPerPeriod,
-      fees.relayPeriod,
-    ],
-    0,
-  ]);
-  assert.deepEqual(append?.check, {
-    function: 'isListed',
-    args: [{ ref: `contracts.${id('relayFunderFeePool')}.address` }],
-    equals: true,
-  });
-});
-
-test('a plan that appends both funders of the fees appends the FPC funder first, and no append waits for the other', async () => {
-  const id = (name: string) => resourceId('fees', 'main', name);
-  // The root with the fees alone.
-  const spec = await loadRoot(path.join(root, 'etherplan/deployment/main.ethp'), {
-    bridges: {},
-    channels: {},
-    accounts: {},
-    forwardingTables: {},
-    nameCores: {},
-    migrationFeatures: {},
-    multistepFeatures: {},
-    forwardingRows: {},
-  });
-  const nodes = graph(spec);
-  // A later run can append one funder alone, and Etherplan refuses a completed call whose prerequisite is pending.
-  for (const [append, funder] of [
-    ['appendFpcFunder', 'fpcFunderFeePool'],
-    ['appendRelayFunder', 'relayFunderFeePool'],
-  ] as const) {
-    assert.deepEqual(nodes.find(node => node.id === `call:${id(append)}`)?.dependencies, [
-      `contract:${id('feePool')}`,
-      `contract:${id(funder)}`,
-    ]);
-  }
-  // The pipeline of a first deployment: every contract deploys and every call runs.
-  const resources = nodes.map((node, index) => ({
-    id: node.id,
-    kind: node.kind,
-    action:
-      node.kind === 'external'
-        ? ('reuse' as const)
-        : node.kind === 'contract'
-        ? ('deploy' as const)
-        : ('call' as const),
-    address: `0x${(index + 1).toString(16).padStart(40, '0')}` as const,
-    dependencies: node.dependencies,
-    signerRole: node.kind === 'call' ? node.item.signerRole : undefined,
-  }));
-  const { waves } = createSchedule({ resources }, [`0x${'d'.repeat(40)}`], {
-    pipeline: true,
-    parallel: false,
-    named: { portalOwner: inputs.portalOwner as string },
-  });
-  const plan = (pipeline: typeof waves) =>
-    ({ resources, modules: spec.modules, pipeline: { waves: pipeline } } as unknown as Plan);
-  const evidence = { fees: { previous: null } };
-  requireRootPlan(plan(waves), evidence);
-  // The same pipeline with each append in the place of the other.
-  const [fpc, relay] = [`call:${id('appendFpcFunder')}`, `call:${id('appendRelayFunder')}`];
-  const other = (call: string) => (call === fpc ? relay : call === relay ? fpc : call);
-  const swapped = waves.map(wave => ({
-    ...wave,
-    signerGroups: wave.signerGroups?.map(group => ({
-      ...group,
-      actions: group.actions.map(action => ({ ...action, id: other(action.id) })),
-    })),
-  }));
-  assert.throws(
-    () => requireRootPlan(plan(swapped as typeof waves), evidence),
-    /fees\[main\]: the plan does not append the FPC funder before the relay funder/,
-  );
+  const feeSplitter = spec.contracts.find(item => item.id === id('feeSplitter'));
+  assert.deepEqual(feeSplitter?.args, [vault, fees.fundedFpcBeneficiary, fees.relayBps]);
+  assert.ok(feeSplitter?.after?.includes(`external:${id('relayVault')}`));
+  // `feesInputs` computes the fee splitter's address with the salt that Etherplan derives.
+  assert.equal(feeSplitter?.salt, create2Salt(fees.mixer as string));
 });
 
 test('a bridge without a ClaimFPC deploys no FPC funder', async () => {

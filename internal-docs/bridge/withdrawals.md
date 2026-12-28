@@ -71,7 +71,7 @@ Every burn on the `MultiStepExecutor` sends `WITHDRAWAL_FEES` for its token to t
 
 Earlier deployments paid withdrawals through a plain or a stablecoin executor per bridge, which took a flat `FEE` for its `BENEFICIARY`. No burn pays one any more, and the contracts are gone from this repository. The sdk still reads their terms and payloads ([`retiredExecutor.ts`](../../packages/sdk/src/oxide/withdrawal/retiredExecutor.ts)), so a new device shows the withdrawals they paid, and a donation total counts them from the addresses in the manifest and its `revisions` (`priorWithdrawalExecutors`). A frozen source's refund still runs through its own bridge's plain executor (sdk `FrozenRefundMigrationRuntime`).
 
-The beneficiary is the protocol's: the FPCFunder today, or a fee pool that splits the fee. The sandbox's fee jar is a stand-in, anvil account 1 (`OXIDE_SANDBOX_FEE_BENEFICIARY`). The sdk test harness pays the same fee (`HARNESS_WITHDRAWAL_FEE`) to a code-free stand-in (`HARNESS_FEE_BENEFICIARY`).
+The beneficiary is the protocol's: its fee jar, whose sales pay the FeeSplitter. The sandbox's fee jar is a stand-in, anvil account 1 (`OXIDE_SANDBOX_FEE_BENEFICIARY`). The sdk test harness pays the same fee (`HARNESS_WITHDRAWAL_FEE`) to a code-free stand-in (`HARNESS_FEE_BENEFICIARY`).
 
 The withdraw sheets show the fee inside the Withdrawal fee row and say who receives it under the row ("Includes a $0.20 protocol fee paid to 0x70997…c79C8."). The wallet reads an executor through the bridge's manifest entry and refuses one whose `PORTAL` is not the bridge's portal.
 
