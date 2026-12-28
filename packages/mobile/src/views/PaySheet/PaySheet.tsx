@@ -423,7 +423,8 @@ export function PaySheet({
   const failed = sent && unsent && confirmedOutcome(sent, payee, unsent.failure, Date.now())
   useHaptic(failed && `failed:${askedAt}`, failed && "failure")
 
-  // Try again: the form again, with its amount and note, which sends nothing until a confirm.
+  // Try again: the step it was confirmed from again, with its amount, note and any ETH for gas
+  // picked, which sends nothing until a confirm.
   const retry = () => {
     setLast(undefined)
     sends.clear()
