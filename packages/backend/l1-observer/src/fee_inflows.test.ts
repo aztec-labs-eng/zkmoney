@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { type Address, type PublicClient, maxUint256 } from 'viem';
 
 import { type FeeSource, type SinkState, updateFeeInflows } from './fee_inflows.js';
-import { AZTEC, FEE_ASSET, FEE_JAR, FEE_POOL, FakeRelayL1, OPEN, THRESHOLD_SETTER } from './test_fixtures.js';
+import { AZTEC, FEE_ASSET, FEE_JAR, FEE_SPLITTER, FakeRelayL1, OPEN, THRESHOLD_SETTER } from './test_fixtures.js';
 import { TOKEN } from './test_helpers.js';
 
 const USDC = '0x0000000000000000000000000000000000000501' as Address;
@@ -14,7 +14,7 @@ const SOURCE: FeeSource = {
   label: 'v1',
   jar: FEE_JAR,
   jarTokens: [TOKEN],
-  feePool: FEE_POOL,
+  feeSplitter: FEE_SPLITTER,
   feeAsset: FEE_ASSET,
   thresholdSetter: THRESHOLD_SETTER,
 };
@@ -46,12 +46,15 @@ function transfer(token: Address, to: Address, value: bigint, blockNumber: bigin
 }
 
 describe('updateFeeInflows', () => {
-  it('counts the finalized transfers into the jar and the FeePool from its first run on', async () => {
+  it('counts the finalized transfers into the jar and the FeeSplitter from its first run on', async () => {
     const test = fixture();
-    test.l1.transfers.push(transfer(TOKEN, FEE_JAR, 5n * DAI, 100n), transfer(FEE_ASSET, FEE_POOL, 7n * AZTEC, 100n));
+    test.l1.transfers.push(
+      transfer(TOKEN, FEE_JAR, 5n * DAI, 100n),
+      transfer(FEE_ASSET, FEE_SPLITTER, 7n * AZTEC, 100n),
+    );
     expect((await run(test)).value.get('v1')).toEqual({
       jar: [{ symbol: 'DAI', amount: 0 }],
-      feePool: 0,
+      feeSplitter: 0,
       feeAssetPerUsd: 130,
     });
 
@@ -60,13 +63,13 @@ describe('updateFeeInflows', () => {
       transfer(TOKEN, FEE_JAR, DAI / 2n, 104n),
       transfer(USDC, FEE_JAR, 9_000_000n, 102n),
       transfer(TOKEN, ELSEWHERE, 11n * DAI, 102n),
-      transfer(FEE_ASSET, FEE_POOL, 12n * AZTEC, 103n),
+      transfer(FEE_ASSET, FEE_SPLITTER, 12n * AZTEC, 103n),
       transfer(FEE_ASSET, FEE_JAR, 3n * AZTEC, 103n),
       transfer(TOKEN, FEE_JAR, 100n * DAI, 106n),
     );
     test.l1.finalized.number = 105n;
 
-    const counted = { jar: [{ symbol: 'DAI', amount: 30.5 }], feePool: 12, feeAssetPerUsd: 130 };
+    const counted = { jar: [{ symbol: 'DAI', amount: 30.5 }], feeSplitter: 12, feeAssetPerUsd: 130 };
     expect(await run(test)).toEqual({ value: new Map([['v1', counted]]), failures: [] });
     expect((await run(test)).value.get('v1')).toEqual(counted);
   });
@@ -92,20 +95,20 @@ describe('updateFeeInflows', () => {
     test.l1.transfers.push(
       transfer(TOKEN, FEE_JAR, 4n * DAI, 101n),
       transfer(USDC, FEE_JAR, 2_500_000n, 101n),
-      transfer(FEE_ASSET, FEE_POOL, 6n * AZTEC, 101n),
+      transfer(FEE_ASSET, FEE_SPLITTER, 6n * AZTEC, 101n),
     );
     test.l1.finalized.number = 105n;
 
     const { value, failures } = await run(test, sources);
 
     expect(failures).toEqual([]);
-    expect(value.get('v1')).toMatchObject({ jar: [{ symbol: 'DAI', amount: 4 }], feePool: 6 });
+    expect(value.get('v1')).toMatchObject({ jar: [{ symbol: 'DAI', amount: 4 }], feeSplitter: 6 });
     expect(value.get('v2')).toMatchObject({
       jar: [
         { symbol: 'DAI', amount: 4 },
         { symbol: 'USDC', amount: 2.5 },
       ],
-      feePool: 6,
+      feeSplitter: 6,
     });
   });
 
@@ -116,7 +119,7 @@ describe('updateFeeInflows', () => {
     const { value, failures } = await run(test);
 
     expect(failures).toEqual([]);
-    expect(value.get('v1')).toEqual({ jar: [{ symbol: 'DAI', amount: 0 }], feePool: 0, feeAssetPerUsd: undefined });
+    expect(value.get('v1')).toEqual({ jar: [{ symbol: 'DAI', amount: 0 }], feeSplitter: 0, feeAssetPerUsd: undefined });
   });
 
   it('fails the label whose jar cannot be scanned, and reports the other label', async () => {

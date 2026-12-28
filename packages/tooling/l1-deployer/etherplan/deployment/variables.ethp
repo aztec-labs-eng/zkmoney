@@ -19,7 +19,7 @@ variable "rollupVersion" {
 
 variable "portalOwner" {
   type = address
-  description = "The owner of Oxide's PortalFactory, which also owns the FeePool and the subsidies of the migrations. The role portalOwner signs its calls."
+  description = "The owner of Oxide's PortalFactory, which also owns the subsidies of the migrations and creates the fee jar. The role portalOwner signs its calls."
 }
 
 variable "operationExecutorCodeHash" {

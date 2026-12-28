@@ -43,7 +43,7 @@ test('a relay seed names three pinned contracts and the ledger, in lowercase', (
   }
 });
 
-test('fees stop without every term of both funders or a relay seed, and the error names what the seed lacks', async () => {
+test('fees stop without a relay seed, and the error names its file', async () => {
   const environments = mkdtempSync(path.join(os.tmpdir(), 'zkmoney-relay-seed-'));
   const seeds = path.join(environments, 'deployments/seeds/v6-prod');
   const file = (kind: string) => path.join(seeds, kind, 'fee-test.json');
@@ -60,29 +60,11 @@ test('fees stop without every term of both funders or a relay seed, and the erro
     portalOwner: hex('4', 40),
   };
   const derive = () => Promise.reject(new Error('the run derives no ClaimFPC for these seeds'));
-  const inputs = () => feesInputs('v6-prod', 'fee-test', common, memoryStore(), derive, undefined);
+  const inputs = () => feesInputs('v6-prod', 'fee-test', common, memoryStore(), derive);
   const stopsAt = (message: string) => (error: unknown) => (error as Error).message === message;
   const previous = process.env.ZKMONEY_ENVIRONMENTS_DIR;
   process.env.ZKMONEY_ENVIRONMENTS_DIR = environments;
   try {
-    const { relayPool: _relayPool, ...unfunded } = feesSeed;
-    const { amountPerPeriod, period } = feesSeed.pool;
-    write('fees', { ...unfunded, pool: { amountPerPeriod, period } });
-    await assert.rejects(
-      inputs,
-      stopsAt(
-        'fees fee-test need pool.minFundableBalance, pool.idleTimeout, pool.activeUntil, pool.reserve, relayPool ' +
-          `in their seed: ${file('fees')}`,
-      ),
-    );
-    write('fees', { ...feesSeed, relayPool: { amountPerPeriod, period } });
-    await assert.rejects(
-      inputs,
-      stopsAt(
-        'fees fee-test need relayPool.minFundableBalance, relayPool.idleTimeout, relayPool.activeUntil, ' +
-          `relayPool.reserve in their seed: ${file('fees')}`,
-      ),
-    );
     write('fees', feesSeed);
     await assert.rejects(inputs, stopsAt(`missing checked-in relay seed: ${file('relays')}`));
     write('relays', seed);

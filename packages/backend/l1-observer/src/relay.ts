@@ -29,7 +29,7 @@ export interface RelayState {
   schemaVersion: typeof STATE_SCHEMA_VERSION;
   /** The requests of each relay ledger, by its L2 address. */
   ledgers: Record<string, LedgerState>;
-  /** The transfers into each fee jar and FeePool, by its lowercase address. */
+  /** The transfers into each fee jar and FeeSplitter, by its lowercase address. */
   inflows: Record<string, SinkState>;
 }
 
@@ -150,10 +150,9 @@ export async function updateRelay(args: {
           client,
           app: fees.claimFpc,
           vault: relay.vault,
-          feePool: fees.feePool,
-          funders: { fee_juice: fees.fpcFunder, relay: relay.funder },
+          feeSplitter: fees.feeSplitter,
+          feeAsset: fees.feeAsset,
           blockNumber: latest.number,
-          nowSeconds,
         }),
         node && readClaimFpcBalances(node, { app: fees.claimFpc, ledger: relay.ledger }),
       ]);
@@ -197,11 +196,9 @@ function relayTargetOf(label: string, entries: Deployment[], portalTokens: Porta
     relayLedger: relay.ledger,
     relayVault: relay.vault,
     relayExecutor: relay.executor,
-    relayFunder: relay.funder,
     'fees.fpcBeneficiary': fees.claimFpc,
     'fees.feeAsset': fees.feeAsset,
-    'fees.feePool': fees.feePool,
-    'fees.fpcFunderFeePool': fees.fpcFunder,
+    'fees.feeSplitter': fees.feeSplitter,
     'fees.jar': fees.jar,
     'fees.thresholdSetter': fees.thresholdSetter,
   };

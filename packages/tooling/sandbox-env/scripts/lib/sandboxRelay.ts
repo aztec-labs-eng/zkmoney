@@ -1,5 +1,5 @@
 /**
- * aztec-relay on the sandbox: its L1 contracts and L2 ledger, the funders of a stack the sandbox deploys contract by
+ * aztec-relay on the sandbox: its L1 contracts and L2 ledger, the FeeSplitter of a stack the sandbox deploys contract by
  * contract, and an app's relay balance.
  */
 import type { Account } from "@aztec-labs/aztec.js/account"
@@ -25,14 +25,7 @@ import {
   ensureContractRegisteredInPXE,
   getRelayLedgerArtifact,
 } from "@obsidion/contracts"
-import {
-  FPCFunderFeePoolAbi,
-  FPCFunderFeePoolBytecode,
-  FeePoolAbi,
-  FeePoolBytecode,
-  RelayFunderFeePoolAbi,
-  RelayFunderFeePoolBytecode,
-} from "@obsidion/l1-contracts/artifacts.js"
+import { FeeSplitterAbi, FeeSplitterBytecode } from "@obsidion/l1-contracts/artifacts.js"
 import { waitForSandboxL1ToL2Message } from "@obsidion/sdk"
 import type { ObsidionWalletTest } from "@obsidion/sdk/test"
 import type { SandboxRelay } from "../sandboxManifest.js"
@@ -44,26 +37,16 @@ import {
   type Abi,
   type Address,
   type Hex,
+  type TransactionReceipt,
 } from "viem"
 
 const AZTEC = 10n ** 18n
 
 /**
- * What a deploy deposits as the ClaimFPC's relay balance, which each relay holds its max cost out of: the funders pull
- * nothing from an empty FeePool.
+ * What a deploy deposits as the ClaimFPC's relay balance, which each relay holds its max cost out of: no fees reach
+ * the FeeSplitter of a new sandbox.
  */
 export const SANDBOX_RELAY_BALANCE = 100_000n * AZTEC
-
-/** The terms of each funder, as zk.money's run_local_root sets them. */
-const FUNDER_TERMS = {
-  minFundableBalance: 1_000n * AZTEC,
-  amountPerPeriod: 100_000n * AZTEC,
-  period: 86_400n,
-  idleTimeout: 31_536_000n,
-  /** 2100-01-01. */
-  activeUntil: 4_102_444_800n,
-  reserve: 100_000n * AZTEC,
-}
 
 /** Sends the L2 txs of a deploy. */
 export interface L2Deployer {
@@ -86,7 +69,7 @@ async function deploy(
   return receipt.contractAddress
 }
 
-async function mined(client: ExtendedViemWalletClient, hash: Hex) {
+export async function mined(client: ExtendedViemWalletClient, hash: Hex) {
   const receipt = await client.waitForTransactionReceipt({ hash })
   if (receipt.status !== "success") throw new Error(`L1 tx ${hash} reverted`)
   return receipt
@@ -144,65 +127,14 @@ export async function relaySeed(client: ExtendedViemWalletClient, relay: Sandbox
   }
 }
 
-/**
- * Deploys a FeePool of the rollup's fee asset and its two funders, each a spender of the pool on run_local_root's
- * terms: the FPCFunderFeePool bridges fee juice to `fpcBeneficiary`, and the RelayFunderFeePool deposits its relay
- * balance in `relayVault`. `client` owns the pool.
- */
-export async function deploySandboxFunders(
+/** Deploys the FeeSplitter of `fpc`, with the ratio of the deployed networks: 80% to its relay balance. */
+export async function deploySandboxFeeSplitter(
   client: ExtendedViemWalletClient,
-  c: {
-    /** The Aztec L1 Registry. */
-    registry: Address
-    rollupVersion: bigint
-    feeAsset: Address
-    relayVault: Address
-    /** The ClaimFPC both funders pay, on the L2. */
-    fpcBeneficiary: Hex
-  },
-): Promise<{ feePool: Address; fpcFunderFeePool: Address; relayFunder: Address }> {
-  console.log("Deploying the FeePool and its funders...")
-  const feePool = await deploy(client, FeePoolAbi, FeePoolBytecode, [
-    client.account.address,
-    c.feeAsset,
-  ])
-  const append = async (spender: Address) => {
-    const hash = await client.writeContract({
-      address: feePool,
-      abi: FeePoolAbi,
-      functionName: "append",
-      args: [
-        {
-          spender,
-          idleTimeout: FUNDER_TERMS.idleTimeout,
-          reserve: FUNDER_TERMS.reserve,
-          activeUntil: FUNDER_TERMS.activeUntil,
-          amountPerPeriod: FUNDER_TERMS.amountPerPeriod,
-          period: FUNDER_TERMS.period,
-        },
-        0n, // idleDelay
-      ],
-    })
-    await mined(client, hash)
-  }
-  const fpcFunderFeePool = await deploy(client, FPCFunderFeePoolAbi, FPCFunderFeePoolBytecode, [
-    c.registry,
-    c.rollupVersion,
-    c.fpcBeneficiary,
-    feePool,
-    FUNDER_TERMS.minFundableBalance,
-  ])
-  await append(fpcFunderFeePool)
-  const relayFunder = await deploy(client, RelayFunderFeePoolAbi, RelayFunderFeePoolBytecode, [
-    c.registry,
-    c.rollupVersion,
-    c.relayVault,
-    c.fpcBeneficiary,
-    feePool,
-    FUNDER_TERMS.minFundableBalance,
-  ])
-  await append(relayFunder)
-  return { feePool, fpcFunderFeePool, relayFunder }
+  relayVault: string,
+  fpc: string,
+): Promise<Address> {
+  console.log("Deploying the FeeSplitter...")
+  return deploy(client, FeeSplitterAbi, FeeSplitterBytecode, [relayVault, fpc, 8_000n])
 }
 
 /**
@@ -219,16 +151,10 @@ export async function depositRelayBalance(c: {
   app: AztecAddress
   amount: bigint
 }): Promise<void> {
-  const { client, l2 } = c
+  const { client } = c
   const holder = client.account.address
   const vault = c.relay.relayVault as Address
-  const l1 = await c.node.getL1ContractAddresses()
-  const tokens = new L1TokenManager(
-    l1.feeJuiceAddress,
-    l1.feeAssetHandlerAddress,
-    client,
-    createLogger("sandbox:relay"),
-  )
+  const tokens = await feeAssetTokens(client, c.node)
   // The handler mints a fixed sum a call.
   const minted = await tokens.getMintAmount()
   if (minted <= 0n) throw new Error("the fee asset's handler mints nothing")
@@ -245,12 +171,39 @@ export async function depositRelayBalance(c: {
       args: [c.app.toString(), c.amount],
     }),
   )
+  await creditRelayBalance({ ...c, receipt })
+}
+
+/** Mints the fee asset from the local network's handler. */
+export async function feeAssetTokens(
+  client: ExtendedViemWalletClient,
+  node: AztecNode,
+): Promise<L1TokenManager> {
+  const l1 = await node.getL1ContractAddresses()
+  return new L1TokenManager(
+    l1.feeJuiceAddress,
+    l1.feeAssetHandlerAddress,
+    client,
+    createLogger("sandbox:relay"),
+  )
+}
+
+/** Consumes the credit of the vault deposit in `receipt` on the ledger, and returns its app and amount. */
+export async function creditRelayBalance(c: {
+  node: AztecNode
+  nodeUrl: string
+  l2: L2Deployer
+  relay: Pick<SandboxRelay, "relayLedger">
+  receipt: TransactionReceipt
+}): Promise<{ app: Hex; amount: bigint }> {
+  const { l2, receipt } = c
   const [credited] = parseEventLogs({
     abi: RelayVaultAbi,
     eventName: "Credited",
     logs: receipt.logs,
   })
   if (!credited) throw new Error(`no Credited event in L1 tx ${receipt.transactionHash}`)
+  const { app, amount, messageIndex } = credited.args
   await waitForSandboxL1ToL2Message(c.node, Fr.fromHexString(credited.args.messageHash), {
     timeoutSeconds: 5 * 60,
     nodeUrl: c.nodeUrl,
@@ -258,6 +211,7 @@ export async function depositRelayBalance(c: {
   const ledger = AztecAddress.fromStringUnsafe(c.relay.relayLedger)
   await ensureContractRegisteredInPXE(l2.wallet.pxe, c.node, ledger, getRelayLedgerArtifact)
   await RelayLedgerContract.at(ledger, await getRelayLedgerArtifact(), l2.wallet)
-    .methods.credit(c.app, credited.args.amount, credited.args.messageIndex)
+    .methods.credit(AztecAddress.fromStringUnsafe(app), amount, messageIndex)
     .send({ from: l2.from.getAddress(), fee: { paymentMethod: l2.paymentMethod } })
+  return { app, amount }
 }

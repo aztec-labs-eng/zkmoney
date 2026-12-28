@@ -10,11 +10,7 @@ const FULL: RelayStats = {
   balances: { relay: 4_000, feeJuice: 5_000 },
   funding: {
     vaultRemainder: 12.5,
-    feePoolBalance: 130_000,
-    funders: [
-      { funder: 'fee_juice', available: 600, timeLeftSeconds: 86_400 },
-      { funder: 'relay', available: 0, timeLeftSeconds: 0 },
-    ],
+    feeSplitterBalance: 300,
   },
   requests: {
     requested: 9,
@@ -28,7 +24,7 @@ const FULL: RelayStats = {
     locked: 8.5,
     cost: 4.25,
   },
-  fees: { jar: [{ symbol: 'DAI', amount: 30 }], feePool: 250, feeAssetPerUsd: 125 },
+  fees: { jar: [{ symbol: 'DAI', amount: 30 }], feeSplitter: 250, feeAssetPerUsd: 125 },
 };
 
 describe('relayReadings', () => {
@@ -41,11 +37,7 @@ describe('relayReadings', () => {
       'v1 relay_balance 4000',
       'v1 fee_juice 5000',
       'v1 vault_remainder 12.5',
-      'v1 fee_pool 130000',
-      'v1 funder_available fee_juice 600',
-      'v1 funder_time_left fee_juice 86400',
-      'v1 funder_available relay 0',
-      'v1 funder_time_left relay 0',
+      'v1 fee_splitter 300',
       'v1 requests requested 9',
       'v1 requests run 7',
       'v1 requests claimed 6',
@@ -56,7 +48,7 @@ describe('relayReadings', () => {
       'v1 requests_unrefunded 1',
       'v1 requests_locked 8.5',
       'v1 relay_cost 4.25',
-      'v1 fee_pool_inflow 250',
+      'v1 fee_splitter_inflow 250',
       'v1 fee_jar_inflow DAI 30',
       'v1 fee_asset_per_usd 125',
     ]);
@@ -75,10 +67,10 @@ describe('relayReadings', () => {
   it('lists nothing for a reading that is absent, so that no metric shows it as zero', () => {
     const stats = new Map<string, RelayStats>([
       ['v1', {}],
-      ['v2', { fees: { jar: [], feePool: 0 } }],
+      ['v2', { fees: { jar: [], feeSplitter: 0 } }],
     ]);
 
-    expect(relayReadings(stats)).toEqual([{ reading: 'fee_pool_inflow', label: 'v2', value: 0 }]);
+    expect(relayReadings(stats)).toEqual([{ reading: 'fee_splitter_inflow', label: 'v2', value: 0 }]);
   });
 
   it('writes no value in exponent form', () => {

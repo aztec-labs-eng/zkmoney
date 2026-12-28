@@ -69,13 +69,12 @@ export type SandboxRelay = {
   oxideWithdrawer: string
 }
 
-/** A deployment's fees: where its fees go, and the pool whose funders pay its ClaimFPC. */
+/** A deployment's fees: where its fees go, and the FeeSplitter that funds its ClaimFPC with them. */
 export type SandboxFees = {
   /** The forwarding table's beneficiary, which a withdrawal's protocol fee pays too. */
   jar: string
   feeAsset: string
-  feePool: string
-  fpcFunderFeePool: string
+  feeSplitter: string
   /** The jar's converter, where a root deployed one. */
   releaser?: string
   thresholdSetter?: string
@@ -113,10 +112,8 @@ export type OxideSandboxOutputs = {
   firstProverProofSubmitter?: string
   operationExecutor: string
   relay: SandboxRelay
-  /** The RelayFunderFeePool, which deposits the ClaimFPC's relay balance in the vault. */
-  relayFunder: string
   fees: SandboxFees
-  /** The ClaimFPC the funders pay: the address and the salt the contracts deploy places it at. */
+  /** The ClaimFPC the FeeSplitter funds: the address and the salt the contracts deploy places it at. */
   fpcBeneficiary: string
   fpcBeneficiarySalt: string
   registrationController?: string
@@ -228,7 +225,6 @@ export function sandboxDeployment(
     pcr0: bareHex(meta.pcr0, 96),
     operationExecutor: outputs.operationExecutor,
     ...outputs.relay,
-    relayFunder: outputs.relayFunder,
     ...(outputs.features
       ? {
           features: Object.fromEntries(
@@ -254,8 +250,7 @@ export function sandboxDeployment(
     fees: {
       fpcBeneficiary: outputs.fpcBeneficiary,
       feeAsset: outputs.fees.feeAsset,
-      feePool: outputs.fees.feePool,
-      fpcFunderFeePool: outputs.fees.fpcFunderFeePool,
+      feeSplitter: outputs.fees.feeSplitter,
       jar: outputs.fees.jar,
       ...optional("releaser", outputs.fees.releaser),
       ...optional("thresholdSetter", outputs.fees.thresholdSetter),

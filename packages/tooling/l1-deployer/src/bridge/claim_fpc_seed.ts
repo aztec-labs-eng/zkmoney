@@ -6,7 +6,7 @@ import { environmentName } from '../lib/environment.js';
 import { seedName } from '../lib/seed_name.js';
 import { parseUnitId } from '../lib/unit_id.js';
 
-// The ClaimFPC that FPC funders pay: its class, its salt, and the parts of its config that no contract of the root
+// The ClaimFPC that the fees fund: its class, its salt, and the parts of its config that no contract of the root
 // gives. zk.money's L2 deploy builds the same config from the deploy target and the domain owner's key, and places the
 // ClaimFPC at the address that both derive.
 export type ClaimFpcSeed = {

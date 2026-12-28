@@ -39,11 +39,11 @@ export function parseClaimFpcContracts(value: unknown): ClaimFpcContracts {
 export type DerivedClaimFpc = { address: string; configHash: string | null };
 export type DeriveClaimFpc = (seed: ClaimFpcSeed) => Promise<DerivedClaimFpc>;
 
-// The address that funders get while the addresses of the contracts that a config names are unknown.
+// The address that the fees fund while the addresses of the contracts that a config names are unknown.
 const unknownClaimFpc: DerivedClaimFpc = { address: `0x${'0'.repeat(63)}1`, configHash: null };
 
-// Derives the ClaimFPCs of a root's seeds. Only the FPC funders depend on a ClaimFPC's address, and no config names a
-// funder. So a root is resolved once without `contracts`, which gives their addresses, and then with them.
+// Derives the ClaimFPCs of a root's seeds. Only what funds a ClaimFPC depends on its address, and no config names
+// that. So a root is resolved once without `contracts`, which gives their addresses, and then with them.
 export function claimFpcDeriver(root: {
   chainId: number;
   domainOwner: string;

@@ -14,7 +14,7 @@ import { type Hex, createPublicClient, getContractAddress, http } from 'viem';
 import type { ClaimFpcContracts } from '../bridge/derive_claim_fpc_address.js';
 import { publishL2Broadcaster } from '../channel/deploy_l2_broadcaster.js';
 import { type FeaturePins, readFeaturePin, withPinFork } from '../feature/feature_pins.js';
-import { readFundedFeesSeed } from '../fees/fees.js';
+import { readFeesSeed } from '../fees/fees.js';
 import { readRelaySeed } from '../fees/relay_seed.js';
 import {
   bytes32,
@@ -221,7 +221,7 @@ export async function publishRootL2(args: string[]): Promise<void> {
   mkdirSync(out, { recursive: true });
   const { selection, environment, feesId } = rootSelection(parseJson(readFileSync(selectionFile), 'root selection'));
   // A person writes these seeds, so a run that lacks one stops before it sends anything.
-  readFundedFeesSeed(environment, feesId);
+  readFeesSeed(environment, feesId);
   readRelaySeed(environment, feesId);
   const channel = selection.channel;
   if (channel != null) {
@@ -254,7 +254,6 @@ export async function prepareRootBindings(args: string[]): Promise<void> {
       features: {} as Record<string, FeaturePins>,
       nameCores: {} as Record<string, FeaturePins>,
       forwardingTables: {} as Record<string, string>,
-      fees: null as { thresholdSetter: string; feePool: string } | null,
       claimFpc: null as ClaimFpcContracts | null,
     };
     const prepared = await rootInputs(selection, bindings, bucket);
@@ -273,12 +272,7 @@ export async function prepareRootBindings(args: string[]): Promise<void> {
     bindings.features = measured.features;
     bindings.nameCores = measured.nameCores;
     bindings.forwardingTables = moduleContractAddresses(spec, resources, 'forwardingTable', 'forwardingTable');
-    // The jar's releaser depends on the setter and the FeePool of the fees.
-    bindings.fees = {
-      thresholdSetter: moduleContractAddresses(spec, resources, 'fees', 'feeJarThresholdSetter').main!,
-      feePool: moduleContractAddresses(spec, resources, 'fees', 'feePool').main!,
-    };
-    // So does the address of a ClaimFPC on the contracts that its config names.
+    // The address of a ClaimFPC depends on the contracts that its config names.
     bindings.claimFpc = rootClaimFpcContracts(spec, resources, prepared.evidence.accounts, prepared.fees.relay.ledger);
     writeJson(path.join(out, 'bindings.json'), { ...bindings, sourceCommit });
   } finally {

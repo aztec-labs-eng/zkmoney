@@ -11,7 +11,6 @@ export interface RelayReading {
   reading: string;
   label: string;
   value: number;
-  funder?: string;
   state?: (typeof REQUEST_STATES)[number];
   symbol?: string;
 }
@@ -38,11 +37,7 @@ export function relayReadings(stats: RelayStatsByLabel): RelayReading[] {
     }
     if (funding !== undefined) {
       add('vault_remainder', funding.vaultRemainder);
-      add('fee_pool', funding.feePoolBalance);
-      for (const { funder, available, timeLeftSeconds } of funding.funders) {
-        add('funder_available', available, { funder });
-        add('funder_time_left', timeLeftSeconds, { funder });
-      }
+      add('fee_splitter', funding.feeSplitterBalance);
     }
     if (requests !== undefined) {
       for (const state of REQUEST_STATES) {
@@ -55,7 +50,7 @@ export function relayReadings(stats: RelayStatsByLabel): RelayReading[] {
       add('relay_cost', requests.cost);
     }
     if (fees !== undefined) {
-      add('fee_pool_inflow', fees.feePool);
+      add('fee_splitter_inflow', fees.feeSplitter);
       for (const { symbol, amount } of fees.jar) {
         add('fee_jar_inflow', amount, { symbol });
       }

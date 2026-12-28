@@ -46,7 +46,7 @@ test("a target file missing a required field fails to resolve, naming the field"
   }
 })
 
-test("a playground deploys the ClaimFPC of dev, which the funders of its deployment pay", () => {
+test("a playground deploys the ClaimFPC of dev, which the FeeSplitter of its deployment pays", () => {
   const inputs = (selection: string) => {
     const target = resolveTarget(REPO_ROOT, selection, undefined, {})
     return [target.claimFpcNamePortalRecipient, target.claimFpcMigrationClaimDeadline]

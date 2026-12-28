@@ -37,7 +37,7 @@ Oxide's deployment and bridge IDs are given. Every zk.money unit's ID is `<seed>
 | `acc` | The L1, the name owner, the domain owner, and the accounts seed when it adopts contracts |
 | `nc` | Its accounts and the name owner |
 | `rop` | Its accounts and the operator |
-| `fee` | The L1, the L2, the Portal owner, the ClaimFPC's seed, the fee asset, the converter, the relay vault, and each funder's pool terms other than the minimum |
+| `fee` | The L1, the L2 and the Portal owner |
 | `ftb` | The name owner, the L2, the beneficiary row, the table's initcode, the rows, and the table it replaces |
 | `dep` | Its accounts, its bridges and features, and the deployment it replaces |
 

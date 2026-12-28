@@ -337,7 +337,6 @@ export function parseDeployment(entry: Record<string, unknown>): {
     relayVault: optionalString(entry.relayVault),
     relayExecutor: optionalString(entry.relayExecutor),
     oxideWithdrawer: optionalString(entry.oxideWithdrawer),
-    relayFunder: optionalString(entry.relayFunder),
     fpcFunder: optionalString(entry.fpcFunder),
     fpcBeneficiary: optionalString(entry.fpcBeneficiary),
     fpcBeneficiarySalt: optionalString(entry.fpcBeneficiarySalt),

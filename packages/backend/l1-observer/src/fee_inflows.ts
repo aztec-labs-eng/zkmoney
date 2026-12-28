@@ -19,12 +19,12 @@ const USD = 10n ** 18n;
 /** The setter's quote while the rollup or a price feed allows no conversion. */
 const CLOSED_QUOTE = maxUint256;
 
-/** Where the fees of a label arrive: the jar takes them in `jarTokens`, and their conversion pays the FeePool. */
+/** Where the fees of a label arrive: the jar takes them in `jarTokens`, and their conversion pays the FeeSplitter. */
 export interface FeeSource {
   label: string;
   jar: Address;
   jarTokens: Address[];
-  feePool: Address;
+  feeSplitter: Address;
   feeAsset: Address;
   thresholdSetter: Address;
 }
@@ -44,13 +44,13 @@ export interface TokenInflow {
 export interface FeeInflows {
   /** What the fee jar received of each token. */
   jar: TokenInflow[];
-  /** What the FeePool received, in fee asset. It includes a deposit that is not a converted fee. */
-  feePool: number;
+  /** What the FeeSplitter received, in fee asset. It includes a deposit that is not a converted fee. */
+  feeSplitter: number;
   /** The fee asset that one USD buys at the jar's price feeds. Absent while they allow no conversion. */
   feeAssetPerUsd?: number;
 }
 
-/** Adds the finalized transfers into each jar and FeePool to `state`, and returns the totals of each label. */
+/** Adds the finalized transfers into each jar and FeeSplitter to `state`, and returns the totals of each label. */
 export async function updateFeeInflows(args: {
   client: PublicClient;
   sources: FeeSource[];
@@ -72,7 +72,7 @@ export async function updateFeeInflows(args: {
   const failures: LabelFailure[] = [];
   for (const source of sources) {
     try {
-      const error = failed.get(source.jar.toLowerCase()) ?? failed.get(source.feePool.toLowerCase());
+      const error = failed.get(source.jar.toLowerCase()) ?? failed.get(source.feeSplitter.toLowerCase());
       if (error !== undefined) {
         throw error;
       }
@@ -84,14 +84,14 @@ export async function updateFeeInflows(args: {
   return { value, failures };
 }
 
-/** Lists each jar and FeePool once, with every token that a label counts into it. */
+/** Lists each jar and FeeSplitter once, with every token that a label counts into it. */
 function sinksOf(sources: FeeSource[]): Map<Address, Address[]> {
   const sinks = new Map<Address, Address[]>();
   const add = (sink: Address, tokens: Address[]) =>
     sinks.set(sink, [...new Set([...(sinks.get(sink) ?? []), ...tokens])]);
   for (const source of sources) {
     add(source.jar, source.jarTokens);
-    add(source.feePool, [source.feeAsset]);
+    add(source.feeSplitter, [source.feeAsset]);
   }
   return sinks;
 }
@@ -142,7 +142,7 @@ async function summarize(
       symbol: token.symbol,
       amount: Number(formatUnits(received(source.jar, token.address), token.decimals)),
     })),
-    feePool: feeAssetAmount(received(source.feePool, source.feeAsset)),
+    feeSplitter: feeAssetAmount(received(source.feeSplitter, source.feeAsset)),
     feeAssetPerUsd,
   };
 }
