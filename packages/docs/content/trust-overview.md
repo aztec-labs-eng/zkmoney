@@ -1,14 +1,24 @@
 # Trust
 
-zk.money is completely non-custodial and private by default. Users can check the code and run the wallet themselves.
+zk.money is built so you never have to trust zk.money with your money. Your keys stay with you, the code is public and independently rebuilt, and you can run the wallet, the relayer step and the Oxide enclave yourself.
 
-## TL;DR
+## You hold your keys
 
-- No zk.money service holds a user's keys or can move a user's money. Users control their passkeys, and every transaction from a user's balance needs a signature from that user's passkey.
-- For transactions between zk.money users, Ethereum sees no balances, amounts, senders or recipients.
-- Deposits and withdrawals are public on Ethereum, like every Ethereum transaction. Deposits come in through [deposit addresses (SIPAs)](/docs/glossary#deposit-address), so a deposit transaction on Ethereum does not show which user the deposit address links to. The deposit that claims a tag is the one exception.
-- The web wallet, the desktop app, the contracts, the Oxide enclave and the relayer are open source under the MIT or Apache 2.0 license.
-- Users can run a locally hosted wallet on their own devices and choose their own Ethereum RPC, Aztec node and Oxide enclave.
+No zk.money service holds your keys or can move your money. Every transaction from your balance needs a signature from your passkey, and zk.money cannot add or replace a passkey. Add a [backup passkey](/docs/passkeys#backup-passkeys) so you have a second way in.
+
+## You can verify the code
+
+The web wallet, the desktop app, the contracts, the Oxide enclave and the relayer are open source under the MIT or Apache 2.0 license. ETHBeat independently rebuilt the desktop app and the approved Oxide enclave image from the public source code.
+
+The portal on Ethereum that holds deposits has no owner, no admin functions and no upgrade function. To take money from it, an attacker would need to break both the Aztec Network and an Oxide enclave.
+
+## You can run it yourself
+
+- Run the wallet on your own computer with the [desktop app](/docs/desktop), and choose your own Ethereum RPC, Aztec node and Oxide enclave.
+- If a relayer stops, send the last Ethereum step of a deposit or withdrawal yourself. zk.money builds the transaction for you.
+- If no Oxide enclave is online, [run your own](/docs/run-an-enclave). Anyone can register one that runs the approved software.
+
+[Exiting zk.money](/docs/exit) walks through each route.
 
 ## Trust scorecard
 
@@ -16,27 +26,17 @@ zk.money is completely non-custodial and private by default. Users can check the
 
 | Dimension | zk.money | Details |
 | --- | --- | --- |
-| User custody of money | Users hold the keys | The signing key never leaves the user's passkey. zk.money cannot add or replace a passkey. |
-| User forced exits | Yes, with conditions | Users can send the last Ethereum step of a withdrawal themselves, and can run their own Oxide enclave. The wallet still screens the withdrawal address through zk.money and stops if the check fails. |
-| Open-source | Public and reproducible | ETHBeat rebuilt the desktop app and the approved Oxide enclave image from the public source code. |
-| Payment privacy | Private between users | Ethereum shows deposits and withdrawals, but not payments between zk.money users. |
-| Account recovery | Backup passkey | A backup passkey also opens the wallet. zk.money holds no copy, so a user who loses every passkey loses the wallet. |
+| Custody | You hold the keys | Your signing key never leaves your passkey. zk.money cannot add or replace a passkey. |
+| Forced exit | Yes | You can finish a withdrawal yourself and run your own Oxide enclave. Starting a withdrawal still needs [address screening](/docs/address-screening). |
+| Open source | Public and reproducible | ETHBeat rebuilt the desktop app and the approved Oxide enclave image from the public source code. |
+| Payment privacy | Private by default | Payments, amounts and balances are private. Deposits and withdrawals are public on Ethereum. |
+| Account recovery | Backup passkey | A backup passkey opens the same wallet. zk.money never holds a copy. |
 
 </div>
-
-## What private means
-
-There are limits to privacy by default, due to the public nature of Ethereum.
-
-- Deposits and withdrawals show the Ethereum address, the amount and the time.
-- A tag is public, and so are the addresses behind the tag. Anyone who knows a tag can look up those addresses, but not the balance or activity.
-- A deposit and a withdrawal of the same size, made close together, can still suggest that two wallets are linked.
 
 ## Read the detail
 
 - [Services and risks](/docs/trust) for what each service can and cannot do.
-- [Privacy](/docs/privacy) for who can see what.
-- [Exiting zk.money](/docs/exit) for the four routes out.
-- [Passkeys](/docs/passkeys) for keys, backup passkeys and recovery.
-- [Run the desktop app](/docs/desktop) and [How to run an enclave](/docs/run-an-enclave) for running the wallet and an Oxide enclave.
-- [Deposit](/docs/deposit) and [Withdraw](/docs/withdraw) for the public Ethereum steps.
+- [Privacy](/docs/privacy) and [Maintaining privacy hygiene](/docs/privacy-hygiene) for who can see what.
+- [Exiting zk.money](/docs/exit) for every route out.
+- [Run the desktop app](/docs/desktop) and [How to run an enclave](/docs/run-an-enclave) to run zk.money yourself.
