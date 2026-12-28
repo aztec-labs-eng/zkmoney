@@ -6,7 +6,7 @@ import type {
 } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useReducer, useState } from "react"
 import { AccessibilityInfo } from "react-native"
-import { Button, Callout, Notice, useHaptic } from "@obsidion/mobile-ds"
+import { Callout, Notice, useHaptic, type CalloutAction } from "@obsidion/mobile-ds"
 import { fill, sentences } from "../../logic/fill/fill"
 import { copy as outcomeCopy } from "../../logic/outcome/outcome.copy"
 import {
@@ -29,7 +29,7 @@ import { copy as moveCopy } from "../../logic/savings/savingsMove.copy"
 import { useTick } from "../../hooks/useTick"
 import type { Reports } from "../../logic/report/report"
 import type { PayTo } from "../PaySheet/PaySheet"
-import { ReportAction } from "../ReportAction/ReportAction"
+import { ReportNote, useReport } from "../ReportAction/ReportAction"
 import { copy } from "./PaymentNotice.copy"
 
 interface Props {
@@ -50,8 +50,6 @@ interface Props {
   onRetry(to: PayTo): void
   /** How far a proving payment has likely come, from 0 to 1. None, or none known, a spinner. */
   paymentProgress?(payment: EnginePayment, now: number): number | undefined
-  /** Opens the claim sheet again, for a claim that failed while the page still holds its paylink. */
-  onClaimAgain?(): void
   /** Opens the move sheet again with the move's amount, for a move to or from Savings that failed. */
   onMoveAgain?(direction: "in" | "out", amount: string, vault?: string): void
   /**
@@ -59,18 +57,20 @@ interface Props {
    * outcome, and its tile keeps Try again and Report.
    */
   onOpen?: (() => void) | undefined
+  /** Opens the row of a payment still on its way, from its amber tile: its sheet shows Pending. */
+  onOpenRow?: (() => void) | undefined
   /** Opens the outcome of the queued payment a restart dropped, from its red tile. */
   onOpenDropped?: (() => void) | undefined
-  /** The keys of the failed and dropped payments whose outcome opened, whose tile goes. */
+  /** The keys of the failed and dropped payments whose outcome the person left, whose tile goes. */
   seen: ReadonlySet<string>
 }
 
 /**
  * The notice on the payment the app carries once the pay sheet closed: the beat while the page
  * proves and sends, a few seconds of "Sent" once the node has it, an amber tile while it waits
- * unconfirmed, and a red tile once it failed, which opens its outcome and goes once it opened. Below
- * it, one on a queued payment a restart dropped. Accounts, Wallet and Savings each show it under
- * their balance, and `PaymentVoice` says its result to VoiceOver.
+ * unconfirmed, which opens its row, and a red tile once it failed, which opens its outcome and goes
+ * once the person left it. Below it, one on a queued payment a restart dropped. Accounts, Wallet
+ * and Savings each show it under their balance, and `PaymentVoice` says its result to VoiceOver.
  */
 export function PaymentNotice({
   payment,
@@ -82,9 +82,9 @@ export function PaymentNotice({
   open,
   onRetry,
   paymentProgress,
-  onClaimAgain,
   onMoveAgain,
   onOpen,
+  onOpenRow,
   onOpenDropped,
   seen,
 }: Props) {
@@ -96,34 +96,32 @@ export function PaymentNotice({
   const felt = noticeHaptic(payment, notice)
   useHaptic(felt?.key, open ? felt?.haptic : undefined)
   const retry = payment && retryOf(payment)
-  const retryDropped = dropped && retryOf(dropped)
-  const opened = (key: string | undefined) => key !== undefined && seen.has(key)
+  const left = (key: string | undefined) => key !== undefined && seen.has(key)
   return (
     <>
       <Tile
-        notice={opened(failedKey(payment)) ? undefined : notice}
+        notice={left(failedKey(payment)) ? undefined : notice}
         progress={filling ? paymentProgress(payment, now) : undefined}
         l1Wallets={l1Wallets}
-        report={payment?.step === "failed" ? { failure: payment.failure, reports } : undefined}
+        reports={reports}
+        failure={payment?.step === "failed" ? payment.failure : undefined}
+        // A failed claim always has an outcome, which tries again.
         onRetry={
           payment?.kind === "claimPaylink"
-            ? onClaimAgain
+            ? undefined
             : payment?.kind === "moveSavings"
             ? moveAgain(payment, onMoveAgain)
             : retry && (() => onRetry(retry))
         }
-        onOpen={onOpen}
+        onOpen={notice?.kind === "unconfirmed" ? onOpenRow : onOpen}
       />
       <Tile
-        notice={opened(droppedVoiceKey(dropped)) ? undefined : lost}
+        notice={left(droppedVoiceKey(dropped)) ? undefined : lost}
         l1Wallets={l1Wallets}
+        reports={reports}
         onOpen={onOpenDropped}
-        // A dropped move names no direction, and another chain's withdrawal can't reopen its network.
-        onRetry={
-          dropped && dropped.kind !== "moveSavings" && retryDropped
-            ? () => onRetry(retryDropped)
-            : undefined
-        }
+        // A dropped move names no direction: it has no outcome and no Try again.
+        onRetry={undefined}
       />
     </>
   )
@@ -195,15 +193,16 @@ interface TileProps {
   l1Wallets: readonly EngineL1Wallet[] | undefined
   /** How far the running payment has likely come, from 0 to 1. */
   progress?: number
+  reports: Reports
   /** The failure Report sends, for a payment that failed in the page. */
-  report?: { failure: EngineFailure; reports: Reports }
+  failure?: EngineFailure | undefined
   /** Try again, for the payment the notice is on. None, no Try again. */
   onRetry: (() => void) | undefined
-  /** Opens the outcome of the payment the notice is on, once it failed. */
+  /** Opens the outcome of the payment the notice is on once it failed, or its row while it waits. */
   onOpen: (() => void) | undefined
 }
 
-function Tile({ notice, l1Wallets, progress, report, onRetry, onOpen }: TileProps) {
+function Tile({ notice, l1Wallets, progress, reports, failure, onRetry, onOpen }: TileProps) {
   const words = notice && wordsOf(notice, l1Wallets)
   if (!notice || !words) return null
   switch (notice.kind) {
@@ -222,21 +221,52 @@ function Tile({ notice, l1Wallets, progress, report, onRetry, onOpen }: TileProp
     case "sent":
       return <Notice compact icon="check" tone="brand" title={words.title} body={words.body} />
     case "failed":
-    case "dropped":
-      // A move whose burn reached the network may have moved its money: no "not moved" outcome.
-      if (onOpen && !notice.move?.reached)
+    case "dropped": {
+      // A move whose burn reached the network may have moved its money: no "not moved" outcome, and
+      // amber while what came of it is unknown.
+      const reached = !!notice.move?.reached
+      if (onOpen && !reached)
         return <Callout tone="bad" compact title={words.title} body={words.body} onPress={onOpen} />
       return (
-        <Notice compact icon="alert" tone="bad" title={words.title} body={words.body}>
-          {onRetry && <Button buttonStyle="secondary" title={copy.tryAgain} onPress={onRetry} />}
-          {report && (
-            <ReportAction failure={report.failure} title={words.title} reports={report.reports} />
-          )}
-        </Notice>
+        <Unopened
+          words={words}
+          tone={reached ? "warn" : "bad"}
+          reports={reports}
+          failure={failure}
+          onRetry={onRetry}
+        />
       )
+    }
     case "unconfirmed":
-      return <Callout tone="warn" compact title={words.title} body={words.body} />
+      return onOpen ? (
+        <Callout tone="warn" compact title={words.title} body={words.body} onPress={onOpen} />
+      ) : (
+        <Callout tone="warn" compact title={words.title} body={words.body} />
+      )
   }
+}
+
+/** A tile on a failure with no outcome to open: Try again and Report on it, as a failure's tile. */
+function Unopened({
+  words,
+  tone,
+  reports,
+  failure,
+  onRetry,
+}: Pick<TileProps, "reports" | "failure" | "onRetry"> & {
+  words: { title: string; body?: string }
+  tone: "bad" | "warn"
+}) {
+  const report = useReport({ failure, title: words.title, reports })
+  const actions: CalloutAction[] = [
+    ...(onRetry ? [{ title: copy.tryAgain, onPress: onRetry }] : []),
+    ...(report?.action ? [report.action] : []),
+  ]
+  return (
+    <Callout tone={tone} compact title={words.title} body={words.body} actions={actions}>
+      {report && <ReportNote {...report} />}
+    </Callout>
+  )
 }
 
 function wordsOf(

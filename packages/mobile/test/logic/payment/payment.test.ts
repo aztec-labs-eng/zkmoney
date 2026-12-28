@@ -410,6 +410,14 @@ test("the payment notice goes once the payment is in a block, and stays when the
   assert.equal(paymentNotice(GAVE_UP, LISTED, false, NOW), undefined)
 })
 
+test("the amber tile stays while Activity lists the payment as pending, from its confirm", () => {
+  const pending: EngineActivity = {
+    items: [{ ...transfer, pending: true, state: "pending" }],
+    complete: true,
+  }
+  assert.equal(paymentNotice(GAVE_UP, pending, false, NOW)?.kind, "unconfirmed")
+})
+
 test("the payment notice leaves a paylink's cancel to its own sheet", () => {
   const ran = { kind: "cancelPaylink", amount: "25", since: NOW - 1_000 }
   assert.equal(paymentNotice(at("proving", {}, ran), NOTHING, false, NOW), undefined)

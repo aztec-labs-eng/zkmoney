@@ -118,6 +118,8 @@ interface Props {
   onConfirmed?(): void
   /** Opens the last payment, which failed while the sheet's payment waited for it. */
   onViewLast(): void
+  /** The person left the outcome the sheet became for its payment, by Close or Try again. */
+  onLeftOutcome?(payment: EnginePayment | undefined): void
 }
 
 const IDLE: TagCheck = { status: "idle" }
@@ -184,6 +186,7 @@ export function PaySheet({
   sends,
   onConfirmed,
   onViewLast,
+  onLeftOutcome,
 }: Props) {
   const styles = useStyles()
   const demo = !!engine.demo
@@ -407,13 +410,17 @@ export function PaySheet({
   }
 
   if (failed) {
+    const leaving = (act: () => void) => () => {
+      onLeftOutcome?.(ours ?? last)
+      act()
+    }
     return (
-      <Sheet onClose={onClose}>
+      <Sheet onClose={leaving(onClose)}>
         <PaymentOutcome
           outcome={failed}
           failure={unsent?.failure}
           reports={engine.reports}
-          onRetry={retry}
+          onRetry={leaving(retry)}
           announce
         />
       </Sheet>

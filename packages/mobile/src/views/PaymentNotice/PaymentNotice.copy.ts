@@ -7,7 +7,7 @@ export const copy = {
   sentBody: "On its way.",
   /**
    * Five minutes passed with no block and no drop, and the page still watches the payment: Paper's
-   * M8.1, an amber tile.
+   * M8.1, an amber tile. `link`: Proposed copy, pending review.
    */
   unconfirmed: {
     title: "Not confirmed yet",
@@ -16,7 +16,7 @@ export const copy = {
   },
   /**
    * Wallet's red tile on a payment that failed, Paper's M1.3, which opens its outcome. Its title is
-   * the outcome's tile's.
+   * the outcome's tile's. `link`: Proposed copy, pending review.
    */
   failed: {
     to: "Your {amount} to {tag} didn't go through.",
@@ -24,7 +24,8 @@ export const copy = {
   },
   /**
    * The red tile's words when zk.money closed before the payment went out, Paper's M2.1: the page
-   * or the app ended while it proved, or a restart dropped it from the queue.
+   * or the app ended while it proved, or a restart dropped it from the queue. `link`: Proposed
+   * copy, pending review.
    */
   closed: {
     to: "zk.money closed before your {amount} to {tag} went out.",
@@ -33,7 +34,7 @@ export const copy = {
   tryAgain: "Try again",
   /**
    * A move to or from Savings, beyond the frames, which draw none. While it runs, it shows the move
-   * sheet's words for it.
+   * sheet's words for it. `unconfirmed`, `failed` and `closed`: Proposed copy, pending review.
    */
   move: {
     running: "Moving {amount}",
@@ -42,7 +43,10 @@ export const copy = {
     failed: "Your {amount} move didn't go through.",
     closed: "zk.money closed before your {amount} move was made.",
   },
-  /** A paylink's claim. `{tag}` is its sender, with the @. */
+  /**
+   * A paylink's claim. `{tag}` is its sender, with the @. `failed` is Paper's M6.1 tile;
+   * `unconfirmed` and `failedNoTag`: Proposed copy, pending review.
+   */
   claim: {
     running: "Claiming {amount} from {tag}",
     runningNoTag: "Claiming {amount}",

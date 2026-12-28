@@ -2,6 +2,7 @@ import type {
   ActivityItem,
   EngineActivity,
   EngineFailure,
+  EngineL1Wallet,
   EngineSavingsLine,
   QueuedPayment,
   Unsent,
@@ -41,12 +42,13 @@ export interface Outcome {
 }
 
 /**
- * Where Try again takes a failed payment: the pay sheet to the same payee, or the move sheet, with
- * the figure that was typed when it is known.
+ * Where Try again takes a failed payment: the pay sheet to the same payee, the move sheet, with the
+ * figure that was typed when it is known, or the claim sheet on the same paylink.
  */
 export type Retry =
   | NonNullable<ReturnType<typeof retryOf>>
   | { kind: "move"; direction: "in" | "out"; amount?: string; vault?: string }
+  | { kind: "claim" }
 
 /** An outcome sheet: with its payment's failure while the page holds it, and where Try again goes. */
 export interface ShownOutcome {
@@ -174,48 +176,56 @@ export function itemOutcome(
 }
 
 /**
- * The outcome of a failed payment Wallet carries, which its tile opens, and its row there before
- * Activity lists it: a send, a paylink, a withdrawal or a claim. A failed payment's money never
- * left, as the payment notice says. None for a move, whose outcome needs its row.
+ * A send's, a paylink's or a withdrawal's outcome, by the kind of payment the pay sheet makes.
+ * `payee` is whom a send or a withdrawal pays. None for any other kind.
  */
-export function paymentOutcome(payment: EnginePayment, now: number): Outcome | undefined {
-  if (payment.step !== "failed") return undefined
-  const unmoved = {
-    amount: shownAmount(payment.amount),
-    unsent: unsentBy(payment.failure),
-    when: rowTime(payment.since, now),
-  }
-  switch (payment.kind) {
+function paidOutcome(
+  kind: string,
+  unmoved: Unmoved,
+  payee: string | undefined,
+): Outcome | undefined {
+  switch (kind) {
     case "send":
-      return sendOutcome({ ...unmoved, name: payeeOf(payment) ?? "" })
+      return sendOutcome({ ...unmoved, name: payee ?? "" })
     case "createPaylink":
       return linkOutcome(unmoved)
     case "withdraw":
-      return withdrawalOutcome({ ...unmoved, to: payeeOf(payment) ?? "" })
-    case "claimPaylink":
-      return claimOutcome({ amount: unmoved.amount, from: payeeOf(payment) })
+      return withdrawalOutcome({ ...unmoved, to: payee ?? "" })
     default:
       return undefined
   }
 }
 
 /**
+ * The outcome of a failed payment Wallet carries, which its tile opens, and a send's row on Wallet
+ * before Activity lists it: a send, a paylink, a withdrawal or a claim. A failed payment's money
+ * never left. None for a move, whose outcome needs its row. A withdrawal names a saved wallet.
+ */
+export function paymentOutcome(
+  payment: EnginePayment,
+  now: number,
+  l1Wallets?: readonly EngineL1Wallet[],
+): Outcome | undefined {
+  if (payment.step !== "failed") return undefined
+  const amount = shownAmount(payment.amount)
+  if (payment.kind === "claimPaylink") return claimOutcome({ amount, from: payeeOf(payment) })
+  const unmoved = { amount, unsent: unsentBy(payment.failure), when: rowTime(payment.since, now) }
+  return paidOutcome(payment.kind, unmoved, payeeOf(payment, l1Wallets))
+}
+
+/**
  * The outcome of a queued payment a restart dropped before it went, which its tile opens: zk.money
  * closed before it went out. None for a move, which names no direction.
  */
-export function droppedOutcome(dropped: QueuedPayment): Outcome | undefined {
-  const unmoved = { amount: shownAmount(dropped.amount), unsent: "closed" as const }
-  switch (dropped.kind) {
-    case "send":
-      return sendOutcome({ ...unmoved, name: payeeOf(dropped) ?? "" })
-    case "createPaylink":
-      return linkOutcome(unmoved)
-    case "withdraw":
-      return withdrawalOutcome({ ...unmoved, to: payeeOf(dropped) ?? "" })
-    default:
-      return undefined
-  }
-}
+export const droppedOutcome = (
+  dropped: QueuedPayment,
+  l1Wallets?: readonly EngineL1Wallet[],
+): Outcome | undefined =>
+  paidOutcome(
+    dropped.kind,
+    { amount: shownAmount(dropped.amount), unsent: "closed" },
+    payeeOf(dropped, l1Wallets),
+  )
 
 /**
  * The outcome of the payment the pay sheet confirmed, which went and didn't go through before Wallet
@@ -228,21 +238,14 @@ export function confirmedOutcome(
   failure: EngineFailure | undefined,
   now: number,
 ): Outcome | undefined {
+  const { params } = request
   const unmoved = {
-    amount: shownAmount(request.params.amount),
+    amount: shownAmount(params.amount),
     unsent: unsentBy(failure),
     when: rowTime(confirmedAt, now),
+    note: "note" in params ? params.note : undefined,
   }
-  switch (request.method) {
-    case "send":
-      return sendOutcome({ ...unmoved, name: payee ?? "", note: request.params.note })
-    case "createPaylink":
-      return linkOutcome({ ...unmoved, note: request.params.note })
-    case "withdraw":
-      return withdrawalOutcome({ ...unmoved, to: payee ?? "" })
-    default:
-      return undefined
-  }
+  return paidOutcome(request.method, unmoved, payee)
 }
 
 /** A claim that didn't go through, which its sheet becomes: Paper's M6.1. `from` has its @. */
@@ -279,9 +282,9 @@ export const cancelOutcome = (link: ActivityItem, now: number): Outcome => ({
 })
 
 /**
- * What an outcome sheet shows: an Activity item's, or for `"payment"` the failed send Wallet carries,
- * which becomes its row's once Activity lists it. None for an item with no outcome, whose detail
- * sheet shows instead, and none once the payment is no longer the failed one.
+ * What an outcome sheet shows: an Activity item's, or for `"payment"` the failed payment Wallet
+ * carries, which becomes its row's once Activity lists it. None for an item with no outcome, whose
+ * detail sheet shows instead, and none once the payment is no longer the failed one.
  */
 export function shownOutcome(
   opened: ActivityItem | "payment",
@@ -289,6 +292,7 @@ export function shownOutcome(
   activity: EngineActivity | undefined,
   vaults: readonly EngineSavingsLine[] | undefined,
   now: number,
+  l1Wallets?: readonly EngineL1Wallet[],
 ): ShownOutcome | undefined {
   const listed = payment && listedItem(payment, activity)
   const item = opened === "payment" ? listed : opened
@@ -298,7 +302,7 @@ export function shownOutcome(
   const outcome =
     item && own?.kind !== "claimPaylink"
       ? itemOutcome(item, vaults, now)
-      : own && paymentOutcome(own, now)
+      : own && paymentOutcome(own, now, l1Wallets)
   if (!outcome) return undefined
   const retry = outcomeRetry(item, own)
   return { outcome, ...(own && { failure: own.failure }), ...(retry && { retry }) }
@@ -306,8 +310,9 @@ export function shownOutcome(
 
 /**
  * Where Try again takes an outcome: the same payee and amount, as the payment notice's does. The
- * page's own payment, while it holds it, also pays a contact's request again. None for a send with
- * no @tag, or a withdrawal to another chain, whose network the pay sheet can't show again.
+ * page's own payment, while it holds it, also pays a contact's request again, and its claim claims
+ * again. None for a send with no @tag, or a withdrawal to another chain, whose network the pay sheet
+ * can't show again.
  */
 export function outcomeRetry(
   item: ActivityItem | undefined,
@@ -315,6 +320,7 @@ export function outcomeRetry(
 ): Retry | undefined {
   if (payment?.kind === "send" || payment?.kind === "createPaylink" || payment?.kind === "withdraw")
     return retryOf(payment)
+  if (payment?.kind === "claimPaylink") return { kind: "claim" }
   switch (item?.kind) {
     case "transfer": {
       const { tag } = item.counterparty

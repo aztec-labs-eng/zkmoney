@@ -148,6 +148,8 @@ test("Wallet's red tile opens the outcome of each failed payment it carries but 
   assert.equal(paymentOutcome(link, NOW)?.title, "Paylink not created")
   const withdrawal = failedSend("tx.failed", { kind: "withdraw", tag: undefined, address: ADDRESS })
   assert.deepEqual(paymentOutcome(withdrawal, NOW)?.facts, [[copy.facts.to, "0x71c7…976f"]])
+  const saved = [{ address: ADDRESS.toLowerCase(), name: "Ledger" }]
+  assert.deepEqual(paymentOutcome(withdrawal, NOW, saved)?.facts, [[copy.facts.to, "Ledger"]])
   const claim = failedSend("tx.failed", { kind: "claimPaylink", amount: "40", tag: "nightowl" })
   assert.deepEqual(
     paymentOutcome(claim, NOW),
@@ -163,6 +165,8 @@ test("a failed claim's tile opens its outcome after Activity lists the claim, wh
   const shown = shownOutcome("payment", claim, listing(row), [], NOW)
   assert.equal(shown?.outcome.title, "Not claimed")
   assert.equal(shown?.failure?.report, "r1")
+  assert.deepEqual(shown?.retry, { kind: "claim" })
+  assert.deepEqual(shownOutcome(row, claim, listing(row), [], NOW), shown)
   const other = item("paylink", { id: "t0", created: false })
   assert.equal(shownOutcome(other, claim, listing(row, other), [], NOW), undefined)
 })
@@ -184,6 +188,9 @@ test("a queued payment a restart dropped opens the outcome of a payment zk.money
     "Paylink not created",
   )
   assert.equal(droppedOutcome({ kind: "moveSavings", amount: "300" }), undefined)
+  const saved = [{ address: ADDRESS.toLowerCase(), name: "Ledger" }]
+  const withdrawal = droppedOutcome({ kind: "withdraw", amount: "200", address: ADDRESS }, saved)
+  assert.deepEqual(withdrawal?.facts, [[copy.facts.to, "Ledger"]])
 })
 
 test("Report sends the failure only while the page holds the payment the row is of", () => {
@@ -200,7 +207,11 @@ test("Report sends the failure only while the page holds the payment the row is 
     request: { id: "q1", amount: "25" },
   })
   const older = shownOutcome(item("transfer", { id: "t0" }), failedSend(), listing(), [], NOW)
-  assert.deepEqual([older?.failure, older?.retry?.amount], [undefined, "25.00"])
+  const again = older?.retry
+  assert.deepEqual(
+    [older?.failure, again && "amount" in again && again.amount],
+    [undefined, "25.00"],
+  )
   const withdrawn = item("withdrawal", { id: "w1", operationId: "op-w" })
   const withdrawal = failedSend("tx.failed", { kind: "withdraw", operationId: "op-w" })
   const ownRow = shownOutcome(withdrawn, withdrawal, listing(withdrawn), [], NOW)
