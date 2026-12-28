@@ -945,9 +945,6 @@ button.ww-cutover__account {
 }
 
 /* Sheet */
-.ww-modal.ww-cutover-sheet {
-  --modal-pad-x: 40px;
-}
 .ww-cutover-sheet__body {
   display: flex;
   flex-direction: column;
@@ -995,7 +992,6 @@ button.ww-cutover__account {
 }
 @media (max-width: 640px) {
   .ww-modal.ww-cutover-sheet {
-    --modal-pad-x: 20px;
     --modal-pad-y: 40px;
   }
 }

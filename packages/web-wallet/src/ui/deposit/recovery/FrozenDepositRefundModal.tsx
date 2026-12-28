@@ -5,9 +5,11 @@ import { ConfirmationSheetDetailRow, TextField } from "@obsidion/web-ds"
 import { l1PublicClient } from "../../../config/oxideTuple"
 import { useAnalytics } from "../../../lib/analytics"
 import { actionFailed } from "@obsidion/wallet-features/failureCode"
-import { fmt } from "../../../lib/fmt"
+import { fmt, fmtNodes } from "../../../lib/fmt"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
-import { shortL1Addr, tokenFigure } from "../../parts/format"
+import { tokenFigure } from "../../parts/format"
+import { AddressLink } from "../../parts/AddressLink/AddressLink"
+import { useL1Links } from "../../parts/detailRows"
 import { ScreeningNotice, useScreenedAddress } from "../../parts/screening"
 import { TextButton } from "../../cutover/parts"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
@@ -32,6 +34,7 @@ export function FrozenDepositRefundModal({
   const analytics = useAnalytics()
   const session = useSession()
   const { config, pace } = session.page
+  const { l1AddressUrl } = useL1Links()
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const [typed, setTyped] = useState("")
@@ -76,11 +79,13 @@ export function FrozenDepositRefundModal({
             <ConfirmationSheetDetailRow label={copy.amount} value={units(frozen.amount)} />
             <ConfirmationSheetDetailRow
               label={copy.depositAddress}
-              value={shortL1Addr(record.sipaAddress)}
+              value={
+                <AddressLink address={record.sipaAddress} url={l1AddressUrl(record.sipaAddress)} />
+              }
             />
             <ConfirmationSheetDetailRow
               label={copy.to}
-              value={target ? shortL1Addr(target) : "--"}
+              value={target ? <AddressLink address={target} url={l1AddressUrl(target)} /> : "--"}
             />
             <ConfirmationSheetDetailRow label={copy.network} value={config.l1Chain.name} />
           </div>
@@ -138,7 +143,13 @@ export function FrozenDepositRefundModal({
         actionFailed(analytics.fireEvent, "deposit:recover", e)
         session.page.platform.errors.report(e, "deposit:frozen-refund", { title: copy.stopped })
       }}
-      done={paid && fmt(copy.done, { amount: units(paid.amount), to: shortL1Addr(paid.to) })}
+      done={
+        paid &&
+        fmtNodes(copy.done, {
+          amount: units(paid.amount),
+          to: <AddressLink address={paid.to} url={l1AddressUrl(paid.to)} />,
+        })
+      }
       onClose={onClose}
     />
   )
