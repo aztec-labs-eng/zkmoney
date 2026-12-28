@@ -166,8 +166,8 @@ async function releasedFunds(
  * deposit it makes, so the move's is the last to its commitment before that log in the run's tx.
  *
  * Remove it with this rollup: until then a fresh device may find a deposit of an escrow that nobody
- * claimed. `escrowDeployed`, `ExecutorRoute.sky`, the `skyEscrow` of a burn and of a move, and the
- * sdk's `readSkyEscrowMove` and `readSkyEscrowOutcome` go with it.
+ * claimed. `escrowDeployed`, `ExecutorRoute.sky`, the `skyEscrow` of a move and the sdk's
+ * `readSkyEscrowOutcome` go with it. The sdk's `readSkyEscrowMove` stays while an upgrade needs it.
  */
 async function skyEscrowOutcome(
   l1: ExecutorL1,

@@ -332,15 +332,12 @@ function browserAccount(
       })
     },
     async moveBurns(bridge) {
-      // The PXE reads the token's events only once its contract is registered.
-      await (await tokenOf(bridge)).getTokenContract()
+      const token = await tokenOf(bridge)
       const portal = await portalContract(l1, bridge.portal as Address).getPortalDomain()
       const owner = account.getAddress()
-      const { node } = wallet
-      const range = { fromBlock: 1, toBlockExclusive: Number(await node.getBlockNumber()) + 1 }
       const executors = [...new Set(holdings.map((h) => h.executor.address as Address))]
-      const scan = await recoverVaultMoveBurns({ wallet, portal, owner, executors, ...range })
-      return executorMoveBurns(scan, (block) => blockTimestampMs(node, block))
+      const scan = await recoverVaultMoveBurns({ wallet, token, portal, owner, executors })
+      return executorMoveBurns(scan, (block) => blockTimestampMs(wallet.node, block))
     },
     // Built as finalizing the burn by hand builds its call.
     async releaseArgs({ txHash, source, executor }, tipRecipient) {
