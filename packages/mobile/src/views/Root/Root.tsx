@@ -28,6 +28,7 @@ import {
 import { routeNote, signInRoute } from "../../logic/passkey/passkey"
 import { shownOutcome, type Retry } from "../../logic/outcome/outcome"
 import { listedItem, paymentRow, type EnginePayment } from "../../logic/payment/payment"
+import { withRemembered } from "../../logic/protection/protection"
 import { followProtection } from "../../logic/protection/protectionReads"
 import type { ShowingWork } from "../../logic/payment/showingWork"
 import type { ActivityFilter } from "../../logic/activity/activity"
@@ -775,7 +776,14 @@ export function Root({
       { retryMs: PROTECTION_RETRY_MS, retries: PROTECTION_RETRIES },
     )
   }, [engine, readsKeys, address, tab])
-  const keys = protection && protection.address === address ? protection.keys : undefined
+  const keys =
+    protection && protection.address === address
+      ? withRemembered(
+          protection.keys,
+          remembered.find((one) => one.tag === account?.tag),
+          engine.securityKeyPasskeys(),
+        )
+      : undefined
   // Above the tabs, so a slide of the page dots that switches the tab carries on in the new one.
   const slide = usePageSlide(BAR_TABS.indexOf(bar))
   /** Opens a request's sheet. Opening one that Notifications lists counts as seeing it there. */

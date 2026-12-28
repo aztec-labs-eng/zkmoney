@@ -4,6 +4,7 @@ import type {
   ProtectionLevel,
 } from "@obsidion/wallet-features/identity/protectionLevel"
 import type { protectionSentence } from "@obsidion/wallet-features/identity/protectionSentence"
+import type { RememberedAccount } from "../engineClient/engineClient.ts"
 import { readySentence, type ReadyCopy } from "../secondKey/secondKey.ts"
 
 /** The web's rating of an account's keys: its level, and the sentence for that level. */
@@ -39,30 +40,57 @@ export const levelOf = ({ passkey, second }: EngineProtection, rating: Pick<Rati
   rating.level({ passkeys: signing(second), deviceBound: passkey?.deviceBound })
 
 /**
- * Which of the account's two passkeys logged in on this phone: its first, made at sign-up, or a
- * backup it added. None while the account has one passkey, beside a phone key or alone, since
- * there is nothing to tell apart.
+ * `protection` with what the phone remembers of where the account's passkey lives, as Log in's list
+ * shows it: a log-in's answer names no manager, and a phone key's log-in rates no passkey at all.
+ * `onSecurityKey` names the passkeys the phone has seen on a key.
  */
-export const loggedInWith = ({ backup, second }: EngineProtection) =>
-  second === "passkey" ? (backup ? "backup" : "signUp") : undefined
-
-/** One of the keys Account protection lists: the passkey that signed in on this phone, or the other. */
-export interface ListedKey {
-  key: "signedIn" | ProtectionKey
-  badge?: "loggedIn" | "approvesPayments"
+export function withRemembered(
+  protection: EngineProtection,
+  account: Pick<RememberedAccount, "credentialId" | "passkeys"> | undefined,
+  onSecurityKey: readonly string[],
+): EngineProtection {
+  if (!account) return protection
+  const { credentialId, passkeys } = account
+  const known = passkeys?.find((one) => one.credentialId === credentialId)
+  const securityKey = !!known?.securityKey || onSecurityKey.includes(credentialId)
+  const passkey = protection.passkey ?? { securityKey, deviceBound: securityKey }
+  return {
+    ...protection,
+    passkey: { ...(known?.manager && { manager: known.manager }), ...passkey },
+  }
 }
 
 /**
- * The account's keys in one order, whichever passkey logged in: the first passkey, the backup, then
- * the phone key. With two keys, a badge marks the passkey that logged in on this phone, and another
- * marks this phone's phone key, which approves payments here.
+ * Which of the account's two passkeys logged in on this phone: its first, made at sign-up, or a
+ * backup it added. None while the account has one passkey, beside a phone key or alone, since
+ * there is nothing to tell apart, and none when the phone key logged in.
  */
-export function listedKeys({ backup, second }: EngineProtection): ListedKey[] {
+export const loggedInWith = ({ backup, second, byPhoneKey }: EngineProtection) =>
+  second === "passkey" && !byPhoneKey ? (backup ? "backup" : "signUp") : undefined
+
+/** One of the keys Account protection lists: the passkey this phone signs in with, or the other. */
+export interface ListedKey {
+  key: "signedIn" | ProtectionKey
+  badges?: readonly ("loggedIn" | "approvesPayments")[]
+}
+
+/**
+ * The account's keys in one order, whichever logged in: the first passkey, the backup, then the
+ * phone key. With two keys, a badge marks the one that logged in on this phone, and another marks
+ * this phone's phone key, which approves payments here.
+ */
+export function listedKeys({ backup, second, byPhoneKey }: EngineProtection): ListedKey[] {
   if (!second) return [{ key: "signedIn" }]
-  const signedIn: ListedKey = { key: "signedIn", badge: "loggedIn" }
-  const other: ListedKey =
-    second === "phoneKey" ? { key: second, badge: "approvesPayments" } : { key: second }
-  return backup ? [other, signedIn] : [signedIn, other]
+  const signedIn: ListedKey = { key: "signedIn", ...(!byPhoneKey && { badges: ["loggedIn"] }) }
+  if (second === "passkey") {
+    const other: ListedKey = { key: second }
+    return backup ? [other, signedIn] : [signedIn, other]
+  }
+  const badges: ListedKey["badges"] = [
+    ...(byPhoneKey ? (["loggedIn"] as const) : []),
+    ...(second === "phoneKey" ? (["approvesPayments"] as const) : []),
+  ]
+  return [signedIn, { key: second, ...(badges.length > 0 && { badges }) }]
 }
 
 /**

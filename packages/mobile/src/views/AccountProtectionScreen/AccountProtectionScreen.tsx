@@ -37,11 +37,11 @@ import { copy } from "./AccountProtectionScreen.copy"
 /** The web's rating of an account's keys. */
 export const RATING: Rating = { level: protectionLevel, sentence: protectionSentence }
 
-/** The badges on the keys: the passkey that logged in, and the phone key that approves payments. */
+/** The badges on the keys: the one that logged in, and the phone key that approves payments. */
 const BADGES = {
   loggedIn: { label: copy.loggedIn, tone: "paid", icon: "check" },
   approvesPayments: { label: copy.approvesPayments, tone: "cancelled" },
-} satisfies Record<NonNullable<ListedKey["badge"]>, StatusBadgeProps>
+} satisfies Record<NonNullable<ListedKey["badges"]>[number], StatusBadgeProps>
 
 /**
  * Account protection, from Settings: the account's level on the web's card, then its keys in one
@@ -112,8 +112,8 @@ function Keys({
 }) {
   const { level, sentence } = protectionView(protection, RATING, copy.card(method))
   const { passkey, backup } = protection
-  const rows = listedKeys(protection).map(({ key, badge }): SettingsRowProps => {
-    const marked = badge && { badge: BADGES[badge] }
+  const rows = listedKeys(protection).map(({ key, badges }): SettingsRowProps => {
+    const marked = badges && { badges: badges.map((badge) => BADGES[badge]) }
     return key === "signedIn"
       ? {
           kind: "item",

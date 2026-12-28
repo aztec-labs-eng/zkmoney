@@ -159,8 +159,10 @@ export type * from "./protocol/withdraw"
  * Version 56 adds ETH for gas to a withdrawal to Ethereum: `gas` on `quoteWithdrawal`'s reply, on
  * `quoteWithdrawalArrival`, on `withdraw`, on `queueAction` and `dropped`, and on `paymentRun`.
  * `quoteWithdrawal`'s reply also says when an Ethereum address is `unused`.
+ * Version 57 says when the phone key logged in, `byPhoneKey`, on `accountProtection`'s reply and
+ * on a kept account.
  */
-export type ProtocolVersion = 56
+export type ProtocolVersion = 57
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

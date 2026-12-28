@@ -33,7 +33,7 @@ export type SettingsRowProps =
     }
   /**
    * One of the things a page lists, read-only: its mark, then a line under its label, such as one
-   * of the account's keys and where it works. `dimmed` while it doesn't work here. `badge` marks
+   * of the account's keys and where it works. `dimmed` while it doesn't work here. `badges` mark
    * it beside its label, such as the key that logged in.
    */
   | {
@@ -42,7 +42,7 @@ export type SettingsRowProps =
       icon: IconName
       detail?: string
       dimmed?: boolean
-      badge?: StatusBadgeProps
+      badges?: readonly StatusBadgeProps[]
     }
 
 /**
@@ -152,14 +152,18 @@ function SettingsRow(row: SettingsRowProps) {
         <View
           style={[styles.row, row.dimmed && styles.dimmed]}
           accessible
-          accessibilityLabel={[row.label, row.badge?.label, row.detail].filter(Boolean).join(", ")}
+          accessibilityLabel={[row.label, ...(row.badges ?? []).map((b) => b.label), row.detail]
+            .filter(Boolean)
+            .join(", ")}
           accessibilityState={{ disabled: !!row.dimmed }}
         >
           <Disc icon={row.icon} shape="tile" tone="control" size={size.optionMark} />
           <View style={styles.item}>
             <View style={styles.name}>
               <Text variant="label">{row.label}</Text>
-              {row.badge && <StatusBadge {...row.badge} />}
+              {row.badges?.map((badge) => (
+                <StatusBadge key={badge.label} {...badge} />
+              ))}
             </View>
             {row.detail && (
               <Text variant="caption" tone="secondary">

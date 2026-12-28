@@ -270,7 +270,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 56, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 57, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -1135,6 +1135,27 @@ describe("engine kept account", () => {
     const kept: KeptAccount = { ...KEPT, backup: true }
     expect(await page.request("reopen", JSON.stringify(kept))).toMatchObject({ ok: true })
     expect(reopened).toEqual([kept])
+  })
+
+  it("reopens an account its phone key logged in to as one, from what the app kept of it", async () => {
+    const byPhoneKey: KeptAccount = { ...KEPT, byPhoneKey: true }
+    const { keeper, asked } = keeping()
+    const opened = found(account({ tag: "ada", kept: byPhoneKey }))
+    const boot = () => Promise.resolve(booted({ findByPhoneKey: () => Promise.resolve(opened) }))
+    const page = (open = running(boot, undefined, NONE_SET, false, keeper))
+    await page.settled()
+    const phoneKey = { credentialId: "phone", pubkey: "ef".repeat(64), secret: "12".repeat(32) }
+    const ask: PhoneKeySignIn = { tag: "ada", credentialId: "id", phoneKey }
+    expect(await page.request("phoneKeySignIn", JSON.stringify(ask))).toMatchObject({ ok: true })
+    expect(asked).toEqual([["keep", byPhoneKey]])
+    page.engine.close()
+
+    const reopened: KeptAccount[] = []
+    const reopen = (kept: KeptAccount) => (reopened.push(kept), Promise.resolve(opened))
+    const next = (open = running(() => Promise.resolve(booted({ reopen }))))
+    await next.settled()
+    expect(await next.request("reopen", JSON.stringify(byPhoneKey))).toMatchObject({ ok: true })
+    expect(reopened).toEqual([byPhoneKey])
   })
 
   it("opens one account for the page's life, kept or not", async () => {

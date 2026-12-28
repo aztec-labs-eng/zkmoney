@@ -73,14 +73,38 @@ export const ItemsWithBadges: Story = {
         label: "Passkey",
         icon: "key",
         detail: "iCloud Keychain · Works on any device",
-        badge: { label: "Logged in", tone: "paid", icon: "check" },
+        badges: [{ label: "Logged in", tone: "paid", icon: "check" }],
       },
       {
         kind: "item",
         label: "Phone key",
         icon: "scan",
         detail: "This iPhone · Face ID",
-        badge: { label: "Approves payments", tone: "cancelled" },
+        badges: [{ label: "Approves payments", tone: "cancelled" }],
+      },
+    ],
+  },
+}
+
+export const ItemWithTwoBadges: Story = {
+  args: {
+    title: "On this account",
+    rows: [
+      {
+        kind: "item",
+        label: "Passkey",
+        icon: "key",
+        detail: "iCloud Keychain · Works on any device",
+      },
+      {
+        kind: "item",
+        label: "Phone key",
+        icon: "scan",
+        detail: "This iPhone · Face ID",
+        badges: [
+          { label: "Logged in", tone: "paid", icon: "check" },
+          { label: "Approves payments", tone: "cancelled" },
+        ],
       },
     ],
   },

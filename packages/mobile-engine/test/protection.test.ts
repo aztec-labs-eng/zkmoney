@@ -14,6 +14,8 @@ import type { PasskeyAssertion, PhoneKeyState } from "../src/protocol"
 
 const PASSKEY = "a1".repeat(64)
 const OTHER = "b2".repeat(64)
+/** The account's first passkey, beside the backup and the phone key. */
+const FIRST = "d4".repeat(64)
 const SYNCED = { manager: "iCloud Keychain", securityKey: false, deviceBound: false }
 
 /** A credential id: `mark`, then bytes up to 16. */
@@ -147,6 +149,30 @@ describe("an account's protection", () => {
       "a first passkey",
       { byTag: () => Promise.resolve(read(rootOf(PASSKEY_ID))) },
       { passkey: SYNCED, second: "passkey" },
+    ],
+    [
+      "this phone's phone key, which logged in and rates no passkey",
+      {
+        passkey: undefined,
+        byPhoneKey: true,
+        phoneKey: phone({ state: "ready", pubkey: OTHER }),
+      },
+      { byPhoneKey: true, second: "phoneKey" },
+    ],
+    [
+      "this phone's phone key, which logged in before Face ID changed",
+      { byPhoneKey: true, phoneKey: phone({ state: "invalidated", pubkey: OTHER }) },
+      { passkey: SYNCED, byPhoneKey: true, second: "stopped" },
+    ],
+    [
+      "the phone key that logged in, not the first passkey, beside a backup",
+      {
+        passkeys: [FIRST, PASSKEY, OTHER],
+        backup: true,
+        byPhoneKey: true,
+        phoneKey: phone({ state: "ready", pubkey: OTHER }),
+      },
+      { passkey: SYNCED, backup: true, byPhoneKey: true, second: "phoneKey" },
     ],
     ["a key the chain didn't read", {}, { passkey: SYNCED, second: "unread" }],
     [

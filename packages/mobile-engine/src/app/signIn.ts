@@ -92,6 +92,8 @@ export interface SignedIn {
   tag?: string
   /** The passkey is a backup: its PRF opened the master key's envelope, so it is not the root. */
   backup?: true
+  /** A phone key opened the account, and the passkey is the one the phone remembers it by. */
+  byPhoneKey?: true
   /** The bare form of `typed` when it is the account's tag, which the chain holds only the hash of. */
   name(typed: string): string | undefined
 }
@@ -326,7 +328,7 @@ export async function phoneKeySignIn(
     credentialId: phoneKey.credentialId,
   }
   const found = await envelopeAccount(chain, read, opening, [tag], passkey.key.pubkeyHex)
-  return { ...found, ...(passkey.by === "hash" && { backup: true }) }
+  return { ...found, byPhoneKey: true, ...(passkey.by === "hash" && { backup: true }) }
 }
 
 /** Each key set once, whatever its order: a phone key's set may also be a saved one. */
