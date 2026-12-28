@@ -24,17 +24,24 @@ import {
   type InvestDepositLimits,
 } from "@obsidion/wallet-features/flows/deposit/investDeposit"
 import { openInvestDepositFlow } from "@obsidion/wallet-features/flows/deposit/investDepositFlow"
+import { sipaPoolRouteTokens } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { registrationDepositOwed } from "@obsidion/wallet-features/flows/registration/openRegistration"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { assetFigure } from "@obsidion/wallet-features/format"
 import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarget"
-import { getAddress } from "viem"
+import { getAddress, type Address } from "viem"
 import type { InvestDepositOffer, InvestDepositView } from "../protocol/invest"
 import { announced } from "./announcedAddress"
 import { arrivalMinutes, shownUnfunded } from "./deposits"
 
 /** The limits read once per sheet. Capacity is not read: the sheet shows the most one deposit sends. */
 const UNCHECKED = { kind: "checking" } as const
+
+/**
+ * The web's flow derives nothing while the account's @tag shows as pending. The page hands it an
+ * announced address, so it always reads the @tag as registered and watches that address.
+ */
+const REGISTERED = memoryStore({ records: [], loaded: true, failed: false }).readonly
 
 /** What the sheet's flow holds, as the web's sheet reads it. */
 export interface InvestDepositFacts {
@@ -103,8 +110,16 @@ export function openInvestDeposits(
       loadRecords(sipaDeposits.view),
       page.chain.oxideTuple.read(),
     ])
+    const routeTokens = await sipaPoolRouteTokens(page, tuple)
+    // The relayer sweeps only the tokens a broadcast named. One that landed before the table took
+    // another, such as ETH, would leave it at the address.
+    const swept = records.filter(
+      ({ broadcast }) =>
+        broadcast?.state !== "landed" ||
+        routeTokens.every((t) => broadcast.tokens?.includes(t as Address)),
+    )
     const now = page.now()
-    const last = shownUnfunded(records, account, now, tuple, token)
+    const last = shownUnfunded(swept, account, now, tuple, token)
     if (!last)
       return (deriving ??= sipaAddresses.depositAddress(tag).finally(() => (deriving = undefined)))
     await sipaDeposits.apply(last, { type: "shown", at: now })
@@ -144,7 +159,13 @@ export function openInvestDeposits(
       // The flow is handed the announced address, so it watches and reports only one that shows.
       const handed = { ...sipaAddresses, depositAddress: async () => ({ address, name, source }) }
       const flow = openInvestDepositFlow(
-        { identity, page, registrations, sipaAddresses: handed, sipaDeposits },
+        {
+          identity,
+          page,
+          registrations: { ...registrations, view: REGISTERED },
+          sipaAddresses: handed,
+          sipaDeposits,
+        },
         asset,
         held.coins,
       )

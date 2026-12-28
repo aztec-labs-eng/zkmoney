@@ -67,17 +67,25 @@ const serveL1 = async (_url: unknown, init?: RequestInit) => {
 }
 
 const PROVING: SipaDepositEvent = { type: "broadcastProving", operationId: "op" }
-const SENT: SipaDepositEvent = { type: "broadcastSent", tokens: [WETH] }
+const SENT: SipaDepositEvent = { type: "broadcastSent", tokens: [WETH, WBTC] }
 const LANDED: SipaDepositEvent = { type: "broadcastLanded" }
 const FAILED: SipaDepositEvent = {
   type: "broadcastFailed",
   failure: { code: "deposit.broadcastDropped" },
   at: NOW,
 }
+/** A row of the forwarding table that takes deposits. */
+const ROW = { deposit: { sweepTip: 1n, beneficiaryFee: 0n } }
 const BUILT = { node: { getL1Constants: async () => ({ l1GenesisTime: 0n, slotDuration: 72 }) } }
 
-/** The account's deposit sheet over fakes, whose `wallet` each request waits for last. */
-function open(wallet: { ready(): Promise<unknown> } = { ready: async () => BUILT }) {
+/**
+ * The account's deposit sheet over fakes, whose `wallet` each request waits for before it hands out
+ * an address, and whose `registrations` are the account's.
+ */
+function open({
+  wallet = { ready: async () => BUILT },
+  registrations = [],
+}: { wallet?: { ready(): Promise<unknown> }; registrations?: unknown[] } = {}) {
   const read = <T>(value: T) => ({ read: async () => value })
   const none = { records: [], loaded: true, hydrated: true, failed: false }
   const tokens = { options: [coin("WETH", WETH), coin("WBTC", WBTC)] } as unknown as DepositTokens
@@ -134,7 +142,7 @@ function open(wallet: { ready(): Promise<unknown> } = { ready: async () => BUILT
   const derived = [NEW, SECOND]
   const session = {
     identity: memoryStore({ value: { handle: "alice", address: ME } }),
-    registrations: { view: memoryStore(none) },
+    registrations: { view: memoryStore({ ...none, records: registrations }) },
     withdrawals: { list: memoryStore(none) },
     railPending: memoryStore({ status: "ready", value: { pending: "message" } }),
     wakeBroadcasts: () => {},
@@ -150,10 +158,12 @@ function open(wallet: { ready(): Promise<unknown> } = { ready: async () => BUILT
     wallet,
     page: {
       now: () => NOW,
-      config: { l1Chain: foundry, l1RpcUrl: "http://l1.test/" },
+      config: { l1Chain: foundry, l1ChainId: foundry.id, l1RpcUrl: "http://l1.test/" },
       chain: {
         oxideTuple: read(tuple),
         oxideDeployment: read({ deployment, pinned: { underlying: WETH, tuple } }),
+        sipaDeploymentTable: () =>
+          read({ deployment, rows: deployment.bridges.map((b) => ({ bridge: b, intents: ROW })) }),
         tokenMetadata: () => read({ symbol: "", decimals: 18 }),
       },
       platform: {
@@ -173,6 +183,10 @@ function open(wallet: { ready(): Promise<unknown> } = { ready: async () => BUILT
     >[4],
     {},
   )
+  /** The address announced to the relayer, for the tokens `sent` names. */
+  const announce = async (sipaAddress: Address, sent = SENT) => {
+    for (const event of [PROVING, sent, LANDED]) await store.apply(sipaAddress, event)
+  }
   /** The page's ask for ETH's address: what the request answered so far. */
   const ask = () => {
     const seen: { coin?: string; code?: string } = {}
@@ -182,7 +196,7 @@ function open(wallet: { ready(): Promise<unknown> } = { ready: async () => BUILT
     )
     return seen
   }
-  return { deposits, store, hand, ask }
+  return { deposits, store, hand, announce, ask }
 }
 
 /** Runs what is due, and the reads behind it. */
@@ -201,9 +215,9 @@ it("keeps the newest request's deposit when an older one finishes reading after 
   let release = (_wallet: typeof BUILT) => {}
   const slow = new Promise<typeof BUILT>((resolve) => (release = resolve))
   const ready = vi.fn(async () => BUILT).mockReturnValueOnce(slow)
-  const { deposits, store, hand } = open({ ready })
+  const { deposits, hand, announce } = open({ wallet: { ready } })
   await hand(EARLIER)
-  await store.apply(EARLIER, LANDED)
+  await announce(EARLIER)
 
   const older = deposits.deposit({ id: "eth" })
   await vi.waitFor(() => expect(ready).toHaveBeenCalledOnce())
@@ -241,12 +255,72 @@ describe("an investing asset's deposit address", () => {
   })
 
   it("announced before shows again at once, rather than a new one", async () => {
-    const { deposits, store, hand, ask } = open()
+    const { deposits, hand, announce, ask } = open()
     await hand(EARLIER)
-    await store.apply(EARLIER, LANDED)
+    await announce(EARLIER)
     ask()
     await settle()
     expect(deposits.view.get()?.address).toBe(EARLIER)
+    deposits.close()
+  })
+
+  it("announced before the relayer took the asset at it gives way to a new one", async () => {
+    const { deposits, hand, announce, ask } = open()
+    await hand(EARLIER)
+    await announce(EARLIER, { type: "broadcastSent", tokens: [WBTC] })
+    ask()
+    await settle()
+    expect(deposits.view.get()).toBeUndefined()
+    await announce(NEW)
+    await settle()
+    expect(deposits.view.get()?.address).toBe(NEW)
+    deposits.close()
+  })
+
+  it("asked for again during the wait shows for the newest ask alone", async () => {
+    const { deposits, announce, ask } = open()
+    const older = ask()
+    await settle()
+    const newest = deposits.deposit({ id: "btc" })
+    await settle()
+    await announce(NEW)
+    await settle()
+    expect((await newest).coin).toBe("WBTC")
+    expect(older).toEqual({ code: "aborted" })
+    expect(deposits.view.get()).toMatchObject({ id: "btc", address: NEW })
+    deposits.close()
+  })
+
+  it("closed during the wait never shows", async () => {
+    const { deposits, announce, ask } = open()
+    const seen = ask()
+    await settle()
+    deposits.close()
+    await announce(NEW)
+    await settle()
+    expect(seen).toEqual({ code: "aborted" })
+    expect(deposits.view.get()).toBeUndefined()
+  })
+
+  it("follows what it takes in, though the account's @tag still shows as pending", async () => {
+    const unread = {
+      tag: "alice",
+      l2Address: ME,
+      phase: "confirmed",
+      notice: { recovery: true },
+      startTime: NOW,
+    }
+    const { deposits, store, announce, ask } = open({ registrations: [unread] })
+    ask()
+    await settle()
+    await announce(NEW)
+    await settle()
+    await store.apply(NEW, {
+      type: "observed",
+      fields: { heldBalances: { [WETH]: String(10n ** 17n) } },
+    })
+    expect(deposits.view.get()).toMatchObject({ address: NEW, funded: true })
+    expect(deposits.view.get()?.arriving).toMatch(/^0\.0?9/)
     deposits.close()
   })
 
