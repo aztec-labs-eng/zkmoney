@@ -27,10 +27,13 @@ import {
 } from "@obsidion/wallet-features/flows/registration/openRegistration"
 import { registrationDepositTarget } from "@obsidion/wallet-features/flows/registration/registrationDepositTarget"
 import { until } from "@obsidion/wallet-features/operations/operations"
-import { SIPA_POOL_MAX_AGE_MS } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
+import {
+  SIPA_POOL_MAX_AGE_MS,
+  sipaPoolRouteTokens,
+} from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
-import { formatUnits, getAddress } from "viem"
+import { formatUnits, getAddress, type Address } from "viem"
 import { announced } from "./announcedAddress"
 import type {
   DepositOffer,
@@ -206,9 +209,17 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
           minutes: minutes(),
         }
       }
+      const routeTokens = await sipaPoolRouteTokens(page, tuple)
       const records = await loadRecords(session.sipaDeposits.view)
+      // The relayer sweeps only the tokens a broadcast named. Any other waits at the address until
+      // this wallet broadcasts it again. A broadcast not sent yet names the table's as it goes.
+      const swept = records.filter(
+        ({ broadcast }) =>
+          (broadcast?.state !== "landed" && broadcast?.state !== "sent") ||
+          routeTokens.every((t) => broadcast.tokens?.includes(t as Address)),
+      )
       const now = page.now()
-      const shown = shownUnfunded(records, account, now, tuple, picked.address)
+      const shown = shownUnfunded(swept, account, now, tuple, picked.address)
       if (shown) await session.sipaDeposits.apply(shown, { type: "shown", at: now })
       const address = shown ?? (await derive())
       await announced(session, address)

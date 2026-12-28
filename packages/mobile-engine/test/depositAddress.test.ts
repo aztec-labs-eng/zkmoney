@@ -28,6 +28,7 @@ const NOW = Date.parse("2026-12-28T17:00:00Z")
 const ME: Hex = `0x${"a1".repeat(32)}`
 const DAI: Address = `0x${"d4".repeat(20)}`
 const PORTAL: Address = `0x${"a0".repeat(20)}`
+const WETH: Address = `0x${"e7".repeat(20)}`
 const FACTORY: Address = `0x${"f0".repeat(20)}`
 const TABLE: Address = `0x${"fb".repeat(20)}`
 const NEW = getAddress(`0x${"c1".repeat(20)}`)
@@ -180,10 +181,6 @@ function account({
   const registrations = memoryStore(set(record ? [record] : []))
   const registrationAsk = memoryStore(asked(record))
   const derived = [NEW, SECOND]
-  const table = {
-    deployment,
-    rows: [{ bridge, intents: { deposit: { sweepTip: 1n, beneficiaryFee: 0n } }, txAmountCap: 1n }],
-  }
   const session = {
     sipaDeposits: store,
     sipaPipeline: { observedAt: memoryStore(NOW).readonly },
@@ -225,9 +222,14 @@ function account({
       chain: {
         oxideTuple: reads(TUPLE),
         oxideDeployment: reads({ deployment, pinned: bridge }),
-        deploymentTable: reads(table),
-        sipaDeploymentTable: () => reads(table),
+        deploymentTable: reads({
+          deployment,
+          rows: [
+            { bridge, intents: { deposit: { sweepTip: 1n, beneficiaryFee: 0n } }, txAmountCap: 1n },
+          ],
+        }),
         tokenMetadata: () => reads({ symbol: "DAI", decimals: 18 }),
+        sipaDeploymentTable: () => session.page.chain.deploymentTable,
       },
     },
   } as unknown as Session
@@ -244,7 +246,13 @@ function account({
     registrations.set(set(moved ? [moved] : []))
     registrationAsk.set(asked(moved))
   }
-  return { store, move, ask: () => deposits.address(DAI) }
+  /** The forwarding table routes `underlying` from now on. */
+  const route = async (underlying: Address) => {
+    const table = await session.page.chain.deploymentTable.read()
+    const [row] = table.rows
+    Object.assign(table, { rows: [...table.rows, { ...row, bridge: { ...bridge, underlying } }] })
+  }
+  return { store, move, route, ask: () => deposits.address(DAI) }
 }
 const GRID = { l1GenesisTime: 0n, slotDuration: 72 }
 
@@ -303,11 +311,39 @@ describe("a deposit address", () => {
   it("announced before shows again at once, ahead of a newer one still owed", async () => {
     const { store, ask } = account()
     await hand(store, EARLIER, NOW - 60_000)
-    await store.apply(EARLIER, LANDED)
+    for (const event of [PROVING, SENT, LANDED]) await store.apply(EARLIER, event)
     await hand(store, NEW)
     const seen = follow(ask())
     await settle()
     expect(seen).toEqual({ address: EARLIER })
+  })
+
+  it.each([
+    { was: "landed", events: [PROVING, SENT, LANDED] },
+    { was: "sent", events: [PROVING, SENT] },
+  ])("gives way to a new one when the table took a token after its broadcast $was", async (its) => {
+    const { store, ask, route } = account()
+    await hand(store, EARLIER)
+    for (const event of its.events) await store.apply(EARLIER, event)
+    await route(WETH)
+    const seen = follow(ask())
+    await settle()
+    expect(seen).toEqual({})
+    for (const event of [SENT, LANDED]) await store.apply(NEW, event)
+    await settle()
+    expect(seen).toEqual({ address: NEW })
+  })
+
+  it("gives way to a new one when its broadcast landed with its tokens unrecorded", async () => {
+    const { store, ask } = account()
+    await hand(store, EARLIER)
+    await store.apply(EARLIER, LANDED)
+    const seen = follow(ask())
+    await settle()
+    expect(seen).toEqual({})
+    for (const event of [SENT, LANDED]) await store.apply(NEW, event)
+    await settle()
+    expect(seen).toEqual({ address: NEW })
   })
 
   it("fails when its broadcast does, and asking again runs that broadcast at once", async () => {
