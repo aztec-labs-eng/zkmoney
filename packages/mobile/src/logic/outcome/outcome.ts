@@ -185,7 +185,7 @@ export function outcomeRetry(
     case "withdrawal":
       return item.network
         ? undefined
-        : { kind: "address", address: item.address, amount: dollarsOf(figure(item)) }
+        : { kind: "address", address: item.address, amount: dollarsOf(figure(item)), gas: "0" }
     case "savingsMove": {
       if (item.move === "switch") return undefined
       // A move in pays its fee on top and a move out pays it from what lands, so Savings' figure
