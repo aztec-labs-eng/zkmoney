@@ -49,8 +49,8 @@ wallet at sign-up to choose your own tag for free.
 ## Troubleshooting sign-up
 
 - **You closed zk.money before your deposit arrived.** This is the most common reason a deposit
-  looks stuck. Open zk.money and sign in with the same passkey. It finds the deposit and asks a
-  relayer to move it.
+  looks stuck. Open zk.money and sign in with the same passkey. zk.money finds the deposit
+  and asks a relayer to move the deposit into your balance.
 - **About an hour passed.** zk.money holds your tag for about an hour. After that, someone else can
   claim it. Start again.
 - **The tag is taken or reserved.** Choose another.

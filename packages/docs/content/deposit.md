@@ -34,7 +34,7 @@ Investments.
 
 ## Costs and limits
 
-A deposit costs $0.40, shown before sending. It tops up the
+You pay $0.40 for each deposit, shown before sending. The fee tops up the
 [fee-paying contract](/docs/glossary#fee-paying-contract), which pays the relayer for its Ethereum
 network fee. USDC and USDT deposits also reflect the Maker LitePSM or Curve swap rate to DAI.
 

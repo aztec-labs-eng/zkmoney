@@ -52,18 +52,19 @@ yourself links that wallet to the withdrawal, so do it only when you need to.
 ## <span id="faster-withdrawals"></span>Faster withdrawals
 
 A withdrawal arrives once the Aztec Network proves the block that holds it. **Standard** adds no
-tip. **Fast** pays a prover tip so the block is proven sooner. zk.money offers **Fast** only when it
-saves time and your [network fee allowance](/docs/fees) covers it.
+tip. **Fast** pays a prover tip so the block is proven sooner. zk.money offers **Fast** only when the
+tip saves time and your [network fee allowance](/docs/fees) covers the withdrawal.
 
 ## What it costs
 
 zk.money deducts the fees from the amount you withdraw.
 
-- A withdrawal costs $0.20. It tops up the [fee-paying
+- You pay $0.20 for each withdrawal. The fee tops up the [fee-paying
   contract](/docs/glossary#fee-paying-contract), which pays the relayer that releases your funds on
   Ethereum.
-- A swap adds its price, and a bridge adds Across's bridging fee.
-- **Fast** adds the prover tip.
+- If you swap, you also pay the price of the swap. If you withdraw to another network, you also pay
+  Across's bridging fee.
+- If you choose **Fast**, you also pay the prover tip.
 
 Each withdrawal, including fees, must be under $5,000. See [Limits](/docs/limits).
 
