@@ -3,6 +3,7 @@ import {
   coversFastTip,
   selectWithdrawalSpeed,
 } from "@obsidion/wallet-features/withdraw/speedChoice"
+import { defaultGas, GAS_CHIPS } from "@obsidion/wallet-features/withdraw/gasShare"
 import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, Share, View } from "react-native"
@@ -56,7 +57,7 @@ import { copy as paymentCopy } from "../../logic/payment/payment.copy"
 import { useCopy } from "../../hooks/useCopy"
 import { useEngineReply } from "../../hooks/useEngineReply"
 import { networkName } from "../WithdrawScreen/WithdrawScreen"
-import { gasChoice, shownGas } from "../../logic/withdraw/gasChoice"
+import { gasChoice } from "../../logic/withdraw/gasChoice"
 import {
   l1WalletAt,
   networkCoin,
@@ -68,7 +69,7 @@ import type { Reports } from "../../logic/report/report"
 import { AmountForm } from "../AmountForm/AmountForm"
 import { useWithdrawNetworks, WithdrawRoute } from "../WithdrawRoute/WithdrawRoute"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
-import { GasQuestion } from "../GasQuestion/GasQuestion"
+import { GasQuestion, shownGas } from "../GasQuestion/GasQuestion"
 import { copy as noticeCopy } from "../PaymentNotice/PaymentNotice.copy"
 import { ReportAction } from "../ReportAction/ReportAction"
 import { SpeedPicker } from "../SpeedPicker/SpeedPicker"
@@ -303,7 +304,7 @@ export function PaySheet({
   /** The withdrawal's quote is on its way. On Ethereum it says whether to ask about ETH for gas. */
   const unread = !networkPending && !quoted.value && !quoted.failure
   const gasOffer = network ? undefined : offer?.gas
-  const choice = gasChoice(gasOffer, amount, balance, pickedGas)
+  const choice = gasChoice({ GAS_CHIPS, defaultGas }, gasOffer, amount, balance, pickedGas)
   // ether.fi's answer turns on the chain and address alone: it holds while a new amount is priced.
   const [unsupportedOn, setUnsupportedOn] = useState<number>()
   useEffect(() => {

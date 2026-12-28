@@ -1,10 +1,14 @@
 import { useEffect, type ReactNode } from "react"
 import { AccessibilityInfo } from "react-native"
 import { Announced, SegmentedControl, SheetHead, Text } from "@obsidion/mobile-ds"
+import { GAS_UNIT } from "@obsidion/wallet-features/withdraw/gasShare"
 import { fill, sentences } from "../../logic/fill/fill"
-import { shownGas, type GasChoice } from "../../logic/withdraw/gasChoice"
+import type { GasChoice } from "../../logic/withdraw/gasChoice"
 import { SheetSubmit, type SheetSubmitProps } from "../SheetSubmit/SheetSubmit"
 import { copy } from "./GasQuestion.copy"
+
+/** A share of ETH for gas as the amounts and the line under Send show it: `$5`. */
+export const shownGas = (gas: bigint) => `$${gas / GAS_UNIT}`
 
 interface Props extends SheetSubmitProps {
   /** The amounts that fit, and the one picked. */
