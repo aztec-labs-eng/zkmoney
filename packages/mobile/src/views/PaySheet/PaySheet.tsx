@@ -534,7 +534,7 @@ export function PaySheet({
       : tipText
       ? copy.address.arrivesWithTip
       : copy.address.arrives
-  /** Under the button, on either step: what arrives, and what it costs. */
+  /** Over the button for a wallet address, else under it: what arrives, and what it costs. */
   const footnote = demo
     ? copy.demo.note
     : address && speed.loading
@@ -705,6 +705,7 @@ export function PaySheet({
         busy={!!address && checkAmount(amount, balance) === "ok" && (speed.loading || unread)}
         onSubmit={choice ? () => setAsking(true) : onConfirm}
         footnote={footnote}
+        footnoteFirst={!!address}
       >
         {alerts}
         {/* Not while the chain is pending, which would show Ethereum in its place. */}
