@@ -447,9 +447,9 @@ export type PaymentNotice = PaymentAbout &
     | { kind: "unconfirmed" }
     /**
      * It failed once Wallet carried it. Its funds stayed where they were, unless a move's `reached`
-     * says its money may have moved.
+     * says its money may have moved. `closed`: zk.money closed before it went out.
      */
-    | { kind: "failed" }
+    | { kind: "failed"; closed?: true }
     /** The person queued it, and a restart of the page or the app dropped it before it went. */
     | { kind: "dropped" }
   )
@@ -490,6 +490,7 @@ export function paymentNotice(
       return {
         ...about,
         kind: "failed",
+        ...(payment.failure.code === "tx.interrupted" && { closed: true as const }),
         ...(about.move && atNode(payment) && { move: { ...about.move, reached: true as const } }),
       }
     default:
@@ -520,8 +521,14 @@ function outcomeKey(
   notice: PaymentNotice | undefined,
 ): string | undefined {
   if (!payment || (notice?.kind !== "sent" && notice?.kind !== "failed")) return undefined
-  return `${notice.kind}:${payment.operationId ?? `${payment.kind}@${payment.since}`}`
+  return `${notice.kind}:${runId(payment)}`
 }
+
+const runId = (payment: EnginePayment) => payment.operationId ?? `${payment.kind}@${payment.since}`
+
+/** The failed payment's key: Wallet's tile on it goes once its outcome opens, by this key. */
+export const failedKey = (payment: EnginePayment | undefined) =>
+  payment?.step === "failed" ? `failed:${runId(payment)}` : undefined
 
 /**
  * The haptic the payment notice plays as it turns to a payment's outcome: success once the node has

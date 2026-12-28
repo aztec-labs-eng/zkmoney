@@ -26,8 +26,15 @@ import {
   type WalletAccount,
 } from "../../logic/engineClient/engineClient"
 import { routeNote, signInRoute } from "../../logic/passkey/passkey"
-import { shownOutcome, type Retry } from "../../logic/outcome/outcome"
-import { listedItem, paymentRow, type EnginePayment } from "../../logic/payment/payment"
+import { droppedOutcome, shownOutcome, type Retry } from "../../logic/outcome/outcome"
+import {
+  droppedVoiceKey,
+  failedKey,
+  listedItem,
+  paymentRow,
+  retryOf,
+  type EnginePayment,
+} from "../../logic/payment/payment"
 import { followProtection } from "../../logic/protection/protectionReads"
 import type { ShowingWork } from "../../logic/payment/showingWork"
 import type { ActivityFilter } from "../../logic/activity/activity"
@@ -169,21 +176,24 @@ const ASKED_SHOWN_MS = 4_000
 const PROTECTION_RETRY_MS = 3_000
 const PROTECTION_RETRIES = 4
 
+const NO_KEYS: ReadonlySet<string> = new Set()
+
 /** The page over a tab's page: a contact's, or a saved wallet's by its address. */
 type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; address: string }
 
 /**
  * A sheet a press on a page opened: Send's and Receive's first asks, an activity item's detail, the
- * outcome of the failed send Wallet carries, a request to a contact, a contact's or saved wallet's
- * rename, an open request's from its bubble, the pay sheet with the account it opened on, since it
- * outlives a page that loses the account, a move to or from Savings with the figure it opens with,
- * or a Savings vault's details.
+ * outcome of the failed payment Wallet carries or of the queued one a restart dropped, a request to
+ * a contact, a contact's or saved wallet's rename, an open request's from its bubble, the pay sheet
+ * with the account it opened on, since it outlives a page that loses the account, a move to or from
+ * Savings with the figure it opens with, or a Savings vault's details.
  */
 type PageSheet =
   | { kind: "send" }
   | { kind: "receive" }
   | { kind: "detail"; item: ActivityItem }
   | { kind: "outcome" }
+  | { kind: "dropped" }
   | { kind: "ask"; tag: string; amount?: string }
   | { kind: "rename"; renamed: Renamed }
   | { kind: "request"; request: OpenedRequest }
@@ -276,6 +286,14 @@ export function Root({
   /** Closes `sheet`, unless a sheet opened since has replaced it. */
   const closeSheet = (sheet?: PageSheet) => sheet && changeSheet({ close: sheet })
   const openDetail = (item: ActivityItem) => openSheet({ kind: "detail", item })
+  /**
+   * The failed and dropped payments whose outcome opened, by `failedKey` and `droppedVoiceKey`:
+   * their red tile goes. A restart rebuilds no payment that ended before it.
+   */
+  const [seen, see] = useReducer(
+    (keys: ReadonlySet<string>, key: string) => (keys.has(key) ? keys : new Set(keys).add(key)),
+    NO_KEYS,
+  )
   const paying = pageSheet?.kind === "pay" ? pageSheet : undefined
   const moving = pageSheet?.kind === "move" ? pageSheet : undefined
   const vaultSheet = pageSheet?.kind === "vault" ? pageSheet : undefined
@@ -793,9 +811,13 @@ export function Root({
   const vaultLine = vaultSheet && account?.savings?.lines.find((line) => line.id === vaultSheet.id)
   const outcomeOf = (opened: ActivityItem | "payment") =>
     shownOutcome(opened, payment, account?.activity, account?.savings?.lines, Date.now())
-  // The failed send's outcome follows the payment, and goes once another payment replaces it.
+  // The failed payment's outcome follows the payment, and goes once another payment replaces it.
   const lastOutcome = outcomeOf("payment")
   const sendOutcome = pageSheet?.kind === "outcome" ? lastOutcome : undefined
+  const dropped = account?.dropped
+  const lostOutcome = dropped && droppedOutcome(dropped)
+  // The dropped payment's outcome goes once the app asks for the next payment.
+  const droppedSheet = pageSheet?.kind === "dropped" ? lostOutcome : undefined
   /**
    * The failed payment a held one waited on: its row's sheet once Activity lists it, else its
    * outcome, else Wallet.
@@ -835,6 +857,8 @@ export function Root({
               ? vaultLine
               : pageSheet?.kind === "outcome"
               ? sendOutcome
+              : pageSheet?.kind === "dropped"
+              ? droppedSheet
               : pageSheet) || scanning
           ),
           signingOut: !!signOut.leaving,
@@ -893,12 +917,38 @@ export function Root({
   /** Try again on a failed payment's outcome: its pay sheet, or its move sheet, filled in again. */
   const retry = (again: Retry) =>
     again.kind === "move" ? openMove(again.direction, again.amount, again.vault) : pay(again)
+  /** Claims the paylink again, for a claim that failed while the page still holds its link. */
+  const claimAgain = claiming?.carried
+    ? () => links.show({ ...claiming, carried: undefined })
+    : undefined
   const sendRetry = sendOutcome?.retry
+  /** Try again on the failed payment's own outcome: a claim claims again from its sheet. */
+  const outcomeRetry = sendRetry
+    ? () => retry(sendRetry)
+    : payment?.kind === "claimPaylink" && claimAgain
+    ? () => {
+        closeSheet(pageSheet)
+        claimAgain()
+      }
+    : undefined
+  const droppedRetry = dropped && retryOf(dropped)
   /** iOS or Android ended the app's background time while the payment ran. */
   const paused = !!state?.busy?.interrupted
   // The sheet follows its item as the page updates it.
   const opened =
     detail && (account?.activity?.items.find(({ id }) => id === detail.item.id) ?? detail.item)
+  const openedOutcome = opened && outcomeOf(opened)
+  // An outcome that shows the failed payment's own failure, or the dropped one's, opened it: its
+  // tile goes.
+  const seenKey =
+    sendOutcome || openedOutcome?.failure
+      ? failedKey(payment)
+      : droppedSheet
+      ? droppedVoiceKey(dropped)
+      : undefined
+  useEffect(() => {
+    if (seenKey) see(seenKey)
+  }, [seenKey])
   // Its mark opens whoever the funds moved with or a request went to, or the wallet they left for or
   // came from, unless its page is already open.
   const them = opened && counterpartyOf(opened)
@@ -1034,7 +1084,15 @@ export function Root({
         outcome={sendOutcome.outcome}
         failure={sendOutcome.failure}
         reports={engine.reports}
-        onRetry={sendRetry && (() => retry(sendRetry))}
+        onRetry={outcomeRetry}
+        onClose={() => closeSheet(pageSheet)}
+      />
+    ) : droppedSheet ? (
+      <OutcomeSheet
+        key={opens}
+        outcome={droppedSheet}
+        reports={engine.reports}
+        onRetry={droppedRetry && (() => pay(droppedRetry))}
         onClose={() => closeSheet(pageSheet)}
       />
     ) : opened ? (
@@ -1042,7 +1100,7 @@ export function Root({
         key={opens}
         engine={engine}
         item={opened}
-        outcome={outcomeOf(opened)}
+        outcome={openedOutcome}
         onRetry={retry}
         onClose={() => closeSheet(detail)}
         contact={contact}
@@ -1171,10 +1229,11 @@ export function Root({
       open={tabOpen(on, where, covered)}
       onRetry={pay}
       paymentProgress={paymentProgress}
-      onClaimAgain={
-        claiming?.carried ? () => links.show({ ...claiming, carried: undefined }) : undefined
-      }
+      onClaimAgain={claimAgain}
       onMoveAgain={openMove}
+      onOpen={lastOutcome && (() => openSheet({ kind: "outcome" }))}
+      onOpenDropped={lostOutcome && (() => openSheet({ kind: "dropped" }))}
+      seen={seen}
     />
   )
   const logOutStops = stoppedByLogOut(payment)

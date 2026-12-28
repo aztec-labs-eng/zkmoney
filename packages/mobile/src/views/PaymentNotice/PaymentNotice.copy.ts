@@ -5,16 +5,31 @@ export const copy = {
   beat: { proving: paymentCopy.beat.proving, sending: "Sending…" },
   sent: "Sent to {tag}",
   sentBody: "On its way.",
-  /** Five minutes passed with no block and no drop, and the page still watches the payment. */
-  unconfirmed: "Your payment to {tag} is not confirmed yet. New payments wait until it does.",
-  unconfirmedLink: "Your paylink is not confirmed yet. New payments wait until it does.",
-  failed: "The payment didn't go through.",
-  failedLink: "The paylink didn't go through.",
-  failedBody: "Your money stays where it is.",
-  /** A payment the person queued, which a restart of the page or the app dropped before it went. */
-  dropped: "Your {amount} payment to {tag} wasn't sent.",
-  droppedLink: "Your {amount} paylink wasn't created.",
-  droppedBody: "zk.money restarted before it could complete. Your money stays on your account.",
+  /**
+   * Five minutes passed with no block and no drop, and the page still watches the payment: Paper's
+   * M8.1, an amber tile.
+   */
+  unconfirmed: {
+    title: "Not confirmed yet",
+    to: "Your {amount} to {tag} is still on its way. New payments wait for it.",
+    link: "Your {amount} paylink is still on its way. New payments wait for it.",
+  },
+  /**
+   * Wallet's red tile on a payment that failed, Paper's M1.3, which opens its outcome. Its title is
+   * the outcome's tile's.
+   */
+  failed: {
+    to: "Your {amount} to {tag} didn't go through.",
+    link: "Your {amount} paylink didn't go through.",
+  },
+  /**
+   * The red tile's words when zk.money closed before the payment went out, Paper's M2.1: the page
+   * or the app ended while it proved, or a restart dropped it from the queue.
+   */
+  closed: {
+    to: "zk.money closed before your {amount} to {tag} went out.",
+    link: "zk.money closed before your {amount} paylink was created.",
+  },
   tryAgain: "Try again",
   /**
    * A move to or from Savings, beyond the frames, which draw none. While it runs, it shows the move
@@ -23,9 +38,9 @@ export const copy = {
   move: {
     running: "Moving {amount}",
     sent: { in: "On its way to Savings", out: "On its way to Wallet" },
-    unconfirmed: "Your move is not confirmed yet. New payments wait until it does.",
-    failed: "The move didn't go through.",
-    dropped: "Your {amount} move wasn't made.",
+    unconfirmed: "Your {amount} move is still on its way. New payments wait for it.",
+    failed: "Your {amount} move didn't go through.",
+    closed: "zk.money closed before your {amount} move was made.",
   },
   /** A paylink's claim. `{tag}` is its sender, with the @. */
   claim: {
@@ -33,8 +48,8 @@ export const copy = {
     runningNoTag: "Claiming {amount}",
     received: "Received {amount} from {tag}",
     receivedNoTag: "Received {amount}",
-    unconfirmed: "Your {amount} claim is not confirmed yet. New payments wait until it does.",
-    failed: "The claim didn't go through.",
-    failedBody: "The money is still in the paylink.",
+    unconfirmed: "Your {amount} claim is still on its way. New payments wait for it.",
+    failed: "Your {amount} from {tag} is still in the paylink.",
+    failedNoTag: "Your {amount} is still in the paylink.",
   },
 }
