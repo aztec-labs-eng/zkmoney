@@ -43,7 +43,7 @@ You need a passkey manager and a first deposit in USDC, USDT or DAI on Ethereum.
 6. Your tag becomes active, usually in about one minute.
 
 If you were a user of the prior zk.money, which [sunset in
-2023](https://medium.com/aztec-protocol/sunsetting-aztec-connect-a786edce5cae), verify your old
+2024](https://medium.com/aztec-protocol/sunsetting-aztec-connect-a786edce5cae), verify your old
 wallet at sign-up to choose your own tag for free.
 
 ## Troubleshooting sign-up
