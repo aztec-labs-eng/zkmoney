@@ -5,8 +5,14 @@
  * transaction, `maxPriorityAztecPerGas` covers its priority fee, and the relay tip covers its later
  * claim. It converts at the rollup's `getEthPerFeeAsset`.
  */
-import { claimBaseFee, ethToFeeAsset } from "@aztec-relay/relay-lib"
-import { submitEpochProofGas } from "@obsidion/app-client/prover_tip.js"
+import {
+  CLAIM_GAS_ALLOWANCE,
+  LATENCY_TIP_GAS_ALLOWANCE,
+  PROOF_BASE_GAS,
+  PROOF_GAS_PER_CHECKPOINT,
+  claimBaseFee,
+  ethToFeeAsset,
+} from "@aztec-relay/relay-lib"
 import { parseAbi, type Address, type PublicClient } from "viem"
 
 /** What a quote reads from L1. Fees are in wei per gas. */
@@ -67,10 +73,6 @@ export const BASE_FEE_HEADROOM: Ratio = { num: 5n, den: 4n }
 export const BASE_FEE_HEADROOM_AFTER_PROOF: Ratio = { num: 3n, den: 2n }
 /** Room for a relayer whose node suggests a higher priority fee than ours. */
 export const PRIORITY_FEE_HEADROOM: Ratio = { num: 2n, den: 1n }
-/** Gas of the relayer's later claim, which the relay tip pays for. */
-export const RELAY_CLAIM_GAS = 120_000n
-/** What a latency tip adds to that claim. */
-export const RELAY_CLAIM_LATENCY_GAS = 100_000n
 /** On top of the claim's cost: room for price moves, and the relayer's profit. */
 export const RELAY_TIP_MARGIN: Ratio = { num: 3n, den: 2n }
 /** Room for L1 fees to rise until a prover decides on a latency tip, minutes after the request. */
@@ -80,7 +82,7 @@ const scaleUp = (value: bigint, { num, den }: Ratio) => (value * num + den - 1n)
 
 /** The L1 cost of the claim that a relay tip pays for, in wei. */
 const relayClaimCost = (inputs: RelayQuoteInputs, withLatencyTip: boolean) =>
-  (RELAY_CLAIM_GAS + (withLatencyTip ? RELAY_CLAIM_LATENCY_GAS : 0n)) *
+  (CLAIM_GAS_ALLOWANCE + (withLatencyTip ? LATENCY_TIP_GAS_ALLOWANCE : 0n)) *
   (inputs.claimBaseFee + inputs.priorityFee)
 
 /** The least a request offers for a relayer to run it at the fees read now. */
@@ -120,7 +122,8 @@ export function priceRelay(
  * the claim of the tip. aztec-relay's relayer starts that proof once the latency tips of its checkpoints cover both.
  */
 export function priceLatencyTip(inputs: RelayQuoteInputs, checkpoints: bigint): bigint {
-  const gas = submitEpochProofGas(checkpoints) + RELAY_CLAIM_GAS + RELAY_CLAIM_LATENCY_GAS
+  const proofGas = PROOF_BASE_GAS + PROOF_GAS_PER_CHECKPOINT * checkpoints
+  const gas = proofGas + CLAIM_GAS_ALLOWANCE + LATENCY_TIP_GAS_ALLOWANCE
   const cost = gas * (inputs.baseFee + inputs.priorityFee)
   return ethToFeeAsset(scaleUp(cost, LATENCY_TIP_HEADROOM), inputs.ethPerFeeAsset)
 }

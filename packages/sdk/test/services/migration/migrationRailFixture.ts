@@ -164,7 +164,8 @@ export async function migrationRailFixture({
   }
   const client = {
     getBlock: async () => ({ baseFeePerGas: chain.baseFee, timestamp: chain.now }),
-    getBlockNumber: async () => 1n,
+    // One block, whose history ends with the base fee of the next one.
+    getBlockNumber: async () => 0n,
     getFeeHistory: async () => ({ baseFeePerGas: [INPUTS.claimBaseFee, INPUTS.baseFee] }),
     estimateMaxPriorityFeePerGas: async () => INPUTS.priorityFee,
     // The rollup's fee asset price, and any portal's per-transaction cap.
