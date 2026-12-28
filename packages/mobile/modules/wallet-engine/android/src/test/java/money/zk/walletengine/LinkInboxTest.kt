@@ -30,12 +30,14 @@ class LinkInboxTest {
       "https://dev.zk.money/r#AAAA",
       "https://wallet.dev.zk.money/pay/ada",
       "https://Wallet.ZK.money/connect#AAAA",
+      "https://zk.money/s#AAAA",
+      "https://wallet.zk.money/split#AAAA",
     )) {
       assertTrue(url, receive(url))
       assertEquals(url, open())
       inbox.done()
     }
-    assertEquals(5, heard)
+    assertEquals(7, heard)
   }
 
   @Test

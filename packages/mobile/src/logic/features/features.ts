@@ -14,6 +14,11 @@ export interface Features {
    * search at full width, in place of the tab bar and the top bar's search.
    */
   searchDock: boolean
+  /**
+   * Paying a split link: its pages open the app on Android, and the page reads it. The app reads
+   * nothing of it: a page without it never answers `split`.
+   */
+  splitBill: boolean
 }
 
 /** The build's features. A feature `extra` doesn't turn on is off. */
@@ -24,5 +29,6 @@ export function featuresOf(extra: unknown): Features {
   return {
     multiPasskey: named?.multiPasskey === true,
     searchDock: named?.searchDock === true,
+    splitBill: named?.splitBill === true,
   }
 }

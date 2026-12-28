@@ -39,6 +39,10 @@ test("a paylink or a request link opens its sheet on the page's id", () => {
   })
 })
 
+test("a split link opens its sheet on the page's id", () => {
+  assert.deepEqual(afterScan(read({ kind: "split", id: "s1" }), []), { kind: "split", id: "s1" })
+})
+
 test("connect codes are not in the app yet", () => {
   const next: ScanNext = { kind: "missing", feature: "connect" }
   assert.deepEqual(afterScan(read({ kind: "connect", packet: "p" }), []), next)

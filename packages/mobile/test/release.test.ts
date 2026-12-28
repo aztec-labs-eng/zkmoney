@@ -129,16 +129,21 @@ test("each EAS profile checks its own tier's minimum and sends an update to its 
   }
 })
 
-/** The features the app reads, and Face ID's words, when app.config.ts loads with `env`. */
-function features(env: Record<string, string>) {
+/** What app.config.ts holds when it loads with `env`: the paths are its Android link filters'. */
+function loaded(env: Record<string, string>) {
   const script =
-    'const { extra, ios } = (await import("./app.config.ts")).default; console.log(JSON.stringify({ extra, faceID: ios.infoPlist.NSFaceIDUsageDescription }))'
+    'const { extra, ios, android } = (await import("./app.config.ts")).default; console.log(JSON.stringify({ extra, faceID: ios.infoPlist.NSFaceIDUsageDescription, paths: android.intentFilters.flatMap((f) => f.data.map((d) => d.path)) }))'
   const out = execFileSync(
     process.execPath,
     ["--no-warnings", "--input-type=module", "-e", script],
     { cwd: app, env: { ...process.env, ...env }, encoding: "utf8" },
   )
-  const { extra, faceID } = JSON.parse(out) as { extra: unknown; faceID: string }
+  return JSON.parse(out) as { extra: unknown; faceID: string; paths: (string | null)[] }
+}
+
+/** The features the app reads, and Face ID's words, when app.config.ts loads with `env`. */
+function features(env: Record<string, string>) {
+  const { extra, faceID } = loaded(env)
   return { ...featuresOf(extra), faceID }
 }
 
@@ -146,11 +151,13 @@ test("only the staging build shows the multi-passkey flow, both show the search 
   assert.deepEqual(features(eas.build.staging.env), {
     multiPasskey: true,
     searchDock: true,
+    splitBill: true,
     faceID: "zk.money uses Face ID to open your wallet and approve payments on this phone.",
   })
   assert.deepEqual(features(eas.build.production.env), {
     multiPasskey: false,
     searchDock: true,
+    splitBill: false,
     faceID: "zk.money uses Face ID to open your wallet on this phone.",
   })
 })
@@ -181,6 +188,17 @@ test("a release build refuses from JavaScript each request that carries a kept a
     const set = source.match(/\brecorded\b[^=\n]*=\s*(?:setOf\(|\[)([^\])]*)/)?.[1] ?? ""
     const names = [...set.matchAll(/"(\w+)"/g)].map((name) => name[1]).sort()
     assert.deepEqual(names, ["createPasskeyFromRecord", "phoneKeySignIn", "reopen", "signIn"], file)
+  }
+})
+
+test("each variant opens split links on Android exactly when its page reads them", () => {
+  for (const variant of ["staging", "production"]) {
+    // mobile-engine's `splitBillOf`: a page built for production's passkeys reads none.
+    const reads = pageEnvironment(variant) !== "production"
+    const { extra, paths } = loaded(eas.build[variant].env)
+    assert.equal(featuresOf(extra).splitBill, reads, variant)
+    assert.equal(paths.includes("/split"), reads, variant)
+    assert.equal(paths.includes("/s"), reads, variant)
   }
 })
 
