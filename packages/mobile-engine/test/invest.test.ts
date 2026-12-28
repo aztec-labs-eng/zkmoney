@@ -22,6 +22,7 @@ import {
   dayChanges,
   fetchWithin,
   investChart,
+  onceRead,
   readInvest,
   selectInvestView,
   type InvestDepositGate,
@@ -118,6 +119,36 @@ describe("fetchWithin", () => {
     const asked = fetchWithin(60_000, silent)("https://prices.test", { signal: caller.signal })
     caller.abort(new Error("dropped"))
     await expect(asked).rejects.toThrow("dropped")
+  })
+})
+
+describe("onceRead", () => {
+  it("leaves a price unread while the assets fail, then reads it once they land", async () => {
+    const query = queries({
+      pace: createPace(),
+      visible: memoryStore(true).readonly,
+      now: () => Date.now(),
+    })
+    let online = false
+    const spotAssets = query<[], readonly SpotAsset[]>("assets", {
+      load: async () => {
+        if (!online) throw new Error("offline")
+        return [ETH]
+      },
+    })()
+    const prices = assetPrices(query, {
+      price: async () => PRICE,
+      dayChange: async () => 418,
+      chart: async () => [],
+    })
+    const spot = spotPrices(query, onceRead(spotAssets), prices)
+    const stop = spot.subscribe(() => {})
+    await expect.poll(() => spotAssets.get().status).toBe("failed")
+    expect(spot.get().status).toBe("pending")
+    online = true
+    await spotAssets.read()
+    await expect.poll(() => spot.get()).toMatchObject({ value: [{ asset: ETH, ...PRICE }] })
+    stop()
   })
 })
 

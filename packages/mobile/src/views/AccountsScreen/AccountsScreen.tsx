@@ -6,7 +6,7 @@ import { totalValue, type InvestAccount, type SavingsAccount } from "../../logic
 import { dollars, type Figure } from "../../logic/amount/amount"
 import type { WalletAccount } from "../../logic/engineClient/engineClient"
 import { BalanceHead, ReceiveSend } from "../BalanceHead/BalanceHead"
-import type { BalancePage, BalancePager } from "../BalanceHead/BalanceHead"
+import type { BalancePage, BalancePager, NoFigure } from "../BalanceHead/BalanceHead"
 import { copy as investCopy } from "../InvestScreen/InvestScreen.copy"
 import { RowFigure } from "../RowFigure/RowFigure"
 import { copy } from "./AccountsScreen.copy"
@@ -150,15 +150,15 @@ function AccountLine({
   noteTone?: TextTone
   /** Absent until it is read. */
   figure?: Figure
-  /** What shows in the figure's place when there is none to load, such as "Not priced yet". */
-  noFigure?: string
+  /** In the figure's place, once none is loading. */
+  noFigure?: NoFigure
   hidden: boolean
   /** Without it, the row is not a button and has no chevron. */
   onPress?(): void
 }) {
   const { color } = usePalette()
-  const text = figure ? dollars(figure.atomic, figure.decimals) : noFigure
-  const spoken = hidden ? copy.hiddenSpoken : text ?? copy.loading
+  const text = figure && dollars(figure.atomic, figure.decimals)
+  const spoken = hidden ? copy.hiddenSpoken : text ?? noFigure?.spoken ?? copy.loading
   const incomplete = !!figure && !figure.complete
   return (
     <Pressable
@@ -178,7 +178,7 @@ function AccountLine({
           </Text>
         )}
       </View>
-      <RowFigure text={text} hidden={hidden} incomplete={incomplete} />
+      <RowFigure text={text ?? noFigure?.text} hidden={hidden} incomplete={incomplete} />
       {onPress && <Icon name="chevron-right" size={CHEVRON} color={color.textPrimary} />}
     </Pressable>
   )

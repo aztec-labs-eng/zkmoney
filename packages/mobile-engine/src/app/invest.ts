@@ -6,6 +6,7 @@ import {
   derived,
   memoryStore,
   tagPresentationPendingOf,
+  until,
   type AssetMarkets,
   type AssetPrices,
   type BalanceView,
@@ -63,6 +64,20 @@ export const fetchWithin =
     const signal = init?.signal ? AbortSignal.any([init.signal, late]) : late
     return fetchImpl(input, { ...init, signal })
   }
+
+/**
+ * `entry`, whose `read` waits out a failed read until a later one lands. The assets' prices and day
+ * moves read the assets through it, so assets that didn't load leave a price unread, not failed,
+ * and it is read as soon as they land.
+ */
+export const onceRead = <T>(entry: QueryEntry<T>): QueryEntry<T> => ({
+  ...entry,
+  read: async (signal) => {
+    const read = await until(entry, (s) => (s.status === "ready" ? s : undefined), signal)
+    if (!read) throw new WalletError("aborted", `${entry.name} aborted`)
+    return read.value
+  },
+})
 
 /** How often the assets' day changes are read again while the app reads Invest. */
 const DAY_CHANGES_EVERY_MS = 60_000

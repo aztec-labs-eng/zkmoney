@@ -18,6 +18,12 @@ import {
 import { dollars, splitCents, type Figure } from "../../logic/amount/amount"
 import { copy } from "./BalanceHead.copy"
 
+/** What shows in a figure's place when there is none to load, and what VoiceOver says for it. */
+export interface NoFigure {
+  text: string
+  spoken: string
+}
+
 /** One page's head, which the dots slide to: its figure under its name, and a line under that. */
 export interface BalancePage {
   /** The word over the figure: the account it is, such as Wallet, or Total value. */
@@ -26,8 +32,8 @@ export interface BalancePage {
   spoken: string
   /** Absent until it is read: the figure draws as a skeleton. */
   figure?: Figure
-  /** What shows in the figure's place when there is none to load, such as "Not priced yet". */
-  noFigure?: string
+  /** In the figure's place, once none is loading. */
+  noFigure?: NoFigure
   /** A line under the figure, such as the money on its way to Savings. */
   note?: ReactNode
 }
@@ -107,7 +113,7 @@ function Head({
         style={styles.figureBox}
         accessible
         accessibilityLabel={`${spoken}, ${
-          hidden ? copy.hiddenSpoken : text ?? instead ?? copy.balanceLoading
+          hidden ? copy.hiddenSpoken : text ?? instead?.spoken ?? copy.balanceLoading
         }`}
         accessibilityState={{ busy: !figure?.complete && !instead }}
       >
@@ -121,7 +127,7 @@ function Head({
           <CrossFade ready={!!parts || !!instead} placeholder={<BalanceSkeleton />}>
             {instead && (
               <Text variant="title" align="center">
-                {instead}
+                {instead.text}
               </Text>
             )}
             {parts && (

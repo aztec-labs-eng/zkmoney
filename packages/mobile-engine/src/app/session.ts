@@ -223,7 +223,7 @@ import type { WebXmtpEnv } from "@obsidion/front-core/opfs"
 import type { AssetWords } from "@obsidion/config-client"
 import type { Hex } from "viem"
 import type { EngineBalance } from "../protocol"
-import { dayChanges, fetchWithin, PRICE_READ_WAIT_MS } from "./invest"
+import { dayChanges, fetchWithin, onceRead, PRICE_READ_WAIT_MS } from "./invest"
 import { pageMessaging } from "./messaging"
 import { savingsWork } from "./savings"
 import { scanDiscovery } from "./scanDiscovery"
@@ -475,9 +475,9 @@ export function mobilePage(
       profile.marketUrl ? coinmarketcapMarket(profile.marketUrl) : unpriced,
     ),
     /** The dollar price of each of the deployment's investing assets, each read on its own. */
-    spotPrices: spotPrices(query, reads.spotAssets, prices),
+    spotPrices: spotPrices(query, onceRead(reads.spotAssets), prices),
     /** Each investing asset's change over a day, which Invest's price shows. */
-    dayChanges: dayChanges(query, reads.spotAssets, prices),
+    dayChanges: dayChanges(query, onceRead(reads.spotAssets), prices),
     /** What a deposit address takes for each intent, as the web's page reads it. */
     depositTokens: depositTokenReads(query, { config: { ...config, ...profile }, chain }),
     tokenServices: pageTokenServices(wallet),

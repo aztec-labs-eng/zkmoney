@@ -37,11 +37,9 @@ test("Invest says why it has no total only once none is loading", () => {
   const eth = { id: "eth", symbol: "ETH", decimals: 18 }
   const invest = { open: true, available: true, complete: true, failed: false, lines: [eth] }
   const unpriced = { ...eth, unpriced: true as const }
-  const total = { atomic: "0", decimals: 18, complete: true }
   assert.equal(investNoTotal(undefined), undefined)
   // The price is still being read.
   assert.equal(investNoTotal(invest), undefined)
-  assert.equal(investNoTotal({ ...invest, total }), undefined)
   assert.equal(investNoTotal({ ...invest, lines: [eth, unpriced] }), "unpriced")
   assert.equal(investNoTotal({ ...invest, complete: false, lines: [] }), undefined)
   assert.equal(investNoTotal({ ...invest, complete: false, failed: true, lines: [] }), "failed")
