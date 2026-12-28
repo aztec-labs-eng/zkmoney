@@ -19,11 +19,12 @@ A fresh chain takes about 2½ min on 8 vCPUs after `pnpm bootstrap`. Logs land i
 pnpm sandbox:down --wipe && pnpm sandbox:up
 ```
 
-`--no-ticker` skips the rollup 1 block ticker; specs that drive their own blocks need it. `sandbox:up` is idempotent: it completes a partly running stack, detects a wiped chain under a surviving `sandbox.json`, and never restarts a healthy anvil or Aztec node. `pnpm sandbox:up --wallet` also starts the dev server in the background, unless something already answers on 5173, and logs to `web-wallet.log` beside the other logs. To start the dev server by hand, set `ACCOUNT_SERVICE_TARGET`: without it the tag claim fails with Bad Gateway.
+`--no-ticker` skips the rollup 1 block ticker; specs that drive their own blocks need it. `sandbox:up` is idempotent: it completes a partly running stack, detects a wiped chain under a surviving `sandbox.json`, and never restarts a healthy anvil or Aztec node. `pnpm sandbox:up --wallet` also starts the dev server in the background, unless something already answers on 5173, and logs to `web-wallet.log` beside the other logs. To start the dev server by hand, run the command below. Without `ACCOUNT_SERVICE_TARGET` the tag claim fails with Bad Gateway. Without the two L1 variables the wallet requests no relay once the chain is longer than 2,048 blocks.
 
 ```shell
 cd packages/web-wallet
 ACCOUNT_SERVICE_TARGET=http://localhost:5060 \
+L1_RPC_TARGET=http://localhost:8547 VITE_L1_RPC_URL=http://localhost:8547 \
 VITE_CONFIG_PROFILE_URL=http://localhost:8083/profiles/sandbox.json \
 VITE_CONFIG_EXPECTED_PROFILE_ID=sandbox pnpm dev
 ```
@@ -31,6 +32,7 @@ VITE_CONFIG_EXPECTED_PROFILE_ID=sandbox pnpm dev
 | Port | Service | Gates |
 | --- | --- | --- |
 | 8545 | anvil (P256) | everything L1 |
+| 8547 | L1 fee history | relays: the wallet and the relayer reach anvil through this proxy (`fee-history-proxy.mjs`). They price a relay from a day of base fees, and anvil refuses those of any block but its last 2,048 |
 | 8080 | Aztec local network (rollup 1) | everything L2 |
 | 8083 | config-service | the profile (`/profiles/sandbox.json`) and the oxide manifest (`/oxide/sandbox.json`) |
 | 5060 | account-service | onboarding: NameClaim and SignedTerms signer |
@@ -42,6 +44,8 @@ VITE_CONFIG_EXPECTED_PROFILE_ID=sandbox pnpm dev
 | — | aztec-relay's relayer | runs the L1 call of each relay request a wallet makes on the RelayLedger: SIPA sweeps, account calls and withdrawals |
 | 5173 | wallet dev server | `sandbox:up --wallet`, or by hand |
 | 8081 / 8881 | rollup 2 node / admin | [two-rollup cutover](migration.md#cut-over-to-a-second-rollup-with-the-source-frozen) |
+
+The holdings CLI and the e2e specs take L1 from the profile, which names 8545. On a chain longer than 2,048 blocks, about 3.5 hours with the ticker, they fail to price a relay with `requested block range is out of bounds`. Start a fresh chain for them (`pnpm sandbox:down --wipe && pnpm sandbox:up`).
 
 Every long-lived service `sandbox:up` starts runs in a session of its own (`DETACH` in `packages/tooling/sandbox-env/scripts/dev-env/lib.sh`), so the stack outlives the terminal, CI step or agent session that started it. `nohup` alone does not hold: node resets SIGHUP to its default at startup. To check that the wallet is up, use `curl -sf http://localhost:5173/`.
 
@@ -118,7 +122,7 @@ The [sandbox-env README](../../../packages/tooling/sandbox-env/README.md#eth) de
 
 `relayer/run.sh` runs aztec-relay's relayer (`vendor/aztec-relay/yarn-project/relayer/dest/main.js`, which `pnpm --filter @obsidion/aztec-relay-build build:relayer` builds) with Oxide withdrawals on. A wallet requests a relay on the `RelayLedger` through a ClaimFPC rail. The relayer runs the request's L1 call through the `RelayExecutor`, which records a receipt, and claims its pay from the `RelayVault`. It runs a withdrawal once the burn's checkpoint is proven and the mock enclave has signed its finalization, so a withdrawal needs the enclave registered.
 
-The oxide deploy writes `relayer/.env.sandbox`: the ledger, the vault, the `OxideWithdrawer`, the enclave's URL, and an L1 key derived from the ledger's address, which the deploy funds with 100 ETH. The relayer keeps its state in `relayer/state/`, which every oxide deploy drops. It screens each relay against the SDN fixture on 5097 and, at boot, needs an L1 that answers `eth_simulateV1`.
+The oxide deploy writes `relayer/.env.sandbox`: L1 through the proxy on 8547, the ledger, the vault, the `OxideWithdrawer`, the enclave's URL, and an L1 key derived from the ledger's address, which the deploy funds with 100 ETH. The relayer keeps its state in `relayer/state/`, which every oxide deploy drops. It screens each relay against the SDN fixture on 5097 and, at boot, needs an L1 that answers `eth_simulateV1`.
 
 The deploy deposits 100,000 AZTEC in the vault as the ClaimFPC's relay balance, out of which each relay holds its max cost. Nothing refills it: the FeePool is empty on a sandbox, so its funders pull nothing. A fresh chain (`pnpm sandbox:down --wipe && pnpm sandbox:up`) starts with the full balance. Read a request's receipt on L1, where the first word is the relayer that ran it and zero means not yet run:
 
@@ -140,6 +144,8 @@ Because idempotency is against the chain, a restarted sandbox is handled on the 
 ```bash
 # Start the chain first
 anvil --odyssey --host 0.0.0.0 --port 8545 --chain-id 31337
+# L1 for the relayer and the wallet, on 8547
+node packages/tooling/sandbox-env/scripts/dev-env/fee-history-proxy.mjs
 # No tip bump: with no other senders, Aztec's L1 sender would bump its own last tip until relays wait
 export L1_PRIORITY_FEE_BUMP_PERCENTAGE=0
 aztec start --local-network --l1-rpc-urls http://127.0.0.1:8545
