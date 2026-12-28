@@ -4,9 +4,8 @@ zk.money is an open source, non-custodial wallet that is private by default. You
 receive money privately, earn yield in private savings vaults, and split bills with friends
 privately.
 
-zk.money is powered by the [Aztec Network](/docs/glossary#aztec-network), and is available as a
-browser web wallet and a locally run [desktop app](/docs/desktop-app). An iOS app is in beta on
-TestFlight.
+zk.money runs on the [Aztec Network](/docs/glossary#aztec-network), and is available as a browser
+web wallet and a locally run [desktop app](/docs/desktop-app). An iOS app is in beta on TestFlight.
 
 zk.money's source code is public on [GitHub](https://github.com/aztec-labs-eng/zkmoney).
 
@@ -32,8 +31,8 @@ enclave sees only encrypted ciphertext, and never sees raw balances or payment d
 - zk.money runs on passkeys held by your device, password manager or security key. zk.money
   holds no copy of a user's passkeys and can never recover an account or sign in on behalf of a
   user. Users should add a [backup passkey](/docs/passkeys#backup-passkeys).
-- The current transaction limit is $5,000 per individual deposit, payment, and withdrawal. See the
-  [Limits](/docs/limits) page for more details.
+- You can currently deposit, send or withdraw up to $5,000 in each transaction. See
+  [Limits](/docs/limits).
 
 ## Where to go next
 

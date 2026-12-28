@@ -18,7 +18,7 @@ The portal on Ethereum that holds deposits has no owner, no admin functions and 
 - If a relayer stops, send the last Ethereum step of a deposit or withdrawal yourself. zk.money builds the transaction for you.
 - If no Oxide enclave is online, [run your own](/docs/run-an-enclave). Anyone can register one that runs the approved software.
 
-[Exiting zk.money](/docs/exit) walks through each route.
+[Exiting zk.money](/docs/exit) explains each route.
 
 ## Trust scorecard
 
