@@ -15,6 +15,16 @@ export interface ReportRequests {
    */
   reportPageLoss: { params: { losses: number }; result: boolean }
   /**
+   * Sends a screen of the app that crashed to zk.money's error reports, under `title`, the words
+   * the app showed: the error's `name` and `message`, and `components`, the names of the
+   * components it rendered in, innermost first. The tap is the consent, as for `sendReport`.
+   * Replies whether the reports took it.
+   */
+  reportCrash: {
+    params: { title: string; name: string; message: string; components: string }
+    result: boolean
+  }
+  /**
    * Counts a sign-in whose passkey iOS refused before any sheet, as it has not verified the passkey
    * domain for the app: `login_failed` with the code `passkey_unverified`, by the `method` the
    * app asked with, and a report to zk.money's error reports once the person agreed to analytics.

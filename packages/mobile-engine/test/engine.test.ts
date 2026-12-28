@@ -270,7 +270,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 55, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 56, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -448,6 +448,24 @@ describe("engine state", () => {
       code: "config.invalid",
       report: expect.any(String),
     })
+  })
+
+  it("boots again at once when the app asks after a failed boot, and not while one runs or once ready", async () => {
+    vi.useFakeTimers()
+    let tries = 0
+    const boot = () =>
+      ++tries === 1 ? Promise.reject(new WalletError("config.invalid")) : Promise.resolve(booted())
+    const page = (open = running(boot))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.states.at(-1)?.wallet).toBe("failed")
+    expect(await page.request("retryBoot")).toEqual({ ok: true, value: null })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.states.at(-1)?.wallet).toBe("ready")
+    expect(tries).toBe(2)
+    await page.request("retryBoot")
+    await vi.advanceTimersByTimeAsync(0)
+    expect(tries).toBe(2)
+    expect(page.states.at(-1)?.wallet).toBe("ready")
   })
 
   it("tells the app the phone's settings, and keeps those the app changes", async () => {
@@ -3360,6 +3378,29 @@ describe("engine usage and reports", () => {
         }),
       },
     ])
+  })
+
+  it("reports a screen of the app that crashed, on the person's tap whatever they chose", async () => {
+    const page = (open = running(() => Promise.resolve(booted())))
+    await page.settled()
+    const crash = {
+      title: "This screen stopped working.",
+      name: "TypeError",
+      message: "undefined is not a function",
+      components: "Shell < Root < App",
+    }
+    expect(await page.request("reportCrash", JSON.stringify(crash))).toEqual({
+      ok: true,
+      value: true,
+    })
+    expect(page.sent).toEqual([
+      {
+        path: "/svc/usage/error-reports",
+        body: expect.objectContaining({ title: crash.title, context: "crash", platform: "ios" }),
+      },
+    ])
+    for (const part of [crash.name, crash.message, crash.components])
+      expect(page.sent[0]?.body.message).toContain(part)
   })
 
   it("refuses to report a failure it does not hold, and sends nothing", async () => {

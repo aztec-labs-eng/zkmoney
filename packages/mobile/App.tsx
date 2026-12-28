@@ -32,8 +32,9 @@ import {
   workBar,
 } from "./src/logic/payment/workPace"
 import LiveActivityWidget from "./src/views/LiveActivityWidget/LiveActivityWidget"
+import { BlockedScreen } from "./src/views/BlockedScreen/BlockedScreen"
+import { CrashBoundary } from "./src/views/CrashBoundary/CrashBoundary"
 import { Root } from "./src/views/Root/Root"
-import { UpdateScreen } from "./src/views/UpdateScreen/UpdateScreen"
 
 // The features this build turns on, which `app.config.ts` sets for its variant. Nothing turns one on
 // at run time.
@@ -170,42 +171,47 @@ function App() {
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       {mustUpdate ? (
-        <UpdateScreen
-          onUpdate={() => {
+        <BlockedScreen
+          kind="update"
+          onPress={() => {
             if (store) Linking.openURL(store).catch(() => {})
           }}
         />
       ) : (
-        <Root
-          // Each switch starts Root afresh, on the demo or on the wallet page.
-          key={demo ? "demo" : "wallet"}
-          engine={demo?.engine ?? engine}
-          links={links}
-          openedLinks={openedLinks}
-          sends={demo?.sends ?? sends}
-          appearance={demo?.appearance ?? appearance}
-          app={app}
-          multiPasskey={multiPasskey}
-          testPasskey={testPasskey}
-          askEarly={!left}
-          showingWork={showingWork}
-          checkPace={demo ? undefined : checkPace}
-          paymentProgress={paymentProgress}
-          searchDock={searchDock}
-          demo={{
-            open: () => {
-              // The demo serves no link: one the phone opens the app with waits for the wallet.
-              openedLinks.hold(true)
-              setDemo(startDemo(appearance.get(), show, undefined, engine.unlockMethod))
-            },
-            leave: () => {
-              show(appearance.get())
-              setDemo(undefined)
-              setLeft(true)
-              openedLinks.hold(false)
-            },
-          }}
-        />
+        // A screen that throws shows "This screen stopped working", whose Report goes through the
+        // wallet page, not the demo's.
+        <CrashBoundary engine={engine}>
+          <Root
+            // Each switch starts Root afresh, on the demo or on the wallet page.
+            key={demo ? "demo" : "wallet"}
+            engine={demo?.engine ?? engine}
+            links={links}
+            openedLinks={openedLinks}
+            sends={demo?.sends ?? sends}
+            appearance={demo?.appearance ?? appearance}
+            app={app}
+            multiPasskey={multiPasskey}
+            testPasskey={testPasskey}
+            askEarly={!left}
+            showingWork={showingWork}
+            checkPace={demo ? undefined : checkPace}
+            paymentProgress={paymentProgress}
+            searchDock={searchDock}
+            demo={{
+              open: () => {
+                // The demo serves no link: one the phone opens the app with waits for the wallet.
+                openedLinks.hold(true)
+                setDemo(startDemo(appearance.get(), show, undefined, engine.unlockMethod))
+              },
+              leave: () => {
+                show(appearance.get())
+                setDemo(undefined)
+                setLeft(true)
+                openedLinks.hold(false)
+              },
+            }}
+          />
+        </CrashBoundary>
       )}
       <StatusBar style="auto" />
     </SafeAreaProvider>

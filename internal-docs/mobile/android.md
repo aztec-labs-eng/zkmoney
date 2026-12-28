@@ -24,7 +24,7 @@ The module owns one `WebView` for the life of the process (`EngineHost.kt`). Rel
 
 A debug build is one Android marks `debuggable`, which no store build is. It stands where iOS's `DEBUG` does: it allows inspection and logging, and it lets the app's JavaScript sign in.
 
-The module needs a web view with `WEB_MESSAGE_LISTENER` and `DOCUMENT_START_SCRIPT`. On a phone whose Android System WebView lacks either, the module refuses to start the page and says to update it.
+The module needs a web view with `WEB_MESSAGE_LISTENER` and `DOCUMENT_START_SCRIPT`. On a phone whose Android System WebView lacks either, the module refuses to start the page with `WalletEngineWebViewOutdated`, and the app says to update it, with Open Google Play ([A blocked app](./README.md#a-blocked-app)).
 
 ### Cross-origin isolation later
 

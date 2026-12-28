@@ -7,7 +7,7 @@ import type {
   PasskeyAssertion,
 } from "@obsidion/mobile-engine/protocol"
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react"
-import { AppState, BackHandler } from "react-native"
+import { AppState, BackHandler, Linking } from "react-native"
 import { Sheet, usePageSlide } from "@obsidion/mobile-ds"
 import { useTick } from "../../hooks/useTick"
 import type { Appearance } from "../../logic/appearance/appearance"
@@ -20,7 +20,17 @@ import { entryTap, unseenRequest } from "../../logic/notifications/notifications
 import { l1WalletNamed, l1WalletTitle } from "../../logic/withdraw/withdraw"
 import { offersDemo } from "../../logic/demo/demoEntry"
 import {
-  PROTOCOL,
+  blockedFor,
+  FIRST_LAUNCH,
+  missedAt,
+  START_LIMIT_MS,
+  troubleAfter,
+  WEBVIEW_PLAY,
+  type BootTrouble,
+  type Launch,
+} from "../../logic/blocked/blocked"
+import {
+  nativeName,
   type EngineClient,
   type RememberedAccount,
   type WalletAccount,
@@ -87,7 +97,7 @@ import { askingOf, walletFirst, type KeptMissed } from "../../logic/walletFirst/
 import { wayIn } from "../../logic/wayIn/wayIn"
 import { AccountsScreen, accountsHead } from "../AccountsScreen/AccountsScreen"
 import { ActivityScreen, ROWS_PER_PAGE } from "../ActivityScreen/ActivityScreen"
-import { BootScreen } from "../BootScreen/BootScreen"
+import { BlockedScreen } from "../BlockedScreen/BlockedScreen"
 import { ClaimSheet } from "../ClaimSheet/ClaimSheet"
 import { ConsentSheet } from "../ConsentSheet/ConsentSheet"
 import { ContactScreen } from "../ContactScreen/ContactScreen"
@@ -233,7 +243,10 @@ export function Root({
   const last = remembered[0]
   const look = useSyncExternalStore(appearance.subscribe, appearance.get)
   const link = useSyncExternalStore(openedLinks.subscribe, openedLinks.get)
-  const [notHosted, setNotHosted] = useState<string>()
+  /** The app's starts of the page, and the last one that started none. */
+  const [launch, setLaunch] = useState<Launch>(FIRST_LAUNCH)
+  /** Why the boot is in trouble, which blocks the app until a boot succeeds. */
+  const [trouble, setTrouble] = useState<BootTrouble>()
   const [signIn, setSignIn] = useState(IDLE)
   /** The passkey ids of the remembered accounts whose phone key can log in, read of the phone. */
   const [phoneKeyIds, setPhoneKeyIds] = useState<readonly string[]>([])
@@ -365,6 +378,10 @@ export function Root({
     keptTurn === "opening" ||
     (keptTurn === "due" && !!last && engine.keepsAccount() && !stoppedAsking(losses))
   const way = wayIn(state, signIn, Date.now())
+  const troubled = troubleAfter(trouble, way)
+  if (troubled !== trouble) setTrouble(troubled)
+  if (state && launch.missed) setLaunch({ tries: launch.tries })
+  const blocked = blockedFor(state, launch, troubled, way)
   // The phone's keys are read again whenever the welcome may show and the remembered accounts change.
   const welcoming = !state?.account
   useEffect(() => {
@@ -399,9 +416,20 @@ export function Root({
    */
   const onReceive = () => (noMoney ? open("addFunds") : openSheet({ kind: "receive" }))
 
+  // Each try starts the page. It misses when the native module refuses it, or when the page posts
+  // no state within START_LIMIT_MS, as when its web view never loads it.
+  const tries = launch.tries
   useEffect(() => {
-    engine.start().catch((e: unknown) => setNotHosted(String(e)))
-  }, [engine])
+    engine.start().catch((e: unknown) => {
+      setLaunch((now) => missedAt(now, tries, { name: nativeName(e), detail: String(e) }))
+    })
+  }, [engine, tries])
+  const live = !!state
+  useEffect(() => {
+    if (live) return
+    const timer = setTimeout(() => setLaunch((now) => missedAt(now, tries)), START_LIMIT_MS)
+    return () => clearTimeout(timer)
+  }, [live, tries])
 
   const offered = !!signUp
   const paged = !!state
@@ -909,11 +937,41 @@ export function Root({
     openedLinks.done()
   })
 
-  if (screen.name === "outdated") {
-    const protocols = `page protocol ${String(screen.protocol)}, app protocol ${PROTOCOL}`
-    return <BootScreen notHosted={protocols} />
+  if (blocked) {
+    // Try again boots the wallet again at once, or starts the page again when none runs.
+    const retry = state
+      ? () => void engine.request("retryBoot", null)
+      : () => setLaunch((now) => ({ ...now, tries: now.tries + 1 }))
+    switch (blocked.kind) {
+      case "notStarted":
+      case "offline":
+        return (
+          <BlockedScreen
+            kind={blocked.kind}
+            onPress={retry}
+            busy={blocked.trying}
+            report={
+              blocked.kind === "notStarted" && blocked.failure
+                ? { failure: blocked.failure, reports: engine.reports }
+                : undefined
+            }
+          />
+        )
+      case "webView":
+        return (
+          <BlockedScreen
+            kind="webView"
+            onPress={() =>
+              void Linking.openURL(WEBVIEW_PLAY.app).catch(() =>
+                Linking.openURL(WEBVIEW_PLAY.web).catch(() => {}),
+              )
+            }
+          />
+        )
+      case "build":
+        return <BlockedScreen kind="build" detail={blocked.detail} />
+    }
   }
-  if (notHosted && !state) return <BootScreen notHosted={notHosted} />
 
   const tag = account?.tag
   /**
@@ -1411,7 +1469,7 @@ export function Root({
                     <>
                       {logOutNoticeOn("accounts")}
                       {page.notice ? (
-                        <WayInNotice notice={page.notice} reports={engine.reports} />
+                        <WayInNotice notice={page.notice} />
                       ) : (
                         <>
                           {tag && noMoney ? (
@@ -1450,7 +1508,7 @@ export function Root({
                     <>
                       {logOutNoticeOn("wallet")}
                       {page.notice ? (
-                        <WayInNotice notice={page.notice} reports={engine.reports} />
+                        <WayInNotice notice={page.notice} />
                       ) : (
                         <>
                           {engine.demo && <DemoNotice />}
