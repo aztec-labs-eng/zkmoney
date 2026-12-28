@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fetch the private oxide and aztec-relay submodules with a PAT, and emit OXIDE_SHA for the
+# Fetch the oxide and aztec-relay submodules over HTTPS with a PAT, and emit OXIDE_SHA for the
 # cache keys that pin against the vendored tree. aztec-relay's own submodules stay out: its
 # packages build against vendor/oxide.
 #
