@@ -12,6 +12,7 @@
  */
 
 import {
+  type Address,
   type Hex,
   type PrivateKeyAccount,
   bytesToHex,
@@ -121,9 +122,10 @@ export function deriveExecutorRecoverySalt(masterSecret: FieldLike, nonce: Hex):
 }
 
 /**
- * The two salts a Savings move between a retired rollup's tokens commits to. The recipient salt is
- * the secret of the deposit the move made into the destination portal, which the upgrade refunds;
- * the recovery salt hides the recovery account.
+ * The two salts a Savings move an older build ran through a Sky escrow commits to. The recipient
+ * salt is the secret of the deposit the move made into the destination portal: the moves replay
+ * claims it on a fresh device, and an upgrade refunds it on a retired rollup. The recovery salt
+ * hides the recovery account.
  */
 export function deriveSkyEscrowSalts(
   masterSecret: FieldLike,
@@ -141,6 +143,16 @@ export function deriveVaultMoveSalts(
   nonce: Hex,
 ): { recipient: Fr; recovery: Fr } {
   return moveSalts(masterSecret, nonce, "position-move")
+}
+
+/** A Savings move's two salts: a Sky escrow's when it ran through one, or else a vault move's. */
+export function deriveMoveSalts(
+  masterSecret: FieldLike,
+  { nonce, skyEscrow }: { nonce: Hex; skyEscrow?: Address },
+): { recipient: Fr; recovery: Fr } {
+  return skyEscrow
+    ? deriveSkyEscrowSalts(masterSecret, nonce)
+    : deriveVaultMoveSalts(masterSecret, nonce)
 }
 
 function moveSalts(

@@ -107,10 +107,11 @@ export async function chainEvents<H extends RouteHolding, R extends MoveRoute, Q
   if (!release) return releasedIn ? [] : scanned
   const anew = found && !(releasedIn && sameLog(releasedIn, found))
   const seen: MoveEvent[] = anew ? [{ type: "releaseSeen", ...found }] : []
-  const funds = { recipientCommitment: move.recipientCommitment, withdrawalId, release }
+  const { recipientCommitment, skyEscrow } = move
+  const funds = { recipientCommitment, withdrawalId, release }
   const outcome = into
     ? await into.vaultSwaps.outcome(route, into.route, funds, range, signal)
-    : await routes.outcome(route, { ...funds, direction: move.direction }, range, signal)
+    : await routes.outcome(route, { ...funds, direction: move.direction, skyEscrow }, range, signal)
   if (outcome?.kind === "recovered") {
     return [...seen, { type: "recovered", txHash: outcome.txHash, to: outcome.to, at }]
   }
@@ -233,7 +234,7 @@ async function settleMove<H extends RouteHolding, R extends MoveRoute, Q extends
   if (messageKey && !(await account.messageReady(messageKey))) return
   const lands = at.into?.holding ?? (record.direction === "in" ? at.holding : undefined)
   const destination = lands ? lands.held : at.holding.base
-  const { recipient } = account.salts(record.nonce)
+  const { recipient } = account.salts(record)
   await account.claim(destination, { ...record.deposit, secret: recipient }, signal)
   await deps.moves.apply(record.id, { type: "claimed", at: deps.now() })
   await bestEffort("balance.unread", deps.refreshBalance())

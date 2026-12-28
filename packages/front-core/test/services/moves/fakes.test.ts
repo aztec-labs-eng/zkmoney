@@ -31,7 +31,7 @@ describe("frontAccount keeps the MovesAccount contract", () => {
     holding: VAULT_HOLDING,
     amount,
     claimable: async (l1, account) => {
-      const secret = account.salts(NONCE).recipient
+      const secret = account.salts({ nonce: NONCE }).recipient
       const made = await l1.deposit(VAULT_PORTAL, l1.commitment(secret, account.address), 98n)
       return { ...made.deposit, secret }
     },
@@ -60,7 +60,7 @@ describe("fakeAccount keeps the MovesAccount contract", () => {
     holding: VAULT_HOLDING,
     amount,
     claimable: async (l1, account) => {
-      const secret = account.salts(NONCE).recipient
+      const secret = account.salts({ nonce: NONCE }).recipient
       const made = await l1.deposit(VAULT_PORTAL, l1.commitment(secret, account.address), 98n)
       return { ...made.deposit, secret }
     },

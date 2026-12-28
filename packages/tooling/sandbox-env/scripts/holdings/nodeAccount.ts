@@ -16,7 +16,7 @@ import type { Holding, OxideBridge } from "@obsidion/core/oxide"
 import {
   bestEffort,
   conflictingPendingTx,
-  deriveVaultMoveSalts,
+  deriveMoveSalts,
   isFailedSubmission,
   TxInFlightError,
   type BurnRequest,
@@ -178,7 +178,7 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
     },
     // The recovery account submits, so it takes the release's tip.
     sendRelease: async (build) => sendL1(await build(recovery.address)),
-    salts: (nonce) => deriveVaultMoveSalts(secret, nonce),
+    salts: (move) => deriveMoveSalts(secret, move),
     balance: async (bridge: OxideBridge) => (await tokenService(bridge)).getBalance(),
     burn,
     messageReady: (messageKey) => isL1ToL2MessageReady(wallet.node, Fr.fromHexString(messageKey)),
@@ -237,17 +237,9 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
 
 async function executorBurn(
   node: Pick<AztecNode, "getBlockData">,
-  burn: VaultMoveBurn,
+  { blockNumber, ...burn }: VaultMoveBurn,
 ): Promise<MoveBurn> {
-  const block = await node.getBlockData(BlockNumber(burn.blockNumber))
-  if (!block) throw new WalletError("scan.incomplete", `L2 block ${burn.blockNumber} unread`)
-  return {
-    destination: burn.destination,
-    txHash: burn.txHash,
-    timestampMs: Number(block.header.globalVariables.timestamp) * 1000,
-    withdrawalId: burn.withdrawalId,
-    amount: burn.amount,
-    nonce: burn.nonce,
-    recipientCommitment: burn.recipientCommitment,
-  }
+  const block = await node.getBlockData(BlockNumber(blockNumber))
+  if (!block) throw new WalletError("scan.incomplete", `L2 block ${blockNumber} unread`)
+  return { ...burn, timestampMs: Number(block.header.globalVariables.timestamp) * 1000 }
 }

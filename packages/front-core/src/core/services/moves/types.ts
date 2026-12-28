@@ -94,9 +94,7 @@ export interface RecoveryKeys extends BurnRecovery {
 }
 
 /** One of the account's burns, read back from its recovery events: what a replay rebuilds. */
-export interface MoveBurn {
-  /** The portal its route deposits into, which names the holding. */
-  destination: Address
+export type MoveBurn = {
   /** The burn's L2 tx. */
   txHash: string
   timestampMs: number
@@ -104,7 +102,18 @@ export interface MoveBurn {
   amount: bigint
   nonce: Hex
   recipientCommitment: Hex
-}
+} & (
+  | {
+      /** The portal its route deposits into, which names the holding. */
+      destination: Address
+      skyEscrow?: undefined
+    }
+  | {
+      /** The escrow an older build's Sky burn paid, which ran the move in place of the executor. */
+      skyEscrow: Address
+      destination?: undefined
+    }
+)
 
 /**
  * A swap on one rail: a burn of one holding's token whose route lands another holding's, with no
@@ -169,10 +178,15 @@ export interface MoveRoutes<
    */
   outcome: (
     route: R,
-    move: Pick<MoveRecord, "direction" | "recipientCommitment"> & ReleasedMove,
+    move: Pick<MoveRecord, "direction" | "recipientCommitment" | "skyEscrow"> & ReleasedMove,
     range: BlockRange,
     signal?: AbortSignal,
   ) => Promise<MoveOutcome | undefined>
+  /**
+   * Whether the L1 escrow an older build's burn paid is deployed. One that is not has neither run
+   * nor given its DAI back; one that is may have done neither since the burn's release.
+   */
+  escrowDeployed: (escrow: Address) => Promise<boolean>
   /** Whether `burn` is one of `route`'s moves. */
   owns: (route: R, burn: MoveBurn) => boolean
   /**
@@ -252,8 +266,11 @@ export interface MovesAccount<Watch = never> {
    * throws on a revert.
    */
   sendRelease: (build: (tipRecipient: Address) => Promise<L1Call>, watch?: Watch) => Promise<Hash>
-  /** A move's deposit secret and recovery salt, derived from the master secret and nonce. */
-  salts: (nonce: Hex) => { recipient: Fr; recovery: Fr }
+  /**
+   * A move's deposit secret and recovery salt, derived from the master secret and nonce. A move on
+   * an older build's Sky escrow derives others than the executor's.
+   */
+  salts: (move: Pick<MoveRecord, "nonce" | "skyEscrow">) => { recipient: Fr; recovery: Fr }
   /** The account's private balance on `bridge`. */
   balance: (bridge: OxideBridge) => Promise<bigint>
   /**

@@ -166,19 +166,22 @@ export function moveRoutesContract<
 
   it("owns the burns that end in either of its portals, and none that ends in another", async () => {
     const { routes, route } = await open()
-    const burn: Omit<MoveBurn, "destination"> = {
+    const recipient = AztecAddress.fromBigIntUnsafe(1n)
+    const recipientCommitment = await routes.commitment(new Fr(1n), recipient)
+    const burnTo = (destination: Address): MoveBurn => ({
       txHash: `0x${"01".repeat(32)}`,
       timestampMs: 0,
       withdrawalId: WITHDRAWAL,
       amount,
       nonce: NONCE,
-      recipientCommitment: await routes.commitment(new Fr(1n), AztecAddress.fromBigIntUnsafe(1n)),
-    }
+      recipientCommitment,
+      destination,
+    })
     for (const direction of DIRECTIONS) {
       const destination = sides(route, direction).destination.portal
-      expect(routes.owns(route, { ...burn, destination })).toBe(true)
+      expect(routes.owns(route, burnTo(destination))).toBe(true)
     }
-    expect(routes.owns(route, { ...burn, destination: OTHER_PORTAL })).toBe(false)
+    expect(routes.owns(route, burnTo(OTHER_PORTAL))).toBe(false)
   })
 
   it("rejects an outcome read whose signal has aborted", async () => {

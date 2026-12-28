@@ -686,8 +686,8 @@ export function depositDetailItem(
 
 /**
  * The detail a routed bridge row opens: a Savings move's burn its Savings detail, by the burn's id, unless it paid an
- * escrow, whose move no replay rebuilds; a leg of a fresh withdrawal its group, a deposit its address, and a past
- * payment at it that payment.
+ * escrow (`toEscrow`); a leg of a fresh withdrawal its group, a deposit its address, and a past payment at it that
+ * payment.
  */
 export function bridgeDetailTarget(
   hit: BridgeActivityItem,

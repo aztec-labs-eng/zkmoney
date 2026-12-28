@@ -55,13 +55,10 @@ export function encodeWithdrawalMemo(memo: BurnMemo): Buffer {
   ])
 }
 
-/**
- * A wrong version, a truncated entry, a duplicate (the first wins) or a malformed value never throws. A nonce decodes
- * only as 32 bytes with no other kind's entry beside it, well formed or not.
- */
-export function decodeWithdrawalMemo(memo: Buffer): WithdrawalMemo {
-  if (memo[0] !== VERSION) return {}
+/** The memo's values by entry type: none of a wrong version, up to a truncated entry, the first of a duplicate. */
+function memoEntries(memo: Buffer): Map<number, Buffer> {
   const values = new Map<number, Buffer>()
+  if (memo[0] !== VERSION) return values
   for (let pos = 1; pos + 2 <= memo.length; ) {
     const type = memo[pos]!
     const end = pos + 2 + memo[pos + 1]!
@@ -69,10 +66,38 @@ export function decodeWithdrawalMemo(memo: Buffer): WithdrawalMemo {
     if (!values.has(type)) values.set(type, memo.subarray(pos + 2, end))
     pos = end
   }
+  return values
+}
+
+/** Never throws. A nonce decodes only as 32 bytes with no other kind's entry beside it, well formed or not. */
+export function decodeWithdrawalMemo(memo: Buffer): WithdrawalMemo {
+  const values = memoEntries(memo)
   const [named, ...others] = KINDS.filter(([, type]) => values.has(type))
   const nonce = named && values.get(named[1])
   if (!nonce || others.length > 0 || nonce.length !== NONCE_LEN) return {}
   return { [named[0]]: { nonce: `0x${nonce.toString("hex")}` as Hex } }
+}
+
+/** The entries of an older build's Sky move on an escrow. No other kind of burn carries the first. */
+const SKY_ESCROW_TAGS = { route: 0x09, recipientCommitment: 0x0a, nonce: 0x06 } as const
+
+/** What an older build's Sky move on an escrow names: its nonce, and what the escrow's deposit commits to. */
+export interface SkyEscrowMemo {
+  nonce: Hex
+  recipientCommitment: Hex
+}
+
+/** Undefined for a memo of any other burn, or one that lacks either value. */
+export function decodeSkyEscrowMemo(memo: Buffer): SkyEscrowMemo | undefined {
+  const values = memoEntries(memo)
+  const word = (type: number): Hex | undefined => {
+    const value = values.get(type)
+    return value?.length === 32 ? `0x${value.toString("hex")}` : undefined
+  }
+  const nonce = word(SKY_ESCROW_TAGS.nonce)
+  const recipientCommitment = word(SKY_ESCROW_TAGS.recipientCommitment)
+  if (!values.has(SKY_ESCROW_TAGS.route) || !nonce || !recipientCommitment) return undefined
+  return { nonce, recipientCommitment }
 }
 
 function nonceBytes(hex: string, what: string): Buffer {

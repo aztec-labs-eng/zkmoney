@@ -143,6 +143,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
     `${secret.toString()}:${recipient.toString()}`
   const spent: (L1Log & { portal: Address; withdrawalId: Hex })[] = []
   const executorRecoveries: (ExecutorRecovery & L1Log)[] = []
+  const escrowEvents: EscrowEvent[] = []
   const head = () => blocks[blocks.length - 1] ?? start
   /** A block mined, or one before the fake's first at the same pace. */
   const blockOf = (number: bigint) => {
@@ -377,6 +378,27 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       }
       return { ...tx, deposit }
     },
+    /**
+     * Anyone runs an older build's Sky `escrow` on `assets` DAI: it deposits `deposited` to the
+     * commitment on `portal`, then logs its run.
+     */
+    escrowRun: async (
+      escrow: Address,
+      made: { portal: Address; recipientCommitment: Hex; assets: bigint; deposited: bigint },
+    ) => {
+      const tx = mined()
+      const deposit = logDeposit(tx, made.portal, made.recipientCommitment, made.deposited, 0)
+      const args = { route: 0, daiAmount: made.assets, deposited: made.deposited }
+      escrowEvents.push({ ...tx, escrow, eventName: "SkyEscrowExecuted", args, logIndex: 1 })
+      return { ...tx, deposit }
+    },
+    /** The recovery account takes `token` back from an older build's Sky `escrow`, to `target`. */
+    escrowRecovery: async (escrow: Address, token: Address, target: Address) => {
+      const tx = mined()
+      const args = { token, target, amount: 1n }
+      escrowEvents.push({ ...tx, escrow, eventName: "EscrowRecovered", args, logIndex: 0 })
+      return tx
+    },
     /** Any account sends `call`, an executor recovery. */
     send: async (call: L1Call) => executorRecovery(call),
     sharePrice: async () => l1.price,
@@ -444,6 +466,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       transfers,
       spent,
       executorRecoveries,
+      escrowEvents,
     }),
   })
 }
@@ -453,6 +476,13 @@ interface ExecutorRecovery {
   withdrawalId: Hex
   recipient: Address
   amount: bigint
+}
+
+/** What an older build's Sky escrow logs. */
+interface EscrowEvent extends L1Log {
+  escrow: Address
+  eventName: "SkyEscrowExecuted" | "EscrowRecovered"
+  args: Record<string, unknown>
 }
 
 /** A token's `Transfer` of a release: from its portal to the executor, or the executor's payout. */
@@ -483,6 +513,7 @@ interface FakeChain {
   transfers: readonly TokenTransfer[]
   spent: readonly (L1Log & { portal: Address; withdrawalId: Hex })[]
   executorRecoveries: readonly (ExecutorRecovery & L1Log)[]
+  escrowEvents: readonly EscrowEvent[]
 }
 
 /** What a test sets on the fake L1's contracts. */
@@ -511,7 +542,8 @@ interface Read {
 
 interface EventQuery {
   address: Address | Address[]
-  eventName: string
+  /** Every event of the ABI asked with, when absent. */
+  eventName?: string
   args?: Record<string, unknown>
   fromBlock: bigint
   toBlock: bigint
@@ -521,6 +553,7 @@ type FakeClientMethod =
   | "getChainId"
   | "getBlockNumber"
   | "getBlock"
+  | "getCode"
   | "estimateMaxPriorityFeePerGas"
   | "readContract"
   | "multicall"
@@ -647,6 +680,10 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
           .filter((t) => listed(t.token) && [args.from].flat().some((f) => same(t.from, String(f))))
           .filter(within)
           .map((t) => log(t, t.token, { from: t.from, to: t.to, value: t.value }, t.logIndex))
+      case undefined:
+        return chain.escrowEvents
+          .filter((e) => listed(e.escrow) && within(e))
+          .map((e) => ({ ...log(e, e.escrow, e.args, e.logIndex), eventName: e.eventName }))
     }
     throw new Error(`the fake L1 emits no ${eventName}`)
   }
@@ -671,6 +708,9 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
       block(
         blockNumber === undefined ? chain.head() : chain.blockOf(blockNumber),
       )) as PublicClient["getBlock"],
+    // Only a Sky escrow's code is read: its factory deploys it as it first runs or is recovered.
+    getCode: async ({ address }) =>
+      chain.escrowEvents.some((e) => same(e.escrow, address)) ? "0x01" : undefined,
     estimateMaxPriorityFeePerGas: async () => parseGwei("1"),
     readContract: (async (request: Read) => read(request)) as PublicClient["readContract"],
     multicall: (async ({ contracts }: { contracts: readonly Read[] }) =>
@@ -742,12 +782,13 @@ export function fakeAccount(
       l1.sentReleases.push(await build(TIP_RECIPIENT))
       return stub(0xe1, l1.sentReleases.length, 32)
     },
-    salts: (nonce) => {
-      const known = salts.get(nonce)
+    salts: ({ nonce, skyEscrow }) => {
+      const key = `${skyEscrow ? "sky" : "vault"}:${nonce}`
+      const known = salts.get(key)
       if (known) return known
       const n = BigInt(2 * salts.size + 1)
       const stubbed = { recipient: new Fr(n), recovery: new Fr(n + 1n) }
-      salts.set(nonce, stubbed)
+      salts.set(key, stubbed)
       return stubbed
     },
     balance: async (b) => held.get(key(b)) ?? 0n,

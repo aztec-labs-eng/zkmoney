@@ -1,6 +1,6 @@
 /**
- * Storage migration: the Savings moves older builds ran through a Sky escrow. Every such escrow has
- * run or was recovered, so a move still open is one this device never saw end. Remove when no
+ * Storage migration: the Savings moves older builds ran through a Sky escrow. No pass settles one
+ * still open, so it ends as failed, which `replayPass` can reopen from its burn. Remove when no
  * supported build older than the one that writes `acct/moves` v4 remains.
  */
 import { isMoveSettled, type MoveRecord } from "../engine/moves/moveTransition"
