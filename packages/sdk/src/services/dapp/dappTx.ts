@@ -9,29 +9,41 @@
  * `planDappTx` finds every authorization in a sponsored-shape simulation with the user's account
  * stubbed, and describes each one (contract, function by selector, caller, decoded arguments) for
  * the approval screen. It also checks the batch limits and refuses what the pipeline cannot send,
- * all before the passkey.
+ * all before the passkey. `sendDappTx` signs exactly the planned list. A simulation of the signed
+ * batch then finds the Oxide token the calls move. It carries a seed capsule for every candidate token, because the token's note
+ * creation reads one. When one token moves, the batch rides the TEE pipeline as `outerCall`
+ * operations, so the enclave signs the notes. When none moves, it is a plain sponsored batch. A
+ * batch that moves two tokens is refused: the TEE pipeline signs for one token per batch.
  */
+import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import {
+  type AuthWitness,
   CallAuthorizationRequest,
   computeAuthWitMessageHash,
 } from "@aztec-labs/aztec.js/authorization"
-import type { Contract } from "@aztec-labs/aztec.js/contracts"
+import {
+  type Contract,
+  type ContractFunctionInteraction,
+  NO_WAIT,
+} from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   type ContractArtifact,
   countArgumentsSize,
   decodeEachFromAbi,
   findFunctionAbiBySelector,
+  type FunctionCall,
   type FunctionSelector,
 } from "@aztec-labs/stdlib/abi"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import type { Capsule } from "@aztec-labs/stdlib/tx"
 import { collectOffchainEffects, ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import { buildSeedCapsule } from "@oxide/oxide-client/capsules.js"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 
 import type { ObsidionAccount } from "../../obsidion/alpha/account/ObsidionAccount.js"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
-import { collectAccountingEffects } from "../../oxide/index.js"
+import { collectAccountingEffects, type Operation } from "../../oxide/index.js"
 import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
@@ -43,11 +55,43 @@ import {
 } from "../../feePaymentMethod/claimFpc/sponsoredCall.js"
 import {
   type ClaimSponsorContext,
+  authorizeSponsoredBatch,
   chainInfoFields,
   registerSponsorFpc,
 } from "../claimFpc/claimSponsor.js"
 import { sponsoredAccounts } from "../claimFpc/sponsoredAccounts.js"
 import type { ContractService } from "@obsidion/contracts"
+import { buildSponsoredTeeOperation } from "../tee/sponsoredTeeOperation.js"
+
+/**
+ * One dapp call as a batch item that the TEE pipeline can give capsules to. The pipeline only calls
+ * `with` and `request`, so this stands in for the `ContractFunctionInteraction` it expects.
+ */
+export class DappCallInteraction {
+  constructor(
+    private readonly call: FunctionCall,
+    private readonly authWitnesses: AuthWitness[] = [],
+    private readonly capsules: Capsule[] = [],
+  ) {}
+
+  /** The same call with more capsules and witnesses, as `ContractFunctionInteraction.with` does. */
+  with(extra: { capsules?: Capsule[]; authWitnesses?: AuthWitness[] }): DappCallInteraction {
+    return new DappCallInteraction(
+      this.call,
+      [...this.authWitnesses, ...(extra.authWitnesses ?? [])],
+      [...this.capsules, ...(extra.capsules ?? [])],
+    )
+  }
+
+  request(): Promise<ExecutionPayload> {
+    return Promise.resolve(new ExecutionPayload([this.call], this.authWitnesses, this.capsules))
+  }
+
+  /** As the pipeline's interaction type. */
+  asInteraction(): ContractFunctionInteraction {
+    return this as unknown as ContractFunctionInteraction
+  }
+}
 
 export interface DappTxContext {
   wallet: ObsidionWallet
@@ -347,4 +391,144 @@ export async function planDappTx(
     payload.calls.map((c) => describeCall(wallet, c.to, c.selector, c.args)),
   )
   return { intents, calls, authorizations, spends }
+}
+
+/**
+ * The `sendTx` options every dapp send shares: its kind, the hash callback as a string, and
+ * `NO_WAIT` when the dapp asked to return at submit.
+ */
+export function dappSendOptions(opts: {
+  onTxHash?: (txHash: string) => Promise<void>
+  noWait?: boolean
+}) {
+  const { onTxHash } = opts
+  return {
+    kind: "send" as const,
+    onTxHash: onTxHash ? (h: { toString(): string }) => onTxHash(h.toString()) : undefined,
+    ...(opts.noWait ? { wait: NO_WAIT } : {}),
+  }
+}
+
+/**
+ * Signs exactly the plan's intents (one passkey prompt), finds the Oxide token the calls move, and
+ * sends them in a sponsored batch. The dapp's own authwits are not used: the intents cover them.
+ */
+export async function sendDappTx(
+  ctx: DappTxContext,
+  payload: ExecutionPayload,
+  plan: DappTxPlan,
+  opts: {
+    signal?: AbortSignal
+    onTxHash?: (txHash: string) => Promise<void>
+    /** `NO_WAIT` returns at submit, as aztec.js `sendTx` does. */
+    noWait?: boolean
+  } = {},
+): Promise<{ txHash: string; blockNumber?: number; token?: Contract }> {
+  assertSendable(payload)
+  const { wallet, contractService, account, sponsor } = ctx
+  const user = account.getAddress()
+  const paying = sponsoredAccounts(sponsor, user)
+  const fpcArtifact = await registerSponsorFpc(wallet, sponsor)
+  const chainInfo = await chainInfoFields(wallet)
+  const intents = plan.intents
+  const authorized = await authorizeSponsoredBatch(
+    wallet,
+    contractService,
+    sponsor,
+    user,
+    account.getAuthProvider(),
+    intents,
+    chainInfo,
+    opts.signal,
+  )
+
+  const innerCalls = [authorized.accountCall.call, ...payload.calls]
+  const plain = (extraCapsules: Capsule[]) =>
+    sponsorPayload(sponsor, {
+      fpcAddress: sponsor.fpcAddress,
+      fpcArtifact,
+      railId: sponsor.railId,
+      policy: sponsor.policy,
+      ...paying.args,
+      innerCalls,
+      classWitnesses: [authorized.accountCall.classWitness, ...payload.calls.map(() => undefined)],
+      intentHashes: authorized.intentHashes,
+      combinedAuthWitness: authorized.combinedAuthWitness,
+      extraCapsules,
+    })
+  const fee = claimFpcSponsoredFee(sponsor.policy, innerCalls)
+
+  // The signed batch, simulated with a seed capsule for each candidate token: which token moves?
+  const probe = await plain([
+    ...payload.capsules,
+    ...ctx.tokens.map((t) => buildSeedCapsule(t.address)),
+  ])
+  const sim = await wallet.simulateTx(probe, {
+    from: NO_FROM,
+    sendMessagesAs: user,
+    additionalScopes: paying.scopes,
+    fee,
+  })
+  const { moved, withdraws } = tokensMoved(ctx.tokens, sim.offchainEffects)
+  if (withdraws) {
+    throw new DappTxRefusedError(
+      "dapp transactions that withdraw an ox token to L1 are not supported",
+    )
+  }
+  const token = singleToken(moved)
+
+  let sent
+  if (token) {
+    const operations: Operation[] = payload.calls.map((call) => ({
+      kind: "outerCall" as const,
+      interaction: new DappCallInteraction(call).asInteraction(),
+    }))
+    const op = await buildSponsoredTeeOperation(
+      { wallet, node: wallet.node as never },
+      {
+        fpcAddress: sponsor.fpcAddress,
+        fpcArtifact,
+        railId: sponsor.railId,
+        policy: sponsor.policy,
+        ...paying.args,
+        tokenContract: token,
+        signer: await ctx.teeSignerOf(token),
+        operations,
+        buildOperationCall: (o, capsules) => {
+          if (o.kind !== "outerCall") throw new Error(`unexpected operation kind ${o.kind}`)
+          const base = o.interaction as unknown as DappCallInteraction
+          return base.with({ capsules: [...payload.capsules, ...capsules] }).asInteraction()
+        },
+        resolveSpendMetadata: await account.makeSpendMetadataResolver(),
+        resolveDepositSpendMetadata: await account.makeDepositSpendMetadataResolver(),
+        operationClassWitnesses: payload.calls.map(() => undefined),
+        ...authorized,
+        gate: sponsor.subscribe?.gate,
+      },
+    )
+    sent = await wallet.sendTx(op.payload, {
+      from: NO_FROM,
+      sendMessagesAs: user,
+      additionalScopes: [...paying.scopes, ...op.sendOpts.additionalScopes],
+      finalize: op.sendOpts.finalize,
+      fee: op.sendOpts.fee,
+      ...dappSendOptions(opts),
+    })
+  } else {
+    sent = await wallet.sendTx(await plain(payload.capsules), {
+      from: NO_FROM,
+      sendMessagesAs: user,
+      additionalScopes: paying.scopes,
+      fee,
+      ...dappSendOptions(opts),
+    })
+  }
+  const result = sent as {
+    txHash?: { toString(): string }
+    receipt?: { txHash?: { toString(): string }; blockNumber?: number }
+  }
+  const receipt = result.receipt
+  const txHash = (result.txHash ?? receipt?.txHash)?.toString()
+  if (!txHash) throw new Error("the dapp transaction returned no tx hash")
+  return { txHash, blockNumber: receipt?.blockNumber, token }
 }
