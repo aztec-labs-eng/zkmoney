@@ -63,7 +63,7 @@ export const IN_APP_BROWSER_ROWS: Readonly<Record<string, RefusalRow>> = {
 
 /**
  * The line under a refusal whose error says a passkey was written (`passkeyWritten`). Each front
- * builds the href from its passkeys docs URL and `anchor`.
+ * builds the href from its passkey troubleshooting docs URL and `anchor`.
  */
 export const LEFTOVER_PASSKEY_COPY = {
   line: "A passkey may have been saved.",
@@ -73,7 +73,8 @@ export const LEFTOVER_PASSKEY_COPY = {
 
 /**
  * The link under an Apple Passwords refusal (`appleRefusedHere`), to the docs entry on where Apple
- * Passwords works. Each front builds the href from its passkeys docs URL and `anchor`.
+ * Passwords works. Each front builds the href from its passkey troubleshooting docs URL and
+ * `anchor`.
  */
 export const APPLE_FLOOR_COPY = {
   link: "Why Apple Passwords didn't work here",

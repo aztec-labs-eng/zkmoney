@@ -13,7 +13,7 @@ import {
   type SpotHolding,
 } from "@obsidion/core/oxide"
 import { readSipaPortalTerms, type ObsidionWallet, type SipaPortalTerms } from "@obsidion/sdk"
-import type { Address, Chain, PublicClient, Transport } from "viem"
+import type { Address, Chain, Hex, PublicClient, Transport } from "viem"
 import { rpcOriginChain } from "../core/services/crossChain/rpcOriginChain"
 import { ensNames, type EnsClient, type EnsNames } from "../core/services/ens"
 import {
@@ -51,6 +51,8 @@ export type SavingsPriceRead = SavingsPrice | { holding: Holding; failed: true }
 /** An address's activity on the L1; each fact is undefined when its read did not answer. */
 export interface L1AddressActivity {
   code?: boolean
+  /** Whether that code is an EIP-7702 delegation: the address is a smart account, not a contract. */
+  delegated?: boolean
   nonce?: number
   balance?: bigint
 }
@@ -130,6 +132,11 @@ export interface ChainReads {
 const settled = <T>(result: PromiseSettledResult<T>): T | undefined =>
   result.status === "fulfilled" ? result.value : undefined
 
+/** The code of an EOA with an EIP-7702 delegation: this prefix, then its delegate's address. */
+const DELEGATION = /^0xef0100[0-9a-f]{40}$/i
+
+const isDelegation = (code: Hex | undefined): boolean => !!code && DELEGATION.test(code)
+
 /** Each address's nonce, ETH balance and code on the L1, read again on every read. */
 export function l1AddressActivities(
   query: QueryFactory,
@@ -146,6 +153,7 @@ export function l1AddressActivities(
       const codeRead = settled(code)
       return {
         code: code.status === "fulfilled" ? !!codeRead && codeRead !== "0x" : undefined,
+        delegated: code.status === "fulfilled" ? isDelegation(codeRead) : undefined,
         nonce: settled(nonce),
         balance: settled(balance),
       }

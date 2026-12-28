@@ -3,13 +3,15 @@ import type { OldVersionRefund, OldVersionWithdrawal } from "@obsidion/front-cor
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
 import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { useAnalytics } from "../../lib/analytics"
-import { shortL1Addr, usdAtomicFloor } from "../parts/format"
+import { usdAtomicFloor } from "../parts/format"
+import { AddressLink } from "../parts/AddressLink/AddressLink"
+import { useL1Links } from "../parts/detailRows"
 import { ManualExitSheet } from "./ManualExitSheet"
 import { selfRefundOldVersion } from "@obsidion/wallet-features/flows/withdraw/oldVersionSelfRefund"
 import { useSession } from "../../session/session"
 import { refundedMoves } from "@obsidion/front-core"
 import { actionFailed } from "@obsidion/wallet-features/failureCode"
-import { fmt } from "../../lib/fmt"
+import { fmtNodes } from "../../lib/fmt"
 import recovery from "@obsidion/wallet-features/withdraw/withdrawalRecovery.copy"
 import copy from "@obsidion/wallet-features/withdraw/OldVersionRefundExitModal.copy"
 
@@ -27,7 +29,8 @@ export function OldVersionRefundExitModal({
   const { page } = session
   const { config } = page
   const amount = usdAtomicFloor(BigInt(refund.usd))
-  const recipient = shortL1Addr(record.to)
+  const { l1AddressUrl } = useL1Links()
+  const recipient = <AddressLink address={record.to} url={l1AddressUrl(record.to)} />
   return (
     <ManualExitSheet
       label={recovery.label}
@@ -52,7 +55,7 @@ export function OldVersionRefundExitModal({
           title: copy.failed,
         })
       }}
-      done={fmt(recovery.released, { amount, recipient })}
+      done={fmtNodes(recovery.released, { amount, recipient })}
       onClose={onClose}
     />
   )

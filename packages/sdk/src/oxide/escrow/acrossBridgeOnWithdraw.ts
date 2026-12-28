@@ -21,6 +21,10 @@ export { fetchAcrossDepositStatus } from "@obsidion/app-client/withdraw_escrows/
 /** What Across can land on another chain from a withdrawal: the escrow swaps DAI into one of these. */
 export type BridgeOutToken = keyof typeof ACROSS_EVM_DESTINATIONS
 
+/** Whether a withdrawal can land `symbol` on another chain at all. */
+export const isBridgeOutToken = (symbol: string): symbol is BridgeOutToken =>
+  Object.hasOwn(ACROSS_EVM_DESTINATIONS, symbol)
+
 /** Oxide's Across route for `token` to `chainId`; undefined where Across has none. */
 export function acrossBridgeRoute(
   token: BridgeOutToken,

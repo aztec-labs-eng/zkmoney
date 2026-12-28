@@ -1,40 +1,39 @@
 # Overview
 
-zk.money is an open source, non-custodial wallet that is private by default. Users can send and
+zk.money is an open source, non-custodial wallet that is private by default. You can send and
 receive money privately, earn yield in private savings vaults, and split bills with friends
 privately.
 
 zk.money is powered by the [Aztec Network](/docs/glossary#aztec-network), and is available as a
 browser web wallet and a locally run [desktop app](/docs/desktop-app). An iOS app is in beta on
-TestFlight. zk.money's source code is public on [GitHub](https://github.com/aztec-labs-eng/zkmoney).
+TestFlight.
+
+zk.money's source code is public on [GitHub](https://github.com/aztec-labs-eng/zkmoney).
 
 ## Private and non-custodial
 
-Payments inside zk.money are private, including amounts, sender, recipient and balances. Payments
-inside zk.money pay no Ethereum network fee.
+Payments inside zk.money are private, including amounts, sender, recipient and balances.
 
-Deposits into zk.money and withdrawals out of zk.money are public on Ethereum, like every Ethereum
-transaction. However, each deposit gets a new deposit address, so the zk.money account that
-receives the deposit stays private. Only the first deposit, which claims a user's tag, is linked to
-the account in public. A deposit and a withdrawal of the same size, made close together, can still suggest that two
-wallets are linked, so users should [maintain privacy hygiene](/docs/privacy-hygiene).
-The [Privacy](/docs/privacy) page explains specifically what stays private for end users.
+Deposits and withdrawals are public on Ethereum, like every Ethereum transaction. Each deposit gets
+a new deposit address, so the account that receives it stays private. To keep deposits and
+withdrawals from being linked to you, [maintain privacy hygiene](/docs/privacy-hygiene). The
+[Privacy](/docs/privacy) page explains specifically what stays private for you.
 
-No zk.money service holds a user's keys or can move a user's money. The
-[Services and risks](/docs/trust) page lists what each service can and cannot do.
+No zk.money service holds a user's keys or can move a user's money. The [Services and
+risks](/docs/trust) page lists what each service can and cannot do.
 [Oxide](https://oxide.aztec-labs.com/), a second security protocol that guards against flaws in the
 Aztec Network's proofs, checks every payment and withdrawal independently. An attacker would need to
-break the Aztec Network and compromise an [Oxide enclave](https://oxide.aztec-labs.com/enclave/) to
-take user money. Whoever runs an Oxide enclave sees only encrypted data, never balances or payments.
+break both the Aztec Network and compromise an [Oxide
+enclave](https://oxide.aztec-labs.com/enclave/) separately to take user funds. Whoever runs an Oxide
+enclave sees only encrypted ciphertext, and never sees raw balances or payment details.
 
-## Things to know
+## Passkeys and limits
 
-- zk.money runs on passkeys held by a user's device, password manager or security key. zk.money
+- zk.money runs on passkeys held by your device, password manager or security key. zk.money
   holds no copy of a user's passkeys and can never recover an account or sign in on behalf of a
-  user. Add a [backup passkey](/docs/passkeys#backup-passkeys).
-- Current transaction limits are set at $5,000 per deposit, payment and withdrawal. ETH in
-  [Investments](/docs/investments) has its own cap: 3 ETH per deposit and per withdrawal. The caps
-  are expected to grow as the system spreads across more operators. See [Limits](/docs/limits).
+  user. Users should add a [backup passkey](/docs/passkeys#backup-passkeys).
+- The current transaction limit is $5,000 per individual deposit, payment, and withdrawal. See the
+  [Limits](/docs/limits) page for more details.
 
 ## Where to go next
 
