@@ -10,10 +10,10 @@
 #   ./bootstrap.sh test        build, then run every test through CI3's parallelize
 #   ./bootstrap.sh ci-fast     as CI runs it: the build and the test engine at once (ci-full is the same for now)
 #
-# vendor/oxide and vendor/aztec-relay are private: their submodules are fetched with OXIDE_PAT when set (CI passes it
-# through CI3_PASS_ENV), else over the developer's own git credentials.
+# vendor/oxide and vendor/aztec-relay have SSH URLs: with OXIDE_PAT set, they are fetched over HTTPS (CI has no SSH key and
+# passes the token through CI3_PASS_ENV), else over the developer's own git credentials.
 
-# Only ci3 here: vendor/oxide and vendor/aztec-relay need credentials, which deps fetches with.
+# Only ci3 here: vendor/oxide and vendor/aztec-relay need an SSH key or a token, which deps fetches with.
 repo=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
 if [ "$(git -C "$repo" submodule status ci3 | cut -c1)" != " " ]; then
   git -C "$repo" submodule update --init --depth 1 --quiet ci3 >&2 || exit 1

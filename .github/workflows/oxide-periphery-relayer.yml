@@ -96,7 +96,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
-      # The PAT reads both private submodules: oxide and aztec-relay.
       - name: Init the oxide and aztec-relay submodules
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
