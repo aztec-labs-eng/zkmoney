@@ -52,7 +52,7 @@ import {
   withdrawalUnit,
   type AssetUnits,
 } from "@obsidion/wallet-features/flows/token/assetUnits"
-import type { ActivityItem, Counterparty, EngineActivity, EngineChats } from "../protocol"
+import type { ActivityItem, Counterparty, EngineActivity, EngineChats, Unsent } from "../protocol"
 import { chatLines, chatPeople } from "./chats"
 import { recordDecimals } from "./deposits"
 import { walletNames, type WalletNames } from "./ensNames"
@@ -307,6 +307,9 @@ function activityWallets(items: readonly FeedItem[], readsFills: boolean): strin
   return [...new Set(wallets.map((w) => w.toLowerCase()))].sort()
 }
 
+const unsentOf = (failed: boolean, closed: boolean): { unsent?: Unsent } =>
+  failed ? { unsent: closed ? "closed" : "failed" } : {}
+
 /** Who a transfer went to or came from, as the web wallet's rows name them. */
 function counterpartyOf(item: Extract<FeedItem, { kind: "tx" }>): Counterparty {
   const tx = item.tx as TokenTransaction
@@ -364,6 +367,10 @@ export function activityItems(
           ...onChain(row.txHash),
           ...noted(row.note),
           ...failed(row.error),
+          ...unsentOf(
+            row.status === "failed" && item.direction === "out" && !item.link,
+            item.tx.failure?.code === "tx.interrupted",
+          ),
           state: row.status,
         }
         if (item.link) return [{ ...shared, kind: "paylink", created: false }]
@@ -380,6 +387,8 @@ export function activityItems(
             ...onChain(row.txHash),
             ...noted(row.note),
             ...failed(row.error),
+            ...unsentOf(row.status === "failed", item.op?.cause === "interrupted"),
+            ...(item.op && { operationId: item.op.operationId }),
             kind: "paylink",
             state: row.status,
             created: true,
@@ -452,6 +461,11 @@ export function activityItems(
                   record.phase === "recoverable"
                 ? "failed"
                 : "pending",
+            ...unsentOf(
+              record.phase === "failed",
+              record.failure?.code === "withdrawal.interrupted",
+            ),
+            ...(record.operationId && { operationId: record.operationId }),
             address: record.recipient,
             ...(record.bridgeOut && { network: record.bridgeOut.chainName }),
             coin: record.stablecoinPayout?.output ?? record.swapOutput ?? "DAI",
@@ -509,6 +523,7 @@ export function activityItems(
             ...base,
             ...savingsMoveRow(item, holdingPrices, { ...moves, webWallet }),
             ...(item.move.withdrawalLocalId && { burn: item.move.withdrawalLocalId }),
+            ...(item.burn?.operationId && { operationId: item.burn.operationId }),
             ...onChain(item.burn?.l2TxHash),
           },
         ]

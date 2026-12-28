@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from "react-native"
 import { Icon, type IconName } from "./Icon"
-import { opacity, radius, type } from "./tokens"
+import { opacity, radius, size, space, type, type Palette } from "./tokens"
 import { themedStyles, usePalette } from "./theme"
 
 export interface DiscProps {
@@ -15,6 +15,8 @@ export interface DiscProps {
   tone?: "brand" | "control" | "warn" | "bad" | "good" | "onBrand"
   /** `tile` is an option's mark: a rounded square. */
   shape?: "round" | "tile"
+  /** A badge on its corner: a failed payment's cross, or a pending one's ring. */
+  badge?: keyof Palette["tone"]
 }
 
 /** A disc holding an icon or a letter: a badge, an option's mark, the check on a finished payment. */
@@ -24,6 +26,7 @@ export function Disc({
   size: diameter = 52,
   tone = "brand",
   shape = "round",
+  badge,
 }: DiscProps) {
   const styles = useStyles()
   const { color } = usePalette()
@@ -49,6 +52,39 @@ export function Disc({
           {letter.toUpperCase()}
         </Text>
       )}
+      {badge && <CornerBadge tone={badge} size={size.outcomeBadge} />}
+    </View>
+  )
+}
+
+const BADGES: Record<keyof Palette["tone"], IconName> = {
+  pending: "circle-notch",
+  failed: "x-bold",
+}
+
+/**
+ * The badge on a disc's lower right corner, in a ring of the page's color: a pending payment's
+ * ring or a failed one's cross, else `glyph`. An activity row's disc wears it too.
+ */
+export function CornerBadge({
+  tone,
+  glyph = BADGES[tone],
+  size: diameter,
+}: {
+  tone: keyof Palette["tone"]
+  glyph?: IconName
+  size: number
+}) {
+  const styles = useStyles()
+  const { tone: tones } = usePalette()
+  return (
+    <View
+      style={[
+        styles.badge,
+        { width: diameter, height: diameter, backgroundColor: tones[tone].fill },
+      ]}
+    >
+      <Icon name={glyph} size={size.badgeIcon} color={tones[tone].glyph} />
     </View>
   )
 }
@@ -65,4 +101,14 @@ const useStyles = themedStyles(({ color, gradient }) => ({
   },
   tile: { borderRadius: radius[8] },
   letter: { fontFamily: type.title.fontFamily },
+  badge: {
+    position: "absolute",
+    right: -space[4],
+    bottom: -space[4],
+    borderRadius: radius.full,
+    borderWidth: 2,
+    borderColor: color.canvas,
+    alignItems: "center",
+    justifyContent: "center",
+  },
 }))

@@ -27,6 +27,7 @@ import {
   type WalletAccount,
 } from "../../logic/engineClient/engineClient"
 import { routeNote, signInRoute } from "../../logic/passkey/passkey"
+import { shownOutcome, type Retry } from "../../logic/outcome/outcome"
 import { listedItem, paymentRow, type EnginePayment } from "../../logic/payment/payment"
 import { followProtection } from "../../logic/protection/protectionReads"
 import type { ShowingWork } from "../../logic/payment/showingWork"
@@ -100,6 +101,7 @@ import { AskSheet } from "../AskSheet/AskSheet"
 import type { BalancePage, BalancePager } from "../BalanceHead/BalanceHead"
 import { RenameSheet, type Renamed } from "../RenameSheet/RenameSheet"
 import { PaySheet, draftSend, openingForm, type PayTo } from "../PaySheet/PaySheet"
+import { OutcomeSheet } from "../PaymentOutcome/PaymentOutcome"
 import { AddFundsScreen } from "../AddFundsScreen/AddFundsScreen"
 import { DepositScreen } from "../DepositScreen/DepositScreen"
 import { InvestDepositScreen } from "../InvestDepositScreen/InvestDepositScreen"
@@ -178,15 +180,17 @@ const PROTECTION_RETRIES = 4
 type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; address: string }
 
 /**
- * A sheet a press on a page opened: Send's and Receive's first asks, an activity item's detail, a
- * request to a contact, a contact's or saved wallet's rename, an open request's from
- * its bubble, the pay sheet with the account it opened on, since it outlives a page that loses
- * the account, a move to or from Savings with the figure it opens with, or a Savings vault's details.
+ * A sheet a press on a page opened: Send's and Receive's first asks, an activity item's detail, the
+ * outcome of the failed send Wallet carries, a request to a contact, a contact's or saved wallet's
+ * rename, an open request's from its bubble, the pay sheet with the account it opened on, since it
+ * outlives a page that loses the account, a move to or from Savings with the figure it opens with,
+ * or a Savings vault's details.
  */
 type PageSheet =
   | { kind: "send" }
   | { kind: "receive" }
   | { kind: "detail"; item: ActivityItem }
+  | { kind: "outcome" }
   | { kind: "ask"; tag: string; amount?: string }
   | { kind: "rename"; renamed: Renamed }
   | { kind: "request"; request: OpenedRequest }
@@ -830,10 +834,19 @@ export function Root({
     investWithdrawing &&
     (account?.invest?.lines.find((line) => line.id === investWithdrawing.line.id) ??
       investWithdrawing.line)
-  /** The failed payment a held one waited on: its row's sheet once Activity lists it, else Wallet. */
+  const outcomeOf = (opened: ActivityItem | "payment") =>
+    shownOutcome(opened, payment, account?.activity, account?.savings?.lines, Date.now())
+  // The failed send's outcome follows the payment, and goes once another payment replaces it.
+  const lastOutcome = outcomeOf("payment")
+  const sendOutcome = pageSheet?.kind === "outcome" ? lastOutcome : undefined
+  /**
+   * The failed payment a held one waited on: its row's sheet once Activity lists it, else its
+   * outcome, else Wallet.
+   */
   const viewLastPayment = () => {
     const item = payment && listedItem(payment, account?.activity)
     if (item) return openDetail(item)
+    if (lastOutcome) return openSheet({ kind: "outcome" })
     closePay()
     open("wallet")
   }
@@ -863,6 +876,8 @@ export function Root({
               ? askedLine?.request
               : pageSheet?.kind === "vault"
               ? vaultLine
+              : pageSheet?.kind === "outcome"
+              ? sendOutcome
               : pageSheet) || scanning
           ),
           signingOut: !!signOut.leaving,
@@ -918,6 +933,9 @@ export function Root({
     // A sheet that opens with its amount can be confirmed at once, so its send prepares now.
     draftSend(engine, to, openingForm(to), account.balance)
   }
+  /** Try again on a failed payment's outcome: its pay sheet, or its move sheet, filled in again. */
+  const retry = (again: Retry) =>
+    again.kind === "move" ? openMove(again.direction, again.amount, again.vault) : pay(again)
   /** iOS or Android ended the app's background time while the payment ran. */
   const paused = !!state?.busy?.interrupted
   // The sheet follows its item as the page updates it.
@@ -1064,11 +1082,21 @@ export function Root({
         }}
         onClose={() => closeSheet(vaultSheet)}
       />
+    ) : sendOutcome ? (
+      <OutcomeSheet
+        key={opens}
+        shown={sendOutcome}
+        reports={engine.reports}
+        onRetry={retry}
+        onClose={() => closeSheet(pageSheet)}
+      />
     ) : opened ? (
       <TxDetailSheet
         key={opens}
         engine={engine}
         item={opened}
+        outcome={outcomeOf(opened)}
+        onRetry={retry}
         onClose={() => closeSheet(detail)}
         contact={contact}
         vaults={account?.savings?.lines}
@@ -1420,6 +1448,7 @@ export function Root({
                   onReceive={onReceive}
                   onSend={() => openSheet({ kind: "send" })}
                   onOpen={openDetail}
+                  onOpenPayment={lastOutcome && (() => openSheet({ kind: "outcome" }))}
                   onViewAll={() => open("activity")}
                   pager={pager}
                 />

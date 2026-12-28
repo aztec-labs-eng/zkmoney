@@ -155,13 +155,16 @@ export type * from "./protocol/withdraw"
  * remembers each passkey of the account, not only the one that logged in.
  * Version 54 adds `phoneKeySignIn`, which opens a remembered account with its phone key, and a
  * sign-in's `phoneKeySlot`, which the app remembers with the account.
- * Version 55 adds Invest: the `invest` Store, with each investing asset's units, worth and price,
+ * Version 55 says why a failed send's, made paylink's or withdrawal's money never left, `unsent`:
+ * zk.money `closed` before it went out, or it `failed`. A paylink, a withdrawal and a move name
+ * the Operation that made them, `operationId`.
+ * Version 56 adds Invest: the `invest` Store, with each investing asset's units, worth and price,
  * `investChart` and `investMarket`, which read an asset's chart and market figures, and
  * `investDeposit` with the `investDeposit` Store, which hand out an asset's deposit address and
  * watch it, and `quoteInvestWithdrawal` with the `investWithdraw` payment, which withdraw an asset
  * as ETH.
  */
-export type ProtocolVersion = 55
+export type ProtocolVersion = 56
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
