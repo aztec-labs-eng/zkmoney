@@ -8,7 +8,6 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WithdrawalSpeedupEstimate } from "../../../src/core/services/bridge/withdrawalSpeedup"
-import type { ProverTipQuote } from "@obsidion/sdk"
 import { createClock } from "../../../src/engine/store/clock"
 import { fasterOffers } from "../../../src/engine/withdrawals/fasterOffers"
 import {
@@ -44,16 +43,11 @@ const speedup = (seconds: number, pastTipCutoff = false): WithdrawalSpeedupEstim
   confidence: "measured",
   pastTipCutoff,
 })
-const tipQuote = (proverTip: bigint): ProverTipQuote => ({
-  proverTip,
-  gasPriceWei: 10n ** 9n,
-  usdPerEth: 2_500n * 10n ** 8n,
-})
 const quotes =
   (seconds: number, tip = TIP, pastTipCutoff = false, latencyTip = 12n * AZTEC) =>
   async (): Promise<FasterWithdrawalQuote> => ({
     estimate: speedup(seconds, pastTipCutoff),
-    quote: tipQuote(tip),
+    proverTip: tip,
     relay: QUOTE,
     latencyTip,
     maxLatencyTip: CAP,

@@ -7,11 +7,11 @@ import {
 } from "../../core/services/bridge/withdrawalSpeedup"
 import type { BurnDurations } from "./burnDurations"
 import {
+  priceFasterWithdrawal,
   priceLatencyTip,
-  quoteWithdrawalProverTip,
+  readEthUsd,
   readRelayQuote,
   type ObsidionWallet,
-  type ProverTipQuote,
   type RelayQuote,
 } from "@obsidion/sdk"
 import { burnLanding } from "./burnTiming"
@@ -22,12 +22,13 @@ import { burnLanding } from "./burnTiming"
  */
 export interface FasterWithdrawalQuote {
   estimate: WithdrawalSpeedupEstimate
-  quote: ProverTipQuote
+  /** What the faster option costs the user, in units of the burned token. */
+  proverTip: bigint
   /** The AZTEC a release request offers the checkpoint's prover at the L1 fees read now. */
   latencyTip: bigint
   /** The most latency tip the account's rail lets a request offer. */
   maxLatencyTip: bigint
-  /** The fees that priced it, which price the release request too. */
+  /** The fees that priced both, which price the release request too. */
   relay: RelayQuote
 }
 
@@ -70,17 +71,14 @@ export const loadFasterWithdrawal = async (
   const { config, chain } = page
   const estimate = await estimator.estimate(await burnLanding(durations))
   const checkpoints = BigInt(estimate.checkpointIndex)
-  const [quote, relay, cap] = await Promise.all([
-    quoteWithdrawalProverTip(chain.l1Client(), {
-      chainId: BigInt(config.l1ChainId),
-      checkpointCount: checkpoints,
-    }),
+  const [usdPerEth, relay, cap] = await Promise.all([
+    readEthUsd(chain.l1Client(), BigInt(config.l1ChainId)),
     readRelayQuote(wallet.node, chain.l1Client()),
     maxLatencyTip(),
   ])
   return {
     estimate,
-    quote,
+    proverTip: priceFasterWithdrawal(relay.inputs, checkpoints, usdPerEth),
     latencyTip: priceLatencyTip(relay.inputs, checkpoints),
     maxLatencyTip: cap,
     relay,

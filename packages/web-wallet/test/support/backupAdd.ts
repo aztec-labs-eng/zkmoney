@@ -315,7 +315,7 @@ export function fasterQuote(offer?: FasterWithdrawal): FasterWithdrawalQuote {
       confidence: offer?.measured === false ? "fallback" : "measured",
       pastTipCutoff: false,
     },
-    quote: { proverTip: offer?.proverTip ?? 0n, gasPriceWei: 1n, usdPerEth: 1n },
+    proverTip: offer?.proverTip ?? 0n,
     // A latency tip at the rail's cap, which the rail takes.
     relay: offer?.relay ?? FAST_RELEASE.relay,
     latencyTip: offer?.latencyTip ?? 1n,

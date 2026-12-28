@@ -560,11 +560,7 @@ function speedLoader(speed: Speed, clock: () => PageClock): LoadFasterWithdrawal
     } as unknown as WithdrawalSpeedupEstimate
     return {
       estimate,
-      quote: {
-        proverTip: speed === "none" ? 0n : TIP,
-        gasPriceWei: 2_000_000_000n,
-        usdPerEth: USD_PER_ETH * 10n ** 8n,
-      },
+      proverTip: speed === "none" ? 0n : TIP,
       relay: RELAY,
       latencyTip: LATENCY_TIP,
       maxLatencyTip: MAX_LATENCY_TIP,

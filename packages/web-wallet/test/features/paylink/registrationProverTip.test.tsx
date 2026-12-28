@@ -28,7 +28,7 @@ const FEE = dai(0.2)
 /** The burn with no tip: the ticket's fee, the bridge remainder and the withdrawal fee. */
 const BURN = dai(0.71)
 /** A latency cap above what the offer's release tips its prover. */
-const COVERING = 2_000n * AZTEC
+const COVERING = 100n * AZTEC
 /** The fake chains' time, in seconds. */
 const NOW = 2_000_000_000n
 /** Where a burn lands: a checkpoint a tip speeds up by 10 minutes for certain. */
@@ -45,11 +45,10 @@ const ESTIMATE = {
 } as unknown as WithdrawalSpeedupEstimate
 
 /**
- * The L1 a quote reads: its gas price and ETH's, and the fees and fee asset price of a relay. At
- * these, Faster costs 0.68 DAI and its release offers the prover 1153.53 AZTEC.
+ * The L1 a quote reads: its fees, ETH's price and the fee asset's. At these, Faster costs 0.69 DAI
+ * and its release offers the prover 54.93 AZTEC.
  */
 const L1 = {
-  getGasPrice: async () => 10n ** 8n,
   multicall: async ({ contracts }: { contracts: { functionName: string }[] }) =>
     contracts.map(({ functionName }) =>
       functionName === "latestRoundData"
@@ -59,10 +58,10 @@ const L1 = {
         : NOW,
     ),
   readContract: async () => 5_000_000n,
-  getBlock: async () => ({ timestamp: NOW, baseFeePerGas: 2_000_000_000n }),
-  estimateMaxPriorityFeePerGas: async () => 100_000_000n,
+  getBlock: async () => ({ timestamp: NOW, baseFeePerGas: 90_000_000n }),
+  estimateMaxPriorityFeePerGas: async () => 10_000_000n,
   getBlockNumber: async () => 0n,
-  getFeeHistory: async () => ({ baseFeePerGas: [1_000_000_000n, 1_000_000_000n] }),
+  getFeeHistory: async () => ({ baseFeePerGas: [50_000_000n, 50_000_000n] }),
 }
 /** A node that names the rollup a relay's quote prices the fee asset on, and dates it. */
 const NODE = {
@@ -132,15 +131,15 @@ describe("useRegistrationSpeed", () => {
     funding(COVERING)
     await render({})
     await quoted()
-    expect(seen.choice.offer?.proverTip).toBe(dai(0.68))
+    expect(seen.choice.offer?.proverTip).toBe(dai(0.69))
     await act(async () => seen.choice.setSpeed("faster"))
-    expect(seen.decision).toMatchObject({ tip: dai(0.68), speed: "faster" })
-    expect(seen.proverTip).toBe(dai(0.68))
+    expect(seen.decision).toMatchObject({ tip: dai(0.69), speed: "faster" })
+    expect(seen.proverTip).toBe(dai(0.69))
   })
 
   it.each([
     ["takes no latency tip", 0n],
-    ["takes less than the offer's latency tip", 1_000n * AZTEC],
+    ["takes less than the offer's latency tip", 50n * AZTEC],
   ])("offers no Faster, and commits no tip, on a rail that %s", async (_rail, maxLatencyTip) => {
     funding(maxLatencyTip)
     await render({ initialSpeed: "faster" })
@@ -152,7 +151,7 @@ describe("useRegistrationSpeed", () => {
 
   it("falls back to Standard when the note cannot cover the tip", async () => {
     funding(COVERING)
-    await render({ noteAmount: BURN + dai(0.68) })
+    await render({ noteAmount: BURN + dai(0.69) })
     await quoted()
     expect(seen.outcome.blocked).toBe(copy.tipBlocked)
     expect(seen.choice.speed).toBe("standard")
@@ -171,7 +170,7 @@ describe("useRegistrationSpeed", () => {
     await act(async () => answer(ESTIMATE))
     await quoted()
     await act(async () => {
-      await vi.waitFor(() => expect(seen.choice.offer?.proverTip).toBe(dai(0.68)))
+      await vi.waitFor(() => expect(seen.choice.offer?.proverTip).toBe(dai(0.69)))
     })
     expect(seen.decision).toEqual({ tip: 0n, speed: "standard", withdrawalFee: FEE, picks: 0 })
   })

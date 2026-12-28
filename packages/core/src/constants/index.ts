@@ -507,12 +507,6 @@ export function displayTokenSymbol(symbol: string): string {
 export const PUBLIC_TX_LIMIT_USD = 5_000
 
 /**
- * The gas price a withdrawal's prover tip is quoted at, as a share of the price read now, in basis
- * points: 1.5x. The prover decides minutes after the burn, and gas can rise in between.
- */
-export const PROVER_TIP_GAS_PRICE_BUFFER_BPS = 15_000n
-
-/**
  * Blocks behind the Ethereum tip at which the backup add reads a block as settled: the sweep, the
  * install, a funding's release and a recovery count once this deep. One block, because the add
  * re-checks the sweep after the re-root instead of waiting; internal-docs/account/l1-settled-depth.md.
