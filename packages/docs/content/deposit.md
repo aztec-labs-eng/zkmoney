@@ -1,8 +1,8 @@
 # Deposit
 
 You add funds to a zk.money private balance by sending USDC, USDT or DAI on Ethereum to a
-single-use [deposit address](/docs/glossary#deposit-address). Deposits from another chain go through
-[Across](https://across.to/) and need a connected wallet.
+single-use [deposit address](/docs/glossary#deposit-address). To deposit from another chain, connect
+a wallet. The deposit goes through [Across](https://across.to/).
 
 ## What you need
 

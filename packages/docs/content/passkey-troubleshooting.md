@@ -11,8 +11,8 @@ problems have one of these fixes:
   [Supported passkey managers](/docs/passkeys#which-passkeys-work).
 - **Ignore other password managers.** If one pops up, close it and use your browser's own prompt.
 - **Use your phone.** Choose the phone option and scan the QR code.
-- **Update your browser or device.** On a Mac, sign-up needs Safari 26 or Firefox 139 or later. On
-  an iPhone, it needs iOS 18.4 or later.
+- **Update your browser or device.** On a Mac, sign up in Safari 26 or later, or Firefox 139 or
+  later. On an iPhone, update to iOS 18.4 or later.
 
 A refused sign-up may still save a passkey. See
 [Removing stale or unused passkeys](#leftover-passkey) before you try again.
