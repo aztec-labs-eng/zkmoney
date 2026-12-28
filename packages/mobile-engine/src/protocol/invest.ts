@@ -66,7 +66,9 @@ export interface EngineInvestLine {
 
 /** The account's Invest, as the web's Invest page reads it. */
 export interface EngineInvest {
-  /** Invest has an asset to show and the first balance is read. Until then the app shows it coming. */
+  /** The profile lists an asset, or the account holds one. Until then the app shows Invest coming. */
+  open: boolean
+  /** Invest is open and the first balance is read: until then Accounts and the search leave it out. */
   available: boolean
   /** The assets and the units of each listed one are read: until then one `lines` lacks may show. */
   complete: boolean
@@ -193,6 +195,11 @@ export interface InvestWithdrawQuote {
 }
 
 export interface InvestRequests {
+  /**
+   * Reads the investing assets and their prices again, once the assets' read `failed`. Answers when
+   * the assets' read ends, `failed` or not.
+   */
+  readInvest: { params: null; result: null }
   /** The chart of the asset `id` over `timeframe`. */
   investChart: { params: { id: string; timeframe: InvestTimeframe }; result: InvestChart }
   /** The asset `id`'s market figures; null when they can't be read. */

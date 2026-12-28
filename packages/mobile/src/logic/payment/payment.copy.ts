@@ -44,7 +44,7 @@ export const copy = {
       withdraw: "Withdrawing money",
       moveSavings: "Moving money",
       /** Proposed copy, pending review. */
-      investWithdraw: "Withdrawing from Invest",
+      investWithdraw: "Withdrawing from Investments",
     },
     /** A move's title by its direction, in place of `title.moveSavings` once the payment names one. */
     move: { in: "Adding to Savings", out: "Moving to Wallet" },

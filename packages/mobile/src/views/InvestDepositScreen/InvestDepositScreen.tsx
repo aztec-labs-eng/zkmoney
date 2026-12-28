@@ -13,6 +13,7 @@ import {
   CoinIcon,
   DetailRows,
   GradientSpinner,
+  Notice,
   Qr,
   radius,
   ScreenHeader,
@@ -23,9 +24,11 @@ import {
   type DetailItem,
 } from "@obsidion/mobile-ds"
 import { useCopy } from "../../hooks/useCopy"
+import { signed } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { investDepositStage } from "../../logic/invest/invest"
+import { copy as receiveCopy } from "../../logic/receive/receive.copy"
 import { AddressText } from "../DepositScreen/DepositScreen"
 import { copy as depositCopy } from "../DepositScreen/DepositScreen.copy"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
@@ -44,13 +47,25 @@ interface Props {
   /** The tab the page opened over, which the button after the deposit names and opens. */
   tabName: string
   onTab(): void
+  /** The test network a test build takes deposits on, named where Ethereum would be. */
+  testNetwork?: string
+  /** VoiceOver reads each step as one line that ends with where it stands. */
+  spoken?: boolean
 }
 
 /**
  * An investing asset's deposit address, as the web's Invest deposit sheet hands it out, and the
  * deposit to it as it arrives in Invest. Where the asset wraps ETH, the address takes ETH.
  */
-export function InvestDepositScreen({ engine, line, onBack, tabName, onTab }: Props) {
+export function InvestDepositScreen({
+  engine,
+  line,
+  onBack,
+  tabName,
+  onTab,
+  testNetwork,
+  spoken,
+}: Props) {
   const [offer, setOffer] = useState<InvestDepositOffer>()
   const [failure, setFailure] = useState<EngineFailure>()
   const [attempt, setAttempt] = useState(0)
@@ -76,7 +91,9 @@ export function InvestDepositScreen({ engine, line, onBack, tabName, onTab }: Pr
   const view = offer && held?.id === line.id ? held : undefined
   const stage = investDepositStage(copied, view)
   const coin = offer?.coin ?? line.symbol
-  const network = depositCopy.ethereum
+  const network = testNetwork ?? depositCopy.ethereum
+  /** The coin as the page's title names it: a test build's is worth nothing. */
+  const symbol = testNetwork ? fill(receiveCopy.testToken, { symbol: coin }) : coin
   const minutes = offer ? String(offer.minutes) : ""
   const shown = failure ?? (view?.failed ? ADDRESS_FAILED : undefined)
   const retry = () => {
@@ -88,19 +105,19 @@ export function InvestDepositScreen({ engine, line, onBack, tabName, onTab }: Pr
     stage === "added"
       ? fill(depositCopy.view.added.title, { credited: view?.arrived ?? "" })
       : stage === "copy"
-      ? fill(depositCopy.view.copy.title, { symbol: coin, network })
+      ? fill(depositCopy.view.copy.title, { symbol, network })
       : stage === "waiting"
-      ? fill(depositCopy.view.waiting.title, { symbol: coin })
+      ? fill(depositCopy.view.waiting.title, { symbol })
       : stage === "limit"
-      ? fill(depositCopy.view.stuck.title, { symbol: coin })
-      : fill(depositCopy.view.arriving.title, { symbol: coin })
+      ? fill(depositCopy.view.stuck.title, { symbol })
+      : fill(depositCopy.view.arriving.title, { symbol })
   const lead =
     stage === "added"
       ? copy.added
       : stage === "limit"
       ? fill(addressCopy.spotted.limit, { limit: offer?.max ?? "" })
       : stage === "arriving"
-      ? fill(addressCopy.spotted.arriving, { amount: view?.arriving ?? "" })
+      ? fill(copy.arriving, { minutes })
       : depositCopy.view[stage].lead
 
   const showsAddress = stage === "copy" || stage === "waiting"
@@ -108,14 +125,14 @@ export function InvestDepositScreen({ engine, line, onBack, tabName, onTab }: Pr
     ? []
     : showsAddress
     ? [
+        [depositCopy.arrivesIn, fill(depositCopy.minutes, { minutes })],
+        [depositCopy.fee, signed(offer.fee, "out")],
         [sheetCopy.limits.max, offer.max],
-        [sheetCopy.limits.fee, offer.fee],
-        [sheetCopy.limits.arrival, fill(sheetCopy.limits.arrivalMinutes, { minutes })],
       ]
     : view?.arrived
-    ? [[depositCopy.youGot, view.arrived]]
+    ? [[depositCopy.youGot, signed(view.arrived, "in")]]
     : view?.arriving
-    ? [[depositCopy.youGet, view.arriving]]
+    ? [[depositCopy.youGet, signed(view.arriving, "in")]]
     : []
 
   return (
@@ -134,11 +151,26 @@ export function InvestDepositScreen({ engine, line, onBack, tabName, onTab }: Pr
           {lead}
         </Text>
       </View>
-      {shown && <FailureMessage failure={shown} reports={engine.reports} onRetry={retry} />}
+      {shown && (
+        <FailureMessage
+          failure={shown}
+          reports={engine.reports}
+          words={depositCopy.notLoaded}
+          onRetry={retry}
+        />
+      )}
       {!shown && !view?.address && (
         <View style={styles.hero}>
           <GradientSpinner />
         </View>
+      )}
+      {offer && view?.address && showsAddress && testNetwork && (
+        <Notice
+          icon="info"
+          tone="warn"
+          title={receiveCopy.testWarning.title}
+          body={fill(receiveCopy.testWarning.body, { network: testNetwork })}
+        />
       )}
       {offer && view?.address && showsAddress && (
         <Card padding={space[24]} style={styles.card}>
@@ -148,8 +180,8 @@ export function InvestDepositScreen({ engine, line, onBack, tabName, onTab }: Pr
           <AddressText address={view.address} />
           <Text variant="caption" tone="secondary" align="center">
             {coin === offer.symbol
-              ? fill(sheetCopy.direct, { coin })
-              : fill(sheetCopy.wrapped, { coin, symbol: offer.symbol })}
+              ? fill(copy.direct, { coin })
+              : fill(copy.wrapped, { coin, symbol: offer.symbol })}
           </Text>
           <View style={styles.button}>
             <Button
@@ -165,16 +197,26 @@ export function InvestDepositScreen({ engine, line, onBack, tabName, onTab }: Pr
           </View>
         </Card>
       )}
-      {(stage === "arriving" || stage === "added") && (
+      {offer && !showsAddress && (
         <Card padding={space[24]} style={styles.card}>
           <View>
-            <ProgressStep state="done" title={fill(depositCopy.steps.received, { network })} />
             <ProgressStep
-              state={stage === "added" ? "done" : "now"}
+              state="done"
+              title={fill(depositCopy.steps.received, { network })}
+              spoken={spoken}
+            />
+            <ProgressStep
+              state={stage === "arriving" ? "now" : stage === "added" ? "done" : "next"}
               title={stage === "added" ? depositCopy.steps.moved : depositCopy.steps.moving}
               line={stage === "arriving" ? fill(depositCopy.minutesLeft, { minutes }) : undefined}
+              spoken={spoken}
             />
-            <ProgressStep state={stage === "added" ? "done" : "next"} title={copy.inInvest} last />
+            <ProgressStep
+              state={stage === "added" ? "done" : "next"}
+              title={copy.inInvest}
+              last
+              spoken={spoken}
+            />
           </View>
           <View style={styles.button}>
             <Button title={fill(depositCopy.backTo, { tab: tabName })} onPress={onTab} />

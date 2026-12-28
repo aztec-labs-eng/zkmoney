@@ -430,6 +430,7 @@ export function activityItems(
         // The page sends only plain withdrawals. The web's other burns list there.
         if (item.intent) return []
         const { record } = item
+        const unit = withdrawalUnit(units, record)
         const to = record.recipient.toLowerCase()
         const saved = paidBy.contacts.find(
           (c) =>
@@ -447,7 +448,7 @@ export function activityItems(
               record.recipientAlias ??
               wallets.names[to] ??
               shortenAddressSm(record.recipient),
-            amount: withdrawalHeroAmount(record, undefined, withdrawalUnit(units, record)),
+            amount: withdrawalHeroAmount(record, undefined, unit),
             ...labeled(WITHDRAWAL_PHASE_COPY[record.phase].pill),
             ...onChain(record.l2TxHash),
             kind: "withdrawal",
@@ -468,7 +469,8 @@ export function activityItems(
             ...(record.operationId && { operationId: record.operationId }),
             address: record.recipient,
             ...(record.bridgeOut && { network: record.bridgeOut.chainName }),
-            coin: record.stablecoinPayout?.output ?? record.swapOutput ?? "DAI",
+            coin: record.stablecoinPayout?.output ?? record.swapOutput ?? unit ?? "DAI",
+            ...(unit && { invest: { symbol: unit, amount: record.amount } }),
           },
         ]
       }

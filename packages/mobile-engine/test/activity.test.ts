@@ -850,6 +850,8 @@ describe("openActivity", () => {
     const [row] = activity.list.get().items
     off()
     expect(row.amount).toBe(`-${assetFigure(burned, 18, "ETH")}`)
+    // Its money left Investments and lands as ETH, so the app never says Wallet, dollars or DAI.
+    expect(row).toMatchObject({ coin: "ETH", invest: { symbol: "ETH", amount: "0.5" } })
   })
 
   it("lists a deposit that bought the account's tag as the web does, as one row of what landed", () => {

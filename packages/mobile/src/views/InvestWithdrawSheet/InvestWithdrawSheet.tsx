@@ -24,13 +24,17 @@ import {
   type DetailItem,
 } from "@obsidion/mobile-ds"
 import { useEngineReply } from "../../hooks/useEngineReply"
+import { signed } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
+import { failureTile, failureWords } from "../../logic/failure/failure"
+import { fill, sentences } from "../../logic/fill/fill"
+import { investFailureWords } from "../../logic/invest/invest"
 import { amountText } from "../../logic/pay/pay"
-import { fill } from "../../logic/fill/fill"
 import { atNode, paymentSince, sheetBeat, type EnginePayment } from "../../logic/payment/payment"
 import type { Sends } from "../../logic/payment/sends"
 import { addressTypo, isEthAddress, shortAddress } from "../../logic/withdraw/withdraw"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
 import { Held, Wait } from "../PaySheet/PaySheet"
 import { copy as payCopy } from "../PaySheet/PaySheet.copy"
 import { copy } from "./InvestWithdrawSheet.copy"
@@ -38,10 +42,17 @@ import { copy } from "./InvestWithdrawSheet.copy"
 /** How long the form holds still before the page prices it, as the web's sheet waits. */
 const QUOTE_DELAY_MS = 400
 
+/** The address and the amount the sheet opens with, as Try again on a failed withdrawal gives them. */
+export interface InvestOpening {
+  address: string
+  amount: string
+}
+
 interface Props {
   engine: EngineClient
   /** The investing asset it withdraws, which the account holds some of. */
   line: EngineInvestLine
+  opening?: InvestOpening
   /** No account is open: a form has nothing to withdraw from. */
   signedOut: boolean
   hidden: boolean
@@ -63,6 +74,7 @@ interface Props {
 export function InvestWithdrawSheet({
   engine,
   line,
+  opening,
   signedOut,
   hidden,
   paused,
@@ -80,8 +92,8 @@ export function InvestWithdrawSheet({
   const waitingSince = mine && !went ? mine.confirmedAt : undefined
   const { outcome, failure: refused } = went?.result ?? {}
   // A sheet shown again while its withdrawal runs opens on the review it was confirmed from.
-  const [address, setAddress] = useState(resumed?.address ?? "")
-  const [amount, setAmount] = useState(resumed?.amount ?? "")
+  const [address, setAddress] = useState((resumed ?? opening)?.address ?? "")
+  const [amount, setAmount] = useState((resumed ?? opening)?.amount ?? "")
   const [maxed, setMaxed] = useState(false)
   const [step, setStep] = useState<"form" | "review">(mine ? "review" : "form")
   /** The price the person confirmed, which the withdrawal on its way shows. */
@@ -132,7 +144,8 @@ export function InvestWithdrawSheet({
   /** What the account holds, absent while the eye hides it. */
   const held = hidden ? undefined : line.unitsText ?? webCopy.noFigure
   const priced = quote?.figures ? quote : undefined
-  const sentFigure = (reviewed ?? priced)?.amountText ?? `${amount} ${symbol}`
+  const typedFigure = `${amount} ${symbol}`
+  const sentFigure = (reviewed ?? priced)?.amountText ?? typedFigure
   const what = fill(webCopy.summaryAmount, { amount: sentFigure })
   const cancel = () => {
     if (sends.cancel()) onClose()
@@ -178,7 +191,9 @@ export function InvestWithdrawSheet({
           what={what}
           paused={paused}
           demo={demo}
+          payment={ours}
         />
+        <NoteLine icon="info" label={copy.arrival} />
       </Sheet>
     )
   }
@@ -188,7 +203,7 @@ export function InvestWithdrawSheet({
     return (
       <Sheet onClose={onClose}>
         <SheetHead
-          title={fill(webCopy.title, { symbol })}
+          title={fill(copy.reviewTitle, { amount: rowsOf?.amountText ?? typedFigure })}
           onBack={() => {
             sends.clear()
             setStep("form")
@@ -199,7 +214,7 @@ export function InvestWithdrawSheet({
           rows={[
             { label: webCopy.from, value: webCopy.invest },
             { label: webCopy.to, value: shortAddress(typed), spoken: typed },
-            { label: webCopy.amount, value: rowsOf?.amountText ?? webCopy.noFigure },
+            { label: webCopy.amount, value: signed(rowsOf?.amountText ?? webCopy.noFigure, "out") },
             ...priceRows(rowsOf),
           ]}
         />
@@ -214,7 +229,18 @@ export function InvestWithdrawSheet({
           <FailureMessage
             failure={failure}
             reports={engine.reports}
-            words={refusalWords(failure, held, shown?.limitText)}
+            words={investFailureWords(
+              failure,
+              {
+                quoteChanged: webCopy.requoted,
+                overspent: problemWords({ kind: "overspent" }, held, shown?.limitText),
+                overLimit: problemWords({ kind: "limit" }, held, shown?.limitText),
+                failed: fill(copy.failed, { symbol }),
+                nothingSent: copy.nothingSent,
+              },
+              fill(failureWords(failure, failureCopy), { tag: "" }),
+            )}
+            tone={failureTile(failure, failureCopy).tone}
           />
         )}
         {quoted.failure && (
@@ -304,9 +330,12 @@ export function InvestWithdrawSheet({
   )
 }
 
-/** The fee and what the address gets, as the asset's figures. */
+/**
+ * The fee and what the address gets, as the asset's figures. What the address gets takes no sign: it
+ * leaves with the amount and never reaches the balance.
+ */
 const priceRows = (quote: InvestWithdrawQuote | undefined): DetailItem[] => [
-  { label: webCopy.fee, value: quote?.feeText ?? webCopy.noFigure },
+  { label: webCopy.fee, value: signed(quote?.feeText ?? webCopy.noFigure, "out") },
   { label: webCopy.receives, value: quote?.receivesText ?? webCopy.noFigure },
 ]
 
@@ -333,22 +362,6 @@ function problemWords(
   }
 }
 
-/** A refusal at the burn in the web's words, when it has some for it: nothing was sent. */
-function refusalWords(
-  failure: EngineFailure,
-  held: string | undefined,
-  limit: string | undefined,
-): string | undefined {
-  switch (failure.code) {
-    case "move.quoteChanged":
-      return webCopy.requoted
-    case "move.overspent":
-      return problemWords({ kind: "overspent" }, held, limit)
-    case "move.overNetworkLimit":
-      return problemWords({ kind: "limit" }, held, limit)
-  }
-}
-
 /** The page sent the burn: the withdrawal is on its way to the address. */
 function OnItsWay({
   symbol,
@@ -362,7 +375,7 @@ function OnItsWay({
   const title = fill(copy.onItsWay, { symbol })
   // VoiceOver's focus was on the wait, which is gone.
   useEffect(() => {
-    AccessibilityInfo.announceForAccessibility(title)
+    AccessibilityInfo.announceForAccessibility(sentences(title, copy.arrival))
     haptic("success")
   }, [title])
   return (

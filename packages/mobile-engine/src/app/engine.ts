@@ -146,6 +146,8 @@ export interface OpenedAccount extends Payments {
   savings: ReadonlyStore<EngineSavings>
   /** The account's Invest, as the web's Invest page reads it. */
   invest: ReadonlyStore<EngineInvest>
+  /** Reads the investing assets again, once their read failed. */
+  readInvest(): Promise<void>
   /** The chart of an investing asset over a timeframe. */
   investChart(ask: EngineRequests["investChart"]["params"]): Promise<InvestChart>
   /** An investing asset's market figures; null when they can't be read. */
@@ -331,7 +333,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 56
+const PROTOCOL: ProtocolVersion = 57
 
 /** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
 export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"
@@ -1529,6 +1531,10 @@ export function createEngine(deps: EngineDeps): Engine {
     withdrawNetworks: async () => signedIn().withdrawNetworks(),
     quoteWithdrawalArrival: async (ask) => signedIn().quoteWithdrawalArrival(ask),
     quoteSavingsMove: async (ask) => signedIn().quoteSavingsMove(ask),
+    readInvest: async () => {
+      await signedIn().readInvest()
+      return null
+    },
     investChart: async (ask) => signedIn().investChart(ask),
     investMarket: async (ask) => signedIn().investMarket(ask),
     investDeposit: async (ask) => signedIn().investDeposit(ask),

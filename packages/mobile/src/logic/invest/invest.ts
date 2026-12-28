@@ -1,4 +1,9 @@
-import type { EngineInvest, InvestDepositView } from "@obsidion/mobile-engine/protocol"
+import type {
+  EngineFailure,
+  EngineInvest,
+  InvestDepositView,
+} from "@obsidion/mobile-engine/protocol"
+import { sentences } from "../fill/fill.ts"
 
 /**
  * Whether Invest no longer lists the asset `id`, as once a delisted one is withdrawn whole. False
@@ -21,4 +26,40 @@ export function investDepositStage(
   if (view?.overLimit) return "limit"
   if (view?.funded) return "arriving"
   return copied ? "waiting" : "copy"
+}
+
+/** A failed withdrawal's words, by why it failed. */
+export interface InvestFailureWords {
+  quoteChanged: string
+  overspent: string
+  overLimit: string
+  /** The burn failed before the network had it. */
+  failed: string
+  /** After words that don't say whether money moved. */
+  nothingSent: string
+}
+
+/**
+ * A withdrawal that failed before the network had its burn, in words that say its money didn't move.
+ * `general` is the app's words for any failure.
+ */
+export function investFailureWords(
+  failure: EngineFailure,
+  words: InvestFailureWords,
+  general: string,
+): string {
+  switch (failure.code) {
+    case "move.quoteChanged":
+      return words.quoteChanged
+    case "move.overspent":
+      return sentences(words.overspent, words.nothingSent)
+    case "move.overNetworkLimit":
+      return sentences(words.overLimit, words.nothingSent)
+    case "tx.failed":
+      return words.failed
+    // The page went away before it answered: the withdrawal may still finish, as these words say.
+    case "wallet.lost":
+      return general
+  }
+  return sentences(general, words.nothingSent)
 }

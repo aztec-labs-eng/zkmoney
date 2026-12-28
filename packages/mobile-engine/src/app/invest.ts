@@ -170,9 +170,9 @@ export function investDepositGate(
 type InvestDepositTokens = Pick<DepositTokens, "options" | "offered">
 
 /**
- * The account's Invest as the web's Invest page reads it. It is available once the first balance
- * is read and wallet-features' `investOpen` finds an asset to show. Its total, and each line's
- * worth, move, Deposit, Withdraw and Add money coin, follow the web's.
+ * The account's Invest as the web's Invest page reads it. It is open once wallet-features'
+ * `investOpen` finds an asset to show, and available once the first balance is read too. Its total,
+ * and each line's worth, move, Deposit, Withdraw and Add money coin, follow the web's.
  */
 export function selectInvestView(
   line: InvestLine,
@@ -187,8 +187,10 @@ export function selectInvestView(
   const changeOf = (id: string) => (changes.status === "ready" ? changes.value.get(id) : undefined)
   const coins = tokens ? selectInvestCoins(line.lines, tokens, tokens.offered, gate.settling) : []
   const total = selectInvestFigure(line, balances)
+  const open = investOpen(listed, line)
   return {
-    available: firstBalance && investOpen(listed, line),
+    open,
+    available: firstBalance && open,
     complete: line.hydrated,
     failed: line.failed,
     ...(total.value !== undefined && { total: figureOf(total.value, total.state === "final") }),
@@ -210,8 +212,23 @@ export interface InvestReads {
   spotAssets: QueryEntry<readonly SpotAsset[]>
   assetPrices: AssetPrices
   assetMarkets: AssetMarkets
+  spotPrices: QueryEntry<unknown>
   dayChanges: QueryEntry<ReadonlyMap<string, number>>
   now(): number
+}
+
+/**
+ * Reads the investing assets again, and their prices and day moves, which failed with them.
+ * Settles once the assets' read does, whether or not it failed.
+ */
+export async function readInvest({
+  spotAssets,
+  spotPrices,
+  dayChanges,
+}: Pick<InvestReads, "spotAssets" | "spotPrices" | "dayChanges">): Promise<void> {
+  // The other two wait for the assets' new read.
+  for (const entry of [spotAssets, spotPrices, dayChanges]) entry.refresh()
+  await bestEffort("unknown", spotAssets.read())
 }
 
 /** The investing asset `id`, as the deployment names it. */

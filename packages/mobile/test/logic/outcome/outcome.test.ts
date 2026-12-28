@@ -117,6 +117,30 @@ test("the struck figure names the same money as the tile, in cents, with the row
     assert.equal(itemOutcome(failed, VAULTS, NOW)?.amount, amount)
 })
 
+test("a failed ETH withdrawal's money is in Investments, and Try again opens it there in ETH", () => {
+  const eth = { amount: "-0.02 ETH", invest: { symbol: "ETH", amount: "0.020000000000000001" } }
+  const listed = item("withdrawal", { ...eth, id: "w1", operationId: "op-w" })
+  const again = { kind: "investWithdraw", address: ADDRESS, ...eth.invest }
+  const own = failedSend("tx.failed", {
+    ...{ kind: "investWithdraw", amount: "0.02", tag: undefined, address: ADDRESS },
+    operationId: "op-w",
+  })
+  const shown = shownOutcome(listed, own, listing(listed), [], NOW)
+  assert.equal(shown?.outcome.amount, "-0.02 ETH")
+  assert.deepEqual(shown?.outcome.tile, {
+    title: "Money not withdrawn",
+    body: "This withdrawal didn't go through. Your 0.02 ETH is still in Investments.",
+  })
+  assert.equal(shown?.failure?.report, "r1")
+  assert.deepEqual(shown?.retry, again)
+  // After a restart the page holds no payment, so the row alone says where Try again goes.
+  assert.deepEqual(outcomeRetry(listed, undefined), again)
+  assert.equal(
+    itemOutcome(item("withdrawal", { ...eth, unsent: "closed" }), [], NOW)?.tile.body,
+    "zk.money closed before this withdrawal went out. Your 0.02 ETH is still in Investments.",
+  )
+})
+
 test("an item whose money left, or may have, keeps its detail sheet", () => {
   const cases: [what: string, kept: ActivityItem][] = [
     ["a send on its way", item("transfer", { state: "pending", unsent: undefined })],

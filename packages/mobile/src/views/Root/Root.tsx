@@ -119,7 +119,7 @@ import { AccountProtectionScreen } from "../AccountProtectionScreen/AccountProte
 import { KeyAddSheet } from "../KeyAddSheet/KeyAddSheet"
 import { SetupCard, TagReadyCard } from "../SetupCard/SetupCard"
 import { SavingsMoveSheet } from "../SavingsMoveSheet/SavingsMoveSheet"
-import { InvestWithdrawSheet } from "../InvestWithdrawSheet/InvestWithdrawSheet"
+import { InvestWithdrawSheet, type InvestOpening } from "../InvestWithdrawSheet/InvestWithdrawSheet"
 import { InvestAssetScreen } from "../InvestAssetScreen/InvestAssetScreen"
 import { InvestScreen, investHead } from "../InvestScreen/InvestScreen"
 import { SavingsScreen, savingsHead } from "../SavingsScreen/SavingsScreen"
@@ -198,7 +198,11 @@ type PageSheet =
   | { kind: "move"; direction: MoveDirection; amount?: string; holding?: string }
   | { kind: "vault"; id: string }
   /** The line as it was opened, which stays once a delisted asset is withdrawn in full. */
-  | { kind: "investWithdraw"; line: EngineInvestLine }
+  | {
+      kind: "investWithdraw"
+      line: EngineInvestLine
+      opening?: InvestOpening
+    }
   | { kind: "keyAdd"; key?: AddedKey }
 
 /**
@@ -826,9 +830,10 @@ export function Root({
     setInvestFrom(from)
     open("investDeposit")
   }
-  const investWithdraw = (line: EngineInvestLine) => {
+  /** Opens an investing asset's withdraw sheet, with the address and amount Try again gives. */
+  const investWithdraw = (line: EngineInvestLine, opening?: InvestOpening) => {
     sends.clear()
-    openSheet({ kind: "investWithdraw", line })
+    openSheet({ kind: "investWithdraw", line, opening })
   }
   const investWithdrawn =
     investWithdrawing &&
@@ -933,9 +938,18 @@ export function Root({
     // A sheet that opens with its amount can be confirmed at once, so its send prepares now.
     draftSend(engine, to, openingForm(to), account.balance)
   }
-  /** Try again on a failed payment's outcome: its pay sheet, or its move sheet, filled in again. */
-  const retry = (again: Retry) =>
-    again.kind === "move" ? openMove(again.direction, again.amount, again.vault) : pay(again)
+  /**
+   * Try again on a failed payment's outcome: its pay sheet, its move sheet, or its investing asset's
+   * withdraw sheet, filled in again. Investments opens in place of an asset it can't withdraw now.
+   */
+  const retry = (again: Retry) => {
+    if (again.kind === "move") return openMove(again.direction, again.amount, again.vault)
+    if (again.kind !== "investWithdraw") return pay(again)
+    const line = account?.invest?.lines.find((l) => l.withdraw && l.symbol === again.symbol)
+    if (line) return investWithdraw(line, again)
+    closeSheet(pageSheet)
+    open("invest")
+  }
   /** iOS or Android ended the app's background time while the payment ran. */
   const paused = !!state?.busy?.interrupted
   // The sheet follows its item as the page updates it.
@@ -1056,6 +1070,7 @@ export function Root({
         key={opens}
         engine={engine}
         line={investWithdrawn}
+        opening={investWithdrawing?.opening}
         signedOut={!state?.account}
         hidden={hidden}
         paused={paused}
@@ -1317,6 +1332,7 @@ export function Root({
           setDepositToken(token)
           open("deposit")
         }}
+        onInvestDeposit={(line) => investDeposit(line, "addFunds")}
         onMove={(to, amount) => openMove(to === "savings" ? "in" : "out", amount)}
         onDetail={openDetail}
         onAction={(action) => {
@@ -1477,7 +1493,12 @@ export function Root({
                   invest={account?.invest}
                   hidden={hidden}
                   onHide={onHide}
-                  notice={page.notice ? null : paymentNoticeOn("invest")}
+                  notice={
+                    <>
+                      {logOutNoticeOn("invest")}
+                      {page.notice ? null : paymentNoticeOn("invest")}
+                    </>
+                  }
                   pager={pager}
                   onOpen={(line) => {
                     setInvestAsset(line.id)
@@ -1485,6 +1506,8 @@ export function Root({
                   }}
                   onDeposit={(line) => investDeposit(line)}
                   onWithdraw={investWithdraw}
+                  open={tabOpen("invest", where, covered)}
+                  onReadAgain={() => engine.request("readInvest", null)}
                 />
               )}
               {holds === "investAsset" && investShown && (
@@ -1554,11 +1577,7 @@ export function Root({
                     open("deposit")
                   }}
                   invest={account.invest?.lines ?? []}
-                  onInvest={(line) => {
-                    setInvesting(line)
-                    setInvestFrom("addFunds")
-                    open("investDeposit")
-                  }}
+                  onInvest={(line) => investDeposit(line, "addFunds")}
                   onBack={() => open(bar)}
                   testNetwork={testNetworkName(state?.network)}
                 />
@@ -1583,6 +1602,8 @@ export function Root({
                   onBack={() => open(investFrom ?? bar)}
                   tabName={shellCopy.nav[bar]}
                   onTab={() => open(bar)}
+                  testNetwork={testNetworkName(state?.network)}
+                  spoken={multiPasskey}
                 />
               )}
               {holds === "notifications" && account && (

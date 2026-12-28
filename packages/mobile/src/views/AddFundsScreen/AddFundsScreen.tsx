@@ -22,9 +22,9 @@ import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import {
   CONNECT_WALLET,
+  depositRows,
   NETWORKS,
   OTHER_NETWORKS,
-  searchTokens,
   type Network,
 } from "../../logic/receive/receive"
 import { copy as receiveCopy } from "../../logic/receive/receive.copy"
@@ -78,27 +78,9 @@ export function AddFundsScreen({
   }, [engine, attempt])
   const test = network === "ethereum" ? testNetwork : undefined
   const name = test ?? copy.networks[network]
-  const shown =
-    tokens &&
-    searchTokens(
-      [
-        ...tokens.map((token) => ({
-          key: token.address,
-          symbol: token.symbol,
-          name: token.name,
-          pick: () => onPick(token),
-        })),
-        // No other network takes a deposit into Invest. The row names no destination: the
-        // deposit page says where the funds land.
-        // ponytail: Invest's coins follow Wallet's, as the web's `orderAddMoneyTokens` lists ETH
-        // after USDC, USDT and DAI. A Wallet coin outside those needs the engine to order the
-        // whole list, since `orderAddMoneyTokens` runs in the page only.
-        ...(network === "ethereum" ? invest : []).flatMap((line) =>
-          line.coin ? [{ key: line.id, ...line.coin, pick: () => onInvest(line) }] : [],
-        ),
-      ],
-      query,
-    )
+  // No other network takes a deposit into Invest. Its row names no destination: the deposit page
+  // says where the funds land.
+  const shown = tokens && depositRows(tokens, network === "ethereum" ? invest : [], query)
   return (
     <>
       <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
@@ -153,7 +135,11 @@ export function AddFundsScreen({
                 : `${row.name} ${row.symbol}`
             }
             subtitle={name}
-            onPress={network === "ethereum" ? row.pick : undefined}
+            onPress={
+              network === "ethereum"
+                ? () => ("token" in row ? onPick(row.token) : onInvest(row.line))
+                : undefined
+            }
           />
         ))}
         {!tokens && !failure && (

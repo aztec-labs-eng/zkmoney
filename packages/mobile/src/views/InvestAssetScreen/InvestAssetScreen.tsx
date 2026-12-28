@@ -5,13 +5,13 @@ import { useState } from "react"
 import { Pressable, StyleSheet, View } from "react-native"
 import {
   Button,
+  Callout,
   Card,
   Chip,
   ChipRow,
   CoinIcon,
   DetailRows,
   Divider,
-  GlyphShimmer,
   Icon,
   opacity,
   PriceChart,
@@ -27,10 +27,12 @@ import {
 import { useEngineReply } from "../../hooks/useEngineReply"
 import { dollars } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
+import { splitWords } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
 import { copy as balanceCopy } from "../BalanceHead/BalanceHead.copy"
 import { copy as depositCopy } from "../DepositScreen/DepositScreen.copy"
 import { copy } from "../InvestScreen/InvestScreen.copy"
+import { RowFigure } from "../RowFigure/RowFigure"
 
 interface Props {
   engine: EngineClient
@@ -63,29 +65,51 @@ export function InvestAssetScreen({ engine, line, hidden, onBack, onDeposit, onW
         <Divider />
         <AssetPrice engine={engine} line={line} />
       </Card>
-      <View style={styles.actions}>
-        {line.deposit && (
-          <View style={styles.action}>
-            <Button
-              icon="arrow-down-left-bold"
-              title={investCopy.actions.deposit}
-              onPress={onDeposit}
-            />
-          </View>
-        )}
-        {line.withdraw && (
-          <View style={styles.action}>
-            <Button
-              icon="arrow-up-right-bold"
-              buttonStyle="secondary"
-              title={investCopy.actions.withdraw}
-              onPress={onWithdraw}
-            />
-          </View>
-        )}
-      </View>
+      <InvestButtons
+        deposit={!line.delisted}
+        onDeposit={line.deposit && onDeposit}
+        onWithdraw={line.withdraw && onWithdraw}
+      />
       {!line.delisted && <AssetFacts engine={engine} line={line} />}
     </>
+  )
+}
+
+/**
+ * Deposit and Withdraw side by side, each off while it has nothing to open, so neither moves as its
+ * asset is read. `deposit` is false for a delisted asset, whose Withdraw stands alone.
+ */
+export function InvestButtons({
+  deposit,
+  onDeposit,
+  onWithdraw,
+}: {
+  deposit: boolean
+  onDeposit?(): void
+  onWithdraw?(): void
+}) {
+  return (
+    <View style={styles.actions}>
+      {deposit && (
+        <View style={styles.action}>
+          <Button
+            icon="arrow-down-left-bold"
+            title={investCopy.actions.deposit}
+            isDisabled={!onDeposit}
+            onPress={() => onDeposit?.()}
+          />
+        </View>
+      )}
+      <View style={styles.action}>
+        <Button
+          icon="arrow-up-right-bold"
+          buttonStyle="secondary"
+          title={investCopy.actions.withdraw}
+          isDisabled={!onWithdraw}
+          onPress={() => onWithdraw?.()}
+        />
+      </View>
+    </View>
   )
 }
 
@@ -138,17 +162,7 @@ export function Holding({
         )}
       </View>
       <View style={styles.worth}>
-        {hidden ? (
-          <Text variant="label">{balanceCopy.hidden}</Text>
-        ) : worth ? (
-          <GlyphShimmer active={line.worth?.complete === false}>
-            <Text variant="label">{worth}</Text>
-          </GlyphShimmer>
-        ) : (
-          <Shimmer style={skeleton.amount}>
-            <SkeletonBlock {...skeleton.amount} />
-          </Shimmer>
-        )}
+        <RowFigure text={worth} hidden={hidden} incomplete={line.worth?.complete === false} />
         {move && (
           <Text variant="captionMed" tone={move.direction === "up" ? "good" : "bad"}>
             {move.text}
@@ -207,9 +221,7 @@ function AssetPrice({ engine, line }: { engine: EngineClient; line: EngineInvest
       {pointed ? (
         <Text variant="title">{pointed.price}</Text>
       ) : line.priceFailed ? (
-        <Text tone="secondary" accessibilityRole="alert">
-          {assetCopy.priceFailed}
-        </Text>
+        <Callout tone="warn" compact {...splitWords(assetCopy.priceFailed)} announce />
       ) : line.price === undefined ? (
         <Shimmer style={skeleton.price}>
           <SkeletonBlock {...skeleton.price} />
@@ -244,9 +256,7 @@ function AssetPrice({ engine, line }: { engine: EngineClient; line: EngineInvest
       )}
       <View style={styles.chart}>
         {failure || (chart && "failed" in chart) ? (
-          <Text tone="secondary" accessibilityRole="alert">
-            {assetCopy.chartFailed}
-          </Text>
+          <Callout tone="warn" compact {...splitWords(assetCopy.chartFailed)} announce />
         ) : drawn ? (
           <PriceChart
             values={drawn.points.map((p) => Number(p.usd))}
@@ -317,9 +327,9 @@ const styles = StyleSheet.create({
   section: { gap: space[12] },
   actions: { flexDirection: "row", gap: space[16] },
   action: { flex: 1 },
-  line: { flexDirection: "row", alignItems: "center", gap: space[16], padding: space[16] },
+  line: { flexDirection: "row", alignItems: "center", gap: space[8], padding: space[16] },
   pressed: { opacity: opacity.pressed },
-  text: { flex: 1, gap: space[2] },
+  text: { flex: 1, gap: space[2], paddingHorizontal: space[8] },
   worth: { alignItems: "flex-end", gap: space[2] },
   price: { gap: space[4], padding: space[16] },
   chart: { marginVertical: space[12] },

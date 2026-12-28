@@ -384,7 +384,7 @@ export function demoState(now: number): WalletState {
         lines: [],
       },
       // The demo holds no investing asset, so Invest says it is coming, as Savings stays hidden.
-      invest: { available: false, complete: true, failed: false, lines: [] },
+      invest: { open: false, available: false, complete: true, failed: false, lines: [] },
       chats: demoChats(items, demoAsks(now), now),
     },
     prefs: { hideBalances: false, biometricUnlock: true },

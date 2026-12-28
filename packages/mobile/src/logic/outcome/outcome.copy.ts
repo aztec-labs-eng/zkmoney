@@ -31,6 +31,12 @@ export const copy = {
     closed:
       "zk.money closed before this withdrawal went out. Your {amount} is still in your Wallet.",
   },
+  /** Where an investing asset's withdrawal left its money. `{amount}` is its units, as `0.02 ETH`. */
+  investWithdrawal: {
+    failed: "This withdrawal didn't go through. Your {amount} is still in Investments.",
+    closed:
+      "zk.money closed before this withdrawal went out. Your {amount} is still in Investments.",
+  },
   /** A move between the wallet and Savings. */
   move: {
     title: { in: "Not moved to Savings", out: "Not moved to Wallet" },

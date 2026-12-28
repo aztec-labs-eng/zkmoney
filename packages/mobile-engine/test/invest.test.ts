@@ -7,12 +7,18 @@ import type {
   SipaDeposit,
   SpotAsset,
 } from "@obsidion/front-core/headless"
-import { assetPrices, memoryStore, queries } from "@obsidion/front-core/headless"
+import { assetPrices, memoryStore, queries, spotPrices } from "@obsidion/front-core/headless"
 import { createPace } from "@obsidion/core/cadence"
 import type { AssetWords } from "@obsidion/config-client"
 import { describe, expect, it } from "vitest"
 import { getAddress } from "viem"
-import { investChart, selectInvestView, type InvestDepositGate } from "../src/app/invest"
+import {
+  dayChanges,
+  investChart,
+  readInvest,
+  selectInvestView,
+  type InvestDepositGate,
+} from "../src/app/invest"
 import { selectInvestDepositView, type InvestDepositFacts } from "../src/app/investDeposit"
 import { savingsFeedContext } from "../src/app/savings"
 
@@ -80,12 +86,49 @@ describe("investChart", () => {
   })
 })
 
+describe("readInvest", () => {
+  it("reads the assets again, with the prices and day moves that failed with them", async () => {
+    const query = queries({
+      pace: createPace(),
+      visible: memoryStore(true).readonly,
+      now: () => Date.now(),
+    })
+    let online = false
+    const spotAssets = query<[], readonly SpotAsset[]>("assets", {
+      load: async () => {
+        if (!online) throw new Error("offline")
+        return [ETH]
+      },
+    })()
+    const prices = assetPrices(query, {
+      price: async () => PRICE,
+      dayChange: async () => 418,
+      chart: async () => [],
+    })
+    const reads = {
+      spotAssets,
+      spotPrices: spotPrices(query, spotAssets, prices),
+      dayChanges: dayChanges(query, spotAssets, prices),
+    }
+    const states = () => Object.values(reads).map((entry) => entry.get().status)
+    await Promise.allSettled(Object.values(reads).map((entry) => entry.read()))
+    expect(states()).toEqual(["failed", "failed", "failed"])
+    // A read that fails again settles too, so the app can offer Try again once more.
+    await readInvest(reads)
+    expect(spotAssets.get().status).toBe("failed")
+    online = true
+    await readInvest(reads)
+    expect(spotAssets.get().status).toBe("ready")
+    await expect.poll(states).toEqual(["ready", "ready", "ready"])
+  })
+})
+
 describe("selectInvestView", () => {
-  it("holds Invest back until the first balance, then opens it for a listed asset", () => {
+  it("opens Invest for a listed asset, and holds it back until the first balance", () => {
     const view = (first: boolean) =>
       selectInvestView(line(), ready(new Map()), READ, first, ["eth"], WORDS, undefined, SETTLED)
-    expect(view(false).available).toBe(false)
-    expect(view(true).available).toBe(true)
+    expect(view(false)).toMatchObject({ open: true, available: false })
+    expect(view(true)).toMatchObject({ open: true, available: true })
     // Open on its listed asset, with the units still unread.
     expect(view(true).complete).toBe(false)
   })

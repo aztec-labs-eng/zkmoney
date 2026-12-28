@@ -1,18 +1,21 @@
 import type { EngineInvest, EngineInvestLine } from "@obsidion/mobile-engine/protocol"
 import investCopy from "@obsidion/wallet-features/invest/InvestScreen/InvestScreen.copy"
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { StyleSheet, View } from "react-native"
 import {
   ActivityRowSkeleton,
-  Button,
+  Callout,
   Card,
+  CrossFade,
   Divider,
   EmptyState,
   space,
   Text,
 } from "@obsidion/mobile-ds"
 import { BalanceHead, type BalancePage, type BalancePager } from "../BalanceHead/BalanceHead"
-import { Holding } from "../InvestAssetScreen/InvestAssetScreen"
+import { tryAgain } from "../FailureMessage/FailureMessage.copy"
+import { Holding, InvestButtons } from "../InvestAssetScreen/InvestAssetScreen"
+import { copy } from "./InvestScreen.copy"
 
 interface Props {
   /** Absent until the page reads Invest: the page draws as skeletons. */
@@ -30,6 +33,10 @@ interface Props {
   onDeposit(line: EngineInvestLine): void
   /** Opens the withdraw sheet of an asset the account holds some of. */
   onWithdraw(line: EngineInvestLine): void
+  /** The tab is on screen: a hidden one keeps its page, whose failure isn't read out. */
+  open: boolean
+  /** Reads the assets again, once their read failed. Settles when the read ends. */
+  onReadAgain(): Promise<unknown>
 }
 
 /** Investments' head: what the account's investing assets are worth together. */
@@ -60,40 +67,33 @@ export function InvestScreen({
   onOpen,
   onDeposit,
   onWithdraw,
+  open,
+  onReadAgain,
 }: Props) {
   const lines = invest?.lines ?? []
   // With several assets, the total's actions open the first that takes each, as the web's do.
   const depositing = lines.find((line) => line.deposit)
   const withdrawing = lines.find((line) => line.withdraw)
+  const coming = invest && !invest.open
+  const [reading, setReading] = useState(false)
+  const readAgain = async () => {
+    setReading(true)
+    await onReadAgain()
+    setReading(false)
+  }
   return (
     <>
       <BalanceHead hidden={hidden} onHide={onHide} pager={pager}>
-        {(depositing || withdrawing) && (
-          <View style={styles.actions}>
-            {depositing && (
-              <View style={styles.action}>
-                <Button
-                  icon="arrow-down-left-bold"
-                  title={investCopy.actions.deposit}
-                  onPress={() => onDeposit(depositing)}
-                />
-              </View>
-            )}
-            {withdrawing && (
-              <View style={styles.action}>
-                <Button
-                  icon="arrow-up-right-bold"
-                  buttonStyle="secondary"
-                  title={investCopy.actions.withdraw}
-                  onPress={() => onWithdraw(withdrawing)}
-                />
-              </View>
-            )}
-          </View>
+        {!coming && (
+          <InvestButtons
+            deposit={!lines.length || lines.some((line) => !line.delisted)}
+            onDeposit={depositing && (() => onDeposit(depositing))}
+            onWithdraw={withdrawing && (() => onWithdraw(withdrawing))}
+          />
         )}
       </BalanceHead>
       {notice}
-      {invest && !invest.available ? (
+      {coming ? (
         <Card>
           <EmptyState icon="coins" title={investCopy.comingSoon} body={investCopy.body} />
         </Card>
@@ -103,23 +103,30 @@ export function InvestScreen({
             <Text variant="section" accessibilityRole="header">
               {investCopy.assets}
             </Text>
-            {lines.length ? (
-              <Card>
-                {lines.map((line, index) => (
-                  <View key={line.id}>
-                    {index > 0 && <Divider />}
-                    <Holding line={line} hidden={hidden} onPress={() => onOpen(line)} />
-                  </View>
-                ))}
-              </Card>
-            ) : invest?.failed ? (
-              <Text tone="secondary" accessibilityRole="alert">
-                {investCopy.failed}
-              </Text>
+            {invest?.failed && !lines.length && !reading ? (
+              <Callout
+                {...copy.failed}
+                announce={open}
+                actions={[{ title: tryAgain, onPress: () => void readAgain() }]}
+              />
             ) : (
-              <Card>
-                <ActivityRowSkeleton rows={1} />
-              </Card>
+              <CrossFade
+                ready={lines.length > 0}
+                placeholder={
+                  <Card>
+                    <ActivityRowSkeleton rows={1} />
+                  </Card>
+                }
+              >
+                <Card>
+                  {lines.map((line, index) => (
+                    <View key={line.id}>
+                      {index > 0 && <Divider />}
+                      <Holding line={line} hidden={hidden} onPress={() => onOpen(line)} />
+                    </View>
+                  ))}
+                </Card>
+              </CrossFade>
             )}
           </View>
           {/* ponytail: no mark stack and no waitlist button; the web shows the button only with a mailing list. */}
@@ -138,6 +145,4 @@ export function InvestScreen({
 
 const styles = StyleSheet.create({
   section: { gap: space[12] },
-  actions: { flexDirection: "row", gap: space[16] },
-  action: { flex: 1 },
 })

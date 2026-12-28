@@ -1,26 +1,13 @@
 import type { IconName, TextTone } from "@obsidion/mobile-ds"
 import type { ReactNode } from "react"
 import { Pressable, StyleSheet, View } from "react-native"
-import {
-  Card,
-  CrossFade,
-  Disc,
-  Divider,
-  GlyphShimmer,
-  Icon,
-  opacity,
-  Shimmer,
-  skeleton,
-  SkeletonBlock,
-  space,
-  Text,
-  usePalette,
-} from "@obsidion/mobile-ds"
+import { Card, Disc, Divider, Icon, opacity, space, Text, usePalette } from "@obsidion/mobile-ds"
 import { totalValue, type InvestAccount, type SavingsAccount } from "../../logic/accounts/accounts"
 import { dollars, type Figure } from "../../logic/amount/amount"
 import type { WalletAccount } from "../../logic/engineClient/engineClient"
 import { BalanceHead, ReceiveSend } from "../BalanceHead/BalanceHead"
 import type { BalancePage, BalancePager } from "../BalanceHead/BalanceHead"
+import { RowFigure } from "../RowFigure/RowFigure"
 import { copy } from "./AccountsScreen.copy"
 
 interface Props {
@@ -186,24 +173,7 @@ function AccountLine({
           </Text>
         )}
       </View>
-      {hidden ? (
-        <GlyphShimmer active={incomplete}>
-          <Text variant="label">{copy.hidden}</Text>
-        </GlyphShimmer>
-      ) : (
-        <CrossFade
-          ready={!!text}
-          placeholder={
-            <Shimmer style={skeleton.amount}>
-              <SkeletonBlock {...skeleton.amount} />
-            </Shimmer>
-          }
-        >
-          <GlyphShimmer active={incomplete}>
-            <Text variant="label">{text}</Text>
-          </GlyphShimmer>
-        </CrossFade>
-      )}
+      <RowFigure text={text} hidden={hidden} incomplete={incomplete} />
       {onPress && <Icon name="chevron-right" size={CHEVRON} color={color.textPrimary} />}
     </Pressable>
   )

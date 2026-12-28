@@ -113,7 +113,13 @@ const SHORT_REQUEST_LINK = "https://wallet.test/request#c"
 
 const NOTHING_YET: EngineActivity = { items: [], complete: true }
 const NO_SAVINGS: EngineSavings = { shown: false, complete: true, lines: [] }
-const NO_INVEST: EngineInvest = { available: false, complete: true, failed: false, lines: [] }
+const NO_INVEST: EngineInvest = {
+  open: false,
+  available: false,
+  complete: true,
+  failed: false,
+  lines: [],
+}
 const NOTHING_ARRIVING = { main: 0n, savings: 0n, savingsInto: new Map(), vaultSwapping: new Map() }
 const NOBODY: EngineContacts = { all: [], l1Wallets: [], recent: [], complete: true }
 
@@ -168,6 +174,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   activity: activity(memoryStore(NOTHING_YET).readonly),
   savings: memoryStore(NO_SAVINGS).readonly,
   invest: memoryStore(NO_INVEST).readonly,
+  readInvest: async () => {},
   investChart: async () => ({ failed: true }),
   investMarket: async () => null,
   investDeposit: async () => {
@@ -283,7 +290,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 56, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 57, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"

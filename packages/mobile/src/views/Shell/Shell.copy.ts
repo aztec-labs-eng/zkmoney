@@ -51,7 +51,7 @@ export const copy = {
             : `Your ${amount} move is still being sent. Log out once it's sent.`
         // Proposed copy, pending review. Its amount is ETH, which `amount` would show as dollars.
         case "investWithdraw":
-          return "Your withdrawal from Invest is still being sent. Log out once it's sent."
+          return "Your withdrawal from Investments is still being sent. Log out once it's sent."
       }
     },
     ok: "OK",

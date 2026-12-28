@@ -27,12 +27,14 @@ export interface Outcome {
 }
 
 /**
- * Where Try again takes a failed payment: the pay sheet to the same payee, or the move sheet, with
- * the figure that was typed when it is known.
+ * Where Try again takes a failed payment: the pay sheet to the same payee, the move sheet, or the
+ * withdraw sheet of the investing asset `symbol` names, with the figure that was typed when it is
+ * known.
  */
 export type Retry =
   | NonNullable<ReturnType<typeof retryOf>>
   | { kind: "move"; direction: "in" | "out"; amount?: string; vault?: string }
+  | { kind: "investWithdraw"; symbol: string; address: string; amount: string }
 
 /** An outcome sheet: with its payment's failure while the page holds it, and where Try again goes. */
 export interface ShownOutcome {
@@ -107,7 +109,10 @@ export function itemOutcome(
             icon: "bank",
             title: copy.withdrawal.title,
             facts: [[copy.facts.to, item.title]],
-            tile: { title: copy.withdrawal.tile, body: where(copy.withdrawal, item.unsent) },
+            tile: {
+              title: copy.withdrawal.tile,
+              body: where(item.invest ? copy.investWithdrawal : copy.withdrawal, item.unsent),
+            },
           }
         : undefined
     case "savingsMove": {
@@ -183,6 +188,8 @@ export function outcomeRetry(
     case "paylink":
       return item.created ? { kind: "link", amount: dollarsOf(figure(item)) } : undefined
     case "withdrawal":
+      // Its figure is the asset's units, which the pay sheet would send as dollars.
+      if (item.invest) return { kind: "investWithdraw", address: item.address, ...item.invest }
       return item.network
         ? undefined
         : { kind: "address", address: item.address, amount: dollarsOf(figure(item)) }

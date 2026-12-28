@@ -158,13 +158,14 @@ export type * from "./protocol/withdraw"
  * Version 55 says why a failed send's, made paylink's or withdrawal's money never left, `unsent`:
  * zk.money `closed` before it went out, or it `failed`. A paylink, a withdrawal and a move name
  * the Operation that made them, `operationId`.
- * Version 56 adds Invest: the `invest` Store, with each investing asset's units, worth and price,
- * `investChart` and `investMarket`, which read an asset's chart and market figures, and
- * `investDeposit` with the `investDeposit` Store, which hand out an asset's deposit address and
- * watch it, and `quoteInvestWithdrawal` with the `investWithdraw` payment, which withdraw an asset
- * as ETH.
+ * Version 57 adds Invest: the `invest` Store, with each investing asset's units, worth and price,
+ * and `readInvest`, which reads the assets again once their read failed, `investChart` and
+ * `investMarket`, which read an asset's chart and market figures, `investDeposit` with the
+ * `investDeposit` Store, which hand out an asset's deposit address and watch it, and
+ * `quoteInvestWithdrawal` with the `investWithdraw` payment, which withdraw an asset as ETH. A
+ * withdrawal's `invest` names the asset it takes from Investments.
  */
-export type ProtocolVersion = 56
+export type ProtocolVersion = 57
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

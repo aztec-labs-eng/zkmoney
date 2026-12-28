@@ -56,7 +56,7 @@ import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDete
 import { shortRequestLink } from "@obsidion/wallet-features/flows/requests/shortRequestLink"
 import { selectAssetUnits } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { openActivity } from "./activity"
-import { investChart, investDepositGate, investMarket, openInvest } from "./invest"
+import { investChart, investDepositGate, investMarket, openInvest, readInvest } from "./invest"
 import { openSavings, savingsFeedContext, unlistedHoldings } from "./savings"
 import { openNotifications } from "./notifications"
 import { openContacts } from "./contacts"
@@ -541,6 +541,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       deposits: openDeposits(session, tag, account.getAddress().toString()),
       savings: savings.view,
       invest: invest.view,
+      readInvest: () => readInvest({ ...ctx.page, spotAssets: ctx.page.chain.spotAssets }),
       investChart: (ask) =>
         investChart({ ...ctx.page, spotAssets: ctx.page.chain.spotAssets }, ask),
       investMarket: (ask) =>
