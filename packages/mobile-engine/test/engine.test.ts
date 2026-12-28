@@ -204,6 +204,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   // A claim's Session: no test here opens a link that reads it.
   claim: { session: {} as never, deps: {} as never },
   running: memoryStore<readonly OperationRecord[]>([]).readonly,
+  sends: memoryStore([]).readonly,
   seconds: memoryStore(0).readonly,
   feesTooHigh: memoryStore<QueryState<boolean>>({ status: "pending", refreshing: false }).readonly,
   bridged: bridged(),
@@ -270,7 +271,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 54, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 56, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -307,6 +308,7 @@ function running(
       | "createBackupPasskey"
       | "handed"
       | "multiPasskey"
+      | "splitBill"
     >
   > = BROWSER,
 ) {
@@ -345,6 +347,7 @@ function running(
     postStores: (values) => stored.push(JSON.parse(values)),
     ...BROWSER,
     multiPasskey: true,
+    splitBill: true,
     ...creator,
     keeper,
     prefs: {
@@ -3066,6 +3069,7 @@ describe("engine requests", () => {
 describe("engine links", () => {
   const LINK = JSON.stringify({ url: "https://zk.money/link#garbage" })
   const REQUEST = JSON.stringify({ url: "https://zk.money/request#garbage" })
+  const SPLIT = JSON.stringify({ url: "https://zk.money/s#garbage" })
 
   it("holds a paylink under an id and shows its read before any sign-in, until it closes", async () => {
     const page = (open = running(() => Promise.resolve(booted())))
@@ -3132,6 +3136,41 @@ describe("engine links", () => {
     const pays = { amount: "5", tag: "bob", requestId: "r1", requesterPin: ADDRESS }
     expect(await page.request("send", JSON.stringify(pays))).toEqual({ ok: true, value: SENT })
     expect(page.payment.run.get()).toMatchObject(pays)
+  })
+
+  it("holds a split link under an id and shows its read before any sign-in, until it closes", async () => {
+    const page = (open = running(() => Promise.resolve(booted())))
+    await page.settled()
+    expect(await page.subscribe("s", "linkSplit")).toEqual({ ok: true, value: null })
+    const opened = (await page.request("openLink", SPLIT)) as { value: { id: string } }
+    expect(opened).toEqual({ ok: true, value: { kind: "split", id: expect.any(String) } })
+    const id = JSON.stringify({ id: opened.value.id })
+    await vi.waitFor(() =>
+      expect(page.posted("s")?.s).toMatchObject({
+        id: opened.value.id,
+        refused: "unreadable",
+        signedIn: false,
+      }),
+    )
+    expect(await page.request("closeLink", id)).toEqual({ ok: true, value: null })
+    await vi.waitFor(() => expect(page.posted("s")?.s).toBeNull())
+  })
+
+  it("leaves a split link to the browser and refuses a scanned one in a page without split links", async () => {
+    const held = account({
+      readScan: () => Promise.resolve({ kind: "split", fragment: "garbage" }),
+    })
+    const page = (open = running(holding(held), undefined, undefined, undefined, undefined, {
+      ...BROWSER,
+      splitBill: false,
+    }))
+    await page.settled()
+    expect(await page.request("openLink", SPLIT)).toEqual({ ok: true, value: { kind: "unknown" } })
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("readScan", JSON.stringify({ text: "garbage" }))).toEqual({
+      ok: true,
+      value: { kind: "error", reason: "unsupported" },
+    })
   })
 })
 
