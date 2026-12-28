@@ -10,7 +10,7 @@ const KEY = "mobile/queued"
 /** `value` as a queued payment, or undefined when it is not one. */
 export function queuedOf(value: unknown): QueuedPayment | undefined {
   if (typeof value !== "object" || value === null) return undefined
-  const { kind, amount, tag, requestId, requesterPin, address, chainId } = value as Record<
+  const { kind, amount, tag, requestId, requesterPin, address, chainId, gas } = value as Record<
     string,
     unknown
   >
@@ -26,6 +26,7 @@ export function queuedOf(value: unknown): QueuedPayment | undefined {
     (typeof chainId !== "number" || !Number.isInteger(chainId) || chainId <= 0)
   )
     return undefined
+  if (gas !== undefined && (typeof gas !== "string" || !/^\d+$/.test(gas))) return undefined
   return {
     kind,
     amount,
@@ -34,6 +35,7 @@ export function queuedOf(value: unknown): QueuedPayment | undefined {
     ...(requestId && requesterPin && { requesterPin }),
     ...(address && { address }),
     ...(chainId !== undefined && { chainId }),
+    ...(gas && { gas }),
   }
 }
 

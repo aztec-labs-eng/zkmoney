@@ -22,6 +22,15 @@ it("says a dropped send to a request link with the account the link was made for
   expect((await openQueued(db)).dropped.get()).toEqual(paid)
 })
 
+it("says a dropped withdrawal with the part of it that lands as ETH", async () => {
+  const db = openDatabase(memoryBackend())
+  const paid = { kind: "withdraw", amount: "30.00", address: "0x1f", gas: "5" } as const
+  await (await openQueued(db)).hold(paid)
+  expect((await openQueued(db)).dropped.get()).toEqual(paid)
+  await db.write(async (w) => w.put("mobile/queued", JSON.stringify({ ...paid, gas: "5.5" })))
+  expect((await openQueued(db)).dropped.get()).toBeUndefined()
+})
+
 it("says a dropped move to or from Savings", async () => {
   const db = openDatabase(memoryBackend())
   const move = { kind: "moveSavings", amount: "25" } as const

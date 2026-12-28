@@ -17,6 +17,8 @@ export function haptic(kind: Haptic) {
       ? Haptics.notificationAsync(Haptics.NotificationFeedbackType[play.notification])
       : "impact" in play
       ? Haptics.impactAsync(Haptics.ImpactFeedbackStyle[play.impact])
+      : "selection" in play
+      ? Haptics.selectionAsync()
       : Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics[play.android])
   void played.catch(() => {})
 }
