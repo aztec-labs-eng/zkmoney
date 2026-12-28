@@ -21,19 +21,16 @@ export function exactDollars(atomic: string, decimals: number): string {
   return `$${decimalText(value100)}`
 }
 
-/** `1,234` from `1234`: whole dollars in groups of three. */
-const thousands = (whole: string) => whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")
-
-/** `$1,234.57` from `$1234.57`: a figure's whole dollars in groups of three, as the app shows them. */
-export const grouped = (figure: string) => figure.replace(/\d+/, thousands)
+/** `$1,234.57` from `$1234.57`: a figure's first run of digits, its whole dollars, in threes. */
+export const grouped = (figure: string) =>
+  figure.replace(/\d+/, (whole) => whole.replace(/\B(?=(\d{3})+(?!\d))/g, ","))
 
 /**
  * `$1,234.56` from whole base units, as the web wallet shows a balance: Main's token is a dollar
  * stablecoin.
  */
 export function dollars(atomic: string, decimals: number): string {
-  const value = cents(atomic, decimals)
-  return `$${thousands(String(value / 100n))}.${String(value % 100n).padStart(2, "0")}`
+  return grouped(`$${decimalText(cents(atomic, decimals))}`)
 }
 
 /** A balance's figure in two, as the home page sets it: `$1,234` large and `.56` small after it. */
