@@ -1,14 +1,19 @@
-// Splitting a bill as its requester, over the signed-in account's Session: the other ways to
-// get paid, saved by the web's own code over the same Stores.
+// Splitting a bill as its requester, over the signed-in account's Session: the split form and
+// the other ways to get paid, each the web's flow over the same Stores.
 import {
   derived,
   liveStore,
   memoryStore,
+  selectContactDirectory,
+  type PayMethod,
   type ReadonlyStore,
   type RecordSet,
   type Session,
 } from "@obsidion/front-core/headless"
+import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import { savePayDetails } from "@obsidion/wallet-features/flows/payDetails/payDetails"
+import { tokenDecimals } from "@obsidion/wallet-features/flows/splits/splitFlow"
+import { createSplit } from "@obsidion/wallet-features/flows/splits/splits"
 import type { BridgedStores, SplitRequests } from "../protocol"
 import {
   bankFormats,
@@ -18,11 +23,12 @@ import {
   removePayWay,
   savePayWay,
 } from "./payWays"
+import { openSplitForms } from "./splitForm"
 
-type SplitStoreName = "payWays"
+type SplitStoreName = "splitForm" | "payWays"
 
 /** The split Stores, which a page without split bills refuses. */
-export const SPLIT_STORES: ReadonlySet<string> = new Set<SplitStoreName>(["payWays"])
+export const SPLIT_STORES: ReadonlySet<string> = new Set<SplitStoreName>(["splitForm", "payWays"])
 
 export interface AccountSplits {
   stores: { [S in SplitStoreName]: ReadonlyStore<BridgedStores[S]> }
@@ -31,20 +37,38 @@ export interface AccountSplits {
       params: SplitRequests[M]["params"],
     ) => Promise<SplitRequests[M]["result"]>
   }
+  close(): void
 }
 
 const NONE: RecordSet<never> = { records: [], loaded: true, failed: false }
+const NO_METHODS: readonly PayMethod[] = []
 
 function build(session: Session) {
   const none = memoryStore(NONE).readonly
   const details = session.payDetails?.view ?? none
+  const methods = derived([details], (set) => set.records[0]?.methods ?? NO_METHODS)
+  const contacts = derived(
+    [session.contacts?.view ?? none],
+    (book) => selectContactDirectory(book).contacts,
+  )
+  const form = openSplitForms({
+    flow: {
+      create: (split) => createSplit(session, split),
+      decimals: (signal) => tokenDecimals(session, signal),
+      registered: async (tag) => (await verifyTag(session.page, tag)) !== null,
+      telemetry: session.page.platform.telemetry,
+    },
+    ownTag: derived([session.identity], (identity) => identity.value?.handle),
+    contacts,
+    saved: derived([methods], (ways) => ways.map((way) => way.id)),
+  })
   const choices = payWayChoices(navigator.languages)
   // Its own Store, so an Operation that changes nothing here posts no new ways.
   const publishing = derived([details, session.operations.view], (set, operations) =>
     payWaysPublishing(set, operations.records),
   )
   const payWays = derived([details, publishing], (set, going) => payWaysOf(set, going, choices))
-  return { payWays }
+  return { form, payWays }
 }
 
 /**
@@ -66,6 +90,7 @@ export function openAccountSplits(session: Session): AccountSplits {
   const save = (change: Parameters<typeof savePayDetails>[1]) => savePayDetails(session, change)
   return {
     stores: {
+      splitForm: lazy(undefined, (b) => b.form.view),
       payWays: lazy(
         {
           loaded: false,
@@ -80,12 +105,16 @@ export function openAccountSplits(session: Session): AccountSplits {
       ),
     },
     requests: {
+      splitFormAction: (params) => held().form.action(params),
       savePayWay: ({ draft, id }) => savePayWay(save, draft, id),
       removePayWay: async ({ id }) => {
         await removePayWay(save, id)
         return null
       },
       bankFormats: async ({ country }) => bankFormats(country),
+    },
+    close() {
+      built?.form.close()
     },
   }
 }

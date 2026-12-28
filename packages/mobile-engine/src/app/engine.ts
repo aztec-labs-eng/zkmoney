@@ -1428,6 +1428,7 @@ export function createEngine(deps: EngineDeps): Engine {
       // Remove on the welcome, with no account open, deletes what a running add goes on from.
       if (!held && deps.multiPasskey) await holdForAdd(await wallet.ready())
       stopMove()
+      if (held) accountSplits.get(held)?.close()
       // The same account's next sign-in finds a running add's records and goes on with its move,
       // which nothing else makes once they are gone. A page without the multi-passkey flow runs no
       // add.
@@ -1671,6 +1672,26 @@ export function createEngine(deps: EngineDeps): Engine {
       else throw new WalletError("invariant", "no such signed step on a key's add")
       return null
     },
+    async splitFormAction(params) {
+      const held = signedIn()
+      const startedAt = deps.now()
+      const run = signedInSplits().splitFormAction(params)
+      // Whoever creates a split shares its link next and leaves the app, so its publish holds
+      // background time until its Operation holds the transaction's hash, or it ends before that.
+      if (params.action === "create") {
+        void deps.lifecycle.backgroundWork("createSplit", async () => {
+          await Promise.allSettled([run])
+          await until(
+            held.bridged.stores.operations,
+            ({ records }) =>
+              !records.some(
+                (r) => r.flow === "split" && r.startedAt >= startedAt && r.state === "local",
+              ) || undefined,
+          )
+        })
+      }
+      return run
+    },
     savePayWay: async (params) => signedInSplits().savePayWay(params),
     removePayWay: async (params) => signedInSplits().removePayWay(params),
     bankFormats: async (params) => signedInSplits().bankFormats(params),
@@ -1717,7 +1738,9 @@ export function createEngine(deps: EngineDeps): Engine {
       stopMoving()
       stopAddRuns()
       stopAddNote()
-      opened.get()?.close()
+      const held = opened.get()
+      if (held) accountSplits.get(held)?.close()
+      held?.close()
       joined.held?.close()
       wallet.close()
     },

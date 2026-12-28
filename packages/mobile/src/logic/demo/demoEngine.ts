@@ -631,6 +631,7 @@ export function createDemoEngineClient(
     keyAddCreate: async () => refused(),
     keyAddSign: async () => refused(),
     // The demo has no splits, and the app offers none in it: its account isn't on a chain.
+    splitFormAction: async () => refused(),
     savePayWay: async () => refused(),
     removePayWay: async () => refused(),
     bankFormats: async () => [],
