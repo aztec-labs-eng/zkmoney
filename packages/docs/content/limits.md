@@ -45,6 +45,6 @@ Each portal fixes its maximum per transaction and its deposit capacity when it i
 nothing can change them afterward. The $5,000 limit is set by the zk.money wallet, a little below
 the portal's maximum.
 
-A new limit therefore needs a new portal contract, and you choose whether to move your funds to it.
-The caps are expected to grow as the system spreads across more operators. There is no set date for
-when the caps will be changed.
+Changing a limit means deploying a new portal contract, and you choose whether to move your money to
+the new contract. The caps are expected to grow as the system spreads across more operators. There
+is no set date for when the caps will be changed.

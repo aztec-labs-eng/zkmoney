@@ -95,6 +95,6 @@
     "status": "published",
     "group": "how-it-works",
     "question": "Is this the same zk.money as before?",
-    "answer": "No. The name is the same, but this is a new product. The original zk.money ran on Aztec Connect, which shut down in March 2024. Its accounts and balances do not carry over, so you need a new account and a new passkey."
+    "answer": "No. The name is the same, but this is a new product. The original zk.money ran on Aztec Connect, which sunset in March 2024. Its accounts and balances do not carry over, so you need a new account and a new passkey."
   }
 ]

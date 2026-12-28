@@ -48,7 +48,7 @@ Keep the backup somewhere other than your sign-up passkey. If your sign-up passk
 Passwords, for example, save the backup in 1Password, in Google Password Manager or on a security
 key. zk.money refuses a backup saved in the same place as your sign-up passkey.
 
-**Settings > Passkeys** rates how well your account survives losing a passkey:
+**Settings > Passkeys** rates how safe your account is if you lose a passkey:
 
 - **Poor** when your only passkey stays on one device, such as a security key.
 - **Good** when your only passkey syncs through a password manager.
@@ -61,7 +61,7 @@ one later, you pay a network fee.
 **Add a backup passkey**.
 
 - You need your current passkey.
-- Adding a backup later costs a network fee, so your balance needs to cover it.
+- Adding a backup later costs a network fee. You need enough in your balance to pay that fee.
 - All pending transactions, such as withdrawals, deposits or adding to Savings, must finish before
   you can add a backup.
 - Follow the instructions on the screen.
@@ -75,7 +75,7 @@ Your tag stays the same.
 - Sending, withdrawing, Savings and paylinks pause until the move finishes.
 - Funds sent later to your old address, such as a deposit address you shared before, are still
   accessible. Open **Settings > Account history** and choose **Check for old funds** to move them.
-  This needs your first passkey.
+  You need your first passkey to move this money.
 
 <span id="backup-sign-in"></span>To sign in with your backup, sign in as usual and pick your
 backup passkey. It opens the same wallet, with the same balance and Activity.

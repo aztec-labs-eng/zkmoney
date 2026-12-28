@@ -47,7 +47,7 @@ Then, in the desktop app, open **Settings > Advanced > Endpoints** and set **Enc
 address of your Oxide enclave's proxy, without `/rpc`. The address must be HTTPS or local, for
 example an SSH tunnel to `http://localhost:8080`.
 
-## What every withdrawal still needs
+## Address screening and fee sponsorship still apply
 
-Starting a withdrawal still needs [address screening](/docs/address-screening) and
-[network fee sponsorship](/docs/fees).
+You can start a withdrawal only after the address you withdraw to passes [address
+screening](/docs/address-screening), and only while [network fees are sponsored](/docs/fees).

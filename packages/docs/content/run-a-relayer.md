@@ -7,7 +7,7 @@ summary.
 
 A relayer sends the Ethereum transactions that users do not want to send themselves, so users need
 no ETH. It moves deposits from deposit addresses into zk.money, sends the final transaction of each
-withdrawal and claims prover tips. Each job pays the relayer a tip.
+withdrawal and claims prover tips. The relayer earns a tip for each job.
 
 A relayer has no special role. Each transaction it sends would also succeed from a user, and it
 cannot change a recipient, an amount or a tip. If no relayer acts, the user can finish the job

@@ -36,13 +36,15 @@ You need a passkey manager and a first deposit in USDC, USDT or DAI on Ethereum.
    [Reaching your passkey](/docs/passkeys#reaching-your-passkey).
 3. Add a [backup passkey](/docs/passkeys#backup-passkeys). It is optional, and free at this step.
 4. Keep zk.money open until your deposit address is published.
-5. Send your first deposit and pay the Ethereum network fee. A random tag needs $1, and a tag you
-   choose needs $5. Most of it becomes your opening balance. The deposit screen shows the breakdown
-   before you send. See [Fees](/docs/fees).
+5. Send your first deposit and pay the Ethereum network fee. The deposit is $1 if you keep a random
+   tag, or $5 if you choose your own. Part of the deposit pays the registration fee, and the rest
+   becomes your opening balance. The deposit screen shows the breakdown before you send. See
+   [Fees](/docs/fees).
 6. Your tag becomes active, usually in about one minute.
 
-If you used the earlier zk.money that closed in 2024, verify your old wallet at sign-up to choose
-your own tag for free.
+If you were a user of the prior zk.money, which [sunset in
+2024](https://medium.com/aztec-protocol/sunsetting-aztec-connect-a786edce5cae), verify your old
+wallet at sign-up to choose your own tag for free.
 
 ## Troubleshooting sign-up
 
