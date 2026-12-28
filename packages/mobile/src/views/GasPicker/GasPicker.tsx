@@ -2,11 +2,11 @@ import withdrawCopy from "@obsidion/wallet-features/withdraw/WithdrawFlow/Withdr
 import { GAS_CHIPS, GAS_UNIT } from "@obsidion/wallet-features/withdraw/gasShare"
 import { StyleSheet, View } from "react-native"
 import {
+  Chip,
+  ChipRow,
   CoinIcon,
-  Disc,
   GroupLabel,
   ListRow,
-  Menu,
   space,
   StatusBadge,
   Text,
@@ -17,8 +17,8 @@ const copy = withdrawCopy.gas
 
 /**
  * ETH for network fees on top of a withdrawal to an Ethereum address, as the web's gas step offers
- * it: one row that names the address the ETH goes to, and under its round button a menu of None
- * and a few dollars of DAI that land as ETH. It shows no button when only None fits.
+ * it: one row that names the address the ETH goes to, and under it the amount chips, None and a few
+ * dollars of DAI that land as ETH. It shows no chips when only None fits.
  */
 export function GasPicker({
   name,
@@ -34,7 +34,7 @@ export function GasPicker({
   hasEth: boolean
   /** The share picked, in DAI base units. */
   gas: bigint
-  /** Whether a share fits beside the amount; the menu leaves out one that doesn't. */
+  /** Whether a share fits beside the amount; the chips leave out one that doesn't. */
   fits(gas: bigint): boolean
   /** What else arrives, `…` while it is priced: `24.87 USDC`. */
   lands?: { received: string; coin: string }
@@ -57,23 +57,19 @@ export function GasPicker({
             {to}
           </Text>
         </View>
-        {choices.length > 1 && (
-          <View style={styles.change}>
-            <Menu
-              label={sentences(copy.label, choice)}
-              actions={choices.map((value) => ({
-                label: value === 0n ? copy.none : shown(value),
-                selected: value === gas,
-                onPress: () => onPick(value),
-              }))}
-            >
-              <View style={styles.reach}>
-                <Disc icon="chevron-down" size={CHANGE} tone="control" />
-              </View>
-            </Menu>
-          </View>
-        )}
       </ListRow>
+      {choices.length > 1 && (
+        <ChipRow>
+          {choices.map((value) => (
+            <Chip
+              key={String(value)}
+              label={value === 0n ? copy.none : shown(value)}
+              active={value === gas}
+              onPress={() => onPick(value)}
+            />
+          ))}
+        </ChipRow>
+      )}
       {lands && (
         <Text variant="fine" tone="secondary">
           {gas === 0n ? fill(copy.noShare, lands) : fill(copy.share, { gas: shown(gas), ...lands })}
@@ -85,8 +81,6 @@ export function GasPicker({
 
 /** The ETH mark, as the vault picker sizes its mark. */
 const DISC = 40
-/** The menu button's face, which its reach takes to 48 points. */
-const CHANGE = 28
 
 const styles = StyleSheet.create({
   section: { gap: space[8] },
@@ -98,8 +92,4 @@ const styles = StyleSheet.create({
     gap: space[8],
   },
   words: { flex: 1, gap: space[2] },
-  // A menu answers taps on its face alone, so the button's face takes in its reach, and gives the
-  // room back to the row.
-  change: { margin: -space[10] },
-  reach: { padding: space[10] },
 })

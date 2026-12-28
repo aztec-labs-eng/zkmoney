@@ -5,7 +5,10 @@ import { Text } from "./Text"
 import { radius, space } from "./tokens"
 import { themedStyles } from "./theme"
 
-/** A filter of the Activity page: the one that is on sits on the action gradient. */
+/**
+ * A choice in a row of capsules, such as a filter of the Activity page or an amount of ETH for
+ * network fees: the one that is on sits on the action gradient.
+ */
 export function Chip({
   label,
   active,
