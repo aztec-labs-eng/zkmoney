@@ -38,6 +38,9 @@ const require = createRequire(import.meta.url)
 const crossOriginIsolation = {
   "Cross-Origin-Opener-Policy": "same-origin",
   "Cross-Origin-Embedder-Policy": "require-corp",
+  // A cross-origin-isolated dapp embeds /dapp in an iframe; its COEP needs the frame to opt in.
+  // Production would also replace `X-Frame-Options: DENY` with trusted frame-ancestors.
+  "Cross-Origin-Resource-Policy": "cross-origin",
 }
 
 /** The wallet's market read, the one CoinMarketCap call the dev server makes with its key. */

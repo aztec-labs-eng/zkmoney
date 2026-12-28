@@ -1,4 +1,5 @@
 import { setPerfLogFlag } from "@obsidion/sdk"
+import { DappConnectScreen } from "./dapp/DappConnectScreen"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { lazy, Suspense, useState, type ReactNode } from "react"
 import { serviceStatus, type ReadonlyStore, type ServiceState } from "@obsidion/front-core"
@@ -598,6 +599,10 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                           unlocked MSK (WalletGate renders the unlock pane inside the shell). */}
                                 <Route element={<WalletEntryGate />}>
                                   <Route element={<BootHold />}>
+                                    {/* A dapp embeds this in an iframe (wallet-sdk); no sidebar shell. */}
+                                    <Route element={<WalletGate />}>
+                                      <Route path="dapp" element={<DappConnectScreen />} />
+                                    </Route>
                                     <Route
                                       element={
                                         <SidebarLayout
