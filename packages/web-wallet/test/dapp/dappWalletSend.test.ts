@@ -15,6 +15,7 @@ import type {
   planDappTx,
   sendDappTx,
 } from "@obsidion/sdk"
+import { ReadGrants } from "@obsidion/wallet-features/flows/dapp/readGrants"
 import { createDappWallet, DappRequests, type PendingRequest } from "../../src/dapp/dappWallet"
 
 const USER = AztecAddress.fromStringUnsafe(`0x${"01".repeat(32)}`)
@@ -83,6 +84,7 @@ function connect(opts: { planFails?: boolean; duringPlan?: () => void } = {}) {
     log: () => {},
     signal: ended.signal,
     tx,
+    grants: new ReadGrants(),
   })
   /** What the screen does on a disconnect: stop the adapter, and reject its open cards. */
   const disconnect = () => {

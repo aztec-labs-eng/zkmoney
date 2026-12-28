@@ -13,12 +13,20 @@ import type { Contract } from "@aztec-labs/aztec.js/contracts"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { accountKitOf, getOxideToken } from "@obsidion/front-core/headless"
 import { RAIL_REGISTERED, type DappTxContext, type DescribedCall } from "@obsidion/sdk"
+import { useStore } from "@obsidion/front-core/react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import copy from "@obsidion/wallet-features/dapp/dappConnect.copy"
 import { DappSessions } from "@obsidion/wallet-features/flows/dapp/dappSessions"
 import { DappMessageGate, guardDappMessages } from "../platform/dappMessages"
 import { useSession } from "../session/session"
+import { fmt } from "../lib/fmt"
 import { createDappWallet, DappRequests, type PendingRequest } from "./dappWallet"
+import {
+  ANY_FUNCTION,
+  ReadGrants,
+  type ReadScope,
+  scopesOf,
+} from "@obsidion/wallet-features/flows/dapp/readGrants"
 
 const allowedOrigins = (import.meta.env.VITE_DAPP_ORIGINS as string | undefined)
   ?.split(",")
@@ -78,9 +86,57 @@ function CallRow({ call, caller }: { call: DescribedCall; caller?: string }) {
   )
 }
 
+function scopeLine(scope: ReadScope) {
+  const contract = short(scope.contract)
+  if (scope.kind === "events") return fmt(copy.scopeEvents, { contract })
+  const verb = scope.kind === "simulate" ? copy.scopeSimulate : copy.scopeUtility
+  const what =
+    scope.fn === ANY_FUNCTION
+      ? fmt(copy.scopeAnyFunction, { contract })
+      : fmt(copy.scopeFunction, { fn: scope.fn, contract })
+  return `${verb}: ${what}`
+}
+
+function ScopeList({ scopes }: { scopes: readonly ReadScope[] }) {
+  return (
+    <div style={{ ...mono, color: "#c9d4df" }} data-testid="dapp-grant-scopes">
+      {scopes.map((s) => (
+        <div key={JSON.stringify(s)} style={{ padding: "2px 0", overflowWrap: "anywhere" }}>
+          {scopeLine(s)}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** The live session's grants, and the button that revokes them. */
+function GrantList({ grants }: { grants: ReadGrants }) {
+  const scopes = useStore(grants.view)
+  if (scopes.length === 0) return null
+  return (
+    <div style={{ marginTop: 12 }} data-testid="dapp-grants">
+      <div style={{ fontSize: 13, color: "#8b98a5", marginBottom: 4 }}>{copy.grantsHeading}</div>
+      <ScopeList scopes={scopes} />
+      <button
+        type="button"
+        style={{ ...button(false), flex: "none", marginTop: 8, padding: "8px 12px" }}
+        onClick={() => grants.clear()}
+        data-testid="dapp-revoke-grants"
+      >
+        {copy.revokeGrants}
+      </button>
+    </div>
+  )
+}
+
 function RequestCard({ pending }: { pending: PendingRequest }) {
   const { request, origin } = pending
+  const [remember, setRemember] = useState(false)
+  const isRead =
+    request.kind === "utility" || request.kind === "simulate" || request.kind === "events"
+  const grantable = isRead && scopesOf(request).length > 0
   const title = {
+    grant: copy.grantTitle,
     prepare: "Prepare a transaction",
     send: "Sign a transaction",
     events: "Read your private events",
@@ -110,6 +166,7 @@ function RequestCard({ pending }: { pending: PendingRequest }) {
             ))}
           </>
         )}
+        {request.kind === "grant" && <ScopeList scopes={request.scopes} />}
         {request.kind === "events" && (
           <div style={{ ...mono, color: "#c9d4df", overflowWrap: "anywhere" }}>
             <div>contract {request.contract}</div>
@@ -133,9 +190,22 @@ function RequestCard({ pending }: { pending: PendingRequest }) {
             <div>Fee: sponsored by zk.money. One passkey prompt.</div>
           </>
         )}
-        {(request.kind === "utility" || request.kind === "simulate" || request.kind === "events") &&
-          `Approving asks for your passkey. The result goes to ${origin}.`}
+        {isRead && `Approving asks for your passkey. The result goes to ${origin}.`}
+        {request.kind === "grant" && fmt(copy.grantBody, { origin })}
       </div>
+      {grantable && (
+        <label
+          style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, marginTop: 10 }}
+        >
+          <input
+            type="checkbox"
+            checked={remember}
+            onChange={(e) => setRemember(e.target.checked)}
+            data-testid="dapp-remember"
+          />
+          <span>{copy.remember}</span>
+        </label>
+      )}
       <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
         <button
           type="button"
@@ -148,7 +218,7 @@ function RequestCard({ pending }: { pending: PendingRequest }) {
         <button
           type="button"
           style={button(true)}
-          onClick={pending.approve}
+          onClick={() => pending.approve(grantable && remember)}
           data-testid="dapp-approve"
         >
           {request.kind === "prepare" ? "Continue" : "Approve"}
@@ -165,6 +235,8 @@ export function DappConnectScreen() {
   const [connected, setConnected] = useState<{ sessionId: string; origin: string; emoji: string }>()
   const [pending, setPending] = useState<PendingRequest[]>([])
   const [log, setLog] = useState<string[]>([])
+  // The live session's grants, which end with it.
+  const [grants, setGrants] = useState<ReadGrants>()
   const [account, setAccount] = useState<string>()
   const handlerRef = useRef<IframeConnectionHandler>(undefined)
   const gate = useMemo(() => new DappMessageGate(), [])
@@ -230,6 +302,8 @@ export function DappConnectScreen() {
           onSessionEstablished: (s) => {
             // The adapter lives exactly as long as the established session.
             const ended = new AbortController()
+            // Grants belong to this session alone, and end with it.
+            const sessionGrants = new ReadGrants()
             const replaced = sessions.start(s, {
               ended,
               wallet: createDappWallet(s.origin, s.appId, {
@@ -237,6 +311,7 @@ export function DappConnectScreen() {
                 account: kit.account,
                 txContext,
                 requests,
+                grants: sessionGrants,
                 log: addLog,
                 signal: ended.signal,
               }),
@@ -246,6 +321,7 @@ export function DappConnectScreen() {
               requests.rejectAll()
               handler.terminateSession(replaced.sessionId)
             }
+            setGrants(sessionGrants)
             setConnected({
               sessionId: s.sessionId,
               origin: s.origin,
@@ -259,6 +335,7 @@ export function DappConnectScreen() {
             requests.rejectAll()
             setDiscovery(undefined)
             setConnected(undefined)
+            setGrants(undefined)
             addLog("disconnected")
           },
           // Only the live session's app gets a wallet, so a late message cannot open an approval,
@@ -351,6 +428,7 @@ export function DappConnectScreen() {
           >
             {copy.disconnect}
           </button>
+          {grants && <GrantList grants={grants} />}
         </div>
       )}
 
