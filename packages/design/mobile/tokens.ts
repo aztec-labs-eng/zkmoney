@@ -59,6 +59,10 @@ function palette(theme: Theme) {
       chip: control,
       /** The dashed rim of a hint row. */
       hintRim: design["border-hint"],
+      /** The dashed edge of a coming mark in a MarkStack. */
+      comingRim: design["brand-disabled-text"],
+      /** The disc behind Aztec's symbol, dark in both themes. */
+      aztecMark: design["surface-aztec-mark"],
       /** A toast's fill: the strong text's color, so it stands out from the page in both themes. */
       toast: design["text-strong"],
       /** A toast's words and check, in the page's color. */
@@ -283,6 +287,13 @@ export const size = {
   emptyMark: 56,
   /** The line under an empty state's title. */
   emptyCopy: 222,
+  /** A MarkStack's round slots, how far each covers the next, and the mark inside one. */
+  stackSlot: 64,
+  stackOverlap: 14,
+  stackMark: 58,
+  /** A coming mark's dashed edge, around the mark, and its glyph. */
+  stackRim: 1.5,
+  stackGlyph: 24,
   /** A row's button, such as Add contact. */
   rowButton: 32,
   /** A dot that marks something new, or the inner dot of a selected radio circle. */

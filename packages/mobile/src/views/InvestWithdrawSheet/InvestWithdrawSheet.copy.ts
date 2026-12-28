@@ -2,7 +2,6 @@
  * The Invest withdraw sheet's own words. The rest are the web's Invest withdrawal copy
  * (wallet-features' `withdraw/investWithdraw.copy`). `{symbol}` is the asset's symbol.
  */
-// Proposed copy, pending review.
 export const copy = {
   /** An amount of the asset while the eye hides it: no currency sign, since it isn't dollars. */
   hidden: "••••••",

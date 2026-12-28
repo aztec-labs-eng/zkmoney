@@ -5,15 +5,12 @@
  * `{minutes}` whole minutes.
  */
 export const copy = {
-  // Proposed copy, pending review: the web's lines, whose fee this page names "Deposit fee".
-  wrapped: "{coin} sent to this address shows in Investments as {symbol}, less the deposit fee.",
+  // The web's line, whose fee this page names "Deposit fee".
   direct: "{coin} sent to this address shows in Investments, less the deposit fee.",
-  // Proposed copy, pending review.
-  title: "Deposit {coin}",
-  // Proposed copy, pending review: the account renamed from Invest.
   arriving: "It’ll be in Investments in about {minutes} min.",
-  // Proposed copy, pending review: the account renamed from Invest.
   added: "It’s in Investments.",
-  // Proposed copy, pending review: the account renamed from Invest.
+  // Proposed copy, pending review: the rest. `wrapped` is the web's line, as `direct` is.
+  wrapped: "{coin} sent to this address shows in Investments as {symbol}, less the deposit fee.",
+  title: "Deposit {coin}",
   inInvest: "In Investments",
 }

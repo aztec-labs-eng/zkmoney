@@ -12,6 +12,13 @@ export const coinLogos: Readonly<Record<string, string>> = {
   ETH: '<svg width="500" height="500" viewBox="0 0 500 500" fill="none" xmlns="http://www.w3.org/2000/svg" > <circle cx="250" cy="250" r="250" fill="#627EEA" /> <path d="M249.963 207.998L151 252.988L249.963 311.49L348.945 252.988L249.963 207.998Z" fill="white" /> <path d="M151.037 252.988L250 311.49V207.998V88.7766L151.037 252.988Z" fill="white" /> <path d="M250 88.7766V207.998V311.49L348.963 252.988L250 88.7766Z" fill="white" /> <path d="M151 271.762L249.963 411.223V330.227L151 271.762Z" fill="white" /> <path d="M249.963 330.227V411.223L349 271.762L249.963 330.227Z" fill="white" /> </svg>',
 }
 
+/**
+ * Aztec's symbol in its brand gradient, from aztec.network/brand, the same in both themes. It stands
+ * on a disc of `surface-aztec-mark`, the brand's ink.
+ */
+export const aztecSymbol =
+  '<svg viewBox="0 0 207.161 207.161" fill="none" xmlns="http://www.w3.org/2000/svg"> <path fill="url(#aztec__a)" fill-rule="evenodd" clip-rule="evenodd" d="M103.581 0L207.161 103.581L103.581 207.161L0 103.581L103.581 0ZM103.581 25.896L181.266 103.581L103.581 181.267L25.8951 103.581L103.581 25.896ZM155.371 103.579L103.581 51.7883L51.7903 103.579L103.581 155.369L155.371 103.579ZM129.476 103.579L103.581 77.6843L77.6854 103.579L103.581 129.475L129.476 103.579Z"/> <defs> <linearGradient id="aztec__a" x1="686.942" y1="675.069" x2="381.322" y2="-139.904" gradientUnits="userSpaceOnUse"> <stop stop-color="#FFF9F2"/> <stop offset=".326923" stop-color="#F8F1E7"/> <stop offset=".721154" stop-color="#E3FF9B"/> <stop offset="1" stop-color="#9DF201"/> </linearGradient> </defs></svg>'
+
 /** A chain's logo, by the name the app gives the chain. */
 export const chainLogos = {
   "ethereum":

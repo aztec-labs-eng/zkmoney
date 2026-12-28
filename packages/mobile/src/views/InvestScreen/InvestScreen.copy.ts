@@ -3,7 +3,7 @@
  * InvestAssetScreen copy, which the web shares.
  */
 export const copy = {
-  /** The tile with Try again, when the assets didn't load. Proposed copy, pending review. */
+  /** The tile with Try again, when the assets didn't load. */
   failed: {
     title: "Investments didn't load",
     body: "Check your connection, then try again.",

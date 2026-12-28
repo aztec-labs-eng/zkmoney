@@ -4,13 +4,16 @@ import { useState, type ReactNode } from "react"
 import { StyleSheet, View } from "react-native"
 import {
   ActivityRowSkeleton,
+  AztecMark,
   Callout,
   Card,
   CrossFade,
   Divider,
   EmptyState,
+  MarkStack,
   space,
   Text,
+  type StackMark,
 } from "@obsidion/mobile-ds"
 import { BalanceHead, type BalancePage, type BalancePager } from "../BalanceHead/BalanceHead"
 import { tryAgain } from "../FailureMessage/FailureMessage.copy"
@@ -52,6 +55,13 @@ export function investHead(invest: EngineInvest | undefined): BalancePage {
     ) : undefined,
   }
 }
+
+/** What More coming soon shows: Aztec, then stocks and commodities, as the web's. */
+const MORE_SOON: readonly StackMark[] = [
+  { art: <AztecMark /> },
+  { icon: "buildings" },
+  { icon: "gold-bars" },
+]
 
 /**
  * Investments' tab, after Paper's Investments with Assets, as the web's: what the investing assets
@@ -129,14 +139,15 @@ export function InvestScreen({
               </CrossFade>
             )}
           </View>
-          {/* ponytail: no mark stack and no waitlist button; the web shows the button only with a mailing list. */}
-          <Card>
+          {/* By design, without the Join waitlist button and mailing-list line the web can show.
+              The View keeps EmptyState, which fills its container, at its own height. */}
+          <View>
             <EmptyState
-              icon="plus"
+              art={<MarkStack marks={MORE_SOON} label={investCopy.moreSoon.marks} />}
               title={investCopy.moreSoon.title}
               body={investCopy.moreSoon.body}
             />
-          </Card>
+          </View>
         </>
       )}
     </>
