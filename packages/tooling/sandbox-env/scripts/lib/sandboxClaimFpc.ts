@@ -1,16 +1,12 @@
 /**
  * The sandbox's ClaimFPC. Its address commits to a config that names contracts of the deployment, so an oxide deploy
- * derives the address once those exist, its funders pay it, and the contracts deploy places the FPC there.
+ * derives the address once those exist, its FeeSplitter funds it, and the contracts deploy places the FPC there.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
 import { getHardcodedArtifact } from "@obsidion/contracts"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
-import {
-  FPCFunderFeePoolAbi,
-  OxideAccountFactoryAbi,
-  RelayFunderFeePoolAbi,
-} from "@obsidion/l1-contracts/artifacts.js"
+import { FeeSplitterAbi, OxideAccountFactoryAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { planClaimFpc } from "@obsidion/sdk/claim-fpc"
 import type { Address, Hex, PublicClient } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
@@ -71,27 +67,18 @@ export async function sandboxClaimFpcPin(
   return { fpcBeneficiary: instance.address.toString(), fpcBeneficiarySalt: seed.salt }
 }
 
-/** Throws unless both funders pay `fpc`. Funders of an earlier run pay the ClaimFPC of that run. */
-export async function assertFundersPay(
+/** Throws unless `feeSplitter` pays `fpc`. The FeeSplitter of an earlier run pays the ClaimFPC of that run. */
+export async function assertFeeSplitterPays(
   l1: Pick<PublicClient, "readContract">,
   fpc: string,
-  funders: { fpcFunderFeePool: string; relayFunder: string },
+  feeSplitter: string,
 ): Promise<void> {
-  const paid = {
-    fpcFunderFeePool: await l1.readContract({
-      address: funders.fpcFunderFeePool as Address,
-      abi: FPCFunderFeePoolAbi,
-      functionName: "L2_BENEFICIARY",
-    }),
-    relayFunder: await l1.readContract({
-      address: funders.relayFunder as Address,
-      abi: RelayFunderFeePoolAbi,
-      functionName: "APP",
-    }),
-  }
-  for (const [funder, beneficiary] of Object.entries(paid)) {
-    if (BigInt(beneficiary) !== BigInt(fpc)) {
-      throw new Error(`the supplied ${funder} pays ${beneficiary}, not the ClaimFPC ${fpc}`)
-    }
+  const paid = await l1.readContract({
+    address: feeSplitter as Address,
+    abi: FeeSplitterAbi,
+    functionName: "FPC",
+  })
+  if (BigInt(paid) !== BigInt(fpc)) {
+    throw new Error(`the supplied FeeSplitter pays ${paid}, not the ClaimFPC ${fpc}`)
   }
 }

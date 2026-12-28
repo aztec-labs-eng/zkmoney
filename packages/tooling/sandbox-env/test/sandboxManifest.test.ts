@@ -96,12 +96,10 @@ const outputs = (n: string): OxideSandboxOutputs => ({
     relayExecutor: "0x" + "72".repeat(20),
     oxideWithdrawer: "0x" + "73".repeat(20),
   },
-  relayFunder: "0x" + "74".repeat(20),
   fees: {
     jar: L1("f"),
     feeAsset: "0x" + "75".repeat(20),
-    feePool: "0x" + "76".repeat(20),
-    fpcFunderFeePool: "0x" + "77".repeat(20),
+    feeSplitter: "0x" + "76".repeat(20),
   },
   fpcBeneficiary: L2("d"),
   fpcBeneficiarySalt: L2("e"),
@@ -207,12 +205,12 @@ describe("sandboxDeployment", () => {
   })
 
   it("names aztec-relay's contracts and the fees where a deployed network's manifest does", () => {
-    const { relay, relayFunder, fees, fpcBeneficiary } = outputs("1")
+    const { relay, fees, fpcBeneficiary } = outputs("1")
     const deployment = sandboxDeployment(
       { ...outputs("1"), fees: { ...fees, releaser: L1("5"), thresholdSetter: L1("7") } },
       META,
     )
-    expect(deployment).toMatchObject({ ...relay, relayFunder })
+    expect(deployment).toMatchObject(relay)
     expect(deployment.fees).toEqual({
       ...fees,
       fpcBeneficiary,
@@ -228,7 +226,7 @@ describe("sandboxDeployment", () => {
     const { tuple } = extractPinnedOxideEnvTuple(sandboxManifest([deployment]), {
       portal: L1("1"),
     })
-    expect(tuple).toMatchObject({ ...relay, relayFunder, feeJar: fees.jar })
+    expect(tuple).toMatchObject({ ...relay, feeJar: fees.jar })
   })
 })
 

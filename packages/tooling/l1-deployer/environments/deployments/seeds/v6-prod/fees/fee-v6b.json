@@ -11,10 +11,7 @@
     "address": "0xa27ec0006e59f245217ff08cd52a7e8b169e62d2",
     "codeHash": "0xa228fcc86603d5da2978230b582b03903aedf29d7657a2795d8ba930528e919f"
   },
-  "pool": {
-    "amountPerPeriod": "600000000000000000000",
-    "period": "86400"
-  },
+  "relayBps": "8000",
   "converter": {
     "factoryAddress": "0xfac70eeee259f2140cbbb8e3157b75a52ce39fee",
     "factoryCodeHash": "0x5bcf2717892edec6f1c69535436c70017f9031d660c1933b1dfc54050dc0fa86",

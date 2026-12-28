@@ -283,8 +283,6 @@ export interface OxideEnvTuple {
   relayExecutor?: string
   /** The L1 target of a relayed withdrawal: it calls the Portal with the witness the relayer adds. */
   oxideWithdrawer?: string
-  /** The `RelayFunderFeePool`, which moves AZTEC from the FeePool into the ClaimFPC's relay balance. */
-  relayFunder?: string
   /** The ClaimFPC counterfactual oxide's FPCFunder deposits to, and the deploy salt it was derived
    *  with. Oxide derives both from the seeded ClaimFPC inputs at its L1 deploy; our deploy rederives
    *  the address from the salt and refuses to land anywhere else. */

@@ -40,12 +40,6 @@ export const RELAY_GAS_LIMITS = {
   RECORD_UPDATE_FIRST_WRITE: 690_000n,
   RECORD_UPDATE_OVERWRITE: 690_000n,
 
-  // `FPCFunderFeePool.depositAsFeeJuice()`.
-  FPC_FUNDING: 175_000n,
-
-  // `RelayFunderFeePool.depositAsRelayBalance()`.
-  RELAY_FUNDING: 170_000n,
-
   // `OxideWithdrawer.withdraw()`, by the payout the user's payload builds. A move into or out of
   // the steakUSDC vault walks the vault's market queues, so its gas moves when the vault's curator
   // changes them.

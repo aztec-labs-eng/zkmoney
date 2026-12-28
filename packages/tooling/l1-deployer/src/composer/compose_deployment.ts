@@ -149,14 +149,12 @@ export type BridgeEntry = {
   fees?: FeesFields;
 };
 
-// The fees of a deployment: the L2 address of the ClaimFPC that the funder bridges to, the fee asset, and the
-// contracts.
+// The fees of a deployment: the L2 address of the ClaimFPC that they fund, the fee asset, and the contracts.
 export type FeesFields = {
   id: string;
   fpcBeneficiary: string;
   feeAsset: string;
-  feePool: string;
-  fpcFunderFeePool: string;
+  feeSplitter: string;
   jar: string;
   releaser: string;
   thresholdSetter: string;
@@ -169,12 +167,11 @@ export type ChannelEntry = BridgeEntry & {
 };
 
 export type AppEntry = ChannelEntry & {
-  // aztec-relay's deployment, which runs the app's L1 calls, and the funder of the app's relay balance in its vault.
+  // aztec-relay's deployment, which runs the app's L1 calls.
   relayLedger: string;
   relayVault: string;
   relayExecutor: string;
   oxideWithdrawer: string;
-  relayFunder: string;
   nameRegistry: string;
   accountMetadataRegistry: string;
   registrationController: string;
@@ -217,7 +214,6 @@ const relayFields = {
   relayVault: address,
   relayExecutor: address,
   oxideWithdrawer: address,
-  relayFunder: address,
 };
 
 // A stored entry can lack the relay fields, and the wallet refuses such an entry on mainnet.
@@ -530,11 +526,11 @@ export function resolveRecords(
   }
   feeTokenRow(tableRows, nameCoreSeed(nameCore).feeTokenAddress);
   requireValue(equalHex(forwardingTable.rollupVersion, first.rollupVersion), 'the forwarding table is on another L2');
-  // A table that pays the jar of fees needs those fees in the deployment, so the manifest names the funder they pay.
+  // A table that pays the jar of fees needs those fees in the deployment, so the manifest names the FPC they fund.
   if (forwardingTable.requires.fees)
     requireValue(
-      sameIdentity(forwardingTable.requires.fees, records.fees),
-      `the forwarding table pays the jar of ${forwardingTable.requires.fees.id}, which the deployment does not compose`,
+      records.fees && equalHex(forwardingTable.beneficiary, records.fees.jar),
+      `the forwarding table pays ${forwardingTable.beneficiary}, a jar of ${forwardingTable.requires.fees.id}, not the jar of the deployment's fees`,
     );
   // The operator configured its watcher from this exact name-core revision.
   requireSatisfied(operator.requires.nameCore, request.nameCore, nameCore, 'operator serves another name-core revision');
@@ -605,8 +601,7 @@ function feesFields(fees: FeesRecord): FeesFields {
     id: fees.id,
     fpcBeneficiary: fees.fpcBeneficiary,
     feeAsset: fees.seed.feeAsset.address,
-    feePool: fees.contracts.feePool!.address,
-    fpcFunderFeePool: fees.contracts.fpcFunderFeePool!.address,
+    feeSplitter: fees.contracts.feeSplitter!.address,
     jar: fees.jar,
     releaser: fees.releaser,
     thresholdSetter: fees.contracts.feeJarThresholdSetter!.address,
@@ -652,7 +647,6 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
   // The wallet relays every L1 call of an app through the relay deployment of its fees.
   requireValue(fees, 'an app deployment needs fees, which name its relay deployment');
   const { relay } = fees;
-  requireValue(relay, `fees ${fees.id} have no relay funder, so they name no relay deployment for the app`);
   const sipaFactories = nameCoreSipaFactories(nameCore);
   const publicUrl = stringField(record(operator.runtime, 'operator runtime').public_url, 'resolver public URL', /^https:\/\/[^@]+$/);
   return {
@@ -661,7 +655,6 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     relayVault: relay.vault.address,
     relayExecutor: relay.executor.address,
     oxideWithdrawer: relay.oxideWithdrawer.address,
-    relayFunder: fees.contracts.relayFunderFeePool!.address,
     nameRegistry: accounts.contracts.nameRegistry,
     accountMetadataRegistry: accounts.contracts.accountMetadataRegistry,
     registrationController: nameCore.contracts.registrationController,
@@ -922,9 +915,9 @@ function liveFeatures(records: Records, rpc: string): void {
   }
 }
 
-// The fee contracts run the code their revision recorded, and the jar still pays the FeePool through the setter. For
-// fees with a relay funder, the relay contracts run the code of the relay seed, the vault still names the executor and
-// the ledger, and the ledger is live on the L2 with the pinned class.
+// The fee contracts run the code their revision recorded, and the jar still pays the fee splitter through the setter.
+// The relay contracts run the code of the relay seed, the vault still names the executor and the ledger, and the ledger
+// is live on the L2 with the pinned class.
 async function liveFees(records: Records, rpc: string, node: ReturnType<typeof deploymentAztecNode>): Promise<void> {
   const { fees } = records;
   if (!fees) return;
@@ -937,19 +930,12 @@ async function liveFees(records: Records, rpc: string, node: ReturnType<typeof d
     `${fees.id} fee jar setter`,
   );
   const { relay } = fees;
-  if (!relay) return;
   const { vault, executor, oxideWithdrawer } = relay;
   const relayContracts = { RelayVault: vault, RelayExecutor: executor, OxideWithdrawer: oxideWithdrawer };
   for (const [name, contract] of Object.entries(relayContracts))
     requireEqual(cast(rpc, ['codehash', contract.address]), contract.codeHash, `${fees.id} ${name} code hash`);
   requireEqual(call(rpc, vault.address, 'EXECUTOR()(address)'), executor.address, `${fees.id} relay executor`);
   requireEqual(call(rpc, vault.address, 'LEDGER()(bytes32)'), relay.ledger, `${fees.id} relay ledger`);
-  const { feePool, relayFunderFeePool } = fees.contracts;
-  requireEqual(
-    call(rpc, feePool!.address, 'isListed(address)(bool)', [relayFunderFeePool!.address]),
-    'true',
-    `${fees.id} FeePool listing of the relay funder`,
-  );
   await requireRelayLedger(node, relay, pinnedRelayLedgerClassId());
 }
 

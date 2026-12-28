@@ -89,7 +89,6 @@ describe("parseDeployment", () => {
       relayVault: V1.relayVault,
       relayExecutor: V1.relayExecutor,
       oxideWithdrawer: V1.oxideWithdrawer,
-      relayFunder: V1.relayFunder,
       frozenNotesRefundVerifier: V1.frozenNotesRefundVerifier,
       frozenDepositRefundVerifier: V1.frozenDepositRefundVerifier,
       unprocessedDepositRefundVerifier: V1.unprocessedDepositRefundVerifier,

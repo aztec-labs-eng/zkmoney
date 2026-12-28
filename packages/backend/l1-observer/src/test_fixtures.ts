@@ -30,9 +30,7 @@ export const APP = `0x${'0b'.repeat(32)}`;
 export const OTHER_APP = `0x${'0c'.repeat(32)}`;
 export const VAULT = '0x0000000000000000000000000000000000000301' as Address;
 export const EXECUTOR = '0x0000000000000000000000000000000000000302' as Address;
-export const RELAY_FUNDER = '0x0000000000000000000000000000000000000303' as Address;
-export const FPC_FUNDER_FEE_POOL = '0x0000000000000000000000000000000000000304' as Address;
-export const FEE_POOL = '0x0000000000000000000000000000000000000305' as Address;
+export const FEE_SPLITTER = '0x0000000000000000000000000000000000000305' as Address;
 export const FEE_ASSET = '0x0000000000000000000000000000000000000306' as Address;
 export const FEE_JAR = '0x0000000000000000000000000000000000000307' as Address;
 export const THRESHOLD_SETTER = '0x0000000000000000000000000000000000000308' as Address;
@@ -59,12 +57,10 @@ export function relayEntry(overrides: Record<string, unknown> = {}): Record<stri
     relayLedger: LEDGER,
     relayVault: VAULT,
     relayExecutor: EXECUTOR,
-    relayFunder: RELAY_FUNDER,
     fees: {
       fpcBeneficiary: APP,
       feeAsset: FEE_ASSET,
-      feePool: FEE_POOL,
-      fpcFunderFeePool: FPC_FUNDER_FEE_POOL,
+      feeSplitter: FEE_SPLITTER,
       jar: FEE_JAR,
       thresholdSetter: THRESHOLD_SETTER,
     },
@@ -276,40 +272,7 @@ export interface FakeVaultLog {
   logIndex: number;
 }
 
-export interface FakeSpender {
-  config: {
-    spender: Address;
-    idleTimeout: bigint;
-    reserve: bigint;
-    activeUntil: bigint;
-    amountPerPeriod: bigint;
-    period: bigint;
-  };
-  rateCapLeft: bigint;
-  lastPulledAt: bigint;
-  protectedReserves: bigint;
-}
-
-export function spender(
-  address: Address,
-  terms: { activeUntil: bigint; lastPulledAt?: bigint; idleTimeout?: bigint },
-): FakeSpender {
-  return {
-    config: {
-      spender: address,
-      idleTimeout: terms.idleTimeout ?? 31_536_000n,
-      reserve: 0n,
-      activeUntil: terms.activeUntil,
-      amountPerPeriod: 600n * AZTEC,
-      period: 86_400n,
-    },
-    rateCapLeft: 600n * AZTEC,
-    lastPulledAt: terms.lastPulledAt ?? 0n,
-    protectedReserves: 0n,
-  };
-}
-
-/** An L1 client with the relay vault and executor, the FeePool, the fee jar's price and ERC-20 transfers. */
+/** An L1 client with the relay vault and executor, the FeeSplitter, the fee jar's price and ERC-20 transfers. */
 export class FakeRelayL1 {
   finalized = { number: 100n, timestamp: 2_000n };
   latest = { number: 110n, timestamp: 2_120n };
@@ -318,7 +281,7 @@ export class FakeRelayL1 {
   receiptBlocks = new Map<Hex, bigint>();
   vaultLogs: FakeVaultLog[] = [];
   remainders = new Map<string, bigint>();
-  feePool = { balance: 0n, spenders: [] as FakeSpender[], available: new Map<Address, bigint>() };
+  feeSplitterBalance = 0n;
   /** The setter's quote for its target of 50 USD. */
   quote = 6_500n * AZTEC;
   transfers: { token: Address; to: Address; value: bigint; blockNumber: bigint }[] = [];
@@ -345,12 +308,8 @@ export class FakeRelayL1 {
           return this.vault[args.functionName];
         case 'remainders':
           return this.remainders.get(first as string) ?? 0n;
-        case 'balance':
-          return this.feePool.balance;
-        case 'spenders':
-          return this.feePool.spenders;
-        case 'available':
-          return this.feePool.available.get(first as Address) ?? 0n;
+        case 'balanceOf':
+          return args.address === FEE_ASSET && first === FEE_SPLITTER ? this.feeSplitterBalance : 0n;
         case 'quote':
           return this.quote;
         case 'TARGET_USD':

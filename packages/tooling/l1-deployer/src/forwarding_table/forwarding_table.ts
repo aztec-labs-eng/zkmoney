@@ -161,8 +161,7 @@ export function requireLive(actual: unknown, expected: unknown, name: string): v
   requireValue(String(actual).toLowerCase() === String(expected).toLowerCase(), `${name} differs: ${String(actual)}`);
 }
 
-// The run must select the bridge of the table's beneficiary row, whose record the table's record requires. The table
-// pays `jar`, the jar of the run's fees.
+// The run must select the bridge of the table's beneficiary row, whose record the table's record requires.
 export function forwardingTableInputs(
   environment: string,
   id: string,
@@ -170,7 +169,6 @@ export function forwardingTableInputs(
   rollupVersion: string,
   bridges: Record<string, Awaited<ReturnType<typeof bridgeInputs>>>,
   store: Store,
-  jar: string,
 ) {
   parseUnitId('forwardingTable', id);
   const { seed, sha256: seedSha256 } = readForwardingTableSeed(environment, id);
@@ -179,8 +177,8 @@ export function forwardingTableInputs(
     `forwarding-table beneficiary row ${seed.beneficiaryRow} has no selected bridge`,
   );
   const current = readCurrent(store, forwardingTableUnit, id);
-  // A new table starts with its owner as the beneficiary, and pays the jar before it has a row. It cannot start with an
-  // FPC funder: the funder's address depends on the ClaimFPC's, whose config names a factory that pins this table.
+  // A new table starts with its owner as the beneficiary, and pays the jar before it has a row. It cannot start with
+  // the jar: the jar's address depends on the ClaimFPC's, whose config names a factory that pins this table.
   // Lowercase, as the record gives it: Etherplan hashes the text of an input.
   const initialBeneficiary = current?.record.initialBeneficiary ?? owner.toLowerCase();
   requireAnchor(
@@ -209,7 +207,6 @@ export function forwardingTableInputs(
       seedSha256,
       previous: current?.ref ?? null,
       initialBeneficiary,
-      beneficiary: jar,
     },
   };
 }
@@ -246,10 +243,6 @@ export async function publishForwardingTable(input: {
   const owner = stringField(input.owner, 'owner', address);
   const fees = readFees(store, input.fees);
   const beneficiary = fees.jar;
-  requireValue(
-    beneficiary === String(evidence.beneficiary).toLowerCase(),
-    `the table pays ${beneficiary}, not the prepared beneficiary ${String(evidence.beneficiary)}`,
-  );
   const receipt = {
     stage: 'deployed',
     requires: { ...resolved.requires, fees: dependency('identity', input.fees, fees) },

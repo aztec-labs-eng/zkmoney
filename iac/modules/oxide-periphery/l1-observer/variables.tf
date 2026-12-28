@@ -114,21 +114,9 @@ variable "relay_balance_low_tokens" {
 }
 
 variable "fee_juice_low_tokens" {
-  description = "Fee juice of a label's ClaimFPC, in AZTEC, below which the fee juice alarm is active. The default is three days of fees at recent traffic, 390 AZTEC a day, and two daily releases of the funder's 600 AZTEC cap. The ClaimFPC is seeded with 5,000."
+  description = "Fee juice of a label's ClaimFPC, in AZTEC, below which the fee juice alarm is active. The default is three days of fees at recent traffic, 390 AZTEC a day. The ClaimFPC is seeded with 5,000."
   type        = number
   default     = 1200
-}
-
-variable "fee_pool_low_tokens" {
-  description = "FeePool balance of a label, in AZTEC, below which the FeePool alarm is active. The default is two weeks of fee juice and relays at recent traffic, 1,790 AZTEC a day. The FeePool holds 130,000 at launch."
-  type        = number
-  default     = 25000
-}
-
-variable "funder_ending_seconds" {
-  description = "Time left of a FeePool funder's allowance, in seconds, below which the funder alarm is active. The default is 14 days, the notice that the FeePool owner gets to append the funder's next term. The time left also ends when the funder has not pulled for its idle timeout, so the value must stay below the idle timeout of each funder, less the longest time between two of its pulls."
-  type        = number
-  default     = 1209600
 }
 
 variable "relay_request_stuck_seconds" {

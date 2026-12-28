@@ -56,7 +56,11 @@ import {
 } from "@obsidion/contracts"
 import { getSponsoredFPCInstance, type getSponsoredFeePaymentMethod } from "@obsidion/sdk"
 import { createAztecDeploymentWallet } from "./sandboxDeploymentWallet.js"
-import { assertFundersPay, sandboxClaimFpcPin, sandboxClaimFpcSeed } from "./lib/sandboxClaimFpc.js"
+import {
+  assertFeeSplitterPays,
+  sandboxClaimFpcPin,
+  sandboxClaimFpcSeed,
+} from "./lib/sandboxClaimFpc.js"
 import { SKY_ROW, deploySkyBridge, type SkyBridge } from "./lib/sandboxSky.js"
 import { readForkSky, wardDevAccounts } from "./lib/sandboxFork.js"
 import { deployVaults, readSandboxVaults, type SandboxVault } from "./lib/sandboxHoldings.js"
@@ -75,7 +79,7 @@ import {
 import { deployMockPriceFeed } from "./lib/sandboxPriceFeed.js"
 import {
   SANDBOX_RELAY_BALANCE,
-  deploySandboxFunders,
+  deploySandboxFeeSplitter,
   deploySandboxRelay,
   depositRelayBalance,
   relaySeed,
@@ -325,14 +329,8 @@ const REQUIRED: RequiredSpec[] = [
   { env: "OXIDE_SANDBOX_RELAY_VAULT", field: "relayVault", pattern: L1_ADDRESS },
   { env: "OXIDE_SANDBOX_RELAY_EXECUTOR", field: "relayExecutor", pattern: L1_ADDRESS },
   { env: "OXIDE_SANDBOX_OXIDE_WITHDRAWER", field: "oxideWithdrawer", pattern: L1_ADDRESS },
-  { env: "OXIDE_SANDBOX_RELAY_FUNDER", field: "relayFunder", pattern: L1_ADDRESS },
   { env: "OXIDE_SANDBOX_FEE_ASSET", field: "fees.feeAsset", pattern: L1_ADDRESS },
-  { env: "OXIDE_SANDBOX_FEE_POOL", field: "fees.feePool", pattern: L1_ADDRESS },
-  {
-    env: "OXIDE_SANDBOX_FPC_FUNDER_FEE_POOL",
-    field: "fees.fpcFunderFeePool",
-    pattern: L1_ADDRESS,
-  },
+  { env: "OXIDE_SANDBOX_FEE_SPLITTER", field: "fees.feeSplitter", pattern: L1_ADDRESS },
   // Required: registration sweeps resolve the payment policy via registry.registrationController(),
   // so a sandbox without a blessed controller cannot register at all. An env set that predates the
   // controller fails the adoption gate and falls back to a fresh deploy.
@@ -544,11 +542,10 @@ async function envOutputs(l1RpcUrl: string): Promise<OxideSandboxOutputs> {
     namePortal: nonZero("OXIDE_SANDBOX_NAME_PORTAL"),
   }
   const relayLedger = nonZero("OXIDE_SANDBOX_RELAY_LEDGER")
-  const relayFunder = nonZero("OXIDE_SANDBOX_RELAY_FUNDER")
-  const fpcFunderFeePool = nonZero("OXIDE_SANDBOX_FPC_FUNDER_FEE_POOL")
+  const feeSplitter = nonZero("OXIDE_SANDBOX_FEE_SPLITTER")
   const l1 = anvilPublicClient(l1RpcUrl)
   const pin = await sandboxClaimFpcPin(l1, domainOwnerKey(), { ...bound, relayLedger })
-  await assertFundersPay(l1, pin.fpcBeneficiary, { fpcFunderFeePool, relayFunder })
+  await assertFeeSplitterPays(l1, pin.fpcBeneficiary, feeSplitter)
   return {
     ...bound,
     ...pin,
@@ -576,12 +573,10 @@ async function envOutputs(l1RpcUrl: string): Promise<OxideSandboxOutputs> {
       relayExecutor: nonZero("OXIDE_SANDBOX_RELAY_EXECUTOR"),
       oxideWithdrawer: nonZero("OXIDE_SANDBOX_OXIDE_WITHDRAWER"),
     },
-    relayFunder,
     fees: {
       jar: feeBeneficiary(),
       feeAsset: nonZero("OXIDE_SANDBOX_FEE_ASSET"),
-      feePool: nonZero("OXIDE_SANDBOX_FEE_POOL"),
-      fpcFunderFeePool,
+      feeSplitter,
     },
     registrationController: requiredNonZero(spec("OXIDE_SANDBOX_REGISTRATION_CONTROLLER")),
     sipaResolver: requiredNonZero(spec("OXIDE_SANDBOX_SIPA_RESOLVER")),
@@ -1099,15 +1094,7 @@ type LocalRootFile = {
   accounts: Record<"accountFactory" | "accountMetadataRegistry" | "nameRegistry", string>
   forwardingTable: { forwardingTable: string }
   nameCore: Record<string, string>
-  fees: Record<
-    | "jar"
-    | "releaser"
-    | "feeJarThresholdSetter"
-    | "feePool"
-    | "fpcFunderFeePool"
-    | "relayFunderFeePool",
-    string
-  >
+  fees: Record<"jar" | "releaser" | "feeJarThresholdSetter" | "feeSplitter", string>
   claimFpc: { address: string; salt: string }
 }
 
@@ -1374,12 +1361,10 @@ export async function deploySandboxOnRoots(params: {
       firstProverProofSubmitter: dai.firstProverProofSubmitter,
       operationExecutor: operationExecutor.toString(),
       relay,
-      relayFunder: root.fees.relayFunderFeePool,
       fees: {
         jar: root.fees.jar,
         feeAsset: l1.feeJuiceAddress.toString(),
-        feePool: root.fees.feePool,
-        fpcFunderFeePool: root.fees.fpcFunderFeePool,
+        feeSplitter: root.fees.feeSplitter,
         releaser: root.fees.releaser,
         thresholdSetter: root.fees.feeJarThresholdSetter,
       },
@@ -1633,15 +1618,11 @@ export async function deployLocalOxideSandbox(params: {
       app: AztecAddress.fromStringUnsafe(claimFpc.fpcBeneficiary),
       amount: SANDBOX_RELAY_BALANCE,
     })
-    // The FeePool and the funders a root's fees unit deploys.
-    const feeAsset = l1.feeJuiceAddress.toString() as Address
-    const funders = await deploySandboxFunders(extendedClient, {
-      registry: l1.registryAddress.toString() as Address,
-      rollupVersion,
-      feeAsset,
-      relayVault: relay.relayVault as Address,
-      fpcBeneficiary: claimFpc.fpcBeneficiary as Hex,
-    })
+    const feeSplitter = await deploySandboxFeeSplitter(
+      extendedClient,
+      relay.relayVault,
+      claimFpc.fpcBeneficiary,
+    )
     const depositFee = BigInt(env("OXIDE_SANDBOX_DEPOSIT_FEE", String(DEPOSIT_SWEEP_FEE)))
     await addForwardingTableRow(walletClient, publicClient, forwardingTable, {
       token: token as Address,
@@ -1761,12 +1742,10 @@ export async function deployLocalOxideSandbox(params: {
       proverSubsidy: proverSubsidy.toString(),
       operationExecutor: operationExecutor.toString(),
       relay,
-      relayFunder: funders.relayFunder,
       fees: {
         jar: feeBeneficiary(),
-        feeAsset,
-        feePool: funders.feePool,
-        fpcFunderFeePool: funders.fpcFunderFeePool,
+        feeAsset: l1.feeJuiceAddress.toString(),
+        feeSplitter,
       },
       ...claimFpc,
       l2Token: l2Token.toString(),
