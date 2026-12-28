@@ -1,4 +1,4 @@
-/** Proposed. The question after a withdrawal's amount, for an address with no ETH. */
+/** The question after a withdrawal's amount, for an address with no ETH. */
 export const copy = {
   title: "Add ETH for gas?",
   /** `{coin}` is the coin that lands, such as USDC. */
