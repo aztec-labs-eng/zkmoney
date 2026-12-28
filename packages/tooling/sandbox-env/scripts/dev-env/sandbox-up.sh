@@ -8,6 +8,7 @@
 #      `--hardfork osaka` on newer anvils — EIP-7951 puts P256VERIFY at 0x100).
 #      SANDBOX_L1_FORK_URL makes it a fork of Ethereum mainnet, at SANDBOX_L1_FORK_BLOCK when set
 #      (.claude/skills/run/holdings.md, "Mainnet fork").
+#   1b. fee-history-proxy.mjs on 8547, through which the wallet and the relayer read that anvil.
 #   2. Aztec local network on 8080, pointed at that anvil (never the embedded
 #      one).
 #   3. Vendored @oxide/* build + the generated @oxide/noir-contracts.js package
@@ -118,7 +119,7 @@ fi
 # ── 1. Anvil (P256 precompile at 0x100) ─────────────────────────────────────
 P256_PROBE_INPUT=0x0b92600a3fc4f95111f4db01f5fff1d12fe27e40eb0d5ed003eca1746f890f9b881b0bf21e93b9d34dad9aa4258ebec86511cd417a77436689005006fef395db57e868579b1a3910ed9c8749f92948479afb2ff15c4904be4528ac00f3262a02946ae9bb523d43b8fbbe919389395edcacc95308085c450db20e3c0149a6b415a13929f9cf60c8b9f706c77cbca623dd430029547228f6315345f706c1b35709
 
-anvil_up() { curl -sf -m 2 -X POST http://127.0.0.1:8545 -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","method":"eth_chainId","params":[],"id":1}' >/dev/null 2>&1; }
+anvil_up() { curl -sf -m 2 -X POST "http://127.0.0.1:${1:-8545}" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","method":"eth_chainId","params":[],"id":1}' >/dev/null 2>&1; }
 
 fork_anvil_args || exit 1
 # The block the anvil on 8545 forked at; empty when it is not a fork.
@@ -207,7 +208,14 @@ say "P256 precompile OK"
 # more than the wallet's sponsor pays. Oxide's e2e suites set the same.
 export L1_PRIORITY_FEE_BUMP_PERCENTAGE="${L1_PRIORITY_FEE_BUMP_PERCENTAGE:-0}"
 
-# ── 1b. Datastores + sanctions fixture ──────────────────────────────────────
+# ── 1b. L1 fee history + datastores + sanctions fixture ─────────────────────
+# Anvil refuses the fee history of any block but its last 2,048. The wallet and the relayer price
+# each relay from a day of it, so they read L1 through this proxy. Everything else reads anvil.
+FEE_HISTORY_PROXY_PORT=8547
+if ! port_in_use "$FEE_HISTORY_PROXY_PORT"; then
+  FEE_HISTORY_PROXY_PORT="$FEE_HISTORY_PROXY_PORT" "${DETACH[@]}" node "$HERE/fee-history-proxy.mjs" > "$LOG_DIR/fee-history-proxy.log" 2>&1 &
+fi
+
 # The containers need no chain, so they start under the deploys; the launcher's own
 # `docker compose up` then finds them running.
 ( (cd "$BACKEND_DIR/account-service" && docker compose up -d) &&
@@ -631,6 +639,9 @@ for p in "8083/health" "8083/profiles/sandbox.json" "8083/oxide/sandbox.json" "$
   printf "  %-30s %s\n" "$p" "$code"
   [ "$code" = "200" ] || UNHEALTHY="$UNHEALTHY $p"
 done
+FEE_HISTORY_STATE=up
+anvil_up "$FEE_HISTORY_PROXY_PORT" || { FEE_HISTORY_STATE=DOWN UNHEALTHY="$UNHEALTHY $FEE_HISTORY_PROXY_PORT"; }
+printf "  %-30s %s\n" "$FEE_HISTORY_PROXY_PORT (L1 fee history)" "$FEE_HISTORY_STATE"
 # The relayer has no HTTP surface, so its liveness is the process itself.
 if pgrep -f "aztec-relay/yarn-project/relayer/dest/main.js" >/dev/null 2>&1; then
   printf "  %-30s %s\n" "relayer (process)" "up"
@@ -652,6 +663,8 @@ WALLET_ENV=(
   "ACCOUNT_SERVICE_TARGET=http://localhost:$ACCOUNT_PORT"
   "ENCLAVE_TARGET=http://localhost:$((5071 + ${PORT_OFFSET:-0}))"
   "RESOLVER_TARGET=http://localhost:$RESOLVER_PORT"
+  "L1_RPC_TARGET=http://localhost:$FEE_HISTORY_PROXY_PORT"
+  "VITE_L1_RPC_URL=http://localhost:$FEE_HISTORY_PROXY_PORT"
   "VITE_CONFIG_PROFILE_URL=http://localhost:8083/profiles/sandbox.json"
   "VITE_CONFIG_EXPECTED_PROFILE_ID=sandbox"
 )

@@ -14,6 +14,12 @@ import type { SandboxRegistrationAmounts } from "./sandboxRegistration.js"
  */
 export const SANDBOX_GOLDEN_TICKET_THRESHOLD = "3000000000000000000"
 
+/**
+ * L1 through `dev-env/fee-history-proxy.mjs`: a relayer prices its claims from a day of base fees,
+ * and anvil alone refuses the older ones.
+ */
+export const FEE_HISTORY_RPC_URL = "http://localhost:8547"
+
 export function envFile(entries: Record<string, string | undefined>): string {
   return (
     Object.entries(entries)
