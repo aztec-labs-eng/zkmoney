@@ -197,6 +197,7 @@ describe("configResolvedEvent", () => {
       registry: MANIFEST_ENTRY.nameRegistry,
       registrationController: MANIFEST_ENTRY.registrationController,
       registrationControllerSource: "manifest",
+      registrationSIPAFactory: MANIFEST_ENTRY.registrationSIPAFactory,
     })
   })
 })

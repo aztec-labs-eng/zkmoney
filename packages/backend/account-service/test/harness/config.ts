@@ -30,6 +30,8 @@ export function domainOnlyConfig(over: Partial<AccountServiceConfig> = {}): Acco
     earnedFee: 0n,
     earnedMin: 0n,
     earnedTagMax: 0,
+    depositReceiptLimit: 20,
+    depositReceiptHoldSeconds: 172_800,
     rateLimitPepper: TEST_PEPPER,
     acceptedCredentials: ["bootstrap-key"],
     ...over,

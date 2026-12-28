@@ -6,9 +6,9 @@
  * run directly. This is what makes it testable by the local-anvil harness.
  *
  * One sub-service: the domain signer, gated by the bootstrap-key credential.
- * Chain-bound config (chain id, Registry, RegistrationController, L1 RPC fallback, and the golden
- * ticket's token, Aztec node and paylink class ids) comes from the config profile named by
- * CONFIG_PROFILE_URL (src/profileBoot.ts); the rest is env.
+ * Chain-bound config (chain id, Registry, RegistrationController, factories, L1 RPC fallback, and
+ * the golden ticket's token, Aztec node and paylink class ids) comes from the config profile named
+ * by CONFIG_PROFILE_URL (src/profileBoot.ts); the rest is env.
  */
 
 import express, { type Express, type NextFunction, type Request, type Response } from "express"
@@ -59,6 +59,9 @@ import { PgPastUserLinkStore } from "./src/eligibility/PgPastUserLinkStore.js"
 import { createLimiters, viewerKey } from "./src/gating/rateLimiting.js"
 import { PgInviteStore } from "./src/invites/PgInviteStore.js"
 import { createInviteRouter } from "./src/invites/router.js"
+import { DepositReceiptIssuer } from "./src/depositReceipts/issuer.js"
+import { PgDepositReceiptStore } from "./src/depositReceipts/PgDepositReceiptStore.js"
+import { createDepositReceiptRouter } from "./src/depositReceipts/router.js"
 import { INVITE_CREDIT_INTERVAL_MS, runInviteCreditPass } from "./src/invites/creditPass.js"
 import { HttpError } from "./src/httpError.js"
 
@@ -66,6 +69,7 @@ import {
   createAccountNamedReader,
   createL1PublicClient,
   createNameRegisteredReader,
+  createSweepSimulator,
   createTermsConsumedReader,
 } from "./src/clients.js"
 import { freezeGate } from "./src/gating/freeze.js"
@@ -83,6 +87,7 @@ const ACCOUNT_ROUTES = new Set([
   "/domain/sign",
   "/domain/reservation",
   "/domain/golden-ticket",
+  "/domain/deposit-receipt",
   "/domain/eligibility/leaves",
   "/domain/eligibility/links",
   "/domain/invite",
@@ -215,6 +220,10 @@ export async function createApp(
   // reduced grant after the route is unmounted.
   const goldenTicketStore = new PgGoldenTicketStore(pool)
   const inviteStore = new PgInviteStore(pool, identityHasher)
+  const depositReceiptStore = new PgDepositReceiptStore(pool, {
+    limit: config.depositReceiptLimit,
+    holdSeconds: config.depositReceiptHoldSeconds,
+  })
   let inviteeRegistered: ((subject: string) => Promise<boolean>) | undefined
 
   // The sole credential this tier accepts: a bootstrap-key signature over the request preimage.
@@ -260,6 +269,18 @@ export async function createApp(
       termsConsumed,
       nameRegistered,
     )
+    if (publicClient && chainNow && nameRegistered && config.registrationSIPAFactory) {
+      const issuer = new DepositReceiptIssuer({
+        chainId: config.chainId,
+        registry: config.registry,
+        signer,
+        store: depositReceiptStore,
+        chainNow,
+        sweepRuns: createSweepSimulator(publicClient, config.registrationSIPAFactory),
+        nameRegistered,
+      })
+      app.use("/domain", createDepositReceiptRouter(limiters.onboardingRequests, issuer))
+    }
     const pastUsers = new URL("./data/eligibility/zkmoney-addresses.txt", import.meta.url)
     // Dev only: extra wallets to test the past-user flow with. Never set on a deployed stack; it
     // replaces the pinned root with the root of the extended list.
@@ -377,6 +398,7 @@ export async function createApp(
       void sweep("domain-claims", () => claimStore.cleanupExpired())
       void sweep("name-reservations", () => namePolicyStore.cleanupExpiredReservations())
       void sweep("drawn-names", () => drain(() => namePolicyStore.deleteExpiredDrawnGrants()))
+      void sweep("deposit-receipts", () => depositReceiptStore.cleanupExpired())
     }, RETENTION_SWEEP_INTERVAL_MS)
     retentionTimer.unref()
     const registered = inviteeRegistered
@@ -431,6 +453,7 @@ export function configResolvedEvent(
     l1RpcSource: config.l1RpcSource,
     registry: config.registry,
     registrationController: config.registrationController,
+    registrationSIPAFactory: config.registrationSIPAFactory,
     goldenTicketToken: config.goldenTicket?.token,
     goldenTicketNode: config.goldenTicket && fingerprintUrl(config.goldenTicket.nodeUrl),
     goldenTicketClassIds: config.goldenTicket?.classIds,
@@ -477,6 +500,7 @@ async function main() {
       console.log("  GET  /domain/available")
       console.log("  POST /domain/sign")
       console.log("  POST /domain/reservation")
+      if (config.registrationSIPAFactory) console.log("  POST /domain/deposit-receipt")
     }
     console.log("\nPress Ctrl+C to stop\n")
   })

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { PgClaimStore } from "../../src/stores/PgClaimStore.js"
 import { PgNamePolicyStore } from "../../src/stores/PgNamePolicyStore.js"
+import { PgDepositReceiptStore } from "../../src/depositReceipts/PgDepositReceiptStore.js"
 import { createApp } from "../../app.js"
 import { domainOnlyConfig } from "../harness/config.js"
 
@@ -24,6 +25,7 @@ describe("createApp — retention timer", () => {
         .spyOn(PgNamePolicyStore.prototype, "cleanupExpiredReservations")
         .mockResolvedValue(0),
       drawn: vi.spyOn(PgNamePolicyStore.prototype, "deleteExpiredDrawnGrants").mockResolvedValue(0),
+      receipts: vi.spyOn(PgDepositReceiptStore.prototype, "cleanupExpired").mockResolvedValue(0),
     }
   }
 
@@ -37,6 +39,7 @@ describe("createApp — retention timer", () => {
       expect(sweeps.claim).toHaveBeenCalledTimes(1)
       expect(sweeps.reservation).toHaveBeenCalledTimes(1)
       expect(sweeps.drawn).toHaveBeenCalledTimes(1)
+      expect(sweeps.receipts).toHaveBeenCalledTimes(1)
     } finally {
       await shutdown()
     }
@@ -66,6 +69,7 @@ describe("createApp — retention timer", () => {
       expect(sweeps.claim).not.toHaveBeenCalled()
       expect(sweeps.reservation).not.toHaveBeenCalled()
       expect(sweeps.drawn).not.toHaveBeenCalled()
+      expect(sweeps.receipts).not.toHaveBeenCalled()
     } finally {
       await shutdown()
     }

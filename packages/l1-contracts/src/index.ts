@@ -108,6 +108,7 @@ export {
   setRegistrationFactory,
 } from './registration_controller.js';
 export {
+  buildDepositReceiptTypedData,
   buildNameClaimTypedData,
   changeName,
   claimName,
@@ -124,7 +125,13 @@ export {
   updateRegistrationController,
   updateResolver,
 } from './name_registry.js';
-export type { DomainAuthArg, NameClaimTypedData, NameClaimTypedDataArgs } from './name_registry.js';
+export type {
+  DepositReceiptTypedData,
+  DepositReceiptTypedDataArgs,
+  DomainAuthArg,
+  NameClaimTypedData,
+  NameClaimTypedDataArgs,
+} from './name_registry.js';
 export {
   encodeSetUserRecord,
   encodeUpdateL2Address,

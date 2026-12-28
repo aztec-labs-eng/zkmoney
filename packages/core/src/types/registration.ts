@@ -119,6 +119,13 @@ export interface DrawnNameResponse {
   expiresAt: number
 }
 
+/** `POST /domain/deposit-receipt`: lets the ClaimFPC pay for the sign-up's sweep. */
+export interface DepositReceiptResponse {
+  /** Unix seconds: the block that uses the receipt must be earlier. */
+  validUntil: string
+  signature: `0x${string}`
+}
+
 /** `POST /domain/reservation`: the names a bootstrap key has claimed, and its live signed holds. */
 export interface NameReservationResponse {
   nameHashes: `0x${string}`[]

@@ -82,6 +82,8 @@ export interface ResolvedProfileConfig {
   registrationController?: Address
   /** Absent (or zero — oxide's placeholder) where oxide's ERC-4337 stack is not deployed. */
   accountFactory?: Address
+  /** The factory that sweeps sign-up deposits. Absent (or zero) on a manifest from before it. */
+  registrationSIPAFactory?: Address
   /** The wire domain names register under (`namehash(<tag>.<ensDomain>)`); absent on a sandbox manifest. */
   ensDomain?: string
   /** The protocol fee a golden ticket's burn on the pinned bridge pays; absent where the bridge has none. */
@@ -101,6 +103,13 @@ export interface ResolvedProfileConfig {
 function l2ClassId(version: ConfigVersion, name: string): string | undefined {
   const entry = version.contracts[name]
   return entry && isL2ContractEntry(entry) ? entry.classId : undefined
+}
+
+/** A contract the manifest may leave absent or zero, oxide's placeholder; any other value must be an address. */
+function optionalL1Address(value: string | undefined, name: string): Address | undefined {
+  return value && !isAllZeroHex(value)
+    ? (requireNonZeroL1Address(value, name) as Address)
+    : undefined
 }
 
 function required(env: ProfileBootEnv, key: keyof ProfileBootEnv): string {
@@ -168,16 +177,15 @@ export async function resolveProfileConfig(
 
   // Optional on the tuple — a missing one would otherwise surface deep in a signing path.
   const registry = requireNonZeroL1Address(tuple.registry, "registry") as Address
-  const accountFactory =
-    tuple.accountFactory && !isAllZeroHex(tuple.accountFactory)
-      ? (requireNonZeroL1Address(tuple.accountFactory, "accountFactory") as Address)
-      : undefined
-  // Absent or zero (oxide's placeholder) means no controller; anything else must be a real address
-  // or it would only fail later, inside SignedTerms typed-data construction.
-  let registrationController =
-    tuple.registrationController && !isAllZeroHex(tuple.registrationController)
-      ? (requireNonZeroL1Address(tuple.registrationController, "registrationController") as Address)
-      : undefined
+  const accountFactory = optionalL1Address(tuple.accountFactory, "accountFactory")
+  const registrationSIPAFactory = optionalL1Address(
+    tuple.registrationSIPAFactory,
+    "registrationSIPAFactory",
+  )
+  let registrationController = optionalL1Address(
+    tuple.registrationController,
+    "registrationController",
+  )
 
   // TEMPORARY — remove once oxide's manifest carries registrationController. Same RPC rule as
   // loadConfig: a non-blank env endpoint wins over the profile's public node. A failed read is
@@ -209,6 +217,7 @@ export async function resolveProfileConfig(
     registry,
     registrationController,
     accountFactory,
+    registrationSIPAFactory,
     ensDomain: tuple.ensDomain?.trim() || undefined,
     withdrawalFee: tuple.bridgeKey === undefined ? undefined : WITHDRAWAL_FEES[tuple.bridgeKey],
     l2Token: tuple.l2Token,

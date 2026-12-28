@@ -42,7 +42,7 @@ describe('encodeDeployAndSweep', () => {
     proofs: '0xabcdef',
   } as const;
 
-  it('starts with the selector that the registration rail names', () => {
+  it('starts with the selector that the sign-up rails name', () => {
     expect(encodeDeployAndSweep(args).slice(0, 10)).toBe(DEPLOY_AND_SWEEP_SELECTOR);
     const item = ISIPAFactoryAbi.find(entry => entry.type === 'function' && entry.name === 'deployAndSweep');
     expect(toFunctionSelector(item as never)).toBe(DEPLOY_AND_SWEEP_SELECTOR);

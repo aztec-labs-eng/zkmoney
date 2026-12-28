@@ -113,6 +113,22 @@ describe("loadConfig — accepted credentials", () => {
   })
 })
 
+describe("loadConfig — deposit receipts", () => {
+  it("opens 20 at once and holds each for two days, unless the env sets another cap or hold", () => {
+    setDevLiveEnv()
+    expect(loadConfig(profileFixture())).toMatchObject({
+      depositReceiptLimit: 20,
+      depositReceiptHoldSeconds: 172_800,
+    })
+    process.env.ACCOUNT_DEPOSIT_RECEIPT_LIMIT = "0"
+    process.env.ACCOUNT_DEPOSIT_RECEIPT_HOLD_SECONDS = "7200"
+    expect(loadConfig(profileFixture())).toMatchObject({
+      depositReceiptLimit: 0,
+      depositReceiptHoldSeconds: 7_200,
+    })
+  })
+})
+
 describe("loadConfig — registration terms", () => {
   it("defaults the earned-tag cap to 0 (disabled), so a tier must opt IN to earned grants", () => {
     setDevLiveEnv()

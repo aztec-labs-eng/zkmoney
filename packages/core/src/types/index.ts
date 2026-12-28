@@ -601,6 +601,7 @@ export type {
   SignedTermsResponse,
   NameHold,
   NameClaimResponse,
+  DepositReceiptResponse,
   DrawnNameResponse,
   NameReservationResponse,
 } from "./registration.js"
