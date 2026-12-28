@@ -9,8 +9,10 @@ import {
   ScreenHeader,
   space,
   Text,
+  TextButton,
   useHaptic,
 } from "@obsidion/mobile-ds"
+import receiveCopy from "@obsidion/wallet-features/receive/ReceiveScreen/ReceiveScreen.copy"
 import { useCopy } from "../../hooks/useCopy"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
@@ -39,11 +41,13 @@ interface Props {
   account: WalletAccount
   /** The amount a request typed into the search asks for. */
   initialAmount?: string
+  /** Opens Split a bill on the amount and note typed, where the build splits bills. */
+  onSplit?(total: string, note: string): void
   onBack(): void
 }
 
 /** The Request link page: a code and a link that ask anyone to pay the account. */
-export function RequestScreen({ engine, account, initialAmount = "", onBack }: Props) {
+export function RequestScreen({ engine, account, initialAmount = "", onSplit, onBack }: Props) {
   const [amount, setAmount] = useState(initialAmount)
   const [note, setNote] = useState("")
   /** The link made last, and the params and attempt it was made for. */
@@ -170,6 +174,15 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
               </Text>
             }
           />
+          {onSplit && (
+            <View style={styles.split}>
+              <TextButton
+                label={receiveCopy.split}
+                tone="link"
+                onPress={() => onSplit(amount, note)}
+              />
+            </View>
+          )}
           <Field
             label={copy.note}
             value={note}
@@ -210,6 +223,7 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
 }
 
 const styles = StyleSheet.create({
+  split: { alignItems: "flex-start" },
   // The buttons sit at the foot of the page, as the redesign's do.
   foot: { flexGrow: 1, justifyContent: "flex-end", gap: space[12] },
   buttons: { flexDirection: "row", gap: space[16] },

@@ -37,7 +37,7 @@ import { UpdateScreen } from "./src/views/UpdateScreen/UpdateScreen"
 
 // The features this build turns on, which `app.config.ts` sets for its variant. Nothing turns one on
 // at run time.
-const { multiPasskey, searchDock } = featuresOf(Constants.expoConfig?.extra)
+const { multiPasskey, searchDock, splitBill } = featuresOf(Constants.expoConfig?.extra)
 
 // One per app: the native module holds the one web view the wallet runs in.
 const engine = createEngineClient(WalletEngine, { multiPasskey })
@@ -192,6 +192,7 @@ function App() {
           checkPace={demo ? undefined : checkPace}
           paymentProgress={paymentProgress}
           searchDock={searchDock}
+          splitBill={splitBill}
           demo={{
             open: () => {
               // The demo serves no link: one the phone opens the app with waits for the wallet.

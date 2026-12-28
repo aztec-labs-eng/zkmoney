@@ -15,8 +15,9 @@ export interface Features {
    */
   searchDock: boolean
   /**
-   * Paying a split link: its pages open the app on Android, and the page reads it. The app reads
-   * nothing of it: a page without it never answers `split`.
+   * Split bills: paying a split link, whose pages open the app on Android and which the page reads,
+   * and splitting a bill as its requester, which Receive and Request link offer. A page without it
+   * never answers `split`.
    */
   splitBill: boolean
 }

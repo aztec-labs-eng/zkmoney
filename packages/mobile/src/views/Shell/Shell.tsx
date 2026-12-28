@@ -52,8 +52,9 @@ import { copy } from "./Shell.copy"
 
 /**
  * A page with its own head, as someone's page, Activity, Request link, Add money, Send, Request
- * money, Contacts, Requests, Settings, Account protection and Notifications have, so the top bar
- * and the tab bar step aside. From iOS 26 the head of a page that scrolls is pinned over the page.
+ * money, Contacts, Requests, Settings, Account protection, Notifications and a split's pages have,
+ * so the top bar and the tab bar step aside. From iOS 26 the head of a page that scrolls is pinned
+ * over the page.
  */
 const bare = (page: Page) =>
   page === "person" ||
@@ -68,7 +69,9 @@ const bare = (page: Page) =>
   page === "contacts" ||
   page === "requests" ||
   page === "settings" ||
-  page === "protection"
+  page === "protection" ||
+  page === "split" ||
+  page === "splitPage"
 
 const NONE: readonly never[] = []
 

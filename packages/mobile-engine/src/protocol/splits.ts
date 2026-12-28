@@ -1,7 +1,8 @@
 /**
  * Splitting a bill as its requester: the split form, a split's page, and the other ways a
  * payer can pay. The page runs the web's flows (wallet-features' `openSplitFlow`,
- * `openSplitPageFlow` and the pay-details saves) and the app draws their state.
+ * `openSplitPageFlow` and the pay-details saves) and the app draws their state
+ * (internal-docs/mobile/README.md, "Splitting a bill").
  */
 
 /** Who a share names: a zk.money @tag, a name a payer picks from the link, or anyone with it. */
