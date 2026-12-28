@@ -46,6 +46,11 @@ export async function announced(
     }),
     "deposit address broadcast",
     { ms: ANNOUNCED_MS },
-  )
+  ).catch((e: unknown) => {
+    // `timeout` reads as a network that didn't answer. Here a payment or a proof can take that long.
+    if (e instanceof WalletError && e.code === "timeout")
+      return new WalletError("deposit.broadcastFailed", e.detail)
+    throw e
+  })
   if (refused) throw refused
 }

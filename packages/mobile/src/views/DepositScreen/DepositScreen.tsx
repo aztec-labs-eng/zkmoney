@@ -26,7 +26,7 @@ import { fill } from "../../logic/fill/fill"
 import { addressParts, depositView } from "../../logic/receive/receive"
 import { copy as receiveCopy } from "../../logic/receive/receive.copy"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
-import { copy as failureCopy, tryAgain } from "../FailureMessage/FailureMessage.copy"
+import { tryAgain } from "../FailureMessage/FailureMessage.copy"
 import { ProgressStep } from "../ProgressStep/ProgressStep"
 import { copy } from "./DepositScreen.copy"
 
@@ -45,13 +45,12 @@ interface Props {
   spoken?: boolean
 }
 
-/** Why no address came, or nothing when the app's own words for its code say it, as for high fees. */
+/** The codes whose own tile fits a deposit address. The other tiles are about a payment. */
+const OWN_TILE = ["sponsorship.feesTooHigh", "sponsorship.paused", "wallet.notReady"]
+
+/** Why no address came, or nothing when the tile for its code says it. */
 const notCreated = ({ code, unreachable }: EngineFailure) =>
-  unreachable || code === "timeout"
-    ? copy.notLoaded
-    : code in failureCopy.byCode
-    ? undefined
-    : copy.notCreated
+  unreachable ? copy.notLoaded : OWN_TILE.includes(code) ? undefined : copy.notCreated
 
 /** Add money's deposit address for one token, and the deposit to it as it arrives. */
 export function DepositScreen({

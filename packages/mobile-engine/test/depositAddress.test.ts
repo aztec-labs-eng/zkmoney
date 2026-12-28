@@ -367,7 +367,7 @@ describe("a deposit address", () => {
     await settle()
     for (const event of [PROVING, SENT]) await store.apply(NEW, event)
     await vi.advanceTimersByTimeAsync(120_000)
-    expect(first).toEqual({ code: "timeout" })
+    expect(first).toEqual({ code: "deposit.broadcastFailed" })
 
     const second = follow(ask())
     await settle()
