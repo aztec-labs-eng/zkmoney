@@ -21,11 +21,6 @@ const SUBMIT_EPOCH_PROOF_GAS_PER_CHECKPOINT = 37_000n;
 /** Gas of a transaction that claims the tip of one withdrawal. */
 const CLAIM_TIP_GAS = 190_000n;
 
-/** Gas of a proof that covers `checkpointCount` checkpoints. */
-export function submitEpochProofGas(checkpointCount: bigint): bigint {
-  return SUBMIT_EPOCH_PROOF_BASE_GAS + SUBMIT_EPOCH_PROOF_GAS_PER_CHECKPOINT * checkpointCount;
-}
-
 export interface ProverTipQuoteInput {
   /** The per-gas price the proof submission and the claim transaction are expected to pay. */
   gasPriceWei: bigint;
@@ -40,5 +35,6 @@ export interface ProverTipQuoteInput {
  * In 18-decimal USD, rounded up, and so in the units of an 18-decimal dollar token.
  */
 export function quoteProverTip({ gasPriceWei, usdPerEth, checkpointCount }: ProverTipQuoteInput): bigint {
-  return weiToUSD((submitEpochProofGas(checkpointCount) + CLAIM_TIP_GAS) * gasPriceWei, usdPerEth);
+  const proofGas = SUBMIT_EPOCH_PROOF_BASE_GAS + SUBMIT_EPOCH_PROOF_GAS_PER_CHECKPOINT * checkpointCount;
+  return weiToUSD((proofGas + CLAIM_TIP_GAS) * gasPriceWei, usdPerEth);
 }

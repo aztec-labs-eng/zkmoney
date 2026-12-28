@@ -289,13 +289,14 @@ export function createL1RpcHandler(
       case "eth_gasPrice":
       case "eth_maxPriorityFeePerGas":
         return quantity(GAS_PRICE)
-      case "eth_feeHistory":
+      case "eth_feeHistory": {
+        const [count, newest] = params.map(Number) as [number, number]
         return {
-          oldestBlock: quantity(BLOCK_NUMBER),
-          baseFeePerGas: [quantity(GAS_PRICE), quantity(GAS_PRICE)],
-          gasUsedRatio: [0.5],
-          reward: [[quantity(GAS_PRICE)]],
+          oldestBlock: quantity(BigInt(newest - count + 1)),
+          baseFeePerGas: Array.from({ length: count + 1 }, () => quantity(GAS_PRICE)),
+          gasUsedRatio: Array.from({ length: count }, () => 0.5),
         }
+      }
       case "eth_estimateGas":
         return quantity(120_000)
       case "eth_getBalance":
