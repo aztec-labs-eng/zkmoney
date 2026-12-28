@@ -19,6 +19,7 @@ import {
   liveStore,
   memoryStore,
   permittedAccount,
+  until,
 } from "@obsidion/front-core"
 import type {
   ConnectedWallet,
@@ -404,31 +405,6 @@ export function openL1Wallet({
       }),
     clients: (chainId, from) => getL1Clients(wagmi, chainId, from),
   }
-}
-
-/** The first defined `pick` of `store`'s values; undefined once `signal` aborts. */
-function until<T, R>(
-  store: ReadonlyStore<T>,
-  pick: (value: T) => R | undefined,
-  signal?: AbortSignal,
-): Promise<R | undefined> {
-  return new Promise((resolve) => {
-    let off = () => {}
-    const end = (value: R | undefined) => {
-      off()
-      signal?.removeEventListener("abort", aborted)
-      resolve(value)
-    }
-    const aborted = () => end(undefined)
-    const check = () => {
-      const picked = pick(store.get())
-      if (picked !== undefined) end(picked)
-    }
-    if (signal?.aborted) return resolve(undefined)
-    signal?.addEventListener("abort", aborted)
-    off = store.subscribe(check)
-    check()
-  })
 }
 
 /**

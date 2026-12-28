@@ -9,10 +9,25 @@ import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { onReported } from "../../../support/errors"
 import type { ErrorModalPayload } from "../../../../src/errors/errorModal"
 import claimCopy from "@obsidion/wallet-features/paylink/ClaimToL1Modal/ClaimToL1Modal.copy"
+import withdrawCopy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
 
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
 import { openTestSession } from "../../../support/session"
-import { pageRoot } from "../../../support/page"
+import { openedTestSession, pageRoot } from "../../../support/page"
+import { testQuery } from "../../../support/query"
+import {
+  createTermsAcceptances,
+  memoryBackend,
+  openDatabase,
+  termsAccepted,
+} from "@obsidion/front-core"
+import { ACROSS_TERMS } from "@obsidion/wallet-features/flows/useAcrossTerms"
+import type {
+  BridgeOutAnswer,
+  BridgeOutAsk,
+  BridgeOutChain,
+  BridgeOutPriced,
+} from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 
 const m = vi.hoisted(() => ({
   confirm: vi.fn(),
@@ -64,6 +79,7 @@ vi.mock("../../../../src/ui/parts/format", () => ({
   shortL1Addr: (v: string) => v,
   usdFigure: (v: string) => v,
   tokenAmount: (v: string) => v,
+  tokenAtomicFloor: (v: bigint) => String(v),
 }))
 const { ClaimToL1Modal } = await import("../../../../src/ui/paylink/ClaimToL1Modal")
 const address = "0x2222222222222222222222222222222222222222"
@@ -238,5 +254,109 @@ describe("external-wallet claim — the direct route's fee", () => {
     // Not a wait any more, and nothing the sheet can price: the CTA stays shut.
     expect(button("Connecting…")).toBeUndefined()
     expect(button("Confirm and claim").disabled).toBe(true)
+  })
+})
+
+describe("external-wallet claim to another network", () => {
+  const BASE = 8453
+  const L2_TOKEN = `0x${"0b".repeat(32)}`
+  const ROUTES: BridgeOutChain[] = [
+    {
+      provider: "across",
+      l2Token: L2_TOKEN,
+      chain: { chainId: BASE, name: "Base", etaMinutes: 2 },
+      tokens: [{ symbol: "USDC", address: `0x${"0b".repeat(20)}` }],
+    },
+  ]
+
+  /**
+   * Across's routes and quotes in place of the page's, 24.5 USDC landing for the 25 claimed, and
+   * an account that accepted no terms.
+   */
+  beforeEach(() => {
+    const session = openedTestSession()!
+    const query = testQuery()
+    Object.defineProperty(session, "termsAcceptances", {
+      configurable: true,
+      value: createTermsAcceptances({ db: openDatabase(memoryBackend()) }),
+    })
+    Object.defineProperty(session, "page", {
+      configurable: true,
+      value: {
+        ...session.page,
+        bridgeOutRoutes: query<[string], BridgeOutChain[]>("bridgeOutRoutes", {
+          load: async () => ROUTES,
+        }),
+        bridgeOutQuote: query<[BridgeOutAsk], BridgeOutAnswer>("bridgeOutQuote", {
+          load: async (ask) => ({
+            quote: {
+              minReceived: 24_500_000n,
+              acrossFee: 300_000n,
+              withdrawalFee: 10n ** 17n,
+              proverTip: ask.proverTip,
+            } as BridgeOutPriced,
+          }),
+          stale: 0,
+        }),
+      },
+    })
+  })
+
+  /** At the review of a claim to Base, its quote read. */
+  async function reviewOnBase() {
+    render()
+    await act(async () => {})
+    const tap = (testId: string) =>
+      act(async () =>
+        container.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)!.click(),
+      )
+    await tap("claim-network")
+    await tap(`picker-${BASE}`)
+    await review()
+    await act(async () => {})
+  }
+  const termsBox = () =>
+    container.querySelector<HTMLInputElement>('[data-testid="across-terms-accept"]')
+  const acrossAccepted = () =>
+    termsAccepted(openedTestSession()!.termsAcceptances.view.get().records, ACROSS_TERMS)
+
+  it("holds Confirm until Across's terms are ticked, and claims through Across once they are", async () => {
+    await reviewOnBase()
+    expect(container.querySelector('[data-testid="across-terms"]')).not.toBeNull()
+    expect(container.querySelector('[role="tooltip"]')?.textContent).toContain(
+      withdrawCopy.review.feeBreakdown.bridge,
+    )
+    expect(button(claimCopy.confirm.claim).disabled).toBe(true)
+    await click(claimCopy.confirm.claim)
+    expect(m.confirm).not.toHaveBeenCalled()
+
+    act(() => termsBox()!.click())
+    expect(button(claimCopy.confirm.claim).disabled).toBe(false)
+    await click(claimCopy.confirm.claim)
+    expect(m.confirm).toHaveBeenCalledTimes(1)
+    expect(m.confirm.mock.calls[0]![0].bridge?.chain.chainId).toBe(BASE)
+    await expect.poll(acrossAccepted).toBe(true)
+  })
+
+  it("asks no more once a claim through Across was confirmed", async () => {
+    await reviewOnBase()
+    act(() => termsBox()!.click())
+    await click(claimCopy.confirm.claim)
+    act(() => root.unmount())
+    root = pageRoot(container)
+    m.confirm.mockClear()
+
+    await reviewOnBase()
+    expect(termsBox()).toBeNull()
+    expect(container.querySelector('[data-testid="across-terms"]')).not.toBeNull()
+    expect(button(claimCopy.confirm.claim).disabled).toBe(false)
+    await click(claimCopy.confirm.claim)
+    expect(m.confirm).toHaveBeenCalledTimes(1)
+  })
+
+  it("asks nothing on a claim to Ethereum", async () => {
+    await review()
+    expect(container.querySelector('[data-testid="across-terms"]')).toBeNull()
+    expect(button(claimCopy.confirm.claim).disabled).toBe(false)
   })
 })

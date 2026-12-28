@@ -453,15 +453,16 @@ describe("a deployment with two bridges", () => {
       stablecoinWithdrawalExecutor: A("5b"),
       stablecoinWithdrawalSubsidy: A("5c"),
     }
-    const doc = sandboxManifest([sandboxDeployment(outputs, META)])
-    const dai = extractPinnedOxideEnvTuple(doc, { portal: L1("1") }).tuple
-    const sky = extractPinnedOxideEnvTuple(doc, { portal: A("51") }).tuple
+    const { bridges } = sandboxDeployment(outputs, META)
+    const [dai] = bridges.filter((bridge) => bridge.portal === L1("1"))
+    const [sky] = bridges.filter((bridge) => bridge.portal === A("51"))
     expect(dai).toMatchObject({
       stablecoinWithdrawalExecutor: A("5b"),
       stablecoinWithdrawalSubsidy: A("5c"),
     })
-    expect(sky.stablecoinWithdrawalExecutor).toBeUndefined()
-    expect(sky.stablecoinWithdrawalSubsidy).toBeUndefined()
+    expect(sky).toBeDefined()
+    expect(sky).not.toHaveProperty("stablecoinWithdrawalExecutor")
+    expect(sky).not.toHaveProperty("stablecoinWithdrawalSubsidy")
   })
 
   it("reads as one Sky escrow holding of the sUSDS bridge, moved to and from the fee token's", () => {

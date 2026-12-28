@@ -53,7 +53,6 @@ const bridge = (key, token, portal, byte) => ({
   portal,
   l2Token: l2(byte),
   plainWithdrawalExecutor: `0x${byte.repeat(20)}`,
-  depositSubsidy: `0x${byte.repeat(19)}d1`,
 })
 
 const twoBridges = () => ({
@@ -86,22 +85,19 @@ test("the pinned deployment lists every bridge of a two-bridge schema 5 manifest
     ],
   )
   assert.equal(pinned.portal, USDC_PORTAL)
-  assert.equal(pinned.tuple.depositSubsidy, `0x${"b2".repeat(19)}d1`)
+  assert.equal(pinned.tuple.plainWithdrawalExecutor, `0x${"b2".repeat(20)}`)
 })
 
-test("a bridge's stablecoin withdrawal executor and subsidy reach its tuple", () => {
+test("a bridge's stablecoin withdrawal executor reaches its tuple", () => {
   const manifest = twoBridges()
   Object.assign(manifest.deployments[0].bridges[0], {
     stablecoinWithdrawalExecutor: `0x${"a1".repeat(19)}e5`,
-    stablecoinWithdrawalSubsidy: `0x${"a1".repeat(19)}55`,
   })
   const dai = pinnedOxideDeployment(manifest, { portal: DAI_PORTAL }).pinned.tuple
   const usdc = pinnedOxideDeployment(manifest, { portal: USDC_PORTAL }).pinned.tuple
 
   assert.equal(dai.stablecoinWithdrawalExecutor, `0x${"a1".repeat(19)}e5`)
-  assert.equal(dai.stablecoinWithdrawalSubsidy, `0x${"a1".repeat(19)}55`)
   assert.equal(usdc.stablecoinWithdrawalExecutor, undefined)
-  assert.equal(usdc.stablecoinWithdrawalSubsidy, undefined)
 })
 
 test("bridges are found by token, by portal, and as the fee token's", () => {
@@ -243,7 +239,7 @@ test("table rows answer by portal, by fee token and by intent", () => {
 
 test("the mainnet tuple read gates the pinned bridge's siblings too", async () => {
   const manifest = twoBridges()
-  delete manifest.deployments[0].bridges[1].plainWithdrawalExecutor
+  manifest.deployments[0].bridges[1].plainWithdrawalExecutor = `0x${"0".repeat(40)}`
 
   await assert.rejects(
     loadOxideManifestTuple({
@@ -254,6 +250,37 @@ test("the mainnet tuple read gates the pinned bridge's siblings too", async () =
       fetchImpl: async () => ({ ok: true, status: 200, json: async () => manifest }),
     }),
     /plainWithdrawalExecutor/,
+  )
+})
+
+test("a bridge lists the withdrawal executors its own past publishes named", () => {
+  const manifest = twoBridges()
+  const executor = (byte) => `0x${byte.repeat(20)}`
+  manifest.deployments[0].revisions = [
+    { updatedAt: "2026-09-01T00:00:00.000Z", nameRegistry: executor("99") },
+    {
+      updatedAt: "2026-09-02T00:00:00.000Z",
+      bridges: [
+        { bridgeId: "brg-dai-v6", stablecoinWithdrawalExecutor: executor("d1") },
+        { bridgeId: "brg-usdc-v6", plainWithdrawalExecutor: executor("d2") },
+      ],
+    },
+    {
+      updatedAt: "2026-09-03T00:00:00.000Z",
+      bridges: [
+        {
+          bridgeId: "brg-dai-v6",
+          plainWithdrawalExecutor: executor("d3"),
+          stablecoinWithdrawalExecutor: executor("00"),
+        },
+      ],
+    },
+  ]
+  const { deployment } = pinnedOxideDeployment(manifest, { portal: DAI_PORTAL })
+
+  assert.deepEqual(
+    deployment.bridges.map((b) => b.tuple.priorWithdrawalExecutors),
+    [[executor("d1"), executor("d3")], [executor("d2")]],
   )
 })
 
@@ -425,9 +452,7 @@ test("the manifest's deployments skip one that fails the mainnet gate when asked
   manifest.deployments.push({
     ...shared,
     label: "v6.0.1",
-    bridges: [
-      { ...bridge("eur", USDC, `0x${"3e".repeat(20)}`, "c3"), plainWithdrawalExecutor: undefined },
-    ],
+    bridges: [{ ...bridge("eur", USDC, `0x${"3e".repeat(20)}`, "c3"), l2Token: l2("00") }],
   })
   const gate = { requireProdSchema: true }
 
@@ -459,4 +484,24 @@ test("the mainnet gate holds a deployment with a forwarding table to a non-zero 
     pinned({ forwardingTable: undefined, resolverOperator: undefined }).resolverOperator,
     undefined,
   )
+})
+
+test("the mainnet gate holds a deployment to an executor that releases each bridge's withdrawals", () => {
+  const load = (features, plainWithdrawalExecutor) => {
+    const manifest = twoBridges()
+    Object.assign(manifest.deployments[0], { features })
+    Object.assign(manifest.deployments[0].bridges[1], { plainWithdrawalExecutor })
+    return pinnedOxideDeployment(manifest, { portal: DAI_PORTAL }, { requireProdSchema: true })
+  }
+  const multistep = {
+    "fea-multistep-v6": {
+      project: "multistep",
+      bridges: {},
+      contracts: { multiStepExecutor: `0x${"e7".repeat(20)}` },
+    },
+  }
+
+  assert.equal(load(multistep, undefined).deployment.bridges.length, 2)
+  assert.equal(load({}, `0x${"9a".repeat(20)}`).deployment.bridges.length, 2)
+  assert.throws(() => load({}, undefined), /no withdrawal executor/)
 })

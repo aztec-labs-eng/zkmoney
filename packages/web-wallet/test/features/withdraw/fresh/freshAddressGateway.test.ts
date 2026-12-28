@@ -1,7 +1,7 @@
 /**
  * The fresh-address withdrawal: one burn whose payout lands the funds as the picked asset and the gas
- * share as ETH, its route floor on top of what the recipient should receive. The stablecoin
- * withdrawal executor swaps the gas share; the ETH route's escrow takes none.
+ * share as ETH, its route floor on top of what the recipient should receive. The deployment's
+ * MultiStepExecutor sells the gas share; the ETH route takes none.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { assignReads, fakeExecutors } from "../../../support/fakeReads"
@@ -9,8 +9,13 @@ import { testPage, testCore, closeTestSession } from "../../../support/page"
 import { openTestSession } from "../../../support/session"
 import type { AccountKit } from "@obsidion/front-core"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
-import { SwapRoute } from "@obsidion/l1-contracts/swap_on_withdraw.js"
-import { stablecoinPayoutMinOut } from "@obsidion/sdk"
+import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
+import {
+  decodeExecutorSwap,
+  decodeSwappedExecutorPayout,
+  gasShareMinOut,
+  stablecoinPayoutMinOut,
+} from "@obsidion/sdk"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
 
 const BURN_TX = `0x${"0b".repeat(32)}` as Hex
@@ -28,6 +33,19 @@ const SWAP_TUPLE = {
   l2Broadcaster: `0x${"1b".repeat(32)}`,
   ...EXECUTORS.tuple,
   l2Token: `0x${"2a".repeat(32)}`,
+  bridgeKey: "dai",
+  feeJar: `0x${"6a".repeat(20)}`,
+}
+// The deployment's MultiStepExecutor, with every adapter a payout calls.
+const EXECUTOR = {
+  id: "fea-multistep-v6",
+  address: getAddress(`0x${"e0".repeat(20)}`),
+  adapters: {
+    makerPsm: getAddress(`0x${"a1".repeat(20)}`),
+    curve: getAddress(`0x${"a2".repeat(20)}`),
+    uniswapV3: getAddress(`0x${"a4".repeat(20)}`),
+    weth: getAddress(`0x${"a5".repeat(20)}`),
+  },
 }
 
 const QUOTE = {
@@ -77,6 +95,7 @@ beforeEach(() => {
     oxideTuple: async () => ({ ...SWAP_TUPLE }),
     currentTxAmountCap: async () => TX_AMOUNT_CAP,
     withdrawalExecutorAt: EXECUTORS.withdrawalExecutorAt,
+    multiStepExecutor: async () => EXECUTOR,
   })
   void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
 })
@@ -85,10 +104,22 @@ const withdrawals = () => openTestSession().withdrawals
 
 type ExitOpts = {
   useRawAmount?: boolean
-  withdrawal: { swap?: { escrowArgs: { route: number; daiForGas: bigint } }; stablecoin?: unknown }
+  withdrawal: {
+    swap?: unknown
+    stablecoin?: unknown
+    multiStep?: { executor: unknown; operation: { userPayload: Buffer } }
+  }
   proverTip?: bigint
 }
 type ExitCall = [{ toString(): string }, string, unknown, ExitOpts]
+
+/** The payout a burn's route runs. */
+const payoutOf = ({ withdrawal }: ExitOpts) =>
+  decodeSwappedExecutorPayout(
+    decodeMultiStepPayload(withdrawal.multiStep!.operation.userPayload),
+    SWAP_TUPLE.feeJar as Address,
+    BURN,
+  )
 
 /** A burn that mines what it was asked to burn. */
 const exitMock = () =>
@@ -132,7 +163,7 @@ beforeEach(async () => {
 })
 
 describe("submitFreshAddressWithdrawal", () => {
-  it("burns once to the address, whose payout swaps the gas share to ETH before its route", async () => {
+  it("burns once to the executor, whose release pays the address the asset and the gas share's ETH", async () => {
     const d = deps()
     const onStage = vi.fn()
     const record = await submitFreshAddressWithdrawal(d, INPUT, onStage)
@@ -148,7 +179,11 @@ describe("submitFreshAddressWithdrawal", () => {
     expect(record.swapEscrow).toBeUndefined()
     expect(record.groupId).toBeUndefined()
     const nonce = record.stablecoinPayout!.nonce
+    const minGasOut = gasShareMinOut(QUOTE.gasOut)
     expect(record.stablecoinPayout).toEqual({
+      executor: EXECUTOR.address,
+      wethAdapter: EXECUTOR.adapters.weth,
+      minGasOut: minGasOut.toString(),
       output: "USDC",
       minOut: stablecoinPayoutMinOut(QUOTE.amountOut).toString(),
       daiForGas: GAS.toString(),
@@ -158,10 +193,14 @@ describe("submitFreshAddressWithdrawal", () => {
     })
     const [[to, amount, , opts]] = exitCalls(d)
     expect(exitCalls(d)).toHaveLength(1)
-    expect(to.toString().toLowerCase()).toBe(RECIPIENT.toLowerCase())
+    expect(to.toString().toLowerCase()).toBe(EXECUTOR.address.toLowerCase())
     expect(amount).toBe(BURN.toString())
     expect(opts.useRawAmount).toBe(true)
-    expect(opts.withdrawal.stablecoin).toMatchObject({ route: "USDC", daiForGas: GAS, nonce })
+    expect(payoutOf(opts)).toMatchObject({
+      recipient: RECIPIENT,
+      output: "USDC",
+      gas: { dai: GAS, minOut: minGasOut },
+    })
   })
 
   it("lands DAI with a gas share as a payout the wallet can recover, with no minimum", async () => {
@@ -177,10 +216,11 @@ describe("submitFreshAddressWithdrawal", () => {
       minOut: "0",
       daiForGas: GAS.toString(),
     })
-    expect(exitCalls(d)[0]![3].withdrawal.stablecoin).toMatchObject({
-      route: "DAI",
+    expect(payoutOf(exitCalls(d)[0]![3])).toMatchObject({
+      recipient: RECIPIENT,
+      output: "DAI",
       minOut: 0n,
-      daiForGas: GAS,
+      gas: { dai: GAS },
     })
   })
 
@@ -192,13 +232,18 @@ describe("submitFreshAddressWithdrawal", () => {
       { ...INPUT, fundsAsset: "ETH", quote },
       vi.fn(),
     )
-    expect(record.swapOutput).toBe("ETH")
+    expect(record).toMatchObject({
+      swapOutput: "ETH",
+      executorSwap: { executor: EXECUTOR.address, wethAdapter: EXECUTOR.adapters.weth },
+    })
     expect(record.swapDaiForGas).toBeUndefined()
     expect(exitCalls(d)[0]![1]).toBe(BURN.toString())
-    expect(exitCalls(d)[0]![3].withdrawal.swap!.escrowArgs).toMatchObject({
-      route: SwapRoute.ETH,
-      daiForGas: 0n,
-    })
+    // The executor's route pays only the fee and the swap: no gas share rides along.
+    const { multiStep } = exitCalls(d)[0]![3].withdrawal
+    expect(multiStep!.executor).toBe(EXECUTOR)
+    expect(
+      decodeExecutorSwap(decodeMultiStepPayload(multiStep!.operation.userPayload)),
+    ).toMatchObject({ recipient: getAddress(INPUT.recipient), wethAdapter: EXECUTOR.adapters.weth })
   })
 
   it("burns DAI with no gas share straight to the address", async () => {
@@ -227,7 +272,7 @@ describe("submitFreshAddressWithdrawal", () => {
     expect(opts.withdrawal.swap).toBeUndefined()
   })
 
-  it("refuses a gas share to an address with code, which the subsidy will not pay, before signing", async () => {
+  it("refuses a gas share to an address with code before signing", async () => {
     getCode.mockResolvedValueOnce("0x6080")
     const d = deps()
     await expect(submitFreshAddressWithdrawal(d, INPUT, vi.fn())).rejects.toMatchObject({

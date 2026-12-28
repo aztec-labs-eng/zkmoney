@@ -84,8 +84,6 @@ export const DEMO_OXIDE_TUPLE: OxideEnvTuple = {
   forwardingTable: "0xf0a2000000000000000000000000000000000fb1",
   sipaResolver: "0x8e50100000000000000000000000000000005e12",
   registry: "0x1e61000000000000000000000000000000015ada",
-  depositSubsidy: "0x5ab500000000000000000000000000000000d1da",
-  withdrawalSubsidy: "0x5ab500000000000000000000000000000000d1db",
   // Every burn settles into it; the withdrawal rails resolve only when it is present.
   plainWithdrawalExecutor: "0xe8ec000000000000000000000000000000000e8c",
   acrossBridgeEscrowFactory: DEMO_ACROSS_ESCROW_FACTORY,

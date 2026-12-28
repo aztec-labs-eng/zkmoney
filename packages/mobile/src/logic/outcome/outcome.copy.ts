@@ -22,7 +22,6 @@ export const copy = {
     title: "Paylink not created",
     tile: "Money not sent",
     failed: "The paylink wasn't created. Your {amount} is still in your Wallet.",
-    /** Proposed: Paper words a closed send's only. */
     closed:
       "zk.money closed before this paylink was created. Your {amount} is still in your Wallet.",
   },
@@ -30,7 +29,6 @@ export const copy = {
     title: "Not withdrawn",
     tile: "Money not withdrawn",
     failed: "This withdrawal didn't go through. Your {amount} is still in your Wallet.",
-    /** Proposed: Paper words a closed send's only. */
     closed:
       "zk.money closed before this withdrawal went out. Your {amount} is still in your Wallet.",
   },
@@ -50,7 +48,7 @@ export const copy = {
     tile: "Cancel didn't go through",
     failed: "The paylink still holds {amount}, and anyone with the link can claim it.",
   },
-  /** A move between the wallet and Savings. Paper draws a move into Savings only. */
+  /** A move between the wallet and Savings. */
   move: {
     title: { in: "Not moved to Savings", out: "Not moved to Wallet" },
     tile: "Money not moved",

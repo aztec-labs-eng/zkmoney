@@ -45,8 +45,11 @@ export function docPages({ faq }: { faq: boolean }): DocPage[] {
     page("send-and-receive", "Send and receive", "Using zk.money"),
     page("withdraw", "Withdraw", "Using zk.money"),
     page("savings", "Savings", "Using zk.money"),
-    page("trust", "Trust model", "About the system"),
+    page("investments", "Investments", "Using zk.money"),
+    page("trust-overview", "Trust", "About the system"),
+    page("trust", "Services and risks", "About the system"),
     page("privacy", "Privacy", "About the system"),
+    page("privacy-hygiene", "Maintaining privacy hygiene", "About the system"),
     page("limits", "Limits", "About the system", { section: "Limits and fees" }),
     page("fees", "Fees", "About the system", { section: "Limits and fees" }),
     page("address-screening", "Address screening", "About the system", {

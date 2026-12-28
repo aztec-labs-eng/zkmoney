@@ -9,10 +9,6 @@ import {
 } from "../fixtures/configProfile.js"
 import { MANIFEST_ENTRY, oxideManifest } from "../fixtures/oxideManifest.js"
 
-// Boot reads the executor's fee off L1; the fixture deployment's executor charges this.
-const boot: typeof resolveBootConfig = (env, deps) =>
-  resolveBootConfig(env, { readWithdrawalFee: async () => 10n ** 17n, ...deps })
-
 const PROFILE_URL = "https://config.example/profiles/staging.json"
 
 const bothDocuments = () =>
@@ -43,7 +39,7 @@ describe("resolveBootConfig", () => {
   it("refuses without CONFIG_PROFILE_URL — there is no other config source, and nothing is fetched", async () => {
     const fetchImpl = vi.fn() as unknown as typeof fetch
 
-    await expect(boot({ ...process.env }, { fetchImpl })).rejects.toThrow(
+    await expect(resolveBootConfig({ ...process.env }, { fetchImpl })).rejects.toThrow(
       /CONFIG_PROFILE_URL is required/,
     )
     expect(fetchImpl).not.toHaveBeenCalled()
@@ -52,7 +48,7 @@ describe("resolveBootConfig", () => {
   it("the expected-id variable alone is not a boot config either", async () => {
     const env = { ...process.env, CONFIG_EXPECTED_PROFILE_ID: "staging-v5" }
 
-    await expect(boot(env, { fetchImpl: bothDocuments() })).rejects.toThrow(
+    await expect(resolveBootConfig(env, { fetchImpl: bothDocuments() })).rejects.toThrow(
       /CONFIG_PROFILE_URL is required/,
     )
   })
@@ -108,7 +104,7 @@ describe("resolveBootConfig — golden ticket", () => {
       l2Token: PINNED_L2_TOKEN,
     })
 
-    const { config, provenance } = await boot(bootEnv({ CONFIG_VERSION: "0.0.1" }), {
+    const { config, provenance } = await resolveBootConfig(bootEnv({ CONFIG_VERSION: "0.0.1" }), {
       fetchImpl: routedFetch({ "config.example": profile, "manifest.example": manifest }),
     })
 
@@ -123,7 +119,7 @@ describe("resolveBootConfig — golden ticket", () => {
   })
 
   it("takes the current version's node and its deployment's token without a pin", async () => {
-    const { config } = await boot(bootEnv(), { fetchImpl: bothDocuments() })
+    const { config } = await resolveBootConfig(bootEnv(), { fetchImpl: bothDocuments() })
 
     expect(config.goldenTicket?.token).toBe(MANIFEST_ENTRY.l2Token)
     expect(config.goldenTicket?.nodeUrl).toBe("https://node.staging.example")
@@ -137,7 +133,7 @@ describe("resolveBootConfig — golden ticket", () => {
   it("sends the node API key only as a credential, never into the boot event", async () => {
     process.env.AZTEC_NODE_API_KEY = "ticket-node-key"
 
-    const { config, provenance } = await boot(bootEnv(), {
+    const { config, provenance } = await resolveBootConfig(bootEnv(), {
       fetchImpl: bothDocuments(),
     })
 
@@ -151,7 +147,7 @@ describe("resolveBootConfig — golden ticket", () => {
     })
 
     await expect(
-      boot(bootEnv(), {
+      resolveBootConfig(bootEnv(), {
         fetchImpl: routedFetch({ "config.example": profile, "manifest.example": oxideManifest() }),
       }),
     ).rejects.toThrow(/paylinkDirect and paylinkEmail in the selected config profile version/)
@@ -161,7 +157,7 @@ describe("resolveBootConfig — golden ticket", () => {
     const manifest = oxideManifest({ entry: { l2Token: `0x${"0".repeat(64)}` } })
 
     await expect(
-      boot(bootEnv(), {
+      resolveBootConfig(bootEnv(), {
         fetchImpl: routedFetch({ "config.example": configProfile(), "manifest.example": manifest }),
       }),
     ).rejects.toThrow(/non-zero 0x 32-byte l2Token in the selected oxide deployment/)
@@ -176,7 +172,7 @@ describe("configResolvedEvent", () => {
       CONFIG_EXPECTED_PROFILE_ID: "staging-v5",
       NETWORK: "testnet",
     }
-    const { config, provenance } = await boot(env, { fetchImpl: bothDocuments() })
+    const { config, provenance } = await resolveBootConfig(env, { fetchImpl: bothDocuments() })
 
     // Assert the SERIALIZED form: a bigint left in place throws here, which is the failure that
     // would otherwise only appear on a deployed tier.

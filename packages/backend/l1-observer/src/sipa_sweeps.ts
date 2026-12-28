@@ -1,7 +1,6 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { createLogger } from '@aztec-labs/foundation/log';
 
-import { DepositSubsidyAbi } from '@obsidion/l1-contracts/abis/DepositSubsidy.js';
 import { ISIPAFactoryAbi } from '@obsidion/l1-contracts/abis/ISIPAFactory.js';
 import { SIPAAbi } from '@obsidion/l1-contracts/abis/SIPA.js';
 import {
@@ -17,7 +16,6 @@ import {
   type SipaDeployCall,
   type SipaSweepTarget,
   decodeSipaSweepOperation,
-  decodeSubsidizedDeployAndSweep,
 } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
 import { type BroadcastL1Operation, L1OperationConditionKind } from '@obsidion/l1-contracts/l1_operation_calldata.js';
 
@@ -69,7 +67,6 @@ export type SipaSweepStatsByLabel = Map<string, SipaSweepStats>;
 interface EntryRef {
   label: string;
   sipaFactories: Address[];
-  depositSubsidy: Address;
   chainId: bigint;
 }
 
@@ -138,7 +135,6 @@ function entryRefOf(deployment: Deployment): EntryRef | undefined {
   return {
     label: deployment.label,
     sipaFactories,
-    depositSubsidy: deployment.depositSubsidy,
     chainId: BigInt(deployment.chainId),
   };
 }
@@ -170,8 +166,7 @@ async function recordOperation(
   if (unfunded === undefined) {
     return;
   }
-  const sweep: SipaSweepTarget | undefined =
-    decodeSipaSweepOperation(operation) ?? (await subsidizedSweep(broadcast.scan, operation));
+  const sweep = decodeSipaSweepOperation(operation);
   if (sweep === undefined) {
     return;
   }
@@ -196,31 +191,6 @@ async function recordOperation(
     depositFee: depositFee.toString(),
     status: unfunded ? 'unfunded' : 'sweepable',
   });
-}
-
-async function subsidizedSweep(scan: Scan, operation: BroadcastL1Operation): Promise<SipaSweepTarget | undefined> {
-  const call = decodeSubsidizedDeployAndSweep(operation);
-  const entry =
-    call && scan.target.entries.find(candidate => sameAddress(candidate.depositSubsidy, call.depositSubsidy));
-  if (call === undefined || entry === undefined) {
-    return undefined;
-  }
-  const args = {
-    intentHash: call.intentHash,
-    recoveryCommitment: call.recoveryCommitment,
-    resweepable: call.resweepable,
-  };
-  const [listed] = await scan.client.readContract({
-    address: call.depositSubsidy,
-    abi: DepositSubsidyAbi,
-    functionName: '$sweepGasCeilings',
-    args: [call.sipaFactory],
-  });
-  if (!listed) {
-    return undefined;
-  }
-  const sipa = await predictSIPA(scan.client, call.sipaFactory, args);
-  return { sipa, token: call.token, deploy: { factory: call.sipaFactory, args } };
 }
 
 function ignoreSweep(broadcast: Broadcast, sweep: SipaSweepTarget, reason: { event: string; why: string }): void {

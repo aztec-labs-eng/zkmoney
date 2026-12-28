@@ -15,7 +15,7 @@ export const MAX_NONCE = 1000000
 export const K1_P_HI = 0xffffffffffffffffffffffffffffffffn
 /** The low 128 bits of the secp256k1 field modulus. */
 export const K1_P_LO = 0xfffffffffffffffffffffffefffffc2fn
-/** The cap on the priority fee a relayer quote or a subsidy pays: 0.1 gwei. */
+/** The cap on the priority fee a relayer quote or the migration subsidy pays: 0.1 gwei. */
 export const MAX_PRIORITY_FEE_WEI = 0x5f5e100n
 /** The fields of a broadcast L1 operation before its calldata. */
 export const L1_OPERATION_METADATA_FIELDS = 6

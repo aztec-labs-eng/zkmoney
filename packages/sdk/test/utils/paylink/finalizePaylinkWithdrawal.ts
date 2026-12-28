@@ -74,8 +74,7 @@ export async function finalizePaylinkWithdrawal(
           ? { burnTxHash, finalizationRequest: source, tipRecipient }
           : { burnTxHash, owner: source, tipRecipient },
       )
-      // The bare estimate leaves the executor's subsidy call short of gas. Buffer it like the
-      // wallet's L1 channel does.
+      // Buffered like the wallet's L1 channel does.
       const estimate = await publicClient.estimateGas({
         account: client.account.address,
         to: call.to,

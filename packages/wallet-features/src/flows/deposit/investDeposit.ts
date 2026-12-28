@@ -5,9 +5,11 @@ import {
   type DepositTokenOption,
   type DepositTokens,
   type InvestLineFigures,
+  type QueryState,
   type SipaDeposit,
   type SpotAsset,
 } from "@obsidion/front-core/headless"
+import type { BridgeInvested } from "./bridgeChains"
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
@@ -45,6 +47,20 @@ export function selectInvestCoins(
     const coin = !delisted && investDepositCoin(tokens, asset)
     return coin && !offered.some((c) => c.symbol === coin.symbol) ? [{ asset, coin }] : []
   })
+}
+
+/**
+ * What a bridge-in lands as in each investing asset, from Add money's investing coins and the
+ * status of the investing assets' read: that status while the read is pending or failed, since
+ * `coins` is then empty whether or not an asset takes ETH. Each coin while the account owes or
+ * claims its name, when `coins` is empty on purpose.
+ */
+export function selectBridgeInvested(
+  coins: readonly InvestCoin[],
+  assets: QueryState<unknown>["status"],
+  settling: boolean,
+): BridgeInvested {
+  return settling || assets === "ready" ? coins.map(({ coin }) => coin) : assets
 }
 
 /** What a deposit address has taken in of an investing asset, in the asset's base units. */

@@ -16,9 +16,9 @@ export const ringStageSheet = styles.sheet
 export interface RingStageBlock {
   key: string
   /** `live`: a blinking blue dot; `done`: a steady green one. */
-  chip?: { text: string; tone: "live" | "done" }
-  title: string
-  line: string
+  chip?: { text: ReactNode; tone: "live" | "done" }
+  title: ReactNode
+  line: ReactNode
   note?: ReactNode
   /** The note as lines, a little apart, in place of `note`. */
   noteLines?: readonly string[]

@@ -1,8 +1,8 @@
 /**
  * The self-finalize exit in the browser: when no relayer has released a proven withdrawal, the user
  * submits its `OxidePortal.withdraw` call themselves. Nobody chooses the payee: the burn named the
- * recipient before it was ever signed. The call names who takes the relayer tip the burn offered,
- * plus the deployment's withdrawal subsidy: the channel's `target`.
+ * recipient before it was ever signed. The call names who takes the relayer tip the burn offered:
+ * the channel's `target`.
  *
  * The sdk owns the calldata (`buildWithdrawFinalizationCall`), from the finalization request the
  * record kept or the burn's recovery events; this file supplies the browser collaborators — the
@@ -221,7 +221,7 @@ export interface SelfFinalizeOptions {
  * Where the finalization is signed, and who takes the relayer tip. No destination is ever asked
  * for: the payee is fixed by the burn. An injected wallet submits and is tipped. The desktop
  * launcher's helper page picks its account only after the calldata is built — the bridge carries a
- * finished transaction and reports back only its hash — so there the tip and the subsidy go to the
+ * finished transaction and reports back only its hash — so there the tip goes to the
  * withdrawal's own recipient instead of the submitter. On a swap the payee is the escrow, not the
  * recipient, and the helper says so rather than naming an address this transaction does not pay.
  */
@@ -269,14 +269,14 @@ export async function selfFinalize(
   const wiring =
     recordWiring(record) ??
     legacyWiring(record, resolveWithdrawalWiring(opts.tuple ?? (await chain.oxideTuple.read())))
-  if (!wiring) throw new WalletError("withdraw.finalizeUnavailable", record.localId)
+  if (!wiring?.executor) throw new WalletError("withdraw.finalizeUnavailable", record.localId)
   if (!canBuildRelease(record)) throw new WalletError("withdraw.linkRelayerOnly", record.localId)
   const ctx = { portal: wiring.portal, l1: publicClient }
   const build =
     (await opts.stubBuilder?.(wiring.portal)) ??
     walletFinalizationBuilder(needWallet(wallet), {
       portal: await chain.portalDomain(wiring.portal).read(),
-      executor: wiring.plainWithdrawalExecutor,
+      executor: wiring.executor,
       l1: publicClient,
       finalizationRequest: record.finalizationRequest,
     })
@@ -294,11 +294,8 @@ export async function selfFinalize(
 function recordWiring(record: WithdrawalRecord): WithdrawalWiring | null {
   const deployment = record.deployment
   if (!deployment?.executor) return null
-  return {
-    portal: deployment.portal,
-    l2Token: deployment.l2Token,
-    plainWithdrawalExecutor: deployment.executor,
-  }
+  const { portal, l2Token, executor } = deployment
+  return { portal, l2Token, executor }
 }
 
 /**

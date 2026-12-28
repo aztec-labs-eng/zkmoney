@@ -6,14 +6,15 @@ import { getAddress, type Hash, type Hex } from "viem"
 import { SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
 import {
   acrossBridgeEscrowArgs,
-  planSwapOnWithdraw,
   predictAcrossBridgeEscrowAddressLocally,
+  predictSwapEscrow,
+  swapRouteForOutput,
   type ScannedWithdrawEvent,
 } from "@obsidion/sdk"
-import type { Holding } from "@obsidion/core/oxide"
 import { createWithdrawals, type Withdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import { isMoveBurn, rebuildWithdrawals } from "../../../src/core/services/bridge/withdrawalRescan"
 import { escrowLeg } from "../../../src/core/services/bridge/escrowLeg"
+import { executorRecoveryNonce } from "../../../src/core/services/bridge/withdrawalPhases"
 import { withdrawalRecipients } from "../../../src/core/services/bridge/withdrawalRecipients"
 import { syncCatchUp } from "../../../src/engine/store/catchUp"
 
@@ -235,30 +236,19 @@ describe("rebuildWithdrawals", () => {
   it("rebuilds a swap record from the escrow args of the burn's memo", async () => {
     const store = await newStore()
     const SWAP_TX = `0x${"44".repeat(32)}` as Hash
-    const plan = planSwapOnWithdraw({
-      swapEscrowFactoryV2: FACTORY,
-      output: "USDC",
-      l1Recipient: RECIPIENT,
-      recovery: RECOVERY,
-      amount: 100n * 10n ** 18n,
-      withdrawalFee: 0n,
-      withdrawalRelayerTip: 0n,
-      proverTip: 0n,
-      relayerTip: 5n * TIP,
-      nonce: NONCE,
-    })
-    const swap = {
-      output: "USDC" as const,
+    const committed = {
       recipient: RECIPIENT,
-      factory: FACTORY,
-      recoveryCommitment: plan.escrowArgs.recoveryCommitment,
+      recoveryCommitment: `0x${"5c".repeat(32)}` as Hex,
       relayerTip: 5n * TIP,
       nonce: NONCE,
       daiForGas: 0n,
       minEthForGas: 0n,
     }
+    const args = { route: swapRouteForOutput("USDC"), ...committed }
+    const escrow = predictSwapEscrow(FACTORY, { layout: "v2", args })
+    const swap = { output: "USDC" as const, factory: FACTORY, ...committed }
     const source = makeSource([
-      { ...EVENTS[0]!, txHash: SWAP_TX, l1Recipient: plan.escrow, proverTip: 0n, swap },
+      { ...EVENTS[0]!, txHash: SWAP_TX, l1Recipient: escrow, proverTip: 0n, swap },
     ])
 
     await rebuildWithdrawals({
@@ -275,24 +265,24 @@ describe("rebuildWithdrawals", () => {
       phase: "l2_mined",
       recipient: RECIPIENT,
       swapOutput: "USDC",
-      swapEscrow: plan.escrow,
+      swapEscrow: escrow,
       swapEscrowFactory: FACTORY,
       swapEscrowLayout: "v2",
       swapNonce: NONCE,
-      swapRecoveryCommitment: plan.escrowArgs.recoveryCommitment,
+      swapRecoveryCommitment: committed.recoveryCommitment,
       swapRelayerTip: (5n * TIP).toString(),
       rebuilt: true,
     })
     expect(withdrawalRecipients(record)).toEqual({
-      release: plan.escrow,
+      release: escrow,
       final: RECIPIENT,
       viaEscrow: true,
     })
     expect(escrowLeg(record)).toMatchObject({
       kind: "swap",
       factory: FACTORY,
-      escrow: plan.escrow,
-      args: { layout: "v2", args: plan.escrowArgs },
+      escrow,
+      args: { layout: "v2", args },
     })
   })
 
@@ -355,6 +345,124 @@ describe("rebuildWithdrawals", () => {
     })
     expect(escrowLeg(record)).toMatchObject({ kind: "bridge", escrow })
   })
+
+  const WETH_ADAPTER = getAddress(`0x${"a5".repeat(20)}`)
+  const executorRoutes: {
+    route: string
+    event: Partial<ScannedWithdrawEvent>
+    expected: object
+    recoveryNonce?: Hex
+  }[] = [
+    {
+      route: "bridge-out",
+      event: {
+        l1Recipient: EXECUTOR,
+        executorBridge: {
+          token: "USDC",
+          chainId: 8453,
+          recipient: RECIPIENT,
+          acrossFee: 300_000n,
+          minReceived: 97_000_000n,
+          refundTo: RECOVERY.account,
+          fee: 10n ** 17n,
+          nonce: NONCE,
+        },
+      },
+      expected: {
+        swapOutput: "USDC",
+        bridgeOut: {
+          chainId: 8453,
+          chainName: "8453",
+          minReceived: "97000000",
+          acrossFee: "300000",
+          relayerTip: TIP.toString(),
+          executor: EXECUTOR,
+          refundTo: RECOVERY.account,
+        },
+      },
+    },
+    {
+      route: "swap to ETH",
+      event: {
+        l1Recipient: EXECUTOR,
+        executorSwap: {
+          recipient: RECIPIENT,
+          minOut: 3n * 10n ** 16n,
+          fee: 10n ** 17n,
+          wethAdapter: WETH_ADAPTER,
+          nonce: NONCE,
+        },
+      },
+      expected: {
+        swapOutput: "ETH",
+        swapRelayerTip: TIP.toString(),
+        executorSwap: {
+          executor: EXECUTOR,
+          nonce: NONCE,
+          minOut: "30000000000000000",
+          wethAdapter: WETH_ADAPTER,
+        },
+      },
+    },
+    {
+      route: "swapped payout",
+      event: {
+        l1Recipient: RECIPIENT,
+        executorSwappedPayout: {
+          recipient: RECIPIENT,
+          fee: 10n ** 17n,
+          output: "USDT",
+          minOut: 90_000_000n,
+          gas: { dai: 5n * 10n ** 18n, minOut: 2n * 10n ** 15n, wethAdapter: WETH_ADAPTER },
+          nonce: NONCE,
+        },
+      },
+      expected: {
+        swapRelayerTip: TIP.toString(),
+        stablecoinPayout: {
+          executor: EXECUTOR,
+          output: "USDT",
+          minOut: "90000000",
+          daiForGas: "5000000000000000000",
+          minGasOut: "2000000000000000",
+          wethAdapter: WETH_ADAPTER,
+          nonce: NONCE,
+        },
+      },
+      recoveryNonce: NONCE,
+    },
+  ]
+  it.each(executorRoutes)(
+    "rebuilds an executor's $route released to the executor, with no escrow leg",
+    async ({ event, expected, recoveryNonce }) => {
+      const store = await newStore()
+      const txHash = `0x${"67".repeat(32)}` as Hash
+      await rebuildWithdrawals({
+        now: () => Date.now(),
+        networkId: "0xnet",
+        source: makeSource([{ ...EVENTS[0]!, txHash, proverTip: 0n, ...event }]),
+        store,
+        tokenSymbol: "DAI",
+        tokenDecimals: 18,
+        deployment: DEPLOYMENT,
+      })
+
+      const record = (await store.byHash(txHash))!
+      expect(record).toMatchObject({
+        recipient: RECIPIENT,
+        relayerTip: "0",
+        deployment: { executor: EXECUTOR },
+        ...expected,
+      })
+      expect(withdrawalRecipients(record)).toEqual({
+        release: EXECUTOR,
+        final: RECIPIENT,
+        viaEscrow: false,
+      })
+      expect(escrowLeg(record)).toBeUndefined()
+      if (recoveryNonce) expect(executorRecoveryNonce(record)).toBe(recoveryNonce)
+    },
+  )
 
   it("rebuilds a Sky move's args, and the move from them", async () => {
     const store = await newStore()
@@ -498,20 +606,8 @@ describe("rebuildWithdrawals", () => {
 })
 
 describe("isMoveBurn", () => {
-  const EXECUTOR = getAddress(`0x${"e7".repeat(20)}`)
-  const holdings = [
-    { rail: "skyEscrow" },
-    { rail: "executor", executor: { address: EXECUTOR } },
-  ] as Holding[]
-
-  it("names a Sky burn by its memo and a vault burn by the move executor it pays", () => {
-    const plain = { executor: getAddress(`0x${"aa".repeat(20)}`) }
-    expect(isMoveBurn(plain, holdings)).toBe(false)
-    expect(isMoveBurn({ ...plain, sky: {} as never }, holdings)).toBe(true)
-    expect(isMoveBurn({ executor: EXECUTOR.toLowerCase() as Hex }, holdings)).toBe(true)
-    // The executor of a deployment with no vault is no move's.
-    expect(isMoveBurn({ executor: EXECUTOR }, holdings.slice(0, 1))).toBe(false)
-    // A burn the scan read as an unwrap pays the same executor, and is a withdrawal.
-    expect(isMoveBurn({ executor: EXECUTOR, executorUnwrap: {} as never }, holdings)).toBe(false)
+  it("names a Sky burn by its memo", () => {
+    expect(isMoveBurn({})).toBe(false)
+    expect(isMoveBurn({ sky: {} as never })).toBe(true)
   })
 })

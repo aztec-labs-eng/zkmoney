@@ -8,16 +8,15 @@ import { TxHash } from "@aztec-labs/stdlib/tx"
 import type { SkyEscrowHolding } from "@obsidion/core/oxide"
 import {
   createWithdrawals,
+  executorRoutes,
   memoryBackend,
   memoryStore,
   openDatabase,
   savingsHoldings,
-  skyEscrowRoutes,
 } from "@obsidion/front-core/headless"
-import { readPortalDeposits, registerBroadcaster } from "@obsidion/sdk"
+import { readPortalDeposits } from "@obsidion/sdk"
 import { depositThroughPortal } from "@obsidion/sdk/test"
-import { MockSUsdsAbi } from "@obsidion/l1-contracts/abis/MockSUsds.js"
-import { createWalletClient, http, parseAbi, type Address, type Hex } from "viem"
+import { createWalletClient, erc4626Abi, http, parseAbi, type Address, type Hex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { afterAll, beforeAll, beforeEach, describe } from "vitest"
@@ -60,8 +59,8 @@ const served = await readServed(PROFILE_URL)
 const sky = served.holdings.holdings.filter((h): h is SkyEscrowHolding => h.rail === "skyEscrow")
 const holding = savingsHoldings(served.holdings, served.listed).find(
   (h): h is SkyEscrowHolding => h.rail === "skyEscrow",
-)
-if (!holding) throw new Error(`the sandbox at ${PROFILE_URL} serves no Sky escrow holding`)
+)?.executorView
+if (!holding) throw new Error(`the sandbox at ${PROFILE_URL} serves no Sky holding on the executor`)
 
 const stateDir = mkdtempSync(join(tmpdir(), "holdings-contract-"))
 const env = { stateDir, served }
@@ -92,31 +91,21 @@ async function mintShares(key: Hex, vault: Address, shares: bigint) {
   const { l1, l1RpcUrl } = account()
   const owner = privateKeyToAccount(key)
   const sender = createWalletClient({ account: owner, chain: foundry, transport: http(l1RpcUrl) })
-  const read = { address: vault, abi: MockSUsdsAbi } as const
-  const usds = await l1.readContract({ ...read, functionName: "USDS" })
-  // One unit over what the shares redeem for: the deposit rounds its shares down.
-  const redeemed = await l1.readContract({
-    ...read,
-    functionName: "convertToAssets",
-    args: [shares],
-  })
-  const assets = redeemed + 1n
+  const read = { address: vault, abi: erc4626Abi } as const
+  const usds = await l1.readContract({ ...read, functionName: "asset" })
+  // Headroom over the quote: the share price rises by the block the mint lands in.
+  const quoted = await l1.readContract({ ...read, functionName: "previewMint", args: [shares] })
+  const assets = quoted + quoted / 1000n + 1n
   const token = { address: usds, abi: erc20Abi } as const
   for (const hash of [
     await sender.writeContract({ ...token, functionName: "mint", args: [owner.address, assets] }),
     await sender.writeContract({ ...token, functionName: "approve", args: [vault, assets] }),
-    await sender.writeContract({ ...read, functionName: "deposit", args: [assets, owner.address] }),
+    await sender.writeContract({ ...read, functionName: "mint", args: [shares, owner.address] }),
   ])
     await l1.waitForTransactionReceipt({ hash })
 }
 
-const routes = () => {
-  const { l1, wallet } = account()
-  return skyEscrowRoutes({
-    l1,
-    broadcaster: (address) => registerBroadcaster(wallet, wallet.contractService, address),
-  })
-}
+const routes = () => executorRoutes({ l1: account().l1, eth: { chainId: BigInt(foundry.id) } })
 
 beforeAll(async () => {
   await createAccount(env, ALIAS)
@@ -146,7 +135,7 @@ describe("nodeAccount keeps the MovesAccount contract", () => {
       nodeAccount({
         opened: account(),
         sky,
-        vaults: [],
+        vaults: [holding],
         withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()), now: Date.now }),
         live: memoryStore<ReadonlySet<string>>(new Set()),
         now: Date.now,

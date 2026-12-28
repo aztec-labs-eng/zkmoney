@@ -11,6 +11,7 @@ import {
   l1Transport,
   loadDepositTokens,
   readSipaDeployed,
+  readSipaTokenFunding,
   recordedSweepRow,
   selfSweepDeposit,
   sipaAddressFromArgs,
@@ -33,7 +34,6 @@ import {
 import {
   readDepositSIPAImplementation,
   sipaRowKey,
-  readSipaFundingStatus,
   readSipaPortalTerms,
   SipaRouteMissingError,
 } from "@obsidion/sdk"
@@ -163,11 +163,12 @@ export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Pr
     implementation,
     txAmountCap: cap,
     readDeployed: (sipa) => readSipaDeployed(publicClient, sipa),
-    // A swapped token's balance is measured against its row token's fee.
+    // A swapped token's balance is measured against its row token's fee; ether with the row token it is forwarded with.
     readFunding: (sipa, token) =>
-      readSipaFundingStatus(publicClient, {
+      readSipaTokenFunding(publicClient, {
         sipa,
         token,
+        settlesIn: row.rowToken,
         fee: terms.depositFee,
         txAmountCap: cap,
         balanceScale: row.balanceScale,

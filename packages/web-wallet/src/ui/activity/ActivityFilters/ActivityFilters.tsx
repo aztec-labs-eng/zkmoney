@@ -60,6 +60,8 @@ export interface ActivityFiltersProps {
   vaults: readonly { id: string; name: string }[]
   /** The account has Savings to filter by. */
   savings: boolean
+  /** The account has Investments to filter by. */
+  investments: boolean
   today: CalendarDay
   onApply: () => void
   titleId: string
@@ -74,6 +76,7 @@ export function ActivityFilters({
   onChange,
   vaults,
   savings,
+  investments,
   today,
   onApply,
   titleId,
@@ -144,12 +147,18 @@ export function ActivityFilters({
       action={{ label: copy.reset, onClick: () => onChange({ filters: NO_FILTERS }) }}
       footer={<PrimaryGradientButton title={copy.showResults} onClick={onApply} />}
     >
-      {savings && (
+      {(savings || investments) && (
         <FilterSection label={copy.account.label}>
           <FilterChips<ActivityAccount>
             variant="outline"
             allowDeselect
-            options={(["wallet", "savings"] as const).map((value) => ({
+            options={(
+              [
+                "wallet",
+                ...(savings ? ["savings" as const] : []),
+                ...(investments ? ["investments" as const] : []),
+              ] satisfies ActivityAccount[]
+            ).map((value) => ({
               value,
               label: copy.account[value],
             }))}

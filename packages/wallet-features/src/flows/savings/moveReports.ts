@@ -1,9 +1,11 @@
 /** Analytics a session owes from its Savings moves: one event per landed move of this device. */
+import type { DeploymentHoldings } from "@obsidion/core/oxide"
 import {
   task,
   type MoveRecord,
   type MoveStore,
   type PlatformTelemetry,
+  type QueryEntry,
   type Task,
 } from "@obsidion/front-core/headless"
 
@@ -14,8 +16,8 @@ import {
 export const SAVINGS_MOVE_COMPLETED = "savings_move_completed"
 
 /** Sky's savings under one name, since its feature id differs per deployment; a vault by its id. */
-const vaultOf = (move: Pick<MoveRecord, "rail" | "holdingId">) =>
-  move.rail === "skyEscrow" ? "sky" : move.holdingId
+const vaultOf = (move: Pick<MoveRecord, "holdingId">, sky: ReadonlySet<string>) =>
+  sky.has(move.holdingId) ? "sky" : move.holdingId
 
 /**
  * The moves in `records` that this device built, holding their quote, and that landed at or after
@@ -39,10 +41,12 @@ const landedMoves = (records: readonly MoveRecord[], since: number) =>
  */
 export function moveReports({
   moves,
+  holdings,
   telemetry,
   now,
 }: {
   moves: Pick<MoveStore, "view">
+  holdings: Pick<QueryEntry<DeploymentHoldings>, "read">
   telemetry: Pick<PlatformTelemetry, "event">
   now: () => number
 }): Task {
@@ -53,10 +57,16 @@ export function moveReports({
     on: { view: moves.view },
     every: "once",
     run: async ({ view: { records } }) => {
-      for (const move of landedMoves(records, since)) {
-        if (reported.has(move.id)) continue
+      const landed = landedMoves(records, since).filter((move) => !reported.has(move.id))
+      if (landed.length === 0) return
+      const deployed = (await holdings.read()).holdings
+      const sky = new Set(deployed.filter((h) => h.rail === "skyEscrow").map((h) => h.id))
+      for (const move of landed) {
         reported.add(move.id)
-        telemetry.event(SAVINGS_MOVE_COMPLETED, { direction: move.direction, vault: vaultOf(move) })
+        telemetry.event(SAVINGS_MOVE_COMPLETED, {
+          direction: move.direction,
+          vault: vaultOf(move, sky),
+        })
       }
     },
   })

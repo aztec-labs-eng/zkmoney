@@ -111,11 +111,7 @@ export const CLAIM_FPC_GAS_TABLE: Record<string, ClaimFpcMeasuredTx> = /* TABLE_
     daGas: 3744,
     l2Gas: 812526,
   },
-  "sponsor[paylink_direct.claim_with_withdrawal,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_2k,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]": {
-    daGas: 4416,
-    l2Gas: 867263,
-  },
-  "sponsor[paylink_direct.claim_with_withdrawal,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_4k,oxide_token.publish_da]": {
+  "sponsor[paylink_direct.claim_with_withdrawal,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_4k,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]": {
     daGas: 7872,
     l2Gas: 1001688,
   },

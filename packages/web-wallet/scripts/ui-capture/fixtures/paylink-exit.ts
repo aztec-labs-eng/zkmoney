@@ -1,4 +1,5 @@
 import * as actual from "@obsidion/wallet-features/flows/paylink/paylinkExit"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { formatUnits } from "viem"
 import { demoEscrowAmount } from "../../../src/dev/demoFixtures"
 import { DEMO_WITHDRAWAL_FEE } from "../../../src/dev/fakeL1Rpc"
@@ -20,7 +21,10 @@ export const cashOutLink: typeof actual.cashOutLink = async (...args) => {
   if (!verdict.compliant) throw new Error("This address cannot receive withdrawals")
   // The link's whole escrow is burned; the recipient is paid what the fees leave.
   const gross = demoEscrowAmount(fragment)
-  const amount = formatUnits(actual.cashOutNet(gross, DEMO_WITHDRAWAL_FEE), TOKEN_INFO.decimals)
+  const amount = formatUnits(
+    actual.cashOutNet(gross, DEMO_WITHDRAWAL_FEE, WITHDRAW_RELAYER_TIP),
+    TOKEN_INFO.decimals,
+  )
   const identity = actual.linkWithdrawalIdentity(fragment)
   return captureWithdrawal(
     deps.session,

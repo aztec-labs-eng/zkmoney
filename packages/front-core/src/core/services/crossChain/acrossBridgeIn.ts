@@ -225,7 +225,9 @@ function depositOf(call: AcrossTx): AcrossDeposit {
 
 /**
  * That the deposit lands at least `landing` of the request's output token with the recipient:
- * directly, or through the MulticallHandler and a message that {@link checkMessage} passes.
+ * directly, or through the MulticallHandler and a message that {@link checkMessage} passes. Native
+ * ether out is filled as `filledAs`, its wrapped token, and only directly: the SpokePool unwraps
+ * it for a recipient with no code, and hands a contract the wrapped token.
  */
 function checkDelivery(
   deposit: AcrossDeposit,
@@ -233,8 +235,11 @@ function checkDelivery(
   handler: Address | undefined,
   landing: bigint,
 ) {
-  if (!names(deposit.outputToken, request.outputToken)) refuse("outputToken", "lands another token")
+  const native = isAddressEqual(request.outputToken, zeroAddress)
+  const filled = native ? request.filledAs : request.outputToken
+  if (!filled || !names(deposit.outputToken, filled)) refuse("outputToken", "lands another token")
   if (deposit.outputAmount < landing) refuse("outputAmount", "lands less than quoted")
+  if (native && deposit.message !== "0x") refuse("message", "sends native ether through a contract")
   if (deposit.message === "0x") {
     if (!names(deposit.recipient, request.recipient)) refuse("recipient", "pays someone else")
     return

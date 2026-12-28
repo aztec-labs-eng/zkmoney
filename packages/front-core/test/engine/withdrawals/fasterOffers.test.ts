@@ -43,7 +43,6 @@ const tipQuote = (proverTip: bigint): ProverTipQuote => ({
   proverTip,
   gasPriceWei: 10n ** 9n,
   usdPerEth: 2_500n * 10n ** 8n,
-  subsidy: 0n,
 })
 const quotes =
   (seconds: number, tip = TIP, pastTipCutoff = false) =>

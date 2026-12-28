@@ -7,7 +7,6 @@ const PORTAL = "0x1111111111111111111111111111111111111111"
 const TOKEN = "0x2222222222222222222222222222222222222222"
 const L2_TOKEN = "0x3333333333333333333333333333333333333333333333333333333333333333"
 const EXECUTOR = "0x4444444444444444444444444444444444444444"
-const WITHDRAWAL_SUBSIDY = "0x6666666666666666666666666666666666666666"
 
 function makeTuple(overrides: Partial<OxideEnvTuple> = {}): OxideEnvTuple {
   return {
@@ -22,8 +21,6 @@ function makeTuple(overrides: Partial<OxideEnvTuple> = {}): OxideEnvTuple {
     pcr0: "00",
     rollupVersion: "3",
     plainWithdrawalExecutor: EXECUTOR,
-    depositSubsidy: "0x5555555555555555555555555555555555555555",
-    withdrawalSubsidy: WITHDRAWAL_SUBSIDY,
     ...overrides,
   }
 }
@@ -33,7 +30,7 @@ describe("resolveWithdrawalWiring", () => {
     expect(resolveWithdrawalWiring(makeTuple())).toEqual({
       portal: PORTAL,
       l2Token: L2_TOKEN,
-      plainWithdrawalExecutor: EXECUTOR,
+      executor: EXECUTOR,
     })
   })
 
@@ -41,8 +38,12 @@ describe("resolveWithdrawalWiring", () => {
     expect(resolveWithdrawalWiring(makeTuple({ portal: "" }))).toBeNull()
   })
 
-  it("returns null when the plain withdrawal executor is absent", () => {
-    expect(resolveWithdrawalWiring(makeTuple({ plainWithdrawalExecutor: undefined }))).toBeNull()
+  it("wires a deployment without a plain withdrawal executor", () => {
+    expect(resolveWithdrawalWiring(makeTuple({ plainWithdrawalExecutor: undefined }))).toEqual({
+      portal: PORTAL,
+      l2Token: L2_TOKEN,
+      executor: undefined,
+    })
   })
 
   it("returns null when the l2Token is absent", () => {

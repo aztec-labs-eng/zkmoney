@@ -45,6 +45,10 @@
       "path": "/dev/mock/deposit/bridge-review"
     },
     {
+      "action": "check",
+      "testId": "across-terms-accept"
+    },
+    {
       "action": "waitFor",
       "selector": "[data-testid=\"bridge-in-send\"]:not([disabled])"
     },

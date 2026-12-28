@@ -93,15 +93,25 @@ export function assetFigure(
   symbol: string,
   places: { min?: number; max?: number } = {},
 ): string {
+  return `${assetAmount(units, decimals, symbol, places)} ${symbol}`
+}
+
+/** {@link assetFigure} without the symbol: `0.04213`. */
+export function assetAmount(
+  units: bigint,
+  decimals: number,
+  symbol: string,
+  places: { min?: number; max?: number } = {},
+): string {
   const most = Math.min(places.max ?? displayDecimals(symbol), decimals)
   const scale = 10n ** BigInt(most)
   const shown = units / 10n ** BigInt(decimals - most)
-  if (units > 0n && shown === 0n) return `<0.${"1".padStart(most, "0")} ${symbol}`
+  if (units > 0n && shown === 0n) return `<0.${"1".padStart(most, "0")}`
   const fraction = String(shown % scale)
     .padStart(most, "0")
     .replace(/0+$/, "")
     .padEnd(Math.min(places.min ?? 0, most), "0")
-  return `${shown / scale}${fraction ? `.${fraction}` : ""} ${symbol}`
+  return `${shown / scale}${fraction ? `.${fraction}` : ""}`
 }
 
 /** What a bridge token is shown as: its label, else its symbol. */

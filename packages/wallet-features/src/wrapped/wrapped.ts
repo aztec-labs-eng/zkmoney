@@ -1,3 +1,5 @@
+import copy from "./wrapped.copy"
+
 /** A year-end Wrapped video: until when the Accounts pill offers it, and what it plays and shares. */
 export interface WrappedCampaign {
   /** When the pill stops showing, in ms since the epoch. */
@@ -8,7 +10,7 @@ export interface WrappedCampaign {
   posterUrl: string
   /** Seconds into the video of the frame a player that opens paused shows. */
   stillAt: number
-  /** The page a shared post links to. */
+  /** The page or X post a shared post links to. */
   shareUrl: string
 }
 
@@ -21,9 +23,15 @@ export const selectWrappedShown = (
   { now, dismissed, noticeShown }: { now: number; dismissed: boolean; noticeShown: boolean },
 ): boolean => campaign.videoUrl !== "" && now < campaign.endsAt && !dismissed && !noticeShown
 
-/** X's post composer, filled with `text` and the campaign's page; the person edits it before posting. */
-export const wrappedPostUrl = (campaign: WrappedCampaign, text: string): string =>
-  `https://x.com/intent/post?${new URLSearchParams({ text, url: campaign.shareUrl })}`
+/**
+ * X's post composer, filled with the post, the person's invite link when they have one, and the
+ * campaign's page. A post URL there makes X show the post as a quote. The person edits it before
+ * posting.
+ */
+export const wrappedPostUrl = (campaign: WrappedCampaign, invite: string | undefined): string => {
+  const text = invite ? `${copy.post}\n\n${invite}` : copy.post
+  return `https://x.com/intent/post?${new URLSearchParams({ text, url: campaign.shareUrl })}`
+}
 
 /** The points in the video `wrapped_watched` reports, in percent of its length. */
 export const WATCHED_DEPTHS = ["25", "50", "75", "100"] as const

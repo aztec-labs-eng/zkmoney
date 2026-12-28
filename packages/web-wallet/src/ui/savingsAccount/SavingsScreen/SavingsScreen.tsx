@@ -37,6 +37,7 @@ import { holdingSync } from "@obsidion/wallet-features/flows/savings/holdingSync
 import { MoveFundsSheet } from "../../savings/MoveFundsSheet/MoveFundsSheet"
 import {
   moveInLine,
+  moveLine,
   selectHoldingRows,
   selectVaultSwappable,
   type HoldingRowView,
@@ -196,8 +197,10 @@ function Savings() {
     selectVaultSwappable(savings, targets),
   )
   const rows = selectHoldingRows(savings, page.config.holdingCopy, feed.arriving.vaultSwapping)
-  // A move in needs a vault the profile still lists; with none, only a move out can go.
+  // A move in needs a vault the profile still lists; with none, only a move out can go. Neither goes
+  // through a vault the executor cannot move.
   const canAdd = savingsOffered && (savings.lines.length === 0 || moveInLine(savings) !== undefined)
+  const canMoveOut = savings.lines.length === 0 || moveLine(savings, "out") !== undefined
   const [sheet, setSheet] = useState<Sheet | null>(null)
   const phone = usePhoneLayout()
   const openMove = (direction: MoveDirection) => guard("savings", () => setSheet(direction))
@@ -222,11 +225,15 @@ function Savings() {
       : []),
     // Shown and enabled with nothing held too, as Wallet's Withdraw at a zero balance: its sheet
     // opens with nothing available, and Review stays off.
-    {
-      title: vaultSwappable ? copy.actions.moveFunds : copy.actions.moveOut,
-      icon: phone ? "arrow-up-right-bold" : "arrow-up-right",
-      onClick: () => openMove("out"),
-    },
+    ...(canMoveOut
+      ? [
+          {
+            title: vaultSwappable ? copy.actions.moveFunds : copy.actions.moveOut,
+            icon: phone ? "arrow-up-right-bold" : "arrow-up-right",
+            onClick: () => openMove("out"),
+          },
+        ]
+      : []),
   ]
 
   return (

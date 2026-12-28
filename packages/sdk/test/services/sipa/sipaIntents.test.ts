@@ -1,80 +1,30 @@
-/** The factory, the table and the subsidy as the wallet reads them for a sweep route. */
+/** The SIPA factory's implementations as the wallet reads them. */
 import { describe, expect, it, vi } from "vitest"
-import { ForwardingTableAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
-import {
-  ContractFunctionRevertedError,
-  createPublicClient,
-  custom,
-  type Address,
-  type PublicClient,
-} from "viem"
-import {
-  readBlessedImplementations,
-  readDepositSubsidyConfig,
-  readSweepRouteLiveness,
-} from "../../../src/services/sipa/sipaIntents.js"
+import { createPublicClient, custom, type Address, type PublicClient } from "viem"
+import { readBlessedImplementations } from "../../../src/services/sipa/sipaIntents.js"
 import { getLogs, type LogFilter } from "../../utils/memoryLogs.js"
 
 const addr = (tag: string) => `0x${tag.padStart(40, "0")}` as Address
 const FACTORY = addr("fac")
-const TABLE = addr("7ab1e")
-const TOKEN = addr("70")
-const SUBSIDY = addr("5b5")
-const PORTAL = addr("90")
-const BENEFICIARY = addr("be")
 const IMPL = addr("1491")
 const OLD_IMPL = addr("1490")
 const DEPOSIT_IMPL = addr("de90")
 const ZERO = addr("")
-const TIP = 5n * 10n ** 17n
-const ONE_ETH = 10n ** 18n
 const INTENT_SET = { sipaFactory: FACTORY }
-
-type Config = [bigint, bigint, bigint]
-const CONFIG: Config = [TIP, 10_000n * ONE_ETH, ONE_ETH]
-const ROW: [Address, Address, bigint, bigint] = [PORTAL, BENEFICIARY, 0n, TIP]
-const ROUTE = {
-  forwardingTable: TABLE,
-  token: TOKEN,
-  depositSubsidy: SUBSIDY,
-  intent: SipaIntent.AddPasskey,
-  rowKey: FACTORY,
-}
 
 function fakeClient(
   opts: {
-    row?: [Address, Address, bigint, bigint] | null
-    config?: Config
-    balance?: bigint
     implementation?: Address
     logs?: { implementation: Address; intent: number }[]
   } = {},
 ) {
-  const {
-    row = ROW,
-    config = CONFIG,
-    balance = 50n * ONE_ETH,
-    implementation = IMPL,
-    logs = [],
-  } = opts
+  const { implementation = IMPL, logs = [] } = opts
   return {
     readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
-      switch (functionName) {
-        case "rowFor":
-          if (!row)
-            throw new ContractFunctionRevertedError({ abi: ForwardingTableAbi, functionName })
-          return row
-        case "$depositConfig":
-          return config
-        case "balanceOf":
-          return balance
-        case "implementationFor":
-        case "IMPLEMENTATION":
-          return implementation
-        default:
-          throw new Error(`unexpected read ${functionName}`)
-      }
+      if (functionName === "implementationFor" || functionName === "IMPLEMENTATION")
+        return implementation
+      throw new Error(`unexpected read ${functionName}`)
     }),
     getBlockNumber: vi.fn(async () => 100n),
     getContractEvents: vi.fn<(request: object) => Promise<{ args: unknown }[]>>(async () =>
@@ -84,42 +34,6 @@ function fakeClient(
 }
 
 const client = (fake: ReturnType<typeof fakeClient>) => fake as unknown as PublicClient
-
-describe("readSweepRouteLiveness", () => {
-  it("names the first reason a deposit route is dead", async () => {
-    const dead = async (fake: ReturnType<typeof fakeClient>) => {
-      const liveness = await readSweepRouteLiveness(client(fake), {
-        ...ROUTE,
-        intent: SipaIntent.Deposit,
-      })
-      return liveness.live ? "live" : liveness.reason
-    }
-    expect(await dead(fakeClient({ row: null, balance: 0n }))).toBe(
-      "the forwarding table has no row for the token and intent",
-    )
-    expect(await dead(fakeClient({ config: [0n, 0n, ONE_ETH] }))).toBe(
-      "the subsidy pays no relayer profit",
-    )
-    expect(
-      await dead(fakeClient({ row: [PORTAL, BENEFICIARY, 0n, 0n], config: [TIP, 0n, ONE_ETH] })),
-    ).toBe("the row's tip is zero, so the subsidy pays no relayer profit")
-    expect(await dead(fakeClient({ config: [TIP, 0n, ONE_ETH], balance: 0n }))).toBe(
-      "the subsidy's cap is zero",
-    )
-    expect(await dead(fakeClient({ balance: 0n }))).toBe("the subsidy holds none of the token")
-  })
-
-  it("gates an add-passkey route on its row and tip alone: the subsidy pays nothing for it", async () => {
-    const unfunded = fakeClient({ config: [0n, 0n, ONE_ETH], balance: 0n })
-    expect(await readSweepRouteLiveness(client(unfunded), ROUTE)).toMatchObject({ live: true })
-
-    const untipped = fakeClient({ row: [PORTAL, BENEFICIARY, 0n, 0n] })
-    expect(await readSweepRouteLiveness(client(untipped), ROUTE)).toEqual({
-      live: false,
-      reason: "the row's tip is zero, so no relayer is paid",
-    })
-  })
-})
 
 describe("readBlessedImplementations", () => {
   const logs = [
@@ -221,16 +135,6 @@ describe("readBlessedImplementations", () => {
       await expect(
         read({ code: 3, message: "execution reverted" }, SipaIntent.Registration),
       ).rejects.toThrow()
-    })
-  })
-})
-
-describe("readDepositSubsidyConfig", () => {
-  it("names the subsidy's tuple", async () => {
-    expect(await readDepositSubsidyConfig(client(fakeClient()), SUBSIDY)).toEqual({
-      targetRelayerProfit: TIP,
-      maxSubsidyPerOperation: 10_000n * ONE_ETH,
-      minCreditedAmount: ONE_ETH,
     })
   })
 })

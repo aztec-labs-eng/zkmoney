@@ -8,7 +8,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import type { SipaDeposit, SIPASweep } from "../engine/deposits/sipaDeposits"
 import { depositTokenRoutes } from "./depositTokenRoutes"
-import type { SipaFundingToken } from "./sipaFunding"
+import { isNativeEth, type SipaFundingToken } from "./sipaFunding"
 import { sipaIntentName, sipaRecordIntent } from "./sipaRoute"
 
 /** A forwarding-table row as the deposit sync reads it: where its sweeps land and what they credit. */
@@ -90,6 +90,16 @@ export function sipaRowByFunding(
       sameAddress(row.token.address, token) ||
       row.swapped.some((t) => sameAddress(t.address, token)),
   )
+}
+
+/**
+ * The tokens a sweep on `row` may name, in the order a sweep tries them: ether first, since its
+ * sweep wraps it and forwards the row's whole balance, any of the row's token beside it included.
+ * Then the row's token and its other swap inputs.
+ */
+export function sipaRowSweepTokens(row: SipaRow): SipaFundingToken[] {
+  const ether = row.swapped.filter((token) => isNativeEth(token.address))
+  return [...ether, row.token, ...row.swapped.filter((token) => !isNativeEth(token.address))]
 }
 
 /** The tokens a SIPA of `rows` may be funded with, each row's token then its swap inputs, once each. */

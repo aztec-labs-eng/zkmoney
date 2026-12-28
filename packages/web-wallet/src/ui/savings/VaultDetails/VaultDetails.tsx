@@ -6,7 +6,7 @@ import { SheetHeader } from "../../parts/SheetHeader/SheetHeader"
 import { useSession } from "../../../session/session"
 import { HoldingLineRow } from "../HoldingLineRow/HoldingLineRow"
 import { holdingSync } from "@obsidion/wallet-features/flows/savings/holdingSync"
-import { moveNowEta, selectHoldingRows, selectVaultSwappable } from "@obsidion/front-core"
+import { moveLine, moveNowEta, selectHoldingRows, selectVaultSwappable } from "@obsidion/front-core"
 import type { HoldingWords } from "../../../config/env"
 import { etaPhrase } from "@obsidion/wallet-features/savings/savingsEta"
 import { useSavingsMoveTiming } from "@obsidion/wallet-features/flows/savings/useSavingsMoveTiming"
@@ -53,6 +53,8 @@ export function VaultDetails({
     (r) => r.id === holdingId,
   )
   if (!row) return null
+  const takesIn = moveLine(savings, "in", holdingId) !== undefined
+  const takesOut = moveLine(savings, "out", holdingId) !== undefined
   const eta = timing && moveNowEta(timing, now)
   const line = (
     <HoldingLineRow row={row} hidden={hidden} sync={holdingSync(savings, holdingId, balance)} />
@@ -76,7 +78,7 @@ export function VaultDetails({
         line
       )}
       <div className={styles.actions} data-testid="vault-details">
-        {!row.exitOnly && (
+        {takesIn && (
           <PrimaryGradientButton
             title={copy.add}
             testId="vault-details-add"
@@ -84,14 +86,16 @@ export function VaultDetails({
             style={{ height: 48 }}
           />
         )}
-        <PrimaryGradientButton
-          title={vaultSwappable ? copy.move : copy.out}
-          buttonStyle="secondary"
-          testId="vault-details-out"
-          isDisabled={!row.held}
-          onClick={onMoveOut}
-          style={{ height: 48 }}
-        />
+        {takesOut && (
+          <PrimaryGradientButton
+            title={vaultSwappable ? copy.move : copy.out}
+            buttonStyle="secondary"
+            testId="vault-details-out"
+            isDisabled={!row.held}
+            onClick={onMoveOut}
+            style={{ height: 48 }}
+          />
+        )}
       </div>
     </Modal>
   )

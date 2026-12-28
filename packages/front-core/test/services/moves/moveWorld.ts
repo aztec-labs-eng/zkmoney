@@ -1,7 +1,7 @@
 // One account's moves over one fake L1: the real stores on a memory database, the fake ports, and
 // the service and passes built over them. A second device shares the L1 and the account's burns.
 import type { ExecutorHolding } from "@obsidion/core/oxide"
-import type { Address } from "viem"
+import { bytesToHex, type Address } from "viem"
 import { vi } from "vitest"
 import { executorRoutes } from "../../../src/core/services/moves/executorRoutes"
 import { openMoves } from "../../../src/core/services/moves/openMoves"
@@ -12,50 +12,62 @@ import {
   type BoundRail,
   type MovePorts,
   type MoveRoutes,
-  type MovesAccount,
 } from "../../../src/core/services/moves/types"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/memoryBackend"
 import { createMoveStore } from "../../../src/engine/moves/moves"
-import type { MoveRecord } from "../../../src/engine/moves/moveTransition"
+import type { MoveDirection, MoveQuote, MoveRecord } from "../../../src/engine/moves/moveTransition"
 import { fixed } from "../../../src/engine/runtime/service"
 import { memoryStore } from "../../../src/engine/store/store"
-import { createWithdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import {
+  createWithdrawals,
+  newWithdrawalLocalId,
+} from "../../../src/engine/withdrawals/withdrawals"
+import {
+  COMMITMENT,
   DAI_PORTAL,
+  ESCROW_TIPS,
   FEED,
   fakeAccount,
   fakeEscrowRoutes,
   fakeL1,
   frontAccount,
+  MAIN_EXECUTOR,
+  RELEASE_TIP,
+  SKY_EXECUTOR,
+  SKY_FACTORY,
   SKY_HOLDING,
   SKY_VIEW,
   VAULT_HOLDING,
+  type FakeAccount,
   type FakeEscrowHolding,
-  type FakeEscrowQuote,
   type FakeEscrowRoute,
   type FakeL1,
 } from "./fixtures"
 import { sides } from "./moveRoutesContract"
 
-type EscrowRoutes = MoveRoutes<FakeEscrowHolding, FakeEscrowRoute, FakeEscrowQuote>
+type EscrowRoutes = MoveRoutes<FakeEscrowHolding, FakeEscrowRoute, MoveQuote>
+type VaultRoutes = ReturnType<typeof executorRoutes>
 
 export const L1_START = { number: 7n, timeMs: 1_700_000_000_000 }
 
 export interface WorldOptions {
   l1?: FakeL1
   /** The account's L2 side, shared by a second device. */
-  account?: MovesAccount
+  account?: FakeAccount
   /** What the account holds, by portal; 1,000 DAI base units by default. */
   balances?: Record<Address, bigint>
   burns?: "sent" | "refused" | "failed" | "inFlight"
   /** Wraps the escrow port, to count or hide its reads. */
   routes?: (routes: EscrowRoutes) => EscrowRoutes
+  /** Wraps the executor port, as `routes` wraps the escrow port. */
+  vaultRoutes?: (routes: VaultRoutes) => VaultRoutes
   /** The holdings the wallet lists; the rail's holding by default. */
   listed?: readonly string[]
   /**
-   * The rail the world moves on: Sky's escrows by default, or a vault's multi-step executor. `both`
-   * binds the two, the executor swapping Sky's holding as `SKY_VIEW`.
+   * The rail the world moves on: Sky's escrows by default, whose moves `olderSkyMove` seeds, or a
+   * vault's multi-step executor. `both` binds the two, Sky's escrows first and the executor with
+   * Sky's holding as `SKY_VIEW`.
    */
   rail?: "skyEscrow" | "executor" | "both"
   /** Binds no rail until `bind()`, as a wallet does for a rail it learns to bind later. */
@@ -86,14 +98,14 @@ export async function moveWorld(opts: WorldOptions = {}) {
   const vaults = opts.vaults ?? [VAULT_HOLDING]
   const both = opts.rail === "both"
   const listedIds = (ids: string[]) => new Set(opts.listed ?? ids)
+  // The fake account claims only the deposits whose commitment the fake L1 stubbed.
+  const vault: VaultRoutes = {
+    ...executorRoutes({ l1: l1.client, eth: { feed: FEED } }),
+    commitment: async (secret, recipient) => l1.commitment(secret, recipient),
+  }
   const executorRail = bindRail({
-    // The fake account claims only the deposits whose commitment the fake L1 stubbed.
-    routes: {
-      ...executorRoutes({ l1: l1.client, eth: { feed: FEED } }),
-      commitment: async (secret, recipient) => l1.commitment(secret, recipient),
-    },
-    holdings: vaults,
-    ...(both ? { vaultSwapOnly: [SKY_VIEW] } : {}),
+    routes: opts.vaultRoutes ? opts.vaultRoutes(vault) : vault,
+    holdings: both ? [...vaults, SKY_VIEW] : vaults,
     listed: listedIds([...(both ? [SKY_HOLDING.id] : []), ...vaults.map((h) => h.id)]),
   })
   const escrowRail = bindRail({
@@ -101,6 +113,7 @@ export async function moveWorld(opts: WorldOptions = {}) {
     holdings: [SKY_HOLDING],
     listed: listedIds([SKY_HOLDING.id, ...(both ? vaults.map((h) => h.id) : [])]),
   })
+  // Escrow first, so the tests check that the rail that starts moves, not bind order, picks it.
   const bound =
     opts.rail === "executor" ? [executorRail] : both ? [escrowRail, executorRail] : [escrowRail]
   const rails = memoryStore<readonly BoundRail[]>(opts.unbound ? [] : bound)
@@ -148,14 +161,107 @@ export async function moveWorld(opts: WorldOptions = {}) {
 export type MoveWorld = Awaited<ReturnType<typeof moveWorld>>
 
 /**
- * A move into Savings this tab confirmed a minute after it took over, whose burn waits behind a
+ * A Sky escrow move an older build started: its record built and its burn mined, as that build's
+ * `add` or `withdraw` left it. Its escrow is `l1.escrowFor(nonce)`.
+ */
+export async function olderSkyMove(
+  world: Pick<MoveWorld, "l1" | "account" | "moves" | "withdrawals" | "clock">,
+  direction: MoveDirection = "in",
+  amount = 100n,
+): Promise<MoveRecord> {
+  const { l1, account, moves, withdrawals } = world
+  const nonce = bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
+  const salts = account.salts(nonce, "skyEscrow")
+  const recipientCommitment = await l1.commitment(salts.recipient, account.address)
+  const tip = ESCROW_TIPS[direction]
+  const escrow = { factory: SKY_FACTORY, address: l1.escrowFor(nonce), tip }
+  const withdrawalFee = direction === "in" ? l1.withdrawalFee : 0n
+  const relayerTip = RELEASE_TIP + tip
+  const routed = amount - withdrawalFee - relayerTip
+  const quote = {
+    routed,
+    relayerTip,
+    withdrawalFee,
+    conversionOut: routed,
+    conversionMinOut: routed,
+    expectedOut: routed,
+    minOut: routed - routed / 100n,
+  }
+  const startTime = world.clock.now
+  const id = newWithdrawalLocalId(startTime)
+  const { source } = sides(SKY_HOLDING, direction)
+  await moves.apply(id, {
+    type: "built",
+    record: {
+      rail: "skyEscrow",
+      escrow,
+      id,
+      holdingId: SKY_HOLDING.id,
+      direction,
+      amount,
+      nonce,
+      recipientCommitment,
+      quote,
+      scanFrom: await l1.head(),
+      startTime,
+      withdrawalLocalId: id,
+    },
+  })
+  await withdrawals.create({
+    localId: id,
+    networkId: "sandbox",
+    recipient: escrow.address,
+    recipientProvenance: "saved-recipient",
+    amount: String(amount),
+    tokenSymbol: "DAI",
+    tokenDecimals: 18,
+    phase: "submitting",
+    startTime,
+    skyMove: {
+      direction,
+      factory: SKY_FACTORY,
+      recipientCommitment,
+      recoveryCommitment: COMMITMENT,
+      relayerTip: tip.toString(),
+      nonce,
+    },
+  })
+  const burn = account.olderSkyBurn({
+    source,
+    amount,
+    escrow,
+    nonce,
+    recipientCommitment,
+    executor: direction === "in" ? MAIN_EXECUTOR : SKY_EXECUTOR,
+  })
+  await withdrawals.apply(id, {
+    type: "mined",
+    l2TxHash: burn.txHash,
+    blockNumber: burn.blockNumber,
+  })
+  const fields = { phase: "finalizing_l1" as const, withdrawalId: burn.withdrawalId }
+  await withdrawals.apply(id, { type: "patch", fields })
+  const mined = await moves.apply(id, { type: "burnMined" })
+  if (!mined) throw new Error(`move ${id} did not take its burn`)
+  return mined
+}
+
+/** What `heldMove` moves in: all the account's DAI, enough to cover the executor's tips. */
+export const HELD_AMOUNT = 1_000n * 10n ** 18n
+
+/**
+ * A move into a vault this tab confirmed a minute after it took over, whose burn waits behind a
  * background proof until `free` runs. `adding` is the confirm's flow.
  */
 export async function heldMove() {
   let free!: () => void
-  const world = await moveWorld({ held: new Promise<void>((done) => (free = done)) })
+  const world = await moveWorld({
+    rail: "executor",
+    balances: { [DAI_PORTAL]: HELD_AMOUNT },
+    held: new Promise<void>((done) => (free = done)),
+  })
   world.clock.now += 60_000
-  const adding = world.service.add(SKY_HOLDING.id, 100n, "op-1")
+  const adding = world.service.add(VAULT_HOLDING.id, HELD_AMOUNT, "op-1")
   const move = await vi.waitFor(async () => {
     const [saved] = await world.moves.open()
     if (!saved) throw new Error("the move is not saved yet")
@@ -202,13 +308,8 @@ export async function releaseMove(
  */
 export async function strangerRun(world: Pick<MoveWorld, "l1">, move: MoveRecord, amount: bigint) {
   if (move.rail !== "skyEscrow") throw new Error("the fake runs escrows only")
-  const { escrow, recipientCommitment } = move
   const portal = sides(SKY_HOLDING, move.direction).destination.portal as Address
-  return world.l1.run(
-    { rail: "skyEscrow", escrow, target: escrow.address, withdrawal: {}, releaseTip: 0n },
-    amount,
-    { portal, recipientCommitment },
-  )
+  return world.l1.run(move, amount, { portal, recipientCommitment: move.recipientCommitment })
 }
 
 /**
@@ -228,12 +329,11 @@ export async function runRoute(
   if (!world.l1.spentOn(source.portal as Address, withdrawalId))
     await world.l1.release(source.portal as Address, withdrawalId)
   for (let i = 0; i < gap; i++) await world.l1.mine()
-  const { escrow, recipientCommitment } = move
-  const ran = await world.l1.run(
-    { rail: "skyEscrow", escrow, target: escrow.address, withdrawal: {}, releaseTip: 0n },
-    assets,
-    { portal: destination.portal as Address, recipientCommitment, amount: deposit },
-  )
+  const ran = await world.l1.run(move, assets, {
+    portal: destination.portal as Address,
+    recipientCommitment: move.recipientCommitment,
+    amount: deposit,
+  })
   const { txHash, blockNumber } = ran
   return { ran, made: { txHash, blockNumber, deposit: ran.deposit } }
 }

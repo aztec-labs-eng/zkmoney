@@ -39,8 +39,9 @@ under the subtitle, such as a "3 pending" `PillButton`. `external` swaps the che
 external-link mark, for a row that opens a page outside the wallet.
 
 `density="compact"` on the `MenuList` is the settings list: 64px rows, a 32px disc on
-`--surface-icon` like every row's glyph disc, a 14px medium title that wraps rather than ending in an ellipsis, a 12px subtitle,
-and a 14px value in the secondary color that ends in an ellipsis when it runs out of room.
+`--surface-icon` like every row's glyph disc, a 14px medium title that wraps rather than ending in
+an ellipsis, a 12px subtitle, and a 14px value in the secondary color that ends in an ellipsis when
+it runs out of room.
 
 `tight` sets the gaps of the Activity page's entry cards: 14px from the icon to the labels and 12px
 before the value and the chevron, in place of 16px. Other lists keep the default.
@@ -48,10 +49,11 @@ before the value and the chevron, in place of 16px. Other lists keep the default
 `wrap` lets the title and subtitle run onto more lines, for a row whose subtitle is a sentence that
 must be read whole, as the Contacts entry for requests from people not in your contacts.
 
-`titleBadge` puts a small chip beside the title, as "Not in your contacts". `stack` moves the value
-and control under the labels at or below `--breakpoint-compact` (960px), across the row's full
-width, as a request's amount with its Decline and View (Figma 2637:51110): beside a side navigation
-the title, its badge, the value and two buttons no longer fit on one line.
+`titleBadge` puts a small chip beside the title: a string as "Not in your contacts", or a node such
+as a "New" `ComingSoonPill`. `stack` moves the value and control under the labels at or below
+`--breakpoint-compact` (960px), across the row's full width, as a request's amount with its Decline
+and View (Figma 2637:51110): beside a side navigation the title, its badge, the value and two
+buttons no longer fit on one line.
 
 Use it for Portfolio's accounts, Payments' verbs, the Contacts lists and the Settings sections.
 Without `wrap`, on a phone the title and subtitle end in an ellipsis rather than wrapping. For a

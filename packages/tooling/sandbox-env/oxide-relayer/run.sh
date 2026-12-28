@@ -1,12 +1,10 @@
 #!/usr/bin/env bash
 # Runs the relayer (@obsidion/oxide-relayer, packages/backend/oxide-relayer) against the local SANDBOX only. It
-# submits broadcast L1 operations, which release L2->L1 withdrawals through the portal, or through the stablecoin
-# withdrawal subsidy to the portal. The resolver service sweeps SIPA deposits. This script is sandbox tooling and has
-# no production path.
+# submits broadcast L1 operations, which release L2->L1 withdrawals through the portal. The resolver service sweeps
+# SIPA deposits. This script is sandbox tooling and has no production path.
 #
 # Withdrawals ride --allow-unprofitable: the relayer EOA (a local anvil key)
-# absorbs the finalization gas, so only the stablecoin withdrawal subsidy, which the
-# sandbox deploy funds, pays the relayer.
+# absorbs the gas that a tip does not cover.
 #
 # It runs the workspace package's build: run `pnpm build:backend` first. Its state databases live in ./state
 # (gitignored).
@@ -108,8 +106,8 @@ DEPLOYMENT_TAG="$(echo "$L2_TOKEN" | cut -c3-10 | tr '[:upper:]' '[:lower:]')"
 echo "== manifest: $ENV_REGISTRY_URL (portal $PORTAL) =="
 echo "== state db tag: $DEPLOYMENT_TAG =="
 
-# The sandbox deploys the manifest entry's subsidy contracts unfunded, so --allow-unprofitable
-# lets the relayer sweep deposits and release withdrawals at its own gas cost.
+# --allow-unprofitable lets the relayer sweep deposits and release withdrawals whose tip does not
+# cover the gas.
 #
 # The flag also removes the floor for l1-operations, and there it is currently HARMFUL: the
 # submitter accepts a zero-payout quote, so it fires the escrow `deploy` while the withdrawal is

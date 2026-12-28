@@ -3,7 +3,7 @@
  * fee, what arrives, the limit and balance checks, the speed's tip and the plan it submits.
  */
 import type { Address } from "viem"
-import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   NOMINAL_USD_VALUATION,
   decimalPlaces,
@@ -443,10 +443,11 @@ export function selectWithdrawQuote(
   /** A gas chip fits when From, its gas and what the gas adds to the fee fit in the balance. */
   const chipFits = (gas: bigint) => (fundsAtomic ?? 0n) + gas + topUp <= asks.balanceAtomic
 
+  // The tip is inside the fee, so Ethereum never refuses Fast; a bridge needs it under the amount.
   const covers = coversFastTip(
     onL1,
     fundsAtomic,
-    bridgeQuote && bridgeQuote.withdrawalFee + WITHDRAW_RELAYER_TIP,
+    bridgeQuote && bridgeQuote.withdrawalFee + bridgeQuote.withdrawalRelayerTip,
     offer?.proverTip,
   )
   // A blocked Faster falls back to Standard.

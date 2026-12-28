@@ -35,8 +35,12 @@ import { sipaIntentName, type SipaRecordRoute } from "./sipaRoute"
  */
 const TERMS_RETRY_MS = 15_000
 
-/** How a failed read of the Invest assets backs off, so Total value comes back after an RPC blip. */
-const SPOT_ASSETS_RETRY = { baseMs: 1_000, maxMs: 30_000 }
+/**
+ * How a failed read of the investing assets backs off, so Total value and the Wallet and Investments
+ * lists come back after an RPC blip. Five failed reads in a row, about 15 seconds, end the retries,
+ * and the views show the failure with a way to read again.
+ */
+const SPOT_RETRY = { baseMs: 1_000, maxMs: 8_000, tries: 5 }
 
 /** A holding's price, with the holding. */
 export type SavingsPrice = HoldingPrice & { holding: Holding }
@@ -171,6 +175,7 @@ export function createChainReads(
       const { deployment: read } = await deployment.read(signal)
       return deploymentSpotHoldings(read, config.portals?.invest, config.portals?.savings).holdings
     },
+    retry: SPOT_RETRY,
   })()
   const spotAssets = query<[], readonly SpotAsset[]>("spotAssets", {
     load: async (signal) =>
@@ -183,7 +188,7 @@ export function createChainReads(
           return { ...holding, decimals, txAmountCap }
         }),
       ),
-    retry: SPOT_ASSETS_RETRY,
+    retry: SPOT_RETRY,
   })()
   const holdingPrice = holdingPrices(query, client, now)
   const savingsPrices = query<[], readonly SavingsPriceRead[]>("savingsPrices", {

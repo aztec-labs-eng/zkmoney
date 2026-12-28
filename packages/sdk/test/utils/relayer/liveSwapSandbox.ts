@@ -1,7 +1,6 @@
 /** Read-only L1 assertions shared by the SDK and browser relayer tests. */
 import { createPublicClient, http, erc20Abi, type Address } from "viem"
 import { foundry } from "viem/chains"
-import { SwapEscrowAbi, SwapEscrowFactoryAbi } from "@obsidion/l1-contracts/swap_on_withdraw.js"
 import { extractPinnedOxideEnvTuple, oxideManifestEntries } from "@obsidion/core/oxide"
 
 export async function liveSwapSandbox() {
@@ -28,18 +27,6 @@ export async function liveSwapSandbox() {
     token: tuple.token as Address,
     broadcaster: tuple.l2Broadcaster,
   }
-  const factory = tuple.swapEscrowFactoryV2 as Address
-  if (!factory) throw new Error("Sandbox manifest has no swap escrow factory")
-  const implementation = (await client.readContract({
-    address: factory,
-    abi: SwapEscrowFactoryAbi,
-    functionName: "IMPLEMENTATION",
-  })) as Address
-  const usdc = (await client.readContract({
-    address: implementation,
-    abi: SwapEscrowAbi,
-    functionName: "USDC",
-  })) as Address
   const balance = (token: Address, holder: Address) =>
     client.readContract({
       address: token,
@@ -47,5 +34,5 @@ export async function liveSwapSandbox() {
       functionName: "balanceOf",
       args: [holder],
     })
-  return { tuple, ...addresses, client, factory, usdc, balance }
+  return { tuple, ...addresses, client, balance }
 }

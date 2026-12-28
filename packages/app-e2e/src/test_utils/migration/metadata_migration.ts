@@ -543,7 +543,6 @@ export class MetadataMigrationHarness {
         depositSIPAFactory: this.sipaFactories.depositSIPAFactory,
         accountMetadataRegistry: destinationRegistry,
         broadcaster: this.broadcaster.address.toString(),
-        depositSubsidy: destination.depositSubsidyAddress.toString(),
         operationExecutor: executor.toString(),
       }),
       config: {

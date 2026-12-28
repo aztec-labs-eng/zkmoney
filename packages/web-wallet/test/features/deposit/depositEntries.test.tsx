@@ -142,6 +142,7 @@ describe("the ways into the deposit, over an unfunded registration", () => {
       inputDecimals: 6,
       outputSymbol: "USDC",
       outputDecimals: 6,
+      outputToken: `0x${"c1".repeat(20)}`,
       quote: {
         txs: [{ to: L1_CONTACT as Address, data: "0x" as Hex, value: 0n }],
         inputAmount: 1n,

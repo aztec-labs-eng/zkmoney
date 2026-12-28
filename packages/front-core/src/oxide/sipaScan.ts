@@ -78,6 +78,7 @@ import {
   sipaRowByL2Token,
   sipaRowCredit,
   sipaRowFundingTokens,
+  sipaRowSweepTokens,
   sipaSweepRow,
   type SipaRow,
 } from "./sipaRows"
@@ -1719,7 +1720,7 @@ async function scanOne(due: DueScan): Promise<void> {
       const read = terms[i]
       const fee = bigMax(read?.status === "fulfilled" ? read.value.fee : 0n, registrationFee)
       const txAmountCap = read?.status === "fulfilled" ? read.value.cap : 0n
-      return [row.token, ...row.swapped].map((token) => ({
+      return sipaRowSweepTokens(row).map((token) => ({
         token,
         settlesIn: row.token,
         fee,

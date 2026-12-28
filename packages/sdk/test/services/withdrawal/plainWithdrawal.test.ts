@@ -19,7 +19,6 @@ const tuple = {
   token: `0x${"33".repeat(20)}`,
   plainWithdrawalExecutor: `0x${"44".repeat(20)}`,
   l2Broadcaster: AztecAddress.fromBigIntUnsafe(11n).toString(),
-  swapEscrowFactoryV2: `0x${"55".repeat(20)}`,
 } as OxideEnvTuple
 const wallet = { pxe: {}, node: {} } as never
 const service = { oxideTuple: async () => null, getArtifactForInstance: async () => ({}) } as never
@@ -44,13 +43,16 @@ describe("planPayout", () => {
     await expect(
       planPayout(wallet, service, AztecAddress.fromBigIntUnsafe(12n), burn, options),
     ).rejects.toThrow("differs from its source deployment")
-    for (const missing of ["plainWithdrawalExecutor", "l2Broadcaster"] as const) {
+    for (const [missing, refusal] of [
+      ["plainWithdrawalExecutor", "no plain withdrawal executor"],
+      ["l2Broadcaster", "no broadcaster"],
+    ] as const) {
       await expect(
         planPayout(wallet, service, token, burn, {
           ...options,
           tuple: { ...tuple, [missing]: undefined },
         }),
-      ).rejects.toThrow("no plain withdrawal executor or broadcaster")
+      ).rejects.toThrow(refusal)
     }
   })
 })

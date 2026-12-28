@@ -90,7 +90,7 @@ export type BurnFinalizationSource =
 export type WithdrawFinalizationArgs = BurnFinalizationSource & {
   /** L2 burn tx hash. Everything else re-derives from it and the finalization data. */
   burnTxHash: Hex
-  /** Who the executor pays the burn's relayer tip and the subsidy to. */
+  /** Who the executor pays the burn's relayer tip to. */
   tipRecipient: Hex
 }
 

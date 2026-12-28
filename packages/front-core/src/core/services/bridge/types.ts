@@ -153,7 +153,10 @@ export interface WithdrawalRecord {
    */
   swapEscrowFactory?: Address
 
-  /** DAI tip the escrow pays the relayer that runs the swap (bigint serialized as string). */
+  /**
+   * DAI tip the escrow, or a swapping release on the `MultiStepExecutor`, pays the relayer that runs
+   * the swap (bigint serialized as string).
+   */
   swapRelayerTip?: string
 
   /**
@@ -184,16 +187,23 @@ export interface WithdrawalRecord {
   }
 
   /**
-   * A payout the stablecoin withdrawal executor swaps at release: the burn pays `recipient`, and the executor swaps
-   * `daiForGas` to ETH, then the rest into `output`. A swap that cannot pay `minOut` reverts the release, and the
-   * payout's recovery account can then `recover` it as DAI. `receivedAmount` counts `output`.
+   * A payout swapped at release: the executor sells `daiForGas` for ETH and swaps the rest into `output`, both for
+   * `recipient`. A swap that cannot pay `minOut` reverts the release, and the payout's recovery account can then
+   * `recover` it as DAI. `receivedAmount` counts `output`.
    */
   stablecoinPayout?: {
+    /** The deployment's `MultiStepExecutor`, which the burn pays. Absent on a payout the stablecoin withdrawal executor
+     *  runs. */
+    executor?: Address
     output: "DAI" | "USDC" | "USDT"
     /** The least the recipient gets, in `output`'s units (bigint as string); 0 for DAI. */
     minOut: string
     /** DAI the executor swaps to ETH for gas (bigint as string). Absent without a gas share. */
     daiForGas?: string
+    /** The least ETH `daiForGas` pays on the `MultiStepExecutor`, wei (bigint as string). */
+    minGasOut?: string
+    /** The `MultiStepExecutor` adapter whose WETH unwrap counts the ETH the release paid. Absent without a gas share. */
+    wethAdapter?: Address
     /** What the payout's recovery salt derives from. */
     nonce: Hex
     /** What the quote at confirm expected, in `output`'s units (bigint as string); absent on a rebuilt record. */
@@ -201,10 +211,25 @@ export interface WithdrawalRecord {
     /** The ETH the quote at confirm expected for gas, wei (bigint as string). */
     estimatedGasOut?: string
     /** The ETH the release bought for gas, wei (bigint as string). "0" when the pool was off the price feed and the
-     *  executor left the DAI in `output`. Absent until the release is read. */
+     *  stablecoin withdrawal executor left the DAI in `output`. Absent until the release is read. */
     gasDelivered?: string
   }
 
+  /**
+   * A withdrawal as ETH on the deployment's `MultiStepExecutor`: the burn pays `executor`, whose
+   * release buys USDC through the PSM, swaps it to WETH and unwraps it to `recipient`. A swap below
+   * `minOut` reverts the release, and the recovery account can then `recover` the DAI.
+   * `receivedAmount` counts the ETH, wei.
+   */
+  executorSwap?: {
+    executor: Address
+    /** What the recovery salt derives from. */
+    nonce: Hex
+    /** The least ETH the recipient gets, wei (bigint as string). */
+    minOut: string
+    /** The adapter that unwraps the WETH: its WETH `Withdrawal` log counts the ETH the release paid. */
+    wethAdapter: Address
+  }
   /**
    * A withdrawal of wrapped ether as ETH on the deployment's `MultiStepExecutor`: the burn pays
    * `executor`, whose release unwraps what the tips leave and pays it to `recipient`. A recipient
@@ -225,26 +250,12 @@ export interface WithdrawalRecord {
   }
 
   /**
-   * A bridge-out: the burn pays `swapEscrow`, an Across escrow from `swapEscrowFactory`, which swaps
-   * the DAI into `swapOutput` and deposits it to Across for `recipient` on `chainId`.
+   * A bridge-out: the burn pays the DAI into `swapOutput`, deposited to Across for `recipient` on
+   * `chainId`. With `executor`, the burn pays the deployment's `MultiStepExecutor`, whose release
+   * converts and deposits. Without it, the burn pays `swapEscrow`, an Across escrow from
+   * `swapEscrowFactory`, which a later L1 tx runs.
    */
-  bridgeOut?: {
-    /** The bridge that carries it. */
-    provider: BridgeOutProviderId
-    chainId: number
-    chainName: string
-    /** Output-token units the recipient receives at the swap floor (bigint as string). */
-    minReceived: string
-    /** Input-token units Across keeps (bigint as string). */
-    acrossFee: string
-    nonce: Hex
-    recoveryCommitment: Hex
-    relayerTip: string
-    /** The Across fill on `chainId`, once it lands. */
-    fillTxHash?: Hex
-    /** Output-token units the fill paid the recipient (bigint as string), once read. */
-    filledAmount?: string
-  }
+  bridgeOut?: BridgeOutRecord
 
   /** L1 tx of the escrow execution that paid the recipient (set at `done` on a swap). */
   swapExecuteTxHash?: Hex
@@ -336,10 +347,10 @@ export interface WithdrawalRecord {
   returned?: string
 
   /**
-   * Relayer tip the burn's user payload offered, raw token units. The plain withdrawal executor
-   * pays it out of what the portal releases after the prover tip. Stamped with
-   * the rest of the mined burn data. Absent where the writer did not record it, which leaves the
-   * amount breakdown unrenderable rather than guessed.
+   * Relayer tip the burn's user payload offered, raw token units. The burn's executor pays it out of
+   * what the portal releases after the prover tip. Zero where the release pays `swapRelayerTip` or
+   * `bridgeOut.relayerTip` instead. Stamped with the rest of the mined burn data. Absent where the
+   * writer did not record it, which leaves the amount breakdown unrenderable rather than guessed.
    */
   relayerTip?: string
 
@@ -422,6 +433,47 @@ export interface WithdrawalRecord {
    * write "unknown"; read sites default to "unknown" for legacy records.
    */
   walletProvider?: string
+}
+
+/** A bridge-out's record: its Across deposit, and the rail that made it. */
+export type BridgeOutRecord = BridgeOutDeposit & (BridgeOutOnEscrow | BridgeOutOnExecutor)
+
+interface BridgeOutDeposit {
+  /** The bridge that carries it. */
+  provider: BridgeOutProviderId
+  chainId: number
+  chainName: string
+  /** Output-token units the recipient receives at the swap floor (bigint as string). */
+  minReceived: string
+  /** Input-token units Across keeps (bigint as string). */
+  acrossFee: string
+  nonce: Hex
+  /**
+   * The L1 run's tip, in DAI (bigint as string): the escrow run's on an escrow, the release's on
+   * the executor. The record's own `relayerTip` is the withdrawal relayer's, which the executor
+   * rail never pays.
+   */
+  relayerTip: string
+  /** The Across fill on `chainId`, once it lands. */
+  fillTxHash?: Hex
+  /** Output-token units the fill paid the recipient (bigint as string), once read. */
+  filledAmount?: string
+}
+
+/** A bridge-out through an Across escrow, which commits to its recovery. */
+interface BridgeOutOnEscrow {
+  recoveryCommitment: Hex
+  executor?: never
+  refundTo?: never
+}
+
+/** A bridge-out on the deployment's `MultiStepExecutor`, whose payload commits to its recovery. */
+interface BridgeOutOnExecutor {
+  /** The `MultiStepExecutor` the burn pays, which deposits to Across in the release. */
+  executor: Address
+  /** Who Across refunds an unfilled deposit to: the burn's recovery account. */
+  refundTo: Address
+  recoveryCommitment?: never
 }
 
 /** Phases that stop watching and stamp `endTime`. */
