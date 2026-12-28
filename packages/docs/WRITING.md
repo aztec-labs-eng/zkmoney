@@ -134,7 +134,7 @@ No contrast trope
 Say who does what
 
 - Don't: "A random tag needs $1, and a tag you choose needs $5."
-- Do: "The deposit is $1 if you keep a random tag, or $5 if you choose your own. Part of the deposit pays the sign-up fee, and the rest becomes your opening balance."
+- Do: "The deposit is $1 if you keep a random tag, or $5 if you choose your own. Part of the deposit pays the registration fee, and the rest becomes your opening balance."
 
 Precise claims
 

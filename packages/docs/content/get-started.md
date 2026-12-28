@@ -37,8 +37,8 @@ You need a passkey manager and a first deposit in USDC, USDT or DAI on Ethereum.
 3. Add a [backup passkey](/docs/passkeys#backup-passkeys). It is optional, and free at this step.
 4. Keep zk.money open until your deposit address is published.
 5. Send your first deposit and pay the Ethereum network fee. The deposit is $1 if you keep a random
-   tag, or $5 if you choose your own. Part of the deposit pays the sign-up fee, and the rest becomes
-   your opening balance. The deposit screen shows the breakdown before you send. See
+   tag, or $5 if you choose your own. Part of the deposit pays the registration fee, and the rest
+   becomes your opening balance. The deposit screen shows the breakdown before you send. See
    [Fees](/docs/fees).
 6. Your tag becomes active, usually in about one minute.
 
