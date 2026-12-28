@@ -2,7 +2,7 @@
 import type { SignUpPasskey } from "./signUp"
 
 /**
- * The account's key beside the passkey that signed in on this phone. `phoneKey` is this phone's,
+ * The account's key beside the passkey the phone remembers it by. `phoneKey` is this phone's,
  * which signs payments here, and `stopped` is this phone's once Face ID or the fingerprints changed
  * since it was made. `otherPhone` is another phone's phone key, which works only on that phone.
  * `passkey` is a passkey: the backup beside the account's first, or the first beside a backup.

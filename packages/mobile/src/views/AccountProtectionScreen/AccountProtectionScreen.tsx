@@ -25,7 +25,7 @@ import { fill } from "../../logic/fill/fill"
 import {
   listedKeys,
   protectionView,
-  type ListedKey,
+  type KeyBadge,
   type Rating,
 } from "../../logic/protection/protection"
 import { passkeyPlace } from "../../logic/secondKey/secondKey"
@@ -41,7 +41,7 @@ export const RATING: Rating = { level: protectionLevel, sentence: protectionSent
 const BADGES = {
   loggedIn: { label: copy.loggedIn, tone: "paid", icon: "check" },
   approvesPayments: { label: copy.approvesPayments, tone: "cancelled" },
-} satisfies Record<NonNullable<ListedKey["badges"]>[number], StatusBadgeProps>
+} satisfies Record<KeyBadge, StatusBadgeProps>
 
 /**
  * Account protection, from Settings: the account's level on the web's card, then its keys in one
@@ -112,15 +112,15 @@ function Keys({
 }) {
   const { level, sentence } = protectionView(protection, RATING, copy.card(method))
   const { passkey, backup } = protection
-  const rows = listedKeys(protection).map(({ key, badges }): SettingsRowProps => {
-    const marked = badges && { badges: badges.map((badge) => BADGES[badge]) }
-    return key === "signedIn"
+  const rows = listedKeys(protection).map(({ key, ...listed }): SettingsRowProps => {
+    const badges = listed.badges.map((badge) => BADGES[badge])
+    return key === "remembered"
       ? {
           kind: "item",
           label: copy.passkey(!!backup),
           icon: "key",
           detail: passkeyPlace(passkey, copy.passkeyPlace),
-          ...marked,
+          badges,
         }
       : {
           kind: "item",
@@ -128,7 +128,7 @@ function Keys({
           icon: key === "passkey" || key === "unread" ? "key" : phoneKeyIcon(method),
           detail: copy.keyPlace(key, method),
           dimmed: key === "stopped" || key === "otherPhone",
-          ...marked,
+          badges,
         }
   })
   return (

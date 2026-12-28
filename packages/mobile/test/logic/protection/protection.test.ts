@@ -108,64 +108,94 @@ test("names the passkey that logged in only when the account has two passkeys", 
 
 test("lists the keys in one order, marking the key that logged in and the phone key that pays", () => {
   const cases: [string, EngineProtection, ReturnType<typeof listedKeys>][] = [
-    ["one passkey, unmarked", { passkey: SYNCED }, [{ key: "signedIn" }]],
+    ["one passkey, unmarked", { passkey: SYNCED }, [{ key: "remembered", badges: [] }]],
     [
       "the first passkey, then the backup",
       { passkey: SYNCED, second: "passkey" },
-      [{ key: "signedIn", badges: ["loggedIn"] }, { key: "passkey" }],
+      [
+        { key: "remembered", badges: ["loggedIn"] },
+        { key: "passkey", badges: [] },
+      ],
     ],
     [
       "the first passkey, then the backup that logged in",
       { passkey: SYNCED, backup: true, second: "passkey" },
-      [{ key: "passkey" }, { key: "signedIn", badges: ["loggedIn"] }],
+      [
+        { key: "passkey", badges: [] },
+        { key: "remembered", badges: ["loggedIn"] },
+      ],
     ],
     [
       "this phone's phone key, which approves payments",
       { passkey: SYNCED, second: "phoneKey" },
       [
-        { key: "signedIn", badges: ["loggedIn"] },
+        { key: "remembered", badges: ["loggedIn"] },
         { key: "phoneKey", badges: ["approvesPayments"] },
       ],
     ],
     [
       "a phone key that stopped, which approves nothing",
       { passkey: SYNCED, second: "stopped" },
-      [{ key: "signedIn", badges: ["loggedIn"] }, { key: "stopped" }],
+      [
+        { key: "remembered", badges: ["loggedIn"] },
+        { key: "stopped", badges: [] },
+      ],
     ],
     [
       "another phone's phone key, which approves nothing here",
       { passkey: SYNCED, second: "otherPhone" },
-      [{ key: "signedIn", badges: ["loggedIn"] }, { key: "otherPhone" }],
+      [
+        { key: "remembered", badges: ["loggedIn"] },
+        { key: "otherPhone", badges: [] },
+      ],
     ],
     [
       "a key the chain didn't name",
       { passkey: SYNCED, second: "unread" },
-      [{ key: "signedIn", badges: ["loggedIn"] }, { key: "unread" }],
+      [
+        { key: "remembered", badges: ["loggedIn"] },
+        { key: "unread", badges: [] },
+      ],
     ],
     [
       "this phone's phone key, which logged in and approves payments",
       { passkey: SYNCED, byPhoneKey: true, second: "phoneKey" },
-      [{ key: "signedIn" }, { key: "phoneKey", badges: ["loggedIn", "approvesPayments"] }],
+      [
+        { key: "remembered", badges: [] },
+        { key: "phoneKey", badges: ["loggedIn", "approvesPayments"] },
+      ],
     ],
     [
       "a phone key that logged in, then stopped",
       { passkey: SYNCED, byPhoneKey: true, second: "stopped" },
-      [{ key: "signedIn" }, { key: "stopped", badges: ["loggedIn"] }],
+      [
+        { key: "remembered", badges: [] },
+        { key: "stopped", badges: ["loggedIn"] },
+      ],
     ],
     [
       "a phone key that logged in, which the chain didn't name since",
       { passkey: SYNCED, byPhoneKey: true, second: "unread" },
-      [{ key: "signedIn" }, { key: "unread", badges: ["loggedIn"] }],
+      [
+        { key: "remembered", badges: [] },
+        { key: "unread", badges: ["loggedIn"] },
+      ],
     ],
     [
       "a phone key that logged in, after the backup the phone remembers",
       { passkey: SYNCED, backup: true, byPhoneKey: true, second: "phoneKey" },
-      [{ key: "signedIn" }, { key: "phoneKey", badges: ["loggedIn", "approvesPayments"] }],
+      [
+        { key: "remembered", badges: [] },
+        { key: "phoneKey", badges: ["loggedIn", "approvesPayments"] },
+      ],
     ],
     [
       "two passkeys, while the phone key that logged in didn't read",
       { passkey: SYNCED, byPhoneKey: true, second: "passkey" },
-      [{ key: "signedIn" }, { key: "passkey" }],
+      [
+        { key: "remembered", badges: [] },
+        { key: "passkey", badges: [] },
+      ],
     ],
   ]
   for (const [what, protection, keys] of cases) assert.deepEqual(listedKeys(protection), keys, what)

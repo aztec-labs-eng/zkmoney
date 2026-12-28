@@ -764,20 +764,25 @@ export function Root({
   // With the multi-passkey flow, Settings and Account protection read the account's keys each time
   // one opens and each time the app comes back from the background, so a phone key that stopped
   // shows. A failed read runs again a few times, as while the page reopens the account iOS ended.
-  const [protection, setProtection] = useState<{ address: string; keys: EngineProtection }>()
-  const address = account?.address
+  // Each answer is one opening's, since the next log-in may be with another key.
+  const [protection, setProtection] = useState<{
+    address: string
+    openedAt?: number
+    keys: EngineProtection
+  }>()
+  const { address, openedAt } = account ?? {}
   const readsKeys = multiPasskey && (tab === "settings" || tab === "protection")
   useEffect(() => {
     if (!readsKeys || !address) return
     return followProtection(
       () => engine.request("accountProtection", null),
       AppState,
-      (keys) => setProtection({ address, keys }),
+      (keys) => setProtection({ address, openedAt, keys }),
       { retryMs: PROTECTION_RETRY_MS, retries: PROTECTION_RETRIES },
     )
-  }, [engine, readsKeys, address, tab])
+  }, [engine, readsKeys, address, openedAt, tab])
   const keys =
-    protection && protection.address === address
+    protection && protection.address === address && protection.openedAt === openedAt
       ? withRemembered(
           protection.keys,
           remembered.find((one) => one.tag === account?.tag),

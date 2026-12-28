@@ -1,3 +1,4 @@
+import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import {
   credentialIdToMetadata,
   parseKeyMetadata,
@@ -8,6 +9,7 @@ import { backupKeyEntry } from "@obsidion/sdk"
 import type { PasskeyByTagLookup } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
 import { bytesToHex, type Hex } from "viem"
 import { describe, expect, it } from "vitest"
+import { keptOf } from "../src/app/account"
 import { answerFacts, protectionOf, type ProtectionSources } from "../src/app/protection"
 import type { PhoneKeyHost } from "../src/platform/host"
 import type { PasskeyAssertion, PhoneKeyState } from "../src/protocol"
@@ -187,6 +189,20 @@ describe("an account's protection", () => {
     ],
   ])("%s", async (_what, over, shown) => {
     expect(await protectionOf(sources(over))).toStrictEqual(shown)
+  })
+})
+
+describe("a kept account's protection", () => {
+  it.each<[string, Pick<ProtectionSources, "passkey" | "byPhoneKey">]>([
+    ["the passkey", { passkey: SYNCED }],
+    ["the phone key", { byPhoneKey: true }],
+  ])("still says %s logged in once Face ID reopens it", async (_key, loggedIn) => {
+    const found = { msk: new Fr(7n), pubkeyHex: PASSKEY, passkeys: [PASSKEY, OTHER], ...loggedIn }
+    const kept = keptOf(found, { address: "0x01", tag: "ada", credentialId: "id" })
+    const phoneKey = phone({ state: "ready", pubkey: OTHER })
+    expect(
+      await protectionOf({ ...sources({ passkey: undefined, phoneKey }), ...kept }),
+    ).toStrictEqual({ ...loggedIn, second: "phoneKey" })
   })
 })
 

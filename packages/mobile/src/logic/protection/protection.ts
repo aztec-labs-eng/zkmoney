@@ -6,6 +6,7 @@ import type {
 import type { protectionSentence } from "@obsidion/wallet-features/identity/protectionSentence"
 import type { RememberedAccount } from "../engineClient/engineClient.ts"
 import { readySentence, type ReadyCopy } from "../secondKey/secondKey.ts"
+import { accountPasskeys, passkeyHome } from "../signIn/signIn.ts"
 
 /** The web's rating of an account's keys: its level, and the sentence for that level. */
 export interface Rating {
@@ -50,14 +51,10 @@ export function withRemembered(
   onSecurityKey: readonly string[],
 ): EngineProtection {
   if (!account) return protection
-  const { credentialId, passkeys } = account
-  const known = passkeys?.find((one) => one.credentialId === credentialId)
-  const securityKey = !!known?.securityKey || onSecurityKey.includes(credentialId)
+  const [last] = accountPasskeys(account)
+  const { securityKey = false, ...named } = passkeyHome(last, onSecurityKey)
   const passkey = protection.passkey ?? { securityKey, deviceBound: securityKey }
-  return {
-    ...protection,
-    passkey: { ...(known?.manager && { manager: known.manager }), ...passkey },
-  }
+  return { ...protection, passkey: { ...named, ...passkey } }
 }
 
 /**
@@ -68,11 +65,17 @@ export function withRemembered(
 export const loggedInWith = ({ backup, second, byPhoneKey }: EngineProtection) =>
   second === "passkey" && !byPhoneKey ? (backup ? "backup" : "signUp") : undefined
 
-/** One of the keys Account protection lists: the passkey this phone signs in with, or the other. */
+/**
+ * One of the keys Account protection lists: the passkey the phone remembers the account by, or the
+ * other.
+ */
 export interface ListedKey {
-  key: "signedIn" | ProtectionKey
-  badges?: readonly ("loggedIn" | "approvesPayments")[]
+  key: "remembered" | ProtectionKey
+  badges: readonly KeyBadge[]
 }
+
+/** What a badge says of a key. */
+export type KeyBadge = "loggedIn" | "approvesPayments"
 
 /**
  * The account's keys in one order, whichever logged in: the first passkey, the backup, then the
@@ -80,17 +83,15 @@ export interface ListedKey {
  * this phone's phone key, which approves payments here.
  */
 export function listedKeys({ backup, second, byPhoneKey }: EngineProtection): ListedKey[] {
-  if (!second) return [{ key: "signedIn" }]
-  const signedIn: ListedKey = { key: "signedIn", ...(!byPhoneKey && { badges: ["loggedIn"] }) }
+  if (!second) return [{ key: "remembered", badges: [] }]
+  const remembered: ListedKey = { key: "remembered", badges: byPhoneKey ? [] : ["loggedIn"] }
   if (second === "passkey") {
-    const other: ListedKey = { key: second }
-    return backup ? [other, signedIn] : [signedIn, other]
+    const other: ListedKey = { key: second, badges: [] }
+    return backup ? [other, remembered] : [remembered, other]
   }
-  const badges: ListedKey["badges"] = [
-    ...(byPhoneKey ? (["loggedIn"] as const) : []),
-    ...(second === "phoneKey" ? (["approvesPayments"] as const) : []),
-  ]
-  return [signedIn, { key: second, ...(badges.length > 0 && { badges }) }]
+  const badges: KeyBadge[] = byPhoneKey ? ["loggedIn"] : []
+  if (second === "phoneKey") badges.push("approvesPayments")
+  return [remembered, { key: second, badges }]
 }
 
 /**

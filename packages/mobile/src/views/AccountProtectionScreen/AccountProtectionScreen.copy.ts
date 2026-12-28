@@ -39,9 +39,9 @@ export const copy = {
           "Your account has 2 keys. On this phone, only your sign-up passkey works."
         : "Your account has 2 keys. On this iPhone, only your sign-up passkey works.",
   }),
-  /** The name of the passkey that signed in on this phone. */
+  /** The name of the passkey the phone remembers the account by. */
   passkey: (backup: boolean) => (backup ? backupPasskey : secondKey.ready.passkey),
-  /** The second key's name. Beside a backup that signed in, the passkey is the account's first. */
+  /** The second key's name. Beside a remembered backup, the passkey is the account's first. */
   keyName: (key: ProtectionKey, backup: boolean): string => {
     switch (key) {
       case "passkey":

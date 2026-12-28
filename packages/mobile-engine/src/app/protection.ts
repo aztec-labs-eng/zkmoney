@@ -76,22 +76,17 @@ export async function protectionOf(sources: ProtectionSources): Promise<EnginePr
     ...(backup && { backup }),
     ...(byPhoneKey && { byPhoneKey }),
   }
-  const others = sources.passkeys.filter((key) => !same(key, sources.pubkeyHex))
-  const [other] = others
+  const other = sources.passkeys.find((key) => !same(key, sources.pubkeyHex))
   if (!other) return shown
   if (backup && !byPhoneKey) return { ...shown, second: "passkey" }
-  return { ...shown, second: await secondKey(sources, other, byPhoneKey ? others : [other]) }
+  return { ...shown, second: await secondKey(sources, other) }
 }
 
-/** This phone's phone key when `among` lists it, else what the chain says `other` is. */
-async function secondKey(
-  sources: ProtectionSources,
-  other: string,
-  among: readonly string[],
-): Promise<ProtectionKey> {
-  const { phoneKey } = sources
-  const phone = phoneKey && (await accountPhoneKey(phoneKey.host, phoneKey.slot, sources.passkeys))
-  if (phone && listed(among, phone.pubkey))
+/** This phone's phone key when it is `other` or logged in, else what the chain says `other` is. */
+async function secondKey(sources: ProtectionSources, other: string): Promise<ProtectionKey> {
+  const { phoneKey, passkeys, byPhoneKey } = sources
+  const phone = phoneKey && (await accountPhoneKey(phoneKey.host, phoneKey.slot, passkeys))
+  if (phone && listed(byPhoneKey ? passkeys : [other], phone.pubkey))
     return phone.state === "invalidated" ? "stopped" : "phoneKey"
   const read = await bestEffort("unknown", sources.byTag())
   const key =

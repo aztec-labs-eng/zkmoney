@@ -193,6 +193,26 @@ export async function holdsOtherAccount(
   return others.some((other) => !own.some((address) => same(address, other)))
 }
 
+/** What opens an account: a sign-in's or a sign-up's find, or what the app kept of one. */
+type OpenedWith = Pick<SignedIn, "msk" | "pubkeyHex" | "passkeys" | "backup" | "byPhoneKey"> & {
+  passkey?: SignUpPasskey
+}
+
+/** What the app keeps of an account a sign-in opened, by which `reopen` opens it again. */
+export const keptOf = (
+  found: OpenedWith,
+  opened: Pick<KeptAccount, "address" | "tag" | "credentialId">,
+): KeptAccount => ({
+  version: 1,
+  msk: found.msk.toString(),
+  pubkeyHex: found.pubkeyHex,
+  passkeys: found.passkeys,
+  ...opened,
+  ...(found.backup && { backup: found.backup }),
+  ...(found.passkey && { passkey: found.passkey }),
+  ...(found.byPhoneKey && { byPhoneKey: found.byPhoneKey }),
+})
+
 /**
  * `kept` moved to the key set a saved rotation switched it to: the set's address, and the passkey
  * that signed in, as the set's root, beside the added key. Null while no switch is saved.
@@ -315,14 +335,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
    */
   const open = async (
     tuple: OxideEnvTuple,
-    found: Pick<SignedIn, "msk" | "pubkeyHex" | "passkeys" | "backup" | "byPhoneKey"> & {
-      passkey?: SignUpPasskey
-    },
+    found: OpenedWith,
     tag: string,
     credentialId: string,
     second?: SecondKey,
   ): Promise<OpenedAccount> => {
-    const { backup, passkey, byPhoneKey } = found
+    const { backup } = found
     const own = { pubkey: found.pubkeyHex, sign: page.sign }
     // The account's phone key sits in its own slot on this phone.
     const phone = page.phoneKey && { host: page.phoneKey, slot: await phoneKeySlot(found.msk) }
@@ -479,18 +497,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       attempts: derived([rotationView(session)], (view) => phoneKeyAttempts(view.records)),
       phoneKeyListed,
     })
-    const kept: KeptAccount = {
-      version: 1,
-      msk: found.msk.toString(),
-      address: recipient.toString(),
-      pubkeyHex: found.pubkeyHex,
-      passkeys: found.passkeys,
-      tag,
-      credentialId,
-      ...(backup && { backup }),
-      ...(passkey && { passkey }),
-      ...(byPhoneKey && { byPhoneKey }),
-    }
+    const kept = keptOf(found, { address: recipient.toString(), tag, credentialId })
     const rotations = session.backupRotations
     const etherfi: EtherfiReads = { book, etherfiVerdict: ctx.page.etherfiVerdict }
     const payout: PayoutReads = {

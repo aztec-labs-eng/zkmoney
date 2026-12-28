@@ -37,6 +37,18 @@ export function accountPasskeys(
   return [last, ...passkeys.filter((one) => one.credentialId !== credentialId)]
 }
 
+/**
+ * Where the phone knows `passkey` lives: its manager, and whether it is on a security key, as the
+ * account's record says or the phone saw (`onSecurityKey`).
+ */
+export const passkeyHome = (
+  { credentialId, manager, securityKey }: RememberedPasskey,
+  onSecurityKey: readonly string[],
+): Pick<RememberedPasskey, "manager" | "securityKey"> => ({
+  ...(manager && { manager }),
+  ...((securityKey || onSecurityKey.includes(credentialId)) && { securityKey: true as const }),
+})
+
 /** The remembered account whose passkey `credentialId` names. */
 export const rememberedWith = <A extends Pick<RememberedAccount, "credentialId" | "passkeys">>(
   remembered: readonly A[],
