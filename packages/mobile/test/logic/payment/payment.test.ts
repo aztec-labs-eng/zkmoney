@@ -15,6 +15,7 @@ import { copy } from "../../../src/logic/payment/payment.copy.ts"
 import {
   beatWords,
   droppedNotice,
+  failedKey,
   followPayment,
   holdsNext,
   INCLUDED_WAIT_MS,
@@ -431,6 +432,29 @@ test("the payment notice words a Savings move as a move, never as a paylink", ()
   })
 })
 
+test("Wallet's red tile says zk.money closed when the payment never went out", () => {
+  const closed = at("failed", { during: "proving", failure: { code: "tx.interrupted" } })
+  assert.deepEqual(paymentNotice(closed, NOTHING, false, NOW), {
+    kind: "failed",
+    closed: true,
+    amount: "$25.00",
+    tag: "leo",
+  })
+  assert.deepEqual(paymentNotice(failed("proving"), NOTHING, false, NOW), {
+    kind: "failed",
+    amount: "$25.00",
+    tag: "leo",
+  })
+})
+
+test("a failed payment's tile goes by one key per payment, kept once its outcome opened", () => {
+  const ran = failed("proving", { ...SEND, operationId: "op-1" })
+  assert.equal(failedKey(ran), "failed:op-1")
+  assert.equal(failedKey(failed("proving")), `failed:send@${SEND.since}`)
+  assert.equal(failedKey(SENT), undefined)
+  assert.equal(failedKey(undefined), undefined)
+})
+
 test("the payment notice carries a paylink's claim until its money is in, then says so for a few seconds", () => {
   const claim = { kind: "claimPaylink", amount: "25", tag: "leo", since: NOW - 1_000 } as const
   assert.equal(paymentNotice(at("passkey", {}, claim), NOTHING, false, NOW), undefined)
@@ -618,9 +642,15 @@ test("a payment follows the page's run until its Operation holds the transaction
   assert.equal(paymentOf(move, undefined, sentAt, NOW)?.vault, "steak")
   // While the phone key asks, the payment names how the phone checks its owner, or fingerprint or
   // face when the phone can't say.
-  const touchID = () => ({ kind: "touchID", ready: true }) as const
-  assert.equal(paymentOf({ ...RUN, phoneKey: true }, undefined, sentAt, NOW, touchID)?.phoneKey, "touchID")
-  assert.equal(paymentOf({ ...RUN, phoneKey: true }, undefined, sentAt, NOW)?.phoneKey, "biometrics")
+  const touchID = () => ({ kind: "touchID", ready: true } as const)
+  assert.equal(
+    paymentOf({ ...RUN, phoneKey: true }, undefined, sentAt, NOW, touchID)?.phoneKey,
+    "touchID",
+  )
+  assert.equal(
+    paymentOf({ ...RUN, phoneKey: true }, undefined, sentAt, NOW)?.phoneKey,
+    "biometrics",
+  )
   assert.deepEqual(paymentOf(RUN, op("local"), sentAt, NOW), {
     ...SEND,
     operationId: "send-1",

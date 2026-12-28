@@ -225,9 +225,7 @@ function Tile({ notice, l1Wallets, progress, report, onRetry, onOpen }: TileProp
     case "dropped":
       // A move whose burn reached the network may have moved its money: no "not moved" outcome.
       if (onOpen && !notice.move?.reached)
-        return (
-          <Callout tone="bad" compact title={words.title} body={words.body} onPress={onOpen} />
-        )
+        return <Callout tone="bad" compact title={words.title} body={words.body} onPress={onOpen} />
       return (
         <Notice compact icon="alert" tone="bad" title={words.title} body={words.body}>
           {onRetry && <Button buttonStyle="secondary" title={copy.tryAgain} onPress={onRetry} />}
