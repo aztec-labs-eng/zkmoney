@@ -45,7 +45,7 @@ sequenceDiagram
 
 ## Claim a name
 
-account-service signs a `NameClaim` with the tier's domain-owner key and attaches `SignedTerms` that set the registration fee and minimum deposit. The user's own deposit pays for registration.
+account-service signs a `NameClaim` with the tier's domain-owner key and attaches `SignedTerms` that set the registration fee and minimum deposit. The user's own deposit pays for registration. Once it arrived, account-service signs a receipt for it, which the ClaimFPC needs to pay for the sweep.
 
 ```mermaid
 sequenceDiagram
@@ -64,10 +64,15 @@ sequenceDiagram
   A->>DB: Record claim and terms grant
   A-->>U: NameClaim and SignedTerms
   U->>L1: Fund the registration SIPA address
-  Note over L1: Oxide sweeps the SIPA and the RegistrationController registers the name
+  U->>A: POST /domain/deposit-receipt with the SIPA's sweep
+  A->>L1: Simulate the sweep
+  A->>DB: Take one of the few open receipts
+  A->>K: kms Sign DepositReceipt
+  A-->>U: DepositReceipt
+  Note over U,L1: The wallet requests the sweep on L2, and an aztec-relay relayer runs it: the RegistrationController registers the name
 ```
 
-- Every mutating route checks the wallet's bootstrap-key signature (`x-obsidion-bootstrap-signature`).
+- Every mutating route but `/domain/draw` and `/domain/deposit-receipt` checks the wallet's bootstrap-key signature (`x-obsidion-bootstrap-signature`).
 - The wallet picks the `NameClaim`'s nonce, so ClaimFPC's gate can bind the claim to one L2 address. account-service signs the nonce the request names and refuses one that another claim in its ledger holds.
 - On dev the domain-owner key is a raw SSM secret, not KMS.
 - `FREEZE=true` in SSM makes every mutating route return 503. See [account-service runbook](../../iac/docs/services.md#account-service).

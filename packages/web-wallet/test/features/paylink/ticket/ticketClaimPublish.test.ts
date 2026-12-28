@@ -7,13 +7,22 @@
  * own Task, which leaves the job alone while the page sends and takes it up once the send ends.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { getAddress, keccak256, parseUnits, type Address, type Hex, type PublicClient } from "viem"
+import {
+  getAddress,
+  keccak256,
+  parseUnits,
+  toHex,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
+  deriveNameClaimR,
   fixed,
   TxInFlightError,
   type PendingRegistrationRecord,
@@ -21,7 +30,13 @@ import {
   type SessionDeps,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { ClaimBatchFullError, RECOVERY_LOG_FIELDS } from "@obsidion/sdk"
+import { DEPLOY_AND_SWEEP_SELECTOR } from "@obsidion/l1-contracts/sipa_factory.js"
+import {
+  ClaimBatchFullError,
+  nameClaimNonce,
+  RAIL_REGISTRATION_SWEEP,
+  RECOVERY_LOG_FIELDS,
+} from "@obsidion/sdk"
 import {
   registrationBroadcastPayload,
   type RegistrationBroadcastStores,
@@ -86,6 +101,10 @@ const TUPLE = {
   relayExecutor: `0x${"e1".repeat(20)}`,
 } as OxideEnvTuple
 const USER = AztecAddress.fromStringUnsafe(L2_ADDRESS)
+/** The account's master secret, which the nonce of its claim derives from. */
+const SECRET = new Fr(123n)
+const CLAIM_R = deriveNameClaimR(SECRET, pendingRecord().nameHash as Hex, 0)
+const CLAIM_NONCE = BigInt(toHex(await nameClaimNonce(USER, CLAIM_R)))
 const REGISTRATION_DATA: Hex = "0x1234"
 /** What the session signed for the address, on a claim that outlives every test: 2100-01-01. */
 const PAYLOAD: RegistrationBroadcastPayload = {
@@ -99,7 +118,7 @@ const PAYLOAD: RegistrationBroadcastPayload = {
   registrationData: REGISTRATION_DATA,
   consentSig: "0x0c",
   bootstrap: `0x${"44".repeat(20)}`,
-  domainAuth: { nonce: 7n, deadline: 4_102_444_800n, signature: "0x0d" },
+  domainAuth: { nonce: CLAIM_NONCE, deadline: 4_102_444_800n, signature: "0x0d" },
   signedTerms: { fee: 0n, minDeposit: 0n, nonce: 0n, deadline: 0n, signature: "0x" },
   r1Install: {
     keys: [
@@ -123,6 +142,12 @@ const PAYLOAD: RegistrationBroadcastPayload = {
 const VOUCHER = relaySponsor({ railId: 2 })
 /** The registration rail the address's own broadcast rides. */
 const REGISTRATION = relaySponsor({ railId: 0 })
+/** The rail a deposit receipt opens for the sweep. */
+const SWEEP = relaySponsor({
+  railId: 4,
+  relay: { target: FACTORY, selector: DEPLOY_AND_SWEEP_SELECTOR },
+  maxRelayLifetime: 3_600n,
+})
 /** A front whose rebuild fails the case: a later broadcast sends the payload the session signed. */
 const NO_REBUILD = {
   askRules: {},
@@ -206,7 +231,7 @@ async function ticketSignup({
   })
   // Unlocked: the claim and the ledger read the same keys.
   const auth = Object.assign(testAuth(), {
-    sessionKeys: async () => ({ secretKey: new Fr(123n), authProvider }),
+    sessionKeys: async () => ({ secretKey: SECRET, authProvider }),
   })
   // The wallet is ready from the start, so the ledger's Task runs.
   const page = sessionPage(auth, {
@@ -226,7 +251,8 @@ async function ticketSignup({
     ...page,
     sponsors: {
       ...page.sponsors,
-      rail: async () => ({ sponsor: VOUCHER } as never),
+      rail: async (_: unknown, name: string) =>
+        ({ sponsor: name === RAIL_REGISTRATION_SWEEP ? SWEEP : VOUCHER } as never),
       context: async () => REGISTRATION,
     },
   })
@@ -302,6 +328,7 @@ const unanswered = () => {
 }
 
 afterEach(async () => {
+  vi.unstubAllGlobals()
   claim.send.mockReset()
   await closeTestSession()
 })
@@ -529,7 +556,11 @@ describe("the address ledger's Task beside a ticket claim that publishes its add
       claim.send.mockImplementationOnce(batchSend())
       await signup.claim()
 
-      // The burn's funds reach the address, and its scan owes the broadcast again.
+      // The burn's funds reach the address, so the account service gives a receipt for its sweep, and
+      // the address's scan owes the broadcast again.
+      vi.stubGlobal("fetch", async () =>
+        Response.json({ validUntil: "2000003600", signature: `0x${"5a".repeat(65)}` }),
+      )
       signup.l1.held.add(TUPLE.token)
       await signup.session.sipaDeposits.apply(SIPA, {
         type: "broadcastRepublish",

@@ -1,9 +1,9 @@
 /**
  * A registration's broadcasts on the ledger: the first publishes the address and posts the recovery
- * entries, and a later one requests the sweep of what the address holds. It also builds the payload
- * for the ticket claim that sends the first one: the session's own while its claim is live, else a
- * rebuild once the wallet is unlocked. A retired address publishes nothing: its job runs only the
- * rebuild that renews it, and ends once funds reach it.
+ * entries, and a later one requests the sweep of the deposit, which takes a deposit receipt. It also
+ * builds the payload for the ticket claim that sends the first one: the session's own while its claim
+ * is live, else a rebuild once the wallet is unlocked. A retired address publishes nothing: its job
+ * runs only the rebuild that renews it, and ends once funds reach it.
  */
 import {
   BROADCAST_WAIT_MS,
@@ -26,6 +26,7 @@ import {
   registrationBroadcastSeen,
   registrationPayloadDeadline,
   registrationSweepsOwed,
+  requestRegistrationSweep,
   unlockedSessionKeys,
   knownRegistrations,
   type Page,
@@ -33,7 +34,7 @@ import {
 } from "@obsidion/front-core/headless"
 import { retrySignDeps } from "../registration/retrySignDeps"
 import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
-import { getAddress } from "viem"
+import { getAddress, type Hex } from "viem"
 import { savingReissuedClaims } from "../registration/receivedClaims"
 import type { DetectionDeps, DetectionStores } from "../registration/registrationDetection"
 import { buildPageDetectionDeps } from "../registration/registrationFront"
@@ -130,8 +131,9 @@ async function publisherKeys(
 }
 
 /**
- * The session's own payload while its claim and terms hold, else one rebuilt and re-signed. A
- * deferral while the rebuild must wait.
+ * The session's own payload while its claim and terms hold, else one rebuilt and re-signed, which the
+ * session keeps: a broadcast that waits must not sign again each time it asks, because the claim
+ * server limits that. A deferral while the rebuild must wait.
  */
 async function livePayload(
   wallet: ObsidionWallet,
@@ -140,17 +142,16 @@ async function livePayload(
   keys: SessionKeys,
   session: RegistrationBroadcastStores,
 ): Promise<RegistrationBroadcastPayload | BroadcastDeferral> {
+  const address = record.sipaAddress.toLowerCase()
   // A cached payload whose claim or signed terms have lapsed would be refused at the sweep, and a
   // retired address has none worth sending: only its rebuild tells what becomes of it.
   const cached =
-    record.retiredAt === undefined
-      ? session.registrationPayloads.get(record.sipaAddress.toLowerCase())
-      : undefined
-  const fresh =
-    cached && registrationPayloadDeadline(cached) * 1000 > session.page.now() + BROADCAST_WAIT_MS
-      ? cached
-      : undefined
-  return fresh ?? rebuild(front, wallet.networkId, record, keys, session)
+    record.retiredAt === undefined ? session.registrationPayloads.get(address) : undefined
+  if (cached && registrationPayloadDeadline(cached) * 1000 > session.page.now() + BROADCAST_WAIT_MS)
+    return cached
+  const payload = await rebuild(front, wallet.networkId, record, keys, session)
+  if (!("deferred" in payload)) session.registrationPayloads.set(address, payload)
+  return payload
 }
 
 /**
@@ -214,27 +215,29 @@ export function registrationExecutor(
       if (retired) {
         // The rebuild renews the address, or ends it. A payload says it derives again.
         const payload = await livePayload(wallet, front, record, keys, session)
-        if ("deferred" in payload) return payload
-        session.registrationPayloads.set(record.sipaAddress.toLowerCase(), payload)
-        return broadcastDeferral(session.page.now())
+        return "deferred" in payload ? payload : broadcastDeferral(session.page.now())
       }
-      const posted = record.broadcast === true
-      const sweeps = await sweepsOwed(record, job)
+      // A re-signed quote resets the record, but the broadcast that landed before it posted the entries.
+      const posted = record.broadcast || job.republishSince !== undefined
+      const sweeps = posted ? await sweepsOwed(record, job) : []
       // Decided before the payload: a rebuild signs again, and the claim server limits those.
       if (posted && sweeps.length === 0)
         return broadcastDeferral(session.page.now() + BROADCAST_WAIT_MS, "relay")
       const payload = await livePayload(wallet, front, record, keys, session)
       if ("deferred" in payload) return payload
-      const broadcast = createRegistrationBroadcaster({
+      const deps = {
         wallet,
         account: keys.account,
+        secretKey: keys.secretKey,
         contractService: await contractService.ready(),
         handle: record.tag,
+        nameHash: record.nameHash as Hex,
         session,
-      })
-      // The payload stays for the broadcast that follows the funds, which requests the sweep.
-      const sent = await broadcast(payload, attempt, { posted, sweeps })
-      await session.registrations.broadcastSent(job.address)
+      }
+      const sent = posted
+        ? await requestRegistrationSweep(deps, payload, sweeps, attempt)
+        : await createRegistrationBroadcaster(deps)(payload, attempt)
+      if (typeof sent === "string") await session.registrations.broadcastSent(job.address)
       return sent
     },
     // A broadcast found on chain, e.g. one an earlier page sent before it could stamp the record.
