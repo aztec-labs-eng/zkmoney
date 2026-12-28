@@ -127,7 +127,8 @@ export function DepositScreen({
         <FailureMessage
           failure={failure}
           reports={engine.reports}
-          words={copy.notLoaded}
+          // An account whose @tag still registers has no address yet, which is no fault.
+          words={failure.code === "registration.pending" ? undefined : copy.notLoaded}
           onRetry={() => {
             setFailure(undefined)
             setAttempt((n) => n + 1)
@@ -137,6 +138,12 @@ export function DepositScreen({
       {!offer && !failure && (
         <View style={styles.hero}>
           <GradientSpinner />
+          <Text tone="secondary" align="center" accessibilityLiveRegion="polite">
+            {copy.creating}
+          </Text>
+          <Text variant="caption" tone="secondary" align="center">
+            {copy.creatingTime}
+          </Text>
         </View>
       )}
       {offer && showsAddress && testNetwork && (

@@ -35,6 +35,9 @@ export interface EngineDeposit {
 export interface DepositRequests {
   /** The tokens a deposit address takes, in picker order. */
   depositTokens: { params: null; result: DepositToken[] }
-  /** Hands out an address nobody was shown. Its broadcast lands behind it. */
+  /**
+   * Hands out the account's deposit address once the relayer was told of it, which for a new one
+   * takes a proof and a transaction. Fails when that does, and asking again tries it again.
+   */
   depositAddress: { params: { token: string }; result: DepositOffer }
 }

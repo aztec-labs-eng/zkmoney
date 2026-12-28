@@ -1,3 +1,6 @@
+import addressCopy from "@obsidion/wallet-features/deposit/DepositAddressSheet/DepositAddressSheet.copy"
+import depositCopy from "@obsidion/wallet-features/deposit/DepositScreen/DepositScreen.copy"
+
 /**
  * `{symbol}` is a token's symbol, `{network}` the network it's sent on, `{minutes}` whole minutes,
  * `{sent}` and `{credited}` figures, `{tab}` the name of a tab in the tab bar.
@@ -7,6 +10,9 @@ export const copy = {
   back: "Back",
   ethereum: "Ethereum",
   code: "Deposit address",
+  /** Under the spinner while the address is announced, which a new one waits for. */
+  creating: addressCopy.title.creating,
+  creatingTime: depositCopy.claiming.usual,
   /** The tile with Try again, when the deposit address didn't come. */
   notLoaded: "Deposit address didn't load. Check your connection, then try again.",
   copy: "Copy address",

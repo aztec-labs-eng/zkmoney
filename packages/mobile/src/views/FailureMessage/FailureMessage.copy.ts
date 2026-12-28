@@ -1,7 +1,11 @@
+import depositCopy from "@obsidion/wallet-features/deposit/DepositScreen/DepositScreen.copy"
 import sendFromWalletCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import errors from "@obsidion/wallet-features/errorCatalog.copy"
 import withdrawCopy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
 import type { FailureCopy } from "../../logic/failure/failure"
+import { fill } from "../../logic/fill/fill"
+
+const { claiming, tagFallback } = depositCopy
 
 /**
  * A failure's tile, by code: a title that says what happened, a line with what to do next, and a
@@ -106,6 +110,11 @@ export const copy: FailureCopy = {
     // lockout, or the phone failed to ask.
     "phoneKey.unavailable":
       "This phone couldn't check it's you. Try again, or log in with your passkey.",
+    // A deposit address asked for while the account's @tag still registers.
+    "registration.pending": {
+      title: fill(claiming.note, { tag: tagFallback }).replace(/\.$/, ""),
+      tone: "neutral",
+    },
     // Proposed copy, pending review: a key's add runs, so another add, a way in or Remove waits.
     "backupPasskey.attemptPending": {
       title: "A key is still being added on this phone",
