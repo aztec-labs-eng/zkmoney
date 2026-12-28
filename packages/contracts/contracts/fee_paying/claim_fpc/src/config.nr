@@ -10,7 +10,7 @@ use std::meta::derive;
 
 /// Rail slots a deployment can carry. A deployment names as many as it needs and leaves the rest
 /// empty; the count is fixed because the config has a fixed layout.
-pub global MAX_RAILS: u32 = 4;
+pub global MAX_RAILS: u32 = 5;
 
 /// The `gate_selector` of a rail no one can subscribe on: its notes arrive by `gift_voucher` alone.
 /// Nonzero, so the slot counts as configured, and no function's selector, so `subscribe` refuses
@@ -33,6 +33,9 @@ pub global GATE_NONE: Field = 1;
 /// A relayer is paid the gas it spent at up to `max_aztec_per_gas`, of which up to `max_priority_aztec_per_gas` is
 /// its priority fee, and keeps the tips on top. So the tip caps bound what a user who relays their own request
 /// takes out of an allowance per request.
+///
+/// `max_relay_lifetime` is how many seconds a request may stay runnable. A request holds its max cost until it is
+/// claimed or refunded, and a refund waits for its deadline.
 #[derive(Deserialize, Eq, Serialize)]
 pub struct Rail {
     pub gate_selector: Field,
@@ -44,6 +47,7 @@ pub struct Rail {
     pub max_priority_aztec_per_gas: u128,
     pub max_relay_tip: u128,
     pub max_latency_tip: u128,
+    pub max_relay_lifetime: u64,
 }
 
 impl Rail {
@@ -150,6 +154,7 @@ mod test {
             max_priority_aztec_per_gas: 0,
             max_relay_tip: 0,
             max_latency_tip: 0,
+            max_relay_lifetime: 0,
         }
     }
 
@@ -178,12 +183,14 @@ mod test {
                     max_priority_aztec_per_gas: 16,
                     max_relay_tip: 17,
                     max_latency_tip: 18,
+                    max_relay_lifetime: 19,
                 },
                 rail_with(0xa2, 0),
                 rail_with(0, 0),
                 rail_with(0, 0),
+                rail_with(0, 0),
             ],
-            claim_secret: 19,
+            claim_secret: 20,
         }
     }
 
@@ -215,7 +222,7 @@ mod test {
         // packages/sdk/test/feePaymentMethod/claimFpc/claimFpcConfig.test.ts hashes the same config.
         assert_eq(
             two_rail_config().hash(),
-            0x10ebaf13761195b31f30a2c7c73b40f4fb3d02d14550c180b38e6116c16e8e15,
+            0x11460bea5a0b1080b591edd5766b5c1b323731b4c2d59c24148c3234c73e2c3c,
         );
     }
 }

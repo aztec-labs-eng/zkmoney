@@ -2,7 +2,7 @@
  * A batch the ClaimFPC refuses comes back from the wallet as the refusal's code, whichever rail it
  * went out on: the wallet reads the rail off the batch's `sponsor` or `subscribe` call. A flow
  * waits for the registered and the migration rail to refill, so an allowance refusal on the voucher
- * or registration rail stays the flow's own failure.
+ * rail or a sign-up's rails stays the flow's own failure.
  */
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -21,6 +21,7 @@ import {
   RAIL_MIGRATION,
   RAIL_REGISTERED,
   RAIL_REGISTRATION,
+  RAIL_REGISTRATION_SWEEP,
   RAIL_VOUCHER,
 } from "../../src/feePaymentMethod/claimFpc/rails.js"
 import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
@@ -35,6 +36,7 @@ const RAILS = [
   { name: RAIL_REGISTERED, gate: "registration" },
   { name: RAIL_VOUCHER, gate: "none" },
   { name: RAIL_MIGRATION, gate: "migration" },
+  { name: RAIL_REGISTRATION_SWEEP, gate: "depositReceipt" },
 ] as const
 /** The rails whose spent allowance has a code. */
 const WAITED: readonly string[] = [RAIL_REGISTERED, RAIL_MIGRATION]

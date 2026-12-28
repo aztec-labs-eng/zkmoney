@@ -40,7 +40,9 @@ No service makes these calls, so a person does. Anyone can send each of them.
 | `refund(request, witness)` on the `RelayVault` | One day after the last deadline of a request that no relayer ran | Adds the request's cost to the remainder. The l1-observer logs the fields of each expired request (`relay_request_expired`), because the node drops them once the request's tx is finalized. |
 | `credit(app, amount, messageIndex)` on the `RelayLedger`, on L2 | After a deposit or a push, with the values of its `Credited` event | Adds the amount to the ClaimFPC's relay balance. |
 
-The ledger takes a request's whole cost when a wallet asks for it, and only a claim or a `refund` frees the part that no relayer earned. So the relay balance has to cover every request that is open at once. A sign-up asks before the user has paid, and one that no relayer runs holds up to the registration rail's whole allowance, 1,000 AZTEC, until its `refund`. While the balance is below a request's cost, the ClaimFPC refuses that request for every user.
+The ledger takes a request's whole cost when a wallet asks for it, and only a claim or a `refund` frees the part that no relayer earned. So the relay balance has to cover every request that is open at once. While it is below a request's cost, the ClaimFPC refuses that request for every user.
+
+A sign-up has not paid when it asks for its sweep, which can take 1,000 AZTEC. So the ClaimFPC accepts that request only with a deposit receipt from the account-service, which signs one once the sweep runs on L1 and [caps how many are open](../../iac/docs/services.md#cap-the-open-deposit-receipts). Keep the relay balance well above that cap times 1,000 AZTEC: 20,000 AZTEC at the default of 20.
 
 ## Deployment
 

@@ -72,7 +72,7 @@ describe("deploy envelope: claimFpc config", () => {
 
   it("refuses more rails than the contract has slots for, and none at all", () => {
     expect(() => parseManifestEnvelope(envelope(railMeta([])))).toThrow(/config\.rails/)
-    expect(() => parseManifestEnvelope(envelope(railMeta(["a", "b", "c", "d", "e"])))).toThrow(
+    expect(() => parseManifestEnvelope(envelope(railMeta(["a", "b", "c", "d", "e", "f"])))).toThrow(
       /config\.rails/,
     )
   })

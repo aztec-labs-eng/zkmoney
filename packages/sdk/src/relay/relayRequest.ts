@@ -24,10 +24,11 @@ export const RELAY_MAX_LIFETIME_S = 86_400n
 /** How far the tx's anchor block may trail the chain time a deadline was computed from. */
 export const RELAY_DEADLINE_MARGIN_S = 600n
 
-/** The latest deadline a request built at `chainNow` can carry. `chainNow` is the timestamp of the
- *  latest L2 block, in seconds, and not the device's clock, which the ledger never sees. */
-export function relayDeadline(chainNow: bigint): bigint {
-  return chainNow + RELAY_MAX_LIFETIME_S - RELAY_DEADLINE_MARGIN_S
+/** The latest deadline a request built at `chainNow` can carry on a rail that lets it live for
+ *  `lifetime`. `chainNow` is the timestamp of the latest L2 block, in seconds, and not the device's
+ *  clock, which the ledger never sees. */
+export function relayDeadline(chainNow: bigint, lifetime = RELAY_MAX_LIFETIME_S): bigint {
+  return chainNow + lifetime - RELAY_DEADLINE_MARGIN_S
 }
 
 export type { L1Call }

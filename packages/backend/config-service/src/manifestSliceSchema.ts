@@ -19,7 +19,7 @@ const classOnlyEntry = z.strictObject({ classId })
  * Rail slots one ClaimFPC deployment holds — claim_fpc's `MAX_RAILS`. A manifest declaring more
  * names a rail the contract has no slot for.
  */
-const CLAIM_FPC_MAX_RAILS = 4
+const CLAIM_FPC_MAX_RAILS = 5
 
 /**
  * The config a ClaimFPC's address commits to, as far as this host reads it. Clients resolve a

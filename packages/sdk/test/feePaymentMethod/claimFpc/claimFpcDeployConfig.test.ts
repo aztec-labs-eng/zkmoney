@@ -16,7 +16,12 @@ import {
   type ClaimFpcDeployment,
 } from "../../../src/feePaymentMethod/claimFpc/claimFpcDeployConfig.js"
 import { gateSelector } from "../../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
-import { RAIL_REGISTERED, RAIL_VOUCHER } from "../../../src/feePaymentMethod/claimFpc/rails.js"
+import {
+  RAIL_REGISTERED,
+  RAIL_REGISTRATION,
+  RAIL_REGISTRATION_SWEEP,
+  RAIL_VOUCHER,
+} from "../../../src/feePaymentMethod/claimFpc/rails.js"
 
 const artifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.claimFpc)
 const address = (value: number) => numberToHex(value, { size: 20 })
@@ -90,16 +95,38 @@ describe("planClaimFpc", () => {
 })
 
 describe("the shipped rails", () => {
-  it("relay only the sweep of a paid sign-up on every rail that a NameClaim opens", () => {
-    // The domain owner signs a claim before the user pays, and a relayer keeps its tip.
-    const opened = rails.filter(({ gate }) => gate === "nameClaim")
-    expect(opened.length).toBeGreaterThan(0)
-    for (const { relay } of opened) {
-      expect(relay).toEqual({
-        target: DEPLOYMENT.registrationSIPAFactory,
-        selector: DEPLOY_AND_SWEEP_SELECTOR,
-      })
-    }
+  const sweep = {
+    target: DEPLOYMENT.registrationSIPAFactory,
+    selector: DEPLOY_AND_SWEEP_SELECTOR,
+  }
+
+  it("relay nothing, and gift nothing, for a sign-up that has not paid", () => {
+    // The domain owner signs a claim before the user pays. The contract refuses a gift from a rail
+    // that names one L1 function, and every request asks for a deadline after its anchor block.
+    expect(rails.filter(({ gate }) => gate === "nameClaim")).toEqual([
+      expect.objectContaining({
+        name: RAIL_REGISTRATION,
+        relay: sweep,
+        maxAztecPerGas: 0n,
+        maxPriorityAztecPerGas: 0n,
+        maxRelayTip: 0n,
+        maxLatencyTip: 0n,
+        maxRelayLifetime: 0n,
+      }),
+    ])
+  })
+
+  it("pay for one sweep with a deposit receipt, within the hour", () => {
+    // The user can take the deposit back once the receipt is signed.
+    expect(rails.filter(({ gate }) => gate === "depositReceipt")).toEqual([
+      expect.objectContaining({
+        name: RAIL_REGISTRATION_SWEEP,
+        relay: sweep,
+        refillPeriod: 0n,
+        maxLatencyTip: 0n,
+        maxRelayLifetime: 3_600n,
+      }),
+    ])
   })
 
   it("never refill a rail that no gate guards", () => {

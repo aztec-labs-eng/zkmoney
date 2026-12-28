@@ -4,9 +4,12 @@
  * batch the FPC refuses.
  */
 
-/** What a NameClaim buys: the sign-up's batches, which post the recovery entries, announce the
- *  registration's deposit address and request its sweep. */
+/** What a NameClaim buys: the L2 fees of a sign-up that has not paid yet, whose batch posts the
+ *  recovery entries and announces the registration's deposit address. It relays nothing. */
 export const RAIL_REGISTRATION = "registration"
+
+/** What a deposit receipt buys: the one batch that requests the sweep of a sign-up's deposit. */
+export const RAIL_REGISTRATION_SWEEP = "registrationSweep"
 
 /** Sponsors the product's flows: sends, paylinks, deposits, withdrawals. */
 export const RAIL_REGISTERED = "registered"

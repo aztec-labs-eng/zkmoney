@@ -60,7 +60,7 @@
   },
   "claim_fpc": {
     "dir": "packages/contracts/contracts/fee_paying/claim_fpc",
-    "source": "df62195734ee5fe4c14a0c1d139dfc377ced9435d08d94d21f97352666c2621c",
+    "source": "0ff727714b2f7e669ee8f2c2f5e05c1c520f6619555dd3d35f5580c1212cc397",
     "aztecVersion": "6.0.0",
     "deps": [
       "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
@@ -72,8 +72,8 @@
     ],
     "artifacts": {
       "claim_fpc-ClaimFPC.json": {
-        "sha256": "b1d632ef2cbf5fc79b489742fdc9243eccdc05836d04525697c9f6b0d4fdc610",
-        "classId": "0x3029a825d3405d5a12ee49cb30d590af5bf3bf74b5aff0ae25b192f011c69d58"
+        "sha256": "7ba80bddb9b5bded12b21da36354e59ae3ec014a74e213cd102d00f7aaf2f32a",
+        "classId": "0x198a6824101cb2338809eb0eef5f200a71752722930a6ba058d818c3af6a3c1d"
       }
     }
   },
