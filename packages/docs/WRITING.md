@@ -100,6 +100,7 @@ Words: seamless, seamlessly, robust, leverage, delve, empower, unlock, elevate, 
 Constructions:
 
 - Things given needs or agency they don't have ("a tag needs $1", "each move pays an L1 fee"). Say what the person does or pays.
+- Pronouns with no clear subject ("Part of it pays…"). Name the thing instead.
 - "It's not X, it's Y" or "not just X, but Y"
 - "Whether you're X or Y"
 - Lists of three for rhythm ("fast, secure and private")
@@ -133,7 +134,7 @@ No contrast trope
 Say who does what
 
 - Don't: "A random tag needs $1, and a tag you choose needs $5."
-- Do: "The deposit is $1 if you keep a random tag, or $5 if you choose your own. Part of it pays the sign-up fee, and the rest becomes your opening balance."
+- Do: "The deposit is $1 if you keep a random tag, or $5 if you choose your own. Part of the deposit pays the sign-up fee, and the rest becomes your opening balance."
 
 Precise claims
 
