@@ -3,9 +3,8 @@
  * latency tip a request offers that checkpoint's prover, and the rail's cap on it.
  */
 import { describe, expect, it, vi } from "vitest"
-import type { PublicClient } from "viem"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { priceLatencyTip, quoteWithdrawalProverTip } from "@obsidion/sdk"
+import { priceFasterWithdrawal, priceLatencyTip } from "@obsidion/sdk"
 import { createBurnDurations } from "../../../src/engine/withdrawals/burnDurations"
 import { DEFAULT_BURN_LANDING } from "../../../src/engine/withdrawals/burnTiming"
 import { loadFasterWithdrawal } from "../../../src/engine/withdrawals/fasterWithdrawalQuote"
@@ -14,6 +13,7 @@ import { openDatabase } from "../../../src/engine/store/database"
 import type { WithdrawalSpeedupEstimate } from "../../../src/core/services/bridge/withdrawalSpeedup"
 
 const NOW = 1_800_000_000n
+const USD_PER_ETH = 2_500n * 10n ** 8n
 /** The fees and the fee asset's price a relay quote reads off the fake L1. */
 const FEES = {
   baseFee: 2_000_000_000n,
@@ -22,11 +22,11 @@ const FEES = {
   ethPerFeeAsset: 5_000_000n,
 }
 
-/** An L1 whose gas price and ETH price the price quote reads, and whose fees a relay quote reads. */
+/** An L1 whose ETH price the faster option's price reads, and whose fees a relay quote reads. */
 const l1 = () => {
   const readContract = vi.fn(async ({ functionName }: { functionName: string }) =>
     functionName === "latestRoundData"
-      ? [1n, 2_500n * 10n ** 8n, 0n, NOW - 60n, 1n]
+      ? [1n, USD_PER_ETH, 0n, NOW - 60n, 1n]
       : functionName === "decimals"
       ? 8
       : functionName === "getEthPerFeeAsset"
@@ -42,7 +42,6 @@ const l1 = () => {
         ),
       ),
     ),
-    getGasPrice: vi.fn(async () => 10n * 10n ** 9n),
     getBlock: vi.fn(async () => ({ timestamp: NOW, baseFeePerGas: FEES.baseFee })),
     estimateMaxPriorityFeePerGas: vi.fn(async () => FEES.priorityFee),
     getBlockNumber: vi.fn(async () => 0n),
@@ -87,13 +86,8 @@ describe("loadFasterWithdrawal", () => {
     )
 
     expect(estimate).toHaveBeenCalledWith(DEFAULT_BURN_LANDING)
-    const quote = await quoteWithdrawalProverTip(client as unknown as PublicClient, {
-      chainId: 1n,
-      checkpointCount: 3n,
-    })
-    expect(result.quote).toEqual(quote)
-    expect(quote.proverTip).toBeGreaterThan(0n)
-    // The tip pays for a proof of the epoch's first three checkpoints, at the fees read now.
+    // Both pay for a proof of the epoch's first three checkpoints, at the fees read now.
+    expect(result.proverTip).toBe(priceFasterWithdrawal(FEES, 3n, USD_PER_ETH))
     expect(result.latencyTip).toBe(priceLatencyTip(FEES, 3n))
     expect(result.latencyTip).toBeGreaterThan(priceLatencyTip(FEES, 2n))
     expect(result.maxLatencyTip).toBe(cap)
