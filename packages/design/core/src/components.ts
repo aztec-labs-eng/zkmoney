@@ -109,6 +109,7 @@ export const components = {
   PageStack: { native: "PageStack" },
   PageStrip: { native: "PageStrip", note: "Paper's balances that the page dots slide between" },
   PaymentMethodGrid: { web: "PaymentMethodGrid" },
+  PickRow: { web: "PickRow", native: "PickRow" },
   Pill: { native: "Pill" },
   PinnedHead: { native: "PinnedHead" },
   ProfileBackground: { web: "ProfileBackground" },
