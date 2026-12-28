@@ -10,9 +10,11 @@ use aztec::protocol::{
 use keccak256::keccak256;
 
 pub global DOM_SEP__NAME_CLAIM_NONCE: u32 = 1242;
+pub global DOM_SEP__DEPOSIT_RECEIPT: u32 = 1243;
 
 global NAME_CLAIM_TYPE: str<78> =
     "NameClaim(bytes32 nameHash,address userAddress,uint256 nonce,uint256 deadline)";
+global DEPOSIT_RECEIPT_TYPE: str<53> = "DepositReceipt(uint256 claimNonce,uint256 validUntil)";
 
 /// Ethereum address of an uncompressed secp256k1 pubkey: keccak(x || y)[12..32].
 pub fn eth_address_from_pubkey(pub_key_x: [u8; 32], pub_key_y: [u8; 32]) -> [u8; 20] {
@@ -105,16 +107,38 @@ pub fn name_claim_digest(
     for i in 0..20 {
         struct_preimage[76 + i] = account[i];
     }
-    let struct_hash = keccak256(struct_preimage, 160);
+    typed_data_digest(domain_separator, keccak256(struct_preimage, 160))
+}
 
-    let mut digest_preimage: [u8; 66] = [0; 66];
-    digest_preimage[0] = 0x19;
-    digest_preimage[1] = 0x01;
+/// The EIP-712 digest of the deposit receipt of the sign-up whose NameClaim has `claim_nonce`, under the Registry's
+/// domain.
+pub fn deposit_receipt_digest(
+    domain_separator: [u8; 32],
+    claim_nonce: [u8; 32],
+    valid_until: u64,
+) -> [u8; 32] {
+    let typehash = keccak256(DEPOSIT_RECEIPT_TYPE.as_bytes(), 53);
+    let valid_until_bytes: [u8; 32] = (valid_until as Field).to_be_bytes();
+
+    let mut struct_preimage: [u8; 96] = [0; 96];
     for i in 0..32 {
-        digest_preimage[2 + i] = domain_separator[i];
-        digest_preimage[34 + i] = struct_hash[i];
+        struct_preimage[i] = typehash[i];
+        struct_preimage[32 + i] = claim_nonce[i];
+        struct_preimage[64 + i] = valid_until_bytes[i];
     }
-    keccak256(digest_preimage, 66)
+    typed_data_digest(domain_separator, keccak256(struct_preimage, 96))
+}
+
+/// keccak(0x1901 || domainSeparator || structHash).
+fn typed_data_digest(domain_separator: [u8; 32], struct_hash: [u8; 32]) -> [u8; 32] {
+    let mut preimage: [u8; 66] = [0; 66];
+    preimage[0] = 0x19;
+    preimage[1] = 0x01;
+    for i in 0..32 {
+        preimage[2 + i] = domain_separator[i];
+        preimage[34 + i] = struct_hash[i];
+    }
+    keccak256(preimage, 66)
 }
 
 /// The nonce of a NameClaim that admits `user`. L1 only checks that a claim's nonce is unused, so the wallet picks
@@ -211,4 +235,21 @@ fn the_nonce_binds_the_user_and_the_blinding() {
     let nonce = name_claim_nonce(user, 7);
     assert(name_claim_nonce(AztecAddress::from_field(0x1235), 7) != nonce);
     assert(name_claim_nonce(user, 8) != nonce);
+}
+
+#[test]
+fn the_receipt_digest_matches_the_typescript_builder() {
+    // packages/sdk/test/feePaymentMethod/claimFpc/depositReceipt.test.ts signs the same receipt.
+    let separator = fields_to_bytes32(
+        0xc193bc97149e27a9d6b43204083bbedd,
+        0x04dab4128c88ef11565fef71a7397a00,
+    );
+    let claim_nonce = name_claim_nonce(AztecAddress::from_field(0x1234), 7);
+    assert_eq(
+        deposit_receipt_digest(separator, claim_nonce, 1_800_000_000),
+        fields_to_bytes32(
+            0x34ee1df065b5749d1f79fefb2aea85c7,
+            0xdb6623700c284f8522bc2c621a6e48db,
+        ),
+    );
 }

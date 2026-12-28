@@ -1,7 +1,7 @@
 /**
  * A registered paylink creator on a ClaimFPC of the suite's own. The creator's rail gifts a link its
  * voucher, and the voucher rail pays the link's one batch, an exit to Ethereum included. A suite
- * that registers names also gets the rail of a sign-up.
+ * that registers names also gets the rail that pays for a sign-up's sweep.
  */
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import type { EthAddress } from "@aztec-labs/aztec.js/addresses"
@@ -43,6 +43,7 @@ import type { RegistrationDeployOpts } from "../tee/oxidePortalHarness.js"
 import {
   AZTEC,
   TEST_RAIL_REGISTERED,
+  TEST_RAIL_REGISTRATION_SWEEP,
   TEST_RAIL_TERMS,
   TEST_RAIL_VOUCHER,
   fixtureRail,
@@ -86,10 +87,10 @@ async function deployedIdentity({ oxideStack }: OxideTokenSandbox, domainOwnerKe
   return { nameRegistry, accountFactory, accountImplementation, domainOwnerKey }
 }
 
-/** The shipped registration rail: a sign-up publishes its address and requests its sweep. */
-function registrationRailSpec({ oxideStack }: OxideTokenSandbox): TestRailSpec {
-  const [registration] = claimFpcRails(oxideStack.l1Deployment.registrationSIPAFactory)
-  return registration!
+/** The shipped rail of a paid sign-up, whose deposit receipt buys the request for its sweep. */
+function registrationSweepRailSpec({ oxideStack }: OxideTokenSandbox): TestRailSpec {
+  const rails = claimFpcRails(oxideStack.l1Deployment.registrationSIPAFactory)
+  return rails.find(({ name }) => name === TEST_RAIL_REGISTRATION_SWEEP)!
 }
 
 export async function setupPaylinkVouchers(opts: {
@@ -97,7 +98,7 @@ export async function setupPaylinkVouchers(opts: {
   funds: bigint
   /** The vouchers the creator's allowance pays for, beside its own batches. */
   vouchers: number
-  /** Deploys the L1 contracts that register a name, and gives the FPC a sign-up's rail. */
+  /** Deploys the L1 contracts that register a name, and gives the FPC the rail of a sign-up's sweep. */
   registration?: Registration
 }) {
   const { registration } = opts
@@ -129,7 +130,7 @@ export async function setupPaylinkVouchers(opts: {
           allowance: TEST_RAIL_TERMS.allowance + BigInt(opts.vouchers) * VOUCHER_WORTH,
         }),
         { name: TEST_RAIL_VOUCHER, gate: "none", allowance: VOUCHER_WORTH, refillPeriod: 0n },
-        ...(registration ? [registrationRailSpec(sandbox)] : []),
+        ...(registration ? [registrationSweepRailSpec(sandbox)] : []),
       ],
       { relayLedger: relay.ledger.address, identity },
     ),

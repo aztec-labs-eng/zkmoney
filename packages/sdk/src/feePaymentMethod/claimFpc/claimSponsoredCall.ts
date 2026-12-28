@@ -22,6 +22,7 @@ import type { BootstrapKeyProof } from "./bootstrapKeyWitness.js"
  */
 const CLAIM_FPC_GATE_FUNCTIONS = {
   nameClaim: "_gate_name_claim",
+  depositReceipt: "_gate_deposit_receipt",
   registration: "_gate_registration",
   migration: "_gate_migration",
   none: null,
@@ -66,6 +67,7 @@ export async function gateSelector(
  * takes none: naming it builds a subscribe the rail refuses, which is what a test of that sends. */
 export type ClaimFpcGateWitness =
   | ({ kind: "nameClaim" } & NameClaimWitness)
+  | ({ kind: "depositReceipt" } & DepositReceiptWitness)
   | ({ kind: "registration" } & RegistrationWitness)
   | ({ kind: "migration" } & MigrationWitness)
   | { kind: "none" }
@@ -73,6 +75,9 @@ export type ClaimFpcGateWitness =
 /** A gate's arguments, in its ABI's order. */
 export function gateArgs(user: AztecAddress, gate: ClaimFpcGateWitness): unknown[] {
   if (gate.kind === "none") return []
+  if (gate.kind === "depositReceipt") {
+    return [user, gate.r, gate.validUntil, Array.from(gate.receiptSig)]
+  }
   if (gate.kind === "registration") {
     return [
       user,
@@ -131,6 +136,17 @@ export interface NameClaimWitness {
   r: Fr
   deadline: Uint8Array // 32 (uint256; signed data only, never enforced)
   claimSig: Uint8Array // 64 (r||s of the domain owner's EIP-712 signature; pubkey pinned in config)
+}
+
+/**
+ * The deposit receipt gate's witnesses: the account service's receipt for the deposit of the sign-up
+ * whose NameClaim has the nonce `nameClaimNonce(user, r)`.
+ */
+export interface DepositReceiptWitness {
+  r: Fr
+  /** L1 time, in seconds. The tx must land by it. */
+  validUntil: bigint
+  receiptSig: Uint8Array // 64 (r||s of the domain owner's EIP-712 signature)
 }
 
 /**

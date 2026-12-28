@@ -2,9 +2,9 @@
  * The golden ticket end to end. A paylink's recipient with no account proves the link to the
  * account-service and gets the reduced schedule. The claim spends the link's voucher, and its batch
  * also burns the registration's cost to the registration's deposit address and publishes it. A
- * relayer releases the burn, the funded address's own batch requests its sweep, and the sweep
- * registers the name and bridges the remainder back. The proof, the service, the relayer and the L1
- * contracts are the real ones.
+ * relayer releases the burn. The account-service then gives a receipt for the funded address's sweep,
+ * which buys the batch that requests it, and the sweep registers the name and bridges the remainder
+ * back. The proof, the service, the relayer and the L1 contracts are the real ones.
  */
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -23,7 +23,7 @@ import {
   REGISTRATION_SWEEP_FEE,
   goldenTicketQuote,
 } from "@obsidion/core/constants"
-import type { NameClaimResponse } from "@obsidion/core/types"
+import type { DepositReceiptResponse, NameClaimResponse } from "@obsidion/core/types"
 import {
   accountPersonalSignHash,
   getAuthKeys,
@@ -86,9 +86,9 @@ import {
   type AccountServiceFixture,
 } from "../utils/claimFpc/accountServiceFixture.js"
 import {
-  TEST_RAIL_REGISTRATION,
+  TEST_RAIL_REGISTRATION_SWEEP,
+  depositReceiptGate,
   fixtureRail,
-  nameClaimGate,
 } from "../utils/claimFpc/claimFpcFixture.js"
 import {
   setupPaylinkVouchers,
@@ -138,15 +138,16 @@ async function proveTicket({ inputs }: GoldenTicketWitness): Promise<Hex> {
 
 describe("golden ticket: a paylink registers its recipient's name (e2e)", () => {
   let v: PaylinkVoucherFixture
-  /** The rail of a sign-up's own batches. */
-  let registrationRail: ClaimFpcRail
+  /** The rail that pays for the request of a sign-up's sweep. */
+  let sweepRail: ClaimFpcRail
   let service: AccountServiceFixture | undefined
   let holder: ObsidionWalletTest | undefined
 
   /** The service of this stack: its domain owner, token and paylink classes. */
   async function serviceConfig(): Promise<AccountServiceConfig> {
     const { contractService, tokenContract, oxideStack } = v.sandbox
-    const { nameRegistry, registrationController, accountFactory } = oxideStack.l1Deployment
+    const { nameRegistry, registrationController, accountFactory, registrationSIPAFactory } =
+      oxideStack.l1Deployment
     const classId = async (name: ContractName) => {
       const artifact = await contractService.getArtifactForContract(name)
       return (await getContractClassFromArtifact(artifact)).id.toString() as Hex
@@ -160,6 +161,7 @@ describe("golden ticket: a paylink registers its recipient's name (e2e)", () => 
       registry: nameRegistry,
       registrationController,
       accountFactory,
+      registrationSIPAFactory,
       domainOwnerPrivateKey: domainOwnerKey,
       domainValidityWindowSeconds: 86_400,
       reservationLeaseSeconds: 120,
@@ -170,6 +172,8 @@ describe("golden ticket: a paylink registers its recipient's name (e2e)", () => 
       earnedFee: REGISTRATION_SWEEP_FEE,
       earnedMin: 44n * 10n ** 17n,
       earnedTagMax: 100,
+      depositReceiptLimit: 20,
+      depositReceiptHoldSeconds: 172_800,
       ticketFee: REGISTRATION_SWEEP_FEE,
       ticketMin: 0n,
       rateLimitPepper: "golden-ticket-e2e",
@@ -274,7 +278,7 @@ describe("golden ticket: a paylink registers its recipient's name (e2e)", () => 
       vouchers: 1,
       registration: { domainOwnerKey, feeBeneficiary, ...STANDARD_SCHEDULE },
     })
-    registrationRail = fixtureRail(v.fpc, TEST_RAIL_REGISTRATION)
+    sweepRail = fixtureRail(v.fpc, TEST_RAIL_REGISTRATION_SWEEP)
     const { publicClient, relayerWallet } = v.sandbox.oxideStack
     await deployCanonicalEntryPoint(relayerWallet, publicClient)
     service = await startAccountService(await serviceConfig())
@@ -289,7 +293,7 @@ describe("golden ticket: a paylink registers its recipient's name (e2e)", () => 
   })
 
   it(
-    "ticket → reduced terms → voucher claim burns the cost to the address → release → sweep",
+    "ticket → reduced terms → voucher claim burns the cost to the address → release → receipt → sweep",
     async () => {
       const { sandbox, relay, fpc, voucherRail } = v
       const { node, contractService, tokenContract } = sandbox
@@ -321,10 +325,9 @@ describe("golden ticket: a paylink registers its recipient's name (e2e)", () => 
         owner: EthAddress.fromString(bootstrap.address),
       })
       const nullifier = ticket.nullifier.toString()
-      const redeemed = await service!.post("/domain/golden-ticket", {
-        signer: bootstrap,
-        preimage: GOLDEN_TICKET_PREIMAGE(nullifier, subject),
-        body: {
+      const redeemed = await service!.post(
+        "/domain/golden-ticket",
+        {
           keyId: subject,
           proof: await proveTicket(ticket),
           root: ticket.publicInputs.root.toString(),
@@ -332,18 +335,19 @@ describe("golden ticket: a paylink registers its recipient's name (e2e)", () => 
           owner: subject,
           nullifier,
         },
-      })
+        { signer: bootstrap, preimage: GOLDEN_TICKET_PREIMAGE(nullifier, subject) },
+      )
       expect(redeemed).toEqual({ status: 200, json: { status: "created" } })
 
-      // The claim's nonce names the account, which is how the registration rail admits it.
+      // The claim's nonce names the account, which is how the FPC's gates admit it.
       const nameHash = keccak256(toBytes(`golden-${Date.now()}`))
       const r = Fr.random()
       const nonce = toHex(await nameClaimNonce(user, r))
-      const signed = await service!.post("/domain/sign", {
-        signer: bootstrap,
-        preimage: DOMAIN_SIGN_PREIMAGE(nameHash, owner, nonce),
-        body: { keyId: subject, nameHash, userAddress: owner, nonce },
-      })
+      const signed = await service!.post(
+        "/domain/sign",
+        { keyId: subject, nameHash, userAddress: owner, nonce },
+        { signer: bootstrap, preimage: DOMAIN_SIGN_PREIMAGE(nameHash, owner, nonce) },
+      )
       expect(signed.status).toBe(200)
       const claim = signed.json as NameClaimResponse
       expect(BigInt(claim.nonce)).toBe(BigInt(nonce))
@@ -406,25 +410,13 @@ describe("golden ticket: a paylink registers its recipient's name (e2e)", () => 
       })
       expect(await tokens.getBalance()).toBe(PAYLINK_AMOUNT - quote.burn)
 
-      // 5. The relayer runs the release the burn requested: the fee jar takes the withdrawal fee,
-      //    and the address holds exactly its target.
-      expect(sent[0]!.relays).toHaveLength(1)
-      const jarBeforeRelease = await v.l1Balance(HARNESS_FEE_BENEFICIARY)
-      await v.runRelease(sent[0]!.relays![0]!)
-      expect(await v.l1Balance(sipa.address)).toBe(quote.sipaTarget)
-      expect((await v.l1Balance(HARNESS_FEE_BENEFICIARY)) - jarBeforeRelease).toBe(
-        HARNESS_WITHDRAWAL_FEE,
-      )
-
-      // 6. The funded address's own batch: its event and the request for its sweep, on the rail the
-      //    signed claim admits the account to.
+      // 5. The sweep of the address, which the account-service gives no receipt for while it is empty.
       const keys = [
         {
           key: r1Key(new SoftwareWebauthnKey()),
           metadata: toHex("golden-ticket-e2e-credential"),
         },
       ]
-      const sponsor = v.sponsorOn(registrationRail)
       const plan = planSipaSweeps({
         sipa: sipa.address,
         deployed: false,
@@ -454,6 +446,26 @@ describe("golden ticket: a paylink registers its recipient's name (e2e)", () => 
           }),
         maxRelays: 1,
       })
+      const askReceipt = () =>
+        service!.post("/domain/deposit-receipt", { sweep: plan.relays[0]!.call.data })
+      expect(await askReceipt()).toMatchObject({ status: 409, json: { reason: "sweep_reverts" } })
+
+      // 6. The relayer runs the release the burn requested: the fee jar takes the withdrawal fee,
+      //    and the address holds exactly its target.
+      expect(sent[0]!.relays).toHaveLength(1)
+      const jarBeforeRelease = await v.l1Balance(HARNESS_FEE_BENEFICIARY)
+      await v.runRelease(sent[0]!.relays![0]!)
+      expect(await v.l1Balance(sipa.address)).toBe(quote.sipaTarget)
+      expect((await v.l1Balance(HARNESS_FEE_BENEFICIARY)) - jarBeforeRelease).toBe(
+        HARNESS_WITHDRAWAL_FEE,
+      )
+
+      // 7. The funded address's own batch: its event and the request for its sweep, which the receipt
+      //    for that sweep buys.
+      const answered = await askReceipt()
+      expect(answered.status).toBe(200)
+      const depositReceipt = answered.json as DepositReceiptResponse
+      const sponsor = v.sponsorOn(sweepRail)
       const sweep = await buildSponsoredRelays(holder, relay.l1, sponsor, plan.relays)
       expect(sweep.requests).toHaveLength(1)
       const sweepRequest = sweep.requests[0]!
@@ -461,22 +473,20 @@ describe("golden ticket: a paylink registers its recipient's name (e2e)", () => 
         await buildClaimSubscribePayload({
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
-          railId: registrationRail.railId,
+          railId: sweepRail.railId,
           user,
           innerCalls: [(await event.request()).calls[0]!, ...sweep.calls],
           charge: sweep.charge,
-          gate: nameClaimGate({
-            nameHash: toBytes(nameHash),
-            account: toBytes(owner),
+          gate: depositReceiptGate({
             r,
-            deadline: toBytes(toHex(domainAuth.deadline, { size: 32 })),
-            claimSig: toBytes(domainAuth.signature).slice(0, 64),
+            validUntil: BigInt(depositReceipt.validUntil),
+            receiptSig: toBytes(depositReceipt.signature).slice(0, 64),
           }),
         }),
         { from: NO_FROM, sendMessagesAs: user, additionalScopes: [user] },
       )
 
-      // 7. The relayer runs the sweep: it deploys the address, registers the name on the account
+      // 8. The relayer runs the sweep: it deploys the address, registers the name on the account
       //    and installs its key.
       expect(await publicClient.getCode({ address: sipa.address })).toBeUndefined()
       const jarBeforeSweep = await v.l1Balance(HARNESS_FEE_BENEFICIARY)
@@ -493,7 +503,7 @@ describe("golden ticket: a paylink registers its recipient's name (e2e)", () => 
       expect(await v.l1Balance(HARNESS_FEE_BENEFICIARY)).toBe(jarBeforeSweep)
       expect(await v.l1Balance(sipa.address)).toBe(0n)
 
-      // 8. What the sweep sent back is the target less the fee, and it is a claimable L2 deposit:
+      // 9. What the sweep sent back is the target less the fee, and it is a claimable L2 deposit:
       //    the recipient ends with the link less the burn plus that return.
       const sweeps = await readSweepEvents(publicClient, sipa.address)
       expect(sweeps).toHaveLength(1)

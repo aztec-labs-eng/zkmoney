@@ -110,6 +110,7 @@ export async function migrationRailFixture({
     maxPriorityAztecPerGas: price.maxPriorityAztecPerGas * 4n,
     maxRelayTip: price.relayTip * 4n,
     maxLatencyTip: 0n,
+    maxRelayLifetime: 86_400n,
     user: USER,
   })
   const rail = railOf(railId)

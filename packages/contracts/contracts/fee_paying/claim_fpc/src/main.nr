@@ -44,8 +44,9 @@ pub contract ClaimFPC {
     use crate::bootstrap_key::bootstrap_key_identity;
     use crate::config::{Config, config_of, GATE_NONE, Rail, rail_at};
     use crate::eligibility::{
-        bytes32_at_most, derive_oxide_account, eth_address_from_pubkey, eth_address_to_field,
-        field_to_eth_address, fields_to_bytes32, name_claim_digest, name_claim_nonce,
+        bytes32_at_most, deposit_receipt_digest, derive_oxide_account, DOM_SEP__DEPOSIT_RECEIPT,
+        eth_address_from_pubkey, eth_address_to_field, field_to_eth_address, fields_to_bytes32,
+        name_claim_digest, name_claim_nonce,
     };
     use crate::gas::{gas_within, max_fee, TxGas};
     use crate::gate::{Charge, DOM_SEP__CLAIM_SUBSCRIPTION, GateReceipt};
@@ -65,7 +66,7 @@ pub contract ClaimFPC {
             address::{AztecAddress, EthAddress},
             constants::FEE_JUICE_ADDRESS,
             hash::poseidon2_hash_with_separator,
-            traits::FromField,
+            traits::{FromField, ToField},
         },
         state_vars::{Owned, PrivateSet},
         utils::comparison::Comparator,
@@ -168,6 +169,39 @@ pub contract ClaimFPC {
             claim_sig,
         );
         GateReceipt { user, identity: eth_address_to_field(account) }
+    }
+
+    /// The deposit receipt gate: the account service signed, with the domain owner's key, that the deposit of the
+    /// sign-up whose NameClaim names `user` is on L1. The depositor can still take it back, so the service caps how
+    /// many receipts are open, and a receipt opens one subscription, until `valid_until`.
+    #[external("private")]
+    #[only_self]
+    fn _gate_deposit_receipt(
+        user: AztecAddress,
+        r: Field,
+        valid_until: u64,
+        receipt_sig: [u8; 64],
+    ) -> GateReceipt {
+        let config = config_of(self.address);
+        let digest = deposit_receipt_digest(
+            registry_domain_separator(config),
+            name_claim_nonce(user, r),
+            valid_until,
+        );
+        assert(
+            signed_by_domain_owner(config, digest, receipt_sig),
+            "invalid deposit receipt signature",
+        );
+        let anchor_ts = self.context.get_anchor_block_header().timestamp();
+        assert(anchor_ts < valid_until, "deposit receipt expired");
+        self.context.set_expiration_timestamp(valid_until);
+
+        // `r` hides which claim it is: the claim's nonce is public.
+        let identity = poseidon2_hash_with_separator(
+            [user.to_field(), r, valid_until as Field],
+            DOM_SEP__DEPOSIT_RECEIPT,
+        );
+        GateReceipt { user, identity }
     }
 
     /// The registration gate: the L1 NamePortal attested that the account of a bootstrap key holds a name, and the
@@ -469,12 +503,12 @@ pub contract ClaimFPC {
     #[internal("private")]
     fn _price_relay(rail_id: u8, params: RelayParams) -> (AztecAddress, Charge) {
         let config = config_of(self.address);
-        let amount = relay_max_cost(self.address, rail_at(config, rail_id), params);
+        let anchor_ts = self.context.get_anchor_block_header().timestamp();
+        let amount = relay_max_cost(self.address, rail_at(config, rail_id), params, anchor_ts);
         (config.relay_ledger, Charge { rail: rail_id, amount })
     }
 
-    /// Asserts that the domain owner signed NameClaim{name_hash, account, nonce, deadline}, against the key pinned
-    /// in the config.
+    /// Asserts that the domain owner signed NameClaim{name_hash, account, nonce, deadline}.
     #[contract_library_method]
     fn assert_name_claim(
         config: Config,
@@ -484,31 +518,40 @@ pub contract ClaimFPC {
         deadline: [u8; 32],
         claim_sig: [u8; 64],
     ) {
-        let claim_digest = name_claim_digest(
-            fields_to_bytes32(
-                config.registry_domain_separator_hi,
-                config.registry_domain_separator_lo,
-            ),
+        let digest = name_claim_digest(
+            registry_domain_separator(config),
             name_hash,
             account,
             nonce,
             deadline,
         );
-        assert(
-            std::ecdsa_secp256k1::verify_signature(
-                fields_to_bytes32(
-                    config.domain_owner_pub_key_x_hi,
-                    config.domain_owner_pub_key_x_lo,
-                ),
-                fields_to_bytes32(
-                    config.domain_owner_pub_key_y_hi,
-                    config.domain_owner_pub_key_y_lo,
-                ),
-                claim_sig,
-                claim_digest,
+        assert(signed_by_domain_owner(config, digest, claim_sig), "invalid NameClaim signature");
+    }
+
+    /// Whether the domain owner signed `digest`, by the key pinned in the config.
+    #[contract_library_method]
+    fn signed_by_domain_owner(config: Config, digest: [u8; 32], sig: [u8; 64]) -> bool {
+        std::ecdsa_secp256k1::verify_signature(
+            fields_to_bytes32(
+                config.domain_owner_pub_key_x_hi,
+                config.domain_owner_pub_key_x_lo,
             ),
-            "invalid NameClaim signature",
-        );
+            fields_to_bytes32(
+                config.domain_owner_pub_key_y_hi,
+                config.domain_owner_pub_key_y_lo,
+            ),
+            sig,
+            digest,
+        )
+    }
+
+    /// The Registry's EIP-712 domain separator.
+    #[contract_library_method]
+    fn registry_domain_separator(config: Config) -> [u8; 32] {
+        fields_to_bytes32(
+            config.registry_domain_separator_hi,
+            config.registry_domain_separator_lo,
+        )
     }
 
     /// Whether `user` holds an allowance note for `rail_id` in THIS instance. A caller picks between `subscribe` and

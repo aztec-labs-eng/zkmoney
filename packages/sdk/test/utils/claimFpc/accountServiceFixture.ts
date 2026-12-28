@@ -30,10 +30,11 @@ export async function startAccountService(config: AccountServiceConfig) {
   await once(server, "listening")
 
   return {
-    /** POSTs `body` to the gated route at `path`, with `signer`'s signature over its `preimage`. */
+    /** POSTs `body` to the route at `path`. `signed`: who signs what for a gated route. */
     async post(
       path: string,
-      { signer, preimage, body }: { signer: PrivateKeyAccount; preimage: string; body: object },
+      body: object,
+      signed?: { signer: PrivateKeyAccount; preimage: string },
     ): Promise<{ status: number | undefined; json: unknown }> {
       const request = httpRequest({
         socketPath,
@@ -42,7 +43,11 @@ export async function startAccountService(config: AccountServiceConfig) {
         agent: false,
         headers: {
           "content-type": "application/json",
-          [BOOTSTRAP_SIGNATURE_HEADER]: await signer.sign({ hash: sha256(toBytes(preimage)) }),
+          ...(signed && {
+            [BOOTSTRAP_SIGNATURE_HEADER]: await signed.signer.sign({
+              hash: sha256(toBytes(signed.preimage)),
+            }),
+          }),
         },
       })
       request.end(JSON.stringify(body))

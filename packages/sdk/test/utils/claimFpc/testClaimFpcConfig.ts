@@ -47,10 +47,12 @@ export const TEST_RAIL_TERMS: ClaimFpcRailTerms = {
   maxPriorityAztecPerGas: AZTEC / 5000n,
   maxRelayTip: 50n * AZTEC,
   maxLatencyTip: 300n * AZTEC,
+  maxRelayLifetime: 86400n,
 }
 
 /** The rail names the shipped deployment has. */
 export const TEST_RAIL_REGISTRATION = "registration"
+export const TEST_RAIL_REGISTRATION_SWEEP = "registrationSweep"
 export const TEST_RAIL_REGISTERED = "registered"
 export const TEST_RAIL_VOUCHER = "voucher"
 export const TEST_RAIL_MIGRATION = "migration"

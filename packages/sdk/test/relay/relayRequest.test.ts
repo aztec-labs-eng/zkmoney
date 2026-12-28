@@ -32,10 +32,11 @@ const OPTS: RelayRequestOptions = {
 }
 
 describe("relayDeadline", () => {
-  it("stays within a day of an anchor block that trails the chain by ten minutes", () => {
+  it("stays within the lifetime from an anchor block that trails the chain by ten minutes", () => {
     const chainNow = 1_800_000_000n
     const anchor = chainNow - 600n
     expect(relayDeadline(chainNow)).toBe(anchor + RELAY_MAX_LIFETIME_S)
+    expect(relayDeadline(chainNow, 3_600n)).toBe(anchor + 3_600n)
   })
 })
 

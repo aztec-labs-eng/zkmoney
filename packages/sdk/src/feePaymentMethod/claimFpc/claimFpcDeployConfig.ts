@@ -25,7 +25,13 @@ import {
   type ClaimFpcRail,
 } from "./claimFpcConfig.js"
 import { gateSelector } from "./claimSponsoredCall.js"
-import { RAIL_MIGRATION, RAIL_REGISTERED, RAIL_REGISTRATION, RAIL_VOUCHER } from "./rails.js"
+import {
+  RAIL_MIGRATION,
+  RAIL_REGISTERED,
+  RAIL_REGISTRATION,
+  RAIL_REGISTRATION_SWEEP,
+  RAIL_VOUCHER,
+} from "./rails.js"
 
 /** One AZTEC in base units. */
 const AZTEC = 10n ** 18n
@@ -37,14 +43,25 @@ const MAX_AZTEC_PER_GAS = AZTEC / 1_000n
 /** The most a relay request pays per L1 gas on top of the base fee: 0.0002 AZTEC. */
 const MAX_PRIORITY_AZTEC_PER_GAS = AZTEC / 5_000n
 
-/** The most a sign-up spends per refill period, on L2 fees and the sweep of its deposit. */
-const REGISTRATION_ALLOWANCE = 1_000n * AZTEC
+/** The longest a relay request stays runnable, in seconds: the ledger's own bound. */
+const MAX_RELAY_LIFETIME = DAY
+
+/** The most a sign-up spends per refill period before it pays, on L2 fees alone. */
+const REGISTRATION_ALLOWANCE = 150n * AZTEC
 /** The seconds after which a sign-up's allowance refills. */
 const REGISTRATION_REFILL_PERIOD = 30n * DAY
-/** The most a sign-up's relay request pays its relayer on top of the gas. Each tip takes a new paid sign-up. */
-const REGISTRATION_MAX_RELAY_TIP = 100n * AZTEC
-/** The most a sign-up's relay request pays the prover of its checkpoint. */
-const REGISTRATION_MAX_LATENCY_TIP = 0n
+
+/** The most a deposit receipt spends: its batch's L2 fee and the sweep of the deposit. */
+const REGISTRATION_SWEEP_ALLOWANCE = 1_000n * AZTEC
+/** A deposit receipt pays for one batch, so its allowance never refills. */
+const REGISTRATION_SWEEP_REFILL_PERIOD = 0n
+/** The most a sign-up's sweep pays its relayer on top of the gas. */
+const REGISTRATION_SWEEP_MAX_RELAY_TIP = 100n * AZTEC
+/** The most a sign-up's sweep pays the prover of its checkpoint. */
+const REGISTRATION_SWEEP_MAX_LATENCY_TIP = 0n
+/** The seconds a sign-up's sweep stays runnable. Short, because one whose deposit was taken back never runs, and
+ *  holds its AZTEC until it can be refunded. */
+const REGISTRATION_SWEEP_MAX_RELAY_LIFETIME = 3_600n
 
 /** The most a registered user spends per refill period, on L2 fees, relays and gifted vouchers. */
 const REGISTERED_ALLOWANCE = 500n * AZTEC
@@ -82,15 +99,16 @@ export function claimFpcRails(registrationSIPAFactory: Address): ClaimFpcRailSpe
     {
       name: RAIL_REGISTRATION,
       gate: "nameClaim",
-      // The gate admits a user before they paid, and a relayer keeps its tip. Only the sweep of a paid sign-up
-      // earns one here.
+      // The gate admits a user before they paid, so the caps leave a relay request nothing to offer. A rail that
+      // names one L1 function gives no vouchers either.
       relay: { target: registrationSIPAFactory, selector: DEPLOY_AND_SWEEP_SELECTOR },
       allowance: REGISTRATION_ALLOWANCE,
       refillPeriod: REGISTRATION_REFILL_PERIOD,
-      maxAztecPerGas: MAX_AZTEC_PER_GAS,
-      maxPriorityAztecPerGas: MAX_PRIORITY_AZTEC_PER_GAS,
-      maxRelayTip: REGISTRATION_MAX_RELAY_TIP,
-      maxLatencyTip: REGISTRATION_MAX_LATENCY_TIP,
+      maxAztecPerGas: 0n,
+      maxPriorityAztecPerGas: 0n,
+      maxRelayTip: 0n,
+      maxLatencyTip: 0n,
+      maxRelayLifetime: 0n,
     },
     {
       name: RAIL_REGISTERED,
@@ -101,6 +119,7 @@ export function claimFpcRails(registrationSIPAFactory: Address): ClaimFpcRailSpe
       maxPriorityAztecPerGas: MAX_PRIORITY_AZTEC_PER_GAS,
       maxRelayTip: REGISTERED_MAX_RELAY_TIP,
       maxLatencyTip: REGISTERED_MAX_LATENCY_TIP,
+      maxRelayLifetime: MAX_RELAY_LIFETIME,
     },
     // No gate admits a subscriber here: a note arrives only by `gift_voucher`.
     {
@@ -112,6 +131,7 @@ export function claimFpcRails(registrationSIPAFactory: Address): ClaimFpcRailSpe
       maxPriorityAztecPerGas: MAX_PRIORITY_AZTEC_PER_GAS,
       maxRelayTip: VOUCHER_MAX_RELAY_TIP,
       maxLatencyTip: VOUCHER_MAX_LATENCY_TIP,
+      maxRelayLifetime: MAX_RELAY_LIFETIME,
     },
     {
       name: RAIL_MIGRATION,
@@ -122,6 +142,20 @@ export function claimFpcRails(registrationSIPAFactory: Address): ClaimFpcRailSpe
       maxPriorityAztecPerGas: MAX_PRIORITY_AZTEC_PER_GAS,
       maxRelayTip: MIGRATION_MAX_RELAY_TIP,
       maxLatencyTip: MIGRATION_MAX_LATENCY_TIP,
+      maxRelayLifetime: MAX_RELAY_LIFETIME,
+    },
+    {
+      name: RAIL_REGISTRATION_SWEEP,
+      gate: "depositReceipt",
+      // The user can take the deposit back once the receipt is signed. Only the sweep of a real one earns a tip.
+      relay: { target: registrationSIPAFactory, selector: DEPLOY_AND_SWEEP_SELECTOR },
+      allowance: REGISTRATION_SWEEP_ALLOWANCE,
+      refillPeriod: REGISTRATION_SWEEP_REFILL_PERIOD,
+      maxAztecPerGas: MAX_AZTEC_PER_GAS,
+      maxPriorityAztecPerGas: MAX_PRIORITY_AZTEC_PER_GAS,
+      maxRelayTip: REGISTRATION_SWEEP_MAX_RELAY_TIP,
+      maxLatencyTip: REGISTRATION_SWEEP_MAX_LATENCY_TIP,
+      maxRelayLifetime: REGISTRATION_SWEEP_MAX_RELAY_LIFETIME,
     },
   ]
 }
@@ -177,6 +211,7 @@ export async function buildClaimFpcConfig(
         maxPriorityAztecPerGas: terms.maxPriorityAztecPerGas.toString(),
         maxRelayTip: terms.maxRelayTip.toString(),
         maxLatencyTip: terms.maxLatencyTip.toString(),
+        maxRelayLifetime: terms.maxRelayLifetime.toString(),
       })),
     ),
   }

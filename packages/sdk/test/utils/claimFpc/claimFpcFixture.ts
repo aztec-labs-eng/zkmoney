@@ -28,7 +28,10 @@ import {
   type Hex,
 } from "viem"
 import { generatePrivateKey, privateKeyToAccount, type mnemonicToAccount } from "viem/accounts"
-import { buildNameClaimTypedData } from "@obsidion/l1-contracts/name_registry.js"
+import {
+  buildDepositReceiptTypedData,
+  buildNameClaimTypedData,
+} from "@obsidion/l1-contracts/name_registry.js"
 import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import { ClaimFPCContract } from "@obsidion/contracts"
@@ -44,6 +47,7 @@ import {
 import {
   nameClaimNonce,
   type ClaimFpcGateWitness,
+  type DepositReceiptWitness,
   type MigrationWitness,
   type NameClaimWitness,
 } from "../../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
@@ -74,6 +78,11 @@ const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e21
 /** A NameClaim witness as the gate-dispatch ABI takes it. */
 export function nameClaimGate(witness: NameClaimWitness): ClaimFpcGateWitness {
   return { kind: "nameClaim", ...witness }
+}
+
+/** A deposit receipt as the gate-dispatch ABI takes it. */
+export function depositReceiptGate(witness: DepositReceiptWitness): ClaimFpcGateWitness {
+  return { kind: "depositReceipt", ...witness }
 }
 
 /** A migration witness as the gate-dispatch ABI takes it. */
@@ -291,6 +300,27 @@ export async function makeNameClaimWitness(
     },
     identity: identityOf(bootstrapPk, oxideAccount, domainOwner),
   }
+}
+
+/**
+ * A deposit receipt gate witness: the domain owner's receipt, good until `validUntil`, for the
+ * sign-up whose NameClaim names `user`. `signFor` signs the receipt of another L2 address, which is
+ * how a test shows the gate refuses it.
+ */
+export async function makeDepositReceiptWitness(
+  user: AztecAddress,
+  validUntil: bigint,
+  opts?: { signFor?: AztecAddress },
+): Promise<DepositReceiptWitness> {
+  const r = Fr.random()
+  const receipt = buildDepositReceiptTypedData({
+    chainId: L1_CHAIN_ID.LOCAL,
+    nameRegistry: SYNTHETIC_IDENTITY.nameRegistry,
+    claimNonce: BigInt(toHex(await nameClaimNonce(opts?.signFor ?? user, r))),
+    validUntil,
+  })
+  const domainOwner = privateKeyToAccount(SYNTHETIC_IDENTITY.domainOwnerKey)
+  return { r, validUntil, receiptSig: sigToRS(await domainOwner.signTypedData(receipt)) }
 }
 
 /**
