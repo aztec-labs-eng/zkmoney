@@ -124,11 +124,13 @@ export interface BridgedActions {
    * a minimum just under the page's quote when the burn is built. To another chain,
    * `submitBridgeOut` of `coin`, the chain's default when absent, priced again first: one that
    * lands too much less than `lands`, the reviewed quote's, refuses. An optional `proverTip` (DAI
-   * base units as decimal text) buys a fast exit on either route. It asks for one signature.
+   * base units as decimal text) buys a fast exit on either route. On Ethereum, an optional `gas`
+   * (DAI base units as decimal text) burns on top of the amount and lands as ETH, through
+   * `submitFreshAddressWithdrawal`. It asks for one signature.
    */
   withdraw: {
     params: Pick<Payment, "amount"> &
-      WithdrawTo & { coin?: WithdrawCoin; lands?: string; proverTip?: string }
+      WithdrawTo & { coin?: WithdrawCoin; lands?: string; proverTip?: string; gas?: string }
     result: Sent
   }
   /**

@@ -493,8 +493,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const rotations = session.backupRotations
     const etherfi: EtherfiReads = { book, etherfiVerdict: ctx.page.etherfiVerdict }
     const payout: PayoutReads = {
-      arrival: (recipient, amountAtomic, coin, proverTip = 0n) =>
-        arrivalCommit(ctx.page.swapQuote, recipient, amountAtomic, coin, proverTip),
+      arrival: (...ask) => arrivalCommit(ctx.page.swapQuote, ...ask),
       coins: async (recipient) =>
         withdrawCoins(await ctx.page.chain.oxideTuple.read(), await savedEtherfi(book, recipient)),
       etherfi: (recipient) => isEtherfiAddress(etherfi, recipient),
@@ -533,6 +532,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
             withdrawals: session.withdrawals.list,
             etherfi,
             bridge: ctx.page.bridge,
+            activity: ctx.page.l1AddressActivity,
           },
           to,
         ),

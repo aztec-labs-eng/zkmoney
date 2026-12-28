@@ -38,12 +38,38 @@ export const copy = {
     arrives: "About {amount} {coin} arrives after the {fee} network fee.",
     /** Under the button for a fast USDC or USDT withdrawal, where `{fee}` includes the `{tip}` fast tip. */
     arrivesWithTip: "About {amount} {coin} arrives after {fee} in fees (with {tip} tip).",
+    /** Under the button once the person adds ETH for gas, `{gas}` in dollars. */
+    arrivesWithGas: "About {amount} {coin} and {gas} of ETH arrive, after {fee} in fees.",
     /** Under the button while the page prices `{coin}`. */
     pricing: "Checking the {coin} price…",
     /** Under the amount or the button when the fee leaves nothing to swap. */
     swapBelowFee: "Enter more to cover the network fee",
     /** Under the amount or the button when the fee and fast tip leave nothing to swap. */
     swapBelowFeeWithTip: "Enter more to cover the fees",
+    /** The button, when the question of ETH for gas comes next. */
+    continue: "Continue",
+    /** Under "Sending {amount}" at the passkey, when the total carries ETH for gas. */
+    parts: "{amount}, plus {gas} of ETH for gas",
+    /** On the question of ETH for gas, once the balance fell below the amount. */
+    overBalance: "You have {balance}. Go back and enter a lower amount.",
+    /** The same, while the wallet page's eye hides the balance. */
+    overBalanceHidden:
+      "This amount is more than you have available. Go back and enter a lower amount.",
+    /** On that question, when the fees leave nothing to arrive whatever the ETH. */
+    belowFees: "This amount doesn't cover the fees. Go back and enter more.",
+    /** On that question, when they leave nothing with the ETH picked, and None may. */
+    gasBelowFee:
+      "This amount doesn't cover the fees with ETH. Choose None, or go back and enter more.",
+    /** When the page can't price the ETH for gas of a DAI withdrawal. */
+    gasUnpriced: "Couldn't get the ETH price. Try again, or choose None to send without ETH.",
+    /** When the ETH picked for gas won't be added after all. */
+    gasDropped: {
+      /** The address can't take it any more, as after a failed read. */
+      unavailable: "Can't add ETH right now",
+      /** The address got ETH since. */
+      held: "This address already has ETH",
+      body: "This withdrawal will arrive without ETH for gas.",
+    },
   },
   link: {
     title: "Send a paylink",

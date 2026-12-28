@@ -70,6 +70,7 @@ export {
 } from "./SearchDock"
 export { SearchField, type SearchFieldProps } from "./SearchField"
 export { SearchOverlay, type SearchOverlayProps } from "./SearchOverlay"
+export { SegmentedControl, type SegmentedControlProps } from "./SegmentedControl"
 export { SettingsGroup, type SettingsRowProps } from "./SettingsGroup"
 export { Sheet } from "./Sheet"
 export { SheetHead, type SheetHeadProps } from "./SheetHead"

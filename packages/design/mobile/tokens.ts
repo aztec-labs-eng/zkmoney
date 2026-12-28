@@ -57,6 +57,8 @@ function palette(theme: Theme) {
       action: design["border-active"],
       /** A small label capsule's fill, such as the currency beside an amount. */
       chip: control,
+      /** The rim of a SegmentedControl's lens. */
+      lensRim: design["border-hint"],
       /** The dashed rim of a hint row. */
       hintRim: design["border-hint"],
       /** A toast's fill: the strong text's color, so it stands out from the page in both themes. */
@@ -116,7 +118,7 @@ function palette(theme: Theme) {
     shadow: {
       /** The lift of what floats over the page, such as the menu. */
       float: design["shadow-float"],
-      /** The lift of the search dock's buttons, field and tabs. */
+      /** The lift of the search dock's buttons, field and tabs, and of a SegmentedControl's lens. */
       dock: design["shadow-dock"],
     },
   } as const
@@ -285,6 +287,8 @@ export const size = {
   radio: 18,
   /** The rim of a ChoiceCard and of its radio. */
   choiceRim: 1.5,
+  /** A segment of a SegmentedControl, inside its track. */
+  segment: 44,
   /** The search dock's grid button and field. */
   dock: 56,
   /** A tab in the search dock's menu. */
@@ -334,6 +338,8 @@ export const motion = {
   crossFade: 300,
   /** The page dots' page fading into the next with Reduce Motion, in place of the slide. */
   pageFade: 180,
+  /** A SegmentedControl's pill turning into a glass lens as a finger holds it, and back. */
+  lensForm: 220,
   /** A Shimmer's light crossing it, and then resting off its far side before it crosses again. */
   shimmerSweep: 1500,
   shimmerRest: 500,
