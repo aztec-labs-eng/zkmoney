@@ -73,6 +73,8 @@ export default {
   },
   shareText: "I sent you {amount} on zk.money",
   aria: {
+    // Proposed: a connected dapp's transaction opens in the block explorer.
+    dappCall: "Open the transaction in the explorer",
     withdrawal: "Open withdrawal details",
     // Proposed.
     backupPasskey: "Open backup passkey details",

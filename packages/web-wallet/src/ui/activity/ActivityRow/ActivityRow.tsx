@@ -53,6 +53,9 @@ import {
   upgradeRowStatusLabel,
 } from "../../parts/activityView"
 import copy from "../../parts/ActivityRow.copy"
+import dappCopy from "@obsidion/wallet-features/activity/dappCall.copy"
+import { dappCallNames, dappSite } from "@obsidion/wallet-features/activity/dappCallView"
+import { l2TxUrl } from "../../../lib/explorer"
 import styles from "./ActivityRow.module.css"
 import { backupFeeStatus, backupFundingTitle, backupHoldLine } from "../../parts/backupFee"
 import { withdrawalHeroAmount } from "../../withdraw/WithdrawalDetailModal"
@@ -233,6 +236,17 @@ export function useRowBehavior(item: FeedItem): {
     }
     case "upgrade":
       return { open: () => host.open({ kind: "upgradeRun", id: item.run.run }), actions: [] }
+    case "dappCall": {
+      // No detail screen: the transaction opens in the block explorer once it has a hash.
+      const { txHash } = item.op
+      const url = txHash && l2TxUrl(page.config.network, page.config.nodeUrl, txHash)
+      return {
+        open: () => {
+          if (url) window.open(url, "_blank", "noopener")
+        },
+        actions: [],
+      }
+    }
     case "move":
       return { open: () => host.open({ kind: "savings", id: item.id }), actions: [] }
     case "registration":
@@ -670,6 +684,26 @@ function PaidLinkRow({ item, now }: { item: Of<"paidLink">; now: number }) {
   )
 }
 
+/** A connected dapp's transaction: the site, the calls it ran, and its state while it runs. */
+function DappCallRow({ item, now }: { item: Of<"dappCall">; now: number }) {
+  const { open } = useRowBehavior(item)
+  const { origin, calls } = item.op.payload
+  const status =
+    item.op.state === "failed" ? copy.status.failed : item.pending ? copy.status.pending : undefined
+  return (
+    <ActivityListRow
+      counterparty={dappSite(origin)}
+      counterpartyBadge={dappCopy.app}
+      timestamp={[dappCallNames(calls), rowTimestamp(item.ts, now)].join(" · ")}
+      amount=""
+      statusLabel={status}
+      avatarIcon="plugs-connected"
+      onClick={open}
+      ariaLabel={copy.aria.dappCall}
+    />
+  )
+}
+
 /** The rows a feed item draws. `compact`: an unpaid request as a plain row that opens its detail. */
 export function ActivityRow({ item, compact = false }: { item: FeedItem; compact?: boolean }) {
   const host = useActivityHost()
@@ -684,6 +718,8 @@ export function ActivityRow({ item, compact = false }: { item: FeedItem; compact
       return <TxRow item={item} now={today} />
     case "upgrade":
       return <UpgradeRow item={item} now={today} />
+    case "dappCall":
+      return <DappCallRow item={item} now={today} />
     case "withdrawalGroup":
       return <GroupRow item={item} now={today} />
     case "withdrawal":

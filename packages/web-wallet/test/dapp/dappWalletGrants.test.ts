@@ -47,6 +47,7 @@ function connect({
     wallet,
     account,
     txContext: () => Promise.reject(new Error("no transactions here")),
+    runSend: () => Promise.reject(new Error("no transactions here")),
     requests,
     grants,
     log: () => {},

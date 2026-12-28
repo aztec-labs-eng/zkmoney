@@ -11,6 +11,10 @@ describe("dappSendOptions", () => {
     expect(dappSendOptions({})).not.toHaveProperty("wait")
   })
 
+  it("names the caller's Operation, so the proof reports its stages under it", () => {
+    expect(dappSendOptions({ operationId: "op-1" }).operationId).toBe("op-1")
+  })
+
   it("hands the hash on as text, before the node takes the transaction", async () => {
     const seen: string[] = []
     const opts = dappSendOptions({ onTxHash: (h) => Promise.resolve(void seen.push(h)) })

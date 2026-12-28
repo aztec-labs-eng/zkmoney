@@ -5,6 +5,13 @@ export default {
    * row, where one is due; `busy` labels a transaction button while this runs.
    */
   flows: {
+    // Proposed: a connected dapp's transaction.
+    "dapp-call": {
+      live: "Sending",
+      settled: "Sent",
+      failed: "Transaction failed",
+      busy: "Waiting for your transaction to finish",
+    },
     "send": {
       live: "Sending",
       settled: "Sent",

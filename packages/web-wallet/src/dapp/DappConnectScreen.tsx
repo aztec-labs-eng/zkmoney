@@ -18,6 +18,8 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import copy from "@obsidion/wallet-features/dapp/dappConnect.copy"
 import { DappSessions } from "@obsidion/wallet-features/flows/dapp/dappSessions"
 import { DappMessageGate, guardDappMessages } from "../platform/dappMessages"
+import { runDappSend } from "@obsidion/wallet-features/flows/dapp/dappSend"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { useSession } from "../session/session"
 import { fmt } from "../lib/fmt"
 import { createDappWallet, DappRequests, type PendingRequest } from "./dappWallet"
@@ -310,6 +312,14 @@ export function DappConnectScreen() {
                 wallet: kit.wallet,
                 account: kit.account,
                 txContext,
+                runSend: (call, send) =>
+                  runDappSend(
+                    session,
+                    flowCancelled(session.page.platform),
+                    kit.wallet.node,
+                    { ...call, networkId: kit.wallet.networkId.toLowerCase() },
+                    send,
+                  ),
                 requests,
                 grants: sessionGrants,
                 log: addLog,
