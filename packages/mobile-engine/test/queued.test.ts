@@ -38,6 +38,13 @@ it("says a dropped move to or from Savings", async () => {
   expect((await openQueued(db)).dropped.get()).toEqual(move)
 })
 
+it("never says a withdrawal from Investments, whose amount is ETH, as a dropped payment", async () => {
+  const db = openDatabase(memoryBackend())
+  const kept = { kind: "investWithdraw", amount: "0.05", address: "0x1f" }
+  await db.write(async (w) => w.put("mobile/queued", JSON.stringify(kept)))
+  expect((await openQueued(db)).dropped.get()).toBeUndefined()
+})
+
 it("keeps no payment the person cancelled, or one the app asked for", async () => {
   const db = openDatabase(memoryBackend())
   const first = await openQueued(db)
