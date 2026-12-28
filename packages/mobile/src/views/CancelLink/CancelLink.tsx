@@ -17,7 +17,12 @@ import { signed } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { failureWords, paymentFailed } from "../../logic/failure/failure"
 import { fill, sentences } from "../../logic/fill/fill"
-import { cancelStep, type CancelAsked, type CancelStep } from "../../logic/links/cancelLink"
+import {
+  cancelStep,
+  outrunCancel,
+  type CancelAsked,
+  type CancelStep,
+} from "../../logic/links/cancelLink"
 import { cancelOutcome } from "../../logic/outcome/outcome"
 import { beatWords, type EnginePayment } from "../../logic/payment/payment"
 import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
@@ -45,7 +50,7 @@ export interface CancelRun {
 export function useCancelLink(engine: EngineClient, item: ActivityItem): CancelRun {
   const payment = useSyncExternalStore(engine.payment.subscribe, engine.payment.get)
   const [asked, setAsked] = useState<CancelAsked>()
-  const step = cancelStep(asked, payment)
+  const step = outrunCancel(cancelStep(asked, payment), item)
   const said = spoken(step, figure(item), payment)
   useEffect(() => {
     if (said) AccessibilityInfo.announceForAccessibility(said)
