@@ -2,6 +2,7 @@ import type { Pace } from "@obsidion/core/cadence"
 import { DefaultWaitOpts, type WaitOpts } from "@aztec-labs/aztec.js/contracts"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { TimeoutError } from "@aztec-labs/foundation/error"
+import { Timer } from "@aztec-labs/foundation/timer"
 import { SortedTxStatuses, TxStatus, type TxHash, type TxReceipt } from "@aztec-labs/stdlib/tx"
 
 const reached = (receipt: TxReceipt, status: TxStatus) =>
@@ -26,14 +27,14 @@ export async function waitForTx(
   const intervalMs = (opts?.interval ?? DefaultWaitOpts.interval ?? 1) * 1000
   const deadline = timeout ? Date.now() + timeout * 1000 : undefined
   if (opts?.initialDelay) await pace.wait(Math.min(opts.initialDelay, timeout ?? Infinity) * 1000)
-  const startTime = Date.now()
+  const timer = new Timer()
   let receipt: TxReceipt
   for (;;) {
     // Marked before the read: a wake that comes while the read is in flight ends the wait after it.
     const since = pace.mark()
     receipt = await node.getTxReceipt(txHash)
     if (receipt.isDropped()) {
-      if (!ignoreDroppedFor || (Date.now() - startTime) / 1000 > ignoreDroppedFor) break
+      if (!ignoreDroppedFor || timer.ms() / 1000 > ignoreDroppedFor) break
     } else if (!receipt.isPending() && reached(receipt, waitForStatus)) break
     await pace.wait(intervalMs, undefined, since)
     if (deadline !== undefined && Date.now() > deadline)

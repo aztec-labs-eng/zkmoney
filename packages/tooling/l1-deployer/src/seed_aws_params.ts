@@ -3,7 +3,7 @@
 import {
   getSchnorrAccountContractAddress,
   getSchnorrInitializerlessAccountContractAddress,
-} from '@aztec-labs/accounts/schnorr';
+} from '@aztec-labs/accounts-6.0.0/schnorr';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { sha256 } from '@aztec-labs/foundation/crypto/sha256';
 import { sha512ToGrumpkinScalar } from '@aztec-labs/foundation/crypto/sha512';

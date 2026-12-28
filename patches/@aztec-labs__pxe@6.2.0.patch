@@ -57,7 +57,7 @@ index 8ac9b8a9ab4c093ecfbda498d756c73483c9bd5e..44bb798682ffe3fbdd8c5743e5e97f5d
  };
  /**
 diff --git a/dest/contract/contract_sync_service.d.ts b/dest/contract/contract_sync_service.d.ts
-index b5dc806ee6e02adc89d40ca85e6f20a0933389e1..b29d143c3a45ac8b76215bbe465b4ea4489652f4 100644
+index ba4fd2ec2981eb64aea9978fdad8af05ea59be20..a1c221066f8782fd6ae5853379d21fc57f5c6f28 100644
 --- a/dest/contract/contract_sync_service.d.ts
 +++ b/dest/contract/contract_sync_service.d.ts
 @@ -37,7 +37,9 @@ export declare class ContractSyncService implements OperationContributor {
@@ -86,10 +86,10 @@ index b5dc806ee6e02adc89d40ca85e6f20a0933389e1..b29d143c3a45ac8b76215bbe465b4ea4
      invalidateContractForScopes(contractAddress: AztecAddress, scopes: AztecAddress[]): void;
      /** Clears sync cache. Called by BlockSynchronizer when anchor block changes. */
 diff --git a/dest/contract/contract_sync_service.js b/dest/contract/contract_sync_service.js
-index 991b087c47ed70f895e23d5e1aec5606ba99c307..56e13b0b8f4383f9b60517b30dc0189e3edcde21 100644
+index 12fba01cc570437d938c353ad0e0bd8a0009ce19..e9de4fb2c34c8bab588d10878be5ab3cf34ef8c6 100644
 --- a/dest/contract/contract_sync_service.js
 +++ b/dest/contract/contract_sync_service.js
-@@ -32,7 +32,11 @@ import { syncScope } from './helpers.js';
+@@ -33,7 +33,11 @@ import { syncScope } from './helpers.js';
      speculationByChangeSet;
      // Predicts a function's callees from the calls observed in past operations, driving speculative sync.
      callGraph;
@@ -102,7 +102,7 @@ index 991b087c47ed70f895e23d5e1aec5606ba99c307..56e13b0b8f4383f9b60517b30dc0189e
          this.aztecNode = aztecNode;
          this.contractStore = contractStore;
          this.contractClassService = contractClassService;
-@@ -40,7 +44,12 @@ import { syncScope } from './helpers.js';
+@@ -41,7 +45,12 @@ import { syncScope } from './helpers.js';
          this.log = log;
          this.syncedContracts = new Map();
          this.speculationByChangeSet = new Map();
@@ -115,7 +115,7 @@ index 991b087c47ed70f895e23d5e1aec5606ba99c307..56e13b0b8f4383f9b60517b30dc0189e
      }
      /**
     * Ensures a contract's private state is synchronized.
-@@ -60,6 +69,24 @@ import { syncScope } from './helpers.js';
+@@ -61,6 +70,24 @@ import { syncScope } from './helpers.js';
          await this.#startSyncIfNeeded(contract, functionToInvokeAfterSync, utilityExecutor, anchorBlockHeader, changeSetId, scopes);
      }
      /**
@@ -140,7 +140,7 @@ index 991b087c47ed70f895e23d5e1aec5606ba99c307..56e13b0b8f4383f9b60517b30dc0189e
     * Waits until every speculative sync the change set fired has finished, then rejects if any failed, so the change set
     * discards instead of committing. This is needed because a sync that fails midway can leave partial staged writes,
     * and a speculative failure might not be surfaced by any request.
-@@ -75,6 +102,13 @@ import { syncScope } from './helpers.js';
+@@ -76,6 +103,13 @@ import { syncScope } from './helpers.js';
          if (failures.length > 0) {
              throw new AggregateError(failures, 'Speculative syncs failed, so the operation must discard its staged writes instead of committing');
          }
@@ -154,7 +154,7 @@ index 991b087c47ed70f895e23d5e1aec5606ba99c307..56e13b0b8f4383f9b60517b30dc0189e
      }
      /** Clears sync cache entries for the given scopes of a contract. */ invalidateContractForScopes(contractAddress, scopes) {
          if (scopes.length === 0) {
-@@ -96,6 +130,7 @@ import { syncScope } from './helpers.js';
+@@ -97,6 +131,7 @@ import { syncScope } from './helpers.js';
              this.callGraph.discard(changeSetId);
          }
          this.speculationByChangeSet.delete(changeSetId);
@@ -162,7 +162,7 @@ index 991b087c47ed70f895e23d5e1aec5606ba99c307..56e13b0b8f4383f9b60517b30dc0189e
      }
      /**
     * For each unsynced scope, creates a promise that waits on:
-@@ -117,7 +152,7 @@ import { syncScope } from './helpers.js';
+@@ -118,7 +153,7 @@ import { syncScope } from './helpers.js';
              const syncSlot = new Semaphore(MAX_CONCURRENT_SCOPE_SYNCS);
              for (const scope of scopesToSync){
                  const key = toKey(contractAddress, scope);
@@ -171,7 +171,7 @@ index 991b087c47ed70f895e23d5e1aec5606ba99c307..56e13b0b8f4383f9b60517b30dc0189e
                  // This cached promise is what every later request for this scope awaits, and both branches write staged data,
                  // so it must run both to completion even when one fails.
                  const promise = allToCompletion([
-@@ -171,6 +206,49 @@ import { syncScope } from './helpers.js';
+@@ -172,6 +207,49 @@ import { syncScope } from './helpers.js';
              });
          }
      }
@@ -222,50 +222,27 @@ index 991b087c47ed70f895e23d5e1aec5606ba99c307..56e13b0b8f4383f9b60517b30dc0189e
          // Protocol contracts don't have private state to sync
          if (isProtocolContract(contractAddress)) {
 diff --git a/dest/contract_function_simulator/contract_function_simulator.js b/dest/contract_function_simulator/contract_function_simulator.js
-index 9883b3a400624e87668e701ed953642b6b06283f..2670f2d089278209590027ce6d2d6e70ef360da6 100644
+index 43cb675988ede180db95ac908cecbf6aee306a88..6b0ba9d5e365d6169be15038039b9f3a2ba18790 100644
 --- a/dest/contract_function_simulator/contract_function_simulator.js
 +++ b/dest/contract_function_simulator/contract_function_simulator.js
-@@ -286,9 +286,10 @@ class OrderedSideEffect {
-     while(executions.length !== 0){
-         const execution = executions.shift();
-         executions.unshift(...execution.nestedExecutionResults);
--        // Just like kernels we overwrite the default value if the call sets it.
-+        // The minimum over every call, as the private kernels take it (private_kernel_batch_validator.nr), 0 included:
-+        // aztec-nr defaults a call to anchor + MAX_TX_LIFETIME, so a call's 0 is one it set, and expires the tx.
-         const callExpirationTimestamp = execution.publicInputs.expirationTimestamp;
--        if (callExpirationTimestamp !== 0n && callExpirationTimestamp < expirationTimestamp) {
-+        if (callExpirationTimestamp < expirationTimestamp) {
-             expirationTimestamp = callExpirationTimestamp;
-         }
-         const { contractAddress } = execution.publicInputs.callContext;
-diff --git a/dest/contract_function_simulator/oracle/private_execution_oracle.js b/dest/contract_function_simulator/oracle/private_execution_oracle.js
-index 9d67c0a57e1f33d544273de70bff5308dc804436..db9e59adc2fd65bc815bf0697c2f37e50ccee7c4 100644
---- a/dest/contract_function_simulator/oracle/private_execution_oracle.js
-+++ b/dest/contract_function_simulator/oracle/private_execution_oracle.js
-@@ -141,7 +141,7 @@ import { UtilityExecutionOracle } from './utility_execution_oracle.js';
-    * which uses an address-derived secret.
-    */ async resolveTaggingStrategy(sender, recipient, deliveryMode) {
-         const [isUnconstrainedSelfSend, chosenStrategy] = await allToCompletion([
--            this.#isUnconstrainedSelfSend(recipient, deliveryMode),
-+            this.#isUnconstrainedSelfSend(sender, recipient, deliveryMode),
-             this.#chooseTaggingSecretStrategy(sender, recipient, deliveryMode)
-         ]);
-         // For unconstrained delivery, a self-send uses a local address-derived secret instead of a non-interactive
-@@ -178,8 +178,10 @@ import { UtilityExecutionOracle } from './utility_execution_oracle.js';
-         }
-         return classId;
-     }
--    /** Whether this is an unconstrained delivery to one of the wallet's own accounts (a self-send). */ #isUnconstrainedSelfSend(recipient, deliveryMode) {
--        return deliveryMode === AppTaggingSecretKind.UNCONSTRAINED ? this.keyStore.hasAccount(recipient) : Promise.resolve(false);
-+    /** Whether this is an unconstrained delivery from an account to itself (a self-send). */ #isUnconstrainedSelfSend(sender, recipient, deliveryMode) {
-+        // zkmoney patch: high-priority change that cannot wait for the next PXE release. A send to another account in
-+        // this PXE is not a self-send. See https://github.com/aztec-labs-eng/aztec-node/pull/602.
-+        return deliveryMode === AppTaggingSecretKind.UNCONSTRAINED && recipient.equals(sender) ? this.keyStore.hasAccount(recipient) : Promise.resolve(false);
-     }
-     /** Resolves a wallet-provided {@link TaggingSecretStrategy} into the app-siloed secret handed to the contract. */ async #resolveTaggingSecretStrategy(strategy, sender, recipient) {
-         // PXE only performs the derivation; it does not reject a strategy that is unsound for the delivery mode (e.g. an
+@@ -269,12 +269,13 @@ class OrderedSideEffect {
+     const classIdHorizons = [
+         ...updatedClassIdHints.values()
+     ].map(({ updatedClassIdValues })=>updatedClassIdValues.getTimeHorizon(anchorBlockTimestamp, BigInt(DEFAULT_UPDATE_DELAY)));
+-    // Just like kernels, a call's expiration timestamp only counts if the call sets it.
++    // The minimum over every call, as the private kernels take it (private_kernel_batch_validator.nr), 0 included:
++    // aztec-nr defaults a call to anchor + MAX_TX_LIFETIME, so a call's 0 is one it set, and expires the tx.
+     const callExpirationTimestamps = collectNested([
+         privateExecutionResult.entrypoint
+     ], (execution)=>[
+             execution.publicInputs.expirationTimestamp
+-        ]).filter((timestamp)=>timestamp !== 0n);
++        ]);
+     return minBigint(anchorBlockTimestamp + BigInt(MAX_TX_LIFETIME), ...classIdHorizons, ...callExpirationTimestamps);
+ }
+ /**
 diff --git a/dest/contract_function_simulator/oracle/utility_execution_oracle.js b/dest/contract_function_simulator/oracle/utility_execution_oracle.js
-index a38a3e4e280cb6691ffa317a69c36c16a6e1a454..5f193673030fb1c674078e5748f4b27af4d1e45f 100644
+index 0bb2b923597559df56ba4b5386f992d2444e351d..5179c4bddd098517660692b22d8cb20c190c8ef1 100644
 --- a/dest/contract_function_simulator/oracle/utility_execution_oracle.js
 +++ b/dest/contract_function_simulator/oracle/utility_execution_oracle.js
 @@ -453,7 +453,8 @@ import { buildACIRCallback } from './acir_callback.js';
@@ -279,23 +256,23 @@ index a38a3e4e280cb6691ffa317a69c36c16a6e1a454..5f193673030fb1c674078e5748f4b27a
          return EphemeralArray.fromValues(this.ephemeralArrayService, retrievedLogs.map(toPendingTaggedLog));
      }
 diff --git a/dest/private_kernel/private_kernel_execution_prover.d.ts b/dest/private_kernel/private_kernel_execution_prover.d.ts
-index 720985210534f4cf548541cdd91740d9eb211855..0702a84d6b70f835b4a18c6c14748b7a68b777c0 100644
+index 4a741a51f0bc830cf4d67eff17e2a0764d46ff41..d2ae59e5793231dafee0d118db79560a58b42e2f 100644
 --- a/dest/private_kernel/private_kernel_execution_prover.d.ts
 +++ b/dest/private_kernel/private_kernel_execution_prover.d.ts
-@@ -7,6 +7,8 @@ export interface PrivateKernelExecutionProverConfig {
+@@ -8,6 +8,8 @@ export interface PrivateKernelExecutionProverConfig {
      simulate: boolean;
      skipFeeEnforcement: boolean;
      profileMode: 'gates' | 'execution-steps' | 'full' | 'none';
 +    /** Obsidion: whether the prover may take the steps as they are made. */
 +    streamChonkSteps?: boolean;
  }
- /**
-  * The PrivateKernelExecutionProver class is responsible for taking a transaction request and sequencing the
+ /** Optional settings of a {@link PrivateKernelExecutionProver}. */
+ export interface PrivateKernelExecutionProverOptions {
 diff --git a/dest/private_kernel/private_kernel_execution_prover.js b/dest/private_kernel/private_kernel_execution_prover.js
-index edab3f4658aa8353433dcde094a1cd37cb3a5d80..f8c0e15f4a7413304ae7e5a8e7630c5e92570414 100644
+index 2911f7c94e184cc5325699ef0904abfc78ef75d2..3c1119a7bb3d21a3eaa24fe9cceac5f74ab5ccf9 100644
 --- a/dest/private_kernel/private_kernel_execution_prover.js
 +++ b/dest/private_kernel/private_kernel_execution_prover.js
-@@ -52,7 +52,7 @@ const NULL_SIMULATE_OUTPUT = {
+@@ -53,7 +53,7 @@ const NULL_SIMULATE_OUTPUT = {
     * @param executionResult - The execution result object containing nested executions and preimages.
     * @param profile - Set true to profile the gate count for each circuit
     * @returns A Promise that resolves to a KernelProverOutput object containing proof, public inputs, and output notes.
@@ -304,7 +281,7 @@ index edab3f4658aa8353433dcde094a1cd37cb3a5d80..f8c0e15f4a7413304ae7e5a8e7630c5e
          simulate: false,
          skipFeeEnforcement: false,
          profileMode: 'none'
-@@ -68,7 +68,8 @@ const NULL_SIMULATE_OUTPUT = {
+@@ -69,7 +69,8 @@ const NULL_SIMULATE_OUTPUT = {
          ];
          let firstIteration = true;
          let output = NULL_SIMULATE_OUTPUT;
@@ -315,7 +292,7 @@ index edab3f4658aa8353433dcde094a1cd37cb3a5d80..f8c0e15f4a7413304ae7e5a8e7630c5e
          const minRevertibleSideEffectCounter = getFinalMinRevertibleSideEffectCounter(executionResult);
          const splitCounter = isPrivateOnlyTx ? 0 : minRevertibleSideEffectCounter;
 diff --git a/dest/pxe.js b/dest/pxe.js
-index b4c3cd5337020ddef6a930058e66636d78d3f435..e1dce521c5dde2e0096a9dae56490c6322ef7230 100644
+index f288c3ea7b9a5b36365e3ded7714d33da889d228..3e7b4b70cf054ce4b248c664dc7995aac91da2c3 100644
 --- a/dest/pxe.js
 +++ b/dest/pxe.js
 @@ -1,3 +1,5 @@
@@ -351,9 +328,9 @@ index b4c3cd5337020ddef6a930058e66636d78d3f435..e1dce521c5dde2e0096a9dae56490c63
          debugUtils.setPXEHelpers((fn)=>operationQueue.runSynced(fn, {
                  forceSync: true
              }), pxe.#getSimulatorForTx.bind(pxe), pxe.#executeUtility.bind(pxe));
-@@ -311,7 +315,10 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
-         const kernelOracle = new PrivateKernelOracle(this.contractStore, this.contractClassService, this.keyStore, this.node, anchorBlockHeader);
-         const kernelTraceProver = new PrivateKernelExecutionProver(kernelOracle, proofCreator, !this.proverEnabled, this.log.getBindings());
+@@ -315,7 +319,10 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
+             resolveExpirationAndPadding: this.hooks?.resolveExpirationAndPadding
+         });
          this.log.debug(`Executing kernel trace prover (${JSON.stringify(config)})...`);
 -        return await kernelTraceProver.proveWithKernels(txExecutionRequest.toTxRequest(), privateExecutionResult, config);
 +        return await kernelTraceProver.proveWithKernels(txExecutionRequest.toTxRequest(), privateExecutionResult, {
@@ -363,7 +340,7 @@ index b4c3cd5337020ddef6a930058e66636d78d3f435..e1dce521c5dde2e0096a9dae56490c63
      }
      /** Simulates `txRequest` within an already-open operation, using its anchor block and change set. */ async #simulateTx({ changeSetId, syncTime, anchorBlockHeader, recording, totalMs }, txRequest, { simulatePublic, skipTxValidation = false, skipFeeEnforcement = false, skipKernels = true, overrides, scopes, senderForTags }) {
          const txInfo = {
-@@ -414,11 +421,19 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
+@@ -420,11 +427,21 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
     * Proves `privateExecutionResult`, the private execution of `txRequest`, within an already-open operation, and stages
     * the sender tagging indices the tx uses.
     */ async #proveTx({ changeSetId, syncTime, anchorBlockHeader, recording, totalMs }, txRequest, privateExecutionResult) {
@@ -372,7 +349,9 @@ index b4c3cd5337020ddef6a930058e66636d78d3f435..e1dce521c5dde2e0096a9dae56490c63
 +        // with `skipKernels`, and the proof is the same random one the kernel prover gives with fake proofs.
 +        const kernelless = !this.proverEnabled;
 +        const { publicInputs, chonkProof, executionSteps, timings: { proving } = {} } = kernelless ? {
-+            ...await generateSimulatedProvingResult(privateExecutionResult, (addr, sel)=>this.#getDebugFunctionName(addr, sel, anchorBlockHeader), this.node),
++            ...await generateSimulatedProvingResult(privateExecutionResult, (addr, sel)=>this.#getDebugFunctionName(addr, sel, anchorBlockHeader), this.node, await computeSimulatedMaxExpirationTimestamp(privateExecutionResult, this.node), {
++                resolveExpirationAndPadding: this.hooks?.resolveExpirationAndPadding
++            }),
 +            chonkProof: ChonkProof.random(),
 +            timings: {}
 +        } : await this.#prove(txRequest, this.proofCreator, privateExecutionResult, anchorBlockHeader, {
@@ -384,7 +363,7 @@ index b4c3cd5337020ddef6a930058e66636d78d3f435..e1dce521c5dde2e0096a9dae56490c63
          const totalTime = totalMs();
          const perFunction = executionSteps.map(({ functionName, timings: { witgen, oracles } })=>({
                  functionName,
-@@ -968,3 +983,46 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
+@@ -974,3 +991,46 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
          await this.db.close();
      }
  }
@@ -489,10 +468,10 @@ index e1e10a28681fdcb08485adc274bf3aecd6e61971..3529668012be386fb1f1cbbe7522a9b6
  
  /**
 diff --git a/src/contract/contract_sync_service.ts b/src/contract/contract_sync_service.ts
-index 18dd0744a9c79daea122c5b1a0f9b57d041aa096..77e698b8bf9fdf7e46478f6c7c5d82a02cf1b15f 100644
+index 13881e5db37332a11b19b96d0b86832c63e43100..5ee68301634aeda80cbc7435e1cf5a1d298a0696 100644
 --- a/src/contract/contract_sync_service.ts
 +++ b/src/contract/contract_sync_service.ts
-@@ -47,15 +47,25 @@ export class ContractSyncService implements OperationContributor {
+@@ -48,15 +48,25 @@ export class ContractSyncService implements OperationContributor {
    // Predicts a function's callees from the calls observed in past operations, driving speculative sync.
    private readonly callGraph: ContractCallGraph;
  
@@ -519,7 +498,7 @@ index 18dd0744a9c79daea122c5b1a0f9b57d041aa096..77e698b8bf9fdf7e46478f6c7c5d82a0
    }
  
    /**
-@@ -90,6 +100,31 @@ export class ContractSyncService implements OperationContributor {
+@@ -91,6 +101,31 @@ export class ContractSyncService implements OperationContributor {
      );
    }
  
@@ -551,7 +530,7 @@ index 18dd0744a9c79daea122c5b1a0f9b57d041aa096..77e698b8bf9fdf7e46478f6c7c5d82a0
    /**
     * Waits until every speculative sync the change set fired has finished, then rejects if any failed, so the change set
     * discards instead of committing. This is needed because a sync that fails midway can leave partial staged writes,
-@@ -110,6 +145,13 @@ export class ContractSyncService implements OperationContributor {
+@@ -111,6 +146,13 @@ export class ContractSyncService implements OperationContributor {
          'Speculative syncs failed, so the operation must discard its staged writes instead of committing',
        );
      }
@@ -565,7 +544,7 @@ index 18dd0744a9c79daea122c5b1a0f9b57d041aa096..77e698b8bf9fdf7e46478f6c7c5d82a0
    }
  
    /** Clears sync cache entries for the given scopes of a contract. */
-@@ -136,6 +178,7 @@ export class ContractSyncService implements OperationContributor {
+@@ -137,6 +179,7 @@ export class ContractSyncService implements OperationContributor {
        this.callGraph.discard(changeSetId);
      }
      this.speculationByChangeSet.delete(changeSetId);
@@ -573,7 +552,7 @@ index 18dd0744a9c79daea122c5b1a0f9b57d041aa096..77e698b8bf9fdf7e46478f6c7c5d82a0
    }
  
    /**
-@@ -175,13 +218,12 @@ export class ContractSyncService implements OperationContributor {
+@@ -176,13 +219,12 @@ export class ContractSyncService implements OperationContributor {
        for (const scope of scopesToSync) {
          const key = toKey(contractAddress, scope);
          const syncScopePromise = runBounded(syncSlot, () =>
@@ -590,7 +569,7 @@ index 18dd0744a9c79daea122c5b1a0f9b57d041aa096..77e698b8bf9fdf7e46478f6c7c5d82a0
              scope,
            ),
          );
-@@ -264,6 +306,65 @@ export class ContractSyncService implements OperationContributor {
+@@ -265,6 +307,65 @@ export class ContractSyncService implements OperationContributor {
      }
    }
  
@@ -656,7 +635,7 @@ index 18dd0744a9c79daea122c5b1a0f9b57d041aa096..77e698b8bf9fdf7e46478f6c7c5d82a0
    /** Syncs note nullifiers across all unsynced scopes in a single batched call. */
    async #syncNoteNullifiers(
      contractAddress: AztecAddress,
-@@ -331,6 +432,12 @@ type ChangeSetSpeculation = {
+@@ -330,6 +431,12 @@ type ChangeSetSpeculation = {
    syncs: Promise<void>[];
  };
  
@@ -669,39 +648,11 @@ index 18dd0744a9c79daea122c5b1a0f9b57d041aa096..77e698b8bf9fdf7e46478f6c7c5d82a0
  /** Key of a contract's sync cache entry for a single scope: `contractAddress:scopeAddress`. */
  type SyncKey = `0x${string}:0x${string}`;
  
-diff --git a/src/contract_function_simulator/oracle/private_execution_oracle.ts b/src/contract_function_simulator/oracle/private_execution_oracle.ts
-index 9e1425c77df0806d0b982499139a2d770f4c94b4..96fcc77b97f602aedc002f59a85b0e0fcf08aeb3 100644
---- a/src/contract_function_simulator/oracle/private_execution_oracle.ts
-+++ b/src/contract_function_simulator/oracle/private_execution_oracle.ts
-@@ -219,7 +219,7 @@ export class PrivateExecutionOracle extends UtilityExecutionOracle implements IP
-     deliveryMode: AppTaggingSecretKind,
-   ): Promise<ResolvedTaggingStrategy> {
-     const [isUnconstrainedSelfSend, chosenStrategy] = await allToCompletion([
--      this.#isUnconstrainedSelfSend(recipient, deliveryMode),
-+      this.#isUnconstrainedSelfSend(sender, recipient, deliveryMode),
-       this.#chooseTaggingSecretStrategy(sender, recipient, deliveryMode),
-     ]);
- 
-@@ -265,9 +265,11 @@ export class PrivateExecutionOracle extends UtilityExecutionOracle implements IP
-     return classId;
-   }
- 
--  /** Whether this is an unconstrained delivery to one of the wallet's own accounts (a self-send). */
--  #isUnconstrainedSelfSend(recipient: AztecAddress, deliveryMode: AppTaggingSecretKind) {
--    return deliveryMode === AppTaggingSecretKind.UNCONSTRAINED
-+  /** Whether this is an unconstrained delivery from an account to itself (a self-send). */
-+  #isUnconstrainedSelfSend(sender: AztecAddress, recipient: AztecAddress, deliveryMode: AppTaggingSecretKind) {
-+    // zkmoney patch: high-priority change that cannot wait for the next PXE release. A send to another account in
-+    // this PXE is not a self-send. See https://github.com/aztec-labs-eng/aztec-node/pull/602.
-+    return deliveryMode === AppTaggingSecretKind.UNCONSTRAINED && recipient.equals(sender)
-       ? this.keyStore.hasAccount(recipient)
-       : Promise.resolve(false);
-   }
 diff --git a/src/contract_function_simulator/oracle/utility_execution_oracle.ts b/src/contract_function_simulator/oracle/utility_execution_oracle.ts
-index e686d5eb8dfce831abb36dbc2dae33bc71fe9fbd..ae37b54bf65657e862ad006169d69f0d1eeef675 100644
+index 71fed0e9ffa6bc694c55c6029cd5c526cbb9097b..ce923c63c10768c5442bd7c099357020fefd872a 100644
 --- a/src/contract_function_simulator/oracle/utility_execution_oracle.ts
 +++ b/src/contract_function_simulator/oracle/utility_execution_oracle.ts
-@@ -698,7 +698,10 @@ export class UtilityExecutionOracle implements IMiscOracle, IUtilityExecutionOra
+@@ -697,7 +697,10 @@ export class UtilityExecutionOracle implements IMiscOracle, IUtilityExecutionOra
        .map(ps => new AppTaggingSecret(ps.secret, this.contractAddress, ps.mode));
  
      const logService = this.#createLogService();
@@ -714,10 +665,10 @@ index e686d5eb8dfce831abb36dbc2dae33bc71fe9fbd..ae37b54bf65657e862ad006169d69f0d
      this.#cacheValidationTxData(retrievedLogs);
  
 diff --git a/src/private_kernel/private_kernel_execution_prover.ts b/src/private_kernel/private_kernel_execution_prover.ts
-index 260ebd516c84949d9642ea509b1b8262eb90b571..67327fef17b7716f3ec926aade96426d2895fc2a 100644
+index 38ad04282d5cb1cd7b06254bc175ba0944adb9f1..f8408abf8f86e2b99c8b5d41f60e1258e5d8df94 100644
 --- a/src/private_kernel/private_kernel_execution_prover.ts
 +++ b/src/private_kernel/private_kernel_execution_prover.ts
-@@ -65,6 +65,8 @@ export interface PrivateKernelExecutionProverConfig {
+@@ -66,6 +66,8 @@ export interface PrivateKernelExecutionProverConfig {
    simulate: boolean;
    skipFeeEnforcement: boolean;
    profileMode: 'gates' | 'execution-steps' | 'full' | 'none';
@@ -725,8 +676,8 @@ index 260ebd516c84949d9642ea509b1b8262eb90b571..67327fef17b7716f3ec926aade96426d
 +  streamChonkSteps?: boolean;
  }
  
- /**
-@@ -100,7 +102,7 @@ export class PrivateKernelExecutionProver {
+ /** Optional settings of a {@link PrivateKernelExecutionProver}. */
+@@ -121,7 +123,7 @@ export class PrivateKernelExecutionProver {
    async proveWithKernels(
      txRequest: TxRequest,
      executionResult: PrivateExecutionResult,
@@ -735,7 +686,7 @@ index 260ebd516c84949d9642ea509b1b8262eb90b571..67327fef17b7716f3ec926aade96426d
        simulate: false,
        skipFeeEnforcement: false,
        profileMode: 'none',
-@@ -120,7 +122,12 @@ export class PrivateKernelExecutionProver {
+@@ -141,7 +143,12 @@ export class PrivateKernelExecutionProver {
  
      let output = NULL_SIMULATE_OUTPUT;
  

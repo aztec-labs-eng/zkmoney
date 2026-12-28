@@ -6,7 +6,8 @@ set -euo pipefail
 SANDBOX_ENV_DIR=$(cd "$(dirname "$0")/../.." && pwd)
 REPO_ROOT=$(cd "$SANDBOX_ENV_DIR/../../.." && pwd)
 VENDOR_YP="$REPO_ROOT/vendor/oxide/yarn-project"
-AZTEC_VERSION="${AZTEC_VERSION:-$(node -p "require('$SANDBOX_ENV_DIR/package.json').dependencies['@aztec-labs/aztec.js'].replace(/^v/, '')")}"
+# The codegen's @aztec-labs/builder follows the JS pin, not the toolchain that CI exports as AZTEC_VERSION.
+BUILDER_VERSION=$(node -p "require('$SANDBOX_ENV_DIR/package.json').dependencies['@aztec-labs/aztec.js'].replace(/^v/, '')")
 LOG_DIR="${SANDBOX_LOG_DIR:-/tmp/e2e-world-prepare-logs}"
 mkdir -p "$LOG_DIR"
 say() { echo "[e2e-world prepare] $*"; }
@@ -38,11 +39,11 @@ mkdir -p "$VENDOR_YP/node_modules/@aztec-labs"
 # silently link the nightly builder. Both pnpm layouts are candidates — bare, and peer-suffixed.
 builder_dir=""
 for candidate in \
-  "$REPO_ROOT"/node_modules/.pnpm/@aztec-labs+builder@"$AZTEC_VERSION"/node_modules/@aztec-labs/builder \
-  "$REPO_ROOT"/node_modules/.pnpm/@aztec-labs+builder@"$AZTEC_VERSION"_*/node_modules/@aztec-labs/builder; do
+  "$REPO_ROOT"/node_modules/.pnpm/@aztec-labs+builder@"$BUILDER_VERSION"/node_modules/@aztec-labs/builder \
+  "$REPO_ROOT"/node_modules/.pnpm/@aztec-labs+builder@"$BUILDER_VERSION"_*/node_modules/@aztec-labs/builder; do
   [ -d "$candidate" ] && { builder_dir="$candidate"; break; }
 done
-[ -n "$builder_dir" ] || { echo "@aztec-labs/builder@$AZTEC_VERSION not in the pnpm store — run \`pnpm install\`"; exit 1; }
+[ -n "$builder_dir" ] || { echo "@aztec-labs/builder@$BUILDER_VERSION not in the pnpm store — run \`pnpm install\`"; exit 1; }
 # `ln -sfn TARGET DIR` when DIR already exists as a directory (oxide's own yarn-installed
 # @aztec-labs/builder) creates DIR/builder instead of replacing DIR. generate-types.sh then keeps
 # running the vendor dest against current nargo artifacts and dies in getStorageLayout.

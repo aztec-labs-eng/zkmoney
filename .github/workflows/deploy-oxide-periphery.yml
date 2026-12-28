@@ -128,7 +128,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  AZTEC_VERSION: 6.0.0 # must match pnpm-lock.yaml
+  AZTEC_VERSION: 6.0.0 # the Noir toolchain pin (`pnpm update-versions`), not the JS pin
   AWS_REGION: eu-west-2
   # What `pnpm build:l1-deployer` needs installed: the deployer, and @obsidion/l1-contracts alone for the
   # libraries its forge project compiles against.

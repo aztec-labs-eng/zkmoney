@@ -45,11 +45,10 @@ REPO_ROOT="$(cd "$HERE/../../../../.." && pwd)"
 . "$HERE/lib.sh"
 
 VENDOR_YP="$REPO_ROOT/vendor/oxide/yarn-project"
-# The node, aztec-nargo and @aztec-labs/builder all have to be the repo's pinned SDK version: bindings
-# codegen'd by one @aztec-labs/builder against another's artifacts don't typecheck. Read the pin rather
-# than hardcoding it so a `pnpm bump` can't leave this behind. CI exports AZTEC_VERSION already.
-AZTEC_VERSION="${AZTEC_VERSION:-$(node -p "require('$SANDBOX_ENV_DIR/package.json').dependencies['@aztec-labs/aztec.js'].replace(/^v/, '')")}"
-AZTEC_BIN_DIR="$HOME/.aztec/versions/$AZTEC_VERSION/bin"
+# The node and @aztec-labs/builder follow the JS pin, as Oxide's local network does. The node's genesis then funds
+# the SponsoredFPC and test accounts that the JS derives. nargo and bb follow the `update-versions` toolchain pin.
+BUILDER_VERSION=$(node -p "require('$SANDBOX_ENV_DIR/package.json').dependencies['@aztec-labs/aztec.js'].replace(/^v/, '')")
+AZTEC_BIN="$SANDBOX_ENV_DIR/node_modules/.bin/aztec"
 # anvil and cast where foundryup installs them, as bootstrap-worktree.sh does, so a shell that never
 # sourced its profile finds them too.
 if [ -d "$HOME/.foundry/bin" ]; then PATH="$HOME/.foundry/bin:$PATH"; fi
@@ -256,9 +255,16 @@ fi
 # ── 2. Aztec local network ──────────────────────────────────────────────────
 # The rollup the stack deploys on. Another URL names a node that already runs, such as destinationRollup.sh's :8081.
 export AZTEC_NODE_URL="${AZTEC_NODE_URL:-http://localhost:8080}"
-aztec_up() { curl -sf -m 3 -X POST "$AZTEC_NODE_URL" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","method":"node_getNodeInfo","params":[],"id":1}' 2>/dev/null | grep -q l1ContractAddresses; }
+node_info() { curl -sf -m 3 -X POST "$AZTEC_NODE_URL" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","method":"node_getNodeInfo","params":[],"id":1}' 2>/dev/null; }
+aztec_up() { node_info | grep -q l1ContractAddresses; }
 
 if aztec_up; then
+  # A node of another version funds other genesis accounts, so the stack's fee payments fail.
+  RUNNING_VERSION=$(node_info | sed -n 's/.*"nodeVersion":"\([^"]*\)".*/\1/p')
+  if [ "$RUNNING_VERSION" != "$BUILDER_VERSION" ]; then
+    echo "The aztec node on $AZTEC_NODE_URL runs $RUNNING_VERSION, not $BUILDER_VERSION. Stop it with pnpm sandbox:down --wipe."
+    exit 1
+  fi
   say "aztec node already on $AZTEC_NODE_URL"
 elif [ "$AZTEC_NODE_URL" != "http://localhost:8080" ]; then
   echo "No aztec node on $AZTEC_NODE_URL. Start it first, e.g. packages/tooling/sandbox-env/scripts/destinationRollup.sh."
@@ -271,7 +277,7 @@ else
   # bind, but on macOS a 127.0.0.1 bind wins over our 0.0.0.0 one and every L1 call silently lands
   # on a chain with no P256 precompile. ANVIL_PORT parks it out of the way. A tx waits
   # P2P_MIN_TX_POOL_AGE_MS (2s) before automine builds it, which a node with no peers does not need.
-  P2P_MIN_TX_POOL_AGE_MS=0 ANVIL_PORT=8546 PATH="$AZTEC_BIN_DIR:$PATH" "${DETACH[@]}" aztec start --local-network --l1-rpc-urls http://127.0.0.1:8545 > "$LOG_DIR/aztec.log" 2>&1 &
+  P2P_MIN_TX_POOL_AGE_MS=0 ANVIL_PORT=8546 "${DETACH[@]}" "$AZTEC_BIN" start --local-network --l1-rpc-urls http://127.0.0.1:8545 > "$LOG_DIR/aztec.log" 2>&1 &
   # Readiness is waited on below, after the oxide build. Nothing between here and there touches
   # the node: the manifest guard probes L1, and building @oxide/* and generating
   # noir-contracts.js are compile steps. So its startup runs underneath that work.
@@ -380,11 +386,11 @@ if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/Broadcaster.js" ] || [ "$(cat "$NC_
   # silently link the nightly builder. Both pnpm layouts are candidates — bare, and peer-suffixed.
   builder_dir=""
   for candidate in \
-    "$REPO_ROOT"/node_modules/.pnpm/@aztec-labs+builder@"$AZTEC_VERSION"/node_modules/@aztec-labs/builder \
-    "$REPO_ROOT"/node_modules/.pnpm/@aztec-labs+builder@"$AZTEC_VERSION"_*/node_modules/@aztec-labs/builder; do
+    "$REPO_ROOT"/node_modules/.pnpm/@aztec-labs+builder@"$BUILDER_VERSION"/node_modules/@aztec-labs/builder \
+    "$REPO_ROOT"/node_modules/.pnpm/@aztec-labs+builder@"$BUILDER_VERSION"_*/node_modules/@aztec-labs/builder; do
     [ -d "$candidate" ] && { builder_dir="$candidate"; break; }
   done
-  [ -n "$builder_dir" ] || { echo "@aztec-labs/builder@$AZTEC_VERSION not in the pnpm store — run \`pnpm install\`"; exit 1; }
+  [ -n "$builder_dir" ] || { echo "@aztec-labs/builder@$BUILDER_VERSION not in the pnpm store — run \`pnpm install\`"; exit 1; }
   # `ln -sfn TARGET DIR` when DIR already exists as a directory (oxide's own yarn-installed
   # @aztec-labs/builder) creates DIR/builder instead of replacing DIR. generate-types.sh then keeps
   # running the vendor dest against current nargo artifacts and dies in getStorageLayout.

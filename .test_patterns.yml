@@ -21,12 +21,6 @@ names:
   - LeilaWang: &LeilaWang "UBLTU1NJ3"
 
 tests:
-  # ZKM-1900: a navigation during a store's first open can leave its pool short. Remove this entry once the wallet has
-  # the aztec-node#551 fix.
-  - regex: 'scripts/run_test\.sh packages/web-wallet e2e/'
-    error_regex: "SAH pool is full"
-    retry: true
-    channel: *ci_channel
   # ZKM-1953: Node crashes (SIGSEGV) as Vitest exits, after every test passed, in unit tests of more than one
   # package. Remove this entry once the deflake finds the crash.
   - regex: 'scripts/run_test\.sh packages/[^ ]+ test/'

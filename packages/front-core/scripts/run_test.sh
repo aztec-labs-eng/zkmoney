@@ -36,7 +36,8 @@ case "$1" in
     export PATH=$HOME/.aztec/current/bin:$PATH
     [ -d /opt/ms-playwright ] && export PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
     log=$(mktemp)
-    aztec start --local-network > "$log" 2>&1 &
+    # The node of the JS pin, as sandbox-up.sh runs it, so its genesis funds the accounts the JS derives.
+    "$root/packages/tooling/sandbox-env/node_modules/.bin/aztec" start --local-network > "$log" 2>&1 &
     network=$!
     # No wait on it: a passing run takes the trap's status, and a killed network's is 143.
     trap 'kill $network 2>/dev/null || true' EXIT

@@ -15,7 +15,8 @@ export TEST_ACCOUNTS=true L1_CHAIN_ID=31337 ETHEREUM_HOSTS="${L1_RPC_URL:-http:/
 export LOG_LEVEL="${LOG_LEVEL:-info;silent:sequencer;verbose:debug_log}"
 DESTINATION_KEY=0xdbda1821b80551c9d65939329250298aa3472ba22feea921c0cf5d620ea67b97
 export VALIDATOR_PRIVATE_KEYS=$DESTINATION_KEY SEQ_PUBLISHER_PRIVATE_KEYS=$DESTINATION_KEY
-aztec start --port "${DESTINATION_PORT:-8081}" --admin-port "${DESTINATION_ADMIN_PORT:-8881}" --local-network &
+# The node of the JS pin, as sandbox-up.sh runs it, so its genesis funds the accounts the JS derives.
+"$(dirname "$0")/../node_modules/.bin/aztec" start --port "${DESTINATION_PORT:-8081}" --admin-port "${DESTINATION_ADMIN_PORT:-8881}" --local-network &
 node=$!
 
 # This deploy sets anvil's block timestamp interval again (../README.md); drop it once the node answers.

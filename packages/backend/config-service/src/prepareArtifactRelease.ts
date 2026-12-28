@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import { mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { SchnorrInitializerlessAccountContractArtifact } from "@aztec-labs/accounts/schnorr"
+import { SchnorrInitializerlessAccountContractArtifact } from "@aztec-labs/accounts-6.0.0/schnorr"
 import {
   contractArtifactToBuffer,
   loadContractArtifact,
@@ -35,7 +35,7 @@ export interface CompiledArtifactSource {
 
 export function adminAccountArtifactSource(): CompiledArtifactSource {
   return {
-    path: "@aztec-labs/accounts/schnorr",
+    path: "@aztec-labs/accounts-6.0.0/schnorr",
     body: contractArtifactToBuffer(SchnorrInitializerlessAccountContractArtifact).toString("utf8"),
     value: SchnorrInitializerlessAccountContractArtifact,
     encoding: "aztec-contract-artifact",

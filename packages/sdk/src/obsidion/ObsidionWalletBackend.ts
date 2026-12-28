@@ -3,7 +3,7 @@ import {
   SchnorrAccountContractArtifact,
   SchnorrInitializerlessAccountContract,
   SchnorrInitializerlessAccountContractArtifact,
-} from "@aztec-labs/accounts/schnorr"
+} from "@aztec-labs/accounts-6.0.0/schnorr"
 import { AccountManager, ContractInitializationStatus } from "@aztec-labs/aztec.js/wallet"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import type { Account, Salt } from "@aztec-labs/aztec.js/account"
@@ -45,6 +45,9 @@ import type { FeePaymentMethod } from "@aztec-labs/aztec.js/fee"
  *
  * Use this in backend services that need deployer accounts but should NOT
  * create user-facing Obsidion accounts.
+ *
+ * Its Schnorr accounts use the @aztec-labs/accounts 6.0.0 classes. The admin accounts were created
+ * at 6.0.0, and a later release's classes give the same keys other addresses.
  */
 export class ObsidionWalletBackend extends ObsidionWallet {
   // Deploy tooling: wait for CHECKPOINTED — deploy steps assume prior txs are settled on L1, and
@@ -135,9 +138,7 @@ export class ObsidionWalletBackend extends ObsidionWallet {
     salt?: Salt,
     signingKey?: Fq,
     feePaymentMethod?: FeePaymentMethod,
-    // v5's prefunded genesis accounts (getInitialTestAccountsData) are
-    // `schnorr_initializerless`: no constructor, address derives from the signing key.
-    // Reproducing one requires the initializerless contract class + skipping deployment.
+    // An initializerless account has no constructor: its address commits to the signing key.
     initializerless = false,
   ): Promise<{ manager: AccountManager; account: Account }> {
     const sk = signingKey ?? deriveMasterIncomingViewingSecretKey(secret)

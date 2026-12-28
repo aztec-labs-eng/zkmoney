@@ -90,7 +90,8 @@ function unpack(buf) {
   return value()
 }
 
-const bb = path.join(unpackPinned(pin.parity.verifier[host], "verifier"), "bb")
+const verifier = pin.parity.verifier[host]
+const bb = path.join(unpackPinned(verifier, "verifier"), verifier.bin)
 const version = read(bb, ["--version"])
 if (version !== pin.aztecVersion)
   throw new Error(`The verifier is bb ${version}, not ${pin.aztecVersion}`)

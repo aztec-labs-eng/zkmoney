@@ -18,7 +18,7 @@ pnpm i
 ### Local Sandbox
 
 ```shell
-aztec start --local-network
+pnpm --filter @obsidion/sandbox-env exec aztec start --local-network
 ```
 
 Wait ~30s, then verify:

@@ -22,10 +22,10 @@ index 8dcfe46b2f2f812b7192ce46bfe989dbccb123c2..0ab7fdc5334cac9feb29f7998c23c862
              ]);
              return true;
 diff --git a/dest/sqlite-opfs/map.js b/dest/sqlite-opfs/map.js
-index 74ca79af5611bf2ffcf5d44919a162908c3f051d..f87243854594489bc7be0db219d27cfa7b1aff4e 100644
+index 4e07382c2b809177ea332854367ab5692c72ba74..43f7bf629ef99d57b2324bb038df5f489d9e35d9 100644
 --- a/dest/sqlite-opfs/map.js
 +++ b/dest/sqlite-opfs/map.js
-@@ -61,7 +61,8 @@ import { hash } from 'ohash';
+@@ -60,7 +60,8 @@ import { hash } from 'ohash';
              this.container,
              this.encodedKey(key),
              1,

@@ -38,7 +38,7 @@ jobs:
       portal: ${{ steps.plan.outputs.portal }}
       manifest_url: ${{ steps.plan.outputs.manifest_url }}
     env:
-      AZTEC_VERSION: 6.0.0 # must match pnpm-lock.yaml
+      AZTEC_VERSION: 6.0.0 # the Noir toolchain pin (`pnpm update-versions`), not the JS pin
       AWS_REGION: eu-west-2
       DEPLOY_TARGET: ${{ inputs.target }}
       DEPLOYER: packages/tooling/l1-deployer
