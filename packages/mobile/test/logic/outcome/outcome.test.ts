@@ -1,0 +1,230 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import type {
+  ActivityItem,
+  EngineActivity,
+  EngineSavingsLine,
+} from "@obsidion/mobile-engine/protocol"
+import { rowTime } from "../../../src/logic/time/time.ts"
+import { copy } from "../../../src/logic/outcome/outcome.copy.ts"
+import {
+  itemOutcome,
+  outcomeRetry,
+  paymentOutcome,
+  shownOutcome,
+} from "../../../src/logic/outcome/outcome.ts"
+import type { EnginePayment } from "../../../src/logic/payment/payment.ts"
+
+const NOW = 1_800_000_000_000
+const TS = NOW - 60_000
+const WHEN = rowTime(TS, NOW)
+const ADDRESS = "0x71c7656ec7ab88b098defb751b7401b5f6d8976f"
+const VAULTS = [{ id: "ssr", name: "Sky Savings Rate" }] as EngineSavingsLine[]
+const ITEMS = {
+  transfer: { title: "@leo", amount: "-$25.00", counterparty: { tag: "leo" }, unsent: "failed" },
+  paylink: { title: "Sent via paylink", amount: "-$40.00", created: true, unsent: "failed" },
+  withdrawal: { title: "0x71C7…976F", amount: "-$1200", address: ADDRESS, unsent: "failed" },
+  in: { kind: "savingsMove", move: "in", amount: "-$300.00", savings: { amount: "+$300.00" } },
+  out: {
+    ...{ kind: "savingsMove", move: "out", direction: "in", amount: "+$300.00" },
+    savings: { amount: "-$310.00" },
+  },
+  switch: { kind: "savingsMove", move: "switch", amount: "$300.00", savings: { amount: "" } },
+}
+/** A failed item, as Activity lists it. */
+const item = (kind: keyof typeof ITEMS, more: object = {}) =>
+  ({
+    id: "t1",
+    ts: TS,
+    pending: false,
+    direction: "out",
+    kind,
+    state: "failed",
+    vault: "ssr",
+    ...ITEMS[kind],
+    ...more,
+  } as ActivityItem)
+const failedSend = (code = "tx.failed", more: object = {}) =>
+  ({
+    ...{ kind: "send", amount: "25", tag: "leo", since: TS, operationId: "t1" },
+    ...{ step: "failed", during: "proving", failure: { code, report: "r1" } },
+    ...more,
+  } as EnginePayment)
+const listing = (...items: ActivityItem[]): EngineActivity => ({ items, complete: true })
+const running = { ...failedSend(), step: "proving" } as EnginePayment
+
+test("a failed send's outcome says what didn't happen and where the money is", () => {
+  assert.deepEqual(itemOutcome(item("transfer", { note: "Concert tickets" }), [], NOW), {
+    icon: "arrow-up-right",
+    title: "Not sent to @leo",
+    subtitle: WHEN,
+    amount: "-$25.00",
+    facts: [
+      [copy.facts.to, "@leo"],
+      [copy.facts.message, "Concert tickets"],
+    ],
+    tile: {
+      title: "Money not sent",
+      body: "This payment didn't go through. Your $25.00 is still in your Wallet.",
+    },
+  })
+})
+
+test("each failed payment whose money never left has its own title, and why when known", () => {
+  const cases: [item: ActivityItem, title: string, body: string][] = [
+    [
+      item("transfer", { unsent: "closed" }),
+      "Not sent to @leo",
+      "zk.money closed before this payment went out. Your $25.00 is still in your Wallet.",
+    ],
+    [
+      item("paylink"),
+      "Paylink not created",
+      "The paylink wasn't created. Your $40.00 is still in your Wallet.",
+    ],
+    [
+      item("withdrawal"),
+      "Not withdrawn",
+      "This withdrawal didn't go through. Your $1,200.00 is still in your Wallet.",
+    ],
+    [
+      item("in"),
+      "Not moved to Savings",
+      "This move didn't go through, so your $300.00 is still in your Wallet.",
+    ],
+    [
+      item("out"),
+      "Not moved to Wallet",
+      "This move didn't go through, so your $310.00 is still in Savings.",
+    ],
+  ]
+  for (const [failed, title, body] of cases) {
+    const outcome = itemOutcome(failed, VAULTS, NOW)
+    assert.deepEqual([outcome?.title, outcome?.tile.body], [title, body])
+  }
+  assert.equal(itemOutcome(item("in"), VAULTS, NOW)?.subtitle, "Wallet to Sky Savings Rate")
+})
+
+test("the struck figure names the same money as the tile, in cents, with the row's sign", () => {
+  const cases: [failed: ActivityItem, amount: string][] = [
+    [item("withdrawal"), "-$1,200.00"],
+    [item("withdrawal", { amount: "-<$0.01" }), "-<$0.01"],
+    [item("in"), "-$300.00"],
+    [item("out"), "+$310.00"],
+    [item("out", { savings: { amount: "--" } }), "+$300.00"],
+  ]
+  for (const [failed, amount] of cases)
+    assert.equal(itemOutcome(failed, VAULTS, NOW)?.amount, amount)
+})
+
+test("an item whose money left, or may have, keeps its detail sheet", () => {
+  const cases: [what: string, kept: ActivityItem][] = [
+    ["a send on its way", item("transfer", { state: "pending", unsent: undefined })],
+    ["a payment received", item("transfer", { direction: "in", unsent: undefined })],
+    ["a claim, which may have been claimed since", item("paylink", { created: false })],
+    ["a withdrawal that needs recovery", item("withdrawal", { unsent: undefined })],
+    ["a move that didn't finish", item("in", { state: "stranded" })],
+    ["a switch between two vaults", item("switch")],
+  ]
+  for (const [what, kept] of cases) assert.equal(itemOutcome(kept, VAULTS, NOW), undefined, what)
+})
+
+test("Wallet's row of a failed send opens its outcome before Activity lists it", () => {
+  assert.deepEqual(paymentOutcome(failedSend(), NOW), itemOutcome(item("transfer"), [], NOW))
+  assert.equal(
+    paymentOutcome(failedSend("tx.interrupted"), NOW)?.tile.body,
+    "zk.money closed before this payment went out. Your $25.00 is still in your Wallet.",
+  )
+  assert.equal(paymentOutcome(running, NOW), undefined)
+  assert.equal(paymentOutcome(failedSend("tx.failed", { kind: "withdraw" }), NOW), undefined)
+})
+
+test("Report sends the failure only while the page holds the payment the row is of", () => {
+  const own = shownOutcome(
+    item("transfer"),
+    failedSend("tx.failed", { requestId: "q1" }),
+    listing(item("transfer")),
+    [],
+    NOW,
+  )
+  assert.deepEqual(own?.failure, { code: "tx.failed", report: "r1" })
+  assert.deepEqual(own?.retry, {
+    ...{ kind: "tag", tag: "leo", amount: "25" },
+    request: { id: "q1", amount: "25" },
+  })
+  const older = shownOutcome(item("transfer", { id: "t0" }), failedSend(), listing(), [], NOW)
+  assert.deepEqual([older?.failure, older?.retry?.amount], [undefined, "25.00"])
+  const withdrawn = item("withdrawal", { id: "w1", operationId: "op-w" })
+  const withdrawal = failedSend("tx.failed", { kind: "withdraw", operationId: "op-w" })
+  const ownRow = shownOutcome(withdrawn, withdrawal, listing(withdrawn), [], NOW)
+  assert.equal(ownRow?.failure?.report, "r1")
+  const standIn = shownOutcome("payment", failedSend(), listing(), [], NOW)
+  assert.equal(standIn?.failure?.report, "r1")
+})
+
+test("Wallet's outcome follows the payment into its row, and goes once another payment runs", () => {
+  const listed = listing(item("transfer", { note: "Rent" }))
+  assert.deepEqual(shownOutcome("payment", failedSend(), listed, [], NOW)?.outcome.facts.at(-1), [
+    copy.facts.message,
+    "Rent",
+  ])
+  assert.equal(shownOutcome("payment", running, listing(), [], NOW), undefined)
+})
+
+test("Try again repeats a row's payment, where the pay sheet or the move sheet can", () => {
+  const cases: [failed: ActivityItem, retry: unknown][] = [
+    [item("transfer"), { kind: "tag", tag: "leo", amount: "25.00" }],
+    [item("transfer", { counterparty: { address: "0x2e" } }), undefined],
+    [item("paylink"), { kind: "link", amount: "40.00" }],
+    [item("withdrawal"), { kind: "address", address: ADDRESS, amount: "1200.00" }],
+    [item("withdrawal", { network: "Base" }), undefined],
+    [item("in"), { kind: "move", direction: "in", amount: "300.00", vault: "ssr" }],
+    [item("out"), { kind: "move", direction: "out", amount: "310.00", vault: "ssr" }],
+  ]
+  for (const [failed, retry] of cases) assert.deepEqual(outcomeRetry(failed, undefined), retry)
+})
+
+test("Try again on a failed move types Savings' figure, never the network fee on top of it", () => {
+  const moved = (direction: "in" | "out", amount?: string) => ({
+    kind: "move",
+    direction,
+    ...(amount && { amount }),
+    vault: "ssr",
+  })
+  const restored = failedSend("tx.interrupted", {
+    ...{ kind: "moveSavings", amount: "301.234567", move: "in", vault: "ssr" },
+  })
+  const cases: [
+    what: string,
+    failed: ActivityItem,
+    page: EnginePayment | undefined,
+    retry: unknown,
+  ][] = [
+    [
+      "a move in, whose wallet figure has its fee",
+      item("in", { amount: "-$301.00" }),
+      undefined,
+      moved("in", "300.00"),
+    ],
+    [
+      "a move out, whose wallet figure lacks its fee",
+      item("out", { amount: "+$309.00" }),
+      undefined,
+      moved("out", "310.00"),
+    ],
+    [
+      "a move whose vault isn't priced yet",
+      item("in", { savings: { amount: "--" } }),
+      undefined,
+      moved("in"),
+    ],
+    [
+      "a move the page restored, whose amount has its fee",
+      item("in", { amount: "-$301.00" }),
+      restored,
+      moved("in", "300.00"),
+    ],
+  ]
+  for (const [what, failed, page, retry] of cases)
+    assert.deepEqual(outcomeRetry(failed, page), retry, what)
+})
