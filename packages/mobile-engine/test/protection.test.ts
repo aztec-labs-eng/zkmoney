@@ -196,7 +196,7 @@ describe("a kept account's protection", () => {
   it.each<[string, Pick<ProtectionSources, "passkey" | "byPhoneKey">]>([
     ["the passkey", { passkey: SYNCED }],
     ["the phone key", { byPhoneKey: true }],
-  ])("still says %s logged in once Face ID reopens it", async (_key, loggedIn) => {
+  ])("keeps that %s logged in, which a Face ID reopen reads", async (_key, loggedIn) => {
     const found = { msk: new Fr(7n), pubkeyHex: PASSKEY, passkeys: [PASSKEY, OTHER], ...loggedIn }
     const kept = keptOf(found, { address: "0x01", tag: "ada", credentialId: "id" })
     const phoneKey = phone({ state: "ready", pubkey: OTHER })
