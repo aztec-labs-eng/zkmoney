@@ -127,7 +127,8 @@ export function InvestWithdrawSheet({
     if (ours) setLastRun(ours)
   }, [ours])
   const seen = ours ?? lastRun
-  const failure = refused ?? (seen?.step === "failed" ? seen.failure : undefined)
+  // Back drops the payment, and its failure with it.
+  const failure = went && (refused ?? (seen?.step === "failed" ? seen.failure : undefined))
   // The page reads the price again after a refusal, so the review shows the new one.
   const { retry } = quoted
   useEffect(() => {
