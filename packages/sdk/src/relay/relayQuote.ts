@@ -118,12 +118,22 @@ export function priceRelay(
 }
 
 /**
- * The latency tip that alone pays a prover for an early proof of an epoch's first `checkpoints` checkpoints, and for
- * the claim of the tip. aztec-relay's relayer starts that proof once the latency tips of its checkpoints cover both.
+ * What an early proof of an epoch's first `checkpoints` checkpoints and the claim of its tip cost a prover, in wei,
+ * with room for fees to rise. It prices both the latency tip and what a faster withdrawal costs its user.
  */
-export function priceLatencyTip(inputs: RelayQuoteInputs, checkpoints: bigint): bigint {
+export function earlyProofCost(
+  inputs: Pick<RelayQuoteInputs, "baseFee" | "priorityFee">,
+  checkpoints: bigint,
+): bigint {
   const proofGas = PROOF_BASE_GAS + PROOF_GAS_PER_CHECKPOINT * checkpoints
   const gas = proofGas + CLAIM_GAS_ALLOWANCE + LATENCY_TIP_GAS_ALLOWANCE
-  const cost = gas * (inputs.baseFee + inputs.priorityFee)
-  return ethToFeeAsset(scaleUp(cost, LATENCY_TIP_HEADROOM), inputs.ethPerFeeAsset)
+  return scaleUp(gas * (inputs.baseFee + inputs.priorityFee), LATENCY_TIP_HEADROOM)
+}
+
+/**
+ * The latency tip that alone pays a prover its `earlyProofCost`. aztec-relay's relayer starts that proof once the
+ * latency tips of its checkpoints cover it.
+ */
+export function priceLatencyTip(inputs: RelayQuoteInputs, checkpoints: bigint): bigint {
+  return ethToFeeAsset(earlyProofCost(inputs, checkpoints), inputs.ethPerFeeAsset)
 }

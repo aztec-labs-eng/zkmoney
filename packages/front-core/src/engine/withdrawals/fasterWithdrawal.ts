@@ -49,14 +49,14 @@ export const fasterIsWorthIt = (offer: FasterWithdrawal) =>
  */
 export function fasterWithdrawalOffer({
   estimate,
-  quote,
+  proverTip,
   relay,
   latencyTip,
   maxLatencyTip,
 }: FasterWithdrawalQuote): FasterWithdrawal | undefined {
-  return quote.proverTip > 0n && !estimate.pastTipCutoff && latencyTip <= maxLatencyTip
+  return proverTip > 0n && !estimate.pastTipCutoff && latencyTip <= maxLatencyTip
     ? {
-        proverTip: quote.proverTip,
+        proverTip,
         standardEtaSeconds: estimate.standardEtaSeconds,
         tippedEtaSeconds: estimate.tippedEtaSeconds,
         worstSpeedupSeconds: estimate.worstSpeedupSeconds,
