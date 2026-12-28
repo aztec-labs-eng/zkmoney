@@ -8,6 +8,10 @@ export const copy = {
     title: "Your wallet didn't start",
     body: "zk.money keeps trying. Check your connection if this goes on.",
   },
+  noPage: {
+    title: "Your wallet didn't start",
+    body: "Try again, or close zk.money and open it again.",
+  },
   offline: {
     title: "Can't reach the network",
     body: "zk.money keeps trying. Check your connection.",
@@ -17,11 +21,11 @@ export const copy = {
     body: "zk.money needs a newer version to run your wallet. Update it, then open zk.money again.",
     cta: "Open Google Play",
   },
-  // Proposed copy, pending review: a build without its wallet page, or with one of another
-  // protocol, which only a new build fixes.
+  // A build without its wallet page, or with one of another protocol, which only a new build fixes.
   build: {
     title: "Your wallet didn't start",
     body: "This version of zk.money can't run your wallet. Update the app to continue.",
+    cta: "Update",
   },
   crashed: {
     title: "This screen stopped working",
@@ -33,4 +37,5 @@ export const copy = {
     cta: "Update",
   },
   tryAgain: "Try again",
+  demo: "Try the demo",
 }

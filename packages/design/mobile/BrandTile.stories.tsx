@@ -26,13 +26,3 @@ export const WelcomeBack: Story = { args: { size: size.launchTile, account: "may
 export const Blocked: Story = {
   args: { size: size.launchTile, badge: { tone: "warn", icon: "hourglass-line" } },
 }
-
-/** A screen that stopped working. */
-export const Stopped: Story = {
-  args: { size: size.launchTile, badge: { tone: "bad", icon: "alert-circle" } },
-}
-
-/** An update the app needs. */
-export const Update: Story = {
-  args: { size: size.launchTile, badge: { tone: "pending", icon: "arrow-circle-up" } },
-}

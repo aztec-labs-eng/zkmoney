@@ -22,11 +22,16 @@ const PAGE_MISSING = "WalletEnginePageMissing"
 /** What blocks the app until it clears, which a full screen says in the app's place. */
 export type Blocked =
   /**
-   * The wallet didn't start: its boot failed, the native module refused to start the page, or the
-   * page posted no state in time. `failure` is the boot's, which Report sends while the page that
-   * holds it runs. `trying` while a try runs behind the screen.
+   * The wallet didn't start: its boot failed, and the page tries again by itself. `failure` is the
+   * boot's, which Report sends while the page that holds it runs. `trying` while a try runs behind
+   * the screen.
    */
   | { kind: "notStarted"; failure?: EngineFailure; trying: boolean }
+  /**
+   * No page started: the native module refused to start it, or it posted no state in time. Nothing
+   * tries again until the person does. `trying` until the native module takes the new start.
+   */
+  | { kind: "noPage"; trying: boolean }
   /** The boot can't reach the network. */
   | { kind: "offline"; trying: boolean }
   /** Android's System WebView is too old to run the wallet page. */
@@ -63,6 +68,8 @@ export interface Refusal {
 export interface Launch {
   /** Counts the starts: the launch's, then one more for each Try again. */
   tries: number
+  /** The last try whose start the native module took. */
+  took?: number
   /**
    * The try that started no page: the native module refused it, or it posted no state within
    * `START_LIMIT_MS`. It stays through a later try, until that one misses too or a state comes.
@@ -76,6 +83,11 @@ export const FIRST_LAUNCH: Launch = { tries: 0 }
 export function missedAt(launch: Launch, at: number, refused?: Refusal): Launch {
   if (launch.tries !== at || launch.missed?.at === at) return launch
   return { tries: at, missed: { at, ...(refused && { refused }) } }
+}
+
+/** The launch once the native module took try `at`'s start. A later try leaves it. */
+export function tookAt(launch: Launch, at: number): Launch {
+  return launch.tries !== at || launch.took === at ? launch : { ...launch, took: at }
 }
 
 /**
@@ -101,7 +113,7 @@ export function blockedFor(
   if (!state && miss) {
     if (miss.refused?.name === WEBVIEW_OUTDATED) return { kind: "webView" }
     if (miss.refused?.name === PAGE_MISSING) return { kind: "build", detail: miss.refused.detail }
-    return { kind: "notStarted", trying: miss.at !== launch.tries }
+    return { kind: "noPage", trying: miss.at !== launch.tries && launch.took !== launch.tries }
   }
   const trying = way.boot === "running"
   if (trouble?.kind === "offline") return { kind: "offline", trying }

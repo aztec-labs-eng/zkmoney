@@ -3387,7 +3387,6 @@ describe("engine usage and reports", () => {
       title: "This screen stopped working.",
       name: "TypeError",
       message: "undefined is not a function",
-      components: "Shell < Root < App",
     }
     expect(await page.request("reportCrash", JSON.stringify(crash))).toEqual({
       ok: true,
@@ -3399,7 +3398,7 @@ describe("engine usage and reports", () => {
         body: expect.objectContaining({ title: crash.title, context: "crash", platform: "ios" }),
       },
     ])
-    for (const part of [crash.name, crash.message, crash.components])
+    for (const part of [crash.name, crash.message])
       expect(page.sent[0]?.body.message).toContain(part)
   })
 

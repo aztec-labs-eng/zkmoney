@@ -1585,10 +1585,10 @@ export function createEngine(deps: EngineDeps): Engine {
         origin: deps.origin,
       })
     },
-    reportCrash: ({ title, name, message, components }) =>
+    reportCrash: ({ title, name, message }) =>
       deps.usage.report({
         title,
-        message: `${name}: ${message}\nin ${components}`,
+        message: `${name}: ${message}`,
         context: "crash",
         origin: deps.origin,
       }),

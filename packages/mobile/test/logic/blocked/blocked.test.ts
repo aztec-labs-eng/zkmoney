@@ -5,12 +5,13 @@ import {
   blockedFor,
   FIRST_LAUNCH,
   missedAt,
+  tookAt,
   troubleAfter,
   type BootTrouble,
   type Launch,
 } from "../../../src/logic/blocked/blocked.ts"
 import type { WalletState } from "../../../src/logic/engineClient/engineClient.ts"
-import { asking, IDLE } from "../../../src/logic/signIn/signIn.ts"
+import { IDLE } from "../../../src/logic/signIn/signIn.ts"
 import { wayIn } from "../../../src/logic/wayIn/wayIn.ts"
 
 const NOW = 1_800_000_000_000
@@ -68,16 +69,6 @@ test("the screen holds while the page tries again, and goes once a boot succeeds
   assert.equal(blocked(OPEN, FIRST_LAUNCH, troubleOver(BROKEN, OPEN)), undefined)
 })
 
-test("a passkey that answered while the boot fails waits behind the screen", () => {
-  const waiting = { ...BROKEN, signIn: { step: "waiting", since: NOW } } as const
-  const way = wayIn(waiting, asking(NOW - 1_000), NOW)
-  assert.deepEqual(blockedFor(waiting, FIRST_LAUNCH, troubleAfter(undefined, way), way), {
-    kind: "notStarted",
-    failure: FAULT,
-    trying: false,
-  })
-})
-
 test("the trouble keeps its object while the page posts the same failure", () => {
   const first = troubleAfter(undefined, wayIn(BROKEN, IDLE, NOW))
   assert.equal(troubleAfter(first, wayIn(BROKEN, IDLE, NOW)), first)
@@ -103,18 +94,19 @@ test("a start the native module refused says why: an old WebView, a build fault,
     detail: "WalletEnginePageMissing",
   })
   assert.deepEqual(blocked(undefined, refused("WalletEngineNoWindow")), {
-    kind: "notStarted",
+    kind: "noPage",
     trying: false,
   })
 })
 
-test("a page that posts no state in time blocks the app, and Try again spins until that try misses too", () => {
-  const stalled = missedAt(FIRST_LAUNCH, 0)
-  assert.deepEqual(stalled, { tries: 0, missed: { at: 0 } })
-  assert.deepEqual(blocked(undefined, stalled), { kind: "notStarted", trying: false })
+test("a page that posts no state in time blocks the app, and Try again spins until the native module takes the start", () => {
+  const stalled = missedAt(tookAt(FIRST_LAUNCH, 0), 0)
+  assert.deepEqual(blocked(undefined, stalled), { kind: "noPage", trying: false })
   const again = { ...stalled, tries: 1 }
-  assert.deepEqual(blocked(undefined, again), { kind: "notStarted", trying: true })
-  assert.deepEqual(blocked(undefined, missedAt(again, 1)), { kind: "notStarted", trying: false })
+  assert.deepEqual(blocked(undefined, again), { kind: "noPage", trying: true })
+  assert.deepEqual(blocked(undefined, tookAt(again, 1)), { kind: "noPage", trying: false })
+  assert.deepEqual(blocked(undefined, missedAt(again, 1)), { kind: "noPage", trying: false })
+  assert.equal(tookAt(again, 0), again)
   assert.equal(blocked(LOADING, again), undefined)
 })
 

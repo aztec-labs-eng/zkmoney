@@ -1,4 +1,4 @@
-import { Component, Fragment, type ErrorInfo, type ReactNode } from "react"
+import { Component, type ReactNode } from "react"
 import { CRASHED, crashOf } from "../../logic/crash/crash"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { createReports, type Reports } from "../../logic/report/report"
@@ -9,8 +9,6 @@ interface State {
   crashed: boolean
   /** The crash's report, which the wallet page sends. */
   reports?: Reports
-  /** Counts the mounts of the screens: Try again mounts them afresh. */
-  mount: number
 }
 
 /**
@@ -20,14 +18,14 @@ interface State {
  * one runs. The screen it shows reads only its own props, so it can't throw in turn.
  */
 export class CrashBoundary extends Component<{ engine: EngineClient; children: ReactNode }, State> {
-  state: State = { crashed: false, mount: 0 }
+  state: State = { crashed: false }
 
   static getDerivedStateFromError(): Partial<State> {
     return { crashed: true }
   }
 
-  componentDidCatch(error: unknown, info: ErrorInfo) {
-    const crash = crashOf(error, info.componentStack)
+  componentDidCatch(error: unknown) {
+    const crash = crashOf(error)
     const { engine } = this.props
     this.setState({
       reports: createReports(({ title }) => engine.request("reportCrash", { title, ...crash })),
@@ -43,11 +41,11 @@ export class CrashBoundary extends Component<{ engine: EngineClient; children: R
     }
   }
 
-  private again = () => this.setState(({ mount }) => ({ crashed: false, mount: mount + 1 }))
+  private again = () => this.setState({ crashed: false, reports: undefined })
 
   render() {
-    const { crashed, reports, mount } = this.state
-    if (!crashed) return <Fragment key={mount}>{this.props.children}</Fragment>
+    const { crashed, reports } = this.state
+    if (!crashed) return this.props.children
     return (
       <BlockedScreen
         kind="crashed"

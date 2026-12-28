@@ -24,6 +24,7 @@ import {
   FIRST_LAUNCH,
   missedAt,
   START_LIMIT_MS,
+  tookAt,
   troubleAfter,
   WEBVIEW_PLAY,
   type BootTrouble,
@@ -174,6 +175,8 @@ interface Props {
   askEarly: boolean
   /** The build shows the search dock in place of the tab bar (`Features`). */
   searchDock: boolean
+  /** Opens the build's page in its store, for a build that can't run its wallet page. */
+  onUpdate?(): void
 }
 
 /** How long the chat with someone who just got a request says so. */
@@ -233,6 +236,7 @@ export function Root({
   checkPace,
   paymentProgress,
   searchDock,
+  onUpdate,
 }: Props) {
   const state = useSyncExternalStore(engine.subscribe, engine.getState)
   const claiming = useSyncExternalStore(links.subscribe, links.get)
@@ -420,9 +424,11 @@ export function Root({
   // no state within START_LIMIT_MS, as when its web view never loads it.
   const tries = launch.tries
   useEffect(() => {
-    engine.start().catch((e: unknown) => {
-      setLaunch((now) => missedAt(now, tries, { name: nativeName(e), detail: String(e) }))
-    })
+    engine.start().then(
+      () => setLaunch((now) => tookAt(now, tries)),
+      (e: unknown) =>
+        setLaunch((now) => missedAt(now, tries, { name: nativeName(e), detail: String(e) })),
+    )
   }, [engine, tries])
   const live = !!state
   useEffect(() => {
@@ -939,38 +945,32 @@ export function Root({
 
   if (blocked) {
     // Try again boots the wallet again at once, or starts the page again when none runs.
-    const retry = state
-      ? () => void engine.request("retryBoot", null)
-      : () => setLaunch((now) => ({ ...now, tries: now.tries + 1 }))
-    switch (blocked.kind) {
-      case "notStarted":
-      case "offline":
-        return (
-          <BlockedScreen
-            kind={blocked.kind}
-            onPress={retry}
-            busy={blocked.trying}
-            report={
-              blocked.kind === "notStarted" && blocked.failure
-                ? { failure: blocked.failure, reports: engine.reports }
-                : undefined
-            }
-          />
-        )
-      case "webView":
-        return (
-          <BlockedScreen
-            kind="webView"
-            onPress={() =>
-              void Linking.openURL(WEBVIEW_PLAY.app).catch(() =>
-                Linking.openURL(WEBVIEW_PLAY.web).catch(() => {}),
-              )
-            }
-          />
-        )
-      case "build":
-        return <BlockedScreen kind="build" detail={blocked.detail} />
-    }
+    const onPress =
+      blocked.kind === "webView"
+        ? () =>
+            void Linking.openURL(WEBVIEW_PLAY.app).catch(() =>
+              Linking.openURL(WEBVIEW_PLAY.web).catch(() => {}),
+            )
+        : blocked.kind === "build"
+        ? onUpdate
+        : state
+        ? () => void engine.request("retryBoot", null)
+        : () => setLaunch((now) => ({ ...now, tries: now.tries + 1 }))
+    const failure = blocked.kind === "notStarted" ? blocked.failure : undefined
+    // The empty Presence keeps the sheets' place, so iOS slides away a sheet that was up.
+    return (
+      <>
+        <BlockedScreen
+          kind={blocked.kind}
+          onPress={onPress}
+          busy={"trying" in blocked && blocked.trying}
+          report={failure && { failure, reports: engine.reports }}
+          detail={blocked.kind === "build" ? blocked.detail : undefined}
+          onDemo={onDemo}
+        />
+        <Sheet.Presence />
+      </>
+    )
   }
 
   const tag = account?.tag
