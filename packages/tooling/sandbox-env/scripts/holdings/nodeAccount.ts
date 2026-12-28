@@ -194,16 +194,12 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
       })
     },
     async moveBurns(bridge) {
-      // The PXE reads the token's events only once its contract is registered.
-      await (await tokenService(bridge)).getTokenContract()
-      const portal = await portalContract(l1, bridge.portal).getPortalDomain()
       const { burns, unread } = await recoverVaultMoveBurns({
         wallet,
-        portal,
+        token: await tokenService(bridge),
+        portal: await portalContract(l1, bridge.portal).getPortalDomain(),
         owner: account.getAddress(),
         executors: holdings.map((h) => h.executor.address as Address),
-        fromBlock: 1,
-        toBlockExclusive: (await wallet.node.getBlockNumber()) + 1,
       })
       return {
         burns: await Promise.all(burns.map((burn) => executorBurn(wallet.node, burn))),

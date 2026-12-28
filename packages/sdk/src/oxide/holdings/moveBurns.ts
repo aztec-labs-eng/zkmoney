@@ -19,6 +19,7 @@ import { decodeFunctionData, getAddress, isAddressEqual } from "viem"
 import type { Address, Hex } from "viem"
 import { OxideTokenContract } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import type { TokenService } from "../../services/token/TokenService.js"
 import { unindexedFailures } from "../../services/withdrawal/withdrawEventSource.js"
 import {
   decodeSkyEscrowMemo,
@@ -85,7 +86,13 @@ export function readVaultMove(
   }
 }
 
-/** The Sky move an older build's burn made through an escrow. Undefined for any other burn. */
+/**
+ * The Sky move an older build's burn made through an escrow. Undefined for any other burn.
+ *
+ * An upgrade also refunds what these moves deposited, so remove this only once no build of this Aztec
+ * generation reads this rollup, live or retired. `decodeSkyEscrowMemo`, {@link SkyEscrowMove} and the
+ * `skyEscrow` of a burn go with it.
+ */
 export function readSkyEscrowMove(
   recovered: Pick<RecoveredWithdrawal, "finalizationData" | "memo">,
 ): SkyEscrowMove | undefined {
@@ -130,26 +137,28 @@ export async function readVaultMoveBurns(
 }
 
 /**
- * The account's move burns of `portal`'s token in L2 blocks `[fromBlock, toBlockExclusive)`: those
- * through one of `executors`, and those that paid an older build's Sky escrow. Reading the events
- * syncs PXE first, so a fresh device sees every burn once its sync reaches it.
+ * Every move burn the account made of `token`, which `portal` pays out: those through one of
+ * `executors`, and those that paid an older build's Sky escrow. Reading the events syncs PXE first,
+ * so a fresh device sees every burn once its sync reaches it.
  */
 export async function recoverVaultMoveBurns(args: {
   wallet: ObsidionWallet
+  token: Pick<TokenService, "getTokenContract">
   portal: PortalDomain
   owner: AztecAddress
   executors: readonly Address[]
-  fromBlock: number
-  toBlockExclusive: number
 }): Promise<{ burns: VaultMoveBurn[]; unread: string[] }> {
   const node = args.wallet.node
+  // The events' sync runs the token's code, which fails until the PXE stores the token's immutables.
+  await args.token.getTokenContract()
+  const head = Number(await node.getBlockNumber())
   const recovered = await recoverWithdrawals({
     wallet: args.wallet,
     chain: node,
     portal: args.portal,
     owner: args.owner,
     recoveryEventMetadata: OxideTokenContract.events.WithdrawalRecoveryChunk,
-    filter: { fromBlock: BlockNumber(args.fromBlock), toBlock: BlockNumber(args.toBlockExclusive) },
+    filter: { fromBlock: BlockNumber(1), toBlock: BlockNumber(head + 1) },
   })
   return readVaultMoveBurns(recovered, { node, executors: args.executors })
 }

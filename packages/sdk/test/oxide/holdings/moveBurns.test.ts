@@ -13,6 +13,7 @@ import {
   readSkyEscrowMove,
   readVaultMove,
   readVaultMoveBurns,
+  recoverVaultMoveBurns,
 } from "../../../src/oxide/holdings/moveBurns.js"
 import { buildMove } from "../../../src/oxide/holdings/moveRoute.js"
 import { encodeWithdrawalMemo } from "../../../src/services/withdrawal/withdrawalMemo.js"
@@ -189,5 +190,35 @@ describe("readVaultMoveBurns", () => {
       burns: [{ nonce: NONCE, skyEscrow: ESCROW, blockNumber: 3 }],
       unread: [],
     })
+  })
+})
+
+describe("recoverVaultMoveBurns", () => {
+  it("reads a token's burns up to the tip, once the PXE stores its immutables", async () => {
+    const TIP = 50
+    const burn = TxHash.fromField(new Fr(7n))
+    let stored = false
+    const token = {
+      getTokenContract: async () => {
+        await new Promise((resolve) => setTimeout(resolve))
+        stored = true
+      },
+    }
+    const wallet = {
+      node: { getBlockNumber: async () => TIP, getTxEffect: async () => undefined },
+      getPrivateEvents: async (_event: unknown, filter: { fromBlock: number; toBlock: number }) => {
+        if (!stored) throw new Error("the token's immutables are not stored")
+        const reached = filter.fromBlock <= TIP && TIP < filter.toBlock
+        return reached ? [{ event: { fields: [] }, metadata: { txHash: burn } }] : []
+      },
+    }
+    const recovered = await recoverVaultMoveBurns({
+      wallet,
+      token,
+      portal: {},
+      owner: AztecAddress.fromNumberUnsafe(1),
+      executors: [EXECUTOR],
+    } as unknown as Parameters<typeof recoverVaultMoveBurns>[0])
+    expect(recovered).toEqual({ burns: [], unread: [burn.toString()] })
   })
 })
