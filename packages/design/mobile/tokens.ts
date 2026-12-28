@@ -295,6 +295,8 @@ export const size = {
   dock: 56,
   /** A tab in the search dock's menu. */
   dockTab: 52,
+  /** The room its menu's tabs have for their names, wider than any. */
+  dockMenu: 240,
   /** The arms of the corners a scanned code lines up in. */
   viewfinderCorner: 32,
 } as const
