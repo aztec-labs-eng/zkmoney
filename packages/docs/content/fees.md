@@ -14,21 +14,22 @@ the zk.money that sunset in 2024, or if one person claims a tag through your inv
 
 ## Deposits
 
-A deposit costs $0.40. It tops up the [fee-paying contract](/docs/glossary#fee-paying-contract),
-which pays the Ethereum network fee of the relayer that moves your deposit into zk.money.
+You pay $0.40 for each deposit. The fee tops up the
+[fee-paying contract](/docs/glossary#fee-paying-contract), which pays the Ethereum network fee of the
+relayer that moves your deposit into zk.money.
 
 An ETH deposit to [Investments](/docs/investments) costs 0.00027 ETH, which tops up the fee-paying
 contract the same way.
 
 ## Withdrawals
 
-A withdrawal costs $0.20. It tops up the fee-paying contract, which pays the relayer that sends the
-Ethereum transaction releasing your funds. A withdrawal that swaps, adds ETH or goes to another
-network costs the same $0.20. The swap's price and the bridge's fee come on top.
+You pay $0.20 for each withdrawal. The fee tops up the fee-paying contract, which pays the relayer
+that sends the Ethereum transaction releasing your funds. The fee is the same if you swap, add ETH or
+withdraw to another network. You pay the swap's price and the bridge's fee on top.
 
 An ETH withdrawal from Investments costs 0.00014 ETH.
 
-A fast withdrawal adds a prover tip. zk.money shows it before you confirm.
+You also pay a prover tip for a fast withdrawal. zk.money shows the tip before you confirm.
 
 ## Swaps
 
@@ -42,14 +43,15 @@ every 100 USDC or USDT, it does not go through, and the deposit stays at its add
 The network fees for your transactions inside zk.money are sponsored, so you pay none. Your account
 has an allowance of 500 AZTEC tokens a day, which the fee-paying contract spends for you.
 
-Each transaction uses the allowance for its Aztec Network fee. If a relayer finishes a step on
-Ethereum, such as moving a deposit in or releasing a withdrawal, the cost of that step at current
-gas prices uses the allowance too. **Settings** shows how much is left and when it renews.
+The Aztec Network fee of each transaction comes out of the allowance. If a relayer finishes a step on
+Ethereum, such as moving a deposit in or releasing a withdrawal, the cost of that step at current gas
+prices comes out of the allowance too. **Settings** shows how much is left and when the allowance
+renews.
 
 Sponsorship is not guaranteed. It stops while the fee-paying contract is empty, and while a
-transaction costs more than your allowance has left. That can happen when Ethereum gas prices are
-high. You cannot pay a network fee out of your balance instead, so your transactions wait until the
-allowance renews or gas prices fall.
+transaction costs more than what is left of your allowance. A transaction can cost that much when
+Ethereum gas prices are high. You cannot pay a network fee out of your balance instead, so your
+transactions wait until the allowance renews or gas prices fall.
 
 zk.money can change or end sponsorship. There is no set end date.
 
