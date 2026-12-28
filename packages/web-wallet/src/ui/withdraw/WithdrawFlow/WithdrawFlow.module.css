@@ -58,9 +58,9 @@
   width: 18px;
   height: 18px;
 }
-/* Under the head's text. */
+/* Under the head's text: past the icon's box and the head's gap. */
 .privacyRetry.privacyRetry {
-  padding-left: 16px;
+  padding-left: 24px;
 }
 .privacy p {
   margin: 0;

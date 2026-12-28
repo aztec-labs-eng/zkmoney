@@ -119,6 +119,10 @@ export default {
       title: "This address is a contract",
       body: "Sending money to a smart contract can result in permanent loss. Before continuing, make sure the contract supports {token} on {network} and lets you access it.",
     },
+    smartAccount: {
+      title: "This address is a smart account",
+      body: "Code at this address can move funds sent to it. Continue only if you trust whoever set it up.",
+    },
   },
   picker: {
     title: "Withdraw money",

@@ -35,6 +35,17 @@ describe("bridgeOutChains", () => {
     ])
     expect(routes[0]!.tokens.map((t) => t.symbol)).toEqual(["USDC", "USDT"])
   })
+
+  it("skips the tokens out it has no route for: the gas token, and an asset it does not know", () => {
+    const base = chain(8453, "Base")
+    const out = [
+      { symbol: "ETH", native: true as const },
+      { symbol: "WBTC", address: `0x${"0c".repeat(20)}` },
+      ...base.out,
+    ]
+    const routes = bridgeOutChains(cfg([{ ...base, out }] as never), burn(DAI_BRIDGE))
+    expect(routes[0]!.tokens.map((t) => t.symbol)).toEqual(["USDC", "USDT"])
+  })
 })
 
 describe("bridgeOutDecimals", () => {
