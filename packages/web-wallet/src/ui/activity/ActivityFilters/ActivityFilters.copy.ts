@@ -3,7 +3,7 @@ export default {
   title: "Filters",
   reset: "Reset",
   showResults: "Show results",
-  account: { label: "Account", wallet: "Wallet", savings: "Savings" },
+  account: { label: "Account", wallet: "Wallet", savings: "Savings", investments: "Investments" },
   vault: { label: "Vault", all: "All vaults" },
   type: {
     label: "Type",

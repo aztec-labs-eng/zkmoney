@@ -5,7 +5,7 @@ import { WalletError } from "@obsidion/core/errors"
 import type { Step } from "@obsidion/l1-contracts/multi_step/index.js"
 import { BaseError, erc20Abi, keccak256, numberToHex, slice } from "viem"
 import type { PublicClient } from "viem"
-import { findBalanceOfSlot, mappingSlot } from "../escrow/swapOnWithdrawSimulator.js"
+import { findBalanceOfSlot, mappingSlot } from "../tip/balanceSlot.js"
 import type { HoldingDeployment } from "./holdingDeployment.js"
 
 /** Into the vault, or out of it. */

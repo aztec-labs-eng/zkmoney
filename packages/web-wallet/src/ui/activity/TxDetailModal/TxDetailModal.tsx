@@ -1,8 +1,7 @@
 /**
- * Transaction detail modal: counterparty
- * avatar, Type / Amount / Note / Date / Tx hash (Aztec Scan link) / Status card, and for creator
- * paylink rows the share section: tap-to-copy claim URL and Share (Web Share API only — hidden when
- * the browser has no share sheet).
+ * Transaction detail modal: counterparty avatar, Type / Amount / Note / Date / tx hash (Aztec Scan
+ * link) / Status card, and for creator paylink rows the share section: tap-to-copy claim URL and
+ * Share (Web Share API only — hidden when the browser has no share sheet).
  *
  * On a creator paylink row the status is the link's own lifecycle, in the words the feed row uses,
  * read from the stored row (front-core's paylinkStatusFor). Opening the sheet wakes the session's

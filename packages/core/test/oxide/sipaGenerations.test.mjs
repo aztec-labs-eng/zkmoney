@@ -21,13 +21,12 @@ const set = (byte) => ({
   registrationSIPAImplementation: a(`${byte}4`),
 })
 
-const bridge = (key, token, portal, byte, subsidy) => ({
+const bridge = (key, token, portal, byte) => ({
   key,
   bridgeId: `brg-${key}`,
   token,
   portal,
   l2Token: l2(byte),
-  depositSubsidy: subsidy,
 })
 
 const manifest = (revisions, current = set("c")) => ({
@@ -42,10 +41,7 @@ const manifest = (revisions, current = set("c")) => ({
       enclaveUrl: "https://enclave.example/rpc",
       sipaRecoveryProtocol: "account",
       ...current,
-      bridges: [
-        bridge("dai", DAI, DAI_PORTAL, "d0", a("c5")),
-        bridge("susds", SUSDS, SUSDS_PORTAL, "e0", a("c6")),
-      ],
+      bridges: [bridge("dai", DAI, DAI_PORTAL, "d0"), bridge("susds", SUSDS, SUSDS_PORTAL, "e0")],
       ...(revisions === undefined ? {} : { revisions }),
     },
   ],
@@ -58,26 +54,21 @@ const factories = (tuple) => sipaGenerations(tuple).map((g) => g.sipaFactory)
 test("an entry without revisions has only its current set", () => {
   const tuple = tupleOf(manifest(undefined))
   assert.equal(tuple.priorSipaGenerations, undefined)
-  assert.deepEqual(sipaGenerations(tuple), [{ ...set("c"), depositSubsidy: a("c5") }])
+  assert.deepEqual(sipaGenerations(tuple), [set("c")])
 })
 
-test("a revision that replaced the whole set rebuilds it, with each bridge's own subsidy", () => {
+test("a revision that replaced the whole set rebuilds it, on every bridge", () => {
   const doc = manifest([
     {
       updatedAt: "2026-10-31T00:00:00.000Z",
       gitSha: "e0bcfb2f",
       ...set("b"),
-      bridges: [
-        { bridgeId: "brg-dai", key: "dai", depositSubsidy: a("b5") },
-        { bridgeId: "brg-susds", key: "susds", depositSubsidy: a("b6") },
-      ],
+      bridges: [{ bridgeId: "brg-dai", key: "dai", plainWithdrawalExecutor: a("b5") }],
     },
   ])
-  assert.deepEqual(sipaGenerations(tupleOf(doc))[1], { ...set("b"), depositSubsidy: a("b5") })
-  assert.deepEqual(sipaGenerations(tupleOf(doc, SUSDS_PORTAL))[1], {
-    ...set("b"),
-    depositSubsidy: a("b6"),
-  })
+  for (const portal of [DAI_PORTAL, SUSDS_PORTAL]) {
+    assert.deepEqual(sipaGenerations(tupleOf(doc, portal))[1], set("b"))
+  }
 })
 
 test("revisions undo newest first, so a value one revision leaves out comes from the newer state", () => {
@@ -116,8 +107,6 @@ test("a malformed revision keeps the newer sets and drops the older ones", async
   t.mock.method(console, "warn", () => {})
   const malformed = [
     { updatedAt: "2026-10-01T00:00:00.000Z", sipaFactory: "0xnot-an-address" },
-    { updatedAt: "2026-10-01T00:00:00.000Z", bridges: [{ depositSubsidy: a("a5") }] },
-    { updatedAt: "2026-10-01T00:00:00.000Z", bridges: {} },
     { updatedAt: "yesterday", sipaFactory: a("a1") },
     // Not older than the revision after it.
     { updatedAt: "2026-10-25T00:00:00.000Z", sipaFactory: a("a1") },

@@ -96,35 +96,6 @@
 .sheet :global(.ww-sheet__note) {
   font-size: 14px;
 }
-.sheet :global(.ww-deposit-warning__again) {
-  gap: 10px;
-  font-size: 13px;
-  line-height: 18px;
-}
-.sheet :global(.ww-deposit-warning__again input) {
-  width: 18px;
-  height: 18px;
-  border-radius: 4px;
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px rgba(var(--ink-rgb), 0.3);
-}
-.sheet :global(.ww-deposit-warning__again input:checked) {
-  background: var(--gradient-brand);
-  box-shadow: none;
-}
-.sheet :global(.ww-deposit-warning__again input:checked::after) {
-  margin-top: 5px;
-}
-.sheet :global([data-testid="savings-terms"]) {
-  gap: 20px;
-  padding-top: 0;
-}
-.sheet :global([data-testid="savings-terms"] label) {
-  align-items: center;
-}
-.sheet :global([data-testid="savings-terms"] input) {
-  margin-top: 0;
-}
 
 /* The review's action and its notice, as the sheet's own parts. */
 .actions {

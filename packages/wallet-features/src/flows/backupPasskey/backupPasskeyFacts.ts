@@ -6,7 +6,7 @@ import {
   fundingFits,
   getOxideToken,
   l1PublicClient,
-  requireTupleField,
+  directPayout,
   isMoveSettled,
   operationIndex,
   unreadDeposits,
@@ -16,6 +16,8 @@ import {
   type BackupAddQuote,
   type BackupLinkHold,
   type Chain,
+  type ExecutorReads,
+  type MultiStepExecutorReads,
   type ChunkFit,
   type OperationRecord,
   type PaylinkRecord,
@@ -37,7 +39,6 @@ import {
   type FundingAmount,
   type SpendShape,
 } from "@obsidion/sdk"
-import type { Address } from "viem"
 import { readMoveBalances, spendShapes, type MoveBalance, type MoveReads } from "./backupMoveTokens"
 
 /** What the entry reads off the chain before it can be pressed. */
@@ -112,7 +113,10 @@ export function chainFacts(
 /** The session the entry's chain reads run in: its keys, its wallet and the page's L1 and chain. */
 type ChainReadsSession = KeyedSession &
   Pick<Session, "wallet" | "contractService"> & {
-    page: { config: Pick<PageChainConfig, "l1Chain" | "l1RpcUrl">; chain: MoveReads }
+    page: {
+      config: Pick<PageChainConfig, "l1Chain" | "l1RpcUrl">
+      chain: MoveReads & ExecutorReads & MultiStepExecutorReads
+    }
   }
 
 /** The chain reads, and Main Account's token, which the paylinks the add takes back pay in. */
@@ -126,15 +130,12 @@ export async function readChainReads(
   const client = l1PublicClient(config)
   const envTuple = await chain.feeTokenBridgeTuple.read()
   const [funding, [main, ...others]] = await Promise.all([
-    readBridgeDestination(client, envTuple).then((tuple) =>
-      fundingAmount(client, {
-        tuple,
-        plainWithdrawalExecutor: requireTupleField(envTuple, "plainWithdrawalExecutor") as Address,
-        proverTip: 0n,
-      }).catch((err: unknown) => {
-        if (err instanceof RotationRouteNotLiveError) return undefined
-        throw err
-      }),
+    Promise.all([readBridgeDestination(client, envTuple), directPayout(chain, envTuple)]).then(
+      ([tuple, { fee: withdrawalFee }]) =>
+        fundingAmount(client, { tuple, withdrawalFee, proverTip: 0n }).catch((err: unknown) => {
+          if (err instanceof RotationRouteNotLiveError) return undefined
+          throw err
+        }),
     ),
     readMoveBalances(
       chain,

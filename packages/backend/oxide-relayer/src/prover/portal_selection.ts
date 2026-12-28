@@ -5,7 +5,7 @@ import type { ResolvedDeploymentEnvManifest, ResolvedManifestDeployment } from '
 /** A manifest entry that the prover collects from, and the token that its portal pays tips in. */
 export interface ProverPortal {
   deployment: ResolvedManifestDeployment;
-  /** The portal's underlying, read on chain. Prover tips and the prover subsidy are paid in it. */
+  /** The portal's underlying, read on chain. Prover tips are paid in it. */
   underlying: EthAddress;
 }
 

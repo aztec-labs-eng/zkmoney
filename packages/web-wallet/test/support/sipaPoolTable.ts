@@ -21,7 +21,6 @@ export function oneRowTable(tuple: OxideEnvTuple): OxideDeploymentTable {
       l2Token: `0x${"0c".repeat(32)}`,
       enclaveUrl: "https://enclave.example/rpc",
       pcr0: "",
-      depositSubsidy: `0x${"5b".repeat(20)}`,
     },
   ])
   const terms = { sweepTip: 1n, beneficiaryFee: 0n }

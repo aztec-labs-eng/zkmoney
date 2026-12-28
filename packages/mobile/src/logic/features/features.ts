@@ -1,6 +1,7 @@
 /**
- * The features a build turns on, which `app.config.ts` sets for each variant in `extra.features`:
- * on in the staging build, off in production until the feature ships there (Théo, 2026-12-16).
+ * The features a build turns on, which `app.config.ts` sets for each variant in `extra.features`. A
+ * feature that should not reach the store build yet is on in staging and off in production (Théo,
+ * 2026-12-16).
  */
 export interface Features {
   /**

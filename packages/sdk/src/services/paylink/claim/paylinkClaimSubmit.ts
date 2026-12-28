@@ -98,7 +98,6 @@ export async function preparePaylinkClaimSubmit(args: {
   interaction: ContractFunctionInteraction
   batchSender: AztecAddress
   submitContext: ClaimSubmitContext
-  teeUnsignedInteractions?: ContractFunctionInteraction[]
   /** The withdrawal the escrow call makes (`claim_to_l1`) and the deployment it settles on. */
   withdrawal?: { declared: WithdrawOperation; plainWithdrawal: PlainWithdrawalContext }
   options?: MethodOptions
@@ -149,7 +148,6 @@ export async function preparePaylinkClaimSubmit(args: {
       {
         tokenContract,
         signer: teeSigner,
-        teeUnsignedInteractions: args.teeUnsignedInteractions,
         plainWithdrawal: args.withdrawal?.plainWithdrawal,
         operations: [
           {

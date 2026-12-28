@@ -20,8 +20,9 @@ import {
   l1ExitChannel,
   type MoveSendWatch,
 } from "@obsidion/wallet-features/flows/withdraw/swapRecovery"
+import exitCopy from "@obsidion/wallet-features/withdraw/SwapExitModal/SwapExitModal.copy"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
-import { moveRecord } from "../../support/moves"
+import { escrowMoveRecord, moveRecord } from "../../support/moves"
 import { testScreenings, closeTestSession, pageRoot } from "../../support/page"
 const pace = createPace()
 
@@ -123,6 +124,8 @@ declare global {
 
 const L1_TX = `0x${"ab".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
+/** The account the mocked L1 wallet is connected as. */
+const CONNECTED = "0x00000000000000000000000000000000000000aa"
 
 const record = {
   localId: "wdraw_1",
@@ -306,8 +309,23 @@ describe("SwapExitModal", () => {
     })
   })
 
+  it("offers a late executor move's release, which runs its route, and recovery beside it", async () => {
+    const late = moveRecord({ direction: "out", amount: 10n })
+    await render("stuck", undefined, { record: late, run: true })
+    expect(container.textContent).toContain(exitCopy.moveRelease.replace("{to}", "Main Account"))
+    expect(button(/^Recover /)).toBeTruthy()
+    await act(async () => button(new RegExp(`^${exitCopy.releaseMove}$`))!.click())
+    expect(h.runMove).toHaveBeenCalledWith(late.id, expect.anything())
+  })
+
+  it("says a late swap's release lands in Savings", async () => {
+    const swap = moveRecord({ direction: "out", amount: 10n, intoHoldingId: "fea-vault" })
+    await render("stuck", undefined, { record: swap, run: true })
+    expect(container.textContent).toContain(exitCopy.moveRelease.replace("{to}", "Savings"))
+  })
+
   describe("a Savings move whose escrow nobody ran", () => {
-    const move = moveRecord({
+    const move = escrowMoveRecord({
       direction: "out",
       amount: 10n,
       quote: { expectedOut: 105n * 10n ** 18n } as MoveQuote,
@@ -401,6 +419,13 @@ describe("SwapExitModal", () => {
       await act(async () => stage?.("confirming"))
       expect(slotOpen()).toBe("false")
     })
+  })
+
+  it("starts a bridge-out's recovery destination at the connected wallet, not the recipient", async () => {
+    const bridgeOut = { provider: "across", chainId: 8453, chainName: "Base", minReceived: "1" }
+    await render("unswappable", { ...record, phase: "recoverable", bridgeOut } as WithdrawalRecord)
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="Recover DAI to"]')!
+    expect(input.value).toBe(CONNECTED)
   })
 
   describe("an unswappable swap", () => {

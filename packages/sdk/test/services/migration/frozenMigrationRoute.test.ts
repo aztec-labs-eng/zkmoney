@@ -153,10 +153,10 @@ describe("FrozenRefundMigrationRuntime on the migration route", () => {
     ).rejects.toThrow("pays no relayer tip")
   })
 
-  it("refuses an address on a source with no plain withdrawal executor", async () => {
+  it("refuses an address on a source with no withdrawal executor", async () => {
     const { runtime } = makeRuntime(route, { executor: EthAddress.ZERO })
     await expect(runtime.build({ kind: "note", ids: [NOTE_ID] }, addr("33"), 0n)).rejects.toThrow(
-      "This source has no plain withdrawal executor, so it cannot refund to an address",
+      "This source has no withdrawal executor, so it cannot refund to an address",
     )
   })
 

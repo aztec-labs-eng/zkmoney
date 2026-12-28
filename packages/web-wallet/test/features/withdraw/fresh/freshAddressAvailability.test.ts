@@ -3,14 +3,14 @@ import { describe, expect, it } from "vitest"
 import { Network } from "@obsidion/core/constants"
 import {
   useFreshAddressAvailable,
-  useSwapEscrowAvailable,
+  useEthPayoutAvailable,
 } from "@obsidion/wallet-features/flows/withdraw/useSwapAvailability"
 import { openTestSession } from "../../../support/session"
 import { pageRoot } from "../../../support/page"
 
 describe.each([
   ["useFreshAddressAvailable", useFreshAddressAvailable],
-  ["useSwapEscrowAvailable", useSwapEscrowAvailable],
+  ["useEthPayoutAvailable", useEthPayoutAvailable],
 ])("%s", (_, hook) => {
   it("opens under the showcase flag without reading the manifest", async () => {
     const session = openTestSession({

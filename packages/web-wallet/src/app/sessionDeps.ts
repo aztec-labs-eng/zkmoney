@@ -48,7 +48,6 @@ import { createPublicClient, type Address, type Hex } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import type { PhoneReach, UserAgentInfo } from "@obsidion/passkey-web"
-import { acrossEscrowFactory, acrossExit } from "@obsidion/config-client"
 import { l1Transport, type WebBootConfig, type WebWalletConfig } from "../config/env"
 import { l1PublicClient } from "../config/oxideTuple"
 import { registrationCustody } from "@obsidion/wallet-features/flows/registration/openRegistration"
@@ -379,7 +378,7 @@ export function openPage(
   )
   const chain = createPageChain(
     config,
-    { query, now, acrossExit, acrossEscrowFactory },
+    { query, now },
     loaders?.resolveTag ? { ...engine.chain, resolveTag: loaders.resolveTag } : engine.chain,
   )
   // The Main token's co-signer; it shares every token's fleet signers.

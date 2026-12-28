@@ -210,6 +210,34 @@ describe("query", () => {
     expect(calls).toHaveLength(3)
   })
 
+  it("stops retrying once `tries` loads in a row have failed, and a refresh starts the tries over", async () => {
+    const { query } = page()
+    const { calls, load } = loads<number>()
+    const down = new Error("down")
+    const entry = query("q", { load, retry: { baseMs: 1_000, maxMs: 1_000, tries: 2 } })()
+    const off = subscribe(entry)
+    calls[0].done.reject(down)
+    await flush()
+    expect(entry.get()).toEqual({ status: "failed", error: down, refreshing: false })
+    await vi.advanceTimersByTimeAsync(1_000)
+    calls[1].done.reject(down)
+    await flush()
+    expect(entry.get()).toEqual({ status: "failed", error: down, refreshing: false, gaveUp: true })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(calls).toHaveLength(2)
+    entry.refresh()
+    expect(entry.get()).toEqual({ status: "failed", error: down, refreshing: true })
+    calls[2].done.reject(down)
+    await flush()
+    expect(entry.get().gaveUp).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(calls).toHaveLength(4)
+    calls[3].done.resolve(1)
+    await flush()
+    expect(entry.get()).toEqual({ status: "ready", value: 1, refreshing: false })
+    off()
+  })
+
   it.each([
     ["no stale rule or poll", {}],
     ["a poll", { poll: 60_000 }],

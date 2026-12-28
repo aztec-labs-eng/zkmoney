@@ -25,7 +25,7 @@ import { openFundFlow } from "@obsidion/wallet-features/flows/deposit/fundFromWa
 import { openBridgeInFlow } from "@obsidion/wallet-features/flows/deposit/bridgeInFlow"
 import { bridgeInStart } from "@obsidion/wallet-features/flows/deposit/bridgeInTransition"
 import { FAKE_ACTIVE_KEY, fakeCapacityStore } from "../../support/fakeCapacity"
-import { testQuery } from "../../support/query"
+import { answered, testQuery } from "../../support/query"
 import { createWalletPrompt } from "@obsidion/front-core"
 import type { L1WalletView } from "@obsidion/front-core"
 import { testPlatform } from "../../support/page"
@@ -225,6 +225,7 @@ async function sendFromBridge(ask: Ask) {
         waitForTransactionReceipt: (async () => ({ status: "success" })) as never,
         getTransactionCount: (async () => 7) as never,
       }),
+      allowance: () => answered(0n),
       depositFee: async () => ask.freshFee,
       bridgeIns,
       track: () => {},

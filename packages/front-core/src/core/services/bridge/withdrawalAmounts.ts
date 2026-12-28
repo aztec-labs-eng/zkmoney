@@ -103,6 +103,7 @@ type SwapWithdrawalAmountFields = WithdrawalAmountFields &
     | "swapDaiForGas"
     | "swapEstimatedGasOut"
     | "bridgeOut"
+    | "executorSwap"
   >
 
 /** Across's input tokens on Ethereum, USDC and USDT, have 6 decimals. */
@@ -151,10 +152,12 @@ export function swapWithdrawalAmounts(
       : undefined
 
   let estimate: SwapWithdrawalAmounts["estimate"]
-  // A filled bridge-out's paid amount, else the quote: the swap's estimate or the bridge's floor.
+  // What arrived, else the quote: a filled bridge-out's or an executor swap's paid amount, else the
+  // swap's estimate or the bridge's floor.
+  const paid = record.executorSwap ? record.receivedAmount : bridgeOut?.filledAmount
   const estimatedOut = payout
     ? record.receivedAmount ?? payout.estimatedOut
-    : bridgeOut?.filledAmount ?? record.swapEstimatedOut ?? bridgeOut?.minReceived
+    : paid ?? record.swapEstimatedOut ?? bridgeOut?.minReceived
   const outDecimals = payout ? stablecoinPayoutDecimals(payout.output) : record.swapOutputDecimals
   if (feeKnown && swapInputAtomic > 0n && estimatedOut != null && outDecimals != null) {
     const outAtomic = BigInt(estimatedOut)

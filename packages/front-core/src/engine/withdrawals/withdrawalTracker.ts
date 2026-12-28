@@ -23,6 +23,13 @@
  *                                  → recovered (the user's recoverERC20 emptied it)
  *                       → swapping             (a run an earlier build kept, with no run after the release)
  *
+ * A bridge-out on the `MultiStepExecutor` deposits to the bridge in the release itself, so the
+ * tracker asks the bridge about the release's tx:
+ *
+ *   finalizing_l1 → bridging → done            (filled on the other chain)
+ *                            → recovered       (the bridge refunded the record's `refundTo`)
+ *                 → done                       (no release tx found to ask the bridge about)
+ *
  * The flow (`runBurn`) writes the pre-mine `submitting` row, submits the burn, marks it mined and
  * wakes the tracker. Each pass reads chain for every record past submit:
  *   - lazily derive + stamp the `withdrawalId` (needs the burn's tx effect,
@@ -38,8 +45,8 @@
  * `failed` is reachable from a pre-mine local error (owned by the flow),
  * from a rejected/reverted paylink submission verified by its receipt,
  * or from a reorg-dropped burn (a `demoted` event
- * with `droppedBurn`, owned by the reorg layer). A post-mine stall (relayer not running, dry subsidy reserve,
- * gas spike) surfaces as the derived, non-terminal `delayed` presentation (see
+ * with `droppedBurn`, owned by the reorg layer). A post-mine stall (relayer not running, gas spike)
+ * surfaces as the derived, non-terminal `delayed` presentation (see
  * `isWithdrawalDelayed`) — never a false failure notification. Every write
  * here carries the record's `reorgEpoch`, so a demote racing a pass fences
  * the pass's stale write.
@@ -57,6 +64,7 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   fetchWithdrawalIds,
   loggedBefore,
+  STABLECOIN_TOKENS,
   type L1LogPosition,
   type ObsidionWallet,
   type SwapEscrowReader,
@@ -442,24 +450,34 @@ export function withdrawalStepper(
         l1TxHash && executor
           ? await reader.recoveryIn?.(l1TxHash, executor as Address, withdrawalId as Hex)
           : undefined
+      // An executor's bridge-out deposited to Across in the release: its fill is read off that tx.
       const phase = recovery
         ? "recovered"
+        : record.bridgeOut?.executor && l1TxHash
+        ? "bridging"
         : withdrawalRecipients(record).viaEscrow && swapEscrowReader
         ? "swapping"
         : "done"
-      // An unwrap pays ETH, which no Transfer log counts: a reader takes what its tips leave.
+      // An executor swap pays ETH, which no Transfer log counts: the WETH adapter's unwrap does. An
+      // unwrap pays ETH through the same adapter, but its record keeps none, so a reader takes what
+      // its tips leave.
+      const ethFrom = record.executorSwap?.wethAdapter
+      const payout = record.stablecoinPayout
+      const paidIn =
+        payout && payout.output !== "DAI" ? STABLECOIN_TOKENS[payout.output] : undefined
       const received = recovery
         ? recovery.amount
         : phase === "done" && l1TxHash && !record.executorUnwrap
-        ? await reader.receivedIn?.(l1TxHash, record.recipient)
+        ? ethFrom
+          ? await reader.ethUnwrappedIn?.(l1TxHash, ethFrom)
+          : await reader.receivedIn?.(l1TxHash, record.recipient, paidIn)
         : undefined
-      const payout = record.stablecoinPayout
       const gas =
         phase === "done" && l1TxHash && executor && payout?.daiForGas
-          ? await reader.gasShareIn?.(l1TxHash, executor as Address)
+          ? await reader.ethUnwrappedIn?.(l1TxHash, payout.wethAdapter ?? (executor as Address))
           : undefined
       const endTime =
-        phase === "swapping"
+        phase === "swapping" || phase === "bridging"
           ? undefined
           : (l1TxHash && (await reader.l1TxTimestampMs?.(l1TxHash))) || rebuiltSettledAt(record)
       const released = await patch(l2TxHash, {
@@ -476,6 +494,7 @@ export function withdrawalStepper(
         reorgEpoch: record.reorgEpoch,
       })
       if (released.phase === "swapping") await stepSwap(released)
+      if (released.phase === "bridging") await stepBridge(released)
       return
     }
 
@@ -514,12 +533,17 @@ export function withdrawalStepper(
     })
   }
 
-  /** A bridge-out's deposit, once its escrow ran: filled on the other chain, or refunded to the escrow. */
+  /**
+   * A bridge-out's deposit, once its escrow ran or its executor released it: filled on the other
+   * chain, or refunded. An escrow's refund waits in the escrow; an executor's lands on `refundTo`.
+   */
   const stepBridge = async (record: WithdrawalRecord): Promise<void> => {
-    if (!record.swapExecuteTxHash || !record.bridgeOut) return
+    const { executor, refundTo } = record.bridgeOut ?? {}
+    const depositTx = executor ? record.l1TxHash : record.swapExecuteTxHash
+    if (!depositTx || !record.bridgeOut) return
     const provider = bridgeOut?.(record.bridgeOut.provider)
     if (!provider) return
-    const status = await provider.status(record.swapExecuteTxHash)
+    const status = await provider.status(depositTx)
     if (status?.status === "filled") {
       // A failed read throws: the record stays bridging and the next pass reads it again.
       const filled = await provider.fill(
@@ -538,7 +562,17 @@ export function withdrawalStepper(
         reorgEpoch: record.reorgEpoch,
       })
     } else if (status?.status === "refunded") {
-      await advancePhase(record, "recoverable")
+      if (executor) {
+        await patch(record.l2TxHash!, {
+          phase: "recovered",
+          recoveryTarget: refundTo,
+          ...(status.refundTxHash ? { recoveryTxHash: status.refundTxHash } : {}),
+          endTime: rebuiltSettledAt(record),
+          reorgEpoch: record.reorgEpoch,
+        })
+      } else {
+        await advancePhase(record, "recoverable")
+      }
     }
   }
 

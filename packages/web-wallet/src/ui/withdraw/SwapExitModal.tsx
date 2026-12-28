@@ -1,12 +1,16 @@
 /**
- * The two exits from a swap-on-withdraw escrow no relayer is running, behind one surface, the
- * deposit exit's twin: run the swap yourself (the recipient is paid in the chosen asset, the relayer
- * tip comes back) or recover (`recoverERC20` sends the DAI to an Ethereum address). A stuck escrow
- * offers both, swap first; one whose route cannot fill offers recovery alone.
+ * The exits from a withdrawal or a Savings move no relayer has finished, behind one surface, the
+ * deposit exit's twin. A stuck swap escrow is run yourself (the recipient is paid in the chosen
+ * asset, the relayer tip comes back) or recovered (`recoverERC20` sends the DAI to an Ethereum
+ * address); one whose route cannot fill offers recovery alone. A late burn on the
+ * `MultiStepExecutor` is released yourself, which runs its route, or recovered through the
+ * executor's `recover`; the sheet simulates the release first, and offers recovery alone when it
+ * reverts. A stalled move is run on to its destination, or recovered to L1.
  *
  * In a browser the connected wallet pays the gas; in the desktop launcher the transaction is
- * approved on a helper page in the user's default browser. The recovery's destination is typed and
- * starts as the withdrawal's own recipient — the address the user already chose to be paid at.
+ * approved on a helper page in the user's default browser. The recovery's destination is typed. It
+ * starts as the withdrawal's own recipient, or as the connected wallet for a bridge-out, whose
+ * recipient is on another chain.
  */
 import type { Pace } from "@obsidion/core/cadence"
 import { SheetHeader } from "../parts/SheetHeader/SheetHeader"
@@ -17,7 +21,9 @@ import { isAddress, type Address, type Hex } from "viem"
 import {
   escrowHeldDecimals,
   escrowLeg,
+  executorRecoveryNonce,
   isBridgeRefund,
+  savingsMoveDestination,
   WalletError,
   type MoveRecord,
   type WithdrawalRecord,
@@ -26,6 +32,8 @@ import {
   type L1ExitStage,
   withdrawKind,
   lapTimer,
+  NO_SERVICE,
+  serviceStatus,
 } from "@obsidion/front-core"
 import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
@@ -55,14 +63,21 @@ import { WalletPromptNote } from "../deposit/WalletPromptNote/WalletPromptNote"
 import { ExitWalletRow } from "./ExitWalletRow"
 import {
   executeSwapWithdrawal,
+  recoverExecutorWithdrawal,
   recoverStablecoinPayout,
   recoverSwapWithdrawal,
   type MoveSendWatch,
 } from "@obsidion/wallet-features/flows/withdraw/swapRecovery"
+import {
+  finalizeWalletFor,
+  selfFinalize,
+} from "@obsidion/wallet-features/flows/withdraw/selfFinalize"
+import { useExecutorRelease } from "@obsidion/wallet-features/flows/withdraw/useExecutorRelease"
 import type { HoldingPrice, SwapExitReason } from "@obsidion/front-core"
 import {
   escrowHeldFigure,
   escrowHeldSymbol,
+  payoutTokens,
   unswappableCopy,
 } from "@obsidion/wallet-features/withdraw/unswappableCopy"
 import { moveRecoveryPays } from "@obsidion/wallet-features/flows/withdraw/moveRecoveryPays"
@@ -122,16 +137,45 @@ export function SwapExitModal({
   const { copied, copy } = useCopy(session.page)
   const swap = move ? undefined : record
   const moved = move?.record
+  // A route on the multi-step executor runs in the release, which the user may send while it simulates.
+  const executorBurn = swap && executorRecoveryNonce(swap) ? swap : undefined
+  const release = useExecutorRelease(session, executorBurn)
+  // A relayer or another device ended the withdrawal while the sheet was open: no exit is left.
+  const gone = release === "gone"
+  const bridgedOut = executorBurn?.bridgeOut
+  // What sending the release does: the executor's route, or the escrow's swap.
+  const releaseRun = bridgeMode ? exitCopy.desktopReleaseRun : exitCopy.releaseRun
+  const runCopy = !executorBurn
+    ? exitCopy.swapRun
+    : bridgedOut
+    ? fmt(releaseRun.bridge, {
+        output: String(executorBurn.swapOutput),
+        chain: bridgedOut.chainName,
+      })
+    : executorBurn.stablecoinPayout
+    ? fmt(releaseRun.payout, { output: payoutTokens(executorBurn) })
+    : releaseRun.swap
   // The tracker may park the escrow `recoverable` while the sheet is open; a swap sent then reverts.
-  const canExecute = move ? move.run : reason === "stuck" && swap?.phase === "swapping"
+  const canExecute = move
+    ? move.run
+    : executorBurn
+    ? reason === "stuck" && release !== "reverts" && !gone
+    : reason === "stuck" && swap?.phase === "swapping"
+  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
+  const unlocked = useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready"
+  const signerBuilt = useStore(session.teeSigner, serviceStatus) === "ready"
   // A move's burn paid its escrow, so there is no recipient of its own to recover to.
-  const moveTo = moved?.direction === "in" ? exitCopy.savings : exitCopy.mainAccount
+  const moveTo =
+    moved && savingsMoveDestination(moved) === "savings" ? exitCopy.savings : exitCopy.mainAccount
   const pays = moved && moveRecoveryPays(moved, move?.price)
   const moveEscrow = moved?.rail === "skyEscrow" ? moved.escrow.address : undefined
   const escrow = swap && { bridgeRefund: isBridgeRefund(swap), recoverable: !!escrowLeg(swap) }
   const held = pays ? pays.symbol : swap && escrow ? escrowHeldSymbol(swap, escrow) : "DAI"
 
-  const [destination, setDestination] = useState<string>(swap?.recipient ?? "")
+  // A bridge-out's recipient was chosen for another chain, so it starts at the connected wallet, an
+  // Ethereum address the user holds. Until the user types, it follows that wallet as it connects.
+  const [typed, setDestination] = useState<string>()
+  const destination = typed ?? (swap?.bridgeOut ? l1.account : swap?.recipient) ?? ""
   const [phase, setPhase] = useState<"form" | "working" | "done">("form")
   const [action, setAction] = useState<ExitAction>(canExecute ? "execute" : "recover")
   const [stage, setStage] = useState<L1ExitStage>()
@@ -156,7 +200,7 @@ export function SwapExitModal({
     ? `${swap.amount} ${displayTokenSymbol(swap.tokenSymbol)}`
     : pays?.amount ?? exitCopy.moveFunds
   const connected = bridgeMode || (!!l1.account && !l1.wrongChain)
-  const readyToExecute = connected
+  const readyToExecute = connected && release !== "checking"
   const readyToRecover = connected && !!target && cleared
   const startedAt = record?.startTime ?? moved?.startTime ?? 0
   const enteredAt = record ? waitingSince(record) : startedAt
@@ -179,8 +223,22 @@ export function SwapExitModal({
     return moves.recover(record.id, to, watch)
   }
 
+  /** The executor's release, sent from the connected wallet: it runs the route, as a relayer's would. */
+  const sendRelease = async (
+    record: WithdrawalRecord,
+    opts: Parameters<typeof selfFinalize>[2],
+  ) => {
+    const ready = { wallet: walletBuilt, account: unlocked, signer: signerBuilt }
+    return await selfFinalize(record, await finalizeWalletFor(session, record, ready), opts)
+  }
+
   const send = async (next: ExitAction, opts: Parameters<typeof executeSwapWithdrawal>[1]) => {
-    if (swap?.stablecoinPayout) return recoverStablecoinPayout(swap, { ...opts, session })
+    if (swap?.stablecoinPayout && !executorBurn)
+      return recoverStablecoinPayout(swap, { ...opts, session })
+    if (executorBurn)
+      return next === "recover"
+        ? recoverExecutorWithdrawal(executorBurn, { ...opts, session })
+        : sendRelease(executorBurn, opts)
     if (swap && next === "execute") return executeSwapWithdrawal(swap, opts)
     if (swap) {
       // What the recovery moved, which is not the withdrawal's amount when a run took that first.
@@ -199,6 +257,7 @@ export function SwapExitModal({
       setRefused(promptCopy.walletPromptOpen)
       return
     }
+    const finalizes = !!executorBurn && next === "execute"
     setAction(next)
     setRefused(undefined)
     setPhase("working")
@@ -224,15 +283,16 @@ export function SwapExitModal({
       const hash = await send(next, opts)
       setTxHash(hash)
       setPhase("done")
-      // Reason and timing only — the addresses are as identifying as the withdrawal itself.
-      analytics.fireEvent(
-        next === "execute" ? "withdrawal_swap_executed" : "withdrawal_swap_recovered",
-        {
-          duration_ms: elapsed(),
-          reason,
-          kind: swap ? withdrawKind(swap) : "savings",
-        },
-      )
+      const kind = swap ? withdrawKind(swap) : "savings"
+      // Reason and timing only — the addresses are as identifying as the withdrawal itself. An
+      // executor release is the portal's `withdraw`, so it counts as a self-finalize.
+      if (finalizes)
+        analytics.fireEvent("withdrawal_self_finalized", { duration_ms: elapsed(), kind })
+      else
+        analytics.fireEvent(
+          next === "execute" ? "withdrawal_swap_executed" : "withdrawal_swap_recovered",
+          { duration_ms: elapsed(), reason, kind },
+        )
     } catch (e) {
       setPhase("form")
       if (e instanceof WalletError && e.code === "wallet.promptOpen") {
@@ -240,16 +300,26 @@ export function SwapExitModal({
         return
       }
       if (prompt.cancelled(request) || isPasskeyCancelled(e) || isWalletRejection(e)) return
-      const scope = next === "execute" ? "withdrawal:swap-execute" : "withdrawal:swap-recover"
+      const scope = finalizes
+        ? "withdrawal:self-finalize"
+        : next === "execute"
+        ? "withdrawal:swap-execute"
+        : "withdrawal:swap-recover"
       actionFailed(analytics.fireEvent, scope, e)
       session.page.platform.errors.report(
         e,
-        next === "execute" ? "withdrawal:swap" : "withdrawal:recovery",
+        finalizes
+          ? "withdrawal:finalize"
+          : next === "execute"
+          ? "withdrawal:swap"
+          : "withdrawal:recovery",
         {
           title:
             next === "execute"
               ? move
                 ? exitCopy.failed.move
+                : executorBurn
+                ? exitCopy.failed.release
                 : exitCopy.failed.swap
               : exitCopy.failed.recovery,
         },
@@ -267,10 +337,16 @@ export function SwapExitModal({
       : exitCopy.title.moveStuck
     : phase === "done"
     ? action === "execute"
-      ? exitCopy.title.swapComplete
+      ? executorBurn
+        ? exitCopy.title.withdrawalReleased
+        : exitCopy.title.swapComplete
       : exitCopy.title.withdrawalRecovered
+    : gone
+    ? exitCopy.title.withdrawalUpdated
     : canExecute
-    ? exitCopy.title.swapStuck
+    ? executorBurn
+      ? exitCopy.title.withdrawalStuck
+      : exitCopy.title.swapStuck
     : exitCopy.title.recover
 
   return (
@@ -282,15 +358,33 @@ export function SwapExitModal({
           closeLabel={exitCopy.close}
         />
 
-        {phase === "form" && (
+        {phase === "form" && gone && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
+              {exitCopy.releaseGone}
+            </p>
+            <PrimaryGradientButton title={exitCopy.done} onClick={onClose} />
+          </div>
+        )}
+
+        {phase === "form" && !gone && (
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
               {move
                 ? move.run
-                  ? fmt(exitCopy.moveRun, { to: moveTo })
+                  ? fmt(moved?.rail === "executor" ? exitCopy.moveRelease : exitCopy.moveRun, {
+                      to: moveTo,
+                    })
                   : fmt(exitCopy.moveRecover, { symbol: held })
-                : swap && escrow && (canExecute ? exitCopy.swapRun : unswappableCopy(swap, escrow))}
+                : release === "checking"
+                ? exitCopy.preparing
+                : swap && escrow && (canExecute ? runCopy : unswappableCopy(swap, escrow))}
             </p>
+            {canExecute && release === "unknown" && (
+              <p className="ww-sheet__note" data-testid="swap-exit-release-unchecked">
+                {exitCopy.releaseUnchecked}
+              </p>
+            )}
 
             {!bridgeMode && <ExitWalletRow l1={l1} chainName={config.l1Chain.name} />}
             {refused && (
@@ -334,7 +428,15 @@ export function SwapExitModal({
 
             {canExecute && (
               <PrimaryGradientButton
-                title={move ? exitCopy.runMove : exitCopy.runSwap}
+                title={
+                  move
+                    ? moved?.rail === "executor"
+                      ? exitCopy.releaseMove
+                      : exitCopy.runMove
+                    : executorBurn
+                    ? exitCopy.runRelease
+                    : exitCopy.runSwap
+                }
                 isDisabled={!readyToExecute}
                 onClick={() => void submit("execute")}
               />
@@ -344,7 +446,11 @@ export function SwapExitModal({
               <p
                 style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}
               >
-                {move ? exitCopy.moveRecoverInstead : exitCopy.swapRecoverInstead}
+                {move
+                  ? fmt(exitCopy.moveRecoverInstead, { symbol: held })
+                  : executorBurn
+                  ? exitCopy.releaseRecoverInstead
+                  : exitCopy.swapRecoverInstead}
               </p>
             )}
             <TextField
@@ -386,7 +492,13 @@ export function SwapExitModal({
               <Spinner size={20} />
               <span style={{ fontSize: 15 }}>
                 {stage
-                  ? stageLabel(move ? exitCopy.run.move : exitCopy.run.swap)[action][stage]
+                  ? stageLabel(
+                      move
+                        ? exitCopy.run.move
+                        : executorBurn
+                        ? exitCopy.run.release
+                        : exitCopy.run.swap,
+                    )[action][stage]
                   : exitCopy.preparing}
               </span>
             </div>
@@ -429,9 +541,15 @@ export function SwapExitModal({
                   margin: "12px 0 0",
                 }}
               >
-                {action === "execute" && swap
+                {action === "execute" && bridgedOut
+                  ? fmt(exitCopy.bridged, {
+                      output: String(swap!.swapOutput),
+                      recipient: swap!.recipientAlias ?? truncateMiddle(swap!.recipient, 12),
+                      chain: bridgedOut.chainName,
+                    })
+                  : action === "execute" && swap
                   ? fmt(exitCopy.swapped, {
-                      output: String(swap.swapOutput),
+                      output: payoutTokens(swap),
                       recipient: swap.recipientAlias ?? truncateMiddle(swap.recipient, 12),
                     })
                   : action === "execute"
@@ -442,9 +560,7 @@ export function SwapExitModal({
                     })}
               </p>
             </div>
-            {txHash && (
-              <HashRow label={exitCopy.transactionId} hash={txHash} url={l1TxUrl(txHash)} />
-            )}
+            {txHash && <HashRow label={exitCopy.l1Tx} hash={txHash} url={l1TxUrl(txHash)} />}
             <PrimaryGradientButton title={exitCopy.done} onClick={onClose} />
           </div>
         )}

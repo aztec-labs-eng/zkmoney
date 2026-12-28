@@ -1,12 +1,8 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
+import { ETH_USD_MAX_PRICE_AGE_SECONDS } from '@obsidion/core/constants';
 import { MAINNET_CHAIN_ID, MAINNET_WBTC, MAINNET_WETH } from '@obsidion/l1-contracts/deposit_tokens.js';
-import {
-  type ChainlinkFeedClient,
-  ETH_USD_MAX_PRICE_AGE_SECONDS,
-  priceFeedForChainId,
-  readUsdFeedAnswer,
-} from '../eth_usd_price_feed.js';
+import { type ChainlinkFeedClient, priceFeedForChainId, readUsdFeedAnswer } from '../eth_usd_price_feed.js';
 import { addressKey } from './address_key.js';
 
 import { type TokenPrice, type TokenPriceSource, USD_DECIMALS } from './price_oracle.js';

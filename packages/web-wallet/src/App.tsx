@@ -83,6 +83,7 @@ import { InvestScreen } from "./ui/invest/InvestScreen/InvestScreen"
 import { InvestAssetScreen } from "./ui/invest/InvestAssetScreen/InvestAssetScreen"
 import { ActivityDetailHost } from "./ui/activity/ActivityDetailHost/ActivityDetailHost"
 import { AssetActivity } from "./ui/activity/AssetActivity/AssetActivity"
+import { InvestActivity } from "./ui/activity/InvestActivity/InvestActivity"
 import { PotsScreen } from "./ui/pots/PotsScreen/PotsScreen"
 import { BakedProfileNotice, CustomProfileNotice } from "./ui/shell/ConfigNotice"
 import { BootErrorScreen } from "./ui/shell/BootErrorScreen"
@@ -633,9 +634,12 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         <Route
                                           path="invest"
                                           element={
-                                            <InvestScreen
-                                              openMigrationDialog={openMigrationDialog}
-                                            />
+                                            <ActivityDetailHost>
+                                              <InvestScreen
+                                                openMigrationDialog={openMigrationDialog}
+                                                activity={<InvestActivity />}
+                                              />
+                                            </ActivityDetailHost>
                                           }
                                         />
                                         <Route

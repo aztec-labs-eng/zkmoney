@@ -100,7 +100,7 @@ describe('BatchPublisher', () => {
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ to: l1Portal.toString(), gas: GAS, ...FEES }));
   });
 
-  it('simulates and sends each batch on its own portal, with that portal subsidy', async () => {
+  it('simulates and sends each batch on its own portal, with the prover subsidy of that portal', async () => {
     const makePortal = () => {
       const address = EthAddress.random();
       const proverSubsidy = EthAddress.random();

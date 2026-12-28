@@ -67,8 +67,6 @@ export function captureFixtures(manifestUrl) {
       sipaResolver: "0x8e50100000000000000000000000000000005e12",
       nameRegistry: "0x1e61000000000000000000000000000000015ada",
       depositFeeStore: "0xfee500000000000000000000000000000000f0ee",
-      depositSubsidy: "0x5ab500000000000000000000000000000000d1da",
-      withdrawalSubsidy: "0x5ab500000000000000000000000000000000d1db",
       plainWithdrawalExecutor: "0xe8ec000000000000000000000000000000000e8c",
     }],
   }

@@ -38,8 +38,8 @@ network fee, and $0.15 tops up the [fee-paying contract](/docs/glossary#fee-payi
 and USDT deposits also reflect the Maker LitePSM or Curve swap rate to DAI.
 
 Each deposit must be at least $1 and below $5,000, within the shared daily deposit limit. See
-[Limits](/docs/limits). Send only USDC, USDT or DAI to the deposit address, and only on Ethereum.
-Anything else sent there may not be recoverable.
+[Limits](/docs/limits). Send only USDC, USDT, DAI or ETH to the deposit address, and only on Ethereum.
+ETH lands in [Investments](/docs/investments). Anything else sent there may not be recoverable.
 
 ## How it works
 
@@ -50,7 +50,7 @@ Anything else sent there may not be recoverable.
    Incoming Payment Addresses).
 2. **The wallet broadcasts it.** The wallet broadcasts this commitment onto the Aztec Network. This
    delivers a private SIPA event to the user, and broadcasts an L1 operation for the relayers to
-   fulfil: deploy the address if there is no code, then sweep to the portal.
+   fulfill: deploy the address if there is no code, then sweep to the portal.
 3. **The address is funded.** DAI, USDC or USDT is sent to the address.
 4. **A relayer sweeps.** Any Oxide relayer can run the published operation. USDC and USDT are
    swapped to DAI and the funds enter the portal.

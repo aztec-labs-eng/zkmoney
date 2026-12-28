@@ -28,17 +28,11 @@ export interface Deployment {
   earlierSIPAFactories: Address[];
   accountFactory?: Address;
   nameRegistry?: Address;
-  forwardingTable?: Address;
-  operationExecutor?: Address;
   feeToken?: Address;
   swapEscrowFactory?: Address;
   swapEscrowFactoryV2?: Address;
   cctpBridgeEscrowFactory?: Address;
   acrossBridgeEscrowFactory?: Address;
-  depositSubsidy: Address;
-  withdrawalSubsidy: Address;
-  stablecoinWithdrawalSubsidy?: Address;
-  proverSubsidy: Address;
   fpcFunder?: Address;
   l2Token: string;
   rollupVersion: string;
@@ -260,16 +254,8 @@ function agreedValue<K extends keyof Deployment>(manifest: DeploymentManifest, f
   return first[field];
 }
 
-const LEGACY_FIELD_NAMES: Record<string, string> = {
-  depositSubsidy: 'depositSubsidyManager',
-  withdrawalSubsidy: 'withdrawalSubsidyManager',
-  l2Broadcaster: 'l2SipaBroadcaster',
-};
-
 function parseDeployment(value: unknown, where: string): Deployment {
-  const raw = asRecord(value);
-  const legacy = Object.values(LEGACY_FIELD_NAMES).some(name => raw[name] !== undefined);
-  const entry = withLegacyFieldNames(raw);
+  const entry = asRecord(value);
   return {
     portal: contractField(entry, 'portal', where),
     label: stringField(entry, 'label', where),
@@ -281,8 +267,6 @@ function parseDeployment(value: unknown, where: string): Deployment {
     earlierSIPAFactories: earlierSIPAFactoriesOf(entry, where),
     accountFactory: optionalContractField(entry, 'accountFactory', where),
     nameRegistry: optionalContractField(entry, 'nameRegistry', where),
-    forwardingTable: optionalContractField(entry, 'forwardingTable', where),
-    operationExecutor: optionalContractField(entry, 'operationExecutor', where),
     feeToken: optionalContractField(entry, 'feeToken', where),
     swapEscrowFactory: optionalContractField(entry, 'swapEscrowFactory', where),
     swapEscrowFactoryV2:
@@ -294,15 +278,10 @@ function parseDeployment(value: unknown, where: string): Deployment {
     acrossBridgeEscrowFactory:
       optionalContractField(entry, 'acrossBridgeEscrowFactory', where) ??
       featureContractOf(entry, { project: 'across', contract: 'acrossBridgeEscrowFactory' }, where),
-    depositSubsidy: blankAddress(entry.depositSubsidy) ? ZERO_ADDRESS : addressField(entry, 'depositSubsidy', where),
-    withdrawalSubsidy: addressField(entry, 'withdrawalSubsidy', where),
-    stablecoinWithdrawalSubsidy: optionalContractField(entry, 'stablecoinWithdrawalSubsidy', where),
-    proverSubsidy:
-      legacy && entry.proverSubsidy === undefined ? ZERO_ADDRESS : addressField(entry, 'proverSubsidy', where),
     fpcFunder: blankAddress(entry.fpcFunder) ? undefined : addressField(entry, 'fpcFunder', where),
     l2Token: aztecAddressField(entry, 'l2Token', where),
     rollupVersion: rollupVersionField(entry, where),
-    l2Broadcaster: entry.l2Broadcaster === undefined ? undefined : aztecAddressField(entry, 'l2Broadcaster', where),
+    l2Broadcaster: l2BroadcasterOf(entry, where),
     migrationSources: migrationSourcesOf(entry, where),
   };
 }
@@ -370,14 +349,10 @@ function deployedAtBlockOf(entry: Record<string, unknown>, where: string): strin
   return value;
 }
 
-function withLegacyFieldNames(entry: Record<string, unknown>): Record<string, unknown> {
-  const renamed = { ...entry };
-  for (const [name, legacyName] of Object.entries(LEGACY_FIELD_NAMES)) {
-    if (renamed[name] === undefined && renamed[legacyName] !== undefined) {
-      renamed[name] = renamed[legacyName];
-    }
-  }
-  return renamed;
+/** Reads `l2SipaBroadcaster`, the name of the field in older entries, when `l2Broadcaster` is missing. */
+function l2BroadcasterOf(entry: Record<string, unknown>, where: string): string | undefined {
+  const name = entry.l2Broadcaster === undefined ? 'l2SipaBroadcaster' : 'l2Broadcaster';
+  return entry[name] === undefined ? undefined : aztecAddressField(entry, name, where);
 }
 
 function aztecAddressField(entry: Record<string, unknown>, name: string, where: string): string {

@@ -56,7 +56,10 @@ import {
   type WithdrawStep,
 } from "./withdrawQuoteView"
 import type { WithdrawalSpeed } from "../../withdraw/withdrawalSpeed"
-import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
+import {
+  DEFAULT_WITHDRAWAL_RECEIVE_ASSET,
+  type WithdrawalReceiveAsset,
+} from "../../withdraw/withdrawAssets"
 import { connectedRecipient } from "./walletRecipient"
 import type { WithdrawStart } from "./withdrawStart"
 import type { WithdrawFlowEntry } from "../../withdrawEntry"
@@ -142,7 +145,7 @@ export function withdrawInitial(
       start?.chosen ?? (atAmount ? { recipient: entry.recipient!, name: entry.name } : undefined),
     route: {
       chainId: start?.chainId ?? entry.startChainId ?? l1ChainId,
-      coin: start?.coin ?? "DAI",
+      coin: start?.coin ?? DEFAULT_WITHDRAWAL_RECEIVE_ASSET,
     },
     amount: { text: start?.amount ?? "", side: start?.side ?? "from", maxed: !!start?.maxed },
     gasAtomic: start?.gasAtomic ?? 5n * 10n ** BigInt(DEFAULT_DECIMALS),
@@ -266,7 +269,10 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       void bestEffort("unknown", solveTo())
   }
 
-  /** What From lands and costs on the current route, priced afresh. */
+  /** From lands as DAI on Ethereum at the flat fee, whether or not a gas share swaps beside it. */
+  const landsDirect = ({ onL1, asset }: WithdrawQuoteView) => onL1 && asset.direct
+
+  /** What From lands and costs on the current route without a gas share, priced afresh. */
   const price = async (
     view: WithdrawQuoteView,
     from: bigint,
@@ -287,7 +293,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       if (!answer.quote) return undefined
       return { received: answer.quote.minReceived, fee: bridgeFee(from, answer.quote, toDecimals) }
     }
-    if (view.direct) {
+    if (landsDirect(view)) {
       // The last render priced the fee at the speed and route it showed, which may have moved since.
       // Direct DAI lands From less the fee exactly, so a guess under the fee still solves.
       const { floorAtomic: fee } = routeFee(pricedTip, await deps.executorTerms.read(signal))
@@ -332,7 +338,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
         if (signal.aborted) return
         throw e
       }
-      if (signal.aborted || !priced || (!view.direct && priced.received === 0n)) return
+      if (signal.aborted || !priced || (!landsDirect(view) && priced.received === 0n)) return
       const miss = to - priced.received
       // Stablecoins convert one to one; ETH at the rate the quote just gave.
       const missDai =
@@ -407,13 +413,13 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
   const observed = new WeakMap<QueryEntry<SwapQuote>, ReadonlyStore<QueryState<SwapQuote>>>()
   /** A live swap quote answered on `key`'s route and tip. */
   const swapPriced = (key: SwapKey, fee: bigint) => {
-    const route = feeRoute(latest().quotes.l1ChainId, key.output, key.proverTip ?? 0n)
-    dispatch({
-      type: "priced",
-      fee,
-      ...((key.daiForGas ?? 0n) === 0n && { lastFee: { route, fee } }),
-    })
-    resolveIfMoved(fee)
+    const { quotes, view } = latest()
+    const route = feeRoute(quotes.l1ChainId, key.output, key.proverTip ?? 0n)
+    const withGas = (key.daiForGas ?? 0n) > 0n
+    dispatch({ type: "priced", fee, ...(!withGas && { lastFee: { route, fee } }) })
+    // A typed To is solved without the gas share, so only the fee without it can move From.
+    const solvedFee = withGas ? view.feeAtomic : fee
+    if (solvedFee !== undefined) resolveIfMoved(solvedFee)
   }
 
   /** The connected wallet, as the recipient on the amount step. */

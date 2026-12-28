@@ -3,7 +3,6 @@ import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { AuthWitness } from "@aztec-labs/aztec.js/authorization"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { bridgeUnderlying, sipaGenerations } from "@obsidion/core/oxide"
 import {
   backupLinks,
@@ -42,7 +41,7 @@ import {
   within,
   unlockedSessionKeys,
   getOxideToken,
-  withdrawalExecutorFee,
+  directPayout,
   accountRotations,
   l1PublicClient,
   oxideAccountPasskey,
@@ -107,10 +106,9 @@ import {
 } from "../paylink/sponsoredPaylink"
 import { l2TokenService } from "../../token/l2TokenService"
 import {
-  currentDeployment,
+  burnSettlement,
   noteSponsoredMine,
   runBurn,
-  withdrawalOptions,
   type BurnSession,
 } from "../withdraw/withdrawGateway"
 import { readBackupAddTakesMs, type SpeedupPage } from "./backupAddTime"
@@ -429,7 +427,6 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
     reads.readBridgeDestination(client, envTuple),
     chain.oxideEnv.read(),
   ])
-  const plainWithdrawalExecutor = requireTupleField(envTuple, "plainWithdrawalExecutor") as Address
   const l2Token = requireTupleField(envTuple, "l2Token")
   const contractService = await session.contractService.ready()
   const sponsorDeps = { session, wallet, account: keys.account, contractService }
@@ -448,8 +445,10 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
       userOpHash: userOpHash(rotation),
     }
   }
-  const liveFunding = (proverTip: bigint) =>
-    reads.fundingAmount(client, { tuple, plainWithdrawalExecutor, proverTip })
+  const liveFunding = async (proverTip: bigint) => {
+    const { fee: withdrawalFee } = await directPayout(chain, envTuple)
+    return reads.fundingAmount(client, { tuple, withdrawalFee, proverTip })
+  }
   /** The block the flow counts on: the settled depth behind the tip, read fresh each time. */
   const settledBlock = async () => {
     const head = await client.getBlockNumber()
@@ -897,13 +896,13 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
       const amount = BigInt(plan.fundingAmount)
       const proverTip = BigInt(plan.proverTip ?? 0)
       const tokenService = await sponsoredTokenService(session.page, keys.account, l2Token)
-      const [token, unit, sponsor, deployment, withdrawalFee] = await Promise.all([
+      const [token, unit, sponsor, settlement] = await Promise.all([
         tokenService.fetchTokenInformation(),
         tokenMetadata({ chain }, bridgeUnderlying(envTuple) as Address),
         sponsorDeps.session.page.sponsors.context(sponsorDeps, RAIL_REGISTERED),
-        currentDeployment(envTuple, "plain"),
-        withdrawalExecutorFee(chain, envTuple, "plain"),
+        burnSettlement(chain, envTuple, sipa as Address),
       ])
+      const { withdrawal, withdrawalFee, relayerTip, deployment } = settlement
       // A move that cannot be planned or built now is left to ask for its own approval later.
       const planned = await bestEffort("balance.unread", plannedMoves(amount))
       const moves =
@@ -969,7 +968,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
               recipientProvenance: "saved-recipient",
               amount: formatUnits(amount, token.decimals),
               rawAmount: amount.toString(),
-              relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+              relayerTip: relayerTip.toString(),
               // What the add's cost is checked against: the release is the gross less these.
               withdrawalFee: withdrawalFee.toString(),
               ...(proverTip ? { proverTip: proverTip.toString() } : {}),
@@ -987,7 +986,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
                 {
                   userAccount: keys.account,
                   useRawAmount: true,
-                  withdrawal: withdrawalOptions(chain.l1Client(), envTuple),
+                  withdrawal,
                   proverTip,
                   operationId: op.operationId,
                   onTxHash: (hash, meta) =>

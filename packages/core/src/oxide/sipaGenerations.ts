@@ -14,7 +14,6 @@ const FIELDS = [
   "depositSIPAImplementation",
   "registrationSIPAImplementation",
   "addPasskeySIPAImplementation",
-  "depositSubsidy",
 ] as const
 
 type Field = (typeof FIELDS)[number]
@@ -82,26 +81,17 @@ function undo(
   state: State,
   revision: unknown,
   newerMs: number,
-  bridgeId: string | undefined,
 ): { state: State; ms: number } | null {
   if (!isRecord(revision) || typeof revision.updatedAt !== "string") return null
   const ms = Date.parse(revision.updatedAt)
   if (!/^\d{4}-\d{2}-\d{2}T/.test(revision.updatedAt) || !(ms < newerMs)) return null
   const before: State = { ...state }
-  const apply = (source: Record<string, unknown>, field: Field): boolean => {
-    if (!(field in source)) return true
-    const value = fieldValue(source[field])
-    if (value === false) return false
+  for (const field of FIELDS) {
+    if (!(field in revision)) continue
+    const value = fieldValue(revision[field])
+    if (value === false) return null
     if (value === undefined) delete before[field]
     else before[field] = value
-    return true
-  }
-  if (!FIELDS.every((field) => apply(revision, field))) return null
-  if (revision.bridges === undefined) return { state: before, ms }
-  if (!Array.isArray(revision.bridges)) return null
-  for (const bridge of revision.bridges) {
-    if (!isRecord(bridge) || typeof bridge.bridgeId !== "string" || !bridgeId) return null
-    if (bridge.bridgeId === bridgeId && !apply(bridge, "depositSubsidy")) return null
   }
   return { state: before, ms }
 }
@@ -121,7 +111,6 @@ export function parsePriorSipaGenerations(
     console.warn("[oxide] manifest revisions is not an array; earlier SIPA sets are unknown")
     return Object.freeze([])
   }
-  const bridgeId = typeof entry.bridgeId === "string" ? entry.bridgeId : undefined
   let state: State = {}
   for (const field of FIELDS) {
     const value = fieldValue(entry[field])
@@ -132,7 +121,7 @@ export function parsePriorSipaGenerations(
   const prior: SipaGeneration[] = []
   let newerMs = updatedMs
   for (let i = revisions.length - 1; i >= 0; i--) {
-    const undone = undo(state, revisions[i], newerMs, bridgeId)
+    const undone = undo(state, revisions[i], newerMs)
     if (!undone) {
       console.warn(`[oxide] manifest revisions[${i}] is malformed; older SIPA sets are unknown`)
       break

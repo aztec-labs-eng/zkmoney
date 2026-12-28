@@ -33,7 +33,6 @@ const destination: MetadataDestination = {
   portal: addr(5),
   namePortal: addr(7),
   token: addr(17),
-  depositSubsidy: addr(18),
   operationExecutor: addr(19),
 }
 const owner = addr(11)

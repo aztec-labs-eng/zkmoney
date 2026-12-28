@@ -25,7 +25,7 @@ import {
   zeroAddress,
 } from "viem"
 import type { Address, PublicClient } from "viem"
-import { findBalanceOfSlot, mappingSlot } from "../escrow/swapOnWithdrawSimulator.js"
+import { findBalanceOfSlot, mappingSlot } from "../tip/balanceSlot.js"
 import type { RelayerTipEstimate } from "../tip/l1OperationQuote.js"
 import {
   PAR_TIP_TOKEN,

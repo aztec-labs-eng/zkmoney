@@ -15,10 +15,17 @@ $0.50 in fees in your first deposit.
 A deposit costs $0.40. Of that, $0.25 goes to the relayers who move your deposit into zk.money, to
 cover their Ethereum network fee, and $0.15 tops up the fee-paying contract.
 
+An ETH deposit to [Investments](/docs/investments) costs 0.00027 ETH: 0.00017 ETH goes to the relayer
+and 0.0001 ETH tops up the fee-paying contract.
+
 ## Withdrawals
 
 A withdrawal costs $0.20: $0.10 for the Ethereum transaction that releases your funds on the portal
 side, and $0.10 to top up the fee-paying contract.
+
+An ETH withdrawal from Investments costs a network fee in ETH, which pays the relayer's Ethereum
+transaction and follows gas prices, plus a 0.00007 ETH protocol fee that tops up the fee-paying
+contract. The withdrawal review shows both.
 
 ## Swaps
 

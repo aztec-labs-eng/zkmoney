@@ -46,7 +46,7 @@ the vault redeeming shares for DAI instead of taking DAI in.
 3. **The escrow deposits into Sky.** The escrow, deployed and run in one transaction by whoever runs
    it, puts the DAI into Sky's savings vault and receives sUSDS shares. It then deposits those
    shares into the sUSDS portal, with a message to Aztec naming your Savings account as the
-   recipient. The escrow holds nothing afterwards.
+   recipient. The escrow holds nothing afterward.
 4. **Your wallet claims the shares.** Once Ethereum's message settles on Aztec, usually about 40
    minutes after you signed, your wallet claims the deposit into Savings. The shares arrive as a
    private note that only you can see or spend.

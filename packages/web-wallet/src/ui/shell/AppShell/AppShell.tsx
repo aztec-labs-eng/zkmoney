@@ -1,5 +1,6 @@
 import {
   AccountPill,
+  ComingSoonPill,
   DropdownMenu,
   PrimaryGradientButton,
   SideNav,
@@ -80,6 +81,9 @@ import { HeaderSlot } from "./headerSlot"
 import { useWrapped } from "../../wrapped/useWrapped"
 import { WrappedPill } from "../../wrapped/WrappedPill/WrappedPill"
 import { WrappedPlayer } from "../../wrapped/WrappedPlayer/WrappedPlayer"
+import { useInvestNew } from "../../invest/useInvestNew"
+import { useEthNotice } from "../../invest/useEthNotice"
+import { EthNoticePill } from "../../invest/EthNoticePill/EthNoticePill"
 
 /**
  * Root frame: dark canvas at full viewport width. Layout comes from the nested layouts below.
@@ -215,6 +219,9 @@ export function SidebarLayout({
   const investIsOpen = useStore(session.investLine, (line) =>
     investOpen(session.page.config.invest, line),
   )
+  const investNew = useInvestNew(investIsOpen).shown && (
+    <ComingSoonPill size="sm" label={copy.nav.new} />
+  )
   const main = useRef<HTMLElement>(null)
   const header = useRef<HTMLDivElement>(null)
   const handoff = useScanNavigation()
@@ -237,6 +244,20 @@ export function SidebarLayout({
       onDismiss={wrapped.dismiss}
     />
   )
+  const ethNotice = useEthNotice({
+    onAccounts: unlocked && active === PORTFOLIO_PATH,
+    investIsOpen,
+    wrappedShown: wrapped.shown,
+  })
+  const leadPill =
+    wrappedPill ||
+    (ethNotice.shown && (
+      <EthNoticePill
+        phone={phone}
+        onView={() => navigate(INVEST_PATH)}
+        onDismiss={ethNotice.dismiss}
+      />
+    ))
   const [headerEnd, setHeaderEnd] = useState<HTMLElement | null>(null)
   const [headerLead, setHeaderLead] = useState<HTMLElement | null>(null)
   const headerSlot = useMemo(() => ({ lead: headerLead, end: headerEnd }), [headerLead, headerEnd])
@@ -454,7 +475,10 @@ export function SidebarLayout({
         })}
       </SideNavExpandable>
       {navItem(NAV.savings)}
-      {navItem(NAV.invest, investIsOpen ? undefined : { comingSoon: copy.nav.comingSoon })}
+      {navItem(
+        NAV.invest,
+        investIsOpen ? { badge: investNew || undefined } : { comingSoon: copy.nav.comingSoon },
+      )}
     </SideNav>
   )
 
@@ -504,7 +528,12 @@ export function SidebarLayout({
   const tabBar = phone && unlocked && !pageHeader && (
     <nav className="ww-tabbar" aria-label={copy.quickNav}>
       <TabBar
-        tabs={NAV_TABS.map((item) => ({ name: item.path, label: item.label, icon: item.icon }))}
+        tabs={NAV_TABS.map((item) => ({
+          name: item.path,
+          label: item.label,
+          icon: item.icon,
+          badge: (item === NAV.invest && investNew) || undefined,
+        }))}
         activeTab={WALLET_PAGES.includes(active) ? WALLET_PATH : active}
         onTabChange={go}
         gap={0}
@@ -541,9 +570,9 @@ export function SidebarLayout({
                     </div>
                   ) : (
                     <TopBar
-                      leading={wrappedPill || undefined}
+                      leading={leadPill || undefined}
                       leadingGrows
-                      banner={wrappedPill ? undefined : noticeHost}
+                      banner={leadPill ? undefined : noticeHost}
                     >
                       {unlocked && <NotificationsBell />}
                       {receiveButton}
@@ -552,7 +581,7 @@ export function SidebarLayout({
                     </TopBar>
                   )}
                   {phone && noticeHost}
-                  {phone && wrappedPill}
+                  {phone && leadPill}
                 </div>
               )}
               {pageHeader && <div className={styles.pageNotice}>{noticeHost}</div>}

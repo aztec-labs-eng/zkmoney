@@ -95,6 +95,13 @@ describe("moveTransition", () => {
     const quote = { ...built.quote, gasUsed: 9n }
     const created = moveTransition(undefined, { type: "built", record: { ...built, quote } })
     expect(created?.quote).toEqual(built.quote)
+    // A move out on the executor also quotes what its whole burn redeems for.
+    const out = { ...built.quote, burnOut: 99n }
+    const moved = moveTransition(undefined, {
+      type: "built",
+      record: { ...built, quote: { ...out, gasUsed: 9n } },
+    })
+    expect(moved?.quote).toEqual(out)
   })
 
   it("creates a replayed record in the phase the chain shows, and never over one", () => {

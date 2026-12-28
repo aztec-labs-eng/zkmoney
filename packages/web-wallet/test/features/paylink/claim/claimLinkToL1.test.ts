@@ -1,15 +1,22 @@
 /**
- * What the paylink L1 claim hands to the burn and persists. The swap route mirrors a balance
- * withdrawal: the burn pays the planned escrow, the sdk pairs its swap with the release in the same
- * tx, and the record carries the escrow args plus the confirm-time quote the detail sheet renders.
+ * What the paylink L1 claim hands to the burn and persists. An ETH claim mirrors a balance
+ * withdrawal: the burn pays the MultiStepExecutor, whose release swaps to ETH, or a SwapEscrow where
+ * the executor lacks the swap adapters. The record carries the route plus the confirm-time quote the
+ * detail sheet renders.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { assignReads, fakeExecutors } from "../../../support/fakeReads"
 import { testPage, testCore, closeTestSession } from "../../../support/page"
-import { formatUnits, parseUnits, type Address, type Hex } from "viem"
-import { DEFAULT_CONTRACTS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
+import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
+import {
+  decodeExecutorSwap,
+  decodeSwappedExecutorPayout,
+  stablecoinPayoutMinOut,
+} from "@obsidion/sdk"
+import { DEFAULT_CONTRACTS, WITHDRAWAL_FEES, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
@@ -46,13 +53,26 @@ const EXECUTORS = fakeExecutors(PORTAL, FEE)
 const SWAP_TUPLE = {
   ...EXECUTORS.tuple,
   l2Token: `0x${"11".repeat(32)}`,
-  swapEscrowFactoryV2: `0x${"fa".repeat(20)}`,
   accountFactory: `0x${"af".repeat(20)}`,
   portal: PORTAL,
   token: `0x${"da".repeat(20)}`,
   // Leading byte below the BN254 modulus — AztecAddress rejects anything at or above the field.
   l2Broadcaster: `0x${"1b".repeat(32)}`,
+  bridgeKey: "dai",
+  feeJar: `0x${"6a".repeat(20)}`,
 }
+// The deployment's MultiStepExecutor, with every adapter a swap to ETH calls.
+const EXECUTOR = {
+  id: "fea-multistep-v6",
+  address: getAddress(`0x${"e0".repeat(20)}`),
+  adapters: {
+    makerPsm: getAddress(`0x${"a1".repeat(20)}`),
+    curve: getAddress(`0x${"a2".repeat(20)}`),
+    uniswapV3: getAddress(`0x${"a4".repeat(20)}`),
+    weth: getAddress(`0x${"a5".repeat(20)}`),
+  },
+}
+const multiStep = vi.fn(async (): Promise<typeof EXECUTOR | undefined> => undefined)
 
 // Each fragment is its own link.
 const link = (fragment = "0xsecret") => ({
@@ -100,7 +120,7 @@ const fakeAuth = () => ({
   getSecretKey: async () => ({ toString: () => `0x${"07".repeat(32)}` }),
 })
 
-// The burn is the sdk's; here it only reports a mined tx. planSwapOnWithdraw stays real.
+// The burn is the sdk's; here it only reports a mined tx.
 const claimToL1 = vi.fn(async () => ({ txHash: L2_TX, blockNumber: 42 }))
 // The link's other sends, as the boundary tests below drive them.
 const sends = {
@@ -162,6 +182,7 @@ const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 const { testAnalytics } = await import("../../../support/analytics")
 const { errorMessage } = await import("../../../../src/errors/catalog")
 beforeEach(() => {
+  multiStep.mockResolvedValue(undefined)
   vi.spyOn(testAnalytics(), "enabled").mockReturnValue(true)
   vi.spyOn(testAnalytics(), "firePaylinkEvent").mockImplementation(() => {})
   const page = testPage(fakeAuth())
@@ -169,6 +190,7 @@ beforeEach(() => {
     oxideTuple: async () => mockTuple(),
     txAmountCap: async () => TX_AMOUNT_CAP,
     withdrawalExecutorAt: EXECUTORS.withdrawalExecutorAt,
+    multiStepExecutor: multiStep,
   })
   Object.assign(page.sponsors, { context: async () => ({ fpcAddress: {}, policy: {} }) })
   void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
@@ -232,7 +254,15 @@ const burnArgs = () => {
   const [, recipient, opts] = claimToL1.mock.calls[0]! as unknown as [
     unknown,
     { toString(): string },
-    { proverTip: bigint; withdrawal: { tuple: unknown; l1: unknown; swap?: unknown } },
+    {
+      proverTip: bigint
+      withdrawal: {
+        tuple: unknown
+        l1: unknown
+        swap?: unknown
+        multiStep?: { executor: unknown; operation: { userPayload: Buffer } }
+      }
+    },
   ]
   return { recipient: recipient.toString().toLowerCase(), opts }
 }
@@ -418,8 +448,63 @@ describe("claimLinkToL1", () => {
     expect(earlier?.failure).toBeUndefined()
   })
 
-  it("burns to the planned escrow with the broadcast riding the same tx on a swap", async () => {
+  it("pays a DAI claim to its recipient through the MultiStepExecutor", async () => {
     mockTuple.mockReturnValue(SWAP_TUPLE)
+    multiStep.mockResolvedValue(EXECUTOR)
+    const record = await claimLinkToL1(deps(), "frag-dai", RECIPIENT, screener, vi.fn())
+
+    const { recipient, opts } = burnArgs()
+    expect(recipient).toBe(RECIPIENT.toLowerCase())
+    expect(opts.withdrawal).toMatchObject({
+      executorPayout: { deployment: { executor: EXECUTOR }, fee: WITHDRAWAL_FEES.dai },
+    })
+    expect(record).toMatchObject({
+      recipient: RECIPIENT,
+      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+      withdrawalFee: WITHDRAWAL_FEES.dai.toString(),
+      deployment: { executor: EXECUTOR.address },
+    })
+  })
+
+  it.each(["USDC", "USDT"] as const)(
+    "burns a %s claim to the MultiStepExecutor, whose release converts it for the recipient",
+    async (output) => {
+      mockTuple.mockReturnValue(SWAP_TUPLE)
+      multiStep.mockResolvedValue(EXECUTOR)
+      const amountOut = 100_000_000n
+      const record = await claimLinkToL1(
+        deps(),
+        `frag-${output}`,
+        RECIPIENT,
+        screener,
+        vi.fn(),
+        undefined,
+        output,
+        { relayerTip: RELAYER_TIP, amountOut, decimals: 6 },
+      )
+
+      const { recipient, opts } = burnArgs()
+      expect(recipient).toBe(EXECUTOR.address.toLowerCase())
+      const minOut = stablecoinPayoutMinOut(amountOut)
+      const payload = decodeMultiStepPayload(opts.withdrawal.multiStep!.operation.userPayload)
+      expect(
+        decodeSwappedExecutorPayout(payload, getAddress(SWAP_TUPLE.feeJar), escrowAmount),
+      ).toEqual({ recipient: getAddress(RECIPIENT), output, minOut, fee: WITHDRAWAL_FEES.dai })
+      expect(record).toMatchObject({
+        recipient: RECIPIENT,
+        amount: formatUnits(escrowAmount - WITHDRAWAL_FEES.dai - RELAYER_TIP, 18),
+        relayerTip: "0",
+        withdrawalFee: WITHDRAWAL_FEES.dai.toString(),
+        swapRelayerTip: RELAYER_TIP.toString(),
+        deployment: { executor: EXECUTOR.address },
+        stablecoinPayout: { executor: EXECUTOR.address, output, minOut: minOut.toString() },
+      })
+    },
+  )
+
+  it("burns an ETH claim to the MultiStepExecutor, whose release swaps to ETH for the recipient", async () => {
+    mockTuple.mockReturnValue(SWAP_TUPLE)
+    multiStep.mockResolvedValue(EXECUTOR)
     const record = await claimLinkToL1(
       deps(),
       "frag-swap",
@@ -428,33 +513,40 @@ describe("claimLinkToL1", () => {
       vi.fn(),
       "Rainbow",
       "ETH",
-      { relayerTip: RELAYER_TIP, amountOut: parseUnits("119", 6), decimals: 6 },
+      { relayerTip: RELAYER_TIP, amountOut: parseUnits("0.03", 18), decimals: 18 },
     )
 
-    // The burn recipient is the escrow, never the user's wallet — that stays on the record.
+    // The burn pays the executor; the link's destination stays on the record and in the route.
     const { recipient, opts } = burnArgs()
-    expect(record.recipient).toBe(RECIPIENT)
-    expect(record.recipientAlias).toBe("Rainbow")
-    expect(record.swapEscrow?.toLowerCase()).toBe(recipient)
-    expect(recipient).not.toBe(RECIPIENT.toLowerCase())
-    // The claimer's own account recovers the escrow, not the link's destination.
-    expect(opts.withdrawal).toEqual({
-      tuple: SWAP_TUPLE,
-      l1: expect.anything(),
-      swap: expect.objectContaining({
-        escrowArgs: expect.objectContaining({ relayerTip: RELAYER_TIP }),
-        recovery: expect.objectContaining({ account: ACCOUNT }),
-      }),
+    expect(recipient).toBe(EXECUTOR.address.toLowerCase())
+    expect(record.swapEscrow).toBeUndefined()
+    expect(opts.withdrawal.multiStep?.executor).toBe(EXECUTOR)
+    expect(
+      decodeExecutorSwap(decodeMultiStepPayload(opts.withdrawal.multiStep!.operation.userPayload)),
+    ).toEqual({
+      recipient: getAddress(RECIPIENT),
+      minOut: parseUnits("0.0294", 18), // 2% under the quote
+      fee: FEE,
+      wethAdapter: EXECUTOR.adapters.weth,
     })
 
     const stored = await withdrawals().get(record.localId)
-    expect(stored?.swapOutput).toBe("ETH")
-    expect(stored?.swapNonce).toMatch(/^0x[0-9a-f]{64}$/i)
-    expect(stored?.swapRecoveryCommitment).toMatch(/^0x[0-9a-f]{64}$/i)
-    expect(stored?.swapRelayerTip).toBe(RELAYER_TIP.toString())
-    expect(stored?.swapEstimatedOut).toBe(parseUnits("119", 6).toString())
-    expect(stored?.swapOutputDecimals).toBe(6)
-    expect(stored?.phase).toBe("l2_mined")
+    // The fee jar takes its fee, and the release pays its own tip rather than the burn's flat one.
+    expect(stored).toMatchObject({
+      recipient: RECIPIENT,
+      recipientAlias: "Rainbow",
+      phase: "l2_mined",
+      amount: formatUnits(escrowAmount - FEE - RELAYER_TIP, 18),
+      relayerTip: "0",
+      swapOutput: "ETH",
+      swapRelayerTip: RELAYER_TIP.toString(),
+      swapEstimatedOut: parseUnits("0.03", 18).toString(),
+      executorSwap: {
+        executor: EXECUTOR.address,
+        minOut: parseUnits("0.0294", 18).toString(),
+        wethAdapter: EXECUTOR.adapters.weth,
+      },
+    })
   })
 
   it("burns a USDC claim through the stablecoin withdrawal executor, recoverable by the session's account", async () => {
@@ -462,7 +554,6 @@ describe("claimLinkToL1", () => {
       ...SWAP_TUPLE,
       token: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
       stablecoinWithdrawalExecutor: `0x${"e7".repeat(20)}`,
-      stablecoinWithdrawalSubsidy: `0x${"e6".repeat(20)}`,
     }
     mockTuple.mockReturnValue(tuple)
     const record = await claimLinkToL1(
@@ -490,47 +581,32 @@ describe("claimLinkToL1", () => {
     })
   })
 
-  it("refuses a link that leaves the escrow nothing to swap, before any record exists", async () => {
-    mockTuple.mockReturnValue(SWAP_TUPLE)
-    escrowAmount = FEE + WITHDRAW_RELAYER_TIP + RELAYER_TIP
-    await expect(
-      claimLinkToL1(
-        deps(),
-        "frag-floor",
-        RECIPIENT,
-        screener,
-        vi.fn(),
-        undefined,
-        "ETH",
-        SWAP_COMMIT,
-      ),
-    ).rejects.toThrow(/nothing left to swap/)
-    expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
-      0,
-    )
-    expect(claimToL1).not.toHaveBeenCalled()
-  })
-
-  it("plans the escrow net of the prover tip the burn carries", async () => {
-    mockTuple.mockReturnValue(SWAP_TUPLE)
-    const tip = parseUnits("0.5", 18)
-    // Enough for the swap without the tip; the tip leaves the escrow nothing.
-    escrowAmount = FEE + WITHDRAW_RELAYER_TIP + RELAYER_TIP + tip
-    await expect(
-      claimLinkToL1(
-        deps(),
-        "frag-swap-tip",
-        RECIPIENT,
-        screener,
-        vi.fn(),
-        undefined,
-        "ETH",
-        SWAP_COMMIT,
-        tip,
-      ),
-    ).rejects.toThrow(/nothing left to swap/)
-    expect(claimToL1).not.toHaveBeenCalled()
-  })
+  it.each([
+    ["no prover tip", 0n],
+    ["the prover tip the burn carries", parseUnits("0.5", 18)],
+  ])(
+    "refuses an ETH claim whose fee, release tip and %s leave nothing to swap, before any record exists",
+    async (_, tip) => {
+      mockTuple.mockReturnValue(SWAP_TUPLE)
+      multiStep.mockResolvedValue(EXECUTOR)
+      escrowAmount = FEE + RELAYER_TIP + tip
+      await expect(
+        claimLinkToL1(
+          deps(),
+          "frag-floor",
+          RECIPIENT,
+          screener,
+          vi.fn(),
+          undefined,
+          "ETH",
+          SWAP_COMMIT,
+          tip,
+        ),
+      ).rejects.toThrow(/relayerTip/)
+      expect(await withdrawals().all()).toHaveLength(0)
+      expect(claimToL1).not.toHaveBeenCalled()
+    },
+  )
 
   it.each([
     ["Assertion failed: window not open", "paylink.windowNotOpen"],

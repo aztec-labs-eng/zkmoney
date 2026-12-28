@@ -34,11 +34,19 @@ describe("selectWrappedShown", () => {
 })
 
 describe("wrappedPostUrl", () => {
-  it("opens X's composer with the post and the campaign's page", () => {
-    const url = new URL(wrappedPostUrl(campaign, copy.post))
+  it("opens X's composer with the post, the invite link last, and the campaign's page", () => {
+    const invite = "https://invite.zk.money/abc123"
+    const url = new URL(wrappedPostUrl(campaign, invite))
     expect(url.origin + url.pathname).toBe("https://x.com/intent/post")
-    expect(url.searchParams.get("text")).toBe(copy.post)
+    const text = url.searchParams.get("text")
+    expect(text?.startsWith(copy.post)).toBe(true)
+    expect(text?.endsWith(invite)).toBe(true)
     expect(url.searchParams.get("url")).toBe(campaign.shareUrl)
+  })
+
+  it("leaves the invite line out for a person with no invite link", () => {
+    const url = new URL(wrappedPostUrl(campaign, undefined))
+    expect(url.searchParams.get("text")).toBe(copy.post)
   })
 })
 

@@ -3,6 +3,7 @@
  * credits what lands less the row's fee, in the row's settlement token, against `TX_AMOUNT_CAP`
  * and shared capacity; a route only sets what lands and what the user sends for it.
  */
+import { isNativeEth } from "@obsidion/sdk"
 import type { RequiredCredit } from "../../../oxide/portalCapacityEligibility"
 import {
   checkProtocolCeiling,
@@ -13,8 +14,11 @@ import {
 
 /** The row the sweep deposits into, whichever route funds it. */
 export interface DepositLanding {
-  /** The coin that lands; `swapped` when the sweep converts it before the portal credits it. */
-  token: { symbol: string; decimals: number; settlesIn: string; swapped: boolean }
+  /**
+   * The coin that lands; `swapped` when the sweep converts it before the portal credits it. Ether
+   * is swapped but credits 1:1: the sweep wraps it into the row's WETH.
+   */
+  token: { address?: string; symbol: string; decimals: number; settlesIn: string; swapped: boolean }
   /** What the sweep keeps from what lands, base units of `token`. */
   depositFeeAtomic: bigint
   /** The row's `TX_AMOUNT_CAP()`, in settlement-token units; undefined until read. */
@@ -27,8 +31,11 @@ export interface DepositLanding {
 export interface DepositAsk {
   /** Base units of the landing token. */
   landedAtomic: bigint
-  /** What leaves the user's wallet, fees included, in the coin sent: the published limit counts it. */
-  gross: { atomic: bigint; decimals: number; valuation?: UsdValuation }
+  /**
+   * What leaves the user's wallet, fees included, in the coin sent: the published limit counts it.
+   * Unset where no published limit applies, as for an investing asset, which only the portal caps.
+   */
+  gross?: { atomic: bigint; decimals: number; valuation?: UsdValuation }
 }
 
 export type DepositProblem = "minimum" | "public" | "protocol" | "valuation"
@@ -47,16 +54,26 @@ export interface DepositAdmission {
   readonly [admitted]: true
 }
 
+/**
+ * Whether the portal credits exactly what lands of `token`: an unswapped coin, or ether, which the
+ * sweep wraps 1:1 into the row's WETH.
+ */
+export function creditsExactly(token: { address?: string; swapped: boolean }): boolean {
+  return !token.swapped || (token.address !== undefined && isNativeEth(token.address))
+}
+
 export function admitDeposit(landing: DepositLanding, ask: DepositAsk): DepositAdmission {
   const { token, depositFeeAtomic: fee, txAmountCap, minimumAtomic } = landing
   const { landedAtomic: landed, gross } = ask
   const receive = landed > fee ? landed - fee : 0n
-  const creditAtomic = token.swapped ? undefined : receive
+  const creditAtomic = creditsExactly(token) ? receive : undefined
   const required: RequiredCredit =
     creditAtomic === undefined
       ? { status: "unknown" }
       : { status: "known", atomic: creditAtomic, token: token.settlesIn, decimals: token.decimals }
-  const publicLimit = checkPublicLimit(gross.atomic, gross.decimals, gross.valuation)
+  const publicLimit = gross
+    ? checkPublicLimit(gross.atomic, gross.decimals, gross.valuation)
+    : "within"
   const problem =
     publicLimit === "valuation-unavailable"
       ? "valuation"
@@ -64,13 +81,13 @@ export function admitDeposit(landing: DepositLanding, ask: DepositAsk): DepositA
       ? "public"
       : checkProtocolCeiling(creditAtomic, txAmountCap) === "over"
       ? "protocol"
-      : receive < minimumAtomic
+      : receive < minimumAtomic || creditAtomic === 0n
       ? "minimum"
       : undefined
   // The published limit in landing units, at this ask's own ratio of what lands to what is sent.
-  const limit = publicLimitAtomic(gross.decimals, gross.valuation)
+  const limit = gross && publicLimitAtomic(gross.decimals, gross.valuation)
   const byPublic =
-    limit === undefined
+    !gross || limit === undefined
       ? undefined
       : gross.atomic === landed
       ? limit
@@ -79,8 +96,11 @@ export function admitDeposit(landing: DepositLanding, ask: DepositAsk): DepositA
       : undefined
   const byCap =
     creditAtomic !== undefined && txAmountCap !== undefined ? txAmountCap + fee : undefined
-  const maxLandedAtomic =
-    byPublic !== undefined && byCap !== undefined && byCap < byPublic ? byCap : byPublic
+  const maxLandedAtomic = !gross
+    ? byCap
+    : byPublic !== undefined && byCap !== undefined && byCap < byPublic
+    ? byCap
+    : byPublic
   return {
     ...(creditAtomic !== undefined && { creditAtomic }),
     required,

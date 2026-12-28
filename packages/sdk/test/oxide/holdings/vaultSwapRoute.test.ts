@@ -24,6 +24,7 @@ import { readVaultMove } from "../../../src/oxide/holdings/moveBurns.js"
 import { buildVaultSwap, compileVaultSwap } from "../../../src/oxide/holdings/vaultSwapRoute.js"
 import type { VaultSwapArgs } from "../../../src/oxide/holdings/vaultSwapRoute.js"
 import { finalizationRequestCallFor } from "@obsidion/app-client/withdrawal_finalization_request.js"
+import type { WithdrawOperation } from "../../../src/oxide/withdrawal/plainWithdrawal.js"
 import { buildSponsoredTeeOperation } from "../../../src/services/tee/sponsoredTeeOperation.js"
 import { encodeWithdrawalMemo } from "../../../src/services/withdrawal/withdrawalMemo.js"
 import {
@@ -171,7 +172,7 @@ const tiered = { methods: new Proxy({}, { get: (_, method) => () => interaction(
 
 /** The calls of the sponsored batch that carries `operation`, the account call and publish_da. */
 async function batchCalls(
-  operation: unknown,
+  operation: WithdrawOperation,
 ): Promise<{ name: string; recoveryChunks?: number }[]> {
   let inner: { name: string }[] = []
   const policy = await buildClaimFpcPolicy([
@@ -189,7 +190,7 @@ async function batchCalls(
       signer: {},
       operations: [
         {
-          ...(operation as object),
+          ...operation,
           buildFinalizationRequestCall: finalizationRequestCallFor({
             broadcaster: tiered as never,
             portal: EthAddress.fromString(PORTAL_A),
@@ -200,7 +201,7 @@ async function batchCalls(
       buildOperationCall: () => interaction("withdraw"),
       operationClassWitnesses: [undefined],
       accountCall: { call: { name: "authorize_intents" }, classWitness: { leaf: 0 } },
-      plainWithdrawal: { executor: EthAddress.fromNumber(0xe0), fee: 0n },
+      plainWithdrawal: { executor: operation.executor },
     } as never,
     {
       buildClaimSponsorPayload: async (opts: { innerCalls: { name: string }[] }) => {

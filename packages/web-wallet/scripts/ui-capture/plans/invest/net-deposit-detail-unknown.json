@@ -1,0 +1,30 @@
+{
+  "scenario": "fresh",
+  "fixtureTime": "2026-12-15T16:36:00.000Z",
+  "bootstrap": "/?demo=fresh&flowFixture=success&investFixture=bridging&feeKnown=no",
+  "path": "/activity?flowFixture=success&investFixture=bridging&feeKnown=no",
+  "ready": {
+    "selector": "[aria-label=\"Open deposit details\"] >> nth=0"
+  },
+  "timeout": 60000,
+  "finalScreenshot": false,
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 2000
+    },
+    {
+      "action": "click",
+      "selector": "[aria-label=\"Open deposit details\"] >> nth=0"
+    },
+    {
+      "action": "wait",
+      "ms": 1500
+    },
+    {
+      "action": "screenshot",
+      "file": "deposit-detail-unknown.png",
+      "state": "Detail of the 0.5 ETH deposit on its way (unknown)"
+    }
+  ]
+}

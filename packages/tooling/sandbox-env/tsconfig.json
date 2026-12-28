@@ -19,7 +19,6 @@
     "mock-oxide-tee/index.ts",
     "scripts/deployContracts.ts",
     "scripts/e2e-world/*.ts",
-    "scripts/executeSandboxSwapEscrow.ts",
     "scripts/fundSandboxOxideDeposit.ts",
     "scripts/freezeSandboxPortal.ts",
     "scripts/holdings/*.ts",

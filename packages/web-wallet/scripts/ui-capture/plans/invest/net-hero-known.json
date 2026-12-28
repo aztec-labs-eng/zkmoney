@@ -1,0 +1,22 @@
+{
+  "scenario": "fresh",
+  "fixtureTime": "2026-12-15T16:36:00.000Z",
+  "bootstrap": "/?demo=fresh&flowFixture=success&investFixture=bridging",
+  "path": "/invest/eth?flowFixture=success&investFixture=bridging",
+  "ready": {
+    "selector": "h2:has-text(\"Market\")"
+  },
+  "timeout": 60000,
+  "finalScreenshot": false,
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 4000
+    },
+    {
+      "action": "screenshot",
+      "file": "hero-arriving.png",
+      "state": "Ether page, nothing held, 0.5 ETH and a bridge-in on their way with their fees stored: Withdraw off"
+    }
+  ]
+}

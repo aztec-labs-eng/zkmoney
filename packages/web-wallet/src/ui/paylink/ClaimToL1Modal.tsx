@@ -4,7 +4,12 @@ import { useMemo, useRef, useState } from "react"
 import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
-import { type SavedL1Wallet, swapFloorAtomic, withdrawalFeeDisplay } from "@obsidion/front-core"
+import {
+  ACROSS_INPUT_DECIMALS,
+  type SavedL1Wallet,
+  swapFloorAtomic,
+  withdrawalFeeDisplay,
+} from "@obsidion/front-core"
 import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import { useLookup, useStore } from "@obsidion/front-core/react"
 import { useOptionalStore } from "@obsidion/wallet-features/flows/useOptionalStore"
@@ -46,6 +51,9 @@ import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff/OperationHandOff"
 import { LocalPasskeyHint } from "../identity/LocalPasskeyHint/LocalPasskeyHint"
 import { Warning } from "../parts/Warning"
+import { breakdown, FeeInfoButton } from "../parts/FeeBreakdown/FeeBreakdown"
+import { AcrossTerms } from "../parts/AcrossTerms/AcrossTerms"
+import { useAcrossTerms } from "@obsidion/wallet-features/flows/useAcrossTerms"
 import { LimitReason } from "../limits/publicLimit"
 import {
   withdrawalLimitProblem,
@@ -91,6 +99,7 @@ export function ClaimToL1Modal({
   onConfirm,
   onClaimInstead,
   offersSpeed = false,
+  bearer = false,
 }: {
   link: PaymentLink
   /** The wallet can sign — the confirm CTA waits on it. */
@@ -109,10 +118,13 @@ export function ClaimToL1Modal({
   onClaimInstead?: () => void
   /** Prices the faster option; without it the review offers no speed choice. */
   offersSpeed?: boolean
+  /** A bearer cash-out: the visitor has no account, so recovery opens to the destination. */
+  bearer?: boolean
 }) {
   const analytics = useAnalytics()
   const txAmountCap = useTxAmountCap(useSession())
   const busy = useUserFlowActive(useSession())
+  const acrossTerms = useAcrossTerms(useSession())
   const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const { page } = useSession()
   const { config, chain } = page
@@ -239,10 +251,12 @@ export function ClaimToL1Modal({
       overLimit ||
       directFeeUnknown ||
       belowDirectFloor ||
+      (!!bridge && !acrossTerms.accepted) ||
       submitting.current
     )
       return
     submitting.current = true
+    if (bridge) void acrossTerms.save()
     outcome.start("building")
     setPhase("working")
     setRepriced(false)
@@ -343,6 +357,23 @@ export function ClaimToL1Modal({
       ? formatUnits(bridge.feeAtomic, DEFAULT_DECIMALS)
       : undefined
     : withdrawalFeeDisplay(quote)
+  // A bridge's fee names Across's cut, as the withdrawal's review does.
+  const fb = withdrawCopy.review.feeBreakdown
+  const feeRows =
+    bridge?.quote && bridge.feeAtomic !== undefined
+      ? breakdown(
+          fb.withdrawal,
+          bridge.feeAtomic,
+          [
+            [
+              fb.bridge,
+              bridge.quote.acrossFee * 10n ** BigInt(DEFAULT_DECIMALS - ACROSS_INPUT_DECIMALS),
+            ],
+            [fb.fast, bridge.quote.proverTip],
+          ],
+          DEFAULT_DECIMALS,
+        )
+      : undefined
   let confirmTitle: string = claimCopy.confirm.claim
   // The direct route waits on its fee; a read that failed for good says so through the fee copy instead of waiting.
   const directFeePending = directFeeUnknown && quote.status !== "unavailable"
@@ -411,6 +442,7 @@ export function ClaimToL1Modal({
         <WithdrawalAssetPicker
           label={claimCopy.token}
           tuple={sourceTuple}
+          bearer={bearer}
           value={receiveAsset}
           onChange={(asset) => routeFlow.choose({ kind: "ethereum", asset })}
         />
@@ -466,7 +498,12 @@ export function ClaimToL1Modal({
         />
       )}
       <div className="ww-deposit__fact">
-        <span>{claimCopy.networkFee}</span>
+        <span>
+          {claimCopy.networkFee}
+          {fee && feeRows && feeRows.length > 1 && (
+            <FeeInfoButton rows={feeRows} total={usdFigure(fee)} testId="claim-fee-info" />
+          )}
+        </span>
         <b>{fee ? usdFigure(fee) : "--"}</b>
       </div>
       {receiveOption.direct && quote.status === "unavailable" && (
@@ -681,6 +718,7 @@ export function ClaimToL1Modal({
           </div>
           {link.status !== "unclaimed" && <p role="alert">{closedLinkMessage(link.status)}</p>}
           {belowDirectFloor && <p role="alert">{claimCopy.belowDirectFloor}</p>}
+          {bridge && <AcrossTerms terms={acrossTerms} />}
           <LocalPasskeyHint />
           <PrimaryGradientButton
             title={confirmTitle}
@@ -694,7 +732,8 @@ export function ClaimToL1Modal({
               !amountAtomic ||
               overLimit ||
               directFeeUnknown ||
-              belowDirectFloor
+              belowDirectFloor ||
+              (!!bridge && !acrossTerms.accepted)
             }
             onClick={run}
             style={{ width: "100%", height: 48 }}

@@ -5,8 +5,7 @@ import { ProverSubsidyAbi } from '@oxide/l1-contracts/artifacts.js';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { FinalizationRequestSource } from '../finalization_request_source.js';
-import type { EarlySubmitPortalConfig } from '../profitable_partial_epoch_policy/index.js';
-import type { ProverClaimPortalConfig,ProverClaimPortalContext } from '../prover_claim_lib/index.js';
+import type { ProverClaimPortalConfig,ProverClaimPortalContext,ProverPortalConfig } from '../prover_claim_lib/index.js';
 import { ProverClaimAdaptor, type ProverClaimAdaptorDeps, ProverClaimDiscoveryAdaptor } from './adaptor.js';
 
 export interface CreatePortalConfigOptions {
@@ -25,14 +24,20 @@ async function buildContext(
   return { l1Portal: options.portal.address, l2Token, token, proverSubsidy: options.proverSubsidy };
 }
 
-/** Discovery config for the early-submit policy, with the subsidy quoted by the deployed ProverSubsidy. */
+/**
+ * Discovery config for the early-submit policy. Requires that the prover subsidy is pinned to the portal: with any other
+ * one, `claimProverTips` reverts, and the prover would pay for proofs whose tips it cannot claim.
+ */
 export async function createPortalConfig(
   options: CreatePortalConfigOptions,
-): Promise<EarlySubmitPortalConfig & { adaptor: ProverClaimDiscoveryAdaptor }> {
-  const client = options.portal.client;
-  const proverSubsidy = { address: options.proverSubsidy.toString(), abi: ProverSubsidyAbi } as const;
-
-  const boundPortal = EthAddress.fromString(await client.readContract({ ...proverSubsidy, functionName: 'PORTAL' }));
+): Promise<ProverPortalConfig & { adaptor: ProverClaimDiscoveryAdaptor }> {
+  const boundPortal = EthAddress.fromString(
+    await options.portal.client.readContract({
+      address: options.proverSubsidy.toString(),
+      abi: ProverSubsidyAbi,
+      functionName: 'PORTAL',
+    }),
+  );
   if (!boundPortal.equals(options.portal.address)) {
     throw new Error(
       `Prover subsidy ${options.proverSubsidy} is pinned to portal ${boundPortal}, not ${options.portal.address}`,
@@ -48,8 +53,6 @@ export async function createPortalConfig(
         options.broadcaster,
       ),
     }),
-    quoteProverSubsidy: numClaims =>
-      client.readContract({ ...proverSubsidy, functionName: 'quoteSubsidy', args: [numClaims] }),
   };
 }
 

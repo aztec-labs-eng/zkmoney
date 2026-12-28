@@ -30,6 +30,7 @@ import {
   encodeAddPasskeyIntentData,
   type AddPasskeyIntent,
 } from "@obsidion/l1-contracts/add_passkey_intent.js"
+import { readForwardingTableRow } from "@obsidion/l1-contracts/forwarding_table.js"
 import {
   getUserRecord,
   hasUserRecord,
@@ -43,13 +44,11 @@ import {
   passkeyMetadata,
   type AddPasskeySipa,
 } from "@obsidion/app-client/add_passkey.js"
-import { readPlainWithdrawalFee } from "@obsidion/app-client/executors/plain_withdrawal_executor.js"
 import { USER_OP_VERIFICATION_GAS, configuredChainId } from "@obsidion/app-client/record_update.js"
 import {
   L1OperationCondition,
   type BroadcastL1Operation,
 } from "@obsidion/l1-contracts/l1_operation_calldata.js"
-import { assertPlainWithdrawalTip } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import { computeSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
@@ -73,12 +72,10 @@ import {
 import { RevertingSweepError } from "../oxide/tip/l1OperationQuote.js"
 import { isIntentDeployArgs } from "./sipa/sipaGeneration.js"
 import {
-  assertSubsidySweepsSipa,
-  readSweepRouteLiveness,
+  assertFactoryDeploysSipa,
   isIntentGeneration,
   OxideSipaIntent,
   sipaFactoryOf,
-  SupersededImplementationError,
 } from "./sipa/sipaIntents.js"
 
 /**
@@ -97,10 +94,8 @@ export interface BackupRotationTuple {
   generation: SipaGeneration
   forwardingTable: Address
   namePortal: Address
-  portal: Address
-  /** The fee token: the portal's underlying, which the SIPA is funded and swept in. */
+  /** The fee token, which the SIPA is funded and swept in. */
   token: Address
-  depositSubsidy: Address
   operationExecutor: Address
 }
 
@@ -205,7 +200,7 @@ export class AccountRecordMismatchError extends Error {
   }
 }
 
-/** The forwarding table or the deposit subsidy would not sweep an add-passkey SIPA of the token. */
+/** The forwarding table would not sweep an add-passkey SIPA of the token, or pays no relayer for it. */
 export class RotationRouteNotLiveError extends Error {
   constructor(readonly reason: string) {
     super(`The rotation's sweep route is not live: ${reason}`)
@@ -218,9 +213,7 @@ export class RotationRouteNotLiveError extends Error {
  * not complete: the wallet parks the attempt on the first and retries the second.
  */
 export const backupSweepRefused = (err: unknown): boolean =>
-  err instanceof RotationRouteNotLiveError ||
-  err instanceof SupersededImplementationError ||
-  err instanceof RevertingSweepError
+  err instanceof RotationRouteNotLiveError || err instanceof RevertingSweepError
 
 /** A read the structural check needs did not complete. Not a mismatch: the record is unjudged. */
 export class VerificationUnavailableError extends Error {
@@ -442,9 +435,9 @@ async function readStateAt(
 
 /**
  * Whether the signed operation can still run. `superseded`: the factory now clones another add-passkey
- * implementation, and the subsidy deploys only that one, so funding the SIPA would strand the
- * tokens at a clone no sweep creates. `applied` holds at the settled block (`L1_SETTLED_DEPTH` behind
- * the tip); `applied-pending` is applied at the latest block only.
+ * implementation, so funding the SIPA would strand the tokens at a clone no sweep creates. `applied`
+ * holds at the settled block (`L1_SETTLED_DEPTH` behind the tip); `applied-pending` is applied at the
+ * latest block only.
  */
 export type RotationFundability = "fundable" | "superseded" | "applied" | "applied-pending"
 
@@ -465,7 +458,7 @@ export async function readRotationFundability(
 ): Promise<RotationFundability> {
   const { rotation, expectedKeys, builtOver, add, implementation, sipaFactory } = prepared
   const { intent } = rotation
-  // A rotation of the intent factory: the deployment's subsidies deploy only per-type SIPAs.
+  // A rotation of the intent factory: the deployment sweeps only SIPAs of its per-type factory.
   const fundable = async (): Promise<RotationFundability> =>
     !isIntentDeployArgs(rotation.deployArgs) &&
     sameHex(await readSIPAImplementation(client, sipaFactory), implementation)
@@ -827,8 +820,8 @@ export function verifyWebAuthnUserOpSignature(
 }
 
 /**
- * The deploy-and-sweep operation that runs a signed rotation, through the tuple's deposit subsidy
- * once the SIPA holds the token. Refuses a subsidy that would not deploy this SIPA.
+ * The deploy-and-sweep operation that runs a signed rotation once the SIPA holds the token. Refuses a
+ * factory that would not deploy this SIPA.
  */
 export async function buildBackupSweep(
   client: PublicClient,
@@ -837,25 +830,21 @@ export async function buildBackupSweep(
   tuple: BackupRotationTuple,
 ): Promise<BroadcastL1Operation> {
   const sipaFactory = addPasskeyFactory(tuple)
-  const operation = buildAddPasskeySweep(rotation, signature, {
+  await assertFactoryDeploysSipa(client, {
+    sipaFactory,
+    deployArgs: rotation.deployArgs,
+    intentData: encodeAddPasskeyIntentData(rotation.intent),
+    sipa: rotation.sipa,
+  })
+  return buildAddPasskeySweep(rotation, signature, {
     addPasskeySIPAFactory: sipaFactory,
     token: tuple.token,
     operationExecutor: tuple.operationExecutor,
-    depositSubsidy: tuple.depositSubsidy,
     condition: L1OperationCondition.balance(
       EthAddress.fromString(tuple.token),
       EthAddress.fromString(rotation.sipa),
     ),
   })
-  await assertSubsidySweepsSipa(client, {
-    routes: [{ portal: tuple.portal, depositSubsidy: tuple.depositSubsidy }],
-    sipaFactory,
-    intent: OxideSipaIntent.AddPasskey,
-    deployArgs: rotation.deployArgs,
-    intentData: encodeAddPasskeyIntentData(rotation.intent),
-    sipa: rotation.sipa,
-  })
-  return operation
 }
 
 export interface FundingAmount {
@@ -875,30 +864,27 @@ export interface FundingAmount {
 /**
  * The withdrawal that funds the sweep: every charge on the way to L2 plus the least credit a sweep
  * can bridge, one unit, since the portal refuses an empty deposit. The row's tip alone pays the
- * relayer. The withdrawal fee is the plain executor's own, not the deposit row's. Refuses a route no
- * relayer is paid to sweep.
+ * relayer. `withdrawalFee` is what the funding burn's executor route takes, not the deposit row's.
+ * Refuses a route no relayer is paid to sweep.
  */
 export async function fundingAmount(
   client: PublicClient,
-  args: { tuple: BackupRotationTuple; plainWithdrawalExecutor: Address; proverTip: bigint },
+  args: { tuple: BackupRotationTuple; withdrawalFee: bigint; proverTip: bigint },
 ): Promise<FundingAmount> {
-  const { tuple, proverTip } = args
-  const [withdrawalFee, route] = await Promise.all([
-    readPlainWithdrawalFee(client, EthAddress.fromString(args.plainWithdrawalExecutor)),
-    readSweepRouteLiveness(client, {
-      forwardingTable: tuple.forwardingTable,
-      token: tuple.token,
-      depositSubsidy: tuple.depositSubsidy,
-      intent: OxideSipaIntent.AddPasskey,
-      rowKey: addPasskeyFactory(tuple),
-    }),
-  ])
-  if (!route.live) throw new RotationRouteNotLiveError(route.reason)
-  const { row } = route
+  const { tuple, withdrawalFee, proverTip } = args
+  const row = await readForwardingTableRow(
+    client,
+    tuple.forwardingTable,
+    tuple.token,
+    addPasskeyFactory(tuple),
+  )
+  if (!row) throw new RotationRouteNotLiveError("the forwarding table has no row for the token")
+  if (row.sweepTip === 0n) {
+    throw new RotationRouteNotLiveError("the row's tip is zero, so no relayer is paid")
+  }
   const credited = 1n
   const amount =
     withdrawalFee + proverTip + WITHDRAW_RELAYER_TIP + row.sweepTip + row.beneficiaryFee + credited
-  assertPlainWithdrawalTip(amount, proverTip, WITHDRAW_RELAYER_TIP, withdrawalFee)
   return {
     amount,
     credited,

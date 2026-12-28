@@ -1,4 +1,3 @@
-import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple, SourceSavingsMove } from "@obsidion/core/types"
 import {
   deploymentScanRange,
@@ -29,8 +28,6 @@ export async function sourceSavingsDeposits(o: {
     if (o.chain.kind === "generation") {
       moves.push(...(await o.chain.session.savingsMoves({ tuple })))
     } else {
-      if (!tuple.plainWithdrawalExecutor)
-        throw new WalletError("config.invalid", "The source deployment has no withdrawal executor")
       const source = createWithdrawEventSource({
         wallet: o.chain.wallet,
         portal: await portalContract(o.publicClient, tuple.portal as Address).getPortalDomain(),

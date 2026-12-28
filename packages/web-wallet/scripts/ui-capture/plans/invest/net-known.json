@@ -1,0 +1,111 @@
+{
+  "scenario": "fresh",
+  "fixtureTime": "2026-12-15T16:36:00.000Z",
+  "bootstrap": "/?demo=fresh&flowFixture=success&investFixture=bridging",
+  "path": "/dev/mock/deposit/bridged?network=base&coin=ETH",
+  "ready": {
+    "selector": "[role=\"dialog\"]"
+  },
+  "timeout": 60000,
+  "finalScreenshot": false,
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1500
+    },
+    {
+      "action": "screenshot",
+      "file": "sheet-known.png",
+      "state": "Status sheet, ETH arriving (known)"
+    },
+    {
+      "action": "goto",
+      "path": "/activity?flowFixture=success&investFixture=bridging"
+    },
+    {
+      "action": "wait",
+      "ms": 7000
+    },
+    {
+      "action": "waitFor",
+      "selector": "[aria-label=\"Open deposit details\"] >> nth=1"
+    },
+    {
+      "action": "wait",
+      "ms": 800
+    },
+    {
+      "action": "screenshot",
+      "file": "activity-known.png",
+      "state": "Activity: the bridge-in and the deposit on their way (known)"
+    },
+    {
+      "action": "click",
+      "selector": "[aria-label=\"Open deposit details\"] >> nth=1"
+    },
+    {
+      "action": "wait",
+      "ms": 1500
+    },
+    {
+      "action": "screenshot",
+      "file": "detail-known.png",
+      "state": "Activity detail of the bridge-in (known)"
+    },
+    {
+      "action": "goto",
+      "path": "/invest/eth?flowFixture=success&investFixture=bridging"
+    },
+    {
+      "action": "wait",
+      "ms": 7000
+    },
+    {
+      "action": "waitFor",
+      "selector": "h2:has-text(\"Market\")"
+    },
+    {
+      "action": "wait",
+      "ms": 800
+    },
+    {
+      "action": "screenshot",
+      "file": "ether-known.png",
+      "state": "Ether page hero (known)"
+    },
+    {
+      "action": "scroll",
+      "selector": ".ww-main",
+      "top": "end"
+    },
+    {
+      "action": "wait",
+      "ms": 600
+    },
+    {
+      "action": "screenshot",
+      "file": "ether-activity-known.png",
+      "state": "Ether page activity (known)"
+    },
+    {
+      "action": "scroll",
+      "selector": ".ww-main",
+      "top": 0
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Notifications",
+      "exact": false
+    },
+    {
+      "action": "wait",
+      "ms": 1500
+    },
+    {
+      "action": "screenshot",
+      "file": "bell-known.png",
+      "state": "The bell (known)"
+    }
+  ]
+}

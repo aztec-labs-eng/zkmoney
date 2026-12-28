@@ -14,4 +14,8 @@ export default {
   },
   /** A figure not yet quoted. */
   pending: "--",
+  // Proposed copy, pending review.
+  /** Where a bridge-in of an investing asset's coin, such as ETH, lands. */
+  investments: "Investments",
+  landsInInvestments: "Lands in Investments",
 } as const

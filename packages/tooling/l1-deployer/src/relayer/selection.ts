@@ -54,7 +54,7 @@ export function parseReleases(value: unknown): Release[] {
 
 const servedFields = [
   'chainId', 'rollupVersion', 'withdrawalProtocol', 'token', 'underlying', 'l2Token', 'enclaveUrl', 'l2Broadcaster',
-  'operationExecutor', 'plainWithdrawalExecutor', 'fpcFunder', 'proverSubsidy',
+  'operationExecutor', 'fpcFunder', 'proverSubsidy',
 ] as const;
 
 /** A bridge without an FPC funder omits it, leaves it blank or names the zero address. */

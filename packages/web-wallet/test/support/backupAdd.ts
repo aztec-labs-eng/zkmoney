@@ -313,7 +313,7 @@ export function fasterQuote(offer?: FasterWithdrawal): FasterWithdrawalQuote {
       confidence: offer?.measured === false ? "fallback" : "measured",
       pastTipCutoff: false,
     },
-    quote: { proverTip: offer?.proverTip ?? 0n, gasPriceWei: 1n, usdPerEth: 1n, subsidy: 0n },
+    quote: { proverTip: offer?.proverTip ?? 0n, gasPriceWei: 1n, usdPerEth: 1n },
   }
 }
 

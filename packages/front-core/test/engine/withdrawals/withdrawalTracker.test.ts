@@ -15,6 +15,7 @@ import type { Address, Hex } from "viem"
 import {
   encodeSwapEscrowExecute,
   predictSwapEscrow,
+  STABLECOIN_TOKENS,
   type SwapEscrowReader,
   type WithdrawalFinalizationReader,
 } from "@obsidion/sdk"
@@ -287,7 +288,7 @@ describe("withdrawal tracker (chain-watching)", () => {
 
       expect(l1BlockAt).toHaveBeenCalledWith((await store.get("w1"))!.startTime)
       expect(reader.resolveL1TxHash).toHaveBeenCalledWith(WID_1, { fromBlock: 12_345n })
-      expect(reader.receivedIn).toHaveBeenCalledWith(L1TX, RECIPIENT)
+      expect(reader.receivedIn).toHaveBeenCalledWith(L1TX, RECIPIENT, undefined)
       expect((await store.get("w1"))?.receivedAmount).toBe("925000")
     })
 
@@ -367,12 +368,21 @@ describe("withdrawal tracker (chain-watching)", () => {
       })
     })
 
+    const STABLECOIN_EXECUTOR = ("0x" + "5c".repeat(20)) as Hex
+    const WETH_ADAPTER = ("0x" + "a5".repeat(20)) as Hex
     it.each([
-      ["the ETH it bought", 1_600_000_000_000_000n],
-      ["none, when the executor skipped the share", 0n],
-    ])("records a gas share's release with %s", async (_, wei) => {
-      const executor = ("0x" + "5c".repeat(20)) as Hex
+      ["the ETH it bought", 1_600_000_000_000_000n, {}, STABLECOIN_EXECUTOR],
+      ["none, when the executor skipped the share", 0n, {}, STABLECOIN_EXECUTOR],
+      [
+        "the ETH the multi-step executor's WETH adapter unwrapped",
+        1_600_000_000_000_000n,
+        { executor: ("0x" + "e0".repeat(20)) as Hex, wethAdapter: WETH_ADAPTER },
+        WETH_ADAPTER,
+      ],
+    ])("records a gas share's release with %s", async (_, wei, onMultiStep, unwrapper) => {
+      const executor = onMultiStep.executor ?? STABLECOIN_EXECUTOR
       const stablecoinPayout = {
+        ...onMultiStep,
         output: "DAI" as const,
         minOut: "0",
         daiForGas: "5000000000000000000",
@@ -388,8 +398,8 @@ describe("withdrawal tracker (chain-watching)", () => {
       const reader = makeReader({
         isSpent: vi.fn(async () => true),
         resolveL1TxHash: vi.fn(async () => L1TX),
-        gasShareIn: vi
-          .fn<NonNullable<WithdrawalFinalizationReader["gasShareIn"]>>()
+        ethUnwrappedIn: vi
+          .fn<NonNullable<WithdrawalFinalizationReader["ethUnwrappedIn"]>>()
           .mockRejectedValueOnce(new Error("rpc down"))
           .mockResolvedValue(wei),
       })
@@ -403,11 +413,38 @@ describe("withdrawal tracker (chain-watching)", () => {
       expect((await store.get("w1"))?.phase).toBe("finalizing_l1")
       await tracker.syncOnce()
 
-      expect(reader.gasShareIn).toHaveBeenCalledWith(L1TX, executor)
+      expect(reader.ethUnwrappedIn).toHaveBeenCalledWith(L1TX, unwrapper)
       expect(await store.get("w1")).toMatchObject({
         phase: "done",
         stablecoinPayout: { ...stablecoinPayout, gasDelivered: wei.toString() },
       })
+    })
+
+    it("counts a payout in USDC by its USDC alone", async () => {
+      const executor = ("0x" + "e0".repeat(20)) as Hex
+      const store = await seedStore()
+      await store.create({
+        ...submittingRecord("w1"),
+        deployment: { ...DEPLOYMENT, executor },
+        stablecoinPayout: { executor, output: "USDC", minOut: "1", nonce: WID_1 },
+      })
+      await store.apply("w1", { type: "mined", l2TxHash: L2TX_1, blockNumber: 100 })
+      const reader = makeReader({
+        isSpent: vi.fn(async () => true),
+        resolveL1TxHash: vi.fn(async () => L1TX),
+        receivedIn: vi.fn(async (_tx, _to, token) =>
+          token === STABLECOIN_TOKENS.USDC ? 100_000_000n : 10n ** 18n,
+        ),
+      })
+      const tracker = stepper({
+        store,
+        node: makeNode(TxStatus.PROVEN),
+        finalizationReader: reader,
+      })
+      await tracker.syncOnce()
+      await tracker.syncOnce()
+
+      expect((await store.get("w1"))?.receivedAmount).toBe("100000000")
     })
 
     it("keeps the reader's look-back for a rebuilt record whose start time is the rebuild's clock", async () => {
@@ -610,6 +647,40 @@ describe("withdrawal tracker (chain-watching)", () => {
           now,
         ),
       ).toEqual({ kind: "swap", reason: "unswappable" })
+    })
+
+    it("offers a delayed withdrawal on the multi-step executor the swap exits, not the finalize", () => {
+      const now = 10_000_000_000
+      const late = {
+        ...submittingRecord("w1"),
+        phase: "finalizing_l1" as const,
+        l2TxHash: L2TX_1,
+        phaseEnteredAt: now - WITHDRAWAL_DELAYED_THRESHOLD_MS - 1,
+      }
+      const executor = `0x${"e5".repeat(20)}` as const
+      const bridgeOut = {
+        provider: "across" as const,
+        chainId: 8453,
+        chainName: "Base",
+        minReceived: "1",
+        acrossFee: "0",
+        nonce: WID_1,
+        relayerTip: "0",
+      }
+      const executorRecords = [
+        { executorSwap: { executor, nonce: WID_1, minOut: "1", wethAdapter: executor } },
+        { bridgeOut: { ...bridgeOut, executor, refundTo: executor } },
+        { stablecoinPayout: { executor, output: "USDC" as const, minOut: "1", nonce: WID_1 } },
+      ]
+      for (const fields of executorRecords) {
+        const record = { ...late, ...fields }
+        expect(withdrawalExit(record, now)).toEqual({ kind: "swap", reason: "stuck" })
+        expect(withdrawalExit({ ...record, phaseEnteredAt: now }, now)).toBeUndefined()
+        expect(withdrawalExit({ ...record, recoveryTxHash: L2TX_1 }, now)).toBeUndefined()
+        expect(withdrawalExit({ ...record, finalizeTxHash: L2TX_1 }, now)).toBeUndefined()
+      }
+      const onEscrow = { ...late, bridgeOut: { ...bridgeOut, recoveryCommitment: WID_1 } }
+      expect(withdrawalExit(onEscrow, now)).toEqual({ kind: "finalize" })
     })
 
     it("flags a post-mine record past the threshold in any post-mine phase, never pre-mine/terminal", () => {

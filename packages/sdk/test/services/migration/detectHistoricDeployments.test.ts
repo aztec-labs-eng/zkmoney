@@ -23,8 +23,8 @@ interface Entry {
   l2Token: string
   timestamp: string
   rollupVersion?: string
-  /** Absent on an entry published before withdraw-and-execute. */
-  plainWithdrawalExecutor?: string | null
+  /** Null on an entry published before withdraw-and-execute. */
+  withdrawalProtocol?: null
 }
 
 function deployment(entry: Entry) {
@@ -41,9 +41,7 @@ function deployment(entry: Entry) {
     token: "0x" + "cc".repeat(20),
     enclaveUrl: "https://tee.example.test/rpc",
     pcr0: "0x" + "dd".repeat(48),
-    ...(entry.plainWithdrawalExecutor === null
-      ? {}
-      : { plainWithdrawalExecutor: entry.plainWithdrawalExecutor ?? "0x" + "ab".repeat(20) }),
+    ...(entry.withdrawalProtocol === null ? {} : { withdrawalProtocol: "l1-operation" }),
     l2Broadcaster: "0x" + "44".repeat(32),
   }
 }
@@ -127,7 +125,7 @@ describe("detectHistoricDeployments", () => {
     expect(found.historic.map((t) => t.portal)).toEqual([PORTAL_A])
   })
 
-  it("leaves an entry without a plain withdrawal executor out", async () => {
+  it("leaves out an entry from before withdraw-and-execute", async () => {
     const found = await detectHistoricDeployments({
       publicClient: sameUnderlying,
       sourcePortals: new Set([PORTAL_A, PORTAL_B]),
@@ -135,11 +133,10 @@ describe("detectHistoricDeployments", () => {
       portal: PORTAL_C,
       network: Network.SANDBOX,
       fetchImpl: fetchReturning(
-        manifest({ ...TUPLE_A, plainWithdrawalExecutor: null }, TUPLE_B, TUPLE_C),
+        manifest({ ...TUPLE_A, withdrawalProtocol: null }, TUPLE_B, TUPLE_C),
       ),
     })
     expect(found.historic.map((t) => t.portal)).toEqual([PORTAL_B])
-    expect(found.historic[0]!.plainWithdrawalExecutor).toBe("0x" + "ab".repeat(20))
   })
 
   it("leaves out an entry whose portal escrows another underlying", async () => {
@@ -159,18 +156,16 @@ describe("detectHistoricDeployments", () => {
       portal: "0x" + "c5".repeat(20),
       l2Token: L2_TOKEN_C,
       rollupVersion: "5",
-      plainWithdrawalExecutor: "0x" + "ab".repeat(20),
     } as OxideEnvTuple
     const unreachable = { ...v5, portal: "0x" + "d5".repeat(20) }
-    const noExecutor = { ...v5, portal: "0x" + "e5".repeat(20), plainWithdrawalExecutor: undefined }
     const found = await detectHistoricDeployments({
       publicClient: sameUnderlying,
       manifestUrl: MANIFEST_URL,
       portal: PORTAL_B,
       network: Network.SANDBOX,
       fetchImpl: fetchReturning(manifest(TUPLE_A, TUPLE_B)),
-      sourcePortals: new Set([v5.portal, noExecutor.portal, PORTAL_A.toLowerCase()]),
-      otherSources: [v5, unreachable, noExecutor, { ...v5 }],
+      sourcePortals: new Set([v5.portal, PORTAL_A.toLowerCase()]),
+      otherSources: [v5, unreachable, { ...v5 }],
     })
     expect(found.historic.map((t) => t.portal)).toEqual([PORTAL_A, v5.portal])
   })
@@ -182,7 +177,6 @@ describe("detectHistoricDeployments", () => {
         portal,
         l2Token: L2_TOKEN_C,
         rollupVersion: "5",
-        plainWithdrawalExecutor: "0x" + "ab".repeat(20),
       } as OxideEnvTuple)
     const V5_DAI = "0x" + "c5".repeat(20)
     const V5_SUSDS = "0x" + "d5".repeat(20)

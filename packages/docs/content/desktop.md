@@ -88,7 +88,7 @@ The configuration tells the wallet which contracts to use. If zk.money's configu
 
 Check for a newer release first. If the service has shut down and there's no newer release, go to **Shipped configuration**, turn on **Use the shipped copy, whatever the live service says** and select **Save and relaunch**. Check that the contracts are still current before sending money.
 
-Leave **Configuration URL** empty unless you trust the publisher of a replacement. A malicious configuration can send your funds to the wrong contracts. See the [trust model](/docs/trust#parties).
+Leave **Configuration URL** empty unless you trust the publisher of a replacement. A malicious configuration can send your funds to the wrong contracts. See [Services and risks](/docs/trust#parties).
 
 <span id="old-network"></span>
 

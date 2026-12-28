@@ -94,7 +94,7 @@ async function deployExecutor(feed: EthAddress): Promise<StablecoinWithdrawalExe
     account: DEPLOYER,
   });
   const address = EthAddress.fromString((await client.waitForTransactionReceipt({ hash })).contractAddress!);
-  return { address, fee: FEE, asset: MAINNET_DAI, subsidy: EthAddress.ZERO };
+  return { address, fee: FEE, asset: MAINNET_DAI };
 }
 
 interface Payout {

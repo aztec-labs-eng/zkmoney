@@ -10,6 +10,8 @@ export default {
     // Proposed copy, pending review.
     arrivesInvestments: "Arrives in Investments around {time}",
     arrivesInvestmentsSoon: "Arrives in Investments",
+    // Proposed copy, pending review: a deposit whose fee is not stored names its token, not an amount.
+    receiving: "Receiving {token}",
     upgradeComplete: "Upgrade complete",
     upgradeFailed: "Upgrade failed",
     moveFailed: "Move failed",
@@ -34,6 +36,11 @@ export default {
   bridgeIn: {
     filled: "Deposit reached Ethereum",
     filledDescription: "Your {amount} reached Ethereum and is on its way to your private balance.",
+    // Proposed copy, pending review.
+    filledInvestmentsDescription:
+      "Your {amount} reached Ethereum and is on its way to Investments.",
+    // Proposed copy, pending review: while where it lands is unread, no place is named.
+    filledUnplacedDescription: "Your {amount} reached Ethereum and is on its way.",
     refunded: "Money back in your wallet",
     refundedDescription: "Your {amount} is back in your wallet on {network}.",
     /** The bridge carried another token than the one sent, and refunds that one. */

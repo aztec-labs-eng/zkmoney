@@ -56,9 +56,8 @@ export const VARIANTS = {
       ios: "https://apps.apple.com/app/id6838345195",
       android: "https://play.google.com/store/apps/details?id=money.zk.mobile",
     },
-    // Off in production until each ships there: the multi-passkey flow (Théo, 2026-12-16) and the
-    // search dock.
-    features: { multiPasskey: false, searchDock: false },
+    // Off in production until the multi-passkey flow ships there (Théo, 2026-12-16).
+    features: { multiPasskey: false, searchDock: true },
   },
 }
 

@@ -30,6 +30,8 @@ export default {
   },
   status: {
     pending: "Pending",
+    // Proposed copy, pending review: a deposit on its way in.
+    arriving: "Arriving",
     failed: "Failed",
     paid: "Paid",
     youOwe: "You owe",
@@ -57,7 +59,6 @@ export default {
     // Proposed: a feed row's own sweep button.
     sweepRow: "Add",
     recover: "Recover",
-    runSwap: "Run swap manually",
     finalize: "Finalize manually",
     runMove: "Run move manually",
     processManually: "Process manually",

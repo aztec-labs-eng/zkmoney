@@ -62,7 +62,6 @@ import { computeStealthRecipientHash } from "../../../src/oxide/token/contentHas
 import {
   aztecL1WiringFromNodeInfo,
   deploySandboxOxidePortalStack,
-  HARNESS_STABLECOIN_SUBSIDY,
   mintTestTokens,
   type PortalCapsOpts,
   type PublishL2Token,
@@ -727,7 +726,6 @@ async function finishSandbox(core: SandboxCore): Promise<OxideTokenSandbox> {
         l2Token: tokenContract.address.toString(),
         plainWithdrawalExecutor: oxideStack.l1Deployment.plainWithdrawalExecutor,
         stablecoinWithdrawalExecutor: oxideStack.l1Deployment.stablecoinWithdrawalExecutor,
-        stablecoinWithdrawalSubsidy: HARNESS_STABLECOIN_SUBSIDY,
         l2Broadcaster: core.broadcaster.toString(),
       },
       stablecoin: { route: "DAI" },

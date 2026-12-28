@@ -10,11 +10,7 @@ export const TOKEN = '0x0000000000000000000000000000000000000102' as Address;
 export const SIPA_FACTORY = '0x0000000000000000000000000000000000000103' as Address;
 export const ACCOUNT_FACTORY = '0x0000000000000000000000000000000000000104' as Address;
 export const NAME_REGISTRY = '0x0000000000000000000000000000000000000105' as Address;
-export const DEPOSIT_SUBSIDY = '0x0000000000000000000000000000000000000106' as Address;
-export const WITHDRAWAL_SUBSIDY = '0x0000000000000000000000000000000000000107' as Address;
-export const PROVER_SUBSIDY = '0x0000000000000000000000000000000000000108' as Address;
 export const FPC_FUNDER = '0x0000000000000000000000000000000000000109' as Address;
-export const STABLECOIN_WITHDRAWAL_SUBSIDY = '0x000000000000000000000000000000000000010A' as Address;
 export const SOURCE_PORTAL = '0x0000000000000000000000000000000000000201' as Address;
 export const MIGRATION_EXECUTOR = '0x0000000000000000000000000000000000000202' as Address;
 export const MIGRATION_SUBSIDY = '0x0000000000000000000000000000000000000203' as Address;
@@ -28,9 +24,6 @@ export function entry(overrides: Record<string, unknown> = {}): Record<string, u
     depositSIPAFactory: SIPA_FACTORY,
     accountFactory: ACCOUNT_FACTORY,
     nameRegistry: NAME_REGISTRY,
-    depositSubsidy: DEPOSIT_SUBSIDY,
-    withdrawalSubsidy: WITHDRAWAL_SUBSIDY,
-    proverSubsidy: PROVER_SUBSIDY,
     fpcFunder: FPC_FUNDER,
     l2Token: L2_TOKEN,
     rollupVersion: '3',
@@ -38,18 +31,7 @@ export function entry(overrides: Record<string, unknown> = {}): Record<string, u
   };
 }
 
-const BRIDGE_FIELDS = new Set([
-  'portal',
-  'token',
-  'depositSubsidy',
-  'depositSubsidyManager',
-  'withdrawalSubsidy',
-  'withdrawalSubsidyManager',
-  'stablecoinWithdrawalSubsidy',
-  'proverSubsidy',
-  'fpcFunder',
-  'l2Token',
-]);
+const BRIDGE_FIELDS = new Set(['portal', 'token', 'fpcFunder', 'l2Token']);
 
 export function deploymentOf(...entries: Record<string, unknown>[]): Record<string, unknown> {
   const pick = (fields: Record<string, unknown>, bridge: boolean) =>

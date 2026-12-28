@@ -34,7 +34,6 @@ function manifest(features: Record<string, unknown>) {
             portal: PORTAL,
             l2Token: l2("a1"),
             plainWithdrawalExecutor: addr("a1"),
-            depositSubsidy: `0x${"a1".repeat(19)}d1`,
           },
         ],
         features,

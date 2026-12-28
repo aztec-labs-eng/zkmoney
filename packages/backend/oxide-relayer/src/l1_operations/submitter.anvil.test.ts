@@ -46,7 +46,7 @@ const RELAYER = privateKeyToAccount('0x59c6995e998f97a5a0044966f0945389dc9e86dae
 const OTHER_USER = privateKeyToAccount('0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a');
 
 const REWARD = 100n * 10n ** 18n;
-/** What the target adds for its first call in a block, as a subsidy adds the gas of the sUSDS drip. */
+/** What the target adds for its first call in a block, as a payout that depends on the sUSDS drip does. */
 const FIRST_IN_BLOCK_REWARD = 10n ** 18n;
 /** About 350k gas of first-in-block work, so a gas limit priced without it runs out of gas. */
 const WORK_ROUNDS = 5_000n;
