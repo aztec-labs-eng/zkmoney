@@ -61,7 +61,7 @@ import {
   type SandboxRelay,
 } from "./sandboxManifest.js"
 import { deploySandboxContracts } from "./deployContracts.js"
-import { envFile, relayerSandboxEnv } from "./sandboxEnvFiles.js"
+import { FEE_HISTORY_RPC_URL, envFile, relayerSandboxEnv } from "./sandboxEnvFiles.js"
 import {
   CONFIG_SERVICE_DIR,
   RELAYER_DIR,
@@ -223,7 +223,7 @@ Wait until Home shows the notes, then run this.`)
       RELAYER_ENV_PATH,
       envFile(
         relayerSandboxEnv({
-          l1RpcUrl,
+          l1RpcUrl: FEE_HISTORY_RPC_URL,
           aztecNodeUrl,
           relay: outputs.relay,
           enclaveUrl: retiringTuple.enclaveUrl,

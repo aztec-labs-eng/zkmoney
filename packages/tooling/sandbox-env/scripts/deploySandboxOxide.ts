@@ -16,6 +16,7 @@ import {
   sandboxTuple,
 } from "./sandboxManifest.js"
 import {
+  FEE_HISTORY_RPC_URL,
   SANDBOX_GOLDEN_TICKET_THRESHOLD,
   accountServiceSandboxEnv,
   envFile,
@@ -1961,7 +1962,7 @@ for the DAI bridge from those supplied addresses.`)
       RELAYER_ENV_PATH,
       envFile(
         relayerSandboxEnv({
-          l1RpcUrl,
+          l1RpcUrl: FEE_HISTORY_RPC_URL,
           aztecNodeUrl,
           relay: outputs.relay,
           enclaveUrl,
