@@ -607,6 +607,51 @@ export class ObsidionWallet extends BaseWallet {
     )
   }
 
+  /**
+   * A sender-less (sponsored-shape) simulation with `stubbed` accounts' classes re-pointed to a stub
+   * whose `verify_private_authwit` accepts everything. A dapp transaction uses it to find the
+   * authorizations its calls ask for, as each call sees its real caller, before the user signs them.
+   */
+  async simulateWithStubbedAccounts(
+    executionPayload: ExecutionPayload,
+    opts: {
+      stubbed: AztecAddress[]
+      additionalScopes?: AztecAddress[]
+      sendMessagesAs?: AztecAddress
+      fee?: SimulateInteractionOptions["fee"]
+    },
+  ): Promise<TxSimulationResultWithAppOffset> {
+    await this.anchored()
+    // The alpha stub still checks each authwit against the batch's intent capsule. Upstream's
+    // Schnorr stub accepts every authwit, which is what finding the authorizations needs.
+    await this.initStubClasses()
+    const permissive = this.stubClassIds.get("schnorr")
+    if (!permissive) throw new Error("the Schnorr stub class is not registered")
+    const contracts: ContractOverrides = {}
+    for (const address of opts.stubbed) {
+      const instance = await this.pxe.getContractInstance(address)
+      if (!instance) continue
+      contracts[address.toString()] = {
+        instance: { ...instance, currentContractClassId: permissive },
+      }
+    }
+    const feeOptions = await this.completeFeeOptions({
+      from: NO_FROM,
+      feePayer: executionPayload.feePayer,
+      gasSettings: opts.fee?.gasSettings,
+      forEstimation: true,
+    })
+    return this.simulateViaEntrypoint(executionPayload, {
+      from: NO_FROM,
+      feeOptions,
+      additionalScopes: opts.additionalScopes,
+      sendMessagesAs: opts.sendMessagesAs,
+      skipTxValidation: true,
+      skipFeeEnforcement: true,
+      overrides: new SimulationOverrides({ contracts }),
+    })
+  }
+
   /** `simulateTx` at the current anchor, with no wait for the first one. */
   private async simulateTxAtAnchor(
     executionPayload: ExecutionPayload,
