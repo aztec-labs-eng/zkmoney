@@ -75,7 +75,7 @@ Your tag stays the same.
 - Sending, withdrawing, Savings and paylinks pause until the move finishes.
 - Funds sent later to your old address, such as a deposit address you shared before, are still
   accessible. Open **Settings > Account history** and choose **Check for old funds** to move them.
-  You need your first passkey to move these funds.
+  You need your first passkey to move this money.
 
 <span id="backup-sign-in"></span>To sign in with your backup, sign in as usual and pick your
 backup passkey. It opens the same wallet, with the same balance and Activity.
