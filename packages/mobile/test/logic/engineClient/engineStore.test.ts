@@ -3,10 +3,11 @@ import { test } from "node:test"
 import {
   createEngineClient,
   type EngineNative,
+  PROTOCOL,
 } from "../../../src/logic/engineClient/engineClient.ts"
 
 const signedIn = (address: string) => ({
-  protocol: 56,
+  protocol: PROTOCOL,
   build: "b",
   network: "sandbox",
   wallet: "ready",

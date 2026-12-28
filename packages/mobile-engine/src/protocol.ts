@@ -26,6 +26,7 @@ import type { SavingsMoveRequests } from "./protocol/savingsMove"
 import type { ScanRequests } from "./protocol/scan"
 import type { EngineSignUp, SignUpRequests } from "./protocol/signUp"
 import type { signedRequests } from "./protocol/signing"
+import type { SplitRequests } from "./protocol/splits"
 import type { WithdrawRequests } from "./protocol/withdraw"
 import type { BridgedActions, StoreRequests } from "./protocol/stores"
 
@@ -47,6 +48,7 @@ export type * from "./protocol/savings"
 export type * from "./protocol/savingsMove"
 export type * from "./protocol/scan"
 export type * from "./protocol/signUp"
+export type * from "./protocol/splits"
 export type * from "./protocol/stores"
 export type * from "./protocol/withdraw"
 
@@ -155,8 +157,10 @@ export type * from "./protocol/withdraw"
  * sign-in's `phoneKeySlot`, which the app remembers with the account.
  * Version 56 opens a split link in the page: `openLink` and `readScan` answer `split` with its id,
  * and the `linkSplit` Store holds the split. Version 55 was held by an open PR when it landed.
+ * Version 57 splits a bill as its requester: the `payWays` Store, which the app waits on, and its
+ * requests in `protocol/splits.ts`.
  */
-export type ProtocolVersion = 56
+export type ProtocolVersion = 57
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -273,6 +277,7 @@ export interface EngineRequests
     SavingsMoveRequests,
     ScanRequests,
     SignUpRequests,
+    SplitRequests,
     StoreRequests,
     WithdrawRequests,
     BridgedActions {}

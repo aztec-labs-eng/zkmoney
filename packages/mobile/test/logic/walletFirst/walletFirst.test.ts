@@ -16,12 +16,16 @@ import {
   type KeptMissed,
   type WalletFirst,
 } from "../../../src/logic/walletFirst/walletFirst.ts"
-import type { UnlockMethod, WalletState } from "../../../src/logic/engineClient/engineClient.ts"
+import {
+  PROTOCOL,
+  type UnlockMethod,
+  type WalletState,
+} from "../../../src/logic/engineClient/engineClient.ts"
 
 const NOW = 1_800_000_000_000
 const TAG = "maya"
 const page = {
-  protocol: 56,
+  protocol: PROTOCOL,
   build: "b",
   network: "staging",
   threads: true,

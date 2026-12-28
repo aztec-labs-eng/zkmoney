@@ -109,6 +109,7 @@ import type { AccountNotifications } from "./notifications"
 import { storeBridge, type Bridged } from "./storeBridge"
 import { openKeyAdd, type KeyAdd } from "./keyAdd"
 import { keyAddView } from "./keyAddView"
+import { openAccountSplits, SPLIT_STORES, type AccountSplits } from "./splits"
 
 /** A signed-in account, registered in the PXE. */
 export interface OpenedAccount extends Payments {
@@ -284,8 +285,9 @@ export interface EngineDeps {
    */
   multiPasskey?: boolean
   /**
-   * The build reads split links. Without it `openLink` answers a split link `unknown`, which the app
-   * hands to the browser, and `readScan` a scanned one `unsupported` (`config.ts`).
+   * The build splits bills and reads split links. Without it the page refuses the split Stores
+   * and requests, and `openLink` answers a split link `unknown`, which the app hands to the browser, and
+   * `readScan` a scanned one `unsupported` (`config.ts`).
    */
   splitBill?: boolean
   /** The app's phone key, which a sign-up may add as its second key. A plain browser has none. */
@@ -320,7 +322,8 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 56
+/** The bridge protocol this engine speaks, which the app checks on boot. */
+export const PROTOCOL: ProtocolVersion = 57
 
 /** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
 export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"
@@ -849,6 +852,7 @@ export function createEngine(deps: EngineDeps): Engine {
                   (e) => failed(e, "keyAdd").report,
                 ),
             ),
+            ...splitsOf(held).stores,
           },
           actions: {
             send: payment(held, "send", held.bridged.payments.send),
@@ -1106,6 +1110,22 @@ export function createEngine(deps: EngineDeps): Engine {
   const multiPasskeyOnly = () => {
     if (!deps.multiPasskey) throw new WalletError("invariant", "the page has no multi-passkey flow")
   }
+  /** Refuses a split bill's request in a page built without split bills. */
+  const splitBillOnly = () => {
+    if (!deps.splitBill) throw new WalletError("invariant", "the page has no split bills")
+  }
+  /** Each open account's split bills, built when the app first asks for them. */
+  const accountSplits = new WeakMap<OpenedAccount, AccountSplits>()
+  const splitsOf = (held: OpenedAccount): AccountSplits => {
+    const built = accountSplits.get(held) ?? openAccountSplits(held.claim.session)
+    accountSplits.set(held, built)
+    return built
+  }
+  /** The signed-in account's split bills, in a page built with them. */
+  const signedInSplits = () => {
+    splitBillOnly()
+    return splitsOf(signedIn()).requests
+  }
   /** When the app first offered this page's sign-up, which the sign-up funnel times it from. */
   let offeredAt: number | undefined
   /** The sign-up's tries on this page. */
@@ -1357,6 +1377,7 @@ export function createEngine(deps: EngineDeps): Engine {
   const handlers: Handlers = {
     storeSubscribe: async (params) => {
       if (params.store === "keyAdd") multiPasskeyOnly()
+      if (SPLIT_STORES.has(params.store)) splitBillOnly()
       return bridge.subscribe(params)
     },
     storeUnsubscribe: async (params) => bridge.unsubscribe(params),
@@ -1650,6 +1671,9 @@ export function createEngine(deps: EngineDeps): Engine {
       else throw new WalletError("invariant", "no such signed step on a key's add")
       return null
     },
+    savePayWay: async (params) => signedInSplits().savePayWay(params),
+    removePayWay: async (params) => signedInSplits().removePayWay(params),
+    bankFormats: async (params) => signedInSplits().bankFormats(params),
     depositTokens: async () => signedIn().deposits.tokens(),
     depositAddress: async ({ token }) => signedIn().deposits.address(token),
   }

@@ -2,11 +2,11 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { afterSignIn, asking, IDLE, type SignIn } from "../../../src/logic/signIn/signIn.ts"
 import { LONG_SYNC_MS, SLOW_FIND_MS, wayIn, type WayIn } from "../../../src/logic/wayIn/wayIn.ts"
-import type { WalletState } from "../../../src/logic/engineClient/engineClient.ts"
+import { PROTOCOL, type WalletState } from "../../../src/logic/engineClient/engineClient.ts"
 
 const NOW = 1_800_000_000_000
 const page = {
-  protocol: 56,
+  protocol: PROTOCOL,
   build: "b",
   network: "staging",
   threads: true,
