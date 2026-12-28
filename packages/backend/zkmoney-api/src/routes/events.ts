@@ -243,6 +243,7 @@ const DOCS_PAGES = [
   "faq",
   "get-started",
   "passkeys",
+  "passkey-troubleshooting",
   "deposit",
   "send-and-receive",
   "withdraw",

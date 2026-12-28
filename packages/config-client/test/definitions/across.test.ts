@@ -55,6 +55,20 @@ describe("the across feature", () => {
     expect(across?.chains[0]?.out?.[0]?.symbol).toBe("USDC")
   })
 
+  it("reads any asset out, the chain's gas token included, for a build to route or skip", () => {
+    const out = [
+      { symbol: "ETH", native: true },
+      { symbol: "WBTC", address: MOCK_TOKEN },
+    ]
+    const d = changed((d) => (d.features.across.chains[0].out = out))
+    expect(parseFeaturesDocument(d).features.across?.chains[0]?.out).toEqual(out)
+    const served = parseServedFeatures(d, {
+      expected: { profileId: "mock-v1", network: "testnet" },
+    })
+    expect(served.rejected).toEqual([])
+    expect(served.features.across?.chains[0]?.out).toEqual(out)
+  })
+
   it.each<[string, (d: Doc) => void, RegExp]>([
     [
       "the L1 as a bridge chain",
@@ -71,16 +85,6 @@ describe("the across feature", () => {
       (d) => d.features.across.chains[0].in.push({ symbol: "ETH", native: true }),
       /ETH twice/,
     ],
-    [
-      "an exit the escrow cannot swap to",
-      (d) => (d.features.across.chains[0].out[0].symbol = "DAI"),
-      /out/,
-    ],
-    [
-      "native ETH out",
-      (d) => (d.features.across.chains[0].out = [{ symbol: "ETH", native: true }]),
-      /out/,
-    ],
     ["an empty contracts list", (d) => (d.features.across.chains[0].contracts = []), /contracts/],
     [
       "a token naming both address and native",
@@ -90,6 +94,11 @@ describe("the across feature", () => {
     [
       "a token naming neither address nor native",
       (d) => delete d.features.across.chains[0].in[0].address,
+      /exactly one of address and native/,
+    ],
+    [
+      "a token out naming neither address nor native",
+      (d) => delete d.features.across.chains[0].out[0].address,
       /exactly one of address and native/,
     ],
     [

@@ -16,6 +16,7 @@ import {
 import {
   acrossBridgeRoute,
   fetchAcrossDepositStatus,
+  isBridgeOutToken,
   quoteExecutorBridgeOut,
   type BridgeOutProviderId,
   type BridgeOutQuote,
@@ -26,9 +27,10 @@ import { fillReader } from "../deposit/bridgeChains"
 
 /** A token a withdrawal can land on a bridge chain. */
 export interface BridgeOutTokenProfile {
-  symbol: BridgeOutToken
+  symbol: string
   label?: string
-  address: string
+  /** The ERC-20 there, or none for the chain's gas token. */
+  address?: string
 }
 
 /** A chain the profile's bridge lands withdrawals on, as the bridge-out reads it. */
@@ -119,13 +121,19 @@ export function bridgeOutChains(
       provider: "across" as const,
       l2Token: tuple.l2Token,
       chain,
-      tokens: (chain.out ?? [])
-        .filter((token) => acrossBridgeRoute(token.symbol, chain.chainId))
-        .map((token) => ({
-          symbol: token.symbol,
-          ...(token.label !== undefined && { label: token.label }),
-          address: token.address as Address,
-        })),
+      tokens: (chain.out ?? []).flatMap((token) =>
+        token.address !== undefined &&
+        isBridgeOutToken(token.symbol) &&
+        acrossBridgeRoute(token.symbol, chain.chainId)
+          ? [
+              {
+                symbol: token.symbol,
+                ...(token.label !== undefined && { label: token.label }),
+                address: token.address as Address,
+              },
+            ]
+          : [],
+      ),
     }))
     .filter((route) => route.tokens.length > 0)
 }
