@@ -5,6 +5,7 @@ import {
   exactDollars,
   coinAmount,
   feeDollars,
+  grouped,
   maxAmount,
   signed,
   splitCents,
@@ -67,6 +68,15 @@ test("an activity figure rounds half up to the cent and groups no thousands, as 
   for (const [atomic, decimals, shown] of cases) {
     assert.equal(exactDollars(atomic, decimals), shown, atomic)
   }
+})
+
+test("a figure on its own groups its whole dollars in threes, as the claim sheet shows one", () => {
+  const cases: [figure: string, shown: string][] = [
+    [exactDollars("1234567890000000000000", 18), "$1,234.57"],
+    ["+$1234567.00", "+$1,234,567.00"],
+    ["$999.99", "$999.99"],
+  ]
+  for (const [figure, shown] of cases) assert.equal(grouped(figure), shown, figure)
 })
 
 test("rounds a fee up to the cent, so it never reads as less than it is", () => {

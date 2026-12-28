@@ -133,6 +133,7 @@ export const components = {
   SearchField: { native: "SearchField" },
   SearchOverlay: { native: "SearchOverlay" },
   SearchResultRow: { web: "SearchResultRow" },
+  SegmentedControl: { web: "SegmentedControl", native: "SegmentedControl" },
   SettingsGroup: {
     native: "SettingsGroup",
     note: "the web wallet's settings sections, each of web-ds SettingsRow rows",

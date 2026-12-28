@@ -1,6 +1,6 @@
 import { passThroughScreener } from "@obsidion/front-core/headless"
 import { tipsExceedAmount } from "@obsidion/sdk"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { quoteInvestWithdrawal, withdrawFromInvest } from "../src/app/investWithdraw"
 import type { EngineInvestLine, InvestWithdrawFigures } from "../src/protocol"
 
@@ -15,10 +15,17 @@ const QUOTE = {
   receives: ETH - ETH / 1000n,
 }
 
-/** An account holding 2 ETH in Invest, with a limit of 10 ETH a withdrawal, priced by `price`. */
-const depsWith = (price: () => Promise<typeof QUOTE> = async () => QUOTE) => ({
+/**
+ * An account holding 2 ETH in Invest, with a limit of 10 ETH a withdrawal, priced by `price`.
+ * `l1AddressActivity` reads what the address holds on Ethereum.
+ */
+const depsWith = (
+  price: () => Promise<typeof QUOTE> = async () => QUOTE,
+  l1AddressActivity?: () => unknown,
+) => ({
   session: {
     page: {
+      l1AddressActivity,
       chain: {
         spotAssets: {
           read: async () => [{ id: "eth", txAmountCap: 10n * ETH }],
@@ -46,6 +53,16 @@ describe("quoteInvestWithdrawal", () => {
       receives: QUOTE.receives.toString(),
     })
     expect(priced.problem).toBeUndefined()
+  })
+
+  it("offers no ETH for gas to a fresh address, which the withdrawal pays in ETH", async () => {
+    const fresh = vi.fn(() => ({ read: async () => ({ code: false, nonce: 0, balance: 0n }) }))
+    const ask = { id: "eth", address: RECIPIENT, amount: "1" }
+    const quote = await quoteInvestWithdrawal(depsWith(undefined, fresh), ask)
+    expect(quote.figures).toBeDefined()
+    expect(quote).not.toHaveProperty("gas")
+    expect(quote.figures).not.toHaveProperty("gas")
+    expect(fresh).not.toHaveBeenCalled()
   })
 
   it("refuses more than the units held before it prices, and says the fees when they leave nothing", async () => {

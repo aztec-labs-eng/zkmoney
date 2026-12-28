@@ -15,6 +15,7 @@ export type PaymentEvent =
       requesterPin?: string
       address?: string
       chainId?: number
+      gas?: string
       move?: "in" | "out"
       vault?: string
       /** When a prepared send began, before its request: its Operation began then. */
@@ -67,6 +68,7 @@ export function paymentTransition(
       requesterPin,
       address,
       chainId,
+      gas,
       move,
       vault,
       startedAt = at,
@@ -80,6 +82,7 @@ export function paymentTransition(
       ...(requesterPin && { requesterPin }),
       ...(address && { address }),
       ...(chainId !== undefined && { chainId }),
+      ...(gas && { gas }),
       ...(move && { move }),
       ...(vault && { vault }),
       startedAt,
