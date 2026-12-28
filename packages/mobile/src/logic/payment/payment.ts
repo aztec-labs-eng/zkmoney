@@ -528,7 +528,7 @@ function outcomeKey(
 
 const runId = (payment: EnginePayment) => payment.operationId ?? `${payment.kind}@${payment.since}`
 
-/** The failed payment's key: Wallet's tile on it goes once its outcome opens, by this key. */
+/** The failed payment's key: Wallet's tile on it goes once the person leaves its outcome. */
 export const failedKey = (payment: EnginePayment | undefined) =>
   payment?.step === "failed" ? `failed:${runId(payment)}` : undefined
 

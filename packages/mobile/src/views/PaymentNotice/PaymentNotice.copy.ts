@@ -7,7 +7,8 @@ export const copy = {
   sentBody: "On its way.",
   /**
    * Five minutes passed with no block and no drop, and the page still watches the payment: Paper's
-   * M8.1, an amber tile. `link`: Proposed copy, pending review.
+   * M8.1, an amber tile. `link`, and `to` for a withdrawal, which names its wallet: Proposed copy,
+   * pending review.
    */
   unconfirmed: {
     title: "Not confirmed yet",
@@ -16,7 +17,8 @@ export const copy = {
   },
   /**
    * Wallet's red tile on a payment that failed, Paper's M1.3, which opens its outcome. Its title is
-   * the outcome's tile's. `link`: Proposed copy, pending review.
+   * the outcome's tile's. `link`, and `to` for a withdrawal, which names its wallet: Proposed copy,
+   * pending review.
    */
   failed: {
     to: "Your {amount} to {tag} didn't go through.",
@@ -24,17 +26,20 @@ export const copy = {
   },
   /**
    * The red tile's words when zk.money closed before the payment went out, Paper's M2.1: the page
-   * or the app ended while it proved, or a restart dropped it from the queue. `link`: Proposed
-   * copy, pending review.
+   * or the app ended while it proved, or a restart dropped it from the queue. `link`, and `to` for a
+   * withdrawal: Proposed copy, pending review.
    */
   closed: {
     to: "zk.money closed before your {amount} to {tag} went out.",
     link: "zk.money closed before your {amount} paylink was created.",
   },
   tryAgain: "Try again",
+  /** Opens Activity, under a move that may have gone through. Proposed copy, pending review. */
+  checkActivity: "Check Activity",
   /**
-   * A move to or from Savings, beyond the frames, which draw none. While it runs, it shows the move
-   * sheet's words for it. `unconfirmed`, `failed` and `closed`: Proposed copy, pending review.
+   * A move to or from Savings. Its red tile is titled "Money not moved", as Paper's table says, and
+   * opens M5.1's outcome once Activity lists the move. While it runs, it shows the move sheet's words for it. `unconfirmed`,
+   * `failed` and `closed`: Proposed copy, pending review.
    */
   move: {
     running: "Moving {amount}",

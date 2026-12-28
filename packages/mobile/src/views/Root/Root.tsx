@@ -291,7 +291,8 @@ export function Root({
    * M1.4. A restart rebuilds no payment that ended before it.
    */
   const [seen, see] = useReducer(
-    (keys: ReadonlySet<string>, key: string) => (keys.has(key) ? keys : new Set(keys).add(key)),
+    (keys: ReadonlySet<string>, key: string | undefined) =>
+      !key || keys.has(key) ? keys : new Set(keys).add(key),
     NO_KEYS,
   )
   /** The dropped payment whose outcome the person left, by `droppedVoiceKey`, until it goes. */
@@ -941,12 +942,11 @@ export function Root({
    * its claim sheet.
    */
   const retry = (again: Retry) => {
-    if (again.kind === "move") openMove(again.direction, again.amount, again.vault)
-    else if (again.kind !== "claim") pay(again)
-    else {
+    if (again.kind === "claim") {
       closeSheet(pageSheet)
       claimAgain?.()
-    }
+    } else if (again.kind === "move") openMove(again.direction, again.amount, again.vault)
+    else pay(again)
   }
   const sendRetry = sendOutcome?.retry
   const droppedRetry = dropped && retryOf(dropped)
@@ -960,18 +960,13 @@ export function Root({
   const shownFailure = sendOutcome || openedOutcome?.failure ? failedKey(payment) : undefined
   const shownDrop = droppedSheet ? droppedVoiceKey(dropped) : undefined
   /** Leaves an outcome by Close or Try again: Wallet's red tile on what it showed goes. */
-  const leaving =
+  const leavingOutcome =
     <A extends unknown[]>(act: (...args: A) => void) =>
     (...args: A) => {
-      if (shownFailure) see(shownFailure)
+      see(shownFailure)
       if (shownDrop) setLeftDrop(shownDrop)
       act(...args)
     }
-  /** The pay sheet became the outcome of its failed payment, which the person left. */
-  const leftPayOutcome = (left: EnginePayment | undefined) => {
-    const key = failedKey(left)
-    if (key) see(key)
-  }
   // Its mark opens whoever the funds moved with or a request went to, or the wallet they left for or
   // came from, unless its page is already open.
   const them = opened && counterpartyOf(opened)
@@ -996,15 +991,10 @@ export function Root({
       ? theirPage(`@${them.tag}`, { kind: "person", person: them })
       : l1Wallet &&
         !(over?.kind === "l1Wallet" && over.address.toLowerCase() === l1Wallet.toLowerCase())
-      ? theirPage(
-          l1WalletTitle(
-            l1WalletNamed(account?.contacts?.l1Wallets, account?.activity?.ensNames, l1Wallet),
-          ),
-          {
-            kind: "l1Wallet",
-            address: l1Wallet,
-          },
-        )
+      ? theirPage(l1WalletTitle(l1WalletNamed(l1Wallets, account?.activity?.ensNames, l1Wallet)), {
+          kind: "l1Wallet",
+          address: l1Wallet,
+        })
       : undefined
   // A request's mark opens its contact's chat, unless that chat is already open. A stranger's page
   // has no account to show, so their request's mark opens nothing.
@@ -1065,7 +1055,7 @@ export function Root({
         sends={sends}
         onConfirmed={() => links.hold(true)}
         onViewLast={viewLastPayment}
-        onLeftOutcome={leftPayOutcome}
+        onLeftOutcome={(left) => see(failedKey(left))}
       />
     ) : moving ? (
       <SavingsMoveSheet
@@ -1108,16 +1098,16 @@ export function Root({
         outcome={sendOutcome.outcome}
         failure={sendOutcome.failure}
         reports={engine.reports}
-        onRetry={sendRetry && leaving(() => retry(sendRetry))}
-        onClose={leaving(() => closeSheet(pageSheet))}
+        onRetry={sendRetry && leavingOutcome(() => retry(sendRetry))}
+        onClose={leavingOutcome(() => closeSheet(pageSheet))}
       />
     ) : droppedSheet ? (
       <OutcomeSheet
         key={opens}
         outcome={droppedSheet}
         reports={engine.reports}
-        onRetry={droppedRetry && leaving(() => pay(droppedRetry))}
-        onClose={leaving(() => closeSheet(pageSheet))}
+        onRetry={droppedRetry && leavingOutcome(() => pay(droppedRetry))}
+        onClose={leavingOutcome(() => closeSheet(pageSheet))}
       />
     ) : opened ? (
       <TxDetailSheet
@@ -1125,8 +1115,8 @@ export function Root({
         engine={engine}
         item={opened}
         outcome={openedOutcome}
-        onRetry={leaving(retry)}
-        onClose={leaving(() => closeSheet(detail))}
+        onRetry={leavingOutcome(retry)}
+        onClose={leavingOutcome(() => closeSheet(detail))}
         contact={contact}
         vaults={account?.savings?.lines}
       />
@@ -1245,7 +1235,8 @@ export function Root({
   const paymentNoticeOn = (on: BarTab) => (
     <PaymentNotice
       payment={payment}
-      dropped={account?.dropped}
+      // The dropped payment whose outcome the person left shows no tile.
+      dropped={droppedVoiceKey(dropped) === leftDrop ? undefined : dropped}
       activity={account?.activity}
       l1Wallets={l1Wallets}
       paused={paused}
@@ -1256,8 +1247,9 @@ export function Root({
       onMoveAgain={openMove}
       onOpen={openOutcome}
       onOpenRow={listedRow && (() => openDetail(listedRow))}
+      onOpenActivity={() => open("activity")}
       onOpenDropped={lostOutcome && (() => openSheet({ kind: "dropped" }))}
-      seen={leftDrop ? new Set(seen).add(leftDrop) : seen}
+      seen={seen}
     />
   )
   const logOutStops = stoppedByLogOut(payment)

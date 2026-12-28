@@ -59,9 +59,11 @@ interface Props {
   onOpen?: (() => void) | undefined
   /** Opens the row of a payment still on its way, from its amber tile: its sheet shows Pending. */
   onOpenRow?: (() => void) | undefined
+  /** Opens Activity, for a move that may have gone through. */
+  onOpenActivity?: (() => void) | undefined
   /** Opens the outcome of the queued payment a restart dropped, from its red tile. */
   onOpenDropped?: (() => void) | undefined
-  /** The keys of the failed and dropped payments whose outcome the person left, whose tile goes. */
+  /** The keys of the failed payments whose outcome the person left, whose tile goes. */
   seen: ReadonlySet<string>
 }
 
@@ -85,6 +87,7 @@ export function PaymentNotice({
   onMoveAgain,
   onOpen,
   onOpenRow,
+  onOpenActivity,
   onOpenDropped,
   seen,
 }: Props) {
@@ -96,16 +99,16 @@ export function PaymentNotice({
   const felt = noticeHaptic(payment, notice)
   useHaptic(felt?.key, open ? felt?.haptic : undefined)
   const retry = payment && retryOf(payment)
-  const left = (key: string | undefined) => key !== undefined && seen.has(key)
+  const failed = failedKey(payment)
   return (
     <>
       <Tile
-        notice={left(failedKey(payment)) ? undefined : notice}
+        notice={failed && seen.has(failed) ? undefined : notice}
         progress={filling ? paymentProgress(payment, now) : undefined}
         l1Wallets={l1Wallets}
         reports={reports}
         failure={payment?.step === "failed" ? payment.failure : undefined}
-        // A failed claim always has an outcome, which tries again.
+        // A failed claim always has an outcome, which tries again while the page holds its paylink.
         onRetry={
           payment?.kind === "claimPaylink"
             ? undefined
@@ -114,9 +117,10 @@ export function PaymentNotice({
             : retry && (() => onRetry(retry))
         }
         onOpen={notice?.kind === "unconfirmed" ? onOpenRow : onOpen}
+        onOpenActivity={onOpenActivity}
       />
       <Tile
-        notice={left(droppedVoiceKey(dropped)) ? undefined : lost}
+        notice={lost}
         l1Wallets={l1Wallets}
         reports={reports}
         onOpen={onOpenDropped}
@@ -200,9 +204,20 @@ interface TileProps {
   onRetry: (() => void) | undefined
   /** Opens the outcome of the payment the notice is on once it failed, or its row while it waits. */
   onOpen: (() => void) | undefined
+  /** Opens Activity, for a move that may have gone through. */
+  onOpenActivity?: (() => void) | undefined
 }
 
-function Tile({ notice, l1Wallets, progress, reports, failure, onRetry, onOpen }: TileProps) {
+function Tile({
+  notice,
+  l1Wallets,
+  progress,
+  reports,
+  failure,
+  onRetry,
+  onOpen,
+  onOpenActivity,
+}: TileProps) {
   const words = notice && wordsOf(notice, l1Wallets)
   if (!notice || !words) return null
   switch (notice.kind) {
@@ -227,13 +242,16 @@ function Tile({ notice, l1Wallets, progress, reports, failure, onRetry, onOpen }
       const reached = !!notice.move?.reached
       if (onOpen && !reached)
         return <Callout tone="bad" compact title={words.title} body={words.body} onPress={onOpen} />
+      const next = reached
+        ? onOpenActivity && { title: copy.checkActivity, onPress: onOpenActivity }
+        : onRetry && { title: copy.tryAgain, onPress: onRetry }
       return (
         <Unopened
           words={words}
           tone={reached ? "warn" : "bad"}
           reports={reports}
           failure={failure}
-          onRetry={onRetry}
+          next={next}
         />
       )
     }
@@ -246,25 +264,29 @@ function Tile({ notice, l1Wallets, progress, reports, failure, onRetry, onOpen }
   }
 }
 
-/** A tile on a failure with no outcome to open: Try again and Report on it, as a failure's tile. */
+/**
+ * A tile on a failure with no outcome to open: its next step, such as Try again, and Report on it,
+ * as a failure's tile.
+ */
 function Unopened({
   words,
   tone,
   reports,
   failure,
-  onRetry,
-}: Pick<TileProps, "reports" | "failure" | "onRetry"> & {
+  next,
+}: Pick<TileProps, "reports" | "failure"> & {
   words: { title: string; body?: string }
   tone: "bad" | "warn"
+  next: CalloutAction | undefined
 }) {
-  const report = useReport({ failure, title: words.title, reports })
+  const report = useReport({ failure, title: sentences(words.title, words.body), reports })
   const actions: CalloutAction[] = [
-    ...(onRetry ? [{ title: copy.tryAgain, onPress: onRetry }] : []),
+    ...(next ? [next] : []),
     ...(report?.action ? [report.action] : []),
   ]
   return (
     <Callout tone={tone} compact title={words.title} body={words.body} actions={actions}>
-      {report && <ReportNote {...report} />}
+      {report?.note && <ReportNote {...report} />}
     </Callout>
   )
 }
