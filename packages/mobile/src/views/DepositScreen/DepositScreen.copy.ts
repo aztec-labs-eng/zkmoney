@@ -1,5 +1,6 @@
 import addressCopy from "@obsidion/wallet-features/deposit/DepositAddressSheet/DepositAddressSheet.copy"
 import depositCopy from "@obsidion/wallet-features/deposit/DepositScreen/DepositScreen.copy"
+import { fill } from "../../logic/fill/fill"
 
 /**
  * `{symbol}` is a token's symbol, `{network}` the network it's sent on, `{minutes}` whole minutes,
@@ -12,9 +13,12 @@ export const copy = {
   code: "Deposit address",
   /** Under the spinner while the address is announced, which a new one waits for. */
   creating: addressCopy.title.creating,
-  creatingTime: depositCopy.claiming.usual,
-  /** The tile with Try again, when the deposit address didn't come. */
+  /** The tile with Try again, when no answer came. */
   notLoaded: "Deposit address didn't load. Check your connection, then try again.",
+  /** The same tile when the network answered. Proposed copy, pending review. */
+  notCreated: "Deposit address didn't load. Try again in a moment.",
+  /** The tile while the account's @tag still registers: it has no other address yet. */
+  registering: fill(depositCopy.claiming.note, { tag: depositCopy.tagFallback }).replace(/\.$/, ""),
   copy: "Copy address",
   copyAgain: "Copy address again",
   copied: "Copied",

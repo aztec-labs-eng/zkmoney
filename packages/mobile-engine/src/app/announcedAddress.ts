@@ -4,20 +4,28 @@ import {
   railPendingOf,
   registrationPendingError,
   watchJob,
+  within,
   type Session,
 } from "@obsidion/front-core/headless"
 
-export type AnnouncingSession = Pick<Session, "sipaDeposits" | "railPending" | "wakeBroadcasts">
+/** How long an address may take to be announced, a payment or another broadcast ahead of it included. */
+const ANNOUNCED_MS = 120_000
 
 /**
  * Settles once `address`'s broadcast landed. Until then the relayer doesn't watch the address, so
- * money sent there would stay there. Rejects once an attempt fails, or while the account's @tag still
- * registers, as no broadcast is sponsored before that. The broadcast stays owed either way, and
- * asking again runs it at once. `unowed` answers for an address that owes no broadcast: null when it
- * was announced without one, undefined while one is still to come.
+ * money sent there would stay there. Rejects once an attempt ends without landing, or while the
+ * account's @tag still registers, as no broadcast is sponsored before that, and after
+ * `ANNOUNCED_MS`. The broadcast stays owed either way, and asking again runs it at once or joins the
+ * attempt under way. `unowed` answers for an address that owes no broadcast: null when it was
+ * announced without one, undefined while one is still to come.
  */
 export async function announced(
-  { sipaDeposits, railPending, wakeBroadcasts }: AnnouncingSession,
+  {
+    page,
+    sipaDeposits,
+    railPending,
+    wakeBroadcasts,
+  }: Pick<Session, "page" | "sipaDeposits" | "railPending" | "wakeBroadcasts">,
   address: string,
   unowed: () => WalletError | null | undefined = () =>
     new WalletError("deposit.addressUnpublished"),
@@ -25,18 +33,19 @@ export async function announced(
   // One that failed waits out a backoff, which nobody is meant to sit through.
   await sipaDeposits.apply(address, { type: "broadcastRetry" })
   wakeBroadcasts()
-  let failures: number | undefined
-  const refused = await watchJob(sipaDeposits.view, address, (job): Error | null | undefined => {
-    if (!job) return unowed()
-    if (job.state === "landed") return null
-    failures ??= job.failures
-    if (job.state !== "queued") return undefined
-    // A retry clears `retryAt` and leaves `wait`, so only a wait with a time is this attempt's.
-    if (job.wait === "registration" && job.retryAt !== undefined)
-      return registrationPendingError(railPendingOf(railPending.get()) || { pending: "message" })
-    return job.failures > failures
-      ? new WalletError(job.failure?.code ?? "deposit.broadcastFailed")
-      : undefined
-  })
+  const refused = await within(
+    watchJob(sipaDeposits.view, address, (job): Error | null | undefined => {
+      if (!job) return unowed()
+      if (job.state === "landed") return null
+      // An attempt that failed or was put off is queued for a later time. One that waits its turn,
+      // as behind a payment, is due already.
+      if (job.state !== "queued" || (job.retryAt ?? 0) <= page.now()) return undefined
+      if (job.wait === "registration")
+        return registrationPendingError(railPendingOf(railPending.get()) || { pending: "message" })
+      return new WalletError((job.failures > 0 && job.failure?.code) || "deposit.broadcastFailed")
+    }),
+    "deposit address broadcast",
+    { ms: ANNOUNCED_MS },
+  )
   if (refused) throw refused
 }

@@ -94,9 +94,10 @@ const landed = (record: SipaDeposit) => record.broadcast?.state === "landed"
 
 /**
  * The address `account` was last handed that no funds reached, while it is young enough for the
- * relayer to watch and it sweeps `token` on the pinned deployment. One whose broadcast landed comes
- * first, as it can show at once. It is handed out again, landed or not: each new address owes a
- * proof, and the account may hold only a few unpublished.
+ * relayer to watch and it sweeps `token` on the pinned deployment. Its age counts from its
+ * broadcast, as the relayer's does, not from when it was shown: one announced ahead is shown later.
+ * One whose broadcast landed comes first, as it can show at once. It is handed out again, landed or
+ * not: each new address owes a proof, and the account may hold only a few unpublished.
  */
 export function shownUnfunded(
   records: readonly SipaDeposit[],
@@ -111,7 +112,7 @@ export function shownUnfunded(
       (r) =>
         r.broadcast?.kind === "deposit" &&
         r.broadcast.shownAt !== undefined &&
-        now - r.broadcast.shownAt < SIPA_POOL_MAX_AGE_MS &&
+        now - r.broadcast.createdAt < SIPA_POOL_MAX_AGE_MS &&
         r.recipientL2Address.toLowerCase() === lower &&
         isUnfundedSipaDeposit(r) &&
         onPinnedRoute(r, tuple, token),
@@ -145,10 +146,13 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
     if (!address) throw new WalletError("invariant", "no registration owes its deposit")
     await announced(session, address, () => {
       const known = record()
+      // The registration moved to another address, or is over.
+      if (!known || !same(known.sipaAddress, address))
+        return new WalletError("deposit.addressUnpublished")
       // One an earlier page sent outside the ledger owes nothing more. One whose predecessor spent
       // the registration's one broadcast is never announced.
-      if (known?.broadcast) return null
-      return !known || known.replaced?.broadcastSpent
+      if (known.broadcast) return null
+      return known.replaced?.broadcastSpent
         ? new WalletError("deposit.addressUnpublished")
         : undefined
     })

@@ -108,11 +108,12 @@ const FAILED: SipaDepositEvent = {
   failure: { code: "deposit.broadcastDropped" },
   at: NOW,
 }
-const REGISTERING: SipaDepositEvent = {
-  type: "broadcastDeferred",
-  until: NOW + 30_000,
-  wait: "registration",
-}
+/** An attempt that could not run yet, put off to `until`. */
+const putOff = (
+  until: number,
+  wait?: "registration" | "unlock" | "balanceMove",
+): SipaDepositEvent => ({ type: "broadcastDeferred", until, wait })
+const REGISTERING = putOff(NOW + 30_000, "registration")
 
 /** The address as the pool keeps it: nobody was shown it, and its broadcast is owed. */
 const keepAhead = (store: SipaDeposits, address: Address) =>
@@ -304,6 +305,46 @@ describe("a deposit address", () => {
     expect((await store.get(NEW))?.broadcast?.retryAt).toBeUndefined()
     await store.apply(NEW, PROVING)
     await store.apply(NEW, SENT)
+    await store.apply(NEW, LANDED)
+    await settle()
+    expect(second).toEqual({ address: NEW })
+  })
+
+  it.each([undefined, "unlock", "balanceMove"] as const)(
+    "fails when its broadcast is put off for later (%s), rather than wait without end",
+    async (wait) => {
+      const { store, ask } = account()
+      const seen = follow(ask())
+      await settle()
+      await store.apply(NEW, putOff(NOW + 30_000, wait))
+      await settle()
+      expect(seen).toEqual({ code: "deposit.broadcastFailed" })
+    },
+  )
+
+  it("waits its turn behind a payment, whose end is not known", async () => {
+    const { store, ask } = account()
+    const seen = follow(ask())
+    await settle()
+    await store.apply(NEW, putOff(NOW))
+    await settle()
+    expect(seen).toEqual({})
+    for (const event of [PROVING, SENT, LANDED]) await store.apply(NEW, event)
+    await settle()
+    expect(seen).toEqual({ address: NEW })
+  })
+
+  it("fails after two minutes, and asking again joins the broadcast still under way", async () => {
+    const { store, ask } = account()
+    const first = follow(ask())
+    await settle()
+    for (const event of [PROVING, SENT]) await store.apply(NEW, event)
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(first).toEqual({ code: "timeout" })
+
+    const second = follow(ask())
+    await settle()
+    expect(second).toEqual({})
     await store.apply(NEW, LANDED)
     await settle()
     expect(second).toEqual({ address: NEW })
