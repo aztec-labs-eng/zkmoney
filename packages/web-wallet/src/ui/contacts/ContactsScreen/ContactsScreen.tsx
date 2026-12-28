@@ -10,7 +10,6 @@ import {
   Section,
   SectionHeader,
 } from "@obsidion/web-ds"
-import { MessagingBanner } from "../MessagingBanner/MessagingBanner"
 import { NonContactRequestsCard } from "../../requests/NonContactRequestsScreen"
 import { filterByKind, type ContactFilter } from "../contactKinds"
 import { ContactList, useContactListFacts } from "../ContactList/ContactList"
@@ -61,7 +60,6 @@ export function ContactsScreen() {
       />
       {!query.trim() && (
         <>
-          <MessagingBanner />
           <div className={styles.body}>
             <NonContactRequestsCard />
             {contacts.length > 0 ? (

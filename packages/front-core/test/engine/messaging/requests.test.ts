@@ -164,17 +164,14 @@ describe("requests store", () => {
     expect((await requests.get("tiny"))?.amountAtomic).toBe("100000000000")
   })
 
-  it("moves a request only from pending, and reminds only an outgoing one", async () => {
+  it("moves a request only from pending", async () => {
     const { requests } = await open()
     await requests.add(request({ id: "out" }))
     await requests.add(request({ id: "in", direction: "incoming" }))
     expect(await requests.addIfAbsent(request({ id: "out" }))).toEqual({ inserted: false })
-    expect(await requests.markReminded("in", 5)).toEqual({ applied: false })
-    expect(await requests.markReminded("out", 5)).toEqual({ applied: true })
     expect(await requests.decline("in")).toEqual({ applied: true })
     expect(await requests.cancel("in", 0)).toEqual({ applied: false })
     expect(await requests.cancel("missing", 0)).toEqual({ applied: false })
-    expect((await requests.get("out"))?.remindedAt).toBe(5)
     await requests.remove("out")
     expect(requests.view.get().map((r) => r.id)).toEqual(["in"])
   })
@@ -215,28 +212,32 @@ describe("requestTransition", () => {
     ["cancelled", "fulfilled"],
     ["paid", "fulfilled"],
   ]
-  const EVENTS: RequestEvent[] = [
-    { type: "decline" },
-    { type: "cancel", at: 7 },
-    { type: "remind", at: 7 },
-  ]
-  const moved = { decline: "declined", cancel: "cancelled", remind: "pending" }
+  const EVENTS: RequestEvent[] = [{ type: "decline" }, { type: "cancel", at: 7 }]
+  const moved = { decline: "declined", cancel: "cancelled" }
 
-  it("moves a request only while it reads pending, stamps a cancel, and reminds only an outgoing one", () => {
+  it("moves a request only while it reads pending, and stamps a cancel", () => {
     for (const direction of ["outgoing", "incoming"] as const) {
       for (const [status, resolved] of STATES) {
         for (const event of EVENTS) {
           const next = requestTransition(request({ direction, status }), event, resolved)
-          const applies =
-            resolved === "pending" && (event.type !== "remind" || direction === "outgoing")
+          const applies = resolved === "pending"
           expect(next?.status, `${direction} ${status}/${resolved} ${event.type}`).toBe(
             applies ? moved[event.type] : undefined,
           )
-          if (applies && event.type === "remind") expect(next?.remindedAt).toBe(7)
           if (applies && event.type === "cancel") expect(next?.cancelledAt).toBe(7)
         }
       }
     }
+  })
+
+  it("records once, whatever its status, that an outgoing request reached the chain", () => {
+    const posted = { type: "posted", payerAddress: "0xalice" } as const
+    for (const [status, resolved] of STATES) {
+      const next = requestTransition(request({ status }), posted, resolved)!
+      expect(next).toMatchObject({ status, payerAddress: "0xalice" })
+      expect(requestTransition(next, posted, resolved)).toBeUndefined()
+    }
+    expect(requestTransition(request({ direction: "incoming" }), posted, "pending")).toBeUndefined()
   })
 
   it("records a payer's approval once, only on a request that reads paid", () => {
@@ -248,56 +249,6 @@ describe("requestTransition", () => {
       )
       if (next) expect(requestTransition(next, approved, resolved)).toBeUndefined()
     }
-  })
-
-  it("closes only a pending incoming request when its requester cancels it", () => {
-    const cancelled = { type: "cancelReceived" } as const
-    const incoming = request({ direction: "incoming" })
-    for (const [status, resolved] of STATES) {
-      const next = requestTransition({ ...incoming, status }, cancelled, resolved)
-      expect(next?.status, `${status}/${resolved}`).toBe(
-        resolved === "pending" ? "cancelled" : undefined,
-      )
-    }
-    expect(
-      requestTransition(request({ direction: "outgoing" }), cancelled, "pending"),
-    ).toBeUndefined()
-  })
-
-  it("records a reminder only on a pending incoming request, sent after it and any earlier one", () => {
-    const reminder = (at: number) =>
-      ({ type: "reminderReceived", from: "alice", sentAt: at, now: 100 } as const)
-    const incoming = request({ direction: "incoming", contactTag: "alice", createdAt: 10 })
-    for (const [status, resolved] of STATES) {
-      const next = requestTransition({ ...incoming, status }, reminder(20), resolved)
-      expect(next?.remindedAt, `${status}/${resolved}`).toBe(
-        resolved === "pending" ? 20 : undefined,
-      )
-    }
-    expect(requestTransition(request({ createdAt: 10 }), reminder(20), "pending")).toBeUndefined()
-    expect(requestTransition(incoming, reminder(10), "pending")).toBeUndefined()
-    const reminded = { ...incoming, remindedAt: 20 }
-    expect(requestTransition(reminded, reminder(20), "pending")).toBeUndefined()
-    expect(requestTransition(reminded, reminder(30), "pending")?.remindedAt).toBe(30)
-    expect(
-      requestTransition(incoming, { ...reminder(20), from: "mallory" }, "pending"),
-    ).toBeUndefined()
-  })
-
-  it("records no reminder for a replay of the request, though the device's clock was behind when it came", () => {
-    const reminder = (sentAt: number, now: number) =>
-      ({ type: "reminderReceived", from: "Alice", sentAt, now } as const)
-    // Sent at 50 by the requester's time, and saved at 10, the device's time then.
-    const incoming = request({
-      direction: "incoming",
-      contactTag: "alice",
-      createdAt: 10,
-      sentAt: 50,
-    })
-    expect(requestTransition(incoming, reminder(50, 100), "pending")).toBeUndefined()
-    const reminded = requestTransition(incoming, reminder(70, 60), "pending")
-    expect(reminded).toMatchObject({ remindedAt: 60, sentAt: 70 })
-    expect(requestTransition(reminded!, reminder(70, 200), "pending")).toBeUndefined()
   })
 
   it("lists an unlisted request once, only while it reads pending", () => {
@@ -316,7 +267,6 @@ describe("requestTransition", () => {
     const events: RequestEvent[] = [
       { type: "paidOutside" },
       { type: "claimPaid", method: 2, at: 9 },
-      { type: "depositAddress", sipaAddress: SIPA },
     ]
     for (const event of events) {
       expect(requestTransition(share, event, "pending"), event.type).toBeDefined()
@@ -331,18 +281,9 @@ describe("requestTransition", () => {
     expect(requestTransition(claimed, { type: "claimPaid", method: 3, at: 10 }, "pending")).toBe(
       undefined,
     )
-    const shown = requestTransition(share, events[2]!, "pending")!
-    expect(shown.sipaAddress).toBe(SIPA)
-    expect(
-      requestTransition(
-        shown,
-        { type: "depositAddress", sipaAddress: SIPA.toUpperCase() },
-        "pending",
-      ),
-    ).toBeUndefined()
   })
 
-  it("keeps a plain request unpaid on its payer's claim until its requester confirms, and gives a shown address only to a split share", () => {
+  it("keeps a plain request unpaid on its payer's claim until its requester confirms", () => {
     const link = request({ kind: "link", contactTag: "" })
     const confirm = { type: "paidOutside" } as const
     const claim = { type: "claimPaid", method: 2, at: 9 } as const
@@ -367,9 +308,6 @@ describe("requestTransition", () => {
       fulfillmentTxHash: undefined,
     })
     expect(requestTransition(claimed, claim, "pending")).toBeUndefined()
-    expect(
-      requestTransition(link, { type: "depositAddress", sipaAddress: SIPA }, "pending"),
-    ).toBeUndefined()
   })
 })
 
@@ -438,7 +376,6 @@ describe("a payment racing a cancel", () => {
     for (const id of [REQ, "late"]) {
       expect(await requests.cancel(id)).toEqual({ applied: false })
       expect(await requests.decline(id)).toEqual({ applied: false })
-      expect(await requests.markReminded(id, 1)).toEqual({ applied: false })
     }
     expect((await requests.get("late"))?.status).toBe("pending")
   })
@@ -462,6 +399,12 @@ describe("resolveRequests", () => {
     expect(resolve([request()], [receive({ token: other })])[REQ].status).toBe("pending")
     expect(resolve([request()], [receive({ status: "failed" })])[REQ].status).toBe("pending")
     expect(resolve([request()], [receive({ requestId: undefined })])[REQ].status).toBe("pending")
+  })
+
+  it("takes any amount for a request of zero", () => {
+    expect(
+      resolve([request({ amountAtomic: "0" })], [receive({ amountAtomic: 1n })])[REQ].status,
+    ).toBe("fulfilled")
   })
 
   it("leaves a request whose amount doesn't parse unpaid, and still reads the others", () => {
@@ -661,7 +604,6 @@ describe("a request paid before payments were read from the chain", () => {
     const { requests } = await open()
     for (const row of stored) await requests.add(row)
     expect(await requests.cancel(REQ)).toEqual({ applied: false })
-    expect(await requests.markReminded(REQ, 1)).toEqual({ applied: false })
   })
 
   it("keeps a link paid when its address is funded again", () => {

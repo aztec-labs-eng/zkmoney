@@ -3,8 +3,7 @@
  * share, or the open place when they are not on the list, then a way to pay it. Where the list
  * names nobody, they take the split's next open place without a pick. With an account they go on to
  * Home, where the share's pay sheet takes it from their balance, and a signup from here comes back
- * to it. Without one they pay by crypto wallet, at an address the requester hears of before it
- * shows, or by one of the requester's own ways, and say so.
+ * to it. Without one they pay by crypto wallet, at a deposit address, or by one of the requester's own ways, and say so.
  *
  * The split and the requester's pay details are read from the chain by the link's seed, so a
  * visitor with no account reads them before any PXE boots.
@@ -54,6 +53,7 @@ import {
   fromPaidPath,
 } from "@obsidion/wallet-features/flows/requests/requestLandingFlow"
 import type { Claim } from "@obsidion/wallet-features/flows/requests/requestLandingTransition"
+import { requestReports } from "@obsidion/wallet-features/flows/requests/requestReports"
 import {
   hostsSignup,
   linkShare,
@@ -92,7 +92,7 @@ import styles from "./SplitLandingScreen.module.css"
 interface LandingProps {
   node: AztecNode
   chainIdentity?: ChainIdentity
-  /** What tells the requester of an address or a payment; tests and dev mocks replace it. */
+  /** What tells the requester of a payment made another way; tests and dev mocks replace it. */
   reports?: ShareReports
   /** What resolves a share's deposit address; tests replace it. */
   resolveRequest?: typeof resolveAccountlessRequest
@@ -336,7 +336,7 @@ function SplitLanding({
               transport: l1Transport(page.config),
             }) as PublicClient,
           resolveRequest,
-          ...(reports && { reports }),
+          reports: reports ?? requestReports(session),
         },
         latest,
       ),
@@ -508,12 +508,7 @@ function SplitLanding({
             <div className={paid.top}>
               <PaidPill label={paidTitle(split, state.share)} mine />
               {state.claim && !split.cancelled && split.shares[state.share]?.state === "owed" && (
-                <PaidClaimNote
-                  tag={tag}
-                  at={state.claim.at}
-                  {...(state.remind && { remind: state.remind })}
-                  onRemind={flow.remind}
-                />
+                <PaidClaimNote tag={tag} at={state.claim.at} />
               )}
             </div>
             <div className={paid.lead}>

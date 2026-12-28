@@ -40,14 +40,8 @@ interface Sending {
   reject(error: unknown): void
 }
 
-function world(
-  link?: ShareLink,
-  savesRequester?: boolean,
-  share: PayableShare = SHARE,
-  claim?: { method: number; at: number },
-) {
+function world(link?: ShareLink, savesRequester?: boolean, share: PayableShare = SHARE) {
   const sends: Sending[] = []
-  const said: { id: string; method: number; answer(at: number): void }[] = []
   const events: [string, Record<string, unknown>?][] = []
   const reported: unknown[] = []
   let closed = 0
@@ -70,8 +64,6 @@ function world(
           reject,
         })
       }),
-    sayPaid: (s, method) =>
-      new Promise((resolve) => said.push({ id: s.id, method, answer: resolve })),
     walletAsset: { logo: "dai.svg" },
     platform: {
       telemetry: {
@@ -87,7 +79,6 @@ function world(
     share,
     ...(link && { link }),
     ...(savesRequester !== undefined && { savesRequester }),
-    ...(claim && { claim }),
     outcome: { start() {}, updateStage() {}, finish() {}, cancel() {} },
     close: () => void closed++,
     toWallet: () => {},
@@ -106,29 +97,8 @@ function world(
         ? [[name, props?.source, props?.amount_bucket, props?.split]]
         : [],
     )
-  return { flow, pay, closed: () => closed, told, reported, said }
+  return { flow, pay, closed: () => closed, told, reported }
 }
-
-describe("a link's pay sheet for a payment said to be made another way", () => {
-  it("says it again on Remind, once at a time, and keeps when it was last said", async () => {
-    const { flow, said } = world({}, false, SHARE, { method: 2, at: 5 })
-    expect(flow.reminder.get()).toEqual({ at: 5, report: { kind: "idle" } })
-    flow.remind()
-    flow.remind()
-    expect(said.map(({ id, method }) => [id, method])).toEqual([["0xab", 2]])
-    expect(flow.reminder.get()?.report).toEqual({ kind: "sending" })
-    said[0]!.answer(9)
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(flow.reminder.get()).toEqual({ at: 9, report: { kind: "idle" } })
-  })
-
-  it("has nothing to remind for a share nobody said was paid", () => {
-    const { flow, said } = world()
-    flow.remind()
-    expect(flow.reminder.get()).toBeUndefined()
-    expect(said).toEqual([])
-  })
-})
 
 describe("a split share's pay sheet", () => {
   it("sends the share's exact amount to its requester as the request's payment, then is done", async () => {

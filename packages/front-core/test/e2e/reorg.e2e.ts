@@ -29,8 +29,7 @@ import { PausableSerialTask } from "./PausableSerialTask"
  *   recover-after-grace (sender / recipient): rollback, demote, let a pass read the held row past
  *   its grace window, then resume and require the corrective re-confirmation.
  *
- * XMTP is deliberately absent: it only delivers the recipient's txHash hint. Rows enter
- * the watch set here exactly as the transfer scanner would insert them.
+ * Rows enter the watch set here exactly as the transfer scanner would insert them.
  */
 
 const waitUntil = async (pred: () => Promise<boolean> | boolean, timeoutMs: number) => {

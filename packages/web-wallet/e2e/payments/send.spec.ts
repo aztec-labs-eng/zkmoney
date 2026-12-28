@@ -31,14 +31,10 @@ import {
  * a real registered account: a second wallet, in its own browser context, with its own passkey and
  * its own PXE, onboarded first so its registration has settled before the sender types the tag.
  *
- * NOT asserted yet: that the money shows up in the recipient's wallet. Discovery runs off the
- * sender's XMTP hint, which registers the sender and pushes the note in, and neither test wallet
- * has an inbox — the sender logs `no-xmtp-address`. The note is on-chain and theirs, but a PXE
- * only scans senders it was told about, so it stays unseen; reopening the wallet does not change
- * that. Chain-native receive (the transfer event scan, #1350) drops the hint, and with it
- * the reason this is missing. Turn it on then: keep the recipient's context open, take a baseline
- * after their registration credit lands, and poll for `baseline + SEND_AMOUNT`. Anything looser
- * passes on that credit alone and proves nothing.
+ * NOT asserted yet: that the money shows up in the recipient's wallet, which finds it through its
+ * transfer event scan. To assert it, keep the recipient's context open, take a baseline after their
+ * registration credit lands, and poll for `baseline + SEND_AMOUNT`. Anything looser passes on that
+ * credit alone and proves nothing.
  *
  * The coda wipes the sender's browser and signs back in through /enter with the sender's L1 account
  * and its account record hidden, so nothing names the passkey's key and a second assertion recovers

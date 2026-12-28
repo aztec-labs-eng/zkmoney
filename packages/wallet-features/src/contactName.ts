@@ -4,7 +4,7 @@ import type { Contact } from "@obsidion/front-core/headless"
 type Named = Pick<Contact, "name" | "tag">
 
 /** The name a user gave a zk.money contact, if any. A contact saves under its tag, and a connect
- *  can save one under its messaging address before the tag resolves; neither is a rename. */
+ *  can save one under its address before the tag resolves; neither is a rename. */
 export function l2ContactLabel(entry: Named): string | undefined {
   const name = entry.name.trim()
   if (!name || !entry.tag || name === entry.tag || /^0x[0-9a-f]+$/i.test(name)) return undefined

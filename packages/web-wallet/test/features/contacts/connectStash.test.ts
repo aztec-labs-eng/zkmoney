@@ -18,7 +18,7 @@ import { fakeTabStash } from "../../support/tabStash"
 /* ----------------------------- fixtures / fakes ---------------------------- */
 
 const UUID = "a1b2c3d4-e5f6-4a7b-89ab-cdef01234567"
-const PEER_XMTP = "0x" + "ab".repeat(20)
+const PEER_OWNER = "0x" + "ab".repeat(20)
 const PEER_L2 = "0x" + "2".repeat(64)
 const OWN_L2 = "0x" + "3".repeat(64)
 
@@ -26,7 +26,7 @@ function packet(overrides: object = {}): string {
   return encodeInline({
     version: "1.0:testnet",
     kind: "handshake",
-    xmtpHandle: PEER_XMTP,
+    bootstrapOwner: PEER_OWNER,
     uuid: UUID,
     l2Address: PEER_L2,
     tag: "alice",
@@ -45,7 +45,7 @@ const previewDeps = (over: object = {}) => ({
   verifyTag: async () => ({
     status: "resolved" as const,
     l2Address: PEER_L2,
-    xmtpAddress: PEER_XMTP,
+    bootstrapOwner: PEER_OWNER,
   }),
   ownTag: "bob",
   ownL2Address: OWN_L2,
@@ -185,46 +185,28 @@ describe("previewConnect", () => {
 
 describe("confirmConnect", () => {
   let contacts: Contact[]
-  let sent: { peer: string; content: object }[]
 
   beforeEach(() => {
     contacts = []
-    sent = []
   })
 
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
   const confirmDeps = (over: object = {}) => ({
     mergeContact: async (entry: Contact) => {
       contacts.push(entry)
       return entry
     },
-    sendConnectBack: async (peer: string, content: object) => {
-      sent.push({ peer: peer.toLowerCase(), content })
-      return { ok: true }
-    },
-    connectBackVersion: 1,
     ...over,
   })
 
-  it("confirm writes the contact and sends the connect-back", async () => {
+  it("confirm writes the contact", async () => {
     const preview = await previewOf(stashToPayload({ hash: `#${packet()}` }))
     const result = await confirmConnect(preview, confirmDeps())
-    await settle()
 
     expect(result).toMatchObject({ kind: "added", navigateId: "alice", pending: false })
     expect(contacts).toHaveLength(1)
-    // The codec re-checksums the EVM address; the send target is the same account.
-    expect(sent).toEqual([{ peer: PEER_XMTP, content: { version: 1, uuid: UUID } }])
   })
 
-  it("confirm stamps the scanner's ownTag onto the connect-back", async () => {
-    const preview = await previewOf(stashToPayload({ hash: `#${packet()}` }))
-    await confirmConnect(preview, confirmDeps({ ownTag: "@Bob" }))
-    await settle()
-    expect(sent).toMatchObject([{ content: { version: 1, uuid: UUID, tag: "bob" } }])
-  })
-
-  it("a failed add reports an error and sends nothing", async () => {
+  it("a failed add reports an error", async () => {
     const preview = await previewOf(stashToPayload({ hash: `#${packet()}` }))
     const result = await confirmConnect(
       preview,
@@ -234,49 +216,18 @@ describe("confirmConnect", () => {
         },
       }),
     )
-    await settle()
     expect(result).toEqual({ kind: "error", code: "contact.unsaved" })
-    expect(sent).toEqual([])
   })
 
-  it("a stored contact under another tag is a conflict: nothing added, nothing sent", async () => {
+  it("a stored contact under another tag is a conflict: nothing added", async () => {
     const preview = await previewOf(stashToPayload({ hash: `#${packet()}` }))
     const existing: Contact = { name: "old-tag", tag: "old-tag", address: PEER_L2, autoAdded: true }
     const result = await confirmConnect(
       preview,
       confirmDeps({ mergeContact: async () => existing }),
     )
-    await settle()
     expect(result).toEqual({ kind: "conflict", contact: existing })
-    expect(sent).toEqual([])
   })
-
-  it.each([
-    [
-      "an undeliverable",
-      async () => ({ ok: false, reason: "recipient-not-reachable" }),
-      /connect-?back undeliverable/i,
-    ],
-    [
-      "a throwing",
-      async () => {
-        throw new Error("network down")
-      },
-      /^\[messaging\.failed\]$/,
-    ],
-  ])(
-    "%s send still reports the contact as added, and is logged",
-    async (_, sendConnectBack, logged) => {
-      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-      const preview = await previewOf(stashToPayload({ hash: `#${packet()}` }))
-      const result = await confirmConnect(preview, confirmDeps({ sendConnectBack }))
-      await settle()
-      expect(result.kind).toBe("added")
-      expect(contacts).toHaveLength(1)
-      expect(warn.mock.calls.some(([msg]) => logged.test(String(msg)))).toBe(true)
-      warn.mockRestore()
-    },
-  )
 
   it("a pending-handshake confirm navigates by the pending row's id", async () => {
     const preview = await previewOf(

@@ -179,7 +179,7 @@ describe("web registry resolution binder", () => {
     const binder = await loadBinder()
     for (let i = 0; i < 3; i++) {
       const r = await binder.resolveTagViaRegistry("alice")
-      expect(r).toMatchObject({ status: "resolved", xmtpAddress: BOOTSTRAP })
+      expect(r).toMatchObject({ status: "resolved", bootstrapOwner: BOOTSTRAP })
     }
     expect(state.manifestFetches).toBe(1)
   }, 30_000)
@@ -263,7 +263,6 @@ describe("web registry resolution binder", () => {
 
     expect(await binder.verifyTag("alice")).toEqual({
       l2Address: L2_ADDRESS,
-      xmtpAddress: BOOTSTRAP,
     })
     expect(await binder.verifyTag("not a valid tag!")).toBeNull()
     expect(await binder.readTagForCommit("not a valid tag!")).toEqual({ status: "notFound" })

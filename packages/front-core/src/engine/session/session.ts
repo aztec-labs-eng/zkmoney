@@ -35,8 +35,6 @@ import { savingsHoldingRef } from "../balances/holdings"
 import { createContacts } from "../contacts/contacts"
 import { createBridgeIns } from "../deposits/bridgeIns"
 import { createSipaDeposits, type SipaDeposit } from "../deposits/sipaDeposits"
-import { createXmtpCursors } from "../messaging/xmtpCursors"
-import { createXmtpInbox } from "../messaging/xmtpInbox"
 import { createMoveStore } from "../moves/moves"
 import type { SavingsMoveTimings } from "../moves/savingsMoveTiming"
 import { createTermsAcceptances } from "../terms/termsAcceptances"
@@ -268,8 +266,6 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const receiveVisits = signIn ? createReceiveVisits() : null
   const payDetails = signIn ? createPayDetails({ db }) : null
   const splits = signIn ? createSplits({ db }) : null
-  const xmtpCursors = signIn ? createXmtpCursors({ db }) : null
-  const xmtpInbox = signIn ? createXmtpInbox({ db }) : null
   const account: AccountService | null =
     signIn && accountRecord
       ? openAccount({
@@ -315,8 +311,6 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     receiveVisits,
     payDetails,
     splits,
-    xmtpCursors,
-    xmtpInbox,
     owedClaims: createOwedClaims({ db }),
     withdrawFunnel: createWithdrawFunnel({ db }),
     burnDurations: createBurnDurations({ db }),
@@ -469,10 +463,6 @@ export function openSession(deps: SessionDeps): Session {
     payDetails: core.payDetails,
     /** The account's split bills; a visitor has none. */
     splits: core.splits,
-    /** The account's inbox cursors; a visitor has none. */
-    xmtpCursors: core.xmtpCursors,
-    /** The account's XMTP inboxes on this device; a visitor has none. */
-    xmtpInbox: core.xmtpInbox,
     /** Link claims' `claimed` events still to send. */
     owedClaims: core.owedClaims,
     /** The withdraw funnel phases already reported. */

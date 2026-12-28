@@ -67,6 +67,24 @@ export default {
       failed: "Deposit address failed",
       busy: "Waiting for your deposit address",
     },
+    // Proposed: a request to a person.
+    "request": {
+      live: "Requesting",
+      failed: "Request not sent",
+      busy: "Waiting for your request to send",
+    },
+    // Proposed: declining a request.
+    "request-decline": {
+      live: "Declining",
+      failed: "Request not declined",
+      busy: "Waiting for your decline to send",
+    },
+    // Proposed: a payer telling the requester they paid another way.
+    "request-report": {
+      live: "Telling them you paid",
+      failed: "They weren't told you paid",
+      busy: "Waiting for your message to send",
+    },
     "request-link": {
       live: "Creating",
       settled: "Request link created",

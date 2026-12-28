@@ -23,8 +23,7 @@ import { derived } from "../../src/engine/store/store"
 /**
  * Sandbox e2e for the on-chain payment-request join: B requests from A (a contact request and a
  * link request), A pays through the RequestPay rail's service leg — `TokenService.sendToken` with
- * the `requestId` option — and B's rows read paid via the `Transfer.meta` reference entry alone. **No XMTP anywhere in
- * this file**: B's ingest is exactly what the receive pipeline writes after verification
+ * the `requestId` option — and B's rows read paid via the `Transfer.meta` reference entry alone. B's ingest is exactly what the receive pipeline writes after verification
  * (`verifyTransferClaims` → `record`), and `resolveRequests` reads the payment from the row.
  * A plain send of the same amount without a `requestId` leaves a pending row untouched.
  *
@@ -42,7 +41,7 @@ const waitUntil = async (pred: () => Promise<boolean> | boolean, timeoutMs = 15_
   return true
 }
 
-describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", () => {
+describe("request fulfilment joins on Transfer.meta (real sandbox)", () => {
   // A = payer (funded), B = requester.
   let alice: BaseAccount
   let bob: BaseAccount
@@ -111,7 +110,7 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
     }
   }
 
-  /** B's receive pipeline after XMTP-independent discovery: verify on-chain, then ingest the row. */
+  /** B's receive pipeline after discovery: verify on-chain, then ingest the row. */
   async function verifyAndIngest(
     sent: { txHash: TxHash; blockNumber: number },
     fromTag: string,

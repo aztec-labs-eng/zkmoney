@@ -23,7 +23,7 @@ const hit = (address = "0xalice"): RegistryTagResolution => ({
   l2Address: address,
   rollupId: "r1",
   sipaStealthPublicKey: { x: 1n, y: 2n },
-  xmtpAddress: "0x00000000000000000000000000000000000000b0",
+  bootstrapOwner: "0x00000000000000000000000000000000000000b0",
 })
 function deferred<T>() {
   let resolve!: (value: T) => void

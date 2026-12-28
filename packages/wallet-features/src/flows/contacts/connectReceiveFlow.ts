@@ -1,10 +1,9 @@
 /**
  * The connect landing's flow: it takes the tab's connect stash once, previews its packet, and adds
  * the contact only on the user's explicit "Add contact" (AE10). The stash is the web's, so it reaches
- * it as a dep, and the connect-back goes out on the account's messaging client.
+ * it as a dep.
  */
 import { toFailure, WalletError, type ErrorCode } from "@obsidion/core/errors"
-import { CONNECT_BACK_VERSION } from "@obsidion/sdk"
 import {
   accountContacts,
   decodeInline,
@@ -29,7 +28,6 @@ import {
   type ConnectReceiveEvent,
   type ConnectReceiveState,
 } from "./connectReceiveTransition"
-import { messagingClient } from "./inbox"
 import { readTagForCommit } from "./registryResolution"
 
 export interface ConnectReceiveDeps {
@@ -47,7 +45,7 @@ export interface ConnectReceiveWeb {
 
 /** The flow's services from the session it runs in. */
 export function connectReceiveFlowDeps(
-  session: Pick<Session, "contacts" | "identity" | "xmtpClient"> & { page: Page },
+  session: Pick<Session, "contacts" | "identity"> & { page: Page },
   web: ConnectReceiveWeb,
 ): ConnectReceiveDeps {
   const own = () => session.identity.get().value
@@ -63,12 +61,6 @@ export function connectReceiveFlowDeps(
     confirm: (preview) =>
       confirmConnect(preview, {
         mergeContact: (entry) => accountContacts(session).mergeContact(entry),
-        // Goes once the client is built; a session that runs no messaging sends none.
-        sendConnectBack: session.xmtpClient
-          ? async (peer, content) => (await messagingClient(session)).sendConnectBack(peer, content)
-          : undefined,
-        connectBackVersion: CONNECT_BACK_VERSION,
-        ownTag: own()?.handle,
       }),
     platform: session.page.platform,
   }

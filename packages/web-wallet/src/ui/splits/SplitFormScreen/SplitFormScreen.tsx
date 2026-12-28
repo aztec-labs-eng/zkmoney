@@ -13,7 +13,7 @@ import {
 import { WalletError } from "@obsidion/core/errors"
 import type { SplitPayer } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { PAYMENT_REQUEST_NOTE_MAX_LEN } from "@obsidion/sdk"
+import { TRANSFER_MEMO_MAX_BYTES } from "@obsidion/sdk"
 import { filterContacts, searchShows } from "@obsidion/wallet-features/contacts/contactsView"
 import { useInlineContactSearch } from "@obsidion/wallet-features/flows/contacts/useInlineContactSearch"
 import {
@@ -68,10 +68,10 @@ export function SplitFormScreen() {
     {
       ownTag,
       saved,
-      opened: ({ index, unsent }: { index: number; unsent: readonly number[] }) =>
+      opened: ({ index }: { index: number }) =>
         navigate(`/splits/${index}`, {
           replace: true,
-          state: { unsent, created: true } satisfies SplitLocationState,
+          state: { created: true } satisfies SplitLocationState,
         }),
     },
     (latest) =>
@@ -499,7 +499,7 @@ export function SplitFormScreen() {
               spellCheck={true}
               className="zkm-field__input"
               aria-label={copy.note}
-              maxLength={PAYMENT_REQUEST_NOTE_MAX_LEN}
+              maxLength={TRANSFER_MEMO_MAX_BYTES}
               placeholder={copy.notePlaceholder}
               value={s.note}
               onChange={(e) => flow.setNote(e.target.value)}

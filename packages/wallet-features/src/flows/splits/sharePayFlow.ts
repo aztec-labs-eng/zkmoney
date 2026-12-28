@@ -18,12 +18,9 @@ import {
   type PaymentRequest,
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
-import { bestEffort } from "@obsidion/core/errors"
 import { actionFailed } from "../../failureCode"
 import type { ProvingOutcome } from "../../operations/provingOutcome"
 import { fireRequestOpened } from "../requestOpened"
-import type { Claim } from "../requests/requestLandingTransition"
-import { reportPaidAnotherWay } from "../requests/requestReports"
 import {
   runContactPay,
   type ContactSession,
@@ -31,14 +28,7 @@ import {
   type WalletAsset,
 } from "../contacts/contactPay"
 import type { ContactPayArgs } from "../contacts/contactPayFlow"
-import {
-  sharePayTransition,
-  shareRemindTransition,
-  type SharePay,
-  type SharePayEvent,
-  type ShareRemind,
-  type ShareRemindEvent,
-} from "./sharePayTransition"
+import { sharePayTransition, type SharePay, type SharePayEvent } from "./sharePayTransition"
 
 export interface SharePayDeps {
   /**
@@ -52,11 +42,6 @@ export interface SharePayDeps {
     args: Extract<ContactPayArgs, { mode: "send" }>,
     onStage: (stage: PayStage) => void,
   ): Promise<{ txHash?: string; contactUnsaved?: boolean }>
-  /**
-   * Tells the requester again that the payer paid `share` by their way `method`, keeps the claim on
-   * this device, and returns when it was said.
-   */
-  sayPaid(share: PayableShare, method: number, signal: AbortSignal): Promise<number>
   /** The wallet token's logo, which a send's row keeps. */
   walletAsset: WalletAsset
   /** Where the flow's events and errors go, and how it tells a closed passkey prompt. */
@@ -70,14 +55,6 @@ export function sharePayFlowDeps(session: ContactSession, walletAsset: WalletAss
     ready: (signal) => accountKitOf(session, signal),
     self: () => session.identity.get().value?.handle,
     pay: (args, onStage) => runContactPay({ ...args, session }, onStage),
-    async sayPaid(share, method, signal) {
-      const { wallet } = await accountKitOf(session, signal)
-      const report = { requestId: share.id, requesterTag: share.contactTag }
-      await reportPaidAnotherWay(session.page, { ...report, networkId: wallet.networkId }, method)
-      const at = session.page.now()
-      await bestEffort("unknown", session.page.paidClaims.save({ requestId: share.id, method, at }))
-      return at
-    },
     walletAsset,
     platform: session.page.platform,
     clock: session.page,
@@ -103,8 +80,6 @@ export interface SharePayInputs {
   share: PayableShare
   /** Set for a share opened from its split's link. */
   link?: ShareLink
-  /** This device said the payer paid it another way: the sheet opens on its paid page. */
-  claim?: Claim
   /** Paying adds the requester to the contacts, as the sheet or the request before it says. */
   savesRequester?: boolean
   outcome: ProvingOutcome
@@ -122,14 +97,6 @@ export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInput
   const { telemetry, errors, passkey } = deps.platform
   const state = memoryStore<SharePay>({ phase: "idle" })
   const dispatch = (event: SharePayEvent) => state.set(sharePayTransition(state.get(), event))
-  const claimed = latest().claim
-  const reminder = memoryStore<ShareRemind | undefined>(
-    claimed && { at: claimed.at, report: { kind: "idle" } },
-  )
-  const remindWith = (event: ShareRemindEvent) => {
-    const now = reminder.get()
-    if (now) reminder.set(shareRemindTransition(now, event))
-  }
   let shown: AbortSignal | undefined
   let opened = false
   /** Honored only before proving starts; the sponsored rail can't abort a proof. */
@@ -137,19 +104,6 @@ export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInput
 
   return {
     state: state.readonly,
-    /** Set for a share this device said was paid another way. */
-    reminder: reminder.readonly,
-    /** Says again that the payer paid another way, for a requester who hasn't confirmed it. */
-    remind() {
-      const { share, claim } = latest()
-      const signal = shown
-      if (!claim || !signal || reminder.get()?.report.kind === "sending") return
-      remindWith({ type: "reminding" })
-      void deps.sayPaid(share, claim.method, signal).then(
-        (at) => !signal.aborted && remindWith({ type: "reminded", at }),
-        (error: unknown) => !signal.aborted && remindWith({ type: "remindFailed", error }),
-      )
-    },
     start(signal: AbortSignal) {
       shown = signal
       if (opened) return

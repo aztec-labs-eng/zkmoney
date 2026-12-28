@@ -57,8 +57,6 @@ export default {
   payPrivately: "Pay privately next time",
   /** The paid page's note while the requester hasn't confirmed the payment. Proposed copy. */
   waitingConfirm: "Waiting for @{tag} to confirm",
-  /** In the waiting note: says the paid claim again, an hour after the last time. Proposed copy. */
-  remind: "Remind",
   /** The paid page's card: a private payment as the people outside it see it. */
   from: "From",
   to: "To",

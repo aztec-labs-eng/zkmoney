@@ -10,7 +10,7 @@ import {
   bridgeInTracker,
   createRequests,
   selectContactDirectory,
-  createXmtpCatchUp,
+  requestScan,
   backupAddEndingReports,
   claimReversalReports,
   reorgReports,
@@ -162,8 +162,8 @@ import { executorReleases } from "./withdraw/swapRecovery"
 import { moveReports } from "./savings/moveReports"
 import { backupReports } from "./backupPasskey/backupReports"
 import { walletOpenedReport } from "./identity/walletOpenedReport"
-import { createContactsByL2 } from "./contacts/inboxPorts"
-import { openMessaging, type MessagingPort } from "./contacts/inbox"
+import { admitsRequester, createContactsByL2 } from "./contacts/contactPorts"
+import { requestDeclines, transferPeople } from "./contacts/requestPosts"
 import type { PageChain, PageLoaders, PageReads, PageReadsConfig } from "./pageChain"
 import { linkVoucherUses } from "./paylink/paylinkExit"
 import { sessionInvite, type Invite } from "./invite/loadInvite"
@@ -417,8 +417,8 @@ export interface FrontPorts {
    * group needs it.
    */
   markWalletOpened?: Parameters<typeof walletOpenedReport>[0]["markWalletOpened"]
-  /** The account's XMTP client, which only a front that can build it runs; no messaging when missing. */
-  messaging?: MessagingPort
+  /** Whether people the user hasn't added may ask them for funds; they may when missing. */
+  allowNonContactRequests?: () => boolean
   /**
    * Reads the published list of fixed bug reports on the page's network. The `notifications` group
    * needs it.
@@ -494,28 +494,6 @@ export function sessionFront(
     return built
   }
   const signedIn = signIn ? open() : undefined
-  /** Where the account's inbox stands in its catch-up: "idle" while none runs. */
-  const xmtpCatchUp = createXmtpCatchUp()
-  /** The account's XMTP client and its inbox, while the page shows and once the first balance is read. */
-  const messaging =
-    front.messaging && signedIn && account && contacts && core.xmtpCursors && core.xmtpInbox
-      ? openMessaging(front.messaging, {
-          account,
-          wallet,
-          when: derived(
-            [deps.visible, milestones.passed({ firstBalance: true })],
-            (shown, read) => shown && read,
-          ),
-          xmtpCatchUp,
-          xmtpInbox: core.xmtpInbox,
-          identity: core.identity,
-          contacts,
-          xmtpCursors: core.xmtpCursors,
-          requests: signedIn.requests,
-          verifyTag: (tag) => verifyTag(page, tag),
-          now: page.now,
-        })
-      : null
   const metadataRecordState =
     account &&
     metadataRecordStates(page.query, account, (own) =>
@@ -1037,7 +1015,6 @@ export function sessionFront(
     network: page.config.network,
     requests: signedIn.requests,
     sipaAddresses,
-    xmtpClient: messaging?.client ?? null,
   }
   const tasks: Listed[] = [
     ...tagged("bridgeIn", [bridgeIns.tracker, bridgeIns.rebuild]),
@@ -1062,6 +1039,26 @@ export function sessionFront(
           ]
         : []),
       ...(requesting ? [...payDetailsPublish(requesting), ...splitTasks(requesting)] : []),
+      ...(signedIn && account && token && contacts
+        ? [
+            requestDeclines({ operations, requests: signedIn.requests }),
+            requestScan({
+              wallet,
+              account,
+              contractService,
+              token,
+              db,
+              requests: signedIn.requests,
+              secretKey: () => page.auth.getSecretKey(),
+              tag: () => core.identity.get().value?.handle,
+              counterparties: () => transferPeople(session),
+              addressOf: async (tag) => (await verifyTag(page, tag))?.l2Address ?? null,
+              admits: (tag) =>
+                admitsRequester(contacts, front.allowNonContactRequests?.() ?? true, tag),
+              now: page.now,
+            }),
+          ]
+        : []),
     ]),
     ...tagged("backupRotation", rotation ? [rotation.work.task] : []),
     ...tagged("reorg", [
@@ -1075,7 +1072,6 @@ export function sessionFront(
       }),
     ]),
     ...tagged("operations", [operationTasks.settle, operationTasks.interruptedSweep]),
-    ...tagged("contacts", messaging ? messaging.tasks : []),
     ...(work?.tasks ?? []),
   ]
   const fasterOffer = page.loaders?.fasterOffer
@@ -1145,8 +1141,6 @@ export function sessionFront(
     },
     parts: {
       holdBroadcast,
-      xmtpClient: messaging?.client ?? null,
-      xmtpCatchUp: xmtpCatchUp.readonly,
       ...registration.parts,
       /** Why the account cannot ride the sponsored rail yet; undefined until the first read. */
       railPending,
@@ -1290,7 +1284,6 @@ export function sessionFront(
       rotation?.work.deps.close()
       registration.close()
       sipaDiscovery.close()
-      messaging?.client.close()
     },
   }
 }

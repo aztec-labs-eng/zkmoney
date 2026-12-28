@@ -6,11 +6,15 @@ import { fmtNodes } from "../../../lib/fmt"
 import { Modal } from "../../parts/Modal"
 import styles from "./ConfirmShareModal.module.css"
 
-/** Did a payment made another way arrive? Yes marks the share paid and tells everyone with the link. */
+/**
+ * Did a payment made another way arrive? Yes marks the share paid and tells everyone with the link.
+ * With `unreported`, its payer said nothing, and the requester marks it paid on their own word.
+ */
 export function ConfirmShareModal({
   name,
   amount,
   method,
+  unreported = false,
   busy,
   failure,
   onConfirm,
@@ -20,13 +24,14 @@ export function ConfirmShareModal({
   amount: string
   /** The way the payer said they paid with, while it is still saved. */
   method?: PayMethod
+  unreported?: boolean
   busy: boolean
   /** Why the last confirm failed, in words. */
   failure?: string
   onConfirm: () => void
   onClose: () => void
 }) {
-  const title = copy.confirmTitle
+  const title = unreported ? copy.markTitle : copy.confirmTitle
   const sent = <b>{amount}</b>
   return (
     <Modal variant="bare" label={title} onClose={onClose}>
@@ -36,7 +41,9 @@ export function ConfirmShareModal({
       </div>
       <div className={styles.body}>
         <p className={styles.text}>
-          {!method
+          {unreported
+            ? fmtNodes(copy.markBody, { amount: sent })
+            : !method
             ? fmtNodes(copy.confirmBodyAnotherWay, { name, amount: sent })
             : method.kind === "bank"
             ? fmtNodes(copy.confirmBody, { name, amount: sent, method: payWayInline(method) })
@@ -57,7 +64,11 @@ export function ConfirmShareModal({
             isDisabled={busy}
             onClick={onClose}
           />
-          <PrimaryGradientButton title={copy.yesArrived} isLoading={busy} onClick={onConfirm} />
+          <PrimaryGradientButton
+            title={unreported ? copy.markPaid : copy.yesArrived}
+            isLoading={busy}
+            onClick={onConfirm}
+          />
         </div>
       </div>
     </Modal>

@@ -111,7 +111,7 @@ describe("resolveTagViaRegistry manifest sourcing", () => {
     const result = await resolveTagViaRegistry("alice", { ...baseOpts(), tuple: TUPLE })
 
     expect(fetchSpy).not.toHaveBeenCalled()
-    expect(result).toMatchObject({ status: "resolved", xmtpAddress: BOOTSTRAP })
+    expect(result).toMatchObject({ status: "resolved", bootstrapOwner: BOOTSTRAP })
   })
 
   it("without a tuple the pinned manifest is fetched", async () => {
@@ -122,7 +122,7 @@ describe("resolveTagViaRegistry manifest sourcing", () => {
 
     expect(fetchSpy).toHaveBeenCalledTimes(1)
     expect(fetchSpy).toHaveBeenCalledWith(MANIFEST_URL)
-    expect(result).toMatchObject({ status: "resolved", xmtpAddress: BOOTSTRAP })
+    expect(result).toMatchObject({ status: "resolved", bootstrapOwner: BOOTSTRAP })
   })
 })
 
@@ -156,7 +156,7 @@ describe("resolveTagViaRegistry with a portal pin", () => {
       publicClient: stubClient(seen),
     })
 
-    expect(result).toMatchObject({ status: "resolved", xmtpAddress: BOOTSTRAP })
+    expect(result).toMatchObject({ status: "resolved", bootstrapOwner: BOOTSTRAP })
     expect(seen).toContain(TUPLE.registry)
     expect(seen).not.toContain(OTHER_REGISTRY)
   })

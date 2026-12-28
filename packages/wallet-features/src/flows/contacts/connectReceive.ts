@@ -1,8 +1,8 @@
 /**
  * /connect receive orchestration: the inbound `/connect#<packet>` fragment is stashed for the tab
  * at the app shell BEFORE any gate redirect can drop it, then replayed post-unlock
- * as a two-phase flow — `previewConnect` decodes and verifies only; the contact write and the
- * connect-back queue happen in `confirmConnect`, after the user's explicit confirmation (AE10).
+ * as a two-phase flow — `previewConnect` decodes and verifies only; the contact write
+ * happens in `confirmConnect`, after the user's explicit confirmation (AE10).
  * The fragment is the whole identity: the sharer's tag is inside the packet, not the URL.
  */
 import type { ErrorCode } from "@obsidion/core/errors"
@@ -81,26 +81,15 @@ export type ConnectConfirmResult =
 
 export interface ConnectConfirmDeps {
   mergeContact: (entry: Contact) => Promise<Contact>
-  /** Over the account's client. Absent in a session that runs no messaging: no connect-back goes. */
-  sendConnectBack?: (
-    peerXmtp: string,
-    content: { version: number; uuid: string; tag?: string },
-  ) => Promise<{ ok: boolean; reason?: string }>
-  connectBackVersion: number
-  /** Scanner's own tag, stamped onto the connect-back when valid. */
-  ownTag?: string
 }
 
-/** Write side, run only on the user's explicit "Add contact". A failed send never blocks the add. */
+/** Write side, run only on the user's explicit "Add contact". */
 export async function confirmConnect(
   preview: ConnectPreview,
   deps: ConnectConfirmDeps,
 ): Promise<ConnectConfirmResult> {
   const result = await commitQRHandshake(preview, {
     mergeContact: deps.mergeContact,
-    connectBackVersion: deps.connectBackVersion,
-    ownTag: deps.ownTag,
-    sendConnectBack: deps.sendConnectBack,
     log: console.warn,
   })
   if (result.kind === "error" || result.kind === "conflict") return result

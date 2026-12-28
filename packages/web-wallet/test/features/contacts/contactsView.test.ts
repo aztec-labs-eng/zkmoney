@@ -227,7 +227,7 @@ describe("renamed zk.money contacts", () => {
     expect(l2ContactHeader(l2("Harry"))).toEqual({ title: "Harry", subtitle: "@harry.zk.money" })
   })
 
-  it("reads the tag, a blank name, or a messaging address as no rename", () => {
+  it("reads the tag, a blank name, or an address as no rename", () => {
     for (const name of ["harry", " harry ", "  ", "0x" + "c".repeat(40)]) {
       expect(l2ContactLabel(l2(name))).toBeUndefined()
       expect(l2ContactHeader(l2(name))).toEqual({ title: "@harry", subtitle: ".zk.money" })
@@ -243,7 +243,7 @@ describe("freshResolutionConfirms", () => {
       l2Address,
       rollupId: "r1",
       sipaStealthPublicKey: { x: 1n, y: 2n },
-      xmtpAddress: "0x00000000000000000000000000000000000000b0",
+      bootstrapOwner: "0x00000000000000000000000000000000000000b0",
     } as const)
 
   const cached = { tag: "alice", status: "found", address: "0xabc" } as const

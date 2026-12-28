@@ -72,7 +72,6 @@
     "@oxide/oxide-client": "workspace:*",
     "@oxide/oxide-lib": "workspace:*",
     "@shield-labs/utils": "0.1.0",
-    "@xmtp/content-type-primitives": "^2.0.2",
     "@zkpassport/poseidon2": "0.6.2",
     "buffer": "^6.0.3",
     "cbor-x": "^1.6.4",
@@ -110,7 +109,6 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^18.19.83",
     "@vitest/coverage-v8": "4.1.12",
-    "@xmtp/node-sdk": "^4.5.0",
     "eslint": "^9.36.0",
     "jsonwebtoken": "^9.0.2",
     "tsx": "^4.21.0"

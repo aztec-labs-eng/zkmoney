@@ -92,9 +92,9 @@ Keep `core`, `contracts`, `sdk`, `config-client` and `passkey-web` (its tests tr
 - **The engine, in `front-core`.** No React, no DOM, no copy, no display formatting.
   - Contents: storage kernel, store primitive, task runtime, error codes, generation registry, session, and every domain pipeline.
   - It runs and is tested in plain node.
-  - It is consumed by `wallet-features`, `web-wallet`, `cli/xmtp-bot` and the CI graph node.
+  - It is consumed by `wallet-features`, `web-wallet` and the CI graph node.
 - **The features, in `wallet-features`.** Each feature's screen flows, view-model selectors, hooks, copy files and tasks, which the web wallet and the mobile app share: whatever combines the engine's building blocks, however many features use it. It is `.ts` only and is tested in plain node too.
-- **`web-wallet`.** Platform adapters (OPFS, WebAuthn, XMTP client) and React views. Nothing else.
+- **`web-wallet`.** Platform adapters (OPFS, WebAuthn) and React views. Nothing else.
 
 This turns the layer rule from "shared front-end library" (which nothing shares) into "engine, features and views". That split is what lets ~90% of tests run without jsdom.
 
@@ -148,7 +148,7 @@ Where the v6 branch stands against this model:
 
 ### 4.3 Persistence
 
-- **A platform implements one interface, `DatabaseBackend`:** `get`, `getMany`, `range(prefix, { after, before, limit, reverse })` in key order, and an all-or-nothing `apply(ops)`. `memoryBackend` serves tests, `opfsBackend` the web over the wallet database's OPFS sqlite map, `fileBackend` the xmtp bot, and later SQLite on mobile. One contract suite in front-core (`test/engine/backendContract.ts`) runs against every backend.
+- **A platform implements one interface, `DatabaseBackend`:** `get`, `getMany`, `range(prefix, { after, before, limit, reverse })` in key order, and an all-or-nothing `apply(ops)`. `memoryBackend` serves tests, `opfsBackend` the web over the wallet database's OPFS sqlite map, and later SQLite on mobile. One contract suite in front-core (`test/engine/backendContract.ts`) runs against every backend.
 - **`openDatabase(backend)` gives the `Database`, once per page:** committed reads, `scoped(prefix)`, and one serialized writer, `db.write(async (w) => …)`. Inside a write, `w.get` sees committed state plus that write's staged changes. The staged changes commit as one transaction when the function resolves, and nothing commits if it throws. The wallet runs in one tab, so there is no optimistic concurrency.
 - **Writes that form one fact commit together.** A store write takes an optional `w`: a fact that spans stores opens one `db.write` and passes `w` to each. There is no transaction manager.
 - **A persistent store keeps one key per record** (`acct/‹store›/‹id›` under the account's prefix) and one per index entry (`acct/‹store›.i/‹index›/‹value›/‹id›`, time values zero-padded). Its schema version is `acct/meta/‹store›`. There are no whole-collection blobs.
@@ -310,7 +310,7 @@ after: { firstBalance: true, depositsReplayed: { whenCatchingUp: 0 } },
 session.wake(session.tasks.withdrawalTracker)  // a flow's burn is mined; joins a run in flight
 ```
 
-- **The tasks:** transfer scan, SIPA observe, resolver payments, withdrawal tracker, reorg, operations settle, broadcast ledger, paylink rescan, the registration tasks (detection, rederive, heal, refund reconcile, entry and sponsored-rail readiness), migration probe, savings, XMTP inbox, XMTP device sync, and others.
+- **The tasks:** transfer scan, SIPA observe, resolver payments, withdrawal tracker, reorg, operations settle, broadcast ledger, paylink rescan, the registration tasks (detection, rederive, heal, refund reconcile, entry and sponsored-rail readiness), migration probe, savings, request scan, and others.
 - **The registration rederive derives, then seeds.** It derives every address the account's tag could have used and seeds each into the SIPA deposit store. The SIPA pass then watches them at no extra cost per address.
 - **The sweep fee and the registration schedule are lazy session resources.** A screen starts them, and a failed read retries on the resource's backoff.
 - **No `*Mount` components.** `openSession` starts the session's runtime. A visitor's session runs the tasks that need no account, such as the withdrawal tracker and the reorg pass.
@@ -338,7 +338,7 @@ session.wake(session.tasks.withdrawalTracker)  // a flow's burn is mined; joins 
 
 | Milestone | Reached when | Waiting for it | Bound |
 |---|---|---|---|
-| `firstBalance` | first balance read | SIPA pass, Savings lookup, broadcasts, reorg sync, XMTP, migration probe | scan catch-up |
+| `firstBalance` | first balance read | SIPA pass, Savings lookup, broadcasts, reorg sync, request scan, migration probe | scan catch-up |
 | `depositsReplayed` | first clean SIPA pass | paylink rescan, registration rederive; Savings moves and withdrawal rescan unless catching up | 60 s |
 | `movesReplayed` | a catching-up device's Savings moves settled; at `firstBalance` otherwise | paylink rescan, registration rederive | 60 s |
 | `oldVersionsRead` | what old versions hold was read | the sync indicator | 180 s after `firstBalance` |

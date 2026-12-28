@@ -3,7 +3,7 @@ import { fmt } from "../fmt"
 import copy from "./SplitScreen/SplitScreen.copy"
 
 export interface ShareWords {
-  status: "paid" | "paidOutside" | "claimed" | "owed"
+  status: "paid" | "paidOutside" | "claimed" | "declined" | "owed"
   via?: "zkMoney" | "wallet"
   /** The payer's @tag, without the @. */
   tag?: string
@@ -12,8 +12,6 @@ export interface ShareWords {
   amount: string
   /** The way the payer said they paid with, while it is still saved. */
   method?: { name: string; inline: string }
-  /** The share's request didn't reach its payer's wallet. */
-  unsent?: boolean
   /** The page names the amount elsewhere, as an even split does, so the line leaves it out. */
   even: boolean
 }
@@ -21,9 +19,9 @@ export interface ShareWords {
 const joined = (first: string | undefined, second: string | undefined) =>
   first && second ? fmt(copy.line, { first, second }) : first ?? second
 
-/** The line under a share's title: how it was paid, how its payer says they paid, or who owes it. */
+/** The line under a share's title: how it was paid, how its payer says they paid, or who owes or declined it. */
 export function shareLine(share: ShareWords): string | undefined {
-  const { status, via, at, amount, method, unsent, even } = share
+  const { status, via, at, amount, method, even } = share
   const tag = share.tag ? fmt(copy.tag, { tag: share.tag }) : undefined
   switch (status) {
     case "paidOutside":
@@ -35,8 +33,10 @@ export function shareLine(share: ShareWords): string | undefined {
       return even
         ? fmt(copy.saysPaid, { method: method.inline })
         : fmt(copy.saysPaidAmount, { amount, method: method.inline })
+    case "declined":
+      return joined(tag, copy.declined)
     case "owed":
-      return unsent ? copy.notSent : joined(tag, copy.hasntPaid)
+      return joined(tag, copy.hasntPaid)
   }
 }
 

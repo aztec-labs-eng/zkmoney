@@ -1,7 +1,7 @@
 /**
  * Unit tests for `deriveKeyFromSecret` — the single source of truth for
  * poseidon2 domain-separated key derivation shared by the
- * `AlphaAuthService.getDerivedKey` implementations and the XMTP DB-key path.
+ * `AlphaAuthService.getDerivedKey` implementations.
  *
  * Mocks `@aztec-labs/foundation/crypto/poseidon` (bb.js/Barretenberg is unreliable under
  * jsdom/vitest) with a deterministic fake; real `Fr` is used because only the
@@ -51,37 +51,37 @@ describe("deriveKeyFromSecret", () => {
   })
 
   it("returns a 32-byte Uint8Array for a known domain", async () => {
-    const key = await deriveKeyFromSecret(new Fr(1234n), "xmtp-store")
+    const key = await deriveKeyFromSecret(new Fr(1234n), "pending-store")
     expect(key).toBeInstanceOf(Uint8Array)
     expect(key.length).toBe(32)
   })
 
-  it("threads the domain's separator into the hash (xmtp-store)", async () => {
-    const key = await deriveKeyFromSecret(new Fr(1234n), "xmtp-store")
+  it("threads the domain's separator into the hash (pending-store)", async () => {
+    const key = await deriveKeyFromSecret(new Fr(1234n), "pending-store")
     // Under the fake, byte 0 == separator & 0xff.
-    expect(key[0]).toBe(DOMAIN_SEPARATORS["xmtp-store"]! & 0xff)
+    expect(key[0]).toBe(DOMAIN_SEPARATORS["pending-store"]! & 0xff)
     const [inputs, sep] = vi.mocked(poseidon2HashWithSeparator).mock.calls[0]!
-    expect(sep).toBe(DOMAIN_SEPARATORS["xmtp-store"])
+    expect(sep).toBe(DOMAIN_SEPARATORS["pending-store"])
     expect((inputs[0] as Fr).toString()).toBe(new Fr(1234n).toString())
   })
 
   it("is deterministic — same secret + domain yields identical bytes", async () => {
-    const a = await deriveKeyFromSecret(new Fr(42n), "xmtp-store")
-    const b = await deriveKeyFromSecret(new Fr(42n), "xmtp-store")
+    const a = await deriveKeyFromSecret(new Fr(42n), "pending-store")
+    const b = await deriveKeyFromSecret(new Fr(42n), "pending-store")
     expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true)
   })
 
-  it("separates domains — xmtp-store and pending-store derive different keys", async () => {
+  it("separates domains — pending-store and zkjwt-store derive different keys", async () => {
     const secret = new Fr(7n)
-    const xmtp = await deriveKeyFromSecret(secret, "xmtp-store")
     const pending = await deriveKeyFromSecret(secret, "pending-store")
-    expect(Buffer.from(xmtp).equals(Buffer.from(pending))).toBe(false)
-    expect(xmtp[0]).not.toBe(pending[0])
+    const zkjwt = await deriveKeyFromSecret(secret, "zkjwt-store")
+    expect(Buffer.from(pending).equals(Buffer.from(zkjwt))).toBe(false)
+    expect(pending[0]).not.toBe(zkjwt[0])
   })
 
   it("separates secrets — different secrets derive different keys", async () => {
-    const k1 = await deriveKeyFromSecret(new Fr(1n), "xmtp-store")
-    const k2 = await deriveKeyFromSecret(new Fr(2n), "xmtp-store")
+    const k1 = await deriveKeyFromSecret(new Fr(1n), "pending-store")
+    const k2 = await deriveKeyFromSecret(new Fr(2n), "pending-store")
     expect(Buffer.from(k1).equals(Buffer.from(k2))).toBe(false)
   })
 
@@ -98,7 +98,7 @@ describe("deriveKeyFromSecret", () => {
     vi.mocked(poseidon2HashWithSeparator).mockImplementationOnce(
       async () => ({ toBuffer: () => Buffer.alloc(31) } as never),
     )
-    await expect(deriveKeyFromSecret(new Fr(1n), "xmtp-store")).rejects.toMatchObject({
+    await expect(deriveKeyFromSecret(new Fr(1n), "pending-store")).rejects.toMatchObject({
       code: "invariant",
       // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
       detail: expect.stringMatching(/must be 32 bytes/),

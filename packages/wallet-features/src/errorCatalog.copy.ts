@@ -61,7 +61,6 @@ export default {
   "contact.unavailable": "We couldn't look up this contact. Try again.",
   "contact.unregistered": "@{tag} is no longer registered",
   "contact.requestMismatch": "@{tag} no longer matches this request, so the payment was cancelled.",
-  "contact.cannotReceive": "This contact can't receive requests yet",
   "contact.unsaved": "This contact wasn't saved. Try again.",
   "contact.changed": "Contact details changed. Check the result and try again.",
   "contact.unverified": "Couldn't verify this contact. Try adding it again.",
@@ -75,9 +74,6 @@ export default {
   "share.linkUncopied": "Couldn't copy the link. Nothing was shared. Tap Share to try again.",
   "request.invalidAmount": "Enter a valid amount",
   "receive.cardUnsaved": "Couldn't save your printable code. Try again.",
-  "messaging.unsupported": "Messaging isn't supported in this browser. Contacts still work.",
-  "messaging.failed":
-    "Requests are paused because we couldn't connect. We'll keep trying, and you can still send and receive money.",
   "passkey.unasked": "That's not the passkey this browser asked for. Try again with the right one.",
   "passkey.tabWedged":
     "Your browser is still holding an earlier passkey request. Close any open passkey dialog, reload this page, and try again.",

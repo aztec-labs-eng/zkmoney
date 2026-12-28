@@ -84,7 +84,7 @@ it("counts the paid shares and what they add up to", () => {
     owed: 166n * USD,
     paid: 100n * USD,
     even: false,
-    openAmounts: [11n * USD],
+    open: [{ share: 5, amount: 11n * USD }],
     everyonePaid: false,
   })
 })
@@ -113,6 +113,19 @@ it("puts a share its payer says is paid first among those owing, with the way th
   ])
 })
 
+it("shows a declined share as declined, and still to pay", () => {
+  const requests = [
+    ...sources.requests.filter((r) => r.id !== "r1"),
+    request(1, { status: "declined" }),
+  ]
+  const view = splitPageView(record, { ...sources, requests })
+  expect(view.owing.map((row) => [row.share, row.status])).toEqual([
+    [2, "claimed"],
+    [1, "declined"],
+  ])
+  expect(view.everyonePaid).toBe(false)
+})
+
 it("lists an open place its payer says is paid among those owing, out of the open places", () => {
   const requests = [
     ...sources.requests.filter((r) => r.id !== "r5"),
@@ -124,7 +137,30 @@ it("lists an open place its payer says is paid among those owing, out of the ope
     [5, "claimed", { open: true }],
     [1, "owed", { tag: "bo" }],
   ])
-  expect(view.openAmounts).toEqual([])
+  expect(view.open).toEqual([])
+})
+
+it("lets the requester mark any share still owed, an open place in an even split included", () => {
+  const markable = (of: SplitRecord, requests: readonly PaymentRequest[]) => {
+    const { owing, open, paidRows } = splitPageView(of, { ...sources, requests })
+    return [...owing, ...open, ...paidRows].flatMap((r) => (r.markable ? [r.share] : [])).sort()
+  }
+  // Tagged share 1, claimed share 2 and open share 5. The rest are paid.
+  expect(markable(record, sources.requests)).toEqual([1, 2, 5])
+
+  const even = { ...record, shares: record.shares.map((s) => ({ ...s, amountAtomic: USD })) }
+  const owed = record.shares.map((_, i) => request(i))
+  expect(splitPageView(even, { ...sources, requests: owed })).toMatchObject({
+    even: true,
+    open: [{ share: 4 }, { share: 5 }],
+  })
+  expect(markable(even, owed)).toEqual([0, 1, 2, 3, 4, 5])
+
+  const declined = owed.map((r, i) => (i === 1 ? { ...r, status: "declined" as const } : r))
+  expect(markable(even, declined)).toEqual([0, 2, 3, 4, 5])
+  expect(markable({ ...even, cancelled: true }, owed)).toEqual([])
+  // Nothing to change until a new device has the share's request.
+  expect(markable(even, [])).toEqual([])
 })
 
 it("reads a share with no request yet as the split records it", () => {

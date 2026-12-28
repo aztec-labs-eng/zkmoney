@@ -236,7 +236,7 @@ it("shows a contact as sending at once while the Services build, and requests on
   build.built()
   await requesting
 
-  expect(requested).toEqual([{ tag: "alice", requesterTag: "river", amountDisplay: "5" }])
+  expect(requested).toEqual([{ tag: "alice", amountDisplay: "5" }])
   expect(events).toEqual([
     {
       name: "request_created",
@@ -271,11 +271,11 @@ it("leaves a contact not sending when the build fails, with the build's code as 
   await vi.advanceTimersByTimeAsync(800)
 
   const requesting = flow.requestContact("alice")
-  build.failed(new WalletError("messaging.failed", "client build failed"))
+  build.failed(new WalletError("wallet.notReady", "client build failed"))
   await requesting
 
   expect(shown().sending).toBeUndefined()
-  expect(shown().requestFailure).toMatchObject({ code: "messaging.failed" })
+  expect(shown().requestFailure).toMatchObject({ code: "wallet.notReady" })
   expect(requested).toEqual([])
   expect(requestsOpened()).toBe(0)
   expect(shown().code).toMatchObject({ amountAtomic: codeAmount(5) })

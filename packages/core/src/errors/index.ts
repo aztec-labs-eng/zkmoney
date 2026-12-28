@@ -101,7 +101,6 @@ export type ErrorCode =
   /** The tag's account is still on a retired rollup, so a payment would not reach it. */
   | "contact.notUpgraded"
   | "contact.requestMismatch"
-  | "contact.cannotReceive"
   /** The contact's tag is still on a retired rollup, so nothing reaches them yet; `data.tag` names it. */
   | "contact.notUpgraded"
   /** Another contact holds the address, tag, email or wallet. */
@@ -123,7 +122,7 @@ export type ErrorCode =
   | "connect.tagMismatch"
   /** A connect landing's preview failed to read its code. */
   | "connect.unreadable"
-  /** The registry read of a connect's tag failed, so nothing was added and nothing was sent. */
+  /** The registry read of a connect's tag failed, so nothing was added. */
   | "connect.unchecked"
   | "request.undelivered"
   /** A decline failed to read or write the request, so it is still open. */
@@ -152,8 +151,6 @@ export type ErrorCode =
   | "amount.belowUnit"
   /** The printed card did not draw to an image; `detail` says which step. */
   | "receive.cardUnrendered"
-  | "messaging.unsupported"
-  | "messaging.failed"
   | "passkey.unasked"
   /**
    * A passkey's answer does not parse, lacks a field the account's verifier needs, or has the wrong

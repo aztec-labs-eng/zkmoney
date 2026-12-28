@@ -106,7 +106,6 @@ describe("profile mode", () => {
     expect(result.config.nodeUrl).toBe("http://profile-node.test")
     expect(result.config.l1RpcUrl).toBe("http://profile-l1.test")
     expect(result.config.accountServiceUrl).toBe("http://profile-account.test")
-    expect(result.config.xmtpEnv).toBe("local")
     expect(result.config.sourceRollupIssues).toEqual([])
 
     expect(result.contractServiceOptions.source).toBe("profile")
@@ -202,13 +201,12 @@ describe("profile mode", () => {
     expect(config.assets.map((asset) => asset.symbol)).toEqual(["DAI", "sUSDS"])
   })
 
-  it("build overrides win for RPCs, while the profile owns XMTP and account service", async () => {
+  it("build overrides win for RPCs, while the profile owns the account service", async () => {
     const result = await boot(
       {
         ...PROFILE_ENV,
         VITE_NODE_URL: "http://env-node.test",
         VITE_L1_RPC_URL: "http://env-l1.test",
-        VITE_XMTP_ENV: "production",
       },
       serve(sandboxProfile()),
     )
@@ -216,7 +214,6 @@ describe("profile mode", () => {
     expect(result.config.nodeUrl).toBe("http://env-node.test")
     expect(result.config.l1RpcUrl).toBe("http://env-l1.test")
     expect(result.config.accountServiceUrl).toBe("http://profile-account.test")
-    expect(result.config.xmtpEnv).toBe("local")
   })
 
   it("routes only the browser-restricted local account-service port through the proxy", async () => {
