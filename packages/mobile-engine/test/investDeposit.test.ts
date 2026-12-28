@@ -1,13 +1,37 @@
-import { memoryStore, type DepositTokens, type SpotAsset } from "@obsidion/front-core/headless"
-import { afterEach, expect, it, vi } from "vitest"
-import { decodeFunctionData, encodeFunctionResult, parseAbi, type Address, type Hex } from "viem"
+import {
+  createSipaDeposits,
+  memoryBackend,
+  memoryStore,
+  openDatabase,
+  type DepositTokens,
+  type SipaDepositEvent,
+  type SipaDepositFields,
+  type SpotAsset,
+} from "@obsidion/front-core/headless"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  decodeFunctionData,
+  encodeFunctionResult,
+  getAddress,
+  parseAbi,
+  type Address,
+  type Hex,
+} from "viem"
 import { foundry } from "viem/chains"
 import { openInvestDeposits } from "../src/app/investDeposit"
 
 const address = (byte: string) => `0x${byte.repeat(20)}` as Address
+const NOW = Date.parse("2026-12-28T17:00:00Z")
+const ME: Hex = `0x${"a1".repeat(32)}`
 const WETH = address("e0")
 const WBTC = address("b0")
 const PORTALS: Record<string, Address> = { [WETH]: address("e7"), [WBTC]: address("b7") }
+const FACTORY = address("d1")
+const TABLE = address("fb")
+/** The addresses the account derives next, in order, and one it was handed before. */
+const NEW = getAddress(address("c1"))
+const SECOND = getAddress(address("c3"))
+const EARLIER = getAddress(address("c2"))
 
 const spot = (id: string, underlying: Address) =>
   ({ id, decimals: 18, held: { underlying, portal: PORTALS[underlying] } } as unknown as SpotAsset)
@@ -42,79 +66,224 @@ const serveL1 = async (_url: unknown, init?: RequestInit) => {
   return Response.json(Array.isArray(body) ? body.map(one) : one(body))
 }
 
+const PROVING: SipaDepositEvent = { type: "broadcastProving", operationId: "op" }
+const SENT: SipaDepositEvent = { type: "broadcastSent", tokens: [WETH] }
+const LANDED: SipaDepositEvent = { type: "broadcastLanded" }
+const FAILED: SipaDepositEvent = {
+  type: "broadcastFailed",
+  failure: { code: "deposit.broadcastDropped" },
+  at: NOW,
+}
+const BUILT = { node: { getL1Constants: async () => ({ l1GenesisTime: 0n, slotDuration: 72 }) } }
+
 /** The account's deposit sheet over fakes, whose `wallet` each request waits for last. */
-function open(wallet: { ready(): Promise<unknown> }) {
+function open(wallet: { ready(): Promise<unknown> } = { ready: async () => BUILT }) {
   const read = <T>(value: T) => ({ read: async () => value })
   const none = { records: [], loaded: true, hydrated: true, failed: false }
   const tokens = { options: [coin("WETH", WETH), coin("WBTC", WBTC)] } as unknown as DepositTokens
+  const store = createSipaDeposits({
+    db: openDatabase(memoryBackend()),
+    account: true,
+    now: () => NOW,
+  })
+  /** The address saved with the broadcast it owes, as a hand-out saves it. */
+  const hand = (sipaAddress: Address) =>
+    store.applyAll([
+      [
+        sipaAddress,
+        {
+          type: "derived",
+          fields: {
+            sipaAddress,
+            phase: "resolved",
+            origin: { protocol: "factory", sipaFactory: FACTORY, forwardingTable: TABLE },
+            recipientL2Address: ME,
+            l1ChainId: foundry.id,
+            networkId: "net",
+            tokenAddress: WETH,
+            tokenSymbol: "WETH",
+            amountAtomic: "0",
+            startTime: NOW,
+          } as unknown as SipaDepositFields,
+        },
+      ],
+      [
+        sipaAddress,
+        {
+          type: "broadcastOwed",
+          address: sipaAddress,
+          owed: { kind: "deposit", shownAt: NOW, source: { type: "slot" } },
+          at: NOW,
+        },
+      ],
+    ])
+  const tuple = {
+    depositSIPAFactory: FACTORY,
+    registrationSIPAFactory: address("d2"),
+    addPasskeySIPAFactory: address("d3"),
+    forwardingTable: TABLE,
+  }
   const deployment = {
-    forwardingTable: address("fb"),
+    forwardingTable: TABLE,
     bridges: [WETH, WBTC].map((token) => ({
       token,
       underlying: token,
       portal: PORTALS[token],
     })),
   }
+  const derived = [NEW, SECOND]
   const session = {
-    identity: memoryStore({ value: { handle: "alice", address: `0x${"a1".repeat(32)}` } }),
+    identity: memoryStore({ value: { handle: "alice", address: ME } }),
     registrations: { view: memoryStore(none) },
     withdrawals: { list: memoryStore(none) },
-    sipaDeposits: { view: memoryStore(none) },
+    railPending: memoryStore({ status: "ready", value: { pending: "message" } }),
+    wakeBroadcasts: () => {},
+    sipaDeposits: store,
     sipaAddresses: {
-      depositAddress: async () => ({ address: address("c1"), name: "alice", source: "pool" }),
+      depositAddress: async () => {
+        const next = derived.shift()!
+        await hand(next)
+        return { address: next, name: "alice", source: "derived" }
+      },
     },
     sipaPipeline: { observedAt: memoryStore(undefined) },
     wallet,
     page: {
-      now: () => 0,
+      now: () => NOW,
       config: { l1Chain: foundry, l1RpcUrl: "http://l1.test/" },
       chain: {
-        oxideDeployment: read({
-          deployment,
-          pinned: {
-            underlying: WETH,
-            tuple: {
-              depositSIPAFactory: address("d1"),
-              registrationSIPAFactory: address("d2"),
-              addPasskeySIPAFactory: address("d3"),
-            },
-          },
-        }),
+        oxideTuple: read(tuple),
+        oxideDeployment: read({ deployment, pinned: { underlying: WETH, tuple } }),
         tokenMetadata: () => read({ symbol: "", decimals: 18 }),
       },
       platform: {
         telemetry: { event: () => {} },
         errors: { report: () => {}, message: String },
-        now: () => 0,
+        now: () => NOW,
       },
     },
   }
-  return openInvestDeposits(
+  const deposits = openInvestDeposits(
     session as unknown as Parameters<typeof openInvestDeposits>[0],
-    read(tokens) as unknown as Parameters<typeof openInvestDeposits>[1],
+    "alice",
+    ME,
+    read(tokens) as unknown as Parameters<typeof openInvestDeposits>[3],
     read([spot("eth", WETH), spot("btc", WBTC)]) as unknown as Parameters<
       typeof openInvestDeposits
-    >[2],
+    >[4],
     {},
   )
+  /** The page's ask for ETH's address: what the request answered so far. */
+  const ask = () => {
+    const seen: { coin?: string; code?: string } = {}
+    void deposits.deposit({ id: "eth" }).then(
+      (offer) => (seen.coin = offer.coin),
+      (error) => (seen.code = error.code),
+    )
+    return seen
+  }
+  return { deposits, store, hand, ask }
 }
 
-afterEach(() => vi.unstubAllGlobals())
+/** Runs what is due, and the reads behind it. */
+const settle = () => vi.advanceTimersByTimeAsync(1_000)
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW })
+  vi.stubGlobal("fetch", serveL1)
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 
 it("keeps the newest request's deposit when an older one finishes reading after it", async () => {
-  vi.stubGlobal("fetch", serveL1)
-  const built = { node: { getL1Constants: async () => ({ l1GenesisTime: 0n, slotDuration: 72 }) } }
-  let release = (_wallet: typeof built) => {}
-  const slow = new Promise<typeof built>((resolve) => (release = resolve))
-  const ready = vi.fn(async () => built).mockReturnValueOnce(slow)
-  const deposits = open({ ready })
+  let release = (_wallet: typeof BUILT) => {}
+  const slow = new Promise<typeof BUILT>((resolve) => (release = resolve))
+  const ready = vi.fn(async () => BUILT).mockReturnValueOnce(slow)
+  const { deposits, store, hand } = open({ ready })
+  await hand(EARLIER)
+  await store.apply(EARLIER, LANDED)
 
   const older = deposits.deposit({ id: "eth" })
   await vi.waitFor(() => expect(ready).toHaveBeenCalledOnce())
-  await deposits.deposit({ id: "btc" })
-  release(built)
+  const newest = deposits.deposit({ id: "btc" })
+  await settle()
+  await newest
+  release(BUILT)
 
   await expect(older).rejects.toMatchObject({ code: "aborted" })
   expect(deposits.view.get()?.id).toBe("btc")
   deposits.close()
+})
+
+describe("an investing asset's deposit address", () => {
+  it("shows once its broadcast landed, and stays when the broadcast is owed again", async () => {
+    const { deposits, store, ask } = open()
+    const seen = ask()
+    await settle()
+    expect((await store.get(NEW))?.broadcast?.state).toBe("queued")
+    for (const event of [PROVING, SENT]) {
+      await store.apply(NEW, event)
+      await settle()
+      expect(seen).toEqual({})
+      expect(deposits.view.get()).toBeUndefined()
+    }
+    await store.apply(NEW, LANDED)
+    await settle()
+    expect(seen).toEqual({ coin: "WETH" })
+    expect(deposits.view.get()?.address).toBe(NEW)
+
+    await store.apply(NEW, { type: "broadcastRepublish", sinceBlock: 1, at: NOW })
+    expect((await store.get(NEW))?.broadcast?.state).toBe("queued")
+    expect(deposits.view.get()?.address).toBe(NEW)
+    deposits.close()
+  })
+
+  it("announced before shows again at once, rather than a new one", async () => {
+    const { deposits, store, hand, ask } = open()
+    await hand(EARLIER)
+    await store.apply(EARLIER, LANDED)
+    ask()
+    await settle()
+    expect(deposits.view.get()?.address).toBe(EARLIER)
+    deposits.close()
+  })
+
+  it.each<{ ends: string; events: SipaDepositEvent[]; code: string }>([
+    { ends: "fails", events: [PROVING, FAILED], code: "deposit.broadcastDropped" },
+    {
+      ends: "is put off",
+      events: [{ type: "broadcastDeferred", until: NOW + 30_000 }],
+      code: "deposit.broadcastFailed",
+    },
+    {
+      ends: "waits for the account's @tag",
+      events: [{ type: "broadcastDeferred", until: NOW + 30_000, wait: "registration" }],
+      code: "registration.pending",
+    },
+    { ends: "gets no answer", events: [PROVING, SENT], code: "deposit.broadcastFailed" },
+  ])(
+    "is refused when its broadcast $ends, and asking again shows the same one once it lands",
+    async ({ events, code }) => {
+      const { deposits, store, ask } = open()
+      const first = ask()
+      await settle()
+      for (const event of events) await store.apply(NEW, event)
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(first).toEqual({ code })
+      expect(deposits.view.get()).toBeUndefined()
+
+      const second = ask()
+      await settle()
+      expect(second).toEqual({})
+      // Due at once, not after the wait a failed attempt leaves.
+      expect((await store.get(NEW))?.broadcast?.retryAt).toBeUndefined()
+      await store.apply(NEW, LANDED)
+      await settle()
+      expect(second).toEqual({ coin: "WETH" })
+      expect(deposits.view.get()?.address).toBe(NEW)
+      deposits.close()
+    },
+  )
 })

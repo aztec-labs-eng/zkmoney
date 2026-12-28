@@ -269,6 +269,8 @@ declare module "@obsidion/front-core/headless" {
     sponsoredAllowance: SponsoredAllowance | null
     /** Whether the account still waits to ride the sponsored rail, which a key's add waits on. */
     railPending: RailQuery
+    /** Runs the broadcasts Task now, for the deposit address someone waits on. */
+    wakeBroadcasts: () => void
   }
 }
 
@@ -1070,6 +1072,7 @@ const mobileFront =
           chain: page.chain,
         }),
         holdBroadcast,
+        wakeBroadcasts,
         xmtpClient: messaging?.client ?? null,
         xmtpCatchUp: xmtpCatchUp.readonly,
         reads,

@@ -486,6 +486,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const investLine = (id: string) => invest.view.get().lines.find((line) => line.id === id)
     const investDeposits = openInvestDeposits(
       session,
+      tag,
+      account.getAddress().toString(),
       ctx.page.depositTokens("deposit"),
       ctx.page.chain.spotAssets,
       ctx.page.config.investCopy,

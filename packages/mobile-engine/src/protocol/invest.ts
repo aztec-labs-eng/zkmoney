@@ -126,10 +126,8 @@ export interface InvestDepositOffer {
 /** The Invest deposit address handed out last, and what it took in, in the asset's units. */
 export interface InvestDepositView {
   id: string
-  /** Checksummed. Absent until handed out, as while too many addresses still publish. */
-  address?: string
-  /** The address could not be derived. */
-  failed?: true
+  /** Checksummed. */
+  address: string
   /** Funds reached the address. */
   funded?: true
   /** What Invest gets, or got, of the funds seen: what they hold less the fee. */
@@ -205,8 +203,10 @@ export interface InvestRequests {
   /** The asset `id`'s market figures; null when they can't be read. */
   investMarket: { params: { id: string }; result: InvestMarket | null }
   /**
-   * Hands out the account's deposit address for the asset `id`, which the `investDeposit` Store
-   * then holds. Refused while the account owes its registration deposit.
+   * Hands out the account's deposit address for the asset `id` once the relayer was told of it,
+   * which for a new one takes a proof and a transaction. The `investDeposit` Store then holds it.
+   * Fails when that does, and asking again tries it again. Refused while the account owes its
+   * registration deposit.
    */
   investDeposit: { params: { id: string }; result: InvestDepositOffer }
   /** Prices an Invest withdrawal as ETH, as the web's withdraw sheet does. It sends nothing. */

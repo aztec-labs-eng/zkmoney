@@ -335,28 +335,27 @@ describe("selectInvestDepositView", () => {
     facts: { sweepFeeAtomic: 10n ** 15n, txAmountCap: 10n ** 18n },
   }
   const address = "0x00000000000000000000000000000000000000ab"
-  const handed = { address: { address }, failed: false }
   const ether = (wei: bigint) => String(wei)
 
   it("shows ether waiting at the address as what Invest gets less the fee, and refuses past the cap", () => {
     const record = { heldBalances: { [NATIVE.toLowerCase()]: ether(10n ** 17n) } } as SipaDeposit
-    const view = selectInvestDepositView(held, handed, 10n ** 17n, record)
+    const view = selectInvestDepositView(held, address, 10n ** 17n, record)
     expect(view).toMatchObject({ address: getAddress(address), funded: true })
     expect(view.arriving).toContain("0.099")
     expect(view.arrived).toBeUndefined()
     const over = 2n * 10n ** 18n
-    expect(selectInvestDepositView(held, handed, over, record).overLimit).toBe(true)
+    expect(selectInvestDepositView(held, address, over, record).overLimit).toBe(true)
   })
 
   it("shows what reached Invest once the sweep to the asset's portal landed, and not before", () => {
     const sweep = { portal: PORTAL, netAmount: ether(99n * 10n ** 15n), fee: ether(10n ** 15n) }
     const swept = { sweeps: [sweep], phase: "sweeping" } as unknown as SipaDeposit
-    expect(selectInvestDepositView(held, handed, 10n ** 17n, swept).arrived).toBeUndefined()
+    expect(selectInvestDepositView(held, address, 10n ** 17n, swept).arrived).toBeUndefined()
     const claimed = {
       ...swept,
       phase: "claimed",
       claimedInboxIndexes: [1],
     } as unknown as SipaDeposit
-    expect(selectInvestDepositView(held, handed, 10n ** 17n, claimed).arrived).toContain("0.099")
+    expect(selectInvestDepositView(held, address, 10n ** 17n, claimed).arrived).toContain("0.099")
   })
 })

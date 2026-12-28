@@ -113,12 +113,14 @@ export function shownUnfunded(
     ?.sipaAddress
 }
 
-/** Whole minutes until a deposit sent now is in the wallet. */
-export async function arrivalMinutes(session: Pick<Session, "wallet" | "page">): Promise<number> {
-  const grid = await session.wallet.ready().then((wallet) => loadArrivalGrid(wallet.node))
-  return depositArrivalMinutes(
-    depositArrivalSeconds({ nowSeconds: session.page.now() / 1000, ...grid }),
-  )
+/** Reads the chain's slots, and answers the whole minutes until a deposit sent now is in the wallet. */
+export async function arrivalMinutes({
+  wallet,
+  page,
+}: Pick<Session, "wallet" | "page">): Promise<() => number> {
+  const grid = await wallet.ready().then(({ node }) => loadArrivalGrid(node))
+  return () =>
+    depositArrivalMinutes(depositArrivalSeconds({ nowSeconds: page.now() / 1000, ...grid }))
 }
 
 export interface AccountDeposits {
@@ -177,7 +179,7 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
           fee: usdFigure(formatUnits(target.fee ?? 0n, row.decimals)),
           min: least === undefined ? MINIMUM_DEPOSIT : usdFigure(formatUnits(least, row.decimals)),
           max,
-          minutes,
+          minutes: minutes(),
         }
       }
       const records = await loadRecords(session.sipaDeposits.view)
@@ -189,7 +191,7 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
         fee: usdFigure(facts.fee),
         min: MINIMUM_DEPOSIT,
         max,
-        minutes,
+        minutes: minutes(),
       }
     },
     // Subscribed through the pipeline's `observedAt`, so the check reads L1 while the app watches.

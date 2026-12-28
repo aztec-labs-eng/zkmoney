@@ -3,6 +3,7 @@ import { WalletError } from "@obsidion/core/errors"
 import {
   derived,
   loadDepositDisplayFacts,
+  loadRecords,
   memoryStore,
   selectSipaDeposit,
   sipaSweepsReceived,
@@ -26,9 +27,11 @@ import { openInvestDepositFlow } from "@obsidion/wallet-features/flows/deposit/i
 import { registrationDepositOwed } from "@obsidion/wallet-features/flows/registration/openRegistration"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { assetFigure } from "@obsidion/wallet-features/format"
+import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 import { getAddress } from "viem"
 import type { InvestDepositOffer, InvestDepositView } from "../protocol/invest"
-import { arrivalMinutes } from "./deposits"
+import { announced } from "./announcedAddress"
+import { arrivalMinutes, shownUnfunded } from "./deposits"
 
 /** The limits read once per sheet. Capacity is not read: the sheet shows the most one deposit sends. */
 const UNCHECKED = { kind: "checking" } as const
@@ -45,7 +48,7 @@ export interface InvestDepositFacts {
 /** The sheet's address and funds, as the web's Invest deposit sheet shows them. */
 export function selectInvestDepositView(
   { id, asset, symbol, coins, facts }: InvestDepositFacts,
-  handed: { address?: { address: string }; failed: boolean },
+  address: string,
   funded: bigint | undefined,
   record: SipaDeposit | undefined,
 ): InvestDepositView {
@@ -57,8 +60,7 @@ export function selectInvestDepositView(
   const landed = funded !== undefined && funds.credited > 0n && sipaSweepsReceived(record)
   return {
     id,
-    ...(handed.address && { address: getAddress(handed.address.address) }),
-    ...(handed.failed && { failed: true as const }),
+    address: getAddress(address),
     ...(funded !== undefined && { funded: true as const }),
     ...(outcome?.arriving !== undefined && { arriving: units(outcome.arriving) }),
     ...(landed && { arrived: units(funds.credited) }),
@@ -73,20 +75,41 @@ export interface InvestDeposits {
 }
 
 /**
- * The account's Invest deposit sheet. Each `deposit` replaces the last one's flow, which hands out
- * the account's deposit address and watches what it takes in of the asset. One still reading when a
- * newer one is asked for fails as `aborted`.
+ * The account's Invest deposit sheet. Each `deposit` waits until the relayer was told of the
+ * account's deposit address, then replaces the last one's flow, which watches what the address takes
+ * in of the asset. One still waiting when a newer one is asked for fails as `aborted`.
  */
 export function openInvestDeposits(
   session: Session,
+  tag: string,
+  account: string,
   tokens: QueryEntry<DepositTokens>,
   spotAssets: QueryEntry<readonly SpotAsset[]>,
   words: Readonly<Record<string, AssetWords>>,
 ): InvestDeposits {
-  const { sipaPipeline } = session
-  if (!sipaPipeline) throw new WalletError("invariant", "the Session watches no deposit address")
+  const { identity, page, registrations, sipaAddresses, sipaDeposits, sipaPipeline } = session
+  if (!sipaAddresses || !sipaPipeline)
+    throw new WalletError("invariant", "the Session hands out no deposit address")
   const shown = memoryStore<InvestDepositView | undefined>(undefined)
   let open: AbortController | undefined
+  /** A derivation in flight, which a second ask joins rather than deriving its own. */
+  let deriving: Promise<DepositAddress> | undefined
+  /**
+   * The address for a deposit of `token`: the last one handed out that no funds reached, else a new
+   * one, as Add money's. Its broadcast may still be owed: `announced` waits for it.
+   */
+  const handOut = async (token: string): Promise<DepositAddress> => {
+    const [records, tuple] = await Promise.all([
+      loadRecords(sipaDeposits.view),
+      page.chain.oxideTuple.read(),
+    ])
+    const now = page.now()
+    const last = shownUnfunded(records, account, now, tuple, token)
+    if (!last)
+      return (deriving ??= sipaAddresses.depositAddress(tag).finally(() => (deriving = undefined)))
+    await sipaDeposits.apply(last, { type: "shown", at: now })
+    return { address: getAddress(last), name: tag }
+  }
   return {
     async deposit({ id }) {
       if (registrationDepositOwed(session))
@@ -94,16 +117,22 @@ export function openInvestDeposits(
       // Taken before the reads, so the last request asked wins, not the last to finish reading.
       open?.abort()
       const opened = (open = new AbortController())
+      const checkOpen = () => {
+        if (opened.signal.aborted)
+          throw new WalletError("aborted", `the deposit into ${id} was replaced or closed`)
+      }
       const asset = (await spotAssets.read()).find((a) => a.id === id)
       if (!asset) throw new WalletError("invariant", `no investing asset ${id}`)
       const coin = investDepositCoin(await tokens.read(), asset)
       if (!coin) throw new WalletError("invariant", `no deposit takes ${id}`)
       const [facts, minutes] = await Promise.all([
-        loadDepositDisplayFacts(session.page, coin),
+        loadDepositDisplayFacts(page, coin),
         arrivalMinutes(session),
       ])
-      if (opened.signal.aborted)
-        throw new WalletError("aborted", `the deposit into ${id} was replaced or closed`)
+      checkOpen()
+      const { address, name, source } = await handOut(coin.address)
+      await announced(session, address)
+      checkOpen()
       const symbol = assetSymbol(words, id)
       const held: InvestDepositFacts = {
         id,
@@ -112,16 +141,15 @@ export function openInvestDeposits(
         coins: [coin.address, asset.held.underlying],
         facts,
       }
-      const flow = openInvestDepositFlow(session, asset, held.coins)
-      const view = derived(
-        [flow.state, flow.handOut.state, session.sipaDeposits.view] as const,
-        ({ funded }, handed, deposits) =>
-          selectInvestDepositView(
-            held,
-            handed,
-            funded,
-            handed.address && selectSipaDeposit(deposits, handed.address.address),
-          ),
+      // The flow is handed the announced address, so it watches and reports only one that shows.
+      const handed = { ...sipaAddresses, depositAddress: async () => ({ address, name, source }) }
+      const flow = openInvestDepositFlow(
+        { identity, page, registrations, sipaAddresses: handed, sipaDeposits },
+        asset,
+        held.coins,
+      )
+      const view = derived([flow.state, sipaDeposits.view] as const, ({ funded }, deposits) =>
+        selectInvestDepositView(held, address, funded, selectSipaDeposit(deposits, address)),
       )
       const off = view.subscribe(() => shown.set(view.get()))
       opened.signal.addEventListener("abort", off)
@@ -134,7 +162,7 @@ export function openInvestDeposits(
         fee: units(facts.sweepFeeAtomic),
         // Read terms always give limits.
         max: units((selectInvestDepositLimits(facts, UNCHECKED) as InvestDepositLimits).max),
-        minutes,
+        minutes: minutes(),
       }
     },
     // Subscribed through the pipeline's `observedAt`, so the check reads L1 while the app watches.

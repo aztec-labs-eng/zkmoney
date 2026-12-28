@@ -6,9 +6,11 @@ import type {
   InvestDepositOffer,
 } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useState, useSyncExternalStore } from "react"
-import { StyleSheet, View } from "react-native"
+import { AccessibilityInfo, StyleSheet, View } from "react-native"
 import {
+  Announced,
   Button,
+  Callout,
   Card,
   CoinIcon,
   DetailRows,
@@ -32,11 +34,9 @@ import { copy as receiveCopy } from "../../logic/receive/receive.copy"
 import { AddressText } from "../DepositScreen/DepositScreen"
 import { copy as depositCopy } from "../DepositScreen/DepositScreen.copy"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { tryAgain } from "../FailureMessage/FailureMessage.copy"
 import { ProgressStep } from "../ProgressStep/ProgressStep"
 import { copy } from "./InvestDepositScreen.copy"
-
-/** The hand-out reports its own error, so the page says only that it failed. */
-const ADDRESS_FAILED: EngineFailure = { code: "unknown" }
 
 interface Props {
   engine: EngineClient
@@ -52,6 +52,13 @@ interface Props {
   /** VoiceOver reads each step as one line that ends with where it stands. */
   spoken?: boolean
 }
+
+/** The codes whose own tile fits a deposit address. The other tiles are about a payment. */
+const OWN_TILE = ["sponsorship.feesTooHigh", "sponsorship.paused", "wallet.notReady"]
+
+/** Why no address came, or nothing when the tile for its code says it. */
+const notCreated = ({ code, unreachable }: EngineFailure) =>
+  unreachable ? depositCopy.notLoaded : OWN_TILE.includes(code) ? undefined : copy.notCreated
 
 /**
  * An investing asset's deposit address, as the web's Invest deposit sheet hands it out, and the
@@ -90,15 +97,13 @@ export function InvestDepositScreen({
 
   const view = offer && held?.id === line.id ? held : undefined
   const stage = investDepositStage(copied, view)
-  const coin = offer?.coin ?? line.symbol
+  const coin = offer?.coin ?? line.coin?.symbol ?? line.symbol
   const network = testNetwork ?? depositCopy.ethereum
   /** The coin as the page's title names it: a test build's is worth nothing. */
   const symbol = testNetwork ? fill(receiveCopy.testToken, { symbol: coin }) : coin
   const minutes = offer ? String(offer.minutes) : ""
-  const shown = failure ?? (view?.failed ? ADDRESS_FAILED : undefined)
-  const retry = () => {
+  const onRetry = () => {
     setFailure(undefined)
-    setOffer(undefined)
     setAttempt((n) => n + 1)
   }
   const title =
@@ -119,6 +124,12 @@ export function InvestDepositScreen({
       : stage === "arriving"
       ? fill(copy.arriving, { minutes })
       : depositCopy.view[stage].lead
+
+  // VoiceOver hears the wait end too: the title says what to send, now there is an address for it.
+  const address = view?.address
+  useEffect(() => {
+    if (address) AccessibilityInfo.announceForAccessibility(title)
+  }, [address])
 
   const showsAddress = stage === "copy" || stage === "waiting"
   const details: DetailItem[] = !offer
@@ -151,20 +162,33 @@ export function InvestDepositScreen({
           {lead}
         </Text>
       </View>
-      {shown && (
-        <FailureMessage
-          failure={shown}
-          reports={engine.reports}
-          words={depositCopy.notLoaded}
-          onRetry={retry}
+      {failure?.code === "registration.pending" ? (
+        // No fault to report: the account has no address to give yet.
+        <Callout
+          tone="neutral"
+          title={copy.registering}
+          announce
+          actions={[{ title: tryAgain, onPress: onRetry }]}
         />
+      ) : (
+        failure && (
+          <FailureMessage
+            failure={failure}
+            reports={engine.reports}
+            words={notCreated(failure)}
+            onRetry={onRetry}
+          />
+        )
       )}
-      {!shown && !view?.address && (
+      {!address && !failure && (
         <View style={styles.hero}>
           <GradientSpinner />
+          <Announced tone="secondary" align="center">
+            {addressCopy.title.creating}
+          </Announced>
         </View>
       )}
-      {offer && view?.address && showsAddress && testNetwork && (
+      {address && showsAddress && testNetwork && (
         <Notice
           icon="info"
           tone="warn"
@@ -172,12 +196,12 @@ export function InvestDepositScreen({
           body={fill(receiveCopy.testWarning.body, { network: testNetwork })}
         />
       )}
-      {offer && view?.address && showsAddress && (
+      {offer && address && showsAddress && (
         <Card padding={space[24]} style={styles.card}>
           <View style={[styles.qr, { backgroundColor: color.white }]}>
-            <Qr value={view.address} size={size.qr} label={depositCopy.code} />
+            <Qr value={address} size={size.qr} label={depositCopy.code} />
           </View>
-          <AddressText address={view.address} />
+          <AddressText address={address} />
           <Text variant="caption" tone="secondary" align="center">
             {coin === offer.symbol
               ? fill(copy.direct, { coin })
@@ -190,9 +214,7 @@ export function InvestDepositScreen({
               title={
                 justCopied ? depositCopy.copied : copied ? depositCopy.copyAgain : depositCopy.copy
               }
-              onPress={() =>
-                void copyText("address", view.address!).then((ok) => ok && setCopied(true))
-              }
+              onPress={() => void copyText("address", address).then((ok) => ok && setCopied(true))}
             />
           </View>
         </Card>
