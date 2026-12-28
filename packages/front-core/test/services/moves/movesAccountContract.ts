@@ -56,7 +56,7 @@ export function movesAccountContract<
     { routes, account, route }: Awaited<ReturnType<typeof open>>,
     nonce = NONCE,
   ) => {
-    const salts = account.salts(nonce)
+    const salts = account.salts({ nonce })
     const recipientCommitment = await routes.commitment(salts.recipient, account.address)
     const quote = await routes.quote(route, "in", amount)
     const built = routes.build(
@@ -90,10 +90,10 @@ export function movesAccountContract<
 
   it("derives the same salts for a nonce, and others for another nonce", async () => {
     const { account } = await open()
-    const salts = account.salts(NONCE)
-    expect(account.salts(NONCE)).toEqual(salts)
+    const salts = account.salts({ nonce: NONCE })
+    expect(account.salts({ nonce: NONCE })).toEqual(salts)
     expect(salts.recipient.equals(salts.recovery)).toBe(false)
-    const other = account.salts(OTHER_NONCE)
+    const other = account.salts({ nonce: OTHER_NONCE })
     expect(other.recipient.equals(salts.recipient)).toBe(false)
     expect(other.recovery.equals(salts.recovery)).toBe(false)
   })
@@ -133,7 +133,7 @@ export function movesAccountContract<
     if (!burn) throw new Error("the burn is not read back")
     expect(more).toEqual([])
     expect(burn).toMatchObject({ amount, nonce: NONCE, recipientCommitment })
-    expect(isAddressEqual(burn.destination, route.held.portal)).toBe(true)
+    expect(burn.destination && isAddressEqual(burn.destination, route.held.portal)).toBe(true)
     expect(burn.withdrawalId).toMatch(/^0x[0-9a-f]{64}$/)
     expect(burn.timestampMs).toBe(await subject.burnedAt(opened.l1, result.txHash))
     expect(routes.owns(route, burn)).toBe(true)

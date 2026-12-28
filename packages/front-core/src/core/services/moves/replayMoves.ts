@@ -52,7 +52,7 @@ function burnedMove(
   scanFrom: bigint,
   into: RouteHolding | undefined,
 ): ReplayedMove {
-  const { txHash, timestampMs, withdrawalId, amount, nonce, recipientCommitment } = burn
+  const { txHash, timestampMs, withdrawalId, amount, nonce, recipientCommitment, skyEscrow } = burn
   return {
     id: `replayed-${txHash}`,
     holdingId: holding.id,
@@ -61,6 +61,7 @@ function burnedMove(
     amount,
     nonce,
     recipientCommitment,
+    ...(skyEscrow ? { skyEscrow } : {}),
     scanFrom,
     withdrawalId,
     phase: "burned",
@@ -100,7 +101,8 @@ function ownerOf<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuot
 
 /**
  * What a replay pass wrote, whether a burn it needs was not yet indexed, and how many burns it
- * skipped: no holding's route owns them, or their deposit does not open to this account's secret.
+ * skipped: no holding's route owns them, their deposit does not open to this account's secret, or
+ * the escrow of an older build they paid has not run.
  */
 export interface ReplayResult {
   written: number
@@ -110,7 +112,7 @@ export interface ReplayResult {
 
 /**
  * Whether a move's burn landed, as this device's record of it reads. A burn to an older build's
- * escrow never counts: no pass lists it, so none could reopen its move.
+ * escrow never counts: the escrow may never have run, and then no pass reopens its move.
  */
 const burnLanded = (burn: WithdrawalRecord | undefined) =>
   burn !== undefined && !burn.toEscrow && burn.phase !== "failed" && burn.blockNumber !== undefined
@@ -124,6 +126,12 @@ async function landedEnded(deps: MovesDeps, saved: readonly MoveRecord[]) {
   }
   return landed
 }
+
+/**
+ * Why a pass skips a burn whose escrow did nothing since its release. The next session reads it
+ * again, not this one: the wait may never end, and a pass that met it must still count as clean.
+ */
+const ESCROW_WAITS = "its escrow has not run"
 
 function skip(result: ReplayResult, burn: MoveBurn, why: string) {
   result.skipped++
@@ -193,7 +201,11 @@ async function rebindRail<H extends RouteHolding, R extends MoveRoute, Q extends
   if (failures.length > 0) throw failures[0]
 }
 
-/** Writes the rail's moves that no record holds, or that one holds as ended before its burn landed. */
+/**
+ * Writes the rail's moves that no record holds, or that one holds as ended before its burn landed.
+ * One burn's failed read never holds back another's; the first fails the pass once every burn is
+ * read.
+ */
 async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   deps: MovesDeps,
   account: MovesAccount,
@@ -215,62 +227,72 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
     (b, i) => sources.findIndex((o) => lower(o.portal) === lower(b.portal)) === i,
   )
   const result: ReplayResult = { written: 0, unread: false, skipped: 0 }
+  const replayBurn = async (bridge: OxideBridge, read: MoveBurn, l1Head: bigint) => {
+    const owner = ownerOf(routes, routed, bridge, read)
+    if (!owner) return skip(result, read, "no holding's route owns it")
+    const { holding, route, direction, burn, into } = owner
+    const { skyEscrow } = burn
+    const { recipient } = account.salts(burn)
+    const commitment = await routes.commitment(recipient, account.address)
+    if (lower(commitment) !== lower(burn.recipientCommitment))
+      return skip(result, read, "its deposit does not open to this account's secret")
+    // One read in place of a search up to the head, which would find nothing.
+    if (skyEscrow && !(await routes.escrowDeployed(skyEscrow)))
+      return skip(result, read, ESCROW_WAITS)
+    const scanFrom = await routes.blockAt(burn.timestampMs - REPLAY_CLOCK_MARGIN_MS)
+    const move = burnedMove(holding, direction, burn, scanFrom, into?.holding)
+    // The settle pass carries on a move the first range leaves open, but not one on an escrow: this
+    // build neither runs nor recovers those, so it saves only one L1 shows ended.
+    const search = skyEscrow ? readFromBurn : chainEvents
+    const at = { holding, routes, route, into }
+    const chain = await search(at, move, move.withdrawalId, l1Head, deps.now(), signal)
+    if (skyEscrow && applyMoveEvents(move, chain).phase === "burned")
+      return skip(result, read, ESCROW_WAITS)
+    const events: MoveEvent[] = [{ type: "replayed", record: move }, ...chain]
+    const wrote = await deps.db.write(async (w) => {
+      // Writes run one at a time, so a move `add` or `withdraw` saved during the reads is here.
+      const saved = await loadRecords(deps.moves.view)
+      const held = saved.filter((r) => lower(r.nonce) === lower(burn.nonce))
+      if (held.some((r) => !endedUnlanded(r))) return false
+      for (const event of events) await deps.moves.apply(held[0]?.id ?? move.id, event, w)
+      return true
+    })
+    known.add(lower(burn.nonce))
+    if (wrote) result.written++
+  }
+  const failures: unknown[] = []
   for (const bridge of bridges) {
     const { burns, unread } = await account.moveBurns(bridge)
     result.unread ||= unread
     for (const read of burns) {
       if (signal.aborted) return result
       if (known.has(lower(read.nonce))) continue
-      const owner = ownerOf(routes, routed, bridge, read)
-      if (!owner) {
-        skip(result, read, "no holding's route owns it")
-        continue
+      // Every burn's search needs the head, so its failure fails the pass.
+      const l1Head = await head()
+      try {
+        await replayBurn(bridge, read, l1Head)
+      } catch (error) {
+        if (signal.aborted) throw error
+        failures.push(error)
       }
-      const { holding, route, direction, burn, into } = owner
-      const { recipient } = account.salts(burn.nonce)
-      const commitment = await routes.commitment(recipient, account.address)
-      if (lower(commitment) !== lower(burn.recipientCommitment)) {
-        skip(result, read, "its deposit does not open to this account's secret")
-        continue
-      }
-      const scanFrom = await routes.blockAt(burn.timestampMs - REPLAY_CLOCK_MARGIN_MS)
-      const move = burnedMove(holding, direction, burn, scanFrom, into?.holding)
-      const at = deps.now()
-      const chain = await chainEvents(
-        { routes, route, into },
-        move,
-        move.withdrawalId,
-        await head(),
-        at,
-        signal,
-      )
-      const events: MoveEvent[] = [{ type: "replayed", record: move }, ...chain]
-      const wrote = await deps.db.write(async (w) => {
-        // Writes run one at a time, so a move `add` or `withdraw` saved during the reads is here.
-        const saved = await loadRecords(deps.moves.view)
-        const held = saved.filter((r) => lower(r.nonce) === lower(burn.nonce))
-        if (held.some((r) => !endedUnlanded(r))) return false
-        for (const event of events) await deps.moves.apply(held[0]?.id ?? move.id, event, w)
-        return true
-      })
-      known.add(lower(burn.nonce))
-      if (wrote) result.written++
     }
   }
   // A burn this device saw land that the node does not list yet is read on a later pass.
   if (landed.some((m) => !known.has(lower(m.nonce)))) result.unread = true
   await rebindRail(deps, routes, routed, head, signal)
+  if (failures.length > 0) throw failures[0]
   return result
 }
 
 /**
- * Writes every move the account's burns made that no record holds, each with what L1 shows of it
- * in one write: its release, its route's run or recovery, and its deposit, from the first range of
- * its search. A move this device ended failed or dropped, as it read its burn, is reopened under
- * its own id once its burn is on chain. Each port reads its rail's burns from the holdings'
- * bridges and says which are its own. A burn the node has not indexed, or one of such a move that
- * this device saw land and the node does not list yet, is read on a later pass; a move's record is
- * never removed.
+ * Writes every move the account's burns made that no record holds, each with what L1 shows of it in
+ * one write: its release, its route's run or recovery, and its deposit, from the first range of its
+ * search. A Sky move an older build ran through an escrow is searched for up to the head, and
+ * written only once the escrow ran or gave its DAI back. A move this device ended failed or
+ * dropped, as it read its burn, is reopened under its own id once its burn is on chain. Each port
+ * reads its rail's burns from the holdings' bridges and says which are its own. A burn the node has
+ * not indexed, or one of such a move that this device saw land and the node does not list yet, is
+ * read on a later pass; a move's record is never removed.
  */
 export async function replayPass(
   deps: MovesDeps,

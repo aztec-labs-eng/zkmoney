@@ -127,7 +127,10 @@ export interface WithdrawalRecord {
    */
   recipient: Address
 
-  /** `recipient` is an L1 escrow that a burn of an older build paid. Nobody holds it, and no replay reads the burn. */
+  /**
+   * `recipient` is an L1 escrow that a burn of an older build paid. Nobody holds it. The moves replay may rebuild a
+   * Savings move's (`replayPass`), and no replay reads the others.
+   */
   toEscrow?: true
 
   /** What an ETH swap pays, or what a bridge-out carries. Absent on any other withdrawal. */

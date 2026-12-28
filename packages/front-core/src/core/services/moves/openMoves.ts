@@ -231,7 +231,7 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
       )
     }
     const nonce = bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
-    const salts = account.salts(nonce)
+    const salts = account.salts({ nonce })
     const recipientCommitment = await routes.commitment(salts.recipient, account.address)
     const recovery = { salt: salts.recovery, account: account.recoveryAccount }
     const args = { direction, amount, from: account.address, nonce, recipientCommitment, recovery }
@@ -320,7 +320,7 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
         const { signal } = new AbortController()
         const atHead = async (move: MoveRecord) =>
           moveAtHead(deps, at, move, await routes.head(), signal)
-        const salts = account.salts(record.nonce)
+        const salts = account.salts(record)
         const keys = { salt: salts.recovery, account: account.recoveryAccount, ...account.recovery }
         // A route that cannot run reverts its release, so the withdrawal waits unspent and the
         // recovery releases it. It is offered once the release is late; a relayer that releases

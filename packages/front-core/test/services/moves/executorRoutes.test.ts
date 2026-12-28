@@ -5,8 +5,18 @@ import type { VaultMoveBurn } from "@obsidion/sdk"
 import { getAddress, type Hex } from "viem"
 import { describe, expect, it } from "vitest"
 import { executorMoveBurns, executorRoutes } from "../../../src/core/services/moves/executorRoutes"
+import type { MoveBurn } from "../../../src/core/services/moves/types"
 import type { MoveDirection } from "../../../src/engine/moves/moveTransition"
-import { DAI, FEED, fakeL1, RECOVERY_KEYS, releaseArgsOf, VAULT, VAULT_HOLDING } from "./fixtures"
+import {
+  DAI,
+  FEED,
+  fakeL1,
+  RECOVERY_KEYS,
+  releaseArgsOf,
+  SKY_HOLDING,
+  VAULT,
+  VAULT_HOLDING,
+} from "./fixtures"
 import type { FakeL1 } from "./fixtures"
 import { moveRoutesContract, NONCE, sides } from "./moveRoutesContract"
 
@@ -229,6 +239,25 @@ describe("executorRoutes", () => {
     await expect(routes.outcome(route, await releasedIn(ran), at)).rejects.toMatchObject({
       code: "move.routeUnread",
     })
+  })
+})
+
+describe("executorRoutes: a burn that paid an older build's Sky escrow", () => {
+  it("is a move of the Sky holding, and no other holding's move or swap", async () => {
+    const routes = executorRoutes({ l1: fakeL1().client, eth: { feed: FEED } })
+    const [vault, sky] = [await routes.read(VAULT_HOLDING), await routes.read(SKY_HOLDING)]
+    const burn: MoveBurn = {
+      txHash: `0x${"01".repeat(32)}`,
+      timestampMs: 0,
+      withdrawalId: WITHDRAWAL,
+      amount: 40n,
+      nonce: NONCE,
+      recipientCommitment: OTHER_COMMITMENT,
+      skyEscrow: RECIPIENT,
+    }
+    expect(routes.owns(sky, burn)).toBe(true)
+    expect(routes.owns(vault, burn)).toBe(false)
+    expect(routes.vaultSwap.owns(vault, sky, burn)).toBe(false)
   })
 })
 

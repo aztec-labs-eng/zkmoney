@@ -8,6 +8,7 @@ import {
   deriveBootstrapKey,
   deriveSelfSipaKey,
   deriveStealthKey,
+  deriveMoveSalts,
   deriveSkyEscrowSalts,
   deriveExecutorRecoverySalt,
   deriveVaultMoveSalts,
@@ -131,6 +132,14 @@ describe("oxideAccountKeys — a move's salts on each rail", () => {
     expect(recovery.toString()).toBe(
       "0x00ee6adc9998b0ab49a4ac2508354670872c032b154e7fecdd57d6f95886725c",
     )
+  })
+
+  it("derives a move's salts as a Sky escrow's only when it ran through one", () => {
+    const skyEscrow = `0x${"e5".repeat(20)}` as const
+    expect(deriveMoveSalts(SECRET, { nonce: NONCE, skyEscrow })).toEqual(
+      deriveSkyEscrowSalts(SECRET, NONCE),
+    )
+    expect(deriveMoveSalts(SECRET, { nonce: NONCE })).toEqual(deriveVaultMoveSalts(SECRET, NONCE))
   })
 
   it("derives a vault move's salts under their own labels, apart from a Sky move's", () => {

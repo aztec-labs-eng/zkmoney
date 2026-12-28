@@ -12,7 +12,7 @@ import {
   balanceScope,
   bindRail,
   derived,
-  deriveVaultMoveSalts,
+  deriveMoveSalts,
   executorMoveBurns,
   executorRoutes,
   heldShares,
@@ -195,7 +195,7 @@ interface AccountParts {
 
 function browserAccount(
   parts: AccountParts,
-  secret: Parameters<typeof deriveVaultMoveSalts>[0],
+  secret: Parameters<typeof deriveMoveSalts>[0],
   mainPortal: string,
 ): MovesAccount<MoveSendWatch> {
   const { session, wallet, account, main, holdings } = parts
@@ -312,7 +312,7 @@ function browserAccount(
         { label: "Tip to", address: parts.recoveryAccount },
         watch,
       ),
-    salts: (nonce) => deriveVaultMoveSalts(secret, nonce),
+    salts: (move) => deriveMoveSalts(secret, move),
     balance: async (bridge) => (await tokenOf(bridge)).getBalance(),
     burn,
     messageReady: (messageKey) => isL1ToL2MessageReady(wallet.node, Fr.fromHexString(messageKey)),

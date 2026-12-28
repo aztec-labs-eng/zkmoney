@@ -1,22 +1,37 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest"
-import { getAddress } from "viem"
+import { getAddress, type Address } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { WITHDRAWAL_SUBMIT_TIMEOUT_MS } from "../../../src/engine/withdrawals/withdrawals"
 import { holdingEarned, holdingLedger } from "../../../src/engine/balances/holdingLedger"
 import { RELAYER_MAX_PENDING_AGE_MS } from "../../../src/engine/moves/moveState"
 import type { MoveItem } from "../../../src/engine/feed/activityFeed"
-import type { MoveRecord } from "../../../src/engine/moves/moveTransition"
+import type { MoveDirection, MoveRecord } from "../../../src/engine/moves/moveTransition"
+import { MOVE_SCAN_SPAN } from "../../../src/engine/moves/moveScanCursor"
+import type { MoveBurn } from "../../../src/core/services/moves/types"
 import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/memoryBackend"
 import { encodeRecord } from "../../../src/engine/store/persistentStore"
 import { feedOf } from "../../engine/feedFixtures"
-import { VAULT_B_HOLDING, VAULT_HOLDING, VAULT_PORTAL } from "./fixtures"
+import {
+  DAI,
+  DAI_PORTAL,
+  fakeAccount,
+  fakeL1,
+  SKY_HOLDING,
+  SUSDS,
+  VAULT_B_HOLDING,
+  VAULT_HOLDING,
+  VAULT_PORTAL,
+} from "./fixtures"
+import { NONCE, sides } from "./moveRoutesContract"
 import {
   endAsOlderBuild,
   heldMove,
+  L1_START,
   MOVE_AMOUNT,
   moveWorld,
   runVaultRoute,
+  type WorldOptions,
   type MoveWorld,
 } from "./moveWorld"
 
@@ -253,7 +268,7 @@ describe("replayPass: a move this device closed while its burn went out", () => 
     expect(await world.read(move.id)).toMatchObject({ id: move.id, phase: "burned" })
   })
 
-  it("waits for no burn that paid an older build's escrow, which no pass lists", async () => {
+  it("waits for no burn that paid an older build's escrow, which may never have run", async () => {
     const { world, move } = await closedThenSent("dropped")
     const localId = move.withdrawalLocalId ?? ""
     const burn = await world.withdrawals.get(localId)
@@ -264,6 +279,180 @@ describe("replayPass: a move this device closed while its burn went out", () => 
 
     expect(await world.replay()).toEqual({ written: 0, unread: false, skipped: 0 })
     expect(await world.read(move.id)).toMatchObject({ phase: "dropped" })
+  })
+})
+
+const ESCROW = getAddress(`0x${"e5".repeat(20)}`)
+
+/**
+ * An account whose first burn, a Sky move an older build made, paid `ESCROW`, on a device that
+ * opens with `device`. `run` runs the escrow, `release` pays it.
+ */
+async function escrowMove(
+  direction: MoveDirection,
+  { balances = {}, ...device }: Pick<WorldOptions, "backend" | "balances" | "routes"> = {},
+) {
+  const l1 = fakeL1(L1_START)
+  const account = fakeAccount(l1, balances, () => L1_START.timeMs)
+  const { source, destination } = sides(SKY_HOLDING, direction)
+  const portal = destination.portal as Address
+  const secret = account.salts({ nonce: NONCE, skyEscrow: ESCROW }).recipient
+  const recipientCommitment = l1.commitment(secret, account.address)
+  const burn: MoveBurn = {
+    txHash: `0x${"b0".repeat(32)}`,
+    timestampMs: L1_START.timeMs,
+    withdrawalId: `0x${"1d".repeat(32)}`,
+    amount: MOVE_AMOUNT,
+    nonce: NONCE,
+    recipientCommitment,
+    skyEscrow: ESCROW,
+  }
+  const moveBurns: typeof account.moveBurns = async (bridge) => {
+    const { burns, unread } = await account.moveBurns(bridge)
+    return { burns: bridge.portal === source.portal ? [burn, ...burns] : burns, unread }
+  }
+  const holdings = [VAULT_HOLDING, SKY_HOLDING]
+  const world = await moveWorld({ l1, account: { ...account, moveBurns }, holdings, ...device })
+  return {
+    world,
+    burn,
+    held: () => world.account.balance(destination),
+    release: () => l1.release(source.portal as Address, burn.withdrawalId),
+    run: (deposited: bigint) =>
+      l1.escrowRun(ESCROW, { portal, recipientCommitment, assets: 97n, deposited }),
+  }
+}
+
+describe("replayPass: a Sky move an older build ran through an escrow", () => {
+  it.each(["in", "out"] as const)(
+    "credits a fresh device the deposit of a move %s, once",
+    async (direction) => {
+      const { world, burn, held, release, run } = await escrowMove(direction)
+      const released = await release()
+      const ran = await run(90n)
+
+      expect(await world.replay()).toEqual({ written: 1, unread: false, skipped: 0 })
+      await world.settle()
+      const [move] = (await world.moves.view.get()).records
+      expect(move).toMatchObject({
+        phase: "claimed",
+        holdingId: SKY_HOLDING.id,
+        direction,
+        amount: MOVE_AMOUNT,
+        assets: 97n,
+        deposit: ran.deposit,
+        l1: { releaseTx: released.txHash, depositTx: ran.txHash },
+        replayedFrom: burn.txHash,
+      })
+      expect(await held()).toBe(90n)
+      expect((await world.replay()).written).toBe(0)
+      await world.settle()
+      expect(await held()).toBe(90n)
+    },
+  )
+
+  it("credits its own run, not a stranger's before its release, however late it ran", async () => {
+    const { world, held, release, run } = await escrowMove("in")
+    await run(1n)
+    await release()
+    for (let block = 0n; block < MOVE_SCAN_SPAN; block++) await world.l1.mine()
+    await run(90n)
+
+    await world.replay()
+    await world.settle()
+    expect(await held()).toBe(90n)
+  })
+
+  it("rebuilds a move whose escrow gave its DAI back as recovered", async () => {
+    const { world, release } = await escrowMove("in")
+    await release()
+    await world.l1.escrowRecovery(ESCROW, SUSDS, TO)
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    expect(await world.replay()).toMatchObject({ written: 0, skipped: 1 })
+
+    const back = await world.l1.escrowRecovery(ESCROW, DAI, TO)
+    expect((await world.replay()).written).toBe(1)
+    expect((await world.moves.view.get()).records).toMatchObject([
+      { phase: "recovered", recoveredTo: TO, l1: { recoveryTx: back.txHash } },
+    ])
+  })
+
+  it("writes no move while its escrow has not run, which this build can neither run nor recover", async () => {
+    const { world, release, run } = await escrowMove("in")
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    // A stranger's run deploys the escrow before the release pays it.
+    await run(1n)
+    expect(await world.replay()).toEqual({ written: 0, unread: false, skipped: 1 })
+    await release()
+    expect(await world.replay()).toEqual({ written: 0, unread: false, skipped: 1 })
+    expect((await world.moves.view.get()).records).toEqual([])
+
+    await run(90n)
+    expect((await world.replay()).written).toBe(1)
+  })
+
+  it("searches L1 for no release of a move whose escrow is not deployed", async () => {
+    let searches = 0
+    const { world, release } = await escrowMove("in", {
+      routes: (routes) => ({
+        ...routes,
+        release: (...args) => (searches++, routes.release(...args)),
+      }),
+    })
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    await release()
+    expect(await world.replay()).toEqual({ written: 0, unread: false, skipped: 1 })
+    expect(searches).toBe(0)
+  })
+
+  it("fails the pass on a deposit that does not read, once it has read the later burns", async () => {
+    const { world, release, run } = await escrowMove("in", {
+      balances: { [DAI_PORTAL]: MOVE_AMOUNT },
+    })
+    await release()
+    await run(90n)
+    const { l1, account } = world
+    const later = await world.service.add(VAULT_HOLDING.id, MOVE_AMOUNT, "op-1")
+    await runVaultRoute(world, later, { assets: 97n, deposit: 98n })
+
+    const fresh = await moveWorld({ l1, account, holdings: [VAULT_HOLDING, SKY_HOLDING] })
+    l1.shortDepositReads = 1
+    await expect(fresh.replay()).rejects.toMatchObject({ code: "move.routeUnread" })
+    const holdingsOf = async () =>
+      (await fresh.moves.view.get()).records.map((move) => move.holdingId).sort()
+    expect(await holdingsOf()).toEqual([VAULT_HOLDING.id])
+
+    expect((await fresh.replay()).written).toBe(1)
+    expect(await holdingsOf()).toEqual([SKY_HOLDING.id, VAULT_HOLDING.id].sort())
+  })
+
+  it("reopens and credits a move the storage migration ended as failed", async () => {
+    const backend = memoryBackend()
+    const saved = {
+      id: "wdraw-older",
+      rail: "skyEscrow",
+      escrow: { factory: TO, address: ESCROW, tip: 1n },
+      holdingId: SKY_HOLDING.id,
+      direction: "in" as const,
+      amount: MOVE_AMOUNT,
+      nonce: NONCE,
+      recipientCommitment: `0x${"0c".repeat(32)}` as const,
+      scanFrom: L1_START.number,
+      phase: "burned" as const,
+      startTime: 1_234,
+    } satisfies MoveRecord & Record<string, unknown>
+    backend.entries.set(`acct/moves/${saved.id}`, encodeRecord(saved))
+    backend.entries.set("acct/meta/moves", "3")
+    const { world, held, release, run } = await escrowMove("in", { backend })
+    expect(await world.read(saved.id)).toMatchObject({ phase: "failed" })
+    await release()
+    await run(90n)
+
+    await world.replay()
+    await world.settle()
+    const records = (await world.moves.view.get()).records
+    expect(records).toMatchObject([{ id: saved.id, startTime: 1_234, phase: "claimed" }])
+    expect(await held()).toBe(90n)
   })
 })
 

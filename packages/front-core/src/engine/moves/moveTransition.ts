@@ -92,6 +92,8 @@ export interface MoveRecord {
   nonce: Hex
   /** What the route's portal deposit commits to. */
   recipientCommitment: Hex
+  /** The L1 escrow an older build's Sky move ran through, on a move rebuilt from its burn. */
+  skyEscrow?: Address
   /** The L1 block the deposit is searched from. */
   scanFrom: bigint
   /** The last L1 block searched for the deposit without finding it. */
