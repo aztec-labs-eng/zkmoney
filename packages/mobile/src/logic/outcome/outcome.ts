@@ -227,7 +227,10 @@ const inLine = (ms: number, now: number) => {
   return time.charAt(0).toLowerCase() + time.slice(1)
 }
 
-/** A made paylink's cancel that didn't go through, which its sheet becomes: Paper's M7.1. */
+/**
+ * A made paylink's cancel that didn't go through, which its sheet becomes: Paper's M7.1, with the
+ * paylink's own status in place of the frame's "Not claimed" pill.
+ */
 export const cancelOutcome = (link: ActivityItem, now: number): Outcome => ({
   icon: "link",
   title: copy.cancel.title,

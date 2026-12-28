@@ -41,7 +41,6 @@ interface Props {
 export function PaymentOutcome({ outcome, failure, reports, onRetry, announce }: Props) {
   const { title, subtitle, amount, facts, tile, standing } = outcome
   const report = useReport({ failure, title: sentences(tile.title, tile.body), reports })
-  // A paylink a cancel left keeps the badge its row and detail sheet show.
   const status = standing
     ? { value: <StatusBadge {...standing} />, spoken: standing.label }
     : {

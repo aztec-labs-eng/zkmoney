@@ -239,7 +239,13 @@ test("a failed claim's outcome says the money is still in the paylink, from whom
 })
 
 test("a failed cancel's outcome shows the paylink still standing, and what it still holds", () => {
-  const made = item("paylink", { unsent: undefined, state: "settled", label: "Unclaimed" })
+  const made = item("paylink", {
+    unsent: undefined,
+    state: "success",
+    pending: true,
+    cancellable: true,
+    label: "Unclaimed",
+  })
   assert.deepEqual(cancelOutcome(made, NOW), {
     icon: "link",
     title: "Paylink not cancelled",
