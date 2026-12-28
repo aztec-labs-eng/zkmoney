@@ -429,6 +429,12 @@ export const tokenGroups = [
         note: "a focused field's rim, and the flat color under the action gradient",
         platforms: ["native"],
       },
+      "text-link": {
+        value: "#8986fe",
+        light: "#5762ea",
+        note: "a link's words, such as Set custom amounts: the web's link gradient, flat",
+        platforms: ["native"],
+      },
       "gradient-action": {
         value: "linear-gradient(90deg, #6656eb 0%, #4a6be8 100%)",
         note: "the main action, the tab that is on, and an option's mark",
