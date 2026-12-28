@@ -13,7 +13,10 @@ import {
   openBellFlow,
   selectBellList,
 } from "@obsidion/wallet-features/flows/notifications/bellFlow"
-import { notificationText } from "@obsidion/wallet-features/flows/notifications/notificationText"
+import {
+  notificationText,
+  type ClaimSources,
+} from "@obsidion/wallet-features/flows/notifications/notificationText"
 import { operationIdOf } from "@obsidion/wallet-features/operations/operationEntries"
 import type {
   EngineNotifications,
@@ -78,12 +81,17 @@ function addWords(
  * An entry's words, as the web's bell says them. A deposit or a withdrawal on its way leads with its
  * figure, which here takes the sign of the way its money moves the balance, as every figure the app
  * shows on its own does (Théo, 2026-12-04). A key's add names the key it adds. A Savings move and an
- * upgrade keep the web's words.
+ * upgrade keep the web's words. `claims` names who says they paid a split's share, and how.
  */
-function wordsOf(entry: NotificationEntry, keys?: AddedKeys) {
-  // The page bridges no chain in, so no entry names an origin chain.
-  const words = notificationText(entry)
+function wordsOf(entry: NotificationEntry, keys?: AddedKeys, claims?: ClaimSources) {
   const { about } = entry
+  // The page bridges no chain in, so no entry names an origin chain. The claims' contacts would name
+  // every entry's payer, so only a claim gets them.
+  const words = notificationText(
+    entry,
+    undefined,
+    about.kind === "claimedPaid" ? claims : undefined,
+  )
   if (about.kind === "backupAdd") return addWords(about, addedKey(entry, about, keys), words)
   if (about.kind !== "bridgeLive" || about.migration) return words
   const { item } = about
@@ -96,11 +104,12 @@ function wordsOf(entry: NotificationEntry, keys?: AddedKeys) {
  * Whether the app's bell lists an entry. A request link that published is left out (Théo,
  * 2026-12-07). A link that failed to publish stays: it tells the person to share again. A contact's
  * request, a split share or not, is left out too: an owed one lists as a request notice, and the
- * bell lists no paid request. So is a payer's word that they paid another way, which the app's
- * links and requests offer no way to give.
+ * bell lists no paid request. A payer's word that they paid another way lists only for a split's
+ * share, in a page that opens splits (`splits`), whose page confirms it.
  */
-function listedInBell({ about }: NotificationEntry): boolean {
-  if (about.kind === "incomingRequest" || about.kind === "claimedPaid") return false
+function listedInBell({ about }: NotificationEntry, splits: boolean): boolean {
+  if (about.kind === "incomingRequest") return false
+  if (about.kind === "claimedPaid") return splits && !!about.request.split
   return !(
     about.kind === "operation" &&
     about.record.flow === "request-link" &&
@@ -127,6 +136,8 @@ function opensOf(target: NotificationEntry["target"]): NotificationOpens | undef
       return { tx: target.txHash }
     case "request.share":
       return { request: target.requestId }
+    case "split.detail":
+      return { split: target.index }
     case "backup.add":
       return { protection: true }
     default:
@@ -134,12 +145,19 @@ function opensOf(target: NotificationEntry["target"]): NotificationOpens | undef
   }
 }
 
-/** An entry as the app lists it. `keys` name the key each add puts on the account. */
-export function notificationItem(entry: NotificationEntry, keys?: AddedKeys): NotificationItem {
+/**
+ * An entry as the app lists it. `keys` name the key each add puts on the account, and `claims` who
+ * says they paid a split's share.
+ */
+export function notificationItem(
+  entry: NotificationEntry,
+  keys?: AddedKeys,
+  claims?: ClaimSources,
+): NotificationItem {
   const opens = opensOf(entry.target)
   return {
     id: entry.id,
-    ...wordsOf(entry, keys),
+    ...wordsOf(entry, keys, claims),
     ts: entry.timestampMs,
     severity: entry.severity,
     icon: entry.icon,
@@ -152,7 +170,8 @@ export function notificationItem(entry: NotificationEntry, keys?: AddedKeys): No
 /**
  * `asks`: the open requests the account's contacts sent it, newest first. `asked`: the ids of every
  * open request sent to it, once read. `adds`: the attempts whose records name this phone's key, and
- * whether the account lists that key.
+ * whether the account lists that key. `claims`: what words a payer's claim on a split's share, in a
+ * page that opens splits.
  */
 export function openNotifications(
   session: Pick<Session, "bell" | "notifications" | "operations" | "db">,
@@ -160,6 +179,7 @@ export function openNotifications(
   asks: ReadonlyStore<readonly ContactAsk[]>,
   asked: ReadonlyStore<readonly string[] | undefined>,
   adds?: { attempts: ReadonlyStore<readonly string[]>; phoneKeyListed: boolean },
+  claims?: ReadonlyStore<ClaimSources>,
 ): AccountNotifications {
   const shown = memoryStore(false)
   const flow = openBellFlow({ session, open: shown.readonly, clock }, () => ({ held: false }))
@@ -184,11 +204,16 @@ export function openNotifications(
     else void bestEffort("unknown", session.notifications.markRead([id]))
   }
   const list = derived(
-    [session.bell, requests.list, phoneKeyAdds.attempts] as const,
-    (bell, requests, phoneKeyAttempts): EngineNotifications => ({
+    [
+      session.bell,
+      requests.list,
+      phoneKeyAdds.attempts,
+      claims ?? memoryStore<ClaimSources | undefined>(undefined).readonly,
+    ] as const,
+    (bell, requests, phoneKeyAttempts, claimed): EngineNotifications => ({
       items: selectBellList(bell)
-        .entries.filter(listedInBell)
-        .map((entry) => notificationItem(entry, { phoneKeyAttempts, phoneKeyListed })),
+        .entries.filter((entry) => listedInBell(entry, !!claims))
+        .map((entry) => notificationItem(entry, { phoneKeyAttempts, phoneKeyListed }, claimed)),
       requests,
     }),
     (a, b) => JSON.stringify(a) === JSON.stringify(b),

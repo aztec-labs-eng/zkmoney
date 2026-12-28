@@ -100,6 +100,21 @@ export type ActivityItem = {
     }
   | {
       /**
+       * A split this account made with a share still unpaid: its unpaid shares' requests, folded into
+       * one row where its first share lists, as wallet-features' `withSplitEntries` folds them. Its
+       * `amount` is what they add up to, unsigned, and its `title` the split's note. It opens the
+       * split's page (`splitPageAction`).
+       */
+      kind: "split"
+      index: number
+      /** Its shares, and how many of them are paid, once the split itself is read. */
+      count?: number
+      paidCount?: number
+      /** Its cancel is publishing (`held`, dimmed), or just published (`now`, folding away). */
+      going?: "held" | "now"
+    }
+  | {
+      /**
        * A move between the wallet and Savings, as the wallet's activity lists it: `in` adds money
        * to Savings, `out` moves it back, and `switch` moves it between two vaults. Its `amount`
        * is signed for the wallet's balance. `tx` is its burn on L2.

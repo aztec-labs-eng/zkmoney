@@ -285,8 +285,8 @@ export interface EngineDeps {
    */
   multiPasskey?: boolean
   /**
-   * The build splits bills and reads split links. Without it the page refuses the split Stores
-   * and requests, and `openLink` answers a split link `unknown`, which the app hands to the browser, and
+   * The build splits bills and reads split links. Without it the page refuses the split form and
+   * page, and `openLink` answers a split link `unknown`, which the app hands to the browser, and
    * `readScan` a scanned one `unsupported` (`config.ts`).
    */
   splitBill?: boolean
@@ -1692,6 +1692,7 @@ export function createEngine(deps: EngineDeps): Engine {
       }
       return run
     },
+    splitPageAction: async (params) => signedInSplits().splitPageAction(params),
     savePayWay: async (params) => signedInSplits().savePayWay(params),
     removePayWay: async (params) => signedInSplits().removePayWay(params),
     bankFormats: async (params) => signedInSplits().bankFormats(params),

@@ -62,7 +62,7 @@ export function openedRow(
   opens: NotificationOpens | undefined,
   items: readonly ActivityItem[],
 ): ActivityItem | undefined {
-  if (!opens || "protection" in opens) return undefined
+  if (!opens || "protection" in opens || "split" in opens) return undefined
   const byTx = (hash: string) =>
     items.find(({ tx }) => tx?.hash.toLowerCase() === hash.toLowerCase())
   if ("deposit" in opens) {

@@ -8,7 +8,7 @@ import type { Payment, PaymentRun, RequestLinkShare, Sent, TagQuery } from "./pa
 import type { EngineKeyAdd } from "./keyAdd"
 import type { EngineSavings } from "./savings"
 import type { SavingsMove } from "./savingsMove"
-import type { EnginePayWays, EngineSplitForm } from "./splits"
+import type { EnginePayWays, EngineSplitForm, EngineSplitPage } from "./splits"
 import type { WithdrawCoin, WithdrawSpeedOffer, WithdrawTo } from "./withdraw"
 
 /**
@@ -79,6 +79,8 @@ export interface BridgedStores {
   linkSplit: LinkSplit | undefined
   /** The split form while it shows (`splitFormAction`). Undefined while none is open. */
   splitForm: EngineSplitForm | undefined
+  /** The split page the app opened last (`splitPageAction`). Undefined while none is open. */
+  splitPage: EngineSplitPage | undefined
   /** The account's other ways to get paid, which a split shows its payers. */
   payWays: EnginePayWays
 }
