@@ -131,7 +131,8 @@ export interface PaymentStage {
   /**
    * A payment is sending and waits for no earlier send. The Session's background tasks hold
    * meanwhile, so the payment's calls into the PXE, from its setup to its proof, queue behind none
-   * of theirs, and its upload shares the connection with none. The wait for an earlier send can last minutes and needs no PXE, so the tasks run.
+   * of theirs, and its upload shares the connection with none. The wait for an earlier send can last
+   * minutes and needs no PXE, so the tasks run.
    */
   holdsTasks: ReadonlyStore<boolean>
 }
