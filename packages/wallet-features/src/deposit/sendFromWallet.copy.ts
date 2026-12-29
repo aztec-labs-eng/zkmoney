@@ -37,7 +37,7 @@ export default {
     capacityChanged: "Network capacity changed. Review your deposit.",
   },
   fees: {
-    bridging: "Cross-chain fee",
+    bridging: "Cross-chain fee (Across)",
     deposit: "Deposit fee",
   },
   approve: "Approve it in your wallet",

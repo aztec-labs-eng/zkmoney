@@ -13,7 +13,7 @@ import {
   type SpotHolding,
 } from "@obsidion/core/oxide"
 import { readSipaPortalTerms, type ObsidionWallet, type SipaPortalTerms } from "@obsidion/sdk"
-import type { Address, Chain, PublicClient, Transport } from "viem"
+import type { Address, Chain, Hex, PublicClient, Transport } from "viem"
 import { rpcOriginChain } from "../core/services/crossChain/rpcOriginChain"
 import { ensNames, type EnsClient, type EnsNames } from "../core/services/ens"
 import {
@@ -35,8 +35,12 @@ import { sipaIntentName, type SipaRecordRoute } from "./sipaRoute"
  */
 const TERMS_RETRY_MS = 15_000
 
-/** How a failed read of the Invest assets backs off, so Total value comes back after an RPC blip. */
-const SPOT_ASSETS_RETRY = { baseMs: 1_000, maxMs: 30_000 }
+/**
+ * How a failed read of the investing assets backs off, so Total value and the Wallet and Investments
+ * lists come back after an RPC blip. Five failed reads in a row, about 15 seconds, end the retries,
+ * and the views show the failure with a way to read again.
+ */
+const SPOT_RETRY = { baseMs: 1_000, maxMs: 8_000, tries: 5 }
 
 /** A holding's price, with the holding. */
 export type SavingsPrice = HoldingPrice & { holding: Holding }
@@ -47,6 +51,8 @@ export type SavingsPriceRead = SavingsPrice | { holding: Holding; failed: true }
 /** An address's activity on the L1; each fact is undefined when its read did not answer. */
 export interface L1AddressActivity {
   code?: boolean
+  /** Whether that code is an EIP-7702 delegation: the address is a smart account, not a contract. */
+  delegated?: boolean
   nonce?: number
   balance?: bigint
 }
@@ -126,6 +132,11 @@ export interface ChainReads {
 const settled = <T>(result: PromiseSettledResult<T>): T | undefined =>
   result.status === "fulfilled" ? result.value : undefined
 
+/** The code of an EOA with an EIP-7702 delegation: this prefix, then its delegate's address. */
+const DELEGATION = /^0xef0100[0-9a-f]{40}$/i
+
+const isDelegation = (code: Hex | undefined): boolean => !!code && DELEGATION.test(code)
+
 /** Each address's nonce, ETH balance and code on the L1, read again on every read. */
 export function l1AddressActivities(
   query: QueryFactory,
@@ -142,6 +153,7 @@ export function l1AddressActivities(
       const codeRead = settled(code)
       return {
         code: code.status === "fulfilled" ? !!codeRead && codeRead !== "0x" : undefined,
+        delegated: code.status === "fulfilled" ? isDelegation(codeRead) : undefined,
         nonce: settled(nonce),
         balance: settled(balance),
       }
@@ -171,6 +183,7 @@ export function createChainReads(
       const { deployment: read } = await deployment.read(signal)
       return deploymentSpotHoldings(read, config.portals?.invest, config.portals?.savings).holdings
     },
+    retry: SPOT_RETRY,
   })()
   const spotAssets = query<[], readonly SpotAsset[]>("spotAssets", {
     load: async (signal) =>
@@ -183,7 +196,7 @@ export function createChainReads(
           return { ...holding, decimals, txAmountCap }
         }),
       ),
-    retry: SPOT_ASSETS_RETRY,
+    retry: SPOT_RETRY,
   })()
   const holdingPrice = holdingPrices(query, client, now)
   const savingsPrices = query<[], readonly SavingsPriceRead[]>("savingsPrices", {

@@ -719,7 +719,6 @@ export class TokenService extends ServiceContractBase {
             resolveSpendMetadata,
             resolveDepositSpendMetadata,
             additionalScopes: undefined,
-            teeUnsignedInteractions: planned.broadcasts,
             plainWithdrawal: planned.plainWithdrawal,
           },
         )
@@ -1031,7 +1030,6 @@ export class TokenService extends ServiceContractBase {
         // The withdraw call matches by address or the `ByAny` entry — no class witness needed.
         operationClassWitnesses: [undefined],
         ...authorized,
-        teeUnsignedInteractions: planned.broadcasts,
         plainWithdrawal: planned.plainWithdrawal,
         gate: sponsor.subscribe?.gate,
       },

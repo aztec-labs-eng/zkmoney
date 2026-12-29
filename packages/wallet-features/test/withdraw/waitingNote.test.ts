@@ -77,8 +77,22 @@ describe("waitingNote", () => {
     expect(note(record({ phase: "finalizing_l1", l2TxHash: L2_TX }))).toBe(copy.awaitingRelayer)
   })
 
-  it("offers the manual send only where the record is delayed enough to allow it", () => {
-    const late = note(delayed({ phase: "finalizing_l1", l2TxHash: L2_TX }))
+  const executor = `0x${"e5".repeat(20)}` as Address
+  it.each<[string, Partial<WithdrawalRecord>]>([
+    ["a withdrawal", {}],
+    [
+      "a withdrawal on the multi-step executor",
+      {
+        swapOutput: "ETH",
+        executorSwap: { executor, nonce: NONCE, minOut: "1", wethAdapter: executor },
+      },
+    ],
+    [
+      "a USDC payout on the multi-step executor",
+      { stablecoinPayout: { executor, output: "USDC", nonce: NONCE, minOut: "1" } },
+    ],
+  ])("offers the manual send on %s only where it is delayed enough to allow it", (_, fields) => {
+    const late = note(delayed({ phase: "finalizing_l1", l2TxHash: L2_TX, ...fields }))
     expect(late).toContain(copy.awaitingRelayer)
     expect(late).toContain(copy.sendItYourself)
   })
@@ -177,5 +191,18 @@ describe("releaseNote", () => {
     const late = release(delayed({ phase: "finalizing_l1", ...swap }))
     expect(late).toContain(copy.releaseItYourself)
     expect(late).toContain(leg)
+  })
+
+  it("offers a late release on the multi-step executor to the visitor", () => {
+    const executor = `0x${"e5".repeat(20)}` as Address
+    const late = release(
+      delayed({
+        phase: "finalizing_l1",
+        l2TxHash: L2_TX,
+        swapOutput: "ETH",
+        executorSwap: { executor, nonce: NONCE, minOut: "1", wethAdapter: executor },
+      }),
+    )
+    expect(late).toContain(copy.releaseItYourself)
   })
 })

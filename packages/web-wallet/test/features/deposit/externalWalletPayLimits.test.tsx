@@ -21,6 +21,7 @@ import { sandboxProfile } from "../../fixtures/sandboxProfile"
 import { closeWalletStore, openWalletStore } from "../../../src/platform/storage/walletStorage"
 import payCopy from "@obsidion/wallet-features/requests/ExternalWalletPayModal/ExternalWalletPayModal.copy"
 import { fmt } from "../../../src/lib/fmt"
+import { TX_AMOUNT_CAP } from "../../../../sdk/test/utils/constants"
 
 const SIPA = `0x${"aa".repeat(20)}`
 const L1_TOKEN = `0x${"22".repeat(20)}` as const
@@ -37,8 +38,8 @@ const capacity = vi.hoisted(() => ({
 }))
 const capacityFake = (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity)
 vi.mock("../../../../wallet-features/src/flows/token/useTxAmountCap", () => ({
-  useTxAmountCap: () => 5166n * 10n ** 18n,
-  useRowTxAmountCap: () => 5166n * 10n ** 18n,
+  useTxAmountCap: () => TX_AMOUNT_CAP,
+  useRowTxAmountCap: () => TX_AMOUNT_CAP,
 }))
 // The allowance hook is NOT mocked: the request page has no AccountProvider, so the sheet must not
 // reach useSponsoredAllowance here.
@@ -356,6 +357,7 @@ describe("ExternalWalletPayModal limits", () => {
         inputDecimals: 6,
         outputSymbol: "TEST",
         outputDecimals: 18,
+        outputToken: L1_TOKEN,
         quote: {
           txs: [{ to: SIPA as Address, data: "0x", value: 0n }],
           inputAmount: 1n,

@@ -28,8 +28,8 @@ export interface MenuListRowProps {
   /** In place of the icon disc, such as an avatar or a coin. */
   leading?: ReactNode
   title: string
-  /** A small chip beside the title, as "Not in your contacts". */
-  titleBadge?: string
+  /** A small chip beside the title: a string as "Not in your contacts", or a node as a "New" `ComingSoonPill`. */
+  titleBadge?: ReactNode
   subtitle?: ReactNode
   /** Leads the subtitle line, such as a "New" `ComingSoonPill`. */
   badge?: ReactNode
@@ -133,7 +133,11 @@ export function MenuListRow({
         {titleBadge ? (
           <span className="zkm-menu-row__head">
             <span className="zkm-menu-row__title">{title}</span>
-            <span className="zkm-menu-row__badge">{titleBadge}</span>
+            {typeof titleBadge === "string" ? (
+              <span className="zkm-menu-row__badge">{titleBadge}</span>
+            ) : (
+              titleBadge
+            )}
           </span>
         ) : (
           <span className="zkm-menu-row__title">{title}</span>

@@ -12,9 +12,10 @@ import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from
 import { useStore } from "@obsidion/front-core/react"
 import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { l2TxUrl } from "../../../lib/explorer"
-import { fmt } from "../../../lib/fmt"
+import { fmt, fmtNodes } from "../../../lib/fmt"
 import { l1Links, whenLabel } from "../../parts/detailRows"
-import { shortL1Addr, tokenAmount, usdAtomic, usdAtomicFloor } from "../../parts/format"
+import { tokenAmount, usdAtomic, usdAtomicFloor } from "../../parts/format"
+import { AddressLink } from "../../parts/AddressLink/AddressLink"
 import { Modal } from "../../parts/Modal"
 import { DepositFact } from "../../parts/DepositFact"
 import { DepositHashFact } from "../../parts/DepositHashFact"
@@ -165,6 +166,9 @@ export function SavingsMoveDetailModal({
         })
       : undefined
   const escrow = move.rail === "skyEscrow" ? move.escrow.address : undefined
+  const recoveredTo = move.recoveredTo && (
+    <AddressLink address={move.recoveredTo} url={l1AddressUrl(move.recoveredTo)} />
+  )
   const claimed = move.phase === "claimed"
   const recoveryTx = move.l1?.recoveryTx
   // Once the burn is out, what remains is the settle pass, and a way to run it now.
@@ -263,12 +267,11 @@ export function SavingsMoveDetailModal({
       </div>
       {move.recoveredTo && (
         <p className="ww-sheet__note">
-          {vaultSwapped
-            ? fmt(copy.recoveredShares, {
-                vault: from,
-                address: shortL1Addr(move.recoveredTo),
-              })
-            : `${fmt(shared.recoveredTo, { address: shortL1Addr(move.recoveredTo) })}.`}
+          {vaultSwapped ? (
+            fmtNodes(copy.recoveredShares, { vault: from, address: recoveredTo })
+          ) : (
+            <>{fmtNodes(shared.recoveredTo, { address: recoveredTo })}.</>
+          )}
         </p>
       )}
       {stranded && (

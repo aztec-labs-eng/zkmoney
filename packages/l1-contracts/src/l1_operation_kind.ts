@@ -4,7 +4,7 @@ import { type Abi, type Hex, getAbiItem, parseAbi, toFunctionSelector } from 'vi
 
 import { AcrossBridgeEscrowFactoryAbi, CCTPBridgeEscrowFactoryAbi, SwapEscrowFactoryAbi } from './artifacts.js';
 import { OxidePortalAbi } from '@oxide/l1-contracts/artifacts.js';
-import { decodeSipaSweepOperation, decodeSubsidizedDeployAndSweep } from './sipa_sweep_operation.js';
+import { decodeSipaSweepOperation } from './sipa_sweep_operation.js';
 import { LegacySwapEscrowFactoryAbi } from './swap_on_withdraw.js';
 
 export type L1OperationKind = 'withdrawal_finalization' | 'refund' | 'sweep' | 'swap' | 'bridge' | 'other';
@@ -40,7 +40,7 @@ export function classifyL1Operation(operation: BroadcastL1Operation): L1Operatio
   if (operation.condition.kind === L1OperationConditionKind.MessageInOutbox) {
     return 'withdrawal_finalization';
   }
-  if (decodeSubsidizedDeployAndSweep(operation) !== undefined || decodeSipaSweepOperation(operation) !== undefined) {
+  if (decodeSipaSweepOperation(operation) !== undefined) {
     return 'sweep';
   }
   const selector = `0x${operation.calldata.subarray(0, 4).toString('hex')}` as Hex;

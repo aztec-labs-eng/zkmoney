@@ -19,7 +19,6 @@ const bridge = (key: string, token: string, portal: string, byte: string) => ({
   portal,
   l2Token: l2(byte),
   plainWithdrawalExecutor: l1(`e${byte[1]}`),
-  withdrawalSubsidy: l1(`c${byte[1]}`),
 })
 
 const SKY_FEATURE = {

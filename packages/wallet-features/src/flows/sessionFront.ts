@@ -4,7 +4,6 @@
  * Task groups it runs, and adds the parts it types itself.
  */
 import { WalletError } from "@obsidion/core/errors"
-import type { Holding } from "@obsidion/core/oxide"
 import {
   broadcastDeferral,
   transferEvents,
@@ -164,7 +163,7 @@ import type { OwedRegistration } from "./registration/owedRegistration"
 import { registrationWork, type RegistrationParts } from "./registrationWork"
 import { movesPorts, shareRescanTokens } from "./savings/movesSession"
 import { movePrices, type MovePrices } from "./savings/movePrice"
-import { investRescanTokens, investWithdrawQuotes } from "./invest/investWithdrawFlow"
+import { investRescanTokens, investWithdrawQuotes } from "./withdraw/investWithdrawFlow"
 import { l2TokenService } from "../token/l2TokenService"
 import { upgradePricing } from "./migration/upgradeRunAccount"
 import { settleOldVersionWithdrawal } from "./withdraw/oldVersionWithdrawals"
@@ -176,6 +175,7 @@ import {
   type WithdrawAuth,
 } from "./withdraw/withdrawGateway"
 import { withdrawReports } from "./withdraw/withdrawReports"
+import { executorReleases } from "./withdraw/swapRecovery"
 import { moveReports } from "./savings/moveReports"
 import { backupReports } from "./backupPasskey/backupReports"
 import { walletOpenedReport } from "./identity/walletOpenedReport"
@@ -591,7 +591,12 @@ export function sessionFront(
         claims: session.owedClaims,
         telemetry: page.platform.telemetry,
       }),
-      moveReports({ moves: session.moves, telemetry: page.platform.telemetry, now: page.now }),
+      moveReports({
+        moves: session.moves,
+        holdings: page.chain.holdings,
+        telemetry: page.platform.telemetry,
+        now: page.now,
+      }),
       ...(session.backupRotations && session.backupFunnel
         ? [
             backupReports({
@@ -730,11 +735,10 @@ export function sessionFront(
     }
     const rescan = rescanWithdrawals({ ...rescanDeps, onSighted: () => sighted.set(true) })
     // Move burns stay out: their deposits were paid to the previous account, so nothing here can
-    // claim them. `deployed` is read before each scan.
-    let deployed: readonly Holding[] = []
+    // claim them.
     const previousRescan = rescanWithdrawals({
       ...rescanDeps,
-      keep: (burn) => !isMoveBurn(burn, deployed),
+      keep: (burn) => !isMoveBurn(burn),
       strict: true,
     })
     const replay = replayMoves({ ...movesDeps, milestones, settle })
@@ -902,10 +906,8 @@ export function sessionFront(
               })
               return complete
             },
-            burns: async ({ wallet, token }, address) => {
-              deployed = (await page.chain.holdings.read()).holdings
-              return previousRescan(wallet, address, [{ tokenService: token }])
-            },
+            burns: ({ wallet, token }, address) =>
+              previousRescan(wallet, address, [{ tokenService: token }]),
           }),
         ]),
       )
@@ -1175,8 +1177,8 @@ export function sessionFront(
     : fasterOffers(
         page.query,
         { speedupEstimator: page.speedupEstimator },
-        (signal, { speedupEstimator }) =>
-          loadFasterWithdrawal(session.burnDurations, page, speedupEstimator, signal),
+        (_signal, { speedupEstimator }) =>
+          loadFasterWithdrawal(session.burnDurations, page, speedupEstimator),
         page.now,
       )
   const backupAddRelease = backupAddReleases(page.query, session.burnDurations, {
@@ -1299,6 +1301,13 @@ export function sessionFront(
       movePrice: movePrices(page.query, { moveQuote, vaultSwapQuote }),
       /** What a withdrawal of an investing asset as ETH costs and pays. */
       investWithdrawQuote: investWithdrawQuotes(page.query, page),
+      /** Whether a late executor withdrawal's release runs, read as its exit sheet opens. */
+      executorRelease: executorReleases(page.query, {
+        wallet,
+        account,
+        withdrawals,
+        chain: page.chain,
+      }),
       /** Each link's status, read again while a page follows it. */
       linkStatus: linkStatuses(
         page.query,

@@ -18,6 +18,8 @@ import type {
 /** Each chain fact is undefined when its read did not answer. */
 export interface AddressFacts {
   code?: boolean
+  /** Its code is an EIP-7702 delegation. The delegate can refuse or forward what the address gets. */
+  delegated?: boolean
   nonce?: number
   balance?: bigint
   /** Undefined when not read or the read did not answer; null when there is no name. */

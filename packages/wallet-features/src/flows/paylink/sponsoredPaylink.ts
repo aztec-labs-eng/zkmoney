@@ -1,5 +1,5 @@
 import { bestEffortSync, diagnosticText, WalletError } from "@obsidion/core/errors"
-import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
+import { readPaylinkSource } from "./paylinkSource"
 import { paylinkRowUrl, paylinkShareUrl } from "../shortLinks"
 /**
  * Web glue for ClaimFPC-sponsored direct paylinks, and for the refund of an email-locked link an
@@ -73,7 +73,6 @@ import {
   type PlatformTelemetry,
   type WalletPlatform,
   withdrawalAmounts,
-  withdrawalExecutorFee,
   withdrawalRecipients,
   type WithdrawalRecord,
   within,
@@ -112,7 +111,6 @@ import {
   PAYLINK_MIN_CLAIM_WINDOW_SECONDS,
   SECONDS_IN_A_DAY,
   tokenDecimalsForNetwork,
-  WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { registrationOffer, signedSchedule } from "../../registration/registrationAsk"
@@ -128,17 +126,13 @@ import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
 import { runLinkBurn } from "./linkBurn"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import {
-  burnPayout,
-  currentDeployment,
-  payoutOptions,
+  burnSettlement,
+  type BurnSettlement,
   planPayoutLeg,
-  splitLeg,
-  stablecoinRecordFields,
+  legRecordFields,
   sessionSwapRecoverer,
   runBurn,
-  swapRecordFields,
   withdrawalFailure,
-  withdrawalOptions,
   type SwapCommit,
   type PlannedLeg,
   type WithdrawAuth,
@@ -1104,6 +1098,8 @@ export interface RegistrationSlice {
   returned: bigint
   /** How the burn settles; its finalization request rides the claim batch. */
   withdrawal: WithdrawalOptions
+  /** The deployment the burn pays, as its record names it. */
+  deployment: BurnSettlement["deployment"]
   /** The registration whose address is not published yet: the claim publishes it. */
   unpublished?: PendingRegistrationRecord
 }
@@ -1211,12 +1207,13 @@ export async function registrationSlice(
       cause: err,
     })
   const proverTip = committedProverTip(terms)
-  let withdrawalFee: bigint
+  let settlement: BurnSettlement
   try {
-    withdrawalFee = await withdrawalExecutorFee(deps.session.page.chain, tuple, "stablecoin")
+    settlement = await burnSettlement(deps.session.page.chain, tuple, record.sipaAddress as Address)
   } catch (err) {
-    throw unpriced("withdrawal fee", err)
+    throw unpriced("withdrawal terms", err)
   }
+  const { withdrawal, withdrawalFee, relayerTip, deployment } = settlement
   const coverage = goldenTicketCoverage(noteAmount, schedule, proverTip, withdrawalFee)
   if (!coverage.covers) {
     throw new WalletError(
@@ -1224,18 +1221,13 @@ export async function registrationSlice(
       `the link holds ${noteAmount} and the registration burns ${coverage.burn}`,
     )
   }
-  let withdrawal: WithdrawalOptions
-  try {
-    withdrawal = payoutOptions(deps.session.page.chain.l1Client(), tuple)
-  } catch (err) {
-    throw unpriced("withdrawal state", err)
-  }
   return {
     l1Recipient: EthAddress.fromString(record.sipaAddress),
     amount: coverage.burn,
     withdrawalFee,
-    relayerTip: WITHDRAW_RELAYER_TIP,
+    relayerTip,
     proverTip,
+    deployment,
     target: coverage.sipaTarget,
     returned: coverage.returned,
     withdrawal,
@@ -1374,7 +1366,6 @@ async function seedRegistrationBurn(
   const store = deps.session.withdrawals
   await store.ready
   const token = await deps.tokenService.fetchTokenInformation()
-  const tuple = await deps.session.page.chain.oxideTuple.read()
   const localId = newWithdrawalLocalId(deps.session.page.now())
   const startTime = deps.session.page.now()
   await store.create({
@@ -1397,7 +1388,7 @@ async function seedRegistrationBurn(
     tokenDecimals: token.decimals,
     phase: "submitting",
     startTime,
-    deployment: await currentDeployment(tuple, "stablecoin"),
+    deployment: slice.deployment,
   })
   // The claim's own write sends the operation.
   const submission = trackWithdrawalSubmission(
@@ -1469,9 +1460,8 @@ async function seedRegistrationBurn(
  * Sponsored `claim_to_l1`: the escrow burns to `recipient` through the portal and
  * the result is tracked as a withdrawal — the record is seeded pre-sign, marked mined, and armed on
  * the chain watcher exactly like a balance withdrawal, swap route included (a non-DAI output burns
- * to the planned escrow with the deploy broadcast riding the burn). No paylink queue row is
- * written; the withdrawal record is the activity row. A create row this device made is still
- * marked claimed. Like a cash-out, it runs under the link's one burn operation. A burn the escrow's
+ * to the executor that swaps it). No paylink queue row is written; the withdrawal record is the
+ * activity row. A create row this device made is still marked claimed. Like a cash-out, it runs under the link's one burn operation. A burn the escrow's
  * time gate refuses fails as its window code.
  */
 export function claimLinkToL1(
@@ -1486,7 +1476,7 @@ export function claimLinkToL1(
   quote?: SwapCommit,
   /** Paid to the first prover of the burn's checkpoint. */
   proverTip = 0n,
-  /** Land on another chain: the burn pays an Across escrow instead of a swap. */
+  /** Land on another chain: the burn's route bridges over Across instead of a swap. */
   bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
   const summary = `Paylink to ${recipientAlias?.trim() || "Ethereum"}`
@@ -1584,38 +1574,33 @@ async function claimLinkToL1Flow(
       : new WalletError("withdraw.addressBlocked")
   }
   const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED, { tuple })
-  // The escrow is sized off the note; the burn refuses to sign if the note holds anything else.
-  const bridgeLeg =
-    bridge &&
-    (await planBridgeLeg(input.session.page, deps, tuple, {
-      ...bridge,
-      from: deps.account.getAddress(),
-      amount,
-      recipient,
-      proverTip,
-      recoverer: await sessionSwapRecoverer(deps.session, tuple),
-    }))
-  const { swap, stablecoin } = splitLeg(
-    bridgeLeg
-      ? undefined
-      : await planLinkClaimSwap(
-          deps.session,
-          fragment,
-          amount,
-          recipient,
-          receiveAsset,
-          quote,
-          proverTip,
-        ),
+  // The route is sized off the note; the burn refuses to sign if the note holds anything else.
+  const leg = bridge
+    ? await planBridgeLeg(input.session.page, tuple, {
+        ...bridge,
+        from: deps.account.getAddress(),
+        amount,
+        recipient,
+        proverTip,
+        recoverer: await sessionSwapRecoverer(deps.session, tuple),
+      })
+    : await planLinkClaimSwap(
+        deps.session,
+        fragment,
+        amount,
+        recipient,
+        receiveAsset,
+        quote,
+        proverTip,
+      )
+  const { withdrawal, withdrawalFee, relayerTip, releaseTip, deployment } = await burnSettlement(
+    input.session.page.chain,
+    tuple,
+    recipient,
+    leg,
   )
-  assertPaylinkSwapSource(swap, tuple)
-  const payout = burnPayout({ swap, escrow: bridgeLeg })
-  const withdrawalFee = await withdrawalExecutorFee(input.session.page.chain, tuple, payout)
-  const fee = withdrawalFee + WITHDRAW_RELAYER_TIP + proverTip
+  const fee = withdrawalFee + releaseTip + proverTip
   if (amount <= fee) throw new WalletError("paylink.belowWithdrawalFee", `${amount} <= ${fee}`)
-  const withdrawal = bridgeLeg
-    ? { ...withdrawalOptions(chain.l1Client(), tuple), escrow: bridgeLeg.escrow }
-    : payoutOptions(chain.l1Client(), tuple, swap, stablecoin)
   const token = await deps.tokenService.fetchTokenInformation()
   op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)
@@ -1637,17 +1622,15 @@ async function claimLinkToL1Flow(
       paylinkId,
       amount: formatUnits(amount - fee, token.decimals),
       rawAmount: amount.toString(),
-      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+      relayerTip: relayerTip.toString(),
       ...(withdrawalFee ? { withdrawalFee: withdrawalFee.toString() } : {}),
       ...(proverTip ? { proverTip: proverTip.toString() } : {}),
       tokenSymbol: token.symbol,
       tokenDecimals: token.decimals,
       phase: "submitting",
       startTime: deps.session.page.now(),
-      deployment: await currentDeployment(tuple, payout),
-      ...(bridgeLeg
-        ? bridgeLeg.record
-        : { ...swapRecordFields(swap, quote), ...stablecoinRecordFields(stablecoin) }),
+      deployment,
+      ...legRecordFields(leg),
     },
     burn: (seeded, onTxHash) => {
       onStage("proving")
@@ -1663,7 +1646,7 @@ async function claimLinkToL1Flow(
     // The batch refuses to sign unless the burn spends the whole note.
     minedFigures: async () => ({
       amount: amount.toString(),
-      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+      relayerTip: relayerTip.toString(),
     }),
   }).catch((e: unknown) => {
     throw claimWindowFailure(e)

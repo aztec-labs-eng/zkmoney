@@ -8,7 +8,7 @@ import { concat, keccak256, toHex, type Address, type Hex, type PublicClient } f
 import { computeStealthRecipientHash } from "../../oxide/token/contentHash.js"
 import type { MetadataDestination } from "./metadataMigration.js"
 import {
-  assertSubsidySweepsSipa,
+  assertFactoryDeploysSipa,
   buildSipaSweepBroadcasts,
   OxideSipaIntent,
   sipaFactoryOf,
@@ -145,18 +145,11 @@ export async function migrationDepositCalls(
   if ("recoveryAddress" in sipaArgs) {
     throw new Error("A migration deposit commits to the account's recovery commitment")
   }
-  // The source withdraws the destination's own asset, so the SIPA is only ever funded with that token.
-  const route = {
-    token: c.destination.token,
-    portal: c.destination.portal,
-    depositSubsidy: c.destination.depositSubsidy,
-  }
+  const sipaFactory = sipaFactoryOf(c.destination.generation, OxideSipaIntent.Deposit)
   const deployed = await isContractDeployed(c.client, sipa)
   if (!deployed) {
-    await assertSubsidySweepsSipa(c.client, {
-      routes: [route],
-      sipaFactory: sipaFactoryOf(c.destination.generation, OxideSipaIntent.Deposit),
-      intent: OxideSipaIntent.Deposit,
+    await assertFactoryDeploysSipa(c.client, {
+      sipaFactory,
       deployArgs: sipaArgs,
       intentData: intent.intentData,
       sipa,
@@ -169,14 +162,14 @@ export async function migrationDepositCalls(
     intentHash: intent.intentHash,
     sipa,
     deployed,
-    sipaFactory: sipaFactoryOf(c.destination.generation, OxideSipaIntent.Deposit),
-    intent: OxideSipaIntent.Deposit,
+    sipaFactory,
     deployArgs: sipaArgs,
     intentData: intent.intentData,
     proofs: intent.proofs,
     operationExecutor: c.destination.operationExecutor,
     chainId: c.destination.chainId,
-    routes: [route],
+    // The source withdraws the destination's own asset, so the SIPA is only ever funded with that token.
+    tokens: [c.destination.token],
   })
   return (await Promise.all(interactions.map((call) => call.request()))).flatMap(
     (payload) => payload.calls,

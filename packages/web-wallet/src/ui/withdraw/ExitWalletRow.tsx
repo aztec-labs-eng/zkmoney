@@ -3,8 +3,7 @@
  * account, so the user sees who submits (and, on a paylink recovery, who must sign) before they
  * press. The connected row opens the account modal, the way to a different account.
  */
-import { RowChevron } from "@obsidion/web-ds"
-import connectIcon from "../../assets/deposit/eth-fill.svg"
+import { Icon, RowChevron } from "@obsidion/web-ds"
 import { shortL1Addr } from "../parts/format"
 import type { useL1Wallet } from "../../session/useL1Wallet"
 import { fmt } from "../../lib/fmt"
@@ -19,12 +18,12 @@ export function ExitWalletRow({ l1, chainName }: { l1: ExitWallet; chainName: st
   return (
     <button
       type="button"
-      className="zkm-btn-reset zkm-pressable ww-deposit__connect"
+      className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-connect-wallet"
       disabled={l1.connecting}
       onClick={() => void (l1.account && l1.wrongChain ? l1.switchNetwork() : l1.connect())}
     >
       <span className="ww-deposit__connect-icon">
-        <img src={connectIcon} alt="" width={24} height={24} />
+        <Icon name="plugs-connected" size={20} color="var(--ink)" />
       </span>
       <span className="ww-deposit__connect-text">
         <b>

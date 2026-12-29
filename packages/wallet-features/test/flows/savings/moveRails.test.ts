@@ -38,14 +38,13 @@ const countingRoutes = () => {
   return { routes, built }
 }
 
-/** Each bound rail, with its holdings, the ones that take a move in, and those it only swaps. */
+/** Each bound rail, with its holdings and the ones that take a move in. */
 const shown = (rails: readonly BoundRail[]) =>
   rails.map((rail: BoundRail) =>
     rail((r) => ({
       rail: r.routes.rail,
       holdings: r.holdings.map((h) => h.id),
       listed: r.holdings.filter((h) => r.listed.has(h.id)).map((h) => h.id),
-      ...(r.vaultSwapOnly?.length ? { vaultSwapOnly: r.vaultSwapOnly.map((h) => h.id) } : {}),
     })),
   )
 
@@ -135,32 +134,40 @@ describe("moveRails", () => {
     }
   })
 
-  it("binds the executor rail only when the profile lists a vault on it", () => {
-    const deployment = withVault()
-    expect(bind(deployment, ["fea-sky-v6b"])).toEqual({
-      rails: [{ rail: "skyEscrow", holdings: ["fea-sky-v6b"] }],
-      executorPorts: 0,
-    })
-    expect(bind(deployment, ["fea-vault-psm-v6b"])).toEqual({
-      rails: [
-        { rail: "skyEscrow", holdings: ["fea-sky-v6b"] },
-        { rail: "executor", holdings: ["fea-vault-psm-v6b"] },
-      ],
-      executorPorts: 1,
+  const SKY_ONLY = [{ rail: "skyEscrow", holdings: ["fea-sky-v6b"] }]
+  it.each([
+    ["a vault, with only Sky listed", false, ["fea-sky-v6b"], SKY_ONLY],
+    [
+      "a vault, with the vault listed",
+      false,
+      ["fea-vault-psm-v6b"],
+      [{ rail: "executor", holdings: ["fea-vault-psm-v6b"] }, ...SKY_ONLY],
+    ],
+    [
+      "Sky's view, with only Sky listed",
+      true,
+      ["fea-sky-v6b"],
+      [{ rail: "executor", holdings: ["fea-vault-psm-v6b", "fea-sky-v6b"] }, ...SKY_ONLY],
+    ],
+  ])("binds the executor rail only for a listed holding on it: %s", (_, view, listed, rails) => {
+    expect(bind(withVault(view), listed)).toEqual({
+      rails,
+      executorPorts: rails.length - 1,
     })
   })
 
-  it("has the executor swap Sky's holding when its executor has the Sky converter adapter", () => {
+  it("moves Sky's holding on the executor when its executor has the Sky converter adapter", () => {
     const deployment = withVault(true)
     const { routes } = countingRoutes()
     const { holdings } = holdingCatalog(deployment, ["fea-sky-v6b", "fea-vault-psm-v6b"])
-    const [, executor] = shown(moveRails(deployment.holdings, holdings, routes, false))
-    expect(executor).toEqual({
-      rail: "executor",
-      holdings: ["fea-vault-psm-v6b"],
-      listed: ["fea-vault-psm-v6b"],
-      vaultSwapOnly: ["fea-sky-v6b"],
-    })
+    expect(shown(moveRails(deployment.holdings, holdings, routes, false))).toEqual([
+      {
+        rail: "executor",
+        holdings: ["fea-vault-psm-v6b", "fea-sky-v6b"],
+        listed: ["fea-vault-psm-v6b", "fea-sky-v6b"],
+      },
+      { rail: "skyEscrow", holdings: ["fea-sky-v6b"], listed: ["fea-sky-v6b"] },
+    ])
   })
 
   it("offers Sky and a vault as each other's swap targets, whether the manifest or the profile names the vault", () => {
@@ -215,7 +222,7 @@ describe("liveMoveRails", () => {
 
   const SKY_ONLY = [{ rail: "skyEscrow", holdings: [SKY], listed: [SKY] }]
   // An unlisted vault's funds can leave, and a move in is refused (`move.exitOnly`).
-  const EXIT_ONLY = [...SKY_ONLY, { rail: "executor", holdings: [VAULT], listed: [] }]
+  const EXIT_ONLY = [{ rail: "executor", holdings: [VAULT], listed: [] }, ...SKY_ONLY]
 
   it("binds an unlisted vault's rail, exit-only, while the account has an unfinished move on it", () => {
     const { rails, built, movesStore } = live([move("burned")], 0n)
@@ -314,8 +321,8 @@ describe("boundRails", () => {
     expect([...recoverable.get()]).toEqual(["skyEscrow"])
     const entry = { scope: SCOPE, token: shareToken, atomic: 5n, updatedAt: 1 } as BalanceEntry
     balances.set(loaded([entry]))
-    expect([...recoverable.get()]).toEqual(["skyEscrow", "executor"])
+    expect([...recoverable.get()]).toEqual(["executor", "skyEscrow"])
     await Promise.resolve()
-    expect(seen.map((rails) => [...rails])).toEqual([["skyEscrow", "executor"]])
+    expect(seen.map((rails) => [...rails])).toEqual([["executor", "skyEscrow"]])
   })
 })

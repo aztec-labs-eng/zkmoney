@@ -57,8 +57,7 @@ export async function detectHistoricDeployments(
   )
   for (const tuple of args.otherSources ?? []) {
     const portal = tuple.portal.toLowerCase()
-    if (tuple.plainWithdrawalExecutor && args.sourcePortals?.has(portal) && !byPortal.has(portal))
-      byPortal.set(portal, tuple)
+    if (args.sourcePortals?.has(portal) && !byPortal.has(portal)) byPortal.set(portal, tuple)
   }
   for (const product of products) byPortal.delete(product.portal.toLowerCase())
   const candidates = [...byPortal.values()]

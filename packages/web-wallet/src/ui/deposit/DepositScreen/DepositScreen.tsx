@@ -29,7 +29,10 @@ import errorWords from "@obsidion/wallet-features/errorCatalog.copy"
 import { useAnalytics } from "../../../lib/analytics"
 import type { InvestCoin } from "@obsidion/wallet-features/flows/deposit/investDeposit"
 import { coinPicked } from "@obsidion/wallet-features/flows/deposit/addMoney"
-import { useInvestCoins } from "@obsidion/wallet-features/flows/deposit/useInvestCoins"
+import {
+  useBridgeInvested,
+  useInvestCoins,
+} from "@obsidion/wallet-features/flows/deposit/useInvestCoins"
 import { InvestDepositSheet } from "../InvestDepositSheet/InvestDepositSheet"
 import { writeClipboard } from "../../parts/hooks"
 import { shortL1Addr, tokenFigure, usdFigure } from "../../parts/format"
@@ -332,6 +335,8 @@ function DepositScreenBody({
   )
   const coins = tokens.offered
   const investCoins = useInvestCoins(session, tokens, coins, owed || claiming)
+  // A bridge-in to an investing asset lands as the coin its deposit address asks for.
+  const investLandings = useBridgeInvested(session, investCoins, owed || claiming)
   const settlement = settlementOf(tokens, token)
   const flow = screen.picking
   const closeFlow = () => (onClose ? onClose() : steps.pick("closed"))
@@ -969,6 +974,7 @@ function DepositScreenBody({
         l1ChainId={l1ChainId}
         l1ChainName={chainName}
         coins={coins}
+        invested={investLandings}
         carried={carried}
         onCarry={steps.carry}
         recipient={bridgeRecipient}
@@ -1190,7 +1196,7 @@ function DepositScreenBody({
       token={token}
       onPickToken={steps.pickToken}
       onConnect={bridgeMode || l1.account ? undefined : () => void l1.connect()}
-      routes={canBridge && bridge ? bridgeRoutes(bridge, coins) : []}
+      routes={canBridge && bridge ? bridgeRoutes(bridge, coins, { invested: investLandings }) : []}
       steps={opening?.steps}
       startChainId={opening?.origin?.chainId}
       startSymbol={opening?.origin?.symbol}

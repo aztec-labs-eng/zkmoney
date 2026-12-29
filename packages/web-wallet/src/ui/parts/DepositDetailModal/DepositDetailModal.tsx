@@ -29,10 +29,11 @@ import { Modal } from "../Modal"
 import { unsweepableCopy } from "@obsidion/wallet-features/deposit/unsweepableCopy"
 import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
 import copy from "./DepositDetailModal.copy"
+import { fmt } from "../../../lib/fmt"
 import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice/DepositProcessingNotice"
 import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSipaProcessing"
 import { PendingLimitsLink } from "../../limits/AboutLimitsSheet"
-import { originAddressUrl, originTxUrl } from "../../../lib/explorer"
+import { chainAddressUrl, chainTxUrl } from "../../../lib/explorer"
 import { useStore } from "@obsidion/front-core/react"
 import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { useL1Links, whenLabel } from "../detailRows"
@@ -40,7 +41,17 @@ import { tokenFigure, usdFigure } from "../format"
 import { coinFigure } from "@obsidion/wallet-features/format"
 import { L1AddressLabel } from "../L1AddressLabel"
 import { Hops } from "../MoveReview/MoveReview"
-import { depositAttribution, depositGrossFigure, depositHeadline } from "../activityView"
+import {
+  depositAttribution,
+  depositGrossFigure,
+  depositHeadline,
+  depositRowStatusLabel,
+} from "../activityView"
+import {
+  bridgeInNet,
+  depositNet,
+  type ArrivingNet,
+} from "@obsidion/wallet-features/flows/deposit/arrivingNet"
 import { DepositFact } from "../DepositFact"
 import { DepositHashFact } from "../DepositHashFact"
 import { DepositStatusValue } from "../DepositStatusValue"
@@ -62,12 +73,15 @@ const PHASE_BADGE: Record<SIPADepositPhase, StatusBadgeStyle> = {
   failed: "failed",
 }
 
-export function depositStatus(record: SipaDeposit): {
+export function depositStatus(
+  record: SipaDeposit,
+  net?: ArrivingNet,
+): {
   label: string
   badge: StatusBadgeStyle
 } {
   return {
-    label: DEPOSIT_PHASE_COPY[shownSipaPhase(record)].status,
+    label: depositRowStatusLabel(record, net) ?? DEPOSIT_PHASE_COPY[shownSipaPhase(record)].status,
     badge: PHASE_BADGE[record.phase],
   }
 }
@@ -122,7 +136,11 @@ export function DepositDetailModal({
   const amounts = depositAmounts(record, rowDecimals)
   // A deposit that never credits L2 was charged no fee and receives nothing.
   const showBreakdown = !neverCreditsL2(record.phase) && amounts.feeKnown && amounts.netAtomic > 0n
-  const status = depositStatus(record)
+  // On its way, it reads as its Activity row does: off the fee stored, else the one quoted.
+  const status = depositStatus(
+    record,
+    bridgeIn ? bridgeInNet(bridgeIn.record, record) : depositNet(record),
+  )
   const { fundingTxHash } = depositAttribution(record, readsFills)
   const { title, address } = depositHeadline(record, readsFills)
   const unread = fundingUnread(record, readsFills)
@@ -233,7 +251,7 @@ export function DepositDetailModal({
               <L1AddressLabel
                 address={bridged.depositor}
                 name={bridgeIn.walletName || undefined}
-                href={originAddressUrl(bridged.originChainId, bridged.depositor)}
+                href={chainAddressUrl(bridged.originChainId, bridged.depositor)}
               />
             </b>
           </DepositFact>
@@ -252,9 +270,11 @@ export function DepositDetailModal({
         )}
         {bridged?.originTxHash ? (
           <DepositHashFact
-            label={copy.txHash}
+            label={
+              bridgeIn?.chainName ? fmt(copy.originTx, { chain: bridgeIn.chainName }) : copy.txHash
+            }
             hash={bridged.originTxHash}
-            url={originTxUrl(bridged.originChainId, bridged.originTxHash)}
+            url={chainTxUrl(bridged.originChainId, bridged.originTxHash)}
           />
         ) : fundingTxHash ? (
           <DepositHashFact label={copy.txHash} hash={fundingTxHash} url={l1TxUrl(fundingTxHash)} />
@@ -321,14 +341,14 @@ export function DepositDetailModal({
         )}
         {record.sweepTxHash && !record.direct && (
           <DepositHashFact
-            label="Add to balance ID"
+            label={copy.sweepTx}
             hash={record.sweepTxHash}
             url={l1TxUrl(record.sweepTxHash)}
           />
         )}
         {record.recoveryTxHash && (
           <DepositHashFact
-            label="Recovery ID"
+            label={copy.recoveryTx}
             hash={record.recoveryTxHash}
             url={l1TxUrl(record.recoveryTxHash)}
           />

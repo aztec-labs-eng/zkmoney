@@ -1,6 +1,3 @@
-import { PlainWithdrawalSubsidyAbi } from '@obsidion/l1-contracts/abis/PlainWithdrawalSubsidy.js';
-import { StablecoinWithdrawalSubsidyAbi } from '@obsidion/l1-contracts/abis/StablecoinWithdrawalSubsidy.js';
-
 import { type Address, type PublicClient, erc20Abi, getAddress, getContractAddress, parseAbi } from 'viem';
 
 import {
@@ -19,19 +16,13 @@ import {
 const TOKEN_DUST_DECIMAL_PLACES = 6;
 const TOKEN_SYMBOL_PATTERN = /^[A-Za-z0-9._-]{1,16}$/;
 const PORTAL_STATUS_ABI = parseAbi(['function $frozen() view returns (bool)']);
-const TOKEN_HOLDER_ABI = parseAbi(['function TOKEN() view returns (address)']);
 const FPC_FUNDER_ABI = parseAbi([
   'function inputToken() view returns (address)',
   'function quoteBalanceAndBounty() view returns (uint256 balance, uint256 bounty)',
 ]);
-const PLAIN_WITHDRAWAL_FLOWS = [0, 1, 2, 3] as const;
 
 const BALANCE_HOLDERS = {
   portalBalance: 'portal',
-  depositSubsidyBalance: 'depositSubsidy',
-  withdrawalSubsidyBalance: 'withdrawalSubsidy',
-  stablecoinWithdrawalSubsidyBalance: 'stablecoinWithdrawalSubsidy',
-  proverSubsidyBalance: 'proverSubsidy',
   fpcFunderBalance: 'fpcFunder',
   fpcFunderBounty: 'fpcFunder',
 } as const satisfies Record<string, keyof Deployment>;
@@ -80,10 +71,10 @@ export async function readL1Stats(
     ...snapshot.fees,
     deployedAccountCount: snapshot.deployedAccountCount,
     deployedSipaCount: snapshot.deployedSipaCount,
-    frozenPortalCount: snapshot.frozenPortals.size,
+    frozenPortalCount: snapshot.frozenPortalCount,
     portalCount: portals.length,
     tokens: metadata.map(token => ({ ...token, ...tokenBalances(snapshot.holdings, token) })),
-    labels: labelStats(manifest, snapshot, metadata),
+    labels: labelStats(manifest, snapshot.holdings, metadata),
   };
 }
 
@@ -95,16 +86,7 @@ async function readSnapshot(args: {
   blockNumber: bigint;
 }) {
   const { client, manifest, portalTokens, portals, blockNumber } = args;
-  const [
-    portalBalance,
-    deployedSipaCount,
-    deployedAccountCount,
-    frozenPortals,
-    reserves,
-    subsidiesThatPayNothing,
-    fpc,
-    fees,
-  ] = await Promise.all([
+  const [portalBalance, deployedSipaCount, deployedAccountCount, frozenPortalCount, fpc, fees] = await Promise.all([
     // The escrow sum includes each migration source portal, so the escrow drop alarm also watches a frozen portal.
     readHoldings({
       client,
@@ -116,14 +98,12 @@ async function readSnapshot(args: {
     }),
     readDeployedCount({ client, factories: distinctSIPAFactories(manifest), blockNumber }),
     readDeployedCount({ client, factories: distinctAddresses(manifest, 'accountFactory'), blockNumber }),
-    readFrozenPortals(client, portals, blockNumber),
-    readSubsidyReserves({ client, manifest, blockNumber }),
-    readWithdrawalSubsidiesThatPayNothing({ client, manifest, blockNumber }),
+    readFrozenPortalCount(client, portals, blockNumber),
     readFpcFunding({ client, funders: distinctAddresses(manifest, 'fpcFunder'), blockNumber }),
     readNetworkFees(client, blockNumber),
   ]);
-  const holdings: HoldingsByField = { portalBalance, ...reserves, ...fpc };
-  return { holdings, deployedSipaCount, deployedAccountCount, frozenPortals, subsidiesThatPayNothing, fees };
+  const holdings: HoldingsByField = { portalBalance, ...fpc };
+  return { holdings, deployedSipaCount, deployedAccountCount, frozenPortalCount, fees };
 }
 
 async function readNetworkFees(client: PublicClient, blockNumber: bigint) {
@@ -143,81 +123,13 @@ function assertChainId(actualChainId: number, expectedChainId: number): void {
   }
 }
 
-async function readFrozenPortals(client: PublicClient, portals: Address[], blockNumber: bigint): Promise<Set<Address>> {
+async function readFrozenPortalCount(client: PublicClient, portals: Address[], blockNumber: bigint): Promise<number> {
   const statuses = await Promise.all(
     portals.map(portal =>
       client.readContract({ address: portal, abi: PORTAL_STATUS_ABI, functionName: '$frozen', blockNumber }),
     ),
   );
-  return new Set(portals.filter((_, index) => statuses[index]));
-}
-
-async function readSubsidyReserves(args: { client: PublicClient; manifest: DeploymentManifest; blockNumber: bigint }) {
-  const [depositSubsidyBalance, withdrawalSubsidyBalance, stablecoinWithdrawalSubsidyBalance, proverSubsidyBalance] =
-    await Promise.all([
-      readContractHoldings({ ...args, holders: distinctAddresses(args.manifest, 'depositSubsidy') }),
-      readContractHoldings({ ...args, holders: distinctAddresses(args.manifest, 'withdrawalSubsidy') }),
-      readContractHoldings({ ...args, holders: distinctAddresses(args.manifest, 'stablecoinWithdrawalSubsidy') }),
-      readContractHoldings({ ...args, holders: distinctAddresses(args.manifest, 'proverSubsidy') }),
-    ]);
-  return { depositSubsidyBalance, withdrawalSubsidyBalance, stablecoinWithdrawalSubsidyBalance, proverSubsidyBalance };
-}
-
-async function readWithdrawalSubsidiesThatPayNothing(args: {
-  client: PublicClient;
-  manifest: DeploymentManifest;
-  blockNumber: bigint;
-}): Promise<Set<Address>> {
-  const { client, manifest, blockNumber } = args;
-  const plain = distinctAddresses(manifest, 'withdrawalSubsidy');
-  const stablecoin = distinctAddresses(manifest, 'stablecoinWithdrawalSubsidy');
-  const caps = await Promise.all([
-    ...plain.map(subsidy =>
-      Promise.all(
-        PLAIN_WITHDRAWAL_FLOWS.map(async flow => {
-          const [, maxSubsidy] = await client.readContract({
-            address: subsidy,
-            abi: PlainWithdrawalSubsidyAbi,
-            functionName: '$flowPricing',
-            args: [flow],
-            blockNumber,
-          });
-          return maxSubsidy;
-        }),
-      ),
-    ),
-    ...stablecoin.map(async subsidy => {
-      const [, maxSubsidy] = await client.readContract({
-        address: subsidy,
-        abi: StablecoinWithdrawalSubsidyAbi,
-        functionName: '$pricing',
-        blockNumber,
-      });
-      return [maxSubsidy];
-    }),
-  ]);
-  return new Set([...plain, ...stablecoin].filter((_, index) => caps[index].every(cap => cap === 0n)));
-}
-
-async function readContractHoldings(args: {
-  client: PublicClient;
-  holders: Address[];
-  blockNumber: bigint;
-}): Promise<Holdings> {
-  const tokens = await Promise.all(
-    args.holders.map(holder =>
-      args.client.readContract({
-        address: holder,
-        abi: TOKEN_HOLDER_ABI,
-        functionName: 'TOKEN',
-        blockNumber: args.blockNumber,
-      }),
-    ),
-  );
-  return readHoldings({
-    ...args,
-    holders: args.holders.map((holder, index) => ({ holder, token: getAddress(tokens[index]) })),
-  });
+  return statuses.filter(Boolean).length;
 }
 
 async function readHoldings(args: {
@@ -283,32 +195,26 @@ function heldTokens(holdings: HoldingsByField): Set<Address> {
 
 function labelStats(
   manifest: DeploymentManifest,
-  snapshot: { holdings: HoldingsByField; frozenPortals: Set<Address>; subsidiesThatPayNothing: Set<Address> },
+  holdings: HoldingsByField,
   metadata: TokenMetadata[],
 ): L1LabelTokenStats[] {
   const labels = [...new Set(manifest.deployments.map(deployment => deployment.label))];
   return labels.flatMap(label => {
     const deployments = manifest.deployments.filter(deployment => deployment.label === label);
-    const own = labelHoldings(snapshot.holdings, deployments, snapshot.subsidiesThatPayNothing);
-    const frozen = deployments.every(deployment => snapshot.frozenPortals.has(deployment.portal));
+    const own = labelHoldings(holdings, deployments);
     const tokens = heldTokens(own);
     return metadata
       .filter(token => tokens.has(token.address))
-      .map(token => ({ label, ...token, ...tokenBalances(own, token) }))
-      .map(token => (frozen ? { ...token, depositSubsidyBalance: undefined } : token));
+      .map(token => ({ label, ...token, ...tokenBalances(own, token) }));
   });
 }
 
-function labelHoldings(
-  holdings: HoldingsByField,
-  deployments: Deployment[],
-  payNothing: Set<Address>,
-): HoldingsByField {
+function labelHoldings(holdings: HoldingsByField, deployments: Deployment[]): HoldingsByField {
   const select = (field: BalanceField): Holdings =>
     new Map(
       deployments.flatMap(deployment => {
         const holder = deployment[BALANCE_HOLDERS[field]];
-        if (holder === undefined || payNothing.has(holder)) {
+        if (holder === undefined) {
           return [];
         }
         const held = holdings[field].get(holder);
@@ -349,11 +255,7 @@ async function readTokenMetadata(args: {
   return { address: args.token, decimals: Number(decimals), symbol };
 }
 
-export async function readTokenSymbol(args: {
-  client: PublicClient;
-  token: Address;
-  blockNumber: bigint;
-}): Promise<string> {
+async function readTokenSymbol(args: { client: PublicClient; token: Address; blockNumber: bigint }): Promise<string> {
   try {
     const symbol = await args.client.readContract({
       address: args.token,

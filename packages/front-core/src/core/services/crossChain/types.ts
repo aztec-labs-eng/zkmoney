@@ -19,6 +19,11 @@ export type BridgeInQuoteRequest = {
   outputToken: Address
   /** `outputToken`'s symbol, as the wallet lists it. */
   outputSymbol: string
+  /**
+   * For native ether out, `outputToken` the zero address: the L1 wrapped token the fill carries,
+   * which the SpokePool unwraps for a recipient with no code.
+   */
+  filledAs?: Address
   depositor: Address
   recipient: Address
 } & ({ outputAmount: bigint; inputAmount?: never } | { inputAmount: bigint; outputAmount?: never })
@@ -36,7 +41,11 @@ export interface BridgeInQuote {
   /** `fee` in dollars, decimal, where the provider prices it. */
   feeUsd?: string
   /** What the deposit bridges, and a refund returns, when the input is swapped or wrapped first. */
-  bridged?: { symbol: string; amount: bigint; decimals: number }
+  bridged?: {
+    symbol: string
+    amount: bigint
+    decimals: number
+  }
   fillSeconds: number
   /** ms; the bridge call reverts once mined after this. Undefined when the provider names none. */
   expiresAt?: number
@@ -135,8 +144,14 @@ export interface BridgeInRecord {
   inputDecimals: number
   outputSymbol: string
   outputDecimals: number
+  /** The L1 token that lands; unset on a record kept before the token was. */
+  outputToken?: Address
   /** What the bridge carries, and a refund returns, where it is not `symbol`. Base units. */
-  bridged?: { symbol: string; amount: string; decimals: number }
+  bridged?: {
+    symbol: string
+    amount: string
+    decimals: number
+  }
   /** `signing` until the wallet returns the call's hash or the chain shows where its nonce went. */
   status: "signing" | BridgeInStatus["status"]
   fillTxHash?: Hex
@@ -155,6 +170,11 @@ export interface BridgeInRecord {
   replayed?: true
   /** Set when the bridge pays someone else's deposit address. */
   pays?: BridgeInPays
+  /**
+   * The sweep fee the review quoted, in the fill's base units, where the fill lands on its own row.
+   * The row's fee is fixed for the deposit address. Unset on a rebuilt record.
+   */
+  sweepFee?: string
 }
 
 export const BRIDGE_IN_TERMINAL: readonly BridgeInRecord["status"][] = [

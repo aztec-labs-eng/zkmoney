@@ -9,11 +9,7 @@ import {
   updateRegistrationController,
 } from "@obsidion/l1-contracts/name_registry.js"
 import { deployAccount, encodeAddAuthKey } from "@obsidion/l1-contracts/account.js"
-import {
-  defaultSweepGasCeilings,
-  deployDepositSubsidy,
-  deployOperationExecutor,
-} from "@obsidion/l1-contracts/deploy/index.js"
+import { deployOperationExecutor } from "@obsidion/l1-contracts/deploy/index.js"
 import {
   EntryPointAbi,
   MockV3AggregatorAbi,
@@ -191,26 +187,13 @@ export async function installEthUsdFeed(sandbox: OxideTokenSandbox) {
 }
 
 /**
- * The destination's sweep path: a deposit subsidy and an operation executor for the harness portal. The relayer
- * prices gas off a $1 ETH feed, as the sandbox stub does, so its profit policy accepts the sweep fee.
+ * The destination's operation executor. The relayer prices gas off a $1 ETH feed, as the sandbox stub does, so its
+ * profit policy accepts the sweep fee.
  */
 export async function deployMigrationSweep(sandbox: OxideTokenSandbox) {
-  const { relayerWallet, l1Deployment: d } = sandbox.oxideStack
-  const client = l1Client(sandbox)
-  const feed = await installEthUsdFeed(sandbox)
-  const operationExecutor = await deployOperationExecutor(client)
-  const depositSubsidy = await deployDepositSubsidy(
-    client,
-    EthAddress.fromString(relayerWallet.account!.address),
-    EthAddress.fromString(d.tokenPortal),
-    operationExecutor,
-    feed.address,
-    defaultSweepGasCeilings(d),
-  )
-  return {
-    depositSubsidy: depositSubsidy.toString() as Address,
-    operationExecutor: operationExecutor.toString() as Address,
-  }
+  await installEthUsdFeed(sandbox)
+  const operationExecutor = await deployOperationExecutor(l1Client(sandbox))
+  return { operationExecutor: operationExecutor.toString() as Address }
 }
 
 /** The subsidy config Oxide's own direct-migration harness sets: profit, cap per operation, least migrated. */

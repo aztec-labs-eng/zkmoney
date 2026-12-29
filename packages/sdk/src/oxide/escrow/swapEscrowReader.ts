@@ -119,25 +119,7 @@ export class L1SwapEscrowReader implements SwapEscrowReader {
   }
 
   async deploySimulates(factory: Address, data: Hex, sender: Address): Promise<boolean> {
-    try {
-      await this.client.call({ to: factory, data, account: sender })
-      return true
-    } catch (err) {
-      if (
-        err instanceof BaseError &&
-        err.walk(
-          (e) =>
-            e instanceof ContractFunctionRevertedError ||
-            e instanceof ExecutionRevertedError ||
-            e instanceof RawContractError,
-        )
-      ) {
-        return false
-      }
-      // A revert without decodable data still surfaces as an execution error carrying "reverted".
-      if (err instanceof BaseError && /revert/i.test(err.shortMessage)) return false
-      throw err
-    }
+    return await callSimulates(this.client, { to: factory, data, account: sender })
   }
 
   // Factories and escrows deployed before oxide's `EscrowBase` emit the legacy event names, and a
@@ -282,3 +264,29 @@ const recovery = (
   token: log.args.token,
   amount: log.args.amount,
 })
+
+/** Whether `call` runs on L1 now: false when it reverts, a throw when the read itself fails. */
+export async function callSimulates(
+  client: Pick<PublicClient, "call">,
+  call: { to: Address; data: Hex; account?: Address },
+): Promise<boolean> {
+  try {
+    await client.call(call)
+    return true
+  } catch (err) {
+    if (
+      err instanceof BaseError &&
+      err.walk(
+        (e) =>
+          e instanceof ContractFunctionRevertedError ||
+          e instanceof ExecutionRevertedError ||
+          e instanceof RawContractError,
+      )
+    ) {
+      return false
+    }
+    // A revert without decodable data still surfaces as an execution error carrying "reverted".
+    if (err instanceof BaseError && /revert/i.test(err.shortMessage)) return false
+    throw err
+  }
+}

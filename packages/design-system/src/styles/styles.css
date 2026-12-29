@@ -12,8 +12,10 @@
   --palette-neutral-25: #fdfdfd;
   --palette-neutral-50: #f4f4f6;
   --palette-neutral-100: #e8e8eb;
+  --palette-neutral-200: #dcdce0;
   --palette-neutral-300: #c9cacf;
   --palette-neutral-400: #949494;
+  --palette-neutral-450: #86878d;
   --palette-neutral-500: #6a6b71;
   --palette-neutral-600: #5a5a5a;
   --palette-neutral-700: #3c3c3c;
@@ -197,6 +199,8 @@
   --border-modal: var(--palette-neutral-700); /* a dialog's 1px edge */
   --border-sheet-card: transparent; /* a card or field on a sheet: none, its fill sets it off */
   --border-strong: transparent; /* the account pill's outline: none, its fill sets it off */
+  --hero-action-disabled-edge: var(--palette-neutral-700); /* a hero card's disabled action tile */
+  --hero-action-disabled-ink: var(--brand-disabled-text); /* its icon and caption */
   --border-active: rgba(var(--ink-rgb), 0.3); /* the active end of a date range */
   --border-selected: rgba(var(--ink-rgb), 0.3); /* a selected outlined filter chip */
   --border-field: var(--palette-neutral-700); /* the side navigation's search field */
@@ -403,6 +407,8 @@
   --border-header: rgba(var(--ink-rgb), 0.06);
   --brand-disabled-base: var(--palette-white);
   --brand-disabled-text: rgba(var(--ink-rgb), 0.45);
+  --hero-action-disabled-edge: var(--palette-neutral-200);
+  --hero-action-disabled-ink: var(--palette-neutral-450);
 
   --shadow-menu: 0 8px 24px rgba(var(--ink-rgb), 0.1);
 
@@ -1846,6 +1852,13 @@ a.zkm-primary-btn {
   justify-content: center;
   width: 24px;
   height: 24px;
+}
+.zkm-tab-bar__badge {
+  position: absolute;
+  top: 0;
+  left: calc(50% + 4px);
+  display: flex;
+  pointer-events: none;
 }
 .zkm-tab-bar__label {
   font-family: var(--font-display);

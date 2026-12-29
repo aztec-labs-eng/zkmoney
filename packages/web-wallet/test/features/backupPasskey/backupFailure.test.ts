@@ -69,7 +69,7 @@ describe("backupFailure", () => {
       ],
       [new BackupSetConflictError("nonce", [], []), "changed"],
       [new WalletError("account.firstPasskeyRequired"), "first-passkey"],
-      [new RotationRouteNotLiveError("no subsidy"), "route-not-live"],
+      [new RotationRouteNotLiveError("no row"), "route-not-live"],
       [new WalletError("backupPasskey.fundingOpen", "open"), "funding-open"],
       [new WalletError("backupPasskey.notCancellable", "landed"), "not-cancellable"],
       [new WalletError("recovery.depositUnread"), "deposit-read"],

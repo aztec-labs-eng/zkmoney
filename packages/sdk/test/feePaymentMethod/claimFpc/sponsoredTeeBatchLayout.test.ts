@@ -223,10 +223,12 @@ describe("a vault move's burn under the open policy every network commits", () =
     const policy = await buildClaimFpcPolicy([
       { kind: KIND_BY_ANY, target: Fr.ZERO, selector: Fr.ZERO, max_fee: 1n },
     ])
+    const burn = await burnOf(chunks as number)
+    const plainWithdrawal = { executor: burn.executor }
     sponsorSpy.mockClear()
     const result = await buildSponsoredTeeOperation(
       ctx,
-      args({ operations: [await burnOf(chunks as number)], accountCall: account, policy }),
+      args({ operations: [burn], plainWithdrawal, accountCall: account, policy }),
       { ...(deps as object), claimFpcSponsoredFee } as never,
     )
     const { innerCalls } = sponsorSpy.mock.calls[0]![0] as unknown as {
@@ -249,11 +251,12 @@ describe("a vault move's burn under the open policy every network commits", () =
 })
 
 describe("buildSponsoredTeeOperation plain withdrawals", () => {
-  it("refuses a withdrawal without the deployment's plain withdrawal executor", async () => {
+  it("refuses a withdrawal through an executor the batch does not name", async () => {
     sponsorSpy.mockClear()
-    await expect(build({ plainWithdrawal: undefined })).rejects.toThrow(
-      /needs the deployment's plain withdrawal executor/,
-    )
+    const other = { executor: EthAddress.fromNumber(0xe1), fee: 0n }
+    for (const plainWithdrawal of [undefined, other]) {
+      await expect(build({ plainWithdrawal })).rejects.toThrow(/its batch does not name/)
+    }
     expect(sponsorSpy).not.toHaveBeenCalled()
   })
 
@@ -282,16 +285,18 @@ describe("buildSponsoredTeeOperation plain withdrawals", () => {
       withdrawals: [withdrawOp(2_000n)],
     }
     await expect(build({ operations: [outerCall], plainWithdrawal: undefined })).rejects.toThrow(
-      /needs the deployment's plain withdrawal executor/,
+      /its batch does not name/,
     )
     await expect(build({ operations: [outerCall] })).rejects.toThrow(
       /relayer tip 2000 exceeds the amount after the fee 1000/,
     )
   })
 
-  it("leaves a withdrawal through another executor unchecked", async () => {
-    const other = { ...withdrawOp(2_000n), executor: EthAddress.fromNumber(0xe1) }
-    await expect(build({ operations: [other] })).resolves.toBeDefined()
+  it("leaves the tip of an executor that takes no fee of its own unchecked", async () => {
+    const plainWithdrawal = { executor: EXECUTOR }
+    await expect(
+      build({ operations: [withdrawOp(2_000n)], plainWithdrawal }),
+    ).resolves.toBeDefined()
   })
 })
 

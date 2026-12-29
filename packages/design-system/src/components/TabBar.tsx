@@ -1,5 +1,5 @@
 import { Glass } from "@samasante/liquid-glass"
-import { useRef, useState, type PointerEvent, type TouchEvent } from "react"
+import { useRef, useState, type PointerEvent, type ReactNode, type TouchEvent } from "react"
 import { Icon } from "./Icon"
 
 export interface TabConfig {
@@ -7,6 +7,8 @@ export interface TabConfig {
   label: string
   /** An `Icon` name, such as "house" or "arrow-up-right". */
   icon: string
+  /** A small mark over the icon's corner, such as a "New" `ComingSoonPill`. */
+  badge?: ReactNode
 }
 
 export interface TabBarProps {
@@ -221,6 +223,7 @@ export function TabBar({
               <Icon name={t.icon} size={22} />
             </span>
             <span className="zkm-tab-bar__label">{t.label}</span>
+            {t.badge && <span className="zkm-tab-bar__badge">{t.badge}</span>}
             {ios && (
               <span className="zkm-tab-bar__haptic" aria-hidden>
                 <input

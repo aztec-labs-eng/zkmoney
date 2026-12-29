@@ -1,6 +1,6 @@
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
-import { FAQ_DOC_ID } from "./docs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { dirname, join } from "node:path"
+import { type DocPage, FAQ_DOC_ID, markdownPath } from "./docs"
 import { type FaqRenderOptions, faqMarkdown, parseFaq, visibleFaq } from "./faq"
 import { findReviewComments, reviewGuardMessage } from "./reviewComments"
 
@@ -35,6 +35,20 @@ export function writeFaqDoc(contentDir: string, options: FaqRenderOptions): bool
   if (!existsSync(target) || readFileSync(target, "utf8") !== markdown)
     writeFileSync(target, markdown)
   return true
+}
+
+/**
+ * Writes each page's markdown to its route plus `.md` under `outDir`, a static directory, so the
+ * dev server and the build both serve it beside the page. Writes only on a change.
+ */
+export function writeMarkdownCopies(contentDir: string, outDir: string, pages: DocPage[]): void {
+  for (const page of pages) {
+    const markdown = `${readFileSync(join(contentDir, `${page.id}.md`), "utf8").trim()}\n`
+    const target = join(outDir, markdownPath(page))
+    if (existsSync(target) && readFileSync(target, "utf8") === markdown) continue
+    mkdirSync(dirname(target), { recursive: true })
+    writeFileSync(target, markdown)
+  }
 }
 
 /** The committed content files: every page's markdown but the generated FAQ, and faq.json. */

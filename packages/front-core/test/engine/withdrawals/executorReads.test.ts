@@ -14,16 +14,16 @@ const readsOver = (readContract: ReturnType<typeof vi.fn>) =>
   withdrawalReads(() => ({ readContract } as unknown as PublicClient), testQuery())
 
 describe("withdrawalReads", () => {
-  it("reads an executor's subsidy once, and again after a failed read", async () => {
+  it("reads an executor's portal once, and again after a failed read", async () => {
     const EXECUTOR = `0x${"44".repeat(20)}` as Address
-    const SUBSIDY = `0x${"55".repeat(20)}` as Address
+    const PORTAL = `0x${"55".repeat(20)}` as Address
     const down = new Error("rpc down")
     const readContract = vi.fn()
-    readContract.mockRejectedValueOnce(down).mockResolvedValue(SUBSIDY)
-    const { executorSubsidyAt } = readsOver(readContract)
-    await expect(executorSubsidyAt(EXECUTOR).read()).rejects.toBe(down)
-    expect(await executorSubsidyAt(EXECUTOR).read()).toBe(SUBSIDY)
-    expect(await executorSubsidyAt(EXECUTOR.toLowerCase() as Address).read()).toBe(SUBSIDY)
+    readContract.mockRejectedValueOnce(down).mockResolvedValue(PORTAL)
+    const { executorPortalAt } = readsOver(readContract)
+    await expect(executorPortalAt(EXECUTOR).read()).rejects.toBe(down)
+    expect(await executorPortalAt(EXECUTOR).read()).toBe(PORTAL)
+    expect(await executorPortalAt(EXECUTOR.toLowerCase() as Address).read()).toBe(PORTAL)
     expect(readContract).toHaveBeenCalledTimes(2)
   })
 })

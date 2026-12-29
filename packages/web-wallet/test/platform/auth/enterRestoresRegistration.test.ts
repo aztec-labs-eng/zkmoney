@@ -13,6 +13,7 @@ import {
   ONEPASSWORD_AAGUID,
   registrationFloor,
   ZERO_AAGUID,
+  WITHDRAWAL_FEES,
 } from "@obsidion/core/constants"
 import copy from "@obsidion/wallet-features/onboarding/steps/SignupBackup/SignupBackup.copy"
 import { selectAccountPasskeys } from "../../../src/app/signupBackup"
@@ -75,6 +76,7 @@ const account = {
 /** The catalog's account factory, which the record names. */
 const FACTORY = `0x${"11".repeat(20)}` as Address
 const IMPLEMENTATION = `0x${"b2".repeat(20)}` as Address
+const FEE_JAR = `0x${"6a".repeat(20)}`
 const TUPLE = {
   rollupVersion: "1",
   registry: `0x${"22".repeat(20)}`,
@@ -529,27 +531,39 @@ describe("a restored registration keeps the terms it was signed on", () => {
     )
     // Its claim burns the signed schedule to the address, with nothing left to publish.
     const executors = fakeExecutors(TUPLE.portal)
-    const slice = await registrationSlice(
-      {
-        account,
-        session: {
-          registrations: result.session.registrations,
-          page: {
-            now: () => now,
-            chain: fakeReads({
-              oxideTuple: async () => ({ ...TUPLE, ...executors.tuple }),
-              withdrawalExecutorAt: executors.withdrawalExecutorAt,
-              l1Client: () => publicClient,
-            }),
+    const tuple = { ...TUPLE, ...executors.tuple, bridgeKey: "dai", feeJar: FEE_JAR }
+    const sliceOn = (executor: object | undefined) =>
+      registrationSlice(
+        {
+          account,
+          session: {
+            registrations: result.session.registrations,
+            page: {
+              now: () => now,
+              chain: fakeReads({
+                oxideTuple: async () => tuple,
+                withdrawalExecutorAt: executors.withdrawalExecutorAt,
+                multiStepExecutor: async () => executor,
+                l1Client: () => publicClient,
+              }),
+            },
           },
-        },
-      } as never,
-      20n * 10n ** 18n,
-      true,
-      now,
-    )
+        } as never,
+        20n * 10n ** 18n,
+        true,
+        now,
+      )
+    const slice = await sliceOn(undefined)
     expect(slice?.l1Recipient.toString().toLowerCase()).toBe(sipa.toLowerCase())
     expect(slice?.unpublished).toBeUndefined()
+    // Where the deployment has a MultiStepExecutor, the burn pays the address through it.
+    const executor = { id: "fea-multistep-v6", address: `0x${"e0".repeat(20)}`, adapters: {} }
+    const onExecutor = await sliceOn(executor)
+    expect(onExecutor?.l1Recipient.toString().toLowerCase()).toBe(sipa.toLowerCase())
+    expect(onExecutor?.withdrawal).toMatchObject({
+      executorPayout: { deployment: { executor }, fee: WITHDRAWAL_FEES.dai },
+    })
+    expect(onExecutor?.deployment?.executor?.toLowerCase()).toBe(executor.address)
   })
 })
 

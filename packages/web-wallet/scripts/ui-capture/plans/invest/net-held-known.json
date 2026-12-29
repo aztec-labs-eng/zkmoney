@@ -1,0 +1,36 @@
+{
+  "scenario": "fresh",
+  "fixtureTime": "2026-12-15T16:36:00.000Z",
+  "bootstrap": "/?demo=fresh&flowFixture=success&investFixture=heldBridging",
+  "path": "/invest/eth?flowFixture=success&investFixture=heldBridging",
+  "ready": {
+    "selector": "h2:has-text(\"Market\")"
+  },
+  "timeout": 60000,
+  "finalScreenshot": false,
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 4000
+    },
+    {
+      "action": "screenshot",
+      "file": "held-ether-known.png",
+      "state": "Ether page, 0.3 ETH held and a bridge-in on its way (known)"
+    },
+    {
+      "action": "scroll",
+      "selector": ".ww-main",
+      "top": "end"
+    },
+    {
+      "action": "wait",
+      "ms": 800
+    },
+    {
+      "action": "screenshot",
+      "file": "held-ether-activity-known.png",
+      "state": "Ether page activity, 0.3 ETH held (known)"
+    }
+  ]
+}

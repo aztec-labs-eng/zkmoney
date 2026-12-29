@@ -119,9 +119,20 @@ export default {
       title: "This address is a contract",
       body: "Sending money to a smart contract can result in permanent loss. Before continuing, make sure the contract supports {token} on {network} and lets you access it.",
     },
+    smartAccount: {
+      title: "This address is a smart account",
+      body: "Code at this address can move funds sent to it. Continue only if you trust whoever set it up.",
+    },
   },
   picker: {
     title: "Withdraw money",
+  },
+  // Proposed copy, pending review.
+  /** The From picker: Wallet's balance, or an investing asset that leaves as its exit's coin. */
+  source: {
+    menu: "Withdraw from",
+    wallet: "Wallet",
+    invest: "Investments",
   },
   gas: {
     title: "Add ETH for network fees?",
@@ -153,7 +164,7 @@ export default {
       withdrawal: "Withdrawal fee",
       fast: "Speed-up fee",
       gas: "Fee for adding ETH",
-      bridge: "Cross-chain fee",
+      bridge: "Cross-chain fee (Across)",
     },
     speedLabel: "Speed",
     standard: "Standard",

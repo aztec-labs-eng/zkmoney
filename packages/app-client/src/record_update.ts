@@ -188,7 +188,7 @@ export function configuredChainId(publicClient: PublicClient): number {
 
 /**
  * The L1 operation that runs a signed record update, for a broadcast with an immediate condition. It pays no payout.
- * `target` is the contract that the relayer calls: the canonical EntryPoint, or later a subsidy that calls it.
+ * `target` is the contract that the relayer calls: the canonical EntryPoint.
  *
  * It simulates the update first and throws when it would fail: the account call, with the gas that the signed
  * operation gives it, and the signed `handleOps`, which checks the signature and the nonce. The chain can still change

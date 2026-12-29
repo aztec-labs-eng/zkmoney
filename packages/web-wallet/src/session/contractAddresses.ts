@@ -35,6 +35,7 @@ type TupleNonAddress =
   | "features"
   | "l2TokenImmutables"
   | "priorSipaGenerations"
+  | "priorWithdrawalExecutors"
 
 const OXIDE_CHAIN = {
   portal: "L1",
@@ -60,12 +61,9 @@ const OXIDE_CHAIN = {
   addPasskeySIPAImplementation: "L1",
   forwardingTable: "L1",
   feeToken: "L1",
-  depositSubsidy: "L1",
   withdrawalSubsidy: "L1",
-  proverSubsidy: "L1",
   plainWithdrawalExecutor: "L1",
   stablecoinWithdrawalExecutor: "L1",
-  stablecoinWithdrawalSubsidy: "L1",
   swapEscrowFactoryV2: "L1",
   skyEscrowFactory: "L1",
   acrossBridgeEscrowFactory: "L1",

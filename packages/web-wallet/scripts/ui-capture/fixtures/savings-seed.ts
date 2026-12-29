@@ -403,12 +403,7 @@ export function savingsVaultSwapTargets(
   const deployment = pinnedHoldings(savingsDeployment(fixture))
   const { holdings: listed } = holdingCatalog(deployment, savingsListed(fixture))
   const routes = {
-    sky: () =>
-      skyEscrowRoutes({
-        l1: NO_L1,
-        broadcaster: () =>
-          Promise.reject(new WalletError("invariant", "the capture binds no broadcaster")),
-      }),
+    sky: () => skyEscrowRoutes({ l1: NO_L1 }),
     executor: () => executorRoutes({ l1: NO_L1, eth: { chainId: 31337n } }),
   }
   const holdsVault = spec(fixture).held.some((line) => line !== SKY)

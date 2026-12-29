@@ -173,6 +173,11 @@ html[data-theme="dark"] [class*="hitWrapper"] mark {
   font-weight: 600;
 }
 
+/* A section heading links to its first page; only that page's own row shows as active. */
+.theme-doc-sidebar-item-category-level-2 > .menu__list-item-collapsible--active {
+  background: none;
+}
+
 /* Group titles read as the homepage's eyebrow labels. */
 .theme-doc-sidebar-item-category-level-1 > .menu__list-item-collapsible > .menu__link {
   background: none;
@@ -264,6 +269,32 @@ html[data-theme="light"]
 .markdown th {
   color: var(--text-primary);
   font-weight: 600;
+}
+
+/* The Trust scorecard keeps each dimension and its rating on one line, and only Details wraps.
+   On a phone, Details moves under the other two. */
+.trust-scorecard th:nth-child(-n + 2),
+.trust-scorecard td:nth-child(-n + 2) {
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .trust-scorecard tr {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    border-bottom: 1px solid var(--border-panel);
+  }
+
+  .trust-scorecard th,
+  .trust-scorecard td {
+    border-bottom: 0;
+  }
+
+  .trust-scorecard th:nth-child(3),
+  .trust-scorecard td:nth-child(3) {
+    grid-column: 1 / -1;
+    padding-top: 0;
+  }
 }
 
 /* Article links use the web wallet's indigo link accent with a subtle underline. */
@@ -362,6 +393,13 @@ html[data-theme="light"]
   text-transform: uppercase;
 }
 
+/* A FAQ contents group label: body text, so the list under it reads as its section. */
+.markdown .dlw-faq-group {
+  margin: 1.5em 0 0.5em;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .dlw-images {
   overflow-x: auto;
   margin: 0 0 1em;
@@ -396,4 +434,27 @@ html[data-theme="light"]
 
 .dlw-images__muted {
   color: var(--text-muted);
+}
+
+/* Copy as Markdown and View as Markdown, above each page's title. */
+.dlw-markdown-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 16px;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+
+.dlw-markdown-actions button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ifm-link-color);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dlw-markdown-actions button:hover,
+.dlw-markdown-actions a:hover {
+  text-decoration: underline;
 }

@@ -2092,6 +2092,9 @@ importers:
       '@aztec-labs/sqlite3mc-wasm':
         specifier: v6.0.0
         version: 6.0.0(patch_hash=j2fw5h63rb6yyccxmtiw6h352u)
+      '@obsidion/config-service-host':
+        specifier: workspace:*
+        version: link:../backend/config-service
       '@obsidion/e2e-harness':
         specifier: workspace:*
         version: link:../e2e-harness

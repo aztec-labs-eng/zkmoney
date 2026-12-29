@@ -71,6 +71,7 @@
     "@aztec-foundation/noir-acvm_js": "v6.0.0",
     "@aztec-foundation/noir-noirc_abi": "v6.0.0",
     "@aztec-labs/sqlite3mc-wasm": "v6.0.0",
+    "@obsidion/config-service-host": "workspace:*",
     "@obsidion/metrics-policy": "workspace:*",
     "@obsidion/e2e-harness": "workspace:*",
     "@obsidion/lint-config": "workspace:*",

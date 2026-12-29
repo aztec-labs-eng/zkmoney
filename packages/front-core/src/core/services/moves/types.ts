@@ -52,9 +52,9 @@ export interface MoveArgs {
 
 /** A move's burn as its port built it: where it pays and what rides it. */
 export type BuiltBurn<Rail extends MoveRail = MoveRail> = RailFields<Rail> & {
-  /** The L1 address the burn pays: a Sky escrow move's escrow, or a vault move's executor. */
+  /** The L1 address the burn pays: the deployment's executor. */
   target: Address
-  withdrawal: Pick<WithdrawalOptions, "escrow" | "multiStep">
+  withdrawal: Pick<WithdrawalOptions, "multiStep">
   /** What the burn pays its release's relayer: the tip its withdrawal record shows. */
   releaseTip: bigint
 }
@@ -149,9 +149,10 @@ export interface MoveRoutes<
 > {
   readonly rail: H["rail"]
   read: (holding: H) => Promise<R>
-  quote: (route: R, direction: MoveDirection, amount: bigint) => Promise<Q>
-  /** The burn `quote` priced. */
-  build: (route: R, args: MoveArgs, quote: Q) => BuiltBurn<H["rail"]>
+  /** Prices a move, on a rail that starts moves. Sky's escrows only settle older builds' moves. */
+  quote?: (route: R, direction: MoveDirection, amount: bigint) => Promise<Q>
+  /** The burn `quote` priced, on a rail that starts moves. */
+  build?: (route: R, args: MoveArgs, quote: Q) => BuiltBurn<H["rail"]>
   /** What the route's portal deposit commits to: it opens to `secret` and `recipient`. */
   commitment: (secret: Fr, recipient: AztecAddress) => Promise<Hex>
   /**
@@ -200,6 +201,16 @@ export interface MoveRoutes<
    * target, on rails whose route anyone can run. Refuses with `move.escrowRan` once nothing waits.
    */
   run?: (route: R, move: RailMove<H["rail"]>, keys: SwapRecovery) => Promise<L1Call>
+  /**
+   * The call that sends a move's release, on rails whose route runs in it: what its relayer would
+   * send. `release` reads the burn's release arguments from L2, its tip paid to `tipRecipient`.
+   */
+  releaseCall?: (
+    route: R,
+    move: RailMove<H["rail"]>,
+    release: (executor: Address, tipRecipient: Address) => Promise<WithdrawArgs>,
+    tipRecipient: Address,
+  ) => Promise<L1Call>
   /** Swaps between two of the rail's holdings, on rails that run them. */
   vaultSwap?: VaultSwapRoutes<H, R, Q>
   /** What `amount` of the held token redeems for now. */
@@ -253,6 +264,12 @@ export interface MovesAccount<Watch = never> {
   /** Sends the call that runs a move's route at `target`; resolves once mined, throws on a revert. */
   runRoute: (call: L1Call, target: Address, watch?: Watch) => Promise<Hash>
   /**
+   * Sends a move's release, which `build` makes for the account that takes its tip: the submitter,
+   * or `recoveryAccount` where the submitter is picked after the call is built. Resolves once
+   * mined, throws on a revert.
+   */
+  sendRelease: (build: (tipRecipient: Address) => Promise<L1Call>, watch?: Watch) => Promise<Hash>
+  /**
    * A move's deposit secret and recovery salt from the master secret and nonce, as the rail's
    * derivation defines them.
    */
@@ -282,7 +299,7 @@ export interface MovesAccount<Watch = never> {
   ) => Promise<{ burns: MoveBurn[]; unread: boolean }>
   /**
    * The release arguments of the burn `txHash` from `source` through `executor`, its relayer tip
-   * paid to `tipRecipient`. Refuses with `move.noRecovery` until the burn's epoch is proven on L1.
+   * paid to `tipRecipient`. Refuses with `move.notProven` until the burn's epoch is proven on L1.
    */
   releaseArgs: (
     burn: { txHash: string; source: OxideBridge; executor: Address },
@@ -298,19 +315,31 @@ export interface RailPorts<
 > {
   routes: MoveRoutes<H, R, Q>
   holdings: readonly H[]
-  /**
-   * Holdings another rail moves in and out, as this rail reads them: it only swaps them, to or
-   * from one of its own. Sky's savings on the executor.
-   */
-  vaultSwapOnly?: readonly H[]
   /** The ids of the holdings the wallet lists: only they take a move in. */
   listed: ReadonlySet<string>
 }
 
-/** Every holding `rail` serves: its own, then those it only swaps. */
-export const railHoldings = <H extends RouteHolding>(
-  rail: Pick<RailPorts<H>, "holdings" | "vaultSwapOnly">,
-): readonly H[] => (rail.vaultSwapOnly ? [...rail.holdings, ...rail.vaultSwapOnly] : rail.holdings)
+/** A port that starts moves. */
+export type StartingRoutes<
+  H extends RouteHolding = RouteHolding,
+  R extends MoveRoute = MoveRoute,
+  Q extends MoveQuote = MoveQuote,
+> = MoveRoutes<H, R, Q> & Required<Pick<MoveRoutes<H, R, Q>, "quote" | "build">>
+
+/** A rail whose port starts moves. */
+export type StartingRail<
+  H extends RouteHolding = RouteHolding,
+  R extends MoveRoute = MoveRoute,
+  Q extends MoveQuote = MoveQuote,
+> = Omit<RailPorts<H, R, Q>, "routes"> & { routes: StartingRoutes<H, R, Q> }
+
+/** `rail` where its port starts moves; undefined otherwise. */
+export function startingRail<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
+  rail: RailPorts<H, R, Q>,
+): StartingRail<H, R, Q> | undefined {
+  const { quote, build } = rail.routes
+  return quote && build ? { ...rail, routes: { ...rail.routes, quote, build } } : undefined
+}
 
 /**
  * A rail's port bound to its holdings. A port's types are its own, so ports of different rails
