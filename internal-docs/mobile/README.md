@@ -336,6 +336,8 @@ iOS suspends an app soon after it leaves the foreground, and the web view with i
 
 On 2026-11-17, a release build on Théo's iPhone 16 Pro passed three trips out of the app: a payment with 5 to 10 seconds away, a payment with about a minute away, past the 30 seconds, and an idle minute away. Only the outcomes were seen: the page's `busy` state and the prover's log lines were not.
 
+On 2026-12-29, staging builds on a cloud iPhone 18 Pro and a cloud Pixel 7, both virtual, sent a deposit address's announcement while the app was away, on six trips of 9 to 70 seconds. An iOS 26 simulator ran one trip of 45 seconds twice, with the announcement slowed so it could not finish before the app left. With the background time it was sent and landed while the app was away, and without it, only once the app returned. No real phone has run it.
+
 Android does the same in `AppLifecycle.kt`, with a foreground service in place of the background task. Android gives that service about 3 minutes once the app leaves, and a Pixel 7a has run it ([the Android app](./android.md#leaving-the-app)).
 
 ## Settings
