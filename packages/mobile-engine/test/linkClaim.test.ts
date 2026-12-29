@@ -11,6 +11,7 @@ import { encodePaylinkInline } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import {
   linkClaimView,
+  linkSignUp,
   openLinkClaims,
   receivedBy,
   type HeardTime,
@@ -128,6 +129,15 @@ describe("a sign-up's offer while nobody is signed in", () => {
   /** The review's three rows, which add up to the link. */
   const total = ({ tag, network, balance }: LinkSplit) =>
     BigInt(tag.atomic) + BigInt(network.atomic) + BigInt(balance.atomic)
+
+  it("offers the bound account's log-in once a sign-up was interrupted, with the ticket's marker", () => {
+    const bound = unclaimed("3", { bound: "new" })
+    expect(linkSignUp(bound, DECIMALS)).toEqual({
+      view: { offer: "resume", credentialId: "new" },
+      marker: linkSignUp(unclaimed("3"), DECIMALS)?.marker,
+    })
+    expect(linkSignUp(bound, DECIMALS)?.marker).not.toHaveProperty("paid")
+  })
 
   it("splits a ticket's link between the network's part and the new account, with the tag free", () => {
     const view = offer(unclaimed("5"))

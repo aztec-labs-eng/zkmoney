@@ -108,6 +108,11 @@ export type LinkSignUp =
    * claimed to the account after.
    */
   | { offer: "none"; why: "noVoucher" | "short" }
+  /**
+   * An interrupted sign-up bound the link to an account, which may have spent its ticket. A log-in
+   * with the passkey `credentialId` opens that account and goes on with the sign-up's claim.
+   */
+  | { offer: "resume"; credentialId: string }
   /** A read that decides failed: `readLinkAgain` reads it again. */
   | { offer: "unread" }
 

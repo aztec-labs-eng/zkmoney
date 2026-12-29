@@ -78,7 +78,8 @@ export interface SignUpRequests {
    * that pays for the @tag, its ticket or the tag's own price, is bound to the account, and the
    * account's claim of the link pays the registration. With `none` the sign-up is as without a
    * link, and the link is claimed after. `tag` is the @tag the person picked over the drawn one. It
-   * counts until the passkey is made for a tag.
+   * counts until the passkey is made for a tag. A `ticket` link needs one, since no ticket pays for
+   * a drawn tag.
    */
   signUp: {
     params: { secondKey?: SecondKeyOffer; link?: string; tag?: string } | null

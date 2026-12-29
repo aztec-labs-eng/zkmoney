@@ -17,7 +17,7 @@ import { claimStep, type ClaimStep, type LinkSignUpStep } from "../../logic/link
 import { claimOutcome } from "../../logic/outcome/outcome"
 import { beatWords, type EnginePayment } from "../../logic/payment/payment"
 import { elapsed } from "../../logic/time/time"
-import { Debug, DebugTrace } from "../FailureMessage/FailureMessage"
+import { Debug, DebugTrace, FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
 import { LinkSheetContent, type LinkSheetProps } from "../LinkSheetFrame/LinkSheetFrame"
 import { PaymentOutcome } from "../PaymentOutcome/PaymentOutcome"
@@ -34,7 +34,9 @@ export function ClaimSheet({
   engine,
   link,
   remembered,
+  rememberedKey,
   signingIn,
+  logInFailure,
   choices,
   onLogIn,
   onSignUp,
@@ -59,6 +61,7 @@ export function ClaimSheet({
   const step = claimStep(view, {
     payment,
     remembered: !!remembered,
+    ...(rememberedKey && { rememberedKey }),
     asking: !!mine?.asking,
     ...(mine?.refusal && { refusal: mine.refusal }),
   })
@@ -133,6 +136,7 @@ export function ClaimSheet({
             remembered={remembered}
             now={now}
             signingIn={signingIn}
+            logInFailure={logInFailure}
             choices={choices}
             openInBrowser={link.openInBrowser}
             reports={engine.reports}
@@ -219,6 +223,7 @@ function Body({
   remembered,
   now,
   signingIn,
+  logInFailure,
   choices,
   openInBrowser,
   reports,
@@ -240,6 +245,7 @@ function Body({
   remembered: string | undefined
   now: number
   signingIn: boolean
+  logInFailure: EngineFailure | undefined
   choices: LinkSheetProps["choices"]
   openInBrowser: (() => void) | undefined
   reports: EngineClient["reports"]
@@ -326,6 +332,20 @@ function Body({
             busy={signingIn}
             onPress={onLogIn}
           />
+        </>
+      )
+    case "resume":
+      return (
+        <>
+          <NoteLine center icon="info" label={copy.resume} />
+          <Button
+            title={copy.logIn.button}
+            busy={signingIn}
+            onPress={() => onChoose(step.credentialId)}
+          />
+          {logInFailure && !signingIn && (
+            <FailureMessage failure={logInFailure} reports={reports} />
+          )}
         </>
       )
     case "logIn":

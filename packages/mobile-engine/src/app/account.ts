@@ -18,6 +18,7 @@ import {
   probeNameAvailability,
   balanceMoving,
   loadedRegistrations,
+  loadRecords,
   railPendingOf,
   memoryStore,
   recordUnder,
@@ -43,8 +44,8 @@ import {
 import { resolveSignInTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import { lookupPasskeyByTag } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
 import { claimTag } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
+import { ticketSignupCommitted } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { settleTicketClaim } from "@obsidion/wallet-features/flows/paylink/ticketSignup"
-import { linkDeposit } from "@obsidion/wallet-features/paylink/linkDeposit"
 import { registrationOwed } from "@obsidion/wallet-features/flows/registration/openRegistration"
 import { defineChain, parseUnits, type Address, type PublicClient } from "viem"
 import type { NativeSign, PhoneKeyHost } from "../platform/host"
@@ -280,6 +281,9 @@ export function addRunsOn(session: {
 }
 
 /** Signs accounts in on `ctx`'s wallet. */
+/** How long a paylink's sign-up waits for the account's saved registrations. */
+const REGISTRATIONS_MS = 60_000
+
 export function openAccounts(ctx: WalletContext, page: PageDeps) {
   const { wallet, l1, network, l1ChainId } = ctx
   const contracts = wallet.contractService
@@ -685,8 +689,13 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         }
         const { askRules } = ctx.page.platform.registrationAsks
         if (ticket) {
+          // A resumed sign-up may have saved its registration, which the link's claim pays.
+          await within(loadRecords(session.registrations.view), "registrations", {
+            ms: REGISTRATIONS_MS,
+          })
+          if (ticketSignupCommitted(session, ticket.fragment)) return
           // The link pays the tag, by its ticket or the tag's own price, and its claim pays the
-          // registration with the burn. A paid marker redeems no ticket, as on the web.
+          // registration with the burn.
           const outcome = await claimTag(
             askRules,
             session,
@@ -698,8 +707,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
             false,
             undefined,
             undefined,
-            ticket.paid ? null : ticket,
-            linkDeposit(ticket),
+            ticket,
+            undefined,
             "ticket",
           )
           if (outcome.kind === "pending") await settleTicketClaim(session, outcome)

@@ -61,6 +61,22 @@ test("places the paylink the page shows at the claim sheet's step", () => {
       { kind: "logIn", signUp: { kind: "signUp", offer: "ticket" } },
     ],
     [{ ...OPEN, signedIn: false, signUp: { offer: "unread" } }, {}, { kind: "logIn" }],
+    // An interrupted sign-up's own passkey goes on, over a remembered account's Log in.
+    [
+      { ...OPEN, signedIn: false, signUp: { offer: "resume", credentialId: "new" } },
+      {},
+      { kind: "resume", credentialId: "new" },
+    ],
+    [
+      { ...OPEN, signedIn: false, signUp: { offer: "resume", credentialId: "new" } },
+      { rememberedKey: "new" },
+      { kind: "logIn" },
+    ],
+    [
+      { ...OPEN, signedIn: false, signUp: { offer: "resume", credentialId: "new" } },
+      { remembered: false },
+      { kind: "resume", credentialId: "new" },
+    ],
     [{ ...SHUT, opensAt: NOW + 60_000 }, {}, { kind: "waiting", opensAt: NOW + 60_000 }],
     [SHUT, {}, { kind: "checking" }],
     [OPEN, {}, { kind: "ready", waitsForLast: false }],

@@ -20,7 +20,8 @@ export const copy = {
     tag: {
       label: "Your @tag",
       drawing: "Picking a @tag for you…",
-      drawn: "This paylink pays for any free @tag. Keep this one or type your own.",
+      /** The field starts empty: the paylink's golden ticket pays for any free @tag. */
+      ticket: "This paylink pays for any free @tag. Type the one you want.",
       /** No golden ticket applies: the paylink pays for the drawn @tag, or the one typed. */
       drawnPaid: "Your paylink pays for this @tag. Keep it or type your own.",
       /** The paylink pays nothing toward the account. */

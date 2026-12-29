@@ -12,6 +12,7 @@ import {
   derived,
   isPaylinkAlreadySpentRevert,
   isPaylinkWindowRevert,
+  isTicketSignupCreating,
   liveStore,
   memoryStore,
   normalizeTag,
@@ -50,6 +51,7 @@ import {
 } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import {
   beginTicketAccount,
+  ticketSignupAttempt,
   type TicketAccountCreation,
 } from "@obsidion/wallet-features/flows/paylink/ticketSignup"
 import type {
@@ -657,11 +659,15 @@ export function createEngine(deps: EngineDeps): Engine {
   )
   /** Deletes the page's data, behind a stopped wallet: an open store holds its files. */
   const wipe = async () => {
+    resumed?.close()
+    resumed = undefined
     await valueOf(wallet)?.stop()
     await deps.removeData()
   }
   /** A page opens one account: a second would share its PXE, and sign-out reloads the page. */
   let entered = false
+  /** An interrupted sign-up's account whose claim failed again: the next log-in goes on with it. */
+  let resumed: OpenedAccount | undefined
   /** The sign-in at `needsTag`: how its account names a typed tag, and the way on from there. */
   let naming:
     | {
@@ -1093,11 +1099,13 @@ export function createEngine(deps: EngineDeps): Engine {
   }
   /**
    * Opens the account `find` gives: a passkey's, `finding` it on L1 first, or the one the app
-   * `kept`, which goes straight to `opening`. A page opens one account.
+   * `kept`, which goes straight to `opening`. A page opens one account. With `ticket`, the marker of
+   * the paylink the account's interrupted sign-up bound, it claims the account's tag first.
    */
   const enter = async (
     find: (booted: BootedWallet) => Promise<FoundAccount>,
     kept = false,
+    ticket?: TicketSignupStash,
   ): Promise<EnteredAccount> => {
     if (entered) throw new WalletError("invariant", "an account has signed in on this page")
     entered = true
@@ -1139,9 +1147,15 @@ export function createEngine(deps: EngineDeps): Engine {
       step("opening")
       // Read while the account opens, which takes longer, and waited for only a moment after, so
       // the reply still follows the account's state at once.
-      const opening = found.open(tag)
+      if (ticket) stashTicketSignup(booted.page.platform.storage.tabStash, ticket)
+      const opening = resumed ? Promise.resolve(resumed) : found.open(tag)
       const listed = bestEffort("unknown", found.passkeys(tag, opening))
       const opened = await opening
+      if (ticket) {
+        resumed = opened
+        await opened.claimTag(undefined, () => {}, ticket)
+      }
+      resumed = undefined
       const passkeys = await Promise.race([listed, pause(PASSKEYS_WAIT_MS)])
       const signedIn = await publish(opened)
       return { ...signedIn, ...(passkeys && passkeys.length > 0 && { passkeys }) }
@@ -1257,6 +1271,9 @@ export function createEngine(deps: EngineDeps): Engine {
       else joined.ticket ??= { marker: offered }
     }
     const ticket = joined.ticket
+    // The claim server binds no ticket to a drawn tag, so one would be spent for nothing.
+    if (ticket && !ticket.marker.paid && !joined.picked)
+      throw new WalletError("invariant", "a golden ticket pays for a typed @tag")
     const route = ticket ? "ticket" : "random"
     entered = true
     const startedAt = (offeredAt ??= deps.now())
@@ -1291,14 +1308,17 @@ export function createEngine(deps: EngineDeps): Engine {
       const bind = async (at: BootedWallet, link: NonNullable<typeof ticket>) => {
         const { page } = at
         stashTicketSignup(page.platform.storage.tabStash, link.marker)
-        // A try whose sheet closed began one already in this page.
-        const restarting = link.page === page ? link.binding?.attempt.attemptId : undefined
+        const own = { database: page.database, device: page.ticketKeys }
+        const { rpId } = page.config
+        const { fragment } = link.marker
+        // A try whose sheet closed, or whose page ended, left one that bound no account.
+        const left = ticketSignupAttempt(own, rpId, fragment)
         const binding = await beginTicketAccount(
-          { database: page.database, device: page.ticketKeys },
-          page.config.rpId,
-          link.marker.fragment,
+          own,
+          rpId,
+          fragment,
           tag,
-          restarting ? { restarting } : {},
+          isTicketSignupCreating(left) ? { restarting: left.attemptId } : {},
         )
         link.binding = binding
         link.page = page
@@ -1397,7 +1417,7 @@ export function createEngine(deps: EngineDeps): Engine {
     } catch (e) {
       // As on the web, a closed passkey sheet is no failure, and a passkey's is its own step's. iOS's
       // refusal for an unverified domain is the app's, so it counts here under its own code.
-      const at = !joined.drawn ? "draw" : !joined.held ? "account" : "claim"
+      const at = !joined.drawn && !joined.picked ? "draw" : !joined.held ? "account" : "claim"
       const code = failureCode(e)
       if (isPasskeyUnverified(e)) {
         deps.usage.signupEvent("onboarding_failed", { step: at, code: PASSKEY_UNVERIFIED_CODE })
@@ -1543,7 +1563,8 @@ export function createEngine(deps: EngineDeps): Engine {
       if (wallet.get().status === "failed") wallet.retry()
       return null
     },
-    signIn: (assertion) => enter((booted) => booted.find(assertion)),
+    signIn: (assertion) =>
+      enter((booted) => booted.find(assertion), false, links.resuming(assertion.credentialId)),
     async phoneKeySignIn(params) {
       multiPasskeyOnly()
       // The switch that keeps no account for Face ID also opens none with a phone key.
@@ -1917,6 +1938,7 @@ export function createEngine(deps: EngineDeps): Engine {
       stopAddNote()
       opened.get()?.close()
       joined.held?.close()
+      resumed?.close()
       wallet.close()
     },
   }

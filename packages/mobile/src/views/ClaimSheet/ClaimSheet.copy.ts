@@ -24,6 +24,8 @@ export const copy = {
     body: "Log in as @{tag} to claim this paylink to your wallet.",
     button: "Log in",
   },
+  /** A sign-up from this paylink was interrupted. */
+  resume: "You started an account with this paylink. Log in to finish setting it up.",
   /** No account on the phone. */
   signUp: {
     /** The paylink's golden ticket pays for any free @tag. */

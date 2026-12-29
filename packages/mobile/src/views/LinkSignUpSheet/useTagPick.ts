@@ -8,13 +8,16 @@ import type { TagPick } from "../../logic/signUp/tagPick"
 const CHECK_DELAY_MS = 350
 
 /**
- * The tag step's field: it starts on the tag the page draws, and the page checks each other tag
- * once typing rests.
+ * The tag step's field: with `suggests` it starts on the tag the page draws, else empty. The page
+ * checks each other tag once typing rests.
  */
-export function useTagPick(engine: EngineClient): TagPick & { type(text: string): void } {
+export function useTagPick(
+  engine: EngineClient,
+  suggests: boolean,
+): TagPick & { type(text: string): void } {
   const [text, type] = useState<string>()
-  const draw = useEngineReply(engine, "signUpTag", null)
-  const drawn = draw.failure ? null : draw.value?.tag
+  const draw = useEngineReply(engine, "signUpTag", suggests ? null : undefined)
+  const drawn = !suggests || draw.failure ? null : draw.value?.tag
   const typed = text ?? drawn ?? ""
   const tag = typedTag(typed)
   const asked = tag && tag !== drawn ? { tag } : undefined

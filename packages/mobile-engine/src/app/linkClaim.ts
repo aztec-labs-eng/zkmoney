@@ -6,12 +6,12 @@ import {
   tokenDecimalsForNetwork,
   type Network,
 } from "@obsidion/core/constants"
-import { bestEffort, WalletError } from "@obsidion/core/errors"
+import { bestEffort, bestEffortSync, WalletError } from "@obsidion/core/errors"
 import {
   derived,
+  isTicketSignupCreating,
   loadRecords,
   memoryStore,
-  ticketSignupFunding,
   TxInFlightError,
   UNREAD,
   valueOf,
@@ -53,22 +53,20 @@ import {
   ticketClaimGate,
   ticketClaimView,
 } from "@obsidion/wallet-features/flows/paylink/ticketClaim"
-import { ticketSignupMarker } from "@obsidion/wallet-features/flows/paylink/ticketSignup"
+import {
+  ticketSignupAttempt,
+  ticketSignupMarker,
+  ticketSplitQuote,
+} from "@obsidion/wallet-features/flows/paylink/ticketSignup"
 import { ticketKnownSpent } from "@obsidion/wallet-features/flows/paylink/ticketSpent"
 import { linkBaseUnits } from "@obsidion/wallet-features/flows/paylink/ticketThresholdUnits"
 import { until } from "@obsidion/wallet-features/operations/operations"
 import { selectClaimOffer } from "@obsidion/wallet-features/paylink/claimOffer"
 import { secondsToOpeningBlock } from "@obsidion/wallet-features/paylink/claimWindow"
 import { VOUCHER_ANSWER_MS } from "@obsidion/wallet-features/paylink/linkVoucher"
-import {
-  paylinkSignupQuote,
-  type PaylinkSignupQuote,
-} from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
+import type { PaylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
 import { offerFailed, shownOffer } from "@obsidion/wallet-features/paylink/ticketOffer"
-import {
-  ticketSplitFigures,
-  ticketSplitSchedule,
-} from "@obsidion/wallet-features/paylink/ticketSplit"
+import { ticketSplitSchedule } from "@obsidion/wallet-features/paylink/ticketSplit"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { visitorChoice } from "@obsidion/wallet-features/paylink/visitorChoice"
 import { formatUnits, parseUnits } from "viem"
@@ -124,6 +122,11 @@ export interface LinkClaims {
    * its golden ticket or the tag's own price; null while it pays nothing toward the account.
    */
   ticket(id: string): TicketSignupStash | null
+  /**
+   * The marker of the shown paylink whose interrupted sign-up made the passkey `credentialId`: its
+   * log-in goes on with that sign-up's claim.
+   */
+  resuming(credentialId: string): TicketSignupStash | undefined
   /** Reads the shown paylink `id` again in the account's Session, once the reads missed its note. */
   readAgain(id: string): void
   close(): void
@@ -153,6 +156,8 @@ export interface VisitorReads {
   voucher?: QueryState<number>
   /** This phone saw the link's ticket refused as spent. */
   spent: boolean
+  /** The passkey of the account an interrupted sign-up bound the link to. */
+  bound?: string | undefined
   /** The active deployment's withdrawal fee, which the claim's burn pays; null once its read failed. */
   withdrawalFee?: bigint | null
 }
@@ -177,12 +182,24 @@ const amountOf = (atomic: bigint | string, decimals: number): LinkAmount => ({
  * `visitorChoice`), and the marker of how the link pays for the @tag. An eligible ticket pays the
  * tag. Else a link that can pay its own claim pays the drawn tag's own price when its note covers it.
  * Else the link pays nothing toward the account: the sign-up is the app's own, and the link is
- * claimed to the account after. Undefined while the page reads what decides it.
+ * claimed to the account after. A link an interrupted sign-up bound to an account offers that
+ * account's log-in instead. Undefined while the page reads what decides it.
  */
-export function linkSignUp(
-  read: LinkRead,
-  decimals: number,
-): { view: LinkSignUp; marker?: TicketSignupStash } | undefined {
+export function linkSignUp(read: LinkRead, decimals: number): SignUpRead | undefined {
+  const found = signUpOffer(read, decimals)
+  const credentialId = read.visitor?.bound
+  if (!credentialId || !found || found.view.offer === "unread") return found
+  // The ticket may be spent on the bound account, so only its passkey goes on.
+  return { ...found, view: { offer: "resume", credentialId } }
+}
+
+/** A sign-up's offer, and the marker of how the link pays for it. */
+interface SignUpRead {
+  view: LinkSignUp
+  marker?: TicketSignupStash
+}
+
+function signUpOffer(read: LinkRead, decimals: number): SignUpRead | undefined {
   const { link, visitor, fragment } = read
   if (!link || !visitor || !fragment || read.refused || link.status !== "unclaimed")
     return undefined
@@ -219,14 +236,13 @@ export function linkSignUp(
   if (!ticket && withdrawalFee === null) return { view: { offer: "unread" } }
   /** The split's quote under `schedule`, the ticket's own when none. */
   const priced = (schedule: typeof DRAWN_SCHEDULE | undefined) => {
-    const figures = ticketSplitFigures({
+    return ticketSplitQuote({
       stash: marker,
       schedule: ticketSplitSchedule(marker, schedule),
       withdrawalFee: withdrawalFee ?? undefined,
       beforePasskey: true,
       waived: ticket,
     })
-    return figures && paylinkSignupQuote({ ...figures, funding: ticketSignupFunding(figures) })
   }
   const quote = priced(ticket ? undefined : DRAWN_SCHEDULE)
   const split = quote && splitOf(quote, decimals)
@@ -412,6 +428,19 @@ async function activated(session: ClaimFlowSession, fragment: string) {
   )
 }
 
+/** The passkey of the account `fragment`'s sign-up bound; undefined for none, or an unreadable one. */
+export function boundPasskey(
+  { ticketKeys, config }: Pick<MobilePage, "ticketKeys" | "config">,
+  fragment: string,
+): string | undefined {
+  const attempt = bestEffortSync(
+    "unknown",
+    () => ticketSignupAttempt({ device: ticketKeys }, config.rpId, fragment),
+    null,
+  )
+  return attempt && !isTicketSignupCreating(attempt) ? attempt.credentialId : undefined
+}
+
 /** The full fragment a short paylink stands for, once its create landed; undefined once refused. */
 const lookUp = (page: MobilePage, seed: Uint8Array, signal: AbortSignal) =>
   lookUpShortLink(
@@ -505,7 +534,10 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
       }
       set({ visitor: { ticketOffer: page.ticketOffer.get(), spent: false } })
       follow(page.ticketOffer, (ticketOffer) => ({ ticketOffer }))
-      follow(page.ticketKeys, (keys) => ({ spent: ticketKnownSpent(keys, full) }))
+      follow(page.ticketKeys, (keys) => ({
+        spent: ticketKnownSpent(keys, full),
+        bound: boundPasskey(page, full),
+      }))
       follow(page.chain.activeWithdrawalExecutor, (s) => ({
         withdrawalFee:
           s.status === "ready" ? s.value.fee : s.status === "failed" ? null : undefined,
@@ -759,6 +791,13 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
       if (!signUp || signUp.view.offer === "unread")
         throw new WalletError("invariant", "the shown paylink's sign-up is not read yet")
       return signUp.marker ?? null
+    },
+    resuming(credentialId) {
+      const r = read.get()
+      const network = deps.page.get()?.config.network
+      const signUp = r && network !== undefined && linkSignUp(r, tokenDecimalsForNetwork(network))
+      if (!signUp || signUp.view.offer !== "resume") return undefined
+      return signUp.view.credentialId === credentialId ? signUp.marker : undefined
     },
     readAgain(id) {
       if (read.get()?.held.id !== id)

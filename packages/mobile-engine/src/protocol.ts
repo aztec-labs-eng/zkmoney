@@ -172,7 +172,7 @@ export type * from "./protocol/withdraw"
  * Version 59 says when the phone key logged in, `byPhoneKey`, on `accountProtection`'s reply and
  * on a kept account.
  * Version 60 is the paylink sign-up's test build (#5284): `linkClaim`'s `signUp`, with its
- * `ticket`, `paid` and `none` offers, `split`, `chosenSplit` and `why`; the `signUp` request's `link`
+ * `ticket`, `paid`, `none` and `resume` offers, `split`, `chosenSplit` and `why`; the `signUp` request's `link`
  * and `tag`, its `proving` step, `signUpTag` and `checkTag`; `failureTrace`, a held failure's stack;
  * the account's `registrationOwed` and `railPending`; and `LinkClaimRun.auto`, the account's own
  * claim of a sign-up's link, a claimed run's `received`, and `LinkClaim.registering`.

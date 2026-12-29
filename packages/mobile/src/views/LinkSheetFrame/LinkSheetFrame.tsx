@@ -5,7 +5,7 @@ import type { EngineClient } from "../../logic/engineClient/engineClient"
 import type { LogInChoice } from "../../logic/passkeyChoice/passkeyChoice"
 import { fill } from "../../logic/fill/fill"
 import type { ShownLink } from "../../logic/links/links"
-import type { LinkSplit } from "@obsidion/mobile-engine/protocol"
+import type { EngineFailure, LinkSplit } from "@obsidion/mobile-engine/protocol"
 import type { LinkReview, LinkSignUpOffer } from "../../logic/signUp/signUp"
 import { copy } from "./LinkSheetFrame.copy"
 
@@ -16,8 +16,12 @@ export interface LinkSheetProps {
   link: ShownLink
   /** The @tag of the account the phone remembers, which Log in opens. */
   remembered?: string
+  /** The passkey that last logged in to it, by its id. */
+  rememberedKey?: string
   /** A sign-in runs. */
   signingIn: boolean
+  /** The last log-in failed. */
+  logInFailure?: EngineFailure
   /** The remembered account's keys, once Log in found several, for the person to pick one. */
   choices: readonly LogInChoice[] | undefined
   onLogIn(): void

@@ -1,10 +1,13 @@
 import type { TagStatus } from "@obsidion/mobile-engine/protocol"
 import { typedTag } from "../contacts/contacts.ts"
 
-/** A golden ticket's tag step: what is typed, the tag the page drew for it, and the last check. */
+/** A paylink sign-up's tag step: what is typed, the tag the page drew for it, and the last check. */
 export interface TagPick {
   typed: string
-  /** The page's drawn @tag, which the field starts on; null once its draw failed. */
+  /**
+   * The page's drawn @tag, which the field starts on; null once its draw failed, or with a golden
+   * ticket, which pays for no drawn tag.
+   */
   drawn?: string | null
   /** The page's answer for the last tag it checked. */
   check?: { tag: string; status: TagStatus }

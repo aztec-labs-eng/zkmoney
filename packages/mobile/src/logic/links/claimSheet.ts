@@ -37,6 +37,8 @@ export type ClaimStep =
   | Exclude<SignedOutStep, { kind: "logIn" }>
   /** No account on the phone: Create account, and Log in with any passkey under it. */
   | LinkSignUpStep
+  /** A sign-up from this paylink was interrupted: Log in with its passkey goes on with it. */
+  | { kind: "resume"; credentialId: string }
   | { kind: "claiming"; beat: SheetBeat }
   /**
    * The account's own claim of a link that paid for its sign-up runs, as the web's Home makes it.
@@ -71,6 +73,8 @@ export interface ClaimContext {
   payment: EnginePayment | undefined
   /** The phone remembers an account, which Log in opens. */
   remembered: boolean
+  /** The passkey that last logged in to that account, by its id. */
+  rememberedKey?: string
   /** The sheet asked the page for a claim, and the page has not replied. */
   asking: boolean
   /** The reply to the sheet's last Claim, when the page refused it before it ran. */
@@ -94,6 +98,7 @@ const sentClaim = (payment: EnginePayment | undefined): ClaimStep =>
 function signUpStep(signUp: LinkClaim["signUp"]): ClaimStep {
   if (!signUp) return { kind: "reading" }
   if (signUp.offer === "unread") return { kind: "unread" }
+  if (signUp.offer === "resume") return { kind: "resume", credentialId: signUp.credentialId }
   if (signUp.offer === "none") return { kind: "signUp", offer: "none", why: signUp.why }
   if (signUp.offer === "paid")
     return {
@@ -137,6 +142,8 @@ export function claimStep(view: LinkClaim | undefined, context: ClaimContext): C
   if (signedOut?.kind === "noAccount") return signUpStep(view.signUp)
   if (signedOut) {
     const signUp = signUpStep(view.signUp)
+    // The phone remembers an account once its sign-up finished, so its log-in is the usual one.
+    if (signUp.kind === "resume" && signUp.credentialId !== context.rememberedKey) return signUp
     return { kind: "logIn", ...(signUp.kind === "signUp" && { signUp }) }
   }
   if (view.noteMissed) return { kind: "unread" }

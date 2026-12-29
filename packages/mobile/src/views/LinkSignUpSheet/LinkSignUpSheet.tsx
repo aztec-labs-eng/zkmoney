@@ -44,7 +44,7 @@ interface Props {
 }
 
 /** The tag step's words under the field, for each verdict. */
-const tagNote = (verdict: TagVerdict, tag: string): string => {
+const tagNote = (verdict: Exclude<TagVerdict, "drawn">, tag: string): string => {
   const words = copy.paylink.tag[verdict]
   return fill(words, { tag })
 }
@@ -82,13 +82,13 @@ function PaylinkLines({ engine, id }: { engine: EngineClient; id: string }) {
 /**
  * A sign-up from a paylink, over the welcome: the paylink, the account's @tag, and Continue, which
  * saves a passkey named for that tag. The tag shows before the passkey is asked for, and it can be
- * changed when the paylink's golden ticket pays for any free tag. The claim sheet takes over once
- * the account opens.
+ * changed. A golden ticket pays for a typed tag alone, so its field starts empty. The claim sheet
+ * takes over once the account opens.
  */
 export function LinkSignUpSheet({ engine, signUp, canAsk, onContinue, onClose }: Props) {
   const { reports } = engine
   const ticket = signUp.linkOffer === "ticket"
-  const pick = useTagPick(engine)
+  const pick = useTagPick(engine, !ticket)
   const locked = tagLocked(signUp)
   const verdict = tagVerdict(pick)
   const tag = typedTag(pick.typed)
@@ -133,10 +133,12 @@ export function LinkSignUpSheet({ engine, signUp, canAsk, onContinue, onClose }:
           verdict === "checking" ||
           verdict === "available") && (
           <Text variant="caption" tone="secondary" align="center">
-            {!ticket && verdict === "drawn"
+            {verdict === "drawn"
               ? signUp.linkOffer === "paid"
                 ? copy.paylink.tag.drawnPaid
                 : copy.paylink.tag.drawnOwn
+              : ticket && verdict === "empty"
+              ? copy.paylink.tag.ticket
               : chosen
               ? fill(
                   signUp.linkOffer === "paid"
