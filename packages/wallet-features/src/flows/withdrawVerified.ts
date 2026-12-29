@@ -1,7 +1,7 @@
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   selectVerifiedRoutes,
-  TRANSFER_SCAN_SOURCE_TIMEOUT_MS,
+  TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS,
   within,
   type ChainFacts,
   type Page,
@@ -20,8 +20,8 @@ export type WithdrawVerifiedSession = VerifySession &
     page: Pick<Page, "now"> & { chain: Pick<ChainFacts, "oxideTuple"> }
   }
 
-/** Two note reads' wait: the PXE runs one job at a time, so another may run ahead of this one. */
-const CREDENTIAL_WAIT_MS = 2 * TRANSFER_SCAN_SOURCE_TIMEOUT_MS
+/** The scanner's catch-up wait: the PXE runs one job at a time, so that read may go first. */
+const CREDENTIAL_WAIT_MS = TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS
 
 /**
  * The account's credential, or a timeout after `CREDENTIAL_WAIT_MS`. A load still out by then may
@@ -30,11 +30,17 @@ const CREDENTIAL_WAIT_MS = 2 * TRANSFER_SCAN_SOURCE_TIMEOUT_MS
 async function readWithin(
   credential: QueryEntry<HeldCredential | null>,
 ): Promise<HeldCredential | null> {
+  // Ends with the wait, so a load that never answers keeps no reader.
+  const attempt = new AbortController()
   try {
-    return await within(credential.read(), "verified credential", { ms: CREDENTIAL_WAIT_MS })
+    return await within(credential.read(attempt.signal), "verified credential", {
+      ms: CREDENTIAL_WAIT_MS,
+    })
   } catch (e) {
     if (e instanceof WalletError && e.code === "timeout") credential.refresh()
     throw e
+  } finally {
+    attempt.abort()
   }
 }
 
