@@ -2912,6 +2912,62 @@ describe("engine payments", () => {
     expect(stayed).toBe(true)
   })
 
+  it.each([
+    { kind: "send", params: PAYMENT, flow: "send" },
+    { kind: "createPaylink", params: '{"amount":"5"}', flow: "paylink-create" },
+    { kind: "cancelPaylink", params: '{"id":"link-1"}', flow: "paylink-reclaim" },
+  ] as const)(
+    "holds background time for $kind past its Operation's hash, until the node has it",
+    async ({ kind, params, flow }) => {
+      const operations = memoryStore<RecordsView<OperationView>>({
+        records: [],
+        loaded: true,
+        failed: false,
+      })
+      const unended = { [kind]: () => new Promise<never>(() => {}) }
+      const page = (open = running(holding(account({ bridged: bridged(unended, operations) }))))
+      await page.settled()
+      await page.request("signIn", SIGN_IN)
+      void page.request(kind, params)
+      await vi.waitFor(() => expect(page.holds).toEqual([true]))
+      const { startedAt } = run(page)!
+      const sent = { operationId: "op-1", flow, startedAt, state: "sent", txHash: "0xc" } as const
+      operations.set({ records: [sent], loaded: true, failed: false })
+      await new Promise((resolve) => setTimeout(resolve))
+      expect(page.holds).toEqual([true])
+      page.payment.taken.set("0xc")
+      await vi.waitFor(() => expect(page.holds).toEqual([true, false]))
+    },
+  )
+
+  it("holds a prepared send's background time until the node has it, from before it was asked", async () => {
+    const operations = memoryStore<RecordsView<OperationView>>({
+      records: [],
+      loaded: true,
+      failed: false,
+    })
+    const send: BridgedSession["payments"]["send"]["run"] = async (_params, _link, confirmed) => {
+      const record = { operationId: "send-1", flow: "send", startedAt: Date.now() } as const
+      operations.set({ records: [{ ...record, state: "local" }], loaded: true, failed: false })
+      await confirmed
+      const sent = { ...record, state: "sent", txHash: "0xc" } as const
+      operations.set({ records: [sent], loaded: true, failed: false })
+      return new Promise<never>(() => {})
+    }
+    const page = (open = running(holding(account({ bridged: bridged({ send }, operations) }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    await page.request("prepareSend", `{"send":${PAYMENT}}`)
+    await vi.waitFor(() => expect(operations.get().records).toHaveLength(1))
+    // Asked later than it was prepared, so its Operation is older than the request.
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    void page.request("send", PAYMENT)
+    await vi.waitFor(() => expect(operations.get().records[0]?.state).toBe("sent"))
+    expect(page.holds).toEqual([true])
+    page.payment.taken.set("0xc")
+    await vi.waitFor(() => expect(page.holds).toEqual([true, false]))
+  })
+
   it("holds background time until a payment the node refused says so", async () => {
     const operations = memoryStore<RecordsView<OperationView>>({
       records: [],

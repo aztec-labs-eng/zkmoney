@@ -79,6 +79,34 @@ describe("app lifecycle", () => {
     expect(stays).toBe(0)
   })
 
+  it.each(["send", "depositAddress", "shareRequestLink"] as const)(
+    "stays while only %s runs, also on a trip after its time ran out",
+    async (reason) => {
+      const lifecycle = createLifecycle(createPace())
+      let end!: () => void
+      const work = lifecycle.backgroundWork(
+        reason,
+        () => new Promise<void>((resolve) => (end = resolve)),
+      )
+      let stays = 0
+      const stay = async () => {
+        stays++
+        await lifecycle.stay()
+        stays--
+      }
+      const settle = () => new Promise((resolve) => setTimeout(resolve))
+      void stay()
+      lifecycle.hear("expired")
+      void stay()
+      await settle()
+      expect(stays).toBe(2)
+      end()
+      await work
+      await settle()
+      expect(stays).toBe(0)
+    },
+  )
+
   it.each(["depositAddress", "shareRequestLink"] as const)(
     "says no payment paused when only %s ran as the time ended",
     async (work) => {

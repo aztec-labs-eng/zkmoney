@@ -158,12 +158,12 @@ test("the Live Activity hears each new step once, the outcome once, and null onc
 
 test("the Live Activity says a payment is sent only once the page gives its background time back", () => {
   const uploading = ["Making your payment private…", "Sending to the network…"]
-  const cases: [string, EnginePayment, string][] = [
-    ["taken by the node", SENT, "sent"],
-    ["in a block before the page heard the node's answer", MINED, "sent"],
-    ["refused by the node", failed("sent"), "failed"],
+  const cases: [string, EnginePayment, string, boolean][] = [
+    ["taken by the node", SENT, "sent", false],
+    ["in a block before the page heard the node's answer", MINED, "sent", true],
+    ["refused by the node", failed("sent"), "failed", true],
   ]
-  for (const [name, ended, outcome] of cases) {
+  for (const [name, ended, outcome, atOnce] of cases) {
     const payment = held<EnginePayment | undefined>(undefined)
     const state = held<WalletState | undefined>(undefined)
     const busy = (...work: HeldWork[]) =>
@@ -180,8 +180,11 @@ test("the Live Activity says a payment is sent only once the page gives its back
     // The Operation holds the hash, and the page uploads the transaction.
     payment.set(SENT)
     payment.set(at("settled", { txHash: HASH, inBlock: false }))
+    // The time the phone gives runs out, and the page goes on once the app is back.
+    state.set({ busy: { work: ["send"], interrupted: true } } as WalletState)
     assert.deepEqual(told, uploading, name)
     payment.set(ended)
+    assert.deepEqual(told, atOnce ? [...uploading, outcome] : uploading, name)
     // Other work the page still holds time for is not the payment's.
     busy("depositAddress")
     stop()
