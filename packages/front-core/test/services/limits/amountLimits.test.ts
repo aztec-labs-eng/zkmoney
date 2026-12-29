@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { parseUnits } from "viem"
+import { formatUnits, parseUnits } from "viem"
 import { PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
 import {
   checkProtocolCeiling,
@@ -13,6 +13,7 @@ import {
   withdrawalMaxNet,
   type UsdValuation,
 } from "../../../src/core/services/limits/amountLimits"
+import { TX_AMOUNT_CAP } from "../../../../sdk/test/utils/constants"
 
 /** Test prices only: no production valuation source is implied. */
 const price = (numerator: bigint, denominator = 1n): UsdValuation => ({
@@ -22,8 +23,6 @@ const price = (numerator: bigint, denominator = 1n): UsdValuation => ({
 const PAR = price(1n)
 const dai = (display: string) => parseUnits(display, 18)
 const usdc = (display: string) => parseUnits(display, 6)
-/** The portal's `TX_AMOUNT_CAP()`, as the caller reads it. */
-const TX_AMOUNT_CAP = dai("5166")
 const LIMIT = String(PUBLIC_TX_LIMIT_USD)
 const CENT = "0.01"
 
@@ -80,7 +79,7 @@ describe("protocol ceiling", () => {
   it("admits the portal's cap and refuses one atomic unit or one typeable unit above", () => {
     expect(checkProtocolCeiling(TX_AMOUNT_CAP, TX_AMOUNT_CAP)).toBe("within")
     expect(checkProtocolCeiling(TX_AMOUNT_CAP + 1n, TX_AMOUNT_CAP)).toBe("over")
-    expect(checkProtocolCeiling(dai("5166.01"), TX_AMOUNT_CAP)).toBe("over")
+    expect(checkProtocolCeiling(TX_AMOUNT_CAP + dai(CENT), TX_AMOUNT_CAP)).toBe("over")
   })
 
   it("does not guess a credit the route only learns after sending", () => {
@@ -109,7 +108,7 @@ describe("withdrawal limits", () => {
     expect(
       withdrawalMax({
         ...capped,
-        spendableAtomic: dai("10000"),
+        spendableAtomic: 2n * TX_AMOUNT_CAP,
         decimals: 18,
         valuation: price(4n, 10n),
       }),
@@ -144,16 +143,25 @@ describe("withdrawal limits", () => {
   })
 
   it("checks the gross debit against both limits separately", () => {
-    const check = (display: string, valuation?: UsdValuation) =>
-      withdrawalLimits({ ...capped, debitAtomic: dai(display), decimals: 18, valuation })
-    expect(check(LIMIT, PAR)).toEqual({ publicLimit: "within", protocolCeiling: "within" })
-    expect(check(`${LIMIT}.01`, PAR)).toEqual({ publicLimit: "over", protocolCeiling: "within" })
-    expect(check("5166.01", PAR)).toEqual({ publicLimit: "over", protocolCeiling: "over" })
-    expect(check("5166.01", price(4n, 10n))).toEqual({
+    const check = (debitAtomic: bigint, valuation?: UsdValuation) =>
+      withdrawalLimits({ ...capped, debitAtomic, decimals: 18, valuation })
+    expect(check(dai(LIMIT), PAR)).toEqual({ publicLimit: "within", protocolCeiling: "within" })
+    expect(check(dai(LIMIT) + dai(CENT), PAR)).toEqual({
+      publicLimit: "over",
+      protocolCeiling: "within",
+    })
+    expect(check(TX_AMOUNT_CAP + dai(CENT), PAR)).toEqual({
+      publicLimit: "over",
+      protocolCeiling: "over",
+    })
+    expect(check(TX_AMOUNT_CAP + dai(CENT), price(4n, 10n))).toEqual({
       publicLimit: "within",
       protocolCeiling: "over",
     })
-    expect(check("5")).toEqual({ publicLimit: "valuation-unavailable", protocolCeiling: "within" })
+    expect(check(dai("5"))).toEqual({
+      publicLimit: "valuation-unavailable",
+      protocolCeiling: "within",
+    })
     expect(
       withdrawalLimits({
         debitAtomic: dai("5"),
@@ -193,7 +201,7 @@ describe("withdrawalMaxNet", () => {
   })
 
   it("never exceeds the protocol ceiling, whatever the valuation allows", () => {
-    expect(max("10000", "1", price(4n, 10n))).toEqual({
+    expect(max(formatUnits(2n * TX_AMOUNT_CAP, 18), "1", price(4n, 10n))).toEqual({
       status: "available",
       atomic: floorToTypeable(TX_AMOUNT_CAP - dai("1"), 18),
       bound: "protocol-ceiling",
