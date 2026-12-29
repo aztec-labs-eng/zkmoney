@@ -10,7 +10,7 @@ import {
   type WithdrawalRecord,
   type WithdrawalReleaseEta,
 } from "@obsidion/front-core/headless"
-import { predictSwapEscrow } from "@obsidion/sdk"
+import { bridgeRefundEscrowAddress, predictSwapEscrow } from "@obsidion/sdk"
 import chainsCopy from "../../src/chains.copy"
 import { fmt } from "../../src/fmt"
 import { unswappableCopy } from "../../src/withdraw/unswappableCopy"
@@ -154,6 +154,30 @@ describe("waitingNote", () => {
     it("recoverable names the swap's own escrow, with the leg its recovery needs", () => {
       const stuck = swap({ phase: "recoverable" })
       expect(note(stuck)).toBe(unswappableCopy(stuck, { bridgeRefund: false, recoverable: true }))
+    })
+
+    it("recoverable on an executor's refunded bridge-out offers the refunded token, not the DAI", () => {
+      const refundEscrow = { factory: FACTORY, recoveryCommitment: COMMITMENT }
+      const refunded = record({
+        phase: "recoverable",
+        l2TxHash: L2_TX,
+        swapOutput: "USDC",
+        bridgeOut: {
+          provider: "across",
+          chainId: 8453,
+          chainName: "Base",
+          minReceived: "209000000",
+          acrossFee: "500000",
+          nonce: NONCE,
+          relayerTip: "1",
+          executor: FACTORY,
+          refundTo: bridgeRefundEscrowAddress(refundEscrow),
+          refundEscrow,
+          refunded: true,
+        },
+      })
+      expect(note(refunded)).toContain("USDC")
+      expect(note(refunded)).not.toContain("DAI")
     })
   })
 })

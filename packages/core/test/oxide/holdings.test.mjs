@@ -403,6 +403,12 @@ test("a deployment's executor is its one usable multistep feature, with no vault
     address: EXECUTOR,
     adapters: ADAPTERS,
   })
+  const recoveryEscrowFactory = "0x00000000000000000000000000000000000000ef"
+  assert.equal(
+    executor({ "fea-multistep-v6": executorFeature({ recoveryEscrowFactory }) })
+      .recoveryEscrowFactory,
+    recoveryEscrowFactory,
+  )
   for (const features of [
     {},
     { "fea-multistep-v6": executorFeature({ multiStepExecutor: ZERO }) },

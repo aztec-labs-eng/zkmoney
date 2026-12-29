@@ -178,6 +178,7 @@ describe("readRecoveredWithdrawals", () => {
         uniswapV3: at(0xa4),
         weth: at(0xa5),
       },
+      recoveryEscrowFactory: at(0xef),
     },
     portal: PORTAL,
     token: MAINNET_DAI.toString() as Address,
@@ -194,18 +195,18 @@ describe("readRecoveredWithdrawals", () => {
     nonce: NONCE,
     recipient: at(0x5e),
   }
+  const BRIDGE_OUT = buildExecutorBridgeOut(ON_EXECUTOR, {
+    ...BURN,
+    token: "USDC",
+    chainId: 8453,
+    acrossFee: 120_000n,
+    conversionMinOut: 98_000_000n,
+  })
 
   it.each([
     {
       kind: "a bridge-out",
-      operation: () =>
-        buildExecutorBridgeOut(ON_EXECUTOR, {
-          ...BURN,
-          token: "USDC",
-          chainId: 8453,
-          acrossFee: 120_000n,
-          conversionMinOut: 98_000_000n,
-        }).operation,
+      operation: () => BRIDGE_OUT.operation,
       route: {
         executorBridge: {
           token: "USDC",
@@ -213,7 +214,8 @@ describe("readRecoveredWithdrawals", () => {
           recipient: at(0x5e),
           acrossFee: 120_000n,
           minReceived: 98_000_000n - 120_000n,
-          refundTo: at(0x7e),
+          refundTo: BRIDGE_OUT.refundTo,
+          refundEscrow: BRIDGE_OUT.refundEscrow,
           nonce: NONCE,
         },
       },
@@ -278,6 +280,7 @@ describe("readRecoveredWithdrawals", () => {
           readExecutor,
           multiStepExecutor,
           feeJar: ON_EXECUTOR.feeJar,
+          recoveryEscrowFactory: ON_EXECUTOR.executor.recoveryEscrowFactory,
         })
 
       const { withdrawals } = await scan(EXECUTOR)
@@ -334,13 +337,7 @@ describe("readRecoveredWithdrawals", () => {
 
   it("reads no bridge-out whose fee pays another address than the deployment's fee jar", async () => {
     const [burn] = recovered.withdrawals
-    const { operation } = buildExecutorBridgeOut(ON_EXECUTOR, {
-      ...BURN,
-      token: "USDC",
-      chainId: 8453,
-      acrossFee: 120_000n,
-      conversionMinOut: 98_000_000n,
-    })
+    const { operation } = BRIDGE_OUT
     const onExecutor = {
       withdrawals: [
         {

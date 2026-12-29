@@ -1,4 +1,4 @@
-import { escrowLeg, isBridgeRefund } from "../../core/services/bridge/escrowLeg"
+import { escrowRecoveryNonce, isBridgeRefund } from "../../core/services/bridge/escrowLeg"
 import { WITHDRAWAL_TERMINAL_PHASES, type WithdrawalRecord } from "../../core/services/bridge/types"
 import { withdrawalOutput } from "../../core/services/bridge/withdrawalAmounts"
 import {
@@ -30,7 +30,7 @@ export interface WithdrawalWait {
   output: WithdrawalRecord["swapOutput"]
   /** What its escrow holds is a bridge's refund. */
   bridgeRefund: boolean
-  /** The record holds the leg a recovery needs. */
+  /** The record holds what a recovery needs. */
   recoverable: boolean
 }
 
@@ -45,6 +45,6 @@ export function withdrawalWait(record: WithdrawalRecord, now: number): Withdrawa
     ended: WITHDRAWAL_TERMINAL_PHASES.has(record.phase),
     output: withdrawalOutput(record),
     bridgeRefund: isBridgeRefund(record),
-    recoverable: !!escrowLeg(record),
+    recoverable: escrowRecoveryNonce(record) !== undefined,
   }
 }

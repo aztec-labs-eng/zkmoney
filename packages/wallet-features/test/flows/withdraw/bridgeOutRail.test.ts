@@ -4,6 +4,7 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { WITHDRAWAL_FEES } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError } from "@obsidion/front-core/headless"
+import { bridgeRefundEscrowAddress } from "@obsidion/sdk"
 import { getAddress } from "viem"
 import { planBridgeLeg } from "../../../src/flows/withdraw/bridgeOut"
 import { burnSettlement } from "../../../src/flows/withdraw/withdrawGateway"
@@ -16,7 +17,12 @@ import {
 
 const at = (n: number) => getAddress(`0x${n.toString(16).padStart(40, "0")}`)
 const ADAPTERS = { makerPsm: at(0xa1), curve: at(0xa2), across: at(0xa3) }
-const EXECUTOR = { id: "fea-multistep-v6", address: at(0xe0), adapters: ADAPTERS }
+const EXECUTOR = {
+  id: "fea-multistep-v6",
+  address: at(0xe0),
+  adapters: ADAPTERS,
+  recoveryEscrowFactory: at(0xef),
+}
 const TUPLE = {
   bridgeKey: "dai",
   portal: at(0xb0),
@@ -46,6 +52,11 @@ describe("bridgeOutRail", () => {
     [
       "nothing with an executor without the Across adapter",
       { ...EXECUTOR, adapters: { curve: at(0xa2) } },
+      undefined,
+    ],
+    [
+      "nothing with no factory for the escrow a refund waits in",
+      { ...EXECUTOR, recoveryEscrowFactory: undefined },
       undefined,
     ],
   ])("takes %s", async (_, executor, rail) => {
@@ -133,7 +144,7 @@ describe("quoteBridgeOut on the executor", () => {
 })
 
 describe("planBridgeLeg on the executor", () => {
-  it("refunds Across to the recoverer's account and records the executor that runs it", async () => {
+  it("refunds Across to an escrow the recoverer opens and records the executor that runs it", async () => {
     const quote: BridgeOutPriced = {
       acrossFee: 500_000n,
       minReceived: 97_000_000n,
@@ -154,10 +165,12 @@ describe("planBridgeLeg on the executor", () => {
       recoverer,
     })
     expect(leg.multiStep.executor).toBe(EXECUTOR)
+    const refundEscrow = leg.record.bridgeOut!.refundEscrow!
+    expect(refundEscrow.factory).toBe(EXECUTOR.recoveryEscrowFactory)
     expect(leg.record).toMatchObject({
       bridgeOut: {
         executor: EXECUTOR.address,
-        refundTo: recoverer.account,
+        refundTo: bridgeRefundEscrowAddress(refundEscrow),
         minReceived: "97000000",
         relayerTip: quote.tip.relayerTip.toString(),
       },

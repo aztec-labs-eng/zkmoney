@@ -1,12 +1,16 @@
 /**
  * The escrow leg after a withdrawal's release, whatever its kind: a swap, a bridge-out or a Sky
  * move. Every escrow extends oxide's `EscrowBase`, so runs and recoveries share one shape; only
- * each factory's `Args` differ, and each kind's module owns them.
+ * each factory's `Args` differ, and each kind's module owns them. A bridge-out on the
+ * `MultiStepExecutor` has no leg to run: its {@link refundEscrow} only holds what Across refunds.
  */
 import type { SkyEscrowArgs } from "@obsidion/app-client/sky/sky_savings.js"
 import { ACROSS_INPUT_TOKEN_DECIMALS } from "@obsidion/l1-contracts/across_bridge_on_withdraw.js"
 import {
+  acrossBridgeRoute,
+  bridgeRefundEscrowAddress,
   buildEscrowRecoverCall,
+  type BridgeRefundEscrow,
   type L1LogPosition,
   type AcrossBridgeEscrowArgs,
   type BridgeOutProviderId,
@@ -105,9 +109,47 @@ export function escrowRelease(
   return at && { blockNumber: BigInt(at.blockNumber), logIndex: at.logIndex }
 }
 
-/** A bridge-out whose escrow ran: what the escrow holds is its bridge's refund. */
+/** A bridge-out that reached its bridge from an escrow, or came back to one: the escrow holds the bridge's refund. */
 export const isBridgeRefund = (record: Pick<WithdrawalRecord, "bridgeOut" | "swapExecuteTxHash">) =>
-  !!record.bridgeOut && !!record.swapExecuteTxHash
+  !!record.bridgeOut && (!!record.swapExecuteTxHash || !!record.bridgeOut.refunded)
+
+/** The token a bridge-out's bridge refunds: its input. */
+export function bridgeRefundToken({
+  bridgeOut,
+  swapOutput,
+}: Pick<WithdrawalRecord, "bridgeOut" | "swapOutput">): Address | undefined {
+  if (!bridgeOut || (swapOutput !== "USDC" && swapOutput !== "USDT")) return undefined
+  const route = acrossBridgeRoute(swapOutput, bridgeOut.chainId)
+  return route?.acrossInputToken.toString() as Address | undefined
+}
+
+/** A recovery escrow that holds a bridge's refund. */
+export interface RefundEscrow extends BridgeRefundEscrow {
+  escrow: Address
+  /** What the recovery salt derives from. */
+  nonce: Hex
+  /** The refunded token: the bridge's input. */
+  token: Address
+}
+
+/**
+ * The recovery escrow `record`'s executor bridge-out was refunded to. Undefined until the refund,
+ * and for a record whose values derive another address than the refunded one.
+ */
+export function refundEscrow(
+  record: Pick<WithdrawalRecord, "bridgeOut" | "swapOutput">,
+): RefundEscrow | undefined {
+  const { bridgeOut } = record
+  if (!bridgeOut?.refunded || !bridgeOut.refundEscrow) return undefined
+  const { refundEscrow: opened, refundTo: escrow, nonce } = bridgeOut
+  const token = bridgeRefundToken(record)
+  if (!token || !isAddressEqual(bridgeRefundEscrowAddress(opened), escrow)) return undefined
+  return { ...opened, escrow, nonce, token }
+}
+
+/** What the recovery salt of `record`'s escrow derives from; undefined when the record cannot open one. */
+export const escrowRecoveryNonce = (record: WithdrawalRecord): Hex | undefined =>
+  (refundEscrow(record) ?? escrowLeg(record))?.nonce
 
 /** The token a stuck escrow holds: the released DAI, or a bridge's refund in its input token. */
 export function escrowHeldToken(

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { predictSkyEscrowAddressLocally, SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
 import {
   acrossBridgeEscrowArgs,
+  bridgeRefundEscrowAddress,
   predictAcrossBridgeEscrowAddressLocally,
   predictSwapEscrow,
 } from "@obsidion/sdk"
@@ -12,6 +13,8 @@ import {
   escrowHeldToken,
   escrowLeg,
   escrowRecoverCall,
+  escrowRecoveryNonce,
+  refundEscrow,
 } from "../../../src/core/services/bridge/escrowLeg"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 
@@ -82,6 +85,22 @@ const BRIDGE = record({
   swapEscrowFactory: FACTORY,
   bridgeOut: BRIDGE_OUT,
 })
+
+/** An executor's bridge-out Across refunded to its recovery escrow. */
+const OPENED = { factory: FACTORY, recoveryCommitment: COMMITMENT }
+const REFUNDED = {
+  provider: "across" as const,
+  chainId: 8453,
+  chainName: "Base",
+  minReceived: "98000000",
+  acrossFee: "250000",
+  nonce: NONCE,
+  relayerTip: "2000000000000000000",
+  executor: `0x${"e0".repeat(20)}` as Address,
+  refundTo: bridgeRefundEscrowAddress(OPENED),
+  refundEscrow: OPENED,
+  refunded: true as const,
+}
 
 const SKY_ARGS = {
   route: SkyRoute.Unstake,
@@ -155,6 +174,32 @@ describe("escrowLeg", () => {
   })
 })
 
+describe("refundEscrow", () => {
+  it("opens the escrow an executor's bridge-out was refunded to, in the bridge's input token", () => {
+    const refunded = record({ swapOutput: "USDC", bridgeOut: REFUNDED })
+    expect(refundEscrow(refunded)).toEqual({
+      ...OPENED,
+      escrow: REFUNDED.refundTo,
+      nonce: NONCE,
+      token: ACROSS_ARGS.acrossInputToken,
+    })
+    expect(escrowRecoveryNonce(refunded)).toBe(NONCE)
+  })
+
+  it.each([
+    ["before the refund", { refunded: undefined }],
+    ["for a refund with no escrow to open", { refundEscrow: undefined }],
+    ["for an escrow at another address", { refundTo: RECIPIENT }],
+  ])("opens nothing %s", (_, fields) => {
+    const refunded = record({
+      swapOutput: "USDC",
+      bridgeOut: { ...REFUNDED, ...fields } as WithdrawalRecord["bridgeOut"],
+    })
+    expect(refundEscrow(refunded)).toBeUndefined()
+    expect(escrowRecoveryNonce(refunded)).toBeUndefined()
+  })
+})
+
 describe("escrowRecoverCall", () => {
   const recover = {
     deployed: false,
@@ -196,6 +241,7 @@ describe("escrowRecoverCall", () => {
     // Across's USDC on BNB has 18 decimals; the refund comes back in mainnet USDC's 6.
     const refunded = { ...BRIDGE, swapOutputDecimals: 18, swapExecuteTxHash: NONCE }
     expect(escrowHeldDecimals(refunded)).toBe(6)
+    expect(escrowHeldDecimals({ ...BRIDGE, swapOutputDecimals: 18, bridgeOut: REFUNDED })).toBe(6)
     expect(escrowHeldDecimals(BRIDGE)).toBe(18)
     expect(escrowHeldDecimals({ ...SWAP, swapExecuteTxHash: NONCE })).toBe(18)
   })

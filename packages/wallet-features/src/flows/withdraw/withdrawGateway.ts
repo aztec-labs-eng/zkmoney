@@ -329,6 +329,7 @@ async function rescanToken(
         }),
       multiStepExecutor: executor?.address as Address | undefined,
       feeJar: deployment.feeJar as Address | undefined,
+      recoveryEscrowFactory: executor?.recoveryEscrowFactory as Address | undefined,
       onSighted: deps.onSighted,
     }),
     store: deps.store,

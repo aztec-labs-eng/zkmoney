@@ -1,11 +1,11 @@
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { openDatabase } from "../../../src/engine/store/database"
 import { describe, expect, it, vi } from "vitest"
-import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getAddress, type Hash, type Hex } from "viem"
 import { SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
 import {
   acrossBridgeEscrowArgs,
+  bridgeRefundEscrowAddress,
   predictAcrossBridgeEscrowAddressLocally,
   predictSwapEscrow,
   swapRouteForOutput,
@@ -25,7 +25,6 @@ const DIRECT_TX = `0x${"11".repeat(32)}` as Hash
 const ESCROW_TX = `0x${"22".repeat(32)}` as Hash
 const KNOWN_TX = `0x${"33".repeat(32)}` as Hash
 const FACTORY = getAddress(`0x${"fa".repeat(20)}`)
-const RECOVERY = { account: getAddress(`0x${"5a".repeat(20)}`), salt: new Fr(9n) }
 const NONCE = `0x${"77".repeat(32)}` as Hex
 const DEPLOYMENT = {
   portal: `0x${"70".repeat(20)}` as Hex,
@@ -347,6 +346,7 @@ describe("rebuildWithdrawals", () => {
   })
 
   const WETH_ADAPTER = getAddress(`0x${"a5".repeat(20)}`)
+  const REFUND_ESCROW = { factory: FACTORY, recoveryCommitment: `0x${"5a".repeat(32)}` } as const
   const executorRoutes: {
     route: string
     event: Partial<ScannedWithdrawEvent>
@@ -363,7 +363,8 @@ describe("rebuildWithdrawals", () => {
           recipient: RECIPIENT,
           acrossFee: 300_000n,
           minReceived: 97_000_000n,
-          refundTo: RECOVERY.account,
+          refundTo: bridgeRefundEscrowAddress(REFUND_ESCROW),
+          refundEscrow: REFUND_ESCROW,
           fee: 10n ** 17n,
           nonce: NONCE,
         },
@@ -377,7 +378,8 @@ describe("rebuildWithdrawals", () => {
           acrossFee: "300000",
           relayerTip: TIP.toString(),
           executor: EXECUTOR,
-          refundTo: RECOVERY.account,
+          refundTo: bridgeRefundEscrowAddress(REFUND_ESCROW),
+          refundEscrow: REFUND_ESCROW,
         },
       },
     },

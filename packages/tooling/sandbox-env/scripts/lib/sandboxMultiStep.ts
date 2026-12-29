@@ -26,6 +26,8 @@ import {
   MultiStepExecutorBytecode,
   PortalDepositAdapterAbi,
   PortalDepositAdapterBytecode,
+  RecoveryEscrowFactoryAbi,
+  RecoveryEscrowFactoryBytecode,
   SkyConverterAdapterAbi,
   SkyConverterAdapterBytecode,
   UniswapV3AdapterAbi,
@@ -181,6 +183,11 @@ export const MULTI_STEP_CONTRACTS: Readonly<
   Record<string, { abi: Abi; bytecode: Hex; binds: readonly (MultiStepExternal | "skyDaiUsds")[] }>
 > = {
   multiStepExecutor: { abi: MultiStepExecutorAbi, bytecode: MultiStepExecutorBytecode, binds: [] },
+  recoveryEscrowFactory: {
+    abi: RecoveryEscrowFactoryAbi,
+    bytecode: RecoveryEscrowFactoryBytecode,
+    binds: [],
+  },
   curveAdapter: { abi: CurveAdapterAbi, bytecode: CurveAdapterBytecode, binds: [] },
   makerPsmAdapter: { abi: MakerPsmAdapterAbi, bytecode: MakerPsmAdapterBytecode, binds: [] },
   erc4626Adapter: { abi: ERC4626AdapterAbi, bytecode: ERC4626AdapterBytecode, binds: [] },
