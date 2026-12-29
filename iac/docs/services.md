@@ -124,9 +124,10 @@ Stores analytics events, paylink events and error reports in Postgres, forwards 
 | `POST /v1/usage/error-reports` | Error reports: Postgres, or Sentry with `SENTRY_DSN` |
 | `POST /v1/usage/feedback` | Feedback email |
 | `GET /v1/app/minimum-version` | The mobile app's oldest build that may still run, per platform. See [Set the mobile app's minimum version](#set-the-mobile-apps-minimum-version) |
+| `POST /v1/waitlist` | marketing-web's waitlist pages: one row per email in `waitlist_signups`, holding every list and interest it joined. Public, like the minimum version, with a WAF limit of 20 posts per IP every 5 minutes |
 | `GET /health` | 200 when Postgres answers |
 
-Every ingest route needs `x-metrics-key`. Browsers never hold it: the wallet's `/svc/usage` proxy adds it. The minimum version is public and needs no key: the app reads it from `api.<zone>` directly.
+Every ingest route needs `x-metrics-key`. Browsers never hold it: the wallet's `/svc/usage` proxy adds it. The minimum version and the waitlist are public and need no key: the app reads the minimum version from `api.<zone>` directly, and the waitlist pages post there from the browser.
 
 ### Secrets
 
@@ -165,7 +166,7 @@ Then send an event through the wallet (`/svc/usage/events`) and check the stored
 
 ### Set the mobile app's minimum version
 
-A phone whose app is older than its platform's minimum shows an Update screen with one button, which opens the app's store page, and nothing else. The staging app reads the staging tier's minimum, and the production app reads prod's. With no minimum, or one the service can't read, every build runs, and so does every phone that can't reach the service.
+A phone whose app is older than its platform's minimum shows an Update screen with one button, which opens the app's store page, and nothing else. The staging app runs on dev and reads dev's minimum, and the production app reads prod's. With no minimum, or one the service can't read, every build runs, and so does every phone that can't reach the service.
 
 1. Name the oldest build that may still run, in the form the app reports its version: `<version>+<build>`. Error reports and analytics events carry it as `app_version`. iOS numbers its builds by the UTC minute they were made, such as `0.0.1+202612031200`. Android numbers them by the minutes since 1970, such as `0.0.1+29409840`. A bare version, such as `1.2.0`, stops every build of an older version, whatever its build number.
 2. Set it for each platform that needs one:

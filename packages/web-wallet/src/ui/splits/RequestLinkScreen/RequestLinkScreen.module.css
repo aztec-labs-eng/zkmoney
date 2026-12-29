@@ -1,0 +1,38 @@
+/* Paper 1CE9-4: 16px from the card to the code, 20px from the code to the buttons. */
+:global(.ww-receive__body).body {
+  gap: var(--space-16);
+  padding-bottom: var(--space-24);
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: 20px;
+  border-radius: var(--radius-16);
+  background: var(--surface-card);
+}
+.paid {
+  font-weight: 700;
+  color: var(--accent-green);
+}
+:global(.zkm-btn-reset).rowAction {
+  flex: none;
+  height: 32px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+.owed {
+  font-size: 16px;
+  color: var(--text-primary);
+}
+.actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-16);
+  margin-top: var(--space-4);
+}
+.fullyPaid {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

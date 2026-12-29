@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Contact, ContactRow, InlineResolveResult } from "@obsidion/front-core"
+import { UNLABELED_L1_NAME } from "@obsidion/front-core/headless"
 import {
   addressKindLabel,
   contactDetail,
@@ -10,10 +11,10 @@ import {
   l1AliasDraft,
   l1ContactHeader,
   l2ContactHeader,
-  l2ContactLabel,
   removeIdentityOf,
   shouldResolveInline,
 } from "@obsidion/wallet-features/contacts/contactsView"
+import { l2ContactLabel } from "@obsidion/wallet-features/contactName"
 
 const ADDR_A = "0x" + "a".repeat(64)
 const ADDR_B = "0x" + "b".repeat(64)
@@ -37,6 +38,43 @@ describe("filterContacts", () => {
     expect(filterContacts(rows, "@ALI").map((r) => r.tag)).toEqual(["alice"])
     expect(filterContacts(rows, "robe").map((r) => r.tag)).toEqual(["bob"])
     expect(filterContacts(rows, "zzz")).toEqual([])
+  })
+
+  it("takes what follows a leading @ as the start of a tag, and matches tags only", () => {
+    const rows = [row("mo"), row("molly"), row("em"), row("smo"), row("ann", { name: "Mona" })]
+    const tags = (q: string) => filterContacts(rows, q).map((r) => r.tag)
+    expect(tags("@m")).toEqual(["mo", "molly"])
+    expect(tags("@mo")).toEqual(["mo", "molly"])
+    expect(tags("@molly.zk.money")).toEqual(["molly"])
+    expect(tags("mo")).toEqual(["mo", "molly", "smo", "ann"])
+  })
+
+  it("matches a wallet address only by its first or last two characters or more", () => {
+    const wallet = {
+      ...row("Zed"),
+      addressKind: "ethereum-l1",
+      address: "0xabc0000000000000000000000000000000000def",
+    } as unknown as ContactRow
+    const shown = (q: string) => filterContacts([wallet], q).length === 1
+    expect(["ab", "abc", "0xab", "ef", "def", "ze"].filter(shown)).toEqual([
+      "ab",
+      "abc",
+      "0xab",
+      "ef",
+      "def",
+      "ze",
+    ])
+    expect(["a", "bc", "0x", "f", "de", "c00"].filter(shown)).toEqual([])
+  })
+
+  it("never matches the placeholder name an unnamed wallet stores", () => {
+    const unnamed = {
+      ...row("x", { name: UNLABELED_L1_NAME }),
+      addressKind: "ethereum-l1",
+      address: ETH_ADDR,
+    } as unknown as ContactRow
+    expect(filterContacts([unnamed], "wa")).toEqual([])
+    expect(filterContacts([unnamed], "11")).toEqual([unnamed])
   })
 })
 

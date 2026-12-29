@@ -15,8 +15,8 @@ import type { Address, Hex } from "viem"
 export interface SentDeposit {
   address: Address
   txHash: Hex
-  /** Charged amount, display units of the sent token. */
-  amount: string
+  /** Charged amount, base units of the sent token. */
+  amountAtomic: bigint
   tokenSymbol: string
   tokenAddress: Address
   tokenDecimals: number
@@ -37,7 +37,7 @@ export function pendingDepositRecord(
   return {
     sipaAddress: sent.address,
     phase: "funding",
-    amount: sent.amount,
+    amountAtomic: sent.amountAtomic.toString(),
     fee: facts.sweepFeeAtomic.toString(),
     tokenSymbol: sent.tokenSymbol,
     tokenAddress: sent.tokenAddress,
@@ -56,7 +56,7 @@ export function pendingDepositRecord(
 }
 
 /** What a placeholder only guesses at. A USDC transfer must not come back reading as a DAI one. */
-const PLACEHOLDER_FIELDS = ["amount", "tokenSymbol", "tokenDecimals", "tokenAddress", "phase"]
+const PLACEHOLDER_FIELDS = ["amountAtomic", "tokenSymbol", "tokenDecimals", "tokenAddress", "phase"]
 
 /** The phases a zero-amount record can be in before anything was sent to the address: resolution
  *  seeds one the moment it derives the address, and pooled discovery writes the other. */
@@ -66,7 +66,8 @@ const PLACEHOLDER_PHASES = ["resolved", "broadcast"]
  *  any transfer. A zero amount in any other phase is settled, a recovered deposit among them, and
  *  keeps its own fields. */
 function knownFields(stored: SipaDeposit): Partial<SipaDeposit> {
-  const placeholder = PLACEHOLDER_PHASES.includes(stored.phase) && Number(stored.amount) === 0
+  const placeholder =
+    PLACEHOLDER_PHASES.includes(stored.phase) && BigInt(stored.amountAtomic) === 0n
   const entries = Object.entries(stored).filter(([key, value]) => {
     if (value === undefined || value === null || value === "") return false
     return !(placeholder && PLACEHOLDER_FIELDS.includes(key))

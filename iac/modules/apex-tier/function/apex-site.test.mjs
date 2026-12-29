@@ -101,3 +101,14 @@ test("serves the welcome-back page under its folder, its query kept", () => {
     assert.equal(request.querystring, querystring)
   }
 })
+
+test("serves each waitlist page under its folder, its query kept", () => {
+  for (const page of ["waitlist", "mobile-app", "card", "beta"]) {
+    for (const uri of [`/${page}`, `/${page}/`]) {
+      const querystring = { utm_source: { value: "x" } }
+      const request = context.handler({ request: { method: "GET", uri, querystring, headers: {} } })
+      assert.equal(request.uri, `/${page}/index.html`, uri)
+      assert.equal(request.querystring, querystring, uri)
+    }
+  }
+})

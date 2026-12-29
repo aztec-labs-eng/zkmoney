@@ -33,7 +33,7 @@ export function waitingNote(record: WithdrawalRecord, wait: WithdrawalWait): str
     case "finalizing_l1":
       if (record.finalizeTxHash) return withSwapLeg(copy.awaitingOwnFinalization, wait)
       return withSwapLeg(
-        wait.selfFinalize
+        wait.selfFinalize || wait.executorExit
           ? `${copy.awaitingRelayer} ${copy.sendItYourself}`
           : wait.recoverStablecoin
           ? `${copy.awaitingRelayer} ${copy.takeItAsDai}`
@@ -73,7 +73,7 @@ export function releaseNote(
 ): string | undefined {
   if (record.phase === "recoverable") return unswappableCopy(record, wait)
   if (!record.l2TxHash || wait.ended) return
-  if (wait.selfFinalize)
+  if (wait.selfFinalize || wait.executorExit)
     return withSwapLeg(`${copy.releaseDelayed} ${copy.releaseItYourself}`, wait)
   if (wait.selfSwap) return `${copy.releaseDelayed} ${copy.swapItYourself}`
   if (wait.delayed) return copy.releaseDelayed

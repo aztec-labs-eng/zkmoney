@@ -47,14 +47,15 @@ describe("the release and source links", () => {
   })
 
   it("offer every installer, the checksums and the release list on the download page", () => {
-    const download = docs.get("download.md") ?? []
+    const download = docs.get("desktop.md") ?? []
     expect(new Set(downloads(download))).toEqual(new Set(RELEASE_ASSETS))
     expect(download).toContain(`${PUBLIC_REPO}/releases`)
   })
 
   it("link the download page and the checksums from the desktop guide", () => {
     const desktop = docs.get("desktop.md") ?? []
-    expect(desktop).toContain("/docs/download")
+    expect(docs.get("desktop-app.md")).toContain("/docs/desktop")
+    expect(desktop).toContain("#installers")
     expect(downloads(desktop)).toContain("SHA256SUMS")
   })
 })

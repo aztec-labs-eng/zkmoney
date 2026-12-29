@@ -46,6 +46,7 @@ const view = (entries: BalanceEntry[], w: WalletTokens | null, sync = SETTLED) =
 const live = (atomic: bigint, over: Partial<BalanceView> = {}): BalanceView => ({
   main: { atomic },
   readThisSession: true,
+  readTokens: new Set(),
   known: true,
   syncing: false,
   progress: null,
@@ -116,6 +117,12 @@ describe("selectBalanceView", () => {
     expect(view(read, wallet(null, [OLD, MAIN]))).toMatchObject({ token: null, anchor: undefined })
     const held = [{ ...entry(MAIN, 7n, 42), anchor: 9 }, entry(OLD, 0n)]
     expect(view(held, wallet(null, [OLD, MAIN]))).toMatchObject({ token: MAIN, anchor: 9 })
+  })
+
+  it("lists each token a read from this session wrote, apart from Main's", () => {
+    const v = view([entry(MAIN, 7n, START), entry(SHARES, 3n)], wallet(MAIN, [MAIN, SHARES]))
+    expect(v.readThisSession).toBe(true)
+    expect([...v.readTokens]).toEqual([MAIN.toLowerCase()])
   })
 
   it("counts a read as this session's by when it was written, and dates it by when it resolved", () => {

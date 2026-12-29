@@ -23,6 +23,7 @@ for (const [pageHostname, passkeyRpId] of [
     assert.equal(config.hostname, pageHostname)
     assert.equal(config.passkeyRpId, passkeyRpId)
     assert.equal(config.localPort, pageHostname === "localhost" ? 5173 : 0)
+    assert.ok(config.proxies["/svc/prices"], "a price read must reach a price source")
   })
 }
 test("refuses metadata without a page hostname", () => {
@@ -118,6 +119,8 @@ for (const [pageHostname, passkeyRpId, passkeyHostname] of [
       assert.equal(hosted.passkeyHostname, passkeyHostname)
       assert.deepEqual(hosted.proxies, {
         "/svc/predicate": `https://${pageHostname}/svc/predicate`,
+        "/svc/prices": `https://${pageHostname}/svc/prices`,
+        "/svc/market": `https://${pageHostname}/svc/market`,
       })
 
       fs.writeFileSync(

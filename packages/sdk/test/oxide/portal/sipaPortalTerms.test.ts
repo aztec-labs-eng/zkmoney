@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from "vitest"
 import { ContractFunctionRevertedError, type PublicClient } from "viem"
 import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
 
-import { readSipaPortalTerms } from "../../../src/oxide/portal/sipaPortalTerms.js"
+import {
+  readSipaPortalTerms,
+  SipaRouteMissingError,
+} from "../../../src/oxide/portal/sipaPortalTerms.js"
 
 const forwardingTable = `0x${"aa".repeat(20)}` as const
 const portal = `0x${"11".repeat(20)}` as const
@@ -66,6 +69,7 @@ describe("readSipaPortalTerms", () => {
       }),
     })
     await expect(readSipaPortalTerms(c, route)).rejects.toThrow("routes no sweep")
+    await expect(readSipaPortalTerms(c, route)).rejects.toBeInstanceOf(SipaRouteMissingError)
   })
 
   it("rejects when a read fails", async () => {

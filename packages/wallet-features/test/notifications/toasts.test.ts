@@ -56,7 +56,7 @@ describe("freshToasts", () => {
     expect(freshToasts([entry({})], new Set(), 11)).toEqual([])
   })
 
-  it("leaves the user's own send to the keep-open notice, but toasts its failure and other flows", () => {
+  it("leaves the user's own send to the bell's list, but toasts its failure", () => {
     const own = (flow: string, severity: NotificationEntry["severity"]) =>
       entry({
         id: `op:${flow}`,
@@ -65,7 +65,31 @@ describe("freshToasts", () => {
       })
     expect(freshToasts([own("send", "success")], new Set(), 0)).toEqual([])
     expect(freshToasts([own("send", "error")], new Set(), 0)).toHaveLength(1)
-    expect(freshToasts([own("paylink-create", "success")], new Set(), 0)).toHaveLength(1)
+  })
+
+  it("leaves a success already shown to the bell's list, for each of the user's own flows", () => {
+    const own = (flow: string, severity: NotificationEntry["severity"]) =>
+      entry({
+        id: `op:${flow}`,
+        about: { kind: "operation", record: { operationId: flow, flow } as OperationRecord },
+        severity,
+      })
+    for (const flow of [
+      "send",
+      "deposit",
+      "withdraw",
+      "savings",
+      "paylink-create",
+      "request-link",
+      "paylink-claim",
+      "paylink-claim-l1",
+      "paylink-reclaim",
+      "migration",
+      "backup-move",
+    ]) {
+      expect(freshToasts([own(flow, "success")], new Set(), 0)).toEqual([])
+      expect(freshToasts([own(flow, "error")], new Set(), 0)).toHaveLength(1)
+    }
   })
 
   it("toasts once a live row from before the bell that settles while it watches", () => {
@@ -80,9 +104,24 @@ describe("freshToasts", () => {
 })
 
 describe("toastsTransition", () => {
-  const start: Toasts = { seen: null, backlog: new Map(), queue: [], open: false }
+  const start: Toasts = {
+    seen: null,
+    backlog: new Map(),
+    queue: [],
+    open: false,
+    held: false,
+    openedEntry: false,
+  }
   const read = (toasts: Toasts, entries: NotificationEntry[], open = false, hydrated = true) =>
-    toastsTransition(toasts, { type: "list", entries, state: new Map(), hydrated, open, since: 0 })
+    toastsTransition(toasts, {
+      type: "list",
+      entries,
+      state: new Map(),
+      hydrated,
+      open,
+      held: false,
+      since: 0,
+    })
   const a = entry({ id: "a" })
   const b = entry({ id: "b" })
 
@@ -142,7 +181,7 @@ describe("the bell's starting list beside an upgrade waiting on its price", () =
     sipaAddress: SIPA,
     tokenAddress: MAIN,
     phase: "claimed",
-    amount: "20",
+    amountAtomic: (20n * E18).toString(),
     netAmount: (20n * E18).toString(),
     fee: "0",
     startTime: NOW - 7_200_000,
@@ -160,6 +199,7 @@ describe("the bell's starting list beside an upgrade waiting on its price", () =
     rows,
     links: [],
     oldVersionWithdrawals: [],
+    bugReports: [],
     rotations: [],
     deposits: { records: [arrival], loaded: true, failed: false },
     withdrawals: { records: [], hydrated: true },
@@ -183,13 +223,14 @@ describe("the bell's starting list beside an upgrade waiting on its price", () =
       state,
       hydrated: notificationsStamped(s, state, new Map(), NOW),
       open: false,
+      held: false,
       since: NOW - 1,
     })
 
   it("toasts a receive that lands while the price is pending, and not the upgrade once priced", () => {
     const pending: UpgradePricing = { settled: false }
     const started = bell(
-      { seen: null, backlog: new Map(), queue: [], open: false },
+      { seen: null, backlog: new Map(), queue: [], open: false, held: false, openedEntry: false },
       sources([], pending),
       rows([DONE, NOW]),
     )
@@ -198,5 +239,42 @@ describe("the bell's starting list beside an upgrade waiting on its price", () =
     expect(received.queue.map((e) => e.id)).toEqual([RECEIVE])
     const priced = bell(received, sources([receive], { mainToken: MAIN, settled: true }), landed)
     expect(priced.queue.map((e) => e.id)).toEqual([RECEIVE])
+  })
+})
+
+describe("an entry opened from the panel", () => {
+  const closed: Toasts = {
+    seen: new Set(),
+    backlog: new Map(),
+    queue: [],
+    open: false,
+    held: false,
+    openedEntry: false,
+  }
+  const list = (toasts: Toasts, open: boolean) =>
+    toastsTransition(toasts, {
+      type: "list",
+      entries: [],
+      state: new Map(),
+      hydrated: true,
+      open,
+      held: false,
+      since: 0,
+    })
+  const opened = (toasts: Toasts) => toastsTransition(toasts, { type: "entryOpened" })
+
+  it("counts while the panel is open, and the close that follows clears it", () => {
+    const marked = opened(list(closed, true))
+    expect(marked.openedEntry).toBe(true)
+    expect(list(marked, false).openedEntry).toBe(false)
+  })
+
+  it("does not count from a toast, with the panel closed", () => {
+    expect(opened(closed)).toBe(closed)
+  })
+
+  it("never carries into the panel's next opening", () => {
+    const stale = { ...closed, openedEntry: true }
+    expect(list(stale, true).openedEntry).toBe(false)
   })
 })

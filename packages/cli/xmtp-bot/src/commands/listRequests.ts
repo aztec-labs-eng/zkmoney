@@ -1,3 +1,4 @@
+import { formatUnits } from "viem"
 import {
   createTransfers,
   type RequestDirection,
@@ -41,8 +42,8 @@ export async function runListRequests(opts: ListRequestsOptions): Promise<void> 
       contactTag: r.contactTag,
       direction: r.direction,
       status: r.status,
-      amount: r.amount,
-      amountAtomic: r.amountAtomic ?? null,
+      amount: formatUnits(BigInt(r.amountAtomic), r.tokenDecimals),
+      amountAtomic: r.amountAtomic,
       asset: r.asset,
       note: r.note ?? null,
       createdAt: new Date(r.createdAt).toISOString(),

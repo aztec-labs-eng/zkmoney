@@ -7,7 +7,6 @@ import {
   type TextStyle,
   type TextStyleName,
   type Theme,
-  type TokenName,
 } from "../core/src/tokens"
 
 /**
@@ -20,35 +19,17 @@ import {
 const dark = themeValues("dark")
 
 /**
- * The page's background, as the app's Settings pick it: the redesign's flat page, or Film's or Fine's
- * grain over it. Each has its own page, tile and control colors.
+ * The colors, gradients, tones, badges, stops and shadows of one theme. The page is Film: a grain
+ * that `Backdrop` draws over its color, with tiles and controls tuned to it.
  */
-export const backgrounds = ["flat", "film", "fine"] as const
-export type Background = (typeof backgrounds)[number]
-
-/** The page, tile and control colors under `background`: the redesign's own on the flat page. */
-function surfaces(design: Readonly<Record<TokenName, string>>, background: Background) {
-  if (background === "flat") {
-    return {
-      page: design["surface-page"],
-      tile: design["surface-tile"],
-      control: design["surface-control"],
-    }
-  }
-  return {
-    page: design[`surface-page-${background}`],
-    tile: design[`surface-tile-${background}`],
-    control: design[`surface-control-${background}`],
-  }
-}
-
-/** The colors, gradients, tones, badges, stops and shadows of one theme, under one background. */
-function palette(theme: Theme, background: Background) {
+function palette(theme: Theme) {
   const design = themeValues(theme)
-  const { page, tile, control } = surfaces(design, background)
+  const page = design["surface-page-film"]
+  const tile = design["surface-tile-film"]
+  const control = design["surface-control-film"]
   return {
     color: {
-      /** The page's color: under Film or Fine, its grain's average, which `Backdrop` draws over. */
+      /** The page's color: its grain's average, which `Backdrop` draws over. */
       canvas: page,
       /** A sheet's fill: flat, at the page's color. */
       sheet: page,
@@ -59,6 +40,13 @@ function palette(theme: Theme, background: Background) {
       menuRim: control,
       /** A card's, a row's, a field's and a round button's fill, and the tab bar's on Android and iOS 18. */
       tile,
+      /** What the search dock floats over the page: its buttons, its field and its menu's tabs. */
+      float: design["surface-dock"],
+      /**
+       * The search dock's search icon while its search is open: the action color, and in dark the
+       * strong text, since the action's blue is barely lighter than the dark field.
+       */
+      dockSearching: theme === "dark" ? design["text-strong"] : design["border-active"],
       /** A secondary button's, a chip's and an initial disc's fill, and a menu item that is on. */
       control,
       /** A danger button's fill: the bad tone, faint. */
@@ -69,6 +57,8 @@ function palette(theme: Theme, background: Background) {
       action: design["border-active"],
       /** A small label capsule's fill, such as the currency beside an amount. */
       chip: control,
+      /** The rim of a SegmentedControl's lens. */
+      lensRim: design["border-hint"],
       /** The dashed rim of a hint row. */
       hintRim: design["border-hint"],
       /** A toast's fill: the strong text's color, so it stands out from the page in both themes. */
@@ -105,11 +95,19 @@ function palette(theme: Theme, background: Background) {
     gradient: {
       /** The main action and an option's mark. */
       brand: design["gradient-action"],
+      /** The page fading into its color under the search dock. */
+      dockFade: design["gradient-dock-fade"],
     },
     /** The badge on an activity row's disc while its funds are on their way or failed: its fill and its glyph. */
     tone: {
       pending: { fill: design["tone-pending-fill"], glyph: design["tone-pending-glyph"] },
       failed: { fill: design["tone-failed-fill"], glyph: design["tone-failed-glyph"] },
+    },
+    /** A callout's tints, each a fill and the color of its glyph and title, and the button on the red and amber tiles. */
+    callout: {
+      bad: { fill: design["tone-failed-fill"], ink: design["tone-failed-glyph"] },
+      warn: { fill: design["tone-warn-fill"], ink: design["tone-warn-glyph"] },
+      button: design["tone-tint-control"],
     },
     /** A status badge's text color, by tone. */
     badge: Object.fromEntries(
@@ -120,25 +118,21 @@ function palette(theme: Theme, background: Background) {
     shadow: {
       /** The lift of what floats over the page, such as the menu. */
       float: design["shadow-float"],
+      /** The lift of the search dock's buttons, field and tabs, and of a SegmentedControl's lens. */
+      dock: design["shadow-dock"],
     },
   } as const
 }
 
 export type Palette = ReturnType<typeof palette>
 
-const inTheme = (theme: Theme): Readonly<Record<Background, Palette>> => ({
-  flat: palette(theme, "flat"),
-  film: palette(theme, "film"),
-  fine: palette(theme, "fine"),
-})
-
 /**
- * Each theme's palette under each background. A component takes the one on screen, through
- * `usePalette` or `themedStyles`.
+ * Each theme's palette. A component takes the one on screen, through `usePalette` or
+ * `themedStyles`.
  */
-export const palettes: Readonly<Record<Theme, Readonly<Record<Background, Palette>>>> = {
-  dark: inTheme("dark"),
-  light: inTheme("light"),
+export const palettes: Readonly<Record<Theme, Palette>> = {
+  dark: palette("dark"),
+  light: palette("light"),
 }
 
 export const space = {
@@ -171,6 +165,15 @@ export const opacity = {
   idle: 0.8,
   /** A figure under a GlyphShimmer, where its light is not: the web's `--glyph-shimmer-base`. */
   shimmerBase: 0.55,
+  /**
+   * The page's color over the page while the search dock's menu or search is open, where the page
+   * does not blur. Nearly opaque, since the search's results sit on it.
+   */
+  dockScrim: 0.95,
+  /** The same, lighter over the page's blur on iOS 26. */
+  dockBlurScrim: 0.55,
+  /** A disc of white on the action fill, such as the open tab's in the search dock's menu. */
+  onBrandDisc: 0.2,
 } as const
 
 export const size = {
@@ -209,14 +212,21 @@ export const size = {
   optionMark: 40,
   /** The check on a finished payment's sheet. */
   resultMark: 64,
+  /** The disc over a failed payment's outcome sheet, and the badge on its corner. */
+  outcomeMark: 56,
+  outcomeBadge: 24,
   /** The spinner, or the passkey's disc, on a payment's sheet while it waits. */
   waitMark: 44,
   /** The disc or spinner leading a compact notice, such as a payment's on Wallet. */
   noticeMark: 32,
   /** The disc or spinner leading a notification. */
   notificationMark: 36,
+  /** The mark leading a Settings row that opens a page, such as Account protection. */
+  settingsMark: 32,
   /** The light along a running notice's foot. */
   noticeSweep: 3,
+  /** The height of a protection card's bar. */
+  protectionBar: 6,
   /** The icon leading a note line. */
   noteIcon: 16,
   /** The spinner on the signing-in card. */
@@ -229,6 +239,12 @@ export const size = {
   rowActionIcon: 16,
   /** The glyph on an activity row's disc. */
   rowGlyph: 20,
+  /** A callout's glyph, its buttons, and the chevron of one that opens. */
+  calloutGlyph: 20,
+  calloutButton: 36,
+  calloutChevron: 16,
+  /** The alert glyph before a field's error. */
+  fieldErrorIcon: 16,
   /** The clock on a status badge. */
   badgeIcon: 12,
   /** The icon before a status badge's word, such as Private payment's shield. */
@@ -265,8 +281,18 @@ export const size = {
   emptyCopy: 222,
   /** A row's button, such as Add contact. */
   rowButton: 32,
-  /** A dot that marks something new. */
+  /** A dot that marks something new, or the inner dot of a selected radio circle. */
   dot: 6,
+  /** A radio circle's outer diameter, such as a ChoiceCard's. */
+  radio: 18,
+  /** The rim of a ChoiceCard and of its radio. */
+  choiceRim: 1.5,
+  /** A segment of a SegmentedControl, inside its track. */
+  segment: 44,
+  /** The search dock's grid button and field. */
+  dock: 56,
+  /** A tab in the search dock's menu. */
+  dockTab: 52,
   /** The arms of the corners a scanned code lines up in. */
   viewfinderCorner: 32,
 } as const
@@ -312,6 +338,8 @@ export const motion = {
   crossFade: 300,
   /** The page dots' page fading into the next with Reduce Motion, in place of the slide. */
   pageFade: 180,
+  /** A SegmentedControl's pill turning into a glass lens as a finger holds it, and back. */
+  lensForm: 220,
   /** A Shimmer's light crossing it, and then resting off its far side before it crosses again. */
   shimmerSweep: 1500,
   shimmerRest: 500,
@@ -334,6 +362,8 @@ export const motion = {
 export const easing = {
   /** A Shimmer's light crossing: CSS's `ease-in-out`, as the web's crosses. */
   shimmer: [0.42, 0, 0.58, 1],
+  /** iOS's keyboard sliding up or down, which what rides on it follows. */
+  keyboard: [0.17, 0.59, 0.4, 0.77],
 } as const
 
 /** Sen, as four static instances of the web wallet's variable font. */

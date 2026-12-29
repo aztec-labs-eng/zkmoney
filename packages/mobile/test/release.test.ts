@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
+import { featuresOf } from "../src/logic/features/features.ts"
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const eas = JSON.parse(readFileSync(resolve(app, "eas.json"), "utf8"))
@@ -58,13 +59,13 @@ function links(env: Record<string, string>) {
     scheme?: string
     domains: string[]
     urlTypes: unknown[]
-    filters: { autoVerify: boolean; data: { scheme: string; host: string }[] }[]
+    filters: { autoVerify: boolean; data: { scheme: string; host: string; path?: string }[] }[]
   }
 }
 
 test("each EAS profile opens links on its own variant's apex and wallet host, over https alone", () => {
   const hosts: Record<string, string[]> = {
-    staging: ["staging.zk.money", "wallet.staging.zk.money"],
+    staging: ["dev.zk.money", "wallet.dev.zk.money"],
     production: ["zk.money", "wallet.zk.money"],
   }
   for (const [name, profile] of Object.entries<{ env: Record<string, string> }>(eas.build)) {
@@ -88,6 +89,16 @@ test("each EAS profile opens links on its own variant's apex and wallet host, ov
   }
 })
 
+test("the staging page makes its paylinks on the host that opens them in the staging build", () => {
+  const start = workflow.indexOf("- name: Build the page for staging")
+  const step = workflow.slice(start, workflow.indexOf("- name:", start + 1))
+  const paylinks = links(eas.build.staging.env)
+    .filters.flatMap(({ data }) => data)
+    .find(({ path }) => path === "/link")
+  assert.ok(paylinks, "the staging build opens /link")
+  assert.equal(step.match(/VITE_LINK_ORIGIN: (\S+)/)?.[1], `https://${paylinks.host}`)
+})
+
 /** The mandatory update check's settings when app.config.ts loads with `env`. */
 function appUpdate(env: Record<string, string>) {
   const script =
@@ -102,7 +113,7 @@ function appUpdate(env: Record<string, string>) {
 
 test("each EAS profile checks its own tier's minimum and sends an update to its own app's store page", () => {
   const expected: Record<string, { api: string; package: string }> = {
-    staging: { api: "https://api.staging.zk.money", package: "money.zk.mobile.staging" },
+    staging: { api: "https://api.dev.zk.money", package: "money.zk.mobile.staging" },
     production: { api: "https://api.zk.money", package: "money.zk.mobile" },
   }
   for (const [name, profile] of Object.entries<{ env: Record<string, string> }>(eas.build)) {
@@ -115,6 +126,61 @@ test("each EAS profile checks its own tier's minimum and sends an update to its 
       `https://play.google.com/store/apps/details?id=${expected[name].package}`,
       name,
     )
+  }
+})
+
+/** The features the app reads, and Face ID's words, when app.config.ts loads with `env`. */
+function features(env: Record<string, string>) {
+  const script =
+    'const { extra, ios } = (await import("./app.config.ts")).default; console.log(JSON.stringify({ extra, faceID: ios.infoPlist.NSFaceIDUsageDescription }))'
+  const out = execFileSync(
+    process.execPath,
+    ["--no-warnings", "--input-type=module", "-e", script],
+    { cwd: app, env: { ...process.env, ...env }, encoding: "utf8" },
+  )
+  const { extra, faceID } = JSON.parse(out) as { extra: unknown; faceID: string }
+  return { ...featuresOf(extra), faceID }
+}
+
+test("only the staging build shows the multi-passkey flow, both show the search dock, and production's Face ID words name no payment", () => {
+  assert.deepEqual(features(eas.build.staging.env), {
+    multiPasskey: true,
+    searchDock: true,
+    faceID: "zk.money uses Face ID to open your wallet and approve payments on this phone.",
+  })
+  assert.deepEqual(features(eas.build.production.env), {
+    multiPasskey: false,
+    searchDock: true,
+    faceID: "zk.money uses Face ID to open your wallet on this phone.",
+  })
+})
+
+/** The passkey environment the release workflow builds `variant`'s page with. */
+function pageEnvironment(variant: string) {
+  const start = workflow.indexOf(`- name: Build the page for ${variant}`)
+  assert.ok(start >= 0, variant)
+  const step = workflow.slice(start, workflow.indexOf("- name:", start + 1))
+  return step.match(/VITE_PASSKEY_ENVIRONMENT: (\S+)/)?.[1]
+}
+
+test("each variant's page offers the multi-passkey flow exactly when the variant shows it", () => {
+  for (const variant of ["staging", "production"]) {
+    // mobile-engine's `multiPasskeyOf`: a page built for production's passkeys offers none.
+    const offered = pageEnvironment(variant) !== "production"
+    assert.equal(features(eas.build[variant].env).multiPasskey, offered, variant)
+  }
+})
+
+test("a release build refuses from JavaScript each request that carries a kept answer or a phone key's secret", () => {
+  const native = resolve(app, "modules/wallet-engine")
+  for (const file of [
+    "ios/WalletEngineModule.swift",
+    "android/src/main/java/money/zk/walletengine/WalletEngineModule.kt",
+  ]) {
+    const source = readFileSync(resolve(native, file), "utf8")
+    const set = source.match(/\brecorded\b[^=\n]*=\s*(?:setOf\(|\[)([^\])]*)/)?.[1] ?? ""
+    const names = [...set.matchAll(/"(\w+)"/g)].map((name) => name[1]).sort()
+    assert.deepEqual(names, ["createPasskeyFromRecord", "phoneKeySignIn", "reopen", "signIn"], file)
   }
 })
 

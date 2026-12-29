@@ -149,16 +149,22 @@ These maps resolve reports from the bundle built with them. They resolve a CI de
 
 ## The svc proxy
 
-A small Lambda behind `wallet.<zone>/svc/*`. It accepts only POST, only from CloudFront (checked with a secret `x-origin-verify` header), and only to routes listed in SSM.
+A small Lambda behind `wallet.<zone>/svc/*`. It accepts only POST and GET, only from CloudFront (checked with a secret `x-origin-verify` header), and only to routes listed in SSM.
 
 ```json
 {
   "predicate": { "upstream": "https://api.predicate.io", "paths": ["/v2/attestation"], "headers": { "x-api-key": "PREDICATE_API_KEY" } },
-  "usage": { "upstream": "https://api.zk.money/v1/usage", "paths": ["/events", "/paylink-events", "/error-reports", "/feedback"], "headers": { "x-metrics-key": "ZKMONEY_METRICS_KEY" } }
+  "usage": { "upstream": "https://api.zk.money/v1/usage", "paths": ["/events", "/paylink-events", "/error-reports", "/feedback"], "headers": { "x-metrics-key": "ZKMONEY_METRICS_KEY" } },
+  "prices": { "upstream": "https://coins.llama.fi", "get": ["/(prices/current|percentage|chart)/ethereum:0x[0-9a-fA-F]{40}"], "query": { "period": "24h|5m|1h|4h|1d|1w", "span": "[0-9]{1,3}", "start": "[0-9]{10}", "timestamp": "[0-9]{10}" }, "cacheSeconds": 60 },
+  "market": { "upstream": "https://pro-api.coinmarketcap.com", "get": ["/v2/cryptocurrency/quotes/latest"], "query": { "id": "1027|1|39521" }, "headers": { "X-CMC_PRO_API_KEY": "CMC_API_KEY" }, "cacheSeconds": 21600 }
 }
 ```
 
-That is prod's `PROXY_ROUTES`. Header values name other keys in the same SSM bundle, which the proxy injects. A request to `/svc/<route>/<path>` goes to `<upstream><path>`.
+That is prod's `PROXY_ROUTES`. Header values name other keys in the same SSM bundle, which the proxy injects. A request to `/svc/<route>/<path>` goes to `<upstream><path>`. `paths` lists the route's POSTs.
+
+A route with `get` also takes a GET whose path matches one of its patterns. The wallet reads token prices from DefiLlama this way, so DefiLlama sees the proxy and never a person's address. The GET goes upstream with the `query` parameters the route names and no viewer header. A named parameter whose value does not match its pattern gets 400. Each pattern must match the whole path or value. The proxy relays only a JSON answer, as `application/json`: an upstream that answers anything else gets its status, or 502, with a JSON error, so no upstream HTML is served on the wallet's origin. Each Lambda instance answers a repeated GET from memory for `cacheSeconds`, which keeps the wallet's polling inside DefiLlama's free rate limit. It keeps a failed answer for five seconds, so every wallet's poll does not ask a throttled upstream again. The basic-auth gate lets a GET under `/svc/prices/` through on the wallet alias, because the desktop app reads prices with no credential. The pattern admits Ethereum tokens only: a token on another chain needs a wider pattern. A GET route may name `headers` too, as `market` does: Invest's market cap, volume and supply come from CoinMarketCap's latest quote, with the `CMC_API_KEY` bundle param added as `X-CMC_PRO_API_KEY`. Without that param the route answers 503 and Invest hides its Asset info. Its `id` pattern names the CoinMarketCap ids of the assets Invest lists or plans to (ETH 1027, BTC 1, AZTEC 39521) and no other, so a caller cannot spend credits on ids the wallet never reads. Another asset adds its id to the pattern. Each Lambda instance keeps an answer for 6 hours in a cache apart from other routes', so one id costs about 120 credits a month per instance, and the credits a tier spends grow with its instances and the ids the wallet reads. The free plan has 15,000 a month. The gate lets a GET under `/svc/market/` through too.
+
+The manifest's default seeds a tier that has no `PROXY_ROUTES` yet. `seed-secrets.sh` skips a live value, so a tier that has one keeps answering 405 to a price read until `seed-secrets.sh <env> --rotate web-wallet/PROXY_ROUTES` writes the new table.
 
 The proxy answers with the upstream's status, body and content type only. One exception: the mobile app's wallet page posts to the `usage` and `predicate` routes from its own origin, `zkm-engine://app` on iOS and `https://appassets.androidplatform.net` on Android, as `text/plain`, which never preflights. The proxy sends the upstream JSON whatever the request's content type. When a `usage` or `predicate` request names one of those two origins exactly, the answer adds `access-control-allow-origin` for that origin and `vary: origin`, so the page can read the answer: whether its event or report arrived, or the address's screening verdict. No other route or origin gets a CORS header, and an `OPTIONS` request still gets 405. The page sends no credential, so the basic-auth gate lets its `POST` to `/svc/usage/events`, `/svc/usage/error-reports` and `/svc/predicate/v2/attestation` through; the gate's 401 on every other path carries no CORS header.
 
@@ -172,11 +178,11 @@ The proxy runs in the VPC, so its calls to `api.<zone>` leave through the tier's
 
 ## Android asset links
 
-An Android app can use the tier's passkeys only when `https://<rpId>/.well-known/assetlinks.json` lists its package and signing-key fingerprint; Credential Manager reads it before every passkey request from the app. On dev and staging the RP ID is the zone apex, which serves nothing else.
+An Android app can use the tier's passkeys only when `https://<rpId>/.well-known/assetlinks.json` lists its package and signing-key fingerprint; Credential Manager reads it before every passkey request from the app. On dev and staging the RP ID is the zone apex.
 
 List the app under both `delegate_permission/common.get_login_creds` and `delegate_permission/common.handle_all_urls`, as Google's credential sharing guide does. With `get_login_creds` alone, Google Play services 26.45 on a Pixel 7a refused the keyboard prototype's requests with `[50152] RP ID cannot be validated`, although Google's `assetlinks:check` reported the app linked. `android_apps` grants the first and `android_link_apps` the second. An app without link intent filters opens no links through `handle_all_urls`.
 
-The apex is served by [`iac/websites`](../websites/README.md). Its `android_apps` lists the apps per tier, and its viewer-request function answers GET and HEAD `/.well-known/assetlinks.json` with the generated JSON.
+The apex is served by [`iac/websites`](../websites/README.md). Its `android_apps` lists the apps per tier (on dev, the mobile app's staging build), and its viewer-request function answers GET and HEAD `/.well-known/assetlinks.json` with the generated JSON.
 
 Check it with Google's verifier: `https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://staging.zk.money&relation=delegate_permission/common.get_login_creds`.
 
@@ -186,7 +192,7 @@ Prod's RP is `auth.zk.money`, served by auth-web, so prod's asset links belong i
 
 An iOS app can use the tier's passkeys only when `https://<rpId>/.well-known/apple-app-site-association` lists its app ID (`<team ID>.<bundle ID>`) under `webcredentials`, and the app's entitlement names `webcredentials:<rpId>`. iOS reads the file through Apple's CDN, which caches it for up to a day.
 
-On staging the RP is the zone apex: the apex's `ios_apps` lists the apps, and the same viewer-request function answers GET and HEAD `/.well-known/apple-app-site-association`. Prod-backed previews' RP, `preview.zk.money`, is an alias of their [preview host](#prod-backed-preview-host): `web_wallet_prod_preview_ios_apps` lists the apps, and its viewer-request function answers the same path there and 404s every other one. Prod's RP, `auth.zk.money`, is served by auth-web, so its list is `packages/auth-web/public/.well-known/apple-app-site-association`.
+On dev and staging the RP is the zone apex: the apex's `ios_apps` lists the apps (on dev, the mobile app's staging build), and the same viewer-request function answers GET and HEAD `/.well-known/apple-app-site-association`. Prod-backed previews' RP, `preview.zk.money`, is an alias of their [preview host](#prod-backed-preview-host): `web_wallet_prod_preview_ios_apps` lists the apps, and its viewer-request function answers the same path there and 404s every other one. Prod's RP, `auth.zk.money`, is served by auth-web, so its list is `packages/auth-web/public/.well-known/apple-app-site-association`.
 
 ## iOS universal links
 
@@ -194,7 +200,7 @@ A link opens the iOS app instead of Safari only when its host's `/.well-known/ap
 
 | Host | Answered by | Paths | App |
 | --- | --- | --- | --- |
-| `wallet.<zone>` | the wallet's viewer-request function, before the basic-auth gate (`web_wallet_ios_link_apps`) | `/link`, `/p`, `/pay/<tag>`, `/request`, `/r`, `/split`, `/s`, `/connect` | prod: `money.zk.mobile`; staging: `money.zk.mobile.staging`; dev: none |
+| `wallet.<zone>` | the wallet's viewer-request function, before the basic-auth gate (`web_wallet_ios_link_apps`) | `/link`, `/p`, `/pay/<tag>`, `/request`, `/r`, `/split`, `/s`, `/connect` | prod: `money.zk.mobile`; staging and dev: `money.zk.mobile.staging` |
 | the zone apex | the apex's function ([`iac/websites`](../websites/README.md), `ios_link_apps`) | `/p`, `/r`, `/s`, `/connect`, `/pay/<tag>` | the same |
 
 The paths are the wallet's link pages and the apex's short-link redirects. Every other wallet page, `/claim` included, stays in the browser. A link's fragment never reaches either host.
@@ -205,10 +211,10 @@ A link opens the Android app instead of the browser only when the app's intent f
 
 | Host | Answered by | App |
 | --- | --- | --- |
-| `wallet.<zone>` | the wallet's viewer-request function, before the basic-auth gate (`web_wallet_android_link_apps`) | prod: `money.zk.mobile`; staging: `money.zk.mobile.staging`; dev: none |
+| `wallet.<zone>` | the wallet's viewer-request function, before the basic-auth gate (`web_wallet_android_link_apps`) | prod: `money.zk.mobile`; staging and dev: `money.zk.mobile.staging` |
 | the zone apex | the apex's function ([`iac/websites`](../websites/README.md), `android_link_apps`) | the same |
 
-Each entry carries the fingerprints of the keys that sign the installed app: Google Play's three app signing keys for the store build (the classical key, and the hybrid classical and ML-DSA keys Android 17 and later check; never the upload key), the same three `auth.zk.money` lists, and the team's staging key for the staging build. On staging the apex's file also holds the passkey statements (`get_login_creds`), one statement per app and relation.
+Each entry carries the fingerprints of the keys that sign the installed app: Google Play's three app signing keys for the store build (the classical key, and the hybrid classical and ML-DSA keys Android 17 and later check; never the upload key), the same three `auth.zk.money` lists, and the team's staging key for the staging build. On dev and staging the apex's file also holds the passkey statements (`get_login_creds`), one statement per app and relation.
 
 Check a host with Google's verifier: `https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://<host>&relation=delegate_permission/common.handle_all_urls`. On a phone, `adb shell pm get-app-links <package>` shows each host as `verified`.
 

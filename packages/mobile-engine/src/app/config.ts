@@ -33,7 +33,8 @@ type Env = Partial<
     | "VITE_PREDICATE_CHAIN"
     | "VITE_PREDICATE_API_KEY"
     | "VITE_PREDICATE_BASE_URL"
-    | "VITE_ZKMONEY_API_URL",
+    | "VITE_ZKMONEY_API_URL"
+    | "VITE_PASSKEY_ENVIRONMENT",
     string
   >
 >
@@ -58,3 +59,10 @@ export function readEngineConfig(env: Env): EngineConfig {
     usageUrl: env.VITE_ZKMONEY_API_URL?.replace(/\/$/, "") || undefined,
   }
 }
+
+/**
+ * Whether the page offers the multi-passkey flow: a second key beside the passkey. A page built for
+ * production's passkeys offers none, as the app's production variant shows none
+ * (packages/mobile/app.config.ts).
+ */
+export const multiPasskeyOf = (env: Env): boolean => env.VITE_PASSKEY_ENVIRONMENT !== "production"

@@ -313,6 +313,7 @@ describe("TokenService (OxideToken)", () => {
       }
       const result = await batchCall.send<TxReceipt, NoWait>(sendOptions)
       const receipt = await waitForTx(wallet.node, result.txHash)
+      await wallet.advance()
       if (!capture) {
         throw new Error("finalize spy never ran — the staged path is not wired through sendTx")
       }

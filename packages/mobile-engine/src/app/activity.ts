@@ -47,7 +47,7 @@ import {
   txRow,
 } from "@obsidion/wallet-features/flows/activity/activityRows"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
-import type { ActivityItem, Counterparty, EngineActivity, EngineChats } from "../protocol"
+import type { ActivityItem, Counterparty, EngineActivity, EngineChats, Unsent } from "../protocol"
 import { chatLines, chatPeople } from "./chats"
 import { recordDecimals } from "./deposits"
 import { walletNames, type WalletNames } from "./ensNames"
@@ -83,6 +83,8 @@ export interface ActivityDeps {
   savings: ReadonlyStore<SavingsFeedContext>
   /** The rollup's timing, which counts down a Savings move's time left. */
   moveTiming: ReadonlyStore<QueryState<SavingsMoveTiming>>
+  /** A rotated wallet's previous account, whose deposits and moves the feed tells apart. */
+  previousAccount: ReadonlyStore<string | undefined>
 }
 
 export interface AccountActivity {
@@ -125,8 +127,15 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   // Each poll reads a new time, and only a new block's moves the seconds.
   const chainNowSec = derived([deps.chainClock], chainSeconds)
   const selected = derived(
-    [deps.feed, deps.contacts.view, deps.registrations, chainNowSec, deps.savings] as const,
-    (sources, book, { records }, nowSec, savings) => {
+    [
+      deps.feed,
+      deps.contacts.view,
+      deps.registrations,
+      chainNowSec,
+      deps.savings,
+      deps.previousAccount,
+    ] as const,
+    (sources, book, { records }, nowSec, savings, previousAccount) => {
       const { contacts, hydrated, failed } = selectContactDirectory(book)
       const feed = selectFeed(sources, {
         ...savings,
@@ -135,6 +144,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         account: accountAddress,
         activeNetworkId: wallet.networkId,
         ...(nowSec !== undefined && { chainNowSec: nowSec }),
+        ...(previousAccount !== undefined && { previousAccount }),
       })
       const current = hydrated && !failed ? contacts : undefined
       return { sources, book: book.records, rows: contacts, contacts: current, feed, savings }
@@ -289,6 +299,9 @@ function activityWallets(items: readonly FeedItem[], readsFills: boolean): strin
   return [...new Set(wallets.map((w) => w.toLowerCase()))].sort()
 }
 
+const unsentOf = (failed: boolean, closed: boolean): { unsent?: Unsent } =>
+  failed ? { unsent: closed ? "closed" : "failed" } : {}
+
 /** Who a transfer went to or came from, as the web wallet's rows name them. */
 function counterpartyOf(item: Extract<FeedItem, { kind: "tx" }>): Counterparty {
   const tx = item.tx as TokenTransaction
@@ -344,6 +357,10 @@ export function activityItems(
           ...onChain(row.txHash),
           ...noted(row.note),
           ...failed(row.error),
+          ...unsentOf(
+            row.status === "failed" && item.direction === "out" && !item.link,
+            item.tx.failure?.code === "tx.interrupted",
+          ),
           state: row.status,
         }
         if (item.link) return [{ ...shared, kind: "paylink", created: false }]
@@ -360,6 +377,8 @@ export function activityItems(
             ...onChain(row.txHash),
             ...noted(row.note),
             ...failed(row.error),
+            ...unsentOf(row.status === "failed", item.op?.cause === "interrupted"),
+            ...(item.op && { operationId: item.op.operationId }),
             kind: "paylink",
             state: row.status,
             created: true,
@@ -422,13 +441,24 @@ export function activityItems(
             ...labeled(WITHDRAWAL_PHASE_COPY[record.phase].pill),
             ...onChain(record.l2TxHash),
             kind: "withdrawal",
+            // An escrow that needs recovery waits on the web wallet, not on the chain.
+            ...(record.phase === "recoverable" && { pending: false }),
             state:
               record.phase === "done"
                 ? "success"
-                : record.phase === "failed" || record.phase === "recovered"
+                : record.phase === "failed" ||
+                  record.phase === "recovered" ||
+                  record.phase === "recoverable"
                 ? "failed"
                 : "pending",
+            ...unsentOf(
+              record.phase === "failed",
+              record.failure?.code === "withdrawal.interrupted",
+            ),
+            ...(record.operationId && { operationId: record.operationId }),
             address: record.recipient,
+            ...(record.bridgeOut && { network: record.bridgeOut.chainName }),
+            coin: record.stablecoinPayout?.output ?? record.swapOutput ?? "DAI",
           },
         ]
       }
@@ -483,6 +513,7 @@ export function activityItems(
             ...base,
             ...savingsMoveRow(item, holdingPrices, { ...moves, webWallet }),
             ...(item.move.withdrawalLocalId && { burn: item.move.withdrawalLocalId }),
+            ...(item.burn?.operationId && { operationId: item.burn.operationId }),
             ...onChain(item.burn?.l2TxHash),
           },
         ]

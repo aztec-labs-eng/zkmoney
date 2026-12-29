@@ -1,18 +1,24 @@
 import { Linking, Platform, StyleSheet, View } from "react-native"
 import {
   Avatar,
-  backgrounds,
+  NoteLine,
+  protectionInk,
   ScreenHeader,
   SettingsGroup,
   size,
   space,
   Text,
+  type SettingsRowProps,
 } from "@obsidion/mobile-ds"
-import { useSyncExternalStore, type ReactNode } from "react"
+import type { EngineProtection } from "@obsidion/mobile-engine/protocol"
+import levels from "@obsidion/wallet-features/identity/protectionLevels.copy"
+import { useState, useSyncExternalStore, type ReactNode } from "react"
 import type { AppearanceChoice, ThemeChoice } from "../../logic/appearance/appearance"
 import type { UnlockMethod } from "../../logic/engineClient/engineClient"
 import { PRIVACY_URL, TERMS_URL } from "../../logic/legal/legal"
 import type { ShowingWork } from "../../logic/payment/showingWork"
+import { levelOf, loggedInWith } from "../../logic/protection/protection"
+import { RATING } from "../AccountProtectionScreen/AccountProtectionScreen"
 import { copy } from "./SettingsScreen.copy"
 
 /** The web wallet's links, as its Settings names them. */
@@ -21,11 +27,22 @@ const X_URL = "https://x.com/zk_money"
 
 const THEMES: readonly ThemeChoice[] = ["system", "light", "dark"]
 
+/** How often, in minutes, the background check for payments may run. */
+const CHECK_EVERY = [20, 60, 180] as const
+
+/** The native module's background check interval. */
+export interface CheckPace {
+  checkEvery(): number
+  setCheckEvery(minutes: number): void
+}
+
 /**
  * Settings: the account's @tag, then the look, whether the phone shows a payment while the person is
- * away, Hide balance, the usage data the phone shares and whether Face ID or a fingerprint opens the
- * wallet, and what the app and the network are, with the web's links, the Terms and the Privacy
- * Policy.
+ * away and how often the phone checks for payments then, Hide balance, the usage data the phone
+ * shares and whether Face ID or a fingerprint opens the wallet, and what the app and the network
+ * are, with the web's links, the Terms and the Privacy Policy. With the multi-passkey flow, Account
+ * protection leads, with the Face ID switch beside it, and on an account with two passkeys a line
+ * under the @tag says which one logged in on this phone.
  */
 export function SettingsScreen({
   tag,
@@ -38,7 +55,11 @@ export function SettingsScreen({
   unlock,
   unlockOn,
   onUnlock,
+  multiPasskey,
+  protection,
+  onProtection,
   showingWork,
+  checkPace,
   network,
   app,
   pageBuild,
@@ -46,9 +67,9 @@ export function SettingsScreen({
 }: {
   /** The account's @tag, when it has one. */
   tag?: string
-  /** The theme and background Settings picked. */
+  /** The theme Settings picked. */
   look: AppearanceChoice
-  onLook(change: Partial<AppearanceChoice>): void
+  onLook(choice: AppearanceChoice): void
   /** The balances are hidden, as Wallet's eye hides them. */
   hidden: boolean
   onHide(hide: boolean): void
@@ -60,8 +81,19 @@ export function SettingsScreen({
   /** Face ID or a fingerprint opens the wallet at launch, as the person set it. */
   unlockOn: boolean
   onUnlock(on: boolean): void
+  /**
+   * The build shows the multi-passkey flow: Account protection's row, beside the switch, and a phone
+   * key that may approve a payment.
+   */
+  multiPasskey: boolean
+  /** The account's keys, once the page has read them: Account protection's row shows its level. */
+  protection?: EngineProtection
+  /** Opens Account protection. */
+  onProtection(): void
   /** Whether the phone shows a payment while the person is away, which only its settings change. */
   showingWork?: ShowingWork
+  /** How often the phone checks for payments while the app is away. Absent: no choice shows. */
+  checkPace?: CheckPace
   /** The network the wallet page runs on, once it has said. */
   network?: string
   /** The app's version and build number. */
@@ -71,16 +103,66 @@ export function SettingsScreen({
   onBack(): void
 }) {
   const platform = Platform.OS === "ios" ? "ios" : "android"
+  const level = protection && levelOf(protection, RATING)
+  const role = multiPasskey && protection ? loggedInWith(protection) : undefined
+  const loggedIn = role && copy.loggedIn[role]
+  const unlockRows: SettingsRowProps[] = unlock
+    ? [
+        {
+          kind: "switch",
+          label: copy.unlock[unlock.kind],
+          on: unlock.ready && unlockOn,
+          onChange: onUnlock,
+          disabled: !unlock.ready,
+        },
+      ]
+    : []
+  const unlockNote = unlock && (
+    <Text variant="caption" tone="secondary">
+      {unlock.ready
+        ? multiPasskey
+          ? copy.unlockNoteSecondKey
+          : copy.unlockNote
+        : copy.unlockSetUp[unlock.kind]}
+    </Text>
+  )
   return (
     <>
       <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
       {tag && (
-        <View style={styles.head} accessible accessibilityLabel={`@${tag}`}>
+        <View
+          style={styles.head}
+          accessible
+          accessibilityLabel={loggedIn ? `@${tag}, ${loggedIn}` : `@${tag}`}
+        >
           <Avatar name={tag} size={size.profileAvatar} />
           <Text variant="title" align="center">
             @{tag}
           </Text>
+          {loggedIn && (
+            <View importantForAccessibility="no-hide-descendants">
+              <NoteLine icon="key" label={loggedIn} tile />
+            </View>
+          )}
         </View>
+      )}
+      {multiPasskey && (
+        <Section label={copy.security}>
+          <SettingsGroup
+            rows={[
+              {
+                kind: "page",
+                label: copy.protection,
+                icon: "shield-check",
+                value: level && levels[level],
+                ink: level && protectionInk[level],
+                onPress: onProtection,
+              },
+              ...unlockRows,
+            ]}
+          />
+          {unlockNote}
+        </Section>
       )}
       <Section label={copy.appearance}>
         <SettingsGroup
@@ -92,40 +174,22 @@ export function SettingsScreen({
             onPress: () => onLook({ theme }),
           }))}
         />
-        <SettingsGroup
-          title={copy.background}
-          rows={backgrounds.map((background) => ({
-            kind: "choice",
-            label: copy.backgrounds[background],
-            checked: look.background === background,
-            onPress: () => onLook({ background }),
-          }))}
-        />
       </Section>
-      {showingWork && <ShowingWorkSection showingWork={showingWork} platform={platform} />}
+      {(showingWork || checkPace) && (
+        <Section label={copy.notifications}>
+          {showingWork && <ShowingWorkSwitch showingWork={showingWork} platform={platform} />}
+          {checkPace && <CheckEveryGroup pace={checkPace} />}
+        </Section>
+      )}
       <Section label={copy.privacy}>
         <SettingsGroup
           rows={[
             { kind: "switch", label: copy.hideBalance, on: hidden, onChange: onHide },
             { kind: "switch", label: copy.usageData, on: sharing, onChange: onShare },
-            ...(unlock
-              ? [
-                  {
-                    kind: "switch",
-                    label: copy.unlock[unlock.kind],
-                    on: unlock.ready && unlockOn,
-                    onChange: onUnlock,
-                    disabled: !unlock.ready,
-                  } as const,
-                ]
-              : []),
+            ...(multiPasskey ? [] : unlockRows),
           ]}
         />
-        {unlock && (
-          <Text variant="caption" tone="secondary">
-            {unlock.ready ? copy.unlockNote : copy.unlockSetUp[unlock.kind]}
-          </Text>
-        )}
+        {!multiPasskey && unlockNote}
       </Section>
       <Section label={copy.about}>
         <SettingsGroup
@@ -148,7 +212,7 @@ export function SettingsScreen({
 }
 
 /** Whether the phone shows a payment while the person is away, on a phone that can say. */
-function ShowingWorkSection({
+function ShowingWorkSwitch({
   showingWork,
   platform,
 }: {
@@ -157,7 +221,7 @@ function ShowingWorkSection({
 }) {
   const shown = useSyncExternalStore(showingWork.subscribe, showingWork.get)
   return (
-    <Section label={copy.notifications}>
+    <>
       <SettingsGroup
         rows={[
           {
@@ -171,7 +235,31 @@ function ShowingWorkSection({
       <Text variant="caption" tone="secondary">
         {copy.showingWorkNote[platform]}
       </Text>
-    </Section>
+    </>
+  )
+}
+
+/** How often the phone checks for payments while the app is away. */
+function CheckEveryGroup({ pace }: { pace: CheckPace }) {
+  const [every, setEvery] = useState(() => pace.checkEvery())
+  return (
+    <>
+      <SettingsGroup
+        title={copy.checkEvery}
+        rows={CHECK_EVERY.map((minutes) => ({
+          kind: "choice",
+          label: copy.checkEveryChoices[minutes],
+          checked: every === minutes,
+          onPress: () => {
+            pace.setCheckEvery(minutes)
+            setEvery(minutes)
+          },
+        }))}
+      />
+      <Text variant="caption" tone="secondary">
+        {copy.checkEveryNote}
+      </Text>
+    </>
   )
 }
 

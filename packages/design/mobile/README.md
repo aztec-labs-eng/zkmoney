@@ -21,12 +21,12 @@ package it imports from the app, so the bundle holds one copy of each. From `pac
 - Each component has its own file, a story beside it (`<Name>.stories.tsx`) and a doc in
   `docs/<Name>.md`, in the web design system's format.
 - `index.ts` exports them all. The app imports `@obsidion/mobile-ds` and nothing deeper.
-- `haptics.ts` plays the app's haptics: `haptic(kind)` after a tap's action, and
-  `useHaptic(key, kind)` for a moment a Store drives, once for each key. `hapticPlay.ts` gives each
-  haptic one meaning, success, failure, caught or held, plus a switch on Android. iOS plays UIKit's
-  feedback generators and Android its `HapticFeedbackConstants`, so both follow the phone's haptics
-  setting. Android plays nothing below a constant's API level, and neither plays while the app is in
-  the background.
+- `haptics.ts` plays the app's haptics: `haptic(kind)` after a tap's action or as a drag crosses a
+  choice, and `useHaptic(key, kind)` for a moment a Store drives, once for each key. `hapticPlay.ts`
+  gives each haptic one meaning, success, failure, caught, held or crossed, plus a switch on Android.
+  iOS plays UIKit's feedback generators and Android its `HapticFeedbackConstants`, so both follow the
+  phone's haptics setting. Android plays nothing below a constant's API level, and neither plays while
+  the app is in the background.
 
 ## Rules
 
@@ -48,11 +48,10 @@ package it imports from the app, so the bundle holds one copy of each. From `pac
 
 Storybook for React Native shows every component's stories on a simulator. Its UI needs
 react-native-reanimated, react-native-gesture-handler and react-native-worklets, so they are app
-dependencies and linked into every build, though the wallet uses none of them. A development build
-from before they were added has no Reanimated, so rebuild it first
-(`pnpm exec expo prebuild --platform ios --clean`, then `pnpm ios`), and start Metro once with
-`--clear` so its cache drops the old packages. TabBar is react-native-screens' native tabs, so a
-build from before it has the same need.
+dependencies and linked into every build. A development build from before they were added has no
+Reanimated, so rebuild it first (`pnpm exec expo prebuild --platform ios --clean`, then `pnpm ios`),
+and start Metro once with `--clear` so its cache drops the old packages. TabBar is
+react-native-screens' native tabs, so a build from before it has the same need.
 
 From `packages/mobile`, with a development build of the app installed:
 

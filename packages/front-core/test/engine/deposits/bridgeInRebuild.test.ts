@@ -78,6 +78,7 @@ const REBUILT: BridgeInRecord = {
   inputDecimals: 6,
   outputSymbol: "DAI",
   outputDecimals: 18,
+  outputToken: L1_DAI,
   status: "filled",
   fillTxHash: FUNDING,
   startTime: 9_000,
@@ -222,6 +223,7 @@ describe("readFunding", () => {
     await readFunding(funded({ fundingTokenSymbol: "USDC", tokenDecimals: 18 }), h.deps)
     expect(await h.bridgeIn()).toMatchObject({
       outputSymbol: "USDC",
+      outputToken: L1_USDC,
       outputAmount: "20000000",
       outputDecimals: 6,
       fee: "500000",

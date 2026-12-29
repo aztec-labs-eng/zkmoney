@@ -39,7 +39,7 @@ export function SwitchAccountModal({
         <CornerButton kind="close" onClick={onClose} />
       </div>
       <div className={`ww-deposit-sheet__head ${styles.head}`}>
-        <Icon name="refresh" size={44} color="var(--accent-gold)" />
+        <Icon name="refresh" size={40} color="var(--accent-gold)" />
         <div className={styles.text}>
           <GradientText size={24} weight={700}>
             {fmt(copy.title, { wallet: walletName })}

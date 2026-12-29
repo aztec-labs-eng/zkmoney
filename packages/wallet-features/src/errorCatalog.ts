@@ -330,7 +330,8 @@ export const errorCatalog = {
   "price.unavailable": failure,
   "screening.unavailable": failure,
   "withdraw.bridgeBelowFloor": { ...failure, words: copy["withdraw.bridgeBelowFloor"] },
-  "withdraw.escrowRan": { ...failure, words: copy["withdraw.escrowRan"] },
+  "withdraw.bridgeRepriced": failure,
+  "withdraw.escrowRan": { ...notice, words: copy["withdraw.escrowRan"] },
   "withdraw.recoveryAccountMismatch": {
     ...failure,
     words: copy["withdraw.recoveryAccountMismatch"],
@@ -422,6 +423,18 @@ export const errorCatalog = {
   "recovery.notErc20": { ...failure, words: copy["recovery.notErc20"] },
   "recovery.tokenUnread": { ...failure, words: copy["recovery.tokenUnread"] },
   "recovery.noDepositAnyVersion": { ...failure, words: copy["recovery.noDepositAnyVersion"] },
+  "recovery.searchIncomplete": {
+    ...notice,
+    retry: "step",
+    report: null,
+    words: copy["recovery.searchIncomplete"],
+  },
+  "recovery.currentSearchIncomplete": {
+    ...notice,
+    retry: "step",
+    report: null,
+    words: copy["recovery.currentSearchIncomplete"],
+  },
   "recovery.previousVersionUnreadable": {
     ...failure,
     words: copy["recovery.previousVersionUnreadable"],
@@ -429,6 +442,7 @@ export const errorCatalog = {
   "recovery.passkeyNotInstalled": { ...failure, words: copy["recovery.passkeyNotInstalled"] },
   "recovery.deployUnknown": { ...failure, words: copy["recovery.deployUnknown"] },
   "recovery.depositEmpty": { ...failure, words: copy["recovery.depositEmpty"] },
+  "recovery.rejected": { ...failure, words: copy["recovery.rejected"] },
   "recovery.depositUnread": failure,
   "recovery.signedOut": { ...failure, words: copy["recovery.signedOut"] },
   "recovery.recordUnread": failure,
@@ -474,6 +488,7 @@ export const errorCatalog = {
     words: copy["registration.ticketBelowThreshold"],
   },
   "registration.ticketCannotCover": { ...failure, words: copy["registration.ticketCannotCover"] },
+  "registration.ticketUnproven": failure,
   "registration.ticketLinkSpent": { ...notice, words: copy["registration.ticketLinkSpent"] },
   "registration.restartWrongWallet": { ...failure, words: copy["registration.restartWrongWallet"] },
   "registration.earnedSameAddress": { ...failure, words: copy["registration.earnedSameAddress"] },
@@ -605,6 +620,7 @@ export const errorCatalog = {
   "holding.rateUnread": failure,
   "holding.noRoute": { ...failure, words: copy["holding.noRoute"] },
   "move.noRecovery": { ...failure, words: copy["move.noRecovery"] },
+  "move.notProven": { ...failure, words: copy["move.notProven"] },
   "move.exitOnly": { ...failure, words: copy["move.exitOnly"] },
   "move.noVaultSwap": failure,
   "move.routeMismatch": { ...failure, words: copy["move.routeMismatch"] },
@@ -622,6 +638,7 @@ export const errorCatalog = {
   "prover.unwarmed": failure,
   "prover.assertionFailed": failure,
   "node.unreachable": failure,
+  "bugReport.fixesUnread": failure,
   "storage.unavailable": failure,
   "tab.locksUnavailable": failure,
   "browser.outOfMemory": {
@@ -633,6 +650,7 @@ export const errorCatalog = {
   },
   "timeout": failure,
   "aborted": { ...failure, report: null },
+  "contract.missing": { ...failure, report: "contract_missing" },
   "invariant": failure,
   "unknown": { ...failure, words: copy["unknown"] },
 } as const satisfies Record<ErrorCode, ErrorEntry>
@@ -642,10 +660,15 @@ type Data = Readonly<Record<string, string>>
 const orList = (names: readonly string[]): string =>
   names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`
 
-/** Slots whose data is not shown as it is: manager ids, and a provider that may be unnamed. */
+/**
+ * Slots whose data is not shown as it is: manager ids, a provider that may be unnamed, and a count
+ * of searched addresses.
+ */
 const SLOTS: Readonly<Record<string, (value: string | undefined) => string | undefined>> = {
   managers: (ids) => ids && orList(ids.split(",").map((id) => managerNames[id] ?? id)),
   provider: (name) => name ?? unnamedProvider,
+  searched: (count) =>
+    count && /^\d+$/.test(count) ? Number(count).toLocaleString("en-US") : count,
 }
 
 const pick = (piece: string | Choice, data: Data): string => {

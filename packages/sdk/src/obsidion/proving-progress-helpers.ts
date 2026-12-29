@@ -10,27 +10,18 @@ import type { SendProgress } from "./sendTurns.js"
  * from our own call boundary: `simulating`, just before `pxe.proveTx`.
  */
 export async function proveTxWithProgress(
-  pxe: Pick<PXE, "proveTx" | "sync">, // Only list the functions we use to make stubbing in tests easy
+  pxe: Pick<PXE, "proveTx">, // Only list the functions we use to make stubbing in tests easy
   txRequest: TxExecutionRequest,
   proveOpts: { scopes: AztecAddress[]; senderForTags?: AztecAddress },
   opts?: {
     perfLog?: boolean
     logger?: Logger
-    /**
-     * Sync the PXE before proving.
-     * Prove paths that run OUTSIDE `ObsidionWallet.sendTx` (test wallets)
-     * pass `true`: with `autoSync: false` the PXE does not sync inside
-     * `proveTx`, and settled-state reads fail against a stale anchor block. `sendTx`'s internal call omits it — its single
-     * top-of-send sync already covers simulation, finalize, and proving.
-     */
-    sync?: boolean
     /** Hears the stage under `operationId`: the send's. */
     progress?: SendProgress
     operationId?: string
   },
 ): Promise<TxProvingResult> {
   if (opts?.operationId) opts.progress?.stage(ProvingStage.Simulating, opts.operationId)
-  if (opts?.sync) await pxe.sync()
   return pxe.proveTx(txRequest, proveOpts)
 }
 

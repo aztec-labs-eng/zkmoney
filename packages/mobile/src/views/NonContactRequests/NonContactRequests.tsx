@@ -3,8 +3,8 @@ import { requestMeta } from "@obsidion/wallet-features/requests/nonContactView"
 import { useState } from "react"
 import { StyleSheet, View } from "react-native"
 import {
-  Announced,
   Avatar,
+  Callout,
   ListRow,
   radius,
   ScreenHeader,
@@ -53,7 +53,7 @@ export function NonContactRequestsEntry({
           ))}
         </View>
       }
-      title={copy.title}
+      title={copy.entryTitle}
       subtitle={requestersLine(asks)}
       aside={String(asks.length)}
       onPress={onPress}
@@ -105,10 +105,10 @@ export function NonContactRequestsScreen({
       <Text variant="caption" tone="secondary">
         {copy.explainer}
       </Text>
-      {failed && <Announced tone="bad">{own.declineAllFailed}</Announced>}
+      {failed && <Callout tone="bad" {...own.declineAllFailed} announce />}
       {asks.length === 0 ? (
         <Text variant="caption" tone="secondary" align="center">
-          {copy.empty}
+          {copy.empty.allowed}
         </Text>
       ) : (
         <View style={styles.list}>

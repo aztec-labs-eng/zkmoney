@@ -194,7 +194,7 @@ describe("confirmConnect", () => {
 
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
   const confirmDeps = (over: object = {}) => ({
-    addOrMergeContact: async (entry: Contact) => {
+    mergeContact: async (entry: Contact) => {
       contacts.push(entry)
       return entry
     },
@@ -229,7 +229,7 @@ describe("confirmConnect", () => {
     const result = await confirmConnect(
       preview,
       confirmDeps({
-        addOrMergeContact: async () => {
+        mergeContact: async () => {
           throw new Error("storage down")
         },
       }),
@@ -244,7 +244,7 @@ describe("confirmConnect", () => {
     const existing: Contact = { name: "old-tag", tag: "old-tag", address: PEER_L2, autoAdded: true }
     const result = await confirmConnect(
       preview,
-      confirmDeps({ addOrMergeContact: async () => existing }),
+      confirmDeps({ mergeContact: async () => existing }),
     )
     await settle()
     expect(result).toEqual({ kind: "conflict", contact: existing })

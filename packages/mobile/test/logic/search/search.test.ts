@@ -8,6 +8,7 @@ import {
   isPaste,
   searchRow,
   settingsOffered,
+  suggestions,
 } from "../../../src/logic/search/search.ts"
 
 const contact = (tag: string): EngineContact => ({ tag, name: tag, address: `0x${tag}` })
@@ -136,4 +137,43 @@ test("offers every setting found, and Log out only where the menu offers it", ()
   const found = ["darkMode", "logOut"] as const
   assert.deepEqual(settingsOffered(found, { logOut: true }), ["darkMode", "logOut"])
   assert.deepEqual(settingsOffered(found, { logOut: false }), ["darkMode"])
+})
+
+test("suggests Send, Receive, Add money and Withdraw, with Add to Savings while Savings shows", () => {
+  const words = {
+    send: "S @{tag}",
+    sendAnyone: "S",
+    request: "R",
+    deposit: "D",
+    withdraw: "W {name}",
+    withdrawAny: "W",
+    addToSavings: "A",
+  }
+  const cases = [
+    {
+      given: { savings: false },
+      want: [
+        ["send", "S"],
+        ["receive", "R"],
+        ["addMoney", "D"],
+        ["withdraw", "W"],
+      ],
+    },
+    {
+      given: { tag: "leo", l1WalletName: "Etherfi", savings: true },
+      want: [
+        ["send", "S @leo"],
+        ["receive", "R"],
+        ["addMoney", "D"],
+        ["withdraw", "W Etherfi"],
+        ["addToSavings", "A"],
+      ],
+    },
+  ]
+  for (const { given, want } of cases)
+    assert.deepEqual(
+      suggestions(words, given).map(({ action, example }) => [action, example]),
+      want,
+      JSON.stringify(given),
+    )
 })

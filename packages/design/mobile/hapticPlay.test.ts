@@ -2,7 +2,15 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { hapticPlay, onceEach, type Haptic } from "./hapticPlay.ts"
 
-const HAPTICS: Haptic[] = ["success", "failure", "caught", "held", "toggleOn", "toggleOff"]
+const HAPTICS: Haptic[] = [
+  "success",
+  "failure",
+  "caught",
+  "held",
+  "crossed",
+  "toggleOn",
+  "toggleOff",
+]
 
 test("iOS plays UIKit's generators, and leaves a switch to UISwitch", () => {
   assert.deepEqual(
@@ -12,6 +20,7 @@ test("iOS plays UIKit's generators, and leaves a switch to UISwitch", () => {
       { notification: "Error" },
       { impact: "Medium" },
       { impact: "Medium" },
+      { selection: true },
       undefined,
       undefined,
     ],
@@ -25,6 +34,7 @@ test("Android plays its constants from Android 14, and only the long press befor
     { android: "Reject" },
     { android: "Confirm" },
     { android: "Long_Press" },
+    { android: "Segment_Tick" },
     { android: "Toggle_On" },
     { android: "Toggle_Off" },
   ])
@@ -35,6 +45,7 @@ test("Android plays its constants from Android 14, and only the long press befor
     { android: "Long_Press" },
     undefined,
     undefined,
+    undefined,
   ])
   assert.deepEqual(on(30), on(33))
   assert.deepEqual(on(29), [
@@ -42,6 +53,7 @@ test("Android plays its constants from Android 14, and only the long press befor
     undefined,
     undefined,
     { android: "Long_Press" },
+    undefined,
     undefined,
     undefined,
   ])

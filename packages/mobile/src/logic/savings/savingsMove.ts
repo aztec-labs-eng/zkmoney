@@ -288,10 +288,17 @@ export const doneWords = (quote: SavingsMoveQuote, direction: MoveDirection) => 
 })
 
 /**
+ * The vault's terms the review asks the person to accept: none on a move out, and none once this
+ * account already accepted this vault's terms on this phone.
+ */
+export const reviewTerms = (direction: MoveDirection, quote: SavingsMoveQuote) =>
+  direction === "in" && !quote.vault?.termsAccepted ? quote.vault?.terms : undefined
+
+/**
  * The move the review confirms: the figure it showed, or MAX, at the price its quote read, through
  * the vault it named. None while it can't go: unpriced, with a problem, or into Savings with the
- * vault's terms unticked. `acceptedFor` is the vault whose terms the person ticked, since one
- * provider's terms never stand for another's, as on the web.
+ * vault's terms unaccepted. `acceptedFor` is the vault whose terms the person ticked in this sheet,
+ * since one provider's terms never stand for another's, as on the web.
  */
 export function moveRequest(
   ask: SavingsMoveAsk,
@@ -302,7 +309,7 @@ export function moveRequest(
   const vault = quote.vault
   const through = vault && { holding: vault.id }
   if (ask.direction === "out") return { ...ask, ...through, direction: "out" }
-  return vault?.terms && acceptedFor === vault.id
+  return vault?.terms && (vault.termsAccepted || acceptedFor === vault.id)
     ? { ...ask, ...through, direction: "in", terms: vault.id }
     : undefined
 }

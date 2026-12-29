@@ -60,12 +60,8 @@ export async function pickL1Coin(symbol?: string) {
   await act(async () => coin.click())
 }
 
-/**
- * From the landing to the address flow's picker, or to the coin step over Home past its privacy
- * step. A step already passed is skipped.
- */
+/** To the coin step of Home's deposit sheet, past its privacy step. A step already passed is skipped. */
 export async function toDepositCoinStep() {
-  if (byTestId("deposit-show-address") && !flowOpen()) return press("deposit-show-address")
   if (!byTestId("deposit-coin-select") && byTestId("deposit-privacy-continue"))
     await press("deposit-privacy-continue")
 }
@@ -79,7 +75,6 @@ export async function openDepositSheet(symbol: string) {
     return press("deposit-privacy-continue")
   }
   if (byTestId("deposit-privacy-continue")) return press("deposit-privacy-continue")
-  if (!flowOpen()) await press("deposit-show-address")
   await pickL1Coin(symbol)
   // A ready address moves on to privacy; else the method step.
   const row = addressMethod()

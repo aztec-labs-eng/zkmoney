@@ -108,14 +108,6 @@ oxide#1678 deletes these files.
 | `environments/deployments/seeds/v6-prod/features/fea-swap-v6.json` | `environments/deployments/seeds/v6-prod/features/fea-swap-v6.json` | byte for byte |
 | `environments/deployments/seeds/v6-prod/forwarding-tables/ftb-v6a.json` | `environments/deployments/seeds/v6-prod/forwarding-tables/ftb-v6a.json` | byte for byte |
 | `environments/deployments/seeds/v6-prod/name-cores/nc-v6.json` | `environments/deployments/seeds/v6-prod/name-cores/nc-v6.json` | adapted |
-| `environments/deployments/seeds/v6-staging/accounts/acc-v6.json` | `environments/deployments/seeds/v6-staging/accounts/acc-v6.json` | byte for byte |
-| `environments/deployments/seeds/v6-staging/features/fea-migv12-v6b.json` | `environments/deployments/seeds/v6-staging/features/fea-migv12-v6b.json` | byte for byte |
-| `environments/deployments/seeds/v6-staging/features/fea-migv12sky-v6b.json` | `environments/deployments/seeds/v6-staging/features/fea-migv12sky-v6b.json` | byte for byte |
-| `environments/deployments/seeds/v6-staging/features/fea-multistep-v6c.json` | `environments/deployments/seeds/v6-staging/features/fea-multistep-v6c.json` | byte for byte |
-| `environments/deployments/seeds/v6-staging/features/fea-sky-v6b.json` | `environments/deployments/seeds/v6-staging/features/fea-sky-v6b.json` | byte for byte |
-| `environments/deployments/seeds/v6-staging/forwarding-tables/ftb-v6b.json` | `environments/deployments/seeds/v6-staging/forwarding-tables/ftb-v6b.json` | byte for byte |
-| `environments/deployments/seeds/v6-staging/forwarding-tables/ftb-v6c.json` | `environments/deployments/seeds/v6-staging/forwarding-tables/ftb-v6c.json` | byte for byte |
-| `environments/deployments/seeds/v6-staging/name-cores/nc-v6b.json` | `environments/deployments/seeds/v6-staging/name-cores/nc-v6b.json` | adapted |
 | `etherplan/modules/accounts/main.ethp` | `etherplan/modules/accounts/main.ethp` | adapted |
 | `etherplan/modules/channel/main.ethp` | `etherplan/modules/channel/main.ethp` | adapted |
 | `etherplan/modules/features/across/main.ethp` | `etherplan/modules/features/across/main.ethp` | adapted |
@@ -209,7 +201,8 @@ Oxide temp-main f7496754 adds these files. The wallet keeps only the parts its r
 - `src/bridge/bridges_file.ts`
 - `etherplan/modules/fees/`, `src/fees/fees.ts`, `src/test/test_fees.ts` and the fees seeds, `environments/deployments/seeds/*/fees/`
 - `etherplan/modules/name-core/registration-factory/main.ethp`
-- `environments/deployments/seeds/v6-prod/forwarding-tables/ftb-v6b.json`, `environments/deployments/seeds/v6-staging/forwarding-tables/ftb-v6d.json`
+- `environments/deployments/seeds/v6-prod/forwarding-tables/ftb-v6b.json`
+- `environments/deployments/seeds/v6-staging/`: staging's mainnet seeds, copied from `v6-prod` with fresh ClaimFPC salts
 - `src/test/fixtures/oxide-c6806ecc-root.json`
 - `src/test/fixtures/root-inputs.json`
 - `src/test/test_root_reuse.ts`

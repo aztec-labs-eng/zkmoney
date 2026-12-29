@@ -14,6 +14,7 @@ const first = {
   sipaAddress: "0xd1",
   phase: "claimed",
   inboxIndex: "7",
+  amountAtomic: "0",
   fee: (SWEEP_FEE + TAG_PRICE).toString(),
   registrationFee: (SWEEP_FEE + TAG_PRICE).toString(),
   sweeps,

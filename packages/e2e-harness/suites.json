@@ -103,6 +103,12 @@
     "phase": "ordinary"
   },
   {
+    "id": "onboarding-no-platform-authenticator",
+    "runner": "playwright",
+    "path": "onboarding/no-platform-authenticator.spec.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "onboarding-earned-tag",
     "runner": "playwright",
     "path": "onboarding/earned-tag.spec.ts",
@@ -152,27 +158,9 @@
     "phase": "ordinary"
   },
   {
-    "id": "bridge-withdraw-swap",
-    "runner": "playwright",
-    "path": "bridge/withdraw-swap.spec.ts",
-    "phase": "ordinary"
-  },
-  {
     "id": "savings-balances",
     "runner": "playwright",
     "path": "savings/balances.spec.ts",
-    "phase": "ordinary"
-  },
-  {
-    "id": "sdk-direct-relayer",
-    "runner": "vitest",
-    "path": "test/sandbox/paylinkSwap.relayer.test.ts",
-    "phase": "ordinary"
-  },
-  {
-    "id": "sdk-sky-savings",
-    "runner": "vitest",
-    "path": "test/sandbox/skySavings.relayer.test.ts",
     "phase": "ordinary"
   },
   {

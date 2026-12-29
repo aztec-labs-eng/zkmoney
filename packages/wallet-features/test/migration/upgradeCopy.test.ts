@@ -35,6 +35,7 @@ describe("a halted upgrade", () => {
   it.each([
     { halt: "reverted" },
     { halt: "recipient", fundsSent: true },
+    { halt: "submission", fundsSent: true },
     { halt: "account", bootstrapTx: "0x1" },
   ] as const)("asks for a report, not another try, once it cannot go on: %o", (stop) => {
     const record = stopped(stop)

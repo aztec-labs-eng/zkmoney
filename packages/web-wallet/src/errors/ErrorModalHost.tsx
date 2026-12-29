@@ -58,7 +58,7 @@ export function ErrorModalHost({
         >
           {payload.title}
         </span>
-        <TopNavIconButton icon="x" ariaLabel={words.close} onClick={dismiss} />
+        <TopNavIconButton variant="sheet" icon="x" ariaLabel={words.close} onClick={dismiss} />
       </div>
       <span
         style={{
@@ -80,22 +80,6 @@ export function ErrorModalHost({
         >
           {payload.link.label}
         </a>
-      )}
-      {payload.detail && (
-        <span
-          style={{
-            color: "var(--text-secondary)",
-            opacity: 0.7,
-            fontFamily: "var(--font-body)",
-            fontSize: 12,
-            whiteSpace: "pre-wrap",
-            wordBreak: "break-word",
-            maxHeight: 120,
-            overflowY: "auto",
-          }}
-        >
-          {payload.detail}
-        </span>
       )}
       {payload.retry && (
         <PrimaryGradientButton

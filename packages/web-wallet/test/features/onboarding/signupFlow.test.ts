@@ -185,6 +185,65 @@ describe("the signup's lifecycle", () => {
     replay.abort()
   })
 
+  it("opens the own-tag sheet a link asked for once, not again on a replayed start", async () => {
+    const take = vi
+      .spyOn(openTestSession().page.preBoot, "takeOwnTag")
+      .mockReturnValueOnce({ tag: undefined })
+    onTestFinished(() => take.mockRestore())
+    const { flow, session } = await open()
+    await flush()
+    expect(flow.state.get().pickingName).toBe(true)
+    expect(session.signup.state.get().tagDraft).toBe("")
+    flow.picking(false)
+    endFlow()
+    const replay = new AbortController()
+    flow.start(replay.signal)
+    await flush()
+    expect(flow.state.get().pickingName).toBe(false)
+    replay.abort()
+  })
+
+  it.each([
+    ["@Alice.zk.money", "alice"],
+    ["bob_smith", ""],
+    ["-dash", ""],
+  ])(
+    "opens the own-tag sheet on a link's tag %j as the field would take it",
+    async (raw, draft) => {
+      const take = vi
+        .spyOn(openTestSession().page.preBoot, "takeOwnTag")
+        .mockReturnValueOnce({ tag: raw })
+      onTestFinished(() => take.mockRestore())
+      const { flow, session } = await open()
+      await flush()
+      expect(flow.state.get().pickingName).toBe(true)
+      expect(session.signup.state.get().tagDraft).toBe(draft)
+    },
+  )
+
+  it("opens the drawn tag's passkey sheet a create link asked for, under the kept tag", async () => {
+    const take = vi.spyOn(openTestSession().page.preBoot, "takePasskey").mockReturnValueOnce(true)
+    onTestFinished(() => take.mockRestore())
+    const { flow } = await open(undefined, "drawn")
+    await flush()
+    expect(flow.state.get()).toMatchObject({ step: "create", chosenTag: "drawn" })
+  })
+
+  it("leaves a phone on the drawn tag's Home a create link reaches, for the visitor's own tap", async () => {
+    const page = openTestSession().page
+    const take = vi.spyOn(page.preBoot, "takePasskey").mockReturnValueOnce(true)
+    const phone = vi.spyOn(page.platform.passkey, "onPhone").mockReturnValue(true)
+    onTestFinished(() => {
+      take.mockRestore()
+      phone.mockRestore()
+    })
+    const { flow, io } = await open(undefined, "drawn")
+    await flush()
+    expect(flow.state.get().step).not.toBe("create")
+    expect(io.makePasskey).not.toHaveBeenCalled()
+    expect(take).toHaveBeenCalledTimes(1)
+  })
+
   it("holds the endpoints while a draw runs, and lets go when it lands or is cancelled", async () => {
     let drawn!: (v: { tag: string; grantToken: string }) => void
     const { flow, navigate } = await open(
@@ -225,6 +284,14 @@ describe("the signup's lifecycle", () => {
     rerender({ draftTag: "shuffled" })
     flow.keepDrawnTag()
     expect(flow.state.get()).toMatchObject({ handle: "shuffled", chosenTag: "shuffled" })
+  })
+
+  it("opens the passkey step under an own tag once the sheet's Continue picks it", async () => {
+    const { flow, io } = await open(undefined, "drawn", {}, true)
+    await flow.chooseOwnTag("mine")
+    expect(flow.state.get()).toMatchObject({ step: "create", handle: "mine", chosenTag: "mine" })
+    await flush()
+    expect(io.makePasskey).toHaveBeenCalledOnce()
   })
 
   it("says it couldn't pick a tag when a shuffle's draw fails", async () => {
@@ -567,6 +634,26 @@ describe("an activated signup's deposit sheet", () => {
     flow.activateAccount()
     await vi.waitFor(() => expect(navigate).toHaveBeenCalled())
     expect(session.page.depositSheet.get()).toBe(asked)
+  })
+
+  it("is asked for on Home when a signup from another page files its pending record", async () => {
+    const { flow, io, session, navigate } = await open(undefined, "drawn", { next: "/request" })
+    const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
+    const made = {
+      getAddress: () => ({ toString: () => `0x${"cd".repeat(32)}` }),
+      getAuthProvider: () => authProvider,
+    }
+    Object.assign(session.auth, { sessionKeys: async () => ({ secretKey: {}, authProvider }) })
+    io.makePasskey.mockResolvedValueOnce({ credentialId: "made" })
+    io.saveMadeAccount.mockResolvedValueOnce(made)
+    io.claimTag.mockImplementationOnce(async () => {
+      await seedRegistration(pendingRecord())
+      return { kind: "custody", oxideAccount: `0x${"0".repeat(38)}f1` }
+    })
+    flow.activateAccount()
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalled())
+    expect(session.page.depositSheet.get()).toBe(true)
+    expect(navigate).toHaveBeenLastCalledWith("/", expect.anything())
   })
 })
 

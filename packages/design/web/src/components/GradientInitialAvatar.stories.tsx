@@ -17,8 +17,8 @@ export const CurrentUserRinged: Story = {
   args: { name: "@archie", size: 64, ringed: true },
 }
 
-export const CustomColors: Story = {
-  args: { name: "@honktheg00se", colors: ["#FF7A00", "#FE708B"] },
+export const Other: Story = {
+  args: { name: "Trading Wallet", tone: "other" },
 }
 
 export const Sizes: Story = {

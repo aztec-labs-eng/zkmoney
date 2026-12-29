@@ -6,7 +6,7 @@ function ActivityRowSkeleton() {
     <Shimmer>
       <div className="zkm-activity-row">
         <div className="zkm-activity-row__top">
-          <SkeletonBlock width={44} height={44} radius={22} />
+          <SkeletonBlock width={40} height={40} radius={20} />
           <div className="zkm-activity-row__who">
             <SkeletonBlock width={130} height={14} />
             <SkeletonBlock width={90} height={11} />

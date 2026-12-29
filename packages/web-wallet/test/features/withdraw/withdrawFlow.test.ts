@@ -47,6 +47,7 @@ const BRIDGE_COST = dai("0.6")
 const WALLET: BalanceView = {
   main: { atomic: dai("500") },
   readThisSession: true,
+  readTokens: new Set(),
   known: true,
   syncing: false,
   progress: null,
@@ -99,6 +100,7 @@ const bridgeQuotes = () => {
         quote: {
           acrossFee: 0n,
           minReceived: (ask.amount - market.cost) / 10n ** BigInt(18 - USDC),
+          minDeposit: 0n,
           tip: {
             relayerTip: 0n,
             minPayout: 0n,
@@ -109,6 +111,7 @@ const bridgeQuotes = () => {
             priorityFee: 0n,
           },
           withdrawalFee: dai("0.05"),
+          withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
           proverTip: ask.proverTip,
         },
       }
@@ -167,6 +170,7 @@ function harness(
   const auth = fakeAuth()
   const bridge = bridgeQuotes()
   let closed = 0
+  let wallet = 0
   const deps: WithdrawFlowDeps = {
     initial,
     send: fakeGateway().send,
@@ -198,11 +202,12 @@ function harness(
     outcome: { start() {}, updateStage() {}, finish() {}, cancel() {} },
     handOff: { current: null },
     onClose: () => void closed++,
+    toWallet: () => void wallet++,
   })
   const flow = openWithdrawFlow(deps, inputs)
   const shown = new AbortController()
   flow.start(shown.signal)
-  return { flow, saved, auth, bridge, closed: () => closed }
+  return { flow, saved, auth, bridge, closed: () => closed, wallet: () => wallet }
 }
 
 /** At the review with 20 DAI typed to RECIPIENT on the direct route. */
@@ -279,7 +284,7 @@ describe("openWithdrawFlow: submit", () => {
     let release = () => {}
     const hold = new Promise<void>((resolve) => (release = resolve))
     const gateway = fakeGateway({ hold })
-    const { flow, auth, closed } = harness(atReview(), { send: gateway.send })
+    const { flow, auth, closed, wallet } = harness(atReview(), { send: gateway.send })
     const submitting = flow.submit()
     expect(flow.state.get().stage).toBe("building")
     flow.close()
@@ -288,7 +293,27 @@ describe("openWithdrawFlow: submit", () => {
     expect(gateway.burned).toEqual([])
     expect(flow.state.get()).toMatchObject({ closed: true, stage: undefined })
     expect(closed()).toBe(1)
+    expect(wallet()).toBe(0)
     expect(auth.open.size).toBe(0)
+  })
+
+  it("closes once the passkey is done, and the burn runs on", async () => {
+    let release = () => {}
+    const hold = new Promise<void>((resolve) => (release = resolve))
+    const gateway = fakeGateway({ hold })
+    const { flow, closed, wallet } = harness(atReview(), { send: gateway.send })
+    const submitting = flow.submit()
+    flow.beat("signing")
+    expect(closed()).toBe(0)
+    flow.beat("proving")
+    expect(closed()).toBe(1)
+    expect(wallet()).toBe(1)
+    expect(flow.state.get().closed).toBe(true)
+    release()
+    await submitting
+    expect(gateway.burned).toHaveLength(1)
+    flow.beat("proving")
+    expect(closed()).toBe(1)
   })
 })
 
@@ -390,5 +415,53 @@ describe("openWithdrawFlow: solve", () => {
     await expect
       .poll(() => flow.state.get().solve)
       .toMatchObject({ from: dai("0.7"), fee: dai("0.5") })
+  })
+
+  it("keeps a typed DAI To at the flat fee when a gas share's quote prices its own tip", async () => {
+    const asked: SwapKey[] = []
+    const swapQuote = testQuery()<[SwapKey], SwapQuote>("swapQuote", {
+      load: async (key) => {
+        asked.push(key)
+        const { withdrawalFee } = DIRECT.fee!
+        const swapRelayerTip = dai("0.9")
+        return {
+          fee: {
+            withdrawalFee,
+            withdrawalRelayerTip: 0n,
+            swapRelayerTip,
+            proverTip: 0n,
+            floorAtomic: withdrawalFee + swapRelayerTip,
+          },
+          estimate: { amountOut: dai("20"), decimals: 18 },
+        }
+      },
+    })
+    const { flow } = harness(
+      withdrawInitial({ recipient: RECIPIENT, atAmount: true }, 1),
+      { swapQuote },
+      { ...QUOTES, gasOffered: true },
+    )
+    flow.typed("20", "to")
+    await expect.poll(() => flow.state.get().solve?.fee).toBe(dai("0.1"))
+    flow.go("gas")
+    const { gasAtomic } = flow.state.get()
+    expect(gasAtomic).toBeGreaterThan(0n)
+    const key: SwapKey = {
+      source: "active",
+      output: "DAI",
+      amountAtomic: dai("20.1") + gasAtomic,
+      recipient: RECIPIENT,
+      proverTip: 0n,
+      daiForGas: gasAtomic,
+    }
+    const quote = flow.swapQuote(key)
+    const off = quote.subscribe(() => {})
+    await expect.poll(() => quote.get().status).toBe("ready")
+    // A new speed solves again with the gas share picked.
+    flow.speed("faster")
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    off()
+    expect(flow.state.get().solve).toMatchObject({ from: dai("20.1"), fee: dai("0.1") })
+    expect(asked).toEqual([key])
   })
 })

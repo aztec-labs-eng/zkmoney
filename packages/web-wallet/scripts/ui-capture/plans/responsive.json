@@ -1,6 +1,6 @@
 {
   "scenario": "activity",
-  "path": "/",
+  "path": "/wallet",
   "ready": {
     "testId": "wallet-balance"
   },

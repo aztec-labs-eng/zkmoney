@@ -7,7 +7,7 @@ import { engineDeposit, onPinnedRoute, shownUnfunded } from "../src/app/deposits
 const DAI = 10n ** 18n
 
 const record = (over: Partial<SipaDeposit>) =>
-  ({ sipaAddress: "0xABC", amount: "0", tokenSymbol: "DAI", ...over } as SipaDeposit)
+  ({ sipaAddress: "0xABC", amountAtomic: "0", tokenSymbol: "DAI", ...over } as SipaDeposit)
 
 describe("engineDeposit", () => {
   it("waits on a fresh address, and shows funds seen on L1 before a sweep as arriving", () => {
@@ -15,7 +15,9 @@ describe("engineDeposit", () => {
       address: "0xabc",
       stage: "waiting",
     })
-    expect(engineDeposit(record({ phase: "resolved", amount: "500" }))).toMatchObject({
+    expect(
+      engineDeposit(record({ phase: "resolved", amountAtomic: (500n * DAI).toString() })),
+    ).toMatchObject({
       stage: "arriving",
       sent: "$500",
     })
@@ -33,7 +35,9 @@ describe("engineDeposit", () => {
   })
 
   it("is stuck once the sweep cannot go on", () => {
-    expect(engineDeposit(record({ phase: "recoverable", amount: "1" })).stage).toBe("stuck")
+    expect(
+      engineDeposit(record({ phase: "recoverable", amountAtomic: DAI.toString() })).stage,
+    ).toBe("stuck")
   })
 })
 
@@ -67,7 +71,9 @@ describe("shownUnfunded", () => {
   it("shows the last address the account saw again until funds reach it", () => {
     const records = [shown("0xold", 1_000_000), shown("0xnew", 2_000_000)]
     expect(pick(records)).toBe("0xnew")
-    expect(pick([records[0]!, { ...records[1]!, amount: "5" }])).toBe("0xold")
+    expect(pick([records[0]!, { ...records[1]!, amountAtomic: (5n * DAI).toString() }])).toBe(
+      "0xold",
+    )
   })
 
   it("passes over pooled, other accounts' and expired addresses", () => {

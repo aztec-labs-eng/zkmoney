@@ -7,6 +7,7 @@ import {
   type Needs,
   type ReadonlyStore,
 } from "@obsidion/front-core/headless"
+import { diagnosticText } from "@obsidion/core/errors"
 import { LINK_CLASS_REFUSAL } from "@obsidion/sdk"
 import {
   openShortLinkFlow,
@@ -122,7 +123,7 @@ export function createLinkInbox(): LinkInbox {
 
 /** The words of a short link's lookup that ends it: a link the wallet's classes refuse. */
 const refusal = (e: unknown) =>
-  e instanceof Error && e.message === LINK_CLASS_REFUSAL ? e.message : undefined
+  e instanceof Error && diagnosticText(e) === LINK_CLASS_REFUSAL ? LINK_CLASS_REFUSAL : undefined
 
 /**
  * The full fragment a short link stands for, read with wallet-features' `openShortLinkFlow` until

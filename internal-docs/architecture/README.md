@@ -84,6 +84,7 @@ flowchart LR
 | Ethereum L1 RPC | wallet, account-service | L1 reads; services use a paid endpoint from SSM, the profile carries a public one |
 | Oxide | wallet, account-service | Bridge contracts and the deployment manifest; the enclave co-signs withdrawals; the resolver and relayer run deposits and releases |
 | Predicate | wallet via `/svc/predicate` | Screening L1 addresses before a withdrawal |
+| DefiLlama | wallet via `/svc/prices` | An investing asset's dollar price, its 24-hour change and its chart |
 | PostHog | zkmoney-api | Product analytics |
 | Sentry | zkmoney-api, the deploy workflow | Error reports a user sends, in a tier with `SENTRY_DSN`, and the wallet's source maps, which resolve a report's frames; US region |
 | Mailgun | zkmoney-api | Feedback email from `mailgun.zk.money` |

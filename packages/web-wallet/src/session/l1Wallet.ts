@@ -19,6 +19,7 @@ import {
   liveStore,
   memoryStore,
   permittedAccount,
+  until,
 } from "@obsidion/front-core"
 import type {
   ConnectedWallet,
@@ -35,7 +36,7 @@ import {
   switchChain as wagmiSwitchChain,
   watchAccount,
 } from "wagmi/actions"
-import { WalletError, bestEffort } from "@obsidion/core/errors"
+import { WalletError, bestEffort, diagnosticText } from "@obsidion/core/errors"
 import { walletChainFor } from "@obsidion/wallet-features/flows/walletChains"
 
 type Eip1193 = { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> }
@@ -51,15 +52,12 @@ export function isWalletRejection(err: unknown): boolean {
       err.walk(
         (e) =>
           e instanceof UserRejectedRequestError ||
-          (e instanceof BaseError && REJECTION_MESSAGE.test(e.details)),
+          (e instanceof BaseError && REJECTION_MESSAGE.test(diagnosticText(e, "details"))),
       ) !== null
     )
   }
-  const { code, message } = (err ?? {}) as { code?: unknown; message?: unknown }
-  return (
-    code === UserRejectedRequestError.code ||
-    (typeof message === "string" && REJECTION_MESSAGE.test(message))
-  )
+  const { code } = (err ?? {}) as { code?: unknown }
+  return code === UserRejectedRequestError.code || REJECTION_MESSAGE.test(diagnosticText(err))
 }
 
 const WALLETCONNECT_USER_DISCONNECTED = 6000
@@ -67,12 +65,12 @@ const DISCONNECT_MESSAGE = /^user disconnected\.?$/i
 
 export function isWalletDisconnect(err: unknown): boolean {
   if (!err || typeof err !== "object") return false
-  const { code, details, message, cause } = err as Record<string, unknown>
-  const text = details ?? message
+  const { code, cause } = err as Record<string, unknown>
   return (
     code === ProviderDisconnectedError.code ||
     code === WALLETCONNECT_USER_DISCONNECTED ||
-    (typeof text === "string" && DISCONNECT_MESSAGE.test(text)) ||
+    DISCONNECT_MESSAGE.test(diagnosticText(err, "details")) ||
+    DISCONNECT_MESSAGE.test(diagnosticText(err)) ||
     isWalletDisconnect(cause)
   )
 }
@@ -407,31 +405,6 @@ export function openL1Wallet({
       }),
     clients: (chainId, from) => getL1Clients(wagmi, chainId, from),
   }
-}
-
-/** The first defined `pick` of `store`'s values; undefined once `signal` aborts. */
-function until<T, R>(
-  store: ReadonlyStore<T>,
-  pick: (value: T) => R | undefined,
-  signal?: AbortSignal,
-): Promise<R | undefined> {
-  return new Promise((resolve) => {
-    let off = () => {}
-    const end = (value: R | undefined) => {
-      off()
-      signal?.removeEventListener("abort", aborted)
-      resolve(value)
-    }
-    const aborted = () => end(undefined)
-    const check = () => {
-      const picked = pick(store.get())
-      if (picked !== undefined) end(picked)
-    }
-    if (signal?.aborted) return resolve(undefined)
-    signal?.addEventListener("abort", aborted)
-    off = store.subscribe(check)
-    check()
-  })
 }
 
 /**

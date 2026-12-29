@@ -1,11 +1,14 @@
 import type {
   ActivityItem,
+  BackupPlace,
   DepositToken,
+  EngineFailure,
+  EngineProtection,
   LinkSplit,
   PasskeyAssertion,
 } from "@obsidion/mobile-engine/protocol"
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react"
-import { Alert, BackHandler } from "react-native"
+import { AppState, BackHandler, Linking } from "react-native"
 import { Sheet, usePageSlide } from "@obsidion/mobile-ds"
 import { useTick } from "../../hooks/useTick"
 import type { Appearance } from "../../logic/appearance/appearance"
@@ -18,16 +21,42 @@ import { entryTap, unseenRequest } from "../../logic/notifications/notifications
 import { l1WalletNamed, l1WalletTitle } from "../../logic/withdraw/withdraw"
 import { offersDemo } from "../../logic/demo/demoEntry"
 import {
-  PROTOCOL,
+  blockedFor,
+  FIRST_LAUNCH,
+  missedAt,
+  START_LIMIT_MS,
+  tookAt,
+  troubleAfter,
+  WEBVIEW_PLAY,
+  type BootTrouble,
+  type Launch,
+} from "../../logic/blocked/blocked"
+import {
+  nativeName,
   type EngineClient,
+  type RememberedAccount,
   type WalletAccount,
 } from "../../logic/engineClient/engineClient"
-import { failureWords } from "../../logic/failure/failure"
-import { signInRoute } from "../../logic/passkey/passkey"
-import { paymentRow, type EnginePayment } from "../../logic/payment/payment"
+import { routeNote, signInRoute } from "../../logic/passkey/passkey"
+import { droppedOutcome, shownOutcome, type Retry } from "../../logic/outcome/outcome"
+import {
+  droppedVoiceKey,
+  failedKey,
+  listedItem,
+  paymentRow,
+  retryOf,
+  type EnginePayment,
+} from "../../logic/payment/payment"
+import { followProtection } from "../../logic/protection/protectionReads"
 import type { ShowingWork } from "../../logic/payment/showingWork"
 import type { ActivityFilter } from "../../logic/activity/activity"
-import { funded, registrationHeld, testNetworkName, unfunded } from "../../logic/receive/receive"
+import {
+  funded,
+  noMoneyYet,
+  registrationHeld,
+  signedUpAccount,
+  testNetworkName,
+} from "../../logic/receive/receive"
 import type { MoveDirection } from "../../logic/savings/savingsMove"
 import { screenFor } from "../../logic/screen/screen"
 import { NO_PAGE_SHEET, sheetAfter } from "../../logic/sheet/sheet"
@@ -39,6 +68,9 @@ import {
   NO_LOSSES,
   registeredTag,
   rememberedTag,
+  phoneKeyGone,
+  phoneKeyOf,
+  type PhoneKeys,
   settle,
   stoppedAsking,
   unlocked,
@@ -55,6 +87,8 @@ import {
   type LinkSignUpOffer,
   type SignUp,
 } from "../../logic/signUp/signUp"
+import { secondKeyOffer, secondKeyView, type PickedKey } from "../../logic/secondKey/secondKey"
+import { addHolds, resumedAdd, type AddedKey } from "../../logic/keyAdd/keyAdd"
 import { savingsAccount } from "../../logic/accounts/accounts"
 import {
   back,
@@ -62,16 +96,18 @@ import {
   BAR_TABS,
   isBarTab,
   stackOf,
+  tabOpen,
   type BarTab,
   type Opener,
   type Tab,
   type Where,
 } from "../../logic/stack/stack"
+import { choicesFor, passkeyChoices, type Choosing } from "../../logic/passkeyChoice/passkeyChoice"
 import { askingOf, walletFirst, type KeptMissed } from "../../logic/walletFirst/walletFirst"
 import { wayIn } from "../../logic/wayIn/wayIn"
 import { AccountsScreen, accountsHead } from "../AccountsScreen/AccountsScreen"
 import { ActivityScreen, ROWS_PER_PAGE } from "../ActivityScreen/ActivityScreen"
-import { BootScreen } from "../BootScreen/BootScreen"
+import { BlockedScreen } from "../BlockedScreen/BlockedScreen"
 import { ClaimSheet } from "../ClaimSheet/ClaimSheet"
 import { ConsentSheet } from "../ConsentSheet/ConsentSheet"
 import { ContactScreen } from "../ContactScreen/ContactScreen"
@@ -79,15 +115,17 @@ import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
 import { NonContactRequestsScreen } from "../NonContactRequests/NonContactRequests"
 import { DemoNotice } from "../DemoNotice/DemoNotice"
 import { FeesNotice } from "../FeesNotice/FeesNotice"
-import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
+import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { HomeScreen, walletHead } from "../HomeScreen/HomeScreen"
 import { LinkSheet } from "../LinkSheet/LinkSheet"
-import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
+import { PasskeyChoiceSheet } from "../PasskeyChoiceSheet/PasskeyChoiceSheet"
+import { PaymentNotice, PaymentVoice } from "../PaymentNotice/PaymentNotice"
 import { AskScreen } from "../AskScreen/AskScreen"
 import { AskSheet } from "../AskSheet/AskSheet"
 import type { BalancePage, BalancePager } from "../BalanceHead/BalanceHead"
 import { RenameSheet, type Renamed } from "../RenameSheet/RenameSheet"
 import { PaySheet, draftSend, openingForm, type PayTo } from "../PaySheet/PaySheet"
+import { OutcomeSheet } from "../PaymentOutcome/PaymentOutcome"
 import { AddFundsScreen } from "../AddFundsScreen/AddFundsScreen"
 import { DepositScreen } from "../DepositScreen/DepositScreen"
 import { ReceiveSheet } from "../ReceiveSheet/ReceiveSheet"
@@ -99,7 +137,9 @@ import { SendSheet } from "../SendSheet/SendSheet"
 import { L1WalletScreen } from "../L1WalletScreen/L1WalletScreen"
 import { WithdrawScreen } from "../WithdrawScreen/WithdrawScreen"
 import { NotificationsScreen } from "../NotificationsScreen/NotificationsScreen"
-import { SettingsScreen } from "../SettingsScreen/SettingsScreen"
+import { SettingsScreen, type CheckPace } from "../SettingsScreen/SettingsScreen"
+import { AccountProtectionScreen } from "../AccountProtectionScreen/AccountProtectionScreen"
+import { KeyAddSheet } from "../KeyAddSheet/KeyAddSheet"
 import { SetupCard, TagReadyCard } from "../SetupCard/SetupCard"
 import { RegisteringScreen } from "../RegisteringScreen/RegisteringScreen"
 import { SavingsMoveSheet } from "../SavingsMoveSheet/SavingsMoveSheet"
@@ -110,9 +150,10 @@ import { RequestSheet, type OpenedRequest } from "../RequestSheet/RequestSheet"
 import { TxDetailSheet } from "../TxDetailSheet/TxDetailSheet"
 import { VaultDetailsSheet } from "../VaultDetailsSheet/VaultDetailsSheet"
 import { WayInNotice } from "../WayInNotice/WayInNotice"
+import { SecondKeySheet } from "../SecondKeySheet/SecondKeySheet"
 import { WayInSheet } from "../WayInSheet/WayInSheet"
 import { LinkSignUpSheet } from "../LinkSignUpSheet/LinkSignUpSheet"
-import { WelcomeScreen } from "../WelcomeScreen/WelcomeScreen"
+import { alertAddRuns, WelcomeScreen } from "../WelcomeScreen/WelcomeScreen"
 
 interface Props {
   engine: EngineClient
@@ -126,43 +167,64 @@ interface Props {
   appearance: Appearance
   /** The app's version and build number, which Settings shows. */
   app: { version: string; build: string }
+  /** The build shows the multi-passkey flow, as `app.config.ts` sets it for its variant. */
+  multiPasskey: boolean
   /** A development build's recorded answer of a test passkey, for a build iOS cannot ask for. */
   testPasskey?: PasskeyAssertion
   /** Opens the demo from the way in, and leaves it from the menu while `engine` is the demo's. */
   demo: { open(): void; leave(): void }
   /** Whether the phone shows a payment while the person is away, for Settings' switch. */
   showingWork?: ShowingWork
-  /** How far a proving payment has likely come, for Wallet's notice. None, a spinner. */
+  /** How often the phone checks for payments while the app is away, for Settings. */
+  checkPace?: CheckPace
+  /** How far a proving payment has likely come, for the payment notice. None, a spinner. */
   paymentProgress?(payment: EnginePayment, now: number): number | undefined
   /**
    * The launch may ask the remembered account's passkey by itself. Not back from the demo: the way in
    * then waits for a tap.
    */
   askEarly: boolean
+  /** The build shows the search dock in place of the tab bar (`Features`). */
+  searchDock: boolean
+  /** Opens the build's page in its store, for a build that can't run its wallet page. */
+  onUpdate?(): void
 }
 
 /** How long the chat with someone who just got a request says so. */
 const ASKED_SHOWN_MS = 4_000
 
+/**
+ * How long Settings waits to read the account's keys again after a read failed, doubled for each
+ * try, and how many times it tries again.
+ */
+const PROTECTION_RETRY_MS = 3_000
+const PROTECTION_RETRIES = 4
+
+const NO_KEYS: ReadonlySet<string> = new Set()
+
 /** The page over a tab's page: a contact's, or a saved wallet's by its address. */
 type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; address: string }
 
 /**
- * A sheet a press on a page opened: Send's and Receive's first asks, an activity item's detail, a
- * request to a contact, a contact's or saved wallet's rename, an open request's from
- * its bubble, the pay sheet with the account it opened on, since it outlives a page that loses
- * the account, a move to or from Savings with the figure it opens with, or a Savings vault's details.
+ * A sheet a press on a page opened: Send's and Receive's first asks, an activity item's detail, the
+ * outcome of the failed payment Wallet carries or of the queued one a restart dropped, a request to
+ * a contact, a contact's or saved wallet's rename, an open request's from its bubble, the pay sheet
+ * with the account it opened on, since it outlives a page that loses the account, a move to or from
+ * Savings with the figure it opens with, or a Savings vault's details.
  */
 type PageSheet =
   | { kind: "send" }
   | { kind: "receive" }
   | { kind: "detail"; item: ActivityItem }
+  | { kind: "outcome" }
+  | { kind: "dropped" }
   | { kind: "ask"; tag: string; amount?: string }
   | { kind: "rename"; renamed: Renamed }
   | { kind: "request"; request: OpenedRequest }
   | { kind: "pay"; to: PayTo; account: WalletAccount }
   | { kind: "move"; direction: MoveDirection; amount?: string; holding?: string }
   | { kind: "vault"; id: string }
+  | { kind: "keyAdd"; key?: AddedKey }
 
 /** The sheets that pay or receive, which go to Wallet's steps while the account's @tag registers. */
 const HELD_SHEETS: ReadonlySet<PageSheet["kind"]> = new Set([
@@ -182,11 +244,6 @@ const HELD_PAGES: ReadonlySet<Tab> = new Set([
   "withdraw",
 ])
 
-const logOutFailureCopy = {
-  ...failureCopy,
-  byCode: { ...failureCopy.byCode, ...shellCopy.logOutByCode },
-}
-
 /**
  * Starts the wallet page and shows the screen its state calls for. A phone nobody is signed in on
  * opens on the welcome, which holds until the passkey or Face ID answers: a launch that remembers an
@@ -200,11 +257,15 @@ export function Root({
   sends,
   appearance,
   app,
+  multiPasskey,
   testPasskey,
   demo,
   askEarly,
   showingWork,
+  checkPace,
   paymentProgress,
+  searchDock,
+  onUpdate,
 }: Props) {
   const state = useSyncExternalStore(engine.subscribe, engine.getState)
   const claiming = useSyncExternalStore(links.subscribe, links.get)
@@ -215,8 +276,15 @@ export function Root({
   const last = remembered[0]
   const look = useSyncExternalStore(appearance.subscribe, appearance.get)
   const link = useSyncExternalStore(openedLinks.subscribe, openedLinks.get)
-  const [notHosted, setNotHosted] = useState<string>()
+  /** The app's starts of the page, and the last one that started none. */
+  const [launch, setLaunch] = useState<Launch>(FIRST_LAUNCH)
+  /** Why the boot is in trouble, which blocks the app until a boot succeeds. */
+  const [trouble, setTrouble] = useState<BootTrouble>()
   const [signIn, setSignIn] = useState(IDLE)
+  /** The passkey ids of the remembered accounts whose phone key can log in, read of the phone. */
+  const [phoneKeyIds, setPhoneKeyIds] = useState<readonly string[]>([])
+  /** The passkey ids of the accounts whose phone key opened nothing since the last sign-in. */
+  const [phoneKeysGone, setPhoneKeysGone] = useState<readonly string[]>([])
   /** When the sign-in whose @tag the app answered by itself was asked, so it answers once. */
   const answeredTag = useRef<number>(undefined)
   /** The launch may still ask the remembered account's passkey by itself: until anything signs in or out. */
@@ -234,8 +302,16 @@ export function Root({
   const [signUp, setSignUp] = useState<SignUp>()
   /** Step three of the sign-up a paylink paid for, while its sheet claims the paylink. */
   const [review, setReview] = useState<LinkReview>()
+  /** The second key the sign-up's person picked, being added, then its ready card until Done. */
+  const [pickedKey, setPickedKey] = useState<PickedKey>()
+  /** Why the sign-up's last second key didn't go on, until the next pick. */
+  const [keyFailure, setKeyFailure] = useState<EngineFailure>()
+  /** Where this phone can create a backup passkey, which its OS version decides. */
+  const [backupPlaces] = useState(() => engine.backupPasskeyPlaces())
   /** The person chose another account on a one-account Welcome back, until an account opens. */
   const [elsewhere, setElsewhere] = useState(false)
+  /** The remembered account whose passkeys Log in lists, until the person picks one or a way in starts. */
+  const [choosing, setChoosing] = useState<Choosing>()
   /** The tab the bar shows. The app opens on Accounts, and the way in draws there. */
   const [bar, setBar] = useState<BarTab>("accounts")
   const [tab, setTab] = useState<Tab>(bar)
@@ -259,12 +335,31 @@ export function Root({
   /** Closes `sheet`, unless a sheet opened since has replaced it. */
   const closeSheet = (sheet?: PageSheet) => sheet && changeSheet({ close: sheet })
   const openDetail = (item: ActivityItem) => openSheet({ kind: "detail", item })
+  /**
+   * The failed payments whose outcome the person left, by `failedKey`: their red tile goes, Paper's
+   * M1.4. A restart rebuilds no payment that ended before it.
+   */
+  const [seen, see] = useReducer(
+    (keys: ReadonlySet<string>, key: string | undefined) =>
+      !key || keys.has(key) ? keys : new Set(keys).add(key),
+    NO_KEYS,
+  )
+  /** The dropped payment whose outcome the person left, by `droppedVoiceKey`, until it goes. */
+  const [leftDrop, setLeftDrop] = useState<string>()
   const paying = pageSheet?.kind === "pay" ? pageSheet : undefined
   const moving = pageSheet?.kind === "move" ? pageSheet : undefined
   const vaultSheet = pageSheet?.kind === "vault" ? pageSheet : undefined
   const detail = pageSheet?.kind === "detail" ? pageSheet : undefined
   const askedSheet = pageSheet?.kind === "request" ? pageSheet : undefined
   const asked = askedSheet?.request
+  /** The account whose add's sheet opened by itself, or was open already, so it opens once. */
+  const resumed = useRef<string>(undefined)
+  useEffect(() => {
+    const address = multiPasskey ? resumedAdd(state?.account, resumed.current) : undefined
+    if (!address || (pageSheet && pageSheet.kind !== "keyAdd")) return
+    resumed.current = address
+    if (!pageSheet) openSheet({ kind: "keyAdd" })
+  })
   /** The scanner is open. */
   const [scanning, setScanning] = useState(false)
   /**
@@ -272,6 +367,8 @@ export function Root({
    * the @tag is theirs, until dismissed.
    */
   const [setupFor, setSetupFor] = useState<string>()
+  /** The address of the account a sign-up opened, while it shows no money (`signedUpAccount`). */
+  const [newAccount, setNewAccount] = useState<string>()
   /** The token the deposit address page takes. */
   const [depositToken, setDepositToken] = useState<DepositToken>()
   /** What Send's search holds as it opens: a tag the scanner read, else nothing. */
@@ -291,18 +388,23 @@ export function Root({
   const screen = screenFor(state)
   if (screen.name === "home" && mayAskEarly) setMayAskEarly(false)
   if (screen.name === "home" && elsewhere) setElsewhere(false)
+  if (screen.name === "home" && choosing) setChoosing(undefined)
+  const signedUp = signedUpAccount(newAccount, state?.account, !!signUp?.busy)
+  if (signedUp !== newAccount) setNewAccount(signedUp)
+  const noMoney = noMoneyYet(state?.account, signedUp !== undefined)
   /**
    * The @tag registers on money the account has: until it has, Wallet shows its steps, and every
    * way to pay or receive goes there, as the web's activation holds Home.
    */
   const held = registrationHeld(state?.account) ? state?.account?.tag : undefined
-  if (state?.account && (unfunded(state.account) || held) && setupFor !== state.account.tag)
+  if (state?.account && (noMoney || held) && setupFor !== state.account.tag)
     setSetupFor(state.account.tag)
   const tagReady = !!setupFor && state?.account?.tag === setupFor && funded(state.account) && !held
   const reached = signUp && reach(signUp, state?.signUp?.step)
   if (reached !== signUp) setSignUp(reached)
   const hidden = !!state?.prefs?.hideBalances
   const route = signInRoute(engine.passkeyDomain, state?.network, testPasskey)
+  const note = routeNote(state?.network, route)
   useTick(
     (!!state?.signIn && state.signIn.step !== "needsTag") ||
       (!!state?.account && !state.account.balance),
@@ -318,12 +420,28 @@ export function Root({
     keptTurn === "opening" ||
     (keptTurn === "due" && !!last && engine.keepsAccount() && !stoppedAsking(losses))
   const way = wayIn(state, signIn, Date.now())
-  // The menu closes once Log out is picked, and the welcome stays as it was after Remove, so a
-  // sign-out that could not start says why here.
+  const troubled = troubleAfter(trouble, way)
+  if (troubled !== trouble) setTrouble(troubled)
+  if (state && launch.missed) setLaunch({ tries: launch.tries })
+  const blocked = blockedFor(state, launch, troubled, way)
+  // The phone's keys are read again whenever the welcome may show and the remembered accounts change.
+  const welcoming = !state?.account
   useEffect(() => {
-    if (signOut.failure)
-      Alert.alert(shellCopy.logOutFailed, failureWords(signOut.failure, logOutFailureCopy))
-  }, [signOut.failure])
+    if (!welcoming || remembered.length === 0) return
+    let current = true
+    void engine.phoneKeySignIns().then((ids) => current && setPhoneKeyIds(ids))
+    return () => {
+      current = false
+    }
+  }, [engine, welcoming, remembered])
+  // Log in offers each phone key that can log in beside the account's passkeys. The phone lists none
+  // without the multi-passkey flow.
+  const phoneKeys: PhoneKeys = {
+    method,
+    unlockOn: state?.prefs?.biometricUnlock !== false,
+    ready: phoneKeyIds,
+    gone: phoneKeysGone,
+  }
   const page = walletFirst(way, remembered, {
     // Nothing signs in while a sign-out deletes the account's data: the welcome waits for the page.
     posted: !!state && !signOut.deleting,
@@ -338,12 +456,24 @@ export function Root({
    * Receive: who the money comes from. An account with no money yet adds its own, since its @tag
    * takes payments only once the first deposit registers it.
    */
-  const onReceive = () =>
-    unfunded(state?.account) ? open("addFunds") : openSheet({ kind: "receive" })
+  const onReceive = () => (noMoney ? open("addFunds") : openSheet({ kind: "receive" }))
 
+  // Each try starts the page. It misses when the native module refuses it, or when the page posts
+  // no state within START_LIMIT_MS, as when its web view never loads it.
+  const tries = launch.tries
   useEffect(() => {
-    engine.start().catch((e: unknown) => setNotHosted(String(e)))
-  }, [engine])
+    engine.start().then(
+      () => setLaunch((now) => tookAt(now, tries)),
+      (e: unknown) =>
+        setLaunch((now) => missedAt(now, tries, { name: nativeName(e), detail: String(e) })),
+    )
+  }, [engine, tries])
+  const live = !!state
+  useEffect(() => {
+    if (live) return
+    const timer = setTimeout(() => setLaunch((now) => missedAt(now, tries)), START_LIMIT_MS)
+    return () => clearTimeout(timer)
+  }, [live, tries])
 
   const offered = !!signUp
   const paged = !!state
@@ -368,26 +498,76 @@ export function Root({
   }
 
   /**
-   * With `credentialId`, the remembered account's passkey alone; without, any of the domain. A
-   * sign-up the person may leave gives way to it, and one whose account the page holds keeps it.
+   * Whether a key's add on another account than `tag`'s, or on any account when none is named,
+   * holds the way in, which then says so.
    */
-  const onSignIn = async (credentialId?: string) => {
-    if (!route || signOut.deleting || signIn.busy || keptTurn === "opening") return
-    if (signUp && !closable(signUp)) return
+  const heldByAdd = (tag?: string) => {
+    const on = addHolds(state?.addRunsOn, tag)
+    if (on !== undefined) alertAddRuns(on)
+    return on !== undefined
+  }
+
+  /**
+   * A log-in can't start: the build can't sign in, a sign-out deletes data, a passkey or Face ID is
+   * asked, or a sign-up runs that the person can't leave.
+   */
+  const logInBlocked = () =>
+    !route ||
+    signOut.deleting ||
+    signIn.busy ||
+    keptTurn === "opening" ||
+    (!!signUp && !closable(signUp))
+
+  /**
+   * With `credentialId`, the remembered account's passkey alone, or its phone key with `phoneKey`;
+   * without, any passkey of the domain. A sign-up the person may leave gives way to it, and one
+   * whose account the page holds keeps it. A phone key that opens nothing leaves the account to its
+   * passkey until an account signs in.
+   */
+  const onSignIn = async (credentialId?: string, phoneKey?: true) => {
+    if (!route || logInBlocked()) return
     setSignUp(undefined)
+    setChoosing(undefined)
     setMayAskEarly(false)
-    const asked = asking(Date.now(), credentialId)
+    const asked = asking(Date.now(), credentialId, phoneKey)
+    const keyOf = asked.phoneKey && credentialId
     setSignIn(asked)
     toAccounts()
-    const reply =
-      route.kind === "recorded"
-        ? await engine.request("signIn", route.answer)
-        : await engine.signInWithPasskey(credentialId)
+    const reply = keyOf
+      ? await engine.signInWithPhoneKey(keyOf)
+      : route.kind === "recorded"
+      ? await engine.request("signIn", route.answer)
+      : await engine.signInWithPasskey(credentialId)
     if (reply?.ok) {
       setSignOut(SIGNED_IN)
       setMissed(undefined)
+      setPhoneKeysGone([])
     }
+    if (keyOf && phoneKeyGone(reply)) setPhoneKeysGone((gone) => [...gone, keyOf])
     setSignIn((current) => settle(current, asked, reply))
+  }
+
+  /**
+   * Logs in as a remembered account. One with several keys, passkeys or a phone key on this phone,
+   * lists them in a sheet first, and the one the person picks is asked for alone. One with a single
+   * passkey asks for it at once.
+   */
+  const onLogIn = (account: RememberedAccount | undefined) => {
+    if (logInBlocked()) return
+    const choices =
+      account &&
+      passkeyChoices(
+        account,
+        engine.securityKeyPasskeys(),
+        phoneKeyOf(account, phoneKeys, account === last && !!missed),
+      )
+    if (account && choices) setChoosing({ tag: account.tag, choices })
+    else void onSignIn(account?.credentialId)
+  }
+
+  const onChoose = (credentialId: string, phoneKey?: true) => {
+    setChoosing(undefined)
+    void onSignIn(credentialId, phoneKey)
   }
 
   /**
@@ -398,6 +578,7 @@ export function Root({
    */
   const onReopen = async () => {
     if (signOut.deleting || signIn.busy || signUp?.busy || keptTurn === "opening") return
+    setChoosing(undefined)
     setKeptTurn("opening")
     setMissed(undefined)
     const opening = await engine.openKeptAccount()
@@ -435,7 +616,8 @@ export function Root({
   const onSignUp = async (tag?: string) => {
     const from = signUp ?? OFFERED
     if (from.busy || route?.kind !== "prompt" || signOut.deleting) return
-    if (signIn.busy || keptTurn === "opening") return
+    if (signIn.busy || keptTurn === "opening" || heldByAdd()) return
+    setChoosing(undefined)
     setMayAskEarly(false)
     setKeptTurn("over")
     setMissed(undefined)
@@ -444,12 +626,17 @@ export function Root({
     setSignUp(trying(from))
     // The sign-up funnel starts at the first Create an account, which the page hears before it.
     if (!signUp) await engine.request("signUpOffered", null)
+    setKeyFailure(undefined)
+    // Once the passkey is saved, the phone offers the second keys it can add beside it.
+    const offer = secondKeyOffer(engine.phoneKeyAvailable(), backupPlaces)
     const reply = await engine.requestCreating(
       "signUp",
-      from.link ? { link: from.link, ...(tag && { tag }) } : null,
+      from.link ? { ...offer, link: from.link, ...(tag && { tag }) } : offer,
     )
     if (!reply.ok) {
       setSignUp((current) => current && afterSignUp(current, reply.failure))
+      // The account isn't ready after all: the welcome says why.
+      setPickedKey(undefined)
       return
     }
     // The paylink pays by its ticket, the drawn tag's price when the person kept that tag, or a
@@ -468,7 +655,30 @@ export function Root({
     setSignOut(SIGNED_IN)
   }
 
-  const awaitingDeposit = !!state?.account?.tag && unfunded(state?.account)
+  /**
+   * The sign-up's second key: the phone makes a phone key, with one Face ID glance or fingerprint,
+   * or creates a backup passkey `where` the person picked, and the page seals the account's key to
+   * it. A closed prompt leaves the choice up as it was.
+   */
+  const onSecondKey = async (where?: BackupPlace) => {
+    if (pickedKey) return
+    const { passkey } = state?.signUp ?? {}
+    const picked = { ...(passkey && { passkey }), ...(where && { where }) }
+    setKeyFailure(undefined)
+    setPickedKey({ ...picked, added: false })
+    const reply = where
+      ? await engine.requestBackupPasskey("signUpAction", { action: "backupPasskey", where })
+      : await engine.requestPhoneKey("signUpAction", { action: "phoneKey" })
+    const backup = reply.ok && reply.value
+    setPickedKey(reply.ok ? { ...picked, added: true, ...(backup && { backup }) } : undefined)
+    if (!reply.ok && reply.failure.code !== "aborted") setKeyFailure(reply.failure)
+  }
+  const secondKey =
+    signUp?.busy || pickedKey
+      ? secondKeyView(state?.signUp, pickedKey, keyFailure, !!state?.account, backupPlaces)
+      : undefined
+
+  const awaitingDeposit = !!state?.account?.tag && noMoney
   useEffect(() => {
     // Until the first money, the page watches Ethereum for the account's deposits, whichever tab is
     // open, as the setup card on Accounts does while it shows.
@@ -534,6 +744,8 @@ export function Root({
     setSignOut({ leaving: true, deleting: true })
     const out = afterSignOut(await engine.request("signOut", null))
     if (lost && out.leaving) engine.forgetRemembered(lost)
+    // The menu closed once Log out was picked: the tab it left from says why it didn't finish.
+    if (out.failure && state?.account) open(bar)
     setSignOut(out)
     // The welcome comes back, then the way in draws on Accounts, whichever tab the account left.
     if (out.leaving) {
@@ -544,13 +756,20 @@ export function Root({
     return out
   }
 
-  /** A remembered account, chosen on the welcome: Face ID for the one the phone kept, else its passkey. */
+  /** Logs in as the account used last, unless a key's add on another account holds the way in. */
+  const onLogInLast = () => {
+    if (!last || !heldByAdd(last.tag)) onLogIn(last)
+  }
+
+  /**
+   * A remembered account, chosen on the welcome: Face ID for the one the phone kept, else its
+   * passkey. A wallet that stopped twice opens by the passkey, as its tile says.
+   */
   const onOpenAccount = (tag: string) => {
     const chosen = remembered.find((one) => one.tag === tag)
-    if (!chosen) return
-    const again = missed === "cancelled" || missed === "stopped"
-    if (chosen === last && again && engine.keepsAccount()) void onReopen()
-    else void onSignIn(chosen.credentialId)
+    if (!chosen || heldByAdd(tag)) return
+    if (chosen === last && missed === "cancelled" && engine.keepsAccount()) void onReopen()
+    else onLogIn(chosen)
   }
 
   /**
@@ -562,7 +781,15 @@ export function Root({
     const chosen = remembered.find((one) => one.tag === tag)
     if (!chosen || signOut.deleting) return
     if (chosen !== last) return engine.forgetRemembered(chosen.credentialId)
-    void onSignOut().then((out) => out.leaving && engine.forgetRemembered(chosen.credentialId))
+    if (signIn.busy || keptTurn === "opening") return
+    // The sign-out drops a sign-up, so only one the person may leave gives way to it.
+    if (signUp && !closable(signUp)) return
+    setSignUp(undefined)
+    void onSignOut().then((out) =>
+      out.leaving
+        ? engine.forgetRemembered(chosen.credentialId)
+        : setSignOut({ ...out, removing: tag }),
+    )
   }
 
   const onNotificationsShown = useCallback(
@@ -605,6 +832,8 @@ export function Root({
     setOver(undefined)
     setShown(ROWS_PER_PAGE)
     setActivityFilter(filter)
+    // A log out that didn't finish says so on the tab it left from until open() shows another.
+    setSignOut((now) => (now.failure ? SIGNED_IN : now))
   }
   // Wallet carries a claim or a send once its passkey answered (src/logic/links/claims.ts,
   // src/logic/payment/sends.ts), and a send's sheet closes on it. A move's sheet stays, and says
@@ -631,7 +860,7 @@ export function Root({
     open("request")
   }
   /** Receive's QR code and link, or Add money while the @tag takes no payments yet. */
-  const openYourCode = () => (unfunded(state?.account) ? open("addFunds") : openRequest())
+  const openYourCode = () => (noMoney ? open("addFunds") : openRequest())
   const openContacts = () => {
     if (tab !== "contacts" && tab !== "requests") setContactsFrom(tab)
     open("contacts")
@@ -639,6 +868,22 @@ export function Root({
   // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
   // iOS ended.
   const account = screen.name === "home" ? screen.account : paying?.account
+  // With the multi-passkey flow, Settings and Account protection read the account's keys each time
+  // one opens and each time the app comes back from the background, so a phone key that stopped
+  // shows. A failed read runs again a few times, as while the page reopens the account iOS ended.
+  const [protection, setProtection] = useState<{ address: string; keys: EngineProtection }>()
+  const address = account?.address
+  const readsKeys = multiPasskey && (tab === "settings" || tab === "protection")
+  useEffect(() => {
+    if (!readsKeys || !address) return
+    return followProtection(
+      () => engine.request("accountProtection", null),
+      AppState,
+      (keys) => setProtection({ address, keys }),
+      { retryMs: PROTECTION_RETRY_MS, retries: PROTECTION_RETRIES },
+    )
+  }, [engine, readsKeys, address, tab])
+  const keys = protection && protection.address === address ? protection.keys : undefined
   // Above the tabs, so a slide of the page dots that switches the tab carries on in the new one.
   const slide = usePageSlide(BAR_TABS.indexOf(bar))
   /** Opens a request's sheet. Opening one that Notifications lists counts as seeing it there. */
@@ -654,6 +899,46 @@ export function Root({
     account?.chats?.byTag[asked.tag.toLowerCase()]?.find((line) => line.request?.id === asked.id)
   // A vault's details follow its line, and go while Savings doesn't list it, as the web's do.
   const vaultLine = vaultSheet && account?.savings?.lines.find((line) => line.id === vaultSheet.id)
+  /** Claims the paylink again, for a claim that failed while the page still holds its link. */
+  const claimAgain = claiming?.carried
+    ? () => links.show({ ...claiming, carried: undefined })
+    : undefined
+  const l1Wallets = account?.contacts?.l1Wallets
+  const outcomeOf = (opened: ActivityItem | "payment") => {
+    const shown = shownOutcome(
+      opened,
+      payment,
+      account?.activity,
+      account?.savings?.lines,
+      Date.now(),
+      l1Wallets,
+    )
+    // A claim claims again only while the page still holds its paylink.
+    return shown?.retry?.kind !== "claim" || claimAgain
+      ? shown
+      : { outcome: shown.outcome, ...(shown.failure && { failure: shown.failure }) }
+  }
+  // The failed payment's outcome follows the payment, and goes once another payment replaces it.
+  const lastOutcome = outcomeOf("payment")
+  const openOutcome = lastOutcome && (() => openSheet({ kind: "outcome" }))
+  const sendOutcome = pageSheet?.kind === "outcome" ? lastOutcome : undefined
+  const dropped = account?.dropped
+  // A later drop of the same payment gets its tile again.
+  if (!dropped && leftDrop) setLeftDrop(undefined)
+  const lostOutcome = dropped && droppedOutcome(dropped, l1Wallets)
+  // The dropped payment's outcome goes once the app asks for the next payment.
+  const droppedSheet = pageSheet?.kind === "dropped" ? lostOutcome : undefined
+  const listedRow = payment && listedItem(payment, account?.activity)
+  /**
+   * The failed payment a held one waited on: its row's sheet once Activity lists it, else its
+   * outcome, else Wallet.
+   */
+  const viewLastPayment = () => {
+    if (listedRow) return openDetail(listedRow)
+    if (openOutcome) return openOutcome()
+    closePay()
+    open("wallet")
+  }
   const where: Where = { bar, tab, contactsFrom, person: !!over }
   const openPerson = (next: Person) => setOver({ kind: "person", person: next })
   /**
@@ -680,6 +965,10 @@ export function Root({
               ? askedLine?.request
               : pageSheet?.kind === "vault"
               ? vaultLine
+              : pageSheet?.kind === "outcome"
+              ? sendOutcome
+              : pageSheet?.kind === "dropped"
+              ? droppedSheet
               : pageSheet) || scanning
           ),
           signingOut: !!signOut.leaving,
@@ -707,11 +996,35 @@ export function Root({
     openedLinks.done()
   })
 
-  if (screen.name === "outdated") {
-    const protocols = `page protocol ${String(screen.protocol)}, app protocol ${PROTOCOL}`
-    return <BootScreen notHosted={protocols} />
+  if (blocked) {
+    // Try again boots the wallet again at once, or starts the page again when none runs.
+    const onPress =
+      blocked.kind === "webView"
+        ? () =>
+            void Linking.openURL(WEBVIEW_PLAY.app).catch(() =>
+              Linking.openURL(WEBVIEW_PLAY.web).catch(() => {}),
+            )
+        : blocked.kind === "build"
+        ? onUpdate
+        : state
+        ? () => void engine.request("retryBoot", null)
+        : () => setLaunch((now) => ({ ...now, tries: now.tries + 1 }))
+    const failure = blocked.kind === "notStarted" ? blocked.failure : undefined
+    // The empty Presence keeps the sheets' place, so iOS slides away a sheet that was up.
+    return (
+      <>
+        <BlockedScreen
+          kind={blocked.kind}
+          onPress={onPress}
+          busy={"trying" in blocked && blocked.trying}
+          report={failure && { failure, reports: engine.reports }}
+          detail={blocked.kind === "build" ? blocked.detail : undefined}
+          onDemo={onDemo}
+        />
+        <Sheet.Presence />
+      </>
+    )
   }
-  if (notHosted && !state) return <BootScreen notHosted={notHosted} />
 
   const tag = account?.tag
   /**
@@ -736,17 +1049,45 @@ export function Root({
     // A sheet that opens with its amount can be confirmed at once, so its send prepares now.
     draftSend(engine, to, openingForm(to), account.balance)
   }
+  /**
+   * Try again on a failed payment's outcome: its pay sheet or its move sheet, filled in again, or
+   * its claim sheet.
+   */
+  const retry = (again: Retry) => {
+    if (again.kind === "claim") {
+      closeSheet(pageSheet)
+      claimAgain?.()
+    } else if (again.kind === "move") openMove(again.direction, again.amount, again.vault)
+    else pay(again)
+  }
+  const sendRetry = sendOutcome?.retry
+  const droppedRetry = dropped && retryOf(dropped)
   /** iOS or Android ended the app's background time while the payment ran. */
   const paused = !!state?.busy?.interrupted
   // The sheet follows its item as the page updates it.
   const opened =
     detail && (account?.activity?.items.find(({ id }) => id === detail.item.id) ?? detail.item)
+  const openedOutcome = opened && outcomeOf(opened)
+  // The outcome on screen of the failed payment's own failure, or of the dropped one.
+  const shownFailure = sendOutcome || openedOutcome?.failure ? failedKey(payment) : undefined
+  const shownDrop = droppedSheet ? droppedVoiceKey(dropped) : undefined
+  /** Leaves an outcome by Close or Try again: Wallet's red tile on what it showed goes. */
+  const leavingOutcome =
+    <A extends unknown[]>(act: (...args: A) => void) =>
+    (...args: A) => {
+      see(shownFailure)
+      if (shownDrop) setLeftDrop(shownDrop)
+      act(...args)
+    }
   // Its mark opens whoever the funds moved with or a request went to, or the wallet they left for or
   // came from, unless its page is already open.
   const them = opened && counterpartyOf(opened)
   const l1Wallet =
+    // A saved wallet is one on Ethereum: a withdrawal to another chain opens none.
     opened?.kind === "withdrawal"
-      ? opened.address
+      ? !opened.network
+        ? opened.address
+        : undefined
       : opened?.kind === "deposit"
       ? opened.from
       : undefined
@@ -762,15 +1103,10 @@ export function Root({
       ? theirPage(`@${them.tag}`, { kind: "person", person: them })
       : l1Wallet &&
         !(over?.kind === "l1Wallet" && over.address.toLowerCase() === l1Wallet.toLowerCase())
-      ? theirPage(
-          l1WalletTitle(
-            l1WalletNamed(account?.contacts?.l1Wallets, account?.activity?.ensNames, l1Wallet),
-          ),
-          {
-            kind: "l1Wallet",
-            address: l1Wallet,
-          },
-        )
+      ? theirPage(l1WalletTitle(l1WalletNamed(l1Wallets, account?.activity?.ensNames, l1Wallet)), {
+          kind: "l1Wallet",
+          address: l1Wallet,
+        })
       : undefined
   // A request's mark opens its contact's chat, unless that chat is already open. A stranger's page
   // has no account to show, so their request's mark opens nothing.
@@ -792,17 +1128,25 @@ export function Root({
       link: claiming,
       remembered: last?.tag,
       signingIn: !!state?.signIn,
-      onLogIn: () => void onSignIn(last?.credentialId),
-      onSignUp: (linkOffer: LinkSignUpOffer, split?: LinkSplit, chosenSplit?: LinkSplit) =>
+      choices: choicesFor(choosing, last?.tag),
+      onLogIn: () => onLogIn(last),
+      onChoose,
+      onSignUp: (linkOffer: LinkSignUpOffer, split?: LinkSplit, chosenSplit?: LinkSplit) => {
+        // The passkeys Log in listed would take the sign-up sheet's place.
+        setChoosing(undefined)
         setSignUp({
           ...OFFERED,
           link: claiming.id,
           linkOffer,
           ...(split && { split }),
           ...(chosenSplit && { chosenSplit }),
-        }),
+        })
+      },
       ...(review && { review }),
-      onClose: () => links.close(claiming.id),
+      onClose: () => {
+        setChoosing(undefined)
+        links.close(claiming.id)
+      },
     }
   const sheet =
     linkSheet && linkSheet.link.kind === "paylink" ? (
@@ -817,6 +1161,13 @@ export function Root({
           pay({ kind: "tag", tag: payee, request })
         }}
       />
+    ) : !account && choosing ? (
+      <PasskeyChoiceSheet
+        tag={choosing.tag}
+        choices={choosing.choices}
+        onChoose={onChoose}
+        onClose={() => setChoosing(undefined)}
+      />
     ) : paying ? (
       <PaySheet
         key={opens}
@@ -829,6 +1180,8 @@ export function Root({
         onClose={closePay}
         sends={sends}
         onConfirmed={() => links.hold(true)}
+        onViewLast={viewLastPayment}
+        onLeftOutcome={(left) => see(failedKey(left))}
       />
     ) : moving ? (
       <SavingsMoveSheet
@@ -865,12 +1218,32 @@ export function Root({
         }}
         onClose={() => closeSheet(vaultSheet)}
       />
+    ) : sendOutcome ? (
+      <OutcomeSheet
+        key={opens}
+        outcome={sendOutcome.outcome}
+        failure={sendOutcome.failure}
+        reports={engine.reports}
+        engine={engine}
+        onRetry={sendRetry && leavingOutcome(() => retry(sendRetry))}
+        onClose={leavingOutcome(() => closeSheet(pageSheet))}
+      />
+    ) : droppedSheet ? (
+      <OutcomeSheet
+        key={opens}
+        outcome={droppedSheet}
+        reports={engine.reports}
+        onRetry={droppedRetry && leavingOutcome(() => pay(droppedRetry))}
+        onClose={leavingOutcome(() => closeSheet(pageSheet))}
+      />
     ) : opened ? (
       <TxDetailSheet
         key={opens}
         engine={engine}
         item={opened}
-        onClose={() => closeSheet(detail)}
+        outcome={openedOutcome}
+        onRetry={leavingOutcome(retry)}
+        onClose={leavingOutcome(() => closeSheet(detail))}
         contact={contact}
         vaults={account?.savings?.lines}
       />
@@ -896,6 +1269,15 @@ export function Root({
           closeSheet(pageSheet)
           setLastAsk({ tag: pageSheet.tag, amount })
         }}
+        onClose={() => closeSheet(pageSheet)}
+      />
+    ) : account && pageSheet?.kind === "keyAdd" ? (
+      <KeyAddSheet
+        engine={engine}
+        picked={pageSheet.key}
+        method={method?.kind ?? "biometrics"}
+        passkey={keys?.passkey}
+        places={backupPlaces}
         onClose={() => closeSheet(pageSheet)}
       />
     ) : account && pageSheet?.kind === "rename" ? (
@@ -948,7 +1330,8 @@ export function Root({
         sheet={page.sheet}
         reports={engine.reports}
         route={route?.kind}
-        onLogIn={() => void onSignIn(last?.credentialId)}
+        routeNote={note}
+        onLogIn={onLogInLast}
         onAnotherPasskey={() => void onSignIn()}
         onCreate={() => void onSignUp()}
         onConfirmTag={(tag) => engine.request("signInAction", { action: "confirmTag", tag })}
@@ -963,7 +1346,67 @@ export function Root({
       !consentAnswered &&
       asksConsent(state, payment, !!engine.demo) && <ConsentSheet onAnswer={onConsent} />
     )
-  const walletOpen = tab === "wallet" && !over && !sheet && !scanning
+  // The sign-up waits for the second key's answer, so its sheet comes before any other.
+  const topSheet = secondKey ? (
+    <SecondKeySheet
+      view={secondKey}
+      method={method?.kind ?? "biometrics"}
+      reports={engine.reports}
+      onPhoneKey={() => void onSecondKey()}
+      onBackupPasskey={(where) => void onSecondKey(where)}
+      onSkip={() => void engine.request("signUpAction", { action: "skip" })}
+      onDone={() => setPickedKey(undefined)}
+    />
+  ) : (
+    sheet
+  )
+  /** A sheet or the scanner is over the page. */
+  const covered = !!topSheet || scanning
+  const walletOpen = tabOpen("wallet", where, covered)
+  /**
+   * The payment's notice under `on`'s balance, so it shows on whichever tab the person opens.
+   * `PaymentVoice`, beside the tabs, says its result once.
+   */
+  const paymentNoticeOn = (on: BarTab) => (
+    <PaymentNotice
+      payment={payment}
+      // The dropped payment whose outcome the person left shows no tile.
+      dropped={droppedVoiceKey(dropped) === leftDrop ? undefined : dropped}
+      activity={account?.activity}
+      l1Wallets={l1Wallets}
+      paused={paused}
+      reports={engine.reports}
+      open={tabOpen(on, where, covered)}
+      onRetry={pay}
+      paymentProgress={paymentProgress}
+      onMoveAgain={openMove}
+      onOpen={openOutcome}
+      onOpenRow={listedRow && (() => openDetail(listedRow))}
+      onOpenActivity={() => open("activity")}
+      onOpenDropped={lostOutcome && (() => openSheet({ kind: "dropped" }))}
+      seen={seen}
+    />
+  )
+  const logOutStops = stoppedByLogOut(payment)
+  /**
+   * A log out that didn't finish, first under the balance of the tab it left from while the page
+   * still holds the account, with Try again unless a payment now runs, which Log out waits for.
+   */
+  const logOutNoticeOn = (on: BarTab) =>
+    on === bar && state?.account && signOut.failure && !signOut.removing ? (
+      <FailureMessage
+        failure={signOut.failure}
+        reports={engine.reports}
+        words={shellCopy.logOutFailed}
+        onRetry={logOutStops ? undefined : () => void onSignOut()}
+      />
+    ) : null
+  const { removing } = signOut
+  /** A Remove on the welcome whose sign-out the page couldn't take, which Try again asks again. */
+  const unremoved =
+    removing && signOut.failure
+      ? { failure: signOut.failure, retry: () => onRemoveAccount(removing) }
+      : undefined
   const heads: Record<BarTab, BalancePage> = {
     accounts: accountsHead(account, savingsAccount(account)),
     wallet: walletHead(account),
@@ -977,7 +1420,7 @@ export function Root({
     heads: BAR_TABS.map((name) => heads[name]),
   }
   // The sheet outlives the switch from the welcome to the shell, which iOS needs to dismiss it.
-  const sheets = <Sheet.Presence>{sheet}</Sheet.Presence>
+  const sheets = <Sheet.Presence>{topSheet}</Sheet.Presence>
   // A pay or move sheet keeps the shell under it, after a lost page too.
   if (page.welcome && !holding) {
     return (
@@ -986,9 +1429,13 @@ export function Root({
           welcome={page.welcome}
           reports={engine.reports}
           route={route?.kind}
+          routeNote={note}
           dataStayed={signOut.dataStayed}
+          multiPasskey={multiPasskey}
+          addRunsOn={state?.addRunsOn}
+          unremoved={unremoved}
           onCreate={() => void onSignUp()}
-          onLogIn={() => void onSignIn(last?.credentialId)}
+          onLogIn={onLogInLast}
           onUnlock={() => void onReopen()}
           onAnotherPasskey={() => void onSignIn()}
           onElsewhere={() => setElsewhere(true)}
@@ -1008,6 +1455,7 @@ export function Root({
     <>
       <Shell
         engine={engine}
+        dock={searchDock}
         account={account}
         pages={stackOf(account ? where : { ...where, person: false })}
         onTab={open}
@@ -1051,7 +1499,7 @@ export function Root({
         }}
         signingOut={!!signOut.leaving}
         onSignOut={() => void onSignOut()}
-        logOutStops={stoppedByLogOut(payment)}
+        logOutStops={logOutStops}
         remembered={last?.tag}
         onLeaveDemo={engine.demo ? demo.leave : undefined}
       >
@@ -1098,22 +1546,28 @@ export function Root({
                   hidden={hidden}
                   onHide={onHide}
                   notice={
-                    page.notice ? (
-                      <WayInNotice notice={page.notice} reports={engine.reports} />
-                    ) : tag ? (
-                      <>
-                        {unfunded(state?.account) && (
-                          <SetupCard
-                            engine={engine}
-                            tag={tag}
-                            onAddMoney={() => open("addFunds")}
-                          />
-                        )}
-                        {tagReady && (
-                          <TagReadyCard tag={tag} onDismiss={() => setSetupFor(undefined)} />
-                        )}
-                      </>
-                    ) : null
+                    <>
+                      {logOutNoticeOn("accounts")}
+                      {page.notice ? (
+                        <WayInNotice notice={page.notice} />
+                      ) : (
+                        <>
+                          {tag && noMoney ? (
+                            <SetupCard
+                              engine={engine}
+                              tag={tag}
+                              onAddMoney={() => open("addFunds")}
+                              testNetwork={testNetworkName(state?.network)}
+                              spoken={multiPasskey}
+                            />
+                          ) : null}
+                          {tag && tagReady ? (
+                            <TagReadyCard tag={tag} onDismiss={() => setSetupFor(undefined)} />
+                          ) : null}
+                          {paymentNoticeOn("accounts")}
+                        </>
+                      )}
+                    </>
                   }
                   receive={page.receive}
                   send={page.send}
@@ -1132,32 +1586,18 @@ export function Root({
                   onHide={onHide}
                   hold={held ? <RegisteringScreen tag={held} /> : undefined}
                   notice={
-                    page.notice ? (
-                      <WayInNotice notice={page.notice} reports={engine.reports} />
-                    ) : (
-                      <>
-                        {engine.demo && <DemoNotice />}
-                        {account?.feesTooHigh && <FeesNotice />}
-                        <PaymentNotice
-                          payment={payment}
-                          dropped={account?.dropped}
-                          activity={account?.activity}
-                          l1Wallets={account?.contacts?.l1Wallets}
-                          paused={paused}
-                          reports={engine.reports}
-                          engine={engine}
-                          open={walletOpen}
-                          onRetry={pay}
-                          paymentProgress={paymentProgress}
-                          onClaimAgain={
-                            claiming?.carried
-                              ? () => links.show({ ...claiming, carried: undefined })
-                              : undefined
-                          }
-                          onMoveAgain={openMove}
-                        />
-                      </>
-                    )
+                    <>
+                      {logOutNoticeOn("wallet")}
+                      {page.notice ? (
+                        <WayInNotice notice={page.notice} />
+                      ) : (
+                        <>
+                          {engine.demo && <DemoNotice />}
+                          {account?.feesTooHigh && <FeesNotice />}
+                          {paymentNoticeOn("wallet")}
+                        </>
+                      )}
+                    </>
                   }
                   receive={page.receive}
                   send={page.send}
@@ -1166,6 +1606,7 @@ export function Root({
                   onReceive={onReceive}
                   onSend={() => openSheet({ kind: "send" })}
                   onOpen={openDetail}
+                  onOpenPayment={openOutcome}
                   onViewAll={() => open("activity")}
                   pager={pager}
                 />
@@ -1176,6 +1617,12 @@ export function Root({
                   activity={account?.activity}
                   hidden={hidden}
                   onHide={onHide}
+                  notice={
+                    <>
+                      {logOutNoticeOn("savings")}
+                      {page.notice ? null : paymentNoticeOn("savings")}
+                    </>
+                  }
                   pager={pager}
                   onOpen={openDetail}
                   onVault={(id) => openSheet({ kind: "vault", id })}
@@ -1251,6 +1698,7 @@ export function Root({
                   tabName={shellCopy.nav[bar]}
                   onTab={() => open(bar)}
                   testNetwork={testNetworkName(state?.network)}
+                  spoken={multiPasskey}
                 />
               )}
               {holds === "notifications" && account && (
@@ -1259,15 +1707,17 @@ export function Root({
                   contacts={account.contacts}
                   onShown={onNotificationsShown}
                   opener={(item) => {
-                    // Opening an entry may clear it, so only an entry whose row opens is opened.
-                    const tap = entryTap(item, account.activity)
+                    // Opening an entry may clear it, so only an entry whose row or Account
+                    // protection opens is opened.
+                    const tap = entryTap(item, account.activity, multiPasskey)
                     if (!tap) return undefined
                     if (tap === "read")
                       return () =>
                         void engine.request("notificationsAction", { action: "read", id: item.id })
                     return () => {
                       void engine.request("notificationsAction", { action: "open", id: item.id })
-                      openDetail(tap.open)
+                      if (tap === "protection") open("protection")
+                      else openDetail(tap.open)
                     }
                   }}
                   onRequest={({ requestId, tag }) =>
@@ -1295,11 +1745,25 @@ export function Root({
                   unlock={method}
                   unlockOn={state?.prefs?.biometricUnlock !== false}
                   onUnlock={onUnlock}
+                  multiPasskey={multiPasskey}
+                  protection={keys}
+                  onProtection={() => open("protection")}
                   showingWork={showingWork}
+                  checkPace={checkPace}
                   network={state?.network}
                   app={app}
                   pageBuild={state?.build}
                   onBack={() => open(bar)}
+                />
+              )}
+              {holds === "protection" && account && (
+                <AccountProtectionScreen
+                  engine={engine}
+                  protection={keys}
+                  method={method?.kind ?? "biometrics"}
+                  places={backupPlaces}
+                  onAdd={(key) => openSheet({ kind: "keyAdd", key })}
+                  onBack={() => open("settings")}
                 />
               )}
               {holds === "contacts" && account && (
@@ -1324,6 +1788,15 @@ export function Root({
         }
       </Shell>
       {sheets}
+      {!page.welcome && !page.notice && (
+        <PaymentVoice
+          payment={payment}
+          dropped={account?.dropped}
+          activity={account?.activity}
+          l1Wallets={account?.contacts?.l1Wallets}
+          paused={paused}
+        />
+      )}
       {scanning && account && (
         <ScanScreen
           engine={engine}

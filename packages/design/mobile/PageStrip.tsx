@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, type ReactNode } from "react"
 import { StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from "react-native"
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler"
 import Animated, {
   cancelAnimation,
   runOnJS,
+  useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
 } from "react-native-reanimated"
 import { PageDots, pageCommit, slideTo, type PageDotsProps, type PageMotion } from "./PageDots"
-import { fadeShare, pageTarget, rubberBand, stripHeight } from "./pager"
+import { fadeShare, pageTarget, rubberBand, slideHeight, withHeight } from "./pager"
 import { space } from "./tokens"
 
 /**
@@ -29,7 +30,7 @@ export function PageStrip({
   const count = pages.length
   // A page moves a window's width, so it leaves the screen as the next one comes, as the finger moves.
   const { width } = useWindowDimensions()
-  const { position, leaving, fade, reduce } = slide
+  const { position, leaving, fade, reduce, heights } = slide
   const start = useSharedValue(0)
   const from = useSharedValue(0)
   const latest = useRef(pager)
@@ -61,20 +62,29 @@ export function PageStrip({
       runOnJS(commit)(target)
     },
   })
-  // Until every page has its height, the page that shows sizes the strip and the others lie over it.
-  const heights = useRef(pages.map(() => 0))
-  const measured = useSharedValue(heights.current)
-  const [ready, setReady] = useState(false)
+  // The page that shows stays in the strip's flow and the others lie over it, so the strip has a height
+  // before the UI thread gives it one. Once every page has its height, the slide sizes the strip.
   const onHeight = (index: number) => (event: LayoutChangeEvent) => {
-    heights.current = pages.map((_, page) =>
-      page === index ? event.nativeEvent.layout.height : heights.current[page] ?? 0,
-    )
-    measured.value = heights.current
-    if (!ready && heights.current.every((height) => height > 0)) setReady(true)
+    const { height } = event.nativeEvent.layout
+    heights.modify((measured) => {
+      "worklet"
+      return withHeight(measured, count, index, height)
+    })
   }
+  // A page opened another way, as from the tab bar, shows before the slide cuts to it, so a strip
+  // that first shows then stands on that page until the slide gets there.
+  const cut = useSharedValue(slide.toward.current === at ? -1 : at)
+  useAnimatedReaction(
+    () => position.value === cut.value,
+    (landed) => {
+      if (landed) cut.value = -1
+    },
+  )
   const sized = useAnimatedStyle(() => {
-    const standing = reduce.value ? Math.round(position.value) : position.value
-    return ready ? { height: stripHeight(measured.value, standing) } : {}
+    const standing =
+      cut.value >= 0 ? cut.value : reduce.value ? Math.round(position.value) : position.value
+    const height = slideHeight(heights.value, standing)
+    return height === undefined ? {} : { height }
   })
   return (
     <GestureDetector gesture={swipe}>
@@ -85,7 +95,6 @@ export function PageStrip({
               key={page}
               index={index}
               shown={index === at}
-              over={ready || index !== at}
               width={width}
               motion={slide}
               onLayout={onHeight(index)}
@@ -104,17 +113,14 @@ export function PageStrip({
 function StripPage({
   index,
   shown,
-  over,
   width,
   motion,
   onLayout,
   children,
 }: {
   index: number
-  /** The page that shows, the one VoiceOver and TalkBack reach. */
+  /** The page that shows, the one VoiceOver and TalkBack reach, and the one in the strip's flow. */
   shown: boolean
-  /** It lies over the strip, rather than sizing it. */
-  over: boolean
   width: number
   motion: PageMotion
   onLayout(event: LayoutChangeEvent): void
@@ -131,7 +137,7 @@ function StripPage({
   )
   return (
     <Animated.View
-      style={[over && styles.over, slid]}
+      style={[!shown && styles.over, slid]}
       onLayout={onLayout}
       pointerEvents={shown ? "box-none" : "none"}
       accessibilityElementsHidden={!shown}

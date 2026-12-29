@@ -21,6 +21,7 @@ const platform = (nativeProver: boolean) =>
     usage,
     origin: location.origin,
     nativeProver,
+    signUps: { authenticatorFor: () => undefined },
   })
 
 /** Whether bb.js holds its proving instance for the page now. */

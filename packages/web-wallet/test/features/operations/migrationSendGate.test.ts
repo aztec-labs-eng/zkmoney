@@ -69,6 +69,9 @@ function steps(
     prepare: never("prepare"),
     ready: async () => {},
     observe: async () => observe(),
+    observeSubmitted: never("observe submitted"),
+    subscribeSubmitted: never("subscribe submitted"),
+    repairSubmitted: never("repair submitted"),
     broadcast: never("broadcast"),
     subscribe: never("subscribe"),
     recoverRemaining: never("recoverRemaining"),
@@ -138,7 +141,8 @@ describe("an upgrade on the real proving gate", () => {
     // follower sends the subscription.
     const registration = controllerOf(
       steps(() => observation({ messagesReady: !sponsored, recurringSponsorship: sponsored }), {
-        subscribe: async (_plan, onTxHash, operationId) => {
+        observeSubmitted: async () => ({ kind: sponsored ? "complete" : "subscribe" }),
+        subscribeSubmitted: async (onTxHash, operationId) => {
           expect(userFlowActive(testSession().page.prover.state.get())).toBe(false)
           expect(operationRecord(operationId!)?.background).toBe(true)
           events.push(`subscribe while funds ${fundsPhase}`)
@@ -206,7 +210,8 @@ describe("an upgrade on the real proving gate", () => {
     const sent = vi.fn()
     const observed = controllerOf(
       steps(() => observation({ recurringSponsorship: true, metadataSettled: true, sent: true }), {
-        reconcileRemaining: async (_plan, _signal, gate) => {
+        observeSubmitted: async () => ({ kind: "repair" }),
+        repairSubmitted: async (_signal, gate) => {
           await gate!(async (operationId) => {
             expect(userFlowActive(testSession().page.prover.state.get())).toBe(false)
             sent(operationId)

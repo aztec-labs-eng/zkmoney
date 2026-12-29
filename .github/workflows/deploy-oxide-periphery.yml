@@ -2,7 +2,7 @@
 # its records, the resolver's bring-up and operator, and the app deployment and its manifest. The preflight resolves
 # the target's Oxide environment (targets/<target>.json). Prod deploys from an approved release tag.
 # Apply jobs share one concurrency group per target, so no two runs that apply iac/oxide-periphery or
-# the Etherplan root of a target overlap. nightly-dev.yml calls it with the unit IDs that plan_nightly_ids chooses.
+# the Etherplan root of a target overlap. scheduled-deploy.yml calls it with the unit IDs that plan_nightly_ids chooses.
 name: Deploy Oxide periphery
 run-name: Deploy Oxide periphery / ${{ inputs.target }} / ${{ inputs.unit_tag }}
 

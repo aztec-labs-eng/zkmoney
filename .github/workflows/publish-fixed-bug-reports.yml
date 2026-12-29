@@ -1,0 +1,68 @@
+# Publishes which wallet bug reports are fixed. Each ZKM issue completed in the last three days adds
+# the bug report ids it carries to their network's file on this repository's fixed-bug-reports
+# branch (.github/scripts/publish-fixed-bug-reports.mjs), which the wallet reads. The branch shares
+# no history with main and holds only those files.
+name: Publish fixed bug reports
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: publish-fixed-bug-reports
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    # A dispatch from another branch would publish fixes from unmerged code, and a fix never unpublishes.
+    if: github.ref == 'refs/heads/main'
+    timeout-minutes: 5
+    permissions:
+      # Pushes the fixed-bug-reports branch.
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: |
+            /.github/scripts/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Check out the published list
+        run: |
+          # The repository is public, so reading the branch needs no token.
+          repo="https://github.com/$GITHUB_REPOSITORY.git"
+          list="$RUNNER_TEMP/fixed-bug-reports"
+          found=0
+          git ls-remote --exit-code --heads "$repo" fixed-bug-reports > /dev/null || found=$?
+          case $found in
+            0) git clone --quiet --depth 1 --branch fixed-bug-reports "$repo" "$list" ;;
+            # The first run starts the branch.
+            2) git init --quiet -b fixed-bug-reports "$list" && git -C "$list" remote add origin "$repo" ;;
+            *) exit "$found" ;;
+          esac
+
+      - name: Update the list
+        env:
+          LINEAR_CLIENT_ID: ${{ secrets.LINEAR_CLIENT_ID }}
+          LINEAR_CLIENT_SECRET: ${{ secrets.LINEAR_CLIENT_SECRET }}
+        run: node .github/scripts/publish-fixed-bug-reports.mjs "$RUNNER_TEMP/fixed-bug-reports"
+
+      - name: Publish
+        working-directory: ${{ runner.temp }}/fixed-bug-reports
+        # Only this step holds the token, so the step that reads Linear never can write.
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git add staging.json mainnet.json
+          if git diff --cached --quiet; then
+            echo "Nothing new to publish"
+            exit 0
+          fi
+          git -c user.name='zk.money bug reports bot' -c user.email='bug-reports-bot@users.noreply.github.com' commit --quiet -m "Publish fixed bug reports"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $auth" push --quiet origin HEAD:fixed-bug-reports

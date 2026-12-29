@@ -3,7 +3,6 @@
  * Remove when no supported build older than the one that writes `acct/transfers` v5 remains and
  * the rollup migration (ZKM-1625) reads no legacy rows.
  */
-import { parseUnits } from "viem"
 import type { PaylinkTransaction, Transaction } from "../types/transactions"
 import type { TokenInTxService } from "../types/tokens"
 import type { Database, Write } from "../engine/store/database"
@@ -11,6 +10,7 @@ import { WalletError, type Failure } from "../engine/errors"
 import { moveLinksOut } from "../engine/paylinks/paylinks"
 import { decodeRecord, encodeRecord } from "../engine/store/persistentStore"
 import { transferTransition } from "../engine/transfers/transferTransition"
+import { dropDisplayAmount, floatToAtomic } from "./displayAmounts"
 import { ACCOUNT_STORAGE_KEY, TRANSACTIONS_STORAGE_KEY } from "../core/storages/constants"
 
 /** Where builds before version 5 kept the rows, as the `activity` store at versions 1 to 4. */
@@ -67,7 +67,7 @@ function convert(legacy: LegacyRow, index: number): Transaction {
   const id = (
     operationId ?? (txHash ? txHash.toLowerCase() : `legacy-${row.timestamp}-${index}`)
   ).replaceAll("/", "_")
-  const token = (row as { token?: TokenInTxService }).token
+  const token = (row as { token?: TokenInTxService & { amount: number } }).token
   const atomic =
     amountAtomic !== undefined
       ? BigInt(amountAtomic)
@@ -82,24 +82,13 @@ function convert(legacy: LegacyRow, index: number): Transaction {
     amountAtomic: atomic,
     ...(error ? { failure: failureOf(error) } : {}),
   } as Transaction
-  return withFlavor(converted)
+  return dropDisplayAmount(withFlavor(converted))
 }
 
 function failureOf(error: string): Failure {
   return INTERRUPTED_TEXTS.has(error)
     ? { code: "tx.interrupted" }
     : { code: "tx.failed", detail: error }
-}
-
-/** The stored display float at the token's decimals: the precision it already had, no less. */
-function floatToAtomic(amount: number, decimals: number): bigint {
-  if (!Number.isFinite(amount)) return 0n
-  const text = String(amount)
-  try {
-    return parseUnits(/e/i.test(text) ? amount.toFixed(decimals) : text, decimals)
-  } catch {
-    return 0n
-  }
 }
 
 /** Paylink rows from before `flavor` existed: an email recipient makes it an email link. */
@@ -144,10 +133,19 @@ async function moveActivity(
 export async function migrateTransfers(
   saved: number | undefined,
   w: Write,
-  { db, prefix }: { db: Database; prefix: string },
+  { db, prefix, now }: { db: Database; prefix: string; now: () => number },
 ): Promise<void> {
-  // Version 6 only adds the `unfinalized` index, which the open rebuilds.
-  if (saved === 5) return
+  // Versions 6 and 7 add the `unfinalized` and `reorged` indexes, which the open rebuilds, and
+  // version 8 drops the display copy of each amount.
+  if (saved === 5 || saved === 6 || saved === 7) {
+    for (const [key, raw] of await db.range(`${prefix}/`)) {
+      const row = decodeRecord(raw) as Transaction
+      const seen = saved === 7 ? row : transferTransition(row, demoteSeen(now())) ?? row
+      const next = dropDisplayAmount(seen)
+      if (next !== row) w.put(key, encodeRecord(next))
+    }
+    return
+  }
   if (saved !== undefined) throw new WalletError("invariant", `transfers: unknown version ${saved}`)
   const moved = await moveActivity(db, prefix, w)
   const { from } = moved
@@ -179,7 +177,15 @@ export async function migrateTransfers(
   const rows = await w.getMany(keys)
   rows.forEach((raw, i) => {
     const row = raw === undefined ? undefined : (decodeRecord(raw) as Transaction)
-    const next = row?.operationId && !row.txHash && transferTransition(row, { type: "interrupted" })
-    if (next) w.put(keys[i], encodeRecord(next))
+    if (!row) return
+    const settled =
+      row.operationId && !row.txHash
+        ? transferTransition(row, { type: "interrupted" })
+        : transferTransition(row, demoteSeen(now()))
+    const next = dropDisplayAmount(settled ?? row)
+    if (next !== row) w.put(keys[i], encodeRecord(next))
   })
 }
+
+/** A row an older build demoted has no `demotedAt`: its grace window starts at the open. */
+const demoteSeen = (at: number) => ({ type: "demoteSeen", at } as const)

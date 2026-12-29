@@ -9,7 +9,7 @@ export interface SignUp {
   busy: boolean
   /**
    * The furthest step the page posted, over every try: the page goes on from a failed try's last
-   * step, so from `opening` on the passkey exists and the next try reuses it.
+   * step, so from `choosing` on the passkey exists and the next try reuses it.
    */
   reached?: SignUpStep
   /** The last try ended with the passkey sheet closed. */
@@ -49,14 +49,12 @@ const ORDER: readonly SignUpStep[] = [
   "waiting",
   "drawing",
   "creating",
+  "choosing",
+  "adding",
   "opening",
   "proving",
   "claiming",
 ]
-
-/** From `opening` on, the page holds the account until its tag is claimed. */
-const opened = (step: SignUpStep | undefined) =>
-  step !== undefined && ORDER.indexOf(step) >= ORDER.indexOf("opening")
 
 /** The sign-up once the page posts `step`. The same object when nothing moved, so a screen can set it as it draws. */
 export function reach(current: SignUp, step: SignUpStep | undefined): SignUp {
@@ -72,6 +70,13 @@ export function reach(current: SignUp, step: SignUpStep | undefined): SignUp {
  */
 export const closable = ({ busy, reached }: SignUp): boolean =>
   !busy && reached !== "proving" && reached !== "claiming"
+
+/**
+ * The phone has saved the new account's passkey: the page offers a second key beside it, opens the
+ * account, or claims its tag.
+ */
+export const passkeySaved = ({ reached }: SignUp): boolean =>
+  !!reached && ORDER.indexOf(reached) > ORDER.indexOf("creating")
 
 /** A try asked: the last try's words go, and the step it reached and the paylink stay. */
 export const trying = ({ reached, link, linkOffer, split, chosenSplit }: SignUp): SignUp => ({
@@ -100,16 +105,15 @@ export function afterSignUp(
 }
 
 /** The sign-up's @tag can no longer change: a try runs, or the passkey exists, named for its tag. */
-export const tagLocked = ({ busy, reached }: SignUp): boolean => busy || opened(reached)
-
-/** The phone has saved the new account's passkey: the page opens the account, or claims its tag. */
-export const passkeySaved = ({ reached }: SignUp): boolean => opened(reached)
+export const tagLocked = (signUp: SignUp): boolean => signUp.busy || passkeySaved(signUp)
 
 /** What the welcome says once a try ended without an account. */
 export type SignUpTrouble =
   | { kind: "closed" }
   /** The phone has no screen lock, so no passkey sheet came up. Nothing to report. */
   | { kind: "noScreenLock"; failure: EngineFailure }
+  /** iOS has not verified the passkey domain for the app, so no passkey sheet came up. */
+  | { kind: "unverified"; failure: EngineFailure }
   /** passkey-web refused the new passkey, in its own words. */
   | { kind: "refused"; failure: EngineFailure }
   /** The account wasn't created, and no passkey was saved for it. */
@@ -123,6 +127,7 @@ export function troubleOf(signUp: SignUp): SignUpTrouble | undefined {
   const { failure } = signUp
   if (!failure) return undefined
   if (failure.code === "passkey.noScreenLock") return { kind: "noScreenLock", failure }
+  if (failure.code === "passkey.unverified") return { kind: "unverified", failure }
   if (failure.refusal) return { kind: "refused", failure }
   return { kind: passkeySaved(signUp) ? "saved" : "failed", failure }
 }

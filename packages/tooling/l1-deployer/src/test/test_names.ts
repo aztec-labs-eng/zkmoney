@@ -10,13 +10,13 @@ import { readBridgeGadgets } from '../bridge/bridge_gadgets_seed.js';
 import { channelUnit } from '../channel/channel_record.js';
 import { feesUnit } from '../fees/fees.js';
 import {
-  type ForwardingTableBody,
   forwardingTableBeneficiary,
   forwardingTableUnit,
   parseForwardingTableSeedDocument,
   resolveForwardingTable,
 } from '../forwarding_table/forwarding_table.js';
 import { repoRoot, root } from '../lib/commands.js';
+import { seedName } from '../lib/seed_name.js';
 import { type Requires, publishRevision, readRecord, requireAnchor } from '../lib/unit_record.js';
 import { type AccountsBody, type AccountsReceipt, accountsUnit, readAccounts } from '../names/accounts.js';
 import { requirePermanentContracts } from '../names/common.js';
@@ -34,36 +34,17 @@ import { operatorUnit, resolveOperator } from '../resolver/operator.js';
 import {
   addBridge,
   addChannel,
-  chain,
   channelCandidate,
   dependsOn,
   feesCandidate,
-  forwardingTableCandidate,
   hex,
   memoryStore,
   portal,
-  sipaContracts,
   sipaFactories,
-  tableRowsOf,
 } from './fixtures.js';
+import { depositConfig, depositConfigs, fees, owner, sweepFees, sweepGasCeilings, tip, units } from './name_fixtures.js';
 
 type Json = Record<string, unknown>;
-const owner = hex('0', 39) + 'b';
-const fees = {
-  feeTokenAddress: hex('5', 40),
-  feeTokenCodeHash: hex('6', 64),
-  registrationMin: '100',
-  registrationFee: '20',
-};
-const sweepGasCeilings = { deposit: '290000', registration: '810000', add_passkey: '820000' };
-const tip = (sweepTip: string, beneficiaryFee = '0') => ({ sweepTip, beneficiaryFee });
-const sweepFees = { deposit: { dai: tip('1') }, registration: { dai: tip('2') } };
-const depositConfig = (maxSubsidyPerOperation: string) => ({
-  targetRelayerProfit: '3',
-  maxSubsidyPerOperation,
-  minCreditedAmount: '4',
-});
-const depositConfigs = { dai: depositConfig('5') };
 
 // A bridge at `bridgePortal`, with its L2 token bound to that Portal.
 function bridgeAt(store: ReturnType<typeof memoryStore>, id: string, bridgePortal: string) {
@@ -72,86 +53,16 @@ function bridgeAt(store: ReturnType<typeof memoryStore>, id: string, bridgePorta
   return addBridge(store, id, { portal: bridgePortal, l2TokenImmutables: { ...immutables, portal: bridgePortal } });
 }
 
-function units() {
-  const store = memoryStore();
-  const accountsCandidate = (values: Json = {}) => ({
-    stage: 'deployed',
-    requires: {},
-    owner,
-    domainOwner: owner,
-    l1ChainId: chain.chainId,
-    l1GenesisHash: chain.genesisHash,
-    contracts: {
-      nameRegistry: hex('D', 40),
-      accountMetadataRegistry: hex('E', 40),
-      accountFactory: hex('0', 39) + '8',
-      accountImplementation: hex('0', 39) + 'c',
-    },
-    ...values,
-  });
-  const accountsRef = store.addRecord(accountsUnit, 'acc-v1', accountsCandidate());
-  const bridge = addBridge(store, 'brg-dai-v1');
-  const channelRef = addChannel(store, 'chn-v1');
-  type BridgeRefs = Record<string, typeof bridge.ref>;
-  // The table deploys before name-core, whose SIPA factories pin it.
-  const tableCandidate = (values: Json = {}) =>
-    forwardingTableCandidate(store, { key: 'dai', ref: bridge.ref }, values) as never as ForwardingTableBody & {
-      stage: string;
-      requires: Requires;
-    };
-  const tableRef = store.addRecord(forwardingTableUnit, 'ftb-v1', tableCandidate());
-  const nameCoreCandidate = (
-    accounts = accountsRef,
-    values: Json = {},
-    bridges: BridgeRefs = { dai: bridge.ref },
-    table = tableRef,
-  ) => ({
-    stage: 'deployed',
-    requires: {
-      accounts: dependsOn(store, 'identity', accounts),
-      forwardingTable: dependsOn(store, 'identity', table),
-      ...Object.fromEntries(
-        Object.entries(bridges).map(([key, ref]) => [`bridge:${key}`, dependsOn(store, 'identity', ref)]),
-      ),
-      channel: dependsOn(store, 'identity', channelRef),
-    },
-    owner,
-    depositSubsidies: {},
-    tableRows: tableRowsOf(Object.fromEntries(Object.keys(bridges).map(key => [key, { id: `brg-${key}-v1` }]))),
-    seed: { ...fees, sweepGasCeilings, sweepFees },
-    registrationFactories: [sipaFactories.registration],
-    contracts: {
-      ...sipaContracts,
-      namePortal: hex('0', 39) + '1',
-      registrationController: hex('F', 40),
-      entryPoint: hex('0', 39) + 'e',
-      resolver: hex('0', 39) + '5',
-      resolverVerifier: hex('0', 39) + '6',
-      resolverTranscript: hex('0', 39) + '7',
-    },
-    calls: {},
-    ...values,
-  });
-  const nameCoreRef = store.addRecord(nameCoreUnit, 'nc-v1', nameCoreCandidate());
-  return {
-    store,
-    accountsCandidate,
-    accountsRef,
-    bridge,
-    channelRef,
-    nameCoreCandidate,
-    nameCoreRef,
-    tableCandidate,
-    tableRef,
-  };
-}
-
 test('a new name-core on retained pipeline accounts uses the recorded services as its before values', async t => {
   const f = units();
   const accounts = readAccounts(f.store, f.accountsRef);
   // A cap of 0 is a deposit subsidy that pays nothing.
   const seed = { ...fees, sweepGasCeilings, sweepFees, depositConfigs: { dai: depositConfig('0') } };
-  const seedFile = path.join(root, 'environments/deployments/seeds/v6-staging/name-cores/nc-next.json');
+  const seedFile = path.join(
+    root,
+    'environments/deployments/seeds/v6-staging/name-cores',
+    `${seedName('v6-staging', 'nc-next')}.json`,
+  );
   const originalExists = fs.existsSync;
   const originalRead = fs.readFileSync;
   t.mock.method(
@@ -232,6 +143,7 @@ console.log(responses[key]);
   assert.equal(prepared.variables.previousResolver, previous.resolver.toLowerCase());
   assert.deepEqual((prepared.nameRows as Record<string, Json>).dai!.depositConfig, ['3', '0', '4']);
 });
+
 
 test('the name-core seed holds the fee token, the registration terms, the sweep gas ceilings and the sweep fees', () => {
   const terms = { ...fees, sweepFees, depositConfigs };

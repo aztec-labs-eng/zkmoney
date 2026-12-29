@@ -1,10 +1,10 @@
 import { holdingCatalog } from "@obsidion/core/oxide"
+import { highestRate } from "@obsidion/core/savingsRate"
 import type { ChainReads } from "../../oxide/chainReads"
 import { bestEffort } from "../errors"
 import type { QueryEntry, QueryFactory } from "../runtime/query"
 import { within } from "../runtime/runtime"
 import type { CorePage } from "../session/session"
-import { highestRate } from "./savingsLine"
 
 /** How long the landing waits on the live rates before it shows with those it has. */
 const LANDING_RATE_WAIT_MS = 2_000

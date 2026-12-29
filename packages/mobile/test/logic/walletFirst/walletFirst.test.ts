@@ -21,7 +21,7 @@ import type { UnlockMethod, WalletState } from "../../../src/logic/engineClient/
 const NOW = 1_800_000_000_000
 const TAG = "maya"
 const page = {
-  protocol: 48,
+  protocol: 58,
   build: "b",
   network: "staging",
   threads: true,
@@ -115,22 +115,11 @@ test("a first run's welcome offers nothing until the page names its network", ()
   }
 })
 
-test("the welcome tells a boot in trouble under its buttons, with a fault's own words", () => {
-  assert.deepEqual(show(OFFLINE, IDLE).welcome?.trouble, { kind: "offline" })
-  assert.deepEqual(show(OFFLINE, CLOSED).welcome?.trouble, { kind: "offline" })
-  const fault: EngineFailure = { code: "config.invalid", report: "r-1" }
-  const faulted: WalletState = { ...page, wallet: "failed", failure: fault }
-  assert.deepEqual(show(faulted, IDLE, { remembered: null }).welcome, {
-    ...FIRST,
-    trouble: { kind: "retrying", failure: fault },
-  })
-  assert.deepEqual(show(BROKEN, failed(UNREACHABLE)).welcome, {
-    ...BACK,
-    failure: UNREACHABLE,
-    trouble: { kind: "retrying", failure: { code: "config.invalid" } },
-  })
-  assert.equal(show(READY, IDLE).welcome?.trouble, undefined)
-  assert.equal(show(LOADING, IDLE).welcome?.trouble, undefined)
+test("a boot in trouble adds nothing to the welcome, since a blocked screen stands in for it", () => {
+  assert.deepEqual(show(OFFLINE, IDLE).welcome, BACK)
+  assert.deepEqual(show(OFFLINE, CLOSED).welcome, { ...BACK, closed: true })
+  assert.deepEqual(show(BROKEN, IDLE, { remembered: null }).welcome, FIRST)
+  assert.deepEqual(show(BROKEN, failed(UNREACHABLE)).welcome, { ...BACK, failure: UNREACHABLE })
 })
 
 test("the welcome holds while the passkey sheet is up, and the button that asked spins", () => {
@@ -225,7 +214,10 @@ test("a passkey that answered before the boot ended says so while the wallet sta
     kind: "starting",
     confirmed: true,
   })
-  assert.deepEqual(show(step(OFFLINE, "waiting", 2_000), ASKED).notice, { kind: "offline" })
+  assert.deepEqual(show(step(OFFLINE, "waiting", 2_000), ASKED).notice, {
+    kind: "starting",
+    confirmed: true,
+  })
 })
 
 test("the account the phone kept spins Unlock on the welcome, then opens on Wallet with no word of a passkey", () => {
@@ -269,8 +261,10 @@ test("a sign-up spins Create an account until the phone saved its passkey, then 
       asking: { kind: "signUp" },
     })
   }
-  for (const saved of [reach(asked, "opening"), reach(asked, "claiming")]) {
-    assert.deepEqual(show(READY, IDLE, { remembered: null, signUp: saved }), {
+  const saved = ["choosing", "adding", "opening", "claiming"] as const
+  for (const step of saved) {
+    const reached = reach(asked, step)
+    assert.deepEqual(show(READY, IDLE, { remembered: null, signUp: reached }), {
       mark: { kind: "tile" },
       notice: { kind: "creating" },
       ...SHUT,
@@ -391,10 +385,26 @@ test("a new account whose @tag still registers is offered alone, and never liste
 })
 
 test("the welcome's button spins for the sign-up first, then the passkey asked, then Face ID, then the launch's own ask", () => {
-  const remembered = [{ tag: TAG, credentialId: "id-maya" }]
+  const remembered = [
+    {
+      tag: TAG,
+      credentialId: "id-maya",
+      passkeys: [{ credentialId: "id-maya" }, { credentialId: "id-backup", backup: true as const }],
+    },
+  ]
   const cases: [Parameters<typeof askingOf>, ReturnType<typeof askingOf>][] = [
     [[IDLE, trying(OFFERED), remembered, "faceID", true], { kind: "signUp" }],
     [[ASKED_MAYA, OFFERED, remembered, "faceID", true], { kind: "account", tag: TAG }],
+    // The account's backup passkey, asked alone, spins the same account.
+    [
+      [asking(NOW, "id-backup"), undefined, remembered, undefined, false],
+      { kind: "account", tag: TAG },
+    ],
+    // The account's phone key, picked in Log in's sheet, spins the same account.
+    [
+      [{ ...ASKED_MAYA, phoneKey: true }, undefined, remembered, undefined, true],
+      { kind: "account", tag: TAG },
+    ],
     [[ASKED, undefined, remembered, undefined, true], { kind: "anyPasskey" }],
     // A passkey the phone no longer remembers is any passkey's.
     [[asking(NOW, "id-gone"), undefined, remembered, undefined, false], { kind: "anyPasskey" }],

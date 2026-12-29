@@ -11,14 +11,14 @@ const ICLOUD = "fbfc3007154e4ecc8c0b6e020557d7bd"
 export const FLAGS = 0x01 | 0x04 | 0x08 | 0x10
 const ATTESTED = 0x40
 
-/** A `none` attestation object holding `flags` and a key on `curve` (1 is P-256). */
-export function attestation({ flags = FLAGS | ATTESTED, curve = 1 } = {}): string {
+/** A `none` attestation object holding `flags`, a key on `curve` (1 is P-256) and `aaguid`'s id. */
+export function attestation({ flags = FLAGS | ATTESTED, curve = 1, aaguid = ICLOUD } = {}): string {
   // {1: 2, 3: -7, -1: curve, -2: x, -3: y}
   const cose = [0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, curve, 0x21, 0x58, 0x20, ...X]
   cose.push(0x22, 0x58, 0x20, ...Y)
   // rpIdHash, flags, counter, provider id, a one-byte credential id, the key.
   const authData = [...new Array<number>(32).fill(0), flags, 0, 0, 0, 0]
-  authData.push(...hexToBytes(ICLOUD), 0, 1, 0xaa, ...cose)
+  authData.push(...hexToBytes(aaguid.replaceAll("-", "")), 0, 1, 0xaa, ...cose)
   const text = (s: string) => [0x60 + s.length, ...new TextEncoder().encode(s)]
   const object = [0xa3, ...text("fmt"), ...text("none"), ...text("attStmt"), 0xa0]
   object.push(...text("authData"), 0x58, authData.length, ...authData)
@@ -33,12 +33,14 @@ export const registration = (over: Partial<PasskeyRegistration> = {}): PasskeyRe
   ...over,
 })
 
+/** A sign-in's authenticator data, holding `flags`. */
+export const authenticatorData = (flags: number): string =>
+  bytesToHex(new Uint8Array([...new Array<number>(32).fill(0), flags, 0, 0, 0, 1]))
+
 /** The new passkey's PRF, read when its creation gave none. */
 export const read: PasskeyAssertion = {
   credentialId: CREDENTIAL,
-  authenticatorData: bytesToHex(
-    new Uint8Array([...new Array<number>(32).fill(0), FLAGS, 0, 0, 0, 1]),
-  ),
+  authenticatorData: authenticatorData(FLAGS),
   clientDataJSON: "7b7d",
   signature: "30",
   attachment: "platform",

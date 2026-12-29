@@ -1,10 +1,9 @@
 import Constants from "expo-constants"
 import { StatusBar } from "expo-status-bar"
-import { useState, useSyncExternalStore } from "react"
+import { useState, useSyncExternalStore, type ComponentProps } from "react"
 import { Appearance, AppState, Linking, Platform, StyleSheet } from "react-native"
 import { GestureHandlerRootView } from "react-native-gesture-handler"
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context"
-import { setBackground } from "@obsidion/mobile-ds"
 import WalletEngine from "./modules/wallet-engine"
 import WalletLinks from "./modules/wallet-engine/links"
 import { createAppearance, type AppearanceChoice } from "./src/logic/appearance/appearance"
@@ -15,6 +14,7 @@ import {
 } from "./src/logic/appUpdate/appUpdate"
 import { startDemo, type DemoSession } from "./src/logic/demo/demoEntry"
 import { createEngineClient } from "./src/logic/engineClient/engineClient"
+import { featuresOf } from "./src/logic/features/features"
 import { createLinks } from "./src/logic/links/links"
 import { followClaims } from "./src/logic/links/claims"
 import { followOpenedLinks } from "./src/logic/links/opened"
@@ -32,11 +32,16 @@ import {
   workBar,
 } from "./src/logic/payment/workPace"
 import LiveActivityWidget from "./src/views/LiveActivityWidget/LiveActivityWidget"
+import { BlockedScreen } from "./src/views/BlockedScreen/BlockedScreen"
+import { CrashBoundary } from "./src/views/CrashBoundary/CrashBoundary"
 import { Root } from "./src/views/Root/Root"
-import { UpdateScreen } from "./src/views/UpdateScreen/UpdateScreen"
+
+// The features this build turns on, which `app.config.ts` sets for its variant. Nothing turns one on
+// at run time.
+const { multiPasskey, searchDock } = featuresOf(Constants.expoConfig?.extra)
 
 // One per app: the native module holds the one web view the wallet runs in.
-const engine = createEngineClient(WalletEngine)
+const engine = createEngineClient(WalletEngine, { multiPasskey })
 
 // The paylink or request link whose sheet shows, by the page's id. A link the phone opened the app
 // with comes in through `links.show`, as a scanned one does (src/logic/links/links.ts).
@@ -84,8 +89,8 @@ if (WalletEngine.describeWork) {
   })
 }
 
-// Wallet's ring on a proving payment, at this phone's pace in front, until the person leaves the
-// app during the step, when that pace no longer says how far it has come.
+// The payment notice's ring on a proving payment, at this phone's pace in front, until the person
+// leaves the app during the step, when that pace no longer says how far it has come.
 const paymentProgress = PROGRESS
   ? (payment: EnginePayment, now: number) =>
       timing.leftDuring(payment.since)
@@ -96,6 +101,15 @@ const paymentProgress = PROGRESS
 // Whether the phone shows that Live Activity, or that notification, which Settings' switch shows and
 // only the phone's settings change (src/logic/payment/showingWork.ts).
 const showingWork = followShowingWork(WalletEngine, AppState)
+
+// How often the phone checks for payments while the app is away, on platforms that implement it.
+const checkPace =
+  WalletEngine.checkEvery && WalletEngine.setCheckEvery
+    ? {
+        checkEvery: () => WalletEngine.checkEvery!(),
+        setCheckEvery: (minutes: number) => WalletEngine.setCheckEvery!(minutes),
+      }
+    : undefined
 
 // Wallet carries a claim once its passkey answered, as it does a send (src/logic/links/claims.ts).
 followClaims(engine.store("linkClaim"), engine.payment, links)
@@ -114,13 +128,10 @@ const sends = followSends(engine, {
   },
 })
 
-// The look Settings picked, shown before the first frame: the theme through React Native, which the
-// native module already gave the window at launch, and the background through the design system.
-// Storybook keeps the flat page that its story backgrounds are drawn for.
-function show({ theme, background }: AppearanceChoice) {
-  if (process.env.EXPO_PUBLIC_STORYBOOK_ENABLED === "true") return
+// The theme Settings picked, shown before the first frame through React Native, which the native
+// module already gave the window at launch.
+function show({ theme }: AppearanceChoice) {
   Appearance.setColorScheme(theme === "system" ? "auto" : theme)
-  setBackground(background)
 }
 const appearance = createAppearance(WalletEngine, show)
 const app = WalletEngine.appVersion()
@@ -143,12 +154,28 @@ AppState.addEventListener("change", (next) => {
   if (next === "active") void appUpdate.check()
 })
 const store = updateConfig?.stores[platform]
+/** Opens the build's page in its store. */
+const openStore = () => {
+  if (store) Linking.openURL(store).catch(() => {})
+}
 
 // The recorded answer holds its account's keys. Reading it inside this `__DEV__` test is what
 // keeps its text out of a release bundle.
 const recorded = __DEV__ ? process.env.EXPO_PUBLIC_TEST_PASSKEY : undefined
 const testPasskey = recordedPasskey(recorded)
 if (recorded && !testPasskey) console.warn("EXPO_PUBLIC_TEST_PASSKEY is not a passkey's answer")
+
+/**
+ * Root under the crash boundary: a screen that throws shows "This screen stopped working", whose
+ * Report goes through the wallet page, not the demo's.
+ */
+function GuardedRoot(props: ComponentProps<typeof Root>) {
+  return (
+    <CrashBoundary engine={engine}>
+      <Root {...props} />
+    </CrashBoundary>
+  )
+}
 
 function App() {
   /** The demo while it runs, in place of the wallet page and the phone's look. It keeps nothing. */
@@ -160,13 +187,9 @@ function App() {
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       {mustUpdate ? (
-        <UpdateScreen
-          onUpdate={() => {
-            if (store) Linking.openURL(store).catch(() => {})
-          }}
-        />
+        <BlockedScreen kind="update" onPress={openStore} />
       ) : (
-        <Root
+        <GuardedRoot
           // Each switch starts Root afresh, on the demo or on the wallet page.
           key={demo ? "demo" : "wallet"}
           engine={demo?.engine ?? engine}
@@ -175,10 +198,14 @@ function App() {
           sends={demo?.sends ?? sends}
           appearance={demo?.appearance ?? appearance}
           app={app}
+          multiPasskey={multiPasskey}
           testPasskey={testPasskey}
           askEarly={!left}
           showingWork={showingWork}
+          checkPace={demo ? undefined : checkPace}
           paymentProgress={paymentProgress}
+          searchDock={searchDock}
+          onUpdate={openStore}
           demo={{
             open: () => {
               // The demo serves no link: one the phone opens the app with waits for the wallet.

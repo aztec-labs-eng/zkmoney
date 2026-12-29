@@ -1,4 +1,5 @@
 import { Pressable, View } from "react-native"
+import { CornerBadge } from "./Disc"
 import { Icon, type IconName } from "./Icon"
 import { pressable } from "./pressable"
 import { type BadgeTone } from "./StatusBadge"
@@ -37,8 +38,6 @@ export interface ActivityRowProps {
   accessibilityLabel?: string
 }
 
-const BADGE: Record<keyof Palette["tone"], IconName> = { pending: "circle-notch", failed: "x-bold" }
-
 /** A transaction's outlined tile in a feed: its disc, who it was with, when, and the amount. */
 export function ActivityRow({
   counterparty,
@@ -52,21 +51,13 @@ export function ActivityRow({
   accessibilityLabel,
 }: ActivityRowProps) {
   const styles = useStyles()
-  const { color, tone: tones } = usePalette()
+  const { color } = usePalette()
   const badged = mark.tone === "pending" || mark.tone === "failed" ? mark.tone : undefined
   const top = (
     <>
       <View style={styles.mark}>
         <Icon name={mark.icon} size={size.rowGlyph} color={color.textPrimary} />
-        {badged && (
-          <View style={[styles.badge, { backgroundColor: tones[badged].fill }]}>
-            <Icon
-              name={mark.badge ?? BADGE[badged]}
-              size={size.badgeIcon}
-              color={tones[badged].glyph}
-            />
-          </View>
-        )}
+        {badged && <CornerBadge tone={badged} glyph={mark.badge} size={size.rowBadge} />}
       </View>
       <View style={styles.who}>
         <Text variant="label" numberOfLines={1}>
@@ -140,18 +131,6 @@ const useStyles = themedStyles(({ color, gradient }) => ({
     height: size.rowMark,
     borderRadius: radius.full,
     backgroundColor: color.tile,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  badge: {
-    position: "absolute",
-    right: -space[4],
-    bottom: -space[4],
-    width: size.rowBadge,
-    height: size.rowBadge,
-    borderRadius: radius.full,
-    borderWidth: 2,
-    borderColor: color.canvas,
     alignItems: "center",
     justifyContent: "center",
   },

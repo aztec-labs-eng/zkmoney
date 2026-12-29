@@ -6,14 +6,18 @@ import { WalletError } from "@obsidion/core/errors"
 import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { createContext, useContext } from "react"
+import { tabStash } from "../platform/storage/tabStash"
 import { sinceLoad } from "../platform/wallClock"
 import { afterAnimations } from "../ui/parts/afterAnimations"
+
+/** One wait the boot screen stands for. `label` replaces the line index.html paints. */
+export type BootHold = { inShell: boolean; covers: boolean; label?: string }
 
 export interface BootScreen {
   /** The app has drawn its first screen, so a screen standing in for it must go. */
   readonly firstScreen: ReadonlyStore<boolean>
   /** Keeps the boot screen up for `copy` until the returned call. */
-  hold(copy: { inShell: boolean; covers: boolean }): () => void
+  hold(copy: BootHold): () => void
 }
 
 const rootShowsText = () => {
@@ -25,9 +29,17 @@ const rootShowsText = () => {
 const SPLASH_MAX_WAIT_MS = 3_000
 
 export function createBootScreen(): BootScreen {
-  const mounted: { inShell: boolean; covers: boolean }[] = []
+  const mounted: BootHold[] = []
+  // The line index.html painted, read at the first hold.
+  let painted: string | undefined
   let shown = false
   const firstScreen = memoryStore(false)
+  // A log-out's reload says so until the signed-out page shows its first screen.
+  const showFirstScreen = () => {
+    firstScreen.set(true)
+    delete document.documentElement.dataset.loggingOut
+    tabStash.remove("webwallet.loggingOut")
+  }
   let watch: number | undefined
   let stopFade = () => {}
 
@@ -41,6 +53,11 @@ export function createBootScreen(): BootScreen {
     document.body.dataset.booting = full ? "full" : "shell"
     if (mounted.some((copy) => copy.covers)) document.body.dataset.bootCovers = ""
     else delete document.body.dataset.bootCovers
+    const label = document.getElementById("boot-splash-label")
+    if (label) {
+      painted ??= label.textContent ?? ""
+      label.textContent = [...mounted].reverse().find((copy) => copy.label)?.label ?? painted
+    }
   }
 
   /**
@@ -61,7 +78,7 @@ export function createBootScreen(): BootScreen {
         delete document.body.dataset.booting
         delete document.body.dataset.bootLeaving
       }
-      firstScreen.set(true)
+      showFirstScreen()
     })
     const look = () => {
       if (!rootShowsText() && sinceLoad() - since < SPLASH_MAX_WAIT_MS) {
@@ -69,7 +86,7 @@ export function createBootScreen(): BootScreen {
         return
       }
       shown = true
-      firstScreen.set(true)
+      showFirstScreen()
       document.body.dataset.bootLeaving = ""
       // The splash clears once its fade in index.html has ended.
       stopFade = afterAnimations(

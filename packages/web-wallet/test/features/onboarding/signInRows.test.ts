@@ -194,13 +194,11 @@ describe("the key choice", () => {
     expect(io.fire).toHaveBeenCalledWith("passkey_by_tag_lookup_resolved", { more_keys: true })
   })
 
-  it("a one-key tag offers no choice: Login pins the account's keys", async () => {
+  it("a one-key tag offers no choice: Login reads it and pins the account's keys", async () => {
     const { flow, io, lastEntry } = await open()
     io.lookup.mockResolvedValueOnce(resolved())
     await typeTag(flow, "alice")
     expect(flow.state.get().found?.keys).toBeUndefined()
-    flow.login()
-    await flush()
     expect(lastEntry().hints).toEqual(FOUND)
   })
 

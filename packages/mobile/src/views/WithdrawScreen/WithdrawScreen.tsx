@@ -1,6 +1,6 @@
-import type { EngineL1Wallet } from "@obsidion/mobile-engine/protocol"
+import type { EngineL1Wallet, WithdrawNetwork } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Pressable, StyleSheet, View } from "react-native"
 import {
   Button,
@@ -19,8 +19,11 @@ import {
 } from "@obsidion/mobile-ds"
 import { useEngineReply } from "../../hooks/useEngineReply"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
+import { sentences } from "../../logic/fill/fill"
 import { isEthAddress, shortAddress, l1WalletAt } from "../../logic/withdraw/withdraw"
+import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { useWithdrawNetworks } from "../WithdrawRoute/WithdrawRoute"
 import { copy } from "./WithdrawScreen.copy"
 
 interface Props {
@@ -28,17 +31,22 @@ interface Props {
   /** The wallets the account used, the most recent first. */
   l1Wallets: readonly EngineL1Wallet[]
   onBack(): void
-  /** Opens the pay sheet to the address. */
+  /** Opens the pay sheet to the address, where the person picks the network the funds land on. */
   onSend(address: string): void
   /** Opens a saved wallet's page. */
   onL1Wallet(address: string): void
 }
 
-/** Send to a wallet address: the Ethereum address a withdrawal pays. */
+/** Send to a wallet address: the address a withdrawal pays. */
 export function WithdrawScreen({ engine, l1Wallets, onBack, onSend, onL1Wallet }: Props) {
   const [text, setText] = useState("")
   /** The text came from Paste, so it is checked at once. */
   const [pasted, setPasted] = useState(false)
+  useEffect(() => {
+    void engine.request("withdrawOpened", null)
+  }, [engine])
+  // Read here, so the pay sheet's network drop-down has the list on its first frame.
+  useWithdrawNetworks(engine)
   const address = text.trim()
   const {
     value: quote,
@@ -53,6 +61,8 @@ export function WithdrawScreen({ engine, l1Wallets, onBack, onSend, onL1Wallet }
     (pasted || address.length >= 42 || !/^(0(x[0-9a-fA-F]*)?)?$/.test(address))
   // The warning shows unless the page confirms an earlier withdrawal there.
   const firstTime = !(quote?.valid && !quote.firstTime)
+  const recipientLabel = l1WalletAt(l1Wallets, address)?.name || shortAddress(address)
+  const freshAddress = quote?.valid && quote.firstTime && quote.unused
 
   return (
     <>
@@ -112,7 +122,12 @@ export function WithdrawScreen({ engine, l1Wallets, onBack, onSend, onL1Wallet }
           <View style={styles.about}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={copy.send}
+              accessibilityLabel={sentences(
+                copy.send,
+                recipientLabel,
+                copy.field,
+                freshAddress && copy.fresh,
+              )}
               disabled={!quote?.valid}
               onPress={() => onSend(address)}
               style={({ pressed }) => pressed && styles.pressed}
@@ -121,22 +136,28 @@ export function WithdrawScreen({ engine, l1Wallets, onBack, onSend, onL1Wallet }
                 <View style={styles.who}>
                   <Disc icon="wallet" tone="control" size={size.rowMark} />
                   <View>
-                    <Text variant="label">
-                      {l1WalletAt(l1Wallets, address)?.name ?? shortAddress(address)}
-                    </Text>
+                    <Text variant="label">{recipientLabel}</Text>
                     <Text variant="caption" tone="secondary">
-                      {copy.l1Wallet}
+                      {copy.field}
                     </Text>
                   </View>
                 </View>
-                <View style={styles.badge}>
+                <View style={styles.badges}>
                   <StatusBadge label={copy.private} tone="paid" icon="shield-check" />
+                  {freshAddress && <StatusBadge label={copy.fresh} tone="cancelled" />}
                 </View>
               </Card>
             </Pressable>
             {firstTime && <Notice compact icon="alert" tone="warn" title={copy.firstTime} />}
           </View>
-          {failure && <FailureMessage failure={failure} reports={engine.reports} onRetry={retry} />}
+          {failure && (
+            <FailureMessage
+              failure={failure}
+              reports={engine.reports}
+              words={copy.feeFailed[failure.unreachable ? "offline" : "other"]}
+              onRetry={retry}
+            />
+          )}
           {quote?.valid && (
             <View style={styles.foot}>
               <Button title={copy.send} onPress={() => onSend(address)} />
@@ -148,6 +169,9 @@ export function WithdrawScreen({ engine, l1Wallets, onBack, onSend, onL1Wallet }
   )
 }
 
+/** A network's name: Ethereum's when there is none. */
+export const networkName = (network?: WithdrawNetwork) => network?.name ?? chainsCopy.ethereum
+
 const styles = StyleSheet.create({
   // The design sets the list 8 points further from the field than the page's gap.
   l1Wallets: { gap: space[12], marginTop: space[8] },
@@ -155,7 +179,7 @@ const styles = StyleSheet.create({
   about: { gap: space[12] },
   card: { gap: space[16] },
   who: { flexDirection: "row", alignItems: "center", gap: space[12] },
-  badge: { alignSelf: "flex-start" },
+  badges: { flexDirection: "row", flexWrap: "wrap", gap: space[8] },
   pressed: { opacity: opacity.pressed },
   // The button sits at the foot of the page, as the redesign's do.
   foot: { flexGrow: 1, justifyContent: "flex-end" },

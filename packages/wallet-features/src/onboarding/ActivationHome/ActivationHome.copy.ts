@@ -2,14 +2,19 @@ export default {
   titles: {
     // Proposed copy, pending review: reworded from "Save your account".
     passkey: "Set up your account",
-    deposit: "Deposit funds",
+    deposit: "Add money",
   },
   // Proposed copy, pending review: reworded from "Save your account, then deposit, …".
-  tagPitch: "Set up your account, then deposit, to use private payments.",
+  tagPitch: "Set up your account and add money to start making private payments.",
   tagPitchOne: "Complete this step to use private payments.",
   passkeyPitch: "No password, syncs across your devices.",
   depositPitch: "Activate your account with a {amount} deposit.",
-  back: "Back",
+  logOut: "Log out",
+  /** The theme control names the theme it switches to. */
+  theme: {
+    light: "Switch to light theme",
+    dark: "Switch to dark theme",
+  },
   welcome: "Hi, you’re",
   tag: "@{tag}",
   stepOf: "Step {step} of {count}",
@@ -44,5 +49,5 @@ export default {
   activate: "Activate account",
   deposit: "Deposit {amount}",
   claimFree: "Claim for free",
-  makeDeposit: "Make my deposit {price}",
+  makeDeposit: "Deposit {price}",
 } as const

@@ -47,16 +47,16 @@ function packet(overrides: Partial<HandshakeInlinePacket> = {}): HandshakeInline
 function makeDeps(overrides: Partial<QRHandshakeScanDeps> = {}): {
   deps: QRHandshakeScanDeps
   decodeInline: ReturnType<typeof vi.fn>
-  addOrMergeContact: ReturnType<typeof vi.fn>
+  mergeContact: ReturnType<typeof vi.fn>
   sendConnectBack: ReturnType<typeof vi.fn>
 } {
   const decodeInline = vi.fn(() => packet())
-  const addOrMergeContact = vi.fn(async (entry) => entry)
+  const mergeContact = vi.fn(async (entry) => entry)
   const sendConnectBack = vi.fn(async () => ({ ok: true, messageId: "m1" }))
 
   const deps: QRHandshakeScanDeps = {
     decodeInline: decodeInline as unknown as QRHandshakeScanDeps["decodeInline"],
-    addOrMergeContact: addOrMergeContact as unknown as QRHandshakeScanDeps["addOrMergeContact"],
+    mergeContact: mergeContact as unknown as QRHandshakeScanDeps["mergeContact"],
     sendConnectBack: sendConnectBack as unknown as QRHandshakeScanDeps["sendConnectBack"],
     connectBackVersion: CONNECT_BACK_VERSION,
     ownXmtpHandle: "0xME0000000000000000000000000000000000aaaa",
@@ -64,7 +64,7 @@ function makeDeps(overrides: Partial<QRHandshakeScanDeps> = {}): {
     log: () => {},
     ...overrides,
   }
-  return { deps, decodeInline, addOrMergeContact, sendConnectBack }
+  return { deps, decodeInline, mergeContact, sendConnectBack }
 }
 
 // `sendConnectBack` is fire-and-forget (kicked off with `void` inside the
@@ -73,7 +73,7 @@ const flush = () => new Promise((r) => setTimeout(r, 0))
 
 describe("runQRHandshakeScan (serverless scanner flow)", () => {
   it("happy: scan → decode packet → add sharer → exactly one connect-back with the UUID → navigate", async () => {
-    const { deps, decodeInline, addOrMergeContact, sendConnectBack } = makeDeps()
+    const { deps, decodeInline, mergeContact, sendConnectBack } = makeDeps()
 
     const result = await runQRHandshakeScan(CONNECT_LINK, deps)
     await flush()
@@ -82,8 +82,8 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     expect(decodeInline).toHaveBeenCalledTimes(1)
     expect(decodeInline).toHaveBeenCalledWith(PKT)
 
-    expect(addOrMergeContact).toHaveBeenCalledTimes(1)
-    expect(addOrMergeContact).toHaveBeenCalledWith(
+    expect(mergeContact).toHaveBeenCalledTimes(1)
+    expect(mergeContact).toHaveBeenCalledWith(
       expect.objectContaining({
         name: "alice",
         tag: "alice",
@@ -130,13 +130,13 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
       l2Address: SHARER_L2,
       xmtpAddress: SHARER_XMTP,
     }))
-    const { deps, addOrMergeContact, sendConnectBack } = makeDeps({ verifyTag })
+    const { deps, mergeContact, sendConnectBack } = makeDeps({ verifyTag })
 
     const result = await runQRHandshakeScan(CONNECT_LINK, deps)
     await flush()
 
     expect(verifyTag).toHaveBeenCalledWith("alice")
-    expect(addOrMergeContact).toHaveBeenCalledWith(
+    expect(mergeContact).toHaveBeenCalledWith(
       expect.objectContaining({ tag: "alice", verified: true }),
     )
     expect(sendConnectBack).toHaveBeenCalledTimes(1)
@@ -149,7 +149,7 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
       l2Address: SHARER_L2,
       xmtpAddress: SHARER_XMTP,
     }))
-    const { deps, addOrMergeContact, sendConnectBack } = makeDeps({
+    const { deps, mergeContact, sendConnectBack } = makeDeps({
       decodeInline: (() =>
         packet({ l2Address: undefined })) as unknown as QRHandshakeScanDeps["decodeInline"],
       verifyTag,
@@ -158,7 +158,7 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     const result = await runQRHandshakeScan(CONNECT_LINK, deps)
     await flush()
 
-    expect(addOrMergeContact).toHaveBeenCalledWith(
+    expect(mergeContact).toHaveBeenCalledWith(
       expect.objectContaining({
         name: "alice",
         tag: "alice",
@@ -177,13 +177,13 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
       l2Address: "0xNOTTHESHARER",
       xmtpAddress: SHARER_XMTP,
     }))
-    const { deps, addOrMergeContact, sendConnectBack } = makeDeps({ verifyTag })
+    const { deps, mergeContact, sendConnectBack } = makeDeps({ verifyTag })
 
     const result = await runQRHandshakeScan(CONNECT_LINK, deps)
     await flush()
 
     expect(result).toEqual({ kind: "error", code: "connect.tagMismatch" })
-    expect(addOrMergeContact).not.toHaveBeenCalled()
+    expect(mergeContact).not.toHaveBeenCalled()
     expect(sendConnectBack).not.toHaveBeenCalled()
   })
 
@@ -193,25 +193,25 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
       l2Address: SHARER_L2,
       xmtpAddress: "0ximposter",
     }))
-    const { deps, addOrMergeContact, sendConnectBack } = makeDeps({ verifyTag })
+    const { deps, mergeContact, sendConnectBack } = makeDeps({ verifyTag })
 
     const result = await runQRHandshakeScan(CONNECT_LINK, deps)
     await flush()
 
     expect(result).toEqual({ kind: "error", code: "connect.tagMismatch" })
-    expect(addOrMergeContact).not.toHaveBeenCalled()
+    expect(mergeContact).not.toHaveBeenCalled()
     expect(sendConnectBack).not.toHaveBeenCalled()
   })
 
   it("registry: tag NOT registered (non-discoverable) → add verified:false, connect-back sent", async () => {
     const verifyTag = vi.fn(async () => ({ status: "notFound" as const }))
-    const { deps, addOrMergeContact, sendConnectBack } = makeDeps({ verifyTag })
+    const { deps, mergeContact, sendConnectBack } = makeDeps({ verifyTag })
 
     const result = await runQRHandshakeScan(CONNECT_LINK, deps)
     await flush()
 
     expect(verifyTag).toHaveBeenCalledWith("alice")
-    expect(addOrMergeContact).toHaveBeenCalledWith(expect.objectContaining({ verified: false }))
+    expect(mergeContact).toHaveBeenCalledWith(expect.objectContaining({ verified: false }))
     expect(sendConnectBack).toHaveBeenCalledTimes(1)
     expect(result.kind).toBe("handshake")
   })
@@ -220,7 +220,7 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     const verifyTag = vi.fn(async () => {
       throw new Error("L1 RPC failed (503)")
     })
-    const { deps, addOrMergeContact, sendConnectBack } = makeDeps({ verifyTag })
+    const { deps, mergeContact, sendConnectBack } = makeDeps({ verifyTag })
 
     const result = await runQRHandshakeScan(CONNECT_LINK, deps)
     await flush()
@@ -230,12 +230,12 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
       code: "connect.unchecked",
       detail: expect.stringContaining("503"),
     })
-    expect(addOrMergeContact).not.toHaveBeenCalled()
+    expect(mergeContact).not.toHaveBeenCalled()
     expect(sendConnectBack).not.toHaveBeenCalled()
   })
 
   it("registry: tag's record on another rollup → rejected, NO add, NO connect-back", async () => {
-    const { deps, addOrMergeContact, sendConnectBack } = makeDeps({
+    const { deps, mergeContact, sendConnectBack } = makeDeps({
       verifyTag: async () => ({ status: "staleRollup" }),
     })
 
@@ -243,7 +243,7 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     await flush()
 
     expect(result).toEqual({ kind: "error", code: "connect.tagMismatch" })
-    expect(addOrMergeContact).not.toHaveBeenCalled()
+    expect(mergeContact).not.toHaveBeenCalled()
     expect(sendConnectBack).not.toHaveBeenCalled()
   })
 
@@ -253,7 +253,7 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
       l2Address: SHARER_L2,
       xmtpAddress: SHARER_XMTP,
     }))
-    const { deps, addOrMergeContact, sendConnectBack } = makeDeps({
+    const { deps, mergeContact, sendConnectBack } = makeDeps({
       verifyTag,
       decodeInline: (() =>
         packet({ tag: undefined })) as unknown as QRHandshakeScanDeps["decodeInline"],
@@ -264,7 +264,7 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
 
     // No registry integrity guard for a tag-less packet — accepted, documented.
     expect(verifyTag).not.toHaveBeenCalled()
-    expect(addOrMergeContact).toHaveBeenCalledWith(expect.objectContaining({ verified: false }))
+    expect(mergeContact).toHaveBeenCalledWith(expect.objectContaining({ verified: false }))
     expect(sendConnectBack).toHaveBeenCalledTimes(1)
     expect(result.kind).toBe("handshake")
   })
@@ -286,15 +286,15 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
 
   it("edge: sharer already a contact → no-op add, connect-back still sent", async () => {
     const existing = buildScannedContact(packet())!
-    const addOrMergeContact = vi.fn(async () => existing)
+    const mergeContact = vi.fn(async () => existing)
     const { deps, sendConnectBack } = makeDeps({
-      addOrMergeContact: addOrMergeContact as unknown as QRHandshakeScanDeps["addOrMergeContact"],
+      mergeContact: mergeContact as unknown as QRHandshakeScanDeps["mergeContact"],
     })
 
     const result = await runQRHandshakeScan(CONNECT_LINK, deps)
     await flush()
 
-    expect(addOrMergeContact).toHaveBeenCalledTimes(1)
+    expect(mergeContact).toHaveBeenCalledTimes(1)
     expect(sendConnectBack).toHaveBeenCalledTimes(1)
     expect(result.kind).toBe("handshake")
   })
@@ -306,7 +306,7 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     "conflict: the stored row that matched has %s → conflict, no connect-back",
     async (_, existing) => {
       const { deps, sendConnectBack } = makeDeps({
-        addOrMergeContact: (async () => existing) as QRHandshakeScanDeps["addOrMergeContact"],
+        mergeContact: (async () => existing) as QRHandshakeScanDeps["mergeContact"],
       })
 
       const result = await runQRHandshakeScan(CONNECT_LINK, deps)
@@ -318,7 +318,7 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
   )
 
   it("edge: self-scan (own xmtp handle) → ignored (no add, no connect-back)", async () => {
-    const { deps, addOrMergeContact, sendConnectBack } = makeDeps({
+    const { deps, mergeContact, sendConnectBack } = makeDeps({
       decodeInline: (() =>
         packet({
           xmtpHandle: "0xME0000000000000000000000000000000000AAAA",
@@ -329,12 +329,12 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     await flush()
 
     expect(result.kind).toBe("self-scan")
-    expect(addOrMergeContact).not.toHaveBeenCalled()
+    expect(mergeContact).not.toHaveBeenCalled()
     expect(sendConnectBack).not.toHaveBeenCalled()
   })
 
   it("edge: self-scan (own L2 address) → ignored", async () => {
-    const { deps, addOrMergeContact, sendConnectBack } = makeDeps({
+    const { deps, mergeContact, sendConnectBack } = makeDeps({
       decodeInline: (() =>
         packet({
           xmtpHandle: SHARER_XMTP,
@@ -346,7 +346,7 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     await flush()
 
     expect(result.kind).toBe("self-scan")
-    expect(addOrMergeContact).not.toHaveBeenCalled()
+    expect(mergeContact).not.toHaveBeenCalled()
     expect(sendConnectBack).not.toHaveBeenCalled()
   })
 
@@ -354,7 +354,7 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     const decodeInline = vi.fn(() => {
       throw new WalletError("connect.invalid", "Invalid handshake packet")
     })
-    const { deps, addOrMergeContact, sendConnectBack } = makeDeps({
+    const { deps, mergeContact, sendConnectBack } = makeDeps({
       decodeInline: decodeInline as unknown as QRHandshakeScanDeps["decodeInline"],
     })
 
@@ -362,12 +362,12 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     await flush()
 
     expect(result).toEqual({ kind: "error", code: "connect.invalid" })
-    expect(addOrMergeContact).not.toHaveBeenCalled()
+    expect(mergeContact).not.toHaveBeenCalled()
     expect(sendConnectBack).not.toHaveBeenCalled()
   })
 
   it("error: an unsupported kind (future privacy) → Invalid QR, no add, no connect-back", async () => {
-    const { deps, addOrMergeContact, sendConnectBack } = makeDeps({
+    const { deps, mergeContact, sendConnectBack } = makeDeps({
       // A kind the codec might one day emit but the scanner doesn't yet handle.
       decodeInline: (() =>
         packet({
@@ -379,12 +379,12 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     await flush()
 
     expect(result).toEqual({ kind: "error", code: "connect.invalid" })
-    expect(addOrMergeContact).not.toHaveBeenCalled()
+    expect(mergeContact).not.toHaveBeenCalled()
     expect(sendConnectBack).not.toHaveBeenCalled()
   })
 
   it("error: unknown connect version → rejected as Invalid QR, no add, no connect-back (R2/R11)", async () => {
-    const { deps, addOrMergeContact, sendConnectBack } = makeDeps({
+    const { deps, mergeContact, sendConnectBack } = makeDeps({
       decodeInline: (() =>
         packet({ version: "9.9:testnet" })) as unknown as QRHandshakeScanDeps["decodeInline"],
     })
@@ -393,13 +393,13 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     await flush()
 
     expect(result).toEqual({ kind: "error", code: "connect.invalid" })
-    expect(addOrMergeContact).not.toHaveBeenCalled()
+    expect(mergeContact).not.toHaveBeenCalled()
     expect(sendConnectBack).not.toHaveBeenCalled()
   })
 
   it("error: a failed contact-book write → its own code, not Invalid QR, and no connect-back", async () => {
     const { deps, sendConnectBack } = makeDeps({
-      addOrMergeContact: async () => {
+      mergeContact: async () => {
         throw new Error("contact book closed")
       },
     })
@@ -412,13 +412,13 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
   })
 
   it("fallback: a bare-tag link is NOT a connect → falls back to the legacy openTag path (no decode)", async () => {
-    const { deps, decodeInline, addOrMergeContact, sendConnectBack } = makeDeps()
+    const { deps, decodeInline, mergeContact, sendConnectBack } = makeDeps()
 
     const result = await runQRHandshakeScan(BARE_TAG_LINK, deps)
     await flush()
 
     expect(decodeInline).not.toHaveBeenCalled()
-    expect(addOrMergeContact).not.toHaveBeenCalled()
+    expect(mergeContact).not.toHaveBeenCalled()
     expect(sendConnectBack).not.toHaveBeenCalled()
     expect(result).toEqual({ kind: "not-a-connect", bareTag: "bob" })
   })
@@ -454,7 +454,7 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
   })
 
   it("tag-less packet without L2: stores a pending handshake row, no tag", async () => {
-    const { deps, addOrMergeContact } = makeDeps({
+    const { deps, mergeContact } = makeDeps({
       decodeInline: (() =>
         packet({
           l2Address: undefined,
@@ -465,7 +465,7 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     const result = await runQRHandshakeScan(CONNECT_LINK, deps)
     await flush()
 
-    expect(addOrMergeContact).toHaveBeenCalledWith(
+    expect(mergeContact).toHaveBeenCalledWith(
       expect.objectContaining({
         name: SHARER_XMTP,
         address: SHARER_XMTP,
@@ -518,7 +518,7 @@ describe("runQRHandshakeScan over the contact book: a sender the wallet added fr
   it("is approved by scanning their QR", async () => {
     const contacts = store()
     await contacts.addEntry({ name: "alice", tag: "alice", address: SHARER_L2, autoAdded: true })
-    const { deps } = makeDeps({ addOrMergeContact: (entry) => contacts.addOrMergeContact(entry) })
+    const { deps } = makeDeps({ mergeContact: (entry) => contacts.mergeContact(entry) })
     expect((await runQRHandshakeScan(CONNECT_LINK, deps)).kind).toBe("handshake")
     expect(await book(contacts)).toEqual([{ name: "alice", tag: "alice", address: SHARER_L2 }])
   })
@@ -534,7 +534,7 @@ describe("runQRHandshakeScan over the contact book: a sender the wallet added fr
       await contacts.addEntry(fromTransfer)
       const { deps, sendConnectBack } = makeDeps({
         verifyTag: async () => record,
-        addOrMergeContact: (entry) => contacts.addOrMergeContact(entry),
+        mergeContact: (entry) => contacts.mergeContact(entry),
       })
       expect(await runQRHandshakeScan(CONNECT_LINK, deps)).toEqual({
         kind: "conflict",

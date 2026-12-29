@@ -2,7 +2,7 @@ export default {
   // The note makes no unlinkability claim: during the offer the account service keeps the old
   // address with the account.
   signNote:
-    "You'll sign a message to prove the wallet is yours, no gas, no transaction, and we can never move your funds.",
+    "You'll sign a message to prove the wallet is yours. It costs no network fee, sends nothing, and we can never move your money.",
   close: "Close",
   confirmed: {
     claimTag: "Claim @{tag} for free",

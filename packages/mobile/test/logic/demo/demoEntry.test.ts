@@ -25,11 +25,11 @@ import { isDemoLink } from "../../../src/logic/demo/demoState.ts"
 import type { WalletState } from "../../../src/logic/engineClient/engineClient.ts"
 
 const VIEWS = resolve(dirname(fileURLToPath(import.meta.url)), "../../../src/views")
-const LOOK: AppearanceChoice = { theme: "light", background: "fine" }
+const LOOK: AppearanceChoice = { theme: "light" }
 
 /** The page's state with nobody signed in. */
 const SIGNED_OUT: WalletState = {
-  protocol: 48,
+  protocol: 58,
   build: "test",
   network: "staging",
   wallet: "ready",
@@ -167,8 +167,13 @@ test("one constant picks the entry: a hold of 2 seconds on the way in's title", 
   assert.match(hold, /DEMO_ENTRY\.kind !== "hold"/)
   // The phone taps once when the hold registers, before the finger lifts.
   assert.match(hold, /onLongPress=\{\(\) => \{\s*held\.current = true\s*haptic\("held"\)/)
-  // The welcome's title and each sheet's head hold, and each shows the link in the hold's place.
-  const titled = [join("WayInSheet", "WayInSheet.tsx"), join("WelcomeScreen", "WelcomeScreen.tsx")]
+  // The welcome's title, each sheet's head and the blocked screen's title hold, and each shows the
+  // link in the hold's place.
+  const titled = [
+    join("BlockedScreen", "BlockedScreen.tsx"),
+    join("WayInSheet", "WayInSheet.tsx"),
+    join("WelcomeScreen", "WelcomeScreen.tsx"),
+  ]
   for (const path of titled) {
     assert.match(files.get(path)!, /<DemoHold onDemo=\{onDemo\}>/, path)
     assert.match(files.get(path)!, /DEMO_ENTRY\.kind === "link"/, path)
@@ -229,9 +234,9 @@ test("the demo's look starts as the phone's, and changes in memory alone", () =>
   )
   const shown: AppearanceChoice[] = []
   const { appearance } = startDemo(phone.get(), (choice) => void shown.push(choice))
-  appearance.set({ theme: "dark", background: "flat" })
-  assert.deepEqual(appearance.get(), { theme: "dark", background: "flat" })
-  assert.deepEqual(shown, [LOOK, { theme: "dark", background: "flat" }])
+  appearance.set({ theme: "dark" })
+  assert.deepEqual(appearance.get(), { theme: "dark" })
+  assert.deepEqual(shown, [LOOK, { theme: "dark" }])
   assert.deepEqual(phone.get(), LOOK)
   assert.deepEqual(writes, [])
 })

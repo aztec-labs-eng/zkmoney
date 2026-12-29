@@ -8,7 +8,7 @@
  * it until a later read shows it is gone. The memory lives for the session.
  */
 import { bestEffort } from "@obsidion/core/errors"
-import { parseUnits, type Address } from "viem"
+import type { Address } from "viem"
 import type { SipaPortalTerms } from "@obsidion/sdk"
 import type { RecordSet } from "../engine/store/persistentStore"
 import { isUnfundedSipaDeposit, type SipaDeposit } from "../engine/deposits/sipaDeposits"
@@ -53,7 +53,7 @@ export type SipaSweepSubject = Pick<
   | "l1ChainId"
   | "origin"
   | "phase"
-  | "amount"
+  | "amountAtomic"
   | "sweepTxHash"
   | "inboxIndex"
   | "netAmount"
@@ -114,16 +114,12 @@ function beforeSweep(record: SipaDeposit): boolean {
 
 /** Whether `a` holds at least `b`'s funding. Undecidable across tokens or without decimals. */
 function holdsAtLeast(
-  a: Pick<SipaSweepSubject, "amount" | "tokenAddress" | "tokenDecimals">,
-  b: Pick<SipaSweepSubject, "amount" | "tokenAddress" | "tokenDecimals">,
+  a: Pick<SipaSweepSubject, "amountAtomic" | "tokenAddress" | "tokenDecimals">,
+  b: Pick<SipaSweepSubject, "amountAtomic" | "tokenAddress" | "tokenDecimals">,
 ): boolean {
   if (a.tokenDecimals === undefined || b.tokenDecimals === undefined) return false
   if (a.tokenAddress?.toLowerCase() !== b.tokenAddress?.toLowerCase()) return false
-  try {
-    return parseUnits(a.amount, a.tokenDecimals) >= parseUnits(b.amount, b.tokenDecimals)
-  } catch {
-    return false
-  }
+  return BigInt(a.amountAtomic) >= BigInt(b.amountAtomic)
 }
 
 /**
@@ -133,13 +129,13 @@ function holdsAtLeast(
  */
 function withLiveFunding(stored: SipaDeposit, live: LiveFunding): SipaSweepSubject {
   const read = {
-    amount: live.amount,
+    amountAtomic: live.amountAtomic,
     tokenAddress: live.tokenAddress ?? stored.tokenAddress,
     tokenDecimals: live.tokenDecimals ?? stored.tokenDecimals,
   }
   const funding = holdsAtLeast(stored, read)
     ? {
-        amount: stored.amount,
+        amountAtomic: stored.amountAtomic,
         tokenAddress: stored.tokenAddress,
         tokenDecimals: stored.tokenDecimals,
       }

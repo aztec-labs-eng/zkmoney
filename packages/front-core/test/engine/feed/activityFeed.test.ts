@@ -7,6 +7,7 @@ import {
   nonContactInbox,
   selectActivity,
   selectHome,
+  selectRequestRows,
   selectRequests,
 } from "../../../src/engine/feed/activityFeed"
 import { createBridgeIns } from "../../../src/engine/deposits/bridgeIns"
@@ -196,7 +197,7 @@ describe("selectFeed", () => {
     const empty = deposit({
       sipaAddress: addr("04"),
       phase: "broadcast",
-      amount: "0",
+      amountAtomic: "0",
       netAmount: undefined,
     })
     const feed = feedOf({
@@ -230,7 +231,7 @@ describe("selectFeed", () => {
     const arrival = deposit({
       sipaAddress: addr("0a"),
       phase: "broadcast",
-      amount: "0",
+      amountAtomic: "0",
       netAmount: undefined,
       startTime: NOW - 9 * HOUR,
     })
@@ -371,7 +372,7 @@ describe("selectFeed", () => {
       status,
       startTime: NOW - HOUR,
     })
-    const unfunded = deposit({ phase: "broadcast", amount: "0", netAmount: undefined })
+    const unfunded = deposit({ phase: "broadcast", amountAtomic: "0", netAmount: undefined })
 
     it("lists a bridge-in while it bridges, and once it comes back", () => {
       const [pending] = feedOf({ bridgeIns: [bridged("pending")] }).items
@@ -582,9 +583,16 @@ describe("selectFeed", () => {
     expect(ids({ account })).toEqual(["0xmove", "0xpaid"])
   })
 
-  it("holds the skeleton while a chain scan rebuilds history", () => {
-    expect(feedOf({ catchingUp: true }).hydrated).toBe(false)
+  it("holds the skeleton while the boot sync replays history", () => {
+    expect(feedOf({ syncing: true }).hydrated).toBe(false)
     expect(feedOf().hydrated).toBe(true)
+  })
+
+  it("waits for the saved records only before the account is activated", () => {
+    expect(feedOf({ syncing: true }, { activating: true }).hydrated).toBe(true)
+    expect(feedOf({ syncing: true, bridgeInsHydrated: false }, { activating: true }).hydrated).toBe(
+      false,
+    )
   })
 })
 
@@ -606,13 +614,30 @@ describe("selectors over the feed", () => {
     expect(selectActivity(feed.items, "Pending").map((i) => i.id)).toEqual(["req", "mine"])
   })
 
-  it("splits Requests into what the user asked and what they owe, counting the inbox", () => {
-    const boxes = selectRequests(feed, 2)
-    expect([kinds(boxes.sent), kinds(boxes.received), boxes.receivedCount]).toEqual([
-      ["request:mine"],
-      ["request:req"],
-      3,
-    ])
+  it("splits Requests into what the user asked and what they owe", () => {
+    const boxes = selectRequests(feed)
+    expect([kinds(boxes.sent), kinds(boxes.received)]).toEqual([["request:mine"], ["request:req"]])
+  })
+
+  it("keeps a request cancelled 3s ago in its place on Requests, leaving, and drops it after", () => {
+    const cancelled = request({
+      id: "gone",
+      direction: "outgoing",
+      status: "cancelled",
+      cancelledAt: NOW - 1000,
+      createdAt: NOW - HOUR,
+    })
+    const withCancel = feedOf({
+      requests: [request(), request({ id: "mine", direction: "outgoing" }), cancelled],
+    })
+    expect(withCancel.items.map((i) => i.id)).not.toContain("gone")
+    expect(selectRequests(withCancel).sent.map((i) => i.id)).toEqual(["mine"])
+    const rows = selectRequestRows(withCancel, NOW)
+    expect(rows.sent.map((i) => i.id)).toEqual(["gone", "mine"])
+    expect([...rows.leaving]).toEqual(["gone"])
+    const later = selectRequestRows(withCancel, NOW + 2000)
+    expect(later.sent.map((i) => i.id)).toEqual(["mine"])
+    expect(later.leaving.size).toBe(0)
   })
 })
 
@@ -622,6 +647,7 @@ describe("nonContactInbox", () => {
       request({ id: "old", contactTag: "mina", createdAt: NOW - 3 * HOUR }),
       request({ id: "new", contactTag: "mina", createdAt: NOW - HOUR }),
       request({ id: "contact", contactTag: "ADA" }),
+      request({ id: "padded", contactTag: "  ada" }),
       request({ id: "auto", contactTag: "bo" }),
       request({ id: "mine", contactTag: "mina", direction: "outgoing" }),
       request({ id: "paid", contactTag: "mina", status: "fulfilled" }),

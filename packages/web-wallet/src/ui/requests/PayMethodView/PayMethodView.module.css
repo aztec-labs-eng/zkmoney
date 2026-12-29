@@ -1,12 +1,5 @@
-/* A detail's value with its copy button beside it. */
-.value {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  overflow-wrap: anywhere;
-}
-
-.copy {
+/* A detail's copy button, at its row's end. */
+:global(.zkm-btn-reset).copy {
   display: inline-flex;
   flex: none;
   padding: 4px;

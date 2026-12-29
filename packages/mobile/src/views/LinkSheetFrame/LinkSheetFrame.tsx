@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import { StyleSheet, View } from "react-native"
 import { Disc, NoteLine, Sheet, SheetHead, size, space } from "@obsidion/mobile-ds"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
+import type { LogInChoice } from "../../logic/passkeyChoice/passkeyChoice"
 import { fill } from "../../logic/fill/fill"
 import type { ShownLink } from "../../logic/links/links"
 import type { LinkSplit } from "@obsidion/mobile-engine/protocol"
@@ -17,6 +18,8 @@ export interface LinkSheetProps {
   remembered?: string
   /** A sign-in runs. */
   signingIn: boolean
+  /** The remembered account's keys, once Log in found several, for the person to pick one. */
+  choices: readonly LogInChoice[] | undefined
   onLogIn(): void
   /**
    * Creates an account from the paylink, which pays for its @tag as `offer` says, with the `split`
@@ -25,10 +28,12 @@ export interface LinkSheetProps {
   onSignUp?(offer: LinkSignUpOffer, split?: LinkSplit, chosenSplit?: LinkSplit): void
   /** Step three of the sign-up this paylink paid for. */
   review?: LinkReview
+  /** Asks the phone for that passkey alone, or for the account's phone key with `phoneKey`. */
+  onChoose(credentialId: string, phoneKey?: true): void
   onClose(): void
 }
 
-interface Props {
+interface ContentProps {
   /** The amount, or the sheet's own title until the page has read one. */
   title: string
   /** Who the money comes from or goes to. */
@@ -41,12 +46,13 @@ interface Props {
 }
 
 /**
- * A paylink's or a request link's sheet: the amount, who, the link's mark and the note, over its
- * step. Only its close button closes it: a stray tap beside it while the link loads keeps it.
+ * What a link's sheet shows inside its `Sheet`: the amount, who, the link's mark and the note, over
+ * its step. Only its close button closes it: a stray tap beside it while the link loads keeps it. The
+ * claim sheet swaps it for the claim's outcome inside the same `Sheet`.
  */
-export function LinkSheetFrame({ title, subtitle, note, onClose, children }: Props) {
+export function LinkSheetContent({ title, subtitle, note, onClose, children }: ContentProps) {
   return (
-    <Sheet>
+    <>
       <SheetHead
         title={title}
         subtitle={subtitle}
@@ -55,6 +61,15 @@ export function LinkSheetFrame({ title, subtitle, note, onClose, children }: Pro
       />
       {note && <NoteLine icon="chat-bubble" label={fill(copy.note, { note })} spoken={note} tile />}
       <View style={styles.body}>{children}</View>
+    </>
+  )
+}
+
+/** A request link's sheet: the amount, who, the link's mark and the note, over its step. */
+export function LinkSheetFrame(content: ContentProps) {
+  return (
+    <Sheet>
+      <LinkSheetContent {...content} />
     </Sheet>
   )
 }

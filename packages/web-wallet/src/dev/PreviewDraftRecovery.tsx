@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { errorMessage } from "../errors/catalog"
 import { reloadPage } from "../platform/storage/pageExit"
 import { clearConfigDraft, hasConfigDraft } from "./configDraft"
 import copy from "./PreviewDraftRecovery.copy"
@@ -12,7 +13,8 @@ export function PreviewDraftRecovery() {
       clearConfigDraft("profile")
       await reloadPage()
     } catch (cause) {
-      setError((cause as Error).message)
+      console.warn("[config-draft]", cause)
+      setError(errorMessage(cause))
     }
   }
 

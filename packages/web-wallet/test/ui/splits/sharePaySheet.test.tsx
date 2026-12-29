@@ -14,6 +14,7 @@ import {
   type Transaction,
 } from "@obsidion/front-core"
 import { linkShare } from "@obsidion/wallet-features/flows/splits/splitLanding"
+import sheetCopy from "@obsidion/wallet-features/splits/SharePaySheet/SharePaySheet.copy"
 import { balancesOf } from "../../support/balances"
 import { testContacts } from "../../support/contacts"
 import { closeTestSession, pageRoot } from "../../support/page"
@@ -64,13 +65,19 @@ afterEach(async () => {
 })
 
 /** Opens the sheet in a session whose two sources of sends read as given. */
-async function open(sources: {
-  paying?: RecordSet<Transaction>
-  transfers?: RecordSet<Transaction>
-}) {
+async function open(
+  sources: {
+    paying?: RecordSet<Transaction>
+    transfers?: RecordSet<Transaction>
+  },
+  {
+    main = 100n * DOLLAR,
+    onAddMoney,
+  }: { main?: bigint; onAddMoney?: (atomic: bigint) => void } = {},
+) {
   const session: Session = openTestSession({
     contacts,
-    balances: balancesOf({ main: 100n * DOLLAR, readThisSession: true, known: true }),
+    balances: balancesOf({ main, readThisSession: true, known: true }),
   })
   Object.defineProperty(session, "reads", {
     configurable: true,
@@ -83,7 +90,7 @@ async function open(sources: {
   await act(async () =>
     root.render(
       <MemoryRouter>
-        <SharePaySheet linkShare={SHARE} onClose={() => {}} />
+        <SharePaySheet linkShare={SHARE} onClose={() => {}} {...(onAddMoney && { onAddMoney })} />
       </MemoryRouter>,
     ),
   )
@@ -92,7 +99,7 @@ async function open(sources: {
 
 /** Whether the sheet still checks the share, which keeps Pay off: the balance line is busy. */
 const checking = () =>
-  document.querySelector(".ww-pay__form [aria-busy]")?.getAttribute("aria-busy")
+  document.querySelector(".zkm-focus-sheet [aria-busy]")?.getAttribute("aria-busy")
 
 it.each([
   { failed: "neither", sources: {}, known: true },
@@ -125,3 +132,16 @@ it.each([
     expect(!!document.querySelector(".ww-pay__notice")).toBe(notice)
   },
 )
+
+it("offers Add money for the share in place of Pay while the balance is short of it", async () => {
+  const added: bigint[] = []
+  await open({}, { main: DOLLAR, onAddMoney: (atomic) => added.push(atomic) })
+  const buttons = Array.from(
+    document.querySelectorAll<HTMLButtonElement>(".zkm-focus-sheet__actions button"),
+  )
+  const add = buttons.find((b) => b.textContent === sheetCopy.addMoney)
+  expect(add?.disabled).toBe(false)
+  expect(document.querySelector(".ww-pay__error")).toBeNull()
+  await act(async () => add!.click())
+  expect(added).toEqual([5n * DOLLAR])
+})

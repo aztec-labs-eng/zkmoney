@@ -1,0 +1,225 @@
+/* The Wrapped player (Paper Pi5). Its sheet outranks the shared modal's rules: five classes to their
+   four. */
+.sheet {
+  /* The ink a story player sits on, in every theme. */
+  --wrapped-ink: #1d1e21;
+}
+
+/* On a desktop, Add money's dialog narrowed to the 9:16 video (iJMV). */
+:global(.ww-modal.ww-modal.ww-modal).sheet.sheet {
+  display: flex;
+  flex-direction: column;
+  width: min(358px, calc(100vw - 32px));
+  max-height: calc(100dvh - 2 * var(--space-24));
+  padding: 0;
+  overflow: hidden auto;
+  border: 1px solid var(--border-hairline);
+  border-radius: 24px;
+}
+:global(.ww-modal.ww-modal.ww-modal).sheet.sheet > .head {
+  flex: none;
+  margin: 0;
+  padding: var(--space-16) var(--space-16) var(--space-16) var(--space-24);
+  border-bottom: 1px solid var(--border-hairline);
+}
+:global(.ww-modal.ww-modal.ww-modal).sheet.sheet > .body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  gap: var(--space-12);
+  padding: var(--space-16);
+}
+
+/* The video, uncropped, with its controls over its bottom edge. A short window takes its height and
+   bands its sides in ink. */
+.stage {
+  position: relative;
+  flex: 0 1 auto;
+  width: 100%;
+  min-height: 0;
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+  border-radius: var(--radius-16);
+  background: var(--wrapped-ink);
+}
+.video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+/* A video that cannot load: the card color, the Play glyph that loads it again, and a line that
+   says so. */
+.fallback {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-8);
+  width: 100%;
+  height: 100%;
+  padding: var(--space-24);
+  box-sizing: border-box;
+  background: var(--surface-card);
+  color: var(--text-secondary);
+}
+.retry.retry {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-full);
+}
+.retry:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
+}
+.failed {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--font-size-14);
+  line-height: 1.3;
+  text-align: center;
+}
+
+/* Read by a screen reader only: the full title the shorter one stands for. */
+.named {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Over the video on a phone only: a desktop closes from its header. */
+.close.close {
+  position: absolute;
+  top: 10%;
+  right: var(--space-12);
+  display: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-full);
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+}
+
+.controls {
+  position: absolute;
+  inset: auto 0 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 64px;
+  padding: var(--space-16) var(--space-12) var(--space-12);
+  background: linear-gradient(to bottom, transparent, rgba(0, 0, 0, 0.6));
+  color: #fff;
+  font-family: var(--font-body);
+}
+.control {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-full);
+}
+.control:disabled {
+  opacity: 0.4;
+}
+.control.sound {
+  margin-left: auto;
+}
+.progress {
+  position: relative;
+  flex: 1 1 0;
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.3);
+}
+.played {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: #fff;
+}
+.time {
+  flex: none;
+  font-size: var(--font-size-12);
+  font-weight: 500;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.again.again {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-8);
+  height: 36px;
+  padding-inline: 14px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.2);
+  font-size: var(--font-size-14);
+  font-weight: 500;
+  white-space: nowrap;
+}
+:is(.close, .control, .again):focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.actions {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+.actions > .closeLink {
+  align-self: center;
+}
+
+/* On a phone, the whole screen on ink: the video under the status bar, Share on X and Close under
+   it (iK7V). */
+@media (max-width: 640px) {
+  :global(.ww-modal.ww-modal.ww-modal).sheet.sheet {
+    width: 100%;
+    height: 100dvh;
+    max-height: none;
+    padding: var(--ww-safe-area-top) var(--ww-safe-area-right) var(--ww-safe-area-bottom)
+      var(--ww-safe-area-left);
+    border: 0;
+    border-radius: 0;
+    background: var(--wrapped-ink);
+    overflow: hidden;
+  }
+  :global(.ww-modal.ww-modal.ww-modal).sheet.sheet > .head {
+    display: none;
+  }
+  :global(.ww-modal.ww-modal.ww-modal).sheet.sheet > .body {
+    flex: 1 1 auto;
+    min-height: 0;
+    gap: 0;
+    padding: 0;
+  }
+  .stage {
+    flex: 1 1 auto;
+    min-height: 0;
+    aspect-ratio: auto;
+    border-radius: 0;
+  }
+  .close.close {
+    display: grid;
+  }
+  .actions {
+    padding: var(--space-16) var(--space-16) var(--space-24);
+  }
+  .actions > .closeLink {
+    color: #fff;
+  }
+}

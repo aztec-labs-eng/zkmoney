@@ -80,7 +80,11 @@ function deps(fpc: string, account: string) {
   loadClaimFpcPolicy.mockResolvedValue({ rail: SPONSORED_RAIL, fpcAddress: address(fpc) })
   return {
     session,
-    wallet: { pxe: {}, node: {} },
+    wallet: {
+      pxe: {},
+      node: {},
+      atAnchor: async (read: () => Promise<unknown>) => ({ value: await read(), anchorBlock: 0 }),
+    },
     account: { getAddress: () => address(account) },
     contractService: { getArtifactForContract: vi.fn().mockResolvedValue(BUNDLED) },
   } as never
@@ -210,6 +214,7 @@ async function manifestDeps(fpc: string, account: string) {
     wallet: {
       pxe: {},
       node: {},
+      atAnchor: async (read: () => Promise<unknown>) => ({ value: await read(), anchorBlock: 0 }),
       getNodeIdentity: async () => ({ l1ChainId: 31337, rollupVersion: ROLLUP_VERSION }),
     },
     account: signer(account),

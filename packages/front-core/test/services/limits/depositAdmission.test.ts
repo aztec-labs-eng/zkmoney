@@ -7,6 +7,7 @@ import {
 } from "../../../src/core/services/limits/amountLimits"
 import {
   admitDeposit,
+  creditsExactly,
   type DepositLanding,
 } from "../../../src/core/services/limits/depositAdmission"
 
@@ -124,5 +125,58 @@ describe("admitDeposit on a bridge-in", () => {
   it("bounds MAX by the cap on the settlement credit", () => {
     const capped = { ...settlement, txAmountCap: dai("500") }
     expect(admitDeposit(capped, ask(usdc("1000"), landed)).maxLandedAtomic).toBe(dai("500") + FEE)
+  })
+})
+
+describe("admitDeposit on an investing asset", () => {
+  /** Staging's ETH row: a 0.3 ETH cap on one credit, 0.00027 ETH kept by the sweep. */
+  const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+  const NATIVE = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
+  const eth = (display: string) => parseUnits(display, 18)
+  /** The native coin the ETH deposit address asks for, which the sweep wraps into the WETH row. */
+  const ether: DepositLanding = {
+    token: { address: NATIVE, symbol: "ETH", decimals: 18, settlesIn: WETH, swapped: true },
+    depositFeeAtomic: eth("0.00027"),
+    txAmountCap: eth("0.3"),
+    minimumAtomic: 0n,
+  }
+  const landed = (atomic: bigint) => admitDeposit(ether, { landedAtomic: atomic })
+
+  it.each([
+    ["admits the cap plus the fee, with no published limit", eth("0.30027"), undefined],
+    ["refuses a wei over the cap plus the fee", eth("0.30027") + 1n, "protocol"],
+    ["refuses a landing well over the cap", eth("1"), "protocol"],
+    ["admits a landing under a dollar, with no minimum", eth("0.0003"), undefined],
+    ["refuses a landing the fee takes whole", eth("0.00027"), "minimum"],
+    ["admits a landing one wei over the fee", eth("0.00027") + 1n, undefined],
+  ])("%s", (_, atomic, problem) => {
+    const at = landed(atomic)
+    expect(at.problem).toBe(problem)
+    expect(at.maxLandedAtomic).toBe(eth("0.30027"))
+    expect(at.required).toEqual({
+      status: "known",
+      atomic: atomic - eth("0.00027"),
+      token: WETH,
+      decimals: 18,
+    })
+  })
+})
+
+describe("creditsExactly", () => {
+  it.each([
+    ["the row's own token", { address: DAI, swapped: false }, true],
+    [
+      "ether, which the sweep wraps 1:1",
+      { address: "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE", swapped: true },
+      true,
+    ],
+    [
+      "a coin the sweep swaps at the market rate",
+      { address: "0x00000000000000000000000000000000000000c1", swapped: true },
+      false,
+    ],
+    ["a swapped coin with no address", { swapped: true }, false],
+  ])("credits %s exactly: %s", (_, token, exact) => {
+    expect(creditsExactly(token)).toBe(exact)
   })
 })

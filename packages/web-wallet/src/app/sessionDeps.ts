@@ -48,7 +48,6 @@ import { createPublicClient, type Address, type Hex } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import type { PhoneReach, UserAgentInfo } from "@obsidion/passkey-web"
-import { acrossEscrowFactory, acrossExit } from "@obsidion/config-client"
 import { l1Transport, type WebBootConfig, type WebWalletConfig } from "../config/env"
 import { l1PublicClient } from "../config/oxideTuple"
 import { registrationCustody } from "@obsidion/wallet-features/flows/registration/openRegistration"
@@ -140,7 +139,11 @@ import {
   type PageReads,
 } from "@obsidion/wallet-features/flows/pageChain"
 import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
-import { splitReads, type SplitReads } from "@obsidion/wallet-features/flows/splits/splits"
+import {
+  splitArrivals,
+  splitReads,
+  type SplitReads,
+} from "@obsidion/wallet-features/flows/splits/splits"
 import {
   payDetailsReads,
   type PayDetailsReads,
@@ -214,6 +217,8 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   slotGrid: QueryEntry<ArrivalGrid>
   /** A split by the seed its link carries (0x-hex); a visitor with no account reads it too. */
   splitOf: SplitReads
+  /** The same split, read every few seconds until it first lands: a link opened before its publish. */
+  splitArrivalOf: SplitReads
   /** A requester's pay-details record by the seed a link carries (0x-hex). */
   payDetailsOf: PayDetailsReads
   /** What a SIPA of the pinned table accepts for each intent. */
@@ -296,6 +301,7 @@ export function openPage(
     teeSignerSource: devTeeSigner,
     bridgeInProvider,
     loaders,
+    chainClock: demoChainClock,
     now: demoNow,
     ...dev
   }: Pick<Page, "onboardingMock" | "demoDepositAddress" | "screens"> & {
@@ -324,6 +330,8 @@ export function openPage(
     teeSignerSource?: TeeSignerSource
     /** A demo test's clock in place of this browser's. */
     now?: () => number
+    /** A demo page's chain time in place of the node's, which a demo page has none of. */
+    chainClock?: ChainClock
   },
 ): Page {
   const wagmi = wagmiConfig(config, demo)
@@ -370,7 +378,7 @@ export function openPage(
   )
   const chain = createPageChain(
     config,
-    { query, now, acrossExit, acrossEscrowFactory },
+    { query, now },
     loaders?.resolveTag ? { ...engine.chain, resolveTag: loaders.resolveTag } : engine.chain,
   )
   // The Main token's co-signer; it shares every token's fleet signers.
@@ -423,13 +431,14 @@ export function openPage(
       platform.l1Wallet,
       claims,
       screenerOf(screening),
+      host.telemetry,
     ),
     claims,
     verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(platform.storage.account),
     walletPrompt: createWalletPrompt(),
     landingRate: landingRate(query, { config, chain }),
-    preBoot: createPreBoot(),
+    preBoot: createPreBoot(location.search),
     noirWasm,
     preparedTicket: createPreparedTicket(platform.provers.goldenTicket),
     ticketOffer: pageTicketOffer(query, config.accountServiceUrl),
@@ -458,7 +467,7 @@ export function openPage(
     endpointHolds: memoryStore(0),
     queryClient: new QueryClient(),
     tokenServices: pageTokenServices(wallet),
-    chainClock: chainClock(query, wallet, now),
+    chainClock: demoChainClock ?? chainClock(query, wallet, now),
     checkpointedTip: checkpointedTip(query, wallet),
     slotGrid: loaders?.slotGrid
       ? query<[], ArrivalGrid>("slotGrid", { load: loaders.slotGrid })()
@@ -466,6 +475,9 @@ export function openPage(
     splitOf: loaders?.split
       ? query<[string], FoundSplit | null>("split", { load: loaders.split })
       : splitReads(query, pageNode),
+    splitArrivalOf: loaders?.split
+      ? query<[string], FoundSplit | null>("splitArrival", { load: loaders.split })
+      : splitArrivals(query, pageNode),
     payDetailsOf: loaders?.payDetails
       ? query<[string], FoundPayDetails | null>("payDetails", { load: loaders.payDetails })
       : payDetailsReads(query, pageNode),
@@ -507,6 +519,7 @@ export function openPage(
       bridgeOut: chain.bridgeOut,
       bridgeInProvider,
       loaders,
+      now,
     }),
     ...dev,
   }

@@ -15,8 +15,15 @@ import { fixed } from "../../../src/engine/runtime/service"
 import { memoryStore } from "../../../src/engine/store/store"
 import { revivePendingWithdrawal } from "../../../src/engine/withdrawals/withdrawalTracker"
 import { table } from "../../engine/taskTable"
-import { DAI_PORTAL, SKY_HOLDING, VAULT_HOLDING } from "./fixtures"
-import { endAsOlderBuild, moveWorld, runRoute, type MoveWorld } from "./moveWorld"
+import { DAI_PORTAL, VAULT_HOLDING } from "./fixtures"
+import {
+  endAsOlderBuild,
+  moveWorld,
+  olderSkyMove,
+  runRoute,
+  runVaultRoute,
+  type MoveWorld,
+} from "./moveWorld"
 
 const runtimes: Runtime[] = []
 afterEach(() => {
@@ -54,7 +61,7 @@ function run(world: MoveWorld, marked: Milestone[]) {
 describe("the moves' tasks", () => {
   it("replay a fresh device's moves, mark them replayed, and settle what they rebuilt", async () => {
     const first = await moveWorld()
-    const made = await first.service.add(SKY_HOLDING.id, 100n, "op-1")
+    const made = await olderSkyMove(first, "in", 100n)
     await runRoute(first, made, { assets: 97n, deposit: 90n })
     const fresh = await moveWorld({ l1: first.l1, account: first.account })
     const marked: Milestone[] = []
@@ -99,7 +106,7 @@ describe("the moves' tasks", () => {
     vi.useFakeTimers()
     try {
       const first = await moveWorld()
-      const made = await first.service.add(SKY_HOLDING.id, 100n, "op-1")
+      const made = await olderSkyMove(first, "in", 100n)
       const hash = (await first.withdrawals.get(made.withdrawalLocalId ?? ""))?.l2TxHash ?? ""
       first.l1.unread.add(hash)
       const fresh = await moveWorld({ l1: first.l1, account: first.account })
@@ -122,11 +129,18 @@ describe("the moves' tasks", () => {
   it.each(["failed", "dropped"] as const)(
     "replay again once this device sees the burn of a move an older build ended %s land",
     async (ended) => {
-      const world = await moveWorld({ burns: "inFlight" })
-      await expect(world.service.add(SKY_HOLDING.id, 100n, "op-1")).rejects.toThrow(TxInFlightError)
+      const amount = 1_000n * 10n ** 18n
+      const world = await moveWorld({
+        burns: "inFlight",
+        rail: "executor",
+        balances: { [DAI_PORTAL]: amount },
+      })
+      await expect(world.service.add(VAULT_HOLDING.id, amount, "op-1")).rejects.toThrow(
+        TxInFlightError,
+      )
       const [move] = await world.moves.open()
       if (!move) throw new Error("no move")
-      const [burn] = (await world.account.moveBurns(SKY_HOLDING.base, "skyEscrow")).burns
+      const [burn] = (await world.account.moveBurns(VAULT_HOLDING.base, "executor")).burns
       world.l1.pending.add(burn?.txHash ?? "")
       await endAsOlderBuild(world, move, ended)
       const marked: Milestone[] = []
@@ -145,10 +159,10 @@ describe("the moves' tasks", () => {
       expect(replayed.get()).toBe(false)
       await vi.waitFor(async () => expect((await world.read(move.id)).phase).toBe("burned"))
       await vi.waitFor(() => expect(replayed.get()).toBe(true))
-      await runRoute(world, await world.read(move.id), { assets: 97n, deposit: 90n })
+      await runVaultRoute(world, await world.read(move.id), { assets: amount, deposit: 900n })
       await runtime.wake(settle)
       expect(await world.read(move.id)).toMatchObject({ phase: "claimed" })
-      expect(await world.account.balance(SKY_HOLDING.held)).toBe(90n)
+      expect(await world.account.balance(VAULT_HOLDING.held)).toBe(900n)
     },
   )
 
@@ -157,7 +171,7 @@ describe("the moves' tasks", () => {
     const world = await moveWorld({
       routes: (routes) => ({ ...routes, head: async () => (passes++, routes.head()) }),
     })
-    await world.service.add(SKY_HOLDING.id, 100n, "op-1")
+    await olderSkyMove(world, "in", 100n)
     const visible = memoryStore(true)
     vi.useFakeTimers()
     try {
@@ -191,7 +205,7 @@ describe("the moves' tasks", () => {
         },
       },
     })
-    const move = await world.service.add(SKY_HOLDING.id, 100n, "op-1")
+    const move = await olderSkyMove(world, "in", 100n)
     await runRoute(world, move, { assets: 97n, deposit: 90n })
     vi.useFakeTimers()
     vi.spyOn(console, "warn").mockImplementation(() => {})

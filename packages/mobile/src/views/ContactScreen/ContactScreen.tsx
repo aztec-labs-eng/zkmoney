@@ -4,8 +4,8 @@ import chatCopy from "@obsidion/wallet-features/contacts/contactChat.copy"
 import { Fragment, useRef, useState } from "react"
 import { Alert, StyleSheet, View } from "react-native"
 import {
-  Announced,
   Button,
+  Callout,
   ChatBubble,
   ChatHeader,
   EmptyState,
@@ -25,13 +25,13 @@ import {
 } from "../../logic/contacts/contacts"
 import { copy as contactsCopy } from "../../logic/contacts/contacts.copy"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
+import { splitWords } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
 import { ChatScroll } from "../ChatList/ChatList"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import type { PaidRequest } from "../PaySheet/PaySheet"
 import type { Renamed } from "../RenameSheet/RenameSheet"
 import type { OpenedRequest } from "../RequestSheet/RequestSheet"
-import { ReportAction } from "../ReportAction/ReportAction"
 import { copy } from "./ContactScreen.copy"
 
 interface Props {
@@ -148,18 +148,16 @@ export function ContactScreen({
           onPress={() => void add()}
         />
       )}
-      {addProblem && (
-        <View style={styles.problem}>
-          <Announced tone="bad">{addProblem.words}</Announced>
-          {addProblem.failure && (
-            <ReportAction
-              failure={addProblem.failure}
-              title={addProblem.words}
-              reports={engine.reports}
-            />
-          )}
-        </View>
-      )}
+      {addProblem &&
+        (addProblem.failure ? (
+          <FailureMessage
+            failure={addProblem.failure}
+            reports={engine.reports}
+            words={addProblem.words}
+          />
+        ) : (
+          <Callout tone="neutral" {...splitWords(addProblem.words)} announce />
+        ))}
       <ChatScroll
         empty={chat.length === 0}
         over={asked && <Toast message={fill(copy.requested, { tag, amount: asked })} />}
@@ -231,7 +229,6 @@ export function ContactScreen({
 }
 
 const styles = StyleSheet.create({
-  problem: { gap: space[4] },
   buttons: { flexDirection: "row", gap: space[12] },
   button: { flex: 1 },
 })

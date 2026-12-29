@@ -5,9 +5,10 @@ import type { EngineDeposit } from "./deposits"
 import type { LinkClaim, LinkRequest } from "./links"
 import type { EngineNotifications } from "./notifications"
 import type { Payment, PaymentRun, RequestLinkShare, Sent, TagQuery } from "./payments"
+import type { EngineKeyAdd } from "./keyAdd"
 import type { EngineSavings } from "./savings"
 import type { SavingsMove } from "./savingsMove"
-import type { WithdrawCoin, WithdrawTo } from "./withdraw"
+import type { WithdrawCoin, WithdrawSpeedOffer, WithdrawTo } from "./withdraw"
 
 /**
  * A user transaction's Operation, as the app reads it: the fields of front-core's `OperationRecord`
@@ -53,6 +54,13 @@ export interface BridgedStores {
   deposits: RecordsView<EngineDeposit>
   /** The account's Savings: what its vaults hold and earn, as the web's Savings view reads it. */
   savings: EngineSavings
+  /** A later key's add: P4.4's options, P1.7's cost and P1.8's tracker. */
+  keyAdd: EngineKeyAdd
+  /**
+   * The fast exit offer for withdrawals. While the app subscribes, the page polls the prover tip
+   * and epoch ETAs every 30 seconds, matching the web wallet's `fasterOffer`.
+   */
+  fasterOffer: WithdrawSpeedOffer
   /**
    * The paylink the app opened last, until it closes. The page's own Store, which needs no account
    * and outlives a sign-in. Undefined while no paylink is open.
@@ -113,9 +121,18 @@ export interface BridgedActions {
   /**
    * wallet-features' `submitSponsoredWithdrawal`: burns the amount on L2 for `address`, which
    * oxide's relayer pays on L1, less its fee. A `coin` other than DAI is swapped on release, at
-   * a minimum just under the page's quote when the burn is built. It asks for one signature.
+   * a minimum just under the page's quote when the burn is built. To another chain,
+   * `submitBridgeOut` of `coin`, the chain's default when absent, priced again first: one that
+   * lands too much less than `lands`, the reviewed quote's, refuses. An optional `proverTip` (DAI
+   * base units as decimal text) buys a fast exit on either route. On Ethereum, an optional `gas`
+   * (DAI base units as decimal text) burns on top of the amount and lands as ETH, through
+   * `submitFreshAddressWithdrawal`. It asks for one signature.
    */
-  withdraw: { params: Pick<Payment, "amount"> & WithdrawTo & { coin?: WithdrawCoin }; result: Sent }
+  withdraw: {
+    params: Pick<Payment, "amount"> &
+      WithdrawTo & { coin?: WithdrawCoin; lands?: string; proverTip?: string; gas?: string }
+    result: Sent
+  }
   /**
    * front-core's `Moves.add` or `Moves.withdraw`, as the web's move sheet runs them: burns the move
    * on L2 for its route to land in Savings or the wallet, refused before its passkey when its quote

@@ -1,6 +1,6 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
 import type { RememberedAccount, UnlockMethod } from "../engineClient/engineClient.ts"
-import type { SignIn } from "../signIn/signIn.ts"
+import { rememberedWith, type SignIn } from "../signIn/signIn.ts"
 import {
   closable,
   passkeySaved,
@@ -12,9 +12,10 @@ import type { WayIn } from "../wayIn/wayIn.ts"
 
 /**
  * Why Face ID or a fingerprint didn't open the account the phone kept, by how the phone checks its
- * owner: the person closed the check, which Welcome back offers again, the phone's faces or fingers
- * changed, so the passkey keeps the account once more, or the phone ended the page while the
- * account opened too often in a row (`stoppedAsking`), so the app waits for a tap to try again.
+ * owner: the check ended with no answer, as when the person closed it, which Welcome back offers
+ * again, the phone's faces or fingers changed, so the passkey keeps the account once more, or the
+ * phone ended the page while the account opened too often in a row (`stoppedAsking`), so the
+ * account opens by its passkey next.
  */
 export interface KeptMissed {
   kind: "cancelled" | "invalidated" | "stopped"
@@ -25,10 +26,6 @@ export interface KeptMissed {
 export type WalletNotice =
   /** The wallet boots. `confirmed` once the passkey has answered and waits for it, never for a kept key. */
   | { kind: "starting"; confirmed: boolean }
-  /** The boot could not reach the network, and tries again by itself. */
-  | { kind: "offline" }
-  /** The boot failed another way, and tries again by itself. */
-  | { kind: "retrying"; failure: EngineFailure }
   /** The phone saved a new account's passkey, and the page opens the account. */
   | { kind: "creating" }
   /** The page looks for the passkey's account. `slow` past the time it should take. */
@@ -38,9 +35,6 @@ export type WalletNotice =
   | { kind: "opening"; kept?: true }
   /** The first balance read, with how long it has run once it is a long first sync. */
   | { kind: "syncing"; elapsedMs?: number }
-
-/** A boot in trouble, which the welcome tells under its buttons as Wallet's notice does. */
-export type BootTrouble = Extract<WalletNotice, { kind: "offline" | "retrying" }>
 
 /** The app's own sheet over the welcome, for a way in that waits on the person. */
 export type WalletSheet =
@@ -111,7 +105,6 @@ export type Welcome = WelcomeView & {
   failure?: EngineFailure
   /** Why the last sign-up failed. */
   signUp?: Exclude<SignUpTrouble, { kind: "closed" }>
-  trouble?: BootTrouble
 }
 
 /** Wallet as P3 draws it once the passkey or Face ID answered, or the welcome before then. */
@@ -150,16 +143,14 @@ export interface Hold {
 export function askingOf(
   signIn: SignIn,
   signUp: SignUp | undefined,
-  remembered: readonly Pick<RememberedAccount, "tag" | "credentialId">[],
+  remembered: readonly Pick<RememberedAccount, "tag" | "credentialId" | "passkeys">[],
   unlocking: UnlockMethod["kind"] | undefined,
   askingSoon: boolean,
 ): Asking | undefined {
   if (signUp?.busy) return { kind: "signUp" }
   if (signIn.busy) {
-    const asked = remembered.find(({ credentialId }) => credentialId === signIn.credentialId)
-    return signIn.credentialId && asked
-      ? { kind: "account", tag: asked.tag }
-      : { kind: "anyPasskey" }
+    const asked = rememberedWith(remembered, signIn.credentialId)
+    return asked ? { kind: "account", tag: asked.tag } : { kind: "anyPasskey" }
   }
   if (unlocking) return { kind: "unlock", method: unlocking }
   const last = remembered[0]
@@ -190,12 +181,6 @@ export function walletFirst(
   if (way.stage === "balance") {
     return { ...page, notice: { kind: "syncing", ...(way.slow && { elapsedMs: way.elapsedMs }) } }
   }
-  const trouble: BootTrouble | undefined =
-    way.boot === "offline"
-      ? { kind: "offline" }
-      : way.boot === "retrying" && way.bootFailure
-      ? { kind: "retrying", failure: way.bootFailure }
-      : undefined
   switch (way.account) {
     case "finding":
       return { ...page, notice: { kind: "finding", elapsedMs: way.elapsedMs ?? 0, slow: way.slow } }
@@ -203,7 +188,7 @@ export function walletFirst(
     case "opening":
       return { ...page, notice: { kind: way.account, ...(way.kept && { kept: true }) } }
     case "waiting":
-      return { ...page, notice: trouble ?? { kind: "starting", confirmed: !way.kept } }
+      return { ...page, notice: { kind: "starting", confirmed: !way.kept } }
     case "needsTag":
       if (answering) return { ...page, notice: { kind: "opening" } }
   }
@@ -223,7 +208,6 @@ export function walletFirst(
     closed: way.passkey === "closed" || tried?.kind === "closed",
     ...(failure && { failure }),
     ...(tried && tried.kind !== "closed" && { signUp: tried }),
-    ...(trouble && { trouble }),
   }
   return { ...page, welcome, ...(sheet && { sheet }) }
 }

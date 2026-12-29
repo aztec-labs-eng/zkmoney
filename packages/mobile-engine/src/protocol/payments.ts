@@ -68,8 +68,8 @@ export interface PaymentRun {
   /** The `flow` of the Operation the payment records. */
   flow: string
   /**
-   * Decimal text in whole tokens, as the request gave it. A paylink's claim that also paid for the
-   * account's @tag says what the account got, once it landed.
+   * Decimal text in whole tokens, as the request gave it, with a withdrawal's `gas` on top. A
+   * paylink's claim that also paid for the account's @tag says what the account got, once it landed.
    */
   amount: string
   /** Whom a send pays, or who sent a claimed paylink, in its registered form without the @. */
@@ -83,6 +83,10 @@ export interface PaymentRun {
   requesterPin?: string
   /** The Ethereum address a withdrawal pays. */
   address?: string
+  /** The chain a withdrawal lands on beside Ethereum. */
+  chainId?: number
+  /** The part of `amount` that lands as ETH, in DAI base units, so Try again takes it off first. */
+  gas?: string
   /** A Savings move's direction: `in` adds to Savings, `out` moves to the wallet. */
   move?: "in" | "out"
   /** A Savings move's vault, an `EngineSavingsLine` id, so Try again moves through it again. */
@@ -97,6 +101,8 @@ export interface PaymentRun {
    * for up to five minutes.
    */
   waitsForLast?: true
+  /** From `passkey` on: the phone key, not the passkey, is asked to sign. */
+  phoneKey?: true
   /** A paylink's address, from when the create names it, before its passkey prompt. */
   url?: string
   /** Why it failed, in `step`. Its Operation, when it has one, may say so too. */
@@ -115,7 +121,7 @@ export interface PaymentRun {
  */
 export interface QueuedPayment {
   kind: BusyWork
-  /** Decimal text in whole tokens, as the person typed it. */
+  /** Decimal text in whole tokens, as the person typed it, with a withdrawal's `gas` on top. */
   amount: string
   /** Whom a send pays, in its registered form without the @. */
   tag?: string
@@ -125,6 +131,10 @@ export interface QueuedPayment {
   requesterPin?: string
   /** The Ethereum address a withdrawal pays. */
   address?: string
+  /** The chain a withdrawal lands on beside Ethereum. */
+  chainId?: number
+  /** The part of `amount` that lands as ETH, in DAI base units, so Try again takes it off first. */
+  gas?: string
 }
 
 /**

@@ -62,12 +62,39 @@ export const OverAurora: Story = {
         padding: "56px 10px 12px",
       }}
     >
-      {blob({ width: 180, height: 180, left: -30, top: -60, background: "#a000ff" })}
-      {blob({ width: 160, height: 160, right: -30, top: -20, background: "#0099ff" })}
+      {blob({ width: 180, height: 180, left: -30, top: -60, background: "var(--purple-500)" })}
+      {blob({ width: 160, height: 160, right: -30, top: -20, background: "var(--blue-500)" })}
       {blob({ width: 140, height: 140, left: 120, top: 36, background: "#FE708B" })}
       <div style={{ position: "relative" }}>
         <InteractiveTabBar key={args.activeTab} {...args} />
       </div>
     </div>
   ),
+}
+
+const dockedTabs = [
+  { name: "accounts", label: "Accounts", icon: "house" },
+  { name: "wallet", label: "Wallet", icon: "wallet" },
+  { name: "savings", label: "Savings", icon: "coins" },
+  { name: "invest", label: "Invest", icon: "chart-line-up" },
+  { name: "activity", label: "Activity", icon: "clock-counter-clockwise" },
+]
+
+/** Docked to a phone's bottom edge across the full width (Figma 3263:2289). */
+export const Docked: Story = {
+  args: { tabs: dockedTabs, activeTab: "savings", docked: true, gap: 0 },
+  decorators: [(Story) => <div style={{ width: 402 }}>{Story()}</div>],
+  render: (args) => <InteractiveTabBar key={args.activeTab} {...args} />,
+}
+
+/** Four tabs share the width equally when one is left out. */
+export const DockedFourTabs: Story = {
+  args: {
+    tabs: dockedTabs.filter((t) => t.name !== "savings"),
+    activeTab: "wallet",
+    docked: true,
+    gap: 0,
+  },
+  decorators: [(Story) => <div style={{ width: 402 }}>{Story()}</div>],
+  render: (args) => <InteractiveTabBar key={args.activeTab} {...args} />,
 }

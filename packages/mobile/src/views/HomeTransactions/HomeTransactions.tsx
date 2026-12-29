@@ -15,18 +15,21 @@ import { copy } from "./HomeTransactions.copy"
 /**
  * The wallet page's recent activity: its three newest rows under the section's title, which
  * cross-fade in where the skeleton rows stood once the page lists them. A payment the page has not
- * listed yet leads them.
+ * listed yet leads them, and opens its outcome once it failed.
  */
 export function HomeTransactions({
   activity,
   payment,
   onOpen,
+  onOpenPayment,
   onViewAll,
 }: {
   activity?: EngineActivity
   /** The row of a payment Wallet carries, until the page lists its transfer. */
   payment?: PaymentRow
   onOpen(item: ActivityItem): void
+  /** Opens the outcome of the payment Wallet carries, once it failed. */
+  onOpenPayment?(): void
   onViewAll(): void
 }) {
   const visible = (activity?.items ?? []).slice(0, payment ? 2 : 3)
@@ -48,7 +51,7 @@ export function HomeTransactions({
         }
       >
         <View style={styles.rows}>
-          {payment && <ActivityRow {...payment} />}
+          {payment && <ActivityRow {...payment} onPress={onOpenPayment} />}
           {visible.map((item) => (
             <ActivityItemRow key={item.id} item={item} now={now} onOpen={onOpen} />
           ))}

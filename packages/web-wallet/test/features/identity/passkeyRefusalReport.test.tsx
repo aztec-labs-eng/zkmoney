@@ -46,6 +46,26 @@ const refusal = () => {
 }
 
 describe("a passkey refusal's report", () => {
+  it("names the report's error by the card when the cause is a plain object with no text", async () => {
+    const plain = {
+      name: "CardName",
+      words: "Try again.",
+      cause: { reason: 7 },
+    } satisfies RouteRefusal
+    const pending = { name: "InvalidStateError", message: "A request is already pending." }
+    const texted = { ...plain, cause: pending } satisfies RouteRefusal
+    const reportedAs = async (shown: RouteRefusal) => {
+      await act(async () => root.render(<PasskeyRefusal error={shown} onRetry={() => {}} />))
+      await act(async () =>
+        container.querySelector<HTMLElement>('[data-testid="passkey-report"]')!.click(),
+      )
+      return testErrors().shown.get().at(-1)?.error?.message
+    }
+
+    expect(await reportedAs(plain)).toBe(plain.name)
+    expect(await reportedAs(texted)).toBe(pending.message)
+  })
+
   it("opens the error modal with the snapshot of the attempt the refusal ended", async () => {
     const shown = refusal()
     await act(async () => root.render(<PasskeyRefusal error={shown} onRetry={() => {}} />))

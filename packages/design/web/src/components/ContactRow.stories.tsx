@@ -24,3 +24,21 @@ export const L1LabeledWallet: Story = {
 export const L1UnlabeledAddress: Story = {
   args: { tag: "0x1a2…9fe3", isL1: true, onClick: () => {} },
 }
+
+/** Only the avatar and name open the contact; the trailing button acts on its own. */
+export const WithAction: Story = {
+  args: {
+    tag: "cyphergirl",
+    onOpen: () => {},
+    openLabel: "Open chat with @cyphergirl",
+    trailing: (
+      <button
+        type="button"
+        className="zkm-btn-reset zkm-gradient-button"
+        style={{ padding: "6px 14px" }}
+      >
+        Request
+      </button>
+    ),
+  },
+}

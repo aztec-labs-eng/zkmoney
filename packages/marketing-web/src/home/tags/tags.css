@@ -1,0 +1,333 @@
+/* Pay a @tag, not an 0xAddress (Paper 7C-0, phone b3DF) */
+
+.section.tags {
+  padding-block: 64px;
+  background: var(--surface-soft);
+}
+
+.tags__inner {
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+  max-width: 520px;
+}
+
+.tags__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.tags .tags__title {
+  font-size: 40px;
+  line-height: 44px;
+  letter-spacing: -0.045em;
+}
+
+.tags__strike {
+  color: var(--faint);
+  text-decoration: line-through 1px;
+}
+
+.tags__promises {
+  color: var(--muted);
+}
+
+.tags__promises svg {
+  color: var(--muted);
+}
+
+.tags__chat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tags__bubble {
+  max-width: 100%;
+  padding: 14px 18px;
+  border-radius: 22px;
+  font-size: 17px;
+  line-height: 24px;
+}
+
+.tags__bubble--them {
+  align-self: flex-start;
+  border-bottom-left-radius: 6px;
+  background: #ececef;
+}
+
+.tags__bubble--me {
+  align-self: flex-end;
+  border-bottom-right-radius: 6px;
+  background-color: var(--accent);
+  background-image: var(--accent-gradient);
+  color: #ffffff;
+}
+
+.tags__request {
+  display: flex;
+  flex-direction: column;
+  align-self: flex-start;
+  gap: 16px;
+  width: 340px;
+  max-width: 100%;
+  padding: 20px;
+  border: 1px solid #ededf0;
+  border-radius: 24px;
+  background: #ffffff;
+  box-shadow: 0 12px 30px rgb(29 30 33 / 0.06);
+}
+
+.tags__request-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tags__request-label {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 16px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.tags__private {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.tags__private svg,
+.tags__status svg {
+  flex-shrink: 0;
+}
+
+.tags__request-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tags__request-amount {
+  font-size: 36px;
+  font-weight: 600;
+  line-height: 42px;
+  letter-spacing: -0.02em;
+}
+
+.tags__request-memo {
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.tags__pay {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 46px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background-color: var(--accent);
+  background-image: var(--accent-gradient);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 20px;
+  cursor: pointer;
+  appearance: none;
+  transition: scale 0.2s ease;
+}
+
+.tags__pay--pressed {
+  scale: 0.96;
+}
+
+.tags__status {
+  display: flex;
+  align-items: center;
+  align-self: flex-end;
+  gap: 6px;
+  padding-right: 6px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.tags__status svg {
+  color: #16874b;
+}
+
+@media (min-width: 900px) {
+  .section.tags {
+    padding-block: 160px 180px;
+  }
+
+  .tags__inner {
+    max-width: none;
+    flex-direction: row;
+    align-items: center;
+    gap: clamp(40px, 5.5vw, 80px);
+  }
+
+  .tags__copy {
+    flex: 0 1 540px;
+    min-width: 0;
+    gap: 28px;
+  }
+
+  .tags .tags__title {
+    font-size: clamp(48px, 5vw, 72px);
+    line-height: 1.056;
+  }
+
+  .tags__promises {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 16px 8px;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 20px;
+    text-align: left;
+  }
+
+  .tags__promises li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .tags__promises svg {
+    flex-shrink: 0;
+    color: var(--muted);
+  }
+
+  .tags__lede {
+    max-width: 480px;
+  }
+
+  .tags__chat {
+    flex: 1 1 0;
+    min-width: 380px;
+    padding-inline: 20px;
+  }
+}
+
+/* The chat plays out step by step when it scrolls into view (tags.ts). */
+.tags__chat--live [data-tags-step] {
+  opacity: 0;
+  translate: 0 10px;
+  scale: 0.94;
+  transition: opacity 0.22s ease, translate 0.32s cubic-bezier(0.2, 0.8, 0.2, 1.15),
+    scale 0.32s cubic-bezier(0.2, 0.8, 0.2, 1.15);
+}
+
+.tags__chat--live .tags__bubble--them,
+.tags__chat--live .tags__request {
+  transform-origin: 0 100%;
+}
+
+.tags__chat--live .tags__bubble--me,
+.tags__chat--live .tags__status {
+  transform-origin: 100% 100%;
+}
+
+.tags__chat--live [data-tags-step].tags__step--shown {
+  opacity: 1;
+  translate: 0 0;
+  scale: 1;
+}
+
+/* The loop's clear: each step lifts away in order before the chat starts again. */
+.tags__chat--live.tags__chat--clearing [data-tags-step] {
+  opacity: 0;
+  translate: 0 -12px;
+  scale: 1;
+  transition: opacity 0.6s cubic-bezier(0.4, 0, 0.2, 1), translate 0.7s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.tags__chat--paused .tags__typing i {
+  animation-play-state: paused;
+}
+
+.tags__typing {
+  position: absolute;
+  top: var(--dots-top, 0);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 52px;
+  padding: 0 20px;
+  border-radius: 22px;
+  opacity: 0;
+  scale: 0.8;
+  pointer-events: none;
+  transition: opacity 0.15s ease, scale 0.15s ease;
+}
+
+.tags__typing--them {
+  left: var(--dots-inset, 0);
+  border-bottom-left-radius: 6px;
+  background: #ececef;
+  transform-origin: 0 100%;
+}
+
+.tags__typing--me {
+  right: var(--dots-inset, 0);
+  border-bottom-right-radius: 6px;
+  background-color: var(--accent);
+  background-image: var(--accent-gradient);
+  transform-origin: 100% 100%;
+}
+
+.tags__typing--shown {
+  opacity: 1;
+  scale: 1;
+  transition: opacity 0.2s ease, scale 0.28s cubic-bezier(0.2, 0.8, 0.2, 1.2);
+}
+
+.tags__typing i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--faint);
+  animation: tags-dot 1.2s ease-in-out infinite;
+}
+
+.tags__typing--me i {
+  background: #ffffff;
+}
+
+.tags__typing i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.tags__typing i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes tags-dot {
+  0%,
+  60%,
+  100% {
+    translate: 0 0;
+    opacity: 0.45;
+  }
+  30% {
+    translate: 0 -4px;
+    opacity: 1;
+  }
+}

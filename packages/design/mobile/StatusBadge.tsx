@@ -7,16 +7,14 @@ import { themedStyles, usePalette } from "./theme"
 
 export type BadgeTone = StatusTone
 
-/** A status in a small capsule, its word in the status's color, after an icon when it has one. */
-export function StatusBadge({
-  label,
-  tone,
-  icon,
-}: {
+export interface StatusBadgeProps {
   label: string
   tone: BadgeTone
   icon?: IconName
-}) {
+}
+
+/** A status in a small capsule, its word in the status's color, after an icon when it has one. */
+export function StatusBadge({ label, tone, icon }: StatusBadgeProps) {
   const styles = useStyles()
   const { badge } = usePalette()
   const ink = badge[tone]

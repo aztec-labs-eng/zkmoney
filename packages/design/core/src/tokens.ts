@@ -444,6 +444,24 @@ export const tokenGroups = [
         note: "the lift of the tab bar and the menu off the page",
         platforms: ["native"],
       },
+      "surface-dock": {
+        value: "{surface-tile-film}",
+        light: "#ffffff",
+        note: "the search dock's buttons, field, tabs and card over the page",
+        platforms: ["native"],
+      },
+      "shadow-dock": {
+        value: "{shadow-float}",
+        light: "0 8px 24px rgba(0, 0, 0, 0.12)",
+        note: "the lift of the search dock's buttons, field, tabs and card off the page",
+        platforms: ["native"],
+      },
+      "gradient-dock-fade": {
+        value: "linear-gradient(180deg, {surface-page-film}00 0%, {surface-page-film} 55%)",
+        light: "linear-gradient(180deg, {surface-page-film}00 0%, {surface-page-film} 55%)",
+        note: "the page fading into Film's page color under the search dock",
+        platforms: ["native"],
+      },
       "tone-credit-fill": {
         value: "#1e3b2b",
         light: "#d5f0e0",
@@ -462,11 +480,24 @@ export const tokenGroups = [
       "tone-failed-fill": {
         value: "#45282a",
         light: "#fadcdc",
-        note: "the disc of an activity row that failed, and its badge",
+        note: "the disc of an activity row that failed and its badge, and a failure's callout tile",
         platforms: ["native"],
       },
       "tone-failed-glyph": { value: "#f08c8c", light: "#a93232", platforms: ["native"] },
       "tone-failed-badge": { value: "#c93636", platforms: ["native"] },
+      "tone-warn-fill": {
+        value: "#3b3725",
+        light: "#fbebcf",
+        note: "a callout's tile, for something that waits or can be tried again",
+        platforms: ["native"],
+      },
+      "tone-warn-glyph": { value: "#eed04e", light: "#8f5a06", platforms: ["native"] },
+      "tone-tint-control": {
+        value: "rgba(255, 255, 255, 0.12)",
+        light: "rgba(255, 255, 255, 0.8)",
+        note: "a button on a red or amber callout's tile",
+        platforms: ["native"],
+      },
     },
   },
 ] as const satisfies readonly TokenGroup[]
@@ -688,7 +719,7 @@ export const textStyles = {
     size: 14,
     weight: 600,
     leading: 20,
-    note: "a menu's item, and the tab that is on",
+    note: "a menu's item, the tab that is on, and a segment's label",
     platforms: ["native"],
   },
   "app-chip": {

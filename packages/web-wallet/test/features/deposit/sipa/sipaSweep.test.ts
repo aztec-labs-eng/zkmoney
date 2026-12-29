@@ -7,9 +7,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   decodeFunctionData,
-  formatUnits,
   multicall3Abi,
   parseEther,
+  zeroAddress,
   type Address,
   type Hex,
 } from "viem"
@@ -36,7 +36,6 @@ const REGISTRY = `0x${"66".repeat(20)}` as Address
 const SIPA_FACTORY = `0x${"77".repeat(20)}` as Address
 const PORTAL = `0x${"cc".repeat(20)}` as Address
 const FORWARDING_TABLE = `0x${"fb".repeat(20)}` as Address
-const SUBSIDY = `0x${"aa".repeat(20)}` as Address
 const COMMITMENT = `0x${"1f".repeat(32)}` as Hex
 const RECOVERY_ADDRESS = `0x${"bb".repeat(20)}` as Address
 const IMPL = `0x${"ee".repeat(20)}` as Address
@@ -79,7 +78,7 @@ const record = (patch: Partial<SipaDeposit> = {}): SipaDeposit =>
     recipientHash: COMMITMENT,
     recoveryAddress: RECOVERY_ADDRESS,
     l1ChainId: 11155111,
-    amount: "0.5",
+    amountAtomic: "500000000000000000",
     tokenSymbol: "DAI",
     phase: "sweeping",
     startTime: NOW - STUCK_SWEEP_MS,
@@ -108,7 +107,6 @@ const tuple = {
   registry: REGISTRY,
   sipaFactory: SIPA_FACTORY,
   forwardingTable: FORWARDING_TABLE,
-  depositSubsidy: SUBSIDY,
 } satisfies OxideEnvTuple
 
 describe("sweepManifestFrom", () => {
@@ -117,10 +115,8 @@ describe("sweepManifestFrom", () => {
     expect(() => sweepManifestFrom(thin)).toThrow(/deposit factory/)
   })
 
-  // The self-sweep claims no deposit subsidy, so a deployment that omits it still sweeps.
-  it("builds without the deposit subsidy", () => {
-    const { depositSubsidy: _dropped, ...thin } = tuple
-    expect(sweepManifestFrom(thin)).toEqual(manifest)
+  it("maps the deployment's factory, table and rollup version", () => {
+    expect(sweepManifestFrom(tuple)).toEqual(manifest)
   })
 
   it("refuses a non-numeric rollupVersion the CREATE2 derivation binds to", () => {
@@ -291,6 +287,18 @@ describe("selfSweepDeposit", () => {
     expect(calls.map((c) => c.target.toLowerCase())).toEqual([SIPA_FACTORY, SIPA])
     // The tip returns to the submitter, not to a relayer.
     expect(calls[1]!.callData).toBe(sweepCalldata(RECORD_TOKEN, WALLET))
+  })
+
+  it("reads and sweeps ETH by the route's marker, which the SIPA wraps, whichever name the record holds", async () => {
+    const marker = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE" as Address
+    for (const tokenAddress of [zeroAddress, marker]) {
+      channel.sendTransaction.mockClear()
+      const d = deps({ deployed: true })
+      await expect(selfSweepDeposit(record({ tokenAddress }), d)).resolves.toBe(HASH)
+      expect(d.readFunding).toHaveBeenCalledWith(SIPA, marker)
+      const [, data] = channel.sendTransaction.mock.calls[0] as unknown as [Address, Hex]
+      expect(data).toBe(sweepCalldata(marker, WALLET))
+    }
   })
 
   it("sweeps a deployed SIPA directly, and never predicts an address it will not deploy", async () => {
@@ -465,14 +473,16 @@ describe("selfSweepDeposit", () => {
     }
 
     it("reads capacity for a funded deposit the rail still records as unfunded", async () => {
-      await sweepAgainstObserver(record({ phase: "broadcast", amount: "0", startTime: 0, origin }))
+      await sweepAgainstObserver(
+        record({ phase: "broadcast", amountAtomic: "0", startTime: 0, origin }),
+      )
     })
 
     it("measures a topped-up deposit at the balance it just read, not the smaller stored amount", async () => {
       // 100 atomic stored would fit the 100 left; the 1,000 on chain does not.
       await sweepAgainstObserver(
         record({
-          amount: formatUnits(100n, 18),
+          amountAtomic: "100",
           tokenAddress: TUPLE_TOKEN,
           tokenDecimals: 18,
           origin,

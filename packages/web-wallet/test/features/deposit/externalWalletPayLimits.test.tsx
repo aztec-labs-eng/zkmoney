@@ -202,7 +202,7 @@ const render = async (
 const addressButton = () => document.querySelector<HTMLButtonElement>(`button[title="${SIPA}"]`)
 const gotIt = () =>
   [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
-    b.textContent?.includes("Got it!"),
+    b.textContent?.includes("Got it"),
   )!
 const capacityWarning = () => document.querySelector("[data-testid='address-capacity-warning']")
 const panel = () => document.querySelector("[data-testid='funding-capacity-panel']")
@@ -356,6 +356,7 @@ describe("ExternalWalletPayModal limits", () => {
         inputDecimals: 6,
         outputSymbol: "TEST",
         outputDecimals: 18,
+        outputToken: L1_TOKEN,
         quote: {
           txs: [{ to: SIPA as Address, data: "0x", value: 0n }],
           inputAmount: 1n,

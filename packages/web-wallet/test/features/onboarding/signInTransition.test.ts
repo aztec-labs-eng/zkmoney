@@ -12,6 +12,7 @@ const START: SignInState = {
   prepared: "pending",
   typed: "",
   resolving: false,
+  slow: false,
   selectedTag: "alice",
   confirming: false,
   prompted: false,
@@ -33,17 +34,19 @@ describe("signInTransition", () => {
       [
         { type: "field", notice: { kind: "notFound", tag: "bob" } },
         { type: "resolving", on: true },
+        { type: "slow" },
         { type: "typed", typed: "bobb" },
       ],
-      { typed: "bobb", notice: undefined, found: undefined, resolving: false },
+      { typed: "bobb", notice: undefined, found: undefined, resolving: false, slow: false },
     ],
     [
-      "a read's answer ends the resolve",
+      "a read's answer ends the resolve and its spinner",
       [
         { type: "resolving", on: true },
+        { type: "slow" },
         { type: "field", notice: { kind: "reserved", tag: "bob" } },
       ],
-      { resolving: false, notice: { kind: "reserved", tag: "bob" } },
+      { resolving: false, slow: false, notice: { kind: "reserved", tag: "bob" } },
     ],
     [
       "a pinned sign-in leaves the screen and selects its tag",

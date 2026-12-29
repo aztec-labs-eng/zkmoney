@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url"
 import { afterEach, describe, expect, it } from "vitest"
 import sidebars from "../sidebars"
 import { FAQ_DOC_FILE, faqVisible, writeFaqDoc } from "../src/content"
-import { docNav, docPages } from "../src/docs"
+import { docNav, docPages, sectionNext } from "../src/docs"
 import { showDrafts } from "../src/env"
 import type { FaqEntry } from "../src/faq"
 
@@ -20,21 +20,27 @@ const EXPECTED_ROUTES = [
   ...(FAQ_LIVE ? ["/docs/faq"] : []),
   "/docs/get-started",
   "/docs/passkeys",
+  "/docs/passkey-troubleshooting",
   "/docs/deposit",
-  "/docs/receive-and-send",
+  "/docs/send-and-receive",
   "/docs/withdraw",
   "/docs/savings",
-  "/docs/settings",
-  "/docs/limits",
+  "/docs/investments",
+  "/docs/trust-overview",
   "/docs/trust",
   "/docs/privacy",
+  "/docs/privacy-hygiene",
+  "/docs/limits",
+  "/docs/fees",
+  "/docs/address-screening",
   "/docs/exit",
   "/docs/upgrades",
   "/docs/glossary",
-  "/docs/download",
+  "/docs/desktop-app",
   "/docs/desktop",
   "/docs/how-it-works",
   "/docs/run-an-enclave",
+  "/docs/run-a-relayer",
   "/docs/cli",
   "/privacy-policy",
   "/terms",
@@ -47,24 +53,36 @@ const EXPECTED_NAV = [
     labels: [
       "Get started",
       "Passkeys",
+      "Passkey troubleshooting",
       "Deposit",
-      "Receive and send",
+      "Send and receive",
       "Withdraw",
       "Savings",
-      "Settings",
+      "Investments",
     ],
   },
   {
     group: "About the system",
-    labels: ["Limits", "Trust model", "Privacy", "Exiting zk.money", "Upgrades", "Glossary"],
+    labels: [
+      "Trust",
+      "Services and risks",
+      "Privacy",
+      "Maintaining privacy hygiene",
+      { section: "Limits and fees", labels: ["Limits", "Fees", "Address screening"] },
+      "Exiting zk.money",
+      "Upgrades",
+      "Glossary",
+    ],
   },
   {
     group: "Run zk.money locally",
     labels: [
-      "Download the desktop app",
-      "How to run the desktop app",
-      "How the desktop app works",
+      {
+        section: "Desktop app",
+        labels: ["What is the desktop app?", "Run the desktop app", "How the desktop app works"],
+      },
       "How to run an enclave",
+      "How to run a relayer",
       "zkmoney CLI",
     ],
   },
@@ -145,25 +163,35 @@ describe("the FAQ page", () => {
 })
 
 describe("the sidebar", () => {
+  it("sends Next on a section's first page forward, not back to itself", () => {
+    expect(Object.fromEntries(sectionNext(docPages({ faq: false })))).toEqual({
+      "limits": "fees",
+      "desktop-app": "desktop",
+    })
+  })
+
   const nav = docNav(PAGES)
 
+  type Item = { label: string; items?: { label: string }[] }
+  const labels = (items: Item[]) =>
+    items.map(({ label, items }) =>
+      items ? { section: label, labels: items.map((item) => item.label) } : label,
+    )
+
   it("groups the pages in order", () => {
-    expect(
-      nav.map((group) => ({ group: group.group, labels: group.items.map((item) => item.label) })),
-    ).toEqual(EXPECTED_NAV)
+    expect(nav.map(({ group, items }) => ({ group, labels: labels(items) }))).toEqual(EXPECTED_NAV)
   })
 
   it("lists every page, because nav is not optional", () => {
-    const ids = nav.flatMap((group) => group.items).map((item) => item.id)
+    const ids = nav
+      .flatMap((group) => group.items)
+      .flatMap((item) => (item.type === "doc" ? [item.id] : item.items.map((child) => child.id)))
     expect(ids).toEqual(PAGES.map((page) => page.id))
   })
 
   it("is what sidebars.ts gives Docusaurus", () => {
-    const categories = (sidebars.docs as { label: string; items: { label: string }[] }[]).map(
-      (category) => ({
-        group: category.label,
-        labels: category.items.map((item) => item.label),
-      }),
+    const categories = (sidebars.docs as { label: string; items: Item[] }[]).map(
+      ({ label, items }) => ({ group: label, labels: labels(items) }),
     )
     expect(categories).toEqual(EXPECTED_NAV)
   })

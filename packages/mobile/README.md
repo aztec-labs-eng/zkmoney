@@ -80,29 +80,30 @@ The framework sets the app's minimum iOS, which `app.config.ts` (`ios.deployment
 
 ## Sign in with a passkey
 
-The app has two builds, and `APP_VARIANT` picks one when `ios/` or `android/` is generated. `staging`, the default, is `money.zk.mobile.staging` and asks for passkeys of `staging.zk.money`. `production` is `money.zk.mobile`, the App Store build, and asks for passkeys of `auth.zk.money` ([Build the production version](#build-the-production-version)). A page built for the build's domain asks iOS for a passkey. [The mobile app](../../internal-docs/mobile/README.md#signing-in) explains how.
+The app has two builds, and `APP_VARIANT` picks one when `ios/` or `android/` is generated. `staging`, the default, is `money.zk.mobile.staging`. It runs on the dev tier, the Aztec testnet and Sepolia, and asks for passkeys of `dev.zk.money`, which it shares with the dev web wallet at `wallet.dev.zk.money`. `production` is `money.zk.mobile`, the App Store build, and asks for passkeys of `auth.zk.money` ([Build the production version](#build-the-production-version)). A page built for the build's domain asks iOS for a passkey. [The mobile app](../../internal-docs/mobile/README.md#signing-in) explains how.
 
-1. Give the page staging's settings, in `packages/mobile-engine/.env.staging.local`. They are the ones the web wallet's staging previews build with (`.github/workflows/ci-web-wallet-preview.yml`), except the node's key and the L1 RPC. Both are the app's own, in repository secrets separate from the web wallet's: `MOBILE_STAGING_NODE_API_KEY` holds the app's staging gateway key, and `MOBILE_STAGING_L1_RPC_URL` a Sepolia L1 RPC:
+1. Give the page dev's settings, in `packages/mobile-engine/.env.dev.local`: copy `packages/mobile-engine/.env.dev.example`. They are the ones the dev web wallet builds with (`targets/dev.json`), except the link origin, the node's key and the L1 RPC. The key and the RPC are the app's own, in repository secrets separate from the web wallet's: `MOBILE_STAGING_NODE_API_KEY` holds the app's staging gateway key, for the same Aztec testnet node, and `MOBILE_STAGING_L1_RPC_URL` a Sepolia L1 RPC:
 
    ```sh
    VITE_NETWORK=testnet
-   VITE_CONFIG_PROFILE_URL=https://cdn.staging.zk.money/profiles/v6/current.json
-   VITE_CONFIG_EXPECTED_PROFILE_ID=staging-v6
-   VITE_PASSKEY_ENVIRONMENT=staging
+   VITE_CONFIG_PROFILE_URL=https://cdn.dev.zk.money/profiles/v6/current.json
+   VITE_CONFIG_EXPECTED_PROFILE_ID=dev-v6
+   VITE_PASSKEY_ENVIRONMENT=dev
+   VITE_LINK_ORIGIN=https://wallet.dev.zk.money
    VITE_NODE_API_KEY=…
    VITE_L1_RPC_URL=…
    ```
 
-   Git ignores the file. `VITE_PASSKEY_ENVIRONMENT` picks the passkey domain, which the build writes to `passkey.json` beside the page, where the app reads it.
+   Git ignores the file. `VITE_PASSKEY_ENVIRONMENT` picks the passkey domain, which the build writes to `passkey.json` beside the page, where the app reads it. `VITE_LINK_ORIGIN` makes the page's paylinks and request links open the dev web wallet, one of the hosts that open the app, in place of the testnet's default, `wallet.staging.zk.money`.
 
-   Without `VITE_L1_RPC_URL`, the page reads L1 through the staging profile's RPC, a public node that has pruned older event logs. Sign-in scans L1 event logs that are days old, so it then fails right after the passkey answers, with "Something went wrong."
+   Without `VITE_L1_RPC_URL`, the page reads L1 through the dev profile's RPC, a public node that has pruned older event logs. Sign-in scans L1 event logs that are days old, so it then fails right after the passkey answers, with "Something went wrong."
 
-   The L1 RPC's key must allow the app's origins: `app`, which is how Alchemy reads the iOS page's `zkm-engine://app`, and `appassets.androidplatform.net`, the Android page's. A key with no origin allowlist works too. The web wallet's key allows only `https://wallet.staging.zk.money`, so it answers the app with a 403 and no CORS headers, and the app says "zk.money can't reach the network". The EAS build refuses to build the staging page while `MOBILE_STAGING_L1_RPC_URL` is empty.
+   The L1 RPC's key must allow the app's origins: `app`, which is how Alchemy reads the iOS page's `zkm-engine://app`, and `appassets.androidplatform.net`, the Android page's. A key with no origin allowlist works too. The web wallet's key allows only the web wallet's origin, so it answers the app with a 403 and no CORS headers, and the app says "zk.money can't reach the network". The EAS build refuses to build the staging page while `MOBILE_STAGING_L1_RPC_URL` is empty.
 
 2. Build the page in that mode, once its dependencies are built (`pnpm build:mobile-engine`):
 
    ```sh
-   cd packages/mobile-engine && pnpm build --mode staging
+   cd packages/mobile-engine && pnpm build --mode dev
    ```
 
 3. Copy the page into the app and build the app again, as above.
@@ -119,7 +120,7 @@ The app creates no passkey: one must already exist for the domain, on the phone 
 A simulator holds none of your passkeys, so signing in to an account of yours takes a phone.
 
 1. Sign Xcode in to the Apple team that `app.config.ts` names (Settings, then Accounts). Xcode creates the app's ID and its provisioning profile on that team, with the Associated Domains capability the passkey sheet needs.
-2. Build the page for staging and copy it into the app, as [Sign in with a passkey](#sign-in-with-a-passkey) says.
+2. Build the page for dev and copy it into the app, as [Sign in with a passkey](#sign-in-with-a-passkey) says.
 3. Connect and unlock the phone, then build a release version onto it:
 
    ```sh
@@ -145,7 +146,7 @@ The production build, `APP_VARIANT=production`, is the one App Store Connect tak
    VITE_L1_RPC_URL=…
    ```
 
-   Git ignores the file. The key ships in the page. The L1 RPC must answer for event logs back to the Oxide deployment's first block, as the web wallet's production RPC does. The EAS build reads it from the `MOBILE_PRODUCTION_L1_RPC_URL` secret and refuses to build the production page without it. Without `VITE_L1_RPC_URL`, the page reads the profile's, a public node that answers for the last 9,000 blocks or so, about 30 hours, and refuses older event logs. Every read of older logs then fails, such as the deposit replay's and the registered rail's, and on staging the same kind of node fails the sign-in itself (above).
+   Git ignores the file. The key ships in the page. The L1 RPC must answer for event logs back to the Oxide deployment's first block, as the web wallet's production RPC does. The EAS build reads it from the `MOBILE_PRODUCTION_L1_RPC_URL` secret and refuses to build the production page without it. Without `VITE_L1_RPC_URL`, the page reads the profile's, a public node that answers for the last 9,000 blocks or so, about 30 hours, and refuses older event logs. Every read of older logs then fails, such as the deposit replay's and the registered rail's, and on dev the same kind of node fails the sign-in itself (above).
 
 2. Build the page in that mode and copy it into the production build:
 
@@ -252,9 +253,9 @@ You need the Android SDK with the NDK that React Native names (`ndkVersion` in `
 
    The APK is `android/app/build/outputs/apk/release/app-release.apk`. `adb install` puts it on a phone.
 
-From the repository root, `pnpm bootstrap:mobile:android:staging` bootstraps the checkout, runs steps 1 and 2, and installs a release build on the connected phone. Add `--prover` to also build the native prover. Set `ZKM_RELEASE_STORE_FILE` and `ZKM_RELEASE_KEY_ALIAS` first, as in [Release it on Google Play](#release-it-on-google-play), and the build signs with that key and can sign in on staging. The command asks for the keystore's password. It stops first when `ANDROID_HOME` does not name the Android SDK, or when neither `JAVA_HOME` nor `java` gives a JDK 17 or later.
+From the repository root, `pnpm bootstrap:mobile:android:staging` bootstraps the checkout, runs steps 1 and 2, and installs a release build on the connected phone. Add `--prover` to also build the native prover. Set `ZKM_RELEASE_STORE_FILE` and `ZKM_RELEASE_KEY_ALIAS` first, as in [Release it on Google Play](#release-it-on-google-play), and the build signs with that key and can sign in on dev. The command asks for the keystore's password. It stops first when `ANDROID_HOME` does not name the Android SDK, or when neither `JAVA_HOME` nor `java` gives a JDK 17 or later.
 
-Both builds sign with the debug key that `expo prebuild` writes to `android/app/debug.keystore`, which every React Native project shares, unless a release build is given the release key ([Release it on Google Play](#release-it-on-google-play)). A build from EAS signs with the upload key EAS holds ([Release a build on EAS](#release-a-build-on-eas)). A build signed with the debug key cannot sign in on staging, whose passkeys Android gives only to a build signed with the team's staging key ([why](../../internal-docs/mobile/android.md#signing-in)).
+Both builds sign with the debug key that `expo prebuild` writes to `android/app/debug.keystore`, which every React Native project shares, unless a release build is given the release key ([Release it on Google Play](#release-it-on-google-play)). A build from EAS signs with the upload key EAS holds ([Release a build on EAS](#release-a-build-on-eas)). A build signed with the debug key cannot sign in on dev, whose passkeys Android gives the app only when the team's staging key signed it ([why](../../internal-docs/mobile/android.md#signing-in)).
 
 The sandbox's services listen on `localhost`, which an emulator or a phone does not reach. `adb reverse` forwards each port the page and Metro use:
 

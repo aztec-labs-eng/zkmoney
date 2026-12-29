@@ -9,26 +9,67 @@ export const copy = {
     submitAmount: "Send {amount}",
   },
   /**
-   * Proposed. `{address}` names the wallet: its saved name, else its short address. `{fee}` is
-   * dollars.
+   * Proposed. `{address}` names the wallet: its saved name, else its short address. `{fee}` and
+   * `{amount}` are dollars, `{network}` a network's name, and `{received} {coin}` what lands there.
    */
   address: {
     title: "Send to {address}",
-    subtitle: "Ethereum wallet",
+    subtitle: "{network} wallet",
     note: "Includes a {fee} network fee.",
+    /** Under the button for a fast DAI withdrawal, where `{fee}` includes the `{tip}` fast tip. */
+    noteWithTip: "Includes {fee} in fees (with {tip} tip).",
     /** Under the amount, when it does not cover the fee. */
     belowFee: "Enter more than the {fee} fee",
+    /** Under the amount, when another chain's fees take more than it. */
+    minimum: "Enter at least {amount} to send to this network",
+    /** Under the button, to another chain once its quote is in. */
+    lands:
+      "At least {received} {coin} arrives on {network}, after up to {fee} in network and bridge fees.",
+    /** Under the button, for another chain or a swapped coin, until an amount is typed. */
+    landsLater: "The fees to {network} show once you enter an amount.",
     /** Under the coin picker, for an ether.fi Cash address, which is offered USDC and USDT alone. */
     etherfi: "Only USDC or USDT reach an ether.fi Cash balance.",
     /** For an ether.fi Cash address where the deployment pays DAI alone, so Send stays off. */
     etherfiNone:
       "Only USDC or USDT reach an ether.fi Cash balance, and neither can be sent here yet.",
+    /** For an ether.fi Cash address on a network ether.fi does not credit, so Send stays off. */
+    etherfiUnsupported: "ether.fi Cash doesn't accept deposits on {network}.",
     /** Under the button, `{amount}` in `{coin}` rounded down, for USDC or USDT. */
     arrives: "About {amount} {coin} arrives after the {fee} network fee.",
+    /** Under the button for a fast USDC or USDT withdrawal, where `{fee}` includes the `{tip}` fast tip. */
+    arrivesWithTip: "About {amount} {coin} arrives after {fee} in fees (with {tip} tip).",
+    /** Under the button once the person adds ETH for gas, `{gas}` in dollars. */
+    arrivesWithGas: "About {amount} {coin} and {gas} of ETH arrive, after {fee} in fees.",
     /** Under the button while the page prices `{coin}`. */
     pricing: "Checking the {coin} price…",
-    /** Under the button when the fee, read again for the price, leaves nothing to swap. */
+    /** Under the amount or the button when the fee leaves nothing to swap. */
     swapBelowFee: "Enter more to cover the network fee",
+    /** Under the amount or the button when the fee and fast tip leave nothing to swap. */
+    swapBelowFeeWithTip: "Enter more to cover the fees",
+    /** The button, when the question of ETH for gas comes next. */
+    continue: "Continue",
+    /** Under "Sending {amount}" at the passkey, when the total carries ETH for gas. */
+    parts: "{amount}, plus {gas} of ETH for gas",
+    /** On the question of ETH for gas, once the balance fell below the amount. */
+    overBalance: "You have {balance}. Go back and enter a lower amount.",
+    /** The same, while the wallet page's eye hides the balance. */
+    overBalanceHidden:
+      "This amount is more than you have available. Go back and enter a lower amount.",
+    /** On that question, when the fees leave nothing to arrive whatever the ETH. */
+    belowFees: "This amount doesn't cover the fees. Go back and enter more.",
+    /** On that question, when they leave nothing with the ETH picked, and None may. */
+    gasBelowFee:
+      "This amount doesn't cover the fees with ETH. Choose None, or go back and enter more.",
+    /** When the page can't price the ETH for gas of a DAI withdrawal. */
+    gasUnpriced: "Couldn't get the ETH price. Try again, or choose None to send without ETH.",
+    /** When the ETH picked for gas won't be added after all. */
+    gasDropped: {
+      /** The address can't take it any more, as after a failed read. */
+      unavailable: "Can't add ETH right now",
+      /** The address got ETH since. */
+      held: "This address already has ETH",
+      body: "This withdrawal will arrive without ETH for gas.",
+    },
   },
   /** Proposed. Under the amount while the account's @tag registers, and the button stays off. */
   registering: "Your @{tag} is still registering. You can send once it's registered.",
@@ -62,15 +103,18 @@ export const copy = {
     slow: "Taking longer than usual · {time}",
     slowSpoken: "Taking longer than usual, {time}",
     slowWhy: "The first payment after you sign in takes the longest.",
-    /** The last payment failed while this one waited for it: it goes only if sent anyway. */
+    /**
+     * The last payment failed while this one waited for it: it goes only if sent anyway. The pay
+     * sheet's tile shows `title`, `body` and `view`; the move sheet `title`, `send` and `cancel`.
+     */
     held: {
       title: "Your last payment didn't go through",
+      body: "This one waited and wasn't sent. Send it now, or open the last one first.",
+      view: "View last payment",
       send: "Send anyway",
       cancel: "Cancel",
     },
   },
-  /** Beside Try again, on a paylink that didn't go through. */
-  unsent: { close: "Close" },
   ready: {
     title: "Paylink created",
     lead: "Anyone with this link can claim {amount}. Only share it with the person you're paying.",

@@ -2,7 +2,9 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import {
   recordedPasskey,
+  routeNote,
   signInRoute,
+  type RouteNote,
   type SignInRoute,
 } from "../../../src/logic/passkey/passkey.ts"
 
@@ -47,12 +49,12 @@ const routes: [
 ][] = [
   [
     "with no recorded answer, a domain that can name the app asks iOS",
-    "staging.zk.money",
+    "dev.zk.money",
     "testnet",
     false,
     PROMPT,
   ],
-  ["the prompt wins over a recorded answer", "staging.zk.money", "sandbox", true, PROMPT],
+  ["the prompt wins over a recorded answer", "dev.zk.money", "sandbox", true, PROMPT],
   ["localhost falls back to the recorded answer", "localhost", "sandbox", true, RECORDED],
   ["a page that names no domain does too", undefined, "sandbox", true, RECORDED],
   ["a mainnet build asks iOS", "auth.zk.money", "mainnet", false, PROMPT],
@@ -62,7 +64,7 @@ const routes: [
   ["with neither, the build cannot sign in", "localhost", "sandbox", false, undefined],
   [
     "nothing signs in before the page names its network",
-    "staging.zk.money",
+    "dev.zk.money",
     undefined,
     true,
     undefined,
@@ -72,5 +74,33 @@ const routes: [
 for (const [what, domain, network, recorded, route] of routes) {
   test(what, () => {
     assert.deepEqual(signInRoute(domain, network, recorded ? ANSWER : undefined), route)
+  })
+}
+
+const notes: [
+  what: string,
+  network: string | undefined,
+  route: SignInRoute | undefined,
+  note: RouteNote | undefined,
+][] = [
+  [
+    "the way in says nothing on how it signs in before the page names its network",
+    undefined,
+    undefined,
+    undefined,
+  ],
+  [
+    "a build that cannot sign in says so once the page names its network",
+    "mainnet",
+    undefined,
+    "unavailable",
+  ],
+  ["a development build names its test passkey", "sandbox", RECORDED, "testPasskey"],
+  ["a build that asks for a passkey needs no line", "mainnet", PROMPT, undefined],
+]
+
+for (const [what, network, route, note] of notes) {
+  test(what, () => {
+    assert.equal(routeNote(network, route), note)
   })
 }

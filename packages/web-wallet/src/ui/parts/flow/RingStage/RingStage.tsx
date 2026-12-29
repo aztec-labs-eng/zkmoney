@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react"
-import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { GradientText, PrimaryGradientButton } from "@obsidion/web-ds"
 import { RingLoader, type RingPhase } from "../RingLoader/RingLoader"
+import { StageNote, type StageNoteTone } from "../StageNote/StageNote"
 import { shownRing } from "./ringHandOff"
 import styles from "./RingStage.module.css"
 
@@ -15,17 +16,14 @@ export const ringStageSheet = styles.sheet
 export interface RingStageBlock {
   key: string
   /** `live`: a blinking blue dot; `done`: a steady green one. */
-  chip?: { text: string; tone: "live" | "done" }
-  title: string
-  line: string
+  chip?: { text: ReactNode; tone: "live" | "done" }
+  title: ReactNode
+  line: ReactNode
   note?: ReactNode
   /** The note as lines, a little apart, in place of `note`. */
   noteLines?: readonly string[]
-  /**
-   * Shows the note as a banner: yellow with a warning sign, or grey with a blinking dot: bold with
-   * a yellow dot while waiting on the user, plain with a green dot while waiting on a chain.
-   */
-  noteTone?: "warning" | "wait" | "pending"
+  /** Shows the note as a banner, as {@link StageNote} does. */
+  noteTone?: StageNoteTone
   button?: { label: string; onClick: () => void }
 }
 
@@ -96,16 +94,7 @@ export function RingStage({
                 </div>
               </div>
               {(block.note || block.noteLines) && (
-                <p className={styles.note} data-tone={block.noteTone}>
-                  {block.noteTone && (
-                    <span className={styles.mark}>
-                      <Icon name="alert-triangle" size={22} />
-                      {/* The blink animates the dot; the slot's span fades it. */}
-                      <span>
-                        <span className={styles.dot} />
-                      </span>
-                    </span>
-                  )}
+                <StageNote tone={block.noteTone} className={styles.note}>
                   {block.noteLines ? (
                     <span className={styles.noteLines}>
                       {block.noteLines.map((line) => (
@@ -115,7 +104,7 @@ export function RingStage({
                   ) : (
                     <span>{block.note}</span>
                   )}
-                </p>
+                </StageNote>
               )}
               {block.button && (
                 <PrimaryGradientButton

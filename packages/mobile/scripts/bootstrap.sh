@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the app for one network and installs a release build on the connected iPhone, or with
 # --android on the connected Android phone.
-# usage: bootstrap.sh <mode> [--prover] [--android]    <mode> is the page's Vite mode, such as staging
+# usage: bootstrap.sh <mode> [--prover] [--android]    <mode> is the page's Vite mode, such as dev
 #        --prover also builds the native prover (about 4 minutes for iOS, 15 for Android)
 #        --android signs with the key ZKM_RELEASE_STORE_FILE and ZKM_RELEASE_KEY_ALIAS name, and
 #        asks for its password. Without them the build has the debug key, which cannot sign in.
@@ -55,6 +55,7 @@ pnpm --filter @obsidion/mobile-engine build --mode "$MODE"
 # From the root: packages/mobile is its own pnpm workspace.
 if $PROVER && $ANDROID; then pnpm --filter @obsidion/mobile-prover build:android v6
 elif $PROVER; then pnpm --filter @obsidion/mobile-prover build:xcframework v6; fi
+if $ANDROID; then packages/mobile/transfer-check/build-android.sh; fi
 
 cd packages/mobile
 pnpm install --frozen-lockfile

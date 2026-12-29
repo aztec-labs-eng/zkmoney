@@ -7,6 +7,8 @@ export const copy = {
   back: "Back",
   ethereum: "Ethereum",
   code: "Deposit address",
+  /** The tile with Try again, when the deposit address didn't come. */
+  notLoaded: "Deposit address didn't load. Check your connection, then try again.",
   copy: "Copy address",
   copyAgain: "Copy address again",
   copied: "Copied",

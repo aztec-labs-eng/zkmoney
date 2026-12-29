@@ -47,7 +47,8 @@ export async function declineRequestById(session: RequestSession, id: string): P
   if (declined) {
     session.page.platform.telemetry.event("request_declined", {
       source: "contact",
-      amount_bucket: requestAmountBucket(row?.amount ?? 0),
+      amount_bucket: row ? requestAmountBucket(BigInt(row.amountAtomic), row.tokenDecimals) : "any",
+      ...(row?.splitShare && { split: true }),
     })
   }
   return declined
@@ -59,6 +60,7 @@ export async function cancelRequestById(session: RequestSession, id: string): Pr
     broadcaster: requestBroadcaster(session),
     resolveXmtpAddress: (tag) => resolveXmtpAddress(session, tag),
     networkId: valueOf(session.wallet)?.networkId,
+    now: () => session.page.now(),
   })
 }
 

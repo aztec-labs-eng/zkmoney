@@ -117,6 +117,7 @@ const META = {
   accountServiceUrl: "http://localhost:5060",
   fpcBeneficiary: L2("d"),
   fpcBeneficiarySalt: L2("e"),
+  feeJar: L1("f"),
 }
 
 /** The bridge of a deployment as the wallet reads it: the deployment's fields beside its own. Default: the last. */
@@ -426,9 +427,11 @@ describe("a deployment with two bridges", () => {
       enclaveUrl: dai.enclaveUrl,
       l2Broadcaster: dai.l2Broadcaster,
       plainWithdrawalExecutor: A("5a"),
+      bridgeKey: "susds",
       bridgeId: "brg-susds-sandbox",
       features: dai.features,
     })
+    expect(dai.bridgeKey).toBe("dai")
     expect(sky.skyEscrowFactory).toBeUndefined()
     expect(sky.features).toEqual([
       {
@@ -450,15 +453,16 @@ describe("a deployment with two bridges", () => {
       stablecoinWithdrawalExecutor: A("5b"),
       stablecoinWithdrawalSubsidy: A("5c"),
     }
-    const doc = sandboxManifest([sandboxDeployment(outputs, META)])
-    const dai = extractPinnedOxideEnvTuple(doc, { portal: L1("1") }).tuple
-    const sky = extractPinnedOxideEnvTuple(doc, { portal: A("51") }).tuple
+    const { bridges } = sandboxDeployment(outputs, META)
+    const [dai] = bridges.filter((bridge) => bridge.portal === L1("1"))
+    const [sky] = bridges.filter((bridge) => bridge.portal === A("51"))
     expect(dai).toMatchObject({
       stablecoinWithdrawalExecutor: A("5b"),
       stablecoinWithdrawalSubsidy: A("5c"),
     })
-    expect(sky.stablecoinWithdrawalExecutor).toBeUndefined()
-    expect(sky.stablecoinWithdrawalSubsidy).toBeUndefined()
+    expect(sky).toBeDefined()
+    expect(sky).not.toHaveProperty("stablecoinWithdrawalExecutor")
+    expect(sky).not.toHaveProperty("stablecoinWithdrawalSubsidy")
   })
 
   it("reads as one Sky escrow holding of the sUSDS bridge, moved to and from the fee token's", () => {

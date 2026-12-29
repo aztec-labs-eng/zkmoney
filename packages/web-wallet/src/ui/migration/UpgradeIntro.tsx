@@ -4,8 +4,8 @@ import {
   openMigrationDialog,
   useUpgradeStatus,
 } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
-import { keepOpenCopy, upgradeBannerCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
-import { usePhoneLayout } from "../parts/usePhoneLayout"
+import { upgradeBannerCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
+import { upgradingCopy } from "@obsidion/wallet-features/cutover/cutoverCopy"
 import "./migration.css"
 
 /** How each sheet that offers the upgrade opens (Figma 12709:36185). */
@@ -23,13 +23,12 @@ export function UpgradeIntro({ title, lead }: { title: string; lead: string }) {
 
 /** A closed or suspended page stops the upgrade's proofs and sends. */
 export function UpgradeKeepOpen() {
-  const phone = usePhoneLayout()
   return (
     <div className="ww-upgrade__keep-open" role="note" data-testid="upgrade-keep-open">
       <Icon name="alert-triangle" size={20} />
       <span>
-        <strong>{keepOpenCopy.title}</strong>
-        {phone ? keepOpenCopy.phone : keepOpenCopy.desktop}
+        <strong>{upgradingCopy.keepOpen.title}</strong>
+        {upgradingCopy.keepOpen.body}
       </span>
     </div>
   )

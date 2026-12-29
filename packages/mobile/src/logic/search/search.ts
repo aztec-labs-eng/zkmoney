@@ -1,10 +1,12 @@
 import type { ActivityItem, EngineContact, EngineL1Wallet } from "@obsidion/mobile-engine/protocol"
 import type {
   DateOrder,
+  SearchAction,
   SearchSetting,
   SearchStatus,
 } from "@obsidion/wallet-features/search/search"
 import { matches, rowView } from "../activity/activity.ts"
+import { fill } from "../fill/fill.ts"
 import { l1WalletsNamed } from "../withdraw/withdraw.ts"
 
 /**
@@ -64,6 +66,47 @@ export function exampleTag(
 /** The name an example withdrawal types: the first saved wallet's that a typed name finds again. */
 export function exampleL1WalletName(l1Wallets: readonly EngineL1Wallet[]): string | undefined {
   return l1Wallets.find((w) => w.name && l1WalletsNamed(l1Wallets, w.name).includes(w))?.name
+}
+
+/** The words a suggested action starts with, as typed. `{tag}` is a tag, `{name}` a saved wallet's name. */
+export interface SuggestionWords {
+  send: string
+  /** A send with no contact to name yet. */
+  sendAnyone: string
+  request: string
+  deposit: string
+  withdraw: string
+  /** A withdrawal with no saved wallet name to type. */
+  withdrawAny: string
+  addToSavings: string
+}
+
+/** An action the empty docked search suggests, and words that start it. */
+export interface Suggestion {
+  action: SearchAction
+  example: string
+}
+
+/**
+ * What the empty docked search suggests, in order: Send, Receive, Add money, Withdraw, and Add to
+ * Savings while a Savings move can be priced. Each comes with words that start it, as the account
+ * would type them: a send to `tag`, the contact last paid, and a withdrawal to `l1WalletName`, a
+ * saved wallet a typed name finds again.
+ */
+export function suggestions(
+  words: SuggestionWords,
+  { tag, l1WalletName, savings }: { tag?: string; l1WalletName?: string; savings: boolean },
+): Suggestion[] {
+  return [
+    { action: "send", example: tag ? fill(words.send, { tag }) : words.sendAnyone },
+    { action: "receive", example: words.request },
+    { action: "addMoney", example: words.deposit },
+    {
+      action: "withdraw",
+      example: l1WalletName ? fill(words.withdraw, { name: l1WalletName }) : words.withdrawAny,
+    },
+    ...(savings ? [{ action: "addToSavings" as const, example: words.addToSavings }] : []),
+  ]
 }
 
 /**

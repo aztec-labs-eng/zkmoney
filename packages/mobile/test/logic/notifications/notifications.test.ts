@@ -213,3 +213,18 @@ test("a tap opens the entry's row, else marks it read, and does nothing to a rea
   assert.equal(entryTap(item({ opens: { deposit: "0xd" } }), undefined), undefined)
   assert.equal(entryTap(item(), undefined), "read")
 })
+
+test("a key's add opens Account protection, read or not, whatever Activity lists", () => {
+  const add = item({ title: "Your account is protected", opens: { protection: true } })
+  for (const activity of [undefined, { items: [], complete: false }, { items: [], complete: true }])
+    for (const read of [false, true])
+      assert.equal(entryTap({ ...add, read }, activity, true), "protection")
+})
+
+test("without the multi-passkey flow, a key's add opens nothing and only turns read", () => {
+  const add = item({ title: "Your account is protected", opens: { protection: true } })
+  for (const activity of [undefined, { items: [], complete: true }]) {
+    assert.equal(entryTap(add, activity), "read")
+    assert.equal(entryTap({ ...add, read: true }, activity), undefined)
+  }
+})

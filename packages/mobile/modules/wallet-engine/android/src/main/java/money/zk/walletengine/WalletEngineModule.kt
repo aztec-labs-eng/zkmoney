@@ -13,9 +13,12 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Base64
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** An error the app's JavaScript receives, named as the iOS module names it. */
@@ -34,13 +37,21 @@ class WalletEngineModule : Module() {
 
     /** The page's requests that create a passkey (`CreatingMethod` in its protocol). */
     private val creating = setOf("createPasskey", "signUp")
+    /** The page's requests that make a phone key (`PhoneKeyMethod` in its protocol). */
+    private val phoneKeyMaking = setOf("signUpAction", "keyAddCreate")
+    /** The page's requests that create a backup passkey (`BackupPasskeyMethod` in its protocol). */
+    private val backupCreating = setOf("signUpAction", "keyAddCreate")
     /** The passkey a sign-up created whose account the page has not opened yet. */
     private var signUpPasskey: ByteArray? = null
     /**
-     * The page's requests that take a recorded passkey answer, or the key the phone kept, which a
-     * release build refuses from JavaScript.
+     * The page's requests that take a recorded passkey answer, the key the phone kept or a phone
+     * key's secret, which a release build refuses from JavaScript.
      */
-    private val recorded = setOf("signIn", "createPasskeyFromRecord", "reopen")
+    private val recorded = setOf("signIn", "createPasskeyFromRecord", "reopen", "phoneKeySignIn")
+    /**
+     * The sheet's title while the phone key opens an account, over its @tag.
+     */
+    private const val PHONE_KEY_SIGN_IN_TITLE = "Log in"
 
     /** A debug build: one a person can attach a debugger to, which no store build is. */
     internal fun debuggable(context: Context): Boolean =
@@ -80,9 +91,9 @@ class WalletEngineModule : Module() {
 
     AsyncFunction("request") Coroutine { method: String, params: String ->
       withContext(Dispatchers.Main) {
-        // A release build signs in through `signInWithPasskey` and `openKeptAccount` alone, and
-        // creates a passkey through `requestCreating` alone, so its JavaScript never holds a
-        // passkey's answer or the key the phone kept.
+        // A release build signs in through `signInWithPasskey`, `openKeptAccount` and
+        // `signInWithPhoneKey` alone, and creates a passkey through `requestCreating` alone, so its
+        // JavaScript never holds a passkey's answer, the key the phone kept or a phone key's secret.
         if (method in recorded && !debuggable(context)) {
           throw EngineException("WalletEngineRefused", "Only a passkey sheet's answer reaches $method.")
         }
@@ -137,22 +148,74 @@ class WalletEngineModule : Module() {
       }
     }
 
+    /**
+     * A backup passkey the user has just chosen to add: the page may have Android create one
+     * passkey on a security key or in another password manager while the request runs, and read it
+     * once. The sign-up passkey keeps signing, and the phone remembers no account by the backup.
+     */
+    AsyncFunction("requestBackupPasskey") Coroutine { method: String, params: String ->
+      withContext(Dispatchers.Main) {
+        val host = started()
+        if (method !in backupCreating) {
+          throw EngineException("WalletEngineRefused", "$method creates no backup passkey.")
+        }
+        host.creator.approving(backup = true) { host.request(method, params) }.first
+      }
+    }
+
+    /** Where this phone can make a backup passkey now: `securityKey`, `manager`. */
+    Function("backupPasskeyPlaces") {
+      PasskeyCreator.BACKUP_PLACES
+    }
+
+    /**
+     * A choice the user has just confirmed: the page may have the phone make one phone key while the
+     * request runs. The key's secret goes from the Keystore to the page, never to JavaScript.
+     */
+    AsyncFunction("requestPhoneKey") Coroutine { method: String, params: String ->
+      withContext(Dispatchers.Main) {
+        val host = started()
+        if (method !in phoneKeyMaking) {
+          throw EngineException("WalletEngineRefused", "$method makes no phone key.")
+        }
+        host.phoneKeys.approving(context) { host.request(method, params) }
+      }
+    }
+
+    /** Whether this phone can make a phone key: it has a strong fingerprint or face set up. */
+    Function("phoneKeyAvailable") {
+      PhoneKey.available(context)
+    }
+
     /** The bundled page's passkey domain, null when it names none. */
     Function("passkeyDomain") {
       PasskeyRequest.bundled(context)?.rpId
     }
 
-    /** The accounts the phone remembers, `[{ tag, credentialId, registering? }]` in JSON, the last
-     * used first. Read at once, so the app can offer them on its first frame. */
+    /** The accounts the phone remembers,
+     * `[{ tag, credentialId, registering?, passkeys?, phoneKeySlot? }]` in
+     * JSON, the last used first. Read at once, so the app can offer them on its first frame. */
     Function("rememberedAccounts") {
       RememberedAccount.json(RememberedAccount.read(context))
     }
 
-    /** Forgets the account whose passkey is `credentialId`. The key the phone kept is the last used
-     * account's, so it goes with that account. */
+    /** The passkeys the phone has seen on a security key, by id in base64url. Read at once. */
+    Function("securityKeyPasskeys") {
+      SecurityKeyPasskeys.all(context)
+    }
+
+    /** Forgets the account whose last used passkey is `credentialId`. The key the phone kept is the
+     * last used account's, so it goes with that account. */
     Function("forgetRememberedAccount") { credentialId: String ->
       val remembered = RememberedAccount.read(context)
       if (remembered.firstOrNull()?.credentialId == credentialId) {
+        val app = context.applicationContext
+        val currentHost = host
+        if (currentHost != null) {
+          currentHost.forgetTransferCheck(app)
+        } else {
+          CoroutineScope(Dispatchers.IO).launch { TransferCheck.deleteBundle(app) }
+        }
         runCatching { KeptAccount.shared(context).forget() }
       }
       RememberedAccount.write(context, RememberedAccount.removing(credentialId, remembered))
@@ -162,6 +225,18 @@ class WalletEngineModule : Module() {
     Function("rememberRegistered") { tag: String ->
       val remembered = RememberedAccount.read(context)
       RememberedAccount.write(context, RememberedAccount.registered(tag, remembered))
+    }
+
+    /** The passkey ids of the remembered accounts this phone's phone key opens now, `[credentialId]`
+     * in JSON, the last used first. Read off the JS thread with no sheet: an account whose key can't
+     * be read is left out. */
+    AsyncFunction("phoneKeySignIns") {
+      runCatching {
+        val ids = RememberedAccount.phoneKeySignIns(RememberedAccount.read(context)) { slot ->
+          runCatching { PhoneKey(context, slot).state() == PhoneKey.State.READY }.getOrDefault(false)
+        }
+        JSONArray(ids).toString()
+      }.getOrDefault("[]")
     }
 
     /** Whether the phone keeps an account that opens with a fingerprint or face. Read at once, so the
@@ -226,6 +301,17 @@ class WalletEngineModule : Module() {
         throw EngineException("WalletEngineRefused", "The appearance to keep is not a JSON object.")
       }
       AppearanceChoice.apply(context, json)
+    }
+
+    /** How often the background job checks for payments, in minutes, as Settings picked. */
+    Function("checkEvery") {
+      TransferCheck.every(context)
+    }
+
+    /** Keeps how often the background job checks, from the app's next leave. */
+    Function("setCheckEvery") { minutes: Int ->
+      if (minutes !in 1..1440) throw EngineException("WalletEngineRefused", "The check interval must be 1 to 1440 minutes.")
+      TransferCheck.setEvery(context, minutes)
     }
 
     /** The pace the app learned of each payment's steps, as the app wrote it in JSON, or null. */
@@ -300,13 +386,56 @@ class WalletEngineModule : Module() {
           runCatching { Base64.getUrlDecoder().decode(it) }.getOrNull()
             ?: throw EngineException("WalletEngineRefused", "$it is not a passkey's id in base64url.")
         }
-        val asked = PasskeyPrompt(activity()).ask(request, allowed) ?: return@withContext null
+        val onSecurityKey = allowed != null && SecurityKeyPasskeys.holds(context, allowed)
+        val asked = PasskeyPrompt(activity()).ask(request, allowed, onSecurityKey)
+          ?: return@withContext null
+        if (asked.onSecurityKey) SecurityKeyPasskeys.remember(context, asked.credential)
         host.untilLoaded()
-        val reply = host.request("signIn", asked.first)
+        val reply = host.request("signIn", asked.answer)
         // The passkey of the account the page holds signs its payments. A sign-in the page
         // refused leaves the account it held, and its passkey, as they were.
-        if (accepted(reply)) host.signer.credential = asked.second
-        remember(reply, asked.second.base64url())
+        if (accepted(reply)) host.signer.credential = asked.credential
+        remember(reply, asked.credential.base64url())
+        reply
+      }
+    }
+
+    /** Asks for a fingerprint or face once the app is in front, then hands the phone key of the
+     * remembered account whose passkey is `credentialId`, with its secret, to the page's
+     * `phoneKeySignIn`, once the page has loaded: the account opens with its phone key, and its
+     * passkey signs its payments. Null when the person closed the sheet. The secret goes from the
+     * Keystore to the page, never to JavaScript. */
+    AsyncFunction("signInWithPhoneKey") Coroutine { credentialId: String ->
+      withContext(Dispatchers.Main) {
+        val host = started()
+        val remembered = RememberedAccount.read(context)
+        val (account, slot) = RememberedAccount.withPhoneKey(credentialId, remembered)
+          ?: throw PhoneKeyMissingException()
+        val credential = runCatching { Base64.getUrlDecoder().decode(credentialId) }.getOrNull()
+          ?: throw EngineException("WalletEngineRefused", "$credentialId is not a passkey's id in base64url.")
+        val window = activity() as? FragmentActivity ?: throw EngineException(
+          "WalletEngineNoWindow", "The app has no window to show the fingerprint sheet in.")
+        val key = PhoneKey(context, slot)
+          .open(window, PHONE_KEY_SIGN_IN_TITLE, "@${account.tag}", PhoneKeyMaker.CANCEL)
+          ?: return@withContext null
+        val params = JSONObject()
+          .put("tag", account.tag)
+          .put("credentialId", credentialId)
+          .put(
+            "phoneKey",
+            JSONObject()
+              .put("credentialId", key.credentialId)
+              .put("pubkey", key.pubkey)
+              .put("secret", key.secret),
+          )
+        host.untilLoaded()
+        val reply = host.request("phoneKeySignIn", params.toString())
+        // The remembered passkey signs the account's payments, and stays the one the phone
+        // remembers it by.
+        if (accepted(reply)) {
+          host.signer.credential = credential
+          remember(reply, credentialId)
+        }
         reply
       }
     }

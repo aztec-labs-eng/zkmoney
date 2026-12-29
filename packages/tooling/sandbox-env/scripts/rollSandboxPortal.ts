@@ -179,6 +179,9 @@ Wait until Home shows the notes, then run this.`)
   if (!resolverGatewayUrl) {
     throw new Error("the retiring sandbox deployment carries no resolverGatewayUrl")
   }
+  // Both stacks pay one fee jar: the sandbox's fee beneficiary.
+  const { feeJar } = retiringTuple
+  if (!feeJar) throw new Error("the retiring sandbox deployment carries no fees.jar")
   const resolverOperator = await ensureSandboxResolver({
     l1RpcUrl,
     accountMetadataRegistry: outputs.accountMetadataRegistry as Address,
@@ -202,6 +205,7 @@ Wait until Home shows the notes, then run this.`)
     accountServiceUrl: str(retiring.accountServiceUrl),
     fpcBeneficiary: str(retiring.fpcBeneficiary),
     fpcBeneficiarySalt: str(retiring.fpcBeneficiarySalt),
+    feeJar,
   })
   const rolled = upsertDeployment(live, rolledIn)
   const rolledPortal = rolledIn.bridges.at(-1)!.portal
@@ -321,7 +325,7 @@ async function assertNoPendingClaims(): Promise<void> {
   }
 }
 
-/** Points resolver-service at B: its broadcaster, subsidy and executor, and a funded L2 account. */
+/** Points resolver-service at B: its broadcaster, executor and deposit tokens, and a funded L2 account. */
 async function moveResolver(outputs: OxideSandboxOutputs, aztecNodeUrl: string): Promise<void> {
   for (const [key, value] of Object.entries(resolverDeploymentEnv(outputs, aztecNodeUrl))) {
     atomicWrite(RESOLVER_ENV_PATH, withDotenvValue(RESOLVER_ENV_PATH, key, value))

@@ -143,8 +143,8 @@ function AuroraPanel({ children, width = 360 }: { children: ReactNode; width?: n
         padding: "40px 10px 12px",
       }}
     >
-      {blob({ width: 180, height: 180, left: -30, top: -60, background: "#a000ff" })}
-      {blob({ width: 160, height: 160, right: -30, top: -20, background: "#0099ff" })}
+      {blob({ width: 180, height: 180, left: -30, top: -60, background: "var(--purple-500)" })}
+      {blob({ width: 160, height: 160, right: -30, top: -20, background: "var(--blue-500)" })}
       {blob({ width: 140, height: 140, left: 120, top: 36, background: "#FE708B" })}
       <div style={{ position: "relative" }}>{children}</div>
     </div>
@@ -337,11 +337,6 @@ export const AllComponents: Story = {
             <PrimaryGradientButton title="Not now" buttonStyle="secondary" isDisabled />
           </div>
         </Specimen>
-        <Specimen name='PrimaryGradientButton buttonStyle="dark" (liquid glass)' width={300}>
-          <AuroraPanel width={300}>
-            <PrimaryGradientButton title="Not now" buttonStyle="dark" />
-          </AuroraPanel>
-        </Specimen>
         <Specimen name="DestructiveActionButton">
           <DestructiveActionButton title="Cancel payment" icon="x-circle" />
         </Specimen>
@@ -361,7 +356,7 @@ export const AllComponents: Story = {
         <Specimen name="HomeQuickActionsRow" width={340}>
           <HomeQuickActionsRow
             actions={[
-              { title: "Send", icon: "send" },
+              { title: "Send", icon: "arrow-up-right" },
               { title: "Scan", icon: "scan" },
               { title: "Add funds", icon: "arrow-down-circle" },
               { title: "Withdraw", icon: "arrow-up-circle" },
@@ -381,7 +376,11 @@ export const AllComponents: Story = {
         <Specimen name="StoryRingAvatar">
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <StoryRingAvatar name="@cyphergirl" />
-            <StoryRingAvatar name="@archie" unviewedRingColor="#A000FF" showNotificationDot />
+            <StoryRingAvatar
+              name="@archie"
+              unviewedRingColor="var(--accent-indigo)"
+              showNotificationDot
+            />
             <StoryRingAvatar name="@honktheg00se" hasUnviewedStory={false} />
           </div>
         </Specimen>
@@ -411,7 +410,7 @@ export const AllComponents: Story = {
         <Specimen name="Spinner">
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <Spinner size={12} />
-            <Spinner size={20} color="#A000FF" />
+            <Spinner size={20} color="var(--accent-indigo)" />
             <Spinner />
           </div>
         </Specimen>
@@ -470,7 +469,7 @@ export const AllComponents: Story = {
               amount="-$50.00"
               statusLabel="Unclaimed"
               actions={[
-                { title: "Share", icon: "share", actionStyle: "gradient" },
+                { title: "Share", icon: "arrow-square-out", actionStyle: "gradient" },
                 { title: "Cancel", actionStyle: "neutral" },
               ]}
             />
@@ -557,8 +556,8 @@ export const AllComponents: Story = {
         <Specimen name="PaymentMethodGrid" width={340}>
           <PaymentMethodGrid
             methods={[
-              { label: "Send", icon: "send" },
-              { label: "Receive", icon: "receive" },
+              { label: "Send", icon: "arrow-up-right" },
+              { label: "Receive", icon: "arrow-down-left" },
               { label: "Link", icon: "link" },
               { label: "Scan", icon: "scan" },
               { label: "Bank", icon: "bank" },

@@ -6,7 +6,7 @@ export type ReportStatus = "ready" | "sending" | "sent" | "unsent"
 /**
  * The failures the person reported, as the web wallet's Report button sends one. A failure goes
  * once, by its `report` id, whichever screen shows it: a payment's failure shows on its sheet, then
- * on Wallet.
+ * on the payment notice.
  */
 export interface Reports {
   /** Where the report of the failure whose `report` is `id` stands. */

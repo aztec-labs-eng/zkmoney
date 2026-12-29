@@ -42,21 +42,28 @@ export const REFUSAL_FALLBACK: RefusalRow = { retry: true }
 /** An iOS app's built-in browser rejected the passkey the way a closed sheet does. */
 export const IN_APP_BROWSER_REFUSAL = "InAppBrowser"
 
+/**
+ * An iOS browser whose platform-authenticator check said no refused the passkey before any prompt
+ * opened: an app's browser that passes as Safari, or a device with no passcode.
+ */
+export const NO_AUTHENTICATOR_REFUSAL = "NoPlatformAuthenticator"
+
 const IN_APP_ROW: RefusalRow = { retry: true, openInBrowser: true }
 
 /**
  * A browser that cannot run a passkey, most often an app's built-in one. Apart from
- * `REFUSAL_ROWS` because neither is a policy error. The iOS in-app row offers no retry: that
+ * `REFUSAL_ROWS` because none is a policy error. The iOS in-app row offers no retry: that
  * browser has never answered a passkey request.
  */
 export const IN_APP_BROWSER_ROWS: Readonly<Record<string, RefusalRow>> = {
   NotSupportedError: IN_APP_ROW,
   [IN_APP_BROWSER_REFUSAL]: { ...IN_APP_ROW, retry: false },
+  [NO_AUTHENTICATOR_REFUSAL]: IN_APP_ROW,
 }
 
 /**
  * The line under a refusal whose error says a passkey was written (`passkeyWritten`). Each front
- * builds the href from its passkeys docs URL and `anchor`.
+ * builds the href from its passkey troubleshooting docs URL and `anchor`.
  */
 export const LEFTOVER_PASSKEY_COPY = {
   line: "A passkey may have been saved.",
@@ -66,7 +73,8 @@ export const LEFTOVER_PASSKEY_COPY = {
 
 /**
  * The link under an Apple Passwords refusal (`appleRefusedHere`), to the docs entry on where Apple
- * Passwords works. Each front builds the href from its passkeys docs URL and `anchor`.
+ * Passwords works. Each front builds the href from its passkey troubleshooting docs URL and
+ * `anchor`.
  */
 export const APPLE_FLOOR_COPY = {
   link: "Why Apple Passwords didn't work here",

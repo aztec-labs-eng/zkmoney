@@ -11,7 +11,9 @@ import {
   type Address,
   type Hex,
   type PublicClient,
+  zeroAddress,
 } from "viem"
+import { NATIVE_ETH } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { GrumpkinScalar } from "@aztec-labs/foundation/curves/grumpkin"
@@ -286,6 +288,23 @@ describe("readSipaFundingStatus", () => {
     expect(status.sweepable).toBe(false)
     expect(status.scaledBalance - status.fee > TX_AMOUNT_CAP).toBe(true)
   })
+
+  it("reads ETH, by the route's marker or the zero address, as the SIPA's native balance", async () => {
+    const getBalance = vi.fn(async () => 101n)
+    const eth = {
+      ...client(0n, 100n),
+      getBalance,
+      readContract: async (call: { functionName: string }) => {
+        if (call.functionName === "balanceOf") throw new Error("no ERC-20 at the marker")
+        return client(0n, 100n).readContract(call as never)
+      },
+    } as unknown as PublicClient
+    for (const marker of [NATIVE_ETH.toString() as Address, zeroAddress]) {
+      const status = await readSipaFundingStatus(eth, { ...params, token: marker })
+      expect(status).toMatchObject({ balance: 101n, sweepable: true })
+    }
+    expect(getBalance).toHaveBeenCalledWith({ address: SIPA })
+  })
 })
 
 describe("encodeRecoverCall", () => {
@@ -338,6 +357,24 @@ describe("encodeRecoverCall", () => {
     expect(() => encodeRecoverCall({ ...common, protocol: "legacy-eoa" })).toThrow(
       /account-protocol/,
     )
+  })
+
+  it("encodes recoverETH, not recoverERC20, for the route's ETH marker", async () => {
+    const { decodeFunctionData: decode, parseAbi } = await import("viem")
+    const abi = parseAbi([
+      "function recoverETH(bytes32 sharedSecretSalt, address account, bytes signature, address target, bytes32 nonce)",
+    ])
+    const call = encodeRecoverCall({
+      protocol: "account",
+      sipa: SIPA,
+      signature: `0x${"cd".repeat(65)}`,
+      target: "0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b",
+      token: NATIVE_ETH.toString() as Address,
+      nonce: `0x${"ab".repeat(32)}`,
+      account: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b",
+      sharedSecretSalt: `0x${"01".repeat(32)}`,
+    })
+    expect(decode({ abi, data: call.data }).functionName).toBe("recoverETH")
   })
 })
 

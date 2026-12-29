@@ -15,7 +15,7 @@
     {
       "action": "reachable",
       "role": "button",
-      "name": "Sponsored transactions",
+      "name": "Sponsored payments",
       "exact": false
     },
     {
@@ -27,7 +27,7 @@
     {
       "action": "screenshot",
       "file": "09-settings-rows.png",
-      "state": "Settings scrolled to the Sponsored transactions (42 left) and Limits rows"
+      "state": "Settings scrolled to the Sponsored payments (42 left) and Limits rows"
     },
     {
       "action": "click",

@@ -10,21 +10,24 @@ import type {
   RecordsView,
 } from "@obsidion/mobile-engine/protocol"
 import type { ActivityRowProps } from "@obsidion/mobile-ds"
-import type { EngineStore } from "../engineClient/engineClient.ts"
+import type { EngineStore, UnlockMethod } from "../engineClient/engineClient.ts"
 import { copy as activityCopy } from "../activity/activity.copy.ts"
 import { exactDollars, signed } from "../amount/amount.ts"
-import { shownAmount, type Balance } from "../pay/pay.ts"
+import { shownAmount, withGas, type Balance } from "../pay/pay.ts"
 import { elapsed, rowTime } from "../time/time.ts"
 import { shortAddress, l1WalletAt } from "../withdraw/withdraw.ts"
 import { copy } from "./payment.copy.ts"
 
-/** How long Wallet says a send went before the notice goes. */
+/** How long the payment notice says a send went before it goes. */
 export const SENT_NOTE_MS = 4_000
 
 /** How long Preparing runs before its sheet says so. */
 export const SLOW_PREPARING_MS = 20_000
 
-/** How long after the node has a payment Wallet stops waiting for its block, and says so. */
+/**
+ * How long after the node has a payment the payment notice stops waiting for its block, and says
+ * so.
+ */
 export const INCLUDED_WAIT_MS = 5 * 60_000
 
 /**
@@ -35,7 +38,7 @@ export const INCLUDED_WAIT_MS = 5 * 60_000
 export type EnginePayment = {
   /** The request that pays: a send to a name, a withdrawal, a paylink, or a move to or from Savings. */
   kind: BusyWork
-  /** Decimal text in whole tokens, as the request gave it. */
+  /** Decimal text in whole tokens, as the request gave it, with a withdrawal's `gas` on top. */
   amount: string
   /** Whom a send pays, in its registered form without the @. */
   tag?: string
@@ -45,6 +48,10 @@ export type EnginePayment = {
   requesterPin?: string
   /** The Ethereum address a withdrawal pays. */
   address?: string
+  /** The chain a withdrawal lands on beside Ethereum. */
+  chainId?: number
+  /** The part of `amount` that lands as ETH, in DAI base units. */
+  gas?: string
   /** A paylink's address, once its flow names it. */
   url?: string
   /** A Savings move's direction: `in` adds to Savings, `out` moves to the wallet. */
@@ -55,6 +62,11 @@ export type EnginePayment = {
   since: number
   /** Its Operation, once it began. The feed lists it by this id until it holds the hash. */
   operationId?: string
+  /**
+   * How the phone checks its owner while the phone key, not the passkey, is asked for its
+   * signature.
+   */
+  phoneKey?: UnlockMethod["kind"]
 } & (
   | {
       step: PaymentRunningStep
@@ -92,12 +104,14 @@ const operationOfRun = (run: PaymentRun, operations: readonly OperationView[]) =
 /**
  * The payment from the page's run and its Operation: the run's steps until the Operation holds the
  * transaction, then the Operation's. `sentAt` is when the app first saw the Operation sent.
+ * `unlockMethod` names the phone's check while the phone key asks.
  */
 export function paymentOf(
   run: PaymentRun | undefined,
   operation: OperationView | undefined,
   sentAt: number,
   now: number,
+  unlockMethod: () => UnlockMethod | undefined = () => undefined,
 ): EnginePayment | undefined {
   if (!run) return undefined
   const about = {
@@ -107,10 +121,13 @@ export function paymentOf(
     ...(run.requestId && { requestId: run.requestId }),
     ...(run.requesterPin && { requesterPin: run.requesterPin }),
     ...(run.address && { address: run.address }),
+    ...(run.chainId !== undefined && { chainId: run.chainId }),
+    ...(run.gas && { gas: run.gas }),
     ...(run.url && { url: run.url }),
     ...(run.move && { move: run.move }),
     ...(run.vault && { vault: run.vault }),
     ...(operation && { operationId: operation.operationId }),
+    ...(run.phoneKey && { phoneKey: unlockMethod()?.kind ?? "biometrics" }),
   }
   const txHash = operation?.txHash
   if (operation && operation.state !== "local" && txHash) {
@@ -148,19 +165,26 @@ export function followPayment(
   run: EngineStore<PaymentRun | undefined>,
   operations: EngineStore<RecordsView<OperationView>>,
   now: () => number = Date.now,
+  unlockMethod?: () => UnlockMethod | undefined,
 ): EngineStore<EnginePayment> {
   let current: EnginePayment | undefined
   let seen: { operationId: string; at: number } | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   const listeners = new Set<() => void>()
   let stops: (() => void)[] = []
+  /** The phone's check, read once for each run the phone key asks for, by when the run began. */
+  let check: { run: number; method: UnlockMethod | undefined } | undefined
+  const checkOf = (r: PaymentRun) => () => {
+    if (check?.run !== r.startedAt) check = { run: r.startedAt, method: unlockMethod?.() }
+    return check.method
+  }
   const update = () => {
     const r = run.get()
     const operation = r && operationOfRun(r, operations.get()?.records ?? [])
     // An earlier page's payment waits from its proof, the nearest its Operation tells to the node's.
     if (operation && operation.state !== "local" && seen?.operationId !== operation.operationId)
       seen = { operationId: operation.operationId, at: r.restored ? r.since : now() }
-    const next = paymentOf(r, operation, seen?.at ?? now(), now())
+    const next = paymentOf(r, operation, seen?.at ?? now(), now(), r && checkOf(r))
     clearTimeout(timer)
     if (next?.step === "sent") timer = setTimeout(update, next.since + INCLUDED_WAIT_MS - now())
     // The same object while nothing changed, for useSyncExternalStore.
@@ -311,6 +335,17 @@ export function sheetBeat(payment: EnginePayment | undefined): SheetBeat {
   return step === "sent" || step === "settled" ? "sending" : step
 }
 
+/**
+ * A sheet's words for its beat. While the phone key asks, the passkey's beat names the phone's
+ * check, the payment's `phoneKey`.
+ */
+export const beatWords = <B extends string>(
+  words: Readonly<Record<B, string>>,
+  beat: B,
+  payment: EnginePayment | undefined,
+): string =>
+  beat === "passkey" && payment?.phoneKey ? copy.phoneKeyBeat[payment.phoneKey] : words[beat]
+
 /** The node has the payment's transaction, so it may land whatever the page replied. */
 export const atNode = (payment: EnginePayment) =>
   payment.step === "sent" ||
@@ -355,11 +390,15 @@ export function linkStanding({
   return link.step === "settled" && link.inBlock ? { kind: "confirmed" } : { kind: "pending" }
 }
 
-/** The page lists the payment in its activity: its Operation's row, or its transaction's. */
-const listed = (payment: EnginePayment, activity: EngineActivity | undefined) =>
-  !!activity?.items.some(
+/**
+ * The payment's row in the page's activity, once listed: its Operation's row, the row its Operation
+ * made, or its transaction's.
+ */
+export const listedItem = (payment: EnginePayment, activity: EngineActivity | undefined) =>
+  activity?.items.find(
     (item) =>
-      (payment.operationId !== undefined && item.id === payment.operationId) ||
+      (payment.operationId !== undefined &&
+        (item.id === payment.operationId || item.operationId === payment.operationId)) ||
       ("txHash" in payment && !!payment.txHash && item.tx?.hash === payment.txHash),
   )
 
@@ -380,7 +419,7 @@ export interface PaymentAbout {
   move?: { direction?: "in" | "out"; reached?: true }
 }
 
-type Payee = Pick<EnginePayment, "amount" | "tag" | "address" | "move">
+type Payee = Pick<EnginePayment, "amount" | "tag" | "address" | "chainId" | "gas" | "move">
 
 /**
  * How the words name whom a payment pays: `@tag`, a saved wallet's name else a short address, or
@@ -401,7 +440,7 @@ const aboutOf = (payment: Payee & Pick<EnginePayment, "kind">): PaymentAbout => 
   }),
 })
 
-/** What Wallet's notice says of the payment it carries, under Receive and Send. */
+/** What the payment notice says of the payment the app carries, under each tab's balance. */
 export type PaymentNotice = PaymentAbout &
   /** The page proves or sends. `paused` when the phone ended the app's background time on the way. */
   (| { kind: "running"; beat: "proving" | "sending"; paused: boolean }
@@ -411,19 +450,20 @@ export type PaymentNotice = PaymentAbout &
     | { kind: "unconfirmed" }
     /**
      * It failed once Wallet carried it. Its funds stayed where they were, unless a move's `reached`
-     * says its money may have moved.
+     * says its money may have moved. `closed`: zk.money closed before it went out.
      */
-    | { kind: "failed" }
+    | { kind: "failed"; closed?: true }
     /** The person queued it, and a restart of the page or the app dropped it before it went. */
     | { kind: "dropped" }
   )
 
 /**
- * Wallet's notice on the payment it carries, at `now`, or none: none for a paylink's cancel, which
- * its own sheet follows, none before the payment reaches Wallet, none from a few seconds after the
- * node has it, and none once it is in a block. A claim's money is in only once a block has it, so its
- * notice runs until then and says so for a few seconds after. `paused` is the page's word that the
- * phone ended the app's background time while the payment ran.
+ * The payment notice on the payment the app carries, at `now`, or none: none for a paylink's
+ * cancel, which its own sheet follows, none before the payment reaches Wallet, none from a few
+ * seconds after the node has it, and none once it is in a block, by its Operation or by its row in
+ * `activity`. A claim's money is in only once a block has it, so its notice runs until then and
+ * says so for a few seconds after. `paused` is the page's word that the phone ended the app's
+ * background time while the payment ran.
  */
 export function paymentNotice(
   payment: EnginePayment | undefined,
@@ -447,13 +487,15 @@ export function paymentNotice(
     case "settled":
       if (claim && payment.inBlock)
         return now - payment.since < SENT_NOTE_MS ? { ...about, kind: "sent" } : undefined
-      return payment.inBlock || listed(payment, activity)
+      // Activity lists the payment from its confirm, as pending until its block.
+      return payment.inBlock || listedItem(payment, activity)?.pending === false
         ? undefined
         : { ...about, kind: "unconfirmed" }
     case "failed":
       return {
         ...about,
         kind: "failed",
+        ...(payment.failure.code === "tx.interrupted" && { closed: true as const }),
         ...(about.move && atNode(payment) && { move: { ...about.move, reached: true as const } }),
       }
     default:
@@ -462,32 +504,102 @@ export function paymentNotice(
 }
 
 /**
- * The haptic Wallet's notice plays as it turns to a payment's outcome: success once the node has it,
- * failure once it failed. Its key names the outcome and the payment, so each plays once.
+ * When a "sent" notice ends, or none when the notice does not depend on the clock. Matches
+ * `paymentNotice` so views schedule no timer for paylinks, in-flight claims, or unconfirmed runs.
+ */
+export function noticeUntil(payment: EnginePayment | undefined): number | undefined {
+  if (!payment || payment.kind === "cancelPaylink") return undefined
+  const timed =
+    (payment.step === "sent" &&
+      payment.kind !== "claimPaylink" &&
+      payment.kind !== "createPaylink") ||
+    (payment.kind === "claimPaylink" && payment.step === "settled" && payment.inBlock)
+  return timed ? payment.since + SENT_NOTE_MS : undefined
+}
+
+/**
+ * The stable identity of a payment's outcome notice (`sent` or `failed`), shared by haptics and
+ * VoiceOver so each outcome plays and speaks once even if its words change later.
+ */
+function outcomeKey(
+  payment: EnginePayment | undefined,
+  notice: PaymentNotice | undefined,
+): string | undefined {
+  if (!payment || (notice?.kind !== "sent" && notice?.kind !== "failed")) return undefined
+  return `${notice.kind}:${runId(payment)}`
+}
+
+const runId = (payment: EnginePayment) => payment.operationId ?? `${payment.kind}@${payment.since}`
+
+/** The failed payment's key: Wallet's tile on it goes once the person leaves its outcome. */
+export const failedKey = (payment: EnginePayment | undefined) =>
+  payment?.step === "failed" ? `failed:${runId(payment)}` : undefined
+
+/**
+ * The haptic the payment notice plays as it turns to a payment's outcome: success once the node has
+ * it, failure once it failed. Its key names the outcome and the payment, so each plays once.
  */
 export function noticeHaptic(
   payment: EnginePayment | undefined,
   notice: PaymentNotice | undefined,
 ): { key: string; haptic: "success" | "failure" } | undefined {
-  if (!payment || (notice?.kind !== "sent" && notice?.kind !== "failed")) return undefined
-  return {
-    key: `${notice.kind}:${payment.operationId ?? `${payment.kind}@${payment.since}`}`,
-    haptic: notice.kind === "sent" ? "success" : "failure",
+  const key = outcomeKey(payment, notice)
+  if (!key || (notice?.kind !== "sent" && notice?.kind !== "failed")) return undefined
+  return { key, haptic: notice.kind === "sent" ? "success" : "failure" }
+}
+
+/**
+ * The key of a payment outcome VoiceOver speaks (`sent` or `failed`), keyed on the payment itself
+ * rather than formatted wallet names.
+ */
+export function noticeVoiceKey(
+  payment: EnginePayment | undefined,
+  notice: PaymentNotice | undefined,
+): string | undefined {
+  return outcomeKey(payment, notice)
+}
+
+/** The key of a dropped payment VoiceOver speaks, independent of saved wallet names. */
+export function droppedVoiceKey(dropped: EngineAccount["dropped"]): string | undefined {
+  if (!dropped) return undefined
+  return `dropped:${dropped.kind}:${dropped.amount}:${dropped.tag ?? dropped.address ?? ""}:${
+    dropped.requestId ?? ""
+  }`
+}
+
+/**
+ * Tracks what one mounted `PaymentVoice` has already spoken: returns true once for each new key,
+ * including the key present at mount, and resets once the key clears.
+ */
+export function hearOnce() {
+  let last: string | undefined
+  return (key: string | undefined): boolean => {
+    if (key === undefined) {
+      last = undefined
+      return false
+    }
+    if (key === last) return false
+    last = key
+    return true
   }
 }
 
 /**
- * Where Try again on Wallet's notice opens the pay sheet: to the same payee, with the same amount.
- * A send that paid a contact's request, or a request link, pays that request again, for the amount
- * it sent, and a request link's is checked against the account it was made for again.
+ * Where Try again on the payment notice opens the pay sheet: to the same payee, with the same
+ * amount. A send that paid a contact's request, or a request link, pays that request again, for the
+ * amount it sent, and a request link's is checked against the account it was made for again. None
+ * for a withdrawal to another chain, whose network the sheet could not show again. A withdrawal's ETH
+ * for gas comes off the amount and is picked again, since the sheet adds it on top.
  */
 export const retryOf = ({
   amount,
   tag,
   address,
+  chainId,
+  gas = "0",
   requestId,
   requesterPin,
-}: Pick<EnginePayment, "amount" | "tag" | "address" | "requestId" | "requesterPin">) =>
+}: Payee & Pick<EnginePayment, "requestId" | "requesterPin">) =>
   tag
     ? ({
         kind: "tag",
@@ -497,13 +609,15 @@ export const retryOf = ({
           request: { id: requestId, amount, ...(requesterPin && { requesterPin }) },
         }),
       } as const)
+    : chainId !== undefined
+    ? undefined
     : address
-    ? ({ kind: "address", address, amount } as const)
+    ? ({ kind: "address", address, amount: withGas(amount, -BigInt(gas)), gas } as const)
     : ({ kind: "link", amount } as const)
 
 /**
- * Wallet's notice on a payment the person queued behind the last one, which a restart of the page
- * or the app dropped before it went, as the web wallet drops one on a reload.
+ * The payment notice on a payment the person queued behind the last one, which a restart of the
+ * page or the app dropped before it went, as the web wallet drops one on a reload.
  */
 export function droppedNotice(dropped: EngineAccount["dropped"]): PaymentNotice | undefined {
   if (!dropped) return undefined
@@ -525,7 +639,7 @@ export function paymentRow(
   activity: EngineActivity | undefined,
   now: number,
 ): PaymentRow | undefined {
-  if (!payment || payment.kind !== "send" || !onWallet(payment) || listed(payment, activity))
+  if (!payment || payment.kind !== "send" || !onWallet(payment) || listedItem(payment, activity))
     return undefined
   const counterparty = `@${payment.tag ?? ""}`
   const amount = signed(paymentFigure(payment.amount), "out")

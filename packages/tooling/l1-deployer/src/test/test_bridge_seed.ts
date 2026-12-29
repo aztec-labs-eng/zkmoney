@@ -50,9 +50,9 @@ test('a bridge gadgets seed holds exactly the settings that the deployer reads',
   for (const [seed, error] of cases) assert.throws(() => parseBridgeGadgets(seed), error);
 });
 
-test('zk.money deploys no gadgets for a bridge without a gadgets seed, such as the WETH bridge', () => {
-  assert.throws(() => readBridgeGadgets('v6-prod', 'brg-weth-v6'), /missing checked-in bridge gadgets seed/);
-  assert.equal(findClaimFpcSeed('v6-prod', 'brg-weth-v6'), null);
+test('zk.money deploys no gadgets for a bridge without a gadgets seed, such as the WBTC bridge', () => {
+  assert.throws(() => readBridgeGadgets('v6-prod', 'brg-wbtc-v6'), /missing checked-in bridge gadgets seed/);
+  assert.equal(findClaimFpcSeed('v6-prod', 'brg-wbtc-v6'), null);
 });
 
 test('with the withdrawal subsidy off, both withdrawal subsidies pay nothing', () => {
@@ -147,11 +147,10 @@ test('a bridge record has an FPC funder, its ClaimFPC and its creation proof, or
     );
 });
 
-// The current revisions of three bridges, as dev, staging and prod hold them: their fixed values and anchors include
-// the seed of Oxide that their first revision republished.
+// The current revisions of two bridges, as dev and prod hold them: their fixed values and anchors include the seed of
+// Oxide that their first revision republished.
 const receipts = [
   ['v6-dev', 'brg-dai-globals', 'efee1c08b1205e078c9ad71f9a5efb72f9e825195f3dd21801a9a504ada6eb6d'],
-  ['v6-staging', 'brg-tst-v6b', 'aa8b2c365eccebe0be9ad8ab1a83d16f440bfc76b722263e90af56e271d3bfbf'],
   ['v6-prod', 'brg-dai-v6', 'a971934751dd7b025277e35f01e1830a8cfd722307761615ba3d8537fe8d4760'],
 ] as const;
 

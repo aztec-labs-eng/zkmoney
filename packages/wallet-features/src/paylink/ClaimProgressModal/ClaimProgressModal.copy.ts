@@ -17,7 +17,8 @@ export default {
   token: "Token",
   network: "Network",
   date: "Date",
-  txHash: "Tx hash",
-  viewOnEtherscan: "View on Etherscan",
+  txHash: "Transaction ID",
+  /** The explorer by the name it goes by, such as Etherscan or BaseScan. */
+  viewOn: "View on {explorer}",
   status: "Status",
 } as const

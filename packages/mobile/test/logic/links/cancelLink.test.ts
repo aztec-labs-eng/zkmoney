@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 import type { EnginePayment } from "../../../src/logic/payment/payment.ts"
-import { cancelStep } from "../../../src/logic/links/cancelLink.ts"
+import { cancelStep, outrunCancel } from "../../../src/logic/links/cancelLink.ts"
 
 const NOW = Date.UTC(2026, 11, 1, 12)
 const TX = `0x${"ab".repeat(32)}`
@@ -85,4 +86,43 @@ test("once the node has the cancel, its Operation says how it ends, whatever the
     kind: "failed",
     failure: inFlight.failure,
   })
+})
+
+test("a failed cancel turns to Already claimed once a claim or another cancel moved the link's money", () => {
+  const link = (label: string): ActivityItem => ({
+    id: "l1",
+    ts: NOW,
+    direction: "out",
+    title: "Sent via paylink",
+    amount: "-$40.00",
+    kind: "paylink",
+    created: true,
+    state: "success",
+    pending: label === "Unclaimed",
+    label,
+  })
+  const failed = { kind: "failed" as const, failure: { code: "tx.failed" } }
+  const cases: [label: string, linkCancel: "spent" | undefined][] = [
+    ["Unclaimed", undefined],
+    ["Cancelling", undefined],
+    ["Reclaiming", undefined],
+    ["Expired", undefined],
+    ["Claimed", "spent"],
+    ["Cancelled", "spent"],
+    ["Reclaimed", "spent"],
+    ["Refunded", "spent"],
+  ]
+  for (const [label, linkCancel] of cases)
+    assert.deepEqual(
+      outrunCancel(failed, link(label)),
+      linkCancel ? { ...failed, failure: { ...failed.failure, linkCancel } } : failed,
+      label,
+    )
+  // A lost cancel may still land as this sheet's own refund, and a reply's own result stands.
+  const lost = { kind: "failed" as const, failure: { code: "wallet.lost" } }
+  assert.equal(outrunCancel(lost, link("Cancelled")), lost)
+  const late = { kind: "failed" as const, failure: { code: "unknown", linkCancel: "windowClosed" } }
+  assert.equal(outrunCancel(late as typeof failed, link("Claimed")), late)
+  const cancelled = { kind: "cancelled" as const }
+  assert.equal(outrunCancel(cancelled, link("Claimed")), cancelled)
 })

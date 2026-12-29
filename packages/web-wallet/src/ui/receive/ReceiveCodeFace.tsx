@@ -3,12 +3,11 @@ import {
   GradientInitialAvatar,
   Icon,
   PrimaryGradientButton,
-  avatarColors,
 } from "@obsidion/web-ds"
 import coinLogo from "../../assets/receive/coin.webp"
 import { requestAmountLabel } from "../parts/format"
 import { StyledQr } from "../parts/StyledQr"
-import type { ReceiveCode } from "@obsidion/front-core"
+import { requestMoney, type ReceiveCode } from "@obsidion/front-core"
 import type { CodePayment } from "@obsidion/wallet-features/flows/receive/watchRequestPayment"
 import copy from "@obsidion/wallet-features/receive/ReceiveCodeFace/ReceiveCodeFace.copy"
 import receiveCodeCopy from "@obsidion/wallet-features/receive/receiveCode.copy"
@@ -33,8 +32,8 @@ export function ReceiveCodeCard({
   return (
     <div className="ww-receive__card">
       <span className="ww-receive__eyebrow">{receiveCodeCopy.scanToPay}</span>
-      {code && code.amount > 0 && (
-        <b className="ww-receive__amount">{requestAmountLabel(code.amount)}</b>
+      {code && BigInt(code.amountAtomic) > 0n && (
+        <b className="ww-receive__amount">{requestAmountLabel(requestMoney(code))}</b>
       )}
       {code?.note && <span className="ww-receive__muted">{code.note}</span>}
       <span className="ww-receive__qr">
@@ -89,7 +88,7 @@ export function ReceivePaid({
             </span>
             {payment.added && payer && (
               <span className="ww-receive__chip">
-                <GradientInitialAvatar name={payer} colors={avatarColors(payer)} size={28} />
+                <GradientInitialAvatar name={payer} size={28} />
                 {copy.addedToContacts}
               </span>
             )}

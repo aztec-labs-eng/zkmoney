@@ -25,7 +25,13 @@ import {
 import { createPublicClient, http, type Hex, type PublicClient } from "viem"
 import type { StoreKey } from "../platform/host"
 import { NativeChonkProver, type NativeProve } from "../platform/nativeProver"
-import { mobilePlatform, refuse } from "../platform/mobilePlatform"
+import {
+  addNote,
+  mobilePlatform,
+  refuse,
+  signUpPasskeys,
+  stageAddNote,
+} from "../platform/mobilePlatform"
 import { openPageStores } from "../platform/pageStores"
 import { ticketKeys } from "../platform/ticketKeys"
 import { openAccounts, type PageDeps } from "./account"
@@ -106,6 +112,7 @@ export async function bootWallet(
     saved,
   } = await openPageStores(identity.rollupAddress, await storeKey?.read())
   const linkOrigin = (config.linkOrigin ?? walletBaseUrl(network)).replace(/\/$/, "")
+  const signUps = signUpPasskeys()
   const engine = openPage(
     mobilePlatform({
       network,
@@ -117,6 +124,7 @@ export async function bootWallet(
       usage: page.usage,
       origin: page.origin,
       nativeProver: prove !== undefined,
+      signUps,
     }),
     {
       network,
@@ -194,6 +202,7 @@ export async function bootWallet(
         portals: profile.version.portals,
         holdings: profile.version.holdings,
         holdingCopy: profile.version.holdingCopy ?? {},
+        invest: profile.version.invest,
         features: served,
         featuresUnread,
       },
@@ -215,6 +224,7 @@ export async function bootWallet(
         sourceRollups: profile.sourceRollups,
         xmtpEnv: profile.profile.shared.xmtpEnv,
         page: shared,
+        signUps,
       },
       page,
     )
@@ -227,10 +237,15 @@ export async function bootWallet(
       page: shared,
       blockNumber: () => node.getBlockNumber(),
       find: accounts.find,
+      findByPhoneKey: accounts.findByPhoneKey,
       reopen: accounts.reopen,
       drawTag: accounts.drawTag,
       checkTag: accounts.checkTag,
       created: accounts.created,
+      phoneKeySlot: accounts.phoneKeySlot,
+      sealSecondKey: accounts.sealSecondKey,
+      addNote: () => addNote(shared.database),
+      noteAdd: (tag) => shared.database.write(async (w) => stageAddNote(w, tag)),
       stop: () => (stopped ??= wallet.pxe.stop().finally(() => saved.close())),
     }
   } catch (e) {

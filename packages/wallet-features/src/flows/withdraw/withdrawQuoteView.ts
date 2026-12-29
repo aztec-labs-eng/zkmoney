@@ -3,7 +3,7 @@
  * fee, what arrives, the limit and balance checks, the speed's tip and the plan it submits.
  */
 import type { Address } from "viem"
-import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   NOMINAL_USD_VALUATION,
   decimalPlaces,
@@ -31,6 +31,8 @@ import {
 import { freshDaiForGas, type FreshQuote } from "./freshAddressGateway"
 import type { WithdrawalSpeed } from "../../withdraw/withdrawalSpeed"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
+import { coversFastTip, selectFasterBlocked, selectSpeedTip } from "../../withdraw/speedChoice"
+import { defaultGas } from "../../withdraw/gasShare"
 import type { LimitProblem } from "../../limits/publicLimitWords"
 
 /** How the burn leaves: straight to the recipient, through a swap escrow, or across a bridge. */
@@ -146,13 +148,6 @@ export interface WithdrawBalance {
   txAmountCap?: bigint
 }
 
-/** Dollars of DAI that land as ETH, on top of the funds; within the executor's gas share cap. */
-export const GAS_CHIPS: readonly bigint[] = [0n, 1n, 5n, 10n, 15n].map(
-  (d) => d * 10n ** BigInt(DEFAULT_DECIMALS),
-)
-/** Where an address without ETH starts, when the balance covers it; then $1, then None. */
-const DEFAULT_GAS = [GAS_CHIPS[2]!, GAS_CHIPS[1]!]
-
 /** USDC and USDT on Ethereum. */
 const STABLE_DECIMALS = 6
 export const CENT = 10n ** BigInt(DEFAULT_DECIMALS - 2)
@@ -239,7 +234,7 @@ export function withdrawAsks(
       ? maxAtomic
       : typedAtomic || undefined
   const fits = (gas: bigint) => (fundsAtomic ?? 0n) + gas <= balanceAtomic
-  const defaultGasAtomic = ctx.hasEth ? 0n : DEFAULT_GAS.find(fits) ?? 0n
+  const defaultGasAtomic = defaultGas(ctx.hasEth, fits)
   // A chip that no longer fits falls back to the default.
   const chipAtomic =
     step === "gas" && state.gasAtomic > 0n && !fits(state.gasAtomic)
@@ -251,7 +246,7 @@ export function withdrawAsks(
   const { offer } = ctx
   const speed = state.speed ?? (offer ? "faster" : "standard")
   const settled = !!offer && !fasterIsWorthIt(offer)
-  const pricedTip = speed === "faster" && offer && !settled ? offer.proverTip : 0n
+  const pricedTip = selectSpeedTip(speed, offer, settled)
   const gaslessLive = onL1 && gasAtomic > 0n && (step === "gas" || step === "review")
   return {
     bridgeRoutes,
@@ -443,13 +438,15 @@ export function selectWithdrawQuote(
   const chipFits = (gas: bigint) => (fundsAtomic ?? 0n) + gas + topUp <= asks.balanceAtomic
 
   // The tip is inside the fee, so Ethereum never refuses Fast; a bridge needs it under the amount.
-  const covers =
-    !onL1 && offer && fundsAtomic !== undefined && bridgeQuote
-      ? fundsAtomic > bridgeQuote.withdrawalFee + WITHDRAW_RELAYER_TIP + offer.proverTip
-      : undefined
+  const covers = coversFastTip(
+    onL1,
+    fundsAtomic,
+    bridgeQuote && bridgeQuote.withdrawalFee + bridgeQuote.withdrawalRelayerTip,
+    offer?.proverTip,
+  )
   // A blocked Faster falls back to Standard.
-  const blocked = !!offer && !settled && covers === false
-  const proverTip = asks.speed === "faster" && offer && !settled && !blocked ? offer.proverTip : 0n
+  const blocked = selectFasterBlocked(offer, settled, false, covers)
+  const proverTip = selectSpeedTip(asks.speed, offer, settled, blocked)
   const fast = proverTip > 0n || settled
   const etaSeconds = offer
     ? fast

@@ -12,7 +12,7 @@ export function docsHostRootPath(hostname: string, pathname: string): string | n
  * (src/pages/index.tsx): the download page on a download host, the docs index elsewhere.
  */
 export function rootRedirectPath(hostname: string): string {
-  return hostname.startsWith("download.") ? "/docs/download" : "/docs"
+  return hostname.startsWith("download.") ? "/docs/desktop" : "/docs"
 }
 
 if (typeof window !== "undefined") {

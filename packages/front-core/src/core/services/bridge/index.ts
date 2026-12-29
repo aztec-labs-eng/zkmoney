@@ -19,6 +19,7 @@ export type { SwapWithdrawalAmounts, WithdrawalAmounts } from "./withdrawalAmoun
 export { withdrawalRecipients } from "./withdrawalRecipients"
 export type { WithdrawalRecipients } from "./withdrawalRecipients"
 export {
+  escrowHeldDecimals,
   escrowHeldToken,
   escrowLeg,
   escrowRecoverCall,
@@ -48,10 +49,12 @@ export {
   WITHDRAWAL_DELAYED_THRESHOLD_MS,
   SWAP_STUCK_THRESHOLD_MS,
   canBuildRelease,
+  canExitExecutorWithdrawal,
   canRecoverStablecoinPayout,
   canRecoverSwap,
   canSelfExecuteSwap,
   canSelfFinalizeWithdrawal,
+  executorRecoveryNonce,
   isEscrowBurn,
   isWithdrawalDelayed,
   waitingSince,

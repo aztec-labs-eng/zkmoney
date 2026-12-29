@@ -1,6 +1,6 @@
 # One root per tier's websites: `-var environment=<env>` selects every per-tier value (environment.tf).
 #   terraform init \
-#     -backend-config=bucket=obsidion-tfstate-<env> \
+#     -backend-config=bucket=<tier bucket, as README.md lists> \
 #     -backend-config=key=iac/envs/<env>/websites/terraform.tfstate
 
 terraform {
@@ -23,7 +23,7 @@ terraform {
 provider "aws" {
   region              = var.aws_region
   profile             = var.aws_profile
-  allowed_account_ids = [local.production ? "478111025638" : "482881544723"]
+  allowed_account_ids = [local.account_id]
 
   default_tags {
     tags = {
@@ -39,7 +39,7 @@ provider "aws" {
   alias               = "us_east_1"
   region              = "us-east-1"
   profile             = var.aws_profile
-  allowed_account_ids = [local.production ? "478111025638" : "482881544723"]
+  allowed_account_ids = [local.account_id]
 
   default_tags {
     tags = {

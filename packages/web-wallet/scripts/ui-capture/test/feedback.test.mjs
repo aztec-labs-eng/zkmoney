@@ -14,7 +14,7 @@ const hash = (bytes) => createHash("sha256").update(bytes).digest("hex")
 const phones = [{ width: 390, height: 844 }, { width: 402, height: 879 }, { width: 390, height: 667 }]
 const safeInsets = { top: 47, right: 6, bottom: 34, left: 6 }
 const variants = [
-  { name: "rating", title: "Help us improve zk.money", opener: ".ww-settings__banner", field: "Anything else you'd like to share?", submit: "Send feedback" },
+  { name: "rating", title: "Help us improve zk.money", opener: "Help us improve zk.money", field: "Anything else you'd like to share?", submit: "Send feedback" },
   { name: "bug", title: "Report a bug", field: "Describe the bug", submit: "Submit" },
 ]
 
@@ -90,8 +90,8 @@ test("Feedback headings clear Close through form states, scrolling and native di
         await page.clock.setFixedTime(new Date(FIXTURE_TIME))
         if (insets) await (await context.newCDPSession(page)).send("Emulation.setSafeAreaInsetsOverride", { insets })
         await page.goto(`${origin}/settings?${entry.fixtureQuery}`)
-        await page.locator(".ww-settings__user").waitFor()
-        const opener = variant.opener ? page.locator(variant.opener) : page.getByRole("button", { name: "Report a bug", exact: true })
+        await page.locator("[data-testid=settings]").waitFor()
+        const opener = page.getByRole("button", { name: variant.opener ?? "Report a bug", exact: true })
         const dialog = page.getByRole("dialog", { name: variant.title, exact: true })
         const sheet = dialog.locator(".ww-feedback")
         const close = dialog.getByRole("button", { name: "Close", exact: true })
@@ -173,7 +173,7 @@ test("Feedback headings clear Close through form states, scrolling and native di
         await textarea.evaluate((node) => { node.style.removeProperty("height") })
         await sheet.evaluate((node) => { node.scrollTop = 0 })
         await submit.click()
-        await dialog.getByText("Got it.", { exact: true }).waitFor()
+        await dialog.getByText("Sent. Thank you.", { exact: true }).waitFor()
         await shot("sent")
         await dialog.getByRole("button", { name: "Done", exact: true }).click()
         await closed()

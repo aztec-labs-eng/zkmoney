@@ -102,6 +102,34 @@ describe("TabBar lens", () => {
   })
 })
 
+describe("TabBar docked", () => {
+  it("draws no lens, keeps each tab a named button, and switches on a tap or a keyboard press", () => {
+    act(() =>
+      root.render(
+        createElement(TabBar, {
+          tabs,
+          activeTab: "home",
+          docked: true,
+          onTabChange: (name, change) => void changes.push([name, change]),
+        }),
+      ),
+    )
+    expect(host.firstElementChild!.classList.contains("zkm-tab-bar--docked")).toBe(true)
+    expect(host.querySelector(".zkm-tab-bar__indicator")).toBeNull()
+    expect([...host.querySelectorAll("button")].map((el) => el.textContent)).toEqual([
+      "Home",
+      "Send",
+      "Withdraw",
+    ])
+    fire(tab("Send"), "click", { detail: 1 })
+    fire(tab("Withdraw"), "click", { detail: 0 })
+    expect(changes).toEqual([
+      ["send", { replace: false }],
+      ["withdraw", { replace: false }],
+    ])
+  })
+})
+
 describe("TabBar drag", () => {
   it("switches to each tab a pressed pointer crosses, pushing once per drag, and the release keeps the last", () => {
     render()
@@ -306,5 +334,21 @@ describe("TabBar haptics", () => {
     expect(touchTap("Send", 70)).toBe(true)
     tap("Withdraw")
     expect([current(), buzzes]).toEqual(["Withdraw", 0])
+  })
+})
+
+describe("tab badge", () => {
+  it("shows a tab's badge inside that tab, read after its label", () => {
+    act(() =>
+      root.render(
+        createElement(TabBar, {
+          tabs: [tabs[0], { ...tabs[1], badge: createElement("span", null, "New") }],
+          activeTab: "home",
+        }),
+      ),
+    )
+    const [home, send] = [...host.querySelectorAll("button")]
+    expect(home.textContent).toBe("Home")
+    expect(send.textContent).toBe("SendNew")
   })
 })

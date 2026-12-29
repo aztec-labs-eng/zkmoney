@@ -1,0 +1,7 @@
+{
+  "scenario": "fresh",
+  "bootstrap": "/?demo=fresh&flowFixture=success&savingsFixture=funded",
+  "path": "/?demo=fresh&flowFixture=success&savingsFixture=funded",
+  "ready": { "testId": "portfolio-total" },
+  "state": "Accounts with a funded Savings account"
+}

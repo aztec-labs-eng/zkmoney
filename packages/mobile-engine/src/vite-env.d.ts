@@ -9,4 +9,5 @@ interface ImportMetaEnv {
   readonly VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL?: string
   readonly VITE_REGISTRATION_ASK_DEPOSIT_TOTAL?: string
   readonly VITE_ZKMONEY_API_URL?: string
+  readonly VITE_PASSKEY_ENVIRONMENT?: string
 }

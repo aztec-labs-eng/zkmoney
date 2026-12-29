@@ -12,7 +12,11 @@ type Story = StoryObj<typeof meta>
 export const HowItWorks: Story = {
   args: { children: null },
   render: () => (
-    <Card radius={16} padding={16} style={{ width: 354, display: "flex", flexDirection: "column", gap: 16 }}>
+    <Card
+      radius={16}
+      padding={16}
+      style={{ width: 354, display: "flex", flexDirection: "column", gap: 16 }}
+    >
       <NumberedStepRow icon="person">
         Your X handle becomes your zk.money @tag, claim it now and join the waitlist.
       </NumberedStepRow>
@@ -29,7 +33,11 @@ export const HowItWorks: Story = {
 export const NumberedList: Story = {
   args: { children: null },
   render: () => (
-    <Card radius={16} padding={16} style={{ width: 354, display: "flex", flexDirection: "column", gap: 16 }}>
+    <Card
+      radius={16}
+      padding={16}
+      style={{ width: 354, display: "flex", flexDirection: "column", gap: 16 }}
+    >
       <NumberedStepRow index={1}>Visit our launch post on X</NumberedStepRow>
       <NumberedStepRow index={2}>Comment to claim with your X handle</NumberedStepRow>
       <NumberedStepRow index={3}>Verify ownership and claim your @tag</NumberedStepRow>

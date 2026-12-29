@@ -5,22 +5,25 @@
  * latest render: the share, the link it came from, the proving report and the sheet's close.
  */
 import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   accountKitOf,
   amountBucket,
   lapTimer,
   memoryStore,
   normalizeTag,
+  requestAmountBucket,
   TxInFlightError,
   WalletError,
   type Page,
   type PaymentRequest,
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
+import { bestEffort } from "@obsidion/core/errors"
 import { actionFailed } from "../../failureCode"
 import type { ProvingOutcome } from "../../operations/provingOutcome"
 import { fireRequestOpened } from "../requestOpened"
+import type { Claim } from "../requests/requestLandingTransition"
+import { reportPaidAnotherWay } from "../requests/requestReports"
 import {
   runContactPay,
   type ContactSession,
@@ -28,7 +31,14 @@ import {
   type WalletAsset,
 } from "../contacts/contactPay"
 import type { ContactPayArgs } from "../contacts/contactPayFlow"
-import { sharePayTransition, type SharePay, type SharePayEvent } from "./sharePayTransition"
+import {
+  sharePayTransition,
+  shareRemindTransition,
+  type SharePay,
+  type SharePayEvent,
+  type ShareRemind,
+  type ShareRemindEvent,
+} from "./sharePayTransition"
 
 export interface SharePayDeps {
   /**
@@ -42,7 +52,12 @@ export interface SharePayDeps {
     args: Extract<ContactPayArgs, { mode: "send" }>,
     onStage: (stage: PayStage) => void,
   ): Promise<{ txHash?: string; contactUnsaved?: boolean }>
-  /** The wallet token's logo and price, which a send's row keeps. */
+  /**
+   * Tells the requester again that the payer paid `share` by their way `method`, keeps the claim on
+   * this device, and returns when it was said.
+   */
+  sayPaid(share: PayableShare, method: number, signal: AbortSignal): Promise<number>
+  /** The wallet token's logo, which a send's row keeps. */
   walletAsset: WalletAsset
   /** Where the flow's events and errors go, and how it tells a closed passkey prompt. */
   platform: Pick<WalletPlatform, "telemetry" | "errors" | "passkey">
@@ -55,16 +70,24 @@ export function sharePayFlowDeps(session: ContactSession, walletAsset: WalletAss
     ready: (signal) => accountKitOf(session, signal),
     self: () => session.identity.get().value?.handle,
     pay: (args, onStage) => runContactPay({ ...args, session }, onStage),
+    async sayPaid(share, method, signal) {
+      const { wallet } = await accountKitOf(session, signal)
+      const report = { requestId: share.id, requesterTag: share.contactTag }
+      await reportPaidAnotherWay(session.page, { ...report, networkId: wallet.networkId }, method)
+      const at = session.page.now()
+      await bestEffort("unknown", session.page.paidClaims.save({ requestId: share.id, method, at }))
+      return at
+    },
     walletAsset,
     platform: session.page.platform,
     clock: session.page,
   }
 }
 
-/** A share as the flow pays it: a request the account holds, or a share on a split's link. */
+/** A request as the flow pays it: one the account holds, or one on a request's or split's link. */
 export type PayableShare = Pick<
   PaymentRequest,
-  "id" | "contactTag" | "note" | "amountAtomic" | "tokenDecimals"
+  "id" | "contactTag" | "note" | "amountAtomic" | "tokenDecimals" | "splitShare"
 >
 
 /**
@@ -80,23 +103,33 @@ export interface SharePayInputs {
   share: PayableShare
   /** Set for a share opened from its split's link. */
   link?: ShareLink
-  /** Paying the link share adds its requester to the contacts, as the sheet says. */
+  /** This device said the payer paid it another way: the sheet opens on its paid page. */
+  claim?: Claim
+  /** Paying adds the requester to the contacts, as the sheet or the request before it says. */
   savesRequester?: boolean
   outcome: ProvingOutcome
   /** Closes the sheet. A send already sent runs on, and the bell carries it. */
   close(): void
+  /** Past the hand-off: where the send's running row shows. */
+  toWallet(): void
 }
 
-/** The share's request bucket, as `requestAmountBucket` reads its dollars. */
 function shareBucket(share: PayableShare): string {
-  const atomic = BigInt(share.amountAtomic ?? 0)
-  return atomic > 0n ? amountBucket(atomic, share.tokenDecimals ?? DEFAULT_DECIMALS) : "any"
+  return requestAmountBucket(BigInt(share.amountAtomic), share.tokenDecimals)
 }
 
 export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInputs) {
   const { telemetry, errors, passkey } = deps.platform
   const state = memoryStore<SharePay>({ phase: "idle" })
   const dispatch = (event: SharePayEvent) => state.set(sharePayTransition(state.get(), event))
+  const claimed = latest().claim
+  const reminder = memoryStore<ShareRemind | undefined>(
+    claimed && { at: claimed.at, report: { kind: "idle" } },
+  )
+  const remindWith = (event: ShareRemindEvent) => {
+    const now = reminder.get()
+    if (now) reminder.set(shareRemindTransition(now, event))
+  }
   let shown: AbortSignal | undefined
   let opened = false
   /** Honored only before proving starts; the sponsored rail can't abort a proof. */
@@ -104,12 +137,27 @@ export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInput
 
   return {
     state: state.readonly,
+    /** Set for a share this device said was paid another way. */
+    reminder: reminder.readonly,
+    /** Says again that the payer paid another way, for a requester who hasn't confirmed it. */
+    remind() {
+      const { share, claim } = latest()
+      const signal = shown
+      if (!claim || !signal || reminder.get()?.report.kind === "sending") return
+      remindWith({ type: "reminding" })
+      void deps.sayPaid(share, claim.method, signal).then(
+        (at) => !signal.aborted && remindWith({ type: "reminded", at }),
+        (error: unknown) => !signal.aborted && remindWith({ type: "remindFailed", error }),
+      )
+    },
     start(signal: AbortSignal) {
       shown = signal
       if (opened) return
       opened = true
       const { share, link } = latest()
-      fireRequestOpened(telemetry, link ? "link" : "contact", share.id, shareBucket(share))
+      fireRequestOpened(telemetry, link ? "link" : "contact", share.id, shareBucket(share), {
+        split: share.splitShare,
+      })
     },
 
     /** Offered while the send resolves the requester: it stops before proving starts. */
@@ -119,9 +167,10 @@ export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInput
 
     /** The send outlives the sheet: its operation's row reports the end. */
     leave() {
-      const { outcome, close } = latest()
+      const { outcome, close, toWallet } = latest()
       outcome.finish()
       close()
+      toWallet()
     },
 
     async pay() {
@@ -132,8 +181,8 @@ export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInput
       cancelled = false
       const cancellation = new WalletError("aborted", "Cancelled")
       const elapsed = lapTimer(deps.clock.now)
-      const decimals = share.tokenDecimals ?? DEFAULT_DECIMALS
-      const atomic = BigInt(share.amountAtomic ?? 0)
+      const decimals = share.tokenDecimals
+      const atomic = BigInt(share.amountAtomic)
       try {
         const senderTag = deps.self()
         if (!senderTag) throw new WalletError("contact.unavailable")
@@ -153,7 +202,7 @@ export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInput
                   ...(link.requesterPin && { requesterPin: link.requesterPin }),
                 }
               : { id: share.id },
-            ...(link && savesRequester && { saveUnsavedRequester: true }),
+            ...(savesRequester && { saveUnsavedRequester: true }),
             walletAsset: deps.walletAsset,
           },
           (stage) => {
@@ -173,6 +222,7 @@ export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInput
         telemetry.event("request_paid", {
           source: link ? "link" : "contact",
           amount_bucket: shareBucket(share),
+          ...(share.splitShare && { split: true }),
         })
         dispatch({ type: "paid" })
       } catch (e) {

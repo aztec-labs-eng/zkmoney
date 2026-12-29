@@ -6,11 +6,11 @@ const meta = {
   title: "Rows & Lists/SettingsGroup",
   component: SettingsGroup,
   args: {
-    title: "Background",
+    title: "Theme",
     rows: [
-      { kind: "choice", label: "Flat", checked: false, onPress: action("flat") },
-      { kind: "choice", label: "Film", checked: true, onPress: action("film") },
-      { kind: "choice", label: "Fine", checked: false, onPress: action("fine") },
+      { kind: "choice", label: "System", checked: true, onPress: action("system") },
+      { kind: "choice", label: "Light", checked: false, onPress: action("light") },
+      { kind: "choice", label: "Dark", checked: false, onPress: action("dark") },
     ],
   },
 } satisfies Meta<typeof SettingsGroup>
@@ -24,6 +24,65 @@ export const Switch: Story = {
   args: {
     title: undefined,
     rows: [{ kind: "switch", label: "Hide balance", on: true, onChange: action("hide") }],
+  },
+}
+
+export const Page: Story = {
+  args: {
+    title: undefined,
+    rows: [
+      {
+        kind: "page",
+        label: "Account protection",
+        icon: "shield-check",
+        value: "Excellent",
+        ink: "good",
+        onPress: action("protection"),
+      },
+    ],
+  },
+}
+
+export const Items: Story = {
+  args: {
+    title: "On this account",
+    rows: [
+      {
+        kind: "item",
+        label: "Passkey",
+        icon: "key",
+        detail: "iCloud Keychain · Works on any device",
+      },
+      {
+        kind: "item",
+        label: "Phone key",
+        icon: "scan",
+        detail: "This iPhone · Stopped working",
+        dimmed: true,
+      },
+    ],
+  },
+}
+
+export const ItemsWithBadges: Story = {
+  args: {
+    title: "On this account",
+    rows: [
+      {
+        kind: "item",
+        label: "Passkey",
+        icon: "key",
+        detail: "iCloud Keychain · Works on any device",
+        badge: { label: "Logged in", tone: "paid", icon: "check" },
+      },
+      {
+        kind: "item",
+        label: "Phone key",
+        icon: "scan",
+        detail: "This iPhone · Face ID",
+        badge: { label: "Approves payments", tone: "cancelled" },
+      },
+    ],
   },
 }
 

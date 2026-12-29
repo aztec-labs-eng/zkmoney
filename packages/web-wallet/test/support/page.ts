@@ -9,6 +9,7 @@ import { createConfig } from "wagmi"
 import { QueryClient } from "@tanstack/react-query"
 import {
   createFpcRefuelCursors,
+  createPaidClaims,
   createPageWallet,
   createProver,
   createTurn,
@@ -261,11 +262,12 @@ export function testPage(
   const pageAuth = (auth as WebAlphaAuthService) ?? testAuth()
   // Read on a proof's first call: a suite that mocks the prover names no init.
   const noirWasm = pageNoirWasm()
-  const provers = browserProvers(
-    noirWasm,
-    browserHost(testCore().current, testCore().analytics, testErrors().report).telemetry,
-    () => page,
-  )
+  const telemetry = browserHost(
+    testCore().current,
+    testCore().analytics,
+    testErrors().report,
+  ).telemetry
+  const provers = browserProvers(noirWasm, telemetry, () => page)
   // Suites run as the active tab; takeover suites revoke it.
   const tabState = memoryStore<TabState>("active")
   const wallet = createPageWallet({ contractService: {} as never })
@@ -285,7 +287,7 @@ export function testPage(
     chain,
     demo: testDemo(),
     dialogs: testDialogs(),
-    ...createPageReads({ config, chain }, query, { bridgeOut: chain.bridgeOut }),
+    ...createPageReads({ config, chain }, query, { bridgeOut: chain.bridgeOut, now }),
     auth: pageAuth,
     visible,
     pace,
@@ -326,6 +328,7 @@ export function testPage(
       { isRejection: isWalletRejection },
       claims,
       screenerOf(screening),
+      telemetry,
     ),
     claims,
     verifyTag: (tag) => verifyTag(page, tag),
@@ -422,10 +425,12 @@ export function testPage(
     speedupEstimator: never("speedupEstimator"),
     savingsMoveTiming: query<[], never>("savingsMoveTiming", { load: () => new Promise(() => {}) }),
     splitOf: query<[string], never>("split", { load: () => new Promise(() => {}) }),
+    splitArrivalOf: query<[string], never>("splitArrival", { load: () => new Promise(() => {}) }),
     payDetailsOf: query<[string], never>("payDetails", { load: () => new Promise(() => {}) }),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
     fpcRefuel: never("fpcRefuel"),
     fpcRefuelCursors: createFpcRefuelCursors({ db: testCore().database }),
+    paidClaims: createPaidClaims({ db: testCore().database }),
   }
   return page
 }

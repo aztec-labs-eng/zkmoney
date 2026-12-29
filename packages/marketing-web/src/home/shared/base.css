@@ -1,0 +1,266 @@
+/* Tokens, base styles and the shared parts of every marketing page: the homepage and the waitlist pages. */
+
+@font-face {
+  font-family: "Sen";
+  src: url("/fonts/Sen-VariableFont.ttf") format("truetype-variations");
+  font-weight: 400 800;
+  font-display: swap;
+}
+
+:root {
+  --ink: #1d1e21;
+  --muted: #6a6b71;
+  --faint: #a7a8ac;
+  --line: #e8e8eb;
+  --surface: #f4f4f6;
+  --surface-soft: #fafafb;
+  --paper: #ffffff;
+  --accent: #5762ea;
+  --accent-gradient: linear-gradient(90deg, #6656eb 0%, #4a6be8 100%);
+  --positive: #3d8753;
+  --positive-soft: #8fd3ae;
+  --night: #141414;
+  --night-raised: #1e1e1e;
+  --night-card: #292929;
+  --night-control: #3c3c3c;
+  --night-muted: #949494;
+  --night-ink: #fdfdfd;
+  --surface-raised: rgb(255 255 255 / 0.1);
+  --border-card: rgb(255 255 255 / 0.15);
+  --radius-card: 24px;
+  --font: "Sen", system-ui, sans-serif;
+  /* Page edge to content: 20px on phones, the 1440 design's 120px at full width. */
+  --gutter: 20px;
+  --content: 1200px;
+  --section-pad: 64px;
+}
+
+@media (min-width: 900px) {
+  :root {
+    --gutter: 40px;
+    --section-pad: 120px;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-behavior: smooth;
+  scroll-padding-top: 96px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 16px;
+  line-height: 1.5;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: clip;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+figure {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+img,
+svg,
+video {
+  display: block;
+  max-width: 100%;
+}
+
+img {
+  height: auto;
+}
+
+a {
+  color: inherit;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip {
+  position: absolute;
+  left: 16px;
+  top: -64px;
+  z-index: 100;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.skip:focus {
+  top: 16px;
+}
+
+/* Content column: 1200px wide on desktop, the page edge minus the gutter below that. */
+.wrap {
+  width: min(var(--content), 100% - 2 * var(--gutter));
+  margin-inline: auto;
+}
+
+.section {
+  position: relative;
+  padding-block: var(--section-pad);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.section--night {
+  background: var(--night);
+  color: #ffffff;
+}
+
+/* Section headline: 60/64 at desktop, 38/42 on phones. */
+.title {
+  font-size: 38px;
+  font-weight: 400;
+  line-height: 42px;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+
+@media (min-width: 900px) {
+  .title {
+    font-size: clamp(44px, 4.2vw, 60px);
+    line-height: 1.067;
+    letter-spacing: -0.04em;
+  }
+}
+
+.lede {
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 24px;
+}
+
+@media (min-width: 900px) {
+  .lede {
+    font-size: 20px;
+    line-height: 30px;
+  }
+}
+
+.section--night .lede {
+  color: var(--night-muted);
+}
+
+/* Buttons: pill links and buttons. Primary is the purple gradient; dark is the grey pill on night. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 56px;
+  padding-inline: 30px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 22px;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: filter 0.2s ease, transform 0.2s ease;
+}
+
+.btn:hover {
+  filter: brightness(1.08);
+}
+
+.btn:active {
+  transform: scale(0.98);
+}
+
+.btn--sm {
+  height: 44px;
+  padding-inline: 20px;
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.btn--primary {
+  background-color: var(--accent);
+  background-image: var(--accent-gradient);
+  color: #ffffff;
+}
+
+.btn--dark {
+  background: var(--night-control);
+  color: var(--night-ink);
+}
+
+.btn svg {
+  flex-shrink: 0;
+}
+
+/* Reveal on scroll. Only with the "js" class main.ts sets, so the page never hides content a script
+   has not run for. */
+.js .reveal {
+  opacity: 0;
+  transform: translateY(24px);
+  transition: opacity 0.7s ease, transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.js .reveal.is-visible {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .js .reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}

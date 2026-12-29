@@ -27,8 +27,8 @@ describe("docsHostRootPath", () => {
 describe("rootRedirectPath", () => {
   it("leads to the download page on a download host and to the docs index elsewhere", () => {
     for (const [host, path] of [
-      ["download.zk.money", "/docs/download"],
-      ["download.staging.zk.money", "/docs/download"],
+      ["download.zk.money", "/docs/desktop"],
+      ["download.staging.zk.money", "/docs/desktop"],
       ["localhost", "/docs"],
       ["d111111abcdef8.cloudfront.net", "/docs"],
       ["", "/docs"],

@@ -1,7 +1,6 @@
 import {
   decodeEventLog,
   erc20Abi,
-  formatUnits,
   type Address,
   type Hash,
   type PublicClient,
@@ -493,7 +492,7 @@ async function prepareRegistrationRefund(
   // that holds the funds.
   return {
     ...deposit,
-    amount: formatUnits(status.balance, token.decimals),
+    amountAtomic: status.balance.toString(),
     tokenAddress: token.address,
     tokenSymbol: token.symbol,
     tokenDecimals: token.decimals,

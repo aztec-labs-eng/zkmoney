@@ -189,7 +189,7 @@ export function useCopy(clock: Pick<Page, "now" | "seconds">) {
 export function useLinkSharing(
   clock: Pick<Page, "now" | "seconds">,
   url?: string,
-  title = "Payment request",
+  title = "Request link",
   text?: string,
 ) {
   const { copied, copy: copyText } = useCopy(clock)

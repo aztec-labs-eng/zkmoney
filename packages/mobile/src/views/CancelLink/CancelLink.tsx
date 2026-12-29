@@ -15,10 +15,18 @@ import {
 import { figure } from "../../logic/activity/activity"
 import { signed } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
-import { failureWords } from "../../logic/failure/failure"
+import { failureWords, paymentFailed } from "../../logic/failure/failure"
 import { fill, sentences } from "../../logic/fill/fill"
-import { cancelStep, type CancelAsked, type CancelStep } from "../../logic/links/cancelLink"
+import {
+  cancelStep,
+  outrunCancel,
+  type CancelAsked,
+  type CancelStep,
+} from "../../logic/links/cancelLink"
+import { cancelOutcome } from "../../logic/outcome/outcome"
+import { beatWords, type EnginePayment } from "../../logic/payment/payment"
 import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
+import { PaymentOutcome } from "../PaymentOutcome/PaymentOutcome"
 import { ReportAction } from "../ReportAction/ReportAction"
 import { copy } from "./CancelLink.copy"
 
@@ -31,6 +39,8 @@ export interface CancelRun {
    * way to the network the page carries it on without the sheet.
    */
   closable: boolean
+  /** The account's payment, whose `phoneKey` names the phone's check in place of the passkey. */
+  payment: EnginePayment | undefined
 }
 
 /**
@@ -40,8 +50,8 @@ export interface CancelRun {
 export function useCancelLink(engine: EngineClient, item: ActivityItem): CancelRun {
   const payment = useSyncExternalStore(engine.payment.subscribe, engine.payment.get)
   const [asked, setAsked] = useState<CancelAsked>()
-  const step = cancelStep(asked, payment)
-  const said = spoken(step, figure(item))
+  const step = outrunCancel(cancelStep(asked, payment), item)
+  const said = spoken(step, figure(item), payment)
   useEffect(() => {
     if (said) AccessibilityInfo.announceForAccessibility(said)
   }, [said])
@@ -59,6 +69,7 @@ export function useCancelLink(engine: EngineClient, item: ActivityItem): CancelR
     step,
     cancel: () => void cancel(),
     closable: step.kind !== "cancelling" || step.beat === "sending",
+    payment,
   }
 }
 
@@ -79,6 +90,16 @@ interface Props {
 export function CancelLink({ run, item, reports, onKeep, onClose }: Props) {
   const { step } = run
   const amount = figure(item)
+  if (step.kind === "failed" && cancelFailed(step.failure))
+    return (
+      <PaymentOutcome
+        outcome={cancelOutcome(item, Date.now())}
+        failure={step.failure}
+        reports={reports}
+        onRetry={run.cancel}
+        announce
+      />
+    )
   return (
     <>
       <SheetHead
@@ -90,6 +111,7 @@ export function CancelLink({ run, item, reports, onKeep, onClose }: Props) {
           step={step}
           amount={amount}
           reports={reports}
+          payment={run.payment}
           onCancel={run.cancel}
           onKeep={onKeep}
           onClose={onClose}
@@ -105,6 +127,10 @@ const cancelFailureCopy = {
   byCode: { ...failureCopy.byCode, ...copy.failed.byCode },
 }
 
+/** Paper's M7.1: the paylink still stands. Already claimed and Too late to cancel keep their Notice. */
+const cancelFailed = (failure: EngineFailure) =>
+  !failure.linkCancel && paymentFailed(failure, cancelFailureCopy)
+
 /**
  * A failed cancel's words: why it moved nothing, or why it failed and that nothing moved, unless the
  * page went away before it replied.
@@ -119,12 +145,19 @@ function failedWords({ linkCancel, ...failure }: EngineFailure) {
 }
 
 /** What VoiceOver hears as the step changes: the passkey's ask, the wait, and how it ended. */
-function spoken(step: CancelStep, amount: string): string | undefined {
+function spoken(
+  step: CancelStep,
+  amount: string,
+  payment: EnginePayment | undefined,
+): string | undefined {
   if (step.kind === "cancelling")
-    return step.beat === "passkey" || step.beat === "landing" ? copy.beat[step.beat] : undefined
+    return step.beat === "passkey" || step.beat === "landing"
+      ? beatWords(copy.beat, step.beat, payment)
+      : undefined
   if (step.kind === "cancelled")
     return sentences(copy.cancelled.title, fill(copy.cancelled.body, { amount }))
-  if (step.kind === "failed") {
+  // The outcome's tile says its own.
+  if (step.kind === "failed" && !cancelFailed(step.failure)) {
     const { title, body } = failedWords(step.failure)
     return sentences(title, body)
   }
@@ -135,6 +168,7 @@ function Body({
   step,
   amount,
   reports,
+  payment,
   onCancel,
   onKeep,
   onClose,
@@ -142,6 +176,7 @@ function Body({
   step: CancelStep
   amount: string
   reports: EngineClient["reports"]
+  payment: EnginePayment | undefined
   onCancel(): void
   onKeep(): void
   onClose(): void
@@ -170,7 +205,7 @@ function Body({
         </>
       )
     case "cancelling":
-      return <Notice icon="link" title={copy.beat[step.beat]} busy />
+      return <Notice icon="link" title={beatWords(copy.beat, step.beat, payment)} busy />
     case "cancelled":
       return (
         <>

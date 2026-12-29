@@ -143,3 +143,28 @@ export function derived<const S extends readonly ReadonlyStore<unknown>[], T>(
     },
   }
 }
+
+/** The first defined `pick` of `store`'s values; undefined once `signal` aborts. */
+export function until<T, R>(
+  store: ReadonlyStore<T>,
+  pick: (value: T) => R | undefined,
+  signal?: AbortSignal,
+): Promise<R | undefined> {
+  return new Promise((resolve) => {
+    let off = () => {}
+    const end = (value: R | undefined) => {
+      off()
+      signal?.removeEventListener("abort", aborted)
+      resolve(value)
+    }
+    const aborted = () => end(undefined)
+    const check = () => {
+      const picked = pick(store.get())
+      if (picked !== undefined) end(picked)
+    }
+    if (signal?.aborted) return resolve(undefined)
+    signal?.addEventListener("abort", aborted)
+    off = store.subscribe(check)
+    check()
+  })
+}

@@ -1,0 +1,27 @@
+.search {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  width: 100%;
+}
+/* The results sit in the page's flow under the field, not over it as the side navigation's do. */
+:global(.ww-shell) .results:global(.ww-search__results) {
+  position: static;
+  z-index: auto;
+  max-height: none;
+}
+.trailing {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-12);
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+/* A block, so the check icon never sets the line taller than the text. */
+.checked {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}

@@ -2,8 +2,10 @@ import { UNREAD, type QueryEntry, type Session } from "@obsidion/front-core/head
 import { useStore } from "@obsidion/front-core/react"
 import type { WithdrawalExecutor } from "@obsidion/sdk"
 
-/** What the hook reads of the front's page: its pinned deployment's withdrawal executor. */
-type ExecutorPage = { chain: { activeWithdrawalExecutor: QueryEntry<WithdrawalExecutor> } }
+/** What the hook reads of the front's page: the terms of a direct burn from its pinned deployment. */
+type ExecutorPage = {
+  chain: { activeWithdrawalExecutor: QueryEntry<Pick<WithdrawalExecutor, "fee">> }
+}
 
 /** The active deployment's withdrawal fee for a render; undefined until it lands, or while `enabled` is false. */
 export function useActiveWithdrawalFee(

@@ -55,7 +55,8 @@ test("the @tag stays open to change until the passkey exists for it", () => {
     tagLocked(afterSignUp(reach(trying(OFFERED), "creating"), { code: "aborted" })),
     false,
   )
-  assert.equal(tagLocked(afterSignUp(reach(trying(OFFERED), "opening"), DOWN)), true)
+  for (const step of ["choosing", "opening"] as const)
+    assert.equal(tagLocked(afterSignUp(reach(trying(OFFERED), step), DOWN)), true, step)
 })
 
 test("a failure before the passkey exists says the account wasn't created", () => {
@@ -75,6 +76,13 @@ test("a phone with no screen lock says so, before the passkey exists", () => {
   const failure = { code: "passkey.noScreenLock" }
   const refused = afterSignUp(reach(trying(OFFERED), "creating"), failure)
   assert.deepEqual(troubleOf(refused), { kind: "noScreenLock", failure })
+  assert.equal(troubleOf(trying(refused)), undefined)
+})
+
+test("a passkey iOS refused before any sheet says so, before the passkey exists", () => {
+  const failure = { code: "passkey.unverified" }
+  const refused = afterSignUp(reach(trying(OFFERED), "creating"), failure)
+  assert.deepEqual(troubleOf(refused), { kind: "unverified", failure })
   assert.equal(troubleOf(trying(refused)), undefined)
 })
 

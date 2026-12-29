@@ -34,6 +34,11 @@ describe("splitCodec", () => {
     expect(decodeSplit(encodeSplit(split()))).toEqual(split())
   })
 
+  it("round-trips the name the requester goes by", () => {
+    const named = split({ requester: { tag: "honktheg00se", name: "Honk" } })
+    expect(decodeSplit(encodeSplit(named))).toEqual(named)
+  })
+
   it("round-trips a cancelled split with no note, no pin, no pay details and no address", () => {
     const bare = split({
       note: "",
@@ -52,7 +57,11 @@ describe("splitCodec", () => {
     const largest = split({
       note: "n".repeat(TRANSFER_MEMO_MAX_BYTES),
       token: { address: TOKEN.address, decimals: 18, symbol: "X".repeat(12) },
-      requester: { tag: "a".repeat(30), address: "0x" + "cd".repeat(32) },
+      requester: {
+        tag: "a".repeat(30),
+        address: "0x" + "cd".repeat(32),
+        name: "é".repeat(MAX_SPLIT_NAME_BYTES / 2),
+      },
       mineAtomic: 2n ** 127n,
       shares: Array.from({ length: MAX_SPLIT_SHARES }, (_, i) => ({
         payer: i % 2 ? { tag: "b".repeat(30) } : { name: "é".repeat(MAX_SPLIT_NAME_BYTES / 2) },
@@ -76,6 +85,7 @@ describe("splitCodec", () => {
       split({ shares: [{ ...share, payer: { tag: "Ada" } }] }),
       split({ shares: [{ ...share, payer: { name: "x".repeat(MAX_SPLIT_NAME_BYTES + 1) } }] }),
       split({ requester: { tag: "@honk" } }),
+      split({ requester: { tag: "honk", name: "x".repeat(MAX_SPLIT_NAME_BYTES + 1) } }),
       split({ note: "n".repeat(TRANSFER_MEMO_MAX_BYTES + 1) }),
     ]) {
       expect(() => encodeSplit(bad)).toThrow(rejected)
@@ -93,6 +103,8 @@ describe("splitCodec", () => {
       Object.assign(fields(), { 6: [[3, "someone", new Uint8Array([1]), 0]] }),
       Object.assign(fields(), { 6: [[1, "ada", new Uint8Array([1]), 3]] }),
       Object.assign(fields(), { 9: "no" }),
+      Object.assign(fields(), { 4: ["honk", null, ""] }),
+      Object.assign(fields(), { 4: ["honk", null, "Honk", "extra"] }),
       "not a split",
     ]
     for (const value of variants)

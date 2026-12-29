@@ -1,0 +1,10 @@
+/* The message centered in the page under the chrome, raised a little off the middle. */
+.page {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  justify-content: center;
+  width: min(402px, 100%);
+  padding: 0 var(--space-32) calc(var(--space-48) * 2);
+  box-sizing: border-box;
+}

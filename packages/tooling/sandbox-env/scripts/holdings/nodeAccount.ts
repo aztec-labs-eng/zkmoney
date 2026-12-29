@@ -78,9 +78,8 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
 
   const burn = async (request: BurnRequest, signal?: AbortSignal): Promise<BurnResult> => {
     const { source, amount, withdrawalLocalId: localId, operationId } = request
-    const { escrow, multiStep } = request.withdrawal
-    const sky = escrow && "sky" in escrow.memo ? escrow.memo.sky : undefined
-    if (!sky && !multiStep) throw new WalletError("invariant", "a move's burn has no route")
+    const { multiStep } = request.withdrawal
+    if (!multiStep) throw new WalletError("invariant", "a move's burn has no route")
     const token = await tokenService(source)
     if ((await token.getBalance()) < amount) throw new WalletError("move.overspent")
     token.setTeeSigner(await connectSigner(source))
@@ -94,7 +93,6 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
       amount: formatUnits(amount, info.decimals),
       rawAmount: amount.toString(),
       relayerTip: request.releaseTip.toString(),
-      ...(escrow?.withdrawalFee ? { withdrawalFee: escrow.withdrawalFee.toString() } : {}),
       tokenSymbol: info.symbol,
       tokenDecimals: info.decimals,
       phase: "submitting",
@@ -102,18 +100,7 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
       deployment: {
         portal: source.portal as Hex,
         l2Token: source.l2Token,
-        ...(escrow?.executor ? { executor: escrow.executor } : {}),
       },
-      ...(sky && {
-        skyMove: {
-          direction: request.direction,
-          factory: sky.factory,
-          recipientCommitment: sky.recipientCommitment,
-          recoveryCommitment: sky.recoveryCommitment,
-          relayerTip: sky.relayerTip.toString(),
-          nonce: sky.nonce,
-        },
-      }),
     })
     let stamped: string | undefined
     own(operationId, true)
@@ -196,6 +183,8 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
       send: sendL1,
     },
     runRoute: sendL1,
+    // The recovery account submits, so it takes the release's tip.
+    sendRelease: async (build) => sendL1(await build(recovery.address)),
     salts: (nonce, rail) =>
       rail === "skyEscrow"
         ? deriveSkyEscrowSalts(secret, nonce)
@@ -255,7 +244,11 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
       } catch (error) {
         if (!(error instanceof WithdrawFinalizationError)) throw error
         const code =
-          error.reason === "enclave-unavailable" ? "move.signerUnreachable" : "move.noRecovery"
+          error.reason === "enclave-unavailable"
+            ? "move.signerUnreachable"
+            : error.reason === "not-yet-finalizable"
+            ? "move.notProven"
+            : "move.noRecovery"
         throw new WalletError(code, `${txHash}: ${error.reason}`, { cause: error })
       }
     },

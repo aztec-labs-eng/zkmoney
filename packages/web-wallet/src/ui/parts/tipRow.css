@@ -36,7 +36,7 @@
   max-width: 100%;
   padding: 8px 12px;
   border-radius: 8px;
-  background: #3a3a3a;
+  background: var(--surface-sheet-float);
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
   font-size: 12px;
   line-height: 1.45;

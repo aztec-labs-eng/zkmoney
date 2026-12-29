@@ -12,10 +12,15 @@ import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import { broadcastL1Operation } from '@obsidion/app-client/broadcaster.js';
 import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
 import { SIPAAbi } from '@obsidion/l1-contracts/abis/SIPA.js';
-import { computeL1OperationId } from '@obsidion/l1-contracts/l1_operation_calldata.js';
+import {
+  type BroadcastL1Operation,
+  L1OperationCondition,
+  computeL1OperationId,
+} from '@obsidion/l1-contracts/l1_operation_calldata.js';
+import { buildSipaSweepOperation } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@obsidion/oxide-relayer/index.js';
 import { deriveRecoveryCommitment } from '@obsidion/resolver-lib/resolution.js';
-import { type Address, type PublicClient, createPublicClient, getContract, http } from 'viem';
+import { type Address, type PublicClient, createPublicClient, getAddress, getContract, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -28,7 +33,7 @@ import {
   findSweepReceipts,
   prepareSipa as prepareSipaFor,
 } from './test_utils/deposit/deposit_l1.js';
-import { FLOOR_CLEARING_ETH_USD, setEthUsdPrice, setNextL1BaseFee } from './test_utils/l1/gas.js';
+import { FLOOR_CLEARING_ETH_USD, setEthUsdPrice } from './test_utils/l1/gas.js';
 import { expectContractCode, expectNoContractCode, getL1PrivateKey, waitForL1 } from './test_utils/l1/l1.js';
 import { RelayerHarness, relayerDeploymentAt } from './test_utils/relayer_harness.js';
 import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
@@ -36,17 +41,6 @@ import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
 const TIMEOUT = 600_000;
 const TOKEN_MINT_AMOUNT = 10n * 10n ** 18n;
 const DEPOSIT_AMOUNT = 10n ** 18n;
-// SUBSIDY_PROFIT equals the store fee, so the profit and fee legs cancel and the subsidy is exactly the priced gas leg.
-// The max cap and budget are generous so neither binds.
-const SUBSIDY_PROFIT = 25n * 10n ** 16n;
-const SUBSIDY_MAX = 100n * 10n ** 18n;
-/**
- * The base fee the sweep is priced at. The L1 lowers the base fee towards zero across this suite's near-empty blocks,
- * and a sweep mined there draws a gas leg too small to read a subsidy figure back out of. One gwei is the regime the
- * subsidy model is written for.
- */
-const SWEEP_BASE_FEE_WEI = 10n ** 9n;
-const SUBSIDY_BUDGET = 100n * 10n ** 18n;
 const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_RELAYER_PRIVATE_KEY';
 
 // TODO(benesjan): rename this test - it being relayed as l1 operation is no longer relevant as it's the only flow
@@ -88,22 +82,15 @@ describe('e2e_deposit_l1_operation_relayer', () => {
     l1 = await deployDepositL1(l1Client, {
       l1RpcUrl: readL1RpcUrl,
       broadcaster: broadcaster.address.toField(),
-      priceFeed: rollupSetup.priceFeed,
       aztec: {
         registry: l1ContractAddresses.registryAddress.toString() as Address,
         rollupVersion,
       },
       mintAmount: TOKEN_MINT_AMOUNT,
-      subsidy: {
-        targetRelayerProfit: SUBSIDY_PROFIT,
-        maxSubsidyPerOperation: SUBSIDY_MAX,
-        minCreditedAmount: 0n,
-      },
-      subsidyBudget: SUBSIDY_BUDGET,
     });
     token = depositToken(l1Client, l1.token);
 
-    // The production fee clears the relayer's floor at this price, and the subsidy prices its gas leg with it.
+    // The production sweep tip clears the relayer's floor at this price.
     await setEthUsdPrice(rollupSetup, FLOOR_CLEARING_ETH_USD);
     relayer = await RelayerHarness.start({
       rollupSetup,
@@ -115,7 +102,6 @@ describe('e2e_deposit_l1_operation_relayer', () => {
         accountMetadataRegistry: l1.accountMetadataRegistry,
         depositSIPAFactory: l1.depositSIPAFactory,
         broadcaster: broadcaster.address.toString(),
-        depositSubsidy: l1.depositSubsidy,
         operationExecutor: l1.operationExecutor,
       }),
       // Real TeeSigner is needed only for withdrawals so we just pass in a mock.
@@ -126,7 +112,7 @@ describe('e2e_deposit_l1_operation_relayer', () => {
         modes: ['l1-operations'],
         signer: { backend: 'env', privateKeyEnvVar: RELAYER_PRIVATE_KEY_ENV_VAR },
         disableSubmission: false,
-        // The production profit policy: the fee and the subsidy have to cover the relayer's own gas.
+        // The production profit policy: the sweep tip has to cover the relayer's own gas.
         allowUnprofitable: false,
         l1OperationsPollIntervalMs: 2_000,
         l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
@@ -141,20 +127,24 @@ describe('e2e_deposit_l1_operation_relayer', () => {
 
   const prepareSipa = () => prepareSipaFor(l1PublicClient, l1, { recipient, recoveryCommitment });
 
-  /** Fund a SIPA the way a sender does, with the basefee pinned back up to the regime the subsidy is priced in. */
-  const fundSipa = async (sipa: Address) => {
-    await setNextL1BaseFee(rollupSetup, SWEEP_BASE_FEE_WEI);
+  /** Funds a SIPA the way a sender does. */
+  const fundSipa = async (sipa: Address) =>
     await waitForL1(l1Client, await token.write.transfer([sipa, DEPOSIT_AMOUNT]));
+
+  /** Broadcasts a sweep and waits until the relayer executes it. */
+  const relaySweep = async (operation: BroadcastL1Operation) => {
+    await broadcastL1Operation(broadcaster, operation).send({ from: recipient });
+    await relayer.waitForOperation(computeL1OperationId(operation), row => row.status === 'executed');
   };
 
-  /** The receipts of the executor transactions that swept `sipa`. */
-  const findSweepReceipt = (sipa: Address) => {
-    relayer.assertHealthy();
-    return findSweepReceipts(l1Client, l1.token, sipa);
+  /** The tip that a sweep of `sipa` pays. The deposit row of the forwarding table gives it. */
+  const readSweepTip = async (sipa: Address) => {
+    const [, tip] = await getContract({ address: sipa, abi: SIPAAbi, client: l1Client }).read.route([l1.token]);
+    return tip;
   };
 
   it(
-    'sweeps a broadcast SIPA through the executor and pays the relayer the fee plus the subsidy',
+    'sweeps a broadcast SIPA through the executor and pays the relayer the sweep tip',
     async () => {
       const { sipa, intentHash, intentData } = await prepareSipa();
       await expectNoContractCode(l1Client, sipa);
@@ -164,31 +154,23 @@ describe('e2e_deposit_l1_operation_relayer', () => {
       await broadcastL1Operation(broadcaster, operation).send({ from: recipient });
 
       const discovered = await relayer.waitForOperation(computeL1OperationId(operation));
-      expect(discovered.target.toString().toLowerCase()).toBe(l1.depositSubsidy.toLowerCase());
+      expect(getAddress(discovered.target.toString())).toBe(getAddress(MULTI_CALL_3_ADDRESS));
       expect(discovered.payoutToken.toString().toLowerCase()).toBe(l1.token.toLowerCase());
       await relayer.waitForOperation(discovered.operationId, row => row.status === 'executed');
 
-      const [receipt] = await findSweepReceipt(sipa);
+      const [receipt] = await findSweepReceipts(l1Client, l1.token, sipa);
       expect(receipt).toBeDefined();
-      // The relayer sent the executor, and the executor called the deposit subsidy.
+      // The relayer called the executor, and the executor called Multicall3.
       expect(receipt.to?.toLowerCase()).toBe(l1.operationExecutor.toLowerCase());
       expect(receipt.from.toLowerCase()).toBe(relayerAddress.toLowerCase());
       await expectContractCode(l1Client, sipa);
       expect(await token.read.balanceOf([sipa])).toBe(0n);
       expect(await token.read.balanceOf([l1.operationExecutor])).toBe(0n);
 
-      // The tip a sweep pays is the deposit row of the SIPA's forwarding table, and the same number the subsidy quotes
-      // against — read it off the swept SIPA.
-      const [, depositFee] = await getContract({ address: sipa, abi: SIPAAbi, client: l1Client }).read.route([
-        l1.token,
-      ]);
-      // The payout — the fee plus the subsidy — reached the relayer through the executor. The economics suite
-      // `e2e_deposit_subsidy` bounds the subsidy by the gas the sweep used.
-      const s1 = (await token.read.balanceOf([relayerAddress])) - depositFee;
-      expect(s1).toBeGreaterThan(0n);
-      expect(s1).toBeLessThanOrEqual(SUBSIDY_MAX);
-      expect(await token.read.balanceOf([l1.portal])).toBe(DEPOSIT_AMOUNT - depositFee);
-      expect(await token.read.balanceOf([l1.depositSubsidy])).toBe(SUBSIDY_BUDGET - s1);
+      // The sweep tip reached the relayer through the executor, and the rest of the deposit reached the portal.
+      const sweepTip = await readSweepTip(sipa);
+      expect(await token.read.balanceOf([relayerAddress])).toBe(sweepTip);
+      expect(await token.read.balanceOf([l1.portal])).toBe(DEPOSIT_AMOUNT - sweepTip);
 
       await retryUntil(
         async () => {
@@ -199,6 +181,37 @@ describe('e2e_deposit_l1_operation_relayer', () => {
         120,
         1,
       );
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'resweeps a later deposit into a swept SIPA',
+    async () => {
+      const { sipa, intentHash, intentData } = await prepareSipa();
+      await fundSipa(sipa);
+      await relaySweep(buildDepositSweepOperation(l1, { sipa, intentHash, intentData }, { recoveryCommitment }));
+      const before = {
+        relayer: await token.read.balanceOf([relayerAddress]),
+        portal: await token.read.balanceOf([l1.portal]),
+      };
+
+      await fundSipa(sipa);
+      // The SIPA has code, so the operation calls its `sweep` directly.
+      await relaySweep(
+        buildSipaSweepOperation({
+          sipa,
+          sweepArgs: { token: l1.token, relayer: l1.operationExecutor, intentData, proofs: '0x' },
+          payoutToken: l1.token,
+          condition: L1OperationCondition.immediate(),
+        }),
+      );
+
+      expect(await findSweepReceipts(l1Client, l1.token, sipa)).toHaveLength(2);
+      expect(await token.read.balanceOf([sipa])).toBe(0n);
+      const sweepTip = await readSweepTip(sipa);
+      expect((await token.read.balanceOf([relayerAddress])) - before.relayer).toBe(sweepTip);
+      expect((await token.read.balanceOf([l1.portal])) - before.portal).toBe(DEPOSIT_AMOUNT - sweepTip);
     },
     TIMEOUT,
   );

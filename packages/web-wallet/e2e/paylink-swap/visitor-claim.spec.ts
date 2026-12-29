@@ -5,7 +5,7 @@ import { mineBlocks, warpChainBy } from "../support/chain"
 import {
   addVirtualAuthenticator,
   forwardBrowserProblems,
-  raceErrorModal,
+  openCreatedPaylink,
   FLOW_TIMEOUT,
   storedRecords,
   walletEntries,
@@ -13,6 +13,7 @@ import {
 import { onboard } from "../support/onboarding"
 import { fundWalletBalance } from "../support/l1"
 import { liveSwapSandbox } from "../../../sdk/test/utils/relayer/liveSwapSandbox"
+import { openCreatePaymentLink } from "../support/wallet"
 
 // One onboarded creator; the visitor is a fresh context with no account, paying with the link's
 // voucher. The running relayer must release the burn through the stablecoin withdrawal executor.
@@ -31,14 +32,14 @@ test("visitor with no account withdraws a direct paylink as DAI through the rela
   const handle = suiteHandle("pv")
   const creatorAddress = await onboard(page, handle, FLOW_TIMEOUT)
   await fundWalletBalance(page, creatorAddress, 50n * 10n ** 18n)
-  await page.getByRole("button", { name: "Create payment link" }).click()
+  await openCreatePaymentLink(page)
   await page.getByLabel("Amount", { exact: true }).fill("20")
   await page.getByLabel("Add note (optional)").fill("for the tickets")
   await page.getByRole("button", { name: "Next" }).click()
-  await page.getByRole("button", { name: "Confirm", exact: true }).click()
+  await page.getByRole("button", { name: "Review", exact: true }).click()
   await expect(page.getByTestId("paylink-create")).toBeEnabled({ timeout: 180_000 })
   await page.getByTestId("paylink-create").click()
-  await raceErrorModal(page, "Date created")
+  await openCreatedPaylink(page)
   await page.getByRole("button", { name: "Copy paylink" }).click()
   const link = await page.evaluate(() => navigator.clipboard.readText())
   expect(link).toContain("/link#")

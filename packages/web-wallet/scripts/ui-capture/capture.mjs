@@ -45,6 +45,8 @@ Options:
   --ready SELECTOR       Visible selector required before capturing a direct route
   --safe-area T,R,B,L    Override inset tokens in CSS pixels (e.g. 20,12,34,12)
   --color-scheme VALUE   dark (default) or light browser preference
+  --theme VALUE          The wallet's saved theme, dark (default) or light, as Settings sets it
+  --text-scale NUMBER    Scale every design-system font size token, as 1.3 for larger text
   --fixture-time ISO     Fixed browser Date; default ${FIXTURE_TIME}
   --headed              Show Chromium
   --browser-cache DIR   Use an existing Playwright browser cache
@@ -67,7 +69,7 @@ function safeArea(value) {
 async function main() {
   const { values: args } = parseArgs({ options: Object.fromEntries([
     ["path", { type: "string", multiple: true }],
-    ...["scenario", "plan", "preset", "viewport", "output-dir", "port", "ready", "safe-area", "color-scheme", "fixture-time", "browser-cache"].map((key) => [key, { type: "string" }]),
+    ...["scenario", "plan", "preset", "viewport", "output-dir", "port", "ready", "safe-area", "color-scheme", "theme", "text-scale", "fixture-time", "browser-cache"].map((key) => [key, { type: "string" }]),
     ...["record", "full-page", "headed", "help"].map((key) => [key, { type: "boolean" }]),
   ]) })
   if (args.help) { process.stdout.write(HELP); return }
@@ -79,6 +81,10 @@ async function main() {
   const insets = safeArea(args["safe-area"] ?? plan.safeArea)
   const colorScheme = args["color-scheme"] ?? plan.colorScheme ?? "dark"
   if (!["light", "dark"].includes(colorScheme)) throw new Error("color-scheme must be light or dark")
+  const theme = args.theme ?? plan.theme ?? "dark"
+  if (!["light", "dark"].includes(theme)) throw new Error("theme must be light or dark")
+  const textScale = Number(args["text-scale"] ?? plan.textScale ?? 1)
+  if (!Number.isFinite(textScale) || textScale < 1 || textScale > 2) throw new Error("text-scale must be a number from 1 to 2")
   const fixtureTime = args["fixture-time"] ?? plan.fixtureTime ?? FIXTURE_TIME
   if (!Number.isFinite(Date.parse(fixtureTime))) throw new Error("Invalid fixture time")
   const record = args.record ?? plan.record ?? false
@@ -115,7 +121,7 @@ async function main() {
       const runDir = await outputDirectory(outputDir, preset)
       const report = {
         ok: false, evidence: "demo rendering and navigation", commit, cssHash,
-        browser: browser.version(), scenario, plan: planFile, viewport, colorScheme, fixtureTime,
+        browser: browser.version(), scenario, plan: planFile, viewport, colorScheme, theme, textScale, fixtureTime,
         camera: plan.camera ?? null, safeArea: insets, recordHoldMs: record ? recordHoldMs : null, screenshots: [], steps: [], videos: [],
       }
       reports.push(report)
@@ -144,6 +150,21 @@ async function main() {
             observer.observe(document, { childList: true })
           }
         }, insets)
+        if (theme === "light") await context.addInitScript(() => {
+          // Pages with no storage of their own, such as about:blank, keep none.
+          try { localStorage.setItem("webwallet.theme", "light") } catch {}
+        })
+        if (textScale !== 1) await context.addInitScript((scale) => {
+          const apply = () => {
+            if (!document.head) return false
+            const sizes = [10, 11, 12, 13, 14, 16, 17, 18, 20, 22, 24, 26, 32, 40, 48]
+            const style = document.createElement("style")
+            style.textContent = `:root,:root[data-theme]{${sizes.map((n) => `--font-size-${n}:${Math.round(n * scale * 10) / 10}px !important`).join(";")}}`
+            document.head.append(style)
+            return true
+          }
+          if (!apply()) document.addEventListener("DOMContentLoaded", apply, { once: true })
+        }, textScale)
         if (plan.rejectingExtension) await context.addInitScript(() => {
           Object.defineProperty(window, "ethereum", {
             value: { request: () => Promise.reject(new Error("Capture must not use the extension provider")) },

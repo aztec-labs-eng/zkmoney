@@ -28,9 +28,9 @@ public final class WalletEngineModule: Module {
 
     AsyncFunction("request") {
       @MainActor (method: String, params: String) async throws -> String in
-      // A release build signs in through `signInWithPasskey` and `openKeptAccount` alone, and
-      // creates a passkey through `requestCreating` alone, so its JavaScript never holds a
-      // passkey's answer or the key the phone kept.
+      // A release build signs in through `signInWithPasskey`, `openKeptAccount` and
+      // `signInWithPhoneKey` alone, and creates a passkey through `requestCreating` alone, so its
+      // JavaScript never holds a passkey's answer, the key the phone kept or a phone key's secret.
       #if !DEBUG
       if Self.recorded.contains(method) {
         throw Exception(
@@ -75,7 +75,7 @@ public final class WalletEngineModule: Module {
         throw Exception(
           name: "WalletEngineRefused", description: "\(method) creates no passkey.")
       }
-      let (reply, created) = try await host.creator.approving {
+      let (reply, created, unverified) = try await host.creator.approving {
         try await host.request(method: method, params: params)
       }
       // A sign-up that failed after its passkey tries again with that passkey, which the page
@@ -89,7 +89,54 @@ public final class WalletEngineModule: Module {
         host.signer.credential = credential
         if signingUp { Self.remember(reply, credential.base64url, signingUp: true) }
       }
+      // iOS refused the passkey before any sheet came up, and the page failed without one: the
+      // request fails with that refusal's code, which the app's JavaScript reads.
+      if unverified, !Self.accepted(reply) { throw PasskeyUnverifiedException() }
       return reply
+    }
+
+    /// A backup passkey the user has just chosen to add: the page may have iOS create one passkey
+    /// on a security key or in another password manager while the request runs, and read it once.
+    /// The sign-up passkey keeps signing, and the phone remembers no account by the backup.
+    AsyncFunction("requestBackupPasskey") {
+      @MainActor (method: String, params: String) async throws -> String in
+      let host = try Self.started()
+      guard Self.backupCreating.contains(method) else {
+        throw Exception(
+          name: "WalletEngineRefused", description: "\(method) creates no backup passkey.")
+      }
+      let (reply, _, unverified) = try await host.creator.approving(backup: true) {
+        try await host.request(method: method, params: params)
+      }
+      // iOS refused the backup before any sheet came up, and the page failed without one: the
+      // request fails with that refusal's code, as a sign-up's does.
+      if unverified, !Self.accepted(reply) { throw PasskeyUnverifiedException() }
+      return reply
+    }
+
+    /// Where this phone can make a backup passkey now: `securityKey`, `manager`.
+    Function("backupPasskeyPlaces") { () -> [String] in
+      PasskeyCreator.backupPlaces
+    }
+
+    /// A choice the user has just confirmed: the page may have the phone make one phone key while
+    /// the request runs. The key's secret goes from the Keychain to the page, never to JavaScript.
+    AsyncFunction("requestPhoneKey") {
+      @MainActor (method: String, params: String) async throws -> String in
+      let host = try Self.started()
+      guard Self.phoneKeyMaking.contains(method) else {
+        throw Exception(
+          name: "WalletEngineRefused", description: "\(method) makes no phone key.")
+      }
+      return try await host.phoneKeys.approving {
+        try await host.request(method: method, params: params)
+      }
+    }
+
+    /// Whether this phone can make a phone key: it has a Secure Enclave, and Face ID or Touch ID
+    /// set up that the app may use.
+    Function("phoneKeyAvailable") { () -> Bool in
+      PhoneKey.available()
     }
 
     /// The bundled page's passkey domain, nil when it names none.
@@ -97,14 +144,20 @@ public final class WalletEngineModule: Module {
       PasskeyRequest.bundled?.rpId
     }
 
-    /// The accounts the phone remembers, `[{ tag, credentialId, registering? }]` in JSON, the last
-    /// used first. Read at once, so the app can offer them on its first frame.
+    /// The accounts the phone remembers,
+    /// `[{ tag, credentialId, registering?, passkeys?, phoneKeySlot? }]` in
+    /// JSON, the last used first. Read at once, so the app can offer them on its first frame.
     Function("rememberedAccounts") { () -> String in
       RememberedAccount.json(RememberedAccount.read()) ?? "[]"
     }
 
-    /// Forgets the account whose passkey is `credentialId`. The key the phone kept is the last used
-    /// account's, so it goes with that account.
+    /// The passkeys the phone has seen on a security key, by id in base64url. Read at once.
+    Function("securityKeyPasskeys") { () -> [String] in
+      SecurityKeyPasskeys.all().map(\.base64url)
+    }
+
+    /// Forgets the account whose last used passkey is `credentialId`. The key the phone kept is the
+    /// last used account's, so it goes with that account.
     Function("forgetRememberedAccount") { (credentialId: String) in
       let remembered = RememberedAccount.read()
       if remembered.first?.credentialId == credentialId { try? KeptAccount.shared.forget() }
@@ -114,6 +167,16 @@ public final class WalletEngineModule: Module {
     /// The account `tag` has registered its @tag, so the way in lists it with the others.
     Function("rememberRegistered") { (tag: String) in
       RememberedAccount.write(RememberedAccount.registered(tag, in: RememberedAccount.read()))
+    }
+
+    /// The passkey ids of the remembered accounts this phone's phone key opens now,
+    /// `[credentialId]` in JSON, the last used first. Read off the main thread with no sheet: an
+    /// account whose key can't be read is left out.
+    AsyncFunction("phoneKeySignIns") { () -> String in
+      let ids = RememberedAccount.phoneKeySignIns(RememberedAccount.read()) {
+        PhoneKey.state($0) == .ready
+      }
+      return (try? JSONEncoder().encode(ids)).map { String(decoding: $0, as: UTF8.self) } ?? "[]"
     }
 
     /// Whether the phone keeps an account that opens with Face ID or Touch ID. Read at once, so the
@@ -240,13 +303,60 @@ public final class WalletEngineModule: Module {
         return credential
       }
       let prompt = PasskeyPrompt(window: window)
-      guard let asked = try await prompt.ask(request, allowing: allowed) else { return nil }
+      let onSecurityKey = allowed.map { SecurityKeyPasskeys.holds($0) } ?? false
+      // The last used passkey of a remembered account answered here, so the phone knows whether it
+      // is on a key. Another one, which the log-in sheet offers, may be on a key it never saw.
+      let unseen = credentialId.map { id in
+        !RememberedAccount.read().contains { $0.credentialId == id }
+      } ?? false
+      guard
+        let asked = try await prompt.ask(
+          request, allowing: allowed, onSecurityKey: onSecurityKey, unseen: unseen)
+      else { return nil }
+      if asked.onSecurityKey { SecurityKeyPasskeys.remember(asked.credential) }
       try await host.untilLoaded()
       let reply = try await host.request(method: "signIn", params: asked.answer)
       // The passkey of the account the page holds signs its payments. A sign-in the page
       // refused leaves the account it held, and its passkey, as they were.
       if Self.accepted(reply) { host.signer.credential = asked.credential }
       Self.remember(reply, asked.credential.base64url)
+      return reply
+    }
+
+    /// Asks for Face ID or Touch ID once the app is in front, then hands the phone key of the
+    /// remembered account whose passkey is `credentialId`, with its secret, to the page's
+    /// `phoneKeySignIn`, once the page has loaded: the account opens with its phone key, and its
+    /// passkey signs its payments. Nil when the person closed the sheet. The secret goes from the
+    /// Keychain to the page, never to JavaScript.
+    AsyncFunction("signInWithPhoneKey") {
+      @MainActor (credentialId: String) async throws -> String? in
+      let host = try Self.started()
+      guard let found = RememberedAccount.withPhoneKey(credentialId, in: RememberedAccount.read())
+      else { throw PhoneKeyMissingException() }
+      guard let credential = Data(base64url: credentialId) else {
+        throw Exception(
+          name: "WalletEngineRefused",
+          description: "\(credentialId) is not a passkey's id in base64url.")
+      }
+      await Self.untilActive()
+      let reason = Self.phoneKeySignInReason(found.account.tag)
+      guard let key = try await PhoneKey.open(found.slot, reason: reason) else { return nil }
+      let params = try JSONSerialization.data(withJSONObject: [
+        "tag": found.account.tag,
+        "credentialId": credentialId,
+        "phoneKey": [
+          "credentialId": key.credentialId, "pubkey": key.pubkey, "secret": key.secret,
+        ],
+      ])
+      try await host.untilLoaded()
+      let reply = try await host.request(
+        method: "phoneKeySignIn", params: String(decoding: params, as: UTF8.self))
+      // The remembered passkey signs the account's payments, and stays the one the phone
+      // remembers it by.
+      if Self.accepted(reply) {
+        host.signer.credential = credential
+        Self.remember(reply, credentialId)
+      }
       return reply
     }
   }
@@ -256,11 +366,20 @@ public final class WalletEngineModule: Module {
   private static let workPaceKey = "zkm.workPace.proving"
   /// The page's requests that create a passkey (`CreatingMethod` in its protocol).
   private static let creating: Set<String> = ["createPasskey", "signUp"]
+  /// The page's requests that make a phone key (`PhoneKeyMethod` in its protocol).
+  private static let phoneKeyMaking: Set<String> = ["signUpAction", "keyAddCreate"]
+  /// The page's requests that create a backup passkey (`BackupPasskeyMethod` in its protocol).
+  private static let backupCreating: Set<String> = ["signUpAction", "keyAddCreate"]
   /// The passkey a sign-up created whose account the page has not opened yet.
   @MainActor private static var signUpPasskey: Data?
-  /// The page's requests that take a recorded passkey answer, or the key the phone kept, which a
-  /// release build refuses from JavaScript.
-  private static let recorded: Set<String> = ["signIn", "createPasskeyFromRecord", "reopen"]
+  /// The page's requests that take a recorded passkey answer, the key the phone kept or a phone
+  /// key's secret, which a release build refuses from JavaScript.
+  private static let recorded: Set<String> = [
+    "signIn", "createPasskeyFromRecord", "reopen", "phoneKeySignIn",
+  ]
+  /// What iOS shows under Touch ID while the phone key opens the account `tag`. Face ID shows the
+  /// app's own words.
+  private static func phoneKeySignInReason(_ tag: String) -> String { "Log in as @\(tag)" }
 
   /// Remembers the account a sign-in or a sign-up by `credential` opened, as its reply says.
   private static func remember(_ reply: String, _ credential: String, signingUp: Bool = false) {

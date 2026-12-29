@@ -16,9 +16,12 @@ import {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useOptionalStore } from "@obsidion/wallet-features/flows/useOptionalStore"
-import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
 import { useAnalytics } from "../../../lib/analytics"
-import { shortL1Addr, usdFigure } from "../../parts/format"
+import { usdFigure } from "../../parts/format"
+import { AddressLink } from "../../parts/AddressLink/AddressLink"
+import { useL1Links } from "../../parts/detailRows"
+import { withdrawalDestination } from "@obsidion/wallet-features/paylink/linkWithdrawal"
 import { BalanceSkeleton } from "../../parts/Skeletons"
 import type { EntryOpener } from "../../shell/NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../../shell/NotificationsBell/NotificationsBell"
@@ -39,7 +42,7 @@ import {
 } from "@obsidion/wallet-features/flows/paylink/ticketThresholdUnits"
 import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
 import copy from "@obsidion/wallet-features/paylink/PaylinkVisitorScreen/PaylinkVisitorScreen.copy"
-import { fmt } from "../../../lib/fmt"
+import { fmt, fmtNodes } from "../../../lib/fmt"
 import { ClaimProgressModal, hasClaimReceipt } from "../ClaimProgressModal"
 import { ClaimToL1Modal } from "../ClaimToL1Modal"
 import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
@@ -63,6 +66,8 @@ import { senderLine } from "@obsidion/wallet-features/paylink/senderLine"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { useSession } from "../../../session/session"
 import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
+import styles from "./PaylinkVisitorScreen.module.css"
+import { useContactDirectory } from "../../../session/contacts"
 
 /**
  * `/link#…` for a visitor with no account. A link whose escrow holds a voucher offers two ways to
@@ -241,18 +246,14 @@ export function PaylinkVisitorScreen({
           )}
           {swapExit && (
             <PrimaryGradientButton
-              title={swapExit === "stuck" ? copy.runSwap : copy.recover}
+              title={swapExit === "stuck" ? copy.finalize : copy.recover}
               onClick={() => setExit(swapExit)}
             />
           )}
           {hasClaimReceipt(withdrawal) && (
-            <button
-              type="button"
-              className="zkm-btn-reset ww-invite__link"
-              onClick={() => setReceiptOpen(true)}
-            >
+            <TextLink onClick={() => setReceiptOpen(true)} inline>
               {copy.viewReceipt}
-            </button>
+            </TextLink>
           )}
         </div>
       </InvitationChrome>
@@ -332,6 +333,7 @@ export function PaylinkVisitorScreen({
           <ClaimToL1Modal
             link={link}
             ready={true}
+            bearer
             onClose={flow.closeCashOut}
             // No passkey in this flow: the modal closes as the proof starts, and the page carries
             // the withdrawal from there.
@@ -402,6 +404,7 @@ function VisitorSummary({
   noVoucher: boolean
 }) {
   const closed = link.status === "unclaimed" ? undefined : claimWindowCopy.closed[link.status]
+  const { contacts } = useContactDirectory()
   return (
     <>
       <span className="ww-invite-modal-badge">
@@ -409,7 +412,11 @@ function VisitorSummary({
       </span>
       <div className="ww-paylink-summary">
         <span className="ww-paylink-summary__label">
-          {withdrawal ? copy.youWithdrew : closed ? closed.title : senderLine(link.senderTag)}
+          {withdrawal
+            ? copy.youWithdrew
+            : closed
+            ? closed.title
+            : senderLine(link.senderTag, contacts)}
         </span>
         {/* A cash-out spends the escrow note the link's amount is read from; the record keeps it,
             gross of the fee the receipt itemizes. */}
@@ -428,9 +435,9 @@ function VisitorSummary({
       {(withdrawal || closed || noVoucher) && (
         <p className="ww-paylink-summary__caption">
           {withdrawal
-            ? fmt(copy.withdrawnTo, {
+            ? fmtNodes(copy.withdrawnTo, {
                 status: withdrawalStatus(withdrawal).label,
-                recipient: shortL1Addr(withdrawal.recipient),
+                recipient: <DestinationLink record={withdrawal} />,
               })
             : closed
             ? closed.caption
@@ -439,6 +446,12 @@ function VisitorSummary({
       )}
     </>
   )
+}
+
+function DestinationLink({ record }: { record: WithdrawalRecord }) {
+  const { recipientUrl } = useL1Links()
+  const destination = withdrawalDestination(record)
+  return <AddressLink address={destination.recipient} url={recipientUrl(destination)} />
 }
 
 type VisitorOption = { disabled: boolean; onClick?: () => void; pending: boolean; note: string }
@@ -470,7 +483,7 @@ function VisitorChoices({
           onClick={account.onClick}
         >
           {privateFlag && (
-            <span className="ww-paymethod__flag">
+            <span className={styles.flag}>
               <span>{copy.private}</span>
             </span>
           )}
@@ -504,14 +517,14 @@ function VisitorChoices({
           <p className="ww-invite-modal-error" role="alert">
             {error}
           </p>
-          <PrimaryGradientButton title={copy.tryAgain} buttonStyle="dark" onClick={onRetry} />
+          <PrimaryGradientButton title={copy.tryAgain} buttonStyle="secondary" onClick={onRetry} />
         </>
       )}
       <p className="ww-invite-modal-foot">
         {copy.haveAccount}{" "}
-        <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
+        <TextLink onClick={onLogIn} inline gradient>
           {copy.logIn}
-        </button>
+        </TextLink>
       </p>
     </>
   )

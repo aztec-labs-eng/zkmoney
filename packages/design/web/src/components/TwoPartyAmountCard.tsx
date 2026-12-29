@@ -14,8 +14,9 @@ const ROLE_CHIP: Record<TwoPartyRole, { label: string; icon: string }> = {
 export interface TwoPartyPerson {
   name: string
   handle: string
-  colors?: readonly [string, string]
   ringed?: boolean
+  /** A saved contact's avatar is indigo, anyone else's grey. Default true. */
+  saved?: boolean
 }
 
 export interface TwoPartyAmountCardProps {
@@ -41,7 +42,14 @@ const CORNERS: Record<NonNullable<TwoPartyAmountCardProps["cornerStyle"]>, strin
  * top, person + amount below. Stack a "top" and "bottom" card with 4px gap
  * for two-party entry.
  */
-export function TwoPartyAmountCard({ role, person, balance, cornerStyle = "all", amount, className }: TwoPartyAmountCardProps) {
+export function TwoPartyAmountCard({
+  role,
+  person,
+  balance,
+  cornerStyle = "all",
+  amount,
+  className,
+}: TwoPartyAmountCardProps) {
   const chip = ROLE_CHIP[role]
   return (
     <div
@@ -49,18 +57,26 @@ export function TwoPartyAmountCard({ role, person, balance, cornerStyle = "all",
       style={{ borderRadius: CORNERS[cornerStyle] }}
     >
       <div className="zkm-two-party-card__chip-row">
-        <LiquidGlassPill label={chip.label} icon={chip.icon} labelTracking={-0.11} shadowRadius={10.9} />
+        <LiquidGlassPill
+          label={chip.label}
+          icon={chip.icon}
+          labelTracking={-0.11}
+          shadowRadius={10.9}
+        />
         {balance !== undefined && (
           <span className="zkm-two-party-card__balance">
             Balance:{" "}
-            <span>
-              {Number.isInteger(balance) ? `$${balance}` : `$${balance.toFixed(2)}`}
-            </span>
+            <span>{Number.isInteger(balance) ? `$${balance}` : `$${balance.toFixed(2)}`}</span>
           </span>
         )}
       </div>
       <div className="zkm-two-party-card__person">
-        <GradientInitialAvatar name={person.name} colors={person.colors} size={32} ringed={person.ringed} />
+        <GradientInitialAvatar
+          name={person.name}
+          size={32}
+          ringed={person.ringed}
+          tone={person.saved === false ? "other" : "friend"}
+        />
         <span className="zkm-two-party-card__id">
           <span className="zkm-two-party-card__name">{person.name}</span>
           <span className="zkm-two-party-card__handle">{person.handle}</span>

@@ -11,6 +11,7 @@ import {
   paymentRow,
   retryOf,
 } from "../../../src/logic/payment/payment.ts"
+import { openRequestLink } from "../../../src/logic/activity/activity.ts"
 import { shortAddress } from "../../../src/logic/withdraw/withdraw.ts"
 import { copy } from "../../../src/logic/demo/demo.copy.ts"
 import {
@@ -169,6 +170,69 @@ test("a payment over the balance, a bad amount or a name nobody holds is refused
     assert.equal(answer.failure.code, code)
   }
   assert.equal(client.getState(), before)
+})
+
+test("demo serves a stable fasterOffer store and deducts proverTip from withdrawal arrival quotes", async () => {
+  const { client } = demo()
+  const storeA = client.store("fasterOffer")
+  const storeB = client.store("fasterOffer")
+  assert.equal(storeA, storeB)
+  const offer = storeA.get()
+  assert.equal(offer?.loading, false)
+  assert.ok(offer?.faster)
+  const tip = offer.faster.proverTip
+  const address = "0x8ba1f109551bD432803012645Ac136ddd64DBA72"
+  const standard = await client.request("quoteWithdrawalArrival", {
+    address,
+    amount: "10.00",
+    coin: "USDC",
+  })
+  const fast = await client.request("quoteWithdrawalArrival", {
+    address,
+    amount: "10.00",
+    coin: "USDC",
+    proverTip: tip,
+  })
+  const fee = 50_000_000_000_000_000n
+  assert.deepEqual(standard, {
+    ok: true,
+    value: { atomic: "9950000", decimals: 6, fee: fee.toString() },
+  })
+  assert.deepEqual(fast, {
+    ok: true,
+    value: { atomic: "9450000", decimals: 6, fee: (fee + BigInt(tip)).toString() },
+  })
+  const tooSmall = await client.request("quoteWithdrawalArrival", {
+    address,
+    amount: "0.50",
+    coin: "USDC",
+    proverTip: tip,
+  })
+  assert.deepEqual(tooSmall, { ok: true, value: null })
+  // Another chain's bridge takes its dollar and the tip.
+  const bridged = { address, chainId: 8453, amount: "10.00" }
+  assert.deepEqual(await client.request("quoteWithdrawal", { ...bridged, proverTip: tip }), {
+    ok: true,
+    value: {
+      valid: true,
+      firstTime: true,
+      ownFee: "50000000000000000",
+      fee: "1500000000000000000",
+      lands: { atomic: "8500000", decimals: 6, symbol: "USDC" },
+    },
+  })
+  assert.deepEqual(
+    await client.request("quoteWithdrawal", { ...bridged, amount: "1.50", proverTip: tip }),
+    {
+      ok: true,
+      value: {
+        valid: true,
+        firstTime: true,
+        ownFee: "50000000000000000",
+        minimum: "1510000000000000000",
+      },
+    },
+  )
 })
 
 test("one payment runs at a time, until it lands", async () => {
@@ -395,6 +459,15 @@ test("a chat's open requests are answered in memory: declined, reminded or cance
   assert.deepEqual([declined?.struck, declined?.request], [true, undefined])
 })
 
+test("an unpaid request link in Activity is cancelled in memory, once", async () => {
+  const { client, account } = demo()
+  const listed = (id: string) => account().activity!.items.some((item) => item.id === id)
+  const { id } = account().activity!.items.find(openRequestLink)!
+  assert.deepEqual(await client.request("cancelRequest", { id }), { ok: true, value: true })
+  assert.equal(listed(id), false)
+  assert.deepEqual(await client.request("cancelRequest", { id }), { ok: true, value: false })
+})
+
 test("Notifications lists the open request a contact sent and their reminder, until seen, answered or cleared", async () => {
   const { client, account } = demo()
   const requests = () => account().notifications!.requests
@@ -464,7 +537,7 @@ test("a send that pays a contact's request marks it paid", async () => {
 test("Try again on a failed payment of a contact's request pays it, which settles it", async () => {
   const { client, tick, account } = demo()
   const theirs = account().chats!.byTag["cleo-park"]!.find((line) => line.request)!.request!
-  // The page's run of a send that paid the request and failed, as Wallet's notice reads it.
+  // The page's run of a send that paid the request and failed, as the payment notice reads it.
   const failed = paymentOf(
     {
       kind: "send",
@@ -483,7 +556,7 @@ test("Try again on a failed payment of a contact's request pays it, which settle
   )
   assert.ok(failed?.step === "failed")
   const to = retryOf(failed)
-  assert.ok(to.kind === "tag" && to.request)
+  assert.ok(to?.kind === "tag" && to.request)
   // The send the pay sheet makes as it opens on the request.
   const send = payRequest(
     "send",

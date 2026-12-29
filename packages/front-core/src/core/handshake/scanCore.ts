@@ -69,7 +69,7 @@ export interface QRHandshakeScanDeps {
    */
   decodeInline: (packet: string) => HandshakeInlinePacket
   /** Add (or no-op-merge) the sharer as a contact. Returns the resulting contact. */
-  addOrMergeContact: (entry: Contact) => Promise<Contact>
+  mergeContact: (entry: Contact) => Promise<Contact>
   /**
    * Send the connect-back to the sharer. Fire-and-forget: the scan succeeds
    * even when this rejects or reports `recipient-not-reachable`.
@@ -368,7 +368,7 @@ export type QRHandshakeCommitResult = Extract<
 >
 
 export interface QRHandshakeCommitDeps {
-  addOrMergeContact: QRHandshakeScanDeps["addOrMergeContact"]
+  mergeContact: QRHandshakeScanDeps["mergeContact"]
   connectBackVersion: number
   /** The live send; absent when this tab has no XMTP client, which sends no connect-back. */
   sendConnectBack?: QRHandshakeScanDeps["sendConnectBack"]
@@ -393,11 +393,11 @@ export async function commitQRHandshake(
   // routing state.
   let contact: Contact
   try {
-    contact = await deps.addOrMergeContact(preview.contact)
+    contact = await deps.mergeContact(preview.contact)
   } catch (err) {
     // A failed add is the only thing that can leave nothing useful; surface
     // it as its own error so no half-state navigation happens.
-    log("[useQRHandshakeScan] addOrMergeContact failed", err)
+    log("[useQRHandshakeScan] mergeContact failed", err)
     return { kind: "error", code: "contact.unsaved" }
   }
 

@@ -195,7 +195,7 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
           latest().onSent({
             address: deposit.address,
             txHash,
-            amount: transfer.charged,
+            amountAtomic: sent,
             tokenSymbol: token.symbol,
             tokenAddress: token.address as Address,
             tokenDecimals: token.decimals,
@@ -215,6 +215,7 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
       telemetry.event("deposit_funded", {
         duration_ms: elapsed(),
         funding: "wallet",
+        asset: "main",
         amount_bucket: amountBucket(transfer.amountAtomic, token.decimals),
         ...(inputs.target === "registration" && { registration: true }),
       })

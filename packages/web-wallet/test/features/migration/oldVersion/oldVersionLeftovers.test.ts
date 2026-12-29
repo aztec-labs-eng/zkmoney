@@ -19,7 +19,7 @@ const link = (
     kind: "link",
     paylinkStatus,
     funding: status === "success" ? "settled" : "failed",
-    link: { networkId, token: { amount, price: 1 } },
+    link: { networkId, token: { decimals: 18 }, amountAtomic: BigInt(amount) * 10n ** 18n },
   } as unknown as FeedItem)
 
 describe("old-version leftovers", () => {

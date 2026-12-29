@@ -3,7 +3,7 @@ export default {
   sending: {
     title: "Sending your {coin}",
     line: "{amount} from {wallet} to your private balance.",
-    payeeLine: "{amount} from {wallet} to @{payee}.",
+    payeeLine: "{amount} from {wallet} to {payee}.",
   },
   yourWallet: "your wallet",
   arriving: {

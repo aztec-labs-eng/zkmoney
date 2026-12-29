@@ -9,10 +9,13 @@ import { themedStyles, usePalette } from "./theme"
 export function TextButton({
   label,
   icon,
+  expanded,
   onPress,
 }: {
   label: string
   icon?: IconName
+  /** Whether the list or menu this button toggles is open, for VoiceOver. */
+  expanded?: boolean
   onPress(): void
 }) {
   const styles = useStyles()
@@ -20,6 +23,7 @@ export function TextButton({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityState={expanded === undefined ? undefined : { expanded }}
       hitSlop={space[8]}
       onPress={onPress}
       style={({ pressed }) => [styles.chip, pressed && pressable.pressed]}

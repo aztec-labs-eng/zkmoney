@@ -1,6 +1,6 @@
 import type { EngineContact } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useState } from "react"
-import { Keyboard, StyleSheet } from "react-native"
+import { Keyboard } from "react-native"
 import { Disc, GradientSpinner, ListRow, SearchField, size } from "@obsidion/mobile-ds"
 import {
   asksRegistry,
@@ -30,14 +30,18 @@ interface Props {
   onOpen(person: Person): void
 }
 
+/** A search's lookup, and `retry`, which asks the registry again after a lookup failed. */
+export type LiveLookup = Lookup & { retry(): void }
+
 /** Whoever the registry names for a typed tag the book lacks, asked once the user stops typing. */
 export function useTagLookup(
   engine: EngineClient,
   contacts: readonly EngineContact[],
   query: string,
   ownTag: string | undefined,
-): Lookup {
+): LiveLookup {
   const [looked, setLooked] = useState(CHECKING)
+  const [tries, setTries] = useState(0)
   const typed = query.trim()
   const asks = asksRegistry(contacts, query, ownTag)
 
@@ -54,9 +58,9 @@ export function useTagLookup(
       current = false
       clearTimeout(timer)
     }
-  }, [engine, typed, asks])
+  }, [engine, typed, asks, tries])
 
-  return lookupOf(contacts, query, ownTag, looked)
+  return { ...lookupOf(contacts, query, ownTag, looked), retry: () => setTries((n) => n + 1) }
 }
 
 /** Contacts' @tag search: the contacts it matches, then whoever the registry finds for the tag. */
@@ -108,7 +112,7 @@ export function LookupRow({
   reports,
   onOpen,
 }: {
-  lookup: Lookup
+  lookup: LiveLookup
   reports: Reports
   onOpen(person: Person): void
 }) {
@@ -151,11 +155,7 @@ export function LookupRow({
         />
       )
     case "failed":
-      return (
-        <ListRow size="large">
-          <FailureMessage failure={lookup.failure} reports={reports} style={styles.failure} />
-        </ListRow>
-      )
+      return <FailureMessage failure={lookup.failure} reports={reports} onRetry={lookup.retry} />
     case "looking-up":
       return (
         <ListRow
@@ -167,5 +167,3 @@ export function LookupRow({
       )
   }
 }
-
-const styles = StyleSheet.create({ failure: { flex: 1 } })

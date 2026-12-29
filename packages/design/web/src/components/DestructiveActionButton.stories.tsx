@@ -20,3 +20,7 @@ export const CancelPayment: Story = {
 export const RemoveContact: Story = {
   args: { title: "Remove @honktheg00se" },
 }
+
+export const LogOut: Story = {
+  args: { title: "Log out", icon: "logout", iconPosition: "leading" },
+}

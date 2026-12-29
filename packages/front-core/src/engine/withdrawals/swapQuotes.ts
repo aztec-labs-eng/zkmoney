@@ -104,10 +104,9 @@ export function settledFloor(previous: bigint, learned: bigint | undefined): big
 }
 
 /**
- * The atomic floor an amount has to clear to leave anything behind: the executor's fee, the withdrawal
- * relayer tip and the prover tip on any route, plus the relayer tip a swap commits to, so `planSwapOnWithdraw`
- * has something left to swap. Zero until the route is priced — the form then only applies its own
- * minimum, and a too-small swap would still be caught at plan time.
+ * The atomic floor an amount has to clear to leave anything behind: the route's fees and tips.
+ * Zero until the route is priced — the form then only applies its own minimum, and a too-small
+ * swap would still be caught at plan time.
  */
 export function swapFloorAtomic(state: WithdrawalQuoteState): bigint {
   return state.fee?.floorAtomic ?? 0n

@@ -52,13 +52,14 @@ export interface WayIn {
   kept?: true
 }
 
+/** A network that did not answer says nothing about the passkey, so it wins over a refusal. */
 function errorOf(failure: EngineFailure): WayInError {
   if (failure.notUpgraded) {
     return { kind: "notUpgraded", webWallet: failure.notUpgraded.webWallet, failure }
   }
+  if (failure.unreachable) return { kind: "offline", failure }
   if (failure.refusal?.name === "passkey.noWallet") return { kind: "noWallet", failure }
   if (failure.code === "passkey.none") return { kind: "noPasskey", failure }
-  if (failure.unreachable) return { kind: "offline", failure }
   return { kind: "failed", failure }
 }
 

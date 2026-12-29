@@ -1,7 +1,7 @@
 // The wallet's sign-in over a passkey's answer, for a device that has never held the account and
 // for a new account this phone holds before its @tag registers. It reads Ethereum and sends nothing.
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
-import { bestEffort, WalletError } from "@obsidion/core/errors"
+import { bestEffort, diagnosticText, WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple, PrfSlot } from "@obsidion/core/types"
 import {
   answeringKey,
@@ -10,6 +10,8 @@ import {
   deriveBootstrapKey,
   envelopeSlot,
   generationFactories,
+  installedCredentials,
+  installedPasskeyOf,
   isZeroHash,
   openMasterKey,
   readInstalledPasskeyKey,
@@ -19,18 +21,26 @@ import {
   type OxideL1Reader,
 } from "@obsidion/front-core/headless"
 import {
+  base64UrlToBytes,
   candidatePubkeys,
   candidatesFrom,
   decodeUserHandle,
+  hexToBytes,
   preferredSlot,
   prfOutputsOf,
+  providerNameFor,
   type PasskeyAssertResult,
+  type PasskeyCreateResult,
 } from "@obsidion/passkey-web"
-import { deriveMskFromPrfOutput, predictAccountAddressLocally } from "@obsidion/sdk"
+import {
+  deriveMskFromPrfOutput,
+  predictAccountAddressLocally,
+  type AccountRecord,
+} from "@obsidion/sdk"
 import type { Address } from "viem"
 import type { PasskeyByTagLookup } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
 import { assertionResult } from "../platform/passkeyCeremony"
-import type { PasskeyAssertion } from "../protocol"
+import type { AccountPasskey, PasskeyAssertion, PhoneKeySignIn } from "../protocol"
 
 /** What the sign-in reads the chain through. */
 export interface SignInChain {
@@ -42,6 +52,16 @@ export interface SignInChain {
   ensDomain: string
   /** The accounts this phone's page holds, which name a new account before the Registry does. */
   held: readonly string[]
+  /**
+   * The keys of this phone's phone keys that an account with one of the master keys `msks` may list
+   * beside its passkey, as a new account the phone holds may.
+   */
+  phoneKeys?(msks: readonly Fr[]): Promise<readonly string[]>
+  /**
+   * The key sets this phone's sign-ups saved for the accounts it holds. A new account with a second
+   * key derives from both, and L1 lists neither until its @tag registers.
+   */
+  keySets?: readonly (readonly string[])[]
   /** The keys L1 lists for a tag's account, which name a backup passkey's account. */
   byTag(tag: string): Promise<PasskeyByTagLookup>
   /**
@@ -76,11 +96,8 @@ export interface SignedIn {
   name(typed: string): string | undefined
 }
 
-/** The master key each PRF slot derives, behind the wallet's own gates on the answer. */
+/** The master key each PRF slot derives, behind the first passkey's backup gate. */
 function masterKeys(assertion: PasskeyAssertResult): { first?: Fr; second?: Fr } {
-  // A PRF read without user verification is another secret, so it is never the account's.
-  if (!assertion.userVerified)
-    throw new WalletError("account.unlockFailed", "the passkey answered without user verification")
   // The page runs in the iOS app alone, so a refusal is worded for an iPhone.
   const prf = candidatesFrom(assertion, "ios")
   return {
@@ -92,7 +109,19 @@ function masterKeys(assertion: PasskeyAssertResult): { first?: Fr; second?: Fr }
 /** The account a passkey opens: steps 1 to 3 of the mobile doc's "Signing in". */
 export async function signIn(chain: SignInChain, answer: PasskeyAssertion): Promise<SignedIn> {
   const assertion = assertionResult(answer)
-  const candidates = masterKeys(assertion)
+  // A PRF read without user verification is another secret, so it is never the account's.
+  if (!assertion.userVerified)
+    throw new WalletError("account.unlockFailed", "the passkey answered without user verification")
+  let candidates: ReturnType<typeof masterKeys>
+  try {
+    candidates = masterKeys(assertion)
+  } catch (refusal) {
+    // As on the web, a backup on one device opens its envelope: the gate is the first passkey's.
+    if (!(refusal instanceof WalletError && refusal.code === "passkey.deviceBound")) throw refusal
+    const backup = await backupAccount(chain, assertion, await candidatePubkeys(assertion))
+    if (backup) return backup
+    throw refusal
+  }
   const keys = [candidates.first, candidates.second].filter((msk) => msk !== undefined)
   try {
     return await signInHere(chain, assertion, candidates, keys)
@@ -173,7 +202,7 @@ async function signInHere(
   if (installed.kind === "incomplete") throw unreadKeys()
   return registered(
     chain,
-    assertion,
+    [decodeUserHandle(assertion.userHandle)],
     candidates,
     preferredSlot(assertion.authenticatorAttachment),
     installed,
@@ -201,27 +230,45 @@ async function backupAccount(
   if (answer?.by !== "hash" || answer.key.parsed.kind !== "envelope-prefixed") return undefined
   const { pubkeyHex, parsed } = answer.key
   if (!pubkeys.includes(pubkeyHex)) throw new WalletError("passkey.noWallet")
-  const opened = await openMasterKey({
-    envelope: parsed.envelope,
-    prf: prfOutputsOf(assertion),
-    account: read.account,
-    credentialId: assertion.credentialId,
-  }).catch((e: unknown) => {
-    if (e instanceof WalletError && e.code === "passkey.envelopeUnopened")
-      throw new WalletError("account.unlockFailed", e.message)
-    throw e
-  })
-  const slot = envelopeSlot(parsed.envelope)
-  const msk = Fr.fromBuffer(Buffer.from(opened))
-  const passkeys = [...new Set(read.keys.map((key) => key.pubkeyHex))]
-  const found = await registered(chain, assertion, { [slot]: msk }, slot, { passkeys, pubkeyHex })
+  const { credentialId } = assertion
+  const opening = { envelope: parsed.envelope, prf: prfOutputsOf(assertion), credentialId }
+  const found = await envelopeAccount(chain, read, opening, [tag], pubkeyHex)
   return { ...found, backup: true }
 }
 
-/** The account the Registry's record names under `passkeys`, for one of `candidates`. */
+/** What `byTag` reads for a tag that names an account. */
+type TagKeys = Extract<PasskeyByTagLookup, { kind: "resolved" }>
+
+/**
+ * The account `read` names, whose master key one of `opening`'s PRF outputs opens from its
+ * envelope, signed in with the key `pubkeyHex`. An envelope that doesn't open is
+ * `account.unlockFailed`.
+ */
+async function envelopeAccount(
+  chain: Pick<SignInChain, "deriveAddress" | "identity" | "ensDomain">,
+  read: TagKeys,
+  opening: Omit<Parameters<typeof openMasterKey>[0], "account">,
+  names: readonly (string | undefined)[],
+  pubkeyHex: string,
+): Promise<SignedIn> {
+  const opened = await openMasterKey({ ...opening, account: read.account }).catch((e: unknown) => {
+    if (e instanceof WalletError && e.code === "passkey.envelopeUnopened")
+      throw new WalletError("account.unlockFailed", diagnosticText(e))
+    throw e
+  })
+  const slot = envelopeSlot(opening.envelope)
+  const msk = Fr.fromBuffer(Buffer.from(opened))
+  const passkeys = [...new Set(read.keys.map((key) => key.pubkeyHex))]
+  return registered(chain, names, { [slot]: msk }, slot, { passkeys, pubkeyHex })
+}
+
+/**
+ * The account the Registry's record names under `passkeys`, for one of `candidates`. `names` are
+ * the tags the account may go by, which name it when the chain holds only its tag's hash.
+ */
 async function registered(
-  chain: SignInChain,
-  assertion: PasskeyAssertResult,
+  chain: Pick<SignInChain, "deriveAddress" | "identity" | "ensDomain">,
+  names: readonly (string | undefined)[],
   candidates: { first?: Fr; second?: Fr },
   slot: PrfSlot,
   { passkeys, pubkeyHex }: { passkeys: readonly string[]; pubkeyHex: string },
@@ -238,7 +285,7 @@ async function registered(
       candidates,
       preferredSlot: slot,
       candidateSource: "webauthn",
-      names: [decodeUserHandle(assertion.userHandle)],
+      names: [...names],
     },
   )
   if (step.kind === "ambiguous") throw new WalletError("passkey.ambiguous")
@@ -251,6 +298,47 @@ async function registered(
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
+/**
+ * The account a phone key opens: `tag`'s, whose keys on Ethereum list the phone key with an
+ * envelope, which its secret opens to the master key as a backup passkey's PRF does. The passkey
+ * the phone remembers the account by (`credentialId`) stays the key that signed in, so the account
+ * opens as after a sign-in with it, and that passkey signs what the phone key can't. No passkey
+ * answers here, so no gate on a passkey's answer applies.
+ */
+export async function phoneKeySignIn(
+  chain: Pick<SignInChain, "deriveAddress" | "identity" | "ensDomain" | "byTag">,
+  { tag, credentialId, phoneKey }: PhoneKeySignIn,
+): Promise<SignedIn> {
+  const read = await chain.byTag(tag)
+  if (read.kind !== "resolved") throw new WalletError("passkey.noWallet", `@${tag} lists no keys`)
+  const own = answeringKey(read.keys, phoneKey.credentialId)
+  if (
+    own?.by !== "hash" ||
+    own.key.parsed.kind !== "envelope-prefixed" ||
+    !same(own.key.pubkeyHex, phoneKey.pubkey)
+  )
+    throw new WalletError("account.unlockFailed", `@${tag} doesn't list this phone key`)
+  const passkey = answeringKey(read.keys, credentialId)
+  if (!passkey) throw new WalletError("account.unlockFailed", `@${tag} doesn't list its passkey`)
+  const opening = {
+    envelope: own.key.parsed.envelope,
+    prf: { first: hexToBytes(phoneKey.secret) },
+    credentialId: phoneKey.credentialId,
+  }
+  const found = await envelopeAccount(chain, read, opening, [tag], passkey.key.pubkeyHex)
+  return { ...found, ...(passkey.by === "hash" && { backup: true }) }
+}
+
+/** Each key set once, whatever its order: a phone key's set may also be a saved one. */
+function distinct(sets: readonly (readonly string[])[]) {
+  const byKeys = new Map<string, readonly string[]>()
+  for (const set of sets) {
+    const keys = set.map((key) => key.toLowerCase()).sort()
+    byKeys.set(keys.join(), set)
+  }
+  return [...byKeys.values()]
+}
+
 /** The key holds a registered account this device cannot confirm, worded as front-core words it. */
 const unverifiedIdentity = (accounts: readonly string[]) =>
   new WalletError(
@@ -261,9 +349,10 @@ const unverifiedIdentity = (accounts: readonly string[]) =>
 /**
  * A new account this phone holds, which no Registry record names until its @tag registers: a
  * phone with no Face ID copy of its key opens it with the passkey alone. The address must be one
- * the page's PXE kept, and of the signature's two keys only one derives it. The only nameless
- * account a phone holds is one its own sign-up made, and that sign-up named the passkey with the
- * tag it drew, so the tag comes from the passkey's handle.
+ * the page's PXE kept, and of the signature's two keys, alone, beside one of this phone's phone
+ * keys or in a key set its sign-up saved, only one set derives it. The only nameless account a
+ * phone holds is one its own sign-up made, and that sign-up named the passkey with the tag it drew,
+ * so the tag comes from the passkey's handle.
  */
 async function heldAccount(
   chain: SignInChain,
@@ -273,12 +362,22 @@ async function heldAccount(
 ): Promise<SignedIn> {
   const tag = decodeUserHandle(assertion.userHandle)
   if (!tag || chain.held.length === 0) throw new WalletError("passkey.noWallet")
+  const msks = [candidates.first, candidates.second].filter((msk) => msk !== undefined)
+  const phoneKeys = (await chain.phoneKeys?.(msks)) ?? []
+  const sets = pubkeys.flatMap((pubkeyHex) =>
+    distinct([
+      [pubkeyHex],
+      ...phoneKeys.map((phoneKey) => [pubkeyHex, phoneKey]),
+      ...(chain.keySets ?? []).filter((set) => set.some((key) => same(key, pubkeyHex))),
+    ]).map((passkeys) => ({ pubkeyHex, passkeys })),
+  )
   const steps = await Promise.all(
-    pubkeys.map(async (pubkeyHex) => ({
+    sets.map(async ({ pubkeyHex, passkeys }) => ({
       pubkeyHex,
+      passkeys,
       step: await verifyAnswer(
         {
-          deriveAddress: collectingDeriver((msk) => chain.deriveAddress(msk, [pubkeyHex])).derive,
+          deriveAddress: collectingDeriver((msk) => chain.deriveAddress(msk, passkeys)).derive,
           tiers: [
             {
               name: "device",
@@ -308,6 +407,79 @@ async function heldAccount(
   // An account the Registry names lists its keys on Ethereum, and this passkey's is not among them.
   if (match?.step.kind !== "unclaimed") throw new WalletError("passkey.noWallet")
   const { msk, address } = match.step.key
-  const { pubkeyHex } = match
-  return { msk, address, pubkeyHex, passkeys: [pubkeyHex], tag, name: () => undefined }
+  const { pubkeyHex, passkeys } = match
+  return { msk, address, pubkeyHex, passkeys, tag, name: () => undefined }
+}
+
+/** The first bytes of a phone key's credential id, `zkpk`. A phone key signs payments only. */
+const PHONE_KEY_MARK = [0x7a, 0x6b, 0x70, 0x6b]
+
+const isPhoneKey = (credentialId: string) => {
+  const bytes = base64UrlToBytes(credentialId)
+  return PHONE_KEY_MARK.every((byte, i) => bytes[i] === byte)
+}
+
+/**
+ * The passkeys a tag's read names, by the ids the web asks for (`installedCredentials`): the one
+ * the account signed up with, and each backup. A phone key is left out, since it never logs in.
+ * Each takes where the account's `record` says it lives, as the browser that wrote the record knew
+ * it. None for a read that found no account, or one it could not finish.
+ */
+export function listedPasskeys(read: PasskeyByTagLookup, record?: AccountRecord): AccountPasskey[] {
+  if (read.kind !== "resolved") return []
+  const recorded = recordedFacts(record)
+  const listed = new Map<string, AccountPasskey>()
+  for (const { credentialId, backup, key } of installedCredentials(read.keys)) {
+    if (listed.has(credentialId) || isPhoneKey(credentialId)) continue
+    listed.set(credentialId, {
+      credentialId,
+      ...(backup && { backup: true as const }),
+      ...recorded.get(key.pubkeyHex),
+    })
+  }
+  return [...listed.values()]
+}
+
+/**
+ * Where `record` says each of its passkeys lives, by key: the manager its creation's AAGUID names,
+ * and whether it was a security key, which names a key whose AAGUID the browser hid.
+ */
+function recordedFacts(
+  record: AccountRecord | undefined,
+): Map<string, Pick<AccountPasskey, "manager" | "securityKey">> {
+  const recorded = new Map<string, Pick<AccountPasskey, "manager" | "securityKey">>()
+  for (const entry of record?.keys ?? []) {
+    const pubkeyHex = installedPasskeyOf(entry)?.pubkeyHex
+    const manager = providerNameFor(entry.facts?.aaguid)
+    const securityKey = entry.facts?.securityKey === true
+    if (pubkeyHex && (manager || securityKey))
+      recorded.set(pubkeyHex, {
+        ...(manager && { manager }),
+        ...(securityKey && { securityKey: true as const }),
+      })
+  }
+  return recorded
+}
+
+/** `work`'s value, or undefined once `opened` has settled and `graceMs` more have passed. */
+export function byOpening<T>(
+  work: Promise<T | undefined>,
+  opened: Promise<unknown>,
+  graceMs: number,
+): Promise<T | undefined> {
+  const late = opened
+    .then(noop, noop)
+    .then(() => new Promise<undefined>((done) => setTimeout(done, graceMs)))
+  return Promise.race([work, late])
+}
+
+const noop = () => {}
+
+/** The passkey a sign-up made, named by the manager its creation reported. */
+export function createdPasskey({
+  credentialId,
+  aaguid,
+}: Pick<PasskeyCreateResult, "credentialId" | "aaguid">): AccountPasskey {
+  const manager = providerNameFor(aaguid)
+  return { credentialId, ...(manager && { manager }) }
 }

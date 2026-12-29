@@ -1,5 +1,5 @@
 import type { EngineClient } from "../engineClient/engineClient.ts"
-import { afterPay, type PayRequest } from "../pay/pay.ts"
+import { afterPay, withGas, type PayRequest } from "../pay/pay.ts"
 import { holdsNext, onWallet, paymentSince, queuePayment, type QueuedPayment } from "./payment.ts"
 
 /** The payment the pay sheet confirmed. */
@@ -40,7 +40,7 @@ export interface Sends {
   sendAnyway(): void
   /** Stops the payment while it waits, and says whether it stopped it. */
   cancel(): boolean
-  /** A pay sheet opened, or a paylink's sheet went back to its form: an earlier payment is gone. */
+  /** A pay sheet opened, or a sheet went back to an earlier step: an earlier payment is gone. */
   clear(): void
 }
 
@@ -127,17 +127,20 @@ export function followSends(
       set(waiting)
       follow()
       const { method, params } = request
+      const gas = "gas" in params ? params.gas : undefined
       if (current !== waiting || !holdsNext(payment.get()) || method === "createRequestLink") return
       kept = true
       void engine.request("queueAction", {
         action: "hold",
         kind: method,
-        amount: params.amount,
+        amount: withGas(params.amount, BigInt(gas ?? 0)),
         ...("tag" in params && { tag: params.tag }),
         ...("requestId" in params && params.requestId && { requestId: params.requestId }),
         ...("requesterPin" in params &&
           params.requesterPin && { requesterPin: params.requesterPin }),
         ...("address" in params && { address: params.address }),
+        ...("chainId" in params && { chainId: params.chainId }),
+        ...(gas && { gas }),
       })
     },
     sendAnyway() {

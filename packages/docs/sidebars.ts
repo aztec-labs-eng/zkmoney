@@ -14,7 +14,7 @@ const sidebars: SidebarsConfig = {
     type: "category" as const,
     label: group,
     collapsible: false,
-    items: items.map((item) => ({ type: "doc" as const, id: item.id, label: item.label })),
+    items,
   })),
 }
 

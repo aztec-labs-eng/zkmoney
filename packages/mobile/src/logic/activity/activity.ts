@@ -46,6 +46,14 @@ export function matches(item: ActivityItem, filter: ActivityFilter): boolean {
 }
 
 /**
+ * Whether `item` is a request link this account made that is still open, with no payment to it seen
+ * yet, so the account can cancel it.
+ */
+export function openRequestLink(item: ActivityItem): boolean {
+  return item.kind === "request" && item.link && !item.paid && !item.detected
+}
+
+/**
  * Whether `item` is a paylink this account made that is still open: whoever holds its link can
  * claim it, or the account can take it back.
  */
@@ -93,6 +101,7 @@ const TONES: Readonly<Record<string, BadgeTone>> = {
   "Refunded": "cancelled",
   "Pending": "pending",
   "Releasing": "pending",
+  "Bridging": "pending",
   "Moving to Savings": "pending",
   "Moving to Main Account": "pending",
   "Switching": "pending",
@@ -132,6 +141,15 @@ function transferStatus({ state, direction }: Of<"transfer">): Badge {
 
 /** The figure without its sign, as a sentence names it and as the web shares a link's. */
 export const figure = (item: ActivityItem): string => item.amount.replace(/^[+-]/, "")
+
+/**
+ * What a move moved, as a sentence names it: what left the wallet, or for a move out what left
+ * Savings, once its vault is priced. Until then, what reaches the wallet.
+ */
+export function moveFigure(item: Of<"savingsMove">): string {
+  const own = item.savings.amount.replace(/^[+-]/, "")
+  return item.move === "in" || !own.startsWith("$") ? figure(item) : own
+}
 
 /**
  * The figure with the sign of the way the item's money moves the balance, as its row and sheet show
@@ -250,7 +268,14 @@ export function rowView(item: ActivityItem): RowView {
           avatar: { icon: "arrow-down-circle" },
         }
       case "withdrawal":
-        return { counterparty, amount, status: badge(item.label), avatar: { icon: "wallet" } }
+        return {
+          counterparty,
+          amount,
+          status: badge(item.label),
+          // A withdrawal waiting for recovery burned its funds already, so its figure stays whole.
+          ...(item.label === "Needs recovery" && { struck: false }),
+          avatar: { icon: "wallet" },
+        }
       case "savingsMove":
         return { counterparty, ...moveView(item, markOf(item, badge(item.label))) }
     }

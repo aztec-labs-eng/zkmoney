@@ -20,7 +20,6 @@ import { type L1Stats, type L1TokenBalances, type L1TokenStats, readL1Stats } fr
 import { type ClaimFpcFeeCap, type L2FeesByLabel, readL2Fees } from './l2_fees.js';
 import { type L2TipAgesByLabel, readL2Tips } from './l2_tips.js';
 import { type MigrationFlow, type MigrationStatsByLabel, S3MigrationStore, updateMigrations } from './migrations.js';
-import { type RelayerPrice, type RelayerPricesByLabel, readRelayerPrices } from './relayer_break_even.js';
 import { S3SipaSweepStore } from './sipa_sweep_store.js';
 import { type SipaSweepCheckConfig, type SipaSweepStatsByLabel, updateSipaSweeps } from './sipa_sweeps.js';
 import { S3TrackedOperationStore } from './tracked_operation_store.js';
@@ -111,7 +110,6 @@ export interface L2Checks {
   sipaSweeps: CheckOutcome<SipaSweepStatsByLabel>;
   trackedOperations: CheckOutcome<TrackedOperationStatsByLabel>;
   fees: CheckOutcome<L2FeesByLabel>;
-  relayerPrices: CheckOutcome<RelayerPricesByLabel>;
   migrations: CheckOutcome<MigrationStatsByLabel>;
 }
 
@@ -123,10 +121,7 @@ async function runL2Checks(args: {
 }): Promise<L2Checks> {
   const { client, manifest, portalTokens, env } = args;
   const nowSeconds = Math.floor(Date.now() / 1000);
-  const l1Only = Promise.all([
-    runCheck('relayer_break_even', () => readRelayerPrices({ client, manifest }), CHECK_TIMEOUT_MS),
-    runMigrationCheck({ client, manifest, portalTokens, env }),
-  ]).then(([relayerPrices, migrations]) => ({ relayerPrices, migrations }));
+  const migrations = runMigrationCheck({ client, manifest, portalTokens, env });
   const nodes = await runNodesCheck(manifest, env);
   const connected = nodes.value ?? new Map();
   const [tips, withdrawals, sipaSweeps, trackedOperations, fees] = await Promise.all([
@@ -153,7 +148,7 @@ async function runL2Checks(args: {
     runTrackedOperationCheck({ client, manifest, nodes: connected, env, nowSeconds }),
     runCheck('l2_fees', () => readL2Fees({ nodes: connected, claimFpc: claimFpcFeeCap(env) }), CHECK_TIMEOUT_MS),
   ]);
-  return { nodes, tips, withdrawals, sipaSweeps, trackedOperations, fees, ...(await l1Only) };
+  return { nodes, tips, withdrawals, sipaSweeps, trackedOperations, fees, migrations: await migrations };
 }
 
 function claimFpcFeeCap(env: NodeJS.ProcessEnv): ClaimFpcFeeCap | undefined {
@@ -322,20 +317,12 @@ function recordSnapshotMetrics(meter: Meter, stats: L1Stats): void {
 
 const TOKEN_BALANCE_METRICS = {
   portalBalance: Metrics.L1_OBSERVER_PORTAL_ESCROW_BALANCE,
-  depositSubsidyBalance: Metrics.L1_OBSERVER_DEPOSIT_SUBSIDY_BALANCE,
-  withdrawalSubsidyBalance: Metrics.L1_OBSERVER_WITHDRAWAL_SUBSIDY_BALANCE,
-  stablecoinWithdrawalSubsidyBalance: Metrics.L1_OBSERVER_STABLECOIN_WITHDRAWAL_SUBSIDY_BALANCE,
-  proverSubsidyBalance: Metrics.L1_OBSERVER_PROVER_SUBSIDY_BALANCE,
   fpcFunderBalance: Metrics.L1_OBSERVER_FPC_FUNDER_BALANCE,
   fpcFunderBounty: Metrics.L1_OBSERVER_FPC_FUNDER_BOUNTY,
 };
 
 const LABEL_BALANCE_METRICS = {
   portalBalance: Metrics.L1_OBSERVER_LABEL_PORTAL_ESCROW_BALANCE,
-  depositSubsidyBalance: Metrics.L1_OBSERVER_LABEL_DEPOSIT_SUBSIDY_BALANCE,
-  withdrawalSubsidyBalance: Metrics.L1_OBSERVER_LABEL_WITHDRAWAL_SUBSIDY_BALANCE,
-  stablecoinWithdrawalSubsidyBalance: Metrics.L1_OBSERVER_LABEL_STABLECOIN_WITHDRAWAL_SUBSIDY_BALANCE,
-  proverSubsidyBalance: Metrics.L1_OBSERVER_LABEL_PROVER_SUBSIDY_BALANCE,
   fpcFunderBalance: Metrics.L1_OBSERVER_LABEL_FPC_FUNDER_BALANCE,
   fpcFunderBounty: Metrics.L1_OBSERVER_LABEL_FPC_FUNDER_BOUNTY,
 };
@@ -394,7 +381,6 @@ function recordL2Metrics(meter: Meter, l2: L2Checks): void {
   }
   recordWithdrawalMetrics(meter, l2);
   recordL2FeeMetrics(meter, l2);
-  recordRelayerPriceMetrics(meter, l2);
   recordSipaSweepMetrics(meter, l2);
   recordTrackedOperationMetrics(meter, l2);
   recordMigrationMetrics(meter, l2);
@@ -433,30 +419,6 @@ function recordL2FeeMetrics(meter: Meter, l2: L2Checks): void {
         .record(fees.claimFpcFeeHeadroom, labelAttributes(label));
     }
   }
-}
-
-function recordRelayerPriceMetrics(meter: Meter, l2: L2Checks): void {
-  for (const [label, prices] of l2.relayerPrices.value ?? []) {
-    for (const price of prices) {
-      const attributes = {
-        ...labelAttributes(label),
-        ...tokenMetricAttributes(price.tokenSymbol),
-        [Attributes.L1_OBSERVER_OPERATION_KIND.name]: price.kind,
-      };
-      meter.createGauge(RELAYER_PRICE_METRICS[price.measure]).record(relayerPriceValue(price), attributes);
-    }
-  }
-}
-
-const RELAYER_PRICE_METRICS = {
-  minTip: Metrics.L1_OBSERVER_RELAYER_MIN_TIP,
-  breakEven: Metrics.L1_OBSERVER_RELAYER_BREAK_EVEN,
-};
-
-function relayerPriceValue(price: RelayerPrice): number {
-  return price.measure === 'minTip'
-    ? formatTokenAmount(price.value, price.tokenDecimals)
-    : Number(formatGwei(price.value));
 }
 
 function recordTokenEventVolumes(
@@ -549,16 +511,7 @@ function recordMigrationMetrics(meter: Meter, l2: L2Checks): void {
 
 function recordCheckFailures(meter: Meter, l2: L2Checks): void {
   const failed = meter.createCounter(Metrics.L1_OBSERVER_CHECK_FAILED);
-  const outcomes = [
-    l2.nodes,
-    l2.tips,
-    l2.withdrawals,
-    l2.sipaSweeps,
-    l2.trackedOperations,
-    l2.fees,
-    l2.relayerPrices,
-    l2.migrations,
-  ];
+  const outcomes = [l2.nodes, l2.tips, l2.withdrawals, l2.sipaSweeps, l2.trackedOperations, l2.fees, l2.migrations];
   for (const outcome of outcomes) {
     if (outcome.failed) {
       failed.add(1, { [Attributes.L1_OBSERVER_CHECK_NAME.name]: outcome.name });

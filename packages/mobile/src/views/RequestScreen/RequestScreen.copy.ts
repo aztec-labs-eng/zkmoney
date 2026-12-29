@@ -13,10 +13,8 @@ export const copy = {
   copy: "Copy link",
   copied: "Copied",
   /** A short request link whose publish failed. */
-  notPublished: "Your link didn't go out. Share it again.",
-  notReady: "Couldn't create your request link",
-  notReadyLine: "Check your connection, then try again.",
-  tryAgain: "Try again",
+  notPublished: { title: "Your link didn't go out", body: "Share it again." },
+  notCreated: "Request link not created. Try again to make a new one.",
   shareText: { amount: "Requesting {amount} on zk.money", any: "Requesting a payment on zk.money" },
   demo: {
     payFrom: "This is a demo link. It opens nothing, and nobody can pay it.",

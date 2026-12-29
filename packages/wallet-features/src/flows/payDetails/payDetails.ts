@@ -56,7 +56,7 @@ async function accountKey(auth: SecretAuth): Promise<LinkKey> {
 
 /**
  * What a request or a split showing `ways` carries: the record's seed and those of its methods still
- * saved, every one when `ways` is unset. Undefined when that leaves none.
+ * saved. Unset, `ways` is every one this device doesn't hide. Undefined when that leaves none.
  */
 export async function payDetailsRef(
   session: Pick<PayDetailsSession, "auth" | "payDetails">,
@@ -65,8 +65,11 @@ export async function payDetailsRef(
   const store = session.payDetails
   if (!store) return undefined
   await store.ready
-  const saved = store.view.get().records[0]?.methods ?? []
-  const methods = saved.map((m) => m.id).filter((id) => !ways || ways.includes(id))
+  const record = store.view.get().records[0]
+  const hidden = record?.hidden ?? []
+  const methods = (record?.methods ?? [])
+    .map((m) => m.id)
+    .filter((id) => (ways ? ways.includes(id) : !hidden.includes(id)))
   if (methods.length === 0) return undefined
   return { seed: bytesToHex((await accountKey(session.auth)).seed), methods }
 }
@@ -74,6 +77,15 @@ export async function payDetailsRef(
 const storeOf = (session: Pick<PayDetailsSession, "payDetails">): PayDetailsStore => {
   if (!session.payDetails) throw new WalletError("wallet.notReady", "a visitor has no pay details")
   return session.payDetails
+}
+
+/** Shows or hides a saved way on the receive link, on this device only. */
+export async function setPayWayShown(
+  session: Pick<PayDetailsSession, "payDetails">,
+  id: number,
+  on: boolean,
+): Promise<void> {
+  await storeOf(session).apply({ type: "shown", id, on })
 }
 
 /**

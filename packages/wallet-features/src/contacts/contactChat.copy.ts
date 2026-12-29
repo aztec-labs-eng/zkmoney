@@ -1,5 +1,25 @@
 export default {
   label: {
+    youSent: "You sent",
+    sentYou: "{name} sent you",
+    requested: "{name} requested",
+    youRequested: "You requested",
+    withdrawal: "Withdrawal to {name}",
+    deposit: "Deposit from {name}",
+  },
+  meta: {
+    unpaid: "{time} · Unpaid",
+    paid: "{time} · Paid",
+    declined: "{time} · Declined",
+    failed: "Failed · {time}",
+    cancelled: "Cancelled · {time}",
+    sending: "Sending…",
+    arriving: "Pending",
+    needsRecovery: "Needs recovery",
+    recovered: "Recovered",
+  },
+  /** The app's bubble: its pill's words, and its state in place of the time while unsettled. */
+  pill: {
     owesYou: "Owes you",
     youOwe: "You owe",
     youPaid: "You paid",
@@ -10,7 +30,7 @@ export default {
     cancelled: "Cancelled",
     failed: "Failed",
   },
-  time: {
+  state: {
     proving: "Proving",
     pending: "Pending",
     failed: "Failed",
@@ -21,6 +41,6 @@ export default {
   detecting: "Detecting amount…",
   aria: {
     request: "Request details",
-    transaction: "Transaction details",
+    transaction: "Payment details",
   },
 } as const

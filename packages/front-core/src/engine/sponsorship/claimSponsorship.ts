@@ -272,20 +272,26 @@ async function needsSubscription(deps: SubscriptionReadDeps): Promise<boolean> {
 }
 
 /**
- * `has_subscription` for one account. A failed read throws, because neither answer is safe to
- * guess: "unsubscribed" subscribes again, which replays the rail's one-per-identity nullifier and,
- * after a rotation, fails the identity check because the L1 record names the two-key account;
- * "subscribed" rides a note the FPC may not hold.
+ * `has_subscription` for one account, at the chain head: a subscribe may have landed in the last
+ * block. A failed read throws, because neither answer is safe to guess: "unsubscribed" subscribes
+ * again, which replays the rail's one-per-identity nullifier and, after a rotation, fails the
+ * identity check because the L1 record names the two-key account; "subscribed" rides a note the
+ * FPC may not hold.
  */
 async function readSubscription(deps: SubscriptionReadDeps): Promise<boolean> {
   try {
-    return await hasClaimFpcSubscription(
-      deps.wallet,
-      deps.fpcAddress,
-      deps.fpcArtifact,
-      deps.account.getAddress(),
-      deps.rail.railId,
+    const { value } = await deps.wallet.atAnchor(
+      () =>
+        hasClaimFpcSubscription(
+          deps.wallet,
+          deps.fpcAddress,
+          deps.fpcArtifact,
+          deps.account.getAddress(),
+          deps.rail.railId,
+        ),
+      { fresh: true },
     )
+    return value
   } catch (cause) {
     throw new WalletError("sponsorship.unconfirmed", undefined, { cause })
   }

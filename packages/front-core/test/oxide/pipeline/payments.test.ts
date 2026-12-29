@@ -14,7 +14,7 @@ const NET_2 = (675n * ONE) / 100n
 async function payments(w: PipelineWorld, address: Address) {
   return sipaCredits((await w.get(address))!).map(({ payment, record }) => [
     payment ?? "own",
-    record.amount,
+    record.amountAtomic,
     record.phase,
   ])
 }
@@ -26,15 +26,15 @@ describe("an address paid twice", () => {
     w.pay(sipa.address, 10n * ONE, DAI, w.l1.head - 1_010n)
     w.sweep(sipa, 7n, { block: w.l1.head - 1_000n, credit: NET_1 })
     await w.pass()
-    expect(await payments(w, sipa.address)).toEqual([["own", "9.75", "claimed"]])
+    expect(await payments(w, sipa.address)).toEqual([["own", "9750000000000000000", "claimed"]])
 
     w.l1.head += 10n
     const paidAt = w.l1.head - 5n
     w.pay(sipa.address, 7n * ONE, DAI, paidAt)
     expect(await w.scan()).toMatchObject({ republished: 1 })
     expect(await payments(w, sipa.address)).toEqual([
-      ["7", "9.75", "claimed"],
-      ["own", "7", "sweeping"],
+      ["7", "9750000000000000000", "claimed"],
+      ["own", "7000000000000000000", "sweeping"],
     ])
     expect((await w.get(sipa.address))!.startTime).toBe(Number(w.l1.timeOf(paidAt)) * 1000)
 
@@ -42,8 +42,8 @@ describe("an address paid twice", () => {
     w.sweep(sipa, 8n, { block: w.l1.head - 5n, credit: NET_2 })
     await w.pass()
     expect(await payments(w, sipa.address)).toEqual([
-      ["7", "9.75", "claimed"],
-      ["own", "6.75", "claimed"],
+      ["7", "9750000000000000000", "claimed"],
+      ["own", "6750000000000000000", "claimed"],
     ])
   })
 
@@ -76,8 +76,8 @@ describe("an address paid twice", () => {
     w.pay(sipa.address, ONE / 20n, DAI, w.l1.head - 5n)
     expect(await w.scan()).toMatchObject({ recoverable: 1 })
     expect(await payments(w, sipa.address)).toEqual([
-      ["7", "9.75", "claimed"],
-      ["own", "0.05", "recoverable"],
+      ["7", "9750000000000000000", "claimed"],
+      ["own", "50000000000000000", "recoverable"],
     ])
     const record = (await w.get(sipa.address))!
     expect([record.netAmount, record.sweepTxHash, record.endTime]).toEqual([
@@ -90,8 +90,8 @@ describe("an address paid twice", () => {
     const recovery = w.l1.transfer(DAI, sipa.address, RECOVERY_ACCOUNT, ONE / 20n, w.l1.head - 5n)
     await w.scan()
     expect(await payments(w, sipa.address)).toEqual([
-      ["7", "9.75", "claimed"],
-      ["own", "0.05", "recovered"],
+      ["7", "9750000000000000000", "claimed"],
+      ["own", "50000000000000000", "recovered"],
     ])
     expect(await w.get(sipa.address)).toMatchObject({ recoveryTxHash: recovery })
   })
@@ -113,8 +113,8 @@ describe("an address paid twice", () => {
 
     expect(w.l2.claims).toEqual([])
     expect(await payments(w, sipa.address)).toEqual([
-      ["7", "9.75", "claimed"],
-      ["own", "6.75", "claimed"],
+      ["7", "9750000000000000000", "claimed"],
+      ["own", "6750000000000000000", "claimed"],
     ])
     const dates = sipaCredits((await w.get(sipa.address))!).map(({ record }) => record.startTime)
     expect(dates).toEqual([firstAt, secondAt].map((block) => Number(w.l1.timeOf(block)) * 1000))

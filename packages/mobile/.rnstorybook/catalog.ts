@@ -20,7 +20,7 @@ export const groups = [
   "Backgrounds",
 ]
 
-const { color } = palettes[Appearance.getColorScheme() === "light" ? "light" : "dark"].flat
+const { color } = palettes[Appearance.getColorScheme() === "light" ? "light" : "dark"]
 
 /**
  * The backgrounds a story can name in `parameters.backgrounds.default`, in the theme of the phone's

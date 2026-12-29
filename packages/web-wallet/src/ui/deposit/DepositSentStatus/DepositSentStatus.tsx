@@ -21,6 +21,7 @@ import {
 import { CoinIcon, OriginTokenIcon } from "../../parts/CoinIcon/CoinIcon"
 import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import copy from "@obsidion/wallet-features/deposit/DepositSentStatus/DepositSentStatus.copy"
+import { usePayeeName } from "../../../session/contacts"
 
 /** For the sheet that shows the status. */
 export const depositSentStatusSheet = ringStageSheet
@@ -180,7 +181,8 @@ export function DepositSentStatus({
   minutes?: number
   onClose: () => void
 }) {
-  const view = { ...sentDepositView(record, tokens, l1ChainName), payee, minutes }
+  const payeeShown = usePayeeName(payee)
+  const view = { ...sentDepositView(record, tokens, l1ChainName), payee: payeeShown, minutes }
   const { ring, active, blocks } = sentDepositStage(view, onClose)
   const settled = settledIn(record, tokens)
   const settlement = tokens.options.find((t) => t.symbol === settled)

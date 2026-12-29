@@ -234,7 +234,9 @@ export function openMessaging(port: MessagingPort, session: MessagingSession): M
   // reading Tasks starts. Otherwise, KTD-10 catch-up: the inbox reads "ready" once one full drain
   // completes, or after XMTP_CATCH_UP_TIMEOUT_MS, whichever comes first, so a wedged drain can't pin
   // "catching-up" forever (the drain keeps running in the background; local content shows
-  // meanwhile). It reads "idle" again once the driver goes.
+  // meanwhile). It reads "idle" again once the driver goes. Only the session's first catch-up reads
+  // "catching-up"; a later one, once the client is built again, reads "refreshing".
+  let caughtUp = false
   const catchUp = task("xmtpCatchUp", {
     needs: { driver },
     every: "once",
@@ -242,12 +244,13 @@ export function openMessaging(port: MessagingPort, session: MessagingSession): M
       const loaded = await driver.loadCursors()
       if (signal.aborted) return
       if (loaded) {
-        session.xmtpCatchUp.set("catching-up")
+        session.xmtpCatchUp.set(caughtUp ? "refreshing" : "catching-up")
         const drain = bestEffort("unknown", driver.pollNow())
         await bestEffort(
           "timeout",
           within(drain, "xmtp catch-up drain", { ms: XMTP_CATCH_UP_TIMEOUT_MS, signal }),
         )
+        if (!signal.aborted) caughtUp = true
       }
       if (!signal.aborted) {
         session.xmtpCatchUp.set(loaded ? "ready" : "stopped")
@@ -258,7 +261,7 @@ export function openMessaging(port: MessagingPort, session: MessagingSession): M
   })
   const reading = derived(
     [session.xmtpCatchUp],
-    (state) => state === "catching-up" || state === "ready",
+    (state) => state === "catching-up" || state === "refreshing" || state === "ready",
   )
   // Device sync: the history server's replies to this installation's sync request, read once the
   // driver is built (after a fresh installation's import), and its own history published for the

@@ -22,7 +22,7 @@ export const copy = {
     body: "This is your own request link. Share it with the person you're asking.",
   },
   failed: {
-    title: "Couldn't check this request link",
+    title: "Can't check this request link",
     body: "Check your connection, then try again.",
   },
   /** Over each problem's words, which say why. */

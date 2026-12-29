@@ -171,7 +171,6 @@ export function buildAddPasskeySweep(
     addPasskeySIPAFactory: Address;
     token: Address;
     operationExecutor: Address;
-    depositSubsidy: Address;
     condition: L1OperationCondition;
   },
 ): BroadcastL1Operation {
@@ -185,7 +184,6 @@ export function buildAddPasskeySweep(
       intentData: encodeAddPasskeyIntentData(addition.intent),
       proofs: encodeAddPasskeyProofs(signature),
     },
-    depositSubsidy: args.depositSubsidy,
     payoutToken: args.token,
     condition: args.condition,
   });

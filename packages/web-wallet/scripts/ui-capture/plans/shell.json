@@ -1,6 +1,6 @@
 {
   "scenario": "activity",
-  "path": "/",
+  "path": "/wallet",
   "ready": {
     "testId": "wallet-balance"
   },
@@ -73,29 +73,26 @@
     },
     {
       "action": "click",
-      "role": "button",
-      "name": "Open menu",
-      "exact": true
+      "selector": "[aria-label^=\"Account menu\"]"
     },
     {
       "action": "waitFor",
-      "role": "dialog",
-      "name": "Wallet menu"
+      "role": "menu"
     },
     {
       "action": "screenshot",
       "file": "menu.png",
-      "state": "Primary menu"
+      "state": "Account menu"
     },
     {
       "action": "reachable",
-      "role": "button",
+      "role": "menuitem",
       "name": "Settings",
       "exact": true
     },
     {
       "action": "reachable",
-      "role": "button",
+      "role": "menuitem",
       "name": "Log out",
       "exact": true
     },
@@ -106,9 +103,7 @@
     },
     {
       "action": "click",
-      "role": "button",
-      "name": "Close menu",
-      "exact": true
+      "selector": "[aria-label^=\"Account menu\"]"
     },
     {
       "action": "click",

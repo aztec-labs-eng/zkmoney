@@ -31,8 +31,8 @@ export interface SheetHeadProps {
  * A sheet's head: back on a row of its own, then a mark, the title and the line under it, and close
  * floating in its top corner. In a `Sheet` that scrolls, back and close rise toward the sheet's top
  * and stay there, so they stay in view while the rest scrolls under them, as when the keyboard
- * scrolls the sheet to its end. From iOS 26 back is Liquid Glass over what scrolls. Earlier iOS and
- * Android set it on a strip of the sheet's color that fades out below it with rounded corners.
+ * scrolls the sheet toward its end. From iOS 26 back is Liquid Glass over what scrolls. Earlier iOS
+ * and Android set it on a strip of the sheet's color that fades out below it with rounded corners.
  */
 export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }: SheetHeadProps) {
   const { color } = usePalette()

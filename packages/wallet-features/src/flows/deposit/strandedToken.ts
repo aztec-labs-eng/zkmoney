@@ -1,7 +1,7 @@
 /**
  * The Settings recovery's read of a token stranded at one of this wallet's deposit addresses: it
  * finds the address's record, seeding a registration's or a previous version's where none is kept,
- * and reads what the address still holds of the token.
+ * and reads what the address still holds of the token, or of ETH.
  */
 import {
   ContractFunctionRevertedError,
@@ -11,12 +11,15 @@ import {
   type Address,
   type BaseError,
   type Hex,
+  type PublicClient,
 } from "viem"
 import {
   claimRefusalReason,
   healRegistrationDeposits,
   isNameBlocked,
   isNameReserved,
+  isNativeEth,
+  NATIVE_ETH,
   registrationCandidates,
   seedRegistrationCandidates,
   type CandidatePage,
@@ -61,8 +64,12 @@ export type StrandedSession = FrozenDepositSession &
   }
 
 /**
- * `previousVersion` also looks on the previous Aztec generation, as this account: it opens the
- * account's chain on a retired tuple.
+ * Without `previousVersion`, searches the resolver's addresses on this version from daily nonce
+ * `resolverFrom`, and a search that stops short fails with `recovery.currentSearchIncomplete`.
+ * `previousVersion` instead looks on the previous Aztec generation, as this account: it opens the
+ * account's chain on a retired tuple. Its resolver search starts at `resolverFrom`, and one that
+ * stops short fails with `recovery.searchIncomplete`. Either failure's `data.searched` is where the
+ * search resumes.
  */
 export async function readStrandedToken(
   session: StrandedSession,
@@ -76,6 +83,7 @@ export async function readStrandedToken(
   token: Address,
   networkId: string,
   previousVersion: OpenSourceChain | undefined,
+  resolverFrom?: number,
 ): Promise<StrandedToken | StrandedFrozenDeposit>
 export async function readStrandedToken(
   session: StrandedSession,
@@ -83,6 +91,7 @@ export async function readStrandedToken(
   token: Address,
   networkId: string,
   previousVersion?: OpenSourceChain,
+  resolverFrom?: number,
 ): Promise<StrandedToken | StrandedFrozenDeposit> {
   const { config } = session.page
   const stored = async () => (await session.sipaDeposits.get(sipa)) ?? null
@@ -98,19 +107,36 @@ export async function readStrandedToken(
   if (!record) record = await stored()
   // A locked account cannot search: its addresses read as unchecked, not as no deposit.
   const ownSlots = session.sipaKeys?.get().status === "ready" ? session.sipaAddresses : null
-  const searched =
-    record !== null || (!!ownSlots && (await ownSlots.recordShown(sipa).then(ok, failed)))
+  const from = resolverFrom ?? 0
+  let resume: number | undefined
+  // A later band follows a first search, from 0, that read the account's own addresses already.
+  // An address from before this version is not one its resolver handed out.
+  const search = async (slots: SipaAddresses) => {
+    if (from === 0 && (await slots.recordShown(sipa))) return
+    if (!previousVersion) resume = await slots.searchResolverShown(sipa, from)
+  }
+  const searched = record !== null || (!!ownSlots && (await search(ownSlots).then(ok, failed)))
   if (!record) record = await stored()
   if (!record && previousVersion) {
-    await findPreviousVersionDeposit(session, sipa, previousVersion).catch((error: unknown) => {
-      console.warn("[sipaRecovery] previous version lookup failed:", error)
-      throw new WalletError("recovery.previousVersionUnreadable")
-    })
+    resume = await findPreviousVersionDeposit(session, sipa, previousVersion, from).catch(
+      (error: unknown) => {
+        console.warn("[sipaRecovery] previous version lookup failed:", error)
+        throw new WalletError("recovery.previousVersionUnreadable")
+      },
+    )
     record = await stored()
   }
   if (!record) {
+    const checked = healed && rederived && searched
+    // An address at a nonce the search has not reached may still be this account's.
+    if (checked && resume !== undefined)
+      throw new WalletError(
+        previousVersion ? "recovery.searchIncomplete" : "recovery.currentSearchIncomplete",
+        undefined,
+        { data: { searched: String(resume) } },
+      )
     throw new WalletError(
-      !(healed && rederived && searched)
+      !checked
         ? "recovery.addressesUnchecked"
         : previousVersion
         ? "recovery.noDepositAnyVersion"
@@ -124,6 +150,7 @@ export async function readStrandedToken(
     throw new WalletError("recovery.detailsPendingRetry")
   }
   const client = session.page.chain.l1Client()
+  if (isNativeEth(token)) return await readStrandedEth(client, record, sipa)
   const erc20 = { address: token, abi: erc20Abi } as const
   const balance = await client
     .readContract({ ...erc20, functionName: "balanceOf", args: [sipa] })
@@ -157,6 +184,21 @@ export async function readStrandedToken(
     },
     balance: decimals === undefined ? copy.stranded.unknownBalance : formatUnits(balance, decimals),
   }
+}
+
+/** What `sipa` holds of ETH, which only an account's deposit address can recover. */
+async function readStrandedEth(
+  client: Pick<PublicClient, "getBalance">,
+  record: SipaDeposit,
+  sipa: Address,
+): Promise<StrandedToken> {
+  if (!record.origin || record.origin.protocol === "legacy-eoa")
+    throw new WalletError("recovery.ethUnsupported")
+  const balance = await client.getBalance({ address: sipa }).catch((err: unknown) => {
+    throw new WalletError("recovery.tokenUnread", undefined, { cause: err })
+  })
+  if (balance === 0n) throw new WalletError("recovery.noEth")
+  return { record, token: NATIVE_ETH, balance: formatUnits(balance, NATIVE_ETH.decimals) }
 }
 
 /**

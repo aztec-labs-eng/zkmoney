@@ -1,13 +1,16 @@
-// A vault move's way back when its route cannot run: `MultiStepExecutor.recover` releases the
+// The way back for a burn on the `MultiStepExecutor` whose route cannot run, such as a vault move or
+// a bridge-out: a simulation of its release tells, and `MultiStepExecutor.recover` releases the
 // withdrawal itself and pays all of it but the prover tip to the recipient the recovery account
 // signs for.
 import { MultiStepExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 import {
   encodeMultiStepRecover,
   multiStepRecoveryDigest,
 } from "@obsidion/l1-contracts/multi_step/index.js"
 import type { WithdrawArgs } from "@oxide/l1-contracts/oxide_portal.js"
-import type { Address, Hash, Hex, PublicClient } from "viem"
+import { encodeFunctionData, type Address, type Hash, type Hex, type PublicClient } from "viem"
+import { callSimulates } from "../escrow/swapEscrowReader.js"
 
 export type { WithdrawArgs }
 
@@ -44,6 +47,23 @@ export async function buildMultiStepRecoverCall(args: {
     deadline,
   })
   return { to: executor, data }
+}
+
+/**
+ * Whether the burn's release runs its route now: a route past its floor, or a deposit Across
+ * refuses, reverts it. A release that simulates can still revert once sent, if the price moves first.
+ */
+export async function releaseSimulates(
+  client: Pick<PublicClient, "call">,
+  portal: Address,
+  release: WithdrawArgs,
+): Promise<boolean> {
+  const data = encodeFunctionData({
+    abi: OxidePortalAbi,
+    functionName: "withdraw",
+    args: [release],
+  })
+  return await callSimulates(client, { to: portal, data })
 }
 
 /** A `Recovered` the executor logged: whom it names and what, where it sits on L1. */

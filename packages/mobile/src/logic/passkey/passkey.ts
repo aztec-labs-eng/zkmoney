@@ -44,3 +44,19 @@ export function signInRoute(
   if (network === "mainnet") return undefined
   return recorded && { kind: "recorded", answer: recorded }
 }
+
+/** The line under the way in's buttons on how this build signs in. */
+export type RouteNote = "testPasskey" | "unavailable"
+
+/**
+ * A development build's test passkey, or a build that cannot sign in. None before the page names
+ * its network, when a missing route means only that the network is not known yet.
+ */
+export function routeNote(
+  network: string | undefined,
+  route: SignInRoute | undefined,
+): RouteNote | undefined {
+  if (network === undefined) return undefined
+  if (!route) return "unavailable"
+  return route.kind === "recorded" ? "testPasskey" : undefined
+}

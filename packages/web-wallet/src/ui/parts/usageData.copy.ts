@@ -1,3 +1,3 @@
 export default {
-  label: "Share anonymous usage data",
+  label: "Share usage data",
 } as const

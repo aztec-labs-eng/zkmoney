@@ -1,0 +1,17 @@
+export default {
+  title: "Wallet",
+  currency: "USD",
+  toggleBalance: "Toggle balance visibility",
+  caption: "Available to spend",
+  transactions: "Activity",
+  viewAll: "View all",
+  requests: {
+    title: "Requests",
+    // Proposed copy, pending review.
+    body: "Ask for money and see what's owed.",
+  },
+  paylinks: {
+    title: "Paylinks",
+    body: "Money you sent by paylink, not claimed yet.",
+  },
+} as const

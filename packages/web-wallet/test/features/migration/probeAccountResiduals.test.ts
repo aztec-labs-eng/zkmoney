@@ -456,6 +456,16 @@ describe("probeAccountResiduals — another Aztec generation", () => {
       expect(found?.residuals[0]?.awaitingFeature).toBeUndefined()
     })
 
+    it("keeps an empty source's missing route separate from its balance", async () => {
+      h.probe.mockResolvedValue([{ ...frozen, balance: 0n, hasResiduals: false }])
+      const found = await probeAccountResiduals(session, wallet, account, undefined, steps)
+      expect(found?.residuals).toEqual([])
+      expect(found?.destinations.get(tuple.portal.toLowerCase())).toMatchObject({
+        tuple: current,
+        awaitingFeature: true,
+      })
+    })
+
     it("fails, rather than reads a source as waiting, when the manifest can't be read", async () => {
       h.deployment.mockRejectedValue(new Error("fetch failed"))
       await expect(

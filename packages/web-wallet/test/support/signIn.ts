@@ -184,9 +184,9 @@ export async function openSignIn(
   return { flow, io, session, gate, navigate, ended, start, lastEntry, failures, entered }
 }
 
-/** Types `tag` and leaves the field, so it is read at once. */
+/** Types `tag` and presses Login, which reads it. */
 export async function typeTag(flow: ReturnType<typeof openSignInFlow>, tag: string) {
   flow.tagChanged(tag)
-  flow.tagBlurred()
+  flow.login()
   await flush()
 }

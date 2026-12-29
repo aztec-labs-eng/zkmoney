@@ -18,7 +18,6 @@ export const requestFromContact: typeof actual.requestFromContact = async (
     direction: "outgoing",
     status: "pending",
     kind: "contact",
-    amount: Number(args.amountDisplay),
     amountAtomic: parseUnits(args.amountDisplay, 18).toString(),
     asset: "DAI",
     createdAt: Date.now(),
@@ -54,7 +53,7 @@ export const runContactPay: typeof actual.runContactPay = async (args, onStage) 
           kind: "send",
           payload: {
             networkId: ROLLUP,
-            token: { ...TOKEN_INFO, amount: Number(args.amountDisplay), price: 1, logo: "" },
+            token: { ...TOKEN_INFO, logo: "" },
             amountAtomic: parseUnits(args.amountDisplay, 18).toString(),
             to: entry?.address ?? args.tag,
             memo: args.note,

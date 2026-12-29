@@ -63,8 +63,8 @@ resource "aws_wafv2_web_acl" "this" {
     for_each = length(var.geo_blocked_countries) > 0 ? [1] : []
     content {
       key          = "geo-blocked"
-      content      = "This application is not available in your country or region. Please note that access from certain jurisdictions, including those subject to sanctions or other legal restrictions, is prohibited."
-      content_type = "TEXT_PLAIN"
+      content      = file("${path.module}/geo-blocked.html")
+      content_type = "TEXT_HTML"
     }
   }
   # Priority 0: our own egress terminates here. A scope-down on the geo rules alone would leave

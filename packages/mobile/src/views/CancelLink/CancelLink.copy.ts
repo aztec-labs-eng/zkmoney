@@ -33,7 +33,6 @@ export const copy = {
     retry: "Try again",
     /** Where a payment's words for a failure don't fit a cancel. */
     byCode: {
-      "tx.failed": "The cancel didn't go through.",
       "sponsorship.feesTooHigh": "Network fees are too high right now.",
       // The next page may restore the cancel, so this takes no `body`.
       "wallet.lost": "The cancel is still pending. Wait for it to finish before you try again.",

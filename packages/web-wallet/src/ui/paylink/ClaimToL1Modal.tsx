@@ -3,19 +3,18 @@ import { Modal } from "../parts/Modal"
 import { useMemo, useRef, useState } from "react"
 import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { bestEffort, WalletError } from "@obsidion/core/errors"
+import { bestEffort } from "@obsidion/core/errors"
 import {
+  ACROSS_INPUT_DECIMALS,
   type SavedL1Wallet,
   swapFloorAtomic,
   withdrawalFeeDisplay,
-  paylinkWindowRevert,
 } from "@obsidion/front-core"
 import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import { useLookup, useStore } from "@obsidion/front-core/react"
 import { useOptionalStore } from "@obsidion/wallet-features/flows/useOptionalStore"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import connectIcon from "../../assets/deposit/eth-fill.svg"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { useAnalytics } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
@@ -41,7 +40,6 @@ import { tokenLabel } from "@obsidion/wallet-features/format"
 import type { WithdrawStage } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import { useSwapSimulation, WithdrawalEstimate } from "../withdraw/withdrawQuote"
 import quoteCopy from "@obsidion/wallet-features/withdraw/withdrawQuote.copy"
-import { claimWindowRevertCode } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"
 import {
@@ -52,6 +50,9 @@ import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff/OperationHandOff"
 import { LocalPasskeyHint } from "../identity/LocalPasskeyHint/LocalPasskeyHint"
 import { Warning } from "../parts/Warning"
+import { breakdown, FeeInfoButton } from "../parts/FeeBreakdown/FeeBreakdown"
+import { AcrossTerms } from "../parts/AcrossTerms/AcrossTerms"
+import { useAcrossTerms } from "@obsidion/wallet-features/flows/useAcrossTerms"
 import { LimitReason } from "../limits/publicLimit"
 import {
   withdrawalLimitProblem,
@@ -77,6 +78,9 @@ import {
 
 const NO_ROUTES: readonly BridgeOutChain[] = []
 
+/** How deep each phase sits, so a step back swaps the other way. */
+const PHASE_DEPTH = { recipient: 0, confirm: 1, working: 2 } as const
+
 /**
  * Claim a paylink straight to an external Ethereum wallet: the address form (connected wallet,
  * saved, or pasted) with the output asset and the fee breakdown, a review sheet, then the burn. The
@@ -89,15 +93,19 @@ export function ClaimToL1Modal({
   link,
   ready,
   onClose,
+  onBack,
   onHandOff,
   onConfirm,
   onClaimInstead,
   offersSpeed = false,
+  bearer = false,
 }: {
   link: PaymentLink
   /** The wallet can sign — the confirm CTA waits on it. */
   ready: boolean
   onClose: () => void
+  /** Back from the address form, to the sheet that opened this one. */
+  onBack?: () => void
   /**
    * The burn went to the bell: the caller leaves this surface (transfers navigate away; the Home
    * prompt closes).
@@ -109,10 +117,13 @@ export function ClaimToL1Modal({
   onClaimInstead?: () => void
   /** Prices the faster option; without it the review offers no speed choice. */
   offersSpeed?: boolean
+  /** A bearer cash-out: the visitor has no account, so recovery opens to the destination. */
+  bearer?: boolean
 }) {
   const analytics = useAnalytics()
   const txAmountCap = useTxAmountCap(useSession())
   const busy = useUserFlowActive(useSession())
+  const acrossTerms = useAcrossTerms(useSession())
   const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const { page } = useSession()
   const { config, chain } = page
@@ -125,11 +136,9 @@ export function ClaimToL1Modal({
   const { route } = routeState
   // The bridge burns DAI to its escrow, so the Ethereum route's asset plays no part there.
   const receiveAsset: WithdrawalReceiveAsset = route.kind === "ethereum" ? route.asset : "DAI"
-  const [phase, setPhase] = useState<"recipient" | "confirm" | "working">("recipient")
-  const [stage, setStage] = useState<WithdrawStage>("building")
+  const [phase, setPhase] = useState<keyof typeof PHASE_DEPTH>("recipient")
   /** The confirm's fresh bridge quote came back worse: the review shows it. */
   const [repriced, setRepriced] = useState(false)
-  const cancelled = useRef(false)
   const left = useRef(false)
   const submitting = useRef(false)
   // Another chain: the leg is planned at the burn.
@@ -241,16 +250,15 @@ export function ClaimToL1Modal({
       overLimit ||
       directFeeUnknown ||
       belowDirectFloor ||
+      (!!bridge && !acrossTerms.accepted) ||
       submitting.current
     )
       return
     submitting.current = true
+    if (bridge) void acrossTerms.save()
     outcome.start("building")
     setPhase("working")
-    setStage("building")
     setRepriced(false)
-    const cancellation = new WalletError("aborted", "Cancelled")
-    cancelled.current = false
     try {
       const bridgeQuote =
         bridgeChoice && bridgeAsk
@@ -280,17 +288,13 @@ export function ClaimToL1Modal({
               quote: bridgeQuote,
             },
         },
-        (s) => {
-          if (s === "proving" && cancelled.current) throw cancellation
-          outcome.updateStage(s)
-          setStage(s)
-        },
+        (s) => outcome.updateStage(s),
       )
       outcome.finish()
       // A confirm that ran no operation (the claim was already running) has nothing to hand off.
       if (!left.current) onClose()
     } catch (e) {
-      const userCancelled = e === cancellation || isPasskeyCancelled(e)
+      const userCancelled = isPasskeyCancelled(e)
       if (!userCancelled) actionFailed(analytics.fireEvent, "paylink:claim-l1", e)
       // Past the hand-off the caller's own surface reports the failure.
       if (left.current) return
@@ -300,11 +304,7 @@ export function ClaimToL1Modal({
         return
       }
       outcome.finish()
-      const windowCode = claimWindowRevertCode(paylinkWindowRevert(e))
-      page.platform.errors.report(
-        windowCode ? new WalletError(windowCode, undefined, { cause: e }) : e,
-        "paylink:claim-l1",
-      )
+      page.platform.errors.report(e, "paylink:claim-l1")
       setPhase("confirm")
     } finally {
       submitting.current = false
@@ -356,6 +356,23 @@ export function ClaimToL1Modal({
       ? formatUnits(bridge.feeAtomic, DEFAULT_DECIMALS)
       : undefined
     : withdrawalFeeDisplay(quote)
+  // A bridge's fee names Across's cut, as the withdrawal's review does.
+  const fb = withdrawCopy.review.feeBreakdown
+  const feeRows =
+    bridge?.quote && bridge.feeAtomic !== undefined
+      ? breakdown(
+          fb.withdrawal,
+          bridge.feeAtomic,
+          [
+            [
+              fb.bridge,
+              bridge.quote.acrossFee * 10n ** BigInt(DEFAULT_DECIMALS - ACROSS_INPUT_DECIMALS),
+            ],
+            [fb.fast, bridge.quote.proverTip],
+          ],
+          DEFAULT_DECIMALS,
+        )
+      : undefined
   let confirmTitle: string = claimCopy.confirm.claim
   // The direct route waits on its fee; a read that failed for good says so through the fee copy instead of waiting.
   const directFeePending = directFeeUnknown && quote.status !== "unavailable"
@@ -386,7 +403,7 @@ export function ClaimToL1Modal({
           <b>
             {amountAtomic && directFeeAtomic !== undefined
               ? usdFigure(formatUnits(received, DEFAULT_DECIMALS))
-              : "…"}
+              : "--"}
           </b>
         </div>
       ) : (
@@ -424,6 +441,7 @@ export function ClaimToL1Modal({
         <WithdrawalAssetPicker
           label={claimCopy.token}
           tuple={sourceTuple}
+          bearer={bearer}
           value={receiveAsset}
           onChange={(asset) => routeFlow.choose({ kind: "ethereum", asset })}
         />
@@ -479,8 +497,13 @@ export function ClaimToL1Modal({
         />
       )}
       <div className="ww-deposit__fact">
-        <span>{claimCopy.networkFee}</span>
-        <b>{fee ? usdFigure(fee) : "$--"}</b>
+        <span>
+          {claimCopy.networkFee}
+          {fee && feeRows && feeRows.length > 1 && (
+            <FeeInfoButton rows={feeRows} total={usdFigure(fee)} testId="claim-fee-info" />
+          )}
+        </span>
+        <b>{fee ? usdFigure(fee) : "--"}</b>
       </div>
       {receiveOption.direct && quote.status === "unavailable" && (
         <Warning title={quoteCopy.feeUnavailable} />
@@ -496,12 +519,29 @@ export function ClaimToL1Modal({
       variant="bare"
       label={claimCopy.title}
       className="ww-deposit-warning ww-fund"
+      step={phase}
+      stepDepth={PHASE_DEPTH[phase]}
       onClose={phase === "working" ? undefined : dismiss}
     >
       {phase !== "working" && (
         <>
+          {(phase === "confirm" || onBack) && (
+            <div className="ww-deposit-warning__back">
+              <TopNavIconButton
+                variant="sheet"
+                icon="arrow-left"
+                ariaLabel={claimCopy.back}
+                onClick={phase === "confirm" ? backToForm : onBack!}
+              />
+            </div>
+          )}
           <div className="ww-deposit-warning__close">
-            <TopNavIconButton icon="x" ariaLabel={claimCopy.close} onClick={dismiss} />
+            <TopNavIconButton
+              variant="sheet"
+              icon="x"
+              ariaLabel={claimCopy.close}
+              onClick={dismiss}
+            />
           </div>
           <span className="ww-deposit__connect-icon">
             <Icon name="coins" size={24} color="#fff" />
@@ -524,13 +564,13 @@ export function ClaimToL1Modal({
           items={[
             {
               id: String(config.l1ChainId),
-              icon: <ChainIcon chainId={config.l1ChainId} name={chainsCopy.ethereum} />,
+              icon: <ChainIcon chainId={config.l1ChainId} name={chainsCopy.ethereum} size={40} />,
               title: chainsCopy.ethereum,
               detail: claimCopy.directDetail,
             },
             ...routes.map(({ chain }) => ({
               id: String(chain.chainId),
-              icon: <ChainIcon chainId={chain.chainId} name={chain.name} />,
+              icon: <ChainIcon chainId={chain.chainId} name={chain.name} size={40} />,
               title: chain.name,
             })),
           ]}
@@ -548,10 +588,14 @@ export function ClaimToL1Modal({
       {phase === "recipient" && !choosingChain && (
         <>
           <div className="ww-fund__fields">
-            <label className="ww-withdraw__field">
+            <div className="ww-withdraw__field">
               <span>{claimCopy.claimManually}</span>
-              <span className="ww-withdraw__box">
+              <label className="ww-withdraw__box zkm-field-focus">
                 <input
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  aria-label={claimCopy.claimManually}
                   placeholder={claimCopy.pasteAddress}
                   spellCheck={false}
                   value={recipient}
@@ -578,8 +622,8 @@ export function ClaimToL1Modal({
                     {claimCopy.paste} <Icon name="copy" size={12} />
                   </button>
                 )}
-              </span>
-            </label>
+              </label>
+            </div>
             {saved.length > 0 && (
               <div className="ww-withdraw__saved">
                 <span className="ww-withdraw__saved-title">{claimCopy.savedWallets}</span>
@@ -609,7 +653,7 @@ export function ClaimToL1Modal({
                 </div>
                 <button
                   type="button"
-                  className="zkm-btn-reset zkm-pressable ww-deposit__connect"
+                  className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-connect-wallet"
                   onClick={() => {
                     if (!l1.account) return void l1.connect()
                     setRecipient(l1.account)
@@ -617,7 +661,7 @@ export function ClaimToL1Modal({
                   }}
                 >
                   <span className="ww-deposit__connect-icon">
-                    <img src={connectIcon} alt="" width={24} height={24} />
+                    <Icon name="plugs-connected" size={20} color="var(--ink)" />
                   </span>
                   <span className="ww-deposit__connect-text">
                     <b>{l1.account ? claimCopy.useConnectedWallet : claimCopy.connectWallet}</b>
@@ -673,6 +717,7 @@ export function ClaimToL1Modal({
           </div>
           {link.status !== "unclaimed" && <p role="alert">{closedLinkMessage(link.status)}</p>}
           {belowDirectFloor && <p role="alert">{claimCopy.belowDirectFloor}</p>}
+          {bridge && <AcrossTerms terms={acrossTerms} />}
           <LocalPasskeyHint />
           <PrimaryGradientButton
             title={confirmTitle}
@@ -686,7 +731,8 @@ export function ClaimToL1Modal({
               !amountAtomic ||
               overLimit ||
               directFeeUnknown ||
-              belowDirectFloor
+              belowDirectFloor ||
+              (!!bridge && !acrossTerms.accepted)
             }
             onClick={run}
             style={{ width: "100%", height: 48 }}
@@ -697,18 +743,7 @@ export function ClaimToL1Modal({
         </>
       )}
 
-      {phase === "working" && (
-        <OperationHandOff
-          onLeave={leave}
-          onCancel={
-            stage === "building"
-              ? () => {
-                  cancelled.current = true
-                }
-              : undefined
-          }
-        />
-      )}
+      {phase === "working" && <OperationHandOff onLeave={leave} />}
     </Modal>
   )
 }

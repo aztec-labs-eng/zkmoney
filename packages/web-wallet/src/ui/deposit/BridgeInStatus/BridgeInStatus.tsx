@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { formatUnits } from "viem"
 import {
   selectSipaDeposit,
@@ -7,8 +8,10 @@ import {
   type DepositTokenOption,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
+import { bridgeInNet } from "@obsidion/wallet-features/flows/deposit/arrivingNet"
+import { useDeploymentInvestTokens } from "@obsidion/wallet-features/flows/token/useAssetUnits"
 import { tokenFigure } from "../../parts/format"
-import { coinFigure } from "@obsidion/wallet-features/format"
+import { assetFigure, coinFigure } from "@obsidion/wallet-features/format"
 import { Link } from "react-router-dom"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
@@ -20,7 +23,12 @@ import {
   bridgeCredit,
   bridgeTokenLabel,
 } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
-import { bridgeInPhase } from "@obsidion/wallet-features/deposit/bridgeInView"
+import {
+  bridgeInCoinFigure,
+  bridgeInInvested,
+  bridgeInLandingSymbol,
+  bridgeInPhase,
+} from "@obsidion/wallet-features/deposit/bridgeInView"
 import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import copy from "@obsidion/wallet-features/deposit/BridgeInStatus/BridgeInStatus.copy"
 import {
@@ -29,6 +37,8 @@ import {
   ringStageSheet,
   type RingStageBlock,
 } from "../../parts/flow/RingStage/RingStage"
+import { usePayeeName } from "../../../session/contacts"
+import styles from "./BridgeInStatus.module.css"
 
 /** The status sheet's spacing, for the card that shows it. */
 export const bridgeInStatusSheet = ringStageSheet
@@ -63,11 +73,17 @@ export function BridgeInStatus({
   onTryAgain: () => void
   onClose: () => void
 }) {
-  const { sipaDeposits, page } = useSession()
-  const landed = useStore(sipaDeposits.view, (set) =>
-    sipaSweepsReceived(selectSipaDeposit(set, record.recipient)),
-  )
+  const payeeShown = usePayeeName(payee)
+  const session = useSession()
+  const { sipaDeposits, page } = session
+  // Every investing asset's L1 token, off the deployment the page booted with.
+  const investTokens = useDeploymentInvestTokens(session)
+  const deposit = useStore(sipaDeposits.view, (set) => selectSipaDeposit(set, record.recipient))
+  const landed = sipaSweepsReceived(deposit)
   const phase = bridgeInPhase(record, landed)
+  const invested = bridgeInInvested(record, investTokens)
+  // What it credits, off the fee its deposit stores or its review quoted.
+  const net = bridgeInNet(record, deposit)
   const label = (symbol: string) =>
     bridgeTokenLabel(page.config, "in", record.originChainId, symbol)
   const amount = coinFigure(
@@ -81,12 +97,28 @@ export function BridgeInStatus({
     coins,
     coins.find((c) => c.symbol === record.outputSymbol),
   )
-  const figure = tokenFigure(
-    formatUnits(BigInt(record.outputAmount), record.outputDecimals),
-    credit?.coin.symbol ?? record.outputSymbol,
-  )
+  const figure =
+    bridgeInCoinFigure(record) ??
+    tokenFigure(
+      formatUnits(BigInt(record.outputAmount), record.outputDecimals),
+      credit?.coin.symbol ?? record.outputSymbol,
+    )
   const landing =
-    arriving ?? (credit?.approx ? fmt(sendCopy.arrived.approx, { amount: figure }) : figure)
+    net !== undefined && net !== "unknown"
+      ? assetFigure(net, record.outputDecimals, bridgeInLandingSymbol(record))
+      : arriving ?? (credit?.approx ? fmt(sendCopy.arrived.approx, { amount: figure }) : figure)
+  // Where it lands waits on the deployment's investing tokens, which the page boots with; once
+  // their read fails, no place is named.
+  const where = (investments: string, wallet: string, unplaced: string): ReactNode =>
+    invested === undefined ? (
+      <span className={styles.wordsWait} aria-busy="true" />
+    ) : invested === null ? (
+      unplaced
+    ) : invested ? (
+      investments
+    ) : (
+      wallet
+    )
 
   // A refund of another token than the one sent names both.
   const returned = bridgeInReturned(record)
@@ -114,12 +146,16 @@ export function BridgeInStatus({
   const blocks: RingStageBlock[] = [
     {
       key: "bridging",
-      title: payee
-        ? fmt(copy.paying.title, { payee })
+      title: payeeShown
+        ? fmt(copy.paying.title, { payee: payeeShown })
         : fmt(copy.bridging.title, { coin: label(record.symbol) }),
-      line: payee
-        ? fmt(copy.paying.line, { amount, chain: chainName, payee })
-        : fmt(copy.bridging.line, { amount, chain: chainName }),
+      line: payeeShown
+        ? fmt(copy.paying.line, { amount, chain: chainName, payee: payeeShown })
+        : where(
+            fmt(copy.investments.line, { amount, chain: chainName }),
+            fmt(copy.bridging.line, { amount, chain: chainName }),
+            fmt(copy.unplaced.line, { amount, chain: chainName }),
+          ),
       noteLines: [
         fillMinutes === undefined
           ? fmt(copy.bridging.confirming, { chain: chainName })
@@ -137,16 +173,25 @@ export function BridgeInStatus({
             : fmt(sendCopy.chipAbout, { chip: sendCopy.arriving.chip, minutes: depositMinutes }),
         tone: "live",
       },
-      title: payee ? fmt(sendCopy.paying.status, { payee }) : sendCopy.arriving.title,
-      line: fmt(copy.arriving.line, { amount, landing }),
-      note: payee ? fmt(sendCopy.paying.note, { payee }) : sendCopy.arriving.note,
+      title: payeeShown
+        ? fmt(sendCopy.paying.status, { payee: payeeShown })
+        : where(copy.investments.arriving, sendCopy.arriving.title, copy.unplaced.arriving),
+      // With no fee stored yet, it names what was sent until the next scan stores one.
+      line:
+        net === "unknown"
+          ? fmt(copy.arriving.lineUnpriced, { amount })
+          : fmt(copy.arriving.line, { amount, landing }),
+      note: payeeShown ? fmt(sendCopy.paying.note, { payee: payeeShown }) : sendCopy.arriving.note,
       button: { label: sendCopy.arrived.close, onClick: onClose },
     },
     {
       key: "arrived",
-      chip: { text: sendCopy.arrived.chip, tone: "done" },
+      chip: {
+        text: where(copy.investments.chip, sendCopy.arrived.chip, copy.unplaced.chip),
+        tone: "done",
+      },
       title: fmt(sendCopy.arrived.landedLine, { amount: landing }),
-      line: sendCopy.arrived.line,
+      line: where(copy.investments.arrived, sendCopy.arrived.line, copy.unplaced.arrived),
       // Linked only while shown; a hidden block only reserves space.
       note: fmtNodes(sendCopy.arrived.note, {
         activity:
@@ -176,7 +221,13 @@ export function BridgeInStatus({
       back={<ChainIcon chainId={record.originChainId} name={chainName} size={RING_TOKEN_SIZE} />}
       landing={
         <img
-          src={credit ? depositTokenIcon(credit.coin.symbol) : daiIcon}
+          src={
+            credit
+              ? depositTokenIcon(credit.coin.symbol)
+              : invested !== false
+              ? depositTokenIcon(bridgeInLandingSymbol(record))
+              : daiIcon
+          }
           alt=""
           width={RING_TOKEN_SIZE}
           height={RING_TOKEN_SIZE}

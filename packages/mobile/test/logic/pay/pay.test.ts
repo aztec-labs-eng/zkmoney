@@ -7,11 +7,14 @@ import {
   amountProblem,
   amountText,
   arrivalAsk,
+  atomicAmount,
   checkAmount,
   contactRequest,
   EMPTY_FORM,
+  gasFits,
   payRequest,
   shownAmount,
+  withGas,
   type PayForm,
   type TagCheck,
 } from "../../../src/logic/pay/pay.ts"
@@ -62,6 +65,12 @@ test("an amount the page cannot take says why, except a zero", () => {
   for (const [text, problem] of cases) {
     assert.equal(amountProblem(text), problem, `"${text}"`)
   }
+})
+
+test("a typed amount in base units, as a fee is compared with it", () => {
+  assert.equal(atomicAmount("12,5", 6), 12_500_000n)
+  assert.equal(atomicAmount("0.01", 18), 10n ** 16n)
+  for (const text of ["", "0", "1.234", "abc"]) assert.equal(atomicAmount(text, 6), undefined, text)
 })
 
 test("a request for zero asks for any amount, as the web wallet's does", () => {
@@ -186,6 +195,21 @@ test("the form asks the page for a send, a paylink or a request link", () => {
     method: "withdraw",
     params: { amount: "3.00", address },
   })
+  // To another chain it waits for the quote of what lands, and carries it for the page to check.
+  const bridged = { ...withdraw, chainId: 8453 }
+  assert.equal(payRequest("send", bridged, IDLE, BALANCE), undefined)
+  assert.deepEqual(payRequest("send", { ...bridged, lands: "2900000" }, IDLE, BALANCE), {
+    method: "withdraw",
+    params: { amount: "3.00", address, chainId: 8453, lands: "2900000" },
+  })
+  // The coin picked there goes with it for the page to bridge.
+  assert.deepEqual(
+    payRequest("send", { ...bridged, lands: "2900000", coin: "USDT" }, IDLE, BALANCE),
+    {
+      method: "withdraw",
+      params: { amount: "3.00", address, chainId: 8453, lands: "2900000", coin: "USDT" },
+    },
+  )
   // DAI is the page's default, so only a swapped coin goes with it.
   assert.deepEqual(payRequest("send", { ...withdraw, coin: "DAI" }, IDLE, BALANCE), {
     method: "withdraw",
@@ -195,6 +219,26 @@ test("the form asks the page for a send, a paylink or a request link", () => {
     method: "withdraw",
     params: { amount: "3.00", address, coin: "USDC" },
   })
+  // A fast exit passes its proverTip; a zero tip is omitted.
+  assert.deepEqual(payRequest("send", { ...withdraw, proverTip: "0" }, IDLE, BALANCE), {
+    method: "withdraw",
+    params: { amount: "3.00", address },
+  })
+  assert.deepEqual(
+    payRequest("send", { ...withdraw, coin: "USDC", proverTip: "500000" }, IDLE, BALANCE),
+    {
+      method: "withdraw",
+      params: { amount: "3.00", address, coin: "USDC", proverTip: "500000" },
+    },
+  )
+  // Another chain's fast exit carries its tip too.
+  assert.deepEqual(
+    payRequest("send", { ...bridged, lands: "2900000", proverTip: "500000" }, IDLE, BALANCE),
+    {
+      method: "withdraw",
+      params: { amount: "3.00", address, chainId: 8453, lands: "2900000", proverTip: "500000" },
+    },
+  )
   // A request leaves the balance alone, and may ask for any amount.
   assert.deepEqual(payRequest("request", form({ amount: "", tag: "bob" }), BOB), {
     method: "createRequestLink",
@@ -209,14 +253,67 @@ test("the form asks the page for a send, a paylink or a request link", () => {
 test("the sheet prices a USDC or USDT withdrawal while its form shows, a failed attempt's included", () => {
   const address = `0x${"ab".repeat(20)}`
   const usdc = { method: "withdraw", params: { amount: "3.00", address, coin: "USDC" } } as const
+  const fastUsdc = {
+    method: "withdraw",
+    params: { amount: "3.00", address, coin: "USDC", proverTip: "500000" },
+  } as const
   assert.deepEqual(arrivalAsk(usdc, true), { amount: "3.00", address, coin: "USDC" })
+  assert.deepEqual(arrivalAsk(fastUsdc, true), {
+    amount: "3.00",
+    address,
+    coin: "USDC",
+    proverTip: "500000",
+  })
   const cases: [string, Parameters<typeof arrivalAsk>][] = [
     ["while the payment runs", [usdc, false]],
     ["for DAI", [{ method: "withdraw", params: { amount: "3.00", address } }, true]],
+    [
+      "for another chain, whose quote prices it",
+      [{ method: "withdraw", params: { ...usdc.params, chainId: 8453, lands: "2900000" } }, true],
+    ],
     ["for a send", [{ method: "send", params: { amount: "3.00", tag: "bob" } }, true]],
     ["for a form that cannot be sent", [undefined, true]],
   ]
   for (const [when, args] of cases) assert.equal(arrivalAsk(...args), undefined, when)
+})
+
+test("ETH for gas rides on top of an Ethereum withdrawal, and is priced with what lands", () => {
+  const address = `0x${"ab".repeat(20)}`
+  // $1 of the six-decimal balance, beside a $3 withdrawal.
+  const withdraw = form({ amount: "3", target: "address", address, fee: "50000", gas: "1000000" })
+  const request = payRequest("send", withdraw, IDLE, BALANCE)
+  assert.deepEqual(request, {
+    method: "withdraw",
+    params: { amount: "3.00", address, gas: "1000000" },
+  })
+  // Even as DAI, what lands is priced: the gas share goes through the executor's swap.
+  assert.deepEqual(arrivalAsk(request, true), {
+    amount: "3.00",
+    address,
+    coin: "DAI",
+    gas: "1000000",
+  })
+  // The gas has to fit beside the amount: $12 and $1 is over a $12.50 balance.
+  assert.equal(payRequest("send", { ...withdraw, amount: "12" }, IDLE, BALANCE), undefined)
+  // It has to fit in the withdrawal limit too: $3 and $1 is at a $4 limit, and over one of $3.99.
+  assert.equal(gasFits("3", 1_000_000n, BALANCE, "4000000"), true)
+  assert.equal(gasFits("3", 1_000_000n, BALANCE, "3990000"), false)
+  // None carries no gas.
+  assert.deepEqual(payRequest("send", { ...withdraw, gas: "0" }, IDLE, BALANCE), {
+    method: "withdraw",
+    params: { amount: "3.00", address },
+  })
+})
+
+const DAI = 10n ** 18n
+
+test("the total is the amount with the ETH for gas on top", () => {
+  const cases: [string, bigint, string][] = [
+    ["25", 5n * DAI, "$30.00"],
+    ["1234,5", DAI, "$1,235.50"],
+    ["25", 0n, "$25.00"],
+  ]
+  for (const [amount, gas, total] of cases) assert.equal(shownAmount(withGas(amount, gas)), total)
 })
 
 test("a form that cannot be sent asks for nothing", () => {

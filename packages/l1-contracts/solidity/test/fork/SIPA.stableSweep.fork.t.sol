@@ -102,6 +102,59 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     assertEq(address(sipa).balance, 0);
   }
 
+  function test_GivenWeth_WhenDeposited_ThenItIsForwardedAsItIs() external {
+    OxidePortal wethPortal = _listDepositRow(address(WETH), WETH_SWEEP_TIP);
+    DepositSIPA sipa = _sipa();
+    _sendWeth(address(sipa), 2 ether);
+
+    sipa.sweep(address(WETH), relayer, _depositIntent(), "");
+
+    assertEq(IERC20(address(WETH)).balanceOf(address(wethPortal)), 2 ether - WETH_SWEEP_TIP);
+    assertEq(IERC20(address(WETH)).balanceOf(relayer), WETH_SWEEP_TIP);
+    assertEq(IERC20(address(WETH)).balanceOf(address(sipa)), 0);
+  }
+
+  function test_GivenWethAlone_WhenEthSwept_ThenReverts() external {
+    _listDepositRow(address(WETH), WETH_SWEEP_TIP);
+    DepositSIPA sipa = _sipa();
+    _sendWeth(address(sipa), 2 ether);
+
+    vm.expectRevert(Errors.SIPA__EmptyBalance.selector);
+    sipa.sweep(NATIVE_ETH, relayer, _depositIntent(), "");
+  }
+
+  function test_GivenEthAndWeth_WhenEthSwept_ThenBothAreForwarded() external {
+    OxidePortal wethPortal = _listDepositRow(address(WETH), WETH_SWEEP_TIP);
+    DepositSIPA sipa = _sipa();
+    _sendWeth(address(sipa), 0.5 ether);
+    vm.deal(address(this), 1 ether);
+    (bool sent,) = address(sipa).call{value: 1 ether}("");
+    assertTrue(sent);
+
+    sipa.sweep(NATIVE_ETH, relayer, _depositIntent(), "");
+
+    assertEq(IERC20(address(WETH)).balanceOf(address(wethPortal)), 1.5 ether - WETH_SWEEP_TIP);
+    assertEq(address(sipa).balance, 0);
+    assertEq(IERC20(address(WETH)).balanceOf(address(sipa)), 0);
+  }
+
+  function test_GivenEthAndWeth_WhenWethSwept_ThenTheEthWaitsForTheNextSweep() external {
+    OxidePortal wethPortal = _listDepositRow(address(WETH), WETH_SWEEP_TIP);
+    DepositSIPA sipa = _sipa();
+    _sendWeth(address(sipa), 0.5 ether);
+    vm.deal(address(this), 1 ether);
+    (bool sent,) = address(sipa).call{value: 1 ether}("");
+    assertTrue(sent);
+
+    sipa.sweep(address(WETH), relayer, _depositIntent(), "");
+    assertEq(IERC20(address(WETH)).balanceOf(address(wethPortal)), 0.5 ether - WETH_SWEEP_TIP);
+    assertEq(address(sipa).balance, 1 ether);
+
+    sipa.sweep(NATIVE_ETH, relayer, _depositIntent(), "");
+    assertEq(IERC20(address(WETH)).balanceOf(address(wethPortal)), 1.5 ether - 2 * uint256(WETH_SWEEP_TIP));
+    assertEq(address(sipa).balance, 0);
+  }
+
   function test_GivenCbBtc_WhenDeposited_ThenTheWbtcPoolSwapsItAboveTheMinAmountOut() external {
     OxidePortal wbtcPortal = _listDepositRow(address(WBTC), WBTC_SWEEP_TIP);
 
@@ -347,6 +400,12 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
       IForwardingTable.FactoryFees({sipaFactory: address(depositSIPAFactory), beneficiaryFee: 0, sweepTip: _sweepTip});
     vm.prank(OWNER);
     forwardingTable.addRow(_token, IOxidePortal(address(portal)), fees);
+  }
+
+  function _sendWeth(address _to, uint256 _amount) internal {
+    vm.deal(address(this), _amount);
+    WETH.deposit{value: _amount}();
+    IERC20(address(WETH)).safeTransfer(_to, _amount);
   }
 
   function _depositIntent() internal pure returns (bytes memory) {

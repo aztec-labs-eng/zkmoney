@@ -4,6 +4,7 @@ import type {
   SavingsAccount,
 } from "@obsidion/front-core/headless"
 import type { WalletAction } from "../actionGate"
+import { finishCopy } from "../cutover/cutoverCopy"
 import type { UpgradeStatus } from "./upgradeState"
 import { codeCopy } from "../errorCatalog"
 import { usdBalance } from "../format"
@@ -14,8 +15,8 @@ export const upgradePhaseLabel: Record<MetadataMigrationPhase, string> = {
   broadcasting: "Sending your upgrade",
   awaitingMessages: "Updating your account",
   subscribing: "Setting up your account on the new version",
-  recovering: "Sending your remaining funds",
-  arriving: "Your funds are on their way",
+  recovering: "Sending your remaining money",
+  arriving: "Your money is on its way",
   waiting: "Setting up your account on the new version",
   done: "Upgrade complete",
   needsAttention: "Your upgrade needs attention",
@@ -44,12 +45,14 @@ export const upgradeRunTitle: Record<SavingsAccount, string> = {
 
 /** Why a hard halt stopped a run, and that only a report helps now. */
 const haltStopText: Record<NonNullable<MetadataMigrationRecord["halt"]>, string> = {
+  submission:
+    "We couldn't confirm whether your transaction went through. Report this issue so we can check it.",
   account:
     "Your wallet setup changed after this upgrade started sending transactions, so it stopped. Report this issue so the team can look into it.",
   reverted:
-    "A transaction in your upgrade failed, so it stopped. Report this issue so the team can look into it.",
+    "A step in your upgrade failed, so it stopped. Report this issue so the team can look into it.",
   recipient:
-    "The address prepared for one of your transfers no longer matches, so that transfer was not sent. Report this issue so the team can look into it.",
+    "The address prepared for one of your payments no longer matches, so that payment wasn't sent. Report this issue so the team can look into it.",
 }
 
 /**
@@ -68,16 +71,10 @@ export function upgradeStopText(record: MetadataMigrationRecord, hard: boolean):
   return "Your upgrade couldn't finish a step. Continue to try again."
 }
 
-/** The dialog's button for a saved run: what continuing does next, counting the upgrade's `approvals`. */
-export function continueLabel(
-  record: MetadataMigrationRecord,
-  approvals = record.approvals,
-): string {
+/** A stopped run replans before it asks for any remaining approvals. */
+export function continueLabel(record: MetadataMigrationRecord): string {
   if (record.phase === "needsAttention" && record.stale && published(record)) return "Try again"
-  if (approvals && approvals.approved < approvals.total)
-    return `Continue approving (${approvals.approved + 1} of ${approvals.total})`
-  if (record.phase === "needsApproval") return "Approve and continue"
-  return "Continue upgrade"
+  return finishCopy.resume
 }
 
 /** A run that waits, recovers or arrives is carried on without the user. */
@@ -106,8 +103,10 @@ export function reopenScreen(
 
 /** S3's "What happened". */
 export function upgradeStopReason(record: MetadataMigrationRecord): string {
+  if (record.halt === "submission")
+    return "We couldn't confirm whether your transaction went through"
   if (record.halt === "account") return "Your wallet setup changed"
-  if (record.halt === "reverted") return "A transaction failed"
+  if (record.halt === "reverted") return "A step failed"
   if (record.halt === "recipient") return "A prepared address changed"
   return "A step could not finish"
 }
@@ -120,13 +119,13 @@ const published = (record: MetadataMigrationRecord) =>
 export const recipientNotUpgradedCopy = {
   title: (tag: string) => `@${tag} hasn't upgraded yet`,
   badge: "Not upgraded",
-  searchSubtitle: "See your history. Send funds once they upgrade.",
+  searchSubtitle: "See your activity. Send money once they upgrade.",
   payHint: (tag: string) =>
-    `@${tag} hasn't upgraded yet. You can send or request funds once they upgrade.`,
+    `@${tag} hasn't upgraded yet. You can send money or a request link once they upgrade.`,
   chatHint:
-    "You can still see your history together. You can send or request funds once they upgrade.",
+    "You can still see your activity together. You can send money or a request link once they upgrade.",
   requestHint: (tag: string) =>
-    `@${tag} hasn't upgraded yet. You can request funds once they upgrade.`,
+    `@${tag} hasn't upgraded yet. You can send a request link once they upgrade.`,
   payPageHint: "They haven't upgraded yet. You can pay them once they upgrade.",
 }
 
@@ -139,13 +138,6 @@ export const offerCopy = {
 /** A migration operation's one line, from a decimal amount. */
 export function migrationSummary(amount: string): string {
   return `${usdBalance(amount)} to the new version`
-}
-
-export const keepOpenCopy = {
-  title: "Keep zk.money open",
-  phone:
-    "Don't close this app or browser, switch apps, or lock your phone until your funds are sent, usually a few minutes.",
-  desktop: "Don't close this tab or browser until your funds are sent, usually a few minutes.",
 }
 
 /** The sheet when an action waits on the upgrade (Figma 12709:37036). */
@@ -161,7 +153,7 @@ export const actionUpgradeTitle: Record<WalletAction, string> = {
 }
 
 /** The claim prompt's line for an account that must upgrade before it claims. */
-export const claimUpgradeLead = "Upgrade your account to claim these funds"
+export const claimUpgradeLead = "Upgrade your account to claim this money"
 
 /** Under an action's title while the wallet checks whether the account must upgrade first. */
 export const checkingLead = "Checking whether your account needs to upgrade first."
@@ -173,7 +165,7 @@ export const finishingCopy = {
 }
 
 /** The dialog over a run the wallet follows to the end by itself. */
-export const followingLead = "Your funds are on their way. Nothing more is needed from you."
+export const followingLead = "Your money is on its way. Nothing more is needed from you."
 
 /** Home's banner for where the upgrade stands (Figma 12709:35478); none while there is nothing to say. */
 export function upgradeBannerCopy(
@@ -184,7 +176,7 @@ export function upgradeBannerCopy(
       // actionGate.ts blocks every action while an upgrade is offered.
       return {
         title: "Upgrade to keep using zk.money",
-        body: "A better wallet with quicker transactions.",
+        body: "A better wallet with quicker payments.",
         cta: "Upgrade now",
       }
     case "finishing":
@@ -199,7 +191,7 @@ export function upgradeBannerCopy(
             : "Processing your upgrade",
       }
     case "failed":
-      return { title: "Couldn't check your old funds", body: "Tap to try again." }
+      return { title: "Couldn't check your old balance", body: "Tap to try again." }
     default:
       return null
   }

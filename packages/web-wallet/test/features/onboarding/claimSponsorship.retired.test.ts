@@ -100,7 +100,16 @@ function setup({ notes, retired = [], owned = false }: Case) {
     getContractRecord,
   }
   return {
-    deps: { session, wallet: { pxe: {}, node: {} }, account, contractService } as never,
+    deps: {
+      session,
+      wallet: {
+        pxe: {},
+        node: {},
+        atAnchor: async (read: () => Promise<unknown>) => ({ value: await read(), anchorBlock: 0 }),
+      },
+      account,
+      contractService,
+    } as never,
     getContractRecord,
   }
 }

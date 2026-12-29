@@ -335,7 +335,6 @@ describe.each(SOURCES)('migration from $id', source => {
           label: 'destination',
           broadcaster: broadcaster.address.toString(),
           operationExecutor,
-          depositSubsidy: d.depositSubsidy,
         }),
       );
       relayer = await RelayerHarness.start({
@@ -397,7 +396,7 @@ describe.each(SOURCES)('migration from $id', source => {
     await dest.advanceAndProveEpoch();
     const key = generatePrivateKey();
     await dest.context.cheatCodes.eth.setBalance(EthAddress.fromString(privateKeyToAccount(key).address), 10n ** 18n);
-    const [{ portal, depositSubsidy }] = destinations.deployment.portals;
+    const [{ portal }] = destinations.deployment.portals;
     return RelayerHarness.start({
       rollupSetup: dest,
       tempDirPrefix: `oxide-migration-record-${source.id}-`,
@@ -407,7 +406,6 @@ describe.each(SOURCES)('migration from $id', source => {
         label: 'destination',
         broadcaster: destinations.deployment.broadcaster.address.toString(),
         operationExecutor,
-        depositSubsidy,
       }),
       config: {
         ...relayerConfig(),

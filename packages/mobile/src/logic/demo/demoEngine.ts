@@ -8,6 +8,9 @@ import type {
   EngineReply,
   EngineRequests,
   PaymentRunningStep,
+  StoreName,
+  WithdrawNetwork,
+  WithdrawSpeedOffer,
 } from "@obsidion/mobile-engine/protocol"
 import type {
   EngineClient,
@@ -17,9 +20,10 @@ import type {
   WalletAccount,
   WalletState,
 } from "../engineClient/engineClient.ts"
+import { openRequestLink } from "../activity/activity.ts"
 import type { EnginePayment } from "../payment/payment.ts"
 import { createReports } from "../report/report.ts"
-import { shortAddress } from "../withdraw/withdraw.ts"
+import { networkCoin, shortAddress } from "../withdraw/withdraw.ts"
 import { copy } from "./demo.copy.ts"
 import { demoTag, readDemoScan } from "./demoScan.ts"
 import {
@@ -37,6 +41,27 @@ import {
   recentTags,
   titleOf,
 } from "./demoState.ts"
+
+/** The chains the demo's withdrawals land on beside Ethereum. */
+const DEMO_NETWORKS: WithdrawNetwork[] = [
+  {
+    chainId: 8453,
+    name: "Base",
+    coins: [
+      { symbol: "USDC", label: "USDC" },
+      { symbol: "USDT", label: "USDT" },
+    ],
+  },
+  {
+    chainId: 42161,
+    name: "Arbitrum",
+    coins: [
+      { symbol: "USDC", label: "USDC" },
+      { symbol: "USDT", label: "USDT0" },
+    ],
+  },
+  { chainId: 9745, name: "Plasma", coins: [{ symbol: "USDT", label: "USDT0" }] },
+]
 
 /**
  * The steps a demo payment runs, each on a timer. Its passkey step is a simulated approval: no
@@ -85,8 +110,32 @@ const BLOCK = 1_024
 
 /** A withdrawal's fee in the demo: $0.05. */
 const DEMO_WITHDRAW_FEE = BigInt("50000000000000000")
+/** A fast withdrawal's prover tip in the demo: $0.50. */
+const DEMO_FASTER_TIP = BigInt("500000000000000000")
+const DEMO_FASTER_OFFER: WithdrawSpeedOffer = {
+  loading: false,
+  standardEtaSeconds: 2_400,
+  faster: {
+    proverTip: DEMO_FASTER_TIP.toString(),
+    etaSeconds: 180,
+    settled: false,
+  },
+}
+const DEMO_FASTER_STORE: EngineStore<WithdrawSpeedOffer> = {
+  get: () => DEMO_FASTER_OFFER,
+  subscribe: () => () => {},
+}
+const EMPTY_STORE: EngineStore<undefined> = {
+  get: () => undefined,
+  subscribe: () => () => {},
+}
 /** From the balance's decimals to USDC's and USDT's six. Built from text, as `**` can't be. */
 const TO_SIX_DECIMALS = BigInt(`1${"0".repeat(DECIMALS - 6)}`)
+/** What another chain's bridge takes in the demo: $1. */
+const DEMO_BRIDGE_FEE = BigInt("1000000000000000000")
+const CENT = BigInt("10000000000000000")
+/** A fast tip as the app sends it: absent or unreadable is none. */
+const demoTip = (tip?: string) => (tip && /^\d+$/.test(tip) ? BigInt(tip) : 0n)
 
 /** What the demo refuses: a sign-in, a sign-out and a passkey, which would reach a real account. */
 export const REFUSED: EngineFailure = {
@@ -230,8 +279,8 @@ export function createDemoEngineClient(
   const pay = async (
     kind: BusyWork,
     { amount, note, requestId }: { amount: string; note?: string; requestId?: string },
-    /** Whom it pays: a tag, a withdrawal's address, or nobody for a paylink. */
-    to: { tag?: string; address?: string },
+    /** Whom it pays: a tag, a withdrawal's address and chain, or nobody for a paylink. */
+    to: { tag?: string; address?: string; chainId?: number },
     listed: (at: number, id: number) => ActivityItem,
     /** A paylink's link, which the payment carries from its start, as the page's does. */
     link?: (id: number) => string,
@@ -283,6 +332,7 @@ export function createDemoEngineClient(
     blockNumber: async () => BLOCK,
     signIn: async () => refused(),
     reopen: async () => refused(),
+    phoneKeySignIn: async () => refused(),
     signInAction: async () => refused(),
     signOut: async () => refused(),
     createPasskey: async () => refused(),
@@ -290,6 +340,7 @@ export function createDemoEngineClient(
     signUp: async () => refused(),
     signUpTag: async () => refused(),
     checkTag: async () => refused(),
+    signUpAction: async () => refused(),
     signUpOffered: async () => null,
     async findTag({ tag: typed }) {
       const tag = demoTag(typed) ?? refuse("name.invalid", `"${typed}" is not a name`)
@@ -340,37 +391,73 @@ export function createDemoEngineClient(
       )
       return { txHash, url: demoLink("paylink", id) }
     },
-    // The demo has sent nowhere before, so every address is a first.
-    quoteWithdrawal: async () => ({
-      valid: true,
-      fee: DEMO_WITHDRAW_FEE.toString(),
-      firstTime: true,
-      coins: ["DAI", "USDC", "USDT"],
-    }),
-    // A dollar for a dollar, less the fee, in USDC's and USDT's six decimals.
-    quoteWithdrawalArrival: async ({ amount }) => {
-      const left = (atomicOf(amount) ?? 0n) - DEMO_WITHDRAW_FEE
-      return left > 0n ? { atomic: String(left / TO_SIX_DECIMALS), decimals: 6 } : null
+    withdrawOpened: async () => null,
+    // The demo has sent nowhere before, so every address is a first. Another chain's bridge takes
+    // a flat dollar and any fast tip, and lands the rest in the coin picked, else the chain's
+    // first, of six decimals.
+    async quoteWithdrawal({ chainId, amount, coin, proverTip }) {
+      if (chainId === undefined) {
+        return {
+          valid: true,
+          fee: DEMO_WITHDRAW_FEE.toString(),
+          firstTime: true,
+          coins: ["DAI", "USDC", "USDT"],
+        }
+      }
+      // The withdrawal's own fee is the one Ethereum's takes; the bridge's dollar is on top.
+      const known = { valid: true as const, firstTime: true, ownFee: DEMO_WITHDRAW_FEE.toString() }
+      if (!amount) return known
+      const network = DEMO_NETWORKS.find((n) => n.chainId === chainId)
+      const symbol = (network && networkCoin(network, coin)?.label) ?? "USDC"
+      const taken = DEMO_BRIDGE_FEE + demoTip(proverTip)
+      const atomic = atomicOf(amount) ?? 0n
+      // The least is a cent over what the bridge takes.
+      if (atomic <= taken) return { ...known, minimum: String(taken + CENT) }
+      return {
+        ...known,
+        fee: taken.toString(),
+        lands: { atomic: String((atomic - taken) / TO_SIX_DECIMALS), decimals: 6, symbol },
+      }
     },
-    async withdraw({ amount, address }) {
-      const { txHash } = await pay("withdraw", { amount }, { address }, (ts, id) => ({
-        id: `demo-withdrawal-${id}`,
-        ts,
-        direction: "out",
-        pending: false,
-        title:
-          account().contacts.l1Wallets.find((w) => same(w.address, address))?.name ??
-          shortAddress(address),
-        amount: figureOf(amount, "-"),
-        kind: "withdrawal",
-        state: "success",
-        address,
-      }))
-      // The last used first, as the page lists them.
-      setL1Wallets((l1Wallets) => [
-        l1Wallets.find((w) => same(w.address, address)) ?? { address },
-        ...l1Wallets.filter((w) => !same(w.address, address)),
-      ])
+    withdrawNetworks: async () => DEMO_NETWORKS,
+    // A dollar for a dollar, less the fee and any fast tip, in USDC's and USDT's six decimals.
+    quoteWithdrawalArrival: async ({ amount, proverTip }) => {
+      const fee = DEMO_WITHDRAW_FEE + demoTip(proverTip)
+      const left = (atomicOf(amount) ?? 0n) - fee
+      return left > 0n
+        ? { atomic: String(left / TO_SIX_DECIMALS), decimals: 6, fee: fee.toString() }
+        : null
+    },
+    async withdraw({ amount, address, chainId, coin }) {
+      const bridged = DEMO_NETWORKS.find((n) => n.chainId === chainId)
+      const network = bridged?.name
+      const { txHash } = await pay(
+        "withdraw",
+        { amount },
+        { address, ...(chainId !== undefined && { chainId }) },
+        (ts, id) => ({
+          id: `demo-withdrawal-${id}`,
+          ts,
+          direction: "out",
+          pending: false,
+          title:
+            (!network &&
+              account().contacts.l1Wallets.find((w) => same(w.address, address))?.name) ||
+            shortAddress(address),
+          amount: figureOf(amount, "-"),
+          kind: "withdrawal",
+          state: "success",
+          address,
+          ...(network && { network }),
+          coin: bridged ? networkCoin(bridged, coin)?.label ?? "USDC" : coin ?? "DAI",
+        }),
+      )
+      // The last used first, as the page lists them, and only on Ethereum.
+      if (!network)
+        setL1Wallets((l1Wallets) => [
+          l1Wallets.find((w) => same(w.address, address)) ?? { address },
+          ...l1Wallets.filter((w) => !same(w.address, address)),
+        ])
       return { txHash }
     },
     createRequestLink: async () => {
@@ -428,7 +515,8 @@ export function createDemoEngineClient(
       return done
     },
     async cancelRequest({ id }) {
-      const done = changeAsk(id, false, () => undefined)
+      const link = account().activity.items.some((item) => item.id === id && openRequestLink(item))
+      const done = changeAsk(id, false, () => undefined) || link
       setAccount((current) => ({
         ...current,
         activity: {
@@ -538,6 +626,12 @@ export function createDemoEngineClient(
       })
       return null
     },
+    // The demo account's passkey syncs, with no second key.
+    accountProtection: async () => ({ passkey: { securityKey: false, deviceBound: false } }),
+    // The demo adds no key: its account isn't on a chain.
+    keyAdd: async () => refused(),
+    keyAddCreate: async () => refused(),
+    keyAddSign: async () => refused(),
     depositTokens: async () => DEMO_TOKENS,
     depositAddress: async () => ({
       address: `0x${"de70".repeat(10)}`,
@@ -568,6 +662,10 @@ export function createDemoEngineClient(
     sendReport: async () => true,
     reportPageLoss: async () => true,
     failureTrace: async () => "",
+    reportPasskeyUnverified: async () => true,
+    reportCrash: async () => true,
+    // The demo's wallet never fails to boot.
+    retryBoot: async () => null,
   }
 
   async function answer<M extends EngineMethod>(
@@ -590,17 +688,25 @@ export function createDemoEngineClient(
     },
     getRemembered: () => NONE_REMEMBERED,
     forgetRemembered: () => undefined,
+    securityKeyPasskeys: () => [],
     rememberRegistered: () => undefined,
     start: () => Promise.resolve(),
     request: answer,
     requestSigned: (method, params) => answer(method, params),
     requestCreating: async () => ({ ok: false, failure: REFUSED }),
+    requestPhoneKey: async () => ({ ok: false, failure: REFUSED }),
+    phoneKeyAvailable: () => false,
+    requestBackupPasskey: async () => ({ ok: false, failure: REFUSED }),
+    backupPasskeyPlaces: () => [],
     passkeyDomain: undefined,
-    // ponytail: the demo serves no Store: its screens read WalletState and `payment`.
-    store: () => ({ get: () => undefined, subscribe: () => () => {} }),
+    // ponytail: the demo serves only `fasterOffer` as a Store; its other screens read WalletState and `payment`.
+    store: ((name: StoreName) =>
+      name === "fasterOffer" ? DEMO_FASTER_STORE : EMPTY_STORE) as EngineClient["store"],
     payment: paymentStore,
     reports: createReports((params) => answer("sendReport", params)),
     signInWithPasskey: async () => ({ ok: false, failure: REFUSED }),
+    phoneKeySignIns: async () => [],
+    signInWithPhoneKey: async () => ({ ok: false, failure: REFUSED }),
     // The demo's sample wallet opens without one, and Settings shows the phone's own switch.
     keepsAccount: () => false,
     unlockMethod,

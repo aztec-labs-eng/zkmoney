@@ -1,0 +1,201 @@
+import type { ReactNode } from "react"
+import { Shimmer, SkeletonBlock } from "./Effects"
+import { Icon } from "./Icon"
+import { TileBadge } from "./TileBadge"
+import type { TransactionRowAction } from "./ActivityListRow"
+
+/**
+ * A row's amount: "in" green, "out" primary, "muted" while in progress, "failed" struck through,
+ * "words" smaller and secondary for a figure that is words, as "Any amount".
+ */
+export type ActivityAmountTone = "in" | "out" | "muted" | "failed" | "words"
+
+export interface ActivityFeedRowProps {
+  title: string
+  /** The time, or what the row is doing instead, such as "Sending…" or "Failed · 09:12". */
+  subtitle: string
+  /** Signed, such as "-$45.00". */
+  amount: string
+  amountTone?: ActivityAmountTone
+  /** A smaller secondary line under the amount, such as its worth in dollars. */
+  amountDetail?: string
+  /** Glyph on a neutral 40px tile. */
+  icon?: string
+  /** In place of the glyph tile, such as a vault's coin or a chain's mark, 40px. */
+  leading?: ReactNode
+  /** A small mark on the tile's corner; "waiting" is a clock, for a row that waits on the user. */
+  badge?: "progress" | "failed" | "waiting" | "recovery"
+  /** The badge for screen readers, such as "In progress". */
+  badgeLabel?: string
+  /** Buttons under the row, for a row that needs the user, such as Recover. */
+  actions?: readonly TransactionRowAction[]
+  /**
+   * Buttons just before the amount, in place of `actions` where the row has room, so every row's
+   * amount lines up at the end, as Paper p-D-0 23EU-4 draws Cancel link and Copy link.
+   */
+  trailingActions?: readonly TransactionRowAction[]
+  onClick?: () => void
+  ariaLabel?: string
+  testId?: string
+  /**
+   * The row is going: dimmed with no buttons and no tap, it folds away toward its middle in 0.35s,
+   * `later` after 1.5s, as a request just cancelled, or `now`. `held` keeps it dimmed, as a split
+   * while its cancel publishes. The list drops it once it has folded.
+   */
+  leaving?: "later" | "now" | "held"
+}
+
+function ActionButton({ action }: { action: TransactionRowAction }) {
+  return (
+    <button
+      type="button"
+      className={[
+        "zkm-btn-reset zkm-pressable zkm-hover zkm-activity-action",
+        action.actionStyle === "gradient" ? "zkm-gradient-button" : "zkm-activity-action--neutral",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      disabled={action.isLoading || action.isDisabled}
+      aria-busy={action.isLoading || undefined}
+      onClick={action.onClick}
+    >
+      {action.icon && <Icon name={action.icon} size={16} />}
+      {action.title}
+    </button>
+  )
+}
+
+/** One entry of the activity feed: a tile, what happened over when, and the amount. */
+export function ActivityFeedRow({
+  title,
+  subtitle,
+  amount,
+  amountTone = "out",
+  amountDetail,
+  icon,
+  leading,
+  badge,
+  badgeLabel,
+  actions = [],
+  trailingActions = [],
+  onClick: click,
+  ariaLabel,
+  testId,
+  leaving,
+}: ActivityFeedRowProps) {
+  const onClick = leaving ? undefined : click
+  const pills = leaving ? [] : trailingActions
+  const below = leaving ? [] : actions
+  const lead = (
+    <>
+      <span className="zkm-feed-row__tile-wrap">
+        {leading ?? (
+          <span className="zkm-feed-row__tile">{icon && <Icon name={icon} size={20} />}</span>
+        )}
+        {badge && <TileBadge state={badge} label={badgeLabel} />}
+      </span>
+      <span className="zkm-feed-row__text">
+        <span className="zkm-feed-row__title">{title}</span>
+        <span className="zkm-feed-row__subtitle">{subtitle}</span>
+      </span>
+    </>
+  )
+  const amountText = (
+    <span className={`zkm-feed-row__amount zkm-feed-row__amount--${amountTone}`}>{amount}</span>
+  )
+  const figure =
+    amountDetail === undefined ? (
+      amountText
+    ) : (
+      <span className="zkm-feed-row__figure">
+        {amountText}
+        <span className="zkm-feed-row__amount-detail">{amountDetail}</span>
+      </span>
+    )
+  const main = (body: ReactNode) =>
+    onClick ? (
+      <button
+        type="button"
+        className="zkm-btn-reset zkm-pressable zkm-feed-row__main"
+        aria-label={ariaLabel}
+        onClick={onClick}
+      >
+        {body}
+      </button>
+    ) : (
+      <div className="zkm-feed-row__main">{body}</div>
+    )
+  return (
+    <div
+      className={
+        leaving
+          ? `zkm-feed-row zkm-feed-row--leaving zkm-feed-row--leaving-${leaving}`
+          : "zkm-feed-row"
+      }
+      data-testid={testId}
+    >
+      {pills.length > 0 ? (
+        <div className="zkm-feed-row__line">
+          {main(lead)}
+          <span className="zkm-feed-row__pills">
+            {pills.map((a) => (
+              <ActionButton key={a.title} action={a} />
+            ))}
+          </span>
+          {figure}
+        </div>
+      ) : (
+        main(
+          <>
+            {lead}
+            {figure}
+          </>,
+        )
+      )}
+      {below.length > 0 && (
+        <div className="zkm-activity-row__actions">
+          {below.map((a) => (
+            <ActionButton key={a.title} action={a} />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * The feed while it loads: a date label over `rows` placeholders the size of an
+ * `ActivityFeedRow`, spaced as loaded rows are, so nothing moves when the feed arrives. `label`
+ * false drops the date label, for a short list that is not grouped by day.
+ */
+export function ActivityFeedSkeleton({
+  rows = 5,
+  label = true,
+}: {
+  rows?: number
+  label?: boolean
+}) {
+  return (
+    <Shimmer className="zkm-feed-skeleton">
+      {label && (
+        <div className="zkm-section-header zkm-section-header--muted">
+          <SkeletonBlock width={48} height={17} />
+        </div>
+      )}
+      <div className="zkm-row-group">
+        {Array.from({ length: rows }, (_, i) => (
+          <div key={i} className="zkm-feed-row">
+            <div className="zkm-feed-row__main">
+              <SkeletonBlock width={40} height={40} radius={20} />
+              <span className="zkm-feed-row__text">
+                <SkeletonBlock width={140} height={14} />
+                <SkeletonBlock width={80} height={11} />
+              </span>
+              <SkeletonBlock width={64} height={14} />
+            </div>
+          </div>
+        ))}
+      </div>
+    </Shimmer>
+  )
+}

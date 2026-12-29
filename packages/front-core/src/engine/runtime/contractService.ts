@@ -86,7 +86,8 @@ export function manifestGate(
       throw new WalletError(
         "config.invalid",
         "Mainnet oxide manifest is incompatible (wrong schema or missing required field). " +
-          `Refusing to boot against empty registry rows: ${refused.message}`,
+          "Refusing to boot against empty registry rows.",
+        { cause: refused },
       )
     return true
   })

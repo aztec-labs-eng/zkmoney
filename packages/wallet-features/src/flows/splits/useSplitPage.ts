@@ -36,6 +36,7 @@ export function useSplitPage(
         deposits: feed.deposits.records,
         rows: feed.rows.records,
         methods,
+        operations: feed.operations.records,
       }),
     [record, feed, methods],
   )

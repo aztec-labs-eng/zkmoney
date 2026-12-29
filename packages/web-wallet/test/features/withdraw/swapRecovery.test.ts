@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore, closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
-import { pad, toHex, type Address, type Hex } from "viem"
+import { ExecutionRevertedError, pad, toHex, type Address, type Hex } from "viem"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 import { WalletError } from "@obsidion/core/errors"
 
@@ -23,6 +23,10 @@ const HASH = `0x${"ab".repeat(32)}` as Hex
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const NONCE = `0x${"77".repeat(32)}` as Hex
 const RELAYER_TIP = 5n * 10n ** 18n
+/** What the escrow holds, and what its sent run or recovery logs. */
+const HELD = 210n * 10n ** 18n
+const LOGGED = { txHash: HASH, blockNumber: 210n, logIndex: 0 }
+const RECOVERED = { ...LOGGED, target: RECIPIENT, token: TOKEN, amount: HELD }
 const CHAIN_NOW = 1_700_000_000n
 const SECRET = { toString: () => `0x${"11".repeat(32)}` }
 const PASSKEY_KEY = { qx: `0x${"01".repeat(32)}` as Hex, qy: `0x${"02".repeat(32)}` as Hex }
@@ -52,6 +56,9 @@ const h = vi.hoisted(() => ({
   connected: { current: "" as string },
   sendTransaction: vi.fn(),
   bridgeActive: { current: false },
+  executedLog: vi.fn(),
+  releaseIn: vi.fn(),
+  finalizationPortal: { current: undefined as unknown },
 }))
 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
@@ -59,10 +66,24 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   L1SwapEscrowReader: class {
     constructor(public client: unknown, public config: unknown) {}
     async tokenBalance() {
-      return RELAYER_TIP
+      return HELD
     }
     async isDeployed() {
       return true
+    }
+    async executedLog(...args: unknown[]) {
+      return h.executedLog(...args)
+    }
+    async logsIn() {
+      return { executed: LOGGED, recovered: RECOVERED }
+    }
+  },
+  L1WithdrawalFinalizationReader: class {
+    constructor(_client: unknown, config: { portal: unknown }) {
+      h.finalizationPortal.current = config.portal
+    }
+    async releaseIn(...args: unknown[]) {
+      return h.releaseIn(...args)
     }
   },
   decodePaylinkInline: () => ({ secret: SECRET }),
@@ -87,8 +108,14 @@ const { activeNamespace, switchSession } = await import("../../../src/session/se
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 type Session = import("@obsidion/front-core").Session
 afterEach(closeTestSession)
-const { executeSwapWithdrawal, recoverStablecoinPayout, recoverSwapWithdrawal, SWAP_EXIT_RAILS } =
-  await import("@obsidion/wallet-features/flows/withdraw/swapRecovery")
+const {
+  executeSwapWithdrawal,
+  executorReleaseRuns,
+  recoverExecutorWithdrawal,
+  recoverStablecoinPayout,
+  recoverSwapWithdrawal,
+  SWAP_EXIT_RAILS,
+} = await import("@obsidion/wallet-features/flows/withdraw/swapRecovery")
 const {
   SWAP_ESCROW_RECOVERY_DEADLINE_S,
   SWAP_STUCK_THRESHOLD_MS,
@@ -96,7 +123,12 @@ const {
   runSwapEscrowExecute: runExecuteForReal,
   runSwapEscrowRecovery: runRecoveryForReal,
 } = await import("@obsidion/front-core")
-const { planSwapOnWithdraw } = await import("@obsidion/sdk")
+const { predictSwapEscrow, swapRouteForOutput } = await import("@obsidion/sdk")
+const { encodeMultiStepPayload } = await import("@obsidion/l1-contracts/multi_step/index.js")
+const { deriveRecoveryCommitment } = await import(
+  "@obsidion/l1-contracts/sipa_recovery_commitment.js"
+)
+const { EthAddress } = await import("@aztec-labs/foundation/eth-address")
 
 /** The front-core runners the exits call, as the suite's fakes. */
 const RAILS = {
@@ -122,21 +154,27 @@ function fakeL1(page: Session["page"]) {
   )
 }
 
-/** The escrow a burn by `account`, salted from `secret`, commits to. */
-const planFor = (account: Address, secret = SECRET) =>
-  planSwapOnWithdraw({
-    swapEscrowFactoryV2: FACTORY,
-    output: "USDC",
-    l1Recipient: RECIPIENT,
-    recovery: { account, salt: deriveSwapEscrowRecoverySalt(secret, NONCE) },
-    amount: 210n * 10n ** 18n,
-    withdrawalFee: 0n,
-    withdrawalRelayerTip: 0n,
-    proverTip: 0n,
-    relayerTip: RELAYER_TIP,
-    nonce: NONCE,
+/** The escrow a burn by `account` funded, and the recovery it commits to. */
+const escrowFor = (account: Address) => {
+  const recoveryCommitment = deriveRecoveryCommitment(
+    deriveSwapEscrowRecoverySalt(SECRET, NONCE),
+    EthAddress.fromString(account),
+  ).toString() as Hex
+  const escrow = predictSwapEscrow(FACTORY, {
+    layout: "v2",
+    args: {
+      route: swapRouteForOutput("USDC"),
+      recipient: RECIPIENT,
+      daiForGas: 0n,
+      minEthForGas: 0n,
+      recoveryCommitment,
+      relayerTip: RELAYER_TIP,
+      nonce: NONCE,
+    },
   })
-const PLAN = planFor(ACCOUNT)
+  return { escrow, recoveryCommitment }
+}
+const ACCOUNT_ESCROW = escrowFor(ACCOUNT)
 
 const NOW = 1_700_000_000_000
 
@@ -152,18 +190,18 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
   phaseEnteredAt: NOW - SWAP_STUCK_THRESHOLD_MS,
   l2TxHash: L2_TX,
   swapOutput: "USDC",
-  swapEscrow: PLAN.escrow,
+  swapEscrow: ACCOUNT_ESCROW.escrow,
   swapEscrowFactory: FACTORY,
   swapEscrowLayout: "v2",
   swapNonce: NONCE,
-  swapRecoveryCommitment: PLAN.escrowArgs.recoveryCommitment,
+  swapRecoveryCommitment: ACCOUNT_ESCROW.recoveryCommitment,
   swapRelayerTip: RELAYER_TIP.toString(),
   ...patch,
 })
 
 beforeEach(async () => {
   h.runSwapEscrowExecute.mockReset().mockResolvedValue(HASH)
-  h.runSwapEscrowRecovery.mockReset().mockResolvedValue(HASH)
+  h.runSwapEscrowRecovery.mockReset().mockResolvedValue(RECOVERED)
   h.injectedWalletChannel.mockReset().mockResolvedValue({
     target: WALLET,
     kind: "injected",
@@ -179,6 +217,9 @@ beforeEach(async () => {
   h.signMessage.mockReset().mockResolvedValue(`0x${"05".repeat(65)}`)
   h.connected.current = RECIPIENT
   h.sendTransaction.mockReset().mockResolvedValue(HASH)
+  h.executedLog.mockReset().mockResolvedValue(undefined)
+  h.releaseIn.mockReset().mockResolvedValue(undefined)
+  h.finalizationPortal.current = undefined
   session = switchSession(
     activeNamespace(testCore().device),
     pageSessionDeps(testPage(fakeAuth(), { l1ChainId: 11155111, features: {} } as never, PRIMED)),
@@ -218,19 +259,41 @@ describe("executeSwapWithdrawal", () => {
 describe("recoverSwapWithdrawal", () => {
   it("opens the escrow's commitment and signs with the account's installed passkey", async () => {
     h.runSwapEscrowRecovery.mockImplementation(runRecoveryForReal)
-    await expect(recoverSwapWithdrawal(record(), { session, from: WALLET }, RAILS)).resolves.toBe(
-      HASH,
-    )
+    await expect(
+      recoverSwapWithdrawal(record(), { session, from: WALLET }, RAILS),
+    ).resolves.toMatchObject({ txHash: HASH, amount: HELD })
     expect(h.oxideAccountPasskey).toHaveBeenCalledWith(h.provider)
     expect(h.readAuthKeys).toHaveBeenCalledWith(ACCOUNT, 64)
     expect(h.sign).toHaveBeenCalledOnce()
-    expect(h.sendTransaction).toHaveBeenCalledWith(PLAN.escrow, expect.stringMatching(/^0x/))
+    expect(h.sendTransaction).toHaveBeenCalledWith(
+      ACCOUNT_ESCROW.escrow,
+      expect.stringMatching(/^0x/),
+    )
     const deadline = pad(toHex(CHAIN_NOW + SWAP_ESCROW_RECOVERY_DEADLINE_S)).slice(2)
     expect(h.sendTransaction.mock.calls[0]![1]).toContain(deadline)
     expect(await session.withdrawals.get(L2_TX)).toMatchObject({
       phase: "recovered",
       recoveryTarget: RECIPIENT,
     })
+  })
+
+  it("reads where the release logged on the portal the withdrawal burned on, and refuses an escrow that ran after it", async () => {
+    // The relayer ran the escrow moments ago, before the tracker kept the release's place.
+    const portal = `0x${"90".repeat(20)}` as Address
+    const l1TxHash = `0x${"7e".repeat(32)}` as Hex
+    const withdrawalId = `0x${"1d".repeat(32)}` as Hex
+    const release = { blockNumber: 200n, logIndex: 4 }
+    h.runSwapEscrowRecovery.mockImplementation(runRecoveryForReal)
+    h.releaseIn.mockResolvedValue(release)
+    h.executedLog.mockImplementation(async (_f, _e, after) => (after ? LOGGED : undefined))
+    const ran = record({ l1TxHash, withdrawalId, deployment: { portal, l2Token: "0x01" } })
+    await expect(
+      recoverSwapWithdrawal(ran, { session, from: WALLET }, RAILS),
+    ).rejects.toMatchObject({ code: "withdraw.escrowRan" })
+    expect(h.finalizationPortal.current).toBe(portal)
+    expect(h.releaseIn).toHaveBeenCalledWith(l1TxHash, withdrawalId)
+    expect(h.executedLog).toHaveBeenCalledWith(FACTORY, ACCOUNT_ESCROW.escrow, release)
+    expect(h.sendTransaction).not.toHaveBeenCalled()
   })
 
   it("refuses an account still on its bootstrap key before any transaction", async () => {
@@ -248,8 +311,8 @@ describe("recoverSwapWithdrawal", () => {
     // The visitor's escrow commits to the recipient, salted by the link secret.
     const visitor = () =>
       record({
-        swapEscrow: planFor(RECIPIENT).escrow,
-        swapRecoveryCommitment: planFor(RECIPIENT).escrowArgs.recoveryCommitment,
+        swapEscrow: escrowFor(RECIPIENT).escrow,
+        swapRecoveryCommitment: escrowFor(RECIPIENT).recoveryCommitment,
       })
 
     it("is signed by the connected recipient wallet, with no account or passkey", async () => {
@@ -264,7 +327,7 @@ describe("recoverSwapWithdrawal", () => {
           },
           RAILS,
         ),
-      ).resolves.toBe(HASH)
+      ).resolves.toMatchObject({ txHash: HASH })
       expect(h.signMessage).toHaveBeenCalledWith({
         account: RECIPIENT,
         message: { raw: expect.stringMatching(/^0x[0-9a-f]{64}$/) },
@@ -272,7 +335,7 @@ describe("recoverSwapWithdrawal", () => {
       expect(h.sessionSwapRecoverer).not.toHaveBeenCalled()
       expect(h.oxideAccountPasskey).not.toHaveBeenCalled()
       expect(h.sendTransaction).toHaveBeenCalledWith(
-        planFor(RECIPIENT).escrow,
+        escrowFor(RECIPIENT).escrow,
         expect.stringMatching(/^0x/),
       )
       expect(await session.withdrawals.get(L2_TX)).toMatchObject({
@@ -429,6 +492,93 @@ describe("recoverStablecoinPayout", () => {
       ).rejects.toMatchObject({ code: "withdraw.detailsUnstored" })
       expect(h.runStablecoinPayoutRecovery).not.toHaveBeenCalled()
       expect(h.signMessage).not.toHaveBeenCalled()
+    })
+  })
+})
+
+describe("recoverExecutorWithdrawal", () => {
+  const EXECUTOR = `0x${"e5".repeat(20)}` as Address
+  /** A withdrawal as ETH whose multi-step payload commits to the account, salted from its nonce. */
+  const release = {
+    content: {
+      executor: EXECUTOR,
+      userPayloadHash: `0x${"00".repeat(32)}`,
+      amount: 100n,
+      proverTip: 0n,
+      randomness: 7n,
+    },
+    userPayload: toHex(
+      encodeMultiStepPayload({
+        relayerTip: 0n,
+        recoveryCommitment: deriveRecoveryCommitment(
+          deriveSwapEscrowRecoverySalt(SECRET, NONCE),
+          EthAddress.fromString(ACCOUNT),
+        ).toString() as Hex,
+        remainderRecipient: RECIPIENT,
+        transfers: [],
+        steps: [],
+      }),
+    ),
+    relayerPayload: "0x",
+    epochNumber: 1n,
+    numCheckpointsInEpoch: 1n,
+    leafIndex: 0n,
+    path: [],
+    checkpointNumber: 2n,
+    withdrawalId: `0x${"1d".repeat(32)}`,
+    teeSignature: "0x",
+  }
+  const ethSwap = (): WithdrawalRecord =>
+    record({
+      phase: "finalizing_l1",
+      swapOutput: "ETH",
+      swapEscrow: undefined,
+      swapNonce: undefined,
+      swapRecoveryCommitment: undefined,
+      executorSwap: { executor: EXECUTOR, nonce: NONCE, minOut: "1", wethAdapter: EXECUTOR },
+      deployment: {
+        portal: `0x${"70".repeat(20)}`,
+        l2Token: `0x${"2b".repeat(32)}`,
+        executor: EXECUTOR,
+      },
+    })
+
+  /** A signed-in session whose burn's release builds as `release`. */
+  const executorSession = () => {
+    const s = openTestSession({
+      auth: fakeAuth() as never,
+      primed: PRIMED,
+      wallet: { node: {}, networkId: "0xnet" } as never,
+      account: { getAddress: () => ACCOUNT } as never,
+    })
+    fakeL1(s.page)
+    vi.spyOn(s.page.chain, "teeSignerOfToken").mockResolvedValue({} as never)
+    vi.spyOn(s.page.chain, "portalDomain").mockReturnValue({ read: async () => ({}) } as never)
+    h.buildBurnReleaseArgs.mockReset().mockResolvedValue(release)
+    return s
+  }
+
+  it("simulates the committed release on the burn's portal, and reads a revert as a route that can't run", async () => {
+    const s = executorSession()
+    const call = vi.fn().mockResolvedValue({ data: "0x" })
+    vi.spyOn(s.page.chain, "l1Client").mockReturnValue({ call } as never)
+    const services = { wallet: await s.wallet.ready(), account: await s.account!.ready() }
+    await expect(executorReleaseRuns(ethSwap(), s.page.chain, services)).resolves.toBe(true)
+    expect(call.mock.calls[0]![0]).toMatchObject({ to: ethSwap().deployment!.portal })
+    call.mockRejectedValue(new ExecutionRevertedError())
+    await expect(executorReleaseRuns(ethSwap(), s.page.chain, services)).resolves.toBe(false)
+  })
+
+  it("opens the payload's commitment with the account's swap salt for the record's nonce", async () => {
+    const s = executorSession()
+    await s.withdrawals.create({ ...ethSwap(), networkId: "0xnet" })
+    await expect(
+      recoverExecutorWithdrawal(ethSwap(), { session: s, from: WALLET }, RAILS),
+    ).resolves.toBe(HASH)
+    expect(h.sendTransaction).toHaveBeenCalledWith(EXECUTOR, expect.stringMatching(/^0x/))
+    expect(await s.withdrawals.get(L2_TX)).toMatchObject({
+      phase: "recovered",
+      recoveryTarget: RECIPIENT,
     })
   })
 })

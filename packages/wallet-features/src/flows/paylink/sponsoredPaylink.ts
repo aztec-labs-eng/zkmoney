@@ -1,5 +1,5 @@
-import { bestEffortSync, WalletError } from "@obsidion/core/errors"
-import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
+import { bestEffortSync, diagnosticText, WalletError } from "@obsidion/core/errors"
+import { readPaylinkSource } from "./paylinkSource"
 import { paylinkRowUrl, paylinkShareUrl } from "../shortLinks"
 /**
  * Web glue for ClaimFPC-sponsored direct paylinks, and for the refund of an email-locked link an
@@ -74,13 +74,14 @@ import {
   type PlatformTelemetry,
   type WalletPlatform,
   withdrawalAmounts,
-  withdrawalExecutorFee,
   withdrawalRecipients,
   type WithdrawalRecord,
   within,
   type Write,
   type PageChainCore,
   paylinkWindowRevert,
+  isPaylinkAlreadySpentRevert,
+  isPaylinkWindowRevert,
 } from "@obsidion/front-core/headless"
 import {
   buildPaylinkNoteView,
@@ -112,7 +113,6 @@ import {
   PAYLINK_MIN_CLAIM_WINDOW_SECONDS,
   SECONDS_IN_A_DAY,
   tokenDecimalsForNetwork,
-  WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { registrationOffer, signedSchedule } from "../../registration/registrationAsk"
@@ -128,17 +128,13 @@ import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
 import { runLinkBurn } from "./linkBurn"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import {
-  burnPayout,
-  currentDeployment,
-  payoutOptions,
+  burnSettlement,
+  type BurnSettlement,
   planPayoutLeg,
-  splitLeg,
-  stablecoinRecordFields,
+  legRecordFields,
   sessionSwapRecoverer,
   runBurn,
-  swapRecordFields,
   withdrawalFailure,
-  withdrawalOptions,
   type SwapCommit,
   type PlannedLeg,
   type WithdrawAuth,
@@ -293,7 +289,8 @@ export function hasPendingDeposits(device: PendingDepositsDevice): boolean {
 /**
  * Redeem funding deposits parked in wallet storage by the e2e funding helper
  * (STORE PARAMS): `store_deposit` is a free utility sim in this PXE;
- * the create tx then claims the deposit lazily.
+ * the create tx then claims the deposit lazily. A deposit that does not redeem stays parked, and
+ * the create stops: its link would have no funds.
  */
 export async function redeemPendingDeposits(
   session: Pick<PaylinkSession, "database" | "device">,
@@ -301,36 +298,39 @@ export async function redeemPendingDeposits(
 ): Promise<void> {
   const pending = readPendingDeposits(session.device.get())
   if (pending.length === 0) return
-  const token = await deps.tokenService.getTokenContract()
-  const user = deps.account.getAddress()
   const remaining: PendingDeposit[] = []
+  let failure: unknown
   for (const dep of pending) {
-    const redeemed = await bestEffort(
-      "paylink.depositUnredeemed",
-      (async () =>
-        token.methods.store_deposit!(
-          new Fr(BigInt(dep.leafIndex)),
-          BigInt(dep.amount),
-          AztecAddress.fromStringUnsafe(dep.recipient),
-          Fr.fromHexString(dep.messageSecret),
-        ).simulate({ from: user }))().then(
+    const redeemed = await deps.tokenService
+      .claimSweptDeposit({
+        inboxIndex: BigInt(dep.leafIndex),
+        amount: BigInt(dep.amount),
+        recipient: AztecAddress.fromStringUnsafe(dep.recipient),
+        sharedSecretSalt: Fr.fromHexString(dep.messageSecret),
+      })
+      .then(
         () => true,
         (e: unknown) => {
           // A deposit an earlier create already redeemed is done with.
-          if (/already|dedup/i.test(e instanceof Error ? e.message : String(e))) return true
-          throw e
+          if (/already|dedup/i.test(diagnosticText(e))) return true
+          failure ??= e
+          return false
         },
-      ),
-    )
+      )
     if (!redeemed) remaining.push(dep)
   }
   await session.database.write(async (w) => w.put(PENDING_DEPOSITS_KEY, JSON.stringify(remaining)))
+  if (failure !== undefined) {
+    throw new WalletError("paylink.depositUnredeemed", `${remaining.length} parked`, {
+      cause: failure,
+    })
+  }
 }
 
 /** The wallet token as a link's record, and its claim's or refund's row, show it. */
 async function linkToken(
   deps: ReadyPaylinkDeps<CreateLinkSession>,
-  amount: { atomic: bigint; human: number } | undefined,
+  amount: bigint | undefined,
 ): Promise<TokenInTxService> {
   const token = await deps.tokenService.fetchTokenInformation()
   return {
@@ -338,10 +338,7 @@ async function linkToken(
     name: token.name,
     address: token.address,
     logo: "",
-    amount: amount?.human ?? 0,
     decimals: token.decimals,
-    // Single USD-pegged asset; the activity feed multiplies amount × price.
-    price: 1,
     hasUnknownAmount: amount === undefined,
   }
 }
@@ -353,14 +350,14 @@ async function payout(
   deps: ReadyPaylinkDeps,
   kind: Payout["kind"],
   params: PaylinkParams,
-  amount: { atomic: bigint; human: number } | undefined,
+  amount: bigint | undefined,
 ): Promise<Payout> {
   return {
     kind,
     payload: {
       networkId: deps.wallet.networkId.toLowerCase(),
       token: await linkToken(deps, amount),
-      amountAtomic: String(amount?.atomic ?? 0n),
+      amountAtomic: String(amount ?? 0n),
       flavor: params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct",
       linkId: linkIdFor(params),
     },
@@ -373,7 +370,7 @@ async function startPayout(
   deps: ReadyPaylinkDeps,
   kind: Payout["kind"],
   params: PaylinkParams,
-  amount: { atomic: bigint; human: number } | undefined,
+  amount: bigint | undefined,
 ): Promise<void> {
   await op.transfer(await payout(deps, kind, params, amount))
 }
@@ -557,6 +554,15 @@ export async function paylinkFailure(
   if (inFlight) return new TxInFlightError(inFlight, error)
   await dropCancelledLink(stores, operationId, error)
   return error
+}
+
+/**
+ * A claim send's failure, converted at the send: a refusal by the escrow's time gate is its window
+ * code, with the refusal as its cause. Any other failure stays as it is.
+ */
+function claimWindowFailure(error: unknown): unknown {
+  const code = claimWindowRevertCode(paylinkWindowRevert(error))
+  return code ? new WalletError(code, undefined, { cause: error }) : error
 }
 
 /**
@@ -801,7 +807,7 @@ async function createSponsoredLinkFlow(
   const { network } = input.session.page.config
   const { links } = input.session.page.platform
   const decimals = tokenDecimalsForNetwork(network)
-  const { atomic: amount, human } = parseEscrowAmount(amountDisplay, decimals)
+  const { atomic: amount } = parseEscrowAmount(amountDisplay, decimals)
   const stores = deps.session
   const sponsorRead = deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
   const [sponsor, voucherRail, masterSecret, chainSeconds, token] = await Promise.all([
@@ -814,7 +820,7 @@ async function createSponsoredLinkFlow(
     // The windows start at this read, before the passkey ceremony: a slow approval and proving
     // both shorten the grace period the creator is promised.
     latestChainSeconds(deps.wallet.node),
-    linkToken(deps, { atomic: amount, human }),
+    linkToken(deps, amount),
     // The sponsor read syncs the PXE. Before that sync, `store_deposit` can miss a parked deposit,
     // and the create then has no funds behind it.
     sponsorRead.then(() => redeemPendingDeposits(deps.session, deps)),
@@ -1011,13 +1017,7 @@ async function claimSponsoredLinkFlow(
   const decimals = tokenDecimalsForNetwork(input.session.page.config.network)
   op.describe(linkSummary(note && formatUnits(note.amount, decimals)))
   const { operationId } = op
-  await startPayout(
-    op,
-    deps,
-    "paylink-claim",
-    params,
-    note && { atomic: note.amount, human: Number(formatUnits(note.amount, decimals)) },
-  )
+  await startPayout(op, deps, "paylink-claim", params, note?.amount)
   const { sponsor, voucherRail } = await prepare(
     claimRail(deps, params, Boolean(opts?.fundRegistration)),
   )
@@ -1098,10 +1098,7 @@ async function claimSponsoredLinkFlow(
   } catch (e) {
     if (e instanceof TxInFlightError) throw e
     const failure = await paylinkFailure(stores, operationId, e, submission, deps.wallet.node)
-    const windowCode = failure === e && claimWindowRevertCode(paylinkWindowRevert(e))
-    throw windowCode
-      ? new WalletError(windowCode, e instanceof Error ? e.message : String(e), { cause: e })
-      : failure
+    throw failure === e ? claimWindowFailure(e) : failure
   } finally {
     submission.stop()
   }
@@ -1123,6 +1120,8 @@ export interface RegistrationSlice {
   returned: bigint
   /** How the burn settles; its finalization request rides the claim batch. */
   withdrawal: WithdrawalOptions
+  /** The deployment the burn pays, as its record names it. */
+  deployment: BurnSettlement["deployment"]
   /** The registration whose address is not published yet: the claim publishes it. */
   unpublished?: PendingRegistrationRecord
 }
@@ -1226,18 +1225,17 @@ export async function registrationSlice(
   }
   const tuple = await deps.session.page.chain.oxideTuple.read()
   const unpriced = (what: string, err: unknown) =>
-    new WalletError(
-      "registration.fundingRefused",
-      `the portal's ${what} could not be read: ${err instanceof Error ? err.message : String(err)}`,
-      { cause: err },
-    )
+    new WalletError("registration.fundingRefused", `the portal's ${what} could not be read`, {
+      cause: err,
+    })
   const proverTip = committedProverTip(terms)
-  let withdrawalFee: bigint
+  let settlement: BurnSettlement
   try {
-    withdrawalFee = await withdrawalExecutorFee(deps.session.page.chain, tuple, "stablecoin")
+    settlement = await burnSettlement(deps.session.page.chain, tuple, record.sipaAddress as Address)
   } catch (err) {
-    throw unpriced("withdrawal fee", err)
+    throw unpriced("withdrawal terms", err)
   }
+  const { withdrawal, withdrawalFee, relayerTip, deployment } = settlement
   const coverage = goldenTicketCoverage(noteAmount, schedule, proverTip, withdrawalFee)
   if (!coverage.covers) {
     throw new WalletError(
@@ -1245,18 +1243,13 @@ export async function registrationSlice(
       `the link holds ${noteAmount} and the registration burns ${coverage.burn}`,
     )
   }
-  let withdrawal: WithdrawalOptions
-  try {
-    withdrawal = payoutOptions(deps.session.page.chain.l1Client(), tuple)
-  } catch (err) {
-    throw unpriced("withdrawal state", err)
-  }
   return {
     l1Recipient: EthAddress.fromString(record.sipaAddress),
     amount: coverage.burn,
     withdrawalFee,
-    relayerTip: WITHDRAW_RELAYER_TIP,
+    relayerTip,
     proverTip,
+    deployment,
     target: coverage.sipaTarget,
     returned: coverage.returned,
     withdrawal,
@@ -1314,9 +1307,7 @@ async function registrationPublish(
   } catch (err) {
     throw new WalletError(
       "registration.fundingUnpublished",
-      `the registration's deposit address cannot be published yet: ${
-        err instanceof Error ? err.message : String(err)
-      }`,
+      "the registration's deposit address cannot be published yet",
       { cause: err },
     )
   }
@@ -1334,7 +1325,9 @@ async function registrationPublish(
     session: deps.session,
   }
   await cacheFreshClaim(sender, built.payload)
-  const calls = batched ? await registrationBroadcastCalls(sender, built.payload) : undefined
+  const calls = batched
+    ? (await registrationBroadcastCalls(sender, built.payload)).calls
+    : undefined
   await own.replace()
   return {
     calls,
@@ -1395,7 +1388,6 @@ async function seedRegistrationBurn(
   const store = deps.session.withdrawals
   await store.ready
   const token = await deps.tokenService.fetchTokenInformation()
-  const tuple = await deps.session.page.chain.oxideTuple.read()
   const localId = newWithdrawalLocalId(deps.session.page.now())
   const startTime = deps.session.page.now()
   await store.create({
@@ -1418,7 +1410,7 @@ async function seedRegistrationBurn(
     tokenDecimals: token.decimals,
     phase: "submitting",
     startTime,
-    deployment: await currentDeployment(tuple, "stablecoin"),
+    deployment: slice.deployment,
   })
   // The claim's own write sends the operation.
   const submission = trackWithdrawalSubmission(
@@ -1490,9 +1482,9 @@ async function seedRegistrationBurn(
  * Sponsored `claim_to_l1`: the escrow burns to `recipient` through the portal and
  * the result is tracked as a withdrawal — the record is seeded pre-sign, marked mined, and armed on
  * the chain watcher exactly like a balance withdrawal, swap route included (a non-DAI output burns
- * to the planned escrow with the deploy broadcast riding the burn). No paylink queue row is
- * written; the withdrawal record is the activity row. A create row this device made is still
- * marked claimed. Like a cash-out, it runs under the link's one burn operation.
+ * to the executor that swaps it). No paylink queue row is written; the withdrawal record is the
+ * activity row. A create row this device made is still marked claimed. Like a cash-out, it runs under the link's one burn operation. A burn the escrow's
+ * time gate refuses fails as its window code.
  */
 export function claimLinkToL1(
   deps: SponsoredPaylinkDeps,
@@ -1506,7 +1498,7 @@ export function claimLinkToL1(
   quote?: SwapCommit,
   /** Paid to the first prover of the burn's checkpoint. */
   proverTip = 0n,
-  /** Land on another chain: the burn pays an Across escrow instead of a swap. */
+  /** Land on another chain: the burn's route bridges over Across instead of a swap. */
   bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
   const summary = `Paylink to ${recipientAlias?.trim() || "Ethereum"}`
@@ -1604,38 +1596,33 @@ async function claimLinkToL1Flow(
       : new WalletError("withdraw.addressBlocked")
   }
   const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED, { tuple })
-  // The escrow is sized off the note; the burn refuses to sign if the note holds anything else.
-  const bridgeLeg =
-    bridge &&
-    (await planBridgeLeg(input.session.page, deps, tuple, {
-      ...bridge,
-      from: deps.account.getAddress(),
-      amount,
-      recipient,
-      proverTip,
-      recoverer: await sessionSwapRecoverer(deps.session, tuple),
-    }))
-  const { swap, stablecoin } = splitLeg(
-    bridgeLeg
-      ? undefined
-      : await planLinkClaimSwap(
-          deps.session,
-          fragment,
-          amount,
-          recipient,
-          receiveAsset,
-          quote,
-          proverTip,
-        ),
+  // The route is sized off the note; the burn refuses to sign if the note holds anything else.
+  const leg = bridge
+    ? await planBridgeLeg(input.session.page, tuple, {
+        ...bridge,
+        from: deps.account.getAddress(),
+        amount,
+        recipient,
+        proverTip,
+        recoverer: await sessionSwapRecoverer(deps.session, tuple),
+      })
+    : await planLinkClaimSwap(
+        deps.session,
+        fragment,
+        amount,
+        recipient,
+        receiveAsset,
+        quote,
+        proverTip,
+      )
+  const { withdrawal, withdrawalFee, relayerTip, releaseTip, deployment } = await burnSettlement(
+    input.session.page.chain,
+    tuple,
+    recipient,
+    leg,
   )
-  assertPaylinkSwapSource(swap, tuple)
-  const payout = burnPayout({ swap, escrow: bridgeLeg })
-  const withdrawalFee = await withdrawalExecutorFee(input.session.page.chain, tuple, payout)
-  const fee = withdrawalFee + WITHDRAW_RELAYER_TIP + proverTip
+  const fee = withdrawalFee + releaseTip + proverTip
   if (amount <= fee) throw new WalletError("paylink.belowWithdrawalFee", `${amount} <= ${fee}`)
-  const withdrawal = bridgeLeg
-    ? { ...withdrawalOptions(chain.l1Client(), tuple), escrow: bridgeLeg.escrow }
-    : payoutOptions(chain.l1Client(), tuple, swap, stablecoin)
   const token = await deps.tokenService.fetchTokenInformation()
   op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)
@@ -1657,17 +1644,15 @@ async function claimLinkToL1Flow(
       paylinkId,
       amount: formatUnits(amount - fee, token.decimals),
       rawAmount: amount.toString(),
-      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+      relayerTip: relayerTip.toString(),
       ...(withdrawalFee ? { withdrawalFee: withdrawalFee.toString() } : {}),
       ...(proverTip ? { proverTip: proverTip.toString() } : {}),
       tokenSymbol: token.symbol,
       tokenDecimals: token.decimals,
       phase: "submitting",
       startTime: deps.session.page.now(),
-      deployment: await currentDeployment(tuple, payout),
-      ...(bridgeLeg
-        ? bridgeLeg.record
-        : { ...swapRecordFields(swap, quote), ...stablecoinRecordFields(stablecoin) }),
+      deployment,
+      ...legRecordFields(leg),
     },
     burn: (seeded, onTxHash) => {
       onStage("proving")
@@ -1683,8 +1668,10 @@ async function claimLinkToL1Flow(
     // The batch refuses to sign unless the burn spends the whole note.
     minedFigures: async () => ({
       amount: amount.toString(),
-      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+      relayerTip: relayerTip.toString(),
     }),
+  }).catch((e: unknown) => {
+    throw claimWindowFailure(e)
   })
   // A burn left to the chain reports once the tracker marks its record mined.
   void bestEffort(
@@ -1725,7 +1712,8 @@ async function claimLinkToL1Flow(
  * Sponsored recovery of an unclaimed link by its creator: cancel inside the refund window, or
  * reclaim after expiry. Both flavors share the sender-authorized refund; the escrow consumes the
  * creator's authwit, pays the note's bound sender, and decides the branch from chain time.
- * Recorded as a refund since the funds come back.
+ * Recorded as a refund since the funds come back. A refund the escrow refuses because the link was
+ * spent, or because its window shut, fails as `paylink.alreadySpent` or `paylink.windowClosed`.
  */
 export async function recoverSponsoredLink(
   input: SponsoredPaylinkDeps,
@@ -1882,7 +1870,7 @@ async function recoverSponsoredLinkFlow(
   }
   const decimals = tokenDecimalsForNetwork(liveDeps.session.page.config.network)
   // The link carries no amount; the create row does.
-  const rowAmount = row?.token?.amount
+  const rowAmount = row?.token ? formatUnits(row.amountAtomic, row.token.decimals) : undefined
   op.describe(linkSummary(rowAmount))
   const { operationId } = op
   // The row's amount, and the token a retired deployment refunds.
@@ -1891,7 +1879,7 @@ async function recoverSponsoredLinkFlow(
     deps,
     "paylink-refund",
     params,
-    row && rowAmount !== undefined ? { atomic: row.amountAtomic, human: rowAmount } : undefined,
+    row && rowAmount !== undefined ? row.amountAtomic : undefined,
   )
   onStage?.("proving")
   const account = deps.account.getAddress().toString()
@@ -1913,7 +1901,13 @@ async function recoverSponsoredLinkFlow(
     onStage?.("submitting")
     await bestEffort("unknown", markLinkRefunded(stores, params, account, txHash, refundKind))
   } catch (e) {
-    throw await paylinkFailure(stores, operationId, e, submission, deps.wallet.node)
+    const failure = await paylinkFailure(stores, operationId, e, submission, deps.wallet.node)
+    const refused =
+      failure === e &&
+      (isPaylinkAlreadySpentRevert(e)
+        ? "paylink.alreadySpent"
+        : isPaylinkWindowRevert(e) && "paylink.windowClosed")
+    throw refused ? new WalletError(refused, undefined, { cause: e }) : failure
   } finally {
     submission.stop()
   }

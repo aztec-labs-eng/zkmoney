@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { Text as NativeText, TextInput, View, type TextInputProps } from "react-native"
-import { Announced } from "./Announced"
+import { FieldError } from "./FieldError"
 import { Text } from "./Text"
 import { radius, size, space, type } from "./tokens"
 import { themedStyles, usePalette } from "./theme"
@@ -97,11 +97,7 @@ export function Field({
         />
         {trailing}
       </View>
-      {error && (
-        <Announced variant="caption" tone="bad">
-          {error}
-        </Announced>
-      )}
+      {error && <FieldError>{error}</FieldError>}
     </View>
   )
 }

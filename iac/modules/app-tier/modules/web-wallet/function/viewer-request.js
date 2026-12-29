@@ -117,9 +117,13 @@ async function handler(event) {
   const publicPost = !!WALLET_HOSTNAME && host === WALLET_HOSTNAME && request.method === 'POST' &&
     (uri === '/svc/usage/events' || uri === '/svc/usage/error-reports' ||
       uri === '/svc/predicate/v2/attestation');
+  // Token prices and market figures are public data, and the desktop app reads them with no
+  // credential.
+  const publicPrices = !!WALLET_HOSTNAME && host === WALLET_HOSTNAME && request.method === 'GET' &&
+    (uri.startsWith('/svc/prices/') || uri.startsWith('/svc/market/'));
   const servesWallet = (!!WALLET_HOSTNAME && host === WALLET_HOSTNAME) || preview;
   const publicPreview = servesWallet && isLinkPreview(request);
-  if (!publicPost && !publicPreview) {
+  if (!publicPost && !publicPrices && !publicPreview) {
     const credential = await readCredential();
     if (credential.state === 'unavailable') return unavailable();
     if (credential.state === 'missing' && BASIC_AUTH_REQUIRED) return unavailable();

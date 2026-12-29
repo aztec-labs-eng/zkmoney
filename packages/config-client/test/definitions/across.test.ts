@@ -2,8 +2,6 @@
 import { describe, expect, it } from "vitest"
 import type { OxideDeployment } from "@obsidion/core/oxide"
 import {
-  acrossEscrowFactory,
-  acrossExit,
   acrossFeature,
   parseFeaturesDocument,
   parseServedFeatures,
@@ -57,6 +55,20 @@ describe("the across feature", () => {
     expect(across?.chains[0]?.out?.[0]?.symbol).toBe("USDC")
   })
 
+  it("reads any asset out, the chain's gas token included, for a build to route or skip", () => {
+    const out = [
+      { symbol: "ETH", native: true },
+      { symbol: "WBTC", address: MOCK_TOKEN },
+    ]
+    const d = changed((d) => (d.features.across.chains[0].out = out))
+    expect(parseFeaturesDocument(d).features.across?.chains[0]?.out).toEqual(out)
+    const served = parseServedFeatures(d, {
+      expected: { profileId: "mock-v1", network: "testnet" },
+    })
+    expect(served.rejected).toEqual([])
+    expect(served.features.across?.chains[0]?.out).toEqual(out)
+  })
+
   it.each<[string, (d: Doc) => void, RegExp]>([
     [
       "the L1 as a bridge chain",
@@ -73,16 +85,6 @@ describe("the across feature", () => {
       (d) => d.features.across.chains[0].in.push({ symbol: "ETH", native: true }),
       /ETH twice/,
     ],
-    [
-      "an exit the escrow cannot swap to",
-      (d) => (d.features.across.chains[0].out[0].symbol = "DAI"),
-      /out/,
-    ],
-    [
-      "native ETH out",
-      (d) => (d.features.across.chains[0].out = [{ symbol: "ETH", native: true }]),
-      /out/,
-    ],
     ["an empty contracts list", (d) => (d.features.across.chains[0].contracts = []), /contracts/],
     [
       "a token naming both address and native",
@@ -92,6 +94,11 @@ describe("the across feature", () => {
     [
       "a token naming neither address nor native",
       (d) => delete d.features.across.chains[0].in[0].address,
+      /exactly one of address and native/,
+    ],
+    [
+      "a token out naming neither address nor native",
+      (d) => delete d.features.across.chains[0].out[0].address,
       /exactly one of address and native/,
     ],
     [
@@ -199,81 +206,5 @@ describe("the across exit role", () => {
     const { features, problems } = exitOf(feature)
     expect(features.across?.oxide.exit?.id).toBe(problem ? undefined : "mock-across-feature")
     expect(problems.map((p) => p.code)).toEqual(problem ? [problem] : [])
-  })
-})
-
-describe("acrossExit and acrossEscrowFactory", () => {
-  const RETIRED_FACTORY = `0x${"a4".repeat(20)}`
-  const pinned: OxideDeployment = {
-    label: "mock",
-    rollupVersion: "1",
-    bridges: ["mock-dai-bridge", "mock-other-bridge"].map((id) => ({
-      id,
-      underlying: "0x01",
-      token: "0x01",
-      portal: "0x02",
-      l2Token: "0x03",
-      tuple: {} as OxideDeployment["bridges"][number]["tuple"],
-    })),
-    features: [
-      {
-        id: "mock-across-feature",
-        project: "across",
-        contracts: { acrossBridgeEscrowFactory: MOCK_FACTORY },
-        bridges: { dai: "mock-dai-bridge" },
-        variables: {},
-      },
-    ],
-  }
-  const across = (exit?: string) =>
-    parseFeaturesDocument(changed((d) => (d.features.across.oxide = exit ? { exit } : {}))).features
-      .across!
-
-  it.each<[string, string | undefined, boolean]>([
-    ["binds an Oxide feature of the deployment", "mock-across-feature", true],
-    ["is unbound", undefined, false],
-    ["names a feature the deployment lacks", "mock-gone", false],
-  ])("resolves the exit only when the role %s", (_, exit, resolved) => {
-    expect(acrossExit(across(exit), pinned)?.feature.id).toBe(
-      resolved ? "mock-across-feature" : undefined,
-    )
-  })
-
-  const exit = acrossExit(across("mock-across-feature"), pinned)
-  it.each<
-    [
-      string,
-      ReturnType<typeof acrossExit>,
-      { bridgeId?: string; acrossBridgeEscrowFactory?: string },
-      string | undefined,
-    ]
-  >([
-    [
-      "the pinned bridge exit binds, through exit's escrow",
-      exit,
-      { bridgeId: "mock-dai-bridge" },
-      MOCK_FACTORY,
-    ],
-    ["nothing with no exit", undefined, { bridgeId: "mock-dai-bridge" }, undefined],
-    [
-      "nothing from a pinned bridge exit does not bind",
-      exit,
-      { bridgeId: "mock-other-bridge" },
-      undefined,
-    ],
-    [
-      "a retired deployment's bridge, through its own escrow",
-      exit,
-      { bridgeId: "mock-retired-bridge", acrossBridgeEscrowFactory: RETIRED_FACTORY },
-      RETIRED_FACTORY,
-    ],
-    [
-      "nothing from a retired deployment without an escrow",
-      exit,
-      { bridgeId: "mock-retired-bridge" },
-      undefined,
-    ],
-  ])("bridges out %s", (_, binding, tuple, factory) => {
-    expect(acrossEscrowFactory(binding, tuple)).toBe(factory)
   })
 })

@@ -22,7 +22,7 @@ export function DepositHashFact({
     <DepositFact label={label}>
       {url ? (
         <a href={url} target="_blank" rel="noreferrer">
-          {text} <Icon name="share-box" size={16} />
+          {text} <Icon name="arrow-square-out" size={16} />
         </a>
       ) : (
         <b>{text}</b>

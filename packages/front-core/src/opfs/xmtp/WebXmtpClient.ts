@@ -5,10 +5,12 @@
  * the address the oxide account publishes as `bootstrapOwner()`, so senders reach the inbox by
  * name and the inbox has exactly one identity; the OPFS DB is encrypted under the shared
  * `deriveKeyFromSecret(msk, "xmtp-store")` key (never persisted). Warm start (`Client.build`) runs
- * once this device built an installation for the account's identity (`XmtpInbox`); cold start
- * (`Client.create`) registers a fresh installation, first revoking the inbox's oldest one when the
- * inbox is at XMTP's per-inbox installation cap; a warm start whose local DB holds no registered
- * installation, or that keeps failing to build, falls back to the cold path. Adapter methods
+ * once this device built an installation for the account's identity (`XmtpInbox`), and keeps the
+ * client only while the network still lists its installation in the inbox. Cold start
+ * (`Client.create`) registers a fresh installation, first revoking the inbox's least recently active
+ * one when the inbox is at XMTP's per-inbox installation cap. A warm start whose local DB holds no
+ * registered installation, or that keeps failing to build, falls back to the cold path, and so
+ * does one whose installation another device revoked, once its local DB is deleted. Adapter methods
  * normalize browser-sdk shapes to the port DTOs: bigint `sentAtNs` passes straight through, numeric
  * consent enums map to the driver's `"allowed" | "unknown" | "denied"` strings.
  */
@@ -18,6 +20,7 @@ import {
   ConsentState,
   IdentifierKind,
   LogLevel,
+  Opfs,
   SortDirection,
   createBackend,
   getInboxIdForIdentifier,
@@ -27,10 +30,11 @@ import {
   type Dm,
   type Identifier,
   type Installation,
+  type KeyPackageStatus,
   type Signer,
 } from "@xmtp/browser-sdk"
 import { hexToBytes } from "viem"
-import type { PrivateKeyAccount } from "viem/accounts"
+import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts"
 import { WalletError, bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import type { XmtpInbox } from "../../engine/messaging/xmtpInbox"
 import type { Page } from "../../engine/page/page"
@@ -135,9 +139,10 @@ export async function sendEncoded<T>(
 }
 
 /**
- * Waits between warm-start attempts. A closed client lets go of the OPFS database a moment after
- * `close()` returns, and WebKit releases a reloaded page's handles lazily, so a build that throws
- * is usually a database still held for a moment, not a missing installation.
+ * Waits between attempts to open the OPFS database: warm-start builds, and the delete of a revoked
+ * installation's database. A closed client lets go of the database a moment after `close()`
+ * returns, and WebKit releases a reloaded page's handles lazily, so a build that throws is usually
+ * a database still held for a moment, not a missing installation.
  */
 export const XMTP_BUILD_RETRY_MS = [1_000, 1_000, 2_000]
 
@@ -195,15 +200,110 @@ function closeQuietly(client: NativeClient): void {
   bestEffortSync("unknown", () => client.close(), undefined)
 }
 
-function createdAt(installation: Installation): bigint {
-  return installation.clientTimestampNs ?? 0n
+/** Where libxmtp keeps an inbox's database when the client names no `dbPath`. */
+const dbPathOf = (env: WebXmtpEnv, inboxId: string) => `xmtp-${env}-${inboxId}.db3`
+
+async function deleteOpfsFile(path: string): Promise<boolean> {
+  const opfs = new Opfs()
+  try {
+    await opfs.init()
+    return await opfs.deleteFile(path)
+  } finally {
+    opfs.close()
+  }
 }
 
 /**
- * Revoke the inbox's oldest installation when the inbox is at the cap and this origin has not
- * revoked one recently. Runs before the client is built: libxmtp refuses to build an installation
- * for a full inbox, and a failed build leaves its worker holding the OPFS database. The revoked
- * device is evicted for good: it keeps thinking it is registered and fails at its next network call.
+ * Deletes a revoked installation's database, so the cold start registers a new installation
+ * instead of building the revoked one again. OPFS opens only once the closed client lets go of the
+ * database, a moment after `close()`, so a delete that fails waits and tries again.
+ */
+async function discardDatabase(
+  path: string,
+  clock: PageClock,
+  signal?: AbortSignal,
+): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    if (signal?.aborted) throw new WalletError("aborted", XMTP_ABANDONED)
+    let deleted: boolean
+    try {
+      deleted = await deleteOpfsFile(path)
+    } catch (err) {
+      if (attempt === XMTP_BUILD_RETRY_MS.length)
+        throw new WalletError("messaging.failed", "xmtp database delete failed", { cause: err })
+      await clockPasses(clock.seconds, clock.now() + XMTP_BUILD_RETRY_MS[attempt], signal)
+      continue
+    }
+    // The client was just built from it, so a miss means the path is not the database's.
+    if (!deleted) throw new WalletError("invariant", `no xmtp database at ${path}`)
+    return
+  }
+}
+
+/**
+ * `client` while the network lists its installation in the inbox. Once another device revoked it,
+ * libxmtp still builds it from the local database and reports it registered, but no new
+ * conversation reaches it. Then the client closes and its database goes, so the caller registers a
+ * new installation. A check the network cannot answer fails the start.
+ */
+async function unlessRevoked(
+  client: NativeClient,
+  env: WebXmtpEnv,
+  clock: PageClock,
+  signal?: AbortSignal,
+): Promise<NativeClient | undefined> {
+  let inboxId: string
+  try {
+    const state = await client.preferences.fetchInboxState()
+    if (state.installations.some((i) => i.id === client.installationId)) return client
+    inboxId = state.inboxId
+  } catch (err) {
+    closeQuietly(client)
+    throw new WalletError("messaging.failed", "xmtp inbox state read failed", { cause: err })
+  }
+  closeQuietly(client)
+  console.warn("[xmtp] installation revoked", client.installationId)
+  await discardDatabase(dbPathOf(env, inboxId), clock, signal)
+  return undefined
+}
+
+/**
+ * The key package statuses of `installationIds`. libxmtp serves them only to a client, and a full
+ * inbox cannot build its own, so a client of a fresh identity reads them. That client never
+ * registers and keeps its database in memory, so it leaves nothing on the network or the device.
+ */
+async function keyPackageStatuses(
+  env: WebXmtpEnv,
+  installationIds: string[],
+): Promise<Map<string, KeyPackageStatus>> {
+  const { identifier } = eoaXmtpSigner(privateKeyToAccount(generatePrivateKey()))
+  const reader = await buildClient(identifier, {
+    env,
+    dbPath: null,
+    disableDeviceSync: true,
+    loggingLevel: LogLevel.Off,
+  })
+  try {
+    return await reader.fetchKeyPackageStatuses(installationIds)
+  } finally {
+    closeQuietly(reader)
+  }
+}
+
+/**
+ * When `installation` last uploaded a key package, in seconds. libxmtp uploads a fresh one every 30
+ * days while the installation's client runs, and soon after the client joins a conversation, as
+ * each request or claim it receives opens one. An installation with no key package reads 0.
+ */
+function lastActive(installation: Installation, statuses: Map<string, KeyPackageStatus>): bigint {
+  return statuses.get(installation.id)?.lifetime?.notBefore ?? 0n
+}
+
+/**
+ * Revoke the inbox's least recently active installation when the inbox is at the cap and this
+ * origin has not revoked one recently. Runs before the client is built: libxmtp refuses to build an
+ * installation for a full inbox, and a failed build leaves its worker holding the OPFS database.
+ * A revoked device that comes back registers a new installation at its next start.
  */
 async function freeInstallationSlot(
   signer: Signer,
@@ -224,7 +324,17 @@ async function freeInstallationSlot(
   const sinceLastRevoke = now() - ((await inbox.revokedAtMs(inboxId)) ?? 0)
   if (sinceLastRevoke >= 0 && sinceLastRevoke < XMTP_REVOKE_COOLDOWN_MS) return
   if (signal?.aborted) throw new WalletError("aborted", XMTP_ABANDONED)
-  const oldest = state.installations.reduce((min, i) => (createdAt(i) < createdAt(min) ? i : min))
+  const statuses = await keyPackageStatuses(
+    env,
+    state.installations.map((i) => i.id),
+  )
+  if (signal?.aborted) throw new WalletError("aborted", XMTP_ABANDONED)
+  // With no installation dated, the choice would fall to the one created first.
+  if (!state.installations.some((i) => statuses.get(i.id)?.lifetime))
+    throw new WalletError("messaging.failed", "no xmtp key package statuses")
+  const idle = state.installations.reduce((min, i) =>
+    lastActive(i, statuses) < lastActive(min, statuses) ? i : min,
+  )
   // Reserve the window first: a revoke that outlives this tab's lock must still count.
   await inbox.setRevokedAtMs(inboxId, now())
   if (signal?.aborted) {
@@ -232,13 +342,18 @@ async function freeInstallationSlot(
     throw new WalletError("aborted", XMTP_ABANDONED)
   }
   try {
-    await Client.revokeInstallations(signer, inboxId, [oldest.bytes], backend)
+    await Client.revokeInstallations(signer, inboxId, [idle.bytes], backend)
   } catch (err) {
     // Safe to retry at once: a revoke that landed anyway leaves nine, which the count check skips.
     await inbox.setRevokedAtMs(inboxId, undefined)
     throw err
   }
-  console.warn("[xmtp] revoked installation", oldest.id, "created", String(createdAt(oldest)))
+  console.warn(
+    "[xmtp] revoked installation",
+    idle.id,
+    "last active",
+    String(lastActive(idle, statuses)),
+  )
 }
 
 async function coldStart(
@@ -306,9 +421,10 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
     } as unknown as ClientOptions
     const built = await options.inbox.built(bootstrap.address)
     if (options.signal?.aborted) throw new WalletError("aborted", XMTP_ABANDONED)
-    const warm = built
+    const local = built
       ? await warmStart(identifier, clientOptions, options.clock, options.signal)
       : undefined
+    const warm = local && (await unlessRevoked(local, options.env, options.clock, options.signal))
     const client =
       warm ??
       (await coldStart(

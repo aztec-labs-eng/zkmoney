@@ -1,4 +1,4 @@
-import { WalletError } from "@obsidion/core/errors"
+import { diagnosticText, WalletError } from "@obsidion/core/errors"
 
 /** How far down a chain of causes the page looks for a request that got no answer. */
 const DEPTH = 8
@@ -9,14 +9,14 @@ const NO_RESPONSE = /load failed|failed to fetch|networkerror|network request fa
 /** One link of a chain: an error that says a request to the network got no answer. */
 function silent(e: object): boolean {
   if (e instanceof WalletError) return e.code === "timeout"
-  const { name, message, code, status } = e as Record<string, unknown>
+  const { name, code, status } = e as Record<string, unknown>
   // config-client's profile fetch: the server never answered.
   if (code === "UNREACHABLE") return true
   // An AbortSignal's deadline, and viem's.
   if (name === "TimeoutError") return true
   // viem's transport error: a status means the server answered.
   if (name === "HttpRequestError") return status === undefined
-  return e instanceof TypeError && typeof message === "string" && NO_RESPONSE.test(message)
+  return e instanceof TypeError && NO_RESPONSE.test(diagnosticText(e))
 }
 
 /**

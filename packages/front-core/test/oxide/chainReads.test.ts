@@ -81,6 +81,52 @@ describe("createChainReads", () => {
   })
 })
 
+describe("spotHoldings", () => {
+  it("recovers from a failed manifest read once a subscribed spotAssets retries", async () => {
+    vi.useFakeTimers()
+    let manifestReads = 0
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (!url.startsWith(L1_RPC_URL) && ++manifestReads === 1) throw new TypeError("offline")
+      return revertingL1(url, init)
+    })
+    const { spotHoldings, spotAssets } = reads()
+    const failed = failures(spotHoldings)
+    const offAssets = spotAssets.subscribe(() => {})
+    await vi.waitFor(() => expect(failed.at).toHaveLength(1))
+    await vi.advanceTimersByTimeAsync(1_000)
+    await vi.waitFor(() => expect(spotHoldings.get()).toMatchObject({ status: "ready" }))
+    expect(manifestReads).toBe(2)
+    offAssets()
+    failed.off()
+  })
+
+  it("reads a failed manifest again on its own backoff, gives up after five failed reads, and reads again on a refresh", async () => {
+    vi.useFakeTimers()
+    let manifestReads = 0
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (!url.startsWith(L1_RPC_URL)) {
+        manifestReads++
+        throw new TypeError("offline")
+      }
+      return revertingL1(url, init)
+    })
+    const { spotHoldings } = reads()
+    const failed = failures(spotHoldings)
+    await vi.waitFor(() => expect(failed.at).toHaveLength(1))
+    await vi.advanceTimersByTimeAsync(1_000 + 2_000 + 4_000 + 8_000)
+    await vi.waitFor(() => expect(spotHoldings.get()).toMatchObject({ gaveUp: true }))
+    expect(failed.at).toHaveLength(5)
+    const given = manifestReads
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(manifestReads).toBe(given)
+    spotHoldings.refresh()
+    await vi.waitFor(() => expect(failed.at).toHaveLength(6))
+    expect(manifestReads).toBeGreaterThan(given)
+    expect(spotHoldings.get().gaveUp).toBeUndefined()
+    failed.off()
+  })
+})
+
 describe("l1AddressActivities", () => {
   it("reads the address again on every read", async () => {
     const client = {
@@ -89,8 +135,24 @@ describe("l1AddressActivities", () => {
       getCode: vi.fn().mockResolvedValue("0x"),
     }
     const activity = l1AddressActivities(chainDeps().query, () => client)
-    expect(await activity(PORTAL).read()).toEqual({ code: false, nonce: 0, balance: 0n })
+    expect(await activity(PORTAL).read()).toMatchObject({ code: false, nonce: 0, balance: 0n })
     client.getTransactionCount.mockResolvedValue(3)
     expect((await activity(PORTAL).read()).nonce).toBe(3)
+  })
+
+  const delegation = `0xef0100${"63".repeat(20)}`
+  it.each([
+    ["no code", "0x", { code: false, delegated: false }],
+    ["an EIP-7702 delegation", delegation, { code: true, delegated: true }],
+    ["a contract", "0x6000", { code: true, delegated: false }],
+    ["longer code with the prefix", `${delegation}00`, { code: true, delegated: false }],
+  ])("tells a delegated EOA from a contract: %s", async (_, code, expected) => {
+    const client = {
+      getTransactionCount: vi.fn().mockResolvedValue(1),
+      getBalance: vi.fn().mockResolvedValue(0n),
+      getCode: vi.fn().mockResolvedValue(code),
+    }
+    const activity = l1AddressActivities(chainDeps().query, () => client)
+    expect(await activity(PORTAL).read()).toMatchObject(expected)
   })
 })

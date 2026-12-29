@@ -36,12 +36,12 @@ test("the desktop settings page renders and saves without the wallet's code", as
 
   await page.goto("/desktop-settings")
   await expect(
-    page.getByRole("heading", { name: "zk.money Desktop — endpoint settings" }),
+    page.getByRole("heading", { name: "zk.money Desktop: endpoint settings" }),
   ).toBeVisible({ timeout: 60_000 })
   await page.getByLabel("Aztec node URL").fill("https://node.example")
   // A sandbox build: a flat profile URL passes.
   await page.getByLabel("Configuration URL").fill("http://localhost:8083/profiles/sandbox.json")
-  await page.getByRole("button", { name: "Save & relaunch wallet" }).click()
+  await page.getByRole("button", { name: "Save and relaunch" }).click()
 
   await expect(page.getByTestId("dsettings-status")).toContainText("Relaunching…")
   expect(posts).toEqual([

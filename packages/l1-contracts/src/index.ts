@@ -222,8 +222,8 @@ export {
   getPaymasterHash,
   packPaymasterAndData,
 } from './paymaster.js';
-export { encodeDeployAndSweepForSubsidy, encodeSweep, encodeSweepForSubsidy, getSipaSweeps } from './sipa.js';
-export type { SubsidizedDeployArgs, SweepArgs, SweepEvent } from './sipa.js';
+export { encodeSweep, getSipaSweeps } from './sipa.js';
+export type { SweepArgs, SweepEvent } from './sipa.js';
 export { readForwardingTableRow } from './forwarding_table.js';
 export type { ForwardingTableRow } from './forwarding_table.js';
 export {
@@ -231,7 +231,6 @@ export {
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
   decodeSipaSweepOperation,
-  decodeSubsidizedDeployAndSweep,
   encodeAggregate3,
   isContractDeployed,
 } from './sipa_sweep_operation.js';
@@ -241,7 +240,6 @@ export type {
   BuildSipaSweepOperationParams,
   SipaDeployCall,
   SipaSweepTarget,
-  SubsidizedDeployAndSweep,
 } from './sipa_sweep_operation.js';
 export { classifyL1Operation } from './l1_operation_kind.js';
 export type { L1OperationKind } from './l1_operation_kind.js';

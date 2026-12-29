@@ -7,7 +7,7 @@ import type {
   WithdrawArrivalAsk,
   WithdrawCoin,
 } from "@obsidion/mobile-engine/protocol"
-import { decimalText, dollars } from "../amount/amount.ts"
+import { cents as centsOf, decimalText, dollars } from "../amount/amount.ts"
 
 /** Sending funds, or asking for them. */
 export type PayMode = "send" | "request"
@@ -34,8 +34,15 @@ export interface PayForm {
   address?: string
   /** A withdrawal's fee in base units, which comes out of the amount, once the page quotes it. */
   fee?: string
-  /** What a withdrawal arrives as. DAI when absent. */
+  /** What a withdrawal arrives as: on Ethereum DAI when absent, on another chain its default. */
   coin?: WithdrawCoin
+  /** A fast withdrawal's prover tip in base units, already included in `fee`. */
+  proverTip?: string
+  /** Another chain a withdrawal lands on, and the least that lands there, as its quote names. */
+  chainId?: number
+  lands?: string
+  /** On Ethereum, DAI base units that land as ETH for gas, on top of the amount. */
+  gas?: string
 }
 
 export const EMPTY_FORM: PayForm = { amount: "", target: "tag", tag: "", note: "" }
@@ -67,6 +74,18 @@ export function decimalAmount(text: string): string {
 
 /** The amount as the screens show it. */
 export const shownAmount = (text: string) => dollars(String(cents(text) ?? 0n), 2)
+
+/** The typed amount as the page prices it, `12.50`; none while it is not dollars above zero. */
+export const pricedAmount = (text: string) => {
+  const value = cents(text)
+  return value ? decimalText(value) : undefined
+}
+
+/** The typed amount in base units of `decimals`; none while it is not dollars above zero. */
+export const atomicAmount = (text: string, decimals: number) => {
+  const value = cents(text)
+  return value === undefined ? undefined : (value * BigInt(`1${"0".repeat(decimals)}`)) / 100n
+}
 
 /** Why an amount the page cannot take shows words: none for a zero, which only disables. */
 export function amountProblem(text: string): "number" | "places" | undefined {
@@ -127,17 +146,33 @@ export type PayRequest =
   | Asked<"moveSavings">
 
 /**
- * The price the pay sheet reads for `request`: a withdrawal that arrives as USDC or USDT, while the
- * form shows. That is before a confirm, and again once an attempt failed or its passkey closed.
+ * The price the pay sheet reads for `request`: a withdrawal on Ethereum that arrives as USDC or
+ * USDT, or carries ETH for gas, while the form shows. That is before a confirm, and again once an
+ * attempt failed or its passkey closed.
  */
 export function arrivalAsk(
   request: PayRequest | undefined,
   formShown: boolean,
 ): WithdrawArrivalAsk | undefined {
   if (!formShown || request?.method !== "withdraw") return undefined
-  const { address, amount, coin } = request.params
-  return coin && coin !== "DAI" ? { address, amount, coin } : undefined
+  const { address, amount, coin = "DAI", chainId, proverTip, gas } = request.params
+  return chainId === undefined && (coin !== "DAI" || gas)
+    ? { address, amount, coin, ...(proverTip && { proverTip }), ...(gas && { gas }) }
+    : undefined
 }
+
+/**
+ * Whether `gas` base units fit beside the typed amount, in `balance` and in the most one withdrawal
+ * burns, `limit`.
+ */
+export function gasFits(text: string, gas: bigint, balance: Balance, limit?: string): boolean {
+  const burn = (atomicAmount(text, balance.decimals) ?? 0n) + gas
+  return burn <= BigInt(balance.atomic) && (limit === undefined || burn <= BigInt(limit))
+}
+
+/** `amount` with a share of ETH for gas added, in DAI base units; a negative one is taken off. */
+export const withGas = (amount: string, gas: bigint): string =>
+  gas === 0n ? amount : decimalText((cents(amount) ?? 0n) + centsOf(String(gas), 18))
 
 /** The request the form makes as it stands, or nothing while it cannot be sent. */
 export function payRequest(
@@ -156,20 +191,30 @@ export function payRequest(
   // A payment waits for the balance it leaves to be read.
   if (!balance || checkAmount(form.amount, balance) !== "ok") return undefined
   if (form.target === "link") return { method: "createPaylink", params: payment }
-  // A withdrawal carries no note, and pays only above its fee.
-  if (form.target === "address")
-    return form.address &&
-      form.fee &&
-      checkAmount(form.amount, { ...balance, atomic: form.fee }) === "over"
+  // A withdrawal carries no note, and pays only above its fee. To another chain, only once priced.
+  if (form.target === "address") {
+    const { address, fee, coin, chainId, lands } = form
+    const bridged = chainId !== undefined
+    // The gas share leaves the balance beside the amount.
+    const gas = form.gas && form.gas !== "0" ? form.gas : undefined
+    return address &&
+      fee &&
+      (!bridged || lands) &&
+      checkAmount(form.amount, { ...balance, atomic: fee }) === "over" &&
+      (!gas || gasFits(form.amount, BigInt(gas), balance))
       ? {
           method: "withdraw",
           params: {
             amount: payment.amount,
-            address: form.address,
-            ...(form.coin && form.coin !== "DAI" && { coin: form.coin }),
+            address,
+            ...(!bridged && coin && coin !== "DAI" && { coin }),
+            ...(bridged && { chainId, lands, ...(coin && { coin }) }),
+            ...(form.proverTip && form.proverTip !== "0" && { proverTip: form.proverTip }),
+            ...(gas && { gas }),
           },
         }
       : undefined
+  }
   // Only the tag the lookup found, and only while its text is the one on screen.
   return tag.status === "payable" && tag.typed === form.tag.trim()
     ? {

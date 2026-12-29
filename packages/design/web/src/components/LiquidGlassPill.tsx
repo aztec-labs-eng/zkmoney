@@ -52,7 +52,10 @@ export function LiquidGlassPill({
   const iconNode = customIcon ?? (icon ? <Icon name={icon} size={iconFontSize + 3} /> : null)
   const background =
     tint && tintOpacity > 0
-      ? `linear-gradient(0deg, ${hexOpacity(tint, tintOpacity)}, ${hexOpacity(tint, tintOpacity)}), ${fallbackFill}`
+      ? `linear-gradient(0deg, ${hexOpacity(tint, tintOpacity)}, ${hexOpacity(
+          tint,
+          tintOpacity,
+        )}), ${fallbackFill}`
       : fallbackFill
   return (
     <span
@@ -76,7 +79,8 @@ export function LiquidGlassPill({
 
 function hexOpacity(color: string, opacity: number): string {
   if (color.startsWith("#") && (color.length === 7 || color.length === 4)) {
-    const hex = color.length === 4 ? `#${[1, 2, 3].map((i) => color[i] + color[i]).join("")}` : color
+    const hex =
+      color.length === 4 ? `#${[1, 2, 3].map((i) => color[i] + color[i]).join("")}` : color
     const a = Math.round(opacity * 255)
       .toString(16)
       .padStart(2, "0")

@@ -1,14 +1,10 @@
 export default {
   title: "Send",
-  paylink: "Send via paylink",
-  paylinkLine: {
-    account: "Pay anyone via paylink. They'll need a zk.money account to claim.",
-    anyone: "Pay anyone, no account needed. They claim to zk.money or any ETH address.",
-  },
-  howto: "What is a paylink?",
-  open: "Open",
-  or: "or pick someone",
+  back: "Back",
+  paylink: "Send with a link",
+  paylinkLine: "No need to ask for their address",
   recent: "Recent",
-  empty: "No one yet. Search a @tag above, or use a paylink.",
-  viewAll: "View all contacts",
+  contacts: "Contacts",
+  seeAll: "All contacts",
+  empty: "No contacts yet. Search for a @tag, paste an address or send with a link.",
 } as const

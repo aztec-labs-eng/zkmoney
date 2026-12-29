@@ -5,7 +5,7 @@ import type {
   SavingsMoveQuote,
 } from "@obsidion/mobile-engine/protocol"
 import { Fragment, useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
-import { AccessibilityInfo, Linking, StyleSheet, View } from "react-native"
+import { AccessibilityInfo, Linking } from "react-native"
 import {
   Button,
   CheckRow,
@@ -16,14 +16,13 @@ import {
   Sheet,
   SheetHead,
   size,
-  space,
   Text,
   usePalette,
   type DetailItem,
 } from "@obsidion/mobile-ds"
 import { useSavingsMoveQuote } from "../../hooks/useSavingsMoveQuote"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
-import { failureWords } from "../../logic/failure/failure"
+import { failureTile, failureWords } from "../../logic/failure/failure"
 import { fill, sentences } from "../../logic/fill/fill"
 import { TERMS_URL } from "../../logic/legal/legal"
 import { shownAmount } from "../../logic/pay/pay"
@@ -51,6 +50,7 @@ import {
   reviewHead,
   reviewProblems,
   reviewRows,
+  reviewTerms,
   shownQuote,
   sourceQuote,
   vaultChoices,
@@ -69,7 +69,7 @@ import { VaultPicker } from "../VaultPicker/VaultPicker"
 interface Props {
   engine: EngineClient
   direction: MoveDirection
-  /** The figure it opens with, as Try again on Wallet's notice or a typed move gives it. */
+  /** The figure it opens with, as Try again on the payment notice or a typed move gives it. */
   amount?: string
   /** The vault it opens on, as Try again gives it. Absent: the page picks it. */
   holding?: string
@@ -227,6 +227,7 @@ export function SavingsMoveSheet({
           what={what}
           paused={paused}
           demo={demo}
+          payment={ours}
         />
         <NoteLine icon="info" label={copy.lands[direction]} />
       </Sheet>
@@ -257,6 +258,7 @@ export function SavingsMoveSheet({
                 reached: false,
                 general: fill(failureWords(failure, failureCopy), { tag: "" }),
               })}
+              tone={failureTile(failure, failureCopy).tone}
             />
           )}
           {quoted.failure && (
@@ -348,7 +350,7 @@ function Review({
   onAccept(accepted: boolean): void
   onBack(): void
   onClose(): void
-  /** The move can go: priced with no problem, and its terms ticked on a move in. */
+  /** The move can go: priced with no problem, and its terms accepted on a move in. */
   ready: boolean
   /** The page is pricing the move again, so the button spins, still off, until the new price is in. */
   pricing: boolean
@@ -357,7 +359,7 @@ function Review({
   children?: ReactNode
 }) {
   const { title, subtitle } = reviewHead(direction, quote, lines)
-  const terms = direction === "in" ? quote.vault?.terms : undefined
+  const terms = reviewTerms(direction, quote)
   return (
     <>
       <SheetHead title={title} subtitle={subtitle} onBack={onBack} onClose={onClose} />
@@ -492,10 +494,8 @@ function Unsure({
         title={title}
         onClose={onClose}
       />
-      <FailureMessage failure={failure} reports={reports} words={body} style={styles.unsure} />
+      <FailureMessage failure={failure} reports={reports} words={body} tone="warn" />
       <Button title={copy.done.button} onPress={onClose} />
     </>
   )
 }
-
-const styles = StyleSheet.create({ unsure: { alignItems: "center", gap: space[8] } })

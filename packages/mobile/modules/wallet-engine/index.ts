@@ -44,23 +44,49 @@ declare class WalletEngineModule extends NativeModule<Events> {
    * creates none.
    */
   requestCreating(method: string, params: string): Promise<string>
+  /**
+   * The page's reply to a second key's choice the user has just confirmed. The page may have the
+   * phone make one phone key while the request runs. Rejects for a method that makes none.
+   */
+  requestPhoneKey(method: string, params: string): Promise<string>
+  /**
+   * The page's reply to a backup passkey the user has just chosen to add. The page may have the
+   * phone create one passkey on a security key or in another password manager while the request
+   * runs, and read it once. The sign-up passkey keeps signing. Rejects for a method that creates
+   * none.
+   */
+  requestBackupPasskey(method: string, params: string): Promise<string>
+  /**
+   * Where this phone can make a backup passkey now, read at once: on a security key, which iOS
+   * offers from 26.5, or in another password manager.
+   */
+  backupPasskeyPlaces(): ("securityKey" | "manager")[]
+  /**
+   * Whether this phone can make a phone key: a Secure Enclave with Face ID or Touch ID set up on
+   * iOS, a strong fingerprint or face on Android. Read at once.
+   */
+  phoneKeyAvailable(): boolean
   /** The bundled page's passkey domain, null when it names none. */
   passkeyDomain(): string | null
   /**
-   * The accounts the phone remembers, `[{ tag, credentialId, registering? }]` as JSON, the last
-   * used first. Each sign-in or sign-up that opens an account with a tag puts it first, and a
-   * sign-out keeps it. `registering` from a sign-up until `rememberRegistered`.
+   * The accounts the phone remembers, `[{ tag, credentialId, registering?, passkeys? }]` as JSON,
+   * the last used first. Each sign-in or sign-up that opens an account with a tag puts it first,
+   * and a sign-out keeps it. `registering` from a sign-up until `rememberRegistered`. `passkeys`
+   * once a sign-in's or a reopen's reply named the account's passkeys.
    */
   rememberedAccounts(): string
   /**
-   * Forgets the account whose passkey is `credentialId`, and the key the phone kept when that is
-   * the last used account's.
+   * Forgets the account whose last used passkey is `credentialId`, and the key the phone kept when
+   * that is the last used account's.
    */
   forgetRememberedAccount(credentialId: string): void
+  /** The passkeys the phone has seen on a security key, by id in base64url. Read at once. */
+  securityKeyPasskeys(): string[]
   /** The account `tag` has registered its @tag, so the way in lists it with the others. */
   rememberRegistered(tag: string): void
   /**
-   * The look the app's Settings picked, `{ theme, background }` as the JSON the app wrote, or null.
+   * The look the app's Settings picked, `{ theme }` as the JSON the app wrote, or null. An earlier
+   * build's JSON may also hold a `background`, which the app ignores.
    * Read at once, so the app draws it on its first frame.
    */
   appearance(): string | null
@@ -69,6 +95,13 @@ declare class WalletEngineModule extends NativeModule<Events> {
    * draws, Android 12's splash screen included. Throws for anything but a JSON object.
    */
   setAppearance(json: string): void
+  /**
+   * How often the background check for payments runs while the app is away, in minutes, as
+   * Settings picked. 60 until Settings picks one. Absent on platforms without background checks.
+   */
+  checkEvery?(): number
+  /** Keeps how often the background check runs, from the app's next leave. */
+  setCheckEvery?(minutes: number): void
   /** The app's version and build number: its bundle's on iOS, its package's on Android. */
   appVersion(): { version: string; build: string }
   /**
@@ -79,6 +112,22 @@ declare class WalletEngineModule extends NativeModule<Events> {
    * (`WalletEnginePageNotLoaded`), or the page could not take the answer.
    */
   signInWithPasskey(credentialId: string | null): Promise<string | null>
+  /**
+   * The remembered accounts whose phone key can log in now, by their passkey's id, as JSON: each
+   * one the phone remembered with its phone key's slot, whose slot holds a ready key. Read off the
+   * main thread, with no prompt.
+   */
+  phoneKeySignIns(): Promise<string>
+  /**
+   * Asks Face ID, Touch ID, or a fingerprint or face for the phone key of the remembered account
+   * whose passkey is `credentialId`, then hands the key, its secret among it, to the page's
+   * `phoneKeySignIn`, once the page has loaded. Resolves with the page's reply, or null when the
+   * person closed the check. Rejects when the key no longer opens
+   * (`WalletEnginePhoneKeyInvalidated`), the phone holds none for the account
+   * (`WalletEnginePhoneKeyMissing`), or the check can't approve it now (`WalletEnginePhoneKeyCheck`).
+   * The secret never reaches JavaScript. The account's passkey signs its payments from then on.
+   */
+  signInWithPhoneKey(credentialId: string): Promise<string | null>
   /**
    * Whether the phone keeps an account that opens with Face ID, Touch ID, or a fingerprint or face
    * on Android: one a sign-in kept, for the faces and fingers set up then. Read at once, so the
@@ -94,10 +143,10 @@ declare class WalletEngineModule extends NativeModule<Events> {
   /**
    * Asks for Face ID, Touch ID, or a fingerprint or face once the app is in front, then hands the
    * account the phone kept to the page's `reopen`, once the page has loaded. `opened` carries the
-   * page's reply. `cancelled` when the person closed the check, `fallback` when they chose their
-   * passkey, `invalidated` when the key no longer opens and is gone, and `none` when the phone
-   * keeps none. The key goes from the Keychain or the Keystore to the page and never reaches
-   * JavaScript. Its passkey signs the account's payments from then on.
+   * page's reply. `cancelled` when the check ended with no answer, as when the person closed it,
+   * `fallback` when they chose their passkey, `invalidated` when the key no longer opens and is
+   * gone, and `none` when the phone keeps none. The key goes from the Keychain or the Keystore to
+   * the page and never reaches JavaScript. Its passkey signs the account's payments from then on.
    */
   openKeptAccount(): Promise<
     | { outcome: "opened"; reply: string }

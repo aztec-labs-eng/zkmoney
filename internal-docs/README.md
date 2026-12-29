@@ -33,7 +33,7 @@ The copy of a document in this repository is authoritative. Some documents also 
 - [`oxide-periphery/l1-user-account-management.md`](oxide-periphery/l1-user-account-management.md): the L1 name and account contracts.
 - [`oxide-periphery/resolver-gateway.md`](oxide-periphery/resolver-gateway.md): the resolver gateway deployment.
 - [`oxide-periphery/migration-tests.md`](oxide-periphery/migration-tests.md): the inter-rollup migration tests.
-- [`oxide-periphery/nightly-dev.md`](oxide-periphery/nightly-dev.md): the nightly deployment of the periphery and the wallet to dev, and how it chooses unit IDs.
+- [`oxide-periphery/nightly-dev.md`](oxide-periphery/nightly-dev.md): the scheduled deployments of the periphery and the wallet to dev and staging, and how they choose unit IDs.
 
 ## Paylinks and messaging
 
@@ -63,6 +63,7 @@ The copy of a document in this repository is authoritative. Some documents also 
 - [`mobile/README.md`](mobile/README.md): the mobile app: why the wallet runs as a page in a hidden web view, the page and the Expo app, the bridge between them, how the app proves, and how a release reaches the stores.
 - [`mobile/android.md`](mobile/android.md): the Android app, where it differs from iOS, and what the test phone measured.
 - [`mobile/native-prover.md`](mobile/native-prover.md): the app's native Chonk prover, its barretenberg pin, builds and parity tests.
+- [`mobile/transfer-check.md`](mobile/transfer-check.md): the native background transfer-check crate, its Aztec 6 derivation exception, parity test, and removal condition.
 
 ## Security
 

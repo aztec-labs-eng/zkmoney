@@ -19,8 +19,7 @@ import {
   settlementSymbol as settledSymbol,
   settlementToken,
 } from "@obsidion/front-core"
-import { GradientText, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
-import walletLineIcon from "../../../assets/deposit/wallet-line.svg"
+import { GradientText, PrimaryGradientButton, type StatusBadgeStyle, Icon } from "@obsidion/web-ds"
 import ethIcon from "../../../assets/deposit/ethereum.webp"
 import { addDollars, bridgeFeeUsd } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { OriginTokenIcon } from "../CoinIcon/CoinIcon"
@@ -30,10 +29,11 @@ import { Modal } from "../Modal"
 import { unsweepableCopy } from "@obsidion/wallet-features/deposit/unsweepableCopy"
 import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
 import copy from "./DepositDetailModal.copy"
+import { fmt } from "../../../lib/fmt"
 import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice/DepositProcessingNotice"
 import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSipaProcessing"
 import { PendingLimitsLink } from "../../limits/AboutLimitsSheet"
-import { originAddressUrl, originTxUrl } from "../../../lib/explorer"
+import { chainAddressUrl, chainTxUrl } from "../../../lib/explorer"
 import { useStore } from "@obsidion/front-core/react"
 import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { useL1Links, whenLabel } from "../detailRows"
@@ -41,7 +41,17 @@ import { tokenFigure, usdFigure } from "../format"
 import { coinFigure } from "@obsidion/wallet-features/format"
 import { L1AddressLabel } from "../L1AddressLabel"
 import { Hops } from "../MoveReview/MoveReview"
-import { depositAttribution, depositGrossFigure, depositHeadline } from "../activityView"
+import {
+  depositAttribution,
+  depositGrossFigure,
+  depositHeadline,
+  depositRowStatusLabel,
+} from "../activityView"
+import {
+  bridgeInNet,
+  depositNet,
+  type ArrivingNet,
+} from "@obsidion/wallet-features/flows/deposit/arrivingNet"
 import { DepositFact } from "../DepositFact"
 import { DepositHashFact } from "../DepositHashFact"
 import { DepositStatusValue } from "../DepositStatusValue"
@@ -63,12 +73,15 @@ const PHASE_BADGE: Record<SIPADepositPhase, StatusBadgeStyle> = {
   failed: "failed",
 }
 
-export function depositStatus(record: SipaDeposit): {
+export function depositStatus(
+  record: SipaDeposit,
+  net?: ArrivingNet,
+): {
   label: string
   badge: StatusBadgeStyle
 } {
   return {
-    label: DEPOSIT_PHASE_COPY[shownSipaPhase(record)].status,
+    label: depositRowStatusLabel(record, net) ?? DEPOSIT_PHASE_COPY[shownSipaPhase(record)].status,
     badge: PHASE_BADGE[record.phase],
   }
 }
@@ -76,6 +89,7 @@ export function depositStatus(record: SipaDeposit): {
 export function DepositDetailModal({
   session,
   record,
+  unit,
   readsFills,
   registrationTag,
   bridgeIn,
@@ -90,6 +104,8 @@ export function DepositDetailModal({
     Parameters<typeof useDepositTokens>[0] &
     Parameters<typeof useRowTxAmountCap>[0]
   record: SipaDeposit
+  /** The symbol the deposit counts in, when it settles in an investing asset's token. */
+  unit?: string
   /** Whether the profile reads deposits' funding for bridge fills. */
   readsFills: boolean
   /** Set when this SIPA registered a name: the detail names the registration identity. */
@@ -114,20 +130,27 @@ export function DepositDetailModal({
     settlementToken(depositTokens, record.tokenAddress),
   )
   const rowDecimals = settlementDecimals(depositTokens, record.tokenAddress)
+  // An investing asset's deposit reads in the asset's units to the last digit, a dollar coin's in
+  // dollars.
+  const figureOf = (display: string) => (unit ? `${display} ${unit}` : usdFigure(display))
   const amounts = depositAmounts(record, rowDecimals)
   // A deposit that never credits L2 was charged no fee and receives nothing.
   const showBreakdown = !neverCreditsL2(record.phase) && amounts.feeKnown && amounts.netAtomic > 0n
-  const status = depositStatus(record)
+  // On its way, it reads as its Activity row does: off the fee stored, else the one quoted.
+  const status = depositStatus(
+    record,
+    bridgeIn ? bridgeInNet(bridgeIn.record, record) : depositNet(record),
+  )
   const { fundingTxHash } = depositAttribution(record, readsFills)
   const { title, address } = depositHeadline(record, readsFills)
   const unread = fundingUnread(record, readsFills)
   const sentFigure =
-    amounts.grossAtomic > 0n ? depositGrossFigure(record, "full", rowDecimals) : "--"
+    amounts.grossAtomic > 0n ? depositGrossFigure(record, "full", rowDecimals, unit) : "--"
   // The sheet leads with what lands on L2; the gross the wallet was charged is the Sent row. A
   // deposit that never credits L2 has no net anyone is owed, so it leads with that gross instead.
   const headline =
     !neverCreditsL2(record.phase) && amounts.netAtomic > 0n
-      ? usdFigure(amounts.netDisplay)
+      ? figureOf(amounts.netDisplay)
       : sentFigure
   const funderUrl = address ? l1AddressUrl(address) : undefined
   const sipaUrl = l1AddressUrl(record.sipaAddress)
@@ -186,7 +209,7 @@ export function DepositDetailModal({
       onClose={onClose}
     >
       <span className="ww-deposit__connect-icon ww-sheet__icon">
-        <img src={walletLineIcon} alt="" width={32} height={29} />
+        <Icon name="wallet" size={32} color="#fff" />
       </span>
       <div className="ww-sheet__title">
         <GradientText size={32} weight={700}>
@@ -228,7 +251,7 @@ export function DepositDetailModal({
               <L1AddressLabel
                 address={bridged.depositor}
                 name={bridgeIn.walletName || undefined}
-                href={originAddressUrl(bridged.originChainId, bridged.depositor)}
+                href={chainAddressUrl(bridged.originChainId, bridged.depositor)}
               />
             </b>
           </DepositFact>
@@ -247,9 +270,11 @@ export function DepositDetailModal({
         )}
         {bridged?.originTxHash ? (
           <DepositHashFact
-            label={copy.txHash}
+            label={
+              bridgeIn?.chainName ? fmt(copy.originTx, { chain: bridgeIn.chainName }) : copy.txHash
+            }
             hash={bridged.originTxHash}
-            url={originTxUrl(bridged.originChainId, bridged.originTxHash)}
+            url={chainTxUrl(bridged.originChainId, bridged.originTxHash)}
           />
         ) : fundingTxHash ? (
           <DepositHashFact label={copy.txHash} hash={fundingTxHash} url={l1TxUrl(fundingTxHash)} />
@@ -300,7 +325,7 @@ export function DepositDetailModal({
         )}
         {fee !== undefined && (
           <DepositFact label="Fee">
-            <b data-testid="deposit-detail-fee">-{usdFigure(fee)}</b>
+            <b data-testid="deposit-detail-fee">-{figureOf(fee)}</b>
           </DepositFact>
         )}
         {/* A direct migration deposit has no deposit address: its key holds nothing on L1. */}
@@ -316,14 +341,14 @@ export function DepositDetailModal({
         )}
         {record.sweepTxHash && !record.direct && (
           <DepositHashFact
-            label="Sweep tx"
+            label={copy.sweepTx}
             hash={record.sweepTxHash}
             url={l1TxUrl(record.sweepTxHash)}
           />
         )}
         {record.recoveryTxHash && (
           <DepositHashFact
-            label="Recovery tx"
+            label={copy.recoveryTx}
             hash={record.recoveryTxHash}
             url={l1TxUrl(record.recoveryTxHash)}
           />
@@ -333,7 +358,9 @@ export function DepositDetailModal({
             <hr className="ww-divider" />
             <DepositFact label="Received">
               <b data-testid="deposit-detail-received">
-                {tokenFigure(amounts.netDisplay, settlementSymbol)}
+                {unit
+                  ? figureOf(amounts.netDisplay)
+                  : tokenFigure(amounts.netDisplay, settlementSymbol)}
               </b>
             </DepositFact>
           </>
@@ -346,6 +373,9 @@ export function DepositDetailModal({
             amounts,
             nativeEth: isNativeEth(record.tokenAddress),
             txAmountCap,
+            ...(unit && rowDecimals !== undefined
+              ? { asset: { unit, decimals: rowDecimals } }
+              : {}),
           })}
         </p>
       )}

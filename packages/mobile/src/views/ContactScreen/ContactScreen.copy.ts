@@ -10,7 +10,7 @@ export const copy = {
   unsaved: { title: "Not in your contacts", add: "Add contact", adding: "Adding…" },
   errors: {
     changed: "This tag's details changed. Search for it again to add it.",
-    addFailed: "Couldn't add this contact. Try again.",
+    addFailed: "Contact not added. Try again.",
   },
   empty: { title: "No transactions yet", body: "Send or request money" },
   /** Under a disabled Request, as Receive says it. */

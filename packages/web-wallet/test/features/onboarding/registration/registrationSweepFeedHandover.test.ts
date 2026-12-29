@@ -47,12 +47,12 @@ const record = (over: Partial<PendingRegistrationRecord> = {}): PendingRegistrat
     ...over,
   } as PendingRegistrationRecord)
 
-const seedDeposit = async (phase: string, amount = "15") => {
+const seedDeposit = async (phase: string, amountAtomic = (15n * 10n ** 18n).toString()) => {
   await seedSipaDeposit({
     sipaAddress: SIPA,
     phase,
     networkId: "0xnet",
-    amount,
+    amountAtomic,
     startTime: Date.now(),
   } as never)
   await loadRecords(testSipaDeposits().view)
@@ -102,7 +102,7 @@ describe("registration deposit hands over to the rail exactly once", () => {
       { phase: "awaiting_deposit", fundedAt: undefined } as never,
       record(),
     )
-    await seedDeposit("recovered", "0.02")
+    await seedDeposit("recovered", (2n * 10n ** 16n).toString())
     expect(feedRegistration()?.tag).toBe("taga")
   })
 
@@ -112,7 +112,7 @@ describe("registration deposit hands over to the rail exactly once", () => {
       { phase: "awaiting_deposit", fundedAt: undefined } as never,
       record(),
     )
-    await seedDeposit("recoverable", "0.02")
+    await seedDeposit("recoverable", (2n * 10n ** 16n).toString())
     expect(feedRegistration()).toBeNull()
   })
 

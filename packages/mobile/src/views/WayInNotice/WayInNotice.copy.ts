@@ -3,10 +3,6 @@ export const copy = {
   startingBody: "This takes a few seconds.",
   /** Under a step that runs after the passkey answered. */
   confirmed: "Passkey confirmed",
-  offline: "zk.money can't reach the network",
-  offlineBody: "Check your internet connection. Trying again automatically.",
-  /** Under why a boot failed, while the page tries again. */
-  retrying: "Trying again automatically.",
   /** A sign-up whose passkey the phone saved, while the page opens the account. */
   creating: "Creating your account…",
   finding: "Finding your account",

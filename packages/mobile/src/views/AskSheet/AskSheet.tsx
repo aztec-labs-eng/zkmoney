@@ -101,7 +101,7 @@ export function AskSheet({ engine, tag, initialAmount = "", onAsked, onClose }: 
         onSubmit={() => void ask()}
         footnote={demo ? payCopy.demo.note : undefined}
       >
-        {failure && <FailureMessage failure={failure} reports={engine.reports} />}
+        {failure && <FailureMessage failure={failure} reports={engine.reports} tag={tag} />}
         {!demo && <NoteLine icon="info" label={fill(copy.note, { tag })} />}
       </AmountForm>
     </Sheet>

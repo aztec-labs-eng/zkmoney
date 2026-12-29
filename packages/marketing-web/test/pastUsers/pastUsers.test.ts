@@ -148,7 +148,8 @@ describe("the offer", () => {
     const root = window.document.querySelector<HTMLElement>("[data-offer]")!
     const ticks: (() => void)[] = []
     let hidden = false
-    mountOffer({
+    const views: string[] = []
+    const offer = mountOffer({
       root,
       read,
       every: (ms, run) => {
@@ -156,9 +157,12 @@ describe("the offer", () => {
         ticks.push(run)
       },
       hidden: () => hidden,
+      viewed: (state) => void views.push(state),
     })
     await settle()
     return {
+      views,
+      offer,
       shown: () =>
         new Set(
           Array.from(root.querySelectorAll<HTMLElement>("[data-when]"))
@@ -179,15 +183,32 @@ describe("the offer", () => {
   }
 
   it.each([
-    ["a pending read", pending(), ["offer"]],
-    ["a count", left(300, 1200), ["offer", "count", "left"]],
-    ["none left", { state: "claimed", total: 1200 } as const, ["claimed", "count"]],
-    ["an empty supply", { state: "claimed", total: 0 } as const, ["claimed"]],
-    ["an unavailable count", UNAVAILABLE, ["offer", "unavailable"]],
-  ])("on %s shows its groups", async (_, count, groups) => {
-    const page = await mount(reads(count))
-    expect(page.shown()).toEqual(new Set(groups))
-  })
+    ["a pending read", pending(), ["offer"], [], "loading"],
+    ["a count", left(300, 1200), ["offer", "count", "left"], ["left"], "left"],
+    [
+      "none left",
+      { state: "claimed", total: 1200 } as const,
+      ["claimed", "count"],
+      ["claimed"],
+      "claimed",
+    ],
+    [
+      "an empty supply",
+      { state: "claimed", total: 0 } as const,
+      ["claimed"],
+      ["claimed"],
+      "claimed",
+    ],
+    ["an unavailable count", UNAVAILABLE, ["offer", "unavailable"], ["unavailable"], "unavailable"],
+  ])(
+    "on %s shows its groups and reports the view it shows",
+    async (_, count, groups, views, offer) => {
+      const page = await mount(reads(count))
+      expect(page.shown()).toEqual(new Set(groups))
+      expect(page.views).toEqual(views)
+      expect(page.offer()).toBe(offer)
+    },
+  )
 
   it.each([
     ["a count", left(300, 1200), "300", "75%", "900"],
@@ -208,6 +229,13 @@ describe("the offer", () => {
     const page = await mount(reads(count, UNAVAILABLE))
     await page.tick()
     expect(page.shown()).toEqual(new Set(groups))
+  })
+
+  it("reports the view once, and later reads only change the state a click reports", async () => {
+    const page = await mount(reads(left(1, 10), { state: "claimed", total: 10 }))
+    await page.tick()
+    expect(page.views).toEqual(["left"])
+    expect(page.offer()).toBe("claimed")
   })
 
   it("reads the count again every 30 seconds", async () => {

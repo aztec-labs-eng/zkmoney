@@ -19,6 +19,7 @@ import { useStore } from "@obsidion/front-core/react"
 import {
   currentOperation,
   selectKeepOpenNotice,
+  userPartOver,
   selectTabLine,
   type KeepOpenNotice,
   type KeepOpenShown,
@@ -78,18 +79,24 @@ const NO_CLOCK = memoryStore(0).readonly
 
 /** {@link selectKeepOpenNotice} over the session, with the time and what it last showed. */
 export function useKeepOpenNotice(
-  session: Pick<Session, "operations"> & { page: Pick<Page, "seconds" | "now"> },
+  session: Pick<Session, "operations"> & { page: Pick<Page, "seconds" | "now" | "prover"> },
 ): KeepOpenNotice | undefined {
   const { operations, page } = session
   const [shown, show] = useState<KeepOpenShown>()
   const counting = shown?.safeAt !== undefined
   const tick = useStore(counting ? page.seconds : NO_CLOCK)
-  const next = selectKeepOpenNotice(
-    useStore(operations.tabBound),
-    useStore(operations.view).records,
-    shown,
-    counting ? tick : page.now(),
+  const { records } = useStore(operations.view)
+  const over = userPartOver(
+    records,
+    useStore(operations.live),
+    useStore(page.prover.progress, (p) => p.signing),
   )
+  const bound = useStore(operations.tabBound)
+  // While the user's part runs again, such as a second passkey prompt, the notice steps aside.
+  const next =
+    bound && !over
+      ? { notice: undefined, shown: undefined }
+      : selectKeepOpenNotice(bound, records, shown, counting ? tick : page.now())
   if (next.shown !== shown) show(next.shown)
   return next.notice
 }

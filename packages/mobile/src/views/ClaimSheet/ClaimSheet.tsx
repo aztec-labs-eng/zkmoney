@@ -5,20 +5,25 @@ import {
   DetailRows,
   Notice,
   NoteLine,
+  Sheet,
   useHaptic,
   type DetailItem,
 } from "@obsidion/mobile-ds"
-import { exactDollars, signed } from "../../logic/amount/amount"
+import { exactDollars, grouped, signed } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
-import { debugText } from "../../logic/failure/failure"
+import { paymentFailed } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
 import { claimStep, type ClaimStep, type LinkSignUpStep } from "../../logic/links/claimSheet"
+import { claimOutcome } from "../../logic/outcome/outcome"
+import { beatWords, type EnginePayment } from "../../logic/payment/payment"
 import { elapsed } from "../../logic/time/time"
-import { LinkSheetFrame, type LinkSheetProps } from "../LinkSheetFrame/LinkSheetFrame"
 import { Debug, DebugTrace } from "../FailureMessage/FailureMessage"
+import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
+import { LinkSheetContent, type LinkSheetProps } from "../LinkSheetFrame/LinkSheetFrame"
+import { PaymentOutcome } from "../PaymentOutcome/PaymentOutcome"
 import { ReportAction } from "../ReportAction/ReportAction"
 import { SignUpSteps } from "../SignUpSteps/SignUpSteps"
-import { LinkReading, LinkRefused, signedOutLink } from "../SignedOutLink/SignedOutLink"
+import { LinkReading, LinkRefused, LinkUnread, signedOutLink } from "../SignedOutLink/SignedOutLink"
 import { copy } from "./ClaimSheet.copy"
 
 /**
@@ -30,9 +35,11 @@ export function ClaimSheet({
   link,
   remembered,
   signingIn,
+  choices,
   onLogIn,
   onSignUp,
   review,
+  onChoose,
   onClose,
 }: LinkSheetProps) {
   const claims = engine.store("linkClaim")
@@ -56,8 +63,8 @@ export function ClaimSheet({
     ...(mine?.refusal && { refusal: mine.refusal }),
   })
   const waiting = step.kind === "waiting"
-  // A failed Claim, once for each tap. A closed passkey sheet is no failure, and Wallet's card plays
-  // a claim's success.
+  // A failed Claim, once for each tap. A closed passkey sheet is no failure, and the payment notice
+  // plays a claim's success.
   const outcome = step.kind === "failed" ? "failure" : undefined
   useHaptic(mine && outcome && `${outcome}:${mine.at}`, outcome)
   useEffect(() => {
@@ -66,18 +73,19 @@ export function ClaimSheet({
     const timer = setInterval(tick, 1000)
     return () => clearInterval(timer)
   }, [waiting])
-  const amount = view?.amount && exactDollars(view.amount.atomic, view.amount.decimals)
+  const amount = view?.amount && dollars(view.amount)
   const reviewing = review?.id === link.id && !closedStep(step) ? review : undefined
   // A paylink that pays for the account leaves what its split says once the @tag and the network
   // are paid: the sheet's amount and its Claim say that, not the whole paylink.
   const split = reviewing?.split
   // Once the account's own claim landed, what the account got, which the split only estimated.
   const landed = step.kind === "claimed" ? step.received : undefined
-  const received = landed
-    ? exactDollars(landed.atomic, landed.decimals)
-    : split
-    ? exactDollars(split.balance.atomic, split.balance.decimals)
-    : amount
+  const received = landed ? dollars(landed) : split ? dollars(split.balance) : amount
+  // Paper's M6.1: a claim that went and failed shows its outcome.
+  const unclaimed =
+    step.kind === "failed" && amount && paymentFailed(step.failure, failureCopy)
+      ? { amount, failure: step.failure }
+      : undefined
 
   const claim = async () => {
     const { id } = link
@@ -91,35 +99,59 @@ export function ClaimSheet({
     )
   }
 
+  // One Sheet for every step: iOS can't present another while the one on screen goes.
   return (
-    <LinkSheetFrame
-      title={received ? signed(received, "in") : copy.title}
-      subtitle={view?.senderTag && fill(copy.from, { tag: view.senderTag })}
-      note={view?.memo}
-      onClose={onClose}
-    >
-      {reviewing && <SignUpSteps step={3} />}
-      {split && step.kind !== "claimed" && <DetailRows rows={splitRows(split, amount)} />}
-      <Body
-        step={step}
-        amount={received}
-        tag={reviewing?.tag}
-        sender={view?.senderTag}
-        remembered={remembered}
-        now={now}
-        signingIn={signingIn}
-        openInBrowser={link.openInBrowser}
-        reports={engine.reports}
-        engine={engine}
-        onClaim={() => void claim()}
-        onReadAgain={() => void engine.request("readLinkAgain", { id: link.id })}
-        onLogIn={onLogIn}
-        onSignUp={onSignUp}
-        onClose={onClose}
-      />
-    </LinkSheetFrame>
+    // The outcome has no close button, so its sheet closes by a swipe.
+    <Sheet onClose={unclaimed ? onClose : undefined}>
+      {unclaimed ? (
+        // Paper's M6.1.
+        <PaymentOutcome
+          outcome={claimOutcome({
+            amount: unclaimed.amount,
+            from: view?.senderTag && `@${view.senderTag}`,
+          })}
+          failure={unclaimed.failure}
+          reports={engine.reports}
+          engine={engine}
+          onRetry={() => void claim()}
+          announce={!!mine}
+        />
+      ) : (
+        <LinkSheetContent
+          title={received ? signed(received, "in") : copy.title}
+          subtitle={view?.senderTag && fill(copy.from, { tag: view.senderTag })}
+          note={view?.memo}
+          onClose={onClose}
+        >
+          {reviewing && <SignUpSteps step={3} />}
+          {split && step.kind !== "claimed" && <DetailRows rows={splitRows(split, amount)} />}
+          <Body
+            step={step}
+            amount={received}
+            tag={reviewing?.tag}
+            sender={view?.senderTag}
+            remembered={remembered}
+            now={now}
+            signingIn={signingIn}
+            choices={choices}
+            openInBrowser={link.openInBrowser}
+            reports={engine.reports}
+            engine={engine}
+            payment={payment}
+            onClaim={() => void claim()}
+            onReadAgain={() => void engine.request("readLinkAgain", { id: link.id })}
+            onLogIn={onLogIn}
+            onChoose={onChoose}
+            onSignUp={onSignUp}
+            onClose={onClose}
+          />
+        </LinkSheetContent>
+      )}
+    </Sheet>
   )
 }
+
+const dollars = (a: LinkAmount) => grouped(exactDollars(a.atomic, a.decimals))
 
 /** A step that leaves nothing to claim: the review's split no longer applies. */
 const closedStep = (step: ClaimStep) =>
@@ -130,7 +162,6 @@ const closedStep = (step: ClaimStep) =>
  * the network fee and the balance they leave.
  */
 function splitRows({ tag, network, balance }: LinkSplit, amount: string | undefined): DetailItem[] {
-  const dollars = (a: LinkAmount) => exactDollars(a.atomic, a.decimals)
   return [
     ...(amount ? [[copy.review.paylink, signed(amount, "in")] satisfies DetailItem] : []),
     [copy.review.tag, BigInt(tag.atomic) === 0n ? copy.review.free : signed(dollars(tag), "out")],
@@ -164,7 +195,7 @@ function SignUpOffer({
           center
           icon="check"
           label={fill(copy.signUp.receive, {
-            amount: exactDollars(step.split.balance.atomic, step.split.balance.decimals),
+            amount: dollars(step.split.balance),
           })}
         />
       )}
@@ -188,13 +219,16 @@ function Body({
   remembered,
   now,
   signingIn,
+  choices,
   openInBrowser,
   reports,
   engine,
+  payment,
   onClaim,
   onReadAgain,
   onLogIn,
   onSignUp,
+  onChoose,
   onClose,
 }: {
   step: ClaimStep
@@ -206,14 +240,18 @@ function Body({
   remembered: string | undefined
   now: number
   signingIn: boolean
+  choices: LinkSheetProps["choices"]
   openInBrowser: (() => void) | undefined
   reports: EngineClient["reports"]
   /** Copies a failure's trace on a development build. */
   engine: Pick<EngineClient, "request">
+  /** The account's payment, whose `phoneKey` names the phone's check in place of the passkey. */
+  payment: EnginePayment | undefined
   onClaim(): void
   onReadAgain(): void
   onLogIn(): void
   onSignUp: LinkSheetProps["onSignUp"]
+  onChoose: LinkSheetProps["onChoose"]
   onClose(): void
 }) {
   const close = <Button buttonStyle="secondary" title={copy.close} onPress={onClose} />
@@ -229,7 +267,13 @@ function Body({
     case "refused": {
       const said = copy[step.reason]
       return (
-        <LinkRefused title={said.title} body={said.body} close={copy.close} onClose={onClose} />
+        <LinkRefused
+          title={said.title}
+          body={said.body}
+          tone={step.reason === "unreadable" ? "neutral" : "bad"}
+          close={copy.close}
+          onClose={onClose}
+        />
       )
     }
     case "taken":
@@ -264,12 +308,7 @@ function Body({
         </>
       )
     case "unread":
-      return (
-        <>
-          <NoteLine center icon="info" label={copy.windowUnread} />
-          <Button title={copy.readAgain} onPress={onReadAgain} />
-        </>
-      )
+      return <LinkUnread {...copy.unread} retry={copy.readAgain} onRetry={onReadAgain} />
     case "ready":
       return (
         <>
@@ -304,8 +343,10 @@ function Body({
             copy,
             remembered: remembered ?? "",
             signingIn,
+            choices,
             openInBrowser,
             onLogIn,
+            onChoose,
           })}
           {step.signUp && (
             <SignUpOffer step={step.signUp} onSignUp={onSignUp} buttonStyle="secondary" />
@@ -318,11 +359,13 @@ function Body({
         copy,
         remembered: remembered ?? "",
         signingIn,
+        choices,
         openInBrowser,
         onLogIn,
+        onChoose,
       })
     case "claiming":
-      return <Notice center icon="link" title={copy.beat[step.beat]} busy />
+      return <Notice center icon="link" title={beatWords(copy.beat, step.beat, payment)} busy />
     case "autoClaiming":
       return <Notice center icon="link" title={copy.claiming} busy />
     case "claimed": {

@@ -1,15 +1,16 @@
 import { useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
-import { useLocation, useNavigate, useParams } from "react-router-dom"
+import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom"
 import {
   GradientInitialAvatar,
-  GradientText,
+  SecondaryPage,
   Icon,
   IconCircle,
+  InfoBox,
   PrimaryGradientButton,
+  QrShareCard,
   SettingsRow,
   TopNavIconButton,
-  avatarColors,
 } from "@obsidion/web-ds"
 import { WalletError } from "@obsidion/core/errors"
 import { useStore } from "@obsidion/front-core/react"
@@ -24,7 +25,7 @@ import {
 } from "@obsidion/wallet-features/flows/splits/splitPageFlow"
 import { useSplitPage } from "@obsidion/wallet-features/flows/splits/useSplitPage"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
-import { taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
+import { isSavedPayerTag, taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
 import copy from "@obsidion/wallet-features/splits/SplitScreen/SplitScreen.copy"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { useContactDirectory } from "../../../session/contacts"
@@ -34,9 +35,10 @@ import { BrandLockup } from "../../parts/BrandLockup"
 import { rowTimestamp, shortL1Addr } from "../../parts/format"
 import { useBack, useLinkSharing } from "../../parts/hooks"
 import { StyledQr } from "../../parts/StyledQr"
+import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { CODE_LOGO } from "../../receive/ReceiveCodeFace"
-import { CancelSplitModal } from "../CancelSplitModal/CancelSplitModal"
+import { CancelRequestSheet } from "../../parts/CancelRequestSheet/CancelRequestSheet"
 import { ConfirmShareModal } from "../ConfirmShareModal/ConfirmShareModal"
 import styles from "./SplitScreen.module.css"
 
@@ -47,10 +49,12 @@ import styles from "./SplitScreen.module.css"
 export function SplitScreen() {
   const index = Number(useParams().index)
   const navigate = useNavigate()
-  const back = useBack(REQUESTS_PATH)
+  const historyBack = useBack(REQUESTS_PATH)
   const session = useSession()
   const { contacts } = useContactDirectory()
-  const unsent = (useLocation().state as SplitLocationState | null)?.unsent ?? []
+  const routed = useLocation().state as SplitLocationState | null
+  const unsent = routed?.unsent ?? []
+  const back = routed?.created ? () => navigate(REQUESTS_PATH, { replace: true }) : historyBack
   const { record, view, loaded } = useSplitPage(session, index)
   const flow = useScreenFlow(
     { cancelled: () => navigate(REQUESTS_PATH, { replace: true }) },
@@ -66,27 +70,22 @@ export function SplitScreen() {
       : undefined
   const resendFailed = failedLine("resend", copy.notSent)
   const { copied, copy: copyLink, share } = useLinkSharing(session.page, s.url, copy.shareTitle)
+  const phone = usePhoneLayout()
   const [full, setFull] = useState(false)
 
   const panel = (title: string, body: ReactNode) => (
-    <div className="ww-panel ww-receive">
-      <div className="ww-panel__head ww-modal__head">
-        <span className="ww-modal__head-slot">
-          <TopNavIconButton icon="arrow-left" ariaLabel={copy.back} onClick={back} />
-        </span>
-        <span className="ww-modal__head-title">
-          <GradientText size={24} weight={700}>
-            {title}
-          </GradientText>
-        </span>
-        <span className="ww-modal__head-slot" />
-      </div>
-      <div className={`ww-panel__scroll ww-receive__body ${styles.body}`}>{body}</div>
-    </div>
+    <SecondaryPage
+      title={title}
+      back={{ label: copy.back, onClick: back }}
+      width="form"
+      className="ww-receive"
+    >
+      <div className={`ww-receive__body ${styles.body}`}>{body}</div>
+    </SecondaryPage>
   )
 
   if (!record || !view)
-    return panel(copy.untitled, loaded && <span className="ww-receive__hint">{copy.missing}</span>)
+    return loaded ? <Navigate to={REQUESTS_PATH} replace /> : panel(copy.untitled, null)
 
   const usd = (atomic: bigint) => usdCents({ atomic, decimals: record.token.decimals })
   const named = (who: ShareWho) =>
@@ -102,12 +101,12 @@ export function SplitScreen() {
   const tagLine = (who: ShareWho) => ("tag" in who ? fmt(copy.tag, { tag: who.tag }) : undefined)
   const avatar = (who: ShareWho) =>
     "address" in who || "open" in who ? (
-      <IconCircle name="wallet" />
+      <IconCircle name="wallet" size={32} glyphSize={16} />
     ) : (
       <GradientInitialAvatar
         name={named(who)}
-        colors={"tag" in who ? avatarColors(who.tag) : undefined}
-        size={40}
+        tone={"tag" in who && isSavedPayerTag(who.tag, contacts) ? "friend" : "other"}
+        size={32}
       />
     )
 
@@ -124,7 +123,7 @@ export function SplitScreen() {
         key={row.share}
         leading={avatar(row.who)}
         label={named(row.who)}
-        labelSize={15}
+        labelSize={14}
         description={how}
         trailing={
           <span className={styles.paid}>{fmt(copy.plus, { amount: usd(row.amount) })}</span>
@@ -169,7 +168,7 @@ export function SplitScreen() {
         key={row.share}
         leading={avatar(row.who)}
         label={named(row.who)}
-        labelSize={15}
+        labelSize={14}
         description={description}
         trailing={trailing}
       />
@@ -195,42 +194,57 @@ export function SplitScreen() {
         record.note || copy.untitled,
         <>
           <section className={styles.card}>
-            <div className={styles.progressHead}>
-              <b>
-                {view.everyonePaid
-                  ? copy.everyonePaid
-                  : fmt(copy.paidCount, { paid: view.paidCount, count: view.count })}
-              </b>
-              <span>
-                {fmtNodes(copy.paidOfOwed, {
-                  paid: <b className={styles.paid}>{usd(view.paid)}</b>,
-                  owed: usd(view.owed),
-                })}
-              </span>
+            <div className={styles.summary}>
+              <div className={styles.progressHead}>
+                <b>
+                  {view.everyonePaid
+                    ? copy.everyonePaid
+                    : fmt(copy.paidCount, { paid: view.paidCount, count: view.count })}
+                </b>
+                <span>
+                  {fmtNodes(copy.paidOfOwed, {
+                    paid: <b className={styles.paid}>{usd(view.paid)}</b>,
+                    owed: usd(view.owed),
+                  })}
+                </span>
+              </div>
+              <div className={styles.bar}>
+                <span style={{ width: `${percent}%` }} />
+              </div>
             </div>
-            <div className={styles.bar}>
-              <span style={{ width: `${percent}%` }} />
+            <div className={styles.rows}>
+              {view.paidRows.map(paidRow)}
+              {view.paidRows.length > 0 &&
+                (view.owing.length > 0 || view.openAmounts.length > 0) && (
+                  <hr className={styles.rule} />
+                )}
+              {view.owing.map(owingRow)}
+              {view.even
+                ? view.openAmounts.length > 0 && (
+                    <SettingsRow
+                      leading={<IconCircle name="link" size={32} glyphSize={16} />}
+                      label={
+                        view.openAmounts.length === 1
+                          ? copy.openPlace
+                          : fmt(copy.openPlaces, { count: view.openAmounts.length })
+                      }
+                      labelSize={14}
+                    />
+                  )
+                : view.openAmounts.map((amount, i) => (
+                    <SettingsRow
+                      key={i}
+                      leading={<IconCircle name="link" size={32} glyphSize={16} />}
+                      label={copy.anyoneCanPay}
+                      labelSize={14}
+                      trailing={<span className={styles.owed}>{usd(amount)}</span>}
+                    />
+                  ))}
             </div>
-            {view.paidRows.map(paidRow)}
-            {view.paidRows.length > 0 && (view.owing.length > 0 || view.openPlaces > 0) && (
-              <hr className={styles.rule} />
-            )}
-            {view.owing.map(owingRow)}
-            {view.openPlaces > 0 && (
-              <SettingsRow
-                icon="link"
-                label={
-                  view.openPlaces === 1
-                    ? copy.openPlace
-                    : fmt(copy.openPlaces, { count: view.openPlaces })
-                }
-                labelSize={14}
-              />
-            )}
           </section>
           {resendFailed && <span className="ww-receive__error">{resendFailed}</span>}
-          {record.cancelled ? (
-            <span className="ww-receive__hint">{copy.cancelled}</span>
+          {view.cancelled ? (
+            <InfoBox>{copy.cancelled}</InfoBox>
           ) : view.everyonePaid ? (
             <>
               <span className={`ww-receive__hint ${styles.fullyPaid}`}>
@@ -241,55 +255,40 @@ export function SplitScreen() {
             </>
           ) : (
             <>
-              <div className="ww-request-anyone__code">
-                <button
-                  type="button"
-                  className={`zkm-btn-reset ww-request-anyone__qr${
-                    s.url ? "" : " ww-deposit-sheet__qr--pulse"
-                  }`}
-                  aria-label={copy.fullScreen}
-                  disabled={!s.url}
-                  onClick={() => setFull(true)}
-                >
-                  {s.url && <StyledQr value={s.url} icon={CODE_LOGO} label={eyebrow} size={128} />}
-                </button>
-                <span className="ww-request-anyone__text">
-                  <b>{eyebrow}</b>
-                  <span>{howToPay}</span>
-                  <span className={styles.links}>
-                    <button
-                      type="button"
-                      className="zkm-btn-reset ww-receive__full"
-                      disabled={!s.url}
-                      onClick={() => setFull(true)}
-                    >
-                      <Icon name="qr-code" size={14} />
-                      {copy.fullScreen}
-                    </button>
-                    <button
-                      type="button"
-                      className="zkm-btn-reset ww-receive__full"
-                      disabled={!s.url}
-                      onClick={() => void share()}
-                    >
-                      <Icon name="share" size={14} />
-                      {copy.share}
-                    </button>
-                  </span>
-                </span>
-              </div>
+              <QrShareCard
+                code={
+                  s.url && <StyledQr value={s.url} icon={CODE_LOGO} label={eyebrow} size={144} />
+                }
+                title={eyebrow}
+                body={howToPay}
+                expandLabel={copy.fullScreen}
+                codeLabel={copy.fullScreen}
+                onExpand={() => setFull(true)}
+                shareLabel={phone ? undefined : copy.share}
+                onShare={phone ? undefined : () => void share()}
+                pending={!s.url}
+              />
               <div className={styles.actions}>
                 <PrimaryGradientButton
                   title={copy.cancel}
-                  buttonStyle="danger"
+                  buttonStyle="secondary"
                   onClick={flow.openCancel}
                 />
-                <PrimaryGradientButton
-                  title={copied ? copy.copied : copy.copyLink}
-                  leadingIcon={copied ? "check" : "copy"}
-                  isDisabled={!s.url}
-                  onClick={() => void copyLink()}
-                />
+                {phone ? (
+                  <PrimaryGradientButton
+                    title={copy.share}
+                    leadingIcon="arrow-square-out"
+                    isDisabled={!s.url}
+                    onClick={() => void share()}
+                  />
+                ) : (
+                  <PrimaryGradientButton
+                    title={copied ? copy.copied : copy.copyLink}
+                    leadingIcon={copied ? "check" : "copy"}
+                    isDisabled={!s.url}
+                    onClick={() => void copyLink()}
+                  />
+                )}
               </div>
             </>
           )}
@@ -300,7 +299,6 @@ export function SplitScreen() {
           name={named(confirming.who)}
           amount={usd(confirming.amount)}
           method={confirming.method}
-          note={record.note}
           busy={s.busy}
           failure={failedLine("confirm", copy.confirmFailed)}
           onConfirm={() => void flow.confirm()}
@@ -308,7 +306,7 @@ export function SplitScreen() {
         />
       )}
       {s.sheet?.kind === "cancel" && (
-        <CancelSplitModal
+        <CancelRequestSheet
           busy={s.busy}
           failure={failedLine("cancel", copy.cancelFailed)}
           onCancel={() => void flow.cancel()}
@@ -321,7 +319,12 @@ export function SplitScreen() {
           <div className="ww-receive-full" role="dialog" aria-label={eyebrow}>
             <div className="ww-receive-full__bar">
               <BrandLockup />
-              <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={() => setFull(false)} />
+              <TopNavIconButton
+                variant="sheet"
+                icon="x"
+                ariaLabel={copy.close}
+                onClick={() => setFull(false)}
+              />
             </div>
             <div className="ww-receive__card">
               <span className="ww-receive__eyebrow">{eyebrow}</span>

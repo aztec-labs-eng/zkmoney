@@ -1,6 +1,7 @@
 /* One Savings line: its row and facts, then the moves it offers. */
 :global(.ww-modal.ww-deposit-warning).sheet {
   --sheet-pad-bottom: 24px;
+  --sheet-pad-top: 24px;
   width: min(460px, calc(100vw - 32px));
   align-items: stretch;
   gap: 20px;
@@ -14,12 +15,6 @@
   :global(.ww-modal.ww-deposit-warning).sheet {
     padding-bottom: var(--sheet-pad-bottom);
   }
-}
-.title {
-  display: flex;
-  justify-content: center;
-  min-height: 32px;
-  align-items: center;
 }
 .actions {
   display: grid;

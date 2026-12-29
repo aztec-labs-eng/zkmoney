@@ -1,9 +1,10 @@
 import { migrated } from "@obsidion/lint-config"
 
 const VAULTS = [
-  "scripts/lib/{etherplan,holdingFeatures,sandboxHoldings,sandboxMultiStep}.ts",
+  "scripts/lib/{etherplan,holdingFeatures,sandboxHoldings,sandboxMultiStep,sandboxWeth}.ts",
   "scripts/sandboxVaultKnobs.ts",
   "test/sandboxHoldings.test.ts",
+  "test/sandboxWeth.test.ts",
 ]
 
 // The in-process E2E world and the vault holdings' deploy: the base rules, no swallowed errors and

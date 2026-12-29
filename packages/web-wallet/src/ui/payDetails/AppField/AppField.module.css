@@ -1,0 +1,19 @@
+/* The menu hangs from this card. */
+.card {
+  position: relative;
+}
+:global(.zkm-btn-reset.zkm-field__box).trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  width: 100%;
+  padding: 0 16px 0 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.name {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  color: var(--text-primary);
+}

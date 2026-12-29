@@ -31,6 +31,8 @@ const UNTIMED = memoryStore<QueryState<SavingsMoveTiming>>({
   status: "pending",
   refreshing: false,
 }).readonly
+/** No rotated wallet's previous account. */
+const NO_PREVIOUS = memoryStore<string | undefined>(undefined).readonly
 const ZERO = `0x${"00".repeat(32)}`
 const ZERO_L1 = `0x${"00".repeat(20)}` as const
 const DAI = 10n ** 18n
@@ -141,7 +143,12 @@ const deposit = (record: Partial<SipaDeposit>): FeedItem =>
     direction: "in",
     pending: false,
     kind: "deposit",
-    record: { sipaAddress: "0xs", amount: "10", tokenSymbol: "DAI", ...record } as SipaDeposit,
+    record: {
+      sipaAddress: "0xs",
+      amountAtomic: (10n * DAI).toString(),
+      tokenSymbol: "DAI",
+      ...record,
+    } as SipaDeposit,
     intent: "deposit",
     offer: null,
   } as FeedItem)
@@ -196,6 +203,42 @@ describe("activityItems", () => {
     expect(failed).toHaveProperty("error", expect.any(String))
   })
 
+  it("says a failed send's money never left, and that zk.money closed before one went out", () => {
+    const [dropped, closed, received, sent, claimed] = activityItems(
+      [
+        transfer("out", { txHash: "0xf1", to: BOB, status: "failed" }),
+        transfer("out", {
+          txHash: "0xf2",
+          to: BOB,
+          status: "failed",
+          failure: { code: "tx.interrupted" },
+        }),
+        transfer("in", { txHash: "0xf3", from: BOB, status: "failed" }),
+        transfer("out", { txHash: "0xf4", to: BOB }),
+        transfer("out", { txHash: "0xf5", status: "failed" }, { link: { kind: "sent" } }),
+      ],
+      url,
+    )
+    expect(dropped).toMatchObject({ unsent: "failed" })
+    expect(closed).toMatchObject({ unsent: "closed" })
+    expect(received).not.toHaveProperty("unsent")
+    expect(sent).not.toHaveProperty("unsent")
+    expect(claimed).toMatchObject({ kind: "paylink", created: false, state: "failed" })
+    expect(claimed).not.toHaveProperty("unsent")
+  })
+
+  it("says a made paylink's money never left once its funding failed, and names its Operation", () => {
+    const failedLink = (op?: object): FeedItem =>
+      ({ ...link(false), funding: "unsent", ...(op && { op }) } as FeedItem)
+    const [failed, closed, made] = activityItems(
+      [failedLink(), failedLink({ cause: "interrupted", operationId: "op-2" }), link(true)],
+      url,
+    )
+    expect(failed).toMatchObject({ kind: "paylink", state: "failed", unsent: "failed" })
+    expect(closed).toMatchObject({ unsent: "closed", operationId: "op-2" })
+    expect(made).not.toHaveProperty("unsent")
+  })
+
   it("gives a created link's address only while whoever holds it can claim it", () => {
     const [open, claimed] = activityItems([link(true), link(false)], url)
     expect(open).toEqual({
@@ -232,8 +275,8 @@ describe("activityItems", () => {
       [
         deposit({ phase: "claimed", ...net }),
         deposit({ phase: "recovered", ...net }),
-        deposit({ phase: "funded", amount: "0.01", tokenAddress: ZERO_L1 }),
-        deposit({ phase: "resolved", amount: "0" }),
+        deposit({ phase: "funded", amountAtomic: (DAI / 100n).toString(), tokenAddress: ZERO_L1 }),
+        deposit({ phase: "resolved", amountAtomic: "0" }),
       ],
       url,
     )
@@ -463,7 +506,7 @@ describe("activityItems", () => {
 
 describe("a withdrawal", () => {
   const L1_WALLET = `0x${"3c".repeat(20)}`
-  const withdrawal = (recipientAlias?: string) =>
+  const withdrawal = (recipientAlias?: string, over: object = {}) =>
     ({
       id: "w-1",
       ts: 3_000,
@@ -480,6 +523,7 @@ describe("a withdrawal", () => {
         minedAt: 2_000,
         endTime: 3_000,
         ...(recipientAlias && { recipientAlias }),
+        ...over,
       },
     } as unknown as FeedItem)
   const saved = (name: string): ContactRow => ({
@@ -487,6 +531,27 @@ describe("a withdrawal", () => {
     name,
     address: L1_WALLET.toUpperCase().replace("0X", "0x"),
     addressKind: "ethereum-l1",
+  })
+
+  it("says a failed withdrawal's money never left, but not one whose money went to recovery", () => {
+    const [failed, closed, recoverable, recovered] = activityItems(
+      [
+        withdrawal(undefined, {
+          phase: "failed",
+          failure: { code: "withdrawal.dropped" },
+          operationId: "op-w",
+        }),
+        withdrawal(undefined, { phase: "failed", failure: { code: "withdrawal.interrupted" } }),
+        withdrawal(undefined, { phase: "recoverable" }),
+        withdrawal(undefined, { phase: "recovered" }),
+      ],
+      url,
+    )
+    expect(failed).toMatchObject({ state: "failed", unsent: "failed", operationId: "op-w" })
+    expect(closed).toMatchObject({ unsent: "closed" })
+    expect(recoverable).toMatchObject({ state: "failed" })
+    expect(recoverable).not.toHaveProperty("unsent")
+    expect(recovered).not.toHaveProperty("unsent")
   })
 
   it("takes the wallet's saved name, over the name the withdrawal was sent with", () => {
@@ -506,6 +571,23 @@ describe("a withdrawal", () => {
       contacts: [saved("External Wallet")],
     })
     expect(unnamed).toMatchObject({ title: sentWith })
+  })
+
+  it("names the network and the coin it arrives as", () => {
+    const listed = (record: object) => {
+      const item = withdrawal() as Extract<FeedItem, { kind: "withdrawal" }>
+      return activityItems([{ ...item, record: { ...item.record, ...record } }], url, {
+        rows: [],
+        contacts: [],
+      })[0]
+    }
+    const plain = listed({})
+    expect(plain).toMatchObject({ coin: "DAI" })
+    expect(plain).not.toHaveProperty("network")
+    expect(listed({ stablecoinPayout: { output: "USDT" } })).toMatchObject({ coin: "USDT" })
+    expect(
+      listed({ swapOutput: "USDC", bridgeOut: { chainId: 8453, chainName: "Base" } }),
+    ).toMatchObject({ coin: "USDC", network: "Base" })
   })
 
   it("takes the wallet's ENS name where the user saved none", () => {
@@ -560,7 +642,8 @@ describe("openActivity", () => {
     ({
       id,
       contactTag,
-      amount: 10,
+      amountAtomic: (10n * DAI).toString(),
+      tokenDecimals: 18,
       asset: "DAI",
       direction: "incoming",
       status: "pending",
@@ -587,7 +670,7 @@ describe("openActivity", () => {
       oldVersionWithdrawals: [],
       processing: new Map(),
       rotations: [],
-      catchingUp: false,
+      syncing: false,
       now: nowSec * 1000,
     } as FeedSources)
   const opened = (
@@ -598,6 +681,7 @@ describe("openActivity", () => {
       tag?: string
       registrations?: RegistrationRef[]
       names?: Record<string, string>
+      previousAccount?: string
     } = {},
   ) => {
     const chainClock = memoryStore<ChainTime | undefined>(undefined)
@@ -617,6 +701,7 @@ describe("openActivity", () => {
       clock: memoryStore(1).readonly,
       savings: memoryStore({}).readonly,
       moveTiming: UNTIMED,
+      previousAccount: memoryStore(account.previousAccount).readonly,
     })
     return { activity, chainClock }
   }
@@ -631,7 +716,13 @@ describe("openActivity", () => {
     const funder = `0x${"4D".repeat(20)}`
     const unnamed = `0x${"8e".repeat(20)}`
     const funded = (sipaAddress: string, walletAddress: string) =>
-      ({ sipaAddress, phase: "claimed", amount: "1", startTime: 1, walletAddress } as SipaDeposit)
+      ({
+        sipaAddress,
+        phase: "claimed",
+        amountAtomic: DAI.toString(),
+        startTime: 1,
+        walletAddress,
+      } as SipaDeposit)
     const { activity } = opened([], [], {
       deposits: [funded("0xs1", funder), funded("0xs2", unnamed)],
       names: { [funder.toLowerCase()]: "bob.eth" },
@@ -640,6 +731,29 @@ describe("openActivity", () => {
     expect(activity.list.get().ensNames).toEqual({ [funder.toLowerCase()]: "bob.eth" })
     off()
     expect(opened([]).activity.list.get()).not.toHaveProperty("ensNames")
+  })
+
+  it("leaves out a deposit still on its way to a rotated wallet's previous account", () => {
+    const previous = `0x${"0b".repeat(32)}`
+    const deposit = {
+      sipaAddress: "0xs1",
+      phase: "pendingClaim",
+      amountAtomic: DAI.toString(),
+      startTime: 1,
+      recipientL2Address: previous,
+    } as never
+    const listed = (previousAccount?: string) => {
+      const { activity } = opened([], [], {
+        deposits: [deposit],
+        ...(previousAccount && { previousAccount }),
+      })
+      const off = activity.list.subscribe(() => {})
+      const items = activity.list.get().items
+      off()
+      return items.length
+    }
+    expect(listed()).toBe(1)
+    expect(listed(previous)).toBe(0)
   })
 
   it("offers a made link's cancel only once it has read the chain's time", () => {
@@ -694,7 +808,7 @@ describe("openActivity", () => {
     const record = {
       sipaAddress: "0x5e",
       phase: "claimed",
-      amount: "23",
+      amountAtomic: (23n * DAI).toString(),
       netAmount: (20n * DAI).toString(),
       fee: "0",
       registrationFee: (3n * DAI).toString(),
@@ -722,7 +836,7 @@ describe("openActivity", () => {
     const stuck = {
       sipaAddress: `0x${"87".repeat(20)}`,
       phase: "recoverable",
-      amount: "100",
+      amountAtomic: (100n * DAI).toString(),
       messageSecret: "0x5ec",
       startTime: (nowSec - 60) * 1000,
     } as Partial<SipaDeposit> as SipaDeposit
@@ -768,6 +882,7 @@ describe("openActivity", () => {
       clock: memoryStore(nowSec * 1000).readonly,
       savings: memoryStore({}).readonly,
       moveTiming: UNTIMED,
+      previousAccount: NO_PREVIOUS,
     })
     const off = activity.chats.subscribe(() => {})
     expect(activity.chats.get().nonContact).toEqual([])
@@ -788,7 +903,7 @@ describe("openActivity", () => {
       ...sources([]),
       requests: [
         asked("from-ada", "ada", 60, { note: "Dinner", remindedAt: reminded }),
-        asked("from-ada-again", "ada", 30, { amount: 4.5 }),
+        asked("from-ada-again", "ada", 30, { amountAtomic: ((45n * DAI) / 10n).toString() }),
         asked("from-bob", "bob", 20),
         asked("declined-by-me", "ada", 10, { status: "declined" }),
         asked("to-ada", "ada", 10, { direction: "outgoing", remindedAt: reminded }),
@@ -809,6 +924,7 @@ describe("openActivity", () => {
       clock: memoryStore(nowSec * 1000).readonly,
       savings: memoryStore({}).readonly,
       moveTiming: UNTIMED,
+      previousAccount: NO_PREVIOUS,
     })
     const off = activity.asks.subscribe(() => {})
     expect(activity.asks.get()).toEqual([])

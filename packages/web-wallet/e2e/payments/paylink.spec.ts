@@ -5,10 +5,12 @@ import {
   addVirtualAuthenticator,
   FLOW_TIMEOUT,
   forwardBrowserProblems,
+  openCreatedPaylink,
   raceErrorModal,
 } from "../support/browser"
 import { fundWalletBalance } from "../support/l1"
 import { hasCachedNameClaim, onboard } from "../support/onboarding"
+import { openCreatePaymentLink } from "../support/wallet"
 
 // The paylink rail on the REAL (oxide/asserted) token, end to end, between two onboarded
 // browsers: the creator onboards (the broadcast rail's subscribe alone) → funds via the bridge's
@@ -55,10 +57,10 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   // passkey signature covers the escrow's funding pull; the proof runs
   // in-browser). First batch on the sponsored rail, so it carries that rail's
   // subscribe and the account setup beside the deposit.
-  await page.getByRole("button", { name: "Create payment link" }).click()
+  await openCreatePaymentLink(page)
   await page.getByLabel("Amount", { exact: true }).fill("5")
   await page.getByRole("button", { name: "Next" }).click()
-  await page.getByRole("button", { name: "Confirm" }).click()
+  await page.getByRole("button", { name: "Review" }).click()
   await expect(page.getByText("Recipient", { exact: true })).toBeVisible()
   // The CTA reads "Connecting…" until the background TEE signer connect lands.
   // Assert it flips within a bounded window — a bricked connect should fail
@@ -67,10 +69,10 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
     timeout: 180_000,
   })
   await page.getByTestId("paylink-create").click()
-  // The link's own detail sheet opens over Activity as soon as the passkey ceremony ends; the
-  // deposit proves behind it and lands as a notification.
-  await raceErrorModal(page, "Date created")
-  await raceErrorModal(page, "Paylink created")
+  // The sheet closes onto Paylinks as the passkey ceremony ends; the link lists there once its
+  // deposit lands, and its row opens the link's own detail sheet.
+  await openCreatedPaylink(page)
+  await expect(createdSheet(page)).toBeVisible()
   // `sponsor` reverts without a subscription note, so the sponsored create + claim landing is what
   // proves the subscribe. The NameClaim artifacts are deliberately KEPT: subscription nullifiers are
   // siloed per FPC instance, so the broadcast rail's subscribe is minted again on the next one.
@@ -100,14 +102,14 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   // ── A second direct link, this time claimed by someone else. /link hands every signed-in
   // browser to Home's claim modal, the creator included: both see a countdown during grace and
   // Accept once the chain clock crosses `from_claimable`.
-  await page.getByRole("button", { name: "Create payment link" }).click()
+  await openCreatePaymentLink(page)
   await page.getByLabel("Amount", { exact: true }).fill("5")
   await page.getByRole("button", { name: "Next" }).click()
-  await page.getByRole("button", { name: "Confirm" }).click()
+  await page.getByRole("button", { name: "Review" }).click()
   await expect(page.getByTestId("paylink-create")).toBeEnabled({ timeout: 180_000 })
   await page.getByTestId("paylink-create").click()
-  await raceErrorModal(page, "Date created")
-  await raceErrorModal(page, "Paylink created")
+  await openCreatedPaylink(page)
+  await expect(createdSheet(page)).toBeVisible()
   const linkUrl = await copyLink(page)
   // The recipient has no local row, so its view reads `from_claimable` off the escrow note.
   await mineBlocks(PXE_NOTE_LAG_BLOCKS)
@@ -136,24 +138,30 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   // Claim: sponsored, payout to the recipient's account. The sheet hands off to the notifications
   // panel at the passkey ceremony, so success is the row settling there.
   await recipientModal.getByRole("button", { name: "Accept" }).click({ timeout: 60_000 })
-  await raceErrorModal(recipient, "Received via paylink")
+  // The prompt sits over Portfolio, which has no feed: read the row on the Wallet page.
+  await expect(recipientModal).toHaveCount(0, { timeout: 120_000 })
+  await goHome(recipient)
+  await raceErrorModal(recipient, /^Paylink$/)
   await recipientContext.close()
 })
+
+/** The creator's detail sheet once the link's deposit has landed. */
+function createdSheet(page: Page) {
+  return page.getByRole("dialog", { name: /^Send via paylink / })
+}
 
 /** Home's claim prompt; the feed behind it carries the same badges, so assertions scope here. */
 function claimModal(page: Page) {
   return page.getByRole("dialog", { name: "Claim your payment" })
 }
 
-/** In-app return to Home (no reload — in-app routing keeps the PXE warm). */
+/** In-app return to Home, now the Wallet page (no reload — in-app routing keeps the PXE warm). */
 async function goHome(page: Page) {
   await page.evaluate(() => {
-    history.pushState(null, "", "/")
+    history.pushState(null, "", "/wallet")
     dispatchEvent(new PopStateEvent("popstate"))
   })
-  await expect(page.getByRole("button", { name: "Create payment link" })).toBeVisible({
-    timeout: 30_000,
-  })
+  await expect(page.getByTestId("wallet-balance")).toBeVisible({ timeout: 30_000 })
 }
 
 /** From the created link's detail sheet: copy the claim URL and return it. */

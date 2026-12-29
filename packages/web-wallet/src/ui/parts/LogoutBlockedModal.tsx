@@ -21,7 +21,7 @@ export function LogoutBlockedModal({
       onClose={onClose}
     >
       <div className="ww-modal__close">
-        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
+        <TopNavIconButton variant="sheet" icon="x" ariaLabel={copy.close} onClick={onClose} />
       </div>
       <div className="ww-logout__icon">
         <Icon name="logout" size={32} color="#fff" />

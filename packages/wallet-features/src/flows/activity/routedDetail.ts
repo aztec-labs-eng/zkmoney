@@ -34,6 +34,8 @@ export type DetailTarget =
   | { kind: "cancelRequest"; id: string }
   | { kind: "sentRequest"; id: string }
   | { kind: "incomingRequest"; id: string }
+  /** A request to the account whose payment was signed: its detail, in place of its pay sheet. */
+  | { kind: "paidRequest"; id: string }
   /** A bridge-in from another chain, by origin hash. */
   | { kind: "bridgeIn"; id: string }
 

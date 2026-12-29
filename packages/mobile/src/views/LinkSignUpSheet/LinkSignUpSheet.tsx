@@ -14,7 +14,7 @@ import {
   space,
   Text,
 } from "@obsidion/mobile-ds"
-import { exactDollars } from "../../logic/amount/amount"
+import { exactDollars, grouped } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { debugText } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
@@ -54,7 +54,7 @@ function PaylinkLines({ engine, id }: { engine: EngineClient; id: string }) {
   const read = useSyncExternalStore(claims.subscribe, claims.get)
   const view = read?.id === id ? read : undefined
   if (!view?.amount) return null
-  const amount = exactDollars(view.amount.atomic, view.amount.decimals)
+  const amount = grouped(exactDollars(view.amount.atomic, view.amount.decimals))
   return (
     <>
       <NoteLine
@@ -159,8 +159,10 @@ export function LinkSignUpSheet({ engine, signUp, canAsk, onContinue, onClose }:
             {wayIn.closed}
           </Text>
         )}
-        {(trouble?.kind === "refused" || trouble?.kind === "noScreenLock") && (
-          <FailureMessage failure={trouble.failure} reports={reports} style={styles.centered} />
+        {(trouble?.kind === "refused" ||
+          trouble?.kind === "noScreenLock" ||
+          trouble?.kind === "unverified") && (
+          <FailureMessage failure={trouble.failure} reports={reports} />
         )}
         {failed && words && (
           <View style={styles.centered}>

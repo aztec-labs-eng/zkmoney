@@ -114,7 +114,7 @@ describe("NewLinkScreen", () => {
         <MemoryRouter initialEntries={["/create"]}>
           <Routes>
             <Route path="/create" element={<NewLinkScreen />} />
-            <Route path="/activity" element={<div>Activity</div>} />
+            <Route path="/paylinks" element={<div>Paylinks</div>} />
           </Routes>
         </MemoryRouter>,
       )
@@ -145,7 +145,7 @@ describe("NewLinkScreen", () => {
       await act(async () => button("Next")?.click())
       await act(async () => toggle()?.click())
       expect(toggle()?.getAttribute("aria-checked")).toBe("false")
-      await act(async () => button("Confirm")?.click())
+      await act(async () => button("Review")?.click())
       await act(async () => button("Create paylink")?.click())
       expect(createSponsoredLink).toHaveBeenCalledOnce()
       expect(sentTag()).toBeUndefined()

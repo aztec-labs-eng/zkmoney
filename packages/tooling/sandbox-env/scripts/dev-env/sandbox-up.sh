@@ -437,8 +437,8 @@ if [ ! -f "$MANIFEST" ] || [ "$FORCE_DEPLOY" = "1" ]; then
     echo "the roots' deployers failed to build (see $LOG_DIR/deployers-build.log)"; exit 1; }
   say "deploying oxide sandbox stack"
   drop_oxide_service_state
-  # A DAI-only stack leaves out Sky savings' sUSDS bridge.
-  if [ "${SANDBOX_DAI_ONLY:-0}" = "1" ]; then export OXIDE_SANDBOX_SKY=0; fi
+  # A DAI-only stack leaves out Sky savings' sUSDS bridge and the WETH bridge.
+  if [ "${SANDBOX_DAI_ONLY:-0}" = "1" ]; then export OXIDE_SANDBOX_SKY=0 OXIDE_SANDBOX_WETH=0; fi
   (cd "$SANDBOX_ENV_DIR" && pnpm run oxide:sandbox:deploy) > "$LOG_DIR/oxide-deploy.log" 2>&1 || {
     echo "oxide sandbox deploy failed (see $LOG_DIR/oxide-deploy.log)"; exit 1; }
 fi

@@ -3,16 +3,28 @@ import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { concat, keccak256, toHex, type Address, type PublicClient } from "viem"
 import { SipaSelfResolver } from "../../../src/services/sipa/sipaSelfResolve.js"
-import { deriveSelfSipaSecret } from "../../../src/services/sipa/sipaStealth.js"
+import { deriveSelfSipaSecret, MAX_NONCE } from "../../../src/services/sipa/sipaStealth.js"
 import {
   directAnnouncementIntentHash,
   migrationDirectAnnouncementCalls,
   migrationDirectCommitment,
+  migrationSipaCoordinates,
   resolveMigrationDeposit,
   type MigrationDestinationContext,
 } from "../../../src/services/migration/migrationDeposit.js"
 
 const selfSipaKey = new Fr(789n)
+
+it("does not choose a receive SIPA at coordinates reserved by a direct refund", () => {
+  const draw = vi.spyOn(crypto, "getRandomValues")
+  try {
+    draw.mockReturnValueOnce(new Uint32Array([0])).mockReturnValueOnce(new Uint32Array([1]))
+    const taken = { day: 0, nonce: MAX_NONCE / 4 }
+    expect(migrationSipaCoordinates(0, [taken])).toEqual({ day: 0, nonce: taken.nonce + 1 })
+  } finally {
+    draw.mockRestore()
+  }
+})
 
 function context() {
   const readContract = vi.fn(async (request: { functionName: string }) =>

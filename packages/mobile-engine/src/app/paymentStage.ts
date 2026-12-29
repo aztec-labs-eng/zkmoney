@@ -14,13 +14,15 @@ export type PaymentEvent =
       requestId?: string
       requesterPin?: string
       address?: string
+      chainId?: number
+      gas?: string
       move?: "in" | "out"
       vault?: string
       /** When a prepared send began, before its request: its Operation began then. */
       startedAt?: number
     }
-  /** The page posted the transaction's hash for the passkey to sign. */
-  | { kind: "asked" }
+  /** The page posted the transaction's hash for the passkey, or the phone key, to sign. */
+  | { kind: "asked"; phoneKey?: true }
   /** The passkey's signature checked out. */
   | { kind: "signed" }
   /** The app's native prover returned the proof. */
@@ -42,7 +44,6 @@ export type PaymentEvent =
 
 /** The step each boundary leaves, and the step it enters. */
 const BOUNDARY = {
-  asked: ["preparing", "passkey"],
   signed: ["passkey", "proving"],
   proved: ["proving", "sending"],
 } as const
@@ -68,6 +69,8 @@ export function paymentTransition(
       requestId,
       requesterPin,
       address,
+      chainId,
+      gas,
       move,
       vault,
       startedAt = at,
@@ -80,6 +83,8 @@ export function paymentTransition(
       ...(requestId && { requestId }),
       ...(requesterPin && { requesterPin }),
       ...(address && { address }),
+      ...(chainId !== undefined && { chainId }),
+      ...(gas && { gas }),
       ...(move && { move }),
       ...(vault && { vault }),
       startedAt,
@@ -91,6 +96,13 @@ export function paymentTransition(
   const { waitsForLast: _, ...about } = current
   switch (event.kind) {
     case "asked":
+      // The phone key can't approve now, and the passkey asks in the same step.
+      if (current.step === "passkey" && current.phoneKey && !event.phoneKey) {
+        const { phoneKey: _phoneKey, ...asked } = about
+        return asked
+      }
+      if (current.step !== "preparing") return current
+      return { ...about, step: "passkey", since: at, ...(event.phoneKey && { phoneKey: true }) }
     case "signed":
     case "proved": {
       const [from, to] = BOUNDARY[event.kind]

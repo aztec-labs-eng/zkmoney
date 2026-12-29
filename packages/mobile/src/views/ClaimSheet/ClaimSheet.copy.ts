@@ -11,7 +11,7 @@ export const copy = {
   /** Over Claim, off, while the page checks when the link opens. */
   windowChecking: "Checking when this link can be claimed…",
   /** Over Try again, when the reads missed when the link opens. */
-  windowUnread: "Couldn't check when this link can be claimed.",
+  unread: { title: "Can't check this paylink", body: "Check your connection, then try again." },
   /** Reads the link again, after the reads missed when it opens. */
   readAgain: "Try again",
   waiting: {

@@ -1,25 +1,14 @@
 import { Notice, type NoticeProps } from "@obsidion/mobile-ds"
-import { failureWords } from "../../logic/failure/failure"
-import type { Reports } from "../../logic/report/report"
 import { elapsed } from "../../logic/time/time"
 import type { WalletNotice } from "../../logic/walletFirst/walletFirst"
-import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
-import { ReportAction } from "../ReportAction/ReportAction"
 import { copy } from "./WayInNotice.copy"
 
 /**
  * The way in's notice on Accounts and Wallet: one tile that changes in place from the boot to the
- * first balance. The welcome shows a boot in trouble with it too. A boot that failed offers Report.
+ * first balance. A boot in trouble blocks the app with a screen of its own instead.
  */
-export function WayInNotice({ notice, reports }: { notice: WalletNotice; reports: Reports }) {
-  const props = propsOf(notice)
-  return (
-    <Notice {...props}>
-      {notice.kind === "retrying" && (
-        <ReportAction failure={notice.failure} title={props.title} reports={reports} />
-      )}
-    </Notice>
-  )
+export function WayInNotice({ notice }: { notice: WalletNotice }) {
+  return <Notice {...propsOf(notice)} />
 }
 
 function propsOf(notice: WalletNotice): NoticeProps {
@@ -30,15 +19,6 @@ function propsOf(notice: WalletNotice): NoticeProps {
         busy: true,
         title: copy.starting,
         body: notice.confirmed ? copy.confirmed : copy.startingBody,
-      }
-    case "offline":
-      return { icon: "alert", tone: "warn", title: copy.offline, body: copy.offlineBody }
-    case "retrying":
-      return {
-        icon: "alert",
-        tone: "warn",
-        title: failureWords(notice.failure, failureCopy),
-        body: copy.retrying,
       }
     case "creating":
       return { icon: "info", busy: true, title: copy.creating, body: copy.confirmed }

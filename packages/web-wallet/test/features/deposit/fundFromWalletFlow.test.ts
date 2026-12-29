@@ -267,7 +267,7 @@ describe("a send that stops before any transfer", () => {
     })
     await flow.send()
     expect(callbacks.onSent).toHaveBeenCalledWith(
-      expect.objectContaining({ txHash: SENT, amount: "2.25" }),
+      expect.objectContaining({ txHash: SENT, amountAtomic: 2_250_000_000_000_000_000n }),
     )
     expect(callbacks.onSendFailed).toHaveBeenCalledOnce()
     expect(report).toHaveBeenCalledWith(broken, "deposit:confirm")

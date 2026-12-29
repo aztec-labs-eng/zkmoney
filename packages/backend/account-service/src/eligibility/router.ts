@@ -13,6 +13,7 @@
  *                                    signature is never stored. No key or no supply answers no paylink.
  */
 import { Router, type Request, type RequestHandler } from "express"
+import type { PoolClient } from "pg"
 import { z } from "zod"
 import { recoverMessageAddress, type Hex } from "viem"
 import {
@@ -82,6 +83,8 @@ export interface PastUserDeps {
   listed: (address: Hex) => Promise<boolean>
   /** The paylink supply. Absent without the link key, and then the link route answers none. */
   links?: Pick<PgPastUserLinkStore, "assign">
+  /** Reserves the viewer window in the new assignment transaction. */
+  claimLinkViewer?: (req: Request, client: PoolClient) => Promise<boolean>
 }
 
 /** A subject `/grant` spends a proof on: a name hash, not an account. */
@@ -113,7 +116,17 @@ async function signer(signature: Hex): Promise<Hex> {
 export function createPastUserRouter(
   gateDeps: Omit<CredentialGateOptions, "preimage">,
   limiter: RequestHandler,
-  { root, store, mintGrant, assertGrantable, revokeGrant, holdsGrant, listed, links }: PastUserDeps,
+  {
+    root,
+    store,
+    mintGrant,
+    assertGrantable,
+    revokeGrant,
+    holdsGrant,
+    listed,
+    links,
+    claimLinkViewer,
+  }: PastUserDeps,
 ): Router {
   const router = Router()
   router.post(
@@ -159,9 +172,10 @@ export function createPastUserRouter(
         const onName = typeof spentOn === "string" && NAME_HASH.test(spentOn)
         const spent =
           spentOn !== undefined && !(onName && (await holdsGrant?.(spentOn as Hex, nullifier)))
-        // No supply or none left answers no link. A store error fails the request, so the wallet
-        // reads again.
-        const link = await links?.assign(address)
+        const link = await links?.assign(
+          address,
+          claimLinkViewer && ((client) => claimLinkViewer(req, client)),
+        )
         res.json({ ...(link === undefined ? {} : { link }), ...(spent ? { spent: true } : {}) })
       } catch (err) {
         respondHttpError(res, err, "domain/eligibility/link")

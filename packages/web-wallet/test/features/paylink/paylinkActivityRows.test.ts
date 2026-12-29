@@ -83,8 +83,6 @@ const draft = (operationId: string, flavor: "direct" | "email" = "direct"): Link
     symbol: "DAI",
     decimals: 6,
     logo: "",
-    amount: 25,
-    price: 1,
   },
   tokenAddress: TOKEN_ADDR,
   flavor,

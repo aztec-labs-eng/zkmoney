@@ -1,17 +1,14 @@
 import { useMemo } from "react"
 import {
   balanceToMove,
-  mergedRows,
   oneKeyToRead,
   selectFeed,
   UNREAD,
   type Feed,
-  type FeedSources,
   type ReadonlyStore,
   type RecordSet,
   type Registrations,
   type Transaction,
-  type Session,
   rotationView,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
@@ -20,24 +17,13 @@ import {
   useHoldingPrices,
   useSavingsTokens,
 } from "@obsidion/wallet-features/flows/savings/useSavings"
+import { useInvestTokens } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { useContactDirectory } from "../../session/contacts"
 import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
 import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
 import { useSession } from "../../session/session"
-import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
-
-/** The feed's records: the rows listed, Home's by default, joined by a deep-linked row's hash. */
-export function feedRows(
-  session: Session,
-  rows?: ReadonlyStore<RecordSet<Transaction>>,
-  txHash?: string,
-): ReadonlyStore<FeedSources> {
-  if (!txHash && !rows) return session.feed
-  const listed = txHash
-    ? mergedRows([rows ?? session.homeRows, session.transfers.where("hash", txHash.toLowerCase())])
-    : rows!
-  return feedSources(session.feedBase, listed)
-}
+import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
+import { feedRows } from "@obsidion/wallet-features/flows/feedSources"
 
 /** The feed, from the stores and what the view knows beside them. */
 export function useFeed({
@@ -76,7 +62,9 @@ export function useFeed({
   const holdingPrices = useHoldingPrices(session)
   // Pending until the deployment's holdings are read.
   const savingsTokens = useSavingsTokens(session)
-  const savingsUnknown = savingsTokens === undefined
+  const investTokens = useInvestTokens(session)
+  // A deposit is placed once both are read: an investing asset's must never count as dollars.
+  const savingsUnknown = savingsTokens === undefined || investTokens === undefined
   const rotations = rotationView(session)
   const oneKeyAccount = useStore(rotations, (set) => oneKeyToRead(set.records, address))
   const oneKey = useStore(oneKeyAccount ? session.oneKeyBalances(oneKeyAccount) : UNREAD, (state) =>
@@ -96,6 +84,7 @@ export function useFeed({
   )
   const previousAccount = useStore(session.savedPreviousAccount.address)
   const activeNetworkId = useStore(session.page.networkId)
+  const activating = useNameClaimPending(session)
   const regSipa = registration?.sipaAddress
   const regTs = registration?.ts
   const select = useMemo(() => {
@@ -109,10 +98,12 @@ export function useFeed({
       balanceReadAt: { main: mainReadAt, holdings: sharesReadAt },
       holdingPrices,
       savingsTokens,
+      investTokens,
       savingsUnknown,
       oldVersions: { main: oldMain, savings: oldSavings },
       backupMove: { main: moveMain, shares: moveShares },
       previousAccount,
+      activating,
     }
     return (sources: Parameters<typeof selectFeed>[0]) => selectFeed(sources, ctx)
   }, [
@@ -128,6 +119,7 @@ export function useFeed({
     sharesReadAt,
     holdingPrices,
     savingsTokens,
+    investTokens,
     savingsUnknown,
     oldMain,
     oldSavings,
@@ -137,6 +129,7 @@ export function useFeed({
     account,
     address,
     previousAccount,
+    activating,
   ])
   const sources = useMemo(() => feedRows(session, rows, txHash), [session, rows, txHash])
   return { feed: useStore(sources, select), registrations: records, handle }

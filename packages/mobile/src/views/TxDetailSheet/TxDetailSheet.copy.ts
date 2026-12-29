@@ -1,4 +1,12 @@
 export const copy = {
+  /** A request's cancel, in the words of the web's cancel sheet, which each front draws on its own. */
+  cancelRequest: {
+    title: "Cancel request?",
+    warning: "This will remove the request from your list and can't be undone.",
+    keep: "Keep",
+    cancel: "Cancel request",
+    gone: "This request was already paid or cancelled.",
+  },
   /** A value the transaction does not have yet. */
   noValue: "--",
   row: {
@@ -9,6 +17,10 @@ export const copy = {
     amount: "Amount",
     status: "Status",
     linkExpiry: "Link expiry",
+    /** Proposed: the chain a withdrawal landed on, Ethereum included. */
+    network: "Network",
+    /** Proposed: the coin a withdrawal arrived as, as the pay sheet's Token card names it. */
+    token: "Token",
   },
   /** `{tag}` is the counterparty's tag. */
   /** `{name}` is the counterparty's @tag, or the name or short address of the bridged wallet. */
@@ -31,14 +43,12 @@ export const copy = {
     feeAmount: "-{amount}",
     leftSavings: "Left Savings",
     delayed: "This move is taking longer than usual.",
-    failed: "Money not moved",
     stranded: "This move didn't finish",
     /** A move into Savings. `{amount}` is what left the wallet. */
     toSavings: {
       lands: "Lands in Savings",
       landed: "Landed in Savings",
       delayed: "It's still on its way, and we'll let you know when it lands in Savings.",
-      failed: "This move didn't go through, so your {amount} is still in your Wallet.",
       stranded:
         "Your {amount} left your Wallet but didn't reach Savings. Only you can recover it, to an Ethereum wallet, from zk.money on the web.",
     },
@@ -47,7 +57,6 @@ export const copy = {
       lands: "Lands in Wallet",
       landed: "Landed in Wallet",
       delayed: "It's still on its way, and we'll let you know when it lands in your Wallet.",
-      failed: "This move didn't go through, so your {amount} is still in Savings.",
       stranded:
         "Your {amount} left Savings but didn't reach your Wallet. Only you can recover it, to an Ethereum wallet, from zk.money on the web.",
     },
