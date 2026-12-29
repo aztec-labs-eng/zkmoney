@@ -1,9 +1,9 @@
 // @vitest-environment node
 /** What a verified account's withdrawal over the published limit does, from its plan to its end. */
-import { beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { formatUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { directQuote } from "@obsidion/front-core"
+import { directQuote, userFlowActive } from "@obsidion/front-core"
 import { stablecoinPayoutDecimals } from "@obsidion/sdk"
 import {
   CENT,
@@ -157,6 +157,49 @@ describe("one withdrawal over the published limit", () => {
       data: { limit: LIMIT_USD },
     })
     expectAsReviewed(await outcome(), plan)
+  })
+})
+
+describe("a withdrawal over the published limit while the credential's read is out", () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }))
+  afterEach(() => vi.useRealTimers())
+  /** Longer than a send waits on the credential. */
+  const A_WHILE = 5 * 60_000
+  /** What note discovery can take on a populated account. */
+  const DISCOVERY = 45_000
+  const PLAN = planOf(PUBLISHED + 1n)
+
+  it.each([
+    ["one read never answers", 1],
+    ["the read after it never answers either", 2],
+  ])("is refused, then goes out on a later submit, when %s", async (_case, stuck) => {
+    let reads = 0
+    const { session, send, asked, outcome } = wallet({
+      credential: () => (reads++ < stuck ? new Promise<never>(() => {}) : Promise.resolve(HELD)),
+    })
+    for (let submit = 0; submit < stuck; submit++) {
+      const refused = expect(send(PLAN)).rejects.toMatchObject({
+        code: "withdraw.overPublicLimit",
+        data: { limit: LIMIT_USD },
+      })
+      await vi.advanceTimersByTimeAsync(A_WHILE)
+      await refused
+      expect(asked).toEqual([])
+      expect(await outcome()).toEqual(NOTHING)
+      expect(userFlowActive(session.page.prover.state.get())).toBe(false)
+    }
+    await send(PLAN)
+    expectAsReviewed(await outcome(), PLAN)
+  })
+
+  it("goes out once a read as slow as note discovery lands", async () => {
+    const { send, outcome } = wallet({
+      credential: () => new Promise((resolve) => setTimeout(() => resolve(HELD), DISCOVERY)),
+    })
+    const sent = send(PLAN)
+    await vi.advanceTimersByTimeAsync(DISCOVERY)
+    await sent
+    expectAsReviewed(await outcome(), PLAN)
   })
 })
 
