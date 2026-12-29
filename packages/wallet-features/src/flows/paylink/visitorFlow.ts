@@ -4,7 +4,7 @@
  * waits for the link page's status reads. Once the reads answer, it goes back into a ticket signup
  * this tab began, or into the signup a link sent the visitor here for.
  */
-import { REGISTRATION_SCHEDULE_DEFAULTS, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   UNREAD,
   chainSeconds,
@@ -32,16 +32,11 @@ import type { PaymentLink } from "../../paylink/types"
 import { pastUserPickFree, type PastUserVerified } from "../../registration/pastUser"
 import type { LinkPageState } from "./linkPageTransition"
 import { linkWithdrawalIdentity } from "./paylinkExit"
-import { NAME_SCHEDULE, ticketSignupCommitted, ticketSignupResumable } from "./ticketContinuation"
+import { ticketSignupCommitted, ticketSignupResumable } from "./ticketContinuation"
+import { ticketSignupMarker } from "./ticketSignup"
 import { ticketKnownSpent } from "./ticketSpent"
 import { linkBaseUnits } from "./ticketThresholdUnits"
 import { visitorTransition, type VisitorEvent, type VisitorState } from "./visitorTransition"
-
-/** A past user's schedule, base units: the earned grant's, which the link pays as any name's. */
-const PAST_USER_SCHEDULE = {
-  fee: REGISTRATION_SCHEDULE_DEFAULTS.earned_tag.fee.toString(),
-  minDeposit: REGISTRATION_SCHEDULE_DEFAULTS.earned_tag.min.toString(),
-}
 
 /** The session the visitor page opens in, with the page's ticket offer and this tab's stash. */
 export type VisitorSession = Pick<Session, "registrations" | "withdrawals"> &
@@ -179,31 +174,12 @@ export function openVisitorFlow(
     if (ticket && paid && r.amount === undefined) return false
     const { analytics } = latest()
     analytics.chose("account", !paid && r.ticketOffered)
-    const { link, offer } = r
     if (ticket) {
-      stashTicketSignup(tabStash, {
-        fragment,
-        ...(waived
-          ? {
-              paid: true as const,
-              pastUser: true as const,
-              feeWaived: true as const,
-              schedule: PAST_USER_SCHEDULE,
-            }
-          : pastUser
-          ? { paid: true as const, pastUser: true as const, schedule: NAME_SCHEDULE }
-          : paid || !offer
-          ? { paid: true as const, schedule: NAME_SCHEDULE }
-          : { threshold: offer.threshold, schedule: offer.schedule }),
-        ...(link.memo ? { memo: link.memo } : {}),
-        ...(link.senderTag ? { senderTag: link.senderTag } : {}),
-        amount: r.amount,
-        // Home claims off this read rather than waiting on its own.
-        ...(link.claimableFrom != null ? { claimableFrom: link.claimableFrom } : {}),
-        ...(link.claimableUntil != null ? { claimableUntil: link.claimableUntil } : {}),
-        ...(link.tokenAddress ? { tokenAddress: link.tokenAddress } : {}),
-        ...(link.txHash ? { txHash: link.txHash } : {}),
-      })
+      const { link, amount, offer } = r
+      stashTicketSignup(
+        tabStash,
+        ticketSignupMarker({ fragment, link, amount, offer, paid, pastUser, waived }),
+      )
     } else clearTicketSignup(tabStash)
     if (ticket && paid) reportTicketStart()
     if (ticket) analytics.markTicket()
