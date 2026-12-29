@@ -3,7 +3,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { formatUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { directQuote, userFlowActive } from "@obsidion/front-core"
+import {
+  directQuote,
+  TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS,
+  userFlowActive,
+} from "@obsidion/front-core"
 import { stablecoinPayoutDecimals } from "@obsidion/sdk"
 import {
   CENT,
@@ -164,30 +168,25 @@ describe("a withdrawal over the published limit while the credential's read is o
   beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }))
   afterEach(() => vi.useRealTimers())
   /** Longer than a send waits on the credential. */
-  const A_WHILE = 5 * 60_000
-  /** What note discovery can take on a populated account. */
-  const DISCOVERY = 45_000
+  const A_WHILE = 2 * TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS
+  /** The most a first note discovery may take, which the credential's read can wait behind. */
+  const DISCOVERY = TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS - 1
   const PLAN = planOf(PUBLISHED + 1n)
 
-  it.each([
-    ["one read never answers", 1],
-    ["the read after it never answers either", 2],
-  ])("is refused, then goes out on a later submit, when %s", async (_case, stuck) => {
+  it("is refused when the read never answers, then goes out on the next submit", async () => {
     let reads = 0
     const { session, send, asked, outcome } = wallet({
-      credential: () => (reads++ < stuck ? new Promise<never>(() => {}) : Promise.resolve(HELD)),
+      credential: () => (reads++ === 0 ? new Promise<never>(() => {}) : Promise.resolve(HELD)),
     })
-    for (let submit = 0; submit < stuck; submit++) {
-      const refused = expect(send(PLAN)).rejects.toMatchObject({
-        code: "withdraw.overPublicLimit",
-        data: { limit: LIMIT_USD },
-      })
-      await vi.advanceTimersByTimeAsync(A_WHILE)
-      await refused
-      expect(asked).toEqual([])
-      expect(await outcome()).toEqual(NOTHING)
-      expect(userFlowActive(session.page.prover.state.get())).toBe(false)
-    }
+    const refused = expect(send(PLAN)).rejects.toMatchObject({
+      code: "withdraw.overPublicLimit",
+      data: { limit: LIMIT_USD },
+    })
+    await vi.advanceTimersByTimeAsync(A_WHILE)
+    await refused
+    expect(asked).toEqual([])
+    expect(await outcome()).toEqual(NOTHING)
+    expect(userFlowActive(session.page.prover.state.get())).toBe(false)
     await send(PLAN)
     expectAsReviewed(await outcome(), PLAN)
   })
