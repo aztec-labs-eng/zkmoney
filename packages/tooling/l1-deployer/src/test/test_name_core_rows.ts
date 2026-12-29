@@ -12,7 +12,7 @@ import { root } from '../lib/commands.js';
 import { seedName } from '../lib/seed_name.js';
 import { readAccounts } from '../names/accounts.js';
 import { nameCoreInputs } from '../names/name_core.js';
-import { hex, portal, sipaFactories } from './fixtures.js';
+import { hex, portal, sipaFactories, tokenImmutables } from './fixtures.js';
 import { depositConfigs, fees, owner, sweepFees, sweepGasCeilings, units } from './name_fixtures.js';
 
 test("a row added to a live name-core's table is not a prerequisite of its repoints, which already ran", async t => {
@@ -109,7 +109,7 @@ console.log(responses[key]);
       {
         dai: {
           id: 'brg-dai-v1',
-          oxide: { txAmountCap: '5166000000000000000000' },
+          oxide: { txAmountCap: tokenImmutables.maxNoteAmount },
           gadgets: readBridgeGadgets('v6-staging', 'brg-dai-v6c'),
           variables: { underlyingAddress: seed.feeTokenAddress, portal },
         },
