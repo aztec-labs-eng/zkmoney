@@ -3202,6 +3202,10 @@ describe("engine links", () => {
       splitBill: false,
     }))
     await page.settled()
+    expect(await page.subscribe("s", "linkSplit")).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
     expect(await page.request("openLink", SPLIT)).toEqual({ ok: true, value: { kind: "unknown" } })
     await page.request("signIn", SIGN_IN)
     expect(await page.request("readScan", JSON.stringify({ text: "garbage" }))).toEqual({

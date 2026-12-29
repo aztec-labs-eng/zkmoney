@@ -22,7 +22,10 @@ import {
 type SplitStoreName = "payWays"
 
 /** The split Stores, which a page without split bills refuses. */
-export const SPLIT_STORES: ReadonlySet<string> = new Set<SplitStoreName>(["payWays"])
+export const SPLIT_STORES: ReadonlySet<string> = new Set<SplitStoreName | "linkSplit">([
+  "payWays",
+  "linkSplit",
+])
 
 export interface AccountSplits {
   stores: { [S in SplitStoreName]: ReadonlyStore<BridgedStores[S]> }

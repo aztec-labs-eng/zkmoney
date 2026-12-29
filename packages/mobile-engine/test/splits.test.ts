@@ -3,7 +3,15 @@
 import { WalletError } from "@obsidion/core/errors"
 import type { PayDetails } from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
-import { bankFormats, removePayWay, savePayWay, type SavePayDetails } from "../src/app/payWays"
+import {
+  bankFormats,
+  payWayChoices,
+  payWaysOf,
+  payWaysPublishing,
+  removePayWay,
+  savePayWay,
+  type SavePayDetails,
+} from "../src/app/payWays"
 
 describe("the ways to get paid", () => {
   /** `savePayDetails` over details kept in memory. */
@@ -34,9 +42,35 @@ describe("the ways to get paid", () => {
     expect(details()?.methods).toEqual([{ id: 1, ...cash }])
     await removePayWay(save, 1)
     expect(details()).toEqual({ lastId: 1, methods: [] })
+    await expect(savePayWay(save, cash, 1)).rejects.toThrow(WalletError)
     await expect(savePayWay(save, { kind: "app", app: "nope", handle: "x" })).rejects.toThrow(
       WalletError,
     )
+  })
+
+  it("projects pay ways, default country first, and publishing state from local or sent operations", () => {
+    const choices = payWayChoices(["en-GB"])
+    expect(choices.defaultCountry).toBe("GB")
+    expect(choices.countries[0]?.code).toBe("GB")
+    const record = {
+      id: "current" as const,
+      version: 1,
+      lastId: 1,
+      methods: [{ id: 1, kind: "app" as const, app: "paypal" as const, handle: "a@example.com" }],
+      operationId: "op-1",
+    }
+    const op = (state: "local" | "sent" | "settled" | "failed") =>
+      [{ operationId: "op-1", state }] as never
+    expect(payWaysPublishing({ records: [record] }, op("local"))).toBe(true)
+    expect(payWaysPublishing({ records: [record] }, op("sent"))).toBe(true)
+    expect(payWaysPublishing({ records: [record] }, op("settled"))).toBe(false)
+    expect(payWaysPublishing({ records: [record] }, op("failed"))).toBe(false)
+    expect(payWaysOf({ records: [record], loaded: true }, true, choices)).toMatchObject({
+      loaded: true,
+      publishing: true,
+      full: false,
+      ways: [{ id: 1, kind: "app" }],
+    })
   })
 
   it("lays out a country's bank formats as the web's form does", () => {

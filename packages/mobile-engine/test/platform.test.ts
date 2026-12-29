@@ -73,6 +73,8 @@ describe("engine config", () => {
     expect([environment("staging"), environment("production")]).toEqual(["dev", "production"])
     expect(multiPasskeyOf({ VITE_PASSKEY_ENVIRONMENT: environment("staging") })).toBe(true)
     expect(multiPasskeyOf({ VITE_PASSKEY_ENVIRONMENT: environment("production") })).toBe(false)
+    expect(splitBillOf({ VITE_PASSKEY_ENVIRONMENT: environment("staging") })).toBe(true)
+    expect(splitBillOf({ VITE_PASSKEY_ENVIRONMENT: environment("production") })).toBe(false)
   })
 })
 

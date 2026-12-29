@@ -132,7 +132,12 @@ export async function savePayWay(
   id?: number,
 ): Promise<PayWaySaved> {
   const typed = draftFrom(draft)
-  const result = await save((newest) => withPayWay(newest, typed, id))
+  const result = await save((newest) => {
+    if (id !== undefined && !newest?.methods.some((m) => m.id === id)) {
+      throw new WalletError("invariant", `no pay way ${id} to update`)
+    }
+    return withPayWay(newest, typed, id)
+  })
   if ("full" in result) return { full: true }
   if ("problems" in result) return { problems: result.problems }
   return { saved: true, id: id ?? result.details.methods.at(-1)!.id }
