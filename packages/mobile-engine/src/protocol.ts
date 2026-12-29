@@ -168,7 +168,8 @@ export type * from "./protocol/withdraw"
  * `investMarket`, which read an asset's chart and market figures, `investDeposit` with the
  * `investDeposit` Store, which hand out an asset's deposit address and watch it, and
  * `quoteInvestWithdrawal` with the `investWithdraw` payment, which withdraw an asset as ETH. A
- * withdrawal's `invest` names the asset it takes from Investments.
+ * withdrawal's `invest` names the asset it takes from Investments. It also says when the phone key
+ * logged in, `byPhoneKey`, on `accountProtection`'s reply and on a kept account.
  */
 export type ProtocolVersion = 58
 

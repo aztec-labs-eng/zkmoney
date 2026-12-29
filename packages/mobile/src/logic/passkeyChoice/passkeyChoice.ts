@@ -1,5 +1,5 @@
 import type { RememberedAccount, UnlockMethod } from "../engineClient/engineClient.ts"
-import { accountPasskeys } from "../signIn/signIn.ts"
+import { accountPasskeys, passkeyHome } from "../signIn/signIn.ts"
 
 /** One passkey Log in offers for a remembered account, each asked for alone. */
 export interface PasskeyChoice {
@@ -66,20 +66,18 @@ export function passkeyChoices(
   if (offered.length < 2 && !phoneKey) return undefined
   const listed = account.passkeys ?? []
   const backups = listed.filter((one) => one.backup)
-  const passkeys = offered.map(({ credentialId }): PasskeyChoice => {
+  const passkeys = offered.map((passkey): PasskeyChoice => {
+    const { credentialId } = passkey
     const known = listed.find((one) => one.credentialId === credentialId)
     const number = backups.findIndex((one) => one.credentialId === credentialId) + 1
     return {
       credentialId,
       role: !known ? "unknown" : known.backup ? "backup" : "signUp",
       ...(backups.length > 1 && number > 0 && { number }),
-      ...(known?.manager && { manager: known.manager }),
+      ...passkeyHome(passkey, onSecurityKey),
       // With one passkey, beside the phone key, there is no other passkey to tell it from.
       ...(offered.length > 1 &&
         credentialId === account.credentialId && { lastUsed: true as const }),
-      ...((known?.securityKey || onSecurityKey.includes(credentialId)) && {
-        securityKey: true as const,
-      }),
     }
   })
   return phoneKey ? [...passkeys, { credentialId: account.credentialId, phoneKey }] : passkeys

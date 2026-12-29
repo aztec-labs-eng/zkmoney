@@ -64,7 +64,7 @@ export const Items: Story = {
   },
 }
 
-export const ItemsWithBadges: Story = {
+export const ItemWithBadge: Story = {
   args: {
     title: "On this account",
     rows: [
@@ -80,7 +80,6 @@ export const ItemsWithBadges: Story = {
         label: "Phone key",
         icon: "scan",
         detail: "This iPhone · Face ID",
-        badge: { label: "Approves payments", tone: "cancelled" },
       },
     ],
   },

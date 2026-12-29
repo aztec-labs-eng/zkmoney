@@ -1,3 +1,4 @@
+import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import {
   credentialIdToMetadata,
   parseKeyMetadata,
@@ -8,12 +9,15 @@ import { backupKeyEntry } from "@obsidion/sdk"
 import type { PasskeyByTagLookup } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
 import { bytesToHex, type Hex } from "viem"
 import { describe, expect, it } from "vitest"
+import { keptOf } from "../src/app/account"
 import { answerFacts, protectionOf, type ProtectionSources } from "../src/app/protection"
 import type { PhoneKeyHost } from "../src/platform/host"
 import type { PasskeyAssertion, PhoneKeyState } from "../src/protocol"
 
 const PASSKEY = "a1".repeat(64)
 const OTHER = "b2".repeat(64)
+/** The account's first passkey, beside the backup and the phone key. */
+const FIRST = "d4".repeat(64)
 const SYNCED = { manager: "iCloud Keychain", securityKey: false, deviceBound: false }
 
 /** A credential id: `mark`, then bytes up to 16. */
@@ -148,6 +152,30 @@ describe("an account's protection", () => {
       { byTag: () => Promise.resolve(read(rootOf(PASSKEY_ID))) },
       { passkey: SYNCED, second: "passkey" },
     ],
+    [
+      "this phone's phone key, which logged in and rates no passkey",
+      {
+        passkey: undefined,
+        byPhoneKey: true,
+        phoneKey: phone({ state: "ready", pubkey: OTHER }),
+      },
+      { byPhoneKey: true, second: "phoneKey" },
+    ],
+    [
+      "this phone's phone key, which logged in before Face ID changed",
+      { byPhoneKey: true, phoneKey: phone({ state: "invalidated", pubkey: OTHER }) },
+      { passkey: SYNCED, byPhoneKey: true, second: "stopped" },
+    ],
+    [
+      "the phone key that logged in, not the first passkey, beside a backup",
+      {
+        passkeys: [FIRST, PASSKEY, OTHER],
+        backup: true,
+        byPhoneKey: true,
+        phoneKey: phone({ state: "ready", pubkey: OTHER }),
+      },
+      { passkey: SYNCED, backup: true, byPhoneKey: true, second: "phoneKey" },
+    ],
     ["a key the chain didn't read", {}, { passkey: SYNCED, second: "unread" }],
     [
       "a key the chain didn't list",
@@ -161,6 +189,20 @@ describe("an account's protection", () => {
     ],
   ])("%s", async (_what, over, shown) => {
     expect(await protectionOf(sources(over))).toStrictEqual(shown)
+  })
+})
+
+describe("a kept account's protection", () => {
+  it.each<[string, Pick<ProtectionSources, "passkey" | "byPhoneKey">]>([
+    ["the passkey", { passkey: SYNCED }],
+    ["the phone key", { byPhoneKey: true }],
+  ])("keeps that %s logged in, which a Face ID reopen reads", async (_key, loggedIn) => {
+    const found = { msk: new Fr(7n), pubkeyHex: PASSKEY, passkeys: [PASSKEY, OTHER], ...loggedIn }
+    const kept = keptOf(found, { address: "0x01", tag: "ada", credentialId: "id" })
+    const phoneKey = phone({ state: "ready", pubkey: OTHER })
+    expect(
+      await protectionOf({ ...sources({ passkey: undefined, phoneKey }), ...kept }),
+    ).toStrictEqual({ ...loggedIn, second: "phoneKey" })
   })
 })
 
