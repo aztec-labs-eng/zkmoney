@@ -17,6 +17,7 @@ import {
   type SipaDepositFields,
   type SipaDeposits,
 } from "@obsidion/front-core/headless"
+import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { encodeAbiParameters, getAddress, type Address, type Hex } from "viem"
 import { sepolia } from "viem/chains"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -125,7 +126,8 @@ const REGISTERING = putOff(NOW + 30_000, "registration")
 
 /**
  * The account's deposits. It derives `NEW`, then `SECOND`. Waking the broadcasts starts the next one
- * due. `move` gives its registration another address.
+ * due. `move` gives its registration another address, `price` says what it asks for or nothing, and
+ * after `include` the node says a block holds the broadcast it was sent.
  */
 function account({ registration }: { registration?: Partial<PendingRegistrationRecord> } = {}) {
   const store = createSipaDeposits({
@@ -157,6 +159,7 @@ function account({ registration }: { registration?: Partial<PendingRegistrationR
     known ? { record: known, terms: null, deposit: undefined, published: true } : null
   const registrations = memoryStore(set(record ? [record] : []))
   const registrationAsk = memoryStore(asked(record))
+  const operations = memoryStore(set<{ operationId: string; txHash: string }>([]))
   const derived = [NEW, SECOND]
   /** Each time the page told the app its work began, true, and that the last of it ended. */
   const holds: boolean[] = []
@@ -179,9 +182,16 @@ function account({ registration }: { registration?: Partial<PendingRegistrationR
       const due = nextBroadcast(broadcastJobs(store.view.get().records), NOW)
       if (due?.state === "queued") void store.apply(due.address, PROVING)
     },
-    // No Operation runs the broadcasts, so no hash is known for one that was sent.
-    operations: { view: memoryStore(set([])).readonly },
-    wallet: { ready: async () => ({ node: { getL1Constants: async () => GRID } }) },
+    // Until `include`, no hash is known for a broadcast that was sent.
+    operations: { view: operations.readonly },
+    wallet: {
+      ready: async () => ({
+        node: {
+          getL1Constants: async () => GRID,
+          getTxReceipt: async () => ({ status: TxStatus.PROPOSED, blockNumber: 42 }),
+        },
+      }),
+    },
     identity: memoryStore({
       value: { handle: "leo", address: ME, claimedAt: 1 },
       loaded: true,
@@ -223,13 +233,16 @@ function account({ registration }: { registration?: Partial<PendingRegistrationR
     registrations.set(set(moved ? [moved] : []))
     registrationAsk.set(asked(moved))
   }
+  const price = (known: boolean) => registrationAsk.set(asked(known ? record : undefined))
+  const include = () =>
+    operations.set(set([{ operationId: "op", txHash: `0x${"5".padStart(64, "0")}` }]))
   /** The forwarding table routes `underlying` from now on. */
   const route = async (underlying: Address) => {
     const table = await session.page.chain.deploymentTable.read()
     const [row] = table.rows
     Object.assign(table, { rows: [...table.rows, { ...row, bridge: { ...bridge, underlying } }] })
   }
-  return { store, move, route, holds, lifecycle, ask: () => deposits.address(DAI) }
+  return { store, move, price, include, route, holds, lifecycle, ask: () => deposits.address(DAI) }
 }
 const GRID = { l1GenesisTime: 0n, slotDuration: 72 }
 
@@ -550,6 +563,36 @@ describe("a sign-up's deposit address", () => {
     const seen = follow(ask())
     await settle()
     expect(seen).toEqual({})
+    await store.apply(SIGN_UP, LANDED)
+    await settle()
+    expect(seen).toEqual({ address: SIGN_UP })
+  })
+
+  it("shows once a block holds its broadcast, before the page's record of it", async () => {
+    const { store, ask, include } = account({ registration: {} })
+    await oweSignUp(store)
+    await store.apply(SIGN_UP, PROVING)
+    await store.apply(SIGN_UP, SENT)
+    const seen = follow(ask())
+    await settle()
+    expect(seen).toEqual({})
+    include()
+    await settle()
+    expect(seen).toEqual({ address: SIGN_UP })
+    expect((await store.get(SIGN_UP))?.broadcast?.state).toBe("sent")
+  })
+
+  it("left for days, waits for the record that prices it, however long that takes", async () => {
+    const { store, ask, include, price } = account({ registration: {} })
+    price(false)
+    await oweSignUp(store)
+    await store.apply(SIGN_UP, PROVING)
+    await store.apply(SIGN_UP, SENT)
+    const seen = follow(ask())
+    include()
+    await vi.advanceTimersByTimeAsync(40_000)
+    expect(seen).toEqual({})
+    price(true)
     await store.apply(SIGN_UP, LANDED)
     await settle()
     expect(seen).toEqual({ address: SIGN_UP })

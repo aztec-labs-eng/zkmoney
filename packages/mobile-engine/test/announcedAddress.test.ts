@@ -471,7 +471,11 @@ describe("the wait for an announcement in a block, while the wallet's private da
     const next = app.ask(OTHER)
     await open(18)
     expect(app.chain.attempts).toHaveLength(1)
-    await open(25)
+    // Its own transaction is sent, and in no block yet.
+    await open(13)
+    expect(app.chain.attempts).toHaveLength(2)
+    expect(next).toEqual({})
+    await open(12)
     expect(next).toEqual({ shown: true })
     expect(app.chain.landed()).toEqual([ADDRESS, OTHER])
     expect(app.chain.attempts).toHaveLength(2)

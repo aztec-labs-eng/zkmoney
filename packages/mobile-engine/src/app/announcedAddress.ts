@@ -42,6 +42,7 @@ interface Ended {
  * broadcast stood at one step for `STEP_SECONDS`. The broadcast stays owed either way, and asking
  * again runs it at once or joins the attempt under way. `unowed` answers for an address that owes no
  * broadcast: null when it was announced without one, undefined while one is still to come.
+ * `blockIsEnough` says whether the block alone ends the wait, or the broadcasts task's record must.
  *
  * Whoever adds money may leave for an exchange while they wait, so only time and failures with the
  * app open count. An attempt the app left during may have been cut by the phone, so once the app is
@@ -65,6 +66,7 @@ export async function announced(
   backgroundWork: Lifecycle["backgroundWork"],
   unowed: () => WalletError | null | undefined = () =>
     new WalletError("deposit.addressUnpublished"),
+  blockIsEnough: () => boolean = () => true,
 ): Promise<void> {
   const { visible, seconds } = page
   const state = () => broadcastJob(sipaDeposits.view.get().records, address)?.state
@@ -108,7 +110,7 @@ export async function announced(
   let reading = false
   const readBlock = async () => {
     const txHash = sentTx()
-    if (!txHash || reading) return
+    if (!txHash || reading || !blockIsEnough()) return
     reading = true
     const state = await bestEffort(
       "unknown",
