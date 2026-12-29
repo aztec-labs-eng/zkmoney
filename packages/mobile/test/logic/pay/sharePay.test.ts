@@ -1,7 +1,12 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { EngineContacts } from "@obsidion/mobile-engine/protocol"
-import { covers, savesRequester, shareLine } from "../../../src/logic/pay/sharePay.ts"
+import {
+  covers,
+  fixedRequestAmount,
+  savesRequester,
+  shareLine,
+} from "../../../src/logic/pay/sharePay.ts"
 
 const book = (all: EngineContacts["all"], complete = true): EngineContacts => ({
   all,
@@ -41,4 +46,16 @@ test("the balance pays a request once it is read and holds its amount", () => {
   assert.equal(covers("31", undefined), false)
   assert.equal(covers("31", dollars(30n)), false)
   assert.equal(covers("31", dollars(31n)), true)
+})
+
+test("a request's fixed amount keeps two decimal places, and zero or blank asks for one", () => {
+  const cases = [
+    ["20", "20.00"],
+    ["12.5", "12.50"],
+    ["31.05", "31.05"],
+    ["0", undefined],
+    ["", undefined],
+    [undefined, undefined],
+  ] as const
+  for (const [amount, shown] of cases) assert.equal(fixedRequestAmount(amount), shown)
 })

@@ -61,7 +61,7 @@ import {
 } from "../../logic/payment/payment"
 import type { Sends } from "../../logic/payment/sends"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
-import { savesRequester, shareLine } from "../../logic/pay/sharePay"
+import { fixedRequestAmount, savesRequester, shareLine } from "../../logic/pay/sharePay"
 import { useCopy } from "../../hooks/useCopy"
 import { useEngineReply } from "../../hooks/useEngineReply"
 import { networkName } from "../WithdrawScreen/WithdrawScreen"
@@ -149,10 +149,8 @@ const QUOTE_REFRESH_MS = 30_000
 const PRICE_PAUSE_MS = 400
 
 /** A request's amount is what paying it sends, as on the web; one that names none is typed. */
-const fixedAmount = (to: PayTo) => {
-  const asked = to.kind === "tag" ? to.request : undefined
-  return asked && Number(asked.amount) > 0 ? asked.amount : undefined
-}
+const fixedAmount = (to: PayTo) =>
+  fixedRequestAmount(to.kind === "tag" ? to.request?.amount : undefined)
 
 /** The form the sheet opens with: a request's amount and message, or the amount `to` names. */
 export const openingForm = (to: PayTo) => ({
@@ -694,7 +692,13 @@ export function PaySheet({
     )
   }
   /** A request's fixed amount is over the balance, which only Add money changes. */
-  const addMoney = share && over && onAddMoney
+  const addMoney =
+    share && over && onAddMoney
+      ? () => {
+          if (held && !sends.cancel()) return
+          onAddMoney()
+        }
+      : undefined
   return (
     <Sheet onClose={close}>
       <AmountForm

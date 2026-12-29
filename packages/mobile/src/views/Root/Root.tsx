@@ -947,36 +947,6 @@ export function Root({
     openedLinks.done()
   })
 
-  if (blocked) {
-    // Try again boots the wallet again at once, or starts the page again when none runs.
-    const onPress =
-      blocked.kind === "webView"
-        ? () =>
-            void Linking.openURL(WEBVIEW_PLAY.app).catch(() =>
-              Linking.openURL(WEBVIEW_PLAY.web).catch(() => {}),
-            )
-        : blocked.kind === "build"
-        ? onUpdate
-        : state
-        ? () => void engine.request("retryBoot", null)
-        : () => setLaunch((now) => ({ ...now, tries: now.tries + 1 }))
-    const failure = blocked.kind === "notStarted" ? blocked.failure : undefined
-    // The empty Presence keeps the sheets' place, so iOS slides away a sheet that was up.
-    return (
-      <>
-        <BlockedScreen
-          kind={blocked.kind}
-          onPress={onPress}
-          busy={"trying" in blocked && blocked.trying}
-          report={failure && { failure, reports: engine.reports }}
-          detail={blocked.kind === "build" ? blocked.detail : undefined}
-          onDemo={onDemo}
-        />
-        <Sheet.Presence />
-      </>
-    )
-  }
-
   const tag = account?.tag
   /**
    * Opens Add to Savings or Move to Wallet, with the figure Try again or a typed move gives, and the
@@ -1013,15 +983,6 @@ export function Root({
   }
   const sendRetry = sendOutcome?.retry
   const droppedRetry = dropped && retryOf(dropped)
-  // As on the web, the request's sheet that Add money replaced opens again once Add money is left
-  // and the balance covers it. Another sheet, or a sign-out, drops it.
-  useEffect(() => {
-    if (!topUp) return
-    if (pageSheet || !account) return setTopUp(undefined)
-    const asked = topUp.kind === "tag" ? topUp.request : undefined
-    if (tab === "addFunds" || tab === "deposit" || !asked) return
-    if (covers(asked.amount, spendable(account.balance, payment))) pay(topUp)
-  })
   /** iOS or Android ended the app's background time while the payment ran. */
   const paused = !!state?.busy?.interrupted
   // The sheet follows its item as the page updates it.
@@ -1302,6 +1263,44 @@ export function Root({
   ) : (
     sheet
   )
+  // As on the web, the request's sheet that Add money replaced opens again once Add money is left
+  // and the balance covers it. Another sheet, or a sign-out, drops it.
+  useEffect(() => {
+    if (!topUp) return
+    if (topSheet || !account) return setTopUp(undefined)
+    const asked = topUp.kind === "tag" ? topUp.request : undefined
+    if (tab === "addFunds" || tab === "deposit" || !asked) return
+    if (covers(asked.amount, spendable(account.balance, payment))) pay(topUp)
+  })
+  if (blocked) {
+    // Try again boots the wallet again at once, or starts the page again when none runs.
+    const onPress =
+      blocked.kind === "webView"
+        ? () =>
+            void Linking.openURL(WEBVIEW_PLAY.app).catch(() =>
+              Linking.openURL(WEBVIEW_PLAY.web).catch(() => {}),
+            )
+        : blocked.kind === "build"
+        ? onUpdate
+        : state
+        ? () => void engine.request("retryBoot", null)
+        : () => setLaunch((now) => ({ ...now, tries: now.tries + 1 }))
+    const failure = blocked.kind === "notStarted" ? blocked.failure : undefined
+    // The empty Presence keeps the sheets' place, so iOS slides away a sheet that was up.
+    return (
+      <>
+        <BlockedScreen
+          kind={blocked.kind}
+          onPress={onPress}
+          busy={"trying" in blocked && blocked.trying}
+          report={failure && { failure, reports: engine.reports }}
+          detail={blocked.kind === "build" ? blocked.detail : undefined}
+          onDemo={onDemo}
+        />
+        <Sheet.Presence />
+      </>
+    )
+  }
   /** A sheet or the scanner is over the page. */
   const covered = !!topSheet || scanning
   const walletOpen = tabOpen("wallet", where, covered)

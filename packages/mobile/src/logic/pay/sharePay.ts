@@ -1,6 +1,12 @@
 import type { EngineContacts } from "@obsidion/mobile-engine/protocol"
 import { fill } from "../fill/fill.ts"
-import { checkAmount, type Balance } from "./pay.ts"
+import { checkAmount, decimalAmount, type Balance } from "./pay.ts"
+
+/** A request's fixed amount in two-decimal form (`20.00`), or none when the payer types it. */
+export function fixedRequestAmount(amount: string | undefined): string | undefined {
+  if (!amount || !(Number(amount) > 0)) return undefined
+  return decimalAmount(amount) || amount
+}
 
 /**
  * The line under a request's pay sheet title, as wallet-features' `sharePayWords` gives the web's:
