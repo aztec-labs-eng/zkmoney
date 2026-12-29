@@ -46,6 +46,7 @@ import {
   paymentRow,
   retryOf,
   spendable,
+  toldOnSheet,
   type EnginePayment,
 } from "../../logic/payment/payment"
 import { covers } from "../../logic/pay/sharePay"
@@ -1190,6 +1191,7 @@ export function Root({
         sends={sends}
         onClose={closeInvestWithdraw}
         onConfirmed={() => links.hold(true)}
+        onLeftFailure={(left) => see(failedKey(left))}
       />
     ) : link?.kind === "missing" ? (
       <LinkSheet
@@ -1384,13 +1386,15 @@ export function Root({
   /** A sheet or the scanner is over the page. */
   const covered = !!topSheet || scanning
   const walletOpen = tabOpen("wallet", where, covered)
+  const withdrawAskedAt = investWithdrawing && sent?.step === "asked" ? sent.at : undefined
+  const toldPayment = toldOnSheet(payment, withdrawAskedAt, seen) ? undefined : payment
   /**
    * The payment's notice under `on`'s balance, so it shows on whichever tab the person opens.
    * `PaymentVoice`, beside the tabs, says its result once.
    */
   const paymentNoticeOn = (on: BarTab) => (
     <PaymentNotice
-      payment={payment}
+      payment={toldPayment}
       // The dropped payment whose outcome the person left shows no tile.
       dropped={droppedVoiceKey(dropped) === leftDrop ? undefined : dropped}
       activity={account?.activity}
@@ -1858,7 +1862,7 @@ export function Root({
       {sheets}
       {!page.welcome && !page.notice && (
         <PaymentVoice
-          payment={payment}
+          payment={toldPayment}
           dropped={account?.dropped}
           activity={account?.activity}
           l1Wallets={account?.contacts?.l1Wallets}
