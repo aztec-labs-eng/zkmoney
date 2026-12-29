@@ -666,6 +666,9 @@ export function createDemoEngineClient(
     sendReport: async () => true,
     reportPageLoss: async () => true,
     reportPasskeyUnverified: async () => true,
+    reportCrash: async () => true,
+    // The demo's wallet never fails to boot.
+    retryBoot: async () => null,
   }
 
   async function answer<M extends EngineMethod>(

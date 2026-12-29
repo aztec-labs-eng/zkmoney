@@ -14,10 +14,10 @@ export const copy = {
   added: "It’s in Investments.",
   /** The tile while the account's @tag still registers, before which no address is announced. */
   registering: fill(depositCopy.claiming.note, { tag: depositCopy.tagFallback }).replace(/\.$/, ""),
-  // Proposed copy, pending review: the rest. `wrapped` is the web's line, as `direct` is.
-  wrapped: "{coin} sent to this address shows in Investments as {symbol}, less the deposit fee.",
   /** The tile with Try again, when the network answered but no address came. */
   notCreated: "Deposit address didn't load. Try again in a moment.",
+  // Proposed copy, pending review: the rest. `wrapped` is the web's line, as `direct` is.
+  wrapped: "{coin} sent to this address shows in Investments as {symbol}, less the deposit fee.",
   title: "Deposit {coin}",
   inInvest: "In Investments",
 }

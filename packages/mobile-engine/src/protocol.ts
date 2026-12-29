@@ -161,14 +161,16 @@ export type * from "./protocol/withdraw"
  * Version 56 adds ETH for gas to a withdrawal to Ethereum: `gas` on `quoteWithdrawal`'s reply, on
  * `quoteWithdrawalArrival`, on `withdraw`, on `queueAction` and `dropped`, and on `paymentRun`.
  * `quoteWithdrawal`'s reply also says when an Ethereum address is `unused`.
- * Version 57 adds Invest: the `invest` Store, with each investing asset's units, worth and price,
+ * Version 57 adds `retryBoot`, which boots the wallet again at once after a failed boot, and
+ * `reportCrash`, which reports a screen of the app that crashed.
+ * Version 58 adds Invest: the `invest` Store, with each investing asset's units, worth and price,
  * and `readInvest`, which reads the assets again once their read failed, `investChart` and
  * `investMarket`, which read an asset's chart and market figures, `investDeposit` with the
  * `investDeposit` Store, which hand out an asset's deposit address and watch it, and
  * `quoteInvestWithdrawal` with the `investWithdraw` payment, which withdraw an asset as ETH. A
  * withdrawal's `invest` names the asset it takes from Investments.
  */
-export type ProtocolVersion = 57
+export type ProtocolVersion = 58
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

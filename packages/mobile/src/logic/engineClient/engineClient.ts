@@ -27,7 +27,7 @@ import { followPayment, type EnginePayment } from "../payment/payment.ts"
 import { createReports, type Reports } from "../report/report.ts"
 
 /** The bridge protocol this app speaks: a page that posts another can't serve it. */
-export const PROTOCOL: ProtocolVersion = 57
+export const PROTOCOL: ProtocolVersion = 58
 
 /** The account as the screens read it: the page's, with the Stores the client follows for it. */
 export interface WalletAccount extends EngineAccount {
@@ -167,8 +167,9 @@ export interface EngineClient {
   /** The account `tag` has registered its @tag, so the way in lists it with the others. */
   rememberRegistered(tag: string): void
   /**
-   * Starts the page once; a second call gets the first's promise. Rejects when the app cannot host
-   * the page, such as a build without it.
+   * Starts the page once; a later call gets the first's promise, unless that start failed, when it
+   * asks the native module again. Rejects when the app cannot host the page, such as a build
+   * without it.
    */
   start(): Promise<void>
   /** Never rejects: a failure is a reply. */
@@ -324,7 +325,7 @@ const REQUEST_FAILURES: Record<string, string> = {
  * The native module's name for an error: Android's errors carry it as their code, and iOS's carry
  * the code expo-modules derives from it, such as `ERR_WALLET_ENGINE_NO_WINDOW`.
  */
-function nativeName(e: unknown): string {
+export function nativeName(e: unknown): string {
   const code = String((e as { code?: unknown } | null)?.code)
   const [, words] = /^ERR_WALLET_ENGINE_([A-Z_]+)$/.exec(code) ?? []
   if (!words) return code
@@ -487,10 +488,16 @@ export function createEngineClient(
     notify()
   }
   const start = () =>
-    (started ??= native.start().then((last) => {
-      // Reloading the app's JavaScript leaves the page running, so its last state arrives here.
-      if (last && !state) take(last)
-    }))
+    (started ??= native.start().then(
+      (last) => {
+        // Reloading the app's JavaScript leaves the page running, so its last state arrives here.
+        if (last && !state) take(last)
+      },
+      (e: unknown) => {
+        started = undefined
+        throw e
+      },
+    ))
   native.addListener("onState", (event) => take(event.state))
   native.addListener("onStores", (event) => {
     const values = JSON.parse(event.values, revive) as StoreValues
