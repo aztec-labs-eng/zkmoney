@@ -5,6 +5,7 @@
 
 const COUNT = ["", "once", "twice", "three times", "four times", "five times", "six times"]
 const times = (n: number) => COUNT[n] ?? `${n} times`
+const restartWarning = "If you stop now, you'll need to restart the upgrade later."
 
 /** Figma 350:23847 / 409:33893. */
 export const chooseCopy = {
@@ -17,10 +18,10 @@ export const chooseCopy = {
   balance: "Your balance",
   note: "Unclaimed paylinks have been refunded to your balance.",
   /** The link at the end of the note (Figma 489:38760). */
-  seeTransactions: "See all transactions",
+  seeTransactions: "See all activity",
   pills: ["Faster deposits", "Faster withdrawals", "Higher limits"],
   upgrade: "Upgrade now",
-  withdraw: "Withdraw funds instead",
+  withdraw: "Withdraw instead",
   /** Above the disabled Upgrade while the check runs: first the balance, then the rest. */
   reading: "Reading your balance",
   preparing: "Preparing your upgrade",
@@ -29,23 +30,25 @@ export const chooseCopy = {
 
 /** Figma 388:30582 / 409:33997. */
 export const moveFundsCopy = {
-  title: "Move your funds",
-  body: "Use your passkey to transfer funds to the new zk.money. About 5 min.",
+  title: "Move your money",
+  body: "Use your passkey to move your money to your upgraded wallet. This takes about 5 minutes.",
   moving: "Moving",
   next: "What happens next?",
   nextEyebrow: "WHAT HAPPENS NEXT",
   /** The steps for the passkey confirmations still to give. */
-  steps: (approvals: number): (readonly [string, string])[] => [
-    ...(approvals > 0
+  steps: (approvals?: number): (readonly [string, string])[] => [
+    ...(approvals === undefined
+      ? [["Check remaining steps", "Use your passkey if another approval is needed."] as const]
+      : approvals > 0
       ? [
           [
             `Confirm with passkey ${times(approvals)}`,
-            approvals > 1 ? "Once per transaction" : "Once, for the whole upgrade",
+            approvals > 1 ? "Once per step" : "Once, for the whole upgrade",
           ] as const,
         ]
       : []),
-    ["Keep zk.money open", "About 3 min while proving completes"],
-    ["Upgrade completes", "About 2 min, safe to close the app"],
+    ["Keep zk.money open", restartWarning],
+    ["Wait for the upgrade", "You can use your wallet when the upgrade is complete."],
   ],
   button: "Confirm with passkey",
   /** No approval is left to give. */
@@ -59,7 +62,7 @@ export const moveFundsCopy = {
 
 /** The sheet over a working run (Figma 409:36603, 409:36710). */
 export const workingCopy = {
-  preparing: "Preparing transaction…",
+  preparing: "Preparing your upgrade…",
   signing: "Confirm with passkey...",
   /** The run waits for the tap that opens its next passkey prompt. */
   ask: (number: number, total: number) => `Approval ${number} of ${total}`,
@@ -69,25 +72,21 @@ export const workingCopy = {
 
 /** Figma 389:31309, 409:34464, 409:34205, 423:2188. */
 export const upgradingCopy = {
-  title: "Upgrading...",
+  title: "Upgrading…",
   /** Behind the ring's info mark (Figma 409:34205). */
   tip: "This usually takes 5 minutes, up to 10 depending on your device.",
-  body: "Moving your funds to a better zk.money",
+  body: "Moving your money to your upgraded wallet",
   moving: "Moving",
   steps: ["Update your account", "Withdraw from old wallet", "Deposit to new wallet"],
   updating: "Updating",
   withdrawing: "Withdrawing",
   /** An upgrade that moves no funds: its one step is the first of `steps`. */
   updateBody: "Updating your account on the new zk.money",
-  keepOpen: { title: "Keep zk.money open", body: "Leaving now stops the upgrade." },
-  safe: { title: "Safe to close the app", body: "We will finish in the background." },
-  footer: "When this finishes it is safe to close the app.",
-  sentFooter: "Reopening the app shows this screen until it is done.",
+  keepOpen: { title: "Keep zk.money open", body: restartWarning },
   longer: {
     title: "Taking longer than expected",
-    body: "Your funds are safe and no action is needed. We keep trying.",
+    body: "We're still checking your upgrade. You don't need to do anything.",
   },
-  longerBody: "Ethereum is busy right now",
   longerRing: "Longer than usual",
   stillConfirming: (minutes: number) => `Still confirming · ${minutes} min so far`,
   notify: "Notify me when ready",
@@ -102,9 +101,7 @@ export const upgradingCopy = {
 /** Figma 389:31506 / 409:34339. */
 export const leaveCopy = {
   title: "Leave upgrade?",
-  body: "If you stop now, you'll need to restart the upgrade later. Don't worry, your balance is secure.",
-  /** Every proof is done, so a leave pauses the run. */
-  sendingBody: "Your upgrade will pause. Your funds are safe. Open zk.money again to finish it.",
+  body: restartWarning,
   stay: "Stay and finish",
   stop: "Stop upgrade",
 }
@@ -127,19 +124,19 @@ export const stoppedCopy = {
   balance: "Your balance, unchanged",
   facts: ["Nothing left your wallet", "Same balance, same tag"],
   again: "Start again",
-  withdraw: "Withdraw funds instead",
+  withdraw: "Withdraw instead",
 }
 
-/** Figma 401:2054 / 425:2030. Funds may have moved only in part, so they "started moving". */
+/** Figma 401:2054 / 425:2030. A run with a submission still needs user action. */
 export const finishCopy = {
   title: "Finish your upgrade",
-  body: "Your funds started moving but the last step did not complete. They are safe. Resume to finish.",
+  body: "Restart the upgrade to finish the remaining steps.",
   banner: {
     title: "The last step did not complete",
-    body: "Nothing is lost. Resume and we pick up where it stopped.",
+    body: "We'll check what went through before asking you to approve anything else.",
   },
   started: "Started",
-  resume: "Resume",
+  resume: "Restart upgrade",
 }
 
 /** Figma 409:37782 / 442:1105. */
@@ -164,8 +161,8 @@ export const errorCopy = {
 /** Figma W2 394:2165 / 426:1941, and E3 398:2009 / 426:2135 when the fee is more than the balance. */
 export const withdrawChoiceCopy = {
   eyebrow: "WITHDRAW",
-  title: "How should your funds leave?",
-  body: "All your balance leaves zk.money: Spendable, Savings and refunded payment links.",
+  title: "How should your money leave?",
+  body: "All your balance leaves zk.money: Spendable, Savings and refunded paylinks.",
   lowBody: (balance: string, fee: string) =>
     `Your balance is ${balance}. The ${fee} fee would use all of it.`,
   zkMoney: {
@@ -181,12 +178,12 @@ export const withdrawChoiceCopy = {
   },
   wallet: {
     title: "Publicly, pay with your wallet",
-    body: (fee: string) => `Your wallet pays the ${fee} fee and receives the funds, publicly.`,
+    body: (fee: string) => `Your wallet pays the ${fee} fee and receives the money, publicly.`,
     lowBody: (fee: string, balance: string) =>
       `Your wallet pays the ${fee} fee and receives the full ${balance}, publicly.`,
     value: (receive: string) => `You receive ${receive} · fee may change`,
   },
-  why: "zk.money sends the transaction, so nothing on Ethereum ties the address to you. Your wallet signs its own, so it shows in that wallet's history.",
+  why: "zk.money sends the payment, so nothing on Ethereum ties the address to you. Your wallet signs its own, so it shows in that wallet's activity.",
   free: "Upgrade to new version is free",
   continue: "Continue",
   upgrade: "Upgrade now instead",
@@ -195,12 +192,12 @@ export const withdrawChoiceCopy = {
 /** Figma W3 392:2145 / 424:1964. */
 export const destinationCopy = {
   title: "Withdraw",
-  subtitle: "Funds from zk.money",
+  subtitle: "Money from zk.money",
   label: "Paste an Ethereum address you control",
   valid: "Valid Ethereum address",
   validBody: "Ethereum mainnet only. This withdrawal cannot be reversed.",
   invalid: "That isn't a valid Ethereum address",
-  check: "I checked this address. Funds sent to a wrong address cannot be recovered.",
+  check: "I checked this address. Money sent to a wrong address can't be recovered.",
   continue: "Continue",
 }
 
@@ -208,9 +205,9 @@ export const destinationCopy = {
 export const reviewCopy = {
   title: "Review your withdrawal",
   walletBody: (wallet: string) =>
-    `Gas is paid in ETH from ${wallet}. Nothing is taken from the amount.`,
+    `The network fee is paid in ETH from ${wallet}. Nothing is taken from the amount.`,
   lowBody: "Your balance is smaller than the network fee. Upgrading is free and keeps it.",
-  to: "Funds go to",
+  to: "Money goes to",
   otherWallet: "Use another wallet",
   withdrawing: "Withdrawing",
   spendable: "Spendable",
@@ -223,7 +220,7 @@ export const reviewCopy = {
   zkMoneySteps: [
     ["Confirm with passkey", "Once, for the whole withdrawal"],
     ["Keep zk.money open", "About 3 min while proving completes"],
-    ["Funds arrive on Ethereum", "About 2 min. Safe to close the app"],
+    ["Money arrives on Ethereum", "About 2 min. Safe to close the app"],
   ] as const,
   walletSteps: (wallet: string) =>
     [
@@ -238,7 +235,7 @@ export const reviewCopy = {
   },
   button: "Confirm with passkey",
   retry: "Try again",
-  upgradeInstead: "Upgrade for free instead",
+  upgradeInstead: "Upgrade for free",
   withdrawAnyway: (balance: string) => `Withdraw ${balance}`,
 }
 
@@ -247,21 +244,29 @@ export const withdrawingCopy = {
   title: "Withdrawing...",
   /** An old version's withdrawal as an operation's one line, after its verb ("Withdrawing"). */
   summary: (amount: string) => `${amount} from an old version`,
-  body: "Sending your funds to Ethereum",
+  body: "Sending your money to Ethereum",
   onItsWay: (to: string) => `On its way to ${to}`,
-  approveBody: (wallet: string) => `Approve the transfer in ${wallet}`,
+  approveBody: (wallet: string) => `Approve the withdrawal in ${wallet}`,
   withdrawing: "Withdrawing",
   proof: "Proof built on this device",
   sendTo: (to: string) => `Send to ${to}`,
   approveIn: (wallet: string) => `Approve in ${wallet}`,
   confirmed: "Confirmed on Ethereum",
   keepOpen: { title: "Keep zk.money open", body: "Leaving now stops the withdrawal." },
+  safe: { title: "Safe to close the app", body: "We will finish in the background." },
+  footer: "When this finishes it is safe to close the app.",
+  sentFooter: "Reopening the app shows this screen until it is done.",
+  longerBody: "Ethereum is busy right now",
+  longer: {
+    title: "Taking longer than expected",
+    body: "Your money is safe and no action is needed. We keep trying.",
+  },
   waiting: {
     title: "Waiting for you",
-    body: (wallet: string) => `Open ${wallet} and approve the transfer.`,
+    body: (wallet: string) => `Open ${wallet} and approve the withdrawal.`,
   },
   waitingYou: "Waiting for you",
-  approveFooter: "You can close zk.money once the transfer is confirmed.",
+  approveFooter: "You can close zk.money once the withdrawal is confirmed.",
   browser: "your browser",
   sentSoFar: (amount: string) => `${amount} sent so far.`,
 }
@@ -272,15 +277,15 @@ export const withdrawDoneCopy = {
   body: (amount: string, where: string, tag?: string) =>
     `${amount} is in ${where}.${tag ? ` Your tag ${tag} is kept.` : ""}`,
   left: (amount: string) => `${amount} can't be withdrawn yet. Come back later to withdraw it.`,
-  view: "View transaction",
-  viewEach: (n: number) => `View transaction ${n}`,
+  view: "View withdrawal",
+  viewEach: (n: number) => `View withdrawal ${n}`,
   back: "Back to zk.money",
   notice: "Your withdrawal is complete.",
 }
 
 /** The transactions sheet the Choose page opens (Figma 489:38896). */
 export const transactionsCopy = {
-  title: "Your transactions",
+  title: "Your activity",
   body: "Everything on your balance before the upgrade.",
-  empty: "No transactions yet.",
+  empty: "No activity yet.",
 }

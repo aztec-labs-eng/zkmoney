@@ -2,8 +2,9 @@ import { createHash } from "node:crypto"
 import express from "express"
 import { afterAll, beforeEach, expect, it } from "vitest"
 import { privateKeyToAccount } from "viem/accounts"
-import type { Hex } from "viem"
+import type { Address, Hex } from "viem"
 
+import { createAccountNamedReader } from "../../src/clients.js"
 import { createPool } from "../../src/db/pool.js"
 import {
   BOOTSTRAP_SIGNATURE_HEADER,
@@ -12,6 +13,7 @@ import {
 import { INVITE_PREIMAGE, createInviteRouter } from "../../src/invites/router.js"
 import { PgInviteStore } from "../../src/invites/PgInviteStore.js"
 import { IdentityHasher } from "../../src/stores/identityHash.js"
+import { PROVIDER_KEY, consoleOutput, failedProviderRead } from "../harness/failingProvider.js"
 import { disabledLimiters } from "../harness/limiters.js"
 import { withServer } from "../harness/withServer.js"
 
@@ -81,4 +83,26 @@ it("mints no code under a freeze, while status still reads", () => {
     expect((await call(base, inviter, "STATUS")).json).toEqual({ pending: 0, credited: 0 })
     expect((await pool.query("SELECT 1 FROM invite_codes")).rowCount).toBe(0)
   })
+})
+
+it("answers 500 with no provider key in the logs when the invitee's registry read fails", async () => {
+  const registry = `0x${"11".repeat(20)}` as Address
+  const failure = await failedProviderRead((client) =>
+    createAccountNamedReader(client, registry)(friend.address),
+  )
+  const failing = express().use(express.json())
+  failing.use(
+    "/domain",
+    createInviteRouter(store, gate, disabledLimiters(), () => Promise.reject(failure)),
+  )
+  let attributed: Awaited<ReturnType<typeof call>> | undefined
+  const logs = await consoleOutput(() =>
+    withServer(failing, async (base) => {
+      const { code } = (await call(base, inviter, "CODE")).json
+      attributed = await call(base, friend, "ATTRIBUTE", { code })
+    }),
+  )
+  expect(attributed).toEqual({ status: 500, json: { error: "internal error" } })
+  expect(logs).toMatch(/^\[domain\/invite\/attribute\] error: [^]*compute units per second/m)
+  expect(logs).not.toContain(PROVIDER_KEY)
 })

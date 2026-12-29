@@ -8,7 +8,7 @@ export interface TransactionRowAction {
   title: string
   /** "neutral" = translucent capsule; "gradient" = brand gradient capsule. */
   actionStyle?: "neutral" | "gradient"
-  /** Optional leading icon (the app uses "share"). */
+  /** Optional leading icon (the app uses "arrow-square-out"). */
   icon?: string
   /** A spinner in place of the label, and no taps, while the action runs. */
   isLoading?: boolean
@@ -24,11 +24,13 @@ export interface ActivityListRowProps {
   timestamp: string
   /** Signed amount string; a "+" prefix renders green. */
   amount: string
+  /** The amount is words, as a request link's "Any amount": smaller, in the secondary color. */
+  amountMuted?: boolean
   /** Status label under the amount; `STATUS_STYLE` gives its badge. */
   statusLabel?: StatusLabel
   /** Avatar node; defaults to a deterministic gradient-initial avatar from `counterparty`. */
   avatar?: ReactNode
-  /** Icon name rendered on a brand-gradient disc instead of the initial avatar (e.g. "link", "wallet"). */
+  /** Icon name rendered on a neutral disc instead of the initial avatar (e.g. "link", "wallet"). */
   avatarIcon?: string
   /** Action buttons under the row (e.g. Claim / Share). */
   actions?: TransactionRowAction[]
@@ -43,7 +45,7 @@ export const STATUS_STYLE = {
   "Deposit failed": "failed",
   "Expired": "failed",
   "Needs recovery": "failed",
-  "Funds not sent": "failed",
+  "Money not sent": "failed",
   "Cancelled": "cancelled",
   "Recovered": "cancelled",
   "Reclaimed": "cancelled",
@@ -52,7 +54,7 @@ export const STATUS_STYLE = {
   "Owes you": "request",
   "You owe": "request",
   "Pending": "pending",
-  // A withdrawal between the burn and the payout: still in flight, so the pending orange.
+  // A withdrawal between the burn and the payout: still in flight, so the pending yellow.
   "Releasing": "pending",
   // A Savings move's burn, the same leg in the move's words.
   "Moving to Savings": "pending",
@@ -66,9 +68,10 @@ export const STATUS_STYLE = {
   "Waiting for approval": "pending",
   "Approved": "pending",
   // A deposit on its way in.
-  "Awaiting funds": "pending",
+  "Waiting for deposit": "pending",
   "Receiving": "pending",
-  "Crediting": "pending",
+  "Arriving": "pending",
+  "Updating balance": "pending",
   // A paylink refund on its way back to the creator.
   "Cancelling": "pending",
   "Reclaiming": "pending",
@@ -76,7 +79,7 @@ export const STATUS_STYLE = {
   "Recovering": "pending",
   // A backup passkey add's fee, until the add runs.
   "In progress": "pending",
-  // Money has arrived but is not credited yet — the same in-flight orange a deposit row wears,
+  // Money has arrived but is not credited yet — the same in-flight yellow a deposit row wears,
   // since that is the deposit this row stands in for.
   "Payment detected": "pending",
   "Migrated": "pending",
@@ -107,6 +110,7 @@ export function ActivityListRow({
   counterpartyBadge,
   timestamp,
   amount,
+  amountMuted = false,
   statusLabel,
   avatar,
   avatarIcon,
@@ -121,10 +125,10 @@ export function ActivityListRow({
     avatar ??
     (avatarIcon ? (
       <div className="zkm-avatar__disc zkm-activity-row__glyph">
-        <Icon name={avatarIcon} size={20} color="#fff" />
+        <Icon name={avatarIcon} size={20} />
       </div>
     ) : (
-      <GradientInitialAvatar name={counterparty} size={44} />
+      <GradientInitialAvatar name={counterparty} size={40} />
     ))
   const top = (
     <>
@@ -149,8 +153,12 @@ export function ActivityListRow({
       </div>
       <div className="zkm-activity-row__right">
         <span
-          className="zkm-activity-row__amount"
-          style={credit ? { color: "var(--accent-green)" } : undefined}
+          className={
+            amountMuted
+              ? "zkm-activity-row__amount zkm-activity-row__amount--muted"
+              : "zkm-activity-row__amount"
+          }
+          style={credit && !amountMuted ? { color: "var(--accent-green)" } : undefined}
         >
           {amount}
         </span>
@@ -178,8 +186,10 @@ export function ActivityListRow({
             <button
               key={a.title}
               type="button"
-              className={`zkm-btn-reset zkm-pressable zkm-activity-action zkm-activity-action--${
-                a.actionStyle ?? "neutral"
+              className={`zkm-btn-reset zkm-pressable zkm-hover zkm-activity-action ${
+                a.actionStyle === "gradient"
+                  ? "zkm-gradient-button"
+                  : "zkm-activity-action--neutral"
               }`}
               disabled={a.isLoading || a.isDisabled}
               aria-busy={a.isLoading || undefined}

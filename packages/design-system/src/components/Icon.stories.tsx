@@ -4,20 +4,22 @@ import { Icon } from "@obsidion/web-ds"
 const meta = {
   title: "Foundations/Icon",
   component: Icon,
-  args: { name: "send" },
+  args: { name: "arrow-up-right" },
 } satisfies Meta<typeof Icon>
 
 export default meta
 type Story = StoryObj<typeof meta>
 
 const NAMES = [
-  "send",
-  "receive",
+  "arrow-up-right",
+  "arrow-down-left",
   "scan",
   "qr-code",
   "question-circle",
   "wallet",
   "bank",
+  "wallet",
+  "edit-box-line",
   "link",
   "link-unlink",
   "plus",
@@ -33,7 +35,8 @@ const NAMES = [
   "alert-triangle",
   "clock",
   "copy",
-  "share",
+  "copy",
+  "arrow-square-out",
   "trash",
 ]
 
@@ -53,6 +56,52 @@ export const Glyphs: Story = {
         >
           <Icon name={n} size={20} color="#fff" />
           <span style={{ fontSize: 10, color: "#BFC2D7" }}>{n}</span>
+        </div>
+      ))}
+    </div>
+  ),
+}
+
+/** Remix line glyphs the shell navigation and its pages use. */
+const SHELL_NAMES = [
+  "house",
+  "wallet",
+  "plus",
+  "chart-line-up",
+  "coins",
+  "safe-line",
+  "clock-counter-clockwise",
+  "address-book",
+  "heart-fill",
+  "bell",
+  "qr-code",
+  "eye",
+  "arrow-down",
+  "arrow-up-right",
+  "arrows-down-up",
+  "arrow-down-left",
+  "arrow-line-right",
+  "search",
+  "chevron-down",
+  "chevron-up",
+]
+
+export const ShellGlyphs: Story = {
+  render: () => (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 16, width: 420 }}>
+      {SHELL_NAMES.map((n) => (
+        <div
+          key={n}
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 4,
+            width: 72,
+          }}
+        >
+          <Icon name={n} size={20} color="var(--ink)" />
+          <span style={{ fontSize: 10, color: "var(--text-secondary)" }}>{n}</span>
         </div>
       ))}
     </div>

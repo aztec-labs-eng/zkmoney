@@ -699,12 +699,20 @@ export async function nameCoreInputs(
     tableRows && bindings
       ? await forwardingRowWrites(tableKey, bindings.forwardingTable, tableRows, rpc)
       : { rows: {}, last: null };
+  // The current revision of this ID pointed the NameRegistry at its controller and resolver. A run that keeps its SIPA
+  // factories leaves every listed row listing them, so the rows it writes only add tokens or SIPA types, and the
+  // repoints wait for none of them: Etherplan refuses to give a completed call a prerequisite that has not run. A first
+  // revision, or one with new factories, points the NameRegistry only after the last row it writes.
+  const repointed =
+    current !== undefined &&
+    factories !== undefined &&
+    sipaTypes.every(type => current.record.contracts[sipaFactoryContracts[type]]?.toLowerCase() === factories[type]);
   const mixer = etherplanMixer(environment, 'nameCore', id);
   const variables = {
     mixer,
     accounts: 'main',
     forwardingTable: tableKey,
-    lastForwardingRow: writes.last,
+    lastForwardingRow: repointed ? null : writes.last,
     feeTokenBridge,
     feeTokenAddress: seed.feeTokenAddress,
     feeTokenCodeHash: seed.feeTokenCodeHash,

@@ -23,6 +23,12 @@
       "import": "./dist/cadence/index.js",
       "require": "./dist/cadence/index.js"
     },
+    "./savingsRate": {
+      "source": "./src/savingsRate/index.ts",
+      "types": "./dist/savingsRate/index.d.ts",
+      "import": "./dist/savingsRate/index.js",
+      "require": "./dist/savingsRate/index.js"
+    },
     "./oxide": {
       "source": "./src/oxide/index.ts",
       "types": "./dist/oxide/index.d.ts",

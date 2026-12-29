@@ -1,0 +1,123 @@
+/* FAQ (Paper HV-0, phone b3PT) */
+.section.faq {
+  padding-block: 64px;
+  background: var(--surface-soft);
+}
+
+.faq__layout {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.faq .faq__title {
+  font-size: 40px;
+  line-height: 44px;
+  letter-spacing: -0.045em;
+}
+
+.faq__item {
+  border-bottom: 1px solid #e4e4e8;
+}
+
+.faq__item summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-block: 22px;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 24px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.faq__item summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Plus when closed, turned into a cross when open. */
+.faq__item summary::after {
+  content: "";
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  background: linear-gradient(currentColor, currentColor) center / 12.5px 1.25px no-repeat,
+    linear-gradient(currentColor, currentColor) center / 1.25px 12.5px no-repeat;
+  transition: transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.faq__item[open] summary {
+  padding-bottom: 14px;
+}
+
+.faq__item[open] summary::after {
+  transform: rotate(45deg) scale(1.2);
+}
+
+.faq__item summary:hover::after {
+  color: var(--accent);
+}
+
+.faq__item > p {
+  padding: 0 40px 26px 0;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 25px;
+}
+
+.faq__item[open] > p {
+  animation: faq-in 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.faq__item a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--faint);
+  text-underline-offset: 3px;
+}
+
+.faq__item a:hover {
+  text-decoration-color: currentColor;
+}
+
+@media (min-width: 900px) {
+  .section.faq {
+    padding-block: clamp(120px, 12.5vw, 180px);
+  }
+
+  .faq__layout {
+    flex-direction: row;
+    align-items: flex-start;
+    gap: clamp(48px, 5.56vw, 80px);
+  }
+
+  .faq .faq__title {
+    flex: 0 0 clamp(300px, 33.3vw, 480px);
+    font-size: clamp(52px, 5vw, 72px);
+    line-height: 1.056;
+  }
+
+  .faq__list {
+    flex-grow: 1;
+    min-width: 0;
+  }
+}
+
+@keyframes faq-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .faq__item summary::after {
+    transition: none;
+  }
+
+  .faq__item[open] > p {
+    animation: none;
+  }
+}

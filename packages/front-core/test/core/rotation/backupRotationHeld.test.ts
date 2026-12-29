@@ -7,7 +7,7 @@ import {
   watchRotation,
 } from "../../../src/core/rotation/backupRotationFlow"
 import { cancellable } from "../../../src/engine/backup/rotationTransition"
-import { type BackupPublish } from "../../../src/engine/backup/backupRotations"
+import type { BackupPublish } from "../../../src/engine/backup/backupRotations"
 import {
   funding,
   OWNER,

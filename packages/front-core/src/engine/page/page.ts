@@ -32,6 +32,7 @@ import type { Address, Chain, Hex, PublicClient, WalletClient } from "viem"
 import type { AccountRecord } from "../account/account"
 import type { IdentityView, WalletIdentity } from "../account/identity"
 import { createFpcRefuelCursors, type FpcRefuelCursors } from "../fees/fpcRefuelCursors"
+import { createPaidClaims, type PaidClaims } from "../messaging/paidClaims"
 import {
   contractServiceFactory,
   manifestGate,
@@ -66,6 +67,7 @@ import type { IXmtpSender } from "../../xmtp/types"
 import { pageSponsors, type PageSponsors } from "../sponsorship/sponsorAccounts"
 import {
   CHAIN_READS_PREFIX,
+  PAYER_PREFIX,
   l1PublicClient,
   openPageChain,
   type PageChainConfig,
@@ -170,7 +172,10 @@ export interface PasskeyPolicy<
    * the wrong key, unless the answer is known to be another device's.
    */
   macCopyMayBeWrong(answer: Pick<Observation, "attachment" | "recordAaguid"> | undefined): boolean
-  /** The refusal of a ceremony an in-app browser cannot run; undefined for any other error. */
+  /**
+   * The refusal of a ceremony a browser cannot run, most often an app's built-in one; undefined
+   * for any other error.
+   */
   inAppRefusal(error: unknown): PasskeyRefusalState | undefined
   /** The browser refused before its prompt could open, which a very quick cancel reads the same as. */
   blockedPrompt(error: unknown): boolean
@@ -925,6 +930,8 @@ export interface Page extends PageWallet {
   chain: PageChainCore
   /** Where each FPC's next refuel scan starts. */
   fpcRefuelCursors: FpcRefuelCursors
+  /** What the payer told requesters they paid another way. */
+  paidClaims: PaidClaims
   /** Who pays each sponsored batch, over the auth service of the session it runs in. */
   sponsors: PageSponsors
   /** The identity generations an account resolves over: this rollup's ClaimFPC catalog and the retired rollups the manifest names. */
@@ -1005,6 +1012,7 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
     config,
     chain,
     fpcRefuelCursors: createFpcRefuelCursors({ db: database.scoped(CHAIN_READS_PREFIX) }),
+    paidClaims: createPaidClaims({ db: database.scoped(PAYER_PREFIX) }),
     sponsors: pageSponsors(),
     oxideGenerations: (wallet, contractService) =>
       loadOxideGenerations(wallet, contractService, { chain }),

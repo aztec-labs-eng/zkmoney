@@ -85,7 +85,6 @@ export async function runSendRequest(opts: SendRequestOptions): Promise<void> {
   await botRequests(storage.db, transfers).requests.addIfAbsent({
     id: requestId,
     contactTag: opts.recipient,
-    amount: Number(opts.amount),
     asset: wallet.tokenSymbol,
     direction: "outgoing",
     status: "pending",

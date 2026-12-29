@@ -5,7 +5,7 @@ export default {
     minutes: (n: number) => `${n} minute${n === 1 ? "" : "s"}`,
     seconds: (n: number) => `${n} second${n === 1 ? "" : "s"}`,
   },
-  doesNotRenew: "No sponsored transactions left. This allowance does not renew.",
+  doesNotRenew: "No sponsored payments left. This allowance does not renew.",
   row: {
     unavailable: "Unavailable",
     checking: "Checking…",

@@ -1,12 +1,13 @@
 /** A split's page: each share's status from its request, and how a paid one was paid. */
 import { expect, it } from "vitest"
 import type {
+  OperationRecord,
   PaymentRequest,
   SipaDeposit,
   SplitRecord,
   Transaction,
 } from "@obsidion/front-core/headless"
-import { splitPageView } from "../../../src/flows/splits/splitPage"
+import { requestLinkRow, splitPageView } from "../../../src/flows/splits/splitPage"
 
 const USD = 10n ** 6n
 
@@ -32,7 +33,8 @@ const record: SplitRecord = {
 const request = (share: number, fields: Partial<PaymentRequest> = {}): PaymentRequest => ({
   id: "r" + share,
   contactTag: "",
-  amount: 0,
+  amountAtomic: "0",
+  tokenDecimals: 6,
   asset: "USDC",
   direction: "outgoing",
   status: "pending",
@@ -57,7 +59,23 @@ const sources = {
   deposits: [deposit({ sipaAddress: "0xsipa", startTime: 3_000, fundingFromAddress: "0xFUND" })],
   rows: [receive({ txHash: "0xAA", timestamp: 4_000, from: "ada" })],
   methods: [{ id: 4, kind: "app" as const, app: "revolut" as const, handle: "joe" }],
+  operations: [],
 }
+
+it("reads a cancel as cancelled only once its publish is sent, and a failed one as not cancelled", () => {
+  const cancelled: SplitRecord = { ...record, cancelled: true, operationId: "op" }
+  const at = (state: OperationRecord["state"]) =>
+    splitPageView(cancelled, {
+      ...sources,
+      operations: [{ operationId: "op", state } as OperationRecord],
+    }).cancelled
+  expect(at("local")).toBe(false)
+  expect(at("failed")).toBe(false)
+  expect(at("sent")).toBe(true)
+  expect(at("settled")).toBe(true)
+  expect(splitPageView({ ...record, cancelled: true }, sources).cancelled).toBe(true)
+  expect(splitPageView(record, sources).cancelled).toBe(false)
+})
 
 it("counts the paid shares and what they add up to", () => {
   expect(splitPageView(record, sources)).toMatchObject({
@@ -66,7 +84,7 @@ it("counts the paid shares and what they add up to", () => {
     owed: 166n * USD,
     paid: 100n * USD,
     even: false,
-    openPlaces: 1,
+    openAmounts: [11n * USD],
     everyonePaid: false,
   })
 })
@@ -106,7 +124,7 @@ it("lists an open place its payer says is paid among those owing, out of the ope
     [5, "claimed", { open: true }],
     [1, "owed", { tag: "bo" }],
   ])
-  expect(view.openPlaces).toBe(0)
+  expect(view.openAmounts).toEqual([])
 })
 
 it("reads a share with no request yet as the split records it", () => {
@@ -118,4 +136,33 @@ it("reads a share with no request yet as the split records it", () => {
     paidCount: 6,
     everyonePaid: true,
   })
+})
+
+it("reads a request link as one open place: open, claimed with its way to confirm, then confirmed", () => {
+  const bank = {
+    id: 1,
+    kind: "bank",
+    country: "GB",
+    format: "gb",
+    name: "Joe",
+    fields: {},
+  } as const
+  const sources = { deposits: [], rows: [], methods: [bank] }
+  const link = {
+    ...request(0),
+    split: undefined,
+    kind: "link",
+    amountAtomic: String(20n * USD),
+  } as PaymentRequest
+  expect(requestLinkRow(link, sources)).toEqual({
+    share: 0,
+    amount: 20n * USD,
+    status: "owed",
+    who: { open: true },
+  })
+  const claimed = { ...link, claimedPaid: { method: 1, at: 5 } }
+  expect(requestLinkRow(claimed, sources)).toMatchObject({ status: "claimed", method: bank })
+  const confirmed = { ...claimed, status: "fulfilled", paidOutside: true } as PaymentRequest
+  expect(requestLinkRow(confirmed, sources).status).toBe("paidOutside")
+  expect(requestLinkRow({ ...link, contactTag: "ada" }, sources).who).toEqual({ tag: "ada" })
 })

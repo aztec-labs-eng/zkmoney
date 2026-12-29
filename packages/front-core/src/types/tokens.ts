@@ -14,8 +14,6 @@ export type TokenInTxService = {
   symbol: string
   decimals: number
   logo: string
-  amount: number
-  price: number
   hasUnknownAmount?: boolean
 }
 

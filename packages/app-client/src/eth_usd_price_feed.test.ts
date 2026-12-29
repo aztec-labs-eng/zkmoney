@@ -1,11 +1,12 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
+import { ETH_USD_MAX_PRICE_AGE_SECONDS } from '@obsidion/core/constants';
+
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
   type ChainlinkFeedClient,
   ETH_USD_FEED_DECIMALS,
-  ETH_USD_MAX_PRICE_AGE_SECONDS,
   priceFeedForChainId,
   readUsdPerEth,
   weiToUSD,

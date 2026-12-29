@@ -211,3 +211,75 @@ test("framework-free code imports React only where hooks lists it, which keeps t
   assert.deepEqual(await rules("src/flows/useProbe.ts", emitter), ["no-restricted-imports"])
   assert.deepEqual(await rules("src/flows/useProbe.ts", conditional), ["react-hooks/rules-of-hooks"])
 })
+
+test("a test that reads its own package's source is reported once, however it builds the path", async () => {
+  const count = async (code, file = "test/probe.test.ts", eslint = linter(import.meta.dirname)) => {
+    const [result] = await eslint.lintText(code, { filePath: path.join(import.meta.dirname, file) })
+    return result.messages.filter((m) => m.ruleId === "local/source-read").length
+  }
+  for (const code of [
+    'readFileSync(new URL("../src/ui/shell.css", import.meta.url), "utf8")\n',
+    "export const read = (f: string) => readFileSync(new URL(`../src/scan/${f}`, import.meta.url))\n",
+    'export const SRC = fileURLToPath(new URL("../src/", import.meta.url))\n',
+    'export const SRC = join(__dirname, "../src/")\n',
+    'export const src = join(dirname(fileURLToPath(import.meta.url)), "../src")\n',
+    'readFileSync("src/lib/analytics.ts", "utf8")\n',
+    'const DIR = "src/lib"\nreaddirSync(DIR)\n',
+    'await fs.promises.readFile(path.resolve(import.meta.dirname, "../src/a.ts"))\n',
+    "readdirSync(`${import.meta.dirname}/../src`)\n",
+    'import.meta.glob("/src/**/*.ts")\n',
+    'import.meta.glob(["../src/a/*.ts"])\n',
+    'globSync(["src/**/*.ts"])\n',
+  ])
+    assert.equal(await count(code), 1, code)
+  assert.equal(await count('readFileSync(new URL("../../src/a.ts", import.meta.url))\n', "test/x/probe.test.ts"), 1)
+  for (const code of [
+    'readFileSync(new URL("../../auth-web/public/.well-known/webauthn", import.meta.url))\n',
+    'readFileSync(new URL("../../../vendor/oxide/l1/Portal.sol", import.meta.url))\n',
+    'readFileSync(join(__dirname, "fixtures/profile.json"))\n',
+    'readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../test/fixtures/x.json"))\n',
+    'readdirSync(new URL("../dist", import.meta.url))\n',
+    'readFileSync("dist/index.js")\n',
+    'import css from "../src/ui/shell.css?raw"\nimport { a } from "../src/a"\nexport const b = [css, a]\n',
+    'export const p = new Promise((resolve) => resolve("src"))\n',
+    'expect(file).toBe("src/a.ts")\n',
+    "export const read = (f: string) => readFileSync(f)\n",
+  ])
+    assert.equal(await count(code), 0, code)
+  // Source files may read their own folder; the rule covers only tests.
+  assert.equal(await count('readFileSync("src/a.ts")\n', "src/probe.ts"), 0)
+  // Only the wallet's packages, the ones with debt rules, hold their tests to it.
+  const backend = linter(import.meta.dirname, { debt: false, tests: ["test/**/*.ts"] })
+  assert.equal(await count('readFileSync("src/db/schema.sql")\n', "test/probe.test.ts", backend), 0)
+})
+
+test("a direct navigation or reload is reported where the page-exit rule is on", async () => {
+  const eslint = new ESLint({
+    cwd: import.meta.dirname,
+    overrideConfigFile: true,
+    overrideConfig: [
+      ...migrated({ tsconfigRootDir: import.meta.dirname, react: ["src/probe.ts"] }),
+      { files: ["src/**/*.ts"], rules: { "local/page-exit": "error" } },
+    ],
+  })
+  const count = async (code) => {
+    const [result] = await eslint.lintText(code, { filePath: path.join(import.meta.dirname, "src/probe.ts") })
+    return result.messages.filter((m) => m.ruleId === "local/page-exit").length
+  }
+  for (const code of [
+    'location.assign("/x")\n',
+    'window.location.replace("/x")\n',
+    "location.reload()\n",
+    'window.location.href = "/x"\n',
+    'window.location = "/x"\n',
+    "export const reload = () => location.reload()\n",
+  ])
+    assert.equal(await count(code), 1, code)
+  for (const code of [
+    "export const url = location.href\n",
+    'history.replace("/x")\n',
+    'router.replace("/x")\n',
+    'state.location = "/x"\n',
+  ])
+    assert.equal(await count(code), 0, code)
+})

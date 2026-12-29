@@ -44,10 +44,11 @@ const ask = (proverTip: bigint): BridgeOutAsk => ({
   amount: AMOUNT,
   proverTip,
 })
-const priced = (proverTip: bigint) =>
+const priced = (proverTip: bigint, withdrawalRelayerTip = 0n) =>
   ({
     minReceived: 24_500_000n,
     withdrawalFee: 10n ** 17n,
+    withdrawalRelayerTip,
     proverTip,
   } as BridgeOutPriced)
 
@@ -151,12 +152,18 @@ describe("claim to another chain", () => {
     expect(bridge(read).quote).toEqual(worse)
   })
 
-  it("lets Faster's tip ride only when the amount covers the withdrawal with it", async () => {
-    const { answer, view, bridge } = setup()
-    const { read } = view(0n)
-    await answer(priced(0n))
-    const room = AMOUNT - 10n ** 17n - WITHDRAW_RELAYER_TIP
-    expect(claimBridgeCovers(bridge(read), AMOUNT, room - 1n)).toBe(true)
-    expect(claimBridgeCovers(bridge(read), AMOUNT, room)).toBe(false)
-  })
+  it.each([
+    ["the executor, which pays no withdrawal relayer", 0n],
+    ["the escrow, which pays the withdrawal relayer", WITHDRAW_RELAYER_TIP],
+  ])(
+    "lets Faster's tip ride only when the amount covers the withdrawal with it on %s",
+    async (_, relayerTip) => {
+      const { answer, view, bridge } = setup()
+      const { read } = view(0n)
+      await answer(priced(0n, relayerTip))
+      const room = AMOUNT - 10n ** 17n - relayerTip
+      expect(claimBridgeCovers(bridge(read), AMOUNT, room - 1n)).toBe(true)
+      expect(claimBridgeCovers(bridge(read), AMOUNT, room)).toBe(false)
+    },
+  )
 })

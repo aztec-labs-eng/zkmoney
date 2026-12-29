@@ -1,0 +1,32 @@
+{
+  "scenario": "activity",
+  "bootstrap": "/activity?demo=activity&flowFixture=success&savingsFixture=funded",
+  "path": "/activity?demo=activity&flowFixture=success&savingsFixture=funded",
+  "ready": { "testId": "activity-requests" },
+  "steps": [
+    { "action": "wait", "ms": 600 },
+    { "action": "screenshot", "file": "feed.png", "state": "Feed under date labels" },
+    { "action": "click", "role": "button", "name": "Filters", "exact": true },
+    { "action": "click", "selector": ".zkm-filter-chip:text-is('Savings')" },
+    { "action": "click", "role": "button", "name": "Moves", "exact": true },
+    { "action": "click", "role": "button", "name": "Last 30 days", "exact": true },
+    { "action": "wait", "ms": 300 },
+    { "action": "screenshot", "file": "filters.png", "state": "Filters open" },
+    { "action": "click", "role": "button", "name": "Custom range", "exact": true },
+    { "action": "click", "role": "button", "name": "Previous month", "exact": true },
+    { "action": "click", "selector": "[role=gridcell] button:text-is('20')" },
+    { "action": "wait", "ms": 300 },
+    { "action": "screenshot", "file": "range.png", "state": "Custom range, start picked" },
+    { "action": "click", "role": "button", "name": "Next month", "exact": true },
+    { "action": "click", "selector": "[role=gridcell] button:text-is('1')" },
+    { "action": "wait", "ms": 200 },
+    { "action": "screenshot", "file": "range-set.png", "state": "Custom range, both ends" },
+    { "action": "click", "role": "button", "name": "Apply range", "exact": true },
+    { "action": "wait", "ms": 300 },
+    { "action": "screenshot", "file": "range-chip.png", "state": "Filters with the range set" },
+    { "action": "click", "role": "button", "name": "Show results", "exact": true },
+    { "action": "wait", "ms": 400 },
+    { "action": "screenshot", "file": "applied.png", "state": "Filters applied" }
+  ],
+  "finalScreenshot": false
+}

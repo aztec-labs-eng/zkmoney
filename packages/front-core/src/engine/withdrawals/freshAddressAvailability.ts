@@ -2,6 +2,7 @@ import { Network } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { stablecoinSwapsOffered } from "@obsidion/sdk"
 import type { PageChainConfig } from "../page/pageChain"
+import type { QueryState } from "../runtime/query"
 
 /** What a withdrawal route's availability reads of the page config. */
 export type SwapRouteConfig = Pick<PageChainConfig, "network" | "swapRouteShowcase">
@@ -17,35 +18,23 @@ export const networkHasSwapStack = (network: Network) =>
 export const swapManifestRead = (config: SwapRouteConfig) =>
   !config.swapRouteShowcase && networkHasSwapStack(config.network)
 
-/** The optional manifest fields a swap escrow's quote or burn reads. */
-const SWAP_ESCROW_FIELDS = [
-  "swapEscrowFactoryV2",
-  "operationExecutor",
-  "accountFactory",
-  "l2Broadcaster",
-  "plainWithdrawalExecutor",
-] as const satisfies readonly (keyof OxideEnvTuple)[]
-
 /**
- * Whether this deployment can withdraw as ETH: the burn pays a swap escrow, so the network must
- * carry a swap stack and the manifest must name every contract the quotes and burns read.
- * `undefined` until the manifest answers; one that cannot be read fails closed.
+ * Whether a deployment can withdraw as ETH, where `served` reads whether it has an `ethPayoutRail`.
+ * `undefined` until that answers; a failed read fails closed.
  */
-export function swapEscrowAvailable(
+export function ethPayoutAvailable(
   config: SwapRouteConfig,
-  tuple: TupleRead,
+  served: QueryState<boolean>,
 ): boolean | undefined {
   if (config.swapRouteShowcase) return true
   if (!networkHasSwapStack(config.network)) return false
-  return tuple === undefined
-    ? undefined
-    : SWAP_ESCROW_FIELDS.every((field) => !!tuple?.[field]?.trim())
+  return served.status === "pending" ? undefined : served.status === "ready" && served.value
 }
 
 /**
- * Whether this deployment can run a fresh-address withdrawal: its gas share comes out of the
- * stablecoin withdrawal executor, which swaps only where it pays mainnet DAI. `undefined` until the
- * manifest answers; one that cannot be read fails closed.
+ * Whether this deployment can run a fresh-address withdrawal: its gas share is a swap, offered
+ * only where the deployment swaps mainnet DAI on mainnet. `undefined` until the manifest answers;
+ * one that cannot be read fails closed.
  */
 export function freshAddressAvailable(
   config: Pick<SwapRouteConfig, "swapRouteShowcase">,
@@ -53,17 +42,5 @@ export function freshAddressAvailable(
 ): boolean | undefined {
   if (config.swapRouteShowcase) return true
   if (tuple === undefined) return undefined
-  return !!tuple && stablecoinSwapsOffered(tuple) && !!tuple.stablecoinWithdrawalSubsidy
-}
-
-/**
- * Whether the ether.fi route can be offered: both of its outputs ride a swap escrow, so the network
- * must carry a swap stack and the manifest must name the factory and the executor that prices it.
- * `undefined` until the manifest answers; one that cannot be read fails closed.
- */
-export function etherfiAvailable(config: SwapRouteConfig, tuple: TupleRead): boolean | undefined {
-  if (config.swapRouteShowcase) return true
-  if (!networkHasSwapStack(config.network)) return false
-  if (tuple === undefined) return undefined
-  return !!tuple?.swapEscrowFactoryV2?.trim() && !!tuple?.operationExecutor?.trim()
+  return !!tuple && stablecoinSwapsOffered(tuple)
 }

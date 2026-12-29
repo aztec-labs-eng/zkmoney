@@ -12,6 +12,7 @@ import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PaylinkTransaction } from "@obsidion/front-core"
 import type { Hex } from "viem"
+import { base } from "viem/chains"
 import type { WebWalletConfig } from "../../src/config/env"
 import type { Page } from "../../src/app/sessionDeps"
 import type { DemoMode } from "../../src/dev/demoFlag"
@@ -181,6 +182,18 @@ describe("explorer links", () => {
   it("links L1 hashes in demo mode, where the chain carries no explorer", async () => {
     window.history.replaceState({}, "", "/?demo=activity")
     expect((await l1TxUrl())("0xabc")).toBe("https://sepolia.etherscan.io/tx/0xabc")
+  })
+
+  it("links a recipient on the chain it receives on", async () => {
+    window.history.replaceState({}, "", "/?demo=activity")
+    const { recipientUrl } = (await import("../../src/ui/parts/detailRows")).l1Links({
+      config: (await bootConfig()).config,
+      demo,
+    })
+    expect(recipientUrl({ recipient: "0xabc" })).toBe("https://sepolia.etherscan.io/address/0xabc")
+    expect(recipientUrl({ recipient: "0xabc", bridgeOut: { chainId: base.id } })).toBe(
+      "https://basescan.org/address/0xabc",
+    )
   })
 
   it("leaves the hash bare off demo when the chain carries no explorer", async () => {
@@ -415,7 +428,7 @@ describe("recovery scenario", () => {
     const { DEMO_DEPOSIT_FEE } = await import("../../src/dev/fakeL1Rpc")
     // The gross amount and the fee are written together the moment the funding read lands, so a
     // funded record carrying only one of them is a shape the sync cannot produce.
-    const funded = (await depositRecords()).filter((r) => Number(r.amount) > 0)
+    const funded = (await depositRecords()).filter((r) => BigInt(r.amountAtomic) > 0n)
     expect(funded.length).toBeGreaterThan(0)
     expect(funded.every((r) => r.fee === DEMO_DEPOSIT_FEE.toString())).toBe(true)
     expect(funded.every((r) => depositAmounts(r).feeAtomic === DEMO_DEPOSIT_FEE)).toBe(true)
@@ -500,7 +513,7 @@ describe("activity scenario", () => {
     })
     expect((await withdrawalStore()).list.get().records.length).toBeGreaterThan(0)
     expect((await depositRecords()).length).toBeGreaterThan(0)
-    expect(await seededSession().contacts?.all()).toHaveLength(6)
+    expect(await seededSession().contacts?.all()).toHaveLength(7)
 
     const requests = seededSession().requests.view.get()
     expect(
@@ -515,7 +528,7 @@ describe("activity scenario", () => {
     for (const request of requests) {
       expect(request.networkId).toBe(config.network)
       expect(request.tokenDecimals).toBe(18)
-      expect(BigInt(request.amountAtomic!)).toBe(BigInt(request.amount) * 10n ** 18n)
+      expect(request.amountAtomic).toMatch(/^\d+$/)
     }
   })
 
@@ -944,7 +957,10 @@ describe("fake L1", () => {
       "../../src/dev/fakeL1Rpc"
     )
     const stuck = (await depositRecords()).find(
-      (r) => r.phase === "sweeping" && !r.sweepTxHash && r.amount === "18",
+      (r) =>
+        r.phase === "sweeping" &&
+        !r.sweepTxHash &&
+        r.amountAtomic === (18n * 10n ** 18n).toString(),
     )!
 
     const call = async (data: string) => {
@@ -1026,7 +1042,7 @@ describe("withdrawal self-finalize", () => {
     expect(await wiring()).toMatchObject({
       portal: DEMO_OXIDE_TUPLE.portal,
       l2Token: DEMO_OXIDE_TUPLE.l2Token,
-      plainWithdrawalExecutor: DEMO_OXIDE_TUPLE.plainWithdrawalExecutor,
+      executor: DEMO_OXIDE_TUPLE.plainWithdrawalExecutor,
     })
   })
 

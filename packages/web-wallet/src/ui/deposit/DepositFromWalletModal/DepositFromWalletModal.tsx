@@ -68,6 +68,8 @@ import {
   type LimitProblem,
 } from "@obsidion/wallet-features/limits/publicLimitWords"
 import type { SentDeposit } from "@obsidion/wallet-features/deposit/sentDepositRecord"
+import { TextLink } from "@obsidion/web-ds"
+import { usePayeeName } from "../../../session/contacts"
 
 const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
   "minting": sheetCopy.stages.minting,
@@ -153,9 +155,9 @@ export function DepositFromWalletModal({
   /**
    * Runs before the desktop helper is approved to send, with the desktop submission id, and, for a payer, before the
    * browser wallet's prompt, with an id for that send. It must resolve once it has durably recorded that a send may
-   * follow, or reject so nothing is approved.
+   * follow, or reject so nothing is approved. `sent` is what the wallet is asked to send, in base units.
    */
-  onApproving: (submission: string) => Promise<void>
+  onApproving: (submission: string, sent: bigint) => Promise<void>
   /** The submission `onApproving` ran for ended before any approval: nothing was sent under it. */
   onNotApproved: (submission: string) => void
   /** The fee read for a send differed from `fee`; the caller reloads it. */
@@ -183,6 +185,7 @@ export function DepositFromWalletModal({
   /** Where it opens, in place of the form. */
   start?: FundStart
 }) {
+  const payeeShown = usePayeeName(payee)
   // The picked token's row: its cap, its capacity bucket and the token it credits.
   const session = useSession()
   const txAmountCap = useRowTxAmountCap(session, token.settlesIn)
@@ -408,22 +411,21 @@ export function DepositFromWalletModal({
   const browserNote = stage === "awaiting-browser" && submitUrl && (
     <p className="ww-deposit__note">
       {copy.browserOpened} <code>{submitUrl}</code> —{" "}
-      <button
-        type="button"
-        className="zkm-btn-reset ww-deposit__link"
-        onClick={() => copyText(submitUrl)}
-      >
+      <TextLink onClick={() => copyText(submitUrl)} inline>
         {copied ? copy.browserCopied : copy.browserCopyLink}
-      </button>{" "}
+      </TextLink>{" "}
       {copy.browserOpenedEnd}
     </p>
   )
-  const toName = payee ? `@${payee}` : handle ? fmt(copy.to, { handle }) : copy.toFallback
-  const title = !payee
+  const toName = payeeShown ? payeeShown : handle ? fmt(copy.to, { handle }) : copy.toFallback
+  const title = !payeeShown
     ? copy.title
     : fixedAmount
-    ? fmt(copy.payTitleAmount, { amount: tokenFigure(fixedAmount, token.symbol), payee })
-    : fmt(copy.payTitle, { payee })
+    ? fmt(copy.payTitleAmount, {
+        amount: tokenFigure(fixedAmount, token.symbol),
+        payee: payeeShown,
+      })
+    : fmt(copy.payTitle, { payee: payeeShown })
 
   const actionNote = actionReason && !busy && (
     <p className="ww-capacity__reason" data-testid="funding-action-reason">

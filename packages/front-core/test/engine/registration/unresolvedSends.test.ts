@@ -16,8 +16,12 @@ const NS = "obsidion.ns."
 const LEGACY = "webwallet.deposit.unresolved-send.sandbox.0xacct"
 const send: UnresolvedSend = { id: "send", address: "0xAb", at: 1, submission: "s1" }
 
-function open(entries = new Map<string, string>(), legacyKey: string | undefined = LEGACY) {
-  const page = openDatabase(memoryBackend(entries))
+function open(
+  entries = new Map<string, string>(),
+  legacyKey: string | undefined = LEGACY,
+  durable = true,
+) {
+  const page = openDatabase({ ...memoryBackend(entries), durable: () => durable })
   return {
     entries,
     holds: createUnresolvedSends({ page, namespace: NS, legacyKey: () => legacyKey }),
@@ -106,6 +110,18 @@ describe("createUnresolvedSends", () => {
     await holds.apply({ type: "cleared", only: { submission: "s1" } })
     expect(unresolvedSendState(holds.view.get())).toEqual({ status: "none" })
   })
+
+  it("refuses a hold on a database that does not outlive the page, and saves nothing", async () => {
+    const { holds, entries } = open(new Map(), LEGACY, false)
+    const { id, ...fresh } = send
+    void id
+    await expect(holds.apply({ type: "held", send: fresh })).rejects.toMatchObject({
+      code: "deposit.holdNotDurable",
+    })
+    await holds.ready
+    expect(await loadRecords(holds.view)).toEqual([])
+    expect([...entries.keys()].filter((k) => !k.includes("/meta/"))).toEqual([])
+  })
 })
 
 describe("depositsOffered", () => {
@@ -121,13 +137,15 @@ describe("depositsOffered", () => {
 
 describe("holdArrival", () => {
   const record = (over: Partial<SipaDeposit>) =>
-    ({ sipaAddress: "0xab", phase: "broadcast", amount: "0", ...over } as SipaDeposit)
+    ({ sipaAddress: "0xab", phase: "broadcast", amountAtomic: "0", ...over } as SipaDeposit)
   it("ends a hold once funds reach its address, not on the address's unfunded record", () => {
     const unfunded = record({})
-    const funded = record({ amount: "5" })
+    const funded = record({ amountAtomic: "5000000000000000000" })
     expect(holdArrival(send, [unfunded])).toBeUndefined()
     expect(holdArrival(send, [unfunded, funded])).toBe(funded)
-    expect(holdArrival(send, [record({ sipaAddress: "0xcd", amount: "5" })])).toBeUndefined()
+    expect(
+      holdArrival(send, [record({ sipaAddress: "0xcd", amountAtomic: "5000000000000000000" })]),
+    ).toBeUndefined()
     expect(holdArrival(undefined, [funded])).toBeUndefined()
   })
 })

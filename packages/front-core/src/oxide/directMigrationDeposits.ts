@@ -109,7 +109,7 @@ async function ensure(
     recoveryAddress: "",
     l1ChainId: deps.l1ChainId,
     networkId: deps.networkId,
-    amount: "0",
+    amountAtomic: "0",
     tokenSymbol: row.token.symbol,
     tokenAddress: row.token.address,
     tokenDecimals: row.token.decimals,

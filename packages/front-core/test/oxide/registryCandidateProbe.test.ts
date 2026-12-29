@@ -110,6 +110,7 @@ describe("registryCandidateProbe", () => {
       registry: REGISTRY,
       rollupVersion: ROLLUP,
     })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     await expect(probe(msk, L2)).rejects.toThrow(/rpc down/)
   })
 })
@@ -139,6 +140,7 @@ describe("a registry that names no usable generation stops recovery", () => {
           { name: "campaign", probes: [weaker] },
         ],
       ),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     ).rejects.toThrow(/cannot say which account/)
     expect(weaker).not.toHaveBeenCalled()
   })

@@ -23,8 +23,8 @@ const h = vi.hoisted(() => ({
   requestAdd: undefined as unknown as MockInstance,
   sendTokenSponsored: vi.fn(async (..._args: unknown[]) => ({ txHash: "0xhash", amount: 5n })),
   addEntry: vi.fn(async (_entry: object) => {}),
-  addOrMergeContact: vi.fn(async (entry: object) => entry),
-  approveAutoAdded: vi.fn(async (_address: string) => undefined),
+  mergeContact: vi.fn(async (entry: object) => entry),
+  approveContact: vi.fn(async (_address: string) => undefined),
   removeEntry: vi.fn(async (_identity: object) => {}),
   /** Set to a hash to stand for a send the node has already been handed. */
   survivingHash: undefined as string | undefined,
@@ -32,9 +32,10 @@ const h = vi.hoisted(() => ({
 
 /** The book the send writes through. */
 const contacts = {
+  view: memoryStore({ records: [], loaded: true, failed: false }).readonly,
   addEntry: h.addEntry,
-  addOrMergeContact: h.addOrMergeContact,
-  approveAutoAdded: h.approveAutoAdded,
+  mergeContact: h.mergeContact,
+  approveContact: h.approveContact,
   removeEntry: h.removeEntry,
 } as never
 
@@ -90,7 +91,7 @@ const runContactPay = (
   onStage: Parameters<typeof contactPay.runContactPay>[1],
 ) =>
   contactPay.runContactPay(
-    args.mode === "send" ? { ...args, walletAsset: { logo: "", price: 1 } } : args,
+    args.mode === "send" ? { ...args, walletAsset: { logo: "" } } : args,
     onStage,
     reads as never,
   )
@@ -351,7 +352,7 @@ describe("contact pay note", () => {
     const order: string[] = []
     // Each step names whether the send's row was written by then.
     const row = () => sendOp()?.kind ?? "no row"
-    h.addOrMergeContact.mockImplementationOnce(async (entry) => {
+    h.mergeContact.mockImplementationOnce(async (entry) => {
       order.push(`contact, ${row()}`)
       return entry
     })
@@ -375,7 +376,7 @@ describe("contact pay note", () => {
       () => {},
     )
     const contact = { name: "alice", address: ADDR, verified: true, tag: "alice" }
-    expect(h.addOrMergeContact).toHaveBeenCalledWith({ ...contact, autoAdded: true })
+    expect(h.mergeContact).toHaveBeenCalledWith({ ...contact, autoAdded: true })
     expect(h.addEntry).toHaveBeenCalledWith(contact)
     expect(order).toEqual(["contact, no row", "send, send", "approval"])
   })
@@ -416,7 +417,7 @@ it("makes a payee the wallet added a contact once the send lands", async () => {
     },
     () => {},
   )
-  expect(h.approveAutoAdded).toHaveBeenCalledWith(ADDR)
+  expect(h.approveContact).toHaveBeenCalledWith(ADDR)
   expect(h.addEntry).not.toHaveBeenCalled()
 })
 
@@ -441,7 +442,7 @@ describe("approving an unsaved requester", () => {
         if (stage === "proving") throw cancelled
       }),
     ).rejects.toBe(cancelled)
-    expect(h.addOrMergeContact).toHaveBeenCalledWith(expect.objectContaining({ autoAdded: true }))
+    expect(h.mergeContact).toHaveBeenCalledWith(expect.objectContaining({ autoAdded: true }))
     expect(h.sendTokenSponsored).not.toHaveBeenCalled()
     expect(h.addEntry).not.toHaveBeenCalled()
   })
@@ -470,7 +471,7 @@ describe("approving an unsaved requester", () => {
     vi.clearAllMocks()
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     try {
-      h.addOrMergeContact.mockRejectedValueOnce(new Error("contacts unavailable"))
+      h.mergeContact.mockRejectedValueOnce(new Error("contacts unavailable"))
       h.addEntry.mockRejectedValueOnce(new Error("contacts unavailable"))
       await expect(runContactPay(send, () => {})).resolves.toEqual({
         txHash: "0xhash",
@@ -513,7 +514,7 @@ describe("the row a failed send added", () => {
     [
       "the row was there before the send",
       () => {
-        h.addOrMergeContact.mockImplementationOnce(async (entry) => ({ ...entry }))
+        h.mergeContact.mockImplementationOnce(async (entry) => ({ ...entry }))
         h.sendTokenSponsored.mockRejectedValueOnce(new Error("rejected"))
       },
       false,

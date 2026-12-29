@@ -13,8 +13,8 @@ type Story = StoryObj<typeof meta>
 export const NewPayment: Story = {
   args: {
     methods: [
-      { label: "Send", icon: "send" },
-      { label: "Receive", icon: "receive" },
+      { label: "Send", icon: "arrow-up-right" },
+      { label: "Receive", icon: "arrow-down-left" },
       { label: "Link", icon: "link" },
       { label: "Scan", icon: "scan" },
       { label: "Bank", icon: "bank" },

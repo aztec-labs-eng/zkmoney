@@ -16,7 +16,6 @@ const tuple = {
   portal: addr(6),
   namePortal: addr(8),
   token: addr(9),
-  depositSubsidy: addr(10),
   operationExecutor: addr(11),
 } as unknown as OxideEnvTuple
 

@@ -27,6 +27,8 @@ export interface ShortLinkDeps<N extends Needs> {
 export interface ShortLinkFlow {
   /** The words of the error that ended the lookup. */
   refused: ReadonlyStore<string | undefined>
+  /** The link was read and isn't on chain yet: its announce tx hasn't landed. */
+  unpublished: ReadonlyStore<boolean>
   start(signal: AbortSignal): void
 }
 
@@ -39,6 +41,7 @@ export function openShortLinkFlow<N extends Needs>(
   latest: () => ShortLinkInputs,
 ): ShortLinkFlow {
   const refused = memoryStore<string | undefined>(undefined)
+  const unpublished = memoryStore(false)
   const entry = shortLinkFragments(page.query, needs, find)(seed)
   let opened = false
   /** Acts on a read that ends the lookup, and says whether it did. */
@@ -48,6 +51,7 @@ export function openShortLinkFlow<N extends Needs>(
       latest().open(read.value)
       return true
     }
+    if (read.status === "ready") unpublished.set(true)
     const words = read.error === undefined ? undefined : refusal?.(read.error)
     if (words === undefined) return false
     refused.set(words)
@@ -55,6 +59,7 @@ export function openShortLinkFlow<N extends Needs>(
   }
   return {
     refused: refused.readonly,
+    unpublished: unpublished.readonly,
     start(signal) {
       if (opened || refused.get() !== undefined) return
       // Subscribing starts the load, which notifies before `subscribe` returns the stop.

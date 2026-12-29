@@ -34,7 +34,6 @@ import { useSession } from "../../session/session"
 import { ChainIcon } from "../parts/ChainIcon/ChainIcon"
 import backupFunding from "@obsidion/wallet-features/withdraw/backupFunding.copy"
 import { migrationAmounts } from "@obsidion/front-core"
-import { TabLine } from "../operations/TabLine"
 import { waitingNote } from "@obsidion/wallet-features/withdraw/waitingNote"
 import {
   WITHDRAWAL_RECEIVE_ASSETS,
@@ -42,12 +41,13 @@ import {
 } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import { receiveAssetIcon } from "./withdrawAssetIcons/withdrawAssetIcons"
 import { bridgeTokenLabel } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
-import { l2TxUrl, originAddressUrl } from "../../lib/explorer"
+import { chainTxUrl, l2TxUrl } from "../../lib/explorer"
 import rowCopy from "../parts/ActivityRow.copy"
 import { l1Links, whenLabel } from "../parts/detailRows"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawalDetailModal.copy"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import { fmt } from "../../lib/fmt"
+import { assetFigure } from "@obsidion/wallet-features/format"
 import { tokenAmount, usdFigure } from "../parts/format"
 import { L1AddressLabel } from "../parts/L1AddressLabel"
 import { Modal } from "../parts/Modal"
@@ -112,12 +112,17 @@ export function withdrawalStatus(
 /**
  * The row's and the sheet's figure, in dollars like the balance: the burn, or what it cost where
  * the burn overstates that by money sent back, as a backup passkey add's hold or a registration's
- * return. `cost` is in base units.
+ * return. `cost` is in base units. A burn of an investing asset reads in `unit`, the asset's.
  */
 export function withdrawalHeroAmount(
-  record: Pick<WithdrawalRecord, "amount" | "tokenDecimals">,
+  record: Pick<WithdrawalRecord, "amount" | "rawAmount" | "tokenDecimals">,
   cost?: bigint,
+  unit?: string,
 ): string {
+  if (unit) {
+    const atomic = cost ?? withdrawalAmounts(record).grossAtomic
+    return `-${assetFigure(atomic, record.tokenDecimals, unit)}`
+  }
   return `-${usdFigure(
     cost === undefined ? record.amount : formatUnits(cost, record.tokenDecimals),
   )}`
@@ -128,6 +133,7 @@ export function WithdrawalDetailModal({
   now,
   intent = record.intent,
   amount,
+  unit,
   fee,
   added,
   running,
@@ -147,6 +153,8 @@ export function WithdrawalDetailModal({
   intent?: WithdrawalRecord["intent"]
   /** Headline figure, as the feed row shows it. */
   amount: string
+  /** The symbol the record counts in, when it burned an investing asset's token. */
+  unit?: string
   fee?: BackupFee
   /** A backup passkey funding whose add finished. */
   added?: true
@@ -163,7 +171,7 @@ export function WithdrawalDetailModal({
 }) {
   const { config, demo, wallClock } = useSession().page
   const today = useStore(wallClock, localDay)
-  const { l1TxUrl, l1AddressUrl } = l1Links({ config, demo })
+  const { l1TxUrl, l1AddressUrl, recipientUrl } = l1Links({ config, demo })
   // A registration's or a backup passkey's burn pays this wallet's own deposit address, not a recipient.
   const registration = intent === "registration"
   const backup = intent === "backup"
@@ -181,7 +189,12 @@ export function WithdrawalDetailModal({
   const swap = swapWithdrawalAmounts(record)
   const output = withdrawalOutput(record)
   const swapOption = output ? withdrawalReceiveAsset(output) : undefined
-  const burnedSymbol = displayTokenSymbol(record.tokenSymbol)
+  const burnedSymbol = unit ?? displayTokenSymbol(record.tokenSymbol)
+  /** An amount of the burned coin: an investing asset's at its own precision. */
+  const coins = (atomic: bigint, display: string) =>
+    unit
+      ? assetFigure(atomic, record.tokenDecimals, unit)
+      : `${tokenAmount(display)} ${burnedSymbol}`
   const tokenOption = swapOption ?? WITHDRAWAL_RECEIVE_ASSETS.find((o) => o.symbol === burnedSymbol)
   // The Token row: the burned coin, then what the recipient receives where that differs.
   const receivedSymbol = tokenOption?.symbol ?? burnedSymbol
@@ -212,10 +225,6 @@ export function WithdrawalDetailModal({
   const estimate = !unpaid ? swap?.estimate : undefined
   const { bridgeOut } = record
   const recipientLabel = record.phase === "done" ? copy.recipientReceived : copy.recipientReceives
-  // A bridge-out's recipient is on the destination chain, so its own explorer shows it.
-  const recipientUrl = bridgeOut
-    ? originAddressUrl(bridgeOut.chainId, record.recipient)
-    : l1AddressUrl(record.recipient)
   const recipientAlias = registration
     ? copy.recipientAlias.registration
     : backup
@@ -234,7 +243,7 @@ export function WithdrawalDetailModal({
             <L1AddressLabel
               address={record.recipient}
               name={recipientAlias || undefined}
-              href={recipientUrl}
+              href={recipientUrl(record)}
             />
           </b>
         )}
@@ -321,10 +330,20 @@ export function WithdrawalDetailModal({
           url={l1TxUrl(record.swapExecuteTxHash)}
         />
       )}
+      {bridgeOut?.fillTxHash && (
+        <DepositHashFact
+          label={fmt(copy.facts.chainTx, { chain: bridgeOut.chainName })}
+          hash={bridgeOut.fillTxHash}
+          url={chainTxUrl(bridgeOut.chainId, bridgeOut.fillTxHash)}
+        />
+      )}
       {record.recoveryTarget && (
         <DepositFact label={copy.facts.recoveredTo}>
           <b>
-            <L1AddressLabel address={record.recoveryTarget} />
+            <L1AddressLabel
+              address={record.recoveryTarget}
+              href={l1AddressUrl(record.recoveryTarget)}
+            />
           </b>
         </DepositFact>
       )}
@@ -411,8 +430,8 @@ export function WithdrawalDetailModal({
           <>
             {chainFacts}
             <DepositFact label={copy.sent}>
-              <b>
-                {tokenAmount(amounts.grossDisplay)} {burnedSymbol}
+              <b data-testid="withdrawal-detail-sent">
+                {coins(amounts.grossAtomic, amounts.grossDisplay)}
               </b>
             </DepositFact>
             {estimate && (
@@ -431,7 +450,12 @@ export function WithdrawalDetailModal({
             )}
             {showBreakdown && (
               <DepositFact label={copy.facts.fee}>
-                <b>-{usdFigure(amounts.feeDisplay)}</b>
+                <b data-testid="withdrawal-detail-fee">
+                  -
+                  {unit
+                    ? assetFigure(amounts.feeAtomic, record.tokenDecimals, unit)
+                    : usdFigure(amounts.feeDisplay)}
+                </b>
               </DepositFact>
             )}
             {showMigration && (
@@ -454,8 +478,8 @@ export function WithdrawalDetailModal({
               <>
                 <hr className="ww-divider" />
                 <DepositFact label={recipientLabel}>
-                  <b>
-                    {tokenAmount(amounts.netDisplay)} {burnedSymbol}
+                  <b data-testid="withdrawal-detail-received">
+                    {coins(amounts.netAtomic, amounts.netDisplay)}
                   </b>
                 </DepositFact>
               </>
@@ -492,7 +516,6 @@ export function WithdrawalDetailModal({
       </div>
 
       {note && <p className="ww-sheet__note">{note}</p>}
-      <TabLine operationId={record.operationId} />
       {onCheckAgain && (
         <PrimaryGradientButton
           title={copy.checkAgain}

@@ -254,6 +254,11 @@ export const BANK_COUNTRIES: readonly string[] = Object.keys(SPECS).sort()
 
 export const isBankCountry = (country: string): boolean => Object.hasOwn(SPECS, country)
 
+/** How many characters an IBAN from `country` has; none outside the IBAN registry. */
+export const ibanLength = (country: string): number | undefined =>
+  (Object.hasOwn(SPECS, country) && SPECS[country]!.IBANRegistry && SPECS[country]!.chars) ||
+  undefined
+
 /** Whether banks in `country` take a SEPA payment, which is always in euros. */
 export const isSepaCountry = (country: string): boolean => isSEPACountry(country)
 

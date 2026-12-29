@@ -155,7 +155,7 @@ export function SignUpChoiceSelect<Id extends string>({
         <ul
           ref={listRef}
           id={`${id}-list`}
-          className="ww-choice__list"
+          className="zkm-menu-surface ww-choice__list"
           role="listbox"
           aria-labelledby={labelledBy}
           aria-activedescendant={optionId(active)}

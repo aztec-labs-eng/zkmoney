@@ -108,6 +108,8 @@ import {
   type SignInPage,
   type SignInSession,
 } from "./oxideOnboarding"
+import { stashAfterActivation } from "./afterActivation"
+import { nameClaimPending } from "../registration/openRegistration"
 import { getClaimStatus, isNameTaken } from "./tagClaim"
 import { claimSignupTag, type SignupClaimDeps, type SignupClaimFront } from "./signupClaim"
 import { prewarmGoldenTicket } from "./goldenTicket"
@@ -156,7 +158,12 @@ export type SignupIo = ReturnType<typeof signupIo>
 export type SignupPage = SignInPage &
   PaylinkPage &
   SignOutPage & {
-    preBoot: { readonly taps: ReadonlyStore<{ create: boolean }>; takeCreate(): boolean }
+    preBoot: {
+      readonly taps: ReadonlyStore<{ create: boolean }>
+      takeCreate(): boolean
+      takePasskey(): boolean
+      takeOwnTag(): { tag?: string } | undefined
+    }
     /** Home's deposit sheet is asked for: the page's overlay holds a loader until it mounts. */
     depositSheet: Store<boolean>
   }
@@ -560,7 +567,17 @@ export function openSignupFlow<P extends CreateTypes>(
   let fundNext = false
   // A leftover inbound stash still claims on Home, unless a signup's own claim is spending it.
   /** Where an entry lands: Home, unless the visit came for another page. */
-  const destination = () => (peekClaimStash(platform.storage.tabStash) ? "/" : latest().next ?? "/")
+  // A signup from another page, such as a request to pay, activates on Home first and goes back
+  // there once the account is live: the page needs the account to act for it.
+  let homeFirst = false
+  const destination = (claimPending = nameClaimPending(session)) => {
+    if (homeFirst || peekClaimStash(platform.storage.tabStash)) return "/"
+    const { next } = latest()
+    if (next === undefined || !claimPending) return next ?? "/"
+    stashAfterActivation(platform.storage.tabStash, next)
+    homeFirst = true
+    return "/"
+  }
   const intoWallet = () => go(destination())
   /** Every signup exit into the wallet; the entry is reported for the account's first one only. */
   const enterWallet = () => {
@@ -1364,8 +1381,13 @@ export function openSignupFlow<P extends CreateTypes>(
     // Asked for before the identity swaps Home in, so the overlay never drops between the two. Only
     // Home shows the sheet, so an entry that lands on another page asks for none.
     // A link that pays the deposit is claimed on Home, as a ticket signup's is: no sheet asks for it.
+    // The identity is not saved yet, so the open record here says whether the claim is pending.
     const funding =
-      deposit && !fromPaylink && !isTicketSignup(rec?.terms) && !confirmed && destination() === "/"
+      deposit &&
+      !fromPaylink &&
+      !isTicketSignup(rec?.terms) &&
+      !confirmed &&
+      destination(rec !== null || nameClaimPending(session)) === "/"
     if (funding && live) session.page.depositSheet.set(true)
     try {
       await platform.session.saveIdentity(
@@ -1953,7 +1975,10 @@ export function openSignupFlow<P extends CreateTypes>(
   return {
     state: state.readonly,
     tagField: tagInput.field,
-    typeTag: (raw: string) => typed.set(raw.replace(/^@/, "").toLowerCase()),
+    typeTag: (raw: string) => {
+      typed.set(raw.replace(/^@/, "").toLowerCase())
+      dispatch({ type: "typed" })
+    },
     fromPaylink,
     freshStart,
     returning:
@@ -2023,6 +2048,25 @@ export function openSignupFlow<P extends CreateTypes>(
         void Promise.resolve().then(() => {
           if (!signal.aborted && session.page.preBoot.takeCreate()) void createDrawnWallet()
         })
+      // A link to the own-tag sheet opens it over the landing, once, on the link's tag when the
+      // field would take it. The visitor still taps Continue.
+      if (freshStart)
+        void Promise.resolve().then(() => {
+          const tap = signal.aborted ? undefined : session.page.preBoot.takeOwnTag()
+          if (!tap) return
+          const tag = tap.tag === undefined ? null : normalizeTag(tap.tag)
+          if (tag) signup.setTagDraft(tag)
+          dispatch({ type: "picking", open: true })
+        })
+      // A link to "Create Account" goes on to the drawn tag's passkey sheet, once. A phone has no
+      // sheet before the browser's prompt, which needs the visitor's own tap, so it stays on Home.
+      if (draftTag && !mock)
+        void Promise.resolve().then(() => {
+          if (signal.aborted || !session.page.preBoot.takePasskey()) return
+          if (platform.passkey.onPhone()) return
+          if (!s().chosenTag) keepDrawnTag()
+          createChosenAccount()
+        })
       // The tag and welcome steps warm what the claim after the passkey needs.
       const { step } = s()
       if (fromPaylink && ticketFragment && !mock && (step === "tag" || step === "terms")) {
@@ -2076,6 +2120,16 @@ export function openSignupFlow<P extends CreateTypes>(
       showPasskey(backup)
     }),
     pickOwnTag,
+    /** The own-tag sheet's Continue: the pick, then the passkey sheet under it. */
+    /** The pick and the step after it land in one render, so the tag sheet slides into the next. */
+    chooseOwnTag: async (name: string) => {
+      const picked = pickOwnTag(name)
+      draw = restart(draw)
+      const held = inAppHold()
+      dispatch({ type: "to", step: held ? "terms" : "create" })
+      await picked
+      if (!held) void createAccountStep()
+    },
     picking: (open: boolean) => dispatch({ type: "picking", open }),
     claimTagStep: onTap(claimTagStep),
     cancelModalOp,

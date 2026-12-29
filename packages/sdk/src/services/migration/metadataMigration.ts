@@ -49,7 +49,6 @@ export interface MetadataDestination {
   namePortal: Address
   /** The fee token: the portal's underlying, which the SIPA is funded and swept in. */
   token: Address
-  depositSubsidy: Address
   operationExecutor: Address
 }
 
@@ -129,7 +128,6 @@ export function bridgeDestination(tuple: OxideEnvTuple): MetadataDestination {
     portal: address(tuple.portal, "portal"),
     namePortal: address(tuple.namePortal, "namePortal"),
     token: address(token, "underlying"),
-    depositSubsidy: address(tuple.depositSubsidy, "depositSubsidy"),
     operationExecutor: address(tuple.operationExecutor, "operationExecutor"),
   }
 }

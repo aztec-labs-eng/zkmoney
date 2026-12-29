@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="robots" content="noindex" />
+    <style>
+      /* The site's 404 type and colors, inline because WAF serves one file of at most 4 KB. */
+      @font-face {
+        font-family: "Sen";
+        src: url("https://zk.money/fonts/Sen-VariableFont.ttf") format("truetype-variations");
+        font-weight: 400 800;
+        font-display: swap;
+      }
+      body {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 100vh;
+        min-height: 100dvh;
+        margin: 0;
+        padding: 32px 20px;
+        box-sizing: border-box;
+        background: #141414;
+        color: #fdfdfd;
+        font-family: "Sen", system-ui, sans-serif;
+        text-align: center;
+        -webkit-font-smoothing: antialiased;
+      }
+      main {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        width: min(720px, 100%);
+      }
+      h1,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(30px, 8vw, 42px);
+        font-weight: 400;
+        line-height: 1.1;
+        letter-spacing: -0.045em;
+        text-wrap: balance;
+      }
+      p {
+        color: #949494;
+        font-size: 17px;
+        line-height: 26px;
+      }
+      @media (prefers-color-scheme: light) {
+        body {
+          background: #fafafb;
+          color: #1d1e21;
+        }
+        p {
+          color: #6a6b71;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>This application is not available in your country or region.</h1>
+      <p>
+        Please note that access from certain jurisdictions, including those subject to sanctions or
+        other legal restrictions, is prohibited.
+      </p>
+    </main>
+  </body>
+</html>

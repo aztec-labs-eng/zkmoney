@@ -42,3 +42,13 @@ export const SingleWithBalance: Story = {
     amount: amount("$50"),
   },
 }
+
+/** A person who isn't a saved contact, as Request on their page: a grey avatar. */
+export const UnsavedPerson: Story = {
+  args: {
+    role: "youRequest",
+    cornerStyle: "all",
+    person: { name: "honktheg00se", handle: "@honktheg00se", saved: false },
+    amount: amount("$20"),
+  },
+}

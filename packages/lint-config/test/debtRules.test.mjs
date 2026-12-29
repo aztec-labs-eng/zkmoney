@@ -89,6 +89,44 @@ test("a rejection handler that reads or rethrows its error passes", async () => 
 })
 
 const moduleState = async (code) => count(await lint(code), "no-restricted-syntax")
+const THROWN = /^Throw a WalletError/
+const thrown = (messages) => by(messages, "no-restricted-syntax").filter((m) => THROWN.test(m.message))
+test("a throw or rejection of a built-in error or any other Error class is banned", async () => {
+  for (const code of [
+    'export const f = () => {\n  throw new Error("x")\n}\n',
+    'export const f = () => {\n  throw TypeError("x")\n}\n',
+    "export const f = (o: string) => {\n  throw new RootKeyNotInstalledError(o)\n}\n",
+    "export const f = (sdk: any) => {\n  throw new sdk.ApprovalNeededError()\n}\n",
+    "export const f = (h: string) => Promise.reject(new TxInFlightError(h, 1))\n",
+    "export const f = (reject: any) => reject(new MigrationHaltedError())\n",
+  ])
+    assert.equal(thrown(await lint(code)).length, 1, code)
+})
+
+test("a WalletError, or an error a helper builds, may be thrown", async () => {
+  for (const code of [
+    'export const f = () => {\n  throw new WalletError("unknown")\n}\n',
+    'export const f = (errors: any) => {\n  throw new errors.WalletError("unknown")\n}\n',
+    "export const f = (e: unknown) => {\n  throw emptiedError(e)\n}\n",
+    "export const f = () => new RootKeyNotInstalledError()\n",
+  ])
+    assert.deepEqual(thrown(await lint(code)), [], code)
+})
+
+test("without the debt rules, a package may throw its own Error classes but no built-in one", async () => {
+  const lower = new ESLint({
+    cwd: import.meta.dirname,
+    overrideConfigFile: true,
+    overrideConfig: migrated({ tsconfigRootDir: import.meta.dirname, react: ["src/probe.ts"] }),
+  })
+  const at = async (code) => {
+    const [result] = await lower.lintText(code, { filePath: `${import.meta.dirname}/src/probe.ts` })
+    return thrown(result.messages).length
+  }
+  assert.equal(await at('export const f = () => {\n  throw new Error("x")\n}\n'), 1)
+  assert.equal(await at("export const f = (o: string) => {\n  throw new RootKeyNotInstalledError(o)\n}\n"), 0)
+})
+
 test("a top-level class instance or static instance is module state", async () => {
   for (const code of [
     "class Driver {}\nexport const driver = new Driver()\n",
@@ -370,6 +408,7 @@ test("a view or a file that defines a hook starts no timer or pace poll", async 
     ["src/View.tsx", "export const View = () => { setTimeout(() => {}, 1); return null }\n"],
     ["src/View.tsx", "export const View = () => { window.setInterval(() => {}, 1); return null }\n"],
     ["src/View.tsx", "export const View = (p: any) => { withTimeout(p, 1); return null }\n"],
+    ["src/View.tsx", "export const View = () => { fetch('/', { signal: AbortSignal.timeout(1) }); return null }\n"],
     ["src/useTick.ts", "export const useTick = (pace: any) => pace.every(1, () => {})\n"],
     ["src/ticks.ts", "export function useTick(s: any) {\n  return s.pace.after(1, () => {})\n}\n"],
     ["scripts/fixture.tsx", "export const F = (p: any) => { p.pace.wait(1); return null }\n"],
@@ -421,6 +460,7 @@ test("a flow, a Task or engine code starts no timer or pace poll, but a timer ow
     "export const tick = (pace: any) => pace.every(1, () => {})\n",
     "export const bounded = (p: any) => withTimeout(p, 1)\n",
     "export const bounded = () => deadline(1, () => new Error())\n",
+    "export const read = (url: string) => fetch(url, { signal: AbortSignal.timeout(1) })\n",
   ]) {
     assert.equal(await at("src/flows/send/sendFlow.ts", code), 1, code)
     assert.equal(await at("src/flows/runtime/runtime.ts", code), 0, code)
@@ -430,57 +470,60 @@ test("a flow, a Task or engine code starts no timer or pace poll, but a timer ow
   for (const code of [
     "export const bounded = (p: any, signal: any) => within(p, 'send', { ms: 1, signal })\n",
     "export const step = (bound: any, p: any) => bound.within(p)\n",
+    "export const both = (a: AbortSignal, b: AbortSignal) => AbortSignal.any([a, b])\n",
+    "export const limit = (x: any) => x.timeout(1)\n",
   ])
     assert.equal(await at("src/flows/send/sendFlow.ts", code), 0, code)
 })
 
-const MESSAGE = "local/message-in-state"
-test("a view reads no error's message into state or onto the screen", async () => {
+const ERRORS = "local/error-codes"
+test("a class that extends an error, the wallet's own included, is no wallet error", async () => {
   for (const code of [
-    "export const f = (set: any) => { try { set(1) } catch (x) { set((x as any).message) } }\n",
-    "export const f = (p: Promise<void>, set: any) => p.catch((failure) => set(failure.message))\n",
-    "export const f = (p: Promise<void>, set: any) => p.then(() => {}, (r) => set(r.message))\n",
-    "export const f = (c: unknown, set: any) => set((c as Error).message)\n",
-    "class PublishError extends Error {}\nexport const f = (set: any) => set(new PublishError().message)\n",
-    "export const f = (x: unknown) => <p>{x instanceof Error ? x.message : null}</p>\n",
-    "export const V = (error: Error) => <p>{error.message}</p>\n",
-    "export const V = (props: any) => <p title={props.error.message} />\n",
+    "export class PublishError extends Error {}\n",
+    "export class Refused extends WalletError {}\n",
+    "export const Busy = class extends DOMException {}\n",
+    "export class Lost extends errors.TimeoutError {}\n",
   ])
-    assert.equal(count(await lintAt("src/View.tsx", code), MESSAGE), 1, code)
-  const hook = "export const useError = (err: Error, set: any) => set(err.message)\n"
-  assert.equal(count(await lintAt("src/useError.ts", hook), MESSAGE), 1, hook)
+    assert.equal(count(await lintAt("src/failure.ts", code), ERRORS, "class"), 1, code)
+  assert.equal(count(await lintAt("src/store.ts", "export class Cache extends Map {}\n"), ERRORS), 0)
 })
 
-test("copy fields, a returned message, a write, a check and framework-free code are no error message in a view", async () => {
+test("each read of an error's text is a hit, in any wallet source file", async () => {
   for (const [file, code] of [
-    ["src/View.tsx", "export const V = (notice: any) => <p>{notice.message}</p>\n"],
-    ["src/View.tsx", "export function f(e: Error) {\n  return e.message\n}\n"],
-    ["src/View.tsx", "export const f = (e: Error) => {\n  e.message = 'x'\n}\n"],
-    ["src/View.tsx", "export const f = (e: Error) => e.message.includes('x')\n"],
-    ["src/failure.ts", "export const f = (e: Error, set: any) => set(e.message)\n"],
-    ["test/view.test.tsx", "export const f = (e: Error, set: any) => set(e.message)\n"],
+    ["src/failure.ts", "export const f = (set: any) => { try { set(1) } catch (x) { set((x as any).message) } }\n"],
+    ["src/failure.ts", "export const f = (p: Promise<void>, set: any) => p.catch((failure) => set(failure.message))\n"],
+    ["src/failure.ts", "export const f = (p: Promise<void>, set: any) => p.then(() => {}, (r) => set(r.message))\n"],
+    ["src/failure.ts", "export const f = (c: unknown) => (c as Error).message\n"],
+    ["src/failure.ts", "export const f = () => new TypeError('x').message\n"],
+    ["src/failure.ts", "export function f(failure: Error) {\n  return failure.message\n}\n"],
+    ["src/failure.ts", "export const f = (thrown: unknown, set: any) => {\n  if (!(thrown instanceof Error)) return\n  set(thrown.message)\n}\n"],
+    ["src/failure.ts", "export const f = (e: any) => e.details\n"],
+    ["src/failure.ts", "export const f = (err: any) => err.shortMessage\n"],
+    ["src/failure.ts", "export const f = (err: unknown) => {\n  const { message } = err as { message: string }\n  return message\n}\n"],
+    ["src/failure.ts", "export const f = (set: any) => { try { set(1) } catch ({ message }) { set(message) } }\n"],
+    ["src/failure.ts", "export const f = (p: Promise<void>, set: any) => p.catch(({ message }) => set(message))\n"],
+    ["src/failure.ts", "export const f = (w: Worker, log: any) => { w.onerror = (event) => log(event.message) }\n"],
+    ["src/failure.ts", "window.addEventListener(\"error\", (event) => console.log(event.message))\n"],
+    ["src/failure.ts", "export const f = (describeError: any, e: unknown) => describeError(e).message\n"],
+    ["src/View.tsx", "export const f = (x: unknown) => <p>{x instanceof Error ? x.message : null}</p>\n"],
+    ["src/View.tsx", "export const V = (props: any) => <p title={props.error.message} />\n"],
+    ["src/dev/ConfigModal.tsx", "export const V = (error: Error) => <p>{error.message}</p>\n"],
   ])
-    assert.equal(count(await lintAt(file, code), MESSAGE), 0, `${file}: ${code}`)
+    assert.equal(count(await lintAt(file, code), ERRORS, "text"), 1, `${file}: ${code}`)
 })
 
-test("a listed dev tool may show an error's message, and still starts no view timer", async () => {
-  const dev = new ESLint({
-    cwd: import.meta.dirname,
-    overrideConfigFile: true,
-    overrideConfig: migrated({
-      tsconfigRootDir: import.meta.dirname,
-      debt: true,
-      react: ["src/probe.ts"],
-      messageReaders: ["src/dev/**"],
-    }),
-  })
-  const code = "export const V = (error: Error) => {\n  setTimeout(() => {}, 1)\n  return <p>{error.message}</p>\n}\n"
-  const at = async (file) => {
-    const [result] = await dev.lintText(code, { filePath: `${import.meta.dirname}/${file}` })
-    return [count(result.messages, MESSAGE), count(result.messages, TIMER)]
-  }
-  assert.deepEqual(await at("src/dev/ConfigModal.tsx"), [0, 1])
-  assert.deepEqual(await at("src/ui/ConfigModal.tsx"), [1, 1])
+test("diagnosticText, a write, another field, a verdict's reason, copy and a test are no read of an error's text", async () => {
+  for (const [file, code] of [
+    ["src/failure.ts", "export const f = (e: unknown) => diagnosticText(e)\n"],
+    ["src/failure.ts", "export const f = (e: Error) => {\n  e.message = 'x'\n}\n"],
+    ["src/failure.ts", "export const f = (err: any) => {\n  const { code, cause } = err\n  return [code, cause, err.name, err.stack]\n}\n"],
+    ["src/failure.ts", "export const f = (e: any, key: string) => e[key]\n"],
+    ["src/failure.ts", "export const f = (verdict: any) => verdict.reason?.message\n"],
+    ["src/View.tsx", "export const V = (notice: any) => <p>{notice.message}</p>\n"],
+    ["src/failure.test.ts", "export const f = (e: Error) => e.message\n"],
+    ["test/failure.test.ts", "export const f = (e: Error) => e.message\n"],
+  ])
+    assert.equal(count(await lintAt(file, code), ERRORS), 0, `${file}: ${code}`)
 })
 
 // A wallet package's path inside the test's own directory, as lint sees a file on disk.

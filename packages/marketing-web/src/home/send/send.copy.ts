@@ -1,0 +1,47 @@
+/* Send money with just a link (Paper 81-0, phone b3ES). The card strings are the illustration's. */
+export const send = {
+  titleA: "Send money",
+  titleB: "with just a link",
+  lede: "No need to ask an address. Send a link, and they can claim the money without an account.",
+  stepsLabel: "How a paylink works",
+  steps: {
+    create: {
+      title: "From friends",
+      text: "Choose an amount and add a note. No wallet address needed.",
+    },
+    share: {
+      title: "Send the link",
+      text: "Send the paylink anywhere. They can get the money without an account.",
+    },
+    claim: {
+      title: "They receive it",
+      text: "They choose zk.money or an Ethereum wallet to receive it.",
+    },
+  },
+  card: {
+    eyebrow: "Paylink",
+    sending: "You’re sending",
+    amount: "$50",
+    cents: ".00",
+    note: "For the concert tickets",
+    link: "zk.money/p#8fK2qX",
+    share: "Share link",
+    copy: "Copy",
+    initial: "M",
+    contact: "Mira",
+    now: "now",
+    message: "Here’s $50 for the tickets",
+    preview: "zk.money paylink",
+    host: "zk.money",
+    reply: "Thanks, opening it now",
+    sentYou: "@0xmira sent you",
+    choose: "Choose how to receive",
+    zk: "zk.money",
+    zkText: "Instant and private",
+    eth: "Ethereum wallet",
+    ethText: "Public on the blockchain",
+    receive: "Receive",
+    received: "Received",
+    creating: "Creating your paylink…",
+  },
+} as const

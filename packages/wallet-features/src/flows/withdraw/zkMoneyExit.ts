@@ -12,7 +12,7 @@ import {
   type ReadonlyStore,
   type RefundedMoves,
 } from "@obsidion/front-core/headless"
-import { FrozenMetadataMigrationSource, planFrozenSelfRefunds } from "@obsidion/sdk"
+import { FrozenWithdrawalSource, planFrozenSelfRefunds } from "@obsidion/sdk"
 import type { Pace } from "@obsidion/core/cadence"
 import type { WithdrawableSource } from "../migration/oldVersionWithdraw"
 import type { FrozenExitRead } from "./frozenExitRun"
@@ -64,7 +64,7 @@ const CONFIRM_TIMEOUT_MS = 30 * 60 * 1000
 
 async function openSource(ws: WithdrawableSource) {
   const session = await ws.open()
-  if (!(session.source instanceof FrozenMetadataMigrationSource))
+  if (!(session.source instanceof FrozenWithdrawalSource))
     throw new WalletError("withdraw.sourceNotFrozen")
   return session.source
 }

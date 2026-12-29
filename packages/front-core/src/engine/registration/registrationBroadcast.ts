@@ -20,7 +20,7 @@ import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
-  assertSubsidySweepsSipa,
+  assertFactoryDeploysSipa,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   buildSipaSweepBroadcasts,
@@ -45,7 +45,7 @@ import type {
 
 import type { ClaimSponsorDeps } from "../sponsorship/claimSponsorship"
 import { readSipaDeployed } from "../deposits/sipaSweep"
-import { getSipaSweepRoutes } from "../deposits/sipaSweepRoutes"
+import { getSipaSweepTokens } from "../deposits/sipaSweepTokens"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
@@ -119,32 +119,24 @@ export async function registeredBroadcaster(
 /**
  * The calls that publish a registration SIPA: the `SIPA` event to the account, the sweeps the
  * relayer runs, and the recovery entries. Its own broadcast sends them, and so does a ticket claim
- * batch that carries them. Refuses an address the subsidy would not sweep.
+ * batch that carries them. Refuses an address the factory would not deploy. `tokens` are the ones
+ * the sweeps drain.
  */
 export async function registrationBroadcastCalls(
   deps: Omit<RegistrationBroadcasterDeps, "account" | "handle">,
   payload: RegistrationBroadcastPayload,
-): Promise<ContractFunctionInteraction[]> {
+): Promise<{ calls: ContractFunctionInteraction[]; tokens: Address[] }> {
   const { wallet, contractService } = deps
   const { config, chain } = deps.session.page
-  // A registration settles on the fee token's row, so it sweeps through that bridge.
+  // A registration settles on the fee token's row.
   const tuple = await chain.feeTokenBridgeTuple.read()
   const l1 = chain.l1Client()
   const sipaFactory = sipaFactoryOf(tuple, OxideSipaIntent.Registration)
-  const routes = getSipaSweepRoutes(
-    deps.session.page,
-    tuple,
-    payload.sipaArgs,
-    "registration",
-    bridgeUnderlying(tuple),
-  )
-  const [deployed, broadcaster, token, sweepRoutes, recovery] = await Promise.all([
+  const [deployed, broadcaster, token, tokens, recovery] = await Promise.all([
     readSipaDeployed(l1, payload.sipaAddress).then(async (deployed) => {
       if (!deployed) {
-        await assertSubsidySweepsSipa(l1, {
-          routes: await routes,
+        await assertFactoryDeploysSipa(l1, {
           sipaFactory,
-          intent: OxideSipaIntent.Registration,
           deployArgs: payload.sipaArgs,
           intentData: payload.registrationData,
           sipa: payload.sipaAddress,
@@ -154,10 +146,16 @@ export async function registrationBroadcastCalls(
     }),
     registeredBroadcaster(chain, wallet, tuple),
     getOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
-    routes,
+    getSipaSweepTokens(
+      deps.session.page,
+      tuple,
+      payload.sipaArgs,
+      "registration",
+      bridgeUnderlying(tuple),
+    ),
     noticeboardPostInteractions(wallet, contractService, payload.recovery),
   ])
-  const sweeps = await buildSipaSweepBroadcasts(token, broadcaster, {
+  const sweeps = buildSipaSweepBroadcasts(token, broadcaster, {
     recipient: AztecAddress.fromStringUnsafe(payload.recipient),
     sharedSecretSalt: Fr.fromString(payload.sharedSecretSalt),
     resweepable: payload.sipaArgs.resweepable,
@@ -165,7 +163,6 @@ export async function registrationBroadcastCalls(
     sipa: payload.sipaAddress,
     deployed,
     sipaFactory,
-    intent: OxideSipaIntent.Registration,
     deployArgs: payload.sipaArgs,
     intentData: payload.registrationData,
     proofs: encodeRegistrationProofs({
@@ -177,9 +174,9 @@ export async function registrationBroadcastCalls(
     }),
     operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
     chainId: BigInt(config.l1ChainId),
-    routes: sweepRoutes,
+    tokens,
   })
-  return [...sweeps, ...recovery]
+  return { calls: [...sweeps, ...recovery], tokens }
 }
 
 /**
@@ -193,16 +190,17 @@ export function createRegistrationBroadcaster(
   return async (payload: RegistrationBroadcastPayload, attempt = {}) => {
     const address = account.getAddress()
     await cacheFreshClaim(deps, payload)
-    const [sponsor, broadcastCalls] = await Promise.all([
+    const [sponsor, { broadcastCalls, tokens }] = await Promise.all([
       session.page.sponsors.context(
         { session, wallet, account, contractService },
         RAIL_REGISTRATION_BROADCAST,
       ),
-      registrationBroadcastCalls(deps, payload).then(async (interactions) =>
-        (
-          await Promise.all(interactions.map((call) => call.request()))
+      registrationBroadcastCalls(deps, payload).then(async ({ calls, tokens }) => ({
+        broadcastCalls: (
+          await Promise.all(calls.map((call) => call.request()))
         ).flatMap((request) => request.calls),
-      ),
+        tokens,
+      })),
     ])
     const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
 
@@ -225,7 +223,7 @@ export function createRegistrationBroadcaster(
     // Resolves once mined, so the next scheduler step finds it included.
     const { receipt } = await wallet.sendTx(txPayload, {
       ...(operationId ? { operationId } : {}),
-      ...(onTxHash ? { onTxHash } : {}),
+      ...(onTxHash ? { onTxHash: (txHash: string) => onTxHash(txHash, tokens) } : {}),
       from: NO_FROM,
       sendMessagesAs: address,
       additionalScopes: [address],

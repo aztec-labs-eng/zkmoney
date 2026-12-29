@@ -39,6 +39,8 @@ export interface BridgeInStart {
   inputDecimals: number
   outputSymbol: string
   outputDecimals: number
+  /** The L1 token that lands. */
+  outputToken: Address
   /** The quote the call is sent from: its last tx is the bridge call. */
   quote: BridgeInQuote
   feeUsd?: string
@@ -46,6 +48,8 @@ export interface BridgeInStart {
   nonceHint: number
   startTime: number
   pays?: BridgeInPays
+  /** The sweep fee the review quoted, in the fill's base units. */
+  sweepFee?: string
 }
 
 export type BridgeInEvent =
@@ -86,6 +90,7 @@ export function bridgeInTransition(
         inputDecimals: event.start.inputDecimals,
         outputSymbol: event.start.outputSymbol,
         outputDecimals: event.start.outputDecimals,
+        outputToken: event.start.outputToken,
         ...(bridged && { bridged: { ...bridged, amount: bridged.amount.toString() } }),
         status: "signing",
         startTime: event.start.startTime,
@@ -93,6 +98,7 @@ export function bridgeInTransition(
         nonceHint: event.start.nonceHint,
         ...(quote.expiresAt !== undefined && { quoteExpiresAt: quote.expiresAt }),
         ...(pays && { pays }),
+        ...(event.start.sweepFee !== undefined && { sweepFee: event.start.sweepFee }),
       }
     }
     case "sent": {
@@ -146,7 +152,7 @@ export interface BridgeIns {
   get(id: string): Promise<BridgeInRecord | undefined>
   /** Saves a `signing` record; resolves once it is durable. */
   start(start: BridgeInStart): Promise<BridgeInRecord>
-  /** Saves the hash the wallet returned; the record when it changed. */
+  /** Saves the bridge call's hash; the record when it changed. */
   markSent(id: string, originTxHash: Hex): Promise<BridgeInRecord | undefined>
   /**
    * Saves a bridge-in rebuilt from the chain over the record its fill paid or sent as its hash,
@@ -171,14 +177,19 @@ export const bridgeInPaying = (records: readonly BridgeInRecord[], address: stri
 
 /**
  * The newest bridge-in from this wallet that may be paying, or has paid, the deposit address
- * `payee`. Its record is saved before the wallet prompt, so it holds the pay sheet from then on.
+ * `payee`, or the request `pays` names. Its record is saved before the wallet prompt, so it holds
+ * the pay sheet from then on, whatever address a reload resolves.
  */
 export const bridgePaymentHold = (
   records: readonly BridgeInRecord[],
   payee: string,
+  pays: (paid: BridgeInPays, startTime: number) => boolean = () => false,
 ): string | undefined =>
   records.find(
-    (r) => !!r.pays && bridgeInDelivers(r) && r.recipient.toLowerCase() === payee.toLowerCase(),
+    (r) =>
+      !!r.pays &&
+      bridgeInDelivers(r) &&
+      (r.recipient.toLowerCase() === payee.toLowerCase() || pays(r.pays, r.startTime)),
   )?.id
 
 export function createBridgeIns({

@@ -1,6 +1,6 @@
 // The SIPAs of the intent factory: one owned factory for every SIPA type, keyed by a `uint8` intent. Its clones also
 // commit to the rollup version and the forwarding table, whose rows are keyed by intent. The per-type factories of
-// `sipa_factory.ts` replace it, but its addresses stay funded and keep sweeping through its own subsidies and table.
+// `sipa_factory.ts` replace it, but its addresses stay funded and keep sweeping through its own table.
 import {
   type Address,
   type Hex,
@@ -37,12 +37,6 @@ export const IntentSIPAFactoryAbi = parseAbi([
 ]);
 
 export const IntentSIPAAbi = parseAbi(['function forwardingTable() view returns (address)']);
-
-export const IntentDepositSubsidyAbi = parseAbi([
-  'function deployAndSweepForSubsidy(address table, uint8 intent, bytes32 recoveryCommitment, bool resweepable, address token, address relayer, bytes intentData, bytes proofs) returns (uint256 subsidy)',
-  'function SIPA_FACTORY() view returns (address)',
-  'function ROLLUP_VERSION() view returns (uint256)',
-]);
 
 export const IntentForwardingTableAbi = parseAbi([
   'function rowFor(address token, uint8 intent) view returns (address portal, address beneficiary, uint128 beneficiaryFee, uint128 sweepTip)',
@@ -133,26 +127,4 @@ export function computeIntentSIPAAddress(sipaFactory: Address, args: IntentSipaD
     encoded,
   ]);
   return getContractAddress({ opcode: 'CREATE2', from: sipaFactory, salt: zeroHash, bytecode });
-}
-
-/** `deployAndSweepForSubsidy` of an intent-factory subsidy. The subsidy takes the implementation from its factory's
- *  `implementationFor(intent)` and the rollup version from its portal. */
-export function encodeIntentDeployAndSweepForSubsidy(
-  deploy: { forwardingTable: Address; intent: SipaIntent; recoveryCommitment: Hex; resweepable: boolean },
-  sweep: { token: Address; relayer: Address; intentData: Hex; proofs: Hex },
-): Hex {
-  return encodeFunctionData({
-    abi: IntentDepositSubsidyAbi,
-    functionName: 'deployAndSweepForSubsidy',
-    args: [
-      deploy.forwardingTable,
-      deploy.intent,
-      deploy.recoveryCommitment,
-      deploy.resweepable,
-      sweep.token,
-      sweep.relayer,
-      sweep.intentData,
-      sweep.proofs,
-    ],
-  });
 }

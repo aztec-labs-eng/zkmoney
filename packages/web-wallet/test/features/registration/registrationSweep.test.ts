@@ -185,7 +185,7 @@ const hold = (token: Address, amount: bigint) => held.set(token.toLowerCase(), a
 /** What the address showed the rail, as the seeder wrote it. */
 const seedRail = (patch: {
   phase: "broadcast" | "resolved"
-  amount: string
+  amountAtomic: string
   messageSecret?: Hex
 }) =>
   seedRegistrationRail(record, patch, {
@@ -254,7 +254,7 @@ afterEach(closeTestSession)
 
 describe("runRegistrationSweep", () => {
   it("sweeps a funded address and stamps the record and the rail with the sweep", async () => {
-    await seedRail({ phase: "resolved", amount: "5" })
+    await seedRail({ phase: "resolved", amountAtomic: String(5n * 10n ** 18n) })
     await expect(sweep()).resolves.toBe(TX)
     expect(await storedRegistration(SIPA)).toMatchObject({ sweepTxHash: TX })
     expect(viewedSipaDeposit(SIPA)).toMatchObject({ sweepTxHash: TX })
@@ -268,13 +268,17 @@ describe("runRegistrationSweep", () => {
     await expect(sweep()).rejects.toMatchObject({ code: "registration.addressRetired" })
     signedNothing()
     expect((await storedRegistration(SIPA))?.retiredAt).toBeDefined()
-    await seedRail({ phase: "resolved", amount: "5", messageSecret: SALT })
+    await seedRail({
+      phase: "resolved",
+      amountAtomic: String(5n * 10n ** 18n),
+      messageSecret: SALT,
+    })
     await expect(sweep()).resolves.toBe(TX)
     expect((await storedRegistration(SIPA))?.retiredAt).toBeUndefined()
   })
 
   it("signs nothing for a record from before #1643, which pins no passkey", async () => {
-    await seedRail({ phase: "resolved", amount: "5" })
+    await seedRail({ phase: "resolved", amountAtomic: String(5n * 10n ** 18n) })
     const legacy = { ...record, r1Key: undefined, credentialId: undefined }
     await expect(runRegistrationSweep(deps(), legacy, { keys })).rejects.toMatchObject({
       code: "invariant",
@@ -349,11 +353,11 @@ describe("the capacity gate", () => {
 
   it("measures a topped-up deposit at the balance it just read, not the smaller stored amount", async () => {
     // 1 DAI stored fits the 1 DAI of room after the fee; the 5 DAI on chain does not.
-    await seedRail({ phase: "broadcast", amount: "1" })
+    await seedRail({ phase: "broadcast", amountAtomic: String(10n ** 18n) })
     hold(TOKEN, 5n * DAI)
     portalWithRoom(DAI)
     await refusedBeforeSigning()
-    expect(viewedSipaDeposit(SIPA)?.amount).toBe("1")
+    expect(viewedSipaDeposit(SIPA)?.amountAtomic).toBe(String(10n ** 18n))
   })
 
   it("names a capacity refusal decoded from the estimate", async () => {

@@ -55,6 +55,7 @@ describe("registrationBroadcastSeen", () => {
   ) => {
     const hash = BigInt(published.origin.intentHash)
     const wallet = {
+      atAnchor: async (read: () => Promise<unknown>) => ({ value: await read(), anchorBlock: 0 }),
       // The PXE stores the event's fields as the token contract emits them.
       getPrivateEvents: async () => [
         {

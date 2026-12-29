@@ -4,7 +4,7 @@
  */
 import { fetchConfigProfile, resolveVersion } from "@obsidion/config-client"
 import type { Network } from "@obsidion/core/constants"
-import { loadOxideManifestTuple } from "@obsidion/core/oxide"
+import { deploymentMultiStepExecutor, loadOxideDeployment } from "@obsidion/core/oxide"
 import {
   donationSource,
   donationTally,
@@ -38,7 +38,7 @@ export async function cardSource(
   const fetchImpl = deps.fetch ?? fetch
   const profile = await fetchConfigProfile(profileUrl, { fetchImpl })
   const { version } = resolveVersion(profile)
-  const tuple = await loadOxideManifestTuple({
+  const { deployment, pinned } = await loadOxideDeployment({
     manifestUrl: version.oxide.manifestUrl,
     portal: version.oxide.portal,
     network: profile.network as Network,
@@ -47,7 +47,9 @@ export async function cardSource(
   })
   const rpcUrl = deps.l1RpcUrl || version.l1RpcUrl
   const l1 = deps.l1?.(rpcUrl) ?? createPublicClient({ transport: http(rpcUrl) })
-  const source = donationSource(tuple)
+  const { tuple } = pinned
+  const executor = deploymentMultiStepExecutor(deployment.features ?? [])
+  const source = donationSource(tuple, executor?.address)
   const decimals =
     tuple.l2TokenImmutables?.decimals ??
     (await l1.readContract({ address: source.token, abi: erc20Abi, functionName: "decimals" }))

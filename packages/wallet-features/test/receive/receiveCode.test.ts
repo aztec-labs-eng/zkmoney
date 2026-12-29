@@ -4,10 +4,11 @@ import {
   CODE_LIFETIME_MS,
   codeNeedsReplacing,
   currentCode,
+  listCode,
   openCode,
   setCodeAmount,
 } from "../../src/receive/receiveCode"
-import { addr, harness } from "./codeHarness"
+import { addr, codeAmount, harness } from "./codeHarness"
 
 const DAY_MS = 86_400_000
 const NOW = 1_800_000_000_000
@@ -80,7 +81,11 @@ describe("receive code", () => {
     const old = await currentCode(deps, NOW)
     deps.requester = `0x${"0b".repeat(32)}`
     const priced = await setCodeAmount(deps, { amountInput: "5", noteInput: "" }, NOW)
-    expect(priced).toMatchObject({ address: addr(14), amount: 5, requester: deps.requester })
+    expect(priced).toMatchObject({
+      address: addr(14),
+      amountAtomic: codeAmount(5),
+      requester: deps.requester,
+    })
     expect(cancelled).toEqual([old.requestId])
   })
 
@@ -89,9 +94,9 @@ describe("receive code", () => {
     await currentCode(deps, NOW)
     const note = "Lunch"
     const priced = await setCodeAmount(deps, { amountInput: "12.5", noteInput: note }, NOW)
-    expect(priced).toMatchObject({ address: addr(5), amount: 12.5, note })
+    expect(priced).toMatchObject({ address: addr(5), amountAtomic: "12500000000000000000", note })
     const opened = await openCode(deps, NOW)
-    expect(opened).toMatchObject({ address: addr(5), amount: 0, note: undefined })
+    expect(opened).toMatchObject({ address: addr(5), amountAtomic: "0", note: undefined })
     expect(cancelled).toContain(priced.requestId)
     expect(await openCode(deps, NOW)).toEqual(opened)
   })
@@ -108,8 +113,53 @@ describe("receive code", () => {
     paidIds.add(first.requestId)
     const opened = await openCode(deps, NOW + 1)
     expect(opened.address).toBe(addr(8))
-    expect(opened.amount).toBe(0)
+    expect(opened.amountAtomic).toBe("0")
     expect(cancelled).not.toContain(first.requestId)
+  })
+})
+
+describe("listCode", () => {
+  it("keeps a handed-out code listed while later codes are only typed", async () => {
+    const { deps, cancelled, listed } = harness([{ address: addr(9), day: TODAY }])
+    const handed = await setCodeAmount(deps, { amountInput: "10", noteInput: "" }, NOW)
+    await listCode(deps, handed.requestId)
+    expect(listed).toEqual([handed.requestId])
+    const typed = await setCodeAmount(deps, { amountInput: "20", noteInput: "" }, NOW)
+    const opened = await openCode(deps, NOW)
+    expect(cancelled).toEqual([typed.requestId])
+    expect(opened.listed).toBe(handed.requestId)
+  })
+
+  it("lists an any-amount code once handed out, in place of the one handed out before", async () => {
+    const { deps, cancelled, listed } = harness([{ address: addr(10), day: TODAY }])
+    const first = await setCodeAmount(deps, { amountInput: "10", noteInput: "" }, NOW)
+    await listCode(deps, first.requestId)
+    const plain = await setCodeAmount(deps, { amountInput: "", noteInput: "" }, NOW)
+    expect(await listCode(deps, plain.requestId)).toMatchObject({ listed: plain.requestId })
+    expect(listed).toEqual([first.requestId, plain.requestId])
+    expect(cancelled).toEqual([first.requestId])
+  })
+
+  it("lists nothing for a code already replaced", async () => {
+    const { deps, listed } = harness([{ address: addr(11), day: TODAY }])
+    const old = await currentCode(deps, NOW)
+    await setCodeAmount(deps, { amountInput: "5", noteInput: "" }, NOW)
+    await listCode(deps, old.requestId)
+    expect(listed).toEqual([])
+  })
+
+  it("drops the handed-out code once a later one is paid", async () => {
+    const { deps, cancelled, paidIds } = harness([
+      { address: addr(12), day: TODAY },
+      { address: addr(13), day: TODAY },
+    ])
+    const handed = await setCodeAmount(deps, { amountInput: "10", noteInput: "" }, NOW)
+    await listCode(deps, handed.requestId)
+    const typed = await setCodeAmount(deps, { amountInput: "15", noteInput: "" }, NOW)
+    paidIds.add(typed.requestId)
+    const next = await openCode(deps, NOW + 1)
+    expect(cancelled).toEqual([handed.requestId])
+    expect(next.listed).toBeUndefined()
   })
 })
 
@@ -118,7 +168,8 @@ describe("codeNeedsReplacing", () => {
     const code: ReceiveCode = {
       requestId: "0x1",
       url: "https://wallet.test/pay/river#0x1",
-      amount: 0,
+      amountAtomic: "0",
+      tokenDecimals: 18,
       address: addr(1),
       day: TODAY,
       expiresAt: NOW + DAY_MS,

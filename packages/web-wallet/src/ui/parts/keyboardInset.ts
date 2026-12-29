@@ -34,6 +34,12 @@ export function keyboardInset(
 const TYPED =
   "input:not([type=checkbox], [type=radio], [type=button], [type=submit]), textarea, [contenteditable]"
 
+/** Whether a field inside `root` has focus, so the keyboard may be up. */
+export function typingIn(root: Element): boolean {
+  const focused = document.activeElement
+  return !!focused && root.contains(focused) && focused.matches(TYPED)
+}
+
 /**
  * Keeps the keyboard inset and the visible height on `root` while `active` and a field inside it has
  * focus, following the viewport. Without a focused field there is no keyboard, and Safari's own toolbar
@@ -64,11 +70,19 @@ export function useKeyboardInset(
       if (!measured) return clear()
       element.style.setProperty(KEYBOARD_INSET_PROPERTY, `${measured.inset}px`)
       element.style.setProperty(VISIBLE_HEIGHT_PROPERTY, `${measured.visible}px`)
+      // A sheet that shrinks above the keyboard starts to scroll from its top, so the field it
+      // shrank for goes back into what still shows.
+      if (element instanceof HTMLDialogElement && focused instanceof HTMLElement) {
+        // The box that scrolls the field shrinks after the viewport does, so its resize counts too.
+        const scroller = scrollBoxOf(focused)
+        if (scroller) box?.observe(scroller)
+        keepInSight(focused, viewport)
+      }
     }
-    apply()
     // The box can end above the keyboard only after the viewport's resize, so its own resize counts too.
     const box = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(apply)
     box?.observe(element, { box: "border-box" })
+    apply()
     window.addEventListener("resize", apply)
     viewport.addEventListener("resize", apply)
     viewport.addEventListener("scroll", apply)
@@ -101,7 +115,41 @@ export async function revealAboveKeyboard(element: HTMLElement): Promise<void> {
 /** Scrolls a field the keyboard would cover into view within its sheet, once the keyboard has settled. */
 export async function revealFocusedField(field: HTMLElement): Promise<void> {
   await viewportSettled()
-  const bottom = field.closest("dialog")?.getBoundingClientRect().bottom
-  if ((keyboardInset(window, bottom)?.inset ?? 0) === 0 || document.activeElement !== field) return
-  field.scrollIntoView?.({ block: "nearest" })
+  const viewport = window.visualViewport
+  if (!viewport || document.activeElement !== field) return
+  keepInSight(field, viewport)
+}
+
+/**
+ * Room kept clear under a revealed field. The visual viewport ends at the keyboard, but iOS lays
+ * more over the page above it: the keyboard's bar of suggestions and arrows, and Safari's address
+ * bar, neither of which any API measures.
+ */
+const REVEAL_MARGIN = 72
+
+/**
+ * Scrolls the box that scrolls `field` inside its sheet, so the field sits in what the visual
+ * viewport shows of that box, centered once it has to move. Only that box moves: scrolling the page
+ * as well would pan iOS's viewport and put the sheet's top out of reach.
+ */
+function keepInSight(field: HTMLElement, viewport: VisualViewport): void {
+  const scroller = scrollBoxOf(field)
+  if (!scroller) return
+  const box = scroller.getBoundingClientRect()
+  const top = Math.max(box.top, viewport.offsetTop)
+  const bottom = Math.min(box.bottom, viewport.offsetTop + viewport.height)
+  const shown = field.getBoundingClientRect()
+  if (shown.top >= top && shown.bottom + REVEAL_MARGIN <= bottom) return
+  scroller.scrollTop += (shown.top + shown.bottom) / 2 - (top + bottom) / 2
+}
+
+/** The nearest box inside the field's dialog that scrolls vertically and has more to show. */
+function scrollBoxOf(field: HTMLElement): HTMLElement | undefined {
+  const dialog = field.closest("dialog")
+  for (let el = field.parentElement; el && el !== dialog; el = el.parentElement) {
+    const { overflowY } = getComputedStyle(el)
+    if ((overflowY === "auto" || overflowY === "scroll") && el.scrollHeight > el.clientHeight)
+      return el
+  }
+  return undefined
 }

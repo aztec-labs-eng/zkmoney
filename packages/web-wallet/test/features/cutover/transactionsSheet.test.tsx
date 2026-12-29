@@ -4,6 +4,7 @@ import { act } from "react"
 import type { Root } from "react-dom/client"
 import { uiRoot } from "../../support/uiRoot"
 import { MemoryRouter } from "react-router-dom"
+import { transactionsCopy } from "@obsidion/wallet-features/cutover/cutoverCopy"
 
 vi.mock("../../../../wallet-features/src/flows/operations/useOperations", () => ({
   useLeavingLosesTransaction: () => false,
@@ -51,6 +52,6 @@ describe("TransactionsSheet", () => {
     expect(text.indexOf("Yesterday")).toBeLessThan(text.indexOf("Metamask"))
     act(() => root?.unmount())
     mount(<TransactionsSheet hydrated groups={[]} onClose={() => {}} />)
-    expect(document.body.textContent).toContain("No transactions yet.")
+    expect(document.body.textContent).toContain(transactionsCopy.empty)
   })
 })

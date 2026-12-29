@@ -1,0 +1,18 @@
+{
+  "scenario": "fresh",
+  "fixtureTime": "2026-12-15T16:36:00.000Z",
+  "bootstrap": "/invest?demo=fresh&flowFixture=success&investFixture=long",
+  "path": "/invest?demo=fresh&flowFixture=success&investFixture=long",
+  "ready": { "testId": "invest-asset-eth" },
+  "steps": [
+    { "action": "click", "role": "button", "name": "Notifications", "exact": false },
+    { "action": "waitFor", "selector": "text=0.5 ETH arrived" },
+    { "action": "wait", "ms": 400 },
+    {
+      "action": "screenshot",
+      "file": "bell-long-amount.png",
+      "state": "A long amount wraps and its row grows; the time and chevron stay on one line"
+    }
+  ],
+  "finalScreenshot": false
+}

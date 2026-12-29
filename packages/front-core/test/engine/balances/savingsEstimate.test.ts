@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** The Savings figure's carry at the rate. */
 import { describe, expect, it } from "vitest"
-import { RATE_SCALE } from "../../../src/core/services/holdings/holdingFigures"
+import { RATE_SCALE } from "@obsidion/core/savingsRate"
 import type { HoldingLedger } from "../../../src/engine/balances/holdingLedger"
 import type { HoldingLine } from "../../../src/engine/balances/holdings"
 import { selectSavingsEstimate } from "../../../src/engine/balances/savingsEstimate"
@@ -57,6 +57,12 @@ describe("selectSavingsEstimate", () => {
     const { rate: _, ...unrated } = position
     expect(at(1_200, one(unrated))).toMatchObject({ value: 1000n * WAD, ticking: false })
     expect(at(0, one(null))).toEqual({ value: undefined, earned: undefined, ticking: false })
+  })
+
+  it("reads nothing held once loaded with no line, and unknown before then", () => {
+    const empty: SavingsLine = { lines: [], hydrated: true, sharesReadAt: NO_READS }
+    expect(at(0, empty)).toMatchObject({ value: 0n, ticking: false })
+    expect(at(0, { ...empty, hydrated: false }).value).toBeUndefined()
   })
 
   it("carries each line at its own rate, in dollars, and leaves a line without one as read", () => {

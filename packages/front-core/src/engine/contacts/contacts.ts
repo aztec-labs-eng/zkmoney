@@ -1,7 +1,7 @@
 import { isZeroAddress } from "../../utils/validate"
 import { logger } from "../../utils/logger"
 import { migrateContacts, legacyBook, CONTACT_STORAGE_KEY } from "../../storageMigrations/contacts"
-import type { Database } from "../store/database"
+import type { Database, Write } from "../store/database"
 import { WalletError } from "../errors"
 import {
   decodeRecord,
@@ -81,9 +81,9 @@ export interface Contact {
   /** How this L2 contact was added (e.g. `"qr-scan"`). Absent for legacy/manual adds. */
   provenance?: ContactProvenance
   /**
-   * Added by the wallet, not the user: from an incoming transfer, or while a send that pays this
-   * person's request is in flight. Its requests count as from a non-contact until the user adds or
-   * pays it, or it pays one of the user's own requests.
+   * Added by the wallet, not the user, while a send that pays this person's request is in flight,
+   * or from an incoming transfer on earlier builds. Its requests count as from a non-contact until
+   * the user adds or pays it, or it pays the user.
    */
   autoAdded?: boolean
   /** Addresses this L2 contact held on retired rollups; its history there still matches them. */
@@ -306,7 +306,7 @@ const withoutAutoAdded = <C extends Contact>(entry: C): C => {
 }
 
 /**
- * Loose collision check for the idempotent `addOrMergeContact` path: two
+ * Loose collision check for the idempotent `mergeContact` path: two
  * entries "are the same contact" if they match by address-identity OR share a
  * `tag` OR share a normalized display name. Unlike `sameAddressIdentity` (which
  * keys strictly on the address), this also folds tag/name collisions into a
@@ -532,9 +532,13 @@ export function importContacts(
   return [next, count]
 }
 
-/** `held` with `from`'s L2 addresses among its retired ones, when both are L2 rows. */
+/**
+ * `held` with `from`'s L2 addresses among its retired ones, when both are L2 rows and the Registry
+ * vouched for `from`'s tag.
+ */
 function withRetiredAddresses(held: StoredContact, from: Contact): StoredContact {
   if (addressKindOf(held) !== "aztec-l2" || addressKindOf(from) !== "aztec-l2") return held
+  if (!tagVouched(from)) return held
   const known = new Set([held.address, ...(held.retiredAddresses ?? [])].map(normalizeAddress))
   const fresh: string[] = []
   for (const address of [from.address, ...(from.retiredAddresses ?? [])]) {
@@ -547,31 +551,53 @@ function withRetiredAddresses(held: StoredContact, from: Contact): StoredContact
 }
 
 /**
- * Points the L2 contact with `tag` at `l2Address`, unless another contact holds that address. The
- * old address joins `retiredAddresses`.
+ * Whether the Registry vouched for the contact's tag at its address. A scan the Registry didn't
+ * confirm took both from the code, which anyone can mint.
+ */
+export function tagVouched(contact: Contact): boolean {
+  return contact.provenance !== "qr-scan" || contact.verified === true
+}
+
+/**
+ * Points the L2 contact with `tag` at `l2Address`, the Registry's, unless another contact holds
+ * that address, and marks it verified. The old address joins `retiredAddresses` only when the
+ * Registry vouched for the contact. An unvouched one gives up every other address it holds, retired
+ * ones included: history at an address a code merely claimed is not the tag owner's. Returns the
+ * addresses dropped that way.
  */
 export function updateL2Address(
   book: readonly StoredContact[],
   tag: string,
   l2Address: string,
-): Changed<void> {
+): Changed<string[]> {
   const needle = tag.toLowerCase()
   const index = book.findIndex(
     (e) => addressKindOf(e) === "aztec-l2" && e.tag?.toLowerCase() === needle,
   )
-  if (index === -1) return [[...book], undefined]
+  if (index === -1) return [[...book], []]
+  const held = book[index]
   const address = normalizeAddress(l2Address)
-  if (normalizeAddress(book[index].address) === address) return [[...book], undefined]
-  if (book.some((e) => addressKindOf(e) === "aztec-l2" && normalizeAddress(e.address) === address))
-    return [[...book], undefined]
+  const moves = normalizeAddress(held.address) !== address
+  if (
+    moves &&
+    book.some((e) => addressKindOf(e) === "aztec-l2" && normalizeAddress(e.address) === address)
+  )
+    return [[...book], []]
   const next = [...book]
-  const { address: retired, retiredAddresses = [] } = next[index]
-  next[index] = {
-    ...next[index],
-    address: l2Address,
-    retiredAddresses: [...retiredAddresses, retired],
+  if (!tagVouched(held)) {
+    const { retiredAddresses = [], ...kept } = held
+    next[index] = { ...kept, address: moves ? l2Address : held.address, verified: true }
+    const dropped = [held.address, ...retiredAddresses]
+    return [next, dropped.filter((a) => normalizeAddress(a) !== address)]
   }
-  return [next, undefined]
+  if (moves) {
+    next[index] = {
+      ...held,
+      address: l2Address,
+      retiredAddresses: [...(held.retiredAddresses ?? []), held.address],
+    }
+  }
+  return [next, []]
 }
 
 /**
@@ -615,6 +641,33 @@ export function upsertL1WalletContact(
   const merged = mergeL1Contacts(next[existingIndex], incoming)
   next[existingIndex] = merged
   return [next, merged]
+}
+
+/**
+ * Batch upsert of L1 wallets found in synced history. Skips any address an L1 row recorded in
+ * `replacedAddresses` (live or tombstoned), so editing an address away never resurrects the old one.
+ */
+export function upsertL1WalletContacts(
+  book: readonly StoredContact[],
+  inputs: readonly UpsertL1WalletContactInput[],
+  now: number,
+  id: () => string,
+): Changed<number> {
+  const replaced = new Set(
+    book.flatMap((entry) =>
+      addressKindOf(entry) === "ethereum-l1"
+        ? (entry.l1Wallet?.replacedAddresses ?? []).map(normalizeAddress)
+        : [],
+    ),
+  )
+  let next = [...book]
+  let applied = 0
+  for (const input of inputs) {
+    if (replaced.has(normalizeAddress(input.address))) continue
+    ;[next] = upsertL1WalletContact(next, input, now, id)
+    applied++
+  }
+  return [next, applied]
 }
 
 /** Names an L1 contact only if it is still live and unlabeled: one renamed or removed stays so. */
@@ -760,7 +813,7 @@ function absorbDeletedL1Collisions(
  * address. An entry without `autoAdded` approves an `autoAdded` row with the same address and tag;
  * a row with another tag stays as it is.
  */
-export function addOrMergeContact(
+export function mergeContact(
   book: readonly StoredContact[],
   entry: Contact,
   id: () => string,
@@ -786,7 +839,7 @@ export function addOrMergeContact(
 }
 
 /** Makes the wallet-added L2 row at `l2Address` a full contact. Undefined when there is none. */
-export function approveAutoAdded(
+export function approveContact(
   book: readonly StoredContact[],
   l2Address: string,
 ): Changed<Contact | undefined> {
@@ -799,6 +852,32 @@ export function approveAutoAdded(
   const approved = withoutAutoAdded(book[index])
   next[index] = approved
   return [next, approved]
+}
+
+/**
+ * Makes every wallet-added L2 row whose address is in `l2Addresses` a full contact. Resolves to
+ * how many rows changed.
+ */
+export function approveContacts(
+  book: readonly StoredContact[],
+  l2Addresses: Iterable<string>,
+): Changed<number> {
+  const targets = new Set<string>()
+  for (const addr of l2Addresses) targets.add(normalizeAddress(addr))
+  if (targets.size === 0) return [[...book], 0]
+  let count = 0
+  const next = book.map((entry) => {
+    if (
+      entry.autoAdded &&
+      addressKindOf(entry) === "aztec-l2" &&
+      targets.has(normalizeAddress(entry.address))
+    ) {
+      count += 1
+      return withoutAutoAdded(entry)
+    }
+    return entry
+  })
+  return [next, count]
 }
 
 export function modifyEntry(
@@ -842,15 +921,20 @@ export interface Contacts {
   addEntry(entry: Contact): Promise<void>
   addEntries(entries: readonly Contact[]): Promise<void>
   importContacts(entries: readonly unknown[]): Promise<number>
-  updateL2Address(tag: string, l2Address: string): Promise<void>
+  /** {@link updateL2Address}; with `w`, inside that write, once `ready` settled. */
+  updateL2Address(tag: string, l2Address: string, w?: Write): Promise<string[]>
   upsertL1WalletContact(input: UpsertL1WalletContactInput): Promise<Contact>
+  /** {@link upsertL1WalletContacts}; with `w`, inside that write, once `ready` settled. */
+  upsertL1WalletContacts(inputs: readonly UpsertL1WalletContactInput[], w?: Write): Promise<number>
   nameUnlabeledL1Contact(
     identity: { address: string; provider: string },
     name: string,
   ): Promise<boolean>
   updateL1WalletContact(input: UpdateL1WalletContactInput): Promise<Contact>
-  addOrMergeContact(entry: Contact): Promise<Contact>
-  approveAutoAdded(l2Address: string): Promise<Contact | undefined>
+  mergeContact(entry: Contact): Promise<Contact>
+  approveContact(l2Address: string): Promise<Contact | undefined>
+  /** {@link approveContacts}; with `w`, inside that write, once `ready` settled. */
+  approveContacts(l2Addresses: readonly string[], w?: Write): Promise<number>
   modifyEntry(entry: Contact, original: ContactIdentity): Promise<void>
   removeEntry(target: ContactIdentity): Promise<void>
 }
@@ -878,9 +962,8 @@ export function createContacts({
     migrate: (from, w) => migrateContacts(from, w, PREFIX),
     load: "all",
   })
-  const change = async <T>(rule: BookChange<T>): Promise<T> => {
-    await store.ready
-    return db.write(async (w) => {
+  const change = async <T>(rule: BookChange<T>, into?: Write): Promise<T> => {
+    const run = async (w: Write) => {
       const saved = (await db.range(`${PREFIX}/`)).map(
         ([, raw]) => decodeRecord(raw) as StoredContact,
       )
@@ -893,7 +976,10 @@ export function createContacts({
       }
       for (const id of before.keys()) await store.remove(id, w)
       return result
-    })
+    }
+    if (into) return run(into)
+    await store.ready
+    return db.write(run)
   }
   return {
     ready: store.ready,
@@ -902,15 +988,18 @@ export function createContacts({
     addEntry: (entry) => change((book, _, id) => addEntry(book, entry, id)),
     addEntries: (entries) => change((book, _, id) => addEntries(book, entries, id)),
     importContacts: (entries) => change((book, _, id) => importContacts(book, entries, id)),
-    updateL2Address: (tag, address) => change((book) => updateL2Address(book, tag, address)),
+    updateL2Address: (tag, address, w) => change((book) => updateL2Address(book, tag, address), w),
     upsertL1WalletContact: (input) =>
       change((book, at, id) => upsertL1WalletContact(book, input, at, id)),
+    upsertL1WalletContacts: (inputs, w) =>
+      change((book, at, id) => upsertL1WalletContacts(book, inputs, at, id), w),
     nameUnlabeledL1Contact: (identity, name) =>
       change((book) => nameUnlabeledL1Contact(book, identity, name)),
     updateL1WalletContact: (input) =>
       change((book, at, id) => updateL1WalletContact(book, input, at, id)),
-    addOrMergeContact: (entry) => change((book, _, id) => addOrMergeContact(book, entry, id)),
-    approveAutoAdded: (address) => change((book) => approveAutoAdded(book, address)),
+    mergeContact: (entry) => change((book, _, id) => mergeContact(book, entry, id)),
+    approveContact: (address) => change((book) => approveContact(book, address)),
+    approveContacts: (addresses, w) => change((book) => approveContacts(book, addresses), w),
     modifyEntry: (entry, original) => change((book) => modifyEntry(book, entry, original)),
     removeEntry: (target) => change((book) => removeEntry(book, target)),
   }

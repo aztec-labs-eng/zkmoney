@@ -32,9 +32,6 @@
   color: var(--text-secondary);
   white-space: nowrap;
 }
-.ww-config-notice__action:hover {
-  color: var(--text-primary);
-}
 .ww-config-notice__dismiss {
   display: flex;
   color: rgba(var(--ink-rgb), 0.6);

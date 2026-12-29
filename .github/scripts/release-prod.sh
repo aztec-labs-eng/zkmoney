@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Create an immutable release tag at the commit that received production approval: COMMIT when the
 # operator named one, otherwise the tip main had when the release was dispatched.
-# VALIDATE_ONLY=true runs every check but writes nothing, so a bad version, a stale commit or an
-# already-released version fails before the release gate spends a reviewer approval.
+# VALIDATE_ONLY=true checks the request and exports the commit and JSON inputs without creating a tag.
 
 set -euo pipefail
 
@@ -11,14 +10,23 @@ if [[ ! "${VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   exit 1
 fi
 V_TAG="v${VERSION}"
-case "${BOOTSTRAP:-false}" in
-  true) V_TAG+="-bootstrap" ;;
-  false) ;;
-  *)
-    echo "::error::BOOTSTRAP must be true or false"
-    exit 1
+request=""
+case "${RELEASE_TYPE:-App}" in
+  App) ;;
+  "App Bootstrap") V_TAG+="-bootstrap" ;;
+  Periphery)
+    V_TAG="periphery-${V_TAG}"
+    request=$(jq -ces '
+      if length == 1 and (.[0] | type == "object") then .[0]
+      else error("Periphery inputs must be one JSON object") end
+    ' <<< "${PERIPHERY_INPUTS:-}")
     ;;
+  *) echo "::error::Invalid release type"; exit 1 ;;
 esac
+if [[ -z $request && -n ${PERIPHERY_INPUTS:-} ]]; then
+  echo "::error::Select Periphery to use Periphery inputs."
+  exit 1
+fi
 
 # A commit, not a ref: "release this branch" is ambiguous once the branch moves.
 if [ -n "${COMMIT:-}" ] && [[ ! "${COMMIT}" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
@@ -58,6 +66,14 @@ git cat-file -e "${TARGET_SHA}:.github/workflows/deploy-prod-release.yml" 2>/dev
   exit 1
 }
 
+if [[ -n $request ]]; then
+  workflow=$(git show "${TARGET_SHA}:.github/workflows/deploy-prod-release.yml")
+  [[ $workflow == *'periphery-v[0-9]+'* ]] || {
+    echo "::error::${TARGET_SHA} cannot deploy a periphery tag. Choose a later commit."
+    exit 1
+  }
+fi
+
 echo "${V_TAG} -> ${TARGET_SHA} (main tip: $(git rev-parse refs/remotes/origin/main))"
 
 if git ls-remote --exit-code --tags origin "refs/tags/${V_TAG}" >/dev/null; then
@@ -72,13 +88,14 @@ else
 fi
 
 if [ "${VALIDATE_ONLY:-false}" = true ]; then
+  printf 'commit=%s\nperiphery_inputs=%s\n' "$TARGET_SHA" "$request" >> "$GITHUB_OUTPUT"
   echo "::notice::${V_TAG} at ${TARGET_SHA} is releasable; no tag created."
   exit 0
 fi
 
 git config user.name "release-bot[bot]"
 git config user.email "release-bot[bot]@users.noreply.github.com"
-git tag -a "${V_TAG}" "${TARGET_SHA}" -m "Release ${V_TAG}"
+git tag -a "${V_TAG}" "${TARGET_SHA}" -m "${request:-Release ${V_TAG}}"
 
 # The App-token push is what bypasses the tag-creation ruleset.
 git push origin "refs/tags/${V_TAG}:refs/tags/${V_TAG}"

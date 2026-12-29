@@ -26,10 +26,16 @@ const key = (a: { toString(): string }) => a.toString().toLowerCase()
 export class FakeL2 {
   /** Every claim the token services ran, in order. */
   readonly claims: Claim[] = []
+  /** The PXE anchor each claim ran at, in order. */
+  readonly claimAnchors: number[] = []
   /** Makes the claim of an inbox index throw. */
   claimError: (index: bigint) => Error | undefined = () => undefined
   /** Event reads, per token: each one takes the PXE. */
   eventReads = 0
+  /** The PXE's anchor: the head at its last sync. */
+  anchor = 0
+  /** PXE syncs, each a fresh lease. */
+  syncs = 0
   private readonly events = new Map<string, FakeEvent[]>()
   private readonly messages = new Map<string, bigint>()
   private readonly spent = new Set<string>()
@@ -56,6 +62,13 @@ export class FakeL2 {
     messageKeys.map((messageKey) => this.spent.has(`${key(l2Token)}:${key(messageKey)}`))
 
   readonly wallet = {
+    atAnchor: async <T>(read: () => Promise<T>, opts: { fresh?: boolean } = {}) => {
+      if (opts.fresh) {
+        this.syncs += 1
+        this.anchor = this.block
+      }
+      return { value: await read(), anchorBlock: this.anchor }
+    },
     getPrivateEvents: async (
       _metadata: unknown,
       filter: { contractAddress: AztecAddress; scopes: AztecAddress[] },
@@ -95,7 +108,8 @@ export class FakeL2 {
   /** The token service of `l2Token`. */
   tokenService(l2Token: string) {
     return {
-      claimSweptDeposit: async (args: {
+      getTokenContract: async () => undefined as never,
+      storeSweptDeposit: async (args: {
         inboxIndex: bigint
         amount: bigint
         sharedSecretSalt: Fr
@@ -108,6 +122,7 @@ export class FakeL2 {
           amount: args.amount,
           salt: args.sharedSecretSalt.toString(),
         })
+        this.claimAnchors.push(this.anchor)
       },
     }
   }

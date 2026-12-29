@@ -140,6 +140,61 @@ describe("the connect landing", () => {
   })
 })
 
+describe("a failed Registry read", () => {
+  /** A landing whose previews answer `results` in turn. */
+  function retrying(results: ConnectPreviewResult[]) {
+    const previewed: ConnectStash[] = []
+    const reported: { code: unknown; detail?: string; retry?: { run: () => void } }[] = []
+    const went: unknown[] = []
+    const deps: ConnectReceiveDeps = {
+      takeStash: () => STASH,
+      preview: async (stash) => {
+        previewed.push(stash)
+        return results.shift()!
+      },
+      confirm: async () => ({ kind: "error", code: "unknown" }),
+      platform: {
+        errors: {
+          report: (error: unknown, _: string, options?: { retry?: { run: () => void } }) =>
+            void reported.push({
+              code: toFailure(error).code,
+              detail: toFailure(error).detail,
+              retry: options?.retry,
+            }),
+          message: (error: unknown) => wordsFor(toFailure(error).code),
+        },
+      } as unknown as ConnectReceiveDeps["platform"],
+    }
+    const flow = openConnectReceiveFlow(deps, () => ({
+      navigate: (to, options) => void went.push([to, options]),
+    }))
+    return { flow, previewed, reported, went }
+  }
+  const tick = () => new Promise((resolve) => setImmediate(resolve))
+  const why = "L1 RPC failed (503)"
+
+  it("leaves through the error sheet, whose Try again opens the same code afresh", async () => {
+    const w = retrying([{ kind: "error", code: "connect.unchecked", detail: why }])
+    const shown = new AbortController()
+    w.flow.start(shown.signal)
+    await tick()
+    expect(w.flow.state.get().sheet).toEqual({ kind: "error", code: "connect.unchecked" })
+    expect(w.reported).toMatchObject([{ code: "connect.unchecked", detail: why }])
+    shown.abort()
+    w.reported[0].retry!.run()
+    expect(w.went).toEqual([[`/connect${STASH.hash}`, undefined]])
+    expect(w.previewed).toEqual([STASH])
+  })
+
+  it("offers no second try for a refused packet", async () => {
+    const w = retrying([{ kind: "error", code: "connect.tagMismatch" }])
+    w.flow.start(new AbortController().signal)
+    await tick()
+    expect(w.flow.state.get().sheet).toEqual({ kind: "error", code: "connect.tagMismatch" })
+    expect(w.reported).toMatchObject([{ code: "connect.tagMismatch", retry: undefined }])
+  })
+})
+
 describe("adding the contact", () => {
   async function previewed() {
     const w = world()
@@ -215,7 +270,7 @@ describe("the connect landing's deps", () => {
     })
     const previewed = await previewConnect(stashToPayload({ hash: `#${packet}` }), {
       decodeInline,
-      verifyTag: async () => ({ l2Address: PEER_L2, xmtpAddress: PEER_XMTP }),
+      verifyTag: async () => ({ status: "resolved", l2Address: PEER_L2, xmtpAddress: PEER_XMTP }),
       ownTag: "bob",
       ownL2Address: OWN_L2,
     })

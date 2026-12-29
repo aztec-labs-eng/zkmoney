@@ -53,7 +53,7 @@ export async function seedPublishedAddress(session: Session, sipaAddress: Addres
     recipientHash: Fr.random().toString(),
     recoveryAddress: deriveRecoveryAddress(demoStealthKey().publicKey, messageSecret).toString(),
     l1ChainId: 11155111,
-    amount: "0",
+    amountAtomic: "0",
     tokenSymbol: WALLET_TOKEN_SYMBOL,
     tokenAddress: DEMO_L1_TOKEN,
     phase: "broadcast",
@@ -78,7 +78,7 @@ export function sendUnresolved(target: Address): void {
       type: "observed",
       fields: {
         phase: "funded",
-        amount: "24",
+        amountAtomic: (24n * 10n ** 18n).toString(),
         fundingTxHash: `0x${"0d".repeat(32)}`,
         fundingFromAddress: DEMO_L1_FUNDER,
       },

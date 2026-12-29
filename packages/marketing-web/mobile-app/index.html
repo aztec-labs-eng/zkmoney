@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#141414" />
+    <meta name="color-scheme" content="dark" />
+    <title>{{waitlist.app.title}}</title>
+    <meta name="description" content="{{waitlist.app.lede}}" />
+    <link rel="canonical" href="https://zk.money/mobile-app/" />
+    <link rel="icon" type="image/png" sizes="180x180" href="/favicon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <meta property="og:site_name" content="zk.money" />
+    <meta property="og:title" content="{{waitlist.app.title}}" />
+    <meta property="og:description" content="{{waitlist.app.lede}}" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://zk.money/mobile-app/" />
+    <meta property="og:image" content="https://zk.money/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="{{meta.imageAlt}}" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="{{waitlist.app.title}}" />
+    <meta name="twitter:description" content="{{waitlist.app.lede}}" />
+    <meta name="twitter:image" content="https://zk.money/og.png" />
+    <link rel="preload" as="font" type="font/ttf" href="/fonts/Sen-VariableFont.ttf" crossorigin />
+    <link rel="stylesheet" href="/src/waitlist/waitlist.css" />
+  </head>
+  <body class="wl" data-waitlist="app">
+    <header class="wl-top">
+      <a class="wl-brand" data-cta="waitlist_home" href="/" aria-label="{{waitlist.home}}">
+        <img src="/home/app-icon.webp" alt="" aria-hidden="true" width="44" height="44" />
+        <span>zk.money</span>
+      </a>
+      <a class="wl-top__back" data-cta="waitlist_home" href="/">{{waitlist.back}}</a>
+    </header>
+
+    <main class="wl-main">
+      <div class="wl-main__copy">
+        <div class="wl-pitch" data-pitch>
+          <h1 class="wl-pitch__title">
+            {{waitlist.app.headline}} <br />{{waitlist.app.headlineEnd}}
+          </h1>
+          <p class="wl-pitch__lede">{{waitlist.app.lede}}</p>
+          <form class="wl-form wl-form--inline" data-form novalidate>
+            <div class="wl-form__row">
+              <label class="sr-only" for="wl-email">{{waitlist.emailLabel}}</label>
+              <input
+                class="wl-input"
+                id="wl-email"
+                type="email"
+                autocomplete="email"
+                autocapitalize="off"
+                spellcheck="false"
+                placeholder="{{waitlist.emailPlaceholder}}"
+                aria-describedby="wl-email-error wl-fine-print"
+                required
+                data-email
+              />
+              <button class="btn btn--primary wl-form__submit" type="submit">
+                {{waitlist.app.join}}
+              </button>
+            </div>
+            <p class="wl-form__error" id="wl-email-error" aria-live="polite" data-error="email"></p>
+            <p class="wl-form__error" aria-live="polite" data-error="form"></p>
+            <div class="wl-trap" aria-hidden="true">
+              <label>Leave this field empty
+                <input type="text" tabindex="-1" autocomplete="off" data-website />
+              </label>
+            </div>
+          </form>
+        </div>
+
+        <section class="wl-joined" aria-labelledby="wl-joined-title" data-joined hidden>
+          <div class="wl-joined__head">
+            <span class="wl-joined__done" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 256 256" fill="currentColor">
+                <path
+                  d="M232.49,80.49l-128,128a12,12,0,0,1-17,0l-56-56a12,12,0,1,1,17-17L96,183,215.51,63.51a12,12,0,0,1,17,17Z"
+                />
+              </svg>
+            </span>
+            <h2 class="wl-joined__title" id="wl-joined-title" tabindex="-1" data-joined-title>
+              {{waitlist.app.joinedTitle}}
+            </h2>
+            <p class="wl-joined__body" aria-live="polite" data-joined-body>
+              {{waitlist.joinedBefore}}
+              <span class="wl-joined__email" data-joined-email></span> {{waitlist.app.joinedAfter}}
+            </p>
+          </div>
+          <div class="wl-joined__next">
+            <h3 class="wl-joined__label">{{waitlist.next}}</h3>
+            <ol class="wl-steps">
+              <li class="wl-step">
+                <p class="wl-step__title">{{waitlist.now}}</p>
+                <p class="wl-step__body">{{waitlist.app.nowBody}}</p>
+                <a class="btn btn--primary wl-step__cta" data-cta="waitlist_wallet" href="https://wallet.zk.money/?flow=create"
+                  >{{waitlist.createAccount}}</a
+                >
+              </li>
+              <li class="wl-step">
+                <p class="wl-step__title">{{waitlist.app.laterTitle}}</p>
+                <p class="wl-step__body">{{waitlist.app.laterBody}}</p>
+              </li>
+            </ol>
+          </div>
+        </section>
+      </div>
+
+      <div class="wl-visual wl-visual--app" aria-hidden="true">
+        <div class="wl-visual__glow"></div>
+        <div class="wl-phone">
+          <img src="/home/app-screen.webp" alt="" aria-hidden="true" width="804" height="1750" />
+        </div>
+        <img
+          class="wl-art wl-art--icon"
+          src="/home/app-icon-float.webp"
+          alt=""
+          aria-hidden="true"
+          width="420"
+          height="444"
+        />
+      </div>
+    </main>
+
+    <footer class="wl-foot">
+      <p id="wl-fine-print">
+        {{waitlist.app.finePrint}} {{waitlist.agree}}
+        <a data-cta="waitlist_terms" href="https://docs.zk.money/terms">{{waitlist.terms}}</a> {{waitlist.and}}
+        <a data-cta="waitlist_privacy_policy" href="https://docs.zk.money/privacy-policy">{{waitlist.privacyPolicy}}</a>.
+      </p>
+    </footer>
+
+    <script type="module" src="/src/waitlist/main.ts"></script>
+  </body>
+</html>

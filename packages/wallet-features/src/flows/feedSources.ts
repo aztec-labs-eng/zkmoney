@@ -10,7 +10,6 @@ import {
   legacyStore,
   mergedRows,
   operationRows,
-  syncCatchUp,
   type BackupRotationRecord,
   type BridgeIns,
   type Transfers,
@@ -24,6 +23,7 @@ import {
   type Paylinks,
   type ReadonlyStore,
   type RecordSet,
+  type Session,
   type Requests,
   type MoveStore,
   type SipaDeposits,
@@ -98,6 +98,8 @@ export function feedBase(
   operations: Pick<Operations, "view">,
   moves: Pick<MoveStore, "view">,
   movesReplayed: ReadonlyStore<boolean>,
+  /** The boot sync is replaying history; a later catch-up is not. */
+  syncing: ReadonlyStore<boolean>,
   rollup: {
     upgrades: UpgradeActivity
     oldVersionWithdrawals: ReadonlyStore<Loaded<OldVersionWithdrawal>>
@@ -120,7 +122,7 @@ export function feedBase(
       rollup.oldVersionWithdrawals,
       processing,
       rotations,
-      syncCatchUp.status,
+      syncing,
       wallClock,
     ] as const,
     (
@@ -137,7 +139,7 @@ export function feedBase(
       oldVersionWithdrawals,
       processing,
       rotations,
-      catching,
+      booting,
       now,
     ) => ({
       links,
@@ -156,7 +158,7 @@ export function feedBase(
       // A funding whose attempt is not read reads as pending; the Passkeys sheet says why.
       rotations: rotations.loaded && !rotations.failed ? rotations.records : "unread",
       rotationsFailed: rotations.failed,
-      catchingUp: catching,
+      syncing: booting,
       now,
     }),
   )
@@ -168,6 +170,28 @@ export function feedSources(
   rows: ReadonlyStore<RecordSet<Transaction>>,
 ): ReadonlyStore<FeedSources> {
   return derived([base, rows] as const, (base, rows) => ({ ...base, rows }))
+}
+
+/**
+ * The feed's records: the rows listed, Home's by default, joined by a deep-linked or opened row's
+ * hash. The listed rows alone say whether the list has loaded, so the hash's read never blanks it.
+ */
+export function feedRows(
+  session: Pick<Session, "feed" | "feedBase" | "homeRows" | "transfers">,
+  rows?: ReadonlyStore<RecordSet<Transaction>>,
+  txHash?: string,
+): ReadonlyStore<FeedSources> {
+  if (!txHash) return rows ? feedSources(session.feedBase, rows) : session.feed
+  const listed = rows ?? session.homeRows
+  const shown = session.transfers.where("hash", txHash.toLowerCase())
+  return feedSources(
+    session.feedBase,
+    derived([mergedRows([listed, shown]), listed], (all, own) => ({
+      ...all,
+      loaded: own.loaded,
+      failed: own.failed,
+    })),
+  )
 }
 
 /** The rows exchanged with these L2 addresses, this device's sends to them among them. */

@@ -36,6 +36,11 @@ export interface MoveQuote {
   expectedOut: bigint
   minOut: bigint
   /**
+   * Moving out, what the whole burn redeems for at the quoted rate, where the terms step redeems
+   * only `routed` because the tip came off in shares first.
+   */
+  burnOut?: bigint
+  /**
    * A swap's floors out of its source: its redeem's, in the source vault's asset, and its
    * conversion's, in the base's token (0 when the vaults share an asset and skip it).
    */
@@ -213,6 +218,7 @@ const quoteFigures = (quote: MoveQuote): MoveQuote => ({
   expectedOut: quote.expectedOut,
   minOut: quote.minOut,
   withdrawalFee: quote.withdrawalFee,
+  ...(quote.burnOut !== undefined ? { burnOut: quote.burnOut } : {}),
   ...(quote.out
     ? { out: { minOut: quote.out.minOut, conversionMinOut: quote.out.conversionMinOut } }
     : {}),
@@ -339,4 +345,17 @@ export function moveTransition(
       if (record.phase !== "burning") return undefined
       return { ...record, phase: "dropped", endTime: event.at }
   }
+}
+
+/** The withdrawal record that carries `move`'s burn, whether created locally or replayed from chain. */
+export function burnForMove<R extends { localId: string; l2TxHash?: string }>(
+  move: Pick<MoveRecord, "withdrawalLocalId" | "replayedFrom">,
+  withdrawals: readonly R[],
+): R | undefined {
+  const replayed = move.replayedFrom?.toLowerCase()
+  return withdrawals.find(
+    (r) =>
+      r.localId === move.withdrawalLocalId ||
+      (replayed !== undefined && r.l2TxHash?.toLowerCase() === replayed),
+  )
 }

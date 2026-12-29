@@ -200,7 +200,7 @@ describe("requireNameClaim refusal handling", () => {
     expect(onNotice).not.toHaveBeenCalled()
   })
 
-  it("words a reservation it can't refresh from its code, with the error's text as detail only", async () => {
+  it("words a reservation it can't refresh from its code, and keeps the error only as its cause", async () => {
     const offline = new Error("offline")
     mocks.signDomain.mockRejectedValue(offline)
 
@@ -208,7 +208,7 @@ describe("requireNameClaim refusal handling", () => {
 
     expect(failure).toMatchObject({
       code: "registration.claimUnrefreshed",
-      detail: offline.message,
+      detail: undefined,
       cause: offline,
     })
     expect((failure as WalletError).data).toBeUndefined()

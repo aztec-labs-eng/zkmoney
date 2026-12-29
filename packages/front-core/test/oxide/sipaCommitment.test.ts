@@ -7,9 +7,8 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
-import { SipaSelfResolver } from "@obsidion/sdk"
 import { selfSipaResolverKeys } from "../../src/oxide/oxideAccountKeys"
-import { computeStealthRecipientHash } from "../../src/core/services/deposits/sipa/stealth"
+import { computeStealthRecipientHash, SipaSelfResolver } from "@obsidion/sdk"
 
 describe("SIPA recipient commitment", () => {
   it("is the same for the self-resolver and the deposit sync, with and without a given salt", async () => {

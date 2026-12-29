@@ -20,10 +20,15 @@ export function tickingDigits(atomic: bigint): number {
   return Math.min(MAX_TICKING_DIGITS, Math.max(MIN_TICKING_DIGITS, 8 - dollars))
 }
 
-/** A value split into the two-decimal figure and the digits that tick beneath it; floored. */
-export function splitTicking(atomic: bigint): { whole: string; ticking: string } {
+/**
+ * A value split into the two-decimal figure and the digits that tick beneath it; floored. `digits`
+ * fixes how many tick, else `tickingDigits` picks.
+ */
+export function splitTicking(
+  atomic: bigint,
+  digits = tickingDigits(atomic > 0n ? atomic : 0n),
+): { whole: string; ticking: string } {
   const value = atomic > 0n ? atomic : 0n
-  const digits = tickingDigits(value)
   const unit = 10n ** BigInt(16 - digits)
   return {
     whole: usdAtomicFloor(value),

@@ -27,8 +27,10 @@ export interface OperationHandOffProps {
   onLeave: () => void
   /** For a surface whose own close leaves the same way. */
   ref?: Ref<OperationHandOffHandle>
-  /** Offered on the working beat while the flow can still honour it. */
-  onCancel?: () => void
+  /** What the flow does, in place of the beat's words. */
+  title?: string
+  /** The passkey banner's words, in place of the default. */
+  note?: string
   /**
    * The working beat, for a flow that draws its own; `PayWorking` otherwise. `label` names a child
    * operation the root runs, in place of the preparing text. `hint` is the passkey advice to place
@@ -44,7 +46,8 @@ export interface OperationHandOffProps {
 
 export function OperationHandOff({
   onLeave,
-  onCancel,
+  title,
+  note,
   renderWorking,
   onBeat,
   until = "handoff",
@@ -74,7 +77,7 @@ export function OperationHandOff({
       {renderWorking ? (
         renderWorking(beat, label, hint)
       ) : (
-        <PayWorking beat={beat} label={label} onCancel={onCancel} hint={hint} />
+        <PayWorking beat={beat} title={title} description={label} note={note} hint={hint} />
       )}
     </>
   )

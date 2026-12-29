@@ -12,7 +12,7 @@ import {
   type Address,
   type Hex,
 } from "viem"
-import { WalletError } from "../../../engine/errors"
+import { diagnosticText, WalletError } from "../../../engine/errors"
 import type {
   BridgeInDeposit,
   BridgeInDepositLookup,
@@ -225,7 +225,9 @@ function depositOf(call: AcrossTx): AcrossDeposit {
 
 /**
  * That the deposit lands at least `landing` of the request's output token with the recipient:
- * directly, or through the MulticallHandler and a message that {@link checkMessage} passes.
+ * directly, or through the MulticallHandler and a message that {@link checkMessage} passes. Native
+ * ether out is filled as `filledAs`, its wrapped token, and only directly: the SpokePool unwraps
+ * it for a recipient with no code, and hands a contract the wrapped token.
  */
 function checkDelivery(
   deposit: AcrossDeposit,
@@ -233,8 +235,11 @@ function checkDelivery(
   handler: Address | undefined,
   landing: bigint,
 ) {
-  if (!names(deposit.outputToken, request.outputToken)) refuse("outputToken", "lands another token")
+  const native = isAddressEqual(request.outputToken, zeroAddress)
+  const filled = native ? request.filledAs : request.outputToken
+  if (!filled || !names(deposit.outputToken, filled)) refuse("outputToken", "lands another token")
   if (deposit.outputAmount < landing) refuse("outputAmount", "lands less than quoted")
+  if (native && deposit.message !== "0x") refuse("message", "sends native ether through a contract")
   if (deposit.message === "0x") {
     if (!names(deposit.recipient, request.recipient)) refuse("recipient", "pays someone else")
     return
@@ -499,17 +504,19 @@ export class AcrossBridgeIn implements BridgeInProvider, BridgeInDepositLookup {
   /** `undefined` on 404, which Across answers for a deposit it has not indexed yet. */
   private async get(path: string, name: string): Promise<unknown> {
     const response = await this.fetchImpl(`${this.apiUrl}${path}`, {
+      // eslint-disable-next-line local/timer-in-view -- ZKM-1988
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })
     if (response.status === 404 && name === "deposit status") return undefined
     if (!response.ok) {
       // eslint-disable-next-line local/no-swallow -- ZKM-1988
-      const { code, message } = (await response.json().catch(() => ({}))) as AcrossError
+      const refusal = (await response.json().catch(() => ({}))) as AcrossError
       const status = String(response.status)
+      const text = "message" in refusal ? diagnosticText(refusal) : ""
       throw new WalletError(
-        code === "AMOUNT_TOO_LOW" ? "bridge.belowFee" : "unknown",
-        `Across ${name} returned ${status}${message ? `: ${message}` : ""}`,
-        { data: { status, message: message ?? "" } },
+        refusal.code === "AMOUNT_TOO_LOW" ? "bridge.belowFee" : "unknown",
+        `Across ${name} returned ${status}${text ? `: ${text}` : ""}`,
+        { data: { status } },
       )
     }
     return response.json()

@@ -26,7 +26,7 @@ describe('buildStablecoinWithdrawal', () => {
   async function args(overrides: Partial<StablecoinWithdrawalArgs> = {}): Promise<StablecoinWithdrawalArgs> {
     return {
       from: await AztecAddress.random(),
-      executor: { address: EthAddress.random(), fee: 1n, asset: MAINNET_DAI, subsidy: EthAddress.random() },
+      executor: { address: EthAddress.random(), fee: 1n, asset: MAINNET_DAI },
       recipient: EthAddress.random(),
       relayerTip: 7n,
       amount: 100n,
@@ -110,7 +110,7 @@ describe('buildStablecoinWithdrawal', () => {
     expect(() => buildStablecoinWithdrawal(built)).toThrow(/must not be zero/);
   });
 
-  it("targets the executor's withdrawal subsidy with the finalization request, not the portal", async () => {
+  it('targets the portal with the finalization request', async () => {
     const targets: EthAddress[] = [];
     type Broadcast = L1OperationBroadcaster['methods'][keyof L1OperationBroadcaster['methods']];
     const record: Broadcast = target => {
@@ -122,13 +122,9 @@ describe('buildStablecoinWithdrawal', () => {
         L1_OPERATION_BROADCAST_TIERS.map(tier => [tier.method, record]),
       ) as L1OperationBroadcaster['methods'],
     };
+    const portal = EthAddress.random();
     const built = await args({
-      finalizationRequestBroadcastParams: {
-        broadcaster,
-        portal: EthAddress.random(),
-        target: EthAddress.random(),
-        payoutToken: MAINNET_DAI,
-      },
+      finalizationRequestBroadcastParams: { broadcaster, portal, payoutToken: MAINNET_DAI },
     });
     const { operation } = buildStablecoinWithdrawal(built);
 
@@ -141,7 +137,7 @@ describe('buildStablecoinWithdrawal', () => {
       userPayload: operation.userPayload,
     });
     expect(targets).toHaveLength(1);
-    expect(targets[0].equals(built.executor.subsidy)).toBe(true);
+    expect(targets[0].equals(portal)).toBe(true);
   });
 
   it('broadcasts no finalization request without its parameters', async () => {
@@ -156,7 +152,7 @@ describe('buildStablecoinWithdrawal', () => {
 
   it('accepts a relayer tip equal to the amount after the fee, and rejects one more', async () => {
     const built = await args({
-      executor: { address: EthAddress.random(), fee: 5n, asset: MAINNET_DAI, subsidy: EthAddress.random() },
+      executor: { address: EthAddress.random(), fee: 5n, asset: MAINNET_DAI },
       amount: 100n,
       proverTip: 10n,
     });
@@ -187,7 +183,7 @@ describe('buildStablecoinWithdrawal', () => {
 
   it("pays any portal's asset as is", async () => {
     const built = await args({
-      executor: { address: EthAddress.random(), fee: 1n, asset: EthAddress.random(), subsidy: EthAddress.random() },
+      executor: { address: EthAddress.random(), fee: 1n, asset: EthAddress.random() },
     });
     const { operation, recoverySalt } = buildStablecoinWithdrawal(built);
 
@@ -205,7 +201,7 @@ describe('buildStablecoinWithdrawal', () => {
     'rejects %s from an executor that does not pay mainnet DAI, because the executor cannot pay it',
     async (_, fields) => {
       const built = await args({
-        executor: { address: EthAddress.random(), fee: 1n, asset: EthAddress.random(), subsidy: EthAddress.random() },
+        executor: { address: EthAddress.random(), fee: 1n, asset: EthAddress.random() },
         ...fields,
       });
       expect(() => buildStablecoinWithdrawal(built)).toThrow(/pays mainnet DAI/);
@@ -237,10 +233,9 @@ describe('buildStablecoinWithdrawal', () => {
 });
 
 describe('readStablecoinWithdrawalExecutor', () => {
-  it("reads the executor's fee and asset, and keeps the given withdrawal subsidy", async () => {
+  it("reads the executor's fee and asset", async () => {
     const executor = EthAddress.random();
     const asset = EthAddress.random();
-    const subsidy = EthAddress.random();
     const values: Record<string, unknown> = { FEE: 5n, ASSET: asset.toString() };
     const client = {
       readContract: ({ address, functionName }: { address: string; functionName: string }) => {
@@ -248,11 +243,10 @@ describe('readStablecoinWithdrawalExecutor', () => {
         return Promise.resolve(values[functionName]);
       },
     };
-    const read = await readStablecoinWithdrawalExecutor(client as never, executor, subsidy);
+    const read = await readStablecoinWithdrawalExecutor(client as never, executor);
     expect(read.address.equals(executor)).toBe(true);
     expect(read.fee).toBe(5n);
     expect(read.asset.equals(asset)).toBe(true);
-    expect(read.subsidy.equals(subsidy)).toBe(true);
   });
 });
 

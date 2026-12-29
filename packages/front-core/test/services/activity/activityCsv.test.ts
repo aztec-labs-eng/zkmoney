@@ -11,7 +11,6 @@ import type { SipaDeposit, SIPASweep } from "../../../src/engine/deposits/sipaDe
 import type { MoveRecord } from "../../../src/engine/moves/moveTransition"
 import type { ActivityItem } from "../../../src/engine/feed/feedRules"
 import {
-  ACTIVITY_CSV_COLUMNS,
   ACTIVITY_CSV_COVERAGE,
   activityCsv,
   activityCsvFileName,
@@ -20,7 +19,7 @@ import {
   type ActivityCsvRow,
   type ActivityCsvSources,
 } from "../../../src/core/services/activity/activityCsv"
-import { DAI, EMPTY, T0, TOKEN, deposit, only, sweep, tx, withdrawal } from "./csvFixtures"
+import { EMPTY, T0, TOKEN, deposit, only, sweep, tx, withdrawal } from "./csvFixtures"
 
 type Expected = Pick<ActivityCsvRow, "type"> & { side: "sent" | "received" }
 
@@ -175,7 +174,7 @@ describe("transactions", () => {
     const row = only({
       transactions: [
         tx("receive", {
-          amountAtomic: parseUnits("3.25", 18).toString(),
+          amountAtomic: parseUnits("3.25", 18),
           from: "alice",
           memo: "rent",
         }),
@@ -198,6 +197,85 @@ describe("withdrawals", () => {
 
   it.each(Object.entries(WITHDRAWAL_KINDS))("%s", (_, [extra, type]) => {
     expect(only({ items: [withdrawal(extra)] })?.type).toBe(type)
+  })
+
+  it.each([
+    ["in", "Savings deposit"],
+    ["out", "Savings withdrawal"],
+  ] as const)("reports a burn funding a move %s by the move's direction", (direction, type) => {
+    const moveBurns = new Map([["wdraw_1", direction]])
+    expect(only({ items: [withdrawal()], moveBurns })?.type).toBe(type)
+  })
+
+  describe("a move with no stored burn", () => {
+    const type: Record<"in" | "out", ActivityCsvRow["type"]> = {
+      in: "Savings deposit",
+      out: "Savings withdrawal",
+    }
+    const moved = (extra: Partial<MoveRecord>) =>
+      ({
+        direction: "in",
+        amount: parseUnits("10", 18),
+        phase: "claimed",
+        startTime: T0,
+        replayedFrom: "0xl2",
+        deposit: { inboxIndex: 3n, amount: parseUnits("9.5", 18), at: T0 + 1000 },
+        l1: { releaseTx: "0xrun" },
+        ...extra,
+      } as MoveRecord)
+
+    it("reports a move in as Main sending what it burned", () => {
+      expect(only({ unburnedMoves: [moved({})] })).toMatchObject({
+        timestampMs: T0,
+        type: type.in,
+        sent: { amount: "10", currency: "DAI" },
+        aztecTxHash: "0xl2",
+        ethereumTxHash: "0xrun",
+      })
+    })
+
+    it("reports a move out as Main receiving what landed", () => {
+      expect(only({ unburnedMoves: [moved({ direction: "out" })] })).toMatchObject({
+        timestampMs: T0 + 1000,
+        type: type.out,
+        received: { amount: "9.5", currency: "DAI" },
+      })
+    })
+
+    it("reports none before its deposit is claimed", () => {
+      expect(only({ unburnedMoves: [moved({ phase: "released" })] })).toBeUndefined()
+    })
+
+    it("reports a move in recovered to L1 as Main sending what it burned to that address", () => {
+      const recovered = {
+        phase: "recovered",
+        deposit: undefined,
+        endTime: T0 + 2000,
+        recoveredTo: "0xrecovered",
+        l1: { recoveryTx: "0xrecovery" },
+      } as Partial<MoveRecord>
+      expect(only({ unburnedMoves: [moved(recovered)] })).toMatchObject({
+        timestampMs: T0 + 2000,
+        type: type.in,
+        sent: { amount: "10", currency: "DAI" },
+        counterparty: { address: "0xrecovered", network: "Ethereum" },
+        ethereumTxHash: "0xrecovery",
+      })
+      expect(only({ unburnedMoves: [moved({ ...recovered, direction: "out" })] })).toBeUndefined()
+    })
+  })
+
+  it("counts a released unwrap in ETH, as what its tip and fee leave of the burn", () => {
+    const unwrap = withdrawal({
+      tokenSymbol: "WETH",
+      executorUnwrap: { executor: "0xe7", nonce: "0x77" },
+      withdrawalFee: parseUnits("0.25", 18).toString(),
+      receivedAmount: undefined,
+    })
+    expect(only({ items: [unwrap] })).toMatchObject({
+      sent: { amount: "9.25", currency: "ETH" },
+      fee: { amount: "0.75", currency: "ETH" },
+    })
   })
 
   it.each(["DAI", "OXDAI"])(
@@ -223,6 +301,7 @@ describe("upgrade batches", () => {
       ...EMPTY,
       items: [upgradeBatch("received"), deposit({ sipaAddress: SIPA })],
     })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
     expect(rows.map((r) => r.type).sort()).toEqual(["Upgrade in", "Upgrade out"])
     const out = rows.find((r) => r.type === "Upgrade out")
     expect(out).toMatchObject({ sent: { amount: "10", currency: "DAI" }, aztecTxHash: "0xcarrier" })
@@ -315,6 +394,7 @@ describe("deposits", () => {
         }),
       ],
     })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
     expect(rows.map((r) => r.type)).toEqual(["Payment request paid", "Deposit"])
   })
 })
@@ -359,6 +439,16 @@ describe("deposits across rows", () => {
     expect(row?.received).toEqual({ amount: "19", currency: "DAI" })
   })
 
+  it("reports wrapped ether as ETH, with its fee", () => {
+    const ether = { tokenSymbol: "WETH", tokenDecimals: 18 }
+    const swept = sweep("7", "0.5", "0.4999", { ...ether, fundingTokenSymbol: "ETH" })
+    const row = only({ items: [deposit({ ...ether, sweeps: [swept] })] })
+    expect([row?.received, row?.fee]).toEqual([
+      { amount: "0.5", currency: "ETH" },
+      { amount: "0.0001", currency: "ETH" },
+    ])
+  })
+
   it("reports a past payment split out of its address's record once, among the record's sweeps", () => {
     const split: ActivityItem = {
       kind: "bridge.sipaDeposit",
@@ -380,6 +470,7 @@ describe("registrations", () => {
       ],
     })
     expect(row).toMatchObject({
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
       type: "Name registration",
       received: { amount: "7", currency: "DAI" },
       fee: { amount: "5", currency: "DAI" },
@@ -388,6 +479,7 @@ describe("registrations", () => {
 
   it("a registration paid from the balance reports the gross burned and what arrived", () => {
     expect(only({ items: [withdrawal({ intent: "registration" })] })).toMatchObject({
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
       type: "Name registration",
       sent: { amount: "9.5", currency: "DAI" },
       fee: { amount: "0.5", currency: "DAI" },
@@ -513,6 +605,7 @@ describe("counterparty", () => {
       ...EMPTY,
       transactions: [tx("send", { toTag: "bob", to: "0xabc", memo: "rent" })],
     })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
     expect(csv).toContain(",Payment sent · bob · 0xabc · rent,")
   })
 })
@@ -544,7 +637,7 @@ describe("a 6-decimal token", () => {
       ...EMPTY,
       walletToken: USDC,
       transactions: [
-        tx("send", { token: { ...TOKEN, symbol: "", decimals: 6 }, amountAtomic: "2500000" }),
+        tx("send", { token: { ...TOKEN, symbol: "", decimals: 6 }, amountAtomic: 2_500_000n }),
       ],
       items: [
         deposit({
@@ -608,7 +701,9 @@ describe("the file", () => {
       "Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee Currency," +
         "Net Worth Amount,Net Worth Currency,Label,Description,TxHash",
     )
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
     expect(lines[1]).toMatch(/^2026-01-02 03:04:05 UTC,,,12.5,DAI,/)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
     expect(lines[2]).toMatch(/^2026-01-02 03:05:05 UTC,12.5,DAI,,,/)
   })
 
@@ -630,6 +725,7 @@ describe("the file", () => {
 
   it("quotes commas and quotes", () => {
     const csv = activityCsv({ ...EMPTY, transactions: [tx("send", { memo: 'a, "x"' })] })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
     expect(csv).toContain(`"Payment sent · a, ""x"""`)
   })
 

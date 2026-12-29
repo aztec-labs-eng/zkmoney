@@ -15,7 +15,10 @@ import {
 export const SAVINGS_ESTIMATE_TICK_MS = 120
 
 export interface SavingsEstimate {
-  /** Savings' worth, carried to now while ticking, else as last read; unknown as the total is. */
+  /**
+   * Savings' worth, carried to now while ticking, else as last read; unknown as the total is,
+   * and nothing once loaded with no line.
+   */
   value: bigint | undefined
   /** What Savings has earned at that worth; unknown as `selectSavingsEarned` is. */
   earned: bigint | undefined
@@ -46,7 +49,7 @@ export function selectSavingsEstimate(
       : read
   }
   return {
-    value: savingsTotal(savings, usdOf),
+    value: savings.hydrated && savings.lines.length === 0 ? 0n : savingsTotal(savings, usdOf),
     earned: selectSavingsEarned(savings, usdOf),
     ticking: carried,
   }

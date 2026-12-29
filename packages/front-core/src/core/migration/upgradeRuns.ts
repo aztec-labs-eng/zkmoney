@@ -93,7 +93,7 @@ export function upgradeRecipients(items: readonly ActivityItem[]): ReadonlySet<s
 /** The deposit that speaks for a leg: seen, and funded or swept. */
 export function legDeposit(leg: UpgradeLeg): SipaDeposit | undefined {
   const arrival = leg.arrival
-  return arrival && (arrival.sweepTxHash || Number(arrival.amount) > 0) ? arrival : undefined
+  return arrival && (arrival.sweepTxHash || BigInt(arrival.amountAtomic) > 0n) ? arrival : undefined
 }
 
 /** Where a leg stands: its batch's step until its deposit speaks for it, then the deposit's phase. */

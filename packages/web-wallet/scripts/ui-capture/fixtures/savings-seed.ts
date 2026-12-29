@@ -160,6 +160,7 @@ const FIXTURES = {
   vaults: BOTH,
   delayed: BOTH,
   fresh: { held: [SKY], listed: [SKY, USDC_VAULT] },
+  empty: { held: [], listed: [SKY, USDC_VAULT] },
   exit: { held: [SKY, USDC_VAULT], listed: [SKY] },
   delisted: { held: [SKY], listed: [] },
   loading: { ...BOTH, unread: true },
@@ -402,12 +403,7 @@ export function savingsVaultSwapTargets(
   const deployment = pinnedHoldings(savingsDeployment(fixture))
   const { holdings: listed } = holdingCatalog(deployment, savingsListed(fixture))
   const routes = {
-    sky: () =>
-      skyEscrowRoutes({
-        l1: NO_L1,
-        broadcaster: () =>
-          Promise.reject(new WalletError("invariant", "the capture binds no broadcaster")),
-      }),
+    sky: () => skyEscrowRoutes({ l1: NO_L1 }),
     executor: () => executorRoutes({ l1: NO_L1, eth: { chainId: 31337n } }),
   }
   const holdsVault = spec(fixture).held.some((line) => line !== SKY)
@@ -642,7 +638,7 @@ export async function seedSavings(session: Session, fixture: SavingsFixture): Pr
     return
   }
   if (fixture !== "delayed") {
-    if (!deployed(spec(fixture)).includes(SKY)) return
+    if (held.length === 0 || !deployed(spec(fixture)).includes(SKY)) return
     const arriving = move(SKY, "capture-move-arriving", UNIT + fees, now - 540_000)
     await moves.apply(arriving.id, { type: "built", record: arriving })
     await moves.apply(arriving.id, { type: "burnMined" })

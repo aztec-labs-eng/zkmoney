@@ -22,6 +22,10 @@
         "steakusdc": {
           "sweepTip": "250000000000000000",
           "beneficiaryFee": "144000000000000000"
+        },
+        "weth": {
+          "sweepTip": "170000000000000",
+          "beneficiaryFee": "100000000000000"
         }
       },
       "registration": {
@@ -52,6 +56,11 @@
         "targetRelayerProfit": "100000000000000000",
         "maxSubsidyPerOperation": "12000000000000000000",
         "minCreditedAmount": "1000000000000000000"
+      },
+      "weth": {
+        "targetRelayerProfit": "70000000000000",
+        "maxSubsidyPerOperation": "0",
+        "minCreditedAmount": "700000000000000"
       }
     }
   }

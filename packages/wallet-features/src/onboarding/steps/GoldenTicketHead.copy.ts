@@ -9,7 +9,7 @@ export default {
     introHint: openTicket,
   },
   paid: {
-    badge: "Payment link",
+    badge: "Paylink",
     title: "Pick any name",
     introLabel: "Open your payment",
     introHint: "Tap to open your payment",

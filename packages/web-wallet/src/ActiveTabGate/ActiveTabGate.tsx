@@ -240,7 +240,7 @@ function ActiveTabWallet({ boot }: { boot: PageBoot }) {
         </TabNotice>
       )
     case "opening":
-      if (!state.takeover && !state.stalled) return <BootSplash />
+      if (!state.stalled) return <BootSplash label={state.takeover ? copy.switching : undefined} />
       return (
         <TabNotice title={state.takeover ? copy.switching : copy.loading}>
           <Spinner size={28} />
@@ -319,7 +319,7 @@ function BootFailure({ error, page }: { error: unknown; page: Page }) {
         config={config}
         session={null}
       />
-      <ErrorModalHost network={config.network} now={now} exit={clearWalletData} />
+      <ErrorModalHost network={config.network} clock={page} exit={clearWalletData} />
       <Opened
         fire={() =>
           reportBootFailure(analytics, error, config, activeTab, now, platform.errors.report)

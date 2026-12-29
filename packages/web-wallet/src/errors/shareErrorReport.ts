@@ -1,6 +1,5 @@
 import { reportedErrorLines, scrubReportText } from "@obsidion/front-core"
 import { passkeyDiagnosticsText } from "@obsidion/passkey-web"
-import { writeClipboard } from "../ui/parts/hooks"
 import type { Network } from "@obsidion/core/constants"
 import type { Analytics } from "../lib/analytics"
 import type { ErrorModalPayload } from "./errorModal"
@@ -9,7 +8,7 @@ import type { ErrorModalPayload } from "./errorModal"
  * Plain-text diagnostic blob for clipboard copy, the passkey snapshot's text after it. Its text is
  * scrubbed as a sent report's is, and it names the error and each error it wraps.
  */
-function errorReportText(payload: ErrorModalPayload, network: Network, at: number): string {
+export function errorReportText(payload: ErrorModalPayload, network: Network, at: number): string {
   const [thrown, ...causes] = payload.error ? reportedErrorLines(payload.error) : []
   const report = [
     "zk.money error report",
@@ -27,15 +26,6 @@ function errorReportText(payload: ErrorModalPayload, network: Network, at: numbe
   return payload.diagnostics
     ? `${report}\n\n${passkeyDiagnosticsText(payload.diagnostics)}`
     : report
-}
-
-/** Writes the report to the clipboard, stamped `at`. */
-export async function copyErrorReport(
-  payload: ErrorModalPayload,
-  network: Network,
-  at: number,
-): Promise<void> {
-  await writeClipboard(errorReportText(payload, network, at))
 }
 
 /**

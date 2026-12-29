@@ -1,11 +1,5 @@
-import { WalletError } from "@obsidion/core/errors"
-import type { SavingsDirection, SavingsPosition } from "@obsidion/front-core/headless"
-
-/** The tips a quote refused for exceeding the burn, in the burn's units. */
-export const tipsOf = (err: unknown): bigint | undefined =>
-  err instanceof WalletError && err.code === "move.tipsExceedAmount" && err.data?.tips
-    ? BigInt(err.data.tips)
-    : undefined
+import { tipsOf } from "../fees/refusedTips"
+import type { MoveDirection, SavingsPosition } from "@obsidion/front-core/headless"
 
 /**
  * The fee a refused move's tips stand for, in dollars: the tips themselves on a move in, and on a
@@ -13,7 +7,7 @@ export const tipsOf = (err: unknown): bigint | undefined =>
  */
 export function refusedMoveFee(
   err: unknown,
-  direction: SavingsDirection,
+  direction: MoveDirection,
   position: Pick<SavingsPosition, "shares"> | null,
   worth: bigint | undefined,
 ): bigint | undefined {

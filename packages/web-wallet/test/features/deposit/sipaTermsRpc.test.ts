@@ -66,7 +66,7 @@ const pending: SipaDeposit = {
     forwardingTable: DEMO_OXIDE_TUPLE.forwardingTable as Address,
   },
   l1ChainId: defaultConfig.l1ChainId,
-  amount: "101",
+  amountAtomic: "101000000000000000000",
   tokenSymbol: "DAI",
   tokenAddress: DEMO_L1_TOKEN,
   tokenDecimals: 18,

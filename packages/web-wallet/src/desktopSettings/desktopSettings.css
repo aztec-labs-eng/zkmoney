@@ -96,7 +96,7 @@
 }
 .ww-dsettings__switch input {
   margin-top: 5px;
-  accent-color: #ad33ff;
+  accent-color: var(--accent-indigo);
 }
 .ww-dsettings__actions {
   display: flex;
@@ -107,10 +107,6 @@
 .ww-dsettings__reset {
   align-self: flex-start;
   color: var(--text-secondary);
-}
-.ww-dsettings__reset:hover:not(:disabled) {
-  color: var(--text-primary);
-  text-decoration: underline;
 }
 .ww-dsettings__status {
   font-size: 14px;

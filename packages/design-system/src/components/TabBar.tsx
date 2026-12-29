@@ -1,12 +1,14 @@
 import { Glass } from "@samasante/liquid-glass"
-import { useRef, useState, type PointerEvent, type TouchEvent } from "react"
+import { useRef, useState, type PointerEvent, type ReactNode, type TouchEvent } from "react"
 import { Icon } from "./Icon"
 
 export interface TabConfig {
   name: string
   label: string
-  /** Icon name — the app uses "home", "send", "history-clock", "payments-arrows", "person", "receive". */
+  /** An `Icon` name, such as "house" or "arrow-up-right". */
   icon: string
+  /** A small mark over the icon's corner, such as a "New" `ComingSoonPill`. */
+  badge?: ReactNode
 }
 
 export interface TabBarProps {
@@ -18,8 +20,13 @@ export interface TabBarProps {
    * instead, so the bar does not buzz.
    */
   onTabChange?: (name: string, change: { replace: boolean }) => boolean | void
-  /** Space between tabs, px. */
+  /** Space between tabs, px. Without it, 16px from a 402px screen, less below so the labels keep air between them. */
   gap?: number
+  /**
+   * A flat bar across the full width, for docking to the bottom edge: no glass and no lens, the
+   * active tab told by its ink alone.
+   */
+  docked?: boolean
   className?: string
 }
 
@@ -60,8 +67,17 @@ const makeSwitch = (input: HTMLInputElement | null) => input?.setAttribute("swit
  * Pressing and dragging along the bar switches to each tab the pointer enters.
  * Each change of tab buzzes.
  */
-export function TabBar({ tabs, activeTab, onTabChange, gap = 16, className }: TabBarProps) {
+export function TabBar({
+  tabs,
+  activeTab,
+  onTabChange,
+  gap,
+  docked = false,
+  className,
+}: TabBarProps) {
+  const Bar = docked ? "div" : Glass
   const n = tabs.length
+  const space = gap === undefined ? "var(--zkm-tab-gap)" : `${gap}px`
   const activeIndex = tabs.findIndex((t) => t.name === activeTab)
   /** Last tab the pressed primary pointer was on (-1 if it pressed between tabs); null when not pressed. */
   const pressed = useRef<number | null>(null)
@@ -129,9 +145,11 @@ export function TabBar({ tabs, activeTab, onTabChange, gap = 16, className }: Ta
   }
   // Glass pins display:inline-block inline, so the flex layout must come through the style prop.
   return (
-    <Glass
-      className={["zkm-tab-bar", className].filter(Boolean).join(" ")}
-      style={{ display: "flex", gap }}
+    <Bar
+      className={["zkm-tab-bar", docked && "zkm-tab-bar--docked", className]
+        .filter(Boolean)
+        .join(" ")}
+      style={{ display: "flex", gap: space }}
       onPointerDown={(e) => {
         touched.current = e.pointerType === "touch"
         if (!e.isPrimary) return
@@ -166,7 +184,7 @@ export function TabBar({ tabs, activeTab, onTabChange, gap = 16, className }: Ta
       onTouchEnd={endTouch}
       onTouchCancel={endTouch}
     >
-      {activeIndex >= 0 && (
+      {!docked && activeIndex >= 0 && (
         <Glass
           className="zkm-tab-bar__indicator"
           aria-hidden
@@ -175,10 +193,14 @@ export function TabBar({ tabs, activeTab, onTabChange, gap = 16, className }: Ta
             // Glass only honors position from the style prop (it pins relative inline otherwise).
             position: "absolute",
             left: `${BAR_SIDE_PAD - LENS_OVERHANG}px`,
-            width: `calc((100% - ${2 * BAR_SIDE_PAD}px - ${gap * (n - 1)}px) / ${n} + ${2 * LENS_OVERHANG}px)`,
+            width: `calc((100% - ${2 * BAR_SIDE_PAD}px - ${n - 1} * ${space}) / ${n} + ${
+              2 * LENS_OVERHANG
+            }px)`,
             // translateX % is relative to the lens's own (overhung) width, so the
             // per-tab step trims the overhang back out: lensW + (gap - 2*overhang) = tabW + gap.
-            transform: `translateX(calc(${activeIndex} * (100% + ${gap - 2 * LENS_OVERHANG}px)))`,
+            transform: `translateX(calc(${activeIndex} * (100% + ${space} - ${
+              2 * LENS_OVERHANG
+            }px)))`,
           }}
         />
       )}
@@ -198,9 +220,10 @@ export function TabBar({ tabs, activeTab, onTabChange, gap = 16, className }: Ta
             aria-current={active ? "page" : undefined}
           >
             <span className="zkm-tab-bar__icon">
-              <Icon name={t.icon} size={t.icon === "person" ? 21 : 20} />
+              <Icon name={t.icon} size={22} />
             </span>
             <span className="zkm-tab-bar__label">{t.label}</span>
+            {t.badge && <span className="zkm-tab-bar__badge">{t.badge}</span>}
             {ios && (
               <span className="zkm-tab-bar__haptic" aria-hidden>
                 <input
@@ -217,7 +240,7 @@ export function TabBar({ tabs, activeTab, onTabChange, gap = 16, className }: Ta
           </button>
         )
       })}
-    </Glass>
+    </Bar>
   )
 }
 

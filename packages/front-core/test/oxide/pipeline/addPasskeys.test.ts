@@ -162,7 +162,7 @@ describe("add-passkey SIPAs", () => {
   it("fails only the event of a recorded user operation no blessed implementation derives", async () => {
     const w = await pipelineWorld()
     const { earlier } = await addPasskey(w)
-    await w.saved(earlier, { phase: "broadcast", intent: "add-passkey", amount: "0" })
+    await w.saved(earlier, { phase: "broadcast", intent: "add-passkey", amountAtomic: "0" })
     const plain = await w.announced(2)
     swept(w, plain, 6n)
 
@@ -217,7 +217,7 @@ describe("add-passkey SIPAs", () => {
     await w.saved(earlier, {
       phase: "sweeping",
       replayed: true,
-      amount: "0",
+      amountAtomic: "0",
       messageSecret: "",
       startTime: 1,
     })
@@ -243,7 +243,7 @@ describe("add-passkey SIPAs", () => {
     await w.saved(earlier, {
       phase: "broadcast",
       replayed: true,
-      amount: "0",
+      amountAtomic: "0",
       messageSecret: "",
       recipientL2Address: `0x${"09".repeat(32)}`,
     })
@@ -261,10 +261,15 @@ describe("add-passkey SIPAs", () => {
     await w.saved(registration, {
       phase: "broadcast",
       replayed: true,
-      amount: "0",
+      amountAtomic: "0",
       intent: "registration",
     })
-    await w.saved(clone, { phase: "broadcast", replayed: true, amount: "0", intent: "add-passkey" })
+    await w.saved(clone, {
+      phase: "broadcast",
+      replayed: true,
+      amountAtomic: "0",
+      intent: "add-passkey",
+    })
     swept(w, clone)
 
     expect((await w.pass()).claimed).toMatchObject({ claimed: 1, failed: 0 })
@@ -282,7 +287,7 @@ describe("add-passkey SIPAs", () => {
       phase: "broadcast",
       replayed: true,
       intent: "registration",
-      amount: "0",
+      amountAtomic: "0",
       observedFrom: (w.l1.head - 1_000n).toString(),
     })
     swept(w, clone)
@@ -341,7 +346,7 @@ describe("add-passkey SIPAs", () => {
     await w.saved(registration, {
       phase: "claimed",
       intent: "registration",
-      amount: "5",
+      amountAtomic: "5000000000000000000",
       inboxIndex: "1",
       endTime: 1,
     })
@@ -364,7 +369,7 @@ describe("add-passkey SIPAs", () => {
       phase: "recoverable",
       replayed: true,
       intent: "registration",
-      amount: "0.000001",
+      amountAtomic: "1000000000000",
     })
     w.l1.setBalance(registration.address, DAI, 10n ** 12n)
     swept(w, clone)
@@ -375,7 +380,7 @@ describe("add-passkey SIPAs", () => {
 
     expect(await w.get(registration.address)).toMatchObject({
       intent: "registration",
-      amount: "0.000001",
+      amountAtomic: "1000000000000",
     })
     expect(await w.get(clone.address)).toMatchObject({
       intent: "add-passkey",
@@ -469,7 +474,7 @@ describe("strays", () => {
     const w = await pipelineWorld()
     const { earlier } = await addPasskey(w)
     // As adoption files it: the factory's intent, no origin.
-    await w.saved(earlier, { phase: "broadcast", intent: "add-passkey", amount: "0" })
+    await w.saved(earlier, { phase: "broadcast", intent: "add-passkey", amountAtomic: "0" })
     w.l1.cloneImplementation.set(earlier.address.toLowerCase(), EARLIER_IMPL)
     blessedListDown(w)
     swept(w, earlier)
@@ -488,7 +493,7 @@ describe("strays", () => {
     await w.saved(earlier, {
       phase: "broadcast",
       intent: "add-passkey",
-      amount: "0",
+      amountAtomic: "0",
       origin: { implementation: EARLIER_IMPL } as never,
     })
     swept(w, earlier)
@@ -500,7 +505,7 @@ describe("strays", () => {
   it("backfills a recorded add-passkey's origin from the blessed implementation that derives it", async () => {
     const w = await pipelineWorld()
     const { earlier } = await addPasskey(w, true)
-    await w.saved(earlier, { phase: "broadcast", intent: "add-passkey", amount: "0" })
+    await w.saved(earlier, { phase: "broadcast", intent: "add-passkey", amountAtomic: "0" })
 
     await w.scan()
 

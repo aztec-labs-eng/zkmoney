@@ -6,9 +6,8 @@ import {
 } from "@aztec-labs/stdlib/tx"
 
 /**
- * The node's reasons that a new proof of the same send can clear: the anchor block, the expiry,
- * the fee floor and the notes spent all move with the chain. Any other reason, such as an invalid
- * proof, a wrong chain id or a fee payer with too little balance, refuses every new proof too.
+ * Refusals that a fresh proof can address: the anchor block, the expiry, the fee floor and the
+ * notes spent all move with the chain.
  */
 const RETRYABLE: readonly string[] = [
   TX_ERROR_BLOCK_HEADER,
@@ -20,9 +19,8 @@ const RETRYABLE: readonly string[] = [
 const REFUSAL = /Invalid tx: (.*)/
 
 /**
- * The node refused a transaction when it was sent: it never entered the mempool, and never will.
- * `reasons` are the node's, and `retryable` says a new proof can clear every one of them. The
- * node's error stays its `cause`.
+ * The node refused one submission attempt. A previous RPC attempt for the same hash may have
+ * succeeded. `retryable` describes the reasons for this refusal, not the fate of the hash.
  */
 export class TxRejectedError extends Error {
   override readonly name = "TxRejectedError"

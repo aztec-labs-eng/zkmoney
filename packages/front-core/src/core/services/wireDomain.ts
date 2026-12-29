@@ -8,7 +8,7 @@ import { WalletError } from "../../engine/errors"
  * Tags are stored bare (`"alice"`); the `@alice.zk.money` form is display chrome
  * only. The Registry registration/resolution node is built here from the bare tag
  * plus the supplied wire domain (`tuple.ensDomain`): `oxidestaging.eth` on testnet,
- * `zk.money` on mainnet (app-overlaid there, since the prod.v4.json entry leaves it empty). Raw
+ * `zkmoneystaging.eth` on staging, `zk.money` on prod. Raw
  * `namehash` (no ENS normalize) to stay byte-identical with the oxide
  * `register_name` reference flow.
  *

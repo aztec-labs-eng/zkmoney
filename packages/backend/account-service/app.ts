@@ -56,7 +56,7 @@ import { createPastUserRouter } from "./src/eligibility/router.js"
 import { PgEligibilityClaimStore } from "./src/eligibility/PgEligibilityClaimStore.js"
 import { createPastUserLinksRouter } from "./src/eligibility/links.js"
 import { PgPastUserLinkStore } from "./src/eligibility/PgPastUserLinkStore.js"
-import { createLimiters } from "./src/gating/rateLimiting.js"
+import { createLimiters, viewerKey } from "./src/gating/rateLimiting.js"
 import { PgInviteStore } from "./src/invites/PgInviteStore.js"
 import { createInviteRouter } from "./src/invites/router.js"
 import { INVITE_CREDIT_INTERVAL_MS, runInviteCreditPass } from "./src/invites/creditPass.js"
@@ -277,6 +277,7 @@ export async function createApp(
     }
     app.use("/domain", createEligibilityLeavesRouter(pastUsers, extraPastUsers))
     const listed = pastUserLookup(() => pastUserList(pastUsers, extraPastUsers))
+    const linkViewerIp = viewerKey(config.trustedProxyToken, false)
     const pastUserLinks =
       config.pastUserLinkKey && new PgPastUserLinkStore(pool, config.pastUserLinkKey)
     app.use("/domain", createPastUserLinksRouter(limiters.pastUserLinks, pastUserLinks))
@@ -317,6 +318,15 @@ export async function createApp(
         holdsGrant: (nameHash, nullifier) => service.holdsEarnedGrant(nameHash, nullifier),
         listed,
         links: pastUserLinks,
+        claimLinkViewer: rateLimitStore
+          ? (req, client) =>
+              rateLimitStore.claim(
+                "past-user-link-assignment",
+                linkViewerIp(req),
+                24 * 60 * 60 * 1000,
+                client,
+              )
+          : undefined,
       }),
     )
   }

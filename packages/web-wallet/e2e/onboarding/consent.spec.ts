@@ -3,6 +3,7 @@ import { expect, test } from "../support/test"
 import { addVirtualAuthenticator, FLOW_TIMEOUT } from "../support/browser"
 import { onboard } from "../support/onboarding"
 import { interceptEvents } from "../support/telemetry"
+import { homeScreen } from "../support/wallet"
 
 // The consent gate end to end, through the REAL modal → config → fireEvent transport. The wallet
 // asks once the tag is confirmed, so these specs drive onboard() and intercept the ingest baked by
@@ -79,7 +80,7 @@ test("consent declined: only identifier-free signup events are sent, and the dec
     })
 
   await onboard(page, suiteHandle("ad"), FLOW_TIMEOUT, { consent: "decline" })
-  const share = page.getByRole("button", { name: "Share anonymous data" })
+  const share = page.getByRole("button", { name: "Share usage data" })
   await expect(share).toHaveCount(0)
   // The signup's own steps report, and nothing else does.
   await expect.poll(() => posts.length).toBeGreaterThan(0)
@@ -88,7 +89,7 @@ test("consent declined: only identifier-free signup events are sent, and the dec
   // Decline persisted: a reload with asked=true does not re-prompt, and the closed gate still sends
   // nothing that names this browser.
   await page.reload()
-  await expect(page.getByText(/^(Balance|Main account)$/i)).toBeVisible({ timeout: FLOW_TIMEOUT })
+  await expect(homeScreen(page)).toBeVisible({ timeout: FLOW_TIMEOUT })
   await expect(share).toHaveCount(0)
   expect(identified()).toEqual([])
 })

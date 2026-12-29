@@ -1,10 +1,14 @@
 export default {
   label: "Deposit",
-  title: "Deposit funds",
+  title: "Add money",
+  // Proposed copy, pending review: the picker header's chip.
+  connectWallet: "Connect wallet",
+  // Proposed copy, pending review: how long a deposit on a network takes.
+  networkEta: "About {minutes} min",
   /** The intro step a payment opens on. */
   intro: {
     from: "Deposit from",
-    noteBridge: "Connect the wallet holding your {coin} on {network} to bridge.",
+    noteBridge: "Connect the wallet holding your {coin} on {network} to deposit.",
     continue: "Continue",
   },
   method: {
@@ -16,7 +20,7 @@ export default {
     l1Only: "Deposit addresses work on {network} only. Switch to",
     l1OnlyAfter: "or connect your wallet above.",
     wallet: "Connect wallet",
-    walletBridge: "Bridge from your wallet on {network}",
+    walletBridge: "Deposit from your wallet on {network}",
     walletSend: "Send from your wallet on {network}",
   },
 } as const

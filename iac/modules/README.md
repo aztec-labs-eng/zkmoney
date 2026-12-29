@@ -34,7 +34,7 @@ Arrows only point down. Nothing outside `app-tier` uses `app-tier/modules/*` (bo
 | [`core`](app-tier/modules/core/README.md) | VPC, ALB, RDS, ECS cluster, shared task execution role |
 | `address-registry` | Private S3 + CloudFront for the frozen `addresses/*.json` |
 | `config-service` | Private S3 + CloudFront for `profiles/<generation>/*.json` |
-| `web-wallet` | Wallet bucket, distribution, viewer functions, basic-auth KeyValueStore, svc proxy Lambda, staging preview distribution |
+| `web-wallet` | Wallet bucket, distribution, viewer functions, basic-auth KeyValueStore, svc proxy Lambda, PR preview distribution (dev and staging) |
 | `web-wallet/preview-host` | The prod-backed preview host for `*.preview.zk.money` (staging) |
 
 ## oxide-periphery

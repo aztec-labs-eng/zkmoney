@@ -9,6 +9,9 @@ name: CI — v5 source generation
 # (`assetName` in packages/generation-v5/scripts/check.mjs), so each change to the adapter gets a
 # new name. A published bundle is never replaced. The build job has a read-only token. Only the
 # publish job, which runs no repository code, can write.
+#
+# Every run keeps the bundle as the run's generation-v5 artifact. A pull request's run publishes
+# nothing: the PR's CI3 run downloads the artifact (bootstrap.sh fetch_v5_bundle).
 
 on:
   workflow_dispatch:
@@ -64,7 +67,6 @@ jobs:
           aztec-version: ${{ env.AZTEC_VERSION }}
 
       - name: Pack the bundle
-        if: github.event_name == 'push'
         id: pack
         run: |
           set -euo pipefail
@@ -73,8 +75,7 @@ jobs:
           tar --zstd -cf "$RUNNER_TEMP/bundle/$file" -C packages/generation-v5/dist .
           echo "file=$file" >> "$GITHUB_OUTPUT"
 
-      - if: github.event_name == 'push'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: generation-v5
           path: ${{ runner.temp }}/bundle

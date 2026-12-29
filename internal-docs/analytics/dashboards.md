@@ -64,9 +64,32 @@ Caveats:
 - The day is the browser's own UTC date, and the timestamp is the hour the API received it, so a browser with a wrong clock can land a ping on another day.
 - Builds before this event send nothing, so counts start with the release that ships it.
 
+## Savings moves
+
+`savings_move_completed` counts the moves into and out of Savings that landed, one event per move. No panel reads it yet.
+
+When it fires. Once, from the device that made the move, in the session that sees it claimed. A failed, recovered or dropped move, a swap between vaults and a move rebuilt from its burn on chain, such as another device's, send nothing. A move claimed before that session began is never sent, whether or not an earlier session sent it, and neither is one claimed while consent is off.
+
+What it carries. It rides the usage stream, so only a consenting device sends it. Its `direction` is `in` or `out`, and its `vault` is `sky` for Sky's savings, whatever its feature id in the deployment, or the vault's holding id, such as `steakhouse-usdc`. It carries no amount: the chain already gives the counts and the volume. A holding id the API's `FORWARDED_PROPS` does not list reaches PostHog without its `vault`.
+
+## 2026 Wrapped
+
+The 2026 Wrapped pill on Accounts and the video it opens (`packages/web-wallet/src/ui/wrapped`) send six events. The pill shows only once the video is hosted, so nothing arrives before then. The [2026 Wrapped dashboard](#12-2026-wrapped) reads them.
+
+| Event | Props | Fires |
+| --- | --- | --- |
+| `wrapped_shown` | none | The pill's first showing in a page load |
+| `wrapped_opened` | none | Watch video, or a press anywhere on the pill but Dismiss |
+| `wrapped_watched` | `depth`: `25`, `50`, `75` or `100` | The first time playback passes each percent of the video in one opening of the player, and every depth not yet sent at its end. Never while the player rests on its 2026 frame, and not again on Watch again |
+| `wrapped_shared` | none | Share on X |
+| `wrapped_dismissed` | none | Dismiss on the pill |
+| `wrapped_failed` | `attempt`: `1` or `2+` | A failed video load: `1` for the opening's first load, `2+` for a load after Try again |
+
+What they carry. They ride the usage stream, so only a consenting device sends them, with `viewport` (`lg` is the desktop top bar's pill, `sm` the phone's row) and the API's geography. They carry no URL: Share on X counts the tap, never the post or its link. Closing the player sends nothing.
+
 ## Dashboards
 
-Sixteen dashboards — one per funnel, the signup funnel and its conversion view, acquisition, cross-flow activation, passkey results, backup passkeys, wallet geography, the v5 to v6 upgrade, the marketing site, and the docs site — plus the Health panels. Panels are Trends/Funnel insights over the named events unless a HogQL note says otherwise.
+Eighteen dashboards: one per funnel, the signup funnel and its conversion view, acquisition, cross-flow activation, Investments, passkey results, backup passkeys, wallet geography, the v5 to v6 upgrade, the marketing site, the docs site, and the 2026 Wrapped video, plus the Health panels. Panels are Trends/Funnel insights over the named events unless a HogQL note says otherwise.
 
 ### 1. Onboarding
 
@@ -131,7 +154,9 @@ How far signups and tag changes get. The same identifier-free events as §1c, re
 
 ### 1e. Acquisition
 
-Every acquisition step carries `channel` (the link landed on) and `source` (utm tag, else referrer), kept for an hour (`web-wallet/src/lib/trafficSource.ts`). `site` is a wallet link on zk.money's own website, which marks it `via=site`; its `source` is still the website visit's own. `unknown` is an older build.
+Every acquisition step carries `channel` (the link landed on) and `source` (utm tag, else referrer), kept for an hour (`web-wallet/src/lib/trafficSource.ts`). `site` is a wallet link on zk.money's own website, which marks it `via=site`; its `source` is still the website visit's own. `welcome_back` is a link that opens the past-user check (`?welcome-back`), from the site or not, and it lasts the attribution hour: the website link, paylink or ticket the signup passes through does not replace it. A hand-off to the phone's browser carries it as `via=welcome_back`. `unknown` is an older build.
+
+Acquisition events can also carry `utm_medium`, `utm_campaign`, `utm_content`, and `referring_domain`. The wallet and API accept only the values in [`LANDING_ATTRIBUTION_VALUES`](../../packages/core/src/constants/index.ts). Add campaign labels there before using them in links. The domain comes from the browser's referrer, not the `ref` query parameter, even when a link has UTM tags. An absent field can mean there was no value, the value was not approved, or the event predates these fields.
 
 | Panel | Insight | Events |
 | --- | --- | --- |
@@ -143,7 +168,7 @@ Every acquisition step carries `channel` (the link landed on) and `source` (utm 
 | Signups and logins by week | HogQL bars: accounts saved with a new passkey and logins on the login screen | `onboarding_account_created`, `login_succeeded` |
 | Login failures | HogQL table, last 30 days, by `method` (`chooser` \| `pinned`) and `code` | `login_failed` |
 
-### 2. Send (contact send + pay-a-request)
+### 2. Send (contact send + pay-a-request + split bills)
 
 | Panel                             | Insight                                                                                                                                                                              | Events                                                               |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
@@ -154,17 +179,20 @@ Every acquisition step carries `channel` (the link landed on) and `source` (utm 
 | Pay-a-request funnel (payer side) | Funnel, breakdown by `source` (`contact` / `link` / `pay_page`, the standing pay page a scanned payment code opens); an Ethereum payment carries `route = ethereum`                                                                                                                                   | `request_opened` → `request_paid`                                    |
 | Decline rate                      | HogQL: `request_declined` / (`request_paid` + `request_declined`) per week, over contact requests only: links and the pay page cannot be declined                                                                                                           | `request_declined`, `request_paid`                                   |
 | Created→paid rate                 | HogQL: weekly count(`request_paid`) / count(`request_created`), contact requests only — a cross-device _rate_, not a per-request join. Links are left out: a code shown and scanned in person is paid without being handed out                                                                       | `request_created`, `request_paid`                                    |
+| Split bills                       | Trends, weekly: `split_created` on the requester's device once a split is saved, and `request_opened` and `request_paid` filtered `split = true` on the payers'. Counts from different devices, not a funnel. A payer with no account reports nothing | `split_created`, `request_opened`, `request_paid` |
+| Splits by number of payers        | Trends, weekly, breakdown by `shares`: the payers a split lists besides its requester (`1` to `4`, or `5+`). `split_created` also carries the total's `amount_bucket` | `split_created` |
+| Split share funnel (payer side)   | Funnel, both steps filtered `split = true`, breakdown by `source`: `contact` is a share the payer was tagged in, opened in their wallet; `link` is a share opened from the split's link. A declined share sends `request_declined` with `split` too | `request_opened` → `request_paid` |
 | Send failures                     | Trends, breakdown by `code`, `action` in (`contact:send`, `contact:request`)                                                                                                         | `action_failed`                                                      |
 
 ### 3. Withdraw
 
 | Panel                | Insight                                                                     | Events                                                                                                                 |
 | -------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Withdraw funnel      | Funnel. `withdraw_opened` carries `method` (`existing` / `fresh` / `etherfi`, or `picker` when the method picker shows on its own, so a picker visit then a method sends two). Savings moves, paylink claims, registration and migration intents and the gas leg of a split withdrawal send no ready or finalized step | `withdraw_opened` → `withdraw_confirmed` → `withdraw_submitted` → `withdraw_finalization_ready` → `withdraw_finalized` |
+| Withdraw funnel      | Funnel, broken down by `asset`: `main` for dollars, or the investing asset's id, `eth`, for Ether from Investments. Every step carries it, and rows from builds before it have none and are `main`. A dollar `withdraw_opened` carries `method`: `picker` when the method picker shows on its own, or `etherfi` for an ether.fi withdrawal. A dollar withdrawal opened straight on an address sends none. Ether's Withdraw sheet sends it with no `method`. Ready and finalized read `eth` off the record's unwrap. Savings moves, paylink claims, registration and migration intents and the gas leg of a split withdrawal send no ready or finalized step | `withdraw_opened` → `withdraw_confirmed` → `withdraw_submitted` → `withdraw_finalization_ready` → `withdraw_finalized` |
 | Time until ready to finalize | Trends, percentiles of `since_confirm_ms`: from the withdrawal's start, before its proof and submission, until the L1 leg can be finalized. Despite the property name, it does not start at the L2 confirmation | `withdraw_finalization_ready`                                                                                          |
 | L1 wait time         | Trends, median and p90 of `l1_wait_ms`: from ready to finalize until finalized on Ethereum | `withdraw_finalized`                                                                                                   |
 | Self-finalize share  | HogQL: `withdrawal_self_finalized` / `withdraw_finalized` per week, leaving out `kind` = `savings` / `paylink`          | both                                                                                                                   |
-| Withdraw failures    | Trends, breakdown by `code`, `action` = `withdraw:submit`                   | `action_failed`                                                                                                        |
+| Withdraw failures    | Trends, breakdown by `code`, `action` = `withdraw:submit`. Ether's are on [Investments](#4b-investments) | `action_failed`                                                                                                        |
 | Swap exit outcome    | Trends, breakdown by `kind` (`withdraw` / `savings` / `paylink`; unset on older builds) and `reason` (`unswappable` / `stuck`)                     | `withdrawal_swap_executed`, `withdrawal_swap_recovered`                                                                |
 | Swap exit failures   | Trends, breakdown by `code`, `action` in (`withdrawal:swap-execute`, `withdrawal:swap-recover`) | `action_failed`                                                                                     |
 
@@ -172,13 +200,40 @@ Every acquisition step carries `channel` (the link landed on) and `source` (utm 
 
 | Panel                    | Insight                                                                                                                                                                                               | Events                                                                                |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Deposit funnel           | Funnel over plain deposits (`registration` events left out): screen opened → the address sheet shows an address → funded → swept. An outside transfer is caught as funded only while the deposit screen is open; swept counts every claimed deposit, receive codes included | `deposit_sheet_opened` → `deposit_address_shown` → `deposit_funded` → `deposit_swept` |
+| Deposit funnel           | Funnel over plain deposits (`registration` events left out): screen opened → the address sheet shows an address → funded → swept, broken down by the `asset` of the address shown: `main` for dollars, `eth` for the Ether sheet. Add money's open carries no `asset`, since the coin is not picked yet; the Ether sheet's open carries it. A swept address sends one `deposit_swept` per balance its sweeps reached, an Ether sweep being one onto the asset's portal. Rows from builds before `asset` have none and are `main`. An outside transfer is caught as funded only while the deposit or Ether sheet is open; swept counts every claimed deposit, receive codes included | `deposit_sheet_opened` → `deposit_address_shown` → `deposit_funded` → `deposit_swept` |
 | Address source split     | Trends, breakdown by `address_source` on `deposit_address_shown` (`pool`, `filling` = a pool fill still proving, `derived`; older builds send `pooled`) and by `funding` on `deposit_funded` (connected-wallet send vs external transfer caught by the funding poll) | `deposit_address_shown`, `deposit_funded` |
 | Derive fallback          | Funnel over the empty-pool path only: a coin picked when the pool had no address, so one is derived and published | `address_resolve_started` → `address_resolve_succeeded` → `address_published` |
 | Time before each resolve stage | Trends, avg `prev_stage_ms` by `stage`: time since the previous stage (or since the resolve started), not time spent in the named stage                                                     | `deposit_resolve_stage`                                                               |
 | Publish latency          | Trends, percentiles of `duration_ms`                                                                                                                                                                  | `address_published`                                                                   |
 | Resolve/publish failures | Trends                                                                                                                                                                                                | `address_resolve_failed`, `address_publish_failed`                                    |
 | Recovered and self-swept deposits  | Trends, breakdown by `reason` (`registration` = manual registration sweep, `stuck` = plain deposit, `unsweepable` = recovered because the relayer can never sweep it, `registration-quote` = refund of a registration deposit whose quote ran out, `stranded` = a token left at a deposit address that no row offers to recover)                                 | `deposit_recovered`, `deposit_self_swept`                                             |
+
+### 4b. Investments
+
+Investments, an investing asset's page, the coin picked in Add money, and the Ether deposit and withdraw funnels. Every event rides the usage stream, so it counts consenting browsers only. The chain counts every Ether deposit and its amount on the asset's portal, consent or not; these panels add who looked, picked, started and gave up.
+
+| Event | Props | Fires |
+| --- | --- | --- |
+| `invest_opened` | none | Investments shows, once per mount, open or still coming soon |
+| `invest_asset_opened` | `asset` | An investing asset's page shows, once per asset per mount |
+| `deposit_coin_picked` | `coin` (`dai`, `usdc`, `usdt`, `eth`, `weth`, `other`), `network` (`ethereum`, or `other` for a bridge network), `asset` | Each coin picked in Add money's pickers, before the flow follows it. A pick that lands in an investing asset carries its id, any other `main`. Paying a request from an outside wallet sends none |
+| `deposit_sheet_opened`, `deposit_address_shown`, `deposit_funded`, `deposit_swept` | `asset` = `eth` on the Ether sheet | As in [Deposit](#4-deposit-sipa). The Ether sheet's `deposit_funded` carries no `amount_bucket`: its ranges count whole tokens, so nearly every Ether deposit would read `<5`, and the chain holds the amount |
+| `withdraw_opened`, `withdraw_confirmed`, `withdraw_submitted`, `withdraw_finalization_ready`, `withdraw_finalized` | `asset` = `eth` from the Withdraw sheet | As in [Withdraw](#3-withdraw). No `method` and no `amount_bucket` |
+| `action_failed` | `action` = `invest:withdraw`, `code` | An Ether withdrawal that failed |
+
+| Panel | Insight | Events |
+| --- | --- | --- |
+| Investments and asset page opens | Trends, weekly devices, breakdown by `asset` | `invest_opened`, `invest_asset_opened` |
+| Add money coin picks | Trends, breakdown by `coin` | `deposit_coin_picked` |
+| Ether deposit funnel | Funnel, each step `asset` = `eth` | `deposit_address_shown` → `deposit_funded` → `deposit_swept` |
+| Ether withdraw funnel | Funnel, each step `asset` = `eth` | `withdraw_opened` → `withdraw_confirmed` → `withdraw_submitted` → `withdraw_finalized` |
+| Ether withdraw failures | Trends, breakdown by `code`, `action` = `invest:withdraw` | `action_failed` |
+
+`asset` is `main` or an investing asset's profile id. A new investing asset adds its id to the API's `FORWARDED_PROPS`, or its events reach PostHog without `asset`. `withdraw_finalization_ready` and `withdraw_finalized` send `eth` for every unwrap, since the unwrap pays out wrapped ether alone: an investing asset under another id needs them to read its id from the record instead. The `tx_timing` and `proving_*` events keep `flow: withdraw` for both kinds of withdrawal.
+
+Linkability. Ether deposits are public and, at first, few. An `eth` event sent close to an Ether transfer to a deposit address can help match that device's events to the Ethereum address that sent it. The event's time does most of that: a dollar `deposit_funded` already fires within seconds of its transfer, and deposits are few of either kind. `asset` narrows a match only when deposits of both kinds land together. Savings accepts the same exposure with `vault`, and so do these events. What would reduce it: send `deposit_funded` and `deposit_swept` without `asset`, since the funnel takes it from Address shown, or send no `deposit_funded` from the Ether sheet.
+
+The hand-made "zk.money growth" dashboard counts `deposit_funded` as repeat deposits, Ether deposits included, unless its owner filters on `asset`.
 
 ### 5. Paylink (degraded copy)
 
@@ -424,7 +479,7 @@ filter, then open the seeded dashboard and compare the rendered values with the 
 including series count, percentage formatting, axis assignment, and the values after a date-filter
 change. Campaign fixtures reach PostHog only after their hour has closed; wait for them first.
 
-Apply migrations `010_posthog_passkey_cursor.sql` and `021_phone_handoff_forward_index.sql` before
+Apply migrations `010_posthog_passkey_cursor.sql` and `023_past_user_check_forward_index.sql` before
 deploying the API. They add the cursor and the index the hourly send reads; without them the send
 logs `[posthog-passkey] forward failed` every run and sends nothing, while ingest is unaffected.
 
@@ -580,12 +635,39 @@ The zk.money page (`packages/marketing-web/src/metrics.ts`) sends four identifie
 
 `marketing_landing_view.source` is the wallet's traffic source rule (`packages/web-wallet/src/lib/trafficSource.ts`): a known `utm_source`, any other tag as `other`, else the referrer's site. The page also copies the visit's `utm_*` tags, or without a `utm_source` the referrer's host as `ref`, onto its wallet links, so the wallet's `landing_viewed` attributes the arrival to the original source. The wallet treats zk.money hosts as a hand-off, so a visit with neither shows as `direct` there.
 
+The waitlist pages, `/waitlist/`, `/mobile-app/`, `/card/` and `/beta/`, send the same `marketing_landing_view` and `marketing_cta_clicked` with `page` set to `waitlist`, `mobile_app`, `card` or `beta`, and their links' `cta` values start with `waitlist_`. After `POST /v1/waitlist` answers 2xx, the page sends `marketing_waitlist_joined` with the `list` it joined (`general`, `app`, `card` or `beta`), one `interest_app`, `interest_card` or `interest_beta` flag per interest, the visit's `source`, and `campaign`. `campaign` is the visit's `utm_campaign` mapped to `waitlist`, `mobile-app`, `card`, `beta` or `investments`, with any other tag as `other` and none without one. A link inside the wallet app carries `utm_source=wallet`, which the page sends as `source` `wallet`; the wallet's Investments screen links to `/waitlist/?interest=beta&utm_source=wallet&utm_medium=app&utm_campaign=investments`. The event never carries the email or the free-text suggestion; those live only in `waitlist_signups`.
+
+The `/welcome-back` page sends `marketing_landing_view` with `page = welcome_back` once its first paylink count read ends, with `offer` set to what it shows: `left`, `claimed` or `unavailable`. A visit that leaves before that read ends is not counted. Its Verify button sends `marketing_cta_clicked` with `cta = welcome_back_verify` and the `offer` shown at the click, `loading` before the first read ends. The wallet's `past_user_check` reports each check's `outcome` (`passed`, `linked`, `claimed`, `not_found`, `blocked`, `unsigned` or `failed`, or `none` for a registered account's check that earned nothing to show) and whether it earned a paylink that a read found unclaimed (`link`).
+
 | Panel | Insight | Events |
 | --- | --- | --- |
-| Page views by source | Trends, breakdown `source`. Page loads, not visitors | `marketing_landing_view` |
+| Page views by source | Trends, breakdown `source`. Page loads, not visitors, of every page but `/welcome-back` and the waitlist pages | `marketing_landing_view` without a `page` |
 | Clicks by call to action | Trends, breakdown `cta`: the link's place on the page and where it leads (`data-cta` in `index.html`). Every link that leaves the page has one | `marketing_cta_clicked` |
 | Film opens | Trends | `marketing_film_opened` |
+| Welcome-back funnel per day | HogQL table, last 60 days: `/welcome-back` views and Verify clicks split by `offer` (`left` when paylinks remained, `claimed` when none did), then the wallet's `past_user_check` passes by whether they earned a paylink (`link`), checks that did not pass, the accounts past users made, and the free past-user name picks (`name_route_chosen` with `route = past_user`, sent at the pick, so an abandoned signup's pick counts too). The page streams and the wallet streams are not joined: counts per day, not a per-person conversion | `marketing_landing_view`, `marketing_cta_clicked`, `past_user_check`, `onboarding_account_created`, `name_route_chosen` |
+| Waitlist page views | Trends, breakdown `page`. Loads of the four waitlist pages | `marketing_landing_view` with `page` in `waitlist`, `mobile_app`, `card`, `beta` |
+| Waitlist joins by list | Trends, breakdown `list`. Signups the API accepted; a repeat signup counts again | `marketing_waitlist_joined` |
+| Waitlist joins by source and campaign | Trends, breakdown `source` and `campaign` | `marketing_waitlist_joined` |
+| Waitlist joins from the wallet | Trends where `source = wallet`, breakdown `campaign` | `marketing_waitlist_joined` |
 | Sections reached | Trends, breakdown `section` (`data-section` in `index.html`): page loads that showed each section, once per load, when half of it is on screen or it fills half the screen. How far down visitors get | `marketing_section_viewed` |
+
+The homepage's tag picker sends `marketing_tag_checked` once per settled check with `tag_result` (`available`, `taken`, `invalid`, or `unknown` when the answer could not be read), `marketing_tag_suggestion_tapped` with the suggestion's `position` (`1` to `3`), and `marketing_tag_claim_clicked` with the `tag_result` at the click. None of them carries the tag. `marketing_landing_view` also carries `referrer`, the referring site mapped by the page to a fixed list (`google`, `x`, `reddit`, `github` and others, then `other`), with none for zk.money's own hosts or no referrer.
+
+The API adds `device_class` (`ios`, `android`, `mac`, `windows`, `linux`, `other`) and `browser_family` (`chrome`, `safari`, `firefox`, `edge`, `other`) to every `marketing-web` ping's PostHog copy, read from the viewer's User-Agent (`packages/backend/zkmoney-api/src/userAgentClass.ts`). The wallet's `/svc` proxy sends it on the usage events route as `x-viewer-user-agent`, because the request it makes carries its own; the API reads that header only into the two buckets and never stores it. The page cannot set them: a value it sends is dropped from the copy and the stored row.
+
+#### Website funnel
+
+The Website funnel dashboard puts the site's pings next to the wallet's signup stream for arrivals the wallet tagged `channel = site` (the `via=site` on every wallet link of the site). The two never join, so each step is a count in the range: site clicks on Create account and on Sign in, wallet landings, `onboarding_started`, `onboarding_account_created` with `mode = create`, and `onboarding_completed` with `named`. The wallet steps arrive hourly and are dated to the hour.
+
+| Panel | Insight | Events |
+| --- | --- | --- |
+| Website funnel per day | HogQL table, last 30 days: each step's count per day | `marketing_cta_clicked`, `landing_viewed`, `onboarding_started`, `onboarding_account_created`, `onboarding_completed` |
+| Website funnel by source | HogQL table: site page loads and the wallet's site steps by `source` | the same, with `marketing_landing_view` |
+| Site clicks by button | Trends, breakdown `cta` | `marketing_cta_clicked` |
+| Tag picker results | Trends, breakdown `tag_result` | `marketing_tag_checked` |
+| Tag picker suggestions and claims | Trends, two series | `marketing_tag_suggestion_tapped`, `marketing_tag_claim_clicked` |
+| Site page loads by device and browser | HogQL table by `device_class` and `browser_family` | `marketing_landing_view` |
+| Site page loads by source and referrer | Trends, breakdown `source` and `referrer` | `marketing_landing_view` |
 
 ### 11. Docs site
 
@@ -618,6 +700,17 @@ GROUP BY 1 HAVING count(*) >= 5 ORDER BY searches DESC;
 | Docs searches by result | Trends, breakdown `found` | `docs_searched` |
 | Docs searches by page | Trends, breakdown `doc` | `docs_searched` |
 | Docs pages opened from search | Trends, `from_search = true`, breakdown `doc` | `docs_page_viewed` |
+
+### 12. 2026 Wrapped
+
+Consenting devices only. The events are in [2026 Wrapped](#2026-wrapped).
+
+| Panel | Insight | Events |
+| --- | --- | --- |
+| Wrapped funnel | Funnel within 14 days: pill shown, opened, watched to the end (`depth = 100`), shared on X | `wrapped_shown` → `wrapped_opened` → `wrapped_watched` → `wrapped_shared` |
+| Wrapped by day | Trends, unique devices a day for each of the six events | all six |
+| How far people watch | Trends, breakdown `depth` | `wrapped_watched` |
+| Video load failures | Trends, breakdown `attempt` | `wrapped_failed` |
 
 ### Health (pinned to every dashboard)
 
@@ -725,7 +818,20 @@ A stored row keeps the class name and the frames as text in `detail`.
 - **What passes through.** A bare name with no `@`, a whole number under six digits, digits that end a word such as `id1234567`, and a host and path with no scheme. Whatever has the shape of a kept key or id passes too: a raw key, a sign-in token, an address or a hash written with no `0x`, an amount joined to a long name by `-` or `_`, and a number of 31 or more digits with a letter after it.
 - **What it takes that is not a secret.** A version such as `2.21.0` becomes `[number]`. So do six or more digits that start an id of under 32 characters. A token that holds `+`, `/`, `=` or `.` is read piece by piece, so a short piece of it that starts with six digits changes too.
 
-The in-app browser notice's report has the user agent as its message, so a scrubbed report holds `[user-agent]` there. A stored row still has the request's user agent in its `user_agent` column. A report in Sentry has only the `env` description.
+The in-app browser notice's report has the user agent as its message, so a scrubbed report holds `[user-agent]` there. Neither a stored row nor a report in Sentry keeps the request's user agent, only the `env` description. The `user_agent` column, which the read view lists, is NULL on rows from current builds, and each deploy's migration run clears it on the classified rows earlier builds wrote.
+
+### Matching a report to analytics
+
+A report shares no identifier with the device's analytics events. The wallet derives the report-scoped identifier and the analytics identifier separately from the device's base id, and neither can be computed from the other. A report can still be matched to those events by what else it carries, by anyone who can read both, in Postgres, PostHog or Sentry:
+
+- **Context and time.** When a wallet action fails, the wallet sends `action_failed` under the analytics identifier, with `action` set to the context tag the report carries, and the Report click follows within seconds. So a stored row keeps only the UTC hour the report arrived in: in `created_at`, in every other time column, and as the passkey snapshot's `takenAt`. A join on context and time finds every device that failed the same step in that hour. In an hour when only one device failed that step, it finds that device. A report sent in the first seconds of an hour has a `created_at` a few seconds from its `action_failed` event, so a join on a few seconds around the hour can find its device.
+- **Order.** Within an hour, `id` gives the order in which reports arrived, which can be lined up against the order of the `action_failed` events. A reader of both tables, not of the read view, also gets the order of inserts across them from the system column `xmin`: the last `action_failed` with the report's context inserted before the report is usually its device's.
+- **Several reports.** All of a device's reports carry the same report-scoped identifier. The devices that could have sent each of them narrow to the ones they share.
+- **Device.** `env` uses the vocabulary of the wallet's `passkey_ceremony` events, which carry the analytics identifier in Postgres and in PostHog. A join on it finds the devices with the same description, with no time needed. A stored row keeps no user agent, in `user_agent` or in the passkey snapshot, because the events table keeps the same header for wallet events.
+- **Sentry.** In a tier with `SENTRY_DSN`, Sentry records when it received each report, and the report keeps its context as a tag. A reader of both Sentry and PostHog can match a report to the `action_failed` event sent seconds before it.
+- **Unclassified rows.** Each migration run cuts every time in the rows earlier builds stored to its hour and drops their user agent (`026a_error_report_hour_rows.sql`), except in a row whose `report_environment` is NULL. Legacy classification selects those rows by time, so they keep their exact time until it assigns one.
+
+So a report that quotes a tag or an address can lead to its device's analytics history through such a join, for someone who can read both.
 
 ### Sentry
 
@@ -737,6 +843,7 @@ zkmoney-api builds the Sentry event itself (`src/sentry.ts`), so nothing reaches
 - the frames, with each function scrubbed again and each path that is not a script path replaced by `[external]`;
 - the class name, and the context and the client platform as tags, each only when it is a short name that the scrub would not change;
 - the `env` values as `env.*` tags;
+- the passkey snapshot as the `passkey` context, without the user agent and with the browser's error message scrubbed, and its reference as a tag;
 - the report-scoped identifier as the user id, only when it is UUID-shaped;
 - the build version as the release, only when it is `dev`, a commit SHA or a semver;
 - the tier's report environment, `staging` or `production`.
@@ -753,7 +860,7 @@ The read view hides reports older than 90 days on every query. zkmoney-api does 
 
 ### Dormant schema and legacy rows
 
-Keep `report_environment`, the historical migrations, and the `posthog_*` columns and indexes from migration `008_error_report_delivery.sql`. No code reads or writes the delivery columns. Rows that show pending delivery are not exported; do not deliver or clear them. The migration runner replays every SQL file, so a migration that drops these columns would add and drop them again on every run. Removing them requires a separate migration ledger with a verified baseline for existing databases and fresh-install tests.
+Keep `report_environment`, the historical migrations, and the `posthog_*` columns and indexes from migration `008_error_report_delivery.sql`. No code reads or writes the delivery columns. Migration 026 sets the default of `posthog_next_attempt_at`, like that of `created_at`, to the hour, and 026a cuts the delivery times of earlier rows to the hour; neither delivers or clears a row. Rows that show pending delivery are not exported; do not deliver or clear them. The migration runner replays every SQL file, so a migration that drops these columns would add and drop them again on every run. Removing them requires a separate migration ledger with a verified baseline for existing databases and fresh-install tests.
 
 Rows with a NULL `report_environment` stay hidden. Only the legacy classification in [report maintenance](../cloud-console-maintenance.md) can assign their environment, from verified provenance and after the environment's cutover record shows that every worker-enabled task has stopped. ULT-829's staging provenance applies only to the database and interval that its evidence identifies.
 

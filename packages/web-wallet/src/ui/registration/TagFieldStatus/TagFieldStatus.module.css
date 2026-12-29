@@ -1,0 +1,5 @@
+.status {
+  display: inline-flex;
+  flex: none;
+  margin-right: 4px;
+}

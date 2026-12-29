@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest"
 import type { Address, Hash, Hex } from "viem"
 import type { SipaDeposit } from "@obsidion/front-core/headless"
 import { pendingDepositRecord, sentDepositRecord } from "../../src/deposit/sentDepositRecord"
+import { NETWORK_MAX } from "../fixtures/limits"
 
 const L1_CHAIN_ID = 11155111
 const NOW = 1_700_000_100_000
@@ -22,13 +23,13 @@ const FACTS = {
   fee: "0.25",
   token: `0x${"bb".repeat(20)}` as Address,
   sweepFeeAtomic: 250_000_000_000_000_000n,
-  txAmountCap: 5166n * 10n ** 18n,
+  txAmountCap: NETWORK_MAX,
 }
 
 const SENT = {
   address: SIPA,
   txHash: FUNDING_TX,
-  amount: "100.25",
+  amountAtomic: 100_250_000_000_000_000_000n,
   tokenSymbol: "DAI",
   tokenAddress: ROW_DAI,
   tokenDecimals: 18,
@@ -41,7 +42,7 @@ const placeholder = (patch: Partial<SipaDeposit> = {}): SipaDeposit =>
   ({
     sipaAddress: SIPA,
     phase: "broadcast",
-    amount: "0",
+    amountAtomic: "0",
     tokenSymbol: "DAI",
     l1ChainId: L1_CHAIN_ID,
     startTime: 1_700_000_000_000,
@@ -59,7 +60,7 @@ describe("pendingDepositRecord", () => {
     expect(pending).toMatchObject({
       sipaAddress: SIPA,
       phase: "funding",
-      amount: SENT.amount,
+      amountAtomic: SENT.amountAtomic.toString(),
       fee: FACTS.sweepFeeAtomic.toString(),
       tokenSymbol: "DAI",
       tokenAddress: ROW_DAI,
@@ -89,7 +90,7 @@ describe("sentDepositRecord", () => {
       NOW,
     )!
 
-    expect(merged.amount).toBe(SENT.amount)
+    expect(merged.amountAtomic).toBe(SENT.amountAtomic.toString())
     expect(merged.phase).toBe("funding")
     expect(merged.fundingTxHash).toBe(FUNDING_TX)
   })
@@ -116,7 +117,7 @@ describe("sentDepositRecord", () => {
   it("upgrades to the store's own amount, fee and hashes once the sweep lands", () => {
     const swept = placeholder({
       phase: "sweeping",
-      amount: "100",
+      amountAtomic: "100000000000000000000",
       fee: "400000000000000000",
       netAmount: "100000000000000000000",
       sweepTxHash: SWEEP_TX,
@@ -126,7 +127,7 @@ describe("sentDepositRecord", () => {
 
     expect(merged).toMatchObject({
       phase: "sweeping",
-      amount: "100",
+      amountAtomic: "100000000000000000000",
       fee: "400000000000000000",
       sweepTxHash: SWEEP_TX,
     })
@@ -138,7 +139,7 @@ describe("sentDepositRecord", () => {
     // A recovery empties the address, so the record reads zero: a settled fact, not a placeholder.
     const recovered = placeholder({
       phase: "recovered",
-      amount: "0",
+      amountAtomic: "0",
       tokenSymbol: "USDT",
       tokenDecimals: 6,
       recoveryTxHash: SWEEP_TX,
@@ -146,14 +147,14 @@ describe("sentDepositRecord", () => {
 
     const merged = sentDepositRecord(SENT, recovered, L1_CHAIN_ID, FACTS, NOW)!
 
-    expect(merged).toMatchObject({ phase: "recovered", amount: "0", tokenSymbol: "USDT" })
+    expect(merged).toMatchObject({ phase: "recovered", amountAtomic: "0", tokenSymbol: "USDT" })
     expect(merged.fundingTxHash).toBe(FUNDING_TX)
   })
 
   it("is the stand-in alone while the store holds nothing for the address", () => {
     expect(sentDepositRecord(SENT, undefined, L1_CHAIN_ID, FACTS, NOW)).toMatchObject({
       phase: "funding",
-      amount: SENT.amount,
+      amountAtomic: SENT.amountAtomic.toString(),
     })
   })
 

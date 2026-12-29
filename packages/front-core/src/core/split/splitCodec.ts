@@ -4,7 +4,8 @@
  *   [format, createdAt, note, token, requester, mine, [share, …], payDetails, deposit, cancelled]
  *
  * "createdAt" is in unix seconds. Every amount is the token's base units as minimal big-endian bytes.
- * "token" is [address, decimals, symbol]; "requester" is [tag, L2 address or null]. A share is
+ * "token" is [address, decimals, symbol]; "requester" is [tag, L2 address or null], with the name
+ * the requester goes by as a third entry when they gave one. A share is
  * [payer, who, amount, state]: "payer" is 1 for a zk.money tag, 2 for a name and 3 for an open place
  * that whoever is not on the list takes, with "who" empty. "state" is 0 owed, 1 paid in zk.money or
  * by crypto wallet, 2 paid another way and confirmed by the requester. "payDetails" is
@@ -46,8 +47,11 @@ export interface Split {
   /** What it was for; may be empty. */
   note: string
   token: SplitToken
-  /** Who is paid: a bare tag, and the L2 address a zk.money payer pins it to. */
-  requester: { tag: string; address?: string }
+  /**
+   * Who is paid: a bare tag, the L2 address a zk.money payer pins it to, and the name the list shows
+   * them by, when they gave one.
+   */
+  requester: { tag: string; address?: string; name?: string }
   /** The requester's own part of the bill, in base units. */
   mineAtomic: bigint
   shares: readonly SplitShare[]
@@ -117,6 +121,7 @@ export function encodeSplit(split: Split): Uint8Array {
   const { token, requester, payDetails, deposit } = split
   if (!isDecimals(token.decimals) || !isSymbol(token.symbol)) invalid("token")
   if (!isTag(requester.tag)) invalid("requester")
+  if (requester.name !== undefined && !isSplitName(requester.name)) invalid("requester name")
   if (
     payDetails &&
     (payDetails.methods.length > MAX_PAY_METHODS || !payDetails.methods.every(isWay))
@@ -128,7 +133,11 @@ export function encodeSplit(split: Split): Uint8Array {
       Math.floor(split.createdAt / 1000),
       split.note,
       [hexBytes(token.address, L2_ADDRESS_BYTES), token.decimals, token.symbol],
-      [requester.tag, requester.address ? hexBytes(requester.address, L2_ADDRESS_BYTES) : null],
+      [
+        requester.tag,
+        requester.address ? hexBytes(requester.address, L2_ADDRESS_BYTES) : null,
+        ...(requester.name !== undefined ? [requester.name] : []),
+      ],
       amountBytes(split.mineAtomic, false),
       split.shares.map(encodeShare),
       payDetails ? [hexBytes(payDetails.seed, SEED_BYTES), [...payDetails.methods]] : null,
@@ -187,8 +196,10 @@ export function decodeSplit(bytes: Uint8Array): Split {
   if (!Array.isArray(token) || token.length !== 3) invalid()
   const [tokenAddress, decimals, symbol] = token as unknown[]
   if (!isDecimals(decimals) || !isSymbol(symbol)) invalid()
-  if (!Array.isArray(requester) || requester.length !== 2 || !isTag(requester[0])) invalid()
-  const [tag, pin] = requester as unknown[]
+  if (!Array.isArray(requester) || requester.length < 2 || requester.length > 3) invalid()
+  const [tag, pin, name] = requester as unknown[]
+  if (!isTag(tag) || (name !== undefined && (typeof name !== "string" || !isSplitName(name))))
+    invalid()
   if (!Array.isArray(shares) || shares.length === 0 || shares.length > MAX_SPLIT_SHARES) invalid()
   const split: Split = {
     createdAt: (seconds as number) * 1000,
@@ -201,6 +212,7 @@ export function decodeSplit(bytes: Uint8Array): Split {
     requester: {
       tag: tag as string,
       ...(pin !== null && { address: readBytes(pin, L2_ADDRESS_BYTES) }),
+      ...(name !== undefined && { name: plainText(name as string) }),
     },
     mineAtomic: readAmount(mine, false),
     shares: (shares as unknown[]).map(readShare),

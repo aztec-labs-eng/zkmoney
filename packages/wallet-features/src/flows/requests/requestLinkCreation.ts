@@ -15,6 +15,11 @@ export function requestLinkOrigin(origin: string, network: Network): string {
   return mintableOrigin(origin, network)
 }
 
+/** A tag's standing pay page on `origin`, where anyone can pay it any amount. */
+export function payPageUrl(origin: string, tag: string): string {
+  return `${origin.replace(/\/$/, "")}/pay/${encodeURIComponent(tag)}`
+}
+
 export interface RequestLinkStore {
   add(row: StoredRequest): Promise<void>
 }

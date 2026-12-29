@@ -269,7 +269,7 @@ The same voucher pays an L2 claim. `claimSponsoredPaylink` with `voucher` set ri
 In the web wallet links are vouchered when the creator's allowance covers the gift
 (`voucherAvailable`, checked on the review sheet), and the link page offers a visitor with no
 account "Claim to an external wallet" beside signup whenever the escrow still holds a use
-(`useLinkVoucher`), held until the page's own status read is over: both reads register the escrow in the PXE, and two registrations of one contract at once corrupt the store. The cash-out takes the same output asset choice as an account holder's withdrawal: a non-DAI output burns to oxide's swap escrow, and the voucher batch broadcasts the escrow's swap operation (`teeUnsignedInteractions`) beside the burn's finalization request. The burn is recorded in the same withdrawal store as the wallet's own, with
+(`useLinkVoucher`), held until the page's own status read is over: both reads register the escrow in the PXE, and two registrations of one contract at once corrupt the store. The cash-out takes the same output asset choice as an account holder's withdrawal: USDC and USDT run on the `MultiStepExecutor`, or on the stablecoin executor of a deployment without one, and ETH runs on the `MultiStepExecutor` when the link's funds sit on the pinned deployment. The burn is recorded in the same withdrawal store as the wallet's own, with
 source `paylink` and the opaque link identity, so the tracker walks it to `done` and
 reopening the link in the same browser shows the withdrawal's progress instead of "already claimed".
 
@@ -279,6 +279,8 @@ Email refunds similarly take `(sender, authwit_nonce)` under
 `#[authorize_once("sender", "authwit_nonce")]`, allowing ClaimFPC sponsorship without changing the
 refund recipient. Direct refunds take the same `(sender, authwit_nonce)` pair under the same guard,
 so both flavors ride the registered rail.
+
+**The note's token.** The link's creator writes the escrow note, its token included, so its amount counts only in the token of the active deployment or a historic one. `viewLink` and the account claim (`claimSponsoredLinkFlow`) check the note's token through the page's `paylinkTuple` query, the rule the cash-out applies. A note in any other token marks the link `unrecognized`: the link page and the claim prompt show it closed, with no amount and nothing to claim. An account claim that reads such a note refuses it with `paylink.deploymentUnavailable` before its row names an amount. A check that can't answer fails the claim on a retryable `paylink.tokenUnread` rather than a refusal. The check compares addresses, so another instance of the token's own contract class is refused too.
 
 Claim status is derived from the paylink note's nullifier: read the deposit tx's first note hash,
 derive the app nullifier, silo it, and query the nullifier tree — present ⇒ consumed by claim or

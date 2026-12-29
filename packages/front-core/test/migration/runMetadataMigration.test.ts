@@ -275,10 +275,10 @@ describe("authorized migration run", () => {
 it.each([
   [{ halt: "reverted" }, true],
   [{ halt: "recipient" }, true],
-  [{ halt: "account", fundsSent: true }, true],
   [{ halt: "account", bootstrapTx: "0x1" }, true],
-  // An earlier version's halt for changed deployments, before funds moved, restarts on a start.
+  // An earlier version's halt for changed deployments restarts on a start, after funds moved too.
   [{ halt: "account" }, false],
+  [{ halt: "account", fundsSent: true, allowance: "registered" }, false],
   [{ halt: "account", bootstrapTx: "0x1", allowance: "registered" }, false],
   [{ stale: true }, false],
 ] as const)("a stop %o is a hard halt: %s", (stop, hard) => {

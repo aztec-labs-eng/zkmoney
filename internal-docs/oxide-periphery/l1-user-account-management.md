@@ -126,7 +126,7 @@ An `AddPasskey` SIPA runs one fixed user operation: it adds one passkey to the a
 
 ## SIPA factories
 
-Each SIPA type has its own factory: `DepositSIPAFactory`, `RegistrationSIPAFactory` and `AddPasskeySIPAFactory`. A factory has no owner and deploys its one implementation in its constructor, so a new implementation needs a new factory. The forwarding table, the deposit subsidy, the resolver and the registration controller identify a SIPA by its factory.
+Each SIPA type has its own factory: `DepositSIPAFactory`, `RegistrationSIPAFactory` and `AddPasskeySIPAFactory`. A factory has no owner and deploys its one implementation in its constructor, so a new implementation needs a new factory. The forwarding table, the resolver and the registration controller identify a SIPA by its factory.
 
 Each factory pins one forwarding table, and gives it to its implementation. The factory deploys each SIPA as a clone of its implementation. The clone arguments are the intent hash, the recovery commitment and the resweepable flag. The implementations have no portal and no fee. A clone reads its portal and its tip from the table of its factory. Thus a contract that trusts a factory also trusts the table of that factory. A new token needs only a new row on the table. A new table needs new factories, and thus new SIPA addresses.
 
@@ -136,8 +136,6 @@ Each factory pins one forwarding table, and gives it to its implementation. The 
 2. The clone arguments have the correct length.
 3. This factory deployed the clone at its address with these arguments.
 
-`DepositSubsidy.deployAndSweepForSubsidy` takes the factory as an argument, because the SIPA has no code before the deploy. The subsidy accepts only a factory that its owner listed, and reverts when the factory does not admit the SIPA. A sweep through the subsidy requires that the SIPA's row for the subsidy's token names the subsidy's portal. The subsidy reads the portal and the fee from the SIPA's `route` for that token. The table of a listed factory is fixed, and the fee cap of the subsidy makes sure that a farmer who relays the sweep of their own SIPA gains nothing.
-
 ## ForwardingTable
 
 The `ForwardingTable` routes the funds at a SIPA to the portal of each token. The contract comment in `ForwardingTable.sol` describes the rows and what the owner can change. [TA-4](../conventions/trust-assumptions.md#ta-4-the-oxide-peripherys-services-and-owners) states what the owner is trusted with.
@@ -146,13 +144,13 @@ A sweep reads the fees of the SIPA's factory in the row of the swept token. It p
 
 The table is pinned to one rollup version, so the SIPAs of a factory serve one rollup version. A new rollup version needs a new table and new factories.
 
-One sweep moves one token. A client that broadcasts a sweep before the funds arrive broadcasts one sweep for each token that it accepts. The wallet broadcasts one sweep for each token that it finds in a SIPA, and each sweep can go through the deposit subsidy of that token's portal. The relayer settles each sweep as it is broadcast, and it does not change the token of a sweep.
+One sweep moves one token. A client that broadcasts a sweep before the funds arrive broadcasts one sweep for each token that it accepts. The wallet broadcasts one sweep for each token that it finds in a SIPA. The relayer settles each sweep as it is broadcast, and it does not change the token of a sweep.
 
 ## Other contracts
 
 A contract that needs an address the owner can change reads it through the `NameRegistry` at call time. The resolver follows the `accountMetadataRegistry` pointer on every resolution.
 
-Admission is the exception. Each SIPA factory answers `isSIPA` itself, so the deposit subsidy and the registration controller ask the factories that they hold directly rather than through a pointer the owner can re-aim. A funded SIPA stays reachable whichever module the `NameRegistry` names.
+Admission is the exception. Each SIPA factory answers `isSIPA` itself, so the registration controller asks the factory that it holds directly rather than through a pointer the owner can re-aim. A funded SIPA stays reachable whichever module the `NameRegistry` names.
 
 That distinction matters because a `NameRegistry` can outlive a contract generation. A deployment env that redeploys its generation and keeps its `NameRegistry` keeps every claimed name and its `ClaimFPC`. The deploy then points the `resolver` pointer at the module of the new generation. No SIPA implementation reads that pointer, so a funded SIPA of an earlier generation still settles after the pointer moves.
 

@@ -28,6 +28,15 @@ describe("the holdings command line", () => {
     ["account create", { alias: "default", name: "account create", replace: false }],
     ["account create --replace", { alias: "default", name: "account create", replace: true }],
     ["account fund --amount 100", { alias: "default", name: "account fund", amount: "100" }],
+    [
+      "account fund --amount 0.5 --bridge weth",
+      { alias: "default", name: "account fund", amount: "0.5", bridge: "weth" },
+    ],
+    ["account balance", { alias: "default", name: "account balance" }],
+    [
+      "account balance --bridge weth --account b",
+      { alias: "b", name: "account balance", bridge: "weth" },
+    ],
   ])("parses `%s`", (line, command) => {
     expect(parseCommand(words(line))).toEqual(command)
   })
@@ -43,6 +52,8 @@ describe("the holdings command line", () => {
     "recover --id wdraw_1 --to 0x1234",
     "list --verbose",
     "list --account ../other",
+    "account fund --amount 1 --bridge brg-weth-sandbox",
+    "account balance --bridge=",
   ])("refuses `%s`", (line) => {
     expect(() => parseCommand(words(line))).toThrow(
       expect.objectContaining({ code: "config.invalid" }),

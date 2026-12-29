@@ -26,6 +26,7 @@ const targetOf = (record: OperationRecord) => {
     rows: [],
     links: [],
     oldVersionWithdrawals: [],
+    bugReports: [],
     rotations: [],
     bridgeIns: { records: [], hydrated: true },
     deposits: { records: [], hydrated: true },

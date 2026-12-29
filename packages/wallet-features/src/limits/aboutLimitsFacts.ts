@@ -6,11 +6,22 @@
 import { PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
 import type { AllowanceSnapshot, PortalCapacityState } from "@obsidion/front-core/headless"
 import { capacityStateLabel } from "./fundingCapacity"
-import type { CapacityFacts, ProductLimitFacts, SponsorshipFacts } from "./aboutLimitsView"
+import type {
+  AssetLimitFact,
+  CapacityFacts,
+  ProductLimitFacts,
+  SponsorshipFacts,
+} from "./aboutLimitsView"
 
-export function productLimitFacts(): ProductLimitFacts {
+/** The published dollar maximum of each operation, and each of `assets`' maximum in its own units. */
+export function productLimitFacts(assets: readonly AssetLimitFact[] = []): ProductLimitFacts {
   const maximum = { maximumUsd: String(PUBLIC_TX_LIMIT_USD) }
-  return { send: maximum, deposit: maximum, withdrawal: maximum }
+  return {
+    send: maximum,
+    deposit: maximum,
+    withdrawal: maximum,
+    ...(assets.length ? { assets } : {}),
+  }
 }
 
 export function sponsorshipFacts(snapshot: AllowanceSnapshot): SponsorshipFacts {

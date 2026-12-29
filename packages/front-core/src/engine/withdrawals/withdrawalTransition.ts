@@ -17,9 +17,10 @@ export interface BurnExecutor {
 export type WithdrawalPatch = Partial<WithdrawalRecord> & Pick<WithdrawalRecord, "phase">
 
 /**
- * What changes a withdrawal record. The flows and the tracker write `patch` and `mined`; the reorg
- * monitor writes `demoted`, `revived` and `burnDropped`; boot writes `interrupted`; the rescan
- * writes `executorMigrated`. A `patch` carries the record's `reorgEpoch` as its writer read it.
+ * What changes a withdrawal record. The flows and the tracker write `patch` and `mined`, and the
+ * tracker writes `unspent`; the reorg pass writes `demoted`, `revived` and `burnDropped`; boot
+ * writes `interrupted`; the rescan writes `executorMigrated`. A `patch` or `unspent` carries the
+ * record's `reorgEpoch` as its writer read it.
  */
 export type WithdrawalEvent =
   | { type: "patch"; fields: WithdrawalPatch }
@@ -31,6 +32,8 @@ export type WithdrawalEvent =
       rawAmount?: string
       relayerTip?: string
     }
+  /** L1 read the burn unspent in `finalizing_l1`, so its release came after. */
+  | { type: "unspent"; reorgEpoch?: number }
   /** A reorg: back one phase, or `failed` when the burn dropped. */
   | { type: "demoted"; droppedBurn?: boolean }
   /** A dropped-burn failure whose burn is on chain after all. */
@@ -51,6 +54,9 @@ const RELEASED_PHASES: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>([
   "done",
 ])
 
+/** Phases a release settled for good. A dropped burn's `failed` can still come back. */
+const SETTLED_PHASES: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>(["done", "recovered"])
+
 /** What a reorg can still undo: a mined burn not yet released. */
 export function isDemotable(phase: WithdrawalPhase): boolean {
   return !RELEASED_PHASES.has(phase) && phase !== "failed" && phase !== "submitting"
@@ -65,7 +71,10 @@ function stampTerminal(record: WithdrawalRecord, now: number): WithdrawalRecord 
 
 /**
  * The one place a withdrawal record changes; `undefined` leaves it as it is.
- * - Once a reorg demoted the record (`reorgEpoch > 0`), a `patch` from another epoch is ignored.
+ * - Once a reorg demoted the record (`reorgEpoch > 0`), a `patch` or `unspent` from another epoch
+ *   is ignored.
+ * - A `patch` never moves a `done` or `recovered` record to another phase.
+ * - `unspent` stamps `unspentAt` once, in `finalizing_l1`; a reorg clears it.
  * - `demoted` refuses a released, failed or pre-mine record; `revived` takes only a dropped-burn
  *   failure; `burnDropped` sets only on a demotable record and never moves a recorded time.
  * - Entering a terminal phase stamps `endTime` once.
@@ -79,6 +88,7 @@ export function withdrawalTransition(
   switch (event.type) {
     case "patch":
       if (epoch > 0 && (event.fields.reorgEpoch ?? 0) !== epoch) return undefined
+      if (SETTLED_PHASES.has(record.phase) && event.fields.phase !== record.phase) return undefined
       return stampTerminal({ ...record, ...event.fields, localId: record.localId }, now)
     case "mined":
       // A malformed hash would read as "burn not found" in every later lookup.
@@ -96,9 +106,13 @@ export function withdrawalTransition(
         phase: "l2_mined",
         minedAt: record.minedAt ?? now,
       }
+    case "unspent":
+      if (epoch > 0 && (event.reorgEpoch ?? 0) !== epoch) return undefined
+      if (record.phase !== "finalizing_l1" || record.unspentAt !== undefined) return undefined
+      return { ...record, unspentAt: now }
     case "demoted":
       if (!isDemotable(record.phase)) return undefined
-      // `finalizeTxHash` names a release of the burn the reorg invalidated.
+      // `finalizeTxHash` and `unspentAt` name a release and a read the reorg invalidated.
       return event.droppedBurn
         ? {
             ...record,
@@ -109,6 +123,7 @@ export function withdrawalTransition(
             burnDroppedAt: undefined,
             failure: { code: "withdrawal.reorged" },
             finalizeTxHash: undefined,
+            unspentAt: undefined,
           }
         : {
             ...record,
@@ -118,6 +133,7 @@ export function withdrawalTransition(
             burnDroppedAt: undefined,
             phaseEnteredAt: now,
             finalizeTxHash: undefined,
+            unspentAt: undefined,
           }
     case "revived":
       if (record.phase !== "failed" || !record.droppedBurn) return undefined
@@ -125,11 +141,14 @@ export function withdrawalTransition(
         ...record,
         phase: "l2_mined",
         reorgEpoch: epoch + 1,
+        revivedFrom: epoch,
+        revivedAt: now,
         phaseEnteredAt: now,
         endTime: undefined,
         failure: undefined,
         droppedBurn: undefined,
         burnDroppedAt: undefined,
+        unspentAt: undefined,
       }
     case "burnDropped": {
       const recorded = record.burnDroppedAt !== undefined

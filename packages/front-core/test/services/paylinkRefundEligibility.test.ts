@@ -19,7 +19,7 @@ const baseRow = (overrides: Partial<PaylinkTransaction> = {}): PaylinkTransactio
     untilClaimable: 2000,
     refundableUntil: 1500,
     ...overrides,
-  }) as PaylinkTransaction
+  } as PaylinkTransaction)
 
 describe("paylinkRefundEligibility", () => {
   it("eligible when expired (after the window closes)", () => {
@@ -122,7 +122,11 @@ describe("paylinkRefundEligibility", () => {
   it("not eligible for a legacy row missing the expiry", () => {
     expect(
       paylinkRefundEligibility(
-        baseRow({ fromClaimable: undefined, untilClaimable: undefined, refundableUntil: undefined }),
+        baseRow({
+          fromClaimable: undefined,
+          untilClaimable: undefined,
+          refundableUntil: undefined,
+        }),
         3000,
       ),
     ).toEqual({ eligible: false, reason: "unavailable" })

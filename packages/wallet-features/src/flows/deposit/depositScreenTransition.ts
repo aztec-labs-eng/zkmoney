@@ -51,8 +51,6 @@ export interface DepositScreenState {
   /** Where the screen opened: its first showing only, so closing the modal drops it. */
   start?: DepositStart
   entry?: DepositEntry
-  /** The router start the user has acted on: a later one opens the deposit modal again. */
-  startHandled?: string
   /** Over Home, the steps before the address sheet. */
   picking: "closed" | "privacy" | "coin"
   /** The coin picked to deposit: its row's quote shows, and the sheet sends it. */
@@ -82,8 +80,8 @@ export interface DepositScreenState {
 }
 
 export type DepositScreenEvent =
-  /** Opens or closes the deposit modal; the router's start showing now counts as handled. */
-  | { type: "entry"; entry?: DepositEntry; startKey?: string }
+  /** Opens or closes the deposit modal. */
+  | { type: "entry"; entry?: DepositEntry }
   /** The open modal now sends from `saved`, or from an account no saved wallet names. */
   | { type: "sender"; saved?: SavedL1Wallet }
   | { type: "picking"; step: DepositScreenState["picking"] }
@@ -92,7 +90,7 @@ export type DepositScreenEvent =
   /** Closes `kind` when it is the sheet showing. */
   | { type: "shut"; kind: DepositSheet["kind"] }
   /** Closes the deposit modal and every sheet over it. */
-  | { type: "close"; startKey?: string }
+  | { type: "close" }
   | { type: "awaiting"; on: boolean }
   | { type: "copied"; on: boolean }
   /** The address sheet opens for `symbol`; another coin than the last starts at its address. */
@@ -158,7 +156,7 @@ export function depositScreenTransition(
 ): DepositScreenState {
   switch (e.type) {
     case "entry":
-      return { ...s, entry: e.entry, startHandled: e.startKey ?? s.startHandled }
+      return { ...s, entry: e.entry }
     case "sender":
       return s.entry ? { ...s, entry: { ...s.entry, saved: e.saved } } : s
     case "picking":
@@ -172,7 +170,6 @@ export function depositScreenTransition(
     case "close":
       return {
         ...s,
-        startHandled: e.startKey ?? s.startHandled,
         start: undefined,
         sheet: undefined,
         entry: undefined,

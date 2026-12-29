@@ -38,6 +38,7 @@ const sources = (over: Partial<NotificationSources> = {}): NotificationSources =
   rows: [],
   links: [],
   oldVersionWithdrawals: [],
+  bugReports: [],
   rotations: [],
   bridgeIns: hydrated([]),
   deposits: loaded([]),
@@ -70,6 +71,36 @@ describe("bridge entries", () => {
     expect(ids(sources({ withdrawals: hydrated([burn({ phase: "bridging" })]) }))).toEqual([
       "bridge:withdrawal:w1:inflight",
     ])
+  })
+
+  // Another device's withdrawal is rebuilt from the chain at `l2_mined`, and the tracker walks it.
+  it.each<[string, Partial<WithdrawalRecord>, string[]]>([
+    ["before the tracker's first pass", { phase: "l2_mined" }, []],
+    ["awaiting its proof, burned an hour ago", { phase: "awaiting_proven" }, ["inflight"]],
+    [
+      "releasing, isSpent read false",
+      { phase: "finalizing_l1", unspentAt: NOW - 1_000 },
+      ["inflight"],
+    ],
+    [
+      "releasing for a minute, isSpent read true and the release lookup failed",
+      { phase: "finalizing_l1", phaseEnteredAt: NOW - 60_000 },
+      [],
+    ],
+    [
+      "awaiting its proof, burned over a day ago",
+      { phase: "awaiting_proven", startTime: NOW - 25 * HOUR },
+      [],
+    ],
+    [
+      "awaiting its proof, with no block time read",
+      { phase: "awaiting_proven", startTimeEstimated: true },
+      [],
+    ],
+  ])("the live rows of a rebuilt withdrawal %s", (_, over, live) => {
+    const rebuilt = burn({ rebuilt: true, startTime: NOW - HOUR, endTime: undefined, ...over })
+    const expected = live.map((suffix) => `bridge:withdrawal:w1:${suffix}`)
+    expect(ids(sources({ withdrawals: hydrated([rebuilt]) }))).toEqual(expected)
   })
 
   const hash = `0x${"B1".repeat(32)}` as const
@@ -178,5 +209,66 @@ describe("a vault move's burn", () => {
     expect(other).not.toHaveProperty("move")
     const [unread] = aboutOf(sources({ withdrawals: hydrated([vault]) }))
     expect(unread).not.toHaveProperty("move")
+  })
+})
+
+describe("a deposit's landing", () => {
+  const WETH = addr("e7")
+  const deposit = (phase: string, over: Record<string, unknown> = {}) =>
+    ({
+      sipaAddress: addr("d3"),
+      recipientL2Address: "0x01",
+      phase,
+      amountAtomic: String(E18 / 2n),
+      tokenSymbol: "ETH",
+      tokenAddress: addr("00"),
+      rowToken: WETH,
+      l1ChainId: 1,
+      startTime: NOW - HOUR,
+      ...over,
+    } as never)
+  const targets = (record: never) =>
+    deriveNotifications(sources({ deposits: loaded([record]) }), new Map(), NOW).map(
+      (e) => e.target,
+    )
+
+  it("names the token it settles in once arrived, which opens that account", () => {
+    expect(targets(deposit("claimed", { endTime: NOW - 1_000 }))).toMatchObject([
+      { landing: { settlesIn: WETH } },
+    ])
+  })
+
+  it("leaves a deposit still on its way on its detail", () => {
+    const [target] = targets(deposit("sweeping"))
+    expect(target).toMatchObject({ type: "bridge.txDetail", bridgeKind: "deposit" })
+    expect(target).not.toHaveProperty("landing")
+  })
+
+  it("leaves a deposit held up for a reason on its detail, which says why", () => {
+    const processing = new Map([[addr("d3"), { reason: { kind: "capacity" } }]]) as never
+    const [target] = deriveNotifications(
+      sources({ deposits: loaded([deposit("sweeping")]), processing }),
+      new Map(),
+      NOW,
+    ).map((e) => e.target)
+    expect(target).toMatchObject({ type: "bridge.txDetail", bridgeKind: "deposit" })
+    expect(target).not.toHaveProperty("landing")
+  })
+
+  // A migration's exit to the deposit address makes its arrival the migration's.
+  const exit = burn({ intent: "migration", recipient: addr("d3") })
+  const arrived = { endTime: NOW - 1_000 }
+  it.each([
+    ["a failed deposit", deposit("failed", arrived), []],
+    ["a recovered deposit", deposit("recovered", arrived), []],
+    ["a migration's arrival", deposit("claimed", arrived), [exit]],
+  ])("leaves %s on its detail", (_, record, withdrawals) => {
+    const [target] = deriveNotifications(
+      sources({ deposits: loaded([record]), withdrawals: hydrated(withdrawals) }),
+      new Map(),
+      NOW,
+    ).map((e) => e.target)
+    expect(target).toMatchObject({ type: "bridge.txDetail", bridgeKind: "deposit" })
+    expect(target).not.toHaveProperty("landing")
   })
 })

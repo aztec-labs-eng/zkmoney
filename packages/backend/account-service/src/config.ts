@@ -51,7 +51,7 @@ export interface AccountServiceConfig {
   accountFactory?: Address
   /** The wire domain the resolved manifest pins. Unset where the entry leaves it to the app. */
   ensDomain?: string
-  /** The deployment executor's `FEE()`, which a golden ticket's burn pays. Unset where it was not read. */
+  /** The protocol fee a golden ticket's burn pays. Unset where the pinned bridge has none. */
   withdrawalFee?: bigint
 
   /**
@@ -355,7 +355,7 @@ function assertGoldenTicketFundable(config: AccountServiceConfig): void {
   }
   if (config.withdrawalFee === undefined) {
     throw new Error(
-      "golden tickets need the deployment executor's withdrawal fee, which every ticket burn pays",
+      "golden tickets need the pinned bridge's withdrawal fee, which every ticket burn pays",
     )
   }
   const { burn } = goldenTicketQuote(

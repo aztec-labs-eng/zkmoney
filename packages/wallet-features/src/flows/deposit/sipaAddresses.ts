@@ -27,8 +27,14 @@ import {
   broadcastJobs,
   deriveSelfSipaKey,
   findOwnSlot,
+  findSlot,
   loadRecords,
   RESOLVER_LOOKBACK_DAYS,
+  RESOLVER_SLOTS,
+  resolverCandidateFields,
+  resolverSearchSpan,
+  searchResolverNonces,
+  type ResolverDeployments,
   SELF_SLOTS,
   selfDeployment,
   selfSipaResolverKeys,
@@ -54,6 +60,8 @@ import {
   requireTupleField,
   sipaOriginOf,
   type Page,
+  bestEffort,
+  depositTokenRoutes,
 } from "@obsidion/front-core/headless"
 import { addressesPublishing } from "../../deposit/addressesPublishing"
 import type { DepositAddress } from "../../sipa/depositTarget"
@@ -90,19 +98,39 @@ export function sipaPoolDeployment(tuple: OxideEnvTuple): string {
   return `${tuple.rollupVersion}:${requireTupleField(tuple, "portal").toLowerCase()}`
 }
 
+/** The lowercase tokens a deposit SIPA of the pinned `tuple`'s forwarding table routes. */
+export async function sipaPoolRouteTokens(page: SipaPage, tuple: OxideEnvTuple): Promise<string[]> {
+  const forwardingTable = requireTupleField(tuple, "forwardingTable")
+  const table = await page.chain.sipaDeploymentTable(forwardingTable).read()
+  return depositTokenRoutes(table, page.config.l1ChainId, "deposit").map((r) =>
+    r.token.toLowerCase(),
+  )
+}
+
 /**
  * Whether `record` is in `account`'s pool for `tuple`: broadcast ahead of need on its deployment,
- * under its forwarding table, shown to nobody, and derived after `oldestDay`.
+ * under its forwarding table, shown to nobody, and derived after `oldestDay`. A landed one also
+ * routes every token of `routeTokens`, the table's deposit tokens: the relayer sweeps only what the
+ * broadcast named, so an address broadcast before the table gained a token would strand it. An
+ * unknown set on either side does not qualify. A fill not landed yet still qualifies: a queued one
+ * reads the table when it sends, and the scan republishes one sent with fewer tokens at once when
+ * funds arrive in a token it misses.
  */
 export function inSipaPool(
   record: SipaDeposit,
   account: string,
   tuple: OxideEnvTuple,
   oldestDay: number,
+  routeTokens: readonly string[] | undefined,
 ): boolean {
   const origin = record.origin
   const table = origin && origin.protocol !== "legacy-eoa" ? origin.forwardingTable : undefined
+  const sent = record.broadcast?.tokens
+  const covers =
+    record.broadcast?.state !== "landed" ||
+    (!!routeTokens && !!sent && routeTokens.every((t) => sent.includes(t as Address)))
   return (
+    covers &&
     record.broadcast?.kind === "pool" &&
     record.slot?.deployment === sipaPoolDeployment(tuple) &&
     record.slot.day > oldestDay &&
@@ -202,7 +230,7 @@ export async function deriveSipa(
     l1ChainId: config.l1ChainId,
     networkId: wallet.networkId,
     tokenAddress: meta.address,
-    amount: "0",
+    amountAtomic: "0",
     tokenSymbol: meta.symbol,
     startTime: page.now(),
   }
@@ -215,6 +243,8 @@ export interface SipaAddressesDeps {
   wallet: Service<ObsidionWallet>
   keys: Service<SipaKeys>
   discovery: () => Service<SipaDiscovery>
+  /** The sets the resolver hands out this account's addresses on. */
+  deployments: ResolverDeployments
   /** Whose pooled addresses a hand-out takes. */
   identity: ReadonlyStore<IdentityView>
   /** Why the account cannot ride the sponsored rail yet. */
@@ -305,7 +335,8 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
 
   /**
    * Hands out the account's oldest pooled address, landed ones first, else a fill still proving when
-   * `filling`: one write takes it out of the pool and makes its broadcast the user's.
+   * `filling`: one write takes it out of the pool and makes its broadcast the user's. A failed read
+   * of the table's tokens hands out no landed one.
    */
   const handOutPooled = async (
     account: string,
@@ -315,8 +346,11 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
   ) => {
     const oldestDay = (deps.page.now() - maxAgeMs) / DAY_MS
     const proving = (r: SipaDeposit) => (r.broadcast?.state === "landed" ? 0 : 1)
+    const routeTokens = await bestEffort("unknown", sipaPoolRouteTokens(deps.page, tuple))
     const pool = (await loadRecords(store.view))
-      .filter((r) => inSipaPool(r, account, tuple, oldestDay) && (filling || !proving(r)))
+      .filter(
+        (r) => inSipaPool(r, account, tuple, oldestDay, routeTokens) && (filling || !proving(r)),
+      )
       .sort((a, b) => proving(a) - proving(b) || a.broadcast!.createdAt - b.broadcast!.createdAt)
     return store.handOut(
       pool.map((r) => r.sipaAddress),
@@ -337,8 +371,9 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     const tuple = await deps.page.chain.oxideTuple.read()
     const oldestDay = (deps.page.now() - maxAgeMs) / DAY_MS
     const account = keys.recipient.toString()
+    const routeTokens = await sipaPoolRouteTokens(deps.page, tuple)
     const pooled = (await loadRecords(store.view)).filter((r) =>
-      inSipaPool(r, account, tuple, oldestDay),
+      inSipaPool(r, account, tuple, oldestDay, routeTokens),
     ).length
     if (pooled >= SIPA_POOL_TARGET) return
     await deriveSlot(wallet, tuple, keys, { kind: "pool", deployment: sipaPoolDeployment(tuple) })
@@ -425,8 +460,9 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
       return { address, name, publish: publish(address, opts?.onStage), source: "derived" }
     },
     /**
-     * Records `sipa` with its slot and owed broadcast when it is one of this account's own addresses,
-     * searched offline from the deployment's first day: Settings recovery's search. False when not.
+     * Records `sipa` with its owed broadcast when it is one of this account's own addresses, with its
+     * slot, or one the resolver handed out on any of its sets, searched offline from the deployment's
+     * first day: Settings recovery's search. False when neither.
      */
     async recordShown(sipa: Address): Promise<boolean> {
       const [wallet, keys] = await Promise.all([deps.wallet.ready(), deps.keys.ready()])
@@ -442,6 +478,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
         eventSalts(wallet, tuple, keys),
       ])
       const firstDay = epochDay(Math.floor(Date.parse(tuple.deployedAt) / 1000))
+      const today = await chainEpochDay(wallet)
       const found = await findOwnSlot(
         windowKeys(keys),
         deployment,
@@ -449,11 +486,84 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
         records,
         salts,
         firstDay,
-        await chainEpochDay(wallet),
+        today,
       )
-      if (!found) return false
-      await deriveSlot(wallet, tuple, keys, { kind: "deposit", shownAt: deps.page.now() }, found)
+      if (found) {
+        await deriveSlot(wallet, tuple, keys, { kind: "deposit", shownAt: deps.page.now() }, found)
+        return true
+      }
+      const paid = await findSlot(
+        RESOLVER_SLOTS,
+        windowKeys(keys),
+        await deps.deployments(keys).read(),
+        sipa,
+        records,
+        salts,
+        firstDay,
+        today,
+      )
+      if (!paid) return false
+      const at = deps.page.now()
+      const context = {
+        recipient: keys.recipient,
+        l1ChainId: deps.page.config.l1ChainId,
+        networkId: wallet.networkId,
+        now: at,
+      }
+      const address = paid.sipaAddress
+      await store.applyAll([
+        [address, { type: "discovered", fields: resolverCandidateFields(paid, context) }],
+        [
+          address,
+          {
+            type: "broadcastOwed",
+            address,
+            owed: { kind: "deposit", shownAt: at, source: { type: "slot" } },
+            at,
+          },
+        ],
+      ])
+      deps.wakeBroadcasts()
       return true
+    },
+    /**
+     * Records `sipa` with its owed broadcast when the resolver handed it out on one of its sets: one
+     * band of Settings recovery's search, over every day since the deployment's first and the daily
+     * nonces from `from`. It starts past the per-day bound, whose nonces `recordShown` reads. Returns
+     * where the next band starts while `sipa` is unfound and nonces remain, else undefined.
+     */
+    async searchResolverShown(sipa: Address, from: number): Promise<number | undefined> {
+      const [wallet, keys] = await Promise.all([deps.wallet.ready(), deps.keys.ready()])
+      const tuple = await deps.page.chain.oxideTuple.read()
+      const firstDay = epochDay(Math.floor(Date.parse(tuple.deployedAt) / 1000))
+      const today = await chainEpochDay(wallet)
+      const spans = (await deps.deployments(keys).read()).map((deployment) =>
+        resolverSearchSpan(windowKeys(keys), deployment, sipa, firstDay, today),
+      )
+      const found = await searchResolverNonces(spans, Math.max(from, RESOLVER_SLOTS.perDay))
+      if (!found || "next" in found) return found?.next
+      const at = deps.page.now()
+      const context = {
+        recipient: keys.recipient,
+        l1ChainId: deps.page.config.l1ChainId,
+        networkId: wallet.networkId,
+        now: at,
+      }
+      const address = found.record.sipaAddress
+      await store.applyAll([
+        [address, { type: "discovered", fields: resolverCandidateFields(found.record, context) }],
+        [
+          address,
+          {
+            type: "broadcastOwed",
+            address,
+            owed: { kind: "deposit", shownAt: at, source: { type: "slot" } },
+            at,
+          },
+        ],
+      ])
+      deps.wakeBroadcasts()
+      return undefined
     },
     /**
      * A pooled address published within `maxAgeMs`, handed out as `depositAddress` hands out a

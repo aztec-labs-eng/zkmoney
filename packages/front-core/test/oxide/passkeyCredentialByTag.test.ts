@@ -216,9 +216,11 @@ describe("readPasskeyCredentialsByTag", () => {
   it("transport failures from either read propagate", async () => {
     await expect(
       readPasskeyCredentialsByTag("alice", reader({ resolve: new Error("RPC down") })),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     ).rejects.toThrow(/RPC down/)
     await expect(
       readPasskeyCredentialsByTag("alice", reader({ keys: new Error("RPC down") })),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     ).rejects.toThrow(/RPC down/)
   })
 

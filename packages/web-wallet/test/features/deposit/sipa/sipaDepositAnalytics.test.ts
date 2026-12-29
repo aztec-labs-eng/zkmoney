@@ -3,6 +3,7 @@ import type { SipaDeposit } from "@obsidion/front-core"
 import {
   createClaimSweepReporter,
   createSyncFailureReporter,
+  sweptAssets,
 } from "@obsidion/wallet-features/flows/deposit/sipaTasks"
 
 function record(over: Partial<SipaDeposit>): SipaDeposit {
@@ -46,6 +47,28 @@ describe("createClaimSweepReporter", () => {
   it("treats a claimed record with no endTime as history", () => {
     const report = createClaimSweepReporter(SINCE)
     expect(report([record({ sipaAddress: "0xnoend", endTime: undefined })])).toEqual([])
+  })
+})
+
+describe("sweptAssets", () => {
+  const ETH_PORTAL = "0x00000000000000000000000000000000000000E7"
+  const DAI_PORTAL = "0x00000000000000000000000000000000000000da"
+  const holdings = [{ id: "eth", held: { portal: ETH_PORTAL } }]
+  const sweep = (portal?: string) =>
+    ({ portal, netAmount: "1" } as NonNullable<SipaDeposit["sweeps"]>[number])
+
+  it.each([
+    [
+      "a sweep onto an investing asset's portal, whatever its case",
+      [ETH_PORTAL.toLowerCase()],
+      ["eth"],
+    ],
+    ["a sweep onto another portal", [DAI_PORTAL], ["main"]],
+    ["a sweep saved before rows, with no portal", [undefined], ["main"]],
+    ["sweeps onto both, each balance once", [DAI_PORTAL, ETH_PORTAL, DAI_PORTAL], ["main", "eth"]],
+    ["no sweep, such as a direct deposit", [], ["main"]],
+  ])("names %s", (_, portals, assets) => {
+    expect(sweptAssets({ sweeps: portals.map(sweep) }, holdings)).toEqual(assets)
   })
 })
 

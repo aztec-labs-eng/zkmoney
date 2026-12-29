@@ -11,6 +11,8 @@ no React, DOM, copy or display formatting; outside it, `src/react/` holds the Re
 the engine, such as `useStore`. The engine follows the
 [wallet architecture and coding guidelines](../../internal-docs/conventions/wallet-architecture.md#the-engine).
 
+Two subpaths hold browser-only code that `./headless` never reaches: `./opfs` opens the wallet database and the PXE store over OPFS, and `./noir` proves a plain Noir circuit.
+
 Concrete examples already in this package:
 
 - `createBalanceStore` — the account's last balance reads on the `Database`.
@@ -28,8 +30,7 @@ What does NOT belong here:
 - Noir source or contract codegen → `@obsidion/contracts`.
 - Screen flows, view **Selectors**, hooks, words, **Tasks** and anything else that combines the
   building blocks, however many features use it → `@obsidion/wallet-features`.
-- Browser-only runtime adapters (the OPFS `DatabaseBackend`, the OPFS
-  PXE store, WebAuthn glue) → `web-wallet/src/`.
+- A browser adapter tied to one front, such as the web's bb.js start options → `web-wallet/src/`, and WebAuthn → `@obsidion/passkey-web`.
 
 This package depends on `@obsidion/sdk` for shared types (account /
 wallet / address / network shapes) and for a small number of utility

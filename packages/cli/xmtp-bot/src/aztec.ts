@@ -306,7 +306,9 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
       }
     },
     async getBalance() {
-      return tokenService.getBalance()
+      // At the chain head: the bot has no transfer scan to move its PXE anchor.
+      const { value } = await backend.atAnchor(() => tokenService.getBalance(), { fresh: true })
+      return value
     },
     async verifyTransferByClaims(args) {
       return registerSenderThenVerify({ pxe: backend.pxe, tokenService, account }, args)

@@ -1,4 +1,4 @@
-# One role per wallet target. The role trusts only that target's GitHub environment.
+# The prod periphery role trusts the observer and the tag-only release environments.
 # AdministratorAccess under its own boundary (oxide_periphery_deploy_boundary.tf), not the app's: the pipeline also
 # applies the periphery Terraform root.
 module "oxide_periphery_deploy" {
@@ -10,7 +10,7 @@ module "oxide_periphery_deploy" {
   repo             = var.github_repo
   sub_claim_prefix = var.github_sub_claim_prefix
 
-  allowed_refs = ["environment:oxide-periphery-${each.key}"]
+  allowed_refs = ["environment:oxide-periphery-${each.key}", "environment:periphery-production"]
 
   max_session_duration = 7200
 

@@ -56,6 +56,7 @@ describe("savings", () => {
     ).toEqual([
       {
         timestampMs: T0 + 1000,
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
         type: "Savings deposit",
         received: { amount: "9.9", currency: "DAI" },
         aztecTxHash: "0xburn",
@@ -119,6 +120,7 @@ describe("savings", () => {
     expect(buildSavingsCsvRows({ walletToken: DAI, prices: PRICES, moves: [out], burns })).toEqual([
       {
         timestampMs: T0 + 500,
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
         type: "Savings withdrawal",
         sent: { amount: "9.5", currency: "DAI" },
         fee: { amount: "0.4", currency: "DAI" },
@@ -161,6 +163,7 @@ describe("savings", () => {
     const lines = savingsCsv({ walletToken: DAI, prices: PRICES, moves: [move()], burns })
       .trimEnd()
       .split("\r\n")
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
     expect(lines[1]).toBe("2026-01-02 03:04:06 UTC,,,9.9,DAI,,,,,,Savings deposit,0xrun") // debt-check-ignore: moved unchanged from activityCsv.test.ts; pins the exported file's row
     expect(activityCsvFileName(new Date(T0), "savings")).toBe(
       "zkmoney-savings-activity-2026-01-02.csv",

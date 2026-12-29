@@ -22,22 +22,38 @@ export interface PayDetailsRecord {
   methods: readonly PayMethod[]
   /** The Operation publishing this version; absent on a version read back from the chain. */
   operationId?: string
+  /**
+   * The ids of the ways this device leaves off its receive link. It stays on the device and is never
+   * published, so another device shows every way.
+   */
+  hidden?: readonly number[]
 }
 
 export type PayDetailsEvent =
   | ({ type: "saved"; version: number; operationId: string } & PayDetails)
   | ({ type: "found"; version: number } & PayDetails)
+  /** Shows or hides one way on this device's receive link. */
+  | { type: "shown"; id: number; on: boolean }
 
-/** Only a newer version replaces the record, so a late read of the chain never undoes an edit. */
+/**
+ * Only a newer version replaces the record, so a late read of the chain never undoes an edit. A new
+ * version keeps the ways this device hides.
+ */
 export function payDetailsTransition(
   current: PayDetailsRecord | undefined,
   event: PayDetailsEvent,
 ): PayDetailsRecord | undefined {
+  if (event.type === "shown") {
+    if (!current || (current.hidden ?? []).includes(event.id) !== event.on) return undefined
+    const rest = (current.hidden ?? []).filter((id) => id !== event.id)
+    return { ...current, hidden: event.on ? rest : [...rest, event.id] }
+  }
   if (current && event.version <= current.version) return undefined
   const { version, lastId, methods } = event
+  const hidden = current?.hidden?.length ? { hidden: current.hidden } : {}
   return event.type === "saved"
-    ? { version, lastId, methods, operationId: event.operationId }
-    : { version, lastId, methods }
+    ? { version, lastId, methods, operationId: event.operationId, ...hidden }
+    : { version, lastId, methods, ...hidden }
 }
 
 export interface PayDetailsStore {

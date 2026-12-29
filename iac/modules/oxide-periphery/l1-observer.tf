@@ -25,7 +25,7 @@ module "l1_observer" {
   l1_rpc_secret_arn   = aws_secretsmanager_secret.shared["L1_METRICS_RPC_URL"].arn
 
   alarm_sns_topic_arn           = var.alarm_topic_arn
-  subsidy_low_tokens            = 100
+  migration_subsidy_low_tokens  = 100
   fpc_funder_bounty_tokens      = 1
   fpc_funder_bounty_minutes     = 60
   token_symbols                 = var.l1_observer_token_symbols

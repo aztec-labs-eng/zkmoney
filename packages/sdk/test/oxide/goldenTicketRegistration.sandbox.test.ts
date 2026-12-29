@@ -646,15 +646,19 @@ describe.skipIf(!dockerAvailable())(
         )
         expect(messageKey).not.toBeNull()
         await waitForSandboxL1ToL2Message(sandbox.node, messageKey!, { timeoutSeconds: 300 })
-        await sandbox.tokenContract
-          .withWallet(holder)
-          .methods.store_deposit(
-            new Fr(sweeps[0]!.index),
-            sweeps[0]!.amount,
-            fresh.getAddress(),
-            resolution.messageSecret,
-          )
-          .simulate({ from: fresh.getAddress() })
+        await holder.atAnchor(
+          () =>
+            sandbox.tokenContract
+              .withWallet(holder)
+              .methods.store_deposit(
+                new Fr(sweeps[0]!.index),
+                sweeps[0]!.amount,
+                fresh.getAddress(),
+                resolution.messageSecret,
+              )
+              .simulate({ from: fresh.getAddress() }),
+          { fresh: true },
+        )
         expect(await svc["tokenService"].getBalance()).toBe(
           PAYLINK_AMOUNT - quote.burn + quote.returned,
         )

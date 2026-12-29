@@ -4,7 +4,13 @@
  * `Usage` from where it posts and what it is, and keeps its own events, props and words.
  */
 import { sha256 } from "@noble/hashes/sha2"
-import { bestEffort, bestEffortSync, scrubErrorText, WalletError } from "@obsidion/core/errors"
+import {
+  bestEffort,
+  bestEffortSync,
+  diagnosticText,
+  scrubErrorText,
+  WalletError,
+} from "@obsidion/core/errors"
 import type { DeviceStash, TelemetryProps } from "../page/page"
 import type { PaylinkLifecycleEvent } from "../paylinks/paylinkAnalytics"
 
@@ -69,11 +75,12 @@ export interface Usage {
    */
   sessionId(): string
   /**
-   * Separate wire id for error reports, so a report can never join the analytics history. Reports
+   * Separate wire id for error reports, so a report carries no key to the analytics history. Reports
    * bypass the analytics consent gate and may quote raw tags or addresses in free text: under the
    * analytics id, one report would de-anonymize the device's entire event stream. Domain separation
-   * keeps the two derivations unlinkable server-side; reports still correlate with each other, just
-   * never with `/events` rows.
+   * means the server can't derive one id from the other, so reports correlate with each other and
+   * not with `/events` rows by id. A report's context, time and device description can still match
+   * it to a device's events; internal-docs/analytics/dashboards.md says how far.
    */
   reportId(): string
   /**
@@ -195,7 +202,7 @@ const ERROR_TEXT_MAX = 2_048
 function reportedMessage(error: Error): string {
   if (error instanceof WalletError)
     return error.detail ? `${error.code}: ${scrubReportText(error.detail)}` : error.code
-  return scrubReportText(error.message) || scrubReportText(error.name)
+  return scrubReportText(diagnosticText(error)) || scrubReportText(error.name)
 }
 
 /**

@@ -62,7 +62,6 @@ import { computeStealthRecipientHash } from "../../../src/oxide/token/contentHas
 import {
   aztecL1WiringFromNodeInfo,
   deploySandboxOxidePortalStack,
-  HARNESS_STABLECOIN_SUBSIDY,
   mintTestTokens,
   type PortalCapsOpts,
   type PublishL2Token,
@@ -357,16 +356,20 @@ export async function l1DepositAndClaimPrivateBalance(params: {
   })
 
   // The Deposit capsule is written under the recipient's scope, so the store simulation
-  // runs with the recipient as `from`.
-  await params.tokenContract
-    .withWallet(wallet)
-    .methods.store_deposit(
-      new Fr(BigInt(deposit.messageLeafIndex)),
-      params.amount,
-      params.recipient,
-      params.sharedSecretFr,
-    )
-    .simulate({ from: params.recipient })
+  // runs with the recipient as `from`. The message is in a recent block: read at the chain head.
+  await wallet.atAnchor(
+    () =>
+      params.tokenContract
+        .withWallet(wallet)
+        .methods.store_deposit(
+          new Fr(BigInt(deposit.messageLeafIndex)),
+          params.amount,
+          params.recipient,
+          params.sharedSecretFr,
+        )
+        .simulate({ from: params.recipient }),
+    { fresh: true },
+  )
   return deposit
 }
 
@@ -723,7 +726,6 @@ async function finishSandbox(core: SandboxCore): Promise<OxideTokenSandbox> {
         l2Token: tokenContract.address.toString(),
         plainWithdrawalExecutor: oxideStack.l1Deployment.plainWithdrawalExecutor,
         stablecoinWithdrawalExecutor: oxideStack.l1Deployment.stablecoinWithdrawalExecutor,
-        stablecoinWithdrawalSubsidy: HARNESS_STABLECOIN_SUBSIDY,
         l2Broadcaster: core.broadcaster.toString(),
       },
       stablecoin: { route: "DAI" },

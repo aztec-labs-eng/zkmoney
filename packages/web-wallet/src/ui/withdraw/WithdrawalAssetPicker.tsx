@@ -4,6 +4,7 @@ import { Icon } from "@obsidion/web-ds"
 import { usePickerDismiss } from "../parts/usePickerDismiss"
 import { useSession } from "../../session/session"
 import { useOxideTuple } from "@obsidion/wallet-features/flows/withdraw/useOxideTuple"
+import { useEthPayoutAvailable } from "@obsidion/wallet-features/flows/withdraw/useSwapAvailability"
 import {
   withdrawalReceiveAsset,
   withdrawalReceiveAssets,
@@ -59,7 +60,7 @@ export function AssetPicker<A extends WithdrawalReceiveAsset>({
       {open && (
         <div
           id={listboxId}
-          className="ww-deposit__picker"
+          className="zkm-menu-surface ww-deposit__picker"
           role="listbox"
           aria-label={label}
           // A label around the picker would send a press on the padding to its input.
@@ -98,6 +99,7 @@ export function AssetPicker<A extends WithdrawalReceiveAsset>({
 export function WithdrawalAssetPicker({
   only,
   tuple,
+  bearer,
   ...props
 }: {
   value: WithdrawalReceiveAsset
@@ -107,9 +109,16 @@ export function WithdrawalAssetPicker({
   only?: readonly WithdrawalReceiveAsset[]
   /** The deployment the burn uses, null while it is unread; the pinned one's when absent. */
   tuple?: OxideEnvTuple | null
+  /** A bearer cash-out, which `withdrawalReceiveAssets` offers no ETH. */
+  bearer?: boolean
 }) {
-  const active = useOxideTuple(useSession())
-  const options = withdrawalReceiveAssets((tuple === undefined ? active : tuple) ?? {})
+  const session = useSession()
+  const active = useOxideTuple(session, tuple === undefined)
+  const ethPayout = useEthPayoutAvailable(session, tuple) === true
+  const options = withdrawalReceiveAssets((tuple === undefined ? active : tuple) ?? {}, {
+    bearer,
+    ethPayout,
+  })
   return (
     <AssetPicker {...props} options={only ? options.filter((o) => only.includes(o.id)) : options} />
   )

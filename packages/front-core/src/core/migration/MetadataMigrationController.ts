@@ -12,6 +12,7 @@ import type { ApprovalGate } from "./savedApprovals"
 /** Durable migration driver. The host supplies storage and the SDK contract adapter. */
 export class MetadataMigrationController {
   private running?: Promise<MetadataMigrationRecord | null>
+  private execution?: { id: string; plan?: string; draft?: string; signal?: AbortSignal }
   // eslint-disable-next-line local/listener-set -- ZKM-1625
   private listeners = new Set<() => void>()
   private record: MetadataMigrationRecord | null = null
@@ -89,16 +90,29 @@ export class MetadataMigrationController {
       const raw = await this.storage.getItem(this.key)
       const existing = raw ? parseMetadataMigrationRecord(raw) : null
       if (!existing && !start) return null
-      const record = existing ?? newMetadataMigration(this.key, await this.steps.binding())
+      const owned = this.execution
+      const live =
+        owned && owned.id === existing?.executionId && !owned.signal?.aborted ? owned : undefined
+      const record = existing
+        ? { ...existing, plan: live?.plan, draft: live?.draft }
+        : newMetadataMigration(this.key, await this.steps.binding())
       const result = await advanceMetadataMigration(
         record,
         this.steps,
         async (next) => {
-          await this.storage.setItem(this.key, JSON.stringify(next))
+          const { plan, draft, ...checkpoint } = next
+          const execution =
+            plan || draft ? { id: crypto.randomUUID(), plan, draft, signal } : undefined
+          await this.storage.setItem(
+            this.key,
+            JSON.stringify({ ...checkpoint, executionId: execution?.id }),
+          )
+          this.execution = execution
           this.publish(next)
         },
         {
           start,
+          interrupted: !!existing && !live,
           signal,
           observeOnly,
           promptless,

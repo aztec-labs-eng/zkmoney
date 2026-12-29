@@ -1,0 +1,769 @@
+/* Send money with just a link (Paper 81-0, phone b3ES) */
+.section.send {
+  --send-rule: #e4e4e8;
+  --send-shadow: 0 24px 48px #1d1e2114, 0 1px 3px #1d1e210f;
+  background: var(--surface-soft);
+}
+
+.send__inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 36px;
+  max-width: 560px;
+}
+
+.send__intro {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  text-align: center;
+}
+
+.send .send__title {
+  font-size: 40px;
+  line-height: 44px;
+}
+
+.send__lede {
+  max-width: 680px;
+}
+
+/* Steps: an ordered list without JavaScript, tabs that drive the card with it. */
+.send__steps {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.send__step {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-radius: 4px;
+}
+
+.send__bar {
+  position: relative;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--send-rule);
+}
+
+.send__bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--ink);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.35s ease;
+}
+
+.send__step.is-on .send__bar::after {
+  transform: none;
+}
+
+.send__head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: var(--muted);
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 28px;
+  letter-spacing: -0.02em;
+  transition: color 0.3s ease;
+}
+
+.send__step.is-on .send__head {
+  color: var(--ink);
+}
+
+.send__tile {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background-color: var(--line);
+  color: var(--muted);
+}
+
+.send__tile svg {
+  fill: currentColor;
+}
+
+.send__step.is-on .send__tile {
+  background-image: var(--accent-gradient);
+  color: #ffffff;
+}
+
+.send__text {
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.send--tabs .send__step {
+  cursor: pointer;
+}
+
+.send--tabs .send__step:not(.is-on):hover .send__head {
+  color: var(--ink);
+}
+
+.send__step:focus-visible {
+  outline-offset: 8px;
+}
+
+/* The card on its stage. Each state is one step's screen; only the selected one shows. */
+.send__stage {
+  position: relative;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 440px;
+  padding: 20px 5px;
+  border-radius: 24px;
+  background: var(--surface);
+}
+
+.send__card {
+  position: relative;
+  width: min(340px, 100%);
+  padding: 24px;
+  overflow: hidden;
+  border-radius: 28px;
+  background: var(--paper);
+  box-shadow: var(--send-shadow);
+}
+
+.send__state:not(.is-on) {
+  display: none;
+}
+
+.send__body {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.send__body--chat {
+  gap: 12px;
+}
+
+.send__card-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.send__eyebrow {
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 16px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.send__muted {
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.send__amount {
+  font-size: 56px;
+  font-weight: 700;
+  line-height: 64px;
+  letter-spacing: -0.04em;
+}
+
+.send__amount--sm {
+  font-size: 44px;
+  line-height: 52px;
+}
+
+.send__cents {
+  color: var(--faint);
+  font-size: 28px;
+  letter-spacing: 0;
+}
+
+.send__amount--sm .send__cents {
+  font-size: 24px;
+}
+
+.send__pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding-inline: 16px;
+  border-radius: 999px;
+  background: var(--surface);
+}
+
+.send__pill svg {
+  flex-shrink: 0;
+  fill: var(--muted);
+}
+
+.send__pill .send__pill-copy {
+  fill: var(--accent);
+}
+
+.send__pill-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.send__actions {
+  display: flex;
+  gap: 10px;
+}
+
+.send__action {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  height: 50px;
+  border-radius: 999px;
+  background-color: var(--line);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.send__action--primary {
+  background-image: var(--accent-gradient);
+  color: #ffffff;
+}
+
+.send__action--wide {
+  flex: none;
+}
+
+/* Share: the chat the link lands in. */
+.send__contact {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #ededf0;
+}
+
+.send__avatar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--line);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.send__contact-name {
+  flex: 1;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.send__time {
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.send__bubble {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 10px 14px;
+  border-radius: 18px;
+  background: var(--surface);
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.send__bubble--link {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 264px;
+  padding: 6px;
+}
+
+.send__bubble--mine {
+  align-self: flex-end;
+  background: var(--ink);
+  color: #ffffff;
+}
+
+.send__url {
+  padding: 4px 8px 0;
+  color: var(--accent);
+  text-decoration: underline 1px;
+  text-underline-position: from-font;
+}
+
+.send__preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--paper);
+}
+
+.send__preview img {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  box-shadow: 0 0 10px #00000040;
+}
+
+.send__preview-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.send__preview-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.send__preview-host {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/* Claim: where the money goes. */
+.send__choose {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.send__choose-label {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.send__option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--send-rule);
+  border-radius: 18px;
+}
+
+.send__option--on {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.send__option-icon {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background-color: var(--line);
+  fill: var(--muted);
+}
+
+.send__option--on .send__option-icon {
+  background-image: var(--accent-gradient);
+  fill: #ffffff;
+}
+
+.send__option-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.send__option-title {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.send__option-note {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.send__radio {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid var(--faint);
+  border-radius: 50%;
+}
+
+.send__option--on .send__radio {
+  border: 6px solid var(--accent);
+}
+
+/* Motion, set by send.ts unless reduced motion is on. States cross-fade, and a state's parts pop
+   in once it is "live": selected while the section is in view. */
+.send--motion .send__state {
+  transition: opacity 0.4s ease 0.15s, transform 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) 0.15s,
+    visibility 0s;
+}
+
+.send--motion .send__state:not(.is-on) {
+  display: block;
+  position: absolute;
+  top: 24px;
+  inset-inline: 24px;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(14px);
+  pointer-events: none;
+  transition: opacity 0.25s ease, transform 0.4s cubic-bezier(0.2, 0.7, 0.2, 1),
+    visibility 0s linear 0.25s;
+}
+
+.send--motion .send__pop {
+  transition: opacity 0.35s ease var(--d, 0ms),
+    transform 0.55s cubic-bezier(0.2, 0.9, 0.25, 1.15) var(--d, 0ms);
+}
+
+.send--motion .send__state:not(.is-live) .send__pop {
+  opacity: 0;
+  transform: translateY(10px) scale(0.96);
+  transition: none;
+}
+
+.send--motion .send__option--on,
+.send--motion .send__option--on .send__radio {
+  transition: border-color 0.3s ease 0.8s, border-width 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.3) 0.8s,
+    box-shadow 0.3s ease 0.8s;
+}
+
+.send--motion .send__state:not(.is-live) .send__option--on {
+  border-color: var(--send-rule);
+  box-shadow: none;
+  transition: none;
+}
+
+.send--motion .send__state:not(.is-live) .send__option--on .send__radio {
+  border: 1.5px solid var(--faint);
+  transition: none;
+}
+
+@media (min-width: 900px) {
+  .section.send {
+    padding: 120px 0 180px;
+  }
+
+  /* The artboard puts the copy and steps on the left and the 640px scene on the right. */
+  .send__inner {
+    display: grid;
+    grid-template-areas: "copy stage";
+    grid-template-columns: minmax(0, 480fr) minmax(0, 640fr);
+    align-items: start;
+    column-gap: 80px;
+    max-width: 1200px;
+  }
+
+  .send__copy {
+    grid-area: copy;
+    display: flex;
+    flex-direction: column;
+    gap: 40px;
+  }
+
+  .send__intro {
+    align-items: flex-start;
+    align-self: start;
+    text-align: left;
+  }
+
+  .send__steps {
+    align-self: end;
+    gap: 0;
+  }
+
+  .send .send__title {
+    font-size: clamp(44px, 4.2vw, 60px);
+    line-height: 1.067;
+    letter-spacing: -0.04em;
+  }
+
+  .send__lede {
+    max-width: 460px;
+  }
+
+  .send__step {
+    display: grid;
+    grid-template-columns: 2px minmax(0, 1fr);
+    column-gap: 28px;
+  }
+
+  .send__step .send__text {
+    display: none;
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .send__step.is-on .send__text {
+    display: block;
+  }
+
+  .send__head {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .send__bar {
+    grid-column: 1;
+    grid-row: 1 / 3;
+    flex-shrink: 0;
+    width: 2px;
+    height: auto;
+  }
+
+  .send__bar::after {
+    transform: scaleY(0);
+  }
+
+  .send__step.is-on .send__bar::after {
+    transform: none;
+  }
+
+  .send__head {
+    gap: 16px;
+    font-size: 24px;
+    line-height: 30px;
+    letter-spacing: -0.02em;
+  }
+
+  .send__step .send__head {
+    padding-top: 18px;
+  }
+
+  .send__step .send__text {
+    margin-top: -8px;
+    padding-bottom: 18px;
+    padding-left: 56px;
+  }
+
+  .send__step .send__head,
+  .send__step .send__text {
+    border-bottom: 0;
+  }
+
+  .send__step {
+    position: relative;
+  }
+
+  .send__step::after {
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 30px;
+    height: 1px;
+    background: var(--send-rule);
+  }
+
+  .send__step:last-child::after {
+    content: none;
+  }
+
+  .send__stage {
+    grid-area: stage;
+    width: 100%;
+    height: 640px;
+    min-height: 0;
+    padding: 0;
+    border-radius: 40px;
+  }
+
+  .send__card {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 360px;
+    translate: -50% -50%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .send__bar::after,
+  .send__head {
+    transition: none;
+  }
+}
+
+/* The paylink demo, driven by send.ts: the amount counts up, the note types, the link is created,
+   shared in a chat and claimed. */
+.send--motion .send__pill--js {
+  opacity: 0;
+  transform: scale(0.96);
+  transition: opacity 0.3s ease, transform 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2),
+    box-shadow 0.3s ease;
+}
+
+.send--motion .send__pill--js.is-in {
+  opacity: 1;
+  transform: none;
+}
+
+.send__pill.is-new {
+  box-shadow: 0 0 0 3px #5762ea40;
+}
+
+.send--motion .send__chat--js {
+  opacity: 0;
+  transform: translateY(10px) scale(0.96);
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.send--motion .send__chat--js.is-in {
+  opacity: 1;
+  transform: none;
+  transition: opacity 0.35s ease, transform 0.55s cubic-bezier(0.2, 0.9, 0.25, 1.15);
+}
+
+.send__pressable {
+  transition: transform 0.2s ease, filter 0.2s ease;
+}
+
+.send__pressable.is-press {
+  transform: scale(0.96);
+  filter: brightness(1.06);
+}
+
+.send__tap {
+  position: absolute;
+  z-index: 4;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #1d1e2124;
+  box-shadow: 0 0 0 2px #ffffffb3;
+  pointer-events: none;
+}
+
+.send--motion .send__option--on.send__option--js {
+  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+.send--motion .send__option--on.send__option--js .send__radio {
+  transition: border-color 0.3s ease, border-width 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.3);
+}
+
+.send--motion .send__option.is-off {
+  border-color: var(--send-rule);
+  box-shadow: none;
+}
+
+.send--motion .send__option.is-off .send__option-icon {
+  background-image: none;
+  background-color: var(--line);
+  fill: var(--muted);
+}
+
+.send--motion .send__option.is-off .send__radio {
+  border: 1.5px solid var(--faint);
+}
+
+.send__ok {
+  display: none;
+  flex-shrink: 0;
+}
+
+.send__action {
+  gap: 8px;
+}
+
+.send__action.is-done {
+  background-image: none;
+  background-color: var(--positive);
+}
+
+.send__action.is-done .send__ok {
+  display: block;
+  animation: send-ok 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.4);
+}
+
+@keyframes send-ok {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Autoplay: the selected step's bar fills for its beat, then the next step starts. */
+.send__step.is-done .send__bar::after {
+  background: var(--faint);
+  transform: scaleX(1);
+}
+
+.send__step.is-auto .send__bar::after {
+  animation: send-fill var(--send-d) linear;
+}
+
+.send.is-paused .send__step.is-auto .send__bar::after {
+  animation-play-state: paused;
+}
+
+@keyframes send-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .send__step.is-auto .send__bar::after {
+    animation: none;
+  }
+
+  .send__action.is-done .send__ok {
+    animation: none;
+  }
+}

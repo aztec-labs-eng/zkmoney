@@ -14,7 +14,8 @@ const m = vi.hoisted(() => ({
   networkReady: true,
   refundable: 10n * 10n ** 18n,
 }))
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@obsidion/web-ds", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   GradientText: (p: { children: React.ReactNode }) => <h2>{p.children}</h2>,
   Icon: () => null,
   TopNavIconButton: () => null,
@@ -36,7 +37,7 @@ vi.mock("../../../../src/config/oxideTuple", () => ({
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   planFrozenSelfRefunds: () => [{ kind: "note" }],
-  estimateFrozenSelfRefundCost: async () => ({ usd: 165n * 10n ** 16n }),
+  estimateFrozenSelfRefundCost: async () => 165n * 10n ** 16n,
 }))
 vi.mock("../../../../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => false }))
 vi.mock("../../../../src/ui/parts/BrandLockup", () => ({ BrandLockup: () => null }))
@@ -142,7 +143,6 @@ let session: ReturnType<typeof openTestSession>
 // The account's lines: the listed holdings only.
 beforeEach(async () => {
   session = openTestSession({
-    primed: { tuple: { withdrawalSubsidy: "0xsubsidy" } as never },
     // Built, so the screen reads whether the network has proven a checkpoint.
     wallet: {},
     savingsLine: memoryStore({
@@ -169,7 +169,12 @@ beforeEach(async () => {
     get: () => ({ status: "ready" as const, refreshing: false, value: m.networkReady }),
     subscribe: () => () => {},
   }
-  const page = { ...session.page, chain: { ...session.page.chain, savingsPrices }, networkReady }
+  const page = {
+    ...session.page,
+    chain: { ...session.page.chain, savingsPrices },
+    ethUsd: { read: async () => 2000n * 10n ** 8n },
+    networkReady,
+  }
   Object.defineProperty(session, "page", { configurable: true, value: page })
   await setIdentity({ handle: "brave-otter-42" })
 })

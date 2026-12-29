@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * List or delete staging-hosted previews whose newest object is more than three days old.
+ * List or delete wallet previews whose newest object is more than three days old: staging's by
+ * default, the prod-backed host's with --prod-backed, or dev's with --dev.
  * An unreadable PR, or an open one labelled `preview-keep`, is never deleted.
  */
 
@@ -8,7 +9,7 @@ import { execFileSync } from "node:child_process"
 import { appendFileSync } from "node:fs"
 
 const KEEP_LABEL = "preview-keep"
-const USAGE = "Usage: cleanup-previews.mjs [handle] [--prod-backed]"
+const USAGE = "Usage: cleanup-previews.mjs [handle] [--prod-backed | --dev]"
 
 function usage(message) {
   console.error(`${message}\n${USAGE}`)
@@ -16,12 +17,15 @@ function usage(message) {
 }
 
 let prodBacked = false
+let dev = false
 const positional = []
 for (const argument of process.argv.slice(2)) {
   if (argument === "--prod-backed") prodBacked = true
+  else if (argument === "--dev") dev = true
   else if (argument.startsWith("--")) usage(`unknown option: ${argument}`)
   else positional.push(argument)
 }
+if (prodBacked && dev) usage("--prod-backed and --dev name different buckets")
 
 const [handle, ...extra] = positional
 if (extra.length) usage("too many arguments")
@@ -32,6 +36,8 @@ if (handle && !handlePattern.test(handle)) usage(`invalid preview handle: ${hand
 
 const fact = prodBacked
   ? "/obsidion/staging/facts/web-wallet/prod-preview/bucket"
+  : dev
+  ? "/obsidion/dev/facts/web-wallet/bucket"
   : "/obsidion/staging/facts/web-wallet/bucket"
 const root = "previews/"
 

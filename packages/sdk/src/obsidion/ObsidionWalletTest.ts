@@ -302,16 +302,15 @@ export class ObsidionWalletTest extends ObsidionWallet {
       gasSettings: opts.fee?.gasSettings,
     })
     const txRequest = await this.createTxExecutionRequestFromPayloadAndFee(exec, opts.from, fee)
-    // `sync: true` — this test-only prove path bypasses `sendTx`'s sync
-    // point, so the prove owns its own (settled reads need a fresh anchor).
-    const txProvingResult = await proveTxWithProgress(
-      this.pxe,
-      txRequest,
-      {
-        scopes: this.scopesFrom(opts.from, opts.additionalScopes ?? [], opts.sendMessagesAs),
-        senderForTags: this.senderForTagsFrom(opts.from, opts.sendMessagesAs),
-      },
-      { sync: true },
+    // This prove path skips `sendTx`, so it takes its own fresh lease: settled reads need a
+    // recent anchor.
+    const { value: txProvingResult } = await this.atAnchor(
+      () =>
+        proveTxWithProgress(this.pxe, txRequest, {
+          scopes: this.scopesFrom(opts.from, opts.additionalScopes ?? [], opts.sendMessagesAs),
+          senderForTags: this.senderForTagsFrom(opts.from, opts.sendMessagesAs),
+        }),
+      { fresh: true },
     )
     return new ProvenTx(
       this.aztecNode,

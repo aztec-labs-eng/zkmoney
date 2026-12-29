@@ -37,7 +37,7 @@ const record = (over: Partial<SipaDeposit> = {}): SipaDeposit => ({
   recoveryAddress: "0xrecovery",
   l1ChainId: 1,
   networkId: NETWORK.toLowerCase(),
-  amount: "0",
+  amountAtomic: "0",
   tokenSymbol: "DAI",
   phase: "broadcast",
   startTime: 1,
@@ -84,7 +84,7 @@ const TABLE: [
   ],
   [
     "observed, new funds",
-    { type: "observed", fields: { phase: "sweeping", amount: "3" } },
+    { type: "observed", fields: { phase: "sweeping", amountAtomic: "3000000000000000000" } },
     () => "sweeping",
   ],
   ["misfiled", { type: "misfiled" }, () => undefined],
@@ -236,6 +236,38 @@ describe("sipaDepositTransition", () => {
     })
   })
 
+  it("ends claimed when an older sweep is claimed after a newer one, with or without a scan between", () => {
+    const pending = ["7", "8"].map((inboxIndex) => ({
+      inboxIndex,
+      amount: "5",
+      messageKey: HASH,
+      blockNumber: "1",
+      sweepTxHash: HASH,
+    }))
+    const start = record({ phase: "pendingClaim", inboxIndex: "8", pendingSweeps: pending })
+    const newerClaimed = sipaDepositTransition(start, { type: "claimed", sweep: sweep("8") }, NOW)!
+    const scanned = sipaDepositTransition(
+      newerClaimed,
+      {
+        type: "observed",
+        fields: { phase: "pendingClaim", inboxIndex: "7", pendingSweeps: pending.slice(0, 1) },
+      },
+      NOW,
+    )!
+    expect(scanned.phase).toBe("pendingClaim")
+
+    const older = { type: "claimed", sweep: sweep("7") } as const
+    expect(sipaDepositTransition(newerClaimed, older, NOW)).toMatchObject({
+      phase: "claimed",
+      inboxIndex: "8",
+      pendingSweeps: undefined,
+    })
+    expect(sipaDepositTransition(scanned, older, NOW)).toMatchObject({
+      phase: "claimed",
+      pendingSweeps: undefined,
+    })
+  })
+
   it("stamps the terminal time once", () => {
     const done = sipaDepositTransition(record(), { type: "claimed", sweep: sweep("7") }, NOW)!
     expect(done.endTime).toBe(NOW)
@@ -258,7 +290,7 @@ describe("sipaDepositTransition", () => {
       sipaDepositTransition(sent, { type: "sweepSent", txHash: OTHER_HASH }, NOW),
     ).toBeUndefined()
     expect(sipaDepositTransition(record(), { type: "shown", at: NOW }, NOW)?.startTime).toBe(NOW)
-    const funded = record({ amount: "5" })
+    const funded = record({ amountAtomic: "5000000000000000000" })
     expect(sipaDepositTransition(funded, { type: "shown", at: NOW }, NOW)).toBeUndefined()
   })
 

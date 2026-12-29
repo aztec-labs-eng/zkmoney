@@ -1,8 +1,8 @@
 /**
  * The self-finalize exit in the browser: when no relayer has released a proven withdrawal, the user
  * submits its `OxidePortal.withdraw` call themselves. Nobody chooses the payee: the burn named the
- * recipient before it was ever signed. The call names who takes the relayer tip the burn offered,
- * plus the deployment's withdrawal subsidy: the channel's `target`.
+ * recipient before it was ever signed. The call names who takes the relayer tip the burn offered:
+ * the channel's `target`.
  *
  * The sdk owns the calldata (`buildWithdrawFinalizationCall`), from the finalization request the
  * record kept or the burn's recovery events; this file supplies the browser collaborators — the
@@ -17,9 +17,9 @@ import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { Wallet } from "@aztec-labs/aztec.js/wallet"
 import { displayTokenSymbol } from "@obsidion/core/constants"
-import type { ErrorCode } from "@obsidion/core/errors"
+import { diagnosticText, type ErrorCode } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { Address, Hex, PublicClient } from "viem"
+import { BaseError, ExecutionRevertedError, type Address, type Hex, type PublicClient } from "viem"
 import {
   buildWithdrawFinalizationCall,
   isWithdrawalSpent,
@@ -159,19 +159,28 @@ export async function selfFinalizeWithdrawal(
     call = await deps.build(record.l2TxHash, deps.channel.target)
   } catch (err) {
     if (!(err instanceof WithdrawFinalizationError)) throw err
-    throw new WalletError(FINALIZATION_FAILURES[err.reason], err.message, { cause: err })
+    throw new WalletError(FINALIZATION_FAILURES[err.reason], undefined, { cause: err })
   }
 
-  const hash = await deps.channel.sendTransaction(call.to, call.data)
-  if (!(await deps.channel.waitForReceipt(hash))) {
-    // A relayer that released it while this transaction was in flight is the likely revert.
-    if (
-      await bestEffort("withdraw.releaseUnread", isSpent(deps.l1, deps.portal, call.withdrawalId))
-    ) {
-      throw new WalletError("withdraw.alreadyReleased", call.withdrawalId)
-    }
-    throw new WalletError("withdraw.finalizeReverted", undefined, { data: { hash } })
+  // A relayer that released it first is the likely revert, otherwise the route the release runs
+  // refused it.
+  const reverted = async (detail: string) =>
+    (await bestEffort("withdraw.releaseUnread", isSpent(deps.l1, deps.portal, call.withdrawalId)))
+      ? new WalletError("withdraw.alreadyReleased", call.withdrawalId)
+      : new WalletError("withdraw.finalizeReverted", detail)
+  let hash: Hex
+  try {
+    hash = await deps.channel.sendTransaction(call.to, call.data)
+  } catch (err) {
+    // The injected wallet's channel estimates gas by running the release, so one that reverts fails
+    // here, before anything is sent. Only the node's revert detail is kept: the errors around it
+    // carry the calldata, which the error report would show.
+    const revert = err instanceof BaseError && err.walk((e) => e instanceof ExecutionRevertedError)
+    if (!(revert instanceof ExecutionRevertedError)) throw err
+    throw await reverted(diagnosticText(revert, "details"))
   }
+  if (!(await deps.channel.waitForReceipt(hash)))
+    throw await reverted(`finalization ${hash} reverted`)
   // Deliberately phase-preserving: only the tracker's `isSpent` pass may write `done`, and it needs
   // to see the release on chain. Read the phase and the epoch back rather than echoing the
   // snapshot: the tracker can write `done` or demote the record while the receipt is awaited, and
@@ -212,7 +221,7 @@ export interface SelfFinalizeOptions {
  * Where the finalization is signed, and who takes the relayer tip. No destination is ever asked
  * for: the payee is fixed by the burn. An injected wallet submits and is tipped. The desktop
  * launcher's helper page picks its account only after the calldata is built — the bridge carries a
- * finished transaction and reports back only its hash — so there the tip and the subsidy go to the
+ * finished transaction and reports back only its hash — so there the tip goes to the
  * withdrawal's own recipient instead of the submitter. On a swap the payee is the escrow, not the
  * recipient, and the helper says so rather than naming an address this transaction does not pay.
  */
@@ -260,14 +269,14 @@ export async function selfFinalize(
   const wiring =
     recordWiring(record) ??
     legacyWiring(record, resolveWithdrawalWiring(opts.tuple ?? (await chain.oxideTuple.read())))
-  if (!wiring) throw new WalletError("withdraw.finalizeUnavailable", record.localId)
+  if (!wiring?.executor) throw new WalletError("withdraw.finalizeUnavailable", record.localId)
   if (!canBuildRelease(record)) throw new WalletError("withdraw.linkRelayerOnly", record.localId)
   const ctx = { portal: wiring.portal, l1: publicClient }
   const build =
     (await opts.stubBuilder?.(wiring.portal)) ??
     walletFinalizationBuilder(needWallet(wallet), {
       portal: await chain.portalDomain(wiring.portal).read(),
-      executor: wiring.plainWithdrawalExecutor,
+      executor: wiring.executor,
       l1: publicClient,
       finalizationRequest: record.finalizationRequest,
     })
@@ -285,11 +294,8 @@ export async function selfFinalize(
 function recordWiring(record: WithdrawalRecord): WithdrawalWiring | null {
   const deployment = record.deployment
   if (!deployment?.executor) return null
-  return {
-    portal: deployment.portal,
-    l2Token: deployment.l2Token,
-    plainWithdrawalExecutor: deployment.executor,
-  }
+  const { portal, l2Token, executor } = deployment
+  return { portal, l2Token, executor }
 }
 
 /**

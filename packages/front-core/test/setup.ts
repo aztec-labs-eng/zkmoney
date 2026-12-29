@@ -54,4 +54,3 @@ global.console = {
   info: vi.fn(),
   debug: vi.fn(),
 }
-

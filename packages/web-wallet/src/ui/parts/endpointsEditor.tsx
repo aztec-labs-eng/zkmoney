@@ -191,9 +191,10 @@ export function EndpointFields({
                 )}
               </div>
               <input
+                autoCorrect="off"
                 id={id}
                 type="url"
-                className="ww-endpoints__input"
+                className="zkm-field-focus ww-endpoints__input"
                 placeholder={host ? fmt(copy.defaultHost, { host }) : field.placeholder}
                 value={values[field.kind]}
                 autoComplete="off"
@@ -222,9 +223,10 @@ export function EndpointFields({
                 </div>
                 {/* CSS-masked, not type="password", so password managers leave it alone. */}
                 <input
+                  autoCorrect="off"
                   id="endpoint-nodeApiKey"
                   type="text"
-                  className="ww-endpoints__input ww-endpoints__input--secret"
+                  className="zkm-field-focus ww-endpoints__input ww-endpoints__input--secret"
                   placeholder={copy.apiKey.placeholder}
                   value={apiKey}
                   autoComplete="off"

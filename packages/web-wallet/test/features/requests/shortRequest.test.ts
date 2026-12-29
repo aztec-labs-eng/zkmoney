@@ -6,7 +6,12 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
-import { TxInFlightError, type Session, type ClaimSponsorDeps } from "@obsidion/front-core"
+import {
+  TxInFlightError,
+  type Money,
+  type Session,
+  type ClaimSponsorDeps,
+} from "@obsidion/front-core"
 import {
   RAIL_REGISTERED,
   bundledLinkLocator,
@@ -31,6 +36,8 @@ import { openTestSession } from "../../support/session"
 import { checksHolding } from "../../support/sponsors"
 import { sendLikeTheWallet, type WalletSendOptions } from "../../support/submitBoundary"
 import { closeTestSession } from "../../support/page"
+
+const ANY: Money = { atomic: 0n, decimals: 18 }
 
 const FPC = AztecAddress.fromStringUnsafe(`0x${"0a".repeat(32)}`)
 const USER = AztecAddress.fromStringUnsafe(`0x${"0b".repeat(32)}`)
@@ -123,7 +130,8 @@ describe("codePayload", () => {
   const code = (fragment: string) => ({
     requestId: REQUEST,
     url: `https://x/pay#${fragment}`,
-    amount: 0,
+    amountAtomic: "0",
+    tokenDecimals: 18,
   })
 
   it("returns the fragment's bytes when they fit a link payload", () => {
@@ -254,7 +262,7 @@ describe("publishCode", () => {
 
   it("runs one handed-off bell operation that opens the request once it lands", async () => {
     const { wallet, sent } = fakeWallet(landing())
-    await publishCode(session, depsOver(wallet), REQUEST, randomLinkKey(), bytes, 0)
+    await publishCode(session, depsOver(wallet), REQUEST, randomLinkKey(), bytes, ANY)
     expect(sent).toHaveLength(1)
     const record = latest()
     expect(record).toMatchObject({ state: "settled", txHash: TX })
@@ -266,7 +274,7 @@ describe("publishCode", () => {
   })
 
   it("names the amount in the summary when the request has one", async () => {
-    const publish = (requestId: string, amount: number) =>
+    const publish = (requestId: string, amount: Money) =>
       publishCode(
         session,
         depsOver(fakeWallet(landing()).wallet),
@@ -275,17 +283,18 @@ describe("publishCode", () => {
         bytes,
         amount,
       )
-    await publish("0x01", 0)
-    await publish("0x02", 5)
-    expect(publishOf("0x02").summary).toContain(requestAmountLabel(5))
-    expect(publishOf("0x01").summary).not.toContain(requestAmountLabel(5))
+    const five = { atomic: 5n * 10n ** 18n, decimals: 18 }
+    await publish("0x01", ANY)
+    await publish("0x02", five)
+    expect(publishOf("0x02").summary).toContain(requestAmountLabel(five))
+    expect(publishOf("0x01").summary).not.toContain(requestAmountLabel(five))
   })
 
   it("rejects a failed publish, and the bell reports it on the request", async () => {
     const refused = new Error("rejected")
     const { wallet } = fakeWallet(() => Promise.reject(refused))
     await expect(
-      publishCode(session, depsOver(wallet), REQUEST, randomLinkKey(), bytes, 0),
+      publishCode(session, depsOver(wallet), REQUEST, randomLinkKey(), bytes, ANY),
     ).rejects.toBe(refused)
     expect(operationEntry(latest())).toMatchObject({
       severity: "error",
@@ -302,10 +311,14 @@ describe("publishCode", () => {
       )
       const settled = vi.fn()
       const failed = vi.fn()
-      const done = publishCode(session, depsOver(wallet), REQUEST, randomLinkKey(), bytes, 0).then(
-        settled,
-        failed,
-      )
+      const done = publishCode(
+        session,
+        depsOver(wallet),
+        REQUEST,
+        randomLinkKey(),
+        bytes,
+        ANY,
+      ).then(settled, failed)
       await vi.waitFor(() => expect(latest().state).toBe("sent"))
       await Promise.resolve()
       return { done, settled, failed, id: latest().operationId }

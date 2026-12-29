@@ -3,7 +3,7 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import { WITHDRAW_RELAYER_TIP as TIP } from "@obsidion/core/constants"
 
-import { FrozenMetadataMigrationSource } from "../../../src/services/migration/FrozenMetadataMigrationSource.js"
+import { FrozenWithdrawalSource } from "../../../src/services/migration/FrozenWithdrawalSource.js"
 
 const addr = (byte: string) => `0x${byte.repeat(20)}` as `0x${string}`
 const TO = addr("12")
@@ -15,6 +15,7 @@ const deposit = (id: string, amount: bigint) => ({
   leafIndex: `${id}-leaf`,
 })
 
+/** A source whose destination publishes no migration route, which a withdrawal never needs. */
 function fixture(candidates: ReturnType<typeof deposit>[], call = vi.fn(async () => ({}))) {
   const build = vi.fn(async ({ ids }: { ids: string[] }) => ({
     amount: ids.reduce((sum, id) => sum + BigInt(candidates.find((c) => c.id === id)!.amount), 0n),
@@ -30,18 +31,10 @@ function fixture(candidates: ReturnType<typeof deposit>[], call = vi.fn(async ()
       await opts.onTxHash(`0x${String(sendTx.mock.calls.length).padStart(64, "0")}`)
     },
   )
-  const source = new FrozenMetadataMigrationSource({
+  const source = new FrozenWithdrawalSource({
     owner: addr("0a"),
     runtime: {
       identity: "frozen",
-      migration: {
-        executor: addr("e1"),
-        subsidy: addr("5b"),
-        payoutToken: addr("da"),
-        sourcePortal: PORTAL,
-        destinationPortal: addr("de"),
-        operationExecutor: addr("0e"),
-      },
       validate: async () => {},
       candidates: async () => ({
         maxNotesPerBatch: 2,
@@ -53,11 +46,6 @@ function fixture(candidates: ReturnType<typeof deposit>[], call = vi.fn(async ()
       refunded: async () => false,
     },
     destinationAsset: addr("01"),
-    destination: {
-      portal: addr("de"),
-      generation: { depositSIPAFactory: addr("f0") },
-      rollupVersion: 5n,
-    },
     registered: { user: AztecAddress.ZERO, policy: {} },
     client: { call },
     wallet: { sendTx },
@@ -76,5 +64,15 @@ describe("refunding a frozen source to an L1 address", () => {
 
     await expect(source.refundTo(TO, TIP)).rejects.toThrow("execution reverted")
     expect(sendTx).not.toHaveBeenCalled()
+  })
+})
+
+describe("a frozen source opened for a withdrawal", () => {
+  it("moves nothing in an upgrade run", async () => {
+    const { source } = fixture([deposit("a", 20n * TIP)])
+
+    await expect(source.state()).rejects.toThrow("moves nothing in an upgrade run")
+    await expect(source.recoverRemaining()).rejects.toThrow("moves nothing in an upgrade run")
+    await expect(source.remainingComplete()).rejects.toThrow("moves nothing in an upgrade run")
   })
 })

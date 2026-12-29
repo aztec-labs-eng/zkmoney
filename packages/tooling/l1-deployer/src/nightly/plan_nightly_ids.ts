@@ -73,7 +73,8 @@ export type NightlyPlan = {
   featureIds: Record<string, string>;
   forwardingTableId: string;
   deploymentId: string;
-  // The Portal that the wallet pins: that of the first bridge key of Oxide's deployment, in sorted order.
+  // The Portal that the wallet pins: that of the first bridge key of the app, in sorted order. Oxide's deployment may
+  // list bridges that the app does not serve.
   portal: string;
 };
 
@@ -195,7 +196,7 @@ export function planNightlyIds(
     Object.entries(current.bridges).every(([key, id]) => bridgeIds[key] === id) &&
     current.features.every(id => Object.values(featureIds).includes(id));
 
-  const [firstKey] = Object.keys(oxide.bridges).sort();
+  const [firstKey] = Object.keys(rows).sort();
   return {
     bridgeIds,
     channelId: hashedId('chn', {
@@ -228,7 +229,7 @@ export function planNightlyIds(
           features: featureIds,
           replaces: current?.id ?? null,
         }),
-    portal: oxide.bridges[firstKey!]!.portal.toLowerCase(),
+    portal: rows[firstKey!]!.portal,
   };
 }
 

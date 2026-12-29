@@ -1,12 +1,15 @@
-# Publishes a PR's web-wallet bundle to its staging-hosted preview host (previews/wallet-pr-<n>/, routed
-# by host): wallet-pr-<n>.staging.zk.money for the staging labels, wallet-pr-<n>.preview.zk.money for
-# preview-prod (built against PROD's backend, never under prod's passkey RP). /svc is staging's proxy.
+# Publishes a PR's web-wallet bundle to its preview host (previews/wallet-pr-<n>/, routed by host):
+# wallet-pr-<n>.staging.zk.money for preview-staging, wallet-pr-<n>.dev.zk.money for preview-dev
+# (hosted in the dev account, /svc is dev's proxy), and wallet-pr-<n>.preview.zk.money for
+# preview-prod (built against PROD's backend, never under prod's passkey RP). Staging hosts the
+# other two, and their /svc is staging's proxy.
 #
 # Keyed on `workflow_run`: the DEFAULT branch's copy runs with the AWS role, and the publisher code is
 # checked out from the default branch too (a PR's base can be a feature branch). The only PR-authored
 # bytes are the artifact's static files.
 #
-# Both targets use the previews/*-only role in the main-only preview-deployments environment.
+# Every target uses a previews/*-only role in the main-only preview-deployments environment:
+# AWS_PREVIEW_ROLE_ARN in the staging account, AWS_PREVIEW_ROLE_ARN_DEV in the dev account.
 #
 # Not under the `deploy-staging` lock: a preview writes its own prefix and never rolls the Lambda.
 
@@ -97,14 +100,15 @@ jobs:
               return skip(`PR #${pr.number} targets another repository`);
             }
             const labels = (full.labels || []).map((label) => label.name);
-            const prod = labels.includes('preview-prod');
-            const staging = labels.includes('preview-full') || labels.includes('preview-wallet');
-            if (prod && staging) {
-              return core.setFailed(`PR #${pr.number} carries preview-prod with a staging preview label — pick one backend`);
+            const targets = { 'preview-staging': 'staging', 'preview-dev': 'dev', 'preview-prod': 'prod-preview' };
+            const picked = labels.filter((label) => label in targets);
+            if (picked.length > 1) {
+              return core.setFailed(`PR #${pr.number} carries ${picked.join(', ')} — keep one preview label`);
             }
-            if (!prod && !staging) return skip(`PR #${pr.number} no longer requests a wallet preview`);
+            if (picked.length === 0) return skip(`PR #${pr.number} no longer requests a wallet preview`);
+            const target = targets[picked[0]];
             const stagingZone = process.env.STAGING_HOST_ZONE || '';
-            if (!prod && (!stagingZone || stagingZone.startsWith('REPLACE_ME_'))) {
+            if (target === 'staging' && (!stagingZone || stagingZone.startsWith('REPLACE_ME_'))) {
               return skip('Preview environment WEB_WALLET_PREVIEW_HOST_ZONE is not configured');
             }
 
@@ -114,7 +118,7 @@ jobs:
               return skip(`build run is stale — it built ${run.head_sha.slice(0, 7)}, PR #${pr.number} is now at ${full.head.sha.slice(0, 7)}`);
             }
 
-            out('target', prod ? 'prod-preview' : 'staging');
+            out('target', target);
             out('handle', `wallet-pr-${pr.number}`);
             out('staging_host_zone', stagingZone);
             out('pr_number', String(pr.number));
@@ -135,13 +139,18 @@ jobs:
       HANDLE: ${{ needs.gate.outputs.handle }}
     steps:
       - name: Check the preview role
+        id: role
         env:
-          PREVIEW_ROLE: ${{ vars.AWS_PREVIEW_ROLE_ARN }}
+          STAGING_ROLE: ${{ vars.AWS_PREVIEW_ROLE_ARN }}
+          DEV_ROLE: ${{ vars.AWS_PREVIEW_ROLE_ARN_DEV }}
         run: |
-          if [ -z "$PREVIEW_ROLE" ]; then
-            echo "::error::preview-deployments must define AWS_PREVIEW_ROLE_ARN"
+          name=AWS_PREVIEW_ROLE_ARN role="$STAGING_ROLE"
+          [ "$TARGET" != dev ] || { name=AWS_PREVIEW_ROLE_ARN_DEV role="$DEV_ROLE"; }
+          if [ -z "$role" ]; then
+            echo "::error::preview-deployments must define $name"
             exit 1
           fi
+          echo "arn=$role" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -163,10 +172,10 @@ jobs:
 
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
-          role-to-assume: ${{ vars.AWS_PREVIEW_ROLE_ARN }}
+          role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: ${{ env.AWS_REGION }}
 
-      # Prod-preview zone = staging apply fact; staging zone = Preview variable.
+      # Prod-preview zone = staging apply fact; staging zone = Preview variable; dev zone = dev target.
       - name: Resolve the preview hosts
         id: zone
         env:
@@ -176,6 +185,8 @@ jobs:
           if [ "$TARGET" = prod-preview ]; then
             zone="$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh staging web-wallet/prod-preview/host-zone)"
             [ "$zone" != NONE ] || { echo "::error::web-wallet/prod-preview/host-zone fact is NONE — apply iac/zkmoney-app as staging"; exit 1; }
+          elif [ "$TARGET" = dev ]; then
+            zone="$(jq -r .domain targets/dev.json)"
           fi
           echo "url=https://$HANDLE.$zone" >> "$GITHUB_OUTPUT"
 
@@ -185,10 +196,12 @@ jobs:
           [ "$(cat "$dist/preview-target.txt")" = "$TARGET" ] || { echo "::error::Preview target changed; rebuild this PR"; exit 1; }
           rm "$dist/preview-target.txt"
 
-      # Both targets publish to the staging tier; --prod-backed selects its prod-preview host.
+      # Dev previews publish to the dev tier. The others publish to the staging tier, where
+      # --prod-backed selects the prod-preview host.
       - name: Publish preview
         run: |
           args=(staging "$HANDLE")
+          [ "$TARGET" != dev ] || args=(dev "$HANDLE")
           [ "$TARGET" != prod-preview ] || args+=(--prod-backed)
           packages/tooling/deployctl/bash/web/publish_wallet_bundle.sh "${args[@]}"
 
@@ -220,9 +233,12 @@ jobs:
                     'then remove the `preview-prod`/`preview-keep` labels. Label removal alone leaves it serving. Never `FREEZE=true`.',
                   ]
                 : [
-                    'Runs against staging\'s live backend and **deployed** contracts — Noir or backend',
+                    `Runs against ${process.env.TARGET}'s live backend and **deployed** contracts — Noir or backend`,
                     'API changes in this PR are not reflected. PXE and browser proving are enabled;',
                     'wallet data is stored per origin.',
+                    ...(process.env.TARGET === 'staging'
+                      ? ['It asks for the staging wallet password; `preview-dev` gives a preview without one.']
+                      : []),
                   ]),
             ].join('\n');
             const number = Number(process.env.PR_NUMBER);
@@ -252,8 +268,11 @@ jobs:
               owner: context.repo.owner,
               repo: context.repo.repo,
               ref: process.env.HEAD_SHA,
-              environment:
-                process.env.TARGET === 'prod-preview' ? 'Preview Prod - web-wallet' : 'Preview - web-wallet',
+              environment: {
+                staging: 'Preview - web-wallet',
+                dev: 'Preview Dev - web-wallet',
+                'prod-preview': 'Preview Prod - web-wallet',
+              }[process.env.TARGET],
               auto_merge: false,
               required_contexts: [],
               transient_environment: true,

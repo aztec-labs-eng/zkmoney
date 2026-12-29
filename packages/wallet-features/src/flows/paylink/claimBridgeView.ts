@@ -1,5 +1,5 @@
 /** What the claim's bridge route pays and lands, from the route's last quote. */
-import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { QueryState } from "@obsidion/front-core/headless"
 import type { BridgeOutToken } from "@obsidion/sdk"
 import {
@@ -61,7 +61,7 @@ export const claimBridgeCovers = (
   tip: bigint,
 ): boolean | undefined =>
   bridge.quote && amount !== undefined
-    ? amount > bridge.quote.withdrawalFee + WITHDRAW_RELAYER_TIP + tip
+    ? amount > bridge.quote.withdrawalFee + bridge.quote.withdrawalRelayerTip + tip
     : undefined
 
 /** The bridge leg the claim burns with `proverTip`; undefined until a quote at that tip. */

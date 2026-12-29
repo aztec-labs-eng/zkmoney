@@ -51,6 +51,7 @@ describe("nodeCapacityReference", () => {
     const node = fakeNode(11155111)
     node.getChainId.mockRejectedValueOnce(new Error("node down"))
     const reference = nodeCapacityReference(() => node)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     await expect(reference()).rejects.toThrow("node down")
     await expect(reference()).resolves.toMatchObject({ l1ChainId: 11155111 })
     expect(node.getChainId).toHaveBeenCalledTimes(2)
@@ -70,6 +71,7 @@ describe("nodeCapacityReference", () => {
     active = booted
     await expect(reference()).resolves.toEqual({ l1ChainId: 11155111, l1Timestamp: SYNCED })
     early.reject(new Error("pre-boot node gone"))
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     await expect(first).rejects.toThrow("pre-boot node gone")
 
     await reference()

@@ -1,10 +1,12 @@
 name: Cleanup Expired App Previews
 
-# Both wallet preview kinds use preview-deployments's shared previews/*-only role.
+# Every wallet preview kind uses a previews/*-only role from preview-deployments: AWS_PREVIEW_ROLE_ARN
+# in the staging account, AWS_PREVIEW_ROLE_ARN_DEV in the dev account.
 on:
   workflow_call:
     inputs:
-      # preview (staging previews) or prod-preview (prod-backed previews, own bucket).
+      # preview (staging previews), prod-preview (prod-backed previews, own bucket) or dev-preview
+      # (dev previews, in the dev account).
       kind:
         required: false
         type: string
@@ -28,13 +30,18 @@ jobs:
       previews: ${{ steps.scan.outputs.previews }}
     steps:
       - name: Check the preview role
+        id: role
         env:
-          PREVIEW_ROLE: ${{ vars.AWS_PREVIEW_ROLE_ARN }}
+          STAGING_ROLE: ${{ vars.AWS_PREVIEW_ROLE_ARN }}
+          DEV_ROLE: ${{ vars.AWS_PREVIEW_ROLE_ARN_DEV }}
         run: |
-          if [ -z "$PREVIEW_ROLE" ]; then
-            echo "::error::preview-deployments must define AWS_PREVIEW_ROLE_ARN"
+          name=AWS_PREVIEW_ROLE_ARN role="$STAGING_ROLE"
+          [ "$PREVIEW_KIND" != dev-preview ] || { name=AWS_PREVIEW_ROLE_ARN_DEV role="$DEV_ROLE"; }
+          if [ -z "$role" ]; then
+            echo "::error::preview-deployments must define $name"
             exit 1
           fi
+          echo "arn=$role" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -42,7 +49,7 @@ jobs:
           persist-credentials: false
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
-          role-to-assume: ${{ vars.AWS_PREVIEW_ROLE_ARN }}
+          role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: ${{ env.AWS_REGION }}
       - name: Find previews older than three days
         id: scan
@@ -50,7 +57,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          flags=(); [ "$PREVIEW_KIND" != prod-preview ] || flags+=(--prod-backed)
+          flags=()
+          [ "$PREVIEW_KIND" != prod-preview ] || flags+=(--prod-backed)
+          [ "$PREVIEW_KIND" != dev-preview ] || flags+=(--dev)
           node .github/scripts/cleanup-previews.mjs "${flags[@]}"
 
   delete:
@@ -74,13 +83,18 @@ jobs:
       PREVIEW_HANDLE: ${{ matrix.handle }}
     steps:
       - name: Check the preview role
+        id: role
         env:
-          PREVIEW_ROLE: ${{ vars.AWS_PREVIEW_ROLE_ARN }}
+          STAGING_ROLE: ${{ vars.AWS_PREVIEW_ROLE_ARN }}
+          DEV_ROLE: ${{ vars.AWS_PREVIEW_ROLE_ARN_DEV }}
         run: |
-          if [ -z "$PREVIEW_ROLE" ]; then
-            echo "::error::preview-deployments must define AWS_PREVIEW_ROLE_ARN"
+          name=AWS_PREVIEW_ROLE_ARN role="$STAGING_ROLE"
+          [ "$PREVIEW_KIND" != dev-preview ] || { name=AWS_PREVIEW_ROLE_ARN_DEV role="$DEV_ROLE"; }
+          if [ -z "$role" ]; then
+            echo "::error::preview-deployments must define $name"
             exit 1
           fi
+          echo "arn=$role" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -88,12 +102,14 @@ jobs:
           persist-credentials: false
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
-          role-to-assume: ${{ vars.AWS_PREVIEW_ROLE_ARN }}
+          role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: ${{ env.AWS_REGION }}
       - name: Recheck age and delete the expired preview
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          flags=(); [ "$PREVIEW_KIND" != prod-preview ] || flags+=(--prod-backed)
+          flags=()
+          [ "$PREVIEW_KIND" != prod-preview ] || flags+=(--prod-backed)
+          [ "$PREVIEW_KIND" != dev-preview ] || flags+=(--dev)
           node .github/scripts/cleanup-previews.mjs "$PREVIEW_HANDLE" "${flags[@]}"

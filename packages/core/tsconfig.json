@@ -15,6 +15,7 @@
     "src/types/index.ts",
     "src/constants/index.ts",
     "src/cadence/index.ts",
+    "src/savingsRate/index.ts",
     "src/oxide/index.ts",
     "src/oxide/manifestEntriesCli.ts",
     "src/oxide/profileHoldingsCli.ts",

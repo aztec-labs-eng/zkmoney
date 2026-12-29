@@ -11,6 +11,7 @@ import {
   contactRowFromEntry,
   incomingRequestToRow,
   isPaymentContactEntry,
+  tagVouched,
   type Contact,
   type Contacts,
   type ContactsByL2,
@@ -25,47 +26,55 @@ import {
 type ContactReads = { all(): Promise<readonly Contact[]> }
 
 /**
- * Contact lookup + auto-add for transfer attribution. `registerL2`: a first-time
- * verified sender (tag registry-resolved and proven against the on-chain event) is added to the
- * contact book via the idempotent `addOrMergeContact` — an existing colliding row wins unchanged,
- * EXCEPT a `pending-handshake` row, which that method replaces outright. This path skips those, so
- * an unsolicited transfer can never finish a handshake the user is still waiting on. The row is
- * `autoAdded`: a transfer does not make the sender a contact who may send requests.
+ * Contact lookup, auto-add, and promotion for transfer attribution. The lookup names only a contact
+ * whose tag the Registry vouched for at that address: a scanned code's unconfirmed tag never labels
+ * a transfer the scanner files. `registerL2` adds a verified counterparty (tag registry-resolved
+ * and proven against the on-chain event) via the idempotent `mergeContact`, skipping tags or
+ * names that collide with a `pending-handshake` row so a transfer never finishes a handshake the
+ * user is still waiting on. Both sends and receives save a full contact: whoever pays the user is
+ * most likely someone they know, and the user can delete them. `approveL2` promotes an existing
+ * `autoAdded` row by address via `approveContact`.
  */
 export function createContactsByL2(
-  contacts: ContactReads & Pick<Contacts, "addOrMergeContact">,
+  contacts: ContactReads & Pick<Contacts, "mergeContact" | "approveContact">,
 ): ContactsByL2 {
+  const normalizeName = (name: string) => name.trim().replace(/\s+/g, "").toLowerCase()
   return {
-    async findByL2Address(addr: string): Promise<{ tag: string } | null> {
+    async findByL2Address(addr: string): Promise<{ tag: string; autoAdded?: boolean } | null> {
       const needle = addr.toLowerCase()
       const match = (await bestEffort("contact.unavailable", contacts.all()))?.find(
         (e) =>
           e.tag &&
           (e.addressKind ?? "aztec-l2") === "aztec-l2" &&
-          e.address.toLowerCase() === needle,
+          e.address.toLowerCase() === needle &&
+          tagVouched(e),
       )
-      return match?.tag ? { tag: match.tag } : null
+      return match?.tag ? { tag: match.tag, ...(match.autoAdded && { autoAdded: true }) } : null
     },
     async registerL2({ tag, l2Address }: { tag: string; l2Address: string }): Promise<void> {
       // A stranger who claims a tag the user is mid-handshake with could otherwise take over that
       // contact by sending dust: the merge REPLACES a pending row on a tag/name collision.
-      const needle = tag.toLowerCase()
-      const entries: readonly Contact[] = (await bestEffort("unknown", contacts.all())) ?? []
+      const tagNeedle = tag.toLowerCase()
+      const nameNeedle = normalizeName(tag)
+      const entries = await bestEffort("unknown", contacts.all())
+      if (!entries) return
       const collidesWithPending = entries.some(
         (e) =>
           (e.addressKind as string | undefined) === "pending-handshake" &&
-          ((e.tag ?? "").toLowerCase() === needle || (e.name ?? "").toLowerCase() === needle),
+          ((e.tag ?? "").toLowerCase() === tagNeedle || normalizeName(e.name ?? "") === nameNeedle),
       )
       if (collidesWithPending) return
 
-      await contacts.addOrMergeContact({
+      await contacts.mergeContact({
         name: tag,
         address: l2Address,
         addressKind: "aztec-l2",
         tag,
         verified: true,
-        autoAdded: true,
       })
+    },
+    async approveL2(l2Address: string): Promise<void> {
+      await contacts.approveContact(l2Address)
     },
   }
 }
@@ -99,12 +108,12 @@ export function createRequestSenderPolicy(
   }
 }
 
-/** Receiver writes over the requests store, via the shared row mapping. */
+/** Receiver writes over the requests store, via the shared row mapping and within its budgets. */
 export function createRequestStoreWrites(store: Requests, now: () => number): RequestStoreWrites {
   return {
     findById: async (requestId: string) => (await store.get(requestId)) ?? null,
     addIncomingRequest: (input: IncomingRequestInput) =>
-      store.addIfAbsent(incomingRequestToRow(input, now())),
+      store.addIncoming(incomingRequestToRow(input, now())),
     decline: (requestId) => store.decline(requestId),
     // Dated by its send time, never ahead of this device's clock.
     claimPaidAnotherWay: (requestId, method, sentAt) =>

@@ -2,7 +2,7 @@ import { useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import { useStore } from "@obsidion/front-core/react"
 import { currentDevicePosture, PHONE_STEPS_COPY } from "@obsidion/passkey-web"
-import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { PrimaryGradientButton, TopNavIconButton, TextLink } from "@obsidion/web-ds"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { fmt } from "../../../lib/fmt"
 import { hasOpeningBreadcrumb } from "../../../platform/auth/WebPasskeyIdentityMap"
@@ -137,6 +137,7 @@ export function EnterAppScreen() {
           {plainExits && (
             <div className={styles.close}>
               <TopNavIconButton
+                variant="sheet"
                 icon="x"
                 ariaLabel={copy.cancel}
                 testId="enter-cancel"
@@ -202,15 +203,10 @@ export function EnterAppScreen() {
                       onClick={showPasskeys}
                     />
                   )}
-                  <button
-                    type="button"
-                    className={`zkm-btn-reset ww-invite__link ${styles.otherTag}`}
-                    data-testid="enter-back"
-                    onClick={back}
-                  >
+                  <TextLink testId="enter-back" onClick={back} inline className={styles.otherTag}>
                     {/* Other cards' text says "go back", so only this one names the tag. */}
                     {noWallet ? copy.otherTag : copy.back}
-                  </button>
+                  </TextLink>
                 </>
               )
             }
@@ -284,10 +280,10 @@ export function EnterAppScreen() {
               onTagKey: flow.chooseTagKey,
               value: s.typed,
               onTagChange: flow.tagChanged,
-              onTagBlur: flow.tagBlurred,
               onDifferentPasskey: flow.differentPasskey,
               submitReady: flow.submitReady(),
               resolving: s.resolving,
+              slow: s.slow,
               prepared: s.prepared,
               onPrepareAgain: flow.prepare,
               notice: s.notice,

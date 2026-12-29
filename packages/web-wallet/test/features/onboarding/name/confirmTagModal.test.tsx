@@ -2,9 +2,32 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { tagError } from "@obsidion/wallet-features/registration/tagError"
 import type { SignInStart } from "../../../../src/ui/onboarding/steps/ConfirmTagModal/ConfirmTagModal"
 
 vi.mock("@obsidion/web-ds", () => ({
+  TextLink: ({
+    children,
+    href,
+    onClick,
+    disabled,
+    testId,
+  }: {
+    children?: React.ReactNode
+    href?: string
+    onClick?: () => void
+    disabled?: boolean
+    testId?: string
+  }) =>
+    href ? (
+      <a href={href} data-testid={testId} onClick={onClick}>
+        {children}
+      </a>
+    ) : (
+      <button type="button" data-testid={testId} disabled={disabled} onClick={onClick}>
+        {children}
+      </button>
+    ),
   PrimaryGradientButton: ({
     title,
     testId,
@@ -21,6 +44,7 @@ vi.mock("@obsidion/web-ds", () => ({
     <button
       type="button"
       data-testid={testId ?? "primary"}
+      data-loading={isLoading || undefined}
       disabled={isDisabled || isLoading}
       onClick={onClick}
     >
@@ -29,6 +53,7 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
   Icon: () => <i />,
   IconCircle: () => <i />,
+  Spinner: () => <i />,
 }))
 vi.mock("../../../../src/ui/onboarding/OnboardingCard", () => ({
   OnboardingCard: ({ onClose, children }: { onClose?: () => void; children?: React.ReactNode }) => (
@@ -60,7 +85,6 @@ const onShowPasskeys = vi.fn()
 const onClose = vi.fn()
 const onCandidate = vi.fn()
 const onTagChange = vi.fn()
-const onTagBlur = vi.fn()
 const onDifferentPasskey = vi.fn()
 const onPrepareAgain = vi.fn()
 const onRowKey = vi.fn()
@@ -84,10 +108,10 @@ const start = (over: Partial<SignInStart> = {}): SignInStart => ({
   onTagKey,
   value: "",
   onTagChange,
-  onTagBlur,
   onDifferentPasskey,
   submitReady: false,
   resolving: false,
+  slow: false,
   prepared: "ready",
   onPrepareAgain,
   chooserFirst: false,
@@ -119,18 +143,39 @@ afterEach(() => {
 })
 
 describe("the start role", () => {
-  it("Enter submits nothing until the tag resolved; then Enter and Login each fire once", async () => {
-    await renderStart({ value: "alice", submitReady: false })
-    await submit()
+  it("keeps a malformed tag's reason until Login is tapped, and shows no status in the field", async () => {
+    const alert = () => container.querySelector('[role="alert"]')?.textContent
+    await renderStart({ value: "-alice" })
+    expect(alert()).toBeUndefined()
+    await click("sign-in-login")
     expect(onConfirm).not.toHaveBeenCalled()
-    expect((byTestId("sign-in-login") as HTMLButtonElement).disabled).toBe(true)
+    expect(alert()).toBe(tagError("-alice", null))
 
-    await renderStart({ value: "alice", submitReady: true })
+    await renderStart({ value: "alice", resolving: true })
+    expect(alert()).toBeUndefined()
+    expect(container.querySelector('label [role="status"]')).toBeNull()
+  })
+
+  it("Enter and Login each submit a well-formed tag once; Login is off while it is read", async () => {
+    await renderStart({ value: "alice" })
     await submit()
     expect(onConfirm).toHaveBeenCalledTimes(1)
     await click("sign-in-login")
     expect(onConfirm).toHaveBeenCalledTimes(2)
     expect(onConfirm).toHaveBeenLastCalledWith("alice")
+
+    // The read runs: Login is off, and shows a spinner only once the read is slow.
+    await renderStart({ value: "alice", resolving: true })
+    await submit()
+    expect(onConfirm).toHaveBeenCalledTimes(2)
+    expect((byTestId("sign-in-login") as HTMLButtonElement).disabled).toBe(true)
+    expect(byTestId("sign-in-login")?.hasAttribute("data-loading")).toBe(false)
+    await renderStart({ value: "alice", resolving: true, slow: true })
+    expect(byTestId("sign-in-login")?.hasAttribute("data-loading")).toBe(true)
+
+    // The read said why the tag cannot sign in: Login stays off until the tag changes.
+    await renderStart({ value: "alice", notice: { kind: "notFound", tag: "alice" } })
+    expect((byTestId("sign-in-login") as HTMLButtonElement).disabled).toBe(true)
   })
 
   it("a row calls back with its account; rows, Login and Show passkeys wait for preparation and hold while busy", async () => {
@@ -281,10 +326,10 @@ describe("the start role", () => {
     expect(byTestId("by-tag-inconclusive")).not.toBeNull()
     expect(byTestId("by-tag-different-passkey")).toBeNull()
 
-    // A read the network refused is the one notice with a retry: it asks the way leaving the field does.
+    // A read the network refused is the one notice with a retry: it asks the way Login does.
     await renderStart({ value: "alice", notice: { kind: "lookupFailed", tag: "alice" } })
     await click("by-tag-retry")
-    expect(onTagBlur).toHaveBeenCalledTimes(1)
+    expect(onConfirm).toHaveBeenCalledWith("alice")
 
     await renderStart({ prepared: "failed" })
     await click("sign-in-prepare-again")

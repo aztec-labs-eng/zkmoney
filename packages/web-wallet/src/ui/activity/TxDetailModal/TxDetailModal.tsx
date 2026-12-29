@@ -1,8 +1,7 @@
 /**
- * Transaction detail modal: counterparty
- * avatar, Type / Amount / Note / Date / Tx hash (Aztec Scan link) / Status card, and for creator
- * paylink rows the share section: tap-to-copy claim URL and Share (Web Share API only — hidden when
- * the browser has no share sheet).
+ * Transaction detail modal: counterparty avatar, Type / Amount / Note / Date / tx hash (Aztec Scan
+ * link) / Status card, and for creator paylink rows the share section: tap-to-copy claim URL and
+ * Share (Web Share API only — hidden when the browser has no share sheet).
  *
  * On a creator paylink row the status is the link's own lifecycle, in the words the feed row uses,
  * read from the stored row (front-core's paylinkStatusFor). Opening the sheet wakes the session's
@@ -15,6 +14,7 @@
  * on the feed row: an unsettled create or a refund in flight offers no recovery.
  */
 import { useState } from "react"
+import { formatUnits } from "viem"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
   bestEffort,
@@ -32,7 +32,6 @@ import {
   Icon,
   PrimaryGradientButton,
   StatusBadge,
-  avatarColors,
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
 import { PayModalChrome } from "../../parts/PayModalChrome"
@@ -46,7 +45,6 @@ import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import { LinkRecoverModal } from "../../paylink/LinkRecoverModal"
 import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
 import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
-import { useTabLine } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { HashRow } from "../../parts/detailRows"
 import { useCopy } from "../../parts/hooks"
 import { linkFragmentOf, type ActivityRowView } from "../../parts/activityView"
@@ -101,7 +99,6 @@ export function TxDetailModal({
   const networkId = useStore(session.page.networkId)
   const accountAddress = useStore(session.identity, (i) => i.value?.address)
   const checking = useStore(session.paylinkSweep.checking)
-  const linkTabLine = useTabLine(session, row.paylinkRow?.operationId)
   const pauseForMove = useBalanceMovingPause(session)
 
   const fragment = row.paylink ? linkFragmentOf(row.paylink) : null
@@ -184,13 +181,13 @@ export function TxDetailModal({
   const contactId = row.contact?.id ?? row.counterpartyTag
   const contactPath =
     contactId && !row.paylink ? `/contacts/${encodeURIComponent(contactId)}` : null
-  const openContact =
-    contactPath && pathname !== contactPath
-      ? () => {
-          onClose()
-          navigate(contactPath)
-        }
-      : undefined
+  // On the chat page itself, closing the sheet is the way there.
+  const openContact = contactPath
+    ? () => {
+        onClose()
+        if (pathname !== contactPath) navigate(contactPath)
+      }
+    : undefined
   const subtitle = row.contact?.tag
     ? fmt(copy.subtitle, { tag: row.contact.tag.replace(/^@/, "") })
     : row.counterparty
@@ -205,7 +202,7 @@ export function TxDetailModal({
     explorerUrl && row.txHash ? (
       <a className="ww-txd__hash" href={explorerUrl} target="_blank" rel="noreferrer">
         {truncateMiddle(row.txHash, 12)}
-        <Icon name="share-box" size={14} color="currentColor" />
+        <Icon name="arrow-square-out" size={14} color="currentColor" />
       </a>
     ) : (
       copy.noValue
@@ -235,13 +232,15 @@ export function TxDetailModal({
           isLink ? null : openContact ? (
             <button type="button" className="zkm-btn-reset ww-txd__link" onClick={openContact}>
               {subtitle}
-              <Icon name="chevron-right" size={12} color="currentColor" />
+              <Icon name="chevron-right" size={9} color="currentColor" />
             </button>
           ) : (
             subtitle
           )
         }
         onClose={onClose}
+        onAvatar={isLink ? undefined : openContact}
+        avatarLabel={fmt(copy.openChat, { name: avatarName })}
         avatar={
           isLink ? (
             <span className="ww-send-option__icon">
@@ -252,25 +251,14 @@ export function TxDetailModal({
           ) : (
             <GradientInitialAvatar
               name={avatarName}
-              colors={avatarColors(row.contact?.id ?? avatarName)}
               size={52}
+              tone={row.contact && row.contact.addressKind !== "ethereum-l1" ? "friend" : "other"}
             />
           )
         }
       />
 
       {notice && <p className="ww-txd__notice">{notice}</p>}
-      {/* Leaving loses the link's deposit while it proves here; once sent it is the chain's. */}
-      {isLink && linkTabLine === "keep" && (
-        <div className="ww-txd__notice ww-txd__notice--live" role="status">
-          <span>{copy.linkKeepOpen}</span>
-        </div>
-      )}
-      {isLink && linkTabLine === "safe" && (
-        <p className="ww-txd__notice ww-txd__notice--safe" role="status">
-          {copy.linkSafe}
-        </p>
-      )}
 
       {isLink ? (
         <div className="ww-txd__card">
@@ -324,7 +312,7 @@ export function TxDetailModal({
                 <PrimaryGradientButton
                   title={copy.share}
                   buttonStyle="secondary"
-                  leadingIcon="share"
+                  leadingIcon="arrow-square-out"
                   onClick={() => {
                     // A dismissed share sheet rejects too.
                     void bestEffort(
@@ -343,7 +331,7 @@ export function TxDetailModal({
               )}
               <PrimaryGradientButton
                 title={copied ? copy.copied : copy.copyPaylink}
-                leadingIcon={copied ? "check" : "file-copy"}
+                leadingIcon={copied ? "check" : "copy"}
                 onClick={() =>
                   void copyText(
                     paylinkRowShareUrl(session.page.platform.links, row.paylink!, session.network),
@@ -359,13 +347,13 @@ export function TxDetailModal({
               isDisabled={checking}
               onClick={() =>
                 pauseForMove(() => {
-                  const token = row.paylinkRow?.token
+                  const link = row.paylinkRow!
                   setRecovering({
                     action: recovery,
                     fragment,
-                    paylinkRow: row.paylinkRow!,
-                    amount: token
-                      ? usdFigure(String(token.amount))
+                    paylinkRow: link,
+                    amount: link.token
+                      ? usdFigure(formatUnits(link.amountAtomic, link.token.decimals))
                       : row.amount.replace(/^[+-]/, ""),
                     createdMs: row.timestampMs,
                   })
@@ -374,15 +362,7 @@ export function TxDetailModal({
             />
           )}
         </>
-      ) : (
-        // ponytail: cancellation is out of scope; a pending row shows no footer action.
-        !pending &&
-        openContact && (
-          <button type="button" className="zkm-btn-reset ww-txd__all" onClick={openContact}>
-            {copy.seeAll}
-          </button>
-        )
-      )}
+      ) : null}
     </Modal>
   )
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { fundRotation, publishRotation } from "../../../src/core/rotation/backupRotationFlow"
-import { type BackupRotationRecord } from "../../../src/engine/backup/backupRotations"
+import type { BackupRotationRecord } from "../../../src/engine/backup/backupRotations"
 import {
   addr,
   funding,

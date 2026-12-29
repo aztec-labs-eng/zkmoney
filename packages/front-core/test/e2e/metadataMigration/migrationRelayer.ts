@@ -15,8 +15,6 @@ export interface RelayerDeployment {
   accountMetadataRegistry?: string
   sipaFactory?: string
   l2Broadcaster?: string
-  depositSubsidy?: string
-  withdrawalSubsidy?: string
   plainWithdrawalExecutor?: string
   operationExecutor?: string
   /** The deployment's features by id, such as a migration executor (`deployMigrationExecutorFeature`). */
@@ -47,8 +45,6 @@ const entry = (d: RelayerDeployment) => ({
   accountMetadataRegistry: ZERO,
   sipaFactory: ZERO,
   l2Broadcaster: `0x${"00".repeat(32)}`,
-  depositSubsidy: ZERO,
-  withdrawalSubsidy: ZERO,
   proverSubsidy: ZERO,
   plainWithdrawalExecutor: ZERO,
   operationExecutor: ZERO,
@@ -109,7 +105,7 @@ export class MigrationRelayer {
     while (Date.now() < end) {
       if (this.worker.exitCode != null)
         throw new Error(`Relayer exited with ${this.worker.exitCode}`)
-      const status = JSON.parse(await readFile(this.statusPath, "utf8").catch(() => "{}"))
+      const status = JSON.parse(await readFile(this.statusPath, "utf8"))
       if (status.ready) return
       await new Promise((done) => setTimeout(done, 200))
     }

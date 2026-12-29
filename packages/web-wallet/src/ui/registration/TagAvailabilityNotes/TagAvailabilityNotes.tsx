@@ -1,4 +1,4 @@
-import { Spinner } from "@obsidion/web-ds"
+import { TextLink } from "@obsidion/web-ds"
 import { tagError } from "@obsidion/wallet-features/registration/tagError"
 import { nameIsUnavailable, normalizeTag, type NameAvailability } from "@obsidion/front-core"
 import { fmt } from "../../../lib/fmt"
@@ -10,14 +10,16 @@ export type InviteNotice = { kind: "taken"; handle: string } | { kind: "error"; 
 const RESERVED_NAMES_URL = "https://docs.zk.money/docs/get-started"
 
 /**
- * What the tag field says under itself: the shape error, the availability answer, a claim-status
- * failure or an already-claimed handle. Shared by the invitation page and the choose-tag step.
+ * What the tag field says under itself: a claim-status failure or an already-claimed handle. A
+ * free tag says nothing here: the field's green check shows it. Why a tag cannot be taken (its shape, a reserved or claimed name, an
+ * unverified invite) waits for a tap on the button, so typing never flashes an error. Shared by
+ * the invitation page, the choose-tag step and the tag pick sheets.
  */
 export function TagAvailabilityNotes({
   typed,
   valid,
+  explained,
   availability,
-  checking,
   resuming,
   allowBlocked = false,
   grantUnverified = false,
@@ -27,8 +29,9 @@ export function TagAvailabilityNotes({
 }: {
   typed: string
   valid: boolean
+  /** The button was tapped while off: only then does a tag that cannot be taken say why. */
+  explained: boolean
   availability: NameAvailability
-  checking: boolean
   resuming: boolean
   allowBlocked?: boolean
   grantUnverified?: boolean
@@ -41,47 +44,33 @@ export function TagAvailabilityNotes({
   const taken = nameIsUnavailable(availability, { resuming, allowBlocked })
   return (
     <>
-      {checking && (
-        <p className="ww-invite__checking">
-          <Spinner size={14} />
-          {copy.checking}
-        </p>
-      )}
-      {typed && !valid && !notice && (
+      {explained && !valid && !notice && (
         <p className="ww-invite__error" role="alert">
           {tagError(typed, normalizeTag(typed))}
         </p>
       )}
       {!notice && grantBound && <p className="ww-invite__checking">{copy.grantBound}</p>}
-      {!notice && taken && !grantBound && (
+      {explained && !notice && valid && taken && !grantBound && (
         <p className="ww-invite__error" role="alert">
           {reserved && (!blocked || allowBlocked) ? (
             fmt(copy.beingClaimed, { tag: typed })
           ) : (
             <>
               {fmt(copy.reserved, { tag: typed })}{" "}
-              <a
-                className="ww-invite__link"
-                href={RESERVED_NAMES_URL}
-                target="_blank"
-                rel="noreferrer"
-              >
+              <TextLink href={RESERVED_NAMES_URL} inline>
                 {copy.learnMore}
-              </a>
+              </TextLink>
             </>
           )}
         </p>
       )}
-      {!notice && grantUnverified && (
+      {explained && !notice && grantUnverified && (
         <p className="ww-invite__error" role="alert">
           {copy.grantUnverified}
         </p>
       )}
       {!notice && resuming && reserved && !taken && (
         <p className="ww-invite__checking">{fmt(copy.reservedResume, { tag: typed })}</p>
-      )}
-      {!notice && availability === "available" && !grantBound && (
-        <p className="ww-invite__ok">{fmt(copy.available, { tag: typed })}</p>
       )}
       {notice?.kind === "error" && (
         <p className="ww-invite__error" role="alert">
@@ -95,9 +84,9 @@ export function TagAvailabilityNotes({
             <>
               {" "}
               {copy.yours}{" "}
-              <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
+              <TextLink onClick={onLogIn} inline>
                 {copy.logIn}
-              </button>
+              </TextLink>
               {copy.period}
             </>
           )}

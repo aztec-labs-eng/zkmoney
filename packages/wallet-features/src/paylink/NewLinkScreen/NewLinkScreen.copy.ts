@@ -1,5 +1,7 @@
 export default {
   title: "Send via paylink",
+  /** The passkey sheet's title. */
+  creating: "Creating your paylink…",
   rows: {
     amount: "Amount",
     fee: "Fee",
@@ -11,9 +13,9 @@ export default {
   },
   available: "Available:",
   minimum: "Minimum ${min}",
-  overspent: "Balance not enough",
-  tooSmall: "Amount too small (minimum ${min})",
-  max: "MAX",
+  overspent: "You have {available}. Enter a lower amount.",
+  tooSmall: "The minimum is ${min}.",
+  max: "Max",
   note: "Add note (optional)",
   notePlaceholder: "e.g. dinner",
   next: "Next",
@@ -23,7 +25,7 @@ export default {
   day: "day",
   days: "days",
   showTag: "Show my tag",
-  confirm: "Confirm",
+  confirm: "Review",
   recipient: {
     checking: "Checking…",
     anyone: "No account needed",

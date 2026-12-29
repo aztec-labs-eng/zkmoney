@@ -289,7 +289,9 @@ export async function startV5Source(o: { l1RpcUrl: string; underlying: Address }
     } as OxideEnvTuple
     return { runner, start, tuple, nodeUrl: start.nodeUrl!, stop }
   } catch (error) {
-    await stop().catch(() => {})
+    await stop().catch((cleanup: unknown) =>
+      console.error("Stopping the v5 source failed", cleanup),
+    )
     throw error
   }
 }
@@ -382,7 +384,12 @@ export async function fundAndFreezeV5Source(
     if (nodeUrl === v5.nodeUrl) throw new Error("The v5 runner returned no snapshot URL")
     const answered = await fetch(v5.nodeUrl, { signal: AbortSignal.timeout(5_000) }).then(
       () => true,
-      () => false,
+      // fetch rejects with a TypeError when nothing listens, and a TimeoutError when nothing replies.
+      (error: unknown) => {
+        if (error instanceof TypeError) return false
+        if (error instanceof DOMException && error.name === "TimeoutError") return false
+        throw error
+      },
     )
     if (answered) throw new Error("The v5 source node still answers after the snapshot capture")
   }

@@ -48,6 +48,7 @@ Noir, contract codegen or the artifact loader          → contracts
 calls contract.methods.X() or models on-chain types    → sdk
 Store, Service, Query, Coordinator, Runtime, HTTP client → front-core
 opens the PXE store or wallet database over OPFS       → front-core/opfs
+browser Noir prover                                    → front-core/noir
 Selector, screen flow, Task, copy, formatting, use*.ts → wallet-features
 browser-only adapters or wallet UI                     → web-wallet
 deploys or funds L2 contracts as an operator           → tooling/l2-contracts-deployer
@@ -91,8 +92,9 @@ cd packages/<pkg> && pnpm typecheck && pnpm test
 
 ## Style
 
-- US spelling everywhere, in copy, docs, comments and identifiers. "cancelled" is the one exception.
-- "Funds", not "money", for anything the product acts on. "Money" is for the `zk.money` brand and marketing voice.
+- User docs in `packages/docs/content` follow only [the docs writing guidelines](packages/docs/WRITING.md). The rules below do not apply to them.
+- US spelling everywhere else, in copy, comments, identifiers and internal docs. "cancelled" is the one exception.
+- In the wallet's own copy (buttons, sheet titles, status text), "funds", not "money", for anything the product acts on. "Money" is for the `zk.money` brand and marketing voice.
 - Markdown is not hard-wrapped: a paragraph is one line.
 - Prettier: double quotes, no semicolons, trailing commas, 2-space indent, 100-column lines. Every package extends `@obsidion/lint-config/tsconfig.strict.json`.
 

@@ -27,7 +27,7 @@ test("delayed deposit entry permits navigation home", async ({ page }) => {
       node.addEventListener("click", onClick)
       return node
     }
-    // The page's deposit flow: one dialog whose steps swap in place.
+    // The deposit modal: one dialog whose steps swap in place.
     const address = () => {
       const close = el("button", { "aria-label": "Close" })
       close.addEventListener("click", () => close.parentElement!.remove())
@@ -44,7 +44,7 @@ test("delayed deposit entry permits navigation home", async ({ page }) => {
       step("Deposit", el("button", { "data-testid": "deposit-chain-1" }, "Ethereum"), coin)
     }
     setTimeout(() => {
-      document.querySelector("main")!.replaceChildren(button("deposit-show-address", pick))
+      pick()
     }, 100)
   })
 

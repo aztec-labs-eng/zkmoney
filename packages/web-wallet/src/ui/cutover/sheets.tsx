@@ -7,6 +7,7 @@ import stopBadge from "../../assets/cutover/stop-badge.png"
 import type { useSubmit } from "../parts/hooks"
 import {
   errorCopy,
+  finishCopy,
   leaveCopy,
   moveFundsCopy,
   upgradingCopy,
@@ -40,7 +41,7 @@ export function MoveFundsSheet({
   /** Absent when the upgrade moves no funds and only updates the account. */
   figures?: MoveFigures
   /** Passkey confirmations still to give. */
-  approvals: number
+  approvals?: number
   disabled?: boolean
   onConfirm: () => void
   onClose: () => void
@@ -66,7 +67,13 @@ export function MoveFundsSheet({
         steps={moveFundsCopy.steps(approvals)}
       />
       <PrimaryGradientButton
-        title={approvals > 0 ? moveFundsCopy.button : moveFundsCopy.start}
+        title={
+          approvals === undefined
+            ? finishCopy.resume
+            : approvals > 0
+            ? moveFundsCopy.button
+            : moveFundsCopy.start
+        }
         isDisabled={disabled}
         testId="cutover-confirm-upgrade"
         onClick={onConfirm}
@@ -127,16 +134,7 @@ export function WorkingSheet({
 }
 
 /** Leave upgrade?: the safe choice first, the stop under it. */
-export function LeaveSheet({
-  sending,
-  onStay,
-  onStop,
-}: {
-  /** Every proof is done, so a stop pauses the run. */
-  sending?: boolean
-  onStay: () => void
-  onStop: () => void
-}) {
+export function LeaveSheet({ onStay, onStop }: { onStay: () => void; onStop: () => void }) {
   return (
     <CutoverSheet
       label={leaveCopy.title}
@@ -148,7 +146,7 @@ export function LeaveSheet({
         <img src={stopBadge} alt="" />
       </span>
       <SheetTitle>{leaveCopy.title}</SheetTitle>
-      <Lead>{sending ? leaveCopy.sendingBody : leaveCopy.body}</Lead>
+      <Lead>{leaveCopy.body}</Lead>
       <div className="ww-cutover__actions">
         <PrimaryGradientButton title={leaveCopy.stay} testId="cutover-stay" onClick={onStay} />
         <DestructiveActionButton title={leaveCopy.stop} icon="x-circle" onClick={onStop} />

@@ -18,11 +18,13 @@ import {
   isAddressEqual,
   parseAbi,
   parseEventLogs,
+  TransactionReceiptNotFoundError,
   type Address,
   type Hex,
   type PublicClient,
 } from "viem"
 import { readBlockTimeMs } from "../../services/sipa/sipaClaim.js"
+import type { L1LogPosition } from "../escrow/l1LogPosition.js"
 
 export interface ResolveL1TxHashOptions {
   /** Explicit scan bounds. Omitted → the last `maxLookbackBlocks` up to head. */
@@ -45,11 +47,18 @@ export interface WithdrawalFinalizationReader {
   /** Block time (ms) of a resolved release tx, so a record rebuilt on a new device settles at the
    *  release rather than at discovery. Undefined when unreadable. Never throws. */
   l1TxTimestampMs?(txHash: Hex): Promise<number | undefined>
-  /** Tokens `txHash` transferred to `recipient`, raw units. Undefined when unreadable. Never throws. */
-  receivedIn?(txHash: Hex, recipient: Address): Promise<bigint | undefined>
-  /** ETH the stablecoin withdrawal `executor` bought for a gas share in release tx `txHash`, wei: 0 when it skipped the
-   *  share. Propagates RPC errors: the answer decides what the screens say arrived. */
-  gasShareIn?(txHash: Hex, executor: Address): Promise<bigint>
+  /**
+   * What `txHash` transferred to `recipient` in `token`, or in any token without one, raw units. A
+   * release can pay the recipient its tip in DAI beside a payout in another token. Undefined when
+   * unreadable. Never throws.
+   */
+  receivedIn?(txHash: Hex, recipient: Address, token?: Address): Promise<bigint | undefined>
+  /**
+   * ETH that `unwrapper` unwrapped from WETH in release tx `txHash`, wei: a stablecoin executor's
+   * gas share, or what an executor swap's WETH adapter paid. 0 when it unwrapped none. Propagates
+   * RPC errors: the answer decides what the screens say arrived.
+   */
+  ethUnwrappedIn?(txHash: Hex, unwrapper: Address): Promise<bigint>
   /**
    * Who `executor`'s `recover` in release tx `txHash` paid for `withdrawalId`, and how much; undefined when the tx
    * released it the usual way. Propagates RPC errors: the answer decides the record's phase.
@@ -59,6 +68,12 @@ export interface WithdrawalFinalizationReader {
     executor: Address,
     withdrawalId: Hex,
   ): Promise<WithdrawalRecovery | undefined>
+  /**
+   * Where release tx `txHash` logs the portal's `WithdrawalOrRefund` for `withdrawalId`; undefined when it
+   * logs none or has no receipt, such as after a reorg dropped it. Propagates other RPC errors: an
+   * escrow's run counts only when logged after it.
+   */
+  releaseIn?(txHash: Hex, withdrawalId: Hex): Promise<L1LogPosition | undefined>
 }
 
 /** A withdrawal its recovery account released to an address of its own, in the asset as is. */
@@ -188,19 +203,37 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
     return recovered && { recipient: recovered.args.recipient, amount: recovered.args.amount }
   }
 
-  async gasShareIn(txHash: Hex, executor: Address): Promise<bigint> {
+  async releaseIn(txHash: Hex, withdrawalId: Hex): Promise<L1LogPosition | undefined> {
+    const receipt = await this.client
+      .getTransactionReceipt({ hash: txHash })
+      .catch((e: unknown) => {
+        if (e instanceof TransactionReceiptNotFoundError) return undefined
+        throw e
+      })
+    if (!receipt) return undefined
+    const { logs } = receipt
+    const release = parseEventLogs({
+      abi: OxidePortalAbi,
+      eventName: "WithdrawalOrRefund",
+      logs,
+      args: { flow: WITHDRAWAL_FLOW, nullifier: withdrawalId },
+    }).find((log) => isAddressEqual(log.address, this.portal))
+    return release && { blockNumber: release.blockNumber, logIndex: release.logIndex }
+  }
+
+  async ethUnwrappedIn(txHash: Hex, unwrapper: Address): Promise<bigint> {
     const { logs } = await this.client.getTransactionReceipt({ hash: txHash })
     return parseEventLogs({
       abi: WETH_WITHDRAWAL_ABI,
       eventName: "Withdrawal",
       logs,
-      args: { src: executor },
+      args: { src: unwrapper },
     })
       .filter((log) => isAddressEqual(log.address, MAINNET_WETH.toString()))
       .reduce((sum, log) => sum + log.args.wad, 0n)
   }
 
-  async receivedIn(txHash: Hex, recipient: Address): Promise<bigint | undefined> {
+  async receivedIn(txHash: Hex, recipient: Address, token?: Address): Promise<bigint | undefined> {
     try {
       const { logs } = await this.client.getTransactionReceipt({ hash: txHash })
       return parseEventLogs({
@@ -208,7 +241,9 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
         eventName: "Transfer",
         logs,
         args: { to: recipient },
-      }).reduce((sum, log) => sum + log.args.value, 0n)
+      })
+        .filter((log) => !token || isAddressEqual(log.address, token))
+        .reduce((sum, log) => sum + log.args.value, 0n)
     } catch {
       return undefined
     }

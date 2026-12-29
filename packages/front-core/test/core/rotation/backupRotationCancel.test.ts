@@ -24,15 +24,7 @@ import {
   unsentFunding,
   word,
 } from "../../__test-helpers__/backupRotation"
-import {
-  balances,
-  CORRUPT,
-  DEPOSITING,
-  finish,
-  FLOOR,
-  harness,
-  reopen,
-} from "./rotationFlowHarness"
+import { balances, CORRUPT, DEPOSITING, FLOOR, harness, reopen } from "./rotationFlowHarness"
 
 describe("cancelling", () => {
   it("drops created, signed, a published attempt with no funding that can land, a conflict and a parked route", async () => {

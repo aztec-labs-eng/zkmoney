@@ -10,6 +10,7 @@ import {
 import type { PayStage } from "../../../src/flows/contacts/contactPay"
 import {
   openSharePayFlow,
+  type PayableShare,
   type ShareLink,
   type SharePayDeps,
   linkShareSavesRequester,
@@ -18,7 +19,6 @@ import {
 const SHARE: PaymentRequest = {
   id: "0xab",
   contactTag: "honk",
-  amount: 31.5,
   amountAtomic: parseUnits("31.5", 18).toString(),
   tokenDecimals: 18,
   asset: "DAI",
@@ -29,6 +29,7 @@ const SHARE: PaymentRequest = {
   note: "Dinner",
   splitShare: true,
 }
+const { splitShare: _split, ...REQUEST } = SHARE
 const PASSKEY_CLOSED = new Error("prompt closed")
 
 /** A send in flight, which the test moves through its stages and ends. */
@@ -39,8 +40,14 @@ interface Sending {
   reject(error: unknown): void
 }
 
-function world(link?: ShareLink, savesRequester?: boolean) {
+function world(
+  link?: ShareLink,
+  savesRequester?: boolean,
+  share: PayableShare = SHARE,
+  claim?: { method: number; at: number },
+) {
   const sends: Sending[] = []
+  const said: { id: string; method: number; answer(at: number): void }[] = []
   const events: [string, Record<string, unknown>?][] = []
   const reported: unknown[] = []
   let closed = 0
@@ -63,7 +70,9 @@ function world(link?: ShareLink, savesRequester?: boolean) {
           reject,
         })
       }),
-    walletAsset: { logo: "dai.svg", price: 1 },
+    sayPaid: (s, method) =>
+      new Promise((resolve) => said.push({ id: s.id, method, answer: resolve })),
+    walletAsset: { logo: "dai.svg" },
     platform: {
       telemetry: {
         event: (name: string, props?: Record<string, unknown>) => void events.push([name, props]),
@@ -75,11 +84,13 @@ function world(link?: ShareLink, savesRequester?: boolean) {
     clock: { now: () => 0 },
   }
   const flow = openSharePayFlow(deps, () => ({
-    share: SHARE,
+    share,
     ...(link && { link }),
     ...(savesRequester !== undefined && { savesRequester }),
+    ...(claim && { claim }),
     outcome: { start() {}, updateStage() {}, finish() {}, cancel() {} },
     close: () => void closed++,
+    toWallet: () => {},
   }))
   flow.start(new AbortController().signal)
   /** Starts a pay and waits for its send to reach the fake. */
@@ -88,15 +99,36 @@ function world(link?: ShareLink, savesRequester?: boolean) {
     await new Promise((resolve) => setTimeout(resolve, 0))
     return { paying, send: sends.at(-1)! }
   }
-  /** Where each request event says the share came from, and its amount bucket. */
+  /** Where each request event says the share came from, its amount bucket and its split mark. */
   const told = () =>
     events.flatMap(([name, props]) =>
       name === "request_opened" || name === "request_paid"
-        ? [[name, props?.source, props?.amount_bucket]]
+        ? [[name, props?.source, props?.amount_bucket, props?.split]]
         : [],
     )
-  return { flow, pay, closed: () => closed, told, reported }
+  return { flow, pay, closed: () => closed, told, reported, said }
 }
+
+describe("a link's pay sheet for a payment said to be made another way", () => {
+  it("says it again on Remind, once at a time, and keeps when it was last said", async () => {
+    const { flow, said } = world({}, false, SHARE, { method: 2, at: 5 })
+    expect(flow.reminder.get()).toEqual({ at: 5, report: { kind: "idle" } })
+    flow.remind()
+    flow.remind()
+    expect(said.map(({ id, method }) => [id, method])).toEqual([["0xab", 2]])
+    expect(flow.reminder.get()?.report).toEqual({ kind: "sending" })
+    said[0]!.answer(9)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(flow.reminder.get()).toEqual({ at: 9, report: { kind: "idle" } })
+  })
+
+  it("has nothing to remind for a share nobody said was paid", () => {
+    const { flow, said } = world()
+    flow.remind()
+    expect(flow.reminder.get()).toBeUndefined()
+    expect(said).toEqual([])
+  })
+})
 
 describe("a split share's pay sheet", () => {
   it("sends the share's exact amount to its requester as the request's payment, then is done", async () => {
@@ -110,10 +142,21 @@ describe("a split share's pay sheet", () => {
     send.resolve()
     await paying
     expect(flow.state.get()).toEqual({ phase: "done" })
-    const bucket = requestAmountBucket(SHARE.amount)
+    const bucket = requestAmountBucket(BigInt(SHARE.amountAtomic), SHARE.tokenDecimals)
     expect(told()).toEqual([
-      ["request_opened", "contact", bucket],
-      ["request_paid", "contact", bucket],
+      ["request_opened", "contact", bucket, true],
+      ["request_paid", "contact", bucket, true],
+    ])
+  })
+
+  it("leaves the split mark off a request that is no split's share", async () => {
+    const { pay, told } = world(undefined, undefined, REQUEST)
+    const { paying, send } = await pay()
+    send.resolve()
+    await paying
+    expect(told().map(([name, , , split]) => [name, split])).toEqual([
+      ["request_opened", undefined],
+      ["request_paid", undefined],
     ])
   })
 

@@ -9,12 +9,8 @@ export function sortByTipDescending<T>(candidates: readonly T[], tipOf: (candida
   });
 }
 
-export interface BatchQuote {
-  totalGas: bigint;
-  subsidy: bigint;
-}
-
-export type QuoteBatch<T> = (batch: readonly T[]) => Promise<BatchQuote>;
+/** The gas of the transaction that carries a batch. */
+export type QuoteBatchGas<T> = (batch: readonly T[]) => bigint | Promise<bigint>;
 
 /**
  * If we did not have this limit and just filled the batch until max tx gas limit then we would be blasting the RPC too
@@ -40,28 +36,26 @@ export interface BatchSelectionOpts<T> {
  *
  * Fill to the item cap, then drop the lowest-tip candidate one at a time and stop once the profit stops increasing.
  *
- * Over generic T as it's used for both ProvenWithdrawalJob and PendingProverClaim and these 2 have different shape.
+ * Generic over T: a proven withdrawal and a pending prover claim have different shapes.
  */
 export async function selectProfitableBatch<T>(
   candidates: readonly T[],
-  quote: QuoteBatch<T>,
+  quoteGas: QuoteBatchGas<T>,
   opts: BatchSelectionOpts<T>,
-): Promise<{ batch: T[]; quote: BatchQuote }> {
+): Promise<{ batch: T[]; totalGas: bigint }> {
   const { tipOf, rewardValueOf, gasCostOf, minProfit } = opts;
   const minProfitMarginBps = opts.minProfitMarginBps ?? 0n;
 
   /** Quote a batch and price it. `viable` is "fits one L1 tx and clears both profit floors". */
   const evaluate = async (candidateBatch: readonly T[]) => {
-    const quoted = await quote(candidateBatch);
-    const reward = candidateBatch.reduce((sum, candidate) => sum + tipOf(candidate), 0n) + quoted.subsidy;
+    const totalGas = await quoteGas(candidateBatch);
+    const reward = candidateBatch.reduce((sum, candidate) => sum + tipOf(candidate), 0n);
     // Both floors are in the quote currency, so the reward is valued before either is applied.
     const rewardValue = rewardValueOf(reward);
-    const profit = rewardValue - gasCostOf(quoted.totalGas);
+    const profit = rewardValue - gasCostOf(totalGas);
     const viable =
-      quoted.totalGas <= L1_TRANSACTION_GAS_CAP &&
-      profit >= minProfit &&
-      profit * 10_000n >= rewardValue * minProfitMarginBps;
-    return { quoted, profit, viable };
+      totalGas <= L1_TRANSACTION_GAS_CAP && profit >= minProfit && profit * 10_000n >= rewardValue * minProfitMarginBps;
+    return { totalGas, profit, viable };
   };
 
   let batch = sortByTipDescending(candidates, tipOf).slice(0, MAX_ITEMS_PER_BATCH);
@@ -80,6 +74,6 @@ export async function selectProfitableBatch<T>(
     state = trimmedState;
   }
 
-  // An empty batch has nothing to submit, so report a zero quote whatever the quote fn returns for it.
-  return { batch, quote: batch.length === 0 ? { totalGas: 0n, subsidy: 0n } : state.quoted };
+  // An empty batch has nothing to submit, so report no gas whatever `quoteGas` returns for it.
+  return { batch, totalGas: batch.length === 0 ? 0n : state.totalGas };
 }

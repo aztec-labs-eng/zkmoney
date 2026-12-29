@@ -1,7 +1,7 @@
 /**
- * Recovery signatures — the EIP-191 signatures a legacy SIPA's `recoverERC20` / `recoverETH`
- * verify: `ECDSA.recover(toEthSignedMessageHash(keccak256(abi.encode(contract, chainId, target[,
- * token], nonce))), sig) == recoveryAddress`. The signer is the derived recovery key; any EOA can
+ * Recovery signatures — the EIP-191 signatures a legacy SIPA's `recoverERC20` verifies:
+ * `ECDSA.recover(toEthSignedMessageHash(keccak256(abi.encode(contract, chainId, target, token,
+ * nonce))), sig) == recoveryAddress`. The signer is the derived recovery key; any EOA can
  * submit the signed transaction, and the contract's `usedNonces` mapping makes each nonce
  * single-use.
  *
@@ -42,24 +42,6 @@ export function buildRecoverErc20Digest(args: {
       toBufferBE(args.chainId, 32),
       addressWord(args.target),
       addressWord(args.token),
-      args.nonce,
-    ]),
-  )
-}
-
-/** Inner digest of `recoverETH`: `keccak256(abi.encode(contract, chainId, target, nonce))`. */
-export function buildRecoverEthDigest(args: {
-  contract: EthAddress
-  chainId: bigint
-  target: EthAddress
-  nonce: Buffer
-}): Buffer {
-  assertNonce(args.nonce)
-  return keccak256(
-    Buffer.concat([
-      addressWord(args.contract),
-      toBufferBE(args.chainId, 32),
-      addressWord(args.target),
       args.nonce,
     ]),
   )

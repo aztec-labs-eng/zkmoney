@@ -1,0 +1,39 @@
+{
+  "scenario": "fresh",
+  "fixtureTime": "2026-12-15T16:36:00.000Z",
+  "bootstrap": "/?demo=fresh&flowFixture=success&investFixture=held",
+  "path": "/dev/mock/deposit/bridged?network=base&coin=ETH",
+  "ready": { "selector": "[role=\"dialog\"]" },
+  "timeout": 60000,
+  "steps": [
+    { "action": "wait", "ms": 1500 },
+    {
+      "action": "screenshot",
+      "file": "arriving-read.png",
+      "state": "ETH from Base: filled, arriving in Investments, the investing assets read"
+    },
+    {
+      "action": "goto",
+      "path": "/dev/mock/deposit/bridged?network=base&coin=ETH&investRead=pending"
+    },
+    { "action": "waitFor", "selector": "[role=\"dialog\"]" },
+    { "action": "wait", "ms": 1500 },
+    {
+      "action": "screenshot",
+      "file": "arriving-unread.png",
+      "state": "ETH from Base: filled, arriving in Investments, the investing assets unread"
+    },
+    {
+      "action": "goto",
+      "path": "/dev/mock/deposit/bridge-arrived?network=base&coin=ETH&investRead=pending"
+    },
+    { "action": "waitFor", "selector": "[role=\"dialog\"]" },
+    { "action": "wait", "ms": 1500 },
+    {
+      "action": "screenshot",
+      "file": "arrived-unread.png",
+      "state": "ETH from Base: arrived in Investments, the investing assets unread"
+    }
+  ],
+  "finalScreenshot": false
+}

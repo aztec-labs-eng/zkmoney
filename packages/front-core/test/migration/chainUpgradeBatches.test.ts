@@ -17,7 +17,7 @@ const record = (key: string, over: Partial<SipaDeposit> = {}) =>
   ({
     sipaAddress: key,
     phase: "claimed",
-    amount: "9.9",
+    amountAtomic: ((99n * DAI) / 10n).toString(),
     netAmount: ((99n * DAI) / 10n).toString(),
     fee: "0",
     tokenSymbol: "DAI",
@@ -57,7 +57,7 @@ describe("chain upgrade batches", () => {
       [
         record("0xA", {
           phase: "broadcast",
-          amount: "0",
+          amountAtomic: "0",
           netAmount: undefined,
           inboxIndex: undefined,
         }),

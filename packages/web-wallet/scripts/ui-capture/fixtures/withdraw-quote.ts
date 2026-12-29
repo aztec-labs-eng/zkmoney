@@ -2,7 +2,14 @@ import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { DEMO_WITHDRAWAL_FEE, DEMO_WITHDRAWAL_FEE_BENEFICIARY } from "../../../src/dev/fakeL1Rpc"
 import * as actual from "@obsidion/front-core"
 import { fixtureState, pause } from "./control"
+import { investFixture, investMarket, investPrices } from "./invest-seed"
 export * from "./capacity"
+
+/** An investing asset's prices and market figures from the invest fixture, which reads no service. */
+export const defillamaPrices: typeof actual.defillamaPrices = (...args) =>
+  investFixture() ? investPrices : actual.defillamaPrices(...args)
+export const coinmarketcapMarket: typeof actual.coinmarketcapMarket = (...args) =>
+  investFixture() ? investMarket : actual.coinmarketcapMarket(...args)
 const RELAYER_TIP = 3n * 10n ** 18n
 const simulate = async ({
   output,

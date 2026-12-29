@@ -92,6 +92,7 @@ export async function signAccountUserOp(
   const nonce = await getAccountNonce(deps.client, CANONICAL_ENTRY_POINT_V08, expected.owner)
   if (nonce !== rotation.intent.nonce) throw mismatch("the nonce")
   const keys = await getAuthKeys(deps.client, expected.owner)
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (keys.length === 0) throw new RootKeyNotInstalledError(expected.owner)
   const index = keys.findIndex(({ key }) => sameKey(key, deps.passkey.key))
   if (index !== 0) throw new WalletError("account.firstPasskeyRequired")

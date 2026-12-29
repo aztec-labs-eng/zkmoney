@@ -76,8 +76,9 @@ locals {
 }
 
 # Rendered with the wallet alias (the one host besides *.cloudfront.net that serves the bucket
-# root, accepts public metrics POSTs and serves the link-preview paths, the AASA and the asset
-# links without a credential). function/viewer-request.test.mjs exercises the rendered function.
+# root, accepts public metrics and screening POSTs and serves the link-preview paths, the AASA and
+# the asset links without a credential). function/viewer-request.test.mjs exercises the rendered
+# function.
 resource "aws_cloudfront_function" "viewer_request" {
   name    = "${var.bucket_name}-viewer-request"
   runtime = "cloudfront-js-2.0"
@@ -301,7 +302,7 @@ resource "aws_cloudfront_distribution" "this" {
     origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id
     response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
 
-    # The gate covers proxy paths except the two public metrics POST routes on the wallet alias.
+    # The gate covers proxy paths except the public POST routes and the price GETs on the wallet alias.
     function_association {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.viewer_request.arn
@@ -322,7 +323,7 @@ resource "aws_cloudfront_distribution" "this" {
   tags = var.tags
 }
 
-# All PR hosts share one staging-only distribution. Keeping previews off the canonical wallet
+# All of a tier's PR hosts share one distribution. Keeping previews off the canonical wallet
 # distribution lets their viewer and rewritten paths be invalidated together without flushing the
 # deployed wallet's cache.
 resource "aws_cloudfront_distribution" "previews" {

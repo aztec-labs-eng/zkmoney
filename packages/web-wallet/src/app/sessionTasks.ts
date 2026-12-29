@@ -3,11 +3,13 @@
  * web has and the parts it types itself. `openSession` takes it through its deps, so `session/`
  * imports no feature.
  */
+import type { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import type { MessagingPort } from "@obsidion/wallet-features/flows/contacts/inbox"
 import { sessionFront, type FrontPorts } from "@obsidion/wallet-features/flows/sessionFront"
 import type { SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
 import type { DemoMode } from "../dev/demoFlag"
+import { fixedBugReports } from "../lib/feedback"
 import { contractAddresses } from "../session/contractAddresses"
 import { signedInAccount } from "../session/session"
 import { reloadIfSessionSwitched } from "../session/sessionReload"
@@ -19,7 +21,7 @@ import type { Page } from "./sessionDeps"
 import { signInDeps } from "./signInDeps"
 
 /** What only the web has, which the shared front reads: the web runs every Task group. */
-export const webPorts = (demo: Pick<DemoMode, "active">): FrontPorts => ({
+export const webPorts = (demo: Pick<DemoMode, "active">, network: Network): FrontPorts => ({
   catchUp: {
     signInDeps,
     applySnapshot: (session, snapshot) => signedInAccount(session).apply(snapshot),
@@ -27,6 +29,7 @@ export const webPorts = (demo: Pick<DemoMode, "active">): FrontPorts => ({
   },
   demo,
   markWalletOpened,
+  fixedBugReports: fixedBugReports(demo, network),
 })
 
 /**
@@ -64,7 +67,10 @@ function webMessaging({
 }
 
 /** Builds the web's part of each session over `page`, with `ports`, and adds the parts the web types. */
-export function webFront(page: Page, ports: FrontPorts = webPorts(page.demo)): SessionFront {
+export function webFront(
+  page: Page,
+  ports: FrontPorts = webPorts(page.demo, page.config.network),
+): SessionFront {
   return (core, account, shared) => {
     const front = { messaging: webMessaging(page), ...ports }
     const work = sessionFront(page, front, core, account, shared)

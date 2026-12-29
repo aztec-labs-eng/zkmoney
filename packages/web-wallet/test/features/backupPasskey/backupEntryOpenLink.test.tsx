@@ -4,7 +4,7 @@
  */
 import { act } from "react"
 import { testPage, testCore, closeTestSession, pageRoot } from "../../support/page"
-import { assignReads } from "../../support/fakeReads"
+import { assignReads, fakeExecutors } from "../../support/fakeReads"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
@@ -21,6 +21,8 @@ declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
+const PORTAL = `0x${"70".repeat(20)}`
+const EXECUTORS = fakeExecutors(PORTAL)
 const ONE_KEY = `0x${"11".repeat(32)}`
 const NOW = 1_800_000_000
 
@@ -114,6 +116,7 @@ const savingsReplayed = memoryStore(true)
 const MAIN: BalanceView = {
   main: { atomic: 3n * DAI },
   readThisSession: true,
+  readTokens: new Set(),
   known: true,
   syncing: false,
   progress: null,
@@ -138,7 +141,9 @@ beforeEach(async () => {
   )
   assignReads(open.page.chain, {
     currentTxAmountCap: async () => 5n * DAI,
-    feeTokenBridgeTuple: async () => ({ plainWithdrawalExecutor: "0x" }),
+    feeTokenBridgeTuple: async () => ({ portal: PORTAL, ...EXECUTORS.tuple }),
+    withdrawalExecutorAt: EXECUTORS.withdrawalExecutorAt,
+    multiStepExecutor: async () => undefined,
   })
   Object.assign(open, {
     wallet: fixed("wallet", {

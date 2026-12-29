@@ -5,7 +5,7 @@ import {
   moveLines,
   type HoldingRowView,
   type Lookup,
-  type SavingsDirection,
+  type MoveDirection,
   type SavingsLine,
   type SavingsLineFigures,
 } from "@obsidion/front-core/headless"
@@ -21,7 +21,7 @@ import type { SheetQuote } from "./movePrice"
 
 /** What a move between Main and Savings starts from, as each front reads it. */
 export interface SavingsMoveInput {
-  direction: SavingsDirection
+  direction: MoveDirection
   savings: SavingsLine
   /** The line the move goes through, as `moveLine` picks it. */
   picked: SavingsLineFigures | undefined
@@ -75,7 +75,7 @@ export function sharesFor(position: { shares: bigint; value: bigint }, value: bi
 }
 
 /** The direction a move takes: lines the profile no longer lists only let their shares leave. */
-export function savingsMoveDirection(savings: SavingsLine, asked: SavingsDirection) {
+export function savingsMoveDirection(savings: SavingsLine, asked: MoveDirection) {
   return !moveInLine(savings) && savings.lines.length > 0 ? "out" : asked
 }
 

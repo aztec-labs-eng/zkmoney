@@ -44,6 +44,7 @@ export function runMoveSend(
       })
     } catch (err) {
       const inFlight = await submission.survived(node)
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       if (inFlight) throw new TxInFlightError(inFlight, err)
       throw err
     } finally {

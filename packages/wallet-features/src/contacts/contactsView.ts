@@ -3,6 +3,7 @@
  * Pure view logic for the contacts screens: search filtering, the inline add panel state machine,
  * detail lookup/labeling, and the minimal detail's action set. Kept UI-free so vitest covers it.
  */
+import { l2ContactLabel } from "../contactName"
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
 import {
   contactRowFromEntry,
@@ -43,13 +44,51 @@ export function shownContactTag(contact: ContactRow): string {
   return contact.addressKind === "ethereum-l1" ? shortenAddressSm(contact.address) : contact.tag
 }
 
-/** Case-insensitive substring filter over name and shown tag. Empty query returns everything. */
+/**
+ * Whether `query` is the start or the end of `address`, two characters or more past any "0x": a
+ * few letters of a tag that happen to sit inside an address never surface it.
+ */
+export function addressMatches(address: string, query: string): boolean {
+  const a = address.toLowerCase()
+  const q = query.toLowerCase()
+  const head = q.startsWith("0x") ? q.slice(2) : q
+  if (head.length >= 2 && a.slice(2).startsWith(head)) return true
+  return !q.startsWith("0x") && q.length >= 2 && a.endsWith(q)
+}
+
+/**
+ * Case-insensitive filter: a shown name or tag that holds the query, or a wallet address that starts
+ * or ends with it. A query that starts with "@" is the start of a tag, so it matches tags only, from
+ * their first character. The placeholder name an unnamed wallet stores is never matched. Empty
+ * query returns everything.
+ */
 export function filterContacts(contacts: ContactRow[], query: string): ContactRow[] {
-  const q = query.trim().replace(/^@/, "").toLowerCase()
+  const typed = query.trim()
+  const q = typed.replace(/^@/, "").toLowerCase()
   if (!q) return contacts
+  if (typed.startsWith("@")) {
+    const start = q.replace(/\.zk\.money$/, "")
+    return contacts.filter(
+      (c) => c.addressKind !== "ethereum-l1" && c.tag.toLowerCase().startsWith(start),
+    )
+  }
   return contacts.filter(
-    (c) => c.name.toLowerCase().includes(q) || shownContactTag(c).toLowerCase().includes(q),
+    (c) =>
+      !!shownContactName(c)?.toLowerCase().includes(q) ||
+      (c.addressKind === "ethereum-l1"
+        ? addressMatches(c.address, q)
+        : c.tag.toLowerCase().includes(q)),
   )
+}
+
+/**
+ * The Contacts page's list: the people the user added or paid. A sender the wallet added stays out
+ * until then, as its chat and its requests treat it as not a contact.
+ */
+export function listedContacts<T extends Pick<ContactRow, "address" | "autoAdded">>(
+  contacts: readonly T[],
+): T[] {
+  return contacts.filter((c) => !c.autoAdded)
 }
 
 /** Inline registry resolution fires only when the query has no exact local match (san
@@ -101,6 +140,32 @@ export function inlinePanelState(
     return { kind: "failed", tag, code: "contact.unavailable" }
   if (held === null) return { kind: "looking-up", tag }
   return held ? { kind: "reserved", tag } : { kind: "no-user-found", tag }
+}
+
+/**
+ * What a contact search shows for what was typed, in the side navigation, Send, New request and
+ * Split a bill alike: the contacts that match at once, joined by any tag the registry finds. With
+ * no contact to match, "Looking up" alone while the registry reads, then its tag or "No one found".
+ * `matches` counts the contacts the field lists for the query.
+ */
+export type SearchShows = "idle" | "looking-up" | "results" | "own" | "no-one"
+
+export function searchShows(
+  contacts: ContactRow[],
+  query: string,
+  matches: number,
+  panel: InlinePanelState,
+  ownTag?: string,
+): SearchShows {
+  if (!query.trim()) return "idle"
+  const reading =
+    panel.kind === "looking-up" ||
+    (panel.kind === "none" && shouldResolveInline(contacts, query, ownTag))
+  if (reading) return matches > 0 ? "results" : "looking-up"
+  if (matches > 0 || (panel.kind !== "none" && panel.kind !== "no-user-found")) return "results"
+  const tag = normalizeTag(query)
+  if (tag && ownTag && normalizeTag(ownTag) === tag) return "own"
+  return "no-one"
 }
 
 /**
@@ -180,13 +245,15 @@ export function contactDetail(
   return { entry: unsaved, saved: !unsaved }
 }
 
+export const PENDING_HANDSHAKE_LABEL = "Waiting to connect. You can't pay them yet."
+
 /** One-line address-kind description for the detail header. */
 export function addressKindLabel(entry: Contact): string {
   switch (entry.addressKind ?? "aztec-l2") {
     case "ethereum-l1":
       return "Ethereum wallet (L1)"
     case "pending-handshake":
-      return "Handshake pending — not yet payable"
+      return PENDING_HANDSHAKE_LABEL
     default:
       return "zk.money (Aztec L2)"
   }
@@ -230,14 +297,6 @@ export function l1ContactHeader(entry: Contact): { title: string; subtitle: stri
 /** Prefill for the L1 rename field: a real label, else empty. */
 export function l1AliasDraft(entry: Contact): string {
   return shownContactName(entry)?.trim() ?? ""
-}
-
-/** The name a user gave a zk.money contact, if any. A contact saves under its tag, and a connect
- *  can save one under its messaging address before the tag resolves; neither is a rename. */
-export function l2ContactLabel(entry: Pick<Contact, "name" | "tag">): string | undefined {
-  const name = entry.name.trim()
-  if (!name || !entry.tag || name === entry.tag || /^0x[0-9a-f]+$/i.test(name)) return undefined
-  return name
 }
 
 /** How Activity and other lists name a saved contact: its rename, else its @tag; an Ethereum

@@ -449,10 +449,10 @@ describe("loadConfig — golden ticket", () => {
     expect(() => loadConfig(withTicketProfile())).toThrow(/ACCOUNT_FREE_WAIVER_MAX above 0/)
   })
 
-  it("refuses tickets without the executor fee every ticket burn pays", () => {
+  it("refuses tickets without the withdrawal fee every ticket burn pays", () => {
     setTicketEnv(SLICE + 1n)
     expect(() => loadConfig(withTicketProfile({ withdrawalFee: undefined }))).toThrow(
-      /golden tickets need the deployment executor's withdrawal fee/,
+      /golden tickets need the pinned bridge's withdrawal fee/,
     )
     delete process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD
     expect(loadConfig(withTicketProfile({ withdrawalFee: undefined })).goldenTicket).toBeUndefined()

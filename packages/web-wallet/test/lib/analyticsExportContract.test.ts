@@ -33,6 +33,7 @@ const { captureLanding } = await import("../../src/lib/trafficSource")
 const { emitLinkOpened } = await import("@obsidion/wallet-features/flows/paylink/sponsoredPaylink")
 const analytics = createAnalytics(captureLanding(Date.now()), testDemo())
 
+// eslint-disable-next-line local/source-read -- ZKM-2601
 const SRC = join(__dirname, "../../src/")
 
 function sources(dir: string): string[] {
@@ -75,13 +76,13 @@ interface Sent {
   literalKind: "string" | "boolean" | "number" | null
 }
 
-/** Every property a literal fire call and every name a `useAsyncAction` run sends. */
+/** Every property a literal fire call sends, and every name a `useAsyncAction` run or an `actionFailed` call sends. */
 function callSites(): { props: Sent[]; actions: { where: string; name: string }[] } {
   const props: Sent[] = []
   const actions: { where: string; name: string }[] = []
   for (const path of sources(SRC)) {
     const text = readFileSync(path, "utf8")
-    if (!/fireEvent\(|fireOnboardingEvent\(|useAsyncAction\(/.test(text)) continue
+    if (!/fireEvent\(|fireOnboardingEvent\(|useAsyncAction\(|actionFailed\(/.test(text)) continue
     const source = parse(path)
     const consts = new Map<string, ts.Expression>()
     const runners = new Set<string>()
@@ -149,7 +150,7 @@ function callSites(): { props: Sent[]; actions: { where: string; name: string }[
       const where = `${path.slice(SRC.length)}:${
         source.getLineAndCharacterOfPosition(node.getStart()).line + 1
       }`
-      if (runners.has(callee) && node.arguments[1]) {
+      if ((runners.has(callee) || callee === "actionFailed") && node.arguments[1]) {
         for (const name of strings(node.arguments[1]) ?? []) actions.push({ where, name })
       }
       // A send is a call of the page analytics' member, through whichever path reaches it.

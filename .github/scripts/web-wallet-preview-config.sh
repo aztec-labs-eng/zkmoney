@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 # Preflight for a web-wallet preview build: every baked value present, the passkey environment selected per
 # target (RP IDs live in @obsidion/core) with the host zone under its RP, and a prod-backed preview on
-# mainnet.
-# Usage: web-wallet-preview-config.sh <staging|prod-preview>  (reads WEB_WALLET_PREVIEW_*, writes $GITHUB_OUTPUT)
+# mainnet. Staging and prod-backed previews screen addresses with Predicate; dev previews build without
+# screening, like the dev wallet, so they need no Predicate values.
+# Usage: web-wallet-preview-config.sh <staging|dev|prod-preview>  (reads WEB_WALLET_PREVIEW_*, writes $GITHUB_OUTPUT)
 
 set -euo pipefail
 
-TARGET="${1:?target required (staging|prod-preview)}"
+TARGET="${1:?target required (staging|dev|prod-preview)}"
 
+names="NETWORK NODE_URL NODE_API_KEY CONFIG_PROFILE_URL CONFIG_EXPECTED_PROFILE_ID L1_RPC_URL HOST_ZONE"
+[ "${TARGET}" = dev ] || names="${names} PREDICATE_VERIFICATION_HASH PREDICATE_CHAIN"
 missing=""
-for name in NETWORK NODE_URL NODE_API_KEY CONFIG_PROFILE_URL CONFIG_EXPECTED_PROFILE_ID \
-            L1_RPC_URL HOST_ZONE PREDICATE_VERIFICATION_HASH PREDICATE_CHAIN; do
+for name in ${names}; do
   var="WEB_WALLET_PREVIEW_${name}"
   case "${!var:-}" in ""|REPLACE_ME_*) missing="${missing} ${var}" ;; esac
 done
@@ -19,10 +21,12 @@ done
   exit 1
 }
 
-# Staging previews share staging's RP; prod-backed ones get their own, never prod's. The RP IDs here
-# mirror WEB_PASSKEY_RP_IDS so the host zone can be checked before anything builds.
+# Staging previews share staging's RP and dev previews dev's; prod-backed ones get their own, never
+# prod's. The RP IDs here mirror WEB_PASSKEY_RP_IDS so the host zone can be checked before anything
+# builds.
 case "${TARGET}" in
   staging) PASSKEY_ENVIRONMENT="preview"; RP_ID="staging.zk.money" ;;
+  dev) PASSKEY_ENVIRONMENT="dev"; RP_ID="dev.zk.money" ;;
   prod-preview) PASSKEY_ENVIRONMENT="prod-preview"; RP_ID="preview.zk.money" ;;
   *) echo "::error::unknown target ${TARGET}"; exit 1 ;;
 esac

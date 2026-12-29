@@ -80,6 +80,7 @@ describe("selectRecoveredMsk (R10 verify-before-commit)", () => {
       result({ candidates: { first: mskFirst }, expectedAddress: "0xacct" }),
       derive,
     )
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
     await expect(attempt).rejects.toThrow(/node down/)
     await expect(attempt).rejects.not.toMatchObject({ code: "passkey.storedAddressMismatch" })
   })
@@ -102,6 +103,7 @@ describe("selectRecoveredMsk (R10 verify-before-commit)", () => {
         result({ candidates: { first: mskFirst }, expectedAddress: "0xacct" }),
         derive,
       ),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
     ).rejects.toThrow(/does not match the stored account address/i)
   })
 
@@ -142,6 +144,7 @@ describe("selectRecoveredMsk (R10 verify-before-commit)", () => {
         }),
         derive,
       ),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
     ).rejects.toThrow(/does not match the stored account address/i)
   })
 })

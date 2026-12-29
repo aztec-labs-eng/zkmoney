@@ -91,7 +91,7 @@ export function ScreeningNotice({
         <span style={{ color: "var(--text-secondary)" }}>{checkingCopy}</span>
       )}
       {verdict?.status === "blocked" && (
-        <span style={{ color: "var(--accent-red, #e66)" }}>
+        <span style={{ color: "var(--accent-pink)" }}>
           <ScreeningBlockedReport address={verdict.address} flow={flow} />
           {verdict.reason?.message ?? blockedFallback}
         </span>

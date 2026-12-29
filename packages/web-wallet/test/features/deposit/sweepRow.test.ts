@@ -7,9 +7,13 @@ import {
   mainnetTokens,
   ROW_DAI,
   ROW_USDC,
+  tokenOption,
   twoRowTokens,
 } from "../../support/depositTokens"
-import type { Address } from "viem"
+import { zeroAddress, type Address } from "viem"
+
+const MAINNET_WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" as Address
+const ETH_MARKER = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE" as Address
 
 const { recordedSweepRow, sweepRowOf } = await import("@obsidion/front-core")
 
@@ -29,6 +33,21 @@ describe("a manual sweep's row", () => {
       decimals: 6,
       balanceScale: 10n ** 12n,
     })
+  })
+
+  it("reads ETH, by the zero address or the route's marker, on the WETH row it wraps into", () => {
+    const weth = tokenOption("WETH", MAINNET_WETH)
+    const tokens = {
+      options: [weth, tokenOption("ETH", ETH_MARKER, 18, MAINNET_WETH)],
+      offered: [weth],
+      settlement: weth,
+    }
+    for (const eth of [zeroAddress, ETH_MARKER])
+      expect(sweepRowOf(tokens, eth)).toEqual({
+        rowToken: MAINNET_WETH,
+        decimals: 18,
+        balanceScale: 1n,
+      })
   })
 
   it("has no row for a token the table does not list", () => {
@@ -51,6 +70,19 @@ describe("a manual sweep's row in the table its address was made under", () => {
       balanceScale: 1n,
     })
     expect((await recordedSweepRow(1, MAINNET_DAI, decimalsOf)).rowToken).toBe(MAINNET_DAI)
+  })
+
+  it("reads mainnet ETH, by either name, on the WETH row without reading the marker's decimals", async () => {
+    const weth = async (token: Address) => {
+      if (token.toLowerCase() !== MAINNET_WETH.toLowerCase()) throw new Error("no ERC-20 here")
+      return 18
+    }
+    for (const eth of [zeroAddress, ETH_MARKER])
+      expect(await recordedSweepRow(1, eth, weth)).toEqual({
+        rowToken: MAINNET_WETH.toLowerCase(),
+        decimals: 18,
+        balanceScale: 1n,
+      })
   })
 
   it("reads a swap input's row from the chain's swap rule and scales it", async () => {

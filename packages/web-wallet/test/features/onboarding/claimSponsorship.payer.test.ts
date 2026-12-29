@@ -71,7 +71,11 @@ async function setup(subscribed: string[], accounts: SponsorAccounts) {
       auth: { sessionKeys },
       page: { ...session.page, sponsors, chain },
     }),
-    wallet: { pxe: {}, node: {} },
+    wallet: {
+      pxe: {},
+      node: {},
+      atAnchor: async (read: () => Promise<unknown>) => ({ value: await read(), anchorBlock: 0 }),
+    },
     account: accounts.acting,
     contractService: { getArtifactForContract: vi.fn().mockResolvedValue({}) },
   } as never

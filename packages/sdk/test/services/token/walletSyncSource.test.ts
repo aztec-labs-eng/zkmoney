@@ -4,20 +4,17 @@ import { createWalletSyncSource } from "../../../src/services/token/transferEven
 import type { ObsidionWallet } from "../../../src/obsidion/ObsidionWallet.js"
 
 describe("createWalletSyncSource", () => {
-  it("prepares the token in the snapshot it reads", async () => {
+  it("prepares the token before it reads events, in the lease it reads them in", async () => {
     const calls: string[] = []
     const wallet = {
-      getPrivateEventsSnapshot: vi.fn(
-        async (
-          _def,
-          _filter,
-          readProjection: () => Promise<unknown>,
-          opts?: { prepare?: () => Promise<void> },
-        ) => {
-          await opts?.prepare?.()
-          return { events: [], projection: await readProjection(), anchorBlock: 7 }
-        },
-      ),
+      atAnchor: vi.fn(async (read: () => Promise<unknown>) => ({
+        value: await read(),
+        anchorBlock: 7,
+      })),
+      getPrivateEvents: vi.fn(async () => {
+        calls.push("events")
+        return []
+      }),
     } as unknown as ObsidionWallet
     const source = createWalletSyncSource({
       wallet,
@@ -35,6 +32,6 @@ describe("createWalletSyncSource", () => {
       readAt: { token: 9 },
       anchorBlock: 7,
     })
-    expect(calls).toEqual(["prepare"])
+    expect(calls).toEqual(["prepare", "events"])
   })
 })

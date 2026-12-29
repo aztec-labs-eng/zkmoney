@@ -9,40 +9,24 @@
  *   create: [authorize_intents(pull), deposit, announce, publish_da]
  *   claim:  [authorize_intents(claim), claim,   publish_da]
  */
-import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import {
-  Contract,
-  type ContractBase,
-  type ContractFunctionInteraction,
-} from "@aztec-labs/aztec.js/contracts"
+import { Contract, type ContractBase } from "@aztec-labs/aztec.js/contracts"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/contract"
 import { TxHash, type Capsule } from "@aztec-labs/stdlib/tx"
-import { keccak256, toBytes, type Address, type Hex } from "viem"
-import { deployContract } from "@obsidion/l1-contracts/deploy/index.js"
-import {
-  deploySwapEscrowFactory,
-  predictSwapEscrowAddress,
-} from "@obsidion/l1-contracts/swap_on_withdraw.js"
-import { MockV3AggregatorAbi, MockV3AggregatorBytecode } from "@obsidion/l1-contracts/artifacts.js"
+import { keccak256, toBytes, type Hex } from "viem"
 import {
   BroadcasterContract,
   DEFAULT_CONTRACTS,
   getBroadcasterArtifact,
   getHardcodedArtifact,
 } from "@obsidion/contracts"
-import {
-  planSwapOnWithdraw,
-  plainUserPayload,
-  type PlainWithdrawalContext,
-} from "../../src/index.js"
-import { readEscrowL1Claim, readL1Claim } from "../utils/paylink/paylinkL1Claim.js"
+import { plainUserPayload, type PlainWithdrawalContext } from "../../src/index.js"
+import { readL1Claim } from "../utils/paylink/paylinkL1Claim.js"
 import { escrowTerms } from "../utils/paylink/escrowTerms.js"
 import {
   KIND_BY_ADDRESS,
@@ -104,7 +88,7 @@ import {
   setupClaimFPC,
 } from "../utils/claimFpc/claimFpcFixture.js"
 import { withClaimFpcGasRecord } from "../utils/claimFpc/claimFpcGasRecorder.js"
-import { emptyTransferMeta, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { emptyTransferMeta } from "@obsidion/core/constants"
 import {
   broadcastL1Operation,
   broadcastL1OperationPair,
@@ -687,11 +671,10 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       // The FPC dispatches the op directly (msg_sender = FPC ≠ from), so each is a delegated
       // spend authorized via the account's intent; the fresh nonce salts the authorize_once hash.
       // Batch shape mirrors TokenService's sponsored rails:
-      // [authorize_intents, op, ...broadcasts, ...finalization requests, publish_da].
+      // [authorize_intents, op, ...finalization requests, publish_da].
       const sponsoredTokenOp = async (
         op: Operation,
         gasFlavor: string,
-        broadcasts: ContractFunctionInteraction[] = [],
         withdrawalContext: PlainWithdrawalContext = plainWithdrawal(),
       ) => {
         const intentHash = await computeAuthWitMessageHash(
@@ -721,7 +704,6 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
             combinedAuthWitness: await userAuthProvider.createAuthWit(
               await intentsAuthWitHash(user, [intentHash]),
             ),
-            teeUnsignedInteractions: broadcasts,
             plainWithdrawal: withdrawalContext,
           },
         )
@@ -768,7 +750,6 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       await sponsoredTokenOp(
         withdrawal.operation,
         "sponsor[authorize_intents,oxide_token.withdraw,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
-        withdrawal.broadcasts,
         withdrawal.plainWithdrawal,
       )
       expect(afterTransfer - (await balance())).toBe(AMOUNT)
@@ -939,126 +920,5 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       }
     },
     TIMEOUT * 2,
-  )
-
-  // The web swap-on-claim path: a sponsored create, then `claimSponsoredPaylinkToL1` burning to
-  // the planned SwapEscrow, the escrow's swap broadcast and the burn's finalization request riding
-  // the same FPC batch — [claim_to_l1, swap broadcast, finalization request, publish_da], no
-  // account intent.
-  it(
-    "sponsored claim_to_l1 to a planned swap escrow, deploy broadcast riding the batch",
-    async () => {
-      const { wallet, node, tokenContract, teeSigner, contractService } = sandbox
-      const { publicClient, relayerWallet, l1Deployment } = sandbox.oxideStack
-      const sponsor: ClaimSponsorContext = {
-        fpcAddress: fpc.fpcAddress,
-        fpcArtifact: fpc.fpcArtifact,
-        railId: rail.railId,
-        gate: rail.gate,
-        policy: rail.policy,
-      }
-
-      const userTokenService = await TokenService.create(
-        wallet,
-        user,
-        tokenContract.address,
-        teeSigner,
-      )
-      const paylinkService = new PaylinkService(
-        wallet,
-        user,
-        userTokenService,
-        contractService,
-        teeSigner,
-      )
-      const params = await paylinkService.createSponsoredPaylink(
-        {
-          amount: PAYLINK_AMOUNT,
-          token: tokenContract.address,
-          window: {
-            fromClaimable: 0n,
-            untilClaimable: BigInt((await getChainTimestamp(node)) + 86400),
-            refundableUntil: 0n,
-          },
-          masterSecret: Fr.random(),
-        },
-        sponsor,
-      )
-      await waitForPaylinkDepositMined(node, params)
-
-      // Swap routes are not executed here, but the constructor requires a deployed price feed.
-      const dai = l1Deployment.testToken as Address
-      const marker = (byte: string) => `0x${byte.repeat(20)}` as Address
-      const ethUsdFeed = await deployContract(
-        relayerWallet as never,
-        publicClient as never,
-        MockV3AggregatorAbi,
-        MockV3AggregatorBytecode,
-        [8, 3000n * 10n ** 8n],
-      )
-      const swapEscrowFactory = await deploySwapEscrowFactory(
-        relayerWallet as never,
-        publicClient as never,
-        {
-          dai,
-          usdc: marker("aa"),
-          usdt: marker("bb"),
-          weth: marker("ee"),
-          router: marker("cc"),
-          threePool: marker("dd"),
-          ethUsdFeed,
-          daiWethPair: marker("ef"),
-        },
-      )
-      const plan = planSwapOnWithdraw({
-        swapEscrowFactoryV2: swapEscrowFactory,
-        output: "ETH",
-        nonce: Fr.random().toString() as `0x${string}`,
-        recovery: { account: marker("ab"), salt: Fr.random() },
-        l1Recipient: L1_RECIPIENT.toString() as Address,
-        amount: PAYLINK_AMOUNT,
-        withdrawalFee: 0n,
-        withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
-        proverTip: 0n,
-        relayerTip: 10n ** 16n,
-      })
-
-      const txHash = TxHash.fromString(
-        (
-          await paylinkService.claimSponsoredPaylinkToL1(
-            params,
-            EthAddress.fromString(plan.escrow),
-            {
-              proverTip: 0n,
-              withdrawal: {
-                tuple: { ...sandbox.withdrawal.tuple!, swapEscrowFactoryV2: swapEscrowFactory },
-                l1: publicClient as never,
-                swap: plan,
-              },
-            },
-            sponsor,
-          )
-        ).txHash,
-      )
-
-      const published = await readEscrowL1Claim(sandbox, txHash, params)
-      expect(published).toHaveLength(1)
-      expect(published[0]!.recipient.toString().toLowerCase()).toBe(plan.escrow.toLowerCase())
-      expect(published[0]!.amount).toBe(PAYLINK_AMOUNT)
-      expect(published[0]!.relayerTip).toBe(WITHDRAW_RELAYER_TIP)
-      expect(published[0]!.signedByEnclave).toBe(true)
-      expect(
-        (
-          await predictSwapEscrowAddress(publicClient as never, swapEscrowFactory, plan.escrowArgs)
-        ).toLowerCase(),
-      ).toBe(plan.escrow.toLowerCase())
-      const broadcaster = AztecAddress.fromStringUnsafe(sandbox.withdrawal.tuple!.l2Broadcaster!)
-      const effect = await node.getTxEffect(txHash)
-      expect(effect!.data.publicLogs.some((log) => log.contractAddress.equals(broadcaster))).toBe(
-        true,
-      )
-      expect(await paylinkService.isPaylinkClaimed(params)).toBe(true)
-    },
-    TIMEOUT,
   )
 })

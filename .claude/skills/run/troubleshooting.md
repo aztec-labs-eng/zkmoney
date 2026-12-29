@@ -14,7 +14,7 @@ Many sandbox failures show as silence: the wallet accepts an action and nothing 
 | `servers.log` says `error: unknown option '--env-registry'` | `oxide-relayer/run.sh` drifted from the relayer CLI | rename the flag in `run.sh`; see `packages/backend/oxide-relayer/src/cli/options.ts` |
 | `fund:sipa` errors `at/below deposit fee` | amount under the 0.25 DAI fee | raise `--amount`, or pass `--allowBelowFee` |
 | `no wallet is registered as "<tag>.sandbox.oxide"` | tag never claimed, or a different handle | check the handle, or pass `--sipa <address>` |
-| Withdrawal burns, nothing lands on L1; relayer logs `l1_operation_deferred` (`evaluation_error` / `unprofitable`) | stack deployed before the relayer price-feed etch | start a fresh chain (`pnpm sandbox:down --wipe && pnpm sandbox:up`), or run the escrow by hand ([swap-on-withdraw](wallet-flows.md#worked-example-swap-on-withdraw)) |
+| Withdrawal burns, nothing lands on L1; relayer logs `l1_operation_deferred` (`evaluation_error` / `unprofitable`) | stack deployed before the relayer price-feed etch | start a fresh chain (`pnpm sandbox:down --wipe && pnpm sandbox:up`) |
 | Deposits and messages hang with no error | nothing produces L2 blocks | `pnpm --filter @obsidion/sandbox-env sandbox:drive-blocks` (`AZTEC_NODE_URL=http://localhost:8081` for rollup 2) |
 | Onboarding reverts `AA23` | anvil without the P256 precompile | restart anvil with `--odyssey` (Foundry ≤1.3) or `--hardfork osaka` |
 | Services point at dead contracts after a chain restart | stale generated manifest | start a fresh chain (`pnpm sandbox:down --wipe && pnpm sandbox:up`) |

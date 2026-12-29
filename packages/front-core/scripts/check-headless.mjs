@@ -1,5 +1,6 @@
-// Fails when front-core's `./headless` entry reaches React, an image or OPFS code, through any chain
-// of imports inside the package. Lint keeps each import in its folder; this check sees the whole graph.
+// Fails when front-core's `./headless` entry reaches React, an image, OPFS code or the Noir prover,
+// through any chain of imports inside the package. Lint keeps each import in its folder; this check
+// sees the whole graph.
 import path from "node:path"
 import ts from "typescript"
 
@@ -9,7 +10,8 @@ const entry = path.join(src, "headless.ts")
 const react = /^(react|react-dom|react-router-dom)(\/|$)/
 const image = /\.(png|svg|jpe?g|gif|webp)$/
 const opfs = /^@aztec-labs\/kv-store\/sqlite-opfs(\/|$)/
-const opfsFolder = path.join(src, "opfs") + path.sep
+const noir = /^@aztec-foundation\/(bb\.js|noir-acvm_js|noir-noirc_abi)(\/|$)/
+const browserOnly = [path.join(src, "opfs") + path.sep, path.join(src, "noir") + path.sep]
 
 const config = ts.getParsedCommandLineOfConfigFile(
   path.join(root, "tsconfig.json"),
@@ -41,7 +43,7 @@ while (queue.length > 0) {
   }
   const { importedFiles } = ts.preProcessFile(ts.sys.readFile(file), true, true)
   for (const { fileName } of importedFiles) {
-    if (react.test(fileName) || image.test(fileName) || opfs.test(fileName)) {
+    if ([react, image, opfs, noir].some((pattern) => pattern.test(fileName))) {
       failures.push(`${chain(file)} imports ${fileName}`)
       continue
     }
@@ -49,7 +51,7 @@ while (queue.length > 0) {
     const resolved = ts.resolveModuleName(fileName, file, config.options, host).resolvedModule
     const target = resolved?.resolvedFileName
     if (!target?.startsWith(src) || importer.has(target)) continue
-    if (target.startsWith(opfsFolder)) {
+    if (browserOnly.some((folder) => target.startsWith(folder))) {
       failures.push(`${chain(file)} imports ${path.relative(root, target)}`)
       continue
     }
@@ -59,8 +61,10 @@ while (queue.length > 0) {
 }
 
 if (failures.length > 0) {
-  console.error("./headless must reach no React, no image and no OPFS code:")
+  console.error("./headless must reach no React, no image, no OPFS code and no Noir prover:")
   for (const failure of failures) console.error(`  ${failure}`)
   process.exit(1)
 }
-console.log(`./headless reaches ${importer.size} files, none with React, an image or OPFS code`)
+console.log(
+  `./headless reaches ${importer.size} files, none with React, an image, OPFS code or the Noir prover`,
+)

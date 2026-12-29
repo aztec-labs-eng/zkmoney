@@ -78,6 +78,7 @@ export const MIGRATION_PROMPT_ACTIONS = ["shown", "upgrade", "withdraw", "closed
 export type MigrationPromptAction = (typeof MIGRATION_PROMPT_ACTIONS)[number]
 
 const HALT_CODES: Record<NonNullable<MetadataMigrationRecord["halt"]>, MigrationStopCode> = {
+  submission: "unknown",
   account: "wrong_account",
   reverted: "reverted",
   recipient: "recipient",

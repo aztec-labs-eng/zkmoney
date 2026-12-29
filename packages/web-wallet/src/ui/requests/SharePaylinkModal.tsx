@@ -1,5 +1,4 @@
-import { useMemo } from "react"
-import { buildRequestShareUrl, type PaymentRequest } from "@obsidion/front-core"
+import { requestMoney, type PaymentRequest } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
   GradientText,
@@ -16,10 +15,9 @@ import {
   requestShareText,
 } from "@obsidion/wallet-features/requests/shareView"
 import { usePhoneLayout } from "../parts/usePhoneLayout"
-import { requestLinkOrigin } from "@obsidion/wallet-features/flows/requests/requestLinkCreation"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
-import { useShortRequestLink } from "@obsidion/wallet-features/flows/requests/useShortRequestLink"
+import { useRequestLinkUrl } from "./useRequestLinkUrl"
 import { fmt } from "../../lib/fmt"
 import paylinkCopy from "@obsidion/wallet-features/requests/SharePaylinkModal/SharePaylinkModal.copy"
 
@@ -46,26 +44,10 @@ export function SharePaylinkModal({
   onClose: () => void
 }) {
   const session = useSession()
-  const { network } = session
-  const full =
-    buildRequestShareUrl(request, requesterTag, requestLinkOrigin(location.origin, network)) ??
-    undefined
-  // A request with no short link yet publishes one on its first share, as Receive does.
-  const unpublished = useMemo(
-    () =>
-      full && !request.shortLink
-        ? { requestId: request.id, url: full, amount: request.amount }
-        : undefined,
-    [full, request.shortLink, request.id, request.amount],
-  )
-  const short = useShortRequestLink(session, unpublished)
-  const url = request.shortLink ?? short.url
-  const sharing = useLinkSharing(
-    session.page,
-    url,
-    paylinkCopy.shareTitle,
-    requestShareText(request.amount),
-  )
+  const money = requestMoney(request)
+  const short = useRequestLinkUrl(request, requesterTag)
+  const { url } = short
+  const sharing = useLinkSharing(session.page, url, paylinkCopy.shareTitle, requestShareText(money))
   const { copied } = sharing
   const copy = () => {
     short.publish()
@@ -79,10 +61,10 @@ export function SharePaylinkModal({
   const now = useStore(session.page.wallClock)
   const status = requestShareStatus(request, now)
   const expiry = linkExpiryLabel(request.expiresAt, now)
-  const amountLabel = requestAmountLabel(request.amount)
+  const amountLabel = requestAmountLabel(money)
   const heading = justCreated ? paylinkCopy.ready : paylinkCopy.title
   const nextStep =
-    request.amount > 0
+    money.atomic > 0n
       ? fmt(paylinkCopy.nextStepAmount, { amount: amountLabel })
       : paylinkCopy.nextStep
 
@@ -95,16 +77,35 @@ export function SharePaylinkModal({
           </span>
           <span className="ww-share-modal__title">{heading}</span>
           <div className="ww-share-modal__hero">
-            {request.amount > 0 && (
+            {money.atomic > 0n && (
               <GradientText size={50} weight={700}>
                 {amountLabel}
               </GradientText>
             )}
             {status.active && <span className="ww-share-modal__caption">{nextStep}</span>}
-            <div className="ww-share-modal__meta">
-              <span className="ww-share-modal__date">{rowTimestamp(request.createdAt, now)}</span>
-            </div>
           </div>
+        </div>
+
+        <div className="ww-review-card">
+          <ConfirmationSheetDetailRow
+            label={paylinkCopy.status}
+            value={
+              <StatusBadge label={status.label} badgeStyle={status.badgeStyle} clock={false} />
+            }
+          />
+          {request.note && (
+            <ConfirmationSheetDetailRow label={paylinkCopy.note} value={request.note} />
+          )}
+          <ConfirmationSheetDetailRow
+            label={paylinkCopy.date}
+            value={rowTimestamp(request.createdAt, now)}
+          />
+          {status.active && expiry && (
+            <ConfirmationSheetDetailRow label={paylinkCopy.linkExpiry} value={expiry} />
+          )}
+          {paidBy && request.status === "fulfilled" && (
+            <ConfirmationSheetDetailRow label={paylinkCopy.paidBy} value={paidBy} />
+          )}
         </div>
 
         {status.active &&
@@ -147,22 +148,6 @@ export function SharePaylinkModal({
               )}
             </>
           ))}
-
-        <div className="ww-review-card">
-          <ConfirmationSheetDetailRow
-            label={paylinkCopy.status}
-            value={<StatusBadge label={status.label} badgeStyle={status.badgeStyle} />}
-          />
-          {request.note && (
-            <ConfirmationSheetDetailRow label={paylinkCopy.note} value={request.note} />
-          )}
-          {status.active && expiry && (
-            <ConfirmationSheetDetailRow label={paylinkCopy.linkExpiry} value={expiry} />
-          )}
-          {paidBy && request.status === "fulfilled" && (
-            <ConfirmationSheetDetailRow label={paylinkCopy.paidBy} value={paidBy} />
-          )}
-        </div>
       </div>
     </Modal>
   )

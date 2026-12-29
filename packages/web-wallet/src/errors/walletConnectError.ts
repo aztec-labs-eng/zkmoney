@@ -1,3 +1,5 @@
+import { diagnosticText } from "@obsidion/core/errors"
+
 const SWITCH_CHAIN_FRAME = /^\s*(?:at )?(?:[\w$]+\.)*switchEthereumChain[\s@(]/m
 const UNDEFINED_REQUEST =
   /undefined \(reading 'request'\)|can't access property "request", .+ is undefined|^undefined is not an object \(evaluating '.+\.request'\)/
@@ -5,7 +7,7 @@ const UNDEFINED_REQUEST =
 export function isWalletConnectChainSwitchError(reason: unknown): boolean {
   return (
     reason instanceof TypeError &&
-    UNDEFINED_REQUEST.test(reason.message) &&
+    UNDEFINED_REQUEST.test(diagnosticText(reason)) &&
     SWITCH_CHAIN_FRAME.test(reason.stack ?? "")
   )
 }

@@ -86,21 +86,21 @@ function presentedToken(req: Request, expected: string): boolean {
  * not lean on counting forwarding hops: an `x-forwarded-for` written by the campaign is appended to
  * by CloudFront and the ALB, so `trust proxy 2` resolves the campaign's Lambda, not the viewer.
  */
-const viewerKey =
-  (trustedProxyToken: string) =>
+export const viewerKey =
+  (trustedProxyToken: string, groupIpv6 = true) =>
   (req: Request): string => {
     if (trustedProxyToken && presentedToken(req, trustedProxyToken)) {
       const viewer = req.header(VIEWER_IP_HEADER)?.trim()
-      if (viewer) return viewerBucket(viewer)
+      if (viewer) return viewerBucket(viewer, groupIpv6)
     }
-    return viewerBucket(req.ip || "unknown")
+    return viewerBucket(req.ip || "unknown", groupIpv6)
   }
 
-/** One budget per IPv4 address and per IPv6 /64, the block one subscriber is routed. */
-export function viewerBucket(ip: string): string {
+/** Canonicalizes an IP. Rate limits group IPv6 by the /64 routed to a subscriber. */
+export function viewerBucket(ip: string, groupIpv6 = true): string {
   if (!ipaddr.isValid(ip)) return ip
   const address = ipaddr.process(ip)
-  if (address.kind() === "ipv4") return address.toString()
+  if (!groupIpv6 || address.kind() === "ipv4") return address.toString()
   const prefix = (address as ipaddr.IPv6).parts.slice(0, 4)
   return `${prefix.map((part) => part.toString(16)).join(":")}::/64`
 }

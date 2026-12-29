@@ -343,13 +343,19 @@ test("the wallet alias answers its asset links beside the AASA, to GET and HEAD,
   assert.equal((await handler(request(CANONICAL, ASSET_LINKS, undefined, "POST"))).statusCode, 401)
 })
 
-test("metrics: only the two exact POST paths on the wallet alias bypass basic auth", async () => {
+const PUBLIC_POSTS = [
+  "/svc/usage/events",
+  "/svc/usage/error-reports",
+  "/svc/predicate/v2/attestation",
+]
+
+test("metrics and screening: only the three exact POST paths on the wallet alias bypass basic auth", async () => {
   for (const handler of [
     load({ "basic-auth": CREDENTIAL }),
     load({}),
     load({ "basic-auth": CREDENTIAL }, CANONICAL, true, new Error("KVS unavailable")),
   ]) {
-    for (const path of ["/svc/usage/events", "/svc/usage/error-reports"]) {
+    for (const path of PUBLIC_POSTS) {
       const out = await handler(request(CANONICAL, path, undefined, "POST"))
       assert.equal(out.uri, path)
       assert.equal(out.headers.authorization, undefined)
@@ -358,7 +364,7 @@ test("metrics: only the two exact POST paths on the wallet alias bypass basic au
   }
 
   const handler = load({ "basic-auth": CREDENTIAL })
-  for (const path of ["/svc/usage/events", "/svc/usage/error-reports"]) {
+  for (const path of PUBLIC_POSTS) {
     for (const method of ["GET", "HEAD", "OPTIONS", "PUT", "PATCH", "DELETE"]) {
       assert.equal((await handler(request(CANONICAL, path, undefined, method))).statusCode, 401)
     }
@@ -386,8 +392,34 @@ test("metrics: only the two exact POST paths on the wallet alias bypass basic au
     "/svc/usage/feedback",
     "/svc/other/events",
     "/svc/usage/%65vents",
+    "/svc/predicate",
+    "/svc/predicate/",
+    "/svc/predicate/v2/attestation/",
+    "/svc/predicate/v2/attestation/extra",
+    "/svc/predicate/v1/attestation",
+    "/svc/predicate/v2/other",
   ]) {
     assert.equal((await handler(request(CANONICAL, path, undefined, "POST"))).statusCode, 401, path)
+  }
+})
+
+test("prices: a GET under /svc/prices/ or /svc/market/ on the wallet alias bypasses basic auth, and nothing else there does", async () => {
+  const handler = load({ "basic-auth": CREDENTIAL })
+  const market = "/svc/market/v2/cryptocurrency/quotes/latest"
+  assert.equal((await handler(request(CANONICAL, market))).uri, market)
+  const path = "/svc/prices/chart/ethereum:0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+  const out = await handler(request(CANONICAL, path))
+  assert.equal(out.uri, path)
+  assert.equal(out.headers.authorization, undefined)
+
+  for (const method of ["HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]) {
+    assert.equal((await handler(request(CANONICAL, path, undefined, method))).statusCode, 401)
+  }
+  for (const host of ["wallet-pr-12.staging.zk.money", "d123.cloudfront.net", undefined]) {
+    assert.equal((await handler(request(host, path))).statusCode, 401, String(host))
+  }
+  for (const other of ["/svc/prices", "/svc/pricesx/chart", "/svc/market", "/svc/usage/events", "/svc/predicate/v2/attestation"]) {
+    assert.equal((await handler(request(CANONICAL, other))).statusCode, 401, other)
   }
 })
 

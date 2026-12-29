@@ -60,7 +60,7 @@ export async function seedRotationDeposit(input: RotationDepositInput): Promise<
     recoveryAddress: "",
     l1ChainId: input.l1ChainId,
     networkId: input.networkId,
-    amount: "0",
+    amountAtomic: "0",
     tokenSymbol: WALLET_TOKEN_SYMBOL,
     startTime: input.session.page.now(),
     tokenAddress: input.token,

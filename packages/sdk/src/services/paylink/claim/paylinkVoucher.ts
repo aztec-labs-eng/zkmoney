@@ -54,14 +54,21 @@ export async function readPaylinkEscrowNote(
   params: PaylinkParams,
 ): Promise<PaylinkNoteView> {
   const { instance, artifact } = await registerEscrow(deps, params)
-  const note = await sharedNoteRead(deps.wallet, instance.address, async () => {
-    const escrow = Contract.at(instance.address, artifact, deps.wallet)
-    const sim = await escrow.methods.sync_note!().simulate({
-      from: NO_FROM,
-      additionalScopes: [instance.address],
-    })
-    return buildPaylinkNoteView(sim.result)
-  })
+  // At the chain head: a visitor has no transfer scan to move the anchor to a note that just landed.
+  // The lease comes first, as in `PaylinkService`: a shared read started outside a lease would wait
+  // for the advance, and the advance for the lease that joined it.
+  const { value: note } = await deps.wallet.atAnchor(
+    () =>
+      sharedNoteRead(deps.wallet, instance.address, async () => {
+        const escrow = Contract.at(instance.address, artifact, deps.wallet)
+        const sim = await escrow.methods.sync_note!().simulate({
+          from: NO_FROM,
+          additionalScopes: [instance.address],
+        })
+        return buildPaylinkNoteView(sim.result)
+      }),
+    { fresh: true },
+  )
   await assertPaylinkTerms(params, note)
   return note
 }
@@ -120,7 +127,7 @@ export async function exitPaylinkWithVoucher(
   const claimArgs = [
     ...(await paylinkL1ClaimArgs(
       params.paylinkType,
-      { executor: payout.plainWithdrawal.executor, userPayload: payout.userPayload },
+      { executor: payout.executor, userPayload: payout.userPayload },
       proverTip,
       args.zkProof,
     )),
@@ -170,10 +177,8 @@ export async function exitPaylinkWithVoucher(
         keys,
       ),
       operationClassWitnesses: [await contractClassWitness(instance)],
-      teeUnsignedInteractions: payout.broadcasts,
       plainWithdrawal: payout.plainWithdrawal,
-      // The escrow note sizes any swap escrow the caller planned; a burn of anything else would
-      // strand it in an escrow that never executes.
+      // The caller quoted the payout for the escrow note's amount.
       expectedWithdrawalAmount: amount,
     },
   )

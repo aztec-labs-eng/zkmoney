@@ -62,6 +62,7 @@ describe("PredicateScreeningService", () => {
     const verdict = await new PredicateScreeningService(CONFIG).screen(ADDRESS)
     expect(verdict).toEqual({
       compliant: false,
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
       reason: { code: "sanctioned", message: "Address is sanctioned" },
     })
   })
@@ -80,15 +81,19 @@ describe("PredicateScreeningService", () => {
     })
   })
 
-  it("screens on the origin chain's Predicate name", async () => {
+  it.each([
+    [8453, "base"],
+    [10, "optimism"],
+    [137, "polygon"],
+  ])("screens chain %i on Predicate's %s chain", async (chainId, chain) => {
     fetchSpy.mockResolvedValue(compliant())
-    await new PredicateScreeningService(CONFIG).screen(ADDRESS, 8453)
-    expect(JSON.parse(fetchSpy.mock.calls[0][1]!.body as string)).toMatchObject({ chain: "base" })
+    await new PredicateScreeningService(CONFIG).screen(ADDRESS, chainId)
+    expect(JSON.parse(fetchSpy.mock.calls[0][1]!.body as string)).toMatchObject({ chain })
   })
 
   it("screens a chain Predicate does not name on the build's L1", async () => {
     fetchSpy.mockResolvedValue(compliant())
-    await new PredicateScreeningService(CONFIG).screen(ADDRESS, 10)
+    await new PredicateScreeningService(CONFIG).screen(ADDRESS, 424242)
     expect(JSON.parse(fetchSpy.mock.calls[0][1]!.body as string)).toMatchObject({
       chain: "sepolia",
     })
@@ -130,6 +135,7 @@ describe("PredicateScreeningService", () => {
   it("throws when the request fails", async () => {
     fetchSpy.mockRejectedValue(new Error("network down"))
     await expect(new PredicateScreeningService(CONFIG).screen(ADDRESS)).rejects.toThrow(
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
       /network down/,
     )
   })

@@ -75,8 +75,8 @@ import {
 } from "./signInTransition"
 import { confirmTag, reservedTagMatch, type EnteredClaim } from "./tagClaim"
 
-/** How long a pause in typing waits before the tag is read. */
-export const RESOLVE_DEBOUNCE_MS = 400
+/** How long Login's read runs before its button shows a spinner. */
+export const SLOW_READ_MS = 500
 
 // How the passkey was picked: the browser's list, or pinned to a typed tag or a remembered account.
 const LOGIN_METHODS = { "enter": "chooser", "enter:by-tag": "pinned" } as const
@@ -203,6 +203,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
     prepared: "pending",
     typed: "",
     resolving: false,
+    slow: false,
     selectedTag: route().handle,
     confirming: route().mock,
     prompted: false,
@@ -229,6 +230,8 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   const tagKey = memoryStore<string | undefined>(undefined)
   /** A listed tag the user asked to read anyway, until the field changes. */
   let unlisted: string | undefined
+  /** The tag Login asked to read: a one-key account it resolves to signs in at once. */
+  let submitted: string | undefined
   let preparing = new AbortController()
   let rowRead = new AbortController()
   /** A recovered-but-unnamed claim and its rebuilt account, threaded to the confirm step. */
@@ -323,7 +326,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
     },
     stale: 0,
   })
-  /** The typed tag's read, once it holds: the field shows the tag as resolving while L1 reads it. */
+  /** The tag Login asked for, read at once: Login stays off while L1 reads it. */
   const tagAnswer = lookup(
     tagKey,
     (tag) => {
@@ -331,11 +334,12 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
       if (!shown) dispatch({ type: "resolving", on: true })
       return tagReads(tag, shown)
     },
-    { delayMs: RESOLVE_DEBOUNCE_MS },
+    { delayMs: 0, lateMs: SLOW_READ_MS },
   )
 
-  /** Ends the tag's read and the wait before one; nothing they answer is taken. */
+  /** Ends the tag's read; nothing it answers is taken. */
   const dropResolve = () => {
+    submitted = undefined
     tagKey.set(undefined)
     dispatch({ type: "resolving", on: false })
   }
@@ -785,6 +789,10 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   const land = (answer: LookupState<string, TagRead>) => {
     const tag = answer.key
     if (tag === undefined) return
+    if (answer.status === "waiting") {
+      if (answer.late && s().resolving) dispatch({ type: "slow" })
+      return
+    }
     if (answer.status === "failed") {
       failByTag("lookupFailed")
       return dispatch({ type: "field", notice: { kind: "lookupFailed", tag } })
@@ -800,15 +808,12 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
         hints: { account: found.account, l2Address: found.l2Address, keys: found.keys },
         moreKeys: found.moreKeys,
       }
-      return dispatch({
-        type: "field",
-        found: { ...resolved, keys: keyOptions(platform, passkeyMap(), resolved) },
-      })
+      return settleFound({ ...resolved, keys: keyOptions(platform, passkeyMap(), resolved) })
     }
     // No account holds the tag yet, but its credential list names passkeys that store nothing: Login
     // asks those, and the recovery entries their sign-up wrote take it from there.
     if (found.kind === "notFound" && found.listed) {
-      return dispatch({ type: "field", found: { tag, hints: { credentialIds: found.listed } } })
+      return settleFound({ tag, hints: { credentialIds: found.listed } })
     }
     failByTag(found.kind === "inconclusive" ? "INCONCLUSIVE" : found.kind)
     if (found.kind !== "notFound")
@@ -818,11 +823,21 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
     dispatch({ type: "field", notice: { kind: reserved ? "reserved" : "notFound", tag } })
   }
 
+  /**
+   * A found tag on the field. The tag Login asked for signs in at once when it names one passkey;
+   * more than one show as cards in place of Login.
+   */
+  const settleFound = (found: Found) => {
+    dispatch({ type: "field", found })
+    if (submitted === found.tag && !found.keys) pinFound(found)
+  }
+
   /** A tag the list shows is that row's sign-in: L1 never reads it, unless the user asks. */
   const listed = (tag: string) => tag !== unlisted && candidates().some((c) => c.usertag === tag)
 
-  /** Read `tag` now. A listed tag names its row. */
+  /** Read `tag` now, as Login's. A listed tag names its row. */
   const resolve = (tag: string) => {
+    submitted = tag
     tagKey.set(tag)
     tagAnswer.retry()
   }
@@ -844,7 +859,6 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
     if (seeded || !handle) return
     seeded = true
     dispatch({ type: "typed", typed: handle })
-    resolve(handle)
   }
 
   /**
@@ -954,26 +968,14 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
       if (!route().mock) void bestEffort("unknown", arrive(signal))
     },
     prepare,
+    // Typing reads nothing: the tag is read when Login is pressed. An edit drops any read in flight
+    // and what the last one said, so Login is live again.
     tagChanged(value: string) {
       dropResolve()
       unlisted = undefined
       dispatch({ type: "typed", typed: value })
       // Typing a tag leaves the selected row: one account's keys show at a time.
       closeRow()
-      const tag = normalizeTag(value)
-      if (!tag) return
-      tagKey.set(tag)
-    },
-    // A blur runs a pending read at once, and reads a tag nothing has answered yet — never one that
-    // already resolved, which would disable Login under the click that blurred the field. A read the
-    // network refused is asked again; the notice's Try again comes here too.
-    tagBlurred() {
-      const { typed, notice, resolving, found } = s()
-      const tag = normalizeTag(typed)
-      if (!tag) return
-      const answered = notice?.tag === tag && notice.kind !== "lookupFailed"
-      if (resolving || found?.tag === tag || answered) return
-      resolve(tag)
     },
     /** A remembered tag's way in with a passkey its row does not hold: read like any other tag. */
     differentPasskey() {
@@ -1014,9 +1016,16 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
       const keys = row && keysOf(row.account.credentialId)
       if (row && keys && keys.length > 1) openRow(row.account, keys)
     },
+    // Reads the typed tag, then signs in to the account it names. A tag already read signs in at
+    // once; one whose read said why it cannot waits for an edit. A refused read is asked again, and
+    // the notice's Try again comes here too.
     login() {
-      const { found } = s()
-      if (submitReady() && found && !found.keys) pinFound(found)
+      const { found, typed, notice, resolving } = s()
+      const tag = normalizeTag(typed)
+      if (!tag || resolving) return
+      if (submitReady() && found) return found.keys ? undefined : pinFound(found)
+      if (notice?.tag === tag && notice.kind !== "lookupFailed") return
+      resolve(tag)
     },
     chooseTagKey(credentialId: string) {
       const option = submitReady()

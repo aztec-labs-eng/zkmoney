@@ -1,5 +1,7 @@
 import { Modal } from "../../parts/Modal"
+import { SheetHeader } from "../../parts/SheetHeader/SheetHeader"
 import { shortL1Addr } from "../../parts/format"
+import { AddressLink } from "../../parts/AddressLink/AddressLink"
 /**
  * The two exits from a deposit the relayer has not moved, behind one surface: finish the sweep
  * yourself (funds continue into the private balance, the deposit fee comes back) or recover
@@ -32,7 +34,6 @@ import {
   PrimaryGradientButton,
   Spinner,
   TextField,
-  TopNavIconButton,
 } from "@obsidion/web-ds"
 import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
@@ -52,10 +53,12 @@ import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSi
 import { heldDepositLine } from "@obsidion/wallet-features/deposit/processingCopy"
 import { PendingLimitsLink } from "../../limits/AboutLimitsSheet"
 import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
+import { useAssetUnits } from "@obsidion/wallet-features/flows/token/useAssetUnits"
+import { depositUnit } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { useSession } from "../../../session/session"
 import styles from "./DepositExitModal.module.css"
 import copy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
-import { fmt } from "../../../lib/fmt"
+import { fmt, fmtNodes } from "../../../lib/fmt"
 import {
   depositExits,
   openDepositExitFlow,
@@ -111,8 +114,10 @@ export function DepositExitModal({
 }) {
   const session = useSession()
   const { config, demo } = session.page
-  const { l1TxUrl } = l1Links({ config, demo })
+  const { l1TxUrl, l1AddressUrl } = l1Links({ config, demo })
   const depositTokens = useDepositTokens(session)
+  const rowDecimals = settlementDecimals(depositTokens, record.tokenAddress)
+  const unit = depositUnit(useAssetUnits(session), record)
   const settled = settlementSymbol(depositTokens, record.tokenAddress, record.tokenSymbol)
   const txAmountCap = useRowTxAmountCap(
     session,
@@ -221,21 +226,11 @@ export function DepositExitModal({
 
   return (
     <Modal variant="bare" label={copy.label} onClose={phase === "working" ? undefined : onClose}>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          marginBottom: 12,
-        }}
-      >
-        <span className="zkm-type-title-sm" style={{ color: "var(--text-primary)" }}>
-          {title}
-        </span>
-        {phase !== "working" && (
-          <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
-        )}
-      </div>
+      <SheetHeader
+        title={title}
+        onClose={phase === "working" ? undefined : onClose}
+        closeLabel={copy.close}
+      />
 
       {phase === "form" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -274,12 +269,12 @@ export function DepositExitModal({
               ? copy.registrationQuote
               : reason === "unsweepable"
               ? unsweepableCopy(record, {
-                  amounts: depositAmounts(
-                    record,
-                    settlementDecimals(depositTokens, record.tokenAddress),
-                  ),
+                  amounts: depositAmounts(record, rowDecimals),
                   nativeEth: isNativeEth(record.tokenAddress),
                   txAmountCap,
+                  ...(unit && rowDecimals !== undefined
+                    ? { asset: { unit, decimals: rowDecimals } }
+                    : {}),
                 })
               : stranded
               ? copy.stranded
@@ -375,11 +370,13 @@ export function DepositExitModal({
             )}
             <ConfirmationSheetDetailRow
               label={copy.rows.address}
-              value={shortL1Addr(record.sipaAddress)}
+              value={
+                <AddressLink address={record.sipaAddress} url={l1AddressUrl(record.sipaAddress)} />
+              }
             />
             <ConfirmationSheetDetailRow
               label={paidLabel}
-              value={target ? shortL1Addr(target) : "—"}
+              value={target ? <AddressLink address={target} url={l1AddressUrl(target)} /> : "--"}
             />
             <ConfirmationSheetDetailRow
               label={copy.rows.network}
@@ -506,9 +503,13 @@ export function DepositExitModal({
                 ? registration
                   ? fmt(copy.done.registration, { amount })
                   : fmt(copy.done.sweep, { amount })
-                : fmt(copy.done.recovered, {
+                : fmtNodes(copy.done.recovered, {
                     amount,
-                    target: target ? shortL1Addr(target) : copy.done.yourWallet,
+                    target: target ? (
+                      <AddressLink address={target} url={l1AddressUrl(target)} />
+                    ) : (
+                      copy.done.yourWallet
+                    ),
                   })}
             </p>
           </div>

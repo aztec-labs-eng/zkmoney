@@ -1,6 +1,6 @@
 /* A resolved address rated High, or the ether.fi address: the field turns green. */
 .resolved {
-  box-shadow: inset 0 0 0 1px var(--accent-green);
+  --field-state-edge: var(--accent-green);
 }
 .address {
   flex: 1;
@@ -32,14 +32,14 @@
   --level: var(--accent-green-rgb);
 }
 .privacy[data-level="Medium"] {
-  --level: var(--ww-privacy-weak-rgb);
+  --level: var(--privacy-weak-rgb);
 }
 .privacy[data-level="Low"],
 .privacy[data-level="blocked"] {
   --level: var(--accent-pink-rgb);
 }
 .privacy[data-level="error"] {
-  --level: var(--ww-privacy-weak-rgb);
+  --level: var(--privacy-weak-rgb);
 }
 .privacyHead {
   display: flex;
@@ -58,9 +58,9 @@
   width: 18px;
   height: 18px;
 }
-/* Under the head's text. */
+/* Under the head's text: past the icon's box and the head's gap. */
 .privacyRetry.privacyRetry {
-  padding-left: 16px;
+  padding-left: 24px;
 }
 .privacy p {
   margin: 0;

@@ -66,6 +66,7 @@ export class ApprovalGate {
   /** Checked immediately before a prompt opens. */
   check() {
     this.signal?.throwIfAborted()
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
     if (!this.prompts) throw new ApprovalNeededError()
   }
 }
@@ -89,12 +90,14 @@ export function savedChallengeSigner<C extends Hex | Uint8Array, T>(
     )}`
     const saved = await storage.getItem(key)
     if (saved) {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
       if (gate?.stopAfterApproval) throw new ApprovalSavedError()
       return codec.decode(saved)
     }
     gate?.check()
     const signed = await sign(challenge, { signal: gate?.signal })
     await storage.setItem(key, codec.encode(signed))
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
     if (gate?.stopAfterApproval) throw new ApprovalSavedError()
     return signed
   }

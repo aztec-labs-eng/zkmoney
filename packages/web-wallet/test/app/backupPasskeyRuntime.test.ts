@@ -2,7 +2,7 @@
 import { WalletError } from "@obsidion/core/errors"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { WITHDRAWAL_FEES, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   deriveBootstrapKey,
   fixed,
@@ -133,12 +133,14 @@ const OWNER = `0x${"ab".repeat(20)}` as Address
 const READS = fakeReads({
   feeTokenBridgeTuple: async () => ({
     plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
+    stablecoinWithdrawalExecutor: `0x${"e7".repeat(20)}`,
     l2Token: `0x${"2a".repeat(32)}`,
     portal: `0x${"b0".repeat(20)}`,
     token: L1_DAI,
   }),
   tokenMetadata: async (token: string) =>
     token === L1_DAI ? { symbol: "DAI", decimals: 18 } : undefined,
+  multiStepExecutor: async () => undefined,
   // The funding's executor charges nothing.
   withdrawalExecutorAt: async () => ({
     kind: "plain",
@@ -789,7 +791,6 @@ describe("the funding", () => {
       token: addr(0xd4),
       portal: addr(0x90),
       operationExecutor: addr(0x0e),
-      depositSubsidy: addr(0xd5),
       metadataRegistry: addr(0x3e),
       namePortal: addr(0x4e),
     }
@@ -867,6 +868,36 @@ describe("the funding", () => {
     })
     // The sponsor's bookkeeping runs once the burn mined.
     expect(owed).toHaveBeenCalledTimes(1)
+  })
+
+  it("pays the deposit address through the deployment's MultiStepExecutor", async () => {
+    const executor = { id: "fea-multistep-v6", address: `0x${"e0".repeat(20)}`, adapters: {} }
+    const tuple = await READS.feeTokenBridgeTuple.read()
+    Object.assign(
+      openSession({ auth: fakeAuth(), sponsors }).page.chain,
+      fakeReads({
+        feeTokenBridgeTuple: async () => ({
+          ...tuple,
+          bridgeKey: "dai",
+          feeJar: `0x${"6a".repeat(20)}`,
+        }),
+        multiStepExecutor: async () => executor,
+      }),
+    )
+    const { deps, store } = await fundDeps(PLAN)
+    await deps.fund((await store.get(RECORD_OWNER))!, entry, vi.fn())
+    const [to, , , options] = burnCall()
+    expect(to.toString()).toBe(SIPA)
+    expect(options.withdrawal).toMatchObject({
+      executorPayout: { deployment: { executor }, fee: WITHDRAWAL_FEES.dai },
+    })
+    const record = (await persisted())!
+    expect(record).toMatchObject({
+      recipient: SIPA,
+      withdrawalFee: WITHDRAWAL_FEES.dai.toString(),
+      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+    })
+    expect(record.deployment?.executor?.toLowerCase()).toBe(executor.address)
   })
 
   it("burns no tip for a plan without one, and persists no field for it", async () => {

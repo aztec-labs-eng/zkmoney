@@ -8,7 +8,7 @@ import { concat, keccak256, toHex, type Address, type Hex, type PublicClient } f
 import { computeStealthRecipientHash } from "../../oxide/token/contentHash.js"
 import type { MetadataDestination } from "./metadataMigration.js"
 import {
-  assertSubsidySweepsSipa,
+  assertFactoryDeploysSipa,
   buildSipaSweepBroadcasts,
   OxideSipaIntent,
   sipaFactoryOf,
@@ -35,9 +35,17 @@ export interface MigrationDestinationContext {
  * A coordinate the plan persists. Its nonce sits between the resolver's, which count up from 0, and
  * self-resolution's, which count down from `MAX_NONCE - 1`, so it never shares a deposit address's secret.
  */
-export function migrationSipaCoordinates(now = Date.now()): { day: number; nonce: number } {
-  const [word] = crypto.getRandomValues(new Uint32Array(1))
-  return { day: Math.floor(now / 86_400_000), nonce: MAX_NONCE / 4 + (word! % (MAX_NONCE / 2)) }
+export function migrationSipaCoordinates(
+  now = Date.now(),
+  reserved: { day: number; nonce: number }[] = [],
+): { day: number; nonce: number } {
+  const day = Math.floor(now / 86_400_000)
+  let nonce: number
+  do {
+    const [word] = crypto.getRandomValues(new Uint32Array(1))
+    nonce = MAX_NONCE / 4 + (word! % (MAX_NONCE / 2))
+  } while (reserved.some((c) => c.day === day && c.nonce === nonce))
+  return { day, nonce }
 }
 
 /** The ordinary DepositSIPA at `(day, nonce)` on the destination. */
@@ -137,18 +145,11 @@ export async function migrationDepositCalls(
   if ("recoveryAddress" in sipaArgs) {
     throw new Error("A migration deposit commits to the account's recovery commitment")
   }
-  // The source withdraws the destination's own asset, so the SIPA is only ever funded with that token.
-  const route = {
-    token: c.destination.token,
-    portal: c.destination.portal,
-    depositSubsidy: c.destination.depositSubsidy,
-  }
+  const sipaFactory = sipaFactoryOf(c.destination.generation, OxideSipaIntent.Deposit)
   const deployed = await isContractDeployed(c.client, sipa)
   if (!deployed) {
-    await assertSubsidySweepsSipa(c.client, {
-      routes: [route],
-      sipaFactory: sipaFactoryOf(c.destination.generation, OxideSipaIntent.Deposit),
-      intent: OxideSipaIntent.Deposit,
+    await assertFactoryDeploysSipa(c.client, {
+      sipaFactory,
       deployArgs: sipaArgs,
       intentData: intent.intentData,
       sipa,
@@ -161,14 +162,14 @@ export async function migrationDepositCalls(
     intentHash: intent.intentHash,
     sipa,
     deployed,
-    sipaFactory: sipaFactoryOf(c.destination.generation, OxideSipaIntent.Deposit),
-    intent: OxideSipaIntent.Deposit,
+    sipaFactory,
     deployArgs: sipaArgs,
     intentData: intent.intentData,
     proofs: intent.proofs,
     operationExecutor: c.destination.operationExecutor,
     chainId: c.destination.chainId,
-    routes: [route],
+    // The source withdraws the destination's own asset, so the SIPA is only ever funded with that token.
+    tokens: [c.destination.token],
   })
   return (await Promise.all(interactions.map((call) => call.request()))).flatMap(
     (payload) => payload.calls,

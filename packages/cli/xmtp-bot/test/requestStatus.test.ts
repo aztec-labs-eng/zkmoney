@@ -18,7 +18,8 @@ describe("request status", () => {
     await requests.add({
       id: "r1",
       contactTag: "alice",
-      amount: 1,
+      amountAtomic: "1000000",
+      tokenDecimals: 6,
       asset: "USD",
       direction: "incoming",
       status: "pending",

@@ -18,6 +18,7 @@ import {
   runFundingPreflight,
   PROCEED_READ_WAIT_MS,
 } from "../../../src/flows/deposit/fundingPreflight"
+import { NETWORK_MAX } from "../../fixtures/limits"
 
 const now = () => Date.now()
 const testQuery = () => queries({ pace: createPace(), visible: memoryStore(true).readonly, now })
@@ -45,7 +46,7 @@ const snapshot = (availableAtomic: bigint, blockAgeS = 0): PortalCapacitySnapsho
   rateAtomicPerSecond: DAI,
   globalLimitAtomic: 50_000n * DAI,
   availableAtomic,
-  txAmountCapAtomic: 5166n * DAI,
+  txAmountCapAtomic: NETWORK_MAX,
 })
 const storeWith = (read: Read): PortalCapacityStore =>
   createPortalCapacityStore(KEY, {
@@ -164,10 +165,11 @@ describe("runFundingPreflight under proceed", () => {
   })
 
   it("stops an amount above the per-operation cap, even when the read after it fails", async () => {
+    const aboveCap = known(NETWORK_MAX / DAI + 1n)
     const overCap = { code: "deposit.capacityChanged", detail: "exceeds-operation-cap" }
-    expect(await refusal(proceed(available(50_000n * DAI), known(6_000n)))).toMatchObject(overCap)
+    expect(await refusal(proceed(available(50_000n * DAI), aboveCap))).toMatchObject(overCap)
     const { store, pending } = await answered(snapshot(50_000n * DAI))
-    const check = refusal(proceed(store, known(6_000n)))
+    const check = refusal(proceed(store, aboveCap))
     pending[1]!.reject(new Error("rpc down"))
     expect(await check).toMatchObject(overCap)
   })

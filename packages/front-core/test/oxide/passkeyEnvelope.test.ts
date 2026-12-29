@@ -124,14 +124,17 @@ describe("sealMasterKey / openMasterKey", () => {
   it("rejects a PRF or master key that is not 32 bytes before any crypto", async () => {
     const subtle = vi.spyOn(crypto.subtle, "importKey")
     await expect(seal({ masterKey: new Uint8Array(31) })).rejects.toThrow(
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
       /masterKey must be 32 bytes/,
     )
     await expect(seal({ prfOutput: new Uint8Array(33) })).rejects.toThrow(
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
       /prfOutput must be 32 bytes/,
     )
     const envelope = new Uint8Array(PASSKEY_ENVELOPE_BYTES)
     envelope[0] = PASSKEY_ENVELOPE_VERSION
     await expect(open(envelope, { prf: { first: new Uint8Array(16) } })).rejects.toThrow(
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
       /prf must be 32 bytes/,
     )
     expect(subtle).not.toHaveBeenCalled()

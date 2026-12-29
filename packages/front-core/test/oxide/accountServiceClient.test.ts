@@ -269,6 +269,7 @@ describe("AccountServiceClient HTTP", () => {
       .catch((e) => e)
     expect(err).toMatchObject({
       code: "accountService.refused",
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
       data: { status: "409", error: "name already registered" },
     })
   })
@@ -362,6 +363,7 @@ describe("AccountServiceClient HTTP", () => {
         blockNumber: 4,
         nullifier: `0x${"33".repeat(32)}`,
       }),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     ).rejects.toThrow(/no bootstrap subject/)
     expect(fetchMock).not.toHaveBeenCalled()
   })
@@ -491,6 +493,7 @@ describe("AccountServiceClient.claimedNames", () => {
 
   it("never retries a rejected request", async () => {
     fetchMock.mockRejectedValue(new TypeError("network down"))
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     await expect(client().claimedNames({ timeoutMs: 15_000 })).rejects.toThrow("network down")
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
@@ -592,6 +595,7 @@ describe("AccountServiceClient invites", () => {
       testMode: true,
       now: () => Date.now(),
     })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     await expect(unsigned.inviteStatus()).rejects.toThrow("needs a bootstrap provider")
     expect(fetchMock).not.toHaveBeenCalled()
   })

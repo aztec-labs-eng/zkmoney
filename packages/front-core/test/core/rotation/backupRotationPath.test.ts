@@ -13,7 +13,6 @@ import {
 } from "../../../src/core/rotation/backupRotationFlow"
 import { moveDeclined } from "../../../src/engine/backup/rotationTransition"
 import {
-  funding,
   OWNER,
   PLAN,
   rotationRecord,

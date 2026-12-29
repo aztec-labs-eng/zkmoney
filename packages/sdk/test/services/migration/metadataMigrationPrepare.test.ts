@@ -67,6 +67,24 @@ describe("preparing the registration run", () => {
 })
 
 describe("a funds-only run", () => {
+  it("prepares an empty source only when the journal says work remains", async () => {
+    const f = fundsOnly()
+    f.source.state.mockResolvedValue("empty")
+    const observeSubmitted = vi.fn<NonNullable<MetadataMigrationSource["observeSubmitted"]>>()
+    Object.assign(f.source, { observeSubmitted })
+
+    observeSubmitted.mockRejectedValueOnce(new Error("journal unavailable"))
+    await expect(f.service.prepare()).rejects.toThrow("journal unavailable")
+    observeSubmitted.mockResolvedValueOnce("unknown")
+    await expect(f.service.prepare()).rejects.toThrow("unsettled batch")
+    observeSubmitted.mockResolvedValueOnce("complete")
+    await f.service.prepare()
+    expect(f.prepareRemaining).not.toHaveBeenCalled()
+    observeSubmitted.mockResolvedValueOnce("replan")
+    await f.service.prepare()
+    expect(f.prepareRemaining).toHaveBeenCalledOnce()
+  })
+
   it("rejects a follower whose source is not frozen", async () => {
     const f = fundsOnly({ recoveryOnly: true })
     f.source.state.mockResolvedValue("empty")

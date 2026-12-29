@@ -8,7 +8,6 @@ import {
   peekTicketSignup,
   type Chain,
   type ChainSession,
-  type PageChainCore,
   type Query,
   type QueryState,
   type Session,
@@ -49,7 +48,7 @@ export type LinkStatuses = Query<[fragment: string], LinkStatus>
  * contracts.
  */
 export type LinkStatusSession = ChainSession & {
-  page: LinkPage & StashPage & { chain: Pick<PageChainCore, "resolveTag"> }
+  page: ViewLinkDeps["session"]["page"] & StashPage
 }
 
 /** What a read of the escrow note says that never changes: the amount, the window, the memo and sender, the funding tx. */

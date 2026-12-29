@@ -35,7 +35,6 @@ export function newOutgoingRequest(
     // A field: the fulfilling send carries it in the on-chain `Transfer.meta`.
     id: Fr.random().toString(),
     contactTag,
-    amount: Number(amountText),
     asset: WALLET_TOKEN_SYMBOL,
     direction: "outgoing",
     status: "pending",
@@ -71,9 +70,7 @@ export async function announceOutgoingRequest(
           recipientXmtpAddress: xmtpAddress,
           requestId: request.id,
           requesterTag: deps.requesterTag,
-          amountAtomic:
-            request.amountAtomic ??
-            BigInt(Math.round(request.amount * 10 ** deps.token.decimals)).toString(),
+          amountAtomic: request.amountAtomic,
           token: deps.token,
           networkId: deps.networkId,
           note: request.note,

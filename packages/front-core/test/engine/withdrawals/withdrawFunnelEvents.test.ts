@@ -20,7 +20,7 @@ describe("withdrawTransitions", () => {
   it("reports finalization-ready once, with the confirm→ready duration", () => {
     const first = withdrawTransitions([record({})], {})
     expect(first.events).toEqual([
-      { event: "withdraw_finalization_ready", props: { since_confirm_ms: 60_000 } },
+      { event: "withdraw_finalization_ready", props: { since_confirm_ms: 60_000, asset: "main" } },
     ])
     const second = withdrawTransitions([record({})], first.next)
     expect(second.events).toEqual([])
@@ -31,9 +31,25 @@ describe("withdrawTransitions", () => {
     const done = record({ phase: "done", endTime: 3_661_000 })
     const { events, next } = withdrawTransitions([done], reported)
     expect(events).toEqual([
-      { event: "withdraw_finalized", props: { l1_wait_ms: 3_600_000, total_ms: 3_660_000 } },
+      {
+        event: "withdraw_finalized",
+        props: { l1_wait_ms: 3_600_000, total_ms: 3_660_000, asset: "main" },
+      },
     ])
     expect(withdrawTransitions([done], next).events).toEqual([])
+  })
+
+  it("reports a withdrawal paid out as unwrapped ether under the eth asset", () => {
+    const unwrap = {
+      executor: "0x00000000000000000000000000000000000000e7",
+      nonce: "0x01",
+    } as const
+    const done = record({ phase: "done", endTime: 3_661_000, executorUnwrap: unwrap })
+    const { events } = withdrawTransitions([done], {})
+    expect(events.map((e) => [e.event, e.props.asset])).toEqual([
+      ["withdraw_finalization_ready", "eth"],
+      ["withdraw_finalized", "eth"],
+    ])
   })
 
   it("a swap record counts as finalized at its release, and not again when the swap lands", () => {
@@ -79,8 +95,14 @@ describe("withdrawTransitions", () => {
       {},
     )
     expect(events).toEqual([
-      { event: "withdraw_finalization_ready", props: { since_confirm_ms: undefined } },
-      { event: "withdraw_finalized", props: { l1_wait_ms: undefined, total_ms: undefined } },
+      {
+        event: "withdraw_finalization_ready",
+        props: { since_confirm_ms: undefined, asset: "main" },
+      },
+      {
+        event: "withdraw_finalized",
+        props: { l1_wait_ms: undefined, total_ms: undefined, asset: "main" },
+      },
     ])
   })
 })

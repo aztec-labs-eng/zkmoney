@@ -44,7 +44,8 @@ const { openTestSession } = await import("../../support/session")
 let CODE = {
   requestId: "0x0a1b",
   url: "https://wallet.zk.money/pay/someone#oWFhAQ",
-  amount: 0,
+  amountAtomic: "0",
+  tokenDecimals: 18,
   expiresAt: 0,
 }
 let requests = 0

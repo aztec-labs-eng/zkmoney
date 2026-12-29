@@ -4,7 +4,7 @@ const copy = {
   claimFailed: "Claim failed",
   claiming: "Claiming",
   registering: "Registering @{tag}",
-  sweeping: "Waiting for the network to sweep the deposit",
+  sweeping: "Adding your deposit",
   checkRegistration: "Check registration",
   tryAgain: "Try again",
   windowUnread: "Couldn't check when this link can be claimed.",

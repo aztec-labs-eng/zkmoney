@@ -1,4 +1,5 @@
 import type { Response } from "express"
+import { safeErrorDetail } from "@obsidion/service-runtime/logging"
 
 /** Carries an HTTP status (plus optional machine-readable details) through service-layer throws. */
 export class HttpError extends Error {
@@ -26,7 +27,7 @@ export function respondHttpError(res: Response, err: unknown, label: string): vo
     }
     res.status(err.status).json({ error: err.message, ...err.options.details })
   } else {
-    console.error(`[${label}] error:`, err)
+    console.error(`[${label}] error:`, safeErrorDetail(err))
     res.status(500).json({ error: "internal error" })
   }
 }

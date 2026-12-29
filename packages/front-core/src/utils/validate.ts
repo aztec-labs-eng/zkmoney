@@ -53,7 +53,7 @@ export const addContactSchema = z
     tag: z.string().optional(),
     // Root-level L2 provenance (distinct from l1Wallet.provenance). Parity with
     // engine/contacts/contacts ContactProvenance; the QR-handshake write path uses
-    // addOrMergeContact directly, but keep the schema in sync.
+    // mergeContact directly, but keep the schema in sync.
     provenance: z.enum(["qr-scan"]).optional(),
     avatar: z
       .object({

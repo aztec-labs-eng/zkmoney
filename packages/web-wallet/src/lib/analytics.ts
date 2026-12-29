@@ -47,6 +47,9 @@ export type AnalyticsEvent =
   | "request_opened"
   | "request_paid"
   | "request_declined"
+  // ── Split bills ── `split_created` on the requester's device once a split is saved. Its shares
+  // report through the request events above, with `split`.
+  | "split_created"
   // ── Proving outcomes ── `proving_cancelled` = an accepted user cancellation or leaving an
   // unfinished attempt before handoff; `proving_abandoned` = page teardown during that attempt.
   // Normal background handoffs, completion, and failures end tracking without either event.
@@ -69,6 +72,9 @@ export type AnalyticsEvent =
   | "withdrawal_self_finalized"
   | "withdrawal_swap_executed"
   | "withdrawal_swap_recovered"
+  // ── Savings (wallet-features flows/savings/moveReports.ts) ── One per move into or out of
+  // Savings this device made, once it landed: its `direction` and `vault`, never an amount.
+  | "savings_move_completed"
   // ── SIPA deposit funnel (ULT-502) ── `deposit_address_shown` fires when an address becomes
   // visible (`pooled` separates a landed pool entry from an address still publishing); the resolve
   // pair times the address's resolve and the publish pair the sponsored broadcast behind it. Stage
@@ -88,6 +94,12 @@ export type AnalyticsEvent =
   | "deposit_swept"
   | "deposit_self_swept"
   | "deposit_recovered"
+  // ── Investments ── The screen and an investing asset's page, each once per mount, and each coin
+  // picked in Add money: its `coin`, its `network` and the `asset` it lands in. The deposit and
+  // withdraw events above carry `asset` too: `main`, or the investing asset's profile id.
+  | "invest_opened"
+  | "invest_asset_opened"
+  | "deposit_coin_picked"
   // The registration terms the user accepted, and whether they chose to pay the deposit.
   | "registration_terms_accepted"
   // ── Find my passkey by tag ── The L1 read found the tag's credential (`more_keys`: the account
@@ -127,6 +139,15 @@ export type AnalyticsEvent =
   | "migration_step_failed"
   | "migration_resumed"
   | "migration_completed"
+  // ── 2026 Wrapped (ui/wrapped) ── The Accounts pill shown (once per page load), Watch video and
+  // Dismiss; how far the video played (`depth`), Share on X, and a failed load (`attempt`). The
+  // post's URL is never sent.
+  | "wrapped_shown"
+  | "wrapped_opened"
+  | "wrapped_watched"
+  | "wrapped_shared"
+  | "wrapped_dismissed"
+  | "wrapped_failed"
 
 /**
  * The onboarding stream (internal-docs/analytics/signup-funnel-events.md): sent on the signup platform
@@ -155,6 +176,9 @@ export type OnboardingEvent =
   | "name_sheet_opened"
   | "name_route_chosen"
   | "onboarding_handle_checked"
+  // A past-user check's end: its `outcome`, and whether it earned a paylink that can still be
+  // claimed (`link`).
+  | "past_user_check"
   // The account is saved, at the claim; `route` is how its tag was got.
   | "onboarding_account_created"
   // `tag_claimed` means CONFIRMED on the Registry. A submitted op fires it from the detection tick
@@ -203,8 +227,7 @@ export const appVersion = (import.meta.env.VITE_APP_VERSION as string | undefine
  * wallet count) are spelled out under the Settings toggle and on the docs privacy page. Paylink events
  * carry amount ranges and a hashed link identifier, so no copy may promise that amounts are never sent.
  */
-export const ANALYTICS_CONSENT_COPY =
-  "Help us to improve this product by sharing anonymous usage data."
+export const ANALYTICS_CONSENT_COPY = "Help us improve zk.money by sharing usage data."
 
 /** Coarse breakpoint bucket stamped on every event — mobile/tablet/desktop split, nothing finer. */
 export function viewportBucket(): "sm" | "md" | "lg" {
@@ -222,6 +245,7 @@ export const ATTRIBUTED_EVENTS: ReadonlySet<OnboardingEvent> = new Set<Onboardin
   "onboarding_create_attempted",
   "onboarding_failed",
   "onboarding_account_created",
+  "past_user_check",
   "onboarding_completed",
   "wallet_entered",
   "login_opened",

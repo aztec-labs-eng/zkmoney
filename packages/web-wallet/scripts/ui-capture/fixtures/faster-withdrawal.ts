@@ -5,5 +5,7 @@ export * from "@obsidion/wallet-features/flows/withdraw/useFasterWithdrawal"
 export const useFasterWithdrawal: typeof actual.useFasterWithdrawal = (session, opts) => {
   const fixture = fixtureState() !== null
   const live = actual.useFasterWithdrawal(session, fixture ? { ...opts, active: false } : opts)
-  return fixture && opts.active ? { offer: OFFER, current: true, loading: false } : live
+  // The standard ETA rides beside the offer, as a live quote's does.
+  const eta = { standardSeconds: OFFER.standardEtaSeconds }
+  return fixture && opts.active ? { offer: OFFER, eta, current: true, loading: false } : live
 }
