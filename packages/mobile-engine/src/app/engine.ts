@@ -1744,8 +1744,9 @@ export function createEngine(deps: EngineDeps): Engine {
       // background time until its Operation holds the transaction's hash, or it ends before that.
       if (params.action === "create") {
         const signal = splitSignal(held)
-        void deps.lifecycle
-          .backgroundWork("createSplit", async () => {
+        void bestEffort(
+          "unknown",
+          deps.lifecycle.backgroundWork("createSplit", async () => {
             const [settled] = await Promise.allSettled([run])
             if (settled.status === "rejected" || signal.aborted) return
             await until(
@@ -1755,9 +1756,9 @@ export function createEngine(deps: EngineDeps): Engine {
                   (r) => r.flow === "split" && r.startedAt >= startedAt && r.state === "local",
                 ) || undefined,
               signal,
-            ).catch(() => undefined)
-          })
-          .catch(() => undefined)
+            )
+          }),
+        )
       }
       return run
     },
