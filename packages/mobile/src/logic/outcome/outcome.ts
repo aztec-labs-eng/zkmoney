@@ -42,12 +42,14 @@ export interface Outcome {
 }
 
 /**
- * Where Try again takes a failed payment: the pay sheet to the same payee, the move sheet, with the
- * figure that was typed when it is known, or the claim sheet on the same paylink.
+ * Where Try again takes a failed payment: the pay sheet to the same payee, the move sheet, or the
+ * withdraw sheet of the investing asset `symbol` names, with the figure that was typed when it is
+ * known, or the claim sheet on the same paylink.
  */
 export type Retry =
   | NonNullable<ReturnType<typeof retryOf>>
   | { kind: "move"; direction: "in" | "out"; amount?: string; vault?: string }
+  | { kind: "investWithdraw"; symbol: string; address: string; amount: string }
   | { kind: "claim" }
 
 /** An outcome sheet: with its payment's failure while the page holds it, and where Try again goes. */
@@ -118,8 +120,8 @@ const linkOutcome = (link: Unmoved): Outcome => ({
   },
 })
 
-/** A withdrawal's outcome, from its row or the pay sheet. */
-const withdrawalOutcome = (withdrawal: Unmoved & { to: string }): Outcome => ({
+/** A withdrawal's outcome, from its row or the pay sheet. `invested` for one from Investments. */
+const withdrawalOutcome = (withdrawal: Unmoved & { to: string; invested?: boolean }): Outcome => ({
   icon: "bank",
   title: copy.withdrawal.title,
   ...at(withdrawal.when),
@@ -127,7 +129,9 @@ const withdrawalOutcome = (withdrawal: Unmoved & { to: string }): Outcome => ({
   facts: [[copy.facts.to, withdrawal.to]],
   tile: {
     title: copy.withdrawal.tile,
-    body: fill(copy.withdrawal[withdrawal.unsent], { amount: withdrawal.amount }),
+    body: fill((withdrawal.invested ? copy.investWithdrawal : copy.withdrawal)[withdrawal.unsent], {
+      amount: withdrawal.amount,
+    }),
   },
 })
 
@@ -155,7 +159,14 @@ export function itemOutcome(
         : undefined
     case "withdrawal":
       return item.unsent
-        ? withdrawalOutcome({ amount, struck, unsent: item.unsent, when, to: item.title })
+        ? withdrawalOutcome({
+            amount,
+            struck,
+            unsent: item.unsent,
+            when,
+            to: item.title,
+            invested: !!item.invest,
+          })
         : undefined
     case "savingsMove": {
       if (item.state !== "failed" || item.move === "switch") return undefined
@@ -199,7 +210,8 @@ function paidOutcome(
 /**
  * The outcome of a failed payment Wallet carries, which its tile opens, and a send's row on Wallet
  * before Activity lists it: a send, a paylink, a withdrawal or a claim. A failed payment's money
- * never left. None for a move, whose outcome needs its row. A withdrawal names a saved wallet.
+ * never left. None for a move or a withdrawal from Investments, whose outcome needs its row. A
+ * withdrawal names a saved wallet.
  */
 export function paymentOutcome(
   payment: EnginePayment,
@@ -230,7 +242,8 @@ export const droppedOutcome = (
 /**
  * The outcome of the payment the pay sheet confirmed, which went and didn't go through before Wallet
  * carried it: the sheet becomes it, Paper's M1.2 and M3.1. `payee` is whom a send or a withdrawal
- * pays, as the sheet names it. None for a request link or a move, whose sheets aren't the pay sheet.
+ * pays, as the sheet names it. None for a request link, a move or a withdrawal from Investments,
+ * whose sheets aren't the pay sheet.
  */
 export function confirmedOutcome(
   { request, confirmedAt }: Pick<Send, "request" | "confirmedAt">,
@@ -331,6 +344,8 @@ export function outcomeRetry(
     case "paylink":
       return item.created ? { kind: "link", amount: dollarsOf(figure(item)) } : undefined
     case "withdrawal":
+      // Its figure is the asset's units, which the pay sheet would send as dollars.
+      if (item.invest) return { kind: "investWithdraw", address: item.address, ...item.invest }
       return item.network
         ? undefined
         : { kind: "address", address: item.address, amount: dollarsOf(figure(item)), gas: "0" }

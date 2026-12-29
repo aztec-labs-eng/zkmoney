@@ -17,6 +17,7 @@ import {
   notificationText,
   type ClaimSources,
 } from "@obsidion/wallet-features/flows/notifications/notificationText"
+import type { AssetUnits } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { operationIdOf } from "@obsidion/wallet-features/operations/operationEntries"
 import type {
   EngineNotifications,
@@ -81,9 +82,15 @@ function addWords(
  * An entry's words, as the web's bell says them. A deposit or a withdrawal on its way leads with its
  * figure, which here takes the sign of the way its money moves the balance, as every figure the app
  * shows on its own does (Théo, 2026-12-04). A key's add names the key it adds. A Savings move and an
- * upgrade keep the web's words. `claims` names who says they paid a split's share, and how.
+ * upgrade keep the web's words. An investing asset's deposit or withdrawal reads in the asset's
+ * `units`, and `claims` names who says they paid a split's share, and how.
  */
-function wordsOf(entry: NotificationEntry, keys?: AddedKeys, claims?: ClaimSources) {
+function wordsOf(
+  entry: NotificationEntry,
+  keys?: AddedKeys,
+  claims?: ClaimSources,
+  units?: AssetUnits,
+) {
   const { about } = entry
   // The page bridges no chain in, so no entry names an origin chain. The claims' contacts would name
   // every entry's payer, so only a claim gets them.
@@ -91,6 +98,7 @@ function wordsOf(entry: NotificationEntry, keys?: AddedKeys, claims?: ClaimSourc
     entry,
     undefined,
     about.kind === "claimedPaid" ? claims : undefined,
+    units,
   )
   if (about.kind === "backupAdd") return addWords(about, addedKey(entry, about, keys), words)
   if (about.kind !== "bridgeLive" || about.migration) return words
@@ -146,18 +154,19 @@ function opensOf(target: NotificationEntry["target"]): NotificationOpens | undef
 }
 
 /**
- * An entry as the app lists it. `keys` name the key each add puts on the account, and `claims` who
- * says they paid a split's share.
+ * An entry as the app lists it. `keys` name the key each add puts on the account, `claims` who
+ * says they paid a split's share, and `units` the investing assets' symbols.
  */
 export function notificationItem(
   entry: NotificationEntry,
   keys?: AddedKeys,
   claims?: ClaimSources,
+  units?: AssetUnits,
 ): NotificationItem {
   const opens = opensOf(entry.target)
   return {
     id: entry.id,
-    ...wordsOf(entry, keys, claims),
+    ...wordsOf(entry, keys, claims, units),
     ts: entry.timestampMs,
     severity: entry.severity,
     icon: entry.icon,
@@ -169,15 +178,16 @@ export function notificationItem(
 
 /**
  * `asks`: the open requests the account's contacts sent it, newest first. `asked`: the ids of every
- * open request sent to it, once read. `adds`: the attempts whose records name this phone's key, and
- * whether the account lists that key. `claims`: what words a payer's claim on a split's share, in a
- * page that opens splits.
+ * open request sent to it, once read. `units`: the investing assets' symbols. `adds`: the attempts
+ * whose records name this phone's key, and whether the account lists that key. `claims`: what
+ * words a payer's claim on a split's share, in a page that opens splits.
  */
 export function openNotifications(
   session: Pick<Session, "bell" | "notifications" | "operations" | "db">,
   clock: Pick<Page, "now" | "seconds">,
   asks: ReadonlyStore<readonly ContactAsk[]>,
   asked: ReadonlyStore<readonly string[] | undefined>,
+  units: ReadonlyStore<AssetUnits | undefined>,
   adds?: { attempts: ReadonlyStore<readonly string[]>; phoneKeyListed: boolean },
   claims?: ReadonlyStore<ClaimSources>,
 ): AccountNotifications {
@@ -208,12 +218,15 @@ export function openNotifications(
       session.bell,
       requests.list,
       phoneKeyAdds.attempts,
+      units,
       claims ?? memoryStore<ClaimSources | undefined>(undefined).readonly,
     ] as const,
-    (bell, requests, phoneKeyAttempts, claimed): EngineNotifications => ({
+    (bell, requests, phoneKeyAttempts, assetUnits, claimed): EngineNotifications => ({
       items: selectBellList(bell)
         .entries.filter((entry) => listedInBell(entry, !!claims))
-        .map((entry) => notificationItem(entry, { phoneKeyAttempts, phoneKeyListed }, claimed)),
+        .map((entry) =>
+          notificationItem(entry, { phoneKeyAttempts, phoneKeyListed }, claimed, assetUnits),
+        ),
       requests,
     }),
     (a, b) => JSON.stringify(a) === JSON.stringify(b),
