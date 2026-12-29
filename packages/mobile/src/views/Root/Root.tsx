@@ -950,6 +950,7 @@ export function Root({
     closeSheet(pageSheet)
     open("invest")
   }
+  const sendRetry = sendOutcome?.retry
   /** iOS or Android ended the app's background time while the payment ran. */
   const paused = !!state?.busy?.interrupted
   // The sheet follows its item as the page updates it.
@@ -1100,9 +1101,10 @@ export function Root({
     ) : sendOutcome ? (
       <OutcomeSheet
         key={opens}
-        shown={sendOutcome}
+        outcome={sendOutcome.outcome}
+        failure={sendOutcome.failure}
         reports={engine.reports}
-        onRetry={retry}
+        onRetry={sendRetry && (() => retry(sendRetry))}
         onClose={() => closeSheet(pageSheet)}
       />
     ) : opened ? (
