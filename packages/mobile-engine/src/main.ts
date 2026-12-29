@@ -38,7 +38,7 @@ async function openPage() {
   const pace = createPace()
   // The app says when it leaves the foreground: iOS suspends the web view with it.
   const lifecycle = createLifecycle(pace, nativeHold(window))
-  const { visible } = lifecycle
+  const { visible, backgroundWork } = lifecycle
   const now = Date.now
   // The account's signer and the app's prover each end one of a payment's steps.
   const payment = createPaymentStage(now)
@@ -65,6 +65,7 @@ async function openPage() {
           now,
           pace,
           visible,
+          backgroundWork,
           rpId: __PASSKEY_RP_ID__,
           sign: nativeSign(window),
           phoneKey,

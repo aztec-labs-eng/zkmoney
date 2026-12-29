@@ -435,20 +435,48 @@ test("an Invest withdrawal's ETH figure never shows or spends as dollars", () =>
   assert.deepEqual(spendable(balance, at("proving", {}, ran)), balance)
 })
 
-test("Wallet's red and amber tiles leave an Invest withdrawal to its sheet and its row", () => {
+test("Wallet's tiles show an Invest withdrawal that failed or waits unconfirmed, in ETH as its row", () => {
   const ran = { kind: "investWithdraw", amount: "0.05", address: HASH, operationId: "op-w" }
-  const row = { ...transfer, kind: "withdrawal", operationId: "op-w", pending: true }
-  const pending = { items: [row as ActivityItem], complete: true }
-  const closed = { during: "proving", failure: { code: "tx.interrupted" } }
-  const cases: [what: string, payment: EnginePayment][] = [
-    ["failed as it proved", failed("proving", ran)],
-    ["failed after the node had it", failed("sent", ran)],
-    ["zk.money closed on it", at("failed", closed, ran)],
-    ["unconfirmed", at("settled", { txHash: HASH, inBlock: false }, ran)],
+  const row = (more: object) => ({
+    items: [
+      {
+        ...transfer,
+        kind: "withdrawal",
+        operationId: "op-w",
+        amount: "-0.05 ETH",
+        address: HASH,
+        ...more,
+      } as ActivityItem,
+    ],
+    complete: true,
+  })
+  const pending = row({ pending: true, state: "pending" })
+  const unsent = row({ state: "failed", unsent: "failed" })
+  const closed = row({ state: "failed", unsent: "closed" })
+  const landed = row({ state: "success" })
+  const interrupted = { during: "proving", failure: { code: "tx.interrupted" } }
+  const stalled = at("settled", { txHash: HASH, inBlock: false }, ran)
+  const eth = { amount: "0.05 ETH", address: HASH }
+  const cases: [string, EnginePayment, EngineActivity, ReturnType<typeof paymentNotice>][] = [
+    ["failed as it proved", failed("proving", ran), unsent, { ...eth, kind: "failed" }],
+    ["failed after the node had it", failed("sent", ran), unsent, { ...eth, kind: "failed" }],
+    [
+      "zk.money closed on it",
+      at("failed", interrupted, ran),
+      closed,
+      { ...eth, kind: "failed", closed: true },
+    ],
+    ["unconfirmed", stalled, pending, { ...eth, kind: "unconfirmed" }],
+    ["failed, and its row still pending", failed("sent", ran), pending, undefined],
+    ["unconfirmed, and its row done", stalled, landed, undefined],
+    ["in a block", at("settled", { txHash: HASH, inBlock: true }, ran), pending, undefined],
+    ["proving, under its sheet", at("proving", {}, ran), pending, undefined],
+    ["just sent, as its sheet says", at("sent", { txHash: HASH }, ran), pending, undefined],
   ]
-  for (const [what, payment] of cases)
-    for (const activity of [NOTHING, pending])
-      assert.equal(paymentNotice(payment, activity, false, NOW), undefined, what)
+  for (const [what, payment, activity, notice] of cases) {
+    assert.deepEqual(paymentNotice(payment, activity, false, NOW), notice, what)
+    assert.equal(paymentNotice(payment, NOTHING, false, NOW), undefined, `${what}, not listed`)
+  }
 })
 
 test("the payment notice words a Savings move as a move, never as a paylink", () => {
