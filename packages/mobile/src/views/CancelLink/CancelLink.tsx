@@ -15,11 +15,18 @@ import {
 import { figure } from "../../logic/activity/activity"
 import { signed } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
-import { failureWords } from "../../logic/failure/failure"
+import { failureWords, paymentFailed } from "../../logic/failure/failure"
 import { fill, sentences } from "../../logic/fill/fill"
-import { cancelStep, type CancelAsked, type CancelStep } from "../../logic/links/cancelLink"
+import {
+  cancelStep,
+  outrunCancel,
+  type CancelAsked,
+  type CancelStep,
+} from "../../logic/links/cancelLink"
+import { cancelOutcome } from "../../logic/outcome/outcome"
 import { beatWords, type EnginePayment } from "../../logic/payment/payment"
 import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
+import { PaymentOutcome } from "../PaymentOutcome/PaymentOutcome"
 import { ReportAction } from "../ReportAction/ReportAction"
 import { copy } from "./CancelLink.copy"
 
@@ -43,7 +50,7 @@ export interface CancelRun {
 export function useCancelLink(engine: EngineClient, item: ActivityItem): CancelRun {
   const payment = useSyncExternalStore(engine.payment.subscribe, engine.payment.get)
   const [asked, setAsked] = useState<CancelAsked>()
-  const step = cancelStep(asked, payment)
+  const step = outrunCancel(cancelStep(asked, payment), item)
   const said = spoken(step, figure(item), payment)
   useEffect(() => {
     if (said) AccessibilityInfo.announceForAccessibility(said)
@@ -83,6 +90,16 @@ interface Props {
 export function CancelLink({ run, item, reports, onKeep, onClose }: Props) {
   const { step } = run
   const amount = figure(item)
+  if (step.kind === "failed" && cancelFailed(step.failure))
+    return (
+      <PaymentOutcome
+        outcome={cancelOutcome(item, Date.now())}
+        failure={step.failure}
+        reports={reports}
+        onRetry={run.cancel}
+        announce
+      />
+    )
   return (
     <>
       <SheetHead
@@ -110,6 +127,10 @@ const cancelFailureCopy = {
   byCode: { ...failureCopy.byCode, ...copy.failed.byCode },
 }
 
+/** Paper's M7.1: the paylink still stands. Already claimed and Too late to cancel keep their Notice. */
+const cancelFailed = (failure: EngineFailure) =>
+  !failure.linkCancel && paymentFailed(failure, cancelFailureCopy)
+
 /**
  * A failed cancel's words: why it moved nothing, or why it failed and that nothing moved, unless the
  * page went away before it replied.
@@ -135,7 +156,8 @@ function spoken(
       : undefined
   if (step.kind === "cancelled")
     return sentences(copy.cancelled.title, fill(copy.cancelled.body, { amount }))
-  if (step.kind === "failed") {
+  // The outcome's tile says its own.
+  if (step.kind === "failed" && !cancelFailed(step.failure)) {
     const { title, body } = failedWords(step.failure)
     return sentences(title, body)
   }
