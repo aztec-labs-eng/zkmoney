@@ -95,10 +95,12 @@ No mechanism detail on the overview. Link to it.
 
 ## Banned (LLM-isms)
 
-Words: seamless, seamlessly, robust, leverage, delve, empower, unlock, elevate, streamline, effortless, cutting-edge, game-changer, revolutionary, crucial, vital, essential, landscape, realm, journey, harness, peace of mind, ensure, it's worth noting.
+Words: seamless, seamlessly, robust, leverage, delve, empower, unlock, elevate, streamline, effortless, cutting-edge, game-changer, revolutionary, crucial, vital, essential, landscape, realm, journey, harness, peace of mind, ensure, it's worth noting, powered by, layer of security, walks you through, for more details.
 
 Constructions:
 
+- Things given needs or agency they don't have ("a tag needs $1", "each move pays an L1 fee"). Say what the person does or pays.
+- Pronouns with no clear subject ("Part of it pays…"). Name the thing instead.
 - "It's not X, it's Y" or "not just X, but Y"
 - "Whether you're X or Y"
 - Lists of three for rhythm ("fast, secure and private")
@@ -128,6 +130,11 @@ No contrast trope
 
 - Don't: "zk.money isn't just a wallet. It's a new way to think about privacy."
 - Do: "zk.money keeps payment amounts and participants private."
+
+Say who does what
+
+- Don't: "A random tag needs $1, and a tag you choose needs $5."
+- Do: "The deposit is $1 if you keep a random tag, or $5 if you choose your own. Part of the deposit pays the registration fee, and the rest becomes your opening balance."
 
 Precise claims
 
