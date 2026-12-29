@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { decodeFunctionData, pad } from 'viem';
+import { decodeFunctionData, getAbiItem, pad } from 'viem';
 
 import { RecoveryEscrowFactoryAbi } from './artifacts.js';
 import { encodeRecoveryEscrowRecover, predictRecoveryEscrow, recoveryEscrowDigest } from './recovery_escrow.js';
@@ -40,7 +40,7 @@ describe('recoveryEscrowDigest', () => {
 });
 
 describe('encodeRecoveryEscrowRecover', () => {
-  test('encodes recover with the arguments in the order of the ABI', () => {
+  test('gives each parameter of recover its value', () => {
     const recovery = {
       recoverySalt: pad('0x44'),
       account: '0x5555555555555555555555555555555555555555',
@@ -55,13 +55,7 @@ describe('encodeRecoveryEscrowRecover', () => {
     });
 
     expect(functionName).toBe('recover');
-    expect(args).toEqual([
-      recovery.recoverySalt,
-      recovery.account,
-      recovery.signature,
-      recovery.target,
-      recovery.token,
-      recovery.deadline,
-    ]);
+    const { inputs } = getAbiItem({ abi: RecoveryEscrowFactoryAbi, name: 'recover' });
+    expect(Object.fromEntries(inputs.map(({ name }, i) => [name.slice(1), args![i]]))).toEqual(recovery);
   });
 });

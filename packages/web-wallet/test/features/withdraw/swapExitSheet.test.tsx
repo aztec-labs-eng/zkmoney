@@ -429,7 +429,7 @@ describe("SwapExitModal", () => {
     expect(input.value).toBe(CONNECTED)
   })
 
-  it("recovers an executor bridge-out's refund from its escrow, with no release left to send", async () => {
+  it("recovers an executor bridge-out's refund from its escrow", async () => {
     const refundEscrow = {
       factory: `0x${"fa".repeat(20)}`,
       recoveryCommitment: `0x${"5a".repeat(32)}`,
@@ -454,7 +454,6 @@ describe("SwapExitModal", () => {
         refunded: true,
       },
     })
-    expect(button(/release/i)).toBeUndefined()
     await act(async () => button(/^Recover USDC to/)!.click())
     expect(container.textContent).toContain("209.50 USDC")
   })

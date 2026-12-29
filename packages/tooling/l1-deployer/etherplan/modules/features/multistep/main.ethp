@@ -51,13 +51,16 @@ resource "contract" "multiStepExecutor" {
   args = []
 }
 
-# Refunds
+# Refunds: the factory's constructor creates the RecoveryEscrow implementation with its first CREATE.
 
 resource "contract" "recoveryEscrowFactory" {
   artifact = "../../../../../../l1-contracts/solidity/out/RecoveryEscrowFactory.sol/RecoveryEscrowFactory.json"
   source = "src/periphery/RecoveryEscrowFactory.sol"
   name = "RecoveryEscrowFactory"
   salt = derive
+  code_hash = var.recoveryEscrowFactoryCodeHash
+  creation_proof_mode = "pinned_runtime"
+  created_code = [{ getter = "IMPLEMENTATION", create_nonce = 1, code_hash = var.recoveryEscrowFactoryImplementationCodeHash }]
   args = []
 }
 

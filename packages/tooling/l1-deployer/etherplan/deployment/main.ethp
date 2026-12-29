@@ -244,6 +244,8 @@ module "multistep" {
   source = "../modules/features/multistep"
   for_each = var.multistepFeatures
   mixer = each.value.mixer
+  recoveryEscrowFactoryCodeHash = each.value.recoveryEscrowFactoryCodeHash
+  recoveryEscrowFactoryImplementationCodeHash = each.value.recoveryEscrowFactoryImplementationCodeHash
   uniswapUniversalRouterAddress = each.value.uniswapUniversalRouterAddress
   uniswapUniversalRouterCodeHash = each.value.uniswapUniversalRouterCodeHash
   wethAddress = each.value.wethAddress
