@@ -1,8 +1,9 @@
 /**
  * Publishes a registration's deposit address on the `registration` rail, whose allowance pays both
  * of a sign-up's batches. The first subscribes against the NameClaim and posts the recovery entries
- * beside the `SIPA` event. Each batch asks a relayer to sweep the tokens the address holds: a
- * request cannot wait for funds, so none is made for a token it lacks.
+ * beside the `SIPA` event. Each batch asks a relayer to sweep one token the address holds, once that
+ * sweep runs on L1: the name registers once, so one sweep can land, and a request cannot wait for
+ * funds.
  *
  * A batch carries no account call and needs no signature. The fresh claim is cached here, because
  * the `NameClaimed` log the subscribe leg would read does not exist before registration. A ticket
@@ -14,8 +15,8 @@ import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { callSimulates } from "@obsidion/l1-contracts/l1_call.js"
 import {
-  MAX_SPONSORED_CALLS,
   RAIL_REGISTRATION,
   OxideSipaIntent,
   assertFactoryDeploysSipa,
@@ -24,17 +25,24 @@ import {
   buildSipaEvent,
   encodeRegistrationProofs,
   noticeboardPostInteractions,
+  planSipaSweeps,
   registrationGasLimit,
   sipaFactoryOf,
   type ContractService,
   type ObsidionAccount,
   type ObsidionWallet,
+  type SipaSweepParams,
 } from "@obsidion/sdk"
 import { composeWireNameHash } from "../../core/services/wireDomain"
 import type { RegistrationBroadcastPayload } from "../../oxide/oxideRegistration"
 import { getOxideToken } from "../../oxide/oxideTokenContract"
-import type { BroadcastRelay } from "../deposits/broadcastRelays"
-import type { BroadcastSentHook } from "../deposits/sipaBroadcasts"
+import { registrationRelaysOwed, type BroadcastRelay } from "../deposits/broadcastRelays"
+import {
+  BROADCAST_WAIT_MS,
+  broadcastDeferral,
+  type BroadcastDeferral,
+  type BroadcastSentHook,
+} from "../deposits/sipaBroadcasts"
 import { readSipaDeployed } from "../deposits/sipaSweep"
 import {
   requestSipaSweeps,
@@ -102,8 +110,9 @@ export function registrationPayloadDeadline(payload: RegistrationBroadcastPayloa
 }
 
 /**
- * The tokens a registration's address holds that no request of `relays` is awaited for. A
- * registration settles on the fee token's row, so its tokens need no payload to name.
+ * The tokens a registration's address holds, any one of which needs a sweep request: none while a
+ * request of `relays` can still run. A registration settles on the fee token's row, so its tokens
+ * need no payload to name.
  */
 export async function registrationSweepsOwed(
   page: {
@@ -119,7 +128,7 @@ export async function registrationSweepsOwed(
     .sipaDeploymentTable(requireTupleField(tuple, "forwardingTable"))
     .read()
   const tokens = sipaSweepTokens(table, page.config.l1ChainId, "registration")
-  return sipaSweepsOwed(page, tuple, sipa, tokens, relays)
+  return sipaSweepsOwed(page, tuple, sipa, tokens, relays, registrationRelaysOwed)
 }
 
 type PublishDeps = Omit<RegistrationBroadcasterDeps, "account" | "handle">
@@ -187,18 +196,33 @@ export async function registrationBroadcastCalls(
   return calls
 }
 
+/** The first of `owed` whose sweep runs on L1 now. One of too little to register reverts. */
+async function runnableSweep(
+  l1: PublicClient,
+  sweep: Omit<SipaSweepParams, "tokens">,
+  owed: readonly OwedSweep[],
+): Promise<OwedSweep | undefined> {
+  for (const next of owed) {
+    const [relay] = planSipaSweeps({ ...sweep, tokens: [next.token] }).relays
+    if (relay && (await callSimulates(l1, relay.call))) return next
+  }
+  return undefined
+}
+
 /** What one broadcast of a registration's address carries beside its `SIPA` event. */
 export interface RegistrationPublish {
   /** An earlier broadcast posted the recovery entries. */
   posted: boolean
-  /** The held tokens it requests a sweep of. */
+  /** The held tokens, one of which it requests a sweep of. */
   sweeps: readonly OwedSweep[]
 }
 
 /**
  * Sends a registration's broadcast as a sponsored L2 transaction from this session's wallet and
  * account, and resolves with its hash once it is mined. With no `publish` it carries the event and
- * the recovery entries alone. A throw is the ledger's to retry, so this never swallows failures.
+ * the recovery entries alone. A deferral while there is nothing to send: the entries are posted, and
+ * no held token pays for the registration. A throw is the ledger's to retry, so this never swallows
+ * failures.
  */
 export function createRegistrationBroadcaster(deps: RegistrationBroadcasterDeps) {
   const { session, wallet, account, contractService } = deps
@@ -210,7 +234,7 @@ export function createRegistrationBroadcaster(deps: RegistrationBroadcasterDeps)
       onTxHash?: BroadcastSentHook
     } = {},
     publish: RegistrationPublish = { posted: false, sweeps: [] },
-  ): Promise<string> => {
+  ): Promise<string | BroadcastDeferral> => {
     const { config, chain } = session.page
     const address = account.getAddress()
     await cacheFreshClaim(deps, payload)
@@ -218,40 +242,43 @@ export function createRegistrationBroadcaster(deps: RegistrationBroadcasterDeps)
     const tuple = await chain.feeTokenBridgeTuple.read()
     const l1 = chain.l1Client()
     const sipaFactory = sipaFactoryOf(tuple, OxideSipaIntent.Registration)
-    const [sponsor, deployed, calls] = await Promise.all([
+    const chainId = BigInt(config.l1ChainId)
+    const keyMetadataBytes = payload.r1Install.keys.map(({ metadata }) => size(metadata))
+    const sweep: Omit<SipaSweepParams, "tokens"> = {
+      sipa: payload.sipaAddress,
+      deployed: await readDeployable(l1, sipaFactory, payload),
+      sipaFactory,
+      deployAndSweep: true,
+      deployArgs: payload.sipaArgs,
+      intentData: payload.registrationData,
+      proofs: encodeRegistrationProofs({
+        consentSig: payload.consentSig,
+        bootstrap: payload.bootstrap,
+        domainAuth: payload.domainAuth,
+        signedTerms: payload.signedTerms,
+        r1Install: payload.r1Install,
+      }),
+      feeJar: requireTupleField(tuple, "feeJar") as Address,
+      gasLimit: ({ token }) => registrationGasLimit({ chainId, token, keyMetadataBytes }),
+      maxRelays: 1,
+    }
+    const runnable = await runnableSweep(l1, sweep, publish.sweeps)
+    if (publish.posted && !runnable)
+      return broadcastDeferral(session.page.now() + BROADCAST_WAIT_MS, "relay")
+
+    const [sponsor, calls] = await Promise.all([
       session.page.sponsors.context(
         { session, wallet, account, contractService },
         RAIL_REGISTRATION,
       ),
-      readDeployable(l1, sipaFactory, payload),
       publishCalls(deps, tuple, payload, publish.posted).then(callsOf),
     ])
-    const chainId = BigInt(config.l1ChainId)
-    const keyMetadataBytes = payload.r1Install.keys.map(({ metadata }) => size(metadata))
     const requested = await requestSipaSweeps(
       session.page,
       { wallet, account },
       sponsor,
-      {
-        sipa: payload.sipaAddress,
-        deployed,
-        sipaFactory,
-        deployAndSweep: true,
-        deployArgs: payload.sipaArgs,
-        intentData: payload.registrationData,
-        proofs: encodeRegistrationProofs({
-          consentSig: payload.consentSig,
-          bootstrap: payload.bootstrap,
-          domainAuth: payload.domainAuth,
-          signedTerms: payload.signedTerms,
-          r1Install: payload.r1Install,
-        }),
-        feeJar: requireTupleField(tuple, "feeJar") as Address,
-        gasLimit: ({ token }) => registrationGasLimit({ chainId, token, keyMetadataBytes }),
-        // The event and the recovery entries take the batch's other calls.
-        maxRelays: MAX_SPONSORED_CALLS - calls.length,
-      },
-      publish.sweeps,
+      sweep,
+      runnable ? [runnable] : [],
     )
     // No relayer can run a sweep once its claim or its signed terms lapse.
     const lapses = registrationPayloadDeadline(payload)

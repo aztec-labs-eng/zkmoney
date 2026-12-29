@@ -24,7 +24,15 @@ import {
   type L1Call,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { zeroAddress, type Address, type Hex, type PublicClient } from "viem"
+import { ISIPAFactoryAbi } from "@obsidion/l1-contracts/artifacts.js"
+import {
+  decodeFunctionData,
+  ExecutionRevertedError,
+  zeroAddress,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem"
 import { claimFpcConfig, fpcArtifact } from "./claimFpcConfig"
 
 export const FPC = AztecAddress.fromStringUnsafe(`0x${"0a".repeat(32)}`)
@@ -83,12 +91,15 @@ export function relaySponsor(over: Partial<ClaimSponsorContext> = {}): ClaimSpon
 
 /**
  * The L1 a batch reads `sipa` on: the tokens it holds, whether it has code, the address its factory
- * predicts, the requests a relayer ran, and the fees a quote reads.
+ * predicts, whether a registration's sweep of it runs, the requests a relayer ran, and the fees a
+ * quote reads.
  */
 export function relayL1(sipa: Address) {
   const l1 = {
     /** The tokens `sipa` holds, lowercase. */
     held: new Set<string>(),
+    /** The held tokens, lowercase, of which it holds too little to register. */
+    short: new Set<string>(),
     /** The ids of the requests a relayer ran. */
     ran: new Set<string>(),
     /** Whether `sipa` has code. */
@@ -98,6 +109,14 @@ export function relayL1(sipa: Address) {
   }
   const client = {
     getCode: async () => (l1.deployed ? "0x6080" : undefined),
+    // The factory's `deployAndSweep`: it reverts unless the token it sweeps pays for the registration.
+    call: async ({ data }: { data: Hex }) => {
+      const token = String(
+        decodeFunctionData({ abi: ISIPAFactoryAbi, data }).args![2],
+      ).toLowerCase()
+      if (!l1.held.has(token) || l1.short.has(token)) throw new ExecutionRevertedError()
+      return { data: "0x" }
+    },
     readContract: async ({ address, functionName }: { address: Address; functionName: string }) =>
       functionName === "balanceOf"
         ? l1.held.has(address.toLowerCase())

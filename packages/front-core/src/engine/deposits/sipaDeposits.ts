@@ -342,7 +342,8 @@ export interface SipaSlot {
 export type BroadcastState = "queued" | "proving" | "sent" | "landed"
 
 /**
- * What a deferred broadcast waits for. `relay`: an earlier request of the address to run or expire.
+ * What a deferred broadcast waits for. `relay`: a sweep it can request, which takes funds, no earlier
+ * request that can still run and, for a sign-up, enough to register.
  * `allowance`: the sponsored allowance to refill. `fees`: fees to fall under what the sponsor pays.
  */
 export type SipaBroadcastWait =

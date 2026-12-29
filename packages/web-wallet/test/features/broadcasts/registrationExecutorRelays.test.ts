@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
- * A registration's broadcasts: the first posts the recovery entries, and each asks a relayer to
- * sweep the tokens the address holds.
+ * A registration's broadcasts: the first posts the recovery entries, and each asks a relayer for one
+ * sweep that registers the name.
  */
 import { afterEach, describe, expect, it } from "vitest"
 import { keccak256, type Address, type Hex, type PublicClient } from "viem"
@@ -209,6 +209,10 @@ const live = (token: Address): BroadcastRelay => ({
   deadline: RELAY_DEADLINE,
   attempt: 0,
 })
+/** A first request for `token` that no relayer ran for hours, and that still can run. */
+const late = (token: Address): BroadcastRelay => ({ ...live(token), requestedAt: 0 })
+/** A first request for `token` that no relayer ran before its deadline. */
+const expired = (token: Address): BroadcastRelay => ({ ...late(token), deadline: 1 })
 
 /** The first request a broadcast reports for `token`. */
 const asked = (token: Address) => ({
@@ -221,13 +225,14 @@ const asked = (token: Address) => ({
 const WAITS_ON_RELAY = { deferred: { until: expect.any(Number), wait: "relay" } }
 
 /**
- * The account's session owing the broadcast of a registration whose address holds `held`. `posted`:
- * an earlier broadcast posted the recovery entries. `payload`: what the session signed, if it still
+ * The account's session owing the broadcast of a registration whose address holds `held`, too little
+ * of the tokens in `short` to register. `posted`: an earlier broadcast posted the recovery entries. `payload`: what the session signed, if it still
  * holds it. `locked`: the wallet's keys are not unlocked. `over`: the record's other fields.
  * `front`: what a rebuild reads.
  */
 async function owing({
   held = [],
+  short = [],
   posted = false,
   payload = PAYLOAD,
   locked = false,
@@ -235,6 +240,7 @@ async function owing({
   front = () => NO_REBUILD,
 }: {
   held?: Address[]
+  short?: Address[]
   posted?: boolean
   payload?: RegistrationBroadcastPayload | null
   locked?: boolean
@@ -244,6 +250,7 @@ async function owing({
   await seedDeviceKeys({ storageId: "a1" })
   const l1 = relayL1(SIPA)
   for (const token of held) l1.held.add(token)
+  for (const token of short) l1.short.add(token)
   const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
   const { wallet, sent } = relayWallet({
     createObsidionAccount: async () => ({
@@ -308,19 +315,14 @@ async function owing({
 afterEach(closeTestSession)
 
 describe("a registration's first broadcast", () => {
-  it("subscribes with the event, the recovery entries and a relay per held token", async () => {
+  it("subscribes with the event, the recovery entries and the sweep of one held token", async () => {
     const { send, batches, reported, session } = await owing({ held: [DAI, USDC] })
 
     expect(await send()).toBe(TX_HASH)
 
     const [batch] = batches()
     expect(batch).toMatchObject({ entrypoint: "subscribe", user: USER.toString() })
-    expect(batch!.calls.map(({ name }) => name)).toEqual([
-      "notify_sipa_recipient",
-      "post",
-      "relay",
-      "relay",
-    ])
+    expect(batch!.calls.map(({ name }) => name)).toEqual(["notify_sipa_recipient", "post", "relay"])
     expect(batch!.calls[0]).toMatchObject({
       to: TUPLE.l2Token,
       args: {
@@ -334,15 +336,8 @@ describe("a registration's first broadcast", () => {
     expect(batch!.calls[1]!.args).toMatchObject({ count: 1n })
     expect(batch!.relays).toEqual([
       { ...(await sweepOf(DAI)), gasLimit: 1_050_000n, deadline: RELAY_DEADLINE },
-      { ...(await sweepOf(USDC)), gasLimit: 1_165_000n, deadline: RELAY_DEADLINE },
     ])
-    expect(reported).toEqual([
-      {
-        txHash: TX_HASH,
-        tokens: [DAI, USDC],
-        relays: [asked(DAI), asked(USDC)],
-      },
-    ])
+    expect(reported).toEqual([{ txHash: TX_HASH, tokens: [DAI], relays: [asked(DAI)] }])
     expect((await storedRegistration(SIPA))?.broadcast).toBe(true)
     // The claim the batch subscribed against stays for the next one.
     expect(await session.nameClaims.get(USER.toString())).toMatchObject({
@@ -353,8 +348,11 @@ describe("a registration's first broadcast", () => {
     })
   })
 
-  it("posts the recovery entries of an address that holds nothing yet", async () => {
-    const { send, batches, reported } = await owing()
+  it.each<[string, Address[]]>([
+    ["nothing yet", []],
+    ["too little to register", [DAI]],
+  ])("posts the recovery entries alone of an address that holds %s", async (_, held) => {
+    const { send, batches, reported } = await owing({ held, short: held })
 
     expect(await send()).toBe(TX_HASH)
 
@@ -379,10 +377,14 @@ describe("a registration's later broadcast", () => {
     expect(reported[0]).toMatchObject({ tokens: [DAI], relays: [{ token: DAI, attempt: 0 }] })
   })
 
-  it("asks only for the tokens with no awaited request", async () => {
-    const { send, batches, reported } = await owing({ posted: true, held: [DAI, USDC] })
+  it("sweeps the held token that pays for the registration", async () => {
+    const { send, batches, reported } = await owing({
+      posted: true,
+      held: [DAI, USDC],
+      short: [DAI],
+    })
 
-    expect(await send([live(DAI)])).toBe(TX_HASH)
+    expect(await send()).toBe(TX_HASH)
 
     expect(batches()[0]!.relays).toEqual([
       { ...(await sweepOf(USDC)), gasLimit: 1_165_000n, deadline: RELAY_DEADLINE },
@@ -390,9 +392,26 @@ describe("a registration's later broadcast", () => {
     expect(reported[0]).toMatchObject({ tokens: [USDC], relays: [{ token: USDC, attempt: 0 }] })
   })
 
+  it("asks again, with more gas, for a sweep whose request expired", async () => {
+    const { send, batches, reported } = await owing({ posted: true, held: [DAI] })
+
+    expect(await send([expired(DAI)])).toBe(TX_HASH)
+
+    expect(batches()[0]!.relays).toMatchObject([{ ...(await sweepOf(DAI)), gasLimit: 1_312_500n }])
+    expect(reported[0]!.relays).toMatchObject([{ token: DAI, attempt: 1 }])
+  })
+
+  it("waits while the address holds too little to register", async () => {
+    const { send, batches } = await owing({ posted: true, held: [DAI], short: [DAI] })
+
+    expect(await send()).toEqual(WAITS_ON_RELAY)
+    expect(batches()).toEqual([])
+  })
+
   it.each<[string, Address[], BroadcastRelay[]]>([
     ["the address holds nothing", [], []],
-    ["every held token has an awaited request", [DAI], [live(DAI)]],
+    ["a late first request can still run", [DAI], [late(DAI)]],
+    ["a request for another held token can run", [DAI, USDC], [live(DAI)]],
   ])("waits, before it rebuilds a payload, while %s", async (_, held, relays) => {
     const { send, batches } = await owing({ posted: true, held, payload: null })
 
@@ -414,8 +433,8 @@ describe("a registration's later broadcast", () => {
 
 describe("a registration's landing without its event", () => {
   it.each<[string, boolean, Address[], BroadcastRelay[] | undefined, boolean, number?]>([
-    ["holds while every held token has an awaited request", true, [DAI], [live(DAI)], true],
-    ["is owed again while a held token has no request", true, [DAI, USDC], [live(DAI)], false],
+    ["holds while a request can run, whatever it sweeps", true, [DAI, USDC], [live(DAI)], true],
+    ["is owed again once no request can run", true, [DAI], [expired(DAI)], false],
     ["never holds for a job that keeps no requests", true, [], undefined, false],
     ["never holds before the recovery entries are posted", false, [], [], false],
     [

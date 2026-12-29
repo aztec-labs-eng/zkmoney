@@ -17,7 +17,11 @@ import {
   type SipaSweepParams,
   type SponsoredRelays,
 } from "@obsidion/sdk"
-import { assertAllowancePays, coveredRelays } from "../../core/sponsorship/allowanceState"
+import {
+  assertAllowancePays,
+  coveredRelays,
+  spendableNow,
+} from "../../core/sponsorship/allowanceState"
 import type { ChainFacts } from "../../oxide/chainFacts"
 import { depositTokenRoutes } from "../../oxide/depositTokenRoutes"
 import { WalletError } from "../errors"
@@ -112,20 +116,21 @@ export async function relaysRun(
   return (requestId) => ran.has(requestId)
 }
 
-/** The tokens of `tokens` that `sipa` holds and that no request of `relays` is awaited for. */
+/** The tokens of `tokens` that `sipa` holds and that `owed` says need a request beside `relays`. */
 export async function sipaSweepsOwed(
   page: { chain: { l1Client(): PublicClient }; now(): number },
   tuple: OxideEnvTuple,
   sipa: Address,
   tokens: readonly Address[],
   relays: readonly BroadcastRelay[] | undefined,
+  owed = relaysOwed,
 ): Promise<OwedSweep[]> {
   const l1 = page.chain.l1Client()
   const [held, ran] = await Promise.all([
     heldSipaSweepTokens(l1, sipa, tokens),
     relaysRun(l1, tuple, relays),
   ])
-  return relaysOwed(relays, held, ran, page.now())
+  return owed(relays, held, ran, page.now())
 }
 
 /** One batch's sweep requests, as the batch carries them and as the address's job keeps them. */
@@ -137,8 +142,8 @@ export interface RequestedSweeps extends Pick<SponsoredRelays, "calls" | "charge
 
 /**
  * Prices and builds a sweep request for each token of `owed` that the batch has room for and that
- * the allowance on `sponsor`'s rail covers. Throws as `assertAllowancePays` does where it covers
- * none.
+ * what is left of the allowance on `sponsor`'s rail covers. Throws as `assertAllowancePays` does
+ * where it covers none.
  */
 export async function requestSipaSweeps(
   page: { chain: { l1Client(): PublicClient }; now(): number },
@@ -149,13 +154,14 @@ export async function requestSipaSweeps(
 ): Promise<RequestedSweeps> {
   const plan = planSipaSweeps({ ...sweep, tokens: owed.map(({ token }) => token) })
   if (plan.relays.length === 0) return { calls: [], charge: 0n, tokens: [], relays: [] }
+  const allowance = await batchAllowance(signer, sponsor)
   const priced = await buildSponsoredRelays(
     signer.wallet,
     page.chain.l1Client(),
     sponsor,
     plan.relays.map((relay, i) => ({ ...relay, attempt: owed[i]!.attempt })),
+    spendableNow(allowance),
   )
-  const allowance = await batchAllowance(signer, sponsor)
   const { calls, charge, requests, kept } = coveredRelays(allowance, priced)
   if (kept.length === 0) {
     const least = priced.requests.map(({ maxCost }) => maxCost).reduce((a, b) => (a < b ? a : b))

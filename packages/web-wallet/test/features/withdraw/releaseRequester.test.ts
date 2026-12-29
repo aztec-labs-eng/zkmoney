@@ -205,6 +205,15 @@ describe("planReleaseRequests", () => {
     expect(await plan([large, small])).toBeUndefined()
   })
 
+  it("requests an expired release again out of what its first request cost", async () => {
+    const { leaveAllowance, plan } = open()
+    const [first] = (await plan([owed(1, 0)]))!.requests
+    leaveAllowance(BATCH_FEE_ROOM + first!.maxCost)
+
+    const [again] = (await plan([owed(1, 1)]))!.requests
+    expect(again!.maxCost).toBeLessThanOrEqual(first!.maxCost)
+  })
+
   it("opens the allowance with the batch on a rail the account has not subscribed to", async () => {
     const unsubscribed = relaySponsor({ subscribe: { gate: GATE } })
     const { plan, batches } = open(async () => unsubscribed)

@@ -119,7 +119,11 @@ import {
   type SIPAPendingSweep,
   type SIPASweep,
 } from "../engine/deposits/sipaDeposits"
-import { relayNeed, SWEEP_OVERDUE_MS } from "../engine/deposits/broadcastRelays"
+import {
+  registrationRelaysOwed,
+  relaysOwed,
+  SWEEP_OVERDUE_MS,
+} from "../engine/deposits/broadcastRelays"
 import type { Database } from "../engine/store/database"
 
 /**
@@ -2098,10 +2102,10 @@ async function publishFunded(
 /**
  * Whether a funded address whose broadcast landed owes it again. A broadcast that recorded its
  * relay requests owes it for a token none of them is awaited for: one with no request, one whose
- * request ran before these funds arrived, or one whose request is late or expired. A broadcast with no
- * requests on record, which an earlier version or another device sent, owes it once it is unswept
- * past `SWEEP_OVERDUE_MS`, once per `REPUBLISH_INTERVAL_MS`, and at once for a token it carries no
- * sweep of.
+ * request ran before these funds arrived, or one whose request is late or expired. A registration's
+ * owes it only once none of them can still run. A broadcast with no requests on record, which an
+ * earlier version or another device sent, owes it once it is unswept past `SWEEP_OVERDUE_MS`, once
+ * per `REPUBLISH_INTERVAL_MS`, and at once for a token it carries no sweep of.
  */
 async function sweepOverdue(
   deps: PassDeps,
@@ -2111,11 +2115,9 @@ async function sweepOverdue(
 ): Promise<boolean> {
   const job = record.broadcast
   if (job?.state === "landed" && job.relays) {
-    const { relays } = job
     const ran = await run.relaysRun()
-    return sweepableTokens.some(
-      (token) => relayNeed(relays, token, (id) => ran.has(id), run.now) !== undefined,
-    )
+    const owed = job.kind === "registration" ? registrationRelaysOwed : relaysOwed
+    return owed(job.relays, sweepableTokens, (id) => ran.has(id), run.now).length > 0
   }
   const missing = sweepableTokens.some((token) => uncovered(record, token, deps.tuple))
   const overdue = missing || run.now - record.startTime >= SWEEP_OVERDUE_MS

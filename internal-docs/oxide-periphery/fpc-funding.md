@@ -47,6 +47,8 @@ The registration rail has limits against Sybil attacks. A sign-up gets its allow
 - **`minRelayBalance`, 30,000 AZTEC.** The ClaimFPC refuses a sign-up's request that would leave less than this, so fake sign-ups, however many, cannot use up what the other rails need. The floor covers one upgrade's whole allowance, 12,000 AZTEC, and about 13 days of the other requests at 1,400 AZTEC a day.
 - **`maxRelayLifetime`, six hours.** A fake sign-up's request can be refunded the same day, so it does not hold its AZTEC for long. A shorter lifetime would let a rise in L1 gas outlast an honest sign-up's request, whose cost never returns to its allowance.
 
+An honest sign-up has the same allowance for its retries, so the wallet requests one sweep of its address at a time, only once that sweep runs on L1, and asks again only when the request expires.
+
 At the floor, sponsored sign-ups wait and the other users notice nothing. A user can still sweep their own deposit from an L1 wallet. Send the refunds, or top the balance up, to let the sponsored ones through. The top-up fills the floor first, so a new ClaimFPC sponsors no sweep of a sign-up until its relay balance is more than 30,000 AZTEC. Both terms are part of the ClaimFPC's address, so another value needs another ClaimFPC.
 
 ## Deployment

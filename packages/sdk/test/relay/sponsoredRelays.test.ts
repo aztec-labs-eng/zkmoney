@@ -14,6 +14,7 @@ import {
 } from "../../src/relay/relayQuote.js"
 import { RELAY_MAX_LIFETIME_S, relayDeadline } from "../../src/relay/relayRequest.js"
 import {
+  BATCH_FEE_ROOM,
   estimateRelayCharge,
   planSponsoredRelays,
   type PlannedRelay,
@@ -169,6 +170,38 @@ describe("planSponsoredRelays", () => {
       const plan = await planSponsoredRelays(tight, quote, [{ ...relay(400_000n), attempt }])
       expect(plan.charge).toBe(cost(gasLimit, least))
     }
+  })
+
+  /** The least a request for 400,000 gas costs that a relayer runs at the quote's fees. */
+  const runnable = cost(400_000n, least)
+
+  it.each([
+    ["a first request", 0],
+    ["a raised one", 3],
+  ])(
+    "lowers %s to a cost the allowance pays, above the least a relayer runs",
+    async (_, attempt) => {
+      const request = { ...relay(400_000n), attempt }
+      const full = (await planSponsoredRelays(sponsor, quote, [request])).charge
+      for (const budget of [full, full - 1n, (full + runnable) / 2n, (runnable * 6n) / 5n]) {
+        const spendable = budget + BATCH_FEE_ROOM
+        const left = await planSponsoredRelays(sponsor, quote, [request], spendable)
+        const whole = await planSponsoredRelays({ ...sponsor, allowance: spendable }, quote, [
+          request,
+        ])
+        expect(left.charge).toBeLessThanOrEqual(budget)
+        expect(left.charge).toBeGreaterThan(runnable)
+        expect(whole.charge).toBe(left.charge)
+        if (budget === full) expect(left.charge).toBe(full)
+      }
+    },
+  )
+
+  it("keeps room above the least a relayer runs where the allowance pays for none", async () => {
+    const request = { ...relay(400_000n), attempt: 3 }
+    const { charge } = await planSponsoredRelays(sponsor, quote, [request], runnable)
+    expect(charge).toBeGreaterThan((runnable * 21n) / 20n)
+    expect(charge).toBeLessThan((runnable * 6n) / 5n)
   })
 
   it.each([

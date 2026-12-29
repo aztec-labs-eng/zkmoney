@@ -3,6 +3,7 @@
 // withdrawal itself and pays all of it but the prover tip to the recipient the recovery account
 // signs for.
 import { MultiStepExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { callSimulates } from "@obsidion/l1-contracts/l1_call.js"
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 import {
   encodeMultiStepRecover,
@@ -10,17 +11,7 @@ import {
 } from "@obsidion/l1-contracts/multi_step/index.js"
 import type { WithdrawArgs } from "@oxide/l1-contracts/oxide_portal.js"
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
-import {
-  BaseError,
-  ContractFunctionRevertedError,
-  encodeFunctionData,
-  ExecutionRevertedError,
-  RawContractError,
-  type Address,
-  type Hash,
-  type Hex,
-  type PublicClient,
-} from "viem"
+import { encodeFunctionData, type Address, type Hash, type Hex, type PublicClient } from "viem"
 
 export type { WithdrawArgs }
 
@@ -83,32 +74,6 @@ export async function releaseSimulates(
     args: [release],
   })
   return await callSimulates(client, { to: portal, data })
-}
-
-/** Whether `call` runs on L1 now: false when it reverts, a throw when the read itself fails. */
-async function callSimulates(
-  client: Pick<PublicClient, "call">,
-  call: { to: Address; data: Hex; account?: Address },
-): Promise<boolean> {
-  try {
-    await client.call(call)
-    return true
-  } catch (err) {
-    if (
-      err instanceof BaseError &&
-      err.walk(
-        (e) =>
-          e instanceof ContractFunctionRevertedError ||
-          e instanceof ExecutionRevertedError ||
-          e instanceof RawContractError,
-      )
-    ) {
-      return false
-    }
-    // A revert without decodable data still surfaces as an execution error carrying "reverted".
-    if (err instanceof BaseError && /revert/i.test(err.shortMessage)) return false
-    throw err
-  }
 }
 
 /** A `Recovered` the executor logged: whom it names and what, where it sits on L1. */

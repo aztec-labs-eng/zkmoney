@@ -33,19 +33,23 @@ export function mergeRelays(
   return [...kept, ...sent]
 }
 
+/** Whether `relay` has neither run nor expired at `now`, in ms. */
+function relayOpen(relay: BroadcastRelay, ran: (requestId: Hex) => boolean, now: number): boolean {
+  return !ran(relay.requestId) && now <= relay.deadline * 1000 + RELAY_EXPIRY_MARGIN_MS
+}
+
 /**
- * Whether the wallet still waits for `relay` at `now`, in ms: it has neither run nor expired, and a
- * first request is not `SWEEP_OVERDUE_MS` old. No read tells a request that cannot run, such as one
- * whose tx a reorg dropped, from one no relayer has run yet.
+ * Whether the wallet still waits for `relay` at `now`, in ms: it is open, and a first request is not
+ * `SWEEP_OVERDUE_MS` old. No read tells a request that cannot run, such as one whose tx a reorg
+ * dropped, from one no relayer has run yet.
  */
 export function relayAwaited(
   relay: BroadcastRelay,
   ran: (requestId: Hex) => boolean,
   now: number,
 ): boolean {
-  const expired = now > relay.deadline * 1000 + RELAY_EXPIRY_MARGIN_MS
   const overdue = relay.attempt === 0 && now - relay.requestedAt >= SWEEP_OVERDUE_MS
-  return !ran(relay.requestId) && !expired && !overdue
+  return relayOpen(relay, ran, now) && !overdue
 }
 
 /**
@@ -53,7 +57,7 @@ export function relayAwaited(
  * unrun ones, or nothing while its request is awaited. `ran` says whether a request has a receipt
  * on L1: funds held after it ran arrived after it.
  */
-export function relayNeed(
+function relayNeed(
   relays: readonly BroadcastRelay[] | undefined,
   token: Address,
   ran: (requestId: Hex) => boolean,
@@ -75,4 +79,19 @@ export function relaysOwed(
     const need = relayNeed(relays, token, ran, now)
     return need ? [{ token, attempt: need.attempt }] : []
   })
+}
+
+/**
+ * `relaysOwed` for a registration's address: nothing while any of `relays` is open. The name
+ * registers once, so one sweep of the address can land, and a second request would hold as much
+ * again of an allowance that pays for few of them and refills monthly.
+ */
+export function registrationRelaysOwed(
+  relays: readonly BroadcastRelay[] | undefined,
+  held: readonly Address[],
+  ran: (requestId: Hex) => boolean,
+  now: number,
+): { token: Address; attempt: number }[] {
+  const open = (relays ?? []).some((relay) => relayOpen(relay, ran, now))
+  return open ? [] : relaysOwed(relays, held, ran, now)
 }

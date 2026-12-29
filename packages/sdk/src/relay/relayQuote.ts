@@ -75,6 +75,8 @@ export const BASE_FEE_HEADROOM_AFTER_PROOF: Ratio = { num: 3n, den: 2n }
 export const PRIORITY_FEE_HEADROOM: Ratio = { num: 2n, den: 1n }
 /** On top of the claim's cost: room for price moves, and the relayer's profit. */
 export const RELAY_TIP_MARGIN: Ratio = { num: 3n, den: 2n }
+/** The room a request keeps when the allowance pays for no more. With less, it would likely expire. */
+export const LOWEST_OFFER_HEADROOM: Ratio = { num: 11n, den: 10n }
 /** Room for L1 fees to rise until a prover decides on a latency tip, minutes after the request. */
 export const LATENCY_TIP_HEADROOM: Ratio = { num: 3n, den: 2n }
 
@@ -114,6 +116,18 @@ export function priceRelay(
     ),
     maxPriorityAztecPerGas: ethToFeeAsset(priorityFee, inputs.ethPerFeeAsset),
     relayTip: ethToFeeAsset(scaleUp(claimCost, RELAY_TIP_MARGIN), inputs.ethPerFeeAsset),
+  }
+}
+
+/** The least the wallet offers: `relayerPrice` with a little room, in the terms that set a request's cost. */
+export function lowestPrice(
+  inputs: RelayQuoteInputs,
+  opts: { withLatencyTip: boolean },
+): Pick<RelayPrice, "maxAztecPerGas" | "relayTip"> {
+  const least = relayerPrice(inputs, opts)
+  return {
+    maxAztecPerGas: scaleUp(least.maxAztecPerGas, LOWEST_OFFER_HEADROOM),
+    relayTip: scaleUp(least.relayTip, LOWEST_OFFER_HEADROOM),
   }
 }
 

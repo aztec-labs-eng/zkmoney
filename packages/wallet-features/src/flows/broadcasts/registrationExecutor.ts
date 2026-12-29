@@ -130,8 +130,9 @@ async function publisherKeys(
 }
 
 /**
- * The session's own payload while its claim and terms hold, else one rebuilt and re-signed. A
- * deferral while the rebuild must wait.
+ * The session's own payload while its claim and terms hold, else one rebuilt and re-signed, which the
+ * session keeps: a broadcast that waits must not sign again each time it asks, because the claim
+ * server limits that. A deferral while the rebuild must wait.
  */
 async function livePayload(
   wallet: ObsidionWallet,
@@ -140,17 +141,16 @@ async function livePayload(
   keys: SessionKeys,
   session: RegistrationBroadcastStores,
 ): Promise<RegistrationBroadcastPayload | BroadcastDeferral> {
+  const address = record.sipaAddress.toLowerCase()
   // A cached payload whose claim or signed terms have lapsed would be refused at the sweep, and a
   // retired address has none worth sending: only its rebuild tells what becomes of it.
   const cached =
-    record.retiredAt === undefined
-      ? session.registrationPayloads.get(record.sipaAddress.toLowerCase())
-      : undefined
-  const fresh =
-    cached && registrationPayloadDeadline(cached) * 1000 > session.page.now() + BROADCAST_WAIT_MS
-      ? cached
-      : undefined
-  return fresh ?? rebuild(front, wallet.networkId, record, keys, session)
+    record.retiredAt === undefined ? session.registrationPayloads.get(address) : undefined
+  if (cached && registrationPayloadDeadline(cached) * 1000 > session.page.now() + BROADCAST_WAIT_MS)
+    return cached
+  const payload = await rebuild(front, wallet.networkId, record, keys, session)
+  if (!("deferred" in payload)) session.registrationPayloads.set(address, payload)
+  return payload
 }
 
 /**
@@ -195,8 +195,8 @@ export function registrationExecutor(
         wallet,
         job.republishSince,
       )
-      // Posted, with an awaited request for every token it holds: nothing is left to ask. A job
-      // with no requests on record never reads as covered.
+      // Posted, and it holds nothing or a request can still run: nothing is left to ask. A job with
+      // no requests on record never reads as covered.
       if (seen || !record.broadcast || !job.relays) return seen
       return (await sweepsOwed(record, job)).length === 0
     },
@@ -214,9 +214,7 @@ export function registrationExecutor(
       if (retired) {
         // The rebuild renews the address, or ends it. A payload says it derives again.
         const payload = await livePayload(wallet, front, record, keys, session)
-        if ("deferred" in payload) return payload
-        session.registrationPayloads.set(record.sipaAddress.toLowerCase(), payload)
-        return broadcastDeferral(session.page.now())
+        return "deferred" in payload ? payload : broadcastDeferral(session.page.now())
       }
       const posted = record.broadcast === true
       const sweeps = await sweepsOwed(record, job)
@@ -234,7 +232,7 @@ export function registrationExecutor(
       })
       // The payload stays for the broadcast that follows the funds, which requests the sweep.
       const sent = await broadcast(payload, attempt, { posted, sweeps })
-      await session.registrations.broadcastSent(job.address)
+      if (typeof sent === "string") await session.registrations.broadcastSent(job.address)
       return sent
     },
     // A broadcast found on chain, e.g. one an earlier page sent before it could stamp the record.

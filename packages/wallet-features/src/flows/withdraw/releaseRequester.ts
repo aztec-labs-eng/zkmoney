@@ -22,6 +22,7 @@ import {
   coveredRelays,
   noteSubscribed,
   releaseRelay,
+  spendableNow,
   type OwedRelease,
   type Prover,
   type ReleaseBatch,
@@ -81,13 +82,15 @@ export async function planReleaseRequests(
     if (!(err instanceof WalletError && err.code === "registration.pending")) throw err
     return undefined
   }
+  const allowance = await batchAllowance({ wallet, account }, sponsor)
   const priced = await buildSponsoredRelays(
     wallet,
     page.chain.l1Client(),
     sponsor,
     burns.map(releaseRelay),
+    spendableNow(allowance),
   )
-  const requested = coveredRelays(await batchAllowance({ wallet, account }, sponsor), priced)
+  const requested = coveredRelays(allowance, priced)
   if (requested.kept.length === 0) return undefined
   const { fpcAddress, fpcArtifact, railId, subscribe } = sponsor
   const user = account.getAddress()

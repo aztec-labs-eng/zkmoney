@@ -23,16 +23,21 @@ export function deriveAllowanceState(read: ClaimFpcAllowance): SponsoredAllowanc
   return { kind: "available", available: spendable, allowance, renews }
 }
 
-/** Whether a batch that costs `cost` AZTEC can be paid now. A subscribe opens the whole allowance. */
-export function allowanceCovers(state: SponsoredAllowanceState, cost: bigint): boolean {
+/** The most one batch can cost now, in AZTEC base units. A subscribe opens the whole allowance. */
+export function spendableNow(state: SponsoredAllowanceState): bigint {
   switch (state.kind) {
     case "not-subscribed":
-      return state.allowance >= cost
+      return state.allowance
     case "available":
-      return state.available >= cost
+      return state.available
     case "does-not-renew":
-      return false
+      return 0n
   }
+}
+
+/** Whether a batch that costs `cost` AZTEC can be paid now. */
+export function allowanceCovers(state: SponsoredAllowanceState, cost: bigint): boolean {
+  return state.kind !== "does-not-renew" && spendableNow(state) >= cost
 }
 
 /**
