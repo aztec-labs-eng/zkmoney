@@ -68,6 +68,11 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
         MainActor.assumeIsolated { answered() }
       }
     }
+    lifecycle.keepPage = { [weak self] in
+      self?.web.callAsyncJavaScript(
+        "await window.\(Self.bridge)?.stay()", arguments: [:], in: nil, in: .page,
+        completionHandler: nil)
+    }
     web.alpha = 0.01
     web.isUserInteractionEnabled = false
     web.accessibilityElementsHidden = true
