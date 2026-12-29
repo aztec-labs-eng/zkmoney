@@ -92,8 +92,14 @@ export type ActivityItem = {
       address: string
       /** The chain Across carried it to, when not Ethereum. */
       network?: string
-      /** The coin it arrives as: DAI, or the one a swap pays out, such as USDC. */
+      /** The coin it arrives as: DAI, the one a swap pays out, such as USDC, or an investing asset's. */
       coin?: string
+      /**
+       * Set on an investing asset's withdrawal, which takes from Investments and not the wallet: the
+       * asset's symbol, as its line in the `invest` Store has it, and the units it takes, exact, as
+       * decimal text.
+       */
+      invest?: { symbol: string; amount: string }
     }
   | {
       /**

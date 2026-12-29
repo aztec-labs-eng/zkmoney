@@ -1,9 +1,15 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { ActivityItem, RequestLinkShare } from "@obsidion/mobile-engine/protocol"
+import type {
+  ActivityItem,
+  DepositToken,
+  EngineInvestLine,
+  RequestLinkShare,
+} from "@obsidion/mobile-engine/protocol"
 import type { WalletAccount } from "../../../src/logic/engineClient/engineClient.ts"
 import {
   addressParts,
+  depositRows,
   depositView,
   funded,
   linkCopied,
@@ -149,6 +155,24 @@ test("finds tokens by symbol or name, in either case", () => {
   assert.deepEqual(searchTokens(tokens, " coin"), [tokens[0]])
   assert.deepEqual(searchTokens(tokens, "dai"), [tokens[1]])
   assert.deepEqual(searchTokens(tokens, "eth"), [])
+})
+
+test("lists Add money's tokens, then the coins investing assets take, a typed symbol's first", () => {
+  const usdt = { address: "0xda", symbol: "USDT", name: "Tether USD" } as DepositToken
+  const dai = { address: "0x6b", symbol: "DAI", name: "Dai" } as DepositToken
+  const eth: EngineInvestLine = {
+    id: "eth",
+    symbol: "ETH",
+    decimals: 18,
+    coin: { symbol: "ETH", name: "Ether" },
+  }
+  const delisted = { ...eth, id: "delisted", coin: undefined }
+  const keys = (query: string) => depositRows([usdt, dai], [eth, delisted], query).map((r) => r.key)
+  assert.deepEqual(keys(""), ["0xda", "0x6b", "eth"])
+  // Tether holds "eth" too.
+  assert.deepEqual(keys("eth"), ["eth", "0xda"])
+  assert.deepEqual(keys("ether"), ["eth", "0xda"])
+  assert.deepEqual(keys("dai"), ["0x6b"])
 })
 
 test("picks out an address's first 7 and last 5 characters", () => {
