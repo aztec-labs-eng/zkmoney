@@ -43,9 +43,8 @@ interface Ended {
  * Whoever adds money may leave for an exchange while they wait, so only time and failures with the
  * app open count. An attempt the app left during may have been cut by the phone, so once the app is
  * back it runs again at once. The broadcasts task asks the chain first, so it doesn't send one that
- * got through again. The wait also holds background time as a payment does: until the broadcast's
- * Operation holds the transaction's hash, which its record says as `sent`, or the wait ends before
- * that.
+ * got through again. The wait holds background time from its start to its end, not only until the
+ * record says `sent`: that comes just before the upload to the node, which a suspended app cuts.
  */
 export async function announced(
   {
@@ -62,18 +61,6 @@ export async function announced(
   const { visible, seconds } = page
   const state = () => broadcastJob(sipaDeposits.view.get().records, address)?.state
   if (state() === "landed") return
-
-  const sent = () => state() === "sent" || state() === "landed"
-  const waited = new AbortController()
-  let held = false
-  const hold = async () => {
-    if (held || sent()) return
-    held = true
-    await backgroundWork("depositAddress", () =>
-      until(sipaDeposits.view, () => sent() || undefined, waited.signal),
-    )
-    held = false
-  }
 
   const ended = (job: BroadcastJob | undefined): Ended | undefined => {
     if (!job) {
@@ -128,26 +115,25 @@ export async function announced(
     away = true
     failures = 0
   })
-  try {
+  const landed = async () => {
     for (;;) {
       // One that failed waits out a backoff, which nobody is meant to sit through.
       await sipaDeposits.apply(address, { type: "broadcastRetry" })
       // One that runs already may be one the task ran again while the app was away.
       if (state() === "queued") away = !visible.get()
       wakeBroadcasts()
-      void hold()
       const { error, owed } = await attempt()
       if (!error) return
-      if (owed && away) {
-        // The task may run it again by itself meanwhile.
-        void hold()
-        await until(visible, (shown) => shown || undefined)
-      } else if (owed === "failed" && ++failures < OPEN_FAILURES)
+      // The task may run it again by itself meanwhile.
+      if (owed && away) await until(visible, (shown) => shown || undefined)
+      else if (owed === "failed" && ++failures < OPEN_FAILURES)
         await new Promise((resolve) => setTimeout(resolve, RETRY_MS))
       else throw error
     }
+  }
+  try {
+    await backgroundWork("depositAddress", landed)
   } finally {
     offVisible()
-    waited.abort()
   }
 }

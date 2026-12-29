@@ -2,7 +2,7 @@
 // for (internal-docs/mobile/README.md, "Leaving the app").
 import type { Pace } from "@obsidion/core/cadence"
 import { bestEffortSync } from "@obsidion/core/errors"
-import { memoryStore, type ReadonlyStore } from "@obsidion/front-core/headless"
+import { memoryStore, until, type ReadonlyStore } from "@obsidion/front-core/headless"
 import type { AppEvent, BusyWork, EngineBusy, HeldWork } from "../protocol"
 
 export interface Lifecycle {
@@ -17,6 +17,12 @@ export interface Lifecycle {
    * the app is best effort, so a throw there never stops the work or changes its outcome.
    */
   backgroundWork<T>(reason: HeldWork, run: (expired: AbortSignal) => Promise<T>): Promise<T>
+  /**
+   * Settles once no deposit address waits for its broadcast. The iOS app calls it each time it is
+   * left: WebKit runs the page in the background only while a call from the app is in flight, and
+   * drops those in flight when it suspends the page.
+   */
+  stay(): Promise<void>
 }
 
 /** The work that is a payment, whose notice says when it paused. */
@@ -69,6 +75,9 @@ export function createLifecycle(
       // twice.
       if (shown) pace.wake()
       visible.set(shown)
+    },
+    async stay() {
+      await until(busy, (running) => !running?.work.includes("depositAddress") || undefined)
     },
     async backgroundWork(reason, run) {
       const work = { reason, expired: new AbortController() }

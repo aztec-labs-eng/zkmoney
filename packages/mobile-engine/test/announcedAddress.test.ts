@@ -45,12 +45,12 @@ const FAILED: Fate = { at: "read", how: "failed" }
 function network() {
   const taken = new Map<string, { address: string; at: number }>()
   const forgotten = new Set<string>()
-  const times = { proof: PROOF_MS, landing: LANDING_MS }
+  const times = { proof: PROOF_MS, upload: 0, landing: LANDING_MS }
   const included = (at: number) => Date.now() - at >= times.landing
   const landed = () =>
     [...taken.values()].filter(({ at }) => included(at)).map(({ address }) => address)
   return {
-    /** How long a proof and a landing take. */
+    /** How long a proof, its upload to the node and a landing take. */
     times,
     fates: [] as (Fate | undefined)[],
     /** When each attempt began. */
@@ -81,6 +81,18 @@ function phone(chain = network(), backend = memoryBackend()) {
   const store = createSipaDeposits({ db, account: true, now })
   /** What fails once the app is back. */
   const cut: (() => void)[] = []
+  /** The phone runs the app in the background only while it holds time for it. */
+  let expired = false
+  const runs = () => visible.get() || (!expired && holds.at(-1) === true)
+  /** Sends the transaction to the node, from its start again when the phone suspended the app. */
+  const upload = async () => {
+    for (let done = 0; done < chain.times.upload; done += 100) {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      if (runs()) continue
+      await new Promise<void>((resolve) => cut.push(resolve))
+      done = 0
+    }
+  }
   const executor: BroadcastExecutor = {
     landed: async (job) => chain.landed().includes(job.address),
     async send(job, { onTxHash }) {
@@ -100,6 +112,7 @@ function phone(chain = network(), backend = memoryBackend()) {
       await reach("proof")
       await onTxHash(txHash, [])
       await reach("send")
+      await upload()
       chain.take(txHash, job.address)
       await reach("reply")
       return txHash
@@ -149,11 +162,15 @@ function phone(chain = network(), backend = memoryBackend()) {
     /** The app is away for `ms`. iOS ends its background time after 30 seconds. */
     async away(ms: number) {
       lifecycle.hear("background")
-      await vi.advanceTimersByTimeAsync(30_000)
-      lifecycle.hear("expired")
-      await vi.advanceTimersByTimeAsync(ms - 30_000)
-      for (const fail of cut.splice(0)) fail()
+      await vi.advanceTimersByTimeAsync(Math.min(ms, 30_000))
+      if (ms > 30_000) {
+        expired = true
+        lifecycle.hear("expired")
+        await vi.advanceTimersByTimeAsync(ms - 30_000)
+      }
+      expired = false
       lifecycle.hear("foreground")
+      for (const fail of cut.splice(0)) fail()
     },
     /** iOS ended the page's process: the app loads another over the saved data. */
     restart() {
@@ -178,20 +195,19 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-/** The background time held once, and given back. */
-const ONCE = [true, false]
-const TWICE = [...ONCE, ...ONCE]
+/** The background time held for the whole wait, and given back. */
+const HELD = [true, false]
 
 describe("the wait for an announcement the app left", () => {
   it.each([
-    { cut: "a read", at: "read", how: "cut", attempts: 2, holds: ONCE },
-    { cut: "the proof", at: "proof", how: "cut", attempts: 2, holds: ONCE },
-    { cut: "the send", at: "send", how: "cut", attempts: 2, holds: TWICE },
-    { cut: "the send's reply", at: "reply", how: "cut", attempts: 1, holds: ONCE },
-    { cut: "a send the node forgot", at: "reply", how: "forgot", attempts: 1, holds: TWICE },
+    { cut: "a read", at: "read", how: "cut", attempts: 2 },
+    { cut: "the proof", at: "proof", how: "cut", attempts: 2 },
+    { cut: "the send", at: "send", how: "cut", attempts: 2 },
+    { cut: "the send's reply", at: "reply", how: "cut", attempts: 1 },
+    { cut: "a send the node forgot", at: "reply", how: "forgot", attempts: 1 },
   ] as const)(
     "goes on when the phone cut $cut, and announces the address once",
-    async ({ at, how, attempts, holds }) => {
+    async ({ at, how, attempts }) => {
       const app = await owing({ at, how })
       const seen = app.ask()
       await open(2)
@@ -204,9 +220,55 @@ describe("the wait for an announcement the app left", () => {
       await open(30)
       expect(seen).toEqual({ shown: true })
       expect(app.chain.landed()).toEqual([ADDRESS])
-      expect(app.holds).toEqual(holds)
+      expect(app.holds).toEqual(HELD)
     },
   )
+
+  it("uploads the transaction while the app is away, when it is left just after the proof", async () => {
+    const app = await owing()
+    app.chain.times.upload = 3_000
+    const seen = app.ask()
+    await open(11)
+    await app.away(28_000)
+    await open(0)
+    expect(seen).toEqual({ shown: true })
+    expect(app.chain.landed()).toEqual([ADDRESS])
+    expect(app.holds).toEqual(HELD)
+  })
+
+  it("sends the transaction again when the background time ran out during its upload", async () => {
+    const app = await owing()
+    app.chain.times.upload = 40_000
+    const seen = app.ask()
+    await open(11)
+    await app.away(60_000)
+    await open(39)
+    expect(app.chain.landed()).toEqual([])
+    await open(15)
+    expect(seen).toEqual({ shown: true })
+    expect(app.chain.attempts).toHaveLength(1)
+  })
+
+  it("makes one attempt over several short trips, and shows the address by the last return", async () => {
+    const app = await owing()
+    app.chain.times.upload = 3_000
+    const seen = app.ask()
+    for (const [here, gone] of [
+      [1, 1],
+      [2, 4],
+      [3, 5],
+      [1, 20],
+    ] as const) {
+      await open(here)
+      expect(seen).toEqual({})
+      await app.away(gone * 1_000)
+    }
+    await open(0)
+    expect(seen).toEqual({ shown: true })
+    expect(app.chain.attempts).toHaveLength(1)
+    expect(app.chain.landed()).toEqual([ADDRESS])
+    expect(app.holds).toEqual(HELD)
+  })
 
   it("goes on after the attempt failed while the app was away", async () => {
     const app = await owing({ at: "read", how: "failed" }, { at: "read", how: "cut" })
@@ -227,7 +289,7 @@ describe("the wait for an announcement the app left", () => {
     await open(0)
     expect(seen).toEqual({ shown: true })
     expect(app.chain.attempts).toHaveLength(2)
-    expect(app.holds).toEqual(TWICE)
+    expect(app.holds).toEqual(HELD)
   })
 
   it("goes on after the attempt was put off while the app was away", async () => {
