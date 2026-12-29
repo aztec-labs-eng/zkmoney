@@ -214,12 +214,15 @@ test("a tap opens the entry's row, else marks it read, and does nothing to a rea
   assert.equal(entryTap(item(), undefined), "read")
 })
 
-test("a payer's word that they paid a share opens the split's page, listed in Activity or not", () => {
+test("a payer's word that they paid a share opens the split's page when split bills are on, else only turns read", () => {
   const claim = { opens: { split: 3 } }
-  assert.deepEqual(entryTap(item(claim), undefined), { split: 3 })
-  assert.deepEqual(entryTap(item({ ...claim, read: true }), { items: [], complete: true }), {
-    split: 3,
-  })
+  assert.deepEqual(entryTap(item(claim), undefined, false, true), { split: 3 })
+  assert.deepEqual(
+    entryTap(item({ ...claim, read: true }), { items: [], complete: true }, false, true),
+    { split: 3 },
+  )
+  assert.equal(entryTap(item(claim), undefined), "read")
+  assert.equal(entryTap(item({ ...claim, read: true }), { items: [], complete: true }), undefined)
 })
 
 test("a key's add opens Account protection, read or not, whatever Activity lists", () => {

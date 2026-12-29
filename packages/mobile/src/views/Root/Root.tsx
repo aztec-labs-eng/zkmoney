@@ -322,7 +322,11 @@ export function Root({
   const closeSheet = (sheet?: PageSheet) => sheet && changeSheet({ close: sheet })
   /** An item's detail sheet, or a split's page, which its row opens as the web's does. */
   const openDetail = (item: ActivityItem) =>
-    item.kind === "split" ? openSplit(item.index) : openSheet({ kind: "detail", item })
+    item.kind === "split"
+      ? splitBill && !engine.demo
+        ? openSplit(item.index)
+        : undefined
+      : openSheet({ kind: "detail", item })
   /**
    * The failed payments whose outcome the person left, by `failedKey`: their red tile goes, Paper's
    * M1.4. A restart rebuilds no payment that ended before it.
@@ -961,13 +965,18 @@ export function Root({
           signingOut: !!signOut.leaving,
         })
       : undefined
-  // On the split form's second step, back goes to its first, as the head's back does. iOS's swipe
-  // would take the whole page, so it waits for the first step.
+  // On the split form's second step, back goes to its first, as the head's back does, and waits
+  // while creation runs. iOS's swipe would take the whole page, so it waits for the first step.
   const formStore = tab === "split" ? engine.store("splitForm") : NO_STORE
+  const formStep = useSyncExternalStore(formStore.subscribe, () => {
+    const form = formStore.get()
+    return form?.step === "ways" ? (form.creating ? "creating" : "ways") : undefined
+  })
   const formBack =
-    // Only the step, so a key typed in the form renders the form alone.
-    useSyncExternalStore(formStore.subscribe, () => formStore.get()?.step) === "ways"
+    formStep === "ways"
       ? () => void engine.request("splitFormAction", { action: "back" })
+      : formStep === "creating"
+      ? () => {}
       : undefined
   useEffect(() => {
     if (!action) return
@@ -1301,7 +1310,6 @@ export function Root({
         engine={engine}
         page={splitPage}
         sheet={splitSheet}
-        onCancelled={goActivity}
       />
     ) : !account && page.sheet ? (
       <WayInSheet
@@ -1747,7 +1755,7 @@ export function Root({
                   opener={(item) => {
                     // Opening an entry may clear it, so only an entry whose row or Account
                     // protection opens is opened.
-                    const tap = entryTap(item, account.activity, multiPasskey)
+                    const tap = entryTap(item, account.activity, multiPasskey, splits)
                     if (!tap) return undefined
                     if (tap === "read")
                       return () =>

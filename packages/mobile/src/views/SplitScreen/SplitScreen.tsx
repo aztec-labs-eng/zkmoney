@@ -121,13 +121,22 @@ export function SplitScreen({ engine, index, created, onBack }: Props) {
     })
     return () => void engine.request("splitPageAction", { action: "close" })
   }, [engine, index, created])
-  // The device holds no such split: back to the list, as the web's page goes.
+  // The device holds no such split, or an active split was cancelled here: back to Activity.
+  // An already-cancelled split opened from the bell stays on screen to show its cancelled notice.
   const missing = !!view?.missing
+  const active = !!page && !page.cancelled
+  const cancelled = !!page?.cancelled
+  const wasActive = useRef(false)
+  const left = useRef(false)
   const leave = useRef(onBack)
   leave.current = onBack
   useEffect(() => {
-    if (missing) leave.current()
-  }, [missing])
+    if (active) wasActive.current = true
+    if ((missing || (wasActive.current && cancelled)) && !left.current) {
+      left.current = true
+      leave.current()
+    }
+  }, [missing, active, cancelled])
   const act = (action: SplitPageAction) => void engine.request("splitPageAction", action)
 
   if (!page)
@@ -230,6 +239,7 @@ export function SplitScreen({ engine, index, created, onBack }: Props) {
                 <Button
                   buttonStyle="secondary"
                   title={copy.cancel}
+                  isDisabled={page.busy}
                   onPress={() => act({ action: "openCancel" })}
                 />
               </View>
@@ -270,7 +280,11 @@ function Progress({ page }: { page: EngineSplitPage }) {
           {fill(copy.paidOfOwed, { paid: "", owed: page.owed })}
         </Text>
       </View>
-      <View style={[styles.bar, { backgroundColor: color.control }]}>
+      <View
+        accessibilityRole="progressbar"
+        accessibilityValue={{ min: 0, max: 100, now: Math.round(page.paidPercent) }}
+        style={[styles.bar, { backgroundColor: color.control }]}
+      >
         <View
           style={[styles.filled, { width: `${page.paidPercent}%`, backgroundColor: color.good }]}
         />
@@ -316,6 +330,9 @@ function ShareRow({
         ) : end ? (
           <TextButton
             label={end.kind === "confirm" ? copy.confirm : copy.sendAgain}
+            accessibilityLabel={`${end.kind === "confirm" ? copy.confirm : copy.sendAgain} ${
+              row.title
+            }`}
             disabled={busy}
             onPress={end.kind === "confirm" ? onConfirm : onResend}
           />
@@ -363,12 +380,10 @@ export function SplitPageSheet({
   engine,
   page,
   sheet,
-  onCancelled,
 }: {
   engine: EngineClient
   page: EngineSplitPage
   sheet: NonNullable<EngineSplitPage["sheet"]>
-  onCancelled(): void
 }) {
   // Kept while the sheet shows: a confirmed or paid share leaves `owing` before the sheet closes,
   // and iOS can't present another sheet after one that unmounts while it shows.
@@ -376,6 +391,16 @@ export function SplitPageSheet({
     sheet.kind === "confirm" ? page.owing.find((r) => r.share === sheet.share) : undefined,
   )
   const busy = page.busy
+  const actingRef = useRef(false)
+  const runOnce = async (action: "cancel" | "confirm") => {
+    if (actingRef.current) return
+    actingRef.current = true
+    try {
+      await engine.request("splitPageAction", { action })
+    } finally {
+      actingRef.current = false
+    }
+  }
   // A share paid before the sheet could show has nothing to confirm, and an open sheet holds back.
   const nothing = sheet.kind === "confirm" && !row && !busy
   useEffect(() => {
@@ -406,11 +431,6 @@ export function SplitPageSheet({
   )
   if (sheet.kind === "cancel") {
     const failed = failedWords(page, "cancel", copy.cancelFailed)
-    const cancel = async () => {
-      await engine.request("splitPageAction", { action: "cancel" })
-      // A second tap's reply comes while the first cancel still runs, so only a saved one leaves.
-      if (engine.store("splitPage").get()?.cancelled) onCancelled()
-    }
     return (
       <Sheet onClose={close}>
         <SheetHead title={txCopy.cancelRequest.title} />
@@ -418,7 +438,12 @@ export function SplitPageSheet({
           {txCopy.cancelRequest.warning}
         </Text>
         {failed && <Announced tone="bad">{failed}</Announced>}
-        {pair(txCopy.cancelRequest.keep, txCopy.cancelRequest.cancel, true, () => void cancel())}
+        {pair(
+          txCopy.cancelRequest.keep,
+          txCopy.cancelRequest.cancel,
+          true,
+          () => void runOnce("cancel"),
+        )}
       </Sheet>
     )
   }
@@ -436,12 +461,7 @@ export function SplitPageSheet({
         ]}
       />
       {failed && <Announced tone="bad">{failed}</Announced>}
-      {pair(
-        copy.notYet,
-        copy.yesArrived,
-        false,
-        () => void engine.request("splitPageAction", { action: "confirm" }),
-      )}
+      {pair(copy.notYet, copy.yesArrived, false, () => void runOnce("confirm"))}
     </Sheet>
   )
 }
@@ -451,7 +471,7 @@ const styles = StyleSheet.create({
   card: { gap: space[16] },
   progress: { gap: space[8] },
   line: { flexDirection: "row", alignItems: "baseline", gap: space[8] },
-  bar: { height: 6, borderRadius: radius.full, overflow: "hidden" },
+  bar: { height: size.protectionBar, borderRadius: radius.full, overflow: "hidden" },
   filled: { height: "100%", borderRadius: radius.full },
   row: { flexDirection: "row", alignItems: "center", gap: space[12] },
   grow: { flex: 1 },
