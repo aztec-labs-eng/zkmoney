@@ -50,19 +50,6 @@ describe("ticketSplitFigures", () => {
       { stash: { ...STASH, amount: undefined } },
       { ...figures, paylink: undefined },
     ],
-    [
-      "prices a link that pays the tag's price as no ticket",
-      { stash: { ...STASH, paid: true as const }, waived: false },
-      {
-        ...figures,
-        ticket: false,
-      },
-    ],
-    [
-      "prices a past user's link whose grant waives the tag as a ticket",
-      { stash: { ...STASH, paid: true as const, pastUser: true as const }, waived: true },
-      figures,
-    ],
     ["prices nothing without a stashed link", { stash: null }, undefined],
     ["prices nothing without a schedule", { schedule: undefined }, undefined],
     ["prices nothing until the withdrawal fee is read", { withdrawalFee: undefined }, undefined],

@@ -1,7 +1,7 @@
 /**
- * A ticket signup's steps outside its screen: the marker its link's choice stashes, the account
- * binding around its passkey's creation, and what a claim's outcome does to the link. The web's
- * signup flow and the app's engine page run them over their own session.
+ * A ticket signup's steps outside its screen: the marker its link's choice stashes, the split's
+ * quote, the account binding around its passkey's creation, and what a claim's outcome does to the
+ * link. They take the session and the device, so a page with no signup screen can run them.
  */
 import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import type { NameClaimResponse } from "@obsidion/core/types"
@@ -14,8 +14,9 @@ import {
   peekTicketSignup,
   restartTicketSignupAccount,
   saveTicketSignupAccount,
+  ticketSignupFunding,
   type GoldenTicketOffer,
-  type TabStash,
+  type Page,
   type TicketDevice,
   type TicketSignupAccount,
   type TicketSignupAttempt,
@@ -24,6 +25,8 @@ import {
   WalletError,
 } from "@obsidion/front-core/headless"
 import type { LinkDeposit } from "../../paylink/linkDeposit"
+import { paylinkSignupQuote, type PaylinkSignupQuote } from "../../paylink/paylinkSignupQuote"
+import { ticketSplitFigures } from "../../paylink/ticketSplit"
 import type { PaymentLink } from "../../paylink/types"
 import { wireTermsFundTicket } from "../../registration/registrationAsk"
 import { abandonPendingRegistration } from "../registration/abandonRegistration"
@@ -80,6 +83,17 @@ export function ticketSignupMarker(i: {
     ...(link.tokenAddress ? { tokenAddress: link.tokenAddress } : {}),
     ...(link.txHash ? { txHash: link.txHash } : {}),
   }
+}
+
+/**
+ * What the link pays to the registration and what the person receives. Undefined while a figure is
+ * missing.
+ */
+export function ticketSplitQuote(
+  i: Parameters<typeof ticketSplitFigures>[0],
+): PaylinkSignupQuote | undefined {
+  const figures = ticketSplitFigures(i)
+  return figures && paylinkSignupQuote({ ...figures, funding: ticketSignupFunding(figures) })
 }
 
 /** This link's attempt on the device: a creation in flight, or the account it bound. */
@@ -182,7 +196,7 @@ export async function beginTicketAccount(
  */
 export async function settleTicketClaim(
   session: Parameters<typeof abandonPendingRegistration>[0] & {
-    page: { platform: { storage: { tabStash: TabStash } } }
+    page: Pick<Page, "platform">
   },
   outcome: {
     claim: Pick<NameClaimResponse, "terms">

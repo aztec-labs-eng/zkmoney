@@ -13,6 +13,8 @@ import {
   type PendingRegistrationRecord,
   registrationId,
   stashTicketSignup,
+  type TicketDevice,
+  type TicketDeviceKeys,
   type TicketSignupAttempt,
   type TicketSignupStash,
 } from "@obsidion/front-core/headless"
@@ -23,11 +25,18 @@ import {
   settleTicketClaim,
   ticketAccountFor,
   ticketSignupAttempt,
+  ticketSplitQuote,
 } from "../../../src/flows/paylink/ticketSignup"
 import { PAYLINK_FRAGMENT } from "../../fixtures/scanPayloads"
-import { ticketDevice } from "../../fixtures/ticketDevice"
 
 const ACCOUNT = { credentialId: "made", l2Address: `0x${"ab".repeat(32)}` }
+
+/** A device whose keys are its database's own entries, so each commit shows in them. */
+function ticketDevice(): TicketDevice {
+  const backend = memoryBackend()
+  const keys = { ticketSignups: backend.entries, ticketSpent: null, loaded: true }
+  return { database: openDatabase(backend), device: memoryStore<TicketDeviceKeys>(keys).readonly }
+}
 
 describe("a ticket signup's account binding", () => {
   it("binds the account its creation saved, which a retry continues under the tag it claims", async () => {
@@ -47,6 +56,10 @@ describe("a ticket signup's account binding", () => {
     expect(() => ticketAccountFor(own, "rp", PAYLINK_FRAGMENT, `0x${"cd".repeat(32)}`)).toThrow(
       signupUnsaved,
     )
+    let commits = 0
+    own.database.onCommit(() => void commits++)
+    await retagTicketAccount(own, "rp", PAYLINK_FRAGMENT, bound, "alice")
+    expect(commits).toBe(0)
     await retagTicketAccount(own, "rp", PAYLINK_FRAGMENT, bound, "bob")
     expect(boundTicketAccount(own, "rp", PAYLINK_FRAGMENT)).toEqual({ ...ACCOUNT, tag: "bob" })
   })
@@ -186,5 +199,33 @@ describe("settleTicketClaim", () => {
     })
     expect(openRecord()).toBeNull()
     expect(peekTicketSignup(tabStash)).not.toBeNull()
+  })
+})
+
+describe("ticketSplitQuote", () => {
+  const DAI = 10n ** 18n
+  const read = {
+    stash: {
+      fragment: PAYLINK_FRAGMENT,
+      schedule: { fee: "1", minDeposit: "0" },
+      amount: (20n * DAI).toString(),
+    },
+    schedule: { fee: 2n * DAI, min: 3n * DAI },
+    sweepFee: DAI,
+    proverTip: DAI / 2n,
+    withdrawalFee: DAI / 4n,
+    beforePasskey: false,
+    waived: false,
+  }
+
+  it("splits the whole note into the tag's price, the fees and what the person receives", () => {
+    const quote = ticketSplitQuote(read)
+    expect(quote).toMatchObject({ covers: true, tagFee: DAI, provingFee: DAI / 2n })
+    const { youReceive, returned, tagFee, networkFee, provingFee } = quote!
+    expect(youReceive! + returned + tagFee! + networkFee + provingFee).toBe(20n * DAI)
+  })
+
+  it("quotes nothing while a figure is missing", () => {
+    expect(ticketSplitQuote({ ...read, withdrawalFee: undefined })).toBeUndefined()
   })
 })

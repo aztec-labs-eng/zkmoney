@@ -1,8 +1,3 @@
-/**
- * The figures a ticket signup's split prices: what the link pays to the registration and what the
- * person receives follow from them. `paylinkSignupQuote` prices them with front-core's
- * `ticketSignupFunding` of the same figures.
- */
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import type { TicketSignupStash } from "@obsidion/front-core/headless"
 import type { paylinkSignupQuote } from "./paylinkSignupQuote"
@@ -18,8 +13,6 @@ export function ticketSplitSchedule(
   if (!stash) return undefined
   return schedule ?? { fee: BigInt(stash.schedule.fee), min: BigInt(stash.schedule.minDeposit) }
 }
-
-export type TicketSplitFigures = Omit<Parameters<typeof paylinkSignupQuote>[0], "funding">
 
 /**
  * What a ticket signup's split prices, once its tip and withdrawal fee are read. Before the passkey
@@ -37,7 +30,7 @@ export function ticketSplitFigures(i: {
   beforePasskey: boolean
   /** The tag is free: `ticketTagWaived`'s. */
   waived: boolean
-}): TicketSplitFigures | undefined {
+}): Omit<Parameters<typeof paylinkSignupQuote>[0], "funding"> | undefined {
   const { stash, schedule, withdrawalFee } = i
   const proverTip = i.proverTip ?? (i.beforePasskey ? 0n : undefined)
   if (!stash || !schedule || proverTip === undefined || withdrawalFee === undefined)

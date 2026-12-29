@@ -86,7 +86,7 @@ async function pastUserSignup(grantPastUser: () => Promise<string>) {
   return { ...opened, grantPastUser: front.grantPastUser as ReturnType<typeof vi.fn> }
 }
 
-/** The claim's tag, earned flag, ticket, link deposit and route, from its `n`th call. */
+/** The claim's tag, earned flag, link marker, separate link deposit and route, from its `n`th call. */
 const claimed = (claimTag: ReturnType<typeof vi.fn>, n = 0) => {
   const [, , tag, , , , , earned, , , ticket, deposit, route] = claimTag.mock.calls[n]!
   return { tag, earned, ticket, deposit, route }
@@ -100,16 +100,18 @@ it("claims on the earned grant, and the link pays at the speed the review chose 
   flow.leaveTerms(false)
   await vi.waitFor(() => expect(io.claimTag).toHaveBeenCalledOnce())
 
-  // No ticket goes to the claim, so it never redeems one.
-  expect(claimed(io.claimTag)).toEqual({
+  expect(claimed(io.claimTag)).toMatchObject({
     tag: "first",
     earned: true,
-    ticket: null,
     route: "past_user",
-    deposit: {
+    // The marker carries the tip the review chose, which a separate deposit would override.
+    deposit: undefined,
+    // A paid marker, so the claim redeems no ticket.
+    ticket: {
+      paid: true,
       fragment: PAYLINK_FRAGMENT,
-      amount: AMOUNT,
-      proverTip: 40n,
+      amount: String(AMOUNT),
+      proverTip: "40",
       speed: "faster",
       withdrawalFee: "7",
       pastUser: true,
