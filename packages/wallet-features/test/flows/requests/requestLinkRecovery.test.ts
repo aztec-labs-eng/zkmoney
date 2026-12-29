@@ -39,6 +39,7 @@ const NOW = 1_800_000_000_000
 const ORIGIN = "https://wallet.test"
 const TOKEN = { address: "0x" + "aa".repeat(32), decimals: 18, symbol: "DAI" }
 const SIPA = "0x" + "3d".repeat(20)
+const ROLLUP = "0x" + "e1".repeat(20)
 
 /** A chain holding the published links, each under its own real tag. */
 function linkChain() {
@@ -59,7 +60,7 @@ function linkChain() {
         tokenAddress: TOKEN.address,
         tokenDecimals: TOKEN.decimals,
         tokenSymbol: TOKEN.symbol,
-        networkId: "0xnet",
+        networkId: ROLLUP,
         baseUrl: ORIGIN,
         amountInput,
         noteInput,
@@ -120,7 +121,7 @@ async function device(chain: ReturnType<typeof linkChain>) {
     contractService: later<unknown>("contractService"),
     token: later<unknown>("token"),
   }
-  services.wallet.ready({ node: chain.node, networkId: "0xnet" })
+  services.wallet.ready({ node: chain.node, networkId: ROLLUP })
   // The deployment announces links, under the bundled class.
   services.contractService.ready({ ...bundledLinkLocator, getConfiguredClassId: () => "0x01" })
   services.token.ready({ fetchTokenInformation: async () => TOKEN })
@@ -146,7 +147,7 @@ async function device(chain: ReturnType<typeof linkChain>) {
   await requests.ready
   ends.push(requests.view.subscribe(() => {}))
   const h = sessions(startRuntime)
-  h.tasks.push(...requestLinksRebuild(session, (_secret, index) => keyAt(index)))
+  h.tasks.push(...requestLinksRebuild(session, (_secret, _networkId, index) => keyAt(index)))
   ends.push(h.end)
   return { session, requests, payments, start: h.start, stop: h.stop }
 }

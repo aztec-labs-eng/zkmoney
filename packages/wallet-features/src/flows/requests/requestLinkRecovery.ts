@@ -91,7 +91,7 @@ export function requestLinksRebuild(
       const { found, free } = await scanRequestLinks(
         wallet.node,
         contractService,
-        (index) => keyAt(secret, index),
+        (index) => keyAt(secret, wallet.networkId, index),
         cursor.next,
       )
       const newest = found.at(-1)
