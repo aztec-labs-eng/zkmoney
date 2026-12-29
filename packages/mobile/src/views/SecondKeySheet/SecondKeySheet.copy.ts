@@ -67,7 +67,7 @@ export const copy = {
   leftover: panelCopy.leftoverPasskey,
   ready: {
     title: "Your account is ready",
-    // Approved (Théo, 2026-12-29): the Excellent sentence, while both keys work on this phone.
+    // Approved (Théo, 2026-12-29): the Excellent sentence.
     sentence: "Your account has 2 keys. If you lose both, you lose your account.",
     /** With a backup passkey: either passkey opens the account. */
     lead: signupBackup.accountReady.lead,

@@ -29,7 +29,7 @@ export const copy = {
     backupPasskey: "Works on any device. About 40 min and a network fee.",
     note: "Either one makes your protection Excellent. Adding a key now moves your account to a new address.",
   },
-  /** The card's sentences the web's don't cover, by phone. */
+  /** The card's own sentences, by phone. */
   card: (phone: Phone): ProtectionCopy => ({
     poorPhone: secondKey.poorPhone,
     twoKeys: secondKey.ready.sentence,

@@ -13,11 +13,11 @@ export interface Rating {
   sentence: typeof protectionSentence
 }
 
-/** The app's own sentences for the protection card, where the web's don't fit a phone. */
+/** The app's own sentences for the protection card, in place of the web's. */
 export interface ProtectionCopy {
   /** Poor, for a passkey on this phone alone: the web's says computer. */
   poorPhone: string
-  /** Excellent while both keys work here. */
+  /** Excellent with two keys, unless the second is another phone's phone key. */
   twoKeys: string
   /** Excellent while only the passkey works here: the phone key is another phone's. */
   passkeyOnly: string
@@ -99,8 +99,7 @@ export function protectionView(
   const level = levelOf({ passkey, second }, rating)
   if (second === "otherPhone") return { level, sentence: copy.passkeyOnly }
   if (signing(second) === 2) return { level, sentence: copy.twoKeys }
-  const securityKey = passkey?.securityKey ?? false
+  const { securityKey = false, manager } = passkey ?? {}
   if (level === "poor" && !securityKey) return { level, sentence: copy.poorPhone }
-  const { manager } = passkey ?? {}
   return { level, sentence: rating.sentence({ level, passkeys: 1, securityKey, manager }) }
 }
