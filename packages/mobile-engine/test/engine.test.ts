@@ -3081,6 +3081,28 @@ describe("engine lifecycle", () => {
     await vi.waitFor(() => expect(page.holds).toEqual([true, false]))
   })
 
+  it("releases a new split's background time on sign-out while its publish is still local", async () => {
+    const { session, operations } = await splitSession()
+    const held = account({
+      bridged: { ...bridged(), stores: { operations: operations.view } },
+      claim: { session, deps: {} as never },
+    })
+    const page = (open = running(holding(held)))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const act = (params: SplitFormAction) => page.request("splitFormAction", JSON.stringify(params))
+    await act({ action: "open", total: "90", note: "Dinner" })
+    await act({ action: "add", typed: "Cara" })
+    await act({ action: "next" })
+    expect(await act({ action: "create" })).toEqual({ ok: true, value: null })
+    expect(operations.view.get().records[0]).toMatchObject({ flow: "split", state: "local" })
+    expect(page.states.at(-1)?.busy).toEqual({ work: ["createSplit"] })
+    expect(page.holds).toEqual([true])
+    await page.request("signOut", "{}")
+    await vi.waitFor(() => expect(page.holds).toEqual([true, false]))
+    expect(page.states.at(-1)?.busy).toBeUndefined()
+  })
+
   it.each([
     { method: "send", params: '{"amount":"5","tag":"bob"}', value: SENT },
     { method: "createPaylink", params: '{"amount":"5"}', value: PAYLINK },
