@@ -35,8 +35,9 @@ export interface SheetProps {
   /** Without it the sheet stays up until the page takes it down, as while a payment is sent. */
   onClose?(): void
   /**
-   * What stays in view under the content while it scrolls, such as a step's button. A sheet that has
-   * one on some of its steps passes null on the others, so all of them share one scroll view.
+   * What stays in view at the sheet's foot while its content scrolls, such as a step's button. A
+   * sheet that has one on some of its steps passes null on the others, so all of them share one
+   * scroll view.
    */
   footer?: ReactNode
 }

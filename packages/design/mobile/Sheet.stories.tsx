@@ -24,6 +24,15 @@ function Review({
     setOpen(false)
   }
   const create = <Button title="Create paylink" onPress={close} />
+  const review = (
+    <DetailRows
+      rows={[
+        ["Amount", "$5.00"],
+        ["Fee", "Free"],
+        ["Expiry", "30 days"],
+      ]}
+    />
+  )
   return (
     <>
       <Button title="Open the sheet" onPress={() => setOpen(true)} />
@@ -31,7 +40,7 @@ function Review({
         {open && (
           <Sheet onClose={close} footer={pinned ? create : undefined}>
             <SheetHead title="Send via paylink" mark={<Disc icon="link" />} onBack={close} />
-            {typing ? (
+            {typing && (
               <AmountField
                 label="Amount"
                 value={amount}
@@ -39,15 +48,8 @@ function Review({
                 autoFocus
                 note="Available: $4,820.15"
               />
-            ) : (
-              <DetailRows
-                rows={[
-                  ["Amount", "$5.00"],
-                  ["Fee", "Free"],
-                  ["Expiry", "30 days"],
-                ]}
-              />
             )}
+            {(!typing || pinned) && review}
             {!pinned && create}
           </Sheet>
         )}
