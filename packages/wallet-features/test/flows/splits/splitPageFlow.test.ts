@@ -32,7 +32,10 @@ it("keeps the sheet open on a failure, so the user can try again or close it", (
 })
 
 it("holds the failure's code when a confirm fails, so the sheet can say why", async () => {
-  const session = { auth: { getSecretKey: async () => undefined } } as unknown as SplitSession
+  const session = {
+    auth: { getSecretKey: async () => undefined },
+    wallet: { ready: async () => ({ networkId: "0x" + "e1".repeat(20) }) },
+  } as unknown as SplitSession
   const flow = openSplitPageFlow({ session, index: 0, unsent: [] }, () => ({ cancelled() {} }))
   flow.openConfirm(1)
   await flow.confirm()
