@@ -170,8 +170,9 @@ function resolveEnv(options: DeployOptions): ResolvedEnv {
   const nodeUrl = options.nodeUrl ?? networkDefaults.nodeUrl
   if (!nodeUrl) {
     throw new Error(
-      `Aztec node URL is not configured for network=${network}. Pass --nodeUrl — mainnet has no ` +
-        `default node until oxide's mainnet deployment is live.`,
+      `Aztec node URL is not configured for network=${network}. Pass --nodeUrl or set ` +
+        `NODE_URL_MAINNET — mainnet has no default node: each rollup version has its own node, ` +
+        `so name the one this deploy targets.`,
     )
   }
 
@@ -315,8 +316,7 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
   }
   const { registry: oxideRegistry, namePortal: oxideNamePortal } = oxideTuple
   // Oxide owns the account factory on every network and their manifest is the only source.
-  // Mainnet's manifest carries a zero placeholder until oxide ships their ERC-4337 stack there,
-  // so mainnet deploys refuse here until they do. ClaimFPC binds the value immutably.
+  // The deploy refuses a pinned entry without a usable one. ClaimFPC binds the value immutably.
   if (!oxideRegistry) {
     throw new Error(
       "oxide manifest lacks registry — ClaimFPC cannot bind its eligibility constants without it",

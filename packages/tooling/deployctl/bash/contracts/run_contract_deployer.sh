@@ -104,9 +104,9 @@ rm -f "${env_file}"
 
 # The account factory is oxide's on every network and ClaimFPC binds it immutably, so a manifest
 # without one fails HERE — before --preflight returns, i.e. before `deployctl deploy` mutates
-# anything. Mainnet publishes a zero placeholder until oxide ships their ERC-4337 stack there.
-# Keyed on the network, not env presence: on a remote-manifest tier a missing OXIDE_MANIFEST_URL
-# must fail the gate loudly, never skip it. Sandbox generates its manifest locally at deploy time.
+# anything. Keyed on the network, not env presence: on a remote-manifest tier a missing
+# OXIDE_MANIFEST_URL must fail the gate loudly, never skip it. Sandbox generates its manifest
+# locally at deploy time.
 [ "${NETWORK}" = sandbox ] || "${HERE}/check_manifest_factory.sh"
 
 [ "${preflight}" != true ] ||
