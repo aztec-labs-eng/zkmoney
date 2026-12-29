@@ -82,7 +82,7 @@ export function FailureMessage({
       announce
       actions={actions}
     >
-      {(report?.note || SHOWS_DEBUG) && (
+      {(report?.note || __DEV__) && (
         <>
           {report && <ReportNote {...report} />}
           <Debug text={debugText(failure)} />
@@ -91,9 +91,6 @@ export function FailureMessage({
     </Callout>
   )
 }
-
-/** This test build shows its debug lines in every build, a release one too. */
-const SHOWS_DEBUG = true
 
 /**
  * The debug line under a failure, and Copy details, which copies it with the page's
@@ -116,9 +113,9 @@ export function DebugTrace({
   }
   // Metro's terminal and the log box get the trace as the failure shows.
   useEffect(() => {
-    if (SHOWS_DEBUG) void traced().then((trace) => console.warn(`[failure] ${trace}`))
+    if (__DEV__) void traced().then((trace) => console.warn(`[failure] ${trace}`))
   }, [failure.report, text])
-  if (!SHOWS_DEBUG) return null
+  if (!__DEV__) return null
   const copyTrace = async () => void copyText("trace", await traced())
   return (
     <View style={styles.trace}>
@@ -135,7 +132,7 @@ export function DebugTrace({
 
 /** A failure's code and debug text. */
 export function Debug({ text }: { text: string }) {
-  return SHOWS_DEBUG ? (
+  return __DEV__ ? (
     <Text variant="caption" tone="muted" selectable>
       {text}
     </Text>
