@@ -51,6 +51,54 @@ describe("app lifecycle", () => {
     expect(holds).toEqual([true, false])
   })
 
+  it("stays until the last deposit address's wait ends, and for no other work", async () => {
+    const lifecycle = createLifecycle(createPace())
+    const ends: (() => void)[] = []
+    const work = (reason: "send" | "depositAddress") =>
+      void lifecycle.backgroundWork(reason, () => new Promise<void>((end) => ends.push(end)))
+    let stays = 0
+    const stay = async () => {
+      stays++
+      await lifecycle.stay()
+      stays--
+    }
+    const settle = () => new Promise((resolve) => setTimeout(resolve))
+    work("send")
+    void stay()
+    await settle()
+    expect(stays).toBe(0)
+    work("depositAddress")
+    work("depositAddress")
+    void stay()
+    ends[1]!()
+    await settle()
+    void stay()
+    await settle()
+    expect(stays).toBe(2)
+    ends[2]!()
+    await settle()
+    expect(stays).toBe(0)
+  })
+
+  it.each(["depositAddress", "shareRequestLink"] as const)(
+    "says no payment paused when only %s ran as the time ended",
+    async (work) => {
+      const lifecycle = createLifecycle(createPace())
+      let end!: () => void
+      const done = lifecycle.backgroundWork(
+        work,
+        () => new Promise<void>((resolve) => (end = resolve)),
+      )
+      lifecycle.hear("expired")
+      const send = lifecycle.backgroundWork("send", () => done)
+      expect(lifecycle.busy.get()).toEqual({ work: [work, "send"] })
+      lifecycle.hear("expired")
+      expect(lifecycle.busy.get()).toEqual({ work: [work, "send"], interrupted: true })
+      end()
+      await send
+    },
+  )
+
   it.each([
     { held: true, when: "starts" },
     { held: false, when: "ends" },
