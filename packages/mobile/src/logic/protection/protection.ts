@@ -71,27 +71,20 @@ export const loggedInWith = ({ backup, second, byPhoneKey }: EngineProtection) =
  */
 export interface ListedKey {
   key: "remembered" | ProtectionKey
-  badges: readonly KeyBadge[]
+  /** It logged in on this phone, on an account with two keys. */
+  loggedIn: boolean
 }
-
-/** What a badge says of a key. */
-export type KeyBadge = "loggedIn" | "approvesPayments"
 
 /**
  * The account's keys in one order, whichever logged in: the first passkey, the backup, then the
- * phone key. With two keys, a badge marks the one that logged in on this phone, and another marks
- * this phone's phone key, which approves payments here.
+ * phone key. With two keys, it marks the one that logged in on this phone.
  */
 export function listedKeys({ backup, second, byPhoneKey }: EngineProtection): ListedKey[] {
-  if (!second) return [{ key: "remembered", badges: [] }]
-  const remembered: ListedKey = { key: "remembered", badges: byPhoneKey ? [] : ["loggedIn"] }
-  if (second === "passkey") {
-    const other: ListedKey = { key: second, badges: [] }
-    return backup ? [other, remembered] : [remembered, other]
-  }
-  const badges: KeyBadge[] = byPhoneKey ? ["loggedIn"] : []
-  if (second === "phoneKey") badges.push("approvesPayments")
-  return [remembered, { key: second, badges }]
+  if (!second) return [{ key: "remembered", loggedIn: false }]
+  const remembered: ListedKey = { key: "remembered", loggedIn: !byPhoneKey }
+  if (second !== "passkey") return [remembered, { key: second, loggedIn: !!byPhoneKey }]
+  const other: ListedKey = { key: second, loggedIn: false }
+  return backup ? [other, remembered] : [remembered, other]
 }
 
 /**

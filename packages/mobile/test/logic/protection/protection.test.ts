@@ -106,95 +106,95 @@ test("names the passkey that logged in only when the account has two passkeys", 
     assert.equal(loggedInWith(protection), passkey, what)
 })
 
-test("lists the keys in one order, marking the key that logged in and the phone key that pays", () => {
+test("lists the keys in one order, marking the one that logged in", () => {
   const cases: [string, EngineProtection, ReturnType<typeof listedKeys>][] = [
-    ["one passkey, unmarked", { passkey: SYNCED }, [{ key: "remembered", badges: [] }]],
+    ["one passkey, unmarked", { passkey: SYNCED }, [{ key: "remembered", loggedIn: false }]],
     [
       "the first passkey, then the backup",
       { passkey: SYNCED, second: "passkey" },
       [
-        { key: "remembered", badges: ["loggedIn"] },
-        { key: "passkey", badges: [] },
+        { key: "remembered", loggedIn: true },
+        { key: "passkey", loggedIn: false },
       ],
     ],
     [
       "the first passkey, then the backup that logged in",
       { passkey: SYNCED, backup: true, second: "passkey" },
       [
-        { key: "passkey", badges: [] },
-        { key: "remembered", badges: ["loggedIn"] },
+        { key: "passkey", loggedIn: false },
+        { key: "remembered", loggedIn: true },
       ],
     ],
     [
-      "this phone's phone key, which approves payments",
+      "the passkey that logged in, then this phone's phone key",
       { passkey: SYNCED, second: "phoneKey" },
       [
-        { key: "remembered", badges: ["loggedIn"] },
-        { key: "phoneKey", badges: ["approvesPayments"] },
+        { key: "remembered", loggedIn: true },
+        { key: "phoneKey", loggedIn: false },
       ],
     ],
     [
-      "a phone key that stopped, which approves nothing",
+      "the passkey that logged in, then a phone key that stopped",
       { passkey: SYNCED, second: "stopped" },
       [
-        { key: "remembered", badges: ["loggedIn"] },
-        { key: "stopped", badges: [] },
+        { key: "remembered", loggedIn: true },
+        { key: "stopped", loggedIn: false },
       ],
     ],
     [
-      "another phone's phone key, which approves nothing here",
+      "the passkey that logged in, then another phone's phone key",
       { passkey: SYNCED, second: "otherPhone" },
       [
-        { key: "remembered", badges: ["loggedIn"] },
-        { key: "otherPhone", badges: [] },
+        { key: "remembered", loggedIn: true },
+        { key: "otherPhone", loggedIn: false },
       ],
     ],
     [
       "a key the chain didn't name",
       { passkey: SYNCED, second: "unread" },
       [
-        { key: "remembered", badges: ["loggedIn"] },
-        { key: "unread", badges: [] },
+        { key: "remembered", loggedIn: true },
+        { key: "unread", loggedIn: false },
       ],
     ],
     [
-      "this phone's phone key, which logged in and approves payments",
+      "this phone's phone key, which logged in",
       { passkey: SYNCED, byPhoneKey: true, second: "phoneKey" },
       [
-        { key: "remembered", badges: [] },
-        { key: "phoneKey", badges: ["loggedIn", "approvesPayments"] },
+        { key: "remembered", loggedIn: false },
+        { key: "phoneKey", loggedIn: true },
       ],
     ],
     [
       "a phone key that logged in, then stopped",
       { passkey: SYNCED, byPhoneKey: true, second: "stopped" },
       [
-        { key: "remembered", badges: [] },
-        { key: "stopped", badges: ["loggedIn"] },
+        { key: "remembered", loggedIn: false },
+        { key: "stopped", loggedIn: true },
       ],
     ],
     [
       "a phone key that logged in, which the chain didn't name since",
       { passkey: SYNCED, byPhoneKey: true, second: "unread" },
       [
-        { key: "remembered", badges: [] },
-        { key: "unread", badges: ["loggedIn"] },
+        { key: "remembered", loggedIn: false },
+        { key: "unread", loggedIn: true },
       ],
     ],
     [
       "a phone key that logged in, after the backup the phone remembers",
       { passkey: SYNCED, backup: true, byPhoneKey: true, second: "phoneKey" },
       [
-        { key: "remembered", badges: [] },
-        { key: "phoneKey", badges: ["loggedIn", "approvesPayments"] },
+        { key: "remembered", loggedIn: false },
+        { key: "phoneKey", loggedIn: true },
       ],
     ],
     [
       "two passkeys, while the phone key that logged in didn't read",
       { passkey: SYNCED, byPhoneKey: true, second: "passkey" },
       [
-        { key: "remembered", badges: [] },
-        { key: "passkey", badges: [] },
+        { key: "remembered", loggedIn: false },
+        { key: "passkey", loggedIn: false },
       ],
     ],
   ]

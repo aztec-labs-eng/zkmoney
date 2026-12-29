@@ -22,12 +22,7 @@ import type { BackupPlace, EngineKeyAdd, EngineProtection } from "@obsidion/mobi
 import type { EngineClient, UnlockMethod } from "../../logic/engineClient/engineClient"
 import { addedKey, attempting, type AddedKey } from "../../logic/keyAdd/keyAdd"
 import { fill } from "../../logic/fill/fill"
-import {
-  listedKeys,
-  protectionView,
-  type KeyBadge,
-  type Rating,
-} from "../../logic/protection/protection"
+import { listedKeys, protectionView, type Rating } from "../../logic/protection/protection"
 import { passkeyPlace } from "../../logic/secondKey/secondKey"
 import { copy as addCopy } from "../KeyAddSheet/KeyAddSheet.copy"
 import { phoneKeyIcon } from "../SecondKeySheet/SecondKeySheet"
@@ -37,17 +32,14 @@ import { copy } from "./AccountProtectionScreen.copy"
 /** The web's rating of an account's keys. */
 export const RATING: Rating = { level: protectionLevel, sentence: protectionSentence }
 
-/** The badges on the keys: the one that logged in, and the phone key that approves payments. */
-const BADGES = {
-  loggedIn: { label: copy.loggedIn, tone: "paid", icon: "check" },
-  approvesPayments: { label: copy.approvesPayments, tone: "cancelled" },
-} satisfies Record<KeyBadge, StatusBadgeProps>
+/** The badge on the key that logged in. */
+const LOGGED_IN: StatusBadgeProps = { label: copy.loggedIn, tone: "paid", icon: "check" }
 
 /**
  * Account protection, from Settings: the account's level on the web's card, then its keys in one
- * order, with badges on the one that logged in and the one that approves payments. A key that
- * doesn't work on this phone, another phone's phone key or this phone's once Face ID changed, shows
- * dimmed. An account with one key offers a second (P4.4), and an add under way shows its step.
+ * order, with a badge on the one that logged in. A key that doesn't work on this phone, another
+ * phone's phone key or this phone's once Face ID changed, shows dimmed. An account with one key
+ * offers a second (P4.4), and an add under way shows its step.
  */
 export function AccountProtectionScreen({
   engine,
@@ -112,15 +104,15 @@ function Keys({
 }) {
   const { level, sentence } = protectionView(protection, RATING, copy.card(method))
   const { passkey, backup } = protection
-  const rows = listedKeys(protection).map(({ key, ...listed }): SettingsRowProps => {
-    const badges = listed.badges.map((badge) => BADGES[badge])
+  const rows = listedKeys(protection).map(({ key, loggedIn }): SettingsRowProps => {
+    const marked = loggedIn && { badge: LOGGED_IN }
     return key === "remembered"
       ? {
           kind: "item",
           label: copy.passkey(!!backup),
           icon: "key",
           detail: passkeyPlace(passkey, copy.passkeyPlace),
-          badges,
+          ...marked,
         }
       : {
           kind: "item",
@@ -128,7 +120,7 @@ function Keys({
           icon: key === "passkey" || key === "unread" ? "key" : phoneKeyIcon(method),
           detail: copy.keyPlace(key, method),
           dimmed: key === "stopped" || key === "otherPhone",
-          badges,
+          ...marked,
         }
   })
   return (

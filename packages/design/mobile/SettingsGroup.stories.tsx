@@ -64,7 +64,7 @@ export const Items: Story = {
   },
 }
 
-export const ItemsWithBadges: Story = {
+export const ItemWithBadge: Story = {
   args: {
     title: "On this account",
     rows: [
@@ -73,38 +73,13 @@ export const ItemsWithBadges: Story = {
         label: "Passkey",
         icon: "key",
         detail: "iCloud Keychain · Works on any device",
-        badges: [{ label: "Logged in", tone: "paid", icon: "check" }],
+        badge: { label: "Logged in", tone: "paid", icon: "check" },
       },
       {
         kind: "item",
         label: "Phone key",
         icon: "scan",
         detail: "This iPhone · Face ID",
-        badges: [{ label: "Approves payments", tone: "cancelled" }],
-      },
-    ],
-  },
-}
-
-export const ItemWithTwoBadges: Story = {
-  args: {
-    title: "On this account",
-    rows: [
-      {
-        kind: "item",
-        label: "Passkey",
-        icon: "key",
-        detail: "iCloud Keychain · Works on any device",
-      },
-      {
-        kind: "item",
-        label: "Phone key",
-        icon: "scan",
-        detail: "This iPhone · Face ID",
-        badges: [
-          { label: "Logged in", tone: "paid", icon: "check" },
-          { label: "Approves payments", tone: "cancelled" },
-        ],
       },
     ],
   },
