@@ -90,6 +90,7 @@ test("a figure shows the way its money moves the balance: - out of it, + into it
   assert.equal(signed("$25.00", "in"), "+$25.00")
   assert.equal(signed("$1,234.56", "out"), "-$1,234.56")
   assert.equal(signed("0.5 ETH", "in"), "+0.5 ETH")
+  assert.equal(signed("<0.0001 ETH", "out"), "-<0.0001 ETH")
 })
 
 test("a figure takes its direction's sign in place of the one it had", () => {
