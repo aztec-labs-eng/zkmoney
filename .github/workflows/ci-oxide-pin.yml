@@ -11,6 +11,9 @@ name: CI — Oxide Pin On main
 # `vendor/oxide` conflict that neither side could resolve — a submodule holds
 # one value, and no single SHA satisfied both branches.
 #
+# A pull request's pin must also hold every commit of the base branch's pin; the
+# script says why.
+#
 # Escape hatch: the `pin-pre-merge` label. It records a deliberate pre-merge pin
 # rather than hiding it, and has to come off before the PR can go in.
 on:
@@ -38,9 +41,16 @@ jobs:
     steps:
       # No `submodules:` — the pin is a gitlink in this repo's tree, and the
       # check reads ancestry from the API, so oxide is never cloned.
+      #
+      # On a pull request this is GitHub's merge of the head into the base, so
+      # the pin read is the one the merge would leave: a branch that never moved
+      # the gitlink has the base's pin here. Depth 2 brings the merge's parents,
+      # and the first is the base commit.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 2
 
-      - name: Assert the pin is on oxide main
+      - name: Assert the pin is on oxide main and keeps the base's commits
         env:
           # Same org, but the default GITHUB_TOKEN is still scoped to this
           # repository alone and 404s on oxide. OXIDE_SUBMODULE_PAT already carries
@@ -49,4 +59,7 @@ jobs:
           # narrower, read-only credential. The step says so explicitly when the
           # read fails.
           GH_TOKEN: ${{ secrets.OXIDE_READ_TOKEN || secrets.OXIDE_SUBMODULE_PAT || secrets.GITHUB_TOKEN }}
+          # On a pull request, the merge's first parent. A push and a manual run
+          # have none.
+          PIN_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
         run: .github/scripts/assert-oxide-pin-on-main.sh
