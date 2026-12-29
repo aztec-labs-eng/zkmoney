@@ -11,10 +11,11 @@ export type BusyWork =
   | "moveSavings"
 
 /**
- * The page's work that iOS would pause with the app: a payment, or the publish that a request
- * link's first hand-out starts.
+ * The page's work that iOS would pause with the app: a payment, the publish that a request link's
+ * first hand-out starts, or the broadcast that tells the relayer of a deposit address Add money or
+ * an Investments deposit waits to show.
  */
-export type HeldWork = BusyWork | "shareRequestLink"
+export type HeldWork = BusyWork | "shareRequestLink" | "depositAddress"
 
 /**
  * The work the page runs now that iOS would pause with the app, so a screen asks the person to keep
@@ -23,7 +24,10 @@ export type HeldWork = BusyWork | "shareRequestLink"
 export interface EngineBusy {
   /** In the order it started. */
   work: HeldWork[]
-  /** iOS ended the app's background time while some of it ran, so it paused until the app returned. */
+  /**
+   * iOS ended the app's background time while a payment ran, so it paused until the app returned.
+   * Other work that paused isn't the payment's to say, so it never sets this.
+   */
   interrupted?: true
 }
 
