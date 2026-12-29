@@ -176,8 +176,9 @@ describe("SwapExitModal", () => {
     reason: "stuck" | "unswappable",
     rec: WithdrawalRecord | undefined = record,
     move?: { record: MoveRecord; run: boolean },
+    linkFragment?: string,
   ) => {
-    const props = move ? { record: rec, move } : { record: rec ?? record }
+    const props = move ? { record: rec, move } : { record: rec ?? record, linkFragment }
     await act(async () => {
       root.render(
         <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
@@ -425,6 +426,12 @@ describe("SwapExitModal", () => {
   it("starts a bridge-out's recovery destination at the connected wallet, not the recipient", async () => {
     const bridgeOut = { provider: "across", chainId: 8453, chainName: "Base", minReceived: "1" }
     await render("unswappable", { ...record, phase: "recoverable", bridgeOut } as WithdrawalRecord)
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="Recover DAI to"]')!
+    expect(input.value).toBe(CONNECTED)
+  })
+
+  it("starts a link cash-out's recovery destination at the connected wallet, not the recipient", async () => {
+    await render("unswappable", { ...record, phase: "recoverable" }, undefined, "fragment")
     const input = container.querySelector<HTMLInputElement>('input[aria-label="Recover DAI to"]')!
     expect(input.value).toBe(CONNECTED)
   })
