@@ -61,6 +61,10 @@ function palette(theme: Theme) {
       lensRim: design["border-hint"],
       /** The dashed rim of a hint row. */
       hintRim: design["border-hint"],
+      /** The dashed edge of a coming mark in a MarkStack. */
+      comingRim: design["brand-disabled-text"],
+      /** The disc behind Aztec's symbol, dark in both themes. */
+      aztecMark: design["surface-aztec-mark"],
       /** A toast's fill: the strong text's color, so it stands out from the page in both themes. */
       toast: design["text-strong"],
       /** A toast's words and check, in the page's color. */
@@ -167,6 +171,8 @@ export const opacity = {
   idle: 0.8,
   /** A figure under a GlyphShimmer, where its light is not: the web's `--glyph-shimmer-base`. */
   shimmerBase: 0.55,
+  /** The top of the fade under a price chart's line, as the web's chart draws it. */
+  chartFade: 0.22,
   /**
    * The page's color over the page while the search dock's menu or search is open, where the page
    * does not blur. Nearly opaque, since the search's results sit on it.
@@ -181,6 +187,10 @@ export const opacity = {
 export const size = {
   /** A button's height. */
   cta: 48,
+  /** A price chart's height, its line's width and its marked price's dot's radius. */
+  chart: 180,
+  chartLine: 2,
+  chartDot: 4,
   field: 48,
   /** The top bar's square buttons and its search. */
   iconButton: 40,
@@ -281,6 +291,13 @@ export const size = {
   emptyMark: 56,
   /** The line under an empty state's title. */
   emptyCopy: 222,
+  /** A MarkStack's round slots, how far each covers the next, and the mark inside one. */
+  stackSlot: 64,
+  stackOverlap: 14,
+  stackMark: 58,
+  /** A coming mark's dashed edge, around the mark, and its glyph. */
+  stackRim: 1.5,
+  stackGlyph: 24,
   /** A row's button, such as Add contact. */
   rowButton: 32,
   /** A dot that marks something new, or the inner dot of a selected radio circle. */
@@ -295,6 +312,8 @@ export const size = {
   dock: 56,
   /** A tab in the search dock's menu. */
   dockTab: 52,
+  /** The room its menu's tabs have for their names, wider than any. */
+  dockMenu: 240,
   /** The arms of the corners a scanned code lines up in. */
   viewfinderCorner: 32,
 } as const
@@ -328,6 +347,8 @@ export const skeleton = {
   amount: { width: 72, height: 14 },
   /** Wallet's balance figure. */
   balance: { width: 190, height: 44 },
+  /** An investing asset's price on Invest. */
+  price: { width: 140, height: 28 },
   /** A Shimmer's light, as a share of the Shimmer's width. */
   light: 0.5,
   /** A GlyphShimmer's light, as a share of the figure's width. */

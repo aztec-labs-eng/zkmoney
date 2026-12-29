@@ -19,13 +19,10 @@ import {
   type SpotAsset,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import {
-  investOpen,
-  useDayChanges,
-  useInvest,
-} from "@obsidion/wallet-features/flows/invest/useInvest"
+import { useDayChanges, useInvest } from "@obsidion/wallet-features/flows/invest/useInvest"
 import {
   chartPointView,
+  investOpen,
   selectChartView,
   selectRangeMove,
   selectMarketView,
