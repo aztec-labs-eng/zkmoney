@@ -33,17 +33,18 @@
 // viewer's User-Agent as `x-viewer-user-agent`, which zkmoney-api reads only into the marketing
 // pings' device and browser buckets.
 //
-// The mobile app's hidden wallet page posts to the usage and predicate routes from its own origin (a
-// custom scheme on iOS, the WebView asset loader on Android), as a text/plain request that never
-// preflights. The response names that origin, and only that one, so the page can read the answer.
-// Neither origin proves the caller is the app: the answers are uncredentialed and hold nothing private.
+// The mobile app's hidden wallet page posts to the usage and predicate routes, and reads the prices
+// and market routes, from its own origin (a custom scheme on iOS, the WebView asset loader on
+// Android). Its posts are text/plain and its reads are plain GETs, so neither preflights. The
+// response names that origin, and only that one, so the page can read the answer. Neither origin
+// proves the caller is the app: the answers are uncredentialed and hold nothing private.
 import { SSMClient, GetParametersByPathCommand } from "@aws-sdk/client-ssm";
 
 const ssm = new SSMClient({});
 const BUNDLE_TTL_MS = 5 * 60 * 1000;
 const UPSTREAM_TIMEOUT_MS = 8_000;
 const VIEWER_GEO_ROUTE = { name: "usage", path: "/events" };
-const APP_PAGE_ROUTES = new Set(["usage", "predicate"]);
+const APP_PAGE_ROUTES = new Set(["usage", "predicate", "prices", "market"]);
 const APP_PAGE_ORIGINS = new Set(["zkm-engine://app", "https://appassets.androidplatform.net"]);
 const COUNTRY = /^[A-Z]{2}$/;
 const USER_AGENT_MAX = 512;
@@ -100,6 +101,16 @@ function injected(route, params) {
     headers[header] = value;
   }
   return headers;
+}
+
+// The answer, with the app page's origin named on a copy, so a kept GET answer never carries one
+// caller's origin to the next.
+function forAppPage(name, origin, response) {
+  if (!APP_PAGE_ROUTES.has(name) || !APP_PAGE_ORIGINS.has(origin)) return response;
+  return {
+    ...response,
+    headers: { ...response.headers, "access-control-allow-origin": origin, vary: "origin" },
+  };
 }
 
 const anchored = (pattern) => new RegExp(`^(?:${pattern})$`);
@@ -168,7 +179,8 @@ export const handler = async (event) => {
     if (!route.get.some((pattern) => anchored(pattern).test(subpath))) {
       return json(404, { error: "unknown path" });
     }
-    return get(route, name, subpath, event.queryStringParameters, params);
+    const answer = await get(route, name, subpath, event.queryStringParameters, params);
+    return forAppPage(name, event.headers?.origin, answer);
   }
   if (!route || !route.paths?.includes(subpath)) return json(404, { error: "unknown path" });
 
@@ -200,17 +212,9 @@ export const handler = async (event) => {
     body,
     signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
   });
-  const responseHeaders = {
-    "content-type": upstream.headers.get("content-type") ?? "application/json",
-  };
-  const origin = event.headers?.origin;
-  if (APP_PAGE_ROUTES.has(name) && APP_PAGE_ORIGINS.has(origin)) {
-    responseHeaders["access-control-allow-origin"] = origin;
-    responseHeaders.vary = "origin";
-  }
-  return {
+  return forAppPage(name, event.headers?.origin, {
     statusCode: upstream.status,
-    headers: responseHeaders,
+    headers: { "content-type": upstream.headers.get("content-type") ?? "application/json" },
     body: await upstream.text(),
-  };
+  });
 };
