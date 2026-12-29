@@ -28,6 +28,8 @@ interface Props extends SheetSubmitProps {
   message?: { value: string; onChange(text: string): void; label?: string; placeholder?: string }
   /** What shows between the fields and the button, such as what went wrong. */
   children?: ReactNode
+  /** The sheet pins the button in its `footer`, so the form leaves it out. */
+  pinned?: boolean
 }
 
 /**
@@ -48,6 +50,7 @@ export function AmountForm({
   limit,
   message,
   children,
+  pinned,
   ...step
 }: Props) {
   const problem = amountProblem(amount)
@@ -76,7 +79,7 @@ export function AmountForm({
         />
       )}
       {children}
-      <SheetSubmit {...step} />
+      {!pinned && <SheetSubmit {...step} />}
     </>
   )
 }

@@ -443,6 +443,12 @@ export const tokenGroups = [
         note: "the page under a sheet",
         platforms: ["native"],
       },
+      "surface-glass-shade": {
+        value: "#000000",
+        light: "{surface-page-film}",
+        note: "tints Liquid Glass under a muted line, at an alpha that suits the iOS version",
+        platforms: ["native"],
+      },
       "shadow-float": {
         value: "0 8px 24px rgba(0, 0, 0, 0.4)",
         note: "the lift of the tab bar and the menu off the page",

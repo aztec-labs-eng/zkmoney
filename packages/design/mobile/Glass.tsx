@@ -1,5 +1,6 @@
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect"
 import { View, type ColorValue, type StyleProp, type ViewProps, type ViewStyle } from "react-native"
+import { useReduceMotion } from "./reduceMotion"
 import { motion } from "./tokens"
 
 /** Whether the phone draws Liquid Glass: iOS 26 and later. */
@@ -27,18 +28,28 @@ export function Glass({ fill, interactive, style, ...view }: GlassProps) {
 /**
  * A lens of Liquid Glass, which forms as it is `lifted` and melts away after. It stays mounted
  * between the two, drawing nothing, since iOS animates the glass and not the view: one that fades
- * loses its effect. It blurs what lies under it, so words go over it. Only for a phone with
- * `liquidGlass`.
+ * loses its effect. With Reduce Motion it comes and goes at once. It blurs what lies under it, so
+ * words go over it, and a `tint` keeps small ones readable. Only for a phone with `liquidGlass`.
  */
-export function GlassLens({ lifted, style }: { lifted: boolean; style: StyleProp<ViewStyle> }) {
+export function GlassLens({
+  lifted,
+  tint,
+  style,
+}: {
+  lifted: boolean
+  tint?: ColorValue
+  style: StyleProp<ViewStyle>
+}) {
+  const reduceMotion = useReduceMotion()
   return (
     <GlassView
       glassEffectStyle={{
         // The `clear` style turns solid white over a light track.
         style: lifted ? "regular" : "none",
-        animate: true,
+        animate: !reduceMotion,
         animationDuration: motion.lensForm / 1000,
       }}
+      tintColor={tint}
       style={style}
     />
   )
