@@ -341,6 +341,8 @@ export interface Engine {
   request(method: string, params: string): Promise<string>
   /** Hears what the app says about itself. */
   lifecycle(event: AppEvent): void
+  /** Settles once no deposit address waits for its broadcast (`Lifecycle.stay`). */
+  stay(): Promise<void>
   close(): void
 }
 
@@ -1792,6 +1794,7 @@ export function createEngine(deps: EngineDeps): Engine {
       }
     },
     lifecycle: deps.lifecycle.hear,
+    stay: deps.lifecycle.stay,
     close() {
       bridge.close()
       links.close()
