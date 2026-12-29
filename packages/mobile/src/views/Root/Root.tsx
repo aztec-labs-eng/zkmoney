@@ -634,7 +634,7 @@ export function Root({
    * first deposit, which registers the tag, and so does Receive. A try that failed goes on from
    * where it stopped.
    */
-  const onSignUp = async (tag?: string) => {
+  const onSignUp = async (tag?: string, picked?: boolean) => {
     const from = signUp ?? OFFERED
     if (from.busy || route?.kind !== "prompt" || signOut.deleting) return
     if (signIn.busy || keptTurn === "opening" || heldByAdd()) return
@@ -644,7 +644,7 @@ export function Root({
     setMissed(undefined)
     setSignIn(IDLE)
     toAccounts()
-    setSignUp(trying(from))
+    setSignUp({ ...trying(from), tag, picked })
     // The sign-up funnel starts at the first Create an account, which the page hears before it.
     if (!signUp) await engine.request("signUpOffered", null)
     setKeyFailure(undefined)
@@ -652,7 +652,7 @@ export function Root({
     const offer = secondKeyOffer(engine.phoneKeyAvailable(), backupPlaces)
     const reply = await engine.requestCreating(
       "signUp",
-      from.link ? { ...offer, link: from.link, ...(tag && { tag }) } : offer,
+      from.link ? { ...offer, link: from.link, ...(picked && { tag }) } : offer,
     )
     if (!reply.ok) {
       setSignUp((current) => current && afterSignUp(current, reply.failure))
@@ -663,7 +663,7 @@ export function Root({
     // The paylink pays by its ticket, the drawn tag's price when the person kept that tag, or a
     // chosen name's price for the tag they picked.
     const split =
-      from.linkOffer === "ticket" || !tag
+      from.linkOffer === "ticket" || !picked
         ? from.split
         : from.linkOffer === "paid"
         ? from.chosenSplit
@@ -1406,7 +1406,7 @@ export function Root({
         engine={engine}
         signUp={signUp}
         canAsk={route?.kind === "prompt"}
-        onContinue={(tag) => void onSignUp(tag)}
+        onContinue={(tag, picked) => void onSignUp(tag, picked)}
         onClose={closable(signUp) ? () => setSignUp(undefined) : undefined}
       />
     ) : !account && page.sheet ? (

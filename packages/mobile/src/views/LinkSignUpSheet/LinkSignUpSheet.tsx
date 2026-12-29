@@ -20,7 +20,7 @@ import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { debugText } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
 import { PRIVACY_URL, TERMS_URL } from "../../logic/legal/legal"
-import { tagLocked, troubleOf, type SignUp } from "../../logic/signUp/signUp"
+import { passkeySaved, tagLocked, troubleOf, type SignUp } from "../../logic/signUp/signUp"
 import { tagPickable, tagVerdict, type TagVerdict } from "../../logic/signUp/tagPick"
 import { DebugTrace, FailureMessage } from "../FailureMessage/FailureMessage"
 import { ReportAction } from "../ReportAction/ReportAction"
@@ -35,10 +35,10 @@ interface Props {
   /** False when this build cannot ask for a passkey. */
   canAsk: boolean
   /**
-   * Creates the account, or goes on from where the last try stopped. `tag` is the @tag the
-   * person kept or picked, on a sign-up whose paylink pays for any free tag.
+   * Creates the account, or goes on from where the last try stopped. `tag` is the @tag the field
+   * shows, and `picked` says the person typed it in place of the drawn one.
    */
-  onContinue(tag?: string): void
+  onContinue(tag: string, picked: boolean): void
   /** Takes the sheet down. Absent while a try runs. */
   onClose?(): void
 }
@@ -88,12 +88,13 @@ function PaylinkLines({ engine, id }: { engine: EngineClient; id: string }) {
 export function LinkSignUpSheet({ engine, signUp, canAsk, onContinue, onClose }: Props) {
   const { reports } = engine
   const ticket = signUp.linkOffer === "ticket"
-  const pick = useTagPick(engine, !ticket)
+  const pick = useTagPick(engine, !ticket, signUp.tag)
   const locked = tagLocked(signUp)
-  const verdict = tagVerdict(pick)
+  // The saved passkey is named for the tag, so nothing is left to check or say about it.
+  const verdict = passkeySaved(signUp) ? undefined : tagVerdict(pick)
   const tag = typedTag(pick.typed)
   // The passkey is named for the @tag, so it waits for the tag the field shows.
-  const ready = (locked && pick.drawn !== undefined) || tagPickable(verdict)
+  const ready = (locked && pick.drawn !== undefined) || (!!verdict && tagPickable(verdict))
   /** Without a ticket, a tag other than the drawn one costs a chosen name's price. */
   const chosen = !ticket && verdict === "available"
   const trouble = troubleOf(signUp)
@@ -155,7 +156,9 @@ export function LinkSignUpSheet({ engine, signUp, canAsk, onContinue, onClose }:
           title={signUp.busy ? busy : trouble ? copy.tryAgain : copy.continue}
           busy={signUp.busy}
           isDisabled={!canAsk || !ready}
-          onPress={() => onContinue(tag && tag !== pick.drawn ? tag : undefined)}
+          onPress={() =>
+            onContinue(tag, passkeySaved(signUp) ? !!signUp.picked : tag !== pick.drawn)
+          }
         />
         {trouble?.kind === "closed" && (
           <Text variant="caption" tone="secondary" align="center">

@@ -37,13 +37,21 @@ test("a closed passkey sheet says so, and the next try clears it", () => {
   assert.equal(troubleOf(trying(closed)), undefined)
 })
 
-test("a paylink's sign-up keeps its paylink, and whether it pays, over every try", () => {
-  const fromLink = { ...OFFERED, link: "l1", linkOffer: "ticket" as const }
+test("a paylink's sign-up keeps its paylink, its typed @tag and whether it pays, over every try", () => {
+  const fromLink = {
+    ...OFFERED,
+    link: "l1",
+    tag: "ann",
+    picked: true,
+    linkOffer: "ticket" as const,
+  }
   const failed = afterSignUp(reach(trying(fromLink), "drawing"), DOWN)
   assert.deepEqual(trying(failed), {
     busy: true,
     reached: "drawing",
     link: "l1",
+    tag: "ann",
+    picked: true,
     linkOffer: "ticket",
   })
 })

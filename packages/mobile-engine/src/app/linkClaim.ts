@@ -1,6 +1,7 @@
 // The paylink the app opened last, as the claim sheet reads it, and its claim (internal-docs/mobile/README.md,
 // "Claiming a paylink"). The fragment stays in here: the view carries only what the reads found.
 import {
+  GOLDEN_TICKET_BRIDGE_REMAINDER,
   REGISTRATION_SCHEDULE_DEFAULTS,
   WALLET_TOKEN_SYMBOL,
   tokenDecimalsForNetwork,
@@ -377,7 +378,11 @@ const activation = (session: ClaimFlowSession, fragment: string) =>
   continuation(session, fragment)?.activation.state
 
 /** The newest claim of the link `linkId` that began at or after `since`, as its Operation keeps it. */
-function lastClaim(records: readonly OperationRecord[], linkId: string | null, since: number) {
+export function lastClaim(
+  records: readonly OperationRecord[],
+  linkId: string | null,
+  since: number,
+) {
   let last: Extract<OperationRecord, { kind: "paylink-claim" }> | undefined
   for (const r of records)
     if (r.kind === "paylink-claim" && r.payload.linkId === linkId && r.startedAt >= since)
@@ -386,8 +391,20 @@ function lastClaim(records: readonly OperationRecord[], linkId: string | null, s
 }
 
 /**
+ * When a claim of the link `linkId` that already runs began, for a sheet that starts to follow it.
+ * Its Operation names the link only once the note is read. Until then `lastClaim` finds an earlier
+ * try or none, so this is the first moment after that failed try, or 0.
+ */
+export function runningSince(records: readonly OperationRecord[], linkId: string | null): number {
+  const op = lastClaim(records, linkId, 0)
+  if (!op) return 0
+  return op.state === "failed" ? op.startedAt + 1 : op.startedAt
+}
+
+/**
  * What the claim `op` left the account, when it also paid for the account's @tag: its note, less
- * the burn that paid the registration, which rides the claim's Operation.
+ * the burn that paid the registration, which rides the claim's Operation. The part of the burn the
+ * registration deposits back counts, less the bridge's dust, as in the split the sign-up quoted.
  */
 export function receivedBy(
   session: Pick<ClaimFlowSession, "withdrawals" | "page">,
@@ -398,8 +415,10 @@ export function receivedBy(
     .records.find((w) => w.operationId === op.operationId && w.intent === "registration")
   const note = BigInt(op.payload.amountAtomic)
   if (!burn?.rawAmount || note === 0n) return undefined
+  const returned = BigInt(burn.returned ?? 0)
+  const back = returned > GOLDEN_TICKET_BRIDGE_REMAINDER ? returned : 0n
   return amountOf(
-    note - BigInt(burn.rawAmount),
+    note - BigInt(burn.rawAmount) + back,
     tokenDecimalsForNetwork(session.page.config.network),
   )
 }
@@ -607,10 +626,7 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
       const records = operations.view.get().records
       if (state.running.has(fragment)) {
         if (auto?.id !== held.id) {
-          // A claim already at work when the sheet showed began with its Operation.
-          const op = lastClaim(records, linkId, 0)
-          const since = op?.state === "local" || op?.state === "sent" ? op.startedAt : deps.now()
-          auto = { id: held.id, since }
+          auto = { id: held.id, since: runningSince(records, linkId) }
         }
         return set({ claim: { state: "running", auto: true }, registering })
       }

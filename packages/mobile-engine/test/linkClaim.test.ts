@@ -1,19 +1,22 @@
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
 import {
+  GOLDEN_TICKET_BRIDGE_REMAINDER,
   Network,
   REGISTRATION_SCHEDULE_DEFAULTS,
   tokenDecimalsForNetwork,
 } from "@obsidion/core/constants"
-import { memoryStore, type ArrivalGrid } from "@obsidion/front-core/headless"
+import { memoryStore, type ArrivalGrid, type OperationRecord } from "@obsidion/front-core/headless"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { encodePaylinkInline } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import {
+  lastClaim,
   linkClaimView,
   linkSignUp,
   openLinkClaims,
   receivedBy,
+  runningSince,
   type HeardTime,
   type LinkRead,
   type VisitorReads,
@@ -291,6 +294,32 @@ describe("linkClaimView", () => {
   })
 })
 
+describe("following a claim that already runs", () => {
+  const op = (state: string, startedAt: number, linkId?: string) =>
+    ({
+      operationId: `op-${startedAt}`,
+      kind: linkId ? "paylink-claim" : undefined,
+      state,
+      startedAt,
+      payload: linkId && { linkId },
+    } as unknown as OperationRecord)
+
+  it.each([
+    ["the first try", []],
+    ["a try after one that failed", [op("failed", 50, "l1")]],
+  ])("finds %s once its Operation names the link", (_, earlier) => {
+    const since = runningSince([...earlier, op("local", 100)], "l1")
+    expect(lastClaim([...earlier, op("local", 100)], "l1", since)).toBeUndefined()
+    const landed = op("settled", 100, "l1")
+    expect(lastClaim([...earlier, landed], "l1", since)).toBe(landed)
+  })
+
+  it("finds the claim that landed while its run was still ending", () => {
+    const landed = op("settled", 100, "l1")
+    expect(lastClaim([landed], "l1", runningSince([landed], "l1"))).toBe(landed)
+  })
+})
+
 describe("what a claim left the account", () => {
   const units = (whole: bigint, cents = 0n) =>
     whole * 10n ** BigInt(DECIMALS) + cents * 10n ** BigInt(DECIMALS - 2)
@@ -316,6 +345,18 @@ describe("what a claim left the account", () => {
       symbol: "DAI",
       decimals: DECIMALS,
     })
+  })
+
+  it("counts the part of the burn the registration deposits back, but not the bridge's dust", () => {
+    const burn = (returned: bigint) => ({
+      operationId: "op-1",
+      intent: "registration",
+      rawAmount: units(0n, 86n).toString(),
+      returned: returned.toString(),
+    })
+    const left = (returned: bigint) => receivedBy(session([burn(returned)]), claim)?.atomic
+    expect(left(units(0n, 15n))).toBe(units(9n, 29n).toString())
+    expect(left(GOLDEN_TICKET_BRIDGE_REMAINDER)).toBe(units(9n, 14n).toString())
   })
 
   it("says nothing for a claim that paid for no registration", () => {

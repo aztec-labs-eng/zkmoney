@@ -18,6 +18,10 @@ export interface SignUp {
   failure?: EngineFailure
   /** The id of the shown paylink the sign-up started from. */
   link?: string
+  /** The @tag of the last try from a paylink, which its sheet shows again after closing for the try. */
+  tag?: string | undefined
+  /** The person typed that @tag, in place of the drawn one. */
+  picked?: boolean | undefined
   /** How that paylink pays for the @tag, as its claim sheet offered the sign-up. */
   linkOffer?: LinkSignUpOffer
   /** The split the paylink's claim commits to, as its claim sheet priced it. */
