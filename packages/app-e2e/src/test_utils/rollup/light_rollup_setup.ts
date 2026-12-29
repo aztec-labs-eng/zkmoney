@@ -7,7 +7,6 @@ import { isL1ToL2MessageReady } from '@aztec-labs/aztec.js/messaging';
 import type { AztecNode } from '@aztec-labs/aztec.js/node';
 import { L1_DIRECT_WRITE_ACCOUNT_INDEX } from '@aztec-labs/end-to-end/fixtures/fixtures.js';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
-import { TestWallet } from '@aztec-labs/end-to-end/test-wallet/test_wallet.js';
 import { createExtendedL1Client } from '@aztec-labs/ethereum/client';
 import { RollupContract } from '@aztec-labs/ethereum/contracts';
 import { EthCheatCodes } from '@aztec-labs/ethereum/test';
@@ -21,6 +20,7 @@ import {
   StubPasskeySigner,
   getPasskeyTestAccountData,
 } from '@oxide/deploy-lib/passkey_test_account/index.js';
+import { TestWallet } from '@oxide/end-to-end/dest/src/aztec_e2e/test-wallet/test_wallet.js';
 import { createFundedPasskeyTestAccounts } from '@oxide/end-to-end/dest/src/test_utils/rollup/passkey_accounts.js';
 import type {
   RollupRootContext,
