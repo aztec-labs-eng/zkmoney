@@ -123,5 +123,5 @@ test("a miss counts once for its own try alone, so a refusal outlasts that try's
 
 test("a page of another protocol is a build fault, whatever else holds", () => {
   const newer = { ...BROKEN, protocol: 60 } as unknown as WalletState
-  assert.deepEqual(blocked(newer), { kind: "build", detail: "page protocol 59, app protocol 58" })
+  assert.deepEqual(blocked(newer), { kind: "build", detail: "page protocol 60, app protocol 59" })
 })
