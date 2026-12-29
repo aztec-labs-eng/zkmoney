@@ -89,8 +89,8 @@ max_fee: {
     /** constructor(password: string, max_fee: integer) */
     constructor: ((password: string, max_fee: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** constructor_and_pay(admin: struct, password_hash: field, max_fee: integer) */
-    constructor_and_pay: ((admin: AztecAddressLike, password_hash: FieldLike, max_fee: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** constructor_and_pay(admin: struct, password: string, max_fee: integer) */
+    constructor_and_pay: ((admin: AztecAddressLike, password: string, max_fee: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** fee_entrypoint_private(max_fee: integer, nonce: field, password: string) */
     fee_entrypoint_private: ((max_fee: (bigint | number), nonce: FieldLike, password: string) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
