@@ -144,7 +144,7 @@ test("a failed ETH withdrawal's money is in Investments, and Try again opens it 
   })
   assert.equal(shown?.failure?.report, "r1")
   assert.deepEqual(shown?.retry, again)
-  // Wallet carries it too: its outcome is its row's, and none until Activity lists it in ETH.
+  // As the last payment, its outcome is its row's, and none until Activity lists it in ETH.
   assert.deepEqual(shownOutcome("payment", own, listing(listed), [], NOW), shown)
   assert.equal(shownOutcome("payment", own, listing(), [], NOW), undefined)
   // After a restart the page holds no payment, so the row alone says where Try again goes.

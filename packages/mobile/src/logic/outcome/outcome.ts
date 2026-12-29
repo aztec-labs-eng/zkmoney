@@ -210,7 +210,8 @@ function paidOutcome(
 /**
  * The outcome of a failed payment Wallet carries, which its tile opens, and a send's row on Wallet
  * before Activity lists it: a send, a paylink, a withdrawal or a claim. A failed payment's money
- * never left. None for a move, whose outcome needs its row. A withdrawal names a saved wallet.
+ * never left. None for a move or a withdrawal from Investments, whose outcome needs its row. A
+ * withdrawal names a saved wallet.
  */
 export function paymentOutcome(
   payment: EnginePayment,

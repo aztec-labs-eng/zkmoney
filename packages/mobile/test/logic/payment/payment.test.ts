@@ -442,7 +442,7 @@ test("Wallet's red and amber tiles leave an Invest withdrawal to its sheet and i
   const closed = { during: "proving", failure: { code: "tx.interrupted" } }
   const cases: [what: string, payment: EnginePayment][] = [
     ["failed as it proved", failed("proving", ran)],
-    ["failed after the node had it", failed("sending", ran)],
+    ["failed after the node had it", failed("sent", ran)],
     ["zk.money closed on it", at("failed", closed, ran)],
     ["unconfirmed", at("settled", { txHash: HASH, inBlock: false }, ran)],
   ]
