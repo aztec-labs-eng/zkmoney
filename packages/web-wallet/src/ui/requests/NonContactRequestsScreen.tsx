@@ -4,7 +4,7 @@ import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { useScreenFlow } from "../parts/useScreenFlow"
-import { requestMoney, WalletError } from "@obsidion/front-core"
+import { requestMoney, WalletError, type PaymentRequest } from "@obsidion/front-core"
 import {
   AvatarStack,
   CountBadge,
@@ -34,6 +34,7 @@ import {
   requesterHandle,
   requestersSummary,
 } from "@obsidion/wallet-features/requests/nonContactView"
+import { requestPostState } from "@obsidion/wallet-features/flows/contacts/requestPosts"
 import { useNonContactRequests } from "@obsidion/wallet-features/flows/requests/useNonContactRequests"
 import styles from "./NonContactRequestsScreen.module.css"
 
@@ -151,16 +152,22 @@ export function NonContactRequestsScreen({
       new WalletError("request.undeclined", undefined, { cause }),
       context,
     )
-  const decline = (id: string) =>
-    void declineRequestById(session, id).catch((cause: unknown) =>
+  const { records: operations } = useStore(session.operations.view)
+  // A decline on its way out keeps the request listed until it is sent.
+  const declining = (request: PaymentRequest) =>
+    requestPostState(request, operations) === "declining"
+  const decline = (request: PaymentRequest) => {
+    if (declining(request)) return
+    void declineRequestById(session, request.id).catch((cause: unknown) =>
       declineFailed(cause, "requests:decline"),
     )
+  }
   // Every request is tried; one sheet reports the first failure.
   const declineAll = async () => {
     setDecliningAll(true)
     const failures: unknown[] = []
     try {
-      for (const request of requests)
+      for (const request of requests.filter((r) => !declining(r)))
         await declineRequestById(session, request.id).catch((cause: unknown) =>
           failures.push(cause),
         )
@@ -187,7 +194,7 @@ export function NonContactRequestsScreen({
           <PillButton
             label={copy.declineAll}
             size="md"
-            disabled={decliningAll}
+            disabled={decliningAll || requests.every(declining)}
             onClick={() => void declineAll()}
           />
         ) : undefined
@@ -209,7 +216,12 @@ export function NonContactRequestsScreen({
               stack
               control={
                 <>
-                  <PillButton label={copy.decline} size="md" onClick={() => decline(request.id)} />
+                  <PillButton
+                    label={copy.decline}
+                    size="md"
+                    disabled={declining(request)}
+                    onClick={() => decline(request)}
+                  />
                   <PillButton
                     label={copy.view}
                     size="md"
@@ -244,7 +256,7 @@ export function NonContactRequestsScreen({
                 fromNonContact
                 onClose={closeDetail}
                 onDecline={() => {
-                  decline(detail.id)
+                  decline(detail)
                   closeDetail()
                 }}
                 onSend={() =>

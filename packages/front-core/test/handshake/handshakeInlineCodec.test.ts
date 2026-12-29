@@ -15,7 +15,7 @@ import type { Failure } from "../../src/engine/errors"
 /* -------------------------------------------------------------------------- */
 
 // EIP-55 mixed-case checksummed EVM addresses (canonical casing must survive).
-const XMTP = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"
+const BOOTSTRAP_OWNER = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"
 const STEALTH = "0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359"
 // Valid Aztec L2 address (< Fr modulus), mixed hex.
 const L2 = "0x0c1d2e3f405162738495a6b7c8d9eafb0c1d2e3f405162738495a6b7c8d9eafb"
@@ -29,7 +29,7 @@ function fullPacket(): HandshakeInlinePacket {
   return {
     version: "1.0:testnet",
     kind: "handshake",
-    xmtpHandle: XMTP,
+    bootstrapOwner: BOOTSTRAP_OWNER,
     uuid: UUID,
     stealthAddress: STEALTH,
     l2Address: L2,
@@ -42,7 +42,7 @@ function minimalPacket(): HandshakeInlinePacket {
   return {
     version: "1.0:testnet",
     kind: "handshake",
-    xmtpHandle: XMTP,
+    bootstrapOwner: BOOTSTRAP_OWNER,
     uuid: UUID,
   }
 }
@@ -86,9 +86,9 @@ describe("handshakeInlineCodec", () => {
 
   describe("canonical address casing", () => {
     it("normalizes a lowercase EVM input to canonical checksum on decode", () => {
-      const lower = { ...minimalPacket(), xmtpHandle: XMTP.toLowerCase() }
+      const lower = { ...minimalPacket(), bootstrapOwner: BOOTSTRAP_OWNER.toLowerCase() }
       // encode accepts lowercase; decode returns canonical checksum.
-      expect(decodeInline(encodeInline(lower)).xmtpHandle).toBe(XMTP)
+      expect(decodeInline(encodeInline(lower)).bootstrapOwner).toBe(BOOTSTRAP_OWNER)
     })
   })
 
@@ -204,7 +204,7 @@ describe("handshakeInlineCodec — tampered tag rejects", () => {
 
   it("rejects a non-string tag on DECODE", async () => {
     const { encode } = await importCbor()
-    for (const tag of [42, true, hexBytes(XMTP), ["alice"]]) {
+    for (const tag of [42, true, hexBytes(BOOTSTRAP_OWNER), ["alice"]]) {
       const m = baseMap()
       m.set(9, tag)
       expect(() => decodeInline(toB64Url(encode(m)))).toThrow(rejected)
@@ -256,7 +256,7 @@ describe("handshakeInlineCodec — tampered wire maps reject", () => {
     expect(() => decodeInline(toB64Url(encode(m)))).toThrow(rejected)
   })
 
-  it("rejects a wrong-length xmtp byte string", async () => {
+  it("rejects a wrong-length bootstrap owner byte string", async () => {
     const { encode } = await importCbor()
     const m = baseMap()
     m.set(4, new Uint8Array(19)) // 19 != 20
@@ -277,7 +277,7 @@ describe("handshakeInlineCodec — tampered wire maps reject", () => {
     expect(() => decodeInline(toB64Url(encode(m)))).toThrow(rejected)
   })
 
-  it("rejects an all-zero xmtp address (passes length, fails sentinel check)", async () => {
+  it("rejects an all-zero bootstrap owner (passes length, fails sentinel check)", async () => {
     const { encode } = await importCbor()
     const m = baseMap()
     m.set(4, new Uint8Array(20)) // all zero
@@ -311,7 +311,7 @@ function baseMap(): Map<number, unknown> {
   m.set(1, 1) // format 1.0
   m.set(2, 1) // chain testnet
   m.set(3, 0) // kind handshake
-  m.set(4, hexBytes(XMTP)) // xmtp 20B
+  m.set(4, hexBytes(BOOTSTRAP_OWNER)) // bootstrapOwner 20B
   m.set(5, hexBytes(`0x${UUID.replaceAll("-", "")}`)) // uuid 16B
   return m
 }

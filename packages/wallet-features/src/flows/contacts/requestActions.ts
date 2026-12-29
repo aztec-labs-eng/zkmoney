@@ -1,86 +1,37 @@
 /**
- * Request-row actions shared by the contact chat and the activity feed, over the session's
- * requests. Decline signals the requester over
- * XMTP, remind re-announces the stored row, cancel is a local status flip.
+ * Request-row actions shared by the contact chat and the activity feed, over the session's requests.
+ * A decline tells the requester, a retry sends a failed request again, and a cancel stays on the
+ * device.
  */
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import {
-  requestAmountBucket,
-  valueOf,
-  type Page,
-  type Requests,
-  type Session,
-} from "@obsidion/front-core/headless"
-import { tokenDecimalsForNetwork } from "@obsidion/sdk"
-import { requestBroadcaster } from "./inbox"
-import { verifyTag } from "./registryResolution"
-import { announceOutgoingRequest, declineIncomingRequest } from "./requestFlow"
+import { WalletError } from "@obsidion/core/errors"
+import { requestAmountBucket, type Page, type Requests } from "@obsidion/front-core/headless"
+import { sendDecline, sendRequest, type PostSession } from "./requestPosts"
 
-export async function resolveXmtpAddress(
-  session: { page: Page },
-  tag: string,
-): Promise<string | null> {
-  return (await verifyTag(session.page, tag))?.xmtpAddress ?? null
-}
-
-type RequestSession = Pick<Session, "wallet" | "network" | "xmtpClient"> & {
-  page: Page
-  requests: Requests
-}
-
-export async function declineRequestById(session: RequestSession, id: string): Promise<boolean> {
-  const { requests, wallet } = session
-  // The wire value peers compare on receive.
-  const networkId = valueOf(wallet)?.networkId
-  if (!networkId) return false
-  const row = await requests.get(id)
-  const declined = await declineIncomingRequest(id, {
-    store: requests,
-    broadcaster: requestBroadcaster(session),
-    resolveXmtpAddress: (tag) => resolveXmtpAddress(session, tag),
-    networkId,
+/** Declines a pending request to the account; false when it is no longer pending. */
+export async function declineRequestById(session: PostSession, id: string): Promise<boolean> {
+  const row = (await session.requests.all()).find((r) => r.id === id)
+  const saved = await session.requests.get(id)
+  if (!saved || row?.direction !== "incoming" || row.status !== "pending") return false
+  await sendDecline(session, saved)
+  session.page.platform.telemetry.event("request_declined", {
+    source: "contact",
+    amount_bucket: requestAmountBucket(BigInt(saved.amountAtomic), saved.tokenDecimals),
+    ...(saved.splitShare && { split: true }),
   })
-  if (declined) {
-    session.page.platform.telemetry.event("request_declined", {
-      source: "contact",
-      amount_bucket: row ? requestAmountBucket(BigInt(row.amountAtomic), row.tokenDecimals) : "any",
-      ...(row?.splitShare && { split: true }),
-    })
-  }
-  return declined
+  return true
 }
 
-export async function cancelRequestById(session: RequestSession, id: string): Promise<boolean> {
+export async function cancelRequestById(
+  session: { page: Page; requests: Requests },
+  id: string,
+): Promise<boolean> {
   const { applied } = await session.requests.cancel(id, session.page.now())
   return applied
 }
 
-/**
- * Re-announce a stored outgoing request over XMTP, recording the reminder once it is delivered.
- * `requesterTag` is the identity's, and `tokenAddress` comes from the session's token.
- */
-export async function remindRequestById(
-  session: RequestSession,
-  id: string,
-  requesterTag: string | undefined,
-  tokenAddress?: string,
-): Promise<boolean> {
-  const store = session.requests
-  const target = await store.get(id)
-  const broadcaster = requestBroadcaster(session)
-  const networkId = valueOf(session.wallet)?.networkId
-  if (!target || !broadcaster || !requesterTag || !tokenAddress || !networkId) return false
-  const delivered = await announceOutgoingRequest(target, {
-    broadcaster,
-    resolveXmtpAddress: (tag) => resolveXmtpAddress(session, tag),
-    requesterTag,
-    networkId,
-    token: {
-      address: tokenAddress,
-      symbol: WALLET_TOKEN_SYMBOL,
-      decimals: tokenDecimalsForNetwork(session.network),
-    },
-  })
-  if (delivered) await store.markReminded(id, session.page.now())
-  return delivered
+/** Sends a request that failed to go out again. */
+export async function retryRequestById(session: PostSession, id: string): Promise<void> {
+  const row = await session.requests.get(id)
+  if (!row) throw new WalletError("request.undelivered", id)
+  await sendRequest(session, row)
 }

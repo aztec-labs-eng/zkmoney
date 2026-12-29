@@ -1,31 +1,23 @@
 /**
- * The split page's screen flow: its link, a payment made another way confirmed, the split
- * cancelled, and a share's request sent to its payer's wallet again.
+ * The split page's screen flow: its link, a payment made another way confirmed, and the split
+ * cancelled.
  */
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import { memoryStore, type ReadonlyStore } from "@obsidion/front-core/headless"
 import type { SplitFailure } from "./splitForm"
-import {
-  cancelSplit,
-  confirmSharePaid,
-  sendShareAgain,
-  splitUrl,
-  type SplitSession,
-} from "./splits"
+import { cancelSplit, confirmSharePaid, splitUrl, type SplitSession } from "./splits"
 
 /** The sheet over the page: a share's payment to confirm, or the split to cancel. */
 export type SplitPageSheet = { kind: "confirm"; share: number } | { kind: "cancel" }
 
-/** What failed last: a confirm, the cancel, or sending a share again, with its error's code. */
+/** What failed last: a confirm or the cancel, with its error's code. */
 export interface SplitPageFailure extends SplitFailure {
-  kind: "confirm" | "cancel" | "resend"
+  kind: "confirm" | "cancel"
 }
 
 export interface SplitPageState {
   /** The link every payer opens, once its key is read. */
   url?: string
-  /** The tagged shares whose request didn't reach their payer's wallet. */
-  unsent: readonly number[]
   sheet?: SplitPageSheet
   busy: boolean
   failed?: SplitPageFailure
@@ -37,7 +29,6 @@ export type SplitPageEvent =
   | { type: "close" }
   | { type: "busy" }
   | { type: "done" }
-  | { type: "sent"; share: number }
   | { type: "failed"; failed: SplitPageFailure }
 
 export function splitPageTransition(s: SplitPageState, e: SplitPageEvent): SplitPageState {
@@ -52,8 +43,6 @@ export function splitPageTransition(s: SplitPageState, e: SplitPageEvent): Split
       return { ...s, busy: true, failed: undefined }
     case "done":
       return { ...s, busy: false, sheet: undefined }
-    case "sent":
-      return { ...s, busy: false, unsent: s.unsent.filter((share) => share !== e.share) }
     case "failed":
       return { ...s, busy: false, failed: e.failed }
   }
@@ -67,16 +56,15 @@ export interface SplitPageFlow {
   /** The open sheet's share was paid another way. */
   confirm(): Promise<void>
   cancel(): Promise<void>
-  resend(share: number): Promise<void>
   start(signal: AbortSignal): void
 }
 
 export function openSplitPageFlow(
-  deps: { session: SplitSession; index: number; unsent: readonly number[] },
+  deps: { session: SplitSession; index: number },
   latest: () => { cancelled(): void },
 ): SplitPageFlow {
   const { session, index } = deps
-  const state = memoryStore<SplitPageState>({ unsent: deps.unsent, busy: false })
+  const state = memoryStore<SplitPageState>({ busy: false })
   const dispatch = (event: SplitPageEvent) => state.set(splitPageTransition(state.get(), event))
   const run = async (kind: SplitPageFailure["kind"], work: () => Promise<void>) => {
     if (state.get().busy) return
@@ -108,11 +96,6 @@ export function openSplitPageFlow(
         await cancelSplit(session, index)
         dispatch({ type: "done" })
         latest().cancelled()
-      }),
-    resend: (share) =>
-      run("resend", async () => {
-        if (await sendShareAgain(session, index, share)) dispatch({ type: "sent", share })
-        else dispatch({ type: "failed", failed: { kind: "resend" } })
       }),
     start(signal) {
       void bestEffort("unknown", splitUrl(session, index)).then((url) => {

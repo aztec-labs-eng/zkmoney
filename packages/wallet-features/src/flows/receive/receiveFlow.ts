@@ -209,13 +209,12 @@ export function openReceiveFlow(
       const parsed = parseRequestAmount(amount)
       dispatch({ type: "requesting", tag })
       try {
-        const requesterTag = session.identity.get().value?.handle
-        if (!requesterTag) throw new WalletError("contact.unavailable", "no requester tag")
+        if (!session.identity.get().value?.handle)
+          throw new WalletError("contact.unavailable", "no requester tag")
         if (!parsed) throw new WalletError("request.invalidAmount", amount)
         if (!signal) throw new WalletError("aborted", "the receive screen has not shown")
         const args = {
           tag,
-          requesterTag,
           amountDisplay: String(parsed),
           note: note.trim() || undefined,
         }

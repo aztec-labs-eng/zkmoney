@@ -40,7 +40,7 @@ The copy of a document in this repository is authoritative. Some documents also 
 - [`paylink/paylinks.md`](paylink/paylinks.md): paylink lifecycle, encoding, claims and refunds.
 - [`paylink/paylink-contracts.md`](paylink/paylink-contracts.md): the Noir escrow contracts.
 - [`paylink/golden-ticket.md`](paylink/golden-ticket.md): the link that pays for its recipient's registration.
-- [`messaging/xmtp.md`](messaging/xmtp.md): XMTP identity, notifications and payment requests.
+- [`messaging/requests.md`](messaging/requests.md): payment requests between accounts, incoming transfers and contact codes.
 
 ## Protocol migration
 

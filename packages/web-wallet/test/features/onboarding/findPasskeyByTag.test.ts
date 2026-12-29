@@ -1727,7 +1727,7 @@ describe("lookupPasskeyByTag", () => {
       l2Address: ADDR,
       rollupId: "1",
       sipaStealthPublicKey: { x: 1n, y: 2n },
-      xmtpAddress: "0xeoa",
+      bootstrapOwner: "0xeoa",
     })
 
   it("more keys than the read covers is inconclusive", async () => {
@@ -1837,7 +1837,7 @@ describe("diagnoseMiss", () => {
       l2Address: ADDR,
       rollupId: "1",
       sipaStealthPublicKey: { x: 1n, y: 2n },
-      xmtpAddress: "0xeoa",
+      bootstrapOwner: "0xeoa",
     })
   const evidence = (
     over: Partial<{ credentialId: string; pubkey: string; addresses: string[] }> = {},

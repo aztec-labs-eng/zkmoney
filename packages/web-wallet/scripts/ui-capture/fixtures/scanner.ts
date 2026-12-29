@@ -26,7 +26,7 @@ export async function scannerCorpus() {
       encodeInline({
         version: `${CONNECT_FORMAT_VERSION}:${session.page.config.network}`,
         kind: "handshake",
-        xmtpHandle: deriveBootstrapKey(masterSecret).address,
+        bootstrapOwner: deriveBootstrapKey(masterSecret).address,
         uuid: "00000000-0000-4000-8000-000000000001",
         time: Date.now(),
         tag: "a".repeat(31),

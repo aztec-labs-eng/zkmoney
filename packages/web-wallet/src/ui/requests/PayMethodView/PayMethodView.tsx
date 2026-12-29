@@ -13,6 +13,7 @@ import { writeClipboard } from "../../parts/hooks"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { openCopyFlow } from "@obsidion/wallet-features/flows/copyFlow"
 import type { MethodDetail, MethodPage } from "@obsidion/wallet-features/flows/requests/payMethods"
+import { noVoucherCopy } from "@obsidion/wallet-features/flows/requests/requestReports"
 import copy from "@obsidion/wallet-features/requests/payMethods.copy"
 import styles from "./PayMethodView.module.css"
 
@@ -57,7 +58,7 @@ export function PayMethodView({
       <Details details={shown.details} />
       {report?.failed && (
         <p className="ww-invite-modal-error" role="alert">
-          {errorMessage(report.failed.error)}
+          {noVoucherCopy(report.failed.error, tag) ?? errorMessage(report.failed.error)}
         </p>
       )}
       {(report || open) && (

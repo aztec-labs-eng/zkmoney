@@ -8,11 +8,11 @@
  * L1 wallet paying the requester's SIPA deposit address.
  *
  * The SIPA resolve runs on mount, outside AccountGate. A signed-out visit boots no PXE until it
- * picks zk.money. An embedded `sipaAddress` is the payee directly; without one the tag CCIP-resolves
- * to one.
- * A payment at the address sends no XMTP signal (no account) — the requester's wallet joins the
+ * picks zk.money or says it paid another way. An embedded `sipaAddress` is the payee directly;
+ * without one the tag CCIP-resolves to one.
+ * A payment at the address tells the requester nothing (no account) — their wallet joins the
  * claimed deposit to the minted row by address instead. A payer who paid one of the requester's own
- * ways says so from a throwaway identity, and the requester confirms it.
+ * ways says so on the link's voucher, and the requester confirms it.
  */
 import { useMemo, useState } from "react"
 import { Outlet, useLocation, useNavigate, useParams } from "react-router-dom"
@@ -67,6 +67,7 @@ import {
   requestPaidTitle,
   type RequestReports,
 } from "@obsidion/wallet-features/flows/requests/requestLandingFlow"
+import { requestReports } from "@obsidion/wallet-features/flows/requests/requestReports"
 import { payProblemCopy, refusesRequester } from "@obsidion/wallet-features/requests/payProblem"
 import { fireRequestOpened } from "@obsidion/wallet-features/flows/requestOpened"
 import { resolveShortRequest } from "@obsidion/wallet-features/flows/requests/shortRequest"
@@ -335,7 +336,8 @@ function AccountlessRequest({
   const analytics = useAnalytics()
   const navigate = useNavigate()
   const { pathname, hash } = useLocation()
-  const { page } = useSession()
+  const session = useSession()
+  const { page } = session
   const { config } = page
   const here = `${pathname}${hash}`
   const back = useBack("/")
@@ -365,7 +367,7 @@ function AccountlessRequest({
           transport: l1Transport(config),
         }) as PublicClient,
       resolveRequest,
-      ...(reports && { reports }),
+      reports: reports ?? requestReports(session),
     }),
   )
   const state = useStore(flow.state)
@@ -446,12 +448,7 @@ function AccountlessRequest({
         <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
           <div className={paid.top}>
             <PaidPill label={requestPaidTitle(packet)} mine />
-            <PaidClaimNote
-              tag={packet.requesterTag}
-              at={way.claim.at}
-              {...(way.remind && { remind: way.remind })}
-              onRemind={flow.remind}
-            />
+            <PaidClaimNote tag={packet.requesterTag} at={way.claim.at} />
           </div>
           <h1 className={paid.heading}>{copy.payPrivately}</h1>
           <PrivatePaymentCard

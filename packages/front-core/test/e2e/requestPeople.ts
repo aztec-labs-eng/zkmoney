@@ -358,7 +358,8 @@ export async function startRequestWorld() {
   /** `row` with what payers said under its id. Anyone with the link can write there. */
   async function withReports(row: StoredRequest): Promise<StoredRequest> {
     let answered = row
-    for (const bytes of await readAnswers(node, contractService, row.id)) {
+    const [answers] = await readAnswers(node, contractService, [row.id])
+    for (const { bytes } of answers!) {
       const answer = decodeRequestMessage(bytes)
       if (answer?.type === "paidAnotherWay") {
         const claim = { type: "claimPaid", method: answer.method, at: Date.now() } as const

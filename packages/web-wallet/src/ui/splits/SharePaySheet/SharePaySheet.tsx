@@ -16,7 +16,6 @@ import type { LinkShare } from "@obsidion/wallet-features/flows/splits/splitLand
 import type { Claim } from "@obsidion/wallet-features/flows/requests/requestLandingTransition"
 import { payWayName } from "@obsidion/wallet-features/flows/payDetails/payWays"
 import { usePayMethods } from "@obsidion/wallet-features/flows/requests/usePayMethods"
-import { remindable } from "@obsidion/wallet-features/flows/requests/requestReports"
 import {
   useCurrentOperation,
   useUserFlowActive,
@@ -135,7 +134,6 @@ function ShareSheet({
     {
       share,
       ...(link && { link }),
-      ...(claim && { claim }),
       savesRequester,
       outcome,
       close: onClose,
@@ -148,12 +146,6 @@ function ShareSheet({
       ),
   )
   const s = useStore(flow.state)
-  const reminder = useStore(flow.reminder)
-  // An hour after the payer last said they paid another way, they can say it again.
-  const remindDue = useStore(
-    session.page.wallClock,
-    (now) => !!reminder && remindable(reminder.at, now),
-  )
   const balance = useStore(session.balances.view)
   const decimals = useStore(session.mainToken)?.decimals ?? DEFAULT_DECIMALS
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
@@ -232,25 +224,7 @@ function ShareSheet({
             }
           />
           <div className="ww-pay__form">
-            {reminder?.report.kind === "failed" && (
-              <span className="ww-pay__error" role="alert">
-                {errorMessage(reminder.report.error)}
-              </span>
-            )}
-            {remindDue || reminder?.report.kind === "sending" ? (
-              <div className={styles.actions}>
-                <PrimaryGradientButton
-                  title={copy.remind}
-                  buttonStyle="secondary"
-                  isLoading={reminder?.report.kind === "sending"}
-                  isDisabled={reminder?.report.kind === "sending"}
-                  onClick={flow.remind}
-                />
-                <PrimaryGradientButton title={splitCopy.done} onClick={onClose} />
-              </div>
-            ) : (
-              <PrimaryGradientButton title={splitCopy.done} onClick={onClose} />
-            )}
+            <PrimaryGradientButton title={splitCopy.done} onClick={onClose} />
           </div>
         </>
       ) : (

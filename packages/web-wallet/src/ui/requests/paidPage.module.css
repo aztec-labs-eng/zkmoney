@@ -32,7 +32,7 @@
 .foot {
   width: 100%;
 }
-/* The pill and the Remind under it, a fixed step apart; the page's gap sets the space to the lead. */
+/* The pill and the note under it, a fixed step apart; the page's gap sets the space to the lead. */
 .top {
   display: flex;
   flex-direction: column;
@@ -40,14 +40,8 @@
   gap: var(--space-24);
   width: 100%;
 }
-.remind {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-12);
+.note {
   width: 100%;
-}
-.remind :global(.ww-invite-modal-error) {
-  margin: 0;
 }
 .foot :global(.ww-invite-modal-foot) {
   margin: 0;

@@ -133,6 +133,12 @@
     "phase": "ordinary"
   },
   {
+    "id": "payments-person-request",
+    "runner": "playwright",
+    "path": "payments/person-request.spec.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "payments-takeover",
     "runner": "playwright",
     "path": "payments/takeover.spec.ts",

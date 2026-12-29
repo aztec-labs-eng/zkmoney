@@ -1,11 +1,10 @@
 /** The connect landing: the stash it takes once, the preview it shows, and the add it confirms. */
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import { toFailure, type ErrorCode } from "@obsidion/core/errors"
 import {
   createContacts,
   decodeInline,
   encodeInline,
-  fixed,
   memoryBackend,
   openDatabase,
   type Contact,
@@ -241,42 +240,39 @@ describe("adding the contact", () => {
 })
 
 describe("the connect landing's deps", () => {
-  const PEER_XMTP = `0x${"ab".repeat(20)}`
+  const PEER_OWNER = `0x${"ab".repeat(20)}`
   const PEER_L2 = `0x${"2".repeat(64)}`
   const OWN_L2 = `0x${"3".repeat(64)}`
 
-  it("send the connect-back on the session's messaging client once the contact is added", async () => {
-    const sent: string[] = []
-    const client = {
-      sendConnectBack: async (peer: string) => {
-        sent.push(peer.toLowerCase())
-        return { ok: true }
-      },
-    }
+  it("save the contact to the session's book on confirm", async () => {
+    const contacts = createContacts({ db: openDatabase(memoryBackend()), now: () => 0 })
     const session = {
-      contacts: createContacts({ db: openDatabase(memoryBackend()), now: () => 0 }),
+      contacts,
       identity: { get: () => ({ value: { handle: "bob", address: OWN_L2 } }) },
-      xmtpClient: fixed("xmtpClient", client),
       page: {},
     } as unknown as Parameters<typeof connectReceiveFlowDeps>[0]
     const deps = connectReceiveFlowDeps(session, { takeStash: () => null })
     const packet = encodeInline({
       version: "1.0:testnet",
       kind: "handshake",
-      xmtpHandle: PEER_XMTP,
+      bootstrapOwner: PEER_OWNER,
       uuid: "a1b2c3d4-e5f6-4a7b-89ab-cdef01234567",
       l2Address: PEER_L2,
       tag: "alice",
     })
     const previewed = await previewConnect(stashToPayload({ hash: `#${packet}` }), {
       decodeInline,
-      verifyTag: async () => ({ status: "resolved", l2Address: PEER_L2, xmtpAddress: PEER_XMTP }),
+      verifyTag: async () => ({
+        status: "resolved",
+        l2Address: PEER_L2,
+        bootstrapOwner: PEER_OWNER,
+      }),
       ownTag: "bob",
       ownL2Address: OWN_L2,
     })
     if (previewed.kind !== "confirm") throw new Error(`expected confirm, got ${previewed.kind}`)
 
     expect(await deps.confirm(previewed.preview)).toMatchObject({ kind: "added" })
-    await vi.waitFor(() => expect(sent).toEqual([PEER_XMTP]))
+    expect(await contacts.all()).toMatchObject([{ tag: "alice", address: PEER_L2, verified: true }])
   })
 })

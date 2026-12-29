@@ -21,7 +21,7 @@ import {
   type ReceiveCodes,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { PAYMENT_REQUEST_NOTE_MAX_LEN } from "@obsidion/sdk"
+import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import { useAnalytics } from "../../../lib/analytics"
 import { amountError } from "../../parts/format"
 import { BrandLockup } from "../../parts/BrandLockup"
@@ -101,7 +101,9 @@ export function ReceiveScreen() {
       {
         session,
         demo,
-        request: (args, signal) => requestFromContact(session, args, signal),
+        request: async (args, signal) => {
+          await requestFromContact(session, args, signal)
+        },
         from: left,
       },
       latest,
@@ -276,10 +278,9 @@ export function ReceiveScreen() {
               spellCheck={true}
               className="zkm-field__input"
               aria-label={copy.note}
-              maxLength={PAYMENT_REQUEST_NOTE_MAX_LEN}
               placeholder={copy.notePlaceholder}
               value={form.note}
-              onChange={(e) => flow.setNote(e.target.value)}
+              onChange={(e) => flow.setNote(truncateUtf8(e.target.value, TRANSFER_MEMO_MAX_BYTES))}
             />
           </label>
         </div>

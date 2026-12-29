@@ -1,4 +1,5 @@
 import * as actual from "@obsidion/wallet-features/flows/contacts/contactPay"
+import type { StoredRequest } from "@obsidion/front-core"
 import { parseUnits } from "viem"
 import { fixtureState, inOperation, operation } from "./control"
 import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
@@ -12,7 +13,7 @@ export const requestFromContact: typeof actual.requestFromContact = async (
 ) => {
   if (!fixtureState()) return actual.requestFromContact(session, args, signal)
   await operation("request")
-  await session.requests.add({
+  const row: StoredRequest = {
     id: field((++sequence + 16).toString(16)),
     contactTag: args.tag,
     direction: "outgoing",
@@ -25,7 +26,9 @@ export const requestFromContact: typeof actual.requestFromContact = async (
     tokenAddress: TOKEN_INFO.address,
     tokenDecimals: 18,
     networkId: ROLLUP,
-  })
+  }
+  await session.requests.add(row)
+  return row
 }
 export const runContactPay: typeof actual.runContactPay = async (args, onStage) => {
   if (!fixtureState()) return actual.runContactPay(args, onStage)
@@ -34,7 +37,6 @@ export const runContactPay: typeof actual.runContactPay = async (args, onStage) 
       args.session,
       {
         tag: args.tag,
-        requesterTag: args.senderTag,
         amountDisplay: args.amountDisplay,
         note: args.note,
       },

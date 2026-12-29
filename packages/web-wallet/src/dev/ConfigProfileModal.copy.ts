@@ -32,7 +32,6 @@ export default {
       network: "Network",
       l1Chain: "L1 chain",
       rollup: "Rollup",
-      xmtp: "XMTP",
       l1Rpc: "L1 RPC",
       l2Rpc: "L2 RPC",
       bundlerRpc: "Bundler RPC",

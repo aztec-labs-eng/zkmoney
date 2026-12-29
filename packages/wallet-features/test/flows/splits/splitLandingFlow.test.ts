@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
  * A payer on a split's link: the share they pick, paying it from the balance with an account, and
- * without one the deposit address the requester hears of before the payer sees it.
+ * without one a deposit address, or telling the requester they paid another way.
  */
 import type { PublicClient } from "viem"
 import { WalletError } from "@obsidion/core/errors"
@@ -28,8 +28,7 @@ import {
   type SplitLandingDeps,
 } from "../../../src/flows/splits/splitLandingFlow"
 import { splitLandingStep } from "../../../src/flows/splits/splitLandingTransition"
-import type { ShareReport } from "../../../src/flows/splits/splitReports"
-import { REMIND_AFTER_MS } from "../../../src/flows/requests/requestReports"
+import type { RequestReport } from "../../../src/flows/requests/requestReports"
 
 const ROLLUP = "0xrollup"
 const L2_TOKEN = `0x${"1b".repeat(32)}`
@@ -100,11 +99,7 @@ async function landing({
 } = {}) {
   const paying: number[] = []
   const resolves: { packet: RequestInlinePacket; answer(r: AccountlessResolveResult): void }[] = []
-  const sent: Held<{ report: ShareReport; address?: string; method?: number }>[] = []
-  const hold = (key: "address" | "method") => (report: ShareReport, value: string | number) =>
-    new Promise<void>((answer, fail) =>
-      sent.push({ input: { report, [key]: value }, answer: () => answer(), fail }),
-    )
+  const sent: Held<{ report: RequestReport; method: number }>[] = []
   const flow = openSplitLandingFlow(
     {
       page: landingPage(),
@@ -117,8 +112,10 @@ async function landing({
           resolves.push({ packet, answer }),
         )) as unknown as typeof resolveAccountlessRequest,
       reports: reports ?? {
-        depositAddress: hold("address") as ShareReports["depositAddress"],
-        paidAnotherWay: hold("method") as ShareReports["paidAnotherWay"],
+        paidAnotherWay: (report, method) =>
+          new Promise<void>((answer, fail) =>
+            sent.push({ input: { report, method }, answer: () => answer(), fail }),
+          ),
       },
       ...(claims && { claims }),
     },
@@ -309,8 +306,8 @@ describe("picking a share", () => {
 })
 
 describe("paying by crypto wallet", () => {
-  it("tells the requester of a named share's fresh address before it shows", async () => {
-    const { flow, resolves, sent } = await onRoute(0)
+  it("pays a named share at a fresh address", async () => {
+    const { flow, resolves } = await onRoute(0)
     flow.payCrypto()
     await settle()
     expect(resolves[0]!.packet).toMatchObject({
@@ -322,35 +319,11 @@ describe("paying by crypto wallet", () => {
     expect(resolves[0]!.packet.sipaAddress).toBeUndefined()
     resolves[0]!.answer(quote(FRESH))
     await settle()
-    expect(flow.state.get()).toMatchObject({ crypto: { kind: "preparing" } })
-    expect(sent.map((s) => s.input)).toEqual([
-      {
-        report: { seed: SEED, share: 0, requesterTag: "honktheg00se", networkId: ROLLUP },
-        address: FRESH,
-      },
-    ])
-    sent[0]!.answer()
-    await settle()
     expect(flow.state.get()).toMatchObject({ crypto: { kind: "ready", result: quote(FRESH) } })
   })
 
-  it("never shows an address the requester didn't hear of, and tries both again", async () => {
-    const { flow, resolves, sent } = await onRoute(0)
-    flow.payCrypto()
-    await settle()
-    resolves[0]!.answer(quote(FRESH))
-    await settle()
-    const refused = new WalletError("request.undelivered", "offline")
-    sent[0]!.fail(refused)
-    await settle()
-    expect(flow.state.get()).toMatchObject({ crypto: { kind: "failed", error: refused } })
-    flow.retryCrypto()
-    await settle()
-    expect(resolves).toHaveLength(2)
-  })
-
-  it("pays the open place at the split's own address, which the requester already holds", async () => {
-    const { flow, resolves, sent } = await onRoute(1)
+  it("pays the open place at the split's own address", async () => {
+    const { flow, resolves } = await onRoute(1)
     flow.payCrypto()
     await settle()
     expect(resolves[0]!.packet).toMatchObject({
@@ -359,14 +332,13 @@ describe("paying by crypto wallet", () => {
     })
     resolves[0]!.answer(quote(SPLIT_ADDRESS))
     await settle()
-    expect(sent).toEqual([])
     expect(flow.state.get()).toMatchObject({
       crypto: { kind: "ready", result: quote(SPLIT_ADDRESS) },
     })
   })
 
   it("gives the open place a fresh address when the split's is from a gone deployment", async () => {
-    const { flow, resolves, sent } = await onRoute(1)
+    const { flow, resolves } = await onRoute(1)
     flow.payCrypto()
     await settle()
     resolves[0]!.answer(quote(SPLIT_ADDRESS, "expired"))
@@ -374,7 +346,7 @@ describe("paying by crypto wallet", () => {
     expect(resolves[1]!.packet.sipaAddress).toBeUndefined()
     resolves[1]!.answer(quote(FRESH))
     await settle()
-    expect(sent.map((s) => s.input.address)).toEqual([FRESH])
+    expect(flow.state.get()).toMatchObject({ crypto: { kind: "ready", result: quote(FRESH) } })
   })
 
   it("shows only the latest attempt, and goes to the paid page once a paid sheet closes", async () => {
@@ -455,14 +427,15 @@ describe("a share nobody owes any more", () => {
 
 describe("paying another way", () => {
   it("tells the requester which way the payer used, then shows the share paid", async () => {
-    const { flow, sent } = await onRoute(0)
+    const claims = createPaidClaims({ db: openDatabase(memoryBackend()) })
+    const { flow, sent } = await onRoute(0, { claims })
     flow.payMethod(2)
     flow.sent()
     flow.sent()
     await settle()
     expect(sent.map((s) => s.input)).toEqual([
       {
-        report: { seed: SEED, share: 0, requesterTag: "honktheg00se", networkId: ROLLUP },
+        report: { requestId: splitShareRequestId(SEED, 0), requesterTag: "honktheg00se" },
         method: 2,
       },
     ])
@@ -470,31 +443,10 @@ describe("paying another way", () => {
     expect(flow.state.get()).toMatchObject({ step: "method", report: { kind: "sending" } })
     sent[0]!.answer()
     await settle()
-    expect(flow.state.get()).toEqual({ step: "paid", share: 0, claim: { method: 2, at: NOW } })
-  })
-
-  it("opens again on the share this device said it paid, and says it again an hour later", async () => {
-    const claims = createPaidClaims({ db: openDatabase(memoryBackend()) })
-    const requestId = splitShareRequestId(SEED, 0)
-    await claims.save({ requestId, method: 2, at: NOW - REMIND_AFTER_MS })
-    const { flow, sent } = await landing({ claims })
-    await settle()
-    const claim = { method: 2, at: NOW - REMIND_AFTER_MS }
+    const claim = { method: 2, at: NOW }
     expect(flow.state.get()).toEqual({ step: "paid", share: 0, claim })
-    flow.remind()
-    flow.remind()
-    expect(flow.state.get()).toEqual({ step: "paid", share: 0, claim, remind: { kind: "sending" } })
-    await settle()
-    expect(sent.map((s) => s.input)).toEqual([
-      {
-        report: { seed: SEED, share: 0, requesterTag: "honktheg00se", networkId: ROLLUP },
-        method: 2,
-      },
-    ])
-    sent[0]!.answer()
-    await settle()
-    expect(flow.state.get()).toEqual({ step: "paid", share: 0, claim: { method: 2, at: NOW } })
-    expect(await claims.get(requestId)).toEqual({ requestId, method: 2, at: NOW })
+    const { flow: reopened } = await landing({ claims })
+    expect(reopened.state.get()).toEqual({ step: "paid", share: 0, claim })
   })
 
   it("keeps a payer who signs in after saying they paid on the paid page, never on to pay it", async () => {
@@ -519,26 +471,23 @@ describe("paying another way", () => {
     expect(paying).toEqual([])
   })
 
-  it("leaves a claimed share the requester confirmed, and sends nothing again", async () => {
+  it("leaves a claimed share the requester confirmed", async () => {
     const claims = createPaidClaims({ db: openDatabase(memoryBackend()) })
     await claims.save({ requestId: splitShareRequestId(SEED, 0), method: 2, at: 0 })
     const confirmed = {
       ...SPLIT,
       shares: SPLIT.shares.map((s, i) => (i === 0 ? { ...s, state: "paidOutside" as const } : s)),
     }
-    const { flow, sent } = await landing({ claims, split: () => confirmed })
+    const { flow } = await landing({ claims, split: () => confirmed })
     await settle()
     expect(flow.state.get()).toEqual({ step: "route", share: 1 })
-    flow.remind()
-    expect(sent).toEqual([])
   })
 
   it("keeps the payer on the way's page when the report fails, to send it again", async () => {
     const { flow } = await onRoute(0, {
       reports: {
-        depositAddress: async () => {},
         paidAnotherWay: async () => {
-          throw new WalletError("contact.cannotReceive", "honktheg00se")
+          throw new WalletError("paylink.voucherSpent", "honktheg00se")
         },
       },
     })
@@ -547,29 +496,7 @@ describe("paying another way", () => {
     await settle()
     expect(flow.state.get()).toMatchObject({
       step: "method",
-      report: { kind: "failed", error: expect.objectContaining({ code: "contact.cannotReceive" }) },
-    })
-  })
-
-  it("refuses to report from a front with no throwaway messaging client", async () => {
-    const opened = openSplitLandingFlow(
-      {
-        page: landingPage(),
-        seed: SEED,
-        rollupAddress: async () => ROLLUP,
-        publicClient: () => ({} as PublicClient),
-        resolveRequest: (async () => quote(FRESH)) as unknown as typeof resolveAccountlessRequest,
-      },
-      () => ({ split: SPLIT, signedIn: false, sent: null, payShare: () => {} }),
-    )
-    opened.start(new AbortController().signal)
-    opened.pick(0)
-    opened.next()
-    opened.payMethod(2)
-    opened.sent()
-    await settle()
-    expect(opened.state.get()).toMatchObject({
-      report: { kind: "failed", error: expect.objectContaining({ code: "messaging.unsupported" }) },
+      report: { kind: "failed", error: expect.objectContaining({ code: "paylink.voucherSpent" }) },
     })
   })
 })

@@ -41,7 +41,7 @@ export type AnalyticsEvent =
   | "paylink_visitor_chose"
   // A ticket signup that went on without its ticket: the network paused them under it.
   | "paylink_ticket_paused"
-  // ── Pay-a-request funnel (ULT-734) ── `source` prop separates contact requests (XMTP row) from
+  // ── Pay-a-request funnel (ULT-734) ── `source` prop separates contact requests from
   // request links. Amount ranges only; an any-amount link reports "any".
   | "request_created"
   | "request_opened"

@@ -6,6 +6,12 @@
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["--filter", "@obsidion/marketing-web", "dev", "--port", "5177", "--strictPort"],
       "port": 5177
+    },
+    {
+      "name": "web-wallet-testnet",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["demo:testnet"],
+      "port": 5173
     }
   ]
 }
