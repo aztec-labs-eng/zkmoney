@@ -24,7 +24,7 @@ import type { BackupPlace, SignUpPasskey } from "@obsidion/mobile-engine/protoco
 import type { UnlockMethod } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import type { Reports } from "../../logic/report/report"
-import { passkeyPlace, readySentence, type SecondKeyView } from "../../logic/secondKey/secondKey"
+import { passkeyPlace, type SecondKeyView } from "../../logic/secondKey/secondKey"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./SecondKeySheet.copy"
 
@@ -276,15 +276,12 @@ function Ready({
   method: UnlockMethod["kind"]
   onDone(): void
 }) {
-  const sentence = backup
-    ? protectionSentence({ level: "excellent", passkeys: 2, securityKey: backup.securityKey })
-    : readySentence(passkey, copy.ready.sentence)
   return (
     <>
       <SheetHead title={copy.ready.title} subtitle={backup && copy.ready.lead} />
       <View style={styles.body}>
         <ProtectionCard level="excellent" title={protection.title} levelLabel={levels.excellent}>
-          {sentence}
+          {copy.ready.sentence}
         </ProtectionCard>
         <View style={styles.keys}>
           <KeyRow

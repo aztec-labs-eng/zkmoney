@@ -103,17 +103,3 @@ export function passkeyPlace(passkey: SignUpPasskey | undefined, copy: PlaceCopy
   if (passkey?.deviceBound) return copy.thisDevice
   return passkey?.manager ? fill(copy.manager, { manager: passkey.manager }) : copy.synced
 }
-
-/** The ready card's sentences. `named` takes `{manager}`. */
-export interface ReadyCopy {
-  named: string
-  unnamed: string
-  /** For a passkey that doesn't sync: on a security key, or on one device. */
-  unsynced: string
-}
-
-/** The ready card's sentence, which says what opens the account once the person loses a key. */
-export function readySentence(passkey: SignUpPasskey | undefined, copy: ReadyCopy): string {
-  if (passkey?.securityKey || passkey?.deviceBound) return copy.unsynced
-  return passkey?.manager ? fill(copy.named, { manager: passkey.manager }) : copy.unnamed
-}

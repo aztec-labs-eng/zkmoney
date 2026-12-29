@@ -184,7 +184,7 @@ export const copy = {
         ? "If you lose your sign-up passkey, your backup passkey opens your account."
         : key === "phoneKey"
         ? `If you lose your sign-up passkey, ${here(phone)} still opens your account.`
-        : secondKey.ready.sentence.unsynced,
+        : "Your account has 2 keys. If you lose access to one, the other still opens your account.",
     cost: doneScreen.cost,
     done: doneScreen.done,
   },

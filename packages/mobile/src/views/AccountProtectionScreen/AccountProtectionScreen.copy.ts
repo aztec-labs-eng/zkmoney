@@ -32,7 +32,7 @@ export const copy = {
   /** The card's sentences the web's don't cover, by phone. */
   card: (phone: Phone): ProtectionCopy => ({
     poorPhone: secondKey.poorPhone,
-    ready: secondKey.ready.sentence,
+    twoKeys: secondKey.ready.sentence,
     passkeyOnly:
       phone === "biometrics"
         ? // Not in the table: P4.5's sentence, for Android.

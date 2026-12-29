@@ -5,7 +5,6 @@ import type {
 } from "@obsidion/wallet-features/identity/protectionLevel"
 import type { protectionSentence } from "@obsidion/wallet-features/identity/protectionSentence"
 import type { RememberedAccount } from "../engineClient/engineClient.ts"
-import { readySentence, type ReadyCopy } from "../secondKey/secondKey.ts"
 import { accountPasskeys, passkeyHome } from "../signIn/signIn.ts"
 
 /** The web's rating of an account's keys: its level, and the sentence for that level. */
@@ -18,8 +17,8 @@ export interface Rating {
 export interface ProtectionCopy {
   /** Poor, for a passkey on this phone alone: the web's says computer. */
   poorPhone: string
-  /** Excellent with this phone's phone key, by where the passkey lives. */
-  ready: ReadyCopy
+  /** Excellent while both keys work here. */
+  twoKeys: string
   /** Excellent while only the passkey works here: the phone key is another phone's. */
   passkeyOnly: string
 }
@@ -88,8 +87,8 @@ export function listedKeys({ backup, second, byPhoneKey }: EngineProtection): Li
 }
 
 /**
- * The account's protection card, rated as the web rates it. The sentence is the web's, except
- * where the phone key decides it, and for a passkey on this phone alone. A phone key that stopped
+ * The account's protection card, rated as the web rates it. The sentence is the web's for one key,
+ * except for a passkey on this phone alone, and the app's own for two. A phone key that stopped
  * rates as the passkey alone.
  */
 export function protectionView(
@@ -97,19 +96,11 @@ export function protectionView(
   rating: Rating,
   copy: ProtectionCopy,
 ): ProtectionView {
-  const passkeys = signing(second)
   const level = levelOf({ passkey, second }, rating)
+  if (second === "otherPhone") return { level, sentence: copy.passkeyOnly }
+  if (signing(second) === 2) return { level, sentence: copy.twoKeys }
   const securityKey = passkey?.securityKey ?? false
-  const web = () => rating.sentence({ level, passkeys, securityKey, manager: passkey?.manager })
-  switch (second) {
-    case "phoneKey":
-      return { level, sentence: readySentence(passkey, copy.ready) }
-    case "otherPhone":
-      return { level, sentence: copy.passkeyOnly }
-    case undefined:
-    case "stopped":
-      return { level, sentence: level === "poor" && !securityKey ? copy.poorPhone : web() }
-    default:
-      return { level, sentence: web() }
-  }
+  if (level === "poor" && !securityKey) return { level, sentence: copy.poorPhone }
+  const { manager } = passkey ?? {}
+  return { level, sentence: rating.sentence({ level, passkeys: 1, securityKey, manager }) }
 }

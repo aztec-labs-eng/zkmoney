@@ -19,16 +19,12 @@ const WEB: Rating = {
 }
 const COPY: ProtectionCopy = {
   poorPhone: "only on this phone",
-  ready: {
-    named: "this phone and {manager}",
-    unnamed: "this phone and a manager",
-    unsynced: "two",
-  },
+  twoKeys: "both keys work here",
   passkeyOnly: "only your passkey here",
 }
 const SYNCED = { manager: "Apple Passwords", securityKey: false, deviceBound: false }
 
-test("rates the account by its keys, in the web's words except where the phone key decides", () => {
+test("rates the account by its keys, in the web's words for one key and the app's for two", () => {
   const cases: [string, EngineProtection, ReturnType<typeof protectionView>][] = [
     [
       "a synced passkey",
@@ -48,7 +44,7 @@ test("rates the account by its keys, in the web's words except where the phone k
     [
       "this phone's phone key",
       { passkey: SYNCED, second: "phoneKey" },
-      { level: "excellent", sentence: "this phone and Apple Passwords" },
+      { level: "excellent", sentence: "both keys work here" },
     ],
     [
       "this phone's phone key, stopped, as the passkey alone",
@@ -68,7 +64,12 @@ test("rates the account by its keys, in the web's words except where the phone k
     [
       "a second passkey",
       { passkey: SYNCED, second: "passkey" },
-      { level: "excellent", sentence: "web excellent 2 Apple Passwords" },
+      { level: "excellent", sentence: "both keys work here" },
+    ],
+    [
+      "a second key the chain didn't name",
+      { passkey: SYNCED, second: "unread" },
+      { level: "excellent", sentence: "both keys work here" },
     ],
     ["a passkey no page rated, as a synced one", {}, { level: "good", sentence: "web good 1" }],
   ]
