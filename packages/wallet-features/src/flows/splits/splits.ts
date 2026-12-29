@@ -84,10 +84,14 @@ const storeOf = (session: Pick<SplitSession, "splits">): Splits => {
   return session.splits
 }
 
-async function keyAt(session: Pick<SplitSession, "auth">, index: number): Promise<LinkKey> {
+async function keyAt(
+  session: Pick<SplitSession, "auth" | "wallet">,
+  index: number,
+): Promise<LinkKey> {
   const secret = await session.auth.getSecretKey()
   if (!secret) throw new WalletError("wallet.notReady", "no master secret")
-  return splitLinkKey(secret, index)
+  const { networkId } = await session.wallet.ready()
+  return splitLinkKey(secret, networkId, index)
 }
 
 /** The split's link: the seed under its key, as the payer's page reads it. */
