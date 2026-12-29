@@ -16,16 +16,16 @@ export const copy = {
     title: "Send to {address}",
     subtitle: "{network} wallet",
     note: "Includes a {fee} network fee.",
-    /** Under the button for a fast DAI withdrawal, where `{fee}` includes the `{tip}` fast tip. */
+    /** Over the button for a fast DAI withdrawal, where `{fee}` includes the `{tip}` fast tip. */
     noteWithTip: "Includes {fee} in fees (with {tip} tip).",
     /** Under the amount, when it does not cover the fee. */
     belowFee: "Enter more than the {fee} fee",
     /** Under the amount, when another chain's fees take more than it. */
     minimum: "Enter at least {amount} to send to this network",
-    /** Under the button, to another chain once its quote is in. */
+    /** Over the button, to another chain once its quote is in. */
     lands:
       "At least {received} {coin} arrives on {network}, after up to {fee} in network and bridge fees.",
-    /** Under the button, for another chain or a swapped coin, until an amount is typed. */
+    /** Over the button, for another chain or a swapped coin, until an amount is typed. */
     landsLater: "The fees to {network} show once you enter an amount.",
     /** Under the coin picker, for an ether.fi Cash address, which is offered USDC and USDT alone. */
     etherfi: "Only USDC or USDT reach an ether.fi Cash balance.",
@@ -34,17 +34,17 @@ export const copy = {
       "Only USDC or USDT reach an ether.fi Cash balance, and neither can be sent here yet.",
     /** For an ether.fi Cash address on a network ether.fi does not credit, so Send stays off. */
     etherfiUnsupported: "ether.fi Cash doesn't accept deposits on {network}.",
-    /** Under the button, `{amount}` in `{coin}` rounded down, for USDC or USDT. */
+    /** Over the button, `{amount}` in `{coin}` rounded down, for USDC or USDT. */
     arrives: "About {amount} {coin} arrives after the {fee} network fee.",
-    /** Under the button for a fast USDC or USDT withdrawal, where `{fee}` includes the `{tip}` fast tip. */
+    /** Over the button for a fast USDC or USDT withdrawal, where `{fee}` includes the `{tip}` fast tip. */
     arrivesWithTip: "About {amount} {coin} arrives after {fee} in fees (with {tip} tip).",
-    /** Under the button once the person adds ETH for gas, `{gas}` in dollars. */
+    /** Over the button once the person adds ETH for gas, `{gas}` in dollars. */
     arrivesWithGas: "About {amount} {coin} and {gas} of ETH arrive, after {fee} in fees.",
-    /** Under the button while the page prices `{coin}`. */
+    /** Over the button while the page prices `{coin}`. */
     pricing: "Checking the {coin} price…",
-    /** Under the amount or the button when the fee leaves nothing to swap. */
+    /** Under the amount or over the button when the fee leaves nothing to swap. */
     swapBelowFee: "Enter more to cover the network fee",
-    /** Under the amount or the button when the fee and fast tip leave nothing to swap. */
+    /** Under the amount or over the button when the fee and fast tip leave nothing to swap. */
     swapBelowFeeWithTip: "Enter more to cover the fees",
     /** The button, when the question of ETH for gas comes next. */
     continue: "Continue",
@@ -142,7 +142,7 @@ export const copy = {
   demo: {
     /** Over the title. */
     pill: "Demo",
-    /** Under the button, in place of the paylink's note. */
+    /** Over or under the button, in place of the sheet's own line. */
     note: "This is a demo. Nothing is sent, and no money moves.",
     /** The passkey step, which the demo simulates. */
     passkey: {

@@ -169,13 +169,15 @@ export type * from "./protocol/withdraw"
  * `investDeposit` Store, which hand out an asset's deposit address and watch it, and
  * `quoteInvestWithdrawal` with the `investWithdraw` payment, which withdraw an asset as ETH. A
  * withdrawal's `invest` names the asset it takes from Investments.
- * Version 59 is the paylink sign-up's test build (#5284): `linkClaim`'s `signUp`, with its
+ * Version 59 says when the phone key logged in, `byPhoneKey`, on `accountProtection`'s reply and
+ * on a kept account.
+ * Version 60 is the paylink sign-up's test build (#5284): `linkClaim`'s `signUp`, with its
  * `ticket`, `paid` and `none` offers, `split`, `chosenSplit` and `why`; the `signUp` request's `link`
  * and `tag`, its `proving` step, `signUpTag` and `checkTag`; `failureTrace`, a held failure's stack;
  * the account's `registrationOwed` and `railPending`; and `LinkClaimRun.auto`, the account's own
  * claim of a sign-up's link, a claimed run's `received`, and `LinkClaim.registering`.
  */
-export type ProtocolVersion = 59
+export type ProtocolVersion = 60
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

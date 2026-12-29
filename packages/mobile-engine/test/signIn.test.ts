@@ -201,7 +201,7 @@ describe("phoneKeySignIn", () => {
     return { root, key, account, phoneKey }
   }
 
-  it("opens the account its phone key's envelope holds, with the remembered passkey as the key that signed in", async () => {
+  it("opens the account its phone key's envelope holds, with the remembered passkey as its key, and says the phone key logged in", async () => {
     const { root, key, account, phoneKey } = await phoneKeyed()
     const ask = { tag: "ada", credentialId: root.credentialId, phoneKey }
     const found = await phoneKeySignIn(chain(account), ask)
@@ -211,6 +211,7 @@ describe("phoneKeySignIn", () => {
       pubkeyHex: root.pubkey,
       passkeys: [root.pubkey, key.pubkey],
       tag: "ada",
+      byPhoneKey: true,
       name: expect.any(Function),
     })
   })

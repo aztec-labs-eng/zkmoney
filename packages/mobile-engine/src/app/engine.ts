@@ -354,10 +354,12 @@ export interface Engine {
   request(method: string, params: string): Promise<string>
   /** Hears what the app says about itself. */
   lifecycle(event: AppEvent): void
+  /** Settles once no deposit address waits for its broadcast (`Lifecycle.stay`). */
+  stay(): Promise<void>
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 59
+const PROTOCOL: ProtocolVersion = 60
 
 /** The claim server's answer for a typed @tag, as the app reads it. */
 const tagStatus = (status: NameAvailability): TagStatus =>
@@ -1895,6 +1897,7 @@ export function createEngine(deps: EngineDeps): Engine {
       }
     },
     lifecycle: deps.lifecycle.hear,
+    stay: deps.lifecycle.stay,
     close() {
       bridge.close()
       links.close()

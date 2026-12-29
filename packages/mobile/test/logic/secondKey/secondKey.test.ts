@@ -3,7 +3,6 @@ import { test } from "node:test"
 import type { EngineSignUp } from "@obsidion/mobile-engine/protocol"
 import {
   passkeyPlace,
-  readySentence,
   secondKeyOffer,
   secondKeyView,
 } from "../../../src/logic/secondKey/secondKey.ts"
@@ -119,13 +118,4 @@ test("names the manager that syncs the passkey, and says where one that doesn't 
     passkeyPlace({ manager: "YubiKey 5 NFC", securityKey: true, deviceBound: true }, PLACES),
     PLACES.securityKey,
   )
-})
-
-const READY = { named: "{manager} keeps it", unnamed: "It syncs", unsynced: "It stays put" }
-
-test("says what still opens the account by where the passkey lives", () => {
-  assert.equal(readySentence(SYNCED, READY), "Apple Passwords keeps it")
-  assert.equal(readySentence({ securityKey: false, deviceBound: false }, READY), READY.unnamed)
-  assert.equal(readySentence({ securityKey: true, deviceBound: true }, READY), READY.unsynced)
-  assert.equal(readySentence({ securityKey: false, deviceBound: true }, READY), READY.unsynced)
 })
