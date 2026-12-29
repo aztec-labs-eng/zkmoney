@@ -311,7 +311,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 56
+const PROTOCOL: ProtocolVersion = 57
 
 /** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
 export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"
@@ -1348,6 +1348,11 @@ export function createEngine(deps: EngineDeps): Engine {
     },
     storeUnsubscribe: async (params) => bridge.unsubscribe(params),
     blockNumber: async () => (await wallet.ready()).blockNumber(),
+    async retryBoot() {
+      // A retry while a boot runs would abort it, and one once ready would boot again.
+      if (wallet.get().status === "failed") wallet.retry()
+      return null
+    },
     signIn: (assertion) => enter((booted) => booted.find(assertion)),
     async phoneKeySignIn(params) {
       multiPasskeyOnly()
@@ -1583,6 +1588,13 @@ export function createEngine(deps: EngineDeps): Engine {
         origin: deps.origin,
       })
     },
+    reportCrash: ({ title, name, message }) =>
+      deps.usage.report({
+        title,
+        message: `${name}: ${message}`,
+        context: "crash",
+        origin: deps.origin,
+      }),
     accountProtection: async () => {
       multiPasskeyOnly()
       return signedIn().protection()

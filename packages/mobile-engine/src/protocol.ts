@@ -159,8 +159,10 @@ export type * from "./protocol/withdraw"
  * Version 56 adds ETH for gas to a withdrawal to Ethereum: `gas` on `quoteWithdrawal`'s reply, on
  * `quoteWithdrawalArrival`, on `withdraw`, on `queueAction` and `dropped`, and on `paymentRun`.
  * `quoteWithdrawal`'s reply also says when an Ethereum address is `unused`.
+ * Version 57 adds `retryBoot`, which boots the wallet again at once after a failed boot, and
+ * `reportCrash`, which reports a screen of the app that crashed.
  */
-export type ProtocolVersion = 56
+export type ProtocolVersion = 57
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
