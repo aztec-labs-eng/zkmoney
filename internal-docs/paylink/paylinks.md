@@ -45,7 +45,7 @@ Direct links support withdrawing the escrow directly to an Ethereum address. Sig
 
 The review's Speed row can add a prover tip for a faster withdrawal (see [Faster withdrawals](../bridge/withdrawals.md#faster-withdrawals)); the fee and net amount include it. A confirmed transaction remains tracked through L2 mining and Ethereum finalization.
 
-The withdrawal record carries an opaque hash of the paylink reconstruction inputs so reopening the link in the same browser shows its withdrawal status without persisting the bearer secret. Legacy records with a nonzero initialization hash remain discoverable; zero initialization hashes alone cannot distinguish initializerless links. A known broadcast hash survives receipt timeouts and the tracker recovers from the indexed burn. The escrow's claim window and single-spend protection still apply.
+The withdrawal record carries an opaque hash of the paylink reconstruction inputs so reopening the link shows its withdrawal status without persisting the bearer secret. Another browser that opens the link rebuilds the record from the escrow's recovery data (see [Relayed release and self-finalization](../bridge/withdrawals.md#relayed-release-and-self-finalization)). Legacy records with a nonzero initialization hash remain discoverable; zero initialization hashes alone cannot distinguish initializerless links. A known broadcast hash survives receipt timeouts and the tracker recovers from the indexed burn. The escrow's claim window and single-spend protection still apply.
 
 1. **Create** — the sender commits to the recipient identity, deploys the escrow, and funds it in a
    single tx. The deposit uses constrained on-chain delivery and sets the delivery sender to the
@@ -271,7 +271,7 @@ In the web wallet links are vouchered when the creator's allowance covers the gi
 account "Claim to an external wallet" beside signup whenever the escrow still holds a use
 (`useLinkVoucher`), held until the page's own status read is over: both reads register the escrow in the PXE, and two registrations of one contract at once corrupt the store. The cash-out takes the same output asset choice as an account holder's withdrawal: USDC and USDT run on the `MultiStepExecutor`, or on the stablecoin executor of a deployment without one, and ETH runs on the `MultiStepExecutor` when the link's funds sit on the pinned deployment. The burn is recorded in the same withdrawal store as the wallet's own, with
 source `paylink` and the opaque link identity, so the tracker walks it to `done` and
-reopening the link in the same browser shows the withdrawal's progress instead of "already claimed".
+reopening the link shows the withdrawal's progress instead of "already claimed". In another browser the visitor page rebuilds that record from the link first.
 
 A claim to Ethereum spends the whole escrow, so both L1 routes count the escrow amount against the per-withdrawal limit of USD 5,000, fees included: the account holder's `claimLinkToL1` and the visitor's `cashOutLink`. A link above the limit cannot be claimed to Ethereum, because the amount is fixed and the wallet does not split it. `ClaimToL1Modal` shows the reason and keeps Claim and Confirm disabled. Both gateways refuse the link again before they record or burn anything. Claiming the link into a zk.money account has no such limit, and creating a link has none either.
 
