@@ -75,6 +75,26 @@ describe("MAX and the limit notice", () => {
   })
 })
 
+describe("a MAX under review", () => {
+  const { reviewFeeAtomic: feeAtomic, maxAtomic } = selectWithdrawQuote(maxed(), priced, unverified)
+  const review = withdrawTransition(maxed(), { type: "enterReview", feeAtomic, maxAtomic })
+
+  it("is live again on going back", () => {
+    expect(selectWithdrawQuote(review, priced, verified).fundsAtomic).toBe(PUBLISHED_LIMIT)
+    const back = withdrawTransition(review, { type: "back" })
+    expect(selectWithdrawQuote(back, priced, verified).fundsAtomic).toBe(TIER_LIMIT)
+  })
+
+  it("is refused once the balance no longer covers it", () => {
+    const short = { ...unverified, wallet: wallet(true, PUBLISHED_LIMIT - 1n) }
+    expect(selectWithdrawQuote(review, priced, short)).toMatchObject({
+      burnAtomic: PUBLISHED_LIMIT,
+      overspent: true,
+      valid: false,
+    })
+  })
+})
+
 describe("a withdrawal that pays through a leg", () => {
   const SHARE = { history: ["amount", "gas", "review"] as const, gasAtomic: GAS_CHIPS[1]! }
   it.each([
