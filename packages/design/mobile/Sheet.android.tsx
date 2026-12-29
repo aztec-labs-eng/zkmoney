@@ -7,21 +7,20 @@ import {
   Shapes,
   size,
 } from "@expo/ui/jetpack-compose/modifiers"
-import { useRef, type ReactNode } from "react"
-import { Animated, StyleSheet, useWindowDimensions } from "react-native"
+import type { ReactNode } from "react"
+import { StyleSheet, useWindowDimensions } from "react-native"
 import type { SheetProps } from "./Sheet"
 import { copy } from "./Sheet.copy"
-import { SHEET_TOP, useSheetContentHeight } from "./sheetHeight"
-import { SheetScroll } from "./sheetScroll"
+import { SheetBody } from "./SheetBody"
+import { useSheetContentHeight } from "./sheetHeight"
 import { usePalette } from "./theme"
-import { space } from "./tokens"
 
 /**
  * The sheet on Android: Material's modal bottom sheet, which rises with the keyboard. A swipe down,
  * a back press and a tap outside close it, and a sheet without `onClose` takes none of them. Its
  * head's back stays at its top while the rest scrolls.
  */
-export function Sheet({ children, onClose }: SheetProps) {
+export function Sheet({ children, onClose, footer }: SheetProps) {
   const { color } = usePalette()
   const closable = !!onClose
   const maxHeight = useSheetContentHeight() - (closable ? DRAG_HANDLE : 0)
@@ -29,7 +28,6 @@ export function Sheet({ children, onClose }: SheetProps) {
   // a row's `flex: 1` words, such as a Notice's line, keep the width of one line of them, since Yoga
   // keeps the flex basis it measured then. A sheet spans the window, up to Material's widest sheet.
   const width = Math.min(useWindowDimensions().width, SHEET_MAX_WIDTH)
-  const scrolled = useRef(new Animated.Value(0)).current
   return (
     <Host style={StyleSheet.absoluteFill} pointerEvents="none">
       <ModalBottomSheet
@@ -55,17 +53,9 @@ export function Sheet({ children, onClose }: SheetProps) {
           </ModalBottomSheet.DragHandle>
         )}
         <RNHostView matchContents={{ vertical: true }}>
-          <Animated.ScrollView
-            style={{ maxHeight, width }}
-            keyboardShouldPersistTaps="handled"
-            onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrolled } } }], {
-              useNativeDriver: true,
-            })}
-            scrollEventThrottle={16}
-            contentContainerStyle={styles.body}
-          >
-            <SheetScroll.Provider value={scrolled}>{children}</SheetScroll.Provider>
-          </Animated.ScrollView>
+          <SheetBody maxHeight={maxHeight} width={width} footer={footer}>
+            {children}
+          </SheetBody>
         </RNHostView>
       </ModalBottomSheet>
     </Host>
@@ -90,7 +80,3 @@ const HANDLE_ABOVE = 22
  * Material's room below it, back can rise as close to it as it does on iOS.
  */
 const DRAG_HANDLE = HANDLE_ABOVE + 4
-
-const styles = StyleSheet.create({
-  body: { gap: space[24], padding: space[16], paddingTop: SHEET_TOP },
-})
