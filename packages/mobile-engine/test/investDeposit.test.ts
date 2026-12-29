@@ -1,5 +1,6 @@
 import { createPace } from "@obsidion/core/cadence"
 import {
+  createClock,
   createSipaDeposits,
   memoryBackend,
   memoryStore,
@@ -7,6 +8,7 @@ import {
   type DepositTokens,
   type SipaDepositEvent,
   type SipaDepositFields,
+  type SipaDeposits,
   type SpotAsset,
 } from "@obsidion/front-core/headless"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -142,6 +144,7 @@ function open({
     })),
   }
   const derived = [NEW, SECOND]
+  const lifecycle = createLifecycle(createPace(), () => {})
   const session = {
     identity: memoryStore({ value: { handle: "alice", address: ME } }),
     registrations: { view: memoryStore({ ...none, records: registrations }) },
@@ -160,6 +163,8 @@ function open({
     wallet,
     page: {
       now: () => NOW,
+      visible: lifecycle.visible,
+      seconds: createClock(1_000, () => Date.now()),
       config: { l1Chain: foundry, l1ChainId: foundry.id, l1RpcUrl: "http://l1.test/" },
       chain: {
         oxideTuple: read(tuple),
@@ -175,7 +180,6 @@ function open({
       },
     },
   }
-  const lifecycle = createLifecycle(createPace(), () => {})
   const deposits = openInvestDeposits(
     session as unknown as Parameters<typeof openInvestDeposits>[0],
     "alice",
@@ -205,6 +209,13 @@ function open({
 
 /** Runs what is due, and the reads behind it. */
 const settle = () => vi.advanceTimersByTimeAsync(1_000)
+/** The attempt under way fails, and the one that follows it. */
+async function failTwice(store: SipaDeposits, address: Address) {
+  await store.apply(address, FAILED)
+  await vi.advanceTimersByTimeAsync(6_000)
+  await store.apply(address, FAILED)
+  await settle()
+}
 
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW })
@@ -346,26 +357,40 @@ describe("an investing asset's deposit address", () => {
     deposits.close()
   })
 
-  it.each<{ ends: string; events: SipaDepositEvent[]; code: string }>([
-    { ends: "fails", events: [PROVING, FAILED], code: "deposit.broadcastDropped" },
+  it.each<{ ends: string; end: (store: SipaDeposits) => Promise<unknown>; code: string }>([
+    {
+      ends: "fails",
+      end: async (store) => {
+        await store.apply(NEW, PROVING)
+        await failTwice(store, NEW)
+      },
+      code: "deposit.broadcastDropped",
+    },
     {
       ends: "is put off",
-      events: [{ type: "broadcastDeferred", until: NOW + 30_000 }],
+      end: (store) => store.apply(NEW, { type: "broadcastDeferred", until: NOW + 30_000 }),
       code: "deposit.broadcastFailed",
     },
     {
       ends: "waits for the account's @tag",
-      events: [{ type: "broadcastDeferred", until: NOW + 30_000, wait: "registration" }],
+      end: (store) =>
+        store.apply(NEW, { type: "broadcastDeferred", until: NOW + 30_000, wait: "registration" }),
       code: "registration.pending",
     },
-    { ends: "gets no answer", events: [PROVING, SENT], code: "deposit.broadcastFailed" },
+    {
+      ends: "gets no answer",
+      end: async (store) => {
+        for (const event of [PROVING, SENT]) await store.apply(NEW, event)
+      },
+      code: "deposit.broadcastFailed",
+    },
   ])(
     "is refused when its broadcast $ends, and asking again shows the same one once it lands",
-    async ({ events, code }) => {
+    async ({ end, code }) => {
       const { deposits, store, ask } = open()
       const first = ask()
       await settle()
-      for (const event of events) await store.apply(NEW, event)
+      await end(store)
       await vi.advanceTimersByTimeAsync(120_000)
       expect(first).toEqual({ code })
       expect(deposits.view.get()).toBeUndefined()
