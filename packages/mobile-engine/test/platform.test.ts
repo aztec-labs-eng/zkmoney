@@ -195,7 +195,7 @@ describe("native host", () => {
         Promise.resolve(posted.push(message as (typeof posted)[0])),
     }
     const state: EngineState = {
-      protocol: 59,
+      protocol: 60,
       build: "b",
       network: "sandbox",
       wallet: "loading",
