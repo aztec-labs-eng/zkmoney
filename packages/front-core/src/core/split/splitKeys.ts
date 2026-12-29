@@ -13,10 +13,10 @@ const SHARE_LABEL = "zk.money:split-share"
  * (2070860440) and on Sepolia (679261766). Splits are published there under those keys, so adding
  * or removing one strands them.
  */
-const ROLLUPS_LEFT_OUT = new Set([
+const ROLLUPS_LEFT_OUT: readonly string[] = [
   "0xe37a2663cc9c119ba41572c40fab0bbb23a5402f",
   "0x1f435a7f2da358caf887a470faeee7d5d5f4efba",
-])
+]
 
 /**
  * The key that signs the account's split number "index" on the rollup whose L1 address is
@@ -24,7 +24,7 @@ const ROLLUPS_LEFT_OUT = new Set([
  * by counting up, and nobody else can replace one.
  */
 export function splitLinkKey(masterSecret: FieldLike, networkId: string, index: number): LinkKey {
-  const rollup = ROLLUPS_LEFT_OUT.has(networkId.toLowerCase()) ? undefined : networkId
+  const rollup = ROLLUPS_LEFT_OUT.includes(networkId.toLowerCase()) ? undefined : networkId
   return indexedLinkKey(masterSecret, SPLIT_KEY_LABEL, index, rollup)
 }
 
