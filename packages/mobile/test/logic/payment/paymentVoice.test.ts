@@ -7,7 +7,9 @@ import {
   noticeUntil,
   noticeVoiceKey,
   paymentNotice,
+  failedKey,
   SENT_NOTE_MS,
+  toldOnSheet,
   type EnginePayment,
 } from "../../../src/logic/payment/payment.ts"
 import { BAR_TABS, tabOpen, type BarTab } from "../../../src/logic/stack/stack.ts"
@@ -109,6 +111,43 @@ test("PaymentVoice speaks a payment outcome once across tab switches, and resets
   const second = { ...SEND, operationId: "op-2" }
   observe(at("sent", { txHash: HASH, since: NOW + 10_000 }, second), NOW + 10_000, "savings")
   assert.deepEqual(spoken, ["sent:op-1", "failed:op-1", "sent:op-2"])
+})
+
+test("a failed Invest withdrawal is told once, by the sheet that sent it or by Wallet", () => {
+  const hears = hearOnce()
+  const spoken: string[] = []
+  const observe = (payment: EnginePayment, askedAt: number | undefined, seen: string[]) => {
+    const { operationId } = payment
+    const row = { kind: "withdrawal", operationId, amount: "-0.05 ETH", unsent: "failed" }
+    const listed = { items: [row], complete: true } as unknown as EngineActivity
+    const told = toldOnSheet(payment, askedAt, new Set(seen)) ? undefined : payment
+    const tile = paymentNotice(told, listed, false, NOW)
+    const key = noticeVoiceKey(told, tile)
+    if (hears(key) && key) spoken.push(key)
+    return tile?.kind
+  }
+  const about = { kind: "investWithdraw", amount: "0.05", address: "0x1f" }
+  const first = failed("sent", { ...about, operationId: "op-1", since: NOW })
+  const second = failed("proving", { ...about, operationId: "op-2", since: NOW + 2_000 })
+  const third = failed("proving", { ...about, operationId: "op-3", since: NOW + 4_000 })
+
+  // Its sheet had closed, so Wallet says it, and a new sheet for the next one doesn't repeat it.
+  assert.equal(observe(first, undefined, []), "failed")
+  assert.equal(observe(first, NOW + 1_000, []), "failed")
+  assert.equal(observe(first, undefined, []), "failed")
+  assert.deepEqual(spoken, ["failed:op-1"])
+
+  // The sheet that sent the next one says its failure, which stays said once the person left it or
+  // confirmed again.
+  assert.equal(observe(second, NOW + 1_000, []), undefined)
+  assert.equal(observe(second, undefined, [failedKey(second)!]), undefined)
+  assert.equal(observe(second, NOW + 3_000, [failedKey(second)!]), undefined)
+  assert.deepEqual(spoken, ["failed:op-1"])
+
+  // Its sheet closed without saying how it ended, as when the page went away, so Wallet does.
+  assert.equal(observe(third, NOW + 3_000, []), undefined)
+  assert.equal(observe(third, undefined, []), "failed")
+  assert.deepEqual(spoken, ["failed:op-1", "failed:op-3"])
 })
 
 test("noticeVoiceKey speaks only sent and failed outcomes across payment kinds", () => {
