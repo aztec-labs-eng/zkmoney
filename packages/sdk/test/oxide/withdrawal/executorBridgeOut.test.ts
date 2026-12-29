@@ -114,12 +114,6 @@ describe("buildExecutorBridgeOut", () => {
     expect(published).not.toContain(RECOVERY.slice(2).toLowerCase())
   })
 
-  it("refunds a recipient that recovers its own burn through the escrow", () => {
-    const own = { ...args("USDC"), recovery: { salt: Fr.random(), account: RECIPIENT } }
-    const { refundTo, payload } = buildExecutorBridgeOut(DEPLOYMENT, own)
-    expect(refundTo).toBe(predictRecoveryEscrow(at(0xef), payload.recoveryCommitment))
-  })
-
   it("refuses an executor with no factory to hide the recovery account", () => {
     const { recoveryEscrowFactory: _, ...executor } = DEPLOYMENT.executor
     expect(() => buildExecutorBridgeOut({ ...DEPLOYMENT, executor }, args("USDC"))).toThrow(

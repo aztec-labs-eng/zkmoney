@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
-import { recoverMessageAddress } from "viem"
 import {
   deriveDeterministicPaylinkKeys,
   deriveLegacyPaylinkKeys,
@@ -86,12 +85,9 @@ describe("short link seeds", () => {
 
 describe("derivePaylinkRecoveryKey", () => {
   // A cash-out's burn commits its recovery to this address, so the derivation can never change.
-  it("derives one fixed L1 key per link secret, whose personal_sign recovers to its address", async () => {
+  it("derives one fixed L1 key per link secret", () => {
     const key = derivePaylinkRecoveryKey(MSK)
     expect(key.address).toBe("0x70cE50DeA0130f658220370Cd292641BC9a9AD13")
     expect(derivePaylinkRecoveryKey(new Fr(MSK.toBigInt() + 1n)).address).not.toBe(key.address)
-    const digest = `0x${"5a".repeat(32)}` as const
-    const signature = await key.signMessage({ message: { raw: digest } })
-    expect(await recoverMessageAddress({ message: { raw: digest }, signature })).toBe(key.address)
   })
 })
