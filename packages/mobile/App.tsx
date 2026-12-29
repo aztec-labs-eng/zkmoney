@@ -20,7 +20,11 @@ import { followClaims } from "./src/logic/links/claims"
 import { followOpenedLinks } from "./src/logic/links/opened"
 import { followSends } from "./src/logic/payment/sends"
 import { recordedPasskey } from "./src/logic/passkey/passkey"
-import { AWAY, followLiveNotificationCopy } from "./src/logic/payment/liveNotificationCopy"
+import {
+  AWAY,
+  followLiveNotificationCopy,
+  followWorkTitle,
+} from "./src/logic/payment/liveNotificationCopy"
 import { showLiveActivityWidget } from "./src/logic/payment/liveActivityWidget"
 import { followShowingWork } from "./src/logic/payment/showingWork"
 import { reached, type EnginePayment } from "./src/logic/payment/payment"
@@ -88,6 +92,7 @@ if (WalletEngine.describeWork) {
     liveActivityWidget?.describe(words)
   })
 }
+if (WalletEngine.nameWork) followWorkTitle(engine, (title) => WalletEngine.nameWork?.(title))
 
 // The payment notice's ring on a proving payment, at this phone's pace in front, until the person
 // leaves the app during the step, when that pace no longer says how far it has come.

@@ -3,7 +3,6 @@ import { WalletError } from "@obsidion/core/errors"
 import {
   derived,
   loadDepositDisplayFacts,
-  loadRecords,
   memoryStore,
   selectSipaDeposit,
   sipaSweepsReceived,
@@ -24,15 +23,15 @@ import {
   type InvestDepositLimits,
 } from "@obsidion/wallet-features/flows/deposit/investDeposit"
 import { openInvestDepositFlow } from "@obsidion/wallet-features/flows/deposit/investDepositFlow"
-import { sipaPoolRouteTokens } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { registrationDepositOwed } from "@obsidion/wallet-features/flows/registration/openRegistration"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { assetFigure } from "@obsidion/wallet-features/format"
 import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarget"
-import { getAddress, type Address } from "viem"
+import { getAddress } from "viem"
 import type { InvestDepositOffer, InvestDepositView } from "../protocol/invest"
 import { announced } from "./announcedAddress"
-import { arrivalMinutes, shownUnfunded } from "./deposits"
+import { arrivalMinutes, handOutAgain } from "./deposits"
+import type { Lifecycle } from "./lifecycle"
 
 /** The limits read once per sheet. Capacity is not read: the sheet shows the most one deposit sends. */
 const UNCHECKED = { kind: "checking" } as const
@@ -93,6 +92,7 @@ export function openInvestDeposits(
   tokens: QueryEntry<DepositTokens>,
   spotAssets: QueryEntry<readonly SpotAsset[]>,
   words: Readonly<Record<string, AssetWords>>,
+  backgroundWork: Lifecycle["backgroundWork"],
 ): InvestDeposits {
   const { identity, page, registrations, sipaAddresses, sipaDeposits, sipaPipeline } = session
   if (!sipaAddresses || !sipaPipeline)
@@ -106,23 +106,9 @@ export function openInvestDeposits(
    * one, as Add money's. Its broadcast may still be owed: `announced` waits for it.
    */
   const handOut = async (token: string): Promise<DepositAddress> => {
-    const [records, tuple] = await Promise.all([
-      loadRecords(sipaDeposits.view),
-      page.chain.oxideTuple.read(),
-    ])
-    const routeTokens = await sipaPoolRouteTokens(page, tuple)
-    // The relayer sweeps only the tokens a broadcast named. One sent before the table took another,
-    // such as ETH, would leave it at the address. One not sent yet names the table's as it goes.
-    const swept = records.filter(
-      ({ broadcast }) =>
-        (broadcast?.state !== "landed" && broadcast?.state !== "sent") ||
-        routeTokens.every((t) => broadcast.tokens?.includes(t as Address)),
-    )
-    const now = page.now()
-    const last = shownUnfunded(swept, account, now, tuple, token)
+    const last = await handOutAgain(session, account, await page.chain.oxideTuple.read(), token)
     if (!last)
       return (deriving ??= sipaAddresses.depositAddress(tag).finally(() => (deriving = undefined)))
-    await sipaDeposits.apply(last, { type: "shown", at: now })
     return { address: getAddress(last), name: tag }
   }
   return {
@@ -146,7 +132,7 @@ export function openInvestDeposits(
       ])
       checkOpen()
       const { address, name, source } = await handOut(coin.address)
-      await announced(session, address)
+      await announced(session, address, backgroundWork)
       checkOpen()
       const symbol = assetSymbol(words, id)
       const held: InvestDepositFacts = {

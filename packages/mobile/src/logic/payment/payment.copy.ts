@@ -30,6 +30,8 @@ export const copy = {
     touchID: "Confirm with Touch ID",
     biometrics: "Confirm with fingerprint or face",
   } satisfies Record<UnlockMethod["kind"], string>,
+  /** Android's notification while a deposit address is announced. */
+  announcing: "Creating your deposit address",
   /**
    * The Live Activity iOS shows, and the notification Android shows, while a payment runs and the
    * person is away from the app: the work and its step. A send's title is `sending` instead, and a

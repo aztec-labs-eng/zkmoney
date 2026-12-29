@@ -75,6 +75,8 @@ function palette(theme: Theme) {
       toastText: page,
       divider: control,
       overlay: design["surface-scrim"],
+      /** Tints Liquid Glass under a muted line, at an alpha that suits the iOS version. */
+      glassShade: design["surface-glass-shade"],
       /** The top bar's fill once a page scrolls under it, which the page's grain, if any, covers. */
       topBarFill: page,
       /** The tile behind the brand lockup's art, dark in both themes as the light artboards draw it. */

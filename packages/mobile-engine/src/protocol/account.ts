@@ -66,8 +66,13 @@ export interface KeptAccount {
   credentialId: string
   /** The passkey that signed in is a backup the web wallet added. A record without it is the root's. */
   backup?: true
-  /** What Account protection rates the passkey that signed in on. Absent from an older page's record. */
+  /**
+   * What Account protection rates the passkey that signed in on. Absent after a phone key's log-in
+   * and from an older page's record.
+   */
   passkey?: SignUpPasskey
+  /** The account's phone key logged in, and the passkey is the one the phone remembers it by. */
+  byPhoneKey?: true
 }
 
 /** The account a sign-in opened. */
