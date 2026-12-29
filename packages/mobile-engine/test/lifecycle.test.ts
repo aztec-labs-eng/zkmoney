@@ -51,6 +51,25 @@ describe("app lifecycle", () => {
     expect(holds).toEqual([true, false])
   })
 
+  it.each(["depositAddress", "shareRequestLink"] as const)(
+    "says no payment paused when only %s ran as the time ended",
+    async (work) => {
+      const lifecycle = createLifecycle(createPace())
+      let end!: () => void
+      const done = lifecycle.backgroundWork(
+        work,
+        () => new Promise<void>((resolve) => (end = resolve)),
+      )
+      lifecycle.hear("expired")
+      const send = lifecycle.backgroundWork("send", () => done)
+      expect(lifecycle.busy.get()).toEqual({ work: [work, "send"] })
+      lifecycle.hear("expired")
+      expect(lifecycle.busy.get()).toEqual({ work: [work, "send"], interrupted: true })
+      end()
+      await send
+    },
+  )
+
   it.each([
     { held: true, when: "starts" },
     { held: false, when: "ends" },

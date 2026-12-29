@@ -1,4 +1,5 @@
 // The app is handed a deposit address only once the relayer was told of it: its broadcast landed.
+import { createPace } from "@obsidion/core/cadence"
 import { deploymentOfTuples } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -19,6 +20,7 @@ import { encodeAbiParameters, getAddress, type Address, type Hex } from "viem"
 import { sepolia } from "viem/chains"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { openDeposits } from "../src/app/deposits"
+import { createLifecycle } from "../src/app/lifecycle"
 
 const NOW = Date.parse("2026-12-28T17:00:00Z")
 const ME: Hex = `0x${"a1".repeat(32)}`
@@ -202,7 +204,10 @@ function account({ registration }: { registration?: Partial<PendingRegistrationR
       },
     },
   } as unknown as Session
-  const deposits = openDeposits(session, "leo", ME)
+  /** Each time the page told the app its work began, true, and that the last of it ended. */
+  const holds: boolean[] = []
+  const lifecycle = createLifecycle(createPace(), (held) => holds.push(held))
+  const deposits = openDeposits(session, "leo", ME, lifecycle.backgroundWork)
   const move = (sipaAddress: Address) => {
     const moved = record && { ...record, sipaAddress }
     registrations.set(set(moved ? [moved] : []))
@@ -214,7 +219,7 @@ function account({ registration }: { registration?: Partial<PendingRegistrationR
     const [row] = table.rows
     Object.assign(table, { rows: [...table.rows, { ...row, bridge: { ...bridge, underlying } }] })
   }
-  return { store, move, route, ask: () => deposits.address(DAI) }
+  return { store, move, route, holds, lifecycle, ask: () => deposits.address(DAI) }
 }
 const GRID = { l1GenesisTime: 0n, slotDuration: 72 }
 
@@ -390,6 +395,90 @@ describe("a deposit address", () => {
     await store.apply(NEW, LANDED)
     await settle()
     expect(second).toEqual({ address: NEW })
+  })
+})
+
+describe("background time for a deposit address", () => {
+  const owedSignUp = (store: SipaDeposits) =>
+    store.oweBroadcast(SIGN_UP, {
+      kind: "registration",
+      source: { type: "registration", account: FACTORY },
+    })
+
+  it.each([
+    { which: "a new one", address: NEW, given: () => account() },
+    {
+      which: "one shown again",
+      address: EARLIER,
+      given: () => account(),
+      owed: (store: SipaDeposits) => hand(store, EARLIER),
+    },
+    {
+      which: "a sign-up's",
+      address: SIGN_UP,
+      given: () => account({ registration: {} }),
+      owed: owedSignUp,
+    },
+  ])("is held for $which until the node has its transaction", async ({ address, given, owed }) => {
+    const { store, ask, holds, lifecycle } = given()
+    await owed?.(store)
+    const seen = follow(ask())
+    await settle()
+    expect((await store.get(address))?.broadcast?.state).toBe("proving")
+    expect(lifecycle.busy.get()).toEqual({ work: ["depositAddress"] })
+    expect(holds).toEqual([true])
+    await store.apply(address, SENT)
+    await settle()
+    expect(lifecycle.busy.get()).toBeUndefined()
+    expect(holds).toEqual([true, false])
+    expect(seen).toEqual({})
+    await store.apply(address, LANDED)
+    await settle()
+    expect(seen).toEqual({ address })
+    expect(holds).toEqual([true, false])
+  })
+
+  it.each([
+    { ends: "its broadcast fails", end: (store: SipaDeposits) => store.apply(NEW, FAILED) },
+    {
+      ends: "its broadcast is put off",
+      end: (store: SipaDeposits) => store.apply(NEW, putOff(NOW + 30_000)),
+    },
+    { ends: "two minutes pass", end: () => vi.advanceTimersByTimeAsync(120_000) },
+  ])("is given back when $ends first", async ({ end }) => {
+    const { store, ask, holds } = account()
+    const seen = follow(ask())
+    await settle()
+    expect(holds).toEqual([true])
+    await end(store)
+    await settle()
+    expect(seen.code).toBeDefined()
+    expect(holds).toEqual([true, false])
+  })
+
+  it("isn't asked for an address already announced", async () => {
+    const { store, ask, holds } = account()
+    await hand(store, EARLIER)
+    for (const event of [PROVING, SENT, LANDED]) await store.apply(EARLIER, event)
+    const seen = follow(ask())
+    await settle()
+    expect(seen).toEqual({ address: EARLIER })
+    expect(holds).toEqual([])
+  })
+
+  it("that runs out leaves the wait going, and no payment reads as paused", async () => {
+    const { store, ask, lifecycle } = account()
+    const seen = follow(ask())
+    await settle()
+    lifecycle.hear("background")
+    lifecycle.hear("expired")
+    expect(lifecycle.busy.get()).toEqual({ work: ["depositAddress"] })
+    await settle()
+    expect(seen).toEqual({})
+    lifecycle.hear("foreground")
+    for (const event of [SENT, LANDED]) await store.apply(NEW, event)
+    await settle()
+    expect(seen).toEqual({ address: NEW })
   })
 })
 

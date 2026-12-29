@@ -60,6 +60,7 @@ import { openNotifications } from "./notifications"
 import { openContacts } from "./contacts"
 import { openDeposits } from "./deposits"
 import type { FoundAccount, OpenedAccount } from "./engine"
+import type { Lifecycle } from "./lifecycle"
 import type { ClaimAccount } from "./linkClaim"
 import { retiredRollupsOf, type SourceRollup } from "./retiredRollups"
 import { readScan } from "./scan"
@@ -130,6 +131,8 @@ export interface PageDeps {
   pace: Pace
   /** Whether the app is in front: the page's polls pause while it is not. */
   visible: ReadonlyStore<boolean>
+  /** Runs work while the app holds background time for it. */
+  backgroundWork: Lifecycle["backgroundWork"]
   /** The domain the account's passkeys belong to. */
   rpId: string
   sign?: NativeSign
@@ -505,7 +508,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       activity,
       notifications,
       contacts,
-      deposits: openDeposits(session, tag, account.getAddress().toString()),
+      deposits: openDeposits(session, tag, account.getAddress().toString(), page.backgroundWork),
       savings: savings.view,
       fasterOffer: fasterOfferView(session.fasterOffer, ctx.page.seconds),
       bridged: bridgedSession(session, {

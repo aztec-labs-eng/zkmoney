@@ -35,6 +35,7 @@ import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitW
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
 import { formatUnits, getAddress, type Address } from "viem"
 import { announced } from "./announcedAddress"
+import type { Lifecycle } from "./lifecycle"
 import type {
   DepositOffer,
   DepositStage,
@@ -130,7 +131,12 @@ export interface AccountDeposits {
   list: ReadonlyStore<RecordsView<EngineDeposit>>
 }
 
-export function openDeposits(session: Session, tag: string, account: string): AccountDeposits {
+export function openDeposits(
+  session: Session,
+  tag: string,
+  account: string,
+  backgroundWork: Lifecycle["backgroundWork"],
+): AccountDeposits {
   const { page, sipaAddresses, sipaPipeline } = session
   if (!sipaAddresses || !sipaPipeline)
     throw new WalletError("invariant", "the Session hands out no deposit address")
@@ -147,7 +153,7 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
     const record = () => openRegistration(session)?.record
     const address = record()?.sipaAddress
     if (!address) throw new WalletError("invariant", "no registration owes its deposit")
-    await announced(session, address, () => {
+    await announced(session, address, backgroundWork, () => {
       const known = record()
       // The registration moved to another address, or is over.
       if (!known || !same(known.sipaAddress, address))
@@ -222,7 +228,7 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
       const shown = shownUnfunded(swept, account, now, tuple, picked.address)
       if (shown) await session.sipaDeposits.apply(shown, { type: "shown", at: now })
       const address = shown ?? (await derive())
-      await announced(session, address)
+      await announced(session, address, backgroundWork)
       return {
         address: getAddress(address),
         fee: usdFigure(facts.fee),

@@ -3,7 +3,7 @@
 import type { Pace } from "@obsidion/core/cadence"
 import { bestEffortSync } from "@obsidion/core/errors"
 import { memoryStore, type ReadonlyStore } from "@obsidion/front-core/headless"
-import type { AppEvent, EngineBusy, HeldWork } from "../protocol"
+import type { AppEvent, BusyWork, EngineBusy, HeldWork } from "../protocol"
 
 export interface Lifecycle {
   /** False while the app is in the background, where the page's polls pause. */
@@ -17,6 +17,16 @@ export interface Lifecycle {
    * the app is best effort, so a throw there never stops the work or changes its outcome.
    */
   backgroundWork<T>(reason: HeldWork, run: (expired: AbortSignal) => Promise<T>): Promise<T>
+}
+
+/** The work that is a payment, whose notice says when it paused. */
+const PAYMENTS: Record<BusyWork, true> = {
+  send: true,
+  createPaylink: true,
+  claimPaylink: true,
+  cancelPaylink: true,
+  withdraw: true,
+  moveSavings: true,
 }
 
 /**
@@ -36,7 +46,11 @@ export function createLifecycle(
         ? undefined
         : {
             work: running.map(({ reason }) => reason),
-            ...(running.some(({ expired }) => expired.signal.aborted) && { interrupted: true }),
+            ...(running.some(
+              ({ reason, expired }) => reason in PAYMENTS && expired.signal.aborted,
+            ) && {
+              interrupted: true,
+            }),
           },
     )
   return {
