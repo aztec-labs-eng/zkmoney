@@ -1,9 +1,11 @@
-import type { EngineContacts } from "@obsidion/mobile-engine/protocol"
+import type { EngineContacts, HeldWork } from "@obsidion/mobile-engine/protocol"
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import type { WalletState } from "../../../src/logic/engineClient/engineClient.ts"
 import { held } from "../../../src/logic/engineClient/heldStore.ts"
 import {
   followLiveNotificationCopy,
+  followWorkTitle,
   liveNotificationCopy,
 } from "../../../src/logic/payment/liveNotificationCopy.ts"
 import type { EnginePayment } from "../../../src/logic/payment/payment.ts"
@@ -151,4 +153,32 @@ test("the Live Activity hears each new step once, the outcome once, and null onc
     "sent",
     null,
   ])
+})
+
+test("Android's notification names a deposit address's announcement while it runs, and no other work", () => {
+  const state = held<WalletState | undefined>(undefined)
+  const run = (...work: HeldWork[]) =>
+    state.set({ ...(work.length > 0 && { busy: { work } }) } as WalletState)
+  const told: (string | null)[] = []
+  const stop = followWorkTitle({ getState: state.get, subscribe: state.subscribe }, (title) =>
+    told.push(title),
+  )
+  run("shareRequestLink")
+  run("send")
+  assert.deepEqual(told, [])
+  run("send", "depositAddress")
+  assert.deepEqual(told, ["Creating your deposit address"])
+  run("depositAddress")
+  run()
+  run("depositAddress")
+  state.set(undefined)
+  assert.deepEqual(told, [
+    "Creating your deposit address",
+    null,
+    "Creating your deposit address",
+    null,
+  ])
+  stop()
+  run("depositAddress")
+  assert.equal(told.length, 4)
 })

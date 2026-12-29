@@ -1,6 +1,8 @@
 package money.zk.walletengine
 
 import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
@@ -10,6 +12,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,6 +38,8 @@ class WorkServiceTest {
   @After
   fun tearDown() {
     WorkService.stop()
+    WorkService.describe(RuntimeEnvironment.getApplication(), null)
+    WorkService.name(null)
     WorkService.timedOut = {}
     ShadowPowerManager.reset()
   }
@@ -146,6 +151,34 @@ class WorkServiceTest {
     controller.destroy()
     assertFalse(wakeLock.isHeld)
   }
+
+  @Test
+  fun `work that is no payment has its title until a payment's words replace it`() {
+    val app = RuntimeEnvironment.getApplication()
+    val notifications = shadowOf(app.getSystemService(NotificationManager::class.java))
+    WorkService.name("Creating your deposit address")
+    assertTrue(WorkService.start(app))
+    val service = Robolectric.buildService(WorkService::class.java).create().startCommand(0, 1).get()
+    assertEquals("Creating your deposit address", titleOf(shadowOf(service).lastForegroundNotification))
+
+    WorkService.describe(app, WorkWords())
+    assertEquals("", titleOf(notifications.getNotification(1)))
+    WorkService.name(null)
+    assertEquals("", titleOf(notifications.getNotification(1)))
+    WorkService.name("Creating your deposit address")
+    WorkService.describe(app, null)
+    assertEquals("Creating your deposit address", titleOf(notifications.getNotification(1)))
+
+    WorkService.describe(app, WorkWords())
+    WorkService.ended(app, WorkWords(), sent = true, away = true)
+    assertEquals("Creating your deposit address", titleOf(notifications.getNotification(1)))
+
+    WorkService.name(null)
+    assertNull(titleOf(notifications.getNotification(1)))
+  }
+
+  private fun titleOf(notification: Notification) =
+    notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
 
   @Test
   fun `manifest declares WAKE_LOCK and registers WorkService as a non-exported shortService`() {

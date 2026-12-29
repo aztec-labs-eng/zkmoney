@@ -4,7 +4,7 @@ import type {
   EngineL1Wallet,
   PaymentRunningStep,
 } from "@obsidion/mobile-engine/protocol"
-import type { EngineStore } from "../engineClient/engineClient.ts"
+import type { EngineClient, EngineStore } from "../engineClient/engineClient.ts"
 import { fill } from "../fill/fill.ts"
 import { copy } from "./payment.copy.ts"
 import {
@@ -86,6 +86,27 @@ export function endedCopy(
     outcome,
     ...(outcome === "sent" && { done: words.total }),
   }
+}
+
+/**
+ * Tells `name` what Android's notification says while the page's work that is no payment runs, each
+ * time it changes, and null once none of that work has words. Returns the stop.
+ */
+export function followWorkTitle(
+  engine: Pick<EngineClient, "getState" | "subscribe">,
+  name: (title: string | null) => void,
+): () => void {
+  let told: string | null = null
+  const update = () => {
+    const announcing = engine.getState()?.busy?.work.includes("depositAddress")
+    const title = announcing ? copy.announcing : null
+    if (title === told) return
+    told = title
+    name(title)
+  }
+  const stop = engine.subscribe(update)
+  update()
+  return stop
 }
 
 /**
