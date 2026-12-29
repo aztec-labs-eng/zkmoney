@@ -15,10 +15,6 @@ import {
   type SipaDepositFields,
   type SipaDeposits,
 } from "@obsidion/front-core/headless"
-import {
-  createSipaAddresses,
-  sipaPoolDeployment,
-} from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { encodeAbiParameters, getAddress, type Address, type Hex } from "viem"
 import { sepolia } from "viem/chains"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -119,38 +115,11 @@ const putOff = (
 ): SipaDepositEvent => ({ type: "broadcastDeferred", until, wait })
 const REGISTERING = putOff(NOW + 30_000, "registration")
 
-/** The address as the pool keeps it: nobody was shown it, and its broadcast is owed. */
-const keepAhead = (store: SipaDeposits, address: Address) =>
-  store.applyAll([
-    [
-      address,
-      {
-        type: "derived",
-        fields: {
-          ...fields(address),
-          slot: {
-            day: Math.floor(NOW / 86_400_000),
-            nonce: 1,
-            deployment: sipaPoolDeployment(TUPLE),
-          },
-        },
-      },
-    ],
-    [
-      address,
-      { type: "broadcastOwed", address, owed: { kind: "pool", source: { type: "slot" } }, at: NOW },
-    ],
-  ])
-
 /**
- * The account's deposits. It derives `NEW`, then `SECOND`, or with `pooled` takes the ones the shared
- * pool kept. Waking the broadcasts starts the next one due. `move` gives its registration another
- * address.
+ * The account's deposits. It derives `NEW`, then `SECOND`. Waking the broadcasts starts the next one
+ * due. `move` gives its registration another address.
  */
-function account({
-  registration,
-  pooled,
-}: { registration?: Partial<PendingRegistrationRecord>; pooled?: true } = {}) {
+function account({ registration }: { registration?: Partial<PendingRegistrationRecord> } = {}) {
   const store = createSipaDeposits({
     db: openDatabase(memoryBackend()),
     account: true,
@@ -233,13 +202,6 @@ function account({
       },
     },
   } as unknown as Session
-  if (pooled)
-    session.sipaAddresses = createSipaAddresses({
-      page: session.page,
-      store,
-      identity: session.identity,
-      wake: async () => {},
-    } as unknown as Parameters<typeof createSipaAddresses>[0])
   const deposits = openDeposits(session, "leo", ME)
   const move = (sipaAddress: Address) => {
     const moved = record && { ...record, sipaAddress }
@@ -428,21 +390,6 @@ describe("a deposit address", () => {
     await store.apply(NEW, LANDED)
     await settle()
     expect(second).toEqual({ address: NEW })
-  })
-})
-
-describe("a deposit address announced ahead", () => {
-  it("shows once its broadcast landed, not while that still runs", async () => {
-    const { store, ask } = account({ pooled: true })
-    await keepAhead(store, EARLIER)
-    await store.apply(EARLIER, PROVING)
-    const seen = follow(ask())
-    await settle()
-    expect(seen).toEqual({})
-    await store.apply(EARLIER, SENT)
-    await store.apply(EARLIER, LANDED)
-    await settle()
-    expect(seen).toEqual({ address: EARLIER })
   })
 })
 

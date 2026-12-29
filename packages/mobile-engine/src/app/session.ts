@@ -733,6 +733,8 @@ const mobileFront =
       wakeBroadcasts,
       page,
     })
+    // ponytail: no pool of pre-broadcast addresses, so a background proof never runs unasked and a
+    // new address shows only once its own proof lands. Add `sipaAddresses.pool` if that is too slow.
     const railPending = sponsoredRail(
       { wallet: core.wallet, account, contractService: core.contractService },
       sponsored,
@@ -919,9 +921,6 @@ const mobileFront =
         deposits.claim,
         fundingReads,
         broadcasts.task,
-        // Keeps one deposit address announced ahead, so Add money shows it at once. Its proof runs
-        // unasked, in the background.
-        sipaAddresses.pool,
         paylinks.task,
         reorg({
           wallet: core.wallet,
