@@ -16,7 +16,7 @@ export const copy = {
   registering: fill(depositCopy.claiming.note, { tag: depositCopy.tagFallback }).replace(/\.$/, ""),
   /** The tile with Try again, when the network answered but no address came. */
   notCreated: "Deposit address didn't load. Try again in a moment.",
-  // Proposed copy, pending review: the rest. `wrapped` is the web's line, as `direct` is.
+  // The web's line, as `direct` is.
   wrapped: "{coin} sent to this address shows in Investments as {symbol}, less the deposit fee.",
   title: "Deposit {coin}",
   inInvest: "In Investments",
