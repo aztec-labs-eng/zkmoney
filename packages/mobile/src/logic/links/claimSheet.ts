@@ -22,7 +22,7 @@ export type ClaimStep =
   | { kind: "waiting"; opensAt: number }
   /** The page checks when its window opens, and Claim waits for it. */
   | { kind: "checking" }
-  /** The reads missed when its window opens: Try again reads it again. */
+  /** The reads missed when its window opens, or what it pays a sign-up for: Try again reads it again. */
   | { kind: "unread" }
   /**
    * Claim, to the account signed in. `waitsForLast`: Claim waits for the last payment to land,
@@ -37,8 +37,6 @@ export type ClaimStep =
   | Exclude<SignedOutStep, { kind: "logIn" }>
   /** No account on the phone: Create account, and Log in with any passkey under it. */
   | LinkSignUpStep
-  /** No account on the phone, and a read that decides what the link pays for failed: Try again. */
-  | { kind: "signUpUnread" }
   | { kind: "claiming"; beat: SheetBeat }
   /**
    * The account's own claim of a link that paid for its sign-up runs, as the web's Home makes it.
@@ -95,7 +93,7 @@ const sentClaim = (payment: EnginePayment | undefined): ClaimStep =>
 /** A phone with no account signs up from the link, as the web's visitor page offers it. */
 function signUpStep(signUp: LinkClaim["signUp"]): ClaimStep {
   if (!signUp) return { kind: "reading" }
-  if (signUp.offer === "unread") return { kind: "signUpUnread" }
+  if (signUp.offer === "unread") return { kind: "unread" }
   if (signUp.offer === "none") return { kind: "signUp", offer: "none", why: signUp.why }
   if (signUp.offer === "paid")
     return {

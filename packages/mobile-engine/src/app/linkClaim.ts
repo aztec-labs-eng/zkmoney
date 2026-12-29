@@ -56,6 +56,7 @@ import {
 import { ticketSignupMarker } from "@obsidion/wallet-features/flows/paylink/ticketSignup"
 import { ticketKnownSpent } from "@obsidion/wallet-features/flows/paylink/ticketSpent"
 import { linkBaseUnits } from "@obsidion/wallet-features/flows/paylink/ticketThresholdUnits"
+import { until } from "@obsidion/wallet-features/operations/operations"
 import { selectClaimOffer } from "@obsidion/wallet-features/paylink/claimOffer"
 import { secondsToOpeningBlock } from "@obsidion/wallet-features/paylink/claimWindow"
 import { VOUCHER_ANSWER_MS } from "@obsidion/wallet-features/paylink/linkVoucher"
@@ -311,11 +312,7 @@ export function linkClaimView(
     ...(offer.offerRetry && { noteMissed: true as const }),
     ...(link?.amount !== undefined &&
       decimals !== undefined && {
-        amount: {
-          atomic: parseUnits(link.amount, decimals).toString(),
-          symbol: WALLET_TOKEN_SYMBOL,
-          decimals,
-        },
+        amount: amountOf(parseUnits(link.amount, decimals), decimals),
       }),
     ...(link?.senderTag && { senderTag: link.senderTag }),
     ...(link?.memo && { memo: link.memo }),
@@ -340,15 +337,12 @@ const RECORDS_MS = 60_000
  * unpaid, as the Session's ticket claim waits for them too.
  */
 async function loaded(session: ClaimFlowSession) {
-  const list = session.withdrawals.list
-  let stop = () => {}
-  const hydrated = new Promise<void>((resolve) => {
-    const check = () => list.get().hydrated && resolve()
-    stop = list.subscribe(check)
-    check()
-  })
-  const records = Promise.all([loadRecords(session.registrations.view), hydrated])
-  await bestEffort("timeout", within(records, "account records", { ms: RECORDS_MS })).finally(stop)
+  const stop = new AbortController()
+  const burns = until(session.withdrawals.list, (list) => list.hydrated || undefined, stop.signal)
+  const records = Promise.all([loadRecords(session.registrations.view), burns])
+  await bestEffort("timeout", within(records, "account records", { ms: RECORDS_MS })).finally(() =>
+    stop.abort(),
+  )
 }
 
 /** How long a ticket sign-up's claim waits for its registration to be ready for it. */

@@ -10,9 +10,9 @@ export const copy = {
   claimAmount: "Claim {amount}",
   /** Over Claim, off, while the page checks when the link opens. */
   windowChecking: "Checking when this link can be claimed…",
-  /** Over Try again, when the reads missed when the link opens. */
+  /** Over Try again, when the reads missed when the link opens or what it pays for. */
   unread: { title: "Can't check this paylink", body: "Check your connection, then try again." },
-  /** Reads the link again, after the reads missed when it opens. */
+  /** Reads the link again, after the reads missed. */
   readAgain: "Try again",
   waiting: {
     title: "Not open yet",
@@ -37,8 +37,6 @@ export const copy = {
     /** A paylink with no voucher can't pay for its own claim. */
     noVoucher:
       "This paylink can't pay for its own claim. You can claim it once your @tag is registered, after your first Add money.",
-    /** Over Try again, when a read that decides what the paylink pays for failed. */
-    unread: "Couldn't check this paylink.",
     button: "Create account",
   },
   noAccount: {

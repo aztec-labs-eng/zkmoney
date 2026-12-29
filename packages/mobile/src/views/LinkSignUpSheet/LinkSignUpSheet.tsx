@@ -15,12 +15,13 @@ import {
   Text,
 } from "@obsidion/mobile-ds"
 import { exactDollars, grouped } from "../../logic/amount/amount"
+import { typedTag } from "../../logic/contacts/contacts"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { debugText } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
 import { PRIVACY_URL, TERMS_URL } from "../../logic/legal/legal"
 import { tagLocked, troubleOf, type SignUp } from "../../logic/signUp/signUp"
-import { foldTag, tagPickable, tagVerdict, type TagVerdict } from "../../logic/signUp/tagPick"
+import { tagPickable, tagVerdict, type TagVerdict } from "../../logic/signUp/tagPick"
 import { DebugTrace, FailureMessage } from "../FailureMessage/FailureMessage"
 import { ReportAction } from "../ReportAction/ReportAction"
 import { SignUpSteps } from "../SignUpSteps/SignUpSteps"
@@ -87,10 +88,10 @@ function PaylinkLines({ engine, id }: { engine: EngineClient; id: string }) {
 export function LinkSignUpSheet({ engine, signUp, canAsk, onContinue, onClose }: Props) {
   const { reports } = engine
   const ticket = signUp.linkOffer === "ticket"
-  const pick = useTagPick(engine, true)
+  const pick = useTagPick(engine)
   const locked = tagLocked(signUp)
   const verdict = tagVerdict(pick)
-  const tag = foldTag(pick.typed)
+  const tag = typedTag(pick.typed)
   // The passkey is named for the @tag, so it waits for the tag the field shows.
   const ready = (locked && pick.drawn !== undefined) || tagPickable(verdict)
   /** Without a ticket, a tag other than the drawn one costs a chosen name's price. */

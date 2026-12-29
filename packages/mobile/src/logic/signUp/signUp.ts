@@ -79,29 +79,12 @@ export const passkeySaved = ({ reached }: SignUp): boolean =>
   !!reached && ORDER.indexOf(reached) > ORDER.indexOf("creating")
 
 /** A try asked: the last try's words go, and the step it reached and the paylink stay. */
-export const trying = ({ reached, link, linkOffer, split, chosenSplit }: SignUp): SignUp => ({
-  busy: true,
-  ...(reached && { reached }),
-  ...(link && { link }),
-  ...(linkOffer && { linkOffer }),
-  ...(split && { split }),
-  ...(chosenSplit && { chosenSplit }),
-})
+export const trying = ({ closed, failure, ...kept }: SignUp): SignUp => ({ ...kept, busy: true })
 
 /** Where a failed try leaves the sign-up. The page fails a closed passkey sheet as `aborted`. */
-export function afterSignUp(
-  { reached, link, linkOffer, split, chosenSplit }: SignUp,
-  failure: EngineFailure,
-): SignUp {
-  const kept = {
-    busy: false,
-    ...(reached && { reached }),
-    ...(link && { link }),
-    ...(linkOffer && { linkOffer }),
-    ...(split && { split }),
-    ...(chosenSplit && { chosenSplit }),
-  }
-  return failure.code === "aborted" ? { ...kept, closed: true } : { ...kept, failure }
+export function afterSignUp(signUp: SignUp, failure: EngineFailure): SignUp {
+  const ended = { ...trying(signUp), busy: false }
+  return failure.code === "aborted" ? { ...ended, closed: true } : { ...ended, failure }
 }
 
 /** The sign-up's @tag can no longer change: a try runs, or the passkey exists, named for its tag. */

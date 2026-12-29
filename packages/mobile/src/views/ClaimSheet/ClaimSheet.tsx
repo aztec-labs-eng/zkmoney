@@ -328,13 +328,6 @@ function Body({
           />
         </>
       )
-    case "signUpUnread":
-      return (
-        <>
-          <NoteLine center icon="info" label={copy.signUp.unread} />
-          <Button title={copy.readAgain} onPress={onReadAgain} />
-        </>
-      )
     case "logIn":
       return (
         <>
