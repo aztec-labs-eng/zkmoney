@@ -24,6 +24,13 @@ const chosen = ({ code, refusal, unreachable }: EngineFailure, copy: FailureCopy
   refusal?.message ?? (unreachable ? copy.unreachable : copy.byCode[code] ?? copy.fallback)
 
 /**
+ * Whether a payment went and didn't go through, so its sheet becomes its outcome. A refusal, a
+ * network that didn't answer and a code with words of its own keep their tile.
+ */
+export const paymentFailed = ({ code, refusal, unreachable }: EngineFailure, copy: FailureCopy) =>
+  !refusal && !unreachable && (code === "tx.failed" || !(code in copy.byCode))
+
+/**
  * A failure in the app's words. A passkey refusal brings the wallet's own, shown as they are, and a
  * network that did not answer says so before its code.
  */
