@@ -111,6 +111,11 @@ const FAILED: SipaDepositEvent = {
   failure: { code: "deposit.broadcastDropped" },
   at: NOW,
 }
+/** Funds reached the address, and the relayer sweeps them. */
+const PAID: SipaDepositEvent = {
+  type: "observed",
+  fields: { phase: "sweeping", amountAtomic: "5000000000000000000000" },
+}
 /** An attempt that could not run yet, put off to `until`. */
 const putOff = (
   until: number,
@@ -311,6 +316,37 @@ describe("a deposit address", () => {
     expect(seen).toEqual({ address: NEW })
   })
 
+  it("shows again at once when its coin is opened a second time, after a trip out of the app", async () => {
+    const { store, ask, holds, lifecycle } = account()
+    const first = follow(ask())
+    await settle()
+    for (const event of [SENT, LANDED]) await store.apply(NEW, event)
+    await settle()
+    lifecycle.hear("background")
+    await vi.advanceTimersByTimeAsync(60_000)
+    lifecycle.hear("foreground")
+    const second = follow(ask())
+    await settle()
+    expect([first, second]).toEqual([{ address: NEW }, { address: NEW }])
+    expect(await store.get(SECOND)).toBeUndefined()
+    expect(holds).toEqual([true, false])
+  })
+
+  it("gives way to a new one, announced on its own, once it was paid", async () => {
+    const { store, ask } = account()
+    follow(ask())
+    await settle()
+    for (const event of [SENT, LANDED]) await store.apply(NEW, event)
+    await settle()
+    await store.apply(NEW, PAID)
+    const second = follow(ask())
+    await settle()
+    expect(second).toEqual({})
+    for (const event of [SENT, LANDED]) await store.apply(SECOND, event)
+    await settle()
+    expect(second).toEqual({ address: SECOND })
+  })
+
   it("gives way to a new one when its broadcast landed with its tokens unrecorded", async () => {
     const { store, ask } = account()
     await hand(store, EARLIER)
@@ -429,7 +465,7 @@ describe("background time for a deposit address", () => {
       given: () => account({ registration: {} }),
       owed: oweSignUp,
     },
-  ])("is held for $which until its transaction has a hash", async ({ address, given, owed }) => {
+  ])("is held for $which until its broadcast landed", async ({ address, given, owed }) => {
     const { store, ask, holds, lifecycle } = given()
     await owed?.(store)
     const seen = follow(ask())
@@ -439,12 +475,12 @@ describe("background time for a deposit address", () => {
     expect(holds).toEqual([true])
     await store.apply(address, SENT)
     await settle()
-    expect(lifecycle.busy.get()).toBeUndefined()
-    expect(holds).toEqual([true, false])
     expect(seen).toEqual({})
+    expect(holds).toEqual([true])
     await store.apply(address, LANDED)
     await settle()
     expect(seen).toEqual({ address })
+    expect(lifecycle.busy.get()).toBeUndefined()
     expect(holds).toEqual([true, false])
   })
 
