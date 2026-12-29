@@ -20,7 +20,7 @@ import { useRegistrationDepositOwed } from "@obsidion/wallet-features/flows/regi
 import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
-import { investOpen } from "@obsidion/wallet-features/flows/invest/useInvest"
+import { investOpen } from "@obsidion/wallet-features/flows/invest/investView"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import type { WalletAction } from "@obsidion/wallet-features/actionGate"
 import { useTagUnpicked } from "@obsidion/wallet-features/flows/onboarding/useTagUnpicked"
