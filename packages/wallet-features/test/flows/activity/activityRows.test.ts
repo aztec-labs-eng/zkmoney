@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { tokenAmount, type SipaDeposit } from "@obsidion/front-core/headless"
-import {
-  depositGrossFigure,
-  depositRowAmount,
-  withdrawalHeroAmount,
-} from "../../../src/flows/activity/activityRows"
+import { depositGrossFigure, depositRowAmount } from "../../../src/flows/activity/activityRows"
 import { assetFigure, usdFigure } from "../../../src/format"
 
 const E16 = 10n ** 16n
@@ -47,29 +43,12 @@ describe("depositRowAmount", () => {
     const E14 = 10n ** 14n
     const eth = (atomic: bigint) => assetFigure(atomic, 18, "ETH")
     const swept = deposit("claimed", { netAmount: (4999n * E14).toString(), fee: `${E14}` })
-    expect(depositRowAmount(swept, false, 18, "ETH")).toBe(`+${eth(4999n * E14)}`)
+    const net = eth(4999n * E14)
+    expect(depositRowAmount(swept, false, 18, "ETH")).toBe(`+${net}`)
     // The detail sheet shows every digit; a row trims them.
     const long = deposit("funded", { amountAtomic: ethAtomic })
     expect(depositGrossFigure(long, "full", 18, "ETH")).toContain(ETH_GROSS)
     expect(depositRowAmount(long, false, 18, "ETH")).toBe(eth(BigInt(ethAtomic)))
-  })
-})
-
-describe("withdrawalHeroAmount", () => {
-  it("leads with the cost, apart from what comes back, else with the burn", () => {
-    expect(withdrawalHeroAmount({ amount: "1.3", tokenDecimals: 18 }, 70n * E16)).toBe("-$0.70")
-    expect(withdrawalHeroAmount({ amount: "1.3", tokenDecimals: 18 })).toBe("-$1.30")
-    expect(withdrawalHeroAmount({ amount: "120", tokenDecimals: 18 })).toBe("-$120")
-  })
-
-  it("reads an investing asset's burn in the asset's units", () => {
-    const burn = { amount: "0.5", rawAmount: (50n * E16).toString(), tokenDecimals: 18 }
-    expect(withdrawalHeroAmount(burn, undefined, "ETH")).toBe(
-      `-${assetFigure(50n * E16, 18, "ETH")}`,
-    )
-    expect(withdrawalHeroAmount(burn, 40n * E16, "ETH")).toBe(
-      `-${assetFigure(40n * E16, 18, "ETH")}`,
-    )
   })
 })
 

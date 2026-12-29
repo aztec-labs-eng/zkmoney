@@ -39,12 +39,12 @@ import { fmt } from "@obsidion/wallet-features/fmt"
 import { usdCents } from "@obsidion/wallet-features/money"
 import { shortenAddressSm } from "@obsidion/wallet-features/shortenAddr"
 import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
+import { withdrawalHeroAmount } from "@obsidion/wallet-features/flows/withdraw/withdrawalHeroAmount"
 import {
   depositRow,
   linkRow,
   requestRow,
   txRow,
-  withdrawalHeroAmount,
 } from "@obsidion/wallet-features/flows/activity/activityRows"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import {

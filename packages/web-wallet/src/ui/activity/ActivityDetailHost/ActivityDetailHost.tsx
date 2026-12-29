@@ -96,7 +96,7 @@ import { FreshWithdrawalDetailModal } from "../../withdraw/FreshWithdrawalDetail
 import { TxDetailModal } from "../TxDetailModal/TxDetailModal"
 import { UpgradeBatchDetailModal } from "../../migration/UpgradeBatchDetailModal"
 import { UpgradeRunDetailModal } from "../../migration/UpgradeRunDetailModal"
-import { withdrawalHeroAmount } from "@obsidion/wallet-features/flows/activity/activityRows"
+import { withdrawalHeroAmount } from "@obsidion/wallet-features/flows/withdraw/withdrawalHeroAmount"
 import { WithdrawalDetailModal } from "../../withdraw/WithdrawalDetailModal"
 import {
   linkFragmentOf,
