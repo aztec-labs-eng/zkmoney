@@ -51,7 +51,6 @@ import {
   readSweepEmitters,
   type PortalDeposit,
   type SipaEvent,
-  type SipaHoldingsReader,
   type TokenTransfer,
   type TypedIntent,
   computeStealthRecipientHash,
@@ -167,8 +166,6 @@ export interface SipaScanDeps {
   /** The page's wall time, ms epoch. */
   now: () => number
   publicClient: PublicClient
-  /** Reads the balances. Passes that repeat share one: it remembers how the RPC answered. */
-  holdingsReader: SipaHoldingsReader
   /** Reads the recipient's `SIPA` events off the token. */
   wallet: Pick<Wallet, "getPrivateEvents">
   /**
@@ -257,8 +254,13 @@ export interface SipaScanResult {
   /** Events or SIPAs that failed this run (isolated; retried next pass). */
   failed: number
   /**
-   * The pass read everything it should. False when anything failed, the history start did not
-   * read, a stray was adopted (its history is read next pass), the pass did not save, or a
+   * Addresses whose balance the pass could not read. A task fails its run on any, so the Runtime
+   * spaces the next.
+   */
+  unreadBalances: number
+  /**
+   * The pass read everything it should. False when anything failed, a balance or the history start
+   * did not read, a stray was adopted (its history is read next pass), the pass did not save, or a
    * step gave up and left its work to a later pass.
    */
   complete: boolean
@@ -299,6 +301,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     pendingSettlement: 0,
     recoverable: 0,
     failed: 0,
+    unreadBalances: 0,
     complete: false,
     replaying: false,
     resolverFunded: 0,
@@ -400,9 +403,10 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     }))
   // Cleared by any step that leaves work to a later pass.
   let complete = true
-  // A pass that did not save, or whose history start failed, is counted here.
+  // A pass that did not save, or whose history start or balances failed, is counted here.
   const finish = () => {
-    result.complete = complete && !historyFailed && result.failed === 0
+    result.complete =
+      complete && !historyFailed && result.failed === 0 && result.unreadBalances === 0
     return result
   }
   // An add-passkey SIPA delegates to the implementation the factory blessed when it was
@@ -568,10 +572,9 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
         ? await deps.selfCandidates(self, deps.store.list(), salts)
         : []
     const candidates = [...(deps.resolverCandidates ?? []), ...own]
-    const { observed, strays, held, chainTime } = await observeSipas(deps.publicClient, {
+    const { observed, strays, held, chainTime, unread } = await observeSipas(deps.publicClient, {
       portals,
       holdings: candidates.map((c) => c.sipaAddress),
-      holdingsReader: deps.holdingsReader,
       tokens: [...new Set(fundingTokens.map((t) => t.address.toLowerCase()))] as Address[],
       head,
       subjects: planned.flatMap((plan) =>
@@ -590,6 +593,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     })
 
     live()
+    result.unreadBalances = unread
     if (chainTime !== undefined) result.chainTime = Number(chainTime) * 1000
     await adoptStrays(deps, run, planned, strays)
     // A funded window address is recorded now; the next pass reads its history. Nobody else

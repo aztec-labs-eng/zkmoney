@@ -22,7 +22,7 @@ import {
   type UserRecordArg,
 } from "@obsidion/l1-contracts/account_metadata_registry.js"
 import { deployMigrationExecutor } from "@obsidion/l1-contracts/deploy/deploy_migration_executor.js"
-import { createSipaHoldingsReader, type MetadataDestination } from "@obsidion/sdk"
+import type { MetadataDestination } from "@obsidion/sdk"
 import { createWalletClient, http, keccak256, toHex, type Address, type Hex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
@@ -420,13 +420,11 @@ export function sandboxDepositRail(
       intents: ["deposit", "registration", "metadata"],
     },
   ] as SipaRow[]
-  const holdingsReader = createSipaHoldingsReader()
   // The two tasks' passes, one after the other.
   const pass = async () => {
     await scanSipaDeposits({
       now: () => Date.now(),
       publicClient: publicClient as never,
-      holdingsReader,
       wallet: o.wallet as never,
       node: o.wallet.node as never,
       masterNullifierHidingKey: o.masterNullifierHidingKey,

@@ -14,6 +14,7 @@ import {
   type ResolverDeployment,
 } from "../../../src/oxide/resolverPayments"
 import { HOLDINGS_READER, readsBalances } from "./fakeL1"
+import { isCompactRead, rpcOf } from "./fakeRpc"
 import {
   DAI,
   DAI_ROW,
@@ -58,8 +59,6 @@ async function candidates(w: PipelineWorld, tokens = deployment.tokens) {
     Number(w.l1.timeOf(w.l1.head)) * 1000,
   )
 }
-
-type RpcCall = { id: number; method: string; params: { to?: string }[] }
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -142,7 +141,11 @@ describe("resolver payments", { timeout: 60_000 }, () => {
     const paid = window[700]!
     w.l1.setBalance(paid.sipaAddress, DAI, 25n * ONE)
     w.l1.failing = readsBalances
-    expect(await w.scan({ resolverCandidates: window })).toMatchObject({ resolverFunded: 0 })
+    expect(await w.scan({ resolverCandidates: window })).toMatchObject({
+      resolverFunded: 0,
+      unreadBalances: window.length,
+      complete: false,
+    })
 
     w.l1.failing = () => false
     expect(await w.scan({ resolverCandidates: window })).toMatchObject({ resolverFunded: 1 })
@@ -158,24 +161,7 @@ describe("resolver payments", { timeout: 60_000 }, () => {
     const window = await candidates(w)
     const paid = window.at(-1)!
     w.l1.setBalance(paid.sipaAddress, DAI, 25n * ONE)
-    // The whole request fails, as a refusal without CORS headers does in a browser.
-    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
-      const calls = JSON.parse(init.body as string) as RpcCall[]
-      if (calls.some(({ method, params }) => method === "eth_call" && !params[0]!.to))
-        throw new TypeError("Failed to fetch")
-      return Response.json(
-        await Promise.all(
-          calls.map(async ({ id, method, params }) => {
-            const [answer] = await Promise.allSettled([
-              w.l1.client.request({ method, params } as never),
-            ])
-            return answer.status === "fulfilled"
-              ? { jsonrpc: "2.0", id, result: answer.value }
-              : { jsonrpc: "2.0", id, error: { code: 3, message: "execution reverted" } }
-          }),
-        ),
-      )
-    })
+    vi.stubGlobal("fetch", rpcOf(w.l1, isCompactRead))
     const publicClient = l1PublicClient({ l1Chain: mainnet, l1RpcUrl: "https://rpc.test" })
 
     const result = await w.scan({ publicClient, resolverCandidates: window })
@@ -199,7 +185,9 @@ describe("resolver payments", { timeout: 60_000 }, () => {
 
     const first = await w.scan({ resolverCandidates: window })
 
-    expect(first).toMatchObject({ failed: 1, resolverFunded: 1 })
+    expect(first).toMatchObject({ failed: 1, resolverFunded: 1, complete: false })
+    // No read counted them as empty.
+    expect(first.unreadBalances).toBeGreaterThan(0)
     const waiting = (await w.get(tracked.address))!
     expect(waiting).toMatchObject({ phase: "broadcast" })
     expect(waiting.rescanFrom).toBeDefined()

@@ -6,16 +6,15 @@
 
 import type { Address, Hex, PublicClient } from "viem"
 import {
-  createSipaHoldingsReader,
   readPortalDeposits,
   readSweepEmitters,
   readTokenTransfers,
   type PortalDeposit,
-  type SipaHoldingsReader,
   type TokenTransfer,
 } from "@obsidion/sdk"
 import { logger } from "../utils/logger"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
+import { readHoldings } from "./sipaHoldings"
 
 /** One SIPA address to observe. */
 export interface SipaSubject {
@@ -74,8 +73,6 @@ export async function observeSipas(
     head: bigint
     /** Untracked addresses whose holdings ride the same balance read. */
     holdings?: readonly Address[]
-    /** The caller's reader, which remembers how the RPC answered its earlier passes. */
-    holdingsReader?: SipaHoldingsReader
   },
 ): Promise<{
   observed: Map<string, ObservedSipa>
@@ -83,6 +80,8 @@ export async function observeSipas(
   strays: PortalDeposit[]
   /** What each of `holdings` holds, keyed like `balances`; one whose read failed is missing. */
   held: Map<string, Map<string, bigint>>
+  /** How many addresses, tracked or in `holdings`, no balance read answered for. */
+  unread: number
   /** The head's timestamp, seconds, when the balance read ran. */
   chainTime?: bigint
 }> {
@@ -101,7 +100,8 @@ export async function observeSipas(
     windows.set(from, [...(windows.get(from) ?? []), s])
   }
 
-  const [settled, holdingsRead] = await Promise.all([
+  const holders = [...subjects.filter((s) => !s.direct).map((s) => s.address), ...holdings]
+  const [settled, { balances, timestamp }] = await Promise.all([
     Promise.allSettled(
       [...windows].map(async ([from, group]) => {
         const addresses = group.filter((s) => !s.direct).map((s) => s.address)
@@ -126,14 +126,8 @@ export async function observeSipas(
         return { group, deposits, outflows, inflows }
       }),
     ),
-    readHoldings(
-      params.holdingsReader ?? createSipaHoldingsReader(),
-      publicClient,
-      [...subjects.filter((s) => !s.direct).map((s) => s.address), ...holdings],
-      tokens,
-    ),
+    readHoldings(publicClient, holders, tokens),
   ])
-  const balances = holdingsRead?.balances
 
   const reads = settled.flatMap((read, i) => {
     if (read.status === "fulfilled") return [read.value]
@@ -147,7 +141,7 @@ export async function observeSipas(
   for (const s of reads.flatMap((read) => read.group)) {
     const key = s.address.toLowerCase()
     // A direct deposit's key holds nothing, so it is never read.
-    const held = s.direct ? new Map<string, bigint>() : balances?.get(key)
+    const held = s.direct ? new Map<string, bigint>() : balances.get(key)
     if (!held) unread.add(key)
     out.set(key, {
       sweeps: [],
@@ -212,25 +206,17 @@ export async function observeSipas(
   }
   const held = new Map(
     holdings.flatMap((a) => {
-      const balance = balances?.get(a.toLowerCase())
+      const balance = balances.get(a.toLowerCase())
       return balance ? [[a.toLowerCase(), balance]] : []
     }),
   )
-  return { observed: out, strays, held, chainTime: holdingsRead?.timestamp }
-}
-
-/**
- * Every address's balances and the head's timestamp in one read; undefined when it failed. An
- * address the RPC did not answer for is missing.
- */
-async function readHoldings(
-  read: SipaHoldingsReader,
-  publicClient: PublicClient,
-  addresses: readonly Address[],
-  tokens: readonly Address[],
-): Promise<{ timestamp?: bigint; balances: Map<string, Map<string, bigint>> } | undefined> {
-  if (addresses.length === 0) return { balances: new Map() }
-  return bestEffort("balance.unread", read(publicClient, addresses, tokens))
+  return {
+    observed: out,
+    strays,
+    held,
+    unread: holders.filter((a) => !balances.has(a.toLowerCase())).length,
+    chainTime: timestamp,
+  }
 }
 
 /**

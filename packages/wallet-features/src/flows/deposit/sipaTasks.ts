@@ -54,13 +54,13 @@ import {
   type RegistrationReads,
 } from "@obsidion/front-core/headless"
 import {
-  createSipaHoldingsReader,
   migrationDirectCommitment,
   SipaSelfResolver,
   type ObsidionAccount,
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
+import { WalletError } from "@obsidion/core/errors"
 import type { SpotHolding } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { registrationScheduleForSipa } from "../registration/registrationDetection"
@@ -183,11 +183,6 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
   const window = createResolverWindow(RESOLVER_SLOTS)
   const passReads = createResolverPassReads()
   const ownWindow = createResolverWindow(SELF_SLOTS)
-  // One reader for passes over the resolver's addresses, about 1,440 of them, one for passes over
-  // this account's alone, and one for other accounts'.
-  const windowReader = createSipaHoldingsReader()
-  const ownReader = createSipaHoldingsReader()
-  const otherAccountReader = createSipaHoldingsReader()
   // Addresses are keyed by the chain's UTC day, not the device's.
   const chainNow = () => chainTime.get() ?? deps.page.now()
   /**
@@ -357,6 +352,12 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     observedAt.set(deps.page.now())
   }
 
+  /** Fails the run of a pass that left balances unread, once what it did read is in place. */
+  const requireBalances = ({ unreadBalances }: SipaScanResult) => {
+    if (unreadBalances > 0)
+      throw new WalletError("balance.unread", `${unreadBalances} deposit addresses`)
+  }
+
   const check: Task = task("sipaCheck", {
     needs: { wallet: deps.wallet, keys: deps.keys },
     when: watched,
@@ -370,7 +371,6 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
           const inputs = await railInputs(deps.page, store, wallet.networkId)
           return scanPass({
             ...scanDeps(wallet, keys, keys.recipient, inputs),
-            holdingsReader: ownReader,
             discover: false,
             signal,
           })
@@ -381,6 +381,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       observed(result)
       // New funds or a new sweep: the full pass, and the claim it wakes, run now.
       if (result.found > 0) void wake(scan)
+      requireBalances(result)
     },
   })
 
@@ -405,12 +406,10 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
             "scan.incomplete",
             discoverDirectDeposits(keys, wallet.networkId, inputs),
           )
-          const resolver = (await candidates) ?? []
           return scanPass({
             ...scanDeps(wallet, keys, keys.recipient, inputs),
-            holdingsReader: resolver.length ? windowReader : ownReader,
             discover: true,
-            resolverCandidates: resolver,
+            resolverCandidates: (await candidates) ?? [],
             selfCandidates: (deployment, records, salts) =>
               ownWindow(windowKeys(keys), [deployment], records, chainNow(), salts),
             signal,
@@ -432,6 +431,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       } finally {
         end?.()
       }
+      requireBalances(result)
       return { nextMs: result.active === 0 ? IDLE_MS : ACTIVE_MS }
     },
   })
@@ -478,7 +478,6 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
         const inputs = await railInputs(deps.page, store, wallet.value.networkId)
         const scanned = await scanPass({
           ...scanDeps(wallet.value, keys.value, recipient, inputs),
-          holdingsReader: otherAccountReader,
           discover: true,
         })
         const claimed = await claimSipaDeposits(
@@ -502,7 +501,6 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
         const inputs = await railInputs(deps.page, store, wallet.value.networkId)
         const scanned = await scanSipaDeposits({
           ...scanDeps(wallet.value, keys.value, recipient, inputs),
-          holdingsReader: otherAccountReader,
           republishes: false,
           discover: true,
         })

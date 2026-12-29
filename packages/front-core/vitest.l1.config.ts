@@ -8,6 +8,7 @@ export default defineConfig({
     conditions: ["source"],
     alias: { src: path.resolve(__dirname, "./src") },
   },
+  ssr: { resolve: { conditions: ["source"] } },
   test: {
     globals: true,
     environment: "node",
