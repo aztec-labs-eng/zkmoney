@@ -71,8 +71,9 @@ interface Props {
  * The notice on the payment the app carries once the pay sheet closed: the beat while the page
  * proves and sends, a few seconds of "Sent" once the node has it, an amber tile while it waits
  * unconfirmed, which opens its row, and a red tile once it failed, which opens its outcome and goes
- * once the person left it. Below it, one on a queued payment a restart dropped. Accounts, Wallet
- * and Savings each show it under their balance, and `PaymentVoice` says its result to VoiceOver.
+ * once the person left it. Below it, one on a queued payment a restart dropped. Accounts, Wallet,
+ * Savings and Investments each show it under their balance, and `PaymentVoice` says its result to
+ * VoiceOver.
  */
 export function PaymentNotice({
   payment,

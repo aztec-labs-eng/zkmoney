@@ -44,8 +44,9 @@ import { useL1Links } from "../../parts/detailRows"
 import { rowTimestamp, shortL1Addr, tokenFigure, usdFigure } from "../../parts/format"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { ChainIcon } from "../../parts/ChainIcon/ChainIcon"
+import { depositRowAmount } from "@obsidion/wallet-features/flows/activity/activityRows"
+import { withdrawalHeroAmount } from "@obsidion/wallet-features/flows/withdraw/withdrawalHeroAmount"
 import {
-  depositRowAmount,
   depositRowStatusLabel,
   requestAmountText,
   rowView,
@@ -55,7 +56,6 @@ import {
 import copy from "../../parts/ActivityRow.copy"
 import styles from "./ActivityRow.module.css"
 import { backupFeeStatus, backupFundingTitle, backupHoldLine } from "../../parts/backupFee"
-import { withdrawalHeroAmount } from "../../withdraw/WithdrawalDetailModal"
 import { useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 import { useContactDirectory } from "../../../session/contacts"
 import { useNavigate } from "react-router-dom"
