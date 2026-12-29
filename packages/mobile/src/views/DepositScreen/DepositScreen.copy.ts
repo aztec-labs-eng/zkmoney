@@ -15,7 +15,7 @@ export const copy = {
   creating: addressCopy.title.creating,
   /** The tile with Try again, when no answer came. */
   notLoaded: "Deposit address didn't load. Check your connection, then try again.",
-  /** The same tile when the network answered. Proposed copy, pending review. */
+  /** The same tile when the network answered. */
   notCreated: "Deposit address didn't load. Try again in a moment.",
   /** The tile while the account's @tag still registers: it has no other address yet. */
   registering: fill(depositCopy.claiming.note, { tag: depositCopy.tagFallback }).replace(/\.$/, ""),
