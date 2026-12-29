@@ -137,9 +137,11 @@ test("a failed Invest withdrawal is told once, by the sheet that sent it or by W
   assert.equal(observe(first, undefined, []), "failed")
   assert.deepEqual(spoken, ["failed:op-1"])
 
-  // The sheet that sent the next one says its failure, which stays said once the person left it.
+  // The sheet that sent the next one says its failure, which stays said once the person left it or
+  // confirmed again.
   assert.equal(observe(second, NOW + 1_000, []), undefined)
   assert.equal(observe(second, undefined, [failedKey(second)!]), undefined)
+  assert.equal(observe(second, NOW + 3_000, [failedKey(second)!]), undefined)
   assert.deepEqual(spoken, ["failed:op-1"])
 
   // Its sheet closed without saying how it ended, as when the page went away, so Wallet does.

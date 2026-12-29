@@ -62,7 +62,7 @@ interface Props {
   onClose(): void
   /** The person confirmed the withdrawal, which the sheet now carries. */
   onConfirmed?(): void
-  /** The person left the failure the sheet showed for its withdrawal, by Close, Back or Done. */
+  /** The person left the failure the sheet showed: by Close, Back, Done or confirming again. */
   onLeftFailure?(payment: EnginePayment | undefined): void
 }
 
@@ -261,7 +261,7 @@ export function InvestWithdrawSheet({
           title={fill(webCopy.confirm, { symbol })}
           isDisabled={!priced}
           busy={!quote && !quoted.failure}
-          onPress={onConfirm}
+          onPress={leaving(onConfirm)}
         />
       </Sheet>
     )
