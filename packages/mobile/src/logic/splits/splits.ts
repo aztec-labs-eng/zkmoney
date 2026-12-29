@@ -55,3 +55,38 @@ export function cutToBytes(text: string, max: number): string {
   }
   return text.slice(0, end)
 }
+
+/** Stable row keys for the split form's places across renames and mid-list removals. */
+export interface PlaceKeyState {
+  ids: readonly number[]
+  next: number
+  pendingRemoves: readonly { index: number }[]
+}
+
+export const NO_PLACE_KEYS: PlaceKeyState = { ids: [], next: 0, pendingRemoves: [] }
+
+/** Purely reconciles stable row keys with `count`, splicing out indices queued by Remove in custom mode. */
+export function syncPlaceKeys(state: PlaceKeyState, count: number, custom: boolean): PlaceKeyState {
+  if (!custom) {
+    if (count === state.ids.length && state.pendingRemoves.length === 0) return state
+    const ids = [...state.ids]
+    let next = state.next
+    while (ids.length < count) ids.push(next++)
+    if (ids.length > count) ids.length = count
+    return { ids, next, pendingRemoves: [] }
+  }
+  if (count === state.ids.length) return state
+  const ids = [...state.ids]
+  let next = state.next
+  if (count > ids.length) {
+    while (ids.length < count) ids.push(next++)
+    return { ids, next, pendingRemoves: [] }
+  }
+  const pendingRemoves = [...state.pendingRemoves]
+  while (ids.length > count) {
+    const removed = pendingRemoves.shift()?.index
+    const at = removed !== undefined && removed < ids.length ? removed : ids.length - 1
+    ids.splice(at, 1)
+  }
+  return { ids, next, pendingRemoves }
+}
