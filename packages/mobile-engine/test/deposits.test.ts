@@ -63,7 +63,7 @@ describe("shownUnfunded", () => {
       recipientL2Address: "0xacc",
       startTime: at,
       origin,
-      broadcast: { kind: "deposit", shownAt: at } as SipaDeposit["broadcast"],
+      broadcast: { kind: "deposit", createdAt: at, shownAt: at } as SipaDeposit["broadcast"],
       ...over,
     })
   const pick = (records: SipaDeposit[]) => shownUnfunded(records, ME, now, tuple, DAI_L1)
@@ -84,6 +84,14 @@ describe("shownUnfunded", () => {
         shown("0xexpired", 500),
       ]),
     ).toBeUndefined()
+  })
+
+  it("passes over one announced too long ago, however lately it was shown", () => {
+    const announced = (createdAt: number) => ({
+      broadcast: { kind: "deposit", createdAt, shownAt: now } as SipaDeposit["broadcast"],
+    })
+    expect(pick([shown("0xearlier", now, announced(500))])).toBeUndefined()
+    expect(pick([shown("0xearlier", now, announced(2_000))])).toBe("0xearlier")
   })
 
   it("passes over an address whose route the pinned deployment no longer has", () => {
