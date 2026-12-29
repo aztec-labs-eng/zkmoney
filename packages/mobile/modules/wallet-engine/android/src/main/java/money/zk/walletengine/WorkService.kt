@@ -57,6 +57,8 @@ class WorkService : Service() {
     var timedOut: () -> Unit = {}
     /** What the app last described of the payment that runs, until it ended. */
     private var words: WorkWords? = null
+    /** What the notification says of work that is no payment. A payment's words replace it. */
+    private var title: String? = null
     /** When the app first described it: the Live Update's chip counts up from then. */
     private var since = 0L
     /** The payment's bar, as the app first described it, until it ended. */
@@ -119,6 +121,12 @@ class WorkService : Service() {
       refresh()
     }
 
+    /** Says `next` in the notification while no payment runs, or nothing once it is null. */
+    fun name(next: String?) {
+      title = next
+      if (words == null) refresh()
+    }
+
     /** The native prover took one more of the proof's steps: the bar moves ahead of its creep. */
     fun provedPart() {
       bar?.provedPart() ?: return
@@ -144,6 +152,8 @@ class WorkService : Service() {
       words = null
       forget()
       saidStalled = false
+      // Work with a title still runs, so the service's notification goes back to it.
+      if (title != null) refresh()
       val notifications = NotificationManagerCompat.from(context)
       // In front, the app says how it ended, and a notification that said it stalled goes.
       if (!away) return notifications.cancel(OUTCOME)
@@ -334,8 +344,8 @@ class WorkService : Service() {
    * The notification Android requires, which says the payment's words and steps once the app
    * described them, at once, and from Android 16 as a Live Update in the status bar and on the
    * lock screen. Without words, Android shows it only once the service has run for 10 seconds, from
-   * Android 12. From Android 13, an app that may not post notifications has it only in Android's
-   * list of running apps.
+   * Android 12, with the work's title if it has one. From Android 13, an app that may not post
+   * notifications has it only in Android's list of running apps.
    */
   private fun notification(): Notification {
     val words = words
@@ -346,7 +356,7 @@ class WorkService : Service() {
       .setOngoing(true)
       .setSilent(true)
       .setContentIntent(opening(this))
-    words ?: return builder.build()
+    words ?: return builder.setContentTitle(title).build()
     val bar = barOf(words)
     return builder
       .setContentTitle(words.title)

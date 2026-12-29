@@ -1,4 +1,5 @@
 import type {
+  ActivityItem,
   BusyWork,
   EngineAccount,
   EngineActivity,
@@ -11,6 +12,7 @@ import type {
 } from "@obsidion/mobile-engine/protocol"
 import type { ActivityRowProps } from "@obsidion/mobile-ds"
 import type { EngineStore, UnlockMethod } from "../engineClient/engineClient.ts"
+import { figure } from "../activity/activity.ts"
 import { copy as activityCopy } from "../activity/activity.copy.ts"
 import { exactDollars, signed } from "../amount/amount.ts"
 import { shownAmount, withGas, type Balance } from "../pay/pay.ts"
@@ -458,17 +460,32 @@ export type PaymentNotice = PaymentAbout &
     | { kind: "dropped" }
   )
 
-/** A paylink's cancel and an Invest withdrawal: their own sheets follow them, not a notice. */
-const ownSheet = (payment: EnginePayment) =>
-  payment.kind === "cancelPaylink" || payment.kind === "investWithdraw"
+/**
+ * The notice on an Invest withdrawal: only that it failed, or that no block has it yet. It reads
+ * its row in Activity, which holds its figure in the asset's units, where the payment's would read
+ * as dollars. None until the row says the same.
+ */
+function investNotice(
+  payment: EnginePayment,
+  row: ActivityItem | undefined,
+): PaymentNotice | undefined {
+  if (row?.kind !== "withdrawal") return undefined
+  const about = { amount: figure(row), address: row.address }
+  if (payment.step === "failed" && row.unsent)
+    return { ...about, kind: "failed", ...(row.unsent === "closed" && { closed: true as const }) }
+  return payment.step === "settled" && !payment.inBlock && row.pending
+    ? { ...about, kind: "unconfirmed" }
+    : undefined
+}
 
 /**
- * The payment notice on the payment the app carries, at `now`, or none: none for a payment its own
- * sheet follows (`ownSheet`), none before the payment reaches Wallet, none from a few seconds after
- * the node has it, and none once it is in a block, by its Operation or by its row in `activity`. A
- * claim's money is in only once a block has it, so its notice runs until then and says so for a few
- * seconds after. `paused` is the page's word that the phone ended the app's background time while
- * the payment ran.
+ * The payment notice on the payment the app carries, at `now`, or none: none for a paylink's
+ * cancel, which its own sheet follows, none before the payment reaches Wallet, none from a few
+ * seconds after the node has it, and none once it is in a block, by its Operation or by its row in
+ * `activity`. A claim's money is in only once a block has it, so its notice runs until then and
+ * says so for a few seconds after. An Invest withdrawal gets one only once it failed or waits
+ * unconfirmed (`investNotice`). `paused` is the page's word that the phone ended the app's
+ * background time while the payment ran.
  */
 export function paymentNotice(
   payment: EnginePayment | undefined,
@@ -476,7 +493,8 @@ export function paymentNotice(
   paused: boolean,
   now: number,
 ): PaymentNotice | undefined {
-  if (!payment || ownSheet(payment) || !onWallet(payment)) return undefined
+  if (!payment || payment.kind === "cancelPaylink" || !onWallet(payment)) return undefined
+  if (payment.kind === "investWithdraw") return investNotice(payment, listedItem(payment, activity))
   const about = aboutOf(payment)
   const claim = payment.kind === "claimPaylink"
   switch (payment.step) {
@@ -513,7 +531,9 @@ export function paymentNotice(
  * `paymentNotice` so views schedule no timer for paylinks, in-flight claims, or unconfirmed runs.
  */
 export function noticeUntil(payment: EnginePayment | undefined): number | undefined {
-  if (!payment || ownSheet(payment)) return undefined
+  // Their own sheets say these were sent, not a notice.
+  if (!payment || payment.kind === "cancelPaylink" || payment.kind === "investWithdraw")
+    return undefined
   const timed =
     (payment.step === "sent" &&
       payment.kind !== "claimPaylink" &&
@@ -539,6 +559,19 @@ const runId = (payment: EnginePayment) => payment.operationId ?? `${payment.kind
 /** The failed payment's key: Wallet's tile on it goes once the person leaves its outcome. */
 export const failedKey = (payment: EnginePayment | undefined) =>
   payment?.step === "failed" ? `failed:${runId(payment)}` : undefined
+
+/**
+ * The withdraw sheet says how the Invest withdrawal it asked for at `askedAt` ended, so no tile and
+ * no `PaymentVoice` do: while the sheet is up, and after the person left that failure there.
+ */
+export const toldOnSheet = (
+  payment: EnginePayment | undefined,
+  askedAt: number | undefined,
+  seen: ReadonlySet<string>,
+) =>
+  payment?.kind === "investWithdraw" &&
+  ((askedAt !== undefined && !!paymentSince(payment, askedAt)) ||
+    seen.has(failedKey(payment) ?? ""))
 
 /**
  * The haptic the payment notice plays as it turns to a payment's outcome: success once the node has

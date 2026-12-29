@@ -65,6 +65,7 @@ import { openDeposits } from "./deposits"
 import { openInvestDeposits } from "./investDeposit"
 import { quoteInvestWithdrawal } from "./investWithdraw"
 import type { FoundAccount, OpenedAccount } from "./engine"
+import type { Lifecycle } from "./lifecycle"
 import type { ClaimAccount } from "./linkClaim"
 import { retiredRollupsOf, type SourceRollup } from "./retiredRollups"
 import { readScan } from "./scan"
@@ -135,6 +136,8 @@ export interface PageDeps {
   pace: Pace
   /** Whether the app is in front: the page's polls pause while it is not. */
   visible: ReadonlyStore<boolean>
+  /** Runs work while the app holds background time for it. */
+  backgroundWork: Lifecycle["backgroundWork"]
   /** The domain the account's passkeys belong to. */
   rpId: string
   sign?: NativeSign
@@ -199,6 +202,26 @@ export async function holdsOtherAccount(
       : await Promise.all(found.passkeys.map((key) => deriveAddress(found.msk, [key])))
   return others.some((other) => !own.some((address) => same(address, other)))
 }
+
+/** What opens an account: a sign-in's or a sign-up's find, or what the app kept of one. */
+type OpenedWith = Pick<SignedIn, "msk" | "pubkeyHex" | "passkeys" | "backup" | "byPhoneKey"> & {
+  passkey?: SignUpPasskey
+}
+
+/** What the app keeps of an account a sign-in opened, by which `reopen` opens it again. */
+export const keptOf = (
+  found: OpenedWith,
+  opened: Pick<KeptAccount, "address" | "tag" | "credentialId">,
+): KeptAccount => ({
+  version: 1,
+  msk: found.msk.toString(),
+  pubkeyHex: found.pubkeyHex,
+  passkeys: found.passkeys,
+  ...opened,
+  ...(found.backup && { backup: found.backup }),
+  ...(found.passkey && { passkey: found.passkey }),
+  ...(found.byPhoneKey && { byPhoneKey: found.byPhoneKey }),
+})
 
 /**
  * `kept` moved to the key set a saved rotation switched it to: the set's address, and the passkey
@@ -322,14 +345,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
    */
   const open = async (
     tuple: OxideEnvTuple,
-    found: Pick<SignedIn, "msk" | "pubkeyHex" | "passkeys" | "backup"> & {
-      passkey?: SignUpPasskey
-    },
+    found: OpenedWith,
     tag: string,
     credentialId: string,
     second?: SecondKey,
   ): Promise<OpenedAccount> => {
-    const { backup, passkey } = found
+    const { backup } = found
     const own = { pubkey: found.pubkeyHex, sign: page.sign }
     // The account's phone key sits in its own slot on this phone.
     const phone = page.phoneKey && { host: page.phoneKey, slot: await phoneKeySlot(found.msk) }
@@ -497,6 +518,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       ctx.page.depositTokens("deposit"),
       ctx.page.chain.spotAssets,
       ctx.page.config.investCopy,
+      page.backgroundWork,
     )
     const contacts = openContacts({
       book,
@@ -520,17 +542,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       },
       page.splitBill ? splitClaims(session) : undefined,
     )
-    const kept: KeptAccount = {
-      version: 1,
-      msk: found.msk.toString(),
-      address: recipient.toString(),
-      pubkeyHex: found.pubkeyHex,
-      passkeys: found.passkeys,
-      tag,
-      credentialId,
-      ...(backup && { backup }),
-      ...(passkey && { passkey }),
-    }
+    const kept = keptOf(found, { address: recipient.toString(), tag, credentialId })
     const rotations = session.backupRotations
     const etherfi: EtherfiReads = { book, etherfiVerdict: ctx.page.etherfiVerdict }
     const payout: PayoutReads = {
@@ -551,7 +563,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       activity,
       notifications,
       contacts,
-      deposits: openDeposits(session, tag, account.getAddress().toString()),
+      deposits: openDeposits(session, tag, account.getAddress().toString(), page.backgroundWork),
       savings: savings.view,
       invest: invest.view,
       readInvest: () => readInvest({ ...ctx.page, spotAssets: ctx.page.chain.spotAssets }),
@@ -633,10 +645,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       }),
       protection: () =>
         protectionOf({
-          passkeys: found.passkeys,
-          pubkeyHex: found.pubkeyHex,
-          ...(backup && { backup }),
-          ...(passkey && { passkey }),
+          ...kept,
           ...(phone && { phoneKey: phone }),
           byTag: () => lookupPasskeyByTag(tag, { page: ctx.page, resolveTag: resolveSignInTag }),
         }),
@@ -796,7 +805,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       if (!kept.passkeys.includes(kept.pubkeyHex) || !same(derived, kept.address))
         throw new WalletError("account.unlockFailed", "the kept key derives another account")
       const held = await wallet.pxe.getRegisteredAccounts()
-      const { pubkeyHex, passkeys, tag, credentialId, backup, passkey } = kept
+      const { passkeys, tag, credentialId } = kept
       return {
         stale: await holdsOtherAccount(
           held.map((other) => other.address.toString()),
@@ -805,8 +814,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         ),
         tag,
         name: () => undefined,
-        open: (named) =>
-          open(tuple, { msk, pubkeyHex, passkeys, backup, passkey }, named, credentialId),
+        open: (named) => open(tuple, { ...kept, msk }, named, credentialId),
         passkeys: (named, opened) => passkeysOf(named, msk, opened),
       }
     },
