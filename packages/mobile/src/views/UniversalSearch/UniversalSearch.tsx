@@ -3,9 +3,11 @@ import type {
   DepositToken,
   EngineContact,
   EngineFailure,
+  EngineInvestLine,
   EngineReply,
   EngineL1Wallet,
 } from "@obsidion/mobile-engine/protocol"
+import investCopy from "@obsidion/wallet-features/invest/InvestScreen/InvestScreen.copy"
 import { fmt } from "@obsidion/wallet-features/fmt"
 import copy from "@obsidion/wallet-features/search/search.copy"
 import {
@@ -49,12 +51,14 @@ import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { shownAmount } from "../../logic/pay/pay"
 import { afterScan, type ScanNext } from "../../logic/scan/scan"
 import { fill } from "../../logic/fill/fill"
-import { searchTokens } from "../../logic/receive/receive"
+import { type DepositRow, depositRows } from "../../logic/receive/receive"
 import {
+  type AppAction,
   dateOrderOf,
   exampleL1WalletName,
   exampleTag,
   isPaste,
+  pagesFound,
   searchRow,
   settingsOffered,
   type Suggestion,
@@ -80,7 +84,7 @@ import { copy as withdrawCopy } from "../WithdrawScreen/WithdrawScreen.copy"
 import { networkName } from "../WithdrawScreen/WithdrawScreen"
 import { LookupRow, useTagLookup } from "../TagSearch/TagSearch"
 
-const ICONS: Record<SearchAction, IconName> = {
+const ICONS: Record<AppAction, IconName> = {
   send: "arrow-up-right-bold",
   receive: "arrow-down-left-bold",
   scan: "qr-code",
@@ -95,7 +99,11 @@ const ICONS: Record<SearchAction, IconName> = {
   savings: "chart-line-up",
   addToSavings: "arrow-down-left-bold",
   moveToWallet: "arrow-up-right-bold",
+  invest: "coins",
 }
+/** A page's or an action's name. */
+const titleOf = (action: AppAction) =>
+  action === "invest" ? investCopy.title : copy.actions[action].title
 const MOVE_ICONS: Record<MovePlace, IconName> = {
   savings: ICONS.addToSavings,
   wallet: ICONS.moveToWallet,
@@ -111,7 +119,7 @@ const NO_TARGETS = { people: [], activity: [] }
 const ROW = 3
 const OFFER_ICONS: Record<Offer["kind"], IconName> = { send: ICONS.send, request: ICONS.receive }
 /** The marks of the actions the empty search dock suggests, where they differ from their page's. */
-const SUGGESTED_ICONS: Partial<Record<SearchAction, IconName>> = {
+const SUGGESTED_ICONS: Partial<Record<AppAction, IconName>> = {
   addMoney: "plus-bold",
   withdraw: "arrow-up",
   addToSavings: ICONS.savings,
@@ -152,10 +160,12 @@ interface Props {
   onAsk(tag: string, amount?: string, address?: string): void
   /** Opens the deposit address of a token Add money lists. */
   onDeposit(token: DepositToken): void
+  /** Opens the deposit address of an investing asset whose coin Add money lists. */
+  onInvestDeposit(line: EngineInvestLine): void
   /** Opens Add to Savings or Move to Wallet for a typed move, with its amount. */
   onMove(to: MovePlace, amount: string): void
   onDetail(item: ActivityItem): void
-  onAction(action: SearchAction): void
+  onAction(action: AppAction): void
   /** Whether Wallet hides the balance, which the search's Hide balance switch changes in place. */
   hidden: boolean
   onHide(hide: boolean): void
@@ -169,6 +179,8 @@ interface Props {
   disabled?: boolean
   /** A Savings move can be priced, so the search offers Savings and its moves. */
   savings: boolean
+  /** The investing assets, which the search offers with Investments. Absent while it has none to show. */
+  invest?: readonly EngineInvestLine[]
   /**
    * The search sits in the search dock at the screen's foot, beside the grid button and its menu,
    * rather than in the top bar. `hidden` while a page with its own head is open. Empty, it suggests
@@ -202,6 +214,7 @@ export function UniversalSearch({
   onRequest,
   onAsk,
   onDeposit,
+  onInvestDeposit,
   onMove,
   onDetail,
   onAction,
@@ -212,6 +225,7 @@ export function UniversalSearch({
   onLogOut,
   disabled,
   savings,
+  invest,
   dock,
 }: Props) {
   const [query, setQuery] = useState("")
@@ -268,19 +282,21 @@ export function UniversalSearch({
   const paylink = intent?.kind === "paylink" ? intent.amount : undefined
   const move = intent?.kind === "move" ? intent : undefined
   const deposits = useDepositTokens(engine, intent?.kind === "deposit")
-  const { tokens } = deposits
   const typedToken = intent?.kind === "deposit" ? intent.token : undefined
   const toDeposit =
-    typedToken && tokens ? searchTokens([...tokens], typedToken).slice(0, TOKENS_SHOWN) : []
+    typedToken && deposits.tokens
+      ? depositRows(deposits.tokens, invest ?? [], typedToken).slice(0, TOKENS_SHOWN)
+      : []
   const { copied, copyText } = useCopy()
   const tagShown = found.copyTag && ownTag ? fill(tagCopy.handle, { tag: ownTag }) : undefined
+  const pages = pagesFound(query, found.actions, investCopy.title, invest)
   const settings = settingsOffered(found.settings, { logOut: !!onLogOut })
   const dark = useTheme() === "dark"
   // A plain query finds saved wallets by name too, each opening its chat.
   const namedL1Wallets = !intent && typed ? l1WalletsNamed(l1Wallets, query) : []
   const matched =
     !!tagShown ||
-    [found.people, found.activity, found.actions, settings, namedL1Wallets].some(
+    [found.people, found.activity, pages, settings, namedL1Wallets].some(
       (group) => group.length > 0,
     )
   const awaitingTag =
@@ -337,7 +353,8 @@ export function UniversalSearch({
     leave(() => onPay({ kind: "address", address: l1Wallet.address, amount }))
   }
   const sendPaylink = (amount: string) => leave(() => onPay({ kind: "link", amount }))
-  const deposit = (token: DepositToken) => leave(() => onDeposit(token))
+  const deposit = (row: DepositRow) =>
+    leave(() => ("token" in row ? onDeposit(row.token) : onInvestDeposit(row.line)))
   const moveTo = ({ to, amount }: { to: MovePlace; amount: string }) =>
     leave(() => onMove(to, amount))
   /** What Enter takes, by the key its row has among the results, if anything. */
@@ -351,7 +368,7 @@ export function UniversalSearch({
       (toDeposit.length === 1 ? toDeposit[0] : undefined)
     if (paylink) return { key: "paylink", run: () => sendPaylink(paylink) }
     if (move) return { key: "move", run: () => moveTo(move) }
-    if (token) return { key: `token:${token.address}`, run: () => deposit(token) }
+    if (token) return { key: `token:${token.key}`, run: () => deposit(token) }
     if (target) return { key: `${target.kind}:${target.tag}`, run: () => take(target) }
     // A tag being looked up may yet be offered, and it wins over a wallet's name.
     if (lookup.kind === "looking-up") return undefined
@@ -422,13 +439,13 @@ export function UniversalSearch({
       )}
       {toDeposit.map((token, index) => (
         <ListRow
-          key={token.address}
+          key={token.key}
           size="large"
           leading={<CoinIcon symbol={token.symbol} chain="ethereum" size={size.avatar} />}
           title={fmt(copy.deposit, { symbol: token.symbol })}
           subtitle={token.name}
           announce={index === 0}
-          hit={hit === `token:${token.address}` ? ICONS.addMoney : undefined}
+          hit={hit === `token:${token.key}` ? ICONS.addMoney : undefined}
           onPress={() => deposit(token)}
         />
       ))}
@@ -484,13 +501,14 @@ export function UniversalSearch({
         onLogOut={() => leave(onLogOut)}
       />
       {typed ? (
-        <PagesSection actions={found.actions} onOpen={(action) => leave(() => onAction(action))} />
+        <PagesSection actions={pages} onOpen={(action) => leave(() => onAction(action))} />
       ) : dock ? (
         <SuggestedSection
           suggested={suggestions(searchCopy.examples, {
             tag: exampleTag(contacts, recent),
             l1WalletName: exampleL1WalletName(l1Wallets),
             savings,
+            investCoin: invest?.find((line) => line.coin)?.coin?.symbol,
           })}
           onOpen={(action) => leave(() => onAction(action))}
         />
@@ -724,8 +742,8 @@ function PagesSection({
   actions,
   onOpen,
 }: {
-  actions: readonly SearchAction[]
-  onOpen(action: SearchAction): void
+  actions: readonly AppAction[]
+  onOpen(action: AppAction): void
 }) {
   if (actions.length === 0) return null
   return (
@@ -736,7 +754,7 @@ function PagesSection({
           key={action}
           size="large"
           leading={<Disc icon={ICONS[action]} tone="control" size={size.avatar} />}
-          title={copy.actions[action].title}
+          title={titleOf(action)}
           onPress={() => onOpen(action)}
         />
       ))}
@@ -822,7 +840,7 @@ function SuggestedSection({
   onOpen,
 }: {
   suggested: readonly Suggestion[]
-  onOpen(action: SearchAction): void
+  onOpen(action: AppAction): void
 }) {
   return (
     <>
@@ -838,7 +856,7 @@ function SuggestedSection({
               size={size.avatar}
             />
           }
-          title={copy.actions[action].title}
+          title={titleOf(action)}
           subtitle={`“${example}”`}
           onPress={() => onOpen(action)}
         />
