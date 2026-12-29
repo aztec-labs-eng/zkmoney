@@ -337,6 +337,7 @@ export function PaylinkVisitorScreen({
             // No passkey in this flow: the modal closes as the proof starts, and the page carries
             // the withdrawal from there.
             onHandOff={flow.closeCashOut}
+            linkRecovers
             onConfirm={(choice, onStage) =>
               cashOutLink(
                 { ...deps, screener: choice.screener },

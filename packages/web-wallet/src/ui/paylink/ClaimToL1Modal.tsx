@@ -98,6 +98,7 @@ export function ClaimToL1Modal({
   onConfirm,
   onClaimInstead,
   offersSpeed = false,
+  linkRecovers = false,
 }: {
   link: PaymentLink
   /** The wallet can sign — the confirm CTA waits on it. */
@@ -116,6 +117,8 @@ export function ClaimToL1Modal({
   onClaimInstead?: () => void
   /** Prices the faster option; without it the review offers no speed choice. */
   offersSpeed?: boolean
+  /** A visitor's claim: the link's key recovers a swapped or bridged one until it is released. */
+  linkRecovers?: boolean
 }) {
   const analytics = useAnalytics()
   const txAmountCap = useTxAmountCap(useSession())
@@ -709,6 +712,11 @@ export function ClaimToL1Modal({
               <span className="ww-pay__error">{claimCopy.belowSwapFloor}</span>
             ) : (
               <p className="ww-claim-l1__caption">{claimCopy.checkAddress}</p>
+            )}
+            {linkRecovers && (!!bridge || !receiveOption.direct) && (
+              <p className="ww-claim-l1__caption" data-testid="claim-link-recovery">
+                {claimCopy.linkRecovery}
+              </p>
             )}
           </div>
           {link.status !== "unclaimed" && <p role="alert">{closedLinkMessage(link.status)}</p>}
