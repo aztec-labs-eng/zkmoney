@@ -21,3 +21,8 @@ export const Welcome: Story = { args: { size: size.launchTile } }
 
 /** Welcome back's: the remembered account's initial on the tile's corner. */
 export const WelcomeBack: Story = { args: { size: size.launchTile, account: "maya-ortiz" } }
+
+/** A blocked app's: the wallet didn't start. */
+export const Blocked: Story = {
+  args: { size: size.launchTile, badge: { tone: "warn", icon: "hourglass-line" } },
+}
