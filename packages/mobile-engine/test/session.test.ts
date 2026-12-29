@@ -15,7 +15,7 @@ import {
   type TicketDeviceKeys,
 } from "@obsidion/front-core/headless"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { depositsSettled, mobilePage, shownBalance } from "../src/app/session"
 
 const DAI = { symbol: "DAI", decimals: 18 }
@@ -130,6 +130,7 @@ describe("mobilePage", () => {
       holdings: ["steakusdc"],
       holdingCopy: {},
       invest: undefined,
+      investCopy: {},
       features: {},
       featuresUnread: false,
     }
@@ -148,6 +149,43 @@ describe("mobilePage", () => {
     expect(await chain.multiStepExecutor(tuple(address("ff")))).toBeUndefined()
   })
 
+  it("fails a price its source never answers, rather than leave it loading", async () => {
+    const visible = memoryStore(true).readonly
+    const page = {
+      query: queries({ pace: createPace(), visible, now: Date.now }),
+      now: Date.now,
+      visible,
+      wallet: memoryStore({ status: "pending" }).readonly,
+      config: { network: Network.SANDBOX },
+      chain: { l1Client: () => ({}) },
+    } as unknown as Page
+    const profile = {
+      assets: [],
+      portals: { main: [MAIN], savings: [] },
+      holdings: [],
+      holdingCopy: {},
+      invest: undefined,
+      investCopy: {},
+      features: {},
+      featuresUnread: false,
+      pricesUrl: "https://prices.test",
+    }
+    // A source that ends only with its request, whose time is up at once.
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort(new Error("late")))
+    vi.stubGlobal("fetch", (_url: string, { signal }: RequestInit) =>
+      signal?.aborted ? Promise.reject(signal.reason) : new Promise(() => {}),
+    )
+    try {
+      const { assetPrices } = mobilePage(page, profile, "1", {} as never, {} as never, NO_TICKETS)
+      await expect(assetPrices.price("ethereum:0x1").read()).rejects.toMatchObject({
+        code: "price.unavailable",
+      })
+    } finally {
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it("reads bridge fills only where the features document names a spoke pool", () => {
     const visible = memoryStore(true).readonly
     const page = {
@@ -164,6 +202,7 @@ describe("mobilePage", () => {
       holdings: [],
       holdingCopy: {},
       invest: undefined,
+      investCopy: {},
     }
     const configOf = (features: Features) =>
       mobilePage(

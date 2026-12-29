@@ -1,26 +1,14 @@
 import type { IconName, TextTone } from "@obsidion/mobile-ds"
 import type { ReactNode } from "react"
 import { Pressable, StyleSheet, View } from "react-native"
-import {
-  Card,
-  CrossFade,
-  Disc,
-  Divider,
-  GlyphShimmer,
-  Icon,
-  opacity,
-  Shimmer,
-  skeleton,
-  SkeletonBlock,
-  space,
-  Text,
-  usePalette,
-} from "@obsidion/mobile-ds"
-import { totalValue, type SavingsAccount } from "../../logic/accounts/accounts"
+import { Card, Disc, Divider, Icon, opacity, space, Text, usePalette } from "@obsidion/mobile-ds"
+import { totalValue, type InvestAccount, type SavingsAccount } from "../../logic/accounts/accounts"
 import { dollars, type Figure } from "../../logic/amount/amount"
 import type { WalletAccount } from "../../logic/engineClient/engineClient"
 import { BalanceHead, ReceiveSend } from "../BalanceHead/BalanceHead"
-import type { BalancePage, BalancePager } from "../BalanceHead/BalanceHead"
+import type { BalancePage, BalancePager, NoFigure } from "../BalanceHead/BalanceHead"
+import { copy as investCopy } from "../InvestScreen/InvestScreen.copy"
+import { RowFigure } from "../RowFigure/RowFigure"
 import { copy } from "./AccountsScreen.copy"
 
 interface Props {
@@ -48,14 +36,23 @@ interface Props {
   savings?: SavingsAccount
   /** Opens Savings' tab. Without it, the Savings row is not a button. */
   onSavings?(): void
+  /** Invest, once the page has an asset to show: its row shows under Savings', and Total value adds it up. */
+  invest?: InvestAccount
+  /** Opens Invest's tab. */
+  onInvest?(): void
 }
 
 /** Accounts' head: Total value, which adds up every account. */
 export function accountsHead(
   account: WalletAccount | undefined,
   savings: SavingsAccount | undefined,
+  invest: InvestAccount | undefined,
 ): BalancePage {
-  return { label: copy.total, spoken: copy.total, figure: totalValue(account?.balance, savings) }
+  return {
+    label: copy.total,
+    spoken: copy.total,
+    figure: totalValue(account?.balance, savings, invest),
+  }
 }
 
 /**
@@ -76,6 +73,8 @@ export function AccountsScreen({
   onWallet,
   savings,
   onSavings,
+  invest,
+  onInvest,
 }: Props) {
   return (
     <>
@@ -110,6 +109,20 @@ export function AccountsScreen({
               />
             </>
           )}
+          {invest && (
+            <>
+              <Divider />
+              <AccountLine
+                icon="coins"
+                name={copy.invest}
+                note={invest.note}
+                figure={invest.value}
+                noFigure={invest.noValue && investCopy.noTotal[invest.noValue]}
+                hidden={hidden}
+                onPress={onInvest}
+              />
+            </>
+          )}
         </Card>
       </View>
     </>
@@ -126,6 +139,7 @@ function AccountLine({
   note,
   noteTone = "secondary",
   figure,
+  noFigure,
   hidden,
   onPress,
 }: {
@@ -136,19 +150,21 @@ function AccountLine({
   noteTone?: TextTone
   /** Absent until it is read. */
   figure?: Figure
+  /** In the figure's place, once none is loading. */
+  noFigure?: NoFigure
   hidden: boolean
   /** Without it, the row is not a button and has no chevron. */
   onPress?(): void
 }) {
   const { color } = usePalette()
   const text = figure && dollars(figure.atomic, figure.decimals)
-  const spoken = hidden ? copy.hiddenSpoken : text ?? copy.loading
+  const spoken = hidden ? copy.hiddenSpoken : text ?? noFigure?.spoken ?? copy.loading
   const incomplete = !!figure && !figure.complete
   return (
     <Pressable
       accessibilityRole={onPress ? "button" : undefined}
       accessibilityLabel={[name, note, spoken].filter(Boolean).join(", ")}
-      accessibilityState={{ busy: !figure?.complete }}
+      accessibilityState={{ busy: figure ? !figure.complete : !noFigure }}
       disabled={!onPress}
       onPress={onPress}
       style={({ pressed }) => [styles.line, pressed && styles.pressed]}
@@ -162,24 +178,7 @@ function AccountLine({
           </Text>
         )}
       </View>
-      {hidden ? (
-        <GlyphShimmer active={incomplete}>
-          <Text variant="label">{copy.hidden}</Text>
-        </GlyphShimmer>
-      ) : (
-        <CrossFade
-          ready={!!text}
-          placeholder={
-            <Shimmer style={skeleton.amount}>
-              <SkeletonBlock {...skeleton.amount} />
-            </Shimmer>
-          }
-        >
-          <GlyphShimmer active={incomplete}>
-            <Text variant="label">{text}</Text>
-          </GlyphShimmer>
-        </CrossFade>
-      )}
+      <RowFigure text={text ?? noFigure?.text} hidden={hidden} incomplete={incomplete} />
       {onPress && <Icon name="chevron-right" size={CHEVRON} color={color.textPrimary} />}
     </Pressable>
   )
