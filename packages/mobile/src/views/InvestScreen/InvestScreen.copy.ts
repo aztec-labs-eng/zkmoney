@@ -21,9 +21,6 @@ export const copy = {
     unpriced: { text: investCopy.unpriced, spoken: investCopy.unpriced },
     failed: { text: savingsCopy.noValue, spoken: failed.title },
   },
-  /**
-   * An asset row's move today under its worth, as the web's WorthAndMove part words it. Proposed
-   * copy, pending review.
-   */
+  /** An asset row's move today under its worth, as the web's WorthAndMove part words it. */
   rowMove: { up: "↑ {percent}%", down: "↓ {percent}%" },
 }
