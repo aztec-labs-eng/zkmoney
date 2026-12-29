@@ -450,9 +450,9 @@ export type PaymentNotice = PaymentAbout &
     | { kind: "unconfirmed" }
     /**
      * It failed once Wallet carried it. Its funds stayed where they were, unless a move's `reached`
-     * says its money may have moved.
+     * says its money may have moved. `closed`: zk.money closed before it went out.
      */
-    | { kind: "failed" }
+    | { kind: "failed"; closed?: true }
     /** The person queued it, and a restart of the page or the app dropped it before it went. */
     | { kind: "dropped" }
   )
@@ -460,9 +460,10 @@ export type PaymentNotice = PaymentAbout &
 /**
  * The payment notice on the payment the app carries, at `now`, or none: none for a paylink's
  * cancel, which its own sheet follows, none before the payment reaches Wallet, none from a few
- * seconds after the node has it, and none once it is in a block. A claim's money is in only once a
- * block has it, so its notice runs until then and says so for a few seconds after. `paused` is the
- * page's word that the phone ended the app's background time while the payment ran.
+ * seconds after the node has it, and none once it is in a block, by its Operation or by its row in
+ * `activity`. A claim's money is in only once a block has it, so its notice runs until then and
+ * says so for a few seconds after. `paused` is the page's word that the phone ended the app's
+ * background time while the payment ran.
  */
 export function paymentNotice(
   payment: EnginePayment | undefined,
@@ -486,13 +487,15 @@ export function paymentNotice(
     case "settled":
       if (claim && payment.inBlock)
         return now - payment.since < SENT_NOTE_MS ? { ...about, kind: "sent" } : undefined
-      return payment.inBlock || !!listedItem(payment, activity)
+      // Activity lists the payment from its confirm, as pending until its block.
+      return payment.inBlock || listedItem(payment, activity)?.pending === false
         ? undefined
         : { ...about, kind: "unconfirmed" }
     case "failed":
       return {
         ...about,
         kind: "failed",
+        ...(payment.failure.code === "tx.interrupted" && { closed: true as const }),
         ...(about.move && atNode(payment) && { move: { ...about.move, reached: true as const } }),
       }
     default:
@@ -523,8 +526,14 @@ function outcomeKey(
   notice: PaymentNotice | undefined,
 ): string | undefined {
   if (!payment || (notice?.kind !== "sent" && notice?.kind !== "failed")) return undefined
-  return `${notice.kind}:${payment.operationId ?? `${payment.kind}@${payment.since}`}`
+  return `${notice.kind}:${runId(payment)}`
 }
+
+const runId = (payment: EnginePayment) => payment.operationId ?? `${payment.kind}@${payment.since}`
+
+/** The failed payment's key: Wallet's tile on it goes once the person leaves its outcome. */
+export const failedKey = (payment: EnginePayment | undefined) =>
+  payment?.step === "failed" ? `failed:${runId(payment)}` : undefined
 
 /**
  * The haptic the payment notice plays as it turns to a payment's outcome: success once the node has

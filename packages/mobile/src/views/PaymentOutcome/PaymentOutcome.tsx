@@ -97,7 +97,10 @@ export function PaymentOutcome({ outcome, failure, reports, onRetry, announce }:
   )
 }
 
-/** The outcome in a sheet of its own: that of the failed send Wallet carries, from its row there. */
+/**
+ * The outcome in a sheet of its own: that of the failed payment Wallet carries, from its tile or a
+ * send's row there, or of the queued payment a restart dropped, from its tile.
+ */
 export function OutcomeSheet({ onClose, ...props }: Props & { onClose(): void }) {
   return (
     <Sheet onClose={onClose}>

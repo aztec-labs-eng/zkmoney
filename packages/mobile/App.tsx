@@ -1,6 +1,6 @@
 import Constants from "expo-constants"
 import { StatusBar } from "expo-status-bar"
-import { useState, useSyncExternalStore } from "react"
+import { useState, useSyncExternalStore, type ComponentProps } from "react"
 import { Appearance, AppState, Linking, Platform, StyleSheet } from "react-native"
 import { GestureHandlerRootView } from "react-native-gesture-handler"
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context"
@@ -32,8 +32,9 @@ import {
   workBar,
 } from "./src/logic/payment/workPace"
 import LiveActivityWidget from "./src/views/LiveActivityWidget/LiveActivityWidget"
+import { BlockedScreen } from "./src/views/BlockedScreen/BlockedScreen"
+import { CrashBoundary } from "./src/views/CrashBoundary/CrashBoundary"
 import { Root } from "./src/views/Root/Root"
-import { UpdateScreen } from "./src/views/UpdateScreen/UpdateScreen"
 
 // The features this build turns on, which `app.config.ts` sets for its variant. Nothing turns one on
 // at run time.
@@ -153,12 +154,28 @@ AppState.addEventListener("change", (next) => {
   if (next === "active") void appUpdate.check()
 })
 const store = updateConfig?.stores[platform]
+/** Opens the build's page in its store. */
+const openStore = () => {
+  if (store) Linking.openURL(store).catch(() => {})
+}
 
 // The recorded answer holds its account's keys. Reading it inside this `__DEV__` test is what
 // keeps its text out of a release bundle.
 const recorded = __DEV__ ? process.env.EXPO_PUBLIC_TEST_PASSKEY : undefined
 const testPasskey = recordedPasskey(recorded)
 if (recorded && !testPasskey) console.warn("EXPO_PUBLIC_TEST_PASSKEY is not a passkey's answer")
+
+/**
+ * Root under the crash boundary: a screen that throws shows "This screen stopped working", whose
+ * Report goes through the wallet page, not the demo's.
+ */
+function GuardedRoot(props: ComponentProps<typeof Root>) {
+  return (
+    <CrashBoundary engine={engine}>
+      <Root {...props} />
+    </CrashBoundary>
+  )
+}
 
 function App() {
   /** The demo while it runs, in place of the wallet page and the phone's look. It keeps nothing. */
@@ -170,13 +187,9 @@ function App() {
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       {mustUpdate ? (
-        <UpdateScreen
-          onUpdate={() => {
-            if (store) Linking.openURL(store).catch(() => {})
-          }}
-        />
+        <BlockedScreen kind="update" onPress={openStore} />
       ) : (
-        <Root
+        <GuardedRoot
           // Each switch starts Root afresh, on the demo or on the wallet page.
           key={demo ? "demo" : "wallet"}
           engine={demo?.engine ?? engine}
@@ -192,6 +205,7 @@ function App() {
           checkPace={demo ? undefined : checkPace}
           paymentProgress={paymentProgress}
           searchDock={searchDock}
+          onUpdate={openStore}
           demo={{
             open: () => {
               // The demo serves no link: one the phone opens the app with waits for the wallet.

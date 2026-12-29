@@ -124,6 +124,11 @@ export interface EnteredAccount extends SignedInAccount {
 export interface AccountRequests {
   /** The newest block the node reports. */
   blockNumber: { params: null; result: number }
+  /**
+   * Boots the wallet again now, ahead of the backoff, after a boot that failed. Does nothing while
+   * a boot runs or once the wallet is ready.
+   */
+  retryBoot: { params: null; result: null }
   /** Finds the account the passkey opens and registers it in the PXE. It sends nothing. */
   signIn: { params: PasskeyAssertion; result: EnteredAccount }
   /**
