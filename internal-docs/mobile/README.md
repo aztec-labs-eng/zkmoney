@@ -158,7 +158,7 @@ The state's balance says `complete: true` only after the claim replayed every de
 
 The page announces its deposit addresses. The relayer moves only what is paid to an address a transaction of the account told it of, and only the coins that transaction named. The **Session** runs front-core's broadcast **Task** (`sipaBroadcasts`), which sends each announcement the account owes, one at a time, and tries a failed one again after a backoff. If someone pays an address the page already claimed, its Activity row goes back to pending until the page announces the address again.
 
-Add money shows an address only once its announcement landed, whether the address is new, shown again or the sign-up's (`announced`, in `src/app/announcedAddress.ts`). It shows an address again only when its announcement named every coin the relayer moves now, and otherwise makes a new one. While the person waits, Add money says it is creating their address. An announcement that fails, is put off or takes over two minutes shows an error with Try again, which announces the same address.
+Add money shows an address only once its announcement landed, whether the address is new, shown again or the sign-up's (`announced`, in `src/app/announcedAddress.ts`). It shows an address again only when its announcement named every coin the relayer moves now, and otherwise makes a new one. While the person waits, Add money says it is creating their address. An announcement that fails or takes over two minutes shows an error. One put off until the account's @tag registers shows a note saying so. Both offer Try again, which announces the same address.
 
 ## Paying and requesting
 

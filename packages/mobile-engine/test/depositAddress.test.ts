@@ -353,12 +353,13 @@ describe("a deposit address", () => {
   })
 
   it("waits its turn behind a payment, whose end is not known", async () => {
-    const { store, ask } = account()
+    const { store, ask, holds } = account()
     const seen = follow(ask())
     await settle()
     await store.apply(NEW, putOff(NOW))
     await settle()
     expect(seen).toEqual({})
+    expect(holds).toEqual([true])
     for (const event of [PROVING, SENT, LANDED]) await store.apply(NEW, event)
     await settle()
     expect(seen).toEqual({ address: NEW })
@@ -398,13 +399,13 @@ describe("a deposit address", () => {
   })
 })
 
-describe("background time for a deposit address", () => {
-  const owedSignUp = (store: SipaDeposits) =>
-    store.oweBroadcast(SIGN_UP, {
-      kind: "registration",
-      source: { type: "registration", account: FACTORY },
-    })
+const oweSignUp = (store: SipaDeposits) =>
+  store.oweBroadcast(SIGN_UP, {
+    kind: "registration",
+    source: { type: "registration", account: FACTORY },
+  })
 
+describe("background time for a deposit address", () => {
   it.each([
     { which: "a new one", address: NEW, given: () => account() },
     {
@@ -417,9 +418,9 @@ describe("background time for a deposit address", () => {
       which: "a sign-up's",
       address: SIGN_UP,
       given: () => account({ registration: {} }),
-      owed: owedSignUp,
+      owed: oweSignUp,
     },
-  ])("is held for $which until the node has its transaction", async ({ address, given, owed }) => {
+  ])("is held for $which until its transaction has a hash", async ({ address, given, owed }) => {
     const { store, ask, holds, lifecycle } = given()
     await owed?.(store)
     const seen = follow(ask())
@@ -456,6 +457,16 @@ describe("background time for a deposit address", () => {
     expect(holds).toEqual([true, false])
   })
 
+  it("is held from the start, while another broadcast runs first", async () => {
+    const { store, ask, holds } = account()
+    await oweSignUp(store)
+    await store.apply(SIGN_UP, PROVING)
+    follow(ask())
+    await settle()
+    expect((await store.get(NEW))?.broadcast?.state).toBe("queued")
+    expect(holds).toEqual([true])
+  })
+
   it("isn't asked for an address already announced", async () => {
     const { store, ask, holds } = account()
     await hand(store, EARLIER)
@@ -467,13 +478,14 @@ describe("background time for a deposit address", () => {
   })
 
   it("that runs out leaves the wait going, and no payment reads as paused", async () => {
-    const { store, ask, lifecycle } = account()
+    const { store, ask, holds, lifecycle } = account()
     const seen = follow(ask())
     await settle()
     lifecycle.hear("background")
     lifecycle.hear("expired")
-    expect(lifecycle.busy.get()).toEqual({ work: ["depositAddress"] })
     await settle()
+    expect(lifecycle.busy.get()).toEqual({ work: ["depositAddress"] })
+    expect(holds).toEqual([true])
     expect(seen).toEqual({})
     lifecycle.hear("foreground")
     for (const event of [SENT, LANDED]) await store.apply(NEW, event)
@@ -483,15 +495,9 @@ describe("background time for a deposit address", () => {
 })
 
 describe("a sign-up's deposit address", () => {
-  const owe = (store: SipaDeposits) =>
-    store.oweBroadcast(SIGN_UP, {
-      kind: "registration",
-      source: { type: "registration", account: FACTORY },
-    })
-
   it("shows once its broadcast landed, not when it was sent", async () => {
     const { store, ask } = account({ registration: { broadcast: true } })
-    await owe(store)
+    await oweSignUp(store)
     await store.apply(SIGN_UP, PROVING)
     await store.apply(SIGN_UP, SENT)
     const seen = follow(ask())
@@ -507,7 +513,7 @@ describe("a sign-up's deposit address", () => {
     const seen = follow(ask())
     await settle()
     expect(seen).toEqual({})
-    await owe(store)
+    await oweSignUp(store)
     await store.apply(SIGN_UP, PROVING)
     await store.apply(SIGN_UP, FAILED)
     await settle()
@@ -523,7 +529,7 @@ describe("a sign-up's deposit address", () => {
 
   it("fails when the registration moves to another address and drops its broadcast", async () => {
     const { store, ask, move } = account({ registration: {} })
-    await owe(store)
+    await oweSignUp(store)
     const seen = follow(ask())
     await settle()
     move(EARLIER)
@@ -534,7 +540,7 @@ describe("a sign-up's deposit address", () => {
 
   it("never answers with the address the registration moved to, which nobody announced", async () => {
     const { store, ask, move } = account({ registration: {} })
-    await owe(store)
+    await oweSignUp(store)
     const seen = follow(ask())
     await settle()
     move(EARLIER)

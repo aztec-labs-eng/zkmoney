@@ -90,8 +90,8 @@ describe("shownUnfunded", () => {
     const announced = (createdAt: number) => ({
       broadcast: { kind: "deposit", createdAt, shownAt: now } as SipaDeposit["broadcast"],
     })
-    expect(pick([shown("0xahead", now, announced(500))])).toBeUndefined()
-    expect(pick([shown("0xahead", now, announced(2_000))])).toBe("0xahead")
+    expect(pick([shown("0xearlier", now, announced(500))])).toBeUndefined()
+    expect(pick([shown("0xearlier", now, announced(2_000))])).toBe("0xearlier")
   })
 
   it("passes over an address whose route the pinned deployment no longer has", () => {
