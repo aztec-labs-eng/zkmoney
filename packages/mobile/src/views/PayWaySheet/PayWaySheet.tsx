@@ -1,27 +1,33 @@
-import type { EngineFailure, EnginePayWayDraft } from "@obsidion/mobile-engine/protocol"
-import { useState, useSyncExternalStore } from "react"
+import type {
+  EngineBankFormat,
+  EngineFailure,
+  EnginePayWayDraft,
+} from "@obsidion/mobile-engine/protocol"
+import { useRef, useState, useSyncExternalStore } from "react"
 import { StyleSheet, View } from "react-native"
 import {
+  Announced,
   Button,
   Chip,
   ChipRow,
   Disc,
   Field,
+  GradientSpinner,
   ListRow,
   NoteLine,
   Sheet,
   SheetHead,
   Text,
-  TextButton,
   size,
   space,
 } from "@obsidion/mobile-ds"
 import copy from "@obsidion/wallet-features/payDetails/PayWaysEditor/PayWaysEditor.copy"
-import landingCopy from "@obsidion/wallet-features/splits/SplitLandingScreen/SplitLandingScreen.copy"
 import { useEngineReply } from "../../hooks/useEngineReply"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { failureWords } from "../../logic/failure/failure"
+import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
+import { copy as sheetCopy } from "./PayWaySheet.copy"
 
 type Step = "choose" | "form" | "country" | "app" | "remove" | "update"
 
@@ -34,6 +40,29 @@ interface Props {
 
 const BLANK_OTHER: EnginePayWayDraft = { kind: "other", label: "", details: "" }
 
+/** Missing required fields checked before asking to confirm an edit. */
+function missingProblems(
+  draft: EnginePayWayDraft,
+  format: EngineBankFormat | undefined,
+): Record<string, string> {
+  const missing: Record<string, string> = {}
+  if (draft.kind === "bank") {
+    if (!draft.country) missing.country = "required"
+    if (!draft.name.trim()) missing.name = "required"
+    for (const field of format?.fields ?? []) {
+      if (!field.optional && !(draft.fields[field.key] ?? "").trim()) {
+        missing[field.key] = "required"
+      }
+    }
+  } else if (draft.kind === "app") {
+    if (!draft.handle.trim()) missing.handle = "required"
+  } else {
+    if (!draft.label.trim()) missing.label = "required"
+    if (!draft.details.trim()) missing.details = "required"
+  }
+  return missing
+}
+
 /**
  * A way to pay, as the web's editor adds or changes one: Bank or Something else, then its form, a
  * country or an app picked from a list, and the question before a saved way is removed or changed.
@@ -42,66 +71,96 @@ const BLANK_OTHER: EnginePayWayDraft = { kind: "other", label: "", details: "" }
 export function PayWaySheet({ engine, id, onClose }: Props) {
   const store = engine.store("payWays")
   const ways = useSyncExternalStore(store.subscribe, store.get)
-  const saved = id === undefined ? undefined : ways?.ways.find((way) => way.id === id)
-  const [opened] = useState(() => saved?.draft)
-  const [draft, setDraft] = useState<EnginePayWayDraft | undefined>(opened)
-  const [step, setStep] = useState<Step>(opened ? "form" : "choose")
+  const editing = id !== undefined
+  const saved = editing ? ways?.ways.find((way) => way.id === id) : undefined
+  const [opened] = useState(() => saved && { draft: saved.draft, title: saved.title })
+  const [draft, setDraft] = useState<EnginePayWayDraft | undefined>(opened?.draft)
+  const [step, setStep] = useState<Step>(opened?.draft ? "form" : "choose")
   const [problems, setProblems] = useState<Readonly<Record<string, string>>>({})
-  const [failure, setFailure] = useState<string>()
+  const [failure, setFailure] = useState<string | EngineFailure>()
   const [busy, setBusy] = useState(false)
+  const busyRef = useRef(false)
   const country = draft?.kind === "bank" ? draft.country : ""
   const bankFormats = useEngineReply(engine, "bankFormats", country ? { country } : undefined)
   const formats = bankFormats.value ?? []
+  const loadingFormats = !!country && bankFormats.value === undefined && !bankFormats.failure
   // The way's format where its country offers it, else the country's first, as `draftInCountry`.
+  // Also fill in `defaultApp` once `payWays` loads if Something else was tapped before hydration.
   const shown: EnginePayWayDraft | undefined =
     draft?.kind === "bank" && !formats.some((f) => f.id === draft.format)
       ? { ...draft, format: formats[0]?.id ?? "" }
+      : draft?.kind === "app" && !draft.app && ways?.defaultApp
+      ? { ...draft, app: ways.defaultApp }
       : draft
+  const format = shown?.kind === "bank" ? formats.find((f) => f.id === shown.format) : undefined
 
   // A sheet closed mid-save would hide a failure, so no step closes until the save settles.
   const close = busy ? undefined : onClose
   const go = (next: Step) => {
+    if (busyRef.current) return
     setFailure(undefined)
     setStep(next)
   }
   const edit = (next: EnginePayWayDraft) => {
     // The save holds the draft it was given, and closes the sheet: a later edit would be lost.
-    if (busy) return
+    if (busyRef.current) return
     setDraft(next)
     setProblems({})
   }
-  /** Runs a save or a remove: busy while it publishes, its failure in words, then `done`. */
+  /** Runs a save or a remove once at a time: busy while it publishes, its failure in words, then `done`. */
   const publish = async <T,>(
-    reply: Promise<{ ok: true; value: T } | { ok: false; failure: EngineFailure }>,
+    run: () => Promise<{ ok: true; value: T } | { ok: false; failure: EngineFailure }>,
     done: (value: T) => void,
   ) => {
+    if (busyRef.current) return
+    busyRef.current = true
     setBusy(true)
     setFailure(undefined)
-    const settled = await reply
-    setBusy(false)
-    if (settled.ok) done(settled.value)
-    else setFailure(failureWords(settled.failure, { ...failureCopy, fallback: copy.notSaved }))
+    try {
+      const settled = await run()
+      if (settled.ok) done(settled.value)
+      else setFailure(settled.failure)
+    } finally {
+      busyRef.current = false
+      setBusy(false)
+    }
   }
   const save = () =>
     shown &&
     publish(
-      engine.request("savePayWay", { draft: shown, ...(id !== undefined && { id }) }),
+      () => engine.request("savePayWay", { draft: shown, ...(id !== undefined && { id }) }),
       (result) => {
         if ("full" in result) return setFailure(copy.full)
         if (!("problems" in result)) return onClose()
         setProblems(result.problems)
-        go("form")
+        setStep("form")
       },
     )
-  const remove = () => id !== undefined && publish(engine.request("removePayWay", { id }), onClose)
+  const remove = () =>
+    id !== undefined && publish(() => engine.request("removePayWay", { id }), onClose)
   const submit = () => {
-    if (!saved) return void save()
-    if (JSON.stringify(shown) === JSON.stringify(opened)) return onClose()
+    if (!shown) return
+    if (!editing) return void save()
+    if (JSON.stringify(shown) === JSON.stringify(opened?.draft)) return onClose()
+    const missing = missingProblems(shown, format)
+    if (Object.keys(missing).length > 0) return setProblems(missing)
     go("update")
   }
-  const failed = failure && <Text tone="bad">{failure}</Text>
-  // A bank way saves only in one of its country's formats, as the web dims Add on a missing field.
-  const unformatted = shown?.kind === "bank" && !shown.format
+  const failed =
+    typeof failure === "string" ? (
+      <Announced tone="bad">{failure}</Announced>
+    ) : (
+      failure && (
+        <FailureMessage
+          failure={failure}
+          reports={engine.reports}
+          words={failureWords(failure, { ...failureCopy, fallback: copy.notSaved })}
+        />
+      )
+    )
+  // A bank way saves only in one of its country's formats, and an app way needs a resolved app id.
+  const unformatted =
+    (shown?.kind === "bank" && !shown.format) || (shown?.kind === "app" && !shown.app)
   const appName = (app: string) => ways?.apps.find((a) => a.id === app)?.name ?? app
 
   if (step === "choose" || !draft)
@@ -209,33 +268,54 @@ export function PayWaySheet({ engine, id, onClose }: Props) {
       ? copy.problems[code as keyof typeof copy.problems]
       : undefined
   }
-  const title = saved ? saved.title : draft.kind === "bank" ? copy.addBank : copy.addAppTitle
-  const format = shown?.kind === "bank" ? formats.find((f) => f.id === shown.format) : undefined
+  const title = editing
+    ? opened?.title ?? saved?.title ?? (draft.kind === "bank" ? copy.bankTitle : copy.appTitle)
+    : draft.kind === "bank"
+    ? copy.addBank
+    : copy.addAppTitle
+  const activeDraft = shown ?? draft
+  const countryProblem = problem("country")
   return (
     <Sheet onClose={close}>
       <SheetHead
         title={title}
         onClose={close}
-        {...(!saved && !busy && { onBack: () => go("choose") })}
+        {...(!editing && !busy && { onBack: () => go("choose") })}
       />
-      <View style={styles.rows} pointerEvents={busy ? "none" : "auto"}>
-        {draft.kind === "bank" ? (
+      <View
+        style={styles.rows}
+        pointerEvents={busy ? "none" : "auto"}
+        accessibilityElementsHidden={busy}
+        importantForAccessibility={busy ? "no-hide-descendants" : "auto"}
+      >
+        {activeDraft.kind === "bank" ? (
           <>
-            {!saved && (
+            {!editing && (
               <ListRow
                 title={copy.country}
                 subtitle={
-                  ways?.countries.find((c) => c.code === draft.country)?.name ?? copy.pickCountry
+                  ways?.countries.find((c) => c.code === activeDraft.country)?.name ??
+                  copy.pickCountry
                 }
                 onPress={() => go("country")}
               />
             )}
-            {problem("country") && <Text tone="bad">{problem("country")}</Text>}
-            {bankFormats.failure && (
-              <View style={styles.rows}>
-                <Text tone="bad">{failureWords(bankFormats.failure, failureCopy)}</Text>
-                <TextButton label={landingCopy.tryAgain} tone="link" onPress={bankFormats.retry} />
+            {countryProblem && (
+              <Announced variant="caption" tone="bad">
+                {countryProblem}
+              </Announced>
+            )}
+            {loadingFormats && (
+              <View style={styles.loading}>
+                <GradientSpinner size={24} />
               </View>
+            )}
+            {bankFormats.failure && (
+              <FailureMessage
+                failure={bankFormats.failure}
+                reports={engine.reports}
+                onRetry={bankFormats.retry}
+              />
             )}
             {formats.length > 1 && (
               <View style={styles.rows}>
@@ -248,7 +328,7 @@ export function PayWaySheet({ engine, id, onClose }: Props) {
                       key={f.id}
                       label={f.label}
                       active={f.id === format?.id}
-                      onPress={() => edit({ ...draft, format: f.id })}
+                      onPress={() => edit({ ...activeDraft, format: f.id })}
                     />
                   ))}
                 </ChipRow>
@@ -256,8 +336,8 @@ export function PayWaySheet({ engine, id, onClose }: Props) {
             )}
             <Field
               label={copy.holder}
-              value={draft.name}
-              onChangeText={(name) => edit({ ...draft, name })}
+              value={activeDraft.name}
+              onChangeText={(name) => edit({ ...activeDraft, name })}
               autoCapitalize="words"
               error={problem("name")}
             />
@@ -265,11 +345,11 @@ export function PayWaySheet({ engine, id, onClose }: Props) {
               <Field
                 key={field.key}
                 label={field.label}
-                value={draft.fields[field.key] ?? ""}
+                value={activeDraft.fields[field.key] ?? ""}
                 placeholder={field.placeholder}
                 autoCapitalize="characters"
                 onChangeText={(value) =>
-                  edit({ ...draft, fields: { ...draft.fields, [field.key]: value } })
+                  edit({ ...activeDraft, fields: { ...activeDraft.fields, [field.key]: value } })
                 }
                 error={problem(field.key)}
               />
@@ -277,18 +357,23 @@ export function PayWaySheet({ engine, id, onClose }: Props) {
           </>
         ) : (
           <>
-            {!saved && (
+            {!editing && (
               <ListRow
                 title={copy.app}
-                subtitle={draft.kind === "app" ? appName(draft.app) : copy.somethingElse}
+                subtitle={
+                  activeDraft.kind === "app" ? appName(activeDraft.app) : copy.somethingElse
+                }
                 onPress={() => go("app")}
               />
             )}
-            {draft.kind === "app" ? (
+            {activeDraft.kind === "app" ? (
               <Field
-                label={copy.handles[draft.app as keyof typeof copy.handles] ?? appName(draft.app)}
-                value={draft.handle}
-                onChangeText={(handle) => edit({ ...draft, handle })}
+                label={
+                  copy.handles[activeDraft.app as keyof typeof copy.handles] ??
+                  appName(activeDraft.app)
+                }
+                value={activeDraft.handle}
+                onChangeText={(handle) => edit({ ...activeDraft, handle })}
                 autoCapitalize="none"
                 error={problem("handle")}
               />
@@ -296,15 +381,15 @@ export function PayWaySheet({ engine, id, onClose }: Props) {
               <>
                 <Field
                   label={copy.name}
-                  value={draft.label}
-                  onChangeText={(label) => edit({ ...draft, label })}
+                  value={activeDraft.label}
+                  onChangeText={(label) => edit({ ...activeDraft, label })}
                   autoCapitalize="words"
                   error={problem("label")}
                 />
                 <Field
                   label={copy.details}
-                  value={draft.details}
-                  onChangeText={(details) => edit({ ...draft, details })}
+                  value={activeDraft.details}
+                  onChangeText={(details) => edit({ ...activeDraft, details })}
                   autoCapitalize="none"
                   multiline
                   error={problem("details")}
@@ -316,7 +401,7 @@ export function PayWaySheet({ engine, id, onClose }: Props) {
         <NoteLine icon="info" label={copy.unchecked} />
       </View>
       {failed}
-      {saved ? (
+      {editing ? (
         <View style={styles.buttons}>
           <View style={styles.half}>
             <Button
@@ -360,6 +445,11 @@ function Picker({
   return (
     <View style={styles.rows}>
       <Field label={search} pill value={typed} onChangeText={setTyped} placeholder={search} />
+      {shown.length === 0 && !last && (
+        <Text tone="secondary" align="center">
+          {sheetCopy.noMatches}
+        </Text>
+      )}
       {shown.map((item) => (
         <ListRow key={item.id} title={item.name} onPress={() => onPick(item.id)} />
       ))}
@@ -376,6 +466,7 @@ function Picker({
 
 const styles = StyleSheet.create({
   rows: { gap: space[8] },
+  loading: { alignItems: "center", paddingVertical: space[8] },
   buttons: { flexDirection: "row", gap: space[12] },
   half: { flex: 1 },
 })
