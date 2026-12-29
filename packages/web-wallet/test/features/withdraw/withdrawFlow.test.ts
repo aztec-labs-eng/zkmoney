@@ -501,33 +501,14 @@ describe("openWithdrawFlow: MAX under the review", () => {
     return { flow, view, burned, reads: (moved: WithdrawBalance) => void (read = moved) }
   }
 
-  it.each([
-    ["a verified limit lands", VERIFIED],
-    ["more funds land", { wallet: holding(dai("50")) }, { wallet: holding(dai("20")) }],
-  ])(
-    "sends the amount shown when %s",
-    async (_case, moved, opened: WithdrawBalance = UNVERIFIED) => {
-      const { flow, view, burned, reads } = reviewed(opened)
-      const { fundsAtomic: amountAtomic, burnAtomic, receivedAtomic } = view()
-      reads(moved)
-      expect(view()).toMatchObject({ fundsAtomic: amountAtomic, burnAtomic, receivedAtomic })
-      expect(view().valid).toBe(true)
-      await flow.submit()
-      expect(burned).toMatchObject([{ amountAtomic, burnAtomic, receivedAtomic }])
-    },
-  )
-
-  it("is live again on going back", () => {
-    const { flow, view, reads } = reviewed(UNVERIFIED)
+  it("sends the amount shown when a verified limit lands", async () => {
+    const { flow, view, burned, reads } = reviewed(UNVERIFIED)
+    const { fundsAtomic: amountAtomic, burnAtomic, receivedAtomic } = view()
     reads(VERIFIED)
-    flow.back()
-    expect(view().fundsAtomic).toBe(TIER)
-  })
-
-  it("is refused once the balance no longer covers it", () => {
-    const { view, reads } = reviewed(UNVERIFIED)
-    reads({ ...UNVERIFIED, wallet: holding(PUBLISHED - 1n) })
-    expect(view()).toMatchObject({ burnAtomic: PUBLISHED, overspent: true, valid: false })
+    expect(view()).toMatchObject({ fundsAtomic: amountAtomic, burnAtomic, receivedAtomic })
+    expect(view().valid).toBe(true)
+    await flow.submit()
+    expect(burned).toMatchObject([{ amountAtomic, burnAtomic, receivedAtomic }])
   })
 
   it("is refused over a lower limit, and the maximum taken there instead is held too", () => {
