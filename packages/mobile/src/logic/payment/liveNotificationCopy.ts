@@ -42,6 +42,28 @@ export interface LiveNotificationCopy {
 export const AWAY: readonly PaymentRunningStep[] = ["proving", "sending"]
 
 /**
+ * The payment as the phone says it outside the app: still sending until the page gives back the
+ * background time it holds for it, once the node has the transaction. The Operation holds the
+ * transaction's hash sooner, from just before the page uploads it.
+ */
+export function heldPayment(
+  engine: Pick<EngineClient, "getState" | "subscribe" | "payment">,
+): EngineStore<EnginePayment> {
+  return {
+    get() {
+      const payment = engine.payment.get()
+      const hashed = payment?.step === "sent" || (payment?.step === "settled" && !payment.inBlock)
+      if (!hashed || !engine.getState()?.busy?.work.includes(payment.kind)) return payment
+      return { ...payment, step: "sending" }
+    },
+    subscribe(listener) {
+      const stops = [engine.payment.subscribe(listener), engine.subscribe(listener)]
+      return () => stops.forEach((stop) => stop())
+    },
+  }
+}
+
+/**
  * The Live Activity's words for the payment, with its outcome once the node has it or it failed:
  * the page's work for it ends there. None without a payment. `l1Wallets` name the saved wallets.
  */

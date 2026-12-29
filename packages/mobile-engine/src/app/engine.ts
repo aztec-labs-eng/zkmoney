@@ -308,7 +308,7 @@ export interface Engine {
   request(method: string, params: string): Promise<string>
   /** Hears what the app says about itself. */
   lifecycle(event: AppEvent): void
-  /** Settles once no deposit address waits for its broadcast (`Lifecycle.stay`). */
+  /** Settles once no work holds background time (`Lifecycle.stay`). */
   stay(): Promise<void>
   close(): void
 }
@@ -724,7 +724,7 @@ export function createEngine(deps: EngineDeps): Engine {
    * Runs one of the Session's payments. One at a time: the sdk holds a send until the one before it
    * is in a block, and the app allows a signature for two minutes from its request
    * (internal-docs/mobile/README.md, "Signing a payment"). The Operations hold an earlier page's payment too.
-   * The app holds background time until the payment's Operation holds the hash: from there the chain
+   * The app holds background time until the node has the payment's transaction: from there the chain
    * decides.
    */
   const payment =
@@ -790,17 +790,17 @@ export function createEngine(deps: EngineDeps): Engine {
           : held.bridged
               .prepare()
               .then(() => run(params, (url) => deps.payment.hear({ kind: "link", url })))
-        const hashed = until(
-          held.bridged.stores.operations,
-          ({ records }) =>
-            records.some(
-              (r) => r.flow === flow && r.startedAt >= startedAt && r.state !== "local",
-            ) || undefined,
-          handed.signal,
+        const atNode = derived(
+          [held.bridged.stores.operations, deps.payment.taken] as const,
+          ({ records }, hash) =>
+            hash !== undefined &&
+            records.some((r) => r.flow === flow && r.startedAt >= startedAt && r.txHash === hash),
         )
+        const taken = until(atNode, (yes) => yes || undefined, handed.signal)
         const sent = () => deps.payment.sending.set(false)
-        void hashed.then(sent, sent)
-        await deps.lifecycle.backgroundWork(kind, () => Promise.race([made, hashed]))
+        void taken.then(sent, sent)
+        // A payment the node refused, or gave no answer for, ends by itself.
+        await deps.lifecycle.backgroundWork(kind, () => Promise.race([made, taken]))
         return await made
       } catch (e) {
         const failure = failed(e, kind)
@@ -1478,8 +1478,8 @@ export function createEngine(deps: EngineDeps): Engine {
       const held = signedIn()
       const startedAt = deps.now()
       const { url, publishing } = held.shareRequestLink(id)
-      // Whoever shares a link leaves the app at once, so its publish holds background time as a
-      // payment does: until its Operation holds the transaction's hash, or it ends before that.
+      // Whoever shares a link leaves the app at once, so its publish holds background time, until its
+      // Operation holds the transaction's hash, or it ends before that.
       if (publishing) {
         const sent = derived(
           [held.bridged.stores.operations, publishing] as const,

@@ -124,12 +124,14 @@ export interface PaymentStage {
   run: ReadonlyStore<PaymentRun | undefined>
   /** Moves the payment on, through `paymentTransition` alone. */
   hear(event: PaymentEvent): void
-  /** Set from a payment's request until its transaction is sent, or until the payment ends. */
+  /** Set from a payment's request until the node has its transaction, or until the payment ends. */
   sending: Store<boolean>
+  /** The hash of the last transaction the node took from this page, a payment's or any other. */
+  taken: Store<string | undefined>
   /**
    * A payment is sending and waits for no earlier send. The Session's background tasks hold
    * meanwhile, so the payment's calls into the PXE, from its setup to its proof, queue behind none
-   * of theirs. The wait for an earlier send can last minutes and needs no PXE, so the tasks run.
+   * of theirs, and its upload shares the connection with none. The wait for an earlier send can last minutes and needs no PXE, so the tasks run.
    */
   holdsTasks: ReadonlyStore<boolean>
 }
@@ -141,6 +143,7 @@ export function createPaymentStage(now: () => number): PaymentStage {
   return {
     run: run.readonly,
     sending,
+    taken: memoryStore<string | undefined>(undefined),
     holdsTasks: derived(
       [sending.readonly, run.readonly],
       (on, current) => on && !current?.waitsForLast,

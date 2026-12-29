@@ -51,7 +51,7 @@ describe("app lifecycle", () => {
     expect(holds).toEqual([true, false])
   })
 
-  it("stays until the last deposit address's wait ends, and for no other work", async () => {
+  it("stays until the last work ends, on every trip out of the app", async () => {
     const lifecycle = createLifecycle(createPace())
     const ends: (() => void)[] = []
     const work = (reason: "send" | "depositAddress") =>
@@ -63,11 +63,10 @@ describe("app lifecycle", () => {
       stays--
     }
     const settle = () => new Promise((resolve) => setTimeout(resolve))
-    work("send")
     void stay()
     await settle()
     expect(stays).toBe(0)
-    work("depositAddress")
+    work("send")
     work("depositAddress")
     void stay()
     ends[1]!()
@@ -75,7 +74,7 @@ describe("app lifecycle", () => {
     void stay()
     await settle()
     expect(stays).toBe(2)
-    ends[2]!()
+    ends[0]!()
     await settle()
     expect(stays).toBe(0)
   })

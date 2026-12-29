@@ -26,7 +26,7 @@ final class AppLifecycle {
   /// Asks the page to answer, and calls back once it has. WebKit may suspend the web view while the
   /// app is away, even while iOS keeps the app running, and its answer then waits until it runs again.
   var askPage: (@escaping @MainActor () -> Void) -> Void = { answered in answered() }
-  /// Has WebKit run the page on in the background while a deposit address waits for its broadcast.
+  /// Has WebKit run the page on in the background while the page holds background time.
   var keepPage: () -> Void = {}
   /// How long a step may take to follow the native proof while the app is away before the Live
   /// Activities say to open the app.
