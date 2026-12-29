@@ -193,6 +193,20 @@ describe("a link with no ticket for this signup, which pays the name's own depos
     },
   )
 
+  it("pays the deposit from a paid link's marker, and redeems no ticket", async () => {
+    const outcome = await claim({
+      requireEarnedQuote: true,
+      ticket: {
+        fragment: PAYLINK_FRAGMENT,
+        paid: true,
+        amount: String(20n * DAI),
+        schedule: { fee: String(RANDOM.fee), minDeposit: String(RANDOM.min) },
+      },
+    })
+    expect(outcome).toMatchObject({ kind: "pending", depositLink: { fragment: PAYLINK_FRAGMENT } })
+    expect(harness.h.redeem).not.toHaveBeenCalled()
+  })
+
   it.each([
     ["covers the deposit but not the tip", () => register(burn(DAI / 10n), DAI / 10n)],
     [
