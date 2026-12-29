@@ -64,6 +64,12 @@ export const copy: FailureCopy = {
     },
     /** A request's @tag names another account than the one it was made for. `{tag}` is the payee's. */
     "contact.requestMismatch": errors["contact.requestMismatch"],
+    // A new account has no fee rail until its @tag reaches the network.
+    "registration.pending": {
+      title: "Your @tag isn't registered yet",
+      body: "Add money to register it, then try again.",
+      tone: "warn",
+    },
     "sponsorship.paused": {
       title: "Payments aren't available on this network yet",
       tone: "neutral",
@@ -123,6 +129,9 @@ export const copy: FailureCopy = {
 
 // Proposed copy, pending review.
 export const tryAgain = "Try again"
+
+/** A development build's Copy details, under a failure. */
+export const debugCopy = { copyDetails: "Copy details", copied: "Copied" }
 
 /** On the tile of a phone with no screen lock, which a passkey needs. */
 export const openSettings = "Open Settings"

@@ -25,6 +25,8 @@ export interface NoticeProps {
   compact?: boolean
   /** A light runs along the tile's foot while what it says runs. It does not show under Reduce Motion. */
   sweep?: boolean
+  /** Its disc over its words, all centered, as the status under a sheet's centered head. */
+  center?: boolean
   /** The actions it offers, under its words. */
   children?: ReactNode
 }
@@ -40,14 +42,22 @@ export function Notice({
   progress,
   compact,
   sweep,
+  center,
   children,
 }: NoticeProps) {
   const styles = useStyles()
   const mark = compact ? size.noticeMark : size.rowMark
   return (
-    <View style={[styles.notice, compact && styles.compact, sweep && styles.clipped]}>
+    <View
+      style={[
+        styles.notice,
+        compact && styles.compact,
+        sweep && styles.clipped,
+        center && styles.centerNotice,
+      ]}
+    >
       <View
-        style={[styles.row, compact && styles.compactRow]}
+        style={[styles.row, compact && styles.compactRow, center && styles.centerRow]}
         accessible
         accessibilityLabel={[title, aside, body].filter(Boolean).join(", ")}
         accessibilityState={{ busy }}
@@ -68,9 +78,13 @@ export function Notice({
         ) : (
           <Disc icon={icon} tone={tone} size={mark} />
         )}
-        <View style={[styles.words, !body && styles.titleOnly]}>
-          <View style={styles.head}>
-            <Text variant={compact ? "label" : "heading"} style={styles.title}>
+        <View style={[styles.words, !body && styles.titleOnly, center && styles.centerWords]}>
+          <View style={[styles.head, center && styles.centerHead]}>
+            <Text
+              variant={compact ? "label" : "heading"}
+              align={center ? "center" : undefined}
+              style={center ? undefined : styles.title}
+            >
               {title}
             </Text>
             {aside && (
@@ -80,7 +94,11 @@ export function Notice({
             )}
           </View>
           {body && (
-            <Text variant={compact ? "caption" : "body"} tone="secondary">
+            <Text
+              variant={compact ? "caption" : "body"}
+              tone="secondary"
+              align={center ? "center" : undefined}
+            >
               {body}
             </Text>
           )}
@@ -155,6 +173,10 @@ const useStyles = themedStyles(({ color, gradient }) => ({
   clipped: { overflow: "hidden" },
   row: { flexDirection: "row", alignItems: "flex-start", gap: space[12] },
   compactRow: { alignItems: "center" },
+  centerNotice: { alignItems: "center" },
+  centerRow: { flexDirection: "column", alignItems: "center", alignSelf: "stretch", gap: space[8] },
+  centerWords: { flex: 0, alignSelf: "stretch" },
+  centerHead: { justifyContent: "center" },
   spinning: {
     borderRadius: radius.full,
     alignItems: "center",

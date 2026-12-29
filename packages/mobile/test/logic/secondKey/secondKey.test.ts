@@ -66,6 +66,8 @@ test("makes the picked phone key until the account opens, then keeps the ready c
     assert.deepEqual(secondKeyView(signUp, added, undefined), adding)
   const ready = { kind: "added", passkey: SYNCED }
   assert.deepEqual(secondKeyView(at("claiming"), added, undefined), ready)
+  // A paylink's golden ticket proves inside the claim, with the account already open.
+  assert.deepEqual(secondKeyView(at("proving"), added, undefined), ready)
   assert.deepEqual(secondKeyView(undefined, added, undefined, true), ready)
 })
 

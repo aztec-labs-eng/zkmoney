@@ -1,10 +1,21 @@
 import { describe, it, expect } from "vitest"
+import { readFileSync } from "fs"
+import { resolve } from "path"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
+import {
+  CompleteAddress,
+  getContractInstanceFromInstantiationParams,
+} from "@aztec-labs/stdlib/contract"
+import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
+import type { ObsidionWallet } from "../../../../src/obsidion/ObsidionWallet.js"
 import {
   deriveDeterministicPaylinkKeys,
   deriveLegacyPaylinkKeys,
   findPaylinkKeysForDay,
+  isPaylinkKeyAccount,
+  registerPaylinkContractWithKeys,
 } from "../../../../src/services/paylink/escrow/paylinkKeys.js"
 import {
   LINK_SEED_BYTES,
@@ -79,5 +90,55 @@ describe("short link seeds", () => {
       expect(found?.publicKeys.equals(created.publicKeys)).toBe(true)
       expect(found?.nonce).toEqual({ day: DAY, n: 5 })
     }
+  })
+})
+
+describe("isPaylinkKeyAccount", () => {
+  it("tells a registered paylink escrow from the PXE's accounts, which list it too", async () => {
+    const artifact = loadContractArtifact(
+      JSON.parse(
+        readFileSync(
+          resolve(
+            __dirname,
+            "../../../../../contracts/src/artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json",
+          ),
+          "utf-8",
+        ),
+      ) as NoirCompiledContract,
+    )
+    const keyMaterial = await deriveDeterministicPaylinkKeys(MSK, DAY, N, DIRECT)
+    const instance = await getContractInstanceFromInstantiationParams(artifact, {
+      salt: new Fr(0n),
+      publicKeys: keyMaterial.publicKeys,
+    })
+    const account = (await CompleteAddress.fromSecretKeyAndPartialAddress(Fr.random(), Fr.random()))
+      .address
+    const unused = () => Promise.reject(new Error("unused"))
+    const keyStore = {
+      getAccounts: () => Promise.resolve([account]),
+      hasAccount: unused,
+      getMasterIncomingViewingSecretKey: unused,
+      getAppOutgoingViewingSecretKey: unused,
+      getMasterNullifierPublicKey: unused,
+      getMasterIncomingViewingPublicKey: unused,
+      getMasterOutgoingViewingPublicKey: unused,
+      getMasterTaggingPublicKey: unused,
+      getMasterSecretKey: unused,
+      getKeyValidationRequest: unused,
+      accountHasKey: unused,
+    }
+    const wallet = {
+      pxe: {
+        getContractArtifact: () => Promise.resolve(artifact),
+        getContractInstance: () => Promise.resolve(instance),
+        addressStore: { addCompleteAddress: () => Promise.resolve(true) },
+        keyStore,
+      },
+    } as unknown as ObsidionWallet
+    expect(isPaylinkKeyAccount(wallet, instance.address)).toBe(false)
+    await registerPaylinkContractWithKeys({ wallet, instance, artifact, keyMaterial })
+    expect(await keyStore.getAccounts()).toContainEqual(instance.address)
+    expect(isPaylinkKeyAccount(wallet, instance.address)).toBe(true)
+    expect(isPaylinkKeyAccount(wallet, account)).toBe(false)
   })
 })

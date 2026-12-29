@@ -123,6 +123,7 @@ export async function bootWallet(
       linkOrigin,
       usage: page.usage,
       origin: page.origin,
+      nativeProver: prove !== undefined,
       signUps,
     }),
     {
@@ -249,6 +250,7 @@ export async function bootWallet(
       findByPhoneKey: accounts.findByPhoneKey,
       reopen: accounts.reopen,
       drawTag: accounts.drawTag,
+      checkTag: accounts.checkTag,
       created: accounts.created,
       phoneKeySlot: accounts.phoneKeySlot,
       sealSecondKey: accounts.sealSecondKey,

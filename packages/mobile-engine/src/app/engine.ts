@@ -12,16 +12,20 @@ import {
   derived,
   isPaylinkAlreadySpentRevert,
   isPaylinkWindowRevert,
+  isTicketSignupCreating,
   liveStore,
   memoryStore,
   normalizeTag,
   service,
   serviceStatus,
+  stashTicketSignup,
   valueOf,
   type Backoff,
   type OperationRecord,
   type QueryState,
   type ReadonlyStore,
+  type NameAvailability,
+  type TicketSignupStash,
   type Usage,
 } from "@obsidion/front-core/headless"
 import type { BackupKeyCreation } from "@obsidion/core/types"
@@ -45,6 +49,11 @@ import {
   isRegistrationStage,
   type SignupStage,
 } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
+import {
+  beginTicketAccount,
+  ticketSignupAttempt,
+  type TicketAccountCreation,
+} from "@obsidion/wallet-features/flows/paylink/ticketSignup"
 import type {
   AccountPasskey,
   AppEvent,
@@ -84,6 +93,7 @@ import type {
   SignInStep,
   SignUpPasskey,
   SignUpStep,
+  TagStatus,
   WithdrawArrival,
   WithdrawArrivalAsk,
   WithdrawQuoteAsk,
@@ -99,7 +109,7 @@ import { heldPasskey } from "./passkeyCreation"
 import { phoneKeyCreation, phoneKeyFree, type AccountPhone } from "./phoneKey"
 import { isPhoneKeyId, passkeyFacts } from "./protection"
 import type { BridgedPayment, BridgedSession } from "./bridged"
-import { openLinkClaims, type ClaimAccount } from "./linkClaim"
+import { openLinkClaims, type ClaimAccount, type LinkClaimDeps, type LinkClaims } from "./linkClaim"
 import { openLinkRequests } from "./linkRequest"
 import { createLinkInbox } from "./links"
 import type { PaymentStage } from "./paymentStage"
@@ -122,6 +132,10 @@ export interface OpenedAccount extends Payments {
   balance: ReadonlyStore<EngineBalance | undefined>
   /** The account's @tag is still registering: until it has, only a phone that holds the account's data finds it. */
   registering: ReadonlyStore<boolean>
+  /** The @tag's registration still waits for its deposit, which Add money takes at its address. */
+  registrationOwed: ReadonlyStore<boolean>
+  /** The account's registration has yet to reach the rollup, so no rail pays a payment's fee. */
+  railPending: ReadonlyStore<boolean>
   /**
    * The account's @tag never registered and nothing holds Log out any more: each of its
    * registrations stopped, after its retries or its 48 hours, or failed. Logging out loses it.
@@ -206,10 +220,18 @@ export interface OpenedAccount extends Payments {
   /** The payment the app queues behind the last one, kept so a restart that drops it says so. */
   queued: QueuedPayments
   /**
-   * Claims the account's @tag over the grant its draw gave, telling `onStage` each stage it reaches.
-   * A tag that needs a deposit is held for the account, whose first deposit registers it.
+   * Claims the account's @tag over the grant its draw gave, or with none for a tag the person picked,
+   * telling `onStage` each stage it reaches.
+   * A tag that needs a deposit is held for the account, whose first deposit registers it. With
+   * `ticket`, the marker of the paylink that pays the tag, the Session's claim of the link pays the
+   * registration: a golden ticket is proved and redeemed first, and a `paid` marker's link pays the
+   * tag's own price when its note covers the signed terms.
    */
-  claimTag(grantToken: string, onStage: (stage: SignupStage) => void): Promise<void>
+  claimTag(
+    grantToken: string | undefined,
+    onStage: (stage: SignupStage) => void,
+    ticket?: TicketSignupStash,
+  ): Promise<void>
   /** Stops the account's Session: its Tasks write no more. */
   close(): void
 }
@@ -250,6 +272,8 @@ export interface BootedWallet
   reopen(kept: KeptAccount): Promise<FoundAccount>
   /** A @tag account-service draws for a new account. */
   drawTag(): Promise<DrawnTag>
+  /** The claim server's answer for `tag` as a new account's @tag. */
+  checkTag(tag: string): Promise<NameAvailability>
   /** The new account a sign-up's passkey makes, with `second` beside it when the sign-up added one. */
   created(creation: PasskeyCreation, second?: SecondKey): Promise<Omit<FoundAccount, "passkeys">>
   /** The phone key slot of the account a sign-up's passkey makes. */
@@ -318,6 +342,8 @@ export interface EngineDeps {
   usage: Pick<Usage, "bindConsent" | "event" | "report" | "signupEvent">
   /** The page's own origin, whose scripts' frames a report keeps. */
   origin: string
+  /** Opens the shown paylink's reads and claim: `openLinkClaims` unless the caller passes its own. */
+  linkClaims?(deps: LinkClaimDeps): LinkClaims
 }
 
 /** The page's wallet, as the app sees it. */
@@ -335,7 +361,15 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 59
+const PROTOCOL: ProtocolVersion = 60
+
+/** The claim server's answer for a typed @tag, as the app reads it. */
+const tagStatus = (status: NameAvailability): TagStatus =>
+  status === "available" || status === "unknown"
+    ? status
+    : status === "reserved"
+    ? "taken"
+    : "blocked"
 
 /** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
 export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"
@@ -519,6 +553,10 @@ export function createEngine(deps: EngineDeps): Engine {
   const fees = memoryStore<QueryState<boolean> | undefined>(undefined)
   /** The open account's @tag is still registering, as `balance` follows its own. */
   const registering = memoryStore(false)
+  /** The open account's registration still waits for its deposit, as `registering` follows its own. */
+  const registrationOwed = memoryStore(false)
+  /** The open account's registration has yet to reach the rollup, as `registering` follows its own. */
+  const railPending = memoryStore(false)
   /** The open account's @tag never registered and nothing holds Log out, as `registering` follows its own. */
   const unregistered = memoryStore(false)
   /** A key's add moves the open account's balance, as `registering` follows its own. */
@@ -532,7 +570,7 @@ export function createEngine(deps: EngineDeps): Engine {
   const pageStart = deps.now()
   /** The links the app handed the page, which hold a link's fragment for the page's life. */
   const inbox = createLinkInbox()
-  const links = openLinkClaims({
+  const links = (deps.linkClaims ?? openLinkClaims)({
     shown: derived([inbox.shown], (held) => (held?.kind === "paylink" ? held : undefined)),
     page: derived([wallet], (booted) =>
       booted.status === "ready" ? booted.value.page : undefined,
@@ -557,6 +595,8 @@ export function createEngine(deps: EngineDeps): Engine {
       balance,
       dropped,
       registering,
+      registrationOwed,
+      railPending,
       unregistered,
       moving,
       deps.lifecycle.busy,
@@ -573,6 +613,8 @@ export function createEngine(deps: EngineDeps): Engine {
       figure,
       lost,
       owes,
+      due,
+      rail,
       lapsed,
       shifting,
       busy,
@@ -603,6 +645,8 @@ export function createEngine(deps: EngineDeps): Engine {
           ...(fee?.status === "ready" && fee.value && { feesTooHigh: true as const }),
           ...(lost && { dropped: lost }),
           ...(owes && { registering: true as const }),
+          ...(owes && due && { registrationOwed: true as const }),
+          ...(rail && { railPending: true as const }),
           ...(lapsed && { unregistered: true as const }),
           ...(shifting && { moving: true as const }),
         },
@@ -615,11 +659,15 @@ export function createEngine(deps: EngineDeps): Engine {
   )
   /** Deletes the page's data, behind a stopped wallet: an open store holds its files. */
   const wipe = async () => {
+    resumed?.close()
+    resumed = undefined
     await valueOf(wallet)?.stop()
     await deps.removeData()
   }
   /** A page opens one account: a second would share its PXE, and sign-out reloads the page. */
   let entered = false
+  /** An interrupted sign-up's account whose claim failed again: the next log-in goes on with it. */
+  let resumed: OpenedAccount | undefined
   /** The sign-in at `needsTag`: how its account names a typed tag, and the way on from there. */
   let naming:
     | {
@@ -764,7 +812,15 @@ export function createEngine(deps: EngineDeps): Engine {
           )
       }
       const ready = takePrepared(kind, params)
-      if (paying || (!ready && othersRunning(held))) throw new WalletError("operation.running")
+      if (paying)
+        throw new WalletError(
+          "operation.running",
+          `a payment runs: ${deps.payment.run.get()?.kind}`,
+        )
+      if (!ready && othersRunning(held)) {
+        const flows = held.running.get().map((r) => r.flow)
+        throw new WalletError("operation.running", `running: ${flows.join(", ")}`)
+      }
       type Paid = {
         amount: string
         tag?: unknown
@@ -868,7 +924,14 @@ export function createEngine(deps: EngineDeps): Engine {
             createPaylink: payment(held, "createPaylink", held.bridged.payments.createPaylink),
             claimPaylink: payment(held, "claimPaylink", {
               flow: "paylink-claim",
-              run: ({ id }) => links.claim(id),
+              run: async ({ id }) => {
+                const sent = await links.claim(id)
+                // Wallet's notice says what the account got, which a claim that paid for the @tag
+                // leaves short of the paylink.
+                const amount = links.received(id)
+                if (amount) deps.payment.hear({ kind: "received", amount })
+                return sent
+              },
               about: links.about,
             }),
             cancelPaylink: payment(held, "cancelPaylink", held.bridged.payments.cancelPaylink),
@@ -932,6 +995,8 @@ export function createEngine(deps: EngineDeps): Engine {
   let stopDropped = () => {}
   let stopFees = () => {}
   let stopRegistering = () => {}
+  let stopOwed = () => {}
+  let stopRail = () => {}
   let stopUnregistered = () => {}
   let stopMoving = () => {}
   let stopAddRuns = () => {}
@@ -1004,6 +1069,12 @@ export function createEngine(deps: EngineDeps): Engine {
     stopDropped = held.queued.dropped.subscribe(() => dropped.set(held.queued.dropped.get()))
     registering.set(held.registering.get())
     stopRegistering = held.registering.subscribe(() => registering.set(held.registering.get()))
+    registrationOwed.set(held.registrationOwed.get())
+    stopOwed = held.registrationOwed.subscribe(() =>
+      registrationOwed.set(held.registrationOwed.get()),
+    )
+    railPending.set(held.railPending.get())
+    stopRail = held.railPending.subscribe(() => railPending.set(held.railPending.get()))
     unregistered.set(held.unregistered.get())
     stopUnregistered = held.unregistered.subscribe(() => unregistered.set(held.unregistered.get()))
     if (deps.multiPasskey) {
@@ -1028,11 +1099,13 @@ export function createEngine(deps: EngineDeps): Engine {
   }
   /**
    * Opens the account `find` gives: a passkey's, `finding` it on L1 first, or the one the app
-   * `kept`, which goes straight to `opening`. A page opens one account.
+   * `kept`, which goes straight to `opening`. A page opens one account. With `ticket`, the marker of
+   * the paylink the account's interrupted sign-up bound, it claims the account's tag first.
    */
   const enter = async (
     find: (booted: BootedWallet) => Promise<FoundAccount>,
     kept = false,
+    ticket?: TicketSignupStash,
   ): Promise<EnteredAccount> => {
     if (entered) throw new WalletError("invariant", "an account has signed in on this page")
     entered = true
@@ -1074,9 +1147,15 @@ export function createEngine(deps: EngineDeps): Engine {
       step("opening")
       // Read while the account opens, which takes longer, and waited for only a moment after, so
       // the reply still follows the account's state at once.
-      const opening = found.open(tag)
+      if (ticket) stashTicketSignup(booted.page.platform.storage.tabStash, ticket)
+      const opening = resumed ? Promise.resolve(resumed) : found.open(tag)
       const listed = bestEffort("unknown", found.passkeys(tag, opening))
       const opened = await opening
+      if (ticket) {
+        resumed = opened
+        await opened.claimTag(undefined, () => {}, ticket)
+      }
+      resumed = undefined
       const passkeys = await Promise.race([listed, pause(PASSKEYS_WAIT_MS)])
       const signedIn = await publish(opened)
       return { ...signedIn, ...(passkeys && passkeys.length > 0 && { passkeys }) }
@@ -1094,11 +1173,41 @@ export function createEngine(deps: EngineDeps): Engine {
    */
   let joined: {
     drawn?: DrawnTag
+    /** The @tag the person picked over the drawn one, folded. */
+    picked?: string
+    /** The shown paylink's sign-up offer was read: the first try's read decides the route. */
+    routed?: true
+    /** How the shown paylink offered to pay for the @tag, as that read found it. */
+    offered?: TicketSignupStash
     creation?: PasskeyCreation
     /** The second key the person added, or null when they went on without one. */
     second?: SecondKey | null
     held?: OpenedAccount
+    /** A paylink's sign-up: its marker, and the binding of the link to the account in `page`. */
+    ticket?: {
+      marker: TicketSignupStash
+      binding?: TicketAccountCreation
+      page?: BootedWallet["page"]
+      bound?: true
+    }
   } = {}
+  /** The sign-up's draw in flight, which a tag step's ask and the sign-up share. */
+  let drawing: Promise<DrawnTag> | undefined
+  const draw = (booted: BootedWallet): Promise<DrawnTag> =>
+    joined.drawn
+      ? Promise.resolve(joined.drawn)
+      : (drawing ??= booted.drawTag().then(
+          (drawn) => {
+            drawing = undefined
+            joined.drawn = drawn
+            deps.usage.signupEvent("onboarding_tag_drawn")
+            return drawn
+          },
+          (e: unknown) => {
+            drawing = undefined
+            throw e
+          },
+        ))
   /** The sign-up that waits at `choosing` for the person's second key. */
   let choosing:
     | {
@@ -1127,20 +1236,51 @@ export function createEngine(deps: EngineDeps): Engine {
   /**
    * Creates an account and opens it: draws its tag, has the app create its passkey, opens the
    * account and claims the tag. A failed step keeps what the steps before it made, so trying
-   * again goes on from there. A page opens one account.
+   * again goes on from there. A page opens one account. From the shown paylink `link`, the link pays
+   * the tag when its sign-up offers that, its golden ticket or the tag's own price: the link is
+   * bound to the account around its passkey, as on the web, and the Session's claim of the link pays
+   * the registration. The first try decides, so a retry keeps its route.
    */
   const signUp = async (
     ceremony: PasskeyCeremony | undefined,
     offer: SecondKeyOffer | undefined,
+    link: string | undefined,
+    picked: string | undefined,
   ): Promise<EnteredAccount> => {
     if (!ceremony) throw new WalletError("invariant", "no app to ask for a passkey")
     if (signingUp.get()) throw new WalletError("operation.running", "a sign-up is running")
     // An account the sign-up opened is this page's one.
     if (entered && !joined.held)
       throw new WalletError("invariant", "an account has signed in on this page")
+    if (link && !joined.routed) {
+      const marker = links.ticket(link)
+      if (marker) joined.offered = marker
+      joined.routed = true
+    }
+    if (picked !== undefined && !joined.creation) {
+      const tag = normalizeTag(picked)
+      if (tag === null) throw new WalletError("name.invalid", picked)
+      if (tag === joined.drawn?.tag) delete joined.picked
+      else joined.picked = tag
+    }
+    if (!joined.creation) {
+      // As on the web, the link pays for the @tag the person keeps or picks: a golden ticket for any
+      // free tag, else the note pays the tag's own price, a picked tag's at a chosen name's price.
+      const { offered } = joined
+      if (!offered) delete joined.ticket
+      else joined.ticket ??= { marker: offered }
+    }
+    const ticket = joined.ticket
+    // The claim server binds no ticket to a drawn tag, so one would be spent for nothing.
+    if (ticket && !ticket.marker.paid && !joined.picked)
+      throw new WalletError("invariant", "a golden ticket pays for a typed @tag")
+    const route = ticket ? "ticket" : "random"
     entered = true
     const startedAt = (offeredAt ??= deps.now())
-    deps.usage.signupEvent("onboarding_create_attempted", { attempt: ++tries === 1 ? "1" : "2+" })
+    deps.usage.signupEvent("onboarding_create_attempted", {
+      attempt: ++tries === 1 ? "1" : "2+",
+      ...(ticket && { entry: "ticket" }),
+    })
     const step = (next: SignUpStep, shown: Omit<EngineSignUp, "step" | "since"> = {}) =>
       signingUp.set({
         step: next,
@@ -1152,14 +1292,41 @@ export function createEngine(deps: EngineDeps): Engine {
       let booted = await wallet.ready()
       // A new account would delete a running add's records, so no passkey is made for it.
       if (!joined.held) await holdForAdd(booted)
-      if (!joined.drawn) {
+      if (!joined.picked && !joined.drawn) {
         step("drawing")
-        joined.drawn = await booted.drawTag()
-        deps.usage.signupEvent("onboarding_tag_drawn")
+        await draw(booted)
       }
-      const { tag, grantToken } = joined.drawn
+      const named = joined.picked ? { tag: joined.picked } : joined.drawn
+      if (!named) throw new WalletError("invariant", "the sign-up has no @tag")
+      const { tag } = named
+      const grantToken = joined.picked ? undefined : joined.drawn?.grantToken
       let accountFrom = deps.now()
+      /**
+       * Binds the link to the account in `at`'s page and stashes it for that page's Session. A wipe
+       * deletes the binding with its page's data, so the page that opens the account binds it again.
+       */
+      const bind = async (at: BootedWallet, link: NonNullable<typeof ticket>) => {
+        const { page } = at
+        stashTicketSignup(page.platform.storage.tabStash, link.marker)
+        const own = { database: page.database, device: page.ticketKeys }
+        const { rpId } = page.config
+        const { fragment } = link.marker
+        // A try whose sheet closed, or whose page ended, left one that bound no account.
+        const left = ticketSignupAttempt(own, rpId, fragment)
+        const binding = await beginTicketAccount(
+          own,
+          rpId,
+          fragment,
+          tag,
+          isTicketSignupCreating(left) ? { restarting: left.attemptId } : {},
+        )
+        link.binding = binding
+        link.page = page
+        return binding
+      }
       if (!joined.creation) {
+        // Saved before the passkey sheet opens.
+        if (ticket) await bind(booted, ticket)
         step("creating", { tag })
         joined.creation = await deps.createPasskey(ceremony, tag)
       }
@@ -1209,21 +1376,37 @@ export function createEngine(deps: EngineDeps): Engine {
         joined.held = await found.open(tag)
         deps.usage.signupEvent("onboarding_account_created", {
           mode: "create",
-          route: "random",
+          route,
           duration_ms: deps.now() - accountFrom,
         })
       }
+      if (ticket && !ticket.bound) {
+        const binding =
+          ticket.binding && ticket.page === booted.page
+            ? ticket.binding
+            : await bind(booted, ticket)
+        // The ticket is spent on this account only once the binding names it.
+        await binding.complete({
+          credentialId: joined.creation.created.credentialId,
+          l2Address: joined.held.address,
+        })
+        ticket.bound = true
+      }
       step("claiming", { tag })
       let lap = deps.now()
-      await joined.held.claimTag(grantToken, (stage) => {
+      const onStage = (stage: SignupStage) => {
+        if (stage === "ticket_prove") return step("proving", { tag })
+        if (signingUp.get()?.step === "proving") step("claiming", { tag })
         if (!isRegistrationStage(stage)) return
         const at = deps.now()
         deps.usage.signupEvent("onboarding_oxide_stage", { stage, prev_stage_ms: at - lap })
         lap = at
-      })
+      }
+      await joined.held.claimTag(grantToken, onStage, ticket?.marker)
       const signedUp = await publish(joined.held)
       const made = joined.creation && createdPasskey(joined.creation.created)
       joined = {}
+      drawing = undefined
       deps.usage.signupEvent("onboarding_completed", {
         total_duration_ms: deps.now() - startedAt,
         named: true,
@@ -1234,7 +1417,7 @@ export function createEngine(deps: EngineDeps): Engine {
     } catch (e) {
       // As on the web, a closed passkey sheet is no failure, and a passkey's is its own step's. iOS's
       // refusal for an unverified domain is the app's, so it counts here under its own code.
-      const at = !joined.drawn ? "draw" : !joined.held ? "account" : "claim"
+      const at = !joined.drawn && !joined.picked ? "draw" : !joined.held ? "account" : "claim"
       const code = failureCode(e)
       if (isPasskeyUnverified(e)) {
         deps.usage.signupEvent("onboarding_failed", { step: at, code: PASSKEY_UNVERIFIED_CODE })
@@ -1380,7 +1563,8 @@ export function createEngine(deps: EngineDeps): Engine {
       if (wallet.get().status === "failed") wallet.retry()
       return null
     },
-    signIn: (assertion) => enter((booted) => booted.find(assertion)),
+    signIn: (assertion) =>
+      enter((booted) => booted.find(assertion), false, links.resuming(assertion.credentialId)),
     async phoneKeySignIn(params) {
       multiPasskeyOnly()
       // The switch that keeps no account for Face ID also opens none with a phone key.
@@ -1447,7 +1631,24 @@ export function createEngine(deps: EngineDeps): Engine {
       return null
     },
     createPasskey: ({ name }) => createPasskey(deps.ceremony, name),
-    signUp: (params) => signUp(deps.ceremony, deps.multiPasskey ? params?.secondKey : undefined),
+    signUp: (params) =>
+      signUp(
+        deps.ceremony,
+        deps.multiPasskey ? params?.secondKey : undefined,
+        params?.link,
+        params?.tag,
+      ),
+    async signUpTag() {
+      if (entered && !joined.held)
+        throw new WalletError("invariant", "an account has signed in on this page")
+      const drawn = await draw(await wallet.ready())
+      return { tag: drawn.tag }
+    },
+    async checkTag({ tag }) {
+      const handle = normalizeTag(tag)
+      if (handle === null) return { status: "invalid" }
+      return { status: tagStatus(await (await wallet.ready()).checkTag(handle)) }
+    },
     async signUpAction(choice) {
       multiPasskeyOnly()
       const waiting = choosing
@@ -1607,6 +1808,18 @@ export function createEngine(deps: EngineDeps): Engine {
         origin: deps.origin,
       })
     },
+    async failureTrace({ failure }) {
+      const held = reportable.get(failure)
+      if (!held) throw new WalletError("invariant", "the page no longer holds the failure to trace")
+      const lines = [`context: ${held.context}`]
+      let error: unknown = held.error
+      for (let depth = 0; error !== undefined && depth < 5; depth++) {
+        lines.push(error instanceof Error && error.stack ? error.stack : diagnosticText(error))
+        error = error instanceof Error ? error.cause : undefined
+        if (error !== undefined) lines.push("caused by:")
+      }
+      return lines.join("\n")
+    },
     async reportPasskeyUnverified({ method }) {
       deps.usage.signupEvent("login_failed", {
         method: method === "pinned" ? "pinned" : "chooser",
@@ -1717,12 +1930,15 @@ export function createEngine(deps: EngineDeps): Engine {
       stopDropped()
       stopFees()
       stopRegistering()
+      stopOwed()
+      stopRail()
       stopUnregistered()
       stopMoving()
       stopAddRuns()
       stopAddNote()
       opened.get()?.close()
       joined.held?.close()
+      resumed?.close()
       wallet.close()
     },
   }

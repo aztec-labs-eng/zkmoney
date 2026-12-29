@@ -127,7 +127,7 @@ import {
   readKeysOnDone,
 } from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
 import type { AccountHistory } from "@obsidion/wallet-features/flows/backupPasskey/accountHistory"
-import { absent, accountPrefix, homeOf, refuse, stageHome } from "../platform/mobilePlatform"
+import { accountPrefix, homeOf, refuse, stageHome } from "../platform/mobilePlatform"
 import { markWalletOpened } from "../platform/walletStore"
 import { secondKeyMap, type SecondKey } from "../platform/secondKey"
 import { base64UrlToBytes } from "@obsidion/passkey-web"
@@ -200,11 +200,11 @@ import {
   type WithdrawAuth,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import { shareRescanTokens } from "@obsidion/wallet-features/flows/savings/movesSession"
+import { createPreparedTicket } from "@obsidion/wallet-features/flows/onboarding/goldenTicket"
 import {
   investRescanTokens,
   investWithdrawQuotes,
 } from "@obsidion/wallet-features/flows/withdraw/investWithdrawFlow"
-import type { PreparedTicket } from "@obsidion/wallet-features/flows/onboarding/goldenTicket"
 import type {
   PaylinkSession,
   PendingDepositsDevice,
@@ -483,8 +483,7 @@ export function mobilePage(
     /** What a deposit address takes for each intent, as the web's page reads it. */
     depositTokens: depositTokenReads(query, { config: { ...config, ...profile }, chain }),
     tokenServices: pageTokenServices(wallet),
-    // The app redeems no paylink ticket at sign-up.
-    preparedTicket: absent<PreparedTicket>("paylink ticket"),
+    preparedTicket: createPreparedTicket(page.platform.provers.goldenTicket),
     /** Whether the claim server issues paylink tickets, and on what terms. */
     ticketOffer: pageTicketOffer(query, config.accountServiceUrl),
     /** The phone's ticket keys, which a paylink's signup binds its account in. */
@@ -852,7 +851,10 @@ const mobileFront =
       onSighted: () => sighted.set(true),
     }
     const rescan = rescanWithdrawals(rescanDeps)
-    // Claims the link that paid for this account's ticket signup, once the link's window opens.
+    // Claims the link that paid for this account's ticket signup, once the link's window opens. A
+    // voucher claim that burns through the escrow's `claim_with_withdrawal` asks for no passkey;
+    // one the account must sign is refused outside a request the app started, and the claim sheet's
+    // Claim is then its retry.
     const ticket = ticketClaim(
       {
         wallet: core.wallet,

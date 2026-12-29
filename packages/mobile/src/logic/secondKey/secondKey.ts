@@ -71,7 +71,7 @@ export function secondKeyView(
   const passkey = picked ? picked.passkey : signUp?.passkey
   const rated = passkey && { passkey }
   // The ready card waits until the account opened, so only the tag's claim can still fail under it.
-  const open = signUp ? signUp.step === "claiming" : opened
+  const open = signUp ? signUp.step === "claiming" || signUp.step === "proving" : opened
   if (picked?.added && open)
     return { kind: "added", ...rated, ...(picked.backup && { backup: picked.backup }) }
   // The page may post its next step before its answer to the pick, so a picked phone key stays.

@@ -75,7 +75,7 @@ export function signedOutLink({
 
 /** A link's sheet while the page reads the link. */
 export function LinkReading({ title }: { title: string }) {
-  return <Notice icon="link" title={title} busy />
+  return <Notice center icon="link" title={title} busy />
 }
 
 /**

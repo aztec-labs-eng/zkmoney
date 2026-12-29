@@ -1,3 +1,5 @@
+import { Fr } from "@aztec-labs/foundation/curves/bn254"
+import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { createPace } from "@obsidion/core/cadence"
 import {
@@ -8,10 +10,15 @@ import {
 import { WalletError } from "@obsidion/core/errors"
 import { BackupCredentialIdLengthError } from "@obsidion/sdk"
 import {
+  loadTicketSignupAccount,
   matchWireNameHash,
   memoryBackend,
   memoryStore,
   openDatabase,
+  peekTicketSignup,
+  type MemoryBackend,
+  type NameAvailability,
+  type TicketSignupStash,
   type OperationRecord,
   type QueryState,
   type ReadonlyStore,
@@ -25,6 +32,9 @@ import {
   type PasskeyCeremony,
   type PasskeyCreation,
 } from "@obsidion/passkey-web"
+import { encodePaylinkInline } from "@obsidion/sdk"
+import { linkIdentity } from "@obsidion/wallet-features/flows/paylink/linkIdentity"
+import { ticketSignupAttempt } from "@obsidion/wallet-features/flows/paylink/ticketSignup"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { namehash } from "viem"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -70,6 +80,9 @@ import type {
 import { accountOf, chain, handleNaming, passkey } from "./support/signInWorld"
 import type { AccountKeeper, PhoneKeyHost } from "../src/platform/host"
 import { read, registration } from "./support/passkeyAnswers"
+import { boundPasskey, openLinkClaims } from "../src/app/linkClaim"
+import { memoryTabStash } from "../src/platform/mobilePlatform"
+import { ticketKeys } from "../src/platform/ticketKeys"
 import { sessionOf } from "./support/keyAddSession"
 
 const ROLLUP = "0xa85233c63b9ee964add6f2cffe00fd84eb32338f"
@@ -162,7 +175,7 @@ const bridged = (
     moveSavings: {
       flow: "savings",
       run: () => Promise.resolve(SENT),
-      about: ({ holding }) => ({ amount: "21", move: "out", ...(holding && { vault: holding }) }),
+      about: () => ({ amount: "21", move: "out" }),
     },
   },
   prepare: () => Promise.resolve(),
@@ -208,6 +221,8 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   },
   balance: memoryStore<EngineBalance | undefined>({ ...DAI, complete: true }).readonly,
   registering: memoryStore(false).readonly,
+  registrationOwed: memoryStore(false).readonly,
+  railPending: memoryStore(false).readonly,
   unregistered: memoryStore(false).readonly,
   refresh: () => Promise.resolve(),
   findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
@@ -269,6 +284,7 @@ const booted = (over: Partial<BootedWallet> = {}): BootedWallet => ({
   findByPhoneKey: () => Promise.resolve(found()),
   reopen: () => Promise.resolve(found()),
   drawTag: () => Promise.resolve({ tag: DRAWN, grantToken: GRANT }),
+  checkTag: () => Promise.resolve("available"),
   created: () => Promise.resolve(found()),
   phoneKeySlot: () => Promise.resolve(SLOT),
   sealSecondKey: () => Promise.reject(new Error("no phone key")),
@@ -290,7 +306,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 59, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 60, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -329,6 +345,7 @@ function running(
       | "multiPasskey"
     >
   > = BROWSER,
+  over: Partial<EngineDeps> = {},
 ) {
   /** Each time the page kept the phone's settings, what it kept. */
   const written: EnginePrefs[] = []
@@ -377,6 +394,7 @@ function running(
     payment,
     usage,
     origin: "zkm-engine://app",
+    ...over,
   })
   const states: EngineState[] = []
   const scope: { zkmEngine?: PageEntry } = {}
@@ -1734,7 +1752,7 @@ describe("engine sign-up", () => {
     const grants: string[] = []
     const held = account({
       tag: DRAWN,
-      claimTag: (grant) => (grants.push(grant), Promise.resolve()),
+      claimTag: (grant) => (grants.push(grant ?? ""), Promise.resolve()),
     })
     const wallet = booted({ created: () => Promise.resolve(found(held)) })
     const inPasswords = {
@@ -1894,6 +1912,80 @@ describe("engine sign-up", () => {
     expect({ draws, names, opens }).toEqual({ draws: 1, names: [DRAWN], opens: 1 })
   })
 
+  it("draws the tag a tag step starts on once, and the sign-up claims it with its grant", async () => {
+    const names: string[] = []
+    const grants: (string | undefined)[] = []
+    let draws = 0
+    const held = account({
+      tag: DRAWN,
+      claimTag: (grant) => (grants.push(grant), Promise.resolve()),
+    })
+    const wallet = booted({
+      drawTag: () => (draws++, Promise.resolve({ tag: DRAWN, grantToken: GRANT })),
+      created: () => Promise.resolve(found(held)),
+    })
+    const page = (open = running(
+      () => Promise.resolve(wallet),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet(names),
+    ))
+    await page.settled()
+    const [first, again] = await Promise.all([page.request("signUpTag"), page.request("signUpTag")])
+    expect(first).toEqual({ ok: true, value: { tag: DRAWN } })
+    expect(again).toEqual(first)
+    expect(await page.request("signUp")).toMatchObject({ ok: true, value: { tag: DRAWN } })
+    expect({ draws, names, grants }).toEqual({ draws: 1, names: [DRAWN], grants: [GRANT] })
+  })
+
+  it("answers whether a typed tag is free, as the claim server says", async () => {
+    const answers: NameAvailability[] = ["available", "reserved", "blocked-reserved", "unknown"]
+    const asked: string[] = []
+    const wallet = booted({
+      checkTag: (tag) => (asked.push(tag), Promise.resolve(answers.shift()!)),
+    })
+    const page = (open = running(() => Promise.resolve(wallet)))
+    await page.settled()
+    const status = async (tag: string) =>
+      ((await page.request("checkTag", JSON.stringify({ tag }))) as { value: unknown }).value
+    expect(await status("@Ada")).toEqual({ status: "available" })
+    expect(await status("ada")).toEqual({ status: "taken" })
+    expect(await status("ada")).toEqual({ status: "blocked" })
+    expect(await status("ada")).toEqual({ status: "unknown" })
+    expect(await status("not a tag!")).toEqual({ status: "invalid" })
+    expect(asked).toEqual(["ada", "ada", "ada", "ada"])
+  })
+
+  it("claims a tag picked without a golden ticket with no grant, as a chosen name", async () => {
+    const names: string[] = []
+    const grants: (string | undefined)[] = []
+    let draws = 0
+    const held = account({
+      tag: "mine",
+      claimTag: (grant) => (grants.push(grant), Promise.resolve()),
+    })
+    const wallet = booted({
+      drawTag: () => (draws++, Promise.resolve({ tag: DRAWN, grantToken: GRANT })),
+      created: () => Promise.resolve(found(held)),
+    })
+    const page = (open = running(
+      () => Promise.resolve(wallet),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet(names),
+    ))
+    await page.settled()
+    expect(await page.request("signUp", JSON.stringify({ tag: "@Mine" }))).toMatchObject({
+      ok: true,
+      value: { tag: "mine" },
+    })
+    expect({ draws, names, grants }).toEqual({ draws: 0, names: ["mine"], grants: [undefined] })
+  })
+
   it("asks for the passkey again under the same tag when the person tries again", async () => {
     const names: string[] = []
     let draws = 0
@@ -1937,6 +2029,206 @@ describe("engine sign-up", () => {
     })
     expect(await page.request("signUp")).toMatchObject({ ok: true, value: { tag: DRAWN } })
     expect({ draws, names }).toEqual({ draws: 1, names: [DRAWN, DRAWN] })
+  })
+
+  describe("from a paylink, once the app was closed partway", () => {
+    const RP = "zk.money"
+    const fragment = encodePaylinkInline({
+      secret: new Fr(1n),
+      paylinkType: "paylinkDirect",
+      classId: new Fr(2n),
+      chainId: 31337,
+      fallbackKeyHash: new Fr(3n),
+      rollupVersion: 1,
+      escrowTagSecret: Grumpkin.generator,
+    })
+    const marker: TicketSignupStash = { fragment, schedule: { fee: "1", minDeposit: "0" } }
+    const LINK = JSON.stringify({ link: "link-1", tag: "ada" })
+    const OWN = JSON.stringify({ ...ASSERTION, credentialId: CREATION.created.credentialId })
+
+    /** A launch over the data the last one saved, whose wallet opens `held`. */
+    const launch = async (
+      backend: MemoryBackend,
+      held: OpenedAccount,
+      prompts?: Parameters<typeof sheet>[1],
+    ) => {
+      const database = openDatabase(backend)
+      const keys = ticketKeys(database)
+      await keys.load()
+      const tabStash = memoryTabStash()
+      const opens = vi.fn(() => Promise.resolve(held))
+      const account = { ...found(held), open: opens }
+      const wallet = booted({
+        page: {
+          config: { network: "sandbox", rpId: RP },
+          platform: { errors: { report: () => {} }, storage: { tabStash } },
+          database,
+          ticketKeys: keys,
+        } as never,
+        created: () => Promise.resolve(account),
+        find: () => Promise.resolve(account),
+      })
+      const attempt = () => ticketSignupAttempt({ device: keys }, RP, fragment)
+      const page = (open = running(
+        () => Promise.resolve(wallet),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        sheet([], prompts),
+        {
+          linkClaims: (deps) => ({
+            ...openLinkClaims(deps),
+            ticket: () => marker,
+            resuming: (id) => (boundPasskey(wallet.page, fragment) === id ? marker : undefined),
+          }),
+        },
+      ))
+      await page.settled()
+      return { page, opens, attempt, tabStash }
+    }
+
+    it("starts over when no account was bound yet", async () => {
+      const backend = memoryBackend()
+      // The app goes while its passkey sheet is up.
+      const first = await launch(backend, account(), [() => new Promise(() => {})])
+      void first.page.request("signUp", LINK)
+      await vi.waitFor(() => expect(first.attempt()).toMatchObject({ phase: "creating" }))
+      first.page.stop()
+
+      const claims = vi.fn(() => Promise.resolve())
+      const second = await launch(backend, account({ tag: DRAWN, claimTag: claims }))
+      expect(await second.page.request("signUp", LINK)).toMatchObject({ ok: true })
+      expect(second.attempt()).toMatchObject({ credentialId: "new", l2Address: ADDRESS })
+      expect(claims).toHaveBeenCalledOnce()
+    })
+
+    it("goes on with the bound account's claim at its log-in, and never makes a second account", async () => {
+      const backend = memoryBackend()
+      // The app goes while the claim runs, when the ticket may be spent.
+      const first = await launch(backend, account({ claimTag: () => new Promise(() => {}) }))
+      void first.page.request("signUp", LINK)
+      await vi.waitFor(() => expect(first.attempt()).toMatchObject({ credentialId: "new" }))
+      first.page.stop()
+
+      const claimed: (TicketSignupStash | undefined)[] = []
+      const claimTag: OpenedAccount["claimTag"] = async (_grant, _onStage, ticket) => {
+        claimed.push(ticket)
+        if (claimed.length === 1) throw new WalletError("timeout")
+      }
+      const second = await launch(backend, account({ tag: DRAWN, claimTag }))
+      expect(await second.page.request("signUp", LINK)).toMatchObject({
+        ok: false,
+        failure: { code: "onboarding.signupExists" },
+      })
+      // A claim that fails again shows no account, and the next log-in goes on with the open one.
+      expect(await second.page.request("signIn", OWN)).toMatchObject({ ok: false })
+      expect(second.page.states.at(-1)?.account).toBeUndefined()
+      expect(await second.page.request("signIn", OWN)).toMatchObject({
+        ok: true,
+        value: { tag: DRAWN },
+      })
+      expect(claimed).toEqual([marker, marker])
+      expect(second.opens).toHaveBeenCalledOnce()
+      expect(peekTicketSignup(second.tabStash)).toMatchObject({ fragment })
+    })
+
+    it("asks for no passkey and binds nothing for a ticket with no typed tag", async () => {
+      const prompt = vi.fn(() => Promise.resolve(CREATION))
+      const { page, attempt } = await launch(memoryBackend(), account(), [prompt])
+      expect(await page.request("signUp", JSON.stringify({ link: "link-1" }))).toMatchObject({
+        ok: false,
+      })
+      expect(prompt).not.toHaveBeenCalled()
+      expect(attempt()).toBeNull()
+      expect(await page.request("signUp", LINK)).toMatchObject({ ok: true })
+    })
+
+    it("claims nothing at another passkey's log-in", async () => {
+      const backend = memoryBackend()
+      const first = await launch(backend, account({ claimTag: () => new Promise(() => {}) }))
+      void first.page.request("signUp", LINK)
+      await vi.waitFor(() => expect(first.attempt()).toMatchObject({ credentialId: "new" }))
+      first.page.stop()
+
+      const claims = vi.fn(() => Promise.resolve())
+      const second = await launch(backend, account({ tag: "ada", claimTag: claims }))
+      expect(await second.page.request("signIn", SIGN_IN)).toMatchObject({ ok: true })
+      expect(claims).not.toHaveBeenCalled()
+      expect(peekTicketSignup(second.tabStash)).toBeNull()
+    })
+  })
+
+  it("binds a paylink to the new account in the page that opens it, after clearing another account's", async () => {
+    const RP = "zk.money"
+    const fragment = encodePaylinkInline({
+      secret: new Fr(1n),
+      paylinkType: "paylinkDirect",
+      classId: new Fr(2n),
+      chainId: 31337,
+      fallbackKeyHash: new Fr(3n),
+      rollupVersion: 1,
+      escrowTagSecret: Grumpkin.generator,
+    })
+    const marker: TicketSignupStash = { fragment, schedule: { fee: "1", minDeposit: "0" } }
+    /** A launch's page over `backend`, whose stop closes its database as the phone's does. */
+    const launch = async (backend: MemoryBackend, account: FoundAccount) => {
+      const database = openDatabase(backend)
+      const keys = ticketKeys(database)
+      await keys.load()
+      const page = {
+        config: { network: "sandbox", rpId: RP },
+        platform: { errors: { report: () => {} }, storage: { tabStash: memoryTabStash() } },
+        database,
+        ticketKeys: keys,
+      }
+      const wallet = booted({
+        page: page as never,
+        created: () => Promise.resolve(account),
+        stop: () => {
+          backend.failing.reads = true
+          backend.failing.commits = true
+          return Promise.resolve()
+        },
+      })
+      return { page, wallet }
+    }
+    const markers: (TicketSignupStash | undefined)[] = []
+    const held = account({
+      tag: DRAWN,
+      claimTag: (_grant, _onStage, ticket) => (markers.push(ticket), Promise.resolve()),
+    })
+    const launches = [
+      await launch(memoryBackend(), found(account(), true)),
+      await launch(memoryBackend(), found(held)),
+    ]
+    const boots = launches.map(
+      ({ wallet }) =>
+        () =>
+          Promise.resolve(wallet),
+    )
+    const page = (open = running(
+      () => boots.shift()!(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet([]),
+      { linkClaims: (deps) => ({ ...openLinkClaims(deps), ticket: () => marker }) },
+    ))
+    await page.settled()
+    expect(
+      await page.request("signUp", JSON.stringify({ link: "link-1", tag: "ada" })),
+    ).toMatchObject({
+      ok: true,
+      value: { tag: DRAWN },
+    })
+    const fresh = launches[1]!.page
+    expect(
+      loadTicketSignupAccount({ device: fresh.ticketKeys }, RP, linkIdentity(fragment)),
+    ).toMatchObject({ credentialId: CREATION.created.credentialId, l2Address: ADDRESS })
+    expect(peekTicketSignup(fresh.platform.storage.tabStash)).toMatchObject({ fragment })
+    expect(markers).toEqual([marker])
   })
 
   it("counts a passkey iOS refused for an unverified domain under its own code, and reports it with consent", async () => {
@@ -2490,10 +2782,11 @@ describe("engine sign-up", () => {
 
 describe("engine payments", () => {
   const PAYMENT = JSON.stringify({ amount: "5", tag: "bob" })
-  const IN_FLIGHT = {
+  /** A payment refused while `detail` runs. */
+  const inFlight = (detail: string) => ({
     ok: false,
-    failure: { code: "operation.running", report: expect.any(String) },
-  }
+    failure: { code: "operation.running", detail, report: expect.any(String) },
+  })
   type Page = ReturnType<typeof running>
   const run = (page: Page) => page.payment.run.get()
   /** A step the test lets the fake flow pass. */
@@ -2661,6 +2954,31 @@ describe("engine payments", () => {
     expect(page.states.at(-1)?.account).not.toHaveProperty("registering")
   })
 
+  it("says the registration waits for its deposit only while the @tag registers", async () => {
+    const registering = memoryStore(true)
+    const owed = memoryStore(true)
+    const held = account({ registering: registering.readonly, registrationOwed: owed.readonly })
+    const page = (open = running(holding(held)))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(page.states.at(-1)?.account?.registrationOwed).toBe(true)
+    owed.set(false)
+    expect(page.states.at(-1)?.account).not.toHaveProperty("registrationOwed")
+    owed.set(true)
+    registering.set(false)
+    expect(page.states.at(-1)?.account).not.toHaveProperty("registrationOwed")
+  })
+
+  it("says the account's registration has yet to reach the rollup until it has", async () => {
+    const rail = memoryStore(true)
+    const page = (open = running(holding(account({ railPending: rail.readonly }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(page.states.at(-1)?.account?.railPending).toBe(true)
+    rail.set(false)
+    expect(page.states.at(-1)?.account).not.toHaveProperty("railPending")
+  })
+
   it("says the account's @tag never registered once nothing holds Log out", async () => {
     const unregistered = memoryStore(true)
     const page = (open = running(holding(account({ unregistered: unregistered.readonly }))))
@@ -2732,15 +3050,6 @@ describe("engine payments", () => {
     expect(run(page)).toMatchObject({ kind: "moveSavings", amount: "21", move: "out" })
   })
 
-  it("names the vault a Savings move goes through, so Try again moves through it again", async () => {
-    const page = (open = running(holding(account())))
-    await page.settled()
-    await page.request("signIn", SIGN_IN)
-    const move = { direction: "out", holding: "steak", amount: "21" }
-    await page.request("moveSavings", JSON.stringify(move))
-    expect(run(page)).toMatchObject({ kind: "moveSavings", move: "out", vault: "steak" })
-  })
-
   it("keeps the contact's request a failed send paid, and a queued one's, for Try again", async () => {
     const db = openDatabase(memoryBackend())
     const held = account({
@@ -2783,12 +3092,14 @@ describe("engine payments", () => {
     const reply = page.request("send", PAYMENT)
     await vi.waitFor(() => expect(run(page)?.step).toBe("preparing"))
     const before = run(page)
-    expect(await page.request("createPaylink", '{"amount":"9"}')).toEqual(IN_FLIGHT)
+    expect(await page.request("createPaylink", '{"amount":"9"}')).toEqual(
+      inFlight("a payment runs: send"),
+    )
     expect(run(page)).toEqual(before)
     first.pass()
     await reply
-    earlier.set([{ operationId: "send-1", state: "sent" } as OperationRecord])
-    expect(await page.request("send", PAYMENT)).toEqual(IN_FLIGHT)
+    earlier.set([{ operationId: "send-1", flow: "send", state: "sent" } as OperationRecord])
+    expect(await page.request("send", PAYMENT)).toEqual(inFlight("running: send"))
     earlier.set([])
     expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
   })

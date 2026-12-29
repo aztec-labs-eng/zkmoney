@@ -228,6 +228,9 @@ export function PaySheet({
   const [last, setLast] = useState<EnginePayment>()
   // A payment confirmed now goes after the last one, out of what that one leaves.
   const balance = spendable(account.balance, payment)
+  // Until the account's registration reaches the rollup, no rail pays a payment's fee, so it would
+  // fail.
+  const registering = !!account.registering || !!account.railPending
   const toTag = to.kind === "tag"
   const address = to.kind === "address" ? to.address : undefined
   const tag: TagCheck = toTag ? { status: "payable", tag: to.tag, typed: to.tag } : IDLE
@@ -388,7 +391,7 @@ export function PaySheet({
     setAsking(false)
     setAmount(next.amount)
     setNote(next.note)
-    draftSend(engine, to, next, account.balance)
+    if (!registering) draftSend(engine, to, next, account.balance)
   }
   // What leaves the balance: the amount, and any gas share on top of it.
   const figure = shownAmount(withGas(amount, gas))
@@ -433,7 +436,7 @@ export function PaySheet({
   }
   // The page takes no payment until the last one has landed, so the store asks for this one then.
   const onConfirm = () => {
-    if (!request) return
+    if (!request || registering) return
     // The share the person confirmed, or none, stays should the question come back to a new quote.
     if (onQuestion) setPickedGas(gas)
     onConfirmed?.()
@@ -610,6 +613,12 @@ export function PaySheet({
   /** What went wrong with the last confirm, on the step it was confirmed from. */
   const alerts = (
     <>
+      {registering && (
+        <NoteLine
+          icon="clock"
+          label={account.tag ? fill(copy.registering, { tag: account.tag }) : copy.registeringNoTag}
+        />
+      )}
       {held && (
         <Callout
           tone="bad"
@@ -638,7 +647,7 @@ export function PaySheet({
     />
   )
   const send = fill(copy.tag.submitAmount, { amount: figure })
-  const ready = !!request && (!address || !speed.loading) && (!priced || !!arrival)
+  const ready = !!request && !registering && (!address || !speed.loading) && (!priced || !!arrival)
   if (onQuestion) {
     const limit = over
       ? hidden

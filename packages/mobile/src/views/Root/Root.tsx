@@ -5,6 +5,7 @@ import type {
   EngineFailure,
   EngineInvestLine,
   EngineProtection,
+  LinkSplit,
   PasskeyAssertion,
 } from "@obsidion/mobile-engine/protocol"
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react"
@@ -52,7 +53,13 @@ import { withRemembered } from "../../logic/protection/protection"
 import { followProtection } from "../../logic/protection/protectionReads"
 import type { ShowingWork } from "../../logic/payment/showingWork"
 import type { ActivityFilter } from "../../logic/activity/activity"
-import { funded, noMoneyYet, signedUpAccount, testNetworkName } from "../../logic/receive/receive"
+import {
+  funded,
+  noMoneyYet,
+  registrationHeld,
+  signedUpAccount,
+  testNetworkName,
+} from "../../logic/receive/receive"
 import { investGone } from "../../logic/invest/invest"
 import type { MoveDirection } from "../../logic/savings/savingsMove"
 import { screenFor } from "../../logic/screen/screen"
@@ -80,6 +87,8 @@ import {
   OFFERED,
   reach,
   trying,
+  type LinkReview,
+  type LinkSignUpOffer,
   type SignUp,
 } from "../../logic/signUp/signUp"
 import { secondKeyOffer, secondKeyView, type PickedKey } from "../../logic/secondKey/secondKey"
@@ -138,6 +147,7 @@ import { SettingsScreen, type CheckPace } from "../SettingsScreen/SettingsScreen
 import { AccountProtectionScreen } from "../AccountProtectionScreen/AccountProtectionScreen"
 import { KeyAddSheet } from "../KeyAddSheet/KeyAddSheet"
 import { SetupCard, TagReadyCard } from "../SetupCard/SetupCard"
+import { RegisteringScreen } from "../RegisteringScreen/RegisteringScreen"
 import { SavingsMoveSheet } from "../SavingsMoveSheet/SavingsMoveSheet"
 import { InvestWithdrawSheet, type InvestOpening } from "../InvestWithdrawSheet/InvestWithdrawSheet"
 import { InvestAssetScreen } from "../InvestAssetScreen/InvestAssetScreen"
@@ -151,6 +161,7 @@ import { VaultDetailsSheet } from "../VaultDetailsSheet/VaultDetailsSheet"
 import { WayInNotice } from "../WayInNotice/WayInNotice"
 import { SecondKeySheet } from "../SecondKeySheet/SecondKeySheet"
 import { WayInSheet } from "../WayInSheet/WayInSheet"
+import { LinkSignUpSheet } from "../LinkSignUpSheet/LinkSignUpSheet"
 import { alertAddRuns, WelcomeScreen } from "../WelcomeScreen/WelcomeScreen"
 
 interface Props {
@@ -230,6 +241,24 @@ type PageSheet =
     }
   | { kind: "keyAdd"; key?: AddedKey }
 
+/** The sheets that pay or receive, which go to Wallet's steps while the account's @tag registers. */
+const HELD_SHEETS: ReadonlySet<PageSheet["kind"]> = new Set([
+  "send",
+  "receive",
+  "ask",
+  "pay",
+  "move",
+])
+/** The pages that pay or receive, which go to Wallet's steps while the account's @tag registers. */
+const HELD_PAGES: ReadonlySet<Tab> = new Set([
+  "send",
+  "request",
+  "addFunds",
+  "deposit",
+  "ask",
+  "withdraw",
+])
+
 /**
  * Starts the wallet page and shows the screen its state calls for. A phone nobody is signed in on
  * opens on the welcome, which holds until the passkey or Face ID answers: a launch that remembers an
@@ -286,6 +315,8 @@ export function Root({
   const [signOut, setSignOut] = useState(SIGNED_IN)
   /** The sign-up, from Create an account until its account opens or the person leaves it. */
   const [signUp, setSignUp] = useState<SignUp>()
+  /** Step three of the sign-up a paylink paid for, while its sheet claims the paylink. */
+  const [review, setReview] = useState<LinkReview>()
   /** The second key the sign-up's person picked, being added, then its ready card until Done. */
   const [pickedKey, setPickedKey] = useState<PickedKey>()
   /** Why the sign-up's last second key didn't go on, until the next pick. */
@@ -314,7 +345,8 @@ export function Root({
     sheetAfter<PageSheet>,
     NO_PAGE_SHEET,
   )
-  const openSheet = (next: PageSheet) => changeSheet({ open: next })
+  const openSheet = (next: PageSheet) =>
+    held && HELD_SHEETS.has(next.kind) ? open("wallet") : changeSheet({ open: next })
   /** Closes `sheet`, unless a sheet opened since has replaced it. */
   const closeSheet = (sheet?: PageSheet) => sheet && changeSheet({ close: sheet })
   const openDetail = (item: ActivityItem) => openSheet({ kind: "detail", item })
@@ -381,8 +413,14 @@ export function Root({
   const signedUp = signedUpAccount(newAccount, state?.account, !!signUp?.busy)
   if (signedUp !== newAccount) setNewAccount(signedUp)
   const noMoney = noMoneyYet(state?.account, signedUp !== undefined)
-  if (state?.account && noMoney && setupFor !== state.account.tag) setSetupFor(state.account.tag)
-  const tagReady = !!setupFor && state?.account?.tag === setupFor && funded(state.account)
+  /**
+   * The @tag registers on money the account has: until it has, Wallet shows its steps, and every
+   * way to pay or receive goes there, as the web's activation holds Home.
+   */
+  const held = registrationHeld(state?.account) ? state?.account?.tag : undefined
+  if (state?.account && (noMoney || held) && setupFor !== state.account.tag)
+    setSetupFor(state.account.tag)
+  const tagReady = !!setupFor && state?.account?.tag === setupFor && funded(state.account) && !held
   const reached = signUp && reach(signUp, state?.signUp?.step)
   if (reached !== signUp) setSignUp(reached)
   const hidden = !!state?.prefs?.hideBalances
@@ -596,7 +634,7 @@ export function Root({
    * first deposit, which registers the tag, and so does Receive. A try that failed goes on from
    * where it stopped.
    */
-  const onSignUp = async () => {
+  const onSignUp = async (tag?: string, picked?: boolean) => {
     const from = signUp ?? OFFERED
     if (from.busy || route?.kind !== "prompt" || signOut.deleting) return
     if (signIn.busy || keptTurn === "opening" || heldByAdd()) return
@@ -606,14 +644,15 @@ export function Root({
     setMissed(undefined)
     setSignIn(IDLE)
     toAccounts()
-    setSignUp(trying(from))
+    setSignUp({ ...trying(from), tag, picked })
     // The sign-up funnel starts at the first Create an account, which the page hears before it.
     if (!signUp) await engine.request("signUpOffered", null)
     setKeyFailure(undefined)
     // Once the passkey is saved, the phone offers the second keys it can add beside it.
+    const offer = secondKeyOffer(engine.phoneKeyAvailable(), backupPlaces)
     const reply = await engine.requestCreating(
       "signUp",
-      secondKeyOffer(engine.phoneKeyAvailable(), backupPlaces),
+      from.link ? { ...offer, link: from.link, ...(picked && { tag }) } : offer,
     )
     if (!reply.ok) {
       setSignUp((current) => current && afterSignUp(current, reply.failure))
@@ -621,6 +660,18 @@ export function Root({
       setPickedKey(undefined)
       return
     }
+    // The paylink pays by its ticket, the drawn tag's price when the person kept that tag, or a
+    // chosen name's price for the tag they picked.
+    const split =
+      from.linkOffer === "ticket" || !picked
+        ? from.split
+        : from.linkOffer === "paid"
+        ? from.chosenSplit
+        : undefined
+    // The account's own claim pays a link that pays for the account to it, and the review follows
+    // it. One with no voucher waits for the @tag.
+    if (from.link && reply.value.tag && from.linkOffer !== "none")
+      setReview({ id: from.link, tag: reply.value.tag, ...(split && { split }) })
     setSignUp(undefined)
     setSignOut(SIGNED_IN)
   }
@@ -797,7 +848,9 @@ export function Root({
     if (investWithdrawing) changeSheet({ close: investWithdrawing })
   }, [investWithdrawing])
   /** Opens a tab's own page, or a page over the open tab's. Activity opens on `filter`. */
-  const open = (next: Tab, filter: ActivityFilter = "All") => {
+  const open = (asked: Tab, filter: ActivityFilter = "All") => {
+    // While the @tag registers, a way to pay or receive goes to Wallet's steps, as the web's Home.
+    const next = held && HELD_PAGES.has(asked) ? "wallet" : asked
     if (isBarTab(next)) setBar(next)
     setTab(next)
     setOver(undefined)
@@ -1052,6 +1105,7 @@ export function Root({
   }
   const pay = (to: PayTo) => {
     if (!account) return
+    if (held) return open("wallet")
     sends.clear()
     openSheet({ kind: "pay", to, account })
     // A sheet that opens with its amount can be confirmed at once, so its send prepares now.
@@ -1135,14 +1189,30 @@ export function Root({
   // A sign-in that asks for a tag needs the way in's sheet, which a link's sheet waits under.
   const linkSheet = claiming &&
     !claiming.carried &&
+    !signUp?.link &&
+    (!held || review?.id === claiming.id) &&
     state?.signIn?.step !== "needsTag" && {
       engine,
       link: claiming,
       remembered: last?.tag,
+      ...(last && { rememberedKey: last.credentialId }),
       signingIn: !!state?.signIn,
+      ...(signIn.failure && { logInFailure: signIn.failure }),
       choices: choicesFor(choosing, last?.tag),
       onLogIn: () => onLogIn(last),
       onChoose,
+      onSignUp: (linkOffer: LinkSignUpOffer, split?: LinkSplit, chosenSplit?: LinkSplit) => {
+        // The passkeys Log in listed would take the sign-up sheet's place.
+        setChoosing(undefined)
+        setSignUp({
+          ...OFFERED,
+          link: claiming.id,
+          linkOffer,
+          ...(split && { split }),
+          ...(chosenSplit && { chosenSplit }),
+        })
+      },
+      ...(review && { review }),
       onClose: () => {
         setChoosing(undefined)
         links.close(claiming.id)
@@ -1238,6 +1308,7 @@ export function Root({
         outcome={sendOutcome.outcome}
         failure={sendOutcome.failure}
         reports={engine.reports}
+        engine={engine}
         onRetry={sendRetry && leavingOutcome(() => retry(sendRetry))}
         onClose={leavingOutcome(() => closeSheet(pageSheet))}
       />
@@ -1329,6 +1400,14 @@ export function Root({
           open("withdraw")
         }}
         onClose={() => closeSheet(pageSheet)}
+      />
+    ) : !account && signUp?.link ? (
+      <LinkSignUpSheet
+        engine={engine}
+        signUp={signUp}
+        canAsk={route?.kind === "prompt"}
+        onContinue={(tag, picked) => void onSignUp(tag, picked)}
+        onClose={closable(signUp) ? () => setSignUp(undefined) : undefined}
       />
     ) : !account && page.sheet ? (
       <WayInSheet
@@ -1546,7 +1625,10 @@ export function Root({
             )
           ) : (
             <>
-              {holds === "accounts" && (
+              {held && (holds === "accounts" || holds === "savings") && (
+                <RegisteringScreen tag={held} />
+              )}
+              {holds === "accounts" && !held && (
                 <AccountsScreen
                   account={account}
                   hidden={hidden}
@@ -1592,6 +1674,7 @@ export function Root({
                   account={account}
                   hidden={hidden}
                   onHide={onHide}
+                  hold={held ? <RegisteringScreen tag={held} /> : undefined}
                   notice={
                     <>
                       {logOutNoticeOn("wallet")}
@@ -1618,7 +1701,7 @@ export function Root({
                   pager={pager}
                 />
               )}
-              {holds === "savings" && (
+              {holds === "savings" && !held && (
                 <SavingsScreen
                   savings={account?.savings}
                   activity={account?.activity}

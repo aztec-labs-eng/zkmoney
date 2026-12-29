@@ -15,6 +15,11 @@ export interface ReportRequests {
    */
   reportPageLoss: { params: { losses: number }; result: boolean }
   /**
+   * The failure whose `report` id is `failure` as text a development build copies: each error's
+   * name, message and stack, down its causes. Sends nothing.
+   */
+  failureTrace: { params: { failure: string }; result: string }
+  /**
    * Sends a screen of the app that crashed to zk.money's error reports, under `title`, the words
    * the app showed, with the error's `name` and `message`. The tap is the consent, as for
    * `sendReport`. Replies whether the reports took it.

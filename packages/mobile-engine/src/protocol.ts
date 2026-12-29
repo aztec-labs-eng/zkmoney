@@ -171,8 +171,13 @@ export type * from "./protocol/withdraw"
  * withdrawal's `invest` names the asset it takes from Investments.
  * Version 59 says when the phone key logged in, `byPhoneKey`, on `accountProtection`'s reply and
  * on a kept account.
+ * Version 60 is the paylink sign-up's test build (#5284): `linkClaim`'s `signUp`, with its
+ * `ticket`, `paid`, `none` and `resume` offers, `split`, `chosenSplit` and `why`; the `signUp` request's `link`
+ * and `tag`, its `proving` step, `signUpTag` and `checkTag`; `failureTrace`, a held failure's stack;
+ * the account's `registrationOwed` and `railPending`; and `LinkClaimRun.auto`, the account's own
+ * claim of a sign-up's link, a claimed run's `received`, and `LinkClaim.registering`.
  */
-export type ProtocolVersion = 59
+export type ProtocolVersion = 60
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -218,6 +223,18 @@ export interface EngineAccount extends SignedInAccount {
    * passkey can't log back in to the account on a phone without its data. Absent once it has.
    */
   registering?: true
+  /**
+   * The @tag's registration still waits for its deposit, which Add money takes at the
+   * registration's address. Set only while `registering` is, and absent once a deposit or a
+   * paylink's payment is on its way.
+   */
+  registrationOwed?: true
+  /**
+   * The account's registration has yet to reach the rollup, so no rail pays a payment's fee and a
+   * payment would fail: payments wait, as the web's route gate holds them. It can outlast
+   * `registering`, while the claimed @tag reaches the rollup. Absent while unread, and once it has.
+   */
+  railPending?: true
   /**
    * The account's @tag never registered, and nothing holds Log out any more: its registration
    * stopped after its retries or 48 hours, or failed. Logging out loses the account. Absent while

@@ -33,6 +33,8 @@ export const copy = {
     to: "zk.money closed before your {amount} to {tag} went out.",
     link: "zk.money closed before your {amount} paylink was created.",
   },
+  /** A payment from a new account whose @tag hasn't reached the network, which no fee rail pays yet. */
+  unregisteredBody: "Your @tag isn't registered yet. Add money to register it, then try again.",
   tryAgain: "Try again",
   /** Opens Activity, under a move that may have gone through. */
   checkActivity: "Check Activity",

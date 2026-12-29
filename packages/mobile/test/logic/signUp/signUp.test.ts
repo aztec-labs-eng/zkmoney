@@ -5,6 +5,7 @@ import {
   closable,
   OFFERED,
   reach,
+  tagLocked,
   troubleOf,
   trying,
 } from "../../../src/logic/signUp/signUp.ts"
@@ -34,6 +35,36 @@ test("a closed passkey sheet says so, and the next try clears it", () => {
   assert.deepEqual(troubleOf(closed), { kind: "closed" })
   assert.deepEqual(trying(closed), { busy: true, reached: "creating" })
   assert.equal(troubleOf(trying(closed)), undefined)
+})
+
+test("a paylink's sign-up keeps its paylink, its typed @tag and whether it pays, over every try", () => {
+  const fromLink = {
+    ...OFFERED,
+    link: "l1",
+    tag: "ann",
+    picked: true,
+    linkOffer: "ticket" as const,
+  }
+  const failed = afterSignUp(reach(trying(fromLink), "drawing"), DOWN)
+  assert.deepEqual(trying(failed), {
+    busy: true,
+    reached: "drawing",
+    link: "l1",
+    tag: "ann",
+    picked: true,
+    linkOffer: "ticket",
+  })
+})
+
+test("the @tag stays open to change until the passkey exists for it", () => {
+  assert.equal(tagLocked(OFFERED), false)
+  assert.equal(tagLocked(trying(OFFERED)), true)
+  assert.equal(
+    tagLocked(afterSignUp(reach(trying(OFFERED), "creating"), { code: "aborted" })),
+    false,
+  )
+  for (const step of ["choosing", "opening"] as const)
+    assert.equal(tagLocked(afterSignUp(reach(trying(OFFERED), step), DOWN)), true, step)
 })
 
 test("a failure before the passkey exists says the account wasn't created", () => {
@@ -75,4 +106,15 @@ test("the sheet closes until the page opens the account, and stays up from then 
   const claiming = afterSignUp(reach(trying(OFFERED), "claiming"), DOWN)
   assert.equal(closable(claiming), false)
   assert.equal(closable(afterSignUp(trying(claiming), DOWN)), false)
+  assert.equal(closable(afterSignUp(reach(trying(OFFERED), "proving"), DOWN)), false)
+})
+
+test("a sign-up from a paylink keeps its link over every try, and its proof follows the account", () => {
+  const fromLink = { ...OFFERED, link: "l1" }
+  const proving = reach(trying(fromLink), "proving")
+  assert.equal(proving.link, "l1")
+  assert.equal(reach(proving, "opening"), proving)
+  const failed = afterSignUp(proving, DOWN)
+  assert.equal(failed.link, "l1")
+  assert.deepEqual(troubleOf(failed), { kind: "saved", failure: DOWN })
 })

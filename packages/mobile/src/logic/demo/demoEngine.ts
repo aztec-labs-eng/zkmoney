@@ -338,6 +338,8 @@ export function createDemoEngineClient(
     createPasskey: async () => refused(),
     createPasskeyFromRecord: async () => refused(),
     signUp: async () => refused(),
+    signUpTag: async () => refused(),
+    checkTag: async () => refused(),
     signUpAction: async () => refused(),
     signUpOffered: async () => null,
     async findTag({ tag: typed }) {
@@ -665,6 +667,7 @@ export function createDemoEngineClient(
     // web wallet's demo mode has it.
     sendReport: async () => true,
     reportPageLoss: async () => true,
+    failureTrace: async () => "",
     reportPasskeyUnverified: async () => true,
     reportCrash: async () => true,
     // The demo's wallet never fails to boot.

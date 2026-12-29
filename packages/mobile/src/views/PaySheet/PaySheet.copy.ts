@@ -71,6 +71,9 @@ export const copy = {
       body: "This withdrawal will arrive without ETH for gas.",
     },
   },
+  /** Proposed. Under the amount while the account's @tag registers, and the button stays off. */
+  registering: "Your @{tag} is still registering. You can send once it's registered.",
+  registeringNoTag: "Your account is still registering. You can send once it's registered.",
   link: {
     title: "Send a paylink",
     subtitle: "Anyone with the link can claim it, no address needed.",

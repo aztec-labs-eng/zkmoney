@@ -219,8 +219,10 @@ function Tile({
   onOpen,
   onOpenActivity,
 }: TileProps) {
-  const words = notice && wordsOf(notice, l1Wallets)
-  if (!notice || !words) return null
+  const said = notice && wordsOf(notice, l1Wallets)
+  if (!notice || !said) return null
+  const words =
+    failure?.code === "registration.pending" ? { ...said, body: copy.unregisteredBody } : said
   switch (notice.kind) {
     case "running":
       return (

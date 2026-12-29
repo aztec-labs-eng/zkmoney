@@ -1,6 +1,15 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
-import { Linking, Platform } from "react-native"
-import { Callout, Text, type CalloutAction, type IconName } from "@obsidion/mobile-ds"
+import { useEffect } from "react"
+import { Linking, Platform, StyleSheet, View } from "react-native"
+import {
+  Callout,
+  space,
+  Text,
+  TextButton,
+  type CalloutAction,
+  type IconName,
+} from "@obsidion/mobile-ds"
+import type { EngineClient } from "../../logic/engineClient/engineClient"
 import {
   debugText,
   failureTile,
@@ -10,8 +19,9 @@ import {
 } from "../../logic/failure/failure"
 import { fill, sentences } from "../../logic/fill/fill"
 import type { Reports } from "../../logic/report/report"
+import { useCopy } from "../../hooks/useCopy"
 import { ReportNote, useReport } from "../ReportAction/ReportAction"
-import { copy, openSettings, tryAgain } from "./FailureMessage.copy"
+import { copy, debugCopy, openSettings, tryAgain } from "./FailureMessage.copy"
 
 /** The glyph of a failure whose tone's own does not say enough, by code. */
 const GLYPHS: Readonly<Record<string, IconName>> = {
@@ -82,11 +92,51 @@ export function FailureMessage({
   )
 }
 
-/** A failure's code and debug text, which only a development build shows. */
+/**
+ * The debug line under a failure, and Copy details, which copies it with the page's
+ * trace of the failure while the page still holds it.
+ */
+export function DebugTrace({
+  failure,
+  engine,
+}: {
+  failure: EngineFailure
+  engine: Pick<EngineClient, "request">
+}) {
+  const { copied, copyText } = useCopy()
+  const text = debugText(failure)
+  const traced = async () => {
+    const reply = failure.report
+      ? await engine.request("failureTrace", { failure: failure.report })
+      : undefined
+    return reply?.ok ? `${text}\n\n${reply.value}` : text
+  }
+  // Metro's terminal and the log box get the trace as the failure shows.
+  useEffect(() => {
+    if (__DEV__) void traced().then((trace) => console.warn(`[failure] ${trace}`))
+  }, [failure.report, text])
+  if (!__DEV__) return null
+  const copyTrace = async () => void copyText("trace", await traced())
+  return (
+    <View style={styles.trace}>
+      <Text variant="caption" tone="muted" selectable>
+        {text}
+      </Text>
+      <TextButton
+        label={copied === "trace" ? debugCopy.copied : debugCopy.copyDetails}
+        onPress={() => void copyTrace()}
+      />
+    </View>
+  )
+}
+
+/** A failure's code and debug text. */
 export function Debug({ text }: { text: string }) {
   return __DEV__ ? (
-    <Text variant="caption" tone="muted">
+    <Text variant="caption" tone="muted" selectable>
       {text}
     </Text>
   ) : null
 }
+
+const styles = StyleSheet.create({ trace: { alignItems: "flex-start", gap: space[4] } })

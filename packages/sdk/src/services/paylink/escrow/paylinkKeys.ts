@@ -337,6 +337,18 @@ export async function registerPaylinkContractWithKeys(args: {
   return completeAddress
 }
 
+/**
+ * Whether `address` is a paylink escrow whose keys `registerPaylinkContractWithKeys` gave the PXE.
+ * The PXE lists such an escrow among its registered accounts, though it is no account.
+ */
+export function isPaylinkKeyAccount(
+  wallet: Pick<ObsidionWallet, "pxe">,
+  address: AztecAddress,
+): boolean {
+  const { keyStore } = wallet.pxe as unknown as { keyStore?: PatchedKeyStore }
+  return !!keyStore && findByAddress(keyStore, address) !== undefined
+}
+
 async function buildPaylinkKeySet(
   completeAddress: CompleteAddress,
   keyMaterial: PaylinkKeyMaterial,
