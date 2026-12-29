@@ -9,7 +9,7 @@ import {
 } from "@obsidion/passkey-web"
 import type { PasskeyByTagLookup } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
 import type { EngineProtection, PasskeyAssertion, ProtectionKey, SignUpPasskey } from "../protocol"
-import { accountPhoneKey, type AccountPhone } from "./phoneKey"
+import { accountPhoneKey, listed, type AccountPhone } from "./phoneKey"
 
 /** The first bytes of every phone key's credential id, `zkpk`, which name it on the account. */
 const PHONE_KEY_MARK = [0x7a, 0x6b, 0x70, 0x6b]
@@ -54,6 +54,7 @@ export interface ProtectionSources {
   pubkeyHex: string
   backup?: true
   passkey?: SignUpPasskey
+  byPhoneKey?: true
   /** The account's phone key on this phone. */
   phoneKey?: AccountPhone
   /** The account's keys on L1, under its @tag. */
@@ -65,20 +66,27 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 /**
  * The account's protection. When a backup signed in, the other key is the account's first passkey.
  * Otherwise this phone's phone key says whether it is the other key, and the chain's record of the
- * other key says whether another phone made it.
+ * other key says whether another phone made it. A phone key that logged in is the other key
+ * whatever else the account lists.
  */
 export async function protectionOf(sources: ProtectionSources): Promise<EngineProtection> {
-  const { passkey, backup } = sources
-  const shown: EngineProtection = { ...(passkey && { passkey }), ...(backup && { backup }) }
+  const { passkey, backup, byPhoneKey } = sources
+  const shown: EngineProtection = {
+    ...(passkey && { passkey }),
+    ...(backup && { backup }),
+    ...(byPhoneKey && { byPhoneKey }),
+  }
   const other = sources.passkeys.find((key) => !same(key, sources.pubkeyHex))
   if (!other) return shown
-  return { ...shown, second: backup ? "passkey" : await secondKey(sources, other) }
+  if (backup && !byPhoneKey) return { ...shown, second: "passkey" }
+  return { ...shown, second: await secondKey(sources, other) }
 }
 
+/** This phone's phone key when it is `other` or logged in, else what the chain says `other` is. */
 async function secondKey(sources: ProtectionSources, other: string): Promise<ProtectionKey> {
-  const { phoneKey } = sources
-  const phone = phoneKey && (await accountPhoneKey(phoneKey.host, phoneKey.slot, sources.passkeys))
-  if (phone?.pubkey && same(phone.pubkey, other))
+  const { phoneKey, passkeys, byPhoneKey } = sources
+  const phone = phoneKey && (await accountPhoneKey(phoneKey.host, phoneKey.slot, passkeys))
+  if (phone && listed(byPhoneKey ? passkeys : [other], phone.pubkey))
     return phone.state === "invalidated" ? "stopped" : "phoneKey"
   const read = await bestEffort("unknown", sources.byTag())
   const key =

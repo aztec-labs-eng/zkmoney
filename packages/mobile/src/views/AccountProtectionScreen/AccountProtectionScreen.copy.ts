@@ -29,19 +29,19 @@ export const copy = {
     backupPasskey: "Works on any device. About 40 min and a network fee.",
     note: "Either one makes your protection Excellent. Adding a key now moves your account to a new address.",
   },
-  /** The card's sentences the web's don't cover, by phone. */
+  /** The card's own sentences, by phone. */
   card: (phone: Phone): ProtectionCopy => ({
     poorPhone: secondKey.poorPhone,
-    ready: secondKey.ready.sentence,
+    twoKeys: secondKey.ready.sentence,
     passkeyOnly:
       phone === "biometrics"
         ? // Not in the table: P4.5's sentence, for Android.
           "Your account has 2 keys. On this phone, only your sign-up passkey works."
         : "Your account has 2 keys. On this iPhone, only your sign-up passkey works.",
   }),
-  /** The name of the passkey that signed in on this phone. */
+  /** The name of the passkey the phone remembers the account by. */
   passkey: (backup: boolean) => (backup ? backupPasskey : secondKey.ready.passkey),
-  /** The second key's name. Beside a backup that signed in, the passkey is the account's first. */
+  /** The second key's name. Beside a remembered backup, the passkey is the account's first. */
   keyName: (key: ProtectionKey, backup: boolean): string => {
     switch (key) {
       case "passkey":
@@ -53,10 +53,8 @@ export const copy = {
         return secondKey.ready.phoneKey
     }
   },
-  // ZKT-1226's 2.1: the badge on the passkey that logged in on this phone, and on this phone's
-  // phone key, which approves payments here.
+  // ZKT-1226's 2.1: the badge on the key that logged in on this phone.
   loggedIn: "Logged in",
-  approvesPayments: "Approves payments",
   /** Where the account's passkey lives, under its name. */
   passkeyPlace: {
     ...secondKey.passkeyPlace,

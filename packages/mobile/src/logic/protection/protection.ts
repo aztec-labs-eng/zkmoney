@@ -4,7 +4,8 @@ import type {
   ProtectionLevel,
 } from "@obsidion/wallet-features/identity/protectionLevel"
 import type { protectionSentence } from "@obsidion/wallet-features/identity/protectionSentence"
-import { readySentence, type ReadyCopy } from "../secondKey/secondKey.ts"
+import type { RememberedAccount } from "../engineClient/engineClient.ts"
+import { accountPasskeys, passkeyHome } from "../signIn/signIn.ts"
 
 /** The web's rating of an account's keys: its level, and the sentence for that level. */
 export interface Rating {
@@ -12,12 +13,12 @@ export interface Rating {
   sentence: typeof protectionSentence
 }
 
-/** The app's own sentences for the protection card, where the web's don't fit a phone. */
+/** The app's own sentences for the protection card, in place of the web's. */
 export interface ProtectionCopy {
   /** Poor, for a passkey on this phone alone: the web's says computer. */
   poorPhone: string
-  /** Excellent with this phone's phone key, by where the passkey lives. */
-  ready: ReadyCopy
+  /** Excellent with two keys, unless the second is another phone's phone key. */
+  twoKeys: string
   /** Excellent while only the passkey works here: the phone key is another phone's. */
   passkeyOnly: string
 }
@@ -39,35 +40,55 @@ export const levelOf = ({ passkey, second }: EngineProtection, rating: Pick<Rati
   rating.level({ passkeys: signing(second), deviceBound: passkey?.deviceBound })
 
 /**
+ * `protection` with what the phone remembers of where the account's passkey lives, as Log in's list
+ * shows it: a log-in's answer names no manager, and a phone key's log-in rates no passkey at all.
+ * `onSecurityKey` names the passkeys the phone has seen on a key.
+ */
+export function withRemembered(
+  protection: EngineProtection,
+  account: Pick<RememberedAccount, "credentialId" | "passkeys"> | undefined,
+  onSecurityKey: readonly string[],
+): EngineProtection {
+  if (!account) return protection
+  const [last] = accountPasskeys(account)
+  const { securityKey = false, ...named } = passkeyHome(last, onSecurityKey)
+  const passkey = protection.passkey ?? { securityKey, deviceBound: securityKey }
+  return { ...protection, passkey: { ...named, ...passkey } }
+}
+
+/**
  * Which of the account's two passkeys logged in on this phone: its first, made at sign-up, or a
  * backup it added. None while the account has one passkey, beside a phone key or alone, since
- * there is nothing to tell apart.
+ * there is nothing to tell apart, and none when the phone key logged in.
  */
-export const loggedInWith = ({ backup, second }: EngineProtection) =>
-  second === "passkey" ? (backup ? "backup" : "signUp") : undefined
+export const loggedInWith = ({ backup, second, byPhoneKey }: EngineProtection) =>
+  second === "passkey" && !byPhoneKey ? (backup ? "backup" : "signUp") : undefined
 
-/** One of the keys Account protection lists: the passkey that signed in on this phone, or the other. */
+/**
+ * One of the keys Account protection lists: the passkey the phone remembers the account by, or the
+ * other.
+ */
 export interface ListedKey {
-  key: "signedIn" | ProtectionKey
-  badge?: "loggedIn" | "approvesPayments"
+  key: "remembered" | ProtectionKey
+  /** It logged in on this phone, on an account with two keys. */
+  loggedIn: boolean
 }
 
 /**
- * The account's keys in one order, whichever passkey logged in: the first passkey, the backup, then
- * the phone key. With two keys, a badge marks the passkey that logged in on this phone, and another
- * marks this phone's phone key, which approves payments here.
+ * The account's keys in one order, whichever logged in: the first passkey, the backup, then the
+ * phone key. With two keys, it marks the one that logged in on this phone.
  */
-export function listedKeys({ backup, second }: EngineProtection): ListedKey[] {
-  if (!second) return [{ key: "signedIn" }]
-  const signedIn: ListedKey = { key: "signedIn", badge: "loggedIn" }
-  const other: ListedKey =
-    second === "phoneKey" ? { key: second, badge: "approvesPayments" } : { key: second }
-  return backup ? [other, signedIn] : [signedIn, other]
+export function listedKeys({ backup, second, byPhoneKey }: EngineProtection): ListedKey[] {
+  if (!second) return [{ key: "remembered", loggedIn: false }]
+  const remembered: ListedKey = { key: "remembered", loggedIn: !byPhoneKey }
+  if (second !== "passkey") return [remembered, { key: second, loggedIn: !!byPhoneKey }]
+  const other: ListedKey = { key: second, loggedIn: false }
+  return backup ? [other, remembered] : [remembered, other]
 }
 
 /**
- * The account's protection card, rated as the web rates it. The sentence is the web's, except
- * where the phone key decides it, and for a passkey on this phone alone. A phone key that stopped
+ * The account's protection card, rated as the web rates it. The sentence is the web's for one key,
+ * except for a passkey on this phone alone, and the app's own for two. A phone key that stopped
  * rates as the passkey alone.
  */
 export function protectionView(
@@ -75,19 +96,10 @@ export function protectionView(
   rating: Rating,
   copy: ProtectionCopy,
 ): ProtectionView {
-  const passkeys = signing(second)
   const level = levelOf({ passkey, second }, rating)
-  const securityKey = passkey?.securityKey ?? false
-  const web = () => rating.sentence({ level, passkeys, securityKey, manager: passkey?.manager })
-  switch (second) {
-    case "phoneKey":
-      return { level, sentence: readySentence(passkey, copy.ready) }
-    case "otherPhone":
-      return { level, sentence: copy.passkeyOnly }
-    case undefined:
-    case "stopped":
-      return { level, sentence: level === "poor" && !securityKey ? copy.poorPhone : web() }
-    default:
-      return { level, sentence: web() }
-  }
+  if (second === "otherPhone") return { level, sentence: copy.passkeyOnly }
+  if (signing(second) === 2) return { level, sentence: copy.twoKeys }
+  const { securityKey = false, manager } = passkey ?? {}
+  if (level === "poor" && !securityKey) return { level, sentence: copy.poorPhone }
+  return { level, sentence: rating.sentence({ level, passkeys: 1, securityKey, manager }) }
 }
