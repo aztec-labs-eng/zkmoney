@@ -41,6 +41,7 @@ import {
   memoryStore,
   portal,
   sipaFactories,
+  tokenImmutables,
 } from './fixtures.js';
 import { depositConfig, depositConfigs, fees, owner, sweepFees, sweepGasCeilings, tip, units } from './name_fixtures.js';
 
@@ -126,7 +127,7 @@ console.log(responses[key]);
     {
       dai: {
         id: 'brg-dai-v1',
-        oxide: { txAmountCap: '5166000000000000000000' },
+        oxide: { txAmountCap: tokenImmutables.maxNoteAmount },
         gadgets,
         variables: { underlyingAddress: seed.feeTokenAddress, portal },
       },

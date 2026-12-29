@@ -18,7 +18,7 @@ The portal on Ethereum that holds deposits has no owner, no admin functions and 
 - If a relayer stops, send the last Ethereum step of a deposit or withdrawal yourself. zk.money builds the transaction for you.
 - If no Oxide enclave is online, [run your own](/docs/run-an-enclave). Anyone can register one that runs the approved software.
 
-[Exiting zk.money](/docs/exit) walks through each route.
+[Exiting zk.money](/docs/exit) explains each route.
 
 ## Trust scorecard
 
@@ -27,7 +27,7 @@ The portal on Ethereum that holds deposits has no owner, no admin functions and 
 | Dimension | zk.money | Details |
 | --- | --- | --- |
 | Custody | You hold the keys | Your signing key never leaves your passkey. zk.money cannot add or replace a passkey. |
-| Forced exit | Yes | You can finish a withdrawal yourself and run your own Oxide enclave. Starting a withdrawal still needs [address screening](/docs/address-screening). |
+| Forced exit | Yes | You can finish a withdrawal yourself and run your own Oxide enclave. You can start a withdrawal only after the address you withdraw to passes [address screening](/docs/address-screening). |
 | Open source | Public and reproducible | ETHBeat rebuilt the desktop app and the approved Oxide enclave image from the public source code. |
 | Payment privacy | Private by default | Payments, amounts and balances are private. Deposits and withdrawals are public on Ethereum. |
 | Account recovery | Backup passkey | A backup passkey opens the same wallet. zk.money never holds a copy. |
