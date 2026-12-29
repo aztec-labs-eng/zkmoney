@@ -24,5 +24,5 @@ it("derives the same key however the rollup's address is cased", () => {
 })
 
 it("refuses a rollup that is not an address, whose links no device could find", () => {
-  expect(() => seedOf("", 0)).toThrow("not an address")
+  expect(() => seedOf("", 0)).toThrow(expect.objectContaining({ code: "invariant" }))
 })
