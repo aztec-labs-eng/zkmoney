@@ -16,7 +16,7 @@ import { wayIn } from "../../../src/logic/wayIn/wayIn.ts"
 
 const NOW = 1_800_000_000_000
 const page = {
-  protocol: 59,
+  protocol: 60,
   build: "b",
   network: "staging",
   threads: true,
@@ -122,6 +122,6 @@ test("a miss counts once for its own try alone, so a refusal outlasts that try's
 })
 
 test("a page of another protocol is a build fault, whatever else holds", () => {
-  const newer = { ...BROKEN, protocol: 60 } as unknown as WalletState
-  assert.deepEqual(blocked(newer), { kind: "build", detail: "page protocol 60, app protocol 59" })
+  const newer = { ...BROKEN, protocol: 61 } as unknown as WalletState
+  assert.deepEqual(blocked(newer), { kind: "build", detail: "page protocol 61, app protocol 60" })
 })
