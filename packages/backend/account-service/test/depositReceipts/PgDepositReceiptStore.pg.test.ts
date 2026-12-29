@@ -66,7 +66,7 @@ describe("PgDepositReceiptStore.open", () => {
   })
 
   it("makes a name wait longer for each further receipt", async () => {
-    const store = new PgDepositReceiptStore(pool, { limit: 20, holdSeconds: 48 * VALIDITY })
+    const store = new PgDepositReceiptStore(pool, { limit: 20, holdSeconds: 24 * VALIDITY })
     const hour = (n: number) => T0 + n * VALIDITY
     for (const [opens, nextFrom] of [
       [0, 1],
@@ -81,7 +81,7 @@ describe("PgDepositReceiptStore.open", () => {
   })
 
   it("never lets one deposit take more than a few places", async () => {
-    const holdSeconds = 48 * VALIDITY
+    const holdSeconds = 24 * VALIDITY
     const store = new PgDepositReceiptStore(pool, { limit: 20, holdSeconds })
     let most = 0
     for (let now = T0; now < T0 + 96 * VALIDITY; now += VALIDITY) {
@@ -92,7 +92,7 @@ describe("PgDepositReceiptStore.open", () => {
       )
       most = Math.max(most, (rows[0] as { places: number }).places)
     }
-    expect(most).toBe(6)
+    expect(most).toBe(5)
   })
 
   it("refuses a receipt over the cap, and opens one again once a hold has passed", async () => {

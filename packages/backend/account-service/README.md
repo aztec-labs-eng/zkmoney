@@ -151,8 +151,8 @@ A sign-up costs nothing until its deposit is swept, but the sweep's relay reques
 The depositor can take the deposit back afterwards, so `ACCOUNT_DEPOSIT_RECEIPT_LIMIT` (20) caps the open receipts, and with them what fake sign-ups can lock. `deposit_receipts` counts them:
 
 - A receipt is valid for an hour. The same claim gets the same receipt again while 15 minutes are left.
-- A name has one valid receipt at a time. Each further one waits longer, 0, 1, 3, 7… hours after the last ends, so that one deposit takes at most 6 places.
-- It is open until its name registers, or until `ACCOUNT_DEPOSIT_RECEIPT_HOLD_SECONDS` (two days) after it expires. The service looks for registered names only once the cap is reached.
+- A name has one valid receipt at a time. Each further one waits longer, 0, 1, 3, 7… hours after the last ends, so that one deposit takes at most 5 places.
+- It is open until its name registers, or until `ACCOUNT_DEPOSIT_RECEIPT_HOLD_SECONDS` (a day) after it expires. The service looks for registered names only once the cap is reached.
 - A name that registers closes its newest receipt only: the sweep of an older one never ran, so what it locked stays locked until it is refunded.
 
 | Refusal | Reason | Meaning |

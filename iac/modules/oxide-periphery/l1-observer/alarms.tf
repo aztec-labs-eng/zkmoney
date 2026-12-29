@@ -292,10 +292,10 @@ resource "aws_cloudwatch_metric_alarm" "fee_juice_low" {
 }
 
 # The reading counts the expired requests that no refund has returned, so the alarm stays active until every one is
-# refunded. The vault allows a refund one day after the request's last deadline.
+# refunded. The vault allows that once the request has passed its last deadline and is proven.
 resource "aws_cloudwatch_metric_alarm" "relay_request_expired" {
   alarm_name        = "zkmoney-l1-observer-relay-request-expired-${var.target}"
-  alarm_description = "A relay request of a label's ClaimFPC passed its deadline and no relayer ran it. The L1 call of a user did not happen: a deposit is not swept, a withdrawal is not released, or a registration or record update is not written. The ledger still holds the request's max cost. First find the request in the observer log (event relay_request_expired, with the request's fields and its L2 transaction) and check why no relayer ran it: the call reverts, or L1 gas cost more than the request's price cap. The user sends the operation again from the wallet. One day after the deadline, call refund() on the vault with the logged fields and the outbox witness of the request's L2 transaction, which returns the cost to the ClaimFPC's remainder and clears this alarm."
+  alarm_description = "A relay request of a label's ClaimFPC passed its deadline and no relayer ran it. The L1 call of a user did not happen: a deposit is not swept, a withdrawal is not released, or a registration or record update is not written. The ledger still holds the request's max cost. First find the request in the observer log (event relay_request_expired, with the request's fields and its L2 transaction) and check why no relayer ran it: the call reverts, or L1 gas cost more than the request's price cap. The user sends the operation again from the wallet. Once the request's L2 transaction is proven, call refund() on the vault with the logged fields and that transaction's outbox witness, which returns the cost to the ClaimFPC's remainder and clears this alarm."
 
   comparison_operator = "GreaterThanThreshold"
   threshold           = 0

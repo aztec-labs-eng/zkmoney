@@ -78,18 +78,18 @@ A sign-up pays nothing until its deposit is swept, and requesting that sweep can
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `ACCOUNT_DEPOSIT_RECEIPT_LIMIT` | `20` | Receipts that may be open at once |
-| `ACCOUNT_DEPOSIT_RECEIPT_HOLD_SECONDS` | `172800` | How long after it expires an open receipt still counts, by when what it locked must be refunded |
+| `ACCOUNT_DEPOSIT_RECEIPT_HOLD_SECONDS` | `86400` | How long after it expires an open receipt still counts, by when what it locked must be refunded |
 
-A receipt closes when its name registers. Each further receipt of a name waits longer, so one deposit takes at most 6 places. At the cap, `POST /domain/deposit-receipt` answers 503 with the reason `receipts_full`, and the deposits of new sign-ups wait at their address. List what holds the places over a [database tunnel](operations.md#open-a-database-tunnel):
+A receipt closes when its name registers. Each further receipt of a name waits longer, so one deposit takes at most 5 places. At the cap, `POST /domain/deposit-receipt` answers 503 with the reason `receipts_full`, and the deposits of new sign-ups wait at their address. List what holds the places over a [database tunnel](operations.md#open-a-database-tunnel):
 
 ```sql
 SELECT encode(name_hash, 'hex') AS name, created_at, to_timestamp(valid_until) AS expires
   FROM deposit_receipts
- WHERE NOT landed AND valid_until > EXTRACT(EPOCH FROM now()) - 172800 -- the hold
+ WHERE NOT landed AND valid_until > EXTRACT(EPOCH FROM now()) - 86400 -- the hold
  ORDER BY created_at;
 ```
 
-Rows of the last few minutes are sign-ups on their way. Rows that stay for hours are sweeps that never ran, of fake sign-ups or of real ones while no relayer was up. After a long outage they can hold every place for two days. To let sign-ups through at once, raise the limit, but keep the relay balance well above the limit times 1,000 AZTEC. Or [refund their requests](../../internal-docs/oxide-periphery/fpc-funding.md#upkeep) and lower the hold. The service reads both at boot, so [re-roll](operations.md#re-roll-a-service) it after a change:
+Rows of the last few minutes are sign-ups on their way. Rows that stay for hours are sweeps that never ran, of fake sign-ups or of real ones while no relayer was up. After a long outage they can hold every place for a day. To let sign-ups through at once, raise the limit, but keep the relay balance well above the limit times 1,000 AZTEC. Or [refund their requests](../../internal-docs/oxide-periphery/fpc-funding.md#upkeep) and lower the hold. The service reads both at boot, so [re-roll](operations.md#re-roll-a-service) it after a change:
 
 ```sh
 iac/scripts/seed-secrets.sh $ENV --rotate account-service/ACCOUNT_DEPOSIT_RECEIPT_LIMIT # 40

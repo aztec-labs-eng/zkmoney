@@ -476,7 +476,7 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
     ticketMin,
     earnedTagMax: parseInt(process.env.ACCOUNT_FREE_WAIVER_MAX ?? "0", 10),
     depositReceiptLimit: parseCountEnv("ACCOUNT_DEPOSIT_RECEIPT_LIMIT", 20),
-    depositReceiptHoldSeconds: parseCountEnv("ACCOUNT_DEPOSIT_RECEIPT_HOLD_SECONDS", 172_800),
+    depositReceiptHoldSeconds: parseCountEnv("ACCOUNT_DEPOSIT_RECEIPT_HOLD_SECONDS", 86_400),
     // No default: a shared constant would be no secret at all, and a per-process random value
     // would silently un-share the counters. Only needed outside test mode, where the limiters
     // are pass-throughs and the store is never constructed.

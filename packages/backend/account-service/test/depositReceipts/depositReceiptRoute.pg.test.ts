@@ -84,7 +84,7 @@ async function withRoute(
     chainId: CHAIN_ID,
     registry: REGISTRY,
     signer: await OperatorSigner.fromKeyMaterial({ label: "domainOwner", privateKey: OWNER_KEY }),
-    store: new PgDepositReceiptStore(pool, { limit: opts.limit ?? 5, holdSeconds: 172_800 }),
+    store: new PgDepositReceiptStore(pool, { limit: opts.limit ?? 5, holdSeconds: 86_400 }),
     chainNow: async () => l1.now,
     sweepRuns: async () => {
       if (l1.sweepsRun instanceof Error) throw l1.sweepsRun

@@ -118,7 +118,7 @@ describe("loadConfig — deposit receipts", () => {
     setDevLiveEnv()
     expect(loadConfig(profileFixture())).toMatchObject({
       depositReceiptLimit: 20,
-      depositReceiptHoldSeconds: 172_800,
+      depositReceiptHoldSeconds: 86_400,
     })
     process.env.ACCOUNT_DEPOSIT_RECEIPT_LIMIT = "0"
     process.env.ACCOUNT_DEPOSIT_RECEIPT_HOLD_SECONDS = "7200"
