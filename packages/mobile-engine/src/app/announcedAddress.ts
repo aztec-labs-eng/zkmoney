@@ -37,11 +37,11 @@ interface Ended {
 
 /**
  * Settles once `address`'s broadcast is in a block. Until then the relayer doesn't watch the
- * address, so money sent there would stay there. Rejects while the account's @tag still registers, as no
- * broadcast is sponsored before that, once `OPEN_FAILURES` attempts failed, and once the broadcast
- * stood at one step for `STEP_SECONDS`. The broadcast stays owed either way, and asking again runs
- * it at once or joins the attempt under way. `unowed` answers for an address that owes no broadcast:
- * null when it was announced without one, undefined while one is still to come.
+ * address, so money sent there would stay there. Rejects while the account's @tag still registers,
+ * as no broadcast is sponsored before that, once `OPEN_FAILURES` attempts failed, and once the
+ * broadcast stood at one step for `STEP_SECONDS`. The broadcast stays owed either way, and asking
+ * again runs it at once or joins the attempt under way. `unowed` answers for an address that owes no
+ * broadcast: null when it was announced without one, undefined while one is still to come.
  *
  * Whoever adds money may leave for an exchange while they wait, so only time and failures with the
  * app open count. An attempt the app left during may have been cut by the phone, so once the app is
