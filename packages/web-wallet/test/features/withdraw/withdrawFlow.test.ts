@@ -2,7 +2,7 @@
 import { testErrors } from "../../support/errors"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { getAddress, parseUnits, toFunctionSelector, toHex } from "viem"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import type { WithdrawalExecutor } from "@obsidion/sdk"
@@ -32,6 +32,7 @@ import type { WithdrawStage } from "@obsidion/wallet-features/flows/withdraw/wit
 import {
   GAS_CHIPS,
   selectWithdrawQuote,
+  type WithdrawBalance,
   type WithdrawPlan,
   type WithdrawQuotes,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
@@ -42,6 +43,7 @@ import { defaultConfig, testPlatform, testWagmi } from "../../support/page"
 import { testPageChain } from "../../support/pageChain"
 import { answered, testChain, testQuery } from "../../support/query"
 import { DISCONNECTED, fakeL1Wallet } from "../../support/fakeL1Wallet"
+import { LIMIT } from "../../support/publicLimit"
 
 const RECIPIENT = getAddress(`0x${"11".repeat(20)}`)
 const BASE = 8453
@@ -183,7 +185,7 @@ function harness(
   initial: WithdrawState,
   over: Partial<WithdrawFlowDeps> = {},
   quotes: () => WithdrawQuotes = () => QUOTES,
-  wallet = WALLET,
+  balance: () => WithdrawBalance = () => ({ wallet: WALLET }),
 ) {
   const saved: WithdrawPlan[] = []
   const auth = fakeAuth()
@@ -209,11 +211,10 @@ function harness(
     capacity: null,
     ...over,
   }
-  const balance = { wallet }
   const inputs = (): WithdrawInputs => ({
-    view: selectWithdrawQuote(flow.state.get(), quotes(), balance),
+    view: selectWithdrawQuote(flow.state.get(), quotes(), balance()),
     quotes: quotes(),
-    balance,
+    balance: balance(),
     screener: passThroughScreener,
     network: "Ethereum",
     etherfiCash: false,
@@ -472,13 +473,53 @@ describe("openWithdrawFlow: the gas share the review keeps", () => {
       },
       {},
       () => priced,
-      COVERED,
+      () => ({ wallet: COVERED }),
     )
     expect(view()).toMatchObject({ chipAtomic: SHARE, overspent: false })
     priced = { ...priced, offer: OFFER }
     expect(view()).toMatchObject({ chipAtomic: kept, overspent: false })
     flow.enterReview()
     expect(view()).toMatchObject({ step: "review", gasAtomic: kept, overspent: false })
+  })
+})
+
+describe("openWithdrawFlow: MAX under the review", () => {
+  const holding = (atomic: bigint) => ({ ...WALLET, main: { atomic } })
+  const PUBLISHED = parseUnits(String(LIMIT), DEFAULT_DECIMALS)
+  const TIER = 4n * PUBLISHED
+  const UNVERIFIED = { wallet: holding(2n * TIER), txAmountCap: PUBLISHED, capacity: 4 }
+  const VERIFIED = { ...UNVERIFIED, verifiedCeiling: TIER }
+
+  /** The review of MAX as `opened` gives it; `reads` changes what the screen has read since. */
+  function reviewed(opened: WithdrawBalance) {
+    let read = opened
+    const { send, burned } = fakeGateway()
+    const amount = withdrawInitial({ recipient: RECIPIENT, atAmount: true }, 1)
+    const { flow, view } = harness(amount, { send }, undefined, () => read)
+    flow.max()
+    flow.enterReview()
+    return { flow, view, burned, reads: (moved: WithdrawBalance) => void (read = moved) }
+  }
+
+  it("sends the amount shown when a verified limit lands", async () => {
+    const { flow, view, burned, reads } = reviewed(UNVERIFIED)
+    const { fundsAtomic: amountAtomic, burnAtomic, receivedAtomic } = view()
+    reads(VERIFIED)
+    expect(view()).toMatchObject({ fundsAtomic: amountAtomic, burnAtomic, receivedAtomic })
+    expect(view().valid).toBe(true)
+    await flow.submit()
+    expect(burned).toMatchObject([{ amountAtomic, burnAtomic, receivedAtomic }])
+  })
+
+  it("is refused over a lower limit, and the maximum taken there instead is held too", () => {
+    const { flow, view, reads } = reviewed(VERIFIED)
+    reads(UNVERIFIED)
+    expect(view()).toMatchObject({ burnAtomic: TIER, problem: "public", valid: false })
+    flow.max()
+    for (const read of [UNVERIFIED, VERIFIED]) {
+      reads(read)
+      expect(view()).toMatchObject({ burnAtomic: PUBLISHED, problem: undefined, valid: true })
+    }
   })
 })
 

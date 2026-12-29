@@ -562,8 +562,8 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       dispatch({ type: "back" })
     },
     enterReview() {
-      const { reviewFeeAtomic: feeAtomic, chipAtomic: gasAtomic } = latest().view
-      dispatch({ type: "enterReview", feeAtomic, gasAtomic })
+      const { reviewFeeAtomic: feeAtomic, chipAtomic: gasAtomic, maxAtomic } = latest().view
+      dispatch({ type: "enterReview", feeAtomic, gasAtomic, maxAtomic })
     },
     choose(chosen: Chosen, then?: WithdrawStep) {
       dispatch({ type: "choose", chosen, then })
@@ -591,7 +591,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       if (side === "to") solve()
     },
     max() {
-      dispatch({ type: "max" })
+      dispatch({ type: "max", maxAtomic: latest().view.maxAtomic })
     },
     route(chainId: number, coin: WithdrawalReceiveAsset) {
       dispatch({ type: "route", chainId, coin })
