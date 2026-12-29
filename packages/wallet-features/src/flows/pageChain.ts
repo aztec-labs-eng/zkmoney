@@ -48,6 +48,7 @@ import {
   type QueryFactory,
   type RegistryTagResolution,
   type TagResolver,
+  type DepositTokenFacts,
   type DepositTokens,
   type FoundPayDetails,
   type FoundSplit,
@@ -207,7 +208,7 @@ export const DEPOSIT_TOKENS_RETRY_MS = 5_000
  */
 export const depositTokenReads = (
   query: QueryFactory,
-  page: PageFacts,
+  page: DepositTokenFacts,
   load = (intent: SipaIntentName) => loadDepositTokens(page, intent),
 ) =>
   query<[SipaIntentName], DepositTokens>("depositTokens", {
