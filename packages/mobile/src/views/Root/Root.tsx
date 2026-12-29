@@ -1197,6 +1197,7 @@ export function Root({
         sends={sends}
         onClose={closeInvestWithdraw}
         onConfirmed={() => links.hold(true)}
+        onLeftFailure={(left) => see(failedKey(left))}
       />
     ) : link?.kind === "missing" ? (
       <LinkSheet
@@ -1377,6 +1378,11 @@ export function Root({
       seen={seen}
     />
   )
+  // The withdraw sheet says how an Invest withdrawal ended while it is up, and VoiceOver doesn't hear
+  // it again once the person read it there.
+  const toldOnSheet =
+    payment?.kind === "investWithdraw" &&
+    (!!investWithdrawing || seen.has(failedKey(payment) ?? ""))
   const logOutStops = stoppedByLogOut(payment)
   /**
    * A log out that didn't finish, first under the balance of the tab it left from while the page
@@ -1827,7 +1833,7 @@ export function Root({
       {sheets}
       {!page.welcome && !page.notice && (
         <PaymentVoice
-          payment={payment}
+          payment={toldOnSheet ? undefined : payment}
           dropped={account?.dropped}
           activity={account?.activity}
           l1Wallets={account?.contacts?.l1Wallets}

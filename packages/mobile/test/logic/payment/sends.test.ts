@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { EngineReply } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, EngineReply } from "@obsidion/mobile-engine/protocol"
 import type { PayRequest } from "../../../src/logic/pay/pay.ts"
-import type { EnginePayment } from "../../../src/logic/payment/payment.ts"
+import { paymentNotice, type EnginePayment } from "../../../src/logic/payment/payment.ts"
 import { followSends, type Send } from "../../../src/logic/payment/sends.ts"
 
 function store<T>() {
@@ -152,6 +152,23 @@ test("a withdrawal from Investments that waits asks the page to hold nothing", (
   assert.deepEqual(asked, [])
   payment.set(landed())
   assert.deepEqual(asked, ["investWithdraw"])
+})
+
+test("a send waits while the amber tile shows an unconfirmed withdrawal from Investments", () => {
+  const { payment, sends, asked } = phone()
+  const ran = { kind: "investWithdraw", amount: "0.05", address: "0x1f", operationId: "op-w" }
+  const about = { ...ran, since: Date.now(), step: "settled", txHash: "0x1" }
+  const row = { kind: "withdrawal", operationId: "op-w", amount: "-0.05 ETH", pending: true }
+  const listed = { items: [row as ActivityItem], complete: true }
+  const tile = () => paymentNotice(payment.get(), listed, false, Date.now())?.kind
+  payment.set({ ...about, inBlock: false } as EnginePayment)
+  sends.pay(SEND)
+  assert.equal(tile(), "unconfirmed")
+  assert.equal(sends.get()?.step, "waiting")
+  assert.deepEqual(asked, ["queueAction:hold"])
+  payment.set({ ...about, inBlock: true } as EnginePayment)
+  assert.equal(tile(), undefined)
+  assert.deepEqual(asked, ["queueAction:hold", "send"])
 })
 
 test("Wallet carries a move to or from Savings once its passkey answered, as it does a send", () => {

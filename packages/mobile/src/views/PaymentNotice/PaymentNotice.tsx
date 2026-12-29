@@ -109,9 +109,9 @@ export function PaymentNotice({
         l1Wallets={l1Wallets}
         reports={reports}
         failure={payment?.step === "failed" ? payment.failure : undefined}
-        // A failed claim always has an outcome, which tries again while the page holds its paylink.
+        // A failed claim and a failed Invest withdrawal always have an outcome, which tries again.
         onRetry={
-          payment?.kind === "claimPaylink"
+          payment?.kind === "claimPaylink" || payment?.kind === "investWithdraw"
             ? undefined
             : payment?.kind === "moveSavings"
             ? moveAgain(payment, onMoveAgain)
