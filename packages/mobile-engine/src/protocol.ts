@@ -171,12 +171,14 @@ export type * from "./protocol/withdraw"
  * `investDeposit` Store, which hand out an asset's deposit address and watch it, and
  * `quoteInvestWithdrawal` with the `investWithdraw` payment, which withdraw an asset as ETH. A
  * withdrawal's `invest` names the asset it takes from Investments.
- * Version 59 opens a split link in the page: `openLink` and `readScan` answer `split` with its id,
+ * Version 59 says when the phone key logged in, `byPhoneKey`, on `accountProtection`'s reply and
+ * on a kept account.
+ * Version 60 opens a split link in the page: `openLink` and `readScan` answer `split` with its id,
  * and the `linkSplit` Store holds the split.
- * Version 60 splits a bill as its requester: the `splitForm` and `payWays` Stores, which the app
+ * Version 61 splits a bill as its requester: the `splitForm` and `payWays` Stores, which the app
  * waits on, and their requests in `protocol/splits.ts`.
  */
-export type ProtocolVersion = 60
+export type ProtocolVersion = 61
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
