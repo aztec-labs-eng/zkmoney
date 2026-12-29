@@ -55,6 +55,8 @@ export function SplitLinkSheet({
   const view = read?.id === link.id ? read : undefined
   const step = splitStep(view, { remembered: !!remembered })
   const tag = view?.tag ?? ""
+  /** The requester's @tag, as the sheet writes it. */
+  const at = tag && `@${tag}`
   // A payer not on the list picks an open place by its amount, when the amounts differ. A list that
   // names nobody still owing opens on the amounts, with nothing to go back to.
   const [placing, setPlacing] = useState(false)
@@ -71,12 +73,17 @@ export function SplitLinkSheet({
     if (step.kind !== "pay" || taken.current === step.share.request.id) return
     if (onPay(tag, step.share.request)) taken.current = step.share.request.id
   })
+  const caption = fill(splitCopy.caption, {
+    total: view?.total ?? "",
+    count: String(view?.people ?? 0),
+  })
+  // As on the web, the head names whom to pay only where there is a share to pay.
   const subtitle = places
     ? splitCopy.pickAmount
     : step.kind === "pick" && !autoWaiting
-    ? fill(splitCopy.caption, { total: view?.total ?? "", count: String(view?.people ?? 0) })
-    : tag && step.kind !== "mine"
-    ? fill(splitCopy.payTag, { tag })
+    ? caption
+    : at && (step.kind === "logIn" || step.kind === "noAccount" || step.kind === "pay")
+    ? fill(splitCopy.payTag, { tag: at })
     : undefined
   const pay = (share: SplitShareOffer) => {
     onPay(tag, share.request)
@@ -93,7 +100,8 @@ export function SplitLinkSheet({
       <Body
         step={autoWaiting ? { kind: "reading" } : step}
         places={places}
-        tag={tag}
+        tag={at}
+        caption={caption}
         seen={fill(view?.note ? shareCopy.seen : shareCopy.seenUntitled, {
           name: payeeName(contacts?.all ?? [], tag),
           note: view?.note ?? "",
@@ -117,6 +125,7 @@ function Body({
   step,
   places,
   tag,
+  caption,
   seen,
   remembered,
   signingIn,
@@ -132,7 +141,10 @@ function Body({
   step: SplitStep
   /** The open places to pick one by amount, while that step shows. */
   places: readonly SplitShareOffer[] | undefined
+  /** The requester's @tag. */
   tag: string
+  /** The bill's total and how many ways, which names the list of names for VoiceOver. */
+  caption: string
   /** Under a paid share: the requester sees it paid. */
   seen: string
   remembered: string
@@ -233,7 +245,7 @@ function Body({
           {places ? (
             <Places places={places} checking={step.checking} onPay={onPay} />
           ) : (
-            <Picker step={step} tag={tag} onPay={onPay} onPlaces={onPlaces} />
+            <Picker step={step} tag={tag} label={caption} onPay={onPay} onPlaces={onPlaces} />
           )}
           {otherWays}
         </>
@@ -248,11 +260,15 @@ function Body({
 function Picker({
   step,
   tag,
+  label,
   onPay,
   onPlaces,
 }: {
   step: Pick
+  /** The requester's @tag. */
   tag: string
+  /** What VoiceOver names the list of names by. */
+  label: string
   onPay(share: SplitShareOffer): void
   onPlaces(): void
 }) {
@@ -261,7 +277,6 @@ function Picker({
   // Until the page knows whether the account paid a share already, no share opens the pay sheet.
   const { checking, open, places } = step
   const notOnList = () => {
-    if (checking) return
     if (places) onPlaces()
     else if (open) onPay(open)
   }
@@ -269,7 +284,7 @@ function Picker({
     <>
       <View style={styles.rows}>
         {step.choices.length > 0 && (
-          <View accessibilityRole="radiogroup" style={styles.rows}>
+          <View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.rows}>
             {step.choices.map((share) => (
               <PickRow
                 key={share.request.id}
@@ -293,7 +308,7 @@ function Picker({
         />
       )}
       {open || places ? (
-        <View style={styles.centered}>
+        <View style={styles.links}>
           <TextButton label={splitCopy.notOnList} disabled={checking} onPress={notOnList} />
         </View>
       ) : (
@@ -345,5 +360,5 @@ function Places({
 
 const styles = StyleSheet.create({
   rows: { gap: space[8] },
-  centered: { alignItems: "center" },
+  links: { flexDirection: "row", justifyContent: "center" },
 })
