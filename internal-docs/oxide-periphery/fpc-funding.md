@@ -37,10 +37,17 @@ No service makes these calls, so a person does. Anyone can send each of them.
 | --- | --- | --- |
 | `split()` on the `FeeSplitter` | When it holds AZTEC | Bridges fee juice to the ClaimFPC, which a wallet claims on L2 once the FPC's fee juice is low ([Claiming on L2](#claiming-on-l2)), and deposits in the `RelayVault`, which needs a `credit`. |
 | `pushRemainder(app)` on the `RelayVault`, with the ClaimFPC's L2 address | When `remainders(app)` is more than 1 wei | Credits the unused part of the settled requests back to the ClaimFPC's relay balance. The AZTEC stays in the vault. It needs a `credit`. |
-| `refund(request, witness)` on the `RelayVault` | One day after the last deadline of a request that no relayer ran | Adds the request's cost to the remainder. The l1-observer logs the fields of each expired request (`relay_request_expired`), because the node drops them once the request's tx is finalized. |
+| `refund(request, witness)` on the `RelayVault` | After the last deadline of a request that no relayer ran, once the request is proven | Adds the request's cost to the remainder. The l1-observer logs the fields of each expired request (`relay_request_expired`), because the node drops them once the request's tx is finalized. |
 | `credit(app, amount, messageIndex)` on the `RelayLedger`, on L2 | After a deposit or a push, with the values of its `Credited` event | Adds the amount to the ClaimFPC's relay balance. |
 
-The ledger takes a request's whole cost when a wallet asks for it, and only a claim or a `refund` frees the part that no relayer earned. So the relay balance has to cover every request that is open at once. A sign-up asks before the user has paid, and one that no relayer runs holds up to the registration rail's whole allowance, 1,000 AZTEC, until its `refund`. While the balance is below a request's cost, the ClaimFPC refuses that request for every user.
+The ledger takes a request's whole cost when a wallet asks for it, and only a claim or a `refund` frees the part that no relayer earned. So the relay balance has to cover every request that is open at once. While it is below a request's cost, the ClaimFPC refuses that request for every user.
+
+The registration rail has limits against Sybil attacks. A sign-up gets its allowance before it has paid: it needs only a `NameClaim`, which costs nothing, and the ClaimFPC cannot tell whether a deposit will be there to sweep. So one person could sign up from many fresh addresses and request a sweep from each that never runs. The account-service limits how many names one IP address can claim, which only slows down an attacker who has many. Each fake sign-up holds up to the rail's whole allowance, 1,000 AZTEC, until its `refund`. Without a limit, about a hundred of them would lock up a relay balance of 100,000 AZTEC, and then no user could withdraw. Two terms of the rail contain this:
+
+- **`minRelayBalance`, 30,000 AZTEC.** The ClaimFPC refuses a sign-up's request that would leave less than this, so fake sign-ups, however many, cannot use up what the other rails need. The floor covers one upgrade's whole allowance, 12,000 AZTEC, and about 13 days of the other requests at 1,400 AZTEC a day.
+- **`maxRelayLifetime`, six hours.** A fake sign-up's request can be refunded the same day, so it does not hold its AZTEC for long. A shorter lifetime would let a rise in L1 gas outlast an honest sign-up's request, whose cost never returns to its allowance.
+
+At the floor, sponsored sign-ups wait and the other users notice nothing. A user can still sweep their own deposit from an L1 wallet. Send the refunds, or top the balance up, to let the sponsored ones through. The top-up fills the floor first, so a new ClaimFPC sponsors no sweep of a sign-up until its relay balance is more than 30,000 AZTEC. Both terms are part of the ClaimFPC's address, so another value needs another ClaimFPC.
 
 ## Deployment
 

@@ -74,6 +74,9 @@ export function relaySponsor(over: Partial<ClaimSponsorContext> = {}): ClaimSpon
     maxPriorityAztecPerGas: 10n ** 14n,
     maxRelayTip: 250n * 10n ** 18n,
     maxLatencyTip: 0n,
+    maxRelayLifetime: 86_400n,
+    minRelayBalance: 0n,
+    maxL2Fee: 500n * 10n ** 18n,
     ...over,
   }
 }

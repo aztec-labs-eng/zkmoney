@@ -50,7 +50,8 @@ export function claimFpcRelays(
   return isAddressEqual(relay.target, target) && Number(relay.selector) === selector
 }
 
-/** Throws the refusal the FPC's `relay_max_cost` would make, before anything is proven. */
+/** Throws the refusal the FPC's `relay_max_cost` would make, before anything is proven. It leaves the
+ *  deadline to the FPC, which counts the rail's lifetime from the tx's anchor block. */
 function assertWithinRail(rail: ClaimFpcRail, params: RelayRequestParams): void {
   const refuse = (reason: ClaimFpcRelayRefusal, what: string): never => {
     throw new ClaimFpcRelayRefusedError(reason, `rail "${rail.name}" refuses the relay: ${what}`)

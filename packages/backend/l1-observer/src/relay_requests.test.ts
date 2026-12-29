@@ -201,6 +201,16 @@ describe('updateRelayRequests', () => {
     expect(await run(test)).toMatchObject({ run: 0, expired: 1, refunded: 1, unrefunded: 0, locked: 0, cost: 0 });
   });
 
+  it('counts a request as expired when its refund lands before the next run', async () => {
+    const test = fixture();
+    const id = await provenRequest(test, { deadline: 2_100n });
+    test.l1.vaultLogs.push(vaultLog('Refunded', id, 104n, { amount: 2n * AZTEC }));
+    test.node.addBlock(2_200);
+    finalize(test.l1, 105n, 2_190n);
+
+    expect(await run(test)).toMatchObject({ requested: 1, expired: 1, refunded: 1, unrefunded: 0, locked: 0 });
+  });
+
   it('counts a request with a receipt as run after its deadline passed', async () => {
     const test = fixture();
     const id = await provenRequest(test, { deadline: 2_100n });

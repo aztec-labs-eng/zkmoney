@@ -3,8 +3,8 @@ use aztec::protocol::address::AztecAddress;
 use relay_ledger_contract::relay::{RelayParams, RelayRequest};
 
 /// The most AZTEC the ledger debits `app` for the request of `params`, once the rail relays its L1 function and its
-/// price and tips are within the rail's caps. The allowance bounds the gas limit.
-pub fn relay_max_cost(app: AztecAddress, rail: Rail, params: RelayParams) -> u128 {
+/// price, tips and deadline are within the rail's caps. The allowance bounds the gas limit.
+pub fn relay_max_cost(app: AztecAddress, rail: Rail, params: RelayParams, anchor_ts: u64) -> u128 {
     assert(
         rail.relays_any_call()
             | ((params.target == rail.relay_target) & (params.selector == rail.relay_selector)),
@@ -17,6 +17,7 @@ pub fn relay_max_cost(app: AztecAddress, rail: Rail, params: RelayParams) -> u12
     );
     assert(params.relay_tip <= rail.max_relay_tip, "relay tip above the cap");
     assert(params.latency_tip <= rail.max_latency_tip, "latency tip above the cap");
+    assert(params.deadline <= anchor_ts + rail.max_relay_lifetime, "relay deadline above the cap");
     // The vault refunds an unclaimed request only after its latency deadline, and the ledger bounds only `deadline`.
     assert(
         (params.latency_tip == 0) | (params.latency_deadline <= params.deadline),
@@ -52,7 +53,9 @@ mod test {
     global APP: AztecAddress = AztecAddress::from_field(0xfec);
     global TARGET: Field = 0x5000000000000000000000000000000000000001;
     global SELECTOR: u32 = 0xdeadbeef;
-    global DEADLINE: u64 = 1_800_000_000;
+    global ANCHOR: u64 = 1_800_000_000;
+    global LIFETIME: u64 = 3600;
+    global DEADLINE: u64 = ANCHOR + LIFETIME;
 
     /// A rail that relays one L1 function.
     fn rail() -> Rail {
@@ -66,6 +69,9 @@ mod test {
             max_priority_aztec_per_gas: 3,
             max_relay_tip: 500_000,
             max_latency_tip: 1_000_000,
+            max_relay_lifetime: LIFETIME,
+            min_relay_balance: 0,
+            max_l2_fee: 0,
         }
     }
 
@@ -91,30 +97,34 @@ mod test {
 
     global COST_AT_THE_CAPS: u128 = 4_293_000;
 
+    fn max_cost(rail: Rail, params: RelayParams) -> u128 {
+        relay_max_cost(APP, rail, params, ANCHOR)
+    }
+
     #[test]
     fn a_request_at_every_cap_costs_its_gas_and_tip() {
-        assert_eq(relay_max_cost(APP, rail(), params()), COST_AT_THE_CAPS);
+        assert_eq(max_cost(rail(), params()), COST_AT_THE_CAPS);
     }
 
     #[test]
     fn a_higher_gas_limit_costs_more() {
         let mut larger = params();
         larger.gas_limit = 5_000_000;
-        assert_eq(relay_max_cost(APP, rail(), larger), COST_AT_THE_CAPS + 4_700_000 * 10);
+        assert_eq(max_cost(rail(), larger), COST_AT_THE_CAPS + 4_700_000 * 10);
     }
 
     #[test]
     fn a_precondition_adds_its_overhead() {
         let mut with_precondition = params();
         with_precondition.precondition_message = Option::some(42);
-        assert_eq(relay_max_cost(APP, rail(), with_precondition), COST_AT_THE_CAPS + 12_700 * 10);
+        assert_eq(max_cost(rail(), with_precondition), COST_AT_THE_CAPS + 12_700 * 10);
     }
 
     #[test]
     fn args_add_their_gas() {
         let mut with_args = params();
         with_args.args_len = 1000;
-        assert_eq(relay_max_cost(APP, rail(), with_args), COST_AT_THE_CAPS + 1000 * 17 * 10);
+        assert_eq(max_cost(rail(), with_args), COST_AT_THE_CAPS + 1000 * 17 * 10);
     }
 
     #[test]
@@ -122,28 +132,28 @@ mod test {
         let mut tipped = params();
         tipped.latency_tip = 1_000_000;
         tipped.latency_deadline = DEADLINE;
-        assert_eq(relay_max_cost(APP, rail(), tipped), COST_AT_THE_CAPS + 1_000_000);
+        assert_eq(max_cost(rail(), tipped), COST_AT_THE_CAPS + 1_000_000);
     }
 
     #[test(should_fail_with = "gas price above the cap")]
     fn fails_on_a_gas_price_above_the_cap() {
         let mut over = params();
         over.max_aztec_per_gas = 11;
-        let _ = relay_max_cost(APP, rail(), over);
+        let _ = max_cost(rail(), over);
     }
 
     #[test(should_fail_with = "priority gas price above the cap")]
     fn fails_on_a_priority_gas_price_above_the_cap() {
         let mut over = params();
         over.max_priority_aztec_per_gas = 4;
-        let _ = relay_max_cost(APP, rail(), over);
+        let _ = max_cost(rail(), over);
     }
 
     #[test(should_fail_with = "relay tip above the cap")]
     fn fails_on_a_relay_tip_above_the_cap() {
         let mut over = params();
         over.relay_tip = 500_001;
-        let _ = relay_max_cost(APP, rail(), over);
+        let _ = max_cost(rail(), over);
     }
 
     #[test(should_fail_with = "latency tip above the cap")]
@@ -151,7 +161,14 @@ mod test {
         let mut over = params();
         over.latency_tip = 1_000_001;
         over.latency_deadline = DEADLINE;
-        let _ = relay_max_cost(APP, rail(), over);
+        let _ = max_cost(rail(), over);
+    }
+
+    #[test(should_fail_with = "relay deadline above the cap")]
+    fn fails_on_a_deadline_past_the_rails_lifetime() {
+        let mut late = params();
+        late.deadline = DEADLINE + 1;
+        let _ = max_cost(rail(), late);
     }
 
     #[test(should_fail_with = "latency deadline after the deadline")]
@@ -159,7 +176,7 @@ mod test {
         let mut late = params();
         late.latency_tip = 1;
         late.latency_deadline = DEADLINE + 1;
-        let _ = relay_max_cost(APP, rail(), late);
+        let _ = max_cost(rail(), late);
     }
 
     #[test]
@@ -167,21 +184,21 @@ mod test {
         // The vault ignores it, so it cannot delay a refund.
         let mut untipped = params();
         untipped.latency_deadline = DEADLINE + 1;
-        assert_eq(relay_max_cost(APP, rail(), untipped), COST_AT_THE_CAPS);
+        assert_eq(max_cost(rail(), untipped), COST_AT_THE_CAPS);
     }
 
     #[test(should_fail_with = "rail does not relay this call")]
     fn fails_on_another_function_of_the_rails_target() {
         let mut other = params();
         other.selector = 0xcafe0001;
-        let _ = relay_max_cost(APP, rail(), other);
+        let _ = max_cost(rail(), other);
     }
 
     #[test(should_fail_with = "rail does not relay this call")]
     fn fails_on_the_rails_selector_at_another_target() {
         let mut other = params();
         other.target = EthAddress::from_field(TARGET + 1);
-        let _ = relay_max_cost(APP, rail(), other);
+        let _ = max_cost(rail(), other);
     }
 
     #[test]
@@ -189,6 +206,6 @@ mod test {
         let mut open = rail();
         open.relay_target = EthAddress::zero();
         open.relay_selector = 0;
-        assert_eq(relay_max_cost(APP, open, params()), COST_AT_THE_CAPS);
+        assert_eq(max_cost(open, params()), COST_AT_THE_CAPS);
     }
 }

@@ -11,8 +11,8 @@ const WAITED_RAILS = [RAIL_REGISTERED, RAIL_MIGRATION]
 
 /**
  * `error` as the code of the ClaimFPC's refusal to sponsor `payload`: the FPC was out of fee juice
- * or of relay balance, the batch costs more than the rail's whole allowance or the node's fees rose
- * above what the batch declared, or the allowance could not pay. All are refused before the
+ * or of the relay balance its rail may use, the batch costs more than the rail lets one cost or the
+ * node's fees rose above what the batch declared, or the allowance could not pay. All are refused before the
  * transaction lands, so nothing was sent. Undefined for a batch the ClaimFPC does not pay for, and
  * for any other failure.
  *
@@ -59,11 +59,15 @@ function refusalIn(error: unknown): SponsorshipRefusalCode | undefined {
     const text = cause instanceof Error ? cause.message : String(cause)
     if (/insufficient fee payer balance/i.test(text)) return "sponsorship.paused"
     // The relay ledger's debit, in `_request_relay`, underflows while the FPC's relay balance is
-    // below the request's max cost.
-    if (/balance\.read\(\) - max_cost/.test(text)) return "sponsorship.paused"
+    // below the request's max cost. `_assert_relay_balance` in claim_fpc/src/main.nr refuses a
+    // request that takes the balance below what its rail must leave.
+    if (/balance\.read\(\) - max_cost|relay balance reserved/.test(text)) {
+      return "sponsorship.paused"
+    }
     // `spend` in claim_fpc/src/allowance.nr refuses a batch that costs more than the rail's whole
-    // allowance. The node refuses one whose max fees are under the block's.
-    if (/cost above the allowance|insufficient fee per gas/i.test(text)) {
+    // allowance, and `_pay` in main.nr one whose L2 fee is above the rail's cap. The node refuses
+    // one whose max fees are under the block's.
+    if (/cost above the allowance|L2 fee above the cap|insufficient fee per gas/i.test(text)) {
       return "sponsorship.feesTooHigh"
     }
     if (/allowance exhausted/i.test(text)) return "sponsorship.allowanceExhausted"

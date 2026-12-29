@@ -54,7 +54,10 @@ pub contract ClaimFPC {
 
     use aztec::{
         authwit::entrypoint::FunctionCall,
-        macros::{functions::{allow_phase_change, external, internal, only_self}, storage::storage},
+        macros::{
+            functions::{allow_phase_change, external, internal, only_self, view},
+            storage::storage,
+        },
         messages::delivery::MessageDelivery,
         note::{
             note_getter_options::NoteGetterOptions, note_interface::NoteProperties,
@@ -413,7 +416,9 @@ pub contract ClaimFPC {
     /// fee juice plus `charge`. Asserting it in private means a batch the allowance does not cover cannot be proven.
     #[internal("private")]
     fn _pay(user: AztecAddress, note: AllowanceNote, rail: Rail, charge: u128, anchor_ts: u64) {
-        let cost = max_fee(self.context.gas_settings()) + charge;
+        let fee = max_fee(self.context.gas_settings());
+        assert(fee <= rail.max_l2_fee, "L2 fee above the cap");
+        let cost = fee + charge;
         let left = spend(note, cost, anchor_ts, rail.allowance, rail.refill_period);
         if left.is_some() {
             self.storage.allowances.at(user).insert(left.unwrap_unchecked()).deliver(
@@ -465,12 +470,29 @@ pub contract ClaimFPC {
     }
 
     /// Checks the request of `params` against the rules of `rail_id`. Returns the ledger to send it to, and its
-    /// charge.
+    /// charge. The balance check runs in public right before the ledger debits the request.
     #[internal("private")]
     fn _price_relay(rail_id: u8, params: RelayParams) -> (AztecAddress, Charge) {
         let config = config_of(self.address);
-        let amount = relay_max_cost(self.address, rail_at(config, rail_id), params);
+        let rail = rail_at(config, rail_id);
+        let anchor_ts = self.context.get_anchor_block_header().timestamp();
+        let amount = relay_max_cost(self.address, rail, params, anchor_ts);
+        if rail.min_relay_balance != 0 {
+            self.enqueue_self_static._assert_relay_balance(
+                config.relay_ledger,
+                rail.min_relay_balance + amount,
+            );
+        }
         (config.relay_ledger, Charge { rail: rail_id, amount })
+    }
+
+    /// Refuses a request that would leave less than the rail's `min_relay_balance`.
+    #[external("public")]
+    #[only_self]
+    #[view]
+    fn _assert_relay_balance(relay_ledger: AztecAddress, needed: u128) {
+        let balance = self.view(RelayLedger::at(relay_ledger).balance_of(self.address));
+        assert(balance >= needed, "relay balance reserved for other rails");
     }
 
     /// Asserts that the domain owner signed NameClaim{name_hash, account, nonce, deadline}, against the key pinned

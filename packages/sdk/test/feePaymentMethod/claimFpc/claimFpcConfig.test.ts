@@ -32,6 +32,9 @@ const SWEEP_RAIL = {
   maxPriorityAztecPerGas: "16",
   maxRelayTip: "17",
   maxLatencyTip: "18",
+  maxRelayLifetime: "19",
+  minRelayBalance: "20",
+  maxL2Fee: "21",
 } as const
 const OPEN_RAIL = {
   name: "registered",
@@ -43,6 +46,9 @@ const OPEN_RAIL = {
   maxPriorityAztecPerGas: "0",
   maxRelayTip: "0",
   maxLatencyTip: "0",
+  maxRelayLifetime: "0",
+  minRelayBalance: "0",
+  maxL2Fee: "0",
 } as const
 const CONFIG: ClaimFpcConfigJson = {
   domainOwnerPubKey: `0x04${half(1)}${half(2)}${half(3)}${half(4)}`,
@@ -53,7 +59,7 @@ const CONFIG: ClaimFpcConfigJson = {
   namePortalRecipient: word(10),
   migrationClaimDeadline: "11",
   relayLedger: word(12),
-  claimSecret: word(19),
+  claimSecret: word(22),
   rails: [SWEEP_RAIL, OPEN_RAIL],
 }
 
@@ -64,45 +70,51 @@ describe("claimFpcConfigHash", () => {
   it("is the hash that the contract computes", async () => {
     // The other half is `the_hash_matches_the_typescript_builder` in claim_fpc/src/config.nr.
     expect(await hashOf(CONFIG)).toBe(
-      "0x10ebaf13761195b31f30a2c7c73b40f4fb3d02d14550c180b38e6116c16e8e15",
+      "0x15a3dfaa3ba2383f4781e68001534f6bcb30f4a5e1d27434bae3ff3e79bddd86",
     )
   })
 
   it.each<[string, Partial<ClaimFpcConfigJson>]>([
     ["domainOwnerPubKey", { domainOwnerPubKey: `0x04${half(1)}${half(2)}${half(3)}${half(5)}` }],
     ["registryDomainSeparator", { registryDomainSeparator: `0x${half(5)}${half(7)}` }],
-    ["accountFactory", { accountFactory: address(20) }],
-    ["accountImplementation", { accountImplementation: address(20) }],
-    ["namePortal", { namePortal: address(20) }],
-    ["namePortalRecipient", { namePortalRecipient: word(20) }],
-    ["migrationClaimDeadline", { migrationClaimDeadline: "20" }],
-    ["relayLedger", { relayLedger: word(20) }],
-    ["claimSecret", { claimSecret: word(20) }],
+    ["accountFactory", { accountFactory: address(23) }],
+    ["accountImplementation", { accountImplementation: address(23) }],
+    ["namePortal", { namePortal: address(23) }],
+    ["namePortalRecipient", { namePortalRecipient: word(23) }],
+    ["migrationClaimDeadline", { migrationClaimDeadline: "23" }],
+    ["relayLedger", { relayLedger: word(23) }],
+    ["claimSecret", { claimSecret: word(23) }],
     ["a rail's gate", { rails: [{ ...SWEEP_RAIL, gateSelector: "0x000000a3" }, OPEN_RAIL] }],
     [
       "a rail's relay target",
       {
-        rails: [{ ...SWEEP_RAIL, relay: { ...SWEEP_RAIL.relay, target: address(20) } }, OPEN_RAIL],
+        rails: [{ ...SWEEP_RAIL, relay: { ...SWEEP_RAIL.relay, target: address(23) } }, OPEN_RAIL],
       },
     ],
     [
       "a rail's relay selector",
       {
         rails: [
-          { ...SWEEP_RAIL, relay: { ...SWEEP_RAIL.relay, selector: "0x00000014" } },
+          { ...SWEEP_RAIL, relay: { ...SWEEP_RAIL.relay, selector: "0x00000017" } },
           OPEN_RAIL,
         ],
       },
     ],
-    ["a rail's allowance", { rails: [{ ...SWEEP_RAIL, allowance: "20" }, OPEN_RAIL] }],
-    ["a rail's refill period", { rails: [{ ...SWEEP_RAIL, refillPeriod: "20" }, OPEN_RAIL] }],
-    ["a rail's gas price cap", { rails: [{ ...SWEEP_RAIL, maxAztecPerGas: "20" }, OPEN_RAIL] }],
+    ["a rail's allowance", { rails: [{ ...SWEEP_RAIL, allowance: "23" }, OPEN_RAIL] }],
+    ["a rail's refill period", { rails: [{ ...SWEEP_RAIL, refillPeriod: "23" }, OPEN_RAIL] }],
+    ["a rail's gas price cap", { rails: [{ ...SWEEP_RAIL, maxAztecPerGas: "23" }, OPEN_RAIL] }],
     [
       "a rail's priority fee cap",
-      { rails: [{ ...SWEEP_RAIL, maxPriorityAztecPerGas: "20" }, OPEN_RAIL] },
+      { rails: [{ ...SWEEP_RAIL, maxPriorityAztecPerGas: "23" }, OPEN_RAIL] },
     ],
-    ["a rail's relay tip cap", { rails: [{ ...SWEEP_RAIL, maxRelayTip: "20" }, OPEN_RAIL] }],
-    ["a rail's latency tip cap", { rails: [{ ...SWEEP_RAIL, maxLatencyTip: "20" }, OPEN_RAIL] }],
+    ["a rail's relay tip cap", { rails: [{ ...SWEEP_RAIL, maxRelayTip: "23" }, OPEN_RAIL] }],
+    ["a rail's latency tip cap", { rails: [{ ...SWEEP_RAIL, maxLatencyTip: "23" }, OPEN_RAIL] }],
+    ["a rail's relay lifetime", { rails: [{ ...SWEEP_RAIL, maxRelayLifetime: "23" }, OPEN_RAIL] }],
+    [
+      "a rail's relay balance floor",
+      { rails: [{ ...SWEEP_RAIL, minRelayBalance: "23" }, OPEN_RAIL] },
+    ],
+    ["a rail's L2 fee cap", { rails: [{ ...SWEEP_RAIL, maxL2Fee: "23" }, OPEN_RAIL] }],
     ["the rails' order", { rails: [OPEN_RAIL, SWEEP_RAIL] }],
     ["the number of rails", { rails: [SWEEP_RAIL] }],
   ])("commits to %s", async (_, change) => {
@@ -125,6 +137,9 @@ describe("parseClaimFpcConfig", () => {
         maxPriorityAztecPerGas: 16n,
         maxRelayTip: 17n,
         maxLatencyTip: 18n,
+        maxRelayLifetime: 19n,
+        minRelayBalance: 20n,
+        maxL2Fee: 21n,
       },
       {
         railId: 1,
@@ -136,6 +151,9 @@ describe("parseClaimFpcConfig", () => {
         maxPriorityAztecPerGas: 0n,
         maxRelayTip: 0n,
         maxLatencyTip: 0n,
+        maxRelayLifetime: 0n,
+        minRelayBalance: 0n,
+        maxL2Fee: 0n,
       },
     ])
   })
@@ -168,6 +186,7 @@ describe("parseClaimFpcConfig", () => {
     ],
     ["an allowance past u128", rail({ allowance: `${1n << 128n}` }), "must fit u128"],
     ["a refill period past u64", rail({ refillPeriod: `${1n << 64n}` }), "must fit u64"],
+    ["no relay balance floor", rail({ minRelayBalance: undefined }), "rails.0.minRelayBalance:"],
     ["a number", rail({ allowance: 13 }), "rails.0.allowance:"],
     ["a signed amount", rail({ maxRelayTip: "-1" }), "maxRelayTip: must be a decimal string"],
     ["a hex amount", rail({ maxLatencyTip: "0x10" }), "maxLatencyTip: must be a decimal string"],

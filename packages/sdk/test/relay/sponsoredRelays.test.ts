@@ -12,7 +12,7 @@ import {
   type RelayPrice,
   type RelayQuoteInputs,
 } from "../../src/relay/relayQuote.js"
-import { relayDeadline } from "../../src/relay/relayRequest.js"
+import { RELAY_MAX_LIFETIME_S, relayDeadline } from "../../src/relay/relayRequest.js"
 import {
   estimateRelayCharge,
   planSponsoredRelays,
@@ -53,6 +53,9 @@ const sponsor: RelaySponsor = {
   maxPriorityAztecPerGas: plain.maxPriorityAztecPerGas * 4n,
   maxRelayTip: plain.relayTip * 2n,
   maxLatencyTip: 10n ** 20n,
+  maxRelayLifetime: RELAY_MAX_LIFETIME_S,
+  minRelayBalance: 0n,
+  maxL2Fee: 10n ** 24n,
 }
 
 const data = (word: string): Hex => `0x12345678${word.repeat(32)}`
@@ -95,12 +98,14 @@ describe("planSponsoredRelays", () => {
     expect(plan.charge).toBe(cost(100_000n, plain) + cost(300_000n, plain))
   })
 
-  it("dates every request at the latest deadline the ledger takes from the chain's time", async () => {
-    const plan = await planSponsoredRelays(sponsor, quote, [relay(100_000n), relay(100_000n, "22")])
-    expect(plan.requests.map(({ deadline }) => deadline)).toEqual([
-      relayDeadline(CHAIN_NOW),
-      relayDeadline(CHAIN_NOW),
-    ])
+  it.each([
+    ["the ledger", RELAY_MAX_LIFETIME_S],
+    ["a rail with a shorter lifetime", 3_600n],
+  ])("dates every request at the latest deadline %s takes", async (_, maxRelayLifetime) => {
+    const relays = [relay(100_000n), relay(100_000n, "22")]
+    const plan = await planSponsoredRelays({ ...sponsor, maxRelayLifetime }, quote, relays)
+    const latest = relayDeadline(CHAIN_NOW, maxRelayLifetime)
+    expect(plan.requests.map(({ deadline }) => deadline)).toEqual([latest, latest])
   })
 
   it("gives two equal calls two request ids", async () => {

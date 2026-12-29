@@ -63,6 +63,9 @@ export const sponsor: RelaySponsor = {
   maxPriorityAztecPerGas: price.maxPriorityAztecPerGas * 4n,
   maxRelayTip: price.relayTip * 2n,
   maxLatencyTip: 10n ** 20n,
+  maxRelayLifetime: 86_400n,
+  minRelayBalance: 0n,
+  maxL2Fee: 10n ** 24n,
 }
 
 /** A PXE that already holds the ledger, so registering it reads nothing. */

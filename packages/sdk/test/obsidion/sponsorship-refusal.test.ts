@@ -147,20 +147,31 @@ describe.each(Object.entries(tries))("a refused batch the wallet was asked to %s
     },
   )
 
-  it("reads the node's refusal of max fees under the block's as sponsorship.feesTooHigh", async () => {
-    const failure = new Error(
+  it.each([
+    [
+      "the node's refusal of max fees under the block's",
+      "sponsorship.feesTooHigh",
       "Invalid tx: Insufficient fee per gas (maxFee=da:10000000000000,l2:10000000000000 required=da:0,l2:11184955600000)",
-    )
-    const refused = run(new FailingWallet(failure), await batch(1, "sponsor"))
-    await expect(refused).rejects.toMatchObject({ code: "sponsorship.feesTooHigh", cause: failure })
-  })
-
-  it("reads a relay the FPC's relay balance cannot cover as sponsorship.paused", async () => {
-    const failure = new Error(
+    ],
+    [
+      "an L2 fee above the rail's cap",
+      "sponsorship.feesTooHigh",
+      "Assertion failed: L2 fee above the cap 'fee <= rail.max_l2_fee'",
+    ],
+    [
+      "a relay the FPC's relay balance cannot cover",
+      "sponsorship.paused",
       "Assertion failed: attempt to subtract with overflow 'balance.read() - max_cost'",
-    )
+    ],
+    [
+      "a relay that leaves the other rails too little of the relay balance",
+      "sponsorship.paused",
+      "Assertion failed: relay balance reserved for other rails 'balance >= needed'",
+    ],
+  ])("reads %s as %s", async (_, code, message) => {
+    const failure = new Error(message)
     const refused = run(new FailingWallet(failure), await batch(1, "sponsor"))
-    await expect(refused).rejects.toMatchObject({ code: "sponsorship.paused", cause: failure })
+    await expect(refused).rejects.toMatchObject({ code, cause: failure })
   })
 
   describe("a simulation that ran out of gas", () => {

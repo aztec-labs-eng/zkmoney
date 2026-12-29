@@ -1,6 +1,6 @@
 /**
  * ClaimFPC e2e: how an FPC's configuration binds, each case on an FPC of its own: an exhausted
- * allowance and its refill, a batch that costs more than the whole allowance, a gate selector that
+ * allowance and its refill, a batch that costs more than its rail lets one cost, a gate selector that
  * is not a gate, and a config the address does not commit to. The subscription nullifier is siloed
  * per instance, so the user needs no subscription elsewhere.
  *
@@ -158,26 +158,25 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     TIMEOUT * 3,
   )
 
-  it(
-    "refuses a batch that costs more than the rail's whole allowance",
-    async () => {
+  it.each([
+    ["the rail's whole allowance", { allowance: 1_000n }, /cost above the allowance/],
+    ["the rail's cap on the L2 fee", { maxL2Fee: 1_000n }, /L2 fee above the cap/],
+  ])(
+    "refuses a batch that costs more than %s",
+    async (_, terms, refusal) => {
       const fpc = await setupClaimFPC(
         wallet,
         admin,
         sponsoredFeePaymentMethod,
-        await makeTestClaimFpcConfig([openRailSpec({ allowance: 1_000n })]),
+        await makeTestClaimFpcConfig([openRailSpec(terms)]),
       )
       const rail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
-      await expect(wallet.sendTx(await subscribeTo(fpc, rail), sendOpts())).rejects.toThrow(
-        /cost above the allowance/,
-      )
+      await expect(wallet.sendTx(await subscribeTo(fpc, rail), sendOpts())).rejects.toThrow(refusal)
       // The same refusal for a batch with a public call, which cannot be simulated at this gas.
       const withPublicCall = await subscribeTo(fpc, rail, {
         innerCalls: [await noopCall(), await publicCall()],
       })
-      await expect(wallet.sendTx(withPublicCall, sendOpts())).rejects.toThrow(
-        /cost above the allowance/,
-      )
+      await expect(wallet.sendTx(withPublicCall, sendOpts())).rejects.toThrow(refusal)
     },
     TIMEOUT,
   )

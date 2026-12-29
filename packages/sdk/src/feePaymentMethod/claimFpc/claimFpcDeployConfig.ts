@@ -37,6 +37,9 @@ const MAX_AZTEC_PER_GAS = AZTEC / 1_000n
 /** The most a relay request pays per L1 gas on top of the base fee: 0.0002 AZTEC. */
 const MAX_PRIORITY_AZTEC_PER_GAS = AZTEC / 5_000n
 
+/** The longest a relay request stays runnable, in seconds: the ledger's own bound. */
+const MAX_RELAY_LIFETIME = DAY
+
 /** The most a sign-up spends per refill period, on L2 fees and the sweep of its deposit. */
 const REGISTRATION_ALLOWANCE = 1_000n * AZTEC
 /** The seconds after which a sign-up's allowance refills. */
@@ -45,6 +48,15 @@ const REGISTRATION_REFILL_PERIOD = 30n * DAY
 const REGISTRATION_MAX_RELAY_TIP = 100n * AZTEC
 /** The most a sign-up's relay request pays the prover of its checkpoint. */
 const REGISTRATION_MAX_LATENCY_TIP = 0n
+/** The seconds a sign-up's relay request stays runnable. Long enough to wait out a rise in L1 gas, because the cost of
+ *  a request that expires never returns to the sign-up's allowance. Under a day, because one whose deposit was taken
+ *  back never runs, and holds its AZTEC until it can be refunded. */
+const REGISTRATION_MAX_RELAY_LIFETIME = 6n * 3_600n
+/** The relay balance that sign-ups leave to the other rails. It covers one upgrade's whole allowance and several days
+ *  of the other users' requests, the time a person has to send the refunds or a top-up. */
+const REGISTRATION_MIN_RELAY_BALANCE = 30_000n * AZTEC
+/** The most L2 fee one batch of a sign-up pays. */
+const REGISTRATION_MAX_L2_FEE = 150n * AZTEC
 
 /** The most a registered user spends per refill period, on L2 fees, relays and gifted vouchers. */
 const REGISTERED_ALLOWANCE = 500n * AZTEC
@@ -83,7 +95,8 @@ export function claimFpcRails(registrationSIPAFactory: Address): ClaimFpcRailSpe
       name: RAIL_REGISTRATION,
       gate: "nameClaim",
       // The gate admits a user before they paid, and a relayer keeps its tip. Only the sweep of a paid sign-up
-      // earns one here.
+      // earns one here. A sweep that never runs holds its max cost until its refund, so sign-ups can use the relay
+      // balance only down to a floor.
       relay: { target: registrationSIPAFactory, selector: DEPLOY_AND_SWEEP_SELECTOR },
       allowance: REGISTRATION_ALLOWANCE,
       refillPeriod: REGISTRATION_REFILL_PERIOD,
@@ -91,6 +104,9 @@ export function claimFpcRails(registrationSIPAFactory: Address): ClaimFpcRailSpe
       maxPriorityAztecPerGas: MAX_PRIORITY_AZTEC_PER_GAS,
       maxRelayTip: REGISTRATION_MAX_RELAY_TIP,
       maxLatencyTip: REGISTRATION_MAX_LATENCY_TIP,
+      maxRelayLifetime: REGISTRATION_MAX_RELAY_LIFETIME,
+      minRelayBalance: REGISTRATION_MIN_RELAY_BALANCE,
+      maxL2Fee: REGISTRATION_MAX_L2_FEE,
     },
     {
       name: RAIL_REGISTERED,
@@ -101,6 +117,9 @@ export function claimFpcRails(registrationSIPAFactory: Address): ClaimFpcRailSpe
       maxPriorityAztecPerGas: MAX_PRIORITY_AZTEC_PER_GAS,
       maxRelayTip: REGISTERED_MAX_RELAY_TIP,
       maxLatencyTip: REGISTERED_MAX_LATENCY_TIP,
+      maxRelayLifetime: MAX_RELAY_LIFETIME,
+      minRelayBalance: 0n,
+      maxL2Fee: REGISTERED_ALLOWANCE,
     },
     // No gate admits a subscriber here: a note arrives only by `gift_voucher`.
     {
@@ -112,6 +131,9 @@ export function claimFpcRails(registrationSIPAFactory: Address): ClaimFpcRailSpe
       maxPriorityAztecPerGas: MAX_PRIORITY_AZTEC_PER_GAS,
       maxRelayTip: VOUCHER_MAX_RELAY_TIP,
       maxLatencyTip: VOUCHER_MAX_LATENCY_TIP,
+      maxRelayLifetime: MAX_RELAY_LIFETIME,
+      minRelayBalance: 0n,
+      maxL2Fee: VOUCHER_ALLOWANCE,
     },
     {
       name: RAIL_MIGRATION,
@@ -122,6 +144,9 @@ export function claimFpcRails(registrationSIPAFactory: Address): ClaimFpcRailSpe
       maxPriorityAztecPerGas: MAX_PRIORITY_AZTEC_PER_GAS,
       maxRelayTip: MIGRATION_MAX_RELAY_TIP,
       maxLatencyTip: MIGRATION_MAX_LATENCY_TIP,
+      maxRelayLifetime: MAX_RELAY_LIFETIME,
+      minRelayBalance: 0n,
+      maxL2Fee: MIGRATION_ALLOWANCE,
     },
   ]
 }
@@ -177,6 +202,9 @@ export async function buildClaimFpcConfig(
         maxPriorityAztecPerGas: terms.maxPriorityAztecPerGas.toString(),
         maxRelayTip: terms.maxRelayTip.toString(),
         maxLatencyTip: terms.maxLatencyTip.toString(),
+        maxRelayLifetime: terms.maxRelayLifetime.toString(),
+        minRelayBalance: terms.minRelayBalance.toString(),
+        maxL2Fee: terms.maxL2Fee.toString(),
       })),
     ),
   }

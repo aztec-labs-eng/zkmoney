@@ -59,9 +59,11 @@ import { BOOTSTRAP_PK, NAME_HASH, feeLimitOf, s, setupClaimFpcSuite, txHashOf } 
 /** The gas limit the tests ask for a sweep. */
 const SWEEP_GAS_LIMIT = 100_000n
 /** What the FPC's relay balance starts with: a few sweeps' worth. */
-const RELAY_BALANCE = 400n * AZTEC
-/** The rail that relays the sweeper's `sweep` and no other L1 call. */
+const RELAY_BALANCE = 1_000n * AZTEC
+/** The rail that relays the sweeper's `sweep` and no other L1 call. It leaves some of the relay balance. */
 const SWEEP_RAIL = "sweep-only"
+/** The rail that must leave the whole relay balance, so it can request nothing. */
+const RESERVED_RAIL = "reserved"
 
 describe("ClaimFPC: relays through aztec-relay (e2e)", () => {
   let wallet: ObsidionWalletTest
@@ -71,6 +73,7 @@ describe("ClaimFPC: relays through aztec-relay (e2e)", () => {
   let fpcContract: ClaimFPCContract
   let rail: ClaimFpcRail
   let sweepRail: ClaimFpcRail
+  let reservedRail: ClaimFpcRail
   /** The request the tests follow from its batch to its remainder. */
   let requested: { id: Hex; relay: ClaimFpcRelayCall }
 
@@ -160,13 +163,16 @@ describe("ClaimFPC: relays through aztec-relay (e2e)", () => {
           openRailSpec({
             name: SWEEP_RAIL,
             relay: { target: relay.sweeper, selector: toFunctionSelector(sweep) },
+            minRelayBalance: 100n * AZTEC,
           }),
+          openRailSpec({ name: RESERVED_RAIL, minRelayBalance: RELAY_BALANCE }),
         ],
         { relayLedger: relay.ledger.address },
       ),
     )
     rail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
     sweepRail = fixtureRail(fpc, SWEEP_RAIL)
+    reservedRail = fixtureRail(fpc, RESERVED_RAIL)
     fpcContract = ClaimFPCContract.at(fpc.fpcAddress, fpc.fpcArtifact, wallet)
     // The relayer skips the requests mined before its first poll.
     await relay.pollRelayer()
@@ -208,6 +214,24 @@ describe("ClaimFPC: relays through aztec-relay (e2e)", () => {
       expect(await isSwept(relay, requested.id)).toBe(false)
     },
     TIMEOUT * 2,
+  )
+
+  it(
+    "refuses a relay that leaves less of the balance than its rail must",
+    async () => {
+      const balance = await relayBalanceOf(relay, fpc.fpcAddress)
+      const { relay: call } = await sweepRequest(reservedRail)
+      expect(call.maxCost).toBeLessThan(balance)
+
+      await expect(
+        wallet.sendTx(await subscribe([call.call], call.charge, reservedRail), sendOpts()),
+      ).rejects.toMatchObject({
+        code: "sponsorship.paused",
+        message: expect.stringMatching(/relay balance reserved for other rails/),
+      })
+      expect(await relayBalanceOf(relay, fpc.fpcAddress)).toBe(balance)
+    },
+    TIMEOUT,
   )
 
   it(

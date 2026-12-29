@@ -58,8 +58,8 @@ import { fundRelayBalance, releasedWithdrawal, runRelease, setupRelease } from "
 
 /** What a voucher costs its gifter and pays for its one batch: the shipped voucher rail's allowance. */
 export const VOUCHER_WORTH = 250n * AZTEC
-/** What the FPC's relay balance starts with: more than a suite's releases draw. */
-export const RELAY_BALANCE = 2_000n * AZTEC
+/** What a suite's relays can draw of the FPC's relay balance, on top of what a sign-up's rail must leave. */
+const RELAY_BALANCE = 2_000n * AZTEC
 
 const CREATOR_NAME_HASH = toBytes(keccak256(toBytes("paylink-creator")))
 
@@ -118,6 +118,7 @@ export async function setupPaylinkVouchers(opts: {
   await sandbox.fundPrivateBalance({ amount: opts.funds, recipient: creator.getAddress() })
 
   const relay = await setupRelease(sandbox)
+  const signUpRail = registration && registrationRailSpec(sandbox)
   const identity = registration && (await deployedIdentity(sandbox, registration.domainOwnerKey))
   const fpc = await setupClaimFPC(
     wallet,
@@ -129,12 +130,17 @@ export async function setupPaylinkVouchers(opts: {
           allowance: TEST_RAIL_TERMS.allowance + BigInt(opts.vouchers) * VOUCHER_WORTH,
         }),
         { name: TEST_RAIL_VOUCHER, gate: "none", allowance: VOUCHER_WORTH, refillPeriod: 0n },
-        ...(registration ? [registrationRailSpec(sandbox)] : []),
+        ...(signUpRail ? [signUpRail] : []),
       ],
       { relayLedger: relay.ledger.address, identity },
     ),
   )
-  await fundRelayBalance(sandbox, relay, fpc.fpcAddress, RELAY_BALANCE)
+  await fundRelayBalance(
+    sandbox,
+    relay,
+    fpc.fpcAddress,
+    RELAY_BALANCE + (signUpRail?.minRelayBalance ?? 0n),
+  )
   const registeredRail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
   const voucherRail = fixtureRail(fpc, TEST_RAIL_VOUCHER)
   const sponsorOn = (rail: ClaimFpcRail) => fixtureSponsor(fpc, rail.name)

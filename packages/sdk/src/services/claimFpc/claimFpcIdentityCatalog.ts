@@ -1,7 +1,7 @@
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { type ContractService, DEFAULT_CONTRACTS } from "@obsidion/contracts"
 
-import { parseClaimFpcConfig } from "../../feePaymentMethod/claimFpc/claimFpcConfig.js"
+import { parseClaimFpcIdentity } from "../../feePaymentMethod/claimFpc/claimFpcConfig.js"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import { readPublicImmutable } from "../../utils/publicImmutable.js"
 
@@ -148,11 +148,11 @@ async function readConfig(
   { fpcAddress, config }: ClaimFpcCatalogEntry,
 ): Promise<ClaimFpcConfigFields> {
   if (config !== undefined) {
-    const published = parseClaimFpcConfig(config).config
+    const { accountFactory, accountImplementation, namePortal } = parseClaimFpcIdentity(config)
     return {
-      factory_address: published.factory_address.toBigInt(),
-      implementation_address: published.implementation_address.toBigInt(),
-      name_portal_address: published.name_portal_address.toBigInt(),
+      factory_address: BigInt(accountFactory),
+      implementation_address: BigInt(accountImplementation),
+      name_portal_address: BigInt(namePortal),
     }
   }
   const address = AztecAddress.fromStringUnsafe(fpcAddress)

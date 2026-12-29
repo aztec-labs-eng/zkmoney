@@ -26,6 +26,12 @@ export interface ClaimFpcRailTerms {
   maxPriorityAztecPerGas: bigint
   maxRelayTip: bigint
   maxLatencyTip: bigint
+  /** How long a relay request may stay runnable, in seconds. */
+  maxRelayLifetime: bigint
+  /** The FPC's relay balance that a relay request must leave, for the other rails. */
+  minRelayBalance: bigint
+  /** The most fee juice one batch can cost. */
+  maxL2Fee: bigint
 }
 
 /** One function of an L1 contract. */
@@ -55,6 +61,9 @@ export interface ClaimFpcRailSlot {
   max_priority_aztec_per_gas: bigint
   max_relay_tip: bigint
   max_latency_tip: bigint
+  max_relay_lifetime: bigint
+  min_relay_balance: bigint
+  max_l2_fee: bigint
 }
 
 /** Mirror of the Noir `Config`. */
@@ -115,6 +124,9 @@ const railSchema = z.object({
   maxPriorityAztecPerGas: integer(128),
   maxRelayTip: integer(128),
   maxLatencyTip: integer(128),
+  maxRelayLifetime: integer(64),
+  minRelayBalance: integer(128),
+  maxL2Fee: integer(128),
 })
 
 const configSchema = z.object({
@@ -142,6 +154,13 @@ const configSchema = z.object({
     ),
 })
 
+/** The fields that say which account an FPC sponsors. */
+const identitySchema = configSchema.pick({
+  accountFactory: true,
+  accountImplementation: true,
+  namePortal: true,
+})
+
 /** The config as a deployment publishes it, in its ClaimFPC record. */
 export type ClaimFpcConfigJson = z.input<typeof configSchema>
 
@@ -152,16 +171,26 @@ export interface ParsedClaimFpcConfig {
   rails: ClaimFpcRail[]
 }
 
+function read<S extends z.ZodType>(schema: S, raw: unknown): z.output<S> {
+  const parsed = schema.safeParse(raw)
+  if (parsed.success) return parsed.data
+  const issues = parsed.error.issues.map(
+    ({ path, message }) => `${path.join(".") || "config"}: ${message}`,
+  )
+  throw new Error(`invalid ClaimFPC config: ${issues.join("; ")}`)
+}
+
+/**
+ * Which account a published config sponsors. It reads no other field, because a retired ClaimFPC
+ * keeps the config of its own class, which can lack a field that a rail has now.
+ */
+export function parseClaimFpcIdentity(raw: unknown): z.output<typeof identitySchema> {
+  return read(identitySchema, raw)
+}
+
 /** Reads a published config. It throws on anything the contract or this sdk has no use for. */
 export function parseClaimFpcConfig(raw: unknown): ParsedClaimFpcConfig {
-  const parsed = configSchema.safeParse(raw)
-  if (!parsed.success) {
-    const issues = parsed.error.issues.map(
-      ({ path, message }) => `${path.join(".") || "config"}: ${message}`,
-    )
-    throw new Error(`invalid ClaimFPC config: ${issues.join("; ")}`)
-  }
-  const { rails, ...json } = parsed.data
+  const { rails, ...json } = read(configSchema, raw)
   const ownerKey = toBytes(json.domainOwnerPubKey)
   const [xHi, xLo] = bytes32ToFieldPair(ownerKey.slice(1, 33))
   const [yHi, yLo] = bytes32ToFieldPair(ownerKey.slice(33, 65))
@@ -199,6 +228,9 @@ function railSlot(rail: z.output<typeof railSchema> | undefined): ClaimFpcRailSl
     max_priority_aztec_per_gas: rail?.maxPriorityAztecPerGas ?? 0n,
     max_relay_tip: rail?.maxRelayTip ?? 0n,
     max_latency_tip: rail?.maxLatencyTip ?? 0n,
+    max_relay_lifetime: rail?.maxRelayLifetime ?? 0n,
+    min_relay_balance: rail?.minRelayBalance ?? 0n,
+    max_l2_fee: rail?.maxL2Fee ?? 0n,
   }
 }
 

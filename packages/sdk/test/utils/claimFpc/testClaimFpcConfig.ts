@@ -39,7 +39,7 @@ export const SYNTHETIC_IDENTITY: TestClaimFpcIdentity = {
 /** One AZTEC, in base units. */
 export const AZTEC = 10n ** 18n
 
-/** The allowance and relay caps a test rail has unless its spec says otherwise. */
+/** The allowance and caps a test rail has unless its spec says otherwise. */
 export const TEST_RAIL_TERMS: ClaimFpcRailTerms = {
   allowance: 500n * AZTEC,
   refillPeriod: 86400n,
@@ -47,6 +47,9 @@ export const TEST_RAIL_TERMS: ClaimFpcRailTerms = {
   maxPriorityAztecPerGas: AZTEC / 5000n,
   maxRelayTip: 50n * AZTEC,
   maxLatencyTip: 300n * AZTEC,
+  maxRelayLifetime: 86400n,
+  minRelayBalance: 0n,
+  maxL2Fee: 500n * AZTEC,
 }
 
 /** The rail names the shipped deployment has. */

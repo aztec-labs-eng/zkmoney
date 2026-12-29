@@ -134,7 +134,7 @@ export function relayRequestOptions(
         sponsor.maxRelayTip,
       ),
     },
-    deadline: relayDeadline(quote.chainNow),
+    deadline: relayDeadline(quote.chainNow, sponsor.maxRelayLifetime),
     precondition: relay.precondition,
     latency: relay.latency,
   }
@@ -150,7 +150,7 @@ export async function planSponsoredRelays(
   quote: RelayQuote,
   relays: readonly PlannedRelay[],
 ): Promise<SponsoredRelays> {
-  const deadline = relayDeadline(quote.chainNow)
+  const deadline = relayDeadline(quote.chainNow, sponsor.maxRelayLifetime)
   const built = await Promise.all(
     relays.map((relay) =>
       buildClaimFpcRelayCall({

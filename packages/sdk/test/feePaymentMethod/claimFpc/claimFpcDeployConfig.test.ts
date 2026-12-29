@@ -102,6 +102,23 @@ describe("the shipped rails", () => {
     }
   })
 
+  it("keep a sign-up off what the other rails need, and refundable within six hours", () => {
+    // Sign-ups are free to fake, and every rail draws on one relay balance.
+    const [signUps, others] = [true, false].map((opened) =>
+      rails.filter(({ gate }) => (gate === "nameClaim") === opened),
+    ) as [typeof rails, typeof rails]
+    const largest = others.reduce(
+      (most, { allowance }) => (allowance > most ? allowance : most),
+      0n,
+    )
+    for (const { minRelayBalance, maxRelayLifetime, maxL2Fee, allowance } of signUps) {
+      expect(minRelayBalance).toBeGreaterThan(largest)
+      expect(maxRelayLifetime).toBeLessThanOrEqual(6n * 3_600n)
+      expect(maxL2Fee).toBeLessThan(allowance)
+    }
+    for (const { minRelayBalance } of others) expect(minRelayBalance).toBe(0n)
+  })
+
   it("never refill a rail that no gate guards", () => {
     // The contract gifts a note only onto such a rail.
     const ungated = rails.filter(({ gate }) => gate === "none")

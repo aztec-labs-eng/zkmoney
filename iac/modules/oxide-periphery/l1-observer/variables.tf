@@ -108,9 +108,9 @@ variable "check_failure_minutes" {
 }
 
 variable "relay_balance_low_tokens" {
-  description = "Relay balance of a label's ClaimFPC in the relay ledger, in AZTEC, below which the relay balance alarm is active. The default is two days of relay spend at recent traffic, 1,400 AZTEC a day. The ledger holds the max cost of each request until its claim, at most 500 AZTEC for one request, so a balance below the default can run out within two days."
+  description = "Relay balance of a label's ClaimFPC in the relay ledger, in AZTEC, below which the relay balance alarm is active. The default is two days of relay spend at recent traffic, 1,400 AZTEC a day, on top of the 30,000 AZTEC that the registration rail leaves to the other rails. Sponsored sign-ups stop at that floor, so keep the threshold above it."
   type        = number
-  default     = 2800
+  default     = 33000
 }
 
 variable "fee_juice_low_tokens" {

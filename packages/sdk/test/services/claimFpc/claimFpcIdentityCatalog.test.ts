@@ -155,6 +155,16 @@ describe("readClaimFpcIdentityCatalog", () => {
     expect(asked).toEqual([])
   })
 
+  it("binds a retired generation whose config predates a rail's field", async () => {
+    const config = await testClaimFpcConfigJson([openRailSpec()])
+    const older = {
+      ...config,
+      rails: config.rails.map(({ maxRelayLifetime: _, ...rail }) => rail),
+    }
+    const { read } = profile({ config, retired: [{ address: RETIRED, config: older }] })
+    expect((await read()).map(({ fpcAddress }) => fpcAddress)).toEqual([CURRENT, RETIRED])
+  })
+
   it("reports a published config it cannot read against its FPC", async () => {
     const config = await testClaimFpcConfigJson([openRailSpec()])
     const { read } = profile({ config, retired: [{ address: RETIRED, config: { rails: [] } }] })

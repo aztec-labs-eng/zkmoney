@@ -28,6 +28,9 @@ const rail: ClaimFpcRail = {
   maxPriorityAztecPerGas: 200n,
   maxRelayTip: 50_000n,
   maxLatencyTip: 300_000n,
+  maxRelayLifetime: 86_400n,
+  minRelayBalance: 0n,
+  maxL2Fee: 1_000_000n,
 }
 /** A rail that relays one L1 function. */
 const sweepRail: ClaimFpcRail = { ...rail, relay: { target: TARGET, selector: "0x12345678" } }

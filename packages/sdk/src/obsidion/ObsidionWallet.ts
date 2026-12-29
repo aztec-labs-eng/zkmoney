@@ -609,10 +609,10 @@ export class ObsidionWallet extends BaseWallet {
   /**
    * The `fee` a simulation of `payload` declares, and what a failure of that simulation is.
    *
-   * A batch the ClaimFPC sponsors declares the gas its allowance can pay for at `maxFeesPerGas`, by
-   * default the fees a send declares. When that is less than the node lets a tx use, a simulation
-   * that runs out of gas is the allowance's refusal, and `shortOf` rejects with it. Any other
-   * payload, and a caller that declares gas limits, keeps `fee` and its failures.
+   * A batch the ClaimFPC sponsors declares the gas its rail pays for at `maxFeesPerGas`, by default
+   * the fees a send declares. When that is less than the node lets a tx use, a simulation that runs
+   * out of gas is the ClaimFPC's refusal, and `shortOf` rejects with it. Any other payload, and a
+   * caller that declares gas limits, keeps `fee` and its failures.
    */
   private async simulationFee(
     payload: ExecutionPayload,
@@ -659,7 +659,7 @@ export class ObsidionWallet extends BaseWallet {
     return sponsoredFeeBudget(this, entrypoint)
   }
 
-  /** The ClaimFPC's refusal of a batch that ran out of the gas its allowance pays for. */
+  /** The ClaimFPC's refusal of a batch that ran out of the gas its rail pays for. */
   protected allowanceShortfall(entrypoint: FunctionCall, cause: unknown): Promise<Error> {
     return allowanceShortfall(this, entrypoint, cause)
   }

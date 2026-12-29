@@ -33,6 +33,14 @@ pub global GATE_NONE: Field = 1;
 /// A relayer is paid the gas it spent at up to `max_aztec_per_gas`, of which up to `max_priority_aztec_per_gas` is
 /// its priority fee, and keeps the tips on top. So the tip caps bound what a user who relays their own request
 /// takes out of an allowance per request.
+///
+/// `max_relay_lifetime` is how many seconds a request may stay runnable. A request holds its max cost until it is
+/// claimed or refunded, and a refund waits for its deadline.
+///
+/// `min_relay_balance` is the relay balance that a request must leave, for the other rails. Every rail draws on the
+/// one balance, so set it on a rail whose users can request relays that never run.
+///
+/// `max_l2_fee` is the most fee juice one batch can cost.
 #[derive(Deserialize, Eq, Serialize)]
 pub struct Rail {
     pub gate_selector: Field,
@@ -44,6 +52,9 @@ pub struct Rail {
     pub max_priority_aztec_per_gas: u128,
     pub max_relay_tip: u128,
     pub max_latency_tip: u128,
+    pub max_relay_lifetime: u64,
+    pub min_relay_balance: u128,
+    pub max_l2_fee: u128,
 }
 
 impl Rail {
@@ -150,6 +161,9 @@ mod test {
             max_priority_aztec_per_gas: 0,
             max_relay_tip: 0,
             max_latency_tip: 0,
+            max_relay_lifetime: 0,
+            min_relay_balance: 0,
+            max_l2_fee: 0,
         }
     }
 
@@ -178,12 +192,15 @@ mod test {
                     max_priority_aztec_per_gas: 16,
                     max_relay_tip: 17,
                     max_latency_tip: 18,
+                    max_relay_lifetime: 19,
+                    min_relay_balance: 20,
+                    max_l2_fee: 21,
                 },
                 rail_with(0xa2, 0),
                 rail_with(0, 0),
                 rail_with(0, 0),
             ],
-            claim_secret: 19,
+            claim_secret: 22,
         }
     }
 
@@ -215,7 +232,7 @@ mod test {
         // packages/sdk/test/feePaymentMethod/claimFpc/claimFpcConfig.test.ts hashes the same config.
         assert_eq(
             two_rail_config().hash(),
-            0x10ebaf13761195b31f30a2c7c73b40f4fb3d02d14550c180b38e6116c16e8e15,
+            0x15a3dfaa3ba2383f4781e68001534f6bcb30f4a5e1d27434bae3ff3e79bddd86,
         );
     }
 }

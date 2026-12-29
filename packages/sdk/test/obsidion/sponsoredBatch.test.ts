@@ -1,6 +1,12 @@
-/** What the wallet reads off a batch the ClaimFPC sponsors, and the gas its allowance pays for. */
+/** What the wallet reads off a batch the ClaimFPC sponsors, and the gas its rail pays for. */
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { FunctionCall, FunctionSelector, FunctionType } from "@aztec-labs/stdlib/abi"
+import type { Wallet } from "@aztec-labs/aztec.js/wallet"
+import {
+  encodeArguments,
+  FunctionCall,
+  FunctionSelector,
+  FunctionType,
+} from "@aztec-labs/stdlib/abi"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { Gas, GasFees } from "@aztec-labs/stdlib/gas"
 import { ExecutionPayload } from "@aztec-labs/stdlib/tx"
@@ -12,7 +18,13 @@ import {
   claimFpcBatchTerms,
   type ClaimFpcGateWitness,
 } from "../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
-import { affordableGas, sponsorEntrypoint } from "../../src/obsidion/sponsoredBatch.js"
+import {
+  affordableGas,
+  allowanceShortfall,
+  sponsoredFeeBudget,
+  sponsorEntrypoint,
+} from "../../src/obsidion/sponsoredBatch.js"
+import { makeTestClaimFpcConfig, openRailSpec } from "../utils/claimFpc/testClaimFpcConfig.js"
 
 const FPC = AztecAddress.fromNumberUnsafe(0xf9c)
 const USER = AztecAddress.fromNumberUnsafe(0xa11ce)
@@ -65,6 +77,59 @@ describe("the terms of a sponsored batch", () => {
     expect(sponsorEntrypoint(new ExecutionPayload(calls, [], [], [], USER))).toBeUndefined()
     expect(sponsorEntrypoint(new ExecutionPayload([transfer], [], [], [], FPC))).toBeUndefined()
   })
+})
+
+describe("the L2 fee a rail pays for", () => {
+  const outOfGas = new Error("Out of gas")
+
+  /** A batch that charges 30 on a rail with an allowance of 100, for a user with `left` of it. */
+  const batchOn = async (kind: "sponsor" | "subscribe", maxL2Fee: bigint, left = 0n) => {
+    const { config } = await makeTestClaimFpcConfig([openRailSpec({ allowance: 100n, maxL2Fee })])
+    const store = fpcArtifact.functions.find(({ name }) => name === "store_config")!
+    const reads: Record<string, Fr[]> = {
+      get_config: encodeArguments(store, [config]),
+      get_allowance: [new Fr(left)],
+    }
+    const wallet = {
+      executeUtility: async ({ name }: FunctionCall) => ({
+        result: reads[name],
+        offchainEffects: [],
+        anchorBlockTimestamp: 0n,
+      }),
+    } as unknown as Wallet
+    const opts = { fpcAddress: FPC, fpcArtifact, user: USER, innerCalls: [transfer] }
+    const batch = { ...opts, railId: 0, charge: 30n }
+    const payload =
+      kind === "sponsor"
+        ? await buildClaimSponsorPayload(batch)
+        : await buildClaimSubscribePayload({ ...batch, gate: { kind: "none" } })
+    return { wallet, entrypoint: sponsorEntrypoint(payload)! }
+  }
+
+  it.each([
+    ["the whole allowance less the charge", "subscribe", 100n, undefined, 70n],
+    ["what is left of the allowance less the charge", "sponsor", 100n, 50n, 20n],
+    ["the rail's fee cap when that is less", "subscribe", 40n, undefined, 40n],
+    ["the rail's fee cap when that is less", "sponsor", 15n, 50n, 15n],
+    ["nothing when the charge takes all", "sponsor", 100n, 30n, 0n],
+  ] as const)("is %s, on a %s", async (_, kind, maxL2Fee, left, budget) => {
+    const { wallet, entrypoint } = await batchOn(kind, maxL2Fee, left)
+    expect(await sponsoredFeeBudget(wallet, entrypoint)).toBe(budget)
+  })
+
+  it.each([
+    ["the fee cap", "subscribe", 40n, undefined, /^L2 fee above the cap/],
+    ["the whole allowance", "subscribe", 100n, undefined, /^cost above the allowance/],
+    ["what is left of the allowance", "sponsor", 100n, 50n, /^allowance exhausted/],
+  ] as const)(
+    "words a batch that needs more gas than %s pays for as the contract does",
+    async (_, kind, maxL2Fee, left, refusal) => {
+      const { wallet, entrypoint } = await batchOn(kind, maxL2Fee, left)
+      const error = await allowanceShortfall(wallet, entrypoint, outOfGas)
+      expect(error.message).toMatch(refusal)
+      expect(error.cause).toBe(outOfGas)
+    },
+  )
 })
 
 describe("affordableGas", () => {
