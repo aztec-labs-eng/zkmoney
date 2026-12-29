@@ -24,6 +24,7 @@ import {
   noticeHaptic,
   onWallet,
   paymentFigure,
+  noticeUntil,
   paymentNotice,
   paymentOf,
   payeeOf,
@@ -422,6 +423,32 @@ test("the payment notice leaves a paylink's cancel to its own sheet", () => {
   const ran = { kind: "cancelPaylink", amount: "25", since: NOW - 1_000 }
   assert.equal(paymentNotice(at("proving", {}, ran), NOTHING, false, NOW), undefined)
   assert.equal(paymentNotice(failed("proving", ran), NOTHING, false, NOW), undefined)
+})
+
+test("an Invest withdrawal's ETH figure never shows or spends as dollars", () => {
+  const ran = { kind: "investWithdraw", amount: "0.05", address: HASH, since: NOW - 1_000 }
+  for (const payment of [at("proving", {}, ran), at("sent", { txHash: HASH }, ran)]) {
+    assert.equal(paymentNotice(payment, NOTHING, false, NOW), undefined)
+    assert.equal(noticeUntil(payment), undefined)
+  }
+  const balance = { atomic: "100000000", decimals: 6 }
+  assert.deepEqual(spendable(balance, at("proving", {}, ran)), balance)
+})
+
+test("Wallet's red and amber tiles leave an Invest withdrawal to its sheet and its row", () => {
+  const ran = { kind: "investWithdraw", amount: "0.05", address: HASH, operationId: "op-w" }
+  const row = { ...transfer, kind: "withdrawal", operationId: "op-w", pending: true }
+  const pending = { items: [row as ActivityItem], complete: true }
+  const closed = { during: "proving", failure: { code: "tx.interrupted" } }
+  const cases: [what: string, payment: EnginePayment][] = [
+    ["failed as it proved", failed("proving", ran)],
+    ["failed after the node had it", failed("sent", ran)],
+    ["zk.money closed on it", at("failed", closed, ran)],
+    ["unconfirmed", at("settled", { txHash: HASH, inBlock: false }, ran)],
+  ]
+  for (const [what, payment] of cases)
+    for (const activity of [NOTHING, pending])
+      assert.equal(paymentNotice(payment, activity, false, NOW), undefined, what)
 })
 
 test("the payment notice words a Savings move as a move, never as a paylink", () => {

@@ -35,5 +35,7 @@ export const copy = {
     deposit: "deposit usdc",
     /** A typed move to Savings, which opens Add to Savings with its amount. */
     addToSavings: "add 50 to savings",
+    /** The coin an investing asset takes, as "deposit eth", which opens its deposit address. */
+    depositCoin: "deposit {coin}",
   },
 }
