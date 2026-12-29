@@ -61,6 +61,8 @@ function palette(theme: Theme) {
       lensRim: design["border-hint"],
       /** The dashed rim of a hint row. */
       hintRim: design["border-hint"],
+      /** The hairline rim of a done row, such as a share already paid. */
+      doneRim: design["border-hairline"],
       /** A toast's fill: the strong text's color, so it stands out from the page in both themes. */
       toast: design["text-strong"],
       /** A toast's words and check, in the page's color. */

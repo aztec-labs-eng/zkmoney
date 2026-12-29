@@ -114,7 +114,7 @@ const useStyles = themedStyles(({ color }) => ({
     backgroundColor: color.tile,
   },
   checked: { borderColor: color.action },
-  done: { backgroundColor: "transparent", borderWidth: 1, borderColor: color.hintRim },
+  done: { backgroundColor: "transparent", borderWidth: 1, borderColor: color.doneRim },
   off: { opacity: opacity.off },
   dimmed: { opacity: opacity.done },
   who: { flex: 1, gap: space[4] },

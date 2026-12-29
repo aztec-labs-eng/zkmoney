@@ -2,12 +2,12 @@ import { Pressable } from "react-native"
 import { Icon, type IconName } from "./Icon"
 import { pressable } from "./pressable"
 import { Text } from "./Text"
-import { opacity, radius, space } from "./tokens"
+import { opacity, radius, size, space } from "./tokens"
 import { themedStyles, usePalette } from "./theme"
 
 /**
  * A small capsule that acts, such as Max beside an amount. `icon` follows the label. `brand` sits on
- * the action gradient, such as a row's own Pay.
+ * the action gradient at a row button's size, such as a row's own Pay.
  */
 export function TextButton({
   label,
@@ -42,7 +42,7 @@ export function TextButton({
         pressed && !disabled && pressable.pressed,
       ]}
     >
-      <Text variant="captionBold" tone={brand ? "white" : "primary"}>
+      <Text variant={brand ? "bodyBold" : "captionBold"} tone={brand ? "white" : "primary"}>
         {label}
       </Text>
       {icon && <Icon name={icon} size={14} color={brand ? color.white : color.textPrimary} />}
@@ -60,6 +60,12 @@ const useStyles = themedStyles(({ color, gradient }) => ({
     borderRadius: radius.full,
     backgroundColor: color.control,
   },
-  brand: { backgroundColor: color.action, backgroundImage: gradient.brand },
+  brand: {
+    height: size.rowButton,
+    paddingVertical: 0,
+    paddingHorizontal: space[16],
+    backgroundColor: color.action,
+    backgroundImage: gradient.brand,
+  },
   off: { opacity: opacity.off },
 }))
