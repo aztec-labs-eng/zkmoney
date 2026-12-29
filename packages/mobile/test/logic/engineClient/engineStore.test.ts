@@ -103,7 +103,7 @@ test("follows the page's own Store before any sign-in, and keeps it through one"
   )
 })
 
-test("shows the account with the activity, contacts, chats, notifications and Savings the page posts for it", () => {
+test("shows the account with the activity, contacts, chats, notifications, Savings and Invest the page posts for it", () => {
   const { native, asked, post } = fakeNative()
   const client = createEngineClient(native)
   assert.deepEqual(asked, [])
@@ -112,6 +112,7 @@ test("shows the account with the activity, contacts, chats, notifications and Sa
     'storeSubscribe {"id":"activity","store":"activity"}',
     'storeSubscribe {"id":"chats","store":"chats"}',
     'storeSubscribe {"id":"contacts","store":"contacts"}',
+    'storeSubscribe {"id":"invest","store":"invest"}',
     'storeSubscribe {"id":"notifications","store":"notifications"}',
     'storeSubscribe {"id":"savings","store":"savings"}',
   ])
@@ -121,8 +122,9 @@ test("shows the account with the activity, contacts, chats, notifications and Sa
   const chats = { byTag: {}, nonContact: [], complete: true }
   const notifications = { items: [] }
   const savings = { shown: true, complete: true, lines: [] }
+  const invest = { available: true, complete: true, failed: false, lines: [] }
   post("onStores", {
-    values: JSON.stringify({ activity, contacts, chats, notifications, savings }),
+    values: JSON.stringify({ activity, contacts, chats, notifications, savings, invest }),
   })
   const shown = client.getState()
   assert.deepEqual(shown?.account, {
@@ -133,6 +135,7 @@ test("shows the account with the activity, contacts, chats, notifications and Sa
     chats,
     notifications,
     savings,
+    invest,
   })
   assert.equal(client.getState(), shown)
   post("onState", { state: JSON.stringify(signedIn("0x2")) })
@@ -158,6 +161,7 @@ test("asks again with the next state for a Store whose subscribe failed", async 
     'storeSubscribe {"id":"activity","store":"activity"}',
     'storeSubscribe {"id":"chats","store":"chats"}',
     'storeSubscribe {"id":"contacts","store":"contacts"}',
+    'storeSubscribe {"id":"invest","store":"invest"}',
     'storeSubscribe {"id":"notifications","store":"notifications"}',
     'storeSubscribe {"id":"savings","store":"savings"}',
   ])

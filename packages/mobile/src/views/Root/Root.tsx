@@ -3,6 +3,7 @@ import type {
   BackupPlace,
   DepositToken,
   EngineFailure,
+  EngineInvestLine,
   EngineProtection,
   PasskeyAssertion,
 } from "@obsidion/mobile-engine/protocol"
@@ -52,6 +53,7 @@ import { followProtection } from "../../logic/protection/protectionReads"
 import type { ShowingWork } from "../../logic/payment/showingWork"
 import type { ActivityFilter } from "../../logic/activity/activity"
 import { funded, noMoneyYet, signedUpAccount, testNetworkName } from "../../logic/receive/receive"
+import { investGone } from "../../logic/invest/invest"
 import type { MoveDirection } from "../../logic/savings/savingsMove"
 import { screenFor } from "../../logic/screen/screen"
 import { NO_PAGE_SHEET, sheetAfter } from "../../logic/sheet/sheet"
@@ -82,7 +84,7 @@ import {
 } from "../../logic/signUp/signUp"
 import { secondKeyOffer, secondKeyView, type PickedKey } from "../../logic/secondKey/secondKey"
 import { addHolds, resumedAdd, type AddedKey } from "../../logic/keyAdd/keyAdd"
-import { savingsAccount } from "../../logic/accounts/accounts"
+import { investAccount, savingsAccount } from "../../logic/accounts/accounts"
 import {
   back,
   backAction,
@@ -93,6 +95,7 @@ import {
   type BarTab,
   type Opener,
   type Tab,
+  type InvestFrom,
   type Where,
 } from "../../logic/stack/stack"
 import { choicesFor, passkeyChoices, type Choosing } from "../../logic/passkeyChoice/passkeyChoice"
@@ -127,6 +130,7 @@ import {
 import { OutcomeSheet } from "../PaymentOutcome/PaymentOutcome"
 import { AddFundsScreen } from "../AddFundsScreen/AddFundsScreen"
 import { DepositScreen } from "../DepositScreen/DepositScreen"
+import { InvestDepositScreen } from "../InvestDepositScreen/InvestDepositScreen"
 import { ReceiveSheet } from "../ReceiveSheet/ReceiveSheet"
 import { RequestLinkSheet } from "../RequestLinkSheet/RequestLinkSheet"
 import { SplitLinkSheet } from "../SplitLinkSheet/SplitLinkSheet"
@@ -145,6 +149,9 @@ import { AccountProtectionScreen } from "../AccountProtectionScreen/AccountProte
 import { KeyAddSheet } from "../KeyAddSheet/KeyAddSheet"
 import { SetupCard, TagReadyCard } from "../SetupCard/SetupCard"
 import { SavingsMoveSheet } from "../SavingsMoveSheet/SavingsMoveSheet"
+import { InvestWithdrawSheet, type InvestOpening } from "../InvestWithdrawSheet/InvestWithdrawSheet"
+import { InvestAssetScreen } from "../InvestAssetScreen/InvestAssetScreen"
+import { InvestScreen, investHead } from "../InvestScreen/InvestScreen"
 import { SavingsScreen, savingsHead } from "../SavingsScreen/SavingsScreen"
 import { Shell } from "../Shell/Shell"
 import { copy as shellCopy } from "../Shell/Shell.copy"
@@ -229,6 +236,12 @@ type PageSheet =
   | { kind: "pay"; to: PayTo; account: WalletAccount }
   | { kind: "move"; direction: MoveDirection; amount?: string; holding?: string }
   | { kind: "vault"; id: string }
+  /** The line as it was opened, which stays once a delisted asset is withdrawn in full. */
+  | {
+      kind: "investWithdraw"
+      line: EngineInvestLine
+      opening?: InvestOpening
+    }
   | { kind: "keyAdd"; key?: AddedKey }
   | { kind: "payWay"; id?: number }
 
@@ -341,6 +354,7 @@ export function Root({
   const paying = pageSheet?.kind === "pay" ? pageSheet : undefined
   const moving = pageSheet?.kind === "move" ? pageSheet : undefined
   const vaultSheet = pageSheet?.kind === "vault" ? pageSheet : undefined
+  const investWithdrawing = pageSheet?.kind === "investWithdraw" ? pageSheet : undefined
   const detail = pageSheet?.kind === "detail" ? pageSheet : undefined
   const askedSheet = pageSheet?.kind === "request" ? pageSheet : undefined
   const asked = askedSheet?.request
@@ -365,6 +379,11 @@ export function Root({
   const [newAccount, setNewAccount] = useState<string>()
   /** The token the deposit address page takes. */
   const [depositToken, setDepositToken] = useState<DepositToken>()
+  /** The investing asset the Invest deposit page buys, and the page it opened from. */
+  const [investing, setInvesting] = useState<EngineInvestLine>()
+  const [investFrom, setInvestFrom] = useState<InvestFrom>()
+  /** The id of the investing asset whose page is open. */
+  const [investAsset, setInvestAsset] = useState<string>()
   /** What Send's search holds as it opens: a tag the scanner read, else nothing. */
   const [sendQuery, setSendQuery] = useState("")
   const [requestAmount, setRequestAmount] = useState("")
@@ -789,11 +808,11 @@ export function Root({
     // A pay sheet that closed, or that a sheet opened in its place, leaves no send to prepare.
     return () => void engine.request("prepareSend", {})
   }, [engine, payOpen])
-  const holding = paying ?? moving
+  const holding = paying ?? moving ?? investWithdrawing
   useEffect(() => {
     if (!holding) return
-    // A link that came while this pay or move sheet held a payment waits for it to close, however
-    // it closes.
+    // A link that came while this pay, move or Invest withdraw sheet held a payment waits for it to
+    // close, however it closes.
     return () => links.hold(false)
   }, [holding, links])
   const closePay = useCallback(() => {
@@ -802,6 +821,9 @@ export function Root({
   const closeMove = useCallback(() => {
     if (moving) changeSheet({ close: moving })
   }, [moving])
+  const closeInvestWithdraw = useCallback(() => {
+    if (investWithdrawing) changeSheet({ close: investWithdrawing })
+  }, [investWithdrawing])
   /** Opens a tab's own page, or a page over the open tab's. Activity opens on `filter`. */
   const open = (next: Tab, filter: ActivityFilter = "All") => {
     if (isBarTab(next)) setBar(next)
@@ -820,6 +842,7 @@ export function Root({
   useWhenTrue(sent?.step !== "asked" && !!sent?.stopped, () => {
     closePay()
     closeMove()
+    closeInvestWithdraw()
   })
   useWhenTrue(
     sent?.step === "asked" && !!sent.carried && sent.request.method !== "moveSavings",
@@ -888,6 +911,31 @@ export function Root({
     account?.chats?.byTag[asked.tag.toLowerCase()]?.find((line) => line.request?.id === asked.id)
   // A vault's details follow its line, and go while Savings doesn't list it, as the web's do.
   const vaultLine = vaultSheet && account?.savings?.lines.find((line) => line.id === vaultSheet.id)
+  /** The investing asset whose page is open, as Invest lists it now. */
+  const investShown = account?.invest?.lines.find((line) => line.id === investAsset)
+  // An asset that leaves Invest takes its page with it, as on the web.
+  useWhenTrue(tab === "investAsset" && investGone(account?.invest, investAsset), () =>
+    setTab("invest"),
+  )
+  /**
+   * Opens an investing asset's deposit page over the page it was picked on. An account claiming
+   * its @tag or owing its registration uses Add money.
+   */
+  const investDeposit = (line: EngineInvestLine, from?: InvestFrom) => {
+    if (line.deposit === "page") return open("addFunds")
+    setInvesting(line)
+    setInvestFrom(from)
+    open("investDeposit")
+  }
+  /** Opens an investing asset's withdraw sheet, with the address and amount Try again gives. */
+  const investWithdraw = (line: EngineInvestLine, opening?: InvestOpening) => {
+    sends.clear()
+    openSheet({ kind: "investWithdraw", line, opening })
+  }
+  const investWithdrawn =
+    investWithdrawing &&
+    (account?.invest?.lines.find((line) => line.id === investWithdrawing.line.id) ??
+      investWithdrawing.line)
   /** Claims the paylink again, for a claim that failed while the page still holds its link. */
   const claimAgain = claiming?.carried
     ? () => links.show({ ...claiming, carried: undefined })
@@ -928,7 +976,7 @@ export function Root({
     closePay()
     open("wallet")
   }
-  const where: Where = { bar, tab, contactsFrom, person: !!over }
+  const where: Where = { bar, tab, contactsFrom, investFrom, person: !!over }
   const openPerson = (next: Person) => setOver({ kind: "person", person: next })
   /**
    * Requests money from someone: their chat opens over the open page, unless it is open already,
@@ -1025,15 +1073,21 @@ export function Root({
     draftSend(engine, to, openingForm(to), account.balance)
   }
   /**
-   * Try again on a failed payment's outcome: its pay sheet or its move sheet, filled in again, or
-   * its claim sheet.
+   * Try again on a failed payment's outcome: its pay sheet, its move sheet or its investing asset's
+   * withdraw sheet, filled in again, or its claim sheet. Investments opens in place of an asset it
+   * can't withdraw now.
    */
   const retry = (again: Retry) => {
     if (again.kind === "claim") {
       closeSheet(pageSheet)
       claimAgain?.()
     } else if (again.kind === "move") openMove(again.direction, again.amount, again.vault)
-    else pay(again)
+    else if (again.kind === "investWithdraw") {
+      const line = account?.invest?.lines.find((l) => l.withdraw && l.symbol === again.symbol)
+      if (line) return investWithdraw(line, again)
+      closeSheet(pageSheet)
+      open("invest")
+    } else pay(again)
   }
   const sendRetry = sendOutcome?.retry
   const droppedRetry = dropped && retryOf(dropped)
@@ -1169,6 +1223,19 @@ export function Root({
         paused={paused}
         sends={sends}
         onClose={closeMove}
+        onConfirmed={() => links.hold(true)}
+      />
+    ) : investWithdrawn ? (
+      <InvestWithdrawSheet
+        key={opens}
+        engine={engine}
+        line={investWithdrawn}
+        opening={investWithdrawing?.opening}
+        signedOut={!state?.account}
+        hidden={hidden}
+        paused={paused}
+        sends={sends}
+        onClose={closeInvestWithdraw}
         onConfirmed={() => links.hold(true)}
       />
     ) : link?.kind === "missing" ? (
@@ -1432,9 +1499,10 @@ export function Root({
       ? { failure: signOut.failure, retry: () => onRemoveAccount(removing) }
       : undefined
   const heads: Record<BarTab, BalancePage> = {
-    accounts: accountsHead(account, savingsAccount(account)),
+    accounts: accountsHead(account, savingsAccount(account), investAccount(account)),
     wallet: walletHead(account),
     savings: savingsHead(account?.savings, hidden),
+    invest: investHead(account?.invest),
   }
   const pager: BalancePager = {
     pages: BAR_TABS.map((name) => shellCopy.nav[name]),
@@ -1498,6 +1566,7 @@ export function Root({
           setDepositToken(token)
           open("deposit")
         }}
+        onInvestDeposit={(line) => investDeposit(line, "addFunds")}
         onMove={(to, amount) => openMove(to === "savings" ? "in" : "out", amount)}
         onDetail={openDetail}
         onAction={(action) => {
@@ -1599,6 +1668,8 @@ export function Root({
                   onWallet={() => open("wallet")}
                   savings={savingsAccount(account)}
                   onSavings={() => open("savings")}
+                  invest={investAccount(account)}
+                  onInvest={() => open("invest")}
                 />
               )}
               {holds === "wallet" && (
@@ -1649,6 +1720,39 @@ export function Root({
                   onVault={(id) => openSheet({ kind: "vault", id })}
                   onViewAll={() => open("activity", "Savings")}
                   moves={{ onAdd: () => openMove("in"), onMoveOut: () => openMove("out") }}
+                />
+              )}
+              {holds === "invest" && (
+                <InvestScreen
+                  invest={account?.invest}
+                  hidden={hidden}
+                  onHide={onHide}
+                  notice={
+                    <>
+                      {logOutNoticeOn("invest")}
+                      {page.notice ? null : paymentNoticeOn("invest")}
+                    </>
+                  }
+                  pager={pager}
+                  onOpen={(line) => {
+                    setInvestAsset(line.id)
+                    open("investAsset")
+                  }}
+                  onDeposit={(line) => investDeposit(line)}
+                  onWithdraw={investWithdraw}
+                  open={tabOpen("invest", where, covered)}
+                  onReadAgain={() => engine.request("readInvest", null)}
+                />
+              )}
+              {holds === "investAsset" && investShown && (
+                <InvestAssetScreen
+                  key={investShown.id}
+                  engine={engine}
+                  line={investShown}
+                  hidden={hidden}
+                  onBack={() => open(bar)}
+                  onDeposit={() => investDeposit(investShown, "investAsset")}
+                  onWithdraw={() => investWithdraw(investShown)}
                 />
               )}
               {holds === "activity" && (
@@ -1731,6 +1835,8 @@ export function Root({
                     setDepositToken(token)
                     open("deposit")
                   }}
+                  invest={account.invest?.lines ?? []}
+                  onInvest={(line) => investDeposit(line, "addFunds")}
                   onBack={() => open(bar)}
                   testNetwork={testNetworkName(state?.network)}
                 />
@@ -1741,6 +1847,18 @@ export function Root({
                   engine={engine}
                   token={depositToken}
                   onBack={() => open("addFunds")}
+                  tabName={shellCopy.nav[bar]}
+                  onTab={() => open(bar)}
+                  testNetwork={testNetworkName(state?.network)}
+                  spoken={multiPasskey}
+                />
+              )}
+              {holds === "investDeposit" && account && investing && (
+                <InvestDepositScreen
+                  key={investing.id}
+                  engine={engine}
+                  line={investing}
+                  onBack={() => open(investFrom ?? bar)}
                   tabName={shellCopy.nav[bar]}
                   onTab={() => open(bar)}
                   testNetwork={testNetworkName(state?.network)}
