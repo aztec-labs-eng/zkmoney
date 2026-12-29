@@ -40,8 +40,9 @@ const MAX_PRIORITY_AZTEC_PER_GAS = AZTEC / 5_000n
 /** The longest a relay request stays runnable, in seconds: the ledger's own bound. */
 const MAX_RELAY_LIFETIME = DAY
 
-/** The most a sign-up spends per refill period, on L2 fees and the sweep of its deposit. */
-const REGISTRATION_ALLOWANCE = 1_000n * AZTEC
+/** The most a sign-up spends per refill period, on L2 fees and the sweep of its deposit. High enough
+ *  that a new user, whose deposit is already sent, seldom waits for cheaper L1 gas. */
+const REGISTRATION_ALLOWANCE = 2_000n * AZTEC
 /** The seconds after which a sign-up's allowance refills. */
 const REGISTRATION_REFILL_PERIOD = 30n * DAY
 /** The most a sign-up's relay request pays its relayer on top of the gas. Each tip takes a new paid sign-up. */
