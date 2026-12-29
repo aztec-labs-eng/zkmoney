@@ -260,19 +260,21 @@ test("names the app page's origin on a screening answer, and sends Predicate JSO
   }
 })
 
+const OTHER_ORIGINS = [
+  undefined,
+  "",
+  "null",
+  "https://wallet.zk.money",
+  "zkm-engine://app.evil.test",
+  "zkm-engine://App",
+  "zkm-engine://app/",
+  "http://appassets.androidplatform.net",
+  "https://appassets.androidplatform.net.evil.test",
+  "zkm-engine://app, https://evil.test",
+]
+
 test("names no other origin", async () => {
-  for (const origin of [
-    undefined,
-    "",
-    "null",
-    "https://wallet.zk.money",
-    "zkm-engine://app.evil.test",
-    "zkm-engine://App",
-    "zkm-engine://app/",
-    "http://appassets.androidplatform.net",
-    "https://appassets.androidplatform.net.evil.test",
-    "zkm-engine://app, https://evil.test",
-  ]) {
+  for (const origin of OTHER_ORIGINS) {
     assert.deepEqual(
       await responseHeaders("/svc/usage/events", origin === undefined ? {} : { origin }),
       { "content-type": "application/json" },
@@ -319,14 +321,16 @@ const VIEWER = {
   "cloudfront-viewer-country": "US",
   "cookie": "session=1",
 }
-const get = (handler, rawPath, queryStringParameters) =>
+const get = (handler, rawPath, queryStringParameters, headers = {}) =>
   handler({
     rawPath,
     queryStringParameters,
-    headers: VIEWER,
+    headers: { ...VIEWER, ...headers },
     requestContext: { http: { method: "GET" } },
   })
 const priced = () => new Response('{"coins":{}}', { headers: { "content-type": "text/json" } })
+const GET_HEADERS = { "content-type": "application/json", "cache-control": "no-store" }
+const PRICE = `/svc/prices/prices/current/${COIN}`
 
 test("a GET reaches the upstream with the query it keeps and no viewer header", async () => {
   const { handler, sent } = load(priced)
@@ -346,6 +350,44 @@ test("a GET reaches the upstream with the query it keeps and no viewer header", 
   assert.deepEqual(sent, [
     { url: `https://prices.test/chart/${COIN}?period=1h&span=24&start=1797170400`, headers: {} },
   ])
+})
+
+test("names the app page's origin on every price and market answer, so Invest can read it", async () => {
+  for (const origin of ["zkm-engine://app", "https://appassets.androidplatform.net"]) {
+    const { handler } = load(priced)
+    for (const [path, query] of [
+      [PRICE],
+      ["/svc/market/v2/cryptocurrency/quotes/latest", { id: "1027" }],
+    ]) {
+      const response = await get(handler, path, query, { origin })
+      assert.equal(response.statusCode, 200, path)
+      assert.deepEqual(
+        { ...response.headers },
+        { ...GET_HEADERS, "access-control-allow-origin": origin, "vary": "origin" },
+        `${origin} ${path}`,
+      )
+    }
+  }
+})
+
+test("names no other origin on a GET", async () => {
+  const { handler } = load(priced)
+  for (const origin of OTHER_ORIGINS) {
+    const response = await get(handler, PRICE, undefined, { origin })
+    assert.deepEqual({ ...response.headers }, GET_HEADERS, JSON.stringify(origin))
+  }
+})
+
+test("a kept answer names no earlier caller's origin", async () => {
+  const { handler, sent } = load(priced)
+  const app = await get(handler, PRICE, undefined, { origin: "zkm-engine://app" })
+  assert.equal(app.headers["access-control-allow-origin"], "zkm-engine://app")
+
+  assert.deepEqual({ ...(await get(handler, PRICE)).headers }, GET_HEADERS)
+  const android = "https://appassets.androidplatform.net"
+  const next = await get(handler, PRICE, undefined, { origin: android })
+  assert.equal(next.headers["access-control-allow-origin"], android)
+  assert.equal(sent.length, 1)
 })
 
 test("a GET carries its route's credential, and is refused before any upstream call without it", async () => {
