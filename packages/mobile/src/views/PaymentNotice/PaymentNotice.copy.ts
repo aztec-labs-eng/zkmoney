@@ -3,9 +3,6 @@ import { copy as paymentCopy } from "../../logic/payment/payment.copy.ts"
 /**
  * `{amount}` is dollars, or an Invest withdrawal's units, as `0.02 ETH`. `{tag}` is a tag with its
  * @, or a withdrawal's short address.
- *
- * Proposed copy, pending review: `unconfirmed.to`, `failed.to` and `closed.to` for an Invest
- * withdrawal.
  */
 export const copy = {
   beat: { proving: paymentCopy.beat.proving, sending: "Sending…" },
