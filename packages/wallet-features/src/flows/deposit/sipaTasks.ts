@@ -54,6 +54,7 @@ import {
   type RegistrationReads,
 } from "@obsidion/front-core/headless"
 import {
+  createSipaHoldingsReader,
   migrationDirectCommitment,
   SipaSelfResolver,
   type ObsidionAccount,
@@ -182,6 +183,11 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
   const window = createResolverWindow(RESOLVER_SLOTS)
   const passReads = createResolverPassReads()
   const ownWindow = createResolverWindow(SELF_SLOTS)
+  // One reader for passes over the resolver's addresses, about 1,440 of them, one for passes over
+  // this account's alone, and one for other accounts'.
+  const windowReader = createSipaHoldingsReader()
+  const ownReader = createSipaHoldingsReader()
+  const otherAccountReader = createSipaHoldingsReader()
   // Addresses are keyed by the chain's UTC day, not the device's.
   const chainNow = () => chainTime.get() ?? deps.page.now()
   /**
@@ -364,6 +370,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
           const inputs = await railInputs(deps.page, store, wallet.networkId)
           return scanPass({
             ...scanDeps(wallet, keys, keys.recipient, inputs),
+            holdingsReader: ownReader,
             discover: false,
             signal,
           })
@@ -398,10 +405,12 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
             "scan.incomplete",
             discoverDirectDeposits(keys, wallet.networkId, inputs),
           )
+          const resolver = (await candidates) ?? []
           return scanPass({
             ...scanDeps(wallet, keys, keys.recipient, inputs),
+            holdingsReader: resolver.length ? windowReader : ownReader,
             discover: true,
-            resolverCandidates: (await candidates) ?? [],
+            resolverCandidates: resolver,
             selfCandidates: (deployment, records, salts) =>
               ownWindow(windowKeys(keys), [deployment], records, chainNow(), salts),
             signal,
@@ -469,6 +478,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
         const inputs = await railInputs(deps.page, store, wallet.value.networkId)
         const scanned = await scanPass({
           ...scanDeps(wallet.value, keys.value, recipient, inputs),
+          holdingsReader: otherAccountReader,
           discover: true,
         })
         const claimed = await claimSipaDeposits(
@@ -492,6 +502,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
         const inputs = await railInputs(deps.page, store, wallet.value.networkId)
         const scanned = await scanSipaDeposits({
           ...scanDeps(wallet.value, keys.value, recipient, inputs),
+          holdingsReader: otherAccountReader,
           republishes: false,
           discover: true,
         })

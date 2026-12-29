@@ -61,6 +61,7 @@ import {
   buildClaimSubscribePayload,
   buildSipaSweepBroadcasts,
   claimFpcSponsoredFee,
+  createSipaHoldingsReader,
   ensureContractRegisteredInPXE,
   epochDay,
   getBroadcasterArtifact,
@@ -222,14 +223,18 @@ async function swept(sipa: Address, tokens: string[], fromBlock: bigint) {
 }
 
 /** What the device's scan and claim tasks read, for one recipient. */
-type SyncDeps = Omit<SipaScanDeps, "discover" | "store"> &
+type SyncDeps = Omit<SipaScanDeps, "discover" | "store" | "holdingsReader"> &
   Pick<SipaClaimDeps, "node" | "tokenServiceFor" | "wallet"> & {
     store: SipaScanDeps["store"] & SipaClaimDeps["store"]
   }
 
 /** The scan task's pass, then the claim task's. */
 async function syncSipaDeposits(deps: SyncDeps) {
-  await scanSipaDeposits({ ...deps, discover: true })
+  await scanSipaDeposits({
+    ...deps,
+    holdingsReader: createSipaHoldingsReader(),
+    discover: true,
+  })
   await claimSipaDeposits(deps)
 }
 

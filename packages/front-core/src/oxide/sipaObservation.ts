@@ -6,11 +6,12 @@
 
 import type { Address, Hex, PublicClient } from "viem"
 import {
+  createSipaHoldingsReader,
   readPortalDeposits,
-  readSipaHoldings,
   readSweepEmitters,
   readTokenTransfers,
   type PortalDeposit,
+  type SipaHoldingsReader,
   type TokenTransfer,
 } from "@obsidion/sdk"
 import { logger } from "../utils/logger"
@@ -73,6 +74,8 @@ export async function observeSipas(
     head: bigint
     /** Untracked addresses whose holdings ride the same balance read. */
     holdings?: readonly Address[]
+    /** The caller's reader, which remembers how the RPC answered its earlier passes. */
+    holdingsReader?: SipaHoldingsReader
   },
 ): Promise<{
   observed: Map<string, ObservedSipa>
@@ -124,6 +127,7 @@ export async function observeSipas(
       }),
     ),
     readHoldings(
+      params.holdingsReader ?? createSipaHoldingsReader(),
       publicClient,
       [...subjects.filter((s) => !s.direct).map((s) => s.address), ...holdings],
       tokens,
@@ -220,12 +224,13 @@ export async function observeSipas(
  * address the RPC did not answer for is missing.
  */
 async function readHoldings(
+  read: SipaHoldingsReader,
   publicClient: PublicClient,
   addresses: readonly Address[],
   tokens: readonly Address[],
 ): Promise<{ timestamp?: bigint; balances: Map<string, Map<string, bigint>> } | undefined> {
   if (addresses.length === 0) return { balances: new Map() }
-  return bestEffort("balance.unread", readSipaHoldings(publicClient, addresses, tokens))
+  return bestEffort("balance.unread", read(publicClient, addresses, tokens))
 }
 
 /**

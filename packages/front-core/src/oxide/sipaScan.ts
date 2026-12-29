@@ -51,6 +51,7 @@ import {
   readSweepEmitters,
   type PortalDeposit,
   type SipaEvent,
+  type SipaHoldingsReader,
   type TokenTransfer,
   type TypedIntent,
   computeStealthRecipientHash,
@@ -166,6 +167,8 @@ export interface SipaScanDeps {
   /** The page's wall time, ms epoch. */
   now: () => number
   publicClient: PublicClient
+  /** Reads the balances. Passes that repeat share one: it remembers how the RPC answered. */
+  holdingsReader: SipaHoldingsReader
   /** Reads the recipient's `SIPA` events off the token. */
   wallet: Pick<Wallet, "getPrivateEvents">
   /**
@@ -568,6 +571,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     const { observed, strays, held, chainTime } = await observeSipas(deps.publicClient, {
       portals,
       holdings: candidates.map((c) => c.sipaAddress),
+      holdingsReader: deps.holdingsReader,
       tokens: [...new Set(fundingTokens.map((t) => t.address.toLowerCase()))] as Address[],
       head,
       subjects: planned.flatMap((plan) =>

@@ -65,7 +65,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
 })
 
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
-import { computeStealthRecipientHash } from "@obsidion/sdk"
+import { computeStealthRecipientHash, createSipaHoldingsReader } from "@obsidion/sdk"
 import { openDatabase, type Database } from "../src/engine/store/database"
 import { memoryBackend } from "../src/engine/store/memoryBackend"
 import { createSipaDeposits, type SipaDeposits } from "../src/engine/deposits/sipaDeposits"
@@ -527,6 +527,7 @@ async function pass(
   const scanned = await scanSipaDeposits({
     now: () => NOW,
     publicClient: publicClient as never,
+    holdingsReader: createSipaHoldingsReader(),
     wallet: {} as never,
     node: node as never,
     masterNullifierHidingKey: deriveMasterNullifierHidingSecretKey(new Fr(7n)),

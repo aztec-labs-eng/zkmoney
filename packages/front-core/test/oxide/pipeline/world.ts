@@ -20,7 +20,7 @@ import {
   type SipaDeposit,
   type SipaDepositFields,
 } from "../../../src/engine/deposits/sipaDeposits"
-import { computeStealthRecipientHash } from "@obsidion/sdk"
+import { computeStealthRecipientHash, createSipaHoldingsReader } from "@obsidion/sdk"
 import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
 import { claimSipaDeposits, type SipaClaimDeps } from "../../../src/oxide/sipaClaim"
 import { scanSipaDeposits, type SipaScanDeps } from "../../../src/oxide/sipaScan"
@@ -101,6 +101,7 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
   const db = openDatabase(memoryBackend())
   const store = createSipaDeposits({ db, account: true, now: () => Date.now() })
   const stealth = deriveStealthKey(MSK)
+  const holdingsReader = createSipaHoldingsReader()
 
   /** The address an event announces, derived as discovery derives it. */
   const derive = async (
@@ -213,6 +214,7 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
       scanSipaDeposits({
         now: () => Date.now(),
         publicClient: l1.client,
+        holdingsReader,
         wallet: l2.wallet as never,
         node: l2.node as never,
         // The spent lookup is answered per message hash, so no key is read.

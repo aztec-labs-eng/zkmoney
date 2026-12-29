@@ -1,11 +1,13 @@
 // @vitest-environment node
 /** Addresses the resolver handed out: recorded by the scan that sees them funded. */
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { zeroAddress, type Address, type Hex } from "viem"
+import { mainnet } from "viem/chains"
 import { broadcastJobs, nextBroadcast } from "../../../src/engine/deposits/sipaBroadcasts"
 import { isUnfundedSipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
+import { l1PublicClient } from "../../../src/engine/page/pageChain"
 import {
   createResolverWindow,
   RESOLVER_SLOTS,
@@ -56,6 +58,10 @@ async function candidates(w: PipelineWorld, tokens = deployment.tokens) {
     Number(w.l1.timeOf(w.l1.head)) * 1000,
   )
 }
+
+type RpcCall = { id: number; method: string; params: { to?: string }[] }
+
+afterEach(() => vi.unstubAllGlobals())
 
 // Each case derives the whole resolver window of a deployment: 1,440 real addresses.
 describe("resolver payments", { timeout: 60_000 }, () => {
@@ -142,6 +148,41 @@ describe("resolver payments", { timeout: 60_000 }, () => {
     expect(await w.scan({ resolverCandidates: window })).toMatchObject({ resolverFunded: 1 })
 
     expect(await w.get(paid.sipaAddress)).toMatchObject({ phase: "sweeping", tokenAddress: DAI })
+  })
+
+  it("records a payment, and follows a tracked address, on an RPC that always drops the compact read", async () => {
+    const w = await pipelineWorld()
+    const tracked = await w.announced(1)
+    await w.saved(tracked, { phase: "broadcast" })
+    w.pay(tracked.address, ONE)
+    const window = await candidates(w)
+    const paid = window.at(-1)!
+    w.l1.setBalance(paid.sipaAddress, DAI, 25n * ONE)
+    // The whole request fails, as a refusal without CORS headers does in a browser.
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      const calls = JSON.parse(init.body as string) as RpcCall[]
+      if (calls.some(({ method, params }) => method === "eth_call" && !params[0]!.to))
+        throw new TypeError("Failed to fetch")
+      return Response.json(
+        await Promise.all(
+          calls.map(async ({ id, method, params }) => {
+            const [answer] = await Promise.allSettled([
+              w.l1.client.request({ method, params } as never),
+            ])
+            return answer.status === "fulfilled"
+              ? { jsonrpc: "2.0", id, result: answer.value }
+              : { jsonrpc: "2.0", id, error: { code: 3, message: "execution reverted" } }
+          }),
+        ),
+      )
+    })
+    const publicClient = l1PublicClient({ l1Chain: mainnet, l1RpcUrl: "https://rpc.test" })
+
+    const result = await w.scan({ publicClient, resolverCandidates: window })
+
+    expect(result).toMatchObject({ failed: 0, resolverFunded: 1, complete: true })
+    expect(await w.get(paid.sipaAddress)).toMatchObject({ phase: "sweeping", tokenAddress: DAI })
+    expect(await w.get(tracked.address)).toMatchObject({ phase: "sweeping" })
   })
 
   it("keeps the window of a tracked address whose part of the read fails, and records a payment in another part", async () => {
