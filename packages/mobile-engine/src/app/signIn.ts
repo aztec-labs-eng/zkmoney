@@ -92,6 +92,8 @@ export interface SignedIn {
   tag?: string
   /** The passkey is a backup: its PRF opened the master key's envelope, so it is not the root. */
   backup?: true
+  /** A phone key opened the account, and the passkey is the one the phone remembers it by. */
+  byPhoneKey?: true
   /** The bare form of `typed` when it is the account's tag, which the chain holds only the hash of. */
   name(typed: string): string | undefined
 }
@@ -300,10 +302,10 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 /**
  * The account a phone key opens: `tag`'s, whose keys on Ethereum list the phone key with an
- * envelope, which its secret opens to the master key as a backup passkey's PRF does. The passkey
- * the phone remembers the account by (`credentialId`) stays the key that signed in, so the account
- * opens as after a sign-in with it, and that passkey signs what the phone key can't. No passkey
- * answers here, so no gate on a passkey's answer applies.
+ * envelope, which its secret opens to the master key as a backup passkey's PRF does. The account
+ * opens with the passkey the phone remembers it by (`credentialId`) as its key, and that passkey
+ * signs what the phone key can't. No passkey answers here, so no gate on a passkey's answer
+ * applies.
  */
 export async function phoneKeySignIn(
   chain: Pick<SignInChain, "deriveAddress" | "identity" | "ensDomain" | "byTag">,
@@ -326,7 +328,7 @@ export async function phoneKeySignIn(
     credentialId: phoneKey.credentialId,
   }
   const found = await envelopeAccount(chain, read, opening, [tag], passkey.key.pubkeyHex)
-  return { ...found, ...(passkey.by === "hash" && { backup: true }) }
+  return { ...found, byPhoneKey: true, ...(passkey.by === "hash" && { backup: true }) }
 }
 
 /** Each key set once, whatever its order: a phone key's set may also be a saved one. */
