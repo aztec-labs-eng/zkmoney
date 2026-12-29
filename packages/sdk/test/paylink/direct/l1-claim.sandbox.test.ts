@@ -19,12 +19,15 @@ import { type ContractArtifact, loadContractArtifact } from "@aztec-labs/stdlib/
 import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 import type { ContractInstanceWithAddress } from "@aztec-labs/aztec.js/contracts"
 import { TxHash } from "@aztec-labs/stdlib/tx"
+import { decodeFinalizationData } from "@oxide/oxide-lib/withdrawal_finalization_data.js"
 import { readFileSync } from "fs"
 import { resolve } from "path"
+import { getAddress, hexToBytes } from "viem"
 
 import {
   RECEIVER_ACCOUNT_INDEX,
   SENDER_ACCOUNT_INDEX,
+  additionalWallet,
   setupAdditionalPXE,
   waitForPaylinkDepositMined,
   getChainTimestamp,
@@ -42,6 +45,9 @@ import {
   type L1ClaimTips,
 } from "../../utils/paylink/paylinkL1Claim.js"
 import { type ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
+import { readWithdrawalExecutor } from "../../../src/oxide/withdrawal/withdrawalExecutor.js"
+import { registerEscrow } from "../../../src/services/paylink/escrow/escrowRegistration.js"
+import { createWithdrawEventSource } from "../../../src/services/withdrawal/withdrawEventSource.js"
 import { PaylinkService, type PaylinkParams } from "../../../src/services/paylink/PaylinkService.js"
 import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
@@ -197,6 +203,38 @@ describe("PaylinkDirect: claim_to_l1", () => {
     expect(
       await escrowBalance(receiverTokenService, instance.address, recipientAccount.getAddress()),
     ).toBe(0n)
+  }, 300_000)
+
+  it("gives the burn's recovery data to a wallet that holds only the link", async () => {
+    const params = await createDirectPaylink(await openWindow())
+    const { txHash } = await claimToL1(params, L1_RECIPIENT)
+
+    // Neither the link's creator nor its claimer: a fresh PXE with no account.
+    const holder = await additionalWallet(
+      { node, contractService },
+      `pxe-link-holder-${Date.now()}`,
+    )
+    await holder.ensureTokenImmutablesStored(contractService, token)
+    const [w] = await readEscrowL1Claim(sandbox, txHash, params, holder)
+    expect(w!.recipient.equals(L1_RECIPIENT)).toBe(true)
+    expect(w!.amount).toBe(AMOUNT)
+    expect(w!.signedByEnclave).toBe(true)
+
+    // The wallet's rescan, with the escrow as the owner, finds the burn and its release's request.
+    const { instance } = await registerEscrow({ wallet: holder, contractService }, params)
+    const source = createWithdrawEventSource({
+      wallet: holder,
+      portal: sandbox.portalDomain,
+      accountAddress: instance.address.toString(),
+      readExecutor: (address) =>
+        readWithdrawalExecutor(sandbox.oxideStack.publicClient, address, "plain"),
+    })
+    const burns = await source.listWithdrawals(1, (await source.headBlock()) + 1)
+    expect(burns).toMatchObject([
+      { txHash: txHash.toString(), l1Recipient: getAddress(L1_RECIPIENT.toString()) },
+    ])
+    const request = decodeFinalizationData(Buffer.from(hexToBytes(burns[0]!.finalizationRequest)))
+    expect(request.executor.toString().toLowerCase()).toBe(burns[0]!.executor.toLowerCase())
   }, 300_000)
 
   it("carries a caller-chosen prover tip out of the L1 payout", async () => {

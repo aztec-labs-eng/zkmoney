@@ -181,7 +181,11 @@ export async function burnSettlement(
 
 /** A token whose recovery events the rescan rebuilds burns from. */
 export interface RescanToken {
-  tokenService: Pick<TokenService, "fetchTokenInformation" | "getTokenContract">
+  /** Reads the token's decimals, and registers it with its immutables before its events are read. */
+  tokenService: {
+    fetchTokenInformation(): Promise<{ decimals: number }>
+    getTokenContract(): Promise<unknown>
+  }
   /** The deployment the token belongs to, stamped on its rebuilt records; Main's live one when absent. */
   tuple?: OxideEnvTuple
   /** Reads the terms of an executor the token's burns name; as a plain executor's when absent. */
@@ -190,6 +194,8 @@ export interface RescanToken {
   label?: string
   /** The scan may not read every executor: the pass runs, then fails, so a later call scans again. */
   partial?: boolean
+  /** The link whose escrow is the owner: the rebuilt records are its cash-out. */
+  paylinkId?: string
 }
 
 /** What a session's rescans read and write beside the wallet and account each call names. */
@@ -294,7 +300,8 @@ export function withdrawalRescan(
   return { task: rebuild, rescanned: rescanned.readonly }
 }
 
-async function rescanToken(
+/** One pass over `owner`'s burns of one token. `forget` is told of an executor whose terms did not read. */
+export async function rescanToken(
   deps: RescanDeps,
   wallet: ObsidionWallet,
   owner: string,
@@ -302,6 +309,7 @@ async function rescanToken(
     tokenService,
     tuple,
     label,
+    paylinkId,
     readExecutor = (address) => deps.readExecutor(address, "plain").read(),
   }: RescanToken,
   forget: () => void,
@@ -341,6 +349,7 @@ async function rescanToken(
     tokenDecimals: token.decimals,
     networkId: wallet.networkId,
     deployment: { portal: wiring.portal, l2Token: wiring.l2Token },
+    paylinkId,
     report: ({ tokenSymbol, events, unknown, created, savingsMoves }) =>
       console.info(
         `[withdrawGateway] rescan ${

@@ -89,7 +89,8 @@ export function isWithdrawalDelayed(
 
 /**
  * Whether the burn is a link escrow's rather than the account's. Its recovery events are the
- * escrow's, which this wallet can't read. A golden-ticket registration burn is the account's own.
+ * escrow's, which the account's scan never reads. A golden-ticket registration burn is the
+ * account's own.
  */
 export function isEscrowBurn(record: Pick<WithdrawalRecord, "source" | "intent">): boolean {
   return record.source === "paylink" && record.intent !== "registration"
