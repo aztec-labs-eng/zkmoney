@@ -27,6 +27,7 @@ export const components = {
   ArcSpinner: { web: "ArcSpinner" },
   AuroraBackground: { web: "AuroraBackground" },
   Avatar: { web: "GradientInitialAvatar", native: "Avatar" },
+  AztecMark: { web: "AztecMark", native: "AztecMark" },
   Backdrop: { native: "Backdrop", note: "the grain of the app's Film and Fine backgrounds" },
   BalanceSkeleton: { native: "BalanceSkeleton" },
   BrandLockup: { native: "BrandLockup" },
@@ -84,6 +85,7 @@ export const components = {
   LinkRow: { native: "LinkRow", note: "the web wallet's CreateWalletStep .legal links" },
   LiquidGlassPill: { web: "LiquidGlassPill" },
   ListRow: { web: "ListRow", native: "ListRow" },
+  MarkStack: { web: "MarkStack", native: "MarkStack" },
   Menu: {
     native: "Menu",
     note: "the system's own menu: a UIMenu on iOS, Material's dropdown menu on Android",
@@ -111,6 +113,7 @@ export const components = {
   PaymentMethodGrid: { web: "PaymentMethodGrid" },
   Pill: { native: "Pill" },
   PinnedHead: { native: "PinnedHead" },
+  PriceChart: { native: "PriceChart", note: "the web wallet's Invest PriceChart" },
   ProfileBackground: { web: "ProfileBackground" },
   ProgressSpinner: { web: "ProgressSpinner" },
   ProtectionCard: { web: "ProtectionCard", native: "ProtectionCard" },
