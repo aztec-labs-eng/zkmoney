@@ -1,4 +1,9 @@
-import type { ActivityItem, EngineContact, EngineL1Wallet } from "@obsidion/mobile-engine/protocol"
+import type {
+  ActivityItem,
+  EngineContact,
+  EngineInvestLine,
+  EngineL1Wallet,
+} from "@obsidion/mobile-engine/protocol"
 import type {
   DateOrder,
   SearchAction,
@@ -68,6 +73,30 @@ export function exampleL1WalletName(l1Wallets: readonly EngineL1Wallet[]): strin
   return l1Wallets.find((w) => w.name && l1WalletsNamed(l1Wallets, w.name).includes(w))?.name
 }
 
+/** A page or an action the search offers: the shared search's, or Investments, which only the app's has. */
+export type AppAction = SearchAction | "invest"
+
+/**
+ * The pages a typed query found, with Investments once a word of its title or of an investing asset
+ * starts with the query, as the shared search matches its own pages. `invest` is absent while
+ * Investments has nothing to show.
+ */
+export function pagesFound(
+  query: string,
+  found: readonly SearchAction[],
+  title: string,
+  invest: readonly EngineInvestLine[] | undefined,
+): AppAction[] {
+  const q = query.trim().toLowerCase()
+  const phrases = [
+    title,
+    ...(invest ?? []).flatMap((line) => [line.symbol, line.words?.name ?? ""]),
+  ]
+  const words = phrases.flatMap((phrase) => [phrase, ...phrase.split(" ")])
+  const named = !!invest && !!q && words.some((word) => word.toLowerCase().startsWith(q))
+  return named ? [...found, "invest"] : [...found]
+}
+
 /** The words a suggested action starts with, as typed. `{tag}` is a tag, `{name}` a saved wallet's name. */
 export interface SuggestionWords {
   send: string
@@ -79,23 +108,30 @@ export interface SuggestionWords {
   /** A withdrawal with no saved wallet name to type. */
   withdrawAny: string
   addToSavings: string
+  /** A deposit of `{coin}`, the coin an investing asset takes. */
+  depositCoin: string
 }
 
 /** An action the empty docked search suggests, and words that start it. */
 export interface Suggestion {
-  action: SearchAction
+  action: AppAction
   example: string
 }
 
 /**
- * What the empty docked search suggests, in order: Send, Receive, Add money, Withdraw, and Add to
- * Savings while a Savings move can be priced. Each comes with words that start it, as the account
- * would type them: a send to `tag`, the contact last paid, and a withdrawal to `l1WalletName`, a
- * saved wallet a typed name finds again.
+ * What the empty docked search suggests, in order: Send, Receive, Add money, Withdraw, Add to
+ * Savings while a Savings move can be priced, and Investments while one takes `investCoin`. Each
+ * comes with words that start it, as the account would type them: a send to `tag`, the contact last
+ * paid, and a withdrawal to `l1WalletName`, a saved wallet a typed name finds again.
  */
 export function suggestions(
   words: SuggestionWords,
-  { tag, l1WalletName, savings }: { tag?: string; l1WalletName?: string; savings: boolean },
+  {
+    tag,
+    l1WalletName,
+    savings,
+    investCoin,
+  }: { tag?: string; l1WalletName?: string; savings: boolean; investCoin?: string },
 ): Suggestion[] {
   return [
     { action: "send", example: tag ? fill(words.send, { tag }) : words.sendAnyone },
@@ -106,6 +142,14 @@ export function suggestions(
       example: l1WalletName ? fill(words.withdraw, { name: l1WalletName }) : words.withdrawAny,
     },
     ...(savings ? [{ action: "addToSavings" as const, example: words.addToSavings }] : []),
+    ...(investCoin
+      ? [
+          {
+            action: "invest" as const,
+            example: fill(words.depositCoin, { coin: investCoin.toLowerCase() }),
+          },
+        ]
+      : []),
   ]
 }
 

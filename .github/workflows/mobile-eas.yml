@@ -126,6 +126,9 @@ jobs:
           # Usage data and error reports go to dev's proxy; the build refuses another tier's.
           VITE_METRICS_ENVIRONMENT: dev
           VITE_ZKMONEY_API_URL: https://wallet.dev.zk.money/svc/usage
+          # Invest's prices and market figures, from the proxy's routes the web wallet reads.
+          VITE_PRICES_URL: https://wallet.dev.zk.money/svc/prices
+          VITE_MARKET_URL: https://wallet.dev.zk.money/svc/market
           # No withdrawal screening, as on the dev web wallet: a testnet page then passes every address.
         run: |
           if [ -z "$VITE_NODE_API_KEY" ]; then
@@ -151,6 +154,8 @@ jobs:
           VITE_PASSKEY_ENVIRONMENT: production
           VITE_METRICS_ENVIRONMENT: production
           VITE_ZKMONEY_API_URL: https://wallet.zk.money/svc/usage
+          VITE_PRICES_URL: https://wallet.zk.money/svc/prices
+          VITE_MARKET_URL: https://wallet.zk.money/svc/market
           # A mainnet page refuses a withdrawal without screening. The proxy holds the Predicate key.
           VITE_PREDICATE_BASE_URL: https://wallet.zk.money/svc/predicate
           VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.MOBILE_WALLET_PREDICATE_VERIFICATION_HASH }}

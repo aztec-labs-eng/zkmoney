@@ -122,6 +122,39 @@ test("the struck figure names the same money as the tile, in cents, with the row
     assert.equal(itemOutcome(failed, VAULTS, NOW)?.amount, amount)
 })
 
+test("a failed ETH withdrawal's money is in Investments, and Try again opens it there in ETH", () => {
+  const eth = { amount: "-0.02 ETH", invest: { symbol: "ETH", amount: "0.020000000000000001" } }
+  const listed = item("withdrawal", { ...eth, id: "w1", operationId: "op-w" })
+  const again = { kind: "investWithdraw", address: ADDRESS, ...eth.invest }
+  const own = failedSend("tx.failed", {
+    ...{ kind: "investWithdraw", amount: "0.02", tag: undefined, address: ADDRESS },
+    operationId: "op-w",
+  })
+  const shown = shownOutcome(listed, own, listing(listed), [], NOW)
+  assert.deepEqual(shown?.outcome, {
+    icon: "bank",
+    title: "Not withdrawn",
+    subtitle: WHEN,
+    amount: "-0.02 ETH",
+    facts: [[copy.facts.to, listed.title]],
+    tile: {
+      title: "Money not withdrawn",
+      body: "This withdrawal didn't go through. Your 0.02 ETH is still in Investments.",
+    },
+  })
+  assert.equal(shown?.failure?.report, "r1")
+  assert.deepEqual(shown?.retry, again)
+  // As the last payment, its outcome is its row's, and none until Activity lists it in ETH.
+  assert.deepEqual(shownOutcome("payment", own, listing(listed), [], NOW), shown)
+  assert.equal(shownOutcome("payment", own, listing(), [], NOW), undefined)
+  // After a restart the page holds no payment, so the row alone says where Try again goes.
+  assert.deepEqual(outcomeRetry(listed, undefined), again)
+  assert.equal(
+    itemOutcome(item("withdrawal", { ...eth, unsent: "closed" }), [], NOW)?.tile.body,
+    "zk.money closed before this withdrawal went out. Your 0.02 ETH is still in Investments.",
+  )
+})
+
 test("an item whose money left, or may have, keeps its detail sheet", () => {
   const cases: [what: string, kept: ActivityItem][] = [
     ["a send on its way", item("transfer", { state: "pending", unsent: undefined })],
@@ -256,6 +289,8 @@ test("the pay sheet becomes the outcome of what it confirmed, as its row would o
     ["createPaylink", "Paylink not created", [[copy.facts.message, "Dinner"]]],
     ["withdraw", "Not withdrawn", [[copy.facts.to, "0x71C7…976F"]]],
     ["moveSavings", undefined, undefined],
+    // The pay sheet never shows its units as dollars.
+    ["investWithdraw", undefined, undefined],
     ["createRequestLink", undefined, undefined],
   ]
   for (const [method, title, facts] of cases) {

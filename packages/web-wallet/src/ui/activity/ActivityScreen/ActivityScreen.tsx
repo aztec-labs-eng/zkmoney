@@ -37,7 +37,8 @@ import { OldVersionWithdrawalsNotice } from "../OldVersionWithdrawalsNotice/OldV
 import { ActivityUnreadNotice } from "../ActivityUnreadNotice/ActivityUnreadNotice"
 import { getOldVersionWithdrawalStore } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
 import { useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
-import { investOpen, useInvestingAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
+import { useInvestingAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
+import { investOpen } from "@obsidion/wallet-features/flows/invest/investView"
 import {
   ActivityDetailHost,
   useActivityHost,

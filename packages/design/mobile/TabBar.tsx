@@ -17,6 +17,7 @@ const icons = {
   "home": require("./assets/tabs/home.png"),
   "wallet": require("./assets/tabs/wallet.png"),
   "chart-line-up": require("./assets/tabs/chart-line-up.png"),
+  "coins": require("./assets/tabs/coins.png"),
   "history-clock": require("./assets/tabs/history-clock.png"),
 }
 
