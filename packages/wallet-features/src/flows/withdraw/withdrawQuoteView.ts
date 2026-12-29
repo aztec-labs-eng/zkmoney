@@ -104,6 +104,8 @@ export interface WithdrawQuoteState {
   route: { chainId: number; coin: WithdrawalReceiveAsset }
   /** The amount field's text, the field it was typed in, and whether MAX holds it. */
   amount: { text: string; side: "from" | "to"; maxed: boolean }
+  /** What MAX gave when the review opened, or when it was pressed there; dropped on going back. */
+  review: { maxAtomic?: bigint }
   /** The gas chip picked on the gas step. */
   gasAtomic: bigint
   /** The speed the user picked; Faster whenever an offer stands, else Standard. */
@@ -245,7 +247,9 @@ export function withdrawAsks(
     const maxAtomic = wallet.main ? withdrawalMaxAtomic(balanceAtomic, ...limits) : undefined
     // MAX waits for this session's balance read: a cached figure can be high.
     const canMax = wallet.readThisSession && maxAtomic !== undefined && maxAtomic > 0n
-    const entered = side === "from" && maxed && canMax ? maxAtomic : typedAtomic || undefined
+    // The review keeps the MAX it was given, whatever the balance and the limit do since.
+    const most = state.review.maxAtomic ?? (canMax ? maxAtomic : undefined)
+    const entered = (side === "from" && maxed ? most : undefined) ?? (typedAtomic || undefined)
     /** The amount in Main's own coin, once the executor's fee is read; a gas share adds to it. */
     const reads = direct ? balance : { txAmountCap, capacity: 1 }
     const solved =

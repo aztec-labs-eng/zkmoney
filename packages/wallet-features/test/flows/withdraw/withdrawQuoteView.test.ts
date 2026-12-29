@@ -89,6 +89,18 @@ describe("selectWithdrawQuote", () => {
     },
   )
 
+  it.each([
+    ["a swap", L1],
+    ["a bridge-out", BASE],
+  ])("holds a reviewed MAX as more funds land and its fee moves, for %s", (_case, chainId) => {
+    const s = withdrawTransition(state({ route: { chainId, coin: "USDC" } }), { type: "max" })
+    const { maxAtomic } = selectWithdrawQuote(s, quotes(), { wallet: wallet(true, dai("20")) })
+    const review = withdrawTransition(s, { type: "enterReview", maxAtomic })
+    const moved = withdrawTransition(review, { type: "priced", fee: dai("0.2") })
+    const more = selectWithdrawQuote(moved, quotes(), { wallet: wallet(true, dai("50")) })
+    expect(more).toMatchObject({ direct: false, fundsAtomic: dai("20"), burnAtomic: dai("20") })
+  })
+
   it("takes the direct route's fee out of From, exactly", () => {
     const v = selectWithdrawQuote(typed("20"), quotes({ swap: quoted("0.1", dai("20")) }), {
       wallet: wallet(),

@@ -26,8 +26,8 @@ export type WithdrawDonation = { verified: true; title: string } | { verified: f
 
 export interface WithdrawState extends WithdrawQuoteState {
   history: WithdrawStep[]
-  /** The fee the review was entered with, and whether it has moved since. */
-  review: { feeAtomic?: bigint; changed: boolean }
+  /** The fee the review was entered with, whether it has moved since, and the MAX it holds. */
+  review: WithdrawQuoteState["review"] & { feeAtomic?: bigint; changed: boolean }
   sent?: WithdrawSent
   /** Set while the gateway runs. */
   stage?: WithdrawStage
@@ -59,7 +59,8 @@ export type WithdrawEvent =
   | { type: "back"; to?: WithdrawStep }
   | { type: "choose"; chosen: Chosen; then?: WithdrawStep }
   | { type: "typed"; text: string; side: "from" | "to" }
-  | { type: "max" }
+  /** MAX, and what it gives now: pressed on the review, the review holds it. */
+  | { type: "max"; maxAtomic?: bigint }
   | { type: "route"; chainId: number; coin: WithdrawalReceiveAsset }
   | { type: "gas"; gasAtomic: bigint }
   | { type: "speed"; speed: WithdrawalSpeed }
@@ -71,8 +72,8 @@ export type WithdrawEvent =
       fee?: bigint
       lastFee?: { route: string; fee: bigint }
     }
-  /** The whole fee and the gas share the step before showed. */
-  | { type: "enterReview"; feeAtomic?: bigint; gasAtomic?: bigint }
+  /** The whole fee, the gas share and the MAX of the step before. */
+  | { type: "enterReview"; feeAtomic?: bigint; gasAtomic?: bigint; maxAtomic?: bigint }
   | { type: "submitted"; plan: WithdrawPlan; chain: string }
   | { type: "staged"; stage?: WithdrawStage; localId?: string }
   | { type: "signing"; signing: boolean }
@@ -124,7 +125,14 @@ export function withdrawTransition(s: WithdrawState, e: WithdrawEvent): Withdraw
     case "typed":
       return { ...s, amount: { text: e.text, side: e.side, maxed: false }, solve: undefined }
     case "max":
-      return { ...s, amount: { ...s.amount, side: "from", maxed: true }, solve: undefined }
+      return {
+        ...s,
+        amount: { ...s.amount, side: "from", maxed: true },
+        solve: undefined,
+        ...(s.history.at(-1) === "review"
+          ? { review: { ...s.review, maxAtomic: e.maxAtomic } }
+          : {}),
+      }
     case "route":
       if (s.donation) return s
       // A typed To stays; From solves again on the new route.
@@ -155,7 +163,11 @@ export function withdrawTransition(s: WithdrawState, e: WithdrawEvent): Withdraw
       if (e.fee !== undefined && next.history.at(-1) === "review" && e.fee !== review.feeAtomic)
         next = {
           ...next,
-          review: { feeAtomic: e.fee, changed: review.changed || review.feeAtomic !== undefined },
+          review: {
+            ...review,
+            feeAtomic: e.fee,
+            changed: review.changed || review.feeAtomic !== undefined,
+          },
         }
       return next
     }
@@ -164,7 +176,7 @@ export function withdrawTransition(s: WithdrawState, e: WithdrawEvent): Withdraw
         ...s,
         history: [...s.history, "review"],
         ...(e.gasAtomic !== undefined ? { gasAtomic: e.gasAtomic } : {}),
-        review: { feeAtomic: e.feeAtomic, changed: false },
+        review: { feeAtomic: e.feeAtomic, changed: false, maxAtomic: e.maxAtomic },
         failure: undefined,
       }
     case "submitted":
