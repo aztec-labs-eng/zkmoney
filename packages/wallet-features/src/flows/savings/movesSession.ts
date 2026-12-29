@@ -49,6 +49,7 @@ import {
   type withdrawalReads,
   type TokenServices,
   type ClaimSponsorDeps,
+  requireTupleField,
 } from "@obsidion/front-core/headless"
 import {
   RAIL_REGISTERED,
@@ -143,7 +144,7 @@ export function movesPorts(
             recoveryAccount,
           },
           secret,
-          pinned.portal,
+          pinned,
         ),
       }
     },
@@ -281,13 +282,13 @@ interface AccountParts {
 function browserAccount(
   parts: AccountParts,
   secret: Parameters<typeof deriveSkyEscrowSalts>[0],
-  mainPortal: string,
+  pinned: OxideEnvTuple,
 ): MovesAccount<MoveSendWatch> {
   const { session, wallet, account, main, sky, executorHoldings } = parts
   const { page } = session
   const l1 = l1PublicClient(page.config)
   const onMain = (bridge: OxideBridge) =>
-    isAddressEqual(bridge.portal as Address, mainPortal as Address)
+    isAddressEqual(bridge.portal as Address, pinned.portal as Address)
   const tokenOf = async (bridge: OxideBridge) =>
     onMain(bridge) ? main : l2TokenService(page, account, bridge.l2Token)
   const readExecutor = skyExecutorReads(page.chain, sky)
@@ -393,13 +394,13 @@ function browserAccount(
     },
     runRoute: (call, target, watch) =>
       sendL1(call, "Run your zk.money move", { label: "Escrow", address: target }, watch),
-    // The desktop helper page picks its account after the call is built, so the tip goes to the
-    // recovery account there.
-    sendRelease: (build, watch) =>
+    // The tip is public. The desktop helper page picks its account after the call is built, so the
+    // fee jar takes the tip there, never the user's own account.
+    sendRelease: async (build, watch) =>
       sendL1(
         build,
         "Release your zk.money move",
-        { label: "Tip to", address: parts.recoveryAccount },
+        { label: "Tip to", address: requireTupleField(pinned, "feeJar") as Address },
         watch,
       ),
     salts: (nonce, rail) =>

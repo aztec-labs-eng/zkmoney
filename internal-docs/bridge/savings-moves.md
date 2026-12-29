@@ -53,4 +53,4 @@ Both rails burn zk-sUSDS, so a fresh device tells their moves apart by the burn'
 
 A recovered move out or swap out of Savings on the executor pays sUSDS shares on L1 to the recovery address. A recovered escrow move out pays DAI.
 
-**Late release.** An executor move goes late an hour after its burn is proven (a replayed move: after its burn). Its sheet then offers to send the release yourself, for the tip, or to recover. The relayer may still win; the loser reverts.
+**Late release.** An executor move goes late an hour after its burn is proven (a replayed move: after its burn). Its sheet then offers to send the release yourself, for the tip, or to recover. On desktop the tip goes to the deployment's fee jar: the helper page picks its wallet after the call is built, and a tip to the user's own account would publish it. The relayer may still win; the loser reverts.
