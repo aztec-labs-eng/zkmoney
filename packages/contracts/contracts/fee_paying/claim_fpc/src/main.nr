@@ -574,10 +574,16 @@ pub contract ClaimFPC {
     }
 
     /// Private fee cap: asserting in private means an over-limit tx cannot even be proven, so the
-    /// FPC can never be forced to pay more than the whitelist allows.
+    /// FPC can never be forced to pay more than the whitelist allows. A priority fee is refused
+    /// because the protocol charges it on top of the base fee, up to max_fees_per_gas: a sender
+    /// could otherwise make every sponsored tx cost the FPC its whole cap.
     #[internal("private")]
     fn _assert_fee_within_max(max_fee: u128) {
         let gas_settings = self.context.gas_settings();
+        assert(
+            gas_settings.max_priority_fees_per_gas.is_empty(),
+            "Sponsored txs must not set a priority fee",
+        );
         let total_gas = gas_settings.gas_limits + gas_settings.teardown_gas_limits;
         let max_possible_fee: u128 = (total_gas.da_gas as u128)
             * gas_settings.max_fees_per_gas.fee_per_da_gas

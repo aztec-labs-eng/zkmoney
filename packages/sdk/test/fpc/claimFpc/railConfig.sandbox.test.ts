@@ -1,8 +1,8 @@
 /**
  * ClaimFPC e2e: how a rail's configuration binds, each case on an FPC of its own: an exhausted
  * allowance and its refill, a gate selector that is not a gate, a declared fee above the per-batch
- * budget, and a per-call policy. The subscription nullifier is siloed per instance, so the user needs
- * no subscription elsewhere.
+ * budget, a priority fee, and a per-call policy. The subscription nullifier is siloed per instance,
+ * so the user needs no subscription elsewhere.
  *
  * One of the ClaimFPC files that run side by side against one sandbox; see ./suite.ts.
  */
@@ -10,11 +10,14 @@ import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM, type BaseAccount } from "@aztec-labs/aztec.js/account"
 import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { getFeeJuiceBalance } from "@aztec-labs/aztec.js/utils"
+import { Gas, GasFees } from "@aztec-labs/stdlib/gas"
 import type { Contract } from "@aztec-labs/aztec.js/contracts"
 import { type TestTokenContract, ClaimFPCContract } from "@obsidion/contracts"
 import {
   KIND_BY_ADDRESS,
   KIND_BY_CLASS,
+  type ClaimFpcMeasuredTx,
   type ClassWitnessInput,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
@@ -24,6 +27,7 @@ import {
 import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import type { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
 import type { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import { claimFpcSubscriptionUses } from "../../../src/services/claimFpc/claimSponsor.js"
 import { TIMEOUT, getChainTimestamp } from "../../utils/index.js"
 import { warpSandboxTimeTo } from "../../../src/utils/helper.js"
 import {
@@ -37,6 +41,7 @@ import {
   openRailSpec,
   setupClaimFPC,
 } from "../../utils/claimFpc/claimFpcFixture.js"
+import { withClaimFpcGasCapture } from "../../utils/claimFpc/claimFpcGasRecorder.js"
 import {
   BOOTSTRAP_PK,
   NAME_HASH,
@@ -244,6 +249,108 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       ).rejects.toThrow(/Gas settings exceed whitelist max_fee/i)
     },
     TIMEOUT,
+  )
+
+  it(
+    "refuses a priority fee on subscribe and sponsor, so the FPC pays only the base fee",
+    async () => {
+      // A tip is charged on top of the base fee, up to the declared max fee per gas, and the FPC
+      // pays it. Without the refusal a subscriber could make each batch cost the FPC its cap.
+      const tipFpc = await setupClaimFPC(
+        wallet,
+        admin,
+        sponsoredFeePaymentMethod,
+        await makeTestClaimFpcConfig([openRailSpec({ maxTx: 3 })]),
+      )
+      const tipRail = fixtureRail(tipFpc, TEST_RAIL_REGISTERED)
+      const fee = claimFpcSponsoredFee(tipRail.policy, [
+        { name: "authorize_intents" },
+        { name: "transfer" },
+      ])
+      const tipped = {
+        gasSettings: {
+          ...fee.gasSettings,
+          maxPriorityFeesPerGas: new GasFees(10n ** 13n, 10n ** 13n),
+        },
+      }
+      const sendOpts = (withFee: typeof fee) => ({
+        from: NO_FROM,
+        sendMessagesAs: user.getAddress(),
+        additionalScopes: [user.getAddress()],
+        fee: withFee,
+      })
+      const batchInputs = async (nonce: number) => {
+        const { call, intentHash, combinedWitness } = await buildSponsoredTransfer(
+          user,
+          userAuthProvider,
+          nonce,
+          TRANSFER_AMOUNT,
+          tipFpc.fpcAddress,
+        )
+        return {
+          fpcAddress: tipFpc.fpcAddress,
+          fpcArtifact: tipFpc.fpcArtifact,
+          railId: tipRail.railId,
+          policy: tipRail.policy,
+          user: user.getAddress(),
+          innerCalls: [await buildAuthorizeIntentsCall(intentHash), call],
+          classWitnesses: [accountWitness, undefined],
+          intentHashes: [intentHash],
+          combinedAuthWitness: combinedWitness,
+        }
+      }
+      const sponsorBatch = async (nonce: number) =>
+        buildClaimSponsorPayload(await batchInputs(nonce))
+      const subscribeBatch = async (nonce: number) => {
+        const { witness } = await makeNameClaimWitness(user.getAddress(), NAME_HASH, BOOTSTRAP_PK)
+        return buildClaimSubscribePayload({
+          ...(await batchInputs(nonce)),
+          gate: nameClaimGate(witness),
+        })
+      }
+      const fpcBalance = () => getFeeJuiceBalance(tipFpc.fpcAddress, wallet.node)
+      const uses = () =>
+        claimFpcSubscriptionUses(
+          wallet,
+          tipFpc.fpcAddress,
+          tipFpc.fpcArtifact,
+          user.getAddress(),
+          tipRail.railId,
+        )
+
+      const funded = await fpcBalance()
+      await expect(wallet.sendTx(await subscribeBatch(60), sendOpts(tipped))).rejects.toThrow(
+        /priority fee/i,
+      )
+      expect(await fpcBalance()).toBe(funded)
+      await wallet.sendTx(await subscribeBatch(61), sendOpts(fee))
+      expect(await uses()).toBe(railMaxTx(tipFpc, tipRail) - 1)
+
+      const before = await fpcBalance()
+      await expect(wallet.sendTx(await sponsorBatch(62), sendOpts(tipped))).rejects.toThrow(
+        /priority fee/i,
+      )
+      expect(await fpcBalance()).toBe(before)
+      expect(await uses()).toBe(railMaxTx(tipFpc, tipRail) - 1)
+
+      // The untipped batch costs exactly its gas at the base fee of the block that included it.
+      const payload = await sponsorBatch(63)
+      let gasUsed: ClaimFpcMeasuredTx | undefined
+      const { receipt } = await wallet.sendTx(
+        payload,
+        withClaimFpcGasCapture(payload, sendOpts(fee), (gas) => {
+          gasUsed = gas
+        }),
+      )
+      const block = await wallet.node.getBlockData(receipt.blockNumber!)
+      const baseFeeCharge = new Gas(gasUsed!.daGas, gasUsed!.l2Gas)
+        .computeFee(block!.header.globalVariables.gasFees)
+        .toBigInt()
+      expect(receipt.transactionFee).toBe(baseFeeCharge)
+      expect(before - (await fpcBalance())).toBe(baseFeeCharge)
+      expect(await uses()).toBe(railMaxTx(tipFpc, tipRail) - 2)
+    },
+    TIMEOUT * 2,
   )
 
   it(
