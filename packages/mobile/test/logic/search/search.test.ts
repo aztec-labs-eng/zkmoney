@@ -1,11 +1,16 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { ActivityItem, EngineContact } from "@obsidion/mobile-engine/protocol"
+import type {
+  ActivityItem,
+  EngineContact,
+  EngineInvestLine,
+} from "@obsidion/mobile-engine/protocol"
 import {
   dateOrderOf,
   exampleL1WalletName,
   exampleTag,
   isPaste,
+  pagesFound,
   searchRow,
   settingsOffered,
   suggestions,
@@ -139,7 +144,28 @@ test("offers every setting found, and Log out only where the menu offers it", ()
   assert.deepEqual(settingsOffered(found, { logOut: false }), ["darkMode"])
 })
 
-test("suggests Send, Receive, Add money and Withdraw, with Add to Savings while Savings shows", () => {
+const eth: EngineInvestLine = {
+  id: "weth",
+  symbol: "ETH",
+  words: { name: "Ether", about: "", priceFrom: "", risk: "" },
+  decimals: 18,
+  coin: { symbol: "ETH", name: "Ether" },
+}
+
+test("finds Investments by its title or an asset it lists, while it has one to show", () => {
+  const found = (query: string, invest?: EngineInvestLine[]) =>
+    pagesFound(query, ["accounts"], "Investments", invest)
+  for (const query of ["invest", "Investments ", "ETH", "eth", "ether"])
+    assert.deepEqual(found(query, [eth]), ["accounts", "invest"], query)
+  for (const query of ["", "vest", "savings"])
+    assert.deepEqual(found(query, [eth]), ["accounts"], query)
+  assert.deepEqual(found("invest"), ["accounts"])
+  // Each word of a name finds it, as the shared search's own pages.
+  const wrapped = { ...eth, symbol: "WBTC", words: { ...eth.words!, name: "Wrapped Bitcoin" } }
+  assert.deepEqual(found("bitcoin", [wrapped]), ["accounts", "invest"])
+})
+
+test("suggests Send, Receive, Add money and Withdraw, with Savings and Investments while each shows", () => {
   const words = {
     send: "S @{tag}",
     sendAnyone: "S",
@@ -148,6 +174,7 @@ test("suggests Send, Receive, Add money and Withdraw, with Add to Savings while 
     withdraw: "W {name}",
     withdrawAny: "W",
     addToSavings: "A",
+    depositCoin: "D {coin}",
   }
   const cases = [
     {
@@ -167,6 +194,16 @@ test("suggests Send, Receive, Add money and Withdraw, with Add to Savings while 
         ["addMoney", "D"],
         ["withdraw", "W Etherfi"],
         ["addToSavings", "A"],
+      ],
+    },
+    {
+      given: { savings: false, investCoin: "ETH" },
+      want: [
+        ["send", "S"],
+        ["receive", "R"],
+        ["addMoney", "D"],
+        ["withdraw", "W"],
+        ["invest", "D eth"],
       ],
     },
   ]

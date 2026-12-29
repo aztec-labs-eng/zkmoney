@@ -18,6 +18,12 @@ import {
 import { dollars, splitCents, type Figure } from "../../logic/amount/amount"
 import { copy } from "./BalanceHead.copy"
 
+/** What shows in a figure's place when there is none to load, and what VoiceOver says for it. */
+export interface NoFigure {
+  text: string
+  spoken: string
+}
+
 /** One page's head, which the dots slide to: its figure under its name, and a line under that. */
 export interface BalancePage {
   /** The word over the figure: the account it is, such as Wallet, or Total value. */
@@ -26,6 +32,8 @@ export interface BalancePage {
   spoken: string
   /** Absent until it is read: the figure draws as a skeleton. */
   figure?: Figure
+  /** In the figure's place, once none is loading. */
+  noFigure?: NoFigure
   /** A line under the figure, such as the money on its way to Savings. */
   note?: ReactNode
 }
@@ -66,7 +74,7 @@ export function BalanceHead({ hidden, onHide, pager, children }: Props) {
 }
 
 function Head({
-  page: { label, spoken, figure, note },
+  page: { label, spoken, figure, noFigure, note },
   hidden,
   onHide,
 }: {
@@ -78,6 +86,7 @@ function Head({
   const text = figure && dollars(figure.atomic, figure.decimals)
   const parts = text && splitCents(text)
   const incomplete = !!figure && !figure.complete
+  const instead = figure ? undefined : noFigure
   return (
     <View style={styles.head}>
       <View style={styles.label}>
@@ -104,9 +113,9 @@ function Head({
         style={styles.figureBox}
         accessible
         accessibilityLabel={`${spoken}, ${
-          hidden ? copy.hiddenSpoken : text ?? copy.balanceLoading
+          hidden ? copy.hiddenSpoken : text ?? instead?.spoken ?? copy.balanceLoading
         }`}
-        accessibilityState={{ busy: !figure?.complete }}
+        accessibilityState={{ busy: !figure?.complete && !instead }}
       >
         {hidden ? (
           <GlyphShimmer active={incomplete}>
@@ -115,7 +124,12 @@ function Head({
             </Text>
           </GlyphShimmer>
         ) : (
-          <CrossFade ready={!!parts} placeholder={<BalanceSkeleton />}>
+          <CrossFade ready={!!parts || !!instead} placeholder={<BalanceSkeleton />}>
+            {instead && (
+              <Text variant="title" align="center">
+                {instead.text}
+              </Text>
+            )}
             {parts && (
               <GlyphShimmer active={incomplete}>
                 <Text variant="heroFit" adjustsFontSizeToFit numberOfLines={1}>

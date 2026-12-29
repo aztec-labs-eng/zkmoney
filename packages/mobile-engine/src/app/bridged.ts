@@ -40,6 +40,7 @@ import {
 import type { AddressScreener } from "@obsidion/front-core/headless"
 import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
 import type { BridgedActions, BusyWork, OperationView, PaymentRun } from "../protocol"
+import { withdrawFromInvest, type InvestWithdrawDeps } from "./investWithdraw"
 import { moveSavings, type SavingsMoveSession } from "./savingsMove"
 import type { Bridged } from "./storeBridge"
 import {
@@ -119,6 +120,8 @@ export interface BridgedDeps {
   madeLink(id: string): PaylinkRecord | undefined
   /** What a withdrawal can arrive as, and the price its swap commits to. */
   payout: PayoutReads
+  /** An investing asset's line as the `invest` Store shows it, which its withdrawal reads. */
+  investLine: InvestWithdrawDeps["line"]
 }
 
 /** An Operation's fields that the app reads. */
@@ -144,9 +147,11 @@ const WORK: Record<string, BusyWork> = {
 
 /**
  * What an Operation the page's payments recorded pays: a send's transfer and a claim's or a cancel's
- * payout name it, a paylink's link record holds its amount, and a withdrawal's record holds it. A
- * send that paid a request pins the account it paid, so Try again pays that account or nothing. A
- * Savings move's burn names its move, which says what it took from or gave the wallet.
+ * payout name it, a paylink's link record holds its amount, and a withdrawal's record holds it, in
+ * the units it burned. An investing asset's withdrawal records the same flow as one of dollars, and
+ * its record's unwrap tells it apart. A send that paid a request pins the account it paid, so Try
+ * again pays that account or nothing. A Savings move's burn names its move, which says what it took
+ * from or gave the wallet.
  */
 async function paidBy(
   session: Pick<CreateLinkSession, "paylinks"> &
@@ -154,7 +159,7 @@ async function paidBy(
     Pick<Session, "moves">,
   op: OperationRecord,
 ): Promise<
-  | Pick<
+  | (Pick<
       PaymentRun,
       | "amount"
       | "tag"
@@ -166,7 +171,7 @@ async function paidBy(
       | "gas"
       | "move"
       | "vault"
-    >
+    > & { kind?: BusyWork })
   | undefined
 > {
   if (op.flow === "withdraw" || op.flow === "savings") {
@@ -175,6 +180,7 @@ async function paidBy(
     if (op.flow === "withdraw")
       return (
         record && {
+          kind: record.executorUnwrap ? "investWithdraw" : "withdraw",
           amount: record.amount,
           address: record.recipient,
           ...(record.bridgeOut && { chainId: record.bridgeOut.chainId }),
@@ -218,9 +224,11 @@ export function bridgedSession(
     CreateLinkSession &
     WithdrawSession &
     SavingsMoveSession &
+    InvestWithdrawDeps["session"] &
     Pick<Session, "moves"> & { page: RouteDeps & { chain: BridgeOutReads } },
   deps: BridgedDeps,
 ): BridgedSession {
+  const invest = { session, line: deps.investLine }
   return {
     async prepare() {
       // The node would refuse it after the passkey and the proof. A failed or slow read lets the node
@@ -432,6 +440,10 @@ export function bridgedSession(
           ...(chainId !== undefined && { chainId }),
           ...(gas && { gas }),
         }),
+      },
+      investWithdraw: {
+        flow: "withdraw",
+        run: (ask) => withdrawFromInvest(invest, deps.screener, ask),
       },
       moveSavings: {
         flow: "savings",

@@ -125,6 +125,41 @@ export function shownUnfunded(
     ?.sipaAddress
 }
 
+/**
+ * `shownUnfunded`'s address for `token`, among those whose broadcast named every token the pinned
+ * route sweeps, marked shown again. The relayer sweeps only the tokens a broadcast named: any other,
+ * such as ETH sent to one broadcast before the table took it, waits at the address until this wallet
+ * broadcasts it again. A broadcast not sent yet names the table's as it goes.
+ */
+export async function handOutAgain(
+  { page, sipaDeposits }: Pick<Session, "page" | "sipaDeposits">,
+  account: string,
+  tuple: OxideEnvTuple,
+  token: string,
+): Promise<string | undefined> {
+  const routeTokens = await sipaPoolRouteTokens(page, tuple)
+  const records = await loadRecords(sipaDeposits.view)
+  const swept = records.filter(
+    ({ broadcast }) =>
+      (broadcast?.state !== "landed" && broadcast?.state !== "sent") ||
+      routeTokens.every((t) => broadcast.tokens?.includes(t as Address)),
+  )
+  const now = page.now()
+  const shown = shownUnfunded(swept, account, now, tuple, token)
+  if (shown) await sipaDeposits.apply(shown, { type: "shown", at: now })
+  return shown
+}
+
+/** Reads the chain's slots, and answers the whole minutes until a deposit sent now is in the wallet. */
+export async function arrivalMinutes({
+  wallet,
+  page,
+}: Pick<Session, "wallet" | "page">): Promise<() => number> {
+  const grid = await wallet.ready().then(({ node }) => loadArrivalGrid(node))
+  return () =>
+    depositArrivalMinutes(depositArrivalSeconds({ nowSeconds: page.now() / 1000, ...grid }))
+}
+
 export interface AccountDeposits {
   tokens(): Promise<DepositToken[]>
   address(token: string): Promise<DepositOffer>
@@ -183,14 +218,11 @@ export function openDeposits(
       if (!picked) throw new WalletError("invariant", `no deposit takes ${token}`)
       const row = settlementOf(tokens, picked)
       // Reads first: a failed read leaves no derived address unseen.
-      const [facts, grid, tuple] = await Promise.all([
+      const [facts, minutes, tuple] = await Promise.all([
         loadDepositDisplayFacts(page, picked),
-        session.wallet.ready().then((wallet) => loadArrivalGrid(wallet.node)),
+        arrivalMinutes(session),
         page.chain.oxideTuple.read(),
       ])
-      // Read once the address is announced, which can take a minute.
-      const minutes = () =>
-        depositArrivalMinutes(depositArrivalSeconds({ nowSeconds: page.now() / 1000, ...grid }))
       // The published limit, as the web shows it. The portal's cap sits above it to leave room for
       // a swap or fees.
       const max = formatPublicLimit()
@@ -215,18 +247,7 @@ export function openDeposits(
           minutes: minutes(),
         }
       }
-      const routeTokens = await sipaPoolRouteTokens(page, tuple)
-      const records = await loadRecords(session.sipaDeposits.view)
-      // The relayer sweeps only the tokens a broadcast named. Any other waits at the address until
-      // this wallet broadcasts it again. A broadcast not sent yet names the table's as it goes.
-      const swept = records.filter(
-        ({ broadcast }) =>
-          (broadcast?.state !== "landed" && broadcast?.state !== "sent") ||
-          routeTokens.every((t) => broadcast.tokens?.includes(t as Address)),
-      )
-      const now = page.now()
-      const shown = shownUnfunded(swept, account, now, tuple, picked.address)
-      if (shown) await session.sipaDeposits.apply(shown, { type: "shown", at: now })
+      const shown = await handOutAgain(session, account, tuple, picked.address)
       const address = shown ?? (await derive())
       await announced(session, address, backgroundWork)
       return {

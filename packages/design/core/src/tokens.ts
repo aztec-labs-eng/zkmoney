@@ -144,6 +144,10 @@ export const tokenGroups = [
         note: "a QR code's light modules, and glyphs on the brand gradient",
         platforms: ["native"],
       },
+      "surface-aztec-mark": {
+        value: "#141900",
+        note: "the disc behind Aztec's symbol, its brand ink",
+      },
     },
   },
   {

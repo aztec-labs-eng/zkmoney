@@ -7,12 +7,13 @@ export type BusyWork =
   | "claimPaylink"
   | "cancelPaylink"
   | "withdraw"
+  | "investWithdraw"
   | "moveSavings"
 
 /**
  * The page's work that iOS would pause with the app: a payment, the publish that a request link's
- * first hand-out starts, or the broadcast that tells the relayer of a deposit address Add money
- * waits to show.
+ * first hand-out starts, or the broadcast that tells the relayer of a deposit address Add money or
+ * an Investments deposit waits to show.
  */
 export type HeldWork = BusyWork | "shareRequestLink" | "depositAddress"
 
