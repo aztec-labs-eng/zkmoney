@@ -461,9 +461,9 @@ export type PaymentNotice = PaymentAbout &
   )
 
 /**
- * The notice on an Invest withdrawal: only that it failed, or that no block has it yet. It reads its
- * row in Activity, which holds its figure in the asset's units, where the payment's would read as
- * dollars, and which its tile opens. None until the row says the same.
+ * The notice on an Invest withdrawal: only that it failed, or that no block has it yet. It reads
+ * its row in Activity, which holds its figure in the asset's units, where the payment's would read
+ * as dollars. None until the row says the same.
  */
 function investNotice(
   payment: EnginePayment,
@@ -559,6 +559,19 @@ const runId = (payment: EnginePayment) => payment.operationId ?? `${payment.kind
 /** The failed payment's key: Wallet's tile on it goes once the person leaves its outcome. */
 export const failedKey = (payment: EnginePayment | undefined) =>
   payment?.step === "failed" ? `failed:${runId(payment)}` : undefined
+
+/**
+ * The withdraw sheet says how the Invest withdrawal it asked for at `askedAt` ended, so no tile and
+ * no `PaymentVoice` do: while the sheet is up, and after the person left that failure there.
+ */
+export const toldOnSheet = (
+  payment: EnginePayment | undefined,
+  askedAt: number | undefined,
+  seen: ReadonlySet<string>,
+) =>
+  payment?.kind === "investWithdraw" &&
+  ((askedAt !== undefined && !!paymentSince(payment, askedAt)) ||
+    seen.has(failedKey(payment) ?? ""))
 
 /**
  * The haptic the payment notice plays as it turns to a payment's outcome: success once the node has

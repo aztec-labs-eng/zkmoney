@@ -45,6 +45,7 @@ import {
   listedItem,
   paymentRow,
   retryOf,
+  toldOnSheet,
   type EnginePayment,
 } from "../../logic/payment/payment"
 import { followProtection } from "../../logic/protection/protectionReads"
@@ -1354,13 +1355,15 @@ export function Root({
   /** A sheet or the scanner is over the page. */
   const covered = !!topSheet || scanning
   const walletOpen = tabOpen("wallet", where, covered)
+  const withdrawAskedAt = investWithdrawing && sent?.step === "asked" ? sent.at : undefined
+  const toldPayment = toldOnSheet(payment, withdrawAskedAt, seen) ? undefined : payment
   /**
    * The payment's notice under `on`'s balance, so it shows on whichever tab the person opens.
    * `PaymentVoice`, beside the tabs, says its result once.
    */
   const paymentNoticeOn = (on: BarTab) => (
     <PaymentNotice
-      payment={payment}
+      payment={toldPayment}
       // The dropped payment whose outcome the person left shows no tile.
       dropped={droppedVoiceKey(dropped) === leftDrop ? undefined : dropped}
       activity={account?.activity}
@@ -1378,11 +1381,6 @@ export function Root({
       seen={seen}
     />
   )
-  // The withdraw sheet says how an Invest withdrawal ended while it is up, and VoiceOver doesn't hear
-  // it again once the person read it there.
-  const toldOnSheet =
-    payment?.kind === "investWithdraw" &&
-    (!!investWithdrawing || seen.has(failedKey(payment) ?? ""))
   const logOutStops = stoppedByLogOut(payment)
   /**
    * A log out that didn't finish, first under the balance of the tab it left from while the page
@@ -1833,7 +1831,7 @@ export function Root({
       {sheets}
       {!page.welcome && !page.notice && (
         <PaymentVoice
-          payment={toldOnSheet ? undefined : payment}
+          payment={toldPayment}
           dropped={account?.dropped}
           activity={account?.activity}
           l1Wallets={account?.contacts?.l1Wallets}

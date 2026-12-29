@@ -62,7 +62,7 @@ interface Props {
   onClose(): void
   /** The person confirmed the withdrawal, which the sheet now carries. */
   onConfirmed?(): void
-  /** The person left the failure the review showed for its withdrawal, by Close or Back. */
+  /** The person left the failure the sheet showed for its withdrawal, by Close, Back or Done. */
   onLeftFailure?(payment: EnginePayment | undefined): void
 }
 
@@ -162,10 +162,16 @@ export function InvestWithdrawSheet({
     sends.pay({ method: "investWithdraw", params: { ...ask, reviewed: priced.figures } })
   }
 
+  // A page that went away didn't say how the withdrawal ended, so its tile still may.
+  const leaving = (act: () => void) => () => {
+    if (failure && failure.code !== "wallet.lost") onLeftFailure?.(seen)
+    act()
+  }
+
   if (reached) {
     return (
-      <Sheet onClose={onClose}>
-        <Unsure failure={failure} reports={engine.reports} onClose={onClose} />
+      <Sheet onClose={leaving(onClose)}>
+        <Unsure failure={failure} reports={engine.reports} onClose={leaving(onClose)} />
       </Sheet>
     )
   }
@@ -205,11 +211,6 @@ export function InvestWithdrawSheet({
 
   if (step === "review") {
     const rowsOf = priced ?? reviewed
-    // A page that went away didn't say how the withdrawal ended, so its tile still may.
-    const leaving = (act: () => void) => () => {
-      if (failure && failure.code !== "wallet.lost") onLeftFailure?.(seen)
-      act()
-    }
     return (
       <Sheet onClose={leaving(onClose)}>
         <SheetHead
