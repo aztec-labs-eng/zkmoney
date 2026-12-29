@@ -8,7 +8,6 @@ import {
   isZeroAddress,
   l1TxUrl,
   liveStore,
-  memoryStore,
   isUserLabel,
   l2ExplorerTxEffectsBase,
   nonContactInbox,
@@ -135,25 +134,6 @@ const sameArriving = (a: Arriving, b: Arriving) =>
   sameAmounts(a.savingsInto, b.savingsInto) &&
   sameAmounts(a.vaultSwapping, b.vaultSwapping)
 
-/** `seconds` while `on` holds, else 0: a clock that ticks only while something needs it. */
-const ticksWhile = (on: ReadonlyStore<boolean>, seconds: ReadonlyStore<number>) =>
-  liveStore(0, {
-    whileSubscribed(set) {
-      let off = () => {}
-      const follow = () => {
-        off()
-        off = on.get() ? seconds.subscribe(() => set(seconds.get())) : () => {}
-        set(on.get() ? seconds.get() : 0)
-      }
-      const offOn = on.subscribe(follow)
-      follow()
-      return () => {
-        offOn()
-        off()
-      }
-    },
-  })
-
 /** A reminder's notice id, which carries its time, so a newer reminder is a new notice. */
 const reminderId = (requestId: string, remindedAt: number) => `${requestId}:reminder:${remindedAt}`
 
@@ -209,41 +189,76 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
       return { ...selection, items, ensNames }
     },
   )
-  // As the web's Requests: the cancels the list saw publishing, and a second clock while one folds.
-  let cancels = NO_SPLIT_CANCELS
-  const folding = memoryStore(false)
-  const foldClock = ticksWhile(folding, deps.seconds)
+  const plain = ({ feed, items, ensNames }: ReturnType<typeof read.get>): EngineActivity => ({
+    items,
+    ...(Object.keys(ensNames).length > 0 && { ensNames }),
+    complete: feed.hydrated,
+  })
   // As the web's Activity, a split's unpaid share requests list as one row. Chats keep each one.
-  const list = derived(
-    [
-      read,
-      deps.splits ?? memoryStore({ records: [] as readonly SplitRecord[] }).readonly,
-      foldClock,
-    ],
-    ({ sources, feed, items, ensNames }, { records: splits }, tick): EngineActivity => {
-      if (!deps.splits)
-        return {
-          items,
-          ...(Object.keys(ensNames).length > 0 && { ensNames }),
-          complete: feed.hydrated,
+  // A liveStore owns `cancels` and subscribes to `seconds` only while a cancelled row folds,
+  // avoiding re-entrant store writes inside a `derived` compute.
+  const list: ReadonlyStore<EngineActivity> = !deps.splits
+    ? derived([read], plain, sameJson)
+    : (() => {
+        const splitStore = deps.splits
+        let cancels = NO_SPLIT_CANCELS
+        const compute = (tick?: number): EngineActivity => {
+          const { sources, feed, items, ensNames } = read.get()
+          const splits = splitStore.get().records
+          const next = withCancellingSplits(
+            withSplitEntries(feed.items, splits),
+            splits,
+            sources.operations.records,
+            cancels,
+            tick ?? deps.now(),
+          )
+          cancels = next.seen
+          return {
+            items: withSplitRows(items, next.listed),
+            ...(Object.keys(ensNames).length > 0 && { ensNames }),
+            complete: feed.hydrated,
+          }
         }
-      const next = withCancellingSplits(
-        withSplitEntries(feed.items, splits),
-        splits,
-        sources.operations.records,
-        cancels,
-        tick || deps.now(),
-      )
-      cancels = next.seen
-      folding.set(Object.keys(cancels.folding).length > 0)
-      return {
-        items: withSplitRows(items, next.listed),
-        ...(Object.keys(ensNames).length > 0 && { ensNames }),
-        complete: feed.hydrated,
-      }
-    },
-    sameJson,
-  )
+        let last = compute()
+        return liveStore(last, {
+          whileSubscribed(set) {
+            let active = true
+            let watchingClock = false
+            let offClock: (() => void) | undefined
+            const stopClock = () => {
+              watchingClock = false
+              const off = offClock
+              offClock = undefined
+              off?.()
+            }
+            const sync = (tick?: number) => {
+              const value = compute(tick)
+              const folding = Object.keys(cancels.folding).length > 0
+              if (!sameJson(last, value)) {
+                last = value
+                set(value)
+              }
+              if (folding && !watchingClock && active) {
+                watchingClock = true
+                const off = deps.seconds.subscribe(() => sync(deps.seconds.get()))
+                if (watchingClock && active) offClock = off
+                else off()
+              } else if (!folding && watchingClock) {
+                stopClock()
+              }
+            }
+            const offRead = read.subscribe(() => sync())
+            const offSplits = splitStore.subscribe(() => sync())
+            sync()
+            return () => {
+              active = false
+              offRead()
+              offSplits()
+              stopClock()
+            }
+          },
+        })
+      })()
   // ponytail: every chat is built again on each change and clock tick; build only the open
   // contact page's if a long history makes that slow.
   const chats = derived(
@@ -347,7 +362,7 @@ const splitRow = (entry: SplitEntry): ActivityItem => ({
 })
 
 /** `items` without the share requests `listed` folds, and with a row for each split it lists. */
-export function withSplitRows(
+function withSplitRows(
   items: readonly ActivityItem[],
   listed: readonly ListedItem[],
 ): ActivityItem[] {

@@ -12,6 +12,7 @@ import {
   type Session,
 } from "@obsidion/front-core/headless"
 import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
+import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
 import type { ClaimSources } from "@obsidion/wallet-features/flows/notifications/notificationText"
 import { savePayDetails } from "@obsidion/wallet-features/flows/payDetails/payDetails"
 import { tokenDecimals } from "@obsidion/wallet-features/flows/splits/splitFlow"
@@ -90,7 +91,11 @@ function build(session: Session) {
   })
   const pages = openSplitPages({
     records: session.splits?.view ?? none,
-    feed: session.feed,
+    // Every transfer, where `session.feed` lists Home's newest 10: a paid share needs its receive past that.
+    feed:
+      session.feedBase && session.accountSync
+        ? feedSources(session.feedBase, session.accountSync.transactions)
+        : session.feed,
     methods,
     contacts,
     // A saved cancel marks the page cancelled. The app leaves it once `cancel` settles.

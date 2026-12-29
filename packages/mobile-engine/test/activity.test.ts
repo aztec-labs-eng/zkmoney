@@ -901,13 +901,53 @@ describe("openActivity", () => {
       seconds: seconds.readonly,
       splits: [dinner as unknown as SplitRecord],
     })
-    const off = activity.list.subscribe(() => {})
     const going = () => activity.list.get().items.map((i) => i.kind === "split" && i.going)
+    const seen: (string | false | undefined)[][] = []
+    const off = activity.list.subscribe(() => seen.push(going()))
     expect(going()).toEqual(["held"])
     feed.update((s) => ({ ...s, operations: operations("sent") }))
     expect(going()).toEqual(["now"])
     seconds.set(1000)
     expect(going()).toEqual([])
+    expect(seen).toEqual([["now"], []])
+    off()
+  })
+
+  it("handles a synchronous tick when subscribing to the fold clock without leaking subscriptions", () => {
+    const operations = (state: string) =>
+      ({ records: [{ operationId: "cancel-2", state }], loaded: true, failed: false } as never)
+    const feed = memoryStore({
+      ...sources([]),
+      requests: [asked("s0", "", 60, { direction: "outgoing", split: { index: 2, share: 0 } })],
+      operations: operations("local"),
+    } as FeedSources)
+    let activeSubs = 0
+    let tick = 1
+    let listeners = new Set<() => void>()
+    const seconds = {
+      get: () => tick,
+      subscribe(fn: () => void) {
+        activeSubs++
+        listeners.add(fn)
+        // Mirrors `createClock`: synchronously catches up on first subscribe.
+        tick = 1000
+        fn()
+        return () => {
+          activeSubs--
+          listeners.delete(fn)
+        }
+      },
+    }
+    const dinner = { index: 2, shares: [{}], cancelled: true, operationId: "cancel-2" }
+    const { activity } = opened([], [], {
+      feed: feed.readonly,
+      seconds,
+      splits: [dinner as unknown as SplitRecord],
+    })
+    const off = activity.list.subscribe(() => {})
+    feed.update((s) => ({ ...s, operations: operations("sent") }))
+    expect(activity.list.get().items).toEqual([])
+    expect(activeSubs).toBe(0)
     off()
   })
 
