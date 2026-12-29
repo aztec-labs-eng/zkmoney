@@ -130,10 +130,16 @@ test("a failed ETH withdrawal's money is in Investments, and Try again opens it 
     operationId: "op-w",
   })
   const shown = shownOutcome(listed, own, listing(listed), [], NOW)
-  assert.equal(shown?.outcome.amount, "-0.02 ETH")
-  assert.deepEqual(shown?.outcome.tile, {
-    title: "Money not withdrawn",
-    body: "This withdrawal didn't go through. Your 0.02 ETH is still in Investments.",
+  assert.deepEqual(shown?.outcome, {
+    icon: "bank",
+    title: "Not withdrawn",
+    subtitle: WHEN,
+    amount: "-0.02 ETH",
+    facts: [[copy.facts.to, listed.title]],
+    tile: {
+      title: "Money not withdrawn",
+      body: "This withdrawal didn't go through. Your 0.02 ETH is still in Investments.",
+    },
   })
   assert.equal(shown?.failure?.report, "r1")
   assert.deepEqual(shown?.retry, again)
