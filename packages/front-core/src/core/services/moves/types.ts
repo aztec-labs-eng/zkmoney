@@ -265,8 +265,8 @@ export interface MovesAccount<Watch = never> {
   runRoute: (call: L1Call, target: Address, watch?: Watch) => Promise<Hash>
   /**
    * Sends a move's release, which `build` makes for the address that takes its tip: the submitter,
-   * or the fee jar where the submitter is picked after the call is built. Never `recoveryAccount`:
-   * the tip is public. Resolves once mined, throws on a revert.
+   * or the fee jar where the submitter is picked after the call is built. Resolves once mined,
+   * throws on a revert.
    */
   sendRelease: (build: (tipRecipient: Address) => Promise<L1Call>, watch?: Watch) => Promise<Hash>
   /**
