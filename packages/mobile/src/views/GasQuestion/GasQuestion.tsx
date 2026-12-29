@@ -7,7 +7,7 @@ import type { GasChoice } from "../../logic/withdraw/gasChoice"
 import { SheetSubmit, type SheetSubmitProps } from "../SheetSubmit/SheetSubmit"
 import { copy } from "./GasQuestion.copy"
 
-/** A share of ETH for gas as the amounts and the line under Send show it: `$5`. */
+/** A share of ETH for gas as the amounts and the line over Send show it: `$5`. */
 export const shownGas = (gas: bigint) => `$${gas / GAS_UNIT}`
 
 interface Props extends SheetSubmitProps {
@@ -70,7 +70,7 @@ export function GasQuestion({
         )
       )}
       {children}
-      <SheetSubmit {...step} />
+      <SheetSubmit {...step} footnoteFirst />
     </>
   )
 }

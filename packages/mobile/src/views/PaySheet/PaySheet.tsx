@@ -75,6 +75,7 @@ import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
 import { GasQuestion, shownGas } from "../GasQuestion/GasQuestion"
 import { copy as noticeCopy } from "../PaymentNotice/PaymentNotice.copy"
 import { PaymentOutcome } from "../PaymentOutcome/PaymentOutcome"
+import { SheetSubmit, type SheetSubmitProps } from "../SheetSubmit/SheetSubmit"
 import { SpeedPicker } from "../SpeedPicker/SpeedPicker"
 import { copy as withdrawCopy } from "../WithdrawScreen/WithdrawScreen.copy"
 import { copy } from "./PaySheet.copy"
@@ -454,13 +455,15 @@ export function PaySheet({
     if (sends.cancel()) onClose()
   }
 
+  // Only the amount of a send to a wallet address pins its button. Its other steps pass null.
+  const unpinned = address ? null : undefined
   if (failed) {
     const leaving = (act: () => void) => () => {
       onLeftOutcome?.(ours ?? last)
       act()
     }
     return (
-      <Sheet onClose={leaving(onClose)}>
+      <Sheet onClose={leaving(onClose)} footer={unpinned}>
         <PaymentOutcome
           outcome={failed}
           failure={unsent?.failure}
@@ -507,7 +510,7 @@ export function PaySheet({
       : undefined
   if (waitingSince !== undefined) {
     return (
-      <Sheet onClose={cancel}>
+      <Sheet onClose={cancel} footer={unpinned}>
         <Wait
           beat="landing"
           since={waitingSince}
@@ -521,7 +524,7 @@ export function PaySheet({
   }
   if (went && working) {
     return (
-      <Sheet>
+      <Sheet footer={unpinned}>
         <Wait
           beat={sheetBeat(ours)}
           since={ours?.since ?? went.at}
@@ -553,7 +556,7 @@ export function PaySheet({
       : tipText
       ? copy.address.arrivesWithTip
       : copy.address.arrives
-  /** Under the button, on either step: what arrives, and what it costs. */
+  /** Over the button for a wallet address, else under it: what arrives, and what it costs. */
   const footnote = demo
     ? copy.demo.note
     : address && speed.loading
@@ -647,7 +650,7 @@ export function PaySheet({
       ? copy.address.gasBelowFee
       : undefined
     return (
-      <Sheet onClose={close}>
+      <Sheet onClose={close} footer={unpinned}>
         <GasQuestion
           choice={choice}
           coin={coin ?? "DAI"}
@@ -667,8 +670,31 @@ export function PaySheet({
       </Sheet>
     )
   }
+  const step: SheetSubmitProps = {
+    submit: !balance
+      ? copy.checking
+      : choice
+      ? copy.address.continue
+      : to.kind !== "link"
+      ? request
+        ? send
+        : copy.tag.submit
+      : copy.link.submit,
+    ready,
+    busy: !!address && checkAmount(amount, balance) === "ok" && (speed.loading || unread),
+    onSubmit: choice ? () => setAsking(true) : onConfirm,
+    footnote,
+    footnoteFirst: !!address,
+  }
+  /** The ETH for gas picked before can't go any more, and Send would leave it out. */
+  const gasDropped = !!address && !network && !!offer && !choice && !!pickedGas
+  /** ether.fi Cash would not credit this deposit, so Send stays off. */
+  const refused = network ? unsupported : !!offer?.etherfi && !offer.coins?.length
+  // A message is to be read before Send, so while one shows the button goes back under it.
+  const pinned =
+    !!address && !(held || failure || quoted.failure || unpriced || gasDropped || refused)
   return (
-    <Sheet onClose={close}>
+    <Sheet onClose={close} footer={pinned ? <SheetSubmit {...step} /> : unpinned}>
       <AmountForm
         title={title}
         subtitle={subtitle}
@@ -705,21 +731,8 @@ export function PaySheet({
         message={
           address ? undefined : { value: note, onChange: (text) => edit({ amount, note: text }) }
         }
-        submit={
-          !balance
-            ? copy.checking
-            : choice
-            ? copy.address.continue
-            : to.kind !== "link"
-            ? request
-              ? send
-              : copy.tag.submit
-            : copy.link.submit
-        }
-        ready={ready}
-        busy={!!address && checkAmount(amount, balance) === "ok" && (speed.loading || unread)}
-        onSubmit={choice ? () => setAsking(true) : onConfirm}
-        footnote={footnote}
+        {...step}
+        pinned={pinned}
       >
         {alerts}
         {/* Not while the chain is pending, which would show Ethereum in its place. */}
@@ -752,7 +765,7 @@ export function PaySheet({
         {address && (
           <SpeedPicker speed={speed} decimals={balance?.decimals ?? 18} onPick={setPickedSpeed} />
         )}
-        {address && !network && offer && !choice && !!pickedGas && (
+        {gasDropped && (
           <Callout
             tone={gasOffer ? "neutral" : "warn"}
             title={gasOffer ? copy.address.gasDropped.held : copy.address.gasDropped.unavailable}
