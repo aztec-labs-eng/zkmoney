@@ -303,6 +303,22 @@ describe("PgNamePolicyStore.cleanupExpiredReservations", () => {
     )
     expect(await store.cleanupExpiredReservations()).toBe(0)
   })
+
+  it("holds the batch bound when the join rescans the batch", async () => {
+    const lapsed = (i: number) =>
+      pool.query(
+        `INSERT INTO name_reservations (name_hash, key_id, deadline, created_at)
+         VALUES ($1, 'device-old', $2, now() - interval '2 days')`,
+        [Buffer.alloc(32, i), String(NOW - 90_000 + i)],
+      )
+    await lapsed(0)
+    // Statistics of a one-row table make Postgres 16 scan the batch once per row of the table.
+    await pool.query("ANALYZE name_reservations")
+    for (let i = 1; i < 5; i++) await lapsed(i)
+
+    expect(await store.cleanupExpiredReservations(2)).toBe(2)
+    expect((await pool.query("SELECT 1 FROM name_reservations")).rowCount).toBe(3)
+  })
 })
 
 const hashOf = (token: string): Buffer => createHash("sha256").update(token, "utf8").digest()
@@ -397,6 +413,18 @@ describe("PgNamePolicyStore drawn grants", () => {
     expect(await store.deleteExpiredDrawnGrants()).toBe(1)
     expect((await pool.query("SELECT 1 FROM name_grants")).rowCount).toBe(2)
     expect(await store.mintDrawnGrant(hashOf("again"), NAME, soon, NOW)).toBe(true)
+  })
+
+  it("holds the batch bound when the join rescans the batch", async () => {
+    const stale = (i: number) =>
+      store.mintDrawnGrant(hashOf(`stale-${i}`), `0x${String(i).repeat(64)}`, past, NOW)
+    await stale(0)
+    // Statistics of a one-row table make Postgres 16 scan the batch once per row of the table.
+    await pool.query("ANALYZE name_grants")
+    for (let i = 1; i < 5; i++) await stale(i)
+
+    expect(await store.deleteExpiredDrawnGrants(2)).toBe(2)
+    expect((await pool.query("SELECT 1 FROM name_grants")).rowCount).toBe(3)
   })
 })
 
