@@ -200,7 +200,7 @@ function linkKeys(session: ShortLinkSession, requests: Pick<Requests, "all">) {
       if (!secret) return none
       const held = await requests.all()
       const from = held.reduce((next, r) => Math.max(next, (r.linkIndex ?? -1) + 1), 0)
-      const keyAt = (index: number) => requestLinkKey(secret, index)
+      const keyAt = (index: number) => requestLinkKey(secret, wallet.networkId, index)
       const { free } = await scanRequestLinks(wallet.node, contractService, keyAt, from)
       const taken = held.flatMap(({ id, linkIndex: index, shortLink, status }) => {
         if (index === undefined || status !== "pending") return []
