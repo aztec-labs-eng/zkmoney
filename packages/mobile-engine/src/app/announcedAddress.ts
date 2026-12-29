@@ -110,14 +110,14 @@ export async function announced(
   let reading = false
   const readBlock = async () => {
     const txHash = sentTx()
-    if (!txHash || reading || !blockIsEnough()) return
+    if (!txHash || reading) return
     reading = true
     const state = await bestEffort(
       "unknown",
       wallet.ready().then((ready) => broadcastState(ready, txHash)),
     )
     reading = false
-    if (state === "included") inBlock.set(true)
+    if (state === "included" && blockIsEnough()) inBlock.set(true)
   }
 
   /** The attempt under way, or the next one, to its end. */
