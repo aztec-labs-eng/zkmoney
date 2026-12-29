@@ -1,10 +1,14 @@
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   selectVerifiedRoutes,
+  TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS,
+  within,
   type ChainFacts,
   type Page,
+  type QueryEntry,
   type Session,
 } from "@obsidion/front-core/headless"
+import type { HeldCredential } from "@obsidion/sdk"
 import { selectCredential, type CredentialStanding } from "../verified/credential"
 import { selectWithdrawalCeiling } from "../verified/withdrawalCeiling"
 import { verifyFlowPorts, type VerifySession } from "./verified/verifyFlowPorts"
@@ -16,10 +20,35 @@ export type WithdrawVerifiedSession = VerifySession &
     page: Pick<Page, "now"> & { chain: Pick<ChainFacts, "oxideTuple"> }
   }
 
+/** The scanner's catch-up wait: the PXE runs one job at a time, so that read may go first. */
+const CREDENTIAL_WAIT_MS = TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS
+
+/**
+ * The account's credential, or a timeout after `CREDENTIAL_WAIT_MS`. A load still out by then may
+ * never answer, so a new one takes its place for the next withdrawal.
+ */
+async function readWithin(
+  credential: QueryEntry<HeldCredential | null>,
+): Promise<HeldCredential | null> {
+  // Ends with the wait, so a load that never answers keeps no reader.
+  const attempt = new AbortController()
+  try {
+    return await within(credential.read(attempt.signal), "verified credential", {
+      ms: CREDENTIAL_WAIT_MS,
+    })
+  } catch (e) {
+    if (e instanceof WalletError && e.code === "timeout") credential.refresh()
+    throw e
+  } finally {
+    attempt.abort()
+  }
+}
+
 /**
  * Reads the account's verified withdrawal limit, wherever it may verify (`verifyFlowPorts`).
  * Undefined for a visitor, where `verifiedDeposits` is off, and without the Session's credential
- * Query. The published limit applies there, and wherever one of its reads fails.
+ * Query. The published limit applies there, and wherever one of its reads fails. No read stays out
+ * for good: `readWithin` bounds the credential's, and the manifest's own wait the deployment's.
  */
 export function withdrawVerifiedCeiling(
   session: WithdrawVerifiedSession,
@@ -31,7 +60,7 @@ export function withdrawVerifiedCeiling(
     if (!direct) return undefined
     const facts = await bestEffort(
       "unknown",
-      Promise.all([credential.read(), chain.oxideDeployment.read(), chain.oxideTuple.read()]),
+      Promise.all([readWithin(credential), chain.oxideDeployment.read(), chain.oxideTuple.read()]),
     )
     if (!facts) return undefined
     const [held, { deployment }, { portal }] = facts
