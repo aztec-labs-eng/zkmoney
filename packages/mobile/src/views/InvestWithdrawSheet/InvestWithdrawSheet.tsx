@@ -62,6 +62,8 @@ interface Props {
   onClose(): void
   /** The person confirmed the withdrawal, which the sheet now carries. */
   onConfirmed?(): void
+  /** The person left the failure the sheet showed: by Close, Back, Done or confirming again. */
+  onLeftFailure?(payment: EnginePayment | undefined): void
 }
 
 /**
@@ -69,7 +71,8 @@ interface Props {
  * the asset, priced by the page, then its review, the passkey, and the withdrawal on its way. The
  * address gets ETH. It goes through the pay sheet's queue (`Sends`), so it waits for the last
  * payment and asks the passkey only with the app in front. Its figures are the asset's, never
- * dollars, and Wallet shows no notice for it, so the sheet stays until the page sends the burn.
+ * dollars, and Wallet's notice doesn't show it running, so the sheet stays until the page sends the
+ * burn.
  */
 export function InvestWithdrawSheet({
   engine,
@@ -81,6 +84,7 @@ export function InvestWithdrawSheet({
   sends,
   onClose,
   onConfirmed,
+  onLeftFailure,
 }: Props) {
   const demo = !!engine.demo
   const { symbol } = line
@@ -158,10 +162,16 @@ export function InvestWithdrawSheet({
     sends.pay({ method: "investWithdraw", params: { ...ask, reviewed: priced.figures } })
   }
 
+  // A page that went away didn't say how the withdrawal ended, so its tile still may.
+  const leaving = (act: () => void) => () => {
+    if (failure && failure.code !== "wallet.lost") onLeftFailure?.(seen)
+    act()
+  }
+
   if (reached) {
     return (
-      <Sheet onClose={onClose}>
-        <Unsure failure={failure} reports={engine.reports} onClose={onClose} />
+      <Sheet onClose={leaving(onClose)}>
+        <Unsure failure={failure} reports={engine.reports} onClose={leaving(onClose)} />
       </Sheet>
     )
   }
@@ -202,14 +212,14 @@ export function InvestWithdrawSheet({
   if (step === "review") {
     const rowsOf = priced ?? reviewed
     return (
-      <Sheet onClose={onClose}>
+      <Sheet onClose={leaving(onClose)}>
         <SheetHead
           title={fill(copy.reviewTitle, { amount: rowsOf?.amountText ?? typedFigure })}
-          onBack={() => {
+          onBack={leaving(() => {
             sends.clear()
             setStep("form")
-          }}
-          onClose={onClose}
+          })}
+          onClose={leaving(onClose)}
         />
         <DetailRows
           rows={[
@@ -251,7 +261,7 @@ export function InvestWithdrawSheet({
           title={fill(webCopy.confirm, { symbol })}
           isDisabled={!priced}
           busy={!quote && !quoted.failure}
-          onPress={onConfirm}
+          onPress={leaving(onConfirm)}
         />
       </Sheet>
     )

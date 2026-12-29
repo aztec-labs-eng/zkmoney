@@ -26,6 +26,8 @@ final class AppLifecycle {
   /// Asks the page to answer, and calls back once it has. WebKit may suspend the web view while the
   /// app is away, even while iOS keeps the app running, and its answer then waits until it runs again.
   var askPage: (@escaping @MainActor () -> Void) -> Void = { answered in answered() }
+  /// Has WebKit run the page on in the background while a deposit address waits for its broadcast.
+  var keepPage: () -> Void = {}
   /// How long a step may take to follow the native proof while the app is away before the Live
   /// Activities say to open the app.
   static let proofSilence: Duration = .seconds(10)
@@ -59,6 +61,12 @@ final class AppLifecycle {
   /// NotificationCenter keeps the observers for the process's life, which is the host's.
   init() {
     let center = NotificationCenter.default
+    // Before the app is in the background, where WebKit no longer lets a new call keep the page.
+    center.addObserver(
+      forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.keepPage() }
+    }
     center.addObserver(
       forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
     ) { [weak self] _ in

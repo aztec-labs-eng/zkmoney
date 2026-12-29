@@ -21,13 +21,21 @@ import {
 } from "@obsidion/front-core/headless"
 import { usdFigure } from "@obsidion/wallet-features/format"
 import { MINIMUM_DEPOSIT } from "@obsidion/wallet-features/deposit/minimumDeposit"
-import { registrationDepositOwed } from "@obsidion/wallet-features/flows/registration/openRegistration"
+import {
+  openRegistration,
+  registrationDepositOwed,
+} from "@obsidion/wallet-features/flows/registration/openRegistration"
 import { registrationDepositTarget } from "@obsidion/wallet-features/flows/registration/registrationDepositTarget"
 import { until } from "@obsidion/wallet-features/operations/operations"
-import { SIPA_POOL_MAX_AGE_MS } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
+import {
+  SIPA_POOL_MAX_AGE_MS,
+  sipaPoolRouteTokens,
+} from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
-import { formatUnits, getAddress } from "viem"
+import { formatUnits, getAddress, type Address } from "viem"
+import { announced } from "./announcedAddress"
+import type { Lifecycle } from "./lifecycle"
 import type {
   DepositOffer,
   DepositStage,
@@ -86,10 +94,14 @@ export function onPinnedRoute(record: SipaDeposit, tuple: OxideEnvTuple, token: 
     : same(origin.forwardingTable, tuple.forwardingTable)
 }
 
+const landed = (record: SipaDeposit) => record.broadcast?.state === "landed"
+
 /**
- * The address `account` was last shown that no funds reached, while the relayer still watches it
- * and it sweeps `token` on the pinned deployment. It is shown again: each new address owes a proof,
- * and the account may hold only a few unpublished.
+ * The address `account` was last handed that no funds reached, while it is young enough for the
+ * relayer to watch and it sweeps `token` on the pinned deployment. Its age counts from its
+ * broadcast, as the relayer's does. One whose broadcast landed comes first, as it can show at once.
+ * It is handed out again, landed or not: each new address owes a proof, and the account may hold only
+ * a few unpublished.
  */
 export function shownUnfunded(
   records: readonly SipaDeposit[],
@@ -104,13 +116,38 @@ export function shownUnfunded(
       (r) =>
         r.broadcast?.kind === "deposit" &&
         r.broadcast.shownAt !== undefined &&
-        now - r.broadcast.shownAt < SIPA_POOL_MAX_AGE_MS &&
+        now - r.broadcast.createdAt < SIPA_POOL_MAX_AGE_MS &&
         r.recipientL2Address.toLowerCase() === lower &&
         isUnfundedSipaDeposit(r) &&
         onPinnedRoute(r, tuple, token),
     )
-    .reduce<SipaDeposit | undefined>((a, r) => (a && a.startTime >= r.startTime ? a : r), undefined)
+    .sort((a, b) => Number(landed(b)) - Number(landed(a)) || b.startTime - a.startTime)[0]
     ?.sipaAddress
+}
+
+/**
+ * `shownUnfunded`'s address for `token`, among those whose broadcast named every token the pinned
+ * route sweeps, marked shown again. The relayer sweeps only the tokens a broadcast named: any other,
+ * such as ETH sent to one broadcast before the table took it, waits at the address until this wallet
+ * broadcasts it again. A broadcast not sent yet names the table's as it goes.
+ */
+export async function handOutAgain(
+  { page, sipaDeposits }: Pick<Session, "page" | "sipaDeposits">,
+  account: string,
+  tuple: OxideEnvTuple,
+  token: string,
+): Promise<string | undefined> {
+  const routeTokens = await sipaPoolRouteTokens(page, tuple)
+  const records = await loadRecords(sipaDeposits.view)
+  const swept = records.filter(
+    ({ broadcast }) =>
+      (broadcast?.state !== "landed" && broadcast?.state !== "sent") ||
+      routeTokens.every((t) => broadcast.tokens?.includes(t as Address)),
+  )
+  const now = page.now()
+  const shown = shownUnfunded(swept, account, now, tuple, token)
+  if (shown) await sipaDeposits.apply(shown, { type: "shown", at: now })
+  return shown
 }
 
 /** Reads the chain's slots, and answers the whole minutes until a deposit sent now is in the wallet. */
@@ -129,17 +166,42 @@ export interface AccountDeposits {
   list: ReadonlyStore<RecordsView<EngineDeposit>>
 }
 
-export function openDeposits(session: Session, tag: string, account: string): AccountDeposits {
+export function openDeposits(
+  session: Session,
+  tag: string,
+  account: string,
+  backgroundWork: Lifecycle["backgroundWork"],
+): AccountDeposits {
   const { page, sipaAddresses, sipaPipeline } = session
   if (!sipaAddresses || !sipaPipeline)
     throw new WalletError("invariant", "the Session hands out no deposit address")
   /** A derivation in flight, which a second ask joins rather than deriving its own. */
   let deriving: Promise<string> | undefined
+  /** An address nobody was shown, whose broadcast may still be owed: `announced` waits for it. */
   const derive = () =>
     (deriving ??= sipaAddresses
       .depositAddress(tag)
       .then(({ address }) => address)
       .finally(() => (deriving = undefined)))
+  /** The registration's address, once announced. */
+  const registrationAddress = async () => {
+    const record = () => openRegistration(session)?.record
+    const address = record()?.sipaAddress
+    if (!address) throw new WalletError("invariant", "no registration owes its deposit")
+    await announced(session, address, backgroundWork, () => {
+      const known = record()
+      // The registration moved to another address, or is over.
+      if (!known || !same(known.sipaAddress, address))
+        return new WalletError("deposit.addressUnpublished")
+      // One an earlier page sent outside the ledger owes nothing more. One whose predecessor spent
+      // the registration's one broadcast is never announced.
+      if (known.broadcast) return null
+      return known.replaced?.broadcastSpent
+        ? new WalletError("deposit.addressUnpublished")
+        : undefined
+    })
+    return address
+  }
   return {
     async tokens() {
       const { offered } = await loadDepositTokens(page)
@@ -161,31 +223,33 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
         arrivalMinutes(session),
         page.chain.oxideTuple.read(),
       ])
-      const now = page.now()
       // The published limit, as the web shows it. The portal's cap sits above it to leave room for
       // a swap or fees.
       const max = formatPublicLimit()
       // A registration still owed its deposit takes it at its own address, whose sweep registers
       // the tag: its fee is the registration's, and its least is the registration's ask.
       if (registrationDepositOwed(session)) {
+        const address = await registrationAddress()
         const target = await within(
-          until(registrationDepositTarget(session), (known) => known),
+          // The registration may move to another address, which is announced on its own.
+          until(registrationDepositTarget(session), (known) =>
+            same(known?.address.address, address) ? known : undefined,
+          ),
           "registration deposit address",
           { ms: TARGET_MS },
         )
         const least = target.ask ?? target.floor
         return {
-          address: getAddress(target.address.address),
+          address: getAddress(address),
           fee: usdFigure(formatUnits(target.fee ?? 0n, row.decimals)),
           min: least === undefined ? MINIMUM_DEPOSIT : usdFigure(formatUnits(least, row.decimals)),
           max,
           minutes: minutes(),
         }
       }
-      const records = await loadRecords(session.sipaDeposits.view)
-      const shown = shownUnfunded(records, account, now, tuple, picked.address)
-      if (shown) await session.sipaDeposits.apply(shown, { type: "shown", at: now })
+      const shown = await handOutAgain(session, account, tuple, picked.address)
       const address = shown ?? (await derive())
+      await announced(session, address, backgroundWork)
       return {
         address: getAddress(address),
         fee: usdFigure(facts.fee),

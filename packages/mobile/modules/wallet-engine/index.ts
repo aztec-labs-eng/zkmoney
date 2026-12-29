@@ -181,6 +181,11 @@ declare class WalletEngineModule extends NativeModule<Events> {
       waiting?: boolean
     } | null,
   ): void
+  /**
+   * On Android, what the notification says while the page's work that is no payment runs, or null
+   * once none has words. Android first shows it after 10 seconds, and a payment's words replace it.
+   */
+  nameWork?(title: string | null): void
   /** How long each payment step took on this phone, as JSON, kept for the next launch. */
   workPace?(): string | null
   /** Keeps how long each payment step took on this phone. */
