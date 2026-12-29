@@ -248,10 +248,11 @@ resource "aws_cloudwatch_metric_alarm" "withdrawals_unclaimed" {
 # The relay alarms read the metrics of relay_readings.tf, one series per manifest label. Missing data is ignored, also
 # for a label that names no relay deployment.
 #
-# The balance alarms take the MIN over the labels, and each stays active until someone funds the balance.
+# The balance alarms take the MIN over the labels, and each stays active until someone funds the balance or removes the
+# label: nothing funds the ClaimFPC of a retired label, so it must leave the manifest.
 resource "aws_cloudwatch_metric_alarm" "relay_balance_low" {
   alarm_name        = "zkmoney-l1-observer-relay-balance-low-${var.target}"
-  alarm_description = "The ClaimFPC of a label holds less than ${var.relay_balance_low_tokens} AZTEC in the relay ledger. The ledger debits the max cost of each relay request from this balance, so a sponsored transaction that asks for a relay fails once it runs out. Sign-ups fail first: their rail leaves 30,000 AZTEC of the balance to the other users. First, send the refunds that the relay request expired alarm asks for, if it is active. Then call split() on the fee splitter (fees.feeSplitter in the manifest), and consume the credit message with credit on the L2 ledger. Then return the remainder in the vault, which the dashboard shows, with pushRemainder() on the vault and credit on the ledger. If the fee splitter holds too little, which the dashboard shows, convert the fee jar or deposit AZTEC for the ClaimFPC in the vault."
+  alarm_description = "The ClaimFPC of a label holds less than ${var.relay_balance_low_tokens} AZTEC in the relay ledger. The ledger debits the max cost of each relay request from this balance, so a sponsored transaction that asks for a relay fails once it runs out. Sign-ups fail first: their rail leaves 30,000 AZTEC of the balance to the other users. First, send the refunds that the relay request expired alarm asks for, if it is active. Then call split() on the fee splitter (fees.feeSplitter in the manifest), and consume the credit message with credit on the L2 ledger. Then return the remainder in the vault, which the dashboard shows, with pushRemainder() on the vault and credit on the ledger. If the fee splitter holds too little, which the dashboard shows, convert the fee jar or deposit AZTEC for the ClaimFPC in the vault. The alarm takes the MIN over the labels, so remove a retired label from the manifest."
 
   comparison_operator = "LessThanThreshold"
   threshold           = var.relay_balance_low_tokens
@@ -272,7 +273,7 @@ resource "aws_cloudwatch_metric_alarm" "relay_balance_low" {
 
 resource "aws_cloudwatch_metric_alarm" "fee_juice_low" {
   alarm_name        = "zkmoney-l1-observer-fee-juice-low-${var.target}"
-  alarm_description = "The ClaimFPC of a label holds less than ${var.fee_juice_low_tokens} AZTEC of fee juice. It pays the L2 fee of every sponsored transaction from this balance, so they fail once it runs out. First, call split() on the fee splitter (fees.feeSplitter in the manifest), then claim the deposit on L2 with refuel on the ClaimFPC. If the fee splitter holds too little, which the dashboard shows, convert the fee jar or bridge fee juice to the ClaimFPC."
+  alarm_description = "The ClaimFPC of a label holds less than ${var.fee_juice_low_tokens} AZTEC of fee juice. It pays the L2 fee of every sponsored transaction from this balance, so they fail once it runs out. First, call split() on the fee splitter (fees.feeSplitter in the manifest), then claim the deposit on L2 with refuel on the ClaimFPC. If the fee splitter holds too little, which the dashboard shows, convert the fee jar or bridge fee juice to the ClaimFPC. The alarm takes the MIN over the labels, so remove a retired label from the manifest."
 
   comparison_operator = "LessThanThreshold"
   threshold           = var.fee_juice_low_tokens
