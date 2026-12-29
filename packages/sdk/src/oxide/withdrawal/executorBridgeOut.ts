@@ -71,8 +71,6 @@ export interface ExecutorBridgeOutArgs extends Omit<ExecutorBridgeOutTerms, "ref
   fee: bigint
   /** Who may take back the burn with `MultiStepExecutor.recover`, and open the refund's escrow. */
   recovery: { salt: Fr; account: Address }
-  /** Who Across refunds instead of the recovery escrow. Public. */
-  refundTo?: Address
   /** What the salt derives from; the burn's memo carries it. */
   nonce: Hex
 }
@@ -82,8 +80,8 @@ export interface ExecutorBridgeOut {
   payload: MultiStepPayload
   /** Who Across refunds. */
   refundTo: Address
-  /** The escrow at `refundTo`; absent when the caller named `refundTo`. */
-  refundEscrow?: BridgeRefundEscrow
+  /** The escrow at `refundTo`. */
+  refundEscrow: BridgeRefundEscrow
 }
 
 /**
@@ -121,15 +119,11 @@ export function buildExecutorBridgeOut(
   return { operation, payload: decodeMultiStepPayload(operation.userPayload), ...refund }
 }
 
-/**
- * Where Across refunds a bridge-out: the address the caller named, else the escrow its recovery
- * account opens, so the deposit never names that account.
- */
+/** Where Across refunds a bridge-out: the escrow its recovery account opens, so the deposit never names that account. */
 function bridgeOutRefund(
   { executor }: ExecutorRouteDeployment,
-  { recovery, refundTo }: Pick<ExecutorBridgeOutArgs, "recovery" | "refundTo">,
+  { recovery }: Pick<ExecutorBridgeOutArgs, "recovery">,
 ): Pick<ExecutorBridgeOut, "refundTo" | "refundEscrow"> {
-  if (refundTo) return { refundTo }
   if (!executor.recoveryEscrowFactory) {
     throw new WalletError("invariant", `${executor.id} has no recovery escrow factory`)
   }

@@ -50,13 +50,11 @@ type BridgeLegArgs = BridgeOutChoice & {
   recipient: Address
   proverTip?: bigint
   recoverer: SwapRecoverer
-  /** Who Across refunds, for a burn with no account to open a recovery escrow. */
-  refundTo?: Address
 }
 
 /**
  * The bridge leg of a burn from `tuple`, on the deployment's executor. `recoverer` takes back what
- * Across refunds, unless `refundTo` receives it.
+ * Across refunds.
  */
 export async function planBridgeLeg(
   { chain }: { chain: BridgeOutReads },
@@ -69,9 +67,8 @@ export async function planBridgeLeg(
 
 /**
  * A bridge leg on the deployment's `MultiStepExecutor`: the release pays the fee jar, converts the
- * DAI and deposits it to Across, refunding `refundTo` or the escrow `recoverer` opens. The
- * conversion's floor and Across's fee are the quote's, so the route lands the recorded
- * `minReceived`.
+ * DAI and deposits it to Across, refunding the escrow `recoverer` opens. The conversion's floor and
+ * Across's fee are the quote's, so the route lands the recorded `minReceived`.
  */
 function executorBridgeLeg(
   deployment: Parameters<typeof buildExecutorBridgeOut>[0],
@@ -103,7 +100,6 @@ function executorBridgeLeg(
       account: args.recoverer.account,
       salt: deriveSwapEscrowRecoverySalt(args.recoverer.secret, nonce),
     },
-    refundTo: args.refundTo,
     nonce,
   })
   return {
@@ -123,7 +119,7 @@ function executorBridgeLeg(
         relayerTip: relayerTip.toString(),
         executor: deployment.executor.address as Address,
         refundTo: built.refundTo,
-        ...(built.refundEscrow && { refundEscrow: built.refundEscrow }),
+        refundEscrow: built.refundEscrow,
       },
     },
   }

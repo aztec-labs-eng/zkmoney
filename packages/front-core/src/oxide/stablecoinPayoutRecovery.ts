@@ -6,6 +6,7 @@
  */
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { WithdrawArgs } from "@oxide/l1-contracts/oxide_portal.js"
+import { decodeFinalizationData } from "@oxide/oxide-lib/withdrawal_finalization_data.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
 import { decodeStablecoinWithdrawalPayload } from "@obsidion/l1-contracts/stablecoin_withdrawal_executor.js"
@@ -17,6 +18,7 @@ import {
 import { hexToBytes, type Address, type Hex } from "viem"
 import { logger } from "../utils/logger"
 import { WalletError } from "../engine/errors"
+import { escrowLeg, refundEscrow } from "../core/services/bridge/escrowLeg"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
 import { executorRecoveryNonce } from "../core/services/bridge/withdrawalPhases"
 import type { Withdrawals } from "../engine/withdrawals/withdrawals"
@@ -37,6 +39,24 @@ export interface StablecoinPayoutRecoveryDeps {
   chainNow: () => Promise<bigint>
   channel: SwapEscrowExitChannel
   store: Pick<Withdrawals, "apply">
+}
+
+/** Whether `recovery` opens the commitment `record` holds: its escrow's, else its stored release's. */
+export function opensRecordRecovery(record: WithdrawalRecord, recovery: SwapRecovery): boolean {
+  const held = recordRecoveryCommitment(record)
+  const opens = deriveRecoveryCommitment(recovery.salt, EthAddress.fromString(recovery.account))
+  return held !== undefined && opens.toString().toLowerCase() === held.toLowerCase()
+}
+
+function recordRecoveryCommitment(record: WithdrawalRecord): Hex | undefined {
+  const escrow = refundEscrow(record) ?? escrowLeg(record)
+  if (escrow) return escrow.recoveryCommitment
+  const decode = executorRecoveryNonce(record)
+    ? decodeMultiStepPayload
+    : record.stablecoinPayout && decodeStablecoinWithdrawalPayload
+  if (!decode || !record.finalizationRequest) return undefined
+  const request = Buffer.from(hexToBytes(record.finalizationRequest))
+  return decode(decodeFinalizationData(request).userPayload).recoveryCommitment
 }
 
 /** Send the payout's DAI to `target`, signed by its recovery account. */

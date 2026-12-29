@@ -113,7 +113,7 @@ export function SwapExitModal({
   onClose,
 }: {
   reason: SwapExitReason
-  /** A paylink visitor's cash-out: the recipient's wallet signs the recovery. */
+  /** A paylink visitor's cash-out: the link's recovery key signs the recovery. */
   linkFragment?: string
   /** The page's: the L1 receipt wait polls at its interval. */
   pace: Pick<Pace, "foreignMs">

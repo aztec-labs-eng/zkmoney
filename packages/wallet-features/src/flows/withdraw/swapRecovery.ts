@@ -4,8 +4,8 @@
  * (`recoverERC20`, to an address you name). A burn that pays the `MultiStepExecutor` is released
  * yourself, or recovered through the executor's `recover`, and its release is simulated first. A
  * swapped stablecoin payout is recovered through its own executor's `recover`. A wallet's own
- * recovery is signed by its Oxide account with its passkey; a paylink visitor's is signed by the
- * destination wallet with `personal_sign`. front-core's runners own the calls, the commitment check
+ * recovery is signed by its Oxide account with its passkey; a link cash-out's is signed by the
+ * link's recovery key. front-core's runners own the calls, the commitment check
  * and the store write; this file supplies the browser collaborators: the L1 channel shared with the
  * deposit exits, the escrow reader, and the account, salt and passkey the recovery opens with.
  */
@@ -14,6 +14,7 @@ import { isAddress, type Address, type Hex, type PublicClient } from "viem"
 import {
   buildBurnReleaseArgs,
   decodePaylinkInline,
+  derivePaylinkRecoveryKey,
   L1SwapEscrowReader,
   L1WithdrawalFinalizationReader,
   releaseSimulates,
@@ -27,6 +28,7 @@ import {
   escrowRecoveryNonce,
   executorRecoveryNonce,
   canBuildRelease,
+  opensRecordRecovery,
   runExecutorWithdrawalRecovery,
   runStablecoinPayoutRecovery,
   runSwapEscrowExecute,
@@ -64,7 +66,7 @@ export interface SwapExitOptions {
   destination?: Address
   /** Injected-wallet mode: pins the submitting account to the app's selection. */
   from?: Hex
-  /** Recovery only: the paylink a visitor cashed out. Its escrow commits to the recipient, salted by the link secret. */
+  /** Recovery only: the paylink a visitor cashed out. Its recovery opens with the link's recovery key. */
   linkFragment?: string
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
@@ -147,8 +149,8 @@ export async function executeSwapWithdrawal(
 /**
  * Send what `record`'s escrow holds to `opts.destination` (the recipient by default). The account's
  * installed passkey signs, and an account still on its bootstrap key is refused; with
- * `opts.linkFragment` the recipient's connected wallet signs. Resolves to the escrow's recovery
- * log: its tx, and what it moved.
+ * `opts.linkFragment` the link's recovery key signs. Resolves to the escrow's recovery log: its
+ * tx, and what it moved.
  */
 export async function recoverSwapWithdrawal(
   record: WithdrawalRecord,
@@ -162,7 +164,7 @@ export async function recoverSwapWithdrawal(
   const { config, chain } = opts.session.page
   const l1 = chain.l1Client()
   const { account, secret, signAccount } = opts.linkFragment
-    ? bearerRecoverer(record, opts.linkFragment, opts)
+    ? linkRecoverySigner(record, opts.linkFragment, deriveSwapEscrowRecoverySalt, nonce, opts)
     : await walletRecoverer(opts.session, l1, rails)
   const { reader, finalization, dai } = await escrowReaders(record, opts.session.page)
   const channel = await swapExitChannel(
@@ -189,7 +191,7 @@ export async function recoverSwapWithdrawal(
 /**
  * Send the DAI of a delayed payout on the stablecoin withdrawal executor to `opts.destination` (the
  * recipient by default): that executor's `recover` releases the withdrawal itself. The account's
- * passkey signs, or with `opts.linkFragment` the recipient's connected wallet.
+ * passkey signs, or with `opts.linkFragment` the link's recovery key.
  */
 export async function recoverStablecoinPayout(
   record: WithdrawalRecord,
@@ -209,7 +211,7 @@ export async function recoverStablecoinPayout(
 /**
  * Send the DAI of a delayed bridge-out, withdrawal as ETH or swapped payout on the `MultiStepExecutor` to
  * `opts.destination` (the recipient by default): the executor's `recover` releases the withdrawal
- * itself. The account's passkey signs, or with `opts.linkFragment` the recipient's connected wallet.
+ * itself. The account's passkey signs, or with `opts.linkFragment` the link's recovery key.
  */
 export async function recoverExecutorWithdrawal(
   record: WithdrawalRecord,
@@ -243,7 +245,7 @@ async function recoverRelease(
   const { config, chain } = opts.session.page
   const l1 = chain.l1Client()
   const { account, secret, signAccount } = opts.linkFragment
-    ? bearerRecoverer(record, opts.linkFragment, opts)
+    ? linkRecoverySigner(record, opts.linkFragment, salt, nonce, opts)
     : await walletRecoverer(opts.session, l1, rails)
   const channel = await swapExitChannel(
     record,
@@ -456,10 +458,30 @@ export async function walletRecoverer(
   }
 }
 
-/** A visitor has no account: the recipient's own wallet signs. */
-function bearerRecoverer(
+/** A link cash-out's signer: the link's recovery key, or the recipient's wallet where the burn committed to it. */
+function linkRecoverySigner(
   record: WithdrawalRecord,
   fragment: string,
+  salt: typeof deriveSwapEscrowRecoverySalt,
+  nonce: Hex,
+  opts: Pick<SwapExitOptions, "session" | "from">,
+): Recoverer {
+  const { secret } = decodePaylinkInline(fragment)
+  const key = derivePaylinkRecoveryKey(secret)
+  if (!opensRecordRecovery(record, { account: key.address, salt: salt(secret, nonce) })) {
+    return destinationRecoverySigner(record, secret, opts)
+  }
+  return {
+    account: key.address,
+    secret,
+    signAccount: (_account, digest) => key.signMessage({ message: { raw: digest } }),
+  }
+}
+
+/** The recipient's own wallet signs: a link cash-out whose burn committed its recovery to the recipient. */
+function destinationRecoverySigner(
+  record: WithdrawalRecord,
+  secret: SwapRecoverer["secret"],
   { session, from }: Pick<SwapExitOptions, "session" | "from">,
 ): Recoverer {
   const { config, platform } = session.page
@@ -467,7 +489,7 @@ function bearerRecoverer(
   const account = record.recipient as Address
   return {
     account,
-    secret: decodePaylinkInline(fragment).secret,
+    secret,
     // ponytail: EOA personal_sign only (what the escrow checks for an address with no code); a smart-wallet
     // recipient would need its own ERC-1271 signing flow.
     signAccount: async (signer, digest) => {

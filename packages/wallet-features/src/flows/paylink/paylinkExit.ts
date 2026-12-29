@@ -45,6 +45,7 @@ import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import {
   burnSettlement,
+  linkRecoveryOwner,
   planPayoutLeg,
   legRecordFields,
   runBurn,
@@ -140,9 +141,9 @@ export function cashOutLink(
 }
 
 /**
- * The leg of a bearer cash-out, sized off the escrow note's `amount` (the link carries none).
- * A bearer has no wallet: the leg's recovery commits to the destination, salted from the link's
- * secret, so the destination can take back a swap the route cannot deliver.
+ * The leg of a link cash-out, sized off the escrow note's `amount` (the link carries none). Its
+ * recovery commits to the link's recovery key, so whoever holds the link can take back a swap the
+ * route cannot deliver.
  */
 async function planCashOutSwap(
   session: ChainSession & {
@@ -160,7 +161,7 @@ async function planCashOutSwap(
   const reads = session.page.chain
   const { params, note, tuple } = await readPaylinkSource(chain, fragment, session.page)
   if (note.amount !== amount) throw new WalletError("paylink.balanceChanged")
-  const recoverer = { account: recipient, secret: params.secret }
+  const recoverer = linkRecoveryOwner(params.secret)
   return planPayoutLeg(reads, async () => recoverer, receiveAsset, recipient, amount, quote, tuple)
 }
 
@@ -202,8 +203,7 @@ async function cashOutLinkFlow(
     deps.session.page.chain.tokenImmutablesOf(tuple.l2Token).read(),
   ])
   // The route is sized off the note; the burn refuses to sign if the note holds anything else.
-  // A bearer has no passkey secret; its destination wallet owns the route's recovery.
-  // Across refunds the destination directly: a bearer has no account to open a recovery escrow.
+  // A visitor has no account: the link's recovery key owns the route's recovery and its refund escrow.
   const leg = bridge
     ? await planBridgeLeg(deps.session.page, tuple, {
         ...bridge,
@@ -211,8 +211,7 @@ async function cashOutLinkFlow(
         from: AztecAddress.ZERO,
         amount,
         recipient,
-        recoverer: { account: recipient, secret: params.secret },
-        refundTo: recipient,
+        recoverer: linkRecoveryOwner(params.secret),
       })
     : await planCashOutSwap(deps.session, fragment, amount, recipient, receiveAsset, quote)
   const { withdrawal, withdrawalFee, relayerTip, releaseTip, deployment } = await burnSettlement(

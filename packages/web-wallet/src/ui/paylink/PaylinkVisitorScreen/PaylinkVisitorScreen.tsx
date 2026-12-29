@@ -333,7 +333,6 @@ export function PaylinkVisitorScreen({
           <ClaimToL1Modal
             link={link}
             ready={true}
-            bearer
             onClose={flow.closeCashOut}
             // No passkey in this flow: the modal closes as the proof starts, and the page carries
             // the withdrawal from there.
