@@ -7,8 +7,7 @@ export const copy = {
   sentBody: "On its way.",
   /**
    * Five minutes passed with no block and no drop, and the page still watches the payment: Paper's
-   * M8.1, an amber tile. `link`, and `to` for a withdrawal, which names its wallet: Proposed copy,
-   * pending review.
+   * M8.1, an amber tile.
    */
   unconfirmed: {
     title: "Not confirmed yet",
@@ -17,8 +16,7 @@ export const copy = {
   },
   /**
    * Wallet's red tile on a payment that failed, Paper's M1.3, which opens its outcome. Its title is
-   * the outcome's tile's. `link`, and `to` for a withdrawal, which names its wallet: Proposed copy,
-   * pending review.
+   * the outcome's tile's.
    */
   failed: {
     to: "Your {amount} to {tag} didn't go through.",
@@ -26,20 +24,19 @@ export const copy = {
   },
   /**
    * The red tile's words when zk.money closed before the payment went out, Paper's M2.1: the page
-   * or the app ended while it proved, or a restart dropped it from the queue. `link`, and `to` for a
-   * withdrawal: Proposed copy, pending review.
+   * or the app ended while it proved, or a restart dropped it from the queue.
    */
   closed: {
     to: "zk.money closed before your {amount} to {tag} went out.",
     link: "zk.money closed before your {amount} paylink was created.",
   },
   tryAgain: "Try again",
-  /** Opens Activity, under a move that may have gone through. Proposed copy, pending review. */
+  /** Opens Activity, under a move that may have gone through. */
   checkActivity: "Check Activity",
   /**
    * A move to or from Savings. Its red tile is titled "Money not moved", as Paper's table says, and
-   * opens M5.1's outcome once Activity lists the move. While it runs, it shows the move sheet's words for it. `unconfirmed`,
-   * `failed` and `closed`: Proposed copy, pending review.
+   * opens M5.1's outcome once Activity lists the move. While it runs, it shows the move sheet's
+   * words for it.
    */
   move: {
     running: "Moving {amount}",
@@ -48,10 +45,7 @@ export const copy = {
     failed: "Your {amount} move didn't go through.",
     closed: "zk.money closed before your {amount} move was made.",
   },
-  /**
-   * A paylink's claim. `{tag}` is its sender, with the @. `failed` is Paper's M6.1 tile;
-   * `unconfirmed` and `failedNoTag`: Proposed copy, pending review.
-   */
+  /** A paylink's claim. `{tag}` is its sender, with the @. `failed` is Paper's M6.1 tile. */
   claim: {
     running: "Claiming {amount} from {tag}",
     runningNoTag: "Claiming {amount}",
