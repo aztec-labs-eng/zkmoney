@@ -32,6 +32,7 @@ const PAYMENTS: Record<BusyWork, true> = {
   claimPaylink: true,
   cancelPaylink: true,
   withdraw: true,
+  investWithdraw: true,
   moveSavings: true,
 }
 
