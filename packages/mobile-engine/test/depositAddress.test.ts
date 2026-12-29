@@ -4,6 +4,7 @@ import { deploymentOfTuples } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   broadcastJobs,
+  createClock,
   createSipaDeposits,
   memoryBackend,
   memoryStore,
@@ -152,6 +153,9 @@ function account({ registration }: { registration?: Partial<PendingRegistrationR
   const registrations = memoryStore(set(record ? [record] : []))
   const registrationAsk = memoryStore(asked(record))
   const derived = [NEW, SECOND]
+  /** Each time the page told the app its work began, true, and that the last of it ended. */
+  const holds: boolean[] = []
+  const lifecycle = createLifecycle(createPace(), (held) => holds.push(held))
   const session = {
     sipaDeposits: store,
     sipaPipeline: { observedAt: memoryStore(NOW).readonly },
@@ -182,6 +186,8 @@ function account({ registration }: { registration?: Partial<PendingRegistrationR
     owedRegistration: memoryStore(record ? { record, needsCheck: false } : null).readonly,
     page: {
       now: () => NOW,
+      visible: lifecycle.visible,
+      seconds: createClock(1_000, () => Date.now()),
       platform: { registrationAsks: { admissionRules: { askedTotal: () => 10n * 10n ** 18n } } },
       config: {
         l1Chain: sepolia,
@@ -204,9 +210,6 @@ function account({ registration }: { registration?: Partial<PendingRegistrationR
       },
     },
   } as unknown as Session
-  /** Each time the page told the app its work began, true, and that the last of it ended. */
-  const holds: boolean[] = []
-  const lifecycle = createLifecycle(createPace(), (held) => holds.push(held))
   const deposits = openDeposits(session, "leo", ME, lifecycle.backgroundWork)
   const move = (sipaAddress: Address) => {
     const moved = record && { ...record, sipaAddress }
@@ -233,6 +236,13 @@ function follow(asked: Promise<{ address: string }>) {
   return seen
 }
 const settle = () => vi.advanceTimersByTimeAsync(1_000)
+/** The attempt under way fails, and the one that follows it. */
+async function failTwice(store: SipaDeposits, address: Address) {
+  await store.apply(address, FAILED)
+  await vi.advanceTimersByTimeAsync(6_000)
+  await store.apply(address, FAILED)
+  await settle()
+}
 
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW })
@@ -317,8 +327,7 @@ describe("a deposit address", () => {
     const { store, ask } = account()
     const first = follow(ask())
     await settle()
-    await store.apply(NEW, FAILED)
-    await settle()
+    await failTwice(store, NEW)
     expect(first).toEqual({ code: "deposit.broadcastDropped" })
 
     const second = follow(ask())
@@ -440,7 +449,7 @@ describe("background time for a deposit address", () => {
   })
 
   it.each([
-    { ends: "its broadcast fails", end: (store: SipaDeposits) => store.apply(NEW, FAILED) },
+    { ends: "its broadcast fails", end: (store: SipaDeposits) => failTwice(store, NEW) },
     {
       ends: "its broadcast is put off",
       end: (store: SipaDeposits) => store.apply(NEW, putOff(NOW + 30_000)),
@@ -515,8 +524,7 @@ describe("a sign-up's deposit address", () => {
     expect(seen).toEqual({})
     await oweSignUp(store)
     await store.apply(SIGN_UP, PROVING)
-    await store.apply(SIGN_UP, FAILED)
-    await settle()
+    await failTwice(store, SIGN_UP)
     expect(seen).toEqual({ code: "deposit.broadcastDropped" })
   })
 
