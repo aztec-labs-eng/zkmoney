@@ -80,6 +80,19 @@ describe("linkSplitView", () => {
     })
   })
 
+  it.each<[string, bigint]>([
+    ["a zero-amount share", 0n],
+    ["a fractional-cent share", 12_345_000n],
+  ])("refuses %s as unreadable", (_, amountAtomic) => {
+    const share = { payer: { tag: "bob" }, amountAtomic, state: "owed" as const }
+    expect(linkSplitView(read(dinner({ shares: [share] })), undefined)).toEqual({
+      id: "split-1",
+      refused: "unreadable",
+      reading: false,
+      signedIn: false,
+    })
+  })
+
   it("lists a visitor the shares owed, who has paid and the open place, with what pays each", () => {
     const view = linkSplitView(read(dinner()), undefined)
     expect(view).toMatchObject({

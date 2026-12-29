@@ -82,6 +82,11 @@ export function linkSplitView(
   if (found.status === "failed") return { ...base, reading: false, failed: true }
   const split = found.value
   if (!split) return { ...base, reading: false, missing: true }
+  // The web asks for whole cents above zero; only a hand-built split carries zero or a fraction.
+  const cent = 10n ** BigInt(Math.max(split.token.decimals - 2, 0))
+  if (split.shares.some((s) => s.amountAtomic <= 0n || s.amountAtomic % cent !== 0n)) {
+    return { ...base, refused: "unreadable", reading: false }
+  }
   const tag = account?.tag === undefined ? null : normalizeTag(account.tag)
   const mine = tag !== null && tag === split.requester.tag
   // As on the web: a signed-in payer pays only for themselves, and the requester for nobody.
