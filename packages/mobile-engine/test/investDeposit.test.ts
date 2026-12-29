@@ -269,7 +269,7 @@ describe("an investing asset's deposit address", () => {
     deposits.close()
   })
 
-  it("holds background time until its broadcast is sent, as Add money's does", async () => {
+  it("holds background time until its broadcast landed, as Add money's does", async () => {
     const { deposits, store, ask, lifecycle } = open()
     ask()
     await settle()
@@ -278,6 +278,9 @@ describe("an investing asset's deposit address", () => {
     await settle()
     expect(lifecycle.busy.get()).toEqual({ work: ["depositAddress"] })
     await store.apply(NEW, SENT)
+    await settle()
+    expect(lifecycle.busy.get()).toEqual({ work: ["depositAddress"] })
+    await store.apply(NEW, LANDED)
     await settle()
     expect(lifecycle.busy.get()).toBeUndefined()
     deposits.close()
