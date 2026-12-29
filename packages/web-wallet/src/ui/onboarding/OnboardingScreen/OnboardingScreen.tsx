@@ -14,7 +14,6 @@ import {
   pendingRecordState,
   reservedUntil,
   selectPendingEntry,
-  ticketSignupFunding,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { Network, WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
@@ -47,7 +46,8 @@ import {
 } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { ticketHoldNotice } from "@obsidion/wallet-features/paylink/ticketHold"
 import type { PaylinkKit } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
-import { paylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
+import { ticketSplitQuote } from "@obsidion/wallet-features/flows/paylink/ticketSignup"
+import { ticketSplitSchedule } from "@obsidion/wallet-features/paylink/ticketSplit"
 import { useActiveWithdrawalFee } from "@obsidion/wallet-features/flows/withdraw/useActiveWithdrawalFee"
 import { useRegistrationSpeed } from "@obsidion/wallet-features/flows/paylink/useRegistrationSpeed"
 import { SpeedRow } from "../../withdraw/speedChoice"
@@ -419,14 +419,7 @@ export function OnboardingScreen({
   const scheduleUnavailable =
     !mock && amounts === undefined && !(readChainSchedule && chainAmounts === undefined)
   const registrationsPaused = readChainSchedule && chainAmounts === null
-  // The ticket signup's split: the signed schedule, else the one the service advertised before
-  // the ticket was spent. `covers` is the real check once the witness read the note.
-  const ticketSchedule = ticketStash
-    ? amounts ?? {
-        fee: BigInt(ticketStash.schedule.fee),
-        min: BigInt(ticketStash.schedule.minDeposit),
-      }
-    : undefined
+  const ticketSchedule = ticketSplitSchedule(ticketStash, amounts)
   const ticketWithdrawalFee = useActiveWithdrawalFee(rendered, !mock && ticketStash !== null)
   const ticketSpeed = useRegistrationSpeed(rendered, {
     active: !mock && ticketStash !== null,
@@ -438,27 +431,16 @@ export function OnboardingScreen({
   inputs.ticketSpeed = ticketSpeed
   // Before the passkey the split is Standard's until the tip quote answers: the quote refines it,
   // and a passkey started before then commits Standard (`settle`). The review claims at the tip it
-  // committed, so it waits for the quote.
-  const ticketBeforePasskey =
-    fromPaylink && (step === "tag" || step === "terms" || step === "create")
-  const ticketProverTip = mock
-    ? 0n
-    : ticketSpeed.proverTip ?? (ticketBeforePasskey ? 0n : undefined)
-  const ticketFee = mock ? 0n : ticketWithdrawalFee
-  const ticketFigures =
-    ticketStash && ticketSchedule && ticketProverTip !== undefined && ticketFee !== undefined
-      ? {
-          ...(ticketStash.amount !== undefined ? { paylink: BigInt(ticketStash.amount) } : {}),
-          schedule: ticketSchedule,
-          sweepFee: relayerFee,
-          proverTip: ticketProverTip,
-          withdrawalFee: ticketFee,
-          ticket: ticketWaived,
-        }
-      : undefined
-  const paylinkQuote =
-    ticketFigures &&
-    paylinkSignupQuote({ ...ticketFigures, funding: ticketSignupFunding(ticketFigures) })
+  // committed, so it waits for the quote. `covers` is the real check once the witness read the note.
+  const paylinkQuote = ticketSplitQuote({
+    stash: ticketStash,
+    schedule: ticketSchedule,
+    sweepFee: relayerFee,
+    proverTip: mock ? 0n : ticketSpeed.proverTip,
+    withdrawalFee: mock ? 0n : ticketWithdrawalFee,
+    beforePasskey: fromPaylink && (step === "tag" || step === "terms" || step === "create"),
+    waived: ticketWaived,
+  })
   const chainLabel = depositChainLabel(config)
   const earnedAskLabel = formatDepositDue(
     askedTotal("earned_tag"),
