@@ -7,9 +7,11 @@
 import {
   createPublicClient,
   custom,
+  decodeDeployData,
   decodeFunctionData,
   encodeAbiParameters,
   encodeEventTopics,
+  encodeFunctionData,
   encodeFunctionResult,
   erc20Abi,
   erc4626Abi,
@@ -23,7 +25,13 @@ import {
   type PublicClient,
 } from "viem"
 import { mainnet } from "viem/chains"
-import { ForwardingTableAbi, ISIPAFactoryAbi, SIPAAbi } from "@obsidion/l1-contracts/artifacts.js"
+import {
+  ForwardingTableAbi,
+  HoldingsReaderAbi,
+  HoldingsReaderBytecode,
+  ISIPAFactoryAbi,
+  SIPAAbi,
+} from "@obsidion/l1-contracts/artifacts.js"
 import {
   IntentForwardingTableAbi,
   IntentSIPAAbi,
@@ -35,6 +43,42 @@ import { OxidePortalEventsAbi } from "@oxide/l1-contracts/events.js"
 export const MULTICALL3 = "0xca11bde05977b3631167028862be2a173976ca11" as Address
 /** The address a sweep's relayer sends from. */
 export const RELAYER = "0x00000000000000000000000000000000000000e1" as Address
+
+/** The `fn` of the compact balance read, an `eth_call` of `HoldingsReader`'s creation code. */
+export const HOLDINGS_READER = "HoldingsReader"
+
+/** Whether `call` reads balances: the compact read, or the Multicall3 one that stands in for it. */
+export const readsBalances = (call: L1Call) =>
+  call.fn === HOLDINGS_READER || call.fn === "aggregate3"
+
+/**
+ * What `HoldingsReader` returns for its creation `data` at `timestamp`. `balanceOf` answers a
+ * holder's balance of a token, or of ETH for no token, and undefined for a read that fails.
+ */
+export function answerHoldingsRead(
+  data: Hex,
+  timestamp: bigint,
+  balanceOf: (token: Address | undefined, holder: Address) => bigint | undefined,
+): Hex {
+  const { args } = decodeDeployData({
+    abi: HoldingsReaderAbi,
+    bytecode: HoldingsReaderBytecode,
+    data,
+  })
+  const [tokens, packed] = args
+  const holders = (packed.slice(2).match(/.{40}/g) ?? []).map((h) => `0x${h}` as Address)
+  const reads = holders.flatMap((holder) => [...tokens, undefined].map((t) => balanceOf(t, holder)))
+  const held: bigint[] = []
+  const failed = new Uint8Array(Math.ceil(reads.length / 8))
+  reads.forEach((balance, read) => {
+    if (balance === undefined) failed[read >> 3]! |= 1 << (read & 7)
+    else if (balance > 0n) held.push(BigInt(read), balance)
+  })
+  return encodeAbiParameters(
+    [{ type: "uint256" }, { type: "uint256[]" }, { type: "bytes" }],
+    [timestamp, held, toHex(failed)],
+  )
+}
 
 /** One JSON-RPC request the client sent; `fn` names an `eth_call`'s function, inner calls apart. */
 export interface L1Call {
@@ -424,14 +468,30 @@ export class FakeL1 {
       args: [readonly { target: Address; callData: Hex }[]]
     }
     const result = args[0].map((call) => {
-      try {
-        return { success: true, returnData: this.answer(call.target, call.callData) }
-      } catch (err) {
-        if (err instanceof Reverted) return { success: false, returnData: "0x" as Hex }
-        throw err
-      }
+      const returnData = this.tryAnswer(call.target, call.callData)
+      return { success: returnData !== undefined, returnData: returnData ?? "0x" }
     })
     return encodeFunctionResult({ abi: multicall3Abi, functionName: "aggregate3", result })
+  }
+
+  /** What `HoldingsReader` returns for its creation `data`. */
+  private holdings(data: Hex): Hex {
+    return answerHoldingsRead(data, this.timeOf(this.head), (token, holder) => {
+      if (!token) return this.balanceOf(holder)
+      const read = encodeFunctionData({ abi: erc20Abi, functionName: "balanceOf", args: [holder] })
+      const answer = this.tryAnswer(token, read)
+      return answer && answer !== "0x" ? BigInt(answer) : undefined
+    })
+  }
+
+  /** What an inner call answers; undefined when it reverts. */
+  private tryAnswer(to: Address, data: Hex): Hex | undefined {
+    try {
+      return this.answer(to, data)
+    } catch (err) {
+      if (err instanceof Reverted) return undefined
+      throw err
+    }
   }
 
   private rpcLog(l: Log) {
@@ -472,7 +532,8 @@ export class FakeL1 {
     const list = (params ?? []) as unknown[]
     const first = list[0] as { to?: Address; data?: Hex } & Record<string, unknown>
     const call: L1Call = { method }
-    if (method === "eth_call") {
+    if (method === "eth_call" && !first.to) call.fn = HOLDINGS_READER
+    else if (method === "eth_call") {
       call.to = lower(first.to!)
       const abi = this.abis.get(call.to)
       call.fn = abi ? decodeFunctionData({ abi, data: first.data! }).functionName : undefined
@@ -491,6 +552,7 @@ export class FakeL1 {
       case "eth_getLogs":
         return this.logs.filter((l) => this.matches(l, first as never)).map((l) => this.rpcLog(l))
       case "eth_call":
+        if (call.fn === HOLDINGS_READER) return this.holdings(first.data!)
         try {
           return call.to === MULTICALL3 && call.fn === "aggregate3"
             ? this.aggregate(first.data!)

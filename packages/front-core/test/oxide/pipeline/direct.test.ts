@@ -12,6 +12,7 @@ import {
   sipaCursorKey,
   sipaSweepsReceived,
 } from "../../../src/engine/deposits/sipaDeposits"
+import { readsBalances } from "./fakeL1"
 import {
   DAI,
   PORTAL,
@@ -72,7 +73,7 @@ describe("a direct migration deposit", () => {
     await w.scan()
 
     expect(w.l1.calls.filter((c) => c.range).map((c) => c.range![0])).toEqual([w.l1.head - 5_000n])
-    expect(w.l1.count({ fn: "aggregate3" })).toBe(0)
+    expect(w.l1.calls.filter(readsBalances)).toHaveLength(0)
     expect(w.l1.count({ fn: "rowFor" })).toBe(0)
     expect(w.l1.count({ method: "eth_getBalance" })).toBe(0)
     const record = (await w.get(key))!

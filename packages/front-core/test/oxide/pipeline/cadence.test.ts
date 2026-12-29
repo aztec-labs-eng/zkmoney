@@ -10,6 +10,7 @@ import {
   type SipaDeposit,
 } from "../../../src/engine/deposits/sipaDeposits"
 import type { Address } from "viem"
+import { HOLDINGS_READER, readsBalances } from "./fakeL1"
 import {
   DAI,
   FEE,
@@ -323,7 +324,8 @@ describe("the request budget", () => {
     // One for the window; the fee read reads only the row.
     expect(w.l1.count({ fn: "TX_AMOUNT_CAP" })).toBe(1)
     expect(w.l1.count({ method: "eth_getLogs" })).toBe(3)
-    expect(w.l1.count({ fn: "aggregate3" })).toBe(1)
+    // Every balance in one compact read, with none through Multicall3.
+    expect(w.l1.calls.filter(readsBalances).map((c) => c.fn)).toEqual([HOLDINGS_READER])
   })
 
   it("prices a claimed sweep off its own row once a pass, and reads no cap", async () => {
@@ -357,6 +359,6 @@ describe("the request budget", () => {
     const result = await w.scan()
 
     expect(result.chainTime).toBe(Number(w.l1.timeOf(w.l1.head)) * 1000)
-    expect(w.l1.count({ fn: "aggregate3" })).toBe(1)
+    expect(w.l1.calls.filter(readsBalances)).toHaveLength(1)
   })
 })

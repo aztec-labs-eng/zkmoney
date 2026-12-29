@@ -2,6 +2,7 @@
 /** The funding probe: what an unswept address holds, how it is priced, and where its exit is. */
 import { describe, expect, it } from "vitest"
 import { erc20Abi, getAddress, zeroAddress, type Abi, type Address } from "viem"
+import { readsBalances } from "./fakeL1"
 import { CAP, DAI, DAI_ROW, FEE, pipelineWorld, salt, USDC } from "./world"
 
 const ONE = 10n ** 18n
@@ -457,7 +458,7 @@ describe("exits", () => {
     await w.saved(sipa, { phase: "sweeping", startTime: 1 })
     const hash = `0x${"9a".repeat(32)}` as const
     w.l1.before = async (call) => {
-      if (call.fn !== "aggregate3") return
+      if (!readsBalances(call)) return
       w.l1.before = () => {}
       await w.store.apply(sipa.address, {
         type: "recoverySent",

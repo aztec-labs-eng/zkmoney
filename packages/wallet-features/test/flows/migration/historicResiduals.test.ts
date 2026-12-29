@@ -4,6 +4,7 @@
  * paylink rows attribute by tokenAddress (timestamp fallback), and one failing probe never hides
  * the others.
  */
+import { encodeAbiParameters } from "viem"
 import { describe, expect, it, vi } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { TokenService } from "@obsidion/sdk"
@@ -61,14 +62,13 @@ function deps(over: Record<string, unknown> = {}) {
   } as never
 }
 
-/** A multicall that answers every SIPA's token balance with `balance`, and no ETH. */
-const balancesOf = (balance: bigint) =>
-  vi.fn(async ({ contracts }: { contracts: { functionName: string }[] }) =>
-    contracts.map((c) => ({
-      status: "success",
-      result: c.functionName === "balanceOf" ? balance : 0n,
-    })),
-  )
+/** The compact balance read of one SIPA and one token: it holds `balance` of it, and no ETH. */
+const balancesOf = (balance: bigint) => async () => ({
+  data: encodeAbiParameters(
+    [{ type: "uint256" }, { type: "uint256[]" }, { type: "bytes" }],
+    [0n, balance ? [0n, balance] : [], "0x00"],
+  ),
+})
 
 describe("probeHistoricResiduals", () => {
   it("finds a frozen source holding only an open link, and starts no reclaim for its rows", async () => {
@@ -138,7 +138,7 @@ describe("probeHistoricResiduals", () => {
     const getContractEvents = vi.fn(async () => [])
     const [summary] = await probeHistoricResiduals(
       deps({
-        publicClient: { getContractEvents, multicall: balancesOf(55n) } as never,
+        publicClient: { getContractEvents, call: balancesOf(55n) } as never,
         sipaDiscovery: {
           scanRange: async () => ({ fromBlock: 10n, toBlock: 20n }),
           sources: async () => [
@@ -179,7 +179,7 @@ describe("probeHistoricResiduals", () => {
     }))
     const [summary] = await probeHistoricResiduals(
       deps({
-        publicClient: { getContractEvents: async () => [], multicall: balancesOf(55n) } as never,
+        publicClient: { getContractEvents: async () => [], call: balancesOf(55n) } as never,
         frozenSource,
         sipaDiscovery: {
           scanRange: async () => ({ fromBlock: 0n, toBlock: 20n }),
@@ -214,7 +214,7 @@ describe("probeHistoricResiduals", () => {
       deps({
         publicClient: {
           getContractEvents: async () => Promise.reject(new Error("429")),
-          multicall: balancesOf(0n),
+          call: balancesOf(0n),
         } as never,
         sipaDiscovery: {
           scanRange: async () => ({ fromBlock: 0n, toBlock: 20n }),

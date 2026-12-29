@@ -23,6 +23,7 @@ import {
   SELF_SLOTS,
   selfDeployment,
 } from "../../../src/oxide/resolverPayments"
+import { readsBalances } from "./fakeL1"
 import {
   DAI,
   DAI_ROW,
@@ -83,7 +84,7 @@ describe("the self window", () => {
 
     expect(result.resolverFunded).toBe(1)
     expect(w.l1.count({})).toBe(plain.l1.count({}))
-    expect(w.l1.count({ fn: "aggregate3" })).toBe(1)
+    expect(w.l1.calls.filter(readsBalances)).toHaveLength(1)
     expect(await w.get(lost.address)).toMatchObject({
       messageSecret: lost.salt.toString(),
       recipientHash: lost.commitment,

@@ -49,6 +49,7 @@ import {
   MintableTokenBytecode,
 } from "@obsidion/l1-contracts/artifacts.js"
 import { readForwardingTableRow } from "@obsidion/l1-contracts/forwarding_table.js"
+import { decodeHoldingsRead, encodeHoldingsRead } from "@obsidion/l1-contracts/holdings_reader.js"
 import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
 import { predictSIPA, readSIPAImplementation } from "@obsidion/l1-contracts/sipa_factory.js"
 import { MockSUsdsAbi, MockSUsdsBytecode } from "@obsidion/l1-contracts/abis/MockSUsds.js"
@@ -317,6 +318,16 @@ describe("the fake L1 against the L1 sim", () => {
     )
     expect(faked.balances).toEqual(real.balances)
     expect(typeof faked.timestamp).toBe(typeof real.timestamp)
+    // The compact read, called without the Multicall3 read that would hide a wrong answer. One
+    // token has no code.
+    const tokens = [token, UNLISTED]
+    const data = encodeHoldingsRead(tokens, [SIPA, OTHER])
+    const compact = (await both((c) => c.call({ data }))).map(
+      (answer) => decodeHoldingsRead(answer.data!, tokens, [SIPA, OTHER]).balances,
+    )
+    expect(compact[1]).toEqual(compact[0])
+    expect(compact[0]!.get(SIPA)!.get(token)).toBeGreaterThan(0n)
+    expect(compact[0]!.get(SIPA)!.has(UNLISTED)).toBe(false)
   })
 
   it("answers a vault's decimals and asset, its share price at each block, and none before it", async () => {

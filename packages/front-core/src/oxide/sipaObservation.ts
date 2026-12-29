@@ -7,7 +7,7 @@
 import type { Address, Hex, PublicClient } from "viem"
 import {
   readPortalDeposits,
-  readSipaHoldingsAtHead,
+  readSipaHoldings,
   readSweepEmitters,
   readTokenTransfers,
   type PortalDeposit,
@@ -78,7 +78,7 @@ export async function observeSipas(
   observed: Map<string, ObservedSipa>
   /** Deposits to a tracked commitment that no tracked SIPA sent: their SIPAs are not tracked yet. */
   strays: PortalDeposit[]
-  /** What each of `holdings` holds, keyed like `balances`; empty when the read failed. */
+  /** What each of `holdings` holds, keyed like `balances`; one whose read failed is missing. */
   held: Map<string, Map<string, bigint>>
   /** The head's timestamp, seconds, when the balance read ran. */
   chainTime?: bigint
@@ -207,25 +207,25 @@ export async function observeSipas(
     observed.recoveries = observed.outflows.filter((flow) => !swept.has(flow.txHash.toLowerCase()))
   }
   const held = new Map(
-    balances ? holdings.map((a) => [a.toLowerCase(), balances.get(a.toLowerCase())!]) : [],
+    holdings.flatMap((a) => {
+      const balance = balances?.get(a.toLowerCase())
+      return balance ? [[a.toLowerCase(), balance]] : []
+    }),
   )
   return { observed: out, strays, held, chainTime: holdingsRead?.timestamp }
 }
 
-/** Every address's balances and the head's timestamp in one read; undefined when it failed. */
+/**
+ * Every address's balances and the head's timestamp in one read; undefined when it failed. An
+ * address the RPC did not answer for is missing.
+ */
 async function readHoldings(
   publicClient: PublicClient,
   addresses: readonly Address[],
   tokens: readonly Address[],
 ): Promise<{ timestamp?: bigint; balances: Map<string, Map<string, bigint>> } | undefined> {
   if (addresses.length === 0) return { balances: new Map() }
-  return bestEffort(
-    "balance.unread",
-    readSipaHoldingsAtHead(
-      publicClient,
-      addresses.map((sipa) => ({ sipa, tokens })),
-    ),
-  )
+  return bestEffort("balance.unread", readSipaHoldings(publicClient, addresses, tokens))
 }
 
 /**

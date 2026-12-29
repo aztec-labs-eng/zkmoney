@@ -11,6 +11,7 @@ import {
   RESOLVER_SLOTS,
   type ResolverDeployment,
 } from "../../../src/oxide/resolverPayments"
+import { HOLDINGS_READER, readsBalances } from "./fakeL1"
 import {
   DAI,
   DAI_ROW,
@@ -23,6 +24,7 @@ import {
   SAVINGS_ROW,
   TABLE,
   TUPLE,
+  USDC,
   type PipelineWorld,
 } from "./world"
 
@@ -59,7 +61,7 @@ async function candidates(w: PipelineWorld, tokens = deployment.tokens) {
 describe("resolver payments", { timeout: 60_000 }, () => {
   it("records a funded address as an incoming deposit on the pass that sees it, in the same balance read", async () => {
     const w = await pipelineWorld()
-    // One day's addresses fit one Multicall3 chunk: the count shows they add no read of their own.
+    // One day's addresses fit one call: the count shows they add no read of their own.
     const all = await candidates(w)
     const window = all.filter((c) => c.day === all[0]!.day)
     const paid = window[10]!
@@ -68,7 +70,7 @@ describe("resolver payments", { timeout: 60_000 }, () => {
     const result = await w.scan({ resolverCandidates: window })
 
     expect(result.resolverFunded).toBe(1)
-    expect(w.l1.count({ fn: "aggregate3" })).toBe(1)
+    expect(w.l1.calls.filter(readsBalances)).toHaveLength(1)
     expect(await w.records()).toHaveLength(1)
     const record = (await w.get(paid.sipaAddress))!
     expect(record).toMatchObject({
@@ -101,6 +103,71 @@ describe("resolver payments", { timeout: 60_000 }, () => {
       expect(await w.get(paid!.sipaAddress)).toMatchObject({ phase: "claimed" })
     },
   )
+
+  it.each<[string, (w: PipelineWorld) => void]>([
+    [
+      "the RPC refuses the compact read",
+      (w) => {
+        w.l1.failing = (call) => call.fn === HOLDINGS_READER
+      },
+    ],
+    [
+      "another token's balance does not read",
+      (w) => {
+        w.l1.reverts = (target, fn) => target === USDC && fn === "balanceOf"
+      },
+    ],
+  ])("records a payment when %s", async (_, given) => {
+    const w = await pipelineWorld()
+    const window = await candidates(w)
+    const paid = window.at(-1)!
+    w.l1.setBalance(paid.sipaAddress, DAI, 25n * ONE)
+    given(w)
+
+    const result = await w.scan({ resolverCandidates: window })
+
+    expect(result.resolverFunded).toBe(1)
+    expect(await w.get(paid.sipaAddress)).toMatchObject({ phase: "sweeping", tokenAddress: DAI })
+  })
+
+  it("records a payment on the next pass when no balance reads on this one", async () => {
+    const w = await pipelineWorld()
+    const window = await candidates(w)
+    const paid = window[700]!
+    w.l1.setBalance(paid.sipaAddress, DAI, 25n * ONE)
+    w.l1.failing = readsBalances
+    expect(await w.scan({ resolverCandidates: window })).toMatchObject({ resolverFunded: 0 })
+
+    w.l1.failing = () => false
+    expect(await w.scan({ resolverCandidates: window })).toMatchObject({ resolverFunded: 1 })
+
+    expect(await w.get(paid.sipaAddress)).toMatchObject({ phase: "sweeping", tokenAddress: DAI })
+  })
+
+  it("keeps the window of a tracked address whose part of the read fails, and records a payment in another part", async () => {
+    const w = await pipelineWorld()
+    const tracked = await w.announced(1)
+    const from = w.l1.head - 1_000n
+    await w.saved(tracked, { phase: "broadcast", observedFrom: from.toString() })
+    w.pay(tracked.address, ONE)
+    const window = await candidates(w)
+    const paid = window.at(-1)!
+    w.l1.setBalance(paid.sipaAddress, DAI, 25n * ONE)
+    const lost = tracked.address.slice(2).toLowerCase()
+    w.l1.failing = (call) => readsBalances(call) && JSON.stringify(call.params).includes(lost)
+
+    const first = await w.scan({ resolverCandidates: window })
+
+    expect(first).toMatchObject({ failed: 1, resolverFunded: 1 })
+    const waiting = (await w.get(tracked.address))!
+    expect(waiting).toMatchObject({ phase: "broadcast" })
+    expect(waiting.rescanFrom).toBeDefined()
+
+    w.l1.failing = () => false
+    w.l1.head += 1n
+    expect(await w.scan()).toMatchObject({ failed: 0 })
+    expect(await w.get(tracked.address)).toMatchObject({ phase: "sweeping" })
+  })
 
   it("records ETH no route sweeps, and owes it no broadcast", async () => {
     const w = await pipelineWorld()
