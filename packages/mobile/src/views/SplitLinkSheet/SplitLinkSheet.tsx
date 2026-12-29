@@ -1,16 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { StyleSheet, View } from "react-native"
-import {
-  Button,
-  Disc,
-  LinkRow,
-  Notice,
-  PickRow,
-  Text,
-  TextButton,
-  size,
-  space,
-} from "@obsidion/mobile-ds"
+import { Button, Disc, Notice, PickRow, Text, TextButton, size, space } from "@obsidion/mobile-ds"
 import type { EngineContacts } from "@obsidion/mobile-engine/protocol"
 import { payeeName } from "@obsidion/wallet-features/contactName"
 import notReady from "@obsidion/wallet-features/requests/LinkNotReady/LinkNotReady.copy"
@@ -36,8 +26,8 @@ type Pick = Extract<SplitStep, { kind: "pick" }>
 interface Props extends LinkSheetProps {
   /** The signed-in account's contacts, which name the requester as the person saved them. */
   contacts: EngineContacts | undefined
-  /** Opens the pay sheet on the requester's @tag, for the share's request. */
-  onPay(tag: string, request: PaidRequest): void
+  /** Opens the pay sheet on the requester's @tag, for the share's request; false while no account is ready. */
+  onPay(tag: string, request: PaidRequest): boolean
 }
 
 /**
@@ -70,21 +60,27 @@ export function SplitLinkSheet({
   const [placing, setPlacing] = useState(false)
   const placesOnly = step.kind === "pick" && !!step.places && step.choices.length === 0
   const places = step.kind === "pick" && (placing || placesOnly) ? step.places : undefined
+  // A payer whose share will open without a pick waits on sends as a reading sheet, not an empty list.
+  const autoWaiting =
+    step.kind === "pick" &&
+    step.checking &&
+    ((step.choices.length === 0 && !step.places) || !!view?.own)
   // As on the web, a share the list takes without a pick goes straight to the pay sheet, once.
   const taken = useRef<string | undefined>(undefined)
   useEffect(() => {
     if (step.kind !== "pay" || taken.current === step.share.request.id) return
-    taken.current = step.share.request.id
-    onPay(tag, step.share.request)
+    if (onPay(tag, step.share.request)) taken.current = step.share.request.id
   })
   const subtitle = places
     ? splitCopy.pickAmount
-    : step.kind === "pick"
+    : step.kind === "pick" && !autoWaiting
     ? fill(splitCopy.caption, { total: view?.total ?? "", count: String(view?.people ?? 0) })
     : tag && step.kind !== "mine"
     ? fill(splitCopy.payTag, { tag })
     : undefined
-  const pay = (share: SplitShareOffer) => onPay(tag, share.request)
+  const pay = (share: SplitShareOffer) => {
+    onPay(tag, share.request)
+  }
 
   return (
     <LinkSheetFrame
@@ -95,7 +91,7 @@ export function SplitLinkSheet({
       onClose={onClose}
     >
       <Body
-        step={step}
+        step={autoWaiting ? { kind: "reading" } : step}
         places={places}
         tag={tag}
         seen={fill(view?.note ? shareCopy.seen : shareCopy.seenUntitled, {
@@ -271,27 +267,35 @@ function Picker({
   }
   return (
     <>
-      <View accessibilityRole="radiogroup" style={styles.rows}>
-        {step.choices.map((share) => (
-          <PickRow
-            key={share.request.id}
-            name={share.name ?? share.shown}
-            value={share.shown}
-            checked={share === chosen}
-            onPick={() => setPicked(share.request.id)}
-          />
-        ))}
+      <View style={styles.rows}>
+        {step.choices.length > 0 && (
+          <View accessibilityRole="radiogroup" style={styles.rows}>
+            {step.choices.map((share) => (
+              <PickRow
+                key={share.request.id}
+                name={share.name ?? share.shown}
+                value={share.shown}
+                checked={share === chosen}
+                onPick={() => setPicked(share.request.id)}
+              />
+            ))}
+          </View>
+        )}
         {step.paid.map(({ name, detail }, i) => (
           <PickRow key={`paid-${i}`} name={name} detail={detail} value={splitCopy.paidRow} />
         ))}
       </View>
-      <Button
-        title={splitCopy.continue}
-        isDisabled={!chosen || checking}
-        onPress={() => chosen && onPay(chosen)}
-      />
+      {step.choices.length > 0 && (
+        <Button
+          title={splitCopy.continue}
+          isDisabled={!chosen || checking}
+          onPress={() => chosen && onPay(chosen)}
+        />
+      )}
       {open || places ? (
-        <LinkRow links={[{ label: splitCopy.notOnList, onPress: notOnList }]} />
+        <View style={styles.centered}>
+          <TextButton label={splitCopy.notOnList} disabled={checking} onPress={notOnList} />
+        </View>
       ) : (
         step.ask && (
           <Text tone="secondary" align="center">
@@ -341,4 +345,5 @@ function Places({
 
 const styles = StyleSheet.create({
   rows: { gap: space[8] },
+  centered: { alignItems: "center" },
 })

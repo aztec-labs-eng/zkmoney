@@ -1063,10 +1063,11 @@ export function Root({
       },
     }
   const payLinked = (id: string) => (payee: string, request: PaidRequest) => {
-    if (!account) return
+    if (!account) return false
     // The pay sheet carries the request from here, so the page no longer holds the link.
     links.close(id)
     pay({ kind: "tag", tag: payee, request })
+    return true
   }
   const sheet =
     linkSheet && linkSheet.link.kind === "paylink" ? (
