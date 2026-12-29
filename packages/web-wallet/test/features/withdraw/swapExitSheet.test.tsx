@@ -455,7 +455,7 @@ describe("SwapExitModal", () => {
       },
     })
     await act(async () => button(/^Recover USDC to/)!.click())
-    expect(container.textContent).toContain("209.50 USDC")
+    expect(container.textContent).toContain(exitCopy.title.withdrawalRecovered)
   })
 
   describe("an unswappable swap", () => {
