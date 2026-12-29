@@ -3,7 +3,7 @@ import type {
   EngineProtection,
   PasskeyAssertion,
 } from "@obsidion/mobile-engine/protocol"
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AppState, BackHandler, Linking } from "react-native"
 import { Sheet, usePageSlide } from "@obsidion/mobile-ds"
 import { useTick } from "../../hooks/useTick"
@@ -12,8 +12,7 @@ import { asksConsent } from "../../logic/consent/consent"
 import type { Links } from "../../logic/links/links"
 import type { Sends } from "../../logic/payment/sends"
 import type { OpenedLinks } from "../../logic/links/opened"
-import { contactOf, requestParty, type Person } from "../../logic/contacts/contacts"
-import { entryTap, unseenRequest } from "../../logic/notifications/notifications"
+import { contactOf, type Person } from "../../logic/contacts/contacts"
 import { offersDemo } from "../../logic/demo/demoEntry"
 import {
   blockedFor,
@@ -28,59 +27,27 @@ import {
 } from "../../logic/blocked/blocked"
 import { nativeName, type EngineClient } from "../../logic/engineClient/engineClient"
 import type { Retry } from "../../logic/outcome/outcome"
-import {
-  droppedVoiceKey,
-  paymentRow,
-  spendable,
-  type EnginePayment,
-} from "../../logic/payment/payment"
+import { spendable, type EnginePayment } from "../../logic/payment/payment"
 import { covers } from "../../logic/pay/sharePay"
 import { withRemembered } from "../../logic/protection/protection"
 import { followProtection } from "../../logic/protection/protectionReads"
 import type { ShowingWork } from "../../logic/payment/showingWork"
-import { funded, noMoneyYet, signedUpAccount, testNetworkName } from "../../logic/receive/receive"
+import { funded, noMoneyYet, signedUpAccount } from "../../logic/receive/receive"
 import { investGone } from "../../logic/invest/invest"
 import type { MoveDirection } from "../../logic/savings/savingsMove"
 import { screenFor } from "../../logic/screen/screen"
 import { stoppedByLogOut } from "../../logic/signOut/signOut"
 import { resumedAdd } from "../../logic/keyAdd/keyAdd"
-import { investAccount, savingsAccount } from "../../logic/accounts/accounts"
-import { back, backAction, BAR_TABS, stackOf, tabOpen, type BarTab } from "../../logic/stack/stack"
-import { AccountsScreen, accountsHead } from "../AccountsScreen/AccountsScreen"
-import { ActivityScreen } from "../ActivityScreen/ActivityScreen"
+import { back, backAction, BAR_TABS, stackOf } from "../../logic/stack/stack"
 import { BlockedScreen } from "../BlockedScreen/BlockedScreen"
-import { ContactScreen } from "../ContactScreen/ContactScreen"
-import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
-import { NonContactRequestsScreen } from "../NonContactRequests/NonContactRequests"
-import { DemoNotice } from "../DemoNotice/DemoNotice"
-import { FeesNotice } from "../FeesNotice/FeesNotice"
-import { FailureMessage } from "../FailureMessage/FailureMessage"
-import { HomeScreen, walletHead } from "../HomeScreen/HomeScreen"
-import { PaymentNotice, PaymentVoice } from "../PaymentNotice/PaymentNotice"
-import { AskScreen } from "../AskScreen/AskScreen"
-import type { BalancePage, BalancePager } from "../BalanceHead/BalanceHead"
+import { PaymentVoice } from "../PaymentNotice/PaymentNotice"
 import { draftSend, openingForm, type PayTo } from "../PaySheet/PaySheet"
-import { AddFundsScreen } from "../AddFundsScreen/AddFundsScreen"
-import { DepositScreen } from "../DepositScreen/DepositScreen"
-import { InvestDepositScreen } from "../InvestDepositScreen/InvestDepositScreen"
-import { RequestScreen } from "../RequestScreen/RequestScreen"
 import { ScanScreen } from "../ScanScreen/ScanScreen"
-import { SendScreen } from "../SendScreen/SendScreen"
-import { L1WalletScreen } from "../L1WalletScreen/L1WalletScreen"
-import { WithdrawScreen } from "../WithdrawScreen/WithdrawScreen"
-import { NotificationsScreen } from "../NotificationsScreen/NotificationsScreen"
-import { SettingsScreen, type CheckPace } from "../SettingsScreen/SettingsScreen"
-import { AccountProtectionScreen } from "../AccountProtectionScreen/AccountProtectionScreen"
-import { SetupCard, TagReadyCard } from "../SetupCard/SetupCard"
+import type { CheckPace } from "../SettingsScreen/SettingsScreen"
 import type { InvestOpening } from "../InvestWithdrawSheet/InvestWithdrawSheet"
-import { InvestAssetScreen } from "../InvestAssetScreen/InvestAssetScreen"
-import { InvestScreen, investHead } from "../InvestScreen/InvestScreen"
-import { SavingsScreen, savingsHead } from "../SavingsScreen/SavingsScreen"
 import { Shell } from "../Shell/Shell"
-import { copy as shellCopy } from "../Shell/Shell.copy"
-import type { OpenedRequest } from "../RequestSheet/RequestSheet"
-import { WayInNotice } from "../WayInNotice/WayInNotice"
 import { WelcomeScreen } from "../WelcomeScreen/WelcomeScreen"
+import { RootPage } from "./RootPage"
 import { rootSheet } from "./RootSheet"
 import { useAuth } from "./useAuth"
 import { useNavigation } from "./useNavigation"
@@ -173,8 +140,6 @@ export function Root({
     tab,
     over,
     person,
-    contactsFrom,
-    shown,
     pageSheet,
     paying,
     moving,
@@ -182,13 +147,7 @@ export function Root({
     investWithdrawing,
     asked,
     scanning,
-    depositToken,
-    investing,
-    investFrom,
     investAsset,
-    sendQuery,
-    requestAmount,
-    activityFilter,
     where,
     openSheet,
     closeSheet,
@@ -205,7 +164,6 @@ export function Root({
     openRequest,
     openContacts,
     openDeposit,
-    openInvestAsset,
     leaveInvestAsset,
     investDeposit,
     openPerson,
@@ -257,8 +215,6 @@ export function Root({
     note,
     way,
     page,
-    method,
-    backupPlaces,
     remembered,
     last,
     signingUp,
@@ -321,11 +277,6 @@ export function Root({
     return engine.store("deposits").subscribe(() => {})
   }, [engine, awaitingDeposit])
 
-  const onNotificationsShown = useCallback(
-    (shown: boolean) =>
-      void engine.request("notificationsAction", { action: shown ? "show" : "hide" }),
-    [engine],
-  )
   const onHide = (hide: boolean) => void engine.request("savePrefs", { hideBalances: hide })
   const onShare = (share: boolean) => void engine.request("savePrefs", { analyticsConsent: share })
   const onConsent = (share: boolean) => {
@@ -398,21 +349,12 @@ export function Root({
       : undefined
   // Above the tabs, so a slide of the page dots that switches the tab carries on in the new one.
   const slide = usePageSlide(BAR_TABS.indexOf(bar))
-  /** Opens a request's sheet. Opening one that Notifications lists counts as seeing it there. */
-  const openAsked = (request: OpenedRequest) => {
-    const { id } = request
-    if (unseenRequest(account?.notifications, id))
-      void engine.request("notificationsAction", { action: "openRequest", id })
-    openSheet({ kind: "request", request })
-  }
   // The request's sheet follows its bubble, and goes once the request is no longer open.
   const askedLine =
     asked &&
     account?.chats?.byTag[asked.tag.toLowerCase()]?.find((line) => line.request?.id === asked.id)
   // A vault's details follow its line, and go while Savings doesn't list it, as the web's do.
   const vaultLine = vaultSheet && account?.savings?.lines.find((line) => line.id === vaultSheet.id)
-  /** The investing asset whose page is open, as Invest lists it now. */
-  const investShown = account?.invest?.lines.find((line) => line.id === investAsset)
   // An asset that leaves Invest takes its page with it, as on the web.
   useWhenTrue(tab === "investAsset" && investGone(account?.invest, investAsset), leaveInvestAsset)
   /** Opens an investing asset's withdraw sheet, with the address and amount Try again gives. */
@@ -421,19 +363,7 @@ export function Root({
     openSheet({ kind: "investWithdraw", line, opening })
   }
   const outcomes = useOutcomes({ account, payment, sent, claiming, links, nav })
-  const {
-    seen,
-    leftDrop,
-    claimAgain,
-    openOutcome,
-    sendOutcome,
-    dropped,
-    lostOutcome,
-    droppedSheet,
-    listedRow,
-    toldPayment,
-  } = outcomes
-  const l1Wallets = account?.contacts?.l1Wallets
+  const { claimAgain, sendOutcome, droppedSheet, toldPayment } = outcomes
   /**
    * Requests money from someone: their chat opens over the open page, unless it is open already,
    * with the request sheet over it, and the chat says so once the request reaches them. Someone
@@ -487,7 +417,6 @@ export function Root({
     openedLinks.done()
   })
 
-  const tag = account?.tag
   /**
    * Opens Add to Savings or Move to Wallet, with the figure Try again or a typed move gives, and the
    * vault Try again moves through.
@@ -595,58 +524,7 @@ export function Root({
   }
   /** A sheet or the scanner is over the page. */
   const covered = !!topSheet || scanning
-  const walletOpen = tabOpen("wallet", where, covered)
-  /**
-   * The payment's notice under `on`'s balance, so it shows on whichever tab the person opens.
-   * `PaymentVoice`, beside the tabs, says its result once.
-   */
-  const paymentNoticeOn = (on: BarTab) => (
-    <PaymentNotice
-      payment={toldPayment}
-      // The dropped payment whose outcome the person left shows no tile.
-      dropped={droppedVoiceKey(dropped) === leftDrop ? undefined : dropped}
-      activity={account?.activity}
-      l1Wallets={l1Wallets}
-      paused={paused}
-      reports={engine.reports}
-      open={tabOpen(on, where, covered)}
-      onRetry={pay}
-      paymentProgress={paymentProgress}
-      onMoveAgain={openMove}
-      onOpen={openOutcome}
-      onOpenRow={listedRow && (() => openDetail(listedRow))}
-      onOpenActivity={() => open("activity")}
-      onOpenDropped={lostOutcome && (() => openSheet({ kind: "dropped" }))}
-      seen={seen}
-    />
-  )
   const logOutStops = stoppedByLogOut(payment)
-  /**
-   * A log out that didn't finish, first under the balance of the tab it left from while the page
-   * still holds the account, with Try again unless a payment now runs, which Log out waits for.
-   */
-  const logOutNoticeOn = (on: BarTab) =>
-    on === bar && state?.account && signOut.failure && !signOut.removing ? (
-      <FailureMessage
-        failure={signOut.failure}
-        reports={engine.reports}
-        words={shellCopy.logOutFailed}
-        onRetry={logOutStops ? undefined : () => void onSignOut()}
-      />
-    ) : null
-  const heads: Record<BarTab, BalancePage> = {
-    accounts: accountsHead(account, savingsAccount(account), investAccount(account)),
-    wallet: walletHead(account),
-    savings: savingsHead(account?.savings, hidden),
-    invest: investHead(account?.invest),
-  }
-  const pager: BalancePager = {
-    pages: BAR_TABS.map((name) => shellCopy.nav[name]),
-    at: BAR_TABS.indexOf(bar),
-    onPage: (index: number) => open(BAR_TABS[index]!),
-    slide,
-    heads: BAR_TABS.map((name) => heads[name]),
-  }
   // The sheet outlives the switch from the welcome to the shell, which iOS needs to dismiss it.
   const sheets = <Sheet.Presence>{topSheet}</Sheet.Presence>
   // A pay or move sheet keeps the shell under it, after a lost page too.
@@ -725,328 +603,43 @@ export function Root({
         remembered={last?.tag}
         onLeaveDemo={engine.demo ? demo.leave : undefined}
       >
-        {(holds) =>
-          holds === "person" ? (
-            over?.kind === "l1Wallet" && account ? (
-              <L1WalletScreen
-                key={over.address}
-                engine={engine}
-                account={account}
-                address={over.address}
-                onBack={() => setOver(undefined)}
-                onSend={(address) => pay({ kind: "address", address })}
-                onRename={(renamed) => openSheet({ kind: "rename", renamed })}
-                onOpen={openDetail}
-              />
-            ) : (
-              person &&
-              account && (
-                <ContactScreen
-                  key={person.tag}
-                  engine={engine}
-                  account={account}
-                  person={person}
-                  onBack={() => setOver(undefined)}
-                  onRemoved={openContacts}
-                  onSend={(tag, request) => pay({ kind: "tag", tag, ...(request && { request }) })}
-                  onAsk={(tag) => openAsk({ tag })}
-                  onRename={(renamed) => openSheet({ kind: "rename", renamed })}
-                  onOpen={openDetail}
-                  onOpenRequest={openAsked}
-                  asked={lastAsk?.tag === person.tag ? lastAsk.amount : undefined}
-                />
-              )
-            )
-          ) : (
-            <>
-              {holds === "accounts" && (
-                <AccountsScreen
-                  account={account}
-                  hidden={hidden}
-                  onHide={onHide}
-                  notice={
-                    <>
-                      {logOutNoticeOn("accounts")}
-                      {page.notice ? (
-                        <WayInNotice notice={page.notice} />
-                      ) : (
-                        <>
-                          {tag && noMoney ? (
-                            <SetupCard
-                              engine={engine}
-                              tag={tag}
-                              onAddMoney={() => open("addFunds")}
-                              testNetwork={testNetworkName(state?.network)}
-                              spoken={multiPasskey}
-                            />
-                          ) : null}
-                          {tag && tagReady ? (
-                            <TagReadyCard tag={tag} onDismiss={() => setSetupFor(undefined)} />
-                          ) : null}
-                          {paymentNoticeOn("accounts")}
-                        </>
-                      )}
-                    </>
-                  }
-                  receive={page.receive}
-                  send={page.send}
-                  onReceive={onReceive}
-                  onSend={() => openSheet({ kind: "send" })}
-                  pager={pager}
-                  onWallet={() => open("wallet")}
-                  savings={savingsAccount(account)}
-                  onSavings={() => open("savings")}
-                  invest={investAccount(account)}
-                  onInvest={() => open("invest")}
-                />
-              )}
-              {holds === "wallet" && (
-                <HomeScreen
-                  account={account}
-                  hidden={hidden}
-                  onHide={onHide}
-                  notice={
-                    <>
-                      {logOutNoticeOn("wallet")}
-                      {page.notice ? (
-                        <WayInNotice notice={page.notice} />
-                      ) : (
-                        <>
-                          {engine.demo && <DemoNotice />}
-                          {account?.feesTooHigh && <FeesNotice />}
-                          {paymentNoticeOn("wallet")}
-                        </>
-                      )}
-                    </>
-                  }
-                  receive={page.receive}
-                  send={page.send}
-                  payment={paymentRow(payment, account?.activity, Date.now())}
-                  open={walletOpen}
-                  onReceive={onReceive}
-                  onSend={() => openSheet({ kind: "send" })}
-                  onOpen={openDetail}
-                  onOpenPayment={openOutcome}
-                  onViewAll={() => open("activity")}
-                  pager={pager}
-                />
-              )}
-              {holds === "savings" && (
-                <SavingsScreen
-                  savings={account?.savings}
-                  activity={account?.activity}
-                  hidden={hidden}
-                  onHide={onHide}
-                  notice={
-                    <>
-                      {logOutNoticeOn("savings")}
-                      {page.notice ? null : paymentNoticeOn("savings")}
-                    </>
-                  }
-                  pager={pager}
-                  onOpen={openDetail}
-                  onVault={(id) => openSheet({ kind: "vault", id })}
-                  onViewAll={() => open("activity", "Savings")}
-                  moves={{ onAdd: () => openMove("in"), onMoveOut: () => openMove("out") }}
-                />
-              )}
-              {holds === "invest" && (
-                <InvestScreen
-                  invest={account?.invest}
-                  hidden={hidden}
-                  onHide={onHide}
-                  notice={
-                    <>
-                      {logOutNoticeOn("invest")}
-                      {page.notice ? null : paymentNoticeOn("invest")}
-                    </>
-                  }
-                  pager={pager}
-                  onOpen={(line) => openInvestAsset(line.id)}
-                  onDeposit={(line) => investDeposit(line)}
-                  onWithdraw={investWithdraw}
-                  open={tabOpen("invest", where, covered)}
-                  onReadAgain={() => engine.request("readInvest", null)}
-                />
-              )}
-              {holds === "investAsset" && investShown && (
-                <InvestAssetScreen
-                  key={investShown.id}
-                  engine={engine}
-                  line={investShown}
-                  hidden={hidden}
-                  onBack={() => open(bar)}
-                  onDeposit={() => investDeposit(investShown, "investAsset")}
-                  onWithdraw={() => investWithdraw(investShown)}
-                />
-              )}
-              {holds === "activity" && (
-                <ActivityScreen
-                  key={activityFilter}
-                  activity={account?.activity}
-                  limit={shown}
-                  initialFilter={activityFilter}
-                  onOpen={openDetail}
-                  onBack={() => open(bar)}
-                />
-              )}
-              {holds === "send" && account && (
-                <SendScreen
-                  key={sendQuery}
-                  engine={engine}
-                  account={account}
-                  onBack={() => open(bar)}
-                  onPick={(tag) => pay({ kind: "tag", tag })}
-                  onAll={openContacts}
-                  initialQuery={sendQuery}
-                />
-              )}
-              {holds === "ask" && account && (
-                <AskScreen
-                  engine={engine}
-                  account={account}
-                  onBack={() => open(bar)}
-                  onPick={openAsk}
-                  onRequestLink={() => openRequest()}
-                />
-              )}
-              {holds === "withdraw" && account && (
-                <WithdrawScreen
-                  engine={engine}
-                  l1Wallets={account.contacts?.l1Wallets ?? []}
-                  onBack={() => open(bar)}
-                  onSend={(address) => pay({ kind: "address", address })}
-                  onL1Wallet={(address) => setOver({ kind: "l1Wallet", address })}
-                />
-              )}
-              {holds === "request" && account && (
-                <RequestScreen
-                  key={requestAmount}
-                  engine={engine}
-                  account={account}
-                  initialAmount={requestAmount}
-                  onBack={() => open(bar)}
-                />
-              )}
-              {holds === "addFunds" && account && (
-                <AddFundsScreen
-                  engine={engine}
-                  onPick={openDeposit}
-                  invest={account.invest?.lines ?? []}
-                  onInvest={(line) => investDeposit(line, "addFunds")}
-                  onBack={() => open(bar)}
-                  testNetwork={testNetworkName(state?.network)}
-                />
-              )}
-              {holds === "deposit" && account && depositToken && (
-                <DepositScreen
-                  key={depositToken.address}
-                  engine={engine}
-                  token={depositToken}
-                  onBack={() => open("addFunds")}
-                  tabName={shellCopy.nav[bar]}
-                  onTab={() => open(bar)}
-                  testNetwork={testNetworkName(state?.network)}
-                  spoken={multiPasskey}
-                />
-              )}
-              {holds === "investDeposit" && account && investing && (
-                <InvestDepositScreen
-                  key={investing.id}
-                  engine={engine}
-                  line={investing}
-                  onBack={() => open(investFrom ?? bar)}
-                  tabName={shellCopy.nav[bar]}
-                  onTab={() => open(bar)}
-                  testNetwork={testNetworkName(state?.network)}
-                  spoken={multiPasskey}
-                />
-              )}
-              {holds === "notifications" && account && (
-                <NotificationsScreen
-                  notifications={account.notifications}
-                  contacts={account.contacts}
-                  onShown={onNotificationsShown}
-                  opener={(item) => {
-                    // Opening an entry may clear it, so only an entry whose row or Account
-                    // protection opens is opened.
-                    const tap = entryTap(item, account.activity, multiPasskey)
-                    if (!tap) return undefined
-                    if (tap === "read")
-                      return () =>
-                        void engine.request("notificationsAction", { action: "read", id: item.id })
-                    return () => {
-                      void engine.request("notificationsAction", { action: "open", id: item.id })
-                      if (tap === "protection") open("protection")
-                      else openDetail(tap.open)
-                    }
-                  }}
-                  onRequest={({ requestId, tag }) =>
-                    openAsked({ id: requestId, ...requestParty(account.contacts, { tag }) })
-                  }
-                  onDismiss={(item) =>
-                    void engine.request("notificationsAction", { action: "dismiss", id: item.id })
-                  }
-                  onDismissRequest={({ id }) =>
-                    void engine.request("notificationsAction", { action: "dismissRequest", id })
-                  }
-                  onClear={() => void engine.request("notificationsAction", { action: "clear" })}
-                  onBack={() => open(bar)}
-                />
-              )}
-              {holds === "settings" && account && (
-                <SettingsScreen
-                  tag={account.tag}
-                  look={look}
-                  onLook={appearance.set}
-                  hidden={hidden}
-                  onHide={onHide}
-                  sharing={state?.prefs?.analyticsConsent === true}
-                  onShare={onShare}
-                  unlock={method}
-                  unlockOn={state?.prefs?.biometricUnlock !== false}
-                  onUnlock={onUnlock}
-                  multiPasskey={multiPasskey}
-                  protection={keys}
-                  onProtection={() => open("protection")}
-                  showingWork={showingWork}
-                  checkPace={checkPace}
-                  network={state?.network}
-                  app={app}
-                  pageBuild={state?.build}
-                  onBack={() => open(bar)}
-                />
-              )}
-              {holds === "protection" && account && (
-                <AccountProtectionScreen
-                  engine={engine}
-                  protection={keys}
-                  method={method?.kind ?? "biometrics"}
-                  places={backupPlaces}
-                  onAdd={(key) => openSheet({ kind: "keyAdd", key })}
-                  onBack={() => open("settings")}
-                />
-              )}
-              {holds === "contacts" && account && (
-                <ContactsScreen
-                  engine={engine}
-                  account={account}
-                  onBack={() => open(contactsFrom)}
-                  onOpen={openPerson}
-                  onRequests={() => open("requests")}
-                />
-              )}
-              {holds === "requests" && account && (
-                <NonContactRequestsScreen
-                  engine={engine}
-                  account={account}
-                  onBack={() => open("contacts")}
-                  onOpenRequest={openAsked}
-                />
-              )}
-            </>
-          )
-        }
+        {(holds) => (
+          <RootPage
+            holds={holds}
+            engine={engine}
+            state={state}
+            account={account}
+            nav={nav}
+            auth={auth}
+            outcomes={outcomes}
+            payment={payment}
+            paymentProgress={paymentProgress}
+            paused={paused}
+            covered={covered}
+            slide={slide}
+            hidden={hidden}
+            onHide={onHide}
+            noMoney={noMoney}
+            tagReady={tagReady}
+            onTagSeen={() => setSetupFor(undefined)}
+            lastAsk={lastAsk}
+            keys={keys}
+            multiPasskey={multiPasskey}
+            logOutStops={logOutStops}
+            look={look}
+            appearance={appearance}
+            app={app}
+            showingWork={showingWork}
+            checkPace={checkPace}
+            onShare={onShare}
+            onUnlock={onUnlock}
+            onReceive={onReceive}
+            pay={pay}
+            openMove={openMove}
+            openAsk={openAsk}
+            investWithdraw={investWithdraw}
+          />
+        )}
       </Shell>
       {sheets}
       {!page.welcome && !page.notice && (
