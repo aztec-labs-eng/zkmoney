@@ -1,7 +1,7 @@
 import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import signupBackup from "@obsidion/wallet-features/onboarding/steps/SignupBackup/SignupBackup.copy"
 import type { UnlockMethod } from "../../logic/engineClient/engineClient"
-import type { PlaceCopy, ReadyCopy } from "../../logic/secondKey/secondKey"
+import type { PlaceCopy } from "../../logic/secondKey/secondKey"
 
 // Proposed copy, pending review: P4's copy table (ZKT-1002), and every string the table lacks.
 export const copy = {
@@ -67,17 +67,8 @@ export const copy = {
   leftover: panelCopy.leftoverPasskey,
   ready: {
     title: "Your account is ready",
-    /** The Excellent sentence, by where the passkey lives. */
-    sentence: {
-      named:
-        "Your account has 2 keys. If you lose this phone, your sign-up passkey opens your account. If you lose access to {manager}, this phone still does.",
-      // Not in the table: for a passkey whose answer named no manager.
-      unnamed:
-        "Your account has 2 keys. If you lose this phone, your sign-up passkey opens your account. If you lose access to your password manager, this phone still does.",
-      // Not in the table: for a passkey on a security key, or on this phone alone.
-      unsynced:
-        "Your account has 2 keys. If you lose access to one, the other still opens your account.",
-    } satisfies ReadyCopy,
+    // Approved (Théo, 2026-12-29): the Excellent sentence.
+    sentence: "Your account has 2 keys. If you lose both, you lose your account.",
     /** With a backup passkey: either passkey opens the account. */
     lead: signupBackup.accountReady.lead,
     passkey: signupBackup.accountReady.signup,
