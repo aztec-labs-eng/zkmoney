@@ -1,5 +1,8 @@
-import { useRef, useState } from "react"
-import { afterEcho, afterReply, type Sent } from "../logic/echo/echo"
+import { useState } from "react"
+import { echoState, replyEcho, syncEcho, typeEcho, type Sent } from "../logic/echo/echo"
+
+const repliedOk = (reply: unknown): boolean =>
+  !(typeof reply === "object" && reply !== null && "ok" in reply && reply.ok === false)
 
 /**
  * A text field whose text the engine holds: it shows what was typed at once, sends each change,
@@ -12,24 +15,18 @@ export function useEchoed(
   send: (text: string) => Promise<unknown>,
   sent: (text: string) => string = (text) => text,
 ): [string, (text: string) => void] {
-  const [typed, setTyped] = useState(value)
-  const [seen, setSeen] = useState(value)
-  const unseen = useRef<readonly Sent[]>([])
-  if (value !== seen) {
-    setSeen(value)
-    const next = afterEcho(unseen.current, value)
-    unseen.current = next.sent
-    if (next.adopt) setTyped(value)
-  }
+  const [state, setState] = useState(() => echoState(value))
+  const current = syncEcho(state, value)
+  if (current !== state) setState(current)
   return [
-    typed,
+    current.typed,
     (text) => {
-      setTyped(text)
-      const one = { text: sent(text) }
-      unseen.current = [...unseen.current, one]
-      void send(one.text).then(() => {
-        unseen.current = afterReply(unseen.current, one)
-      })
+      const one: Sent = { text: sent(text) }
+      setState((prev) => typeEcho(syncEcho(prev, value), text, one))
+      void send(one.text).then(
+        (reply) => setState((prev) => replyEcho(prev, one, repliedOk(reply))),
+        () => setState((prev) => replyEcho(prev, one, false)),
+      )
     },
   ]
 }

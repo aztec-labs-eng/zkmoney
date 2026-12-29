@@ -1,7 +1,17 @@
-/** A text a field sent to the engine, which has not acknowledged it yet. */
+/** A text a field sent to the engine, which has not finished echoing back yet. */
 export interface Sent {
   text: string
+  replied?: boolean
 }
+
+/** The local text, the last text read from the engine, and the edits still in flight. */
+export interface EchoState {
+  typed: string
+  seen: string
+  sent: readonly Sent[]
+}
+
+export const echoState = (value: string): EchoState => ({ typed: value, seen: value, sent: [] })
 
 /**
  * What a field does with `value`, the engine's copy of its text, given what it sent and has not
@@ -13,12 +23,48 @@ export function afterEcho(
   value: string,
 ): { sent: readonly Sent[]; adopt: boolean } {
   const at = sent.findIndex(({ text }) => text === value)
-  return at < 0 ? { sent: [], adopt: true } : { sent: sent.slice(at + 1), adopt: false }
+  if (at < 0) return { sent: [], adopt: true }
+  const left = sent.slice(at + 1)
+  return { sent: allSettledAt(left, value) ? [] : left, adopt: false }
+}
+
+/** Whether every sent edit has been replied to and the final one already matches `seen`. */
+const allSettledAt = (sent: readonly Sent[], seen: string) =>
+  sent.length > 0 && sent.every((item) => item.replied) && sent[sent.length - 1]!.text === seen
+
+/** Pure transition when the user types `text` (which sends `sentText` to the engine). */
+export function typeEcho(state: EchoState, text: string, one: Sent): EchoState {
+  return { typed: text, seen: state.seen, sent: [...state.sent, one] }
+}
+
+/** Pure transition when the engine's `value` prop changes. Idempotent across repeated renders. */
+export function syncEcho(state: EchoState, value: string): EchoState {
+  if (value === state.seen) return state
+  const next = afterEcho(state.sent, value)
+  return next.adopt
+    ? { typed: value, seen: value, sent: [] }
+    : { typed: state.typed, seen: value, sent: next.sent }
 }
 
 /**
- * What is still to come back once the engine replied to `one`. Its echo reaches the app before the
- * reply, or never when the engine's text did not change, so a later value is not that echo.
+ * Pure transition once `send(one.text)` settles.
+ *
+ * A successful reply marks `one` replied rather than dropping it while later edits are still in
+ * flight, so a reply that beats an async `onStores` render cannot cause the delayed echo to clobber
+ * newer typing. Once every sent edit has replied and the final one matches `seen` (e.g., typed and
+ * cleared before any echo), the queue clears so a later Fill in with the same text is adopted.
+ * A failed reply (`ok === false`) drops `one` and resyncs `typed` to `seen` when no newer edit sits
+ * behind it.
  */
-export const afterReply = (sent: readonly Sent[], one: Sent): readonly Sent[] =>
-  sent.slice(sent.indexOf(one) + 1)
+export function replyEcho(state: EchoState, one: Sent, ok = true): EchoState {
+  const at = state.sent.indexOf(one)
+  if (at < 0) return state
+  if (!ok) {
+    const left = state.sent.slice(at + 1)
+    return left.length === 0
+      ? { typed: state.seen, seen: state.seen, sent: [] }
+      : { ...state, sent: left }
+  }
+  const next = state.sent.map((item, i) => (i === at ? { ...item, replied: true } : item))
+  return { ...state, sent: allSettledAt(next, state.seen) ? [] : next }
+}

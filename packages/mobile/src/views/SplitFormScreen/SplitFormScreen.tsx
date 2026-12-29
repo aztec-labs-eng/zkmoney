@@ -18,6 +18,7 @@ import {
   ScreenHeader,
   Text,
   TextButton,
+  opacity,
   radius,
   size,
   space,
@@ -54,6 +55,40 @@ interface Props {
   onWay(id?: number): void
 }
 
+/** Purely reconciles stable row keys with `count`, splicing out indices queued by Remove in custom mode. */
+function syncPlaceKeys(
+  state: {
+    ids: readonly number[]
+    next: number
+    pendingRemoves: readonly { index: number }[]
+  },
+  count: number,
+  custom: boolean,
+) {
+  if (!custom) {
+    if (count === state.ids.length && state.pendingRemoves.length === 0) return state
+    const ids = [...state.ids]
+    let next = state.next
+    while (ids.length < count) ids.push(next++)
+    if (ids.length > count) ids.length = count
+    return { ids, next, pendingRemoves: [] }
+  }
+  if (count === state.ids.length) return state
+  const ids = [...state.ids]
+  let next = state.next
+  if (count > ids.length) {
+    while (ids.length < count) ids.push(next++)
+    return { ids, next, pendingRemoves: [] }
+  }
+  const pendingRemoves = [...state.pendingRemoves]
+  while (ids.length > count) {
+    const removed = pendingRemoves.shift()?.index
+    const at = removed !== undefined && removed < ids.length ? removed : ids.length - 1
+    ids.splice(at, 1)
+  }
+  return { ids, next, pendingRemoves }
+}
+
 /**
  * Split a bill, as the web's form: the bill and who pays what, then how they can pay. Create link
  * saves the split and opens its page. The page holds the form, and the screen draws it.
@@ -75,6 +110,33 @@ export function SplitFormScreen({ engine, account, total, note, onBack, onCreate
   })
   const act: Act = (action) => engine.request("splitFormAction", action)
 
+  // Stable row keys across place renames and mid-list removals, so removing row 0 never reuses
+  // its `useEchoed` inputs for row 1.
+  const [placeKeys, setPlaceKeys] = useState<{
+    ids: readonly number[]
+    next: number
+    pendingRemoves: readonly { index: number }[]
+  }>({ ids: [], next: 0, pendingRemoves: [] })
+  const custom = !!form?.custom
+  const syncedKeys = syncPlaceKeys(placeKeys, form?.places.length ?? 0, custom)
+  if (syncedKeys !== placeKeys) setPlaceKeys(syncedKeys)
+  const removePlace = (index: number) => {
+    if (!custom) {
+      void act({ action: "remove", place: index })
+      return
+    }
+    const token = { index }
+    setPlaceKeys((prev) => ({ ...prev, pendingRemoves: [...prev.pendingRemoves, token] }))
+    void engine.request("splitFormAction", { action: "remove", place: index }).then((reply) => {
+      if (!reply.ok) {
+        setPlaceKeys((prev) => ({
+          ...prev,
+          pendingRemoves: prev.pendingRemoves.filter((item) => item !== token),
+        }))
+      }
+    })
+  }
+
   if (!form)
     return (
       <>
@@ -94,7 +156,9 @@ export function SplitFormScreen({ engine, account, total, note, onBack, onCreate
         form={form}
         engine={engine}
         failed={failed}
-        onBack={() => act({ action: "back" })}
+        onBack={() => {
+          if (!form.creating) void act({ action: "back" })
+        }}
         onWay={onWay}
         onShow={(id, on) => act({ action: "way", id, on })}
         onCreate={() => act({ action: "create" })}
@@ -105,9 +169,23 @@ export function SplitFormScreen({ engine, account, total, note, onBack, onCreate
       <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
       <Bill form={form} act={act} />
       {form.custom ? (
-        <Custom form={form} engine={engine} account={account} act={act} />
+        <Custom
+          form={form}
+          engine={engine}
+          account={account}
+          placeKeys={syncedKeys.ids}
+          onRemove={removePlace}
+          act={act}
+        />
       ) : (
-        <Even form={form} engine={engine} account={account} act={act} />
+        <Even
+          form={form}
+          engine={engine}
+          account={account}
+          placeKeys={syncedKeys.ids}
+          onRemove={removePlace}
+          act={act}
+        />
       )}
       <View style={styles.foot}>
         {failed}
@@ -175,10 +253,17 @@ interface ListProps {
   act: Act
 }
 
+interface PlacesListProps extends ListProps {
+  placeKeys: readonly number[]
+  onRemove(index: number): void
+}
+
 /** An even split: how many people, what each pays, and who they are. */
-function Even({ form, engine, account, act }: ListProps) {
+function Even({ form, engine, account, placeKeys, onRemove, act }: PlacesListProps) {
   const { color } = usePalette()
   const { figures } = form
+  const last = form.places[form.places.length - 1]
+  const canFewer = form.places.length > 1 && !!last && "open" in last.payer
   return (
     <>
       <View style={styles.section}>
@@ -201,7 +286,7 @@ function Even({ form, engine, account, act }: ListProps) {
             size={size.sheetButton}
             iconSize={16}
             tone="control"
-            disabled={form.places.length < 2}
+            disabled={!canFewer}
             onPress={() => act({ action: "fewer" })}
           />
           <RoundButton
@@ -214,21 +299,28 @@ function Even({ form, engine, account, act }: ListProps) {
             onPress={() => act({ action: "more" })}
           />
         </View>
-        <Text variant="fine" tone="secondary">
-          {figures.each !== undefined &&
-            figures.back !== undefined &&
-            fillNodes(copy.eachPays, {
+        {figures.each !== undefined && figures.back !== undefined && (
+          <Text variant="fine" tone="secondary">
+            {fillNodes(copy.eachPays, {
               each: figure(figures.each),
               back: figure(figures.back, true),
             })}
-        </Text>
+          </Text>
+        )}
       </View>
       <View style={styles.section}>
         <Label>{copy.whoPays}</Label>
         <View style={styles.rows}>
           {form.places.map((place, i) =>
             "open" in place.payer ? null : (
-              <Payer key={i} form={form} place={place} index={i} act={act} />
+              <Payer
+                key={placeKeys[i] ?? i}
+                form={form}
+                place={place}
+                index={i}
+                onRemove={() => onRemove(i)}
+                act={act}
+              />
             ),
           )}
           <AddRow form={form} engine={engine} account={account} act={act} />
@@ -242,7 +334,8 @@ function Even({ form, engine, account, act }: ListProps) {
 }
 
 /** Custom amounts: the requester's own part, each payer's, and what is left to assign. */
-function Custom({ form, engine, account, act }: ListProps) {
+function Custom({ form, engine, account, placeKeys, onRemove, act }: PlacesListProps) {
+  const { color } = usePalette()
   const { figures } = form
   const me = form.myName || form.ownTag || copy.you
   return (
@@ -252,7 +345,8 @@ function Custom({ form, engine, account, act }: ListProps) {
         <TextButton label={copy.splitEvenly} tone="link" onPress={() => act({ action: "even" })} />
       </View>
       <View style={styles.rows}>
-        <ListRow leading={<Avatar name={me} size={size.pickMark} />}>
+        <View style={[styles.customRow, { backgroundColor: color.tile }]}>
+          <Avatar name={me} size={size.pickMark} />
           <View style={styles.grow}>
             <NameInput
               value={form.myName}
@@ -261,7 +355,7 @@ function Custom({ form, engine, account, act }: ListProps) {
               maxBytes={form.nameMax}
               onChange={(name) => act({ action: "myName", name })}
             />
-            <Text variant="caption" tone="secondary">
+            <Text variant="caption" tone="secondary" numberOfLines={1}>
               {copy.yourShare}
             </Text>
           </View>
@@ -272,11 +366,17 @@ function Custom({ form, engine, account, act }: ListProps) {
           />
           {/* Where a payer's Remove sits, so every amount lines up. */}
           <View style={styles.remove} />
-        </ListRow>
+        </View>
         <FillIn form={form} at="mine" act={act} />
         {form.places.map((place, i) => (
-          // By place, so a name typed in place keeps its field as the form takes each key.
-          <Payer key={i} form={form} place={place} index={i} act={act} />
+          <Payer
+            key={placeKeys[i] ?? i}
+            form={form}
+            place={place}
+            index={i}
+            onRemove={() => onRemove(i)}
+            act={act}
+          />
         ))}
         <AddRow form={form} engine={engine} account={account} act={act} />
       </View>
@@ -316,13 +416,16 @@ function Payer({
   form,
   place,
   index,
+  onRemove,
   act,
 }: {
   form: EngineSplitForm
   place: SplitFormPlace
   index: number
+  onRemove(): void
   act: Act
 }) {
+  const { color } = usePalette()
   const { payer, title } = place
   const line =
     "tag" in payer
@@ -330,50 +433,58 @@ function Payer({
       : "name" in payer
       ? copy.nameOnly
       : copy.openPlaceNote
-  return (
+  const leading =
+    "open" in payer ? (
+      <Disc icon="link" tone="control" size={size.pickMark} />
+    ) : (
+      <Avatar name={title} size={size.pickMark} />
+    )
+  const body = (
     <>
-      <ListRow
-        leading={
-          "open" in payer ? (
-            <Disc icon="link" tone="control" size={size.pickMark} />
-          ) : (
-            <Avatar name={title} size={size.pickMark} />
-          )
-        }
-      >
-        <View style={styles.grow}>
-          {"tag" in payer || !form.custom ? (
-            <Text variant="label" numberOfLines={1}>
-              {title}
-            </Text>
-          ) : (
-            <NameInput
-              value={"name" in payer ? payer.name : ""}
-              placeholder={copy.openPlace}
-              label={fill(copy.nameFor, { name: title })}
-              maxBytes={form.nameMax}
-              onChange={(name) => act({ action: "rename", place: index, name })}
-            />
-          )}
-          <Text variant="caption" tone="secondary" numberOfLines={1}>
-            {line}
+      <View style={styles.grow}>
+        {"tag" in payer || !form.custom ? (
+          <Text variant="label" numberOfLines={1}>
+            {title}
           </Text>
-        </View>
-        {form.custom && (
-          <Amount
-            value={place.amount}
-            label={fill(copy.amountFor, { name: title })}
-            onChange={(value) => act({ action: "amount", place: index, value })}
+        ) : (
+          <NameInput
+            value={"name" in payer ? payer.name : ""}
+            placeholder={copy.openPlace}
+            label={fill(copy.nameFor, { name: title })}
+            maxBytes={form.nameMax}
+            onChange={(name) => act({ action: "rename", place: index, name })}
           />
         )}
-        <RoundButton
-          icon="close"
-          label={fill(copy.remove, { name: title })}
-          size={size.sheetButton}
-          iconSize={16}
-          onPress={() => act({ action: "remove", place: index })}
+        <Text variant="caption" tone="secondary" numberOfLines={1}>
+          {line}
+        </Text>
+      </View>
+      {form.custom && (
+        <Amount
+          value={place.amount}
+          label={fill(copy.amountFor, { name: title })}
+          onChange={(value) => act({ action: "amount", place: index, value })}
         />
-      </ListRow>
+      )}
+      <RoundButton
+        icon="close"
+        label={fill(copy.remove, { name: title })}
+        size={size.sheetButton}
+        iconSize={16}
+        onPress={onRemove}
+      />
+    </>
+  )
+  return (
+    <>
+      {form.custom ? (
+        <View style={[styles.customRow, { backgroundColor: color.tile }]}>
+          {leading}
+          {body}
+        </View>
+      ) : (
+        <ListRow leading={leading}>{body}</ListRow>
+      )}
       <FillIn form={form} at={index} act={act} />
     </>
   )
@@ -410,7 +521,11 @@ function AddRow({ form, engine, account, act }: ListProps) {
     if (reply.ok && reply.value) setTyped((now) => (now === was ? "" : now))
   }
   const suggestion = (tag: string, title: string) => (
-    <ListRow key={tag} leading={<Avatar name={title} size={size.pickMark} />}>
+    <ListRow
+      key={tag}
+      leading={<Avatar name={title} size={size.pickMark} />}
+      {...(!checking && { onPress: () => void add(`@${tag}`) })}
+    >
       <View style={styles.grow}>
         <Text variant="label" numberOfLines={1}>
           {title}
@@ -419,34 +534,41 @@ function AddRow({ form, engine, account, act }: ListProps) {
           {fill(copy.tag, { tag })}
         </Text>
       </View>
-      <TextButton label={copy.add} disabled={checking} onPress={() => void add(`@${tag}`)} />
+      <TextButton
+        label={copy.add}
+        accessibilityLabel={`${copy.add} ${title}`}
+        disabled={checking}
+        onPress={() => void add(`@${tag}`)}
+      />
     </ListRow>
   )
   return (
     <>
-      <ListRow dashed leading={<Disc icon="plus" tone="control" size={size.pickMark} />}>
-        <TextInput
-          value={typed}
-          editable={!full}
-          onChangeText={(text) => {
-            setTyped(text)
-            // Typing clears a refusal.
-            if (form.refusal) act({ action: "typing" })
-          }}
-          onSubmitEditing={() => void add(typed)}
-          placeholder={copy.addPlaceholder}
-          accessibilityLabel={copy.addPlaceholder}
-          autoCapitalize="none"
-          autoCorrect={false}
-          returnKeyType="done"
-          placeholderTextColor={color.textSecondary}
-          selectionColor={color.fieldFocus}
-          style={[styles.input, { color: color.textPrimary }]}
-        />
-        {typed.trim() && !full ? (
-          <TextButton label={copy.add} disabled={checking} onPress={() => void add(typed)} />
-        ) : null}
-      </ListRow>
+      <View style={full ? styles.off : undefined}>
+        <ListRow dashed leading={<Disc icon="plus" tone="control" size={size.pickMark} />}>
+          <TextInput
+            value={full ? "" : typed}
+            editable={!full}
+            onChangeText={(text) => {
+              setTyped(text)
+              // Typing clears a refusal.
+              if (form.refusal) act({ action: "typing" })
+            }}
+            onSubmitEditing={() => void add(typed)}
+            placeholder={copy.addPlaceholder}
+            accessibilityLabel={copy.addPlaceholder}
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="done"
+            placeholderTextColor={color.textSecondary}
+            selectionColor={color.fieldFocus}
+            style={[styles.input, { color: color.textPrimary }]}
+          />
+          {typed.trim() && !full ? (
+            <TextButton label={copy.add} disabled={checking} onPress={() => void add(typed)} />
+          ) : null}
+        </ListRow>
+      </View>
       {suggestions.length > 0 && <GroupLabel>{copy.yourContacts}</GroupLabel>}
       {suggestions.map((c) => suggestion(c.tag, rowWords(c).title))}
       {hint?.kind === "found" && suggestion(hint.tag, `@${hint.tag}`)}
@@ -496,82 +618,90 @@ function Ways({
 }) {
   const store = engine.store("payWays")
   const ways = useSyncExternalStore(store.subscribe, store.get)
+  const creating = form.creating
   return (
     <>
       <ScreenHeader title={copy.howTheyPay} backLabel={copy.back} onBack={onBack} />
-      <View style={styles.section}>
-        <GroupLabel>{waysCopy.alwaysOn}</GroupLabel>
-        <View style={styles.rows}>
-          <ListRow
-            leading={<BrandTile size={size.optionMark} />}
-            title={waysCopy.zkMoney}
-            subtitle={waysCopy.private}
-          />
-          <ListRow
-            leading={<Disc icon="wallet" shape="tile" size={size.optionMark} />}
-            title={waysCopy.anyWallet}
-            subtitle={waysCopy.anyWalletNote}
-          />
-        </View>
-      </View>
-      <View style={styles.section}>
-        <GroupLabel>{waysCopy.otherWays}</GroupLabel>
-        <View style={styles.rows}>
-          {ways?.ways.map((way) => (
+      <View
+        style={styles.waysBody}
+        pointerEvents={creating ? "none" : "auto"}
+        accessibilityElementsHidden={creating}
+        importantForAccessibility={creating ? "no-hide-descendants" : "auto"}
+      >
+        <View style={styles.section}>
+          <GroupLabel>{waysCopy.alwaysOn}</GroupLabel>
+          <View style={styles.rows}>
             <ListRow
-              key={way.id}
-              leading={
-                <Disc
-                  {...(way.kind === "bank" ? { icon: "bank" } : { letter: way.name.slice(0, 1) })}
-                  shape="tile"
-                  size={size.optionMark}
-                />
-              }
-              accessibilityLabel={fill(waysCopy.showWay, { name: way.title })}
-              toggle={{ on: form.ways.includes(way.id), onChange: (on) => onShow(way.id, on) }}
-            >
-              <View style={styles.grow}>
-                <Text variant="label" numberOfLines={1}>
-                  {way.title}
-                </Text>
-                <Text variant="caption" tone="secondary" numberOfLines={1}>
-                  {way.detail}
-                </Text>
-              </View>
-              {way.draft && (
-                <TextButton
-                  label={waysCopy.edit}
-                  accessibilityLabel={fill(waysCopy.editWay, { name: way.title })}
-                  onPress={() => onWay(way.id)}
-                />
-              )}
-            </ListRow>
-          ))}
-          {ways?.full ? (
-            <Text variant="caption" tone="secondary">
-              {waysCopy.full}
-            </Text>
-          ) : (
-            <ListRow
-              dashed
-              leading={<Disc icon="plus" shape="tile" size={size.optionMark} />}
-              title={waysCopy.addWay}
-              onPress={() => onWay()}
+              leading={<BrandTile size={size.optionMark} />}
+              title={waysCopy.zkMoney}
+              subtitle={waysCopy.private}
             />
+            <ListRow
+              leading={<Disc icon="wallet" shape="tile" size={size.optionMark} />}
+              title={waysCopy.anyWallet}
+              subtitle={waysCopy.anyWalletNote}
+            />
+          </View>
+        </View>
+        <View style={styles.section}>
+          <GroupLabel>{waysCopy.otherWays}</GroupLabel>
+          <View style={styles.rows}>
+            {ways?.ways.map((way) => (
+              <ListRow
+                key={way.id}
+                leading={
+                  <Disc
+                    {...(way.kind === "bank" ? { icon: "bank" } : { letter: way.name.slice(0, 1) })}
+                    shape="tile"
+                    size={size.optionMark}
+                  />
+                }
+                accessibilityLabel={fill(waysCopy.showWay, { name: way.title })}
+                toggle={{ on: form.ways.includes(way.id), onChange: (on) => onShow(way.id, on) }}
+              >
+                <View style={styles.grow}>
+                  <Text variant="label" numberOfLines={1}>
+                    {way.title}
+                  </Text>
+                  <Text variant="caption" tone="secondary" numberOfLines={1}>
+                    {way.detail}
+                  </Text>
+                </View>
+                {way.draft && (
+                  <TextButton
+                    label={waysCopy.edit}
+                    accessibilityLabel={fill(waysCopy.editWay, { name: way.title })}
+                    onPress={() => onWay(way.id)}
+                  />
+                )}
+              </ListRow>
+            ))}
+            {ways?.full ? (
+              <Text variant="caption" tone="secondary">
+                {waysCopy.full}
+              </Text>
+            ) : (
+              <ListRow
+                dashed
+                leading={<Disc icon="plus" shape="tile" size={size.optionMark} />}
+                title={waysCopy.addWay}
+                onPress={() => onWay()}
+              />
+            )}
+          </View>
+          <Text variant="caption" tone="secondary">
+            {waysCopy.note}
+          </Text>
+          {ways?.publishing && (
+            <Text variant="caption" tone="secondary">
+              {own.publishing}
+            </Text>
           )}
         </View>
-        <Text variant="caption" tone="secondary">
-          {waysCopy.note}
-        </Text>
-        {ways?.publishing && (
-          <Text variant="caption" tone="secondary">
-            {own.publishing}
-          </Text>
-        )}
       </View>
       <View style={styles.foot}>
         {failed}
-        <Button title={copy.createLink} busy={form.creating} onPress={onCreate} />
+        <Button title={copy.createLink} busy={creating} onPress={onCreate} />
       </View>
     </>
   )
@@ -638,7 +768,7 @@ function NameInput({
       autoCorrect={false}
       spellCheck={false}
       returnKeyType="done"
-      placeholderTextColor={color.textPrimary}
+      placeholderTextColor={color.textSecondary}
       selectionColor={color.fieldFocus}
       style={[styles.name, { color: color.textPrimary }]}
     />
@@ -655,9 +785,11 @@ function Label({ children, grow }: { children: string; grow?: boolean }) {
 
 const styles = StyleSheet.create({
   wait: { alignItems: "center", paddingVertical: space[40] },
+  waysBody: { gap: space[24] },
   section: { gap: space[8] },
   rows: { gap: space[8] },
-  grow: { flex: 1 },
+  off: { opacity: opacity.off },
+  grow: { flex: 1, minWidth: 0 },
   stepper: {
     minHeight: size.field,
     flexDirection: "row",
@@ -666,11 +798,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: space[12],
     borderRadius: radius[12],
   },
+  customRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space[8],
+    paddingVertical: space[12],
+    paddingHorizontal: space[12],
+    borderRadius: radius[12],
+  },
   summary: { flexDirection: "row", alignItems: "center", gap: space[12] },
   fill: { alignItems: "flex-end" },
   amount: {
-    width: 104,
-    minHeight: size.pickMark + space[4],
+    width: size.splitAmountBox,
+    minHeight: size.inlineInput,
     flexDirection: "row",
     alignItems: "center",
     gap: space[4],
@@ -678,11 +818,17 @@ const styles = StyleSheet.create({
     borderRadius: radius[8],
   },
   remove: { width: size.sheetButton },
-  input: { flex: 1, fontFamily: typeStyles.input.fontFamily, fontSize: typeStyles.input.fontSize },
+  input: {
+    flex: 1,
+    paddingVertical: space[4],
+    fontFamily: typeStyles.input.fontFamily,
+    fontSize: typeStyles.input.fontSize,
+  },
   name: {
     fontFamily: typeStyles.label.fontFamily,
     fontSize: typeStyles.label.fontSize,
-    padding: 0,
+    paddingVertical: space[4],
+    paddingHorizontal: 0,
   },
   // The buttons sit at the foot of the page, as Request link's do.
   foot: { flexGrow: 1, justifyContent: "flex-end", gap: space[12] },
