@@ -10,6 +10,10 @@ import {
   PortalCapacityUnsupportedError,
   readPortalCapacity,
 } from "../../../src/oxide/portal/portalCapacity.js"
+import { TX_AMOUNT_CAP } from "../../utils/constants.js"
+
+/** Odd in base units, so a read that passes through a `Number` changes it. */
+const CAP = TX_AMOUNT_CAP + 1n
 
 const portal = `0x${"11".repeat(20)}` as const
 const token = `0x${"22".repeat(20)}` as const
@@ -20,7 +24,7 @@ function client(overrides: Record<string, unknown> = {}) {
     UNDERLYING: token.toUpperCase().replace("0X", "0x"),
     RATE: 7n,
     GLOBAL_LIMIT: 500_000n * 10n ** 18n,
-    TX_AMOUNT_CAP: 5_166n * 10n ** 18n,
+    TX_AMOUNT_CAP: CAP,
     getCurrentAvailable: 123n,
     decimals: 6,
     ...overrides,
@@ -61,7 +65,7 @@ describe("readPortalCapacity", () => {
       blockTimestamp: 1_700_000_000n,
       rateAtomicPerSecond: 7n,
       globalLimitAtomic: 500_000n * 10n ** 18n,
-      txAmountCapAtomic: 5_166n * 10n ** 18n,
+      txAmountCapAtomic: CAP,
       availableAtomic: 123n,
     })
   })

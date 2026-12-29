@@ -54,12 +54,11 @@ import {
 
 import { generateTestAttestation, type TestAttestationFixture } from "./gen_test_attestation.js"
 import { deployTestCertManager } from "./deploy_test_cert_manager.js"
+import { TX_AMOUNT_CAP } from "../constants.js"
 
 const ONE_ETH = 10n ** 18n
 const CAPS_RATE = ONE_ETH
 const CAPS_GLOBAL_LIMIT = 500_000n * ONE_ETH
-/** Each harness portal's default `TX_AMOUNT_CAP()`, and its token's `maxNoteAmount`. */
-export const HARNESS_TX_AMOUNT_CAP = 5166n * ONE_ETH
 /** The sweep tips the table charges deposit and registration SIPAs — oxide's own defaults, so a
  *  harness sweep costs what a deployed one does. */
 export const HARNESS_DEPOSIT_FEE = DEPOSIT_SWEEP_FEE
@@ -135,7 +134,7 @@ export type RegistrationDeployOpts = {
 export type PortalCapsOpts = {
   rate: bigint
   globalLimit: bigint
-  /** Default {@link HARNESS_TX_AMOUNT_CAP}. */
+  /** Also the token's `maxNoteAmount`. Default {@link TX_AMOUNT_CAP}. */
   txAmountCap?: bigint
 }
 
@@ -345,7 +344,7 @@ export async function deploySandboxOxidePortalStack(
   })
   const portalArgs = {
     underlying: EthAddress.fromString(testToken),
-    txAmountCap: options.caps?.txAmountCap ?? HARNESS_TX_AMOUNT_CAP,
+    txAmountCap: options.caps?.txAmountCap ?? TX_AMOUNT_CAP,
     rate: options.caps?.rate ?? CAPS_RATE,
     globalLimit: options.caps?.globalLimit ?? CAPS_GLOBAL_LIMIT,
   }

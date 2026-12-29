@@ -28,6 +28,7 @@ import {
 import { sandboxConfig } from "../../support/seedBootConfig"
 import { testQuery } from "../../support/query"
 import { testPlatform } from "../../support/page"
+import { TX_AMOUNT_CAP } from "../../../../sdk/test/utils/constants"
 const pace = createPace()
 
 const TOKEN = `0x${"ee".repeat(20)}` as Address
@@ -37,7 +38,6 @@ const order: string[] = []
 /** Each wallet write: the contract called and its arguments. */
 const writes: { address: string; args: unknown[] }[] = []
 const bridge = { active: false, submit: vi.fn() }
-const TX_AMOUNT_CAP = 5166n * 10n ** 18n
 const USDC = `0x${"a0".repeat(20)}` as Address
 const USDT = `0x${"da".repeat(20)}` as Address
 // The DAI row, with the USDC and USDT its SIPA swaps into DAI.
