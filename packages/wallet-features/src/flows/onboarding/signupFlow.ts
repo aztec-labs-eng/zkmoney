@@ -1,7 +1,6 @@
 /** The signup screen's flow: its state, its commands, and the record exits it reacts to. */
 import type { Hex } from "viem"
 import {
-  beginTicketSignupAccount,
   type Claims,
   boundToTicketSignup,
   broadcastJob,
@@ -11,10 +10,8 @@ import {
   type ChosenTag,
   clearClaimStash,
   clockPasses,
-  clearTicketSignup,
   closeRegistration,
   collectOnboardingKeys,
-  completeTicketSignupAccount,
   currentRegistration as latestOpenRegistration,
   drawTag,
   isTicketSignup,
@@ -22,8 +19,6 @@ import {
   latestRegistration,
   loadedRegistrations,
   loadRegistrationTerms,
-  loadTicketSignupAccount,
-  loadTicketSignupAttempt,
   type MadePasskey,
   makePasskey,
   memoryStore,
@@ -41,10 +36,8 @@ import {
   type ReadonlyStore,
   RECEIVE_TO_ACCOUNT,
   type RegistrationRoute,
-  restartTicketSignupAccount,
   routeGrantIsCurrent,
   saveMadeAccount,
-  saveTicketSignupAccount,
   selectPendingExit,
   type Session,
   type SignupAuth,
@@ -76,7 +69,7 @@ import {
   type AdmissionRules,
 } from "../../registration/admission"
 import { pastUserPickFree } from "../../registration/pastUser"
-import { wireTermsFundTicket, type AskRules } from "../../registration/registrationAsk"
+import type { AskRules } from "../../registration/registrationAsk"
 import copy from "../../onboarding/OnboardingScreen/OnboardingScreen.copy"
 import { isGateCancelled, type CeremonyGate } from "../identity/ceremonyGate"
 import { reusePasskeyAccount, type SignInDeps } from "../identity/passkeyAccount"
@@ -93,7 +86,7 @@ import {
   viewLink,
   type SponsoredPaylinkDeps,
 } from "../paylink/sponsoredPaylink"
-import { linkDeposit, type LinkDeposit } from "../../paylink/linkDeposit"
+import type { LinkDeposit } from "../../paylink/linkDeposit"
 import { VOUCHER_ANSWER_MS } from "../../paylink/linkVoucher"
 import {
   commitTicketSpeed as commitSpeed,
@@ -102,6 +95,15 @@ import {
   ticketSignupRegistration,
   ticketSignupRoute,
 } from "../paylink/ticketContinuation"
+import {
+  beginTicketAccount,
+  boundTicketAccount,
+  restartTicketAccount,
+  retagTicketAccount,
+  settleTicketClaim,
+  ticketAccountFor,
+  ticketSignupAttempt,
+} from "../paylink/ticketSignup"
 import { rememberReissuedClaim } from "../registration/receivedClaims"
 import { abandonPendingRegistration } from "../registration/abandonRegistration"
 import { labelSessionPasskey } from "../registration/chooseOwnName"
@@ -424,9 +426,7 @@ export function openSignupFlow<P extends CreateTypes>(
   /** A paylink signup's route, off its marker as the claim reads it: a refusal can reprice it. */
   const ticketRoute = () => ticketSignupRoute(peekTicketSignup(platform.storage.tabStash))
   const readTicketAttempt = () =>
-    ticketFragment
-      ? loadTicketSignupAttempt(session, config.rpId, linkIdentity(ticketFragment))
-      : null
+    ticketFragment ? ticketSignupAttempt(session, config.rpId, ticketFragment) : null
   const ticketAttempt = (() => {
     try {
       return readTicketAttempt()
@@ -855,11 +855,8 @@ export function openSignupFlow<P extends CreateTypes>(
   /** Every ticket claim retry must use its durable account binding and loaded account stores. */
   const resumeTicketWithKeys = async (keys: OnboardingKeys, before = session) => {
     if (!fromPaylink || !ticketFragment) return false
-    const ticketId = linkIdentity(ticketFragment)
-    const binding = loadTicketSignupAccount(session, config.rpId, ticketId)
     const address = keys.account.getAddress().toString()
-    if (!binding || binding.l2Address.toLowerCase() !== address.toLowerCase())
-      throw new WalletError("onboarding.signupUnsaved")
+    const binding = ticketAccountFor(session, config.rpId, ticketFragment, address)
     dispatch({ type: "ticketAttempt", attempt: binding })
     if (platform.session.reloadIfSessionSwitched(before, address)) {
       abandonOp()
@@ -875,8 +872,7 @@ export function openSignupFlow<P extends CreateTypes>(
       dispatch({ type: "to", step: "tag" })
       return true
     }
-    if (binding.tag !== handle)
-      await saveTicketSignupAccount(session, config.rpId, ticketId, { ...binding, tag: handle })
+    await retagTicketAccount(session, config.rpId, ticketFragment, binding, handle)
     return false
   }
 
@@ -1222,14 +1218,14 @@ export function openSignupFlow<P extends CreateTypes>(
     return acquireAndClaim(async (signal) => {
       const ticket = fromPaylink ? peekTicketSignup(platform.storage.tabStash) : null
       if (fromPaylink && !ticket) throw new WalletError("onboarding.linkMissing")
-      const ticketId = ticket ? linkIdentity(ticket.fragment) : undefined
+      const fragment = ticket?.fragment
       const adopt = async (address: string, hints: Parameters<typeof reusePasskeyAccount>[3]) => {
         const keys = await reuse(address, hints, signal)
         if (!signal.aborted) handOff(keys)
         return keys
       }
-      if (ticketId && !restarting) {
-        const prior = loadTicketSignupAccount(session, config.rpId, ticketId)
+      if (fragment && !restarting) {
+        const prior = boundTicketAccount(session, config.rpId, fragment)
         if (prior) {
           // A bound ticket signs in: the sheet's pick and its warning were for a creation.
           unheld = undefined
@@ -1301,17 +1297,13 @@ export function openSignupFlow<P extends CreateTypes>(
         if (route) attempt.noteSheet({ reach, choice })
         const tried: CreateAttempt<P> = { choice, route, reach, creation }
         attempted = tried
-        if (ticketId && restarting) {
-          await restartTicketSignupAccount(session, config.rpId, ticketId, restarting)
-          dispatch({ type: "ticketAttempt", attempt: null })
-        }
-        const begun = ticketId
-          ? await beginTicketSignupAccount(session, config.rpId, ticketId, handle)
+        const begun = fragment
+          ? await beginTicketAccount(session, config.rpId, fragment, handle, {
+              restarting,
+              onAttempt: (attempt) => dispatch({ type: "ticketAttempt", attempt }),
+            })
           : null
-        if (begun) {
-          dispatch({ type: "ticketAttempt", attempt: begun })
-          tried.ticketAttemptId = begun.attemptId
-        }
+        if (begun) tried.ticketAttemptId = begun.attempt.attemptId
         session.auth.useLaptopCreation(creation ?? platform.passkey.unprobed.creation, choice)
         // Counted when the creation is asked for: a held sheet or a refused ticket restart is none.
         if (fromPaylink) {
@@ -1333,18 +1325,7 @@ export function openSignupFlow<P extends CreateTypes>(
           status,
           {
             prod: config.network !== Network.SANDBOX,
-            ...(begun && ticketId
-              ? {
-                  onAccountCreated: (created: { credentialId: string; l2Address: string }) =>
-                    completeTicketSignupAccount(
-                      session,
-                      config.rpId,
-                      ticketId,
-                      begun.attemptId,
-                      created,
-                    ),
-                }
-              : {}),
+            ...(begun ? { onAccountCreated: begun.complete } : {}),
           },
         )
         session = front.signIn(session).handOff(session, built)
@@ -1423,14 +1404,8 @@ export function openSignupFlow<P extends CreateTypes>(
       replacing ? true : expectedEarned(),
       replacing?.refunded,
       replacing?.replaced,
-      replacing ? null : ticketMarker?.paid ? null : ticketMarker,
-      replacing
-        ? undefined
-        : ticketMarker
-        ? linkDeposit(ticketMarker)
-        : pastUserLink
-        ? await pastUserLinkDeposit(pastUserLink)
-        : undefined,
+      replacing ? null : ticketMarker,
+      pastUserLink ? await pastUserLinkDeposit(pastUserLink) : undefined,
       route,
     )
     // The link enters the tab once the registration names it: before that, the tab would read it
@@ -1453,17 +1428,7 @@ export function openSignupFlow<P extends CreateTypes>(
   const applyClaimOutcome = async (outcome: ClaimTagOutcome) => {
     dispatch({ type: "claimed", account: outcome.oxideAccount })
     if (outcome.kind === "custody") return enter(s().handle, true)
-    const ticket = fromPaylink ? peekTicketSignup(platform.storage.tabStash) : null
-    if (ticket?.paid) {
-      // A link that cannot cover the name's own price is claimed on Home as any other.
-      if (!outcome.depositLink) clearTicketSignup(platform.storage.tabStash)
-    } else if (ticket && !wireTermsFundTicket(outcome.claim.terms)) {
-      if (!outcome.ticketUnavailable) {
-        await abandonPendingRegistration(session)
-        throw new WalletError("registration.ticketRefused")
-      }
-      // Tickets paused: the signed price stands, and Home claims the link as any other.
-      clearTicketSignup(platform.storage.tabStash)
+    if (fromPaylink && (await settleTicketClaim(session, outcome))) {
       io.fire("paylink_ticket_paused")
       dispatch({ type: "note", note: { kind: "ticketPaused" } })
     }
@@ -1975,12 +1940,7 @@ export function openSignupFlow<P extends CreateTypes>(
   const restartTicketAttempt = async (attemptId: string): Promise<boolean> => {
     if (!ticketFragment) return true
     try {
-      await restartTicketSignupAccount(
-        session,
-        config.rpId,
-        linkIdentity(ticketFragment),
-        attemptId,
-      )
+      await restartTicketAccount(session, config.rpId, ticketFragment, attemptId)
       dispatch({ type: "ticketAttempt", attempt: null })
       return true
     } catch (err) {
