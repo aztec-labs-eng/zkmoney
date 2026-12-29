@@ -4,10 +4,8 @@
  * withdrawal itself and pays its DAI to `target`. Any account can submit it; the connected wallet pays the gas. The
  * signature carries a short deadline, since it is submitted at once.
  */
-import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { WithdrawArgs } from "@oxide/l1-contracts/oxide_portal.js"
 import { decodeFinalizationData } from "@oxide/oxide-lib/withdrawal_finalization_data.js"
-import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
 import { decodeStablecoinWithdrawalPayload } from "@obsidion/l1-contracts/stablecoin_withdrawal_executor.js"
 import {
@@ -22,7 +20,11 @@ import { escrowLeg, refundEscrow } from "../core/services/bridge/escrowLeg"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
 import { executorRecoveryNonce } from "../core/services/bridge/withdrawalPhases"
 import type { Withdrawals } from "../engine/withdrawals/withdrawals"
-import { SWAP_ESCROW_RECOVERY_DEADLINE_S, type SwapEscrowExitChannel } from "./swapEscrowRecovery"
+import {
+  opensRecoveryCommitment,
+  SWAP_ESCROW_RECOVERY_DEADLINE_S,
+  type SwapEscrowExitChannel,
+} from "./swapEscrowRecovery"
 
 export interface StablecoinPayoutRecoveryDeps {
   record: WithdrawalRecord
@@ -44,8 +46,7 @@ export interface StablecoinPayoutRecoveryDeps {
 /** Whether `recovery` opens the commitment `record` holds: its escrow's, else its stored release's. */
 export function opensRecordRecovery(record: WithdrawalRecord, recovery: SwapRecovery): boolean {
   const held = recordRecoveryCommitment(record)
-  const opens = deriveRecoveryCommitment(recovery.salt, EthAddress.fromString(recovery.account))
-  return held !== undefined && opens.toString().toLowerCase() === held.toLowerCase()
+  return held !== undefined && opensRecoveryCommitment(recovery, held)
 }
 
 function recordRecoveryCommitment(record: WithdrawalRecord): Hex | undefined {
@@ -115,8 +116,7 @@ async function recoverRelease(
 ): Promise<Hex> {
   const { record, recovery } = deps
   const release = await deps.release()
-  const opens = deriveRecoveryCommitment(recovery.salt, EthAddress.fromString(recovery.account))
-  if (opens.toString().toLowerCase() !== executor.recoveryCommitment(release).toLowerCase()) {
+  if (!opensRecoveryCommitment(recovery, executor.recoveryCommitment(release))) {
     throw new WalletError("withdraw.recoveryAccountMismatch", record.localId)
   }
   const call = await executor.call({

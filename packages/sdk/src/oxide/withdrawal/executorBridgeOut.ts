@@ -78,9 +78,7 @@ export interface ExecutorBridgeOutArgs extends Omit<ExecutorBridgeOutTerms, "ref
 export interface ExecutorBridgeOut {
   operation: WithdrawOperation
   payload: MultiStepPayload
-  /** Who Across refunds. */
-  refundTo: Address
-  /** The escrow at `refundTo`. */
+  /** The escrow Across refunds, at `bridgeRefundEscrowAddress`. */
   refundEscrow: BridgeRefundEscrow
 }
 
@@ -95,8 +93,11 @@ export function buildExecutorBridgeOut(
   if (BigInt(args.recovery.account) === 0n) {
     throw new Error("buildExecutorBridgeOut: the recovery account must be nonzero")
   }
-  const refund = bridgeOutRefund(deployment, args)
-  const route = compileExecutorBridgeOut(deployment, { ...args, refundTo: refund.refundTo })
+  const refundEscrow = bridgeOutRefund(deployment, args)
+  const route = compileExecutorBridgeOut(deployment, {
+    ...args,
+    refundTo: bridgeRefundEscrowAddress(refundEscrow),
+  })
   const { operation } = buildMultiStepWithdrawal({
     from: args.from,
     executor: EthAddress.fromString(deployment.executor.address),
@@ -116,25 +117,24 @@ export function buildExecutorBridgeOut(
       `the bridge-out's recovery data takes ${chunks} chunks, over ${MOVE_RECOVERY_CHUNKS}`,
     )
   }
-  return { operation, payload: decodeMultiStepPayload(operation.userPayload), ...refund }
+  return { operation, payload: decodeMultiStepPayload(operation.userPayload), refundEscrow }
 }
 
 /** Where Across refunds a bridge-out: the escrow its recovery account opens, so the deposit never names that account. */
 function bridgeOutRefund(
   { executor }: ExecutorRouteDeployment,
   { recovery }: Pick<ExecutorBridgeOutArgs, "recovery">,
-): Pick<ExecutorBridgeOut, "refundTo" | "refundEscrow"> {
+): BridgeRefundEscrow {
   if (!executor.recoveryEscrowFactory) {
     throw new WalletError("invariant", `${executor.id} has no recovery escrow factory`)
   }
-  const refundEscrow: BridgeRefundEscrow = {
+  return {
     factory: getAddress(executor.recoveryEscrowFactory),
     recoveryCommitment: deriveRecoveryCommitment(
       recovery.salt,
       EthAddress.fromString(recovery.account),
     ).toString() as Hex,
   }
-  return { refundTo: bridgeRefundEscrowAddress(refundEscrow), refundEscrow }
 }
 
 /** The address of `escrow`, computed without RPC. */

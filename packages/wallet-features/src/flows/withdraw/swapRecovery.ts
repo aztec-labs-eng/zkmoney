@@ -9,6 +9,7 @@
  * and the store write; this file supplies the browser collaborators: the L1 channel shared with the
  * deposit exits, the escrow reader, and the account, salt and passkey the recovery opens with.
  */
+import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { displayTokenSymbol } from "@obsidion/core/constants"
 import { isAddress, type Address, type Hex, type PublicClient } from "viem"
 import {
@@ -458,6 +459,16 @@ export async function walletRecoverer(
   }
 }
 
+/** A link cash-out's recovery owner and signer: the link's recovery key, salted from the link secret. */
+export function linkRecoverer(secret: Fr): Recoverer {
+  const key = derivePaylinkRecoveryKey(secret)
+  return {
+    account: key.address,
+    secret,
+    signAccount: (_account, digest) => key.signMessage({ message: { raw: digest } }),
+  }
+}
+
 /** A link cash-out's signer: the link's recovery key, or the recipient's wallet where the burn committed to it. */
 function linkRecoverySigner(
   record: WithdrawalRecord,
@@ -466,16 +477,11 @@ function linkRecoverySigner(
   nonce: Hex,
   opts: Pick<SwapExitOptions, "session" | "from">,
 ): Recoverer {
-  const { secret } = decodePaylinkInline(fragment)
-  const key = derivePaylinkRecoveryKey(secret)
-  if (!opensRecordRecovery(record, { account: key.address, salt: salt(secret, nonce) })) {
-    return destinationRecoverySigner(record, secret, opts)
-  }
-  return {
-    account: key.address,
-    secret,
-    signAccount: (_account, digest) => key.signMessage({ message: { raw: digest } }),
-  }
+  const link = linkRecoverer(decodePaylinkInline(fragment).secret)
+  const opens = { account: link.account, salt: salt(link.secret, nonce) }
+  return opensRecordRecovery(record, opens)
+    ? link
+    : destinationRecoverySigner(record, link.secret, opts)
 }
 
 /** The recipient's own wallet signs: a link cash-out whose burn committed its recovery to the recipient. */

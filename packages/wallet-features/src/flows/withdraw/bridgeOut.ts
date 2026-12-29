@@ -10,6 +10,7 @@ import {
 } from "@obsidion/front-core/headless"
 import {
   acrossBridgeRoute,
+  bridgeRefundEscrowAddress,
   stableConversionMinOut,
   buildExecutorBridgeOut,
   nextOperationId,
@@ -118,7 +119,7 @@ function executorBridgeLeg(
         nonce,
         relayerTip: relayerTip.toString(),
         executor: deployment.executor.address as Address,
-        refundTo: built.refundTo,
+        refundTo: bridgeRefundEscrowAddress(built.refundEscrow),
         refundEscrow: built.refundEscrow,
       },
     },

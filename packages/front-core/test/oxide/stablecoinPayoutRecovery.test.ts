@@ -6,11 +6,15 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { WithdrawArgs } from "@oxide/l1-contracts/oxide_portal.js"
 import { ZERO_K1_NOTE_SIGNATURE } from "@oxide/oxide-lib/types.js"
-import { encodeFinalizationData } from "@oxide/oxide-lib/withdrawal_finalization_data.js"
 import { MultiStepExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { encodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
-import { predictSwapEscrow, stablecoinUserPayload, swapRouteForOutput } from "@obsidion/sdk"
+import {
+  encodeFinalizationRequest,
+  predictSwapEscrow,
+  stablecoinUserPayload,
+  swapRouteForOutput,
+} from "@obsidion/sdk"
 import { bytesToHex, decodeFunctionData, getAddress, type Address, type Hex } from "viem"
 import { openDatabase } from "../../src/engine/store/database"
 import { memoryBackend } from "../../src/engine/store/memoryBackend"
@@ -224,14 +228,14 @@ describe("runExecutorWithdrawalRecovery", () => {
 describe("opensRecordRecovery", () => {
   /** A burn's finalization request, as its record keeps it. */
   const request = (userPayload: Buffer) =>
-    `0x${encodeFinalizationData({
+    encodeFinalizationRequest({
       executor: EthAddress.fromString(EXECUTOR),
       amount: 100n,
       proverTip: 3n,
       randomness: new Fr(7n),
       withdrawalSignature: ZERO_K1_NOTE_SIGNATURE,
       userPayload,
-    }).toString("hex")}` as Hex
+    })
   const executorSwap = {
     executor: EXECUTOR,
     nonce: payout.nonce,

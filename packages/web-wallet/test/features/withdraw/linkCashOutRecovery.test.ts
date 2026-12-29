@@ -1,8 +1,8 @@
 // @vitest-environment node
 // The link codec's byte checks need one realm, which jsdom splits.
 /**
- * A link cash-out's recovery: a stalled release through the `MultiStepExecutor`, and an Across refund
- * through its recovery escrow. The link's recovery key signs both, so any wallet submits them to any
+ * A link cash-out's recovery: a stalled release through the `MultiStepExecutor` or the stablecoin
+ * withdrawal executor, and an Across refund through its recovery escrow. The link's recovery key signs both, so any wallet submits them to any
  * address. A cash-out whose burn committed its recovery to the recipient is still signed by the
  * recipient's wallet.
  */
@@ -12,7 +12,11 @@ import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { deriveSwapEscrowRecoverySalt, type WithdrawalRecord } from "@obsidion/front-core"
-import { MultiStepExecutorAbi, RecoveryEscrowFactoryAbi } from "@obsidion/l1-contracts/artifacts.js"
+import {
+  MultiStepExecutorAbi,
+  RecoveryEscrowFactoryAbi,
+  StablecoinWithdrawalExecutorAbi,
+} from "@obsidion/l1-contracts/artifacts.js"
 import {
   encodeMultiStepPayload,
   multiStepRecoveryDigest,
@@ -22,13 +26,16 @@ import {
   recoveryEscrowDigest,
 } from "@obsidion/l1-contracts/recovery_escrow.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
-import { encodePaylinkInline } from "@obsidion/sdk"
+import { stablecoinWithdrawalRecoveryDigest } from "@obsidion/l1-contracts/stablecoin_withdrawal/recovery.js"
+import { encodePaylinkInline, stablecoinUserPayload } from "@obsidion/sdk"
 import {
+  linkRecoverer,
   recoverExecutorWithdrawal,
+  recoverStablecoinPayout,
   recoverSwapWithdrawal,
   SWAP_EXIT_RAILS,
 } from "@obsidion/wallet-features/flows/withdraw/swapRecovery"
-import { linkRecoveryOwner } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
+import { planStablecoinLeg } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import type { WithdrawArgs } from "@oxide/l1-contracts/oxide_portal.js"
 import {
   bytesToHex,
@@ -128,6 +135,26 @@ async function visitor(record: WithdrawalRecord, connected: Address) {
   return { session, sent, walletSigned }
 }
 
+/** The release of a burn that committed `userPayload`, as the enclave signs it. */
+const releaseOf = (userPayload: Uint8Array): WithdrawArgs => ({
+  content: {
+    executor: EXECUTOR,
+    userPayloadHash: `0x${"00".repeat(32)}`,
+    amount: 100n,
+    proverTip: 0n,
+    randomness: 7n,
+  },
+  userPayload: bytesToHex(userPayload),
+  relayerPayload: "0x",
+  epochNumber: 1n,
+  numCheckpointsInEpoch: 1n,
+  leafIndex: 0n,
+  path: [],
+  checkpointNumber: 2n,
+  withdrawalId: WITHDRAWAL,
+  teeSignature: "0x",
+})
+
 /** A late cash-out as ETH that `owner` recovers, in a visitor's session, and what its exit sent. */
 async function stalled(owner: Address, connected: Address) {
   const userPayload = payloadFor(owner)
@@ -138,30 +165,12 @@ async function stalled(owner: Address, connected: Address) {
     executorSwap: { executor: EXECUTOR, nonce: NONCE, minOut: "1", wethAdapter: EXECUTOR },
     finalizationRequest: finalizationRequestOf(EXECUTOR, userPayload),
   } as WithdrawalRecord
-  const release: WithdrawArgs = {
-    content: {
-      executor: EXECUTOR,
-      userPayloadHash: `0x${"00".repeat(32)}`,
-      amount: 100n,
-      proverTip: 0n,
-      randomness: 7n,
-    },
-    userPayload: bytesToHex(userPayload),
-    relayerPayload: "0x",
-    epochNumber: 1n,
-    numCheckpointsInEpoch: 1n,
-    leafIndex: 0n,
-    path: [],
-    checkpointNumber: 2n,
-    withdrawalId: WITHDRAWAL,
-    teeSignature: "0x",
-  }
   const { session, sent, walletSigned } = await visitor(record, connected)
   // The enclave signs the release; the exit recovers the one the burn's record names.
   const rails = {
     ...SWAP_EXIT_RAILS,
     runExecutorWithdrawalRecovery: (deps: Parameters<typeof run>[0]) =>
-      run({ ...deps, release: async () => release }),
+      run({ ...deps, release: async () => releaseOf(userPayload) }),
   }
   const recover = (destination: Address) =>
     recoverExecutorWithdrawal(
@@ -189,9 +198,62 @@ async function stalled(owner: Address, connected: Address) {
   return { session, recover, recovery, walletSigned }
 }
 
+/**
+ * A late cash-out as USDC on the stablecoin executor, with the payload the burn commits for the leg
+ * the link's own planner made, and what its exit sent.
+ */
+async function stalledPayout() {
+  const { payout } = await planStablecoinLeg(
+    async () => linkRecoverer(SECRET),
+    "USDC",
+    { relayerTip: 0n, amountOut: 99_000_000n, decimals: 6 },
+    {} as never,
+  )
+  const userPayload = stablecoinUserPayload(EthAddress.fromString(RECIPIENT), payout)
+  const record = {
+    ...BASE,
+    phase: "finalizing_l1",
+    stablecoinPayout: { output: "USDC", minOut: payout.minOut.toString(), nonce: payout.nonce },
+    finalizationRequest: finalizationRequestOf(EXECUTOR, userPayload),
+  } as WithdrawalRecord
+  const { session, sent, walletSigned } = await visitor(record, WALLET)
+  const rails = {
+    ...SWAP_EXIT_RAILS,
+    runStablecoinPayoutRecovery: (deps: Parameters<typeof run>[0]) =>
+      SWAP_EXIT_RAILS.runStablecoinPayoutRecovery({
+        ...deps,
+        release: async () => releaseOf(userPayload),
+      }),
+  }
+  const recover = (destination: Address) =>
+    recoverStablecoinPayout(
+      record,
+      { session, from: WALLET, linkFragment: LINK, destination },
+      rails,
+    )
+  /** The `recover` the exit sent: its account, where it pays, and its signature over the executor's digest. */
+  const recovery = () => {
+    const { functionName, args } = decodeFunctionData({
+      abi: StablecoinWithdrawalExecutorAbi,
+      data: sent[0]!.data,
+    })
+    if (functionName !== "recover") throw new Error(`sent ${functionName}`)
+    const [, , account, signature, recipient, deadline] = args
+    const digest = stablecoinWithdrawalRecoveryDigest({
+      executor: EXECUTOR,
+      chainId: BigInt(session.page.config.l1ChainId),
+      withdrawalId: WITHDRAWAL,
+      recipient,
+      deadline,
+    })
+    return { account, recipient, signature, digest }
+  }
+  return { session, recover, recovery, walletSigned }
+}
+
 /** A bridge-out Across refunded to the recovery escrow the link's key opens, and what its exit sent. */
 async function refunded() {
-  const { account } = linkRecoveryOwner(SECRET)
+  const { account } = linkRecoverer(SECRET)
   const refundEscrow = { factory: FACTORY, recoveryCommitment: commitmentOf(account) }
   const escrow = predictRecoveryEscrow(FACTORY, refundEscrow.recoveryCommitment)
   const record = {
@@ -244,7 +306,7 @@ async function refunded() {
 
 describe("a stalled link cash-out", () => {
   it("is recovered to a typed address by whoever holds the link, from any wallet", async () => {
-    const { account } = linkRecoveryOwner(SECRET)
+    const { account } = linkRecoverer(SECRET)
     const { session, recover, recovery, walletSigned } = await stalled(account, WALLET)
     await expect(recover(TYPED)).resolves.toBe(HASH)
     const { signature, digest, ...paid } = recovery()
@@ -271,9 +333,25 @@ describe("a stalled link cash-out", () => {
   })
 })
 
+describe("a stalled link cash-out on the stablecoin executor", () => {
+  it("is recovered by the link's key, which its planned burn committed to under the payout's salt", async () => {
+    const { account } = linkRecoverer(SECRET)
+    const { session, recover, recovery, walletSigned } = await stalledPayout()
+    await expect(recover(TYPED)).resolves.toBe(HASH)
+    const { signature, digest, ...paid } = recovery()
+    expect(paid).toEqual({ account, recipient: TYPED })
+    expect(await recoverMessageAddress({ message: { raw: digest }, signature })).toBe(account)
+    expect(walletSigned).not.toHaveBeenCalled()
+    expect(await session.withdrawals.get(L2_TX)).toMatchObject({
+      phase: "recovered",
+      recoveryTarget: TYPED,
+    })
+  })
+})
+
 describe("a link bridge-out that Across refunded", () => {
   it("is recovered from its escrow to a typed address by whoever holds the link", async () => {
-    const { account } = linkRecoveryOwner(SECRET)
+    const { account } = linkRecoverer(SECRET)
     const { session, recover, recovery, walletSigned } = await refunded()
     await expect(recover(TYPED)).resolves.toMatchObject({ txHash: HASH })
     const { signature, digest, ...paid } = recovery()

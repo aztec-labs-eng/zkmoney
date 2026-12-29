@@ -206,7 +206,7 @@ describe("cashOutLink", () => {
       unknown,
       () => Promise<unknown>,
     ]
-    await expect(recoverer()).resolves.toEqual({ account: LINK_KEY, secret: linkSecret })
+    await expect(recoverer()).resolves.toMatchObject({ account: LINK_KEY, secret: linkSecret })
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
       l1Recipient: { toString(): string }
       withdrawal: { stablecoin?: unknown }

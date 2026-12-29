@@ -23,7 +23,6 @@ import {
   buildExecutorSwap,
   buildSwappedExecutorPayout,
   createWithdrawEventSource,
-  derivePaylinkRecoveryKey,
   executorPayoutAdapters,
   executorSwapMinOut,
   gasShareMinOut,
@@ -1010,9 +1009,4 @@ export async function sessionSwapRecoverer(
     deriveBootstrapKey(msk).address,
   )
   return { account, secret: msk }
-}
-
-/** A link cash-out's recovery owner: the link's recovery key, salted from the link secret. */
-export function linkRecoveryOwner(secret: Fr): SwapRecoverer {
-  return { account: derivePaylinkRecoveryKey(secret).address, secret }
 }

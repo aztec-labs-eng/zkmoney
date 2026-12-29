@@ -212,15 +212,23 @@ export async function signEscrowRecovery(
   return { signature: await deps.signAccount(recovery.account, digest), nonce, deadline }
 }
 
+/** Whether `recovery`'s account and salt open `recoveryCommitment`. */
+export function opensRecoveryCommitment(
+  { salt, account }: SwapRecovery,
+  recoveryCommitment: Hex,
+): boolean {
+  const opens = deriveRecoveryCommitment(salt, EthAddress.fromString(account)).toString()
+  return opens.toLowerCase() === recoveryCommitment.toLowerCase()
+}
+
 /** Refuses a recovery account and salt that do not open `recoveryCommitment`: a guaranteed revert. */
 function requireOpens(
-  { salt, account }: SwapRecovery,
+  recovery: SwapRecovery,
   recoveryCommitment: Hex,
   escrow: Address,
   owner: string,
 ): void {
-  const commitment = deriveRecoveryCommitment(salt, EthAddress.fromString(account)).toString()
-  if (commitment.toLowerCase() !== recoveryCommitment.toLowerCase())
+  if (!opensRecoveryCommitment(recovery, recoveryCommitment))
     throw new WalletError("escrow.recoveryAccountMismatch", escrow, { data: { owner } })
 }
 

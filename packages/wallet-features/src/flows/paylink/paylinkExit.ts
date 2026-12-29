@@ -1,5 +1,5 @@
 /**
- * The bearer cash-out: burn a vouchered link's escrow straight to an Ethereum address, for a holder
+ * The link cash-out: burn a vouchered link's escrow straight to an Ethereum address, for a holder
  * with no zk.money account.
  *
  * Nothing here touches an account. The escrow's keys come from the link, the fee comes from the
@@ -45,7 +45,6 @@ import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import {
   burnSettlement,
-  linkRecoveryOwner,
   planPayoutLeg,
   legRecordFields,
   runBurn,
@@ -56,9 +55,10 @@ import {
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
+import { linkRecoverer } from "../withdraw/swapRecovery"
 import type { BridgeOutReads } from "../withdraw/bridgeOutQuote"
 
-/** What a bearer exit needs beside the session's wallet and contracts: no account. */
+/** What a link cash-out needs beside the session's wallet and contracts: no account. */
 export interface PaylinkExitDeps {
   /** Active network's rollup address, a `paylinkPh` input; without it the claim is not reported. */
   rollupAddress?: string
@@ -161,7 +161,7 @@ async function planCashOutSwap(
   const reads = session.page.chain
   const { params, note, tuple } = await readPaylinkSource(chain, fragment, session.page)
   if (note.amount !== amount) throw new WalletError("paylink.balanceChanged")
-  const recoverer = linkRecoveryOwner(params.secret)
+  const recoverer = linkRecoverer(params.secret)
   return planPayoutLeg(reads, async () => recoverer, receiveAsset, recipient, amount, quote, tuple)
 }
 
@@ -211,7 +211,7 @@ async function cashOutLinkFlow(
         from: AztecAddress.ZERO,
         amount,
         recipient,
-        recoverer: linkRecoveryOwner(params.secret),
+        recoverer: linkRecoverer(params.secret),
       })
     : await planCashOutSwap(deps.session, fragment, amount, recipient, receiveAsset, quote)
   const { withdrawal, withdrawalFee, relayerTip, releaseTip, deployment } = await burnSettlement(
