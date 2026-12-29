@@ -49,6 +49,8 @@ interface Pages {
   closeScanner(): void
 }
 
+export type Auth = ReturnType<typeof useAuth>
+
 interface Options {
   engine: EngineClient
   state: WalletState | undefined

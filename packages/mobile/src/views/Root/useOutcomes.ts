@@ -16,6 +16,8 @@ import type { Navigation } from "./useNavigation"
 
 const NO_KEYS: ReadonlySet<string> = new Set()
 
+export type Outcomes = ReturnType<typeof useOutcomes>
+
 interface Options {
   account: WalletAccount | undefined
   payment: EnginePayment | undefined

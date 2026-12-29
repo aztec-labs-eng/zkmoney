@@ -181,7 +181,12 @@ test("one constant picks the entry: a hold of 2 seconds on the way in's title", 
   const opening = [...files].filter(([, source]) => /\bonDemo\b/.test(source)).map(([path]) => path)
   assert.deepEqual(
     opening.sort(),
-    [join("DemoHold", "DemoHold.tsx"), join("Root", "Root.tsx"), ...titled].sort(),
+    [
+      join("DemoHold", "DemoHold.tsx"),
+      join("Root", "Root.tsx"),
+      join("Root", "RootSheet.tsx"),
+      ...titled,
+    ].sort(),
   )
 })
 
