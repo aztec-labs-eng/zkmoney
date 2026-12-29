@@ -2931,10 +2931,13 @@ describe("engine payments", () => {
       void page.request(kind, params)
       await vi.waitFor(() => expect(page.holds).toEqual([true]))
       const { startedAt } = run(page)!
-      const sent = { operationId: "op-1", flow, startedAt, state: "sent", txHash: "0xc" } as const
-      operations.set({ records: [sent], loaded: true, failed: false })
-      await new Promise((resolve) => setTimeout(resolve))
-      expect(page.holds).toEqual([true])
+      const proving = { operationId: "op-1", flow, startedAt, state: "local" } as const
+      const sent = { ...proving, state: "sent", txHash: "0xc" } as const
+      for (const record of [proving, sent]) {
+        operations.set({ records: [record], loaded: true, failed: false })
+        await new Promise((resolve) => setTimeout(resolve))
+        expect(page.holds).toEqual([true])
+      }
       page.payment.taken.set("0xc")
       await vi.waitFor(() => expect(page.holds).toEqual([true, false]))
     },
