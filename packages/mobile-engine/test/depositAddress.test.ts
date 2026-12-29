@@ -179,6 +179,8 @@ function account({ registration }: { registration?: Partial<PendingRegistrationR
       const due = nextBroadcast(broadcastJobs(store.view.get().records), NOW)
       if (due?.state === "queued") void store.apply(due.address, PROVING)
     },
+    // No Operation runs the broadcasts, so no hash is known for one that was sent.
+    operations: { view: memoryStore(set([])).readonly },
     wallet: { ready: async () => ({ node: { getL1Constants: async () => GRID } }) },
     identity: memoryStore({
       value: { handle: "leo", address: ME, claimedAt: 1 },

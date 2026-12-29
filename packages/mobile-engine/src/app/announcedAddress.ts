@@ -1,7 +1,10 @@
 // What every deposit address passes before the app shows it: the relayer was told it exists.
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   broadcastJob,
+  broadcastState,
+  derived,
+  memoryStore,
   railPendingOf,
   registrationPendingError,
   until,
@@ -25,7 +28,7 @@ const OPEN_FAILURES = 2
 /** The pause after an attempt that failed with the app open, for the network to come back. */
 const RETRY_MS = 5_000
 
-/** How an attempt ended: with no `error` once the broadcast landed. */
+/** How an attempt ended: with no `error` once the broadcast is in a block. */
 interface Ended {
   error?: Error | null
   /** The broadcast is still owed, as the attempt `failed` or was `putOff`. */
@@ -33,8 +36,8 @@ interface Ended {
 }
 
 /**
- * Settles once `address`'s broadcast landed. Until then the relayer doesn't watch the address, so
- * money sent there would stay there. Rejects while the account's @tag still registers, as no
+ * Settles once `address`'s broadcast is in a block. Until then the relayer doesn't watch the
+ * address, so money sent there would stay there. Rejects while the account's @tag still registers, as no
  * broadcast is sponsored before that, once `OPEN_FAILURES` attempts failed, and once the broadcast
  * stood at one step for `STEP_SECONDS`. The broadcast stays owed either way, and asking again runs
  * it at once or joins the attempt under way. `unowed` answers for an address that owes no broadcast:
@@ -50,9 +53,14 @@ export async function announced(
   {
     page,
     sipaDeposits,
+    operations,
+    wallet,
     railPending,
     wakeBroadcasts,
-  }: Pick<Session, "page" | "sipaDeposits" | "railPending" | "wakeBroadcasts">,
+  }: Pick<
+    Session,
+    "page" | "sipaDeposits" | "operations" | "wallet" | "railPending" | "wakeBroadcasts"
+  >,
   address: string,
   backgroundWork: Lifecycle["backgroundWork"],
   unowed: () => WalletError | null | undefined = () =>
@@ -84,12 +92,39 @@ export async function announced(
     }
   }
 
+  /** The broadcast's transaction while the record says `sent`: its Operation holds the hash. */
+  const sentTx = () => {
+    const job = broadcastJob(sipaDeposits.view.get().records, address)
+    if (job?.state !== "sent") return undefined
+    return operations.view.get().records.find((r) => r.operationId === job.operationId)?.txHash
+  }
+
+  /**
+   * True once the node says the broadcast is in a block, by the rule the broadcasts task lands it
+   * by. The task hears it later: its send ends only once the PXE caught up with the chain, which
+   * can take many seconds on a phone, and the relayer doesn't wait for that.
+   */
+  const inBlock = memoryStore(false)
+  let reading = false
+  const readBlock = async () => {
+    const txHash = sentTx()
+    if (!txHash || reading) return
+    reading = true
+    const state = await bestEffort(
+      "unknown",
+      wallet.ready().then((ready) => broadcastState(ready, txHash)),
+    )
+    reading = false
+    if (state === "included") inBlock.set(true)
+  }
+
   /** The attempt under way, or the next one, to its end. */
   const attempt = async (): Promise<Ended> => {
     const stuck = new AbortController()
     let step = state()
     let stood = 0
     const offSeconds = seconds.subscribe(() => {
+      void readBlock()
       if (state() !== step) {
         step = state()
         stood = 0
@@ -97,9 +132,12 @@ export async function announced(
       // A page the phone suspended ticks once as it runs again, however long it was away.
       if (visible.get() && ++stood >= STEP_SECONDS) stuck.abort()
     })
+    void readBlock()
     const end = await until(
-      sipaDeposits.view,
-      ({ records, loaded }) => (loaded ? ended(broadcastJob(records, address)) : undefined),
+      derived([sipaDeposits.view, inBlock] as const, ({ records, loaded }, included) =>
+        included ? {} : loaded ? ended(broadcastJob(records, address)) : undefined,
+      ),
+      (over) => over,
       stuck.signal,
     )
     offSeconds()

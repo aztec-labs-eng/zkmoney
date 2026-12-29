@@ -151,6 +151,8 @@ function open({
     withdrawals: { list: memoryStore(none) },
     railPending: memoryStore({ status: "ready", value: { pending: "message" } }),
     wakeBroadcasts: () => {},
+    // No Operation runs the broadcasts, so no hash is known for one that was sent.
+    operations: { view: memoryStore(none) },
     sipaDeposits: store,
     sipaAddresses: {
       depositAddress: async () => {

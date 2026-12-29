@@ -1,8 +1,10 @@
 // The wait for a deposit address's announcement, over the shared broadcasts task, while the phone
 // cuts the attempt under way.
+import type { TxHash } from "@aztec-labs/stdlib/tx"
 import { createPace } from "@obsidion/core/cadence"
 import {
   broadcastDeferral,
+  broadcastJob,
   createClock,
   createOperations,
   createSipaDeposits,
@@ -22,6 +24,7 @@ import { createLifecycle } from "../src/app/lifecycle"
 
 const NOW = Date.parse("2026-12-29T11:48:35Z")
 const ADDRESS = `0x${"c1".repeat(20)}`
+const OTHER = `0x${"c2".repeat(20)}`
 const PROOF_MS = 10_000
 const LANDING_MS = 10_000
 
@@ -45,12 +48,15 @@ const FAILED: Fate = { at: "read", how: "failed" }
 function network() {
   const taken = new Map<string, { address: string; at: number }>()
   const forgotten = new Set<string>()
-  const times = { proof: PROOF_MS, upload: 0, landing: LANDING_MS }
+  const times = { proof: PROOF_MS, upload: 0, landing: LANDING_MS, catchUp: 0 }
   const included = (at: number) => Date.now() - at >= times.landing
   const landed = () =>
     [...taken.values()].filter(({ at }) => included(at)).map(({ address }) => address)
   return {
-    /** How long a proof, its upload to the node and a landing take. */
+    /**
+     * How long a proof, its upload to the node and a landing take. With a `catchUp`, a send ends
+     * that long after its landing, as the wallet's does once its private data caught up.
+     */
     times,
     fates: [] as (Fate | undefined)[],
     /** When each attempt began. */
@@ -97,7 +103,7 @@ function phone(chain = network(), backend = memoryBackend()) {
     landed: async (job) => chain.landed().includes(job.address),
     async send(job, { onTxHash }) {
       const fate = chain.fates.shift()
-      const txHash = `0x${chain.attempts.push(now())}`
+      const txHash = `0x${String(chain.attempts.push(now())).padStart(64, "0")}`
       const reach = async (stop: Stop) => {
         if (fate?.at !== stop) return
         if (fate.how === "hung") await new Promise(() => {})
@@ -115,6 +121,8 @@ function phone(chain = network(), backend = memoryBackend()) {
       await upload()
       chain.take(txHash, job.address)
       await reach("reply")
+      const { landing, catchUp } = chain.times
+      if (catchUp) await new Promise((resolve) => setTimeout(resolve, landing + catchUp))
       return txHash
     },
   }
@@ -142,6 +150,19 @@ function phone(chain = network(), backend = memoryBackend()) {
   const session = {
     page: { visible, now, seconds: createClock(1_000, now) },
     sipaDeposits: store,
+    operations,
+    wallet: {
+      ready: async () => ({
+        node: {
+          getTxReceipt: async (txHash: TxHash) => {
+            const state = await chain.state(txHash.toString())
+            if (state === "included")
+              return { status: "proposed", executionResult: "success", blockNumber: 1 }
+            return { status: state }
+          },
+        },
+      }),
+    },
     railPending: memoryStore({ status: "ready", value: { pending: "message" } }).readonly,
     wakeBroadcasts: () => void runtime.wake(broadcasts.task),
   } as unknown as Session
@@ -149,11 +170,15 @@ function phone(chain = network(), backend = memoryBackend()) {
     chain,
     holds,
     paying,
-    owe: () => store.oweBroadcast(ADDRESS, { kind: "deposit", source: { type: "slot" } }),
+    owe: (address = ADDRESS) =>
+      store.oweBroadcast(address, { kind: "deposit", source: { type: "slot" } }),
+    /** Whether the page's records say `address`'s announcement landed. */
+    recorded: (address = ADDRESS) =>
+      broadcastJob(store.view.get().records, address)?.state === "landed",
     /** What the wait answered so far. */
-    ask() {
+    ask(address = ADDRESS) {
       const seen: { shown?: true; code?: string } = {}
-      announced(session, ADDRESS, lifecycle.backgroundWork).then(
+      announced(session, address, lifecycle.backgroundWork).then(
         () => (seen.shown = true),
         (error) => (seen.code = error.code),
       )
@@ -391,5 +416,64 @@ describe("the wait for an announcement with the app open", () => {
     app.paying.set(false)
     await open(30)
     expect(seen).toEqual({ shown: true })
+  })
+})
+
+describe("the wait for an announcement in a block, while the wallet's private data catches up", () => {
+  const catching = async () => {
+    const app = await owing()
+    app.chain.times.catchUp = 20_000
+    return app
+  }
+
+  it("shows the address on the node's answer, 20 seconds before the page's records say so", async () => {
+    const app = await catching()
+    const seen = app.ask()
+    await open(19)
+    expect(app.chain.landed()).toEqual([])
+    expect(seen).toEqual({})
+    await open(2)
+    expect(app.chain.landed()).toEqual([ADDRESS])
+    expect(seen).toEqual({ shown: true })
+    expect(app.holds).toEqual(HELD)
+    expect(app.recorded()).toBe(false)
+    await open(20)
+    expect(app.recorded()).toBe(true)
+  })
+
+  it("shows it as the app comes back, when the node answered while the app was away", async () => {
+    const app = await catching()
+    const seen = app.ask()
+    await open(11)
+    await app.away(14_000)
+    await open(0)
+    expect(seen).toEqual({ shown: true })
+    expect(app.recorded()).toBe(false)
+  })
+
+  it("shows it again at once, and announces it once", async () => {
+    const app = await catching()
+    app.ask()
+    await open(21)
+    const again = app.ask()
+    await open(0)
+    expect(again).toEqual({ shown: true })
+    await open(40)
+    expect(app.chain.attempts).toHaveLength(1)
+    expect(app.recorded()).toBe(true)
+  })
+
+  it("announces the next address once the first one's send ended, and each once", async () => {
+    const app = await catching()
+    app.ask()
+    await open(21)
+    await app.owe(OTHER)
+    const next = app.ask(OTHER)
+    await open(18)
+    expect(app.chain.attempts).toHaveLength(1)
+    await open(25)
+    expect(next).toEqual({ shown: true })
+    expect(app.chain.landed()).toEqual([ADDRESS, OTHER])
+    expect(app.chain.attempts).toHaveLength(2)
   })
 })
