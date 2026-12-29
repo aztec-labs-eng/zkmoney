@@ -6,7 +6,7 @@
  */
 import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { parseUnits, zeroAddress, type Address, type Hex } from "viem"
+import { formatUnits, parseUnits, zeroAddress, type Address, type Hex } from "viem"
 import {
   createClock,
   depositAmounts,
@@ -17,6 +17,7 @@ import {
 } from "@obsidion/front-core"
 import { LIMIT_USD } from "../../../support/publicLimit"
 import { closeTestSession } from "../../../support/page"
+import { TX_AMOUNT_CAP } from "../../../../../sdk/test/utils/constants"
 const pace = createPace()
 
 const SIPA = `0x${"11".repeat(20)}` as Address
@@ -437,7 +438,7 @@ describe("desktopBridgeChannel", () => {
 
 describe("unsweepableCopy", () => {
   const ONE_DAI = "1000000000000000000"
-  const TX_AMOUNT_CAP = 5166n * 10n ** 18n
+  const FEE = BigInt(ONE_DAI)
   const copy = (patch: Partial<SipaDeposit>) => {
     const r = record(patch)
     return unsweepableCopy(r, {
@@ -458,20 +459,20 @@ describe("unsweepableCopy", () => {
   })
 
   it("names the ceiling case only where the amount the pool would forward exceeds it", () => {
-    const over = copy({ amountAtomic: dai("8400"), fee: ONE_DAI })
+    const over = copy({ amountAtomic: String(2n * TX_AMOUNT_CAP), fee: ONE_DAI })
     expect(over).toContain("larger than the network can process in one deposit")
     expect(over).toContain("Waiting won't change this.")
     expect(over).not.toContain("deposit fee (")
     expect(over).not.toContain("same deposit address")
     expect(over).toMatch(/You can recover the money/)
     // The pool keeps the fee, so a gross of exactly ceiling + fee forwards exactly the ceiling.
-    expect(copy({ amountAtomic: dai("5167"), fee: ONE_DAI })).not.toBe(over)
-    expect(copy({ amountAtomic: dai("5168"), fee: ONE_DAI })).toBe(over)
+    expect(copy({ amountAtomic: String(TX_AMOUNT_CAP + FEE), fee: ONE_DAI })).not.toBe(over)
+    expect(copy({ amountAtomic: String(TX_AMOUNT_CAP + FEE + 1n), fee: ONE_DAI })).toBe(over)
     // With no fee on the record the gross is all there is to measure against.
-    expect(copy({ amountAtomic: dai("5166") })).not.toBe(over)
-    expect(copy({ amountAtomic: dai("5167") })).toBe(over)
+    expect(copy({ amountAtomic: String(TX_AMOUNT_CAP) })).not.toBe(over)
+    expect(copy({ amountAtomic: String(TX_AMOUNT_CAP + 1n) })).toBe(over)
     // An unread cap names no cause at that end.
-    const r = record({ amountAtomic: dai("8400"), fee: ONE_DAI })
+    const r = record({ amountAtomic: String(2n * TX_AMOUNT_CAP), fee: ONE_DAI })
     const amounts = depositAmounts(r)
     expect(unsweepableCopy(r, { amounts, nativeEth: isNativeEth(r.tokenAddress) })).not.toContain(
       "larger than the network",
@@ -480,8 +481,8 @@ describe("unsweepableCopy", () => {
 
   it("never shows the internal ceiling or a wait, and points to the published limit", () => {
     for (const tokenSymbol of ["DAI", "USDC", "TEST"]) {
-      const text = copy({ amountAtomic: dai("8400"), fee: ONE_DAI, tokenSymbol })
-      expect(text).not.toMatch(/5[,.]?166/)
+      const text = copy({ amountAtomic: String(2n * TX_AMOUNT_CAP), fee: ONE_DAI, tokenSymbol })
+      expect(text.replace(/[,.]/g, "")).not.toContain(formatUnits(TX_AMOUNT_CAP, 18))
       expect(text).not.toMatch(/\b(minute|hour|refill|later)\b/i)
       expect(text).toContain(`Each deposit is limited to ${LIMIT_USD} sent, including fees.`)
       expect(text).toContain(`The limit counts 1 ${tokenSymbol} as $1.`)

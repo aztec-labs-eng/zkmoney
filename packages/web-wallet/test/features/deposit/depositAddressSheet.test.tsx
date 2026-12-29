@@ -7,6 +7,7 @@ import { passThroughScreener } from "@obsidion/front-core"
 import { ScreeningProvider } from "@obsidion/front-core/react"
 import type { Hex } from "viem"
 import { COPIED_MS } from "@obsidion/wallet-features/flows/deposit/depositScreenFlow"
+import { TX_AMOUNT_CAP } from "../../../../sdk/test/utils/constants"
 import { fmt } from "../../../src/lib/fmt"
 import sheetCopy from "@obsidion/wallet-features/deposit/DepositAddressSheet/DepositAddressSheet.copy"
 import { LIMIT, LIMIT_USD, grouped } from "../../support/publicLimit"
@@ -52,7 +53,7 @@ vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (impor
       fee: "0.25",
       token: MAINNET_DAI,
       sweepFeeAtomic: 250_000_000_000_000_000n,
-      txAmountCap: 5166n * 10n ** 18n,
+      txAmountCap: TX_AMOUNT_CAP,
     }),
   )
 })

@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest"
 import type { Address, Hash, Hex } from "viem"
 import type { SipaDeposit } from "@obsidion/front-core/headless"
 import { pendingDepositRecord, sentDepositRecord } from "../../src/deposit/sentDepositRecord"
+import { NETWORK_MAX } from "../fixtures/limits"
 
 const L1_CHAIN_ID = 11155111
 const NOW = 1_700_000_100_000
@@ -22,7 +23,7 @@ const FACTS = {
   fee: "0.25",
   token: `0x${"bb".repeat(20)}` as Address,
   sweepFeeAtomic: 250_000_000_000_000_000n,
-  txAmountCap: 5166n * 10n ** 18n,
+  txAmountCap: NETWORK_MAX,
 }
 
 const SENT = {
