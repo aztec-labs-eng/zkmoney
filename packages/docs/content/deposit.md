@@ -1,26 +1,29 @@
 # Deposit
 
-You add funds to a zk.money private balance by sending USDC, USDT or DAI on Ethereum to a
-single-use [deposit address](/docs/glossary#deposit-address). To deposit from another chain, connect
-a wallet. The deposit goes through [Across](https://across.to/).
+You add funds to a zk.money private balance by sending USDC, USDT, DAI or ETH on Ethereum to a
+single-use [deposit address](/docs/glossary#deposit-address). ETH lands in
+[Investments](/docs/investments). To deposit from another chain, connect a wallet. The deposit goes
+through [Across](https://across.to/).
 
 ## What you need
 
 - An active [tag](/docs/glossary#tag). The opening deposit claims the tag. See
   [Get started](/docs/get-started).
-- USDC, USDT or DAI on Ethereum, or on another supported chain.
+- USDC, USDT, DAI or ETH on Ethereum, or on another supported chain.
 
 ## <span id="how-to-deposit"></span>How to deposit
 
 Do not save or reuse a deposit address. A second payment to the same address reduces privacy.
 
-A deposit address accepts USDC, USDT or DAI on Ethereum only. From another supported chain, such as
-Base or Arbitrum, choose **Deposit from another chain**. It is not available in the desktop app
-or while claiming a tag.
+A deposit address accepts USDC, USDT, DAI or ETH on Ethereum only. From another supported chain,
+such as Base or Arbitrum, choose **Deposit from another chain**. It is not available in the desktop
+app or while claiming a tag. ETH bridged from Base, Arbitrum or World Chain also lands in
+Investments.
 
 1. Open **Deposit** from **Accounts**, **Wallet** or **Payments**.
 2. Send the funds in one of these ways:
-   - **Show deposit address.** Copy a fresh address and send USDC, USDT or DAI to it on Ethereum.
+   - **Show deposit address.** Copy a fresh address and send USDC, USDT, DAI or ETH to it on
+     Ethereum.
    - **Connect wallet.** Send USDC, USDT or DAI from a connected Ethereum wallet.
    - **Deposit from another chain.** Connect the wallet that holds the funds and choose the network,
      token and amount. Review the bridging fee, deposit fee and estimated arrival time, then confirm
@@ -37,7 +40,8 @@ and USDT deposits also reflect the Maker LitePSM or Curve swap rate to DAI.
 
 Each deposit must be at least $1 and below $5,000, within the shared daily deposit limit. See
 [Limits](/docs/limits). Send only USDC, USDT, DAI or ETH to the deposit address, and only on Ethereum.
-ETH lands in [Investments](/docs/investments). Anything else sent there may not be recoverable.
+ETH lands in [Investments](/docs/investments), which has its own deposit fee and limits. Anything
+else sent there may not be recoverable.
 
 ## How it works
 
@@ -47,9 +51,9 @@ ETH lands in [Investments](/docs/investments). Anything else sent there may not 
 2. The wallet publishes the address on the Aztec Network. You get a private record of it, and
    relayers get a task on Ethereum: deploy the address if needed, then sweep it to the
    [Oxide portal](/docs/glossary#oxide-portal).
-3. The address is funded. DAI, USDC or USDT is sent to the address.
+3. The address is funded. DAI, USDC, USDT or ETH is sent to the address.
 4. A relayer sweeps the address. Any Oxide relayer can run the task. USDC and USDT are swapped to
-   DAI, and the funds enter the Oxide portal.
+   DAI, ETH is wrapped as WETH, and the funds enter the Oxide portal for that token.
 5. The wallet claims the deposit. The Oxide portal sends a message to the Aztec Network. The wallet
    proves it knows the secret behind the address and claims the funds.
 
