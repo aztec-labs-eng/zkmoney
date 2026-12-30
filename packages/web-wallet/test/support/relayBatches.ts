@@ -44,6 +44,8 @@ export const TX_HASH = `0x${"0c".repeat(32)}`
 const CHAIN_NOW = 2_000_000_000n
 /** The deadline of a request made at `CHAIN_NOW`: the longest the ledger takes. */
 export const RELAY_DEADLINE = 2_000_085_800
+/** The deadline of a registered user's request made at `CHAIN_NOW`: two hours later. */
+export const REGISTERED_RELAY_DEADLINE = 2_000_007_200
 /** What the fake L1 answers a quote's reads with: fees in wei, and one AZTEC per ETH. */
 const FEES = { baseFee: 4n, priorityFee: 1n, claimBaseFee: 1n, ethPerFeeAsset: 10n ** 12n }
 

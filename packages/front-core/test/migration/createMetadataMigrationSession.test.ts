@@ -24,6 +24,7 @@ const h = vi.hoisted(() => ({
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 vi.mock("@obsidion/sdk", () => ({
+  REGISTERED_REQUEST_LIFETIME_S: 7_200n,
   MetadataMigrationService: class {
     constructor(o: { signRecordUpdate: RecordSigner }) {
       h.services.push(o)

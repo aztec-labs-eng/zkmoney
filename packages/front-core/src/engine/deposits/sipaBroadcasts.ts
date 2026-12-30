@@ -70,7 +70,8 @@ export type BroadcastExecutors = {
   [T in BroadcastSource["type"]]: BroadcastExecutor<BroadcastJobOf<T>>
 }
 
-export type BroadcastTxState = "included" | "pending" | "dropped"
+/** Where a sent tx stands. A reorg can still drop an `included` one. */
+export type BroadcastTxState = "included" | "finalized" | "pending" | "dropped"
 
 /** How often a sent broadcast's receipt is read. */
 export const SENT_POLL_MS = 5_000
@@ -302,7 +303,7 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
       if (!txHash) throw new WalletError("invariant", `sipaBroadcasts: ${sent.address} has no hash`)
       const state = await within(deps.txState(wallet, txHash), "broadcast state", { signal })
       if (state === "pending") return false
-      if (state === "included") return landed(executor(sent), sent, txHash)
+      if (state !== "dropped") return landed(executor(sent), sent, txHash)
       await store.apply(sent.address, {
         type: "broadcastFailed",
         failure: { code: "deposit.broadcastDropped" },

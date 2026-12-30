@@ -301,7 +301,7 @@ export interface WithdrawalRecord {
    */
   relay?: WithdrawalRelay
 
-  /** A later request whose tx is sent and not yet seen on chain. It becomes `relay` once it lands. */
+  /** A later request whose tx a reorg can still drop. It becomes `relay` once its tx is final. */
   sentRelay?: WithdrawalRelay & { txHash: string }
 
   /** What the release was measured as, which sets a later request's gas limit. Absent: the cap. */

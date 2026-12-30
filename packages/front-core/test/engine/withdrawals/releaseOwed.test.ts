@@ -1,16 +1,16 @@
 /**
  * Whether a burn's release is owed a request, and as which attempt. A request that can still run
- * owes nothing, an expired one owes the next attempt, a first request owes a second once its
- * release is late, and a burn that no tx requested for owes its first once a relayer has had its
- * time. Nothing is owed before the proof, without the finalization data a request is built from, or
+ * owes nothing, an expired one owes the next attempt, and a burn with no request on record owes its
+ * first once one that another device made has expired. Nothing is owed before the proof, without the finalization data a request is built from, or
  * once the burn is too old for a relayer to run it.
  */
 import { describe, expect, it } from "vitest"
-import { WITHDRAWAL_DELAYED_THRESHOLD_MS } from "../../../src/core/services/bridge/withdrawalPhases"
-import { RELAY_EXPIRY_MARGIN_MS } from "../../../src/engine/deposits/broadcastRelays"
+import {
+  RELAY_EXPIRY_MARGIN_MS,
+  UNRECORDED_REQUEST_WAIT_MS,
+} from "../../../src/engine/deposits/broadcastRelays"
 import { RELAYER_MAX_PENDING_AGE_MS } from "../../../src/engine/moves/moveState"
 import {
-  UNREQUESTED_RELEASE_WAIT_MS,
   releaseFacts,
   releaseOwed,
   type ReleaseFacts,
@@ -20,8 +20,6 @@ import { BURNED_AT, MINUTE, PROVEN_AT, provenBurn, requestId } from "./releaseFi
 /** A request's deadline, in seconds: two hours after the proof. */
 const DEADLINE = (PROVEN_AT + 120 * MINUTE) / 1000
 const EXPIRED_AT = DEADLINE * 1000 + RELAY_EXPIRY_MARGIN_MS
-/** When a release that no relayer has run counts as late. */
-const LATE_AT = PROVEN_AT + WITHDRAWAL_DELAYED_THRESHOLD_MS
 /** When a burn is too old for a relayer to run. */
 const TOO_OLD_AT = BURNED_AT + RELAYER_MAX_PENDING_AGE_MS
 
@@ -35,44 +33,26 @@ const requested = (attempt = 0) => proven({ relay: { deadline: DEADLINE, attempt
 
 describe("releaseOwed", () => {
   it.each<[string, ReleaseFacts, number, { attempt: number } | undefined]>([
-    ["nothing while the burn's own request can still run", requested(), LATE_AT - 1, undefined],
-    [
-      "a second request once the release under the first is late",
-      requested(),
-      LATE_AT,
-      { attempt: 1 },
-    ],
-    [
-      "nothing for a late release whose second request can still run",
-      requested(1),
-      LATE_AT,
-      undefined,
-    ],
-    ["nothing for a margin past the latest deadline", requested(1), EXPIRED_AT, undefined],
-    ["the next attempt once the margin is over", requested(1), EXPIRED_AT + 1, { attempt: 2 }],
+    ["nothing while the burn's own request can still run", requested(), EXPIRED_AT, undefined],
+    ["nothing while a later request can still run", requested(1), EXPIRED_AT, undefined],
+    ["the next attempt once the burn's own expired", requested(), EXPIRED_AT + 1, { attempt: 1 }],
     ["the attempt after an expired retry", requested(2), EXPIRED_AT + 1, { attempt: 3 }],
     [
-      "a second request for a first that expired before its release was late",
-      proven({ relay: { deadline: DEADLINE, attempt: 0 }, provenAtMs: EXPIRED_AT }),
-      EXPIRED_AT + 1,
-      { attempt: 1 },
-    ],
-    [
-      "nothing for an unrequested burn while a relayer has its time",
+      "nothing for a burn with no request on record while another device's can run",
       proven(),
-      PROVEN_AT + UNREQUESTED_RELEASE_WAIT_MS - 1,
+      PROVEN_AT + UNRECORDED_REQUEST_WAIT_MS - 1,
       undefined,
     ],
     [
-      "the first attempt for an unrequested burn once that time is over",
+      "the first attempt for that burn once it can not",
       proven(),
-      PROVEN_AT + UNREQUESTED_RELEASE_WAIT_MS,
+      PROVEN_AT + UNRECORDED_REQUEST_WAIT_MS,
       { attempt: 0 },
     ],
     [
       "nothing before the burn is proven",
       proven({ provenAtMs: undefined }),
-      PROVEN_AT + UNREQUESTED_RELEASE_WAIT_MS,
+      PROVEN_AT + UNRECORDED_REQUEST_WAIT_MS,
       undefined,
     ],
     [
@@ -84,20 +64,14 @@ describe("releaseOwed", () => {
     [
       "nothing without the finalization data of an unrequested burn",
       proven({ hasFinalizationData: false }),
-      PROVEN_AT + UNREQUESTED_RELEASE_WAIT_MS,
+      PROVEN_AT + UNRECORDED_REQUEST_WAIT_MS,
       undefined,
     ],
     [
-      "a second request for a late release just before the burn is too old",
-      proven({ relay: { deadline: TOO_OLD_AT / 1000 + 3_600, attempt: 0 } }),
+      "the next attempt just before the burn is too old",
+      requested(1),
       TOO_OLD_AT - 1,
-      { attempt: 1 },
-    ],
-    [
-      "nothing for a late release once the burn is too old for a relayer to run",
-      proven({ relay: { deadline: TOO_OLD_AT / 1000 + 3_600, attempt: 0 } }),
-      TOO_OLD_AT,
-      undefined,
+      { attempt: 2 },
     ],
     ["nothing for an expired request of a burn that old", requested(1), TOO_OLD_AT, undefined],
     ["nothing for an unrequested burn that old", proven(), TOO_OLD_AT, undefined],

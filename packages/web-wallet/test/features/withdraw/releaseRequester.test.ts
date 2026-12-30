@@ -35,7 +35,7 @@ import { assignReads } from "../../support/fakeReads"
 import { closeTestSession } from "../../support/page"
 import {
   allowanceReads,
-  RELAY_DEADLINE,
+  REGISTERED_RELAY_DEADLINE,
   relayContracts,
   relayedCall,
   relayL1,
@@ -143,7 +143,7 @@ describe("planReleaseRequests", () => {
     expect(batch.requests).toEqual(
       burns.map(() => ({
         requestId: expect.stringMatching(/^0x[0-9a-f]{64}$/),
-        deadline: BigInt(RELAY_DEADLINE),
+        deadline: BigInt(REGISTERED_RELAY_DEADLINE),
         maxCost: expect.any(BigInt),
       })),
     )
@@ -165,18 +165,22 @@ describe("planReleaseRequests", () => {
     const release = await relayedCall(RAIL, releaseRelay(measured).call)
     expect(release.to).toBe(OXIDE_WITHDRAWER.toLowerCase())
     expect(sent!.relays).toEqual([
-      { ...release, gasLimit: RELAY_GAS_LIMITS.WITHDRAWAL_DAI, deadline: RELAY_DEADLINE },
+      {
+        ...release,
+        gasLimit: RELAY_GAS_LIMITS.WITHDRAWAL_DAI,
+        deadline: REGISTERED_RELAY_DEADLINE,
+      },
       // Two attempts later: half as much gas again.
       {
         ...release,
         gasLimit: (RELAY_GAS_LIMITS.WITHDRAWAL_DAI * 3n) / 2n,
-        deadline: RELAY_DEADLINE,
+        deadline: REGISTERED_RELAY_DEADLINE,
       },
       // One attempt later, from the limit of a release nothing measured.
       {
         ...release,
         gasLimit: (RELAY_GAS_LIMITS.WITHDRAWAL_CAP * 5n) / 4n,
-        deadline: RELAY_DEADLINE,
+        deadline: REGISTERED_RELAY_DEADLINE,
       },
     ])
     // A relayer runs each once its own burn's message is proven.

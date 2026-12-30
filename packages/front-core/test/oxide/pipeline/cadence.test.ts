@@ -4,6 +4,7 @@
  * L1-only pass, the in-flight count the cadence follows, and the request budget.
  */
 import { describe, expect, it } from "vitest"
+import { UNRECORDED_REQUEST_WAIT_MS } from "../../../src/engine/deposits/broadcastRelays"
 import {
   isUnfundedSipaDeposit,
   sipaCursorKey,
@@ -22,7 +23,6 @@ import {
 } from "./world"
 
 const ONE = 10n ** 18n
-const HOUR = 3_600_000
 
 const setCursor = (w: PipelineWorld, block: bigint) =>
   w.db.write(async (tx) => tx.put(sipaCursorKey(PORTAL, RECIPIENT.toString()), String(block)))
@@ -41,7 +41,10 @@ describe("the overdue republish", () => {
   it("owes an address the relayer left unswept its broadcast again, once a day", async () => {
     const w = await pipelineWorld()
     await setCursor(w, w.l1.head - 1n)
-    const sipa = await observed(w, 1, { phase: "sweeping", startTime: Date.now() - 2 * HOUR })
+    const sipa = await observed(w, 1, {
+      phase: "sweeping",
+      startTime: Date.now() - UNRECORDED_REQUEST_WAIT_MS,
+    })
     w.pay(sipa.address, ONE)
 
     expect(await w.scan()).toMatchObject({ republished: 1 })
@@ -62,7 +65,10 @@ describe("the overdue republish", () => {
   it("owes nothing in a pass over another account's history, and leaves the ask for one that can", async () => {
     const w = await pipelineWorld()
     await setCursor(w, w.l1.head - 1n)
-    const sipa = await observed(w, 1, { phase: "sweeping", startTime: Date.now() - 2 * HOUR })
+    const sipa = await observed(w, 1, {
+      phase: "sweeping",
+      startTime: Date.now() - UNRECORDED_REQUEST_WAIT_MS,
+    })
     w.pay(sipa.address, ONE)
 
     expect(await w.scan({ republishes: false })).toMatchObject({ republished: 0 })
@@ -78,7 +84,7 @@ describe("the overdue republish", () => {
     const sipa = await w.announced(1, { resweepable: false })
     await w.saved(sipa, {
       phase: "sweeping",
-      startTime: Date.now() - 2 * HOUR,
+      startTime: Date.now() - UNRECORDED_REQUEST_WAIT_MS,
       observedFrom: (w.l1.head - 1_000n).toString(),
     })
     w.pay(sipa.address, ONE)
@@ -105,7 +111,10 @@ describe("the overdue republish", () => {
   it("asks again on the next pass when the L2 head does not read", async () => {
     const w = await pipelineWorld()
     await setCursor(w, w.l1.head - 1n)
-    const sipa = await observed(w, 1, { phase: "sweeping", startTime: Date.now() - 2 * HOUR })
+    const sipa = await observed(w, 1, {
+      phase: "sweeping",
+      startTime: Date.now() - UNRECORDED_REQUEST_WAIT_MS,
+    })
     w.pay(sipa.address, ONE)
     w.l2.headError = new Error("node down")
 

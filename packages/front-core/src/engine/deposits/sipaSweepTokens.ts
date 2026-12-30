@@ -171,7 +171,6 @@ export async function requestSipaSweeps(
     const least = priced.requests.map(({ maxCost }) => maxCost).reduce((a, b) => (a < b ? a : b))
     assertAllowancePays(allowance, least + BATCH_FEE_ROOM)
   }
-  const requestedAt = page.now()
   return {
     calls,
     charge,
@@ -179,7 +178,6 @@ export async function requestSipaSweeps(
     relays: requests.map(({ requestId, deadline }, i) => ({
       token: plan.tokens[kept[i]!]!.toLowerCase() as Address,
       requestId,
-      requestedAt,
       deadline: Number(deadline),
       attempt: owed[kept[i]!]!.attempt,
     })),

@@ -207,20 +207,16 @@ const sweepOf = (token: Address) =>
 const live = (token: Address): BroadcastRelay => ({
   token,
   requestId: `0x${"11".repeat(32)}`,
-  requestedAt: Date.now(),
   deadline: RELAY_DEADLINE,
   attempt: 0,
 })
-/** A first request for `token` that no relayer ran for hours, and that still can run. */
-const late = (token: Address): BroadcastRelay => ({ ...live(token), requestedAt: 0 })
 /** A first request for `token` that no relayer ran before its deadline. */
-const expired = (token: Address): BroadcastRelay => ({ ...late(token), deadline: 1 })
+const expired = (token: Address): BroadcastRelay => ({ ...live(token), deadline: 1 })
 
 /** The first request a broadcast reports for `token`. */
 const asked = (token: Address) => ({
   token,
   requestId: expect.stringMatching(/^0x[0-9a-f]{64}$/),
-  requestedAt: expect.any(Number),
   deadline: RELAY_DEADLINE,
   attempt: 0,
 })
@@ -428,7 +424,7 @@ describe("a registration's later broadcast", () => {
 
   it.each<[string, Address[], BroadcastRelay[]]>([
     ["the address holds nothing", [], []],
-    ["a late first request can still run", [DAI], [late(DAI)]],
+    ["its request can still run", [DAI], [live(DAI)]],
     ["a request for another held token can run", [DAI, USDC], [live(DAI)]],
   ])("waits, before it rebuilds a payload, while %s", async (_, held, relays) => {
     const { send, batches } = await owing({ posted: true, held, payload: null })

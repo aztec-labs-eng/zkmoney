@@ -1,13 +1,13 @@
 // @vitest-environment node
 /**
  * A landed broadcast that recorded its relay requests is owed again only for a held token that
- * none of them is awaited for, and a sign-up's only once none of them can run.
+ * none of them is open for, and a sign-up's only once none of them can run.
  */
 import { describe, expect, it } from "vitest"
 import type { Address, Hex } from "viem"
 import {
   RELAY_EXPIRY_MARGIN_MS,
-  SWEEP_OVERDUE_MS,
+  UNRECORDED_REQUEST_WAIT_MS,
   type BroadcastRelay,
 } from "../../../src/engine/deposits/broadcastRelays"
 import { sipaCursorKey } from "../../../src/engine/deposits/sipaDeposits"
@@ -26,18 +26,14 @@ const DAY = 86_400_000
 const relay = (token: Address, requestId: Hex, age: number): BroadcastRelay => ({
   token: token.toLowerCase() as Address,
   requestId,
-  requestedAt: Date.now() - age,
   deadline: seconds(Date.now() - age + DAY),
   attempt: 0,
 })
 const live = (token: Address, id: Hex) => relay(token, id, 60_000)
-const late = (token: Address, id: Hex) => relay(token, id, SWEEP_OVERDUE_MS)
 const expired = (token: Address, id: Hex) => ({
   ...relay(token, id, DAY + RELAY_EXPIRY_MARGIN_MS + 60_000),
   attempt: 1,
 })
-
-const HOUR = 3_600_000
 
 const DEPOSIT = { kind: "deposit", source: { type: "slot" } } as const
 const SIGN_UP = {
@@ -64,7 +60,7 @@ async function landed(
   const sipa = await w.announced(1)
   await w.saved(sipa, {
     phase: "sweeping",
-    startTime: Date.now() - (overdue ? 2 * HOUR : 60_000),
+    startTime: Date.now() - (overdue ? UNRECORDED_REQUEST_WAIT_MS : 60_000),
     observedFrom: (w.l1.head - 1_000n).toString(),
   })
   const owed = { ...owes, fundedAt: 1 }
@@ -85,7 +81,6 @@ const scan = (w: PipelineWorld) => w.scan({ tuple: RELAY_TUPLE })
 describe("a landed broadcast's relay requests", () => {
   it.each<[string, BroadcastRelay[], Address[], Hex[], boolean]>([
     ["leaves a token whose request can still run", [live(DAI, ID_A)], [DAI], [], false],
-    ["asks again for a token whose first request is late", [late(DAI, ID_A)], [DAI], [], true],
     ["asks again for a token whose retry expired", [expired(DAI, ID_A)], [DAI], [], true],
     [
       "asks again for funds that came after the request ran",
@@ -115,7 +110,6 @@ describe("a landed broadcast's relay requests", () => {
 
   it.each<[string, BroadcastRelay[], boolean]>([
     ["waits while a request for another held token can run", [live(DAI, ID_A)], false],
-    ["waits for a late first request", [late(DAI, ID_A)], false],
     ["asks again once every request expired", [expired(DAI, ID_A)], true],
   ])("of a sign-up, whose name registers once, %s", async (_name, relays, republished) => {
     const { w, sipa } = await landed(relays, [DAI, USDC], !republished, SIGN_UP)

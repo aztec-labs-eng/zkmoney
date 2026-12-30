@@ -15,6 +15,7 @@ vi.mock("../../src/core/services/deposits/sipa/recoverySignature", () => ({
 }))
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1682
 vi.mock("@obsidion/sdk", async () => ({
+  REGISTERED_REQUEST_LIFETIME_S: 7_200n,
   isNativeEth: (
     await vi.importActual<typeof import("@obsidion/sdk")>(
       "../../../sdk/src/services/sipa/nativeEth",

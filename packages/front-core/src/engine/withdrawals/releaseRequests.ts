@@ -1,8 +1,8 @@
 /**
  * Requests a burn's release again. A burn's own tx requests its release, and a relayer runs it once
- * the burn is proven. A later sponsored batch requests it again when that request expired unrun,
- * when the release under it is late, or when the burn's record keeps no request: its tx made none,
- * or a rescan rebuilt the record.
+ * the burn is proven. A later sponsored batch requests it again when that request expired unrun, or
+ * when the burn's record keeps no request: its tx made none, or a rescan rebuilt the record. A burn
+ * never has two requests that can run.
  */
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { withdrawalGasLimit } from "@obsidion/l1-contracts/relay_gas.js"
@@ -19,11 +19,8 @@ import {
 } from "@oxide/oxide-lib/withdrawal_finalization_data.js"
 import { getAddress, isAddressEqual, type Address, type Hex } from "viem"
 import type { WithdrawalRecord, WithdrawalRelay } from "../../core/services/bridge/types"
-import {
-  canBuildRelease,
-  WITHDRAWAL_DELAYED_THRESHOLD_MS,
-} from "../../core/services/bridge/withdrawalPhases"
-import { RELAY_EXPIRY_MARGIN_MS } from "../deposits/broadcastRelays"
+import { canBuildRelease } from "../../core/services/bridge/withdrawalPhases"
+import { relayExpired, UNRECORDED_REQUEST_WAIT_MS } from "../deposits/broadcastRelays"
 import type { BroadcastTxState } from "../deposits/sipaBroadcasts"
 import { WalletError } from "../errors"
 import { RELAYER_MAX_PENDING_AGE_MS } from "../moves/moveState"
@@ -32,9 +29,6 @@ import { task, within, type Needs, type Ready, type Task } from "../runtime/runt
 import type { Database } from "../store/database"
 import type { TrackerRails } from "./withdrawalTracker"
 import type { Withdrawals } from "./withdrawals"
-
-/** How long a proven burn with no request on record waits for a relayer before one is requested. */
-export const UNREQUESTED_RELEASE_WAIT_MS = 20 * 60_000
 
 /** How often the burns are checked for a request they are owed. */
 export const RELEASE_REQUESTS_MS = 60_000
@@ -53,10 +47,8 @@ export interface ReleaseFacts {
 
 /**
  * The request a proven, unreleased burn is owed at `now`, in ms, as the attempt it is. A request
- * that can still run owes nothing, and an expired one owes the next attempt. A first request owes
- * a second while it can still run, once the release is `WITHDRAWAL_DELAYED_THRESHOLD_MS` late: no
- * read tells a request that cannot run from one no relayer has run yet. A burn with no request
- * owes its first after `UNREQUESTED_RELEASE_WAIT_MS`. Nothing is owed from
+ * that can still run owes nothing, and an expired one owes the next attempt. A burn with no request
+ * on record owes its first after `UNRECORDED_REQUEST_WAIT_MS`. Nothing is owed from
  * `RELAYER_MAX_PENDING_AGE_MS` after the burn.
  */
 export function releaseOwed(burn: ReleaseFacts, now: number): { attempt: number } | undefined {
@@ -64,10 +56,8 @@ export function releaseOwed(burn: ReleaseFacts, now: number): { attempt: number 
   if (now - burn.burnedAtMs >= RELAYER_MAX_PENDING_AGE_MS) return undefined
   const { relay } = burn
   if (!relay)
-    return now - burn.provenAtMs >= UNREQUESTED_RELEASE_WAIT_MS ? { attempt: 0 } : undefined
-  const expired = now > relay.deadline * 1000 + RELAY_EXPIRY_MARGIN_MS
-  const late = relay.attempt === 0 && now - burn.provenAtMs >= WITHDRAWAL_DELAYED_THRESHOLD_MS
-  return expired || late ? { attempt: relay.attempt + 1 } : undefined
+    return now - burn.provenAtMs >= UNRECORDED_REQUEST_WAIT_MS ? { attempt: 0 } : undefined
+  return relayExpired(relay, now) ? { attempt: relay.attempt + 1 } : undefined
 }
 
 /** A record whose release this wallet can request: one of a proven burn. */
@@ -194,8 +184,9 @@ export interface ReleaseRequestsDeps<N extends Needs> {
  * Requests the release of each burn that {@link releaseOwed} says is owed one, at most
  * `MAX_SPONSORED_CALLS` a pass in one sponsored batch, oldest first. One the allowance does not
  * cover waits, and holds up no other. A request is saved as sent before the node takes its tx, and
- * the chain decides it from there: it becomes the record's request once the tx lands, and is owed
- * again once the tx drops. No batch is sent while one is in flight.
+ * the chain decides it from there: it becomes the record's request once the tx is final, and is
+ * owed again once the tx drops, as a prune can do after it was included. No batch is sent while one
+ * is pending.
  */
 export function releaseRequests<const N extends Needs>(deps: ReleaseRequestsDeps<N>): Task {
   const { store, db, now } = deps
@@ -320,16 +311,26 @@ export function releaseRequests<const N extends Needs>(deps: ReleaseRequestsDeps
     async run(services) {
       const { signal } = services
       await within(store.ready, "withdrawals", { signal })
-      // One batch is in flight at a time, so one hash names every request that is.
-      const sent = records().find((record) => record.sentRelay)?.sentRelay
-      if (sent) {
-        const state = await within(deps.txState(services, sent.txHash), "release request", {
-          signal,
-        })
-        if (state === "pending") return
-        await settle(sent.txHash, state === "included")
+      // The requests of one batch share its hash and its deadline.
+      const sent = new Map(
+        records().flatMap(({ sentRelay }) => (sentRelay ? [[sentRelay.txHash, sentRelay]] : [])),
+      )
+      const states = await within(
+        Promise.all(
+          [...sent.values()].map(async (batch) => ({
+            batch,
+            state: await deps.txState(services, batch.txHash),
+          })),
+        ),
+        "release requests",
+        { signal },
+      )
+      for (const { batch, state } of states) {
+        // An expired request is owed again, final or not.
+        const landed = state === "finalized" || (state === "included" && relayExpired(batch, now()))
+        if (landed || state === "dropped") await settle(batch.txHash, landed)
       }
-      if (deps.busy()) return
+      if (deps.busy() || states.some(({ state }) => state === "pending")) return
       const burns = await withData(services, await owedBurns(now(), signal), signal)
       const batch = burns.length > 0 ? await deps.plan(services, burns) : undefined
       await batch?.send((txHash) => saveSent(batch, txHash))

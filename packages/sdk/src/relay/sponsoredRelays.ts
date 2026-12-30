@@ -1,6 +1,6 @@
 /**
  * Turns the L1 calls a flow wants relayed into the ClaimFPC calls that request them: each call is
- * priced at the L1 fees read now, given the latest deadline, and charged its max cost.
+ * priced at the L1 fees read now, given its rail's deadline, and charged its max cost.
  */
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -10,6 +10,7 @@ import { zeroAddress, zeroHash, type Address, type Hex } from "viem"
 
 import { WalletError } from "@obsidion/core/errors"
 import type { ClaimFpcRail } from "../feePaymentMethod/claimFpc/claimFpcConfig.js"
+import { RAIL_REGISTERED } from "../feePaymentMethod/claimFpc/rails.js"
 import {
   buildClaimFpcRelayCall,
   ClaimFpcRelayRefusedError,
@@ -106,6 +107,24 @@ const fitted = (offer: bigint, least: bigint, cap: bigint): bigint =>
 /** The rail a request rides, on the FPC that carries it. */
 export type RelaySponsor = ClaimFpcRail & DeployedClaimFpc
 
+/** How long a registered user's request can run, in seconds. The wallet repeats it once it expired. */
+export const REGISTERED_REQUEST_LIFETIME_S = 7_200n
+
+/**
+ * The deadline of a request made at `chainNow` on `sponsor`'s rail. Only a registered user's is
+ * shorter than the rail allows: nothing repeats a voucher's request, and an expired one's cost
+ * never returns to an allowance, which on the other rails takes days to refill.
+ */
+export function requestDeadline(
+  sponsor: Pick<ClaimFpcRail, "name" | "maxRelayLifetime">,
+  chainNow: bigint,
+): bigint {
+  const latest = relayDeadline(chainNow, sponsor.maxRelayLifetime)
+  return sponsor.name === RAIL_REGISTERED
+    ? min(latest, chainNow + REGISTERED_REQUEST_LIFETIME_S)
+    : latest
+}
+
 /** Room for a sponsored batch's own L2 fee, in AZTEC base units: mainnet's is 2 to 4 AZTEC. */
 export const BATCH_FEE_ROOM = 5n * 10n ** 18n
 
@@ -137,7 +156,7 @@ function affordable(
 }
 
 /**
- * What a request for `relay` on `sponsor`'s rail offers at `quote`: the latest deadline, the L1
+ * What a request for `relay` on `sponsor`'s rail offers at `quote`: the rail's deadline, the L1
  * fees read now with room to rise up to the rail's caps, and more gas and tip with each attempt.
  *
  * An offer that costs more than a batch can pay from `spendable` gives up that room and the raises
@@ -182,10 +201,15 @@ export function relayRequestOptions(
       relayTip: min(full.price.relayTip, floor.relayTip),
     },
   }
+  const deadline = requestDeadline(sponsor, quote.chainNow)
   const terms = {
-    deadline: relayDeadline(quote.chainNow, sponsor.maxRelayLifetime),
+    deadline,
     precondition: relay.precondition,
-    latency: relay.latency,
+    // The FPC refuses a tip that is due after the request's own deadline.
+    latency: relay.latency && {
+      ...relay.latency,
+      deadline: min(relay.latency.deadline, deadline),
+    },
   }
   const pays = (offer: RelayOffer): boolean => {
     const params = buildRelayParams(relay.call, { ...offer, ...terms, salt: zeroHash })
@@ -207,7 +231,7 @@ export async function planSponsoredRelays(
   relays: readonly PlannedRelay[],
   spendable = sponsor.allowance,
 ): Promise<SponsoredRelays> {
-  const deadline = relayDeadline(quote.chainNow, sponsor.maxRelayLifetime)
+  const deadline = requestDeadline(sponsor, quote.chainNow)
   const built = await Promise.all(
     relays.map((relay) =>
       buildClaimFpcRelayCall({

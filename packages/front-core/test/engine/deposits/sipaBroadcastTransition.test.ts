@@ -175,7 +175,6 @@ describe("sipaDepositTransition: broadcasts", () => {
   const RELAY = {
     token: A,
     requestId: `0x${"01".repeat(32)}`,
-    requestedAt: 1,
     deadline: 9,
     attempt: 0,
   } as const

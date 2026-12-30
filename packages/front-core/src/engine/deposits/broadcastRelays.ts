@@ -1,3 +1,4 @@
+import { REGISTERED_REQUEST_LIFETIME_S } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
 
 /** The latest relay request a landed broadcast made for one token of an address. */
@@ -6,8 +7,6 @@ export interface BroadcastRelay {
   token: Address
   /** Its key on the `RelayExecutor`. */
   requestId: Hex
-  /** When it was made, in ms. */
-  requestedAt: number
   /** The L1 time after which no relayer can run it, in seconds. */
   deadline: number
   /** The requests for the token that went unrun before it. */
@@ -17,8 +16,12 @@ export interface BroadcastRelay {
 /** How long past its deadline a request still counts as able to run: the device's clock is not L1's. */
 export const RELAY_EXPIRY_MARGIN_MS = 10 * 60_000
 
-/** How long a funded address may wait for a relayer before its sweep is requested again. */
-export const SWEEP_OVERDUE_MS = 60 * 60_000
+/**
+ * How long a sweep or a release with no request on record waits before this device requests it: one
+ * that another device made can run that long.
+ */
+export const UNRECORDED_REQUEST_WAIT_MS =
+  Number(REGISTERED_REQUEST_LIFETIME_S) * 1000 + RELAY_EXPIRY_MARGIN_MS
 
 const sameToken = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
@@ -33,28 +36,23 @@ export function mergeRelays(
   return [...kept, ...sent]
 }
 
-/** Whether `relay` has neither run nor expired at `now`, in ms. */
-function relayOpen(relay: BroadcastRelay, ran: (requestId: Hex) => boolean, now: number): boolean {
-  return !ran(relay.requestId) && now <= relay.deadline * 1000 + RELAY_EXPIRY_MARGIN_MS
+/** Whether the request with `deadline`, in seconds, can no longer run at `now`, in ms. */
+export function relayExpired({ deadline }: { deadline: number }, now: number): boolean {
+  return now > deadline * 1000 + RELAY_EXPIRY_MARGIN_MS
 }
 
-/**
- * Whether the wallet still waits for `relay` at `now`, in ms: it is open, and a first request is not
- * `SWEEP_OVERDUE_MS` old. No read tells a request that cannot run, such as one whose tx a reorg
- * dropped, from one no relayer has run yet.
- */
-export function relayAwaited(
+/** Whether `relay` has neither run nor expired at `now`, in ms. */
+export function relayOpen(
   relay: BroadcastRelay,
   ran: (requestId: Hex) => boolean,
   now: number,
 ): boolean {
-  const overdue = relay.attempt === 0 && now - relay.requestedAt >= SWEEP_OVERDUE_MS
-  return relayOpen(relay, ran, now) && !overdue
+  return !ran(relay.requestId) && !relayExpired(relay, now)
 }
 
 /**
  * What a token that an address holds needs at `now`, in ms: a request, as the one after `attempt`
- * unrun ones, or nothing while its request is awaited. `ran` says whether a request has a receipt
+ * unrun ones, or nothing while its request is open. `ran` says whether a request has a receipt
  * on L1: funds held after it ran arrived after it.
  */
 function relayNeed(
@@ -65,7 +63,7 @@ function relayNeed(
 ): { attempt: number } | undefined {
   const relay = relays?.find((entry) => sameToken(entry.token, token))
   if (!relay || ran(relay.requestId)) return { attempt: 0 }
-  return relayAwaited(relay, ran, now) ? undefined : { attempt: relay.attempt + 1 }
+  return relayOpen(relay, ran, now) ? undefined : { attempt: relay.attempt + 1 }
 }
 
 /** The tokens of `held` that need a request at `now`, each with the attempt its request is. */

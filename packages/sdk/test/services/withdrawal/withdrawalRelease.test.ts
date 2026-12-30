@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest"
 
 import { priceRelay } from "../../../src/relay/relayQuote.js"
 import { relayDeadline } from "../../../src/relay/relayRequest.js"
-import { planSponsoredRelays } from "../../../src/relay/sponsoredRelays.js"
+import { planSponsoredRelays, requestDeadline } from "../../../src/relay/sponsoredRelays.js"
 import {
   buildWithdrawalRelease,
   withdrawalReleaseCall,
@@ -118,8 +118,8 @@ describe("buildWithdrawalRelease", () => {
     expect(sent!.args).not.toEqual(simulated!.args)
   })
 
-  it("dates the request at the latest deadline the ledger takes", () => {
-    expect(release().requested(final).deadline).toBe(relayDeadline(CHAIN_NOW))
+  it("tracks the request at the deadline of its rail", () => {
+    expect(release().requested(final).deadline).toBe(requestDeadline(sponsor, CHAIN_NOW))
   })
 
   it("adds a latency tip to the charge, with the gas its claim adds", () => {

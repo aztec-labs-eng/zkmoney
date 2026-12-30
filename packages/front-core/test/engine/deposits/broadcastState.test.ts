@@ -1,4 +1,4 @@
-/** How a sent broadcast's receipt reads to the ledger: included, still pending, or dropped. */
+/** How a sent broadcast's receipt reads to the ledger: included, final, still pending, or dropped. */
 import { describe, expect, it } from "vitest"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { broadcastState } from "../../../src/engine/deposits/broadcastState"
@@ -15,6 +15,15 @@ describe("broadcastState", () => {
       blockNumber: 12,
     }))
     expect(await broadcastState(w, hash)).toBe("included")
+  })
+
+  it("reads one that no reorg can drop as finalized", async () => {
+    const w = wallet(async () => ({
+      status: TxStatus.FINALIZED,
+      executionResult: TxExecutionResult.SUCCESS,
+      blockNumber: 12,
+    }))
+    expect(await broadcastState(w, hash)).toBe("finalized")
   })
 
   it("reads a broadcast the node still holds as pending", async () => {

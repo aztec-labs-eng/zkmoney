@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest"
 import type { Address, Hex } from "viem"
 import {
   RELAY_EXPIRY_MARGIN_MS,
-  SWEEP_OVERDUE_MS,
   mergeRelays,
   relaysOwed,
   type BroadcastRelay,
@@ -17,7 +16,6 @@ const ID_2 = `0x${"02".repeat(32)}` as Hex
 const relay = (token: Address, requestId: Hex, over: Partial<BroadcastRelay> = {}) => ({
   token,
   requestId,
-  requestedAt: NOW,
   deadline: NOW / 1000 + 86_400,
   attempt: 0,
   ...over,
@@ -39,18 +37,11 @@ describe("relaysOwed", () => {
       ],
     ],
     [
-      "asks nothing while a relayer has its time to run each request",
-      [relay(A, ID_1), relay(B, ID_2)],
-      [],
-      NOW + SWEEP_OVERDUE_MS - 1,
-      [],
-    ],
-    [
-      "asks a second time once a first request is late, and no third while that one can run",
+      "asks nothing while each request can still run, however long ago it was made",
       [relay(A, ID_1), relay(B, ID_2, { attempt: 1 })],
       [],
-      NOW + SWEEP_OVERDUE_MS,
-      [{ token: A, attempt: 1 }],
+      NOW + 86_400_000,
+      [],
     ],
     [
       "asks afresh for a token whose request ran",

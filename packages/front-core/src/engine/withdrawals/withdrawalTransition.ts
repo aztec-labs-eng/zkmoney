@@ -32,7 +32,7 @@ export type WithdrawalEvent =
   | { type: "unspent"; reorgEpoch?: number }
   /** The tx `txHash` requests the release again. Written before the node takes the tx. */
   | { type: "relaySent"; txHash: string; relay: WithdrawalRelay; reorgEpoch?: number }
-  /** Where the tx of a `relaySent` ended: on chain, or dropped. */
+  /** Where the tx of a `relaySent` ended: on chain for good, or dropped. */
   | { type: "relaySettled"; txHash: string; landed: boolean }
   /** A reorg: back one phase, or `failed` when the burn dropped. */
   | { type: "demoted"; droppedBurn?: boolean }

@@ -7,6 +7,11 @@ import type { Hex } from "viem"
 
 import { ClaimFpcRelayRefusedError } from "../../src/feePaymentMethod/claimFpc/relayCall.js"
 import {
+  RAIL_REGISTERED,
+  RAIL_REGISTRATION,
+  RAIL_VOUCHER,
+} from "../../src/feePaymentMethod/claimFpc/rails.js"
+import {
   priceRelay,
   relayerPrice,
   type RelayPrice,
@@ -17,6 +22,7 @@ import {
   BATCH_FEE_ROOM,
   estimateRelayCharge,
   planSponsoredRelays,
+  relayRequestOptions,
   type PlannedRelay,
   type RelayQuote,
   type RelaySponsor,
@@ -100,13 +106,25 @@ describe("planSponsoredRelays", () => {
   })
 
   it.each([
-    ["the ledger", RELAY_MAX_LIFETIME_S],
-    ["a rail with a shorter lifetime", 3_600n],
-  ])("dates every request at the latest deadline %s takes", async (_, maxRelayLifetime) => {
+    ["two hours on the registered rail", RAIL_REGISTERED, RELAY_MAX_LIFETIME_S, 7_200n],
+    ["no longer than that rail allows", RAIL_REGISTERED, 3_600n, 3_000n],
+    ["as long as the ledger takes on a rail that asks once", RAIL_VOUCHER, 86_400n, 85_800n],
+    ["as long as a sign-up's rail allows", RAIL_REGISTRATION, 21_600n, 21_000n],
+  ])("lets every request run %s", async (_, name, maxRelayLifetime, seconds) => {
     const relays = [relay(100_000n), relay(100_000n, "22")]
-    const plan = await planSponsoredRelays({ ...sponsor, maxRelayLifetime }, quote, relays)
-    const latest = relayDeadline(CHAIN_NOW, maxRelayLifetime)
-    expect(plan.requests.map(({ deadline }) => deadline)).toEqual([latest, latest])
+    const plan = await planSponsoredRelays({ ...sponsor, name, maxRelayLifetime }, quote, relays)
+    const deadline = CHAIN_NOW + seconds
+    expect(plan.requests.map((request) => request.deadline)).toEqual([deadline, deadline])
+  })
+
+  it("never pays a prover past the request's own deadline", () => {
+    const due = (deadline: bigint) =>
+      relayRequestOptions(sponsor, quote, {
+        ...relay(100_000n),
+        latency: { tip: 1n, deadline },
+      }).latency?.deadline
+    expect(due(CHAIN_NOW + 1_200n)).toBe(CHAIN_NOW + 1_200n)
+    expect(due(CHAIN_NOW + 86_400n)).toBe(CHAIN_NOW + 7_200n)
   })
 
   it("gives two equal calls two request ids", async () => {

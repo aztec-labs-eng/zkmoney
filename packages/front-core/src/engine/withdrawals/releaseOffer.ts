@@ -1,7 +1,6 @@
 import {
   priceLatencyTip,
   readRelayQuote,
-  relayDeadline,
   type ObsidionWallet,
   type RelayQuote,
   type ReleaseOffer,
@@ -17,17 +16,16 @@ export type FasterBurn = Pick<WithdrawalSpeedupEstimate, "checkpointIndex" | "st
 /**
  * The latency tip of a faster burn's release request, priced at `quote`. It is due only for a proof
  * that lands `FASTER_WITHDRAWAL_MIN_SPEEDUP_SECONDS` ahead of the standard one, so a proof that
- * comes anyway earns nothing, and never after the request's own deadline.
+ * comes anyway earns nothing.
  */
 export function fasterLatency(
   burn: FasterBurn,
   quote: RelayQuote,
 ): NonNullable<ReleaseOffer["latency"]> {
   const due = BigInt(Math.floor(burn.standardAt)) - BigInt(FASTER_WITHDRAWAL_MIN_SPEEDUP_SECONDS)
-  const last = relayDeadline(quote.chainNow)
   return {
     tip: priceLatencyTip(quote.inputs, BigInt(burn.checkpointIndex)),
-    deadline: due < last ? due : last,
+    deadline: due,
   }
 }
 

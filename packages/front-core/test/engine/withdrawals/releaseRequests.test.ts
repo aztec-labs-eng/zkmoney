@@ -2,7 +2,7 @@
  * The Task that requests a burn's release again: once for a request that expired unrun, as the next
  * attempt, and once for a proven burn whose record keeps no request. It builds a request from the
  * finalization data on record, else from the burn's recovery events. It asks nothing while a
- * request can still run or one is in flight, leaves a released burn alone and one the allowance
+ * request can still run or one is in flight, asks again for one whose tx a prune dropped, leaves a released burn alone and one the allowance
  * does not cover waiting, and reads a fixed number of things a pass, taking the burns in turn.
  */
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
@@ -15,8 +15,10 @@ import {
 import type { Address, Hex } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
-import { WITHDRAWAL_DELAYED_THRESHOLD_MS } from "../../../src/core/services/bridge/withdrawalPhases"
-import { RELAY_EXPIRY_MARGIN_MS } from "../../../src/engine/deposits/broadcastRelays"
+import {
+  RELAY_EXPIRY_MARGIN_MS,
+  UNRECORDED_REQUEST_WAIT_MS,
+} from "../../../src/engine/deposits/broadcastRelays"
 import type { BroadcastTxState } from "../../../src/engine/deposits/sipaBroadcasts"
 import { WalletError } from "../../../src/engine/errors"
 import { startRuntime, type Runtime } from "../../../src/engine/runtime/runtime"
@@ -24,11 +26,7 @@ import { fixed } from "../../../src/engine/runtime/service"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/memoryBackend"
 import { memoryStore } from "../../../src/engine/store/store"
-import {
-  UNREQUESTED_RELEASE_WAIT_MS,
-  releaseRequests,
-  type OwedRelease,
-} from "../../../src/engine/withdrawals/releaseRequests"
+import { releaseRequests, type OwedRelease } from "../../../src/engine/withdrawals/releaseRequests"
 import { createWithdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import {
   FINALIZATION_DATA,
@@ -48,8 +46,6 @@ import {
 const DEADLINE = (PROVEN_AT + 120 * MINUTE) / 1000
 /** The first moment a request with `DEADLINE` counts as expired. */
 const EXPIRED = DEADLINE * 1000 + RELAY_EXPIRY_MARGIN_MS + 1
-/** When a release that no relayer has run counts as late. */
-const LATE = PROVEN_AT + WITHDRAWAL_DELAYED_THRESHOLD_MS
 /** A portal the page's deployment lists no release contracts for. */
 const UNSERVED_PORTAL = `0x${"72".repeat(20)}` as Address
 
@@ -204,7 +200,7 @@ async function page(records: readonly ReturnType<typeof provenBurn>[]) {
 }
 
 describe("releaseRequests", () => {
-  it("asks once for an expired request, as the next attempt, and takes it as the burn's once it lands", async () => {
+  it("asks once for an expired request, as the next attempt, and takes it as the burn's once its tx is final", async () => {
     const p = await page([requested(1)])
     await p.pass()
     expect(p.sponsor.planned).toEqual([[{ localId: "w1", attempt: 1 }]])
@@ -212,7 +208,7 @@ describe("releaseRequests", () => {
     // Built from the data its record keeps: no recovery event is read.
     expect(p.sponsor.data.get("w1")).toBe(FINALIZATION_REQUEST)
     expect(p.reads.recovered).toEqual([])
-    // The burn's own request stays on record until the chain holds the later one.
+    // The burn's own request stays on record until the later one can no longer drop.
     expect(await p.record(1)).toMatchObject({
       relay: { requestId: requestId(1), attempt: 0 },
       sentRelay: { requestId: requestId(100), attempt: 1, txHash: "0xbatch1" },
@@ -222,7 +218,7 @@ describe("releaseRequests", () => {
     await p.pass()
     expect(p.sponsor.planned).toHaveLength(1)
 
-    p.chain.txs.set("0xbatch1", "included")
+    p.chain.txs.set("0xbatch1", "finalized")
     await p.pass()
     const landed = await p.record(1)
     expect(landed.relay).toEqual({
@@ -241,8 +237,8 @@ describe("releaseRequests", () => {
     expect(p.sponsor.durable).toEqual([true])
   })
 
-  it("asks nothing, and reads nothing, while every request can still run and no release is late", async () => {
-    clock = LATE - 1
+  it("asks nothing, and reads nothing, while every request can still run", async () => {
+    clock = EXPIRED - 1
     const second = { requestId: requestId(2), deadline: DEADLINE, attempt: 1 }
     const p = await page([requested(1), requested(2, { relay: second })])
     await p.pass()
@@ -250,35 +246,20 @@ describe("releaseRequests", () => {
     expect(p.reads).toEqual({ rails: 0, deployments: [], spent: [], txStates: [], recovered: [] })
   })
 
-  it("asks a second request for a release that is late under its first, and no third while that one can run", async () => {
-    clock = LATE
-    const p = await page([requested(1)])
-    await p.pass()
-    expect(p.sponsor.planned).toEqual([[{ localId: "w1", attempt: 1 }]])
-
-    p.chain.txs.set("0xbatch1", "included")
-    await p.pass()
-    // Both requests can still run. The record keeps the later one.
-    expect((await p.record(1)).relay).toMatchObject({ requestId: requestId(100), attempt: 1 })
-    clock = EXPIRED
-    await p.pass()
-    expect(p.sponsor.planned).toHaveLength(1)
-  })
-
   it("asks a proven burn no tx requested for its first request, once a relayer has had its time", async () => {
-    clock = PROVEN_AT + UNREQUESTED_RELEASE_WAIT_MS - 1
+    clock = PROVEN_AT + UNRECORDED_REQUEST_WAIT_MS - 1
     const p = await page([provenBurn(1)])
     await p.pass()
     expect(p.sponsor.planned).toEqual([])
 
-    clock = PROVEN_AT + UNREQUESTED_RELEASE_WAIT_MS
+    clock = PROVEN_AT + UNRECORDED_REQUEST_WAIT_MS
     await p.pass()
     expect(p.sponsor.planned).toEqual([[{ localId: "w1", attempt: 0 }]])
     expect((await p.record(1)).sentRelay).toMatchObject({ attempt: 0, txHash: "0xbatch1" })
   })
 
   it("asks a rebuilt burn's first request from its recovery events, once this device has seen it proven for a relayer's time", async () => {
-    clock = PROVEN_AT + UNREQUESTED_RELEASE_WAIT_MS - 1
+    clock = PROVEN_AT + UNRECORDED_REQUEST_WAIT_MS - 1
     const p = await page([provenBurn(1, REBUILT)])
     p.chain.recovered.set(txHash(1), RECOVERED)
     await p.pass()
@@ -286,7 +267,7 @@ describe("releaseRequests", () => {
     expect(p.sponsor.planned).toEqual([])
     expect(p.reads.recovered).toEqual([])
 
-    clock = PROVEN_AT + UNREQUESTED_RELEASE_WAIT_MS
+    clock = PROVEN_AT + UNRECORDED_REQUEST_WAIT_MS
     await p.pass()
     expect(p.sponsor.planned).toEqual([[{ localId: "w1", attempt: 0 }]])
     expect(p.sponsor.data.get("w1")).toBe(encoded(RECOVERED))
@@ -300,7 +281,7 @@ describe("releaseRequests", () => {
     expect((await p.record(1)).sentRelay).toBeUndefined()
 
     // The PXE has synced the burn by a later pass.
-    p.chain.txs.set("0xbatch1", "included")
+    p.chain.txs.set("0xbatch1", "finalized")
     p.chain.recovered.set(txHash(1), RECOVERED)
     await p.pass()
     expect(p.sponsor.planned[1]).toEqual([{ localId: "w1", attempt: 0 }])
@@ -318,6 +299,37 @@ describe("releaseRequests", () => {
     expect((await p.record(1)).sentRelay).toMatchObject({ attempt: 1, txHash: "0xbatch2" })
   })
 
+  it("asks again as the same attempt once a prune drops the tx it was included in", async () => {
+    const p = await page([requested(1)])
+    await p.pass()
+    p.chain.txs.set("0xbatch1", "included")
+    await p.pass()
+    expect(p.sponsor.planned).toHaveLength(1)
+
+    p.chain.txs.set("0xbatch1", "dropped")
+    await p.pass()
+    expect(p.sponsor.planned[1]).toEqual([{ localId: "w1", attempt: 1 }])
+  })
+
+  it("asks for another burn while an included request waits to be final", async () => {
+    const p = await page([requested(1), requested(2, { relay: undefined, phaseEnteredAt: clock })])
+    await p.pass()
+    p.chain.txs.set("0xbatch1", "included")
+    clock += UNRECORDED_REQUEST_WAIT_MS
+    await p.pass()
+    expect(p.sponsor.planned[1]).toEqual([{ localId: "w2", attempt: 0 }])
+    expect((await p.record(1)).sentRelay).toMatchObject({ txHash: "0xbatch1" })
+  })
+
+  it("asks again for an included request that expired before its tx was final", async () => {
+    const p = await page([requested(1)])
+    await p.pass()
+    p.chain.txs.set("0xbatch1", "included")
+    clock = EXPIRED + 86_400_000
+    await p.pass()
+    expect(p.sponsor.planned[1]).toEqual([{ localId: "w1", attempt: 2 }])
+  })
+
   it("saves the requests the allowance covers, and leaves the other burns waiting for it", async () => {
     const p = await page([1, 2, 3, 4].map((n) => requested(n)))
     for (const id of ["w2", "w4"]) p.sponsor.uncovered.add(id)
@@ -328,7 +340,7 @@ describe("releaseRequests", () => {
     for (const n of [2, 4]) expect((await p.record(n)).sentRelay).toBeUndefined()
 
     p.sponsor.uncovered.clear()
-    p.chain.txs.set("0xbatch1", "included")
+    p.chain.txs.set("0xbatch1", "finalized")
     await p.pass()
     expect(p.sponsor.planned[1]!.map(({ localId }) => localId)).toEqual(["w2", "w4"])
     expect(p.sponsor.sent).toEqual(["0xbatch1", "0xbatch2"])
@@ -403,9 +415,9 @@ describe("releaseRequests", () => {
   it("asks nothing while a proof runs, but still settles the request in flight", async () => {
     const p = await page([requested(1), requested(2, { relay: undefined, phaseEnteredAt: clock })])
     await p.pass()
-    p.chain.txs.set("0xbatch1", "included")
+    p.chain.txs.set("0xbatch1", "finalized")
     // The second burn is owed its first request by now.
-    clock += UNREQUESTED_RELEASE_WAIT_MS
+    clock += UNRECORDED_REQUEST_WAIT_MS
     p.state.busy = true
     await p.pass()
     expect((await p.record(1)).relay?.attempt).toBe(1)
@@ -455,7 +467,7 @@ describe("releaseRequests", () => {
     expect(p.reads.txStates).toEqual(["0xbatch1"])
     expect(p.sponsor.planned).toHaveLength(1)
 
-    p.chain.txs.set("0xbatch1", "included")
+    p.chain.txs.set("0xbatch1", "finalized")
     await p.pass()
     expect(p.sponsor.planned[1]).toEqual([8, 9].map((n) => ({ localId: `w${n}`, attempt: 1 })))
     expect(p.reads.recovered).toEqual([6, 7, 8].map(txHash))

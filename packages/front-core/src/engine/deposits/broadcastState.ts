@@ -1,4 +1,4 @@
-import { TxHash } from "@aztec-labs/stdlib/tx"
+import { TxHash, TxStatus } from "@aztec-labs/stdlib/tx"
 import { bestEffort } from "@obsidion/core/errors"
 import type { ObsidionWallet } from "@obsidion/sdk"
 import { isFailedSubmission } from "../../core/services/transactions/trackSubmission"
@@ -12,6 +12,7 @@ export async function broadcastState(
   const read = async (): Promise<BroadcastTxState> => {
     const receipt = await wallet.node.getTxReceipt(TxHash.fromString(txHash))
     if (isFailedSubmission(receipt)) return "dropped"
+    if (receipt.status === TxStatus.FINALIZED) return "finalized"
     return receipt.blockNumber !== undefined ? "included" : "pending"
   }
   return (await bestEffort("tx.receiptUnread", read())) ?? "pending"

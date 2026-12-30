@@ -41,7 +41,7 @@ import { assignReads } from "../../support/fakeReads"
 import { feeRowTable } from "../../support/feeRowTable"
 import { closeTestSession, defaultConfig } from "../../support/page"
 import {
-  RELAY_DEADLINE,
+  REGISTERED_RELAY_DEADLINE,
   relayContracts,
   relayedCall,
   relayL1,
@@ -130,8 +130,7 @@ const sweepOf = (token: Address) =>
 const live = (token: Address): BroadcastRelay => ({
   token,
   requestId: `0x${"11".repeat(32)}`,
-  requestedAt: Date.now(),
-  deadline: RELAY_DEADLINE,
+  deadline: REGISTERED_RELAY_DEADLINE,
   attempt: 0,
 })
 
@@ -139,8 +138,7 @@ const live = (token: Address): BroadcastRelay => ({
 const asked = (token: Address) => ({
   token,
   requestId: expect.stringMatching(/^0x[0-9a-f]{64}$/),
-  requestedAt: expect.any(Number),
-  deadline: RELAY_DEADLINE,
+  deadline: REGISTERED_RELAY_DEADLINE,
   attempt: 0,
 })
 const WAITS_ON_RELAY = { deferred: { until: expect.any(Number), wait: "relay" } }
@@ -253,8 +251,8 @@ describe("a rotation's broadcast of a funded address", () => {
       "relay",
     ])
     expect(batch!.relays).toEqual([
-      { ...(await sweepOf(DAI)), gasLimit: 1_155_000n, deadline: RELAY_DEADLINE },
-      { ...(await sweepOf(USDC)), gasLimit: 1_275_000n, deadline: RELAY_DEADLINE },
+      { ...(await sweepOf(DAI)), gasLimit: 1_155_000n, deadline: REGISTERED_RELAY_DEADLINE },
+      { ...(await sweepOf(USDC)), gasLimit: 1_275_000n, deadline: REGISTERED_RELAY_DEADLINE },
     ])
     expect(reported).toEqual([
       {
@@ -266,13 +264,13 @@ describe("a rotation's broadcast of a funded address", () => {
     expect(await published()).toBe(2)
   })
 
-  it("asks only for the tokens with no awaited request", async () => {
+  it("asks only for the tokens with no open request", async () => {
     const { send, batches, reported } = await owing({ held: [DAI, USDC], publish: LANDED })
 
     expect(await send([live(DAI)])).toBe(TX_HASH)
 
     expect(batches()[0]!.relays).toEqual([
-      { ...(await sweepOf(USDC)), gasLimit: 1_275_000n, deadline: RELAY_DEADLINE },
+      { ...(await sweepOf(USDC)), gasLimit: 1_275_000n, deadline: REGISTERED_RELAY_DEADLINE },
     ])
     expect(reported[0]).toMatchObject({ tokens: [USDC], relays: [{ token: USDC, attempt: 0 }] })
   })

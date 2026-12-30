@@ -1,10 +1,9 @@
 /**
  * What a burn offers its release: the L1 fees and the chain time read now, its portal's domain, and
- * for a faster burn the latency tip of its checkpoint, due a minute ahead of the standard proof and
- * never after the request's own deadline.
+ * for a faster burn the latency tip of its checkpoint, due a minute ahead of the standard proof.
  */
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { priceLatencyTip, relayDeadline, type RelayQuote } from "@obsidion/sdk"
+import { priceLatencyTip, type RelayQuote } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import { FASTER_WITHDRAWAL_MIN_SPEEDUP_SECONDS } from "../../../src/engine/withdrawals/fasterWithdrawal"
 import { fasterLatency, readReleaseOffer } from "../../../src/engine/withdrawals/releaseOffer"
@@ -34,15 +33,6 @@ describe("fasterLatency", () => {
   it("offers more for a burn later in its epoch, whose proof covers more checkpoints", () => {
     const later = fasterLatency({ ...BURN, checkpointIndex: 9 }, quote)
     expect(later.tip).toBeGreaterThan(fasterLatency(BURN, quote).tip)
-  })
-
-  it("never names a deadline after the request's own", () => {
-    const last = relayDeadline(CHAIN_NOW)
-    const far = { ...BURN, standardAt: Number(last) + 3_600 }
-    expect(fasterLatency(far, quote).deadline).toBe(last)
-    // A standard proof a minute after the request's deadline is due exactly at it.
-    const edge = { ...BURN, standardAt: Number(last) + FASTER_WITHDRAWAL_MIN_SPEEDUP_SECONDS }
-    expect(fasterLatency(edge, quote).deadline).toBe(last)
   })
 })
 

@@ -122,7 +122,7 @@ import {
 import {
   registrationRelaysOwed,
   relaysOwed,
-  SWEEP_OVERDUE_MS,
+  UNRECORDED_REQUEST_WAIT_MS,
 } from "../engine/deposits/broadcastRelays"
 import type { Database } from "../engine/store/database"
 
@@ -2101,11 +2101,11 @@ async function publishFunded(
 
 /**
  * Whether a funded address whose broadcast landed owes it again. A broadcast that recorded its
- * relay requests owes it for a token none of them is awaited for: one with no request, one whose
- * request ran before these funds arrived, or one whose request is late or expired. A registration's
- * owes it only once none of them can still run. A broadcast with no requests on record, which an
- * earlier version or another device sent, owes it once it is unswept past `SWEEP_OVERDUE_MS`, once
- * per `REPUBLISH_INTERVAL_MS`, and at once for a token it carries no sweep of.
+ * relay requests owes it for a token none of them is open for: one with no request, one whose
+ * request ran before these funds arrived, or one whose request expired. A registration's owes it
+ * only once none of them can still run. A broadcast with no requests on record, which an earlier
+ * version or another device sent, owes it once it is unswept past `UNRECORDED_REQUEST_WAIT_MS`,
+ * once per `REPUBLISH_INTERVAL_MS`, and at once for a token it carries no sweep of.
  */
 async function sweepOverdue(
   deps: PassDeps,
@@ -2120,7 +2120,7 @@ async function sweepOverdue(
     return owed(job.relays, sweepableTokens, (id) => ran.has(id), run.now).length > 0
   }
   const missing = sweepableTokens.some((token) => uncovered(record, token, deps.tuple))
-  const overdue = missing || run.now - record.startTime >= SWEEP_OVERDUE_MS
+  const overdue = missing || run.now - record.startTime >= UNRECORDED_REQUEST_WAIT_MS
   const asked = record.republishAskedAt && run.now - record.republishAskedAt < REPUBLISH_INTERVAL_MS
   return !asked && overdue
 }
