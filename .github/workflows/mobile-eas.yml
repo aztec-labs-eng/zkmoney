@@ -326,9 +326,56 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  transfer-check-ios:
+    name: Native transfer check (iOS)
+    needs: plan
+    if: needs.plan.outputs.platform != 'android'
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # The Xcode the iOS prover is built with.
+      - name: Select Xcode 27.2
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app
+
+      - name: Read the Xcode version for the cache key
+        id: xcode
+        run: |
+          version=$(xcodebuild -version | awk '/^Xcode/ { v = $2 } /^Build version/ { b = $3 } END { print v "-" b }')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - id: cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: packages/mobile/modules/wallet-engine/ios/transfer-check
+          key:
+            mobile-transfer-check-ios-xcode-${{ steps.xcode.outputs.version }}-${{
+            hashFiles('packages/mobile/transfer-check/Cargo.toml',
+            'packages/mobile/transfer-check/Cargo.lock', 'packages/mobile/transfer-check/src/**',
+            'packages/mobile/transfer-check/uniffi-bindgen.rs',
+            'packages/mobile/transfer-check/build-ios.sh') }}
+
+      - name: Build iOS transfer-check library and Swift bindings
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+          packages/mobile/transfer-check/build-ios.sh
+
+      - name: Pack
+        working-directory: packages/mobile
+        run: tar -czf transfer-check-ios.tgz modules/wallet-engine/ios/transfer-check
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: transfer-check-ios
+          path: packages/mobile/transfer-check-ios.tgz
+          if-no-files-found: error
+          retention-days: 30
+
   eas:
     name: EAS build
-    needs: [plan, page, prover-ios, prover-android, transfer-check-android]
+    needs: [plan, page, prover-ios, prover-android, transfer-check-ios, transfer-check-android]
     if: >-
       always() && needs.page.result == 'success' && !contains(needs.*.result, 'failure') &&
       !contains(needs.*.result, 'cancelled')
@@ -368,17 +415,24 @@ jobs:
           name: prover-android
           path: packages/mobile-prover
 
+      - if: needs.transfer-check-ios.result == 'success'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: transfer-check-ios
+          path: packages/mobile
+
       - if: needs.transfer-check-android.result == 'success'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: transfer-check-android
           path: packages/mobile
 
-      - name: Unpack the Android transfer-check library
-        if: needs.transfer-check-android.result == 'success'
+      - name: Unpack the transfer-check libraries
         run: |
-          tar -xzf transfer-check-android.tgz
-          rm -f transfer-check-android.tgz
+          for f in transfer-check-*.tgz; do
+            tar -xzf "$f"
+            rm -f "$f"
+          done
 
       - name: Unpack the prover
         working-directory: packages/mobile-prover

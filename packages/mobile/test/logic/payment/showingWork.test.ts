@@ -56,6 +56,33 @@ test("changing the switch leaves the answer to the phone", () => {
   assert.equal(showing.get(), false)
 })
 
+test("the switch asks the phone nothing until something reads it", () => {
+  const { state, front } = phone(true)
+  let reads = 0
+  const native = { canShowWork: () => (reads++, state.shown), changeShowingWork: () => {} }
+  const showing = followShowingWork(native, front)
+  assert.ok(showing)
+  assert.equal(reads, 0)
+  assert.equal(showing.get(), true)
+  assert.equal(reads, 1)
+})
+
+test("the switch shows the person's answer once the phone has it", async () => {
+  const { state, front } = phone(false)
+  const native = {
+    canShowWork: () => state.shown,
+    changeShowingWork: async () => void (state.shown = true),
+  }
+  const showing = followShowingWork(native, front)
+  assert.ok(showing)
+  let heard = 0
+  showing.subscribe(() => heard++)
+  showing.change()
+  await new Promise(setImmediate)
+  assert.equal(showing.get(), true)
+  assert.equal(heard, 1)
+})
+
 test("a phone whose native module can't show a payment while away has no switch", () => {
   const { front } = phone(true)
   assert.equal(followShowingWork({}, front), undefined)

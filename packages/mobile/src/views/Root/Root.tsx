@@ -144,6 +144,8 @@ interface Props {
   demo: { open(): void; leave(): void }
   /** Whether the phone shows a payment while the person is away, for Settings' switch. */
   showingWork?: ShowingWork
+  /** Whether iOS tells the person of payments found while the app is away, for Settings. */
+  notifying?: ShowingWork
   /** How often the phone checks for payments while the app is away, for Settings. */
   checkPace?: CheckPace
   /** Whether the phone sends a daily summary, for Settings' switch. */
@@ -208,6 +210,7 @@ export function Root({
   demo,
   askEarly,
   showingWork,
+  notifying,
   checkPace,
   dailyDigest,
   paymentProgress,
@@ -1507,6 +1510,7 @@ export function Root({
                   protection={keys}
                   onProtection={() => open("protection")}
                   showingWork={showingWork}
+                  notifying={notifying}
                   checkPace={checkPace}
                   dailyDigest={dailyDigest}
                   network={state?.network}

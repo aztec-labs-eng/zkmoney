@@ -202,6 +202,16 @@ declare class WalletEngineModule extends NativeModule<Events> {
    * the app ask; otherwise, and always on iOS, it opens the app's page in the phone's settings.
    */
   changeShowingWork?(): void
+  /**
+   * Whether iOS lets the app post notifications, as its background check for payments does, read at
+   * once. Absent on Android, whose `canShowWork` says so.
+   */
+  canNotify?(): boolean
+  /**
+   * Asks the person to allow them the first time, and opens the app's notification settings after
+   * that. Resolves once they answered or the settings opened.
+   */
+  changeNotifying?(): Promise<void>
 }
 
 export default requireNativeModule<WalletEngineModule>("WalletEngine")

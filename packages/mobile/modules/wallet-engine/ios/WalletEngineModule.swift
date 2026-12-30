@@ -297,6 +297,17 @@ public final class WalletEngineModule: Module {
       Task { @MainActor in UIApplication.shared.open(settings) }
     }
 
+    /// Whether iOS lets the app post notifications, as the background check for payments does.
+    Function("canNotify") { () -> Bool in
+      TransferCheck.canNotify()
+    }
+
+    /// Asks the person to allow notifications, or opens the app's notification settings once iOS no
+    /// longer asks. Resolves once they answered or the settings opened.
+    AsyncFunction("changeNotifying") { @MainActor () async in
+      await TransferCheck.changeNotifying()
+    }
+
     /// Asks iOS for a passkey and hands its answer to the page's `signIn`. Nil when the user
     /// dismissed the sheet. With `credentialId`, base64url, iOS offers that passkey alone. The
     /// page may still be loading: the answer waits for it.

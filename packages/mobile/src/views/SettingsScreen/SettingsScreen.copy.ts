@@ -27,11 +27,25 @@ export const copy = {
     android:
       "Shows payment progress and incoming activity while you're away. Managed in your phone's settings.",
   },
+  /** iOS's switch for the payments the background check finds. Proposed copy, pending review. */
+  notifying: "Payment notifications",
+  notifyingNote:
+    "Tells you about new payments, deposits and finished withdrawals while you're away from zk.money. Your iPhone's Settings keep this choice.",
   /** How often the phone checks for payments while the app is away. */
   checkEvery: "Check for payments",
-  checkEveryChoices: { 20: "Every 20 minutes", 60: "Every hour", 180: "Every 3 hours" },
-  checkEveryNote:
-    "How often to sync wallet in the background. Faster uses more battery.",
+  /** On iOS a choice is only the soonest: the phone picks the time. iOS's words, here and in the note, are proposed copy, pending review. */
+  checkEveryChoices: {
+    ios: {
+      20: "At most every 20 minutes",
+      60: "At most every hour",
+      180: "At most every 3 hours",
+    },
+    android: { 20: "Every 20 minutes", 60: "Every hour", 180: "Every 3 hours" },
+  },
+  checkEveryNote: {
+    ios: "Runs while Payment notifications is on. Your iPhone picks the exact time, often hours later, and stops checking if you swipe the app closed. Checking more often uses more battery.",
+    android: "How often to sync wallet in the background. Faster uses more battery.",
+  },
   // Proposed copy, pending review: the daily digest's switch and its caption.
   dailyDigest: "Daily summary",
   dailyDigestNote:

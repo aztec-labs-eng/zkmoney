@@ -47,8 +47,8 @@ enum TransferCheck {
   private static let everyKey = "transferCheckTest.everyMinutes"
   private static let defaultEvery = 60
 
-  /// How long after a run starts, or the app leaves the screen, to ask iOS for the next run, in
-  /// minutes, as Settings picked.
+  /// How long after a run starts, or the app leaves the screen with no sooner run booked, to ask iOS
+  /// for the next run, in minutes, as Settings picked.
   static var every: Int {
     get { (UserDefaults.standard.object(forKey: everyKey) as? Int) ?? defaultEvery }
     set { UserDefaults.standard.set(newValue, forKey: everyKey) }
@@ -62,17 +62,18 @@ enum TransferCheck {
       forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
     ) { _ in
       MainActor.assumeIsolated {
-        if hasBundle() { schedule() }
+        scheduleUnlessSooner()
       }
     }
   }
 
-  /// Saves the bundle the page sent, and asks once to post notifications.
+  /// Saves the bundle the page sent. An account's first bundle may land after the app left the
+  /// screen, when there was nothing to book a run for.
   @MainActor static func save(_ bundle: String) throws {
     try write(bundle)
     try? FileManager.default.removeItem(at: legacyFile)
-    UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     log.notice("[foreground] bundle saved: \(senders(bundle)) senders")
+    if appAway { scheduleUnlessSooner() }
   }
 
   private static func ensureDir() throws {
@@ -112,6 +113,40 @@ enum TransferCheck {
     return (object?["senders"] as? [Any])?.count ?? 0
   }
 
+  /// Whether iOS lets the app post notifications. It waits for the answer, which iOS gives on a
+  /// queue of its own, so Settings' switch reads it at once.
+  static func canNotify() -> Bool {
+    let answered = DispatchSemaphore(value: 0)
+    nonisolated(unsafe) var allowed = false
+    UNUserNotificationCenter.current().getNotificationSettings { settings in
+      allowed = settings.authorizationStatus == .authorized
+      answered.signal()
+    }
+    answered.wait()
+    return allowed
+  }
+
+  /// Asks the person to let the app post notifications the first time, which is the only time iOS
+  /// asks. After that it opens the app's notification settings, where only the person changes it.
+  @MainActor static func changeNotifying() async {
+    let center = UNUserNotificationCenter.current()
+    if await center.notificationSettings().authorizationStatus == .notDetermined {
+      _ = try? await center.requestAuthorization(options: [.alert, .sound])
+    } else if let settings = URL(string: UIApplication.openNotificationSettingsURLString) {
+      await UIApplication.shared.open(settings)
+    }
+  }
+
+  /// Clears the payments shown on the phone. The task posts every notification the app has.
+  private static func clearNotices() {
+    let center = UNUserNotificationCenter.current()
+    center.removeAllPendingNotificationRequests()
+    center.removeAllDeliveredNotifications()
+  }
+
+  /// Cancels the task, deletes the bundle and the seen ids, and clears the payments shown, so
+  /// sign-out leaves nothing of the account behind. It also runs when the phone forgets the account
+  /// that Face ID opens, and the page's next sync saves a new bundle.
   @MainActor static func delete() {
     BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
     try? FileManager.default.removeItem(at: file)
@@ -119,6 +154,7 @@ enum TransferCheck {
     try? FileManager.default.removeItem(at: legacyFile)
     // Remove legacy UserDefaults key if present from an earlier build.
     UserDefaults.standard.removeObject(forKey: "transferCheckTest.seen")
+    clearNotices()
   }
 
   /// Asks iOS for the next run `every` minutes from now, replacing any earlier request. iOS often
@@ -131,6 +167,25 @@ enum TransferCheck {
       log.notice("[background] task scheduled")
     } catch {
       log.error("[background] task not scheduled: \(String(describing: error), privacy: .public)")
+    }
+  }
+
+  /// Books a run while a bundle is stored. A run already booked to come no later stays, so visits to
+  /// the app don't delay it. iOS answers what is booked on a queue of its own, so the app holds
+  /// background time until then.
+  @MainActor private static func scheduleUnlessSooner() {
+    guard hasBundle() else { return }
+    let held = AppLifecycle.Hold(name: "zk.money payment check") {}
+    BGTaskScheduler.shared.getPendingTaskRequests { requests in
+      let next = Date(timeIntervalSinceNow: TimeInterval(every) * 60)
+      let sooner = requests.contains {
+        $0.identifier == identifier && ($0.earliestBeginDate ?? .distantPast) <= next
+      }
+      Task { @MainActor in
+        // Sign-out may have deleted the bundle meanwhile.
+        if !sooner, hasBundle() { schedule() }
+        held.end()
+      }
     }
   }
 
@@ -176,6 +231,12 @@ enum TransferCheck {
   }
 
   private static func check(since started: Date) async -> (String, Bool) {
+    // With nothing to show, the run asks the node nothing and books no next one: the app's next
+    // leave does.
+    let center = UNUserNotificationCenter.current()
+    guard await center.notificationSettings().authorizationStatus == .authorized else {
+      return ("skipped: the app's notifications are off", true)
+    }
     // Atomically snapshot the bundle, read seen ids, and schedule the next run on MainActor so
     // delete() cannot land between reading the bundle and scheduling.
     let initial: (String, Set<String>)? = await MainActor.run {
@@ -199,8 +260,6 @@ enum TransferCheck {
       if let reason = result["l1Error"] as? String {
         stepPrivate("L1 check failed: \(reason)", since: started)
       }
-      let center = UNUserNotificationCenter.current()
-      let allowed = await center.notificationSettings().authorizationStatus == .authorized
       for event in events {
         guard !Task.isCancelled else { return ("expired", false) }
         // Sign-out or account switch deletes or replaces the bundle while the check runs.
@@ -216,17 +275,17 @@ enum TransferCheck {
         content.title = title
         content.body = body
         content.sound = .default
-        // `add` throws when the app's notifications are off.
-        if allowed {
-          try await center.add(
-            UNNotificationRequest(identifier: "transfer-check:\(id)", content: content, trigger: nil))
-          step("notification posted", since: started)
-        } else {
-          step("notification not shown: the app's notifications are off", since: started)
-        }
+        // Throws once the person turns the app's notifications off, so the next run finds it again.
+        try await center.add(
+          UNNotificationRequest(identifier: "transfer-check:\(id)", content: content, trigger: nil))
+        step("notification posted", since: started)
         let nextSeen = seen.union([id])
         let stillUnchanged = await MainActor.run { () -> Bool in
-          guard (try? String(contentsOf: file, encoding: .utf8)) == text else { return false }
+          guard (try? String(contentsOf: file, encoding: .utf8)) == text else {
+            // A sign-out during the post cleared the others before this one showed.
+            if !hasBundle() { clearNotices() }
+            return false
+          }
           writeSeen(nextSeen)
           return true
         }

@@ -89,14 +89,14 @@ The app remembers each event it posted by its id, so it never posts one twice. A
 
 ## Run it in the iOS app
 
-The iOS app runs a background app refresh task (`TransferCheck.swift` in `packages/mobile/modules/wallet-engine/ios`). The page exports the bundle, as [the phones' check](#the-phones-check) says. The app saves it in a file that iOS lets the task read from the first unlock after a restart, and asks once to post notifications.
+The iOS app runs a background app refresh task (`TransferCheck.swift` in `packages/mobile/modules/wallet-engine/ios`). The page exports the bundle, as [the phones' check](#the-phones-check) says. The app saves it in a file that iOS lets the task read from the first unlock after a restart, and posts notifications once the person turns on Settings › Payment notifications, which asks iOS for them. While they are off, a run ends at once and asks the node nothing. Sign-out clears the notifications.
 
-The task asks iOS to run it no sooner than Settings' "Check for payments" says: 20 minutes, an hour or 3 hours after the last run started or the app last left the screen, and an hour until Settings picks. iOS decides when the task runs, from how often the person opens the app, and often hours apart. It never runs the task on the simulator, or for an app swiped away in the app switcher.
+The task asks iOS to run it no sooner than Settings' "Check for payments" says: 20 minutes, an hour or 3 hours after the last run started, or after the app left the screen with no run booked, and an hour until Settings picks. A visit to the app keeps a run already booked, unless Settings now picks a shorter time. iOS decides when the task runs, from how often the person opens the app, and often hours apart. It never runs the task on the simulator, or for an app swiped away in the app switcher.
 
 ### Build
 
 1. Install the Rust targets once: `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`.
-2. Build the library and its bindings. The script writes `transfer_checkFFI.xcframework` and `transfer_check.swift` to `packages/mobile/modules/wallet-engine/ios/transfer-check/`. Git ignores that folder, and `pod install` stops without it. It has no slice for Intel simulators.
+2. Build the library and its bindings. Skip this step when you build with `bootstrap.sh`, which runs the script itself. The script writes `transfer_checkFFI.xcframework` and `transfer_check.swift` to `packages/mobile/modules/wallet-engine/ios/transfer-check/`. Git ignores that folder, and `pod install` stops without it. It has no slice for Intel simulators.
 
    ```shell
    cd packages/mobile/transfer-check && ./build-ios.sh
@@ -110,8 +110,8 @@ The task asks iOS to run it no sooner than Settings' "Check for payments" says: 
 
 ### Run a check
 
-1. Open the app, sign in, and allow notifications. Wait for `[foreground] bundle saved: <n> senders`.
-2. Leave the app with the Home gesture. Do not swipe it away. The app logs `[background] task scheduled`. It logs `task not scheduled` instead when Background App Refresh is off or Low Power Mode is on.
+1. Open the app, sign in, and turn on Settings › Payment notifications. Wait for `[foreground] bundle saved: <n> senders`.
+2. Leave the app with the Home gesture. Do not swipe it away. The app logs `[background] task scheduled`, or nothing when a run is already booked. It logs `task not scheduled` instead when Background App Refresh is off or Low Power Mode is on.
 3. Send the account a payment.
 4. Wait for iOS to run the task. To run it at once, start the app from Xcode before step 1 (Product > Run). Set the `zkmoney` scheme's Run configuration to Release first, because a Debug build needs Metro. After step 3, pause the app (Debug > Pause) and run:
 

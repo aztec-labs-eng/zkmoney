@@ -44,7 +44,7 @@ export interface DailyDigest {
 
 /**
  * Settings: the account's @tag, then the look, whether the phone shows a payment while the person is
- * away, how often the phone checks for payments then and whether it sends a daily summary, Hide balance, the usage data the phone
+ * away and tells them of new ones, how often it checks for payments then and whether it sends a daily summary, Hide balance, the usage data the phone
  * shares and whether Face ID or a fingerprint opens the wallet, and what the app and the network
  * are, with the web's links, the Terms and the Privacy Policy. With the multi-passkey flow, Account
  * protection leads, with the Face ID switch beside it, and on an account with two passkeys a line
@@ -65,6 +65,7 @@ export function SettingsScreen({
   protection,
   onProtection,
   showingWork,
+  notifying,
   checkPace,
   dailyDigest,
   network,
@@ -99,6 +100,8 @@ export function SettingsScreen({
   onProtection(): void
   /** Whether the phone shows a payment while the person is away, which only its settings change. */
   showingWork?: ShowingWork
+  /** Whether iOS tells the person of payments found while the app is away. Absent: no switch shows. */
+  notifying?: ShowingWork
   /** How often the phone checks for payments while the app is away. Absent: no choice shows. */
   checkPace?: CheckPace
   /** Whether the phone sends a daily summary. Absent: no switch shows. */
@@ -184,10 +187,23 @@ export function SettingsScreen({
           }))}
         />
       </Section>
-      {(showingWork || checkPace || dailyDigest) && (
+      {(showingWork || notifying || checkPace || dailyDigest) && (
         <Section label={copy.notifications}>
-          {showingWork && <ShowingWorkSwitch showingWork={showingWork} platform={platform} />}
-          {checkPace && <CheckEveryGroup pace={checkPace} />}
+          {showingWork && (
+            <PhoneSettingSwitch
+              setting={showingWork}
+              label={copy.showingWork[platform]}
+              note={copy.showingWorkNote[platform]}
+            />
+          )}
+          {notifying && (
+            <PhoneSettingSwitch
+              setting={notifying}
+              label={copy.notifying}
+              note={copy.notifyingNote}
+            />
+          )}
+          {checkPace && <CheckEveryGroup pace={checkPace} platform={platform} />}
           {dailyDigest && <DailyDigestSwitch digest={dailyDigest} />}
         </Section>
       )}
@@ -221,36 +237,38 @@ export function SettingsScreen({
   )
 }
 
-/** Whether the phone shows a payment while the person is away, on a phone that can say. */
-function ShowingWorkSwitch({
-  showingWork,
-  platform,
+/** A switch the phone's own settings decide, with a note under it. */
+function PhoneSettingSwitch({
+  setting,
+  label,
+  note,
 }: {
-  showingWork: ShowingWork
-  platform: "ios" | "android"
+  setting: ShowingWork
+  label: string
+  note: string
 }) {
-  const shown = useSyncExternalStore(showingWork.subscribe, showingWork.get)
+  const on = useSyncExternalStore(setting.subscribe, setting.get)
   return (
     <>
       <SettingsGroup
         rows={[
           {
             kind: "switch",
-            label: copy.showingWork[platform],
-            on: shown,
-            onChange: () => showingWork.change(),
+            label,
+            on,
+            onChange: () => setting.change(),
           },
         ]}
       />
       <Text variant="caption" tone="secondary">
-        {copy.showingWorkNote[platform]}
+        {note}
       </Text>
     </>
   )
 }
 
 /** How often the phone checks for payments while the app is away. */
-function CheckEveryGroup({ pace }: { pace: CheckPace }) {
+function CheckEveryGroup({ pace, platform }: { pace: CheckPace; platform: "ios" | "android" }) {
   const [every, setEvery] = useState(() => pace.checkEvery())
   return (
     <>
@@ -258,7 +276,7 @@ function CheckEveryGroup({ pace }: { pace: CheckPace }) {
         title={copy.checkEvery}
         rows={CHECK_EVERY.map((minutes) => ({
           kind: "choice",
-          label: copy.checkEveryChoices[minutes],
+          label: copy.checkEveryChoices[platform][minutes],
           checked: every === minutes,
           onPress: () => {
             pace.setCheckEvery(minutes)
@@ -267,7 +285,7 @@ function CheckEveryGroup({ pace }: { pace: CheckPace }) {
         }))}
       />
       <Text variant="caption" tone="secondary">
-        {copy.checkEveryNote}
+        {copy.checkEveryNote[platform]}
       </Text>
     </>
   )

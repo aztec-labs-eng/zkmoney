@@ -15,9 +15,9 @@
 !/packages/design/mobile
 
 # What the .gitignore files leave out of those folders, except the wallet page, the native prover,
-# and the Android transfer-check library. Git ignores all three, and `pnpm engine:sync`,
-# `pnpm prover:sync`, and `packages/mobile/transfer-check/build-android.sh` place them under
-# modules/wallet-engine before a build, so the upload carries them.
+# and the transfer-check libraries. Git ignores all three, and `pnpm engine:sync`,
+# `pnpm prover:sync`, and `build-ios.sh` and `build-android.sh` in packages/mobile/transfer-check
+# place them under modules/wallet-engine before a build, so the upload carries them.
 node_modules
 dist
 coverage
