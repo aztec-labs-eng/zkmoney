@@ -171,8 +171,10 @@ export type * from "./protocol/withdraw"
  * withdrawal's `invest` names the asset it takes from Investments.
  * Version 59 says when the phone key logged in, `byPhoneKey`, on `accountProtection`'s reply and
  * on a kept account.
+ * Version 60 opens a split link in the page: `openLink` and `readScan` answer `split` with its id,
+ * and the `linkSplit` Store holds the split.
  */
-export type ProtocolVersion = 59
+export type ProtocolVersion = 60
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
