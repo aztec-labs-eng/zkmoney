@@ -263,6 +263,19 @@ describe("the ways to get paid", () => {
     )
   })
 
+  it("saves a pasted bank number as the web's field keeps it, without cutting it to length", async () => {
+    const { save, details } = store()
+    const iban = "FR14\u00a02004\u202f1010 0505 0001 3M02 606\n"
+    const bank = { kind: "bank", country: "FR", format: "iban", name: "Ada" } as const
+    expect(await savePayWay(save, { ...bank, fields: { iban } })).toEqual({ saved: true, id: 1 })
+    expect(details()?.methods[0]).toMatchObject({
+      fields: { iban: "FR1420041010050500013M02606" },
+    })
+    expect(
+      await savePayWay(save, { ...bank, fields: { iban: "FR14 2004 1010 0505 0001 3M02 6061" } }),
+    ).toMatchObject({ problems: { iban: "invalid" } })
+  })
+
   it("projects pay ways, default country first, and publishing state from local or sent operations", () => {
     const choices = payWayChoices(["en-GB"])
     expect(choices.defaultCountry).toBe("GB")
