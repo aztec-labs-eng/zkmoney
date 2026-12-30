@@ -174,6 +174,18 @@ describe("selectContactChat", () => {
     ])
   })
 
+  it("shows no payment from a contact whose split share another account paid", () => {
+    const rows = [
+      tx({ action: "receive", from: "mallory", txHash: "0xm", requestId: "s" } as never),
+    ]
+    const share = request({
+      id: "s",
+      amountAtomic: (5n * E18).toString(),
+      split: { index: 0, share: 0 },
+    })
+    expect(chat({ rows }, [share], ada)).toEqual([])
+  })
+
   it("shows an Ethereum wallet's deposits and its fresh-address withdrawal as one bubble", () => {
     const groupId = `0x${"9a".repeat(32)}` as Hex
     const burn = (over: Partial<WithdrawalRecord>) =>

@@ -87,6 +87,8 @@ export interface PaymentRequest extends Omit<StoredRequest, "status"> {
    * it has one. Activity and the CSV export show the request in its place.
    */
   paidByDeposit?: { sipaAddress: string; inboxIndex?: string }
+  /** A split share that names a contact, which another account paid. */
+  paidByOther?: true
 }
 
 export interface Requests {
@@ -399,14 +401,15 @@ export const FUNDING_SKEW_MS = 2 * 60_000
 /**
  * Each request with its status as the chain has it, whatever the user did to it since. A migrated
  * `paid` request is paid. An incoming request is paid while a send carrying its id in
- * `Transfer.meta` has not failed. An outgoing one is paid by a receive carrying its id, from its
- * contact when it names one, that covers the token and amount. A claimed deposit to a request
- * link's address pays one request there: the oldest live one, else the newest cancelled one, and no
- * request whose payment another already counts. Each address's deposit is a payment of its own, even
- * when one transaction swept several addresses. An edit mints another request at the same address
- * and cancels the one it replaces, which a paid request refuses, so two live requests there mean the
- * older was paid first. A request minted after the deposit was funded takes it only when none minted
- * before can. A request a deposit pays names that payment.
+ * `Transfer.meta` has not failed. An outgoing one is paid by a receive carrying its id that covers
+ * the token and amount, from its contact when it names one. A split share its contact has not paid
+ * takes that receive from anyone, as whoever holds the split's link can pay it. A claimed deposit
+ * to a request link's address pays one request there: the oldest live one, else the newest
+ * cancelled one, and no request whose payment another already counts. Each address's deposit is a
+ * payment of its own, even when one transaction swept several addresses. An edit mints another
+ * request at the same address and cancels the one it replaces, which a paid request refuses, so two
+ * live requests there mean the older was paid first. A request minted after the deposit was funded
+ * takes it only when none minted before can. A request a deposit pays names that payment.
  */
 export function resolveRequests(
   stored: readonly StoredRequest[],
@@ -420,6 +423,7 @@ export function resolveRequests(
     byRequest.set(id, [...(byRequest.get(id) ?? []), tx])
   }
   const paid = new Map<string, string | undefined>()
+  const paidByOther = new Set<string>()
   for (const request of stored) {
     if (request.status === "paid") {
       paid.set(request.id, request.fulfillmentTxHash)
@@ -436,14 +440,17 @@ export function resolveRequests(
       continue
     }
     const tag = lower(request.contactTag)
-    const receive = txs.find(
+    const receives = txs.filter(
       (tx): tx is TokenTransaction =>
         tx.action === "receive" &&
         !!tx.txHash &&
-        (!tag || tag === lower((tx as TokenTransaction).from)) &&
         fulfillmentSatisfiesRequest(request, tx as TokenTransaction),
     )
-    if (receive) paid.set(request.id, receive.txHash)
+    const own = receives.find((tx) => !tag || tag === lower(tx.from))
+    const receive = own ?? (request.split && receives[0])
+    if (!receive) continue
+    paid.set(request.id, receive.txHash)
+    if (!own) paidByOther.add(request.id)
   }
 
   const addresses = new Set(stored.flatMap((r) => (r.sipaAddress ? [lower(r.sipaAddress)] : [])))
@@ -516,6 +523,7 @@ export function resolveRequests(
       ...request,
       status: "fulfilled",
       fulfillmentTxHash: paid.get(request.id),
+      ...(paidByOther.has(request.id) && { paidByOther: true as const }),
       ...(deposit && {
         paidByDeposit: { sipaAddress: deposit.sipaAddress, inboxIndex: deposit.inboxIndex },
       }),
