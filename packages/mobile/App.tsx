@@ -24,6 +24,7 @@ import {
   AWAY,
   followLiveNotificationCopy,
   followWorkTitle,
+  heldPayment,
 } from "./src/logic/payment/liveNotificationCopy"
 import { showLiveActivityWidget } from "./src/logic/payment/liveActivityWidget"
 import { followShowingWork } from "./src/logic/payment/showingWork"
@@ -77,10 +78,12 @@ const workPace = createWorkPace(WalletEngine)
 const timing = followWorkPace(workPace, AppState)
 if (WalletEngine.describeWork) {
   WalletEngine.addListener("onProvedPart", () => timing.provedPart())
-  followLiveNotificationCopy(engine.payment, engine.store("contacts"), (words) => {
-    const payment = engine.payment.get()
+  const held = heldPayment(engine)
+  followLiveNotificationCopy(held, engine.store("contacts"), (words) => {
+    const payment = held.get()
     const step = payment && reached(payment)
-    timing.saw(words, payment?.since)
+    // A payment that was sent ended now: its clock says when its Operation took the hash.
+    timing.saw(words, words?.outcome ? undefined : payment?.since)
     WalletEngine.describeWork?.(
       words && {
         ...words,
