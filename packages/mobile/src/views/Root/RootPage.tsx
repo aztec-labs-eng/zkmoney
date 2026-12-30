@@ -32,6 +32,8 @@ import { AddFundsScreen } from "../AddFundsScreen/AddFundsScreen"
 import { DepositScreen } from "../DepositScreen/DepositScreen"
 import { InvestDepositScreen } from "../InvestDepositScreen/InvestDepositScreen"
 import { RequestScreen } from "../RequestScreen/RequestScreen"
+import { SplitFormScreen } from "../SplitFormScreen/SplitFormScreen"
+import { SplitScreen } from "../SplitScreen/SplitScreen"
 import { SendScreen } from "../SendScreen/SendScreen"
 import { L1WalletScreen } from "../L1WalletScreen/L1WalletScreen"
 import { WithdrawScreen } from "../WithdrawScreen/WithdrawScreen"
@@ -95,6 +97,8 @@ interface Props {
   openMove(direction: MoveDirection, amount?: string, vault?: string): void
   openAsk(person: Person, amount?: string): void
   investWithdraw(line: EngineInvestLine, opening?: InvestOpening): void
+  /** Request link offers Split a bill, and a split's notification opens its page. */
+  splits: boolean
 }
 
 /** The page a tab holds, or the one open over it, with the notices under each tab's balance. */
@@ -132,6 +136,7 @@ export function RootPage({
   openMove,
   openAsk,
   investWithdraw,
+  splits,
 }: Props) {
   const {
     bar,
@@ -157,6 +162,10 @@ export function RootPage({
     openInvestAsset,
     investDeposit,
     openPerson,
+    bill,
+    split,
+    openSplitForm,
+    openSplit,
   } = nav
   const { page, method, backupPlaces, signOut, onSignOut } = auth
   const { seen, leftDrop, openOutcome, dropped, lostOutcome, listedRow, toldPayment } = outcomes
@@ -424,7 +433,29 @@ export function RootPage({
           engine={engine}
           account={account}
           initialAmount={requestAmount}
+          {...(splits && {
+            onSplit: (total: string, note: string) => openSplitForm({ total, note }),
+          })}
           onBack={() => open(bar)}
+        />
+      )}
+      {holds === "split" && account && (
+        <SplitFormScreen
+          engine={engine}
+          account={account}
+          {...bill}
+          onBack={() => open(bar)}
+          onCreated={(index) => openSplit(index, true)}
+          onWay={(id) => openSheet({ kind: "payWay", id })}
+        />
+      )}
+      {holds === "splitPage" && account && (
+        <SplitScreen
+          key={split.index}
+          engine={engine}
+          index={split.index}
+          created={split.created}
+          onBack={() => open("activity")}
         />
       )}
       {holds === "addFunds" && account && (
@@ -469,7 +500,7 @@ export function RootPage({
           opener={(item) => {
             // Opening an entry may clear it, so only an entry whose row or Account
             // protection opens is opened.
-            const tap = entryTap(item, account.activity, multiPasskey)
+            const tap = entryTap(item, account.activity, multiPasskey, splits)
             if (!tap) return undefined
             if (tap === "read")
               return () =>
@@ -477,6 +508,7 @@ export function RootPage({
             return () => {
               void engine.request("notificationsAction", { action: "open", id: item.id })
               if (tap === "protection") open("protection")
+              else if ("split" in tap) openSplit(tap.split)
               else openDetail(tap.open)
             }
           }}

@@ -12,10 +12,10 @@ export type BusyWork =
 
 /**
  * The page's work that iOS would pause with the app: a payment, the publish that a request link's
- * first hand-out starts, or the broadcast that tells the relayer of a deposit address Add money or
- * an Investments deposit waits to show.
+ * first hand-out starts, the broadcast that tells the relayer of a deposit address Add money or
+ * an Investments deposit waits to show, or a new split's save and publish.
  */
-export type HeldWork = BusyWork | "shareRequestLink" | "depositAddress"
+export type HeldWork = BusyWork | "shareRequestLink" | "depositAddress" | "createSplit"
 
 /**
  * The work the page runs now that iOS would pause with the app, so a screen asks the person to keep

@@ -55,6 +55,8 @@ function palette(theme: Theme) {
       fieldFocus: design["border-active"],
       /** The flat color under the action gradient, for what cannot draw a gradient, such as the tab bar. */
       action: design["border-active"],
+      /** A link's words, lighter in dark so they read on the dark tiles. */
+      link: design["text-link"],
       /** A small label capsule's fill, such as the currency beside an amount. */
       chip: control,
       /** The rim of a SegmentedControl's lens. */
@@ -322,6 +324,9 @@ export const size = {
   dockMenu: 240,
   /** The arms of the corners a scanned code lines up in. */
   viewfinderCorner: 32,
+  /** A custom split row's inline amount box width and minimum touch height. */
+  splitAmountBox: 88,
+  inlineInput: 44,
 } as const
 
 /**

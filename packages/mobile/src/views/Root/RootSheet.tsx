@@ -2,6 +2,7 @@ import type {
   ChatLine,
   EngineProtection,
   EngineSavingsLine,
+  EngineSplitPage,
 } from "@obsidion/mobile-engine/protocol"
 import { contactOf, counterpartyOf } from "../../logic/contacts/contacts"
 import type {
@@ -28,6 +29,8 @@ import { OutcomeSheet } from "../PaymentOutcome/PaymentOutcome"
 import { ReceiveSheet } from "../ReceiveSheet/ReceiveSheet"
 import { RequestLinkSheet } from "../RequestLinkSheet/RequestLinkSheet"
 import { SplitLinkSheet } from "../SplitLinkSheet/SplitLinkSheet"
+import { SplitPageSheet } from "../SplitScreen/SplitScreen"
+import { PayWaySheet } from "../PayWaySheet/PayWaySheet"
 import { SendSheet } from "../SendSheet/SendSheet"
 import { KeyAddSheet } from "../KeyAddSheet/KeyAddSheet"
 import { SavingsMoveSheet } from "../SavingsMoveSheet/SavingsMoveSheet"
@@ -74,6 +77,11 @@ interface Options {
   onAsked(ask: { tag: string; amount: string }): void
   onConsent(share: boolean): void
   onDemo?(): void
+  /** Receive offers Split a bill. */
+  splits: boolean
+  /** The open split page, and the sheet it holds open over it. */
+  splitPage: EngineSplitPage | undefined
+  splitSheet: EngineSplitPage["sheet"]
 }
 
 /**
@@ -105,6 +113,9 @@ export function rootSheet({
   onAsked,
   onConsent,
   onDemo,
+  splits,
+  splitPage,
+  splitSheet,
 }: Options) {
   const {
     over,
@@ -126,6 +137,7 @@ export function rootSheet({
     open,
     openSend,
     openRequest,
+    openSplitForm,
   } = nav
   const {
     route,
@@ -379,6 +391,13 @@ export function rootSheet({
         renamed={pageSheet.renamed}
         onClose={() => closeSheet(pageSheet)}
       />
+    ) : account && pageSheet?.kind === "payWay" ? (
+      <PayWaySheet
+        key={opens}
+        engine={engine}
+        id={pageSheet.id}
+        onClose={() => closeSheet(pageSheet)}
+      />
     ) : account && pageSheet?.kind === "receive" ? (
       <ReceiveSheet
         key={opens}
@@ -390,6 +409,14 @@ export function rootSheet({
           closeSheet(pageSheet)
           openRequest()
         }}
+        onSplit={
+          splits
+            ? () => {
+                closeSheet(pageSheet)
+                openSplitForm()
+              }
+            : undefined
+        }
         onAddMoney={() => {
           closeSheet(pageSheet)
           open("addFunds")
@@ -409,6 +436,13 @@ export function rootSheet({
           open("withdraw")
         }}
         onClose={() => closeSheet(pageSheet)}
+      />
+    ) : account && splitPage && splitSheet ? (
+      <SplitPageSheet
+        key={splitSheet.kind === "confirm" ? `confirm-${splitSheet.share}` : "cancel"}
+        engine={engine}
+        page={splitPage}
+        sheet={splitSheet}
       />
     ) : !account && page.sheet ? (
       <WayInSheet
