@@ -309,7 +309,12 @@ function Picker({
       )}
       {open || places ? (
         <View style={styles.links}>
-          <TextButton label={splitCopy.notOnList} disabled={checking} onPress={notOnList} />
+          <TextButton
+            label={splitCopy.notOnList}
+            tone="link"
+            disabled={checking}
+            onPress={notOnList}
+          />
         </View>
       ) : (
         step.ask && (
@@ -346,6 +351,7 @@ function Places({
                 action: (
                   <TextButton
                     label={splitCopy.pay}
+                    accessibilityLabel={`${splitCopy.pay} ${place.shown}`}
                     tone="brand"
                     disabled={checking}
                     onPress={() => onPay(place)}

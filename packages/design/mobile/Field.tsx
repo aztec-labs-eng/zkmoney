@@ -16,6 +16,8 @@ export interface FieldProps
     | "autoFocus"
     | "autoCapitalize"
     | "editable"
+    | "multiline"
+    | "maxLength"
   > {
   label: string
   /** Beside the label, at the other end: "Available: $12.00". */
@@ -88,7 +90,9 @@ export function Field({
           {...input}
           accessibilityLabel={label}
           autoCorrect={autoCorrect}
-          returnKeyType={NUMBER_PADS.has(input.keyboardType) ? undefined : "done"}
+          returnKeyType={
+            NUMBER_PADS.has(input.keyboardType) || input.multiline ? undefined : "done"
+          }
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           placeholderTextColor={color.textSecondary}

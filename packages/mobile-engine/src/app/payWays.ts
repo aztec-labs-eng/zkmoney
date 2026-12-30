@@ -15,7 +15,7 @@ import {
   type PayDetails,
   type PayDetailsRecord,
 } from "@obsidion/front-core/headless"
-import { bankEntry } from "@obsidion/wallet-features/flows/payDetails/bankEntry"
+import { bankEntry, type BankEntry } from "@obsidion/wallet-features/flows/payDetails/bankEntry"
 import {
   DEFAULT_PAY_APP,
   PAY_APPS,
@@ -106,6 +106,18 @@ const isBankFormat = (format: string): format is BankFormatId => Object.hasOwn(B
 const isPayApp = (app: string): app is PayApp => (PAY_APP_IDS as readonly string[]).includes(app)
 
 /**
+ * A bank number with only the characters the web's field keeps as it is typed (`typeBankField`), so
+ * a paste with a non-breaking space or a line break saves as it does on the web. It isn't cut to
+ * the field's length: a number one digit too long comes back as a problem, not saved as another.
+ */
+function bankFieldChars(entry: BankEntry | undefined, value: string): string {
+  if (!entry) return value
+  return entry.chars === "digits"
+    ? value.replace(/\D/g, "")
+    : value.replace(/[^A-Za-z0-9]/g, "").toUpperCase()
+}
+
+/**
  * The app's draft as wallet-features types it; an app the page doesn't know refuses. A bank draft
  * with no known format takes its country's first, as the web's form does, so an empty country
  * comes back as a problem.
@@ -113,7 +125,13 @@ const isPayApp = (app: string): app is PayApp => (PAY_APP_IDS as readonly string
 function draftFrom(draft: EnginePayWayDraft): PayWayDraft {
   if (draft.kind === "bank") {
     const format = isBankFormat(draft.format) ? draft.format : bankDraft(draft.country).format
-    return { ...draft, format, fields: { ...draft.fields } }
+    const fields = { ...draft.fields }
+    for (const { key } of BANK_FORMATS[format].fields) {
+      const value = fields[key]
+      if (value !== undefined)
+        fields[key] = bankFieldChars(bankEntry(key, format, draft.country), value)
+    }
+    return { ...draft, format, fields }
   }
   if (draft.kind === "app") {
     if (!isPayApp(draft.app)) throw new WalletError("invariant", `no pay app ${draft.app}`)
