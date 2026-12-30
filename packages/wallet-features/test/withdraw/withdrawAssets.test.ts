@@ -1,8 +1,7 @@
 /**
  * Each non-DAI route is gated on what the manifest publishes. USDC and USDT come out of the `MultiStepExecutor` or the
  * stablecoin withdrawal executor, which swap only on a deployment paying mainnet DAI on mainnet; ETH comes out of a deployment whose executor
- * runs the swap. Both gates fail closed rather than offer a route that would strand the DAI. A bearer cash-out gets
- * no ETH, whatever the manifest publishes.
+ * runs the swap. Both gates fail closed rather than offer a route that would strand the DAI.
  */
 import { describe, expect, it } from "vitest"
 import { withdrawalReceiveAssets } from "../../src/withdraw/withdrawAssets"
@@ -58,15 +57,5 @@ describe("withdrawalReceiveAssets", () => {
   it("offers ETH only where the deployment pays it out", () => {
     expect(ids({ token: MAINNET_DAI }, { ethPayout: true })).toEqual(["DAI", "ETH"])
     expect(ids({ token: MAINNET_DAI }, { ethPayout: false })).toEqual(["DAI"])
-  })
-
-  it("offers a bearer cash-out no ETH, and keeps its stablecoins", () => {
-    const tuple = {
-      stablecoinWithdrawalExecutor: EXECUTOR,
-      token: MAINNET_DAI,
-      chainId: "1",
-    }
-    expect(ids(tuple, { bearer: true, ethPayout: true })).toEqual(["DAI", "USDC", "USDT"])
-    expect(ids(tuple, { ethPayout: true })).toEqual(["DAI", "USDC", "USDT", "ETH"])
   })
 })

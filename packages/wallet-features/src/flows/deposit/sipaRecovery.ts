@@ -235,6 +235,10 @@ export async function recoverDeposit(
   const tuple = await chain.oxideTuple.read()
   const token = requireTupleField(tuple, "token") as Address
 
+  const { origin } = record
+  // The recovery's call names the account that signs it.
+  const publishes =
+    origin && origin.protocol !== "legacy-eoa" ? [origin.recoveryAccount] : undefined
   let channel: L1ExitChannel
   if (platform.l1.viaHelperPage()) {
     const destination = opts.destination
@@ -243,6 +247,7 @@ export async function recoverDeposit(
     }
     channel = platform.l1.helperPageChannel({
       destination,
+      publishes,
       chainId: config.l1ChainId,
       publicClient,
       display: {
@@ -265,7 +270,7 @@ export async function recoverDeposit(
       onStage: opts.onStage,
     })
   } else {
-    channel = await platform.l1.walletChannel({ from: opts.from, onStage: opts.onStage })
+    channel = await platform.l1.walletChannel({ from: opts.from, onStage: opts.onStage, publishes })
   }
 
   const keys = await opts.session.auth.sessionKeys()
@@ -274,7 +279,6 @@ export async function recoverDeposit(
   const passkey = await oxideAccountPasskey(keys.authProvider)
   const reader = createOxideL1Reader(publicClient)
   let accountInitCode: Hex | undefined
-  const origin = record.origin
   if (origin && origin.protocol !== "legacy-eoa") {
     const predicted = await predictAccountAddress(
       publicClient,

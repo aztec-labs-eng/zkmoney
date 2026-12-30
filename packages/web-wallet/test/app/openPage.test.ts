@@ -1,6 +1,7 @@
 /** One config and one set of reads per page: every session reads what ContractService was built from. */
 import { expect, it, vi } from "vitest"
-import { valueOf, type BridgeInProvider } from "@obsidion/front-core"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { ownL1Account, valueOf, type BridgeInProvider } from "@obsidion/front-core"
 import { createPace } from "@obsidion/core/cadence"
 import { openPage, pageSessionDeps } from "../../src/app/sessionDeps"
 import { namespaceOf } from "../../src/session/session"
@@ -43,4 +44,17 @@ it("bridges in through a demo's bridge in place of the profile's, and none witho
     { errors: testErrors() },
   )
   expect(valueOf(none.bridgeInProvider)).toBeNull()
+})
+
+it("sends no L1 transaction that names the signed-in user's account", async () => {
+  const page = openPage(await sandboxBoot(), { errors: testErrors() })
+  vi.spyOn(page.auth, "getSecretKey").mockResolvedValue(new Fr(7n))
+  const accountFactory = `0x${"fa".repeat(20)}`
+  vi.spyOn(page.chain.oxideTuple, "read").mockResolvedValue({ accountFactory } as never)
+  const account = await ownL1Account(page.auth, page.chain.oxideTuple)
+
+  const tx = { to: "0x01", data: account!, chainId: 1 } as const
+  await expect(
+    page.platform.l1.helperPageTransfer({ tx, display: { title: "", lines: [] } }),
+  ).rejects.toMatchObject({ code: "tx.publishesAccount" })
 })

@@ -370,9 +370,13 @@ export async function signTeeBatch(args: {
   }
 }
 
-/** The signed withdrawals' finalization requests, as their broadcasts carry them. */
+/** A withdrawal's finalization request, as its broadcast carries it. */
+export const encodeFinalizationRequest = (data: WithdrawalFinalizationData): Hex =>
+  `0x${encodeFinalizationData(data).toString("hex")}`
+
+/** The signed withdrawals' finalization requests. */
 export function encodeFinalizationRequests(data: WithdrawalFinalizationData[]): Hex[] {
-  return data.map((withdrawal) => `0x${encodeFinalizationData(withdrawal).toString("hex")}` as Hex)
+  return data.map(encodeFinalizationRequest)
 }
 
 /**

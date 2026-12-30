@@ -7,7 +7,9 @@
  *     ERC-1271, failing closed unless the account and salt open the committed
  *     `recoveryCommitment`, and the token goes to `target` — deploying the clone first when it has
  *     no code, in the same transaction. The signature carries a short deadline: it is submitted at once, and past the
- *     deadline it can no longer divert DAI that reaches the escrow later.
+ *     deadline it can no longer divert DAI that reaches the escrow later. The refund of an executor's bridge-out waits
+ *     in a `RecoveryEscrow`, which has no run: its factory's `recover` deploys and empties it in one call, and its
+ *     signature covers no nonce.
  *
  * Both write the record on confirmation, from what their tx logged: a run that logged no run writes
  * nothing, and a recovery that a run after the release beat leaves the record the run's. Pure over
@@ -17,9 +19,14 @@
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { Address, Hex } from "viem"
 import { escrowERC20RecoveryDigest } from "@obsidion/l1-contracts/escrow.js"
+import {
+  encodeRecoveryEscrowRecover,
+  recoveryEscrowDigest,
+} from "@obsidion/l1-contracts/recovery_escrow.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import {
   loggedBefore,
+  type SwapEscrowCall,
   type SwapEscrowReader,
   type SwapEscrowRecovery,
   type SwapRecovery,
@@ -35,7 +42,9 @@ import {
   escrowRelease,
   escrowRunCall,
   isBridgeRefund,
+  refundEscrow,
   type EscrowLeg,
+  type RefundEscrow,
 } from "../core/services/bridge/escrowLeg"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
 import type { Withdrawals } from "../engine/withdrawals/withdrawals"
@@ -187,15 +196,7 @@ export async function signEscrowRecovery(
   copy: { owner: string; ran?: string } = { owner: "withdrawal" },
 ): Promise<{ signature: Hex; nonce: Hex; deadline: bigint }> {
   const { recovery } = deps
-  const commitment = deriveRecoveryCommitment(
-    recovery.salt,
-    EthAddress.fromString(recovery.account),
-  )
-  if (commitment.toString().toLowerCase() !== recoveryCommitment.toLowerCase()) {
-    throw new WalletError("escrow.recoveryAccountMismatch", escrow, {
-      data: { owner: copy.owner },
-    })
-  }
+  requireOpens(recovery, recoveryCommitment, escrow, copy.owner)
   await requireFunded(deps, escrow, token, copy.ran)
   const nonceBytes = deps.makeNonce?.() ?? crypto.getRandomValues(new Uint8Array(32))
   const nonce = `0x${Buffer.from(nonceBytes).toString("hex")}` as Hex
@@ -211,6 +212,93 @@ export async function signEscrowRecovery(
   return { signature: await deps.signAccount(recovery.account, digest), nonce, deadline }
 }
 
+/** Whether `recovery`'s account and salt open `recoveryCommitment`. */
+export function opensRecoveryCommitment(
+  { salt, account }: SwapRecovery,
+  recoveryCommitment: Hex,
+): boolean {
+  const opens = deriveRecoveryCommitment(salt, EthAddress.fromString(account)).toString()
+  return opens.toLowerCase() === recoveryCommitment.toLowerCase()
+}
+
+/** Refuses a recovery account and salt that do not open `recoveryCommitment`: a guaranteed revert. */
+function requireOpens(
+  recovery: SwapRecovery,
+  recoveryCommitment: Hex,
+  escrow: Address,
+  owner: string,
+): void {
+  if (!opensRecoveryCommitment(recovery, recoveryCommitment))
+    throw new WalletError("escrow.recoveryAccountMismatch", escrow, { data: { owner } })
+}
+
+/** The signed `recover` of a bridge's refund. */
+async function refundRecoverCall(
+  deps: SwapEscrowRecoveryDeps,
+  { factory, escrow, recoveryCommitment, token }: RefundEscrow,
+): Promise<SwapEscrowCall> {
+  const { recovery, target } = deps
+  requireOpens(recovery, recoveryCommitment, escrow, "withdrawal")
+  await requireFunded(deps, escrow, token)
+  const deadline = (await deps.chainNow()) + SWAP_ESCROW_RECOVERY_DEADLINE_S
+  const digest = recoveryEscrowDigest({
+    escrow,
+    chainId: BigInt(deps.chainId),
+    target,
+    token,
+    deadline,
+  })
+  const signature = await deps.signAccount(recovery.account, digest)
+  const recoverySalt = recovery.salt.toString() as Hex
+  const { account } = recovery
+  return {
+    to: factory,
+    data: encodeRecoveryEscrowRecover({
+      recoverySalt,
+      account,
+      signature,
+      target,
+      token,
+      deadline,
+    }),
+  }
+}
+
+/** Sends a recovery and resolves to what the escrow logged. */
+async function sendRecovery(
+  deps: SwapEscrowRecoveryDeps,
+  { factory, escrow }: Pick<EscrowLeg, "factory" | "escrow">,
+  call: SwapEscrowCall,
+): Promise<SwapEscrowRecovery> {
+  const [from, to] = [escrow, deps.target].map((address) => address.slice(0, 10))
+  logger.log(`[swapEscrow] recovering ${from}… → ${to}… (awaiting wallet signature)`)
+  const hash = await deps.channel.sendTransaction(call.to, call.data)
+  logger.log(`[swapEscrow] recovery tx ${hash} sent — awaiting receipt`)
+  if (!(await deps.channel.waitForReceipt(hash))) {
+    throw new WalletError("tx.failed", `recovery transaction ${hash} reverted`)
+  }
+  const { recovered } = await deps.reader.logsIn(hash, factory, escrow)
+  if (!recovered)
+    throw new WalletError("invariant", `recovery transaction ${hash} logged no recovery`)
+  logger.log(`[swapEscrow] recovered ${from}… in tx ${hash}`)
+  return recovered
+}
+
+async function storeRecovery(
+  { store, record, target }: SwapEscrowRecoveryDeps,
+  { txHash }: SwapEscrowRecovery,
+): Promise<void> {
+  await store.apply(recordKey(record), {
+    type: "patch",
+    fields: {
+      phase: "recovered",
+      recoveryTxHash: txHash,
+      recoveryTarget: target,
+      reorgEpoch: record.reorgEpoch,
+    },
+  })
+}
+
 /**
  * Send what the escrow holds to `target`, signed by the recovery account. Resolves to the escrow's
  * `EscrowRecovered`: what moved, and where.
@@ -219,6 +307,12 @@ export async function runSwapEscrowRecovery(
   deps: SwapEscrowRecoveryDeps,
 ): Promise<SwapEscrowRecovery> {
   const { record, recovery } = deps
+  const held = refundEscrow(record)
+  if (held) {
+    const recovered = await sendRecovery(deps, held, await refundRecoverCall(deps, held))
+    await storeRecovery(deps, recovered)
+    return recovered
+  }
   const leg = requireLeg(record)
   const token = escrowHeldToken(leg, record, deps.dai)
   // Once the escrow ran, only a bridge's refund is the withdrawal's to take back.
@@ -233,33 +327,9 @@ export async function runSwapEscrowRecovery(
     ...signed,
   })
 
-  logger.log(
-    `[swapEscrow] recovering ${leg.escrow.slice(0, 10)}… → ${deps.target.slice(
-      0,
-      10,
-    )}… (awaiting wallet signature)`,
-  )
-  const hash = await deps.channel.sendTransaction(call.to, call.data)
-  logger.log(`[swapEscrow] recovery tx ${hash} sent — awaiting receipt`)
-  if (!(await deps.channel.waitForReceipt(hash))) {
-    throw new WalletError("tx.failed", `recovery transaction ${hash} reverted`)
-  }
-  const { recovered } = await deps.reader.logsIn(hash, leg.factory, leg.escrow)
-  if (!recovered)
-    throw new WalletError("invariant", `recovery transaction ${hash} logged no recovery`)
+  const recovered = await sendRecovery(deps, leg, call)
   // A run that landed first took what the release paid; this recovery took only what came after.
   const ran = refund ? undefined : await releasedRun(deps, leg, record)
-  if (!ran || loggedBefore(recovered, ran)) {
-    await deps.store.apply(recordKey(record), {
-      type: "patch",
-      fields: {
-        phase: "recovered",
-        recoveryTxHash: hash,
-        recoveryTarget: deps.target,
-        reorgEpoch: record.reorgEpoch,
-      },
-    })
-  }
-  logger.log(`[swapEscrow] recovered ${leg.escrow.slice(0, 10)}… in tx ${hash}`)
+  if (!ran || loggedBefore(recovered, ran)) await storeRecovery(deps, recovered)
   return recovered
 }

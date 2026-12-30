@@ -9,6 +9,7 @@ import {
 } from "@obsidion/l1-contracts/artifacts.js"
 import { MAINNET_DAI } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
+import { predictRecoveryEscrow } from "@obsidion/l1-contracts/recovery_escrow.js"
 import {
   decodeFunctionData,
   getAddress,
@@ -23,6 +24,7 @@ import {
 import { mappingSlot } from "../../../src/oxide/tip/balanceSlot.js"
 import { assertRouteOnExecutor } from "../../../src/oxide/holdings/holdingDeployment.js"
 import {
+  bridgeRefundEscrowAddress,
   stableConversionMinOut,
   buildExecutorBridgeOut,
   decodeExecutorBridgeOut,
@@ -35,7 +37,12 @@ import { withMulticall } from "../../utils/withMulticall.js"
 const at = (n: number) => getAddress(`0x${n.toString(16).padStart(40, "0")}`)
 const ADAPTERS = { makerPsm: at(0xa1), curve: at(0xa2), across: at(0xa3) }
 const DEPLOYMENT = {
-  executor: { id: "fea-multistep-v6", address: at(0xe0), adapters: ADAPTERS },
+  executor: {
+    id: "fea-multistep-v6",
+    address: at(0xe0),
+    adapters: ADAPTERS,
+    recoveryEscrowFactory: at(0xef),
+  },
   portal: at(0xb0),
   token: MAINNET_DAI.toString() as Address,
   feeJar: at(0x6a),
@@ -65,9 +72,9 @@ describe("buildExecutorBridgeOut", () => {
     ["USDC", ADAPTERS.makerPsm],
     ["USDT", ADAPTERS.curve],
   ] as const)(
-    "pays the fee jar, converts DAI to %s and deposits it on Across, refunding the recovery account",
+    "pays the fee jar, converts DAI to %s and deposits it on Across, refunding the recovery escrow",
     (token, conversion) => {
-      const { operation, payload } = buildExecutorBridgeOut(DEPLOYMENT, args(token))
+      const { operation, payload, refundEscrow } = buildExecutorBridgeOut(DEPLOYMENT, args(token))
       expect(payload.transfers).toEqual([{ amount: FEE, recipient: DEPLOYMENT.feeJar }])
       expect(payload.steps.map((step) => step.target)).toEqual([conversion, ADAPTERS.across])
       const { args: deposit } = decodeFunctionData({
@@ -78,7 +85,11 @@ describe("buildExecutorBridgeOut", () => {
         destinationChainId: 42_161n,
         recipient: RECIPIENT,
         fee: 120_000n,
-        depositor: RECOVERY,
+        depositor: predictRecoveryEscrow(at(0xef), payload.recoveryCommitment),
+      })
+      expect(refundEscrow).toEqual({
+        factory: at(0xef),
+        recoveryCommitment: payload.recoveryCommitment,
       })
       expect(decodeWithdrawalMemo(operation.recoveryMemo!)).toEqual({
         executorBridge: { nonce: NONCE },
@@ -93,6 +104,13 @@ describe("buildExecutorBridgeOut", () => {
     },
   )
 
+  it("refuses an executor with no factory to hide the recovery account", () => {
+    const { recoveryEscrowFactory: _, ...executor } = DEPLOYMENT.executor
+    expect(() => buildExecutorBridgeOut({ ...DEPLOYMENT, executor }, args("USDC"))).toThrow(
+      expect.objectContaining({ code: "invariant" }),
+    )
+  })
+
   it("refuses a chain Across has no route to", () => {
     expect(() => buildExecutorBridgeOut(DEPLOYMENT, { ...args("USDC"), chainId: 9 })).toThrow(
       /no USDC route/,
@@ -102,16 +120,27 @@ describe("buildExecutorBridgeOut", () => {
 
 describe("decodeExecutorBridgeOut", () => {
   it.each(["USDC", "USDT"] as const)("reads back the %s bridge-out a burn built", (token) => {
-    const { payload } = buildExecutorBridgeOut(DEPLOYMENT, args(token))
-    expect(decodeExecutorBridgeOut(payload, DEPLOYMENT.feeJar)).toEqual({
+    const { payload, refundEscrow } = buildExecutorBridgeOut(DEPLOYMENT, args(token))
+    expect(decodeExecutorBridgeOut(payload, DEPLOYMENT.feeJar, at(0xef))).toEqual({
       token,
       chainId: 42_161,
       recipient: RECIPIENT,
       acrossFee: 120_000n,
       minReceived: 98_000_000n - 120_000n,
-      refundTo: RECOVERY,
+      refundTo: bridgeRefundEscrowAddress(refundEscrow),
+      refundEscrow,
       fee: FEE,
     })
+  })
+
+  it.each([
+    ["another factory", at(0xee)],
+    ["no factory", undefined],
+  ])("names the depositor alone, with no escrow to open, given %s", (_, factory) => {
+    const { payload, refundEscrow } = buildExecutorBridgeOut(DEPLOYMENT, args("USDC"))
+    const route = decodeExecutorBridgeOut(payload, DEPLOYMENT.feeJar, factory)
+    expect(route).toMatchObject({ refundTo: bridgeRefundEscrowAddress(refundEscrow) })
+    expect(route).not.toHaveProperty("refundEscrow")
   })
 
   it.each([

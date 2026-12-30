@@ -3,6 +3,8 @@ export type ErrorCode =
   | "tx.interrupted"
   | "tx.failed"
   | "tx.overGasLimit"
+  /** An L1 transaction would name the user's own account, which owns their tag; it was not sent. */
+  | "tx.publishesAccount"
   /** The node did not answer a transaction's receipt read. */
   | "tx.receiptUnread"
   | "balance.unread"
@@ -362,7 +364,7 @@ export type ErrorCode =
   | "withdraw.linkRelayerOnly"
   /** A withdrawal from before executor stamps was burned on another portal; `detail` names it. */
   | "withdraw.earlierDeployment"
-  /** A visitor's escrow recovery needs the recipient's wallet in a browser, not the helper page. */
+  /** A link cash-out that committed its recovery to the recipient needs that wallet in a browser, not the helper page. */
   | "withdraw.linkRecoveryUnavailable"
   /** The connected wallet is not the address a link was claimed to; `data.signer` names that address. */
   | "withdraw.recoverySignerMismatch"

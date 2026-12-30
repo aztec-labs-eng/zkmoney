@@ -31,17 +31,14 @@ export const DEFAULT_WITHDRAWAL_RECEIVE_ASSET: WithdrawalReceiveAsset = "USDC"
  * The choices to actually offer. USDC and USDT need a deployment that swaps, which only one paying mainnet DAI does.
  * ETH needs `ethPayout`: a deployment whose `MultiStepExecutor` runs the swap. Fail closed instead —
  * DAI always works.
- *
- * A bearer cash-out gets no ETH. Its recovery opens to the destination, which may be an address nobody can sign for,
- * and an ETH release misses its fixed floor whenever ETH rises past the buffer before the release (ZKM-2827).
  */
 export function withdrawalReceiveAssets(
   tuple: Parameters<typeof stablecoinSwapsOffered>[0],
-  { bearer = false, ethPayout = false }: { bearer?: boolean; ethPayout?: boolean } = {},
+  { ethPayout = false }: { ethPayout?: boolean } = {},
 ): readonly WithdrawalReceiveAssetOption[] {
   return WITHDRAWAL_RECEIVE_ASSETS.filter((o) => {
     if (o.direct) return true
-    if (o.id === "ETH") return !bearer && ethPayout
+    if (o.id === "ETH") return ethPayout
     return stablecoinSwapsOffered(tuple)
   })
 }

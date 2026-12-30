@@ -24,10 +24,12 @@ const bridgeKeys = Object.keys(inputs.bridges as Json).sort();
 const factoryModules = ['nameCore', 'nameRow', 'forwardingRow'];
 // The fees are newer than oxide's earlier root, so the comparisons leave them out too.
 const addedModules = ['fees'];
+// So is the factory of the escrows that the executor's routes refund to.
+const addedContracts = ['recoveryEscrowFactory'];
 const redesigned = (id: string) =>
   [...factoryModules, ...addedModules].some(module =>
     new RegExp(`(^|:)module[0-9]+_${module.length}_${module}_`).test(id),
-  );
+  ) || addedContracts.some(name => id.endsWith(`_${name}`));
 
 // The logical ID that Etherplan gives a resource of a keyed module instance.
 const resourceId = (module: string, key: string, name: string) =>

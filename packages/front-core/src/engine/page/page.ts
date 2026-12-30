@@ -769,8 +769,17 @@ export interface L1ExitChannel {
   waitForReceipt: (hash: Hex) => Promise<boolean>
 }
 
+/** What an L1 channel's transactions may tell everyone. */
+export interface L1Disclosure {
+  /**
+   * The addresses its transactions name on purpose, such as a withdrawal's recipient. The user's
+   * own L1 account is refused in a transaction unless it is one of them.
+   */
+  publishes?: readonly Address[]
+}
+
 /** What a helper page shows and pays: the front's other way to put a transaction on L1. */
-export interface HelperPageChannelParams {
+export interface HelperPageChannelParams extends L1Disclosure {
   /** Who the transaction pays. */
   destination: Address
   /** The only account the helper page may pay from. */
@@ -811,11 +820,13 @@ export interface L1Exits {
   /** Whether a helper page submits it, from a wallet the front cannot reach itself. */
   viaHelperPage(): boolean
   /** The connected wallet's channel: it pays the gas and is itself the destination. */
-  walletChannel(opts: {
-    /** Pins the signing account to the front's selection. */
-    from?: Hex
-    onStage?: (stage: L1ExitStage) => void
-  }): Promise<L1ExitChannel>
+  walletChannel(
+    opts: L1Disclosure & {
+      /** Pins the signing account to the front's selection. */
+      from?: Hex
+      onStage?: (stage: L1ExitStage) => void
+    },
+  ): Promise<L1ExitChannel>
   /** The helper page's channel: any account submits, and only `destination` is paid. */
   helperPageChannel(params: HelperPageChannelParams): L1ExitChannel
   /** Hands `transfer` to the helper page; resolves with the hash its wallet reports. */

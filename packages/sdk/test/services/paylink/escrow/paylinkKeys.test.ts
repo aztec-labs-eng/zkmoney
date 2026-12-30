@@ -4,6 +4,7 @@ import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 import {
   deriveDeterministicPaylinkKeys,
   deriveLegacyPaylinkKeys,
+  derivePaylinkRecoveryKey,
   findPaylinkKeysForDay,
 } from "../../../../src/services/paylink/escrow/paylinkKeys.js"
 import {
@@ -79,5 +80,14 @@ describe("short link seeds", () => {
       expect(found?.publicKeys.equals(created.publicKeys)).toBe(true)
       expect(found?.nonce).toEqual({ day: DAY, n: 5 })
     }
+  })
+})
+
+describe("derivePaylinkRecoveryKey", () => {
+  // A cash-out's burn commits its recovery to this address, so the derivation can never change.
+  it("derives one fixed L1 key per link secret", () => {
+    const key = derivePaylinkRecoveryKey(MSK)
+    expect(key.address).toBe("0x70cE50DeA0130f658220370Cd292641BC9a9AD13")
+    expect(derivePaylinkRecoveryKey(new Fr(MSK.toBigInt() + 1n)).address).not.toBe(key.address)
   })
 })

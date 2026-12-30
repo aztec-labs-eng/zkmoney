@@ -48,6 +48,14 @@ test("session/ imports outside ui/parts/, and ui/parts/ imports of anything else
   assert.equal(await reports("local/ui-session", "src/ui/parts/Row.tsx", other), 0)
 })
 
+test("only the page's exits import the raw L1 channels", async () => {
+  const code = (from) => `import { injectedWalletChannel } from "${from}"\nexport const a = injectedWalletChannel\n`
+  const raw = code("../session/l1ExitChannels")
+  assert.equal(await reports("local/l1-exits", "src/app/browserHost.ts", raw), 0)
+  assert.equal(await reports("local/l1-exits", "src/app/other.ts", raw), 1)
+  assert.equal(await reports("local/l1-exits", "src/ui/x/Sheet.tsx", code("../../session/l1ExitChannels")), 1)
+})
+
 test("an export named for tests is reported, whatever form the export takes", async () => {
   for (const code of [
     "export function resetForTests(): void {}\n",

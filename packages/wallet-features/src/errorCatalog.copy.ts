@@ -21,6 +21,7 @@ export default {
   "passkey.signerKeyMismatch":
     "This passkey doesn't match the one this browser saved for it. Clear this site's data and sign in again.",
   "tx.overGasLimit": "The network can't process this payment, so nothing was sent.",
+  "tx.publishesAccount": "Address leak spotted. Please report a bug.",
   "withdrawal.interrupted":
     "This withdrawal was interrupted before it finished. The amount is still in your balance.",
   "withdrawal.reorged": "Your withdrawal didn't go through. The network undid it.",

@@ -99,7 +99,6 @@ export function AssetPicker<A extends WithdrawalReceiveAsset>({
 export function WithdrawalAssetPicker({
   only,
   tuple,
-  bearer,
   ...props
 }: {
   value: WithdrawalReceiveAsset
@@ -109,14 +108,11 @@ export function WithdrawalAssetPicker({
   only?: readonly WithdrawalReceiveAsset[]
   /** The deployment the burn uses, null while it is unread; the pinned one's when absent. */
   tuple?: OxideEnvTuple | null
-  /** A bearer cash-out, which `withdrawalReceiveAssets` offers no ETH. */
-  bearer?: boolean
 }) {
   const session = useSession()
   const active = useOxideTuple(session, tuple === undefined)
   const ethPayout = useEthPayoutAvailable(session, tuple) === true
   const options = withdrawalReceiveAssets((tuple === undefined ? active : tuple) ?? {}, {
-    bearer,
     ethPayout,
   })
   return (

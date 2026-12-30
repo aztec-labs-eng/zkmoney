@@ -4,10 +4,15 @@ import { describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { escrowERC20RecoveryDigest } from "@obsidion/l1-contracts/escrow.js"
+import {
+  encodeRecoveryEscrowRecover,
+  recoveryEscrowDigest,
+} from "@obsidion/l1-contracts/recovery_escrow.js"
 import { SwapEscrowAbi } from "@obsidion/l1-contracts/swap_on_withdraw.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import {
   acrossBridgeEscrowArgs,
+  bridgeRefundEscrowAddress,
   encodeAcrossBridgeEscrowDeploy,
   encodeSwapEscrowExecute,
   predictAcrossBridgeEscrowAddressLocally,
@@ -77,6 +82,31 @@ const REFUNDED_BRIDGE = {
     nonce: NONCE,
     recoveryCommitment: COMMITMENT,
     relayerTip: "2000000000000000000",
+  },
+}
+
+/** A bridge-out the executor released, refunded by Across to its recovery escrow. */
+const REFUND_ESCROW = { factory: FACTORY, recoveryCommitment: COMMITMENT as Hex } as const
+const REFUND_TO = bridgeRefundEscrowAddress(REFUND_ESCROW)
+const REFUNDED_EXECUTOR_BRIDGE = {
+  localId: "w1",
+  l2TxHash: L2TX,
+  phase: "recoverable",
+  reorgEpoch: 2,
+  recipient: RECIPIENT,
+  swapOutput: "USDC",
+  bridgeOut: {
+    provider: "across" as const,
+    chainId: 8453,
+    chainName: "Base",
+    minReceived: "98000000",
+    acrossFee: "250000",
+    nonce: NONCE,
+    relayerTip: "2000000000000000000",
+    executor: `0x${"e0".repeat(20)}`,
+    refundTo: REFUND_TO,
+    refundEscrow: REFUND_ESCROW,
+    refunded: true,
   },
 }
 
@@ -335,11 +365,50 @@ describe("runSwapEscrowRecovery", () => {
     expect((await store.get(L2TX))?.phase).toBe("recovered")
   })
 
+  it("recovers an executor bridge-out's refund through its recovery escrow's factory", async () => {
+    const { deps, store, channel, reader, signAccount } = await makeDeps({
+      record: REFUNDED_EXECUTOR_BRIDGE,
+    })
+    const token = ACROSS_ARGS.acrossInputToken
+    await expect(runSwapEscrowRecovery(deps)).resolves.toEqual(RECOVERED)
+
+    expect(reader.tokenBalance).toHaveBeenCalledWith(token, REFUND_TO)
+    expect(signAccount).toHaveBeenCalledWith(
+      RECOVERY.account,
+      recoveryEscrowDigest({
+        escrow: REFUND_TO,
+        chainId: 11155111n,
+        target: TARGET,
+        token,
+        deadline: DEADLINE,
+      }),
+    )
+    expect(channel.sendTransaction).toHaveBeenCalledWith(
+      FACTORY,
+      encodeRecoveryEscrowRecover({
+        recoverySalt: RECOVERY.salt.toString(),
+        account: RECOVERY.account,
+        signature: SIGNATURE,
+        target: TARGET,
+        token,
+        deadline: DEADLINE,
+      }),
+    )
+    expect(await store.get(L2TX)).toMatchObject({
+      phase: "recovered",
+      recoveryTxHash: HASH,
+      recoveryTarget: TARGET,
+    })
+  })
+
+  const WRONG_ACCOUNT = { ...RECOVERY, account: TARGET }
+  const WRONG_SALT = { ...RECOVERY, salt: new Fr(0x5a18n) }
   it.each([
-    ["account", { ...RECOVERY, account: TARGET }],
-    ["salt", { ...RECOVERY, salt: new Fr(0x5a18n) }],
-  ])("fails closed on a %s that does not open the committed recovery", async (_, recovery) => {
-    const { deps, channel, reader, signAccount } = await makeDeps({ recovery })
+    ["account", { recovery: WRONG_ACCOUNT }],
+    ["salt", { recovery: WRONG_SALT }],
+    ["account for a refund", { recovery: WRONG_ACCOUNT, record: REFUNDED_EXECUTOR_BRIDGE }],
+  ])("fails closed on a wrong %s that does not open the committed recovery", async (_, given) => {
+    const { deps, channel, reader, signAccount } = await makeDeps(given)
     await expect(runSwapEscrowRecovery(deps)).rejects.toMatchObject({
       code: "escrow.recoveryAccountMismatch",
       data: { owner: "withdrawal" },

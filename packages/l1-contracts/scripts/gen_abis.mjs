@@ -41,6 +41,9 @@ const TARGETS = {
   },
   MigrationExecutor: { root: FOUNDRY_OUT, rel: 'MigrationExecutor.sol/MigrationExecutor.json' },
   MultiStepExecutor: { root: FOUNDRY_OUT, rel: 'MultiStepExecutor.sol/MultiStepExecutor.json' },
+  // Holds the refund of a deposit that a `MultiStepExecutor` step made.
+  RecoveryEscrow: { root: FOUNDRY_OUT, rel: 'RecoveryEscrow.sol/RecoveryEscrow.json' },
+  RecoveryEscrowFactory: { root: FOUNDRY_OUT, rel: 'RecoveryEscrowFactory.sol/RecoveryEscrowFactory.json' },
   // The adapters that `MultiStepExecutor` steps call.
   MakerPsmAdapter: { root: FOUNDRY_OUT, rel: 'MakerPsmAdapter.sol/MakerPsmAdapter.json' },
   CurveAdapter: { root: FOUNDRY_OUT, rel: 'CurveAdapter.sol/CurveAdapter.json' },

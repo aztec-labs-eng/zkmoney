@@ -273,6 +273,7 @@ describe("skyEscrowMoveBurns", () => {
     txHash: `0x${n.toString(16).padStart(64, "0")}`,
     blockNumber: n,
     withdrawalId: `0x${n.toString(16).padStart(64, "1")}`,
+    finalizationRequest: "0x",
     executor: SKY_EXECUTOR,
     withdrawalFee: 0n,
     l1Recipient: ESCROW,

@@ -559,20 +559,21 @@ describe("counterparty", () => {
     expect(only({ items: [withdrawal({ bridgeOut })] })?.counterparty?.network).toBe("Base")
   })
 
-  it("a recovered bridge-out names the address it was recovered to, on Ethereum", () => {
+  it.each([
+    ["the address it was recovered to", "0x00000000000000000000000000000000000000e5", "Ledger"],
+    ["nobody when that address is unknown", undefined, undefined],
+  ] as const)("a recovered bridge-out names %s, on Ethereum", (_, recoveryTarget, name) => {
     const row = only({
       items: [
         withdrawal({
           bridgeOut: { chainName: "Base" } as WithdrawalRecord["bridgeOut"],
+          recipientAlias: "Ledger",
           phase: "recovered",
-          recoveryTarget: "0x00000000000000000000000000000000000000e5",
+          recoveryTarget,
         }),
       ],
     })
-    expect(row?.counterparty).toMatchObject({
-      address: "0x00000000000000000000000000000000000000e5",
-      network: "Ethereum",
-    })
+    expect(row?.counterparty).toEqual({ name, address: recoveryTarget, network: "Ethereum" })
   })
 
   it("a deposit names its sender on Ethereum", () => {

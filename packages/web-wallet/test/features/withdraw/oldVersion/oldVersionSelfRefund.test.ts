@@ -2,13 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { WITHDRAW_RELAYER_TIP as TIP } from "@obsidion/core/constants"
+import { exitsHiding } from "../../../support/hiddenAccount"
 
 vi.mock("../../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
 vi.mock("../../../../../wallet-features/src/flows/deposit/strandedToken", () => ({}))
 vi.mock("../../../../../wallet-features/src/flows/migration/oldVersionWithdraw", () => ({}))
 vi.mock("../../../../../wallet-features/src/flows/withdraw/oldVersionWithdrawals", () => ({}))
 
-const { selfRefundOldVersionWithdrawal } = await import(
+const { refundChannel, selfRefundOldVersionWithdrawal } = await import(
   "@obsidion/wallet-features/flows/withdraw/oldVersionSelfRefund"
 )
 
@@ -134,4 +135,18 @@ describe("processing an old-version refund from the user's wallet", () => {
     channel.sendTransaction.mockRejectedValueOnce(rejected)
     await expect(send()).rejects.toBe(rejected)
   })
+})
+
+it.each([
+  ["the helper page", true],
+  ["the connected wallet", false],
+])("refunds a withdrawal to the user's own account over %s", async (_, viaHelperPage) => {
+  const account = TO as Address
+  const page = {
+    platform: { l1: exitsHiding(account, HASH, viaHelperPage) },
+    config: { l1ChainId: 1 },
+    chain: { l1Client: () => ({}) },
+  }
+  const refunding = await refundChannel(page as never, record, refund, {})
+  await expect(refunding.sendTransaction(PAYER, account)).resolves.toBe(HASH)
 })

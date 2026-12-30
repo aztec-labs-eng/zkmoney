@@ -1,8 +1,8 @@
 /**
  * A bridge-out on the deployment's `MultiStepExecutor`: the release pays the protocol fee to the
  * deployment's fee jar, converts the rest of the DAI into the bridge's token and deposits it on
- * Across, in one L1 transaction. The deposit refunds to the recovery account when no Across
- * relayer fills it.
+ * Across, in one L1 transaction. When no Across relayer fills the deposit, Across refunds its
+ * depositor, which it publishes. So the depositor is an escrow that hides the recovery account.
  */
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
@@ -23,6 +23,8 @@ import {
 import { ACROSS_INPUT_TOKEN_DECIMALS } from "@obsidion/l1-contracts/across_bridge_on_withdraw.js"
 import { MAINNET_USDC, MAINNET_USDT } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { AcrossAdapterAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { predictRecoveryEscrow } from "@obsidion/l1-contracts/recovery_escrow.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import type { WithdrawOperation } from "@oxide/oxide-client/l2_operations.js"
 import { decodeFunctionData, getAddress, isAddressEqual, type Address, type Hex } from "viem"
 import { encodeWithdrawalMemo } from "../../services/withdrawal/withdrawalMemo.js"
@@ -49,8 +51,14 @@ export interface ExecutorBridgeOutTerms {
   acrossFee: bigint
   /** Across input-token units the conversion must return at least. */
   conversionMinOut: bigint
-  /** Who receives an Across refund, and who may `recover` a release that reverts. */
+  /** Who receives an Across refund. Public. */
   refundTo: Address
+}
+
+/** The `RecoveryEscrow` an Across refund waits in: its factory, and the commitment that derives it. */
+export interface BridgeRefundEscrow {
+  factory: Address
+  recoveryCommitment: Hex
 }
 
 export interface ExecutorBridgeOutArgs extends Omit<ExecutorBridgeOutTerms, "refundTo"> {
@@ -61,7 +69,7 @@ export interface ExecutorBridgeOutArgs extends Omit<ExecutorBridgeOutTerms, "ref
   relayerTip: bigint
   /** The protocol fee the fee jar takes, in DAI. */
   fee: bigint
-  /** Who may take the burn back with `MultiStepExecutor.recover`, and who Across refunds. */
+  /** Who may take back the burn with `MultiStepExecutor.recover`, and open the refund's escrow. */
   recovery: { salt: Fr; account: Address }
   /** What the salt derives from; the burn's memo carries it. */
   nonce: Hex
@@ -70,6 +78,8 @@ export interface ExecutorBridgeOutArgs extends Omit<ExecutorBridgeOutTerms, "ref
 export interface ExecutorBridgeOut {
   operation: WithdrawOperation
   payload: MultiStepPayload
+  /** The escrow Across refunds, at `bridgeRefundEscrowAddress`. */
+  refundEscrow: BridgeRefundEscrow
 }
 
 /**
@@ -83,7 +93,11 @@ export function buildExecutorBridgeOut(
   if (BigInt(args.recovery.account) === 0n) {
     throw new Error("buildExecutorBridgeOut: the recovery account must be nonzero")
   }
-  const route = compileExecutorBridgeOut(deployment, { ...args, refundTo: args.recovery.account })
+  const refundEscrow = bridgeOutRefund(deployment, args)
+  const route = compileExecutorBridgeOut(deployment, {
+    ...args,
+    refundTo: bridgeRefundEscrowAddress(refundEscrow),
+  })
   const { operation } = buildMultiStepWithdrawal({
     from: args.from,
     executor: EthAddress.fromString(deployment.executor.address),
@@ -92,6 +106,7 @@ export function buildExecutorBridgeOut(
     relayerTip: args.relayerTip,
     feePoolCut: { amount: args.fee, beneficiary: EthAddress.fromString(deployment.feeJar) },
     compiledRoute: route,
+    recipient: EthAddress.fromString(args.recipient),
     recoveryAccount: EthAddress.fromString(args.recovery.account),
     recoverySalt: args.recovery.salt,
     recoveryMemo: encodeWithdrawalMemo({ executorBridge: { nonce: args.nonce } }),
@@ -103,8 +118,29 @@ export function buildExecutorBridgeOut(
       `the bridge-out's recovery data takes ${chunks} chunks, over ${MOVE_RECOVERY_CHUNKS}`,
     )
   }
-  return { operation, payload: decodeMultiStepPayload(operation.userPayload) }
+  return { operation, payload: decodeMultiStepPayload(operation.userPayload), refundEscrow }
 }
+
+/** Where Across refunds a bridge-out: the escrow its recovery account opens, so the deposit never names that account. */
+function bridgeOutRefund(
+  { executor }: ExecutorRouteDeployment,
+  { recovery }: Pick<ExecutorBridgeOutArgs, "recovery">,
+): BridgeRefundEscrow {
+  if (!executor.recoveryEscrowFactory) {
+    throw new WalletError("invariant", `${executor.id} has no recovery escrow factory`)
+  }
+  return {
+    factory: getAddress(executor.recoveryEscrowFactory),
+    recoveryCommitment: deriveRecoveryCommitment(
+      recovery.salt,
+      EthAddress.fromString(recovery.account),
+    ).toString() as Hex,
+  }
+}
+
+/** The address of `escrow`, computed without RPC. */
+export const bridgeRefundEscrowAddress = (escrow: BridgeRefundEscrow): Address =>
+  predictRecoveryEscrow(escrow.factory, escrow.recoveryCommitment)
 
 /** Where a simulated route sends what it deposits; only nonzero matters. */
 const SIMULATION_ADDRESS: Address = `0x${"0b".repeat(20)}`
@@ -205,19 +241,23 @@ export interface ExecutorBridgeOutRoute {
   acrossFee: bigint
   /** Output-token units the recipient receives at the conversion's floor. */
   minReceived: bigint
-  /** Who Across refunds, and who may `recover` the release. */
+  /** Who Across refunds. */
   refundTo: Address
+  /** The escrow at `refundTo`; absent when the factory does not derive that address. */
+  refundEscrow?: BridgeRefundEscrow
   /** The protocol fee the route's transfer pays. */
   fee: bigint
 }
 
 /**
  * The bridge-out a payload runs: one fee transfer to `feeJar`, a conversion, then an Across
- * deposit of a route Across has. Anything else reads as no bridge-out.
+ * deposit of a route Across has. Anything else reads as no bridge-out. `recoveryEscrowFactory`
+ * derives the escrow a refund waits in.
  */
 export function decodeExecutorBridgeOut(
   payload: MultiStepPayload,
   feeJar: Address | undefined,
+  recoveryEscrowFactory?: Address,
 ): ExecutorBridgeOutRoute | undefined {
   const [convert, deposit] = payload.steps
   const [transfer, ...extra] = payload.transfers
@@ -244,13 +284,21 @@ export function decodeExecutorBridgeOut(
   }
   if (conversionMinOut <= across.fee) return undefined
   const scale = 10n ** BigInt(route.acrossOutputTokenDecimals - ACROSS_INPUT_TOKEN_DECIMALS)
+  const refundTo = getAddress(across.depositor)
+  const refundEscrow = recoveryEscrowFactory && {
+    factory: recoveryEscrowFactory,
+    recoveryCommitment: payload.recoveryCommitment,
+  }
   return {
     token,
     chainId,
     recipient: getAddress(across.recipient),
     acrossFee: across.fee,
     minReceived: (conversionMinOut - across.fee) * scale,
-    refundTo: getAddress(across.depositor),
+    refundTo,
+    ...(refundEscrow && isAddressEqual(bridgeRefundEscrowAddress(refundEscrow), refundTo)
+      ? { refundEscrow }
+      : {}),
     fee: transfer.amount,
   }
 }

@@ -3,7 +3,7 @@
 import { CLOCK_SKEW_MARGIN_MS, MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import type { Hex } from "viem"
-import { escrowLeg } from "./escrowLeg"
+import { escrowLeg, escrowRecoveryNonce } from "./escrowLeg"
 import type { WithdrawalPhase, WithdrawalRecord } from "./types"
 
 /**
@@ -89,7 +89,8 @@ export function isWithdrawalDelayed(
 
 /**
  * Whether the burn is a link escrow's rather than the account's. Its recovery events are the
- * escrow's, which this wallet can't read. A golden-ticket registration burn is the account's own.
+ * escrow's, which the account's scan never reads. A golden-ticket registration burn is the
+ * account's own.
  */
 export function isEscrowBurn(record: Pick<WithdrawalRecord, "source" | "intent">): boolean {
   return record.source === "paylink" && record.intent !== "registration"
@@ -143,9 +144,9 @@ export function canSelfExecuteSwap(
   )
 }
 
-/** Whether the escrow's DAI can be signed back out: parked `recoverable`, with a rebuildable leg. */
+/** Whether what the escrow holds can be signed back out: parked `recoverable`, on a record that opens it. */
 export function canRecoverSwap(record: WithdrawalRecord): boolean {
-  return record.phase === "recoverable" && escrowLeg(record) !== undefined
+  return record.phase === "recoverable" && escrowRecoveryNonce(record) !== undefined
 }
 
 /**

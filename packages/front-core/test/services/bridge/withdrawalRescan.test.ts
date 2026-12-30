@@ -1,11 +1,11 @@
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { openDatabase } from "../../../src/engine/store/database"
 import { describe, expect, it, vi } from "vitest"
-import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getAddress, type Hash, type Hex } from "viem"
 import { SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
 import {
   acrossBridgeEscrowArgs,
+  bridgeRefundEscrowAddress,
   predictAcrossBridgeEscrowAddressLocally,
   predictSwapEscrow,
   swapRouteForOutput,
@@ -14,7 +14,10 @@ import {
 import { createWithdrawals, type Withdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import { isMoveBurn, rebuildWithdrawals } from "../../../src/core/services/bridge/withdrawalRescan"
 import { escrowLeg } from "../../../src/core/services/bridge/escrowLeg"
-import { executorRecoveryNonce } from "../../../src/core/services/bridge/withdrawalPhases"
+import {
+  canBuildRelease,
+  executorRecoveryNonce,
+} from "../../../src/core/services/bridge/withdrawalPhases"
 import { withdrawalRecipients } from "../../../src/core/services/bridge/withdrawalRecipients"
 import { syncCatchUp } from "../../../src/engine/store/catchUp"
 
@@ -25,7 +28,6 @@ const DIRECT_TX = `0x${"11".repeat(32)}` as Hash
 const ESCROW_TX = `0x${"22".repeat(32)}` as Hash
 const KNOWN_TX = `0x${"33".repeat(32)}` as Hash
 const FACTORY = getAddress(`0x${"fa".repeat(20)}`)
-const RECOVERY = { account: getAddress(`0x${"5a".repeat(20)}`), salt: new Fr(9n) }
 const NONCE = `0x${"77".repeat(32)}` as Hex
 const DEPLOYMENT = {
   portal: `0x${"70".repeat(20)}` as Hex,
@@ -347,6 +349,7 @@ describe("rebuildWithdrawals", () => {
   })
 
   const WETH_ADAPTER = getAddress(`0x${"a5".repeat(20)}`)
+  const REFUND_ESCROW = { factory: FACTORY, recoveryCommitment: `0x${"5a".repeat(32)}` } as const
   const executorRoutes: {
     route: string
     event: Partial<ScannedWithdrawEvent>
@@ -363,7 +366,8 @@ describe("rebuildWithdrawals", () => {
           recipient: RECIPIENT,
           acrossFee: 300_000n,
           minReceived: 97_000_000n,
-          refundTo: RECOVERY.account,
+          refundTo: bridgeRefundEscrowAddress(REFUND_ESCROW),
+          refundEscrow: REFUND_ESCROW,
           fee: 10n ** 17n,
           nonce: NONCE,
         },
@@ -377,7 +381,8 @@ describe("rebuildWithdrawals", () => {
           acrossFee: "300000",
           relayerTip: TIP.toString(),
           executor: EXECUTOR,
-          refundTo: RECOVERY.account,
+          refundTo: bridgeRefundEscrowAddress(REFUND_ESCROW),
+          refundEscrow: REFUND_ESCROW,
         },
       },
     },
@@ -463,6 +468,37 @@ describe("rebuildWithdrawals", () => {
       if (recoveryNonce) expect(executorRecoveryNonce(record)).toBe(recoveryNonce)
     },
   )
+
+  it("rebuilds a link escrow's burn as the link's cash-out, which builds its release from its request", async () => {
+    const txHash = `0x${"68".repeat(32)}` as Hash
+    const finalizationRequest = `0x${"f1".repeat(40)}` as Hex
+    const burn = { ...EVENTS[0]!, txHash, finalizationRequest, ...executorRoutes[1]!.event }
+    const rebuilt = async (paylink?: { id: string; noteAmount: bigint }) => {
+      const store = await newStore()
+      await rebuildWithdrawals({
+        now: () => Date.now(),
+        networkId: "0xnet",
+        source: makeSource([burn]),
+        store,
+        tokenSymbol: "DAI",
+        tokenDecimals: 18,
+        deployment: DEPLOYMENT,
+        paylink,
+      })
+      return store.byHash(txHash)
+    }
+
+    const link = (await rebuilt({ id: "link-1", noteAmount: burn.amount }))!
+    expect(link).toMatchObject({ source: "paylink", paylinkId: "link-1", finalizationRequest })
+    expect(canBuildRelease(link)).toBe(true)
+    expect(executorRecoveryNonce(link)).toBe(NONCE)
+    // A signup the link paid burns part of its note, and is no cash-out.
+    expect(await rebuilt({ id: "link-1", noteAmount: burn.amount + 1n })).toBeUndefined()
+    // An account's own burn names no link and keeps no request.
+    const own = (await rebuilt())!
+    expect(own.source).toBeUndefined()
+    expect(own.finalizationRequest).toBeUndefined()
+  })
 
   it("rebuilds a Sky move's args, and the move from them", async () => {
     const store = await newStore()
