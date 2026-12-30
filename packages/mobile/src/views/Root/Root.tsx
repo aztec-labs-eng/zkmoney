@@ -82,6 +82,9 @@ import { InvestDepositScreen } from "../InvestDepositScreen/InvestDepositScreen"
 import { ReceiveSheet } from "../ReceiveSheet/ReceiveSheet"
 import { RequestLinkSheet } from "../RequestLinkSheet/RequestLinkSheet"
 import { SplitLinkSheet } from "../SplitLinkSheet/SplitLinkSheet"
+import { SplitFormScreen } from "../SplitFormScreen/SplitFormScreen"
+import { SplitPageSheet, SplitScreen } from "../SplitScreen/SplitScreen"
+import { PayWaySheet } from "../PayWaySheet/PayWaySheet"
 import { RequestScreen } from "../RequestScreen/RequestScreen"
 import { ScanScreen } from "../ScanScreen/ScanScreen"
 import { SendScreen } from "../SendScreen/SendScreen"
@@ -144,6 +147,8 @@ interface Props {
   searchDock: boolean
   /** Opens the build's page in its store, for a build that can't run its wallet page. */
   onUpdate?(): void
+  /** The build splits bills: Receive and Request link offer Split a bill (`Features`). */
+  splitBill: boolean
 }
 
 /** How long the chat with someone who just got a request says so. */
@@ -155,6 +160,9 @@ const ASKED_SHOWN_MS = 4_000
  */
 const PROTECTION_RETRY_MS = 3_000
 const PROTECTION_RETRIES = 4
+
+/** No store, for a read that only one page makes. */
+const NO_STORE = { get: () => undefined, subscribe: () => () => {} }
 
 /**
  * Starts the wallet page and shows the screen its state calls for. A phone nobody is signed in on
@@ -178,6 +186,7 @@ export function Root({
   paymentProgress,
   searchDock,
   onUpdate,
+  splitBill,
 }: Props) {
   const state = useSyncExternalStore(engine.subscribe, engine.getState)
   const claiming = useSyncExternalStore(links.subscribe, links.get)
@@ -189,9 +198,12 @@ export function Root({
   const [launch, setLaunch] = useState<Launch>(FIRST_LAUNCH)
   /** Why the boot is in trouble, which blocks the app until a boot succeeds. */
   const [trouble, setTrouble] = useState<BootTrouble>()
+  /** Split a bill, which the build offers outside the demo, whose account isn't on a chain. */
+  const splits = splitBill && !engine.demo
   const nav = useNavigation({
     // A log out that didn't finish says so on the tab it left from until open() shows another.
     onOpen: () => dropLogOutFailure(),
+    splits,
   })
   const {
     bar,
@@ -238,6 +250,10 @@ export function Root({
     investDeposit,
     openPerson,
     goBack,
+    bill,
+    split,
+    openSplitForm,
+    openSplit,
   } = nav
   /** The account whose add's sheet opened by itself, or was open already, so it opens once. */
   const resumed = useRef<string>(undefined)
@@ -398,6 +414,12 @@ export function Root({
       open("wallet")
     },
   )
+  // The split page's sheet, which the page holds: rendered only while it is open, so
+  // `Sheet.Presence` sees it go.
+  const splitPages = tab === "splitPage" ? engine.store("splitPage") : NO_STORE
+  const splitPage = useSyncExternalStore(splitPages.subscribe, splitPages.get)
+  const splitSheet = splitPage?.index === split.index ? splitPage.sheet : undefined
+  const goActivity = () => open("activity")
   /** Receive's QR code and link, or Add money while the @tag takes no payments yet. */
   const openYourCode = () => (noMoney ? open("addFunds") : openRequest())
   // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
@@ -505,15 +527,31 @@ export function Root({
               ? sendOutcome
               : pageSheet?.kind === "dropped"
               ? droppedSheet
-              : pageSheet) || scanning
+              : pageSheet) ||
+            scanning ||
+            splitSheet
           ),
           signingOut: !!signOut.leaving,
         })
       : undefined
+  // On the split form's second step, back goes to its first, as the head's back does, and waits
+  // while creation runs. iOS's swipe would take the whole page, so it waits for the first step.
+  const formStore = tab === "split" ? engine.store("splitForm") : NO_STORE
+  const formStep = useSyncExternalStore(formStore.subscribe, () => {
+    const form = formStore.get()
+    return form?.step === "ways" ? (form.creating ? "creating" : "ways") : undefined
+  })
+  const formBack =
+    formStep === "ways"
+      ? () => void engine.request("splitFormAction", { action: "back" })
+      : formStep === "creating"
+      ? () => {}
+      : undefined
   useEffect(() => {
     if (!action) return
     const handler = BackHandler.addEventListener("hardwareBackPress", () => {
-      goBack(action.to)
+      if (formBack) formBack()
+      else goBack(action.to)
       return true
     })
     return () => handler.remove()
@@ -791,6 +829,13 @@ export function Root({
         renamed={pageSheet.renamed}
         onClose={() => closeSheet(pageSheet)}
       />
+    ) : account && pageSheet?.kind === "payWay" ? (
+      <PayWaySheet
+        key={opens}
+        engine={engine}
+        id={pageSheet.id}
+        onClose={() => closeSheet(pageSheet)}
+      />
     ) : account && pageSheet?.kind === "receive" ? (
       <ReceiveSheet
         key={opens}
@@ -802,6 +847,14 @@ export function Root({
           closeSheet(pageSheet)
           openRequest()
         }}
+        onSplit={
+          splits
+            ? () => {
+                closeSheet(pageSheet)
+                openSplitForm()
+              }
+            : undefined
+        }
         onAddMoney={() => {
           closeSheet(pageSheet)
           open("addFunds")
@@ -821,6 +874,13 @@ export function Root({
           open("withdraw")
         }}
         onClose={() => closeSheet(pageSheet)}
+      />
+    ) : account && splitPage && splitSheet ? (
+      <SplitPageSheet
+        key={splitSheet.kind === "confirm" ? `confirm-${splitSheet.share}` : "cancel"}
+        engine={engine}
+        page={splitPage}
+        sheet={splitSheet}
       />
     ) : !account && page.sheet ? (
       <WayInSheet
@@ -1012,7 +1072,7 @@ export function Root({
         hidden={hidden}
         onHide={onHide}
         onDark={(dark) => appearance.set({ theme: dark ? "dark" : "light" })}
-        swipeBack={action?.kind === "page"}
+        swipeBack={action?.kind === "page" && !formBack}
         onSwipedBack={() => {
           const to = back(where)
           if (to) goBack(to)
@@ -1223,7 +1283,29 @@ export function Root({
                   engine={engine}
                   account={account}
                   initialAmount={requestAmount}
+                  {...(splits && {
+                    onSplit: (total: string, note: string) => openSplitForm({ total, note }),
+                  })}
                   onBack={() => open(bar)}
+                />
+              )}
+              {holds === "split" && account && (
+                <SplitFormScreen
+                  engine={engine}
+                  account={account}
+                  {...bill}
+                  onBack={() => open(bar)}
+                  onCreated={(index) => openSplit(index, true)}
+                  onWay={(id) => openSheet({ kind: "payWay", id })}
+                />
+              )}
+              {holds === "splitPage" && account && (
+                <SplitScreen
+                  key={split.index}
+                  engine={engine}
+                  index={split.index}
+                  created={split.created}
+                  onBack={goActivity}
                 />
               )}
               {holds === "addFunds" && account && (
@@ -1268,7 +1350,7 @@ export function Root({
                   opener={(item) => {
                     // Opening an entry may clear it, so only an entry whose row or Account
                     // protection opens is opened.
-                    const tap = entryTap(item, account.activity, multiPasskey)
+                    const tap = entryTap(item, account.activity, multiPasskey, splits)
                     if (!tap) return undefined
                     if (tap === "read")
                       return () =>
@@ -1276,6 +1358,7 @@ export function Root({
                     return () => {
                       void engine.request("notificationsAction", { action: "open", id: item.id })
                       if (tap === "protection") open("protection")
+                      else if ("split" in tap) openSplit(tap.split)
                       else openDetail(tap.open)
                     }
                   }}
