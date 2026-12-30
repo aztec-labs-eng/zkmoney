@@ -15,6 +15,7 @@ import { recordedFacts } from "@obsidion/wallet-features/flows/identity/passkeyA
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { bootWallet } from "../src/app/boot"
 import { multiPasskeyOf, readEngineConfig, splitBillOf } from "../src/app/config"
+import { PROTOCOL } from "../src/app/engine"
 import {
   nativeHold,
   nativeHost,
@@ -72,6 +73,8 @@ describe("engine config", () => {
     expect([environment("staging"), environment("production")]).toEqual(["dev", "production"])
     expect(multiPasskeyOf({ VITE_PASSKEY_ENVIRONMENT: environment("staging") })).toBe(true)
     expect(multiPasskeyOf({ VITE_PASSKEY_ENVIRONMENT: environment("production") })).toBe(false)
+    expect(splitBillOf({ VITE_PASSKEY_ENVIRONMENT: environment("staging") })).toBe(true)
+    expect(splitBillOf({ VITE_PASSKEY_ENVIRONMENT: environment("production") })).toBe(false)
   })
 })
 
@@ -195,7 +198,7 @@ describe("native host", () => {
         Promise.resolve(posted.push(message as (typeof posted)[0])),
     }
     const state: EngineState = {
-      protocol: 60,
+      protocol: PROTOCOL,
       build: "b",
       network: "sandbox",
       wallet: "loading",
