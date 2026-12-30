@@ -193,7 +193,15 @@ import {
   type SessionFront,
 } from "@obsidion/wallet-features/flows/sessionTasks"
 import { sessionShortLinks } from "@obsidion/wallet-features/flows/requests/shortLinks"
-import { splitArrivals, splitReads } from "@obsidion/wallet-features/flows/splits/splits"
+import {
+  splitArrivals,
+  splitReads,
+  splitTasks,
+} from "@obsidion/wallet-features/flows/splits/splits"
+import {
+  payDetailsPublish,
+  payDetailsRebuild,
+} from "@obsidion/wallet-features/flows/payDetails/payDetails"
 import {
   rescanWithdrawals,
   withdrawalRescan,
@@ -947,6 +955,14 @@ const mobileFront =
             },
           )
         : null
+    // What the account's other ways to pay and its split bills read, as the web's Session builds it.
+    const requesting = {
+      ...sponsored,
+      network: page.config.network,
+      requests,
+      sipaAddresses,
+      xmtpClient: messaging?.client ?? null,
+    }
     const fasterOffer = fasterOffers(
       page.query,
       { speedupEstimator: page.speedupEstimator },
@@ -1034,6 +1050,18 @@ const mobileFront =
           now: page.now,
         }),
         ...(messaging?.tasks ?? []),
+        ...(core.payDetails
+          ? [
+              payDetailsRebuild({
+                wallet: core.wallet,
+                contractService: core.contractService,
+                payDetails: core.payDetails,
+                auth,
+              }),
+            ]
+          : []),
+        ...payDetailsPublish(requesting),
+        ...splitTasks(requesting),
         ...(rotation ? [rotation.work.task] : []),
         ...previousAccountTasks({
           watcher: {

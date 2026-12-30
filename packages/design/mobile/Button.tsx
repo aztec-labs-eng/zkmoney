@@ -60,7 +60,7 @@ export function Button({
         ) : (
           icon && <Icon name={icon} size={20} color={ink} />
         )}
-        <Text variant="cta" style={{ color: ink }}>
+        <Text variant="cta" align="center" style={[styles.label, { color: ink }]}>
           {title}
         </Text>
       </View>
@@ -71,6 +71,7 @@ export function Button({
 const useStyles = themedStyles(({ color, gradient }) => ({
   button: {
     minHeight: size.cta,
+    paddingVertical: space[12],
     paddingHorizontal: space[24],
     borderRadius: radius.full,
     alignItems: "center",
@@ -81,4 +82,5 @@ const useStyles = themedStyles(({ color, gradient }) => ({
   danger: { backgroundColor: color.danger },
   off: { opacity: opacity.off },
   body: { flexDirection: "row", alignItems: "center", gap: space[8] },
+  label: { flexShrink: 1 },
 }))

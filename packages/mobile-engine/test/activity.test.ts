@@ -12,9 +12,11 @@ import {
   type PaylinkRecord,
   type PaymentRequest,
   type QueryState,
+  type ReadonlyStore,
   type RegistrationRef,
   type SavingsMoveTiming,
   type SipaDeposit,
+  type SplitRecord,
   type TokenTransaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
@@ -689,11 +691,20 @@ describe("openActivity", () => {
       names?: Record<string, string>
       units?: AssetUnits
       previousAccount?: string
+      requests?: PaymentRequest[]
+      splits?: SplitRecord[]
+      feed?: ReadonlyStore<FeedSources>
+      seconds?: ReadonlyStore<number>
     } = {},
   ) => {
     const chainClock = memoryStore<ChainTime | undefined>(undefined)
     const activity = openActivity({
-      feed: memoryStore(sources(links, operations, account.deposits, account.withdrawals)).readonly,
+      feed:
+        account.feed ??
+        memoryStore({
+          ...sources(links, operations, account.deposits, account.withdrawals),
+          ...(account.requests && { requests: account.requests }),
+        } as FeedSources).readonly,
       registrations: memoryStore({ records: account.registrations ?? [] }).readonly,
       ...(account.tag && { tag: account.tag }),
       wallet: { networkId: "net" } as never,
@@ -706,6 +717,9 @@ describe("openActivity", () => {
       ensName: ens(account.names ?? {}),
       chainClock: chainClock.readonly,
       clock: memoryStore(1).readonly,
+      seconds: account.seconds ?? memoryStore(1).readonly,
+      now: () => 1,
+      splits: memoryStore({ records: account.splits ?? [] }).readonly,
       savings: memoryStore({}).readonly,
       moveTiming: UNTIMED,
       units: memoryStore(account.units).readonly,
@@ -900,6 +914,93 @@ describe("openActivity", () => {
     })
   })
 
+  it("lists a split's unpaid share requests as one row of what they add up to", () => {
+    const share = (id: string, index: number, over: Partial<PaymentRequest> = {}) =>
+      asked(id, "", 60, { direction: "outgoing", split: { index, share: 0 }, ...over })
+    const dinner = { index: 2, shares: [{}, {}, {}] } as unknown as SplitRecord
+    const { activity } = opened([], [], {
+      requests: [
+        share("s0", 2),
+        share("s1", 2, { amountAtomic: (5n * DAI).toString() }),
+        asked("plain", "ada", 30, { direction: "outgoing" }),
+      ],
+      splits: [dinner],
+    })
+    const off = activity.list.subscribe(() => {})
+    const rows = activity.list.get().items.map((i) => [i.kind, i.id, i.amount])
+    off()
+    expect(rows).toEqual([
+      ["request", "plain", "+$10.00"],
+      ["split", "split_2", "$15.00"],
+    ])
+    expect(activity.list.get().items[1]).toMatchObject({ index: 2, count: 3, paidCount: 1 })
+  })
+
+  it("dims a split while its cancel publishes, folds its row once that is sent, then drops it", () => {
+    const operations = (state: string) =>
+      ({ records: [{ operationId: "cancel-2", state }], loaded: true, failed: false } as never)
+    const feed = memoryStore({
+      ...sources([]),
+      requests: [asked("s0", "", 60, { direction: "outgoing", split: { index: 2, share: 0 } })],
+      operations: operations("local"),
+    } as FeedSources)
+    const seconds = memoryStore(1)
+    const dinner = { index: 2, shares: [{}], cancelled: true, operationId: "cancel-2" }
+    const { activity } = opened([], [], {
+      feed: feed.readonly,
+      seconds: seconds.readonly,
+      splits: [dinner as unknown as SplitRecord],
+    })
+    const going = () => activity.list.get().items.map((i) => i.kind === "split" && i.going)
+    const seen: (string | false | undefined)[][] = []
+    const off = activity.list.subscribe(() => seen.push(going()))
+    expect(going()).toEqual(["held"])
+    feed.update((s) => ({ ...s, operations: operations("sent") }))
+    expect(going()).toEqual(["now"])
+    seconds.set(1000)
+    expect(going()).toEqual([])
+    expect(seen).toEqual([["now"], []])
+    off()
+  })
+
+  it("handles a synchronous tick when subscribing to the fold clock without leaking subscriptions", () => {
+    const operations = (state: string) =>
+      ({ records: [{ operationId: "cancel-2", state }], loaded: true, failed: false } as never)
+    const feed = memoryStore({
+      ...sources([]),
+      requests: [asked("s0", "", 60, { direction: "outgoing", split: { index: 2, share: 0 } })],
+      operations: operations("local"),
+    } as FeedSources)
+    let activeSubs = 0
+    let tick = 1
+    let listeners = new Set<() => void>()
+    const seconds = {
+      get: () => tick,
+      subscribe(fn: () => void) {
+        activeSubs++
+        listeners.add(fn)
+        // Mirrors `createClock`: synchronously catches up on first subscribe.
+        tick = 1000
+        fn()
+        return () => {
+          activeSubs--
+          listeners.delete(fn)
+        }
+      },
+    }
+    const dinner = { index: 2, shares: [{}], cancelled: true, operationId: "cancel-2" }
+    const { activity } = opened([], [], {
+      feed: feed.readonly,
+      seconds,
+      splits: [dinner as unknown as SplitRecord],
+    })
+    const off = activity.list.subscribe(() => {})
+    feed.update((s) => ({ ...s, operations: operations("sent") }))
+    expect(activity.list.get().items).toEqual([])
+    expect(activeSubs).toBe(0)
+    off()
+  })
+
   it("finds the link a cancel names by its activity id, and no other", () => {
     const { activity } = opened([made])
     expect(activity.madeLink(made.id)).toBe(made)
@@ -930,6 +1031,9 @@ describe("openActivity", () => {
       ensName: ens({}),
       chainClock: memoryStore<ChainTime | undefined>(undefined).readonly,
       clock: memoryStore(nowSec * 1000).readonly,
+      seconds: memoryStore(nowSec * 1000).readonly,
+      now: () => nowSec * 1000,
+      splits: memoryStore({ records: [] }).readonly,
       savings: memoryStore({}).readonly,
       moveTiming: UNTIMED,
       units: NO_UNITS,
@@ -973,6 +1077,9 @@ describe("openActivity", () => {
       ensName: ens({}),
       chainClock: memoryStore<ChainTime | undefined>(undefined).readonly,
       clock: memoryStore(nowSec * 1000).readonly,
+      seconds: memoryStore(nowSec * 1000).readonly,
+      now: () => nowSec * 1000,
+      splits: memoryStore({ records: [] }).readonly,
       savings: memoryStore({}).readonly,
       moveTiming: UNTIMED,
       units: NO_UNITS,
