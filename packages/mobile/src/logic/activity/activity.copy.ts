@@ -9,14 +9,12 @@ export const copy = {
     All: "All",
     Sent: "Sent",
     Received: "Received",
-    /** Money on its way, and the paylinks this account made that are still open. */
+    /** Money on its way. */
     Pending: "Pending",
     Failed: "Failed",
     /** Moves between the wallet and Savings. */
     Savings: "Savings",
   },
-  /** The group Pending lists first: paylinks this account made that it can still take back. */
-  openPaylinks: "Open paylinks",
   type: { send: "Send", receive: "Receive" },
   title: { sent: "Sent", received: "Received" },
   linkTitle: { sent: "Send via paylink", unsettled: "Paylink" },

@@ -9,6 +9,7 @@ import {
   space,
   Text,
 } from "@obsidion/mobile-ds"
+import { settledItems } from "../../logic/activity/activity"
 import type { PaymentRow } from "../../logic/payment/payment"
 import { ActivityItemRow } from "../ActivityItemRow/ActivityItemRow"
 import { copy } from "./HomeTransactions.copy"
@@ -33,7 +34,7 @@ export function HomeTransactions({
   onOpenPayment?(): void
   onViewAll(): void
 }) {
-  const visible = (activity?.items ?? []).slice(0, payment ? 2 : 3)
+  const visible = settledItems(activity).slice(0, payment ? 2 : 3)
   const now = Date.now()
   return (
     <View style={styles.section}>

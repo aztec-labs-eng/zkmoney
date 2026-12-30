@@ -179,8 +179,10 @@ export type * from "./protocol/withdraw"
  * which the app waits on, their requests in `protocol/splits.ts`, and the activity's `split` rows.
  * Version 62 gives each activity item its `row`, and a Savings move its `savingsRow`: the words,
  * color and marks the web's Activity draws it with.
+ * Version 63 names the page each unsettled item is listed on, `listedOn`, gives an unpaid request
+ * link its `url`, and adds the activity's `received`: the open requests the contacts sent.
  */
-export type ProtocolVersion = 62
+export type ProtocolVersion = 63
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

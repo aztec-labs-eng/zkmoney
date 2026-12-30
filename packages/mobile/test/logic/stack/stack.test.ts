@@ -52,7 +52,17 @@ test("a tab's stack holds the pages opened over its own page, someone's page on 
       ["wallet", "addFunds"],
     ],
     ["Split a bill", at({ tab: "split" }), ["wallet", "split"]],
-    ["a split's page", at({ tab: "splitPage" }), ["wallet", "activity", "splitPage"]],
+    ["the open paylinks from Wallet", at({ tab: "openPaylinks" }), ["wallet", "openPaylinks"]],
+    [
+      "the open requests from Activity",
+      at({ tab: "openRequests", listFrom: "activity" }),
+      ["wallet", "activity", "openRequests"],
+    ],
+    [
+      "a split's page",
+      at({ tab: "splitPage", listFrom: "activity" }),
+      ["wallet", "activity", "openRequests", "splitPage"],
+    ],
     ["Settings", at({ tab: "settings" }), ["wallet", "settings"]],
     ["Account protection", at({ tab: "protection" }), ["wallet", "settings", "protection"]],
     ["Contacts from Wallet", at({ tab: "contacts" }), ["wallet", "contacts"]],
@@ -111,7 +121,13 @@ test("back leads to the page under the open one, and nowhere from a tab's own pa
       at({ bar: "invest", tab: "investAsset" }),
       at({ bar: "invest", tab: "invest" }),
     ],
-    ["a split's page", at({ tab: "splitPage" }), at({ tab: "activity" })],
+    ["the open paylinks from Wallet", at({ tab: "openPaylinks" }), at({})],
+    [
+      "the open paylinks from Activity",
+      at({ tab: "openPaylinks", listFrom: "activity" }),
+      at({ tab: "activity", listFrom: "activity" }),
+    ],
+    ["a split's page", at({ tab: "splitPage" }), at({ tab: "openRequests" })],
     ["Settings", at({ tab: "settings" }), at({})],
     [
       "Contacts from Send",
@@ -173,6 +189,17 @@ test("Requests opens over Contacts, so back returns to Contacts, then to the pag
     where = back(where)
   }
   assert.deepEqual(seen, ["requests", "contacts", "send", "wallet"])
+})
+
+test("Requests from outside the contacts opens over the open requests when they led to it", () => {
+  const requests = at({
+    tab: "requests",
+    requestsFrom: "openRequests",
+    listFrom: "activity",
+    contactsFrom: "send",
+  })
+  assert.deepEqual(stackOf(requests), ["wallet", "activity", "openRequests", "requests"])
+  assert.equal(back(requests)?.tab, "openRequests")
 })
 
 test("an open sheet takes back first, including one that cannot be closed", () => {

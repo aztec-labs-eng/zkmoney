@@ -4,6 +4,7 @@ import { useMoneyReceivedHaptic } from "../../hooks/useMoneyReceivedHaptic"
 import type { PaymentRow } from "../../logic/payment/payment"
 import { BalanceHead, ReceiveSend } from "../BalanceHead/BalanceHead"
 import type { BalancePage, BalancePager } from "../BalanceHead/BalanceHead"
+import { EntryCards } from "../EntryCards/EntryCards"
 import { HomeTransactions } from "../HomeTransactions/HomeTransactions"
 import { copy } from "./HomeScreen.copy"
 import type { WalletAccount } from "../../logic/engineClient/engineClient"
@@ -29,6 +30,8 @@ interface Props {
   onOpen(item: ActivityItem): void
   onOpenPayment?(): void
   onViewAll(): void
+  /** Opens the open requests or paylinks, from their cards. */
+  onOpenList(list: "openRequests" | "openPaylinks"): void
   /** The tab bar's tabs, as dots under the balance. */
   pager: BalancePager
 }
@@ -39,7 +42,8 @@ export function walletHead(account: WalletAccount | undefined): BalancePage {
 }
 
 /**
- * The wallet page: the balance, Receive and Send, and the newest activity. It draws as skeletons
+ * The wallet page: the balance, Receive and Send, the newest activity, and the ways in to Requests
+ * and Paylinks, which hold what that activity leaves out until it settles. It draws as skeletons
  * until the account opens and reads them, and each skeleton cross-fades into what it stood for.
  * `notice` holds the way in's and the payments' notices.
  * While a deposit the chain holds may be missing from the balance, its figure shimmers, as the web
@@ -59,6 +63,7 @@ export function HomeScreen({
   onOpen,
   onOpenPayment,
   onViewAll,
+  onOpenList,
   pager,
 }: Props) {
   useMoneyReceivedHaptic(account?.activity, open)
@@ -75,6 +80,7 @@ export function HomeScreen({
         onOpenPayment={onOpenPayment}
         onViewAll={onViewAll}
       />
+      {account && <EntryCards activity={account.activity} onOpen={onOpenList} />}
     </>
   )
 }

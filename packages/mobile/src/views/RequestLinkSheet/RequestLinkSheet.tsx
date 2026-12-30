@@ -4,11 +4,13 @@ import { Share } from "react-native"
 import { Button, Notice } from "@obsidion/mobile-ds"
 import landing from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
 import { signed } from "../../logic/amount/amount"
+import { isDemoLink } from "../../logic/demo/demoState"
 import { fill } from "../../logic/fill/fill"
 import { requestStep, type RequestStep } from "../../logic/links/requestSheet"
 import { shownAmount } from "../../logic/pay/pay"
 import { LinkSheetFrame, type LinkSheetProps } from "../LinkSheetFrame/LinkSheetFrame"
 import type { PaidRequest } from "../PaySheet/PaySheet"
+import { copy as requestCopy } from "../RequestScreen/RequestScreen.copy"
 import { LinkReading, LinkRefused, LinkUnread, signedOutLink } from "../SignedOutLink/SignedOutLink"
 import { copy } from "./RequestLinkSheet.copy"
 
@@ -20,11 +22,13 @@ const signedOut = {
 
 /**
  * Opens the phone's share sheet on the account's own request link. Android shares the message and
- * drops a url, so the link is the message, under the pay page's share title.
+ * drops a url, so the link is the message, under the pay page's share title. The demo's opens
+ * nothing, and says so.
  */
-async function shareOwn(link: string, tag: string) {
+export async function shareOwn(link: string, tag: string) {
+  const message = isDemoLink(link) ? `${requestCopy.demo.shareText}\n${link}` : link
   try {
-    await Share.share({ title: fill(landing.shareTitle, { tag }), message: link })
+    await Share.share({ title: fill(landing.shareTitle, { tag }), message })
   } catch {
     // The sheet could not open: the link is still the one the person opened.
   }

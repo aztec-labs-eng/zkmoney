@@ -1,4 +1,5 @@
 import type {
+  ActivityEntry,
   ActivityItem,
   ActivityRowWords,
   EngineActivity,
@@ -29,17 +30,27 @@ export function groupByDay<T extends ActivityItem>(
   return [...groups]
 }
 
+/** The items Activity and Wallet list: those that settled, since Requests and Paylinks hold the rest. */
+export const settledItems = (activity: EngineActivity | undefined): ActivityEntry[] =>
+  (activity?.items ?? []).filter(({ listedOn }) => listedOn === undefined)
+
+/** What one of those two pages lists of the account's own, newest first, until each item settles. */
+export const openItems = (
+  activity: EngineActivity | undefined,
+  page: "requests" | "paylinks",
+): ActivityEntry[] => (activity?.items ?? []).filter(({ listedOn }) => listedOn === page)
+
 /**
  * The Activity page's filters. An unpaid request moves no funds, so it is neither way, nor is a
- * split, which folds its unpaid share requests. Pending also holds the open paylinks. Failed is an
- * item badged as failed, such as an expired paylink or a deposit that needs recovery, or a
- * transaction that failed, such as a withdrawal whose money came back.
+ * split, which folds its unpaid share requests. Failed is an item badged as failed, such as an
+ * expired paylink or a deposit that needs recovery, or a transaction that failed, such as a
+ * withdrawal whose money came back.
  */
 export function matches(item: ActivityItem, filter: ActivityFilter): boolean {
   const unpaid = (item.kind === "request" && !item.paid) || item.kind === "split"
   if (filter === "Sent") return item.direction === "out" && !unpaid
   if (filter === "Received") return item.direction === "in" && !unpaid
-  if (filter === "Pending") return item.pending || openPaylink(item)
+  if (filter === "Pending") return item.pending
   if (filter === "Failed")
     return sheetStatus(item).tone === "failed" || ("state" in item && item.state === "failed")
   if (filter === "Savings") return item.kind === "savingsMove"
@@ -54,36 +65,13 @@ export function openRequestLink(item: ActivityItem): boolean {
   return item.kind === "request" && item.link && !item.paid && !item.detected
 }
 
-/**
- * Whether `item` is a paylink this account made that is still open: whoever holds its link can
- * claim it, or the account can take it back.
- */
-export function openPaylink(item: ActivityItem): boolean {
-  return (
-    item.kind === "paylink" &&
-    item.created &&
-    item.state !== "failed" &&
-    (item.url !== undefined || item.cancellable === true)
-  )
-}
-
-/**
- * The Activity page's first `limit` rows for `filter`, under their labels: by day, except that
- * Pending lists the open paylinks first, in a group of their own.
- */
-export function activityGroups<T extends ActivityItem>(
+/** The Activity page's first `limit` rows for `filter`, by day. */
+export const activityGroups = <T extends ActivityItem>(
   items: readonly T[],
   filter: ActivityFilter,
   limit: number,
   now: number,
-): [string, T[]][] {
-  const shown = items.filter((item) => matches(item, filter))
-  if (filter !== "Pending") return groupByDay(shown.slice(0, limit), now)
-  const open = shown.filter(openPaylink).slice(0, limit)
-  const rest = shown.filter((item) => !openPaylink(item)).slice(0, limit - open.length)
-  const first: [string, T[]][] = open.length > 0 ? [[copy.openPaylinks, open]] : []
-  return [...first, ...groupByDay(rest, now)]
-}
+): [string, T[]][] => groupByDay(items.filter((item) => matches(item, filter)).slice(0, limit), now)
 
 export interface Badge {
   label: string
@@ -178,8 +166,8 @@ export function itemMark(item: ActivityItem): { name: string } | { icon: IconNam
  * alone under its day's label, and carries the day where rows are `dated`, as in a list of no days.
  */
 export function rowView(
-  { ts }: ActivityItem,
-  { title, lead, timed, amount, tone, icon, coin, badge: mark }: ActivityRowWords,
+  { ts }: Pick<ActivityItem, "ts">,
+  { title, lead, timed, amount, tone, icon, coin, person, badge: mark }: ActivityRowWords,
   now: number,
   dated: boolean,
 ): Omit<ActivityRowProps, "actions" | "onPress" | "accessibilityLabel"> {
@@ -191,6 +179,7 @@ export function rowView(
     tone,
     icon,
     ...(coin && { coin }),
+    ...(person && { person }),
     ...(mark && { badge: mark }),
   }
 }

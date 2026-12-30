@@ -7,6 +7,7 @@ import type { AddedKey } from "../../logic/keyAdd/keyAdd"
 import type { MoveDirection } from "../../logic/savings/savingsMove"
 import { NO_PAGE_SHEET, sheetAfter } from "../../logic/sheet/sheet"
 import {
+  back,
   isBarTab,
   type BarTab,
   type InvestFrom,
@@ -33,7 +34,8 @@ export type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; addr
 type PageSheet =
   | { kind: "send" }
   | { kind: "receive" }
-  | { kind: "detail"; item: ActivityItem }
+  /** `cancel` opens it on the question before a paylink is cancelled. */
+  | { kind: "detail"; item: ActivityItem; cancel?: true }
   | { kind: "outcome" }
   | { kind: "dropped" }
   | { kind: "ask"; tag: string; amount?: string }
@@ -99,6 +101,7 @@ export function useNavigation({ onOpen, splits }: Options) {
         ? openSplit(item.index)
         : undefined
       : openSheet({ kind: "detail", item })
+  const openCancel = (item: ActivityItem) => openSheet({ kind: "detail", item, cancel: true })
   const paying = pageSheet?.kind === "pay" ? pageSheet : undefined
   const moving = pageSheet?.kind === "move" ? pageSheet : undefined
   const vaultSheet = pageSheet?.kind === "vault" ? pageSheet : undefined
@@ -122,6 +125,10 @@ export function useNavigation({ onOpen, splits }: Options) {
   const [bill, setBill] = useState<Bill>()
   /** The split whose page shows, and whether the form just created it. */
   const [split, setSplit] = useState<{ index: number; created?: true }>({ index: 0 })
+  /** Where the open requests' and paylinks' back goes: Activity, or the tab's own page. */
+  const [listFrom, setListFrom] = useState<Where["listFrom"]>()
+  /** Where the back of the requests from outside the contacts goes, when not Contacts. */
+  const [requestsFrom, setRequestsFrom] = useState<Where["requestsFrom"]>()
   /** The filter Activity opens on. */
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>("All")
   const closePay = useCallback(() => {
@@ -169,6 +176,16 @@ export function useNavigation({ onOpen, splits }: Options) {
     if (tab !== "contacts" && tab !== "requests") setContactsFrom(tab)
     open("contacts")
   }
+  /** Opens the open requests or paylinks, whose back keeps the filter Activity is on. */
+  const openList = (list: "openRequests" | "openPaylinks") => {
+    setListFrom(tab === "activity" ? "activity" : undefined)
+    open(list, activityFilter)
+  }
+  /** Opens the requests from outside the contacts, over Contacts or over the open requests. */
+  const openNonContacts = () => {
+    setRequestsFrom(tab === "openRequests" ? tab : undefined)
+    open("requests")
+  }
   const openDeposit = (token: DepositToken) => {
     setDepositToken(token)
     open("deposit")
@@ -189,10 +206,23 @@ export function useNavigation({ onOpen, splits }: Options) {
     setInvestFrom(from)
     open("investDeposit")
   }
-  const where: Where = { bar, tab, contactsFrom, investFrom, person: !!over }
+  const where: Where = {
+    bar,
+    tab,
+    contactsFrom,
+    investFrom,
+    listFrom,
+    requestsFrom,
+    person: !!over,
+  }
   const openPerson = (next: Person) => setOver({ kind: "person", person: next })
   /** Leaves the open page for the one under it. */
-  const goBack = (to: Where) => (to.tab === tab ? setOver(undefined) : open(to.tab))
+  const goBack = (to: Where) => (to.tab === tab ? setOver(undefined) : open(to.tab, activityFilter))
+  /** A page's own back, where the page under it depends on how it opened. */
+  const leave = () => {
+    const to = back(where)
+    if (to) goBack(to)
+  }
 
   return {
     bar,
@@ -225,6 +255,7 @@ export function useNavigation({ onOpen, splits }: Options) {
     closeMove,
     closeInvestWithdraw,
     openDetail,
+    openCancel,
     setOver,
     setScanning,
     open,
@@ -233,12 +264,15 @@ export function useNavigation({ onOpen, splits }: Options) {
     openSend,
     openRequest,
     openContacts,
+    openList,
+    openNonContacts,
     openDeposit,
     openInvestAsset,
     leaveInvestAsset,
     investDeposit,
     openPerson,
     goBack,
+    leave,
     bill,
     split,
     openSplitForm,

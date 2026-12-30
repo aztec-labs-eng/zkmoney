@@ -347,6 +347,7 @@ export function rootSheet({
         engine={engine}
         item={opened}
         outcome={openedOutcome}
+        cancel={detail?.cancel}
         onRetry={leavingOutcome(retry)}
         onClose={leavingOutcome(() => closeSheet(detail))}
         contact={contact}

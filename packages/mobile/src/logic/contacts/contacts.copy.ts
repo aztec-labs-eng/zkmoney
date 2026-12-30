@@ -9,13 +9,13 @@ export const copy = {
   /** The user's own avatar in a chat, when their passkey carries no tag. */
   me: "me",
   /**
-   * Proposed copy, pending review: who sent the requests from people who aren't contacts, under
-   * the entry to them. `{first}` and `{second}` are @tags, `{more}` how many others.
+   * Who sent the requests from people who aren't contacts, under the entry to them, in the web's
+   * words. `{first}` and `{second}` are @tags, `{more}` how many others.
    */
   requesters: {
-    one: "{first} requested money from you.",
-    two: "{first} and {second} requested money from you.",
-    more: "{first}, {second} and {more} more requested money from you.",
+    one: "{first} asked you for money.",
+    two: "{first} and {second} asked you for money.",
+    more: "{first}, {second} and {more} more asked you for money.",
   },
   /** The pill on an open request someone sent the user, where the page's words say "You owe". */
   requested: "Requested",

@@ -11,7 +11,12 @@ export type Tab =
   | "ask"
   | "withdraw"
   | "contacts"
+  /** The requests from people outside the contacts. */
   | "requests"
+  /** The unpaid requests, to the account and from it. */
+  | "openRequests"
+  /** The paylinks the account made that nobody claimed yet. */
+  | "openPaylinks"
   | "settings"
   | "protection"
   | "notifications"
@@ -38,7 +43,7 @@ export const BAR_TABS: readonly BarTab[] = ["accounts", "wallet", "savings", "in
 export const tabOpen = (on: BarTab, { tab, person }: Where, covered: boolean): boolean =>
   tab === on && !person && !covered
 
-/** A page that Contacts opens over. Requests opens over Contacts alone. */
+/** A page that Contacts opens over. */
 export type Opener = Exclude<Tab, "contacts" | "requests">
 
 /** A page in a tab's stack: one of the app's pages, or someone's page on top of one. */
@@ -53,6 +58,10 @@ export interface Where {
   contactsFrom: Opener
   /** Set when the Invest deposit page opened over Add money or an asset's page rather than over Invest. */
   investFrom?: InvestFrom
+  /** Set when the open requests or paylinks opened over Activity rather than over the tab's page. */
+  listFrom?: "activity"
+  /** Set when the requests from outside the contacts opened over the open ones, not over Contacts. */
+  requestsFrom?: "openRequests"
   /** Someone's page is open over the page. */
   person: boolean
 }
@@ -75,36 +84,26 @@ export interface Holds {
 export type BackAction = { kind: "page"; to: Where }
 
 /** The pages of the open tab's stack, its own page first and the open page last. */
-export function stackOf({
-  bar,
-  tab,
-  contactsFrom,
-  investFrom,
-  person,
-}: Where): [BarTab, ...Page[]] {
-  const pages = pagesOf(bar, tab, contactsFrom, investFrom)
-  return person ? [...pages, "person"] : pages
+export function stackOf(where: Where): [BarTab, ...Page[]] {
+  const pages = pagesOf(where.tab, where)
+  return where.person ? [...pages, "person"] : pages
 }
 
 /**
  * A deposit address opens over Add money, where its token was picked, and an Invest deposit over
  * Add money or the asset's page it was picked on. Account protection opens over Settings. A
- * split's page opens over Activity, which lists the splits, as the web's opens over its requests.
+ * split's page opens over the open requests, which list the splits, as the web's does.
  */
-function pagesOf(
-  bar: BarTab,
-  tab: Tab,
-  contactsFrom: Opener,
-  investFrom?: InvestFrom,
-): [BarTab, ...Tab[]] {
+function pagesOf(tab: Tab, where: Where): [BarTab, ...Tab[]] {
+  const { bar, contactsFrom, investFrom, listFrom, requestsFrom } = where
   if (isBarTab(tab)) return [tab]
   if (tab === "protection") return [bar, "settings", "protection"]
-  if (tab === "contacts")
-    return [...pagesOf(bar, contactsFrom, contactsFrom, investFrom), "contacts"]
-  if (tab === "requests") return [...pagesOf(bar, "contacts", contactsFrom, investFrom), "requests"]
+  if (tab === "contacts") return [...pagesOf(contactsFrom, where), "contacts"]
+  if (tab === "requests") return [...pagesOf(requestsFrom ?? "contacts", where), "requests"]
+  if ((tab === "openRequests" || tab === "openPaylinks") && listFrom) return [bar, listFrom, tab]
   if (tab === "deposit") return [bar, "addFunds", "deposit"]
   if (tab === "investDeposit" && investFrom) return [bar, investFrom, tab]
-  if (tab === "splitPage") return [bar, "activity", "splitPage"]
+  if (tab === "splitPage") return [...pagesOf("openRequests", where), "splitPage"]
   return [bar, tab]
 }
 

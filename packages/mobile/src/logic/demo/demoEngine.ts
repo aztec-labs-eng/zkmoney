@@ -39,7 +39,9 @@ import {
   FAILING_TAG,
   figureOf,
   PEOPLE,
+  receivedRequests,
   recentTags,
+  sentRequest,
   titleOf,
 } from "./demoState.ts"
 
@@ -215,6 +217,9 @@ export function createDemoEngineClient(
       ...state,
       account: {
         ...next,
+        ...(next.activity && {
+          activity: { ...next.activity, received: receivedRequests(asks) },
+        }),
         chats: demoChats(next.activity?.items ?? [], asks, clock.now()),
         notifications: { items: [], requests: demoNotices(asks, marks) },
       },
@@ -475,36 +480,23 @@ export function createDemoEngineClient(
     async requestFromContact({ tag: typed, amount, note }) {
       const payee = PEOPLE.find((p) => p.tag === demoTag(typed))
       if (!payee) refuse("contact.unregistered", `nobody in the demo is @${typed}`)
-      const item: ActivityItem = {
+      const ask: DemoAsk = {
         id: `demo-request-${++made}`,
+        tag: payee.tag,
         ts: clock.now(),
-        direction: "in",
-        pending: true,
-        title: titleOf(payee.tag),
-        amount: figureOf(amount, "+"),
-        label: "Owes you",
-        kind: "request",
-        paid: false,
-        link: false,
-        counterparty: { tag: payee.tag, address: payee.address },
+        amount,
         ...(note && { note }),
+        incoming: false,
+        status: "open",
+        reminded: false,
       }
-      asks = [
-        ...asks,
-        {
-          id: item.id,
-          tag: payee.tag,
-          ts: item.ts,
-          amount,
-          ...(note && { note }),
-          incoming: false,
-          status: "open",
-          reminded: false,
-        },
-      ]
+      asks = [...asks, ask]
       setAccount((current) => ({
         ...current,
-        activity: { ...current.activity, items: [withRow(item), ...current.activity.items] },
+        activity: {
+          ...current.activity,
+          items: [withRow(sentRequest(ask)), ...current.activity.items],
+        },
       }))
       return null
     },

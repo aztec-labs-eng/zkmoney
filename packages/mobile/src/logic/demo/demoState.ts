@@ -3,6 +3,7 @@ import type {
   ChatLine,
   EngineChats,
   EngineContact,
+  ReceivedRequest,
   RequestNotice,
   SignedInAccount,
   TxState,
@@ -160,6 +161,7 @@ const SAMPLE_ITEMS = [
     kind: "request",
     paid: false,
     link: true,
+    url: demoLink("request", 0),
   }),
   transfer(5 * DAY_MS, "out", "60.00", "success", "bo-marsh", notes.tickets),
   transfer(6 * DAY_MS, "in", "32.00", "success", "ada-lumen"),
@@ -227,6 +229,43 @@ export function demoAsks(now: number): DemoAsk[] {
     },
   ]
 }
+
+/** The user's own request to a contact, as Requests lists it until it is paid. */
+export const sentRequest = ({ id, tag, ts, amount, note }: DemoAsk): ActivityItem => ({
+  id,
+  ts,
+  direction: "in",
+  pending: true,
+  title: titleOf(tag),
+  amount: figureOf(amount, "+"),
+  label: copy.chat.owesYou,
+  kind: "request",
+  paid: false,
+  link: false,
+  counterparty: { tag, address: person(tag).address },
+  ...(note && { note }),
+})
+
+/** The open requests contacts sent the user, newest first, as Requests lists them. */
+export const receivedRequests = (asks: readonly DemoAsk[]): ReceivedRequest[] =>
+  asks
+    .filter((ask) => ask.incoming && ask.status === "open")
+    .map(({ id, tag, ts, amount }) => ({
+      id,
+      ts,
+      tag,
+      row: {
+        title: titleOf(tag),
+        lead: copy.row.askedYou,
+        timed: true,
+        amount: dollarsOf(amount),
+        tone: "out" as const,
+        icon: "arrow-up-right" as const,
+        person: titleOf(tag),
+        badge: { state: "waiting" as const, label: copy.chat.youOwe },
+      },
+    }))
+    .sort((a, b) => b.ts - a.ts)
 
 /** The demo's requests and reminders the person has seen in Notifications, and the ones they cleared there. */
 export interface DemoMarks {
@@ -350,7 +389,13 @@ export function demoChats(
  * types it, so a change to the bridge fails this file's typecheck until the demo follows.
  */
 export function demoState(now: number): WalletState {
-  const items = SAMPLE_ITEMS.map((item, i) => withRow(item(now, i + 1)))
+  const asks = demoAsks(now)
+  const items = [
+    ...SAMPLE_ITEMS.map((item, i) => item(now, i + 1)),
+    ...asks.filter((ask) => !ask.incoming).map(sentRequest),
+  ]
+    .sort((a, b) => b.ts - a.ts)
+    .map(withRow)
   const all = [
     contact("ada-lumen"),
     contact("bo-marsh"),
@@ -375,8 +420,8 @@ export function demoState(now: number): WalletState {
         symbol: "DAI",
         complete: true,
       },
-      activity: { items, complete: true },
-      notifications: { items: [], requests: demoNotices(demoAsks(now)) },
+      activity: { items, received: receivedRequests(asks), complete: true },
+      notifications: { items: [], requests: demoNotices(asks) },
       contacts: { all, l1Wallets: [], recent: recentTags(items, all), complete: true },
       savings: {
         shown: false,
@@ -393,7 +438,7 @@ export function demoState(now: number): WalletState {
         total: { atomic: "0", decimals: DECIMALS, complete: true },
         lines: [],
       },
-      chats: demoChats(items, demoAsks(now), now),
+      chats: demoChats(items, asks, now),
     },
     prefs: { hideBalances: false, biometricUnlock: true },
   }

@@ -205,7 +205,38 @@ describe("the rows", () => {
       icon: "link",
     })
     expect(rowOf(request("outgoingLink", true)).row.lead).toBe(copy.status.paymentDetected)
-    expect(rowOf(request("outgoingContact")).row).toMatchObject({ title: "@alice", lead: "rent" })
+    expect(rowOf(request("outgoingContact")).row).toMatchObject({
+      title: "@alice",
+      lead: "rent",
+      person: "@alice",
+    })
+  })
+
+  it("lists an unsettled item on the page that holds it until it settles, and a settled one on none", () => {
+    const funding = { ...link(true), funding: "sent" } as FeedItem
+    const claiming = transfer(
+      "in",
+      { txHash: "0xc", status: "pending" },
+      { pending: true, link: {} },
+    )
+    expect(rowOf(request("outgoingLink")).listedOn).toBe("requests")
+    expect(rowOf(request("outgoingContact")).listedOn).toBe("requests")
+    expect(rowOf(link(true)).listedOn).toBe("paylinks")
+    expect(rowOf(funding).listedOn).toBe("nowhere")
+    expect(rowOf(claiming).listedOn).toBe("nowhere")
+    for (const settled of [link(false), paidLink(), transfer("out", { txHash: "0xt" })])
+      expect(rowOf(settled)).not.toHaveProperty("listedOn")
+  })
+
+  it("words an unclaimed link as the web's Paylinks page: by its note, unsigned", () => {
+    expect(rowOf(link(true)).row).toEqual({
+      title: "lunch",
+      lead: "Unclaimed",
+      timed: true,
+      amount: "$3.00",
+      tone: "out",
+      icon: "link",
+    })
   })
 
   it("quiets the figure of a link that asks for any amount", () => {
@@ -371,6 +402,7 @@ describe("activityItems", () => {
       created: true,
       url: "https://wallet.test/link#s",
       claimableUntil: 1_900_000_000,
+      listedOn: "paylinks",
     })
     expect(claimed).not.toHaveProperty("url")
     expect(claimed).toMatchObject({ label: "Claimed" })
@@ -1201,7 +1233,7 @@ describe("openActivity", () => {
       ...ROWS,
       previousAccount: NO_PREVIOUS,
     })
-    const off = activity.asks.subscribe(() => {})
+    const offs = [activity.asks.subscribe(() => {}), activity.list.subscribe(() => {})]
     expect(activity.asks.get()).toEqual([])
 
     await contacts.addEntry({ name: "Ada", tag: "ada", address: BOB })
@@ -1219,6 +1251,13 @@ describe("openActivity", () => {
       { ...ada, id: "from-ada", ts: (nowSec - 60) * 1000 },
     ]
     expect(activity.asks.get()).toEqual(listed)
+    const received = [
+      { id: "from-ada-again", tag: "ada", amount: "$4.50" },
+      { id: "from-ada", tag: "ada", amount: "$10.00" },
+    ]
+    const onRequests = () =>
+      activity.list.get().received?.map(({ id, tag, row }) => ({ id, tag, amount: row.amount }))
+    expect(onRequests()).toEqual(received)
     // The bell keeps its marks for every open request sent to the account, a stranger's too, and
     // for its latest reminder.
     expect(activity.asked.get()).toEqual([
@@ -1230,9 +1269,10 @@ describe("openActivity", () => {
 
     feed.set({ ...feed.get(), requestsLoaded: false })
     expect(activity.asks.get()).toEqual([])
+    expect(onRequests()).toBeUndefined()
     expect(activity.asked.get()).toBeUndefined()
     feed.set({ ...feed.get(), requestsLoaded: true })
     expect(activity.asks.get()).toEqual(listed)
-    off()
+    for (const off of offs) off()
   })
 })

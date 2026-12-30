@@ -1,6 +1,7 @@
 // The account's activity: the Session's feed, in the web wallet's words for each row.
 import type { Network } from "@obsidion/core/constants"
 import {
+  buildRequestShareUrl,
   chainSeconds,
   depositSender,
   derived,
@@ -25,6 +26,7 @@ import {
   type FeedSources,
   type LinkOrigins,
   type PaylinkRecord,
+  type PaymentRequest,
   type ReadonlyStore,
   type Registrations,
   type SipaDeposit,
@@ -67,6 +69,10 @@ import {
 } from "@obsidion/wallet-features/flows/activity/entryWords"
 import { paidLinkFace } from "@obsidion/wallet-features/flows/activity/paidLinkFace"
 import type { ClaimSources } from "@obsidion/wallet-features/flows/notifications/notificationText"
+import {
+  isOutstandingLink,
+  isUnsettled,
+} from "@obsidion/wallet-features/flows/paylink/unclaimedLink"
 import type { VaultFaces } from "@obsidion/wallet-features/flows/savings/vaultFaces"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import {
@@ -81,6 +87,7 @@ import type {
   Counterparty,
   EngineActivity,
   EngineChats,
+  ReceivedRequest,
   Unsent,
 } from "../protocol"
 import { chatLines, chatPeople } from "./chats"
@@ -205,6 +212,11 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
     derived([selected], ({ feed }) => activityWallets(feed.items, deps.readsFills), sameJson),
     deps.ensName,
   )
+  /** The link to share again: the short one its first hand-out published, else the full one. */
+  const requestUrl = (request: PaymentRequest) =>
+    request.shortLink ??
+    buildRequestShareUrl(request, deps.tag ?? "", deps.links.requestOrigin(deps.network)) ??
+    undefined
   const read = derived(
     [selected, names, deps.moveTiming, deps.clock, deps.units, deps.vaults, deps.claims] as const,
     (selection, ensNames, timing, now, units, vaults, claims) => {
@@ -219,13 +231,25 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         { readsFills: deps.readsFills, names: ensNames },
         { ...(timing.status === "ready" && { timing: timing.value }), now },
         units,
-        { vaults, claims, chainName: deps.chainName },
+        { vaults, claims, chainName: deps.chainName, requestUrl },
       )
-      return { ...selection, items, ensNames }
+      const received =
+        selection.contacts && sources.requestsLoaded !== false
+          ? feed.items.flatMap((item) =>
+              item.kind === "request" && item.role === "incoming" ? [receivedRequest(item)] : [],
+            )
+          : undefined
+      return { ...selection, items, received, ensNames }
     },
   )
-  const plain = ({ feed, items, ensNames }: ReturnType<typeof read.get>): EngineActivity => ({
+  const plain = ({
+    feed,
     items,
+    received,
+    ensNames,
+  }: ReturnType<typeof read.get>): EngineActivity => ({
+    items,
+    ...(received && { received }),
     ...(Object.keys(ensNames).length > 0 && { ensNames }),
     complete: feed.hydrated,
   })
@@ -238,7 +262,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         const splitStore = deps.splits
         let cancels = NO_SPLIT_CANCELS
         const compute = (tick?: number): EngineActivity => {
-          const { sources, feed, items, ensNames } = read.get()
+          const { sources, feed, items, received, ensNames } = read.get()
           const splits = splitStore.get().records
           const next = withCancellingSplits(
             withSplitEntries(feed.items, splits),
@@ -250,6 +274,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
           cancels = next.seen
           return {
             items: withSplitRows(items, next.listed),
+            ...(received && { received }),
             ...(Object.keys(ensNames).length > 0 && { ensNames }),
             complete: feed.hydrated,
           }
@@ -401,6 +426,7 @@ function splitRow(entry: SplitEntry): ActivityEntry {
     index: entry.index,
     ...counts,
     ...(entry.going && { going: entry.going }),
+    listedOn: "requests",
     row: {
       title,
       lead: counts ? fmt(splitCopy.paidCount, { paid: counts.paidCount, count: counts.count }) : "",
@@ -478,6 +504,8 @@ export interface RowSources {
   vaults: VaultFaces
   claims?: ClaimSources
   chainName(chainId: number): string
+  /** The link an unpaid request link shares. */
+  requestUrl?(request: PaymentRequest): string | undefined
 }
 
 /**
@@ -496,14 +524,56 @@ function requestWords(item: Extract<FeedItem, { kind: "request" }>): ActivityRow
     amount: unsigned(rowFigure(amount)),
     tone: link && item.amount.atomic === 0n ? "muted" : "out",
     icon: link ? "link" : "arrow-down-left",
+    ...(!link && { person: counterparty }),
   }
 }
 
 const unsigned = (figure: string) => figure.replace(/^[+-]/, "")
 
+/** A link that still holds its money, as the web's Paylinks page draws it: by its note, unsigned. */
+function paylinkWords(item: Extract<FeedItem, { kind: "link" }>): ActivityRowWords {
+  const { statusLabel, amount } = linkRow(item)
+  return {
+    title: item.link.memo?.trim() || entryCopy.title.paylink,
+    lead: statusLabel ?? "",
+    timed: true,
+    amount: unsigned(rowFigure(amount)),
+    tone: "out",
+    icon: "link",
+  }
+}
+
+/** The page that lists an item until it settles, as the web's Activity leaves it out till then. */
+function listedOn(item: FeedItem): Pick<ActivityEntry, "listedOn"> {
+  if (!isUnsettled(item)) return {}
+  if (item.kind === "request") return { listedOn: "requests" }
+  return { listedOn: isOutstandingLink(item) ? "paylinks" : "nowhere" }
+}
+
+/** A contact's open request, as the web's Requests page draws one made to you. */
+function receivedRequest(item: Extract<FeedItem, { kind: "request" }>): ReceivedRequest {
+  const { counterparty, statusLabel, amount } = requestRow(item)
+  return {
+    id: item.id,
+    ts: item.ts,
+    tag: item.request.contactTag,
+    row: {
+      title: counterparty,
+      lead: entryCopy.askedYou,
+      timed: true,
+      amount: unsigned(rowFigure(amount)),
+      tone: "out",
+      icon: "arrow-up-right",
+      person: counterparty,
+      badge: { state: "waiting", label: statusLabel },
+    },
+  }
+}
+
 /** An item's row in the web's words, and a move's as the web's Savings page lists it, unsigned. */
 function rowsOf(item: FeedItem, words: WordsContext): Pick<ActivityEntry, "row" | "savingsRow"> {
   if (item.kind === "request") return { row: requestWords(item) }
+  if (item.kind === "link" && isOutstandingLink(item)) return { row: paylinkWords(item) }
   const row = entryRow(item, entryWords(item, words))
   if (item.kind !== "move") return { row }
   const savings = moveWords(item, "savings", words)
@@ -717,6 +787,7 @@ export function activityItems(
           )
         }
         const row = requestRow(item)
+        const url = sources.requestUrl?.(item.request)
         return [
           {
             ...base,
@@ -728,6 +799,7 @@ export function activityItems(
             paid: item.kind === "paidLink",
             link: item.kind === "paidLink" || item.role === "outgoingLink",
             ...(item.kind === "request" && item.detected && { detected: true as const }),
+            ...(item.kind === "request" && item.role === "outgoingLink" && url && { url }),
             ...(item.kind === "request" &&
               item.role === "outgoingContact" && {
                 counterparty: {
@@ -754,7 +826,11 @@ export function activityItems(
   }
   return items
     .flatMap((item) =>
-      itemsOf(item).map((listed) => ({ ...listed, ...rowsOf(renamed(item), wordsFor(item)) })),
+      itemsOf(item).map((listed) => ({
+        ...listed,
+        ...rowsOf(renamed(item), wordsFor(item)),
+        ...listedOn(item),
+      })),
     )
     .sort((a, b) => b.ts - a.ts)
 }

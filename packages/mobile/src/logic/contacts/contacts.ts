@@ -65,6 +65,13 @@ export function headWords(contact: Pick<EngineContact, "tag" | "name">): Contact
   return givenName(contact) ? words : { ...words, subtitle: copy.dotDomain }
 }
 
+/** The bubble of the open request `id` in `tag`'s chat, once the chat shows it. */
+export const requestLine = (
+  chats: EngineChats | undefined,
+  tag: string,
+  id: string,
+): Bubble | undefined => chats?.byTag[tag.toLowerCase()]?.find((line) => line.request?.id === id)
+
 /** A request from someone outside the contact book: who sent it, and its bubble in their chat. */
 export interface NonContactAsk {
   tag: string
@@ -79,7 +86,7 @@ export interface NonContactAsk {
 export function nonContactAsks(chats: EngineChats | undefined): NonContactAsk[] {
   if (!chats) return []
   return chats.nonContact.flatMap(({ id, tag }) => {
-    const line = chats.byTag[tag.toLowerCase()]?.find((bubble) => bubble.request?.id === id)
+    const line = requestLine(chats, tag, id)
     return line?.request ? [{ tag, line, request: line.request }] : []
   })
 }

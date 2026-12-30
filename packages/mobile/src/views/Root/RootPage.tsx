@@ -21,6 +21,8 @@ import { ActivityScreen } from "../ActivityScreen/ActivityScreen"
 import { ContactScreen } from "../ContactScreen/ContactScreen"
 import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
 import { NonContactRequestsScreen } from "../NonContactRequests/NonContactRequests"
+import { OpenPaylinksScreen } from "../OpenPaylinksScreen/OpenPaylinksScreen"
+import { OpenRequestsScreen } from "../OpenRequestsScreen/OpenRequestsScreen"
 import { DemoNotice } from "../DemoNotice/DemoNotice"
 import { FeesNotice } from "../FeesNotice/FeesNotice"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
@@ -155,10 +157,14 @@ export function RootPage({
     where,
     openSheet,
     openDetail,
+    openCancel,
     setOver,
     open,
     openRequest,
     openContacts,
+    openList,
+    openNonContacts,
+    leave,
     openDeposit,
     openInvestAsset,
     investDeposit,
@@ -337,6 +343,7 @@ export function RootPage({
           onOpen={openDetail}
           onOpenPayment={openOutcome}
           onViewAll={() => open("activity")}
+          onOpenList={openList}
           pager={pager}
         />
       )}
@@ -396,7 +403,29 @@ export function RootPage({
           limit={shown}
           initialFilter={activityFilter}
           onOpen={openDetail}
+          onOpenList={openList}
           onBack={() => open(bar)}
+        />
+      )}
+      {holds === "openRequests" && account && (
+        <OpenRequestsScreen
+          engine={engine}
+          account={account}
+          onNew={() => open(noMoney ? "addFunds" : "ask")}
+          onOpen={openDetail}
+          onOpenRequest={openAsked}
+          onPay={(tag, request) => pay({ kind: "tag", tag, request })}
+          onNonContacts={openNonContacts}
+          onBack={leave}
+        />
+      )}
+      {holds === "openPaylinks" && (
+        <OpenPaylinksScreen
+          activity={account?.activity}
+          onNew={() => pay({ kind: "link" })}
+          onOpen={openDetail}
+          onCancel={openCancel}
+          onBack={leave}
         />
       )}
       {holds === "send" && account && (
@@ -456,7 +485,7 @@ export function RootPage({
           engine={engine}
           index={split.index}
           created={split.created}
-          onBack={() => open("activity")}
+          onBack={leave}
         />
       )}
       {holds === "addFunds" && account && (
@@ -565,14 +594,14 @@ export function RootPage({
           account={account}
           onBack={() => open(contactsFrom)}
           onOpen={openPerson}
-          onRequests={() => open("requests")}
+          onRequests={openNonContacts}
         />
       )}
       {holds === "requests" && account && (
         <NonContactRequestsScreen
           engine={engine}
           account={account}
-          onBack={() => open("contacts")}
+          onBack={leave}
           onOpenRequest={openAsked}
         />
       )}

@@ -96,6 +96,34 @@ export const Paylink: Story = {
   },
 }
 
+export const RequestReceived: Story = {
+  args: {
+    counterparty: "Bo",
+    detail: "Asked you",
+    timestamp: "Today, 10:30",
+    amount: "$24.00",
+    person: "Bo",
+    badge: { state: "waiting", label: "You owe" },
+    actions: [
+      { title: "Decline", onPress: action("decline") },
+      { title: "Pay", tone: "gradient", onPress: action("pay") },
+    ],
+  },
+}
+
+export const Reminded: Story = {
+  args: {
+    counterparty: "Bo",
+    detail: "You asked",
+    amount: "$9.50",
+    person: "Bo",
+    actions: [
+      { title: "Cancel request", onPress: action("cancel") },
+      { title: "Reminder sent", tone: "gradient", disabled: true, onPress: action("remind") },
+    ],
+  },
+}
+
 export const Still: Story = {
   args: {
     onPress: undefined,

@@ -434,6 +434,8 @@ test("a chat's open requests are answered in memory: declined, reminded or cance
   const theirs = open("cleo-park")!
   const ours = open("bo-marsh")!
   assert.deepEqual([theirs.incoming, ours.incoming], [true, false])
+  const received = () => account().activity!.received!.map(({ id }) => id)
+  assert.deepEqual(received(), [theirs.id])
 
   assert.deepEqual(await client.request("remindRequest", { id: ours.id }), {
     ok: true,
@@ -456,6 +458,7 @@ test("a chat's open requests are answered in memory: declined, reminded or cance
     value: true,
   })
   assert.equal(open("cleo-park"), undefined)
+  assert.deepEqual(received(), [])
   const declined = chat("cleo-park").find((line) => line.id === theirs.id)
   assert.deepEqual([declined?.struck, declined?.request], [true, undefined])
 })

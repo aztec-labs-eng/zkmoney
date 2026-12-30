@@ -42,6 +42,7 @@ import { ActivityFeedEntry } from "../../../ui/activity/ActivityFeedEntry/Activi
 import { useVaultFaces } from "../../savings/vaultFaces"
 import { isOutstandingLink } from "@obsidion/wallet-features/flows/paylink/unclaimedLink"
 import { BalanceHero } from "../../portfolio/BalanceHero/BalanceHero"
+import entryTilesCopy from "@obsidion/wallet-features/activity/EntryTiles/EntryTiles.copy"
 import copy from "./WalletScreen.copy"
 import styles from "./WalletScreen.module.css"
 
@@ -178,22 +179,22 @@ function Wallet() {
           )}
         </Section>
         <EntryTiles>
-          <MenuList ariaLabel={copy.requests.title}>
+          <MenuList ariaLabel={entryTilesCopy.requests.title}>
             <MenuListRow
               icon="arrows-down-up"
-              title={copy.requests.title}
-              subtitle={copy.requests.body}
+              title={entryTilesCopy.requests.title}
+              subtitle={entryTilesCopy.requests.subtitle}
               value={receivedCount > 0 ? <CountBadge count={receivedCount} /> : undefined}
               wrap
               onClick={() => navigate(REQUESTS_PATH)}
               testId="wallet-requests"
             />
           </MenuList>
-          <MenuList ariaLabel={copy.paylinks.title}>
+          <MenuList ariaLabel={entryTilesCopy.paylinks.title}>
             <MenuListRow
               icon="link"
-              title={copy.paylinks.title}
-              subtitle={copy.paylinks.body}
+              title={entryTilesCopy.paylinks.title}
+              subtitle={entryTilesCopy.paylinks.subtitle}
               value={unclaimedLinks > 0 ? <CountBadge count={unclaimedLinks} /> : undefined}
               wrap
               onClick={() => navigate(PAYLINKS_PATH)}

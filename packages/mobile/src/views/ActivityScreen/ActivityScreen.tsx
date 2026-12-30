@@ -18,25 +18,32 @@ import {
   Text,
   usePageSides,
 } from "@obsidion/mobile-ds"
-import { activityGroups, FILTERS, type ActivityFilter } from "../../logic/activity/activity"
+import {
+  activityGroups,
+  FILTERS,
+  settledItems,
+  type ActivityFilter,
+} from "../../logic/activity/activity"
 import { copy as filters } from "../../logic/activity/activity.copy"
 import { fill } from "../../logic/fill/fill"
 import { ActivityItemRow } from "../ActivityItemRow/ActivityItemRow"
+import { EntryCards } from "../EntryCards/EntryCards"
 import { copy } from "./ActivityScreen.copy"
 
 /** The rows the page shows at first, and adds each time it nears its end. */
 export const ROWS_PER_PAGE = 50
 
 /**
- * The Activity page: the account's whole feed, filtered by the chips and grouped by day. The chips
- * stay on one line that scrolls sideways from edge to edge, and starts scrolled to show the one
- * that is on.
+ * The Activity page: the ways in to Requests and Paylinks, then everything that settled, filtered by
+ * the chips and grouped by day. The chips stay on one line that scrolls sideways from edge to edge,
+ * and starts scrolled to show the one that is on.
  */
 export function ActivityScreen({
   activity,
   limit,
   initialFilter = "All",
   onOpen,
+  onOpenList,
   onBack,
 }: {
   activity?: EngineActivity
@@ -45,6 +52,8 @@ export function ActivityScreen({
   /** The filter the page opens on. */
   initialFilter?: ActivityFilter
   onOpen(item: ActivityItem): void
+  /** Opens the open requests or paylinks, from their cards. */
+  onOpenList(list: "openRequests" | "openPaylinks"): void
   onBack(): void
 }) {
   const sides = usePageSides()
@@ -59,12 +68,13 @@ export function ActivityScreen({
     const x = seen.chip.x + seen.chip.width + sides.right - seen.row
     if (x > 0) chips.current?.scrollTo({ x, animated: false })
   }
-  const items = activity?.items ?? []
+  const items = settledItems(activity)
   const now = Date.now()
   const groups = activityGroups(items, filter, limit, now)
   return (
     <>
       <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
+      <EntryCards activity={activity} onOpen={onOpenList} />
       <ScrollView
         ref={chips}
         horizontal
@@ -109,7 +119,7 @@ export function ActivityScreen({
                     key={item.id}
                     item={item}
                     now={now}
-                    dated={label === filters.openPaylinks}
+                    dated={false}
                     onOpen={onOpen}
                   />
                 ))}

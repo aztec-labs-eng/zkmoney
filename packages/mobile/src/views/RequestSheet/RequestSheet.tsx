@@ -2,8 +2,8 @@ import type { ChatLine, ChatRequest, EngineFailure } from "@obsidion/mobile-engi
 import detailCopy from "@obsidion/wallet-features/activity/ContactDetailScreen/ContactDetailScreen.copy"
 import requestCopy from "@obsidion/wallet-features/contacts/RequestDetailModal/RequestDetailModal.copy"
 import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
-import { useRef, useState } from "react"
-import { Alert, StyleSheet, View } from "react-native"
+import { useState } from "react"
+import { StyleSheet, View } from "react-native"
 import {
   Avatar,
   Button,
@@ -15,6 +15,7 @@ import {
   size,
   space,
 } from "@obsidion/mobile-ds"
+import { useConfirm } from "../../hooks/useConfirm"
 import { bubbleFigure } from "../../logic/contacts/contacts"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { splitWords } from "../../logic/failure/failure"
@@ -65,8 +66,7 @@ export function RequestSheet({
   /** The reminder went, or it didn't, with the page's failure when it gave one. */
   const [reminded, setReminded] = useState<"sent" | { failure?: EngineFailure }>()
   const [problem, setProblem] = useState<string | EngineFailure>()
-  // One question at a time: a second tap before the first shows would ask twice.
-  const asking = useRef(false)
+  const confirm = useConfirm()
 
   const answer = async (method: "declineRequest" | "cancelRequest") => {
     if (busy) return
@@ -91,24 +91,15 @@ export function RequestSheet({
     setReminded(reply.ok ? (reply.value ? "sent" : {}) : { failure: reply.failure })
   }
 
-  const confirmCancel = () => {
-    if (asking.current) return
-    asking.current = true
-    const answered = () => {
-      asking.current = false
-    }
-    Alert.alert(txCopy.cancelRequest.title, undefined, [
-      { text: copy.cancelConfirm.keep, style: "cancel", onPress: answered },
+  const confirmCancel = () =>
+    confirm(
       {
-        text: requestCopy.cancel.action,
-        style: "destructive",
-        onPress: () => {
-          answered()
-          void answer("cancelRequest")
-        },
+        title: txCopy.cancelRequest.title,
+        keep: copy.cancelConfirm.keep,
+        act: requestCopy.cancel.action,
       },
-    ])
-  }
+      () => void answer("cancelRequest"),
+    )
 
   const remindState =
     busy === "remind" ? "sending" : request.reminded || reminded === "sent" ? "sent" : "idle"

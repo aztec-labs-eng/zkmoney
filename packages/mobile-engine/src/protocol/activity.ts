@@ -114,6 +114,8 @@ export type ActivityItem = {
       counterparty?: Counterparty
       /** A request link whose payment the page has seen, before it lists as paid. */
       detected?: true
+      /** The link to share, while the request link is unpaid. */
+      url?: string
     }
   | {
       /**
@@ -175,6 +177,8 @@ export interface ActivityRowWords {
   icon: "arrow-up-right" | "arrow-down-left" | "arrow-down" | "arrow-line-right" | "link"
   /** The symbol of the coin that fills the tile, such as a vault's. */
   coin?: string
+  /** Whose initial fills the tile: the contact an open request is to or from. */
+  person?: string
   /** The mark on the tile's corner, and what it says to a screen reader. */
   badge?: { state: "progress" | "failed" | "waiting" | "recovery"; label: string }
 }
@@ -184,11 +188,30 @@ export type ActivityEntry = ActivityItem & {
   row: ActivityRowWords
   /** A Savings move's row on the Savings page, which sees it from Savings' side. */
   savingsRow?: ActivityRowWords
+  /**
+   * Set until the item settles, while Activity and Wallet leave it out, as the web's do: the page
+   * that lists it, or `nowhere` for a link still being funded or claimed.
+   */
+  listedOn?: "requests" | "paylinks" | "nowhere"
+}
+
+/** An open request a contact sent the account, which Requests lists and Activity never does. */
+export interface ReceivedRequest {
+  id: string
+  ts: number
+  /** Who sent it, whose chat holds it. */
+  tag: string
+  row: ActivityRowWords
 }
 
 /** The account's activity, newest first. */
 export interface EngineActivity {
   items: ActivityEntry[]
+  /**
+   * The open requests the contacts sent, newest first. Absent until the contacts and the requests'
+   * payments are read, without which a paid one would list.
+   */
+  received?: ReceivedRequest[]
   /**
    * The ENS primary name of each Ethereum wallet the items name (a deposit's `from`, a withdrawal's
    * `address`), by lowercase address. Absent until one is read.

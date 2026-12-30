@@ -24,8 +24,8 @@ export interface ListRowProps {
   dashed?: boolean
   /** VoiceOver reads the title out as it appears, such as a search result's. */
   announce?: boolean
-  /** Before the chevron: what the row's person is to the user, such as Not a contact. */
-  aside?: string
+  /** Before the chevron: a few words, such as Not a contact, or a CountBadge. */
+  aside?: ReactNode
   /** Shows a chevron and makes the row a button. */
   onPress?(): void
   /**
@@ -97,10 +97,12 @@ export function ListRow({
           )}
         </View>
       )}
-      {aside && (
+      {typeof aside === "string" ? (
         <Text variant="caption" tone="secondary">
           {aside}
         </Text>
+      ) : (
+        aside
       )}
       {toggle && (
         <SettingSwitch

@@ -19,10 +19,11 @@ import {
   groupByDay,
   itemMark,
   matches,
-  openPaylink,
+  openItems,
   openRequestLink,
   returnsFromBackground,
   rowView,
+  settledItems,
   sheetHead,
   sheetStatus,
   signedFigure,
@@ -294,64 +295,52 @@ test("Failed holds what failed or reads as failed, and Savings the moves to and 
   assert.deepEqual(shown("Savings"), ["move"])
 })
 
-test("the open paylinks are the ones this account made that can still be claimed or taken back", () => {
-  const paylink = (id: string, fields: Partial<Extract<ActivityItem, { kind: "paylink" }>>) =>
-    ({
-      ...at,
-      id,
-      direction: "out",
-      amount: "-$20.00",
-      kind: "paylink",
-      state: "success",
-      created: true,
-      ...fields,
-    } as ActivityItem)
-  const items = [
-    paylink("shared", { url: "https://zk.money/paylink#x" }),
-    paylink("cancellable", { cancellable: true }),
-    paylink("sending", { state: "pending", pending: true, url: "https://zk.money/paylink#y" }),
-    paylink("claimed", {}),
-    paylink("failed", { state: "failed", url: "https://zk.money/paylink#z" }),
-    paylink("claimed by me", { created: false, direction: "in", url: "https://zk.money/p#w" }),
-    transfer("out", { tag: "bob" }),
-  ]
-  const open = items.filter(openPaylink).map(({ id }) => id)
-  assert.deepEqual(open, ["shared", "cancellable", "sending"])
-  const pending = items.filter((item) => matches(item, "Pending")).map(({ id }) => id)
-  assert.deepEqual(pending, ["shared", "cancellable", "sending"])
+test("Activity lists what settled, and an open request or paylink only on its own page", () => {
+  const entry = (id: string, listedOn?: ActivityEntry["listedOn"]): ActivityEntry => ({
+    ...transfer("out", { tag: "bob" }),
+    id,
+    row: { title: "", lead: "", timed: true, amount: "", tone: "out", icon: "link" },
+    ...(listedOn && { listedOn }),
+  })
+  const activity = {
+    items: [
+      entry("unpaid", "requests"),
+      entry("sent"),
+      entry("unclaimed", "paylinks"),
+      entry("claiming", "nowhere"),
+      entry("claimed"),
+    ],
+    complete: true,
+  }
+  const ids = (items: ActivityEntry[]) => items.map(({ id }) => id)
+  assert.deepEqual(ids(settledItems(activity)), ["sent", "claimed"])
+  assert.deepEqual(ids(openItems(activity, "requests")), ["unpaid"])
+  assert.deepEqual(ids(openItems(activity, "paylinks")), ["unclaimed"])
+  assert.deepEqual([settledItems(undefined), openItems(undefined, "requests")], [[], []])
 })
 
-test("Pending lists the open paylinks first, in a group of their own, then money on its way by day", () => {
+test("the page's rows are its filter's newest, by day, up to its limit", () => {
   const now = new Date(2026, 2, 5, 12).getTime()
   const older = new Date(2026, 2, 3, 9).getTime()
   const items: ActivityItem[] = [
     { ...transfer("in", { tag: "bob" }, "pending"), id: "receiving", ts: now - 1000 },
     { ...transfer("out", { tag: "bob" }), id: "sent", ts: now - 2000 },
-    {
-      ...at,
-      id: "link",
-      ts: older,
-      direction: "out",
-      amount: "-$20.00",
-      kind: "paylink",
-      state: "success",
-      created: true,
-      url: "https://zk.money/paylink#x",
-    },
+    { ...transfer("out", { tag: "bob" }, "pending"), id: "sending", ts: older },
   ]
   const shown = (filter: Parameters<typeof matches>[1], limit: number) =>
     activityGroups(items, filter, limit, now).map(([label, rows]) => [
       label,
       rows.map(({ id }) => id),
     ])
+  const third = `3${days.suffixes[3]} ${days.months[2]}`
   assert.deepEqual(shown("Pending", 50), [
-    [copy.openPaylinks, ["link"]],
     [days.today, ["receiving"]],
+    [third, ["sending"]],
   ])
-  assert.deepEqual(shown("Pending", 1), [[copy.openPaylinks, ["link"]]])
+  assert.deepEqual(shown("Pending", 1), [[days.today, ["receiving"]]])
   assert.deepEqual(shown("All", 50), [
     [days.today, ["receiving", "sent"]],
-    [`3${days.suffixes[3]} ${days.months[2]}`, ["link"]],
+    [third, ["sending"]],
   ])
 })
 
