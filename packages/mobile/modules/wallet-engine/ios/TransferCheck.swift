@@ -91,10 +91,16 @@ enum TransferCheck {
       to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
   }
 
-  /// The bundle, or nil when there is none that the key opens.
-  private static func read() -> String? {
-    guard let sealed = try? Data(contentsOf: file) else { return nil }
-    return try? TransferCheckSeal.open(sealed)
+  /// The bundle, or nil when there is none. It throws when it does not open. A run reads on the main
+  /// actor, so no `save` or `delete` lands between a read and what the run does with it.
+  @MainActor private static func read() throws -> String? {
+    guard hasBundle() else { return nil }
+    do {
+      return try TransferCheckSeal.open(Data(contentsOf: file))
+    } catch let error as NSError {
+      log.error("bundle not opened: \(error.domain, privacy: .public) \(error.code)")
+      throw error
+    }
   }
 
   private static func hasBundle() -> Bool {
@@ -246,18 +252,19 @@ enum TransferCheck {
     guard await center.notificationSettings().authorizationStatus == .authorized else {
       return ("skipped: the app's notifications are off", true)
     }
-    // Atomically snapshot the bundle, read seen ids, and schedule the next run on MainActor so
-    // delete() cannot land between reading the bundle and scheduling.
-    let initial: (String, Set<String>)? = await MainActor.run {
-      guard let text = read() else { return nil }
-      schedule()
-      return (text, readSeen())
-    }
-    guard let (text, initialSeen) = initial else {
-      return ("skipped: no bundle; open the account in the app first", true)
-    }
-    var seen = initialSeen
     do {
+      // Atomically schedule the next run, snapshot the bundle and read seen ids on MainActor so
+      // delete() cannot land between them. Scheduled first, so a bundle that does not open now is
+      // tried again.
+      let initial = try await MainActor.run { () -> (String, Set<String>)? in
+        guard hasBundle() else { return nil }
+        schedule()
+        return try read().map { ($0, readSeen()) }
+      }
+      guard let (text, initialSeen) = initial else {
+        return ("skipped: no bundle; open the account in the app first", true)
+      }
+      var seen = initialSeen
       let found = try await runCheckOffPool(text)
       guard !Task.isCancelled else { return ("expired", false) }
       let result = try JSONSerialization.jsonObject(with: Data(found.utf8)) as? [String: Any] ?? [:]
@@ -272,7 +279,8 @@ enum TransferCheck {
       for event in events {
         guard !Task.isCancelled else { return ("expired", false) }
         // Sign-out or account switch deletes or replaces the bundle while the check runs.
-        let unchanged = await MainActor.run { read() == text }
+        // A read that throws ends the run before the bundle moves, so the next run finds the rest.
+        let unchanged = try await MainActor.run { try read() == text }
         guard unchanged else { break }
         guard let id = event["id"] as? String, let title = event["title"] as? String,
           let body = event["description"] as? String
@@ -287,14 +295,15 @@ enum TransferCheck {
           UNNotificationRequest(identifier: "transfer-check:\(id)", content: content, trigger: nil))
         step("notification posted", since: started)
         let nextSeen = seen.union([id])
-        let stillUnchanged = await MainActor.run { () -> Bool in
-          guard read() == text else {
+        let stillUnchanged = try await MainActor.run { () -> Bool in
+          guard hasBundle() else {
             // A sign-out during the post cleared the others before this one showed.
-            if !hasBundle() { clearNotices() }
+            clearNotices()
             return false
           }
+          // Before the read, so no run posts it again, whatever the read finds.
           writeSeen(nextSeen)
-          return true
+          return try read() == text
         }
         guard stillUnchanged else { break }
         seen = nextSeen
@@ -306,7 +315,7 @@ enum TransferCheck {
       if let moved = result["bundle"] {
         let data = try JSONSerialization.data(withJSONObject: moved)
         try await MainActor.run {
-          if read() == text {
+          if try read() == text {
             try write(String(decoding: data, as: UTF8.self))
           }
         }

@@ -121,7 +121,7 @@ The task asks iOS to run it no sooner than Settings' "Check for payments" says: 
 
    Then continue the app. iOS suspends an app soon after it leaves the screen, but not an app that Xcode's debugger started. A debugger attached later cannot run the command.
 
-To read the steps, open Console on the Mac, pick the iPhone, and search for `category:transfer-check`. Each step ends with `at <ms>`, the time since the task started. The first and last steps also give the app's memory footprint and its peak, which iOS counts against the app's limit.
+To read the steps, open Console on the Mac, pick the iPhone, and search for `category:transfer-check`. Each step ends with `at <ms>`, the time since the task started. A bundle that does not open logs `bundle not opened` with the error's domain and code, and the next run tries again. The first and last steps also give the app's memory footprint and its peak, which iOS counts against the app's limit.
 
 The app starts React Native only when iOS connects the app's scene (`SceneDelegate.swift`), which a launch for the task may skip. The memory lines show which happened.
 
