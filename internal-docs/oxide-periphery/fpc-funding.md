@@ -37,7 +37,7 @@ No service makes these calls, so a person does. Anyone can send each of them.
 | --- | --- | --- |
 | `split()` on the `FeeSplitter` | When it holds AZTEC | Bridges fee juice to the ClaimFPC, which a wallet claims on L2 once the FPC's fee juice is low ([Claiming on L2](#claiming-on-l2)), and deposits in the `RelayVault`, which needs a `credit`. |
 | `pushRemainder(app)` on the `RelayVault`, with the ClaimFPC's L2 address | When `remainders(app)` is more than 1 wei | Credits the unused part of the settled requests back to the ClaimFPC's relay balance. The AZTEC stays in the vault. It needs a `credit`. |
-| `refund(request, witness)` on the `RelayVault` | After the last deadline of a request that no relayer ran, once the request is proven | Adds the request's cost to the remainder. The l1-observer logs the fields of each expired request (`relay_request_expired`), because the node drops them once the request's tx is finalized. |
+| `refund(request, witness)` on the `RelayVault` | After the last deadline of a request that no relayer ran, once the request is proven | Adds the request's cost to the remainder. The request's fields are in the ledger's `RelayRequested` event, and the l1-observer logs those of each expired request (`relay_request_expired`). |
 | `credit(app, amount, messageIndex)` on the `RelayLedger`, on L2 | After a deposit or a push, with the values of its `Credited` event | Adds the amount to the ClaimFPC's relay balance. |
 
 The ledger takes a request's whole cost when a wallet asks for it, and only a claim or a `refund` frees the part that no relayer earned. So the relay balance has to cover every request that is open at once. While it is below a request's cost, the ClaimFPC refuses that request for every user.

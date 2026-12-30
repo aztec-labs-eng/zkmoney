@@ -122,32 +122,39 @@ export function requestTx(requests: FakeRequest[], overrides: Partial<FakeTx> = 
   };
 }
 
-/** The ledger's public call of one request: the debit, then the request's fields and arguments. */
+/** A request's fields, in the order that the ledger's debit and its event hold them. */
+function requestFields({ app, params }: FakeRequest): Fr[] {
+  const request = toRelayRequest(AztecAddress.fromStringUnsafe(app), params);
+  return [
+    Fr.fromHexString(request.app),
+    EthAddress.fromString(request.target).toField(),
+    new Fr(request.selector),
+    Fr.fromHexString(request.argsHash),
+    new Fr(request.argsLen),
+    new Fr(request.hasPrecondition),
+    new Fr(request.gasLimit),
+    new Fr(request.maxAztecPerGas),
+    new Fr(request.maxPriorityAztecPerGas),
+    new Fr(request.relayTip),
+    new Fr(request.deadline),
+    new Fr(request.latencyTip),
+    new Fr(request.latencyDeadline),
+    Fr.fromHexString(request.salt),
+  ];
+}
+
+/** The ledger's public call of one request: the debit, then the precondition and the arguments. */
 function debitCall(request: FakeRequest) {
-  const app = AztecAddress.fromStringUnsafe(request.app);
-  const { params } = request;
-  const relayRequest = toRelayRequest(app, params);
+  const { app, params } = request;
   const calldata = [
     RELAY_LEDGER_DEBIT_SELECTOR.toField(),
-    app.toField(),
-    new Fr(maxCost(relayRequest)),
-    EthAddress.fromString(params.target).toField(),
-    new Fr(params.selector),
-    Fr.fromHexString(relayRequest.argsHash),
-    new Fr(relayRequest.argsLen),
+    ...requestFields(request),
+    new Fr(maxCost(toRelayRequest(AztecAddress.fromStringUnsafe(app), params))),
     // The precondition message and its tx, each an option: a flag, then the value.
     new Fr(params.preconditionMessage !== undefined),
     Fr.fromHexString(params.preconditionMessage ?? '0x00'),
     Fr.ZERO,
     Fr.ZERO,
-    new Fr(params.gasLimit),
-    new Fr(params.maxAztecPerGas),
-    new Fr(params.maxPriorityAztecPerGas),
-    new Fr(params.relayTip),
-    new Fr(params.deadline),
-    new Fr(params.latencyTip),
-    new Fr(params.latencyDeadline),
-    Fr.fromHexString(params.salt),
     ...packArgs(Buffer.from(hexToBytes(params.args))),
   ];
   return { request: { contractAddress: DOMAIN.ledger, msgSender: DOMAIN.ledger }, calldata };
@@ -227,8 +234,8 @@ export class FakeRelayNode {
       .filter(block => block.number >= query.fromBlock && block.number < query.toBlock)
       .flatMap(block =>
         block.txs.flatMap((tx, txIndexWithinBlock) =>
-          tx.requests.map((_, logIndexWithinTx) => ({
-            logData: [Fr.ZERO],
+          tx.requests.map((request, logIndexWithinTx) => ({
+            logData: [Fr.ZERO, ...requestFields(request)],
             blockNumber: block.number,
             blockHash: block.hash,
             blockTimestamp: BigInt(block.timestamp),

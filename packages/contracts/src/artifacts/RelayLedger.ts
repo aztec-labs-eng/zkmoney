@@ -10,7 +10,7 @@ import { Fr, Point } from '@aztec-labs/aztec.js/fields';
 import { type PublicKey, PublicKeys } from '@aztec-labs/aztec.js/keys';
 import type { Wallet } from '@aztec-labs/aztec.js/wallet';
       export type RelayRequested = {
-        
+        request: { app: AztecAddressLike, target: EthAddressLike, selector: (bigint | number), args_hash: FieldLike, args_len: (bigint | number), has_precondition: boolean, gas_limit: (bigint | number), max_aztec_per_gas: (bigint | number), max_priority_aztec_per_gas: (bigint | number), relay_tip: (bigint | number), deadline: (bigint | number), latency_tip: (bigint | number), latency_deadline: (bigint | number), salt: FieldLike }
       }
     
 
@@ -131,11 +131,141 @@ export class RelayLedgerContract extends ContractBase {
       RelayRequested: {
         abiType: {
     "kind": "struct",
-    "fields": [],
+    "fields": [
+        {
+            "name": "request",
+            "type": {
+                "kind": "struct",
+                "fields": [
+                    {
+                        "name": "app",
+                        "type": {
+                            "kind": "struct",
+                            "fields": [
+                                {
+                                    "name": "inner",
+                                    "type": {
+                                        "kind": "field"
+                                    }
+                                }
+                            ],
+                            "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+                        }
+                    },
+                    {
+                        "name": "target",
+                        "type": {
+                            "kind": "struct",
+                            "fields": [
+                                {
+                                    "name": "inner",
+                                    "type": {
+                                        "kind": "field"
+                                    }
+                                }
+                            ],
+                            "path": "aztec::protocol_types::address::eth_address::EthAddress"
+                        }
+                    },
+                    {
+                        "name": "selector",
+                        "type": {
+                            "kind": "integer",
+                            "sign": "unsigned",
+                            "width": 32
+                        }
+                    },
+                    {
+                        "name": "args_hash",
+                        "type": {
+                            "kind": "field"
+                        }
+                    },
+                    {
+                        "name": "args_len",
+                        "type": {
+                            "kind": "integer",
+                            "sign": "unsigned",
+                            "width": 32
+                        }
+                    },
+                    {
+                        "name": "has_precondition",
+                        "type": {
+                            "kind": "boolean"
+                        }
+                    },
+                    {
+                        "name": "gas_limit",
+                        "type": {
+                            "kind": "integer",
+                            "sign": "unsigned",
+                            "width": 64
+                        }
+                    },
+                    {
+                        "name": "max_aztec_per_gas",
+                        "type": {
+                            "kind": "integer",
+                            "sign": "unsigned",
+                            "width": 128
+                        }
+                    },
+                    {
+                        "name": "max_priority_aztec_per_gas",
+                        "type": {
+                            "kind": "integer",
+                            "sign": "unsigned",
+                            "width": 128
+                        }
+                    },
+                    {
+                        "name": "relay_tip",
+                        "type": {
+                            "kind": "integer",
+                            "sign": "unsigned",
+                            "width": 128
+                        }
+                    },
+                    {
+                        "name": "deadline",
+                        "type": {
+                            "kind": "integer",
+                            "sign": "unsigned",
+                            "width": 64
+                        }
+                    },
+                    {
+                        "name": "latency_tip",
+                        "type": {
+                            "kind": "integer",
+                            "sign": "unsigned",
+                            "width": 128
+                        }
+                    },
+                    {
+                        "name": "latency_deadline",
+                        "type": {
+                            "kind": "integer",
+                            "sign": "unsigned",
+                            "width": 64
+                        }
+                    },
+                    {
+                        "name": "salt",
+                        "type": {
+                            "kind": "field"
+                        }
+                    }
+                ],
+                "path": "relay::RelayRequest"
+            }
+        }
+    ],
     "path": "RelayLedger::RelayRequested"
 },
-        eventSelector: EventSelector.fromString("0x071c33ee"),
-        fieldNames: [],
+        eventSelector: EventSelector.fromString("0x91e4eefe"),
+        fieldNames: ["request"],
       }
     };
   }
