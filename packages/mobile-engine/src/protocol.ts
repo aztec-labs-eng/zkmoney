@@ -175,8 +175,8 @@ export type * from "./protocol/withdraw"
  * on a kept account.
  * Version 60 opens a split link in the page: `openLink` and `readScan` answer `split` with its id,
  * and the `linkSplit` Store holds the split.
- * Version 61 splits a bill as its requester: the `splitForm` and `payWays` Stores, which the app
- * waits on, and their requests in `protocol/splits.ts`.
+ * Version 61 splits a bill as its requester: the `splitForm`, `splitPage` and `payWays` Stores,
+ * which the app waits on, their requests in `protocol/splits.ts`, and the activity's `split` rows.
  */
 export type ProtocolVersion = 61
 
