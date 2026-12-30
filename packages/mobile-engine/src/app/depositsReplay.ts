@@ -1,9 +1,9 @@
-// How far the deposits' replay got, which says whether the Wallet's $0 is known.
+// How far the deposits' replay got, which a $0 in the Wallet waits on.
 import { memoryStore, type Milestones, type ReadonlyStore } from "@obsidion/front-core/headless"
 
 /**
  * Where the replay of the account's past deposits stands: `running`, `overdue` once front-core's
- * wait for it ran out, or `ran` once a claim run left none to read.
+ * wait for it ran out, or `ran` once a scan and the claims after it left nothing failed.
  */
 export type DepositsReplay = "running" | "overdue" | "ran"
 
@@ -33,11 +33,3 @@ export function followDepositsReplay(milestones: Pick<Milestones, "mark" | "prog
     },
   }
 }
-
-/**
- * Whether a balance of `atomic` is worth showing. One above $0 always is. A $0 is once the replay
- * ran: before that, the account's money may be in a deposit still to be read. An account the sign-up
- * on this page made (`isNew`) has no past deposit, so its $0 is known at once.
- */
-export const balanceKnown = (atomic: bigint, replay: DepositsReplay, isNew: boolean): boolean =>
-  atomic > 0n || replay === "ran" || isNew

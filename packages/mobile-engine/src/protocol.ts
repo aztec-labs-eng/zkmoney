@@ -180,7 +180,7 @@ export type * from "./protocol/withdraw"
  * Version 62 says while Savings' moves are still read back from the chain, `rebuilding`, when a
  * figure of $0 is left out.
  * Version 63 says while the Wallet's $0 is not known, `rebuilding`, until the account's past
- * deposits are read.
+ * deposits and its moves from Savings are read back.
  */
 export type ProtocolVersion = 63
 

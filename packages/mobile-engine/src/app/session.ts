@@ -233,10 +233,10 @@ import type { WebXmtpEnv } from "@obsidion/front-core/opfs"
 import type { AssetWords } from "@obsidion/config-client"
 import type { Hex } from "viem"
 import type { EngineBalance } from "../protocol"
-import { balanceKnown, followDepositsReplay, type DepositsReplay } from "./depositsReplay"
+import { followDepositsReplay, type DepositsReplay } from "./depositsReplay"
 import { dayChanges, fetchWithin, onceRead, PRICE_READ_WAIT_MS } from "./invest"
 import { pageMessaging } from "./messaging"
-import { dropSavedWait, savingsWork } from "./savings"
+import { dropSavedWait, movesBackLanded, savingsWork, type RebuiltMove } from "./savings"
 import { scanDiscovery } from "./scanDiscovery"
 import { withdrawalRecheck } from "./withdrawalRecheck"
 
@@ -591,14 +591,17 @@ export function depositsSettled(
 
 /**
  * The balance's Store. A balance above $0 waits for the deposits' replay a minute at most, so a
- * deposit scan that keeps failing cannot hold it. A $0 waits for the replay itself, and is
- * `rebuilding` until then ({@link balanceKnown}).
+ * deposit scan that keeps failing cannot hold it. A $0 is `rebuilding` until the replay itself ran
+ * and the moves back from Savings landed: before that, the account's money may be in one still to be
+ * read.
  */
 export const accountBalance = (
   reads: {
     balances: BalanceStore["view"]
     deposits: ReadonlyStore<Parameters<typeof depositsSettled>[1]>
     replay: ReadonlyStore<DepositsReplay>
+    /** The Savings moves, once this session read them back from the chain. */
+    moves: ReadonlyStore<readonly RebuiltMove[] | undefined>
     readsFrom: ReadonlyStore<number>
   },
   main: {
@@ -606,16 +609,20 @@ export const accountBalance = (
     scope: string
     token: string
     address: string
-    /** A sign-up on this page made the account. */
+    /** A sign-up on this page made the account, so it has no past money to read. */
     isNew: boolean
     display: AccountSyncDeps["display"]
   },
 ): ReadonlyStore<EngineBalance | undefined> =>
   derived(
-    [reads.balances, reads.deposits, reads.replay, reads.readsFrom] as const,
-    (balances, deposits, replay, readsFrom) => {
+    [reads.balances, reads.deposits, reads.replay, reads.moves, reads.readsFrom] as const,
+    (balances, deposits, replay, moves, readsFrom) => {
       const read = selectEntry(balances, main.scope, main.token)
-      const known = !read || balanceKnown(read.atomic, replay, main.isNew)
+      const known =
+        !read ||
+        read.atomic > 0n ||
+        main.isNew ||
+        (replay === "ran" && !!moves && movesBackLanded(moves, read.readAt ?? 0))
       const settled = known && replay !== "running"
       const shown = shownBalance(
         read,
@@ -1210,6 +1217,7 @@ const mobileFront =
               balances: balanceStore.view,
               deposits: core.sipaDeposits.view,
               replay: depositsReplay.state,
+              moves: savings.readBack,
               readsFrom: readsFrom.readonly,
             },
             {

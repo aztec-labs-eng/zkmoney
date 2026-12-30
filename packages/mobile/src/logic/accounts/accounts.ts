@@ -7,8 +7,8 @@ import { savingsFigure, savingsRead } from "../savings/savings.ts"
 import { copy } from "./accounts.copy.ts"
 
 /**
- * What the Wallet holds. Absent until it is read, and while its $0 may only mean that a past deposit
- * is still to be read.
+ * What the Wallet holds. Absent until it is read, and while its $0 may only mean that past money is
+ * still to be read back.
  */
 export function walletFigure(account: WalletAccount | undefined): WalletAccount["balance"] {
   const balance = account?.balance

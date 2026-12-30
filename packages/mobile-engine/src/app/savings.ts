@@ -127,6 +127,9 @@ export function savingsWork(
   })
   const moveQuote = moveQuotes(page.query, ports)
   const line = savingsLine(session, account, balanceStore)
+  const readBack = derived([passed.readonly, session.moves.view] as const, (passed, { records }) =>
+    passed ? records : undefined,
+  )
   return {
     moves,
     line,
@@ -136,10 +139,12 @@ export function savingsWork(
     tasks: [lookup, settle, replay.task],
     /** Whether the moves replayed, which a key's re-root waits on. */
     replayed: replay.replayed,
+    /** The account's moves, once this session read them back from the chain. */
+    readBack,
     /** Whether Savings holds every move read back from the chain. */
     movesRead: derived(
-      [passed.readonly, session.moves.view, line] as const,
-      (passed, { records }, { sharesReadAt }) => passed && movesLanded(records, sharesReadAt),
+      [readBack, line] as const,
+      (moves, { sharesReadAt }) => !!moves && movesLanded(moves, sharesReadAt),
     ),
     close() {
       ports.close()
@@ -161,6 +166,26 @@ export function dropSavedWait(db: Pick<Database, "write">, { name }: Task) {
   )
 }
 
+/** A move as the figures it lands in read it. */
+export type RebuiltMove = Pick<
+  MoveRecord,
+  "replayedFrom" | "direction" | "holdingId" | "intoHoldingId" | "phase" | "endTime"
+>
+
+/** Whether a figure read at `readAt` holds what `move` brought: it has ended, and was claimed before. */
+const landed = (move: RebuiltMove, readAt: number) =>
+  isMoveSettled(move) && (move.phase !== "claimed" || readAt >= (move.endTime ?? 0))
+
+/**
+ * Whether the Wallet's balance, read at `readAt`, holds every rebuilt move out of Savings. Another
+ * device may have claimed it, and this phone's private data lacks it until this one does.
+ */
+export const movesBackLanded = (moves: readonly RebuiltMove[], readAt: number): boolean =>
+  moves.every(
+    (move) =>
+      move.replayedFrom === undefined || landsIn(move) !== undefined || landed(move, readAt),
+  )
+
 /**
  * Whether Savings' shares hold every rebuilt move into a vault: it has ended, and the vault's shares
  * were read after its claim. Until then the shared feed counts a rebuilt move nowhere, since another
@@ -168,18 +193,13 @@ export function dropSavedWait(db: Pick<Database, "write">, { name }: Task) {
  * already does, and the deployment may no longer have it.
  */
 export const movesLanded = (
-  moves: readonly Pick<
-    MoveRecord,
-    "replayedFrom" | "direction" | "holdingId" | "intoHoldingId" | "phase" | "endTime"
-  >[],
+  moves: readonly RebuiltMove[],
   sharesReadAt: ReadonlyMap<string, number>,
 ): boolean =>
   moves.every((move) => {
     const holding = landsIn(move)
     if (move.replayedFrom === undefined || holding === undefined) return true
-    if (!isMoveSettled(move)) return false
-    const readAt = sharesReadAt.get(holding)
-    return move.phase !== "claimed" || readAt === undefined || readAt >= (move.endTime ?? 0)
+    return landed(move, sharesReadAt.get(holding) ?? Infinity)
   })
 
 /** What the activity's feed reads of Savings, as the web's `useFeed` gives it. */
