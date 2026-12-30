@@ -60,7 +60,12 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/** The page, wallet and keys of the account whose chain is `w`. */
+let pages = 0
+
+/**
+ * The page, wallet and keys of the account whose chain is `w`. Each page has an RPC URL of its own,
+ * so what an earlier one left running reads nothing from this one's.
+ */
 function pageOver(w: PipelineWorld) {
   const answer = (value: unknown) => ({ read: async () => value })
   const deployedAtBlock = (w.l1.head - 1_000n).toString()
@@ -68,14 +73,16 @@ function pageOver(w: PipelineWorld) {
   const deployment = deploymentOfTuples([tuple])
   const [bridge] = deployment.bridges
   const terms = { sweepTip: 1n, beneficiaryFee: 0n }
-  vi.stubGlobal(
-    "fetch",
-    rpcOf(w.l1, () => false),
-  )
+  const l1RpcUrl = `https://rpc.test/${pages++}`
+  const rpc = rpcOf(w.l1, () => false)
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (url !== l1RpcUrl) throw new TypeError("Failed to fetch")
+    return rpc(url, init)
+  })
   return {
     page: {
       now: () => Date.now(),
-      config: { l1ChainId: 1, l1Chain: mainnet, l1RpcUrl: "https://rpc.test" },
+      config: { l1ChainId: 1, l1Chain: mainnet, l1RpcUrl },
       chain: {
         oxideTuple: answer(tuple),
         deploymentTable: answer({
@@ -210,9 +217,9 @@ describe("sipaPipeline tasks", () => {
       w.pay(tracked.address, 10n ** 18n)
       w.l1.failing = readsBalances
       const h = start(pageOver(w))
+      // A pass hashes addresses, which takes real time and none on the test's clock.
       const until = async (count: number) => {
-        for (let i = 0; i < 5_000 && h.failures(name) !== count; i++) await advance(1)
-        expect(h.failures(name)).toBe(count)
+        while (h.failures(name) !== count) await advance(1)
       }
       const balanceReads = () => w.l1.calls.filter(readsBalances).length
 
@@ -235,9 +242,10 @@ describe("sipaPipeline tasks", () => {
       await until(0)
       expect(await w.get(tracked.address)).toMatchObject({ phase: "sweeping" })
     },
+    60_000,
   )
 
-  describe("over an RPC that answers part of the balances", { timeout: 60_000 }, () => {
+  describe("over an RPC that answers part of the balances", { timeout: 180_000 }, () => {
     const chainNow = (w: PipelineWorld) => Number(w.l1.timeOf(w.l1.head)) * 1000
     /** One in the 249 addresses of each Multicall3 call that reads some of the window. */
     let paid: Address[]
@@ -250,7 +258,7 @@ describe("sipaPipeline tasks", () => {
         chainNow(w),
       )
       paid = [0, 249, 498, 747, 996, 1_245].map((at) => window[at]!.sipaAddress)
-    }, 60_000)
+    }, 180_000)
 
     async function paidWorld() {
       const w = await pipelineWorld()
@@ -276,42 +284,36 @@ describe("sipaPipeline tasks", () => {
           while (h.pipeline.passedAt.get() === undefined) await advance(1)
           return h
         },
-        /** Closes the wallet, and returns once the pass that was running has ended. */
-        async close() {
-          for (const stop of stops.splice(0)) stop()
-          for (let i = 0; i < 100; i++) await advance(10)
-        },
       }
     }
 
     it("finds every payment within minutes, with no backoff", async () => {
-      const { answersOne, open, close, found } = await paidWorld()
+      const { answersOne, open, found } = await paidWorld()
       // A pass reads the head once.
       answersOne((call) => call.method === "eth_blockNumber")
 
       const h = await open()
       const opened = Date.now()
       let failures = 0
-      while ((await found()) < paid.length && Date.now() - opened < 5 * 60_000) {
+      while ((await found()) < paid.length && Date.now() - opened < 15 * 60_000) {
         await advance(100)
         failures = Math.max(failures, h.failures("sipaScan"))
       }
-      await close()
 
       expect(await found()).toBe(paid.length)
       expect(failures).toBe(0)
     })
 
     it("reads other addresses on the next visit, however short each is", async () => {
-      const { answersOne, open, close, found } = await paidWorld()
+      const { answersOne, open, found } = await paidWorld()
       const began = Date.now()
 
-      // An hour apart, times whose passes start at two calls that find a payment.
+      // An hour apart, the passes start where they find two different payments.
       for (const visit of [1, 2]) {
         vi.setSystemTime(began + visit * 3_600_000)
         answersOne()
         await open()
-        await close()
+        for (const stop of stops.splice(0)) stop()
         expect(await found()).toBe(visit)
       }
     })

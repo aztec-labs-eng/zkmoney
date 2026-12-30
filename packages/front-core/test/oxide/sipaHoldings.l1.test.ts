@@ -303,32 +303,50 @@ describe("readHoldings", () => {
     for (const [sipa, held] of read.balances) expect(held).toEqual(balances.get(sipa))
   })
 
-  it.each<[string, () => Address[][]]>([
-    ["the same list each pass", () => [window]],
-    // Four groups each, so a start that moved one group a pass would skip half of either list.
-    ["two lists by turns", () => [window.slice(0, 1_300), window.slice(-1_300)]],
-  ])(
-    "gets to every address of %s, on an RPC that takes one Multicall3 call a pass",
-    async (_, listsOf) => {
-      const tokens = [dai, usdc]
-      const lists = listsOf()
-      const { balances } = await throughMulticall(lists.flat(), tokens)
+  describe("on an RPC that takes one Multicall3 call a pass", () => {
+    const tokens = () => [dai, usdc]
+
+    /** What each of `count` passes in a row finds, over `lists` by turns. */
+    async function passes(lists: Address[][], count: number) {
       let taken = 0
       refusing((call) => {
         if (compact(call) || ++taken > 1) throw dropped()
         return undefined
       })
-
-      const found = new Map<string, Map<string, bigint>>()
-      for (let pass = 0; pass < 13; pass++) {
+      const found: Map<string, Map<string, bigint>>[] = []
+      for (let pass = 0; pass < count; pass++) {
         taken = 0
-        const read = await readHoldings(impatient(), lists[pass % lists.length]!, tokens, pass)
-        for (const [sipa, held] of read.balances) found.set(sipa, held)
+        const sipas = lists[pass % lists.length]!
+        found.push((await readHoldings(impatient(), sipas, tokens(), pass)).balances)
       }
+      return found
+    }
 
-      expect(found).toEqual(balances)
-    },
-  )
+    it.each<[string, number, () => Address[][]]>([
+      ["the same list each pass", 20, () => [window]],
+      // Four calls each, so a start that moved one call a pass would skip half of either list.
+      ["two lists by turns", 25, () => [window.slice(0, 1_300), window.slice(-1_300)]],
+    ])("gets to every address of %s within %i passes", async (_, count, listsOf) => {
+      const lists = listsOf()
+      const { balances } = await throughMulticall(lists.flat(), tokens())
+
+      const found = await passes(lists, count)
+
+      expect(new Map(found.flatMap((read) => [...read]))).toEqual(balances)
+    })
+
+    it("reads the first address on a pass in three, and any two neighbors in one pass", async () => {
+      // Four calls. The second and third addresses here fall on two sides of where the first ends.
+      const sipas = window.slice(0, 1_300)
+      const [first, last, next] = [0, 332, 333].map((at) => sipas[at]!.toLowerCase())
+
+      const found = await passes([sipas], 9)
+
+      for (let i = 0; i + 3 <= found.length; i++)
+        expect(found.slice(i, i + 3).some((read) => read.has(first!))).toBe(true)
+      expect(found.some((read) => read.has(last!) && read.has(next!))).toBe(true)
+    })
+  })
 
   it.each<[string, (signal: AbortSignal) => Promise<Response>]>([
     ["drops every connection", () => Promise.reject(dropped())],

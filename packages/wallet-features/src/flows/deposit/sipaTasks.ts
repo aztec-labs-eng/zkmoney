@@ -195,10 +195,10 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
   const reportSweeps = createClaimSweepReporter(deps.page.now())
   const reportFailures = createSyncFailureReporter()
   /**
-   * The full passes, counted from a number that differs at each load, so that short visits do not
+   * The passes so far, counted from a number that differs at each load, so that short visits do not
    * all start their balance read at the same addresses.
    */
-  let scans = deps.page.now()
+  let passes = deps.page.now()
   /** The tasks' and `passFor`'s passes, one at a time. */
   const oneAtATime = passQueue()
 
@@ -230,6 +230,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
         (await deploymentScanRange(publicClient, inputs.tuple, head)).fromBlock,
       txAmountCap: (row: SipaRow) => deps.page.chain.txAmountCap(row.portal).read(),
       now: deps.page.now,
+      pass: passes++,
     }
   }
 
@@ -358,9 +359,8 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
   }
 
   /**
-   * Fails the run of a pass that read no balance at all, once the rest of what it read is in place:
-   * the RPC is down, so the backoff spaces the next. A pass that read some balances got further, so
-   * the next one comes at its usual time.
+   * Fails the run of a pass that read no balance at all, once the rest of what it read is in place,
+   * so the backoff spaces the next. After a pass that read some, the next comes at its usual time.
    */
   const requireBalances = ({ askedBalances, unreadBalances }: SipaScanResult) => {
     if (askedBalances > 0 && unreadBalances === askedBalances)
@@ -418,7 +418,6 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
           return scanPass({
             ...scanDeps(wallet, keys, keys.recipient, inputs),
             discover: true,
-            pass: scans++,
             resolverCandidates: (await candidates) ?? [],
             selfCandidates: (deployment, records, salts) =>
               ownWindow(windowKeys(keys), [deployment], records, chainNow(), salts),

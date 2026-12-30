@@ -10,9 +10,9 @@ import {
 } from "@obsidion/sdk"
 
 /**
- * How far the group that goes first moves at each pass, as a share of all the groups. A step of one
- * group could keep time with a list that itself comes in turns, as `createResolverPassReads`
- * gives it, and some groups would never go first. The golden ratio keeps time with nothing.
+ * How far the start of the Multicall3 read moves at each pass, as a share of its range. A fixed
+ * number of SIPAs could keep time with a list that itself comes in turns, as
+ * `createResolverPassReads` gives it, and never get to some. The golden ratio keeps time with none.
  */
 const TURN = 0.618033988749895
 
@@ -22,8 +22,11 @@ const TURN = 0.618033988749895
  *
  * Multicall3 reads at once what the compact read did not, whatever the reason: a browser shows an
  * RPC's refusal without CORS headers as a lost connection, so the two cannot be told apart, and a
- * refusal must not hide a payment. An RPC may answer only part of that read, so each `pass`, a
- * number that grows by one, starts it at another group of the SIPAs.
+ * refusal must not hide a payment. An RPC may answer only part of that read, so its start depends
+ * on `pass`, a number that grows by one. Half the passes start at the first of `sipas`, where a
+ * scan puts the ones it tracks, so a deposit in flight does not wait long. The others start
+ * anywhere, so passes in a row get to every SIPA, and cut the list in different places: a scan
+ * takes an event's SIPAs only from a pass that read them all.
  */
 export async function readHoldings(
   publicClient: PublicClient,
@@ -42,9 +45,8 @@ export async function readHoldings(
   const unread = sipas.filter((sipa) => !balances.has(sipa.toLowerCase()))
   // One of the calls reads the timestamp.
   const size = Math.max(1, Math.floor((BALANCE_CALLS_PER_MULTICALL - 1) / (tokens.length + 1)))
-  const groups = chunk(unread, size)
-  const first = Math.floor(((pass * TURN) % 1) * groups.length)
-  for (const group of [...groups.slice(first), ...groups.slice(0, first)]) {
+  const start = Math.max(0, Math.floor((2 * ((pass * TURN) % 1) - 1) * unread.length))
+  for (const group of chunk([...unread.slice(start), ...unread.slice(0, start)], size)) {
     const read = await bestEffort(
       "balance.unread",
       readSipaHoldingsAtHead(
