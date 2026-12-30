@@ -15,6 +15,8 @@ export type Tab =
   | "settings"
   | "protection"
   | "notifications"
+  | "split"
+  | "splitPage"
 
 /**
  * The tab bar's tabs. Each holds a stack of pages, its own page at the bottom. Every other page,
@@ -86,7 +88,8 @@ export function stackOf({
 
 /**
  * A deposit address opens over Add money, where its token was picked, and an Invest deposit over
- * Add money or the asset's page it was picked on. Account protection opens over Settings.
+ * Add money or the asset's page it was picked on. Account protection opens over Settings. A
+ * split's page opens over Activity, which lists the splits, as the web's opens over its requests.
  */
 function pagesOf(
   bar: BarTab,
@@ -101,6 +104,7 @@ function pagesOf(
   if (tab === "requests") return [...pagesOf(bar, "contacts", contactsFrom, investFrom), "requests"]
   if (tab === "deposit") return [bar, "addFunds", "deposit"]
   if (tab === "investDeposit" && investFrom) return [bar, investFrom, tab]
+  if (tab === "splitPage") return [bar, "activity", "splitPage"]
   return [bar, tab]
 }
 

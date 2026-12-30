@@ -49,17 +49,26 @@ type PageSheet =
       opening?: InvestOpening
     }
   | { kind: "keyAdd"; key?: AddedKey }
+  | { kind: "payWay"; id?: number }
+
+/** The bill the split form opens on: Request link's amount and note. */
+interface Bill {
+  total: string
+  note: string
+}
 
 interface Options {
   /** Runs each time `open` shows a page. A contact's or saved wallet's page doesn't run it. */
   onOpen(): void
+  /** The app splits bills, so a split's row opens its page. */
+  splits: boolean
 }
 
 /**
  * Where the person is: the tab, the page over it, the sheet and the scanner, what each opens with,
  * and the moves between them.
  */
-export function useNavigation({ onOpen }: Options) {
+export function useNavigation({ onOpen, splits }: Options) {
   /** The tab the bar shows. The app opens on Accounts, and the way in draws there. */
   const [bar, setBar] = useState<BarTab>("accounts")
   const [tab, setTab] = useState<Tab>(bar)
@@ -81,7 +90,13 @@ export function useNavigation({ onOpen }: Options) {
   const openSheet = (next: PageSheet) => changeSheet({ open: next })
   /** Closes `sheet`, unless a sheet opened since has replaced it. */
   const closeSheet = (sheet?: PageSheet) => sheet && changeSheet({ close: sheet })
-  const openDetail = (item: ActivityItem) => openSheet({ kind: "detail", item })
+  /** An item's detail sheet, or a split's page, which its row opens as the web's does. */
+  const openDetail = (item: ActivityItem) =>
+    item.kind === "split"
+      ? splits
+        ? openSplit(item.index)
+        : undefined
+      : openSheet({ kind: "detail", item })
   const paying = pageSheet?.kind === "pay" ? pageSheet : undefined
   const moving = pageSheet?.kind === "move" ? pageSheet : undefined
   const vaultSheet = pageSheet?.kind === "vault" ? pageSheet : undefined
@@ -101,6 +116,10 @@ export function useNavigation({ onOpen }: Options) {
   /** What Send's search holds as it opens: a tag the scanner read, else nothing. */
   const [sendQuery, setSendQuery] = useState("")
   const [requestAmount, setRequestAmount] = useState("")
+  /** The bill the split form opens on, or none. */
+  const [bill, setBill] = useState<Bill>()
+  /** The split whose page shows, and whether the form just created it. */
+  const [split, setSplit] = useState<{ index: number; created?: true }>({ index: 0 })
   /** The filter Activity opens on. */
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>("All")
   const closePay = useCallback(() => {
@@ -134,6 +153,15 @@ export function useNavigation({ onOpen }: Options) {
   const openRequest = (amount = "") => {
     setRequestAmount(amount)
     open("request")
+  }
+  /** Opens the split form on `next`, or on no bill. */
+  const openSplitForm = (next?: Bill) => {
+    setBill(next)
+    open("split")
+  }
+  const openSplit = (index: number, created?: true) => {
+    setSplit({ index, ...(created && { created }) })
+    open("splitPage")
   }
   const openContacts = () => {
     if (tab !== "contacts" && tab !== "requests") setContactsFrom(tab)
@@ -209,5 +237,9 @@ export function useNavigation({ onOpen }: Options) {
     investDeposit,
     openPerson,
     goBack,
+    bill,
+    split,
+    openSplitForm,
+    openSplit,
   }
 }
