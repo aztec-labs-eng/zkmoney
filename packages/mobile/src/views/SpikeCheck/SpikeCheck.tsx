@@ -1,7 +1,7 @@
 import { requireNativeModule } from "expo"
 import { useRef, useState, useSyncExternalStore } from "react"
 import { Pressable, StyleSheet, Text, View } from "react-native"
-import { ZKPassport, type RequestOptions } from "@zkpassport/react-native"
+import { VerificationMethod, ZKPassport, type RequestOptions } from "@zkpassport/react-native"
 import WalletEngine from "../../../modules/wallet-engine"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 
@@ -11,8 +11,10 @@ import type { EngineClient } from "../../logic/engineClient/engineClient"
  * payment steps with the app's native prover, so both provers run in one session.
  */
 const AZTEC_TESTNET = 679261766
-const DOMAIN = process.env.EXPO_PUBLIC_SPIKE_DOMAIN ?? "zkpassport.dev.zk.money"
+const DOMAIN = process.env.EXPO_PUBLIC_SPIKE_DOMAIN ?? "wallet.zkpass.plyg.zk.money"
 const SCOPE = process.env.EXPO_PUBLIC_SPIKE_SCOPE ?? "spike"
+/** The account a proof is bound to, in place of the signed-in one: a script's, which then uses it. */
+const ACCOUNT = process.env.EXPO_PUBLIC_SPIKE_ACCOUNT
 /** Where a proof goes, a listener on the Mac that runs the simulator. */
 const SINK = process.env.EXPO_PUBLIC_SPIKE_SINK
 
@@ -29,8 +31,13 @@ const native = requireNativeModule<TestEvents>("ZKPassport")
 
 const requestFor = (mode: "fast" | "compressed", account?: string): RequestOptions => ({
   query: { nationality: { excluded: ["PRK"] }, sanctions: true },
-  service: { scope: SCOPE, devMode: true, uniqueIdentifierType: "none" },
-  bind: { account, chainId: AZTEC_TESTNET },
+  service: {
+    scope: SCOPE,
+    devMode: true,
+    uniqueIdentifierType: "none",
+    allowedVerificationMethods: [VerificationMethod.ICAO_CHIP],
+  },
+  bind: { account: ACCOUNT ?? account, chainId: AZTEC_TESTNET },
   purpose: "Raise your deposit limit",
   mode,
 })
