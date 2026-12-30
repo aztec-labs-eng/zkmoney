@@ -78,6 +78,7 @@ import {
   withFeePayer,
   type AddressScreener,
   type BalanceEntry,
+  type BalanceStore,
   type Claims,
   type CorePage,
   type DepositTokensConfig,
@@ -232,9 +233,10 @@ import type { WebXmtpEnv } from "@obsidion/front-core/opfs"
 import type { AssetWords } from "@obsidion/config-client"
 import type { Hex } from "viem"
 import type { EngineBalance } from "../protocol"
+import { balanceKnown, followDepositsReplay, type DepositsReplay } from "./depositsReplay"
 import { dayChanges, fetchWithin, onceRead, PRICE_READ_WAIT_MS } from "./invest"
 import { pageMessaging } from "./messaging"
-import { savingsWork } from "./savings"
+import { dropSavedWait, savingsWork } from "./savings"
 import { scanDiscovery } from "./scanDiscovery"
 import { withdrawalRecheck } from "./withdrawalRecheck"
 
@@ -587,6 +589,43 @@ export function depositsSettled(
   return readsFrom ?? 0
 }
 
+/**
+ * The balance's Store. A balance above $0 waits for the deposits' replay a minute at most, so a
+ * deposit scan that keeps failing cannot hold it. A $0 waits for the replay itself, and is
+ * `rebuilding` until then ({@link balanceKnown}).
+ */
+export const accountBalance = (
+  reads: {
+    balances: BalanceStore["view"]
+    deposits: ReadonlyStore<Parameters<typeof depositsSettled>[1]>
+    replay: ReadonlyStore<DepositsReplay>
+    readsFrom: ReadonlyStore<number>
+  },
+  main: {
+    /** The account's scope of the balance store. */
+    scope: string
+    token: string
+    address: string
+    /** A sign-up on this page made the account. */
+    isNew: boolean
+    display: AccountSyncDeps["display"]
+  },
+): ReadonlyStore<EngineBalance | undefined> =>
+  derived(
+    [reads.balances, reads.deposits, reads.replay, reads.readsFrom] as const,
+    (balances, deposits, replay, readsFrom) => {
+      const read = selectEntry(balances, main.scope, main.token)
+      const known = !read || balanceKnown(read.atomic, replay, main.isNew)
+      const settled = known && replay !== "running"
+      const shown = shownBalance(
+        read,
+        depositsSettled(settled, deposits, readsFrom, main.address),
+        main.display,
+      )
+      return shown && !known ? { ...shown, rebuilding: true } : shown
+    },
+  )
+
 /** The page's pieces of a key's rotation flow, as the web's are. */
 const ROTATION_FRONT: BackupFlowFront = {
   // The account's signer throws this when the person closes the passkey sheet.
@@ -638,6 +677,8 @@ const mobileFront =
     xmtpEnv: WebXmtpEnv,
     /** The device's passkey map, which names a sign-up's second key for its registration. */
     passkeyMap: string | null,
+    /** The sign-up on this page made the account. */
+    isNew: boolean,
   ): SessionFront =>
   (core, accountScan, { fees, operations }) => {
     const { account, balanceStore, contacts, transfers, milestones } = core
@@ -711,9 +752,9 @@ const mobileFront =
       linkFor: sync.linkFor,
     }
     const { scan, paylinks } = accountScan(scanReads)
-    // What the deposit Tasks tell the shown balance: their replay ran or its wait ran out, and the
-    // time a read must follow, the Session's start until a claim reads the balance again.
-    const replayed = memoryStore(false)
+    // What the deposit Tasks tell the shown balance: how far their replay got, and the time a read
+    // must follow, the Session's start until a claim reads the balance again.
+    const depositsReplay = followDepositsReplay(milestones)
     const readsFrom = memoryStore(page.now())
     const sipaKeys = openSipaKeys(page, core.wallet, account, () => auth.getSecretKey())
     const sipaDiscovery = openSipaDiscovery(page, core.wallet, core.contractService)
@@ -776,7 +817,7 @@ const mobileFront =
       deployments,
       account,
       token,
-      milestones,
+      milestones: depositsReplay.milestones,
       visible: page.visible,
       catchUp: core.deps.catchUp,
       custody: core.deps.custody(
@@ -792,6 +833,9 @@ const mobileFront =
       wakeBroadcasts,
       page,
     })
+    // The claim that follows a scan waits out its own failures too.
+    dropSavedWait(core.db, deposits.scan)
+    dropSavedWait(core.db, deposits.claim)
     // ponytail: no pool of pre-broadcast addresses, so a background proof never runs unasked and a
     // new address shows only once its own proof lands. Add `sipaAddresses.pool` if that is too slow.
     const railPending = sponsoredRail(
@@ -1161,14 +1205,20 @@ const mobileFront =
         fundDeposit: refuse("deposit funding"),
         accountSync: {
           transactions,
-          balance: derived(
-            [balanceStore.view, core.sipaDeposits.view, replayed.readonly, readsFrom.readonly],
-            (records, deposits, done, readAt) =>
-              shownBalance(
-                selectEntry(records, main.scope, main.token.metadata.address),
-                depositsSettled(done, deposits, readAt, accountAddress),
-                sync.display,
-              ),
+          balance: accountBalance(
+            {
+              balances: balanceStore.view,
+              deposits: core.sipaDeposits.view,
+              replay: depositsReplay.state,
+              readsFrom: readsFrom.readonly,
+            },
+            {
+              scope: main.scope,
+              token: main.token.metadata.address,
+              address: accountAddress,
+              isNew,
+              display: sync.display,
+            },
           ),
           async refresh() {
             void core.wake(paylinks.task)
@@ -1188,13 +1238,7 @@ const mobileFront =
         void milestones.after({ firstBalance: true }, closed.signal).then((read) => {
           if (read) balanceRead.set(true)
         })
-        // The balance stops waiting on the deposits' replay once front-core's wait for it runs
-        // out, so a deposit scan that keeps failing cannot hold it.
-        void milestones
-          .after({ firstBalance: true, depositsReplayed: true }, closed.signal)
-          .then((over) => {
-            if (over) replayed.set(true)
-          })
+        depositsReplay.start(closed.signal)
         // A fresh PXE misses the notes of the senders discovery registers until it has them.
         void bestEffort("scan.incomplete", sipaDiscovery().ready())
         // A broadcast waits out the user's own proof, then runs.
@@ -1252,6 +1296,8 @@ export interface AccountSessionDeps {
   xmtpEnv: WebXmtpEnv
   /** While true, the Session's background tasks hold: a payment is sending. */
   held: ReadonlyStore<boolean>
+  /** The sign-up on this page made the account, so it has no past deposit to read. */
+  isNew: boolean
   /** A sign-up's second key, which the account's registration installs beside its passkey. */
   second?: SecondKey
 }
@@ -1377,6 +1423,7 @@ export async function openAccountSession(
     signerOver,
     xmtpEnv,
     held,
+    isNew,
     second,
   }: AccountSessionDeps,
 ): Promise<Session> {
@@ -1437,6 +1484,7 @@ export async function openAccountSession(
         sync,
         xmtpEnv,
         second ? secondKeyMap(second, address) : null,
+        isNew,
       ),
     ),
     page,

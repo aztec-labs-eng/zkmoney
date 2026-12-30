@@ -5,6 +5,7 @@ import { Card, Disc, Divider, Icon, opacity, space, Text, usePalette } from "@ob
 import {
   savingsInTotal,
   totalValue,
+  walletFigure,
   type InvestAccount,
   type SavingsAccount,
 } from "../../logic/accounts/accounts"
@@ -95,7 +96,7 @@ export function AccountsScreen({
             icon="wallet"
             name={copy.wallet.name}
             note={copy.wallet.note}
-            figure={account?.balance}
+            figure={walletFigure(account)}
             hidden={hidden}
             onPress={onWallet}
           />

@@ -86,7 +86,14 @@ function world({
   exitOnly = false,
   words = true,
   steak: steakShares,
-}: { main?: bigint; exitOnly?: boolean; words?: boolean; steak?: bigint } = {}) {
+  rebuilding,
+}: {
+  main?: bigint
+  exitOnly?: boolean
+  words?: boolean
+  steak?: bigint
+  rebuilding?: true
+} = {}) {
   const query = queries({
     pace: createPace({ signalled: true }),
     visible: memoryStore(true).readonly,
@@ -121,6 +128,7 @@ function world({
   const session = {
     savingsLine: savingsLine.readonly,
     balances: { view: balance.readonly },
+    accountSync: { balance: memoryStore(rebuilding ? { rebuilding } : undefined).readonly },
     movePrice: movePrices(query, { moveQuote, vaultSwapQuote: null }),
     moveQuote,
     moveCommands: { ready: () => Promise.resolve(moves) },
@@ -218,6 +226,12 @@ describe("quoteSavingsMove", () => {
   it("moves a Savings whose vaults the profile no longer lists only out", async () => {
     const quote = await quoteSavingsMove(world({ exitOnly: true }).session, IN)
     expect(quote).toMatchObject({ direction: "out", available: usd(105n * ONE), feeOnTop: false })
+  })
+
+  it("says nothing of a wallet whose $0 is not known", async () => {
+    const quote = await quoteSavingsMove(world({ main: 0n, rebuilding: true }).session, IN)
+    expect(quote).not.toHaveProperty("available")
+    expect(quote.problems).toEqual([])
   })
 
   const tips = new WalletError("move.tipsExceedAmount", undefined, { data: { tips: String(ONE) } })

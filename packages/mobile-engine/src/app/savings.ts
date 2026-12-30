@@ -150,9 +150,9 @@ export function savingsWork(
 
 /**
  * Drops the wait a failed run of `task` saved in `db`, so the task runs again each time the app
- * opens. A failed rebuild waits up to an hour and the wait outlives a restart, so an app opened
- * during it would hold Savings loading until it ends. The key is the runtime's own, which reads it
- * as it starts: call this first.
+ * opens. The wait outlives a restart, and lasts up to an hour for Savings' rebuild and five minutes
+ * for the deposits, so an app opened during it would hold the balance loading until it ends. The key
+ * is the runtime's own, which reads it as it starts: call this first.
  */
 export function dropSavedWait(db: Pick<Database, "write">, { name }: Task) {
   void bestEffort(

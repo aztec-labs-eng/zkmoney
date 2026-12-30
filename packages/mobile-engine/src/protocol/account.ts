@@ -26,6 +26,11 @@ export interface EngineBalance {
   symbol: string
   /** False while a deposit the chain holds is not in this PXE yet: the figure can still climb. */
   complete: boolean
+  /**
+   * The balance reads $0, and this session has not read the account's past deposits yet. Its money
+   * may be in one, so the $0 is not known. Never for an account the sign-up on this page made.
+   */
+  rebuilding?: true
 }
 
 /**
