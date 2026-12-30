@@ -26,6 +26,7 @@ import {
   registrationDepositOwed,
 } from "@obsidion/wallet-features/flows/registration/openRegistration"
 import { registrationDepositTarget } from "@obsidion/wallet-features/flows/registration/registrationDepositTarget"
+import type { DepositTarget } from "@obsidion/wallet-features/sipa/depositTarget"
 import { until } from "@obsidion/wallet-features/operations/operations"
 import {
   SIPA_POOL_MAX_AGE_MS,
@@ -183,12 +184,16 @@ export function openDeposits(
       .depositAddress(tag)
       .then(({ address }) => address)
       .finally(() => (deriving = undefined)))
+  const registrationTarget = registrationDepositTarget(session)
+  /** The registration's target while it takes the deposit at `address`. */
+  const targetAt = (address: string, target: DepositTarget | undefined) =>
+    same(target?.address.address, address) ? target : undefined
   /** The registration's address, once announced. */
   const registrationAddress = async () => {
     const record = () => openRegistration(session)?.record
     const address = record()?.sipaAddress
     if (!address) throw new WalletError("invariant", "no registration owes its deposit")
-    await announced(session, address, backgroundWork, () => {
+    const unowed = () => {
       const known = record()
       // The registration moved to another address, or is over.
       if (!known || !same(known.sipaAddress, address))
@@ -199,7 +204,12 @@ export function openDeposits(
       return known.replaced?.broadcastSpent
         ? new WalletError("deposit.addressUnpublished")
         : undefined
-    })
+    }
+    // A sign-up left for two days has no target until its broadcast is recorded, which the
+    // broadcasts task does last.
+    await announced(session, address, backgroundWork, unowed, () =>
+      Boolean(targetAt(address, registrationTarget.get())),
+    )
     return address
   }
   return {
@@ -232,9 +242,7 @@ export function openDeposits(
         const address = await registrationAddress()
         const target = await within(
           // The registration may move to another address, which is announced on its own.
-          until(registrationDepositTarget(session), (known) =>
-            same(known?.address.address, address) ? known : undefined,
-          ),
+          until(registrationTarget, (known) => targetAt(address, known)),
           "registration deposit address",
           { ms: TARGET_MS },
         )
