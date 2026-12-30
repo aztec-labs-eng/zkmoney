@@ -229,6 +229,7 @@ const config: ExpoConfig = {
     ],
     // After expo-camera, whose words for the camera it keeps.
     "@zkpassport/react-native",
+    "./plugins/withZKPassportOpenSSL",
     "./plugins/withLaunchScreen",
     ["./plugins/withAndroidRelease", { uploadCertificate }],
     "./plugins/withAndroidLargeScreens",
