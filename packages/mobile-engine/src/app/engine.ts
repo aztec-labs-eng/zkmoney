@@ -1146,6 +1146,21 @@ export function createEngine(deps: EngineDeps): Engine {
   }
   /** Each open account's split bills, built when the app first asks for them. */
   const accountSplits = new WeakMap<OpenedAccount, AccountSplits>()
+  /** Aborts background-work waits tied to an account when sign-out or close ends its session. */
+  const splitWork = new WeakMap<OpenedAccount, AbortController>()
+  const splitSignal = (held: OpenedAccount) => {
+    let controller = splitWork.get(held)
+    if (!controller) {
+      controller = new AbortController()
+      splitWork.set(held, controller)
+    }
+    return controller.signal
+  }
+  const closeSplits = (held: OpenedAccount | undefined) => {
+    if (!held) return
+    splitWork.get(held)?.abort()
+    accountSplits.get(held)?.close()
+  }
   const splitsOf = (held: OpenedAccount): AccountSplits => {
     const built = accountSplits.get(held) ?? openAccountSplits(held.claim.session)
     accountSplits.set(held, built)
@@ -1463,6 +1478,7 @@ export function createEngine(deps: EngineDeps): Engine {
       // Remove on the welcome, with no account open, deletes what a running add goes on from.
       if (!held && deps.multiPasskey) await holdForAdd(await wallet.ready())
       stopMove()
+      closeSplits(held)
       // The same account's next sign-in finds a running add's records and goes on with its move,
       // which nothing else makes once they are gone. A page without the multi-passkey flow runs no
       // add.
@@ -1721,6 +1737,33 @@ export function createEngine(deps: EngineDeps): Engine {
       else throw new WalletError("invariant", "no such signed step on a key's add")
       return null
     },
+    async splitFormAction(params) {
+      const requests = signedInSplits()
+      const held = signedIn()
+      const startedAt = deps.now()
+      const run = requests.splitFormAction(params)
+      // Whoever creates a split shares its link next and leaves the app, so its publish holds
+      // background time until its Operation holds the transaction's hash, or it ends before that.
+      if (params.action === "create") {
+        const signal = splitSignal(held)
+        void bestEffort(
+          "unknown",
+          deps.lifecycle.backgroundWork("createSplit", async () => {
+            const [settled] = await Promise.allSettled([run])
+            if (settled.status === "rejected" || signal.aborted) return
+            await until(
+              held.bridged.stores.operations,
+              ({ records }) =>
+                !records.some(
+                  (r) => r.flow === "split" && r.startedAt >= startedAt && r.state === "local",
+                ) || undefined,
+              signal,
+            )
+          }),
+        )
+      }
+      return run
+    },
     savePayWay: async (params) => signedInSplits().savePayWay(params),
     removePayWay: async (params) => signedInSplits().removePayWay(params),
     bankFormats: async (params) => signedInSplits().bankFormats(params),
@@ -1768,7 +1811,9 @@ export function createEngine(deps: EngineDeps): Engine {
       stopMoving()
       stopAddRuns()
       stopAddNote()
-      opened.get()?.close()
+      const held = opened.get()
+      closeSplits(held)
+      held?.close()
       joined.held?.close()
       wallet.close()
     },

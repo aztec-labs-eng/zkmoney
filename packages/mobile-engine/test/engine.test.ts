@@ -67,11 +67,13 @@ import type {
   PaymentRun,
   RecordsView,
   RequestLinkShare,
+  SplitFormAction,
 } from "../src/protocol"
 import { accountOf, chain, handleNaming, passkey } from "./support/signInWorld"
 import type { AccountKeeper, PhoneKeyHost } from "../src/platform/host"
 import { read, registration } from "./support/passkeyAnswers"
 import { sessionOf } from "./support/keyAddSession"
+import { splitSession } from "./support/splitSession"
 
 const ROLLUP = "0xa85233c63b9ee964add6f2cffe00fd84eb32338f"
 const BLOCK = 42
@@ -556,9 +558,11 @@ describe("engine account", () => {
   })
 
   it.each([
+    ["splitFormAction", { action: "open" }],
     ["savePayWay", { draft: { kind: "app", app: "paypal", handle: "a@example.com" } }],
     ["removePayWay", { id: 1 }],
     ["bankFormats", { country: "GB" }],
+    ["storeSubscribe", { id: "s", store: "splitForm" }],
     ["storeSubscribe", { id: "s", store: "payWays" }],
   ])("refuses %s in a page without split bills", async (method, params) => {
     const page = (open = running(holding(account()), undefined, undefined, undefined, undefined, {
@@ -3170,6 +3174,50 @@ describe("engine lifecycle", () => {
       expect(page.states.at(-1)?.busy).toBeUndefined()
     },
   )
+
+  it("has the app hold background time while a new split publishes, until its transaction is sent", async () => {
+    const { session, operations } = await splitSession()
+    const held = account({
+      bridged: { ...bridged(), stores: { operations: operations.view } },
+      claim: { session, deps: {} as never },
+    })
+    const page = (open = running(holding(held)))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const act = (params: SplitFormAction) => page.request("splitFormAction", JSON.stringify(params))
+    await act({ action: "open", total: "90", note: "Dinner" })
+    await act({ action: "add", typed: "Cara" })
+    await act({ action: "next" })
+    expect(await act({ action: "create" })).toEqual({ ok: true, value: null })
+    const [made] = operations.view.get().records
+    expect(made).toMatchObject({ flow: "split", state: "local" })
+    expect(page.states.at(-1)?.busy).toEqual({ work: ["createSplit"] })
+    expect(page.holds).toEqual([true])
+    await operations.apply(made!.operationId, { type: "sent", txHash: "0x01" })
+    await vi.waitFor(() => expect(page.holds).toEqual([true, false]))
+  })
+
+  it("releases a new split's background time on sign-out while its publish is still local", async () => {
+    const { session, operations } = await splitSession()
+    const held = account({
+      bridged: { ...bridged(), stores: { operations: operations.view } },
+      claim: { session, deps: {} as never },
+    })
+    const page = (open = running(holding(held)))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const act = (params: SplitFormAction) => page.request("splitFormAction", JSON.stringify(params))
+    await act({ action: "open", total: "90", note: "Dinner" })
+    await act({ action: "add", typed: "Cara" })
+    await act({ action: "next" })
+    expect(await act({ action: "create" })).toEqual({ ok: true, value: null })
+    expect(operations.view.get().records[0]).toMatchObject({ flow: "split", state: "local" })
+    expect(page.states.at(-1)?.busy).toEqual({ work: ["createSplit"] })
+    expect(page.holds).toEqual([true])
+    await page.request("signOut", "{}")
+    await vi.waitFor(() => expect(page.holds).toEqual([true, false]))
+    expect(page.states.at(-1)?.busy).toBeUndefined()
+  })
 
   it.each([
     { method: "send", params: '{"amount":"5","tag":"bob"}', value: SENT },

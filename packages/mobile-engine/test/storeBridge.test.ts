@@ -45,6 +45,7 @@ function session() {
       fasterOffer: memoryStore({ loading: false }).readonly,
       requestLink: memoryStore(undefined).readonly,
       keyAdd: memoryStore({ screen: "loading" as const }).readonly,
+      splitForm: memoryStore(undefined).readonly,
       payWays: memoryStore({
         loaded: true,
         ways: [],
