@@ -5,12 +5,19 @@ import { dollars, type Figure } from "../amount/amount.ts"
 export type SavingsMove = Extract<ActivityItem, { kind: "savingsMove" }>
 
 /**
- * What Savings holds, which can still change until the boot sync ends and this session reads every
- * vault's shares. Absent until every vault's shares and price are known.
+ * Whether Savings' figures are final: the boot sync ended, and this session read every vault's
+ * shares and the account's moves back from the chain.
+ */
+export const savingsRead = (savings: EngineSavings | undefined): boolean =>
+  !!savings?.complete && !savings.rebuilding
+
+/**
+ * What Savings holds, which can still change until `savingsRead`. Absent until every vault's shares
+ * and price are known, and while $0 may only mean that a move is still to be read.
  */
 export function savingsFigure(savings: EngineSavings | undefined): Figure | undefined {
   const balance = savings?.balance
-  return balance && { ...balance, complete: savings.complete }
+  return balance && { ...balance, complete: savingsRead(savings) }
 }
 
 /**

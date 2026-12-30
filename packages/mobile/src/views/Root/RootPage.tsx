@@ -224,7 +224,7 @@ export function RootPage({
       />
     ) : null
   const heads: Record<BarTab, BalancePage> = {
-    accounts: accountsHead(account, savingsAccount(account), investAccount(account)),
+    accounts: accountsHead(account, investAccount(account)),
     wallet: walletHead(account),
     savings: savingsHead(account?.savings, hidden),
     invest: investHead(account?.invest),

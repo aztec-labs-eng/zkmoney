@@ -4,6 +4,7 @@ import type { Figure } from "../../../src/logic/amount/amount.ts"
 import {
   investAccount,
   savingsAccount,
+  savingsInTotal,
   totalValue,
   type SavingsAccount,
 } from "../../../src/logic/accounts/accounts.ts"
@@ -102,6 +103,24 @@ test("Total value waits for the Wallet, and can still climb while either account
     decimals: 2,
     complete: false,
   })
+})
+
+test("Total value shows no $0 while an account's figure is still loading", () => {
+  const empty = { ...WALLET, atomic: "0" }
+  const zero = { atomic: "0", decimals: 2, complete: true }
+  assert.equal(totalValue(empty, { earning: "Earn up to 4.8%" }), undefined)
+  assert.deepEqual(totalValue(empty, { value: { ...HELD, atomic: "0" } }), zero)
+})
+
+test("Total value climbs until Savings is read, before the page says Savings shows", () => {
+  const unlisted = { shown: false, complete: true, lines: [] }
+  for (const reading of [{ rebuilding: true as const }, { complete: false }]) {
+    const savings = savingsInTotal(holding({ ...unlisted, ...reading }))
+    assert.equal(totalValue({ ...WALLET, atomic: "0" }, savings), undefined)
+    assert.equal(totalValue(WALLET, savings)?.complete, false)
+  }
+  assert.equal(savingsInTotal(holding(unlisted)), undefined)
+  assert.equal(savingsInTotal(undefined), undefined)
 })
 
 /** The page's Invest: 0.05 ETH worth $100, with the profile's name for it. */

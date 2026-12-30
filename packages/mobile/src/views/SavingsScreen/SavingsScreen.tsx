@@ -36,6 +36,7 @@ import {
   savingsFigure,
   savingsMovable,
   savingsMoves,
+  savingsRead,
   type SavingsMove,
 } from "../../logic/savings/savings"
 import { BalanceHead, type BalancePage, type BalancePager } from "../BalanceHead/BalanceHead"
@@ -109,7 +110,7 @@ export function SavingsScreen({
   const now = Date.now()
   const shown = (text: string) => (hidden ? copy.hidden : text)
   const earned = savings?.earned && earnedFigure(savings.earned)
-  const incomplete = !savings?.complete
+  const incomplete = !savingsRead(savings)
   const movable = savingsMovable(savings)
   return (
     <>

@@ -2,7 +2,12 @@ import type { IconName, TextTone } from "@obsidion/mobile-ds"
 import type { ReactNode } from "react"
 import { Pressable, StyleSheet, View } from "react-native"
 import { Card, Disc, Divider, Icon, opacity, space, Text, usePalette } from "@obsidion/mobile-ds"
-import { totalValue, type InvestAccount, type SavingsAccount } from "../../logic/accounts/accounts"
+import {
+  savingsInTotal,
+  totalValue,
+  type InvestAccount,
+  type SavingsAccount,
+} from "../../logic/accounts/accounts"
 import { dollars, type Figure } from "../../logic/amount/amount"
 import type { WalletAccount } from "../../logic/engineClient/engineClient"
 import { BalanceHead, ReceiveSend } from "../BalanceHead/BalanceHead"
@@ -45,13 +50,12 @@ interface Props {
 /** Accounts' head: Total value, which adds up every account. */
 export function accountsHead(
   account: WalletAccount | undefined,
-  savings: SavingsAccount | undefined,
   invest: InvestAccount | undefined,
 ): BalancePage {
   return {
     label: copy.total,
     spoken: copy.total,
-    figure: totalValue(account?.balance, savings, invest),
+    figure: totalValue(account?.balance, savingsInTotal(account), invest),
   }
 }
 

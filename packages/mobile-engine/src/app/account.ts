@@ -500,6 +500,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       ctx.page.wallClock,
       sessionStart,
       unlistedHoldings(ctx.page.chain.holdings, ctx.page.config.holdings),
+      session.savingsMovesRead,
     )
     const invest = openInvest(
       session.milestones,

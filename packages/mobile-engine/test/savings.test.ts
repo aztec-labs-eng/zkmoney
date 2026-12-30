@@ -21,7 +21,7 @@ import rowCopy from "@obsidion/wallet-features/savings/SavingsMoveRow/SavingsMov
 import moveCopy from "@obsidion/wallet-features/savings/savingsMove.copy"
 import { etaPhrase, savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
 import { activityItems } from "../src/app/activity"
-import { openSavings, savingsMoveRow, selectSavingsView } from "../src/app/savings"
+import { movesLanded, openSavings, savingsMoveRow, selectSavingsView } from "../src/app/savings"
 
 const E18 = 10n ** 18n
 const SKY = "fea-sky-v6"
@@ -262,7 +262,7 @@ function figures(
 
 /** When the Session opened: a read at or before it was stored by an earlier session. */
 const OPENED = 10
-const SYNCED = { firstBalance: true, syncing: false, sessionStart: OPENED }
+const SYNCED = { firstBalance: true, syncing: false, sessionStart: OPENED, movesRead: true }
 
 /** The account's lines, each with shares read at `readAt`, this session by default. */
 const line = (
@@ -382,6 +382,39 @@ describe("selectSavingsView", () => {
     const view = selectSavingsView(savings, NOTHING_ON_ITS_WAY, read, WORDS)
     expect(view).toMatchObject(has)
     for (const key of lacks) expect(view).not.toHaveProperty(key)
+  })
+
+  it("leaves out a $0 until this session reads the moves back from the chain", () => {
+    const empty = line([figures(SKY, { shares: 0n }), figures(STEAK, { shares: 0n })])
+    const read = selectSavingsView(empty, NOTHING_ON_ITS_WAY, SYNCED, WORDS)
+    expect(read).toMatchObject({ complete: true, balance: { atomic: "0" } })
+    expect(read).not.toHaveProperty("rebuilding")
+    const view = selectSavingsView(
+      empty,
+      NOTHING_ON_ITS_WAY,
+      { ...SYNCED, movesRead: false },
+      WORDS,
+    )
+    expect(view.rebuilding).toBe(true)
+    expect(view).not.toHaveProperty("balance")
+    for (const row of view.lines) expect(row).not.toHaveProperty("balance")
+  })
+
+  it("shows what is already read while the moves are read back", () => {
+    const view = selectSavingsView(
+      line([figures(SKY, { shares: 100n * E18 }), figures(STEAK, { shares: 0n })]),
+      NOTHING_ON_ITS_WAY,
+      { ...SYNCED, movesRead: false },
+      WORDS,
+    )
+    expect(view).toMatchObject({
+      rebuilding: true,
+      balance: { atomic: (100n * E18).toString(), decimals: 18 },
+    })
+    expect(view.lines.map(({ id, balance }) => [id, !!balance])).toEqual([
+      [SKY, true],
+      [STEAK, false],
+    ])
   })
 
   it("counts the money on its way into Savings in its balance, and what the shares earned", () => {
@@ -536,6 +569,52 @@ describe("selectSavingsView", () => {
   })
 })
 
+describe("movesLanded", () => {
+  const CLAIMED_AT = 50
+  const rebuilt = {
+    replayedFrom: "0x1",
+    direction: "in",
+    holdingId: STEAK,
+    phase: "depositSeen",
+  } as const
+  const claimed = { ...rebuilt, phase: "claimed", endTime: CLAIMED_AT } as const
+  const readAt = (at: number, id = STEAK) => new Map([[id, at]])
+
+  it.each([
+    ["there are no moves", [], readAt(1), true],
+    ["a rebuilt move into a vault is still landing", [rebuilt], readAt(60), false],
+    ["its vault's shares are not read since its claim", [claimed], readAt(49), false],
+    ["its vault's shares are read since its claim", [claimed], readAt(50), true],
+    ["the deployment no longer has its vault", [claimed], new Map(), true],
+    [
+      "it was recovered to an Ethereum address",
+      [{ ...claimed, phase: "recovered" }],
+      readAt(1),
+      true,
+    ],
+    [
+      "a rebuilt move back to the wallet lands",
+      [{ ...rebuilt, direction: "out" }],
+      readAt(1),
+      true,
+    ],
+    [
+      "a rebuilt switch waits on the vault it lands in",
+      [{ ...claimed, direction: "out", holdingId: STEAK, intoHoldingId: SKY }],
+      new Map([...readAt(60), ...readAt(49, SKY)]),
+      false,
+    ],
+    [
+      "this phone's own move, which Savings counts, is landing",
+      [{ ...rebuilt, replayedFrom: undefined }],
+      readAt(1),
+      true,
+    ],
+  ] as const)("%s", (_, moves, sharesReadAt, landed) => {
+    expect(movesLanded(moves, sharesReadAt)).toBe(landed)
+  })
+})
+
 describe("openSavings", () => {
   const NOW = 1_000_000_000
   const LATER = NOW + 3_600_000
@@ -560,6 +639,7 @@ describe("openSavings", () => {
       clock.readonly,
       OPENED,
       memoryStore<readonly string[] | undefined>(undefined).readonly,
+      memoryStore(true).readonly,
     )
     expect(view.get()).not.toHaveProperty("moveEta")
     timing.set({ status: "ready", value: TIMING, refreshing: false })
@@ -586,6 +666,7 @@ describe("openSavings", () => {
       memoryStore(NOW).readonly,
       OPENED,
       memoryStore<readonly string[] | undefined>(undefined).readonly,
+      memoryStore(true).readonly,
     )
     milestones.mark("oldVersionsRead")
     milestones.mark("firstBalance")
@@ -602,5 +683,27 @@ describe("openSavings", () => {
     })
     close()
     milestones.stop()
+  })
+
+  it("keeps loading once the boot sync gave up, until the account's moves are read", () => {
+    const movesRead = memoryStore(false)
+    const { view, close } = openSavings(
+      { after: async () => true, sync: memoryStore({ syncing: false, progress: null }).readonly },
+      memoryStore(line([figures(STEAK, { shares: 0n })])).readonly,
+      memoryStore({ main: 0n, ...NOTHING_ON_ITS_WAY }).readonly,
+      WORDS,
+      memoryStore<QueryState<SavingsMoveTiming>>({ status: "pending", refreshing: false }).readonly,
+      memoryStore(NOW).readonly,
+      OPENED,
+      memoryStore<readonly string[] | undefined>(undefined).readonly,
+      movesRead.readonly,
+    )
+    // Moves still open, since the shares are read.
+    expect(view.get()).toMatchObject({ complete: true, rebuilding: true })
+    expect(view.get()).not.toHaveProperty("balance")
+    movesRead.set(true)
+    expect(view.get()).toMatchObject({ complete: true, balance: { atomic: "0" } })
+    expect(view.get()).not.toHaveProperty("rebuilding")
+    close()
   })
 })

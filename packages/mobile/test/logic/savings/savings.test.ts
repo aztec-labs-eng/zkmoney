@@ -6,6 +6,7 @@ import {
   savingsFigure,
   savingsMovable,
   savingsMoves,
+  savingsRead,
 } from "../../../src/logic/savings/savings.ts"
 
 test("Savings' figure climbs until every vault is read, and is absent before its first", () => {
@@ -22,12 +23,23 @@ test("Savings' figure climbs until every vault is read, and is absent before its
   })
 })
 
+test("Savings' figure can still climb while the account's moves are read back", () => {
+  const balance = { atomic: "12406800000", decimals: 6 }
+  const savings = { shown: true, complete: true, balance, lines: [] }
+  assert.equal(savingsRead(savings), true)
+  assert.equal(savingsRead({ ...savings, rebuilding: true }), false)
+  assert.equal(savingsFigure({ ...savings, rebuilding: true })?.complete, false)
+})
+
 test("a move opens once Savings lists a vault and this session read every vault", () => {
   const sky: EngineSavingsLine = { id: "fea-sky-v6", open: true, terms: [] }
   assert.equal(savingsMovable(undefined), false)
   assert.equal(savingsMovable({ shown: true, complete: false, lines: [sky] }), false)
   assert.equal(savingsMovable({ shown: false, complete: true, lines: [] }), false)
   assert.equal(savingsMovable({ shown: true, complete: true, lines: [sky] }), true)
+  // The vaults' shares are read, so what they hold can move while other moves are read back.
+  const rebuilding = { shown: true, complete: true, rebuilding: true as const, lines: [sky] }
+  assert.equal(savingsMovable(rebuilding), true)
 })
 
 test("Savings' page lists the newest moves alone, as many as it shows", () => {
