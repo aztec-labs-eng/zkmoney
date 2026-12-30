@@ -2891,12 +2891,13 @@ describe("engine payments", () => {
     await vi.waitFor(() => expect(ops.get()).toEqual([]))
   })
 
-  it("holds background time until the payment's Operation has its transaction", async () => {
+  it("holds background time until the node has the payment's transaction, past its Operation's hash", async () => {
     const operations = memoryStore<RecordsView<OperationView>>({
       records: [],
       loaded: true,
       failed: false,
     })
+    const settle = () => new Promise((resolve) => setTimeout(resolve))
     const page = (open = running(
       holding(account({ bridged: bridged({ send: () => new Promise(() => {}) }, operations) })),
     ))
@@ -2904,27 +2905,122 @@ describe("engine payments", () => {
     await page.request("signIn", SIGN_IN)
     void page.request("send", PAYMENT)
     await vi.waitFor(() => expect(page.holds).toEqual([true]))
-    const op = (flow: string, state: OperationView["state"], startedAt: number): OperationView => ({
+    const op = (flow: string, startedAt: number, txHash?: string): OperationView => ({
       operationId: `${flow}-${startedAt}`,
       flow,
-      state,
+      state: txHash ? "sent" : "local",
       startedAt,
+      ...(txHash && { txHash }),
     })
     const begun = run(page)!.startedAt
-    // Another flow's, an earlier one's, and this one's before its transaction leave the hold on.
-    operations.set({
-      records: [
-        op("paylink-create", "sent", begun),
-        op("send", "sent", begun - 1),
-        op("send", "local", begun),
-      ],
+    // Another flow's and an earlier one's leave the hold on, and so does this one's before its hash.
+    const others = [op("paylink-create", begun, "0xa"), op("send", begun - 1, "0xb")]
+    operations.set({ records: [...others, op("send", begun)], loaded: true, failed: false })
+    page.payment.taken.set("0xa")
+    page.payment.taken.set("0xb")
+    await settle()
+    expect(page.holds).toEqual([true])
+    expect(page.payment.sending.get()).toBe(true)
+    // The hash is saved, and the upload runs.
+    operations.set({ records: [...others, op("send", begun, "0xc")], loaded: true, failed: false })
+    let stayed = false
+    void page.engine.stay().then(() => (stayed = true))
+    await settle()
+    expect(page.holds).toEqual([true])
+    expect(page.payment.sending.get()).toBe(true)
+    expect(page.states.at(-1)?.busy).toEqual({ work: ["send"] })
+    expect(stayed).toBe(false)
+    page.payment.taken.set("0xc")
+    await vi.waitFor(() => expect(page.holds).toEqual([true, false]))
+    expect(page.payment.sending.get()).toBe(false)
+    expect(page.states.at(-1)?.busy).toBeUndefined()
+    await settle()
+    expect(stayed).toBe(true)
+  })
+
+  it.each([
+    { kind: "send", params: PAYMENT, flow: "send" },
+    { kind: "createPaylink", params: '{"amount":"5"}', flow: "paylink-create" },
+    { kind: "cancelPaylink", params: '{"id":"link-1"}', flow: "paylink-reclaim" },
+  ] as const)(
+    "holds background time for $kind past its Operation's hash, until the node has it",
+    async ({ kind, params, flow }) => {
+      const operations = memoryStore<RecordsView<OperationView>>({
+        records: [],
+        loaded: true,
+        failed: false,
+      })
+      const unended = { [kind]: () => new Promise<never>(() => {}) }
+      const page = (open = running(holding(account({ bridged: bridged(unended, operations) }))))
+      await page.settled()
+      await page.request("signIn", SIGN_IN)
+      void page.request(kind, params)
+      await vi.waitFor(() => expect(page.holds).toEqual([true]))
+      const { startedAt } = run(page)!
+      const proving = { operationId: "op-1", flow, startedAt, state: "local" } as const
+      const sent = { ...proving, state: "sent", txHash: "0xc" } as const
+      for (const record of [proving, sent]) {
+        operations.set({ records: [record], loaded: true, failed: false })
+        await new Promise((resolve) => setTimeout(resolve))
+        expect(page.holds).toEqual([true])
+      }
+      page.payment.taken.set("0xc")
+      await vi.waitFor(() => expect(page.holds).toEqual([true, false]))
+    },
+  )
+
+  it("holds a prepared send's background time until the node has it, from before it was asked", async () => {
+    const operations = memoryStore<RecordsView<OperationView>>({
+      records: [],
       loaded: true,
       failed: false,
     })
+    const send: BridgedSession["payments"]["send"]["run"] = async (_params, _link, confirmed) => {
+      const record = { operationId: "send-1", flow: "send", startedAt: Date.now() } as const
+      operations.set({ records: [{ ...record, state: "local" }], loaded: true, failed: false })
+      await confirmed
+      const sent = { ...record, state: "sent", txHash: "0xc" } as const
+      operations.set({ records: [sent], loaded: true, failed: false })
+      return new Promise<never>(() => {})
+    }
+    const page = (open = running(holding(account({ bridged: bridged({ send }, operations) }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    await page.request("prepareSend", `{"send":${PAYMENT}}`)
+    await vi.waitFor(() => expect(operations.get().records).toHaveLength(1))
+    // Asked later than it was prepared, so its Operation is older than the request.
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    void page.request("send", PAYMENT)
+    await vi.waitFor(() => expect(operations.get().records[0]?.state).toBe("sent"))
+    expect(page.holds).toEqual([true])
+    page.payment.taken.set("0xc")
+    await vi.waitFor(() => expect(page.holds).toEqual([true, false]))
+  })
+
+  it("holds background time until a payment the node refused says so", async () => {
+    const operations = memoryStore<RecordsView<OperationView>>({
+      records: [],
+      loaded: true,
+      failed: false,
+    })
+    const checked = gate()
+    const send = async () => {
+      const operation = { operationId: "send-1", flow: "send", startedAt: Date.now() } as const
+      const record = { ...operation, state: "sent", txHash: "0xc" } as const
+      operations.set({ records: [record], loaded: true, failed: false })
+      await checked.passed
+      throw new WalletError("tx.failed")
+    }
+    const page = (open = running(holding(account({ bridged: bridged({ send }, operations) }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const reply = page.request("send", PAYMENT)
+    await vi.waitFor(() => expect(operations.get().records).toHaveLength(1))
     await new Promise((resolve) => setTimeout(resolve))
     expect(page.holds).toEqual([true])
-    operations.set({ records: [op("send", "sent", begun)], loaded: true, failed: false })
-    await vi.waitFor(() => expect(page.holds).toEqual([true, false]))
+    checked.pass()
+    expect(await reply).toMatchObject({ ok: false, failure: { code: "tx.failed" } })
+    expect(page.holds).toEqual([true, false])
   })
 
   it.each([
