@@ -1,6 +1,7 @@
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
-import { Share } from "react-native"
-import { ActivityRow } from "@obsidion/mobile-ds"
+import { Share, View } from "react-native"
+import { ActivityRow, opacity } from "@obsidion/mobile-ds"
+import splitCopy from "@obsidion/wallet-features/splits/SplitScreen/SplitScreen.copy"
 import { figure, rowView, rowWhen } from "../../logic/activity/activity"
 import { isDemoLink } from "../../logic/demo/demoState"
 import { fill } from "../../logic/fill/fill"
@@ -28,26 +29,41 @@ export function ActivityItemRow({
 }) {
   const url = item.kind === "paylink" ? item.url : undefined
   const { counterparty, amount, status, mark, struck } = rowView(item)
+  const split = item.kind === "split" ? item : undefined
+  const when = rowWhen(item, now)
+  // A split whose cancel is publishing dims and takes no press, as the web's leaving row.
+  const going = split?.going !== undefined
   return (
-    <ActivityRow
-      counterparty={counterparty}
-      amount={amount}
-      status={status}
-      mark={mark}
-      struck={struck}
-      timestamp={rowWhen(item, now)}
-      actions={
-        url
-          ? [
-              {
-                title: copy.share,
-                tone: "gradient",
-                onPress: () => void sharePaylink(url, figure(item)),
-              },
-            ]
-          : undefined
-      }
-      onPress={() => onOpen(item)}
-    />
+    <View style={going && { opacity: opacity.off }}>
+      <ActivityRow
+        counterparty={counterparty}
+        amount={amount}
+        status={status}
+        mark={mark}
+        struck={struck}
+        // A split's row says how many paid before the time, as the web's `SplitRow`.
+        timestamp={
+          split?.count === undefined
+            ? when
+            : fill(splitCopy.paidCountAt, {
+                paid: String(split.paidCount ?? 0),
+                count: String(split.count),
+                time: when,
+              })
+        }
+        actions={
+          url
+            ? [
+                {
+                  title: copy.share,
+                  tone: "gradient",
+                  onPress: () => void sharePaylink(url, figure(item)),
+                },
+              ]
+            : undefined
+        }
+        onPress={going ? undefined : () => onOpen(item)}
+      />
+    </View>
   )
 }

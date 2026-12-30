@@ -60,6 +60,7 @@ import { investChart, investDepositGate, investMarket, openInvest, readInvest } 
 import { openSavings, savingsFeedContext, unlistedHoldings } from "./savings"
 import { openNotifications } from "./notifications"
 import { openContacts } from "./contacts"
+import { splitClaims } from "./splits"
 import { openDeposits } from "./deposits"
 import { openInvestDeposits } from "./investDeposit"
 import { quoteInvestWithdrawal } from "./investWithdraw"
@@ -148,6 +149,8 @@ export interface PageDeps {
   usage: Usage
   /** The page's own origin, whose scripts' frames a report keeps. */
   origin: string
+  /** The build splits bills: only then does the activity fold a split's shares into one row. */
+  splitBill?: boolean
 }
 
 /** Past the minute one connect is given: the service waits without end for a deployment that names no enclave. */
@@ -479,6 +482,9 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       readsFills: readsBridgeFills(ctx.page.config) || ctx.page.config.featuresUnread,
       ensName: ctx.page.chain.ensName,
       clock: ctx.page.wallClock,
+      seconds: ctx.page.seconds,
+      now: ctx.page.now,
+      splits: page.splitBill ? session.splits?.view : undefined,
       chainClock: ctx.page.chainClock,
       savings: savingsFeed,
       moveTiming,
@@ -534,6 +540,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         attempts: derived([rotationView(session)], (view) => phoneKeyAttempts(view.records)),
         phoneKeyListed,
       },
+      page.splitBill ? splitClaims(session) : undefined,
     )
     const kept = keptOf(found, { address: recipient.toString(), tag, credentialId })
     const rotations = session.backupRotations
