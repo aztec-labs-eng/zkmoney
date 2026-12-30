@@ -41,6 +41,7 @@ import { isPasskeyUnverified, recordedCeremony } from "../platform/passkeyCeremo
 import { until } from "@obsidion/wallet-features/operations/operations"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { failureCode } from "@obsidion/wallet-features/failureCode"
+import type { SentRows } from "@obsidion/wallet-features/splits/sharePay"
 import {
   isRegistrationStage,
   type SignupStage,
@@ -101,7 +102,8 @@ import { isPhoneKeyId, passkeyFacts } from "./protection"
 import type { BridgedPayment, BridgedSession } from "./bridged"
 import { openLinkClaims, type ClaimAccount } from "./linkClaim"
 import { openLinkRequests } from "./linkRequest"
-import { createLinkInbox } from "./links"
+import { openLinkSplits } from "./linkSplit"
+import { classifyLink, createLinkInbox } from "./links"
 import type { PaymentStage } from "./paymentStage"
 import type { Payments } from "./payments"
 import { queuedOf, type QueuedPayments } from "./queued"
@@ -168,6 +170,8 @@ export interface OpenedAccount extends Payments {
   claim: ClaimAccount
   /** The account's Operations still running, this page's or an earlier page's. */
   running: ReadonlyStore<readonly OperationRecord[]>
+  /** The account's sends, by each source of its rows, which tell the split share it already paid. */
+  sends: ReadonlyStore<readonly SentRows[]>
   /** The Page's wall time each second, which a prepared send's wait reads. */
   seconds: ReadonlyStore<number>
   /** The Session's Stores and payments that the app reaches by name. */
@@ -301,6 +305,11 @@ export interface EngineDeps {
    * refuses the flow's requests, as a page built for production's passkeys does (`config.ts`).
    */
   multiPasskey?: boolean
+  /**
+   * The build reads split links. Without it `openLink` answers a split link `unknown`, which the app
+   * hands to the browser, and `readScan` a scanned one `unsupported` (`config.ts`).
+   */
+  splitBill?: boolean
   /** The app's phone key, which a sign-up may add as its second key. A plain browser has none. */
   phoneKey?: PhoneKeyHost
   /** The phone's settings, kept apart from the data a sign-out deletes. */
@@ -335,7 +344,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 59
+const PROTOCOL: ProtocolVersion = 60
 
 /** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
 export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"
@@ -544,6 +553,13 @@ export function createEngine(deps: EngineDeps): Engine {
   const requests = openLinkRequests({
     shown: derived([inbox.shown], (held) => (held?.kind === "request" ? held : undefined)),
     booted: derived([wallet], (booted) => (booted.status === "ready" ? booted.value : undefined)),
+    account: opened,
+  })
+  const splits = openLinkSplits({
+    shown: derived([inbox.shown], (held) => (held?.kind === "split" ? held : undefined)),
+    page: derived([wallet], (booted) =>
+      booted.status === "ready" ? booted.value.page : undefined,
+    ),
     account: opened,
   })
 
@@ -880,7 +896,7 @@ export function createEngine(deps: EngineDeps): Engine {
       )
     },
     (values) => deps.postStores?.(values),
-    { linkClaim: links.view, linkRequest: requests.view },
+    { linkClaim: links.view, linkRequest: requests.view, linkSplit: splits.view },
   )
   /** When an Operation ends, the figure and the activity move. */
   const followEndings = (held: OpenedAccount) => {
@@ -1575,12 +1591,17 @@ export function createEngine(deps: EngineDeps): Engine {
     },
     async readScan({ text }) {
       const reading = await signedIn().readScan(text)
-      // A paylink's or a request's fragment stays here, as a link the phone opened does.
-      return reading.kind === "paylink" || reading.kind === "request"
+      if (reading.kind === "split" && !deps.splitBill)
+        return { kind: "error", reason: "unsupported" }
+      // A paylink's, a request's or a split's fragment stays here, as a link the phone opened does.
+      return reading.kind === "paylink" || reading.kind === "request" || reading.kind === "split"
         ? { kind: reading.kind, id: inbox.hold(reading) }
         : reading
     },
-    openLink: async ({ url }) => (typeof url === "string" ? inbox.open(url) : { kind: "unknown" }),
+    openLink: async ({ url }) =>
+      typeof url !== "string" || (!deps.splitBill && classifyLink(url).kind === "split")
+        ? { kind: "unknown" }
+        : inbox.open(url),
     async showLink({ id }) {
       inbox.show(id)
       return null
@@ -1591,6 +1612,7 @@ export function createEngine(deps: EngineDeps): Engine {
     },
     async readLinkAgain({ id }) {
       if (requests.view.get()?.id === id) requests.readAgain(id)
+      else if (splits.view.get()?.id === id) splits.readAgain(id)
       else links.readAgain(id)
       return null
     },
@@ -1710,6 +1732,7 @@ export function createEngine(deps: EngineDeps): Engine {
       bridge.close()
       links.close()
       requests.close()
+      splits.close()
       stopEndings()
       stopDraft()
       stopMove()

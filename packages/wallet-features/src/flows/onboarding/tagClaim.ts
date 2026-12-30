@@ -32,7 +32,7 @@ import {
 } from "@obsidion/front-core/headless"
 import { refundedEntry } from "../../registration/admission"
 import { assertEarnedQuote } from "../../registration/earnedQuote"
-import type { LinkDeposit } from "../../paylink/linkDeposit"
+import { linkDeposit as markerDeposit, type LinkDeposit } from "../../paylink/linkDeposit"
 import {
   wireTermsFundLink,
   wireTermsFundTicket,
@@ -259,7 +259,7 @@ export interface ClaimDeps {
   sessionDeps(
     onStage?: (stage: OxideRegistrationStage) => void,
   ): Promise<OxideRegistrationSessionDeps>
-  /** Redeems the signup's ticket, if it carries one. */
+  /** Redeems the signup's ticket. Called only for a marker that carries one. */
   redeemTicket(onProving: () => void): Promise<TicketRedemption>
   withdrawalFee(): Promise<bigint>
 }
@@ -271,7 +271,9 @@ export interface ClaimRequest {
   requireEarnedQuote?: boolean
   refundedRecord?: PendingRegistrationRecord
   replacedRecord?: PendingRegistrationRecord
+  /** The signup link's marker: a ticket to redeem, or a paid link that pays the deposit. */
   ticket: TicketSignupStash | null
+  /** A link that pays the deposit with no marker: the past-user check's. */
   linkDeposit?: LinkDeposit
   route?: RegistrationRoute
 }
@@ -282,7 +284,10 @@ export interface ClaimRequest {
  */
 export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise<ClaimTagOutcome> {
   const { handle, keys, onStage, requireEarnedQuote = false, refundedRecord } = request
-  const { replacedRecord, ticket, linkDeposit, route } = request
+  const { replacedRecord, route } = request
+  // A paid link redeems no ticket.
+  const ticket = request.ticket?.paid ? null : request.ticket
+  const linkDeposit = request.linkDeposit ?? markerDeposit(request.ticket)
   let ticketUnavailable = false
   let entry: PendingRegistrationRecord["refundedEntry"]
   if (refundedRecord) {
@@ -358,9 +363,11 @@ export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise
     signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
       // The session checks the name and account on L1 before requesting terms. Redeeming here
       // avoids spending a ticket on an account that already owns a name or on a taken name.
-      ticketUnavailable =
-        (await deps.redeemTicket(() => onStage?.("ticket_prove"))) === "unavailable"
-      if (ticket) onStage?.("reserve")
+      if (ticket) {
+        ticketUnavailable =
+          (await deps.redeemTicket(() => onStage?.("ticket_prove"))) === "unavailable"
+        onStage?.("reserve")
+      }
       const claim = await accountService.signDomain(...args)
       if (requireEarnedQuote || refundedRecord) assertEarnedQuote(deps.rules, claim.terms)
       if (linkDeposit && (await linkCoversDeposit(linkDeposit, claim.terms, deps.withdrawalFee)))

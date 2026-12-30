@@ -178,7 +178,8 @@ it("reads no voucher for a link the chain's time has closed", async () => {
 })
 
 it("opens the ticket signup a link elsewhere sent here for, once the ticket is eligible", async () => {
-  const w = world(TICKET)
+  const read = { memo: "rent", senderTag: "bob", claimableFrom: 0, txHash: "0xaa" }
+  const w = world(TICKET, read)
   w.inputs.sentHere = true
   const { flow } = w.open()
   await w.up()
@@ -186,7 +187,11 @@ it("opens the ticket signup a link elsewhere sent here for, once the ticket is e
   expect(flow.state.get().signup).toBe(false)
   await w.answer(1)
   expect(flow.state.get()).toMatchObject({ signup: true, ticketSignup: true })
-  expect(peekTicketSignup(tabStash)).toMatchObject({ fragment: PAYLINK_FRAGMENT, threshold: "1" })
+  expect(peekTicketSignup(tabStash)).toMatchObject({
+    fragment: PAYLINK_FRAGMENT,
+    threshold: "1",
+    ...read,
+  })
   expect(w.analytics.chose).toHaveBeenCalledExactlyOnceWith("account", true)
   expect(w.analytics.ticketStarted).toHaveBeenCalledOnce()
   // The page reacting again neither starts the signup again nor reports the step twice.

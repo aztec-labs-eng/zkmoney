@@ -7,6 +7,7 @@ import { passThroughScreener } from "@obsidion/front-core"
 import { ScreeningProvider } from "@obsidion/front-core/react"
 import type { Hex } from "viem"
 import { testScreenings, closeTestSession, pageRoot } from "../../support/page"
+import { TX_AMOUNT_CAP } from "../../../../sdk/test/utils/constants"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const MANIFEST_TOKEN = vi.hoisted(() => "0x00000000000000000000000000000000000000bb" as Hex)
@@ -68,7 +69,7 @@ const FACTS = {
   fee: "0.25",
   token: MANIFEST_TOKEN,
   sweepFeeAtomic: 250_000_000_000_000_000n,
-  txAmountCap: 5166n * 10n ** 18n,
+  txAmountCap: TX_AMOUNT_CAP,
 }
 
 const { openTestSession } = await import("../../support/session")
@@ -195,7 +196,7 @@ describe("DepositScreen limits in the address sheet", () => {
       fee: "0.1",
       token: ROW_USDC,
       sweepFeeAtomic: 100_000n,
-      txAmountCap: 5_166n * 10n ** 6n,
+      txAmountCap: TX_AMOUNT_CAP / 10n ** 12n,
     }
     const sheet = () => depositAddressSheet()!
 
