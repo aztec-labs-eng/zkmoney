@@ -118,6 +118,26 @@ export function investFigures(
   return { figure, usd, priced }
 }
 
+/**
+ * What From and To are worth in dollars. The typed side is priced at once. The other waits: To for
+ * the quote, and From for the fee that a typed To burns on top.
+ */
+export function selectInvestWorth(input: {
+  side: InvestWithdrawSide
+  typed: bigint | undefined
+  /** What {@link selectInvestBurn} answered for `typed`. */
+  burn: bigint | undefined
+  solving: boolean
+  quoted: Pick<InvestWithdrawQuote, "receives"> | undefined
+  usd: ReturnType<typeof investFigures>["usd"]
+}): { fromUsd: string | undefined; toUsd: string | undefined } {
+  const { side, typed, burn, solving, quoted, usd } = input
+  return {
+    fromUsd: solving ? undefined : usd(burn),
+    toUsd: usd(side === "to" ? typed : quoted?.receives),
+  }
+}
+
 /** Where screening stands on the address: `late` once it has waited past its patience. */
 export interface InvestAddressScreening {
   status: "screening" | "compliant" | "blocked" | "error"

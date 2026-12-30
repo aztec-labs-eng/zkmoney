@@ -12,6 +12,7 @@ import {
   selectInvestWithdrawLines,
   selectInvestWithdrawProblem,
   selectInvestWithdrawRequest,
+  selectInvestWorth,
   type InvestAddressScreening,
   type InvestWithdrawQuote,
   type InvestWithdrawState,
@@ -120,6 +121,35 @@ describe("investFigures", () => {
     const { figure, priced } = investFigures("ETH", 18, undefined)
     expect(priced(E18 / 4n)).toBe(figure(E18 / 4n))
     expect(figure(undefined)).toBe(copy.noFigure)
+  })
+})
+
+describe("selectInvestWorth", () => {
+  const usd = (atomic: bigint | undefined) => (atomic === undefined ? undefined : `$${atomic}`)
+
+  it.each<[string, Omit<Parameters<typeof selectInvestWorth>[0], "usd">, (string | undefined)[]]>([
+    [
+      "a typed From alone before its quote",
+      { side: "from", typed: 10n, burn: 10n, solving: false, quoted: undefined },
+      ["$10", undefined],
+    ],
+    [
+      "To as what the quote pays for a typed From",
+      { side: "from", typed: 10n, burn: 10n, solving: false, quoted: { receives: 7n } },
+      ["$10", "$7"],
+    ],
+    [
+      "a typed To alone while its fee is unknown",
+      { side: "to", typed: 10n, burn: 10n, solving: true, quoted: undefined },
+      [undefined, "$10"],
+    ],
+    [
+      "From with the fee on top of a typed To",
+      { side: "to", typed: 10n, burn: 13n, solving: false, quoted: undefined },
+      ["$13", "$10"],
+    ],
+  ])("prices %s", (_name, input, [fromUsd, toUsd]) => {
+    expect(selectInvestWorth({ ...input, usd })).toEqual({ fromUsd, toUsd })
   })
 })
 

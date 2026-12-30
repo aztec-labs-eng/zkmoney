@@ -13,6 +13,7 @@ import {
   selectInvestWithdrawLines,
   selectInvestWithdrawProblem,
   selectInvestWithdrawRequest,
+  selectInvestWorth,
 } from "@obsidion/wallet-features/flows/withdraw/investWithdraw"
 import { openInvestWithdrawFlow } from "@obsidion/wallet-features/flows/withdraw/investWithdrawFlow"
 import {
@@ -197,9 +198,7 @@ export function useInvestWithdraw({
       setMaxed(true)
     },
     atomic,
-    /** What From and To are worth in dollars, each once its amount and the price are known. */
-    fromUsd: solving ? undefined : usd(atomic),
-    toUsd: usd(side === "to" ? typedAtomic : quoted?.receives),
+    ...selectInvestWorth({ side, typed: typedAtomic, burn: atomic, solving, quoted, usd }),
     /** A typed To waits for the quote that names its fee. */
     solving,
     recipient,

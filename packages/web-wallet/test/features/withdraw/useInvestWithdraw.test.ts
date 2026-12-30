@@ -9,7 +9,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { getAddress, parseEther } from "viem"
 import { WalletError } from "@obsidion/core/errors"
 import { passThroughScreener, type InvestLineFigures } from "@obsidion/front-core"
-import { USD_PRICE_DECIMALS } from "@obsidion/front-core/headless"
 import { ScreeningProvider } from "@obsidion/front-core/react"
 import type {
   InvestWithdrawQuote,
@@ -29,7 +28,6 @@ const RECIPIENT = getAddress(`0x${"dd".repeat(20)}`)
 const LINE = {
   asset: { id: "eth", decimals: 18, txAmountCap: parseEther("1") },
   units: parseEther("0.5"),
-  price: { usd: 2_000n * 10n ** BigInt(USD_PRICE_DECIMALS), at: 0 },
 } as unknown as InvestLineFigures
 
 describe("useInvestWithdraw", () => {
@@ -102,18 +100,6 @@ describe("useInvestWithdraw", () => {
 
     expect(w.atomic).toBe(parseEther("0.2") + 1_000n)
     expect(w.quoted?.receives).toBe(parseEther("0.2"))
-  })
-
-  it("prices a typed From at once, and its To once the quote names it", async () => {
-    await act(async () => w.type("0.25"))
-    expect([w.fromUsd, w.toUsd]).toEqual(["$500.00", undefined])
-    await vi.waitFor(() => expect(w.toUsd).toBe("$499.99"), { timeout: 3_000 })
-  })
-
-  it("prices a typed To at once, and its From once the quote names the fee", async () => {
-    await act(async () => w.typeTo("0.2"))
-    expect([w.fromUsd, w.toUsd]).toEqual([undefined, "$400.00"])
-    await vi.waitFor(() => expect(w.fromUsd).toBe("$400.00"), { timeout: 3_000 })
   })
 
   it("burns a To under the fee with the fee its refused quote names on top", async () => {
