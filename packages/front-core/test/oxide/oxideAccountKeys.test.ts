@@ -8,8 +8,9 @@ import {
   deriveBootstrapKey,
   deriveSelfSipaKey,
   deriveStealthKey,
+  deriveMoveSalts,
   deriveSkyEscrowSalts,
-  deriveSwapEscrowRecoverySalt,
+  deriveExecutorRecoverySalt,
   deriveVaultMoveSalts,
   selfSipaResolverKeys,
   type FieldLike,
@@ -79,11 +80,11 @@ describe("oxideAccountKeys — deriveSelfSipaKey", () => {
   })
 })
 
-describe("oxideAccountKeys — deriveSwapEscrowRecoverySalt", () => {
+describe("oxideAccountKeys — deriveExecutorRecoverySalt", () => {
   const NONCE = `0x${"ab".repeat(32)}` as const
 
   it("is the domain-separated field element over the secret and the nonce", () => {
-    const salt = deriveSwapEscrowRecoverySalt(SECRET, NONCE)
+    const salt = deriveExecutorRecoverySalt(SECRET, NONCE)
     expect(salt).toBeInstanceOf(Fr)
     expect(salt.toBigInt()).toBe(
       oxideScalar(SECRET.toString(), `oxide:swap-escrow-recovery-salt:${NONCE}`, Fr.MODULUS),
@@ -93,12 +94,10 @@ describe("oxideAccountKeys — deriveSwapEscrowRecoverySalt", () => {
   it("normalizes the nonce's hex case and rejects anything but 0x-prefixed 32 bytes", () => {
     const upper = `0x${NONCE.slice(2).toUpperCase()}` as const
     expect(
-      deriveSwapEscrowRecoverySalt(SECRET, upper).equals(
-        deriveSwapEscrowRecoverySalt(SECRET, NONCE),
-      ),
+      deriveExecutorRecoverySalt(SECRET, upper).equals(deriveExecutorRecoverySalt(SECRET, NONCE)),
     ).toBe(true)
     for (const bad of ["0x1234", `0x${"ab".repeat(33)}`, "ab".repeat(32)]) {
-      expect(() => deriveSwapEscrowRecoverySalt(SECRET, bad as `0x${string}`)).toThrow(/32-byte/)
+      expect(() => deriveExecutorRecoverySalt(SECRET, bad as `0x${string}`)).toThrow(/32-byte/)
     }
   })
 })
@@ -106,7 +105,7 @@ describe("oxideAccountKeys — deriveSwapEscrowRecoverySalt", () => {
 describe("oxideAccountKeys — deriveSkyEscrowSalts", () => {
   const NONCE = `0x${"ab".repeat(32)}` as const
 
-  it("derives a recipient and a recovery salt, each separated from the other and from the swap's", () => {
+  it("derives a recipient and a recovery salt, each separated from the other and from the executor's", () => {
     const { recipient, recovery } = deriveSkyEscrowSalts(SECRET, NONCE)
     expect(recipient.toBigInt()).toBe(
       oxideScalar(SECRET.toString(), `oxide:sky-escrow-recipient-salt:${NONCE}`, Fr.MODULUS),
@@ -115,7 +114,7 @@ describe("oxideAccountKeys — deriveSkyEscrowSalts", () => {
       oxideScalar(SECRET.toString(), `oxide:sky-escrow-recovery-salt:${NONCE}`, Fr.MODULUS),
     )
     expect(recipient.equals(recovery)).toBe(false)
-    expect(recovery.equals(deriveSwapEscrowRecoverySalt(SECRET, NONCE))).toBe(false)
+    expect(recovery.equals(deriveExecutorRecoverySalt(SECRET, NONCE))).toBe(false)
     expect(() => deriveSkyEscrowSalts(SECRET, "0x1234")).toThrow(
       expect.objectContaining({ code: "invariant" }),
     )
@@ -133,6 +132,14 @@ describe("oxideAccountKeys — a move's salts on each rail", () => {
     expect(recovery.toString()).toBe(
       "0x00ee6adc9998b0ab49a4ac2508354670872c032b154e7fecdd57d6f95886725c",
     )
+  })
+
+  it("derives a move's salts as a Sky escrow's only when it ran through one", () => {
+    const skyEscrow = `0x${"e5".repeat(20)}` as const
+    expect(deriveMoveSalts(SECRET, { nonce: NONCE, skyEscrow })).toEqual(
+      deriveSkyEscrowSalts(SECRET, NONCE),
+    )
+    expect(deriveMoveSalts(SECRET, { nonce: NONCE })).toEqual(deriveVaultMoveSalts(SECRET, NONCE))
   })
 
   it("derives a vault move's salts under their own labels, apart from a Sky move's", () => {

@@ -1,18 +1,15 @@
 /** A withdrawal route's fee and estimate: read off its executor, or simulated for a swap. */
 import { l1PublicClient, type PageChainConfig } from "../page/pageChain"
-import { requireTupleField } from "../registration/registrationFacts"
 import type { QueryState } from "../runtime/query"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { WalletError } from "@obsidion/core/errors"
+import type { OxideEnvTuple, WithdrawalReceiveAsset } from "@obsidion/core/types"
 import {
   stablecoinPayoutDecimals,
   executorPayoutAdapters,
   quoteExecutorSwap,
   quoteSwappedExecutorPayout,
-  quoteStablecoinPayout,
   type RelayerTipEstimate,
-  type SwapEscrowOutput,
-  type WithdrawalExecutor,
 } from "@obsidion/sdk"
 import type { Address } from "viem"
 import {
@@ -21,13 +18,11 @@ import {
   type ExecutorRail,
   type MultiStepExecutorReads,
 } from "./executorRail"
-import { withdrawalExecutor, type ExecutorReads } from "./withdrawalFee"
 
 /** The DAI a route takes off the burn, priced live. */
 export interface WithdrawalFee {
   /**
-   * What the burn's executor keeps from the burn: the plain executor's fee, or the protocol fee a
-   * route on the MultiStepExecutor pays the fee jar.
+   * The protocol fee the burn's route on the MultiStepExecutor pays the fee jar.
    */
   withdrawalFee: bigint
   /** Who receives `withdrawalFee`. Absent when it names nobody. */
@@ -74,7 +69,7 @@ export interface SwapQuote {
 }
 
 export type SwapArgs = {
-  output: SwapEscrowOutput
+  output: WithdrawalReceiveAsset
   /** Absent prices the route alone, on a reference amount. */
   amountAtomic?: bigint
   /** Absent prices against a placeholder recipient. */
@@ -83,10 +78,10 @@ export type SwapArgs = {
   /** DAI the executor swaps to ETH for the recipient. */
   daiForGas?: bigint
 }
-/** The page's reads a route's quote takes: its L1 client's config, and its executor reads. */
+/** The page's reads a route's quote takes: its L1 client's config, and its executor read. */
 export interface RouteQuoteReads {
   config: Pick<PageChainConfig, "l1Chain" | "l1RpcUrl" | "l1ChainId">
-  chain: ExecutorReads & MultiStepExecutorReads
+  chain: MultiStepExecutorReads
 }
 
 /** Priced when there is no amount yet. Gas does not depend on the swap size, so any fillable amount serves. */
@@ -101,7 +96,10 @@ const echoEstimate = (amountAtomic?: bigint): SwapEstimate | undefined =>
     : undefined
 
 /** The executor terms a quote prices: its fee, and who receives it. */
-export type ExecutorTerms = Pick<WithdrawalExecutor, "fee" | "beneficiary">
+export interface ExecutorTerms {
+  fee: bigint
+  beneficiary?: Address
+}
 
 /** The whole fee at `proverTip` of a route that pays the flat relayer tip. */
 export function routeFee(
@@ -119,11 +117,10 @@ export function routeFee(
 }
 
 /**
- * Price the route that pays this withdrawal on `tuple`'s deployment: a stablecoin payout's, on the
- * `MultiStepExecutor` where it has the route's adapters and else on the stablecoin withdrawal
- * executor, or ETH, which refuses a deployment whose executor lacks the swap's adapters. The fee is
- * always answered: an amount the fee leaves nothing of gets its floor back without an estimate, and
- * no amount at all prices the route on a reference amount.
+ * Price the route that pays this withdrawal on `tuple`'s `MultiStepExecutor`: a stablecoin payout's
+ * or ETH's. A deployment whose executor lacks the route's adapters refuses with `config.invalid`.
+ * The fee is always answered: an amount the fee leaves nothing of gets its floor back without an
+ * estimate, and no amount at all prices the route on a reference amount.
  */
 export async function simulateSwapForTuple(
   args: SwapArgs,
@@ -134,9 +131,8 @@ export async function simulateSwapForTuple(
   if (output !== "ETH") {
     const adapters = executorPayoutAdapters(output, (args.daiForGas ?? 0n) > 0n)
     const rail = await executorRail(page.chain, tuple, adapters)
-    return rail
-      ? quotePayoutOnExecutor({ ...args, output }, rail, page)
-      : quoteStablecoinRoute({ ...args, output }, tuple, page)
+    if (!rail) throw new WalletError("config.invalid", `No ${output} payout for this deployment`)
+    return quotePayoutOnExecutor({ ...args, output }, rail, page)
   }
   return quoteEthOnExecutor(args, await requireEthPayoutRail(page.chain, tuple), page)
 }
@@ -224,44 +220,6 @@ async function quoteEthOnExecutor(
       exact === undefined || amountOut === undefined
         ? undefined
         : { amountOut, decimals: DEFAULT_DECIMALS },
-  }
-}
-
-/**
- * A swapped payout through the stablecoin withdrawal executor: the fee is its fee and the fixed tips, as on the direct
- * route, and the estimate is what the executor's swaps pay the recipient now.
- */
-async function quoteStablecoinRoute(
-  args: SwapArgs & { output: "DAI" | "USDC" | "USDT" },
-  tuple: OxideEnvTuple,
-  page: RouteQuoteReads,
-): Promise<SwapQuote> {
-  const proverTip = args.proverTip ?? 0n
-  const executor = await withdrawalExecutor(page.chain, tuple)
-  const fee = routeFee(proverTip, executor)
-  const exact =
-    args.amountAtomic !== undefined && args.amountAtomic > fee.floorAtomic
-      ? args.amountAtomic
-      : undefined
-  if (exact === undefined) return { fee }
-  const daiForGas = args.daiForGas ?? 0n
-  const { amountOut, gasOut } = await quoteStablecoinPayout(l1PublicClient(page.config), {
-    executor: executor.address,
-    token: requireTupleField(tuple, "token") as Address,
-    output: args.output,
-    daiForGas,
-    amount: exact,
-    proverTip,
-    relayerTip: WITHDRAW_RELAYER_TIP,
-    recipient: args.recipient ?? REFERENCE_RECIPIENT,
-  })
-  return {
-    fee,
-    estimate: {
-      amountOut,
-      decimals: stablecoinPayoutDecimals(args.output),
-      ...(daiForGas > 0n ? { gasOut } : {}),
-    },
   }
 }
 

@@ -453,7 +453,7 @@ describe.each(SOURCES)('migration from $id', source => {
       }),
     );
     if (built.recipient === undefined || built.relayerTip === undefined) {
-      throw new Error('The runner did not report the recipient and the tip of a recovery through the plain executor');
+      throw new Error('The runner did not report the recipient and the tip of a recovery through its executor');
     }
     // Both sides must agree on what the source encoded: the destination SIPA, the amount and the tip.
     expect(built.recovery).toBe(scenario.recovery);
@@ -461,7 +461,8 @@ describe.each(SOURCES)('migration from $id', source => {
     expect(BigInt(built.amount)).toBe(scenario.amount);
     expect(BigInt(built.relayerTip)).toBe(scenario.relayerTip);
     expect(getAddress(built.tipRecipient)).toBe(getAddress(operationExecutor));
-    // From protocol 2, the runner also reports the executor that the proofs commit to: the plain withdrawal executor.
+    // From protocol 2, the runner also reports the executor that the proofs commit to. One that lists a plain withdrawal
+    // executor pays through it.
     if ('executor' in built && sourcePortal.plainWithdrawalExecutor) {
       expect(getAddress(built.executor)).toBe(sourcePortal.plainWithdrawalExecutor);
     }
