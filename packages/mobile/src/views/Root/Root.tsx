@@ -1,10 +1,9 @@
 import type {
-  ActivityItem,
   EngineInvestLine,
   EngineProtection,
   PasskeyAssertion,
 } from "@obsidion/mobile-engine/protocol"
-import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AppState, BackHandler, Linking } from "react-native"
 import { Sheet, usePageSlide } from "@obsidion/mobile-ds"
 import { useTick } from "../../hooks/useTick"
@@ -29,15 +28,12 @@ import {
   type Launch,
 } from "../../logic/blocked/blocked"
 import { nativeName, type EngineClient } from "../../logic/engineClient/engineClient"
-import { droppedOutcome, shownOutcome, type Retry } from "../../logic/outcome/outcome"
+import type { Retry } from "../../logic/outcome/outcome"
 import {
   droppedVoiceKey,
   failedKey,
-  listedItem,
   paymentRow,
-  retryOf,
   spendable,
-  toldOnSheet,
   type EnginePayment,
 } from "../../logic/payment/payment"
 import { covers } from "../../logic/pay/sharePay"
@@ -116,6 +112,7 @@ import { WayInSheet } from "../WayInSheet/WayInSheet"
 import { WelcomeScreen } from "../WelcomeScreen/WelcomeScreen"
 import { useAuth } from "./useAuth"
 import { useNavigation, type Over } from "./useNavigation"
+import { useOutcomes } from "./useOutcomes"
 
 interface Props {
   engine: EngineClient
@@ -164,7 +161,6 @@ const ASKED_SHOWN_MS = 4_000
 const PROTECTION_RETRY_MS = 3_000
 const PROTECTION_RETRIES = 4
 
-const NO_KEYS: ReadonlySet<string> = new Set()
 /** No store, for a read that only one page makes. */
 const NO_STORE = { get: () => undefined, subscribe: () => () => {} }
 
@@ -204,6 +200,11 @@ export function Root({
   const [trouble, setTrouble] = useState<BootTrouble>()
   /** Split a bill, which the build offers outside the demo, whose account isn't on a chain. */
   const splits = splitBill && !engine.demo
+  const nav = useNavigation({
+    // A log out that didn't finish says so on the tab it left from until open() shows another.
+    onOpen: () => dropLogOutFailure(),
+    splits,
+  })
   const {
     bar,
     tab,
@@ -253,22 +254,7 @@ export function Root({
     split,
     openSplitForm,
     openSplit,
-  } = useNavigation({
-    // A log out that didn't finish says so on the tab it left from until open() shows another.
-    onOpen: () => dropLogOutFailure(),
-    splits,
-  })
-  /**
-   * The failed payments whose outcome the person left, by `failedKey`: their red tile goes, Paper's
-   * M1.4. A restart rebuilds no payment that ended before it.
-   */
-  const [seen, see] = useReducer(
-    (keys: ReadonlySet<string>, key: string | undefined) =>
-      !key || keys.has(key) ? keys : new Set(keys).add(key),
-    NO_KEYS,
-  )
-  /** The dropped payment whose outcome the person left, by `droppedVoiceKey`, until it goes. */
-  const [leftDrop, setLeftDrop] = useState<string>()
+  } = nav
   /** The account whose add's sheet opened by itself, or was open already, so it opens once. */
   const resumed = useRef<string>(undefined)
   useEffect(() => {
@@ -495,46 +481,26 @@ export function Root({
     investWithdrawing &&
     (account?.invest?.lines.find((line) => line.id === investWithdrawing.line.id) ??
       investWithdrawing.line)
-  /** Claims the paylink again, for a claim that failed while the page still holds its link. */
-  const claimAgain = claiming?.carried
-    ? () => links.show({ ...claiming, carried: undefined })
-    : undefined
+  const {
+    seen,
+    see,
+    leftDrop,
+    claimAgain,
+    openOutcome,
+    sendOutcome,
+    sendRetry,
+    dropped,
+    lostOutcome,
+    droppedSheet,
+    droppedRetry,
+    listedRow,
+    viewLastPayment,
+    opened,
+    openedOutcome,
+    leavingOutcome,
+    toldPayment,
+  } = useOutcomes({ account, payment, sent, claiming, links, nav })
   const l1Wallets = account?.contacts?.l1Wallets
-  const outcomeOf = (opened: ActivityItem | "payment") => {
-    const shown = shownOutcome(
-      opened,
-      payment,
-      account?.activity,
-      account?.savings?.lines,
-      Date.now(),
-      l1Wallets,
-    )
-    // A claim claims again only while the page still holds its paylink.
-    return shown?.retry?.kind !== "claim" || claimAgain
-      ? shown
-      : { outcome: shown.outcome, ...(shown.failure && { failure: shown.failure }) }
-  }
-  // The failed payment's outcome follows the payment, and goes once another payment replaces it.
-  const lastOutcome = outcomeOf("payment")
-  const openOutcome = lastOutcome && (() => openSheet({ kind: "outcome" }))
-  const sendOutcome = pageSheet?.kind === "outcome" ? lastOutcome : undefined
-  const dropped = account?.dropped
-  // A later drop of the same payment gets its tile again.
-  if (!dropped && leftDrop) setLeftDrop(undefined)
-  const lostOutcome = dropped && droppedOutcome(dropped, l1Wallets)
-  // The dropped payment's outcome goes once the app asks for the next payment.
-  const droppedSheet = pageSheet?.kind === "dropped" ? lostOutcome : undefined
-  const listedRow = payment && listedItem(payment, account?.activity)
-  /**
-   * The failed payment a held one waited on: its row's sheet once Activity lists it, else its
-   * outcome, else Wallet.
-   */
-  const viewLastPayment = () => {
-    if (listedRow) return openDetail(listedRow)
-    if (openOutcome) return openOutcome()
-    closePay()
-    open("wallet")
-  }
   /**
    * Requests money from someone: their chat opens over the open page, unless it is open already,
    * with the request sheet over it, and the chat says so once the request reaches them. Someone
@@ -644,25 +610,8 @@ export function Root({
       open("invest")
     } else pay(again)
   }
-  const sendRetry = sendOutcome?.retry
-  const droppedRetry = dropped && retryOf(dropped)
   /** iOS or Android ended the app's background time while the payment ran. */
   const paused = !!state?.busy?.interrupted
-  // The sheet follows its item as the page updates it.
-  const opened =
-    detail && (account?.activity?.items.find(({ id }) => id === detail.item.id) ?? detail.item)
-  const openedOutcome = opened && outcomeOf(opened)
-  // The outcome on screen of the failed payment's own failure, or of the dropped one.
-  const shownFailure = sendOutcome || openedOutcome?.failure ? failedKey(payment) : undefined
-  const shownDrop = droppedSheet ? droppedVoiceKey(dropped) : undefined
-  /** Leaves an outcome by Close or Try again: Wallet's red tile on what it showed goes. */
-  const leavingOutcome =
-    <A extends unknown[]>(act: (...args: A) => void) =>
-    (...args: A) => {
-      see(shownFailure)
-      if (shownDrop) setLeftDrop(shownDrop)
-      act(...args)
-    }
   // Its mark opens whoever the funds moved with or a request went to, or the wallet they left for or
   // came from, unless its page is already open.
   const them = opened && counterpartyOf(opened)
@@ -1005,8 +954,6 @@ export function Root({
   /** A sheet or the scanner is over the page. */
   const covered = !!topSheet || scanning
   const walletOpen = tabOpen("wallet", where, covered)
-  const withdrawAskedAt = investWithdrawing && sent?.step === "asked" ? sent.at : undefined
-  const toldPayment = toldOnSheet(payment, withdrawAskedAt, seen) ? undefined : payment
   /**
    * The payment's notice under `on`'s balance, so it shows on whichever tab the person opens.
    * `PaymentVoice`, beside the tabs, says its result once.

@@ -57,6 +57,8 @@ interface Bill {
   note: string
 }
 
+export type Navigation = ReturnType<typeof useNavigation>
+
 interface Options {
   /** Runs each time `open` shows a page. A contact's or saved wallet's page doesn't run it. */
   onOpen(): void
