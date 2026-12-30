@@ -16,13 +16,17 @@ import {
 } from "@obsidion/front-core/headless"
 import {
   decodePaylinkInline,
+  readPaylinkEscrowNote,
   registerEscrow,
   type ContractService,
   type ObsidionWallet,
+  type PaylinkParams,
 } from "@obsidion/sdk"
 import { rescanToken, type RescanDeps } from "../withdraw/withdrawGateway"
 
 const BACKOFF = { baseMs: 30_000, maxMs: 10 * 60_000 }
+
+type LinkChain = { wallet: ObsidionWallet; contractService: ContractService }
 
 export interface LinkCashOutRescan {
   task: Task
@@ -30,26 +34,43 @@ export interface LinkCashOutRescan {
   want(fragment: string): void
 }
 
+/** What a link's rebuild reads from the chain. */
+export interface LinkCashOutReads {
+  /** The link's escrow and its note's amount, read at the chain head. */
+  escrowNote(chain: LinkChain, params: PaylinkParams): Promise<{ escrow: string; amount: bigint }>
+  scan: typeof rescanToken
+}
+
+async function escrowNote(chain: LinkChain, params: PaylinkParams) {
+  const { amount } = await readPaylinkEscrowNote(chain, params)
+  const { instance } = await registerEscrow(chain, params)
+  return { escrow: instance.address.toString(), amount }
+}
+
 /**
- * The burn of `fragment`'s escrow on Main's token, as records: none for a link claimed to an
- * account or taken back. Throws `scan.incomplete` when an executor's terms did not read.
+ * The cash-out of `fragment`'s link on Main's token, as records: none for a link claimed to an
+ * account, taken back or spent on a signup. Throws `scan.incomplete` when a burn did not read.
  */
 export async function rebuildLinkCashOut(
   deps: RescanDeps,
-  { wallet, contractService }: { wallet: ObsidionWallet; contractService: ContractService },
+  chain: LinkChain,
   fragment: string,
+  reads: LinkCashOutReads = { escrowNote, scan: rescanToken },
 ): Promise<WithdrawalRecord[]> {
   const params = decodePaylinkInline(fragment)
-  const [{ instance }, tuple] = await Promise.all([
-    registerEscrow({ wallet, contractService }, params),
-    deps.deployment(),
-  ])
+  // The note read moves the anchor to the chain head: the burn can be newer than the session's anchor.
+  const [note, tuple] = await Promise.all([reads.escrowNote(chain, params), deps.deployment()])
+  const { wallet, contractService } = chain
   const token = AztecAddress.fromStringUnsafe(tuple.l2Token)
-  let skipped = false
-  const rebuilt = await rescanToken(
-    deps,
+  let unread = false
+  const skip = () => {
+    unread = true
+  }
+  const rebuilt = await reads.scan(
+    // The scan sights a burn it cannot read yet, such as one its node has not indexed.
+    { ...deps, onSighted: skip },
     wallet,
-    instance.address.toString(),
+    note.escrow,
     {
       tokenService: {
         fetchTokenInformation: () => deps.chain.tokenImmutablesOf(tuple.l2Token).read(),
@@ -57,21 +78,18 @@ export async function rebuildLinkCashOut(
       },
       tuple,
       label: "link",
-      paylinkId: paylinkIdentity(params),
+      paylink: { id: paylinkIdentity(params), noteAmount: note.amount },
     },
-    () => (skipped = true),
+    skip,
   )
-  if (skipped) throw new WalletError("scan.incomplete", "link rescan ran without every executor")
+  if (unread) throw new WalletError("scan.incomplete", "link rescan could not read every burn")
   return rebuilt
 }
 
 /** Rebuilds the wanted link's cash-out, once per link. A failed pass retries on the Runtime's backoff. */
 export function linkCashOutRescan(
   needs: { wallet: Service<ObsidionWallet>; contractService: Service<ContractService> },
-  rebuild: (
-    chain: { wallet: ObsidionWallet; contractService: ContractService },
-    fragment: string,
-  ) => Promise<unknown>,
+  rebuild: (chain: LinkChain, fragment: string) => Promise<unknown>,
 ): LinkCashOutRescan {
   const wanted = memoryStore<string | undefined>(undefined)
   const read = new Set<string>()

@@ -46,6 +46,7 @@ import {
 } from "../../utils/paylink/paylinkL1Claim.js"
 import { type ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
 import { readWithdrawalExecutor } from "../../../src/oxide/withdrawal/withdrawalExecutor.js"
+import { readPaylinkEscrowNote } from "../../../src/services/paylink/claim/paylinkVoucher.js"
 import { registerEscrow } from "../../../src/services/paylink/escrow/escrowRegistration.js"
 import { createWithdrawEventSource } from "../../../src/services/withdrawal/withdrawEventSource.js"
 import { PaylinkService, type PaylinkParams } from "../../../src/services/paylink/PaylinkService.js"
@@ -207,20 +208,18 @@ describe("PaylinkDirect: claim_to_l1", () => {
 
   it("gives the burn's recovery data to a wallet that holds only the link", async () => {
     const params = await createDirectPaylink(await openWindow())
-    const { txHash } = await claimToL1(params, L1_RECIPIENT)
-
-    // Neither the link's creator nor its claimer: a fresh PXE with no account.
+    // Neither the link's creator nor its claimer: a fresh PXE with no account, anchored before the burn.
     const holder = await additionalWallet(
       { node, contractService },
       `pxe-link-holder-${Date.now()}`,
     )
     await holder.ensureTokenImmutablesStored(contractService, token)
-    const [w] = await readEscrowL1Claim(sandbox, txHash, params, holder)
-    expect(w!.recipient.equals(L1_RECIPIENT)).toBe(true)
-    expect(w!.amount).toBe(AMOUNT)
-    expect(w!.signedByEnclave).toBe(true)
+    await holder.advance()
+    const { txHash } = await claimToL1(params, L1_RECIPIENT)
 
-    // The wallet's rescan, with the escrow as the owner, finds the burn and its release's request.
+    // The wallet's rescan. The note outlives the claim, and its read moves the anchor to the burn.
+    const note = await readPaylinkEscrowNote({ wallet: holder, contractService }, params)
+    // Then the scan, with the escrow as the owner, finds the burn and its release's request.
     const { instance } = await registerEscrow({ wallet: holder, contractService }, params)
     const source = createWithdrawEventSource({
       wallet: holder,
@@ -230,11 +229,21 @@ describe("PaylinkDirect: claim_to_l1", () => {
         readWithdrawalExecutor(sandbox.oxideStack.publicClient, address, "plain"),
     })
     const burns = await source.listWithdrawals(1, (await source.headBlock()) + 1)
+    // A cash-out burns the whole note, which tells it from a signup's slice.
     expect(burns).toMatchObject([
-      { txHash: txHash.toString(), l1Recipient: getAddress(L1_RECIPIENT.toString()) },
+      {
+        txHash: txHash.toString(),
+        l1Recipient: getAddress(L1_RECIPIENT.toString()),
+        amount: note.amount,
+      },
     ])
     const request = decodeFinalizationData(Buffer.from(hexToBytes(burns[0]!.finalizationRequest)))
     expect(request.executor.toString().toLowerCase()).toBe(burns[0]!.executor.toLowerCase())
+
+    const [w] = await readEscrowL1Claim(sandbox, txHash, params, holder)
+    expect(w!.recipient.equals(L1_RECIPIENT)).toBe(true)
+    expect(w!.amount).toBe(AMOUNT)
+    expect(w!.signedByEnclave).toBe(true)
   }, 300_000)
 
   it("carries a caller-chosen prover tip out of the L1 payout", async () => {

@@ -473,7 +473,7 @@ describe("rebuildWithdrawals", () => {
     const txHash = `0x${"68".repeat(32)}` as Hash
     const finalizationRequest = `0x${"f1".repeat(40)}` as Hex
     const burn = { ...EVENTS[0]!, txHash, finalizationRequest, ...executorRoutes[1]!.event }
-    const rebuilt = async (paylinkId?: string) => {
+    const rebuilt = async (paylink?: { id: string; noteAmount: bigint }) => {
       const store = await newStore()
       await rebuildWithdrawals({
         now: () => Date.now(),
@@ -483,17 +483,19 @@ describe("rebuildWithdrawals", () => {
         tokenSymbol: "DAI",
         tokenDecimals: 18,
         deployment: DEPLOYMENT,
-        paylinkId,
+        paylink,
       })
-      return (await store.byHash(txHash))!
+      return store.byHash(txHash)
     }
 
-    const link = await rebuilt("link-1")
+    const link = (await rebuilt({ id: "link-1", noteAmount: burn.amount }))!
     expect(link).toMatchObject({ source: "paylink", paylinkId: "link-1", finalizationRequest })
     expect(canBuildRelease(link)).toBe(true)
     expect(executorRecoveryNonce(link)).toBe(NONCE)
+    // A signup the link paid burns part of its note, and is no cash-out.
+    expect(await rebuilt({ id: "link-1", noteAmount: burn.amount + 1n })).toBeUndefined()
     // An account's own burn names no link and keeps no request.
-    const own = await rebuilt()
+    const own = (await rebuilt())!
     expect(own.source).toBeUndefined()
     expect(own.finalizationRequest).toBeUndefined()
   })

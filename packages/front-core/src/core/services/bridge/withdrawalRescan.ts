@@ -40,8 +40,11 @@ export interface WithdrawalRescanDeps {
   fromBlock?: number
   /** The burns to rebuild; every one when absent. */
   keep?: (event: ScannedWithdrawEvent) => boolean
-  /** The link whose escrow made the burns: each record is its cash-out, and keeps its release's request. */
-  paylinkId?: string
+  /**
+   * The link whose escrow made the burns, with its note's amount. Its cash-out burns the whole note
+   * and keeps its release's request. A signup the link paid burns part of the note, and is no cash-out.
+   */
+  paylink?: { id: string; noteAmount: bigint }
   /** The page's wall time, ms epoch: it stands in for a burn whose block time cannot be read. */
   now: () => number
   /** The name a bridge-out's destination chain shows under; its chain id where the profile has none. */
@@ -74,8 +77,10 @@ export async function rebuildWithdrawals(deps: WithdrawalRescanDeps): Promise<Wi
       : undefined
   })
   const held = await Promise.all(events.map((event) => deps.store.byHash(event.txHash)))
+  const cashOut = (event: ScannedWithdrawEvent) =>
+    !deps.paylink || event.amount === deps.paylink.noteAmount
   const missing = events
-    .filter((event, i) => !held[i] && (deps.keep?.(event) ?? true))
+    .filter((event, i) => !held[i] && cashOut(event) && (deps.keep?.(event) ?? true))
     .sort((a, b) => a.blockNumber - b.blockNumber)
   // Rebuilt rows join an in-progress chain catch-up so they land behind the activity skeleton.
   const end = missing.length && syncCatchUp.status.get() ? syncCatchUp.begin() : undefined
@@ -137,10 +142,10 @@ function rebuiltRecord(
       : {}),
     rebuilt: true,
     ...(startTimeEstimated ? { startTimeEstimated: true } : {}),
-    ...(deps.paylinkId
+    ...(deps.paylink
       ? {
           source: "paylink",
-          paylinkId: deps.paylinkId,
+          paylinkId: deps.paylink.id,
           finalizationRequest: event.finalizationRequest,
         }
       : {}),

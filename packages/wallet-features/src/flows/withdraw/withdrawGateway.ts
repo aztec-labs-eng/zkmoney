@@ -193,8 +193,8 @@ export interface RescanToken {
   label?: string
   /** The scan may not read every executor: the pass runs, then fails, so a later call scans again. */
   partial?: boolean
-  /** The link whose escrow is the owner: the rebuilt records are its cash-out. */
-  paylinkId?: string
+  /** The link whose escrow is the owner: its burn of the whole note is rebuilt as its cash-out. */
+  paylink?: WithdrawalRescanDeps["paylink"]
 }
 
 /** What a session's rescans read and write beside the wallet and account each call names. */
@@ -308,7 +308,7 @@ export async function rescanToken(
     tokenService,
     tuple,
     label,
-    paylinkId,
+    paylink,
     readExecutor = (address) => deps.readExecutor(address, "plain").read(),
   }: RescanToken,
   forget: () => void,
@@ -348,7 +348,7 @@ export async function rescanToken(
     tokenDecimals: token.decimals,
     networkId: wallet.networkId,
     deployment: { portal: wiring.portal, l2Token: wiring.l2Token },
-    paylinkId,
+    paylink,
     report: ({ tokenSymbol, events, unknown, created, savingsMoves }) =>
       console.info(
         `[withdrawGateway] rescan ${
