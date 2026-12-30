@@ -143,8 +143,8 @@ export interface PageDeps {
   sign?: NativeSign
   /** The phone key, which signs in place of the passkey when the account lists it. */
   phoneKey?: PhoneKeyHost
-  /** Hears the account's signer, which moves the payment's stage. */
-  payment: Pick<PaymentStage, "hear" | "holdsTasks">
+  /** Hears the account's signer, which moves the payment's stage, and what the node took. */
+  payment: Pick<PaymentStage, "hear" | "holdsTasks" | "taken">
   /** Where the page's events and the reports a flow sends go. */
   usage: Usage
   /** The page's own origin, whose scripts' frames a report keeps. */
