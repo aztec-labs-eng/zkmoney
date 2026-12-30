@@ -97,9 +97,10 @@ describe("a Savings move's own release", () => {
   })
 })
 
-it("sends a move's recovery, whose call names the user's account to the executor", async () => {
-  for (const viaHelperPage of [true, false]) {
-    const { account } = await movesPorts(sessionOf(viaHelperPage).session).ready()
-    await expect(account.recovery.send({ to: PORTAL, data: ACCOUNT }, CONNECTED)).resolves.toBe(TX)
-  }
+it.each([
+  ["the helper page", true],
+  ["the connected wallet", false],
+])("sends a move's recovery, which names the user's account, over %s", async (_, viaHelperPage) => {
+  const { account } = await movesPorts(sessionOf(viaHelperPage).session).ready()
+  await expect(account.recovery.send({ to: PORTAL, data: ACCOUNT }, CONNECTED)).resolves.toBe(TX)
 })

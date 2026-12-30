@@ -88,7 +88,6 @@ const amountLine = (burn: Pick<WithdrawalRecord, "amount" | "tokenSymbol">): [st
  * Where the transaction is signed. Neither exit asks who is paid by the submitter: the swap pays
  * the recipient the escrow committed to and tips whoever submits, and the recovery pays the signed
  * `target` — so the desktop launcher's helper page is handed the paid address purely to show it.
- * `publishes`: who the call names, which a recovery's is its signer.
  */
 async function swapExitChannel(
   record: WithdrawalRecord,
@@ -416,8 +415,7 @@ export type MoveSendWatch = Pick<SwapExitOptions, "from" | "onHelperOpened" | "o
 
 /**
  * The channel a move's L1 call goes out on; the desktop helper page shows `paid`, under the
- * amount of `watch.burn`. It reports to `watch` as a swap exit's channel does. `publishes`: who the
- * call names, which a recovery's is its signer.
+ * amount of `watch.burn`. It reports to `watch` as a swap exit's channel does.
  */
 export async function l1ExitChannel(
   session: { page: ExitPage },

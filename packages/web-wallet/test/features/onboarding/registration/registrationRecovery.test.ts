@@ -2,12 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { assignReads } from "../../../support/fakeReads"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex } from "viem"
-import {
-  hideOwnAccount,
-  type PendingRegistrationRecord,
-  type SipaDeposit,
-  type SipaRecoveryDeps,
-} from "@obsidion/front-core"
+import type { PendingRegistrationRecord, SipaDeposit, SipaRecoveryDeps } from "@obsidion/front-core"
+import { exitsHiding, sendOver } from "../../../support/hiddenAccount"
 import { closeTestSession } from "../../../support/page"
 
 const h = vi.hoisted(() => ({
@@ -146,13 +142,7 @@ describe("registration recovery derivation", () => {
       getCode: async () => "0x01",
       getBalance: async () => 0n,
     } as never)
-    const { l1 } = session.page.platform
-    const channel = { sendTransaction: async () => nameHash, waitForReceipt: async () => true }
-    const exits = hideOwnAccount(
-      { ...l1, helperPageChannel: ({ destination }) => ({ ...channel, target: destination }) },
-      async () => owner,
-    )
-    vi.spyOn(l1, "helperPageChannel").mockImplementation(exits.helperPageChannel)
+    sendOver(session.page.platform.l1, exitsHiding(owner, nameHash, true))
     h.run.mockImplementation((deps) => deps.sendTransaction(sipa, owner))
     const origin = {
       ...sipaArgs,

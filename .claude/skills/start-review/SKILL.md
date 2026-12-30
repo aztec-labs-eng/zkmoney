@@ -215,8 +215,9 @@ tells the world, or a server, about a user. Read
 <repo_root>/internal-docs/conventions/privacy.md in full.
 
 The repository is checked out at <repo_root>; paths in the diff are relative
-to it. First list every value the diff puts in a transaction, its calldata, an
-event, contract storage, a contract address or a request to a server. Include
+to it.
+
+First list every value the diff puts in a transaction, its calldata, an event, contract storage, a contract address or a request to a server. Include
 a value the diff only passes along, and one that has no effect, such as the
 recipient of a zero tip. Then trace each one in the code, both ways: back to
 where it comes from, and on to where it is published. A field's name proves

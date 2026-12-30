@@ -399,12 +399,12 @@ async function settleSweep(
 }
 
 /** Same channel split as the plain self-sweep: the connected wallet, or the helper page. */
-async function registrationSweepChannel(
+export async function registrationSweepChannel(
   l1: L1Exits,
   chainId: number,
   record: PendingRegistrationRecord,
   publicClient: PublicClient,
-  opts: ManualRegistrationSweepOptions,
+  opts: Omit<ManualRegistrationSweepOptions, "rules" | "keys">,
 ): Promise<L1ExitChannel> {
   // A registration names the account it gives the tag to.
   const publishes = [record.account as Address]

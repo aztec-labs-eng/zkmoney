@@ -18,6 +18,8 @@ An L1 transaction names the user's own account only when it:
 - pays a withdrawal that the user sends to that account
 - recovers funds, which the account signs for
 
+One more case exists: a bridge-out that v0.1.36 burned with the account as its Across depositor. The burn already published the account on L2 and fixed the release's payload, so the user may still release it. The exception ends when no such burn waits for its release.
+
 Anywhere else, use a value that names nobody. A commitment salted per use hides a recovery account. A single-use escrow takes a refund. The fee jar takes a tip whose recipient is not known yet.
 
 Two checks enforce this invariant. `buildMultiStepWithdrawal` refuses a payload that holds the recovery account in the clear, unless it is the recipient. The page's `platform.l1` refuses to send a transaction that names the user's account, unless the channel lists it in `publishes`. Adding an address to `publishes` is a privacy decision, so say in the PR why it is public.

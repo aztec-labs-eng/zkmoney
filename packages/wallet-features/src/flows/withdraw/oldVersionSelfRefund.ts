@@ -102,7 +102,7 @@ export interface SelfRefundPage extends OldVersionPage {
  * An injected wallet submits and is tipped. The desktop helper page picks its account only after the
  * calldata is built, so there the tip goes to the withdrawal's own recipient.
  */
-async function refundChannel(
+export async function refundChannel(
   page: SelfRefundPage,
   record: OldVersionWithdrawal,
   refund: OldVersionRefund,

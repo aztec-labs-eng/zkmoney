@@ -7,6 +7,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore, closeTestSession } from "../../support/page"
+import { sendOver } from "../../support/hiddenAccount"
 import { openTestSession } from "../../support/session"
 import { finalizationRequestOf } from "../../support/finalizationRequest"
 import { ExecutionRevertedError, pad, toHex, type Address, type Hex } from "viem"
@@ -145,23 +146,14 @@ const RAILS = {
   oxideAccountPasskey: h.oxideAccountPasskey,
 }
 
-/**
- * Sends `page`'s L1 exits over the suite's channels, which hide ACCOUNT as the page's do, and signs
- * a visitor's over its wallet.
- */
+/** Sends `page`'s L1 exits over the suite's channels, and signs a visitor's over its wallet. */
 function fakeL1(page: Session["page"]) {
-  const exits = hideOwnAccount(
-    {
-      viaHelperPage: () => h.bridgeActive.current,
-      walletChannel: h.injectedWalletChannel,
-      helperPageChannel: h.desktopBridgeChannel,
-      helperPageTransfer: async () => HASH,
-    },
-    async () => ACCOUNT,
-  )
-  vi.spyOn(page.platform.l1, "viaHelperPage").mockImplementation(exits.viaHelperPage)
-  vi.spyOn(page.platform.l1, "walletChannel").mockImplementation(exits.walletChannel)
-  vi.spyOn(page.platform.l1, "helperPageChannel").mockImplementation(exits.helperPageChannel)
+  const { l1 } = page.platform
+  const viaHelperPage = () => h.bridgeActive.current
+  const [walletChannel, helperPageChannel] = [h.injectedWalletChannel, h.desktopBridgeChannel]
+  const exits = { ...l1, viaHelperPage, walletChannel, helperPageChannel }
+  const hiding = hideOwnAccount(exits, async () => ACCOUNT)
+  sendOver(l1, hiding)
   vi.spyOn(page.platform.l1Wallet, "clients").mockImplementation(
     async () =>
       ({
