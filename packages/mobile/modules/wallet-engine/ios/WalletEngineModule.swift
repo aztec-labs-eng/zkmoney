@@ -273,6 +273,22 @@ public final class WalletEngineModule: Module {
       ActivityAuthorizationInfo().areActivitiesEnabled
     }
 
+    #if DEBUG
+    /// MOB-283 spike: proves the steps in the app's Documents/spike/<name> with the app's own prover,
+    /// and gives the seconds it took.
+    AsyncFunction("spikeProve") { (name: String) async throws -> Double in
+      #if canImport(ZkmProverV6)
+      let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+      let steps = try Data(contentsOf: folder.appendingPathComponent("spike/\(name)"))
+      let started = Date()
+      _ = try await ChonkProver.prove(steps)
+      return Date().timeIntervalSince(started)
+      #else
+      throw Exception(name: "SpikeNoProver", description: "The app was built without its prover.")
+      #endif
+    }
+    #endif
+
     /// Opens the app's page in iOS Settings, where only the person turns Live Activities on or off.
     Function("changeShowingWork") {
       guard let settings = URL(string: UIApplication.openSettingsURLString) else { return }

@@ -56,6 +56,7 @@ internal class PasskeyPrompt(private val activity: Activity) {
    * `NoScreenLockException` on a phone with no screen lock.
    */
   suspend fun ask(request: PasskeyRequest, credential: ByteArray?, onSecurityKey: Boolean): Asked? {
+    if (SpikePasskey.on) return SpikePasskey.ask(activity, request)
     requireScreenLock()
     val options = options(request, challenge()).put("extensions", JSONObject().put("prf", prf(request)))
     if (credential != null) allowOnly(options, credential, onSecurityKey)
@@ -81,6 +82,7 @@ internal class PasskeyPrompt(private val activity: Activity) {
     request: PasskeyRequest,
     backup: PasskeyBackup? = null,
   ): Asked? {
+    if (SpikePasskey.on) return SpikePasskey.create(activity, userHandle, request)
     requireScreenLock()
     val hints = when {
       backup == null -> JSONArray().put("client-device").put("security-key")
@@ -147,6 +149,7 @@ internal class PasskeyPrompt(private val activity: Activity) {
     request: PasskeyRequest,
     onSecurityKey: Boolean,
   ): String? {
+    if (SpikePasskey.on) return SpikePasskey.sign(activity, hash, request)
     val options = options(request, hash)
     allowOnly(options, credential, onSecurityKey)
     val passkey = perform(options) ?: return null

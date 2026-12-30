@@ -227,6 +227,8 @@ const config: ExpoConfig = {
         recordAudioAndroid: false,
       },
     ],
+    // After expo-camera, whose words for the camera it keeps.
+    "@zkpassport/react-native",
     "./plugins/withLaunchScreen",
     ["./plugins/withAndroidRelease", { uploadCertificate }],
     "./plugins/withAndroidLargeScreens",

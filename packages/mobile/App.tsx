@@ -40,6 +40,7 @@ import LiveActivityWidget from "./src/views/LiveActivityWidget/LiveActivityWidge
 import { BlockedScreen } from "./src/views/BlockedScreen/BlockedScreen"
 import { CrashBoundary } from "./src/views/CrashBoundary/CrashBoundary"
 import { Root } from "./src/views/Root/Root"
+import { SpikeCheck } from "./src/views/SpikeCheck/SpikeCheck"
 
 // The features this build turns on, which `app.config.ts` sets for its variant. Nothing turns one on
 // at run time.
@@ -143,6 +144,8 @@ function show({ theme }: AppearanceChoice) {
 }
 const appearance = createAppearance(WalletEngine, show)
 const app = WalletEngine.appVersion()
+// MOB-283 spike, never merged: the staging build's button that runs ZKPassport's SDK.
+const spike = Constants.expoConfig?.ios?.bundleIdentifier === "money.zk.mobile.staging"
 
 // The oldest build zkmoney-api lets run, asked at launch without holding the first screen, and again
 // on each return to the foreground (src/logic/appUpdate/appUpdate.ts). Anything short of a clear
@@ -230,6 +233,7 @@ function App() {
           }}
         />
       )}
+      {spike && <SpikeCheck engine={engine} />}
       <StatusBar style="auto" />
     </SafeAreaProvider>
   )

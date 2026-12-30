@@ -64,6 +64,9 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
   func ask(
     _ request: PasskeyRequest, allowing credential: Data?, onSecurityKey: Bool, unseen: Bool
   ) async throws -> Asked? {
+    #if targetEnvironment(simulator)
+    return try SpikePasskey.ask(request).map { ($0.answer, $0.credential, false) }
+    #else
     try Self.requirePasscode()
     let answered = try await performNeedingPasscode {
       if let credential {
@@ -82,6 +85,7 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
       return [assertion, key]
     }
     return try Self.asserted(answered)
+    #endif
   }
 
   /// A new passkey for `userName`, as the page's `PasskeyRegistration`, or nil when the user
@@ -92,6 +96,10 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
   func create(
     userName: String, userHandle: Data, for request: PasskeyRequest, backup: PasskeyBackup? = nil
   ) async throws -> Asked? {
+    #if targetEnvironment(simulator)
+    let spike = try SpikePasskey.create(userHandle: userHandle, for: request)
+    return (spike.answer, spike.credential, false)
+    #else
     try Self.requirePasscode()
     let made = try await performNeedingPasscode {
       if let backup, backup.onSecurityKey {
@@ -136,6 +144,7 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
     default:
       throw Self.notAPasskey
     }
+    #endif
   }
 
   /// The PRF of `credential`, a passkey just created whose creation gave none, on this phone or on
@@ -159,6 +168,9 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
   func sign(
     _ hash: Data, with credential: Data, onSecurityKey: Bool, for request: PasskeyRequest
   ) async throws -> String? {
+    #if targetEnvironment(simulator)
+    return try SpikePasskey.sign(hash, for: request)
+    #else
     let answered = try await perform {
       [Self.only(credential, onSecurityKey: onSecurityKey, for: request, over: hash, prf: false)]
     }
@@ -167,6 +179,7 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
       throw Self.notAPasskey
     }
     return try Self.text(Self.signature(of: passkey))
+    #endif
   }
 
   /// Refuses before any sheet comes up on a phone with no passcode, where iOS would ask the person

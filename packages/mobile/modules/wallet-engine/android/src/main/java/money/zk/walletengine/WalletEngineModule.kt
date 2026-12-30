@@ -187,6 +187,19 @@ class WalletEngineModule : Module() {
       PhoneKey.available(context)
     }
 
+    /**
+     * MOB-283 spike: proves the steps in the app's files/spike/<name> with the app's own prover, and
+     * gives the seconds it took.
+     */
+    AsyncFunction("spikeProve") Coroutine { name: String ->
+      withContext(Dispatchers.IO) {
+        val steps = java.io.File(context.filesDir, "spike/$name").readBytes()
+        val started = android.os.SystemClock.elapsedRealtime()
+        ChonkProver.prove(context, null, steps)
+        (android.os.SystemClock.elapsedRealtime() - started) / 1000.0
+      }
+    }
+
     /** The bundled page's passkey domain, null when it names none. */
     Function("passkeyDomain") {
       PasskeyRequest.bundled(context)?.rpId

@@ -200,6 +200,8 @@ declare class WalletEngineModule extends NativeModule<Events> {
    * the app ask; otherwise, and always on iOS, it opens the app's page in the phone's settings.
    */
   changeShowingWork?(): void
+  /** MOB-283 spike: proves the steps in the app's spike/<name> natively, and gives the seconds. */
+  spikeProve?(name: string): Promise<number>
 }
 
 export default requireNativeModule<WalletEngineModule>("WalletEngine")
