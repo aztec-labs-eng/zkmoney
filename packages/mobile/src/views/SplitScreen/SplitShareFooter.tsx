@@ -4,6 +4,7 @@ import { Button, QrCard, space } from "@obsidion/mobile-ds"
 import copy from "@obsidion/wallet-features/splits/SplitScreen/SplitScreen.copy"
 import { codeWords } from "@obsidion/wallet-features/splits/shareWords"
 import { useCopy } from "../../hooks/useCopy"
+import { shareContent } from "../../logic/links/shareContent"
 import { CodeAction, FullScreenCode } from "../FullScreenCode/FullScreenCode"
 
 interface Props {
@@ -19,11 +20,7 @@ export function SplitShareFooter({ page, onCancel }: Props) {
   const onShare = async () => {
     if (!url) return
     try {
-      const title = page.note || copy.shareTitle
-      // Android drops `url`, so there the link goes in the message.
-      await Share.share(
-        Platform.OS === "ios" ? { message: title, url } : { message: `${title}\n${url}` },
-      )
+      await Share.share(shareContent(page.note || copy.shareTitle, url, Platform.OS))
     } catch {
       // The sheet could not open: Copy link and the code are still there.
     }
