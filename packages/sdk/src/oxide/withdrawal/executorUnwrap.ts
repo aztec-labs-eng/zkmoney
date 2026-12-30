@@ -80,6 +80,7 @@ export function buildExecutorUnwrap(
     relayerTip: args.relayerTip,
     feePoolCut: { amount: args.fee, beneficiary: EthAddress.fromString(deployment.feeJar) },
     compiledRoute: compileExecutorUnwrap(deployment, args.recipient),
+    recipient: EthAddress.fromString(args.recipient),
     recoveryAccount: EthAddress.fromString(args.recovery.account),
     recoverySalt: args.recovery.salt,
     recoveryMemo: encodeWithdrawalMemo({ executorUnwrap: { nonce: args.nonce } }),

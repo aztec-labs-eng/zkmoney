@@ -22,7 +22,6 @@ import { tokenAtomicFloor, usdAtomicFloor, usdBalance } from "../../parts/format
 import { useScreenedAddress } from "../../parts/screening"
 import { isWalletRejection } from "../../../session/l1Wallet"
 import { useL1Wallet } from "../../../session/useL1Wallet"
-import { desktopBridgeChannel, injectedWalletChannel } from "../../../session/l1ExitChannels"
 import {
   noteOldVersionWithdrawn,
   openOldVersionExit,
@@ -280,23 +279,18 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
           summary: withdrawingCopy.summary(usdBalance(formatUnits(total, DEFAULT_DECIMALS))),
         },
         async () => {
+          const { l1: exits } = session.page.platform
           const channel = bridgeMode
-            ? desktopBridgeChannel({
+            ? exits.helperPageChannel({
                 destination: to,
+                publishes: [to],
                 from: to,
                 chainId: config.l1ChainId,
                 publicClient: l1PublicClient(config),
                 display: { title: "Withdraw from zk.money", lines: [["To", to]] },
                 onStage: setStage,
-                pace,
-                clock: session.page,
               })
-            : await injectedWalletChannel(config, {
-                wagmi: l1.wagmi,
-                from: to,
-                onStage: setStage,
-                pace,
-              })
+            : await exits.walletChannel({ from: to, onStage: setStage, publishes: [to] })
           // Main first, then Savings, which pays out its own token.
           const order = [
             ...opened.current.filter((s) => !s.savings),

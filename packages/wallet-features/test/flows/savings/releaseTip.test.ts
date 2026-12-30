@@ -1,8 +1,8 @@
 // @vitest-environment node
-/** Who a Savings move's own release tips, which L1 shows to everyone. */
+/** What a Savings move's own L1 transactions show everyone. */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { pinnedHoldings, pinnedOxideDeployment } from "@obsidion/core/oxide"
-import { memoryStore, service } from "@obsidion/front-core/headless"
+import { hideOwnAccount, memoryStore, service } from "@obsidion/front-core/headless"
 import type { Address, Hex } from "viem"
 import { mainnet } from "viem/chains"
 import { describe, expect, it } from "vitest"
@@ -30,14 +30,18 @@ function sessionOf(viaHelperPage: boolean) {
     },
     waitForReceipt: async () => true,
   })
-  const l1 = {
-    viaHelperPage: () => viaHelperPage,
-    walletChannel: async () => channel(CONNECTED),
-    helperPageChannel: (params: { destination: Address; display: unknown }) => {
-      handed.push(params.destination, params.display)
-      return channel(params.destination)
+  const l1 = hideOwnAccount(
+    {
+      viaHelperPage: () => viaHelperPage,
+      walletChannel: async () => channel(CONNECTED),
+      helperPageChannel: (params) => {
+        handed.push(params.destination, params.display)
+        return channel(params.destination)
+      },
+      helperPageTransfer: async () => TX,
     },
-  }
+    async () => ACCOUNT,
+  )
   const secret = new Fr(7n)
   const session = {
     wallet: ready({}),
@@ -91,4 +95,12 @@ describe("a Savings move's own release", () => {
   it("tips the connected wallet in a browser", async () => {
     expect(await releaseTip(sessionOf(false).session)).toBe(CONNECTED)
   })
+})
+
+it.each([
+  ["the helper page", true],
+  ["the connected wallet", false],
+])("sends a move's recovery, which names the user's account, over %s", async (_, viaHelperPage) => {
+  const { account } = await movesPorts(sessionOf(viaHelperPage).session).ready()
+  await expect(account.recovery.send({ to: PORTAL, data: ACCOUNT }, CONNECTED)).resolves.toBe(TX)
 })

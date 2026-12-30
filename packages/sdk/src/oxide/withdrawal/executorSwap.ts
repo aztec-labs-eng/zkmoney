@@ -97,6 +97,7 @@ export function buildExecutorSwap(
     relayerTip: args.relayerTip,
     feePoolCut: { amount: args.fee, beneficiary: EthAddress.fromString(deployment.feeJar) },
     compiledRoute: route,
+    recipient: EthAddress.fromString(args.recipient),
     recoveryAccount: EthAddress.fromString(args.recovery.account),
     recoverySalt: args.recovery.salt,
     recoveryMemo: encodeWithdrawalMemo({ executorSwap: { nonce: args.nonce } }),

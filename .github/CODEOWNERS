@@ -5,6 +5,7 @@
 
 /.design-sync/ @michaelelliot
 /internal-docs/ @madztheo @Cheetah0x
+/internal-docs/conventions/privacy.md @benesjan
 
 /packages/auth-web/ @madztheo
 
@@ -31,6 +32,7 @@
 /packages/docs/content/ @Cheetah0x @benesjan @brunny-eth
 /packages/e2e-harness/ @randyquaye
 /packages/front-core/ @Cheetah0x
+/packages/front-core/src/engine/page/accountPrivacy.ts @benesjan
 /packages/metrics-policy/ @madztheo @randyquaye
 /packages/passkey-web/ @madztheo
 /packages/sdk/

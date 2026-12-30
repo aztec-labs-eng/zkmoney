@@ -93,13 +93,15 @@ async function swapExitChannel(
   record: WithdrawalRecord,
   paid: { label: string; address: Address },
   title: string,
+  publishes: readonly Address[],
   opts: SwapExitOptions,
 ): Promise<L1ExitChannel> {
   const { config, chain, platform } = opts.session.page
   if (!platform.l1.viaHelperPage())
-    return await platform.l1.walletChannel({ from: opts.from, onStage: opts.onStage })
+    return await platform.l1.walletChannel({ from: opts.from, onStage: opts.onStage, publishes })
   return platform.l1.helperPageChannel({
     destination: paid.address,
+    publishes,
     chainId: config.l1ChainId,
     publicClient: chain.l1Client(),
     display: {
@@ -135,6 +137,7 @@ export async function executeSwapWithdrawal(
     record,
     { label: "Recipient", address: record.recipient },
     "Run your zk.money swap",
+    [record.recipient],
     opts,
   )
   return await rails.runSwapEscrowExecute({
@@ -172,6 +175,7 @@ export async function recoverSwapWithdrawal(
     record,
     { label: "Recovered to", address: target },
     "Recover your zk.money withdrawal",
+    [account],
     opts,
   )
   return await rails.runSwapEscrowRecovery({
@@ -252,6 +256,7 @@ async function recoverRelease(
     record,
     { label: "Recovered to", address: target },
     "Recover your zk.money withdrawal",
+    [account],
     opts,
   )
   return await run({
@@ -417,12 +422,15 @@ export async function l1ExitChannel(
   title: string,
   paid: { label: string; address: Address },
   watch: MoveSendWatch = {},
+  publishes?: readonly Address[],
 ): Promise<L1ExitChannel> {
   const { config, chain, platform } = session.page
   const { from, onHelperOpened, onStage, burn } = watch
-  if (!platform.l1.viaHelperPage()) return await platform.l1.walletChannel({ from, onStage })
+  if (!platform.l1.viaHelperPage())
+    return await platform.l1.walletChannel({ from, onStage, publishes })
   return platform.l1.helperPageChannel({
     destination: paid.address,
+    publishes,
     chainId: config.l1ChainId,
     publicClient: chain.l1Client(),
     display: { title, lines: [...(burn ? [amountLine(burn)] : []), [paid.label, paid.address]] },

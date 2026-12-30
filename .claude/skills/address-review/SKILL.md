@@ -50,7 +50,7 @@ Each **thread**:
 | `stage` | `todo`, `claude`, `later` or `closed` |
 | `request` | on a `claude` thread: `apply-close` or `apply` when the user asked for the thread's change to be made; absent when they only replied |
 | `applied` | whether Claude changed code the last time it handled the thread |
-| `passes` | on a thread posted from review findings: the review passes that raised it (`learnings`, `team`, `guidelines`, `claude`, `codex`) |
+| `passes` | on a thread posted from review findings: the review passes that raised it (`learnings`, `team`, `guidelines`, `scope`, `privacy`, `claude`, `codex`) |
 | `comments` | array of `{ id, body, author, timestamp }`; `comments[0].body` is the review note, later entries are replies |
 
 ## Stacks
@@ -195,7 +195,7 @@ with the worktrees above it that need the restack.
    `~/.claude/local-review/my-learnings.md` or `~/.claude/skills/learn/SKILL.md`
    does not exist.
    - Skip threads you pushed back on, and **never** distill
-     `team`/`guidelines`/`claude`/`codex`/`learnings` comments — the file must stay *your*
+     `team`/`guidelines`/`scope`/`privacy`/`claude`/`codex`/`learnings` comments — the file must stay *your*
      (the user's) standards.
    - Read the file, then record each comment by the rules in the `/learn` skill
      (`~/.claude/skills/learn/SKILL.md`, "Rules for my-learnings.md"). **Write

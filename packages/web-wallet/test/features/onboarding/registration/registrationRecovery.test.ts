@@ -3,6 +3,7 @@ import { assignReads } from "../../../support/fakeReads"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex } from "viem"
 import type { PendingRegistrationRecord, SipaDeposit, SipaRecoveryDeps } from "@obsidion/front-core"
+import { exitsHiding, sendOver } from "../../../support/hiddenAccount"
 import { closeTestSession } from "../../../support/page"
 
 const h = vi.hoisted(() => ({
@@ -132,5 +133,27 @@ describe("registration recovery derivation", () => {
     expect(h.run.mock.calls[0][0].deployment.candidates).toEqual([])
     // A deployed legacy address can still use the existing direct-recovery path.
     await expect(h.run.mock.calls[0][0].deployment.readDeployed(sipa)).resolves.toBe(true)
+  })
+
+  it("sends a recovery that names the account its deposit address commits to", async () => {
+    vi.spyOn(session.page.chain, "l1Client").mockReturnValue({
+      readContract: async ({ functionName }: { functionName: string }) =>
+        functionName === "balanceOf" ? 10n : owner,
+      getCode: async () => "0x01",
+      getBalance: async () => 0n,
+    } as never)
+    sendOver(session.page.platform.l1, exitsHiding(owner, nameHash, true))
+    h.run.mockImplementation((deps) => deps.sendTransaction(sipa, owner))
+    const origin = {
+      ...sipaArgs,
+      protocol: "factory",
+      sipaFactory: sipa,
+      recoveryAccount: owner,
+      accountFactory: sipa,
+      forwardingTable: sipa,
+    } as const
+    await expect(
+      recoverDeposit({ ...deposit, origin }, { session, destination: sipa }, steps),
+    ).resolves.toBe(nameHash)
   })
 })

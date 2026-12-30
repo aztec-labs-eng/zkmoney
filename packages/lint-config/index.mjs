@@ -245,12 +245,31 @@ const WALL_CLOCK =
   'Take the time from the `now` in deps or an argument, not Date.now, performance.now, new Date() or Date() (internal-docs/conventions/wallet-architecture.md, "The engine").'
 const UI_SESSION =
   "Keep ui/parts/ presentational: take this value as a prop, or move the component into the feature that reads the Session."
+const L1_EXITS =
+  "Send L1 transactions through the page's platform.l1, which refuses one that names the user's own account."
 const TEST_EXPORT = "Test through the module's public interface, instead of exporting a hook for tests."
 const HOOK_JSX = "Return data from the hook and render it in a component: a hook never returns JSX."
 const BARREL =
   "Name the file for what it holds, and import each name from the module that defines it: the wallet has no barrel index files."
 // A file's path from the package root, with forward slashes.
 const fromPackage = (context) => path.relative(context.cwd, context.filename).split(path.sep).join("/")
+// Listeners that hand `visit` each relative import's target as a path from the package root, types included.
+function eachRelativeImport(context, visit) {
+  const check = (node, source) => {
+    const spec =
+      source?.type === "TemplateLiteral" && source.expressions.length === 0
+        ? source.quasis[0].value.cooked
+        : source?.value
+    if (typeof spec !== "string" || !spec.startsWith(".")) return
+    const target = path.resolve(path.dirname(context.filename), spec)
+    visit(node, path.relative(context.cwd, target).split(path.sep).join("/"))
+  }
+  return {
+    "ImportDeclaration, ExportNamedDeclaration[source], ExportAllDeclaration, ImportExpression": (node) =>
+      check(node, node.source),
+    TSImportType: (node) => check(node, node.argument?.literal ?? node.argument),
+  }
+}
 // The files a package's `exports` name, such as "src/index.ts": a package entry is no barrel.
 const entries = new Map()
 function packageEntries(dir) {
@@ -891,21 +910,19 @@ const local = {
       meta: { type: "problem", schema: [], messages: { session: UI_SESSION } },
       create: (context) => {
         if (!fromPackage(context).startsWith("src/ui/parts/")) return {}
-        const check = (node, source) => {
-          const spec =
-            source?.type === "TemplateLiteral" && source.expressions.length === 0
-              ? source.quasis[0].value.cooked
-              : source?.value
-          if (typeof spec !== "string" || !spec.startsWith(".")) return
-          const target = path.resolve(path.dirname(context.filename), spec)
-          const rel = path.relative(context.cwd, target).split(path.sep).join("/")
-          if (/^src\/session(\/|$)/.test(rel)) context.report({ node, messageId: "session" })
-        }
-        return {
-          "ImportDeclaration, ExportNamedDeclaration[source], ExportAllDeclaration, ImportExpression": (node) =>
-            check(node, node.source),
-          TSImportType: (node) => check(node, node.argument?.literal ?? node.argument),
-        }
+        return eachRelativeImport(context, (node, target) => {
+          if (/^src\/session(\/|$)/.test(target)) context.report({ node, messageId: "session" })
+        })
+      },
+    },
+    // Each import of the web wallet's raw L1 channels outside the page's exits, types included.
+    "l1-exits": {
+      meta: { type: "problem", schema: [], messages: { exits: L1_EXITS } },
+      create: (context) => {
+        if (fromPackage(context) === "src/app/browserHost.ts") return {}
+        return eachRelativeImport(context, (node, target) => {
+          if (/^src\/session\/l1ExitChannels(\.ts)?$/.test(target)) context.report({ node, messageId: "exits" })
+        })
       },
     },
     // Each export, and each class member, whose name ends in ForTests.
@@ -1151,6 +1168,7 @@ export function migrated({
       files: SOURCE,
       rules: {
         "local/ui-session": "error",
+        "local/l1-exits": "error",
         "local/test-export": "error",
         "local/hook-jsx": "error",
         ...(allowBarrels ? {} : { "local/barrel": "error" }),

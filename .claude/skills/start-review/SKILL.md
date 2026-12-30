@@ -1,13 +1,13 @@
 ---
 name: start-review
-description: Start a fresh local review of current changes, or of every worktree of a change split into several PRs — archive the previous review's threads, then run the full battery (self-review against your own learnings, teammate-pattern review via review-as-team, a wallet-guidelines check, and independent general reviews by Claude and Codex), posting every finding as a To do thread in the Local Review extension for you to decide on and /address-review to act on. Use before opening a PR, when the user says "/start-review", or when the user asks for a full/complete local review before shipping.
+description: Start a fresh local review of current changes, or of every worktree of a change split into several PRs — archive the previous review's threads, then run the full battery (self-review against your own learnings, teammate-pattern review via review-as-team, a wallet-guidelines check, a privacy check, and independent general reviews by Claude and Codex), posting every finding as a To do thread in the Local Review extension for you to decide on and /address-review to act on. Use before opening a PR, when the user says "/start-review", or when the user asks for a full/complete local review before shipping.
 argument-hint: "[PR-number | branch-name | uncommitted] [claude-model] [codex-model] [effort]"
 ---
 
 # Start Review
 
 Starts a fresh review: the previous review's threads are archived, then up to
-six independent passes run over one scope. All findings are posted as To do threads
+seven independent passes run over one scope. All findings are posted as To do threads
 in the Local Review extension (author names below); the user decides in VS Code
 what happens to each, and `/address-review` carries it out:
 
@@ -28,9 +28,11 @@ what happens to each, and `/address-review` carries it out:
    changes the sub-issue does not ask for (**scope creep**), comments that break
    the rules, and tests that only restate the code. Always runs. Without a
    sub-issue it skips the scope-creep check.
-5. **claude** — a general review by a fresh Claude agent, given the same prompt
+5. **privacy** — every value the diff makes public, or sends to a server, checked
+   against `<repo_root>/internal-docs/conventions/privacy.md`. Always runs.
+6. **claude** — a general review by a fresh Claude agent, given the same prompt
    as Codex.
-6. **codex** — independent external review (the `review-as-codex` skill).
+7. **codex** — independent external review (the `review-as-codex` skill).
 
 A change that spans several PRs, each in its own worktree, gets one **stack
 review** over all of them (below).
@@ -54,7 +56,7 @@ the reviewer agents read them themselves. Never edit the two guideline docs.
   stack review unless the user picks this worktree only.
 - Scope: the argument wins; otherwise detect as review-as-team step 2 does
   (uncommitted / all unpushed / PR / full branch).
-- Models and effort, never asked: the learnings, team, guidelines and claude
+- Models and effort, never asked: the learnings, team, guidelines, scope, privacy and claude
   reviewer agents use the model and effort review-as-team step 2 resolves from the
   arguments, and Codex the ones review-as-codex step 4 resolves. An effort level
   named in the arguments applies to all passes.
@@ -203,6 +205,38 @@ Set "rule" to "scope creep", "comments" or "tests", and "flagged_by" to
 ["scope"].
 ```
 
+**Privacy agent** — one Agent call (`code-reviewer`, step-1 model and effort).
+Its prompt is this template, with `<diff>`, `<repo_root>` and review-as-team's
+step-4 output spec filled in:
+
+```text
+zk.money is a privacy wallet. Review the diff in <diff> for one thing: what it
+tells the world, or a server, about a user. Read
+<repo_root>/internal-docs/conventions/privacy.md in full.
+
+The repository is checked out at <repo_root>; paths in the diff are relative
+to it.
+
+First list every value the diff puts in a transaction, its calldata, an event, contract storage, a contract address or a request to a server. Include
+a value the diff only passes along, and one that has no effect, such as the
+recipient of a zero tip. Then trace each one in the code, both ways: back to
+where it comes from, and on to where it is published. A field's name proves
+nothing: a "refund" or "tip" address can be the user's own account. For each
+one, answer the four questions under "Reviewing a change".
+
+Report each value that no invariant allows, each address added to a channel's
+"publishes" without a reason, and each test that asserts a leak as correct.
+Name the value, where it becomes public, and what an observer learns from it.
+Report a leak even when a comment or the PR says that it is intended. Leave
+out a value that was public in the same place before the diff. An empty result
+is fine. Never edit any file.
+
+<output spec>
+Set "category" to "Security", "rule" to the ID of the invariant broken, and
+"flagged_by" to ["privacy"]. Above the JSON, list the values you checked, one
+per line, each with where it becomes public and the ID that allows it.
+```
+
 **Team pass** — invoke `review-as-team` entering at its step 4 (reviewer agent,
 step-1 model and effort, the same `<diff>`), and collect its findings instead of
 letting it post.
@@ -215,14 +249,15 @@ second opinion rather than a re-read of Claude's own work.
 
 ## 4. Merge and post
 
-Merge the learnings, team, guidelines and scope results per review-as-team
+Merge the learnings, team, guidelines, scope and privacy results per review-as-team
 step 5 (same file/line + equivalent issue → one finding, union `flagged_by`),
-then post them per its step 6. Author is `learnings`, `guidelines` or `scope`
-when only that pass flagged it, with a body starting
+then post them per its step 6. Author is `learnings`, `guidelines`, `scope` or
+`privacy` when only that pass flagged it, with a body starting
 `"[<category>] (<author>: <rule>)\n\n<body>"`; `team` otherwise. Give each
 finding `"passes"`: `"learnings"` when its `flagged_by` includes `learnings`,
 `"guidelines"` when it includes `guidelines`, `"scope"` when it includes
-`scope`, and `"team"` when it includes anyone else.
+`scope`, `"privacy"` when it includes `privacy`, and `"team"` when it includes
+anyone else.
 Keep the `ids` that `post` prints (each finding's thread, in input order) for
 step 5.
 
@@ -261,10 +296,13 @@ Archived 12 threads → <archive_file>
   team           11   6 (55%)    3m 05s
   guidelines      4   3 (75%)    2m 10s
   scope           2   2 (100%)   1m 30s
+  privacy         1   1 (100%)   2m 20s
   claude          7   5 (71%)    2m 41s
   codex           1   1 (100%)   7m 18s
 
-23 To do threads after dedup
+24 To do threads after dedup
+
+Public values checked: Across depositor = refund escrow (PI-1); release tip recipient = fee jar (PI-1)
 ```
 
 - The archive line comes from step 1's `archive` output; leave it out when
@@ -273,6 +311,7 @@ Archived 12 threads → <archive_file>
   as a percentage of `found`. A pass missing from `stats` found nothing: show
   `0` and `—`. A pass that did not run shows `skipped` in place of its counts.
   The thread total is `stats`' `threads`.
+- The last line lists the values the privacy pass checked, or `none`.
 - `time` is how long each pass ran: the `duration_ms` in its agent's completion
   notification (for the team pass, its reviewer agent's), and for Codex the time
   its command printed.

@@ -372,8 +372,9 @@ function browserAccount(
     title: string,
     paid: { label: string; address: Address },
     watch?: MoveSendWatch,
+    publishes?: readonly Address[],
   ) => {
-    const channel = await l1ExitChannel(session, title, paid, watch)
+    const channel = await l1ExitChannel(session, title, paid, watch, publishes)
     const { to, data } = typeof call === "function" ? await call(channel.target) : call
     const txHash = await channel.sendTransaction(to, data)
     if (!(await channel.waitForReceipt(txHash)))
@@ -390,7 +391,9 @@ function browserAccount(
         return signAccount(signer, digest)
       },
       send: (call, to, watch) =>
-        sendL1(call, "Recover your zk.money move", { label: "Recovered to", address: to }, watch),
+        sendL1(call, "Recover your zk.money move", { label: "Recovered to", address: to }, watch, [
+          parts.recoveryAccount,
+        ]),
     },
     runRoute: (call, target, watch) =>
       sendL1(call, "Run your zk.money move", { label: "Escrow", address: target }, watch),
