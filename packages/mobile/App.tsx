@@ -172,6 +172,7 @@ const openStore = () => {
 const recorded = __DEV__ ? process.env.EXPO_PUBLIC_TEST_PASSKEY : undefined
 const testPasskey = recordedPasskey(recorded)
 if (recorded && !testPasskey) console.warn("EXPO_PUBLIC_TEST_PASSKEY is not a passkey's answer")
+const softwarePasskeys = __DEV__ && !!WalletEngine.softwarePasskeys?.()
 
 /**
  * Root under the crash boundary: a screen that throws shows "This screen stopped working", whose
@@ -208,6 +209,7 @@ function App() {
           app={app}
           multiPasskey={multiPasskey}
           testPasskey={testPasskey}
+          softwarePasskeys={softwarePasskeys}
           askEarly={!left}
           showingWork={showingWork}
           checkPace={demo ? undefined : checkPace}

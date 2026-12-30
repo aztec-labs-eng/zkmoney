@@ -332,7 +332,7 @@ For the production build, sign with `-keystore ~/zkmoney-keys/zkmoney-store-uplo
 
 ## Send and request
 
-Send and Receive on the Wallet page open the Send and Receive pages ([what they do](../../internal-docs/mobile/README.md#what-the-app-does), [what the page does](../../internal-docs/mobile/README.md#paying-and-requesting)). A send or a paylink needs a build that signs in with a passkey, such as a staging build on a phone ([why](../../internal-docs/mobile/README.md#signing-a-payment)). A sandbox build can look a name up and make a request link.
+Send and Receive on the Wallet page open the Send and Receive pages ([what they do](../../internal-docs/mobile/README.md#what-the-app-does), [what the page does](../../internal-docs/mobile/README.md#paying-and-requesting)). A send or a paylink needs a build that signs in with a passkey, such as a staging build on a phone, or with a software passkey, which a sandbox build on a simulator has ([why](../../internal-docs/mobile/README.md#signing-a-payment)).
 
 A link opens in the network's web wallet. For a sandbox build, name a local one when building the page:
 
@@ -348,7 +348,17 @@ It runs on every build and network, the production build included, with no passk
 
 ## Sign in on a sandbox build
 
-iOS cannot ask for a passkey under the sandbox's `localhost`. A development build of a sandbox page signs in with a test passkey's recorded answer instead.
+iOS cannot ask for a passkey under the sandbox's `localhost`. On a simulator, a development build uses a software passkey instead, a P-256 key that the app keeps itself ([how it works](../../internal-docs/mobile/README.md#a-software-passkey)). Nothing needs setting:
+
+1. Start the sandbox with `PORT_OFFSET=100 pnpm sandbox:up`. The offset moves the account service off port 5060, which the page's WebKit refuses to connect to.
+2. Build the page for the sandbox and start the app, as [Run it on a simulator](#run-it-on-a-simulator) says.
+3. Tap Create an account, then Create in the alert that stands in for the passkey sheet. Log in and each payment show an alert too. Cancel answers as a closed passkey sheet does.
+
+A software passkey can't be a backup passkey, and deleting the app deletes it. An iPhone and an Android build have none.
+
+### Sign in with a recorded answer
+
+A development build can also log in with a test passkey's recorded answer, such as to open an account made in the web wallet, or on Android. It can't sign up or pay with one. While one is set, the app uses it in place of software passkeys.
 
 1. Record the answer of the passkey that owns a sandbox account. It is a `PasskeyAssertion` (`packages/mobile-engine/src/protocol.ts`) as JSON: what `navigator.credentials.get` returns on a `localhost` page when asked with the wallet's two PRF salts. Its bytes are hex, and its credential id is base64url. A Playwright run with Chrome's virtual authenticator can sign up in the web wallet and record the answer in the same tab.
 2. Put it in `packages/mobile/.env.development.local`. Git ignores the file, and Expo reads it only for a development bundle:

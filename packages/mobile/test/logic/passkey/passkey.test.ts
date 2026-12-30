@@ -77,6 +77,33 @@ for (const [what, domain, network, recorded, route] of routes) {
   })
 }
 
+const software: [
+  what: string,
+  domain: string | undefined,
+  network: string | undefined,
+  recorded: boolean,
+  route: SignInRoute | undefined,
+][] = [
+  [
+    "a simulator's software passkeys answer a sandbox page's prompt",
+    "localhost",
+    "sandbox",
+    false,
+    PROMPT,
+  ],
+  ["a recorded answer the tester set wins over them", "localhost", "sandbox", true, RECORDED],
+  ["they never open mainnet", "localhost", "mainnet", false, undefined],
+  ["nor any network but the sandbox", "localhost", "testnet", false, undefined],
+  ["nor a page that names no domain", undefined, "sandbox", false, undefined],
+  ["nor a page that has not named its network", "localhost", undefined, false, undefined],
+]
+
+for (const [what, domain, network, recorded, route] of software) {
+  test(what, () => {
+    assert.deepEqual(signInRoute(domain, network, recorded ? ANSWER : undefined, true), route)
+  })
+}
+
 const notes: [
   what: string,
   network: string | undefined,

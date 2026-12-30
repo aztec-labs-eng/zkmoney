@@ -144,6 +144,15 @@ public final class WalletEngineModule: Module {
       PasskeyRequest.bundled?.rpId
     }
 
+    /// Whether this build has software passkeys, which stand in for iOS's (`SoftwarePasskey`).
+    Function("softwarePasskeys") { () -> Bool in
+      #if DEBUG && targetEnvironment(simulator)
+      return SoftwarePasskey.serves(PasskeyRequest.bundled?.rpId)
+      #else
+      return false
+      #endif
+    }
+
     /// The accounts the phone remembers,
     /// `[{ tag, credentialId, registering?, passkeys?, phoneKeySlot? }]` in
     /// JSON, the last used first. Read at once, so the app can offer them on its first frame.
