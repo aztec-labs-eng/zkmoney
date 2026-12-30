@@ -18,10 +18,7 @@ import {
 } from "@obsidion/front-core"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/wallet-features/dateLabels"
 
-/** `0x1234…abcd` — the app-wide middle ellipsis for addresses and hashes. */
-export function shortAddr(value: string): string {
-  return value.length <= 10 ? value : `${value.slice(0, 6)}…${value.slice(-4)}`
-}
+export { shortAddr } from "@obsidion/wallet-features/shortenAddr"
 
 export { l1AddressParts, shortL1Addr } from "@obsidion/wallet-features/flows/l1Address"
 

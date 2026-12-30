@@ -30,7 +30,7 @@ import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/con
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
 import { DepositDetailModal } from "../../parts/DepositDetailModal/DepositDetailModal"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
-import rowCopy from "../../parts/ActivityRow.copy"
+import rowCopy from "@obsidion/wallet-features/activityRow.copy"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
 import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
 import { useClaimCountdown } from "@obsidion/wallet-features/flows/paylink/useClaimCountdown"

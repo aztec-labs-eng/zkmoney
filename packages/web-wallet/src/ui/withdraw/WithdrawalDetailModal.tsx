@@ -42,7 +42,7 @@ import {
 import { receiveAssetIcon } from "./withdrawAssetIcons/withdrawAssetIcons"
 import { bridgeTokenLabel } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { chainTxUrl, l2TxUrl } from "../../lib/explorer"
-import rowCopy from "../parts/ActivityRow.copy"
+import rowCopy from "@obsidion/wallet-features/activityRow.copy"
 import { l1Links, whenLabel } from "../parts/detailRows"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawalDetailModal.copy"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
@@ -55,7 +55,12 @@ import { DepositFact } from "../parts/DepositFact"
 import { Hops } from "../parts/MoveReview/MoveReview"
 import { DepositHashFact } from "../parts/DepositHashFact"
 import { DepositStatusValue } from "../parts/DepositStatusValue"
-import { backupFeeStatus, backupFundingTitle, backupHold, backupNote } from "../parts/backupFee"
+import {
+  backupFeeStatus,
+  backupFundingTitle,
+  backupHold,
+  backupNote,
+} from "@obsidion/wallet-features/flows/backupFee"
 
 const PHASE_BADGE: Record<WithdrawalRecord["phase"], StatusBadgeStyle> = {
   submitting: "pending",

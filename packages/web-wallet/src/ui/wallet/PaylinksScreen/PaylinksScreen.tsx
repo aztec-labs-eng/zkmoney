@@ -17,8 +17,8 @@ import {
   useActivityHost,
   type ActivityHost,
 } from "../../activity/ActivityDetailHost/ActivityDetailHost"
-import rowCopy from "../../parts/ActivityRow.copy"
-import entryCopy from "../../activity/ActivityFeedEntry/ActivityFeedEntry.copy"
+import rowCopy from "@obsidion/wallet-features/activityRow.copy"
+import entryCopy from "@obsidion/wallet-features/activity/ActivityFeedEntry/ActivityFeedEntry.copy"
 import { rowTimestamp } from "../../parts/format"
 import { useCompactLayout } from "../../parts/usePhoneLayout"
 import { rowView, type RowItem } from "../../parts/activityView"

@@ -110,6 +110,8 @@ const TONES: Readonly<Record<string, BadgeTone>> = {
   "Swapping": "pending",
   "Awaiting funds": "pending",
   "Receiving": "pending",
+  "Arriving": "pending",
+  "In progress": "pending",
   "Crediting": "pending",
   "Cancelling": "pending",
   "Reclaiming": "pending",

@@ -20,7 +20,7 @@ import {
   type TokenTransaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
-import copy from "@obsidion/wallet-features/activity/activityRow.copy"
+import copy from "@obsidion/wallet-features/activityRow.copy"
 import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
 import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
 import { DETECTING_AMOUNT } from "@obsidion/wallet-features/flows/activity/activityRows"

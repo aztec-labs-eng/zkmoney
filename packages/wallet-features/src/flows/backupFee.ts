@@ -4,15 +4,14 @@ import {
   type BackupFee,
   type FundingRecovery,
   type WithdrawalRecord,
-} from "@obsidion/front-core"
-import type { StatusLabel } from "@obsidion/web-ds"
+} from "@obsidion/front-core/headless"
 import { formatUnits } from "viem"
-import { recoveryCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
-import backupFunding from "@obsidion/wallet-features/withdraw/backupFunding.copy"
-import { fmt } from "../../lib/fmt"
-import rowCopy from "./ActivityRow.copy"
-import { toCents, usdFigure } from "./format"
-import copy from "@obsidion/wallet-features/withdraw/WithdrawalDetailModal.copy"
+import { recoveryCopy } from "../backupPasskey/backupPasskeyCopy"
+import backupFunding from "../withdraw/backupFunding.copy"
+import { fmt } from "../fmt"
+import rowCopy from "../activityRow.copy"
+import { toCents, usdFigure } from "../format"
+import copy from "../withdraw/WithdrawalDetailModal.copy"
 
 /**
  * A backup passkey add's title, for its funding's or its deposit's row and sheet: added as the feed
@@ -41,7 +40,7 @@ export function backupFeeStatus({
   added?: true
   running?: true
   recovery?: FundingRecovery
-}): StatusLabel | undefined {
+}) {
   if (recovery) return recoveryCopy.badge[recovery.state]
   if (record.phase === "failed") return rowCopy.status.failed
   if (added) return undefined

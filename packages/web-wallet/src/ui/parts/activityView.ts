@@ -9,28 +9,21 @@ import {
   failureReason,
   FUNDING_STATUS,
   isZeroAddress,
-  shownSipaPhase,
-  upgradeRunStep,
   validateAddress,
   type ContactRow,
   type CreatorLinkAction,
   type FeedItem,
-  type Money,
   type PaylinkStatusKind,
   type PaylinkRecord,
   type PaymentRequest,
   type SipaDeposit,
   type TokenTransaction,
   type TransactionStatus,
-  type UpgradeRun,
 } from "@obsidion/front-core"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
-import type { ArrivingNet } from "@obsidion/wallet-features/flows/deposit/arrivingNet"
-import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
-import { upgradeStepLabel } from "@obsidion/wallet-features/migration/upgradeStep"
 import { PAYLINK_ROW_STATUS, PAYLINK_ROW_TITLE } from "@obsidion/wallet-features/paylink/paylinkRow"
 import { fmt } from "../../lib/fmt"
-import copy from "./ActivityRow.copy"
+import copy from "@obsidion/wallet-features/activityRow.copy"
 import { rowTimestamp } from "./format"
 import { usdCents } from "@obsidion/wallet-features/money"
 import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
@@ -123,45 +116,6 @@ export function depositHeadline(
     title: record.walletName?.trim() || undefined,
     address: depositAttribution(record, readsFills).funder,
   }
-}
-
-/**
- * The badge under a deposit row's amount, which its detail sheet reads too. On its way in it is
- * {@link arrivingRowLabel} of its `net`; else the phase's word from `DEPOSIT_PHASE_COPY`. A claimed
- * deposit carries no badge.
- */
-export function depositRowStatusLabel(
-  record: SipaDeposit,
-  net?: ArrivingNet,
-): StatusLabel | undefined {
-  if (depositOnItsWay(record)) return arrivingRowLabel(net)
-  return DEPOSIT_PHASE_COPY[shownSipaPhase(record)].pill as StatusLabel | undefined
-}
-
-/**
- * The badge for a deposit on its way in, whose `net` its row shows: Arriving at its exact net, In
- * progress while no fee is stored and the row shows its gross.
- */
-export function arrivingRowLabel(net: ArrivingNet | undefined): StatusLabel {
-  return net === "unknown" ? copy.status.inProgress : copy.status.arriving
-}
-
-/** Whether `record` is between its funds leaving the sender and reaching Aztec. */
-export function depositOnItsWay(record: SipaDeposit): boolean {
-  return ON_ITS_WAY.has(shownSipaPhase(record))
-}
-
-const ON_ITS_WAY: ReadonlySet<ReturnType<typeof shownSipaPhase>> = new Set([
-  "funding",
-  "funded",
-  "broadcast",
-  "sweeping",
-])
-
-/** An upgrade's row status (`upgradeRunStep`), which the row draws a badge for. */
-export function upgradeRowStatusLabel(run: UpgradeRun): StatusLabel | undefined {
-  const step = upgradeRunStep(run)
-  return step && (upgradeStepLabel(step) as StatusLabel)
 }
 
 /** The note a transaction's detail shows: the transfer's own memo, else the note of the request it paid. */
@@ -260,13 +214,4 @@ export function txRowView(item: TxItem, now: number): ActivityRowView {
     note: memo || undefined,
     canShare: link?.canShare,
   }
-}
-
-/** A request's figure: signed dollars, or "Any amount" for a link with none. */
-export function requestAmountText(
-  money: Money,
-  sign: "+" | "-" | "",
-  anyWhenZero: boolean,
-): string {
-  return anyWhenZero && money.atomic === 0n ? copy.amount.any : `${sign}${usdCents(money)}`
 }
