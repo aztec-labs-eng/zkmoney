@@ -31,12 +31,14 @@ final class LinkInboxTests: XCTestCase {
       "https://dev.zk.money/r#AAAA",
       "https://wallet.dev.zk.money/pay/ada",
       "https://Wallet.ZK.money/connect#AAAA",
+      "https://zk.money/s#AAAA",
+      "https://wallet.zk.money/split#AAAA",
     ] {
       XCTAssertTrue(receive(url), url)
       XCTAssertEqual(open(), url)
       inbox.done()
     }
-    XCTAssertEqual(heard, 5)
+    XCTAssertEqual(heard, 7)
   }
 
   func testRefusesEveryOtherURL() {
