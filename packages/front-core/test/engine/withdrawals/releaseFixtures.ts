@@ -117,7 +117,7 @@ export const WALLET = {
   node: {},
 } as unknown as ObsidionWallet
 
-/** A rail that relays any L1 call, with room above `QUOTE`'s fees and for a latency tip of 400 AZTEC. */
+/** A rail that relays any L1 call. Its caps and its allowance leave room above `QUOTE`'s fees and a latency tip of 400 AZTEC. */
 export async function releaseRail(
   over: Partial<ClaimSponsorContext> = {},
 ): Promise<ClaimSponsorContext> {
@@ -129,7 +129,7 @@ export async function releaseRail(
     railId: 1,
     name: TEST_RAIL_REGISTERED,
     gate: "registration",
-    allowance: 500n * 10n ** 18n,
+    allowance: 2_000n * 10n ** 18n,
     refillPeriod: 86_400n,
     maxAztecPerGas: price.maxAztecPerGas * 4n,
     maxPriorityAztecPerGas: price.maxPriorityAztecPerGas * 4n,
