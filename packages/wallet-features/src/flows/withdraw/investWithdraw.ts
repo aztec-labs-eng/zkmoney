@@ -98,8 +98,9 @@ export function selectInvestWithdrawProblem(
 }
 
 /**
- * How a withdrawal writes amounts of its asset: `figure` alone, and `priced` beside its worth in
- * dollars once the price is read. An unknown amount reads as no figure.
+ * How a withdrawal writes amounts of its asset: `figure` alone, `usd` its worth in dollars, and
+ * `priced` the figure beside that worth. An unknown amount reads as no figure. `usd` is unset until
+ * the amount and the price are known.
  */
 export function investFigures(
   symbol: string,
@@ -108,11 +109,13 @@ export function investFigures(
 ) {
   const figure = (atomic: bigint | undefined) =>
     atomic === undefined ? copy.noFigure : assetFigure(atomic, decimals, symbol)
+  const usd = (atomic: bigint | undefined) =>
+    atomic === undefined ? undefined : unitsUsd(atomic, decimals, price)
   const priced = (atomic: bigint | undefined) => {
-    const usd = atomic === undefined ? undefined : unitsUsd(atomic, decimals, price)
-    return usd ? fmt(copy.priced, { amount: figure(atomic), usd }) : figure(atomic)
+    const worth = usd(atomic)
+    return worth ? fmt(copy.priced, { amount: figure(atomic), usd: worth }) : figure(atomic)
   }
-  return { figure, priced }
+  return { figure, usd, priced }
 }
 
 /** Where screening stands on the address: `late` once it has waited past its patience. */
@@ -136,7 +139,7 @@ export function selectInvestWithdrawLines(input: {
   problem: InvestWithdrawProblem | undefined
   quoted: InvestWithdrawQuote | undefined
   cap: bigint | undefined
-  figures: ReturnType<typeof investFigures>
+  figures: Pick<ReturnType<typeof investFigures>, "figure" | "priced">
 }) {
   const { screening, problem, quoted, figures } = input
   const { figure, priced } = figures

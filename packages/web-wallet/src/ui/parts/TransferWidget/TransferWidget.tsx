@@ -31,6 +31,8 @@ export interface TransferSide {
   amount: ReactNode
   /** The figure follows from the other side: marked "≈", outside any field's value. */
   approx?: boolean
+  /** What the figure is worth in dollars, on a line under it. Unset has no line; empty keeps it. */
+  worth?: string
   /** Under the figure: a balance with MAX, or the fee. */
   note?: ReactNode
   asset: TransferAsset
@@ -127,7 +129,8 @@ export function TransferWidget({ from, to }: { from: TransferSide; to: TransferS
                 {side.approx && <span aria-hidden>{copy.approx}</span>}
                 {side.amount}
               </span>
-              {/* An empty note keeps its line, so a note arriving does not move the card. */}
+              {/* An empty worth or note keeps its line, so one arriving does not move the card. */}
+              {side.worth !== undefined && <small>{side.worth || "\u00a0"}</small>}
               <small>{side.note || "\u00a0"}</small>
             </span>
             <AssetChip asset={side.asset} />

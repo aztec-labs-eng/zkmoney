@@ -60,7 +60,7 @@ export function useInvestWithdraw({
   const decimals = asset?.decimals ?? 0
   const symbol = asset ? assetSymbol(session.page.config.investCopy, asset.id) : ""
   const figures = investFigures(symbol, decimals, line?.price)
-  const { figure, priced } = figures
+  const { figure, usd, priced } = figures
 
   const [amount, setAmount] = useState("")
   const [side, setSide] = useState<InvestWithdrawSide>("from")
@@ -197,6 +197,9 @@ export function useInvestWithdraw({
       setMaxed(true)
     },
     atomic,
+    /** What From and To are worth in dollars, each once its amount and the price are known. */
+    fromUsd: solving ? undefined : usd(atomic),
+    toUsd: usd(side === "to" ? typedAtomic : quoted?.receives),
     /** A typed To waits for the quote that names its fee. */
     solving,
     recipient,

@@ -18,6 +18,8 @@ interface AmountField {
   onChange?: (text: string) => void
   /** The figure waits on a read, as on a quote: it shimmers, as a fee being quoted does, and is read-only. */
   loading?: boolean
+  /** What the figure is worth in dollars, under it. Unset has no line; empty keeps it. */
+  worth?: string
   /** Replaces the field's default accessible name. */
   ariaLabel?: string
   inputTestId?: string
@@ -141,6 +143,7 @@ export function AmountStep({
             whoTestId: send.whoTestId,
             testId: send.testId,
             amount: input(send, copy.sendAmount, true),
+            worth: send.worth,
             note: (sendNote || send.max) && (
               <>
                 {sendNote}
@@ -167,6 +170,7 @@ export function AmountStep({
             testId: receive.testId,
             approx: receive.approx,
             amount: input(receive, copy.receiveAmount),
+            worth: receive.worth,
             note: feeNote,
             asset: receive.asset,
           }}
