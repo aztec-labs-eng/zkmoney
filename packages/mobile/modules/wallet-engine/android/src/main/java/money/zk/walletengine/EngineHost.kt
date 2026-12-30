@@ -349,7 +349,10 @@ internal class EngineHost(activity: Activity) {
         val app = activity.applicationContext
         runCatching {
           transferCheckMutex.withLock {
-            withContext(Dispatchers.IO) { TransferCheck.saveBundle(app, text) }
+            withContext(Dispatchers.IO) {
+              TransferCheck.saveBundle(app, text)
+              DailyDigest.schedule(app)
+            }
             if (appAway()) {
               withContext(Dispatchers.IO) { TransferCheck.scheduleIfIdle(app) }
             }

@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 
 use crate::bundle::DEFAULT_WINDOW;
 use crate::decrypt;
+use crate::digest::DAY_MS;
 use crate::field::{fr_hex, fr_to_hex, scalar_hex, Fr};
 use crate::format::{event, truncate_middle};
 use crate::handshake;
@@ -103,10 +104,23 @@ pub(crate) fn run(bundle_json: &str) -> String {
     let l1_client = l1_url
         .as_deref()
         .map(|url| L1::with_agent(url, agent, deadline));
-    check_with(b, &node, l1_client.as_ref().map(|c| c as &dyn L1Source))
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    check_with(
+        b,
+        &node,
+        l1_client.as_ref().map(|c| c as &dyn L1Source),
+        now_ms,
+    )
 }
 
-pub(crate) fn check_with(mut b: Value, node: &dyn L2Source, l1: Option<&dyn L1Source>) -> String {
+pub(crate) fn check_with(
+    mut b: Value,
+    node: &dyn L2Source,
+    l1: Option<&dyn L1Source>,
+    now_ms: u64,
+) -> String {
     let str_of = |k: &str| b[k].as_str().unwrap_or_else(|| panic!("bundle.{k}"));
     let token = fr_hex(str_of("tokenAddress"));
     let selector = fr_hex(str_of("transferEventSelector"));
@@ -232,6 +246,21 @@ pub(crate) fn check_with(mut b: Value, node: &dyn L2Source, l1: Option<&dyn L1So
         }
     }
     b["fromBlock"] = json!(from.max(head.saturating_add(1)));
+    // The daily digest counts what this run found until the app's next export replaces the list
+    // with its own activity, which by then holds the same payments. A payment a day old is past
+    // every later digest's window. A withdrawal counted out when it was sent.
+    if let Some(activity) = b["digest"]["activity"].as_array_mut() {
+        activity.retain(|a| {
+            a["ts"]
+                .as_u64()
+                .is_some_and(|ts| ts + DAY_MS > now_ms)
+        });
+        for e in &events {
+            if matches!(e["kind"].as_str(), Some("transfer" | "deposit")) {
+                activity.push(json!({ "ts": now_ms, "direction": "in" }));
+            }
+        }
+    }
     // Keep all senders from the input bundle, plus newly handshaked senders that delivered an
     // authenticated transfer so spam handshakes never bloat the persisted bundle.
     b["senders"] = senders

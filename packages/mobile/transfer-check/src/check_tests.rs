@@ -274,12 +274,15 @@ fn repeat_run_advances_cursors_and_skips_known_deposits() {
     };
 
     // Run 1: transfer reports, dep_claimed is skipped via knownDepositKeys, dep_new waits in pendingDeposits.
-    let out1: Value = serde_json::from_str(&check_with(
-        test_bundle(token, selector, recipient, sender_secret, alice),
-        &l2,
-        Some(&l1),
-    ))
-    .unwrap();
+    // The digest drops a payment a day old and counts the transfer at the run's time.
+    let now = 2 * 86_400_000 + 1;
+    let mut bundle0 = test_bundle(token, selector, recipient, sender_secret, alice);
+    bundle0["digest"] = json!({ "activity": [{ "ts": 1, "direction": "out" }] });
+    let out1: Value = serde_json::from_str(&check_with(bundle0, &l2, Some(&l1), now)).unwrap();
+    assert_eq!(
+        out1["bundle"]["digest"]["activity"],
+        json!([{ "ts": now, "direction": "in" }])
+    );
     assert!(out1.get("l1Error").is_none());
     let events1 = out1["events"].as_array().unwrap();
     assert_eq!(events1.len(), 1);
@@ -300,7 +303,7 @@ fn repeat_run_advances_cursors_and_skips_known_deposits() {
     l1.head = 120;
     l1.releases.push((115, w_id.into()));
 
-    let out2: Value = serde_json::from_str(&check_with(bundle1, &l2, Some(&l1))).unwrap();
+    let out2: Value = serde_json::from_str(&check_with(bundle1, &l2, Some(&l1), 0)).unwrap();
     let events2 = out2["events"].as_array().unwrap();
     assert_eq!(events2.len(), 2);
     assert_eq!(events2[0]["kind"], "deposit");
@@ -357,6 +360,7 @@ fn l1_failure_preserves_l1_cursors_and_succeeds_on_retry() {
         test_bundle(token, selector, recipient, sender_secret, alice),
         &l2,
         Some(&l1),
+        0,
     ))
     .unwrap();
     assert!(out1["l1Error"]
@@ -373,7 +377,7 @@ fn l1_failure_preserves_l1_cursors_and_succeeds_on_retry() {
 
     // Run 2: L1 recovers; feeding bundle1 back in finds the deposit and withdrawal without duplicating the transfer.
     l1.fail = false;
-    let out2: Value = serde_json::from_str(&check_with(bundle1, &l2, Some(&l1))).unwrap();
+    let out2: Value = serde_json::from_str(&check_with(bundle1, &l2, Some(&l1), 0)).unwrap();
     assert!(out2.get("l1Error").is_none());
     let events2 = out2["events"].as_array().unwrap();
     assert_eq!(events2.len(), 2);
@@ -438,6 +442,7 @@ fn ignores_unverified_sender_tag_and_rejects_missing_nullifier() {
         test_bundle(token, selector, recipient, sender_secret, known_contact),
         &l2,
         None,
+        0,
     ))
     .unwrap();
     let events = out["events"].as_array().unwrap();

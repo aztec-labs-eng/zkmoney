@@ -36,9 +36,15 @@ export interface CheckPace {
   setCheckEvery(minutes: number): void
 }
 
+/** The native module's daily digest switch. */
+export interface DailyDigest {
+  on(): boolean
+  setOn(on: boolean): void
+}
+
 /**
  * Settings: the account's @tag, then the look, whether the phone shows a payment while the person is
- * away and how often the phone checks for payments then, Hide balance, the usage data the phone
+ * away, how often the phone checks for payments then and whether it sends a daily summary, Hide balance, the usage data the phone
  * shares and whether Face ID or a fingerprint opens the wallet, and what the app and the network
  * are, with the web's links, the Terms and the Privacy Policy. With the multi-passkey flow, Account
  * protection leads, with the Face ID switch beside it, and on an account with two passkeys a line
@@ -60,6 +66,7 @@ export function SettingsScreen({
   onProtection,
   showingWork,
   checkPace,
+  dailyDigest,
   network,
   app,
   pageBuild,
@@ -94,6 +101,8 @@ export function SettingsScreen({
   showingWork?: ShowingWork
   /** How often the phone checks for payments while the app is away. Absent: no choice shows. */
   checkPace?: CheckPace
+  /** Whether the phone sends a daily summary. Absent: no switch shows. */
+  dailyDigest?: DailyDigest
   /** The network the wallet page runs on, once it has said. */
   network?: string
   /** The app's version and build number. */
@@ -175,10 +184,11 @@ export function SettingsScreen({
           }))}
         />
       </Section>
-      {(showingWork || checkPace) && (
+      {(showingWork || checkPace || dailyDigest) && (
         <Section label={copy.notifications}>
           {showingWork && <ShowingWorkSwitch showingWork={showingWork} platform={platform} />}
           {checkPace && <CheckEveryGroup pace={checkPace} />}
+          {dailyDigest && <DailyDigestSwitch digest={dailyDigest} />}
         </Section>
       )}
       <Section label={copy.privacy}>
@@ -258,6 +268,31 @@ function CheckEveryGroup({ pace }: { pace: CheckPace }) {
       />
       <Text variant="caption" tone="secondary">
         {copy.checkEveryNote}
+      </Text>
+    </>
+  )
+}
+
+/** Whether the phone sends a summary of the last day each morning. */
+function DailyDigestSwitch({ digest }: { digest: DailyDigest }) {
+  const [on, setOn] = useState(() => digest.on())
+  return (
+    <>
+      <SettingsGroup
+        rows={[
+          {
+            kind: "switch",
+            label: copy.dailyDigest,
+            on,
+            onChange: (next) => {
+              digest.setOn(next)
+              setOn(next)
+            },
+          },
+        ]}
+      />
+      <Text variant="caption" tone="secondary">
+        {copy.dailyDigestNote}
       </Text>
     </>
   )
