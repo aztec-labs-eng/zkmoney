@@ -59,7 +59,7 @@ export function ScanScreen({
   onSend(tag: string): void
   onContact(contact: EngineContact): void
   /** Opens the sheet of the paylink or the request link the page holds as `id`. */
-  onLink(link: { kind: "paylink" | "request"; id: string }): void
+  onLink(link: { kind: "paylink" | "request" | "split"; id: string }): void
 }) {
   const styles = useStyles()
   const insets = useSafeAreaInsets()
@@ -103,7 +103,8 @@ export function ScanScreen({
     reading.current = false
     if (next.kind === "send") onSend(next.tag)
     else if (next.kind === "contact") onContact(next.contact)
-    else if (next.kind === "paylink" || next.kind === "request") onLink(next)
+    else if (next.kind === "paylink" || next.kind === "request" || next.kind === "split")
+      onLink(next)
     else {
       if (mounted.current) haptic("failure")
       if (next.kind === "missing") setShown(next)

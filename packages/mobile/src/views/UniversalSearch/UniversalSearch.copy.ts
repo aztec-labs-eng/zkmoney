@@ -6,6 +6,8 @@ export const copy = {
   withdrawTo: "Withdraw to {name}",
   /** Proposed: a pasted paylink, which opens its claim sheet. */
   paylink: "View paylink",
+  /** Proposed: a pasted split link, which opens its sheet. */
+  split: "View split",
   /** The cross that empties the field. */
   clear: "Clear",
   /** The field's placeholder, which says it finds and sends. It is all a screen reader reads of it. */

@@ -147,6 +147,8 @@ interface Props {
   onSend(tag: string): void
   /** Opens the claim sheet on a pasted paylink, which the page holds as `id`. */
   onPaylink(id: string): void
+  /** Opens the sheet of a pasted split link, which the page holds as `id`. */
+  onSplit(id: string): void
   /** Opens the pay sheet for a typed send, to a tag or a saved wallet. */
   onPay(to: PayTo): void
   /** Opens Receive for a typed request without a tag, with its amount. */
@@ -207,6 +209,7 @@ export function UniversalSearch({
   onL1Wallet,
   onSend,
   onPaylink,
+  onSplit,
   onPay,
   onRequest,
   onAsk,
@@ -337,6 +340,7 @@ export function UniversalSearch({
     if (next.kind === "send") leave(() => onSend(next.tag))
     else if (next.kind === "contact") leave(() => onOpen(next.contact))
     else if (next.kind === "paylink") leave(() => onPaylink(next.id))
+    else if (next.kind === "split") leave(() => onSplit(next.id))
   }
   useEffect(() => {
     if (!scanned || pasted.current !== link) return
@@ -887,6 +891,8 @@ function LinkRow({
       return (
         <IntentRow icon="link" title={searchCopy.paylink} hit={hit} onPress={() => onGo(next)} />
       )
+    case "split":
+      return <IntentRow icon="link" title={searchCopy.split} hit={hit} onPress={() => onGo(next)} />
     case "missing":
       return (
         <ListRow
