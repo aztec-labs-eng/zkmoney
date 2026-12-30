@@ -18,9 +18,9 @@ export interface Lifecycle {
    */
   backgroundWork<T>(reason: HeldWork, run: (expired: AbortSignal) => Promise<T>): Promise<T>
   /**
-   * Settles once no deposit address waits for its broadcast. The iOS app calls it each time it is
-   * left: WebKit runs the page in the background only while a call from the app is in flight, and
-   * drops those in flight when it suspends the page.
+   * Settles once no work holds background time. The iOS app calls it each time it is left: WebKit
+   * runs the page in the background only while a call from the app is in flight, and drops those in
+   * flight when it suspends the page.
    */
   stay(): Promise<void>
 }
@@ -77,7 +77,7 @@ export function createLifecycle(
       visible.set(shown)
     },
     async stay() {
-      await until(busy, (running) => !running?.work.includes("depositAddress") || undefined)
+      await until(busy, (running) => !running || undefined)
     },
     async backgroundWork(reason, run) {
       const work = { reason, expired: new AbortController() }

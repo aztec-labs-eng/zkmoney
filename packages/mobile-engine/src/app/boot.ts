@@ -39,7 +39,7 @@ import type { EngineConfig } from "./config"
 import { bootFeatures } from "./features"
 import type { BootedWallet } from "./engine"
 import { checkedIdentity } from "./identity"
-import { heardTurns } from "./sendTurns"
+import { heardNode, heardTurns } from "./sendTurns"
 import { mobilePage } from "./session"
 
 /**
@@ -87,7 +87,7 @@ export async function bootWallet(
     (message) => log.warn(message),
   )
   const { portal } = oxide
-  const node = createNode(profile.nodeUrl, config.nodeApiKey)
+  const node = heardNode(createNode(profile.nodeUrl, config.nodeApiKey), page.payment.taken)
   const l1RpcUrl = config.l1RpcUrl ?? profile.version.l1RpcUrl
   const l1 = (options: Parameters<typeof http>[1]) =>
     createPublicClient({ transport: http(l1RpcUrl, { ...options, batch: true }) }) as PublicClient
