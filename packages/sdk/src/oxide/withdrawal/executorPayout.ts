@@ -80,6 +80,7 @@ export function buildExecutorPayout(
     relayerTip: WITHDRAW_RELAYER_TIP,
     feePoolCut: { amount: fee, beneficiary: EthAddress.fromString(deployment.feeJar) },
     compiledRoute: compileExecutorPayout(deployment, recipient),
+    recipient: burn.recipient,
     recoveryAccount: burn.recipient,
     recoverySalt: PAYOUT_RECOVERY_SALT,
   })
@@ -223,6 +224,7 @@ export function buildSwappedExecutorPayout(
       ...args,
       payoutDai: payoutDai({ ...args, fee, daiForGas: args.gas?.dai ?? 0n }),
     }),
+    recipient: EthAddress.fromString(args.recipient),
     recoveryAccount: EthAddress.fromString(args.recovery.account),
     recoverySalt: args.recovery.salt,
     recoveryMemo: encodeWithdrawalMemo({ executorPayout: { nonce: args.nonce } }),

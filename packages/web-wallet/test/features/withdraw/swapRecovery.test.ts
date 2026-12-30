@@ -122,6 +122,7 @@ const {
   SWAP_STUCK_THRESHOLD_MS,
   deriveStablecoinPayoutRecoverySalt,
   deriveSwapEscrowRecoverySalt,
+  hideOwnAccount,
   runSwapEscrowExecute: runExecuteForReal,
   runSwapEscrowRecovery: runRecoveryForReal,
 } = await import("@obsidion/front-core")
@@ -144,11 +145,23 @@ const RAILS = {
   oxideAccountPasskey: h.oxideAccountPasskey,
 }
 
-/** Sends `page`'s L1 exits over the suite's channels, and signs a visitor's over its wallet. */
+/**
+ * Sends `page`'s L1 exits over the suite's channels, which hide ACCOUNT as the page's do, and signs
+ * a visitor's over its wallet.
+ */
 function fakeL1(page: Session["page"]) {
-  vi.spyOn(page.platform.l1, "viaHelperPage").mockImplementation(() => h.bridgeActive.current)
-  vi.spyOn(page.platform.l1, "walletChannel").mockImplementation(h.injectedWalletChannel)
-  vi.spyOn(page.platform.l1, "helperPageChannel").mockImplementation(h.desktopBridgeChannel)
+  const exits = hideOwnAccount(
+    {
+      viaHelperPage: () => h.bridgeActive.current,
+      walletChannel: h.injectedWalletChannel,
+      helperPageChannel: h.desktopBridgeChannel,
+      helperPageTransfer: async () => HASH,
+    },
+    async () => ACCOUNT,
+  )
+  vi.spyOn(page.platform.l1, "viaHelperPage").mockImplementation(exits.viaHelperPage)
+  vi.spyOn(page.platform.l1, "walletChannel").mockImplementation(exits.walletChannel)
+  vi.spyOn(page.platform.l1, "helperPageChannel").mockImplementation(exits.helperPageChannel)
   vi.spyOn(page.platform.l1Wallet, "clients").mockImplementation(
     async () =>
       ({

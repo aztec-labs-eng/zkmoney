@@ -44,6 +44,30 @@ describe('buildMultiStepWithdrawal', () => {
     );
   });
 
+  describe('the recovery account, which names the user', () => {
+    const recoveryAccount = EthAddress.random();
+    const account = recoveryAccount.toChecksumString();
+    const elsewhere = EthAddress.random().toChecksumString();
+    // A step holds the account as Across takes its depositor: one ABI word in the call.
+    const step = { target: elsewhere, data: `0x12345678${account.slice(2).toLowerCase().padStart(64, '0')}` as const };
+    const routes = [
+      ['the remainder lane', { remainderRecipient: account, transfers: [], steps: [] }],
+      ['a fixed lane', { remainderRecipient: elsewhere, transfers: [{ amount: 1n, recipient: account }], steps: [] }],
+      ["a step's call", { remainderRecipient: elsewhere, transfers: [], steps: [step] }],
+    ] as const;
+
+    it.each(routes)('is refused in %s, unless it is the recipient', async (_, route) => {
+      const compiledRoute = { ...route, transfers: [...route.transfers], steps: [...route.steps] };
+      const args = { ...(await multiStepArgs()), recoveryAccount, compiledRoute };
+
+      expect(() => buildMultiStepWithdrawal(args)).toThrow(/publishes the recoveryAccount/);
+      expect(() => buildMultiStepWithdrawal({ ...args, recipient: EthAddress.random() })).toThrow(
+        /publishes the recoveryAccount/,
+      );
+      expect(() => buildMultiStepWithdrawal({ ...args, recipient: recoveryAccount })).not.toThrow();
+    });
+  });
+
   it('pays the fee pool cut before the fixed lanes', async () => {
     const args = await multiStepArgs();
     const beneficiary = EthAddress.random();

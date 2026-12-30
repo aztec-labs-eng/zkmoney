@@ -12,6 +12,8 @@ import { browserL1Exits } from "../../../src/app/browserHost"
 import { createPublicClient, custom, UserRejectedRequestError, type Address, type Hex } from "viem"
 import {
   createClock,
+  hideOwnAccount,
+  type L1Exits,
   memoryBackend,
   openDatabase,
   createWithdrawals,
@@ -448,5 +450,27 @@ describe("finalizeChannel", () => {
       opts: { session },
     })
     expect(channel.target).toBe(RECIPIENT)
+  })
+
+  it("still releases a bridge-out from before refund escrows, whose burn names the account", async () => {
+    const account = `0x${"ac".repeat(20)}` as Address
+    const { page } = session as unknown as { page: { platform: { l1: L1Exits } } }
+    const exits = hideOwnAccount(page.platform.l1, async () => account)
+    const hiding = { ...session, page: { ...page, platform: { l1: exits } } } as never
+    bridge.isDesktopL1SubmitActive.mockReturnValue(true)
+    bridge.submitViaDesktopBridge.mockResolvedValue(L1_TX)
+    const open = (patch: Partial<WithdrawalRecord>) =>
+      finalizeChannel({
+        config,
+        record: record(patch),
+        publicClient: {} as never,
+        opts: { session: hiding },
+      })
+    const bridgeOut = { refundTo: account } as WithdrawalRecord["bridgeOut"]
+    const release = await open({ bridgeOut })
+    await expect(release.sendTransaction(PORTAL, account)).resolves.toBe(L1_TX)
+    await expect((await open({})).sendTransaction(PORTAL, account)).rejects.toMatchObject({
+      code: "tx.publishesAccount",
+    })
   })
 })

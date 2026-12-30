@@ -109,9 +109,12 @@ async function refundChannel(
   opts: SelfRefundOptions,
 ): Promise<L1ExitChannel> {
   const { l1 } = page.platform
-  if (!l1.viaHelperPage()) return await l1.walletChannel({ from: opts.from, onStage: opts.onStage })
+  const publishes = [record.to as Address]
+  if (!l1.viaHelperPage())
+    return await l1.walletChannel({ from: opts.from, onStage: opts.onStage, publishes })
   return l1.helperPageChannel({
     destination: record.to as Address,
+    publishes,
     chainId: page.config.l1ChainId,
     publicClient: page.chain.l1Client(),
     display: {

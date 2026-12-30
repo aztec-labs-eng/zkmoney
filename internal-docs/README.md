@@ -66,6 +66,7 @@ The copy of a document in this repository is authoritative. Some documents also 
 
 - [`conventions/wallet-architecture.md`](conventions/wallet-architecture.md): the wallet architecture and coding guidelines.
 - [`conventions/trust-assumptions.md`](conventions/trust-assumptions.md): what the wallet trusts rather than defends against.
+- [`conventions/privacy.md`](conventions/privacy.md): the privacy invariants, and how to review what a change makes public.
 - [`conventions/package-graph.md`](conventions/package-graph.md): the pnpm package graph and its checks.
 - [`conventions/test-all.md`](conventions/test-all.md): the build and test approach, and how CI3 runs the tests.
 - [`conventions/sequence-diagrams.md`](conventions/sequence-diagrams.md): rules for Mermaid sequence diagrams.

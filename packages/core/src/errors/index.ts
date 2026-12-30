@@ -3,6 +3,8 @@ export type ErrorCode =
   | "tx.interrupted"
   | "tx.failed"
   | "tx.overGasLimit"
+  /** An L1 transaction would name the user's own account, which owns their tag; it was not sent. */
+  | "tx.publishesAccount"
   /** The node did not answer a transaction's receipt read. */
   | "tx.receiptUnread"
   | "balance.unread"

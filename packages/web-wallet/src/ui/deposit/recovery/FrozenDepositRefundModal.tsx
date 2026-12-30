@@ -21,7 +21,6 @@ import { useSession } from "../../../session/session"
 import copy from "@obsidion/wallet-features/deposit/recovery/FrozenDepositRefundModal.copy"
 import { refundFrozenDeposit } from "@obsidion/wallet-features/flows/deposit/frozenDepositRefund"
 import type { StrandedFrozenDeposit } from "@obsidion/wallet-features/flows/deposit/strandedToken"
-import { desktopBridgeChannel, injectedWalletChannel } from "../../../session/l1ExitChannels"
 
 /** Refunds a previous version's deposit stuck in its frozen portal, or hands it to the upgrade. */
 export function FrozenDepositRefundModal({
@@ -33,7 +32,7 @@ export function FrozenDepositRefundModal({
 }) {
   const analytics = useAnalytics()
   const session = useSession()
-  const { config, pace } = session.page
+  const { config } = session.page
   const { l1AddressUrl } = useL1Links()
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
@@ -104,7 +103,7 @@ export function FrozenDepositRefundModal({
           {copy.moveInstead}
         </TextButton>
       }
-      run={({ wagmi, from, onHelperOpened, onStage, nextRequest }) =>
+      run={({ from, onHelperOpened, onStage, nextRequest }) =>
         runOperation(
           session,
           flowCancelled(session.page.platform),
@@ -117,18 +116,18 @@ export function FrozenDepositRefundModal({
           },
           async () => {
             const to = target as Address
+            const { l1 } = session.page.platform
             const channel = bridgeMode
-              ? desktopBridgeChannel({
+              ? l1.helperPageChannel({
                   destination: to,
+                  publishes: [to],
                   chainId: config.l1ChainId,
                   publicClient: l1PublicClient(config),
                   display: { title: copy.helperTitle, lines: [[copy.to, to]] },
                   onHelperOpened,
                   onStage,
-                  pace,
-                  clock: session.page,
                 })
-              : await injectedWalletChannel(config, { wagmi, from, onStage, pace })
+              : await l1.walletChannel({ from, onStage, publishes: [to] })
             const result = await refundFrozenDeposit(session, frozen, to, channel, nextRequest)
             setPaid({ amount: result.refunded, to })
             return result.hashes

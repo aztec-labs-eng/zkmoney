@@ -104,13 +104,6 @@ describe("buildExecutorBridgeOut", () => {
     },
   )
 
-  it("publishes the recovery account nowhere in the release", () => {
-    const { operation } = buildExecutorBridgeOut(DEPLOYMENT, args("USDC"))
-    const published = operation.userPayload.toString("hex")
-    expect(published).toContain(RECIPIENT.slice(2).toLowerCase())
-    expect(published).not.toContain(RECOVERY.slice(2).toLowerCase())
-  })
-
   it("refuses an executor with no factory to hide the recovery account", () => {
     const { recoveryEscrowFactory: _, ...executor } = DEPLOYMENT.executor
     expect(() => buildExecutorBridgeOut({ ...DEPLOYMENT, executor }, args("USDC"))).toThrow(

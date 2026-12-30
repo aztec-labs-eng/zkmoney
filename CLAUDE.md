@@ -4,6 +4,8 @@ The monorepo of zk.money, an Aztec privacy wallet: the web wallet, its backend a
 
 The wallet trusts what [trust assumptions](./internal-docs/conventions/trust-assumptions.md) lists. A bug or security report that needs one of them to fail is out of scope: cite its ID when you triage it.
 
+zk.money is a privacy product. What a change makes public follows [the privacy invariants](./internal-docs/conventions/privacy.md), and a leak blocks the merge.
+
 ## Workflow
 
 Implement a change however you like. CI and a hook check what leaves your machine, and a repo skill meets each check:

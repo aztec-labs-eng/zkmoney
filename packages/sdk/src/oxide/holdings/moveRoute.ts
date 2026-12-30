@@ -160,7 +160,10 @@ export function routeWithdrawal(
   return { operation, payload, calls, recoveryChunks }
 }
 
-/** Every field of a move is fixed-width, so any amounts and secrets size its recovery data. */
+/**
+ * Every field of a move is fixed-width, so any amounts and secrets size its recovery data. The
+ * recovery account is no small number, which the payload would hold as an amount.
+ */
 export const SIZING_MOVE = {
   from: AztecAddress.ZERO,
   amount: 1n,
@@ -169,7 +172,7 @@ export const SIZING_MOVE = {
   minOut: 1n,
   conversionMinOut: 1n,
   recipientCommitment: zeroHash,
-  recovery: { salt: Fr.ZERO, account: "0x0000000000000000000000000000000000000001" },
+  recovery: { salt: Fr.ZERO, account: "0x1111111111111111111111111111111111111111" },
 } as const
 
 /** Throws `move.routeTooLong` when a move in `direction` with `recoveryMemo` cannot fit. */

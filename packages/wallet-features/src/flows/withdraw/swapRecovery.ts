@@ -88,18 +88,21 @@ const amountLine = (burn: Pick<WithdrawalRecord, "amount" | "tokenSymbol">): [st
  * Where the transaction is signed. Neither exit asks who is paid by the submitter: the swap pays
  * the recipient the escrow committed to and tips whoever submits, and the recovery pays the signed
  * `target` — so the desktop launcher's helper page is handed the paid address purely to show it.
+ * `publishes`: who the call names, which a recovery's is its signer.
  */
 async function swapExitChannel(
   record: WithdrawalRecord,
   paid: { label: string; address: Address },
   title: string,
+  publishes: readonly Address[],
   opts: SwapExitOptions,
 ): Promise<L1ExitChannel> {
   const { config, chain, platform } = opts.session.page
   if (!platform.l1.viaHelperPage())
-    return await platform.l1.walletChannel({ from: opts.from, onStage: opts.onStage })
+    return await platform.l1.walletChannel({ from: opts.from, onStage: opts.onStage, publishes })
   return platform.l1.helperPageChannel({
     destination: paid.address,
+    publishes,
     chainId: config.l1ChainId,
     publicClient: chain.l1Client(),
     display: {
@@ -135,6 +138,7 @@ export async function executeSwapWithdrawal(
     record,
     { label: "Recipient", address: record.recipient },
     "Run your zk.money swap",
+    [record.recipient],
     opts,
   )
   return await rails.runSwapEscrowExecute({
@@ -172,6 +176,7 @@ export async function recoverSwapWithdrawal(
     record,
     { label: "Recovered to", address: target },
     "Recover your zk.money withdrawal",
+    [account],
     opts,
   )
   return await rails.runSwapEscrowRecovery({
@@ -252,6 +257,7 @@ async function recoverRelease(
     record,
     { label: "Recovered to", address: target },
     "Recover your zk.money withdrawal",
+    [account],
     opts,
   )
   return await run({
@@ -410,19 +416,23 @@ export type MoveSendWatch = Pick<SwapExitOptions, "from" | "onHelperOpened" | "o
 
 /**
  * The channel a move's L1 call goes out on; the desktop helper page shows `paid`, under the
- * amount of `watch.burn`. It reports to `watch` as a swap exit's channel does.
+ * amount of `watch.burn`. It reports to `watch` as a swap exit's channel does. `publishes`: who the
+ * call names, which a recovery's is its signer.
  */
 export async function l1ExitChannel(
   session: { page: ExitPage },
   title: string,
   paid: { label: string; address: Address },
   watch: MoveSendWatch = {},
+  publishes?: readonly Address[],
 ): Promise<L1ExitChannel> {
   const { config, chain, platform } = session.page
   const { from, onHelperOpened, onStage, burn } = watch
-  if (!platform.l1.viaHelperPage()) return await platform.l1.walletChannel({ from, onStage })
+  if (!platform.l1.viaHelperPage())
+    return await platform.l1.walletChannel({ from, onStage, publishes })
   return platform.l1.helperPageChannel({
     destination: paid.address,
+    publishes,
     chainId: config.l1ChainId,
     publicClient: chain.l1Client(),
     display: { title, lines: [...(burn ? [amountLine(burn)] : []), [paid.label, paid.address]] },
