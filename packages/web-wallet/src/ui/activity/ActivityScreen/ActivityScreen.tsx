@@ -67,7 +67,8 @@ import {
 } from "../ActivityFilters/ActivityFilters"
 import { PAYLINKS_PATH } from "../../shell/navPaths"
 import { useSplits } from "@obsidion/wallet-features/flows/splits/useSplits"
-import { withSplitEntries, type ListedItem } from "@obsidion/wallet-features/splits/splitFeed"
+import { withPaidSplits } from "@obsidion/wallet-features/flows/splits/paidSplits"
+import type { ListedItem } from "@obsidion/wallet-features/splits/splitFeed"
 import { SplitRow } from "../../splits/SplitRow/SplitRow"
 import copy from "./ActivityScreen.copy"
 import styles from "./ActivityScreen.module.css"
@@ -129,6 +130,7 @@ function Activity({ pages }: { pages: TransferPages }) {
   const walletSession = useSession()
   const { transfers, reads, page: session } = walletSession
   const splits = useSplits(walletSession).records
+  const requests = useStore(walletSession.requests.view)
   const page = useStore(pages.rows)
   const walletToken =
     useWalletToken() ??
@@ -151,7 +153,9 @@ function Activity({ pages }: { pages: TransferPages }) {
   const vaults = useVaults()
   const vaultNames = useVaultFaces()
   const source = { vaults: vaultNames, config: session.config, ensNames: session.chain.ensName }
-  const list = selectActivity(feed, pagedItems(feed.items, page), filters, now, assets)
+  // A split everyone paid stays listed. Requests lists the open ones.
+  const items = withPaidSplits(feed.items, splits, requests)
+  const list = selectActivity(feed, pagedItems(items, page), filters, now, assets)
   const onSavings = list.account === "savings"
   const hydrated = onSavings ? feed.savings.hydrated : feed.hydrated
   const assetsRead = list.account === "main" ? list.assets : undefined
@@ -162,11 +166,7 @@ function Activity({ pages }: { pages: TransferPages }) {
   const unclaimed = feed.items.filter(isOutstandingLink).length
   const applied = activeFilters(filters)
   // A move under the Savings filter reads as on the Wallet: unsigned, its direction in its line.
-  // A split's unpaid shares list as one entry, which opens the split.
-  const listed: readonly ListedItem[] = onSavings
-    ? list.items
-    : withSplitEntries(list.items, splits)
-  const days = groupByDay<ListedItem>(listed).map(({ day, items }) => ({
+  const days = groupByDay<ListedItem>(list.items).map(({ day, items }) => ({
     day,
     rows: items.map((item) =>
       item.kind === "split" ? (

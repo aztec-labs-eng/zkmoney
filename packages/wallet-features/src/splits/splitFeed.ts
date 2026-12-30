@@ -1,16 +1,20 @@
-/** The feed's lists with a split's unpaid share requests as one entry, which opens the split. */
+/** The feed's lists with a split as one entry, which opens the split. */
 import type { FeedItem, Money, OperationRecord, SplitRecord } from "@obsidion/front-core/headless"
 
 export interface SplitEntry {
   kind: "split"
   id: string
-  /** When the split was made: where its first share would list. */
+  /**
+   * When the split was made: where its first share would list. Once everyone has paid, when it was
+   * last paid.
+   */
   ts: number
   direction: "in"
-  pending: true
+  /** Someone still owes a share. */
+  pending: boolean
   index: number
   note: string
-  /** What its unpaid shares add up to. */
+  /** What its unpaid shares add up to, or all of them once everyone has paid. */
   amount: Money
   /** Its shares, and how many of them are paid, once the split itself is read. */
   count?: number
