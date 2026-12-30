@@ -1,6 +1,15 @@
 import { useState } from "react"
 import { Modal, Pressable, StyleSheet, useWindowDimensions, View } from "react-native"
-import { Icon, opacity, Qr, radius, space, Text, usePalette } from "@obsidion/mobile-ds"
+import {
+  Icon,
+  opacity,
+  Qr,
+  radius,
+  space,
+  Text,
+  usePalette,
+  type IconName,
+} from "@obsidion/mobile-ds"
 import { copy } from "./FullScreenCode.copy"
 
 /**
@@ -15,16 +24,12 @@ export function FullScreenCode({ value, label }: { value?: string; label: string
   const close = () => setOpen(false)
   return (
     <>
-      <Pressable
-        accessibilityRole="button"
-        hitSlop={space[8]}
+      <CodeAction
+        icon="qr-code"
+        label={copy.fullScreen}
         disabled={!value}
         onPress={() => setOpen(true)}
-        style={({ pressed }) => [styles.button, pressed && styles.pressed]}
-      >
-        <Icon name="qr-code" size={16} color={color.textPrimary} />
-        <Text variant="captionMed">{copy.fullScreen}</Text>
-      </Pressable>
+      />
       {value && (
         <Modal visible={open} animationType="fade" onRequestClose={close}>
           <Pressable
@@ -44,9 +49,41 @@ export function FullScreenCode({ value, label }: { value?: string; label: string
   )
 }
 
+/** Its reach past the words: 44 points tall over a caption line, and short of the next action. */
+const REACH = { top: space[16], bottom: space[16], left: space[8], right: space[8] }
+
+/** A small action under a code, such as Full screen, or Share beside it. */
+export function CodeAction({
+  icon,
+  label,
+  disabled,
+  onPress,
+}: {
+  icon: IconName
+  label: string
+  disabled?: boolean
+  onPress(): void
+}) {
+  const { color } = usePalette()
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled: !!disabled }}
+      hitSlop={REACH}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [styles.button, pressed && styles.pressed, disabled && styles.off]}
+    >
+      <Icon name={icon} size={16} color={color.textPrimary} />
+      <Text variant="captionMed">{label}</Text>
+    </Pressable>
+  )
+}
+
 const styles = StyleSheet.create({
-  button: { flexDirection: "row", alignItems: "center", gap: 6 },
+  button: { flexDirection: "row", alignItems: "center", gap: space[6] },
   pressed: { opacity: opacity.pressed },
+  off: { opacity: opacity.off },
   screen: { flex: 1, alignItems: "center", justifyContent: "center", gap: space[24] },
   tile: { padding: space[16], borderRadius: radius[16] },
 })

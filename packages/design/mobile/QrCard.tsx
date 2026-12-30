@@ -3,6 +3,7 @@ import { StyleSheet, View } from "react-native"
 import { Announced } from "./Announced"
 import { Icon } from "./Icon"
 import { Qr } from "./Qr"
+import { GradientSpinner } from "./Spinner"
 import { Text } from "./Text"
 import { opacity, radius, size, space } from "./tokens"
 import { themedStyles, usePalette } from "./theme"
@@ -35,7 +36,13 @@ export function QrCard({ value, busy, failed, label, title, lead, action, footer
           {value ? (
             <Qr value={value} size={QR} busy={busy} label={label} />
           ) : (
-            <View style={styles.empty} />
+            <View
+              style={styles.empty}
+              accessibilityLabel={busy ? label : undefined}
+              accessibilityState={busy ? { busy: true } : undefined}
+            >
+              {busy && <GradientSpinner size={size.cardSpinner} />}
+            </View>
           )}
         </View>
         <View style={styles.text}>
@@ -70,7 +77,7 @@ const useStyles = themedStyles(({ color }) => ({
   top: { alignItems: "center", gap: space[16] },
   tile: { padding: space[8], borderRadius: radius[12], backgroundColor: color.white },
   failed: { opacity: opacity.off },
-  empty: { width: QR, height: QR },
+  empty: { width: QR, height: QR, alignItems: "center", justifyContent: "center" },
   text: { alignSelf: "stretch", alignItems: "center", gap: space[6] },
   title: { flexDirection: "row", alignItems: "center", gap: space[8] },
   action: { paddingTop: space[4] },
