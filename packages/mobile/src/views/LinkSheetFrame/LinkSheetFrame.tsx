@@ -24,29 +24,43 @@ export interface LinkSheetProps {
   onClose(): void
 }
 
-interface Props {
+interface ContentProps {
   /** The amount, or the sheet's own title until the page has read one. */
   title: string
   /** Who the money comes from or goes to. */
   subtitle: string | undefined
   /** The sender's or the requester's note. */
   note: string | undefined
-  onClose(): void
+  /** Back to the sheet's last step, such as a split's names from its open places. */
+  onBack?(): void
   /** The sheet's step: its words and its actions. */
   children: ReactNode
 }
 
-/** A paylink's or a request link's sheet: the amount, who, the link's mark and the note, over its step. */
-export function LinkSheetFrame({ title, subtitle, note, onClose, children }: Props) {
+/**
+ * What a link's sheet shows inside its `Sheet`: the amount, who, the link's mark and the note, over
+ * its step. The claim sheet swaps it for the claim's outcome inside the same `Sheet`.
+ */
+export function LinkSheetContent({ title, subtitle, note, onBack, children }: ContentProps) {
   return (
-    <Sheet onClose={onClose}>
+    <>
       <SheetHead
         title={title}
         subtitle={subtitle}
         mark={<Disc icon="link" size={size.optionMark} />}
+        {...(onBack && { onBack })}
       />
       {note && <NoteLine icon="chat-bubble" label={fill(copy.note, { note })} spoken={note} tile />}
       <View style={styles.body}>{children}</View>
+    </>
+  )
+}
+
+/** A request link's sheet: the amount, who, the link's mark and the note, over its step. */
+export function LinkSheetFrame({ onClose, ...content }: ContentProps & { onClose(): void }) {
+  return (
+    <Sheet onClose={onClose}>
+      <LinkSheetContent {...content} />
     </Sheet>
   )
 }

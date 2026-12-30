@@ -1,29 +1,43 @@
 import {
   MARKET_FIGURE_DECIMALS,
   USD_PRICE_DECIMALS,
-  spotUsd,
+  investTotal,
   type AssetMarket,
   type AssetPrice,
+  type BalanceView,
+  type InvestLine,
   type InvestLineFigures,
   type PriceTimeframe,
   type QueryState,
 } from "@obsidion/front-core/headless"
 import { formatDateLabel, formatTimeLabel } from "../../dateLabels"
-import { usdAtomicFloor, usdCharge } from "../../format"
-import { selectFigure, type FigureSync } from "../../balanceFigure"
+import { usdAtomicFloor } from "../../format"
+import { selectFigure, tokensSync, type Figure, type FigureSync } from "../../balanceFigure"
+
+/** Whether Invest has an asset to show: one the profile lists, or a delisted one the account holds. */
+export const investOpen = (
+  listed: readonly string[] | undefined,
+  line: Pick<InvestLine, "lines">,
+): boolean => !!listed?.length || line.lines.length > 0
+
+/**
+ * What Invest's assets are worth together, as its head shows it: front-core's `investTotal`, final
+ * once this session read the balance of each asset.
+ */
+export const selectInvestFigure = (
+  invest: InvestLine,
+  balances: Pick<BalanceView, "syncing" | "readTokens">,
+): Figure =>
+  selectFigure(
+    investTotal(invest),
+    tokensSync(
+      balances,
+      invest.lines.map(({ asset }) => asset.l2Token),
+    ),
+  )
 
 /** `$1,729.25`: a dollar price at `USD_PRICE_DECIMALS`, the cents truncated. */
 export const priceUsd = (usd: bigint): string => usdAtomicFloor(usd, USD_PRICE_DECIMALS)
-
-/**
- * `$0.10`: what `units` of a token with `decimals` are worth at `price`. Absent while the price
- * is unread.
- */
-export const unitsUsd = (
-  units: bigint,
-  decimals: number,
-  price: Pick<AssetPrice, "usd"> | undefined,
-): string | undefined => (price ? usdCharge(spotUsd(units, decimals, price)) : undefined)
 
 /** `4.18`: hundredths of a percent, unsigned, as a view shows them. */
 const percentText = (hundredths: number): string => {

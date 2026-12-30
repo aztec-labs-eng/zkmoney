@@ -28,10 +28,8 @@ import type { AppRollupRoot } from '../rollup/rollup_setup.js';
 
 /** The contracts that zk.money deploys next to each test portal. */
 export interface PortalPeriphery {
-  depositSubsidyAddress: EthAddress;
-  withdrawalSubsidyAddress: EthAddress;
   plainWithdrawalExecutor: WithdrawalExecutor;
-  /** Deployed next to `plainWithdrawalExecutor`, with the same fee and its own withdrawal subsidy, as each bridge deploys it. */
+  /** Deployed next to `plainWithdrawalExecutor`, with the same fee, as each bridge deploys it. */
   stablecoinWithdrawalExecutor: StablecoinWithdrawalExecutor;
   /** The executor a relayer sends withdrawals through. */
   operationExecutorAddress: EthAddress;
@@ -101,7 +99,7 @@ export type Portal = Omit<
     ): Portal;
     /**
      * {@link withdrawOps} through the stablecoin withdrawal executor, paid in the portal's asset. `l1Recipient` is also
-     * the recovery account. With `broadcaster`, the finalization request targets the executor's withdrawal subsidy.
+     * the recovery account. With `broadcaster`, the tx also broadcasts the finalization request through it.
      */
     stablecoinWithdrawalOps(
       from: AztecAddress,
@@ -205,8 +203,7 @@ export function withPeriphery(bridge: BridgePortal, rollupSetup: AppRollupRoot, 
         recoveryAccount: l1Recipient,
         finalizationRequestBroadcastParams: params,
       });
-      // The stablecoin withdrawal's request targets the executor's withdrawal subsidy.
-      return stage([operation], params && { ...params, target: periphery.stablecoinWithdrawalExecutor.subsidy });
+      return stage([operation], params);
     },
     refundFrozenNotes: ({ processorTip, tipRecipient, ...args }: RefundArgs<'refundFrozenNotes'>) =>
       BridgePortal.prototype.refundFrozenNotes.call(bridge, {
@@ -230,9 +227,8 @@ export function withPeriphery(bridge: BridgePortal, rollupSetup: AppRollupRoot, 
 
 /**
  * Route a refund through the canonical plain withdrawal executor: it pays `relayerTip` to
- * `tipRecipient` and the remainder to `l1Recipient`. The executor also pays its withdrawal subsidy
- * to a non-zero `tipRecipient`. A `tipRecipient` that the caller does not give defaults to the
- * submitting L1 account when there is a tip to pay.
+ * `tipRecipient` and the remainder to `l1Recipient`. A `tipRecipient` that the caller does not give
+ * defaults to the submitting L1 account when there is a tip to pay.
  */
 export function plainExecutorCall(
   portal: Portal,

@@ -29,6 +29,8 @@ const PROVER_TIP = 70n * 10n ** 18n;
 const GAS_ABOVE_TIP_ETH_USD = 5_000_000n;
 
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
+const WITHDRAWAL_FEE = 10n ** 17n;
+const FEE_BENEFICIARY = EthAddress.fromString(`0x${'fee'.padStart(40, '0')}`);
 
 type DeploymentMode = 'current' | 'historical';
 
@@ -50,9 +52,12 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
     afterAll(() => rollupSetup.teardown());
 
     /** A portal and broadcaster to withdraw from, and the deployment the relayer is pinned to in `mode`. */
-    const deploy = async (mode: DeploymentMode) => {
+    const deploy = async (mode: DeploymentMode, options: { withdrawalFee?: bigint } = {}) => {
       const { accounts, wallet } = rollupSetup.context;
-      const portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
+      const portal = await new PortalFactory(rollupSetup).deployPortal({
+        mintAmount: DEPOSIT_AMOUNT,
+        withdrawalFee: { fee: options.withdrawalFee ?? 0n, beneficiary: FEE_BENEFICIARY },
+      });
       const { contract: broadcaster } = await BroadcasterContract.deploy(wallet, await getBroadcasterArtifact()).send({
         from: accounts[0],
       });
@@ -108,6 +113,34 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
           logger.info(`Withdrawal finalized; relayer ${relayer} earned ${PROCESSOR_TIP}`);
         } finally {
           await stop();
+        }
+      },
+      TIMEOUT,
+    );
+
+    it.each(modes)(
+      'finalizes a %s withdrawal through the stablecoin withdrawal executor and pays its fee',
+      async mode => {
+        const { portal, broadcaster, pinned } = await deploy(mode, { withdrawalFee: WITHDRAWAL_FEE });
+        const relayer = await startWithdrawalRelayer(rollupSetup, portal, broadcaster, pinned);
+        try {
+          await depositToAlice(rollupSetup, portal, DEPOSIT_AMOUNT);
+          const { operationId } = await withdrawWithBroadcast(rollupSetup, portal, broadcaster, {
+            l1Recipient: BOB_L1_RECIPIENT,
+            amount: DEPOSIT_AMOUNT,
+            processorTip: PROCESSOR_TIP,
+            proverTip: PROVER_TIP,
+            executor: 'stablecoin',
+          });
+          await relayer.waitForOperation(operationId, row => row.status === 'executed');
+
+          expect(await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(
+            DEPOSIT_AMOUNT - PROCESSOR_TIP - PROVER_TIP - WITHDRAWAL_FEE,
+          );
+          expect(await portal.getPublicTokenBalance(FEE_BENEFICIARY)).toBe(WITHDRAWAL_FEE);
+          expect(await portal.getPublicTokenBalance(relayer.relayer)).toBe(PROCESSOR_TIP);
+        } finally {
+          await relayer.stop();
         }
       },
       TIMEOUT,

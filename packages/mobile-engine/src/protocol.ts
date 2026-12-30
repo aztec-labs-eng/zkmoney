@@ -13,6 +13,7 @@ import type {
 } from "./protocol/account"
 import type { ContactRequests } from "./protocol/contacts"
 import type { DepositRequests } from "./protocol/deposits"
+import type { InvestRequests } from "./protocol/invest"
 import type { EngineBusy } from "./protocol/lifecycle"
 import type { LinkRequests } from "./protocol/links"
 import type { NotificationRequests } from "./protocol/notifications"
@@ -26,6 +27,7 @@ import type { SavingsMoveRequests } from "./protocol/savingsMove"
 import type { ScanRequests } from "./protocol/scan"
 import type { EngineSignUp, SignUpRequests } from "./protocol/signUp"
 import type { signedRequests } from "./protocol/signing"
+import type { SplitRequests } from "./protocol/splits"
 import type { WithdrawRequests } from "./protocol/withdraw"
 import type { BridgedActions, StoreRequests } from "./protocol/stores"
 
@@ -44,9 +46,11 @@ export type * from "./protocol/protection"
 export type * from "./protocol/keyAdd"
 export type * from "./protocol/reports"
 export type * from "./protocol/savings"
+export type * from "./protocol/invest"
 export type * from "./protocol/savingsMove"
 export type * from "./protocol/scan"
 export type * from "./protocol/signUp"
+export type * from "./protocol/splits"
 export type * from "./protocol/stores"
 export type * from "./protocol/withdraw"
 
@@ -153,8 +157,28 @@ export type * from "./protocol/withdraw"
  * remembers each passkey of the account, not only the one that logged in.
  * Version 54 adds `phoneKeySignIn`, which opens a remembered account with its phone key, and a
  * sign-in's `phoneKeySlot`, which the app remembers with the account.
+ * Version 55 says why a failed send's, made paylink's or withdrawal's money never left, `unsent`:
+ * zk.money `closed` before it went out, or it `failed`. A paylink, a withdrawal and a move name
+ * the Operation that made them, `operationId`.
+ * Version 56 adds ETH for gas to a withdrawal to Ethereum: `gas` on `quoteWithdrawal`'s reply, on
+ * `quoteWithdrawalArrival`, on `withdraw`, on `queueAction` and `dropped`, and on `paymentRun`.
+ * `quoteWithdrawal`'s reply also says when an Ethereum address is `unused`.
+ * Version 57 adds `retryBoot`, which boots the wallet again at once after a failed boot, and
+ * `reportCrash`, which reports a screen of the app that crashed.
+ * Version 58 adds Invest: the `invest` Store, with each investing asset's units, worth and price,
+ * and `readInvest`, which reads the assets again once their read failed, `investChart` and
+ * `investMarket`, which read an asset's chart and market figures, `investDeposit` with the
+ * `investDeposit` Store, which hand out an asset's deposit address and watch it, and
+ * `quoteInvestWithdrawal` with the `investWithdraw` payment, which withdraw an asset as ETH. A
+ * withdrawal's `invest` names the asset it takes from Investments.
+ * Version 59 says when the phone key logged in, `byPhoneKey`, on `accountProtection`'s reply and
+ * on a kept account.
+ * Version 60 opens a split link in the page: `openLink` and `readScan` answer `split` with its id,
+ * and the `linkSplit` Store holds the split.
+ * Version 61 splits a bill as its requester: the `splitForm`, `splitPage` and `payWays` Stores,
+ * which the app waits on, their requests in `protocol/splits.ts`, and the activity's `split` rows.
  */
-export type ProtocolVersion = 54
+export type ProtocolVersion = 61
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -261,6 +285,7 @@ export interface EngineRequests
     PaymentRequests,
     ContactRequests,
     DepositRequests,
+    InvestRequests,
     LinkRequests,
     NotificationRequests,
     PasskeyCreationRequests,
@@ -271,6 +296,7 @@ export interface EngineRequests
     SavingsMoveRequests,
     ScanRequests,
     SignUpRequests,
+    SplitRequests,
     StoreRequests,
     WithdrawRequests,
     BridgedActions {}

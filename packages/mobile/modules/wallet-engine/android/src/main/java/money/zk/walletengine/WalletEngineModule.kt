@@ -366,6 +366,11 @@ class WalletEngineModule : Module() {
       }
     }
 
+    /** What the notification says of work that is no payment, or null once none of it has words. */
+    Function("nameWork") { title: String? ->
+      ContextCompat.getMainExecutor(context).execute { WorkService.name(title) }
+    }
+
     /**
      * Whether Android shows the payment's notification, so a payment shows while the app is away:
      * the app may post notifications, and the person left its channel on.

@@ -19,6 +19,12 @@ export interface EngineConfig {
    * reports to (`vite.config.ts`). Without it the page sends none.
    */
   usageUrl?: string
+  /**
+   * The wallet proxy's price and market routes Invest reads, as absolute URLs, since the page reads
+   * from its own origin. Without them Invest shows no price.
+   */
+  pricesUrl?: string
+  marketUrl?: string
 }
 
 type Env = Partial<
@@ -34,6 +40,8 @@ type Env = Partial<
     | "VITE_PREDICATE_API_KEY"
     | "VITE_PREDICATE_BASE_URL"
     | "VITE_ZKMONEY_API_URL"
+    | "VITE_PRICES_URL"
+    | "VITE_MARKET_URL"
     | "VITE_PASSKEY_ENVIRONMENT",
     string
   >
@@ -57,6 +65,8 @@ export function readEngineConfig(env: Env): EngineConfig {
       },
     }),
     usageUrl: env.VITE_ZKMONEY_API_URL?.replace(/\/$/, "") || undefined,
+    pricesUrl: env.VITE_PRICES_URL?.replace(/\/$/, "") || undefined,
+    marketUrl: env.VITE_MARKET_URL?.replace(/\/$/, "") || undefined,
   }
 }
 
@@ -66,3 +76,9 @@ export function readEngineConfig(env: Env): EngineConfig {
  * (packages/mobile/app.config.ts).
  */
 export const multiPasskeyOf = (env: Env): boolean => env.VITE_PASSKEY_ENVIRONMENT !== "production"
+
+/**
+ * Whether the page splits bills and reads split links. A page built for production's passkeys leaves
+ * them to the browser, as the app's production variant does (packages/mobile/app.config.ts).
+ */
+export const splitBillOf = (env: Env): boolean => env.VITE_PASSKEY_ENVIRONMENT !== "production"

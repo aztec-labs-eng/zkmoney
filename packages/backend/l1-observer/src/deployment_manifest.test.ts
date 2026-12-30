@@ -16,16 +16,13 @@ import {
 } from './deployment_manifest.js';
 import {
   ACCOUNT_FACTORY,
-  DEPOSIT_SUBSIDY,
   FPC_FUNDER,
   L2_TOKEN,
   MANIFEST_URL,
   NAME_REGISTRY,
   SIPA_FACTORY,
   SOURCE_PORTAL,
-  STABLECOIN_WITHDRAWAL_SUBSIDY,
   TOKEN,
-  WITHDRAWAL_SUBSIDY,
   ZERO_ADDRESS,
   deploymentOf,
   entry,
@@ -252,14 +249,10 @@ describe('parseManifest', () => {
   });
 
   it('makes one entry for each bridge of a deployment, and the entries share its label', () => {
-    const subsidyB = '0x0000000000000000000000000000000000000016' as Address;
     const manifest = parseManifest(
       MANIFEST_URL,
       releasesDocument([
-        deploymentOf(
-          entry({ portal: PORTAL_A }),
-          entry({ portal: PORTAL_B, l2Token: `0x${'22'.repeat(32)}`, depositSubsidy: subsidyB }),
-        ),
+        deploymentOf(entry({ portal: PORTAL_A }), entry({ portal: PORTAL_B, l2Token: `0x${'22'.repeat(32)}` })),
         deploymentOf(entry({ portal: OTHER, label: 'v2' })),
       ]),
     );
@@ -274,10 +267,8 @@ describe('parseManifest', () => {
       depositSIPAFactory: SIPA_FACTORY,
       nameRegistry: NAME_REGISTRY,
       l2Token: `0x${'22'.repeat(32)}`,
-      depositSubsidy: subsidyB,
     });
-    expect(manifest.deployments[0].depositSubsidy).toBe(DEPOSIT_SUBSIDY);
-    expect(distinctAddresses(manifest, 'depositSubsidy')).toEqual([DEPOSIT_SUBSIDY, subsidyB]);
+    expect(manifest.deployments[0].l2Token).toBe(L2_TOKEN);
   });
 
   it('rejects two bridges of one deployment with the same portal', () => {
@@ -453,36 +444,30 @@ describe('parseManifest', () => {
     expect(parseManifest(MANIFEST_URL, value).deployments.map(item => item.label)).toEqual(['v1']);
   });
 
-  it('reads an entry published before the subsidy and broadcaster renames', () => {
-    const legacy = entry({ l2SipaBroadcaster: L2_TOKEN });
-    legacy.depositSubsidyManager = legacy.depositSubsidy;
-    legacy.withdrawalSubsidyManager = legacy.withdrawalSubsidy;
-    delete legacy.depositSubsidy;
-    delete legacy.withdrawalSubsidy;
-    delete legacy.proverSubsidy;
+  it('reads the broadcaster of an older entry under its older name', () => {
+    const older = entry({ l2SipaBroadcaster: L2_TOKEN });
 
-    const [deployment] = parseManifest(MANIFEST_URL, manifestDocument([legacy])).deployments;
-
-    expect(deployment).toMatchObject({
-      depositSubsidy: DEPOSIT_SUBSIDY,
-      withdrawalSubsidy: WITHDRAWAL_SUBSIDY,
-      proverSubsidy: ZERO_ADDRESS,
-      l2Broadcaster: L2_TOKEN,
-    });
+    expect(parseManifest(MANIFEST_URL, manifestDocument([older])).deployments[0].l2Broadcaster).toBe(L2_TOKEN);
   });
 
-  it('rejects an entry with the new names and no prover subsidy', () => {
-    const current = entry({});
-    delete current.proverSubsidy;
+  it('ignores the subsidy fields that a published entry lists', () => {
+    const published = entry({
+      depositSubsidy: OTHER,
+      withdrawalSubsidy: OTHER,
+      stablecoinWithdrawalSubsidy: OTHER,
+      proverSubsidy: OTHER,
+    });
 
-    expect(() => parseManifest(MANIFEST_URL, manifestDocument([current]))).toThrow('proverSubsidy');
+    expect(parseManifest(MANIFEST_URL, manifestDocument([published]))).toEqual(
+      parseManifest(MANIFEST_URL, manifestDocument([entry()])),
+    );
   });
 
   it('ignores a pre-launch prod label on mainnet, even when its entry is malformed', () => {
     const manifest = parseManifest(
       MANIFEST_URL,
       manifestDocument([
-        entry({ portal: PORTAL_B, chainId: '1', label: 'v4', depositSubsidy: undefined }),
+        entry({ portal: PORTAL_B, chainId: '1', label: 'v4', l2Token: undefined }),
         entry({ portal: PORTAL_A, chainId: '1', label: 'v6' }),
       ]),
     );
@@ -518,29 +503,8 @@ describe('parseManifest', () => {
     );
   });
 
-  it('treats a missing or empty deposit subsidy as the zero address', () => {
-    const missing = entry({ portal: PORTAL_A });
-    delete missing.depositSubsidy;
-    const manifest = parseManifest(
-      MANIFEST_URL,
-      manifestDocument([
-        missing,
-        entry({ portal: PORTAL_B, label: 'v2', depositSubsidy: '' }),
-        entry({ portal: '0x00000000000000000000000000000000000000cc', label: 'v3' }),
-      ]),
-    );
-
-    expect(manifest.deployments.map(deployment => deployment.depositSubsidy)).toEqual([
-      ZERO_ADDRESS,
-      ZERO_ADDRESS,
-      DEPOSIT_SUBSIDY,
-    ]);
-    expect(distinctAddresses(manifest, 'depositSubsidy')).toEqual([DEPOSIT_SUBSIDY]);
-  });
-
   it('reads the optional contracts of an entry', () => {
     const contracts = {
-      stablecoinWithdrawalSubsidy: STABLECOIN_WITHDRAWAL_SUBSIDY,
       swapEscrowFactory: '0x0000000000000000000000000000000000000021',
       swapEscrowFactoryV2: '0x0000000000000000000000000000000000000022',
       cctpBridgeEscrowFactory: '0x0000000000000000000000000000000000000023',
@@ -563,7 +527,6 @@ describe('parseManifest', () => {
     delete bridge.depositSIPAFactory;
     delete bridge.accountFactory;
     delete bridge.nameRegistry;
-    delete bridge.depositSubsidy;
     delete bridge.fpcFunder;
 
     const manifest = parseManifest(MANIFEST_URL, manifestDocument([entry({ portal: PORTAL_A }), bridge]));
@@ -572,32 +535,17 @@ describe('parseManifest', () => {
       depositSIPAFactory: undefined,
       accountFactory: undefined,
       nameRegistry: undefined,
-      depositSubsidy: ZERO_ADDRESS,
       fpcFunder: undefined,
     });
     expect(distinctSIPAFactories(manifest)).toEqual([SIPA_FACTORY]);
     expect(distinctAddresses(manifest, 'accountFactory')).toEqual([ACCOUNT_FACTORY]);
     expect(distinctAddresses(manifest, 'nameRegistry')).toEqual([NAME_REGISTRY]);
-    expect(distinctAddresses(manifest, 'depositSubsidy')).toEqual([DEPOSIT_SUBSIDY]);
     expect(distinctAddresses(manifest, 'fpcFunder')).toEqual([FPC_FUNDER]);
   });
 
-  it('accepts the zero address for a subsidy contract or FPC funder', () => {
-    const manifest = parseManifest(
-      MANIFEST_URL,
-      manifestDocument([
-        entry({
-          depositSubsidy: ZERO_ADDRESS,
-          withdrawalSubsidy: ZERO_ADDRESS,
-          proverSubsidy: ZERO_ADDRESS,
-          fpcFunder: ZERO_ADDRESS,
-        }),
-      ]),
-    );
+  it('accepts the zero address for the FPC funder', () => {
+    const manifest = parseManifest(MANIFEST_URL, manifestDocument([entry({ fpcFunder: ZERO_ADDRESS })]));
 
-    expect(distinctAddresses(manifest, 'depositSubsidy')).toEqual([]);
-    expect(distinctAddresses(manifest, 'withdrawalSubsidy')).toEqual([]);
-    expect(distinctAddresses(manifest, 'proverSubsidy')).toEqual([]);
     expect(distinctAddresses(manifest, 'fpcFunder')).toEqual([]);
   });
 });
@@ -605,10 +553,7 @@ describe('parseManifest', () => {
 describe('manifest handles', () => {
   const manifest = parseManifest(
     MANIFEST_URL,
-    manifestDocument([
-      entry({ portal: PORTAL_A }),
-      entry({ portal: PORTAL_B, label: 'v2', nameRegistry: REGISTRY_B, withdrawalSubsidy: OTHER }),
-    ]),
+    manifestDocument([entry({ portal: PORTAL_A }), entry({ portal: PORTAL_B, label: 'v2', nameRegistry: REGISTRY_B })]),
   );
 
   it('lists the portal of every entry', () => {
@@ -658,8 +603,8 @@ describe('manifest handles', () => {
   });
 
   it('rejects a handle the entries disagree on', () => {
-    expect(() => singleAddress(manifest, 'withdrawalSubsidy')).toThrow(
-      `disagree on withdrawalSubsidy: ${PORTAL_A} has ${WITHDRAWAL_SUBSIDY}, ${PORTAL_B} has ${OTHER}`,
+    expect(() => singleAddress(manifest, 'portal')).toThrow(
+      `disagree on portal: ${PORTAL_A} has ${PORTAL_A}, ${PORTAL_B} has ${PORTAL_B}`,
     );
   });
 });

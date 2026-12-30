@@ -5,6 +5,7 @@ import {
   failureTile,
   failureWords,
   offersReport,
+  paymentFailed,
   splitWords,
   wordsTile,
 } from "../../../src/logic/failure/failure.ts"
@@ -126,3 +127,15 @@ for (const [what, failure, text] of debugCases) {
     assert.equal(debugText(failure), text)
   })
 }
+
+test("a payment that went and failed takes its outcome, and a refusal or a worded code keeps its tile", () => {
+  const cases: [failure: Parameters<typeof paymentFailed>[0], failed: boolean][] = [
+    [{ code: "tx.failed" }, true],
+    [{ code: "unknown" }, true],
+    [{ code: "operation.running" }, false],
+    [{ code: "tx.failed", unreachable: true }, false],
+    [{ code: "unknown", refusal: REFUSAL }, false],
+  ]
+  for (const [failure, failed] of cases)
+    assert.equal(paymentFailed(failure, TILES), failed, failure.code)
+})

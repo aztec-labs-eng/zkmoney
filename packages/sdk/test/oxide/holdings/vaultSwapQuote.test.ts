@@ -5,7 +5,7 @@ import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.
 import type { ConversionKind, ExecutorHolding } from "@obsidion/core/oxide"
 import { decodeFunctionData, getAddress, hexToBytes, isAddressEqual, parseGwei } from "viem"
 import type { Address, Hex, PublicClient, StateOverride } from "viem"
-import { mappingSlot } from "../../../src/oxide/escrow/swapOnWithdrawSimulator.js"
+import { mappingSlot } from "../../../src/oxide/tip/balanceSlot.js"
 import { HOLDING_ADAPTERS } from "../../../src/oxide/holdings/adapters.js"
 import { readHoldingRoute } from "../../../src/oxide/holdings/holdingDeployment.js"
 import { quoteMove } from "../../../src/oxide/holdings/moveQuote.js"

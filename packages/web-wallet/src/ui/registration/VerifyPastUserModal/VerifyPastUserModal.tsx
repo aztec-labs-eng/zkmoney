@@ -314,7 +314,7 @@ export function VerifyPastUserModal(props: {
         {copy.title}
       </GradientText>
       <p className="ww-verify__lede">{props.registered ? copy.ledeRegistered : copy.lede}</p>
-      <div className="ww-verify__connect">
+      <div className="ww-verify__connect ww-connect-wallet">
         <button
           type="button"
           className="zkm-btn-reset zkm-pressable ww-verify__connect-main"
@@ -323,7 +323,7 @@ export function VerifyPastUserModal(props: {
           onClick={flow.connectWallet}
         >
           <span className="ww-verify__connect-icon">
-            <Icon name="wallet" size={24} color="#fff" />
+            <Icon name="plugs-connected" size={20} color="var(--ink)" />
           </span>
           <span className="ww-verify__connect-text">
             <b>

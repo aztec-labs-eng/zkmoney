@@ -9,6 +9,9 @@ import {
   type WrappedCampaign,
 } from "@obsidion/wallet-features/wrapped/wrapped"
 import copy from "@obsidion/wallet-features/wrapped/wrapped.copy"
+import { inviteLink } from "@obsidion/wallet-features/invite/inviteLink"
+import { useInvite } from "@obsidion/wallet-features/flows/invite/useInvite"
+import { useSession } from "../../../session/session"
 import { useAnalytics } from "../../../lib/analytics"
 import { fmt } from "../../../lib/fmt"
 import { Modal } from "../../parts/Modal"
@@ -32,6 +35,7 @@ export function WrappedPlayer({
   onClose: () => void
 }) {
   const analytics = useAnalytics()
+  const { code } = useInvite(useSession())
   const video = useRef<HTMLVideoElement>(null)
   /** The depths this opening has reported. */
   const watched = useRef(new Set<WatchedDepth>())
@@ -73,7 +77,11 @@ export function WrappedPlayer({
   }
   const share = () => {
     analytics.fireEvent("wrapped_shared")
-    window.open(wrappedPostUrl(campaign, copy.post), "_blank", "noopener")
+    window.open(
+      wrappedPostUrl(campaign, code && `https://${inviteLink(code, location.hostname)}`),
+      "_blank",
+      "noopener",
+    )
   }
 
   return (

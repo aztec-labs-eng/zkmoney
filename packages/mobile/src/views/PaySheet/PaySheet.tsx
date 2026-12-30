@@ -1,9 +1,14 @@
-import type { EngineFailure, WithdrawCoin } from "@obsidion/mobile-engine/protocol"
+import type { WithdrawCoin } from "@obsidion/mobile-engine/protocol"
 import {
   coversFastTip,
   selectWithdrawalSpeed,
 } from "@obsidion/wallet-features/withdraw/speedChoice"
+import { defaultGas, GAS_CHIPS } from "@obsidion/wallet-features/withdraw/gasShare"
 import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
+import { payeeName } from "@obsidion/wallet-features/contactName"
+import payCopy from "@obsidion/wallet-features/contacts/PayConfirmForm.copy"
+import shareCopy from "@obsidion/wallet-features/splits/SharePaySheet/SharePaySheet.copy"
+import splitCopy from "@obsidion/wallet-features/splits/SplitLandingScreen/SplitLandingScreen.copy"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, Share, View } from "react-native"
 import {
@@ -23,15 +28,19 @@ import {
   space,
   Text,
   themedStyles,
+  useHaptic,
   usePalette,
 } from "@obsidion/mobile-ds"
 import { coinAmount, dollars, feeDollars, maxAmount } from "../../logic/amount/amount"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
+import { paymentFailed } from "../../logic/failure/failure"
 import { fill, sentences } from "../../logic/fill/fill"
+import { confirmedOutcome } from "../../logic/outcome/outcome"
 import {
   arrivalAsk,
   atomicAmount,
   checkAmount,
+  withGas,
   payRequest,
   pricedAmount,
   shownAmount,
@@ -52,9 +61,11 @@ import {
 } from "../../logic/payment/payment"
 import type { Sends } from "../../logic/payment/sends"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
+import { fixedRequestAmount, savesRequester, shareLine } from "../../logic/pay/sharePay"
 import { useCopy } from "../../hooks/useCopy"
 import { useEngineReply } from "../../hooks/useEngineReply"
 import { networkName } from "../WithdrawScreen/WithdrawScreen"
+import { gasChoice } from "../../logic/withdraw/gasChoice"
 import {
   l1WalletAt,
   networkCoin,
@@ -62,12 +73,14 @@ import {
   speedOfferSnapshot,
   withdrawCoin,
 } from "../../logic/withdraw/withdraw"
-import type { Reports } from "../../logic/report/report"
 import { AmountForm } from "../AmountForm/AmountForm"
 import { useWithdrawNetworks, WithdrawRoute } from "../WithdrawRoute/WithdrawRoute"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
+import { GasQuestion, shownGas } from "../GasQuestion/GasQuestion"
 import { copy as noticeCopy } from "../PaymentNotice/PaymentNotice.copy"
-import { ReportAction } from "../ReportAction/ReportAction"
+import { PaymentOutcome } from "../PaymentOutcome/PaymentOutcome"
+import { SheetSubmit, type SheetSubmitProps } from "../SheetSubmit/SheetSubmit"
 import { SpeedPicker } from "../SpeedPicker/SpeedPicker"
 import { copy as withdrawCopy } from "../WithdrawScreen/WithdrawScreen.copy"
 import { copy } from "./PaySheet.copy"
@@ -78,7 +91,8 @@ import { copy } from "./PaySheet.copy"
  */
 export type PayTo = (
   | { kind: "tag"; tag: string; request?: PaidRequest }
-  | { kind: "address"; address: string }
+  /** `gas` is the ETH for gas the question opens with, in DAI base units; its default when absent. */
+  | { kind: "address"; address: string; gas?: string }
   | { kind: "link" }
 ) & {
   /**
@@ -96,6 +110,8 @@ export interface PaidRequest {
   note?: string
   /** A request link's: the account it was made for, which the send checks the @tag still names. */
   requesterPin?: string
+  /** A split's share, which the sheet reads as the person's share of the bill, as the web's does. */
+  splitShare?: true
 }
 
 interface Props {
@@ -116,6 +132,13 @@ interface Props {
   onConfirmed?(): void
   /** Opens the last payment, which failed while the sheet's payment waited for it. */
   onViewLast(): void
+  /** The person left the outcome the sheet became for its payment, by Close or Try again. */
+  onLeftOutcome?(payment: EnginePayment | undefined): void
+  /**
+   * The balance is short of a request's fixed amount: Add money, then the request's sheet again once
+   * the balance covers it.
+   */
+  onAddMoney?(): void
 }
 
 const IDLE: TagCheck = { status: "idle" }
@@ -127,10 +150,8 @@ const QUOTE_REFRESH_MS = 30_000
 const PRICE_PAUSE_MS = 400
 
 /** A request's amount is what paying it sends, as on the web; one that names none is typed. */
-const fixedAmount = (to: PayTo) => {
-  const asked = to.kind === "tag" ? to.request : undefined
-  return asked && Number(asked.amount) > 0 ? asked.amount : undefined
-}
+const fixedAmount = (to: PayTo) =>
+  fixedRequestAmount(to.kind === "tag" ? to.request?.amount : undefined)
 
 /** The form the sheet opens with: a request's amount and message, or the amount `to` names. */
 export const openingForm = (to: PayTo) => ({
@@ -167,9 +188,10 @@ export function draftSend(
 }
 
 /**
- * The pay sheet: the amount, then the wait, first for the last payment to land when it has not, then
- * until the passkey answers, after which Wallet carries a send. A paylink's sheet shows its link
- * from then, as the web wallet's does, pending until its transaction is in a block.
+ * The pay sheet: the amount, then, for an Ethereum address with no ETH, how much of it to add for
+ * gas, then the wait, first for the last payment to land when it has not, then until the passkey
+ * answers, after which Wallet carries a send. A paylink's sheet shows its link from then, as the web
+ * wallet's does, pending until its transaction is in a block.
  */
 export function PaySheet({
   engine,
@@ -182,6 +204,8 @@ export function PaySheet({
   sends,
   onConfirmed,
   onViewLast,
+  onLeftOutcome,
+  onAddMoney,
 }: Props) {
   const styles = useStyles()
   const demo = !!engine.demo
@@ -260,6 +284,16 @@ export function PaySheet({
   )
   const landingCoin = network && networkCoin(network, picked)
   const landing = landingCoin?.symbol
+  /** The ETH for gas the person picked, or sent; the default until they pick. */
+  const [pickedGas, setPickedGas] = useState<bigint | undefined>(() =>
+    sent?.request.method === "withdraw"
+      ? BigInt(sent.request.params.gas ?? "0")
+      : to.kind === "address" && to.gas !== undefined
+      ? BigInt(to.gas)
+      : undefined,
+  )
+  /** The person went on from the amount to the question of ETH for gas. */
+  const [asking, setAsking] = useState(false)
   // Another chain's quote is for a spendable amount after typing rests and the speed is known, and
   // refreshes while shown.
   const over = checkAmount(amount, balance) === "over"
@@ -285,6 +319,10 @@ export function PaySheet({
     if (repriced !== undefined) quoted.retry()
   }, [repriced])
   const offer = quoted.value?.valid ? quoted.value : undefined
+  /** The withdrawal's quote is on its way. On Ethereum it says whether to ask about ETH for gas. */
+  const unread = !networkPending && !quoted.value && !quoted.failure
+  const gasOffer = network ? undefined : offer?.gas
+  const choice = gasChoice({ GAS_CHIPS, defaultGas }, gasOffer, amount, balance, pickedGas)
   // ether.fi's answer turns on the chain and address alone: it holds while a new amount is priced.
   const [unsupportedOn, setUnsupportedOn] = useState<number>()
   useEffect(() => {
@@ -301,6 +339,16 @@ export function PaySheet({
   const proverTip = speed.proverTip > 0n ? speed.proverTip.toString() : undefined
   const feeText = fee && balance ? feeDollars(fee, balance.decimals) : undefined
   const tipText = proverTip && balance ? feeDollars(proverTip, balance.decimals) : undefined
+  // A withdrawal pays only above its fee, which comes out of the amount.
+  const belowFee = !!fee && !!balance && checkAmount(amount, { ...balance, atomic: fee }) === "ok"
+  // Only an address that is no longer asked goes back to the amount by itself. A balance that dips
+  // while the last payment lands says so on the question, which stays.
+  const onQuestion = asking && !!choice
+  useEffect(() => {
+    if (asking && offer && !onQuestion) setAsking(false)
+  }, [asking, offer, onQuestion])
+  /** The ETH for gas on top of the amount, which only the question adds. */
+  const gas = onQuestion ? choice.gas : 0n
   const lands = offer?.lands
   const minimum = offer?.minimum
   const coin = network ? landing : withdrawCoin(offer?.coins, picked)
@@ -311,6 +359,8 @@ export function PaySheet({
   }, [network, offer])
   const coins = network?.coins ?? (ethereumCoins ?? ["DAI"]).map((c) => ({ symbol: c, label: c }))
   const swapped = !network && !!coin && coin !== "DAI"
+  /** What arrives is priced: a swap, or a gas share, which goes through the same executor. */
+  const priced = swapped || gas > 0n
   // On Ethereum, an address offered no coin takes no withdrawal; off it, an unsupported address takes none.
   const request =
     !unsupported && !networkPending && (network || coin)
@@ -327,6 +377,7 @@ export function PaySheet({
             ...(fee && { fee }),
             ...(proverTip && { proverTip }),
             ...(network && { chainId: network.chainId, ...(lands && { lands: lands.atomic }) }),
+            ...(gas > 0n && { gas: gas.toString() }),
           },
           tag,
           balance,
@@ -340,16 +391,21 @@ export function PaySheet({
     QUOTE_REFRESH_MS,
   )
   const arrival = arriving.value
+  // Ethereum's quote names the fee of DAI alone, so a swap's or a gas share's comes with its price.
+  const arrivalFee = arrival?.fee && balance ? feeDollars(arrival.fee, balance.decimals) : feeText
   // Each edit tells the page the send it makes: the page runs it up to its passkey once the form
   // holds still, so the confirm starts there.
   const edit = (next: { amount: string; note: string }) => {
+    setAsking(false)
     setAmount(next.amount)
     setNote(next.note)
     draftSend(engine, to, next, account.balance)
   }
-  const figure = shownAmount(amount)
+  // What leaves the balance: the amount, and any gas share on top of it.
+  const figure = shownAmount(withGas(amount, gas))
+  const sentGas = sent?.request.method === "withdraw" ? BigInt(sent.request.params.gas ?? 0) : 0n
   /** The confirmed payment's amount, which its wait and link show. */
-  const paid = shownAmount(sent ? sent.request.params.amount : amount)
+  const paid = sent ? shownAmount(withGas(sent.request.params.amount, sentGas)) : figure
   const ours = askedAt === undefined ? undefined : paymentSince(payment, askedAt)
   useEffect(() => {
     if (ours) setLast(ours)
@@ -361,14 +417,36 @@ export function PaySheet({
     if (signedOut && !outcome && !working && !link) onClose()
   }, [signedOut, outcome, working, link, onClose])
 
-  // The paylink didn't go through after its link showed: the form again, with its amount and note.
+  // Saved wallets are Ethereum wallets: another chain always names the address itself.
+  const payee = payeeOf(
+    { tag: toTag ? to.tag : undefined, address },
+    network ? undefined : account.contacts?.l1Wallets,
+  )
+  const standing =
+    link && linkStanding({ payment: ours, last, failure, linked: outcome?.kind === "link" })
+  // Paper's M1.2 and M3.1. Once Wallet carries a send, its notice says how it ends.
+  const unsent = standing
+    ? standing.kind === "unsent"
+      ? standing
+      : undefined
+    : failure && !went?.carried && paymentFailed(failure, failureCopy)
+    ? { failure }
+    : undefined
+  const failed = sent && unsent && confirmedOutcome(sent, payee, unsent.failure, Date.now())
+  useHaptic(failed && `failed:${askedAt}`, failed && "failure")
+
+  // Try again: the step it was confirmed from again, with its amount, note and any ETH for gas
+  // picked, which sends nothing until a confirm.
   const retry = () => {
     setLast(undefined)
     sends.clear()
+    draftSend(engine, to, { amount, note }, account.balance)
   }
   // The page takes no payment until the last one has landed, so the store asks for this one then.
   const onConfirm = () => {
     if (!request) return
+    // The share the person confirmed, or none, stays should the question come back to a new quote.
+    if (onQuestion) setPickedGas(gas)
     onConfirmed?.()
     sends.pay(request)
   }
@@ -378,31 +456,36 @@ export function PaySheet({
   const viewLast = () => {
     if (sends.cancel()) onViewLast()
   }
+  // What came of the last confirm shows on the question, so going back to the amount drops it.
+  const back = () => {
+    sends.clear()
+    setAsking(false)
+  }
   // A close in the frame the payment went finds it gone, and the passkey needs the sheet.
   const cancel = () => {
     if (sends.cancel()) onClose()
   }
 
-  if (link) {
-    const standing = linkStanding({
-      payment: ours,
-      last,
-      failure,
-      linked: outcome?.kind === "link",
-    })
-    // Nothing moved: it failed before the node had it, or the node dropped it.
-    if (standing.kind === "unsent") {
-      return (
-        <Sheet onClose={onClose}>
-          <Unsent
-            failure={standing.failure}
-            reports={engine.reports}
-            onRetry={retry}
-            onClose={onClose}
-          />
-        </Sheet>
-      )
+  // Only the amount of a send to a wallet address pins its button. Its other steps pass null.
+  const unpinned = address ? null : undefined
+  if (failed) {
+    const leaving = (act: () => void) => () => {
+      onLeftOutcome?.(ours ?? last)
+      act()
     }
+    return (
+      <Sheet onClose={leaving(onClose)} footer={unpinned}>
+        <PaymentOutcome
+          outcome={failed}
+          failure={unsent?.failure}
+          reports={engine.reports}
+          onRetry={leaving(retry)}
+          announce
+        />
+      </Sheet>
+    )
+  }
+  if (link && standing && standing.kind !== "unsent") {
     return (
       <Sheet onClose={onClose}>
         <Ready amount={paid} url={link} demo={demo} standing={standing.kind} paused={paused} />
@@ -410,12 +493,19 @@ export function PaySheet({
     )
   }
 
-  // Saved wallets are Ethereum wallets: another chain always names the address itself.
-  const payee = payeeOf(
-    { tag: toTag ? to.tag : undefined, address },
-    network ? undefined : account.contacts?.l1Wallets,
-  )
-  const { title, subtitle } =
+  // A request that fixes its amount is paid as the web's share sheet pays it: its own words, no
+  // message, and Add money in place of Pay while the balance is short.
+  const share =
+    to.kind === "tag" && asked && fixed !== undefined
+      ? {
+          title: fill(shareCopy.payName, { name: payeeName(account.contacts?.all ?? [], to.tag) }),
+          caption: shareLine(asked, splitCopy),
+          savesContact: savesRequester(account.contacts, to.tag, asked.requesterPin)
+            ? fill(payCopy.savesContact, { tag: to.tag })
+            : undefined,
+        }
+      : undefined
+  const named =
     to.kind === "tag"
       ? {
           title: fill(copy.tag.title, { tag: to.tag }),
@@ -431,23 +521,39 @@ export function PaySheet({
               : fill(copy.address.subtitle, { network: networkName(network) }),
         }
       : copy.link
+  const { title, subtitle } = share ? { title: share.title, subtitle: share.caption } : named
   const what = payee
     ? fill(paymentCopy.sending, { amount: paid, tag: payee })
     : fill(paymentCopy.creating, { amount: paid })
+  const parts =
+    sent && sentGas > 0n
+      ? fill(copy.address.parts, {
+          amount: shownAmount(sent.request.params.amount),
+          gas: dollars(String(sentGas), 18),
+        })
+      : undefined
   if (waitingSince !== undefined) {
     return (
-      <Sheet onClose={cancel}>
-        <Wait beat="landing" since={waitingSince} what={what} paused={false} demo={demo} />
+      <Sheet onClose={cancel} footer={unpinned}>
+        <Wait
+          beat="landing"
+          since={waitingSince}
+          what={what}
+          parts={parts}
+          paused={false}
+          demo={demo}
+        />
       </Sheet>
     )
   }
   if (went && working) {
     return (
-      <Sheet>
+      <Sheet footer={unpinned}>
         <Wait
           beat={sheetBeat(ours)}
           since={ours?.since ?? went.at}
           what={what}
+          parts={parts}
           paused={paused}
           demo={demo}
           payment={ours}
@@ -456,11 +562,10 @@ export function PaySheet({
     )
   }
 
-  // A withdrawal pays only above its fee, which comes out of the amount.
-  const belowFee = !!fee && !!balance && checkAmount(amount, { ...balance, atomic: fee }) === "ok"
   const feeNote = tipText
     ? fill(copy.address.noteWithTip, { fee: feeText ?? "…", tip: tipText })
     : fill(copy.address.note, { fee: feeText ?? "…" })
+  const swapBelowFee = tipText ? copy.address.swapBelowFeeWithTip : copy.address.swapBelowFee
   /** What there is to spend, as the sheet shows it. */
   const shownBalance = hidden
     ? copy.hidden
@@ -469,8 +574,163 @@ export function PaySheet({
     : "…"
   // A held payment goes with the sheet.
   const close = held ? cancel : onClose
+  const arrives =
+    gas > 0n
+      ? copy.address.arrivesWithGas
+      : tipText
+      ? copy.address.arrivesWithTip
+      : copy.address.arrives
+  /** Over the button for a wallet address, else under it: what arrives, and what it costs. */
+  const footnote = demo
+    ? copy.demo.note
+    : address && speed.loading
+    ? undefined
+    : network
+    ? unsupported
+      ? undefined
+      : lands && feeText
+      ? fill(copy.address.lands, {
+          received: coinAmount(lands.atomic, lands.decimals),
+          coin: lands.symbol,
+          network: network.name,
+          fee: feeText,
+        })
+      : !typed
+      ? fill(copy.address.landsLater, { network: network.name })
+      : minimum || quoted.failure
+      ? undefined
+      : // Held while the amount is priced, so the sheet keeps its size.
+        fill(copy.address.lands, {
+          received: "…",
+          coin: landingCoin?.label ?? "",
+          network: network.name,
+          fee: "…",
+        })
+    : coin && priced && request
+    ? arrival
+      ? fill(arrives, {
+          amount: coinAmount(arrival.atomic, arrival.decimals),
+          coin,
+          fee: arrivalFee ?? "…",
+          gas: shownGas(gas),
+          ...(tipText && { tip: tipText }),
+        })
+      : arrival === null
+      ? swapBelowFee
+      : arriving.failure
+      ? undefined
+      : fill(copy.address.pricing, { coin: swapped ? coin : "ETH" })
+    : address
+    ? quoted.failure
+      ? undefined
+      : priced
+      ? belowFee
+        ? undefined
+        : fill(copy.address.landsLater, { network: networkName(network) })
+      : feeNote
+    : toTag
+    ? undefined
+    : copy.link.note
+  /** What went wrong with the last confirm, on the step it was confirmed from. */
+  const alerts = (
+    <>
+      {held && (
+        <Callout
+          tone="bad"
+          title={copy.wait.held.title}
+          body={copy.wait.held.body}
+          announce
+          actions={[{ title: copy.wait.held.view, onPress: viewLast }]}
+        />
+      )}
+      {failure && (
+        <FailureMessage
+          failure={failure}
+          reports={engine.reports}
+          {...(toTag && { tag: to.tag })}
+        />
+      )}
+    </>
+  )
+  const unpriced = arriving.failure && (
+    <FailureMessage
+      failure={arriving.failure}
+      reports={engine.reports}
+      // USDC and USDT need the price whatever the ETH, so None helps DAI alone.
+      words={swapped ? undefined : copy.address.gasUnpriced}
+      onRetry={arriving.retry}
+    />
+  )
+  const send = fill(copy.tag.submitAmount, { amount: figure })
+  const ready = !!request && (!address || !speed.loading) && (!priced || !!arrival)
+  if (onQuestion) {
+    const limit = over
+      ? hidden
+        ? copy.address.overBalanceHidden
+        : fill(copy.address.overBalance, { balance: shownBalance })
+      : belowFee || (arrival === null && gas === 0n)
+      ? copy.address.belowFees
+      : arrival === null
+      ? copy.address.gasBelowFee
+      : undefined
+    return (
+      <Sheet onClose={close} footer={unpinned}>
+        <GasQuestion
+          choice={choice}
+          coin={coin ?? "DAI"}
+          onPick={setPickedGas}
+          onBack={back}
+          onClose={close}
+          limit={limit}
+          submit={send}
+          ready={ready}
+          busy={!limit && (speed.loading || (priced && arrival === undefined && !arriving.failure))}
+          onSubmit={onConfirm}
+          footnote={limit ? undefined : footnote}
+        >
+          {alerts}
+          {unpriced}
+        </GasQuestion>
+      </Sheet>
+    )
+  }
+  /** A request's fixed amount is over the balance, which only Add money changes. */
+  const addMoney =
+    share && over && onAddMoney
+      ? () => {
+          if (held && !sends.cancel()) return
+          onAddMoney()
+        }
+      : undefined
+  const step: SheetSubmitProps = {
+    submit: !balance
+      ? copy.checking
+      : choice
+      ? copy.address.continue
+      : addMoney
+      ? shareCopy.addMoney
+      : share
+      ? splitCopy.pay
+      : to.kind !== "link"
+      ? request
+        ? send
+        : copy.tag.submit
+      : copy.link.submit,
+    ready: !!addMoney || ready,
+    busy: !!address && checkAmount(amount, balance) === "ok" && (speed.loading || unread),
+    onSubmit: choice ? () => setAsking(true) : addMoney || onConfirm,
+    footnote,
+    footnoteFirst: !!address,
+  }
+  /** The ETH for gas picked before can't go any more, and Send would leave it out. */
+  const gasDropped = !!address && !network && !!offer && !choice && !!pickedGas
+  /** ether.fi Cash would not credit this deposit, so Send stays off. */
+  const refused = network ? unsupported : !!offer?.etherfi && !offer.coins?.length
+  // A message is to be read before Send, so while one shows the button goes back under it.
+  const pinned =
+    !!address && !(held || failure || quoted.failure || unpriced || gasDropped || refused)
   return (
-    <Sheet onClose={close}>
+    <Sheet onClose={close} footer={pinned ? <SheetSubmit {...step} /> : unpinned}>
       <AmountForm
         title={title}
         subtitle={subtitle}
@@ -480,8 +740,10 @@ export function PaySheet({
         onAmount={(next) => edit({ amount: next, note })}
         editable={fixed === undefined}
         available={{
-          text: fill(copy.available, { amount: shownBalance }),
-          label: hidden ? fill(copy.available, { amount: copy.hiddenSpoken }) : undefined,
+          text: fill(share ? shareCopy.balance : copy.available, { amount: shownBalance }),
+          label: hidden
+            ? fill(share ? shareCopy.balance : copy.available, { amount: copy.hiddenSpoken })
+            : undefined,
         }}
         action={
           fixed !== undefined || !balance
@@ -492,104 +754,30 @@ export function PaySheet({
               }
         }
         limit={
-          over
+          addMoney
+            ? undefined
+            : over
             ? hidden
               ? copy.overspentHidden
               : fill(copy.overspent, { balance: shownBalance })
             : belowFee && feeText
-            ? fill(copy.address.belowFee, { fee: feeText })
+            ? priced
+              ? swapBelowFee
+              : fill(copy.address.belowFee, { fee: feeText })
             : minimum && balance
             ? fill(copy.address.minimum, { amount: feeDollars(minimum, balance.decimals) })
             : undefined
         }
         message={
-          address ? undefined : { value: note, onChange: (text) => edit({ amount, note: text }) }
-        }
-        submit={
-          !balance
-            ? copy.checking
-            : to.kind !== "link"
-            ? request
-              ? fill(copy.tag.submitAmount, { amount: figure })
-              : copy.tag.submit
-            : copy.link.submit
-        }
-        ready={!!request && (!address || !speed.loading) && (!swapped || !!arrival)}
-        busy={
-          (!!address && checkAmount(amount, balance) === "ok" && speed.loading) ||
-          (!!network && !!typed && !offer && !quoted.failure)
-        }
-        onSubmit={onConfirm}
-        footnote={
-          demo
-            ? copy.demo.note
-            : address && speed.loading
+          address || share
             ? undefined
-            : network
-            ? unsupported
-              ? undefined
-              : lands && feeText
-              ? fill(copy.address.lands, {
-                  received: coinAmount(lands.atomic, lands.decimals),
-                  coin: lands.symbol,
-                  network: network.name,
-                  fee: feeText,
-                })
-              : !typed
-              ? fill(copy.address.landsLater, { network: network.name })
-              : minimum || quoted.failure
-              ? undefined
-              : // Held while the amount is priced, so the sheet keeps its size.
-                fill(copy.address.lands, {
-                  received: "…",
-                  coin: landingCoin?.label ?? "",
-                  network: network.name,
-                  fee: "…",
-                })
-            : coin && swapped && request
-            ? arrival
-              ? fill(tipText ? copy.address.arrivesWithTip : copy.address.arrives, {
-                  amount: coinAmount(arrival.atomic, arrival.decimals),
-                  coin,
-                  fee: feeText ?? "…",
-                  ...(tipText && { tip: tipText }),
-                })
-              : arrival === null
-              ? tipText
-                ? copy.address.swapBelowFeeWithTip
-                : copy.address.swapBelowFee
-              : arriving.failure
-              ? feeNote
-              : fill(copy.address.pricing, { coin })
-            : address
-            ? quoted.failure
-              ? undefined
-              : feeNote
-            : toTag
-            ? undefined
-            : copy.link.note
+            : { value: note, onChange: (text) => edit({ amount, note: text }) }
         }
+        {...step}
+        pinned={pinned}
       >
-        {held && (
-          <Callout
-            tone="bad"
-            title={copy.wait.held.title}
-            body={copy.wait.held.body}
-            announce
-            actions={[{ title: copy.wait.held.view, onPress: viewLast }]}
-          />
-        )}
-        {failure && (
-          <FailureMessage
-            failure={failure}
-            reports={engine.reports}
-            {...(toTag && { tag: to.tag })}
-            {...(to.kind === "link" &&
-              failure.code === "tx.failed" && {
-                words: sentences(noticeCopy.failedLink, noticeCopy.failedBody),
-              })}
-          />
-        )}
+        {share?.savesContact && <NoteLine icon="user-follow" label={share.savesContact} />}
+        {alerts}
         {/* Not while the chain is pending, which would show Ethereum in its place. */}
         {address && !networkPending && (
           <WithdrawRoute
@@ -620,6 +808,15 @@ export function PaySheet({
         {address && (
           <SpeedPicker speed={speed} decimals={balance?.decimals ?? 18} onPick={setPickedSpeed} />
         )}
+        {gasDropped && (
+          <Callout
+            tone={gasOffer ? "neutral" : "warn"}
+            title={gasOffer ? copy.address.gasDropped.held : copy.address.gasDropped.unavailable}
+            body={copy.address.gasDropped.body}
+            announce
+            actions={gasOffer ? undefined : [{ title: noticeCopy.tryAgain, onPress: quoted.retry }]}
+          />
+        )}
         {quoted.failure && (
           <FailureMessage
             failure={quoted.failure}
@@ -633,13 +830,7 @@ export function PaySheet({
             onRetry={quoted.retry}
           />
         )}
-        {arriving.failure && (
-          <FailureMessage
-            failure={arriving.failure}
-            reports={engine.reports}
-            onRetry={arriving.retry}
-          />
-        )}
+        {unpriced}
       </AmountForm>
     </Sheet>
   )
@@ -658,6 +849,7 @@ export function Wait({
   beat,
   since,
   what,
+  parts,
   paused,
   demo,
   payment,
@@ -666,6 +858,8 @@ export function Wait({
   /** When the beat began. */
   since: number
   what: string
+  /** Under `what`, what its total is made of, when it is more than the amount typed. */
+  parts?: string
   paused: boolean
   /** The demo runs: its passkey step is simulated, and says so. */
   demo: boolean
@@ -697,6 +891,7 @@ export function Wait({
         accessibilityLabel={sentences(
           title,
           what,
+          parts,
           slow && fill(copy.wait.slowSpoken, { time: slow }),
           slow && copy.wait.slowWhy,
         )}
@@ -710,9 +905,16 @@ export function Wait({
         <Text variant="heading" align="center">
           {title}
         </Text>
-        <Text variant="caption" tone="secondary" align="center">
-          {what}
-        </Text>
+        <View style={styles.what}>
+          <Text variant="caption" tone="secondary" align="center">
+            {what}
+          </Text>
+          {parts && (
+            <Text variant="caption" tone="secondary" align="center">
+              {parts}
+            </Text>
+          )}
+        </View>
         {slow && (
           <View style={styles.slow}>
             <View style={styles.slowHead}>
@@ -769,55 +971,6 @@ export function Held({
       <View style={styles.submit}>
         <Button title={send} onPress={onSend} />
         <Button buttonStyle="secondary" title={cancel} onPress={onCancel} />
-      </View>
-    </View>
-  )
-}
-
-/**
- * The paylink whose link showed, then didn't go through, in its proof, on its way or in its block:
- * it holds nothing, and the money stayed in the balance. The payment notice says the same once the
- * sheet closes.
- */
-function Unsent({
-  failure,
-  reports,
-  onRetry,
-  onClose,
-}: {
-  failure?: EngineFailure
-  reports: Reports
-  onRetry(): void
-  onClose(): void
-}) {
-  const styles = useStyles()
-  const { failedLink: title, failedBody: body, tryAgain } = noticeCopy
-  // VoiceOver's focus was on the link, which is gone.
-  useEffect(() => {
-    AccessibilityInfo.announceForAccessibility(sentences(title, body))
-  }, [title, body])
-  useEffect(() => {
-    haptic("failure")
-  }, [])
-  return (
-    <View style={styles.wait}>
-      <View style={styles.beat} accessible accessibilityLabel={sentences(title, body)}>
-        <Disc icon="alert" tone="bad" size={size.waitMark} />
-        <Text variant="heading" align="center">
-          {title}
-        </Text>
-        <Text variant="caption" tone="secondary" align="center">
-          {body}
-        </Text>
-      </View>
-      {failure && (
-        <View style={styles.report}>
-          <ReportAction failure={failure} title={title} reports={reports} />
-        </View>
-      )}
-      <View style={styles.submit}>
-        <Button title={tryAgain} onPress={onRetry} />
-        <Button buttonStyle="secondary" title={copy.unsent.close} onPress={onClose} />
       </View>
     </View>
   )
@@ -916,7 +1069,7 @@ function Ready({
 const useStyles = themedStyles(({ color }) => ({
   wait: { gap: space[24], paddingBottom: space[8] },
   beat: { alignItems: "center", gap: space[10], paddingTop: space[16] },
-  report: { alignItems: "center" },
+  what: { alignItems: "center", gap: space[2] },
   slow: { alignItems: "center", gap: space[2] },
   slowHead: { flexDirection: "row", alignItems: "center", gap: space[6] },
   submit: { gap: space[12] },

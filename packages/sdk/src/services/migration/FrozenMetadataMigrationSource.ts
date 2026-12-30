@@ -107,8 +107,8 @@ export interface MigrationExecutorRoute {
 
 /**
  * Where a refund pays. A commitment: the destination's migration executor deposits it, which is how
- * a migration moves frozen funds. An address: the source's plain withdrawal executor pays it on
- * L1, as a self-refund to the user's own address does.
+ * a migration moves frozen funds. An address: the source's own withdrawal executor pays it on L1,
+ * as a self-refund to the user's own address does.
  */
 export type FrozenRefundRecipient = Address | { recipientCommitment: Hex }
 
@@ -175,7 +175,7 @@ export interface FrozenMigrationRuntime {
   /**
    * Prove this exact selection. The runtime validates recipient, tip, and source spentness. A
    * commitment refunds through the migration route with tip 0; an address through the source's
-   * plain withdrawal executor.
+   * own withdrawal executor.
    */
   build(
     selection: FrozenRefundSelection,

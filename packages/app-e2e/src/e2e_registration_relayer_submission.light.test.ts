@@ -17,7 +17,6 @@ import { ISIPAFactoryAbi } from '@obsidion/l1-contracts/abis/ISIPAFactory.js';
 import { SIPAAbi } from '@obsidion/l1-contracts/abis/SIPA.js';
 import { getAuthKeys, getBootstrapOwner } from '@obsidion/l1-contracts/account.js';
 import { getUserRecord } from '@obsidion/l1-contracts/account_metadata_registry.js';
-import { deployDepositSubsidy, defaultSweepGasCeilings } from '@obsidion/l1-contracts/deploy/deploy_deposit_subsidy.js';
 import { REGISTRATION_SWEEP_FEE } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
 import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
 import { deployRegistrationController } from '@obsidion/l1-contracts/deploy/deploy_registration_controller.js';
@@ -87,7 +86,6 @@ describe('e2e_registration_relayer_submission', () => {
   let nameRegistry: Address;
   let accountMetadataRegistry: Address;
   let registrationSIPAFactory: Address;
-  let depositSubsidy: EthAddress;
   let operationExecutor: EthAddress;
   let resolverOperator: EthAddress;
   let recoveryCommitment: Fr;
@@ -157,14 +155,6 @@ describe('e2e_registration_relayer_submission', () => {
     await updateRegistrationController(l1Client, publicClient, nameRegistry, registrationController);
 
     operationExecutor = await deployOperationExecutor(l1Client);
-    depositSubsidy = await deployDepositSubsidy(
-      l1Client,
-      EthAddress.fromString(l1Client.account.address),
-      portal.portal.address,
-      operationExecutor,
-      rollupSetup.priceFeed,
-      defaultSweepGasCeilings(rollupSetup.sipaFactories),
-    );
 
     // The relayer's cut of the production registration fee clears its floor at this price.
     await setEthUsdPrice(rollupSetup, FLOOR_CLEARING_ETH_USD);
@@ -176,7 +166,6 @@ describe('e2e_registration_relayer_submission', () => {
       deployment: relayerDeploymentFor(portal, rollupSetup, {
         accountMetadataRegistry,
         broadcaster: broadcaster.address.toString(),
-        depositSubsidy: depositSubsidy.toString(),
         operationExecutor: operationExecutor.toString(),
       }),
       config: {
@@ -198,7 +187,7 @@ describe('e2e_registration_relayer_submission', () => {
     await rollupSetup?.teardown();
   });
 
-  /** A registration of `name` under this suite's controller terms, swept through its deposit subsidy. */
+  /** A registration of `name` under this suite's controller terms. */
   const prepareRegistration = (args: { name: string }): Promise<RegistrationFixture> =>
     prepareRegistrationSipa(publicClient, {
       chainId: rollupSetup.context.deployL1ContractsValues.l1Client.chain.id,
@@ -206,7 +195,6 @@ describe('e2e_registration_relayer_submission', () => {
       domainOwner,
       nonce: domainNonces.take(),
       resolverOperator: resolverOperator.toString() as Address,
-      depositSubsidy: depositSubsidy.toString() as Address,
       operationExecutor: operationExecutor.toString() as Address,
       token: portal.token.address,
       recoveryCommitment,
@@ -228,7 +216,7 @@ describe('e2e_registration_relayer_submission', () => {
     ]).send({ from: accounts[1] });
     const operationId = computeL1OperationId(fixture.operation);
     const discovered = await relayer.waitForOperation(operationId);
-    expect(discovered.target.toString().toLowerCase()).toBe(depositSubsidy.toString().toLowerCase());
+    expect(getAddress(discovered.target.toString())).toBe(getAddress(MULTI_CALL_3_ADDRESS));
     return discovered;
   };
 
@@ -252,9 +240,9 @@ describe('e2e_registration_relayer_submission', () => {
 
       const fixture = await prepareRegistration({ name: 'namehash(alice.oxide.eth)' });
 
-      // A registration bundle is one deposit subsidy call with the record, its signatures and the r1 install. It fits
-      // the 2k tier.
-      expect(encodeL1OperationCalldata(fixture.operation.calldata).tier.method).toBe('broadcast_l1_operation_2k');
+      // A registration bundle is one Multicall3 batch: the SIPA deploy, and the sweep with the record, its signatures
+      // and the r1 install. It fits the 4k tier.
+      expect(encodeL1OperationCalldata(fixture.operation.calldata).tier.method).toBe('broadcast_l1_operation_4k');
 
       await expectNoContractCode(l1Client, fixture.owner);
       expect(await readUserAddress(publicClient, nameRegistry, fixture.nameHash)).toBe(zeroAddress);
@@ -383,7 +371,6 @@ describe('e2e_registration_relayer_submission', () => {
           intentData: fixture.intentData,
           proofs: fixture.proofs,
         },
-        depositSubsidy: depositSubsidy.toString() as Address,
         payoutToken: portal.token.address,
         condition: L1OperationCondition.immediate(),
       });

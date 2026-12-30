@@ -8,8 +8,7 @@ import type { ObservedTx,PortalContext,TxRef } from '../types.js';
 
 export type { ObservedTx, PortalContext, TxRef } from '../types.js';
 
-/** Portal context for the prover-claim path: the prover subsidy the Portal calls to settle the subsidy at claim
- *  time. */
+/** Portal context for the prover-claim path, with the prover subsidy that `claimProverTips` requires. */
 export type ProverClaimPortalContext = PortalContext & { proverSubsidy: EthAddress };
 
 export interface ProverClaimResult {
@@ -51,8 +50,7 @@ export interface ProverPortalConfig {
   adaptor: ProverClaimDiscoveryPortalAdaptor;
 }
 
-/** Portal config for the claim collector: its adaptor can also assemble claims for submission. The claim-time
- *  subsidy comes from simulating `claimProverTips`, so no subsidy quote is carried here. */
+/** Portal config for the claim collector: its adaptor can also assemble claims for submission. */
 export interface ProverClaimPortalConfig extends ProverPortalConfig {
   adaptor: ProverClaimPortalAdaptor;
   /** The portal contract that the claims are submitted to. */

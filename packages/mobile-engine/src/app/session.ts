@@ -17,12 +17,17 @@ import {
   fleetSignerConnector,
   broadcastState,
   chainClock,
+  assetMarkets,
+  assetPrices,
   claimReversalReports,
+  coinmarketcapMarket,
+  defillamaPrices,
   ensContactNames,
   l1EnsClient,
   createClaims,
   createXmtpCatchUp,
   derived,
+  directPayout,
   etherfiDeps,
   etherfiVerdicts,
   fasterOffers,
@@ -32,6 +37,7 @@ import {
   keyedService,
   linkStatuses,
   linkVouchers,
+  investLine,
   loadFasterWithdrawal,
   memoryStore,
   mergedRows,
@@ -56,6 +62,7 @@ import {
   sponsoredAllowance,
   SAVINGS_ESTIMATE_TICK_MS,
   savingsMoveTimings,
+  spotPrices,
   selectContactDirectory,
   selectEntry,
   simulateSwapForTuple,
@@ -67,7 +74,6 @@ import {
   tokenMetadata,
   trackerRails,
   UpgradeActivity,
-  withdrawalExecutor,
   withdrawalReads,
   withFeePayer,
   type AddressScreener,
@@ -75,6 +81,7 @@ import {
   type Claims,
   type CorePage,
   type DepositTokensConfig,
+  type DirectPayout,
   type FasterOffer,
   type FeePayerEntry,
   type Namespace,
@@ -100,6 +107,7 @@ import {
   type ChainReadsConfig,
   type MoveQuotes,
   type openMoves,
+  type InvestLine,
   type SavingsLine,
 } from "@obsidion/front-core/headless"
 import type { MovePrices } from "@obsidion/wallet-features/flows/savings/movePrice"
@@ -124,21 +132,18 @@ import { markWalletOpened } from "../platform/walletStore"
 import { secondKeyMap, type SecondKey } from "../platform/secondKey"
 import { base64UrlToBytes } from "@obsidion/passkey-web"
 import { walletOpenedReport } from "@obsidion/wallet-features/flows/identity/walletOpenedReport"
-import {
-  acrossEscrowFactory,
-  acrossExit,
-  type Features,
-  type HoldingWords,
-} from "@obsidion/config-client"
+import type { Features, HoldingWords } from "@obsidion/config-client"
 import {
   acrossBridgeOut,
   bridgeOutQueries,
 } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import { acrossBridge, bridgeChainClients } from "@obsidion/wallet-features/flows/walletChains"
 import { withdrawReports } from "@obsidion/wallet-features/flows/withdraw/withdrawReports"
+import { executorReleases } from "@obsidion/wallet-features/flows/withdraw/swapRecovery"
 import { moveReports } from "@obsidion/wallet-features/flows/savings/moveReports"
 import { openMessaging } from "@obsidion/wallet-features/flows/contacts/inbox"
 import { createContactsByL2 } from "@obsidion/wallet-features/flows/contacts/inboxPorts"
+import { l1HistoryContacts } from "@obsidion/wallet-features/flows/contacts/l1HistoryContacts"
 import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import { broadcastGate } from "@obsidion/wallet-features/flows/broadcasts/broadcastGate"
 import type { RegistrationPayloads } from "@obsidion/wallet-features/flows/broadcasts/registrationExecutor"
@@ -168,7 +173,7 @@ import {
   feedBase,
   feedSources,
 } from "@obsidion/wallet-features/flows/feedSources"
-import { slotGrids } from "@obsidion/wallet-features/flows/pageChain"
+import { depositTokenReads, slotGrids } from "@obsidion/wallet-features/flows/pageChain"
 import {
   bell,
   bellRows,
@@ -189,12 +194,25 @@ import {
 } from "@obsidion/wallet-features/flows/sessionTasks"
 import { sessionShortLinks } from "@obsidion/wallet-features/flows/requests/shortLinks"
 import {
+  splitArrivals,
+  splitReads,
+  splitTasks,
+} from "@obsidion/wallet-features/flows/splits/splits"
+import {
+  payDetailsPublish,
+  payDetailsRebuild,
+} from "@obsidion/wallet-features/flows/payDetails/payDetails"
+import {
   rescanWithdrawals,
   withdrawalRescan,
   type RescanDeps,
   type WithdrawAuth,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import { shareRescanTokens } from "@obsidion/wallet-features/flows/savings/movesSession"
+import {
+  investRescanTokens,
+  investWithdrawQuotes,
+} from "@obsidion/wallet-features/flows/withdraw/investWithdrawFlow"
 import type { PreparedTicket } from "@obsidion/wallet-features/flows/onboarding/goldenTicket"
 import type {
   PaylinkSession,
@@ -206,14 +224,15 @@ import {
   type createNode,
   type ObsidionAccount,
   type ObsidionWallet,
-  type WithdrawalExecutor,
   type RecoveredPaylinkParams,
   type RecoveryMetadata,
   type TokenService,
 } from "@obsidion/sdk"
 import type { WebXmtpEnv } from "@obsidion/front-core/opfs"
+import type { AssetWords } from "@obsidion/config-client"
 import type { Hex } from "viem"
 import type { EngineBalance } from "../protocol"
+import { dayChanges, fetchWithin, onceRead, PRICE_READ_WAIT_MS } from "./invest"
 import { pageMessaging } from "./messaging"
 import { savingsWork } from "./savings"
 import { scanDiscovery } from "./scanDiscovery"
@@ -249,6 +268,7 @@ declare module "@obsidion/front-core/headless" {
     registrationFront: PaylinkSession["registrationFront"]
     moveCommands: ReturnType<typeof openMoves> | null
     savingsLine: ReadonlyStore<SavingsLine>
+    investLine: ReadonlyStore<InvestLine>
     moveQuote: MoveQuotes | null
     movePrice: MovePrices
     fasterOffer: FasterOffer
@@ -258,6 +278,8 @@ declare module "@obsidion/front-core/headless" {
     sponsoredAllowance: SponsoredAllowance | null
     /** Whether the account still waits to ride the sponsored rail, which a key's add waits on. */
     railPending: RailQuery
+    /** Runs the broadcasts Task now, for the deposit address someone waits on. */
+    wakeBroadcasts: () => void
   }
 }
 
@@ -305,8 +327,10 @@ type MobileAuth = SponsorSession &
  * What a Session reads of `page` beyond front-core's page. Each read builds on its first use.
  * `profile` names and orders the tokens a deposit address takes, the vaults its Savings portals
  * define, the holdings Savings lists with each one's words, and the investing assets, as the
- * profile has them. Its `features` are the features document's, which name the bridge whose fills
- * fund a deposit, and `featuresUnread` says that document's store could not be reached.
+ * profile has them, with each investing asset's words. Its `features` are the features document's,
+ * which name the bridge whose fills fund a deposit, and `featuresUnread` says that document's store
+ * could not be reached. `pricesUrl` and `marketUrl` are the wallet proxy's routes Invest's prices
+ * and market figures are read from; without them Invest shows none.
  * `profileRollupVersion` is the profile's rollup, which tells a paylink made on a retired one.
  * `node` is the page's node client, which reads the rollup's slot grid.
  * `screener` checks a withdrawal's recipient against the policy oxide's relayer enforces.
@@ -318,7 +342,13 @@ export function mobilePage(
   profile: Pick<DepositTokensConfig, "assets" | "portals"> &
     SavingsProfile &
     Pick<CorePage["config"], "invest"> &
-    FillDetectorConfig & { features: Features; featuresUnread: boolean },
+    FillDetectorConfig & {
+      features: Features
+      featuresUnread: boolean
+      investCopy: Readonly<Record<string, AssetWords>>
+      pricesUrl?: string
+      marketUrl?: string
+    },
   profileRollupVersion: string,
   node: ReturnType<typeof createNode>,
   screener: AddressScreener,
@@ -340,7 +370,16 @@ export function mobilePage(
     page.chain,
   )
   const across = acrossBridge({ features })
-  const executorReads = withdrawalReads(page.chain.l1Client, query)
+  const executorReads = {
+    ...withdrawalReads(page.chain.l1Client, query),
+    /** The pinned deployment's `MultiStepExecutor`, as the web's page chain reads it. */
+    async multiStepExecutor(tuple: OxideEnvTuple) {
+      const { deployment } = await page.chain.oxideDeployment.read()
+      return bridgeByPortal(deployment, tuple.portal)
+        ? deploymentMultiStepExecutor(deployment.features ?? [])
+        : undefined
+    },
+  }
   const speedupEstimator = pageSpeedupEstimator(wallet, config, now)
   // One co-signer per fleet and portal domain, as the web's page chain keeps them.
   const connect = fleetSignerConnector(config.l1RpcUrl, config.l1Chain)
@@ -349,14 +388,17 @@ export function mobilePage(
     { retry: "manual" },
     ([fleet, portal]: [string, Hex]) => connect(fleet, portal),
   )
+  const unpriced = (): never => {
+    throw new WalletError("price.unavailable", "the build names no price or market route")
+  }
+  const prices = assetPrices(
+    query,
+    profile.pricesUrl
+      ? defillamaPrices(profile.pricesUrl, now, fetchWithin(PRICE_READ_WAIT_MS))
+      : { price: unpriced, dayChange: unpriced, chart: unpriced },
+  )
   const chain = {
     ...page.chain,
-    /** The Across escrow factory a burn from `tuple` pays; undefined where nothing bridges out. */
-    acrossEscrowFactory: async (tuple: OxideEnvTuple) => {
-      if (!across?.oxide.exit) return undefined
-      const { deployment } = await page.chain.oxideDeployment.read()
-      return acrossEscrowFactory(acrossExit(across, deployment), tuple)
-    },
     holdings: reads.holdings,
     spotHoldings: reads.spotHoldings,
     spotAssets: reads.spotAssets,
@@ -365,22 +407,14 @@ export function mobilePage(
     ensName: reads.ensName,
     withdrawalRails: () => rails(),
     ...executorReads,
-    /** The pinned deployment's stablecoin executor, whose fee a paylink ticket's burn pays. */
-    activeWithdrawalExecutor: query<[], WithdrawalExecutor>("activeWithdrawalExecutor", {
-      load: async (signal) =>
-        withdrawalExecutor(executorReads, await page.chain.oxideTuple.read(signal), "stablecoin"),
+    /** What a direct burn from the pinned deployment pays, such as a paylink ticket's. */
+    activeWithdrawalExecutor: query<[], DirectPayout>("activeWithdrawalExecutor", {
+      load: async (signal) => directPayout(executorReads, await page.chain.oxideTuple.read(signal)),
     })(),
     /** The deployment a paylink in `token` was made on, which a link's note must name. */
     paylinkTuple: query<[string], OxideEnvTuple>("paylinkTuple", {
       load: (token) => paylinkTuple({ config, chain: page.chain }, token),
     }),
-    /** The pinned deployment's `MultiStepExecutor`, as the web's page chain reads it. */
-    async multiStepExecutor(tuple: OxideEnvTuple) {
-      const { deployment } = await page.chain.oxideDeployment.read()
-      return bridgeByPortal(deployment, tuple.portal)
-        ? deploymentMultiStepExecutor(deployment.features ?? [])
-        : undefined
-    },
     /** The co-signer of `token`'s deployment, which a burn out of Savings needs. */
     async teeSignerOfToken(token: string) {
       const [bridge, { portal }] = await Promise.all([
@@ -419,20 +453,19 @@ export function mobilePage(
     /** The chains a withdrawal lands on beside Ethereum, and their quotes: none without Across. */
     bridge: bridgeOutQueries(query, facts, { bridgeOut: bridgeOutOf }),
     screener,
+    /** Each address's code, nonce and ETH on the L1, which a withdrawal's gas offer reads. */
+    l1AddressActivity: reads.l1AddressActivity,
     /** Whether an address is an ether.fi Cash account, read again on every read, as the web's page keeps it. */
     etherfiVerdict: etherfiVerdicts(query, () => etherfiDeps(config, () => page.chain.l1Client())),
     /**
      * The swap simulations a withdrawal to USDC or USDT prices its payout with, as the web's page
-     * keeps them. The page sends no swap escrow and prices no paylink's token.
+     * keeps them. The page prices no paylink's token.
      */
     swapQuote: swapQuotes(query, {
       active: (signal) => page.chain.oxideTuple.read(signal),
       token: refuse("paylink token deployment"),
       simulate: (args, tuple) =>
-        simulateSwapForTuple(args, tuple, {
-          config,
-          chain: { ...executorReads, swapSimulator: refuse("swap escrow") },
-        }),
+        simulateSwapForTuple(args, tuple, { config, chain: executorReads }),
     }),
     // The fee reads the web's Home warns on. The page reads only whether fees are above the ClaimFPC's cap.
     highFees: highFees(
@@ -445,6 +478,19 @@ export function mobilePage(
     /** What a faster withdrawal costs, which a key's add prices its funding with. */
     speedupEstimator,
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
+    /** An investing asset's dollar price, its change over a day and its chart, by DefiLlama coin. */
+    assetPrices: prices,
+    /** An investing asset's market cap, volume and supply, by CoinMarketCap id. */
+    assetMarkets: assetMarkets(
+      query,
+      profile.marketUrl ? coinmarketcapMarket(profile.marketUrl) : unpriced,
+    ),
+    /** The dollar price of each of the deployment's investing assets, each read on its own. */
+    spotPrices: spotPrices(query, onceRead(reads.spotAssets), prices),
+    /** Each investing asset's change over a day, which Invest's price shows. */
+    dayChanges: dayChanges(query, onceRead(reads.spotAssets), prices),
+    /** What a deposit address takes for each intent, as the web's page reads it. */
+    depositTokens: depositTokenReads(query, { config: { ...config, ...profile }, chain }),
     tokenServices: pageTokenServices(wallet),
     // The app redeems no paylink ticket at sign-up.
     preparedTicket: absent<PreparedTicket>("paylink ticket"),
@@ -456,6 +502,10 @@ export function mobilePage(
     chainClock: chainClock(query, wallet, now),
     /** The rollup's slot grid, which places the block that opens a paylink's claim window. */
     slotGrid: slotGrids(query, () => node),
+    /** A split by its link's seed (0x-hex), read every minute while the split link's sheet shows. */
+    splitOf: splitReads(query, () => node),
+    /** The same split, read every few seconds until it lands: a link opened before its publish. */
+    splitArrivalOf: splitArrivals(query, () => node),
     fpcRefuel: pageFpcRefuel(
       wallet,
       {
@@ -740,8 +790,8 @@ const mobileFront =
       wakeBroadcasts,
       page,
     })
-    // ponytail: no pool of pre-broadcast addresses, so a background proof never runs unasked. Add
-    // `sipaAddresses.pool` if handing out an address while its broadcast proves is too slow.
+    // ponytail: no pool of pre-broadcast addresses, so a background proof never runs unasked and a
+    // new address shows only once its own proof lands. Add `sipaAddresses.pool` if that is too slow.
     const railPending = sponsoredRail(
       { wallet: core.wallet, account, contractService: core.contractService },
       sponsored,
@@ -844,9 +894,12 @@ const mobileFront =
       },
     )
     const savings = savingsWork({ ...sponsored, account, token, balanceStore, sighted }, scan)
-    const rebuild = withdrawalRescan({ wallet: core.wallet, account, token }, rescan, (account) =>
-      shareRescanTokens(page, account),
-    )
+    // The tokens besides Main a withdrawal can burn: Savings' shares and the investing assets.
+    const heldTokens = async (account: ObsidionAccount) => [
+      ...(await shareRescanTokens(page, account)),
+      ...(await investRescanTokens(page, account)),
+    ]
+    const rebuild = withdrawalRescan({ wallet: core.wallet, account, token }, rescan, heldTokens)
     // Reads whether a bridge's relayer funded each deposit, as the web's Session does, so a deposit
     // names the wallet that sent it. The page reads no other chain and asks no bridge, so a fill's
     // bridge-in counts what landed.
@@ -872,6 +925,12 @@ const mobileFront =
       savingsValue: (token, shares) => sharesUsd(page.chain, token, shares),
     })
     stops.push(() => previousAccount.stop())
+    // The previous account's deposit addresses are read (so burns to them are skipped), or there is none.
+    const previousDeposits = memoryStore(false)
+    const savingsReplayed = derived(
+      [rebuild.rescanned, savings.replayed],
+      (rescanned, replayed) => rescanned && replayed,
+    )
     const xmtpCatchUp = createXmtpCatchUp()
     /** Whether the account's first balance is read: the client's build waits for it, as the web's does. */
     const balanceRead = memoryStore(false)
@@ -896,11 +955,19 @@ const mobileFront =
             },
           )
         : null
+    // What the account's other ways to pay and its split bills read, as the web's Session builds it.
+    const requesting = {
+      ...sponsored,
+      network: page.config.network,
+      requests,
+      sipaAddresses,
+      xmtpClient: messaging?.client ?? null,
+    }
     const fasterOffer = fasterOffers(
       page.query,
       { speedupEstimator: page.speedupEstimator },
-      (signal, { speedupEstimator }) =>
-        loadFasterWithdrawal(core.burnDurations, page, speedupEstimator, signal),
+      (_signal, { speedupEstimator }) =>
+        loadFasterWithdrawal(core.burnDurations, page, speedupEstimator),
       page.now,
     )
     return {
@@ -912,7 +979,7 @@ const mobileFront =
           {
             first: rescan,
             fresh: () => rescanWithdrawals(rescanDeps),
-            shares: (account) => shareRescanTokens(page, account),
+            shares: heldTokens,
             now: page.now,
           },
         ),
@@ -947,6 +1014,18 @@ const mobileFront =
         incomingRequestTrim(requests),
         // Names each saved wallet the user left unnamed after its ENS name.
         ensContactNames(contacts, page.chain.ensName),
+        // Saves each rebuilt withdrawal's recipient as an Ethereum wallet, as the web's Session does.
+        l1HistoryContacts({
+          db: core.db,
+          contacts,
+          withdrawals: core.withdrawals.list,
+          deposits: core.sipaDeposits.view,
+          moves: core.moves.view,
+          ready: derived(
+            [savingsReplayed, previousDeposits.readonly, deposits.scanComplete],
+            (replayed, previous, scanned) => replayed && previous && scanned,
+          ),
+        }),
         ...registration.tasks,
         ticket,
         walletOpenedReport({
@@ -964,11 +1043,36 @@ const mobileFront =
           claims: core.owedClaims,
           telemetry: page.platform.telemetry,
         }),
-        moveReports({ moves: core.moves, telemetry: page.platform.telemetry, now: page.now }),
+        moveReports({
+          moves: core.moves,
+          holdings: page.chain.holdings,
+          telemetry: page.platform.telemetry,
+          now: page.now,
+        }),
         ...(messaging?.tasks ?? []),
+        ...(core.payDetails
+          ? [
+              payDetailsRebuild({
+                wallet: core.wallet,
+                contractService: core.contractService,
+                payDetails: core.payDetails,
+                auth,
+              }),
+            ]
+          : []),
+        ...payDetailsPublish(requesting),
+        ...splitTasks(requesting),
         ...(rotation ? [rotation.work.task] : []),
         ...previousAccountTasks({
-          watcher: previousAccount,
+          watcher: {
+            locate: (ready) => previousAccount.locate(ready),
+            registeredAddress: (ready) => previousAccount.registeredAddress(ready),
+            readHistory: async (ready) => {
+              const read = await previousAccount.readHistory(ready)
+              if (read) previousDeposits.set(true)
+              return read
+            },
+          },
           session: core,
           reads: scanReads,
           rescan: rescanDeps,
@@ -981,6 +1085,8 @@ const mobileFront =
         moveQuote: savings.moveQuote,
         movePrice: savings.movePrice,
         savingsLine: savings.line,
+        investLine: investLine(page, account, balanceStore),
+        investWithdrawQuote: investWithdrawQuotes(page.query, page),
         fasterOffer,
         signup,
         auth,
@@ -991,7 +1097,15 @@ const mobileFront =
         shortLinks: sessionShortLinks(sponsored, requests),
         claims,
         linkStatus: page.linkStatus,
+        // Whether a late executor withdrawal's release runs, as the web's exit sheet reads it.
+        executorRelease: executorReleases(page.query, {
+          wallet: core.wallet,
+          account,
+          withdrawals: core.withdrawals,
+          chain: page.chain,
+        }),
         holdBroadcast,
+        wakeBroadcasts,
         xmtpClient: messaging?.client ?? null,
         xmtpCatchUp: xmtpCatchUp.readonly,
         reads,
@@ -1035,10 +1149,7 @@ const mobileFront =
           speedupEstimator: page.speedupEstimator,
         }),
         // A re-root to a key set waits until the moves and withdrawals replayed.
-        savingsReplayed: derived(
-          [rebuild.rescanned, savings.replayed],
-          (rescanned, replayed) => rescanned && replayed,
-        ),
+        savingsReplayed,
         sipaKeys,
         sipaDiscovery,
         sipaPipeline: deposits,

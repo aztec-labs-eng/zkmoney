@@ -41,21 +41,21 @@ export function ReportNote({ note, tapped }: { note?: string; tapped: boolean })
 
 /**
  * A failure's report: Report while it can be sent, else what came of it. Nothing for a failure that
- * is no fault to report.
+ * is no fault to report, or none the page still holds.
  */
 export function useReport({
   failure,
   title,
   reports,
 }: {
-  failure: EngineFailure
+  failure: EngineFailure | undefined
   title: string
   reports: Reports
 }): { action?: CalloutAction; note?: string; tapped: boolean } | undefined {
-  const id = failure.report
+  const id = failure?.report
   const [tapped, setTapped] = useState(false)
   const status = useSyncExternalStore(reports.subscribe, () => (id ? reports.status(id) : "ready"))
-  if (!id) return undefined
+  if (!failure?.report) return undefined
   if (status === "ready")
     return {
       action: {

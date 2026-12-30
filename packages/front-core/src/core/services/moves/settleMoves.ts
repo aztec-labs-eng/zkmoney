@@ -16,17 +16,16 @@ import {
   WITHDRAWAL_SUBMIT_TIMEOUT_MS,
   type Withdrawals,
 } from "../../../engine/withdrawals/withdrawals"
-import {
-  railHoldings,
-  type MovePorts,
-  type MoveRoute,
-  type MoveRoutes,
-  type MovesAccount,
-  type RailFields,
-  type RailMove,
-  type RailPorts,
-  type RouteHolding,
-  type VaultSwapRoutes,
+import type {
+  MovePorts,
+  MoveRoute,
+  MoveRoutes,
+  MovesAccount,
+  RailFields,
+  RailMove,
+  RailPorts,
+  RouteHolding,
+  VaultSwapRoutes,
 } from "./types"
 
 export const MOVES_SETTLE_MS = 10_000
@@ -300,7 +299,7 @@ async function settleRail<H extends RouteHolding, R extends MoveRoute, Q extends
   signal: AbortSignal,
 ): Promise<{ served: number; failures: unknown[] }> {
   const { routes } = rail
-  const holdings = railHoldings(rail)
+  const holdings = rail.holdings
   // A swap's destination route is read once a pass, as each holding's is.
   const reads = new Map<string, Promise<R>>()
   const read = (holding: H) => {

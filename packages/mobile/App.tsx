@@ -1,6 +1,6 @@
 import Constants from "expo-constants"
 import { StatusBar } from "expo-status-bar"
-import { useState, useSyncExternalStore } from "react"
+import { useState, useSyncExternalStore, type ComponentProps } from "react"
 import { Appearance, AppState, Linking, Platform, StyleSheet } from "react-native"
 import { GestureHandlerRootView } from "react-native-gesture-handler"
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context"
@@ -20,7 +20,12 @@ import { followClaims } from "./src/logic/links/claims"
 import { followOpenedLinks } from "./src/logic/links/opened"
 import { followSends } from "./src/logic/payment/sends"
 import { recordedPasskey } from "./src/logic/passkey/passkey"
-import { AWAY, followLiveNotificationCopy } from "./src/logic/payment/liveNotificationCopy"
+import {
+  AWAY,
+  followLiveNotificationCopy,
+  followWorkTitle,
+  heldPayment,
+} from "./src/logic/payment/liveNotificationCopy"
 import { showLiveActivityWidget } from "./src/logic/payment/liveActivityWidget"
 import { followShowingWork } from "./src/logic/payment/showingWork"
 import { reached, type EnginePayment } from "./src/logic/payment/payment"
@@ -32,12 +37,13 @@ import {
   workBar,
 } from "./src/logic/payment/workPace"
 import LiveActivityWidget from "./src/views/LiveActivityWidget/LiveActivityWidget"
+import { BlockedScreen } from "./src/views/BlockedScreen/BlockedScreen"
+import { CrashBoundary } from "./src/views/CrashBoundary/CrashBoundary"
 import { Root } from "./src/views/Root/Root"
-import { UpdateScreen } from "./src/views/UpdateScreen/UpdateScreen"
 
 // The features this build turns on, which `app.config.ts` sets for its variant. Nothing turns one on
 // at run time.
-const { multiPasskey, searchDock } = featuresOf(Constants.expoConfig?.extra)
+const { multiPasskey, searchDock, splitBill } = featuresOf(Constants.expoConfig?.extra)
 
 // One per app: the native module holds the one web view the wallet runs in.
 const engine = createEngineClient(WalletEngine, { multiPasskey })
@@ -72,10 +78,12 @@ const workPace = createWorkPace(WalletEngine)
 const timing = followWorkPace(workPace, AppState)
 if (WalletEngine.describeWork) {
   WalletEngine.addListener("onProvedPart", () => timing.provedPart())
-  followLiveNotificationCopy(engine.payment, engine.store("contacts"), (words) => {
-    const payment = engine.payment.get()
+  const held = heldPayment(engine)
+  followLiveNotificationCopy(held, engine.store("contacts"), (words) => {
+    const payment = held.get()
     const step = payment && reached(payment)
-    timing.saw(words, payment?.since)
+    // A payment that was sent ended now: its clock says when its Operation took the hash.
+    timing.saw(words, words?.outcome ? undefined : payment?.since)
     WalletEngine.describeWork?.(
       words && {
         ...words,
@@ -87,6 +95,7 @@ if (WalletEngine.describeWork) {
     liveActivityWidget?.describe(words)
   })
 }
+if (WalletEngine.nameWork) followWorkTitle(engine, (title) => WalletEngine.nameWork?.(title))
 
 // The payment notice's ring on a proving payment, at this phone's pace in front, until the person
 // leaves the app during the step, when that pace no longer says how far it has come.
@@ -175,12 +184,28 @@ AppState.addEventListener("change", (next) => {
   if (next === "active") void appUpdate.check()
 })
 const store = updateConfig?.stores[platform]
+/** Opens the build's page in its store. */
+const openStore = () => {
+  if (store) Linking.openURL(store).catch(() => {})
+}
 
 // The recorded answer holds its account's keys. Reading it inside this `__DEV__` test is what
 // keeps its text out of a release bundle.
 const recorded = __DEV__ ? process.env.EXPO_PUBLIC_TEST_PASSKEY : undefined
 const testPasskey = recordedPasskey(recorded)
 if (recorded && !testPasskey) console.warn("EXPO_PUBLIC_TEST_PASSKEY is not a passkey's answer")
+
+/**
+ * Root under the crash boundary: a screen that throws shows "This screen stopped working", whose
+ * Report goes through the wallet page, not the demo's.
+ */
+function GuardedRoot(props: ComponentProps<typeof Root>) {
+  return (
+    <CrashBoundary engine={engine}>
+      <Root {...props} />
+    </CrashBoundary>
+  )
+}
 
 function App() {
   /** The demo while it runs, in place of the wallet page and the phone's look. It keeps nothing. */
@@ -192,13 +217,9 @@ function App() {
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       {mustUpdate ? (
-        <UpdateScreen
-          onUpdate={() => {
-            if (store) Linking.openURL(store).catch(() => {})
-          }}
-        />
+        <BlockedScreen kind="update" onPress={openStore} />
       ) : (
-        <Root
+        <GuardedRoot
           // Each switch starts Root afresh, on the demo or on the wallet page.
           key={demo ? "demo" : "wallet"}
           engine={demo?.engine ?? engine}
@@ -216,6 +237,8 @@ function App() {
           dailyDigest={demo ? undefined : dailyDigest}
           paymentProgress={paymentProgress}
           searchDock={searchDock}
+          onUpdate={openStore}
+          splitBill={splitBill}
           demo={{
             open: () => {
               // The demo serves no link: one the phone opens the app with waits for the wallet.

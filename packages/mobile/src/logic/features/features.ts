@@ -14,6 +14,12 @@ export interface Features {
    * search at full width, in place of the tab bar and the top bar's search.
    */
   searchDock: boolean
+  /**
+   * Split bills: paying a split link, whose pages open the app on Android and which the page reads,
+   * and splitting a bill as its requester, which Receive and Request link offer. A page without it
+   * never answers `split`.
+   */
+  splitBill: boolean
 }
 
 /** The build's features. A feature `extra` doesn't turn on is off. */
@@ -24,5 +30,6 @@ export function featuresOf(extra: unknown): Features {
   return {
     multiPasskey: named?.multiPasskey === true,
     searchDock: named?.searchDock === true,
+    splitBill: named?.splitBill === true,
   }
 }

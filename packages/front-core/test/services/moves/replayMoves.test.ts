@@ -5,7 +5,6 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { SWAP_STUCK_THRESHOLD_MS } from "../../../src/core/services/bridge/withdrawalPhases"
 import { WITHDRAWAL_SUBMIT_TIMEOUT_MS } from "../../../src/engine/withdrawals/withdrawals"
 import { moveExitOffer } from "../../../src/engine/feed/feedRules"
-import type { MovesAccount } from "../../../src/core/services/moves/types"
 import { holdingEarned, holdingLedger } from "../../../src/engine/balances/holdingLedger"
 import { selectMoveState } from "../../../src/engine/moves/moveState"
 import type { MoveItem } from "../../../src/engine/feed/activityFeed"
@@ -13,13 +12,15 @@ import type { MoveRecord } from "../../../src/engine/moves/moveTransition"
 import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/memoryBackend"
 import { encodeRecord } from "../../../src/engine/store/persistentStore"
 import { feedOf } from "../../engine/feedFixtures"
-import { SKY_HOLDING } from "./fixtures"
+import { SKY_HOLDING, VAULT_HOLDING, type FakeAccount } from "./fixtures"
 import {
   endAsOlderBuild,
   heldMove,
   moveWorld,
+  olderSkyMove,
   releaseMove,
   runRoute,
+  runVaultRoute,
   strangerRun,
   type MoveWorld,
 } from "./moveWorld"
@@ -56,7 +57,7 @@ async function devices() {
 describe("replayPass", () => {
   it("rebuilds a move whose release has not run as burned, from its burn", async () => {
     const { first, fresh } = await devices()
-    const made = await first.service.add(SKY, 100n, "op-1")
+    const made = await olderSkyMove(first, "in", 100n)
     const burn = await first.withdrawals.get(made.withdrawalLocalId ?? "")
 
     expect((await fresh.replay()).written).toBe(1)
@@ -77,7 +78,7 @@ describe("replayPass", () => {
 
   it("reads a burn the node had not indexed on a later pass, and keeps a move it omits", async () => {
     const { first, fresh } = await devices()
-    const made = await first.service.add(SKY, 100n, "op-1")
+    const made = await olderSkyMove(first, "in", 100n)
     const hash = (await first.withdrawals.get(made.withdrawalLocalId ?? ""))?.l2TxHash ?? ""
     first.l1.unread.add(hash)
     expect(await fresh.replay()).toEqual({ written: 0, unread: true, skipped: 0 })
@@ -103,7 +104,7 @@ describe("replayPass", () => {
         },
       }),
     })
-    during = () => world.service.add(SKY, 100n, "op-1")
+    during = () => olderSkyMove(world, "in", 100n)
 
     expect((await world.replay()).written).toBe(0)
     expect((await world.moves.view.get()).records).toHaveLength(1)
@@ -111,7 +112,7 @@ describe("replayPass", () => {
 
   it("rebuilds a run move with its deposit and the vault's figure, which keeps it earning", async () => {
     const { first, fresh } = await devices()
-    const made = await first.service.add(SKY, 100n, "op-1")
+    const made = await olderSkyMove(first, "in", 100n)
     const { made: deposit } = await runRoute(first, made, { assets: 97n, deposit: 90n })
 
     await fresh.replay()
@@ -131,10 +132,10 @@ describe("replayPass", () => {
 
   it("rebuilds a burn from the base as a move in, and one from the held bridge as a move out", async () => {
     const { first, fresh } = await devices()
-    const into = await first.service.add(SKY, 100n, "op-in")
+    const into = await olderSkyMove(first, "in", 100n)
     await runRoute(first, into, { assets: 97n, deposit: 90n })
     await first.settle()
-    const out = await first.service.withdraw(SKY, 90n, "op-out")
+    const out = await olderSkyMove(first, "out", 90n)
 
     expect((await fresh.replay()).written).toBe(2)
     const directions = (await fresh.moves.view.get()).records.map((m) => [m.nonce, m.direction])
@@ -148,7 +149,7 @@ describe("replayPass", () => {
 
   it("times a rebuilt move's release from L1, so its run is offered once the swap's wait passes", async () => {
     const { first, fresh } = await devices()
-    const made = await first.service.add(SKY, 100n, "op-1")
+    const made = await olderSkyMove(first, "in", 100n)
     if (made.rail !== "skyEscrow") throw new Error("the move is not on the escrow rail")
     const released = await first.l1.release(
       SKY_HOLDING.base.portal as Address,
@@ -176,7 +177,7 @@ describe("replayPass", () => {
 
   it("rebuilds a recovered move as recovered, to where its funds went", async () => {
     const { first, fresh } = await devices()
-    const made = await first.service.add(SKY, 100n, "op-1")
+    const made = await olderSkyMove(first, "in", 100n)
     const withdrawalId = await first.withdrawalId(made)
     await first.l1.release(SKY_HOLDING.base.portal as Address, withdrawalId!)
     await first.l1.fund(first.l1.escrowFor(made.nonce), 97n)
@@ -194,7 +195,7 @@ describe("replayPass", () => {
   // Anyone can run the escrow once its user took the release's funds back (ZKM-1967).
   it("rebuilds a move its user recovered before a stranger ran its escrow as recovered", async () => {
     const { first, fresh } = await devices()
-    const made = await first.service.add(SKY, 100n, "op-1")
+    const made = await olderSkyMove(first, "in", 100n)
     await releaseMove(first, made)
     const txHash = await first.service.recover(made.id, TO)
     await strangerRun(first, made, 1n)
@@ -204,7 +205,7 @@ describe("replayPass", () => {
     expect(move).toMatchObject({ phase: "recovered", recoveredTo: TO, l1: { recoveryTx: txHash } })
   })
 
-  it.each<[string, (account: MovesAccount) => MovesAccount]>([
+  it.each<[string, (account: FakeAccount) => FakeAccount]>([
     [
       "whose deposit opens to another account's secret",
       (account) => ({
@@ -229,7 +230,7 @@ describe("replayPass", () => {
     ],
   ])("skips a burn %s", async (_, scanned) => {
     const { first } = await devices()
-    await first.service.add(SKY, 100n, "op-1")
+    await olderSkyMove(first, "in", 100n)
     const other = await moveWorld({ l1: first.l1, account: scanned(first.account) })
     vi.spyOn(console, "warn").mockImplementation(() => {})
     expect(await other.replay()).toMatchObject({ written: 0, skipped: 1 })
@@ -238,7 +239,7 @@ describe("replayPass", () => {
 
   it("skips, and counts, a burn no holding's route owns", async () => {
     const { first } = await devices()
-    await first.service.add(SKY, 100n, "op-1")
+    await olderSkyMove(first, "in", 100n)
     const other = await moveWorld({
       l1: first.l1,
       account: first.account,
@@ -250,20 +251,20 @@ describe("replayPass", () => {
 
   it("gives a fresh database the feed the device that moved shows, once every burn is indexed", async () => {
     const { first, fresh } = await devices()
-    const into = await first.service.add(SKY, 100n, "op-in")
+    const into = await olderSkyMove(first, "in", 100n)
     await runRoute(first, into, { assets: 97n, deposit: 90n })
     await first.settle()
-    const out = await first.service.withdraw(SKY, 40n, "op-out")
+    const out = await olderSkyMove(first, "out", 40n)
     await runRoute(first, out, { assets: 44n, deposit: 44n })
     await first.settle()
-    const recovered = await first.service.add(SKY, 50n, "op-recovered")
+    const recovered = await olderSkyMove(first, "in", 50n)
     await first.l1.release(
       SKY_HOLDING.base.portal as Address,
       (await first.withdrawalId(recovered))!,
     )
     await first.l1.fund(first.l1.escrowFor(recovered.nonce), 47n)
     await first.service.recover(recovered.id, TO)
-    const late = await first.service.add(SKY, 30n, "op-late")
+    const late = await olderSkyMove(first, "in", 30n)
     const lateHash = (await first.withdrawals.get(late.withdrawalLocalId ?? ""))?.l2TxHash ?? ""
     first.l1.unread.add(lateHash)
     const shown = await savingsFeed(first)
@@ -307,7 +308,7 @@ describe("replayPass: a move this device closed while its burn went out", () => 
     "reopens a %s move from its burn on chain under its own id, and claims its deposit once",
     async (closed) => {
       const { world, move } = await closedThenSent(closed)
-      await runRoute(world, move, { assets: 97n, deposit: 90n })
+      await runVaultRoute(world, move, { assets: 97n, deposit: 90n })
 
       expect(await world.replay()).toEqual({ written: 1, unread: false, skipped: 0 })
       await world.settle()
@@ -322,11 +323,11 @@ describe("replayPass: a move this device closed while its burn went out", () => 
         }),
       ])
       expect(await savingsFeed(world)).toMatchObject([{ phase: "claimed", state: "done" }])
-      expect(await world.account.balance(SKY_HOLDING.held)).toBe(90n)
+      expect(await world.account.balance(VAULT_HOLDING.held)).toBe(90n)
 
       expect((await world.replay()).written).toBe(0)
       await world.settle()
-      expect(await world.account.balance(SKY_HOLDING.held)).toBe(90n)
+      expect(await world.account.balance(VAULT_HOLDING.held)).toBe(90n)
     },
   )
 
@@ -358,7 +359,7 @@ describe("replayPass: a move an older build bound to no release", () => {
   const device = async () => {
     const backend = memoryBackend()
     const first = await moveWorld({ backend })
-    const move = await first.service.add(SKY, 100n, "op-1")
+    const move = await olderSkyMove(first, "in", 100n)
     return { backend, first, move }
   }
   /** The record an older build saved of `move`, closed on `deposit` from `txHash`. */

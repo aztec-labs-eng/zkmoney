@@ -16,12 +16,16 @@ import {
   type KeptMissed,
   type WalletFirst,
 } from "../../../src/logic/walletFirst/walletFirst.ts"
-import type { UnlockMethod, WalletState } from "../../../src/logic/engineClient/engineClient.ts"
+import {
+  PROTOCOL,
+  type UnlockMethod,
+  type WalletState,
+} from "../../../src/logic/engineClient/engineClient.ts"
 
 const NOW = 1_800_000_000_000
 const TAG = "maya"
 const page = {
-  protocol: 54,
+  protocol: PROTOCOL,
   build: "b",
   network: "staging",
   threads: true,
@@ -115,22 +119,11 @@ test("a first run's welcome offers nothing until the page names its network", ()
   }
 })
 
-test("the welcome tells a boot in trouble under its buttons, with a fault's own words", () => {
-  assert.deepEqual(show(OFFLINE, IDLE).welcome?.trouble, { kind: "offline" })
-  assert.deepEqual(show(OFFLINE, CLOSED).welcome?.trouble, { kind: "offline" })
-  const fault: EngineFailure = { code: "config.invalid", report: "r-1" }
-  const faulted: WalletState = { ...page, wallet: "failed", failure: fault }
-  assert.deepEqual(show(faulted, IDLE, { remembered: null }).welcome, {
-    ...FIRST,
-    trouble: { kind: "retrying", failure: fault },
-  })
-  assert.deepEqual(show(BROKEN, failed(UNREACHABLE)).welcome, {
-    ...BACK,
-    failure: UNREACHABLE,
-    trouble: { kind: "retrying", failure: { code: "config.invalid" } },
-  })
-  assert.equal(show(READY, IDLE).welcome?.trouble, undefined)
-  assert.equal(show(LOADING, IDLE).welcome?.trouble, undefined)
+test("a boot in trouble adds nothing to the welcome, since a blocked screen stands in for it", () => {
+  assert.deepEqual(show(OFFLINE, IDLE).welcome, BACK)
+  assert.deepEqual(show(OFFLINE, CLOSED).welcome, { ...BACK, closed: true })
+  assert.deepEqual(show(BROKEN, IDLE, { remembered: null }).welcome, FIRST)
+  assert.deepEqual(show(BROKEN, failed(UNREACHABLE)).welcome, { ...BACK, failure: UNREACHABLE })
 })
 
 test("the welcome holds while the passkey sheet is up, and the button that asked spins", () => {
@@ -225,7 +218,10 @@ test("a passkey that answered before the boot ended says so while the wallet sta
     kind: "starting",
     confirmed: true,
   })
-  assert.deepEqual(show(step(OFFLINE, "waiting", 2_000), ASKED).notice, { kind: "offline" })
+  assert.deepEqual(show(step(OFFLINE, "waiting", 2_000), ASKED).notice, {
+    kind: "starting",
+    confirmed: true,
+  })
 })
 
 test("the account the phone kept spins Unlock on the welcome, then opens the shell with no word of a passkey", () => {

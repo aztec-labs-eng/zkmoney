@@ -2,12 +2,19 @@
 import type { EngineActivity } from "./activity"
 import type { EngineChats, EngineContacts } from "./contacts"
 import type { EngineDeposit } from "./deposits"
-import type { LinkClaim, LinkRequest } from "./links"
+import type {
+  EngineInvest,
+  InvestDepositView,
+  InvestWithdrawAsk,
+  InvestWithdrawFigures,
+} from "./invest"
+import type { LinkClaim, LinkRequest, LinkSplit } from "./links"
 import type { EngineNotifications } from "./notifications"
 import type { Payment, PaymentRun, RequestLinkShare, Sent, TagQuery } from "./payments"
 import type { EngineKeyAdd } from "./keyAdd"
 import type { EngineSavings } from "./savings"
 import type { SavingsMove } from "./savingsMove"
+import type { EnginePayWays, EngineSplitForm, EngineSplitPage } from "./splits"
 import type { WithdrawCoin, WithdrawSpeedOffer, WithdrawTo } from "./withdraw"
 
 /**
@@ -57,6 +64,16 @@ export interface BridgedStores {
   /** A later key's add: P4.4's options, P1.7's cost and P1.8's tracker. */
   keyAdd: EngineKeyAdd
   /**
+   * The account's Invest: each investing asset's units, worth and price, as the web's Invest page
+   * reads it. While the app subscribes, the page reads the prices every minute.
+   */
+  invest: EngineInvest
+  /**
+   * The Invest deposit address `investDeposit` handed out last, and what it took in. Undefined until
+   * the first. While the app subscribes, the page reads L1 every few seconds.
+   */
+  investDeposit: InvestDepositView | undefined
+  /**
    * The fast exit offer for withdrawals. While the app subscribes, the page polls the prover tip
    * and epoch ETAs every 30 seconds, matching the web wallet's `fasterOffer`.
    */
@@ -71,10 +88,21 @@ export interface BridgedStores {
    * Undefined while no request link is open.
    */
   linkRequest: LinkRequest | undefined
+  /**
+   * The split link the app opened last, until it closes. The page's own Store, as `linkClaim`.
+   * Undefined while no split link is open.
+   */
+  linkSplit: LinkSplit | undefined
+  /** The split form while it shows (`splitFormAction`). Undefined while none is open. */
+  splitForm: EngineSplitForm | undefined
+  /** The split page the app opened last (`splitPageAction`). Undefined while none is open. */
+  splitPage: EngineSplitPage | undefined
+  /** The account's other ways to get paid, which a split shows its payers. */
+  payWays: EnginePayWays
 }
 
 /** The Stores the page holds for itself, which the app reads before any account signs in. */
-export type PageStoreName = "linkClaim" | "linkRequest"
+export type PageStoreName = "linkClaim" | "linkRequest" | "linkSplit"
 
 export type StoreName = keyof BridgedStores
 
@@ -124,11 +152,13 @@ export interface BridgedActions {
    * a minimum just under the page's quote when the burn is built. To another chain,
    * `submitBridgeOut` of `coin`, the chain's default when absent, priced again first: one that
    * lands too much less than `lands`, the reviewed quote's, refuses. An optional `proverTip` (DAI
-   * base units as decimal text) buys a fast exit on either route. It asks for one signature.
+   * base units as decimal text) buys a fast exit on either route. On Ethereum, an optional `gas`
+   * (DAI base units as decimal text) burns on top of the amount and lands as ETH, through
+   * `submitFreshAddressWithdrawal`. It asks for one signature.
    */
   withdraw: {
     params: Pick<Payment, "amount"> &
-      WithdrawTo & { coin?: WithdrawCoin; lands?: string; proverTip?: string }
+      WithdrawTo & { coin?: WithdrawCoin; lands?: string; proverTip?: string; gas?: string }
     result: Sent
   }
   /**
@@ -137,4 +167,10 @@ export interface BridgedActions {
    * would be. It asks for one signature, and resolves once the burn is in a block.
    */
   moveSavings: { params: SavingsMove; result: Sent }
+  /**
+   * wallet-features' `submitInvestWithdrawal`: burns an investing asset for `address`, whose release
+   * unwraps it and pays ETH, at the fees `reviewed` priced. Refused with `move.quoteChanged` before
+   * its passkey when the relayer now takes more. It asks for one signature.
+   */
+  investWithdraw: { params: InvestWithdrawAsk & { reviewed: InvestWithdrawFigures }; result: Sent }
 }

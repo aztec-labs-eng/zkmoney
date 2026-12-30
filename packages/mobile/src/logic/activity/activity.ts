@@ -30,12 +30,13 @@ export function groupByDay(
 }
 
 /**
- * The Activity page's filters. An unpaid request moves no funds, so it is neither way. Pending also
- * holds the open paylinks. Failed is a row drawn as failed, such as an expired paylink or a deposit
- * that needs recovery, or a transaction that failed, such as a withdrawal whose money came back.
+ * The Activity page's filters. An unpaid request moves no funds, so it is neither way, nor is a
+ * split, which folds its unpaid share requests. Pending also holds the open paylinks. Failed is a
+ * row drawn as failed, such as an expired paylink or a deposit that needs recovery, or a
+ * transaction that failed, such as a withdrawal whose money came back.
  */
 export function matches(item: ActivityItem, filter: ActivityFilter): boolean {
-  const unpaid = item.kind === "request" && !item.paid
+  const unpaid = (item.kind === "request" && !item.paid) || item.kind === "split"
   if (filter === "Sent") return item.direction === "out" && !unpaid
   if (filter === "Received") return item.direction === "in" && !unpaid
   if (filter === "Pending") return item.pending || openPaylink(item)
@@ -141,6 +142,15 @@ function transferStatus({ state, direction }: Of<"transfer">): Badge {
 
 /** The figure without its sign, as a sentence names it and as the web shares a link's. */
 export const figure = (item: ActivityItem): string => item.amount.replace(/^[+-]/, "")
+
+/**
+ * What a move moved, as a sentence names it: what left the wallet, or for a move out what left
+ * Savings, once its vault is priced. Until then, what reaches the wallet.
+ */
+export function moveFigure(item: Of<"savingsMove">): string {
+  const own = item.savings.amount.replace(/^[+-]/, "")
+  return item.move === "in" || !own.startsWith("$") ? figure(item) : own
+}
 
 /**
  * The figure with the sign of the way the item's money moves the balance, as its row and sheet show
@@ -269,6 +279,14 @@ export function rowView(item: ActivityItem): RowView {
         }
       case "savingsMove":
         return { counterparty, ...moveView(item, markOf(item, badge(item.label))) }
+      case "split":
+        // The web's `SplitRow`: a request link's row, its figure unsigned and in no credit tone.
+        return {
+          counterparty,
+          amount: item.amount,
+          mark: { icon: "link", tone: "debit" },
+          avatar: { icon: "link" },
+        }
     }
   })()
   return { mark: markOf(item, view.status), ...view }
@@ -293,7 +311,8 @@ export function sheetHead(
     const route = item.move === "in" ? copy.route.in : copy.route.out
     return { title: item.title, ...(vault && { subtitle: fill(route, { vault }) }) }
   }
-  if (item.kind === "deposit" || item.kind === "request") return { title: item.title }
+  if (item.kind === "deposit" || item.kind === "request" || item.kind === "split")
+    return { title: item.title }
   if (item.kind === "withdrawal")
     return {
       title: item.state === "success" ? copy.title.sent : copy.type.send,

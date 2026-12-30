@@ -13,6 +13,12 @@ export interface Counterparty {
 /** A transaction's own state. */
 export type TxState = "pending" | "success" | "failed"
 
+/**
+ * Set on a failed payment whose money never left the balance, and why: zk.money `closed` before it
+ * went out, or it `failed`. Absent on one whose money left, such as a withdrawal that needs recovery.
+ */
+export type Unsent = "closed" | "failed"
+
 /** One movement of the account's funds, as the activity lists it, in the web wallet's words. */
 export type ActivityItem = {
   id: string
@@ -31,6 +37,8 @@ export type ActivityItem = {
   tx?: { hash: string; url: string }
   /** What the sender wrote on it. */
   note?: string
+  /** The Operation that made a paylink, a withdrawal or a move, which the payment names it by. */
+  operationId?: string
 } & (
   | {
       kind: "transfer"
@@ -38,6 +46,7 @@ export type ActivityItem = {
       counterparty: Counterparty
       /** Why it failed. */
       error?: string
+      unsent?: Unsent
     }
   | {
       kind: "paylink"
@@ -46,6 +55,7 @@ export type ActivityItem = {
       created: boolean
       /** Why it failed. */
       error?: string
+      unsent?: Unsent
       /** The link to share, while whoever holds it can still claim it. */
       url?: string
       /** When its claim window ends, in seconds since 1970. */
@@ -78,11 +88,18 @@ export type ActivityItem = {
       kind: "withdrawal"
       /** `failed` too once a recovery paid the funds back. */
       state: TxState
+      unsent?: Unsent
       address: string
       /** The chain Across carried it to, when not Ethereum. */
       network?: string
-      /** The coin it arrives as: DAI, or the one a swap pays out, such as USDC. */
+      /** The coin it arrives as: DAI, the one a swap pays out, such as USDC, or an investing asset's. */
       coin?: string
+      /**
+       * Set on an investing asset's withdrawal, which takes from Investments and not the wallet: the
+       * asset's symbol, as its line in the `invest` Store has it, and the units it takes, exact, as
+       * decimal text.
+       */
+      invest?: { symbol: string; amount: string }
     }
   | {
       /**
@@ -97,6 +114,21 @@ export type ActivityItem = {
       counterparty?: Counterparty
       /** A request link whose payment the page has seen, before it lists as paid. */
       detected?: true
+    }
+  | {
+      /**
+       * A split this account made with a share still unpaid: its unpaid shares' requests, folded into
+       * one row where its first share lists, as wallet-features' `withSplitEntries` folds them. Its
+       * `amount` is what they add up to, unsigned, and its `title` the split's note. It opens the
+       * split's page (`splitPageAction`).
+       */
+      kind: "split"
+      index: number
+      /** Its shares, and how many of them are paid, once the split itself is read. */
+      count?: number
+      paidCount?: number
+      /** Its cancel is publishing (`held`, dimmed), or just published (`now`, folding away). */
+      going?: "held" | "now"
     }
   | {
       /**

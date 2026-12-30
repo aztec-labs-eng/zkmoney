@@ -21,14 +21,16 @@ export function exactDollars(atomic: string, decimals: number): string {
   return `$${decimalText(value100)}`
 }
 
+/** `$1,234.57` from `$1234.57`: a figure's first run of digits, its whole dollars, in threes. */
+export const grouped = (figure: string) =>
+  figure.replace(/\d+/, (whole) => whole.replace(/\B(?=(\d{3})+(?!\d))/g, ","))
+
 /**
  * `$1,234.56` from whole base units, as the web wallet shows a balance: Main's token is a dollar
  * stablecoin.
  */
 export function dollars(atomic: string, decimals: number): string {
-  const value = cents(atomic, decimals)
-  const whole = String(value / 100n).replace(/\B(?=(\d{3})+(?!\d))/g, ",")
-  return `$${whole}.${String(value % 100n).padStart(2, "0")}`
+  return grouped(`$${decimalText(cents(atomic, decimals))}`)
 }
 
 /** A balance's figure in two, as the home page sets it: `$1,234` large and `.56` small after it. */
@@ -58,10 +60,10 @@ export type Direction = "in" | "out"
  * A figure that shows on its own, with the sign of the way its money moves the balance (Théo,
  * 2026-12-04): `-$25.00` for a send or a fee, `+$25.00` for money from another account. A pending,
  * failed or cancelled payment and an unpaid request keep the sign. A sign the figure had gives way to
- * its direction's. Words that are no figure, such as "Any amount", stay as they are. An amount inside
- * a sentence or a button, or in a field, takes none.
+ * its direction's. Dust, as `<0.0001 ETH`, takes one too. Words that are no figure, such as "Any
+ * amount", stay as they are. An amount inside a sentence or a button, or in a field, takes none.
  */
 export function signed(figure: string, direction: Direction): string {
   const bare = figure.replace(/^[+-]/, "")
-  return /^\$?\d/.test(bare) ? (direction === "out" ? "-" : "+") + bare : figure
+  return /^<?\$?\d/.test(bare) ? (direction === "out" ? "-" : "+") + bare : figure
 }

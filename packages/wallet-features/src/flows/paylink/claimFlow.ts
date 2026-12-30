@@ -59,7 +59,7 @@ export interface ClaimToL1Choice {
   recipient: Address
   screener: AddressScreener
   walletName?: string
-  /** DAI, USDC and USDT pay through the stablecoin withdrawal executor; ETH through an escrow. */
+  /** What the release pays the recipient. */
   receiveAsset: WithdrawalReceiveAsset
   /** Confirm-time swap quote, persisted for the detail sheet; absent on the direct route. */
   quote?: SwapCommit

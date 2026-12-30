@@ -1,7 +1,6 @@
 /**
- * Prices the prover tips and the relayer tips that `quoteL1OperationTip` does not. A tip pays for L1 gas in the token
- * the operation pays out, so a quote needs the ETH/USD price and that token's price. Each quote states the token's
- * price source here; the gas maths stays oxide's.
+ * Prices prover tips and relayer tips. A tip pays for L1 gas in the token the operation pays out, so a quote needs the
+ * ETH/USD price and that token's price. Each quote states the token's price source here; the gas maths stays oxide's.
  */
 import {
   ETH_USD_FEED_DECIMALS,
@@ -130,12 +129,4 @@ export function tipQuote(
 /** The relayer's floor with the wallet's margin, which covers gas rising before the relayer sends. */
 export function withTipMargin(minPayout: bigint): bigint {
   return (minPayout * L1_OPERATION_TIP_MARGIN_BPS + 9_999n) / 10_000n
-}
-
-/**
- * What the tip still owes once a subsidy pays part of the relayer's cost. Subsidies pay in the tip's token, so the
- * two subtract as token amounts.
- */
-export function netOfSubsidy(tip: bigint, subsidy: bigint): bigint {
-  return tip > subsidy ? tip - subsidy : 0n
 }

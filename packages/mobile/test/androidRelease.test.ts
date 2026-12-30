@@ -160,8 +160,8 @@ test("each link host has its own verified filter, for the pages its Digital Asse
     ],
   })
   assert.deepEqual(config.android!.intentFilters, [
-    pages(apex, ["/p", "/r", "/connect"]),
-    pages(wallet, ["/link", "/p", "/request", "/r", "/connect"]),
+    pages(apex, ["/p", "/r", "/s", "/connect"]),
+    pages(wallet, ["/link", "/p", "/request", "/r", "/split", "/s", "/connect"]),
   ])
   // A claim page stays in the browser.
   assert.ok(!JSON.stringify(config.android!.intentFilters).includes("/claim"))

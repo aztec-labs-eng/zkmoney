@@ -247,3 +247,71 @@ describe("withdrawal tracker bridge-out", () => {
     )
   })
 })
+
+describe("withdrawal tracker executor bridge-out", () => {
+  const EXECUTOR = `0x${"e0".repeat(20)}` as Hex
+  const REFUND_TO = `0x${"5a".repeat(20)}` as Address
+  const RELEASE_TX = `0x${"7e".repeat(32)}` as Hex
+
+  /**
+   * A bridge-out the executor released in `release`, null when the reader finds no release, whose
+   * Across deposit reports `status`.
+   */
+  async function released(status: BridgeInStatus, release: Hex | null = RELEASE_TX) {
+    const store = await seedStore()
+    const { recoveryCommitment: _, ...bridgeOut } = BRIDGE_OUT
+    await store.create({
+      ...submittingRecord("w1"),
+      swapOutput: "USDC",
+      deployment: { ...DEPLOYMENT, executor: EXECUTOR },
+      bridgeOut: { ...bridgeOut, executor: EXECUTOR, refundTo: REFUND_TO },
+    })
+    await store.apply("w1", { type: "mined", l2TxHash: L2TX_1, blockNumber: 100 })
+    const provider = {
+      id: "across" as const,
+      status: vi.fn(async () => status),
+      fill: vi.fn(async () => 499_500_000n),
+    }
+    const tracker = stepper({
+      store,
+      node: makeNode(TxStatus.PROVEN),
+      finalizationReader: makeReader({
+        isSpent: vi.fn(async () => true),
+        resolveL1TxHash: vi.fn(async () => release ?? undefined),
+        recoveryIn: vi.fn(async () => undefined),
+      }),
+      bridgeOut: (id) => (id === "across" ? provider : null),
+    })
+    await tracker.syncOnce()
+    await tracker.syncOnce()
+    return { record: await store.get("w1"), provider }
+  }
+
+  it("reads the deposit off the release: bridging while pending, done once it fills", async () => {
+    const pending = await released({ status: "pending" })
+    expect(pending.record).toMatchObject({ phase: "bridging", l1TxHash: RELEASE_TX })
+    expect(pending.provider.status).toHaveBeenCalledWith(RELEASE_TX)
+    const FILL_TX = `0x${"f1".repeat(32)}` as Hex
+    const { record } = await released({ status: "filled", fillTxHash: FILL_TX })
+    expect(record).toMatchObject({
+      phase: "done",
+      bridgeOut: { fillTxHash: FILL_TX, filledAmount: "499500000" },
+    })
+  })
+
+  it("settles done when the release is outside the reader's window", async () => {
+    const { record, provider } = await released({ status: "pending" }, null)
+    expect(record).toMatchObject({ phase: "done" })
+    expect(provider.status).not.toHaveBeenCalled()
+  })
+
+  it("settles a refund recovered to the refund account, with nothing left to recover", async () => {
+    const REFUND_TX = `0x${"af".repeat(32)}` as Hex
+    const { record } = await released({ status: "refunded", refundTxHash: REFUND_TX })
+    expect(record).toMatchObject({
+      phase: "recovered",
+      recoveryTarget: REFUND_TO,
+      recoveryTxHash: REFUND_TX,
+    })
+  })
+})

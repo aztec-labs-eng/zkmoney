@@ -5,10 +5,11 @@ import {
   type EngineNative,
   type KeptMiss,
   type UnlockMethod,
+  PROTOCOL,
 } from "../../../src/logic/engineClient/engineClient.ts"
 
 const LOADING = {
-  protocol: 54,
+  protocol: PROTOCOL,
   build: "b",
   network: "sandbox",
   wallet: "loading",
@@ -118,6 +119,20 @@ test("start takes the state a running page posted before the app listened", asyn
   post(READY)
   await current.start()
   assert.deepEqual(current.getState(), READY)
+})
+
+test("start asks the native module again after a start that failed, and once more only then", async () => {
+  const { native, calls } = fakeNative(null, "null")
+  let refuse = true
+  const start = native.start
+  native.start = () =>
+    refuse ? (calls.push("start"), Promise.reject(coded("WalletEngineNoWindow"))) : start()
+  const client = createEngineClient(native)
+  await assert.rejects(client.start(), { code: "WalletEngineNoWindow" })
+  refuse = false
+  await Promise.all([client.start(), client.start()])
+  await client.start()
+  assert.deepEqual(calls, ["start", "start"])
 })
 
 test("a request returns the page's reply, a page that cannot answer is not ready, and one that went away is lost", async () => {

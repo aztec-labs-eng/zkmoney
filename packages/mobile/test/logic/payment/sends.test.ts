@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { EngineReply } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, EngineReply } from "@obsidion/mobile-engine/protocol"
 import type { PayRequest } from "../../../src/logic/pay/pay.ts"
-import type { EnginePayment } from "../../../src/logic/payment/payment.ts"
+import { paymentNotice, type EnginePayment } from "../../../src/logic/payment/payment.ts"
 import { followSends, type Send } from "../../../src/logic/payment/sends.ts"
 
 function store<T>() {
@@ -23,6 +23,21 @@ function store<T>() {
 
 const SEND: PayRequest = { method: "send", params: { amount: "5", tag: "alex" } }
 const LINK: PayRequest = { method: "createPaylink", params: { amount: "5" } }
+const INVEST: PayRequest = {
+  method: "investWithdraw",
+  params: {
+    id: "eth",
+    address: "0x1f",
+    amount: "0.05",
+    reviewed: {
+      amount: "50",
+      networkFee: "2",
+      relayerFloor: "1",
+      protocolFee: "1",
+      receives: "47",
+    },
+  },
+}
 
 const running = (step: "passkey" | "proving", since = Date.now()): EnginePayment => ({
   kind: "send",
@@ -117,6 +132,43 @@ test("a withdrawal to another chain that waits keeps its chain in the page's hol
       chainId: 42161,
     },
   ])
+})
+
+test("a withdrawal with ETH for gas that waits keeps its total and the share", () => {
+  const { payment, sends, holds } = phone()
+  payment.set(LAST)
+  const gas = `5${"0".repeat(18)}`
+  sends.pay({ method: "withdraw", params: { amount: "25.00", address: "0x1f", gas } })
+  assert.deepEqual(holds, [
+    { action: "hold", kind: "withdraw", amount: "30.00", address: "0x1f", gas },
+  ])
+})
+
+test("a withdrawal from Investments that waits asks the page to hold nothing", () => {
+  const { payment, sends, asked } = phone()
+  payment.set(LAST)
+  sends.pay(INVEST)
+  assert.equal(sends.get()?.step, "waiting")
+  assert.deepEqual(asked, [])
+  payment.set(landed())
+  assert.deepEqual(asked, ["investWithdraw"])
+})
+
+test("a send waits while the amber tile shows an unconfirmed withdrawal from Investments", () => {
+  const { payment, sends, asked } = phone()
+  const ran = { kind: "investWithdraw", amount: "0.05", address: "0x1f", operationId: "op-w" }
+  const about = { ...ran, since: Date.now(), step: "settled", txHash: "0x1" }
+  const row = { kind: "withdrawal", operationId: "op-w", amount: "-0.05 ETH", pending: true }
+  const listed = { items: [row as ActivityItem], complete: true }
+  const tile = () => paymentNotice(payment.get(), listed, false, Date.now())?.kind
+  payment.set({ ...about, inBlock: false } as EnginePayment)
+  sends.pay(SEND)
+  assert.equal(tile(), "unconfirmed")
+  assert.equal(sends.get()?.step, "waiting")
+  assert.deepEqual(asked, ["queueAction:hold"])
+  payment.set({ ...about, inBlock: true } as EnginePayment)
+  assert.equal(tile(), undefined)
+  assert.deepEqual(asked, ["queueAction:hold", "send"])
 })
 
 test("Wallet carries a move to or from Savings once its passkey answered, as it does a send", () => {

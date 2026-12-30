@@ -1,7 +1,7 @@
 import { createPace } from "@obsidion/core/cadence"
 import { bestEffort } from "@obsidion/core/errors"
 import { bootWallet } from "./app/boot"
-import { multiPasskeyOf, readEngineConfig } from "./app/config"
+import { multiPasskeyOf, readEngineConfig, splitBillOf } from "./app/config"
 import { createEngine } from "./app/engine"
 import { createLifecycle } from "./app/lifecycle"
 import { createPaymentStage } from "./app/paymentStage"
@@ -38,7 +38,7 @@ async function openPage() {
   const pace = createPace()
   // The app says when it leaves the foreground: iOS suspends the web view with it.
   const lifecycle = createLifecycle(pace, nativeHold(window))
-  const { visible } = lifecycle
+  const { visible, backgroundWork } = lifecycle
   const now = Date.now
   // The account's signer and the app's prover each end one of a payment's steps.
   const payment = createPaymentStage(now)
@@ -47,6 +47,7 @@ async function openPage() {
   // A page without the multi-passkey flow reads, makes and signs with no phone key, and creates no
   // backup passkey.
   const multiPasskey = multiPasskeyOf(import.meta.env)
+  const splitBill = splitBillOf(import.meta.env)
   const phoneKey = multiPasskey ? nativePhoneKey(window) : undefined
   // The app hands back the account the last page reloaded onto, once. Only a key's add reloads onto
   // one.
@@ -64,12 +65,14 @@ async function openPage() {
           now,
           pace,
           visible,
+          backgroundWork,
           rpId: __PASSKEY_RP_ID__,
           sign: nativeSign(window),
           phoneKey,
           payment,
           usage,
           origin,
+          splitBill,
         },
         { prove, storeKey },
       ),
@@ -82,6 +85,7 @@ async function openPage() {
     postStores: nativeStores(window),
     ceremony: nativeCeremony(window),
     multiPasskey,
+    splitBill,
     phoneKey,
     createPasskey: (ceremony, name) =>
       createPasskey(ceremony, { rpId: __PASSKEY_RP_ID__, name, userAgent: navigator.userAgent }),

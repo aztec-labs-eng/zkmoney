@@ -12,7 +12,7 @@ import { sipaFactoryFor, sipaGenerationOf } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   RAIL_REGISTERED,
-  assertSubsidySweepsSipa,
+  assertFactoryDeploysSipa,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   buildDepositIntent,
@@ -39,7 +39,7 @@ import {
   type SipaRecoverCandidate,
   type Service,
   readSipaDeployed,
-  getSipaSweepRoutes,
+  getSipaSweepTokens,
   predictSipaCandidate,
   type SipaDiscovery,
   type SipaKeys,
@@ -183,7 +183,7 @@ async function broadcastSipa(
     >
     sponsor: ClaimSponsorContext
     operationId?: string
-    /** Saves the hash, with the tokens this broadcast's routes sweep. */
+    /** Saves the hash, with the tokens this broadcast sweeps. */
     onTxHash?: (txHash: string, tokens: readonly Address[]) => Promise<void>
   },
 ): Promise<string> {
@@ -205,9 +205,9 @@ async function broadcastSipa(
       : await recordedPublishInputs(publicClient, record, tuple)
   if (!inputs) throw new WalletError("deposit.addressRetired")
   const { address, user, messageSecret, intent, sipaArgs, sipaFactory } = inputs
-  const [deployed, routes] = await Promise.all([
+  const [deployed, tokens] = await Promise.all([
     readSipaDeployed(publicClient, address),
-    getSipaSweepRoutes(
+    getSipaSweepTokens(
       opts.session.page,
       tuple,
       sipaArgs,
@@ -217,10 +217,8 @@ async function broadcastSipa(
     ),
   ])
   if (!deployed && !("recoveryAddress" in sipaArgs)) {
-    await assertSubsidySweepsSipa(publicClient, {
-      routes,
+    await assertFactoryDeploysSipa(publicClient, {
       sipaFactory,
-      intent: OxideSipaIntent.Deposit,
       deployArgs: sipaArgs,
       intentData: intent.intentData,
       sipa: address,
@@ -244,13 +242,12 @@ async function broadcastSipa(
     sipa: address,
     deployed,
     sipaFactory,
-    intent: OxideSipaIntent.Deposit,
     deployArgs: sipaArgs,
     intentData: intent.intentData,
     proofs: intent.proofs,
     operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
     chainId: BigInt(config.l1ChainId),
-    routes,
+    tokens,
   })
   const broadcastCalls = (await Promise.all(interactions.map((call) => call.request()))).flatMap(
     (payload) => payload.calls,
@@ -280,11 +277,7 @@ async function broadcastSipa(
     operationId: opts.operationId,
     ...(onTxHash
       ? {
-          onTxHash: (txHash: string) =>
-            onTxHash(
-              txHash,
-              routes.map((r) => r.token),
-            ),
+          onTxHash: (txHash: string) => onTxHash(txHash, tokens),
         }
       : {}),
   })

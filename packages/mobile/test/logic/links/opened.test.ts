@@ -15,6 +15,7 @@ function answer(url: string, life: number): OpenedLink {
   if (path === "/p" || path === "/link") return { kind: "paylink", id: `${life}:${url}` }
   if (path.startsWith("/pay/")) return { kind: "pay", tag: path.slice("/pay/".length) }
   if (path === "/r") return { kind: "request", id: `${life}:${url}` }
+  if (path === "/s") return { kind: "split", id: `${life}:${url}` }
   if (path === "/connect") return { kind: "connect" }
   return { kind: "unknown" }
 }
@@ -207,6 +208,24 @@ test("a request link's sheet replaces the claim sheet, and the phone keeps the r
   links.get()?.openInBrowser?.()
   await settle()
   assert.deepEqual(app.browser, ["https://dev.zk.money/r#b"])
+  assert.equal(links.get(), undefined)
+  assert.equal(app.held(), undefined)
+})
+
+test("a split link's sheet replaces the request link's, and the browser can take the split link", async () => {
+  const app = phone({ loaded: true })
+  const { links, dropped } = claims()
+  followOpenedLinks(app.engine, links, app.native)
+  app.link("https://dev.zk.money/r#a")
+  await settle()
+  app.link("https://dev.zk.money/s#b")
+  await settle()
+  assert.equal(links.get()?.kind, "split")
+  assert.deepEqual(dropped, ["1:https://dev.zk.money/r#a"])
+  assert.equal(app.held(), "https://dev.zk.money/s#b")
+  links.get()?.openInBrowser?.()
+  await settle()
+  assert.deepEqual(app.browser, ["https://dev.zk.money/s#b"])
   assert.equal(links.get(), undefined)
   assert.equal(app.held(), undefined)
 })

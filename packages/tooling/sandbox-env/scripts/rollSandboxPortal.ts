@@ -325,7 +325,7 @@ async function assertNoPendingClaims(): Promise<void> {
   }
 }
 
-/** Points resolver-service at B: its broadcaster, subsidy and executor, and a funded L2 account. */
+/** Points resolver-service at B: its broadcaster, executor and deposit tokens, and a funded L2 account. */
 async function moveResolver(outputs: OxideSandboxOutputs, aztecNodeUrl: string): Promise<void> {
   for (const [key, value] of Object.entries(resolverDeploymentEnv(outputs, aztecNodeUrl))) {
     atomicWrite(RESOLVER_ENV_PATH, withDotenvValue(RESOLVER_ENV_PATH, key, value))

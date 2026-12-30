@@ -40,7 +40,6 @@ import { AccountRow } from "../AccountRow/AccountRow"
 import { DemoHold } from "../DemoHold/DemoHold"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "../WayInSheet/WayInSheet.copy"
-import { WayInNotice } from "../WayInNotice/WayInNotice"
 
 interface Props {
   welcome: Welcome
@@ -122,7 +121,7 @@ export function WelcomeScreen({
 }: Props) {
   const styles = useStyles()
   const insets = useSafeAreaInsets()
-  const { ready, asking, closed, failure, signUp, trouble } = welcome
+  const { ready, asking, closed, failure, signUp } = welcome
   const entrance = useEntrance(ready)
   /** The account whose Remove a swipe shows. */
   const [swiped, setSwiped] = useState<string>()
@@ -291,7 +290,6 @@ export function WelcomeScreen({
     }
   }
   const lines = ready && [
-    trouble && <WayInNotice key="trouble" notice={trouble} reports={reports} />,
     stopped && !failure && !signUp && (
       <Callout
         key="stopped"

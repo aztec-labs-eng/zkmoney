@@ -1,7 +1,7 @@
-import type { ActivityItem, DepositToken } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, DepositToken, EngineInvestLine } from "@obsidion/mobile-engine/protocol"
 import { fmt } from "@obsidion/wallet-features/fmt"
 import notificationsCopy from "@obsidion/wallet-features/notifications/notifications.copy"
-import type { MovePlace, SearchAction } from "@obsidion/wallet-features/search/search"
+import type { MovePlace } from "@obsidion/wallet-features/search/search"
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react"
 import {
   Alert,
@@ -44,6 +44,7 @@ import type { Person } from "../../logic/contacts/contacts"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { unreadCount } from "../../logic/notifications/notifications"
 import { savingsMovable } from "../../logic/savings/savings"
+import type { AppAction } from "../../logic/search/search"
 import type { LogOutStops } from "../../logic/signOut/signOut"
 import { BAR_TABS, type BarTab, type Page, type Tab } from "../../logic/stack/stack"
 import type { PayTo } from "../PaySheet/PaySheet"
@@ -51,9 +52,10 @@ import { UniversalSearch } from "../UniversalSearch/UniversalSearch"
 import { copy } from "./Shell.copy"
 
 /**
- * A page with its own head, as someone's page, Activity, Request link, Add money, Send, Request
- * money, Contacts, Requests, Settings, Account protection and Notifications have, so the top bar
- * and the tab bar step aside. From iOS 26 the head of a page that scrolls is pinned over the page.
+ * A page with its own head, as someone's page, Activity, Request link, Add money, an investing
+ * asset's page, an Invest deposit, Send, Request money, Contacts, Requests, Settings, Account
+ * protection, Notifications and a split's pages have, so the top bar and the tab bar step aside.
+ * From iOS 26 the head of a page that scrolls is pinned over the page.
  */
 const bare = (page: Page) =>
   page === "person" ||
@@ -62,13 +64,17 @@ const bare = (page: Page) =>
   page === "request" ||
   page === "addFunds" ||
   page === "deposit" ||
+  page === "investAsset" ||
+  page === "investDeposit" ||
   page === "send" ||
   page === "ask" ||
   page === "withdraw" ||
   page === "contacts" ||
   page === "requests" ||
   page === "settings" ||
-  page === "protection"
+  page === "protection" ||
+  page === "split" ||
+  page === "splitPage"
 
 const NONE: readonly never[] = []
 
@@ -76,6 +82,7 @@ const TABS: Readonly<Record<BarTab, TabBarItem<BarTab>>> = {
   accounts: { name: "accounts", icon: "home", label: copy.nav.accounts },
   wallet: { name: "wallet", icon: "wallet", label: copy.nav.wallet },
   savings: { name: "savings", icon: "chart-line-up", label: copy.nav.savings },
+  invest: { name: "invest", icon: "coins", label: copy.nav.invest },
 }
 const BAR_ITEMS = BAR_TABS.map((tab) => TABS[tab])
 
@@ -102,6 +109,8 @@ interface Props {
   onSend(tag: string): void
   /** Opens the claim sheet on a paylink pasted into the search, which the page holds as `id`. */
   onPaylink(id: string): void
+  /** Opens the sheet of a split link pasted into the search, which the page holds as `id`. */
+  onSplit(id: string): void
   /** Opens the pay sheet for a send typed into the search. */
   onPay(to: PayTo): void
   /** Opens Receive for a request typed into the search. */
@@ -113,12 +122,14 @@ interface Props {
   onAsk(tag: string, amount?: string, address?: string): void
   /** Opens the deposit address of a token typed into the search. */
   onDeposit(token: DepositToken): void
+  /** Opens the deposit address of an investing asset whose coin was typed into the search. */
+  onInvestDeposit(line: EngineInvestLine): void
   /** Opens Add to Savings or Move to Wallet for a move typed into the search. */
   onMove(to: MovePlace, amount: string): void
   /** Opens an activity item the search found. */
   onDetail(item: ActivityItem): void
   /** Opens a page the search found. */
-  onAction(action: SearchAction): void
+  onAction(action: AppAction): void
   /** Opens the scanner. */
   onScan(): void
   /** Opens the bell's page. */
@@ -164,10 +175,12 @@ export function Shell({
   onL1Wallet,
   onSend,
   onPaylink,
+  onSplit,
   onPay,
   onRequest,
   onAsk,
   onDeposit,
+  onInvestDeposit,
   onMove,
   onDetail,
   onAction,
@@ -254,10 +267,12 @@ export function Shell({
     onL1Wallet,
     onSend,
     onPaylink,
+    onSplit,
     onPay,
     onRequest,
     onAsk,
     onDeposit,
+    onInvestDeposit,
     onMove,
     onDetail,
     onAction,
@@ -268,6 +283,7 @@ export function Shell({
     onLogOut: onLeaveDemo ? undefined : confirmSignOut,
     disabled: !account,
     savings: savingsMovable(account?.savings),
+    invest: account?.invest?.available ? account.invest.lines : undefined,
   }
   const topBar = (scroll: Animated.Value, scrollView: RefObject<ScrollViewInstance | null>) => (
     <TopBar scroll={scroll} scrollView={scrollView}>

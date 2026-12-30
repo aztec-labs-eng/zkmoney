@@ -6,6 +6,8 @@ export const copy = {
   withdrawTo: "Withdraw to {name}",
   /** Proposed: a pasted paylink, which opens its claim sheet. */
   paylink: "View paylink",
+  /** Proposed: a pasted split link, which opens its sheet. */
+  split: "View split",
   /** The cross that empties the field. */
   clear: "Clear",
   /** The field's placeholder, which says it finds and sends. It is all a screen reader reads of it. */
@@ -33,5 +35,7 @@ export const copy = {
     deposit: "deposit usdc",
     /** A typed move to Savings, which opens Add to Savings with its amount. */
     addToSavings: "add 50 to savings",
+    /** The coin an investing asset takes, as "deposit eth", which opens its deposit address. */
+    depositCoin: "deposit {coin}",
   },
 }

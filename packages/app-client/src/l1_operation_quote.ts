@@ -8,7 +8,6 @@ import {
   readOperationExecutorVersion,
 } from '@obsidion/l1-contracts/legacy_operation_executor.js';
 import { MAX_PRIORITY_FEE_WEI } from '@obsidion/core/constants';
-import { MAX_FEE_HEADROOM_PERCENT } from '@obsidion/l1-contracts/relayer_break_even.js';
 
 import {
   type Address,
@@ -38,7 +37,7 @@ export const WEI_PER_ETH = 10n ** 18n;
 
 /**
  * The most gas that one transaction can use (EIP-7825). Above it, an RPC node can execute a call with a different gas
- * price, so a subsidy that prices gas at `tx.gasprice` pays a different amount than in the sent transaction.
+ * price, so a migration subsidy that prices gas at `tx.gasprice` pays a different amount than in the sent transaction.
  */
 export const MAX_TRANSACTION_GAS = 2n ** 24n;
 
@@ -48,7 +47,11 @@ export const MAX_TRANSACTION_GAS = 2n ** 24n;
  */
 const MAX_SIMULATION_GAS = 15_000_000n;
 
-export { MAX_FEE_HEADROOM_PERCENT };
+/**
+ * Percentage by which the relayer's fee ceiling allows the latest base fee to increase before inclusion. One block can
+ * raise the base fee by at most 12.5%, so 100% covers about six rising blocks.
+ */
+const MAX_FEE_HEADROOM_PERCENT = 100n;
 
 /**
  * The ETH balance a simulation gives its sender. It covers any gas charge, and it stays far below `maxUint256` so ETH
@@ -232,7 +235,7 @@ export async function simulateL1Operation(
       },
     ],
     traceTransfers: true,
-    // Without validation, eth_simulateV1 sets BASEFEE to zero, which changes the subsidy payout.
+    // Without validation, eth_simulateV1 sets BASEFEE to zero, which changes the payout of a migration subsidy.
     validation: true,
   });
   const [call] = block!.calls;

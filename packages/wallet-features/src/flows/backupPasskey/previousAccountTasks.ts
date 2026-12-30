@@ -2,7 +2,6 @@
  * The Tasks that list in Activity a rotated wallet's history from before its backup passkey, which
  * stays on the previous one-key account.
  */
-import type { Holding } from "@obsidion/core/oxide"
 import {
   createCatchUp,
   createTagForwardResolver,
@@ -37,13 +36,11 @@ export function previousAccountTasks(deps: PreviousAccountTaskDeps): Task[] {
   const { account, token } = reads
   const { db, transfers, page, wallet, contractService } = session
   // Move burns stay out: their deposits were paid to the previous account, so nothing here can
-  // claim them. `deployed` is read before each scan. The previous account's burns are not this
-  // account's sightings.
-  let deployed: readonly Holding[] = []
+  // claim them. The previous account's burns are not this account's sightings.
   const previousRescan = rescanWithdrawals({
     ...deps.rescan,
     onSighted: undefined,
-    keep: (burn) => !isMoveBurn(burn, deployed),
+    keep: (burn) => !isMoveBurn(burn),
     strict: true,
   })
   return [
@@ -100,10 +97,8 @@ export function previousAccountTasks(deps: PreviousAccountTaskDeps): Task[] {
         })
         return complete
       },
-      burns: async ({ wallet, token }, address) => {
-        deployed = (await page.chain.holdings.read()).holdings
-        return previousRescan(wallet, address, [{ tokenService: token }])
-      },
+      burns: ({ wallet, token }, address) =>
+        previousRescan(wallet, address, [{ tokenService: token }]),
     }),
   ]
 }

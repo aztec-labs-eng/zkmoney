@@ -420,8 +420,11 @@ export function createDemoEngineClient(
     withdrawNetworks: async () => DEMO_NETWORKS,
     // A dollar for a dollar, less the fee and any fast tip, in USDC's and USDT's six decimals.
     quoteWithdrawalArrival: async ({ amount, proverTip }) => {
-      const left = (atomicOf(amount) ?? 0n) - DEMO_WITHDRAW_FEE - demoTip(proverTip)
-      return left > 0n ? { atomic: String(left / TO_SIX_DECIMALS), decimals: 6 } : null
+      const fee = DEMO_WITHDRAW_FEE + demoTip(proverTip)
+      const left = (atomicOf(amount) ?? 0n) - fee
+      return left > 0n
+        ? { atomic: String(left / TO_SIX_DECIMALS), decimals: 6, fee: fee.toString() }
+        : null
     },
     async withdraw({ amount, address, chainId, coin }) {
       const bridged = DEMO_NETWORKS.find((n) => n.chainId === chainId)
@@ -574,6 +577,12 @@ export function createDemoEngineClient(
     readLinkAgain: async () => refuse("invariant", "the demo holds no paylink to read"),
     claimPaylink: async () => refuse("invariant", "the demo holds no paylink to claim"),
     quoteSavingsMove: async () => refuse("invariant", "the demo holds no Savings"),
+    readInvest: async () => refuse("invariant", "the demo holds no Invest"),
+    investChart: async () => refuse("invariant", "the demo holds no Invest"),
+    investMarket: async () => refuse("invariant", "the demo holds no Invest"),
+    investDeposit: async () => refuse("invariant", "the demo holds no Invest"),
+    quoteInvestWithdrawal: async () => refuse("invariant", "the demo holds no Invest"),
+    investWithdraw: async () => refuse("invariant", "the demo holds no Invest"),
     moveSavings: async () => refuse("invariant", "the demo holds no Savings"),
     // As the page's, it answers once the cancel is in a block: the money is back in the balance.
     async cancelPaylink({ id }) {
@@ -627,6 +636,12 @@ export function createDemoEngineClient(
     keyAdd: async () => refused(),
     keyAddCreate: async () => refused(),
     keyAddSign: async () => refused(),
+    // The demo has no splits, and the app offers none in it: its account isn't on a chain.
+    splitFormAction: async () => refused(),
+    splitPageAction: async () => refused(),
+    savePayWay: async () => refused(),
+    removePayWay: async () => refused(),
+    bankFormats: async () => [],
     depositTokens: async () => DEMO_TOKENS,
     depositAddress: async () => ({
       address: `0x${"de70".repeat(10)}`,
@@ -657,6 +672,9 @@ export function createDemoEngineClient(
     sendReport: async () => true,
     reportPageLoss: async () => true,
     reportPasskeyUnverified: async () => true,
+    reportCrash: async () => true,
+    // The demo's wallet never fails to boot.
+    retryBoot: async () => null,
   }
 
   async function answer<M extends EngineMethod>(

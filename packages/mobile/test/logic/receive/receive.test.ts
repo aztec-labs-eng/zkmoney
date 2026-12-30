@@ -1,9 +1,15 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { ActivityItem, RequestLinkShare } from "@obsidion/mobile-engine/protocol"
+import type {
+  ActivityItem,
+  DepositToken,
+  EngineInvestLine,
+  RequestLinkShare,
+} from "@obsidion/mobile-engine/protocol"
 import type { WalletAccount } from "../../../src/logic/engineClient/engineClient.ts"
 import {
   addressParts,
+  depositRows,
   depositView,
   funded,
   linkCopied,
@@ -22,6 +28,7 @@ const arriving = { kind: "deposit", pending: true }
 const landed = { kind: "deposit", pending: false }
 const unpaidLink = { kind: "request", pending: true, paid: false }
 const paidLink = { kind: "request", pending: false, paid: true }
+const split = { kind: "split", pending: true, index: 0 }
 
 const account = (atomic: string, items: object[], complete = true, balanceComplete = complete) =>
   ({
@@ -108,6 +115,11 @@ test("a request no one has paid is no money: the account stays unfunded and isn'
   assert.equal(funded(account("0", [paidLink])), true)
 })
 
+test("a split no one has paid brings no funds either, as its share requests aren't", () => {
+  assert.equal(unfunded(account("0", [split])), true)
+  assert.equal(funded(account("0", [split])), false)
+})
+
 test("follows a deposit on its way until the balance holds it, and none still waiting", () => {
   assert.equal(onItsWay(undefined), undefined)
   assert.equal(onItsWay([{ address: "0xa", stage: "waiting" }]), undefined)
@@ -143,6 +155,24 @@ test("finds tokens by symbol or name, in either case", () => {
   assert.deepEqual(searchTokens(tokens, " coin"), [tokens[0]])
   assert.deepEqual(searchTokens(tokens, "dai"), [tokens[1]])
   assert.deepEqual(searchTokens(tokens, "eth"), [])
+})
+
+test("lists Add money's tokens, then the coins investing assets take, a typed symbol's first", () => {
+  const usdt = { address: "0xda", symbol: "USDT", name: "Tether USD" } as DepositToken
+  const dai = { address: "0x6b", symbol: "DAI", name: "Dai" } as DepositToken
+  const eth: EngineInvestLine = {
+    id: "eth",
+    symbol: "ETH",
+    decimals: 18,
+    coin: { symbol: "ETH", name: "Ether" },
+  }
+  const delisted = { ...eth, id: "delisted", coin: undefined }
+  const keys = (query: string) => depositRows([usdt, dai], [eth, delisted], query).map((r) => r.key)
+  assert.deepEqual(keys(""), ["0xda", "0x6b", "eth"])
+  // Tether holds "eth" too.
+  assert.deepEqual(keys("eth"), ["eth", "0xda"])
+  assert.deepEqual(keys("ether"), ["eth", "0xda"])
+  assert.deepEqual(keys("dai"), ["0x6b"])
 })
 
 test("picks out an address's first 7 and last 5 characters", () => {

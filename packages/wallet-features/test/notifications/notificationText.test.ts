@@ -398,7 +398,11 @@ describe("a deposit on its way to an investing asset", () => {
   const SINCE = 1_797_000_000_000
   const grid = { l1GenesisTime: 0, slotDuration: 1 }
   const units = new Map([[WETH.toLowerCase(), "ETH"]])
-  const live = (clock?: { grid: typeof grid; now: number }, token = WETH) =>
+  const live = (
+    clock?: { grid: typeof grid; now: number },
+    token = WETH,
+    fee: string | null = "0",
+  ) =>
     notificationText(
       {
         about: {
@@ -412,6 +416,7 @@ describe("a deposit on its way to an investing asset", () => {
               rowToken: token,
               tokenSymbol: "ETH",
               tokenDecimals: 18,
+              ...(fee !== null && { fee }),
               startTime: SINCE,
             },
           },
@@ -444,5 +449,14 @@ describe("a deposit on its way to an investing asset", () => {
     expect(live({ grid, now: SINCE }, "0x6B175474E89094C44Da98b954EedeAC495271d0F")).toBe(
       line(ether, DEPOSIT_PHASE_COPY.sweeping.live!),
     )
+  })
+
+  it("names its token and when it arrives, not an amount, while its fee is not stored", () => {
+    const receiving = fmt(copy.bridge.receiving, { token: "ETH" })
+    const time = formatTimeLabel(arrivalAt(grid, SINCE))
+    expect(live({ grid, now: SINCE }, WETH, null)).toBe(
+      line(receiving, fmt(copy.bridge.arrivesInvestments, { time })),
+    )
+    expect(live(undefined, WETH, null)).toBe(receiving)
   })
 })

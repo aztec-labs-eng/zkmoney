@@ -193,8 +193,15 @@ test("demo serves a stable fasterOffer store and deducts proverTip from withdraw
     coin: "USDC",
     proverTip: tip,
   })
-  assert.deepEqual(standard, { ok: true, value: { atomic: "9950000", decimals: 6 } })
-  assert.deepEqual(fast, { ok: true, value: { atomic: "9450000", decimals: 6 } })
+  const fee = 50_000_000_000_000_000n
+  assert.deepEqual(standard, {
+    ok: true,
+    value: { atomic: "9950000", decimals: 6, fee: fee.toString() },
+  })
+  assert.deepEqual(fast, {
+    ok: true,
+    value: { atomic: "9450000", decimals: 6, fee: (fee + BigInt(tip)).toString() },
+  })
   const tooSmall = await client.request("quoteWithdrawalArrival", {
     address,
     amount: "0.50",
@@ -591,6 +598,8 @@ test("Scan reads the demo's own links and names, and no other link", async () =>
     "https://zk.money/pay/ada-lumen",
     "https://wallet.zk.money/link#abc",
     "https://paylink.zk.money/link#abc",
+    "https://wallet.zk.money/split#abc",
+    "https://zk.money/s#abc",
   ]) {
     assert.deepEqual(await read(real), { kind: "error", reason: "unsupported" }, real)
   }

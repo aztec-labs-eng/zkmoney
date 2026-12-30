@@ -9,11 +9,17 @@ import {
   type NotificationSources,
   type OperationRecord,
   type PaymentRequest,
+  type ReadonlyStore,
   type SipaDeposit,
+  type SplitRecord,
   type TokenTransaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
-import { notificationText } from "@obsidion/wallet-features/flows/notifications/notificationText"
+import {
+  notificationText,
+  type ClaimSources,
+} from "@obsidion/wallet-features/flows/notifications/notificationText"
+import type { AssetUnits } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { bell } from "@obsidion/wallet-features/notifications/notifications"
 import { describe, expect, it, vi } from "vitest"
 import { notificationItem, openNotifications } from "../src/app/notifications"
@@ -42,6 +48,7 @@ const receive = (target: NotificationEntry["target"]): NotificationEntry => ({
   target,
 })
 
+const NO_UNITS = memoryStore<AssetUnits | undefined>(undefined).readonly
 /** A key's add as the web's bell lists it, under `id`, the web's `backup-add:` and the attempt. */
 const add = (
   id: string,
@@ -184,6 +191,7 @@ describe("openNotifications", () => {
       { now: () => NOW, seconds: seconds.readonly },
       asks.readonly,
       memoryStore(["from-ada", "from-bo", "from-bo:reminder"]).readonly,
+      NO_UNITS,
     )
     const off = list.list.subscribe(() => {})
     const added = {
@@ -250,6 +258,7 @@ describe("openNotifications", () => {
         { now: () => NOW, seconds: seconds.readonly },
         memoryStore<readonly ContactAsk[]>([]).readonly,
         memoryStore<readonly string[] | undefined>([]).readonly,
+        NO_UNITS,
         { attempts: memoryStore(attempts).readonly, phoneKeyListed: false },
       )
     // One page sees the add's record, which names this phone's key.
@@ -313,6 +322,7 @@ describe("openNotifications", () => {
       { now: () => NOW, seconds: seconds.readonly },
       memoryStore<readonly ContactAsk[]>([]).readonly,
       memoryStore<readonly string[] | undefined>([]).readonly,
+      NO_UNITS,
     )
     const { items } = list.list.get()
     expect(items.map(({ id }) => id)).toEqual(["operation:request-link_0x0b_2", "operation:send-3"])
@@ -372,6 +382,7 @@ describe("openNotifications", () => {
       { now: () => NOW, seconds: seconds.readonly },
       memoryStore<readonly ContactAsk[]>([]).readonly,
       memoryStore<readonly string[] | undefined>([]).readonly,
+      NO_UNITS,
     )
     const off = list.list.subscribe(() => {})
     await notifications.observe(
@@ -389,6 +400,58 @@ describe("openNotifications", () => {
     )
     off()
     list.close()
+  })
+
+  it("lists a payer's word that they paid a split's share, naming them, in a page that opens splits", async () => {
+    const db = openDatabase(memoryBackend())
+    const notifications = createNotifications({ db, now: () => NOW })
+    const operations = createOperations({ db, now: () => NOW })
+    await Promise.all([notifications.ready, operations.ready])
+    const claimed: PaymentRequest = {
+      id: `0x${"56".repeat(32)}`,
+      contactTag: "",
+      asset: "USDC",
+      direction: "outgoing",
+      kind: "link",
+      status: "pending",
+      createdAt: NOW - 1_000,
+      amountAtomic: "10000000",
+      tokenDecimals: 6,
+      split: { index: 2, share: 0 },
+      claimedPaid: { method: 0, at: NOW - 500 },
+    }
+    const seconds = memoryStore(NOW)
+    const sources = { ...SOURCES, requests: [claimed] }
+    const session = {
+      bell: bell(memoryStore(sources), memoryStore({ settled: true }), notifications, seconds),
+      notifications,
+      operations,
+      db,
+    }
+    const dinner = { index: 2, shares: [{ payer: { name: "Cara" } }] } as unknown as SplitRecord
+    const opened = (claims?: ReadonlyStore<ClaimSources>) =>
+      openNotifications(
+        session,
+        { now: () => NOW, seconds: seconds.readonly },
+        memoryStore<readonly ContactAsk[]>([]).readonly,
+        memoryStore<readonly string[] | undefined>([]).readonly,
+        NO_UNITS,
+        undefined,
+        claims,
+      )
+    const list = opened(memoryStore({ methods: [], splits: [dinner], contacts: [] }).readonly)
+    const without = opened()
+    const off = list.list.subscribe(() => {})
+    await notifications.observe([{ id: `claimed-paid:${claimed.id}` }], [], NOW, true)
+    await vi.waitFor(() =>
+      expect(list.list.get().items).toMatchObject([
+        { opens: { split: 2 }, title: expect.stringContaining("Cara") },
+      ]),
+    )
+    expect(without.list.get().items).toEqual([])
+    off()
+    list.close()
+    without.close()
   })
 
   it("marks a tapped entry read on the spot, keeps it listed, and marks a live one read as it opens", async () => {
@@ -430,6 +493,7 @@ describe("openNotifications", () => {
       { now: () => NOW, seconds: seconds.readonly },
       memoryStore<readonly ContactAsk[]>([]).readonly,
       memoryStore<readonly string[] | undefined>([]).readonly,
+      NO_UNITS,
     )
     const off = list.list.subscribe(() => {})
     const added = {
@@ -496,23 +560,35 @@ describe("a bridge entry on its way", () => {
     expect(description).toMatch(/^-\$25/)
   })
 
+  const token = `0x${"cd".repeat(20)}`
+  const sweeping = live({
+    kind: "bridgeLive",
+    item: {
+      kind: "bridge.sipaDeposit",
+      record: {
+        phase: "sweeping",
+        amountAtomic: (5n * 10n ** 18n).toString(),
+        fee: "500000000000000000",
+        tokenDecimals: 18,
+        tokenAddress: token,
+        walletAddress: `0x${"ef".repeat(20)}`,
+      } as unknown as SipaDeposit,
+    },
+    migration: false,
+  })
+
   it("leads a deposit's words with its figure signed +, as it adds to the balance", () => {
-    const record = {
-      phase: "sweeping",
-      amountAtomic: (5n * 10n ** 18n).toString(),
-      fee: "500000000000000000",
-      tokenDecimals: 18,
-      tokenAddress: `0x${"cd".repeat(20)}`,
-      walletAddress: `0x${"ef".repeat(20)}`,
-    } as unknown as SipaDeposit
-    const entry = live({
-      kind: "bridgeLive",
-      item: { kind: "bridge.sipaDeposit", record },
-      migration: false,
-    })
-    const { description } = notificationItem(entry)
-    expect(description).toBe(`+${notificationText(entry).description}`)
+    const { description } = notificationItem(sweeping)
+    expect(description).toBe(`+${notificationText(sweeping).description}`)
     expect(description).toMatch(/^\+\$4\.5/)
+  })
+
+  it("words an investing asset's deposit in the asset's units, never as dollars", () => {
+    const units = new Map([[token, "ETH"]])
+    const { description } = notificationItem(sweeping, undefined, undefined, units)
+    expect(description).toBe(
+      `+${notificationText(sweeping, undefined, undefined, units).description}`,
+    )
   })
 
   it("keeps the web's words for an upgrade and a Savings move", () => {

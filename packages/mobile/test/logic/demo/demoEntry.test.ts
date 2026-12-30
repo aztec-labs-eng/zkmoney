@@ -22,14 +22,14 @@ import { wayIn } from "../../../src/logic/wayIn/wayIn.ts"
 import { STEPS, type DemoClock } from "../../../src/logic/demo/demoEngine.ts"
 import { DEMO_ENTRY, offersDemo, startDemo } from "../../../src/logic/demo/demoEntry.ts"
 import { isDemoLink } from "../../../src/logic/demo/demoState.ts"
-import type { WalletState } from "../../../src/logic/engineClient/engineClient.ts"
+import { PROTOCOL, type WalletState } from "../../../src/logic/engineClient/engineClient.ts"
 
 const VIEWS = resolve(dirname(fileURLToPath(import.meta.url)), "../../../src/views")
 const LOOK: AppearanceChoice = { theme: "light" }
 
 /** The page's state with nobody signed in. */
 const SIGNED_OUT: WalletState = {
-  protocol: 54,
+  protocol: PROTOCOL,
   build: "test",
   network: "staging",
   wallet: "ready",
@@ -167,8 +167,13 @@ test("one constant picks the entry: a hold of 2 seconds on the way in's title", 
   assert.match(hold, /DEMO_ENTRY\.kind !== "hold"/)
   // The phone taps once when the hold registers, before the finger lifts.
   assert.match(hold, /onLongPress=\{\(\) => \{\s*held\.current = true\s*haptic\("held"\)/)
-  // The welcome's title and each sheet's head hold, and each shows the link in the hold's place.
-  const titled = [join("WayInSheet", "WayInSheet.tsx"), join("WelcomeScreen", "WelcomeScreen.tsx")]
+  // The welcome's title, each sheet's head and the blocked screen's title hold, and each shows the
+  // link in the hold's place.
+  const titled = [
+    join("BlockedScreen", "BlockedScreen.tsx"),
+    join("WayInSheet", "WayInSheet.tsx"),
+    join("WelcomeScreen", "WelcomeScreen.tsx"),
+  ]
   for (const path of titled) {
     assert.match(files.get(path)!, /<DemoHold onDemo=\{onDemo\}>/, path)
     assert.match(files.get(path)!, /DEMO_ENTRY\.kind === "link"/, path)
@@ -176,7 +181,12 @@ test("one constant picks the entry: a hold of 2 seconds on the way in's title", 
   const opening = [...files].filter(([, source]) => /\bonDemo\b/.test(source)).map(([path]) => path)
   assert.deepEqual(
     opening.sort(),
-    [join("DemoHold", "DemoHold.tsx"), join("Root", "Root.tsx"), ...titled].sort(),
+    [
+      join("DemoHold", "DemoHold.tsx"),
+      join("Root", "Root.tsx"),
+      join("Root", "RootSheet.tsx"),
+      ...titled,
+    ].sort(),
   )
 })
 

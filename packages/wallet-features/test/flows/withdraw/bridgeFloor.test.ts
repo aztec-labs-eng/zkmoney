@@ -1,9 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { zeroAddress } from "viem"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { acrossBridgeRoute, quoteAcrossBridgeOnWithdraw } from "@obsidion/sdk"
+import { acrossBridgeRoute, quoteExecutorBridgeOut, stableConversionMinOut } from "@obsidion/sdk"
 
-import { belowFloorCost, bridgeFloor } from "../../../src/flows/withdraw/bridgeOutQuote"
+import { belowFloorCost } from "../../../src/flows/withdraw/bridgeOutQuote"
 
 /**
  * Drift test: `belowFloorCost` parses oxide-client's refusal text, so each case raises the refusal
@@ -21,19 +19,18 @@ describe("belowFloorCost", () => {
         outputToken: { decimals: route.acrossOutputTokenDecimals },
       }),
     )
-  const refusal = (amount: bigint, response: Response, withdrawalRelayerTip = 0n) => {
+  // Each refusal comes before the route's simulation, so no L1 client is read.
+  const refusal = (amount: bigint, response: Response) => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => response),
     )
-    return quoteAcrossBridgeOnWithdraw({} as never, {} as never, {
-      route,
+    return quoteExecutorBridgeOut({} as never, {} as never, {} as never, {
+      token: "USDT",
+      chainId: 8453,
       amount,
-      withdrawalFee: 0n,
-      withdrawalRelayerTip,
       proverTip: 0n,
-      escrowFunding: amount - withdrawalRelayerTip,
-      sender: zeroAddress,
+      fee: 0n,
       acrossApiUrl: "https://across.test",
     }).then(
       () => undefined,
@@ -44,9 +41,17 @@ describe("belowFloorCost", () => {
     vi.unstubAllGlobals()
   })
 
-  it("reads the escrow relayer tip oxide-client names, in DAI", async () => {
-    // The withdrawal's own relayer tip takes it all: no escrow funding is left.
-    expect(belowFloorCost(await refusal(10n, fees(), 10n))).toBe(0n)
+  it("reads the release tip oxide-client names, in DAI", () => {
+    // The check the executor's quote makes once its simulation priced the tip: here the tip takes
+    // all the route has.
+    const refused = (() => {
+      try {
+        stableConversionMinOut({ amount: 10n, proverTip: 0n, fee: 0n, relayerTip: 10n })
+      } catch (e) {
+        return e
+      }
+    })()
+    expect(belowFloorCost(refused)).toBe(10n)
   })
 
   it("scales Across's minimum and fee from its 6-decimal input to DAI", async () => {
@@ -78,13 +83,5 @@ describe("belowFloorCost", () => {
 
   it("leaves any other failure alone", () => {
     expect(belowFloorCost(new Error("Across has no route there"))).toBeUndefined()
-  })
-})
-
-describe("bridgeFloor", () => {
-  it("adds the withdrawal's fee, relayer tip and prover tip to the bridge's cost", () => {
-    expect(bridgeFloor({ withdrawalFee: 10n, proverTip: 5n }, 100n)).toBe(
-      115n + WITHDRAW_RELAYER_TIP,
-    )
   })
 })

@@ -19,22 +19,27 @@ import {
   type ReactNode,
 } from "react"
 import {
-  Animated,
   Keyboard,
   StyleSheet,
+  TextInput,
   useWindowDimensions,
   type ScrollViewInstance,
 } from "react-native"
+import { SheetBody } from "./SheetBody"
 import { SHEET_TOP, useSheetContentHeight } from "./sheetHeight"
 import { NO_SHEET, settle, view, type PresenceState } from "./sheetPresence"
-import { SheetScroll } from "./sheetScroll"
 import { usePalette } from "./theme"
-import { space } from "./tokens"
 
 export interface SheetProps {
   children: ReactNode
   /** Without it the sheet stays up until the page takes it down, as while a payment is sent. */
   onClose?(): void
+  /**
+   * What stays in view at the sheet's foot while its content scrolls, such as a step's button. A
+   * sheet that has one on some of its steps passes null on the others, so all of them share one
+   * scroll view.
+   */
+  footer?: ReactNode
 }
 
 interface Presence {
@@ -51,21 +56,28 @@ const PresenceContext = createContext<Presence | undefined>(undefined)
 /**
  * A modal sheet over the screen: the web wallet's `Modal`, at the foot of a phone. It is the
  * system's own sheet, which keeps what it holds above the keyboard. Where the keyboard leaves too
- * little room for all of it, as on iPhone Duo's folded display, it scrolls to its end, where its main
- * button is, as the keyboard comes up, and its head's back stays at its top. With `onClose`, a swipe
- * down, a tap on the dimmed page and VoiceOver's escape close it. Show it inside `Sheet.Presence`,
- * which keeps it on screen until iOS has dismissed it.
+ * little room for all of it, as on iPhone Duo's folded display, it scrolls toward its end, where its
+ * main button is unless its `footer` holds it, as the keyboard comes up, but never past the field
+ * the person types in. Its head's back stays at its top. With `onClose`, a swipe down, a tap on the
+ * dimmed page and VoiceOver's escape close it. Show it inside `Sheet.Presence`, which keeps it on
+ * screen until iOS has dismissed it.
  */
-export function Sheet({ children, onClose }: SheetProps) {
+export function Sheet({ children, onClose, footer }: SheetProps) {
   const { color } = usePalette()
   const maxHeight = useSheetContentHeight()
   // Yoga learns the sheet's width only once SwiftUI reports it, and a sheet presented as the app
   // comes back lays its words out on one line until then. An iPhone sheet spans the window.
   const { width } = useWindowDimensions()
   const scroll = useRef<ScrollViewInstance>(null)
-  const scrolled = useRef(new Animated.Value(0)).current
   useEffect(() => {
-    const shown = Keyboard.addListener("keyboardDidShow", () => scroll.current?.scrollToEnd())
+    const shown = Keyboard.addListener("keyboardDidShow", () => {
+      const content = scroll.current?.getInnerViewRef()
+      if (!content) return
+      // `scrollTo` stops at the sheet's end, and a field outside the sheet measures nothing.
+      TextInput.State.currentlyFocusedInput()?.measureLayout(content, (_left, top) =>
+        scroll.current?.scrollTo({ y: top - SHEET_TOP }),
+      )
+    })
     return () => shown.remove()
   }, [])
   const presence = useContext(PresenceContext)
@@ -95,20 +107,15 @@ export function Sheet({ children, onClose }: SheetProps) {
       >
         <Group modifiers={modifiers}>
           <RNHostView matchContents={{ vertical: true }}>
-            <Animated.ScrollView
+            <SheetBody
               ref={scroll}
-              style={{ maxHeight, width }}
-              bounces={false}
-              keyboardShouldPersistTaps="handled"
+              maxHeight={maxHeight}
+              width={width}
+              footer={footer}
               onAccessibilityEscape={onClose}
-              onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrolled } } }], {
-                useNativeDriver: true,
-              })}
-              scrollEventThrottle={16}
-              contentContainerStyle={styles.body}
             >
-              <SheetScroll.Provider value={scrolled}>{children}</SheetScroll.Provider>
-            </Animated.ScrollView>
+              {children}
+            </SheetBody>
           </RNHostView>
         </Group>
       </BottomSheet>
@@ -151,5 +158,4 @@ Sheet.Presence = Presence
 
 const styles = StyleSheet.create({
   host: { position: "absolute" },
-  body: { gap: space[24], padding: space[16], paddingTop: SHEET_TOP },
 })

@@ -306,6 +306,22 @@ describe("across two rows", () => {
     expect((await w.get(sipa.address))?.heldBalances).toEqual({ [MARKER.toLowerCase()]: `${ONE}` })
   })
 
+  it.each([
+    ["ether beside the row's token", true, "marker"],
+    ["the row's token alone", false, "row"],
+  ])("sweeps %s by the %s", async (_, withEther, by) => {
+    const MARKER = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
+    const ether = { address: MARKER as Address, symbol: "ETH", decimals: 18 }
+    const w = await pipelineWorld([{ ...DAI_ROW, swapped: [...DAI_ROW.swapped, ether] }])
+    const sipa = await w.announced(1)
+    w.pay(sipa.address, ONE)
+    if (withEther) w.pay(sipa.address, ONE, "0x0000000000000000000000000000000000000000")
+
+    await w.scan()
+
+    expect((await w.get(sipa.address))?.tokenAddress).toBe(by === "marker" ? MARKER : DAI)
+  })
+
   it("holds a registration's balance to the rows it settles on, so sUSDS alone does not fund it", async () => {
     const w = await twoRows()
     const sipa = await w.derive(salt(1))

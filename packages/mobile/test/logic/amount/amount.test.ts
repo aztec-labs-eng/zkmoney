@@ -5,6 +5,7 @@ import {
   exactDollars,
   coinAmount,
   feeDollars,
+  grouped,
   maxAmount,
   signed,
   splitCents,
@@ -69,6 +70,15 @@ test("an activity figure rounds half up to the cent and groups no thousands, as 
   }
 })
 
+test("a figure on its own groups its whole dollars in threes, as the claim sheet shows one", () => {
+  const cases: [figure: string, shown: string][] = [
+    [exactDollars("1234567890000000000000", 18), "$1,234.57"],
+    ["+$1234567.00", "+$1,234,567.00"],
+    ["$999.99", "$999.99"],
+  ]
+  for (const [figure, shown] of cases) assert.equal(grouped(figure), shown, figure)
+})
+
 test("rounds a fee up to the cent, so it never reads as less than it is", () => {
   assert.equal(feeDollars("104900", 6), "$0.11")
   assert.equal(feeDollars("100000", 6), "$0.10")
@@ -80,6 +90,7 @@ test("a figure shows the way its money moves the balance: - out of it, + into it
   assert.equal(signed("$25.00", "in"), "+$25.00")
   assert.equal(signed("$1,234.56", "out"), "-$1,234.56")
   assert.equal(signed("0.5 ETH", "in"), "+0.5 ETH")
+  assert.equal(signed("<0.0001 ETH", "out"), "-<0.0001 ETH")
 })
 
 test("a figure takes its direction's sign in place of the one it had", () => {

@@ -58,6 +58,17 @@ describe("savingsMoveFigure", () => {
     expect(savingsMoveFigure(landed, "main", PRICE)).toBe((95n * ONE) / 10n)
   })
 
+  it("debits Savings for a move out on the executor with the whole burn, the share tip included", () => {
+    // 10 shares burn; the tip takes 1 in shares, so the route redeems 9 for 9.63 USDS.
+    const routed = quote((963n * ONE) / 100n, 9n * ONE)
+    const out = move({
+      direction: "out",
+      amount: 10n * ONE,
+      quote: { ...routed, burnOut: (107n * ONE) / 10n },
+    })
+    expect(savingsMoveFigure(out, "savings", PRICE)).toBe((107n * ONE) / 10n)
+  })
+
   it("debits Savings for a move out with what the vault paid, once read, whatever the price is now", () => {
     const read = move({
       direction: "out",

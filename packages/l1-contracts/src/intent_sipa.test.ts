@@ -1,9 +1,9 @@
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
-import { decodeFunctionData, getAddress } from 'viem';
+import { type Address, type Hex, decodeFunctionData, getAddress, multicall3Abi } from 'viem';
 import { describe, expect, it } from 'vitest';
 
-import { IntentDepositSubsidyAbi, SipaIntent, computeIntentSIPAAddress } from './intent_sipa.js';
+import { computeIntentSIPAAddress, encodeIntentDeploySIPA } from './intent_sipa.js';
 import { computeIntentSIPAAddress as computeIntentSIPAEthAddress } from './intent_sipa_address.js';
 import { L1OperationCondition } from './l1_operation_calldata.js';
 import { buildSipaDeployAndSweepOperation } from './sipa_sweep_operation.js';
@@ -53,25 +53,20 @@ describe('computeIntentSIPAAddress', () => {
 });
 
 describe('buildSipaDeployAndSweepOperation', () => {
-  it('deploys an intent-factory SIPA through its subsidy by table and intent', () => {
+  it('batches an intent-factory SIPA deploy with its clone args', () => {
     const sipa = getAddress(vectors[0].expected);
-    const depositSubsidy = '0x7777777777777777777777777777777777777777';
     const token = '0x8888888888888888888888888888888888888888';
     const operation = buildSipaDeployAndSweepOperation({
       sipa,
-      sweepArgs: { token, relayer: depositSubsidy, intentData: '0x01', proofs: '0x' },
-      depositSubsidy,
+      sweepArgs: { token, relayer: factory, intentData: '0x01', proofs: '0x' },
       payoutToken: token,
       condition: L1OperationCondition.balance(EthAddress.fromString(token), EthAddress.fromString(sipa)),
       sipaFactory: factory,
-      deployArgs: { ...vectors[0].args, intent: SipaIntent.Deposit },
+      deployArgs: vectors[0].args,
     });
-    expect(operation.target.toString()).toBe(getAddress(depositSubsidy));
-    const decoded = decodeFunctionData({
-      abi: IntentDepositSubsidyAbi,
-      data: `0x${operation.calldata.toString('hex')}`,
-    });
-    expect(decoded.functionName).toBe('deployAndSweepForSubsidy');
-    expect(decoded.args.slice(0, 2)).toEqual([getAddress(vectors[0].args.forwardingTable), SipaIntent.Deposit]);
+    const batch = decodeFunctionData({ abi: multicall3Abi, data: `0x${operation.calldata.toString('hex')}` });
+    const [deploy, sweep] = batch.args![0] as readonly { target: Address; callData: Hex }[];
+    expect(deploy).toMatchObject({ target: getAddress(factory), callData: encodeIntentDeploySIPA(vectors[0].args) });
+    expect(sweep.target).toBe(sipa);
   });
 });

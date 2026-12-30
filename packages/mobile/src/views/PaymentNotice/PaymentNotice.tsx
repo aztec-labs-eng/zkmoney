@@ -6,12 +6,14 @@ import type {
 } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useReducer, useState } from "react"
 import { AccessibilityInfo } from "react-native"
-import { Button, Notice, NoteLine, useHaptic } from "@obsidion/mobile-ds"
+import { Callout, Notice, useHaptic, type CalloutAction } from "@obsidion/mobile-ds"
 import { fill, sentences } from "../../logic/fill/fill"
+import { copy as outcomeCopy } from "../../logic/outcome/outcome.copy"
 import {
   atNode,
   droppedNotice,
   droppedVoiceKey,
+  failedKey,
   hearOnce,
   noticeHaptic,
   noticeUntil,
@@ -27,7 +29,7 @@ import { copy as moveCopy } from "../../logic/savings/savingsMove.copy"
 import { useTick } from "../../hooks/useTick"
 import type { Reports } from "../../logic/report/report"
 import type { PayTo } from "../PaySheet/PaySheet"
-import { ReportAction } from "../ReportAction/ReportAction"
+import { ReportNote, useReport } from "../ReportAction/ReportAction"
 import { copy } from "./PaymentNotice.copy"
 
 interface Props {
@@ -48,17 +50,30 @@ interface Props {
   onRetry(to: PayTo): void
   /** How far a proving payment has likely come, from 0 to 1. None, or none known, a spinner. */
   paymentProgress?(payment: EnginePayment, now: number): number | undefined
-  /** Opens the claim sheet again, for a claim that failed while the page still holds its paylink. */
-  onClaimAgain?(): void
   /** Opens the move sheet again with the move's amount, for a move to or from Savings that failed. */
   onMoveAgain?(direction: "in" | "out", amount: string, vault?: string): void
+  /**
+   * Opens the failed payment's outcome, Paper's M1.4, from its red tile. None, the payment has no
+   * outcome, and its tile keeps Try again and Report.
+   */
+  onOpen?: (() => void) | undefined
+  /** Opens the row of a payment still on its way, from its amber tile: its sheet shows Pending. */
+  onOpenRow?: (() => void) | undefined
+  /** Opens Activity, for a move that may have gone through. */
+  onOpenActivity?: (() => void) | undefined
+  /** Opens the outcome of the queued payment a restart dropped, from its red tile. */
+  onOpenDropped?: (() => void) | undefined
+  /** The keys of the failed payments whose outcome the person left, whose tile goes. */
+  seen: ReadonlySet<string>
 }
 
 /**
  * The notice on the payment the app carries once the pay sheet closed: the beat while the page
- * proves and sends, and a few seconds of "Sent" once the node has it. Below it, one on a queued
- * payment a restart dropped. Accounts, Wallet and Savings each show it under their balance, and
- * `PaymentVoice` says its result to VoiceOver.
+ * proves and sends, a few seconds of "Sent" once the node has it, an amber tile while it waits
+ * unconfirmed, which opens its row, and a red tile once it failed, which opens its outcome and goes
+ * once the person left it. Below it, one on a queued payment a restart dropped. Accounts, Wallet,
+ * Savings and Investments each show it under their balance, and `PaymentVoice` says its result to
+ * VoiceOver.
  */
 export function PaymentNotice({
   payment,
@@ -70,8 +85,12 @@ export function PaymentNotice({
   open,
   onRetry,
   paymentProgress,
-  onClaimAgain,
   onMoveAgain,
+  onOpen,
+  onOpenRow,
+  onOpenActivity,
+  onOpenDropped,
+  seen,
 }: Props) {
   const filling = open && paymentProgress && payment?.step === "proving" && !paused
   useTick(!!filling)
@@ -81,31 +100,33 @@ export function PaymentNotice({
   const felt = noticeHaptic(payment, notice)
   useHaptic(felt?.key, open ? felt?.haptic : undefined)
   const retry = payment && retryOf(payment)
-  const retryDropped = dropped && retryOf(dropped)
+  const failed = failedKey(payment)
   return (
     <>
       <Tile
-        notice={notice}
+        notice={failed && seen.has(failed) ? undefined : notice}
         progress={filling ? paymentProgress(payment, now) : undefined}
         l1Wallets={l1Wallets}
-        report={payment?.step === "failed" ? { failure: payment.failure, reports } : undefined}
+        reports={reports}
+        failure={payment?.step === "failed" ? payment.failure : undefined}
+        // A failed claim and a failed Invest withdrawal always have an outcome, which tries again.
         onRetry={
-          payment?.kind === "claimPaylink"
-            ? onClaimAgain
+          payment?.kind === "claimPaylink" || payment?.kind === "investWithdraw"
+            ? undefined
             : payment?.kind === "moveSavings"
             ? moveAgain(payment, onMoveAgain)
             : retry && (() => onRetry(retry))
         }
+        onOpen={notice?.kind === "unconfirmed" ? onOpenRow : onOpen}
+        onOpenActivity={onOpenActivity}
       />
       <Tile
         notice={lost}
         l1Wallets={l1Wallets}
-        // A dropped move names no direction, and another chain's withdrawal can't reopen its network.
-        onRetry={
-          dropped && dropped.kind !== "moveSavings" && retryDropped
-            ? () => onRetry(retryDropped)
-            : undefined
-        }
+        reports={reports}
+        onOpen={onOpenDropped}
+        // A dropped move names no direction: it has no outcome and no Try again.
+        onRetry={undefined}
       />
     </>
   )
@@ -177,13 +198,27 @@ interface TileProps {
   l1Wallets: readonly EngineL1Wallet[] | undefined
   /** How far the running payment has likely come, from 0 to 1. */
   progress?: number
+  reports: Reports
   /** The failure Report sends, for a payment that failed in the page. */
-  report?: { failure: EngineFailure; reports: Reports }
+  failure?: EngineFailure | undefined
   /** Try again, for the payment the notice is on. None, no Try again. */
   onRetry: (() => void) | undefined
+  /** Opens the outcome of the payment the notice is on once it failed, or its row while it waits. */
+  onOpen: (() => void) | undefined
+  /** Opens Activity, for a move that may have gone through. */
+  onOpenActivity?: (() => void) | undefined
 }
 
-function Tile({ notice, l1Wallets, progress, report, onRetry }: TileProps) {
+function Tile({
+  notice,
+  l1Wallets,
+  progress,
+  reports,
+  failure,
+  onRetry,
+  onOpen,
+  onOpenActivity,
+}: TileProps) {
   const words = notice && wordsOf(notice, l1Wallets)
   if (!notice || !words) return null
   switch (notice.kind) {
@@ -202,18 +237,59 @@ function Tile({ notice, l1Wallets, progress, report, onRetry }: TileProps) {
     case "sent":
       return <Notice compact icon="check" tone="brand" title={words.title} body={words.body} />
     case "failed":
-    case "dropped":
+    case "dropped": {
+      // A move whose burn reached the network may have moved its money: no "not moved" outcome, and
+      // amber while what came of it is unknown.
+      const reached = !!notice.move?.reached
+      if (onOpen && !reached)
+        return <Callout tone="bad" compact title={words.title} body={words.body} onPress={onOpen} />
+      const next = reached
+        ? onOpenActivity && { title: copy.checkActivity, onPress: onOpenActivity }
+        : onRetry && { title: copy.tryAgain, onPress: onRetry }
       return (
-        <Notice compact icon="alert" tone="bad" title={words.title} body={words.body}>
-          {onRetry && <Button buttonStyle="secondary" title={copy.tryAgain} onPress={onRetry} />}
-          {report && (
-            <ReportAction failure={report.failure} title={words.title} reports={report.reports} />
-          )}
-        </Notice>
+        <Unopened
+          words={words}
+          tone={reached ? "warn" : "bad"}
+          reports={reports}
+          failure={failure}
+          next={next}
+        />
       )
+    }
     case "unconfirmed":
-      return <NoteLine icon="clock-outline" label={words.title} />
+      return onOpen ? (
+        <Callout tone="warn" compact title={words.title} body={words.body} onPress={onOpen} />
+      ) : (
+        <Callout tone="warn" compact title={words.title} body={words.body} />
+      )
   }
+}
+
+/**
+ * A tile on a failure with no outcome to open: its next step, such as Try again, and Report on it,
+ * as a failure's tile.
+ */
+function Unopened({
+  words,
+  tone,
+  reports,
+  failure,
+  next,
+}: Pick<TileProps, "reports" | "failure"> & {
+  words: { title: string; body?: string }
+  tone: "bad" | "warn"
+  next: CalloutAction | undefined
+}) {
+  const report = useReport({ failure, title: sentences(words.title, words.body), reports })
+  const actions: CalloutAction[] = [
+    ...(next ? [next] : []),
+    ...(report?.action ? [report.action] : []),
+  ]
+  return (
+    <Callout tone={tone} compact title={words.title} body={words.body} actions={actions}>
+      {report?.note && <ReportNote {...report} />}
+    </Callout>
+  )
 }
 
 function wordsOf(
@@ -235,9 +311,12 @@ function wordsOf(
       case "sent":
         return { title: fill(from ? copy.claim.received : copy.claim.receivedNoTag, values) }
       case "unconfirmed":
-        return { title: fill(copy.claim.unconfirmed, values) }
+        return { title: copy.unconfirmed.title, body: fill(copy.claim.unconfirmed, values) }
       case "failed":
-        return { title: copy.claim.failed, body: copy.claim.failedBody }
+        return {
+          title: outcomeCopy.claim.tile,
+          body: fill(from ? copy.claim.failed : copy.claim.failedNoTag, values),
+        }
     }
   }
   switch (notice.kind) {
@@ -249,13 +328,25 @@ function wordsOf(
     case "sent":
       return { title: fill(copy.sent, values), body: copy.sentBody }
     case "unconfirmed":
-      return { title: link ? copy.unconfirmedLink : fill(copy.unconfirmed, values) }
+      return {
+        title: copy.unconfirmed.title,
+        body: fill(link ? copy.unconfirmed.link : copy.unconfirmed.to, values),
+      }
     case "failed":
-      return { title: link ? copy.failedLink : copy.failed, body: copy.failedBody }
-    case "dropped":
-      return { title: fill(link ? copy.droppedLink : copy.dropped, values), body: copy.droppedBody }
+    case "dropped": {
+      const words = notice.kind === "dropped" || notice.closed ? copy.closed : copy.failed
+      return { title: tileTitle(notice, link), body: fill(link ? words.link : words.to, values) }
+    }
   }
 }
+
+/** The red tile's title: the outcome's tile's, by what the payment did. */
+const tileTitle = (notice: Said, link: boolean) =>
+  notice.address
+    ? outcomeCopy.withdrawal.tile
+    : link
+    ? outcomeCopy.paylink.tile
+    : outcomeCopy.send.tile
 
 function moveWordsOf(notice: Said, direction: "in" | "out" | undefined) {
   const values = { amount: notice.amount }
@@ -268,13 +359,16 @@ function moveWordsOf(notice: Said, direction: "in" | "out" | undefined) {
     case "sent":
       return { title: direction ? copy.move.sent[direction] : fill(copy.move.running, values) }
     case "unconfirmed":
-      return { title: copy.move.unconfirmed }
+      return { title: copy.unconfirmed.title, body: fill(copy.move.unconfirmed, values) }
     case "failed":
       return notice.move?.reached
         ? moveCopy.failure.reached
-        : { title: copy.move.failed, body: copy.failedBody }
+        : {
+            title: outcomeCopy.move.tile,
+            body: fill(notice.closed ? copy.move.closed : copy.move.failed, values),
+          }
     case "dropped":
-      return { title: fill(copy.move.dropped, values), body: copy.droppedBody }
+      return { title: outcomeCopy.move.tile, body: fill(copy.move.closed, values) }
   }
 }
 

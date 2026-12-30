@@ -39,7 +39,7 @@ import type { EngineConfig } from "./config"
 import { bootFeatures } from "./features"
 import type { BootedWallet } from "./engine"
 import { checkedIdentity } from "./identity"
-import { heardTurns } from "./sendTurns"
+import { heardNode, heardTurns } from "./sendTurns"
 import { mobilePage } from "./session"
 
 /**
@@ -87,7 +87,7 @@ export async function bootWallet(
     (message) => log.warn(message),
   )
   const { portal } = oxide
-  const node = createNode(profile.nodeUrl, config.nodeApiKey)
+  const node = heardNode(createNode(profile.nodeUrl, config.nodeApiKey), page.payment.taken)
   const l1RpcUrl = config.l1RpcUrl ?? profile.version.l1RpcUrl
   const l1 = (options: Parameters<typeof http>[1]) =>
     createPublicClient({ transport: http(l1RpcUrl, { ...options, batch: true }) }) as PublicClient
@@ -194,14 +194,24 @@ export async function bootWallet(
     )
     const wallet = await engine.wallet.ready()
     const { features: served, unread: featuresUnread } = await features
+    // ponytail: the app buys nothing through a swap from Main yet, so Invest holds only the assets
+    // deposited as themselves, such as ETH. An asset with a `base` joins once the app can buy it.
+    const portals = profile.version.portals && {
+      ...profile.version.portals,
+      invest: profile.version.portals.invest?.filter((asset) => asset.base === undefined),
+    }
+    const held = new Set(portals?.invest?.map(({ id }) => id))
     const shared = mobilePage(
       engine,
       {
         assets: profile.version.assets ?? [],
-        portals: profile.version.portals,
+        portals,
         holdings: profile.version.holdings,
         holdingCopy: profile.version.holdingCopy ?? {},
-        invest: profile.version.invest,
+        invest: profile.version.invest?.filter((id) => held.has(id)),
+        investCopy: profile.version.investCopy ?? {},
+        pricesUrl: config.pricesUrl,
+        marketUrl: config.marketUrl,
         features: served,
         featuresUnread,
       },

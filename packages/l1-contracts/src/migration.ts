@@ -1,6 +1,6 @@
 // Wallet helpers for the migration feature: `MigrationExecutor` and the `MigrationSubsidy` that it creates.
 // Bindings-free: a wallet can import this module without the Noir contract bindings.
-import { MAX_PRIORITY_FEE_WEI } from '@obsidion/core/constants';
+import { ETH_USD_MAX_PRICE_AGE_SECONDS, MAX_PRIORITY_FEE_WEI } from '@obsidion/core/constants';
 
 import { type Address, type Hex, type PublicClient, parseAbi, parseAbiItem } from 'viem';
 
@@ -16,9 +16,6 @@ export const MigrationFlow = {
 export type MigrationFlow = (typeof MigrationFlow)[keyof typeof MigrationFlow];
 
 const MIGRATION_PROJECT = 'migration';
-
-/** The age after which the subsidy ignores a price feed answer: `EthUsdMinOutLib.MAX_PRICE_AGE`. */
-export const MIGRATION_SUBSIDY_MAX_PRICE_AGE_SECONDS = 3900n;
 
 const MIGRATED = parseAbiItem(
   'event Migrated(uint8 flow, bytes32 indexed recipientCommitment, uint256 migrated, address tipRecipient, uint256 relayerTip)',
@@ -297,7 +294,7 @@ export function canMigrate(status: MigrationSubsidyStatus, args: CanMigrateArgs)
   }
   if (status.priceFeed.updatedAt > args.nowSeconds) {
     reasons.push('The price feed answer is dated in the future, so the subsidy pays nothing.');
-  } else if (args.nowSeconds - status.priceFeed.updatedAt > MIGRATION_SUBSIDY_MAX_PRICE_AGE_SECONDS) {
+  } else if (args.nowSeconds - status.priceFeed.updatedAt > ETH_USD_MAX_PRICE_AGE_SECONDS) {
     reasons.push('The price feed answer is stale, so the subsidy pays nothing.');
   }
   const { flow, gasPriceWei, baseFeeWei } = args;

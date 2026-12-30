@@ -32,6 +32,7 @@ import {
   type WithdrawSession,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import { submitBridgeOut } from "@obsidion/wallet-features/flows/withdraw/bridgeOut"
+import { submitFreshAddressWithdrawal } from "@obsidion/wallet-features/flows/withdraw/freshAddressGateway"
 import {
   bridgeOutSendable,
   type BridgeOutReads,
@@ -39,11 +40,13 @@ import {
 import type { AddressScreener } from "@obsidion/front-core/headless"
 import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
 import type { BridgedActions, BusyWork, OperationView, PaymentRun } from "../protocol"
+import { withdrawFromInvest, type InvestWithdrawDeps } from "./investWithdraw"
 import { moveSavings, type SavingsMoveSession } from "./savingsMove"
 import type { Bridged } from "./storeBridge"
 import {
   bridgeAsk,
   etherfiAcceptsChain,
+  parseBaseUnits,
   parseProverTip,
   reportedWithdrawal,
   withdrawalSwap,
@@ -69,7 +72,9 @@ export interface BridgedPayment<K extends BusyWork> {
     /** Holds the payment at its passkey until it resolves (`sendToContact`'s `confirmGate`). */
     gate?: Promise<unknown>,
   ): Promise<BridgedActions[K]["result"]>
-  about?(params: BridgedActions[K]["params"]): Pick<PaymentRun, "amount" | "tag" | "move" | "vault">
+  about?(
+    params: BridgedActions[K]["params"],
+  ): Pick<PaymentRun, "amount" | "tag" | "move" | "vault" | "address" | "chainId" | "gas">
 }
 
 /** The payments a Session runs itself. A paylink's claim runs on the page's link (`linkClaim.ts`). */
@@ -115,6 +120,8 @@ export interface BridgedDeps {
   madeLink(id: string): PaylinkRecord | undefined
   /** What a withdrawal can arrive as, and the price its swap commits to. */
   payout: PayoutReads
+  /** An investing asset's line as the `invest` Store shows it, which its withdrawal reads. */
+  investLine: InvestWithdrawDeps["line"]
 }
 
 /** An Operation's fields that the app reads. */
@@ -140,9 +147,11 @@ const WORK: Record<string, BusyWork> = {
 
 /**
  * What an Operation the page's payments recorded pays: a send's transfer and a claim's or a cancel's
- * payout name it, a paylink's link record holds its amount, and a withdrawal's record holds it. A
- * send that paid a request pins the account it paid, so Try again pays that account or nothing. A
- * Savings move's burn names its move, which says what it took from or gave the wallet.
+ * payout name it, a paylink's link record holds its amount, and a withdrawal's record holds it, in
+ * the units it burned. An investing asset's withdrawal records the same flow as one of dollars, and
+ * its record's unwrap tells it apart. A send that paid a request pins the account it paid, so Try
+ * again pays that account or nothing. A Savings move's burn names its move, which says what it took
+ * from or gave the wallet.
  */
 async function paidBy(
   session: Pick<CreateLinkSession, "paylinks"> &
@@ -150,7 +159,7 @@ async function paidBy(
     Pick<Session, "moves">,
   op: OperationRecord,
 ): Promise<
-  | Pick<
+  | (Pick<
       PaymentRun,
       | "amount"
       | "tag"
@@ -159,19 +168,23 @@ async function paidBy(
       | "url"
       | "address"
       | "chainId"
+      | "gas"
       | "move"
       | "vault"
-    >
+    > & { kind?: BusyWork })
   | undefined
 > {
   if (op.flow === "withdraw" || op.flow === "savings") {
     const record = (await session.withdrawals.all()).find((r) => r.operationId === op.operationId)
+    const gas = record?.stablecoinPayout?.daiForGas
     if (op.flow === "withdraw")
       return (
         record && {
+          kind: record.executorUnwrap ? "investWithdraw" : "withdraw",
           amount: record.amount,
           address: record.recipient,
           ...(record.bridgeOut && { chainId: record.bridgeOut.chainId }),
+          ...(gas && gas !== "0" && { gas }),
         }
       )
     const move = record && (await session.moves.get(record.localId))
@@ -211,9 +224,11 @@ export function bridgedSession(
     CreateLinkSession &
     WithdrawSession &
     SavingsMoveSession &
+    InvestWithdrawDeps["session"] &
     Pick<Session, "moves"> & { page: RouteDeps & { chain: BridgeOutReads } },
   deps: BridgedDeps,
 ): BridgedSession {
+  const invest = { session, line: deps.investLine }
   return {
     async prepare() {
       // The node would refuse it after the passkey and the proof. A failed or slow read lets the node
@@ -334,13 +349,16 @@ export function bridgedSession(
       },
       withdraw: {
         flow: "withdraw",
-        async run({ amount, address, coin, chainId, lands, proverTip: rawTip }) {
+        async run({ amount, address, coin, chainId, lands, proverTip: rawTip, gas: rawGas }) {
           // viem's getAddress re-checksums a mistyped address rather than refusing it.
           if (!isAddress(address))
             throw new WalletError("invariant", "the address fails its checksum")
           if (chainId !== undefined && (!lands || !/^[1-9]\d*$/.test(lands)))
             throw new WalletError("invariant", "a bridged withdrawal names what lands")
           const proverTip = parseProverTip(rawTip)
+          const gas = parseBaseUnits(rawGas, "gas")
+          if (chainId !== undefined && gas > 0n)
+            throw new WalletError("invariant", "only a withdrawal to Ethereum takes ETH for gas")
           const recipient = getAddress(address)
           const burn = parseUnits(amount, deps.decimals)
           const { page } = session
@@ -348,7 +366,28 @@ export function bridgedSession(
           const send = async () => {
             if (chainId === undefined) {
               const arrives = coin ?? "DAI"
-              const swap = await withdrawalSwap(deps.payout, recipient, burn, arrives, proverTip)
+              const swap = await withdrawalSwap(
+                deps.payout,
+                recipient,
+                burn,
+                arrives,
+                proverTip,
+                gas,
+              )
+              // The gas share burns on top of the amount, and the executor swaps it to ETH.
+              if (swap && gas > 0n)
+                return submitFreshAddressWithdrawal(
+                  withdrawDeps,
+                  {
+                    recipient,
+                    amountAtomic: burn,
+                    burnAtomic: burn + gas,
+                    gasAtomic: gas,
+                    fundsAsset: arrives,
+                    quote: { ...swap, proverTip },
+                  },
+                  () => {},
+                )
               return submitSponsoredWithdrawal(
                 withdrawDeps,
                 recipient,
@@ -389,6 +428,22 @@ export function bridgedSession(
             void upsertSavedL1WalletContact(deps.book, { address: record.recipient })
           return { txHash: record.l2TxHash }
         },
+        // What leaves the balance: the amount and any gas share on top of it.
+        about: ({ amount, address, chainId, gas }) => ({
+          amount: gas
+            ? formatUnits(
+                parseUnits(amount, deps.decimals) + parseBaseUnits(gas, "gas"),
+                deps.decimals,
+              )
+            : amount,
+          address,
+          ...(chainId !== undefined && { chainId }),
+          ...(gas && { gas }),
+        }),
+      },
+      investWithdraw: {
+        flow: "withdraw",
+        run: (ask) => withdrawFromInvest(invest, deps.screener, ask),
       },
       moveSavings: {
         flow: "savings",

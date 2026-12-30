@@ -1,6 +1,8 @@
 import type {
   ActivityItem,
+  DepositToken,
   EngineDeposit,
+  EngineInvestLine,
   RequestLinkShare,
   ShortLinkStatus,
 } from "@obsidion/mobile-engine/protocol"
@@ -10,8 +12,9 @@ import { copy } from "./receive.copy.ts"
 /** A deposit the activity lists from when it reaches Ethereum, before the balance holds it. */
 const onTheWay = (item: ActivityItem) => item.kind === "deposit" && item.pending
 
-/** A request link no one has paid, which brings no money. */
-const unpaid = (item: ActivityItem) => item.kind === "request" && !item.paid
+/** A request no one has paid, or a split whose shares no one has, which brings no funds. */
+const unpaid = (item: ActivityItem) =>
+  (item.kind === "request" && !item.paid) || item.kind === "split"
 
 /**
  * The account has had no money yet: a $0 balance, and an activity read in full that lists nothing
@@ -112,13 +115,50 @@ export function testNetworkName(network: string | undefined): string | undefined
   return network === "testnet" || network === "sandbox" ? copy.testNetworks[network] : undefined
 }
 
-/** The tokens whose symbol or name holds the search, in either case. */
+/**
+ * The tokens whose symbol or name holds the search, in either case. One whose symbol or name is the
+ * search leads, as ETH does for "eth" and "ether", which USDT's name, Tether, holds too.
+ */
 export function searchTokens<T extends { symbol: string; name: string }>(
   tokens: T[],
   query: string,
 ) {
   const q = query.trim().toLowerCase()
-  return tokens.filter((t) => `${t.symbol} ${t.name}`.toLowerCase().includes(q))
+  const other = (t: T) => Number(t.symbol.toLowerCase() !== q && t.name.toLowerCase() !== q)
+  return tokens
+    .filter((t) => `${t.symbol} ${t.name}`.toLowerCase().includes(q))
+    .sort((a, b) => other(a) - other(b))
+}
+
+/** What Add money deposits on Ethereum: a token it takes, or the coin an investing asset takes. */
+export type DepositRow = { key: string; symbol: string; name: string } & (
+  | { token: DepositToken }
+  | { line: EngineInvestLine }
+)
+
+/**
+ * The rows Add money lists for the search: the tokens, then the investing assets' coins.
+ * ponytail: the coins follow Wallet's, as the web's `orderAddMoneyTokens` lists ETH after USDC, USDT
+ * and DAI. A Wallet coin outside those needs the engine to order the whole list, since
+ * `orderAddMoneyTokens` runs in the page only.
+ */
+export function depositRows(
+  tokens: readonly DepositToken[],
+  invest: readonly EngineInvestLine[],
+  query: string,
+): DepositRow[] {
+  return searchTokens(
+    [
+      ...tokens.map((token) => ({
+        key: token.address,
+        symbol: token.symbol,
+        name: token.name,
+        token,
+      })),
+      ...invest.flatMap((line) => (line.coin ? [{ key: line.id, ...line.coin, line }] : [])),
+    ],
+    query,
+  )
 }
 
 /**

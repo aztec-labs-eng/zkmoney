@@ -11,6 +11,7 @@ import {
   custom,
   encodeAbiParameters,
   encodeEventTopics,
+  erc20Abi,
   numberToHex,
   parseAbi,
   TransactionReceiptNotFoundError,
@@ -18,6 +19,7 @@ import {
 import { describe, expect, it, vi } from "vitest"
 
 import { MAINNET_WETH } from "@obsidion/app-client/executors/stablecoin_withdrawal_quote.js"
+import { STABLECOIN_TOKENS } from "../../../src/oxide/withdrawal/stableConversion.js"
 import { L1WithdrawalFinalizationReader } from "../../../src/oxide/withdrawal/withdrawalFinalization.js"
 import { getLogs, type HeldLog, type LogFilter } from "../../utils/memoryLogs.js"
 
@@ -265,7 +267,39 @@ describe("releaseIn", () => {
   })
 })
 
-describe("gasShareIn", () => {
+describe("receivedIn", () => {
+  const RECIPIENT = ("0x" + "c3".repeat(20)) as Hex
+  const DAI = ("0x" + "da".repeat(20)) as Hex
+  const transferred = (token: Hex, to: Hex, value: bigint) => ({
+    address: token,
+    topics: encodeEventTopics({
+      abi: erc20Abi,
+      eventName: "Transfer",
+      args: { from: EXECUTOR, to },
+    }),
+    data: encodeAbiParameters([{ type: "uint256" }], [value]),
+    blockNumber: 7n,
+    transactionHash: TX1,
+    logIndex: 0,
+  })
+
+  it("counts only the payout's token, when the recipient also takes the release's DAI tip", async () => {
+    const logs = [
+      transferred(DAI, RECIPIENT, 10n ** 18n),
+      transferred(STABLECOIN_TOKENS.USDC, RECIPIENT, 100_000_000n),
+      transferred(STABLECOIN_TOKENS.USDC, OTHER_PORTAL, 5n),
+    ]
+    const client = {
+      getTransactionReceipt: vi.fn(async () => ({ logs })),
+    } as unknown as PublicClient
+
+    expect(await reader(client).receivedIn!(TX1, RECIPIENT, STABLECOIN_TOKENS.USDC)).toBe(
+      100_000_000n,
+    )
+  })
+})
+
+describe("ethUnwrappedIn", () => {
   const WETH = MAINNET_WETH.toString() as Hex
   const WITHDRAWAL = parseAbi(["event Withdrawal(address indexed src, uint256 wad)"])
   const unwrapped = (weth: Hex, src: Hex, wad: bigint) => ({
@@ -281,16 +315,16 @@ describe("gasShareIn", () => {
 
   it("reads the ETH the executor unwrapped from WETH, and none when it skipped the share", async () => {
     const paid = receipt([unwrapped(WETH, OTHER_PORTAL, 5n), unwrapped(WETH, EXECUTOR, 7n)])
-    expect(await reader(paid).gasShareIn!(TX1, EXECUTOR)).toBe(7n)
-    expect(await reader(receipt([])).gasShareIn!(TX1, EXECUTOR)).toBe(0n)
+    expect(await reader(paid).ethUnwrappedIn!(TX1, EXECUTOR)).toBe(7n)
+    expect(await reader(receipt([])).ethUnwrappedIn!(TX1, EXECUTOR)).toBe(0n)
     const forged = receipt([unwrapped(OTHER_PORTAL, EXECUTOR, 7n)])
-    expect(await reader(forged).gasShareIn!(TX1, EXECUTOR)).toBe(0n)
+    expect(await reader(forged).ethUnwrappedIn!(TX1, EXECUTOR)).toBe(0n)
   })
 
   it("propagates RPC errors: the answer decides what the screens say arrived", async () => {
     const down = {
       getTransactionReceipt: vi.fn(async () => Promise.reject(new Error("rpc down"))),
     } as unknown as PublicClient
-    await expect(reader(down).gasShareIn!(TX1, EXECUTOR)).rejects.toThrow("rpc down")
+    await expect(reader(down).ethUnwrappedIn!(TX1, EXECUTOR)).rejects.toThrow("rpc down")
   })
 })

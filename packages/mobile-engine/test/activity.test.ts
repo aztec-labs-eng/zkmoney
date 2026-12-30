@@ -12,15 +12,20 @@ import {
   type PaylinkRecord,
   type PaymentRequest,
   type QueryState,
+  type ReadonlyStore,
   type RegistrationRef,
   type SavingsMoveTiming,
   type SipaDeposit,
+  type SplitRecord,
   type TokenTransaction,
+  type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
 import copy from "@obsidion/wallet-features/activity/activityRow.copy"
 import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
 import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
 import { DETECTING_AMOUNT } from "@obsidion/wallet-features/flows/activity/activityRows"
+import type { AssetUnits } from "@obsidion/wallet-features/flows/token/assetUnits"
+import { assetFigure } from "@obsidion/wallet-features/format"
 import { encodeLinkFragment, LinkKind } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import { activityItems, openActivity } from "../src/app/activity"
@@ -37,6 +42,7 @@ const ZERO = `0x${"00".repeat(32)}`
 const ZERO_L1 = `0x${"00".repeat(20)}` as const
 const DAI = 10n ** 18n
 const url = (hash: string) => `https://explorer.test/tx-effects/${hash}`
+const NO_UNITS = memoryStore<AssetUnits | undefined>(undefined).readonly
 
 /** ENS primary names by lowercase address, each read already; the rest have none. */
 const ens =
@@ -201,6 +207,42 @@ describe("activityItems", () => {
     )
     expect(failed).toMatchObject({ label: copy.status.failed })
     expect(failed).toHaveProperty("error", expect.any(String))
+  })
+
+  it("says a failed send's money never left, and that zk.money closed before one went out", () => {
+    const [dropped, closed, received, sent, claimed] = activityItems(
+      [
+        transfer("out", { txHash: "0xf1", to: BOB, status: "failed" }),
+        transfer("out", {
+          txHash: "0xf2",
+          to: BOB,
+          status: "failed",
+          failure: { code: "tx.interrupted" },
+        }),
+        transfer("in", { txHash: "0xf3", from: BOB, status: "failed" }),
+        transfer("out", { txHash: "0xf4", to: BOB }),
+        transfer("out", { txHash: "0xf5", status: "failed" }, { link: { kind: "sent" } }),
+      ],
+      url,
+    )
+    expect(dropped).toMatchObject({ unsent: "failed" })
+    expect(closed).toMatchObject({ unsent: "closed" })
+    expect(received).not.toHaveProperty("unsent")
+    expect(sent).not.toHaveProperty("unsent")
+    expect(claimed).toMatchObject({ kind: "paylink", created: false, state: "failed" })
+    expect(claimed).not.toHaveProperty("unsent")
+  })
+
+  it("says a made paylink's money never left once its funding failed, and names its Operation", () => {
+    const failedLink = (op?: object): FeedItem =>
+      ({ ...link(false), funding: "unsent", ...(op && { op }) } as FeedItem)
+    const [failed, closed, made] = activityItems(
+      [failedLink(), failedLink({ cause: "interrupted", operationId: "op-2" }), link(true)],
+      url,
+    )
+    expect(failed).toMatchObject({ kind: "paylink", state: "failed", unsent: "failed" })
+    expect(closed).toMatchObject({ unsent: "closed", operationId: "op-2" })
+    expect(made).not.toHaveProperty("unsent")
   })
 
   it("gives a created link's address only while whoever holds it can claim it", () => {
@@ -470,7 +512,7 @@ describe("activityItems", () => {
 
 describe("a withdrawal", () => {
   const L1_WALLET = `0x${"3c".repeat(20)}`
-  const withdrawal = (recipientAlias?: string) =>
+  const withdrawal = (recipientAlias?: string, over: object = {}) =>
     ({
       id: "w-1",
       ts: 3_000,
@@ -487,6 +529,7 @@ describe("a withdrawal", () => {
         minedAt: 2_000,
         endTime: 3_000,
         ...(recipientAlias && { recipientAlias }),
+        ...over,
       },
     } as unknown as FeedItem)
   const saved = (name: string): ContactRow => ({
@@ -494,6 +537,27 @@ describe("a withdrawal", () => {
     name,
     address: L1_WALLET.toUpperCase().replace("0X", "0x"),
     addressKind: "ethereum-l1",
+  })
+
+  it("says a failed withdrawal's money never left, but not one whose money went to recovery", () => {
+    const [failed, closed, recoverable, recovered] = activityItems(
+      [
+        withdrawal(undefined, {
+          phase: "failed",
+          failure: { code: "withdrawal.dropped" },
+          operationId: "op-w",
+        }),
+        withdrawal(undefined, { phase: "failed", failure: { code: "withdrawal.interrupted" } }),
+        withdrawal(undefined, { phase: "recoverable" }),
+        withdrawal(undefined, { phase: "recovered" }),
+      ],
+      url,
+    )
+    expect(failed).toMatchObject({ state: "failed", unsent: "failed", operationId: "op-w" })
+    expect(closed).toMatchObject({ unsent: "closed" })
+    expect(recoverable).toMatchObject({ state: "failed" })
+    expect(recoverable).not.toHaveProperty("unsent")
+    expect(recovered).not.toHaveProperty("unsent")
   })
 
   it("takes the wallet's saved name, over the name the withdrawal was sent with", () => {
@@ -597,6 +661,7 @@ describe("openActivity", () => {
     links: PaylinkRecord[],
     operations: never[] = [],
     deposits: SipaDeposit[] = [],
+    withdrawals: WithdrawalRecord[] = [],
   ): FeedSources =>
     ({
       rows: { records: [], loaded: true, failed: false },
@@ -604,7 +669,7 @@ describe("openActivity", () => {
       operations: { records: operations, loaded: true, failed: false },
       requests: [],
       deposits: { records: deposits, loaded: true, failed: false },
-      withdrawals: { records: [], hydrated: true },
+      withdrawals: { records: withdrawals, hydrated: true },
       bridgeIns: { records: [], hydrated: true },
       upgrades: { items: [], recipients: new Set(), loaded: true },
       moves: { records: [], loaded: true, failed: false },
@@ -620,15 +685,26 @@ describe("openActivity", () => {
     operations: never[] = [],
     account: {
       deposits?: SipaDeposit[]
+      withdrawals?: WithdrawalRecord[]
       tag?: string
       registrations?: RegistrationRef[]
       names?: Record<string, string>
+      units?: AssetUnits
       previousAccount?: string
+      requests?: PaymentRequest[]
+      splits?: SplitRecord[]
+      feed?: ReadonlyStore<FeedSources>
+      seconds?: ReadonlyStore<number>
     } = {},
   ) => {
     const chainClock = memoryStore<ChainTime | undefined>(undefined)
     const activity = openActivity({
-      feed: memoryStore(sources(links, operations, account.deposits)).readonly,
+      feed:
+        account.feed ??
+        memoryStore({
+          ...sources(links, operations, account.deposits, account.withdrawals),
+          ...(account.requests && { requests: account.requests }),
+        } as FeedSources).readonly,
       registrations: memoryStore({ records: account.registrations ?? [] }).readonly,
       ...(account.tag && { tag: account.tag }),
       wallet: { networkId: "net" } as never,
@@ -641,8 +717,12 @@ describe("openActivity", () => {
       ensName: ens(account.names ?? {}),
       chainClock: chainClock.readonly,
       clock: memoryStore(1).readonly,
+      seconds: account.seconds ?? memoryStore(1).readonly,
+      now: () => 1,
+      splits: memoryStore({ records: account.splits ?? [] }).readonly,
       savings: memoryStore({}).readonly,
       moveTiming: UNTIMED,
+      units: memoryStore(account.units).readonly,
       previousAccount: memoryStore(account.previousAccount).readonly,
     })
     return { activity, chainClock }
@@ -746,6 +826,48 @@ describe("openActivity", () => {
     })
   })
 
+  it("reads an investing asset's deposit in the asset's units, never as dollars", () => {
+    const WETH = `0x${"c0".repeat(20)}` as const
+    const netAtomic = 4999n * 10n ** 14n
+    const record = {
+      sipaAddress: "0x5e",
+      phase: "claimed",
+      amountAtomic: (5n * 10n ** 17n).toString(),
+      netAmount: netAtomic.toString(),
+      fee: (10n ** 14n).toString(),
+      rowToken: WETH,
+      startTime: (nowSec - 60) * 1000,
+    } as Partial<SipaDeposit> as SipaDeposit
+    const { activity } = opened([], [], { deposits: [record], units: new Map([[WETH, "ETH"]]) })
+    const off = activity.list.subscribe(() => {})
+    const [row] = activity.list.get().items
+    off()
+    expect(row.amount).toBe(`+${assetFigure(netAtomic, 18, "ETH")}`)
+  })
+
+  it("reads an investing asset's withdrawal in the asset's units, never as dollars", () => {
+    const WETH = `0x${"c0".repeat(20)}` as const
+    const burned = 5n * 10n ** 17n
+    const record = {
+      localId: "w-1",
+      recipient: `0x${"3c".repeat(20)}`,
+      amount: "0.5",
+      rawAmount: burned.toString(),
+      tokenDecimals: 18,
+      phase: "done",
+      l2TxHash: "0xburn",
+      startTime: (nowSec - 60) * 1000,
+      deployment: { l2Token: WETH },
+    } as unknown as WithdrawalRecord
+    const { activity } = opened([], [], { withdrawals: [record], units: new Map([[WETH, "ETH"]]) })
+    const off = activity.list.subscribe(() => {})
+    const [row] = activity.list.get().items
+    off()
+    expect(row.amount).toBe(`-${assetFigure(burned, 18, "ETH")}`)
+    // Its money left Investments and lands as ETH, so the app never says Wallet, dollars or DAI.
+    expect(row).toMatchObject({ coin: "ETH", invest: { symbol: "ETH", amount: "0.5" } })
+  })
+
   it("lists a deposit that bought the account's tag as the web does, as one row of what landed", () => {
     const record = {
       sipaAddress: "0x5e",
@@ -792,6 +914,93 @@ describe("openActivity", () => {
     })
   })
 
+  it("lists a split's unpaid share requests as one row of what they add up to", () => {
+    const share = (id: string, index: number, over: Partial<PaymentRequest> = {}) =>
+      asked(id, "", 60, { direction: "outgoing", split: { index, share: 0 }, ...over })
+    const dinner = { index: 2, shares: [{}, {}, {}] } as unknown as SplitRecord
+    const { activity } = opened([], [], {
+      requests: [
+        share("s0", 2),
+        share("s1", 2, { amountAtomic: (5n * DAI).toString() }),
+        asked("plain", "ada", 30, { direction: "outgoing" }),
+      ],
+      splits: [dinner],
+    })
+    const off = activity.list.subscribe(() => {})
+    const rows = activity.list.get().items.map((i) => [i.kind, i.id, i.amount])
+    off()
+    expect(rows).toEqual([
+      ["request", "plain", "+$10.00"],
+      ["split", "split_2", "$15.00"],
+    ])
+    expect(activity.list.get().items[1]).toMatchObject({ index: 2, count: 3, paidCount: 1 })
+  })
+
+  it("dims a split while its cancel publishes, folds its row once that is sent, then drops it", () => {
+    const operations = (state: string) =>
+      ({ records: [{ operationId: "cancel-2", state }], loaded: true, failed: false } as never)
+    const feed = memoryStore({
+      ...sources([]),
+      requests: [asked("s0", "", 60, { direction: "outgoing", split: { index: 2, share: 0 } })],
+      operations: operations("local"),
+    } as FeedSources)
+    const seconds = memoryStore(1)
+    const dinner = { index: 2, shares: [{}], cancelled: true, operationId: "cancel-2" }
+    const { activity } = opened([], [], {
+      feed: feed.readonly,
+      seconds: seconds.readonly,
+      splits: [dinner as unknown as SplitRecord],
+    })
+    const going = () => activity.list.get().items.map((i) => i.kind === "split" && i.going)
+    const seen: (string | false | undefined)[][] = []
+    const off = activity.list.subscribe(() => seen.push(going()))
+    expect(going()).toEqual(["held"])
+    feed.update((s) => ({ ...s, operations: operations("sent") }))
+    expect(going()).toEqual(["now"])
+    seconds.set(1000)
+    expect(going()).toEqual([])
+    expect(seen).toEqual([["now"], []])
+    off()
+  })
+
+  it("handles a synchronous tick when subscribing to the fold clock without leaking subscriptions", () => {
+    const operations = (state: string) =>
+      ({ records: [{ operationId: "cancel-2", state }], loaded: true, failed: false } as never)
+    const feed = memoryStore({
+      ...sources([]),
+      requests: [asked("s0", "", 60, { direction: "outgoing", split: { index: 2, share: 0 } })],
+      operations: operations("local"),
+    } as FeedSources)
+    let activeSubs = 0
+    let tick = 1
+    let listeners = new Set<() => void>()
+    const seconds = {
+      get: () => tick,
+      subscribe(fn: () => void) {
+        activeSubs++
+        listeners.add(fn)
+        // Mirrors `createClock`: synchronously catches up on first subscribe.
+        tick = 1000
+        fn()
+        return () => {
+          activeSubs--
+          listeners.delete(fn)
+        }
+      },
+    }
+    const dinner = { index: 2, shares: [{}], cancelled: true, operationId: "cancel-2" }
+    const { activity } = opened([], [], {
+      feed: feed.readonly,
+      seconds,
+      splits: [dinner as unknown as SplitRecord],
+    })
+    const off = activity.list.subscribe(() => {})
+    feed.update((s) => ({ ...s, operations: operations("sent") }))
+    expect(activity.list.get().items).toEqual([])
+    expect(activeSubs).toBe(0)
+    off()
+  })
+
   it("finds the link a cancel names by its activity id, and no other", () => {
     const { activity } = opened([made])
     expect(activity.madeLink(made.id)).toBe(made)
@@ -822,8 +1031,12 @@ describe("openActivity", () => {
       ensName: ens({}),
       chainClock: memoryStore<ChainTime | undefined>(undefined).readonly,
       clock: memoryStore(nowSec * 1000).readonly,
+      seconds: memoryStore(nowSec * 1000).readonly,
+      now: () => nowSec * 1000,
+      splits: memoryStore({ records: [] }).readonly,
       savings: memoryStore({}).readonly,
       moveTiming: UNTIMED,
+      units: NO_UNITS,
       previousAccount: NO_PREVIOUS,
     })
     const off = activity.chats.subscribe(() => {})
@@ -864,8 +1077,12 @@ describe("openActivity", () => {
       ensName: ens({}),
       chainClock: memoryStore<ChainTime | undefined>(undefined).readonly,
       clock: memoryStore(nowSec * 1000).readonly,
+      seconds: memoryStore(nowSec * 1000).readonly,
+      now: () => nowSec * 1000,
+      splits: memoryStore({ records: [] }).readonly,
       savings: memoryStore({}).readonly,
       moveTiming: UNTIMED,
+      units: NO_UNITS,
       previousAccount: NO_PREVIOUS,
     })
     const off = activity.asks.subscribe(() => {})

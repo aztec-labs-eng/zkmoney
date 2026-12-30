@@ -18,6 +18,8 @@ export type ScanNext =
   | { kind: "paylink"; id: string }
   /** The request link's sheet, on the request link the page holds as `id`. */
   | { kind: "request"; id: string }
+  /** The split link's sheet, on the split link the page holds as `id`. */
+  | { kind: "split"; id: string }
   | { kind: "missing"; feature: Missing }
   /** `failed`: the page gave no reading at all, for `failure`. */
   | { kind: "problem"; problem: ScanProblem | "failed"; failure?: EngineFailure }
@@ -40,6 +42,7 @@ export function afterScan(
     }
     case "paylink":
     case "request":
+    case "split":
       return { kind: reading.kind, id: reading.id }
     case "connect":
       return { kind: "missing", feature: "connect" }

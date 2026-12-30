@@ -97,6 +97,7 @@ const transfer =
     ...(note && { note }),
     kind: "transfer",
     state,
+    ...(state === "failed" && direction === "out" && { unsent: "failed" as const }),
     counterparty: tag ? { tag, address: person(tag).address } : {},
   })
 
@@ -380,6 +381,15 @@ export function demoState(now: number): WalletState {
         shown: false,
         complete: true,
         balance: { atomic: "0", decimals: DECIMALS },
+        lines: [],
+      },
+      // The demo holds no investing asset, so Invest says it is coming, as Savings stays hidden.
+      invest: {
+        open: false,
+        available: false,
+        complete: true,
+        failed: false,
+        total: { atomic: "0", decimals: DECIMALS, complete: true },
         lines: [],
       },
       chats: demoChats(items, demoAsks(now), now),

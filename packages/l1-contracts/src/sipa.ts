@@ -1,6 +1,6 @@
 import { type Address, type Hex, type PublicClient, encodeFunctionData } from 'viem';
 
-import { DepositSubsidyAbi, SIPAAbi } from './artifacts.js';
+import { SIPAAbi } from './artifacts.js';
 
 /** Inputs for `SIPA.sweep(token, relayer, intentData, proofs)`. */
 export interface SweepArgs {
@@ -19,44 +19,6 @@ export function encodeSweep(args: SweepArgs): Hex {
     abi: SIPAAbi,
     functionName: 'sweep',
     args: [args.token, args.relayer, args.intentData, args.proofs],
-  });
-}
-
-/**
- * `DepositSubsidy.sweepForSubsidy(sipa, ...)` calldata: the same sweep, driven by the deposit subsidy. The subsidy
- * pays for the gas of the sweep when a code-free EOA sends it through the bound executor. A bare `encodeSweep` still
- * bridges the deposit; it just earns nothing on top of the fee.
- */
-export function encodeSweepForSubsidy(sipa: Address, args: SweepArgs): Hex {
-  return encodeFunctionData({
-    abi: DepositSubsidyAbi,
-    functionName: 'sweepForSubsidy',
-    args: [sipa, args.token, args.relayer, args.intentData, args.proofs],
-  });
-}
-
-/** The SIPA that `deployAndSweepForSubsidy` deploys. The deposit subsidy gets the implementation from `sipaFactory`
- *  and the intent hash from the sweep's `intentData`. */
-export interface SubsidizedDeployArgs {
-  sipaFactory: Address;
-  recoveryCommitment: Hex;
-  resweepable: boolean;
-}
-
-/** `DepositSubsidy.deployAndSweepForSubsidy(...)` calldata: deploys the SIPA if it has no code, then sweeps it. */
-export function encodeDeployAndSweepForSubsidy(deploy: SubsidizedDeployArgs, args: SweepArgs): Hex {
-  return encodeFunctionData({
-    abi: DepositSubsidyAbi,
-    functionName: 'deployAndSweepForSubsidy',
-    args: [
-      deploy.sipaFactory,
-      deploy.recoveryCommitment,
-      deploy.resweepable,
-      args.token,
-      args.relayer,
-      args.intentData,
-      args.proofs,
-    ],
   });
 }
 

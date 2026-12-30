@@ -37,6 +37,7 @@ const bridgedWith = (over: Partial<BridgedDeps> = {}, records?: OperationRecord[
     book: { upsertL1WalletContact: async () => ({} as never) },
     madeLink: () => undefined,
     payout: { arrival: async () => undefined, coins: async () => [], etherfi: async () => false },
+    investLine: () => undefined,
     ...over,
   })
 
@@ -164,6 +165,7 @@ describe("the payment an earlier page left", () => {
       book: { upsertL1WalletContact: async () => ({} as never) },
       madeLink: () => undefined,
       payout: { arrival: async () => undefined, coins: async () => [], etherfi: async () => false },
+      investLine: () => undefined,
     })
     /** A $25 send to @bob begun at `at`, paying the request `requestId`, then moved by `events`. */
     const pays = async (requestId: string | undefined, at: number, ...events: OperationEvent[]) => {
@@ -189,22 +191,51 @@ describe("the payment an earlier page left", () => {
     }
     /** A $25 send to @bob begun at `at`, then moved by `events`. */
     const send = (at: number, ...events: OperationEvent[]) => pays(undefined, at, ...events)
-    /** A $25 withdrawal to `RECIPIENT` begun at `at`, then moved by `events`. */
-    const withdraw = async (at: number, ...events: OperationEvent[]) => {
+    /** A $25 withdrawal to `RECIPIENT` begun at `at`, with `gas` in it, then moved by `events`. */
+    const withdrawWith = (gas: string | undefined, at: number, ...events: OperationEvent[]) =>
+      withdrawing(
+        {
+          amount: "25",
+          tokenSymbol: "DAI",
+          ...(gas && {
+            stablecoinPayout: { output: "DAI", minOut: "0", nonce: "0x1", daiForGas: gas },
+          }),
+        },
+        at,
+        ...events,
+      )
+    /** A withdrawal of 0.05 WETH from Invest to `RECIPIENT`, unwrapped to ETH on release. */
+    const withdrawEth = (at: number, ...events: OperationEvent[]) =>
+      withdrawing(
+        {
+          amount: "0.05",
+          tokenSymbol: "WETH",
+          executorUnwrap: { executor: `0x${"ee".repeat(20)}`, nonce: "0x1" },
+        },
+        at,
+        ...events,
+      )
+    const withdrawing = async (
+      over: Partial<WithdrawalRecord>,
+      at: number,
+      ...events: OperationEvent[]
+    ) => {
       const operationId = `withdraw-${at}`
-      await operations.begin({ operationId, flow: "withdraw", summary: "$25 to Ethereum" }, at)
+      await operations.begin({ operationId, flow: "withdraw", summary: "to Ethereum" }, at)
       await withdrawals.create({
         localId: operationId,
         operationId,
         networkId: "1",
         recipient: RECIPIENT,
-        amount: "25",
-        tokenSymbol: "DAI",
         phase: "submitting",
         startTime: at,
+        ...over,
       } as OnNetwork<WithdrawalRecord>)
       for (const event of events) await operations.apply(operationId, event)
     }
+    /** A $25 withdrawal to `RECIPIENT` begun at `at`, then moved by `events`. */
+    const withdraw = (at: number, ...events: OperationEvent[]) =>
+      withdrawWith(undefined, at, ...events)
     /** A move of 20 shares out of Savings, quoted to land $20.75, begun at `at` and sent. */
     const moveOut = async (at: number) => {
       const id = `move-${at}`
@@ -216,7 +247,7 @@ describe("the payment an earlier page left", () => {
       for (const event of [PROVED, SENT]) await operations.apply(id, event)
     }
     return {
-      ...{ operations, paylinks, send, pays, withdraw, moveOut },
+      ...{ operations, paylinks, send, pays, withdraw, withdrawWith, withdrawEth, moveOut },
       lastPayment: () => lastPayment(PAGE),
     }
   }
@@ -267,6 +298,30 @@ describe("the payment an earlier page left", () => {
       since: 2_000,
       restored: true,
     })
+  })
+
+  it("rebuilds an Invest withdrawal as one, so its Try again never pays its ETH figure in dollars", async () => {
+    const earlier = account()
+    await earlier.withdrawEth(1_000, PROVED, SENT)
+    const paid = await earlier.lastPayment()
+    expect(paid).toMatchObject({
+      kind: "investWithdraw",
+      flow: "withdraw",
+      amount: "0.05",
+      address: RECIPIENT,
+    })
+    expect(paid).not.toHaveProperty("gas")
+  })
+
+  it.each([
+    ["with the part of it that lands as ETH", `5${"0".repeat(18)}`, { gas: `5${"0".repeat(18)}` }],
+    ["with no ETH in it", "0", {}],
+  ])("rebuilds a withdrawal %s", async (_, daiForGas, gas) => {
+    const earlier = account()
+    await earlier.withdrawWith(daiForGas, 1_000, PROVED, SENT)
+    const paid = await earlier.lastPayment()
+    expect(paid).toMatchObject({ kind: "withdraw", amount: "25", ...gas })
+    expect("gas" in paid!).toBe("gas" in gas)
   })
 
   it("rebuilds a Savings move with what it gave the wallet, its direction and its vault", async () => {

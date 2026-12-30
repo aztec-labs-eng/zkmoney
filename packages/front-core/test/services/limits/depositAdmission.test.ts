@@ -7,8 +7,10 @@ import {
 } from "../../../src/core/services/limits/amountLimits"
 import {
   admitDeposit,
+  creditsExactly,
   type DepositLanding,
 } from "../../../src/core/services/limits/depositAdmission"
+import { TX_AMOUNT_CAP } from "../../../../sdk/test/utils/constants"
 
 const price = (numerator: bigint, denominator = 1n): UsdValuation => ({
   source: "test",
@@ -18,7 +20,6 @@ const PAR = price(1n)
 const dai = (display: string) => parseUnits(display, 18)
 const usdc = (display: string) => parseUnits(display, 6)
 const DAI = "0x00000000000000000000000000000000000000da"
-const TX_AMOUNT_CAP = dai("5166")
 const LIMIT = String(PUBLIC_TX_LIMIT_USD)
 const FEE = dai("0.35")
 
@@ -60,9 +61,10 @@ describe("admitDeposit on the settlement token", () => {
   })
 
   it("leaves the ceiling undecided and MAX at the published limit before the cap is read", () => {
-    const cheap = price(95n, 100n)
+    // The published limit at this price is over the cap, so a cap once read would refuse this send.
+    const cheap = price(9n, 10n)
     const unread = { ...settlement, txAmountCap: undefined }
-    const limits = sent(unread, dai("5200"), cheap)
+    const limits = sent(unread, TX_AMOUNT_CAP + FEE + 1n, cheap)
     expect(limits.problem).toBeUndefined()
     expect(limits.maxLandedAtomic).toBe(publicLimitAtomic(18, cheap))
   })
@@ -124,5 +126,58 @@ describe("admitDeposit on a bridge-in", () => {
   it("bounds MAX by the cap on the settlement credit", () => {
     const capped = { ...settlement, txAmountCap: dai("500") }
     expect(admitDeposit(capped, ask(usdc("1000"), landed)).maxLandedAtomic).toBe(dai("500") + FEE)
+  })
+})
+
+describe("admitDeposit on an investing asset", () => {
+  /** Staging's ETH row: a 0.3 ETH cap on one credit, 0.00027 ETH kept by the sweep. */
+  const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+  const NATIVE = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
+  const eth = (display: string) => parseUnits(display, 18)
+  /** The native coin the ETH deposit address asks for, which the sweep wraps into the WETH row. */
+  const ether: DepositLanding = {
+    token: { address: NATIVE, symbol: "ETH", decimals: 18, settlesIn: WETH, swapped: true },
+    depositFeeAtomic: eth("0.00027"),
+    txAmountCap: eth("0.3"),
+    minimumAtomic: 0n,
+  }
+  const landed = (atomic: bigint) => admitDeposit(ether, { landedAtomic: atomic })
+
+  it.each([
+    ["admits the cap plus the fee, with no published limit", eth("0.30027"), undefined],
+    ["refuses a wei over the cap plus the fee", eth("0.30027") + 1n, "protocol"],
+    ["refuses a landing well over the cap", eth("1"), "protocol"],
+    ["admits a landing under a dollar, with no minimum", eth("0.0003"), undefined],
+    ["refuses a landing the fee takes whole", eth("0.00027"), "minimum"],
+    ["admits a landing one wei over the fee", eth("0.00027") + 1n, undefined],
+  ])("%s", (_, atomic, problem) => {
+    const at = landed(atomic)
+    expect(at.problem).toBe(problem)
+    expect(at.maxLandedAtomic).toBe(eth("0.30027"))
+    expect(at.required).toEqual({
+      status: "known",
+      atomic: atomic - eth("0.00027"),
+      token: WETH,
+      decimals: 18,
+    })
+  })
+})
+
+describe("creditsExactly", () => {
+  it.each([
+    ["the row's own token", { address: DAI, swapped: false }, true],
+    [
+      "ether, which the sweep wraps 1:1",
+      { address: "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE", swapped: true },
+      true,
+    ],
+    [
+      "a coin the sweep swaps at the market rate",
+      { address: "0x00000000000000000000000000000000000000c1", swapped: true },
+      false,
+    ],
+    ["a swapped coin with no address", { swapped: true }, false],
+  ])("credits %s exactly: %s", (_, token, exact) => {
+    expect(creditsExactly(token)).toBe(exact)
   })
 })

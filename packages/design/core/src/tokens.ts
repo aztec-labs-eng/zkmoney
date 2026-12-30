@@ -144,6 +144,10 @@ export const tokenGroups = [
         note: "a QR code's light modules, and glyphs on the brand gradient",
         platforms: ["native"],
       },
+      "surface-aztec-mark": {
+        value: "#141900",
+        note: "the disc behind Aztec's symbol, its brand ink",
+      },
     },
   },
   {
@@ -429,6 +433,12 @@ export const tokenGroups = [
         note: "a focused field's rim, and the flat color under the action gradient",
         platforms: ["native"],
       },
+      "text-link": {
+        value: "#8986fe",
+        light: "#5762ea",
+        note: "a link's words, such as Set custom amounts: the web's link gradient, flat",
+        platforms: ["native"],
+      },
       "gradient-action": {
         value: "linear-gradient(90deg, #6656eb 0%, #4a6be8 100%)",
         note: "the main action, the tab that is on, and an option's mark",
@@ -437,6 +447,12 @@ export const tokenGroups = [
       "surface-scrim": {
         value: "rgba(0, 0, 0, 0.6)",
         note: "the page under a sheet",
+        platforms: ["native"],
+      },
+      "surface-glass-shade": {
+        value: "#000000",
+        light: "{surface-page-film}",
+        note: "tints Liquid Glass under a muted line, at an alpha that suits the iOS version",
         platforms: ["native"],
       },
       "shadow-float": {
@@ -719,7 +735,7 @@ export const textStyles = {
     size: 14,
     weight: 600,
     leading: 20,
-    note: "a menu's item, and the tab that is on",
+    note: "a menu's item, the tab that is on, and a segment's label",
     platforms: ["native"],
   },
   "app-chip": {

@@ -41,6 +41,7 @@ import { isPasskeyUnverified, recordedCeremony } from "../platform/passkeyCeremo
 import { until } from "@obsidion/wallet-features/operations/operations"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { failureCode } from "@obsidion/wallet-features/failureCode"
+import type { SentRows } from "@obsidion/wallet-features/splits/sharePay"
 import {
   isRegistrationStage,
   type SignupStage,
@@ -57,7 +58,13 @@ import type {
   EnginePrefs,
   EngineProtection,
   EngineRequests,
+  EngineInvest,
   EngineSavings,
+  InvestChart,
+  InvestDepositOffer,
+  InvestDepositView,
+  InvestWithdrawQuote,
+  InvestMarket,
   EngineSignIn,
   EngineSignUp,
   EngineState,
@@ -95,7 +102,8 @@ import { isPhoneKeyId, passkeyFacts } from "./protection"
 import type { BridgedPayment, BridgedSession } from "./bridged"
 import { openLinkClaims, type ClaimAccount } from "./linkClaim"
 import { openLinkRequests } from "./linkRequest"
-import { createLinkInbox } from "./links"
+import { openLinkSplits } from "./linkSplit"
+import { classifyLink, createLinkInbox } from "./links"
 import type { PaymentStage } from "./paymentStage"
 import type { Payments } from "./payments"
 import { queuedOf, type QueuedPayments } from "./queued"
@@ -107,6 +115,7 @@ import type { AccountNotifications } from "./notifications"
 import { storeBridge, type Bridged } from "./storeBridge"
 import { openKeyAdd, type KeyAdd } from "./keyAdd"
 import { keyAddView } from "./keyAddView"
+import { openAccountSplits, SPLIT_STORES, type AccountSplits } from "./splits"
 
 /** A signed-in account, registered in the PXE. */
 export interface OpenedAccount extends Payments {
@@ -138,6 +147,22 @@ export interface OpenedAccount extends Payments {
   deposits: AccountDeposits
   /** The account's Savings, as the web's Savings view reads it. */
   savings: ReadonlyStore<EngineSavings>
+  /** The account's Invest, as the web's Invest page reads it. */
+  invest: ReadonlyStore<EngineInvest>
+  /** Reads the investing assets again, once their read failed. */
+  readInvest(): Promise<void>
+  /** The chart of an investing asset over a timeframe. */
+  investChart(ask: EngineRequests["investChart"]["params"]): Promise<InvestChart>
+  /** An investing asset's market figures; null when they can't be read. */
+  investMarket(ask: EngineRequests["investMarket"]["params"]): Promise<InvestMarket | null>
+  /** Hands out the account's deposit address for an investing asset. */
+  investDeposit(ask: EngineRequests["investDeposit"]["params"]): Promise<InvestDepositOffer>
+  /** The Invest deposit address handed out last, and what it took in. */
+  investDeposits: ReadonlyStore<InvestDepositView | undefined>
+  /** What an Invest withdrawal as ETH costs and pays, and what stops it. */
+  quoteInvestWithdrawal(
+    ask: EngineRequests["quoteInvestWithdrawal"]["params"],
+  ): Promise<InvestWithdrawQuote>
   /** The fast exit offer for withdrawals, polled while subscribed. */
   fasterOffer: ReadonlyStore<WithdrawSpeedOffer>
   /** Reads a scanned or pasted text against the account and its contacts. */
@@ -146,6 +171,8 @@ export interface OpenedAccount extends Payments {
   claim: ClaimAccount
   /** The account's Operations still running, this page's or an earlier page's. */
   running: ReadonlyStore<readonly OperationRecord[]>
+  /** The account's sends, by each source of its rows, which tell the split share it already paid. */
+  sends: ReadonlyStore<readonly SentRows[]>
   /** The Page's wall time each second, which a prepared send's wait reads. */
   seconds: ReadonlyStore<number>
   /** The Session's Stores and payments that the app reaches by name. */
@@ -279,6 +306,12 @@ export interface EngineDeps {
    * refuses the flow's requests, as a page built for production's passkeys does (`config.ts`).
    */
   multiPasskey?: boolean
+  /**
+   * The build splits bills and reads split links. Without it the page refuses the split form and
+   * page, and `openLink` answers a split link `unknown`, which the app hands to the browser, and
+   * `readScan` a scanned one `unsupported` (`config.ts`).
+   */
+  splitBill?: boolean
   /** The app's phone key, which a sign-up may add as its second key. A plain browser has none. */
   phoneKey?: PhoneKeyHost
   /** The phone's settings, kept apart from the data a sign-out deletes. */
@@ -308,10 +341,13 @@ export interface Engine {
   request(method: string, params: string): Promise<string>
   /** Hears what the app says about itself. */
   lifecycle(event: AppEvent): void
+  /** Settles once no work holds background time (`Lifecycle.stay`). */
+  stay(): Promise<void>
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 54
+/** The bridge protocol this engine speaks, which the app checks on boot. */
+export const PROTOCOL: ProtocolVersion = 61
 
 /** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
 export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"
@@ -522,6 +558,13 @@ export function createEngine(deps: EngineDeps): Engine {
     booted: derived([wallet], (booted) => (booted.status === "ready" ? booted.value : undefined)),
     account: opened,
   })
+  const splits = openLinkSplits({
+    shown: derived([inbox.shown], (held) => (held?.kind === "split" ? held : undefined)),
+    page: derived([wallet], (booted) =>
+      booted.status === "ready" ? booted.value.page : undefined,
+    ),
+    account: opened,
+  })
 
   const state = derived(
     [
@@ -722,7 +765,7 @@ export function createEngine(deps: EngineDeps): Engine {
    * Runs one of the Session's payments. One at a time: the sdk holds a send until the one before it
    * is in a block, and the app allows a signature for two minutes from its request
    * (internal-docs/mobile/README.md, "Signing a payment"). The Operations hold an earlier page's payment too.
-   * The app holds background time until the payment's Operation holds the hash: from there the chain
+   * The app holds background time until the node has the payment's transaction: from there the chain
    * decides.
    */
   const payment =
@@ -746,6 +789,7 @@ export function createEngine(deps: EngineDeps): Engine {
         tag?: unknown
         address?: unknown
         chainId?: unknown
+        gas?: unknown
         move?: "in" | "out"
         vault?: unknown
       }
@@ -754,6 +798,7 @@ export function createEngine(deps: EngineDeps): Engine {
         tag: typed,
         address,
         chainId,
+        gas,
         move,
         vault,
       }: Paid = about?.(params) ?? (params as Paid)
@@ -769,6 +814,7 @@ export function createEngine(deps: EngineDeps): Engine {
         ...(typeof requesterPin === "string" && requesterPin && { requesterPin }),
         ...(typeof address === "string" && { address }),
         ...(typeof chainId === "number" && { chainId }),
+        ...(typeof gas === "string" && gas && { gas }),
         ...(move && { move }),
         ...(typeof vault === "string" && vault && { vault }),
         ...(ready && { startedAt: ready.at }),
@@ -785,17 +831,17 @@ export function createEngine(deps: EngineDeps): Engine {
           : held.bridged
               .prepare()
               .then(() => run(params, (url) => deps.payment.hear({ kind: "link", url })))
-        const hashed = until(
-          held.bridged.stores.operations,
-          ({ records }) =>
-            records.some(
-              (r) => r.flow === flow && r.startedAt >= startedAt && r.state !== "local",
-            ) || undefined,
-          handed.signal,
+        const atNode = derived(
+          [held.bridged.stores.operations, deps.payment.taken] as const,
+          ({ records }, hash) =>
+            hash !== undefined &&
+            records.some((r) => r.flow === flow && r.startedAt >= startedAt && r.txHash === hash),
         )
+        const taken = until(atNode, (yes) => yes || undefined, handed.signal)
         const sent = () => deps.payment.sending.set(false)
-        void hashed.then(sent, sent)
-        await deps.lifecycle.backgroundWork(kind, () => Promise.race([made, hashed]))
+        void taken.then(sent, sent)
+        // A payment the node refused, or gave no answer for, ends by itself.
+        await deps.lifecycle.backgroundWork(kind, () => Promise.race([made, taken]))
         return await made
       } catch (e) {
         const failure = failed(e, kind)
@@ -821,6 +867,8 @@ export function createEngine(deps: EngineDeps): Engine {
             chats: held.activity.chats,
             deposits: held.deposits.list,
             savings: held.savings,
+            invest: held.invest,
+            investDeposit: held.investDeposits,
             fasterOffer: held.fasterOffer,
             requestLink: held.requestLink,
             keyAdd: derived(
@@ -833,6 +881,7 @@ export function createEngine(deps: EngineDeps): Engine {
                   (e) => failed(e, "keyAdd").report,
                 ),
             ),
+            ...splitsOf(held).stores,
           },
           actions: {
             send: payment(held, "send", held.bridged.payments.send),
@@ -844,13 +893,14 @@ export function createEngine(deps: EngineDeps): Engine {
             }),
             cancelPaylink: payment(held, "cancelPaylink", held.bridged.payments.cancelPaylink),
             withdraw: payment(held, "withdraw", held.bridged.payments.withdraw),
+            investWithdraw: payment(held, "investWithdraw", held.bridged.payments.investWithdraw),
             moveSavings: payment(held, "moveSavings", held.bridged.payments.moveSavings),
           },
         }
       )
     },
     (values) => deps.postStores?.(values),
-    { linkClaim: links.view, linkRequest: requests.view },
+    { linkClaim: links.view, linkRequest: requests.view, linkSplit: splits.view },
   )
   /** When an Operation ends, the figure and the activity move. */
   const followEndings = (held: OpenedAccount) => {
@@ -1089,6 +1139,37 @@ export function createEngine(deps: EngineDeps): Engine {
   /** Refuses a request of the multi-passkey flow in a page built without it. */
   const multiPasskeyOnly = () => {
     if (!deps.multiPasskey) throw new WalletError("invariant", "the page has no multi-passkey flow")
+  }
+  /** Refuses a split bill's request in a page built without split bills. */
+  const splitBillOnly = () => {
+    if (!deps.splitBill) throw new WalletError("invariant", "the page has no split bills")
+  }
+  /** Each open account's split bills, built when the app first asks for them. */
+  const accountSplits = new WeakMap<OpenedAccount, AccountSplits>()
+  /** Aborts background-work waits tied to an account when sign-out or close ends its session. */
+  const splitWork = new WeakMap<OpenedAccount, AbortController>()
+  const splitSignal = (held: OpenedAccount) => {
+    let controller = splitWork.get(held)
+    if (!controller) {
+      controller = new AbortController()
+      splitWork.set(held, controller)
+    }
+    return controller.signal
+  }
+  const closeSplits = (held: OpenedAccount | undefined) => {
+    if (!held) return
+    splitWork.get(held)?.abort()
+    accountSplits.get(held)?.close()
+  }
+  const splitsOf = (held: OpenedAccount): AccountSplits => {
+    const built = accountSplits.get(held) ?? openAccountSplits(held.claim.session)
+    accountSplits.set(held, built)
+    return built
+  }
+  /** The signed-in account's split bills, in a page built with them. */
+  const signedInSplits = () => {
+    splitBillOnly()
+    return splitsOf(signedIn()).requests
   }
   /** When the app first offered this page's sign-up, which the sign-up funnel times it from. */
   let offeredAt: number | undefined
@@ -1341,10 +1422,16 @@ export function createEngine(deps: EngineDeps): Engine {
   const handlers: Handlers = {
     storeSubscribe: async (params) => {
       if (params.store === "keyAdd") multiPasskeyOnly()
+      if (SPLIT_STORES.has(params.store)) splitBillOnly()
       return bridge.subscribe(params)
     },
     storeUnsubscribe: async (params) => bridge.unsubscribe(params),
     blockNumber: async () => (await wallet.ready()).blockNumber(),
+    async retryBoot() {
+      // A retry while a boot runs would abort it, and one once ready would boot again.
+      if (wallet.get().status === "failed") wallet.retry()
+      return null
+    },
     signIn: (assertion) => enter((booted) => booted.find(assertion)),
     async phoneKeySignIn(params) {
       multiPasskeyOnly()
@@ -1391,6 +1478,7 @@ export function createEngine(deps: EngineDeps): Engine {
       // Remove on the welcome, with no account open, deletes what a running add goes on from.
       if (!held && deps.multiPasskey) await holdForAdd(await wallet.ready())
       stopMove()
+      closeSplits(held)
       // The same account's next sign-in finds a running add's records and goes on with its move,
       // which nothing else makes once they are gone. A page without the multi-passkey flow runs no
       // add.
@@ -1468,8 +1556,8 @@ export function createEngine(deps: EngineDeps): Engine {
       const held = signedIn()
       const startedAt = deps.now()
       const { url, publishing } = held.shareRequestLink(id)
-      // Whoever shares a link leaves the app at once, so its publish holds background time as a
-      // payment does: until its Operation holds the transaction's hash, or it ends before that.
+      // Whoever shares a link leaves the app at once, so its publish holds background time, until its
+      // Operation holds the transaction's hash, or it ends before that.
       if (publishing) {
         const sent = derived(
           [held.bridged.stores.operations, publishing] as const,
@@ -1506,6 +1594,14 @@ export function createEngine(deps: EngineDeps): Engine {
     withdrawNetworks: async () => signedIn().withdrawNetworks(),
     quoteWithdrawalArrival: async (ask) => signedIn().quoteWithdrawalArrival(ask),
     quoteSavingsMove: async (ask) => signedIn().quoteSavingsMove(ask),
+    readInvest: async () => {
+      await signedIn().readInvest()
+      return null
+    },
+    investChart: async (ask) => signedIn().investChart(ask),
+    investMarket: async (ask) => signedIn().investMarket(ask),
+    investDeposit: async (ask) => signedIn().investDeposit(ask),
+    quoteInvestWithdrawal: async (ask) => signedIn().quoteInvestWithdrawal(ask),
     notificationsAction: async (params) => signedIn().notifications.action(params),
     async prepareSend({ send }) {
       draft.set(send && JSON.stringify(send))
@@ -1532,12 +1628,17 @@ export function createEngine(deps: EngineDeps): Engine {
     },
     async readScan({ text }) {
       const reading = await signedIn().readScan(text)
-      // A paylink's or a request's fragment stays here, as a link the phone opened does.
-      return reading.kind === "paylink" || reading.kind === "request"
+      if (reading.kind === "split" && !deps.splitBill)
+        return { kind: "error", reason: "unsupported" }
+      // A paylink's, a request's or a split's fragment stays here, as a link the phone opened does.
+      return reading.kind === "paylink" || reading.kind === "request" || reading.kind === "split"
         ? { kind: reading.kind, id: inbox.hold(reading) }
         : reading
     },
-    openLink: async ({ url }) => (typeof url === "string" ? inbox.open(url) : { kind: "unknown" }),
+    openLink: async ({ url }) =>
+      typeof url !== "string" || (!deps.splitBill && classifyLink(url).kind === "split")
+        ? { kind: "unknown" }
+        : inbox.open(url),
     async showLink({ id }) {
       inbox.show(id)
       return null
@@ -1548,6 +1649,7 @@ export function createEngine(deps: EngineDeps): Engine {
     },
     async readLinkAgain({ id }) {
       if (requests.view.get()?.id === id) requests.readAgain(id)
+      else if (splits.view.get()?.id === id) splits.readAgain(id)
       else links.readAgain(id)
       return null
     },
@@ -1580,6 +1682,13 @@ export function createEngine(deps: EngineDeps): Engine {
         origin: deps.origin,
       })
     },
+    reportCrash: ({ title, name, message }) =>
+      deps.usage.report({
+        title,
+        message: `${name}: ${message}`,
+        context: "crash",
+        origin: deps.origin,
+      }),
     accountProtection: async () => {
       multiPasskeyOnly()
       return signedIn().protection()
@@ -1628,6 +1737,37 @@ export function createEngine(deps: EngineDeps): Engine {
       else throw new WalletError("invariant", "no such signed step on a key's add")
       return null
     },
+    async splitFormAction(params) {
+      const requests = signedInSplits()
+      const held = signedIn()
+      const startedAt = deps.now()
+      const run = requests.splitFormAction(params)
+      // Whoever creates a split shares its link next and leaves the app, so its publish holds
+      // background time until its Operation holds the transaction's hash, or it ends before that.
+      if (params.action === "create") {
+        const signal = splitSignal(held)
+        void bestEffort(
+          "unknown",
+          deps.lifecycle.backgroundWork("createSplit", async () => {
+            const [settled] = await Promise.allSettled([run])
+            if (settled.status === "rejected" || signal.aborted) return
+            await until(
+              held.bridged.stores.operations,
+              ({ records }) =>
+                !records.some(
+                  (r) => r.flow === "split" && r.startedAt >= startedAt && r.state === "local",
+                ) || undefined,
+              signal,
+            )
+          }),
+        )
+      }
+      return run
+    },
+    splitPageAction: async (params) => signedInSplits().splitPageAction(params),
+    savePayWay: async (params) => signedInSplits().savePayWay(params),
+    removePayWay: async (params) => signedInSplits().removePayWay(params),
+    bankFormats: async (params) => signedInSplits().bankFormats(params),
     depositTokens: async () => signedIn().deposits.tokens(),
     depositAddress: async ({ token }) => signedIn().deposits.address(token),
   }
@@ -1655,10 +1795,12 @@ export function createEngine(deps: EngineDeps): Engine {
       }
     },
     lifecycle: deps.lifecycle.hear,
+    stay: deps.lifecycle.stay,
     close() {
       bridge.close()
       links.close()
       requests.close()
+      splits.close()
       stopEndings()
       stopDraft()
       stopMove()
@@ -1670,7 +1812,9 @@ export function createEngine(deps: EngineDeps): Engine {
       stopMoving()
       stopAddRuns()
       stopAddNote()
-      opened.get()?.close()
+      const held = opened.get()
+      closeSplits(held)
+      held?.close()
       joined.held?.close()
       wallet.close()
     },

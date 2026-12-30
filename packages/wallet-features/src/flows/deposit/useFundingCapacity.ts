@@ -12,6 +12,7 @@ import type {
 import { useStore } from "@obsidion/front-core/react"
 import {
   fundingCapacityView,
+  fundingRequired,
   type FundingCapacityView,
   type FundingMode,
 } from "../../limits/fundingCapacity"
@@ -71,10 +72,7 @@ export function useFundingCapacity(
 
   const { amountAtomic, decimals, exactCredit } = input
   const required: RequiredCredit = useMemo(
-    () =>
-      store && exactCredit && amountAtomic !== undefined
-        ? { status: "known", atomic: amountAtomic, token: store.key.token, decimals }
-        : { status: "unknown" },
+    () => fundingRequired(store?.key.token, { amountAtomic, decimals, exactCredit }),
     [store, exactCredit, amountAtomic, decimals],
   )
 

@@ -55,16 +55,28 @@ function palette(theme: Theme) {
       fieldFocus: design["border-active"],
       /** The flat color under the action gradient, for what cannot draw a gradient, such as the tab bar. */
       action: design["border-active"],
+      /** A link's words, lighter in dark so they read on the dark tiles. */
+      link: design["text-link"],
       /** A small label capsule's fill, such as the currency beside an amount. */
       chip: control,
+      /** The rim of a SegmentedControl's lens. */
+      lensRim: design["border-hint"],
       /** The dashed rim of a hint row. */
       hintRim: design["border-hint"],
+      /** The dashed edge of a coming mark in a MarkStack. */
+      comingRim: design["brand-disabled-text"],
+      /** The disc behind Aztec's symbol, dark in both themes. */
+      aztecMark: design["surface-aztec-mark"],
+      /** The hairline rim of a done row, such as a share already paid. */
+      doneRim: design["border-hairline"],
       /** A toast's fill: the strong text's color, so it stands out from the page in both themes. */
       toast: design["text-strong"],
       /** A toast's words and check, in the page's color. */
       toastText: page,
       divider: control,
       overlay: design["surface-scrim"],
+      /** Tints Liquid Glass under a muted line, at an alpha that suits the iOS version. */
+      glassShade: design["surface-glass-shade"],
       /** The top bar's fill once a page scrolls under it, which the page's grain, if any, covers. */
       topBarFill: page,
       /** The tile behind the brand lockup's art, dark in both themes as the light artboards draw it. */
@@ -116,7 +128,7 @@ function palette(theme: Theme) {
     shadow: {
       /** The lift of what floats over the page, such as the menu. */
       float: design["shadow-float"],
-      /** The lift of the search dock's buttons, field and tabs. */
+      /** The lift of the search dock's buttons, field and tabs, and of a SegmentedControl's lens. */
       dock: design["shadow-dock"],
     },
   } as const
@@ -161,8 +173,12 @@ export const opacity = {
   pressed: 0.7,
   off: 0.4,
   idle: 0.8,
+  /** A done row's disc and words, such as a paid share's on a PickRow: the web's. */
+  done: 0.5,
   /** A figure under a GlyphShimmer, where its light is not: the web's `--glyph-shimmer-base`. */
   shimmerBase: 0.55,
+  /** The top of the fade under a price chart's line, as the web's chart draws it. */
+  chartFade: 0.22,
   /**
    * The page's color over the page while the search dock's menu or search is open, where the page
    * does not blur. Nearly opaque, since the search's results sit on it.
@@ -177,6 +193,10 @@ export const opacity = {
 export const size = {
   /** A button's height. */
   cta: 48,
+  /** A price chart's height, its line's width and its marked price's dot's radius. */
+  chart: 180,
+  chartLine: 2,
+  chartDot: 4,
   field: 48,
   /** The top bar's square buttons and its search. */
   iconButton: 40,
@@ -208,8 +228,13 @@ export const size = {
   rowBadge: 22,
   /** The mark leading an option, such as Send's Paylink. */
   optionMark: 40,
+  /** The initial's disc, or the mark, leading a `PickRow`. */
+  pickMark: 32,
   /** The check on a finished payment's sheet. */
   resultMark: 64,
+  /** The disc over a failed payment's outcome sheet, and the badge on its corner. */
+  outcomeMark: 56,
+  outcomeBadge: 24,
   /** The spinner, or the passkey's disc, on a payment's sheet while it waits. */
   waitMark: 44,
   /** The disc or spinner leading a compact notice, such as a payment's on Wallet. */
@@ -274,6 +299,13 @@ export const size = {
   emptyMark: 56,
   /** The line under an empty state's title. */
   emptyCopy: 222,
+  /** A MarkStack's round slots, how far each covers the next, and the mark inside one. */
+  stackSlot: 64,
+  stackOverlap: 14,
+  stackMark: 58,
+  /** A coming mark's dashed edge, around the mark, and its glyph. */
+  stackRim: 1.5,
+  stackGlyph: 24,
   /** A row's button, such as Add contact. */
   rowButton: 32,
   /** A dot that marks something new, or the inner dot of a selected radio circle. */
@@ -282,12 +314,19 @@ export const size = {
   radio: 18,
   /** The rim of a ChoiceCard and of its radio. */
   choiceRim: 1.5,
+  /** A segment of a SegmentedControl, inside its track. */
+  segment: 44,
   /** The search dock's grid button and field. */
   dock: 56,
   /** A tab in the search dock's menu. */
   dockTab: 52,
+  /** The room its menu's tabs have for their names, wider than any. */
+  dockMenu: 240,
   /** The arms of the corners a scanned code lines up in. */
   viewfinderCorner: 32,
+  /** A custom split row's inline amount box width and minimum touch height. */
+  splitAmountBox: 88,
+  inlineInput: 44,
 } as const
 
 /**
@@ -319,6 +358,8 @@ export const skeleton = {
   amount: { width: 72, height: 14 },
   /** Wallet's balance figure. */
   balance: { width: 190, height: 44 },
+  /** An investing asset's price on Invest. */
+  price: { width: 140, height: 28 },
   /** A Shimmer's light, as a share of the Shimmer's width. */
   light: 0.5,
   /** A GlyphShimmer's light, as a share of the figure's width. */
@@ -331,6 +372,8 @@ export const motion = {
   crossFade: 300,
   /** The page dots' page fading into the next with Reduce Motion, in place of the slide. */
   pageFade: 180,
+  /** A SegmentedControl's pill turning into a glass lens as a finger holds it, and back. */
+  lensForm: 220,
   /** A Shimmer's light crossing it, and then resting off its far side before it crosses again. */
   shimmerSweep: 1500,
   shimmerRest: 500,

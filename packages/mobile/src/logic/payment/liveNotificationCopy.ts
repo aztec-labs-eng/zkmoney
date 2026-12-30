@@ -4,7 +4,7 @@ import type {
   EngineL1Wallet,
   PaymentRunningStep,
 } from "@obsidion/mobile-engine/protocol"
-import type { EngineStore } from "../engineClient/engineClient.ts"
+import type { EngineClient, EngineStore } from "../engineClient/engineClient.ts"
 import { fill } from "../fill/fill.ts"
 import { copy } from "./payment.copy.ts"
 import {
@@ -40,6 +40,28 @@ export interface LiveNotificationCopy {
  * front, so they count as the start of proving (Niall, 2026-12-02).
  */
 export const AWAY: readonly PaymentRunningStep[] = ["proving", "sending"]
+
+/**
+ * The payment as the phone says it outside the app: still sending until the page gives back the
+ * background time it holds for it, once the node has the transaction. The Operation holds the
+ * transaction's hash sooner, from just before the page uploads it.
+ */
+export function heldPayment(
+  engine: Pick<EngineClient, "getState" | "subscribe" | "payment">,
+): EngineStore<EnginePayment> {
+  return {
+    get() {
+      const payment = engine.payment.get()
+      const hashed = payment?.step === "sent" || (payment?.step === "settled" && !payment.inBlock)
+      if (!hashed || !engine.getState()?.busy?.work.includes(payment.kind)) return payment
+      return { ...payment, step: "sending" }
+    },
+    subscribe(listener) {
+      const stops = [engine.payment.subscribe(listener), engine.subscribe(listener)]
+      return () => stops.forEach((stop) => stop())
+    },
+  }
+}
 
 /**
  * The Live Activity's words for the payment, with its outcome once the node has it or it failed:
@@ -86,6 +108,27 @@ export function endedCopy(
     outcome,
     ...(outcome === "sent" && { done: words.total }),
   }
+}
+
+/**
+ * Tells `name` what Android's notification says while the page's work that is no payment runs, each
+ * time it changes, and null once none of that work has words. Returns the stop.
+ */
+export function followWorkTitle(
+  engine: Pick<EngineClient, "getState" | "subscribe">,
+  name: (title: string | null) => void,
+): () => void {
+  let told: string | null = null
+  const update = () => {
+    const announcing = engine.getState()?.busy?.work.includes("depositAddress")
+    const title = announcing ? copy.announcing : null
+    if (title === told) return
+    told = title
+    name(title)
+  }
+  const stop = engine.subscribe(update)
+  update()
+  return stop
 }
 
 /**

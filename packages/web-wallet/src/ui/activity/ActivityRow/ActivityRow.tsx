@@ -33,7 +33,7 @@ import { taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
 import { SavingsMoveRow } from "../../savings/SavingsMoveRow/SavingsMoveRow"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import { upgradeRunTitle } from "@obsidion/wallet-features/migration/upgradeCopy"
-import { bridgeInPaid } from "@obsidion/wallet-features/deposit/bridgeInView"
+import { bridgeInCoinFigure, bridgeInPaid } from "@obsidion/wallet-features/deposit/bridgeInView"
 import { bridgeTokenLabel } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { upgradeRunAccount } from "@obsidion/wallet-features/flows/migration/upgradeRunAccount"
 import {
@@ -44,8 +44,9 @@ import { useL1Links } from "../../parts/detailRows"
 import { rowTimestamp, shortL1Addr, tokenFigure, usdFigure } from "../../parts/format"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { ChainIcon } from "../../parts/ChainIcon/ChainIcon"
+import { depositRowAmount } from "@obsidion/wallet-features/flows/activity/activityRows"
+import { withdrawalHeroAmount } from "@obsidion/wallet-features/flows/withdraw/withdrawalHeroAmount"
 import {
-  depositRowAmount,
   depositRowStatusLabel,
   requestAmountText,
   rowView,
@@ -55,7 +56,6 @@ import {
 import copy from "../../parts/ActivityRow.copy"
 import styles from "./ActivityRow.module.css"
 import { backupFeeStatus, backupFundingTitle, backupHoldLine } from "../../parts/backupFee"
-import { withdrawalHeroAmount } from "../../withdraw/WithdrawalDetailModal"
 import { useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 import { useContactDirectory } from "../../../session/contacts"
 import { useNavigate } from "react-router-dom"
@@ -72,8 +72,10 @@ export const phaseLabel = (phase: WithdrawalRecord["phase"]) =>
 const gradient = "gradient" as const
 
 export function exitTitle(exit: WithdrawalExit): string {
-  if (exit.kind === "finalize") return copy.action.finalize
-  return exit.reason === "stuck" ? copy.action.runSwap : copy.action.recover
+  // A stuck run or release is sent by the user, as a stalled finalize is.
+  return exit.kind === "finalize" || exit.reason === "stuck"
+    ? copy.action.finalize
+    : copy.action.recover
 }
 
 /**
@@ -631,9 +633,10 @@ function BridgeInRow({ item, now }: { item: Of<"bridgeIn">; now: number }) {
               formatUnits(returned.amount, returned.decimals),
               bridgeTokenLabel(page.config, "in", record.originChainId, returned.symbol),
             )
-          : `${pays ? "-" : "+"}${usdFigure(
-              formatUnits(BigInt(record.outputAmount), record.outputDecimals),
-            )}`
+          : `${pays ? "-" : "+"}${
+              bridgeInCoinFigure(record) ??
+              usdFigure(formatUnits(BigInt(record.outputAmount), record.outputDecimals))
+            }`
       }
       statusLabel={bridgeInPaid(record) ? copy.status.paid : BRIDGE_IN_LABEL[record.status]}
       avatar={

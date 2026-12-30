@@ -1,10 +1,10 @@
 import type { ReactNode } from "react"
-import { StyleSheet, View } from "react-native"
-import { AmountField, Button, Field, SheetHead, space, Text } from "@obsidion/mobile-ds"
+import { AmountField, Field, SheetHead } from "@obsidion/mobile-ds"
 import { amountProblem, amountText } from "../../logic/pay/pay"
+import { SheetSubmit, type SheetSubmitProps } from "../SheetSubmit/SheetSubmit"
 import { copy } from "./AmountForm.copy"
 
-interface Props {
+interface Props extends SheetSubmitProps {
   title: string
   subtitle?: string
   /** Over the title, such as the demo's pill. */
@@ -28,14 +28,8 @@ interface Props {
   message?: { value: string; onChange(text: string): void; label?: string; placeholder?: string }
   /** What shows between the fields and the button, such as what went wrong. */
   children?: ReactNode
-  submit: string
-  /** Off until the form holds something that can go. */
-  ready: boolean
-  /** The form is being checked, such as while its fee is priced: the button spins while it stays off. */
-  busy?: boolean
-  onSubmit(): void
-  /** Under the button. */
-  footnote?: string
+  /** The sheet pins the button in its `footer`, so the form leaves it out. */
+  pinned?: boolean
 }
 
 /**
@@ -56,11 +50,8 @@ export function AmountForm({
   limit,
   message,
   children,
-  submit,
-  ready,
-  busy,
-  onSubmit,
-  footnote,
+  pinned,
+  ...step
 }: Props) {
   const problem = amountProblem(amount)
   return (
@@ -88,16 +79,7 @@ export function AmountForm({
         />
       )}
       {children}
-      <View style={styles.submit}>
-        <Button title={submit} isDisabled={!ready} busy={busy} onPress={onSubmit} />
-        {footnote && (
-          <Text variant="fine" tone="secondary" align="center">
-            {footnote}
-          </Text>
-        )}
-      </View>
+      {!pinned && <SheetSubmit {...step} />}
     </>
   )
 }
-
-const styles = StyleSheet.create({ submit: { gap: space[12] } })

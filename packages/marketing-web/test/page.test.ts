@@ -121,6 +121,20 @@ describe("links", () => {
       "https://wallet.zk.money",
     )
   })
+
+  it("offers Sign in and Create account in the top bar and the phone menu from the first paint", () => {
+    const actions = document.querySelector(".nav__actions")!
+    expect(
+      Array.from(actions.querySelectorAll("a")).map((a) => [a.dataset.cta, a.textContent?.trim()]),
+    ).toEqual([
+      ["nav_sign_in", "Sign in"],
+      ["nav_wallet", "Create account"],
+    ])
+    for (const cta of ["nav_sign_in", "nav_wallet", "menu_wallet", "menu_sign_in"]) {
+      const a = document.querySelector<HTMLElement>(`[data-cta="${cta}"]`)!
+      expect(a.closest("[inert], [aria-hidden=true]"), cta).toBeNull()
+    }
+  })
 })
 
 describe("assets", () => {

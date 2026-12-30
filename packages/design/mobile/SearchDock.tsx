@@ -682,6 +682,8 @@ const useStyles = themedStyles(({ color, gradient, shadow }) => ({
     position: "absolute",
     left: 0,
     bottom: size.dock + space[32],
+    // Without it the stack takes its width from the grid button, which cuts a long tab's padding.
+    width: size.dockMenu,
     alignItems: "flex-start",
     gap: space[10],
   },

@@ -54,12 +54,18 @@ import {
 import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { shortRequestLink } from "@obsidion/wallet-features/flows/requests/shortRequestLink"
+import { selectAssetUnits } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { openActivity } from "./activity"
+import { investChart, investDepositGate, investMarket, openInvest, readInvest } from "./invest"
 import { openSavings, savingsFeedContext, unlistedHoldings } from "./savings"
 import { openNotifications } from "./notifications"
 import { openContacts } from "./contacts"
+import { splitClaims } from "./splits"
 import { openDeposits } from "./deposits"
+import { openInvestDeposits } from "./investDeposit"
+import { quoteInvestWithdrawal } from "./investWithdraw"
 import type { FoundAccount, OpenedAccount } from "./engine"
+import type { Lifecycle } from "./lifecycle"
 import type { ClaimAccount } from "./linkClaim"
 import { retiredRollupsOf, type SourceRollup } from "./retiredRollups"
 import { readScan } from "./scan"
@@ -130,17 +136,21 @@ export interface PageDeps {
   pace: Pace
   /** Whether the app is in front: the page's polls pause while it is not. */
   visible: ReadonlyStore<boolean>
+  /** Runs work while the app holds background time for it. */
+  backgroundWork: Lifecycle["backgroundWork"]
   /** The domain the account's passkeys belong to. */
   rpId: string
   sign?: NativeSign
   /** The phone key, which signs in place of the passkey when the account lists it. */
   phoneKey?: PhoneKeyHost
-  /** Hears the account's signer, which moves the payment's stage. */
-  payment: Pick<PaymentStage, "hear" | "holdsTasks">
+  /** Hears the account's signer, which moves the payment's stage, and what the node took. */
+  payment: Pick<PaymentStage, "hear" | "holdsTasks" | "taken">
   /** Where the page's events and the reports a flow sends go. */
   usage: Usage
   /** The page's own origin, whose scripts' frames a report keeps. */
   origin: string
+  /** The build splits bills: only then does the activity fold a split's shares into one row. */
+  splitBill?: boolean
 }
 
 /** Past the minute one connect is given: the service waits without end for a deployment that names no enclave. */
@@ -192,6 +202,26 @@ export async function holdsOtherAccount(
       : await Promise.all(found.passkeys.map((key) => deriveAddress(found.msk, [key])))
   return others.some((other) => !own.some((address) => same(address, other)))
 }
+
+/** What opens an account: a sign-in's or a sign-up's find, or what the app kept of one. */
+type OpenedWith = Pick<SignedIn, "msk" | "pubkeyHex" | "passkeys" | "backup" | "byPhoneKey"> & {
+  passkey?: SignUpPasskey
+}
+
+/** What the app keeps of an account a sign-in opened, by which `reopen` opens it again. */
+export const keptOf = (
+  found: OpenedWith,
+  opened: Pick<KeptAccount, "address" | "tag" | "credentialId">,
+): KeptAccount => ({
+  version: 1,
+  msk: found.msk.toString(),
+  pubkeyHex: found.pubkeyHex,
+  passkeys: found.passkeys,
+  ...opened,
+  ...(found.backup && { backup: found.backup }),
+  ...(found.passkey && { passkey: found.passkey }),
+  ...(found.byPhoneKey && { byPhoneKey: found.byPhoneKey }),
+})
 
 /**
  * `kept` moved to the key set a saved rotation switched it to: the set's address, and the passkey
@@ -315,14 +345,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
    */
   const open = async (
     tuple: OxideEnvTuple,
-    found: Pick<SignedIn, "msk" | "pubkeyHex" | "passkeys" | "backup"> & {
-      passkey?: SignUpPasskey
-    },
+    found: OpenedWith,
     tag: string,
     credentialId: string,
     second?: SecondKey,
   ): Promise<OpenedAccount> => {
-    const { backup, passkey } = found
+    const { backup } = found
     const own = { pubkey: found.pubkeyHex, sign: page.sign }
     // The account's phone key sits in its own slot on this phone.
     const phone = page.phoneKey && { host: page.phoneKey, slot: await phoneKeySlot(found.msk) }
@@ -434,10 +462,14 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const moveTiming = ctx.page.savingsMoveTiming()
     const savingsFeed = savingsFeedContext(
       ctx.page.chain.holdings,
+      ctx.page.chain.spotHoldings,
       ctx.page.chain.savingsPrices,
       session.savingsLine,
       derived([session.balances.view], (view) => view.readAt),
       ctx.page.config.holdings,
+    )
+    const units = derived([ctx.page.chain.spotHoldings], (assets) =>
+      selectAssetUnits(assets, ctx.page.config.investCopy),
     )
     const activity = openActivity({
       // Every row, where the Session's own feed lists Home's newest.
@@ -454,9 +486,13 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       readsFills: readsBridgeFills(ctx.page.config) || ctx.page.config.featuresUnread,
       ensName: ctx.page.chain.ensName,
       clock: ctx.page.wallClock,
+      seconds: ctx.page.seconds,
+      now: ctx.page.now,
+      splits: page.splitBill ? session.splits?.view : undefined,
       chainClock: ctx.page.chainClock,
       savings: savingsFeed,
       moveTiming,
+      units,
       previousAccount: session.savedPreviousAccount.address,
     })
     const savings = openSavings(
@@ -469,6 +505,25 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       sessionStart,
       unlistedHoldings(ctx.page.chain.holdings, ctx.page.config.holdings),
     )
+    const invest = openInvest(
+      session.milestones,
+      session.investLine,
+      session.balances.view,
+      ctx.page,
+      investDepositGate(session),
+      ctx.page.config.invest,
+      ctx.page.config.investCopy,
+    )
+    const investLine = (id: string) => invest.view.get().lines.find((line) => line.id === id)
+    const investDeposits = openInvestDeposits(
+      session,
+      tag,
+      account.getAddress().toString(),
+      ctx.page.depositTokens("deposit"),
+      ctx.page.chain.spotAssets,
+      ctx.page.config.investCopy,
+      page.backgroundWork,
+    )
     const contacts = openContacts({
       book,
       transactions: session.accountSync.transactions,
@@ -479,26 +534,23 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     // The account's keys stay the same for the page's life: an add's switch reloads it.
     const phoneKey = phone && (await accountPhoneKey(phone.host, phone.slot, found.passkeys))
     const phoneKeyListed = listed(found.passkeys, phoneKey?.pubkey)
-    const notifications = openNotifications(session, ctx.page, activity.asks, activity.asked, {
-      attempts: derived([rotationView(session)], (view) => phoneKeyAttempts(view.records)),
-      phoneKeyListed,
-    })
-    const kept: KeptAccount = {
-      version: 1,
-      msk: found.msk.toString(),
-      address: recipient.toString(),
-      pubkeyHex: found.pubkeyHex,
-      passkeys: found.passkeys,
-      tag,
-      credentialId,
-      ...(backup && { backup }),
-      ...(passkey && { passkey }),
-    }
+    const notifications = openNotifications(
+      session,
+      ctx.page,
+      activity.asks,
+      activity.asked,
+      units,
+      {
+        attempts: derived([rotationView(session)], (view) => phoneKeyAttempts(view.records)),
+        phoneKeyListed,
+      },
+      page.splitBill ? splitClaims(session) : undefined,
+    )
+    const kept = keptOf(found, { address: recipient.toString(), tag, credentialId })
     const rotations = session.backupRotations
     const etherfi: EtherfiReads = { book, etherfiVerdict: ctx.page.etherfiVerdict }
     const payout: PayoutReads = {
-      arrival: (recipient, amountAtomic, coin, proverTip = 0n) =>
-        arrivalCommit(ctx.page.swapQuote, recipient, amountAtomic, coin, proverTip),
+      arrival: (...ask) => arrivalCommit(ctx.page.swapQuote, ...ask),
       coins: async (recipient) =>
         withdrawCoins(await ctx.page.chain.oxideTuple.read(), await savedEtherfi(book, recipient)),
       etherfi: (recipient) => isEtherfiAddress(etherfi, recipient),
@@ -506,12 +558,30 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     return {
       ...payments,
       running: session.operations.running,
+      // As the web's split link reads them: this device's sends, and each send that pays a request.
+      sends: derived([session.reads.transfers, session.reads.paying], (mine, paying) => [
+        mine,
+        paying,
+      ]),
       seconds: ctx.page.seconds,
       activity,
       notifications,
       contacts,
-      deposits: openDeposits(session, tag, account.getAddress().toString()),
+      deposits: openDeposits(session, tag, account.getAddress().toString(), page.backgroundWork),
       savings: savings.view,
+      invest: invest.view,
+      readInvest: () => readInvest({ ...ctx.page, spotAssets: ctx.page.chain.spotAssets }),
+      investChart: (ask) =>
+        investChart({ ...ctx.page, spotAssets: ctx.page.chain.spotAssets }, ask),
+      investMarket: (ask) =>
+        investMarket(
+          { ...ctx.page, spotAssets: ctx.page.chain.spotAssets },
+          ctx.page.config.investCopy,
+          ask,
+        ),
+      investDeposit: investDeposits.deposit,
+      investDeposits: investDeposits.view,
+      quoteInvestWithdrawal: (ask) => quoteInvestWithdrawal({ session, line: investLine }, ask),
       fasterOffer: fasterOfferView(session.fasterOffer, ctx.page.seconds),
       bridged: bridgedSession(session, {
         prepare: connected,
@@ -523,6 +593,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         book,
         madeLink: activity.madeLink,
         payout,
+        investLine,
       }),
       requests: {
         declineRequest: ({ id }) => declineRequestById(session, id),
@@ -537,6 +608,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
             withdrawals: session.withdrawals.list,
             etherfi,
             bridge: ctx.page.bridge,
+            activity: ctx.page.l1AddressActivity,
           },
           to,
         ),
@@ -577,10 +649,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       }),
       protection: () =>
         protectionOf({
-          passkeys: found.passkeys,
-          pubkeyHex: found.pubkeyHex,
-          ...(backup && { backup }),
-          ...(passkey && { passkey }),
+          ...kept,
           ...(phone && { phoneKey: phone }),
           byTag: () => lookupPasskeyByTag(tag, { page: ctx.page, resolveTag: resolveSignInTag }),
         }),
@@ -637,6 +706,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       close() {
         stopTransferChecks()
         savings.close()
+        invest.close()
+        investDeposits.close()
         notifications.close()
         session.close()
       },
@@ -738,7 +809,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       if (!kept.passkeys.includes(kept.pubkeyHex) || !same(derived, kept.address))
         throw new WalletError("account.unlockFailed", "the kept key derives another account")
       const held = await wallet.pxe.getRegisteredAccounts()
-      const { pubkeyHex, passkeys, tag, credentialId, backup, passkey } = kept
+      const { passkeys, tag, credentialId } = kept
       return {
         stale: await holdsOtherAccount(
           held.map((other) => other.address.toString()),
@@ -747,8 +818,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         ),
         tag,
         name: () => undefined,
-        open: (named) =>
-          open(tuple, { msk, pubkeyHex, passkeys, backup, passkey }, named, credentialId),
+        open: (named) => open(tuple, { ...kept, msk }, named, credentialId),
         passkeys: (named, opened) => passkeysOf(named, msk, opened),
       }
     },

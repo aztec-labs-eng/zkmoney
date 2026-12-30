@@ -1,8 +1,10 @@
 import type { DepositOffer, DepositToken, EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useState, useSyncExternalStore } from "react"
-import { StyleSheet, View } from "react-native"
+import { AccessibilityInfo, StyleSheet, View } from "react-native"
 import {
+  Announced,
   Button,
+  Callout,
   Card,
   CoinIcon,
   DetailRows,
@@ -24,6 +26,7 @@ import { fill } from "../../logic/fill/fill"
 import { addressParts, depositView } from "../../logic/receive/receive"
 import { copy as receiveCopy } from "../../logic/receive/receive.copy"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { tryAgain } from "../FailureMessage/FailureMessage.copy"
 import { ProgressStep } from "../ProgressStep/ProgressStep"
 import { copy } from "./DepositScreen.copy"
 
@@ -41,6 +44,13 @@ interface Props {
   /** VoiceOver reads each step as one line that ends with where it stands. */
   spoken?: boolean
 }
+
+/** The codes whose own tile fits a deposit address. The other tiles are about a payment. */
+const OWN_TILE = ["sponsorship.feesTooHigh", "sponsorship.paused", "wallet.notReady"]
+
+/** Why no address came, or nothing when the tile for its code says it. */
+const notCreated = ({ code, unreachable }: EngineFailure) =>
+  unreachable ? copy.notLoaded : OWN_TILE.includes(code) ? undefined : copy.notCreated
 
 /** Add money's deposit address for one token, and the deposit to it as it arrives. */
 export function DepositScreen({
@@ -84,6 +94,15 @@ export function DepositScreen({
     view === "added" && !deposit?.credited
       ? copy.addedNoFigure
       : fill(words.title, { symbol, network, credited: deposit?.credited ?? "" })
+  // VoiceOver hears the wait end too: the title says what to send, now there is an address for it.
+  const address = offer?.address
+  useEffect(() => {
+    if (address) AccessibilityInfo.announceForAccessibility(title)
+  }, [address])
+  const onRetry = () => {
+    setFailure(undefined)
+    setAttempt((n) => n + 1)
+  }
   const onCopy = async () => {
     if (!offer) return
     if (await copyText("address", offer.address)) setCopied(true)
@@ -123,20 +142,30 @@ export function DepositScreen({
           {fill(words.lead, { minutes })}
         </Text>
       </View>
-      {failure && (
-        <FailureMessage
-          failure={failure}
-          reports={engine.reports}
-          words={copy.notLoaded}
-          onRetry={() => {
-            setFailure(undefined)
-            setAttempt((n) => n + 1)
-          }}
+      {failure?.code === "registration.pending" ? (
+        // No fault to report: the account has no other address yet.
+        <Callout
+          tone="neutral"
+          title={copy.registering}
+          announce
+          actions={[{ title: tryAgain, onPress: onRetry }]}
         />
+      ) : (
+        failure && (
+          <FailureMessage
+            failure={failure}
+            reports={engine.reports}
+            words={notCreated(failure)}
+            onRetry={onRetry}
+          />
+        )
       )}
       {!offer && !failure && (
         <View style={styles.hero}>
           <GradientSpinner />
+          <Announced tone="secondary" align="center">
+            {copy.creating}
+          </Announced>
         </View>
       )}
       {offer && showsAddress && testNetwork && (
@@ -202,7 +231,7 @@ const styles = StyleSheet.create({
 })
 
 /** The address, its first and last characters standing out. */
-function AddressText({ address }: { address: string }) {
+export function AddressText({ address }: { address: string }) {
   const { head, middle, tail } = addressParts(address)
   return (
     <Text variant="caption" tone="secondary" align="center" selectable>

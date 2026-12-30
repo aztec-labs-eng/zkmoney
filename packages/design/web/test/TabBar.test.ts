@@ -336,3 +336,19 @@ describe("TabBar haptics", () => {
     expect([current(), buzzes]).toEqual(["Withdraw", 0])
   })
 })
+
+describe("tab badge", () => {
+  it("shows a tab's badge inside that tab, read after its label", () => {
+    act(() =>
+      root.render(
+        createElement(TabBar, {
+          tabs: [tabs[0], { ...tabs[1], badge: createElement("span", null, "New") }],
+          activeTab: "home",
+        }),
+      ),
+    )
+    const [home, send] = [...host.querySelectorAll("button")]
+    expect(home.textContent).toBe("Home")
+    expect(send.textContent).toBe("SendNew")
+  })
+})
