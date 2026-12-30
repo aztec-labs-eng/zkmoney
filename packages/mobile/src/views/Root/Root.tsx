@@ -136,7 +136,12 @@ import { SendSheet } from "../SendSheet/SendSheet"
 import { L1WalletScreen } from "../L1WalletScreen/L1WalletScreen"
 import { WithdrawScreen } from "../WithdrawScreen/WithdrawScreen"
 import { NotificationsScreen } from "../NotificationsScreen/NotificationsScreen"
-import { SettingsScreen, type CheckPace, type DailyDigest } from "../SettingsScreen/SettingsScreen"
+import {
+  SettingsScreen,
+  type BackgroundChecks,
+  type CheckPace,
+  type DailyDigest,
+} from "../SettingsScreen/SettingsScreen"
 import { AccountProtectionScreen } from "../AccountProtectionScreen/AccountProtectionScreen"
 import { KeyAddSheet } from "../KeyAddSheet/KeyAddSheet"
 import { SetupCard, TagReadyCard } from "../SetupCard/SetupCard"
@@ -175,6 +180,8 @@ interface Props {
   demo: { open(): void; leave(): void }
   /** Whether the phone shows a payment while the person is away, for Settings' switch. */
   showingWork?: ShowingWork
+  /** TEST ONLY: whether a server's silent pushes wake the app, for Settings' switch. */
+  backgroundChecks?: BackgroundChecks
   /** How often the phone checks for payments while the app is away, for Settings. */
   checkPace?: CheckPace
   /** Whether the phone sends a daily summary, for Settings' switch. */
@@ -252,6 +259,7 @@ export function Root({
   demo,
   askEarly,
   showingWork,
+  backgroundChecks,
   checkPace,
   dailyDigest,
   paymentProgress,
@@ -1824,6 +1832,7 @@ export function Root({
                   protection={keys}
                   onProtection={() => open("protection")}
                   showingWork={showingWork}
+                  backgroundChecks={backgroundChecks}
                   checkPace={checkPace}
                   dailyDigest={dailyDigest}
                   network={state?.network}
