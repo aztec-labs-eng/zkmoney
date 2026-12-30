@@ -48,6 +48,16 @@ The module signs in as the iOS module does ([signing in](./README.md#signing-in)
 
 On 2026-11-17, Théo's Pixel 7a (Android 16) signed in on staging with a staging build signed with the team's staging key, using a Google Password Manager passkey made at the staging web wallet. So Google Password Manager returns PRF outputs through Credential Manager. The cloud test phone has no Google account, so it holds no passkey.
 
+### A software passkey
+
+Android gives an app no passkey of `localhost`, so on an emulator a debug build answers in its place with a P-256 key it keeps itself, as [iOS's](./README.md#a-software-passkey) does. `PasskeyPrompt.kt` asks the stand-in (`PasskeyStandIn.kt`) where it would open Credential Manager's sheet, and gets the same WebAuthn JSON back, so the rules on when the page may ask and the code that reads an answer both still run. It asks for no screen lock, which a new emulator lacks. A dialog stands in for the sheet, and its Cancel answers as a closed sheet does. It makes no backup passkey: that request still goes to Android.
+
+The key and its PRF secret rest in the clear in the app's `SharedPreferences`, so no build a person installs may hold one:
+
+- **It compiles only into the debug build.** `SoftwarePasskeys.kt` is in the module's `src/debug`, which Gradle leaves out of a release build. `src/release` defines the stand-in as null. React Native's `debugOptimized` build takes the module's release build, so it has none either.
+- **It answers only a `localhost` page on the sandbox, on an emulator.** Kotlin reads the network from the page's own state before each answer, and the device's hardware name.
+- **`test/release.test.ts` fails when either stops being true.**
+
 ## Creating a passkey
 
 The module creates a passkey under the iOS module's rules ([creating a passkey](./README.md#creating-a-passkey)), in `PasskeyCreator.kt`. The sign-up screen sends `signUp` through `requestCreating`, which also accepts `createPasskey` and nothing else. While that request runs, the page may ask for one passkey within two minutes, and only while the app's activity is in front. If the creation gave no PRF outputs, the page may then read that passkey's PRF once, within two minutes of the creation. The page asks for the read as the creation's sheet goes, so the read waits for the app's activity to be resumed, as a payment's signature does ([signing a payment](#signing-a-payment)). A backup passkey's request, `requestBackupPasskey`, runs inside a sign-up's with leave of its own ([creating a passkey](./README.md#creating-a-passkey)). Kotlin refuses a second request of the same kind while one runs, a read of any other passkey, a read whose request ended while it waited, and a creation or a read at any other time.

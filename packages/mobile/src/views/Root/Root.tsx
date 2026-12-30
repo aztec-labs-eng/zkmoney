@@ -69,7 +69,7 @@ interface Props {
   multiPasskey: boolean
   /** A development build's recorded answer of a test passkey, for a build iOS cannot ask for. */
   testPasskey?: PasskeyAssertion
-  /** A development build whose native module answers the passkey prompt itself, on a simulator. */
+  /** A development build whose native module answers the passkey prompt itself, on a simulator or an emulator. */
   softwarePasskeys?: boolean
   /** Opens the demo from the way in, and leaves it from the menu while `engine` is the demo's. */
   demo: { open(): void; leave(): void }

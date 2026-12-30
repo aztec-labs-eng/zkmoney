@@ -70,7 +70,7 @@ declare class WalletEngineModule extends NativeModule<Events> {
   passkeyDomain(): string | null
   /**
    * Whether a P-256 key in the app's storage stands in for the phone's passkeys: on an iOS
-   * simulator alone, in a development build whose page is of `localhost`. Absent on Android.
+   * simulator or an Android emulator alone, in a development build whose page is of `localhost`.
    */
   softwarePasskeys?(): boolean
   /**

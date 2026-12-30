@@ -257,6 +257,43 @@ test("a software passkey answers only a localhost page on the sandbox", () => {
   assert.equal(prompts.match(/SoftwarePasskey\./g)?.length, 6)
 })
 
+test("an Android software passkey exists only in the debug build", () => {
+  const src = resolve(app, "modules/wallet-engine/android/src")
+  // Gradle compiles `src/debug` into the debug build alone. A release build and React Native's
+  // `debugOptimized`, which falls back to the module's release, compile `src/release`.
+  const holders = readdirSync(src, { recursive: true, encoding: "utf8" })
+    .filter((file) => file.endsWith(".kt"))
+    .filter((file) => /SoftwarePasskeys/.test(readFileSync(resolve(src, file), "utf8")))
+    .filter((file) => file !== "main/java/money/zk/walletengine/PasskeyStandIn.kt")
+  assert.deepEqual(holders, ["debug/java/money/zk/walletengine/SoftwarePasskeys.kt"])
+  assert.match(
+    readFileSync(resolve(src, "release/java/money/zk/walletengine/NoPasskeyStandIn.kt"), "utf8"),
+    /^internal val passkeyStandIn: PasskeyStandIn\? = null$/m,
+  )
+  const gradle = readFileSync(resolve(src, "../build.gradle"), "utf8")
+  assert.doesNotMatch(gradle, /src\/debug|buildTypes|matchingFallbacks/)
+  for (const [name, profile] of Object.entries<{ android: object }>(eas.build)) {
+    assert.deepEqual(Object.keys(profile.android).sort(), ["buildType", "image"], name)
+    assert.equal((profile.android as { buildType: string }).buildType, "app-bundle", name)
+  }
+})
+
+test("an Android software passkey answers only a localhost page on the sandbox, on an emulator", () => {
+  const read = (file: string) =>
+    readFileSync(resolve(app, "modules/wallet-engine/android/src", file), "utf8")
+  const passkeys = read("debug/java/money/zk/walletengine/SoftwarePasskeys.kt")
+  assert.match(
+    passkeys,
+    /rpId == "localhost" && Build\.HARDWARE in setOf\("ranchu", "goldfish"\)\n/,
+  )
+  assert.match(passkeys, /if \(!serves\(rpId\)\) return false/)
+  assert.match(passkeys, /optString\("network"\) == "sandbox"\n/)
+  // The prompt reaches it only through `standIn`, which asks `answers` first.
+  const prompt = read("main/java/money/zk/walletengine/PasskeyPrompt.kt")
+  assert.match(prompt, /passkeyStandIn\?\.takeIf \{ it\.answers\(rpId\) \}/)
+  assert.equal(prompt.match(/passkeyStandIn/g)?.length, 1)
+})
+
 test("EAS builds the app with the Xcode that the release workflow builds the prover with", () => {
   const prover = workflow.match(/Xcode_(\d+\.\d+)\.app/)?.[1]
   for (const [name, profile] of Object.entries<{ ios: { image: string } }>(eas.build)) {

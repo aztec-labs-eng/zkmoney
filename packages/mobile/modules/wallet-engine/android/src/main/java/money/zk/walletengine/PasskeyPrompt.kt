@@ -56,7 +56,7 @@ internal class PasskeyPrompt(private val activity: Activity) {
    * `NoScreenLockException` on a phone with no screen lock.
    */
   suspend fun ask(request: PasskeyRequest, credential: ByteArray?, onSecurityKey: Boolean): Asked? {
-    requireScreenLock()
+    if (standIn(request.rpId) == null) requireScreenLock()
     val options = options(request, challenge()).put("extensions", JSONObject().put("prf", prf(request)))
     if (credential != null) allowOnly(options, credential, onSecurityKey)
     val passkey = try {
@@ -81,7 +81,8 @@ internal class PasskeyPrompt(private val activity: Activity) {
     request: PasskeyRequest,
     backup: PasskeyBackup? = null,
   ): Asked? {
-    requireScreenLock()
+    val standIn = if (backup == null) standIn(request.rpId) else null
+    if (standIn == null) requireScreenLock()
     val hints = when {
       backup == null -> JSONArray().put("client-device").put("security-key")
       backup.onSecurityKey -> JSONArray().put("security-key")
@@ -106,6 +107,10 @@ internal class PasskeyPrompt(private val activity: Activity) {
       // The manager or key that holds the sign-up passkey refuses, so the person picks another one.
       val signUp = JSONObject().put("type", "public-key").put("id", encode(backup.exclude))
       options.put("excludeCredentials", JSONArray().put(signUp))
+    }
+    if (standIn != null) {
+      val answer = Answer(standIn.create(options, activity) ?: return null)
+      return Asked(registration(answer, false), answer.rawId, false)
     }
     val created = try {
       CredentialManager.create(activity)
@@ -166,6 +171,10 @@ internal class PasskeyPrompt(private val activity: Activity) {
     options.put("allowCredentials", JSONArray().put(allowed))
   }
 
+  /** What answers for `rpId` in Android's place: null in a release build. */
+  private suspend fun standIn(rpId: String): PasskeyStandIn? =
+    passkeyStandIn?.takeIf { it.answers(rpId) }
+
   /** Refuses before any sheet comes up on a phone with no screen lock, whose sheet Android refuses. */
   private fun requireScreenLock() {
     if (activity.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == false) {
@@ -182,6 +191,7 @@ internal class PasskeyPrompt(private val activity: Activity) {
       .put("userVerification", "required")
 
   private suspend fun perform(options: JSONObject): Answer? {
+    standIn(options.getString("rpId"))?.let { return it.get(options, activity)?.let(::Answer) }
     val request = GetCredentialRequest(listOf(GetPublicKeyCredentialOption(options.toString())))
     val result = try {
       CredentialManager.create(activity).getCredential(activity, request)
