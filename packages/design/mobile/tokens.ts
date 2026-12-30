@@ -324,6 +324,9 @@ export const size = {
   dockMenu: 240,
   /** The arms of the corners a scanned code lines up in. */
   viewfinderCorner: 32,
+  /** A custom split row's inline amount box width and minimum touch height. */
+  splitAmountBox: 88,
+  inlineInput: 44,
 } as const
 
 /**
