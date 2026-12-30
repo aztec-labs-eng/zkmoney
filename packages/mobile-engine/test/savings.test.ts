@@ -1,3 +1,4 @@
+import { createPace } from "@obsidion/core/cadence"
 import type {
   HoldingPrice,
   MoveItem,
@@ -10,9 +11,13 @@ import type {
 } from "@obsidion/front-core/headless"
 import {
   createMilestones,
+  memoryBackend,
   memoryStore,
   moveNowEta,
+  openDatabase,
   savingsMoveEta,
+  startRuntime,
+  task,
 } from "@obsidion/front-core/headless"
 import type { HoldingWords } from "@obsidion/config-client"
 import { describe, expect, it, vi } from "vitest"
@@ -21,7 +26,13 @@ import rowCopy from "@obsidion/wallet-features/savings/SavingsMoveRow/SavingsMov
 import moveCopy from "@obsidion/wallet-features/savings/savingsMove.copy"
 import { etaPhrase, savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
 import { activityItems } from "../src/app/activity"
-import { movesLanded, openSavings, savingsMoveRow, selectSavingsView } from "../src/app/savings"
+import {
+  dropSavedWait,
+  movesLanded,
+  openSavings,
+  savingsMoveRow,
+  selectSavingsView,
+} from "../src/app/savings"
 
 const E18 = 10n ** 18n
 const SKY = "fea-sky-v6"
@@ -566,6 +577,41 @@ describe("selectSavingsView", () => {
       expect(view.complete).toBe(false)
       expect(view).not.toHaveProperty("balance")
     })
+  })
+})
+
+describe("dropSavedWait", () => {
+  it("runs a rebuild that failed as the app opens again, not when its wait ends", async () => {
+    const backend = memoryBackend()
+    /** How often the rebuild ran in one opening of the app, on the real runtime. */
+    const opened = async (drop: boolean) => {
+      const db = openDatabase(backend)
+      const run = vi.fn(async () => {
+        throw new Error("the chain's logs are refused")
+      })
+      const rebuild = task("replayMoves", {
+        needs: {},
+        every: "once",
+        backoff: { baseMs: 60_000, maxMs: 3_600_000 },
+        run,
+      })
+      if (drop) dropSavedWait(db, rebuild)
+      const runtime = startRuntime([rebuild], {
+        db,
+        milestones: { after: async () => true, reached: () => false },
+        visible: memoryStore(true).readonly,
+        pace: createPace(),
+        now: () => 0,
+        sinceLoad: () => 0,
+      })
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      runtime.stop()
+      return run.mock.calls.length
+    }
+
+    expect(await opened(true)).toBe(1)
+    expect(await opened(false)).toBe(0)
+    expect(await opened(true)).toBe(1)
   })
 })
 

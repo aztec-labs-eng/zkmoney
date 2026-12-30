@@ -1,5 +1,6 @@
 // The account's Savings: the shared moves and Savings line in the Session, as the app reads them.
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { bestEffort } from "@obsidion/core/errors"
 import type { DeploymentHoldings } from "@obsidion/core/oxide"
 import {
   derived,
@@ -28,6 +29,7 @@ import {
   vaultSwapFigures,
   type Arriving,
   type BalanceStore,
+  type Database,
   type FeedContext,
   type HoldingPrice,
   type Milestones,
@@ -40,6 +42,7 @@ import {
   type SavingsMoveTiming,
   type SavingsPriceRead,
   type Service,
+  type Task,
   type TransferScan,
 } from "@obsidion/front-core/headless"
 import type { HoldingWords } from "@obsidion/config-client"
@@ -104,6 +107,7 @@ export function savingsWork(
     },
     settle,
   })
+  dropSavedWait(session.db, replay.task)
   const lookup = savingsLookup({
     wallet: session.wallet,
     account,
@@ -142,6 +146,19 @@ export function savingsWork(
       moves.close()
     },
   }
+}
+
+/**
+ * Drops the wait a failed run of `task` saved in `db`, so the task runs again each time the app
+ * opens. A failed rebuild waits up to an hour and the wait outlives a restart, so an app opened
+ * during it would hold Savings loading until it ends. The key is the runtime's own, which reads it
+ * as it starts: call this first.
+ */
+export function dropSavedWait(db: Pick<Database, "write">, { name }: Task) {
+  void bestEffort(
+    "unknown",
+    db.write(async (w) => w.remove(`runtime/backoff/${name}`)),
+  )
 }
 
 /**
