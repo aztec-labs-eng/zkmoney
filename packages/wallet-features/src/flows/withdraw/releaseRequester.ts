@@ -22,7 +22,6 @@ import {
   coveredRelays,
   noteSubscribed,
   releaseRelay,
-  spendableNow,
   type OwedRelease,
   type Prover,
   type ReleaseBatch,
@@ -88,7 +87,6 @@ export async function planReleaseRequests(
     page.chain.l1Client(),
     sponsor,
     burns.map(releaseRelay),
-    spendableNow(allowance),
   )
   const requested = coveredRelays(allowance, priced)
   if (requested.kept.length === 0) return undefined

@@ -7,6 +7,7 @@ import {
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   BATCH_FEE_ROOM,
+  RAIL_REGISTRATION,
   buildSponsoredRelays,
   isIntentDeployArgs,
   planSipaSweeps,
@@ -144,6 +145,9 @@ export interface RequestedSweeps extends Pick<SponsoredRelays, "calls" | "charge
  * Prices and builds a sweep request for each token of `owed` that the batch has room for and that
  * what is left of the allowance on `sponsor`'s rail covers. Throws as `assertAllowancePays` does
  * where it covers none.
+ *
+ * Only a sign-up's price is lowered to fit what is left. Its requests all sweep one address, so the
+ * price links nothing new (PI-2), and its allowance takes a month to refill.
  */
 export async function requestSipaSweeps(
   page: { chain: { l1Client(): PublicClient }; now(): number },
@@ -160,7 +164,7 @@ export async function requestSipaSweeps(
     page.chain.l1Client(),
     sponsor,
     plan.relays.map((relay, i) => ({ ...relay, attempt: owed[i]!.attempt })),
-    spendableNow(allowance),
+    sponsor.name === RAIL_REGISTRATION ? spendableNow(allowance) : undefined,
   )
   const { calls, charge, requests, kept } = coveredRelays(allowance, priced)
   if (kept.length === 0) {

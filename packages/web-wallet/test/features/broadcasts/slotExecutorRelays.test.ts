@@ -246,6 +246,16 @@ describe("a deposit address's send", () => {
     expect(batches()).toEqual([])
   })
 
+  it("never lowers a sweep's public price to fit what the account has left", async () => {
+    const { leaveAllowance, send, batches } = await owing([DAI])
+    await send()
+    const [full] = batches()
+    leaveAllowance(BATCH_FEE_ROOM + full!.charge - 1n)
+
+    await expect(send()).rejects.toMatchObject({ code: "sponsorship.allowanceExhausted" })
+    expect(batches()).toHaveLength(1)
+  })
+
   it("asks only for the tokens with no awaited request", async () => {
     const { send, batches, reported } = await owing([DAI, USDC])
 

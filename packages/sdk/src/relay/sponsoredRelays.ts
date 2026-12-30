@@ -142,6 +142,9 @@ function affordable(
  *
  * An offer that costs more than a batch can pay from `spendable` gives up that room and the raises
  * until it fits. One that never fits keeps its lowest terms, which the allowance then refuses.
+ *
+ * The offer is public on L1. `spendable` is the rail's whole allowance, the same for every user,
+ * unless the request may show what this user has left (PI-2, PI-3).
  */
 export function relayRequestOptions(
   sponsor: RelaySponsor,

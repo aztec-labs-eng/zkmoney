@@ -44,6 +44,8 @@ export function allowanceCovers(state: SponsoredAllowanceState, cost: bigint): b
  * Throws where `allowance` cannot pay a batch that charges `charge`: `sponsorship.feesTooHigh` for a
  * charge above the rail's whole allowance, which only cheaper L1 gas lifts, and
  * `sponsorship.allowanceExhausted` for one above what is left.
+ *
+ * TODO(ZKM-2994): offer a paid top-up where the allowance is exhausted.
  */
 export function assertAllowancePays(allowance: SponsoredAllowanceState, charge: bigint): void {
   if (allowanceCovers(allowance, charge)) return

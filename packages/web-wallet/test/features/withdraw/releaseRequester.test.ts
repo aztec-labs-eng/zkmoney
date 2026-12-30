@@ -205,13 +205,15 @@ describe("planReleaseRequests", () => {
     expect(await plan([large, small])).toBeUndefined()
   })
 
-  it("requests an expired release again out of what its first request cost", async () => {
+  it("never lowers a request's public price to fit what the account has left", async () => {
     const { leaveAllowance, plan } = open()
-    const [first] = (await plan([owed(1, 0)]))!.requests
-    leaveAllowance(BATCH_FEE_ROOM + first!.maxCost)
+    const [full] = (await plan([owed(1, 1)]))!.requests
 
-    const [again] = (await plan([owed(1, 1)]))!.requests
-    expect(again!.maxCost).toBeLessThanOrEqual(first!.maxCost)
+    leaveAllowance(BATCH_FEE_ROOM + full!.maxCost)
+    expect((await plan([owed(1, 1)]))!.requests[0]!.maxCost).toBe(full!.maxCost)
+
+    leaveAllowance(BATCH_FEE_ROOM + full!.maxCost - 1n)
+    expect(await plan([owed(1, 1)])).toBeUndefined()
   })
 
   it("opens the allowance with the batch on a rail the account has not subscribed to", async () => {

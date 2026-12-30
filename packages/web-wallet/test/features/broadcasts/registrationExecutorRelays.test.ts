@@ -22,6 +22,7 @@ import {
   encodeDeployAndSweep,
 } from "@obsidion/l1-contracts/sipa_factory.js"
 import {
+  BATCH_FEE_ROOM,
   encodeRegistrationProofs,
   RECOVERY_LOG_FIELDS,
   type ClaimFpcGateWitness,
@@ -41,6 +42,7 @@ import {
   storedRegistration,
 } from "../../support/registrationFixtures"
 import {
+  allowanceReads,
   RELAY_DEADLINE,
   relayContracts,
   relayedCall,
@@ -252,7 +254,9 @@ async function owing({
   for (const token of held) l1.held.add(token)
   for (const token of short) l1.short.add(token)
   const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
+  let spendable = SUBSCRIBED.allowance
   const { wallet, sent } = relayWallet({
+    ...allowanceReads(() => spendable),
     createObsidionAccount: async () => ({
       getAddress: () => USER,
       getAuthProvider: () => authProvider,
@@ -299,6 +303,10 @@ async function owing({
   return {
     session,
     record,
+    /** Leaves `left` of the account's allowance, in AZTEC base units. */
+    leaveAllowance: (left: bigint) => {
+      spendable = left
+    },
     /** Each batch the wallet took, decoded. */
     batches: () => sent.map(sentBatch),
     reported,
@@ -399,6 +407,16 @@ describe("a registration's later broadcast", () => {
 
     expect(batches()[0]!.relays).toMatchObject([{ ...(await sweepOf(DAI)), gasLimit: 1_312_500n }])
     expect(reported[0]!.relays).toMatchObject([{ token: DAI, attempt: 1 }])
+  })
+
+  it("lowers its price to fit what is left of an allowance that takes a month to refill", async () => {
+    const { leaveAllowance, send, batches } = await owing({ posted: true, held: [DAI] })
+    await send()
+    const left = batches()[0]!.charge - 1n
+    leaveAllowance(BATCH_FEE_ROOM + left)
+
+    expect(await send()).toBe(TX_HASH)
+    expect(batches()[1]!.charge).toBeLessThanOrEqual(left)
   })
 
   it("waits while the address holds too little to register", async () => {
