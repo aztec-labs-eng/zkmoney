@@ -1,6 +1,5 @@
 import type {
   ActivityItem,
-  DepositToken,
   EngineInvestLine,
   EngineProtection,
   PasskeyAssertion,
@@ -29,11 +28,7 @@ import {
   type BootTrouble,
   type Launch,
 } from "../../logic/blocked/blocked"
-import {
-  nativeName,
-  type EngineClient,
-  type WalletAccount,
-} from "../../logic/engineClient/engineClient"
+import { nativeName, type EngineClient } from "../../logic/engineClient/engineClient"
 import { droppedOutcome, shownOutcome, type Retry } from "../../logic/outcome/outcome"
 import {
   droppedVoiceKey,
@@ -49,31 +44,17 @@ import { covers } from "../../logic/pay/sharePay"
 import { withRemembered } from "../../logic/protection/protection"
 import { followProtection } from "../../logic/protection/protectionReads"
 import type { ShowingWork } from "../../logic/payment/showingWork"
-import type { ActivityFilter } from "../../logic/activity/activity"
 import { funded, noMoneyYet, signedUpAccount, testNetworkName } from "../../logic/receive/receive"
 import { investGone } from "../../logic/invest/invest"
 import type { MoveDirection } from "../../logic/savings/savingsMove"
 import { screenFor } from "../../logic/screen/screen"
-import { NO_PAGE_SHEET, sheetAfter } from "../../logic/sheet/sheet"
 import { stoppedByLogOut } from "../../logic/signOut/signOut"
-import { resumedAdd, type AddedKey } from "../../logic/keyAdd/keyAdd"
+import { resumedAdd } from "../../logic/keyAdd/keyAdd"
 import { investAccount, savingsAccount } from "../../logic/accounts/accounts"
-import {
-  back,
-  backAction,
-  BAR_TABS,
-  isBarTab,
-  stackOf,
-  tabOpen,
-  type BarTab,
-  type Opener,
-  type Tab,
-  type InvestFrom,
-  type Where,
-} from "../../logic/stack/stack"
+import { back, backAction, BAR_TABS, stackOf, tabOpen, type BarTab } from "../../logic/stack/stack"
 import { choicesFor } from "../../logic/passkeyChoice/passkeyChoice"
 import { AccountsScreen, accountsHead } from "../AccountsScreen/AccountsScreen"
-import { ActivityScreen, ROWS_PER_PAGE } from "../ActivityScreen/ActivityScreen"
+import { ActivityScreen } from "../ActivityScreen/ActivityScreen"
 import { BlockedScreen } from "../BlockedScreen/BlockedScreen"
 import { ClaimSheet } from "../ClaimSheet/ClaimSheet"
 import { ConsentSheet } from "../ConsentSheet/ConsentSheet"
@@ -90,7 +71,7 @@ import { PaymentNotice, PaymentVoice } from "../PaymentNotice/PaymentNotice"
 import { AskScreen } from "../AskScreen/AskScreen"
 import { AskSheet } from "../AskSheet/AskSheet"
 import type { BalancePage, BalancePager } from "../BalanceHead/BalanceHead"
-import { RenameSheet, type Renamed } from "../RenameSheet/RenameSheet"
+import { RenameSheet } from "../RenameSheet/RenameSheet"
 import {
   PaySheet,
   draftSend,
@@ -134,6 +115,7 @@ import { SecondKeySheet } from "../SecondKeySheet/SecondKeySheet"
 import { WayInSheet } from "../WayInSheet/WayInSheet"
 import { WelcomeScreen } from "../WelcomeScreen/WelcomeScreen"
 import { useAuth } from "./useAuth"
+import { useNavigation, type Over } from "./useNavigation"
 
 interface Props {
   engine: EngineClient
@@ -186,37 +168,6 @@ const NO_KEYS: ReadonlySet<string> = new Set()
 /** No store, for a read that only one page makes. */
 const NO_STORE = { get: () => undefined, subscribe: () => () => {} }
 
-/** The page over a tab's page: a contact's, or a saved wallet's by its address. */
-type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; address: string }
-
-/**
- * A sheet a press on a page opened: Send's and Receive's first asks, an activity item's detail, the
- * outcome of the failed payment Wallet carries or of the queued one a restart dropped, a request to
- * a contact, a contact's or saved wallet's rename, an open request's from its bubble, the pay sheet
- * with the account it opened on, since it outlives a page that loses the account, a move to or from
- * Savings with the figure it opens with, or a Savings vault's details.
- */
-type PageSheet =
-  | { kind: "send" }
-  | { kind: "receive" }
-  | { kind: "detail"; item: ActivityItem }
-  | { kind: "outcome" }
-  | { kind: "dropped" }
-  | { kind: "ask"; tag: string; amount?: string }
-  | { kind: "rename"; renamed: Renamed }
-  | { kind: "request"; request: OpenedRequest }
-  | { kind: "pay"; to: PayTo; account: WalletAccount }
-  | { kind: "move"; direction: MoveDirection; amount?: string; holding?: string }
-  | { kind: "vault"; id: string }
-  /** The line as it was opened, which stays once a delisted asset is withdrawn in full. */
-  | {
-      kind: "investWithdraw"
-      line: EngineInvestLine
-      opening?: InvestOpening
-    }
-  | { kind: "keyAdd"; key?: AddedKey }
-  | { kind: "payWay"; id?: number }
-
 /**
  * Starts the wallet page and shows the screen its state calls for. A phone nobody is signed in on
  * opens on the welcome, which holds until the passkey or Face ID answers: a launch that remembers an
@@ -251,34 +202,62 @@ export function Root({
   const [launch, setLaunch] = useState<Launch>(FIRST_LAUNCH)
   /** Why the boot is in trouble, which blocks the app until a boot succeeds. */
   const [trouble, setTrouble] = useState<BootTrouble>()
-  /** The tab the bar shows. The app opens on Accounts, and the way in draws there. */
-  const [bar, setBar] = useState<BarTab>("accounts")
-  const [tab, setTab] = useState<Tab>(bar)
-  /** The contact or saved wallet page open over the tab, if any. */
-  const [over, setOver] = useState<Over>()
-  const person = over?.kind === "person" ? over.person : undefined
-  /** Where Contacts' back goes: the page it was opened from. */
-  const [contactsFrom, setContactsFrom] = useState<Opener>("send")
-  /** How many rows Activity shows: a page more each time it nears its end. */
-  const [shown, setShown] = useState(ROWS_PER_PAGE)
-  /**
-   * The sheet a press on a page opened, one at a time: opening one replaces the one open. It shows
-   * under the count of sheets opened, so a sheet reopened like the one sliding off is its own.
-   */
-  const [{ sheet: pageSheet, opens }, changeSheet] = useReducer(
-    sheetAfter<PageSheet>,
-    NO_PAGE_SHEET,
-  )
-  const openSheet = (next: PageSheet) => changeSheet({ open: next })
-  /** Closes `sheet`, unless a sheet opened since has replaced it. */
-  const closeSheet = (sheet?: PageSheet) => sheet && changeSheet({ close: sheet })
-  /** An item's detail sheet, or a split's page, which its row opens as the web's does. */
-  const openDetail = (item: ActivityItem) =>
-    item.kind === "split"
-      ? splitBill && !engine.demo
-        ? openSplit(item.index)
-        : undefined
-      : openSheet({ kind: "detail", item })
+  /** Split a bill, which the build offers outside the demo, whose account isn't on a chain. */
+  const splits = splitBill && !engine.demo
+  const {
+    bar,
+    tab,
+    over,
+    person,
+    contactsFrom,
+    shown,
+    pageSheet,
+    opens,
+    paying,
+    moving,
+    vaultSheet,
+    investWithdrawing,
+    detail,
+    askedSheet,
+    asked,
+    scanning,
+    depositToken,
+    investing,
+    investFrom,
+    investAsset,
+    sendQuery,
+    requestAmount,
+    activityFilter,
+    where,
+    openSheet,
+    closeSheet,
+    closePay,
+    closeMove,
+    closeInvestWithdraw,
+    openDetail,
+    setOver,
+    setScanning,
+    open,
+    showAccounts,
+    showMore,
+    openSend,
+    openRequest,
+    openContacts,
+    openDeposit,
+    openInvestAsset,
+    leaveInvestAsset,
+    investDeposit,
+    openPerson,
+    goBack,
+    bill,
+    split,
+    openSplitForm,
+    openSplit,
+  } = useNavigation({
+    // A log out that didn't finish says so on the tab it left from until open() shows another.
+    onOpen: () => dropLogOutFailure(),
+    splits,
+  })
   /**
    * The failed payments whose outcome the person left, by `failedKey`: their red tile goes, Paper's
    * M1.4. A restart rebuilds no payment that ended before it.
@@ -290,13 +269,6 @@ export function Root({
   )
   /** The dropped payment whose outcome the person left, by `droppedVoiceKey`, until it goes. */
   const [leftDrop, setLeftDrop] = useState<string>()
-  const paying = pageSheet?.kind === "pay" ? pageSheet : undefined
-  const moving = pageSheet?.kind === "move" ? pageSheet : undefined
-  const vaultSheet = pageSheet?.kind === "vault" ? pageSheet : undefined
-  const investWithdrawing = pageSheet?.kind === "investWithdraw" ? pageSheet : undefined
-  const detail = pageSheet?.kind === "detail" ? pageSheet : undefined
-  const askedSheet = pageSheet?.kind === "request" ? pageSheet : undefined
-  const asked = askedSheet?.request
   /** The account whose add's sheet opened by itself, or was open already, so it opens once. */
   const resumed = useRef<string>(undefined)
   useEffect(() => {
@@ -305,8 +277,6 @@ export function Root({
     resumed.current = address
     if (!pageSheet) openSheet({ kind: "keyAdd" })
   })
-  /** The scanner is open. */
-  const [scanning, setScanning] = useState(false)
   /** A request's pay sheet that Add money replaced while the balance was short of its amount. */
   const [topUp, setTopUp] = useState<PayTo>()
   /**
@@ -316,20 +286,6 @@ export function Root({
   const [setupFor, setSetupFor] = useState<string>()
   /** The address of the account a sign-up opened, while it shows no money (`signedUpAccount`). */
   const [newAccount, setNewAccount] = useState<string>()
-  /** The token the deposit address page takes. */
-  const [depositToken, setDepositToken] = useState<DepositToken>()
-  /** The investing asset the Invest deposit page buys, and the page it opened from. */
-  const [investing, setInvesting] = useState<EngineInvestLine>()
-  const [investFrom, setInvestFrom] = useState<InvestFrom>()
-  /** The id of the investing asset whose page is open. */
-  const [investAsset, setInvestAsset] = useState<string>()
-  /** What Send's search holds as it opens: a tag the scanner read, else nothing. */
-  const [sendQuery, setSendQuery] = useState("")
-  const [requestAmount, setRequestAmount] = useState("")
-  /** The bill the split form opens on: Request link's amount and note, or none. */
-  const [bill, setBill] = useState<{ total: string; note: string }>()
-  /** The split whose page shows, and whether the form just created it. */
-  const [split, setSplit] = useState<{ index: number; created?: true }>({ index: 0 })
   /** The request that just reached someone, which their chat confirms for a few seconds. */
   const [lastAsk, setLastAsk] = useState<{ tag: string; amount: string }>()
   useEffect(() => {
@@ -337,8 +293,6 @@ export function Root({
     const timer = setTimeout(() => setLastAsk(undefined), ASKED_SHOWN_MS)
     return () => clearTimeout(timer)
   }, [lastAsk])
-  /** The filter Activity opens on. */
-  const [activityFilter, setActivityFilter] = useState<ActivityFilter>("All")
   /** The person answered the analytics ask, which waits no more for the page to post the answer. */
   const [consentAnswered, setConsentAnswered] = useState(false)
   const screen = screenFor(state)
@@ -378,11 +332,7 @@ export function Root({
     askEarly,
     testPasskey,
     pages: {
-      showAccounts: () => {
-        setBar("accounts")
-        setTab("accounts")
-        setOver(undefined)
-      },
+      showAccounts,
       backToTab: () => open(bar),
       closeSheet: () => {
         if (pageSheet?.kind !== "pay") closeSheet(pageSheet)
@@ -461,25 +411,6 @@ export function Root({
     // close, however it closes.
     return () => links.hold(false)
   }, [holding, links])
-  const closePay = useCallback(() => {
-    if (paying) changeSheet({ close: paying })
-  }, [paying])
-  const closeMove = useCallback(() => {
-    if (moving) changeSheet({ close: moving })
-  }, [moving])
-  const closeInvestWithdraw = useCallback(() => {
-    if (investWithdrawing) changeSheet({ close: investWithdrawing })
-  }, [investWithdrawing])
-  /** Opens a tab's own page, or a page over the open tab's. Activity opens on `filter`. */
-  const open = (next: Tab, filter: ActivityFilter = "All") => {
-    if (isBarTab(next)) setBar(next)
-    setTab(next)
-    setOver(undefined)
-    setShown(ROWS_PER_PAGE)
-    setActivityFilter(filter)
-    // A log out that didn't finish says so on the tab it left from until open() shows another.
-    dropLogOutFailure()
-  }
   // Wallet carries a claim or a send once its passkey answered (src/logic/links/claims.ts,
   // src/logic/payment/sends.ts), and a send's sheet closes on it. A move's sheet stays, and says
   // the move is on its way.
@@ -497,32 +428,14 @@ export function Root({
       open("wallet")
     },
   )
-  const openSend = (query = "") => {
-    setSendQuery(query)
-    open("send")
-  }
-  const openRequest = (amount = "") => {
-    setRequestAmount(amount)
-    open("request")
-  }
-  const openSplit = (index: number, created?: true) => {
-    setSplit({ index, ...(created && { created }) })
-    open("splitPage")
-  }
   // The split page's sheet, which the page holds: rendered only while it is open, so
   // `Sheet.Presence` sees it go.
   const splitPages = tab === "splitPage" ? engine.store("splitPage") : NO_STORE
   const splitPage = useSyncExternalStore(splitPages.subscribe, splitPages.get)
   const splitSheet = splitPage?.index === split.index ? splitPage.sheet : undefined
-  /** Split a bill, which the build offers outside the demo, whose account isn't on a chain. */
-  const splits = splitBill && !engine.demo
   const goActivity = () => open("activity")
   /** Receive's QR code and link, or Add money while the @tag takes no payments yet. */
   const openYourCode = () => (noMoney ? open("addFunds") : openRequest())
-  const openContacts = () => {
-    if (tab !== "contacts" && tab !== "requests") setContactsFrom(tab)
-    open("contacts")
-  }
   // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
   // iOS ended.
   const account = screen.name === "home" ? screen.account : paying?.account
@@ -572,19 +485,7 @@ export function Root({
   /** The investing asset whose page is open, as Invest lists it now. */
   const investShown = account?.invest?.lines.find((line) => line.id === investAsset)
   // An asset that leaves Invest takes its page with it, as on the web.
-  useWhenTrue(tab === "investAsset" && investGone(account?.invest, investAsset), () =>
-    setTab("invest"),
-  )
-  /**
-   * Opens an investing asset's deposit page over the page it was picked on. An account claiming
-   * its @tag or owing its registration uses Add money.
-   */
-  const investDeposit = (line: EngineInvestLine, from?: InvestFrom) => {
-    if (line.deposit === "page") return open("addFunds")
-    setInvesting(line)
-    setInvestFrom(from)
-    open("investDeposit")
-  }
+  useWhenTrue(tab === "investAsset" && investGone(account?.invest, investAsset), leaveInvestAsset)
   /** Opens an investing asset's withdraw sheet, with the address and amount Try again gives. */
   const investWithdraw = (line: EngineInvestLine, opening?: InvestOpening) => {
     sends.clear()
@@ -634,8 +535,6 @@ export function Root({
     closePay()
     open("wallet")
   }
-  const where: Where = { bar, tab, contactsFrom, investFrom, person: !!over }
-  const openPerson = (next: Person) => setOver({ kind: "person", person: next })
   /**
    * Requests money from someone: their chat opens over the open page, unless it is open already,
    * with the request sheet over it, and the chat says so once the request reaches them. Someone
@@ -649,8 +548,6 @@ export function Root({
     if (address && person?.tag !== tag) openPerson({ tag, address })
     openSheet({ kind: "ask", tag, amount })
   }
-  /** Leaves the open page for the one under it. */
-  const goBack = (to: Where) => (to.tab === tab ? setOver(undefined) : open(to.tab))
   /** Android's back, and the swipe from the left edge on iOS where it leaves a page. */
   const action =
     screen.name === "home"
@@ -1005,8 +902,7 @@ export function Root({
           splits
             ? () => {
                 closeSheet(pageSheet)
-                setBill(undefined)
-                open("split")
+                openSplitForm()
               }
             : undefined
         }
@@ -1199,9 +1095,7 @@ export function Root({
         account={account}
         pages={stackOf(account ? where : { ...where, person: false })}
         onTab={open}
-        onEnd={
-          tab === "activity" && !over ? () => setShown((rows) => rows + ROWS_PER_PAGE) : undefined
-        }
+        onEnd={tab === "activity" && !over ? showMore : undefined}
         onOpen={openPerson}
         onL1Wallet={(address) => setOver({ kind: "l1Wallet", address })}
         onSend={openSend}
@@ -1210,10 +1104,7 @@ export function Root({
         onPay={pay}
         onRequest={openRequest}
         onAsk={(tag, amount, address) => openAsk({ tag, address }, amount)}
-        onDeposit={(token) => {
-          setDepositToken(token)
-          open("deposit")
-        }}
+        onDeposit={openDeposit}
         onInvestDeposit={(line) => investDeposit(line, "addFunds")}
         onMove={(to, amount) => openMove(to === "savings" ? "in" : "out", amount)}
         onDetail={openDetail}
@@ -1382,10 +1273,7 @@ export function Root({
                     </>
                   }
                   pager={pager}
-                  onOpen={(line) => {
-                    setInvestAsset(line.id)
-                    open("investAsset")
-                  }}
+                  onOpen={(line) => openInvestAsset(line.id)}
                   onDeposit={(line) => investDeposit(line)}
                   onWithdraw={investWithdraw}
                   open={tabOpen("invest", where, covered)}
@@ -1449,10 +1337,7 @@ export function Root({
                   account={account}
                   initialAmount={requestAmount}
                   {...(splits && {
-                    onSplit: (total: string, note: string) => {
-                      setBill({ total, note })
-                      open("split")
-                    },
+                    onSplit: (total: string, note: string) => openSplitForm({ total, note }),
                   })}
                   onBack={() => open(bar)}
                 />
@@ -1479,10 +1364,7 @@ export function Root({
               {holds === "addFunds" && account && (
                 <AddFundsScreen
                   engine={engine}
-                  onPick={(token) => {
-                    setDepositToken(token)
-                    open("deposit")
-                  }}
+                  onPick={openDeposit}
                   invest={account.invest?.lines ?? []}
                   onInvest={(line) => investDeposit(line, "addFunds")}
                   onBack={() => open(bar)}
