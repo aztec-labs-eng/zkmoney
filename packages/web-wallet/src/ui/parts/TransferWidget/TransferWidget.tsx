@@ -31,9 +31,9 @@ export interface TransferSide {
   amount: ReactNode
   /** The figure follows from the other side: marked "≈", outside any field's value. */
   approx?: boolean
-  /** What the figure is worth in dollars, on a line under it. Unset has no line; empty keeps it. */
+  /** What the figure is worth in dollars, under it. */
   worth?: string
-  /** Under the figure: a balance with MAX, or the fee. */
+  /** Under the asset: a balance with MAX, or the fee. */
   note?: ReactNode
   asset: TransferAsset
   testId?: string
@@ -122,18 +122,20 @@ export function TransferWidget({ from, to }: { from: TransferSide; to: TransferS
               </>
             )}
           </span>
-          <div className={styles.row}>
-            <span className={styles.amount}>
+          <div className={styles.figures}>
+            <div className={styles.row}>
               {/* One wrapper either way: a field keeps its focus while its "≈" comes and goes. */}
-              <span className={side.approx ? styles.approx : styles.exact}>
+              <span className={side.approx ? `${styles.amount} ${styles.approx}` : styles.amount}>
                 {side.approx && <span aria-hidden>{copy.approx}</span>}
                 {side.amount}
               </span>
-              {/* An empty worth or note keeps its line, so one arriving does not move the card. */}
-              {side.worth !== undefined && <small>{side.worth || "\u00a0"}</small>}
-              <small>{side.note || "\u00a0"}</small>
-            </span>
-            <AssetChip asset={side.asset} />
+              <AssetChip asset={side.asset} />
+            </div>
+            {/* The line stays while both are empty, so one arriving does not move the card. */}
+            <div className={styles.notes}>
+              <span>{side.worth || "\u00a0"}</span>
+              <span className={styles.note}>{side.note}</span>
+            </div>
           </div>
         </div>
       ))}

@@ -18,7 +18,7 @@ interface AmountField {
   onChange?: (text: string) => void
   /** The figure waits on a read, as on a quote: it shimmers, as a fee being quoted does, and is read-only. */
   loading?: boolean
-  /** What the figure is worth in dollars, under it. Unset has no line; empty keeps it. */
+  /** What the figure is worth in dollars, under it. */
   worth?: string
   /** Replaces the field's default accessible name. */
   ariaLabel?: string

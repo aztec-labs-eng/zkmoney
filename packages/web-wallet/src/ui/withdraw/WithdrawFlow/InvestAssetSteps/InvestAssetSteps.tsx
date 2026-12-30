@@ -211,7 +211,7 @@ export function InvestAmount({
             ? ""
             : floorTo(w.atomic, w.decimals, displayDecimals(symbol)),
         onChange: w.type,
-        worth: w.fromUsd ?? "",
+        worth: w.fromUsd,
         balance: { figure: w.figure(w.units), loading: w.units === undefined },
         max: { disabled: !w.max, onClick: w.useMax },
         asset: from,
@@ -229,7 +229,7 @@ export function InvestAmount({
             ? floorTo(quoted.receives, w.decimals, displayDecimals(symbol))
             : "",
         onChange: w.typeTo,
-        worth: w.toUsd ?? "",
+        worth: w.toUsd,
         fee: selectFeeNote({
           typed: !!w.atomic,
           fee: quoted && w.fee.value,
