@@ -213,6 +213,8 @@ export interface SipaScanDeps {
     records: readonly SipaDeposit[],
     salts: ReadonlySet<string>,
   ) => Promise<readonly ResolverCandidate[]>
+  /** The caller's count of its passes, for a balance read that is answered in part. */
+  pass?: number
   /**
    * The schedule a registration SIPA's sweep is priced against, for the addresses this wallet
    * registered. Without it a deposit short of the schedule's floor reads as sweepable and is
@@ -253,10 +255,9 @@ export interface SipaScanResult {
   recoverable: number
   /** Events or SIPAs that failed this run (isolated; retried next pass). */
   failed: number
-  /**
-   * Addresses whose balance the pass could not read. A task fails its run on any, so the Runtime
-   * spaces the next.
-   */
+  /** Addresses the pass read the balances of. */
+  askedBalances: number
+  /** Those of them no read answered for. */
   unreadBalances: number
   /**
    * The pass read everything it should. False when anything failed, a balance or the history start
@@ -301,6 +302,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     pendingSettlement: 0,
     recoverable: 0,
     failed: 0,
+    askedBalances: 0,
     unreadBalances: 0,
     complete: false,
     replaying: false,
@@ -572,8 +574,9 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
         ? await deps.selfCandidates(self, deps.store.list(), salts)
         : []
     const candidates = [...(deps.resolverCandidates ?? []), ...own]
-    const { observed, strays, held, chainTime, unread } = await observeSipas(deps.publicClient, {
+    const observation = await observeSipas(deps.publicClient, {
       portals,
+      pass: deps.pass,
       holdings: candidates.map((c) => c.sipaAddress),
       tokens: [...new Set(fundingTokens.map((t) => t.address.toLowerCase()))] as Address[],
       head,
@@ -593,7 +596,9 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     })
 
     live()
-    result.unreadBalances = unread
+    const { observed, strays, held, chainTime } = observation
+    result.askedBalances = observation.asked
+    result.unreadBalances = observation.unread
     if (chainTime !== undefined) result.chainTime = Number(chainTime) * 1000
     await adoptStrays(deps, run, planned, strays)
     // A funded window address is recorded now; the next pass reads its history. Nobody else

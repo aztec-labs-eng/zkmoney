@@ -8,19 +8,27 @@ import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { deploymentOfTuples } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { Address } from "viem"
 import { mainnet } from "viem/chains"
 import {
   createCatchUp,
   createMilestones,
+  createResolverWindow,
   createSipaDeposits,
   fixed,
   memoryBackend,
   memoryStore,
   openDatabase,
+  RESOLVER_SLOTS,
   startRuntime,
+  windowKeys,
 } from "@obsidion/front-core"
 import { sipaPipeline } from "@obsidion/wallet-features/flows/deposit/sipaTasks"
-import { readsBalances } from "../../../../../front-core/test/oxide/pipeline/fakeL1"
+import {
+  HOLDINGS_READER,
+  readsBalances,
+  type L1Call,
+} from "../../../../../front-core/test/oxide/pipeline/fakeL1"
 import { rpcOf } from "../../../../../front-core/test/oxide/pipeline/fakeRpc"
 import {
   CAP,
@@ -29,6 +37,7 @@ import {
   pipelineWorld,
   RECIPIENT,
   RECOVERY_ACCOUNT,
+  RESOLVER_DEPLOYMENT,
   salt,
   TUPLE,
   type PipelineWorld,
@@ -87,6 +96,8 @@ function pageOver(w: PipelineWorld) {
     backend: w.backend,
     db: w.db,
     store: w.store,
+    /** The resolvers whose addresses the full scan reads. */
+    resolvers: [] as (typeof RESOLVER_DEPLOYMENT)[],
   }
 }
 
@@ -105,7 +116,7 @@ function start(over: Partial<ReturnType<typeof pageOver>> = {}) {
     wallet: fixed("wallet", (over.wallet ?? { networkId: "0xnet" }) as never),
     keys: fixed("keys", (over.keys ?? {}) as never),
     discovery: () => fixed("discovery", {} as never),
-    deployments: () => ({ read: async () => [] } as never),
+    deployments: () => ({ read: async () => over.resolvers ?? [] } as never),
     account: fixed("account", {} as never),
     token: fixed("token", {} as never),
     milestones,
@@ -225,4 +236,84 @@ describe("sipaPipeline tasks", () => {
       expect(await w.get(tracked.address)).toMatchObject({ phase: "sweeping" })
     },
   )
+
+  describe("over an RPC that answers part of the balances", { timeout: 60_000 }, () => {
+    const chainNow = (w: PipelineWorld) => Number(w.l1.timeOf(w.l1.head)) * 1000
+    /** One in the 249 addresses of each Multicall3 call that reads some of the window. */
+    let paid: Address[]
+    beforeAll(async () => {
+      const w = await pipelineWorld()
+      const window = await createResolverWindow(RESOLVER_SLOTS)(
+        windowKeys({ stealthKey: w.stealth, msk: MSK, recipient: RECIPIENT } as never),
+        [RESOLVER_DEPLOYMENT],
+        [],
+        chainNow(w),
+      )
+      paid = [0, 249, 498, 747, 996, 1_245].map((at) => window[at]!.sipaAddress)
+    }, 60_000)
+
+    async function paidWorld() {
+      const w = await pipelineWorld()
+      vi.setSystemTime(chainNow(w))
+      for (const address of paid) w.l1.setBalance(address, DAI, 10n ** 18n)
+      return {
+        found: async () => (await Promise.all(paid.map((a) => w.get(a)))).filter(Boolean).length,
+        /**
+         * From now on the RPC refuses the compact read, and answers one Multicall3 call, then one
+         * more after each `reset`.
+         */
+        answersOne(reset: (call: L1Call) => boolean = () => false) {
+          let taken = 0
+          w.l1.failing = (call) => {
+            if (reset(call)) taken = 0
+            return call.fn === HOLDINGS_READER || (call.fn === "aggregate3" && ++taken > 1)
+          }
+        },
+        /** Opens the wallet, and returns once its first full pass ended. */
+        async open() {
+          const h = start({ ...pageOver(w), resolvers: [RESOLVER_DEPLOYMENT] })
+          h.milestones.mark("firstBalance")
+          while (h.pipeline.passedAt.get() === undefined) await advance(1)
+          return h
+        },
+        /** Closes the wallet, and returns once the pass that was running has ended. */
+        async close() {
+          for (const stop of stops.splice(0)) stop()
+          for (let i = 0; i < 100; i++) await advance(10)
+        },
+      }
+    }
+
+    it("finds every payment within minutes, with no backoff", async () => {
+      const { answersOne, open, close, found } = await paidWorld()
+      // A pass reads the head once.
+      answersOne((call) => call.method === "eth_blockNumber")
+
+      const h = await open()
+      const opened = Date.now()
+      let failures = 0
+      while ((await found()) < paid.length && Date.now() - opened < 5 * 60_000) {
+        await advance(100)
+        failures = Math.max(failures, h.failures("sipaScan"))
+      }
+      await close()
+
+      expect(await found()).toBe(paid.length)
+      expect(failures).toBe(0)
+    })
+
+    it("reads other addresses on the next visit, however short each is", async () => {
+      const { answersOne, open, close, found } = await paidWorld()
+      const began = Date.now()
+
+      // An hour apart, times whose passes start at two calls that find a payment.
+      for (const visit of [1, 2]) {
+        vi.setSystemTime(began + visit * 3_600_000)
+        answersOne()
+        await open()
+        await close()
+        expect(await found()).toBe(visit)
+      }
+    })
+  })
 })

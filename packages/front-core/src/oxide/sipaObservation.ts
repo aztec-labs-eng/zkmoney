@@ -73,6 +73,8 @@ export async function observeSipas(
     head: bigint
     /** Untracked addresses whose holdings ride the same balance read. */
     holdings?: readonly Address[]
+    /** The caller's count of its passes: see {@link readHoldings}. */
+    pass?: number
   },
 ): Promise<{
   observed: Map<string, ObservedSipa>
@@ -80,7 +82,9 @@ export async function observeSipas(
   strays: PortalDeposit[]
   /** What each of `holdings` holds, keyed like `balances`; one whose read failed is missing. */
   held: Map<string, Map<string, bigint>>
-  /** How many addresses, tracked or in `holdings`, no balance read answered for. */
+  /** How many addresses, tracked or in `holdings`, the pass read the balances of. */
+  asked: number
+  /** How many of those no balance read answered for. */
   unread: number
   /** The head's timestamp, seconds, when the balance read ran. */
   chainTime?: bigint
@@ -126,7 +130,7 @@ export async function observeSipas(
         return { group, deposits, outflows, inflows }
       }),
     ),
-    readHoldings(publicClient, holders, tokens),
+    readHoldings(publicClient, holders, tokens, params.pass),
   ])
 
   const reads = settled.flatMap((read, i) => {
@@ -214,6 +218,7 @@ export async function observeSipas(
     observed: out,
     strays,
     held,
+    asked: holders.length,
     unread: holders.filter((a) => !balances.has(a.toLowerCase())).length,
     chainTime: timestamp,
   }

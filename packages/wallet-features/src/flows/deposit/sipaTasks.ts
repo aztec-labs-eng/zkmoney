@@ -194,6 +194,11 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
   const scanComplete = memoryStore(false)
   const reportSweeps = createClaimSweepReporter(deps.page.now())
   const reportFailures = createSyncFailureReporter()
+  /**
+   * The full passes, counted from a number that differs at each load, so that short visits do not
+   * all start their balance read at the same addresses.
+   */
+  let scans = deps.page.now()
   /** The tasks' and `passFor`'s passes, one at a time. */
   const oneAtATime = passQueue()
 
@@ -352,9 +357,13 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     observedAt.set(deps.page.now())
   }
 
-  /** Fails the run of a pass that left balances unread, once what it did read is in place. */
-  const requireBalances = ({ unreadBalances }: SipaScanResult) => {
-    if (unreadBalances > 0)
+  /**
+   * Fails the run of a pass that read no balance at all, once the rest of what it read is in place:
+   * the RPC is down, so the backoff spaces the next. A pass that read some balances got further, so
+   * the next one comes at its usual time.
+   */
+  const requireBalances = ({ askedBalances, unreadBalances }: SipaScanResult) => {
+    if (askedBalances > 0 && unreadBalances === askedBalances)
       throw new WalletError("balance.unread", `${unreadBalances} deposit addresses`)
   }
 
@@ -409,6 +418,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
           return scanPass({
             ...scanDeps(wallet, keys, keys.recipient, inputs),
             discover: true,
+            pass: scans++,
             resolverCandidates: (await candidates) ?? [],
             selfCandidates: (deployment, records, salts) =>
               ownWindow(windowKeys(keys), [deployment], records, chainNow(), salts),

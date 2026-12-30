@@ -303,6 +303,33 @@ describe("readHoldings", () => {
     for (const [sipa, held] of read.balances) expect(held).toEqual(balances.get(sipa))
   })
 
+  it.each<[string, () => Address[][]]>([
+    ["the same list each pass", () => [window]],
+    // Four groups each, so a start that moved one group a pass would skip half of either list.
+    ["two lists by turns", () => [window.slice(0, 1_300), window.slice(-1_300)]],
+  ])(
+    "gets to every address of %s, on an RPC that takes one Multicall3 call a pass",
+    async (_, listsOf) => {
+      const tokens = [dai, usdc]
+      const lists = listsOf()
+      const { balances } = await throughMulticall(lists.flat(), tokens)
+      let taken = 0
+      refusing((call) => {
+        if (compact(call) || ++taken > 1) throw dropped()
+        return undefined
+      })
+
+      const found = new Map<string, Map<string, bigint>>()
+      for (let pass = 0; pass < 13; pass++) {
+        taken = 0
+        const read = await readHoldings(impatient(), lists[pass % lists.length]!, tokens, pass)
+        for (const [sipa, held] of read.balances) found.set(sipa, held)
+      }
+
+      expect(found).toEqual(balances)
+    },
+  )
+
   it.each<[string, (signal: AbortSignal) => Promise<Response>]>([
     ["drops every connection", () => Promise.reject(dropped())],
     ["never answers", silence],
