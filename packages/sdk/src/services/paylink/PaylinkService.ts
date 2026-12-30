@@ -3,8 +3,8 @@ import {
   planPayout,
   planWithdrawal,
   type WithdrawalOptions,
-} from "../withdrawal/plainWithdrawal.js"
-import type { WithdrawOperation } from "../../oxide/withdrawal/plainWithdrawal.js"
+} from "../withdrawal/planWithdrawal.js"
+import type { WithdrawOperation } from "../../oxide/withdrawal/walletWithdrawals.js"
 // This is an MVP for a service that will be used for all the repeatable
 // boilerplate code for all the different paylink types
 
@@ -613,14 +613,11 @@ export class PaylinkService extends ServiceBase {
       batchSender: this.sender.getAddress(),
       submitContext,
       options,
-      withdrawal: {
-        declared: nestedWithdrawal(payout, {
-          from: escrow.address,
-          amount,
-          proverTip: args.proverTip,
-        }),
-        plainWithdrawal: payout.plainWithdrawal,
-      },
+      withdrawal: nestedWithdrawal(payout, {
+        from: escrow.address,
+        amount,
+        proverTip: args.proverTip,
+      }),
     })
     return this.sendAndWait(initFn, buildResult, {
       sendOptions,
@@ -1516,7 +1513,7 @@ export class PaylinkService extends ServiceBase {
     )
     const interaction = prepared.escrow.methods.claim_to_l1!(...claimArgs, ...prepared.terms)
     return this.sendSponsoredEscrowCall(prepared, interaction, sponsor, options, {
-      plainWithdrawal: payout.plainWithdrawal,
+      withdrawalExecutor: payout.executor,
       withdrawals: [
         nestedWithdrawal(payout, {
           from: prepared.escrow.address,
@@ -1592,7 +1589,7 @@ export class PaylinkService extends ServiceBase {
       {
         accountFree: true,
         teeUnsignedInteractions: broadcasts,
-        plainWithdrawal: payout.plainWithdrawal,
+        withdrawalExecutor: payout.executor,
         withdrawals: [
           nestedWithdrawal(payout, {
             from: escrow.address,
@@ -1649,7 +1646,7 @@ export class PaylinkService extends ServiceBase {
     },
     extra?: Pick<
       SponsoredTeeOperationArgs,
-      "teeUnsignedInteractions" | "expectedWithdrawalAmount" | "plainWithdrawal"
+      "teeUnsignedInteractions" | "expectedWithdrawalAmount" | "withdrawalExecutor"
     > & {
       withdrawals?: WithdrawOperation[]
       /** The escrow pays and its call needs no authwit, so the account authorizes nothing. */
@@ -1664,7 +1661,7 @@ export class PaylinkService extends ServiceBase {
       { chainId, version },
     )
     const withdraw = options?.withdraw ?? options?.voucher?.withdraw
-    const planned =
+    const withdrawOp: Operation | undefined =
       withdraw &&
       (await planWithdrawal(
         this.wallet,
@@ -1679,7 +1676,6 @@ export class PaylinkService extends ServiceBase {
         },
         withdraw.withdrawal,
       ))
-    const withdrawOp: Operation | undefined = planned?.operation
     const intentHashes = [intentHash]
     if (withdrawOp) {
       intentHashes.push(
@@ -1739,7 +1735,7 @@ export class PaylinkService extends ServiceBase {
         ],
         gate: sponsor.subscribe?.gate,
         teeUnsignedInteractions: extra?.teeUnsignedInteractions,
-        plainWithdrawal: extra?.plainWithdrawal ?? planned?.plainWithdrawal,
+        withdrawalExecutor: extra?.withdrawalExecutor ?? withdrawOp?.executor,
         expectedWithdrawalAmount: extra?.expectedWithdrawalAmount,
       },
     )

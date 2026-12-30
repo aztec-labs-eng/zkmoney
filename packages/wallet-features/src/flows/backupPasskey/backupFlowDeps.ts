@@ -46,7 +46,6 @@ import {
   l1PublicClient,
   oxideAccountPasskey,
   requireTupleField,
-  type ExecutorReads,
   type PageChainCore,
   type SponsorParts,
   INTENTS_PER_SIGNATURE,
@@ -202,10 +201,7 @@ export type BackupFlowSession = Session &
       SponsoredSendPage &
       CheckpointedTipPage &
       LinkPage & {
-        chain: MoveReads &
-          ExecutorReads &
-          Pick<PageChainCore, "resolveTag"> &
-          Pick<ChainReads, "holdingPrice">
+        chain: MoveReads & Pick<PageChainCore, "resolveTag"> & Pick<ChainReads, "holdingPrice">
       }
     auth: BackupFlowAuth
     device: ReadonlyStore<{ credentialId?: string | null }>

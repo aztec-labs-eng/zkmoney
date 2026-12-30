@@ -18,18 +18,16 @@ import { sessions } from "../../../../front-core/test/engine/taskTable"
 const SESSION_START = 10_000
 
 const SKY = "fea-sky-c43bd418"
-/** The deployment's holdings: Sky's, whose moves run on either rail, and a vault's. */
+/** The deployment's holdings: Sky's and a vault's. */
 const DEPLOYED = {
   holdings: [
-    { id: SKY, rail: "skyEscrow" },
-    { id: "steakhouse-usdc", rail: "executor" },
+    { id: SKY, conversion: "DaiUsds" },
+    { id: "steakhouse-usdc", conversion: "Psm" },
   ],
 } as unknown as DeploymentHoldings
 
 const facts = {
   holdingId: "steakhouse-usdc",
-  rail: "executor",
-  destination: `0x${"0e".repeat(20)}`,
   direction: "in",
   amount: 5_000_000n,
   nonce: `0x${"01".repeat(32)}`,
@@ -102,14 +100,8 @@ const intoVault = [SAVINGS_MOVE_COMPLETED, { direction: "in", vault: "steakhouse
 describe("moveReports", () => {
   it("reports each move this device made once, as it lands, with its direction and vault", async () => {
     const moves = createMoveStore(openDatabase(memoryBackend()))
-    const skyEscrow = {
-      holdingId: SKY,
-      rail: "skyEscrow",
-      escrow: { factory: `0x${"0f".repeat(20)}`, address: `0x${"0a".repeat(20)}`, tip: 1n },
-    } as Partial<BuiltMove>
     for (const [id, over] of [
       ["into-sky", { holdingId: SKY }],
-      ["into-sky-escrow", skyEscrow],
       ["out-of-vault", { direction: "out" }],
       ["into-vault", {}],
       ["reopened", {}],
@@ -120,14 +112,12 @@ describe("moveReports", () => {
     await moves.apply("reopened", { type: "replayed", record: replayed("reopened") })
     const first = session(moves, SESSION_START)
     await play(moves, "into-sky", landing(SESSION_START + 1))
-    await play(moves, "into-sky-escrow", landing(SESSION_START + 1))
     await play(moves, "out-of-vault", landing(SESSION_START + 2))
     await play(moves, "into-vault", landing(SESSION_START + 3))
     await play(moves, "reopened", landing(SESSION_START + 4).slice(1))
     await expect
       .poll(() => first.sent)
       .toEqual([
-        [SAVINGS_MOVE_COMPLETED, { direction: "in", vault: "sky" }],
         [SAVINGS_MOVE_COMPLETED, { direction: "in", vault: "sky" }],
         [SAVINGS_MOVE_COMPLETED, { direction: "out", vault: "steakhouse-usdc" }],
         intoVault,

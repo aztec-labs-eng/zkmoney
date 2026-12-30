@@ -4,7 +4,8 @@
  */
 import { act } from "react"
 import { testPage, testCore, closeTestSession, pageRoot } from "../../support/page"
-import { assignReads, fakeExecutors } from "../../support/fakeReads"
+import { EXECUTOR, EXECUTOR_TUPLE } from "../../support/executor"
+import { assignReads } from "../../support/fakeReads"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
@@ -22,7 +23,6 @@ declare global {
 }
 
 const PORTAL = `0x${"70".repeat(20)}`
-const EXECUTORS = fakeExecutors(PORTAL)
 const ONE_KEY = `0x${"11".repeat(32)}`
 const NOW = 1_800_000_000
 
@@ -141,9 +141,8 @@ beforeEach(async () => {
   )
   assignReads(open.page.chain, {
     currentTxAmountCap: async () => 5n * DAI,
-    feeTokenBridgeTuple: async () => ({ portal: PORTAL, ...EXECUTORS.tuple }),
-    withdrawalExecutorAt: EXECUTORS.withdrawalExecutorAt,
-    multiStepExecutor: async () => undefined,
+    feeTokenBridgeTuple: async () => ({ portal: PORTAL, ...EXECUTOR_TUPLE }),
+    multiStepExecutor: async () => EXECUTOR,
   })
   Object.assign(open, {
     wallet: fixed("wallet", {
@@ -357,8 +356,6 @@ describe("the backup entry's chain read", () => {
 const vaultMove: ReplayedMove = {
   id: "replayed-0xb1",
   holdingId: "fea-vault-svdai",
-  rail: "executor",
-  destination: `0x${"5d".repeat(20)}`,
   direction: "in",
   amount: 100n * DAI,
   nonce: "0x02",

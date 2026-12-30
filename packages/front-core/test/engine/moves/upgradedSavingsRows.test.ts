@@ -6,12 +6,10 @@ import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { loadRecords } from "../../../src/engine/store/persistentStore"
 import { createWithdrawals } from "../../../src/engine/withdrawals/withdrawals"
-import type { Address } from "viem"
 import { describe, expect, it, vi } from "vitest"
 import base from "../../fixtures/savingsStore.base.json"
 import { savingsMoveFigure } from "../../../src/engine/moves/savingsMove"
 
-const SKY = { id: "fea-sky-v6", factory: base.addresses.factory as Address }
 /** The moves the base build's historic import carried from a retired rollup. */
 const RETIRED = new Set(["case-retired-open", "case-retired-claimed"])
 
@@ -22,7 +20,7 @@ describe("an upgraded device's retired Savings rows", () => {
     const withdrawals = createWithdrawals({ db, now: () => base.now })
     const moves = createMoveStore(db, {
       withdrawals: withdrawals.ready,
-      sky: async () => SKY,
+      holding: async () => ({ id: "fea-sky-v6" }),
     })
     const records = await loadRecords(moves.view)
     const price = {

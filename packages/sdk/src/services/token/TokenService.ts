@@ -1,4 +1,4 @@
-import { planWithdrawal, type WithdrawalOptions } from "../withdrawal/plainWithdrawal.js"
+import { planWithdrawal, type WithdrawalOptions } from "../withdrawal/planWithdrawal.js"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { BlockNumber, Fr } from "@aztec-labs/aztec.js/fields"
@@ -614,8 +614,8 @@ export class TokenService extends ServiceContractBase {
    *
    * The consolidated bridge holds the balance state directly, so there is no
    * cross-contract burn and no `authwit_nonce`. The burn settles into the
-   * deployment's plain withdrawal executor, which pays `WITHDRAW_RELAYER_TIP` to
-   * the relayer and the rest to `l1Recipient` (see `planWithdrawal`). The portal
+   * deployment's `MultiStepExecutor`, which pays the relayer tip, the protocol fee
+   * and the rest to `l1Recipient` (see `planWithdrawal`). The portal
    * keeps `proverTip` (default `0n`) off the top for the first prover of the burn's
    * checkpoint.
    *
@@ -687,7 +687,7 @@ export class TokenService extends ServiceContractBase {
     return this.sendAndWait(
       async () => {
         const tokenContract = await this.getTokenContract()
-        const planned = await planWithdrawal(
+        const withdrawal = await planWithdrawal(
           this.wallet,
           this.contractService,
           tokenContract.address,
@@ -713,13 +713,13 @@ export class TokenService extends ServiceContractBase {
           {
             tokenContract,
             signer: this.getTeeSigner(),
-            operations: [planned.operation],
+            operations: [withdrawal],
             buildOperationCall: (op, capsules) =>
               buildTokenOperationCall(tokenContract, op, capsules),
             resolveSpendMetadata,
             resolveDepositSpendMetadata,
             additionalScopes: undefined,
-            plainWithdrawal: planned.plainWithdrawal,
+            withdrawalExecutor: withdrawal.executor,
           },
         )
         return {
@@ -940,7 +940,7 @@ export class TokenService extends ServiceContractBase {
    * {@link exitToL1Private} for fronts with no fee service (web). The burn is authorized BY the
    * user via a delegated authwit (`withdraw` is `#[authorize_once]`; msg_sender is the FPC), so
    * an `authorize_intents` account call rides the batch:
-   * `[authorize_intents, withdraw, escrow run?, finalization request, publish_da]`. The calls match
+   * `[authorize_intents, withdraw, finalization request, publish_da]`. The calls match
    * the FPC's policy (the shipped `ByAny` entry matches any non-FPC private call).
    *
    * Recovery and finalization (oxide relayer, the client's withdrawal tracker)
@@ -978,7 +978,7 @@ export class TokenService extends ServiceContractBase {
       tokenContract,
       fpcArtifact,
       chainInfo,
-      planned,
+      withdrawal,
       intentHash,
     } = await this.planSponsoredExit(l1Recipient, amount, sponsor, options, Fr.random())
     const paying = sponsoredAccounts(sponsor, user)
@@ -993,7 +993,6 @@ export class TokenService extends ServiceContractBase {
       options,
     )
 
-    const withdrawOp: Operation = planned.operation
     const authorized = await authorizeSponsoredBatch(
       this.wallet,
       this.contractService,
@@ -1023,14 +1022,14 @@ export class TokenService extends ServiceContractBase {
         ...paying.args,
         tokenContract,
         signer: this.getTeeSigner(),
-        operations: [withdrawOp],
+        operations: [withdrawal],
         buildOperationCall: (op, capsules) => buildTokenOperationCall(tokenContract, op, capsules),
         resolveSpendMetadata,
         resolveDepositSpendMetadata,
         // The withdraw call matches by address or the `ByAny` entry — no class witness needed.
         operationClassWitnesses: [undefined],
         ...authorized,
-        plainWithdrawal: planned.plainWithdrawal,
+        withdrawalExecutor: withdrawal.executor,
         gate: sponsor.subscribe?.gate,
       },
     )
@@ -1083,7 +1082,7 @@ export class TokenService extends ServiceContractBase {
     const tokenContract = await this.getTokenContract()
     const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
     const chainInfo = await chainInfoFields(this.wallet)
-    const planned = await planWithdrawal(
+    const withdrawal = await planWithdrawal(
       this.wallet,
       this.contractService,
       tokenContract.address,
@@ -1099,7 +1098,7 @@ export class TokenService extends ServiceContractBase {
     const intentHash = await computeAuthWitMessageHash(
       {
         caller: sponsor.fpcAddress,
-        action: buildTokenOperationCall(tokenContract, planned.operation, []),
+        action: buildTokenOperationCall(tokenContract, withdrawal, []),
       },
       chainInfo,
     )
@@ -1110,7 +1109,7 @@ export class TokenService extends ServiceContractBase {
       tokenContract,
       fpcArtifact,
       chainInfo,
-      planned,
+      withdrawal,
       intentHash,
     }
   }

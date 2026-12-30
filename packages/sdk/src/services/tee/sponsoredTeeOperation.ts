@@ -27,8 +27,8 @@ import { createLogger } from "@aztec-labs/foundation/log"
 import { buildSeedCapsule } from "@oxide/oxide-client/capsules.js"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import type { WithdrawalFinalizationData } from "@oxide/oxide-lib/withdrawal_finalization_data.js"
-import { withdrawalRecoveryChunks } from "../../oxide/withdrawal/plainWithdrawal.js"
-import type { PlainWithdrawalContext } from "../../oxide/withdrawal/plainWithdrawal.js"
+import { withdrawalRecoveryChunks } from "../../oxide/withdrawal/walletWithdrawals.js"
+import type { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type {
   Operation,
@@ -105,7 +105,7 @@ export interface SponsoredTeeOperationArgs {
    */
   expectedWithdrawalAmount?: bigint
   /** The executor the batch's withdrawals pay. Required when the batch withdraws. */
-  plainWithdrawal?: PlainWithdrawalContext
+  withdrawalExecutor?: EthAddress
   intentHashes?: Fr[]
   combinedAuthWitness?: AuthWitness
   /** First-tx subscribe on this rail: ride `subscribe` instead of `sponsor`, with the witnesses
@@ -146,7 +146,7 @@ export async function buildSponsoredTeeOperation(
   if (operations.length === 0) {
     throw new Error("buildSponsoredTeeOperation called with no operations")
   }
-  const declared = assertTeeBatchWithdrawals(operations, args.plainWithdrawal)
+  const declared = assertTeeBatchWithdrawals(operations, args.withdrawalExecutor)
   for (const op of operations) {
     if (op.kind === "outerCall" && op.authwits?.length) {
       throw new Error(

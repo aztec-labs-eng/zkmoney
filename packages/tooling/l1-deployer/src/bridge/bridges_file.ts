@@ -14,8 +14,8 @@ import { parseUnitId } from '../lib/unit_id.js';
 const hex64 = /^[a-f0-9]{64}$/;
 const decimal = /^(0|[1-9][0-9]*)$/;
 
-// One bridge of a deployment, as the bridges file lists it. The gadget fields of a bridge from before the split stay
-// in the file, and zk.money's records take them from its own root instead.
+// One bridge of a deployment, as the bridges file lists it. The file can also list gadgets of the bridge; zk.money's
+// records take them from its own root instead.
 export type OxideBridge = {
   key: string;
   bridgeId: string;
@@ -36,9 +36,6 @@ export type OxideBridge = {
   frozenNotesRefundVkSha256: string;
   frozenDepositsRefundVkSha256: string;
   unprocessedDepositRefundVkSha256: string;
-  // The addresses of the gadgets that Oxide published before the split. A root that reuses every contract deploys
-  // these again.
-  published: Record<string, string>;
 };
 
 // The fields that the bridges of one deployment share: the bridge factory, its L2 and the fleet that serves it.
@@ -58,17 +55,6 @@ export type OxideDeployment = {
 };
 
 export type BridgesFile = { url: string; sha256: string; bytes: Buffer; value: Record<string, unknown> };
-
-const gadgetFields = [
-  'fpcFunder',
-  'fpcBeneficiary',
-  'fpcBeneficiarySalt',
-  'withdrawalSubsidy',
-  'plainWithdrawalExecutor',
-  'stablecoinWithdrawalExecutor',
-  'stablecoinWithdrawalSubsidy',
-  'depositSubsidy',
-] as const;
 
 // The URL of an environment's bridges file, under its target's oxidePeriphery.bridgeSite.
 export function bridgesFileUrl(site: string): string {
@@ -127,9 +113,6 @@ export function oxideDeployment(file: BridgesFile, deploymentId: string): OxideD
       frozenNotesRefundVkSha256: field('frozenNotesRefundVkSha256', hex64),
       frozenDepositsRefundVkSha256: field('frozenDepositsRefundVkSha256', hex64),
       unprocessedDepositRefundVkSha256: field('unprocessedDepositRefundVkSha256', hex64),
-      published: Object.fromEntries(
-        gadgetFields.filter(name => bridge[name] !== undefined).map(name => [name, String(bridge[name])]),
-      ),
     };
   }
   const chainId = Number(stringField(deployment.chainId, what('chainId'), decimal));
